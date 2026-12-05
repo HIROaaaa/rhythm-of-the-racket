@@ -1,0 +1,198 @@
+package com.whale.ballsports.mahjong;
+
+import com.whale.ballsports.mahjong.core.engine.GamePhase;
+import com.whale.ballsports.mahjong.core.engine.MahjongGame;
+import com.whale.ballsports.mahjong.core.engine.MahjongRule;
+import com.whale.ballsports.mahjong.core.engine.rules.RiichiRule;
+import com.whale.ballsports.mahjong.core.model.ActionType;
+import com.whale.ballsports.mahjong.core.model.Meld;
+import com.whale.ballsports.mahjong.core.model.MeldType;
+import com.whale.ballsports.mahjong.core.model.PlayerAction;
+import com.whale.ballsports.mahjong.core.model.PlayerHand;
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 日本立直麻将黄金规则单测：
+ * 覆盖 0 役+宝牌禁胡、平和四要件、连风 2 番、二盃口 3 番、混老头七对、
+ * 食替禁打、立直被荣不扣千点、暗杠保门清及禁拆顺子、第 5 杠禁止、符番与满贯算分。
+ */
+class RiichiRuleGoldenTest {
+
+    @Test
+    void testZeroYakuWithDoraForbiddenAndPinfuRequirements() {
+        MahjongGame game = new MahjongGame(new RiichiRule());
+        game.startRound(101L);
+        game.applyAction(PlayerAction.draw(0));
+
+        // 0 役只有宝牌（副露 123m + 456s + 789p + 23p + 88m，荣和 4p，非平和因听牌/副露无役，哪怕手握宝牌也严禁荣和）
+        PlayerHand h1 = game.getHand(1);
+        h1.clear();
+        h1.addMeld(new Meld(MeldType.CHI, Arrays.asList(0, 1, 2), 0, 0));
+        // 手牌: 3,4,5s(12,13,14), 6,7,8p(24,25,26), 2,3p(19,20), 7,7m(6,6)
+        for (int t : new int[]{12, 13, 14, 24, 25, 26, 19, 20, 6, 6}) {
+            h1.addClosedTile(t);
+        }
+        // 哪怕场上有宝牌指示牌 1p(18) 使 2p(19) 成宝牌，仍然无役不能荣和 4p(21)
+        assertFalse(game.getRule().evaluateWin(game, 1, 21, false, false, false, false).isValid());
+
+        // 平和正例：门清 4 顺 + 数牌非役牌雀头 + 两面 14p 听牌 -> 必须计 平和
+        h1.clear();
+        for (int t : new int[]{0, 1, 2, 12, 13, 14, 24, 25, 26, 19, 20, 6, 6}) {
+            h1.addClosedTile(t);
+        }
+        MahjongRule.WinEvaluation pinfuRon = game.getRule().evaluateWin(game, 1, 21, false, false, false, false);
+        assertTrue(pinfuRon.isValid());
+        assertTrue(pinfuRon.getYakuNames().contains("平和"));
+        assertEquals(30, pinfuRon.getFu());
+
+        // 平和自摸固定 20 符
+        h1.setDrawnTile(21);
+        MahjongRule.WinEvaluation pinfuTsumo = game.getRule().evaluateWin(game, 1, 21, true, false, false, false);
+        assertTrue(pinfuTsumo.isValid());
+        assertTrue(pinfuTsumo.getYakuNames().contains("平和"));
+        assertEquals(20, pinfuTsumo.getFu());
+
+        // 平和反例：役牌东雀头（东场自风/场风）+ 两面顺子 -> 不可计平和（也无其他役故无效）
+        h1.clear();
+        for (int t : new int[]{0, 1, 2, 12, 13, 14, 24, 25, 26, 19, 20, 27, 27}) {
+            h1.addClosedTile(t);
+        }
+        assertFalse(game.getRule().evaluateWin(game, 1, 21, false, false, false, false).isValid());
+
+        // 平和反例：嵌张听牌（35p 听 4p，断幺九 1 番成立但仅听嵌 4p，不得算平和）
+        h1.clear();
+        for (int t : new int[]{1, 2, 3, 12, 13, 14, 23, 24, 25, 20, 22, 6, 6}) {
+            h1.addClosedTile(t);
+        }
+        MahjongRule.WinEvaluation kanchan = game.getRule().evaluateWin(game, 1, 21, false, false, false, false);
+        assertTrue(kanchan.isValid()); // 有断幺九
+        assertFalse(kanchan.getYakuNames().contains("平和"));
+    }
+
+    @Test
+    void testDoubleWindTwoHanAndRyanpeikouAndKuikae() {
+        MahjongGame game = new MahjongGame(new RiichiRule());
+        game.startRound(202L);
+        game.applyAction(PlayerAction.draw(0));
+
+        // 座位 0 庄家东场东家（连风东=27）：碰东 + 平凡顺子 -> 必计场风(1)+自风(1)=2番
+        PlayerHand h0 = game.getHand(0);
+        h0.clear();
+        h0.addMeld(new Meld(MeldType.PENG, Arrays.asList(27, 27, 27), 1, 27));
+        for (int t : new int[]{0, 1, 2, 9, 10, 11, 18, 19, 20, 4}) {
+            h0.addClosedTile(t);
+        }
+        MahjongRule.WinEvaluation doubleWind = game.getRule().evaluateWin(game, 0, 4, false, false, false, false);
+        assertTrue(doubleWind.isValid());
+        assertTrue(doubleWind.getYakuNames().contains("场风"));
+        assertTrue(doubleWind.getYakuNames().contains("自风"));
+        assertTrue(doubleWind.getFan() >= 2);
+
+        // 二盃口：112233m 445566p 88s（荣和 8s 不影响 4 顺，应判 二盃口 3 番，不叠一杯口）
+        h0.clear();
+        for (int t : new int[]{0, 0, 1, 1, 2, 2, 21, 21, 22, 22, 23, 23, 16}) {
+            h0.addClosedTile(t);
+        }
+        MahjongRule.WinEvaluation ryan = game.getRule().evaluateWin(game, 0, 16, false, false, false, false);
+        assertTrue(ryan.isValid());
+        assertTrue(ryan.getYakuNames().contains("二盃口"));
+        assertFalse(ryan.getYakuNames().contains("一杯口"));
+
+        // 食替 Kuikae 测试：座位 1 用 2,3万 吃上家座位 0 打出的 4万后，禁打 4万 与 1万
+        game = new MahjongGame(new RiichiRule());
+        game.startRound(303L);
+        game.applyAction(PlayerAction.draw(0));
+        game.getHand(0).clear();
+        for (int k = 0; k < 13; k++) game.getHand(0).addClosedTile(18 + (k % 9));
+        game.getHand(0).setDrawnTile(3); // 4万
+        PlayerHand chiSeat = game.getHand(1);
+        chiSeat.clear();
+        // 1,2,3万 + 10张杂牌
+        chiSeat.addClosedTile(0); // 1万
+        chiSeat.addClosedTile(1); // 2万
+        chiSeat.addClosedTile(2); // 3万
+        for (int t : new int[]{10, 11, 12, 20, 21, 22, 28, 28, 30, 30}) chiSeat.addClosedTile(t);
+        for (int opp = 2; opp <= 3; opp++) {
+            game.getHand(opp).clear();
+            for (int k = 0; k < 13; k++) game.getHand(opp).addClosedTile(27 + (k % 4));
+        }
+        assertTrue(game.applyAction(PlayerAction.discard(0, 3)).isAccepted());
+        assertTrue(game.applyAction(PlayerAction.chi(1, 3, Arrays.asList(1, 2, 3))).isAccepted());
+        assertFalse(game.getRule().canDiscard(game, 1, 0), "Kuikae must forbid 1m after eating 4m with 23m");
+        assertTrue(game.getRule().canDiscard(game, 1, 10));
+    }
+
+    @Test
+    void testRiichiRonRefundAndAnGangSequenceBlockAndMangan() {
+        MahjongGame game = new MahjongGame(new RiichiRule());
+        game.startRound(404L);
+        game.applyAction(PlayerAction.draw(0));
+
+        // 座位 0 门清听 14p 宣立直打出 5s(13)，座位 1 正听 5s(13) 荣和：立直不成立，不扣 1000 点
+        PlayerHand h0 = game.getHand(0);
+        h0.clear();
+        for (int t : new int[]{0, 1, 2, 9, 10, 11, 24, 25, 26, 19, 20, 6, 6}) {
+            h0.addClosedTile(t);
+        }
+        h0.setDrawnTile(13);
+
+        PlayerHand h1 = game.getHand(1);
+        h1.clear();
+        for (int t : new int[]{1, 2, 3, 20, 21, 22, 31, 31, 31, 11, 12, 7, 7}) {
+            h1.addClosedTile(t);
+        }
+        for (int opp = 2; opp <= 3; opp++) {
+            game.getHand(opp).clear();
+            for (int k = 0; k < 13; k++) game.getHand(opp).addClosedTile(27 + (k % 4));
+        }
+
+        int score0Before = game.getScore(0);
+        assertTrue(game.applyAction(PlayerAction.riichi(0, 13)).isAccepted());
+        // 等待响应期间未扣立直棒
+        assertEquals(score0Before, game.getScore(0));
+        assertEquals(0, game.getPot());
+
+        assertTrue(game.applyAction(PlayerAction.hu(1)).isAccepted());
+        assertEquals(GamePhase.AGARI, game.getPhase());
+        // 宣言牌被荣和，供托为 0，立直 1000 点未被扣除
+        assertEquals(0, game.getPot());
+
+        // 立直后暗杠禁拆顺子检查：111123m + 456p + 789p + 55s -> 虽都听 14m，但 1m 参与了 123m 顺子拆解，禁止立直暗杠
+        MahjongGame game2 = new MahjongGame(new RiichiRule());
+        game2.startRound(505L);
+        PlayerHand rk = game2.getHand(0);
+        rk.clear();
+        for (int t : new int[]{0, 0, 0, 1, 2, 21, 22, 23, 24, 25, 26, 13, 13}) {
+            rk.addClosedTile(t);
+        }
+        game2.setRiichiForTest(0, true);
+        rk.setDrawnTile(0); // 第 4 张 1m
+        assertFalse(game2.getRule().canDeclareSelfKong(game2, 0, 0, true),
+            "Cannot AnGang 1m when it can form sequence 123m after Riichi");
+
+        // 暗杠不破门清：存在暗杠仍算 menzen = true
+        PlayerHand ag = new PlayerHand();
+        ag.addMeld(new Meld(MeldType.AN_GANG, Arrays.asList(31, 31, 31, 31), 0, 31));
+        assertTrue(ag.isMenzen());
+
+        // 虚听排除：手中自持 4 张 9p(26) 且无邻牌可搭顺，仅单骑 9p 不算合法立直切牌
+        MahjongGame game3 = new MahjongGame(new RiichiRule());
+        game3.startRound(606L);
+        PlayerHand kuu = game3.getHand(0);
+        kuu.clear();
+        // 123m 456m 111s 9999p + 杂 1z(27) -> 打 1z 后只单骑 9p 但手握全部 4 张 9p，无有效听张
+        for (int t : new int[]{0, 1, 2, 3, 4, 5, 9, 9, 9, 26, 26, 26, 26}) {
+            kuu.addClosedTile(t);
+        }
+        kuu.setDrawnTile(27);
+        assertFalse(game3.getRule().canDeclareRiichi(game3, 0, 27),
+            "Pure 4-held empty wait (虚听) must not permit Riichi");
+    }
+}

@@ -59,6 +59,8 @@ public final class ModItemGroups {
 							entries.add(ModItems.SHUTTLECOCK);
 							entries.add(ModBlocks.BADMINTON_COURT_ITEM);
 							entries.add(ModItems.BADMINTON_HALL_BUILDER);
+							entries.add(ModBlocks.MAHJONG_TABLE_ITEM);
+							entries.add(ModItems.MAHJONG_PARLOR_BUILDER);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),

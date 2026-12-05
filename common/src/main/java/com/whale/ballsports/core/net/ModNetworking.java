@@ -198,6 +198,8 @@ public final class ModNetworking {
 			int fallbackTier = buf.isReadable() ? buf.readVarInt() : 5;
 			server.execute(() -> handleBadmintonServe(player, backhandStyle, useChargePower, chargePower, fallbackTier));
 		});
+
+		com.whale.ballsports.mahjong.network.MahjongNetwork.registerCommon();
 	}
 
 	public static void sendScoreboardAction(BlockPos pos, int action) {
@@ -332,6 +334,8 @@ public final class ModNetworking {
 				}
 			});
 		});
+
+		com.whale.ballsports.mahjong.network.MahjongNetwork.registerClient();
 	}
 
 	/** 广播非玩家实体（女仆）的挥拍或胜利庆祝动作给周围跟踪客户端。 */

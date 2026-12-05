@@ -1,0 +1,18 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"key": {
+		"W": { "item": "minecraft:green_wool" },
+		"P": { "tag": "minecraft:planks" },
+		"E": { "item": "minecraft:emerald" }
+	},
+	"pattern": [
+		"WWW",
+		"PEP",
+		"P P"
+	],
+	"result": {
+		"count": 1,
+		"id": "ballsports:mahjong_table"
+	}
+}

@@ -1,0 +1,246 @@
+package com.whale.ballsports.mahjong.world;
+
+import com.mojang.serialization.MapCodec;
+import com.whale.ballsports.core.registry.ModBlocks;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockRenderType;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.BlockWithEntity;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.ShapeContext;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.BlockEntityTicker;
+import net.minecraft.block.entity.BlockEntityType;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemPlacementContext;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.BlockView;
+import net.minecraft.world.World;
+
+/**
+ * 3x3 多方块麻将桌中心主块：
+ * - 碰撞箱高度 14px (0.875 格)；
+ * - 放置时校验周围 3x3 区域并自动铺设 8 个占位块；
+ * - 任意一块破坏时联动拆除整桌，仅掉落 1 个麻将桌物品；
+ * - 负责持有 MahjongTableBlockEntity 与驱动服务端 Tick。
+ */
+public class MahjongTableBlock extends BlockWithEntity {
+
+    public static final MapCodec<MahjongTableBlock> CODEC = createCodec(MahjongTableBlock::new);
+    public static final VoxelShape TABLE_SHAPE = VoxelShapes.union(
+        Block.createCuboidShape(2.0, 0.0, 2.0, 14.0, 12.16, 14.0),
+        Block.createCuboidShape(0.0, 12.16, 0.0, 16.0, 16.64, 16.0)
+    );
+    private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    public MahjongTableBlock(Settings settings) {
+        super(settings);
+    }
+
+    @Override
+    protected MapCodec<? extends BlockWithEntity> getCodec() {
+        return CODEC;
+    }
+
+    @Override
+    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+        return TABLE_SHAPE;
+    }
+
+    @Override
+    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+        return TABLE_SHAPE;
+    }
+
+    @Override
+    public BlockRenderType getRenderType(BlockState state) {
+        return BlockRenderType.INVISIBLE;
+    }
+
+    @Override
+    public BlockState getPlacementState(ItemPlacementContext ctx) {
+        World world = ctx.getWorld();
+        BlockPos center = ctx.getBlockPos();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos p = center.add(dx, 0, dz);
+                if (!world.isInBuildLimit(p) || !world.getBlockState(p).isReplaceable()) {
+                    return null;
+                }
+            }
+        }
+        return this.getDefaultState();
+    }
+
+    @Override
+    public void onPlaced(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
+        super.onPlaced(world, pos, state, placer, itemStack);
+        if (world.isClient) {
+            return;
+        }
+        Block partBlock = ModBlocks.MAHJONG_TABLE_PART;
+        if (partBlock == null) {
+            return;
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                BlockPos p = pos.add(dx, 0, dz);
+                BlockState partState = partBlock.getDefaultState()
+                    .with(MahjongTablePartBlock.DX, dx + 1)
+                    .with(MahjongTablePartBlock.DZ, dz + 1);
+                world.setBlockState(p, partState, Block.NOTIFY_ALL);
+            }
+        }
+    }
+
+    @Override
+    protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
+        return handleInteraction(world, pos, player, hit.getPos(), true);
+    }
+
+    public static ActionResult handleInteraction(World world,
+                                               BlockPos centerPos,
+                                               PlayerEntity player,
+                                               Vec3d hitPos,
+                                               boolean clickedCenter) {
+        if (world.isClient) {
+            return ActionResult.SUCCESS;
+        }
+        if (!(player instanceof ServerPlayerEntity)) {
+            return ActionResult.PASS;
+        }
+        ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
+        BlockEntity be = world.getBlockEntity(centerPos);
+        if (!(be instanceof MahjongTableBlockEntity)) {
+            return ActionResult.PASS;
+        }
+        MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
+        if (player.isSneaking()) {
+            // Shift + 右键：打开轻量规则/座位配置面板
+            table.openControlScreen(serverPlayer);
+            return ActionResult.SUCCESS;
+        }
+        int existingSeat = table.findSeatOf(player.getUuid());
+        if (existingSeat < 0) {
+            int seated = table.trySeatLivingEntity(serverPlayer, hitPos);
+            if (seated < 0) {
+                serverPlayer.sendMessage(
+                    net.minecraft.text.Text.translatable("message.ballsports.mahjong.table_full")
+                        .formatted(net.minecraft.util.Formatting.RED),
+                    true);
+            }
+            if (clickedCenter && (table.getGame().getPhase() == com.whale.ballsports.mahjong.core.engine.GamePhase.INIT
+                || table.getGame().isRoundOver())) {
+                table.triggerDiceStart(seated >= 0 ? seated : 0);
+            }
+            return ActionResult.SUCCESS;
+        }
+        // 已入座且点击桌面中央：未开局或已结算时直接按骰开局/下一局，开局状态绝不弹全屏遮挡界面
+        if (clickedCenter) {
+            if (table.getGame().getPhase() == com.whale.ballsports.mahjong.core.engine.GamePhase.INIT) {
+                table.triggerDiceStart(existingSeat);
+            } else if (table.getGame().isRoundOver()) {
+                table.triggerNextRoundWithAnim(existingSeat);
+            }
+        }
+        return ActionResult.SUCCESS;
+    }
+
+    @Override
+    public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
+        clearSurroundingParts(world, pos);
+        return super.onBreak(world, pos, state, player);
+    }
+
+    @Override
+    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
+        if (!state.isOf(newState.getBlock())) {
+            BlockEntity be = world.getBlockEntity(pos);
+            if (be instanceof MahjongTableBlockEntity) {
+                ((MahjongTableBlockEntity) be).dismountAllSeats();
+            }
+            clearSurroundingParts(world, pos);
+        }
+        super.onStateReplaced(state, world, pos, newState, moved);
+    }
+
+    static boolean isClearing() {
+        return Boolean.TRUE.equals(CLEARING.get());
+    }
+
+    static void clearEntireTableFromPart(World world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
+        if (world.isClient || isClearing()) {
+            return;
+        }
+        CLEARING.set(Boolean.TRUE);
+        try {
+            BlockEntity be = world.getBlockEntity(centerPos);
+            if (be instanceof MahjongTableBlockEntity) {
+                ((MahjongTableBlockEntity) be).dismountAllSeats();
+            }
+            if (dropItem && ModBlocks.MAHJONG_TABLE_ITEM != null) {
+                Block.dropStack(world, centerPos, new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM));
+            }
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    BlockPos p = centerPos.add(dx, 0, dz);
+                    if (p.equals(brokenPartPos)) {
+                        continue;
+                    }
+                    BlockState st = world.getBlockState(p);
+                    if (st.isOf(ModBlocks.MAHJONG_TABLE) || st.isOf(ModBlocks.MAHJONG_TABLE_PART)) {
+                        world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
+                    }
+                }
+            }
+        } finally {
+            CLEARING.set(Boolean.FALSE);
+        }
+    }
+
+    private static void clearSurroundingParts(World world, BlockPos centerPos) {
+        if (world.isClient || isClearing()) {
+            return;
+        }
+        CLEARING.set(Boolean.TRUE);
+        try {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    BlockPos p = centerPos.add(dx, 0, dz);
+                    if (world.getBlockState(p).isOf(ModBlocks.MAHJONG_TABLE_PART)) {
+                        world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
+                    }
+                }
+            }
+        } finally {
+            CLEARING.set(Boolean.FALSE);
+        }
+    }
+
+    @Override
+    public BlockEntity createBlockEntity(BlockPos pos, BlockState state) {
+        return new MahjongTableBlockEntity(pos, state);
+    }
+
+    @Override
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(World world, BlockState state, BlockEntityType<T> type) {
+        if (world.isClient) {
+            return null;
+        }
+        return validateTicker(type, ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY, MahjongTableBlockEntity::serverTick);
+    }
+}

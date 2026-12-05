@@ -1,0 +1,154 @@
+package com.whale.ballsports.mahjong.world;
+
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockRenderType;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.ShapeContext;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.state.StateManager;
+import net.minecraft.state.property.IntProperty;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.BlockView;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldView;
+
+/**
+ * 3x3 麻将桌外围 8 格占位方块：
+ * 按方位构建紧贴机台边缘与四向实体麻将椅的真实轮廓碰撞箱，并统一委托中心主块处理交互。
+ */
+public class MahjongTablePartBlock extends Block {
+
+    public static final IntProperty DX = IntProperty.of("dx", 0, 2);
+    public static final IntProperty DZ = IntProperty.of("dz", 0, 2);
+
+    private static final VoxelShape[][] SHAPES_BY_OFFSET = new VoxelShape[3][3];
+
+    static {
+        // 南侧豪华大沙发 (dx=1, dz=2)：桌面 1.04F (16.64px)，底沿 0.76F (12.16px)；坐垫 8.72px，靠背外仰至 22.0px
+        SHAPES_BY_OFFSET[1][2] = VoxelShapes.union(
+            Block.createCuboidShape(0.0, 14.48, 0.0, 16.0, 16.64, 7.68),
+            Block.createCuboidShape(0.0, 12.16, 0.0, 16.0, 14.48, 5.12),
+            Block.createCuboidShape(0.0, 0.0, 8.0, 16.0, 8.72, 16.0),
+            Block.createCuboidShape(0.0, 8.72, 13.0, 16.0, 22.0, 16.0)
+        );
+        // 东侧豪华大沙发 (dx=2, dz=1)
+        SHAPES_BY_OFFSET[2][1] = VoxelShapes.union(
+            Block.createCuboidShape(0.0, 14.48, 0.0, 7.68, 16.64, 16.0),
+            Block.createCuboidShape(0.0, 12.16, 0.0, 5.12, 14.48, 16.0),
+            Block.createCuboidShape(8.0, 0.0, 0.0, 16.0, 8.72, 16.0),
+            Block.createCuboidShape(13.0, 8.72, 0.0, 16.0, 22.0, 16.0)
+        );
+        // 北侧豪华大沙发 (dx=1, dz=0)
+        SHAPES_BY_OFFSET[1][0] = VoxelShapes.union(
+            Block.createCuboidShape(0.0, 14.48, 8.32, 16.0, 16.64, 16.0),
+            Block.createCuboidShape(0.0, 12.16, 10.88, 16.0, 14.48, 16.0),
+            Block.createCuboidShape(0.0, 0.0, 0.0, 16.0, 8.72, 8.0),
+            Block.createCuboidShape(0.0, 8.72, 0.0, 16.0, 22.0, 3.0)
+        );
+        // 西侧豪华大沙发 (dx=0, dz=1)
+        SHAPES_BY_OFFSET[0][1] = VoxelShapes.union(
+            Block.createCuboidShape(8.32, 14.48, 0.0, 16.0, 16.64, 16.0),
+            Block.createCuboidShape(10.88, 12.16, 0.0, 16.0, 14.48, 16.0),
+            Block.createCuboidShape(0.0, 0.0, 0.0, 8.0, 8.72, 16.0),
+            Block.createCuboidShape(0.0, 8.72, 0.0, 3.0, 22.0, 16.0)
+        );
+        // 四角仅保留桌面外框与机箱护角
+        SHAPES_BY_OFFSET[2][2] = VoxelShapes.union(
+            Block.createCuboidShape(0.0, 14.48, 0.0, 7.68, 16.64, 7.68),
+            Block.createCuboidShape(0.0, 12.16, 0.0, 5.12, 14.48, 5.12)
+        );
+        SHAPES_BY_OFFSET[0][2] = VoxelShapes.union(
+            Block.createCuboidShape(8.32, 14.48, 0.0, 16.0, 16.64, 7.68),
+            Block.createCuboidShape(10.88, 12.16, 0.0, 16.0, 14.48, 5.12)
+        );
+        SHAPES_BY_OFFSET[2][0] = VoxelShapes.union(
+            Block.createCuboidShape(0.0, 14.48, 8.32, 7.68, 16.64, 16.0),
+            Block.createCuboidShape(0.0, 12.16, 10.88, 5.12, 14.48, 16.0)
+        );
+        SHAPES_BY_OFFSET[0][0] = VoxelShapes.union(
+            Block.createCuboidShape(8.32, 14.48, 8.32, 16.0, 16.64, 16.0),
+            Block.createCuboidShape(10.88, 12.16, 10.88, 16.0, 14.48, 16.0)
+        );
+        SHAPES_BY_OFFSET[1][1] = MahjongTableBlock.TABLE_SHAPE;
+    }
+
+    public MahjongTablePartBlock(Settings settings) {
+        super(settings);
+        this.setDefaultState(this.stateManager.getDefaultState().with(DX, 0).with(DZ, 0));
+    }
+
+    @Override
+    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+        builder.add(DX, DZ);
+    }
+
+    private static VoxelShape shapeForState(BlockState state) {
+        int dx = state.get(DX);
+        int dz = state.get(DZ);
+        if (dx >= 0 && dx <= 2 && dz >= 0 && dz <= 2) {
+            VoxelShape s = SHAPES_BY_OFFSET[dx][dz];
+            if (s != null) {
+                return s;
+            }
+        }
+        return MahjongTableBlock.TABLE_SHAPE;
+    }
+
+    @Override
+    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+        return shapeForState(state);
+    }
+
+    @Override
+    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+        return shapeForState(state);
+    }
+
+    @Override
+    public BlockRenderType getRenderType(BlockState state) {
+        return BlockRenderType.INVISIBLE;
+    }
+
+    public static BlockPos centerPosOf(BlockPos partPos, BlockState state) {
+        int offsetX = state.get(DX) - 1;
+        int offsetZ = state.get(DZ) - 1;
+        return partPos.add(-offsetX, 0, -offsetZ);
+    }
+
+    @Override
+    public ItemStack getPickStack(WorldView world, BlockPos pos, BlockState state) {
+        return com.whale.ballsports.core.registry.ModBlocks.MAHJONG_TABLE_ITEM != null
+            ? new ItemStack(com.whale.ballsports.core.registry.ModBlocks.MAHJONG_TABLE_ITEM)
+            : ItemStack.EMPTY;
+    }
+
+    @Override
+    protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
+        BlockPos center = centerPosOf(pos, state);
+        return MahjongTableBlock.handleInteraction(world, center, player, hit.getPos(), false);
+    }
+
+    @Override
+    public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
+        if (!world.isClient && !MahjongTableBlock.isClearing()) {
+            BlockPos center = centerPosOf(pos, state);
+            boolean drop = player != null && !player.isCreative();
+            MahjongTableBlock.clearEntireTableFromPart(world, center, pos, drop);
+        }
+        return super.onBreak(world, pos, state, player);
+    }
+
+    @Override
+    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
+        if (!state.isOf(newState.getBlock()) && !world.isClient && !MahjongTableBlock.isClearing()) {
+            BlockPos center = centerPosOf(pos, state);
+            MahjongTableBlock.clearEntireTableFromPart(world, center, pos, true);
+        }
+        super.onStateReplaced(state, world, pos, newState, moved);
+    }
+}

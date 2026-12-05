@@ -76,6 +76,14 @@ public class MinecraftClientMixin {
 	 * （内部 {@code attackCooldown = 0} + {@code cancelBlockBreaking()}），必须放行，
 	 * 否则挖掘状态和攻击冷却会卡住；参数 true 才是真正推进挖掘，这里 cancel 掉并主动清一次进度。</p>
 	 */
+	@Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
+	private void ballsports$onMahjongItemUse(CallbackInfo ci) {
+		MinecraftClient client = (MinecraftClient) (Object) this;
+		if (com.whale.ballsports.mahjong.client.MahjongCrosshairController.tryConsumeRightClick(client)) {
+			ci.cancel();
+		}
+	}
+
 	@Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
 	private void ballsports$blockBreaking(boolean breaking, CallbackInfo ci) {
 		if (!breaking) {

@@ -15,6 +15,9 @@ import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.core.match.ScoreboardScreenHandler;
 import com.whale.ballsports.core.platform.BallSportsServices;
 import com.whale.ballsports.core.registry.Registrar;
+import com.whale.ballsports.mahjong.world.MahjongTableBlock;
+import com.whale.ballsports.mahjong.world.MahjongTableBlockEntity;
+import com.whale.ballsports.mahjong.world.MahjongTablePartBlock;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.MapColor;
@@ -61,6 +64,12 @@ public final class ModBlocks {
 
 	public static BlockEntityType<ScoreboardBlockEntity> SCOREBOARD_BLOCK_ENTITY;
 	public static BlockEntityType<GiantTableBlockEntity> GIANT_TABLE_BLOCK_ENTITY;
+
+	/** 3x3 多方块麻将桌：中心主块、8 占位块与桌体 BlockEntity。 */
+	public static Block MAHJONG_TABLE;
+	public static Item MAHJONG_TABLE_ITEM;
+	public static Block MAHJONG_TABLE_PART;
+	public static BlockEntityType<MahjongTableBlockEntity> MAHJONG_TABLE_BLOCK_ENTITY;
 
 	private ModBlocks() {
 	}
@@ -148,6 +157,23 @@ public final class ModBlocks {
 		Registrar.blockEntityType("giant_pingpong_table",
 				() -> BallSportsServices.PLATFORM.createBlockEntityType(GiantTableBlockEntity::new, GIANT_PINGPONG_CORE),
 				v -> GIANT_TABLE_BLOCK_ENTITY = v);
+		Registrar.block("mahjong_table", () -> new MahjongTableBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.DARK_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> MAHJONG_TABLE = v);
+		Registrar.item("mahjong_table", () -> new BlockItem(MAHJONG_TABLE, new Item.Settings()),
+				v -> MAHJONG_TABLE_ITEM = v);
+		Registrar.block("mahjong_table_part", () -> new MahjongTablePartBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.DARK_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> MAHJONG_TABLE_PART = v);
+		Registrar.blockEntityType("mahjong_table",
+				() -> BallSportsServices.PLATFORM.createBlockEntityType(MahjongTableBlockEntity::new, MAHJONG_TABLE),
+				v -> MAHJONG_TABLE_BLOCK_ENTITY = v);
 		ScoreboardScreenHandler.register();
 	}
 }

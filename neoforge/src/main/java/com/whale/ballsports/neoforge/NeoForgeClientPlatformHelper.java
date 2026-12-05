@@ -206,7 +206,17 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	@Override
 	public <T extends BlockEntity> void registerBlockEntityRenderer(Supplier<BlockEntityType<T>> type,
 																	BlockEntityRendererFactory<T> factory) {
-		RENDERER_CALLBACKS.add(event -> event.registerBlockEntityRenderer(type.get(), factory));
+		RENDERER_CALLBACKS.add(event -> {
+			BlockEntityType<T> resolved = type.get();
+			if (resolved == com.whale.ballsports.core.registry.ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY) {
+				@SuppressWarnings("unchecked")
+				BlockEntityRendererFactory<T> nf = (BlockEntityRendererFactory<T>) (BlockEntityRendererFactory<?>)
+					(BlockEntityRendererFactory<com.whale.ballsports.mahjong.world.MahjongTableBlockEntity>) NeoForgeMahjongTableRenderer::new;
+				event.registerBlockEntityRenderer(resolved, nf);
+			} else {
+				event.registerBlockEntityRenderer(resolved, factory);
+			}
+		});
 	}
 
 	@Override

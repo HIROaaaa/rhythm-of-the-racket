@@ -1,0 +1,7 @@
+{
+	"parent": "minecraft:block/block",
+	"textures": {
+		"particle": "ballsports:block/mahjong_table_top"
+	},
+	"elements": []
+}

@@ -5,6 +5,7 @@ import com.whale.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import com.whale.ballsports.core.platform.BallSportsServices;
 import com.whale.ballsports.core.registry.Registrar;
+import com.whale.ballsports.mahjong.world.MahjongSeatEntity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnGroup;
 
@@ -20,6 +21,9 @@ public final class ModEntities {
 
 	/** 羽毛球实体：气动阻力 + 高远/扣杀空气切变，trackRange = 128，每 tick 同步。 */
 	public static EntityType<ShuttlecockEntity> SHUTTLECOCK;
+
+	/** 麻将桌通用座位实体（隐形，兼容玩家与女仆入座）。 */
+	public static EntityType<MahjongSeatEntity> MAHJONG_SEAT;
 
 	private ModEntities() {
 	}
@@ -37,6 +41,12 @@ public final class ModEntities {
 				() -> BallSportsServices.PLATFORM.createEntityType(
 						ShuttlecockEntity::new, SpawnGroup.MISC, 0.24F, 0.24F, 192, 1),
 				v -> SHUTTLECOCK = v
+		);
+		Registrar.entityType(
+				"mahjong_seat",
+				() -> BallSportsServices.PLATFORM.createEntityType(
+						MahjongSeatEntity::new, SpawnGroup.MISC, 0.40F, 0.25F, 64, 10),
+				v -> MAHJONG_SEAT = v
 		);
 	}
 }

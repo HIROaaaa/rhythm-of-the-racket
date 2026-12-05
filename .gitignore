@@ -23,8 +23,9 @@ out/
 *.vsix
 local.properties
 
-# µÚÈý·½ÒÀÀµ jar£¨playerAnimator µÈ£©²»´ò½ø²Ö¿â£º¹¹½¨Ê±ÏÂÔØµ½ build/libs-external/
+# ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ jarï¿½ï¿½playerAnimator ï¿½È£ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ö¿â£ºï¿½ï¿½ï¿½ï¿½Ê±ï¿½ï¿½ï¿½Øµï¿½ build/libs-external/
 libs/
 
-# ¹¤¾ß½Å±¾µÄÁÙÊ±ÈÕÖ¾
+# ï¿½ï¿½ï¿½ß½Å±ï¿½ï¿½ï¿½ï¿½ï¿½Ê±ï¿½ï¿½Ö¾
 tools/.*.log
+tools/.cache/

@@ -1,0 +1,32 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern": [
+		"DLD",
+		"PTP",
+		"GRG"
+	],
+	"key": {
+		"D": {
+			"item": "minecraft:dark_oak_planks"
+		},
+		"L": {
+			"item": "minecraft:lantern"
+		},
+		"P": {
+			"item": "minecraft:paper"
+		},
+		"T": {
+			"item": "ballsports:mahjong_table"
+		},
+		"G": {
+			"item": "minecraft:gold_ingot"
+		},
+		"R": {
+			"item": "minecraft:red_wool"
+		}
+	},
+	"result": {
+		"id": "ballsports:mahjong_parlor_builder",
+		"count": 1
+	}
+}
