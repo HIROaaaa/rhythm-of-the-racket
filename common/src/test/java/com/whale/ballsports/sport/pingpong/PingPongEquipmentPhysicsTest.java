@@ -388,4 +388,55 @@ public class PingPongEquipmentPhysicsTest {
 			assertTrue(invProf.spinGenMul() > medProf.spinGenMul());
 		}
 	}
+
+	@Test
+	void pingPongHitParticlesDefaultOffToggleIndependentlyAndClassifyAllBurstKinds() {
+		com.google.gson.Gson gson = new com.google.gson.Gson();
+		com.whale.ballsports.core.client.BallSportsClientSettings.Data defaults =
+				new com.whale.ballsports.core.client.BallSportsClientSettings.Data();
+		org.junit.jupiter.api.Assertions.assertFalse(defaults.pingPongHitParticlesEnabled,
+				"Ping-pong hit burst particles must default to false");
+		org.junit.jupiter.api.Assertions.assertFalse(defaults.pingPongBallTrailEnabled,
+				"Ping-pong flight trail must also default to false");
+
+		// 兼容旧版未包含新字段的 JSON：读取后仍回退为 false
+		com.whale.ballsports.core.client.BallSportsClientSettings.Data legacyLoaded =
+				gson.fromJson("{\"pingPongBallTrailEnabled\":true}",
+						com.whale.ballsports.core.client.BallSportsClientSettings.Data.class);
+		assertTrue(legacyLoaded.pingPongBallTrailEnabled);
+		org.junit.jupiter.api.Assertions.assertFalse(legacyLoaded.pingPongHitParticlesEnabled,
+				"Legacy client JSON missing pingPongHitParticlesEnabled must fall back to false");
+
+		// 开关切换互不干扰：单独切换击球瞬间粒子不影响拖尾开关，反之亦然
+		defaults.pingPongHitParticlesEnabled = !defaults.pingPongHitParticlesEnabled;
+		assertTrue(defaults.pingPongHitParticlesEnabled);
+		org.junit.jupiter.api.Assertions.assertFalse(defaults.pingPongBallTrailEnabled);
+		defaults.pingPongHitParticlesEnabled = !defaults.pingPongHitParticlesEnabled;
+		org.junit.jupiter.api.Assertions.assertFalse(defaults.pingPongHitParticlesEnabled);
+
+		com.whale.ballsports.core.client.BallSportsClientSettings.Data roundTrip =
+				gson.fromJson("{\"pingPongHitParticlesEnabled\":true}",
+						com.whale.ballsports.core.client.BallSportsClientSettings.Data.class);
+		assertTrue(roundTrip.pingPongHitParticlesEnabled);
+
+		// 校验全部 6 类击球瞬间粒子编码映射（必杀/长胶怪球/弧圈/下旋/侧旋/普通清脆击球）
+		assertEquals(PingPongSpinPhysics.HIT_VFX_SMASH,
+				PingPongSpinPhysics.classifyHitBurstVfxKind(false, false, false,
+						true, false, 0.9F, 0.0F, 0.0F, 0.0F));
+		assertEquals(PingPongSpinPhysics.HIT_VFX_WEIRD_PIPS,
+				PingPongSpinPhysics.classifyHitBurstVfxKind(true, false, true,
+						false, false, -0.8F, 0.0F, 0.06F, 0.0F));
+		assertEquals(PingPongSpinPhysics.HIT_VFX_LOOP,
+				PingPongSpinPhysics.classifyHitBurstVfxKind(false, true, false,
+						false, false, 0.85F, 0.0F, 0.0F, 0.0F));
+		assertEquals(PingPongSpinPhysics.HIT_VFX_BACKSPIN,
+				PingPongSpinPhysics.classifyHitBurstVfxKind(false, false, true,
+						false, false, -0.45F, 0.0F, 0.0F, 0.0F));
+		assertEquals(PingPongSpinPhysics.HIT_VFX_SIDESPIN,
+				PingPongSpinPhysics.classifyHitBurstVfxKind(false, false, false,
+						false, true, 0.15F, 0.60F, 0.0F, 0.0F));
+		assertEquals(PingPongSpinPhysics.HIT_VFX_CRISP,
+				PingPongSpinPhysics.classifyHitBurstVfxKind(false, false, false,
+						false, false, 0.15F, 0.10F, 0.0F, 0.0F));
+	}
 }

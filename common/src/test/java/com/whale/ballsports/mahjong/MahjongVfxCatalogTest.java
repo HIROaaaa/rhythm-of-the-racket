@@ -187,6 +187,7 @@ class MahjongVfxCatalogTest {
         assertTrue(defaults.mahjongParticleEffectsEnabled);
         assertTrue(defaults.mahjongVoiceEnabled);
         assertFalse(defaults.pingPongBallTrailEnabled);
+        assertFalse(defaults.pingPongHitParticlesEnabled);
     }
 
     @Test

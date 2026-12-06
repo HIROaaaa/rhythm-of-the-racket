@@ -57,6 +57,7 @@ public final class ModNetworking {
 	public static final Identifier MATCH_CONFIG_SYNC_CHANNEL = BallSportsMod.id("match_config_sync");
 	public static final Identifier SETTINGS_CHANNEL = BallSportsMod.id("player_settings");
 	public static final Identifier ENTITY_ANIM_CHANNEL = BallSportsMod.id("entity_anim");
+	public static final Identifier PINGPONG_HIT_VFX_CHANNEL = BallSportsMod.id("pingpong_hit_vfx");
 
 	/** 动作 ID */
 	public static final byte ACTION_POSE = 0;
@@ -336,6 +337,17 @@ public final class ModNetworking {
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
 					com.whale.ballsports.core.client.EntityAnimCache.applyPacket(
 							entityId, sportType, handId, strokeId, power, swingDurationTicks, celebrationTicks));
+		});
+
+		BallSportsServices.client().registerS2C(PINGPONG_HIT_VFX_CHANNEL, buf -> {
+			double px = buf.readDouble();
+			double py = buf.readDouble();
+			double pz = buf.readDouble();
+			byte vfxKind = buf.readByte();
+			float hitPower = buf.readFloat();
+			boolean hiddenServeCloud = buf.readBoolean();
+			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
+					applyPingPongHitParticles(px, py, pz, vfxKind, hitPower, hiddenServeCloud));
 		});
 
 		BallSportsServices.client().registerS2C(MATCH_CONFIG_SYNC_CHANNEL, buf -> {
@@ -645,6 +657,39 @@ public final class ModNetworking {
 			return;
 		}
 		broadcastShuttleMotion(shuttle);
+	}
+
+	/** 服务端：向可见玩家广播乒乓球击球瞬间爆发粒子事件，由客户端按独立开关决定是否渲染。 */
+	public static void broadcastPingPongHitParticles(PingPongBallEntity ball, double px, double py, double pz,
+													 byte vfxKind, float hitPower, boolean hiddenServeCloud) {
+		if (ball == null || !(ball.getWorld() instanceof ServerWorld)) {
+			return;
+		}
+		final ServerWorld serverWorld = (ServerWorld) ball.getWorld();
+		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
+				BallSportsServices.PLATFORM.trackingPlayers(ball));
+		UUID owner = ball.getOwnerUuid();
+		if (owner != null) {
+			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
+			if (ownerPlayer != null && ownerPlayer.getWorld() == serverWorld) {
+				receivers.add(ownerPlayer);
+			}
+		}
+		for (ServerPlayerEntity player : serverWorld.getPlayers()) {
+			if (player.squaredDistanceTo(px, py, pz) <= 64.0 * 64.0) {
+				receivers.add(player);
+			}
+		}
+		for (ServerPlayerEntity player : receivers) {
+			BallSportsServices.PLATFORM.sendToPlayer(player, PINGPONG_HIT_VFX_CHANNEL, buf -> {
+				buf.writeDouble(px);
+				buf.writeDouble(py);
+				buf.writeDouble(pz);
+				buf.writeByte(vfxKind);
+				buf.writeFloat(hitPower);
+				buf.writeBoolean(hiddenServeCloud);
+			});
+		}
 	}
 
 	/** 服务端：把球的最新位置 / 速度 / 自旋 / 必杀标记与修订号原子推给所有能看到它的玩家。 */
@@ -1252,5 +1297,17 @@ public final class ModNetworking {
 			ball.applyAuthoritativeMotion(px, py, pz, vx, vy, vz, new Vec3d(sx, sy, sz), smashShot, revision,
 					topSpin, sideSpin, wobbleAmp, sinkBias, flightAge);
 		}
+	}
+
+	private static void applyPingPongHitParticles(double px, double py, double pz,
+												  byte vfxKind, float hitPower, boolean hiddenServeCloud) {
+		if (!com.whale.ballsports.core.client.BallSportsClientSettings.isPingPongHitParticlesEnabled()) {
+			return;
+		}
+		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+		if (client.world == null) {
+			return;
+		}
+		PingPongBallEntity.spawnClientHitParticles(client.world, px, py, pz, vfxKind, hitPower, hiddenServeCloud);
 	}
 }

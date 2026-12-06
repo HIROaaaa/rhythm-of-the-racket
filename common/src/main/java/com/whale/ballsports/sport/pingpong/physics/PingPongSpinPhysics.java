@@ -25,7 +25,36 @@ public final class PingPongSpinPhysics {
 	/** Spin retained across a table bounce (~70%). */
 	public static final float BOUNCE_SPIN_RETENTION = 0.70F;
 
+	public static final byte HIT_VFX_CRISP = 0;
+	public static final byte HIT_VFX_SMASH = 1;
+	public static final byte HIT_VFX_WEIRD_PIPS = 2;
+	public static final byte HIT_VFX_LOOP = 3;
+	public static final byte HIT_VFX_BACKSPIN = 4;
+	public static final byte HIT_VFX_SIDESPIN = 5;
+
 	private PingPongSpinPhysics() {
+	}
+
+	/** Pure-Java classification of client hit-burst particle kind (zero Minecraft imports). */
+	public static byte classifyHitBurstVfxKind(boolean weirdPipsRubber, boolean loopStroke,
+											   boolean backspinStroke, boolean smashShot, boolean wasServe,
+											   float outTop, float outSide, float outWobble, float outSink) {
+		if (smashShot && !wasServe) {
+			return HIT_VFX_SMASH;
+		}
+		if (outWobble >= 0.032F || outSink >= 0.060F || weirdPipsRubber) {
+			return HIT_VFX_WEIRD_PIPS;
+		}
+		if (loopStroke || outTop >= 0.55F) {
+			return HIT_VFX_LOOP;
+		}
+		if (backspinStroke || outTop <= -0.35F) {
+			return HIT_VFX_BACKSPIN;
+		}
+		if (Math.abs(outSide) >= 0.42F) {
+			return HIT_VFX_SIDESPIN;
+		}
+		return HIT_VFX_CRISP;
 	}
 
 	/** Flight acceleration output in blocks/tick^2. */
