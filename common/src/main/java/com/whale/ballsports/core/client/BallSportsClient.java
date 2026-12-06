@@ -33,6 +33,8 @@ public final class BallSportsClient {
 	public static KeyBinding keyHandMode;
 	/** R：激活必杀模式 */
 	public static KeyBinding keySmashMode;
+	/** G：遮挡发球准备动作（侧身 + 副手挡胸隐藏发球旋转） */
+	public static KeyBinding keyHiddenServe;
 	/** Ctrl+]：打开设置菜单 */
 	public static KeyBinding keyOpenSettings;
 	/** 羽毛球 1~9 档位快捷键（默认仅 1~4 绑定 1~4 键，5~9 默认 UNBOUND 避免占用常用快捷栏） */
@@ -132,12 +134,15 @@ public final class BallSportsClient {
 				"key.ballsports.hand_mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "key.categories.ballsports");
 		keySmashMode = new KeyBinding(
 				"key.ballsports.smash_mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "key.categories.ballsports");
+		keyHiddenServe = new KeyBinding(
+				"key.ballsports.hidden_serve", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "key.categories.ballsports");
 		keyOpenSettings = new KeyBinding(
 				"key.ballsports.open_settings", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_BRACKET, "key.categories.ballsports");
 		clientHelper.registerKeyBinding(keySwitchHand);
 		clientHelper.registerKeyBinding(keySwitchServeStyle);
 		clientHelper.registerKeyBinding(keyHandMode);
 		clientHelper.registerKeyBinding(keySmashMode);
+		clientHelper.registerKeyBinding(keyHiddenServe);
 		clientHelper.registerKeyBinding(keyOpenSettings);
 		for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
 			int code = (i < 4) ? (GLFW.GLFW_KEY_1 + i) : InputUtil.UNKNOWN_KEY.getCode();
@@ -295,6 +300,12 @@ public final class BallSportsClient {
 									Math.round(BallSportsClientState.smashMeter() * 100.0F)).formatted(Formatting.YELLOW),
 							false);
 				}
+			}
+		}
+
+		while (keyHiddenServe.wasPressed()) {
+			if (holdingPaddle && client.currentScreen == null) {
+				ModNetworking.sendHiddenServe();
 			}
 		}
 

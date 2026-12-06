@@ -177,10 +177,12 @@ public final class BadmintonPredictionCache {
 		if (world == null || shuttle == null || court == null) {
 			return null;
 		}
+		long now = world.getTime();
 		int shotRev = shuttle.getShotRevision();
 		ShotPlan existing = CACHE.get(shuttle.getUuid());
+		// 每 3 tick 定期动态重算一次轨迹落点，防止轻微刮网/初速偏差导致出界误判锁死
 		if (existing != null && existing.shotRevision == shotRev && existing.sideSign == sideSign
-				&& !shuttle.isAwaitingServe()) {
+				&& !shuttle.isAwaitingServe() && (now - existing.createdTick) < 3L) {
 			if (existing.designatedStrikerUuid != null) {
 				Entity strikerEntity = world.getEntity(existing.designatedStrikerUuid);
 				if (strikerEntity instanceof EntityMaid && strikerEntity.isAlive()
@@ -194,7 +196,6 @@ public final class BadmintonPredictionCache {
 			}
 			return existing;
 		}
-		long now = world.getTime();
 		if (CACHE.size() > 64) {
 			Iterator<Map.Entry<UUID, ShotPlan>> it = CACHE.entrySet().iterator();
 			while (it.hasNext()) {

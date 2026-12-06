@@ -3,10 +3,13 @@ package com.whale.ballsports.core.client;
 import com.whale.ballsports.core.match.BallSportsMatchConfig;
 import com.whale.ballsports.core.match.MatchRuleOption;
 import com.whale.ballsports.core.match.MatchRuleSettings;
+import com.whale.ballsports.core.match.PingPongSpeedConfig;
 import com.whale.ballsports.core.net.ModNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.SliderWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -21,8 +24,8 @@ import java.util.List;
  */
 public class SportSettingsScreen extends Screen {
 
-	private static final int TAB_CONTROLS = 0;
-	private static final int TAB_RULES = 1;
+	public static final int TAB_CONTROLS = 0;
+	public static final int TAB_RULES = 1;
 	private static final int ROW_H = 26;
 
 	private final Screen parent;
@@ -59,26 +62,71 @@ public class SportSettingsScreen extends Screen {
 		}
 	}
 
+	private static final class SpeedSliderWidget extends SliderWidget {
+		private final java.util.function.IntConsumer onValueChanged;
+		private boolean suppressCallback;
+
+		SpeedSliderWidget(int x, int y, int width, int height, int initialPercent,
+						  java.util.function.IntConsumer onValueChanged) {
+			super(x, y, width, height, Text.empty(),
+					PingPongSpeedConfig.sliderRatioFromPercent(initialPercent));
+			this.onValueChanged = onValueChanged;
+			updateMessage();
+		}
+
+		void syncFromPercent(int percent) {
+			this.suppressCallback = true;
+			this.value = PingPongSpeedConfig.sliderRatioFromPercent(percent);
+			updateMessage();
+			this.suppressCallback = false;
+		}
+
+		@Override
+		protected void updateMessage() {
+			int sliderPct = PingPongSpeedConfig.percentFromSliderRatio(this.value);
+			this.setMessage(Text.literal(sliderPct + "%"));
+		}
+
+		@Override
+		protected void applyValue() {
+			if (!this.suppressCallback && this.onValueChanged != null) {
+				this.onValueChanged.accept(PingPongSpeedConfig.percentFromSliderRatio(this.value));
+			}
+		}
+	}
+
 	private static final class RuleRowWidget {
 		final MatchRuleOption option;
 		final ButtonWidget toggleBtn;
 		final ButtonWidget minusBtn;
 		final ButtonWidget plusBtn;
+		final SpeedSliderWidget speedSlider;
+		final TextFieldWidget speedBox;
+		boolean suppressBoxChange;
+		boolean boxWasFocused;
 		int rowY;
 		boolean visible;
 
-		RuleRowWidget(MatchRuleOption option, ButtonWidget toggleBtn, ButtonWidget minusBtn, ButtonWidget plusBtn) {
+		RuleRowWidget(MatchRuleOption option, ButtonWidget toggleBtn, ButtonWidget minusBtn, ButtonWidget plusBtn,
+					  SpeedSliderWidget speedSlider, TextFieldWidget speedBox) {
 			this.option = option;
 			this.toggleBtn = toggleBtn;
 			this.minusBtn = minusBtn;
 			this.plusBtn = plusBtn;
+			this.speedSlider = speedSlider;
+			this.speedBox = speedBox;
 		}
 	}
 
 	public SportSettingsScreen(Screen parent, SportSettingsEntry entry) {
+		this(parent, entry, TAB_CONTROLS);
+	}
+
+	public SportSettingsScreen(Screen parent, SportSettingsEntry entry, int initialTab) {
 		super(Text.translatable(entry.titleKey));
 		this.parent = parent;
 		this.entry = entry;
+		this.activeTab = initialTab == TAB_RULES ? TAB_RULES : TAB_CONTROLS;
 	}
 
 	@Override
@@ -86,13 +134,14 @@ public class SportSettingsScreen extends Screen {
 		this.controlRows.clear();
 		this.ruleRows.clear();
 
-		this.panelW = Math.min(316, Math.max(252, this.width - 16));
-		this.panelH = Math.min(224, Math.max(152, this.height - 14));
+		this.panelW = Math.min(348, Math.max(256, this.width - 16));
+		this.panelH = Math.min(232, Math.max(156, this.height - 14));
 		this.panelLeft = (this.width - this.panelW) / 2;
 		this.panelTop = Math.max(6, (this.height - this.panelH) / 2);
 
+		boolean showSpeedNote = this.entry.sportType.isPingPong() && this.activeTab == TAB_RULES;
 		this.cardTop = this.panelTop + 44;
-		this.cardBottom = this.panelTop + this.panelH - 30;
+		this.cardBottom = this.panelTop + this.panelH - (showSpeedNote ? 38 : 30);
 		this.visibleRows = Math.max(2, (this.cardBottom - this.cardTop - 8) / ROW_H);
 
 		int tabW = (this.panelW - 30) / 2;
@@ -128,13 +177,41 @@ public class SportSettingsScreen extends Screen {
 		}
 
 		List<MatchRuleOption> rules = this.entry.matchRules();
+		MatchRuleSettings initDefaults = BallSportsMatchConfig.defaultsCopy(this.entry.sportType);
 		for (int i = 0; i < rules.size(); i++) {
 			final MatchRuleOption opt = rules.get(i);
-			if (!opt.isIntKind()) {
+			if (isDualSpeedOption(opt)) {
+				int initPct = PingPongSpeedConfig.clampPercent(opt.getInt(initDefaults));
+				final RuleRowWidget[] holder = new RuleRowWidget[1];
+				SpeedSliderWidget slider = this.addDrawableChild(new SpeedSliderWidget(
+						this.panelLeft + this.panelW - 194, this.cardTop + 6, 94, 20, initPct,
+						nextPct -> applySpeedPercentFromUi(holder[0], nextPct, true)));
+				TextFieldWidget box = this.addDrawableChild(new TextFieldWidget(
+						this.textRenderer, this.panelLeft + this.panelW - 96, this.cardTop + 7, 42, 18, Text.empty()));
+				box.setMaxLength(4);
+				box.setTextPredicate(s -> s.isEmpty() || s.chars().allMatch(Character::isDigit));
+				box.setText(String.valueOf(initPct));
+				box.setEditableColor(PingPongSpeedConfig.isOverSliderMax(initPct) ? 0xFFFFD700 : 0xFFE6ECF5);
+				RuleRowWidget row = new RuleRowWidget(opt, null, null, null, slider, box);
+				holder[0] = row;
+				box.setChangedListener(text -> {
+					if (row.suppressBoxChange || text == null || text.isEmpty()) {
+						return;
+					}
+					try {
+						int rawVal = Integer.parseInt(text);
+						if (rawVal >= PingPongSpeedConfig.MIN_PERCENT) {
+							applySpeedPercentFromUi(row, PingPongSpeedConfig.clampPercent(rawVal), false);
+						}
+					} catch (NumberFormatException ignored) {
+					}
+				});
+				this.ruleRows.add(row);
+			} else if (!opt.isIntKind()) {
 				ButtonWidget toggle = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
 					toggleSportRule(opt);
 				}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 6, 102, 20).build());
-				this.ruleRows.add(new RuleRowWidget(opt, toggle, null, null));
+				this.ruleRows.add(new RuleRowWidget(opt, toggle, null, null, null, null));
 			} else {
 				ButtonWidget minus = this.addDrawableChild(ButtonWidget.builder(Text.literal(opt.stepDeltaLabel(-1)), b -> {
 					int stepDir = (opt.kind == MatchRuleOption.ValueKind.INT_POINTS && Screen.hasShiftDown()) ? -5 : -1;
@@ -144,7 +221,7 @@ public class SportSettingsScreen extends Screen {
 					int stepDir = (opt.kind == MatchRuleOption.ValueKind.INT_POINTS && Screen.hasShiftDown()) ? 5 : 1;
 					stepSportRule(opt, stepDir);
 				}).dimensions(this.panelLeft + this.panelW - 48, this.cardTop + 6, 30, 20).build());
-				this.ruleRows.add(new RuleRowWidget(opt, null, minus, plus));
+				this.ruleRows.add(new RuleRowWidget(opt, null, minus, plus, null, null));
 			}
 		}
 
@@ -187,7 +264,82 @@ public class SportSettingsScreen extends Screen {
 		refreshLayout();
 	}
 
+	private static boolean isDualSpeedOption(MatchRuleOption opt) {
+		return opt != null && (PingPongSpeedConfig.RULE_NORMAL_SPEED_PERCENT.equals(opt.id)
+				|| PingPongSpeedConfig.RULE_ULTIMATE_SPEED_PERCENT.equals(opt.id));
+	}
+
+	private void applySpeedPercentFromUi(RuleRowWidget row, int nextPct, boolean updateBoxText) {
+		if (row == null) {
+			return;
+		}
+		int clamped = PingPongSpeedConfig.clampPercent(nextPct);
+		BallSportsMatchConfig.setDefaultRuleInt(this.entry.sportType, row.option.id, clamped);
+		if (this.client != null && this.client.getNetworkHandler() != null) {
+			ModNetworking.sendGlobalMatchRule(this.entry.sportType, row.option.id, false, clamped);
+		}
+		if (row.speedSlider != null) {
+			row.speedSlider.syncFromPercent(clamped);
+		}
+		if (row.speedBox != null) {
+			row.speedBox.setEditableColor(PingPongSpeedConfig.isOverSliderMax(clamped) ? 0xFFFFD700 : 0xFFE6ECF5);
+			if (updateBoxText) {
+				row.suppressBoxChange = true;
+				row.speedBox.setText(String.valueOf(clamped));
+				row.suppressBoxChange = false;
+			}
+		}
+	}
+
+	private void commitSpeedBox(RuleRowWidget row) {
+		if (row == null || row.speedBox == null) {
+			return;
+		}
+		int fallback = PingPongSpeedConfig.clampPercent(
+				BallSportsMatchConfig.getDefaultRuleInt(this.entry.sportType, row.option.id));
+		int parsed = PingPongSpeedConfig.parsePercentOr(row.speedBox.getText(), fallback);
+		applySpeedPercentFromUi(row, parsed, true);
+	}
+
+	@Override
+	public void tick() {
+		super.tick();
+		for (int i = 0; i < this.ruleRows.size(); i++) {
+			RuleRowWidget row = this.ruleRows.get(i);
+			if (row.speedBox == null) {
+				continue;
+			}
+			if (row.visible) {
+				row.speedBox.tick();
+			}
+			boolean focused = row.visible && row.speedBox.isFocused();
+			if (row.boxWasFocused && !focused) {
+				commitSpeedBox(row);
+			}
+			row.boxWasFocused = focused;
+		}
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (keyCode == 257 || keyCode == 335) {
+			for (int i = 0; i < this.ruleRows.size(); i++) {
+				RuleRowWidget row = this.ruleRows.get(i);
+				if (row.speedBox != null && row.visible && row.speedBox.isFocused()) {
+					commitSpeedBox(row);
+					row.speedBox.setFocused(false);
+					return true;
+				}
+			}
+		}
+		return super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
 	private void refreshLayout() {
+		boolean showSpeedNote = this.entry.sportType.isPingPong() && this.activeTab == TAB_RULES;
+		this.cardBottom = this.panelTop + this.panelH - (showSpeedNote ? 38 : 30);
+		this.visibleRows = Math.max(2, (this.cardBottom - this.cardTop - 8) / ROW_H);
+
 		this.tabControlsBtn.active = this.activeTab != TAB_CONTROLS;
 		this.tabRulesBtn.active = this.activeTab != TAB_RULES;
 
@@ -240,6 +392,24 @@ public class SportSettingsScreen extends Screen {
 					row.plusBtn.active = val < row.option.maxInt;
 				}
 			}
+			if (row.speedSlider != null && row.speedBox != null) {
+				row.speedSlider.visible = vis;
+				row.speedBox.visible = vis;
+				if (vis) {
+					int val = PingPongSpeedConfig.clampPercent(row.option.getInt(defaults));
+					row.speedSlider.setY(ry);
+					row.speedSlider.syncFromPercent(val);
+					row.speedBox.setY(ry + 1);
+					if (!row.speedBox.isFocused()) {
+						row.suppressBoxChange = true;
+						row.speedBox.setText(String.valueOf(val));
+						row.suppressBoxChange = false;
+					}
+					row.speedBox.setEditableColor(PingPongSpeedConfig.isOverSliderMax(val) ? 0xFFFFD700 : 0xFFE6ECF5);
+				} else {
+					row.speedBox.setFocused(false);
+				}
+			}
 		}
 	}
 
@@ -262,6 +432,12 @@ public class SportSettingsScreen extends Screen {
 
 	@Override
 	public void close() {
+		for (int i = 0; i < this.ruleRows.size(); i++) {
+			RuleRowWidget row = this.ruleRows.get(i);
+			if (row.speedBox != null && row.speedBox.isFocused()) {
+				commitSpeedBox(row);
+			}
+		}
 		if (this.client != null) {
 			this.client.setScreen(this.parent);
 		}
@@ -331,7 +507,19 @@ public class SportSettingsScreen extends Screen {
 					int valueCenterX = left + this.panelW - 76;
 					context.drawCenteredTextWithShadow(this.textRenderer,
 							row.option.formatValueText(defaults), valueCenterX, row.rowY + 6, 0xFFFFFF);
+				} else if (row.speedBox != null) {
+					int val = PingPongSpeedConfig.clampPercent(row.option.getInt(defaults));
+					boolean over = PingPongSpeedConfig.isOverSliderMax(val);
+					Text suffix = over
+							? Text.translatable("gui.ballsports.rules.badge.over_limit").formatted(Formatting.GOLD, Formatting.BOLD)
+							: Text.literal("%").formatted(Formatting.GRAY);
+					context.drawTextWithShadow(this.textRenderer, suffix, left + this.panelW - 50, row.rowY + 6, 0xFFFFFF);
 				}
+			}
+			if (this.entry.sportType.isPingPong()) {
+				context.drawCenteredTextWithShadow(this.textRenderer,
+						Text.translatable("gui.ballsports.rules.note.speed_slider_override").formatted(Formatting.GRAY),
+						left + this.panelW / 2, this.cardBottom + 2, 0xFFFFFF);
 			}
 		}
 

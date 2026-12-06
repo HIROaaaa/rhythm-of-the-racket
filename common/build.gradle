@@ -9,4 +9,15 @@ loom {
 dependencies {
 	// 仅提供 Mixin / Loader 注解等编译期通用基础设施；业务代码中不直接依赖 Fabric API
 	modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+
+	testImplementation "org.junit.jupiter:junit-jupiter-api:5.10.3"
+	testRuntimeOnly "org.junit.jupiter:junit-jupiter-engine:5.10.3"
+}
+
+test {
+	useJUnitPlatform()
+	testLogging {
+		events "passed", "skipped", "failed"
+		exceptionFormat "full"
+	}
 }

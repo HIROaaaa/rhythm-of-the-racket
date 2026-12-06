@@ -186,6 +186,36 @@ public final class MatchRuleRegistry {
 					MatchRuleSettings::isAllowAutoPower,
 					MatchRuleSettings::setAllowAutoPower));
 
+	public static final MatchRuleOption PINGPONG_NORMAL_SHOT_SPEED = register(
+			MatchRuleOption.intPercent(
+					PingPongSpeedConfig.RULE_NORMAL_SPEED_PERCENT,
+					"NormalShotSpeedPercent",
+					"gui.ballsports.rules.label.normal_shot_speed",
+					"gui.ballsports.rules.label.normal_shot_speed",
+					"gui.ballsports.rules.tip.normal_shot_speed",
+					MatchRuleOption.SportScope.PINGPONG_ONLY,
+					PingPongSpeedConfig.DEFAULT_PERCENT,
+					PingPongSpeedConfig.MIN_PERCENT,
+					PingPongSpeedConfig.MAX_PERCENT,
+					PingPongSpeedConfig.STEP_PERCENT,
+					MatchRuleSettings::getNormalShotSpeedPercent,
+					MatchRuleSettings::setNormalShotSpeedPercent));
+
+	public static final MatchRuleOption PINGPONG_ULTIMATE_SHOT_SPEED = register(
+			MatchRuleOption.intPercent(
+					PingPongSpeedConfig.RULE_ULTIMATE_SPEED_PERCENT,
+					"UltimateShotSpeedPercent",
+					"gui.ballsports.rules.label.ultimate_shot_speed",
+					"gui.ballsports.rules.label.ultimate_shot_speed",
+					"gui.ballsports.rules.tip.ultimate_shot_speed",
+					MatchRuleOption.SportScope.PINGPONG_ONLY,
+					PingPongSpeedConfig.DEFAULT_PERCENT,
+					PingPongSpeedConfig.MIN_PERCENT,
+					PingPongSpeedConfig.MAX_PERCENT,
+					PingPongSpeedConfig.STEP_PERCENT,
+					MatchRuleSettings::getUltimateShotSpeedPercent,
+					MatchRuleSettings::setUltimateShotSpeedPercent));
+
 	private MatchRuleRegistry() {
 	}
 

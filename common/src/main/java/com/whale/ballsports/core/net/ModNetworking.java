@@ -65,6 +65,7 @@ public final class ModNetworking {
 	public static final byte ACTION_HAND_MODE = 3;
 	public static final byte ACTION_SMASH_ACTIVATE = 4;
 	public static final byte ACTION_BADMINTON_STATE = 5;
+	public static final byte ACTION_HIDDEN_SERVE = 6;
 
 	private static final int PINGPONG_SWING_TICKS = 6;
 	private static final int BADMINTON_SERVE_ANIM_TICKS = 11;
@@ -266,10 +267,12 @@ public final class ModNetworking {
 			boolean badmintonServeBackhand = !buf.isReadable() || buf.readBoolean();
 			float badmintonHoldCharge = buf.isReadable() ? buf.readFloat() : 0.0F;
 			int swingDurationTicks = buf.isReadable() ? buf.readVarInt() : PINGPONG_SWING_TICKS;
+			int hiddenServeTicks = buf.isReadable() ? buf.readVarInt() : 0;
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
 					applyPose(uuid, tilt, sideTilt, PlayerHand.byId(handId), swingPower, autoHand,
 							StrokeType.byId(strokeId), smashMeter, smashActive, stamina, staminaActive,
-							badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks));
+							badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks,
+							hiddenServeTicks));
 		});
 
 		BallSportsServices.client().registerS2C(MOTION_CHANNEL, buf -> {
@@ -444,6 +447,17 @@ public final class ModNetworking {
 		});
 	}
 
+	/** 触发乒乓球遮挡发球准备动作（侧身+副手掩护，在发球击球瞬间隐蔽旋转与轨迹线索）。 */
+	public static void sendHiddenServe() {
+		final int handId = ballSportsClientHand();
+		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
+			buf.writeByte(ACTION_HIDDEN_SERVE);
+			buf.writeFloat(0.0F);
+			buf.writeFloat(0.0F);
+			buf.writeByte((byte) handId);
+		});
+	}
+
 	/** 同步客户端设置菜单选项到服务端。 */
 	public static void sendPlayerSettings(boolean serveMode, boolean autoHand, boolean autoTilt,
 										  boolean autoSide, boolean autoPower, int paddleSpeedLevel,
@@ -526,6 +540,7 @@ public final class ModNetworking {
 			buf.writeBoolean(state.badmintonServeBackhand);
 			buf.writeFloat(state.badmintonHoldCharge);
 			buf.writeVarInt(state.swingDurationTicks);
+			buf.writeVarInt(state.hiddenServeRemainingTicks(owner.getWorld().getTime()));
 		});
 	}
 
@@ -699,6 +714,19 @@ public final class ModNetworking {
 				state.swingPower = 0.0F;
 				PaddlePoseTracker.broadcast(player.getServer(), player, false);
 				break;
+			case ACTION_HIDDEN_SERVE:
+				if (!(player.getMainHandStack().getItem() instanceof PingPongPaddleItem)) {
+					return;
+				}
+				long hideNow = player.getWorld().getTime();
+				state.hiddenServeUntil = hideNow + 15L;
+				player.getWorld().playSound(null, player.getX(), player.getY(), player.getZ(),
+						net.minecraft.sound.SoundEvents.ITEM_ARMOR_EQUIP_LEATHER,
+						net.minecraft.sound.SoundCategory.PLAYERS, 0.55F, 1.25F);
+				player.sendMessage(net.minecraft.text.Text.translatable("message.ballsports.hidden_serve.ready")
+						.formatted(net.minecraft.util.Formatting.AQUA), true);
+				PaddlePoseTracker.broadcast(player.getServer(), player, true);
+				break;
 			default:
 				break;
 		}
@@ -831,6 +859,11 @@ public final class ModNetworking {
 		if (target != null) {
 			TableGeometry.SpatialContext ctx = TableGeometry.captureContext(player.getWorld(), player, target);
 			boolean wasServe = ctx.isServe;
+			boolean useHiddenServe = wasServe && state.isHiddenServeReady(now);
+			if (useHiddenServe) {
+				state.hiddenServeUntil = -1000L;
+				target.armHiddenServeForNextHit();
+			}
 			boolean useSmash = state.smashActive && !wasServe;
 			double effectiveTilt = state.tilt;
 			double effectiveSide = state.sideTilt;
@@ -1072,10 +1105,12 @@ public final class ModNetworking {
 								  float smashMeter, boolean smashActive,
 								  float stamina, boolean staminaActive,
 								  byte badmintonHoldState, boolean badmintonServeBackhand,
-								  float badmintonHoldCharge, int swingDurationTicks) {
+								  float badmintonHoldCharge, int swingDurationTicks,
+								  int hiddenServeTicks) {
 		com.whale.ballsports.core.client.PaddlePoseCache.update(
 				uuid, tilt, sideTilt, hand, swingPower, autoHand, stroke,
-				badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks);
+				badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks,
+				hiddenServeTicks);
 
 		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
 		if (client.player != null && client.player.getUuid().equals(uuid)) {

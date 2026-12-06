@@ -66,7 +66,17 @@ public class MaidPingPongConfigGui extends MaidTaskConfigGui<MaidPingPongConfigC
 			this.currentDrillMode = this.currentDrillMode.next();
 			this.syncConfig();
 			this.refreshDrillLabel();
-		}).dimensions(startLeft, this.y + 140, 154, 18).build());
+		}).dimensions(startLeft, this.y + 140, 104, 18).build());
+		this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.maid.speed.button"), b -> {
+			if (this.client != null) {
+				com.whale.ballsports.core.client.SportSettingsEntry entry =
+						com.whale.ballsports.core.client.SportSettingsRegistry.bySport(com.whale.ballsports.core.match.SportType.PINGPONG);
+				if (entry != null) {
+					this.client.setScreen(new com.whale.ballsports.core.client.SportSettingsScreen(
+							this, entry, com.whale.ballsports.core.client.SportSettingsScreen.TAB_RULES));
+				}
+			}
+		}).dimensions(startLeft + 108, this.y + 140, 46, 18).build());
 		this.refreshDrillLabel();
 	}
 

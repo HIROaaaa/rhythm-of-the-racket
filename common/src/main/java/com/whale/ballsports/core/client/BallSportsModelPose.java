@@ -441,6 +441,18 @@ public final class BallSportsModelPose {
 			st.legBend = (float) MathHelper.clamp(15.0 + 12.0 * windup + 10.0 * forward, 0.0, 36.0);
 			st.headYaw = (float) (-angles.bodyYaw * 0.48 * sideMirror);
 			st.bodyOffsetY = -(st.legBend / 36.0F) * 0.045F;
+
+			// ---- 乒乓遮挡发球准备动作：侧身转体 + 副手收胸掩护抛球 ----
+			if (!holdingBadminton && cached != null && cached.hiddenServeTicks > 0) {
+				float hiddenBlend = MathHelper.clamp(cached.hiddenServeTicks / 4.0F, 0.0F, 1.0F);
+				st.bodyYaw += (float) (34.0 * sideMirror * hiddenBlend);
+				st.headYaw -= (float) (28.0 * sideMirror * hiddenBlend);
+				st.offArmPitch = MathHelper.lerp(hiddenBlend, st.offArmPitch, -78.0F);
+				st.offArmYaw = MathHelper.lerp(hiddenBlend, st.offArmYaw, (float) (42.0F * sideMirror));
+				st.offArmRoll = MathHelper.lerp(hiddenBlend, st.offArmRoll, (float) (18.0F * sideMirror));
+				st.offElbowBend = MathHelper.lerp(hiddenBlend, st.offElbowBend, 68.0F);
+				st.armPitch += 14.0F * hiddenBlend;
+			}
 		}
 
 		float k = easeForFrame(st, easeFor(st.active, swing));

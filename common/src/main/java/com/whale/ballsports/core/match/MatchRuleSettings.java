@@ -40,6 +40,8 @@ public final class MatchRuleSettings {
 	private boolean allowAutoTilt = true;
 	private boolean allowAutoSide = true;
 	private boolean allowAutoPower = true;
+	private int normalShotSpeedPercent = PingPongSpeedConfig.DEFAULT_PERCENT;
+	private int ultimateShotSpeedPercent = PingPongSpeedConfig.DEFAULT_PERCENT;
 
 	public MatchRuleSettings() {
 	}
@@ -81,6 +83,8 @@ public final class MatchRuleSettings {
 		this.allowAutoTilt = other.allowAutoTilt;
 		this.allowAutoSide = other.allowAutoSide;
 		this.allowAutoPower = other.allowAutoPower;
+		this.normalShotSpeedPercent = PingPongSpeedConfig.clampPercent(other.normalShotSpeedPercent);
+		this.ultimateShotSpeedPercent = PingPongSpeedConfig.clampPercent(other.ultimateShotSpeedPercent);
 	}
 
 	public int getDefaultBestOf() {
@@ -181,6 +185,22 @@ public final class MatchRuleSettings {
 
 	public void setAllowAutoPower(boolean allowAutoPower) {
 		this.allowAutoPower = allowAutoPower;
+	}
+
+	public int getNormalShotSpeedPercent() {
+		return this.normalShotSpeedPercent;
+	}
+
+	public void setNormalShotSpeedPercent(int percent) {
+		this.normalShotSpeedPercent = PingPongSpeedConfig.clampPercent(percent);
+	}
+
+	public int getUltimateShotSpeedPercent() {
+		return this.ultimateShotSpeedPercent;
+	}
+
+	public void setUltimateShotSpeedPercent(int percent) {
+		this.ultimateShotSpeedPercent = PingPongSpeedConfig.clampPercent(percent);
 	}
 
 	public boolean applyOptionInt(String ruleId, int rawValue) {

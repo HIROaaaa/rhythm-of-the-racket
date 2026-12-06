@@ -31,6 +31,8 @@ public final class PaddlePoseCache {
 		public byte badmintonHoldState;
 		public boolean badmintonServeBackhand = true;
 		public float badmintonHoldCharge;
+		/** 遮挡发球准备动作剩余客户端 tick（第三人称侧身 + 副手挡胸演示） */
+		public int hiddenServeTicks;
 	}
 
 	private static final Map<UUID, Pose> POSES = new HashMap<>();
@@ -46,7 +48,8 @@ public final class PaddlePoseCache {
 	public static void update(UUID uuid, float tilt, float sideTilt, PlayerHand hand, float swingPower,
 							  boolean autoHand, StrokeType stroke,
 							  byte badmintonHoldState, boolean badmintonServeBackhand,
-							  float badmintonHoldCharge, int swingDurationTicks) {
+							  float badmintonHoldCharge, int swingDurationTicks,
+							  int hiddenServeTicks) {
 		Pose pose = get(uuid);
 		pose.tilt = tilt;
 		pose.sideTilt = sideTilt;
@@ -56,6 +59,7 @@ public final class PaddlePoseCache {
 		pose.badmintonHoldState = badmintonHoldState;
 		pose.badmintonServeBackhand = badmintonServeBackhand;
 		pose.badmintonHoldCharge = badmintonHoldCharge;
+		pose.hiddenServeTicks = Math.max(0, hiddenServeTicks);
 		if (swingPower > 0.0F) {
 			pose.swingTotalTicks = Math.max(4, swingDurationTicks);
 			pose.swingTicks = pose.swingTotalTicks;
@@ -64,11 +68,23 @@ public final class PaddlePoseCache {
 		}
 	}
 
-	/** 每客户端 tick 调一次，推进所有人的挥拍动画。 */
+	/** 兼容旧签名。 */
+	public static void update(UUID uuid, float tilt, float sideTilt, PlayerHand hand, float swingPower,
+							  boolean autoHand, StrokeType stroke,
+							  byte badmintonHoldState, boolean badmintonServeBackhand,
+							  float badmintonHoldCharge, int swingDurationTicks) {
+		update(uuid, tilt, sideTilt, hand, swingPower, autoHand, stroke,
+				badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks, 0);
+	}
+
+	/** 每客户端 tick 调一次，推进所有人的挥拍与遮挡发球动作。 */
 	public static void tick() {
 		for (Pose pose : POSES.values()) {
 			if (pose.swingTicks > 0) {
 				pose.swingTicks--;
+			}
+			if (pose.hiddenServeTicks > 0) {
+				pose.hiddenServeTicks--;
 			}
 		}
 	}

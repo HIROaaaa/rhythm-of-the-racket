@@ -218,6 +218,13 @@ public class HeldItemRendererMixin {
 			float handBlend = isSelf
 					? BallSportsClientState.handBlend(tickDelta)
 					: (hand == PlayerHand.BACKHAND ? 1.0F : 0.0F);
+			PaddlePoseCache.Pose cachedHidden = entity != null ? PaddlePoseCache.get(entity.getUuid()) : null;
+			if (cachedHidden != null && cachedHidden.hiddenServeTicks > 0) {
+				float hiddenBlend = Math.min(1.0F, cachedHidden.hiddenServeTicks / 4.0F);
+				float handMirror = leftHanded ? -1.0F : 1.0F;
+				matrices.translate(0.08F * handMirror * hiddenBlend, -0.05F * hiddenBlend, -0.05F * hiddenBlend);
+				matrices.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Y.rotationDegrees(18.0F * handMirror * hiddenBlend));
+			}
 			BallSportsAnimations.applyFirstPerson(matrices, tilt, sideTilt, phases, hand, handBlend, stroke, inTable, leftHanded);
 		} else {
 			float progress = isSelf

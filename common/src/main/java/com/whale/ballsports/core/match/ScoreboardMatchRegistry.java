@@ -842,6 +842,33 @@ public final class ScoreboardMatchRegistry {
 		return MatchStamina.drainMultiplier(pct);
 	}
 
+	/** 获取乒乓球「常规击球球速百分比」倍率（先查进行中记分赛规则，再回退全局乒乓球默认配置）。 */
+	public static double getPingPongNormalSpeedMultiplier(World world, Vec3d pos, UUID hitterUuid) {
+		int pct = resolvePingPongSpeedPercent(world, pos, hitterUuid, false);
+		return PingPongSpeedConfig.multiplier(pct);
+	}
+
+	/** 获取乒乓球「必杀模式球速百分比」倍率（先查进行中记分赛规则，再回退全局乒乓球默认配置）。 */
+	public static double getPingPongUltimateSpeedMultiplier(World world, Vec3d pos, UUID hitterUuid) {
+		int pct = resolvePingPongSpeedPercent(world, pos, hitterUuid, true);
+		return PingPongSpeedConfig.multiplier(pct);
+	}
+
+	private static int resolvePingPongSpeedPercent(World world, Vec3d pos, UUID hitterUuid, boolean ultimate) {
+		ScoreboardBlockEntity board = hitterUuid != null ? findActiveMatchForParticipant(world, hitterUuid) : null;
+		if (board == null && pos != null) {
+			board = findActiveMatchNear(world, pos);
+		}
+		if (board != null && board.getSportType().isPingPong()) {
+			MatchRuleSettings rules = board.getRuleSettings();
+			return ultimate ? rules.getUltimateShotSpeedPercent() : rules.getNormalShotSpeedPercent();
+		}
+		String ruleId = ultimate
+				? PingPongSpeedConfig.RULE_ULTIMATE_SPEED_PERCENT
+				: PingPongSpeedConfig.RULE_NORMAL_SPEED_PERCENT;
+		return PingPongSpeedConfig.clampPercent(BallSportsMatchConfig.getDefaultRuleInt(SportType.PINGPONG, ruleId));
+	}
+
 	public static float getStamina(UUID uuid) {
 		if (uuid == null) {
 			return MatchStamina.MAX_STAMINA;
