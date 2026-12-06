@@ -25,10 +25,6 @@ public final class PaddleModelPlugin implements ModelLoadingPlugin {
 			new ModelIdentifier(new Identifier("pingpong", "pingpong_paddle"), "inventory");
 	private static final ModelIdentifier CUSTOM_PADDLE_MODEL =
 			new ModelIdentifier(new Identifier("ballsports", "custom_pingpong_paddle"), "inventory");
-	private static final ModelIdentifier MAID_PADDLE_MODEL =
-			new ModelIdentifier(new Identifier("pingpong", "maid_pingpong_paddle"), "inventory");
-	private static final ModelIdentifier GIANT_MAID_PADDLE_MODEL =
-			new ModelIdentifier(new Identifier("pingpong", "giant_maid_pingpong_paddle"), "inventory");
 
 	private static boolean loggedOnce;
 	private static int tickCounter;
@@ -149,14 +145,11 @@ public final class PaddleModelPlugin implements ModelLoadingPlugin {
 			if (CUSTOM_PADDLE_MODEL.equals(id)) {
 				return PaddleBakedModel.forCustomPaddle(model);
 			}
-			if (!PADDLE_MODEL.equals(id) && !MAID_PADDLE_MODEL.equals(id) && !GIANT_MAID_PADDLE_MODEL.equals(id)) {
+			if (!PADDLE_MODEL.equals(id)) {
 				return model;
 			}
-			boolean giant = GIANT_MAID_PADDLE_MODEL.equals(id);
-			float scale = giant ? com.whale.ballsports.sport.pingpong.item.GiantMaidPingPongPaddleItem.MODEL_SCALE : 1.0F;
-			com.whale.ballsports.BallSportsMod.LOGGER.info(
-					"[ballsports] 球拍模型已换成代码生成的几何（scale={}）", scale);
-			return new PaddleBakedModel(model, PADDLE_MODEL.equals(id), scale);
+			com.whale.ballsports.BallSportsMod.LOGGER.info("[ballsports] 球拍模型已换成代码生成的几何");
+			return new PaddleBakedModel(model, true);
 		});
 	}
 }

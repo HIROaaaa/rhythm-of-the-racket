@@ -86,7 +86,6 @@ public final class PaddleBakedModel implements BakedModel {
 	public static final float[] UV_METAL = {8.0F, 8.0F, 16.0F, 16.0F};
 
 	private static final int BLACK_RUBBER_RGB = 0x222428;
-	private static final int MAID_RUBBER_FRONT_RGB = 0xDF4478;
 	private static final int CL_RED_PLY_RGB = 0xA82428;
 
 	/** 球拍 3D 外观配色方案（7 款名板 + 经典原木/染色 + 女仆专用）。 */
@@ -136,12 +135,6 @@ public final class PaddleBakedModel implements BakedModel {
 			0xDFC295, 0x8A4E24, 0xC8B088,
 			0xD4B483, 0x6A4020, PingPongPaddleItem.DEFAULT_RUBBER_COLOR, false, false);
 
-	private static final HandlePalette PALETTE_MAID = new HandlePalette(
-			0xD9AE88, 0xF8DCE4, 0xFFFFFF, 0xE88AA8,
-			0xE6CBA2, 0xE4C59B, 0xF4A8B8,
-			0xFFFFFF, 0xE06B92, 0xF09BB8,
-			0xF0F2F5, 0xE06B92, MAID_RUBBER_FRONT_RGB, false, false);
-
 	private static final HandlePalette PALETTE_VISCARIA = new HandlePalette(
 			0x3C4148, 0x5BB5D5, 0xD8BE86, 0x4A5562,
 			0xDFC295, 0xD9BA8A, 0xF0A858,
@@ -187,11 +180,6 @@ public final class PaddleBakedModel implements BakedModel {
 	/** 返回经典球拍配色方案（供单元测试与外部校验使用）。 */
 	public static HandlePalette classicPalette() {
 		return PALETTE_CLASSIC;
-	}
-
-	/** 返回女仆球拍配色方案（供单元测试与外部校验使用）。 */
-	public static HandlePalette maidPalette() {
-		return PALETTE_MAID;
 	}
 
 	/** 根据底板枚举返回高还原度实物 3D 配色方案。 */
@@ -251,13 +239,11 @@ public final class PaddleBakedModel implements BakedModel {
 	}
 
 	public PaddleBakedModel(BakedModel original, boolean tintableRubber) {
-		this(original, tintableRubber ? 0 : -1, false, false, 1.0F,
-				tintableRubber ? PALETTE_CLASSIC : PALETTE_MAID, tintableRubber);
+		this(original, tintableRubber ? 0 : -1, false, false, 1.0F, PALETTE_CLASSIC, tintableRubber);
 	}
 
 	public PaddleBakedModel(BakedModel original, boolean tintableRubber, float modelScale) {
-		this(original, tintableRubber ? 0 : -1, false, false, modelScale,
-				tintableRubber ? PALETTE_CLASSIC : PALETTE_MAID, tintableRubber);
+		this(original, tintableRubber ? 0 : -1, false, false, modelScale, PALETTE_CLASSIC, tintableRubber);
 	}
 
 	/** 构造双面定制球拍：为 7 款名板 × 正反倒板预置精确 ABGR 烘焙变体（完全脱离 tintIndex=0 污染）。 */

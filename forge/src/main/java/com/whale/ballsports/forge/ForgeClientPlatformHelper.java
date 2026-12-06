@@ -55,8 +55,6 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 
 	private static final ModelIdentifier PADDLE_MODEL = new ModelIdentifier("ballsports", "pingpong_paddle", "inventory");
 	private static final ModelIdentifier CUSTOM_PADDLE_MODEL = new ModelIdentifier("ballsports", "custom_pingpong_paddle", "inventory");
-	private static final ModelIdentifier MAID_PADDLE_MODEL = new ModelIdentifier("ballsports", "maid_pingpong_paddle", "inventory");
-	private static final ModelIdentifier GIANT_MAID_PADDLE_MODEL = new ModelIdentifier("ballsports", "giant_maid_pingpong_paddle", "inventory");
 	private static final ModelIdentifier BADMINTON_RACKET_MODEL = new ModelIdentifier("ballsports", "badminton_racket", "inventory");
 	private static final ModelIdentifier MAID_BADMINTON_RACKET_MODEL = new ModelIdentifier("ballsports", "maid_badminton_racket", "inventory");
 
@@ -140,17 +138,6 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 				models.put(CUSTOM_PADDLE_MODEL, wrappedCustom);
 				BallSportsMod.LOGGER.info("[ballsports] Forge 定制双面球拍模型已替换为 3D 烘焙模型（custom_pingpong_paddle）");
 			}
-		}
-		BakedModel maidPaddle = models.get(MAID_PADDLE_MODEL);
-		if (maidPaddle != null && !(maidPaddle instanceof PaddleBakedModel)) {
-			models.put(MAID_PADDLE_MODEL, new PaddleBakedModel(maidPaddle, false));
-			BallSportsMod.LOGGER.info("[ballsports] Forge 女仆球拍模型已替换为 3D 烘焙模型（maid_pingpong_paddle）");
-		}
-		BakedModel giantMaidPaddle = models.get(GIANT_MAID_PADDLE_MODEL);
-		if (giantMaidPaddle != null && !(giantMaidPaddle instanceof PaddleBakedModel)) {
-			models.put(GIANT_MAID_PADDLE_MODEL, new PaddleBakedModel(
-					giantMaidPaddle, false, com.whale.ballsports.sport.pingpong.item.GiantMaidPingPongPaddleItem.MODEL_SCALE));
-			BallSportsMod.LOGGER.info("[ballsports] Forge 大型女仆球拍模型已替换为 2.8x 3D 烘焙模型（giant_maid_pingpong_paddle）");
 		}
 		BakedModel badmintonRacket = models.get(BADMINTON_RACKET_MODEL);
 		if (badmintonRacket != null) {

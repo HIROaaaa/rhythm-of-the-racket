@@ -56,6 +56,14 @@ public final class PaddleConfig {
 		return isBackhandSideActive() ? this.forehandRubber : this.backhandRubber;
 	}
 
+	/**
+	 * Resolves which rubber sheet faces the ball for a forehand vs backhand stroke,
+	 * respecting whether the paddle is currently twiddled ({@link #activeSide}).
+	 */
+	public RubberType rubberForStroke(boolean backhandShot) {
+		return backhandShot ? inactiveRubber() : activeRubber();
+	}
+
 	/** Swaps the active hitting face (0 <-> 1) when twiddling (B key). */
 	public PaddleConfig twiddled() {
 		return new PaddleConfig(this.blade, this.forehandRubber, this.backhandRubber, this.activeSide ^ 1);
@@ -84,6 +92,18 @@ public final class PaddleConfig {
 											   boolean isFarTable,
 											   double incomingSpeed) {
 		return this.blade.buildProfile(activeRubber(), power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
+	}
+
+	/** Resolves situational profile for a specific forehand/backhand stroke face (respecting twiddle state). */
+	public PaddlePhysicsProfile resolveProfileForHand(boolean backhandShot,
+													  double power,
+													  boolean isLoop,
+													  boolean isDrive,
+													  boolean isPush,
+													  boolean isChop,
+													  boolean isFarTable,
+													  double incomingSpeed) {
+		return this.blade.buildProfile(rubberForStroke(backhandShot), power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
 	}
 
 	@Override

@@ -9,7 +9,7 @@ import com.whale.ballsports.BallSportsMod;
 import com.whale.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
 import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.sport.pingpong.block.PingPongTableBlock;
-import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
+import com.whale.ballsports.sport.pingpong.equipment.RubberType;
 import com.whale.ballsports.core.net.ModNetworking;
 import com.whale.ballsports.sport.pingpong.equipment.PaddleProfileResolver;
 import com.whale.ballsports.sport.pingpong.physics.PaddlePhysicsProfile;
@@ -2622,19 +2622,10 @@ public class PingPongBallEntity extends Entity {
 			double totalSideRatio = s + (Math.toDegrees(eatSideRad) / Math.max(1.0, PLAYER_SIDE_MAX_DEGREES));
 			contactResult = applySideDeflection(contactResult, basis, totalSideRatio, outgoingSpeed);
 		}
-		if (smashMode && !spatial.isServe && this.getWorld() instanceof ServerWorld) {
-			ServerWorld serverWorld = (ServerWorld) this.getWorld();
-			boolean giantPaddle = MaidPingPongPaddleItem.isGiantMaidPaddle(player.getMainHandStack());
-			serverWorld.spawnParticles(ParticleTypes.FLAME,
-					this.getX(), this.getY() + this.hitboxHalf(), this.getZ(),
-					10, 0.12, 0.12, 0.12, 0.04);
-			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
-					SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.PLAYERS,
-					giantPaddle ? 1.25F : 0.9F, giantPaddle ? 0.60F : 1.45F);
-		}
 		int cooldownTicks = Math.max(1, (int) Math.round(HIT_COOLDOWN_TICKS * profile.cooldownMul()));
 		return finishBallHit(player, contactResult.velocity(), contactResult.spin(), forward, hitPower,
-				smashMode && !spatial.isServe, true, outTop, outSide, outWobble, outSink, cooldownTicks);
+				smashMode && !spatial.isServe, true, hand, stroke,
+				outTop, outSide, outWobble, outSink, cooldownTicks);
 	}
 
 	private static final double[] SMASH_SPEED_TIERS = {1.52, 1.40, 1.28, 1.16, 1.02, 0.88, 0.74, 0.62, 0.50, 0.40, 0.32};
@@ -2700,19 +2691,27 @@ public class PingPongBallEntity extends Entity {
 		if (flat.lengthSquared() > 1.0e-6) {
 			forward = flat.normalize();
 		}
-		return finishBallHit(hitter, outVel, outSpin, forward, MathHelper.clamp(power, 0.0, 1.0), true, true);
+		return finishBallHit(hitter, outVel, outSpin, forward, MathHelper.clamp(power, 0.0, 1.0), true, true, null, null);
 	}
 
 	/** 由女仆必杀求解器直接提交精确物理必杀初速度与上旋（求解阶段已计入全额阻力/3×马格努斯/球网包络）。 */
 	public boolean hitBySolvedSmash(LivingEntity hitter, Vec3d velocity, Vec3d spin,
 									  Vec3d fallbackDir, double power) {
+		return hitBySolvedSmash(hitter, velocity, spin, fallbackDir, power, null, null);
+	}
+
+	/** 携带手别与击球类型信息的同源必杀提交入口（保证女仆与玩家继承完全一致的冷却、胶皮音效与必杀粒子）。 */
+	public boolean hitBySolvedSmash(LivingEntity hitter, Vec3d velocity, Vec3d spin,
+									  Vec3d fallbackDir, double power,
+									  PlayerHand hand, StrokeType stroke) {
 		if (!this.enforcePreHitRallyLegality(hitter)) {
 			return false;
 		}
 		if (this.hitCooldown > 0) {
 			return false;
 		}
-		return finishBallHit(hitter, velocity, spin, fallbackDir, MathHelper.clamp(power, 0.0, 1.0), true, true);
+		return finishBallHit(hitter, velocity, spin, fallbackDir, MathHelper.clamp(power, 0.0, 1.0),
+				true, true, hand, stroke);
 	}
 
 	/** 指定目标局部坐标 (targetU, targetW) 的 3D 闭环必杀求解（同时返回高速下自补偿下扎上旋）。 */
@@ -3029,7 +3028,7 @@ public class PingPongBallEntity extends Entity {
 				forward.x * Math.cos(safeElev),
 				Math.sin(safeElev),
 				forward.z * Math.cos(safeElev)).normalize().multiply(safeSpeed);
-		return finishBallHit(player, outVel, randomSpin, forward, hitPower, false, false);
+		return finishBallHit(player, outVel, randomSpin, forward, hitPower, false, false, hand, stroke);
 	}
 
 	/** 由高精度落点求解器（例如女仆 AI）直接以计算好的物理出球速度与自旋击球。 */
@@ -3041,12 +3040,23 @@ public class PingPongBallEntity extends Entity {
 		if (this.hitCooldown > 0) {
 			return false;
 		}
-		return finishBallHit(hitter, velocity, spin, fallbackDir, MathHelper.clamp(hitPower, 0.0, 1.0), false, true);
+		return finishBallHit(hitter, velocity, spin, fallbackDir, MathHelper.clamp(hitPower, 0.0, 1.0),
+				false, true, null, null);
 	}
 
 	/** 由闭环发球/回球求解器直接提交完整预结算的速度与四维旋转参数，严禁二次改写。 */
 	public boolean hitWithSolvedMotion(LivingEntity hitter, Vec3d velocity, Vec3d spin,
 									   Vec3d fallbackDir, double hitPower,
+									   float outTopSpin, float outSideSpin,
+									   float outWobbleAmp, float outSinkBias) {
+		return hitWithSolvedMotion(hitter, velocity, spin, fallbackDir, hitPower, null, null,
+				outTopSpin, outSideSpin, outWobbleAmp, outSinkBias);
+	}
+
+	/** 携带手别与击球类型的完整闭环回球/发球提交入口，供女仆真实继承玩家装备冷却、正反面胶皮与击球视听特效。 */
+	public boolean hitWithSolvedMotion(LivingEntity hitter, Vec3d velocity, Vec3d spin,
+									   Vec3d fallbackDir, double hitPower,
+									   PlayerHand hand, StrokeType stroke,
 									   float outTopSpin, float outSideSpin,
 									   float outWobbleAmp, float outSinkBias) {
 		if (!this.enforcePreHitRallyLegality(hitter)) {
@@ -3055,10 +3065,16 @@ public class PingPongBallEntity extends Entity {
 		if (this.hitCooldown > 0) {
 			return false;
 		}
-		PaddlePhysicsProfile profile = resolvePaddleProfile(hitter);
+		double p = MathHelper.clamp(hitPower, 0.0, 1.0);
+		boolean isLoop = stroke != null && stroke.isLoop();
+		boolean isDrive = stroke != null && stroke.isDrive();
+		boolean isPush = stroke != null && stroke.isPush();
+		boolean isChop = stroke != null && stroke.isChop();
+		PaddlePhysicsProfile profile = PaddleProfileResolver.resolveForEntity(
+				hitter, hand, p, isLoop, isDrive, isPush, isChop, false, this.physicsVelocity.length());
 		int cooldownTicks = Math.max(1, (int) Math.round(HIT_COOLDOWN_TICKS * profile.cooldownMul()));
-		return finishBallHit(hitter, velocity, spin, fallbackDir, MathHelper.clamp(hitPower, 0.0, 1.0),
-				false, true, outTopSpin, outSideSpin, outWobbleAmp, outSinkBias, cooldownTicks);
+		return finishBallHit(hitter, velocity, spin, fallbackDir, p,
+				false, true, hand, stroke, outTopSpin, outSideSpin, outWobbleAmp, outSinkBias, cooldownTicks);
 	}
 
 	private double effectiveStaminaSpeedScale(LivingEntity player, boolean smashShot, boolean isServe) {
@@ -3075,17 +3091,24 @@ public class PingPongBallEntity extends Entity {
 
 	private boolean finishBallHit(LivingEntity player, Vec3d velocity, Vec3d spin,
 								  Vec3d fallbackDir, double hitPower, boolean smashShot,
-								  boolean velocityStaminaPreScaled) {
+								  boolean velocityStaminaPreScaled,
+								  PlayerHand hand, StrokeType stroke) {
 		Vec3d refDir = fallbackDir != null && fallbackDir.lengthSquared() > 1.0e-6
 				? fallbackDir
 				: (velocity.lengthSquared() > 1.0e-6 ? velocity : new Vec3d(1.0, 0.0, 0.0));
 		double rawTop = calculateTopspin(spin, refDir);
 		float derivedTop = PingPongSpinPhysics.clampSpin(rawTop / 3.4);
 		float derivedSide = PingPongSpinPhysics.clampSpin(-spin.y / 3.4);
-		PaddlePhysicsProfile profile = resolvePaddleProfile(player);
+		boolean isLoop = stroke != null && stroke.isLoop();
+		boolean isDrive = stroke != null && stroke.isDrive();
+		boolean isPush = stroke != null && stroke.isPush();
+		boolean isChop = stroke != null && stroke.isChop();
+		PaddlePhysicsProfile profile = PaddleProfileResolver.resolveForEntity(
+				player, hand, hitPower, isLoop, isDrive, isPush, isChop, false, this.physicsVelocity.length());
 		int cooldownTicks = Math.max(1, (int) Math.round(HIT_COOLDOWN_TICKS * profile.cooldownMul()));
 		return finishBallHit(player, velocity, spin, fallbackDir, hitPower, smashShot,
-				velocityStaminaPreScaled, derivedTop, derivedSide, (float) profile.wobbleOut(),
+				velocityStaminaPreScaled, hand, stroke,
+				derivedTop, derivedSide, (float) profile.wobbleOut(),
 				(float) (Math.abs(derivedTop) < 0.45F ? profile.sinkBiasOut() : profile.sinkBiasOut() * 0.30),
 				cooldownTicks);
 	}
@@ -3093,6 +3116,7 @@ public class PingPongBallEntity extends Entity {
 	private boolean finishBallHit(LivingEntity player, Vec3d velocity, Vec3d spin,
 								  Vec3d fallbackDir, double hitPower, boolean smashShot,
 								  boolean velocityStaminaPreScaled,
+								  PlayerHand hand, StrokeType stroke,
 								  float outTopSpin, float outSideSpin, float outWobbleAmp,
 								  float outSinkBias, int cooldownTicks) {
 		boolean wasServe = this.isAwaitingServe();
@@ -3174,26 +3198,9 @@ public class PingPongBallEntity extends Entity {
 
 		ModNetworking.broadcastBallMotion(this);
 
-		boolean giantPaddle = MaidPingPongPaddleItem.isGiantMaidPaddle(player.getMainHandStack());
-		float volume = giantPaddle
-				? 1.25F
-				: (float) MathHelper.clamp(0.75 + 0.35 * hitPower, 0.70, 1.15);
-		float pitch = giantPaddle
-				? (float) MathHelper.clamp(0.55 + 0.10 * hitPower, 0.55, 0.65)
-				: (float) MathHelper.clamp(1.55 + 0.30 * hitPower, 1.40, 1.95);
-		this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
-				SoundEvents.BLOCK_BAMBOO_WOOD_HIT, SoundCategory.PLAYERS, volume, pitch);
-		this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
-				SoundEvents.BLOCK_BAMBOO_HIT, SoundCategory.PLAYERS,
-				giantPaddle ? 1.05F : (float) MathHelper.clamp(0.55 + 0.30 * hitPower, 0.50, 0.95),
-				giantPaddle ? 0.62F : (float) MathHelper.clamp(1.80 + 0.20 * hitPower, 1.65, 2.0));
+		emitUnifiedHitEffects(player, hand, stroke, hitPower, this.pointHadSmash, wasServe,
+				this.topSpin, this.sideSpin, this.wobbleAmp, this.sinkBias);
 
-		if (this.pointHadSmash && this.getWorld() instanceof ServerWorld) {
-			ServerWorld serverWorld = (ServerWorld) this.getWorld();
-			serverWorld.spawnParticles(ParticleTypes.CRIT,
-					this.getX(), this.getY() + this.hitboxHalf(), this.getZ(),
-					3 + (int) Math.round(6.0 * hitPower), 0.08, 0.08, 0.08, 0.05);
-		}
 		this.pointHadHiddenServe = wasServe && this.armedHiddenServe;
 		this.armedHiddenServe = false;
 		if (this.pointHadHiddenServe) {
@@ -3212,6 +3219,90 @@ public class PingPongBallEntity extends Entity {
 			this.dataTracker.set(HIDDEN_SERVE_STEALTH, false);
 		}
 		return true;
+	}
+
+	/**
+	 * 玩家与女仆共用的统一击球视听特效通道：
+	 * 按击球类型（必杀/弧圈/快攻/削搓/发球）、胶皮（反胶/正胶/生胶/长胶/防弧）与力度生成触球爆发粒子与对应击球音效。
+	 */
+	private void emitUnifiedHitEffects(LivingEntity hitter, PlayerHand hand, StrokeType stroke,
+									   double hitPower, boolean smashShot, boolean wasServe,
+									   float outTop, float outSide, float outWobble, float outSink) {
+		RubberType rubber = (hitter != null)
+				? PaddleProfileResolver.resolveEffectiveRubber(
+						hitter.getMainHandStack(),
+						hitter instanceof PlayerEntity ? null : hand)
+				: null;
+		boolean giantScale = this.isGiantScale();
+		float baseVol = giantScale
+				? 1.20F
+				: (float) MathHelper.clamp(0.75 + 0.35 * hitPower, 0.70, 1.15);
+		float basePitch = giantScale
+				? (float) MathHelper.clamp(0.58 + 0.10 * hitPower, 0.56, 0.68)
+				: (float) MathHelper.clamp(1.55 + 0.30 * hitPower, 1.40, 1.95);
+		if (rubber == RubberType.SHORT_PIPS || rubber == RubberType.MEDIUM_PIPS) {
+			basePitch *= 1.10F;
+		} else if (rubber == RubberType.LONG_PIPS || rubber == RubberType.ANTI_SPIN) {
+			baseVol *= 0.88F;
+			basePitch *= 0.84F;
+		}
+		this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+				SoundEvents.BLOCK_BAMBOO_WOOD_HIT, SoundCategory.PLAYERS, baseVol, basePitch);
+		this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+				SoundEvents.BLOCK_BAMBOO_HIT, SoundCategory.PLAYERS,
+				giantScale ? 1.00F : (float) MathHelper.clamp(0.55 + 0.30 * hitPower, 0.50, 0.95),
+				giantScale ? 0.65F : (float) MathHelper.clamp((rubber == RubberType.SHORT_PIPS ? 1.92 : 1.80) + 0.18 * hitPower, 1.65, 2.10));
+
+		if (smashShot && !wasServe) {
+			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+					SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.PLAYERS,
+					giantScale ? 1.25F : 0.95F, giantScale ? 0.62F : 1.45F);
+		} else if ((stroke != null && (stroke.isLoop() || stroke.isChop()))
+				|| Math.abs(outTop) >= 0.60F || Math.abs(outSide) >= 0.55F) {
+			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+					SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS,
+					0.24F, stroke != null && stroke.isChop() ? 1.35F : 1.75F);
+		}
+
+		if (!(this.getWorld() instanceof ServerWorld)) {
+			return;
+		}
+		ServerWorld serverWorld = (ServerWorld) this.getWorld();
+		double px = this.getX();
+		double py = this.getY() + this.hitboxHalf();
+		double pz = this.getZ();
+
+		if (smashShot && !wasServe) {
+			serverWorld.spawnParticles(ParticleTypes.FLAME, px, py, pz, 10, 0.12, 0.12, 0.12, 0.04);
+			serverWorld.spawnParticles(ParticleTypes.CRIT, px, py, pz, 4 + (int) Math.round(6.0 * hitPower), 0.10, 0.10, 0.10, 0.06);
+			return;
+		}
+
+		boolean weirdPips = outWobble >= 0.032F || outSink >= 0.060F
+				|| rubber == RubberType.LONG_PIPS || rubber == RubberType.MEDIUM_PIPS;
+		if (weirdPips) {
+			DustParticleEffect pipsDust = new DustParticleEffect(new Vector3f(0.18F, 0.88F, 0.45F), 0.85F);
+			serverWorld.spawnParticles(pipsDust, px, py, pz, 7, 0.09, 0.09, 0.09, 0.02);
+			return;
+		}
+		if ((stroke != null && stroke.isLoop()) || outTop >= 0.55F) {
+			DustParticleEffect loopDust = new DustParticleEffect(new Vector3f(1.0F, 0.38F, 0.12F), 0.82F);
+			serverWorld.spawnParticles(loopDust, px, py, pz, 6, 0.08, 0.08, 0.08, 0.02);
+			serverWorld.spawnParticles(ParticleTypes.CRIT, px, py, pz, 2, 0.06, 0.06, 0.06, 0.04);
+			return;
+		}
+		if ((stroke != null && (stroke.isChop() || stroke.isPush())) || outTop <= -0.35F) {
+			DustParticleEffect backDust = new DustParticleEffect(new Vector3f(0.22F, 0.72F, 1.0F), 0.78F);
+			serverWorld.spawnParticles(backDust, px, py, pz, 6, 0.08, 0.08, 0.08, 0.015);
+			return;
+		}
+		if (Math.abs(outSide) >= 0.42F) {
+			DustParticleEffect sideDust = new DustParticleEffect(new Vector3f(0.84F, 0.32F, 1.0F), 0.78F);
+			serverWorld.spawnParticles(sideDust, px, py, pz, 6, 0.08, 0.08, 0.08, 0.02);
+			return;
+		}
+		DustParticleEffect crispDust = new DustParticleEffect(new Vector3f(0.95F, 0.95F, 0.90F), 0.68F);
+		serverWorld.spawnParticles(crispDust, px, py, pz, 4, 0.07, 0.07, 0.07, 0.015);
 	}
 
 	public UUID getLastTeamHitterUuid(int teamSideSign) {

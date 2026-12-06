@@ -14,7 +14,7 @@ import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
-import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
+import com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import com.whale.ballsports.core.registry.ModItems;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import com.whale.ballsports.core.match.MatchBallHelper;
@@ -188,7 +188,7 @@ public final class MaidPingPongCompat {
 			List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box, m -> m != null && m.isAlive());
 			for (int i = 0; i < maids.size(); i++) {
 				EntityMaid maid = maids.get(i);
-				boolean holdsSportItem = MaidPingPongPaddleItem.isAnyMaidPaddle(maid.getMainHandStack())
+				boolean holdsSportItem = PingPongPaddleItem.isPingPongPaddle(maid.getMainHandStack())
 						|| maid.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
 						|| MaidBallSportsTask.UID.equals(maid.getTask().getUid());
 				if (holdsSportItem) {
@@ -285,7 +285,29 @@ public final class MaidPingPongCompat {
 	}
 
 	public static boolean isHoldingMaidPaddle(EntityMaid maid) {
-		return maid != null && MaidPingPongPaddleItem.isAnyMaidPaddle(maid.getMainHandStack());
+		return maid != null && PingPongPaddleItem.isPingPongPaddle(maid.getMainHandStack());
+	}
+
+	private static ItemStack selectArenaPaddle(int sideIdx, int slotIdx) {
+		int pick = (sideIdx * 3 + slotIdx) % 8;
+		switch (pick) {
+			case 0:
+				return CustomPingPongPaddleItem.presetViscariaStandard();
+			case 1:
+				return CustomPingPongPaddleItem.presetFanZhendongPower();
+			case 2:
+				return CustomPingPongPaddleItem.presetHurricaneLong5Loop();
+			case 3:
+				return CustomPingPongPaddleItem.presetClipperShortPips();
+			case 4:
+				return CustomPingPongPaddleItem.presetMizutaniMediumPips();
+			case 5:
+				return CustomPingPongPaddleItem.presetSuperZlc();
+			case 6:
+				return CustomPingPongPaddleItem.presetJooSaehyukLongPips();
+			default:
+				return new ItemStack(ModItems.PINGPONG_PADDLE);
+		}
 	}
 
 	private static int spawnArenaTeams(ServerWorld world, ServerPlayerEntity actor,
@@ -339,7 +361,7 @@ public final class MaidPingPongCompat {
 				maid.getSchedulePos().setConfigured(true);
 				maid.getSchedulePos().setHomeModeEnable(maid, maidHomePos);
 				maid.setPositionTarget(maidHomePos, 64);
-				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.GIANT_MAID_PINGPONG_PADDLE));
+				maid.setStackInHand(Hand.MAIN_HAND, selectArenaPaddle(s, idx));
 				if (board == null) {
 					maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.PINGPONG_BALL, 1));
 				}

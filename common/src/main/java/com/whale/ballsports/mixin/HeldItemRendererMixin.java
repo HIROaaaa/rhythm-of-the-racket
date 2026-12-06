@@ -87,9 +87,7 @@ public class HeldItemRendererMixin {
 										   boolean leftHanded, MatrixStack matrices,
 										   VertexConsumerProvider vertexConsumers, int light,
 										   CallbackInfo ci) {
-		boolean isPingPong = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
-				|| item.isOf(ModItems.MAID_PINGPONG_PADDLE)
-				|| item.isOf(ModItems.GIANT_MAID_PINGPONG_PADDLE);
+		boolean isPingPong = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item);
 		boolean isBadminton = item.getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem
 				|| item.getItem() instanceof com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 		MinecraftClient mc = MinecraftClient.getInstance();

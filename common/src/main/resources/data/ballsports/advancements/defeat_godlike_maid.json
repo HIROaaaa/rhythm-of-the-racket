@@ -2,7 +2,7 @@
 	"parent": "ballsports:defeat_lunatic_maid",
 	"display": {
 		"icon": {
-			"item": "ballsports:maid_pingpong_paddle"
+			"item": "ballsports:custom_pingpong_paddle"
 		},
 		"title": {
 			"translate": "advancement.pingpong.defeat_godlike_maid.title"

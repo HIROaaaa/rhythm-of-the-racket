@@ -2,7 +2,7 @@
 	"parent": "ballsports:win_match",
 	"display": {
 		"icon": {
-			"item": "ballsports:maid_pingpong_paddle"
+			"item": "ballsports:custom_pingpong_paddle"
 		},
 		"title": {
 			"translate": "advancement.pingpong.defeat_lunatic_maid.title"

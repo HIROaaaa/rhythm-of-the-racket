@@ -124,17 +124,13 @@ public class PingPongPaddleItem extends Item implements DyeableItem {
 	}
 
 	/**
-	 * 手里拿的是不是「任意可击球的球拍」——玩家球拍与女仆球拍都算。
+	 * 手里拿的是不是「任意可击球的球拍」——经典拍与双面定制拍均算（供玩家与车万女仆共用）。
 	 *
 	 * <p>【用途】手持球拍时<b>禁止破坏方块</b>（见 {@code MinecraftClientMixin#ballsports$blockBreaking}
-	 * 与 {@code BallSportsMod} 里注册的 {@code PlayerBlockBreakEvents.BEFORE}）。
-	 * 拿球拍时左键是「按住蓄力击球」，而原版会顺带推进挖掘进度 ——
-	 * 用户实测「对着球台左键会把球台直接撸掉」。</p>
+	 * 与 {@code BallSportsMod} 里注册的 {@code PlayerBlockBreakEvents.BEFORE}）。</p>
 	 */
 	public static boolean isPaddleStack(ItemStack stack) {
-		return stack != null && !stack.isEmpty()
-				&& (stack.getItem() instanceof PingPongPaddleItem
-				|| stack.getItem() instanceof MaidPingPongPaddleItem);
+		return isPingPongPaddle(stack);
 	}
 
 	/** 主手是否拿着任意球拍（球拍 = 禁止挖方块）。 */

@@ -10,7 +10,7 @@ import com.whale.ballsports.compat.maid.badminton.MaidBadmintonBehavior;
 import com.whale.ballsports.compat.maid.pingpong.MaidPingPongBehavior;
 import com.whale.ballsports.core.registry.ModItems;
 import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
-import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
+import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import net.minecraft.entity.ai.brain.task.Task;
 import net.minecraft.item.ItemStack;
 import net.minecraft.screen.NamedScreenHandlerFactory;
@@ -36,7 +36,7 @@ public class MaidBallSportsTask implements IMaidTask {
 
 	@Override
 	public ItemStack getIcon() {
-		return ModItems.PINGPONG_GUIDEBOOK.getDefaultStack();
+		return ModItems.PINGPONG_PADDLE.getDefaultStack();
 	}
 
 	@Override
@@ -53,7 +53,7 @@ public class MaidBallSportsTask implements IMaidTask {
 
 	public static boolean isAnySportsRacket(ItemStack stack) {
 		return stack != null && !stack.isEmpty()
-				&& (MaidPingPongPaddleItem.isAnyMaidPaddle(stack)
+				&& (PingPongPaddleItem.isPingPongPaddle(stack)
 				|| stack.getItem() instanceof MaidBadmintonRacketItem);
 	}
 

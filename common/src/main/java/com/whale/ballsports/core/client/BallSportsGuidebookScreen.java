@@ -407,18 +407,13 @@ public class BallSportsGuidebookScreen extends Screen {
 
 		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.ch3.right.title", COL_HEADING_RED,
 				new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()));
-		ry = drawRecipeBox(context, rx, ry, w, "guide.ballsports.recipe.maid_paddle", mx, my,
-				new ItemStack(ModItems.PINGPONG_PADDLE), new ItemStack(Items.PINK_DYE), ItemStack.EMPTY,
-				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
-				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
-				new ItemStack(ModItems.MAID_PINGPONG_PADDLE));
-		ry += 4;
 		ry = drawRecipeBox(context, rx, ry, w, "guide.ballsports.recipe.table", mx, my,
 				new ItemStack(Items.BLUE_WOOL), new ItemStack(Items.BLUE_WOOL), new ItemStack(Items.BLUE_WOOL),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(Items.STICK), ItemStack.EMPTY, new ItemStack(Items.STICK),
 				new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()));
-		drawWrappedScaled(context, rx, ry + 4, w, Text.translatable("guide.ballsports.ch3.table_note"), 0.80F, COL_INK);
+		ry = drawSection(context, rx, ry + 4, w, "guide.ballsports.ch3.maid_share.h", "guide.ballsports.ch3.maid_share.b", COL_HEADING_BLUE);
+		drawWrappedScaled(context, rx, ry + 2, w, Text.translatable("guide.ballsports.ch3.table_note"), 0.80F, COL_INK);
 	}
 
 	/** 第4章：物品功能与配方（记分牌、一键球馆建造核心、发光地胶） */

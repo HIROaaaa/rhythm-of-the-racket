@@ -613,8 +613,7 @@ public final class ScoreboardMatchRegistry {
 		if (world instanceof net.minecraft.server.world.ServerWorld && findActiveMatchNear(world, Vec3d.ofCenter(origin)) == null) {
 			net.minecraft.util.math.Box nearBox = net.minecraft.util.math.Box.of(Vec3d.ofCenter(origin), 16.0, 8.0, 16.0);
 			int paddleHolders = world.getEntitiesByClass(net.minecraft.entity.LivingEntity.class, nearBox,
-					e -> e.isAlive() && (com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(e.getMainHandStack())
-							|| com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem.isAnyMaidPaddle(e.getMainHandStack()))).size();
+					e -> e.isAlive() && com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(e.getMainHandStack())).size();
 			if (paddleHolders >= 3 && (st.points & 1) == 0) {
 				int turn = (st.points / 2) & 3;
 				String sideKey = (turn == 0 || turn == 2) ? "gui.ballsports.scoreboard.team_red" : "gui.ballsports.scoreboard.team_blue";
