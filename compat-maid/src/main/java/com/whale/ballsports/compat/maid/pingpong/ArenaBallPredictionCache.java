@@ -4,7 +4,7 @@ import com.whale.ballsports.compat.maid.MaidBallSportsTask;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
-import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
+import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.sport.pingpong.physics.PingPongPhysics;
 import com.whale.ballsports.sport.pingpong.physics.TableGeometry;
@@ -213,7 +213,7 @@ public final class ArenaBallPredictionCache {
 			if (existing.primaryAssignee != null) {
 				Entity curPrimary = world.getEntity(existing.primaryAssignee);
 				if (curPrimary instanceof EntityMaid && curPrimary.isAlive()
-						&& MaidPingPongPaddleItem.isAnyMaidPaddle(((EntityMaid) curPrimary).getMainHandStack())) {
+						&& PingPongPaddleItem.isPingPongPaddle(((EntityMaid) curPrimary).getMainHandStack())) {
 					return existing;
 				}
 			} else {
@@ -251,7 +251,7 @@ public final class ArenaBallPredictionCache {
 				}
 				EntityMaid candidate = (EntityMaid) e;
 				if (!candidate.isAlive()
-						|| !MaidPingPongPaddleItem.isAnyMaidPaddle(candidate.getMainHandStack())
+						|| !PingPongPaddleItem.isPingPongPaddle(candidate.getMainHandStack())
 						|| candidate.getTask() == null
 						|| !MaidBallSportsTask.UID.equals(candidate.getTask().getUid())) {
 					continue;
@@ -275,7 +275,7 @@ public final class ArenaBallPredictionCache {
 					EntityMaid.class,
 					Box.of(table.center, boxSpan, 18.0, boxSpan),
 					m -> m.isAlive()
-							&& MaidPingPongPaddleItem.isAnyMaidPaddle(m.getMainHandStack())
+							&& PingPongPaddleItem.isPingPongPaddle(m.getMainHandStack())
 							&& m.getTask() != null
 							&& MaidBallSportsTask.UID.equals(m.getTask().getUid()));
 			for (int i = 0; i < nearby.size(); i++) {

@@ -1,20 +1,16 @@
 package com.whale.ballsports.sport.pingpong.equipment;
 
+import com.whale.ballsports.core.util.PlayerHand;
 import com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
-import com.whale.ballsports.sport.pingpong.item.GiantMaidPingPongPaddleItem;
-import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.ballsports.sport.pingpong.physics.PaddlePhysicsProfile;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
 
 /**
- * Resolves the effective {@link PaddlePhysicsProfile} for any entity holding a ping-pong paddle
- * (custom dual-sided blade+rubber paddle, classic dyed paddle, or Maid / Giant Maid paddle).
+ * Resolves the effective {@link PaddlePhysicsProfile} for any player or maid holding a ping-pong paddle
+ * (custom dual-sided blade+rubber paddle or classic dyed paddle).
  */
 public final class PaddleProfileResolver {
-
-	private static final PaddlePhysicsProfile MAID_PADDLE_PROFILE = new PaddlePhysicsProfile(
-			1.00, 0.02, 1.00, 0.92, 0.00, 0.000, 0.000, 1.05, 0.4, 1.00);
 
 	private PaddleProfileResolver() {
 	}
@@ -27,14 +23,42 @@ public final class PaddleProfileResolver {
 														boolean isChop,
 														boolean isFarTable,
 														double incomingSpeed) {
+		return resolveForEntity(entity, null, power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
+	}
+
+	/**
+	 * Resolves the effective physics profile for an entity; when {@code hand} is non-null (e.g. maid stroke),
+	 * automatically selects the forehand or backhand rubber face (respecting twiddle state).
+	 */
+	public static PaddlePhysicsProfile resolveForEntity(LivingEntity entity,
+														PlayerHand hand,
+														double power,
+														boolean isLoop,
+														boolean isDrive,
+														boolean isPush,
+														boolean isChop,
+														boolean isFarTable,
+														double incomingSpeed) {
 		if (entity == null) {
 			return PaddlePhysicsProfile.BASELINE;
 		}
-		return resolveForStack(entity.getMainHandStack(),
+		return resolveForStack(entity.getMainHandStack(), hand,
 				power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
 	}
 
 	public static PaddlePhysicsProfile resolveForStack(ItemStack stack,
+													   double power,
+													   boolean isLoop,
+													   boolean isDrive,
+													   boolean isPush,
+													   boolean isChop,
+													   boolean isFarTable,
+													   double incomingSpeed) {
+		return resolveForStack(stack, null, power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
+	}
+
+	public static PaddlePhysicsProfile resolveForStack(ItemStack stack,
+													   PlayerHand hand,
 													   double power,
 													   boolean isLoop,
 													   boolean isDrive,
@@ -47,13 +71,44 @@ public final class PaddleProfileResolver {
 		}
 		if (stack.getItem() instanceof CustomPingPongPaddleItem) {
 			PaddleConfig cfg = CustomPingPongPaddleItem.getConfig(stack);
-			return cfg.resolveProfile(power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
-		}
-		if (stack.getItem() instanceof MaidPingPongPaddleItem
-				|| stack.getItem() instanceof GiantMaidPingPongPaddleItem) {
-			return MAID_PADDLE_PROFILE;
+			return resolveForConfig(cfg, hand, power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
 		}
 		return PaddlePhysicsProfile.BASELINE;
+	}
+
+	/** Pure-Java profile resolution shared by players, maids, and unit tests. */
+	public static PaddlePhysicsProfile resolveForConfig(PaddleConfig cfg,
+														PlayerHand hand,
+														double power,
+														boolean isLoop,
+														boolean isDrive,
+														boolean isPush,
+														boolean isChop,
+														boolean isFarTable,
+														double incomingSpeed) {
+		if (cfg == null) {
+			return PaddlePhysicsProfile.BASELINE;
+		}
+		if (hand != null) {
+			return cfg.resolveProfileForHand(hand == PlayerHand.BACKHAND,
+					power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
+		}
+		return cfg.resolveProfile(power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
+	}
+
+	public static BladeType resolveBladeType(ItemStack stack) {
+		if (stack != null && !stack.isEmpty() && stack.getItem() instanceof CustomPingPongPaddleItem) {
+			return CustomPingPongPaddleItem.getConfig(stack).blade();
+		}
+		return null;
+	}
+
+	public static RubberType resolveEffectiveRubber(ItemStack stack, PlayerHand hand) {
+		if (stack != null && !stack.isEmpty() && stack.getItem() instanceof CustomPingPongPaddleItem) {
+			PaddleConfig cfg = CustomPingPongPaddleItem.getConfig(stack);
+			return hand != null ? cfg.rubberForStroke(hand == PlayerHand.BACKHAND) : cfg.activeRubber();
+		}
+		return null;
 	}
 
 	/** Base hit-radius multiplier for sweet-spot / reach checks prior to swing impact. */

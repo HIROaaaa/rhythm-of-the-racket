@@ -13,8 +13,6 @@ public final class PaddleModelPlugin implements ModelLoadingPlugin {
 
 	private static final ModelIdentifier PADDLE_MODEL =
 			ModelIdentifier.ofInventoryVariant(PingPongMod.id("pingpong_paddle"));
-	private static final ModelIdentifier MAID_PADDLE_MODEL =
-			ModelIdentifier.ofInventoryVariant(PingPongMod.id("maid_pingpong_paddle"));
 
 	private PaddleModelPlugin() {
 	}
@@ -33,9 +31,6 @@ public final class PaddleModelPlugin implements ModelLoadingPlugin {
 			}
 			if (PADDLE_MODEL.equals(topId)) {
 				return new PaddleBakedModel(model, true);
-			}
-			if (MAID_PADDLE_MODEL.equals(topId)) {
-				return new PaddleBakedModel(model, false);
 			}
 			return model;
 		});

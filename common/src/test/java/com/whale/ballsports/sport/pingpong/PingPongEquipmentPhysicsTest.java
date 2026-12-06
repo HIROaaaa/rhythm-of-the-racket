@@ -1,7 +1,9 @@
 package com.whale.ballsports.sport.pingpong;
 
+import com.whale.ballsports.core.util.PlayerHand;
 import com.whale.ballsports.sport.pingpong.equipment.BladeType;
 import com.whale.ballsports.sport.pingpong.equipment.PaddleConfig;
+import com.whale.ballsports.sport.pingpong.equipment.PaddleProfileResolver;
 import com.whale.ballsports.sport.pingpong.equipment.RubberType;
 import com.whale.ballsports.sport.pingpong.physics.PaddlePhysicsProfile;
 import com.whale.ballsports.sport.pingpong.physics.PingPongSpinPhysics;
@@ -228,7 +230,6 @@ public class PingPongEquipmentPhysicsTest {
 			palettes.add(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.paletteForBlade(blade));
 		}
 		palettes.add(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.classicPalette());
-		palettes.add(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.maidPalette());
 
 		for (int pIdx = 0; pIdx < palettes.size(); pIdx++) {
 			com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HandlePalette pal = palettes.get(pIdx);
@@ -321,6 +322,70 @@ public class PingPongEquipmentPhysicsTest {
 					assertTrue(handleSideQuads[0] > 50 && handleBotQuads[0] > 0);
 				}
 			}
+		}
+	}
+
+	@Test
+	void maidAndPlayerShareEquipmentPhysicsForehandBackhandAndSpinReversal() {
+		// 经典拍走 BASELINE
+		PaddlePhysicsProfile classicFh = PaddleProfileResolver.resolveForConfig(
+				null, PlayerHand.FOREHAND, 0.70, true, false, false, false, false, 0.45);
+		PaddlePhysicsProfile classicBh = PaddleProfileResolver.resolveForConfig(
+				null, PlayerHand.BACKHAND, 0.70, true, false, false, false, false, 0.45);
+		assertEquals(PaddlePhysicsProfile.BASELINE.speedMul(), classicFh.speedMul(), 1.0e-6);
+		assertEquals(PaddlePhysicsProfile.BASELINE.spinGenMul(), classicBh.spinGenMul(), 1.0e-6);
+
+		// 朱世赫（正手反胶 + 反手长胶）：正手与反手自动对应不同胶皮参数，且与玩家 activeSide 同源
+		PaddleConfig jooDual = new PaddleConfig(
+				BladeType.JOO_SAEHYUK, RubberType.INVERTED, RubberType.LONG_PIPS, PaddleConfig.SIDE_FOREHAND_RED);
+		PaddlePhysicsProfile maidFh = PaddleProfileResolver.resolveForConfig(
+				jooDual, PlayerHand.FOREHAND, 0.75, true, false, false, false, false, 0.55);
+		PaddlePhysicsProfile playerActive = PaddleProfileResolver.resolveForConfig(
+				jooDual, null, 0.75, true, false, false, false, false, 0.55);
+		assertEquals(playerActive.speedMul(), maidFh.speedMul(), 1.0e-6);
+		assertEquals(playerActive.spinGenMul(), maidFh.spinGenMul(), 1.0e-6);
+		assertEquals(playerActive.spinReverseFactor(), maidFh.spinReverseFactor(), 1.0e-6);
+
+		PaddlePhysicsProfile maidBhLongPips = PaddleProfileResolver.resolveForConfig(
+				jooDual, PlayerHand.BACKHAND, 0.55, false, false, false, true, true, 0.65);
+		assertTrue(maidBhLongPips.spinReverseFactor() < -0.80, "Maid backhand long pips must reverse spin");
+		assertTrue(maidBhLongPips.wobbleOut() >= 0.06, "Maid backhand long pips must produce wobble");
+
+		PingPongSpinPhysics.ReceiveContactResult fhOut = PingPongSpinPhysics.resolveReceiveContact(
+				0.55, 1.2F, 0.0F, 0.85F, 0.0F, 0.75, false, maidFh, 0.35);
+		PingPongSpinPhysics.ReceiveContactResult bhOut = PingPongSpinPhysics.resolveReceiveContact(
+				0.55, 1.2F, 0.0F, 0.15F, 0.0F, 0.55, false, maidBhLongPips, 0.15);
+		assertTrue(fhOut.outTopSpin > 0.85F, "Forehand Inverted should drive strong topspin");
+		assertTrue(bhOut.outTopSpin < -0.80F, "Backhand Long Pips should reverse incoming +1.2 topspin to backspin");
+		assertTrue(bhOut.outWobbleAmp >= 0.06F);
+
+		// 尊重球拍当前倒板状态（SIDE_BACKHAND_BLACK）：正手与反手对应胶皮同步对调
+		PaddleConfig twiddled = jooDual.twiddled();
+		PaddlePhysicsProfile twiddledFh = PaddleProfileResolver.resolveForConfig(
+				twiddled, PlayerHand.FOREHAND, 0.55, false, false, false, true, true, 0.65);
+		PaddlePhysicsProfile twiddledBh = PaddleProfileResolver.resolveForConfig(
+				twiddled, PlayerHand.BACKHAND, 0.75, true, false, false, false, false, 0.55);
+		assertEquals(maidBhLongPips.spinReverseFactor(), twiddledFh.spinReverseFactor(), 1.0e-6);
+		assertEquals(maidFh.spinGenMul(), twiddledBh.spinGenMul(), 1.0e-6);
+
+		// 全 7 款底板 × 5 种胶皮均能无异常解析并展现五胶差异（正胶加速、生胶下沉、长胶反转、防弧卸力）
+		for (BladeType blade : BladeType.values()) {
+			PaddleConfig pipsAndAnti = new PaddleConfig(blade, RubberType.SHORT_PIPS, RubberType.ANTI_SPIN, PaddleConfig.SIDE_FOREHAND_RED);
+			PaddlePhysicsProfile shortPipsProf = PaddleProfileResolver.resolveForConfig(
+					pipsAndAnti, PlayerHand.FOREHAND, 0.65, false, true, false, false, false, 0.50);
+			PaddlePhysicsProfile antiProf = PaddleProfileResolver.resolveForConfig(
+					pipsAndAnti, PlayerHand.BACKHAND, 0.45, false, false, true, false, false, 0.80);
+			assertTrue(shortPipsProf.speedMul() > antiProf.speedMul(), "Short Pips must rebound faster than Anti-Spin for " + blade);
+			assertTrue(antiProf.incomingSpeedDamping() >= 0.30, "Anti-Spin must damp incoming speed for " + blade);
+			assertTrue(shortPipsProf.sinkBiasOut() >= 0.08, "Short Pips must retain sink bias for " + blade);
+
+			PaddleConfig medAndInverted = new PaddleConfig(blade, RubberType.MEDIUM_PIPS, RubberType.INVERTED, PaddleConfig.SIDE_FOREHAND_RED);
+			PaddlePhysicsProfile medProf = PaddleProfileResolver.resolveForConfig(
+					medAndInverted, PlayerHand.FOREHAND, 0.60, false, true, false, false, false, 0.50);
+			PaddlePhysicsProfile invProf = PaddleProfileResolver.resolveForConfig(
+					medAndInverted, PlayerHand.BACKHAND, 0.70, true, false, false, false, false, 0.50);
+			assertTrue(medProf.wobbleOut() >= 0.035 && medProf.sinkBiasOut() >= 0.10);
+			assertTrue(invProf.spinGenMul() > medProf.spinGenMul());
 		}
 	}
 }

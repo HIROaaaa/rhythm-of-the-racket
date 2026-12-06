@@ -58,8 +58,6 @@ public final class ModItemGroups {
 							entries.add(PingPongEquipmentRegistry.RUBBER_MEDIUM_PIPS);
 							entries.add(PingPongEquipmentRegistry.RUBBER_LONG_PIPS);
 							entries.add(PingPongEquipmentRegistry.RUBBER_ANTI_SPIN);
-							entries.add(ModItems.MAID_PINGPONG_PADDLE);
-							entries.add(ModItems.GIANT_MAID_PINGPONG_PADDLE);
 							entries.add(ModItems.PINGPONG_BALL);
 							entries.add(ModBlocks.PINGPONG_TABLE.asItem());
 							entries.add(ModBlocks.GIANT_PINGPONG_TABLE_ITEM);

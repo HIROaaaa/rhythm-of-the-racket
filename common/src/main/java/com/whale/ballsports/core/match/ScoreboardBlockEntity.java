@@ -7,7 +7,6 @@ import com.whale.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
 import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.sport.pingpong.block.PingPongTableBlock;
 import com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity;
-import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.ballsports.core.registry.ModItems;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import com.whale.ballsports.sport.pingpong.physics.TableGeometry;
@@ -1935,8 +1934,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private static boolean isPaddleStack(net.minecraft.item.ItemStack stack) {
-		return !stack.isEmpty() && (MaidPingPongPaddleItem.isAnyMaidPaddle(stack)
-				|| stack.getItem() instanceof PingPongPaddleItem
+		return !stack.isEmpty() && (PingPongPaddleItem.isPingPongPaddle(stack)
 				|| BadmintonRacketItem.isAnyRacket(stack));
 	}
 

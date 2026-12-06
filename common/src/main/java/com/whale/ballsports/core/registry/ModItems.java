@@ -8,9 +8,7 @@ import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.item.ShuttlecockItem;
 import com.whale.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
-import com.whale.ballsports.sport.pingpong.item.GiantMaidPingPongPaddleItem;
 import com.whale.ballsports.sport.pingpong.item.GiantPingPongHallBuilderItem;
-import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.ballsports.sport.pingpong.item.PingPongBallItem;
 import com.whale.ballsports.sport.pingpong.item.PingPongHallBuilderItem;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
@@ -21,14 +19,8 @@ import net.minecraft.item.ItemStack;
 /** 物品注册表。 */
 public final class ModItems {
 
-	/** 乒乓球拍：主手持有，左键挥拍击球，右键搓/削。 */
+	/** 乒乓球拍：主手持有，左键挥拍击球，右键搓/削（玩家与女仆共用）。 */
 	public static Item PINGPONG_PADDLE;
-
-	/** 女仆专用乒乓球拍：交给车万女仆并在乒乓球模式下触发对战/陪练发球。 */
-	public static Item MAID_PINGPONG_PADDLE;
-
-	/** 大型女仆专用乒乓球拍：2.8x 放大模型，扩大扫拍范围并适配巨型球台。 */
-	public static Item GIANT_MAID_PINGPONG_PADDLE;
 
 	/** 乒乓球（物品形态）：右键按住蓄力上抛，可以被球拍击打。使用不消耗（用户需求 24）。 */
 	public static Item PINGPONG_BALL;
@@ -63,8 +55,6 @@ public final class ModItems {
 	public static void register() {
 		// 注册走 Registrar（延迟构造，避免 Forge 注册表已冻结报错）
 		Registrar.item("pingpong_paddle", () -> new PingPongPaddleItem(new Item.Settings().maxCount(1)), v -> PINGPONG_PADDLE = v);
-		Registrar.item("maid_pingpong_paddle", () -> new MaidPingPongPaddleItem(new Item.Settings().maxCount(1)), v -> MAID_PINGPONG_PADDLE = v);
-		Registrar.item("giant_maid_pingpong_paddle", () -> new GiantMaidPingPongPaddleItem(new Item.Settings().maxCount(1)), v -> GIANT_MAID_PINGPONG_PADDLE = v);
 		Registrar.item("pingpong_ball", () -> new PingPongBallItem(new Item.Settings().maxCount(16)), v -> PINGPONG_BALL = v);
 		Registrar.item("pingpong_hall_builder", () -> new PingPongHallBuilderItem(new Item.Settings().maxCount(1)), v -> PINGPONG_HALL_BUILDER = v);
 		Registrar.item("giant_pingpong_hall_builder", () -> new GiantPingPongHallBuilderItem(new Item.Settings().maxCount(1)), v -> GIANT_PINGPONG_HALL_BUILDER = v);

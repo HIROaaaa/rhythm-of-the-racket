@@ -346,7 +346,7 @@ public class PingPongHallBuilderItem extends Item {
 		chest.setStack(4, new ItemStack(ModItems.PINGPONG_BALL, 16));
 		chest.setStack(9, new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
 		if (includeMaidGear) {
-			chest.setStack(5, new ItemStack(ModItems.MAID_PINGPONG_PADDLE));
+			chest.setStack(5, com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetViscariaStandard());
 			chest.setStack(6, PingPongPaddleItem.dyedStack(0x9333EA));
 			chest.setStack(7, PingPongPaddleItem.dyedStack(0xEC4899));
 			chest.setStack(8, PingPongPaddleItem.dyedStack(0x06B6D4));

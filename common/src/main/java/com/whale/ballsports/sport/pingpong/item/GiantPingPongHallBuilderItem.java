@@ -214,8 +214,8 @@ public class GiantPingPongHallBuilderItem extends Item {
 			BlockEntity be = world.getBlockEntity(cp);
 			if (be instanceof ChestBlockEntity) {
 				ChestBlockEntity chest = (ChestBlockEntity) be;
-				chest.setStack(0, new ItemStack(ModItems.GIANT_MAID_PINGPONG_PADDLE, 4));
-				chest.setStack(1, new ItemStack(ModItems.MAID_PINGPONG_PADDLE, 4));
+				chest.setStack(0, com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetViscariaStandard());
+				chest.setStack(1, com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetFanZhendongPower());
 				chest.setStack(2, PingPongPaddleItem.dyedStack(0xB22222));
 				chest.setStack(3, PingPongPaddleItem.dyedStack(0x2563EB));
 				chest.setStack(4, new ItemStack(ModItems.PINGPONG_BALL, 16));

@@ -1,7 +1,0 @@
-{
-	"parent": "ballsports:item/pingpong_paddle_v7",
-	"textures": {
-		"particle": "ballsports:item/paddle_surface",
-		"layer0": "ballsports:item/paddle_surface"
-	}
-}
