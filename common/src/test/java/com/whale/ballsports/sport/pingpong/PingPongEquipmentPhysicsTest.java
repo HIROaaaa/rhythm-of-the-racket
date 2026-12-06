@@ -185,4 +185,142 @@ public class PingPongEquipmentPhysicsTest {
 				});
 		assertTrue(classicHandleTintCount[0] > 0, "Dyed handle path must emit tintIndex 0 only for center stripe");
 	}
+
+	@Test
+	void paddleBakedModelUvInterpolationBoundsAndOutwardNormalsPassAcrossAllVariants() {
+		float[][] quadrants = {
+				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.UV_WHITE,
+				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.UV_RUBBER,
+				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.UV_WOOD_NEUTRAL,
+				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.UV_METAL
+		};
+		float[][] expectedNormBounds = {
+				{0.0F, 0.0F, 0.5F, 0.5F},
+				{0.5F, 0.0F, 1.0F, 0.5F},
+				{0.0F, 0.5F, 0.5F, 1.0F},
+				{0.5F, 0.5F, 1.0F, 1.0F}
+		};
+		float atlasMinU = 0.125F, atlasMaxU = 0.375F;
+		float atlasMinV = 0.250F, atlasMaxV = 0.500F;
+		for (int i = 0; i < quadrants.length; i++) {
+			float[] q = quadrants[i];
+			float[] exp = expectedNormBounds[i];
+			float normU0 = (q[0] + 0.15F) / 16.0F;
+			float normV0 = (q[1] + 0.15F) / 16.0F;
+			float normU1 = (q[2] - 0.15F) / 16.0F;
+			float normV1 = (q[3] - 0.15F) / 16.0F;
+			assertTrue(normU0 > exp[0] && normU1 < exp[2] && normU0 < normU1,
+					"Normalized U must stay strictly inside quadrant " + i);
+			assertTrue(normV0 > exp[1] && normV1 < exp[3] && normV0 < normV1,
+					"Normalized V must stay strictly inside quadrant " + i);
+
+			float[] interp = com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.interpolateQuadUv(
+					atlasMinU, atlasMaxU, atlasMinV, atlasMaxV, q);
+			assertTrue(interp[0] >= atlasMinU && interp[2] <= atlasMaxU && interp[0] < interp[2],
+					"Interpolated U must stay within [minU, maxU] for quadrant " + i);
+			assertTrue(interp[1] >= atlasMinV && interp[3] <= atlasMaxV && interp[1] < interp[3],
+					"Interpolated V must stay within [minV, maxV] for quadrant " + i);
+		}
+
+		java.util.List<com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HandlePalette> palettes =
+				new java.util.ArrayList<>();
+		for (BladeType blade : BladeType.values()) {
+			palettes.add(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.paletteForBlade(blade));
+		}
+		palettes.add(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.classicPalette());
+		palettes.add(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.maidPalette());
+
+		for (int pIdx = 0; pIdx < palettes.size(); pIdx++) {
+			com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HandlePalette pal = palettes.get(pIdx);
+			boolean[] swappedOpts = (pIdx < BladeType.values().length) ? new boolean[]{false, true} : new boolean[]{false};
+			boolean[] handleTintOpts = (pal == com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.classicPalette())
+					? new boolean[]{false, true} : new boolean[]{false};
+			for (boolean swapped : swappedOpts) {
+				for (boolean tintHandle : handleTintOpts) {
+					final int[] totalQuads = {0};
+					final int[] frontRubberQuads = {0};
+					final int[] backRubberQuads = {0};
+					final int[] handleSideQuads = {0};
+					final int[] handleBotQuads = {0};
+
+					com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.emitFullGeometry(
+							pal, 1, swapped, tintHandle,
+							(uv, dir, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, rgb, tintIndex) -> {
+								totalQuads[0]++;
+								float[] coords = {x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3};
+								for (float c : coords) {
+									assertTrue(Float.isFinite(c), "Vertex coordinate must be finite");
+									float norm = c / 16.0F;
+									assertTrue(norm >= 0.0F && norm <= 1.0F,
+											"Normalized model coordinate must lie in [0, 1], got " + norm);
+								}
+
+								float[] n = com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.computeQuadNormal(
+										x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3);
+								assertTrue(n[3] > 1.0e-6F, "Quad normal must be non-degenerate");
+								net.minecraft.util.math.Direction resolved =
+										com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.resolveQuadDirection(
+												n[0], n[1], n[2], dir);
+								assertEquals(resolved, dir, "Emitted Direction must match geometric outward normal");
+								float dirDot = n[0] * dir.getOffsetX() + n[1] * dir.getOffsetY() + n[2] * dir.getOffsetZ();
+								assertTrue(dirDot > 0.0F, "Geometric normal must agree with BakedQuad Direction");
+
+								float[] qUv = com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.interpolateQuadUv(
+										atlasMinU, atlasMaxU, atlasMinV, atlasMaxV, uv);
+								int packedNorm = com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.packNormal(n[0], n[1], n[2]);
+								int abgr = (tintIndex >= 0) ? -1
+										: com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.packAbgr(rgb);
+								int[] packed = com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.buildQuadVertexData(
+										x0 / 16.0F, y0 / 16.0F, z0 / 16.0F,
+										x1 / 16.0F, y1 / 16.0F, z1 / 16.0F,
+										x2 / 16.0F, y2 / 16.0F, z2 / 16.0F,
+										x3 / 16.0F, y3 / 16.0F, z3 / 16.0F,
+										abgr, qUv[0], qUv[1], qUv[2], qUv[3], packedNorm);
+								assertEquals(32, packed.length);
+								assertEquals(Float.floatToRawIntBits(x0 / 16.0F), packed[0]);
+								assertEquals(abgr, packed[3]);
+								assertEquals(Float.floatToRawIntBits(qUv[0]), packed[4]);
+								assertEquals(0, packed[6]);
+								assertEquals(packedNorm, packed[7]);
+
+								float cx = (x0 + x1 + x2 + x3) * 0.25F / 16.0F;
+								float cy = (y0 + y1 + y2 + y3) * 0.25F / 16.0F;
+								float cz = (z0 + z1 + z2 + z3) * 0.25F / 16.0F;
+								float minQy = Math.min(Math.min(y0, y1), Math.min(y2, y3));
+								float maxQy = Math.max(Math.max(y0, y1), Math.max(y2, y3));
+
+								if (dir == net.minecraft.util.math.Direction.SOUTH
+										&& minQy >= com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.RUBBER_CUT_Y - 1.0e-3F
+										&& cz > 0.525F) {
+									frontRubberQuads[0]++;
+									assertTrue(n[2] > 0.9F, "Front rubber quad must face +Z");
+								}
+								if (dir == net.minecraft.util.math.Direction.NORTH
+										&& minQy >= com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.RUBBER_CUT_Y - 1.0e-3F
+										&& cz < 0.475F) {
+									backRubberQuads[0]++;
+									assertTrue(n[2] < -0.9F, "Back rubber quad must face -Z");
+								}
+								if (maxQy <= 0.201F && dir == net.minecraft.util.math.Direction.DOWN) {
+									handleBotQuads[0]++;
+									assertTrue(n[1] < -0.9F, "Handle bottom cap must face -Y");
+								}
+								if (minQy >= 0.199F && maxQy <= 6.221F
+										&& dir != net.minecraft.util.math.Direction.UP
+										&& dir != net.minecraft.util.math.Direction.DOWN) {
+									handleSideQuads[0]++;
+									float radialDot = n[0] * (cx - 0.5F) + n[2] * (cz - 0.5F);
+									assertTrue(radialDot > 0.0F,
+											"FL handle side outward normal must point away from axis (0.5, 0.5), got " + radialDot
+													+ " at cy=" + cy);
+								}
+							});
+
+					assertTrue(totalQuads[0] > 150);
+					assertTrue(frontRubberQuads[0] > 0 && backRubberQuads[0] > 0);
+					assertTrue(handleSideQuads[0] > 50 && handleBotQuads[0] > 0);
+				}
+			}
+		}
+	}
 }

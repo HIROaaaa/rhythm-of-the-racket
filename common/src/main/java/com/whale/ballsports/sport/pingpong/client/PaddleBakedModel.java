@@ -11,11 +11,9 @@ import net.minecraft.client.render.model.BakedQuad;
 import net.minecraft.client.render.model.json.ModelOverrideList;
 import net.minecraft.client.render.model.json.ModelTransformation;
 import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteAtlasTexture;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.random.Random;
 
@@ -81,13 +79,11 @@ public final class PaddleBakedModel implements BakedModel {
 		0.19F, 0.25F, 0.34F, 0.60F, 0.84F, 1.00F
 	};
 
-	/** 专用于顶点着色的 32×32 高亮度中性表面图集四象限 UV */
-	private static final float[] UV_WHITE = {0.0F, 0.0F, 8.0F, 8.0F};
-	private static final float[] UV_RUBBER = {8.0F, 0.0F, 16.0F, 8.0F};
-	private static final float[] UV_WOOD_NEUTRAL = {0.0F, 8.0F, 8.0F, 16.0F};
-	private static final float[] UV_METAL = {8.0F, 8.0F, 16.0F, 16.0F};
-
-	private static final Identifier SURFACE_TEXTURE_ID = Identifier.of("ballsports", "item/paddle_surface");
+	/** 专用于顶点着色的 32×32 高亮度中性表面图集四象限 UV（0..16 模型语义） */
+	public static final float[] UV_WHITE = {0.0F, 0.0F, 8.0F, 8.0F};
+	public static final float[] UV_RUBBER = {8.0F, 0.0F, 16.0F, 8.0F};
+	public static final float[] UV_WOOD_NEUTRAL = {0.0F, 8.0F, 8.0F, 16.0F};
+	public static final float[] UV_METAL = {8.0F, 8.0F, 16.0F, 16.0F};
 
 	private static final int BLACK_RUBBER_RGB = 0x222428;
 	private static final int MAID_RUBBER_FRONT_RGB = 0xDF4478;
@@ -188,6 +184,16 @@ public final class PaddleBakedModel implements BakedModel {
 			0xC92B2E, 0xE4E8EE, 0xD45542,
 			0xD8DDE3, 0xB82226, PingPongPaddleItem.CUSTOM_RED_RUBBER_COLOR, true, false);
 
+	/** 返回经典球拍配色方案（供单元测试与外部校验使用）。 */
+	public static HandlePalette classicPalette() {
+		return PALETTE_CLASSIC;
+	}
+
+	/** 返回女仆球拍配色方案（供单元测试与外部校验使用）。 */
+	public static HandlePalette maidPalette() {
+		return PALETTE_MAID;
+	}
+
 	/** 根据底板枚举返回高还原度实物 3D 配色方案。 */
 	public static HandlePalette paletteForBlade(BladeType blade) {
 		if (blade == null) {
@@ -232,7 +238,6 @@ public final class PaddleBakedModel implements BakedModel {
 
 	private final BakedModel original;
 	private final Sprite sprite;
-	private final Sprite surfaceSprite;
 	private final int redRubberTintIndex;
 	private final boolean tintHandleCenter;
 	private final boolean swappedFaces;
@@ -259,6 +264,9 @@ public final class PaddleBakedModel implements BakedModel {
 	public static PaddleBakedModel forCustomPaddle(BakedModel original) {
 		if (original == null) {
 			return null;
+		}
+		if (original instanceof PaddleBakedModel) {
+			return (PaddleBakedModel) original;
 		}
 		BladeType[] blades = BladeType.values();
 		PaddleBakedModel[][] variants = new PaddleBakedModel[blades.length][2];
@@ -306,9 +314,9 @@ public final class PaddleBakedModel implements BakedModel {
 	private PaddleBakedModel(BakedModel original, int redRubberTintIndex, boolean tintHandleCenter,
 							 boolean swappedFaces, float modelScale, HandlePalette palette,
 							 ModelOverrideList overrideList) {
-		this.original = original;
-		this.sprite = resolveSafeSprite(original);
-		this.surfaceSprite = resolveSurfaceSprite(this.sprite);
+		BakedModel unwrapped = (original instanceof PaddleBakedModel) ? ((PaddleBakedModel) original).original : original;
+		this.original = unwrapped;
+		this.sprite = resolveSafeSprite(unwrapped);
 		this.redRubberTintIndex = redRubberTintIndex;
 		this.tintHandleCenter = tintHandleCenter;
 		this.swappedFaces = swappedFaces;
@@ -336,21 +344,8 @@ public final class PaddleBakedModel implements BakedModel {
 			if (missing != null && missing.getParticleSprite() != null) {
 				return missing.getParticleSprite();
 			}
-			return client.getSpriteAtlas(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE)
-					.apply(Identifier.ofVanilla("missingno"));
 		}
 		return null;
-	}
-
-	private static Sprite resolveSurfaceSprite(Sprite fallback) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client != null && client.getBakedModelManager() != null) {
-			Sprite surface = client.getSpriteAtlas(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE).apply(SURFACE_TEXTURE_ID);
-			if (surface != null && !surface.getContents().getId().getPath().contains("missingno")) {
-				return surface;
-			}
-		}
-		return fallback;
 	}
 
 	private static final class CustomPaddleOverrideList extends ModelOverrideList {
@@ -421,9 +416,14 @@ public final class PaddleBakedModel implements BakedModel {
 	public static void emitFullGeometry(HandlePalette pal, int redRubberTintIndex,
 										boolean swappedFaces, boolean tintHandleCenter,
 										QuadConsumer out) {
-		buildHead(pal, redRubberTintIndex, swappedFaces, out);
-		buildFlHandle(pal, tintHandleCenter, out);
-		buildHandleEmblems(pal, out);
+		QuadConsumer directedOut = (uv, hintDir, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, rgb, tintIndex) -> {
+			float[] n = computeQuadNormal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3);
+			Direction resolved = n[3] > 1.0e-6F ? resolveQuadDirection(n[0], n[1], n[2], hintDir) : hintDir;
+			out.accept(uv, resolved, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, rgb, tintIndex);
+		};
+		buildHead(pal, redRubberTintIndex, swappedFaces, directedOut);
+		buildFlHandle(pal, tintHandleCenter, directedOut);
+		buildHandleEmblems(pal, directedOut);
 	}
 
 	private static float headHalfWidth(int sliceIdx, HandlePalette pal) {
@@ -825,6 +825,74 @@ public final class PaddleBakedModel implements BakedModel {
 		return (SCALE_ANCHOR_Z + (z - SCALE_ANCHOR_Z) * this.modelScale) * PX;
 	}
 
+	/** 使用纯跨版本一致的 minU/maxU 线性插值计算 UV，彻底消除 1.20.1 与 1.21.1 getFrameU 标度差异。 */
+	public static float[] interpolateQuadUv(float minU, float maxU, float minV, float maxV, float[] uv) {
+		float normU0 = (uv[0] + 0.15F) / 16.0F;
+		float normV0 = (uv[1] + 0.15F) / 16.0F;
+		float normU1 = (uv[2] - 0.15F) / 16.0F;
+		float normV1 = (uv[3] - 0.15F) / 16.0F;
+		return new float[]{
+				minU + (maxU - minU) * normU0,
+				minV + (maxV - minV) * normV0,
+				minU + (maxU - minU) * normU1,
+				minV + (maxV - minV) * normV1
+		};
+	}
+
+	/** 计算对角线叉积单位法线 {@code [nx, ny, nz, len]}，兼容矩形与首尾退化三角形封口。 */
+	public static float[] computeQuadNormal(float x0, float y0, float z0,
+											float x1, float y1, float z1,
+											float x2, float y2, float z2,
+											float x3, float y3, float z3) {
+		float ax = x2 - x0;
+		float ay = y2 - y0;
+		float az = z2 - z0;
+		float bx = x3 - x1;
+		float by = y3 - y1;
+		float bz = z3 - z1;
+		float nx = ay * bz - az * by;
+		float ny = az * bx - ax * bz;
+		float nz = ax * by - ay * bx;
+		float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+		if (len > 1.0e-6F) {
+			nx /= len;
+			ny /= len;
+			nz /= len;
+		}
+		return new float[]{nx, ny, nz, len};
+	}
+
+	/** 按单位法线最大绝对分量推导精确 {@link Direction}，保证与 BakedQuad 顶点法线一致。 */
+	public static Direction resolveQuadDirection(float nx, float ny, float nz, Direction fallback) {
+		if (nx * nx + ny * ny + nz * nz <= 1.0e-12F) {
+			return fallback;
+		}
+		return Direction.getFacing(nx, ny, nz);
+	}
+
+	/** 将单位法线打包为 3×signed-byte 顶点法线字段。 */
+	public static int packNormal(float nx, float ny, float nz) {
+		int nbx = ((byte) Math.round(nx * 127.0F)) & 0xFF;
+		int nby = ((byte) Math.round(ny * 127.0F)) & 0xFF;
+		int nbz = ((byte) Math.round(nz * 127.0F)) & 0xFF;
+		return nbx | (nby << 8) | (nbz << 16);
+	}
+
+	/** 按原版 {@code POSITION_COLOR_TEXTURE_LIGHT_NORMAL} 布局打包 32-int 顶点数组。 */
+	public static int[] buildQuadVertexData(float vx0, float vy0, float vz0,
+											float vx1, float vy1, float vz1,
+											float vx2, float vy2, float vz2,
+											float vx3, float vy3, float vz3,
+											int abgrColor, float u0, float v0, float u1, float v1,
+											int packedNormal) {
+		int[] data = new int[32];
+		packVertex(data, 0, vx0, vy0, vz0, abgrColor, u0, v0, packedNormal);
+		packVertex(data, 1, vx1, vy1, vz1, abgrColor, u1, v0, packedNormal);
+		packVertex(data, 2, vx2, vy2, vz2, abgrColor, u1, v1, packedNormal);
+		packVertex(data, 3, vx3, vy3, vz3, abgrColor, u0, v1, packedNormal);
+		return data;
+	}
+
 	private void emitQuad(List<BakedQuad> out, float[] uv, Direction dir,
 						  float x0, float y0, float z0,
 						  float x1, float y1, float z1,
@@ -844,47 +912,25 @@ public final class PaddleBakedModel implements BakedModel {
 		float vy3 = scaleY(y3);
 		float vz3 = scaleZ(z3);
 
-		// 对角线叉积 (p2 - p0) × (p3 - p1)：同时兼容矩形四边形与首尾三点退化封口三角形，保证 100% 精确单位法线
-		float ax = vx2 - vx0;
-		float ay = vy2 - vy0;
-		float az = vz2 - vz0;
-		float bx = vx3 - vx1;
-		float by = vy3 - vy1;
-		float bz = vz3 - vz1;
-		float nx = ay * bz - az * by;
-		float ny = az * bx - ax * bz;
-		float nz = ax * by - ay * bx;
-		float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-		int packedNormal = 0;
-		if (len > 1.0e-6F) {
-			nx /= len;
-			ny /= len;
-			nz /= len;
-			int nbx = ((byte) Math.round(nx * 127.0F)) & 0xFF;
-			int nby = ((byte) Math.round(ny * 127.0F)) & 0xFF;
-			int nbz = ((byte) Math.round(nz * 127.0F)) & 0xFF;
-			packedNormal = nbx | (nby << 8) | (nbz << 16);
-		}
+		float[] normal = computeQuadNormal(vx0, vy0, vz0, vx1, vy1, vz1, vx2, vy2, vz2, vx3, vy3, vz3);
+		int packedNormal = normal[3] > 1.0e-6F ? packNormal(normal[0], normal[1], normal[2]) : 0;
+		Direction resolvedDir = normal[3] > 1.0e-6F
+				? resolveQuadDirection(normal[0], normal[1], normal[2], dir)
+				: dir;
 
-		Sprite quadSprite = this.surfaceSprite != null ? this.surfaceSprite
-				: (this.sprite != null ? this.sprite : resolveSafeSprite(this.original));
+		Sprite quadSprite = this.sprite != null ? this.sprite : resolveSafeSprite(this.original);
 		if (quadSprite == null) {
 			return;
 		}
-		float u0 = quadSprite.getFrameU((uv[0] + 0.15F) / 16.0F);
-		float v0 = quadSprite.getFrameV((uv[1] + 0.15F) / 16.0F);
-		float u1 = quadSprite.getFrameU((uv[2] - 0.15F) / 16.0F);
-		float v1 = quadSprite.getFrameV((uv[3] - 0.15F) / 16.0F);
-
+		float[] quadUv = interpolateQuadUv(
+				quadSprite.getMinU(), quadSprite.getMaxU(),
+				quadSprite.getMinV(), quadSprite.getMaxV(), uv);
 		int abgrColor = (tintIndex >= 0) ? -1 : packAbgr(rgb);
+		int[] data = buildQuadVertexData(
+				vx0, vy0, vz0, vx1, vy1, vz1, vx2, vy2, vz2, vx3, vy3, vz3,
+				abgrColor, quadUv[0], quadUv[1], quadUv[2], quadUv[3], packedNormal);
 
-		int[] data = new int[32];
-		packVertex(data, 0, vx0, vy0, vz0, abgrColor, u0, v0, packedNormal);
-		packVertex(data, 1, vx1, vy1, vz1, abgrColor, u1, v0, packedNormal);
-		packVertex(data, 2, vx2, vy2, vz2, abgrColor, u1, v1, packedNormal);
-		packVertex(data, 3, vx3, vy3, vz3, abgrColor, u0, v1, packedNormal);
-
-		out.add(new BakedQuad(data, tintIndex, dir, quadSprite, true));
+		out.add(new BakedQuad(data, tintIndex, resolvedDir, quadSprite, true));
 	}
 
 	private static void packVertex(int[] data, int vertexIndex,
