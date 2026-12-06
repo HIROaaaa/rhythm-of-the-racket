@@ -105,7 +105,7 @@ public final class BallSportsClient {
 		registerKeyBindings(clientHelper);
 		clientHelper.registerItemColor(
 				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof PingPongPaddleItem
-						? ((PingPongPaddleItem) stack.getItem()).getColor(stack)
+						? (0xFF000000 | ((PingPongPaddleItem) stack.getItem()).getColor(stack))
 						: -1,
 				() -> ModItems.PINGPONG_PADDLE);
 		clientHelper.registerItemColor(
@@ -113,7 +113,7 @@ public final class BallSportsClient {
 				() -> com.whale.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry.CUSTOM_PINGPONG_PADDLE);
 		clientHelper.registerItemColor(
 				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof BadmintonRacketItem
-						? ((BadmintonRacketItem) stack.getItem()).getColor(stack)
+						? (0xFF000000 | ((BadmintonRacketItem) stack.getItem()).getColor(stack))
 						: -1,
 				() -> ModItems.BADMINTON_RACKET);
 

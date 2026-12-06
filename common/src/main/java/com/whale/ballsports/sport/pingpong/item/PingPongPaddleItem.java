@@ -40,14 +40,20 @@ import java.util.List;
 public class PingPongPaddleItem extends Item implements DyeableItem {
 
 	/** 默认经典乒乓球拍红胶皮颜色 */
-	public static final int DEFAULT_RUBBER_COLOR = 0xB22222;
+	public static final int DEFAULT_RUBBER_COLOR = 0xC82828;
 	/** 定制双面球拍正/反手红胶皮纯正红色 */
-	public static final int CUSTOM_RED_RUBBER_COLOR = 0xD62828;
+	public static final int CUSTOM_RED_RUBBER_COLOR = 0xC82828;
 	/** 潜行右键回收球的半径（格） */
 	public static final double CLEAR_RADIUS = 16.0;
 
 	public PingPongPaddleItem(Settings settings) {
 		super(settings);
+	}
+
+	/** 判断玩家是否对经典球拍进行过显式染色。 */
+	public boolean hasCustomColor(ItemStack stack) {
+		net.minecraft.nbt.NbtCompound display = stack != null && !stack.isEmpty() ? stack.getSubNbt(DISPLAY_KEY) : null;
+		return display != null && display.contains(COLOR_KEY, 99);
 	}
 
 	@Override
