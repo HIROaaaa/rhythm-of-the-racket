@@ -65,8 +65,10 @@ public final class ModNetworking {
 	public static final byte ACTION_HAND_MODE = 3;
 	public static final byte ACTION_SMASH_ACTIVATE = 4;
 	public static final byte ACTION_BADMINTON_STATE = 5;
+	public static final byte ACTION_TWIDDLE = 6;
 
 	private static final int PINGPONG_SWING_TICKS = 6;
+	private static final int TWIDDLE_COOLDOWN_TICKS = 6;
 	private static final int BADMINTON_SERVE_ANIM_TICKS = 11;
 	private static final int BADMINTON_CLEAR_ANIM_TICKS = 9;
 	private static final int BADMINTON_SMASH_ANIM_TICKS = 10;
@@ -84,6 +86,8 @@ public final class ModNetworking {
 
 	/** 记录每个玩家上次挥拍的游戏时间，用于限流 */
 	private static final Map<UUID, Long> LAST_SWING = new HashMap<>();
+	/** 记录每个玩家上次倒板的时间（6 tick 防连发）。 */
+	private static final Map<UUID, Long> LAST_TWIDDLE = new HashMap<>();
 
 	private ModNetworking() {
 	}
@@ -99,7 +103,10 @@ public final class ModNetworking {
 			float a = buf.readFloat();
 			float b = buf.readFloat();
 			byte handId = buf.readByte();
-			server.execute(() -> handleAction(player, action, a, b, handId));
+			int forwardInput = buf.isReadable() ? buf.readByte() : 0;
+			boolean sneaking = buf.isReadable() && buf.readBoolean();
+			float yawSwipeDeg = buf.isReadable() ? buf.readFloat() : 0.0F;
+			server.execute(() -> handleAction(player, action, a, b, handId, forwardInput, sneaking, yawSwipeDeg));
 		});
 
 		BallSportsServices.PLATFORM.registerC2S(SCOREBOARD_ACTION_CHANNEL, (server, player, buf) -> {
@@ -287,8 +294,14 @@ public final class ModNetworking {
 			float sz = buf.readFloat();
 			boolean smashShot = buf.readBoolean();
 			int revision = buf.readVarInt();
+			float topSpin = buf.isReadable() ? buf.readFloat() : 0.0F;
+			float sideSpin = buf.isReadable() ? buf.readFloat() : 0.0F;
+			float wobbleAmp = buf.isReadable() ? buf.readFloat() : 0.0F;
+			float sinkBias = buf.isReadable() ? buf.readFloat() : 0.0F;
+			int flightAge = buf.isReadable() ? buf.readVarInt() : 0;
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
-					applyMotion(entityId, px, py, pz, vx, vy, vz, sx, sy, sz, smashShot, revision));
+					applyMotion(entityId, px, py, pz, vx, vy, vz, sx, sy, sz, smashShot, revision,
+							topSpin, sideSpin, wobbleAmp, sinkBias, flightAge));
 		});
 
 		BallSportsServices.client().registerS2C(SHUTTLE_MOTION_CHANNEL, buf -> {
@@ -405,13 +418,33 @@ public final class ModNetworking {
 	 * @param strafeDir   -1 = 按住 A（向左变线），+1 = 按住 D（向右变线），0 = 无横向变线按键
 	 */
 	public static void sendSwing(double power, boolean rightButton, int strafeDir) {
+		sendSwing(power, rightButton, strafeDir, 0, false, 0.0F);
+	}
+
+	/**
+	 * 松手挥拍（含 Stage 1 直觉造转输入：前推/后拉 + 潜行下蹲 + 视角横向挥动）。
+	 *
+	 * @param power        蓄力力度 0~1
+	 * @param rightButton  true = 右键（搓球/削球），false = 左键（攻球/弧圈）
+	 * @param strafeDir    -1 = A（向左变线），+1 = D（向右变线），0 = 无
+	 * @param forwardInput +1 = W（前压上旋），-1 = S，0 = 无
+	 * @param sneaking     true = 按住 Shift（下蹲搓削下旋）
+	 * @param yawSwipeDeg  近期水平视角横扫角度（deg）
+	 */
+	public static void sendSwing(double power, boolean rightButton, int strafeDir,
+								 int forwardInput, boolean sneaking, float yawSwipeDeg) {
 		final int handId = ballSportsClientHand();
 		final int packed = (handId & 0x7F) | (rightButton ? 0x80 : 0);
+		final byte clampedFwd = (byte) Math.max(-1, Math.min(1, forwardInput));
+		final float clampedYaw = Float.isNaN(yawSwipeDeg) ? 0.0F : Math.max(-45.0F, Math.min(45.0F, yawSwipeDeg));
 		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
 			buf.writeByte(ACTION_SWING);
 			buf.writeFloat((float) power);
 			buf.writeFloat((float) strafeDir);
 			buf.writeByte((byte) packed);
+			buf.writeByte(clampedFwd);
+			buf.writeBoolean(sneaking);
+			buf.writeFloat(clampedYaw);
 		});
 	}
 
@@ -442,6 +475,17 @@ public final class ModNetworking {
 		final int handId = ballSportsClientHand();
 		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
 			buf.writeByte(ACTION_SMASH_ACTIVATE);
+			buf.writeFloat(0.0F);
+			buf.writeFloat(0.0F);
+			buf.writeByte((byte) handId);
+		});
+	}
+
+	/** 按 R 键切换定制乒乓球拍的正反手击球胶皮面（红 <-> 黑倒板）。 */
+	public static void sendTwiddlePaddle() {
+		final int handId = ballSportsClientHand();
+		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
+			buf.writeByte(ACTION_TWIDDLE);
 			buf.writeFloat(0.0F);
 			buf.writeFloat(0.0F);
 			buf.writeByte((byte) handId);
@@ -593,6 +637,12 @@ public final class ModNetworking {
 		final boolean smashShot = ball.isSmashShot();
 		final int revision = ball.getMotionRevision();
 
+		final float topSpin = ball.getTopSpin();
+		final float sideSpin = ball.getSideSpin();
+		final float wobbleAmp = ball.getWobbleAmp();
+		final float sinkBias = ball.getSinkBias();
+		final int flightAge = ball.getFlightAge();
+
 		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
 				BallSportsServices.PLATFORM.trackingPlayers(ball));
 		UUID owner = ball.getOwnerUuid();
@@ -617,28 +667,24 @@ public final class ModNetworking {
 				buf.writeFloat((float) spin.z);
 				buf.writeBoolean(smashShot);
 				buf.writeVarInt(revision);
+				buf.writeFloat(topSpin);
+				buf.writeFloat(sideSpin);
+				buf.writeFloat(wobbleAmp);
+				buf.writeFloat(sinkBias);
+				buf.writeVarInt(flightAge);
 			});
 		}
 	}
 
 	/**
-	 * 服务端每 tick 的「按需同步」：只在球的自旋够大、而且离上次同步够久时才发。
-	 *
-	 * 【为什么要这个】原来只在**击球那一瞬间**发一次 ball_motion，于是客户端两次包之间
-	 * 只能靠原版位置包插值 —— 那里面没有马格努斯加速度，屏幕上就是一条直线，
-	 * 只有击球那一下"动一下"（用户原话：「侧旋只有击球的那一下能向侧面动一下」）。
-	 * 现在自旋球每 {@link #MOTION_RESYNC_TICKS} tick 补一次权威速度与自旋，
-	 * 客户端的预测积分就不会漂太久；自旋很小时完全不发包，几乎不增加带宽。
+	 * 服务端每 tick 的「按需同步」：只在球的自旋/怪球状态够大、而且离上次同步够久时才发。
 	 */
 	public static void syncBallMotionIfNeeded(PingPongBallEntity ball) {
-		if (!(ball.getWorld() instanceof ServerWorld)) {
-			return;
-		}
-		if (ball.isPointEnded() || ball.isReturning()) {
+		if (!(ball.getWorld() instanceof ServerWorld) || ball.isPointEnded() || ball.isReturning()) {
 			return;
 		}
 		Vec3d spin = ball.getSpin();
-		if (spin.lengthSquared() < MOTION_SYNC_MIN_SPIN_SQ) {
+		if (!ball.hasActiveSpinState() && spin.lengthSquared() < MOTION_SYNC_MIN_SPIN_SQ) {
 			return;
 		}
 		if (ball.age % MOTION_RESYNC_TICKS != 0) {
@@ -656,7 +702,8 @@ public final class ModNetworking {
 	// 服务端逻辑
 	// ==================================================================
 
-	private static void handleAction(ServerPlayerEntity player, byte action, float a, float b, byte handId) {
+	private static void handleAction(ServerPlayerEntity player, byte action, float a, float b, byte handId,
+									 int forwardInput, boolean sneaking, float yawSwipeDeg) {
 		if (player.isRemoved() || player.isSpectator()) {
 			return;
 		}
@@ -676,7 +723,7 @@ public final class ModNetworking {
 				PaddlePoseTracker.broadcast(player.getServer(), player, true);
 				break;
 			case ACTION_SWING:
-				swing(player, a, Math.round(b), handId, state);
+				swing(player, a, Math.round(b), handId, forwardInput, sneaking, yawSwipeDeg, state);
 				break;
 			case ACTION_CHARGE:
 				state.swingPower = 0.0F;
@@ -703,22 +750,59 @@ public final class ModNetworking {
 				state.swingPower = 0.0F;
 				PaddlePoseTracker.broadcast(player.getServer(), player, false);
 				break;
+			case ACTION_TWIDDLE:
+				handleTwiddlePaddle(player);
+				break;
 			default:
 				break;
 		}
 	}
 
+	private static void handleTwiddlePaddle(ServerPlayerEntity player) {
+		net.minecraft.item.ItemStack stack = player.getMainHandStack();
+		if (!(stack.getItem() instanceof com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem)) {
+			return;
+		}
+		long now = player.getWorld().getTime();
+		Long last = LAST_TWIDDLE.get(player.getUuid());
+		if (last != null && now - last < TWIDDLE_COOLDOWN_TICKS) {
+			return;
+		}
+		LAST_TWIDDLE.put(player.getUuid(), now);
+		com.whale.ballsports.sport.pingpong.equipment.PaddleConfig cfg =
+				com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.twiddle(stack);
+		player.getWorld().playSound(null, player.getX(), player.getY(), player.getZ(),
+				net.minecraft.sound.SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,
+				net.minecraft.sound.SoundCategory.PLAYERS, 0.55F, 1.55F);
+		player.getWorld().playSound(null, player.getX(), player.getY(), player.getZ(),
+				net.minecraft.sound.SoundEvents.BLOCK_BAMBOO_WOOD_TRAPDOOR_OPEN,
+				net.minecraft.sound.SoundCategory.PLAYERS, 0.45F, 1.85F);
+		net.minecraft.text.Text faceLabel = net.minecraft.text.Text.translatable(
+				cfg.isBackhandSideActive()
+						? "tooltip.ballsports.paddle.face.black"
+						: "tooltip.ballsports.paddle.face.red");
+		net.minecraft.text.Text activeRubberLabel = net.minecraft.text.Text.translatable(cfg.activeRubber().translationKey);
+		net.minecraft.text.Text inactiveRubberLabel = net.minecraft.text.Text.translatable(cfg.inactiveRubber().translationKey);
+		player.sendMessage(net.minecraft.text.Text.translatable(
+				"message.ballsports.paddle.twiddled",
+				faceLabel, activeRubberLabel, inactiveRubberLabel)
+				.formatted(cfg.isBackhandSideActive() ? net.minecraft.util.Formatting.AQUA : net.minecraft.util.Formatting.GOLD), true);
+	}
+
 	/** 处理一次挥拍：校验 → 找球 → 算物理 → 播放动画。 */
 	private static void swing(ServerPlayerEntity player, float charge, int strafeDir, byte handId,
+							  int forwardInput, boolean sneaking, float yawSwipeDeg,
 							  PaddlePoseTracker.State state) {
 		// 校验 1：必须真的拿着球拍
 		if (!(player.getMainHandStack().getItem() instanceof PingPongPaddleItem)) {
 			return;
 		}
-		// 校验 2：挥拍频率限流
+		// 校验 2：挥拍频率限流（结合底板与胶皮击球冷却倍率）
 		long now = player.getWorld().getTime();
+		long swingCd = Math.max(1L, Math.round(SWING_COOLDOWN_TICKS
+				* com.whale.ballsports.sport.pingpong.equipment.PaddleProfileResolver.cooldownMultiplier(player.getMainHandStack())));
 		Long last = LAST_SWING.get(player.getUuid());
-		if (last != null && now - last < SWING_COOLDOWN_TICKS) {
+		if (last != null && now - last < swingCd) {
 			return;
 		}
 		LAST_SWING.put(player.getUuid(), now);
@@ -786,11 +870,13 @@ public final class ModNetworking {
 		Vec3d chestCenter = player.getPos().add(0.0, player.getStandingEyeHeight() * 0.72, 0.0);
 		Vec3d waistCenter = player.getPos().add(0.0, player.getStandingEyeHeight() * 0.44, 0.0);
 
-		Box searchBox = Box.from(eyePos).expand(IN_TABLE_HIT_REACH + 1.5);
+		double radiusMul = com.whale.ballsports.sport.pingpong.equipment.PaddleProfileResolver
+				.hitRadiusMultiplier(player.getMainHandStack());
+		Box searchBox = Box.from(eyePos).expand(IN_TABLE_HIT_REACH * radiusMul + 1.5);
 		PingPongBallEntity target = null;
 		double bestHitDist = Double.MAX_VALUE;
-		double targetCoreLimit = CORE_HIT_DISTANCE;
-		double targetReachLimit = HIT_REACH;
+		double targetCoreLimit = CORE_HIT_DISTANCE * radiusMul;
+		double targetReachLimit = HIT_REACH * radiusMul;
 		TableGeometry.TableSpec nearSpec = TableGeometry.findTableSpec(player.getWorld(), player.getPos());
 		for (PingPongBallEntity ball : player.getWorld()
 				.getEntitiesByClass(PingPongBallEntity.class, searchBox,
@@ -802,8 +888,8 @@ public final class ModNetworking {
 					&& ballCenter.y >= nearSpec.center.y - 0.10
 					&& ballCenter.y <= nearSpec.center.y + 1.45;
 			boolean useInTableReach = playerInTable && ballOverTable;
-			double localReach = useInTableReach ? IN_TABLE_HIT_REACH : HIT_REACH;
-			double localCore = useInTableReach ? IN_TABLE_CORE_DISTANCE : CORE_HIT_DISTANCE;
+			double localReach = (useInTableReach ? IN_TABLE_HIT_REACH : HIT_REACH) * radiusMul;
+			double localCore = (useInTableReach ? IN_TABLE_CORE_DISTANCE : CORE_HIT_DISTANCE) * radiusMul;
 
 			double reachDist = TableGeometry.pingPongReachDistance(
 					eyePos, faceForward, paddlePos, chestCenter, waistCenter,
@@ -853,7 +939,8 @@ public final class ModNetworking {
 			}
 			if (bestHitDist <= targetCoreLimit || useSmash) {
 				hitConnected = target.hitByPaddle(player, effectiveTilt, effectiveSide, effectivePower,
-						hand, stroke, ctx, 1.0, state.serveMode, useSmash, effAutoTilt);
+						hand, stroke, ctx, 1.0, state.serveMode, useSmash, effAutoTilt,
+						forwardInput, sneaking, yawSwipeDeg);
 			} else {
 				// 超出精准区但在最大伸手范围内：仍有概率击中并兜底上台
 				double tRatio = (bestHitDist - targetCoreLimit) / Math.max(0.1, targetReachLimit - targetCoreLimit);
@@ -1109,7 +1196,9 @@ public final class ModNetworking {
 	private static void applyMotion(int entityId, double px, double py, double pz,
 									double vx, double vy, double vz,
 									float sx, float sy, float sz,
-									boolean smashShot, int revision) {
+									boolean smashShot, int revision,
+									float topSpin, float sideSpin, float wobbleAmp,
+									float sinkBias, int flightAge) {
 		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
 		if (client.world == null) {
 			return;
@@ -1117,7 +1206,8 @@ public final class ModNetworking {
 		Entity entity = client.world.getEntityById(entityId);
 		if (entity instanceof PingPongBallEntity) {
 			PingPongBallEntity ball = (PingPongBallEntity) entity;
-			ball.applyAuthoritativeMotion(px, py, pz, vx, vy, vz, new Vec3d(sx, sy, sz), smashShot, revision);
+			ball.applyAuthoritativeMotion(px, py, pz, vx, vy, vz, new Vec3d(sx, sy, sz), smashShot, revision,
+					topSpin, sideSpin, wobbleAmp, sinkBias, flightAge);
 		}
 	}
 }

@@ -54,8 +54,41 @@ public class MahjongConfigScreen extends Screen {
 
     private String signatureOf(MahjongClientView view) {
         if (view == null) return "null";
-        return view.getRuleId() + "|" + view.getHkMinFan() + "|" + view.getAiDifficulty()
-            + "|" + view.getViewerSeat() + "|" + view.getPhase().name();
+        StringBuilder sb = new StringBuilder();
+        sb.append(view.getRuleId()).append('|')
+            .append(view.getHkMinFan()).append('|')
+            .append(view.getAiDifficulty()).append('|')
+            .append(view.getDealerRuleOrdinal()).append('|')
+            .append(view.isAllowTenpaiChange()).append('|')
+            .append(view.isSichuanExchangeTiles()).append('|')
+            .append(view.isMuteMaidVoice()).append('|')
+            .append(view.isMaidCompatAvailable()).append('|')
+            .append(view.getViewerSeat()).append('|')
+            .append(view.getPhase().name());
+        for (int s = 0; s < 4; s++) {
+            sb.append('|').append(view.isSeatOccupied(s)).append(':').append(view.getSeatName(s));
+        }
+        return sb.toString();
+    }
+
+    private void sendRulePacket(MahjongClientView view,
+                                String ruleId,
+                                int hkMinFan,
+                                String aiDifficulty,
+                                int dealerRuleOrdinal,
+                                boolean allowTenpaiChange,
+                                boolean sichuanExchangeTiles,
+                                boolean muteMaidVoice) {
+        MahjongNetwork.sendToServer(C2SMahjongActionPacket.setRule(
+            tablePos,
+            ruleId,
+            hkMinFan,
+            aiDifficulty,
+            dealerRuleOrdinal,
+            allowTenpaiChange,
+            sichuanExchangeTiles,
+            muteMaidVoice
+        ));
     }
 
     private void rebuild(MahjongClientView view) {
@@ -64,46 +97,146 @@ public class MahjongConfigScreen extends Screen {
         if (view == null) {
             return;
         }
+        boolean maidAvail = view.isMaidCompatAvailable();
         int cx = this.width / 2;
-        int cy = this.height / 2 - 58;
+        int cy = maidAvail ? (this.height / 2 - 96) : (this.height / 2 - 84);
         boolean canEditRule = (view.getPhase() == GamePhase.INIT || view.getPhase() == GamePhase.AGARI || view.getPhase() == GamePhase.RYUKYOKU);
 
         ButtonWidget ruleBtn = ButtonWidget.builder(
-            Text.literal("规则：" + ruleLabel(view.getRuleId())),
-            b -> {
-                String next = nextRule(view.getRuleId());
-                MahjongNetwork.sendToServer(C2SMahjongActionPacket.setRule(tablePos, next, view.getHkMinFan(), view.getAiDifficulty()));
-            }
-        ).dimensions(cx - 105, cy, 210, 20).build();
+            Text.translatable("button.ballsports.mahjong.rule", Text.translatable(ruleKey(view.getRuleId()))),
+            b -> sendRulePacket(
+                view,
+                nextRule(view.getRuleId()),
+                view.getHkMinFan(),
+                view.getAiDifficulty(),
+                view.getDealerRuleOrdinal(),
+                view.isAllowTenpaiChange(),
+                view.isSichuanExchangeTiles(),
+                view.isMuteMaidVoice()
+            )
+        ).dimensions(cx - 105, cy + 22, 210, 20).build();
         ruleBtn.active = canEditRule;
         this.addDrawableChild(ruleBtn);
 
         ButtonWidget hkBtn = ButtonWidget.builder(
-            Text.literal("港式起和：" + view.getHkMinFan() + " 番"),
-            b -> {
-                int nextFan = nextHkFan(view.getHkMinFan());
-                MahjongNetwork.sendToServer(C2SMahjongActionPacket.setRule(tablePos, view.getRuleId(), nextFan, view.getAiDifficulty()));
-            }
-        ).dimensions(cx - 105, cy + 24, 102, 20).build();
+            Text.translatable("button.ballsports.mahjong.hk_min_fan", view.getHkMinFan()),
+            b -> sendRulePacket(
+                view,
+                view.getRuleId(),
+                nextHkFan(view.getHkMinFan()),
+                view.getAiDifficulty(),
+                view.getDealerRuleOrdinal(),
+                view.isAllowTenpaiChange(),
+                view.isSichuanExchangeTiles(),
+                view.isMuteMaidVoice()
+            )
+        ).dimensions(cx - 105, cy + 45, 102, 20).build();
         hkBtn.active = canEditRule && "hk".equals(view.getRuleId());
         this.addDrawableChild(hkBtn);
 
+        ButtonWidget scExchangeBtn = ButtonWidget.builder(
+            Text.translatable(view.isSichuanExchangeTiles()
+                ? "button.ballsports.mahjong.sc_exchange_on"
+                : "button.ballsports.mahjong.sc_exchange_off"),
+            b -> sendRulePacket(
+                view,
+                view.getRuleId(),
+                view.getHkMinFan(),
+                view.getAiDifficulty(),
+                view.getDealerRuleOrdinal(),
+                view.isAllowTenpaiChange(),
+                !view.isSichuanExchangeTiles(),
+                view.isMuteMaidVoice()
+            )
+        ).dimensions(cx + 3, cy + 45, 102, 20).build();
+        scExchangeBtn.active = canEditRule && "sichuan".equals(view.getRuleId());
+        this.addDrawableChild(scExchangeBtn);
+
+        ButtonWidget dealerBtn = ButtonWidget.builder(
+            Text.translatable(view.getDealerRuleOrdinal() == 0
+                ? "button.ballsports.mahjong.dealer_dice"
+                : "button.ballsports.mahjong.dealer_winner"),
+            b -> sendRulePacket(
+                view,
+                view.getRuleId(),
+                view.getHkMinFan(),
+                view.getAiDifficulty(),
+                view.getDealerRuleOrdinal() == 0 ? 1 : 0,
+                view.isAllowTenpaiChange(),
+                view.isSichuanExchangeTiles(),
+                view.isMuteMaidVoice()
+            )
+        ).dimensions(cx - 105, cy + 68, 102, 20).build();
+        this.addDrawableChild(dealerBtn);
+
+        ButtonWidget tenpaiBtn = ButtonWidget.builder(
+            Text.translatable(view.isAllowTenpaiChange()
+                ? "button.ballsports.mahjong.tenpai_free"
+                : "button.ballsports.mahjong.tenpai_lock"),
+            b -> sendRulePacket(
+                view,
+                view.getRuleId(),
+                view.getHkMinFan(),
+                view.getAiDifficulty(),
+                view.getDealerRuleOrdinal(),
+                !view.isAllowTenpaiChange(),
+                view.isSichuanExchangeTiles(),
+                view.isMuteMaidVoice()
+            )
+        ).dimensions(cx + 3, cy + 68, 102, 20).build();
+        this.addDrawableChild(tenpaiBtn);
+
         ButtonWidget aiBtn = ButtonWidget.builder(
-            Text.literal("AI：" + view.getAiDifficulty()),
-            b -> {
-                String nextDiff = nextDifficulty(view.getAiDifficulty());
-                MahjongNetwork.sendToServer(C2SMahjongActionPacket.setRule(tablePos, view.getRuleId(), view.getHkMinFan(), nextDiff));
-            }
-        ).dimensions(cx + 3, cy + 24, 102, 20).build();
-        aiBtn.active = canEditRule;
+            Text.translatable("button.ballsports.mahjong.ai_difficulty", view.getAiDifficulty()),
+            b -> sendRulePacket(
+                view,
+                view.getRuleId(),
+                view.getHkMinFan(),
+                nextDifficulty(view.getAiDifficulty()),
+                view.getDealerRuleOrdinal(),
+                view.isAllowTenpaiChange(),
+                view.isSichuanExchangeTiles(),
+                view.isMuteMaidVoice()
+            )
+        ).dimensions(cx - 105, cy + 91, maidAvail ? 102 : 210, 20).build();
         this.addDrawableChild(aiBtn);
 
-        int yRow = cy + 52;
+        if (maidAvail) {
+            this.addDrawableChild(ButtonWidget.builder(
+                Text.translatable(view.isMuteMaidVoice()
+                    ? "button.ballsports.mahjong.maid_voice_off"
+                    : "button.ballsports.mahjong.maid_voice_on"),
+                b -> sendRulePacket(
+                    view,
+                    view.getRuleId(),
+                    view.getHkMinFan(),
+                    view.getAiDifficulty(),
+                    view.getDealerRuleOrdinal(),
+                    view.isAllowTenpaiChange(),
+                    view.isSichuanExchangeTiles(),
+                    !view.isMuteMaidVoice()
+                )
+            ).dimensions(cx + 3, cy + 91, 102, 20).build());
+        }
+
+        int yAction = maidAvail ? (cy + 141) : (cy + 116);
+        if (maidAvail) {
+            this.addDrawableChild(ButtonWidget.builder(
+                Text.translatable("button.ballsports.mahjong.invite_maids"),
+                b -> MahjongNetwork.sendToServer(C2SMahjongActionPacket.inviteMaids(tablePos))
+            ).dimensions(cx - 105, cy + 116, 102, 20).build());
+
+            this.addDrawableChild(ButtonWidget.builder(
+                Text.translatable("button.ballsports.mahjong.dismiss_maids"),
+                b -> MahjongNetwork.sendToServer(C2SMahjongActionPacket.dismissMaids(tablePos))
+            ).dimensions(cx + 3, cy + 116, 102, 20).build());
+        }
+
         if (view.getViewerSeat() < 0) {
             this.addDrawableChild(ButtonWidget.builder(
                 Text.translatable("button.ballsports.mahjong.sit"),
                 b -> MahjongNetwork.sendToServer(C2SMahjongActionPacket.sit(tablePos))
-            ).dimensions(cx - 105, yRow, 102, 20).build());
+            ).dimensions(cx - 105, yAction, 102, 20).build());
         } else {
             this.addDrawableChild(ButtonWidget.builder(
                 Text.translatable("button.ballsports.mahjong.leave"),
@@ -111,7 +244,7 @@ public class MahjongConfigScreen extends Screen {
                     MahjongNetwork.sendToServer(C2SMahjongActionPacket.leave(tablePos));
                     close();
                 }
-            ).dimensions(cx - 105, yRow, 102, 20).build());
+            ).dimensions(cx - 105, yAction, 102, 20).build());
         }
 
         ButtonWidget startBtn = ButtonWidget.builder(
@@ -126,31 +259,34 @@ public class MahjongConfigScreen extends Screen {
                 }
                 close();
             }
-        ).dimensions(cx + 3, yRow, 102, 20).build();
+        ).dimensions(cx + 3, yAction, 102, 20).build();
         startBtn.active = canEditRule && !view.getAnimState().isAnimatingStart();
         this.addDrawableChild(startBtn);
 
         this.addDrawableChild(ButtonWidget.builder(
             Text.translatable("button.ballsports.mahjong.close_popup"),
             b -> close()
-        ).dimensions(cx - 45, yRow + 28, 90, 20).build());
+        ).dimensions(cx - 45, yAction + 25, 90, 20).build());
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        MahjongClientView view = MahjongNetwork.getClientView(tablePos);
+        boolean maidAvail = view != null && view.isMaidCompatAvailable();
         int cx = this.width / 2;
-        int cy = this.height / 2 - 84;
-        context.fill(cx - 118, cy, cx + 118, cy + 136, 0xA8101A14);
+        int cy = maidAvail ? (this.height / 2 - 96) : (this.height / 2 - 84);
+        int boxH = maidAvail ? 194 : 169;
+        context.fill(cx - 118, cy, cx + 118, cy + boxH, 0xA8101A14);
         context.fill(cx - 118, cy, cx + 118, cy + 2, 0xFFE2C062);
         context.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, cy + 8, 0xFFFFEA88);
         super.render(context, mouseX, mouseY, delta);
     }
 
-    private static String ruleLabel(String id) {
-        if ("riichi".equals(id)) return "日本立直麻将";
-        if ("guobiao".equals(id)) return "国标麻将 (8番)";
-        if ("hk".equals(id)) return "香港清章";
-        return "四川血战到底";
+    private static String ruleKey(String id) {
+        if ("riichi".equals(id)) return "screen.ballsports.mahjong.rule.riichi";
+        if ("guobiao".equals(id)) return "screen.ballsports.mahjong.rule.guobiao";
+        if ("hk".equals(id)) return "screen.ballsports.mahjong.rule.hk";
+        return "screen.ballsports.mahjong.rule.sichuan";
     }
 
     private static String nextRule(String cur) {

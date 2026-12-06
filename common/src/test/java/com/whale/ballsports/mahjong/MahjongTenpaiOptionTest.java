@@ -4,6 +4,7 @@ import com.whale.ballsports.mahjong.client.MahjongCrosshairController;
 import com.whale.ballsports.mahjong.client.MahjongCrosshairController.TenpaiCutCandidate;
 import com.whale.ballsports.mahjong.core.engine.MahjongGame;
 import com.whale.ballsports.mahjong.core.engine.MahjongGame.TenpaiCutOption;
+import com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings;
 import com.whale.ballsports.mahjong.core.engine.rules.HongKongRule;
 import com.whale.ballsports.mahjong.core.engine.rules.McrRule;
 import com.whale.ballsports.mahjong.core.engine.rules.RiichiRule;
@@ -240,5 +241,57 @@ class MahjongTenpaiOptionTest {
         ri.getHand(0).setDrawnTile(6);
         assertFalse(ri.getRule().canDiscard(ri, 0, 0), "Riichi must forbid discarding closed non-drawn tiles");
         assertTrue(ri.getRule().canDiscard(ri, 0, 6), "Riichi must allow tsumogiri of drawn tile");
+    }
+
+    @Test
+    void testLockedTenpaiPromptSuppressesAfterConfirmation() {
+        MahjongCrosshairController.reset();
+        MahjongGame hk = new MahjongGame(
+            new HongKongRule(),
+            MahjongRuleSettings.defaults().withHkMinFan(0).withAllowTenpaiChange(false)
+        );
+        hk.startRound(808L);
+        assertTrue(hk.applyAction(PlayerAction.draw(0)).isAccepted());
+        PlayerHand h0 = hk.getHand(0);
+        h0.clear();
+        for (int t : new int[]{0, 0, 0, 1, 2, 3, 4, 5, 6, 8, 8, 8, 27}) {
+            h0.addClosedTile(t);
+        }
+        h0.setDrawnTile(28);
+
+        // 尚未锁听前：禁止换听模式下应触发一次性「报听」弹窗键
+        MahjongClientView beforeLock = toClientView(hk, 0);
+        assertFalse(beforeLock.isAllowTenpaiChange());
+        assertFalse(beforeLock.isTenpaiLocked(0));
+        assertNotNull(MahjongCrosshairController.buildSpecialPromptKey(beforeLock));
+
+        // 确认报听锁牌打出 27 并推进回自己摸入非和张 29(西) 的弃牌回合
+        assertTrue(hk.applyLockedTenpaiDiscard(0, 27).isAccepted());
+        while (!(hk.getPhase() == com.whale.ballsports.mahjong.core.engine.GamePhase.DISCARD && hk.getCurrentSeat() == 0)
+            && !hk.isRoundOver()) {
+            int cs = hk.getCurrentSeat();
+            if (hk.getPhase() == com.whale.ballsports.mahjong.core.engine.GamePhase.WAIT_ACTION) {
+                for (int s = 0; s < 4; s++) {
+                    if (!hk.getLegalActionsForSeat(s).isEmpty()) {
+                        hk.applyAction(PlayerAction.pass(s));
+                    }
+                }
+            } else if (hk.getPhase() == com.whale.ballsports.mahjong.core.engine.GamePhase.DRAW) {
+                hk.applyAction(PlayerAction.draw(cs));
+            } else if (hk.getPhase() == com.whale.ballsports.mahjong.core.engine.GamePhase.DISCARD) {
+                int drawn = hk.getHand(cs).getDrawnTile();
+                hk.applyAction(PlayerAction.discard(cs, drawn >= 0 ? drawn : 27));
+            }
+        }
+        if (h0.getDrawnTile() >= 0) {
+            h0.setDrawnTile(-1);
+        }
+        h0.setDrawnTile(29);
+
+        // 已锁听后：后续摸牌回合绝不再弹出听牌/换听选择面板
+        MahjongClientView afterLock = toClientView(hk, 0);
+        assertTrue(afterLock.isTenpaiLocked(0));
+        assertNull(MahjongCrosshairController.buildSpecialPromptKey(afterLock));
+        MahjongCrosshairController.reset();
     }
 }

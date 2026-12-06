@@ -118,6 +118,11 @@ public final class S2CMahjongTableSyncPacket {
         buf.writeString(view.getRuleId(), 32);
         buf.writeVarInt(view.getHkMinFan());
         buf.writeString(view.getAiDifficulty(), 32);
+        buf.writeVarInt(view.getDealerRuleOrdinal());
+        buf.writeBoolean(view.isAllowTenpaiChange());
+        buf.writeBoolean(view.isSichuanExchangeTiles());
+        buf.writeBoolean(view.isMuteMaidVoice());
+        buf.writeBoolean(view.isMaidCompatAvailable());
         buf.writeVarInt(view.getViewerSeat());
         buf.writeVarInt(view.getPhase().ordinal());
         buf.writeVarInt(view.getCurrentSeat());
@@ -155,6 +160,7 @@ public final class S2CMahjongTableSyncPacket {
             buf.writeString(view.getSeatName(s) != null ? view.getSeatName(s) : "", 64);
             buf.writeInt(view.getScore(s));
             buf.writeBoolean(view.isRiichi(s));
+            buf.writeBoolean(view.isTenpaiLocked(s));
             buf.writeBoolean(view.isSeatTenpai(s));
             buf.writeBoolean(view.isWon(s));
             buf.writeVarInt(view.getLackSuitOrdinal(s));
@@ -243,6 +249,11 @@ public final class S2CMahjongTableSyncPacket {
         String ruleId = buf.readString(32);
         int hkMinFan = buf.readVarInt();
         String aiDiff = buf.readString(32);
+        int dealerRuleOrdinal = buf.readVarInt();
+        boolean allowTenpaiChange = buf.readBoolean();
+        boolean sichuanExchangeTiles = buf.readBoolean();
+        boolean muteMaidVoice = buf.readBoolean();
+        boolean maidCompatAvailable = buf.readBoolean();
         int viewerSeat = buf.readVarInt();
         GamePhase phase = GamePhase.values()[buf.readVarInt()];
         int currentSeat = buf.readVarInt();
@@ -279,6 +290,7 @@ public final class S2CMahjongTableSyncPacket {
         String[] seatNames = new String[4];
         int[] scores = new int[4];
         boolean[] riichiFlags = new boolean[4];
+        boolean[] tenpaiLockedFlags = new boolean[4];
         boolean[] seatTenpai = new boolean[4];
         boolean[] wonFlags = new boolean[4];
         int[] lackOrdinals = new int[4];
@@ -298,6 +310,7 @@ public final class S2CMahjongTableSyncPacket {
             seatNames[s] = buf.readString(64);
             scores[s] = buf.readInt();
             riichiFlags[s] = buf.readBoolean();
+            tenpaiLockedFlags[s] = buf.readBoolean();
             seatTenpai[s] = buf.readBoolean();
             wonFlags[s] = buf.readBoolean();
             lackOrdinals[s] = buf.readVarInt();
@@ -389,9 +402,11 @@ public final class S2CMahjongTableSyncPacket {
         }
 
         MahjongClientView view = new MahjongClientView(
-            tablePos, ruleId, hkMinFan, aiDiff, viewerSeat, phase, currentSeat, dealerSeat,
+            tablePos, ruleId, hkMinFan, aiDiff,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice, maidCompatAvailable,
+            viewerSeat, phase, currentSeat, dealerSeat,
             prevalentWind, remainingWall, pot, honba, lastDiscardSeat, lastDiscardTile, dora,
-            seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, seatTenpai, wonFlags, lackOrdinals,
+            seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, tenpaiLockedFlags, seatTenpai, wonFlags, lackOrdinals,
             closedCounts, hasDrawn, drawnTiles, flowerCounts, riichiDiscardIndices, hoveredHandIndices,
             closedTiles, rivers, melds, legal,
             legalHuTile, legalHuFan, legalHuTsumo, huYaku,

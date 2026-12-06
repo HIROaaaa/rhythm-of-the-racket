@@ -4,6 +4,7 @@ import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityType;
+import net.minecraft.component.ComponentType;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnGroup;
@@ -13,6 +14,8 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroup;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.recipe.Recipe;
+import net.minecraft.recipe.RecipeSerializer;
 import net.minecraft.screen.NamedScreenHandlerFactory;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
@@ -95,6 +98,24 @@ public interface PlatformHelper {
 	default <T extends ScreenHandler> void registerScreenHandlerType(String path, Supplier<ScreenHandlerType<T>> factory,
 																	 Consumer<ScreenHandlerType<T>> setter) {
 		setter.accept(registerScreenHandlerType(path, factory.get()));
+	}
+
+	default <T> ComponentType<T> registerDataComponentType(String path, ComponentType<T> value) {
+		return value;
+	}
+
+	default <T> void registerDataComponentType(String path, Supplier<ComponentType<T>> factory,
+											   Consumer<ComponentType<T>> setter) {
+		setter.accept(registerDataComponentType(path, factory.get()));
+	}
+
+	default <T extends Recipe<?>> RecipeSerializer<T> registerRecipeSerializer(String path, RecipeSerializer<T> value) {
+		return value;
+	}
+
+	default <T extends Recipe<?>> void registerRecipeSerializer(String path, Supplier<RecipeSerializer<T>> factory,
+																Consumer<RecipeSerializer<T>> setter) {
+		setter.accept(registerRecipeSerializer(path, factory.get()));
 	}
 
 	<T extends Entity> EntityType<T> createEntityType(EntityType.EntityFactory<T> factory,

@@ -4,12 +4,14 @@ import com.whale.ballsports.mahjong.core.engine.GamePhase;
 import com.whale.ballsports.mahjong.core.engine.GameResult;
 import com.whale.ballsports.mahjong.core.engine.MahjongGame;
 import com.whale.ballsports.mahjong.core.engine.MahjongRule;
+import com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings;
 import com.whale.ballsports.mahjong.core.model.ActionType;
 import com.whale.ballsports.mahjong.core.model.Meld;
 import com.whale.ballsports.mahjong.core.model.MeldType;
 import com.whale.ballsports.mahjong.core.model.PlayerAction;
 import com.whale.ballsports.mahjong.core.model.PlayerHand;
 import com.whale.ballsports.mahjong.core.model.TileSuit;
+import com.whale.ballsports.mahjong.world.MahjongMaidBridge;
 import com.whale.ballsports.mahjong.world.TableAnimState;
 import net.minecraft.util.math.BlockPos;
 
@@ -59,6 +61,11 @@ public final class MahjongClientView {
     private final String ruleId;
     private final int hkMinFan;
     private final String aiDifficulty;
+    private final int dealerRuleOrdinal;
+    private final boolean allowTenpaiChange;
+    private final boolean sichuanExchangeTiles;
+    private final boolean muteMaidVoice;
+    private final boolean maidCompatAvailable;
     private final int viewerSeat;
     private final GamePhase phase;
     private final int currentSeat;
@@ -76,6 +83,7 @@ public final class MahjongClientView {
     private final String[] seatNames;
     private final int[] scores;
     private final boolean[] riichiFlags;
+    private final boolean[] tenpaiLockedFlags;
     private final boolean[] seatTenpai;
     private final boolean[] wonFlags;
     private final int[] lackSuitOrdinals;
@@ -169,10 +177,165 @@ public final class MahjongClientView {
                              int publicNoticeSeat,
                              int privateNoticeSeq,
                              int privateNoticeKind) {
+        this(
+            tablePos, ruleId, hkMinFan, aiDifficulty,
+            MahjongRuleSettings.DealerRule.WINNER_DEALER.ordinal(), true, true, false, false,
+            viewerSeat, phase, currentSeat, dealerSeat, prevalentWind, remainingWallTiles, pot, honba,
+            lastDiscardSeat, lastDiscardTile, doraIndicators,
+            seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, riichiFlags, seatTenpai, wonFlags,
+            lackSuitOrdinals, closedCounts, hasDrawnTile, drawnTiles, flowerCounts,
+            riichiDiscardIndices, hoveredHandIndices, closedTiles, rivers, melds, legalActions,
+            legalHuTile, legalHuFan, legalHuTsumo, legalHuYaku,
+            resultReason, winRecords, scoreDeltas, settlementLogs,
+            animState, animElapsedTicks, animDurationTicks, dice1, dice2,
+            animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind
+        );
+    }
+
+    public MahjongClientView(BlockPos tablePos,
+                             String ruleId,
+                             int hkMinFan,
+                             String aiDifficulty,
+                             int dealerRuleOrdinal,
+                             boolean allowTenpaiChange,
+                             boolean sichuanExchangeTiles,
+                             boolean maidCompatAvailable,
+                             int viewerSeat,
+                             GamePhase phase,
+                             int currentSeat,
+                             int dealerSeat,
+                             int prevalentWind,
+                             int remainingWallTiles,
+                             int pot,
+                             int honba,
+                             int lastDiscardSeat,
+                             int lastDiscardTile,
+                             List<Integer> doraIndicators,
+                             boolean[] seatOccupied,
+                             boolean[] seatIsHuman,
+                             String[] seatNames,
+                             int[] scores,
+                             boolean[] riichiFlags,
+                             boolean[] seatTenpai,
+                             boolean[] wonFlags,
+                             int[] lackSuitOrdinals,
+                             int[] closedCounts,
+                             boolean[] hasDrawnTile,
+                             int[] drawnTiles,
+                             int[] flowerCounts,
+                             int[] riichiDiscardIndices,
+                             int[] hoveredHandIndices,
+                             List<List<Integer>> closedTiles,
+                             List<List<Integer>> rivers,
+                             List<List<MeldView>> melds,
+                             List<PlayerAction> legalActions,
+                             int legalHuTile,
+                             int legalHuFan,
+                             boolean legalHuTsumo,
+                             List<String> legalHuYaku,
+                             String resultReason,
+                             List<GameResult.WinRecord> winRecords,
+                             int[] scoreDeltas,
+                             List<String> settlementLogs,
+                             TableAnimState animState,
+                             int animElapsedTicks,
+                             int animDurationTicks,
+                             int dice1,
+                             int dice2,
+                             int animTriggerSeat,
+                             int actionEventSeq,
+                             int lastEventTypeOrdinal,
+                             int publicNoticeSeq,
+                             int publicNoticeKind,
+                             int publicNoticeSeat,
+                             int privateNoticeSeq,
+                             int privateNoticeKind) {
+        this(
+            tablePos, ruleId, hkMinFan, aiDifficulty,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, false, maidCompatAvailable,
+            viewerSeat, phase, currentSeat, dealerSeat, prevalentWind, remainingWallTiles, pot, honba,
+            lastDiscardSeat, lastDiscardTile, doraIndicators,
+            seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, riichiFlags, seatTenpai, wonFlags,
+            lackSuitOrdinals, closedCounts, hasDrawnTile, drawnTiles, flowerCounts,
+            riichiDiscardIndices, hoveredHandIndices, closedTiles, rivers, melds, legalActions,
+            legalHuTile, legalHuFan, legalHuTsumo, legalHuYaku,
+            resultReason, winRecords, scoreDeltas, settlementLogs,
+            animState, animElapsedTicks, animDurationTicks, dice1, dice2,
+            animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind
+        );
+    }
+
+    public MahjongClientView(BlockPos tablePos,
+                             String ruleId,
+                             int hkMinFan,
+                             String aiDifficulty,
+                             int dealerRuleOrdinal,
+                             boolean allowTenpaiChange,
+                             boolean sichuanExchangeTiles,
+                             boolean muteMaidVoice,
+                             boolean maidCompatAvailable,
+                             int viewerSeat,
+                             GamePhase phase,
+                             int currentSeat,
+                             int dealerSeat,
+                             int prevalentWind,
+                             int remainingWallTiles,
+                             int pot,
+                             int honba,
+                             int lastDiscardSeat,
+                             int lastDiscardTile,
+                             List<Integer> doraIndicators,
+                             boolean[] seatOccupied,
+                             boolean[] seatIsHuman,
+                             String[] seatNames,
+                             int[] scores,
+                             boolean[] riichiFlags,
+                             boolean[] tenpaiLockedFlags,
+                             boolean[] seatTenpai,
+                             boolean[] wonFlags,
+                             int[] lackSuitOrdinals,
+                             int[] closedCounts,
+                             boolean[] hasDrawnTile,
+                             int[] drawnTiles,
+                             int[] flowerCounts,
+                             int[] riichiDiscardIndices,
+                             int[] hoveredHandIndices,
+                             List<List<Integer>> closedTiles,
+                             List<List<Integer>> rivers,
+                             List<List<MeldView>> melds,
+                             List<PlayerAction> legalActions,
+                             int legalHuTile,
+                             int legalHuFan,
+                             boolean legalHuTsumo,
+                             List<String> legalHuYaku,
+                             String resultReason,
+                             List<GameResult.WinRecord> winRecords,
+                             int[] scoreDeltas,
+                             List<String> settlementLogs,
+                             TableAnimState animState,
+                             int animElapsedTicks,
+                             int animDurationTicks,
+                             int dice1,
+                             int dice2,
+                             int animTriggerSeat,
+                             int actionEventSeq,
+                             int lastEventTypeOrdinal,
+                             int publicNoticeSeq,
+                             int publicNoticeKind,
+                             int publicNoticeSeat,
+                             int privateNoticeSeq,
+                             int privateNoticeKind) {
         this.tablePos = tablePos;
         this.ruleId = ruleId;
         this.hkMinFan = hkMinFan;
         this.aiDifficulty = aiDifficulty;
+        this.dealerRuleOrdinal = dealerRuleOrdinal;
+        this.allowTenpaiChange = allowTenpaiChange;
+        this.sichuanExchangeTiles = sichuanExchangeTiles;
+        this.muteMaidVoice = muteMaidVoice;
+        this.maidCompatAvailable = maidCompatAvailable;
         this.viewerSeat = viewerSeat;
         this.phase = phase;
         this.currentSeat = currentSeat;
@@ -189,6 +352,9 @@ public final class MahjongClientView {
         this.seatNames = Arrays.copyOf(seatNames, 4);
         this.scores = Arrays.copyOf(scores, 4);
         this.riichiFlags = Arrays.copyOf(riichiFlags, 4);
+        this.tenpaiLockedFlags = tenpaiLockedFlags == null
+            ? Arrays.copyOf(riichiFlags, 4)
+            : Arrays.copyOf(tenpaiLockedFlags, 4);
         this.seatTenpai = seatTenpai == null ? Arrays.copyOf(riichiFlags, 4) : Arrays.copyOf(seatTenpai, 4);
         this.wonFlags = Arrays.copyOf(wonFlags, 4);
         this.lackSuitOrdinals = Arrays.copyOf(lackSuitOrdinals, 4);
@@ -421,23 +587,37 @@ public final class MahjongClientView {
         }
 
         boolean[] safeSeatTenpai = new boolean[4];
+        boolean[] safeTenpaiLocked = new boolean[4];
         boolean isRiichiRule = "riichi".equals(game.getRule().getRuleId());
         for (int s = 0; s < 4; s++) {
             // 防透视约束：日麻默听绝不暴露他家；非日麻仅暴露布尔听牌标志，不暴露所听牌张
             if (isRiichiRule) {
                 safeSeatTenpai[s] = riichiFlags[s];
-            } else if (seatTenpaiFlags != null) {
-                safeSeatTenpai[s] = seatTenpaiFlags[s];
+                safeTenpaiLocked[s] = (s == viewerSeat || riichiFlags[s]) && game.isTenpaiLocked(s);
+            } else {
+                if (seatTenpaiFlags != null) {
+                    safeSeatTenpai[s] = seatTenpaiFlags[s];
+                }
+                safeTenpaiLocked[s] = game.isTenpaiLocked(s);
             }
         }
         int safePrivateSeq = (viewerSeat >= 0 && viewerSeat < 4) ? privateNoticeSeq : 0;
         int safePrivateKind = (viewerSeat >= 0 && viewerSeat < 4) ? privateNoticeKind : NOTICE_NONE;
+
+        MahjongRuleSettings cfg = game.getRuleSettings() != null
+            ? game.getRuleSettings()
+            : MahjongRuleSettings.defaults();
 
         return new MahjongClientView(
             tablePos,
             game.getRule().getRuleId(),
             hkMinFan,
             aiDifficulty,
+            cfg.getDealerRule().ordinal(),
+            cfg.isAllowTenpaiChange(),
+            cfg.isSichuanExchangeTiles(),
+            cfg.isMuteMaidVoice(),
+            MahjongMaidBridge.isMaidSupportAvailable(),
             viewerSeat,
             phase,
             game.getCurrentSeat(),
@@ -454,6 +634,7 @@ public final class MahjongClientView {
             seatNames,
             scores,
             riichiFlags,
+            safeTenpaiLocked,
             safeSeatTenpai,
             wonFlags,
             lackOrdinals,
@@ -495,6 +676,11 @@ public final class MahjongClientView {
     public String getRuleId() { return ruleId; }
     public int getHkMinFan() { return hkMinFan; }
     public String getAiDifficulty() { return aiDifficulty; }
+    public int getDealerRuleOrdinal() { return dealerRuleOrdinal; }
+    public boolean isAllowTenpaiChange() { return allowTenpaiChange; }
+    public boolean isSichuanExchangeTiles() { return sichuanExchangeTiles; }
+    public boolean isMuteMaidVoice() { return muteMaidVoice; }
+    public boolean isMaidCompatAvailable() { return maidCompatAvailable; }
     public int getViewerSeat() { return viewerSeat; }
     public GamePhase getPhase() { return phase; }
     public int getCurrentSeat() { return currentSeat; }
@@ -511,6 +697,7 @@ public final class MahjongClientView {
     public String getSeatName(int s) { return seatNames[s]; }
     public int getScore(int s) { return scores[s]; }
     public boolean isRiichi(int s) { return riichiFlags[s]; }
+    public boolean isTenpaiLocked(int s) { return tenpaiLockedFlags[s] || riichiFlags[s]; }
     public boolean isSeatTenpai(int s) { return seatTenpai[s]; }
     public boolean isWon(int s) { return wonFlags[s]; }
     public int getLackSuitOrdinal(int s) { return lackSuitOrdinals[s]; }

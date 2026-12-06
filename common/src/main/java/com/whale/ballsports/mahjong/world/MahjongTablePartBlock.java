@@ -29,50 +29,50 @@ public class MahjongTablePartBlock extends Block {
     private static final VoxelShape[][] SHAPES_BY_OFFSET = new VoxelShape[3][3];
 
     static {
-        // 南侧豪华大沙发 (dx=1, dz=2)：桌面 1.04F (16.64px)，底沿 0.76F (12.16px)；坐垫 8.72px，靠背外仰至 22.0px
+        // 南侧豪华大沙发 (dx=1, dz=2)：桌面 0.975F (15.60px)，底沿 0.695F (11.12px)；坐垫 10.64px，靠背外仰至 23.2px
         SHAPES_BY_OFFSET[1][2] = VoxelShapes.union(
-            Block.createCuboidShape(0.0, 14.48, 0.0, 16.0, 16.64, 7.68),
-            Block.createCuboidShape(0.0, 12.16, 0.0, 16.0, 14.48, 5.12),
-            Block.createCuboidShape(0.0, 0.0, 8.0, 16.0, 8.72, 16.0),
-            Block.createCuboidShape(0.0, 8.72, 13.0, 16.0, 22.0, 16.0)
+            Block.createCuboidShape(0.0, 13.44, 0.0, 16.0, 15.60, 7.68),
+            Block.createCuboidShape(0.0, 11.12, 0.0, 16.0, 13.44, 5.12),
+            Block.createCuboidShape(0.0, 0.0, 8.0, 16.0, 10.64, 16.0),
+            Block.createCuboidShape(0.0, 10.64, 13.0, 16.0, 23.2, 16.0)
         );
         // 东侧豪华大沙发 (dx=2, dz=1)
         SHAPES_BY_OFFSET[2][1] = VoxelShapes.union(
-            Block.createCuboidShape(0.0, 14.48, 0.0, 7.68, 16.64, 16.0),
-            Block.createCuboidShape(0.0, 12.16, 0.0, 5.12, 14.48, 16.0),
-            Block.createCuboidShape(8.0, 0.0, 0.0, 16.0, 8.72, 16.0),
-            Block.createCuboidShape(13.0, 8.72, 0.0, 16.0, 22.0, 16.0)
+            Block.createCuboidShape(0.0, 13.44, 0.0, 7.68, 15.60, 16.0),
+            Block.createCuboidShape(0.0, 11.12, 0.0, 5.12, 13.44, 16.0),
+            Block.createCuboidShape(8.0, 0.0, 0.0, 16.0, 10.64, 16.0),
+            Block.createCuboidShape(13.0, 10.64, 0.0, 16.0, 23.2, 16.0)
         );
         // 北侧豪华大沙发 (dx=1, dz=0)
         SHAPES_BY_OFFSET[1][0] = VoxelShapes.union(
-            Block.createCuboidShape(0.0, 14.48, 8.32, 16.0, 16.64, 16.0),
-            Block.createCuboidShape(0.0, 12.16, 10.88, 16.0, 14.48, 16.0),
-            Block.createCuboidShape(0.0, 0.0, 0.0, 16.0, 8.72, 8.0),
-            Block.createCuboidShape(0.0, 8.72, 0.0, 16.0, 22.0, 3.0)
+            Block.createCuboidShape(0.0, 13.44, 8.32, 16.0, 15.60, 16.0),
+            Block.createCuboidShape(0.0, 11.12, 10.88, 16.0, 13.44, 16.0),
+            Block.createCuboidShape(0.0, 0.0, 0.0, 16.0, 10.64, 8.0),
+            Block.createCuboidShape(0.0, 10.64, 0.0, 16.0, 23.2, 3.0)
         );
         // 西侧豪华大沙发 (dx=0, dz=1)
         SHAPES_BY_OFFSET[0][1] = VoxelShapes.union(
-            Block.createCuboidShape(8.32, 14.48, 0.0, 16.0, 16.64, 16.0),
-            Block.createCuboidShape(10.88, 12.16, 0.0, 16.0, 14.48, 16.0),
-            Block.createCuboidShape(0.0, 0.0, 0.0, 8.0, 8.72, 16.0),
-            Block.createCuboidShape(0.0, 8.72, 0.0, 3.0, 22.0, 16.0)
+            Block.createCuboidShape(8.32, 13.44, 0.0, 16.0, 15.60, 16.0),
+            Block.createCuboidShape(10.88, 11.12, 0.0, 16.0, 13.44, 16.0),
+            Block.createCuboidShape(0.0, 0.0, 0.0, 8.0, 10.64, 16.0),
+            Block.createCuboidShape(0.0, 10.64, 0.0, 3.0, 23.2, 16.0)
         );
         // 四角仅保留桌面外框与机箱护角
         SHAPES_BY_OFFSET[2][2] = VoxelShapes.union(
-            Block.createCuboidShape(0.0, 14.48, 0.0, 7.68, 16.64, 7.68),
-            Block.createCuboidShape(0.0, 12.16, 0.0, 5.12, 14.48, 5.12)
+            Block.createCuboidShape(0.0, 13.44, 0.0, 7.68, 15.60, 7.68),
+            Block.createCuboidShape(0.0, 11.12, 0.0, 5.12, 13.44, 5.12)
         );
         SHAPES_BY_OFFSET[0][2] = VoxelShapes.union(
-            Block.createCuboidShape(8.32, 14.48, 0.0, 16.0, 16.64, 7.68),
-            Block.createCuboidShape(10.88, 12.16, 0.0, 16.0, 14.48, 5.12)
+            Block.createCuboidShape(8.32, 13.44, 0.0, 16.0, 15.60, 7.68),
+            Block.createCuboidShape(10.88, 11.12, 0.0, 16.0, 13.44, 5.12)
         );
         SHAPES_BY_OFFSET[2][0] = VoxelShapes.union(
-            Block.createCuboidShape(0.0, 14.48, 8.32, 7.68, 16.64, 16.0),
-            Block.createCuboidShape(0.0, 12.16, 10.88, 5.12, 14.48, 16.0)
+            Block.createCuboidShape(0.0, 13.44, 8.32, 7.68, 15.60, 16.0),
+            Block.createCuboidShape(0.0, 11.12, 10.88, 5.12, 13.44, 16.0)
         );
         SHAPES_BY_OFFSET[0][0] = VoxelShapes.union(
-            Block.createCuboidShape(8.32, 14.48, 8.32, 16.0, 16.64, 16.0),
-            Block.createCuboidShape(10.88, 12.16, 10.88, 16.0, 14.48, 16.0)
+            Block.createCuboidShape(8.32, 13.44, 8.32, 16.0, 15.60, 16.0),
+            Block.createCuboidShape(10.88, 11.12, 10.88, 16.0, 13.44, 16.0)
         );
         SHAPES_BY_OFFSET[1][1] = MahjongTableBlock.TABLE_SHAPE;
     }

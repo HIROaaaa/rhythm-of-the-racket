@@ -18,13 +18,15 @@ public class MaidPingPongPaddleItem extends Item {
 		super(settings);
 	}
 
-	/** 判断物品是否为任意女仆专用球拍（含常规版与 2.8x 大型版）。 */
+	/** 判断物品是否为任意女仆可持用球拍（含常规版、2.8x 大型版及可组装双面定制拍）。 */
 	public static boolean isAnyMaidPaddle(ItemStack stack) {
 		if (stack == null || stack.isEmpty()) {
 			return false;
 		}
 		Item item = stack.getItem();
-		return item instanceof MaidPingPongPaddleItem || item instanceof GiantMaidPingPongPaddleItem;
+		return item instanceof MaidPingPongPaddleItem
+				|| item instanceof GiantMaidPingPongPaddleItem
+				|| item instanceof CustomPingPongPaddleItem;
 	}
 
 	/** 判断物品是否为大型女仆专用乒乓球拍。 */

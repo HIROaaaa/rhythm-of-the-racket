@@ -45,7 +45,7 @@ public final class ModEntities {
 		Registrar.entityType(
 				"mahjong_seat",
 				() -> BallSportsServices.PLATFORM.createEntityType(
-						MahjongSeatEntity::new, SpawnGroup.MISC, 0.40F, 0.25F, 64, 10),
+						MahjongSeatEntity::new, SpawnGroup.MISC, 0.20F, 0.05F, 64, 10),
 				v -> MAHJONG_SEAT = v
 		);
 	}

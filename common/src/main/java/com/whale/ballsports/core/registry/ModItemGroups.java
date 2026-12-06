@@ -2,6 +2,8 @@ package com.whale.ballsports.core.registry;
 
 
 import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
+import com.whale.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
+import com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.core.platform.BallSportsServices;
@@ -36,6 +38,26 @@ public final class ModItemGroups {
 							entries.add(PingPongPaddleItem.dyedStack(0x9333EA));
 							entries.add(PingPongPaddleItem.dyedStack(0xEC4899));
 							entries.add(PingPongPaddleItem.dyedStack(0x06B6D4));
+							entries.add(CustomPingPongPaddleItem.presetViscariaStandard());
+							entries.add(CustomPingPongPaddleItem.presetFanZhendongPower());
+							entries.add(CustomPingPongPaddleItem.presetHurricaneLong5Loop());
+							entries.add(CustomPingPongPaddleItem.presetClipperShortPips());
+							entries.add(CustomPingPongPaddleItem.presetMizutaniMediumPips());
+							entries.add(CustomPingPongPaddleItem.presetSuperZlc());
+							entries.add(CustomPingPongPaddleItem.presetJooSaehyukLongPips());
+							entries.add(CustomPingPongPaddleItem.presetAntiSpinControl());
+							entries.add(PingPongEquipmentRegistry.BLADE_VISCARIA);
+							entries.add(PingPongEquipmentRegistry.BLADE_FAN_ZHENDONG_ALC);
+							entries.add(PingPongEquipmentRegistry.BLADE_HURRICANE_LONG_5);
+							entries.add(PingPongEquipmentRegistry.BLADE_STIGA_CLIPPER);
+							entries.add(PingPongEquipmentRegistry.BLADE_MIZUTANI_JUN_ZLC);
+							entries.add(PingPongEquipmentRegistry.BLADE_SUPER_ZLC);
+							entries.add(PingPongEquipmentRegistry.BLADE_JOO_SAEHYUK);
+							entries.add(PingPongEquipmentRegistry.RUBBER_INVERTED);
+							entries.add(PingPongEquipmentRegistry.RUBBER_SHORT_PIPS);
+							entries.add(PingPongEquipmentRegistry.RUBBER_MEDIUM_PIPS);
+							entries.add(PingPongEquipmentRegistry.RUBBER_LONG_PIPS);
+							entries.add(PingPongEquipmentRegistry.RUBBER_ANTI_SPIN);
 							entries.add(ModItems.MAID_PINGPONG_PADDLE);
 							entries.add(ModItems.GIANT_MAID_PINGPONG_PADDLE);
 							entries.add(ModItems.PINGPONG_BALL);

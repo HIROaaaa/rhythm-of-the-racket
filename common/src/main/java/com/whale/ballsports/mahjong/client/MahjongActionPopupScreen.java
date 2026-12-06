@@ -262,8 +262,10 @@ public class MahjongActionPopupScreen extends Screen {
 
         // 2. 听牌 / 立直统一入口
         List<PlayerAction> riichiList = findAllActions(legal, ActionType.RIICHI);
+        boolean lockedMode = !view.isAllowTenpaiChange();
+        boolean selfLocked = view.isRiichi(seat) || (lockedMode && view.isTenpaiLocked(seat));
         List<MahjongCrosshairController.TenpaiCutCandidate> tenpaiOpts =
-            (view.getPhase() == GamePhase.DISCARD && view.getCurrentSeat() == seat && !view.isRiichi(seat))
+            (view.getPhase() == GamePhase.DISCARD && view.getCurrentSeat() == seat && !selfLocked)
                 ? MahjongCrosshairController.computeAllTenpaiCutOptions(view, seat)
                 : java.util.Collections.<MahjongCrosshairController.TenpaiCutCandidate>emptyList();
         if (!tenpaiOpts.isEmpty()) {
@@ -285,13 +287,20 @@ public class MahjongActionPopupScreen extends Screen {
             built.add(c);
         }
 
-        if (!tenpaiOpts.isEmpty() && riichiList.isEmpty()) {
+        if (!tenpaiOpts.isEmpty() && riichiList.isEmpty() && !selfLocked) {
             ActionCard c = new ActionCard();
-            c.title = "听牌";
-            c.subtitle = "可自由换听 · " + tenpaiOpts.size() + "种";
+            if (lockedMode) {
+                c.title = "报听";
+                c.subtitle = "听牌锁定 · " + tenpaiOpts.size() + "种";
+                c.w = 132;
+            } else {
+                boolean alreadyTenpai = MahjongCrosshairController.computeCurrentTenpai(view, seat) != null;
+                c.title = alreadyTenpai ? "改听 / 听牌" : "听牌";
+                c.subtitle = "可自由换听 · " + tenpaiOpts.size() + "种";
+                c.w = 126;
+            }
             c.titleColor = 0xFF8BEEC4;
             c.highlightTileId = tenpaiOpts.get(0).getCutTile();
-            c.w = 126;
             c.h = 44;
             c.onClick = () -> {
                 showcaseMode = ShowcaseMode.TENPAI_DISCARD;
@@ -412,6 +421,7 @@ public class MahjongActionPopupScreen extends Screen {
         int cardW = 312;
         int baseBottom = this.height - 46;
         int topY = baseBottom - totalRows * (rowH + rowGap);
+        final boolean declareLockedTenpai = !riichiMode && !view.isAllowTenpaiChange();
 
         for (int i = 0; i < totalRows; i++) {
             MahjongCrosshairController.TenpaiCutCandidate opt = filtered.get(i);
@@ -427,7 +437,9 @@ public class MahjongActionPopupScreen extends Screen {
             c.titleColor = riichiMode ? 0xFFFFE588 : 0xFF8BEEC4;
             c.onClick = () -> {
                 MahjongCrosshairController.setUiHoveredDiscardTile(-1);
-                if (actionToSend != null) {
+                if (declareLockedTenpai) {
+                    MahjongNetwork.sendToServer(C2SMahjongActionPacket.declareTenpai(tablePos, opt.getCutTile()));
+                } else if (actionToSend != null) {
                     MahjongNetwork.sendToServer(C2SMahjongActionPacket.gameAction(tablePos, actionToSend));
                 }
                 close();
@@ -498,7 +510,9 @@ public class MahjongActionPopupScreen extends Screen {
             if (showcaseMode == ShowcaseMode.RIICHI) {
                 header = "选择切牌立直（宣言后锁定手牌，悬停同步抬起 3D 立牌）";
             } else if (showcaseMode == ShowcaseMode.TENPAI_DISCARD) {
-                header = "选择切牌听牌（摸牌后可自由改听，悬停同步抬起 3D 立牌）";
+                header = !view.isAllowTenpaiChange()
+                    ? "选择切牌报听（确认后锁定听牌，后续不可换听）"
+                    : "选择切牌听牌（摸牌后可自由改听，悬停同步抬起 3D 立牌）";
             } else if (view.getPhase() == GamePhase.LACK_SELECTION) {
                 header = "请选择本局定缺花色（推荐缺最少一门）";
             } else {

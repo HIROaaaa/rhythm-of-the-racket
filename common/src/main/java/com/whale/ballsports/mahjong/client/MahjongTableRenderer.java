@@ -8,7 +8,9 @@ import com.whale.ballsports.mahjong.network.MahjongNetwork;
 import com.whale.ballsports.mahjong.world.MahjongTableBlockEntity;
 import com.whale.ballsports.mahjong.world.MahjongTableLayout;
 import com.whale.ballsports.mahjong.world.TableAnimState;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
@@ -48,6 +50,9 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
     private static final class ClientAnimTracker {
         int lastSeq = -1;
         long flightStartMs = 0L;
+        long discardShowStartMs = 0L;
+        int shownDiscardSeat = -1;
+        int shownDiscardTile = -1;
         TableAnimState lastState = TableAnimState.IDLE;
         float maxProgress = 0.0F;
         final float[][] tileLift = new float[4][14];
@@ -204,6 +209,11 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 : ("余" + view.getRemainingWallTiles() + (view.getPot() > 0 ? " · 供托" + view.getPot() : ""));
             renderCenterLabel(matrices, vertexConsumers, light, centerText, 0xFFF3E2A2, FELT_Y + 0.085F + consoleOffsetY);
         }
+
+        // 6. 他家出牌前方空中放大 3D 展示（严格仅对非出牌者与旁观者可见，绝不遮挡出牌者自己）
+        if (view != null && view.getPhase() != GamePhase.INIT && !animState.isAnimatingStart()) {
+            renderFloatingDiscardShowcase(matrices, vertexConsumers, tracker, tablePos, view);
+        }
     }
 
     private static int resolveStableTableLight(MahjongTableBlockEntity entity, int packedLight) {
@@ -247,13 +257,30 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
 
     private static float resolveDiscardFlightProgress(ClientAnimTracker tracker, MahjongClientView view) {
         int seq = view.getActionEventSeq();
+        GamePhase phase = view.getPhase();
+        if (phase == GamePhase.INIT || phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU || view.getAnimState().isAnimatingStart()) {
+            tracker.discardShowStartMs = 0L;
+            tracker.shownDiscardSeat = -1;
+            tracker.shownDiscardTile = -1;
+        }
         if (seq != tracker.lastSeq) {
             tracker.lastSeq = seq;
-            if (view.getLastEventTypeOrdinal() == ActionType.DISCARD.ordinal()
-                || view.getLastEventTypeOrdinal() == ActionType.RIICHI.ordinal()) {
-                tracker.flightStartMs = System.currentTimeMillis();
+            int evt = view.getLastEventTypeOrdinal();
+            if ((evt == ActionType.DISCARD.ordinal() || evt == ActionType.RIICHI.ordinal())
+                && view.getLastDiscardSeat() >= 0
+                && view.getLastDiscardTile() >= 0) {
+                long now = System.currentTimeMillis();
+                tracker.flightStartMs = now;
+                tracker.discardShowStartMs = now;
+                tracker.shownDiscardSeat = view.getLastDiscardSeat();
+                tracker.shownDiscardTile = view.getLastDiscardTile();
             } else {
                 tracker.flightStartMs = 0L;
+                if (evt != ActionType.DRAW.ordinal() && evt != ActionType.PASS.ordinal()) {
+                    tracker.discardShowStartMs = 0L;
+                    tracker.shownDiscardSeat = -1;
+                    tracker.shownDiscardTile = -1;
+                }
             }
         }
         if (tracker.flightStartMs <= 0L) {
@@ -341,34 +368,34 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         drawSolidBox(matrices, vc, light, 0.0F, 0.022F, 0.0F, 0.96F, 0.053F, 0.96F, acrylic, acrylic, 235, 235, 240);
         drawSolidBox(matrices, vc, light, 0.0F, 0.075F, 0.0F, 0.80F, 0.060F, 0.80F, wood, wood, 230, 225, 220);
 
-        // 中央收腰主立柱 [0.135..0.760] 与四向斜撑台阶
-        drawSolidBox(matrices, vc, light, 0.0F, 0.135F, 0.0F, 0.54F, 0.625F, 0.54F, wood, wood, 218, 210, 204);
+        // 中央收腰主立柱 [0.135..0.695] 与四向斜撑台阶
+        drawSolidBox(matrices, vc, light, 0.0F, 0.135F, 0.0F, 0.54F, 0.560F, 0.54F, wood, wood, 218, 210, 204);
         for (int s = 0; s < 4; s++) {
             matrices.push();
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
-            drawSolidBox(matrices, vc, light, 0.0F, 0.540F, 0.365F, 0.14F, 0.095F, 0.20F, wood, wood, 212, 206, 200);
-            drawSolidBox(matrices, vc, light, 0.0F, 0.635F, 0.465F, 0.18F, 0.125F, 0.25F, wood, wood, 222, 216, 210);
+            drawSolidBox(matrices, vc, light, 0.0F, 0.475F, 0.365F, 0.14F, 0.095F, 0.20F, wood, wood, 212, 206, 200);
+            drawSolidBox(matrices, vc, light, 0.0F, 0.570F, 0.465F, 0.18F, 0.125F, 0.25F, wood, wood, 222, 216, 210);
 
-            // 抽屉面板与黄铜小拉手（紧贴机箱外裙 [0.760..0.980]）
-            drawSolidBox(matrices, vc, light, 0.32F, 0.800F, 0.822F, 0.44F, 0.088F, 0.024F, wood, wood, 245, 238, 230);
-            drawSolidBox(matrices, vc, light, 0.32F, 0.838F, 0.842F, 0.14F, 0.016F, 0.016F, brass, brass, 250, 244, 230);
+            // 抽屉面板与黄铜小拉手（紧贴机箱外裙 [0.695..0.919]）
+            drawSolidBox(matrices, vc, light, 0.32F, 0.735F, 0.822F, 0.44F, 0.088F, 0.024F, wood, wood, 245, 238, 230);
+            drawSolidBox(matrices, vc, light, 0.32F, 0.773F, 0.842F, 0.14F, 0.016F, 0.016F, brass, brass, 250, 244, 230);
             matrices.pop();
         }
 
-        // 洗牌机箱下底壳 [0.760..0.865]（1.62F×1.62F，高于 0.720F 沙发扶手，零穿模）
+        // 洗牌机箱下底壳 [0.695..0.800]（1.62F×1.62F，高于 0.665F 沙发座垫，双腿舒适容膝）
         drawSolidBox(matrices, vc, light, 0.0F, MahjongTableLayout.BELLY_BOTTOM_Y, 0.0F,
             1.62F, 0.105F, 1.62F, wood, wood, 226, 220, 215);
 
-        // 机箱外围裙板（±0.650..±0.810，高 [0.865..0.984]），包裹升牌暗槽外缘
-        drawSolidBox(matrices, vc, light, 0.0F, 0.865F, 0.730F, 1.62F, 0.119F, 0.160F, wood, wood, 232, 226, 220);
-        drawSolidBox(matrices, vc, light, 0.0F, 0.865F, -0.730F, 1.62F, 0.119F, 0.160F, wood, wood, 232, 226, 220);
-        drawSolidBox(matrices, vc, light, 0.730F, 0.865F, 0.0F, 0.160F, 0.119F, 1.298F, wood, wood, 228, 222, 216);
-        drawSolidBox(matrices, vc, light, -0.730F, 0.865F, 0.0F, 0.160F, 0.119F, 1.298F, wood, wood, 228, 222, 216);
+        // 机箱外围裙板（±0.650..±0.810，高 [0.800..0.919]），包裹升牌暗槽外缘
+        drawSolidBox(matrices, vc, light, 0.0F, 0.800F, 0.730F, 1.62F, 0.119F, 0.160F, wood, wood, 232, 226, 220);
+        drawSolidBox(matrices, vc, light, 0.0F, 0.800F, -0.730F, 1.62F, 0.119F, 0.160F, wood, wood, 232, 226, 220);
+        drawSolidBox(matrices, vc, light, 0.730F, 0.800F, 0.0F, 0.160F, 0.119F, 1.298F, wood, wood, 228, 222, 216);
+        drawSolidBox(matrices, vc, light, -0.730F, 0.800F, 0.0F, 0.160F, 0.119F, 1.298F, wood, wood, 228, 222, 216);
 
-        // 中央静态绿绒布块（[-0.543..+0.543]，高 [0.984..1.010]）及其底托
+        // 中央静态绿绒布块（[-0.543..+0.543]，高 [0.919..0.945]）及其底托
         float feltBot = FELT_Y - 0.026F;
         float centerSpan = MahjongTableLayout.WALL_SLOT_INNER_Z * 2.0F - 0.004F;
-        drawSolidBox(matrices, vc, light, 0.0F, 0.865F, 0.0F, centerSpan - 0.006F, 0.119F, centerSpan - 0.006F,
+        drawSolidBox(matrices, vc, light, 0.0F, 0.800F, 0.0F, centerSpan - 0.006F, 0.119F, centerSpan - 0.006F,
             acrylic, acrylic, 170, 175, 180);
         drawSolidBox(matrices, vc, light, 0.0F, feltBot, 0.0F, centerSpan, 0.026F, centerSpan, felt, felt, 246, 255, 246);
 
@@ -403,11 +430,11 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             drawSolidBox(matrices, vc, light, 0.0F, feltBot, outerFeltZ, outerFeltSpan, 0.026F, outerFeltDepth,
                 felt, felt, 246, 255, 246);
             // 升牌挡板下方的深色封闭内凹槽腔
-            drawSolidBox(matrices, vc, light, 0.0F, 0.870F, slotCenterZ,
+            drawSolidBox(matrices, vc, light, 0.0F, 0.805F, slotCenterZ,
                 MahjongTableLayout.WALL_SLOT_HALF_W * 2.0F, 0.010F, slotDepth, acrylic, acrylic, 70, 75, 82);
-            drawSolidBox(matrices, vc, light, 0.0F, 0.880F, MahjongTableLayout.WALL_SLOT_INNER_Z + 0.002F,
+            drawSolidBox(matrices, vc, light, 0.0F, 0.815F, MahjongTableLayout.WALL_SLOT_INNER_Z + 0.002F,
                 outerFeltSpan, 0.126F, 0.004F, acrylic, acrylic, 95, 100, 108);
-            drawSolidBox(matrices, vc, light, 0.0F, 0.880F, MahjongTableLayout.WALL_SLOT_OUTER_Z - 0.002F,
+            drawSolidBox(matrices, vc, light, 0.0F, 0.815F, MahjongTableLayout.WALL_SLOT_OUTER_Z - 0.002F,
                 outerFeltSpan, 0.126F, 0.004F, acrylic, acrylic, 95, 100, 108);
             matrices.pop();
         }
@@ -501,37 +528,37 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             matrices.push();
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
 
-            // 1. 四只短粗胡桃木底座脚配黄铜脚套（[0.000..0.130]，Z ∈ [1.04..1.84]）
+            // 1. 四只短粗胡桃木底座脚配黄铜脚套（[0.000..0.140]，Z ∈ [1.04..1.84]）
             for (float sx : new float[]{-1.0F, 1.0F}) {
                 float lx = sx * 0.410F;
-                drawSolidBox(matrices, vc, light, lx, 0.000F, 1.080F, 0.086F, 0.030F, 0.086F, brass, brass, 242, 230, 210);
-                drawSolidBox(matrices, vc, light, lx, 0.030F, 1.080F, 0.094F, 0.100F, 0.094F, wood, wood, 224, 218, 212);
-                drawSolidBox(matrices, vc, light, lx, 0.000F, 1.800F, 0.086F, 0.030F, 0.086F, brass, brass, 242, 230, 210);
-                drawSolidBox(matrices, vc, light, lx, 0.030F, 1.800F, 0.094F, 0.100F, 0.094F, wood, wood, 224, 218, 212);
+                drawSolidBox(matrices, vc, light, lx, 0.000F, 1.080F, 0.086F, 0.032F, 0.086F, brass, brass, 242, 230, 210);
+                drawSolidBox(matrices, vc, light, lx, 0.032F, 1.080F, 0.094F, 0.108F, 0.094F, wood, wood, 224, 218, 212);
+                drawSolidBox(matrices, vc, light, lx, 0.000F, 1.800F, 0.086F, 0.032F, 0.086F, brass, brass, 242, 230, 210);
+                drawSolidBox(matrices, vc, light, lx, 0.032F, 1.800F, 0.094F, 0.108F, 0.094F, wood, wood, 224, 218, 212);
             }
 
-            // 2. 厚重胡桃木底座外框 [0.130..0.200]（宽 0.980F）
-            drawSolidBox(matrices, vc, light, 0.0F, 0.130F, 1.440F, 0.980F, 0.070F, 0.860F, wood, wood, 236, 228, 220);
+            // 2. 厚重胡桃木底座外框 [0.140..0.220]（宽 0.980F）
+            drawSolidBox(matrices, vc, light, 0.0F, 0.140F, 1.440F, 0.980F, 0.080F, 0.860F, wood, wood, 236, 228, 220);
 
-            // 3. 双层加厚皮质大坐垫：下承托箱 [0.200..0.350] + 金线镶边 + 饱满上层菱格软垫 [0.355..0.545]
-            drawSolidBox(matrices, vc, light, 0.0F, 0.200F, 1.425F, 0.900F, 0.150F, 0.840F, leather, leather, 220, 212, 210);
-            drawSolidBox(matrices, vc, light, 0.0F, 0.351F, 1.002F, 0.700F, 0.004F, 0.008F, brass, brass, 250, 242, 222);
-            drawSolidBox(matrices, vc, light, 0.0F, 0.355F, 1.365F, 0.710F, 0.190F, 0.730F, leather, leather, 255, 248, 246);
-            // 前端阶梯圆润软包滚边（紧贴桌底沿，前探至 0.988F）
-            drawSolidBox(matrices, vc, light, 0.0F, 0.388F, 0.995F, 0.702F, 0.125F, 0.014F, leather, leather, 246, 238, 236);
+            // 3. 双层加厚皮质大坐垫：下承托箱 [0.220..0.435] + 金线镶边 + 饱满上层菱格软垫 [0.440..0.665]
+            drawSolidBox(matrices, vc, light, 0.0F, 0.220F, 1.425F, 0.900F, 0.215F, 0.840F, leather, leather, 220, 212, 210);
+            drawSolidBox(matrices, vc, light, 0.0F, 0.436F, 1.002F, 0.700F, 0.004F, 0.008F, brass, brass, 250, 242, 222);
+            drawSolidBox(matrices, vc, light, 0.0F, 0.440F, 1.365F, 0.710F, 0.225F, 0.730F, leather, leather, 255, 248, 246);
+            // 前端阶梯圆润软包滚边（前探至 0.988F）
+            drawSolidBox(matrices, vc, light, 0.0F, 0.475F, 0.995F, 0.702F, 0.160F, 0.014F, leather, leather, 246, 238, 236);
 
-            // 4. 左右宽厚软包扶手 [0.200..0.720]（严格低于 0.760F 桌底，留 0.04F 空隙零穿模，带外侧胡桃木护板）
+            // 4. 左右宽厚软包扶手 [0.220..0.825]（Z ∈ [1.020..1.860]，完全避让 0.980F 桌沿零穿模，带外侧胡桃木护板）
             for (float sx : new float[]{-1.0F, 1.0F}) {
                 float armX = sx * 0.430F;
-                drawSolidBox(matrices, vc, light, armX, 0.200F, 1.440F, 0.160F, 0.445F, 0.840F, leather, leather, 238, 230, 228);
-                drawSolidBox(matrices, vc, light, armX, 0.645F, 1.440F, 0.174F, 0.075F, 0.855F, leather, leather, 255, 248, 246);
-                drawSolidBox(matrices, vc, light, sx * 0.515F, 0.220F, 1.440F, 0.012F, 0.390F, 0.780F, wood, wood, 242, 235, 228);
-                drawSolidBox(matrices, vc, light, sx * 0.523F, 0.585F, 1.440F, 0.005F, 0.014F, 0.740F, brass, brass, 252, 244, 226);
+                drawSolidBox(matrices, vc, light, armX, 0.220F, 1.440F, 0.160F, 0.525F, 0.840F, leather, leather, 238, 230, 228);
+                drawSolidBox(matrices, vc, light, armX, 0.745F, 1.440F, 0.174F, 0.080F, 0.855F, leather, leather, 255, 248, 246);
+                drawSolidBox(matrices, vc, light, sx * 0.515F, 0.240F, 1.440F, 0.012F, 0.470F, 0.780F, wood, wood, 242, 235, 228);
+                drawSolidBox(matrices, vc, light, sx * 0.523F, 0.680F, 1.440F, 0.005F, 0.014F, 0.740F, brass, brass, 252, 244, 226);
             }
 
-            // 5. 高大厚实外仰靠背 [0.545..1.370]：绕 POSITIVE_X(+11.0°) 旋转，随 Y 升高向 +Z（远离桌心方向）优雅后仰
+            // 5. 高大厚实外仰靠背 [0.665..1.485]：绕 POSITIVE_X(+11.0°) 旋转，随 Y 升高向 +Z（远离桌心方向）优雅后仰
             matrices.push();
-            matrices.translate(0.0F, 0.545F, 1.730F);
+            matrices.translate(0.0F, MahjongTableLayout.CHAIR_SEAT_Y, 1.730F);
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(11.0F));
             // 厚实腰枕、菱格主靠背、软包头枕皇冠与后背胡桃木饰壳
             drawSolidBox(matrices, vc, light, 0.0F, 0.000F, -0.025F, 0.710F, 0.255F, 0.165F, leather, leather, 255, 248, 246);
@@ -648,6 +675,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         List<Integer> closed = view.getClosedTiles(viewerSeat);
         int count = closed.size();
         boolean hasDrawn = view.hasDrawnTile(viewerSeat);
+        float handShiftX = handShiftForView(view, viewerSeat, count, hasDrawn);
         int uiHoverId = MahjongCrosshairController.getUiHoveredDiscardTile();
         boolean uiMatched = false;
 
@@ -663,7 +691,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             if (!hovered && !selected) {
                 continue;
             }
-            float x = MahjongTableLayout.closedTileCenterX(i, count, hasDrawn);
+            float x = MahjongTableLayout.closedTileCenterX(i, count, hasDrawn, handShiftX);
             float lift = tracker.tileLift[viewerSeat][Math.min(13, i)];
             float tiltDeg = MahjongTableLayout.HAND_TILT_DEG - Math.min(1.0F, lift / 0.052F) * 6.0F;
             float pad = 0.004F;
@@ -684,7 +712,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             }
             boolean selected = MahjongCrosshairController.isExchangeSelected(tablePos, count, true);
             if (hovered || selected) {
-                float x = MahjongTableLayout.drawnTileCenterX(count, true);
+                float x = MahjongTableLayout.drawnTileCenterX(count, true, handShiftX);
                 float lift = tracker.tileLift[viewerSeat][Math.min(13, count)];
                 float tiltDeg = MahjongTableLayout.HAND_TILT_DEG - Math.min(1.0F, lift / 0.052F) * 6.0F;
                 float pad = 0.004F;
@@ -790,6 +818,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         int count = closed.size();
         boolean hasDrawn = view.hasDrawnTile(seat);
         int drawn = view.getDrawnTile(seat);
+        float handShiftX = handShiftForView(view, seat, count, hasDrawn);
         boolean reveal = showdown || seat == view.getViewerSeat();
         boolean isViewerSeat = (seat == view.getViewerSeat());
 
@@ -804,7 +833,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             int tileId = closed.get(i);
             boolean hasFace = (reveal && tileId >= 0);
             int faceCell = hasFace ? MahjongTileAtlas.cellForTileId(tileId) : MahjongTileAtlas.CELL_BACK;
-            float x = MahjongTableLayout.closedTileCenterX(i, count, hasDrawn);
+            float x = MahjongTableLayout.closedTileCenterX(i, count, hasDrawn, handShiftX);
 
             float targetLift = 0.0F;
             boolean selectedEx = false;
@@ -853,7 +882,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         if (hasDrawn && dealProgress >= 0.92F) {
             boolean hasFace = (reveal && drawn >= 0);
             int faceCell = hasFace ? MahjongTileAtlas.cellForTileId(drawn) : MahjongTileAtlas.CELL_BACK;
-            float x = MahjongTableLayout.drawnTileCenterX(count, true);
+            float x = MahjongTableLayout.drawnTileCenterX(count, true, handShiftX);
 
             float targetLift = 0.0F;
             boolean selectedEx = false;
@@ -899,6 +928,18 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         }
     }
 
+    private static float handShiftForView(MahjongClientView view, int seat, int closedCount, boolean hasDrawn) {
+        List<MahjongClientView.MeldView> melds = view.getMelds(seat);
+        if (melds.isEmpty()) {
+            return 0.0F;
+        }
+        int[] counts = new int[melds.size()];
+        for (int i = 0; i < melds.size(); i++) {
+            counts[i] = melds.get(i).getTiles().size();
+        }
+        return MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, counts);
+    }
+
     private void renderMelds(MatrixStack matrices,
                              VertexConsumer vc,
                              int light,
@@ -906,23 +947,117 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         if (melds.isEmpty()) {
             return;
         }
-        float curX = 0.835F;
-        float z = MahjongTableLayout.HAND_Z - 0.025F;
-        float mw = TW * 0.96F;
-        float ml = TH * 0.94F;
-        float mt = TD * 0.85F;
-        for (MahjongClientView.MeldView m : melds) {
-            List<Integer> tiles = m.getTiles();
-            for (int i = 0; i < tiles.size(); i++) {
-                int tileId = tiles.get(i);
-                boolean faceDown = (m.getType() == MeldType.AN_GANG && (i == 0 || i == tiles.size() - 1 || tileId < 0));
-                int cell = faceDown ? MahjongTileAtlas.CELL_BACK : MahjongTileAtlas.cellForTileId(tileId);
-                drawTwoToneFlatTile(matrices, vc, light, curX, FELT_Y + 0.004F, z,
-                    mw, mt, ml, cell, !faceDown, 255, 255, 255);
-                curX -= (TW * 0.98F);
-            }
-            curX -= 0.022F;
+        int[] counts = new int[melds.size()];
+        for (int i = 0; i < melds.size(); i++) {
+            counts[i] = melds.get(i).getTiles().size();
         }
+        MahjongTableLayout.MeldLayoutResult layout = MahjongTableLayout.computeMeldLayout(counts);
+        float mw = MahjongTableLayout.MELD_TILE_W;
+        float ml = MahjongTableLayout.MELD_TILE_L;
+        float mt = MahjongTableLayout.MELD_TILE_T;
+        for (MahjongTableLayout.MeldTilePlacement p : layout.getTiles()) {
+            MahjongClientView.MeldView m = melds.get(p.getMeldIndex());
+            List<Integer> tiles = m.getTiles();
+            int i = p.getTileIndex();
+            int tileId = tiles.get(i);
+            boolean faceDown = (m.getType() == MeldType.AN_GANG && (i == 0 || i == tiles.size() - 1 || tileId < 0));
+            int cell = faceDown ? MahjongTileAtlas.CELL_BACK : MahjongTileAtlas.cellForTileId(tileId);
+            if (Math.abs(p.getRotYDeg()) > 0.1F) {
+                matrices.push();
+                matrices.translate(p.getCenterX(), FELT_Y + 0.004F, p.getCenterZ());
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(p.getRotYDeg()));
+                drawTwoToneFlatTile(matrices, vc, light, 0.0F, 0.0F, 0.0F,
+                    mw, mt, ml, cell, !faceDown, 255, 255, 255);
+                matrices.pop();
+            } else {
+                drawTwoToneFlatTile(matrices, vc, light, p.getCenterX(), FELT_Y + 0.004F, p.getCenterZ(),
+                    mw, mt, ml, cell, !faceDown, 255, 255, 255);
+            }
+        }
+    }
+
+    /**
+     * 在刚出牌者前方空中渲染放大的 3D 悬浮出牌展示：
+     * - 仅对除出牌者本人以外的其余三家玩家及旁观者（viewerSeat == -1）可见；
+     * - Billboard 面向当前本地玩家相机，周期 2.35s 平滑弹起 -> 悬浮微动 -> 收起淡出。
+     */
+    private void renderFloatingDiscardShowcase(MatrixStack matrices,
+                                               VertexConsumerProvider vertexConsumers,
+                                               ClientAnimTracker tracker,
+                                               BlockPos tablePos,
+                                               MahjongClientView view) {
+        if (tracker.discardShowStartMs <= 0L || tracker.shownDiscardSeat < 0 || tracker.shownDiscardTile < 0) {
+            return;
+        }
+        int localSeat = view.getViewerSeat();
+        if (localSeat >= 0 && localSeat == tracker.shownDiscardSeat) {
+            return;
+        }
+        long elapsed = System.currentTimeMillis() - tracker.discardShowStartMs;
+        if (elapsed >= 2350L) {
+            tracker.discardShowStartMs = 0L;
+            return;
+        }
+        float popScale;
+        if (elapsed < 180L) {
+            float t = elapsed / 180.0F;
+            popScale = 0.35F + 0.65F * easeOutCubic(t);
+        } else if (elapsed <= 2000L) {
+            popScale = 1.0F;
+        } else {
+            float t = (elapsed - 2000L) / 350.0F;
+            popScale = 1.0F - easeOutCubic(t);
+        }
+        if (popScale <= 0.02F) {
+            return;
+        }
+
+        // 计算出牌者前方空中展示锚点相对桌心 (0.5, 0, 0.5) 的世界偏移
+        double seatRad = Math.toRadians(tracker.shownDiscardSeat * 90.0D);
+        double anchorLocalZ = 0.44D;
+        double offsetX = Math.sin(seatRad) * anchorLocalZ;
+        double offsetZ = Math.cos(seatRad) * anchorLocalZ;
+        float bobY = (float) Math.sin(elapsed * 0.0065D) * 0.014F;
+        float anchorY = FELT_Y + 0.42F + bobY;
+
+        MinecraftClient mc = MinecraftClient.getInstance();
+        float billboardYaw = tracker.shownDiscardSeat * 90.0F + 180.0F;
+        if (mc != null && mc.gameRenderer != null) {
+            Camera cam = mc.gameRenderer.getCamera();
+            double wx = tablePos.getX() + 0.5D + offsetX;
+            double wz = tablePos.getZ() + 0.5D + offsetZ;
+            billboardYaw = (float) Math.toDegrees(Math.atan2(cam.getPos().x - wx, cam.getPos().z - wz));
+        }
+
+        float scale = 1.98F * popScale;
+        float w = TW * scale;
+        float h = TH * scale;
+        float d = TD * scale;
+        int cell = MahjongTileAtlas.cellForTileId(tracker.shownDiscardTile);
+        int brightLight = LightmapTextureManager.MAX_LIGHT_COORDINATE;
+
+        matrices.push();
+        matrices.translate(0.5D + offsetX, anchorY, 0.5D + offsetZ);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(billboardYaw));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-10.0F));
+
+        VertexConsumer opaqueVc = vertexConsumers.getBuffer(
+            RenderLayer.getEntityCutoutNoCull(MahjongTileAtlas.ATLAS_TEXTURE));
+        drawTwoToneStandingTile(matrices, opaqueVc, brightLight,
+            0.0F, -h * 0.5F, 0.0F,
+            w, h, d,
+            cell, true, 255, 252, 236);
+
+        VertexConsumer transVc = vertexConsumers.getBuffer(
+            RenderLayer.getEntityTranslucent(MahjongTileAtlas.ATLAS_TEXTURE));
+        float pad = 0.010F * popScale;
+        drawSolidBox(matrices, transVc, brightLight,
+            0.0F, -h * 0.5F - pad * 0.5F, 0.0F,
+            w + pad, h + pad, d + pad,
+            MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT,
+            255, 224, 108);
+
+        matrices.pop();
     }
 
     private void renderRiver(MatrixStack matrices,

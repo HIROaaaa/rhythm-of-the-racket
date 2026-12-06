@@ -55,6 +55,8 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 
 	private static final ModelIdentifier PADDLE_MODEL =
 			ModelIdentifier.ofInventoryVariant(BallSportsMod.id("pingpong_paddle"));
+	private static final ModelIdentifier CUSTOM_PADDLE_MODEL =
+			ModelIdentifier.ofInventoryVariant(BallSportsMod.id("custom_pingpong_paddle"));
 	private static final ModelIdentifier MAID_PADDLE_MODEL =
 			ModelIdentifier.ofInventoryVariant(BallSportsMod.id("maid_pingpong_paddle"));
 	private static final ModelIdentifier GIANT_MAID_PADDLE_MODEL =
@@ -143,6 +145,11 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		if (mainPaddle != null) {
 			models.put(PADDLE_MODEL, new PaddleBakedModel(mainPaddle, true));
 			BallSportsMod.LOGGER.info("[ballsports] NeoForge 球拍模型已替换为 3D 烘焙模型（pingpong_paddle）");
+		}
+		BakedModel customPaddle = models.get(CUSTOM_PADDLE_MODEL);
+		if (customPaddle != null) {
+			models.put(CUSTOM_PADDLE_MODEL, PaddleBakedModel.forCustomPaddle(customPaddle));
+			BallSportsMod.LOGGER.info("[ballsports] NeoForge 双面定制球拍已替换为红黑倒板 3D 烘焙模型（custom_pingpong_paddle）");
 		}
 		BakedModel maidPaddle = models.get(MAID_PADDLE_MODEL);
 		if (maidPaddle != null) {

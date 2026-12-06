@@ -85,8 +85,9 @@ public final class MahjongGame {
     @SuppressWarnings("unchecked")
     private final List<Integer>[] pendingExchanges = new List[4];
 
-    // 日本立直、食替与振听状态机
+    // 日本立直、锁听、食替与振听状态机
     private final boolean[] riichiFlags = new boolean[4];
+    private final boolean[] tenpaiLocked = new boolean[4];
     private final boolean[] ippatsuFlags = new boolean[4];
     private final boolean[] sameTurnFuriten = new boolean[4];
     private final boolean[] riichiFuriten = new boolean[4];
@@ -128,13 +129,30 @@ public final class MahjongGame {
     private final List<GameResult.WinRecord> winRecords = new ArrayList<GameResult.WinRecord>();
     private final List<String> settlementLogs = new ArrayList<String>();
     private GameResult result;
+    private MahjongRuleSettings ruleSettings;
 
     public MahjongGame(MahjongRule rule) {
+        this(rule, MahjongRuleSettings.defaultForRule(rule != null ? rule.getRuleId() : "sichuan"));
+    }
+
+    public MahjongGame(MahjongRule rule, MahjongRuleSettings settings) {
         this.rule = Objects.requireNonNull(rule, "rule");
+        this.ruleSettings = settings == null
+            ? MahjongRuleSettings.defaultForRule(rule.getRuleId()) : settings;
         for (int s = 0; s < 4; s++) {
             hands[s] = new PlayerHand();
             rivers[s] = new ArrayList<Integer>();
             scores[s] = rule.getInitialScore();
+        }
+    }
+
+    public MahjongRuleSettings getRuleSettings() {
+        return ruleSettings;
+    }
+
+    public void setRuleSettings(MahjongRuleSettings settings) {
+        if (settings != null) {
+            this.ruleSettings = settings;
         }
     }
 
@@ -158,6 +176,7 @@ public final class MahjongGame {
             lackSuits[s] = null;
             pendingExchanges[s] = null;
             riichiFlags[s] = false;
+            tenpaiLocked[s] = false;
             ippatsuFlags[s] = false;
             sameTurnFuriten[s] = false;
             riichiFuriten[s] = false;
@@ -220,7 +239,7 @@ public final class MahjongGame {
         }
 
         currentSeat = dealerSeat;
-        if (rule.hasExchangePhase()) {
+        if (rule.hasExchangePhase() && ruleSettings.isSichuanExchangeTiles()) {
             phase = GamePhase.EXCHANGE;
         } else if (rule.hasLackSelectionPhase()) {
             phase = GamePhase.LACK_SELECTION;
@@ -501,8 +520,8 @@ public final class MahjongGame {
             if (hands[seat].getTotalHeldCount(tile) <= 0) {
                 return ActionResult.rejected("你没有这张牌可以打出");
             }
-            if (!rule.canDiscard(this, seat, tile)) {
-                return ActionResult.rejected("当前规则禁止打出该牌（定缺或食替限制）");
+            if (!canDiscardTile(seat, tile)) {
+                return ActionResult.rejected("当前规则禁止打出该牌（定缺、食替或听牌锁定限制）");
             }
             // 立直者若自摸可和牌却选择模切，触发永久立直振听
             if (rule.supportsRiichi() && riichiFlags[seat]) {
@@ -616,6 +635,7 @@ public final class MahjongGame {
             scores[rs] -= 1000;
             pot += 1000;
             riichiFlags[rs] = true;
+            tenpaiLocked[rs] = true;
             ippatsuFlags[rs] = true;
         }
     }
@@ -1143,11 +1163,19 @@ public final class MahjongGame {
                         out.add(PlayerAction.hu(seat));
                     }
                     if (!liveWall.isEmpty()) {
+                        boolean strictTenpaiLock = !riichiFlags[seat]
+                            && !ruleSettings.isAllowTenpaiChange() && tenpaiLocked[seat];
+                        List<Integer> lockedWaits = strictTenpaiLock
+                            ? rule.getValidTenpaiWaits(this, seat, hands[seat])
+                            : Collections.<Integer>emptyList();
                         for (int t = 0; t < MahjongTile.BASIC_TILE_KIND_COUNT; t++) {
                             if (hands[seat].getTotalHeldCount(t) == 4 && rule.canDeclareSelfKong(this, seat, t, true)) {
-                                out.add(PlayerAction.anGang(seat, t));
+                                if (!strictTenpaiLock || preservesWaitsAfterAnGang(seat, t, lockedWaits)) {
+                                    out.add(PlayerAction.anGang(seat, t));
+                                }
                             }
-                            if (!riichiFlags[seat] && findPengMeldIndex(seat, t) >= 0 && hands[seat].getTotalHeldCount(t) >= 1
+                            if (!riichiFlags[seat] && !strictTenpaiLock
+                                && findPengMeldIndex(seat, t) >= 0 && hands[seat].getTotalHeldCount(t) >= 1
                                 && rule.canDeclareSelfKong(this, seat, t, false)) {
                                 out.add(PlayerAction.jiaGang(seat, t));
                             }
@@ -1166,7 +1194,7 @@ public final class MahjongGame {
                             if (rule.canDeclareRiichi(this, seat, t)) {
                                 out.add(PlayerAction.riichi(seat, t));
                             }
-                            if (rule.canDiscard(this, seat, t)) {
+                            if (canDiscardTile(seat, t)) {
                                 out.add(PlayerAction.discard(seat, t));
                             }
                         }
@@ -1509,6 +1537,42 @@ public final class MahjongGame {
         return riichiFlags[seat];
     }
 
+    public boolean isTenpaiLocked(int seat) {
+        return seat >= 0 && seat < 4 && (tenpaiLocked[seat] || riichiFlags[seat]);
+    }
+
+    public void setTenpaiLockedForTest(int seat, boolean locked) {
+        if (seat >= 0 && seat < 4) {
+            this.tenpaiLocked[seat] = locked;
+        }
+    }
+
+    /**
+     * 在「禁止换听」模式下确认报听并打出指定切牌，成功后永久锁定该座位直至本局结束。
+     */
+    public ActionResult applyLockedTenpaiDiscard(int seat, int tile) {
+        if (phase != GamePhase.DISCARD || seat != currentSeat || wonFlags[seat]) {
+            return ActionResult.rejected("当前不可报听出牌");
+        }
+        if (riichiFlags[seat]) {
+            return ActionResult.rejected("已立直状态只能摸切");
+        }
+        if (!MahjongTile.isValidBasicId(tile) || hands[seat].getTotalHeldCount(tile) <= 0) {
+            return ActionResult.rejected("手牌中没有该报听切牌");
+        }
+        if (!rule.canDiscard(this, seat, tile)) {
+            return ActionResult.rejected("当前规则禁止打出该牌");
+        }
+        int[] afterCounts = hands[seat].getClosedWithDrawnCopy();
+        afterCounts[tile]--;
+        List<Integer> waits = computeValidWaitsFromCounts(seat, afterCounts);
+        if (waits.isEmpty()) {
+            return ActionResult.rejected("打出该牌后未构成有效听牌，无法报听锁牌");
+        }
+        tenpaiLocked[seat] = true;
+        return executeDiscard(seat, tile);
+    }
+
     public boolean isIppatsuEligible(int seat) {
         return ippatsuFlags[seat];
     }
@@ -1710,6 +1774,101 @@ public final class MahjongGame {
     }
 
     /**
+     * 综合规则策略与自定义开关判定指定座位当前能否打出该牌（含定缺、食替、立直锁定与「听牌后不可换听」开关）。
+     */
+    public boolean canDiscardTile(int seat, int tileId) {
+        if (!rule.canDiscard(this, seat, tileId)) {
+            return false;
+        }
+        if (riichiFlags[seat] && phase == GamePhase.DISCARD && seat == currentSeat) {
+            return tileId == hands[seat].getDrawnTile();
+        }
+        if (!ruleSettings.isAllowTenpaiChange()
+            && tenpaiLocked[seat]
+            && phase == GamePhase.DISCARD
+            && seat == currentSeat) {
+            PlayerHand hand = hands[seat];
+            if (hand.getDrawnTile() >= 0 && hand.getClosedTileCount() % 3 == 2) {
+                List<Integer> oldWaits = rule.getValidTenpaiWaits(this, seat, hand);
+                if (!oldWaits.isEmpty()) {
+                    if (tileId == hand.getDrawnTile()) {
+                        return true;
+                    }
+                    int[] afterCounts = hand.getClosedWithDrawnCopy();
+                    if (tileId < 0 || tileId >= afterCounts.length || afterCounts[tileId] <= 0) {
+                        return false;
+                    }
+                    afterCounts[tileId]--;
+                    List<Integer> newWaits = computeValidWaitsFromCounts(seat, afterCounts);
+                    return !newWaits.isEmpty() && newWaits.equals(oldWaits);
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean preservesWaitsAfterAnGang(int seat, int kongTile, List<Integer> oldWaits) {
+        if (oldWaits == null || oldWaits.isEmpty()) {
+            return true;
+        }
+        int[] counts = hands[seat].getClosedWithDrawnCopy();
+        if (kongTile < 0 || kongTile >= counts.length || counts[kongTile] < 4) {
+            return false;
+        }
+        counts[kongTile] -= 4;
+        boolean isMcr = "guobiao".equals(rule.getRuleId());
+        List<Integer> waitsAfter = UkeireHelper.findTenpaiWaits(
+            counts,
+            hands[seat].getMeldCount() + 1,
+            rule.allowsSevenPairs(),
+            rule.allowsQuadSevenPairs(),
+            rule.allowsThirteenOrphans(),
+            rule.allowsAllUnrelated(),
+            isMcr,
+            rule.includesHonors()
+        );
+        return !waitsAfter.isEmpty() && waitsAfter.equals(oldWaits);
+    }
+
+    private List<Integer> computeValidWaitsFromCounts(int seat, int[] counts13) {
+        TileSuit lack = rule.getLackSuit(this, seat);
+        if (lack != null) {
+            for (int c = lack.getStartId(); c < lack.getStartId() + 9; c++) {
+                if (counts13[c] > 0) {
+                    return Collections.emptyList();
+                }
+            }
+            for (Meld m : hands[seat].getMelds()) {
+                for (int mt : m.getTiles()) {
+                    if (MahjongTile.suitOf(mt) == lack) {
+                        return Collections.emptyList();
+                    }
+                }
+            }
+        }
+        boolean isMcr = "guobiao".equals(rule.getRuleId());
+        List<Integer> rawWaits = UkeireHelper.findTenpaiWaits(
+            counts13, hands[seat].getMeldCount(),
+            rule.allowsSevenPairs(),
+            rule.allowsQuadSevenPairs(),
+            rule.allowsThirteenOrphans(),
+            rule.allowsAllUnrelated(),
+            isMcr,
+            rule.includesHonors()
+        );
+        if (lack == null) {
+            return rawWaits;
+        }
+        List<Integer> waits = new ArrayList<Integer>();
+        for (int w : rawWaits) {
+            if (MahjongTile.suitOf(w) != lack) {
+                waits.add(w);
+            }
+        }
+        return waits;
+    }
+
+    /**
      * 计算指定座位当前出牌阶段全部合法可听切牌及对应听牌列表（适配四套全部规则）。
      */
     public List<TenpaiCutOption> getTenpaiDiscardCandidates(int seat) {
@@ -1718,53 +1877,16 @@ public final class MahjongGame {
             return Collections.emptyList();
         }
         int[] base = hands[seat].getClosedWithDrawnCopy();
-        int meldCount = hands[seat].getMeldCount();
-        TileSuit lack = rule.getLackSuit(this, seat);
-        boolean isMcr = "guobiao".equals(rule.getRuleId());
         List<TenpaiCutOption> out = new ArrayList<TenpaiCutOption>();
 
         for (int t = 0; t < MahjongTile.BASIC_TILE_KIND_COUNT; t++) {
-            if (base[t] <= 0 || !rule.canDiscard(this, seat, t)) {
+            if (base[t] <= 0 || !canDiscardTile(seat, t)) {
                 continue;
             }
             base[t]--;
-            boolean valid = true;
-            if (lack != null) {
-                for (int c = lack.getStartId(); c < lack.getStartId() + 9; c++) {
-                    if (base[c] > 0) {
-                        valid = false;
-                        break;
-                    }
-                }
-                for (Meld m : hands[seat].getMelds()) {
-                    for (int mt : m.getTiles()) {
-                        if (MahjongTile.suitOf(mt) == lack) {
-                            valid = false;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (valid) {
-                List<Integer> rawWaits = UkeireHelper.findTenpaiWaits(
-                    base, meldCount,
-                    rule.allowsSevenPairs(),
-                    rule.allowsQuadSevenPairs(),
-                    rule.allowsThirteenOrphans(),
-                    rule.allowsAllUnrelated(),
-                    isMcr,
-                    rule.includesHonors()
-                );
-                List<Integer> waits = new ArrayList<Integer>();
-                for (int w : rawWaits) {
-                    if (lack != null && MahjongTile.suitOf(w) == lack) {
-                        continue;
-                    }
-                    waits.add(w);
-                }
-                if (!waits.isEmpty()) {
-                    out.add(new TenpaiCutOption(t, waits));
-                }
+            List<Integer> waits = computeValidWaitsFromCounts(seat, base);
+            if (!waits.isEmpty()) {
+                out.add(new TenpaiCutOption(t, waits));
             }
             base[t]++;
         }

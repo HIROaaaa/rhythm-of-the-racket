@@ -99,6 +99,25 @@ public final class BallSportsHud {
 			topHintY -= 10;
 		}
 
+		net.minecraft.item.ItemStack heldPaddle = client.player.getMainHandStack();
+		if (heldPaddle.getItem() instanceof com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem) {
+			com.whale.ballsports.sport.pingpong.equipment.PaddleConfig cfg =
+					com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.getConfig(heldPaddle);
+			boolean bhActive = cfg.isBackhandSideActive();
+			Text twiddleKey = BallSportsClient.keyTwiddlePaddle != null
+					? BallSportsClient.keyTwiddlePaddle.getBoundKeyLocalizedText()
+					: Text.literal("R");
+			Text faceTag = Text.translatable(
+					bhActive ? "tooltip.ballsports.paddle.face.black" : "tooltip.ballsports.paddle.face.red");
+			Text rubberTag = Text.translatable(cfg.activeRubber().translationKey);
+			Text oppTag = Text.translatable(cfg.inactiveRubber().translationKey);
+			context.drawCenteredTextWithShadow(client.textRenderer,
+					Text.translatable("hud.ballsports.paddle.active_face", faceTag, rubberTag, oppTag, twiddleKey)
+							.formatted(bhActive ? Formatting.AQUA : Formatting.GOLD),
+					centerX, topHintY, 0xFFFFFF);
+			topHintY -= 11;
+		}
+
 		com.whale.ballsports.sport.pingpong.physics.TableGeometry.SpatialContext ctx = BallSportsClientState.latestContext();
 		if (ctx != null && ctx.hasBall && ctx.isServe && BallSportsClientSettings.isServeMode()) {
 			context.drawCenteredTextWithShadow(client.textRenderer,

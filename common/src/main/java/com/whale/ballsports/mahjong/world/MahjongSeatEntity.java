@@ -2,6 +2,7 @@ package com.whale.ballsports.mahjong.world;
 
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityDimensions;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.data.DataTracker;
@@ -125,6 +126,15 @@ public class MahjongSeatEntity extends Entity {
                 this.discard();
             }
         }
+    }
+
+    @Override
+    protected Vec3d getPassengerAttachmentPos(Entity passenger, EntityDimensions dimensions, float scaleFactor) {
+        double yOffset = 0.0D;
+        if (MahjongMaidBridge.tryIsMaid(passenger)) {
+            yOffset = MahjongMaidBridge.tryGetMaidSeatYOffset(passenger);
+        }
+        return new Vec3d(0.0D, yOffset * scaleFactor, 0.0D);
     }
 
     @Override

@@ -36,8 +36,8 @@ public class MahjongTableBlock extends BlockWithEntity {
 
     public static final MapCodec<MahjongTableBlock> CODEC = createCodec(MahjongTableBlock::new);
     public static final VoxelShape TABLE_SHAPE = VoxelShapes.union(
-        Block.createCuboidShape(2.0, 0.0, 2.0, 14.0, 12.16, 14.0),
-        Block.createCuboidShape(0.0, 12.16, 0.0, 16.0, 16.64, 16.0)
+        Block.createCuboidShape(2.0, 0.0, 2.0, 14.0, 11.12, 14.0),
+        Block.createCuboidShape(0.0, 11.12, 0.0, 16.0, 15.60, 16.0)
     );
     private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 

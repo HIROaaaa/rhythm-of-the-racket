@@ -10,6 +10,7 @@ import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityType;
+import net.minecraft.component.ComponentType;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
@@ -19,6 +20,8 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroup;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.recipe.Recipe;
+import net.minecraft.recipe.RecipeSerializer;
 import net.minecraft.registry.Registry;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
@@ -88,6 +91,8 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	private static final List<Entry<BlockEntityType<?>>> BLOCK_ENTITY_TYPES = new ArrayList<>();
 	private static final List<Entry<ItemGroup>> ITEM_GROUPS = new ArrayList<>();
 	private static final List<Entry<ScreenHandlerType<?>>> SCREEN_HANDLERS = new ArrayList<>();
+	private static final List<Entry<ComponentType<?>>> DATA_COMPONENTS = new ArrayList<>();
+	private static final List<Entry<RecipeSerializer<?>>> RECIPE_SERIALIZERS = new ArrayList<>();
 	private static final List<Runnable> COMMON_SETUPS = new ArrayList<>();
 
 	private static final Map<Identifier, C2SHandler> C2S_HANDLERS = new ConcurrentHashMap<>();
@@ -116,6 +121,8 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 		registerAll(event, RegistryKeys.BLOCK_ENTITY_TYPE, BLOCK_ENTITY_TYPES);
 		registerAll(event, RegistryKeys.SCREEN_HANDLER, SCREEN_HANDLERS);
 		registerAll(event, RegistryKeys.ITEM_GROUP, ITEM_GROUPS);
+		registerAll(event, RegistryKeys.DATA_COMPONENT_TYPE, DATA_COMPONENTS);
+		registerAll(event, RegistryKeys.RECIPE_SERIALIZER, RECIPE_SERIALIZERS);
 	}
 
 	private static <T> void registerAll(RegisterEvent event, RegistryKey<? extends Registry<T>> key,
@@ -281,6 +288,34 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 																	 Consumer<ScreenHandlerType<T>> setter) {
 		SCREEN_HANDLERS.add(new Entry<>(BallSportsMod.id(path), factory::get,
 				v -> setter.accept((ScreenHandlerType<T>) v)));
+	}
+
+	@Override
+	public <T> ComponentType<T> registerDataComponentType(String path, ComponentType<T> value) {
+		DATA_COMPONENTS.add(new Entry<>(BallSportsMod.id(path), () -> value, v -> { }));
+		return value;
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public <T> void registerDataComponentType(String path, Supplier<ComponentType<T>> factory,
+											   Consumer<ComponentType<T>> setter) {
+		DATA_COMPONENTS.add(new Entry<>(BallSportsMod.id(path), factory::get,
+				v -> setter.accept((ComponentType<T>) v)));
+	}
+
+	@Override
+	public <T extends Recipe<?>> RecipeSerializer<T> registerRecipeSerializer(String path, RecipeSerializer<T> value) {
+		RECIPE_SERIALIZERS.add(new Entry<>(BallSportsMod.id(path), () -> value, v -> { }));
+		return value;
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public <T extends Recipe<?>> void registerRecipeSerializer(String path, Supplier<RecipeSerializer<T>> factory,
+																Consumer<RecipeSerializer<T>> setter) {
+		RECIPE_SERIALIZERS.add(new Entry<>(BallSportsMod.id(path), factory::get,
+				v -> setter.accept((RecipeSerializer<T>) v)));
 	}
 
 	@Override
@@ -473,5 +508,6 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	@Override
 	public void initOptionalMaidCommon() {
 		com.whale.ballsports.compat.maid.MaidPingPongCompat.registerCommon(new NeoForgeMaidBridge());
+		registerCommonSetup(() -> com.whale.ballsports.compat.maid.mahjong.MaidMahjongCompat.initDeferred());
 	}
 }

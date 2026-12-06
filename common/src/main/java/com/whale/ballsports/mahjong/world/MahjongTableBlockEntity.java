@@ -5,8 +5,10 @@ import com.whale.ballsports.core.registry.ModEntities;
 import com.whale.ballsports.mahjong.core.ai.AIDifficulty;
 import com.whale.ballsports.mahjong.core.ai.HeuristicAI;
 import com.whale.ballsports.mahjong.core.engine.GamePhase;
+import com.whale.ballsports.mahjong.core.engine.GameResult;
 import com.whale.ballsports.mahjong.core.engine.MahjongGame;
 import com.whale.ballsports.mahjong.core.engine.MahjongRule;
+import com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings;
 import com.whale.ballsports.mahjong.core.engine.rules.HongKongRule;
 import com.whale.ballsports.mahjong.core.engine.rules.McrRule;
 import com.whale.ballsports.mahjong.core.engine.rules.RiichiRule;
@@ -35,10 +37,13 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -63,8 +68,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
     private final Random random = new Random();
 
     private String ruleId = "sichuan";
-    private int hkMinFan = 3;
-    private AIDifficulty aiDifficulty = AIDifficulty.NORMAL;
+    private MahjongRuleSettings ruleSettings = MahjongRuleSettings.defaults();
+    private int hkMinFan = ruleSettings.getHkMinFan();
+    private AIDifficulty aiDifficulty = ruleSettings.getAiDifficulty();
     private MahjongGame game;
 
     private final UUID[] seatOccupants = new UUID[4];
@@ -128,7 +134,13 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private void rebuildGame() {
-        this.game = new MahjongGame(createRule());
+        this.hkMinFan = ruleSettings.getHkMinFan();
+        this.aiDifficulty = ruleSettings.getAiDifficulty();
+        this.game = new MahjongGame(createRule(), ruleSettings);
+    }
+
+    public MahjongRuleSettings getRuleSettings() {
+        return ruleSettings;
     }
 
     public MahjongGame getGame() {
@@ -277,9 +289,15 @@ public class MahjongTableBlockEntity extends BlockEntity {
             return -1;
         }
         seatOccupants[bestSeat] = entity.getUuid();
-        seatNames[bestSeat] = entity.getName().getString();
         seatIsHuman[bestSeat] = (entity instanceof PlayerEntity);
+        seatNames[bestSeat] = seatIsHuman[bestSeat]
+            ? entity.getName().getString()
+            : MahjongMaidBridge.tryGetDisplayName(entity);
         ensureMountedOnSeatEntity(entity, bestSeat);
+        if (!seatIsHuman[bestSeat]) {
+            MahjongMaidBridge.notifySeated(entity, this.pos, bestSeat);
+            MahjongMaidBridge.trySetMaidVoiceMuted(entity, ruleSettings.isMuteMaidVoice());
+        }
         markDirtyAndSync(false, null);
         return bestSeat;
     }
@@ -336,6 +354,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
             return;
         }
         if (uuid != null && uuid.equals(seatOccupants[seat])) {
+            if (!seatIsHuman[seat] && this.world instanceof ServerWorld) {
+                Entity ent = ((ServerWorld) this.world).getEntity(uuid);
+                MahjongMaidBridge.notifyDismounted(ent);
+            }
             seatOccupants[seat] = null;
             seatNames[seat] = null;
             seatIsHuman[seat] = false;
@@ -351,8 +373,12 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         int s = findSeatOf(entity.getUuid());
         if (s >= 0) {
+            boolean wasHuman = seatIsHuman[s];
             if (entity.getVehicle() instanceof MahjongSeatEntity) {
                 entity.stopRiding();
+            }
+            if (!wasHuman) {
+                MahjongMaidBridge.notifyDismounted(entity);
             }
             seatOccupants[s] = null;
             seatNames[s] = null;
@@ -368,6 +394,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
             return;
         }
         for (int s = 0; s < 4; s++) {
+            if (!seatIsHuman[s] && seatOccupants[s] != null && this.world instanceof ServerWorld) {
+                Entity maid = ((ServerWorld) this.world).getEntity(seatOccupants[s]);
+                MahjongMaidBridge.notifyDismounted(maid);
+            }
             if (seatEntityIds[s] >= 0) {
                 Entity e = this.world.getEntityById(seatEntityIds[s]);
                 if (e != null) {
@@ -403,9 +433,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 leaveSeat(player);
                 break;
             case C2SMahjongActionPacket.OP_SET_RULE:
-                if (game.getPhase() == GamePhase.INIT || game.isRoundOver()) {
-                    setRuleConfig(packet.getRuleId(), packet.getHkMinFan(), packet.getAiDifficulty());
-                }
+                setRuleConfig(packet);
                 break;
             case C2SMahjongActionPacket.OP_START_GAME:
                 if (game.getPhase() == GamePhase.INIT || game.isRoundOver()) {
@@ -423,8 +451,77 @@ public class MahjongTableBlockEntity extends BlockEntity {
             case C2SMahjongActionPacket.OP_HOVER_TILE:
                 handleHoverTile(player, packet.getHoverSlot());
                 break;
+            case C2SMahjongActionPacket.OP_INVITE_MAIDS:
+                inviteNearbyMaids(player);
+                break;
+            case C2SMahjongActionPacket.OP_DISMISS_MAIDS:
+                dismissSeatedMaids(player);
+                break;
+            case C2SMahjongActionPacket.OP_DECLARE_TENPAI:
+                handleDeclareTenpai(player, packet.getDeclaredTenpaiTile());
+                break;
             default:
                 break;
+        }
+    }
+
+    private void inviteNearbyMaids(ServerPlayerEntity requester) {
+        if (!(this.world instanceof ServerWorld)) {
+            return;
+        }
+        if (!MahjongMaidBridge.isMaidSupportAvailable()) {
+            requester.sendMessage(Text.translatable("message.ballsports.mahjong.maid_unavailable").formatted(Formatting.YELLOW), true);
+            return;
+        }
+        ServerWorld sw = (ServerWorld) this.world;
+        Box area = new Box(this.pos).expand(12.0D);
+        List<LivingEntity> candidates = sw.getEntitiesByClass(
+            LivingEntity.class, area, e -> MahjongMaidBridge.tryCanInvite(e, requester));
+        final double tx = this.pos.getX() + 0.5D;
+        final double ty = this.pos.getY();
+        final double tz = this.pos.getZ() + 0.5D;
+        candidates.sort(Comparator.comparingDouble(e -> e.squaredDistanceTo(tx, ty, tz)));
+
+        int invited = 0;
+        for (LivingEntity maid : candidates) {
+            if (trySeatLivingEntity(maid, maid.getPos()) >= 0) {
+                invited++;
+            } else {
+                break;
+            }
+        }
+        if (invited > 0) {
+            requester.sendMessage(Text.translatable("message.ballsports.mahjong.maids_invited", invited).formatted(Formatting.GREEN), true);
+        } else if (candidates.isEmpty()) {
+            requester.sendMessage(Text.translatable("message.ballsports.mahjong.no_nearby_maids").formatted(Formatting.YELLOW), true);
+        } else {
+            requester.sendMessage(Text.translatable("message.ballsports.mahjong.table_full").formatted(Formatting.RED), true);
+        }
+    }
+
+    private void dismissSeatedMaids(ServerPlayerEntity requester) {
+        if (!(this.world instanceof ServerWorld)) {
+            return;
+        }
+        ServerWorld sw = (ServerWorld) this.world;
+        int removed = 0;
+        for (int s = 0; s < 4; s++) {
+            if (seatOccupants[s] != null && !seatIsHuman[s]) {
+                Entity ent = sw.getEntity(seatOccupants[s]);
+                if (ent instanceof LivingEntity) {
+                    leaveSeat((LivingEntity) ent);
+                } else {
+                    seatOccupants[s] = null;
+                    seatNames[s] = null;
+                    seatEntityIds[s] = -1;
+                    hoveredHandIndices[s] = -1;
+                    markDirtyAndSync(false, null);
+                }
+                removed++;
+            }
+        }
+        if (removed > 0) {
+            requester.sendMessage(Text.translatable("message.ballsports.mahjong.maids_dismissed", removed).formatted(Formatting.AQUA), true);
         }
     }
 
@@ -440,21 +537,84 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
     }
 
-    private void setRuleConfig(String nextRuleId, int nextHkMinFan, String diffName) {
-        if ("sichuan".equals(nextRuleId) || "riichi".equals(nextRuleId)
-            || "guobiao".equals(nextRuleId) || "hk".equals(nextRuleId)) {
-            this.ruleId = nextRuleId;
-        }
-        if (nextHkMinFan == 0 || nextHkMinFan == 1 || nextHkMinFan == 3) {
-            this.hkMinFan = nextHkMinFan;
-        }
+    private void setRuleConfig(C2SMahjongActionPacket packet) {
+        boolean idleOrBetween = (game.getPhase() == GamePhase.INIT || game.isRoundOver());
+        AIDifficulty nextDiff = this.aiDifficulty;
         try {
-            if (diffName != null && !diffName.isEmpty()) {
-                this.aiDifficulty = AIDifficulty.valueOf(diffName);
+            if (packet.getAiDifficulty() != null && !packet.getAiDifficulty().isEmpty()) {
+                nextDiff = AIDifficulty.valueOf(packet.getAiDifficulty());
             }
         } catch (IllegalArgumentException ignored) {
         }
-        rebuildGame();
+        MahjongRuleSettings nextSettings = new MahjongRuleSettings(
+            MahjongRuleSettings.DealerRule.fromOrdinal(packet.getDealerRuleOrdinal()),
+            packet.isAllowTenpaiChange(),
+            idleOrBetween ? packet.getHkMinFan() : ruleSettings.getHkMinFan(),
+            idleOrBetween ? packet.isSichuanExchangeTiles() : ruleSettings.isSichuanExchangeTiles(),
+            nextDiff,
+            packet.isMuteMaidVoice()
+        );
+        this.ruleSettings = nextSettings;
+        this.aiDifficulty = nextSettings.getAiDifficulty();
+        this.hkMinFan = nextSettings.getHkMinFan();
+        if (idleOrBetween) {
+            String nextRuleId = packet.getRuleId();
+            if ("sichuan".equals(nextRuleId) || "riichi".equals(nextRuleId)
+                || "guobiao".equals(nextRuleId) || "hk".equals(nextRuleId)) {
+                this.ruleId = nextRuleId;
+            }
+            rebuildGame();
+        } else {
+            this.game.setRuleSettings(nextSettings);
+        }
+        applyMaidVoiceMuteStates();
+        markDirtyAndSync(false, null);
+    }
+
+    private void applyMaidVoiceMuteStates() {
+        if (!(this.world instanceof ServerWorld) || !MahjongMaidBridge.isMaidSupportAvailable()) {
+            return;
+        }
+        boolean mute = ruleSettings.isMuteMaidVoice();
+        for (int s = 0; s < 4; s++) {
+            Entity maid = findSeatedNonHumanEntity(s);
+            if (maid != null) {
+                MahjongMaidBridge.trySetMaidVoiceMuted(maid, mute);
+            }
+        }
+    }
+
+    private void handleDeclareTenpai(ServerPlayerEntity player, int tile) {
+        if (animState.isAnimatingStart()) {
+            MahjongNetwork.sendSyncToPlayer(this, player, false);
+            return;
+        }
+        int seat = findSeatOf(player.getUuid());
+        if (seat < 0) {
+            player.sendMessage(Text.translatable("message.ballsports.mahjong.not_seated").formatted(Formatting.RED), true);
+            return;
+        }
+        boolean wasRiichi = game.isRiichi(seat);
+        MahjongGame.ActionResult res = game.applyLockedTenpaiDiscard(seat, tile);
+        if (!res.isAccepted()) {
+            if (res.getError() != null) {
+                player.sendMessage(Text.literal(res.getError()).formatted(Formatting.RED), true);
+            }
+            MahjongNetwork.sendSyncToPlayer(this, player, false);
+            return;
+        }
+        hoveredHandIndices[seat] = -1;
+        if (seat == plannedAiSeat) {
+            plannedAiDiscard = null;
+            plannedAiSeat = -1;
+        }
+        updateTenpaiAndWaitTracking(seat, wasRiichi);
+        triggerMaidActionReactions(seat, ActionType.DISCARD);
+        actionEventSeq++;
+        lastEventTypeOrdinal = ActionType.DISCARD.ordinal();
+        playActionSound(ActionType.DISCARD);
+        idleWaitTicks = 0;
+        aiThinkCooldown = randomThinkDelay();
         markDirtyAndSync(false, null);
     }
 
@@ -474,9 +634,11 @@ public class MahjongTableBlockEntity extends BlockEntity {
         startNextRound();
     }
 
-    private void beginOpeningMechanicalSequence(boolean hadPreviousTiles) {
-        this.dice1 = 1 + random.nextInt(6);
-        this.dice2 = 1 + random.nextInt(6);
+    private void beginOpeningMechanicalSequence(boolean hadPreviousTiles, boolean rollFreshDice) {
+        if (rollFreshDice) {
+            this.dice1 = 1 + random.nextInt(6);
+            this.dice2 = 1 + random.nextInt(6);
+        }
         this.plannedAiDiscard = null;
         this.plannedAiSeat = -1;
         for (int i = 0; i < 4; i++) {
@@ -498,40 +660,34 @@ public class MahjongTableBlockEntity extends BlockEntity {
 
     public void startNewRound() {
         boolean hadPrev = (game.getPhase() != GamePhase.INIT);
-        dealerSeat = 0;
+        this.dice1 = 1 + random.nextInt(6);
+        this.dice2 = 1 + random.nextInt(6);
+        dealerSeat = ruleSettings.resolveNextDealerSeat(true, 0, this.dice1 + this.dice2, null);
         prevalentWind = 27;
         honba = 0;
         rebuildGame();
         game.startRound(random, dealerSeat, prevalentWind, honba);
         idleWaitTicks = 0;
         aiThinkCooldown = AI_SETUP_THINK_TICKS;
-        beginOpeningMechanicalSequence(hadPrev);
+        beginOpeningMechanicalSequence(hadPrev, false);
         markDirtyAndSync(false, null);
     }
 
     public void startNextRound() {
-        boolean dealerWon = false;
-        if (game.getResult() != null) {
-            for (com.whale.ballsports.mahjong.core.engine.GameResult.WinRecord wr : game.getResult().getWinRecords()) {
-                if (wr.getWinnerSeat() == dealerSeat) {
-                    dealerWon = true;
-                    break;
-                }
-            }
+        this.dice1 = 1 + random.nextInt(6);
+        this.dice2 = 1 + random.nextInt(6);
+        GameResult prevResult = game.getResult();
+        int nextDealer = ruleSettings.resolveNextDealerSeat(false, dealerSeat, this.dice1 + this.dice2, prevResult);
+        honba = ruleSettings.resolveNextHonba(false, dealerSeat, nextDealer, honba, prevResult);
+        if (nextDealer != dealerSeat && (nextDealer == 0 || nextDealer < dealerSeat)) {
+            prevalentWind = 27 + ((prevalentWind - 27 + 1) % 4);
         }
-        if (dealerWon) {
-            honba++;
-        } else {
-            dealerSeat = (dealerSeat + 1) % 4;
-            if (dealerSeat == 0) {
-                prevalentWind = 27 + ((prevalentWind - 27 + 1) % 4);
-            }
-            honba = game.getPhase() == GamePhase.RYUKYOKU ? honba + 1 : 0;
-        }
+        dealerSeat = nextDealer;
+        game.setRuleSettings(ruleSettings);
         game.startRound(random, dealerSeat, prevalentWind, honba);
         idleWaitTicks = 0;
         aiThinkCooldown = AI_SETUP_THINK_TICKS;
-        beginOpeningMechanicalSequence(true);
+        beginOpeningMechanicalSequence(true, false);
         markDirtyAndSync(false, null);
     }
 
@@ -554,11 +710,56 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 }
             }
             updateTenpaiAndWaitTracking(s, wasRiichi);
+            triggerMaidActionReactions(s, act.getType());
             actionEventSeq++;
             lastEventTypeOrdinal = act.getType().ordinal();
             playActionSound(act.getType());
         }
         return res;
+    }
+
+    private void triggerMaidActionReactions(int actorSeat, ActionType type) {
+        if (!(this.world instanceof ServerWorld) || !MahjongMaidBridge.isMaidSupportAvailable()) {
+            return;
+        }
+        Entity actor = findSeatedNonHumanEntity(actorSeat);
+        if (actor != null) {
+            MahjongMaidBridge.MahjongMaidEvent ev = null;
+            if (type == ActionType.DRAW) ev = MahjongMaidBridge.MahjongMaidEvent.DRAW;
+            else if (type == ActionType.DISCARD) ev = MahjongMaidBridge.MahjongMaidEvent.DISCARD;
+            else if (type == ActionType.CHI) ev = MahjongMaidBridge.MahjongMaidEvent.CHI;
+            else if (type == ActionType.PENG) ev = MahjongMaidBridge.MahjongMaidEvent.PENG;
+            else if (type == ActionType.GANG || type == ActionType.AN_GANG || type == ActionType.JIA_GANG) {
+                ev = MahjongMaidBridge.MahjongMaidEvent.GANG;
+            } else if (type == ActionType.RIICHI) {
+                ev = MahjongMaidBridge.MahjongMaidEvent.RIICHI;
+            }
+            if (ev != null) {
+                MahjongMaidBridge.notifyReaction(actor, ev, "");
+            }
+        }
+        if ((game.getPhase() == GamePhase.AGARI || game.isRoundOver()) && game.getResult() != null) {
+            for (GameResult.WinRecord wr : game.getResult().getWinRecords()) {
+                Entity winnerEnt = findSeatedNonHumanEntity(wr.getWinnerSeat());
+                if (winnerEnt != null) {
+                    MahjongMaidBridge.notifyReaction(winnerEnt, MahjongMaidBridge.MahjongMaidEvent.HU, "");
+                }
+                if (!wr.isTsumo() && wr.getLoserSeat() >= 0 && wr.getLoserSeat() < 4) {
+                    Entity loserEnt = findSeatedNonHumanEntity(wr.getLoserSeat());
+                    if (loserEnt != null) {
+                        MahjongMaidBridge.notifyReaction(loserEnt, MahjongMaidBridge.MahjongMaidEvent.DEAL_IN, "");
+                    }
+                }
+            }
+        }
+    }
+
+    private Entity findSeatedNonHumanEntity(int seat) {
+        if (seat < 0 || seat >= 4 || seatIsHuman[seat] || seatOccupants[seat] == null
+            || !(this.world instanceof ServerWorld)) {
+            return null;
+        }
+        return ((ServerWorld) this.world).getEntity(seatOccupants[seat]);
     }
 
     private void updateTenpaiAndWaitTracking(int triggerSeat, boolean wasRiichi) {
@@ -627,6 +828,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
                     publicNoticeSeq++;
                     publicNoticeKind = MahjongClientView.NOTICE_TENPAI_FIRST;
                     publicNoticeSeat = s;
+                    Entity maid = findSeatedNonHumanEntity(s);
+                    if (maid != null) {
+                        MahjongMaidBridge.notifyReaction(maid, MahjongMaidBridge.MahjongMaidEvent.TENPAI, "");
+                    }
                 } else if (nowTenpai && prevWasTenpai) {
                     seatTenpai[s] = true;
                     if (newHash != prevHash && s == triggerSeat) {
@@ -713,16 +918,29 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private void tickServer(ServerWorld serverWorld) {
-        // 清理离线真人占用
+        // 清理离线真人或被传送/离座/死亡的女仆占用，确保无缝回退内置 AI 托管
         boolean seatChanged = false;
         for (int s = 0; s < 4; s++) {
-            if (seatOccupants[s] != null && seatIsHuman[s]) {
+            if (seatOccupants[s] == null) {
+                continue;
+            }
+            if (seatIsHuman[s]) {
                 ServerPlayerEntity sp = serverWorld.getServer().getPlayerManager().getPlayer(seatOccupants[s]);
                 if (sp == null || sp.isRemoved()) {
                     seatOccupants[s] = null;
                     seatNames[s] = null;
                     seatIsHuman[s] = false;
                     seatEntityIds[s] = -1;
+                    seatChanged = true;
+                }
+            } else {
+                Entity maid = serverWorld.getEntity(seatOccupants[s]);
+                if (maid == null || !maid.isAlive() || !(maid.getVehicle() instanceof MahjongSeatEntity)) {
+                    MahjongMaidBridge.notifyDismounted(maid);
+                    seatOccupants[s] = null;
+                    seatNames[s] = null;
+                    seatEntityIds[s] = -1;
+                    hoveredHandIndices[s] = -1;
                     seatChanged = true;
                 }
             }
@@ -877,6 +1095,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
                         hoveredHandIndices[activeSeat] = preSlot;
                         MahjongNetwork.broadcastTableSync(this);
                     }
+                    Entity preMaid = findSeatedNonHumanEntity(activeSeat);
+                    if (preMaid != null) {
+                        MahjongMaidBridge.notifyReaction(preMaid, MahjongMaidBridge.MahjongMaidEvent.PRE_DISCARD, "");
+                    }
                 }
                 aiThinkCooldown--;
                 return;
@@ -1012,6 +1234,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
         nbt.putString("RuleId", ruleId);
         nbt.putInt("HkMinFan", hkMinFan);
         nbt.putString("AiDiff", aiDifficulty.name());
+        nbt.putInt("DealerRule", ruleSettings.getDealerRule().ordinal());
+        nbt.putBoolean("AllowTenpaiChange", ruleSettings.isAllowTenpaiChange());
+        nbt.putBoolean("ScExchange", ruleSettings.isSichuanExchangeTiles());
+        nbt.putBoolean("MuteMaidVoice", ruleSettings.isMuteMaidVoice());
         nbt.putInt("Dealer", dealerSeat);
         nbt.putInt("PrevWind", prevalentWind);
         nbt.putInt("Honba", honba);
@@ -1023,16 +1249,24 @@ public class MahjongTableBlockEntity extends BlockEntity {
         if (nbt.contains("RuleId")) {
             ruleId = nbt.getString("RuleId");
         }
-        if (nbt.contains("HkMinFan")) {
-            hkMinFan = nbt.getInt("HkMinFan");
-        }
+        int loadedHk = nbt.contains("HkMinFan") ? nbt.getInt("HkMinFan") : hkMinFan;
+        AIDifficulty loadedDiff = aiDifficulty;
         if (nbt.contains("AiDiff")) {
             try {
-                aiDifficulty = AIDifficulty.valueOf(nbt.getString("AiDiff"));
+                loadedDiff = AIDifficulty.valueOf(nbt.getString("AiDiff"));
             } catch (IllegalArgumentException ignored) {
-                aiDifficulty = AIDifficulty.NORMAL;
+                loadedDiff = AIDifficulty.NORMAL;
             }
         }
+        MahjongRuleSettings.DealerRule loadedDealerRule = nbt.contains("DealerRule")
+            ? MahjongRuleSettings.DealerRule.fromOrdinal(nbt.getInt("DealerRule"))
+            : MahjongRuleSettings.DealerRule.WINNER_DEALER;
+        boolean loadedTenpaiChg = !nbt.contains("AllowTenpaiChange") || nbt.getBoolean("AllowTenpaiChange");
+        boolean loadedScEx = !nbt.contains("ScExchange") || nbt.getBoolean("ScExchange");
+        boolean loadedMuteMaid = nbt.contains("MuteMaidVoice") && nbt.getBoolean("MuteMaidVoice");
+        ruleSettings = new MahjongRuleSettings(loadedDealerRule, loadedTenpaiChg, loadedHk, loadedScEx, loadedDiff, loadedMuteMaid);
+        hkMinFan = ruleSettings.getHkMinFan();
+        aiDifficulty = ruleSettings.getAiDifficulty();
         if (nbt.contains("Dealer")) {
             dealerSeat = nbt.getInt("Dealer") & 3;
         }

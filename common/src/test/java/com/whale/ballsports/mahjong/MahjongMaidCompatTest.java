@@ -1,0 +1,155 @@
+package com.whale.ballsports.mahjong;
+
+import com.whale.ballsports.mahjong.core.engine.MahjongGame;
+import com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings;
+import com.whale.ballsports.mahjong.core.engine.rules.RiichiRule;
+import com.whale.ballsports.mahjong.core.model.Meld;
+import com.whale.ballsports.mahjong.core.model.MeldType;
+import com.whale.ballsports.mahjong.core.model.PlayerAction;
+import com.whale.ballsports.mahjong.network.C2SMahjongActionPacket;
+import com.whale.ballsports.mahjong.network.MahjongClientView;
+import com.whale.ballsports.mahjong.network.S2CMahjongTableSyncPacket;
+import com.whale.ballsports.mahjong.world.MahjongMaidBridge;
+import io.netty.buffer.Unpooled;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.network.PacketByteBuf;
+import net.minecraft.util.math.BlockPos;
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 车万女仆麻将软依赖安全降级 & 自定义规则网络往返同步测试。
+ */
+class MahjongMaidCompatTest {
+
+    @Test
+    void testMaidBridgeDegradesGracefullyWithoutTouhouLittleMaid() {
+        assertFalse(MahjongMaidBridge.isMaidSupportAvailable());
+        assertFalse(MahjongMaidBridge.tryIsMaid(null));
+        assertFalse(MahjongMaidBridge.tryCanInvite(null, null));
+        assertEquals("", MahjongMaidBridge.tryGetDisplayName(null));
+        assertEquals(0.0D, MahjongMaidBridge.tryGetMaidSeatYOffset(null));
+
+        assertDoesNotThrow(() -> {
+            MahjongMaidBridge.notifySeated(null, new BlockPos(0, 64, 0), 0);
+            MahjongMaidBridge.trySetMaidVoiceMuted(null, true);
+            MahjongMaidBridge.notifyDismounted(null);
+            for (MahjongMaidBridge.MahjongMaidEvent ev : MahjongMaidBridge.MahjongMaidEvent.values()) {
+                MahjongMaidBridge.notifyReaction(null, ev, "");
+            }
+        });
+    }
+
+    @Test
+    void testRuleSettingsAndMaidPacketsRoundTripAndPreservePrivacy() {
+        BlockPos pos = new BlockPos(12, 70, -8);
+
+        C2SMahjongActionPacket setRule = C2SMahjongActionPacket.setRule(
+            pos, "sichuan", 1, "EXPERT",
+            MahjongRuleSettings.DealerRule.DICE_ROLL.ordinal(), false, false, true
+        );
+        PacketByteBuf c2sBuf = new PacketByteBuf(Unpooled.buffer());
+        setRule.write(c2sBuf);
+        C2SMahjongActionPacket decodedRule = C2SMahjongActionPacket.read(c2sBuf);
+        c2sBuf.release();
+
+        assertEquals(C2SMahjongActionPacket.OP_SET_RULE, decodedRule.getOperation());
+        assertEquals("sichuan", decodedRule.getRuleId());
+        assertEquals(1, decodedRule.getHkMinFan());
+        assertEquals("EXPERT", decodedRule.getAiDifficulty());
+        assertEquals(MahjongRuleSettings.DealerRule.DICE_ROLL.ordinal(), decodedRule.getDealerRuleOrdinal());
+        assertFalse(decodedRule.isAllowTenpaiChange());
+        assertFalse(decodedRule.isSichuanExchangeTiles());
+        assertTrue(decodedRule.isMuteMaidVoice());
+
+        C2SMahjongActionPacket declarePkt = C2SMahjongActionPacket.declareTenpai(pos, 15);
+        PacketByteBuf decBuf = new PacketByteBuf(Unpooled.buffer());
+        declarePkt.write(decBuf);
+        C2SMahjongActionPacket decodedDeclare = C2SMahjongActionPacket.read(decBuf);
+        decBuf.release();
+        assertEquals(C2SMahjongActionPacket.OP_DECLARE_TENPAI, decodedDeclare.getOperation());
+        assertEquals(15, decodedDeclare.getDeclaredTenpaiTile());
+
+        C2SMahjongActionPacket invitePkt = C2SMahjongActionPacket.inviteMaids(pos);
+        PacketByteBuf invBuf = new PacketByteBuf(Unpooled.buffer());
+        invitePkt.write(invBuf);
+        assertEquals(C2SMahjongActionPacket.OP_INVITE_MAIDS, C2SMahjongActionPacket.read(invBuf).getOperation());
+        invBuf.release();
+
+        C2SMahjongActionPacket dismissPkt = C2SMahjongActionPacket.dismissMaids(pos);
+        PacketByteBuf disBuf = new PacketByteBuf(Unpooled.buffer());
+        dismissPkt.write(disBuf);
+        assertEquals(C2SMahjongActionPacket.OP_DISMISS_MAIDS, C2SMahjongActionPacket.read(disBuf).getOperation());
+        disBuf.release();
+
+        // 校验 S2C 同步包携带规则设置、静音开关、锁听隐私掩码、女仆真实姓名与 compat 可用标志
+        MahjongGame game = new MahjongGame(
+            new RiichiRule(),
+            MahjongRuleSettings.defaults()
+                .withDealerRule(MahjongRuleSettings.DealerRule.DICE_ROLL)
+                .withAllowTenpaiChange(false)
+                .withSichuanExchangeTiles(false)
+                .withMuteMaidVoice(true)
+        );
+        game.startRound(1234L);
+        game.applyAction(PlayerAction.draw(0));
+        game.setTenpaiLockedForTest(0, true);
+        game.setTenpaiLockedForTest(1, true); // 日麻下非立直锁听不得透视暴露给他人
+        game.getHand(1).clear();
+        for (int k = 0; k < 10; k++) {
+            game.getHand(1).addClosedTile(k);
+        }
+        game.getHand(1).addMeld(new Meld(MeldType.AN_GANG, Arrays.asList(31, 31, 31, 31), 1));
+
+        boolean[] occ = {true, true, true, false};
+        boolean[] human = {true, false, false, false};
+        String[] names = {"Player0", "蕾米莉亚", "十六夜咲夜", "AI-北"};
+
+        MahjongMaidBridge.register(new MahjongMaidBridge() {
+            @Override public boolean isAvailable() { return true; }
+            @Override public boolean isMaidEntity(Entity entity) { return false; }
+            @Override public boolean canInviteMaid(Entity entity, PlayerEntity requester) { return false; }
+            @Override public String getMaidDisplayName(Entity entity) { return ""; }
+            @Override public double getMaidSeatYOffset(Entity entity) { return -0.460D; }
+            @Override public void onMaidSeated(Entity entity, BlockPos tablePos, int seat) {}
+            @Override public void onMaidDismounted(Entity entity) {}
+            @Override public void setMaidVoiceMuted(Entity entity, boolean muted) {}
+            @Override public void triggerMaidReaction(Entity entity, MahjongMaidEvent event, String detailKey) {}
+        });
+        try {
+            MahjongClientView built = MahjongClientView.fromGame(
+                pos, game, 0,
+                3, "EXPERT",
+                occ, human, names
+            );
+            S2CMahjongTableSyncPacket s2c = new S2CMahjongTableSyncPacket(built, false);
+            PacketByteBuf s2cBuf = new PacketByteBuf(Unpooled.buffer());
+            s2c.write(s2cBuf);
+            MahjongClientView view = S2CMahjongTableSyncPacket.read(s2cBuf).getView();
+            s2cBuf.release();
+
+            assertEquals(MahjongRuleSettings.DealerRule.DICE_ROLL.ordinal(), view.getDealerRuleOrdinal());
+            assertFalse(view.isAllowTenpaiChange());
+            assertFalse(view.isSichuanExchangeTiles());
+            assertTrue(view.isMuteMaidVoice());
+            assertTrue(view.isMaidCompatAvailable());
+            assertTrue(view.isTenpaiLocked(0));
+            assertFalse(view.isTenpaiLocked(1), "Opponent non-Riichi locked state must stay masked under Riichi rule!");
+            assertEquals("蕾米莉亚", view.getSeatName(1));
+            assertFalse(view.isSeatHuman(1));
+            for (int t : view.getClosedTiles(1)) {
+                assertEquals(-1, t);
+            }
+            assertEquals(Arrays.asList(-1, -1, -1, -1), view.getMelds(1).get(0).getTiles());
+        } finally {
+            MahjongMaidBridge.register(null);
+        }
+    }
+}

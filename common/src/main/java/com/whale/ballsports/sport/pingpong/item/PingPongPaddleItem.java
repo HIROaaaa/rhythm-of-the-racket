@@ -74,7 +74,11 @@ public class PingPongPaddleItem extends Item {
 			return TypedActionResult.pass(stack);
 		}
 
-		// 潜行右键：回收附近的球
+		// 潜行右键：若有可击打在场球（正在下蹲搓下旋），不误清场内球；否则回收附近的球
+		if (!world.getEntitiesByClass(PingPongBallEntity.class, user.getBoundingBox().expand(4.2),
+				ball -> !ball.isRemoved() && !ball.isReturning() && !ball.isPointEnded()).isEmpty()) {
+			return TypedActionResult.pass(stack);
+		}
 		if (!world.isClient) {
 			int removed = clearNearbyBalls(world, user);
 			if (removed > 0 && user instanceof ServerPlayerEntity) {

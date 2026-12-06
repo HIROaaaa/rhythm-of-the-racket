@@ -325,9 +325,14 @@ public final class MahjongCrosshairController {
                 if (pubSeat == viewerSeat) {
                     mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 1.26F, 0.90F));
                     mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 1.48F, 0.65F));
-                    String key = isSichuan
-                        ? "message.ballsports.mahjong.notice_self_tenpai_sichuan"
-                        : "message.ballsports.mahjong.notice_self_tenpai";
+                    String key;
+                    if (!view.isAllowTenpaiChange()) {
+                        key = "message.ballsports.mahjong.notice_self_tenpai_locked";
+                    } else {
+                        key = isSichuan
+                            ? "message.ballsports.mahjong.notice_self_tenpai_sichuan"
+                            : "message.ballsports.mahjong.notice_self_tenpai";
+                    }
                     showNoticeBanner(mc, seated, Text.translatable(key).getString(), 0xFF8BEEC4);
                 } else {
                     mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 1.18F, 0.85F));
@@ -405,6 +410,12 @@ public final class MahjongCrosshairController {
         Vec3d dir = mc.player.getRotationVec(tickDelta);
         int closedCount = view.getPhase() == GamePhase.INIT ? 0 : view.getClosedTiles(viewerSeat).size();
         boolean hasDrawn = view.getPhase() != GamePhase.INIT && view.hasDrawnTile(viewerSeat);
+        List<MahjongClientView.MeldView> melds = view.getMelds(viewerSeat);
+        int[] meldSizes = new int[melds.size()];
+        for (int i = 0; i < melds.size(); i++) {
+            meldSizes[i] = melds.get(i).getTiles().size();
+        }
+        float handShiftX = MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, meldSizes);
         boolean allowConsole = (view.getPhase() == GamePhase.INIT
             || view.getPhase() == GamePhase.AGARI
             || view.getPhase() == GamePhase.RYUKYOKU);
@@ -414,7 +425,7 @@ public final class MahjongCrosshairController {
             viewerSeat,
             eye.x, eye.y, eye.z,
             dir.x, dir.y, dir.z,
-            closedCount, hasDrawn, allowConsole
+            closedCount, hasDrawn, handShiftX, allowConsole
         );
 
         hoveredTileId = resolveHoveredTileId(view, viewerSeat, currentHit);
@@ -687,13 +698,18 @@ public final class MahjongCrosshairController {
                 break;
             }
         }
-        if (!hasSpecial && phase == GamePhase.DISCARD && view.getCurrentSeat() == seat && !view.isRiichi(seat)) {
+        boolean selfLocked = view.isRiichi(seat) || (!view.isAllowTenpaiChange() && view.isTenpaiLocked(seat));
+        if (!hasSpecial && !selfLocked && phase == GamePhase.DISCARD && view.getCurrentSeat() == seat) {
             List<TenpaiCutCandidate> tenpaiOpts = computeAllTenpaiCutOptions(view, seat);
             if (!tenpaiOpts.isEmpty()) {
-                TenpaiPreview curTenpai = computeCurrentTenpai(view, seat);
-                String sig = buildTenpaiSignature(tenpaiOpts);
-                if (curTenpai == null || !sig.equals(lastOfferedTenpaiSig)) {
+                if (!view.isAllowTenpaiChange()) {
                     hasSpecial = true;
+                } else {
+                    TenpaiPreview curTenpai = computeCurrentTenpai(view, seat);
+                    String sig = buildTenpaiSignature(tenpaiOpts);
+                    if (curTenpai == null || !sig.equals(lastOfferedTenpaiSig)) {
+                        hasSpecial = true;
+                    }
                 }
             }
         }

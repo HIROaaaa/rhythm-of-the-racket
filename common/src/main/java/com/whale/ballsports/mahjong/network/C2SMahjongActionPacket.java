@@ -1,5 +1,6 @@
 package com.whale.ballsports.mahjong.network;
 
+import com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings;
 import com.whale.ballsports.mahjong.core.model.ActionType;
 import com.whale.ballsports.mahjong.core.model.PlayerAction;
 import net.minecraft.network.PacketByteBuf;
@@ -21,12 +22,19 @@ public final class C2SMahjongActionPacket {
     public static final int OP_RESTART_GAME = 4;
     public static final int OP_GAME_ACTION = 5;
     public static final int OP_HOVER_TILE = 6;
+    public static final int OP_INVITE_MAIDS = 7;
+    public static final int OP_DISMISS_MAIDS = 8;
+    public static final int OP_DECLARE_TENPAI = 9;
 
     private final BlockPos tablePos;
     private final int operation;
     private final String ruleId;
     private final int hkMinFan;
     private final String aiDifficulty;
+    private final int dealerRuleOrdinal;
+    private final boolean allowTenpaiChange;
+    private final boolean sichuanExchangeTiles;
+    private final boolean muteMaidVoice;
     private final ActionType actionType;
     private final int tile;
     private final List<Integer> tiles;
@@ -36,6 +44,10 @@ public final class C2SMahjongActionPacket {
                                    String ruleId,
                                    int hkMinFan,
                                    String aiDifficulty,
+                                   int dealerRuleOrdinal,
+                                   boolean allowTenpaiChange,
+                                   boolean sichuanExchangeTiles,
+                                   boolean muteMaidVoice,
                                    ActionType actionType,
                                    int tile,
                                    List<Integer> tiles) {
@@ -44,6 +56,10 @@ public final class C2SMahjongActionPacket {
         this.ruleId = ruleId == null ? "" : ruleId;
         this.hkMinFan = hkMinFan;
         this.aiDifficulty = aiDifficulty == null ? "" : aiDifficulty;
+        this.dealerRuleOrdinal = dealerRuleOrdinal;
+        this.allowTenpaiChange = allowTenpaiChange;
+        this.sichuanExchangeTiles = sichuanExchangeTiles;
+        this.muteMaidVoice = muteMaidVoice;
         this.actionType = actionType;
         this.tile = tile;
         this.tiles = tiles == null
@@ -52,38 +68,79 @@ public final class C2SMahjongActionPacket {
     }
 
     public static C2SMahjongActionPacket sit(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_SIT, "", 3, "", null, -1, null);
+        return new C2SMahjongActionPacket(tablePos, OP_SIT, "", 3, "", 1, true, true, false, null, -1, null);
     }
 
     public static C2SMahjongActionPacket leave(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_LEAVE, "", 3, "", null, -1, null);
+        return new C2SMahjongActionPacket(tablePos, OP_LEAVE, "", 3, "", 1, true, true, false, null, -1, null);
     }
 
     public static C2SMahjongActionPacket setRule(BlockPos tablePos, String ruleId, int hkMinFan, String aiDifficulty) {
-        return new C2SMahjongActionPacket(tablePos, OP_SET_RULE, ruleId, hkMinFan, aiDifficulty, null, -1, null);
+        return new C2SMahjongActionPacket(
+            tablePos, OP_SET_RULE, ruleId, hkMinFan, aiDifficulty,
+            MahjongRuleSettings.DealerRule.WINNER_DEALER.ordinal(), true, true, false, null, -1, null);
+    }
+
+    public static C2SMahjongActionPacket setRule(BlockPos tablePos,
+                                                 String ruleId,
+                                                 int hkMinFan,
+                                                 String aiDifficulty,
+                                                 int dealerRuleOrdinal,
+                                                 boolean allowTenpaiChange,
+                                                 boolean sichuanExchangeTiles) {
+        return setRule(tablePos, ruleId, hkMinFan, aiDifficulty, dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, false);
+    }
+
+    public static C2SMahjongActionPacket setRule(BlockPos tablePos,
+                                                 String ruleId,
+                                                 int hkMinFan,
+                                                 String aiDifficulty,
+                                                 int dealerRuleOrdinal,
+                                                 boolean allowTenpaiChange,
+                                                 boolean sichuanExchangeTiles,
+                                                 boolean muteMaidVoice) {
+        return new C2SMahjongActionPacket(
+            tablePos, OP_SET_RULE, ruleId, hkMinFan, aiDifficulty,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice, null, -1, null);
     }
 
     public static C2SMahjongActionPacket startGame(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_START_GAME, "", 3, "", null, -1, null);
+        return new C2SMahjongActionPacket(tablePos, OP_START_GAME, "", 3, "", 1, true, true, false, null, -1, null);
     }
 
     public static C2SMahjongActionPacket restartGame(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_RESTART_GAME, "", 3, "", null, -1, null);
+        return new C2SMahjongActionPacket(tablePos, OP_RESTART_GAME, "", 3, "", 1, true, true, false, null, -1, null);
     }
 
     public static C2SMahjongActionPacket gameAction(BlockPos tablePos, PlayerAction action) {
         return new C2SMahjongActionPacket(
-            tablePos, OP_GAME_ACTION, "", 3, "", action.getType(), action.getTile(), action.getTiles());
+            tablePos, OP_GAME_ACTION, "", 3, "", 1, true, true, false, action.getType(), action.getTile(), action.getTiles());
     }
 
     /**
      * 仅同步玩家当前瞄准/选中的手牌视觉槽位索引（-1 或 0..13），绝不传输牌面 ID。
      */
     public static C2SMahjongActionPacket hoverTile(BlockPos tablePos, int slotIndex) {
-        return new C2SMahjongActionPacket(tablePos, OP_HOVER_TILE, "", 3, "", null, slotIndex, null);
+        return new C2SMahjongActionPacket(tablePos, OP_HOVER_TILE, "", 3, "", 1, true, true, false, null, slotIndex, null);
+    }
+
+    public static C2SMahjongActionPacket inviteMaids(BlockPos tablePos) {
+        return new C2SMahjongActionPacket(tablePos, OP_INVITE_MAIDS, "", 3, "", 1, true, true, false, null, -1, null);
+    }
+
+    public static C2SMahjongActionPacket dismissMaids(BlockPos tablePos) {
+        return new C2SMahjongActionPacket(tablePos, OP_DISMISS_MAIDS, "", 3, "", 1, true, true, false, null, -1, null);
+    }
+
+    public static C2SMahjongActionPacket declareTenpai(BlockPos tablePos, int tileId) {
+        return new C2SMahjongActionPacket(tablePos, OP_DECLARE_TENPAI, "", 3, "", 1, false, true, false, null, tileId, null);
     }
 
     public int getHoverSlot() {
+        return tile;
+    }
+
+    public int getDeclaredTenpaiTile() {
         return tile;
     }
 
@@ -107,6 +164,22 @@ public final class C2SMahjongActionPacket {
         return aiDifficulty;
     }
 
+    public int getDealerRuleOrdinal() {
+        return dealerRuleOrdinal;
+    }
+
+    public boolean isAllowTenpaiChange() {
+        return allowTenpaiChange;
+    }
+
+    public boolean isSichuanExchangeTiles() {
+        return sichuanExchangeTiles;
+    }
+
+    public boolean isMuteMaidVoice() {
+        return muteMaidVoice;
+    }
+
     public PlayerAction toPlayerAction(int seat) {
         if (actionType == null || seat < 0 || seat > 3) {
             return null;
@@ -120,6 +193,10 @@ public final class C2SMahjongActionPacket {
         buf.writeString(ruleId, 32);
         buf.writeVarInt(hkMinFan);
         buf.writeString(aiDifficulty, 32);
+        buf.writeVarInt(dealerRuleOrdinal);
+        buf.writeBoolean(allowTenpaiChange);
+        buf.writeBoolean(sichuanExchangeTiles);
+        buf.writeBoolean(muteMaidVoice);
         buf.writeVarInt(actionType != null ? actionType.ordinal() : -1);
         buf.writeVarInt(tile);
         buf.writeVarInt(tiles.size());
@@ -134,6 +211,10 @@ public final class C2SMahjongActionPacket {
         String ruleId = buf.readString(32);
         int hkMinFan = buf.readVarInt();
         String aiDiff = buf.readString(32);
+        int dealerOrd = buf.readVarInt();
+        boolean allowTenpaiChg = buf.readBoolean();
+        boolean scExTiles = buf.readBoolean();
+        boolean muteVoice = buf.readBoolean();
         int actOrd = buf.readVarInt();
         ActionType aType = (actOrd >= 0 && actOrd < ActionType.values().length) ? ActionType.values()[actOrd] : null;
         int tile = buf.readVarInt();
@@ -142,6 +223,7 @@ public final class C2SMahjongActionPacket {
         for (int i = 0; i < tLen; i++) {
             tiles.add(buf.readVarInt());
         }
-        return new C2SMahjongActionPacket(pos, op, ruleId, hkMinFan, aiDiff, aType, tile, tiles);
+        return new C2SMahjongActionPacket(
+            pos, op, ruleId, hkMinFan, aiDiff, dealerOrd, allowTenpaiChg, scExTiles, muteVoice, aType, tile, tiles);
     }
 }

@@ -7,6 +7,7 @@ import com.whale.ballsports.sport.badminton.item.BadmintonHallBuilderItem;
 import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.item.ShuttlecockItem;
+import com.whale.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
 import com.whale.ballsports.sport.pingpong.item.GiantMaidPingPongPaddleItem;
 import com.whale.ballsports.sport.pingpong.item.GiantPingPongHallBuilderItem;
 import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
@@ -72,6 +73,8 @@ public final class ModItems {
 		Registrar.item("badminton_hall_builder", () -> new BadmintonHallBuilderItem(new Item.Settings().maxCount(1)), v -> BADMINTON_HALL_BUILDER = v);
 		Registrar.item("mahjong_parlor_builder", () -> new MahjongParlorBuilderItem(new Item.Settings().maxCount(1)), v -> MAHJONG_PARLOR_BUILDER = v);
 		Registrar.item("pingpong_guidebook", () -> new BallSportsGuidebookItem(new Item.Settings().maxCount(1)), v -> PINGPONG_GUIDEBOOK = v);
+
+		PingPongEquipmentRegistry.register();
 
 		// 【物品栏归属】二期是把这两件塞进原版「战斗」页签（图省事），
 		// 用户要求 6 改成独立的「乒乓球」页签 —— 见 {@link ModItemGroups}。

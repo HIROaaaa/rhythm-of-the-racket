@@ -1,11 +1,15 @@
 package com.whale.ballsports.sport.pingpong.client;
 
+import com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.BakedQuad;
 import net.minecraft.client.render.model.json.ModelOverrideList;
 import net.minecraft.client.render.model.json.ModelTransformation;
 import net.minecraft.client.texture.Sprite;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.random.Random;
 
@@ -56,22 +60,57 @@ public final class PaddleBakedModel implements BakedModel {
 	private final BakedModel original;
 	private final Sprite sprite;
 	private final boolean tintableRubber;
+	private final boolean tintHandleAccent;
+	private final boolean swappedFaces;
 	private final float modelScale;
+	private final PaddleBakedModel twiddledCounterpart;
+	private final ModelOverrideList customOverrides;
 	private volatile List<BakedQuad> cachedQuads;
 
 	public PaddleBakedModel(BakedModel original) {
-		this(original, true, 1.0F);
+		this(original, true, true, false, 1.0F, null);
 	}
 
 	public PaddleBakedModel(BakedModel original, boolean tintableRubber) {
-		this(original, tintableRubber, 1.0F);
+		this(original, tintableRubber, tintableRubber, false, 1.0F, null);
 	}
 
 	public PaddleBakedModel(BakedModel original, boolean tintableRubber, float modelScale) {
+		this(original, tintableRubber, tintableRubber, false, modelScale, null);
+	}
+
+	/** Creates a custom dual-sided 3D model that dynamically flips Red/Black faces when activeSide == 1. */
+	public static PaddleBakedModel forCustomPaddle(BakedModel original) {
+		PaddleBakedModel blackFront = new PaddleBakedModel(original, false, true, true, 1.0F, null);
+		return new PaddleBakedModel(original, false, true, false, 1.0F, blackFront);
+	}
+
+	private PaddleBakedModel(BakedModel original, boolean tintableRubber, boolean tintHandleAccent,
+							 boolean swappedFaces, float modelScale, PaddleBakedModel twiddledCounterpart) {
 		this.original = original;
 		this.sprite = original.getParticleSprite();
 		this.tintableRubber = tintableRubber;
+		this.tintHandleAccent = tintHandleAccent;
+		this.swappedFaces = swappedFaces;
 		this.modelScale = modelScale > 0.01F ? modelScale : 1.0F;
+		this.twiddledCounterpart = twiddledCounterpart;
+		if (twiddledCounterpart != null) {
+			final PaddleBakedModel frontModel = this;
+			final PaddleBakedModel backModel = twiddledCounterpart;
+			this.customOverrides = new ModelOverrideList(null, null, Collections.emptyList()) {
+				@Override
+				public BakedModel apply(BakedModel model, ItemStack stack, ClientWorld world,
+										LivingEntity entity, int seed) {
+					if (stack != null && stack.getItem() instanceof CustomPingPongPaddleItem
+							&& CustomPingPongPaddleItem.getConfig(stack).isBackhandSideActive()) {
+						return backModel;
+					}
+					return frontModel;
+				}
+			};
+		} else {
+			this.customOverrides = null;
+		}
 	}
 
 	@Override
@@ -103,6 +142,8 @@ public final class PaddleBakedModel implements BakedModel {
 		float redOuterZ1 = redInnerZ1 + RUBBER_OUTER;
 		float blackInnerZ0 = coreZ0 - RUBBER_INNER;
 		float blackOuterZ0 = blackInnerZ0 - RUBBER_OUTER;
+		float[] frontUv = this.swappedFaces ? UV_BLACK : UV_RED;
+		float[] backUv = this.swappedFaces ? UV_RED : UV_BLACK;
 		int frontTint = this.tintableRubber ? 0 : -1;
 
 		float[] rx = new float[SEGMENTS + 1];
@@ -124,11 +165,11 @@ public final class PaddleBakedModel implements BakedModel {
 			emitDiscCap(out, rx[i], ry[i], rx[i + 1], ry[i + 1], rx[i + 2], ry[i + 2], coreZ1, true, UV_WOOD_SIDE, -1);
 			emitDiscCap(out, rx[i], ry[i], rx[i + 1], ry[i + 1], rx[i + 2], ry[i + 2], coreZ0, false, UV_WOOD_SIDE, -1);
 
-			emitDiscCap(out, rx[i], ry[i], rx[i + 1], ry[i + 1], rx[i + 2], ry[i + 2], redInnerZ1, true, UV_RED, frontTint);
-			emitDiscCap(out, sx[i], sy[i], sx[i + 1], sy[i + 1], sx[i + 2], sy[i + 2], redOuterZ1, true, UV_RED, frontTint);
+			emitDiscCap(out, rx[i], ry[i], rx[i + 1], ry[i + 1], rx[i + 2], ry[i + 2], redInnerZ1, true, frontUv, frontTint);
+			emitDiscCap(out, sx[i], sy[i], sx[i + 1], sy[i + 1], sx[i + 2], sy[i + 2], redOuterZ1, true, frontUv, frontTint);
 
-			emitDiscCap(out, rx[i], ry[i], rx[i + 1], ry[i + 1], rx[i + 2], ry[i + 2], blackInnerZ0, false, UV_BLACK, -1);
-			emitDiscCap(out, sx[i], sy[i], sx[i + 1], sy[i + 1], sx[i + 2], sy[i + 2], blackOuterZ0, false, UV_BLACK, -1);
+			emitDiscCap(out, rx[i], ry[i], rx[i + 1], ry[i + 1], rx[i + 2], ry[i + 2], blackInnerZ0, false, backUv, -1);
+			emitDiscCap(out, sx[i], sy[i], sx[i + 1], sy[i + 1], sx[i + 2], sy[i + 2], blackOuterZ0, false, backUv, -1);
 		}
 
 		// 外缘环带与斜边倒角：逐段保持 24 段光滑圆弧
@@ -143,10 +184,10 @@ public final class PaddleBakedModel implements BakedModel {
 			float byOut = sy[i + 1];
 
 			emitRimQuad(out, ax, ay, bx, by, ax, ay, bx, by, coreZ0, coreZ1, UV_WOOD_SIDE, -1);
-			emitRimQuad(out, ax, ay, bx, by, ax, ay, bx, by, coreZ1, redInnerZ1, UV_RED, frontTint);
-			emitRimQuad(out, ax, ay, bx, by, axOut, ayOut, bxOut, byOut, redInnerZ1, redOuterZ1, UV_RED, frontTint);
-			emitRimQuad(out, ax, ay, bx, by, ax, ay, bx, by, blackInnerZ0, coreZ0, UV_BLACK, -1);
-			emitRimQuad(out, axOut, ayOut, bxOut, byOut, ax, ay, bx, by, blackOuterZ0, blackInnerZ0, UV_BLACK, -1);
+			emitRimQuad(out, ax, ay, bx, by, ax, ay, bx, by, coreZ1, redInnerZ1, frontUv, frontTint);
+			emitRimQuad(out, ax, ay, bx, by, axOut, ayOut, bxOut, byOut, redInnerZ1, redOuterZ1, frontUv, frontTint);
+			emitRimQuad(out, ax, ay, bx, by, ax, ay, bx, by, blackInnerZ0, coreZ0, backUv, -1);
+			emitRimQuad(out, axOut, ayOut, bxOut, byOut, ax, ay, bx, by, blackOuterZ0, blackInnerZ0, backUv, -1);
 		}
 	}
 
@@ -184,7 +225,7 @@ public final class PaddleBakedModel implements BakedModel {
 
 	/** 纤薄收腰 FL 喇叭柄：颈部过渡 → 修长腰身 → 渐变喇叭掌托 → 尾标（z 向厚度与轻薄底板协调）。 */
 	private void buildHandle(List<BakedQuad> out) {
-		int accentTint = this.tintableRubber ? 0 : -1;
+		int accentTint = this.tintHandleAccent ? 0 : -1;
 		// 拍肩颈部连接底板护片
 		box(out, 6.60F, 4.45F, 7.52F, 9.40F, 5.55F, 8.48F, UV_WOOD_SIDE, -1);
 		box(out, 6.85F, 4.65F, 7.46F, 9.15F, 5.38F, 8.54F, UV_RED, accentTint);
@@ -341,6 +382,6 @@ public final class PaddleBakedModel implements BakedModel {
 
 	@Override
 	public ModelOverrideList getOverrides() {
-		return original.getOverrides();
+		return this.customOverrides != null ? this.customOverrides : original.getOverrides();
 	}
 }

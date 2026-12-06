@@ -26,8 +26,11 @@ import com.whale.ballsports.core.match.MatchBallHelper;
 import com.whale.ballsports.core.match.ScoreboardBlockEntity;
 import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
 import com.whale.ballsports.core.server.PaddlePoseTracker;
+import com.whale.ballsports.sport.pingpong.equipment.PaddleProfileResolver;
+import com.whale.ballsports.sport.pingpong.physics.PaddlePhysicsProfile;
 import com.whale.ballsports.sport.pingpong.physics.PingPongContact;
 import com.whale.ballsports.sport.pingpong.physics.PingPongPhysics;
+import com.whale.ballsports.sport.pingpong.physics.PingPongSpinPhysics;
 import com.whale.ballsports.core.util.PlayerHand;
 import com.whale.ballsports.core.util.StrokeType;
 import com.whale.ballsports.sport.pingpong.physics.TableGeometry;
@@ -917,6 +920,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				effectiveReach = Math.max(effectiveReach, 3.95);
 			}
 		}
+		effectiveReach *= MathHelper.clamp(PaddleProfileResolver.hitRadiusMultiplier(maid.getMainHandStack()), 0.92, 1.18);
 		boolean urgentRescue = isServeReturnShot
 				|| shortBallOnTable
 				|| (ballPos.y <= tableCenter.y + (isGiantTable ? 0.48 : 0.18) && ballVel.y <= 0.0)
@@ -1260,8 +1264,17 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		Vec3d postNudgeOrigin = ballOrigin.add(forward.multiply(PingPongBallEntity.PADDLE_HIT_NUDGE))
 				.add(0.0, PingPongBallEntity.PADDLE_HIT_LIFT, 0.0);
 		double outsideTable = table.distanceOutside(maid.getPos());
+		PaddlePhysicsProfile equipProfile = PaddleProfileResolver.resolveForEntity(
+				maid, power, stroke.isLoop(), stroke.isDrive(), stroke.isPush(), stroke.isChop(),
+				outsideTable > 1.8, ball.getVelocity().length());
+		double equipSpeedScale = MathHelper.clamp(equipProfile.speedMul(), 0.86, 1.15);
+		double equipDampScale = MathHelper.clamp(1.0 - equipProfile.incomingSpeedDamping() * 0.45, 0.78, 1.08);
+		double boundedEquipSpeed = MathHelper.clamp(equipSpeedScale * equipDampScale, 0.84, 1.15);
+		if (!isServe && !maidSmash) {
+			spin = PingPongPhysics.clampSpin(spin.multiply(MathHelper.clamp(equipProfile.spinGenMul(), 0.35, 1.25)));
+		}
 		double farScale = outsideTable <= 1.5 ? 1.0 : (1.0 + MathHelper.clamp((outsideTable - 1.5) * (isGiantTable ? 0.075 : 0.135), 0.0, 0.75));
-		double baseCap = (diff == MaidPingPongDifficulty.GODLIKE ? 0.98 : 0.64) * speedMult;
+		double baseCap = (diff == MaidPingPongDifficulty.GODLIKE ? 0.98 : 0.64) * speedMult * boundedEquipSpeed;
 		double farMaxCap = outsideTable <= 1.5 ? baseCap : (baseCap + MathHelper.clamp((outsideTable - 1.5) * 0.145, 0.0, 0.65) * speedMult);
 
 		boolean staminaActive = activeMatch != null && activeMatch.isStaminaEnabled()
@@ -1343,7 +1356,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			} else if (stroke.isDrive()) {
 				rawSpeed *= 1.05;
 			}
-			double desiredSpeed = MathHelper.clamp(rawSpeed, minSpd, Math.min(farMaxCap * rallyStamScale, maxSpd));
+			double desiredSpeed = MathHelper.clamp(rawSpeed * boundedEquipSpeed, minSpd, Math.min(farMaxCap * rallyStamScale, maxSpd));
 			solvedVelocity = solveBallisticShot(postNudgeOrigin, table, oppDir, oppRight,
 					targetPoint, forward, spin, desiredSpeed, minSpd, farMaxCap * rallyStamScale,
 					stroke, isGiantTable ? 0.0 : tp.aimNoise, maid);
@@ -1707,8 +1720,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 
 		for (int t = 0; t < maxTicks; t++) {
 			Vec3d prev = p;
-			Vec3d acc = new Vec3d(0.0, -scale.gravity(), 0.0)
-					.add(PingPongPhysics.magnusAcceleration(v, s, scale));
+			Vec3d acc = maidSimFlightAccel(v, s, scale, t, 0.0F, 0.0F);
 			v = PingPongPhysics.applyAirDrag(v.add(acc), scale);
 			s = PingPongPhysics.decaySpin(s, scale);
 			p = p.add(v);
@@ -1987,8 +1999,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		for (int t = 0; t < maxTicks; t++) {
 			Vec3d prev = p;
 			s = PingPongPhysics.decaySpin(s, scale);
-			Vec3d acc = new Vec3d(0.0, -scale.gravity(), 0.0)
-					.add(PingPongPhysics.magnusAcceleration(v, s, scale));
+			Vec3d acc = maidSimFlightAccel(v, s, scale, t, 0.0F, 0.0F);
 			v = PingPongPhysics.applyAirDrag(v.add(acc), scale);
 			p = p.add(v);
 			if (p.y > maxApexY) {
@@ -2045,13 +2056,36 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				oppDir.z * 0.26 + serverRight.z * PADDLE_HAND_BODY_OFFSET);
 	}
 
+	private static Vec3d maidSimFlightAccel(Vec3d velocity, Vec3d spin, PingPongPhysics.PhysicsScale scale,
+											int flightAge, float wobbleAmp, float sinkBias) {
+		double horiz = Math.hypot(velocity.x, velocity.z);
+		float derivedTop = 0.0F;
+		if (horiz > 1.0e-5) {
+			double fx = velocity.x / horiz;
+			double fz = velocity.z / horiz;
+			double topAxisX = fz;
+			double topAxisZ = -fx;
+			derivedTop = PingPongSpinPhysics.clampSpin((spin.x * topAxisX + spin.z * topAxisZ) / 3.4);
+		}
+		float derivedSide = PingPongSpinPhysics.clampSpin(-spin.y / 3.4);
+		double gravScale = scale.gravity() / PingPongSpinPhysics.BASE_GRAVITY;
+		PingPongSpinPhysics.FlightAccel fa = PingPongSpinPhysics.computeFlightAcceleration(
+				velocity.x, velocity.y, velocity.z,
+				derivedTop, derivedSide, wobbleAmp, sinkBias, flightAge, gravScale);
+		return new Vec3d(fa.ax, -scale.gravity() + fa.ay, fa.az);
+	}
+
 	private static boolean shouldWaitForPingPongSweetSpot(EntityMaid maid, PingPongBallEntity ball,
 														  Vec3d ballPos, Vec3d ballVel,
 														  TableGeometry.TableSpec table, Vec3d maidAxis,
 														  Vec3d curHandPos, double curDist, double effectiveReach) {
 		PingPongPhysics.PhysicsScale scale = table.physicsScale();
-		Vec3d acc = new Vec3d(0.0, -scale.gravity(), 0.0)
-				.add(PingPongPhysics.magnusAcceleration(ballVel, ball.getSpin(), scale));
+		double gravScale = scale.gravity() / PingPongSpinPhysics.BASE_GRAVITY;
+		PingPongSpinPhysics.FlightAccel fa = PingPongSpinPhysics.computeFlightAcceleration(
+				ballVel.x, ballVel.y, ballVel.z,
+				ball.getTopSpin(), ball.getSideSpin(), ball.getWobbleAmp(), ball.getSinkBias(),
+				ball.getFlightAge() + 1, gravScale);
+		Vec3d acc = new Vec3d(fa.ax, -scale.gravity() + fa.ay, fa.az);
 		Vec3d nextVel = PingPongPhysics.applyAirDrag(ballVel.add(acc), scale);
 		Vec3d nextPos = ballPos.add(nextVel);
 		double nextU = nextPos.subtract(table.center).dotProduct(maidAxis);

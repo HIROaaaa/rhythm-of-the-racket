@@ -1,27 +1,32 @@
 package com.whale.ballsports.mahjong.world;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * 3x3 自动麻将桌统一空间几何常量与纯 Java 射线-AABB 拾取算法：
  * MahjongTableRenderer、MahjongCrosshairController 与 JUnit 测试共用同一份物理坐标。
  */
 public final class MahjongTableLayout {
 
-    public static final float TABLE_RIM_TOP_Y = 1.040F;
-    public static final float TABLE_FELT_Y = 1.010F;
+    public static final float TABLE_RIM_TOP_Y = 0.975F;
+    public static final float TABLE_FELT_Y = 0.945F;
     public static final float FELT_TOP_Y = TABLE_FELT_Y;
     public static final float FRAME_TOP_Y = TABLE_RIM_TOP_Y;
-    public static final float FRAME_BOTTOM_Y = 0.905F;
-    public static final float BELLY_BOTTOM_Y = 0.760F;
+    public static final float FRAME_BOTTOM_Y = 0.840F;
+    public static final float BELLY_BOTTOM_Y = 0.695F;
 
     public static final float FELT_HALF = 0.900F;
+    public static final float INNER_WOOD_EDGE = FELT_HALF - 0.015F - 0.001F; // 0.884F，内圈木压条内沿
     public static final float TABLE_HALF = 0.980F;
     public static final float CONSOLE_HALF = 0.160F;
 
     public static final float SEAT_RADIUS = 1.305F;
-    public static final float CHAIR_SEAT_Y = 0.545F;
-    public static final float SEAT_ENTITY_OFFSET_Y = 0.465F;
-    // MC 1.21.1 PlayerEntity 骑乘眼高：seatEntityY(0.465) + 0.25 - 0.60 + 1.62 = 1.735F（高出绒布 0.725F）
-    public static final float SEATED_EYE_OFFSET_Y = 1.735F;
+    public static final float CHAIR_SEAT_Y = 0.665F;
+    // 骑乘臀部接触基准贴合坐垫表面 -0.020F（0.645F）；Player 自身 VEHICLE_ATTACHMENT_POS=+0.60 -> y=+0.045F, eye=+1.665F
+    public static final float SEAT_ENTITY_OFFSET_Y = CHAIR_SEAT_Y - 0.020F;
+    public static final float SEATED_EYE_OFFSET_Y = 1.665F;
 
     // 四面升牌槽口精确区间（与绿绒布分块严密对齐，四角零重叠、零共面）
     public static final float WALL_SLOT_HALF_W = 0.538F;
@@ -34,13 +39,70 @@ public final class MahjongTableLayout {
     public static final float TILE_D = 0.046F;
     public static final float HAND_TILT_DEG = -20.0F;
 
-    public static final float HAND_Z = 0.765F;
+    public static final float HAND_Z = 0.735F;
     public static final float HAND_GAP = 0.003F;
     public static final float DRAWN_GAP = 0.022F;
     public static final float WALL_Z = 0.596F;
     public static final float RIVER_Z0 = 0.265F;
 
+    // 吃/碰/杠副露贴边几何参数（紧贴木质内边框，留 0.010F 自然微隙，前右角超宽自动折排右框）
+    public static final float MELD_RIM_GAP = 0.010F;
+    public static final float MELD_TILE_W = TILE_W * 0.92F;
+    public static final float MELD_TILE_L = TILE_H * 0.90F;
+    public static final float MELD_TILE_T = TILE_D * 0.85F;
+    public static final float MELD_TILE_STEP = MELD_TILE_W + 0.002F;
+    public static final float MELD_GROUP_GAP = 0.016F;
+    public static final float MELD_FRONT_Z = INNER_WOOD_EDGE - MELD_RIM_GAP - MELD_TILE_L * 0.5F;
+    public static final float MELD_RIGHT_X = INNER_WOOD_EDGE - MELD_RIM_GAP - MELD_TILE_L * 0.5F;
+    public static final float MELD_FRONT_SAFE_MIN_X = 0.240F;
+    public static final float HAND_MELD_SAFETY_GAP = 0.065F;
+
     public static final double MAX_PICK_DISTANCE = 4.5D;
+
+    public static final class MeldTilePlacement {
+        private final int meldIndex;
+        private final int tileIndex;
+        private final float centerX;
+        private final float centerZ;
+        private final float sizeX;
+        private final float sizeZ;
+        private final float rotYDeg;
+        private final boolean cornerWrapped;
+
+        public MeldTilePlacement(int meldIndex, int tileIndex, float centerX, float centerZ,
+                                 float sizeX, float sizeZ, float rotYDeg, boolean cornerWrapped) {
+            this.meldIndex = meldIndex;
+            this.tileIndex = tileIndex;
+            this.centerX = centerX;
+            this.centerZ = centerZ;
+            this.sizeX = sizeX;
+            this.sizeZ = sizeZ;
+            this.rotYDeg = rotYDeg;
+            this.cornerWrapped = cornerWrapped;
+        }
+
+        public int getMeldIndex() { return meldIndex; }
+        public int getTileIndex() { return tileIndex; }
+        public float getCenterX() { return centerX; }
+        public float getCenterZ() { return centerZ; }
+        public float getSizeX() { return sizeX; }
+        public float getSizeZ() { return sizeZ; }
+        public float getRotYDeg() { return rotYDeg; }
+        public boolean isCornerWrapped() { return cornerWrapped; }
+    }
+
+    public static final class MeldLayoutResult {
+        private final List<MeldTilePlacement> tiles;
+        private final float frontMinX;
+
+        public MeldLayoutResult(List<MeldTilePlacement> tiles, float frontMinX) {
+            this.tiles = Collections.unmodifiableList(tiles);
+            this.frontMinX = frontMinX;
+        }
+
+        public List<MeldTilePlacement> getTiles() { return tiles; }
+        public float getFrontMinX() { return frontMinX; }
+    }
 
     public enum HitKind {
         NONE,
@@ -84,17 +146,93 @@ public final class MahjongTableLayout {
     private MahjongTableLayout() {
     }
 
+    public static MeldLayoutResult computeMeldLayout(int[] meldTileCounts) {
+        if (meldTileCounts == null || meldTileCounts.length == 0) {
+            return new MeldLayoutResult(Collections.<MeldTilePlacement>emptyList(), INNER_WOOD_EDGE - MELD_RIM_GAP);
+        }
+        List<MeldTilePlacement> out = new ArrayList<MeldTilePlacement>();
+        float frontCurRight = INNER_WOOD_EDGE - MELD_RIM_GAP; // 0.874F 紧贴右内框
+        float frontMinX = frontCurRight;
+        boolean wrapping = false;
+        float rightCurMaxZ = MELD_FRONT_Z - MELD_TILE_L * 0.5F - 0.018F; // 避开前排角部第一组副露
+
+        for (int mIdx = 0; mIdx < meldTileCounts.length; mIdx++) {
+            int n = Math.max(0, meldTileCounts[mIdx]);
+            if (n == 0) {
+                continue;
+            }
+            float groupWidth = (n - 1) * MELD_TILE_STEP + MELD_TILE_W;
+            if (!wrapping && (frontCurRight - groupWidth) < MELD_FRONT_SAFE_MIN_X) {
+                wrapping = true;
+            }
+            if (!wrapping) {
+                for (int i = 0; i < n; i++) {
+                    float cx = frontCurRight - MELD_TILE_W * 0.5F - i * MELD_TILE_STEP;
+                    out.add(new MeldTilePlacement(
+                        mIdx, i, cx, MELD_FRONT_Z, MELD_TILE_W, MELD_TILE_L, 0.0F, false));
+                }
+                frontMinX = Math.min(frontMinX, frontCurRight - groupWidth);
+                frontCurRight -= (groupWidth + MELD_GROUP_GAP);
+            } else {
+                for (int i = 0; i < n; i++) {
+                    float cz = rightCurMaxZ - MELD_TILE_W * 0.5F - i * MELD_TILE_STEP;
+                    out.add(new MeldTilePlacement(
+                        mIdx, i, MELD_RIGHT_X, cz, MELD_TILE_L, MELD_TILE_W, 90.0F, true));
+                }
+                rightCurMaxZ -= (groupWidth + MELD_GROUP_GAP);
+            }
+        }
+        return new MeldLayoutResult(out, frontMinX);
+    }
+
+    public static float computeHandShiftX(int closedCount, boolean hasDrawn, int[] meldTileCounts) {
+        if (meldTileCounts == null || meldTileCounts.length == 0 || (closedCount <= 0 && !hasDrawn)) {
+            return 0.0F;
+        }
+        MeldLayoutResult layout = computeMeldLayout(meldTileCounts);
+        if (layout.getTiles().isEmpty()) {
+            return 0.0F;
+        }
+        float rawMaxX = hasDrawn
+            ? (drawnTileCenterX(closedCount, true) + TILE_W * 0.5F)
+            : (closedTileCenterX(closedCount - 1, closedCount, false) + TILE_W * 0.5F);
+        float rawMinX = closedCount > 0
+            ? (closedTileCenterX(0, closedCount, hasDrawn) - TILE_W * 0.5F)
+            : (rawMaxX - TILE_W);
+        float safeMaxHandX = Math.min(
+            layout.getFrontMinX() - HAND_MELD_SAFETY_GAP,
+            MELD_RIGHT_X - MELD_TILE_L * 0.5F - HAND_MELD_SAFETY_GAP
+        );
+        if (rawMaxX <= safeMaxHandX) {
+            return 0.0F;
+        }
+        float neededShift = safeMaxHandX - rawMaxX;
+        float minLeftAllowed = -(INNER_WOOD_EDGE - 0.025F);
+        if (rawMinX + neededShift < minLeftAllowed) {
+            neededShift = minLeftAllowed - rawMinX;
+        }
+        return neededShift;
+    }
+
     public static float closedTileCenterX(int index, int closedCount, boolean hasDrawn) {
+        return closedTileCenterX(index, closedCount, hasDrawn, 0.0F);
+    }
+
+    public static float closedTileCenterX(int index, int closedCount, boolean hasDrawn, float handShiftX) {
         float step = TILE_W + HAND_GAP;
         float totalW = Math.max(0, closedCount - 1) * step;
-        float startX = -totalW * 0.5F - (hasDrawn ? TILE_W * 0.54F : 0.0F);
+        float startX = -totalW * 0.5F - (hasDrawn ? TILE_W * 0.54F : 0.0F) + handShiftX;
         return startX + index * step;
     }
 
     public static float drawnTileCenterX(int closedCount, boolean hasDrawn) {
+        return drawnTileCenterX(closedCount, hasDrawn, 0.0F);
+    }
+
+    public static float drawnTileCenterX(int closedCount, boolean hasDrawn, float handShiftX) {
         float step = TILE_W + HAND_GAP;
         float totalW = Math.max(0, closedCount - 1) * step;
-        float startX = -totalW * 0.5F - (hasDrawn ? TILE_W * 0.54F : 0.0F);
+        float startX = -totalW * 0.5F - (hasDrawn ? TILE_W * 0.54F : 0.0F) + handShiftX;
         return startX + closedCount * step + DRAWN_GAP;
     }
 
@@ -152,6 +290,27 @@ public final class MahjongTableLayout {
                                                 int closedCount,
                                                 boolean hasDrawn,
                                                 boolean allowCenterConsole) {
+        return raycastTableTarget(
+            tableCenterX, tableBottomY, tableCenterZ,
+            viewerSeat, eyeX, eyeY, eyeZ, dirX, dirY, dirZ,
+            closedCount, hasDrawn, 0.0F, allowCenterConsole
+        );
+    }
+
+    public static RaycastHit raycastTableTarget(double tableCenterX,
+                                                double tableBottomY,
+                                                double tableCenterZ,
+                                                int viewerSeat,
+                                                double eyeX,
+                                                double eyeY,
+                                                double eyeZ,
+                                                double dirX,
+                                                double dirY,
+                                                double dirZ,
+                                                int closedCount,
+                                                boolean hasDrawn,
+                                                float handShiftX,
+                                                boolean allowCenterConsole) {
         double dirLen = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
         if (dirLen < 1.0E-6) {
             return RaycastHit.none();
@@ -194,7 +353,7 @@ public final class MahjongTableLayout {
             double halfW = TILE_W * 0.5 + 0.0005;
 
             for (int i = 0; i < closedCount; i++) {
-                double cx = closedTileCenterX(i, closedCount, hasDrawn);
+                double cx = closedTileCenterX(i, closedCount, hasDrawn, handShiftX);
                 double t = intersectRayBox(
                     localO[0], rotOy, rotOz,
                     localD[0], rotDy, rotDz,
@@ -210,7 +369,7 @@ public final class MahjongTableLayout {
             }
 
             if (hasDrawn) {
-                double cx = drawnTileCenterX(closedCount, true);
+                double cx = drawnTileCenterX(closedCount, true, handShiftX);
                 double t = intersectRayBox(
                     localO[0], rotOy, rotOz,
                     localD[0], rotDy, rotDz,

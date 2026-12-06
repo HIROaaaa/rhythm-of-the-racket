@@ -118,11 +118,111 @@ class MahjongCrosshairMathTest {
         double meldDepressionDeg = Math.toDegrees(Math.atan2(eyeY - meldY, distXZ));
         assertTrue(meldDepressionDeg >= 18.0, "Opposite meld depression angle too flat: " + meldDepressionDeg + " deg");
 
-        // 3. 验证相对台面高度差落于 0.68..0.73 黄金区间
+        // 3. 验证相对台面高度差落于 0.68..0.73 黄金区间，且坐姿基准严格下沉 -0.020F 贴合坐垫（零悬空）
         double eyeAboveFelt = eyeY - MahjongTableLayout.TABLE_FELT_Y;
         assertTrue(eyeAboveFelt >= 0.68 && eyeAboveFelt <= 0.73, "Eye above felt out of range: " + eyeAboveFelt);
+        assertEquals(MahjongTableLayout.CHAIR_SEAT_Y - 0.020F, MahjongTableLayout.SEAT_ENTITY_OFFSET_Y, 1.0E-5F);
         System.out.printf("[ERGONOMICS] eyeY=%.3f aboveFelt=%.3f handSpanDeg=%.2f oppMeldDepDeg=%.2f%n",
             eyeY, eyeAboveFelt, handSpanDeg, meldDepressionDeg);
+    }
+
+    @Test
+    void testMeldsRimProximityZeroOverlapAndShiftedHandRaycast() {
+        double tableCx = 4.5;
+        double tableY = 64.0;
+        double tableCz = -8.5;
+
+        int[][] meldConfigs = {
+            {4},
+            {4, 4},
+            {4, 4, 4},
+            {4, 4, 4, 4}
+        };
+
+        // 站立倾斜手牌在局部 Z 方向的包络区间（绕 bottomPivot HAND_Z 向 +Z 倾角 -20°）
+        double alpha = Math.toRadians(Math.abs(MahjongTableLayout.HAND_TILT_DEG));
+        double handZMin = MahjongTableLayout.HAND_Z - MahjongTableLayout.TILE_D * 0.5 * Math.cos(alpha);
+        double handZMax = MahjongTableLayout.HAND_Z
+            + MahjongTableLayout.TILE_H * Math.sin(alpha)
+            + MahjongTableLayout.TILE_D * 0.5 * Math.cos(alpha);
+
+        for (int[] kongs : meldConfigs) {
+            int closedCount = 13 - kongs.length * 3;
+            boolean hasDrawn = true;
+            MahjongTableLayout.MeldLayoutResult layout = MahjongTableLayout.computeMeldLayout(kongs);
+            float shiftX = MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, kongs);
+
+            assertEquals(kongs.length * 4, layout.getTiles().size());
+            double handMinX = MahjongTableLayout.closedTileCenterX(0, closedCount, hasDrawn, shiftX) - MahjongTableLayout.TILE_W * 0.5;
+            double handMaxX = MahjongTableLayout.drawnTileCenterX(closedCount, true, shiftX) + MahjongTableLayout.TILE_W * 0.5;
+
+            for (MahjongTableLayout.MeldTilePlacement mp : layout.getTiles()) {
+                double mMinX = mp.getCenterX() - mp.getSizeX() * 0.5;
+                double mMaxX = mp.getCenterX() + mp.getSizeX() * 0.5;
+                double mMinZ = mp.getCenterZ() - mp.getSizeZ() * 0.5;
+                double mMaxZ = mp.getCenterZ() + mp.getSizeZ() * 0.5;
+
+                // 严格处于绒布区域且紧贴内木框边缘（距 INNER_WOOD_EDGE <= 0.015F）
+                assertTrue(mMaxX <= MahjongTableLayout.INNER_WOOD_EDGE + 1.0E-4, "Meld exceeded inner right rim");
+                assertTrue(mMaxZ <= MahjongTableLayout.INNER_WOOD_EDGE + 1.0E-4, "Meld exceeded inner front rim");
+                if (!mp.isCornerWrapped()) {
+                    double frontRimGap = MahjongTableLayout.INNER_WOOD_EDGE - mMaxZ;
+                    assertTrue(frontRimGap >= 0.008 && frontRimGap <= 0.015,
+                        "Front meld rim gap out of spec: " + frontRimGap);
+                } else {
+                    double rightRimGap = MahjongTableLayout.INNER_WOOD_EDGE - mMaxX;
+                    assertTrue(rightRimGap >= 0.008 && rightRimGap <= 0.015,
+                        "Wrapped meld rim gap out of spec: " + rightRimGap);
+                }
+
+                // 验证手牌（含摸牌）与副露 AABB 在 XZ 平面 100% 零相交，且至少保留 0.045F 安全间隙
+                boolean overlapX = handMaxX > mMinX - 0.045 && handMinX < mMaxX + 0.045;
+                boolean overlapZ = handZMax > mMinZ && handZMin < mMaxZ;
+                assertFalse(overlapX && overlapZ,
+                    "Hand and meld overlapped or lacked 0.045F clearance for meldCount=" + kongs.length);
+            }
+
+            // 验证偏移后的所有手牌槽位与摸牌依然被准心 OBB 精确命中
+            for (int seat = 0; seat < 4; seat++) {
+                double eyeX = tableCx;
+                double eyeY = tableY + MahjongTableLayout.SEATED_EYE_OFFSET_Y;
+                double eyeZ = tableCz;
+                double r = MahjongTableLayout.SEAT_RADIUS;
+                if (seat == 0) eyeZ += r;
+                else if (seat == 1) eyeX += r;
+                else if (seat == 2) eyeZ -= r;
+                else eyeX -= r;
+
+                double tiltA = Math.toRadians(MahjongTableLayout.HAND_TILT_DEG);
+                double midLocalY = MahjongTableLayout.TILE_H * 0.5;
+                double tiltedY = MahjongTableLayout.FELT_TOP_Y + 0.004 + midLocalY * Math.cos(tiltA);
+                double tiltedZ = MahjongTableLayout.HAND_Z + midLocalY * Math.sin(tiltA);
+
+                for (int i = 0; i < closedCount; i++) {
+                    float lx = MahjongTableLayout.closedTileCenterX(i, closedCount, true, shiftX);
+                    double[] target = seatLocalToWorld(tableCx, tableY, tableCz, seat, lx, tiltedY, tiltedZ);
+                    MahjongTableLayout.RaycastHit hit = MahjongTableLayout.raycastTableTarget(
+                        tableCx, tableY, tableCz, seat,
+                        eyeX, eyeY, eyeZ,
+                        target[0] - eyeX, target[1] - eyeY, target[2] - eyeZ,
+                        closedCount, true, shiftX, false
+                    );
+                    assertEquals(MahjongTableLayout.HitKind.CLOSED_TILE, hit.getKind());
+                    assertEquals(i, hit.getHandIndex());
+                }
+
+                float dx = MahjongTableLayout.drawnTileCenterX(closedCount, true, shiftX);
+                double[] drawnTarget = seatLocalToWorld(tableCx, tableY, tableCz, seat, dx, tiltedY, tiltedZ);
+                MahjongTableLayout.RaycastHit dHit = MahjongTableLayout.raycastTableTarget(
+                    tableCx, tableY, tableCz, seat,
+                    eyeX, eyeY, eyeZ,
+                    drawnTarget[0] - eyeX, drawnTarget[1] - eyeY, drawnTarget[2] - eyeZ,
+                    closedCount, true, shiftX, false
+                );
+                assertEquals(MahjongTableLayout.HitKind.DRAWN_TILE, dHit.getKind());
+                assertEquals(closedCount, dHit.getHandIndex());
+            }
+        }
     }
 
     private static double[] seatLocalToWorld(double cx, double cy, double cz, int seat, double lx, double ly, double lz) {

@@ -83,6 +83,15 @@ public final class MahjongHudOverlay {
 
         String ruleLabel = ruleShortName(view.getRuleId());
         String windText = windShort(view.getPrevalentWind()) + " · 余" + view.getRemainingWallTiles();
+        if (view.getDealerRuleOrdinal() == 0) {
+            windText = windText + " · 骰庄";
+        }
+        if (!view.isAllowTenpaiChange()) {
+            windText = windText + " · 锁听";
+        }
+        if (view.isMuteMaidVoice()) {
+            windText = windText + " · 静音";
+        }
         if (view.getPot() > 0) {
             windText = windText + " · 供托" + view.getPot();
         }
@@ -136,7 +145,21 @@ public final class MahjongHudOverlay {
             return;
         }
         int barRight = (sw + Math.min(sw - 16, 480)) / 2;
-        String label = view.isRiichi(seat) ? "已立直(锁定)" : "听牌·可换听";
+        String label;
+        int labelColor;
+        if (view.isRiichi(seat)) {
+            label = "已立直(锁定)";
+            labelColor = 0xFFFFD868;
+        } else if (!view.isAllowTenpaiChange() && view.isTenpaiLocked(seat)) {
+            label = "已锁听(待和)";
+            labelColor = 0xFFFFD868;
+        } else if (!view.isAllowTenpaiChange()) {
+            label = "听牌(可报听)";
+            labelColor = 0xFF8BEEC4;
+        } else {
+            label = "听牌·可换听";
+            labelColor = 0xFF8BEEC4;
+        }
         int shown = Math.min(7, current.getWaitTiles().size());
         int boxW = 14 + tr.getWidth(label) + shown * 22 + (current.isFuritenRisk() ? 32 : 4);
         int x0 = Math.max(8, barRight - boxW);
@@ -144,7 +167,7 @@ public final class MahjongHudOverlay {
         renderPanelBox(ctx, x0, y0, boxW, 24, BG_DARK, BORDER_GOLD);
 
         int cx = x0 + 6;
-        ctx.drawTextWithShadow(tr, label, cx, y0 + 8, view.isRiichi(seat) ? 0xFFFFD868 : 0xFF8BEEC4);
+        ctx.drawTextWithShadow(tr, label, cx, y0 + 8, labelColor);
         cx += tr.getWidth(label) + 6;
 
         for (int i = 0; i < shown; i++) {
