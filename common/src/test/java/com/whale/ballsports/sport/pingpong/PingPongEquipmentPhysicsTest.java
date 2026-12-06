@@ -105,5 +105,23 @@ public class PingPongEquipmentPhysicsTest {
 		assertEquals(0xFF000000 | com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.CUSTOM_RED_RUBBER_COLOR, redTint);
 		assertNotEquals(-1, redTint);
 		assertNotEquals(0xFFFFFFFF, redTint);
+
+		// 平直一体拍柄尺寸与连续插接校验（CX=8, CZ=8 对称，无分段台阶且稳稳插入拍面底缘 y=4.70）
+		assertEquals(16.0F,
+				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_X0
+						+ com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_X1,
+				1.0e-5F);
+		assertEquals(16.0F,
+				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_Z0
+						+ com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_Z1,
+				1.0e-5F);
+		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_Y0 == 0.0F);
+		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_Y1 > 4.70F);
+		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_X0
+				< com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_STRIPE_X0);
+		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_STRIPE_X0
+				< com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_STRIPE_X1);
+		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_STRIPE_X1
+				< com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_X1);
 	}
 }
