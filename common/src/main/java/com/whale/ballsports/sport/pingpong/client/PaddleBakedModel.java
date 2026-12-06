@@ -21,7 +21,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 球拍的自定义烘焙模型：**用纯原版 {@link BakedQuad} 生成真正的 3D 几何体**（24 边形圆盘拍面 + 三明治结构 + 3 段 FL 喇叭柄）。
+ * 球拍的自定义烘焙模型：**用纯原版 {@link BakedQuad} 生成真正的 3D 几何体**（24 边形圆盘拍面 + 三明治结构 + 平直一体拍柄）。
  *
  * <p>不依赖 Fabric Rendering API（{@code RendererAccess} / Indigo / Indium），在原版、Sodium（钠）及光影下均稳定保持真 3D 立体模型；
  * 所有面均采用无退化非共线凸四边形与精确单位法线，防止 Sodium / Iris 重新计算切线/法线时出现 2D 化或阴影异常。
@@ -55,10 +55,20 @@ public final class PaddleBakedModel implements BakedModel {
 	private static final float[] UV_WOOD = {0.0F, 8.0F, 8.0F, 16.0F};
 	private static final float[] UV_WOOD_SIDE = {8.0F, 8.0F, 16.0F, 16.0F};
 
-	/** FL 喇叭柄主握区缩放锚点（模型像素），确保放大后手掌依然严丝合缝握在手柄上且拍面朝外上延展不插地 */
+	/** 平直一体拍柄主握区缩放锚点（模型像素），确保放大后手掌依然严丝合缝握在手柄上且拍面朝外上延展不插地 */
 	private static final float SCALE_ANCHOR_X = 8.0F;
 	private static final float SCALE_ANCHOR_Y = 2.8F;
 	private static final float SCALE_ANCHOR_Z = 8.0F;
+
+	/** 平直一体拍柄几何尺寸（模型像素，与拍面底缘 y=4.70F 无缝插接、全程零台阶/零分段断层） */
+	public static final float HANDLE_X0 = 6.95F;
+	public static final float HANDLE_X1 = 9.05F;
+	public static final float HANDLE_STRIPE_X0 = 7.68F;
+	public static final float HANDLE_STRIPE_X1 = 8.32F;
+	public static final float HANDLE_Y0 = 0.00F;
+	public static final float HANDLE_Y1 = 5.10F;
+	public static final float HANDLE_Z0 = 7.42F;
+	public static final float HANDLE_Z1 = 8.58F;
 
 	private final BakedModel original;
 	private final Sprite sprite;
@@ -286,35 +296,36 @@ public final class PaddleBakedModel implements BakedModel {
 				ax1, ay1, z1, tintIndex);
 	}
 
-	/** 纤薄收腰 FL 喇叭柄：颈部过渡 → 修长腰身 → 渐变喇叭掌托 → 尾标（z 向厚度与轻薄底板协调）。 */
+	/** 平直一体直柄（ST）：单段连续直棱柱直接无缝嵌入底板底部，零台阶、零分段错位与 Z-fighting。 */
 	private void buildHandle(List<BakedQuad> out) {
-		int accentTint = this.tintHandleAccent ? 0 : -1;
-		// 拍肩颈部连接底板护片
-		box(out, 6.60F, 4.45F, 7.52F, 9.40F, 5.55F, 8.48F, UV_WOOD_SIDE, -1);
-		box(out, 6.85F, 4.65F, 7.46F, 9.15F, 5.38F, 8.54F, UV_RED, accentTint);
-		// 收缩握柄上段（收腰曲线）
-		taperedBox(out, 7.08F, 7.50F, 6.94F, 7.48F, 2.75F, 4.45F, UV_WOOD);
-		// 握柄中段（微弧防滑主握区 + 中央拼花装饰条）
-		taperedBox(out, 6.94F, 7.42F, 6.70F, 7.36F, 1.15F, 2.75F, UV_WOOD);
-		box(out, 7.76F, 1.15F, 7.35F, 8.24F, 4.45F, 8.65F, UV_BLACK, -1);
-		// 底部喇叭口掌托 + 彩色尾标
-		taperedBox(out, 6.70F, 7.36F, 6.56F, 7.32F, 0.22F, 1.15F, UV_WOOD_SIDE);
-		box(out, 6.72F, 0.0F, 7.38F, 9.28F, 0.22F, 8.62F, UV_RED, accentTint);
+		if (!this.tintHandleAccent) {
+			box(out, HANDLE_X0, HANDLE_Y0, HANDLE_Z0, HANDLE_X1, HANDLE_Y1, HANDLE_Z1, UV_WOOD, -1);
+			return;
+		}
+		// 左木侧、中央着色饰条、右木侧严格共面且 X 区间互斥（[6.95..7.68], [7.68..8.32], [8.32..9.05]），
+		// 外表面完全平齐一体化，既保留底板/染色的 handleColor 辨识度又无任何凸起或分段接缝
+		emitFlatHandleSpan(out, HANDLE_X0, HANDLE_STRIPE_X0, HANDLE_Y0, HANDLE_Y1, HANDLE_Z0, HANDLE_Z1,
+				UV_WOOD, -1, true, false);
+		emitFlatHandleSpan(out, HANDLE_STRIPE_X0, HANDLE_STRIPE_X1, HANDLE_Y0, HANDLE_Y1, HANDLE_Z0, HANDLE_Z1,
+				UV_RED, 0, false, false);
+		emitFlatHandleSpan(out, HANDLE_STRIPE_X1, HANDLE_X1, HANDLE_Y0, HANDLE_Y1, HANDLE_Z0, HANDLE_Z1,
+				UV_WOOD, -1, false, true);
 	}
 
-	/** 对称锥台（围绕 CX=8, CZ=8 对称收放），用于塑造真实收腰喇叭柄。 */
-	private void taperedBox(List<BakedQuad> out, float x0Bot, float z0Bot, float x0Top, float z0Top,
-							float y0, float y1, float[] uv) {
-		float x1Bot = 16.0F - x0Bot;
-		float z1Bot = 16.0F - z0Bot;
-		float x1Top = 16.0F - x0Top;
-		float z1Top = 16.0F - z0Top;
-		emitQuad(out, uv, Direction.UP, x0Top, y1, z0Top, x0Top, y1, z1Top, x1Top, y1, z1Top, x1Top, y1, z0Top, -1);
-		emitQuad(out, uv, Direction.DOWN, x0Bot, y0, z0Bot, x1Bot, y0, z0Bot, x1Bot, y0, z1Bot, x0Bot, y0, z1Bot, -1);
-		emitQuad(out, uv, Direction.NORTH, x0Bot, y0, z0Bot, x0Top, y1, z0Top, x1Top, y1, z0Top, x1Bot, y0, z0Bot, -1);
-		emitQuad(out, uv, Direction.SOUTH, x0Bot, y0, z1Bot, x1Bot, y0, z1Bot, x1Top, y1, z1Top, x0Top, y1, z1Top, -1);
-		emitQuad(out, uv, Direction.WEST, x0Bot, y0, z0Bot, x0Bot, y0, z1Bot, x0Top, y1, z1Top, x0Top, y1, z0Top, -1);
-		emitQuad(out, uv, Direction.EAST, x1Bot, y0, z0Bot, x1Top, y1, z0Top, x1Top, y1, z1Top, x1Bot, y0, z1Bot, -1);
+	/** 输出平直一体柄的共面条带（仅输出外露面，避免内部重合面）。 */
+	private void emitFlatHandleSpan(List<BakedQuad> out, float x0, float x1, float y0, float y1,
+									float z0, float z1, float[] uv, int tintIndex,
+									boolean includeWest, boolean includeEast) {
+		emitQuad(out, uv, Direction.UP, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, tintIndex);
+		emitQuad(out, uv, Direction.DOWN, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, tintIndex);
+		emitQuad(out, uv, Direction.NORTH, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0, tintIndex);
+		emitQuad(out, uv, Direction.SOUTH, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, tintIndex);
+		if (includeWest) {
+			emitQuad(out, uv, Direction.WEST, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, tintIndex);
+		}
+		if (includeEast) {
+			emitQuad(out, uv, Direction.EAST, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, tintIndex);
+		}
 	}
 
 	/** 标准长方体：6 个面 */

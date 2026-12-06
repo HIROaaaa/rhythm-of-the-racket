@@ -1,0 +1,102 @@
+{
+  "mahjong.voice.round_start": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.round_start",
+    "sounds": ["ballsports:mahjong/voice/round_start"]
+  },
+  "mahjong.voice.chi": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.chi",
+    "sounds": ["ballsports:mahjong/voice/chi"]
+  },
+  "mahjong.voice.pon": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.pon",
+    "sounds": ["ballsports:mahjong/voice/pon"]
+  },
+  "mahjong.voice.kan": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.kan",
+    "sounds": ["ballsports:mahjong/voice/kan"]
+  },
+  "mahjong.voice.riichi": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.riichi",
+    "sounds": ["ballsports:mahjong/voice/riichi"]
+  },
+  "mahjong.voice.double_riichi": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.double_riichi",
+    "sounds": ["ballsports:mahjong/voice/double_riichi"]
+  },
+  "mahjong.voice.tenpai": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.tenpai",
+    "sounds": ["ballsports:mahjong/voice/tenpai"]
+  },
+  "mahjong.voice.flower": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.flower",
+    "sounds": ["ballsports:mahjong/voice/flower"]
+  },
+  "mahjong.voice.dora": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.dora",
+    "sounds": ["ballsports:mahjong/voice/dora"]
+  },
+  "mahjong.voice.tsumo": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.tsumo",
+    "sounds": ["ballsports:mahjong/voice/tsumo"]
+  },
+  "mahjong.voice.ron": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.ron",
+    "sounds": ["ballsports:mahjong/voice/ron"]
+  },
+  "mahjong.voice.draw": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.draw",
+    "sounds": ["ballsports:mahjong/voice/draw"]
+  },
+  "mahjong.voice.mangan": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.mangan",
+    "sounds": ["ballsports:mahjong/voice/mangan"]
+  },
+  "mahjong.voice.haneman": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.haneman",
+    "sounds": ["ballsports:mahjong/voice/haneman"]
+  },
+  "mahjong.voice.baiman": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.baiman",
+    "sounds": ["ballsports:mahjong/voice/baiman"]
+  },
+  "mahjong.voice.sanbaiman": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.sanbaiman",
+    "sounds": ["ballsports:mahjong/voice/sanbaiman"]
+  },
+  "mahjong.voice.yakuman": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.yakuman",
+    "sounds": ["ballsports:mahjong/voice/yakuman"]
+  },
+  "mahjong.voice.rinshan": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.rinshan",
+    "sounds": ["ballsports:mahjong/voice/rinshan"]
+  },
+  "mahjong.voice.chankan": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.chankan",
+    "sounds": ["ballsports:mahjong/voice/chankan"]
+  },
+  "mahjong.voice.haitei": {
+    "category": "voice",
+    "subtitle": "subtitles.ballsports.mahjong.voice.haitei",
+    "sounds": ["ballsports:mahjong/voice/haitei"]
+  }
+}

@@ -155,7 +155,9 @@ public final class ModNetworking {
 				com.whale.ballsports.core.match.SportType sport =
 						com.whale.ballsports.core.match.SportType.byId(sportId);
 				if (server.isSingleplayer() || player.hasPermissionLevel(2)) {
-					if (!com.whale.ballsports.core.match.BallSportsMatchConfig.applyGlobalExtRule(ruleId, isStep, valueOrDir)) {
+					if (com.whale.ballsports.core.match.BallSportsMatchConfig.applyGlobalExtRule(ruleId, isStep, valueOrDir)) {
+						com.whale.ballsports.mahjong.world.MahjongTableBlockEntity.propagateGlobalDefaultsToAll(server, ruleId);
+					} else {
 						if (isStep) {
 							com.whale.ballsports.core.match.BallSportsMatchConfig.stepDefaultRule(sport, ruleId, valueOrDir);
 						} else {
@@ -208,6 +210,8 @@ public final class ModNetworking {
 			int fallbackTier = buf.isReadable() ? buf.readVarInt() : 5;
 			server.execute(() -> handleBadmintonServe(player, backhandStyle, useChargePower, chargePower, fallbackTier));
 		});
+
+		com.whale.ballsports.mahjong.network.MahjongNetwork.registerCommon();
 	}
 
 	public static void sendScoreboardAction(BlockPos pos, int action) {
@@ -349,9 +353,13 @@ public final class ModNetworking {
 					((com.whale.ballsports.core.client.SportSettingsScreen) mc.currentScreen).refreshFromSync();
 				} else if (mc.currentScreen instanceof com.whale.ballsports.core.client.BallSportsSettingsScreen) {
 					((com.whale.ballsports.core.client.BallSportsSettingsScreen) mc.currentScreen).refreshFromSync();
+				} else if (mc.currentScreen instanceof com.whale.ballsports.mahjong.client.MahjongGlobalSettingsScreen) {
+					((com.whale.ballsports.mahjong.client.MahjongGlobalSettingsScreen) mc.currentScreen).refreshFromSync();
 				}
 			});
 		});
+
+		com.whale.ballsports.mahjong.network.MahjongNetwork.registerClient();
 	}
 
 	/** 广播非玩家实体（女仆）的挥拍或胜利庆祝动作给周围跟踪客户端。 */
@@ -728,7 +736,7 @@ public final class ModNetworking {
 		switch (action) {
 			case ACTION_POSE:
 				// 校验：必须真的拿着球拍（客户端可以伪造包，服务端说了算）
-				if (!(player.getMainHandStack().getItem() instanceof PingPongPaddleItem)) {
+				if (!PingPongPaddleItem.isPingPongPaddle(player.getMainHandStack())) {
 					return;
 				}
 				state.hand = PlayerHand.byId(handId);
@@ -822,7 +830,7 @@ public final class ModNetworking {
 							  int forwardInput, boolean sneaking, float yawSwipeDeg,
 							  PaddlePoseTracker.State state) {
 		// 校验 1：必须真的拿着球拍
-		if (!(player.getMainHandStack().getItem() instanceof PingPongPaddleItem)) {
+		if (!PingPongPaddleItem.isPingPongPaddle(player.getMainHandStack())) {
 			return;
 		}
 		// 校验 2：挥拍频率限流（结合底板与胶皮击球冷却倍率）

@@ -26,6 +26,7 @@ import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -89,6 +90,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	private static final List<Entry<ItemGroup>> ITEM_GROUPS = new ArrayList<Entry<ItemGroup>>();
 	private static final List<Entry<ScreenHandlerType<?>>> SCREEN_HANDLERS = new ArrayList<Entry<ScreenHandlerType<?>>>();
 	private static final List<Entry<RecipeSerializer<?>>> RECIPE_SERIALIZERS = new ArrayList<Entry<RecipeSerializer<?>>>();
+	private static final List<Entry<SoundEvent>> SOUND_EVENTS = new ArrayList<Entry<SoundEvent>>();
 	private static final List<Runnable> COMMON_SETUPS = new ArrayList<Runnable>();
 
 	private static final Map<Identifier, C2SHandler> C2S_HANDLERS = new ConcurrentHashMap<Identifier, C2SHandler>();
@@ -117,6 +119,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 		registerAll(event, RegistryKeys.BLOCK_ENTITY_TYPE, BLOCK_ENTITY_TYPES);
 		registerAll(event, RegistryKeys.SCREEN_HANDLER, SCREEN_HANDLERS);
 		registerAll(event, RegistryKeys.RECIPE_SERIALIZER, RECIPE_SERIALIZERS);
+		registerAll(event, RegistryKeys.SOUND_EVENT, SOUND_EVENTS);
 		registerAll(event, RegistryKeys.ITEM_GROUP, ITEM_GROUPS);
 	}
 
@@ -318,6 +321,17 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public SoundEvent registerSoundEvent(String path, SoundEvent value) {
+		SOUND_EVENTS.add(new Entry<SoundEvent>(BallSportsMod.id(path), () -> value, v -> { }));
+		return value;
+	}
+
+	@Override
+	public void registerSoundEvent(String path, Supplier<SoundEvent> factory, Consumer<SoundEvent> setter) {
+		SOUND_EVENTS.add(new Entry<SoundEvent>(BallSportsMod.id(path), factory, setter));
+	}
+
+	@Override
 	public <T extends Entity> EntityType<T> createEntityType(EntityType.EntityFactory<T> factory,
 															 SpawnGroup group,
 															 float width, float height,
@@ -516,24 +530,47 @@ public final class ForgePlatformHelper implements PlatformHelper {
 
 	@Override
 	public void initOptionalMaidCommon() {
-		com.whale.ballsports.compat.maid.MaidPingPongCompat.registerCommon(new ForgeMaidBridge());
-		MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.HIGHEST, false,
-				net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract.class,
-				event -> {
-					if (com.whale.ballsports.compat.maid.MaidGuiGuardCompat.shouldCancelMaidInteract(
-							event.getEntity(), event.getLevel(), event.getHand(), event.getTarget())) {
-						event.setCanceled(true);
-						event.setCancellationResult(net.minecraft.util.ActionResult.FAIL);
-					}
-				});
-		MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.HIGHEST, false,
-				net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteractSpecific.class,
-				event -> {
-					if (com.whale.ballsports.compat.maid.MaidGuiGuardCompat.shouldCancelMaidInteract(
-							event.getEntity(), event.getLevel(), event.getHand(), event.getTarget())) {
-						event.setCanceled(true);
-						event.setCancellationResult(net.minecraft.util.ActionResult.FAIL);
-					}
-				});
+		// 构造阶段仅排入自身菜单类型供 RegisterEvent 注册，严禁触发任何 EntityMaid 等 TLM 类静态初始化
+		com.whale.ballsports.compat.maid.MaidPingPongCompat.registerScreenHandlers();
+		registerCommonSetup(() -> {
+			if (!ModList.get().isLoaded("touhou_little_maid")) {
+				return;
+			}
+			com.whale.ballsports.compat.maid.MaidPingPongCompat.registerBridgeAndHooks(new ForgeMaidBridge());
+			com.whale.ballsports.compat.maid.mahjong.MaidMahjongCompat.initDeferred();
+			com.whale.ballsports.compat.maid.MaidGuiGuardCompat.initDeferred();
+			ForgeMaidEventHooks.register();
+		});
+	}
+
+	/** 隔离引用 TLM 事件类的监听注册，确保 FMLCommonSetupEvent.enqueueWork 之前绝不加载或初始化相关类。 */
+	private static final class ForgeMaidEventHooks {
+		private static void register() {
+			MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.HIGHEST, false,
+					com.github.tartaricacid.touhoulittlemaid.api.event.MaidPlaySoundEvent.class,
+					event -> {
+						if (com.whale.ballsports.compat.maid.mahjong.MaidMahjongCompat.shouldMuteMaidSound(event.getMaid())) {
+							event.setCanceled(true);
+						}
+					});
+			MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.HIGHEST, false,
+					net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract.class,
+					event -> {
+						if (com.whale.ballsports.compat.maid.MaidGuiGuardCompat.shouldCancelMaidInteract(
+								event.getEntity(), event.getLevel(), event.getHand(), event.getTarget())) {
+							event.setCanceled(true);
+							event.setCancellationResult(net.minecraft.util.ActionResult.FAIL);
+						}
+					});
+			MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.HIGHEST, false,
+					net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteractSpecific.class,
+					event -> {
+						if (com.whale.ballsports.compat.maid.MaidGuiGuardCompat.shouldCancelMaidInteract(
+								event.getEntity(), event.getLevel(), event.getHand(), event.getTarget())) {
+							event.setCanceled(true);
+							event.setCancellationResult(net.minecraft.util.ActionResult.FAIL);
+						}
+					});
+		}
 	}
 }

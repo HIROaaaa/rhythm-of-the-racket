@@ -3,6 +3,8 @@ package com.whale.ballsports.core.client;
 import com.whale.ballsports.core.match.BallSportsMatchConfig;
 import com.whale.ballsports.core.match.SportType;
 import com.whale.ballsports.core.net.ModNetworking;
+import com.whale.ballsports.core.registry.ModBlocks;
+import com.whale.ballsports.mahjong.client.MahjongGlobalSettingsScreen;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -13,6 +15,7 @@ import net.minecraft.util.Formatting;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * 球类运动 Mod 主设置菜单（Ctrl+] 或 Forge 模组列表「配置」入口）：
@@ -47,18 +50,27 @@ public class BallSportsSettingsScreen extends Screen {
 	private ButtonWidget scrollDownBtn;
 	private ButtonWidget staminaHudToggleBtn;
 	private ButtonWidget pingPongTrailToggleBtn;
+	private ButtonWidget mahjongVfxToggleBtn;
+	private ButtonWidget mahjongVoiceToggleBtn;
 	private ButtonWidget disableMaidGuiToggleBtn;
 
 	private final List<SportRowButton> sportRows = new ArrayList<SportRowButton>();
 
 	private static final class SportRowButton {
-		final SportSettingsEntry entry;
+		final String entryButtonKey;
+		final String summaryKey;
+		final int accentColor;
+		final Supplier<ItemStack> iconSupplier;
 		final ButtonWidget openBtn;
 		int rowY;
 		boolean visible;
 
-		SportRowButton(SportSettingsEntry entry, ButtonWidget openBtn) {
-			this.entry = entry;
+		SportRowButton(String entryButtonKey, String summaryKey, int accentColor,
+					   Supplier<ItemStack> iconSupplier, ButtonWidget openBtn) {
+			this.entryButtonKey = entryButtonKey;
+			this.summaryKey = summaryKey;
+			this.accentColor = accentColor;
+			this.iconSupplier = iconSupplier;
 			this.openBtn = openBtn;
 		}
 	}
@@ -73,7 +85,7 @@ public class BallSportsSettingsScreen extends Screen {
 		this.sportRows.clear();
 
 		this.panelW = Math.min(316, Math.max(252, this.width - 16));
-		this.panelH = Math.min(232, Math.max(166, this.height - 12));
+		this.panelH = Math.min(256, Math.max(198, this.height - 10));
 		this.panelLeft = (this.width - this.panelW) / 2;
 		this.panelTop = Math.max(5, (this.height - this.panelH) / 2);
 
@@ -105,8 +117,26 @@ public class BallSportsSettingsScreen extends Screen {
 								}
 							})
 					.dimensions(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
-			this.sportRows.add(new SportRowButton(entry, openBtn));
+			this.sportRows.add(new SportRowButton(
+					entry.entryButtonKey, entry.summaryKey, entry.accentColor, entry.iconSupplier, openBtn));
 		}
+
+		// 在运动设置列表中与乒乓球、羽毛球并列接入「麻将 / Mahjong」全局设置入口
+		ButtonWidget mahjongOpenBtn = this.addDrawableChild(ButtonWidget.builder(
+						Text.translatable("gui.ballsports.settings.open_sport_menu"), b -> {
+							if (this.client != null) {
+								this.client.setScreen(new MahjongGlobalSettingsScreen(this));
+							}
+						})
+				.dimensions(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
+		this.sportRows.add(new SportRowButton(
+				"gui.ballsports.settings.sport_entry.mahjong",
+				"gui.ballsports.settings.sport_summary.mahjong",
+				0xFFE2C062,
+				() -> ModBlocks.MAHJONG_TABLE_ITEM != null
+						? new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM)
+						: ItemStack.EMPTY,
+				mahjongOpenBtn));
 
 		this.staminaHudToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
 			BallSportsClientSettings.toggleShowStaminaHud();
@@ -118,12 +148,22 @@ public class BallSportsSettingsScreen extends Screen {
 			refreshLabels();
 		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 28, 102, 19).build());
 
+		this.mahjongVfxToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+			BallSportsClientSettings.toggleMahjongParticleEffects();
+			refreshLabels();
+		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 50, 102, 19).build());
+
+		this.mahjongVoiceToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+			BallSportsClientSettings.toggleMahjongVoiceEnabled();
+			refreshLabels();
+		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 72, 102, 19).build());
+
 		this.disableMaidGuiToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
 			ModNetworking.sendGlobalMatchRule(
 					SportType.PINGPONG,
 					BallSportsMatchConfig.RULE_DISABLE_MAID_GUI_DURING_MATCH,
 					true, 1);
-		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 50, 102, 19).build());
+		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 94, 102, 19).build());
 
 		this.scrollUpBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("▲"), b -> {
 			this.scrollOffset = Math.max(0, this.scrollOffset - 1);
@@ -175,6 +215,10 @@ public class BallSportsSettingsScreen extends Screen {
 		this.staminaHudToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isShowStaminaHud()));
 		this.pingPongTrailToggleBtn.visible = !showSports;
 		this.pingPongTrailToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isPingPongBallTrailEnabled()));
+		this.mahjongVfxToggleBtn.visible = !showSports;
+		this.mahjongVfxToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isMahjongParticleEffectsEnabled()));
+		this.mahjongVoiceToggleBtn.visible = !showSports;
+		this.mahjongVoiceToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isMahjongVoiceEnabled()));
 		this.disableMaidGuiToggleBtn.visible = !showSports;
 		this.disableMaidGuiToggleBtn.setMessage(onOffBadge(BallSportsMatchConfig.isDisableMaidGuiDuringMatch()));
 	}
@@ -231,14 +275,16 @@ public class BallSportsSettingsScreen extends Screen {
 						&& mouseY >= row.rowY && mouseY <= row.rowY + 30;
 				int bg = hover ? 0x552B3548 : 0x331D2432;
 				context.fill(left + 16, row.rowY, left + this.panelW - 16, row.rowY + 30, bg);
-				context.fill(left + 16, row.rowY, left + 19, row.rowY + 30, row.entry.accentColor);
+				context.fill(left + 16, row.rowY, left + 19, row.rowY + 30, row.accentColor);
 				context.drawBorder(left + 16, row.rowY, this.panelW - 32, 30, 0x664A5568);
 			}
 		} else {
 			int[] rowYs = new int[] {
 					this.cardTop + 6,
 					this.cardTop + 28,
-					this.cardTop + 50
+					this.cardTop + 50,
+					this.cardTop + 72,
+					this.cardTop + 94
 			};
 			for (int i = 0; i < rowYs.length; i++) {
 				int ry = rowYs[i];
@@ -256,15 +302,15 @@ public class BallSportsSettingsScreen extends Screen {
 				if (!row.visible) {
 					continue;
 				}
-				ItemStack icon = row.entry.iconSupplier.get();
+				ItemStack icon = row.iconSupplier.get();
 				if (icon != null && !icon.isEmpty()) {
 					context.drawItem(icon, left + 24, row.rowY + 7);
 				}
 				context.drawTextWithShadow(this.textRenderer,
-						Text.translatable(row.entry.entryButtonKey).formatted(Formatting.BOLD),
+						Text.translatable(row.entryButtonKey).formatted(Formatting.BOLD),
 						left + 44, row.rowY + 5, 0xFFFFFF);
 				context.drawTextWithShadow(this.textRenderer,
-						Text.translatable(row.entry.summaryKey).formatted(Formatting.GRAY),
+						Text.translatable(row.summaryKey).formatted(Formatting.GRAY),
 						left + 44, row.rowY + 17, 0xFFFFFF);
 			}
 		} else {
@@ -276,8 +322,14 @@ public class BallSportsSettingsScreen extends Screen {
 					Text.translatable("gui.ballsports.settings.label.pingpong_ball_trail"), left + 22, ry2 + 5, 0xFFE6ECF5);
 			int ry3 = this.cardTop + 50;
 			context.drawTextWithShadow(this.textRenderer,
-					Text.translatable("gui.ballsports.settings.label.disable_maid_gui"), left + 22, ry3 + 5, 0xFFE6ECF5);
-			int noteY = this.cardTop + 76;
+					Text.translatable("gui.ballsports.settings.label.mahjong_vfx"), left + 22, ry3 + 5, 0xFFE6ECF5);
+			int ry4 = this.cardTop + 72;
+			context.drawTextWithShadow(this.textRenderer,
+					Text.translatable("gui.ballsports.settings.label.mahjong_voice"), left + 22, ry4 + 5, 0xFFE6ECF5);
+			int ry5 = this.cardTop + 94;
+			context.drawTextWithShadow(this.textRenderer,
+					Text.translatable("gui.ballsports.settings.label.disable_maid_gui"), left + 22, ry5 + 5, 0xFFE6ECF5);
+			int noteY = this.cardTop + 118;
 			List<OrderedText> note1 = this.textRenderer.wrapLines(
 					Text.translatable("gui.ballsports.settings.note.general_isolation").formatted(Formatting.GRAY),
 					this.panelW - 38);
@@ -301,12 +353,18 @@ public class BallSportsSettingsScreen extends Screen {
 			int ry = this.cardTop + 6;
 			int ry2 = this.cardTop + 28;
 			int ry3 = this.cardTop + 50;
+			int ry4 = this.cardTop + 72;
+			int ry5 = this.cardTop + 94;
 			String tipKey = null;
 			if (mouseY >= ry - 2 && mouseY <= ry + 19) {
 				tipKey = "gui.ballsports.settings.tip.stamina_hud";
 			} else if (mouseY >= ry2 - 2 && mouseY <= ry2 + 19) {
 				tipKey = "gui.ballsports.settings.tip.pingpong_ball_trail";
 			} else if (mouseY >= ry3 - 2 && mouseY <= ry3 + 19) {
+				tipKey = "gui.ballsports.settings.tip.mahjong_vfx";
+			} else if (mouseY >= ry4 - 2 && mouseY <= ry4 + 19) {
+				tipKey = "gui.ballsports.settings.tip.mahjong_voice";
+			} else if (mouseY >= ry5 - 2 && mouseY <= ry5 + 19) {
 				tipKey = "gui.ballsports.settings.tip.disable_maid_gui";
 			}
 			if (tipKey != null) {

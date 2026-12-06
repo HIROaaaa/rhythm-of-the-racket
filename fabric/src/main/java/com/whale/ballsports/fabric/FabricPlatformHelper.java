@@ -38,6 +38,7 @@ import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -112,6 +113,11 @@ public final class FabricPlatformHelper implements PlatformHelper {
 	@Override
 	public <T extends Recipe<?>> RecipeSerializer<T> registerRecipeSerializer(String path, RecipeSerializer<T> value) {
 		return Registry.register(Registries.RECIPE_SERIALIZER, BallSportsMod.id(path), value);
+	}
+
+	@Override
+	public SoundEvent registerSoundEvent(String path, SoundEvent value) {
+		return Registry.register(Registries.SOUND_EVENT, BallSportsMod.id(path), value);
 	}
 
 	@Override
@@ -234,6 +240,7 @@ public final class FabricPlatformHelper implements PlatformHelper {
 	@Override
 	public void initOptionalMaidCommon() {
 		com.whale.ballsports.compat.maid.MaidPingPongCompat.registerCommon(new FabricMaidBridge());
+		com.whale.ballsports.compat.maid.MaidGuiGuardCompat.initDeferred();
 		net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) ->
 				com.whale.ballsports.compat.maid.MaidGuiGuardCompat.shouldCancelMaidInteract(player, world, hand, entity)
 						? net.minecraft.util.ActionResult.FAIL

@@ -48,8 +48,8 @@ public final class BallSportsDiagCommand {
 				.append(" / 加载器: ").append(BallSportsServices.PLATFORM.loaderName());
 
 		if (client.player != null) {
-			boolean paddle = client.player.getMainHandStack()
-					.isOf(com.whale.ballsports.core.registry.ModItems.PINGPONG_PADDLE);
+			boolean paddle = com.whale.ballsports.core.registry.ModItems
+					.isPingPongPaddle(client.player.getMainHandStack());
 			sb.append('\n').append("主手是球拍: ").append(paddle ? "是" : "否");
 			sb.append(" / 视角: ").append(client.options.getPerspective().name());
 			sb.append(" / 进程内玩家数: ").append(client.world == null ? 0 : client.world.getPlayers().size());

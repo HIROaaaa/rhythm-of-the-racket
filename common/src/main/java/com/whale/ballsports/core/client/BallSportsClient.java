@@ -76,8 +76,22 @@ public final class BallSportsClient {
 
 		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.SHUTTLECOCK, ShuttlecockRenderer::new);
+		clientHelper.registerEntityRenderer(() -> ModEntities.MAHJONG_SEAT,
+				com.whale.ballsports.mahjong.client.MahjongSeatRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);
+		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY,
+				com.whale.ballsports.mahjong.client.MahjongTableRenderer::new);
 		clientHelper.registerHandledScreen(() -> com.whale.ballsports.core.match.ScoreboardScreenHandler.TYPE, ScoreboardScreen::new);
+		com.whale.ballsports.mahjong.network.MahjongNetwork.setClientScreenOpener(view -> {
+			MinecraftClient mc = MinecraftClient.getInstance();
+			if (!(mc.currentScreen instanceof com.whale.ballsports.mahjong.client.MahjongConfigScreen)) {
+				mc.setScreen(new com.whale.ballsports.mahjong.client.MahjongConfigScreen(view.getTablePos()));
+			}
+		});
+		com.whale.ballsports.mahjong.network.MahjongNetwork.setClientSyncListener(view -> {
+			com.whale.ballsports.mahjong.client.MahjongCrosshairController.onSyncReceived(view);
+			com.whale.ballsports.mahjong.client.MahjongVfxPlayer.onSyncReceived(view);
+		});
 
 		// 球网贴图带透明孔，必须走 cutout 渲染层，否则会画成一块实心白板
 		clientHelper.registerBlockCutout(() -> ModBlocks.PINGPONG_TABLE);
@@ -126,6 +140,9 @@ public final class BallSportsClient {
 			com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearClient();
 			com.whale.ballsports.core.match.BallSportsMatchConfig.reloadFromDisk();
 			com.whale.ballsports.sport.pingpong.physics.TableGeometry.clearClientGiantTables();
+			com.whale.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
+			com.whale.ballsports.mahjong.client.MahjongCrosshairController.reset();
+			com.whale.ballsports.mahjong.client.MahjongVfxPlayer.reset();
 			attackKeyWasDown = false;
 			useKeyWasDown = false;
 			swingCooldown = 0;
@@ -233,6 +250,8 @@ public final class BallSportsClient {
 	private static void onEndClientTick(MinecraftClient client) {
 		BallSportsClientState.tick(client);
 		PaddlePoseCache.tick();
+		com.whale.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
+		com.whale.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
 
 		if (client.player == null) {
 			attackKeyWasDown = false;

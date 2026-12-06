@@ -339,7 +339,7 @@ public final class BallSportsClientState {
 		}
 
 		ItemStack main = client.player.getMainHandStack();
-		boolean holdingPaddle = main.isOf(ModItems.PINGPONG_PADDLE);
+		boolean holdingPaddle = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(main);
 
 		// 换槽位：先把旧槽位的拍形存好，再读新槽位的（需求 2 的核心）
 		updateSlot(client.player.getInventory().selectedSlot);

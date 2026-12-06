@@ -2,6 +2,7 @@ package com.whale.ballsports.core.registry;
 
 
 import com.whale.ballsports.core.item.BallSportsGuidebookItem;
+import com.whale.ballsports.mahjong.world.MahjongParlorBuilderItem;
 import com.whale.ballsports.sport.badminton.item.BadmintonHallBuilderItem;
 import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
@@ -50,6 +51,9 @@ public final class ModItems {
 	/** 羽毛球馆建造核心：右键一键搭建 29×41×22 室内羽毛球馆与 13×25 标准球场。 */
 	public static Item BADMINTON_HALL_BUILDER;
 
+	/** 方庭牌屋建造卷轴：右键一键搭建 11×11×7 中式木构麻将牌屋（内置 3×3 自动麻将桌）。 */
+	public static Item MAHJONG_PARLOR_BUILDER;
+
 	/** 球类运动图鉴：双页精装教程手册（右键打开查阅乒乓球、羽毛球、体力机制与配方）。 */
 	public static Item PINGPONG_GUIDEBOOK;
 
@@ -68,6 +72,7 @@ public final class ModItems {
 		Registrar.item("maid_badminton_racket", () -> new MaidBadmintonRacketItem(new Item.Settings().maxCount(1)), v -> MAID_BADMINTON_RACKET = v);
 		Registrar.item("shuttlecock", () -> new ShuttlecockItem(new Item.Settings().maxCount(16)), v -> SHUTTLECOCK = v);
 		Registrar.item("badminton_hall_builder", () -> new BadmintonHallBuilderItem(new Item.Settings().maxCount(1)), v -> BADMINTON_HALL_BUILDER = v);
+		Registrar.item("mahjong_parlor_builder", () -> new MahjongParlorBuilderItem(new Item.Settings().maxCount(1)), v -> MAHJONG_PARLOR_BUILDER = v);
 		Registrar.item("pingpong_guidebook", () -> new BallSportsGuidebookItem(new Item.Settings().maxCount(1)), v -> PINGPONG_GUIDEBOOK = v);
 
 		PingPongEquipmentRegistry.register();

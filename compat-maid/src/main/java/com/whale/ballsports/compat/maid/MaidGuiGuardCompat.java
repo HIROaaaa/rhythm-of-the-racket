@@ -3,6 +3,7 @@ package com.whale.ballsports.compat.maid;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.whale.ballsports.core.match.BallSportsMatchConfig;
 import com.whale.ballsports.core.match.ScoreboardMatchRegistry;
+import com.whale.ballsports.mahjong.world.MahjongSeatEntity;
 import com.whale.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import com.whale.ballsports.sport.pingpong.physics.TableGeometry;
 import net.minecraft.entity.Entity;
@@ -23,8 +24,42 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class MaidGuiGuardCompat {
 
 	private static final Map<UUID, Long> LAST_NOTICE_MS = new ConcurrentHashMap<UUID, Long>();
+	private static final Object INIT_LOCK = new Object();
+
+	private static volatile boolean initialized = false;
+	private static volatile boolean available = false;
 
 	private MaidGuiGuardCompat() {
+	}
+
+	/**
+	 * 仅允许在 CommonSetup 阶段调用：探测 EntityMaid 可用性并打开防误触守卫。
+	 */
+	public static void initDeferred() {
+		if (initialized) {
+			return;
+		}
+		synchronized (INIT_LOCK) {
+			if (initialized) {
+				return;
+			}
+			try {
+				Class.forName("com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid");
+				available = true;
+			} catch (Throwable ignored) {
+				available = false;
+			} finally {
+				initialized = true;
+			}
+		}
+	}
+
+	public static boolean isInitialized() {
+		return initialized;
+	}
+
+	public static boolean isAvailable() {
+		return initialized && available;
 	}
 
 	/**
@@ -32,10 +67,13 @@ public final class MaidGuiGuardCompat {
 	 * 返回 true 表示应当取消此次交互（禁止打开女仆 GUI）。
 	 */
 	public static boolean shouldCancelMaidInteract(PlayerEntity player, World world, Hand hand, Entity target) {
-		if (player == null || world == null || !(target instanceof EntityMaid)) {
+		if (!initialized || !available || player == null || world == null || target == null) {
 			return false;
 		}
 		if (!BallSportsMatchConfig.isDisableMaidGuiDuringMatch()) {
+			return false;
+		}
+		if (!(target instanceof EntityMaid)) {
 			return false;
 		}
 		EntityMaid maid = (EntityMaid) target;
@@ -59,7 +97,9 @@ public final class MaidGuiGuardCompat {
 		if (maid == null || !maid.isAlive()) {
 			return false;
 		}
-		// Stage 2: also block when riding MahjongSeatEntity
+		if (maid.getVehicle() instanceof MahjongSeatEntity) {
+			return true;
+		}
 		if (ScoreboardMatchRegistry.findActiveMatchForParticipant(world, maid.getUuid()) != null) {
 			return true;
 		}

@@ -46,6 +46,7 @@ public final class BallSportsHud {
 		int centerX = client.getWindow().getScaledWidth() / 2;
 		drawScoreboardBanner(context, client, centerX);
 		drawMatchStaminaBar(context, client, centerX);
+		com.whale.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
 
 		boolean holdingPaddle = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem
 				.isPingPongPaddle(client.player.getMainHandStack());

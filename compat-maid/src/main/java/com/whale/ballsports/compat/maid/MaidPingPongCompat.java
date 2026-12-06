@@ -59,6 +59,8 @@ public final class MaidPingPongCompat {
 	public static final String MODEL_SNOW_FOX = "geckolib:winefox_blue";
 	private static final String ARENA_MAID_TAG = "PingPongArenaSpawned";
 	private static MaidLoaderBridge bridge;
+	private static volatile boolean screenHandlersRegistered;
+	private static volatile boolean bridgeAndHooksRegistered;
 
 	private MaidPingPongCompat() {
 	}
@@ -67,9 +69,27 @@ public final class MaidPingPongCompat {
 		bridge = loaderBridge;
 	}
 
-	public static void registerCommon(MaidLoaderBridge loaderBridge) {
-		bridge = loaderBridge;
+	/** 仅注册屏幕容器类型（供 Forge 在 RegisterEvent 之前调用，不触发 EntityMaid 静态初始化）。 */
+	public static void registerScreenHandlers() {
+		if (screenHandlersRegistered) {
+			return;
+		}
+		screenHandlersRegistered = true;
 		Registrar.screenHandlerType("maid_pingpong_config", MaidPingPongConfigContainer.TYPE);
+	}
+
+	public static void registerCommon(MaidLoaderBridge loaderBridge) {
+		registerScreenHandlers();
+		registerBridgeAndHooks(loaderBridge);
+	}
+
+	/** 绑定加载器桥接与全部球类女仆运行时回调（Forge 下在 FMLCommonSetupEvent.enqueueWork 内执行）。 */
+	public static void registerBridgeAndHooks(MaidLoaderBridge loaderBridge) {
+		bridge = loaderBridge;
+		if (bridgeAndHooksRegistered) {
+			return;
+		}
+		bridgeAndHooksRegistered = true;
 		PingPongBallEntity.registerReturnHandler((entity, stack) -> {
 			if (entity instanceof EntityMaid) {
 				ItemsUtil.giveItemToMaid((EntityMaid) entity, stack);
@@ -505,7 +525,7 @@ public final class MaidPingPongCompat {
 	}
 
 	public static boolean isPlayerHoldingAnyPaddle(net.minecraft.entity.player.PlayerEntity player) {
-		return player != null && (player.getMainHandStack().getItem() instanceof PingPongPaddleItem
+		return player != null && (PingPongPaddleItem.isPingPongPaddle(player.getMainHandStack())
 				|| player.getMainHandStack().getItem() instanceof BadmintonRacketItem);
 	}
 

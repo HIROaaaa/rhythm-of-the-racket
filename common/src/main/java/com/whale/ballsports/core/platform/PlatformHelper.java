@@ -20,6 +20,7 @@ import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -106,6 +107,14 @@ public interface PlatformHelper {
 	default <T extends Recipe<?>> void registerRecipeSerializer(String path, Supplier<RecipeSerializer<T>> factory,
 																Consumer<RecipeSerializer<T>> setter) {
 		setter.accept(registerRecipeSerializer(path, factory.get()));
+	}
+
+	default SoundEvent registerSoundEvent(String path, SoundEvent value) {
+		return value;
+	}
+
+	default void registerSoundEvent(String path, Supplier<SoundEvent> factory, Consumer<SoundEvent> setter) {
+		setter.accept(registerSoundEvent(path, factory.get()));
 	}
 
 	<T extends Entity> EntityType<T> createEntityType(EntityType.EntityFactory<T> factory,

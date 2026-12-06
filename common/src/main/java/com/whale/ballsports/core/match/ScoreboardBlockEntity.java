@@ -1935,7 +1935,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	private static boolean isPaddleStack(net.minecraft.item.ItemStack stack) {
 		return !stack.isEmpty() && (MaidPingPongPaddleItem.isAnyMaidPaddle(stack)
-				|| stack.getItem() instanceof PingPongPaddleItem
+				|| PingPongPaddleItem.isPingPongPaddle(stack)
 				|| BadmintonRacketItem.isAnyRacket(stack));
 	}
 

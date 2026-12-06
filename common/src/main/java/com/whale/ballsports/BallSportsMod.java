@@ -7,6 +7,7 @@ import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.core.registry.ModEntities;
 import com.whale.ballsports.core.registry.ModItemGroups;
 import com.whale.ballsports.core.registry.ModItems;
+import com.whale.ballsports.core.registry.ModSounds;
 import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import com.whale.ballsports.core.net.ModNetworking;
@@ -56,6 +57,7 @@ public final class BallSportsMod {
 		ModBlocks.register();
 		ModItemGroups.register();
 		ModEntities.register();
+		ModSounds.register();
 		ModNetworking.registerCommon();
 		com.whale.ballsports.core.match.BallSportsMatchConfig.load();
 		BallSportsServices.PLATFORM.registerCommonSetup(() -> {
@@ -109,7 +111,7 @@ public final class BallSportsMod {
 					ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls(player);
 				}
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
-				boolean holdingPingPong = player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
+				boolean holdingPingPong = PingPongPaddleItem.isPingPongPaddle(player.getMainHandStack());
 				boolean holdingBadminton = player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
 				boolean holdingMain = holdingPingPong || holdingBadminton;
 				updatePaddleSpeedModifier(player, holdingPingPong ? state.paddleSpeedLevel : 0);
