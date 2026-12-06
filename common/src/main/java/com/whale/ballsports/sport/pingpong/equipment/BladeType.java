@@ -11,37 +11,37 @@ public enum BladeType {
 	/** 蝴蝶王 VIS：经典外置芳碳 ALC，借力稳健、速度与控制均衡。被动：对方来球越快，自身越不吃转且借力反拉增速。 */
 	VISCARIA(0, "viscaria",
 			1.08, 0.00, 1.04, 0.96, 0.00, 0.000, 0.000, 1.05, 0.6, 0.98,
-			0x2299DD, "item.ballsports.blade_viscaria", "tooltip.ballsports.blade.viscaria.passive"),
+			0x5BB5D5, "item.ballsports.blade_viscaria", "tooltip.ballsports.blade.viscaria.passive"),
 
 	/** 樊振东 ALC：爆发力升级版外置 ALC，反手重炮支撑与正手暴冲俱佳。被动：高蓄力（power >= 0.70）显著拔高击球初速与上旋。 */
 	FAN_ZHENDONG_ALC(1, "fan_zhendong_alc",
 			1.12, -0.02, 1.08, 1.00, 0.00, 0.000, 0.000, 1.02, 0.3, 0.94,
-			0xDC2626, "item.ballsports.blade_fan_zhendong_alc", "tooltip.ballsports.blade.fan_zhendong_alc.passive"),
+			0x3498DB, "item.ballsports.blade_fan_zhendong_alc", "tooltip.ballsports.blade.fan_zhendong_alc.passive"),
 
 	/** 狂飙龙五：经典内置芳碳纤维，深持球大形变。被动：拉弧圈与高蓄力时激活“深持球二速”，大幅增益造转与过网弧线安全度。 */
 	HURRICANE_LONG_5(2, "hurricane_long_5",
 			1.10, 0.02, 1.16, 1.02, 0.00, 0.000, 0.000, 1.03, 1.2, 1.00,
-			0xEAB308, "item.ballsports.blade_hurricane_long_5", "tooltip.ballsports.blade.hurricane_long_5.passive"),
+			0xE2AE3B, "item.ballsports.blade_hurricane_long_5", "tooltip.ballsports.blade.hurricane_long_5.passive"),
 
 	/** 斯蒂卡 CL：七层阿尤斯纯木快攻名板。被动：平击快攻/配合颗粒胶时强化连续击球手速冷却与不转沉球穿透。 */
 	STIGA_CLIPPER(3, "stiga_clipper",
 			1.14, -0.03, 0.96, 0.92, -0.05, 0.000, 0.025, 1.03, -0.4, 0.88,
-			0xB91C1C, "item.ballsports.blade_stiga_clipper", "tooltip.ballsports.blade.stiga_clipper.passive"),
+			0x8A3229, "item.ballsports.blade_stiga_clipper", "tooltip.ballsports.blade.stiga_clipper.passive"),
 
 	/** 水谷隼 ZLC：轻量高弹超级纤维，中远台相持极稳。被动：退台远距离与低位救球时自动抬升安全过网弧线并触发弹簧加速。 */
 	MIZUTANI_JUN_ZLC(4, "mizutani_jun_zlc",
 			1.13, -0.04, 1.06, 0.98, 0.00, 0.000, 0.000, 1.06, 1.5, 0.95,
-			0x10B981, "item.ballsports.blade_mizutani_jun_zlc", "tooltip.ballsports.blade.mizutani_jun_zlc.passive"),
+			0xA9242A, "item.ballsports.blade_mizutani_jun_zlc", "tooltip.ballsports.blade.mizutani_jun_zlc.passive"),
 
 	/** 蝴蝶 超级 ZLC：顶级 SZLC 全域大甜区怪兽。被动：大幅拓宽有效甜区半径并略微降低来球吃转率，高攻全能。 */
 	SUPER_ZLC(5, "super_zlc",
 			1.16, -0.02, 1.10, 0.88, 0.00, 0.000, 0.000, 1.15, 0.8, 0.96,
-			0x6366F1, "item.ballsports.blade_super_zlc", "tooltip.ballsports.blade.super_zlc.passive"),
+			0xE5BC4E, "item.ballsports.blade_super_zlc", "tooltip.ballsports.blade.super_zlc.passive"),
 
 	/** 蝴蝶 朱世赫：现代削球大师超大防弧木板面。被动：搓削下旋或使用长胶/防弧时额外卸力吸能、加转与扩大防守覆盖半径。 */
 	JOO_SAEHYUK(6, "joo_saehyuk",
 			0.94, 0.14, 1.14, 0.82, -0.10, 0.005, 0.010, 1.16, 1.4, 1.02,
-			0x166534, "item.ballsports.blade_joo_saehyuk", "tooltip.ballsports.blade.joo_saehyuk.passive");
+			0x752C26, "item.ballsports.blade_joo_saehyuk", "tooltip.ballsports.blade.joo_saehyuk.passive");
 
 	public final int id;
 	public final String serializedName;

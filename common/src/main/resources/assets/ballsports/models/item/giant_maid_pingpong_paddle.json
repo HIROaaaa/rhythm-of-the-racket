@@ -2,13 +2,14 @@
 	"parent": "ballsports:item/pingpong_paddle_v7",
 	"textures": {
 		"particle": "ballsports:item/maid_pingpong_paddle",
-		"layer0": "ballsports:item/maid_pingpong_paddle"
+		"layer0": "ballsports:item/maid_pingpong_paddle",
+		"surface": "ballsports:item/paddle_surface"
 	},
 	"display": {
 		"gui": {
-			"rotation": [20, 35, 0],
-			"translation": [0, -2.5, 0],
-			"scale": [0.30, 0.30, 0.30]
+			"rotation": [16, 26, -38],
+			"translation": [0, -2.2, 0],
+			"scale": [0.31, 0.31, 0.31]
 		},
 		"ground": {
 			"rotation": [0, 0, 0],

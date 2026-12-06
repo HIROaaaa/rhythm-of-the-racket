@@ -41,14 +41,18 @@ import java.util.List;
 public class PingPongPaddleItem extends Item {
 
 	/** 默认经典乒乓球拍红胶皮颜色 */
-	public static final int DEFAULT_RUBBER_COLOR = 0xB22222;
+	public static final int DEFAULT_RUBBER_COLOR = 0xC82828;
 	/** 定制双面球拍正/反手红胶皮纯正红色 */
-	public static final int CUSTOM_RED_RUBBER_COLOR = 0xD62828;
+	public static final int CUSTOM_RED_RUBBER_COLOR = 0xC82828;
 	/** 潜行右键回收球的半径（格） */
 	public static final double CLEAR_RADIUS = 16.0;
 
 	public PingPongPaddleItem(Settings settings) {
 		super(settings);
+	}
+
+	public boolean hasCustomColor(ItemStack stack) {
+		return stack != null && !stack.isEmpty() && stack.contains(DataComponentTypes.DYED_COLOR);
 	}
 
 	public int getColor(ItemStack stack) {

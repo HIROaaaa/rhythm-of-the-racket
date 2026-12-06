@@ -106,22 +106,83 @@ public class PingPongEquipmentPhysicsTest {
 		assertNotEquals(-1, redTint);
 		assertNotEquals(0xFFFFFFFF, redTint);
 
-		// 平直一体拍柄尺寸与连续插接校验（CX=8, CZ=8 对称，无分段台阶且稳稳插入拍面底缘 y=4.70）
-		assertEquals(16.0F,
-				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_X0
-						+ com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_X1,
-				1.0e-5F);
-		assertEquals(16.0F,
-				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_Z0
-						+ com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_Z1,
-				1.0e-5F);
-		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_Y0 == 0.0F);
-		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_Y1 > 4.70F);
-		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_X0
-				< com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_STRIPE_X0);
-		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_STRIPE_X0
-				< com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_STRIPE_X1);
-		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_STRIPE_X1
-				< com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HANDLE_X1);
+		// 拍柄着色管线与 3D FL 放样几何体全面校验
+		assertEquals(0xFF332211, com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.packAbgr(0x112233));
+
+		float[][] slices = com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.FL_SLICES;
+		assertEquals(7, slices.length);
+		for (int i = 0; i + 1 < slices.length; i++) {
+			assertTrue(slices[i][0] < slices[i + 1][0], "FL loft slice Y must be strictly increasing");
+		}
+		assertTrue(slices[0][1] > slices[4][1], "FL butt flare width must exceed waist width");
+		assertTrue(slices[4][2] > com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HEAD_TOTAL_THICK,
+				"FL handle thickness must clearly exceed 5-layer blade head thickness (0.90px)");
+		assertTrue(Math.abs(slices[6][2] - com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.CORE_HALF * 2.0F) <= 0.06F,
+				"FL top slice must close smoothly onto wood core thickness");
+
+		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.paletteForBlade(BladeType.JOO_SAEHYUK).oversizedDefHead);
+		assertTrue(com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.paletteForBlade(BladeType.STIGA_CLIPPER).clRedPly);
+
+		java.util.Set<String> distinctSignatures = new java.util.HashSet<>();
+		for (BladeType blade : BladeType.values()) {
+			com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.HandlePalette pal =
+					com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.paletteForBlade(blade);
+			distinctSignatures.add(pal.outerColor + ":" + pal.stripeColor + ":" + pal.centerColor);
+
+			final int[] quadCount = {0};
+			final int[] rubberTintQuads = {0};
+			final int[] handleTintZeroQuads = {0};
+			final float[] minY = {Float.MAX_VALUE};
+			final float[] maxY = {-Float.MAX_VALUE};
+			final float[] minRubberY = {Float.MAX_VALUE};
+
+			com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.emitFullGeometry(pal, 1, false, false,
+					(uv, dir, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, rgb, tintIndex) -> {
+						quadCount[0]++;
+						float[] coords = {x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3};
+						for (float c : coords) {
+							assertTrue(Float.isFinite(c), "Vertex coordinate must be finite");
+						}
+						float ax = x2 - x0, ay = y2 - y0, az = z2 - z0;
+						float bx = x3 - x1, by = y3 - y1, bz = z3 - z1;
+						float cx = ay * bz - az * by;
+						float cy = az * bx - ax * bz;
+						float cz = ax * by - ay * bx;
+						float crossLenSq = cx * cx + cy * cy + cz * cz;
+						assertTrue(crossLenSq > 1.0e-8F, "Non-degenerate quad required for valid normal");
+
+						float qMinY = Math.min(Math.min(y0, y1), Math.min(y2, y3));
+						float qMaxY = Math.max(Math.max(y0, y1), Math.max(y2, y3));
+						minY[0] = Math.min(minY[0], qMinY);
+						maxY[0] = Math.max(maxY[0], qMaxY);
+
+						if (tintIndex == 0) {
+							handleTintZeroQuads[0]++;
+						}
+						if (tintIndex == 1) {
+							rubberTintQuads[0]++;
+							minRubberY[0] = Math.min(minRubberY[0], qMinY);
+						}
+					});
+
+			assertTrue(quadCount[0] > 150, "Expected rich 3D FL loft + 5-layer head quad count (>150) for " + blade);
+			assertEquals(0, handleTintZeroQuads[0], "Custom blade must use explicit ABGR vertex color without tintIndex 0: " + blade);
+			assertTrue(rubberTintQuads[0] > 0, "Red rubber face must carry tintIndex 1: " + blade);
+			assertTrue(minY[0] >= 0.17F && maxY[0] <= 15.76F, "Model bounds Y out of expected range for " + blade);
+			assertTrue(minRubberY[0] >= com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.RUBBER_CUT_Y - 1.0e-3F,
+					"Rubber quads must start flat at RUBBER_CUT_Y (6.34) leaving bare wood wings below");
+		}
+		assertEquals(7, distinctSignatures.size(), "All 7 blades must have distinct handle colorway tuples");
+
+		final int[] classicHandleTintCount = {0};
+		com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.emitFullGeometry(
+				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.paletteForBlade(BladeType.VISCARIA),
+				-1, true, true,
+				(uv, dir, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, rgb, tintIndex) -> {
+					if (tintIndex == 0) {
+						classicHandleTintCount[0]++;
+					}
+				});
+		assertTrue(classicHandleTintCount[0] > 0, "Dyed handle path must emit tintIndex 0 only for center stripe");
 	}
 }
