@@ -23,6 +23,8 @@ public final class PaddleModelPlugin implements ModelLoadingPlugin {
 	/** 物品烘焙时的 ModelIdentifier 带有 #inventory 变体（普通 Identifier("pingpong", "item/pingpong_paddle") 不会命中） */
 	private static final ModelIdentifier PADDLE_MODEL =
 			new ModelIdentifier(new Identifier("pingpong", "pingpong_paddle"), "inventory");
+	private static final ModelIdentifier CUSTOM_PADDLE_MODEL =
+			new ModelIdentifier(new Identifier("ballsports", "custom_pingpong_paddle"), "inventory");
 	private static final ModelIdentifier MAID_PADDLE_MODEL =
 			new ModelIdentifier(new Identifier("pingpong", "maid_pingpong_paddle"), "inventory");
 	private static final ModelIdentifier GIANT_MAID_PADDLE_MODEL =
@@ -141,7 +143,13 @@ public final class PaddleModelPlugin implements ModelLoadingPlugin {
 				com.whale.ballsports.BallSportsMod.LOGGER.info(
 						"[ballsports] 模型烘焙回调：收到 {}（期望 {}）", id, PADDLE_MODEL);
 			}
-			if (model == null || (!PADDLE_MODEL.equals(id) && !MAID_PADDLE_MODEL.equals(id) && !GIANT_MAID_PADDLE_MODEL.equals(id))) {
+			if (model == null) {
+				return model;
+			}
+			if (CUSTOM_PADDLE_MODEL.equals(id)) {
+				return PaddleBakedModel.forCustomPaddle(model);
+			}
+			if (!PADDLE_MODEL.equals(id) && !MAID_PADDLE_MODEL.equals(id) && !GIANT_MAID_PADDLE_MODEL.equals(id)) {
 				return model;
 			}
 			boolean giant = GIANT_MAID_PADDLE_MODEL.equals(id);

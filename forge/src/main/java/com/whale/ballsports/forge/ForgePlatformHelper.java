@@ -16,6 +16,8 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroup;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.recipe.Recipe;
+import net.minecraft.recipe.RecipeSerializer;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.screen.NamedScreenHandlerFactory;
@@ -86,6 +88,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	private static final List<Entry<BlockEntityType<?>>> BLOCK_ENTITY_TYPES = new ArrayList<Entry<BlockEntityType<?>>>();
 	private static final List<Entry<ItemGroup>> ITEM_GROUPS = new ArrayList<Entry<ItemGroup>>();
 	private static final List<Entry<ScreenHandlerType<?>>> SCREEN_HANDLERS = new ArrayList<Entry<ScreenHandlerType<?>>>();
+	private static final List<Entry<RecipeSerializer<?>>> RECIPE_SERIALIZERS = new ArrayList<Entry<RecipeSerializer<?>>>();
 	private static final List<Runnable> COMMON_SETUPS = new ArrayList<Runnable>();
 
 	private static final Map<Identifier, C2SHandler> C2S_HANDLERS = new ConcurrentHashMap<Identifier, C2SHandler>();
@@ -113,6 +116,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 		registerAll(event, RegistryKeys.ENTITY_TYPE, ENTITY_TYPES);
 		registerAll(event, RegistryKeys.BLOCK_ENTITY_TYPE, BLOCK_ENTITY_TYPES);
 		registerAll(event, RegistryKeys.SCREEN_HANDLER, SCREEN_HANDLERS);
+		registerAll(event, RegistryKeys.RECIPE_SERIALIZER, RECIPE_SERIALIZERS);
 		registerAll(event, RegistryKeys.ITEM_GROUP, ITEM_GROUPS);
 	}
 
@@ -297,6 +301,20 @@ public final class ForgePlatformHelper implements PlatformHelper {
 																	 Consumer<ScreenHandlerType<T>> setter) {
 		SCREEN_HANDLERS.add(new Entry<ScreenHandlerType<?>>(BallSportsMod.id(path), factory::get,
 				v -> setter.accept((ScreenHandlerType<T>) v)));
+	}
+
+	@Override
+	public <T extends Recipe<?>> RecipeSerializer<T> registerRecipeSerializer(String path, RecipeSerializer<T> value) {
+		RECIPE_SERIALIZERS.add(new Entry<RecipeSerializer<?>>(BallSportsMod.id(path), () -> value, v -> { }));
+		return value;
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public <T extends Recipe<?>> void registerRecipeSerializer(String path, Supplier<RecipeSerializer<T>> factory,
+																Consumer<RecipeSerializer<T>> setter) {
+		RECIPE_SERIALIZERS.add(new Entry<RecipeSerializer<?>>(BallSportsMod.id(path), factory::get,
+				v -> setter.accept((RecipeSerializer<T>) v)));
 	}
 
 	@Override
@@ -499,5 +517,23 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	@Override
 	public void initOptionalMaidCommon() {
 		com.whale.ballsports.compat.maid.MaidPingPongCompat.registerCommon(new ForgeMaidBridge());
+		MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.HIGHEST, false,
+				net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract.class,
+				event -> {
+					if (com.whale.ballsports.compat.maid.MaidGuiGuardCompat.shouldCancelMaidInteract(
+							event.getEntity(), event.getLevel(), event.getHand(), event.getTarget())) {
+						event.setCanceled(true);
+						event.setCancellationResult(net.minecraft.util.ActionResult.FAIL);
+					}
+				});
+		MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.HIGHEST, false,
+				net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteractSpecific.class,
+				event -> {
+					if (com.whale.ballsports.compat.maid.MaidGuiGuardCompat.shouldCancelMaidInteract(
+							event.getEntity(), event.getLevel(), event.getHand(), event.getTarget())) {
+						event.setCanceled(true);
+						event.setCancellationResult(net.minecraft.util.ActionResult.FAIL);
+					}
+				});
 	}
 }

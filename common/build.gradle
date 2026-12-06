@@ -4,6 +4,7 @@ architectury {
 
 loom {
 	// 保持通用模块纯净，不绑定单一加载器运行期依赖
+	accessWidenerPath = file("src/main/resources/ballsports.accesswidener")
 }
 
 dependencies {

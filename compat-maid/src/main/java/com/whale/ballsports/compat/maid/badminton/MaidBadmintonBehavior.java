@@ -142,6 +142,9 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
 		forceBrakeAndStopNav(maid, true);
 		maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+		if (BadmintonCourtGeometry.findCourtSpec(world, maid.getPos()) == null) {
+			com.whale.ballsports.compat.maid.MaidPingPongCompat.anchorMaidSafeInPlace(world, maid, maid.getBlockPos());
+		}
 		MaidPingPongCompat.reclaimInvalidMatchBallsForMaid(maid);
 		this.observedShotRevision = -1;
 		this.lastReactionShotRev = -1;

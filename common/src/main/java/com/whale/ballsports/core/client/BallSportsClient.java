@@ -33,6 +33,8 @@ public final class BallSportsClient {
 	public static KeyBinding keyHandMode;
 	/** R：激活必杀模式 */
 	public static KeyBinding keySmashMode;
+	/** B：球拍倒板（正手红面 <-> 反手黑面切换） */
+	public static KeyBinding keyTwiddlePaddle;
 	/** G：遮挡发球准备动作（侧身 + 副手挡胸隐藏发球旋转） */
 	public static KeyBinding keyHiddenServe;
 	/** Ctrl+]：打开设置菜单 */
@@ -48,6 +50,7 @@ public final class BallSportsClient {
 	private static boolean serveKeyWasDown;
 	/** 松手后的挥拍冷却，避免连点刷包（服务端还会再限流一次） */
 	private static int swingCooldown;
+	private static int twiddleCooldownTicks;
 	/** 拍形没被服务端确认的持续 tick 数，用来决定要不要重发 */
 	private static int outOfSyncTicks;
 	/** 多少 tick 没确认就重发一次拍形 */
@@ -56,6 +59,8 @@ public final class BallSportsClient {
 	private static boolean lastBadmintonServeBackhand = true;
 	private static float lastBadmintonHoldCharge = -1.0F;
 	private static int badmintonChargeSyncCooldown = 0;
+	private static float prevTrackedYaw = Float.NaN;
+	private static float recentYawSwipeDeg = 0.0F;
 
 	private static boolean initialized;
 
@@ -90,6 +95,9 @@ public final class BallSportsClient {
 						: -1,
 				() -> ModItems.PINGPONG_PADDLE);
 		clientHelper.registerItemColor(
+				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel::customItemColor,
+				() -> com.whale.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry.CUSTOM_PINGPONG_PADDLE);
+		clientHelper.registerItemColor(
 				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof BadmintonRacketItem
 						? ((BadmintonRacketItem) stack.getItem()).getColor(stack)
 						: -1,
@@ -121,7 +129,10 @@ public final class BallSportsClient {
 			attackKeyWasDown = false;
 			useKeyWasDown = false;
 			swingCooldown = 0;
+			twiddleCooldownTicks = 0;
 			outOfSyncTicks = 0;
+			prevTrackedYaw = Float.NaN;
+			recentYawSwipeDeg = 0.0F;
 		});
 	}
 
@@ -134,6 +145,8 @@ public final class BallSportsClient {
 				"key.ballsports.hand_mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "key.categories.ballsports");
 		keySmashMode = new KeyBinding(
 				"key.ballsports.smash_mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "key.categories.ballsports");
+		keyTwiddlePaddle = new KeyBinding(
+				"key.ballsports.twiddle_paddle", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_B, "key.categories.ballsports");
 		keyHiddenServe = new KeyBinding(
 				"key.ballsports.hidden_serve", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "key.categories.ballsports");
 		keyOpenSettings = new KeyBinding(
@@ -142,6 +155,7 @@ public final class BallSportsClient {
 		clientHelper.registerKeyBinding(keySwitchServeStyle);
 		clientHelper.registerKeyBinding(keyHandMode);
 		clientHelper.registerKeyBinding(keySmashMode);
+		clientHelper.registerKeyBinding(keyTwiddlePaddle);
 		clientHelper.registerKeyBinding(keyHiddenServe);
 		clientHelper.registerKeyBinding(keyOpenSettings);
 		for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
@@ -224,9 +238,20 @@ public final class BallSportsClient {
 			attackKeyWasDown = false;
 			useKeyWasDown = false;
 			serveKeyWasDown = false;
+			prevTrackedYaw = Float.NaN;
+			recentYawSwipeDeg = 0.0F;
 			BallSportsClientState.cancelBadmintonPress();
 			return;
 		}
+
+		float curYaw = client.player.getYaw();
+		if (!Float.isNaN(prevTrackedYaw) && client.currentScreen == null) {
+			float delta = net.minecraft.util.math.MathHelper.wrapDegrees(curYaw - prevTrackedYaw);
+			recentYawSwipeDeg = net.minecraft.util.math.MathHelper.clamp(recentYawSwipeDeg * 0.58F + delta, -45.0F, 45.0F);
+		} else {
+			recentYawSwipeDeg = 0.0F;
+		}
+		prevTrackedYaw = curYaw;
 
 		handleKeyBindings(client);
 		if (client.player.getMainHandStack().getItem() instanceof BadmintonRacketItem) {
@@ -246,7 +271,7 @@ public final class BallSportsClient {
 
 	/** 正反手切换 / 辅助模式切换 / 必杀与设置打开。 */
 	private static void handleKeyBindings(MinecraftClient client) {
-		boolean holdingPaddle = client.player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
+		boolean holdingPaddle = PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack());
 		boolean holdingBadminton = client.player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
 		boolean holdingShuttle = client.player.getMainHandStack().isOf(ModItems.SHUTTLECOCK)
 				|| client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK);
@@ -303,7 +328,19 @@ public final class BallSportsClient {
 			}
 		}
 
-		while (keyHiddenServe.wasPressed()) {
+		if (twiddleCooldownTicks > 0) {
+			twiddleCooldownTicks--;
+		}
+		boolean holdingCustomPaddle = client.player.getMainHandStack()
+				.getItem() instanceof com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
+		while (keyTwiddlePaddle != null && keyTwiddlePaddle.wasPressed()) {
+			if (holdingCustomPaddle && twiddleCooldownTicks <= 0) {
+				ModNetworking.sendTwiddlePaddle();
+				twiddleCooldownTicks = 6;
+			}
+		}
+
+		while (keyHiddenServe != null && keyHiddenServe.wasPressed()) {
 			if (holdingPaddle && client.currentScreen == null) {
 				ModNetworking.sendHiddenServe();
 			}
@@ -421,13 +458,14 @@ public final class BallSportsClient {
 	 * 选择规则在服务端复算一遍（{@link StrokeType#select}），客户端这份只用于 HUD 预览与发包。
 	 */
 	private static void handleSwing(MinecraftClient client) {
-		boolean holdingPaddle = client.player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
+		boolean holdingPaddle = PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack());
 		boolean noScreen = client.currentScreen == null;
 		boolean attackDown = client.options.attackKey.isPressed() && holdingPaddle && noScreen;
-		// 右键：手里拿球拍、副手没举着球时才是"搓/削"；举着球的时候右键归抛球（需求 16）
+		// 右键：手里拿球拍、副手没举着球时才是"搓/削"；潜行+右键仅在附近无可击打球时才留给清球
 		boolean holdingBallOffhand = client.player.getOffHandStack().isOf(ModItems.PINGPONG_BALL);
+		boolean allowCrouchChop = !client.player.isSneaking() || hasHittableBallNear(client);
 		boolean useDown = client.options.useKey.isPressed() && holdingPaddle && noScreen
-				&& !holdingBallOffhand && !client.player.isSneaking();
+				&& !holdingBallOffhand && allowCrouchChop;
 
 		if (swingCooldown > 0) {
 			swingCooldown--;
@@ -487,8 +525,26 @@ public final class BallSportsClient {
 		}
 		BallSportsClientState.setLastStroke(stroke);
 		BallSportsClientState.startSwing(windup);
-		ModNetworking.sendSwing(power, rightButton, strafeDir);
+		int forwardInput = (client.options.forwardKey.isPressed() ? 1 : 0)
+				- (client.options.backKey.isPressed() ? 1 : 0);
+		boolean sneaking = client.player != null && client.player.isSneaking();
+		float yawSwipe = recentYawSwipeDeg;
+		recentYawSwipeDeg = 0.0F;
+		ModNetworking.sendSwing(power, rightButton, strafeDir, forwardInput, sneaking, yawSwipe);
 		swingCooldown = 4;
+	}
+
+	private static boolean hasHittableBallNear(MinecraftClient client) {
+		if (client == null || client.world == null || client.player == null) {
+			return false;
+		}
+		net.minecraft.util.math.Box search = client.player.getBoundingBox().expand(4.2);
+		for (com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity ball : client.world.getEntitiesByClass(
+				com.whale.ballsports.sport.pingpong.entity.PingPongBallEntity.class, search,
+				b -> !b.isRemoved() && !b.isReturning() && !b.isPointEnded())) {
+			return true;
+		}
+		return false;
 	}
 
 	/** HUD 预览用：当前会打出哪一类击球（null = 没在蓄力）。 */

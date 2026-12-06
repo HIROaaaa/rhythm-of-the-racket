@@ -35,12 +35,15 @@ import java.util.Map;
  */
 public final class BallSportsMatchConfig {
 
+	public static final String RULE_DISABLE_MAID_GUI_DURING_MATCH = "disable_maid_gui_during_match";
+
 	private static final int CURRENT_CONFIG_VERSION = 4;
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static final Path CONFIG_PATH = BallSportsServices.PLATFORM.configDir().resolve("ballsports-match.json");
 
 	private static final Map<SportType, MatchRuleSettings> SPORT_DEFAULTS =
 			new EnumMap<SportType, MatchRuleSettings>(SportType.class);
+	private static boolean disableMaidGuiDuringMatch = false;
 	private static boolean loaded = false;
 
 	static {
@@ -55,6 +58,7 @@ public final class BallSportsMatchConfig {
 		for (int i = 0; i < sports.length; i++) {
 			SPORT_DEFAULTS.put(sports[i], MatchRuleSettings.createDefaultFor(sports[i]));
 		}
+		disableMaidGuiDuringMatch = false;
 	}
 
 	private static MatchRuleSettings profile(SportType sport) {
@@ -99,6 +103,10 @@ public final class BallSportsMatchConfig {
 						migrateLegacyFlatJson(root, version);
 						shouldSaveUpgrade = true;
 					}
+					if (root.has("disableMaidGuiDuringMatch")) {
+						disableMaidGuiDuringMatch = readBoolOr(root, "disableMaidGuiDuringMatch", false);
+					}
+					// Stage 2: Mahjong global rules will be loaded here
 				}
 			} catch (Exception e) {
 				BallSportsMod.LOGGER.warn("[ballsports] 读取比赛全局配置失败，使用默认值", e);
@@ -206,6 +214,7 @@ public final class BallSportsMatchConfig {
 			sportsObj.add(st.pathName, sObj);
 		}
 		root.add("sports", sportsObj);
+		root.addProperty("disableMaidGuiDuringMatch", disableMaidGuiDuringMatch);
 		try {
 			Files.createDirectories(CONFIG_PATH.getParent());
 			try (BufferedWriter writer = Files.newBufferedWriter(CONFIG_PATH, StandardCharsets.UTF_8)) {
@@ -319,6 +328,7 @@ public final class BallSportsMatchConfig {
 			buf.writeVarInt(st.id);
 			profile(st).writeToBuf(buf);
 		}
+		buf.writeBoolean(disableMaidGuiDuringMatch);
 	}
 
 	public static synchronized void readAllFromBuf(PacketByteBuf buf) {
@@ -329,6 +339,31 @@ public final class BallSportsMatchConfig {
 			s.readFromBuf(buf);
 			SPORT_DEFAULTS.put(st, s);
 		}
+		if (buf.isReadable()) {
+			disableMaidGuiDuringMatch = buf.readBoolean();
+		}
 		loaded = true;
+	}
+
+	public static synchronized boolean isDisableMaidGuiDuringMatch() {
+		ensureLoaded();
+		return disableMaidGuiDuringMatch;
+	}
+
+	public static synchronized void setDisableMaidGuiDuringMatch(boolean disabled) {
+		ensureLoaded();
+		disableMaidGuiDuringMatch = disabled;
+		save();
+	}
+
+	/** 统一处理全局扩展配置（比赛中禁开女仆 GUI 等，Stage 2 可继续接入麻将全局项）。返回 true 表示已识别并处理。 */
+	public static synchronized boolean applyGlobalExtRule(String ruleId, boolean isStep, int valueOrDir) {
+		if (RULE_DISABLE_MAID_GUI_DURING_MATCH.equals(ruleId)) {
+			ensureLoaded();
+			disableMaidGuiDuringMatch = isStep ? !disableMaidGuiDuringMatch : (valueOrDir != 0);
+			save();
+			return true;
+		}
+		return false;
 	}
 }

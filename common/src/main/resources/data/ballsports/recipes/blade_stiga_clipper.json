@@ -1,0 +1,24 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		"PPP",
+		"PRP",
+		" S "
+	],
+	"key": {
+		"P": {
+			"item": "minecraft:acacia_planks"
+		},
+		"R": {
+			"item": "minecraft:red_dye"
+		},
+		"S": {
+			"item": "minecraft:stick"
+		}
+	},
+	"result": {
+		"item": "ballsports:blade_stiga_clipper",
+		"count": 1
+	}
+}

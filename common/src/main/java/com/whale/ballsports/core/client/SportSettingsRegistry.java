@@ -53,6 +53,11 @@ public final class SportSettingsRegistry {
 							: Text.translatable("gui.ballsports.settings.speed_lvl", lvl).formatted(Formatting.AQUA);
 				},
 				BallSportsClientSettings::cyclePaddleSpeedLevel));
+		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
+				"gui.ballsports.settings.label.pingpong_ball_trail",
+				"gui.ballsports.settings.tip.pingpong_ball_trail",
+				() -> onOffBadge(BallSportsClientSettings.isPingPongBallTrailEnabled()),
+				BallSportsClientSettings::togglePingPongBallTrail));
 		controls.add(SportSettingsEntry.ControlDescriptor.subscreen(
 				"gui.ballsports.settings.label.auto_menu",
 				"gui.ballsports.settings.tip.auto_menu",

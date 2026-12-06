@@ -1,0 +1,24 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		" P ",
+		"EPE",
+		" S "
+	],
+	"key": {
+		"P": {
+			"item": "minecraft:birch_planks"
+		},
+		"E": {
+			"item": "minecraft:emerald"
+		},
+		"S": {
+			"item": "minecraft:stick"
+		}
+	},
+	"result": {
+		"item": "ballsports:blade_mizutani_jun_zlc",
+		"count": 1
+	}
+}

@@ -1,0 +1,24 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		" P ",
+		"LPL",
+		" S "
+	],
+	"key": {
+		"P": {
+			"item": "minecraft:birch_planks"
+		},
+		"L": {
+			"item": "minecraft:lapis_lazuli"
+		},
+		"S": {
+			"item": "minecraft:stick"
+		}
+	},
+	"result": {
+		"item": "ballsports:blade_viscaria",
+		"count": 1
+	}
+}

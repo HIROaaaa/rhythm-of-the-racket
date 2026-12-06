@@ -11,9 +11,13 @@ import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.sport.pingpong.block.PingPongTableBlock;
 import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
 import com.whale.ballsports.core.net.ModNetworking;
+import com.whale.ballsports.sport.pingpong.equipment.PaddleProfileResolver;
+import com.whale.ballsports.sport.pingpong.physics.PaddlePhysicsProfile;
 import com.whale.ballsports.sport.pingpong.physics.PingPongBallistics;
 import com.whale.ballsports.sport.pingpong.physics.PingPongContact;
 import com.whale.ballsports.sport.pingpong.physics.PingPongPhysics;
+import com.whale.ballsports.sport.pingpong.physics.PingPongRallyRules;
+import com.whale.ballsports.sport.pingpong.physics.PingPongSpinPhysics;
 import com.whale.ballsports.core.util.PlayerHand;
 import com.whale.ballsports.core.util.StrokeType;
 import com.whale.ballsports.sport.pingpong.physics.TableGeometry;
@@ -30,7 +34,9 @@ import net.minecraft.entity.data.TrackedDataHandlerRegistry;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleTypes;
+import org.joml.Vector3f;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
@@ -67,6 +73,18 @@ public class PingPongBallEntity extends Entity {
 	private static final TrackedData<Float> SPIN_Y =
 			DataTracker.registerData(PingPongBallEntity.class, TrackedDataHandlerRegistry.FLOAT);
 	private static final TrackedData<Float> SPIN_Z =
+			DataTracker.registerData(PingPongBallEntity.class, TrackedDataHandlerRegistry.FLOAT);
+	/** 归一化上/下旋分量 [-1.5, +1.5]：+ = 上旋前冲下扎，- = 下旋漂浮削短 */
+	private static final TrackedData<Float> TOP_SPIN =
+			DataTracker.registerData(PingPongBallEntity.class, TrackedDataHandlerRegistry.FLOAT);
+	/** 归一化侧旋分量 [-1.5, +1.5]：+ = 飞向击球者右侧弯弧，- = 飞向左侧弯弧 */
+	private static final TrackedData<Float> SIDE_SPIN =
+			DataTracker.registerData(PingPongBallEntity.class, TrackedDataHandlerRegistry.FLOAT);
+	/** 怪球横向/纵向正弦晃动振幅 [0, 0.08]（长胶/生胶怪球） */
+	private static final TrackedData<Float> WOBBLE_AMP =
+			DataTracker.registerData(PingPongBallEntity.class, TrackedDataHandlerRegistry.FLOAT);
+	/** 沉球/平击不转球中后段急坠偏置 [0, 0.14] */
+	private static final TrackedData<Float> SINK_BIAS =
 			DataTracker.registerData(PingPongBallEntity.class, TrackedDataHandlerRegistry.FLOAT);
 	/**
 	 * 是否正在「飞回」玩家（五期 M7.6 需求 30）。
@@ -254,6 +272,12 @@ public class PingPongBallEntity extends Entity {
 	private double spinX;
 	private double spinY;
 	private double spinZ;
+	/** Stage 1 独立归一化旋转与怪球状态。 */
+	private float topSpin;
+	private float sideSpin;
+	private float wobbleAmp;
+	private float sinkBias;
+	private int flightAge;
 	private int lifeTicks;
 	private int restTicks;
 	private int hitCooldown;
@@ -281,6 +305,10 @@ public class PingPongBallEntity extends Entity {
 	private int lastBounceSide;
 	/** 最近一次击球时击球者所在半台（-1 / +1，0=无球台） */
 	private int lastHitterSide;
+	/** 当前这一拍击出后已在接球方半台弹跳次数（>=1 才允许合法回击，>=2 判死球） */
+	private int receiverTableBounces;
+	/** 回合死球锁：一旦判分结束，立即锁死直至飞回，绝不允许滞后挥拍复活或取消判分 */
+	private boolean pointResolved;
 	/** 上一次台面弹跳时刻，防止同一帧多子步误判成两跳 */
 	private int lastTableBounceTick = -10;
 	/** 当前这一拍是否发球出球（发球首跳允许落己方台面，否则不算己方失误） */
@@ -418,9 +446,13 @@ public class PingPongBallEntity extends Entity {
 		ball.maidOwnedBall = maidOwned;
 		ball.servePhase = 0;
 		ball.netTouchedThisShot = false;
+		ball.receiverTableBounces = 0;
+		ball.pointResolved = false;
 		// 水平分量严格为 0：这就是「纯垂直向上抛」（与出手点前移不冲突）。
 		ball.setPhysicsVelocity(new Vec3d(0.0, verticalSpeed, 0.0));
 		ball.setSpin(Vec3d.ZERO);
+		ball.setSpinState(0.0F, 0.0F, 0.0F, 0.0F);
+		ball.flightAge = 0;
 		ball.setAwaitingServe(true);
 		ball.noSelfCollisionTicks = NO_SELF_COLLISION_TICKS;
 		if (!world.isClient && TableGeometry.findGiantTableNear(world, pos, 42.0) != null) {
@@ -466,6 +498,10 @@ public class PingPongBallEntity extends Entity {
 		this.dataTracker.startTracking(SPIN_X, 0.0F);
 		this.dataTracker.startTracking(SPIN_Y, 0.0F);
 		this.dataTracker.startTracking(SPIN_Z, 0.0F);
+		this.dataTracker.startTracking(TOP_SPIN, 0.0F);
+		this.dataTracker.startTracking(SIDE_SPIN, 0.0F);
+		this.dataTracker.startTracking(WOBBLE_AMP, 0.0F);
+		this.dataTracker.startTracking(SINK_BIAS, 0.0F);
 		this.dataTracker.startTracking(RETURNING, false);
 		this.dataTracker.startTracking(AWAITING_SERVE, false);
 		this.dataTracker.startTracking(POINT_ENDED, false);
@@ -556,6 +592,42 @@ public class PingPongBallEntity extends Entity {
 		this.pushSpin();
 	}
 
+	public float getTopSpin() {
+		return this.getWorld().isClient ? this.dataTracker.get(TOP_SPIN) : this.topSpin;
+	}
+
+	public float getSideSpin() {
+		return this.getWorld().isClient ? this.dataTracker.get(SIDE_SPIN) : this.sideSpin;
+	}
+
+	public float getWobbleAmp() {
+		return this.getWorld().isClient ? this.dataTracker.get(WOBBLE_AMP) : this.wobbleAmp;
+	}
+
+	public float getSinkBias() {
+		return this.getWorld().isClient ? this.dataTracker.get(SINK_BIAS) : this.sinkBias;
+	}
+
+	public int getFlightAge() {
+		return this.flightAge;
+	}
+
+	public boolean hasActiveSpinState() {
+		float t = this.getTopSpin();
+		float s = this.getSideSpin();
+		return Math.abs(t) > 0.22F || Math.abs(s) > 0.22F
+				|| this.getWobbleAmp() > 0.015F || this.getSinkBias() > 0.025F;
+	}
+
+	public void setSpinState(float topSpin, float sideSpin, float wobbleAmp, float sinkBias) {
+		this.topSpin = PingPongSpinPhysics.clampSpin(topSpin);
+		this.sideSpin = PingPongSpinPhysics.clampSpin(sideSpin);
+		this.wobbleAmp = PingPongSpinPhysics.clampWobble(wobbleAmp);
+		this.sinkBias = PingPongSpinPhysics.clampSinkBias(sinkBias);
+		this.spinDirty = true;
+		this.pushSpin();
+	}
+
 	/** 客户端收到 S2C 速度包时顺带覆盖一次自旋显示值。 */
 	public void applyClientSpin(Vec3d spin) {
 		this.spinX = spin.x;
@@ -572,6 +644,15 @@ public class PingPongBallEntity extends Entity {
 	public void applyAuthoritativeMotion(double x, double y, double z,
 										 double vx, double vy, double vz,
 										 Vec3d spin, boolean smashShot, int revision) {
+		this.applyAuthoritativeMotion(x, y, z, vx, vy, vz, spin, smashShot, revision,
+				this.getTopSpin(), this.getSideSpin(), this.getWobbleAmp(), this.getSinkBias(), this.flightAge);
+	}
+
+	public void applyAuthoritativeMotion(double x, double y, double z,
+										 double vx, double vy, double vz,
+										 Vec3d spin, boolean smashShot, int revision,
+										 float topSpin, float sideSpin, float wobbleAmp,
+										 float sinkBias, int flightAge) {
 		if (revision > 0 && revision < this.clientMotionRevision) {
 			return;
 		}
@@ -589,6 +670,15 @@ public class PingPongBallEntity extends Entity {
 		}
 		this.dataTracker.set(SMASH_SHOT, smashShot);
 		this.setVelocity(vx, vy, vz);
+		this.topSpin = PingPongSpinPhysics.clampSpin(topSpin);
+		this.sideSpin = PingPongSpinPhysics.clampSpin(sideSpin);
+		this.wobbleAmp = PingPongSpinPhysics.clampWobble(wobbleAmp);
+		this.sinkBias = PingPongSpinPhysics.clampSinkBias(sinkBias);
+		this.flightAge = Math.max(0, flightAge);
+		this.dataTracker.set(TOP_SPIN, this.topSpin);
+		this.dataTracker.set(SIDE_SPIN, this.sideSpin);
+		this.dataTracker.set(WOBBLE_AMP, this.wobbleAmp);
+		this.dataTracker.set(SINK_BIAS, this.sinkBias);
 		this.applyClientSpin(spin);
 	}
 
@@ -600,6 +690,10 @@ public class PingPongBallEntity extends Entity {
 		this.dataTracker.set(SPIN_X, (float) this.spinX);
 		this.dataTracker.set(SPIN_Y, (float) this.spinY);
 		this.dataTracker.set(SPIN_Z, (float) this.spinZ);
+		this.dataTracker.set(TOP_SPIN, this.topSpin);
+		this.dataTracker.set(SIDE_SPIN, this.sideSpin);
+		this.dataTracker.set(WOBBLE_AMP, this.wobbleAmp);
+		this.dataTracker.set(SINK_BIAS, this.sinkBias);
 		this.spinDirty = false;
 	}
 
@@ -654,11 +748,161 @@ public class PingPongBallEntity extends Entity {
 		return this.pointHadHiddenServe;
 	}
 
+	/** 本球当前回合是否已经彻底锁死结束（包含死球/出台锁定态）。 */
+	public boolean isResolvedDeadBall() {
+		return this.pointResolved || this.isPointEnded() || this.isReturning();
+	}
+
+	/** 获取本拍在接球方半台已弹跳次数。 */
+	public int getReceiverTableBounces() {
+		return this.receiverTableBounces;
+	}
+
+	/** 判断处于飞行态的未弹跳球是否已经飞出球台 XZ 边界之外。 */
+	public boolean isOutsideTableXZInFlight() {
+		if (this.trainingBall || this.isAwaitingServe() || this.lastHitterSide == 0 || this.receiverTableBounces > 0) {
+			return false;
+		}
+		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(this.getWorld(), this.getPos());
+		if (spec == null) {
+			return true;
+		}
+		double relU = spec.alongX ? (this.getX() - spec.center.x) : (this.getZ() - spec.center.z);
+		double relW = spec.alongX ? (this.getZ() - spec.center.z) : (this.getX() - spec.center.x);
+		return !PingPongRallyRules.isWithinTableXZ(relU, relW, spec.halfAlong, spec.halfAcross, this.hitboxHalf());
+	}
+
+	private int resolveHitterSide(LivingEntity hitter) {
+		if (hitter != null) {
+			int side = this.tableHalfSide(hitter.getPos());
+			if (side != 0) {
+				return side;
+			}
+		}
+		int ballSide = this.tableHalfSide(this.getPos());
+		if (ballSide != 0) {
+			return ballSide;
+		}
+		return this.lastHitterSide != 0 ? -this.lastHitterSide : 0;
+	}
+
+	private void settleImmediatePointFault(int winnerSide, String reason) {
+		if (this.pointResolved || this.isPointEnded() || this.isReturning()) {
+			this.pointResolved = true;
+			return;
+		}
+		this.pointResolved = true;
+		if (winnerSide != 0 && this.lastHitterSide != 0) {
+			traceJudge(reason, winnerSide);
+			ScoreboardMatchRegistry.notifyPointWon(this, winnerSide, reason);
+			ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
+			BlockPos nearTable = TableGeometry.findTable(this.getWorld(), this.getPos());
+			if (nearTable != null) {
+				ScoreboardMatchRegistry.recordFreePlayPoint(this.getWorld(), nearTable, this.getUuid());
+			}
+		}
+		this.endPoint();
+		ModNetworking.broadcastBallMotion(this);
+	}
+
+	private boolean enforcePreHitRallyLegality(LivingEntity hitter) {
+		if (this.getWorld().isClient) {
+			return false;
+		}
+		if (this.pointResolved || this.isPointEnded() || this.isReturning()) {
+			this.pointResolved = true;
+			return false;
+		}
+		if (this.trainingBall || this.isAwaitingServe() || this.lastHitterSide == 0) {
+			return true;
+		}
+		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(this.getWorld(), this.getPos());
+		double relU = spec != null
+				? (spec.alongX ? (this.getX() - spec.center.x) : (this.getZ() - spec.center.z))
+				: 999.0;
+		double relW = spec != null
+				? (spec.alongX ? (this.getZ() - spec.center.z) : (this.getX() - spec.center.x))
+				: 0.0;
+		double halfAlong = spec != null ? spec.halfAlong : TableGeometry.TABLE_HALF_ALONG;
+		double halfAcross = spec != null ? spec.halfAcross : TableGeometry.TABLE_HALF_ACROSS;
+		int hitterSide = resolveHitterSide(hitter);
+		PingPongRallyRules.HitAttemptVerdict verdict = PingPongRallyRules.judgePreHitAttempt(
+				this.isAwaitingServe(), this.pointResolved, this.isReturning(),
+				this.lastHitterSide, hitterSide, this.servePhase, this.receiverTableBounces,
+				relU, relW, halfAlong, halfAcross, this.hitboxHalf());
+		switch (verdict) {
+			case ALLOW_SERVE:
+			case ALLOW_RETURN:
+				return true;
+			case REJECT_DEAD_BALL:
+				this.pointResolved = true;
+				return false;
+			case FAULT_STRIKER_OOB:
+				settleImmediatePointFault(-this.lastHitterSide, "out_in_flight");
+				return false;
+			case FAULT_RECEIVER_VOLLEY:
+				settleImmediatePointFault(this.lastHitterSide, "volley_fault");
+				return false;
+			case FAULT_RECEIVER_DOUBLE_BOUNCE:
+				settleImmediatePointFault(this.lastHitterSide, "double_bounce");
+				return false;
+			case FAULT_STRIKER_DOUBLE_HIT:
+				settleImmediatePointFault(-this.lastHitterSide, "double_hit");
+				return false;
+			default:
+				return true;
+		}
+	}
+
+	private boolean checkInFlightOutOfBounds() {
+		if (this.trainingBall || this.pointResolved || this.isPointEnded() || this.isReturning()
+				|| this.isAwaitingServe() || this.lastHitterSide == 0 || this.receiverTableBounces > 0) {
+			return false;
+		}
+		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(this.getWorld(), this.getPos());
+		double relU;
+		double relW;
+		double velU;
+		double velW;
+		double tableTopY;
+		double halfAlong;
+		double halfAcross;
+		if (spec == null) {
+			relU = 999.0;
+			relW = 0.0;
+			velU = 1.0;
+			velW = 0.0;
+			tableTopY = PINGPONG_TABLE_TOP_Y;
+			halfAlong = TableGeometry.TABLE_HALF_ALONG;
+			halfAcross = TableGeometry.TABLE_HALF_ACROSS;
+		} else {
+			relU = spec.alongX ? (this.getX() - spec.center.x) : (this.getZ() - spec.center.z);
+			relW = spec.alongX ? (this.getZ() - spec.center.z) : (this.getX() - spec.center.x);
+			velU = spec.alongX ? this.physicsVelocity.x : this.physicsVelocity.z;
+			velW = spec.alongX ? this.physicsVelocity.z : this.physicsVelocity.x;
+			tableTopY = spec.center.y;
+			halfAlong = spec.halfAlong;
+			halfAcross = spec.halfAcross;
+		}
+		PingPongRallyRules.InFlightOutcome outcome = PingPongRallyRules.evaluateInFlightOutOfBounds(
+				this.isAwaitingServe(), this.pointResolved, this.lastHitterSide,
+				this.servePhase, this.receiverTableBounces,
+				relU, relW, this.getY(), velU, velW,
+				tableTopY, halfAlong, halfAcross, this.hitboxHalf());
+		if (outcome == PingPongRallyRules.InFlightOutcome.STRIKER_OOB_FAULT) {
+			settleImmediatePointFault(-this.lastHitterSide, "out_in_flight");
+			return true;
+		}
+		return false;
+	}
+
 	/** 立即判负结束本回合：停在原地不再弹跳，等待 1 秒后快速飞回玩家背包。 */
 	private void endPoint() {
 		if (this.isPointEnded() || this.isReturning()) {
+			this.pointResolved = true;
 			return;
 		}
+		this.pointResolved = true;
 		this.setPointEnded(true);
 		this.setSmashShot(false);
 		this.pointHadSmash = false;
@@ -667,6 +911,8 @@ public class PingPongBallEntity extends Entity {
 		this.setPhysicsVelocity(Vec3d.ZERO);
 		this.setVelocity(Vec3d.ZERO);
 		this.setSpin(Vec3d.ZERO);
+		this.setSpinState(0.0F, 0.0F, 0.0F, 0.0F);
+		this.flightAge = 0;
 	}
 
 	/**
@@ -711,6 +957,8 @@ public class PingPongBallEntity extends Entity {
 		this.setPhysicsVelocity(Vec3d.ZERO);
 		this.setVelocity(Vec3d.ZERO);
 		this.setSpin(Vec3d.ZERO);
+		this.setSpinState(0.0F, 0.0F, 0.0F, 0.0F);
+		this.flightAge = 0;
 		this.dataTracker.set(RETURNING, true);
 		this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
 				net.minecraft.sound.SoundEvents.ENTITY_ITEM_PICKUP, net.minecraft.sound.SoundCategory.PLAYERS,
@@ -1084,36 +1332,58 @@ public class PingPongBallEntity extends Entity {
 			return;
 		}
 
-		// --- 1. 自旋衰减 ---
+		// --- 1~3. 必杀阶段与常规阶段同源推进 ---
 		PingPongPhysics.PhysicsScale scale = this.currentPhysicsScale();
-		Vec3d spin = this.isSmashShot()
-				? PingPongPhysics.decaySmashSpin(this.getSpin(), scale)
-				: PingPongPhysics.decaySpin(this.getSpin(), scale);
-		this.spinX = spin.x;
-		this.spinY = spin.y;
-		this.spinZ = spin.z;
-		this.spinDirty = true;
+		if (this.isSmashShot()) {
+			PingPongBallistics.PhysicsParams smashParams = new PingPongBallistics.PhysicsParams(
+					scale.gravity(), scale.dragLinear(), scale.dragQuadratic(),
+					scale.magnusCoefficient(), scale.spinDecay(), SMASH_MAGNUS_BOOST);
+			Vec3d curSpinVec = this.getSpin();
+			double[] stepped = PingPongBallistics.advanceSmashMotion(
+					this.physicsVelocity.x, this.physicsVelocity.y, this.physicsVelocity.z,
+					curSpinVec.x, curSpinVec.y, curSpinVec.z, smashParams);
+			this.setPhysicsVelocity(new Vec3d(stepped[0], stepped[1], stepped[2]));
+			this.spinX = stepped[3];
+			this.spinY = stepped[4];
+			this.spinZ = stepped[5];
+			this.flightAge++;
+			this.topSpin *= 0.992F;
+			this.sideSpin *= 0.992F;
+			this.spinDirty = true;
+		} else {
+			Vec3d spin = PingPongPhysics.decaySpin(this.getSpin(), scale);
+			this.spinX = spin.x;
+			this.spinY = spin.y;
+			this.spinZ = spin.z;
+			this.flightAge++;
+			this.topSpin *= 0.992F;
+			this.sideSpin *= 0.992F;
+			this.spinDirty = true;
 
-		// --- 2. 加速度 = 重力 + 马格努斯（必杀超高速阶段施加更强下扎弯弧） ---
-		double magnusMul = this.isSmashShot() ? SMASH_MAGNUS_BOOST : 1.0;
-		Vec3d acceleration = new Vec3d(0.0, -scale.gravity(), 0.0)
-				.add(PingPongPhysics.magnusAcceleration(this.physicsVelocity, spin, scale).multiply(magnusMul));
-
-		// --- 3. 速度积分 + 空气阻力 ---
-		this.setPhysicsVelocity(PingPongPhysics.applyAirDrag(this.physicsVelocity.add(acceleration), scale));
+			double gravScale = scale.gravity() / PingPongSpinPhysics.BASE_GRAVITY;
+			PingPongSpinPhysics.FlightAccel spinAccel = PingPongSpinPhysics.computeFlightAcceleration(
+					this.physicsVelocity.x, this.physicsVelocity.y, this.physicsVelocity.z,
+					this.topSpin, this.sideSpin, this.wobbleAmp, this.sinkBias, this.flightAge, gravScale);
+			Vec3d acceleration = new Vec3d(spinAccel.ax, -scale.gravity() + spinAccel.ay, spinAccel.az);
+			this.setPhysicsVelocity(PingPongPhysics.applyAirDrag(this.physicsVelocity.add(acceleration), scale));
+		}
 
 		// --- 4. 分步移动 + 碰撞反弹 ---
 		this.stepMovement();
+		if (this.checkInFlightOutOfBounds()) {
+			return;
+		}
 
 		// --- 4.5 贴地耗散：地面摩擦快速吃掉自旋，滚动也有阻力 ---
-		// （不做这一步的话，球会靠自旋在地面反复被搓着乱跑，实测能横移 7 格以上）
 		if (this.isOnGround()) {
-			// 【需求 4 的关键】台面上要**留住**自旋：侧旋球落台后还要靠自旋继续侧拐，
-			// 所以台面用 0.97/tick，只有普通地面才用 0.85 快速吃掉（二期全局 0.85 是"拐一下就没了"的元凶）。
 			double spinDecay = PingPongPhysics.groundSpinDecay(this.isOnTable());
 			this.spinX *= spinDecay;
 			this.spinY *= spinDecay;
 			this.spinZ *= spinDecay;
+			this.topSpin *= (float) spinDecay;
+			this.sideSpin *= (float) spinDecay;
+			this.wobbleAmp *= 0.72F;
+			this.sinkBias *= 0.72F;
 			this.spinDirty = true;
 			Vec3d rolling = this.physicsVelocity;
 			this.setPhysicsVelocity(new Vec3d(
@@ -1232,26 +1502,40 @@ public class PingPongBallEntity extends Entity {
 		}
 
 		Vec3d spin = this.getSpin();
+		float cTop = this.getTopSpin();
+		float cSide = this.getSideSpin();
+		float cWobble = this.getWobbleAmp();
+		float cSink = this.getSinkBias();
+		this.flightAge++;
 
-		// 仅必杀球飞行阶段保留轨迹粒子（遮挡发球隐蔽期内暂不暴露视觉线索）
-		if (this.isSmashShot() && !this.isHiddenServeStealth() && this.age % 2 == 0) {
-			this.getWorld().addParticle(ParticleTypes.CRIT,
-					this.getX(), this.getY() + this.hitboxHalf(), this.getZ(),
-					0.0, 0.0, 0.0);
-		}
-
-		// 客户端全阶段预测：无论是否有自旋，都同步施加重力 + 马格努斯 + 空气阻力，保持帧率内连续丝滑运动
-		PingPongPhysics.PhysicsScale clientScale = this.currentPhysicsScale();
 		Vec3d velocity = this.getVelocity();
-		double magnusMul = this.isSmashShot() ? SMASH_MAGNUS_BOOST : 1.0;
-		Vec3d accel = new Vec3d(0.0, -clientScale.gravity(), 0.0)
-				.add(PingPongPhysics.magnusAcceleration(velocity, spin, clientScale).multiply(magnusMul));
-		Vec3d nextVel = PingPongPhysics.applyAirDrag(velocity.add(accel), clientScale);
-		this.setVelocity(nextVel);
-		if (spin.lengthSquared() > 1.0e-4) {
-			this.applyClientSpin(this.isSmashShot()
-					? PingPongPhysics.decaySmashSpin(spin, clientScale)
-					: PingPongPhysics.decaySpin(spin, clientScale));
+
+		// 客户端全阶段预测：必杀与服务端闭环求解器同源积分，普通球与 Stage 1 旋转物理一致
+		PingPongPhysics.PhysicsScale clientScale = this.currentPhysicsScale();
+		Vec3d nextVel;
+		if (this.isSmashShot()) {
+			PingPongBallistics.PhysicsParams smashParams = new PingPongBallistics.PhysicsParams(
+					clientScale.gravity(), clientScale.dragLinear(), clientScale.dragQuadratic(),
+					clientScale.magnusCoefficient(), clientScale.spinDecay(), SMASH_MAGNUS_BOOST);
+			double[] stepped = PingPongBallistics.advanceSmashMotion(
+					velocity.x, velocity.y, velocity.z,
+					spin.x, spin.y, spin.z, smashParams);
+			nextVel = new Vec3d(stepped[0], stepped[1], stepped[2]);
+			this.setVelocity(nextVel);
+			if (spin.lengthSquared() > 1.0e-4) {
+				this.applyClientSpin(new Vec3d(stepped[3], stepped[4], stepped[5]));
+			}
+		} else {
+			double clientGravScale = clientScale.gravity() / PingPongSpinPhysics.BASE_GRAVITY;
+			PingPongSpinPhysics.FlightAccel clientSpinAccel = PingPongSpinPhysics.computeFlightAcceleration(
+					velocity.x, velocity.y, velocity.z,
+					cTop, cSide, cWobble, cSink, this.flightAge, clientGravScale);
+			Vec3d accel = new Vec3d(clientSpinAccel.ax, -clientScale.gravity() + clientSpinAccel.ay, clientSpinAccel.az);
+			nextVel = PingPongPhysics.applyAirDrag(velocity.add(accel), clientScale);
+			this.setVelocity(nextVel);
+			if (spin.lengthSquared() > 1.0e-4) {
+				this.applyClientSpin(PingPongPhysics.decaySpin(spin, clientScale));
+			}
 		}
 
 		Vec3d predictedPos = curPos.add(nextVel);
@@ -1272,6 +1556,60 @@ public class PingPongBallEntity extends Entity {
 			this.hasClientTrackedPos = false;
 		}
 		this.setPosition(predictedPos.x, predictedPos.y, predictedPos.z);
+		if (com.whale.ballsports.core.client.BallSportsClientSettings.isPingPongBallTrailEnabled()
+				&& !this.isHiddenServeStealth()) {
+			this.spawnSpinFlightTrail(curPos, predictedPos, cTop, cSide, cWobble, cSink, this.isSmashShot());
+		}
+	}
+
+	/** 客户端按开关生成的分色旋转飞行拖尾：开启后按上旋/下旋/侧旋/飘沉/必杀配色渲染，遮挡发球过网前自动隐匿。 */
+	private void spawnSpinFlightTrail(Vec3d fromPos, Vec3d toPos,
+									  float topSpinVal, float sideSpinVal,
+									  float wobbleVal, float sinkVal, boolean smash) {
+		if (this.isPointEnded() || this.isReturning() || this.isAwaitingServe()) {
+			return;
+		}
+		double moveSq = fromPos.squaredDistanceTo(toPos);
+		if (moveSq < 0.0025) {
+			return;
+		}
+		Vector3f color;
+		float scale;
+		if (smash) {
+			color = new Vector3f(1.0F, 0.45F, 0.08F);
+			scale = 0.65F;
+		} else if (wobbleVal > 0.28F) {
+			color = new Vector3f(0.18F, 0.88F, 0.45F);
+			scale = 0.55F;
+		} else if (sinkVal > 0.28F) {
+			color = new Vector3f(0.55F, 0.18F, 0.88F);
+			scale = 0.55F;
+		} else if (topSpinVal > 0.25F) {
+			color = new Vector3f(1.0F, 0.36F, 0.12F);
+			scale = 0.55F;
+		} else if (topSpinVal < -0.25F) {
+			color = new Vector3f(0.22F, 0.72F, 1.0F);
+			scale = 0.55F;
+		} else if (Math.abs(sideSpinVal) > 0.25F) {
+			color = new Vector3f(0.84F, 0.32F, 1.0F);
+			scale = 0.55F;
+		} else {
+			color = new Vector3f(0.95F, 0.95F, 0.95F);
+			scale = 0.44F;
+		}
+		DustParticleEffect dust = new DustParticleEffect(color, scale);
+		int samples = (smash || moveSq > 0.40) ? 2 : 1;
+		double halfH = this.hitboxHalf();
+		for (int i = 0; i < samples; i++) {
+			double frac = (i + 0.5) / samples;
+			double px = MathHelper.lerp(frac, fromPos.x, toPos.x);
+			double py = MathHelper.lerp(frac, fromPos.y, toPos.y) + halfH;
+			double pz = MathHelper.lerp(frac, fromPos.z, toPos.z);
+			this.getWorld().addParticle(dust, px, py, pz, 0.0, 0.0, 0.0);
+			if (smash && i == 0) {
+				this.getWorld().addParticle(ParticleTypes.CRIT, px, py, pz, 0.0, 0.0, 0.0);
+			}
+		}
 	}
 
 	/**
@@ -1322,18 +1660,49 @@ public class PingPongBallEntity extends Entity {
 							}
 						}
 					}
+					float bounceInTop = this.topSpin;
+					float bounceInSide = this.sideSpin;
+					float bounceInSink = this.sinkBias;
 					PingPongPhysics.BounceResult result =
 							PingPongPhysics.bounce(preMoveVelocity, this.getSpin(), normal, surface, stepScale);
 
 					double impactSpeed = Math.abs(preMoveVelocity.dotProduct(normal));
 
-					this.setPhysicsVelocity(result.velocity());
-					this.setSpin(result.spin());
+					if (surface == PingPongPhysics.Surface.TABLE) {
+						PingPongSpinPhysics.BounceMutationResult mutated = PingPongSpinPhysics.applyTableBounceMutation(
+								result.velocity().x, result.velocity().y, result.velocity().z,
+								this.topSpin, this.sideSpin, this.wobbleAmp, this.sinkBias, this.isGiantScale());
+						this.setPhysicsVelocity(new Vec3d(mutated.vx, mutated.vy, mutated.vz));
+						this.topSpin = mutated.topSpin;
+						this.sideSpin = mutated.sideSpin;
+						this.wobbleAmp = mutated.wobbleAmp;
+						this.sinkBias = mutated.sinkBias;
+						this.flightAge = 0;
+						double[] vis = PingPongSpinPhysics.toVisualSpinVector(
+								mutated.vx, mutated.vz, mutated.topSpin, mutated.sideSpin);
+						this.setSpin(result.spin().multiply(0.4).add(new Vec3d(vis[0], vis[1], vis[2]).multiply(0.6)));
+					} else {
+						this.setPhysicsVelocity(result.velocity());
+						this.setSpin(result.spin());
+						if (surface == PingPongPhysics.Surface.NET) {
+							this.topSpin *= 0.55F;
+							this.sideSpin *= 0.55F;
+							this.wobbleAmp *= 0.50F;
+						} else {
+							this.topSpin *= 0.40F;
+							this.sideSpin *= 0.40F;
+							this.wobbleAmp *= 0.30F;
+							this.sinkBias *= 0.30F;
+						}
+						this.flightAge = 0;
+						this.spinDirty = true;
+						this.pushSpin();
+					}
 					this.bumpMotionRevision();
 
 					// 沿法线推出去一点，避免下一步还在同一个面上反复触发
 					this.setPosition(this.getPos().add(normal.multiply(1.0e-3)));
-					this.playBounceEffects(surface, normal, impactSpeed);
+					this.playBounceEffects(surface, normal, impactSpeed, bounceInTop, bounceInSide, bounceInSink);
 
 					// 胜负/出界判定：落地直接停死，同侧连弹、己方回球落己台或死网同样结束本局
 					if (this.evaluatePointEndOnBounce(surface, normal)) {
@@ -1458,19 +1827,43 @@ public class PingPongBallEntity extends Entity {
 		return st.isOf(ModBlocks.PINGPONG_TABLE) || GiantPingPongTableBlock.isGiantTablePart(st);
 	}
 
-	/** 弹跳音效 + 粒子：区分球台台面（清脆乒乓弹台声）、球网、台侧与地面。 */
-	private void playBounceEffects(PingPongPhysics.Surface surface, Vec3d normal, double impactSpeed) {
+	/** 弹跳音效 + 粒子：区分球台台面（清脆乒乓弹台声 + 上/下/侧/怪球音色差异）、球网、台侧与地面。 */
+	private void playBounceEffects(PingPongPhysics.Surface surface, Vec3d normal, double impactSpeed,
+								   float inTopSpin, float inSideSpin, float inSinkBias) {
 		if (impactSpeed < 0.015) {
 			return;
 		}
 		if (surface == PingPongPhysics.Surface.TABLE) {
 			float volume = (float) MathHelper.clamp(0.48 + impactSpeed * 1.4, 0.40, 1.0);
-			float pitch = (float) MathHelper.clamp(1.72 + impactSpeed * 0.35, 1.55, 2.0);
-			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
-					SoundEvents.BLOCK_BAMBOO_HIT, SoundCategory.BLOCKS, volume, pitch);
-			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
-					SoundEvents.BLOCK_NOTE_BLOCK_XYLOPHONE.value(), SoundCategory.BLOCKS,
-					volume * 0.65F, (float) MathHelper.clamp(1.85 + impactSpeed * 0.2, 1.70, 2.0));
+			if (inTopSpin < -0.35F || inSinkBias >= 0.045F) {
+				// 强烈下旋 / 沉球滞涩闷响
+				float dullPitch = (float) MathHelper.clamp(1.18 + impactSpeed * 0.22, 1.08, 1.38);
+				this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+						SoundEvents.BLOCK_BAMBOO_HIT, SoundCategory.BLOCKS, volume * 0.82F, dullPitch);
+				this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+						SoundEvents.BLOCK_WOOL_HIT, SoundCategory.BLOCKS, volume * 0.50F, 1.12F);
+			} else if (inTopSpin > 0.40F) {
+				// 强上旋前冲爆响
+				float crispPitch = (float) MathHelper.clamp(1.88 + impactSpeed * 0.30, 1.80, 2.0);
+				this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+						SoundEvents.BLOCK_BAMBOO_HIT, SoundCategory.BLOCKS, volume, crispPitch);
+				this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+						SoundEvents.BLOCK_NOTE_BLOCK_XYLOPHONE.value(), SoundCategory.BLOCKS,
+						volume * 0.72F, 1.98F);
+			} else if (Math.abs(inSideSpin) >= 0.38F) {
+				// 侧旋擦响
+				this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+						SoundEvents.BLOCK_BAMBOO_WOOD_HIT, SoundCategory.BLOCKS, volume * 0.90F, 1.82F);
+				this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+						SoundEvents.BLOCK_BAMBOO_HIT, SoundCategory.BLOCKS, volume * 0.85F, 1.68F);
+			} else {
+				float pitch = (float) MathHelper.clamp(1.72 + impactSpeed * 0.35, 1.55, 2.0);
+				this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+						SoundEvents.BLOCK_BAMBOO_HIT, SoundCategory.BLOCKS, volume, pitch);
+				this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
+						SoundEvents.BLOCK_NOTE_BLOCK_XYLOPHONE.value(), SoundCategory.BLOCKS,
+						volume * 0.65F, (float) MathHelper.clamp(1.85 + impactSpeed * 0.2, 1.70, 2.0));
+			}
 		} else if (surface == PingPongPhysics.Surface.NET) {
 			float volume = (float) MathHelper.clamp(0.32 + impactSpeed, 0.25, 0.85);
 			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
@@ -1518,6 +1911,9 @@ public class PingPongBallEntity extends Entity {
 			} else if (ended) {
 				traceJudge("out(未判：lastHitterSide=0)", 0);
 			}
+			if (ended) {
+				this.pointResolved = true;
+			}
 			return ended;
 		}
 		if (surface == PingPongPhysics.Surface.NET) {
@@ -1525,6 +1921,7 @@ public class PingPongBallEntity extends Entity {
 			// 2. 只有正面撞网且彻底失速才算下网死球；擦网上沿带速飞过时允许继续落向对方半台
 			double netStopSpeed = this.isGiantScale() ? 0.16 : 0.09;
 			if (normal.y <= 0.5 && this.physicsVelocity.length() < netStopSpeed) {
+				this.pointResolved = true;
 				if (this.lastHitterSide != 0) {
 					traceJudge("net", -this.lastHitterSide);
 					com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyPointWon(this, -this.lastHitterSide, "net");
@@ -1548,6 +1945,7 @@ public class PingPongBallEntity extends Entity {
 						if (this.lastHitterSide != 0 && com.whale.ballsports.core.match.ScoreboardMatchRegistry.isDoublesMatchEnforced(this)) {
 							double wRight = serverRightOffset(this.getPos(), this.lastHitterSide);
 							if (wRight < -0.10) {
+								this.pointResolved = true;
 								traceJudge("doubles_serve_court", -this.lastHitterSide);
 								com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyPointWon(this, -this.lastHitterSide, "doubles_serve_court");
 								com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
@@ -1557,11 +1955,13 @@ public class PingPongBallEntity extends Entity {
 						// 发球第一跳合法落在本方半台
 						this.servePhase = 2;
 						this.lastBounceSide = side;
+						this.receiverTableBounces = 0;
 						this.hitByServe = false;
 						return false;
 					}
 					// 记分赛严格判罚：发球未落本台直接飞过网判失误
 					if (com.whale.ballsports.core.match.ScoreboardMatchRegistry.isMatchServeEnforced(this)) {
+						this.pointResolved = true;
 						traceJudge("serve_fault(未先落本台)", -this.lastHitterSide);
 						com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyPointWon(this, -this.lastHitterSide, "serve_fault");
 						com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
@@ -1569,11 +1969,13 @@ public class PingPongBallEntity extends Entity {
 					}
 					this.servePhase = 0;
 					this.lastBounceSide = side;
+					this.receiverTableBounces = 1;
 					this.hitByServe = false;
 					return false;
 				}
 				if (this.servePhase == 2) {
 					if (side == this.lastBounceSide) {
+						this.pointResolved = true;
 						traceJudge("serve_fault(两跳同侧)", -this.lastHitterSide);
 						com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyPointWon(this, -this.lastHitterSide, "serve_fault");
 						com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
@@ -1582,6 +1984,7 @@ public class PingPongBallEntity extends Entity {
 					if (this.lastHitterSide != 0 && com.whale.ballsports.core.match.ScoreboardMatchRegistry.isDoublesMatchEnforced(this)) {
 						double wRight = serverRightOffset(this.getPos(), this.lastHitterSide);
 						if (wRight > 0.10) {
+							this.pointResolved = true;
 							com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyPointWon(this, -this.lastHitterSide, "doubles_serve_court");
 							com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
 							return true;
@@ -1589,15 +1992,19 @@ public class PingPongBallEntity extends Entity {
 					}
 					if (this.netTouchedThisShot && com.whale.ballsports.core.match.ScoreboardMatchRegistry.isMatchServeEnforced(this)) {
 						// 官方规则：发球擦网并落入对方半台 → Let 重发
+						this.pointResolved = true;
 						com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyServeLet(this);
 						return true;
 					}
 					this.servePhase = 0;
 					this.lastBounceSide = side;
+					this.receiverTableBounces = 1;
 					return false;
 				}
 				// 3. 乒乓球连续在球台同一侧弹跳两下（未过网或对方漏接）
 				if (this.lastBounceSide != 0 && side == this.lastBounceSide) {
+					this.receiverTableBounces = Math.max(2, this.receiverTableBounces + 1);
+					this.pointResolved = true;
 					traceJudge("double_bounce", -side);
 					com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyPointWon(this, -side, "double_bounce");
 					com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
@@ -1610,6 +2017,7 @@ public class PingPongBallEntity extends Entity {
 				// 4. 非发球回击：第一跳直接落回击球者自己的半台（未过网失误）
 				if (!this.hitByServe && this.lastBounceSide == 0
 						&& this.lastHitterSide != 0 && side == this.lastHitterSide) {
+					this.pointResolved = true;
 					traceJudge("own_side", -this.lastHitterSide);
 					com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyPointWon(this, -this.lastHitterSide, "own_side");
 					com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
@@ -1620,6 +2028,7 @@ public class PingPongBallEntity extends Entity {
 					return true;
 				}
 				this.lastBounceSide = side;
+				this.receiverTableBounces = (this.lastHitterSide == 0 || side != this.lastHitterSide) ? 1 : 0;
 				this.hitByServe = false;
 			}
 		}
@@ -1896,11 +2305,48 @@ public class PingPongBallEntity extends Entity {
 	}
 
 	/**
+	 * 解析击球者手中球拍的纯 Java 物理参数档位（接入底板 + 激活面胶皮 + 情境被动）。
+	 */
+	protected PaddlePhysicsProfile resolvePaddleProfile(LivingEntity player) {
+		return PaddleProfileResolver.resolveForEntity(player, 0.55, false, false, false, false, false,
+				this.physicsVelocity.length());
+	}
+
+	protected PaddlePhysicsProfile resolvePaddleProfile(LivingEntity player, double hitPower,
+														StrokeType stroke, TableGeometry.SpatialContext spatial,
+														double incomingSpeed) {
+		boolean farTable = spatial != null && spatial.hasTable && spatial.tableCenter != null && player != null
+				&& TableGeometry.distanceOutsideTable(spatial.tableCenter, spatial.tableAlongX, player.getPos()) > 1.8;
+		return PaddleProfileResolver.resolveForEntity(
+				player, hitPower,
+				stroke != null && stroke.isLoop(),
+				stroke != null && stroke.isDrive(),
+				stroke != null && stroke.isPush(),
+				stroke != null && stroke.isChop(),
+				farTable,
+				incomingSpeed);
+	}
+
+	/**
 	 * 被球拍击中（完整版：含自动模式上台倾角/速度自适应与必杀/固定发球模式求解）。
 	 */
 	public boolean hitByPaddle(LivingEntity player, double tilt, double sideTilt, double power,
 							   PlayerHand hand, StrokeType strokeType, TableGeometry.SpatialContext ctx,
 							   double speedMultiplier, boolean serveMode, boolean smashMode, boolean autoTiltAssist) {
+		return hitByPaddle(player, tilt, sideTilt, power, hand, strokeType, ctx,
+				speedMultiplier, serveMode, smashMode, autoTiltAssist, 0, false, 0.0);
+	}
+
+	/**
+	 * 被球拍击中（完整版 + Stage 1 直觉造转输入：前推 W / 潜行 Shift / 横扫视角 yawDelta）。
+	 */
+	public boolean hitByPaddle(LivingEntity player, double tilt, double sideTilt, double power,
+							   PlayerHand hand, StrokeType strokeType, TableGeometry.SpatialContext ctx,
+							   double speedMultiplier, boolean serveMode, boolean smashMode, boolean autoTiltAssist,
+							   int forwardInput, boolean sneaking, double yawDeltaDeg) {
+		if (!this.enforcePreHitRallyLegality(player)) {
+			return false;
+		}
 		if (this.hitCooldown > 0) {
 			return false;
 		}
@@ -1909,12 +2355,17 @@ public class PingPongBallEntity extends Entity {
 		double s = MathHelper.clamp(sideTilt, -1.0, 1.0);
 		double hitPower = MathHelper.clamp(power, 0.0, 1.0);
 
+		double preHitSpeed = this.physicsVelocity.length();
+		float preHitTop = this.topSpin;
+		float preHitSide = this.sideSpin;
+
 		TableGeometry.SpatialContext spatial = ctx != null ? ctx : TableGeometry.captureContext(this.getWorld(), player, this);
 		Vec3d forward = TableGeometry.hitDirection(spatial);
 
 		StrokeType stroke = strokeType == null ? StrokeType.DRIVE_FOREHAND : strokeType;
 		stroke = stroke.flipHandIf(hand == PlayerHand.BACKHAND);
 		StrokeType.Basis basis = StrokeType.Basis.of(forward);
+		PaddlePhysicsProfile profile = resolvePaddleProfile(player, hitPower, stroke, spatial, preHitSpeed);
 
 		double tiltOffset = -t * PLAYER_TILT_MAX_DEGREES + player.getPitch() * AIM_PITCH_WEIGHT;
 		Vec3d normal = stroke.worldNormal(basis, tiltOffset);
@@ -1933,34 +2384,47 @@ public class PingPongBallEntity extends Entity {
 				hitScale.ballRadius(), PingPongPhysics.MASS, hitScale.inertia(),
 				normal, swing, stroke.swingSpeed, hitPower, stroke.surface);
 
-		double normalSpeedScale = spatial.isServe
-				? 1.0
-				: ScoreboardMatchRegistry.getPingPongNormalSpeedMultiplier(
-						this.getWorld(), spatial.hasTable ? spatial.tableCenter : this.getPos(),
-						player != null ? player.getUuid() : null);
+		// Stage 1: 直觉造转 + 对手接球吃转与速度吸能公式
+		PingPongSpinPhysics.ActiveSpinInput activeSpin = PingPongSpinPhysics.computeIntuitiveActiveSpin(
+				stroke.isLoop(), stroke.isDrive(), stroke.isPush(), stroke.isChop(),
+				t, s, hitPower, forwardInput, sneaking, 0, yawDeltaDeg, smashMode && !spatial.isServe);
+		boolean matchingCounter = (preHitTop > 0.30F && (stroke.isLoop() || stroke.isDrive()))
+				|| (preHitTop < -0.30F && (stroke.isPush() || stroke.isChop()));
+		double counterMitigation = (autoTiltAssist && !spatial.isServe)
+				? 0.45
+				: (matchingCounter ? 0.30 : 0.0);
+		PingPongSpinPhysics.ReceiveContactResult receive = PingPongSpinPhysics.resolveReceiveContact(
+				preHitSpeed, preHitTop, preHitSide,
+				activeSpin.topSpin, activeSpin.sideSpin, hitPower,
+				stroke.isDrive() || (smashMode && !spatial.isServe),
+				profile, counterMitigation);
+
+		double normalSpeedScale = ScoreboardMatchRegistry.getPingPongNormalSpeedMultiplier(
+				this.getWorld(), spatial.hasTable ? spatial.tableCenter : this.getPos(),
+				player != null ? player.getUuid() : null);
 		double ultimateSpeedScale = ScoreboardMatchRegistry.getPingPongUltimateSpeedMultiplier(
 				this.getWorld(), spatial.hasTable ? spatial.tableCenter : this.getPos(),
 				player != null ? player.getUuid() : null);
 
-		double maxSpeed = TableGeometry.effectiveMaxHitSpeed(spatial) * normalSpeedScale;
+		double maxSpeed = TableGeometry.effectiveMaxHitSpeed(spatial) * Math.max(1.0, profile.speedMul()) * normalSpeedScale;
 		double distScale = TableGeometry.farDistanceSpeedScale(spatial);
 		double minOutSpeed = stroke.isPush()
 				? (spatial.isServe ? 0.17 + 0.14 * hitPower : 0.20 + 0.16 * hitPower)
-				: Math.min(TableGeometry.effectiveMaxHitSpeed(spatial), 0.36 + 0.14 * hitPower);
+				: Math.min(TableGeometry.effectiveMaxHitSpeed(spatial) * Math.max(1.0, profile.speedMul()), 0.36 + 0.14 * hitPower);
 		if (isGiantTable) {
 			minOutSpeed = Math.min(maxSpeed, minOutSpeed * 2.5);
 		}
 		minOutSpeed *= normalSpeedScale;
 		double diffScale = MathHelper.clamp(speedMultiplier, 0.55, 1.45) * distScale;
 		double tiltSpeedScale = MathHelper.clamp(1.0 + t * TILT_SPEED_COUPLING, 0.78, 1.25);
-		double rawOutSpeed = contactResult.velocity().length() * tiltSpeedScale * diffScale * normalSpeedScale;
+		double rawOutSpeed = contactResult.velocity().length() * tiltSpeedScale * diffScale * receive.speedScale * normalSpeedScale;
 		double finalOutSpeed = MathHelper.clamp(rawOutSpeed,
-				minOutSpeed * (isGiantTable ? 1.0 : Math.min(1.0, diffScale)), maxSpeed);
+				minOutSpeed * (isGiantTable ? 1.0 : Math.min(1.0, diffScale * Math.min(1.0, receive.speedScale))), maxSpeed);
 		if (smashMode && !spatial.isServe) {
-			// 必杀模式超高速暴扣：受「必杀模式球速 (%)」独立倍率驱动
-			double smashMin = (isGiantTable ? 2.45 : 1.38) * ultimateSpeedScale;
-			double smashMax = Math.max(isGiantTable ? 2.75 : 1.55, TableGeometry.effectiveMaxHitSpeed(spatial)) * ultimateSpeedScale;
-			finalOutSpeed = MathHelper.clamp(1.45 * distScale * ultimateSpeedScale, smashMin, smashMax);
+			double smashMin = (isGiantTable ? 2.45 : 1.38) * Math.min(1.0, profile.speedMul()) * ultimateSpeedScale;
+			double smashMax = Math.max(isGiantTable ? 2.75 : 1.55, TableGeometry.effectiveMaxHitSpeed(spatial))
+					* Math.max(1.0, profile.speedMul()) * ultimateSpeedScale;
+			finalOutSpeed = MathHelper.clamp(1.45 * distScale * profile.speedMul() * ultimateSpeedScale, smashMin, smashMax);
 			maxSpeed = smashMax;
 		}
 		double stamSpeedScale = effectiveStaminaSpeedScale(player, smashMode && !spatial.isServe, spatial.isServe);
@@ -1979,35 +2443,27 @@ public class PingPongBallEntity extends Entity {
 					contactResult.slipSpeed(), contactResult.slipping(), contactResult.normalImpulse());
 		}
 
-		Vec3d adjustedSpin = adjustStrokeSpin(stroke, contactResult.spin(), basis, t, hitPower);
-		if (smashMode && !spatial.isServe) {
-			Vec3d flatFwd = new Vec3d(basis.forward().x, 0.0, basis.forward().z).normalize();
-			Vec3d topspinAxis = new Vec3d(0.0, 1.0, 0.0).crossProduct(flatFwd).normalize();
-			double curTop = adjustedSpin.dotProduct(topspinAxis);
-			double targetTop = 4.9 + 0.3 * Math.max(0.0, t);
-			if (curTop < targetTop) {
-				adjustedSpin = PingPongPhysics.clampSpin(adjustedSpin.add(topspinAxis.multiply(targetTop - curTop)));
-			}
+		float outTop = receive.outTopSpin;
+		float outSide = receive.outSideSpin;
+		float outWobble = receive.outWobbleAmp;
+		float outSink = receive.outSinkBias;
+		if (spatial.isServe && spatial.hasTable && serveMode && !stroke.isPush() && !stroke.isChop() && outTop > 0.35F) {
+			// 发球高上旋适度封顶防一跳飞出台，保留发球侧下/平快手感
+			outTop = 0.35F;
 		}
-		if (spatial.isServe && spatial.hasTable && serveMode && !stroke.isPush() && !stroke.isChop()) {
-			// #7 攻球/拉球发球限制过强上旋以免一跳后直冲飞出台，保留平快/侧拐发球手感
-			Vec3d flatFwd = new Vec3d(basis.forward().x, 0.0, basis.forward().z).normalize();
-			Vec3d topspinAxis = new Vec3d(0.0, 1.0, 0.0).crossProduct(flatFwd).normalize();
-			double curTop = adjustedSpin.dotProduct(topspinAxis);
-			if (curTop > 0.90) {
-				adjustedSpin = PingPongPhysics.clampSpin(adjustedSpin.add(topspinAxis.multiply(-(curTop - 0.90))));
-			}
-		}
-		if (!adjustedSpin.equals(contactResult.spin())) {
-			contactResult = new PingPongContact.Result(
-					contactResult.velocity(), adjustedSpin,
-					contactResult.slipSpeed(), contactResult.slipping(), contactResult.normalImpulse());
-		}
+		double[] visualSpinArr = PingPongSpinPhysics.toVisualSpinVector(forward.x, forward.z, outTop, outSide);
+		Vec3d syncedVisualSpin = PingPongPhysics.clampSpin(new Vec3d(visualSpinArr[0], visualSpinArr[1], visualSpinArr[2]));
+		contactResult = new PingPongContact.Result(
+				contactResult.velocity(), syncedVisualSpin,
+				contactResult.slipSpeed(), contactResult.slipping(), contactResult.normalImpulse());
 
 		// --- 2. 弧线随前倾角变化 + 发球模式两跳求解 / 可行性兜底夹紧 ---
 		double topspinForClamp = calculateTopspin(contactResult.spin(), basis.forward());
 		double outgoingSpeed = contactResult.velocity().length();
-		double elevationRad = Math.toRadians(launchElevationDegrees(stroke, t, hitPower));
+		double eatElevOffset = !spatial.isServe
+				? receive.spinElevationBiasRad * (autoTiltAssist ? 0.30 : 0.85)
+				: 0.0;
+		double elevationRad = Math.toRadians(launchElevationDegrees(stroke, t, hitPower) + profile.arcBonus()) + eatElevOffset;
 		double tableTopY = spatial.hasTable ? spatial.tableCenter.y : PINGPONG_TABLE_TOP_Y;
 		// 碰撞箱与球网高度判定以真实球底 getY 为基准（允许低于台面的低球真实向上拉起）
 		double contactY = Math.max(tableTopY - 0.65, this.getY());
@@ -2024,44 +2480,77 @@ public class PingPongBallEntity extends Entity {
 				&& (serveMode || stroke.isPush() || stroke.isChop()
 				|| com.whale.ballsports.core.match.ScoreboardMatchRegistry.isMatchServeEnforced(this));
 		boolean smashSolved3D = false;
+		boolean serveSolved2Bounce = false;
 		if (useServeAssist) {
-			// #5 固定发球模式：按球台长轴固定方向（双打时直接对角瞄向对方右半区，确保斜线过网落台）
+			// 同源两跳闭环辅助发球（普通拍 & 5胶7板定制拍、普通 & 遮挡发球全统一）：先算装备/球速倍率与旋转，再反解不过网绝不撞网的一跳+二跳速度
 			boolean pushOrChop = stroke.isPush() || stroke.isChop();
 			boolean doublesServe = com.whale.ballsports.core.match.ScoreboardMatchRegistry.isDoublesMatchEnforced(this);
 			Vec3d fixedAxis = TableGeometry.longAxisFor(spatial.tableAlongX, spatial.toward);
-			Vec3d fixedServeHoriz;
+			Vec3d oppRight = fixedAxis.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
+			double targetOppU = isGiantTable
+					? (spatial.tableSpec.halfAlong * (pushOrChop ? 0.45 : 0.62))
+					: (pushOrChop ? (hitPower < 0.45 ? 0.72 : 1.32) : (hitPower < 0.45 ? 1.25 : 1.75));
+			double maxOppW = Math.max(0.10, (spatial.tableSpec != null ? spatial.tableSpec.halfAcross : TableGeometry.TABLE_HALF_ACROSS)
+					- (isGiantTable ? 0.65 : PingPongBallistics.DEFAULT_INTERIOR_SIDE_MARGIN));
+			double rawTargetW;
 			if (doublesServe) {
-				Vec3d oppRight = fixedAxis.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
-				double desiredOppU = pushOrChop ? (hitPower < 0.45 ? 0.68 : 1.38) : (hitPower < 0.45 ? 1.35 : 1.85);
-				Vec3d diagTarget = spatial.tableCenter.add(fixedAxis.multiply(desiredOppU)).add(oppRight.multiply(-0.75));
-				Vec3d diagFlat = new Vec3d(diagTarget.x - this.getX(), 0.0, diagTarget.z - this.getZ());
-				fixedServeHoriz = diagFlat.lengthSquared() > 1.0e-6 ? diagFlat.normalize() : deflectHorizontal(fixedAxis, -0.85);
+				rawTargetW = -(isGiantTable ? Math.min(maxOppW * 0.55, 3.8) : 0.72);
 			} else {
-				fixedServeHoriz = deflectHorizontal(fixedAxis, s * 0.65);
+				double projW = 0.0;
+				Vec3d lookHoriz = new Vec3d(spatial.playerLook.x, 0.0, spatial.playerLook.z);
+				if (lookHoriz.lengthSquared() > 1.0e-6) {
+					lookHoriz = lookHoriz.normalize();
+					double forwardDot = Math.max(0.35, lookHoriz.dotProduct(fixedAxis));
+					double rayU = targetOppU - player.getPos().subtract(spatial.tableCenter).dotProduct(fixedAxis);
+					if (rayU > 0.35) {
+						double rawProjW = player.getPos().subtract(spatial.tableCenter).dotProduct(oppRight)
+								+ lookHoriz.dotProduct(oppRight) * (rayU / forwardDot);
+						projW = MathHelper.clamp(rawProjW * 0.70, -maxOppW * 0.80, maxOppW * 0.80);
+					}
+				}
+				rawTargetW = MathHelper.clamp(projW + s * (isGiantTable ? 2.2 : 0.72), -maxOppW, maxOppW);
 			}
-			double fixedOriginY = Math.max(this.getY(), tableTopY + 0.38);
-			if (fixedOriginY > this.getY()) {
-				this.setPosition(this.getX(), fixedOriginY, this.getZ());
+			double safeOriginY = PingPongBallistics.clampServeSafeOriginY(this.getY(), tableTopY, isGiantTable);
+			if (this.getY() < safeOriginY) {
+				this.setPosition(this.getX(), safeOriginY, this.getZ());
 			}
-			Vec3d preOrigin = new Vec3d(this.getX(), fixedOriginY, this.getZ());
-			double[] solvedServe = solvePlayerServeTwoBounce(
-					preOrigin, spatial, fixedServeHoriz, contactResult.spin(), hitPower, pushOrChop, doublesServe);
-			outgoingSpeed = solvedServe[0];
-			double serveElev = solvedServe[1];
-			Vec3d launched = new Vec3d(
-					fixedServeHoriz.x * Math.cos(serveElev),
-					Math.sin(serveElev),
-					fixedServeHoriz.z * Math.cos(serveElev)).normalize();
+			double desiredServeSpeed = (pushOrChop ? (0.35 + 0.06 * hitPower) : (0.39 + 0.08 * hitPower))
+					* (isGiantTable ? 3.10 : 1.0)
+					* MathHelper.clamp(profile.speedMul(), 0.84, 1.15)
+					* normalSpeedScale * stamSpeedScale;
+			double serveHalfAlong = spatial.tableSpec != null ? spatial.tableSpec.halfAlong : TableGeometry.TABLE_HALF_ALONG;
+			double serveHalfAcross = spatial.tableSpec != null ? spatial.tableSpec.halfAcross : TableGeometry.TABLE_HALF_ACROSS;
+			PingPongBallistics.ServeSolveResult serveRes = PingPongPhysics.solveClosedLoopServe(
+					this.getPos(), spatial.tableCenter, serveHalfAlong, serveHalfAcross, netHeight,
+					hitScale, isGiantTable, fixedAxis, oppRight,
+					targetOppU, rawTargetW,
+					outTop, outSide, outWobble, outSink,
+					desiredServeSpeed, doublesServe, PADDLE_HIT_NUDGE, PADDLE_HIT_LIFT);
+			Vec3d launchedVel = new Vec3d(serveRes.vx, serveRes.vy, serveRes.vz);
+			Vec3d launchedSpin = new Vec3d(serveRes.spinX, serveRes.spinY, serveRes.spinZ);
+			outTop = serveRes.topSpin;
+			outSide = serveRes.sideSpin;
+			outWobble = serveRes.wobbleAmp;
+			outSink = serveRes.sinkBias;
 			contactResult = new PingPongContact.Result(
-					launched.multiply(outgoingSpeed), contactResult.spin(),
+					launchedVel, launchedSpin,
 					contactResult.slipSpeed(), contactResult.slipping(), contactResult.normalImpulse());
-			forward = fixedServeHoriz;
-			// 已直接沿 fixedServeHoriz 定向，下面不再叠加一次偏转
+			Vec3d serveFlat = new Vec3d(launchedVel.x, 0.0, launchedVel.z);
+			if (serveFlat.lengthSquared() > 1.0e-6) {
+				forward = serveFlat.normalize();
+			}
+			outgoingSpeed = launchedVel.length();
 			s = 0.0;
+			serveSolved2Bounce = true;
 		} else if (outgoingSpeed > 1.0e-4) {
 			double solvedSpeed = outgoingSpeed;
 			double solvedElev = elevationRad;
 			if (smashMode && spatial.hasTable) {
+				// 闭环 3D 必定上台必杀求解：先把球安全抬离台面/网高以下（与求解器起击点严格同高）再闭环反解，抑制必杀飞行段飘球偏离
+				double safeOriginY = PingPongBallistics.clampSafeOriginY(this.getY(), tableTopY, isGiantTable);
+				if (this.getY() < safeOriginY) {
+					this.setPosition(this.getX(), safeOriginY, this.getZ());
+				}
 				PingPongBallistics.SmashSolveResult smashResult = solveClosedLoop3DSmash(
 						this.getPos(), spatial, player, contactResult.spin(), s, maxSpeed,
 						Math.min(maxSpeed, (isGiantTable ? 2.40 : PLAYER_SMASH_MIN_SPEED) * ultimateSpeedScale * stamSpeedScale),
@@ -2077,6 +2566,8 @@ public class PingPongBallEntity extends Entity {
 						forward = smashFlat.normalize();
 					}
 					outgoingSpeed = solvedSmashVel.length();
+					outWobble = 0.0F;
+					outSink = 0.0F;
 					smashSolved3D = true;
 				}
 			}
@@ -2123,9 +2614,13 @@ public class PingPongBallEntity extends Entity {
 			}
 		}
 
-		// --- 3. 侧偏：把出球方向的水平分量按滚轮侧偏转一个角（3D 必杀已完成真实含侧旋求解，不再事后旋转偏离球台） ---
-		if (!smashSolved3D) {
-			contactResult = applySideDeflection(contactResult, basis, s, outgoingSpeed);
+		// --- 3. 侧偏：把出球方向的水平分量按滚轮侧偏与对手来球侧旋吃转角偏转 ---
+		if (!smashSolved3D && !serveSolved2Bounce) {
+			double eatSideRad = !spatial.isServe
+					? receive.spinLateralDeflectRad * (autoTiltAssist ? 0.35 : 0.95)
+					: 0.0;
+			double totalSideRatio = s + (Math.toDegrees(eatSideRad) / Math.max(1.0, PLAYER_SIDE_MAX_DEGREES));
+			contactResult = applySideDeflection(contactResult, basis, totalSideRatio, outgoingSpeed);
 		}
 		if (smashMode && !spatial.isServe && this.getWorld() instanceof ServerWorld) {
 			ServerWorld serverWorld = (ServerWorld) this.getWorld();
@@ -2137,7 +2632,9 @@ public class PingPongBallEntity extends Entity {
 					SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.PLAYERS,
 					giantPaddle ? 1.25F : 0.9F, giantPaddle ? 0.60F : 1.45F);
 		}
-		return finishBallHit(player, contactResult.velocity(), contactResult.spin(), forward, hitPower, smashMode && !spatial.isServe, true);
+		int cooldownTicks = Math.max(1, (int) Math.round(HIT_COOLDOWN_TICKS * profile.cooldownMul()));
+		return finishBallHit(player, contactResult.velocity(), contactResult.spin(), forward, hitPower,
+				smashMode && !spatial.isServe, true, outTop, outSide, outWobble, outSink, cooldownTicks);
 	}
 
 	private static final double[] SMASH_SPEED_TIERS = {1.52, 1.40, 1.28, 1.16, 1.02, 0.88, 0.74, 0.62, 0.50, 0.40, 0.32};
@@ -2164,6 +2661,9 @@ public class PingPongBallEntity extends Entity {
 	 */
 	public boolean hitBySmash(LivingEntity hitter, TableGeometry.SpatialContext ctx, Vec3d spin,
 							  double sideInput, double maxSpeedCap, double power, double minSmashSpeed) {
+		if (!this.enforcePreHitRallyLegality(hitter)) {
+			return false;
+		}
 		if (this.hitCooldown > 0) {
 			return false;
 		}
@@ -2176,6 +2676,11 @@ public class PingPongBallEntity extends Entity {
 		Vec3d outVel;
 		Vec3d outSpin = spin;
 		if (spatial.hasTable) {
+			boolean isGiant = spatial.tableSpec != null && spatial.tableSpec.isGiant;
+			double safeOriginY = PingPongBallistics.clampSafeOriginY(this.getY(), spatial.tableCenter.y, isGiant);
+			if (this.getY() < safeOriginY) {
+				this.setPosition(this.getX(), safeOriginY, this.getZ());
+			}
 			PingPongBallistics.SmashSolveResult smashResult = solveClosedLoop3DSmash(
 					this.getPos(), spatial, hitter, spin, sideInput,
 					maxSpeedCap * ultimateSpeedScale * stamScale,
@@ -2201,6 +2706,9 @@ public class PingPongBallEntity extends Entity {
 	/** 由女仆必杀求解器直接提交精确物理必杀初速度与上旋（求解阶段已计入全额阻力/3×马格努斯/球网包络）。 */
 	public boolean hitBySolvedSmash(LivingEntity hitter, Vec3d velocity, Vec3d spin,
 									  Vec3d fallbackDir, double power) {
+		if (!this.enforcePreHitRallyLegality(hitter)) {
+			return false;
+		}
 		if (this.hitCooldown > 0) {
 			return false;
 		}
@@ -2245,7 +2753,7 @@ public class PingPongBallEntity extends Entity {
 		Vec3d oppDir = TableGeometry.longAxisFor(spatial.tableAlongX, spatial.toward);
 		Vec3d oppRight = oppDir.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
 
-		double maxSafeW = halfAcross - (isGiant ? 1.10 : 0.25);
+		double maxSafeW = halfAcross - (isGiant ? 1.10 : PingPongBallistics.DEFAULT_INTERIOR_SIDE_MARGIN);
 		double aimW = 0.0;
 		Vec3d lookHoriz = new Vec3d(spatial.playerLook.x, 0.0, spatial.playerLook.z);
 		if (lookHoriz.lengthSquared() > 1.0e-6) {
@@ -2263,7 +2771,7 @@ public class PingPongBallEntity extends Entity {
 				-maxSafeW, maxSafeW);
 		double targetU = isGiant
 				? MathHelper.clamp(halfAlong * 0.64 + (rng.nextDouble() - 0.5) * 4.0, halfAlong * 0.40, halfAlong - 1.25)
-				: MathHelper.clamp(1.35 + (rng.nextDouble() - 0.5) * 0.75, 0.75, halfAlong - PingPongBallistics.DEFAULT_INTERIOR_END_MARGIN);
+				: MathHelper.clamp(1.35 + (rng.nextDouble() - 0.5) * 0.75, 0.45, halfAlong - PingPongBallistics.DEFAULT_INTERIOR_END_MARGIN);
 
 		TableGeometry.TableSpec spec = spatial.tableSpec != null
 				? spatial.tableSpec
@@ -2446,108 +2954,6 @@ public class PingPongBallEntity extends Entity {
 		return Double.NaN;
 	}
 
-	/** 玩家固定发球模式（#5）：扫速 + 扫角确保低弧过网、先跳己方半台再落固定对方落点，返回 [speed, elevRad]。 */
-	private static double[] solvePlayerServeTwoBounce(Vec3d preNudgeOrigin, TableGeometry.SpatialContext spatial,
-													  Vec3d horizDir, Vec3d spin, double power,
-													  boolean pushOrChop, boolean doublesServe) {
-		Vec3d oppDir = TableGeometry.longAxisFor(spatial.tableAlongX, spatial.toward);
-		Vec3d oppRight = oppDir.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
-		double tableTopY = spatial.tableCenter.y;
-		boolean isGiant = spatial.tableSpec != null && spatial.tableSpec.isGiant;
-		PingPongPhysics.PhysicsScale sc = isGiant ? PingPongPhysics.PhysicsScale.GIANT : PingPongPhysics.PhysicsScale.STANDARD;
-		double halfAlong = spatial.tableSpec != null ? spatial.tableSpec.halfAlong : TableGeometry.TABLE_HALF_ALONG;
-		double halfAcross = spatial.tableSpec != null ? spatial.tableSpec.halfAcross : TableGeometry.TABLE_HALF_ACROSS;
-		double netHeight = spatial.tableSpec != null ? spatial.tableSpec.netHeight : PingPongTableBlock.NET_HEIGHT;
-		double netTopY = tableTopY + netHeight;
-		double desiredOppU = isGiant
-				? (halfAlong * (pushOrChop ? 0.45 : 0.62))
-				: (pushOrChop ? (power < 0.45 ? 0.68 : 1.38) : (power < 0.45 ? 1.35 : 1.85));
-		double safeHalfU = halfAlong - (isGiant ? 1.0 : 0.24);
-		double safeHalfW = halfAcross - (isGiant ? 0.8 : 0.22);
-		Vec3d up = new Vec3d(0.0, 1.0, 0.0);
-
-		double[] candidateSpeeds = isGiant
-				? (pushOrChop ? new double[]{0.95, 1.10, 1.25, 0.82} : new double[]{1.15, 1.30, 1.45, 1.00})
-				: (pushOrChop ? new double[]{0.36, 0.39, 0.33, 0.42, 0.45} : new double[]{0.41, 0.44, 0.38, 0.47, 0.35});
-		double bestSpeed = candidateSpeeds[0];
-		double bestRad = Math.toRadians(-10.0);
-		double bestErr = Double.MAX_VALUE;
-		for (double speed : candidateSpeeds) {
-			for (double deg = -42.0; deg <= 8.0; deg += 0.5) {
-				double rad = Math.toRadians(deg);
-				Vec3d initDir = new Vec3d(horizDir.x * Math.cos(rad), Math.sin(rad), horizDir.z * Math.cos(rad));
-				Vec3d p = preNudgeOrigin.add(initDir.multiply(PADDLE_HIT_NUDGE)).add(0.0, PADDLE_HIT_LIFT, 0.0);
-				Vec3d v = initDir.multiply(speed);
-				Vec3d s = spin;
-				boolean bouncedOwn = false;
-				boolean crossedNet = false;
-				double maxHeightAfterBounce1 = 0.0;
-				for (int tick = 0; tick < 160; tick++) {
-					Vec3d prev = p;
-					Vec3d acc = new Vec3d(0.0, -sc.gravity(), 0.0).add(PingPongPhysics.magnusAcceleration(v, s, sc));
-					v = PingPongPhysics.applyAirDrag(v.add(acc), sc);
-					s = PingPongPhysics.decaySpin(s, sc);
-					p = p.add(v);
-					if (bouncedOwn) {
-						maxHeightAfterBounce1 = Math.max(maxHeightAfterBounce1, p.y - tableTopY);
-					}
-					double prevU = prev.subtract(spatial.tableCenter).dotProduct(oppDir);
-					double curU = p.subtract(spatial.tableCenter).dotProduct(oppDir);
-					if (bouncedOwn && !crossedNet && curU >= -0.22) {
-						double denom = curU - prevU;
-						double frac = Math.abs(denom) > 1.0e-6 ? MathHelper.clamp(-prevU / denom, 0.0, 1.0) : 1.0;
-						if (MathHelper.lerp(frac, prev.y, p.y) <= netTopY + (isGiant ? 0.10 : 0.04)) {
-							break;
-						}
-						if (curU >= 0.22) {
-							crossedNet = true;
-						}
-					}
-					if (p.y <= tableTopY && v.y < 0.0) {
-						double denomY = prev.y - p.y;
-						double frac = Math.abs(denomY) > 1.0e-6 ? MathHelper.clamp((prev.y - tableTopY) / denomY, 0.0, 1.0) : 1.0;
-						Vec3d hitPos = prev.lerp(p, frac);
-						double hitU = hitPos.subtract(spatial.tableCenter).dotProduct(oppDir);
-						double hitW = hitPos.subtract(spatial.tableCenter).dotProduct(oppRight);
-						if (!bouncedOwn) {
-							if (hitU < -safeHalfU || hitU > -0.35 || Math.abs(hitW) > safeHalfW) {
-								break;
-							}
-							if (doublesServe && hitW < -0.05) {
-								break;
-							}
-							bouncedOwn = true;
-							PingPongPhysics.BounceResult br = PingPongPhysics.bounce(v, s, up, PingPongPhysics.Surface.TABLE, sc);
-							v = br.velocity();
-							s = br.spin();
-							p = new Vec3d(hitPos.x, tableTopY + 0.002, hitPos.z);
-						} else {
-							if (crossedNet && hitU >= (isGiant ? 1.0 : 0.30) && hitU <= safeHalfU && Math.abs(hitW) <= safeHalfW
-									&& (!doublesServe || hitW <= 0.05)) {
-								double heightPenalty = Math.max(0.0, maxHeightAfterBounce1 - (isGiant ? 1.8 : 0.34)) * 3.5;
-								double courtPenalty = doublesServe ? Math.abs(hitW + 0.68) * 0.45 : 0.0;
-								double err = Math.abs(hitU - desiredOppU) + heightPenalty + courtPenalty;
-								if (err < bestErr) {
-									bestErr = err;
-									bestSpeed = speed;
-									bestRad = rad;
-								}
-							}
-							break;
-						}
-					}
-					if (p.y < tableTopY - 2.0 || curU > halfAlong + (isGiant ? 2.0 : 1.0)) {
-						break;
-					}
-				}
-			}
-			if (bestErr < 0.25) {
-				break;
-			}
-		}
-		return new double[]{bestSpeed, bestRad};
-	}
-
 	private static Vec3d deflectHorizontal(Vec3d forward, double side) {
 		Vec3d flat = new Vec3d(forward.x, 0.0, forward.z);
 		if (flat.lengthSquared() < 1.0e-8) {
@@ -2570,6 +2976,9 @@ public class PingPongBallEntity extends Entity {
 	 */
 	public boolean hitRandomOnTable(LivingEntity player, double power,
 									PlayerHand hand, StrokeType strokeType, TableGeometry.SpatialContext ctx) {
+		if (!this.enforcePreHitRallyLegality(player)) {
+			return false;
+		}
 		if (this.hitCooldown > 0) {
 			return false;
 		}
@@ -2626,10 +3035,30 @@ public class PingPongBallEntity extends Entity {
 	/** 由高精度落点求解器（例如女仆 AI）直接以计算好的物理出球速度与自旋击球。 */
 	public boolean hitWithSolvedMotion(LivingEntity hitter, Vec3d velocity, Vec3d spin,
 									   Vec3d fallbackDir, double hitPower) {
+		if (!this.enforcePreHitRallyLegality(hitter)) {
+			return false;
+		}
 		if (this.hitCooldown > 0) {
 			return false;
 		}
 		return finishBallHit(hitter, velocity, spin, fallbackDir, MathHelper.clamp(hitPower, 0.0, 1.0), false, true);
+	}
+
+	/** 由闭环发球/回球求解器直接提交完整预结算的速度与四维旋转参数，严禁二次改写。 */
+	public boolean hitWithSolvedMotion(LivingEntity hitter, Vec3d velocity, Vec3d spin,
+									   Vec3d fallbackDir, double hitPower,
+									   float outTopSpin, float outSideSpin,
+									   float outWobbleAmp, float outSinkBias) {
+		if (!this.enforcePreHitRallyLegality(hitter)) {
+			return false;
+		}
+		if (this.hitCooldown > 0) {
+			return false;
+		}
+		PaddlePhysicsProfile profile = resolvePaddleProfile(hitter);
+		int cooldownTicks = Math.max(1, (int) Math.round(HIT_COOLDOWN_TICKS * profile.cooldownMul()));
+		return finishBallHit(hitter, velocity, spin, fallbackDir, MathHelper.clamp(hitPower, 0.0, 1.0),
+				false, true, outTopSpin, outSideSpin, outWobbleAmp, outSinkBias, cooldownTicks);
 	}
 
 	private double effectiveStaminaSpeedScale(LivingEntity player, boolean smashShot, boolean isServe) {
@@ -2647,7 +3076,29 @@ public class PingPongBallEntity extends Entity {
 	private boolean finishBallHit(LivingEntity player, Vec3d velocity, Vec3d spin,
 								  Vec3d fallbackDir, double hitPower, boolean smashShot,
 								  boolean velocityStaminaPreScaled) {
+		Vec3d refDir = fallbackDir != null && fallbackDir.lengthSquared() > 1.0e-6
+				? fallbackDir
+				: (velocity.lengthSquared() > 1.0e-6 ? velocity : new Vec3d(1.0, 0.0, 0.0));
+		double rawTop = calculateTopspin(spin, refDir);
+		float derivedTop = PingPongSpinPhysics.clampSpin(rawTop / 3.4);
+		float derivedSide = PingPongSpinPhysics.clampSpin(-spin.y / 3.4);
+		PaddlePhysicsProfile profile = resolvePaddleProfile(player);
+		int cooldownTicks = Math.max(1, (int) Math.round(HIT_COOLDOWN_TICKS * profile.cooldownMul()));
+		return finishBallHit(player, velocity, spin, fallbackDir, hitPower, smashShot,
+				velocityStaminaPreScaled, derivedTop, derivedSide, (float) profile.wobbleOut(),
+				(float) (Math.abs(derivedTop) < 0.45F ? profile.sinkBiasOut() : profile.sinkBiasOut() * 0.30),
+				cooldownTicks);
+	}
+
+	private boolean finishBallHit(LivingEntity player, Vec3d velocity, Vec3d spin,
+								  Vec3d fallbackDir, double hitPower, boolean smashShot,
+								  boolean velocityStaminaPreScaled,
+								  float outTopSpin, float outSideSpin, float outWobbleAmp,
+								  float outSinkBias, int cooldownTicks) {
 		boolean wasServe = this.isAwaitingServe();
+		if (this.pointResolved && !wasServe) {
+			return false;
+		}
 		if (player != null && !this.getWorld().isClient
 				&& com.whale.ballsports.core.match.ScoreboardMatchRegistry.isStaminaActiveFor(this.getWorld(), player.getUuid())) {
 			if (!velocityStaminaPreScaled) {
@@ -2662,17 +3113,25 @@ public class PingPongBallEntity extends Entity {
 			com.whale.ballsports.core.match.ScoreboardMatchRegistry.consumeStamina(this.getWorld(), player.getUuid(), cost);
 		}
 		this.setPhysicsVelocity(velocity);
+		this.topSpin = PingPongSpinPhysics.clampSpin(outTopSpin);
+		this.sideSpin = PingPongSpinPhysics.clampSpin(outSideSpin);
+		boolean suppressSmashWeirdness = smashShot && !wasServe;
+		this.wobbleAmp = suppressSmashWeirdness ? 0.0F : PingPongSpinPhysics.clampWobble(outWobbleAmp);
+		this.sinkBias = suppressSmashWeirdness ? 0.0F : PingPongSpinPhysics.clampSinkBias(outSinkBias);
+		this.flightAge = 0;
 		this.setSpin((smashShot && !wasServe) ? PingPongPhysics.clampSmashSpin(spin) : PingPongPhysics.clampSpin(spin));
 		Vec3d direction = velocity.lengthSquared() < 1.0e-9
 				? fallbackDir.normalize()
 				: velocity.normalize();
 
 		this.noClip = false;
-		this.hitCooldown = HIT_COOLDOWN_TICKS;
+		this.hitCooldown = Math.max(1, cooldownTicks);
 		this.lifeTicks = 0;
 		this.restTicks = 0;
 		this.pointEndTicks = 0;
 		this.lastBounceSide = 0;
+		this.receiverTableBounces = 0;
+		this.pointResolved = false;
 		this.lastTableBounceTick = -10;
 		this.hitByServe = wasServe;
 		this.servePhase = wasServe ? 1 : 0;
@@ -2707,6 +3166,7 @@ public class PingPongBallEntity extends Entity {
 
 		boolean legalDoublesHit = com.whale.ballsports.core.match.ScoreboardMatchRegistry.onMatchBallHit(this, player, wasServe);
 		if (!legalDoublesHit) {
+			this.pointResolved = true;
 			this.setPhysicsVelocity(Vec3d.ZERO);
 			this.setSpin(Vec3d.ZERO);
 			this.setPointEnded(true);

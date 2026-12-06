@@ -160,6 +160,22 @@ public final class MaidPingPongCompat {
 				}
 			}
 		});
+		ScoreboardMatchRegistry.registerMaidVenueBreakBridge((world, venueCenter, radius) -> {
+			if (world == null || venueCenter == null) {
+				return;
+			}
+			Box box = new Box(BlockPos.ofFloored(venueCenter)).expand(radius + 8.0, 8.0, radius + 8.0);
+			List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box, m -> m != null && m.isAlive());
+			for (int i = 0; i < maids.size(); i++) {
+				EntityMaid maid = maids.get(i);
+				boolean holdsSportItem = MaidPingPongPaddleItem.isAnyMaidPaddle(maid.getMainHandStack())
+						|| maid.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
+						|| MaidBallSportsTask.UID.equals(maid.getTask().getUid());
+				if (holdsSportItem) {
+					anchorMaidSafeInPlace(world, maid, maid.getBlockPos());
+				}
+			}
+		});
 		BallSportsServices.PLATFORM.registerC2S(MAID_DIFFICULTY_CHANNEL, (server, player, buf) -> {
 			int maidId = buf.readInt();
 			int difficultyId = buf.readVarInt();
@@ -792,5 +808,53 @@ public final class MaidPingPongCompat {
 			removed = Math.max(0, removed - 1);
 		}
 		return removed;
+	}
+
+	/**
+	 * 场地拆除或赛中异常离场时，将女仆稳稳锚定在原地周边安全地面，防止触发远距 Home/Owner 瞬移。
+	 */
+	public static void anchorMaidSafeInPlace(ServerWorld world, EntityMaid maid, BlockPos hintPos) {
+		if (world == null || maid == null) {
+			return;
+		}
+		BlockPos base = hintPos != null ? hintPos : maid.getBlockPos();
+		BlockPos safe = base;
+		boolean found = false;
+		BlockPos[] offsets = new BlockPos[] {
+				base,
+				base.up(),
+				base.down(),
+				base.north(),
+				base.south(),
+				base.east(),
+				base.west()
+		};
+		for (int i = 0; i < offsets.length; i++) {
+			BlockPos c = offsets[i];
+			if (!world.getBlockState(c.down()).getCollisionShape(world, c.down()).isEmpty()
+					&& world.getBlockState(c).getCollisionShape(world, c).isEmpty()
+					&& world.getBlockState(c.up()).getCollisionShape(world, c.up()).isEmpty()) {
+				safe = c;
+				found = true;
+				break;
+			}
+		}
+		if (!found) {
+			safe = maid.getBlockPos();
+		}
+		maid.getNavigation().stop();
+		maid.setVelocity(Vec3d.ZERO);
+		maid.fallDistance = 0.0F;
+		maid.setInSittingPose(false);
+		maid.setSchedule(MaidSchedule.ALL);
+		maid.setHomeModeEnable(true);
+		maid.getSchedulePos().setWorkPos(safe);
+		maid.getSchedulePos().setIdlePos(safe);
+		maid.getSchedulePos().setSleepPos(safe);
+		maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
+		maid.getSchedulePos().setConfigured(true);
+		maid.getSchedulePos().setHomeModeEnable(maid, safe);
+		maid.setPositionTarget(safe, 16);
+		reclaimInvalidMatchBallsForMaid(maid);
 	}
 }

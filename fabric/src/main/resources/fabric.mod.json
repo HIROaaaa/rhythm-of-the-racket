@@ -28,6 +28,7 @@
 	"mixins": [
 		"ballsports.mixins.json"
 	],
+	"accessWidener": "ballsports.accesswidener",
 	"depends": {
 		"fabricloader": ">=0.15.0",
 		"fabric-api": "*",

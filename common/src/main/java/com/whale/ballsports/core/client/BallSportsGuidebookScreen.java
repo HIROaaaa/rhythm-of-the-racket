@@ -3,6 +3,8 @@ package com.whale.ballsports.core.client;
 import com.whale.ballsports.core.registry.ModBlocks;
 import com.whale.ballsports.compat.maid.MaidPingPongDifficulty;
 import com.whale.ballsports.core.registry.ModItems;
+import com.whale.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
+import com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -25,7 +27,7 @@ public class BallSportsGuidebookScreen extends Screen {
 
 	private static final int BOOK_W = 308;
 	private static final int BOOK_H = 204;
-	private static final int TOTAL_SPREADS = 8;
+	private static final int TOTAL_SPREADS = 9;
 
 	private static final int COL_INK = 0xFF2B2118;
 	private static final int COL_SUB_INK = 0xFF5A4837;
@@ -190,6 +192,9 @@ public class BallSportsGuidebookScreen extends Screen {
 			case 7:
 				renderMaidAndDifficulties(context, leftX, rightX, topY, pageW);
 				break;
+			case 8:
+				renderPingPongEquipmentGuide(context, leftX, rightX, topY, pageW, mouseX, mouseY);
+				break;
 			default:
 				break;
 		}
@@ -317,7 +322,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				"guide.ballsports.toc.ch4",
 				"guide.ballsports.toc.ch5",
 				"guide.ballsports.toc.ch6",
-				"guide.ballsports.toc.ch7"
+				"guide.ballsports.toc.ch7",
+				"guide.ballsports.toc.ch10"
 		};
 		ItemStack[] icons = {
 				new ItemStack(ModItems.PINGPONG_PADDLE),
@@ -326,21 +332,22 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(ModItems.PINGPONG_HALL_BUILDER),
 				new ItemStack(ModItems.BADMINTON_RACKET),
 				new ItemStack(ModItems.BADMINTON_HALL_BUILDER),
-				new ItemStack(ModItems.MAID_BADMINTON_RACKET)
+				new ItemStack(ModItems.MAID_BADMINTON_RACKET),
+				CustomPingPongPaddleItem.presetViscariaStandard()
 		};
 		for (int i = 0; i < keys.length; i++) {
-			int rowY = ry + i * 19;
-			TocRegion region = new TocRegion(i + 1, rx, rowY, w, 17);
+			int rowY = ry + i * 16;
+			TocRegion region = new TocRegion(i + 1, rx, rowY, w, 14);
 			this.tocRegions.add(region);
 			boolean hover = region.contains(mouseX, mouseY);
-			context.fill(rx, rowY, rx + w, rowY + 17, hover ? 0x44E3B23C : 0x189C845B);
+			context.fill(rx, rowY, rx + w, rowY + 14, hover ? 0x44E3B23C : 0x189C845B);
 			if (hover) {
-				context.drawBorder(rx, rowY, w, 17, 0xFFC88A1E);
+				context.drawBorder(rx, rowY, w, 14, 0xFFC88A1E);
 			}
-			context.drawItem(icons[i], rx + 2, rowY);
-			drawScaledLine(context, rx + 20, rowY + 5,
-					Text.translatable(keys[i]), 0.80F, hover ? COL_HEADING_RED : COL_INK);
-			context.drawText(this.textRenderer, ">", rx + w - 9, rowY + 5,
+			context.drawItem(icons[i], rx + 2, rowY - 1);
+			drawScaledLine(context, rx + 20, rowY + 3,
+					Text.translatable(keys[i]), 0.78F, hover ? COL_HEADING_RED : COL_INK);
+			context.drawText(this.textRenderer, ">", rx + w - 9, rowY + 3,
 					hover ? COL_HEADING_RED : COL_SUB_INK, false);
 		}
 	}
@@ -519,6 +526,27 @@ public class BallSportsGuidebookScreen extends Screen {
 
 		drawWrappedScaled(context, x + 6, y + 12, w - 10, d.description(), 0.72F, COL_INK);
 		return y + h + 2;
+	}
+
+	/** 乒乓球五大胶皮、七大名板、双面粘拍与旋转/倒板体系 */
+	private void renderPingPongEquipmentGuide(DrawContext context, int lx, int rx, int y, int w, int mx, int my) {
+		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch_pp_equip.left.title", COL_HEADING_RED,
+				CustomPingPongPaddleItem.presetJooSaehyukLongPips());
+		ly = drawRecipeBox(context, lx, ly, w, "guide.ballsports.recipe.custom_paddle", mx, my,
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_INVERTED),
+				new ItemStack(PingPongEquipmentRegistry.BLADE_VISCARIA),
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_LONG_PIPS),
+				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
+				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
+				CustomPingPongPaddleItem.presetJooSaehyukLongPips());
+		ly += 3;
+		drawSection(context, lx, ly, w, "guide.ballsports.ch_pp_equip.h1", "guide.ballsports.ch_pp_equip.b1", COL_HEADING_BLUE);
+
+		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.ch_pp_equip.right.title", COL_HEADING_BLUE,
+				new ItemStack(PingPongEquipmentRegistry.BLADE_SUPER_ZLC));
+		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_pp_equip.h2", "guide.ballsports.ch_pp_equip.b2", COL_HEADING_RED);
+		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_pp_equip.h3", "guide.ballsports.ch_pp_equip.b3", COL_HEADING_BLUE);
+		drawSection(context, rx, ry, w, "guide.ballsports.ch_pp_equip.h4", "guide.ballsports.ch_pp_equip.b4", COL_HEADING_RED);
 	}
 
 	private int drawRecipeBox(DrawContext context, int x, int y, int w, String labelKey, int mx, int my,

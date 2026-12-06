@@ -342,10 +342,8 @@ public final class PingPongPhysics {
 			return null;
 		}
 		PhysicsScale sc = scale != null ? scale : PhysicsScale.STANDARD;
-		PingPongBallistics.PhysicsParams params = isGiant
-				? new PingPongBallistics.PhysicsParams(sc.gravity(), sc.dragLinear(), sc.dragQuadratic(),
-				sc.magnusCoefficient(), sc.spinDecay(), SMASH_MAGNUS_BOOST)
-				: new PingPongBallistics.PhysicsParams(sc.gravity(), sc.dragLinear(), sc.dragQuadratic(),
+		PingPongBallistics.PhysicsParams params = new PingPongBallistics.PhysicsParams(
+				sc.gravity(), sc.dragLinear(), sc.dragQuadratic(),
 				sc.magnusCoefficient(), sc.spinDecay(), SMASH_MAGNUS_BOOST);
 		return PingPongBallistics.solveClosedLoopSmash(
 				preOrigin.x, preOrigin.y, preOrigin.z,
@@ -356,6 +354,33 @@ public final class PingPongPhysics {
 				baseSpin.x, baseSpin.y, baseSpin.z,
 				desiredSpeed, minSmashSpeed, maxSpeedCap,
 				hitNudge, hitLift);
+	}
+
+	/** 闭环两跳发球反解桥接（完整模拟第一跳侧拐/下旋急刹与飞行马格努斯，零二次改动）。 */
+	public static PingPongBallistics.ServeSolveResult solveClosedLoopServe(
+			Vec3d preOrigin, Vec3d tableCenter,
+			double halfAlong, double halfAcross, double netHeight,
+			PhysicsScale scale, boolean isGiant,
+			Vec3d oppDir, Vec3d oppRight,
+			double targetU, double targetW,
+			float desiredTopSpin, float desiredSideSpin, float wobbleAmp, float sinkBias,
+			double desiredSpeed, boolean doublesMatch,
+			double hitNudge, double hitLift) {
+		if (tableCenter == null || oppDir == null || oppRight == null) {
+			return null;
+		}
+		PhysicsScale sc = scale != null ? scale : PhysicsScale.STANDARD;
+		PingPongBallistics.PhysicsParams params = new PingPongBallistics.PhysicsParams(
+				sc.ballRadius(), sc.gravity(), sc.dragLinear(), sc.dragQuadratic(),
+				sc.magnusCoefficient(), sc.spinDecay(), SMASH_MAGNUS_BOOST);
+		return PingPongBallistics.solveClosedLoopServe(
+				preOrigin.x, preOrigin.y, preOrigin.z,
+				tableCenter.x, tableCenter.y, tableCenter.z,
+				halfAlong, halfAcross, netHeight, params, isGiant,
+				oppDir.x, oppDir.z, oppRight.x, oppRight.z,
+				targetU, targetW,
+				desiredTopSpin, desiredSideSpin, wobbleAmp, sinkBias,
+				desiredSpeed, doublesMatch, hitNudge, hitLift);
 	}
 
 	/** 指定目标局部坐标 (targetU, targetW) 的 3D 必定上台高速必杀求解（纯数学物理引擎，零实体状态依赖）。 */

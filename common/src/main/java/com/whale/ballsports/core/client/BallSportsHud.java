@@ -47,7 +47,8 @@ public final class BallSportsHud {
 		drawScoreboardBanner(context, client, centerX);
 		drawMatchStaminaBar(context, client, centerX);
 
-		boolean holdingPaddle = client.player.getMainHandStack().isOf(ModItems.PINGPONG_PADDLE);
+		boolean holdingPaddle = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem
+				.isPingPongPaddle(client.player.getMainHandStack());
 		boolean holdingBadminton = client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET);
 		// 抛球蓄力时也要显示力度条
 		boolean chargingPingPongToss = client.player.isUsingItem()
@@ -96,6 +97,25 @@ public final class BallSportsHud {
 		if (BallSportsClientState.isCharging()) {
 			drawPowerBar(context, client, centerX, topHintY + 3, BallSportsClientState.chargeRatio());
 			topHintY -= 10;
+		}
+
+		net.minecraft.item.ItemStack heldPaddle = client.player.getMainHandStack();
+		if (heldPaddle.getItem() instanceof com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem) {
+			com.whale.ballsports.sport.pingpong.equipment.PaddleConfig cfg =
+					com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.getConfig(heldPaddle);
+			boolean bhActive = cfg.isBackhandSideActive();
+			Text twiddleKey = BallSportsClient.keyTwiddlePaddle != null
+					? BallSportsClient.keyTwiddlePaddle.getBoundKeyLocalizedText()
+					: Text.literal("B");
+			Text faceTag = Text.translatable(
+					bhActive ? "tooltip.ballsports.paddle.face.black" : "tooltip.ballsports.paddle.face.red");
+			Text rubberTag = Text.translatable(cfg.activeRubber().translationKey);
+			Text oppTag = Text.translatable(cfg.inactiveRubber().translationKey);
+			context.drawCenteredTextWithShadow(client.textRenderer,
+					Text.translatable("hud.ballsports.paddle.active_face", faceTag, rubberTag, oppTag, twiddleKey)
+							.formatted(bhActive ? Formatting.AQUA : Formatting.GOLD),
+					centerX, topHintY, 0xFFFFFF);
+			topHintY -= 11;
 		}
 
 		com.whale.ballsports.sport.pingpong.physics.TableGeometry.SpatialContext ctx = BallSportsClientState.latestContext();

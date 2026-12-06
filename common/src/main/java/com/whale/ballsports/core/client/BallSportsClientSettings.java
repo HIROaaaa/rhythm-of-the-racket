@@ -29,6 +29,7 @@ public final class BallSportsClientSettings {
 		public int paddleSpeedLevel = 1;
 		public int badmintonSpeedLevel = 2;
 		public boolean showStaminaHud = true;
+		public boolean pingPongBallTrailEnabled = false;
 	}
 
 	private static Data data = new Data();
@@ -144,6 +145,15 @@ public final class BallSportsClientSettings {
 		data.showStaminaHud = !data.showStaminaHud;
 		save();
 		syncToServerIfConnected();
+	}
+
+	public static boolean isPingPongBallTrailEnabled() {
+		return data.pingPongBallTrailEnabled;
+	}
+
+	public static void togglePingPongBallTrail() {
+		data.pingPongBallTrailEnabled = !data.pingPongBallTrailEnabled;
+		save();
 	}
 
 	public static int getBadmintonSpeedLevel() {

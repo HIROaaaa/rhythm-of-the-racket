@@ -29,6 +29,8 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroup;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.recipe.Recipe;
+import net.minecraft.recipe.RecipeSerializer;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
 import net.minecraft.screen.NamedScreenHandlerFactory;
@@ -105,6 +107,11 @@ public final class FabricPlatformHelper implements PlatformHelper {
 	@Override
 	public <T extends ScreenHandler> ScreenHandlerType<T> registerScreenHandlerType(String path, ScreenHandlerType<T> value) {
 		return Registry.register(Registries.SCREEN_HANDLER, BallSportsMod.id(path), value);
+	}
+
+	@Override
+	public <T extends Recipe<?>> RecipeSerializer<T> registerRecipeSerializer(String path, RecipeSerializer<T> value) {
+		return Registry.register(Registries.RECIPE_SERIALIZER, BallSportsMod.id(path), value);
 	}
 
 	@Override
@@ -227,5 +234,9 @@ public final class FabricPlatformHelper implements PlatformHelper {
 	@Override
 	public void initOptionalMaidCommon() {
 		com.whale.ballsports.compat.maid.MaidPingPongCompat.registerCommon(new FabricMaidBridge());
+		net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) ->
+				com.whale.ballsports.compat.maid.MaidGuiGuardCompat.shouldCancelMaidInteract(player, world, hand, entity)
+						? net.minecraft.util.ActionResult.FAIL
+						: net.minecraft.util.ActionResult.PASS);
 	}
 }

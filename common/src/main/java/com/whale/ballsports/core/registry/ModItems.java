@@ -6,6 +6,7 @@ import com.whale.ballsports.sport.badminton.item.BadmintonHallBuilderItem;
 import com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import com.whale.ballsports.sport.badminton.item.ShuttlecockItem;
+import com.whale.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
 import com.whale.ballsports.sport.pingpong.item.GiantMaidPingPongPaddleItem;
 import com.whale.ballsports.sport.pingpong.item.GiantPingPongHallBuilderItem;
 import com.whale.ballsports.sport.pingpong.item.MaidPingPongPaddleItem;
@@ -14,6 +15,7 @@ import com.whale.ballsports.sport.pingpong.item.PingPongHallBuilderItem;
 import com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import com.whale.ballsports.core.registry.Registrar;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 
 /** 物品注册表。 */
 public final class ModItems {
@@ -68,8 +70,11 @@ public final class ModItems {
 		Registrar.item("badminton_hall_builder", () -> new BadmintonHallBuilderItem(new Item.Settings().maxCount(1)), v -> BADMINTON_HALL_BUILDER = v);
 		Registrar.item("pingpong_guidebook", () -> new BallSportsGuidebookItem(new Item.Settings().maxCount(1)), v -> PINGPONG_GUIDEBOOK = v);
 
-		// 【物品栏归属】二期是把这两件塞进原版「战斗」页签（图省事），
-		// 用户要求 6 改成独立的「乒乓球」页签 —— 见 {@link ModItemGroups}。
-		// 这里**不再**往 ItemGroups.COMBAT 里加，否则物品会在两个页签里重复出现。
+		PingPongEquipmentRegistry.register();
+	}
+
+	/** 判断物品栈是否属于乒乓球拍体系（含原版球拍与双面定制底板胶皮球拍）。 */
+	public static boolean isPingPongPaddle(ItemStack stack) {
+		return PingPongPaddleItem.isPingPongPaddle(stack);
 	}
 }

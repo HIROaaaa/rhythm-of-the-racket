@@ -180,6 +180,8 @@ public class PingPongTableBlock extends Block {
 		}
 		CLEARING.set(Boolean.TRUE);
 		try {
+			com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyVenueBroken(
+					world, tableCenter(pos, state), 10.0);
 			BlockPos origin = originOf(pos, state);
 			boolean alongX = state.get(ALONG_X);
 			for (int u = 0; u < LENGTH; u++) {

@@ -54,6 +54,7 @@ import java.util.function.Supplier;
 public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 
 	private static final ModelIdentifier PADDLE_MODEL = new ModelIdentifier("ballsports", "pingpong_paddle", "inventory");
+	private static final ModelIdentifier CUSTOM_PADDLE_MODEL = new ModelIdentifier("ballsports", "custom_pingpong_paddle", "inventory");
 	private static final ModelIdentifier MAID_PADDLE_MODEL = new ModelIdentifier("ballsports", "maid_pingpong_paddle", "inventory");
 	private static final ModelIdentifier GIANT_MAID_PADDLE_MODEL = new ModelIdentifier("ballsports", "giant_maid_pingpong_paddle", "inventory");
 	private static final ModelIdentifier BADMINTON_RACKET_MODEL = new ModelIdentifier("ballsports", "badminton_racket", "inventory");
@@ -131,6 +132,11 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		if (mainPaddle != null) {
 			models.put(PADDLE_MODEL, new PaddleBakedModel(mainPaddle, true));
 			BallSportsMod.LOGGER.info("[ballsports] Forge 球拍模型已替换为 3D 烘焙模型（pingpong_paddle）");
+		}
+		BakedModel customPaddle = models.get(CUSTOM_PADDLE_MODEL);
+		if (customPaddle != null) {
+			models.put(CUSTOM_PADDLE_MODEL, PaddleBakedModel.forCustomPaddle(customPaddle));
+			BallSportsMod.LOGGER.info("[ballsports] Forge 定制双面球拍模型已替换为 3D 烘焙模型（custom_pingpong_paddle）");
 		}
 		BakedModel maidPaddle = models.get(MAID_PADDLE_MODEL);
 		if (maidPaddle != null) {

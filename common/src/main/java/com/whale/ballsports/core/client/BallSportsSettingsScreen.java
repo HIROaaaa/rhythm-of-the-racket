@@ -1,5 +1,8 @@
 package com.whale.ballsports.core.client;
 
+import com.whale.ballsports.core.match.BallSportsMatchConfig;
+import com.whale.ballsports.core.match.SportType;
+import com.whale.ballsports.core.net.ModNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -43,6 +46,8 @@ public class BallSportsSettingsScreen extends Screen {
 	private ButtonWidget scrollUpBtn;
 	private ButtonWidget scrollDownBtn;
 	private ButtonWidget staminaHudToggleBtn;
+	private ButtonWidget pingPongTrailToggleBtn;
+	private ButtonWidget disableMaidGuiToggleBtn;
 
 	private final List<SportRowButton> sportRows = new ArrayList<SportRowButton>();
 
@@ -68,9 +73,9 @@ public class BallSportsSettingsScreen extends Screen {
 		this.sportRows.clear();
 
 		this.panelW = Math.min(316, Math.max(252, this.width - 16));
-		this.panelH = Math.min(216, Math.max(152, this.height - 14));
+		this.panelH = Math.min(232, Math.max(166, this.height - 12));
 		this.panelLeft = (this.width - this.panelW) / 2;
-		this.panelTop = Math.max(6, (this.height - this.panelH) / 2);
+		this.panelTop = Math.max(5, (this.height - this.panelH) / 2);
 
 		this.cardTop = this.panelTop + 46;
 		this.cardBottom = this.panelTop + this.panelH - 30;
@@ -106,7 +111,19 @@ public class BallSportsSettingsScreen extends Screen {
 		this.staminaHudToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
 			BallSportsClientSettings.toggleShowStaminaHud();
 			refreshLabels();
-		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 10, 102, 20).build());
+		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 6, 102, 19).build());
+
+		this.pingPongTrailToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+			BallSportsClientSettings.togglePingPongBallTrail();
+			refreshLabels();
+		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 28, 102, 19).build());
+
+		this.disableMaidGuiToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+			ModNetworking.sendGlobalMatchRule(
+					SportType.PINGPONG,
+					BallSportsMatchConfig.RULE_DISABLE_MAID_GUI_DURING_MATCH,
+					true, 1);
+		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 50, 102, 19).build());
 
 		this.scrollUpBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("▲"), b -> {
 			this.scrollOffset = Math.max(0, this.scrollOffset - 1);
@@ -120,6 +137,10 @@ public class BallSportsSettingsScreen extends Screen {
 		this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), b -> close())
 				.dimensions(this.panelLeft + this.panelW / 2 - 55, this.panelTop + this.panelH - 24, 110, 18).build());
 
+		refreshLabels();
+	}
+
+	public void refreshFromSync() {
 		refreshLabels();
 	}
 
@@ -152,6 +173,10 @@ public class BallSportsSettingsScreen extends Screen {
 
 		this.staminaHudToggleBtn.visible = !showSports;
 		this.staminaHudToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isShowStaminaHud()));
+		this.pingPongTrailToggleBtn.visible = !showSports;
+		this.pingPongTrailToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isPingPongBallTrailEnabled()));
+		this.disableMaidGuiToggleBtn.visible = !showSports;
+		this.disableMaidGuiToggleBtn.setMessage(onOffBadge(BallSportsMatchConfig.isDisableMaidGuiDuringMatch()));
 	}
 
 	private static Text onOffBadge(boolean on) {
@@ -210,10 +235,17 @@ public class BallSportsSettingsScreen extends Screen {
 				context.drawBorder(left + 16, row.rowY, this.panelW - 32, 30, 0x664A5568);
 			}
 		} else {
-			int ry = this.cardTop + 10;
-			boolean hover = mouseX >= left + 16 && mouseX <= left + this.panelW - 16
-					&& mouseY >= ry - 2 && mouseY <= ry + 22;
-			context.fill(left + 16, ry - 2, left + this.panelW - 16, ry + 22, hover ? 0x552B3548 : 0x331D2432);
+			int[] rowYs = new int[] {
+					this.cardTop + 6,
+					this.cardTop + 28,
+					this.cardTop + 50
+			};
+			for (int i = 0; i < rowYs.length; i++) {
+				int ry = rowYs[i];
+				boolean hover = mouseX >= left + 16 && mouseX <= left + this.panelW - 16
+						&& mouseY >= ry - 2 && mouseY <= ry + 19;
+				context.fill(left + 16, ry - 2, left + this.panelW - 16, ry + 19, hover ? 0x552B3548 : 0x331D2432);
+			}
 		}
 
 		super.render(context, mouseX, mouseY, delta);
@@ -236,15 +268,24 @@ public class BallSportsSettingsScreen extends Screen {
 						left + 44, row.rowY + 17, 0xFFFFFF);
 			}
 		} else {
-			int ry = this.cardTop + 10;
+			int ry = this.cardTop + 6;
 			context.drawTextWithShadow(this.textRenderer,
-					Text.translatable("gui.ballsports.settings.label.stamina_hud"), left + 22, ry + 6, 0xFFE6ECF5);
-			int noteY = Math.min(this.cardBottom - 26, ry + 36);
+					Text.translatable("gui.ballsports.settings.label.stamina_hud"), left + 22, ry + 5, 0xFFE6ECF5);
+			int ry2 = this.cardTop + 28;
+			context.drawTextWithShadow(this.textRenderer,
+					Text.translatable("gui.ballsports.settings.label.pingpong_ball_trail"), left + 22, ry2 + 5, 0xFFE6ECF5);
+			int ry3 = this.cardTop + 50;
+			context.drawTextWithShadow(this.textRenderer,
+					Text.translatable("gui.ballsports.settings.label.disable_maid_gui"), left + 22, ry3 + 5, 0xFFE6ECF5);
+			int noteY = this.cardTop + 76;
 			List<OrderedText> note1 = this.textRenderer.wrapLines(
 					Text.translatable("gui.ballsports.settings.note.general_isolation").formatted(Formatting.GRAY),
 					this.panelW - 38);
 			for (int i = 0; i < note1.size(); i++) {
-				context.drawTextWithShadow(this.textRenderer, note1.get(i), left + 20, noteY + i * 11, 0xFFFFFF);
+				int ly = noteY + i * 11;
+				if (ly + 10 <= this.cardBottom - 2) {
+					context.drawTextWithShadow(this.textRenderer, note1.get(i), left + 20, ly, 0xFFFFFF);
+				}
 			}
 		}
 
@@ -257,10 +298,19 @@ public class BallSportsSettingsScreen extends Screen {
 			return;
 		}
 		if (this.activeTab == TAB_GENERAL) {
-			int ry = this.cardTop + 10;
-			if (mouseY >= ry - 2 && mouseY <= ry + 22) {
-				List<OrderedText> lines = this.textRenderer.wrapLines(
-						Text.translatable("gui.ballsports.settings.tip.stamina_hud"), 195);
+			int ry = this.cardTop + 6;
+			int ry2 = this.cardTop + 28;
+			int ry3 = this.cardTop + 50;
+			String tipKey = null;
+			if (mouseY >= ry - 2 && mouseY <= ry + 19) {
+				tipKey = "gui.ballsports.settings.tip.stamina_hud";
+			} else if (mouseY >= ry2 - 2 && mouseY <= ry2 + 19) {
+				tipKey = "gui.ballsports.settings.tip.pingpong_ball_trail";
+			} else if (mouseY >= ry3 - 2 && mouseY <= ry3 + 19) {
+				tipKey = "gui.ballsports.settings.tip.disable_maid_gui";
+			}
+			if (tipKey != null) {
+				List<OrderedText> lines = this.textRenderer.wrapLines(Text.translatable(tipKey), 195);
 				context.drawOrderedTooltip(this.textRenderer, lines, mouseX, mouseY);
 			}
 		}

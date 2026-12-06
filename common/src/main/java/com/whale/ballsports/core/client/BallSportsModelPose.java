@@ -220,7 +220,8 @@ public final class BallSportsModelPose {
 
 	/** 更新目标姿态并按本帧耗时做平滑插值。 */
 	public static void updateAndStep(PoseState st, AbstractClientPlayerEntity player, float tickDelta) {
-		boolean holdingPingPong = player.getMainHandStack().isOf(com.whale.ballsports.core.registry.ModItems.PINGPONG_PADDLE);
+		boolean holdingPingPong = com.whale.ballsports.core.registry.ModItems
+				.isPingPongPaddle(player.getMainHandStack());
 		boolean holdingBadminton = player.getMainHandStack().isOf(com.whale.ballsports.core.registry.ModItems.BADMINTON_RACKET);
 		boolean holding = holdingPingPong || holdingBadminton;
 		boolean leftMain = player.getMainArm() == Arm.LEFT;

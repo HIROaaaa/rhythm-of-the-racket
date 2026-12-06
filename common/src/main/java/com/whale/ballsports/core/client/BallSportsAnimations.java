@@ -382,15 +382,15 @@ public final class BallSportsAnimations {
 		}
 	}
 
-	/** 拉弧圈：正手右后低沉再猛拉至左上方；反手腹前下沉再爆发上提收拍，全程保持黑面朝自己绝不翻过红面。 */
+	/** 拉弧圈：正手经典向右后方舒展引拍、不向下掉出屏幕，随即向前上方迎球猛拉收拍；反手腹前微沉再爆发上提收拍。 */
 	private static void applyLoop(MatrixStack m, float windup, float forward, float follow, int sign) {
 		if (sign > 0) {
 			m.translate(
-					0.20F * windup - 0.32F * forward - 0.16F * follow,
-					-0.22F * windup + 0.26F * forward + 0.16F * follow,
-					0.10F * windup - 0.22F * forward - 0.06F * follow);
-			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-34.0F * windup + 52.0F * forward + 24.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(20.0F * windup - 48.0F * forward - 24.0F * follow));
+					0.21F * windup - 0.34F * forward - 0.16F * follow,
+					0.02F * windup + 0.14F * forward + 0.10F * follow,
+					0.16F * windup - 0.24F * forward - 0.08F * follow);
+			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-42.0F * windup + 56.0F * forward + 26.0F * follow));
+			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(14.0F * windup - 38.0F * forward - 20.0F * follow));
 		} else {
 			m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(10.0F * windup - 4.0F * forward - 2.0F * follow));
 			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(8.0F * windup + 26.0F * forward + 12.0F * follow));

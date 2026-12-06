@@ -8,6 +8,8 @@ import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.entity.EntityType;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroup;
+import net.minecraft.recipe.Recipe;
+import net.minecraft.recipe.RecipeSerializer;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.util.Identifier;
@@ -73,6 +75,11 @@ public final class Registrar {
 	public static <T extends BlockEntity> void blockEntityType(
 			String path, Supplier<BlockEntityType<T>> factory, Consumer<BlockEntityType<T>> setter) {
 		BallSportsServices.PLATFORM.registerBlockEntityType(path, factory, setter);
+	}
+
+	public static <T extends Recipe<?>> void recipeSerializer(
+			String path, Supplier<RecipeSerializer<T>> factory, Consumer<RecipeSerializer<T>> setter) {
+		BallSportsServices.PLATFORM.registerRecipeSerializer(path, factory, setter);
 	}
 
 	public static Identifier id(String path) {

@@ -1,0 +1,23 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		"SSS",
+		"VEV"
+	],
+	"key": {
+		"S": {
+			"item": "minecraft:string"
+		},
+		"V": {
+			"item": "minecraft:vine"
+		},
+		"E": {
+			"item": "minecraft:ender_pearl"
+		}
+	},
+	"result": {
+		"item": "ballsports:rubber_long_pips",
+		"count": 2
+	}
+}
