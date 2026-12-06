@@ -233,6 +233,8 @@ public class BadmintonCourtBlock extends Block {
 		BlockPos origin = originFromCenter(corePos, alongX);
 		CLEARING.set(Boolean.TRUE);
 		try {
+			com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyVenueBroken(
+					world, Vec3d.ofCenter(corePos), 24.0);
 			for (int u = 0; u < LENGTH; u++) {
 				for (int v = 0; v < WIDTH; v++) {
 					BlockPos p = posFor(origin, alongX, u, v);

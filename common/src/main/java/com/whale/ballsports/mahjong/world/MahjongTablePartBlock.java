@@ -29,33 +29,41 @@ public class MahjongTablePartBlock extends Block {
     private static final VoxelShape[][] SHAPES_BY_OFFSET = new VoxelShape[3][3];
 
     static {
-        // 南侧豪华大沙发 (dx=1, dz=2)：桌面 0.975F (15.60px)，底沿 0.695F (11.12px)；坐垫 10.64px，靠背外仰至 23.2px
+        // 南侧豪华大沙发 (dx=1, dz=2)：桌面过梁 [0..7.68]，坐垫 Y [0..10.64]，左右扶手 Y [10.64..13.20] 留出 [2.75..13.25] 落座空隙，靠背 [17.8..21.6]
         SHAPES_BY_OFFSET[1][2] = VoxelShapes.union(
             Block.createCuboidShape(0.0, 13.44, 0.0, 16.0, 15.60, 7.68),
             Block.createCuboidShape(0.0, 11.12, 0.0, 16.0, 13.44, 5.12),
-            Block.createCuboidShape(0.0, 0.0, 8.0, 16.0, 10.64, 16.0),
-            Block.createCuboidShape(0.0, 10.64, 13.0, 16.0, 23.2, 16.0)
+            Block.createCuboidShape(0.0, 0.0, 7.8, 16.0, 10.64, 21.4),
+            Block.createCuboidShape(0.0, 10.64, 8.3, 2.75, 13.20, 21.4),
+            Block.createCuboidShape(13.25, 10.64, 8.3, 16.0, 13.20, 21.4),
+            Block.createCuboidShape(0.0, 10.64, 17.8, 16.0, 23.76, 21.6)
         );
         // 东侧豪华大沙发 (dx=2, dz=1)
         SHAPES_BY_OFFSET[2][1] = VoxelShapes.union(
             Block.createCuboidShape(0.0, 13.44, 0.0, 7.68, 15.60, 16.0),
             Block.createCuboidShape(0.0, 11.12, 0.0, 5.12, 13.44, 16.0),
-            Block.createCuboidShape(8.0, 0.0, 0.0, 16.0, 10.64, 16.0),
-            Block.createCuboidShape(13.0, 10.64, 0.0, 16.0, 23.2, 16.0)
+            Block.createCuboidShape(7.8, 0.0, 0.0, 21.4, 10.64, 16.0),
+            Block.createCuboidShape(8.3, 10.64, 0.0, 21.4, 13.20, 2.75),
+            Block.createCuboidShape(8.3, 10.64, 13.25, 21.4, 13.20, 16.0),
+            Block.createCuboidShape(17.8, 10.64, 0.0, 21.6, 23.76, 16.0)
         );
         // 北侧豪华大沙发 (dx=1, dz=0)
         SHAPES_BY_OFFSET[1][0] = VoxelShapes.union(
             Block.createCuboidShape(0.0, 13.44, 8.32, 16.0, 15.60, 16.0),
             Block.createCuboidShape(0.0, 11.12, 10.88, 16.0, 13.44, 16.0),
-            Block.createCuboidShape(0.0, 0.0, 0.0, 16.0, 10.64, 8.0),
-            Block.createCuboidShape(0.0, 10.64, 0.0, 16.0, 23.2, 3.0)
+            Block.createCuboidShape(0.0, 0.0, -5.4, 16.0, 10.64, 8.2),
+            Block.createCuboidShape(0.0, 10.64, -5.4, 2.75, 13.20, 7.7),
+            Block.createCuboidShape(13.25, 10.64, -5.4, 16.0, 13.20, 7.7),
+            Block.createCuboidShape(0.0, 10.64, -5.6, 16.0, 23.76, -1.8)
         );
         // 西侧豪华大沙发 (dx=0, dz=1)
         SHAPES_BY_OFFSET[0][1] = VoxelShapes.union(
             Block.createCuboidShape(8.32, 13.44, 0.0, 16.0, 15.60, 16.0),
             Block.createCuboidShape(10.88, 11.12, 0.0, 16.0, 13.44, 16.0),
-            Block.createCuboidShape(0.0, 0.0, 0.0, 8.0, 10.64, 16.0),
-            Block.createCuboidShape(0.0, 10.64, 0.0, 3.0, 23.2, 16.0)
+            Block.createCuboidShape(-5.4, 0.0, 0.0, 8.2, 10.64, 16.0),
+            Block.createCuboidShape(-5.4, 10.64, 0.0, 7.7, 13.20, 2.75),
+            Block.createCuboidShape(-5.4, 10.64, 13.25, 7.7, 13.20, 16.0),
+            Block.createCuboidShape(-5.6, 10.64, 0.0, -1.8, 23.76, 16.0)
         );
         // 四角仅保留桌面外框与机箱护角
         SHAPES_BY_OFFSET[2][2] = VoxelShapes.union(
@@ -127,10 +135,27 @@ public class MahjongTablePartBlock extends Block {
             : ItemStack.EMPTY;
     }
 
+    public static int seatForOffset(int dx, int dz) {
+        if (dx == 1 && dz == 2) {
+            return 0;
+        }
+        if (dx == 2 && dz == 1) {
+            return 1;
+        }
+        if (dx == 1 && dz == 0) {
+            return 2;
+        }
+        if (dx == 0 && dz == 1) {
+            return 3;
+        }
+        return -1;
+    }
+
     @Override
     protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
         BlockPos center = centerPosOf(pos, state);
-        return MahjongTableBlock.handleInteraction(world, center, player, hit.getPos(), false);
+        int clickedSeat = seatForOffset(state.get(DX), state.get(DZ));
+        return MahjongTableBlock.handleInteraction(world, center, player, hit.getPos(), false, clickedSeat);
     }
 
     @Override

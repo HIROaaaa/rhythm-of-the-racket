@@ -10,6 +10,7 @@ import com.whale.ballsports.mahjong.core.model.MeldType;
 import com.whale.ballsports.mahjong.core.model.PlayerAction;
 import com.whale.ballsports.mahjong.core.model.PlayerHand;
 import com.whale.ballsports.mahjong.core.model.TileSuit;
+import com.whale.ballsports.mahjong.core.vfx.MahjongVfxCatalog;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -130,6 +131,9 @@ public final class MahjongGame {
     private final List<String> settlementLogs = new ArrayList<String>();
     private GameResult result;
     private MahjongRuleSettings ruleSettings;
+    private long nextVfxSeq = 1L;
+    private final List<MahjongVfxCatalog.VfxEvent> recentVfxEvents =
+        new ArrayList<MahjongVfxCatalog.VfxEvent>(MahjongVfxCatalog.MAX_RECENT_EVENTS);
 
     public MahjongGame(MahjongRule rule) {
         this(rule, MahjongRuleSettings.defaultForRule(rule != null ? rule.getRuleId() : "sichuan"));
@@ -193,6 +197,7 @@ public final class MahjongGame {
         winRecords.clear();
         settlementLogs.clear();
         firstRoundDiscards.clear();
+        recentVfxEvents.clear();
         result = null;
         revealedDoraCount = 0;
         lastDiscardSeat = -1;
@@ -246,6 +251,8 @@ public final class MahjongGame {
         } else {
             phase = GamePhase.DRAW;
         }
+        emitVfx(MahjongVfxCatalog.VfxType.ROUND_START, dealerSeat, -1, 0xF,
+            MahjongVfxCatalog.WinTier.NORMAL, false);
     }
 
     private List<Integer> buildDeck() {
@@ -356,6 +363,8 @@ public final class MahjongGame {
             }
             pendingExchanges[s] = null;
         }
+        emitVfx(MahjongVfxCatalog.VfxType.SICHUAN_SWAP_THREE, -1, -1, 0xF,
+            MahjongVfxCatalog.WinTier.NORMAL, false);
         if (rule.hasLackSelectionPhase()) {
             phase = GamePhase.LACK_SELECTION;
         } else {
@@ -386,6 +395,8 @@ public final class MahjongGame {
         }
         currentSeat = dealerSeat;
         phase = GamePhase.DRAW;
+        emitVfx(MahjongVfxCatalog.VfxType.SICHUAN_VOID_LOCKED, -1, -1, 0xF,
+            MahjongVfxCatalog.WinTier.NORMAL, false);
         return ActionResult.ok();
     }
 
@@ -424,6 +435,8 @@ public final class MahjongGame {
             int t = drawRawFromLiveWall();
             if (t >= MahjongTile.BASIC_TILE_KIND_COUNT) {
                 hands[seat].addFlower(t);
+                emitVfx(MahjongVfxCatalog.VfxType.FLOWER_REPLACE, seat, -1,
+                    MahjongVfxCatalog.seatBit(seat), MahjongVfxCatalog.WinTier.NORMAL, false);
                 continue;
             }
             return t;
@@ -637,6 +650,11 @@ public final class MahjongGame {
             riichiFlags[rs] = true;
             tenpaiLocked[rs] = true;
             ippatsuFlags[rs] = true;
+            boolean doubleRiichi = firstTurnUninterrupted && rivers[rs].size() <= 1 && turnCount <= 4;
+            emitVfx(
+                doubleRiichi ? MahjongVfxCatalog.VfxType.DOUBLE_RIICHI : MahjongVfxCatalog.VfxType.RIICHI,
+                rs, -1, MahjongVfxCatalog.seatBit(rs), MahjongVfxCatalog.WinTier.NORMAL, doubleRiichi
+            );
         }
     }
 
@@ -730,12 +748,26 @@ public final class MahjongGame {
     }
 
     private void finishKongAndDrawReplacement(int seat, MeldType kongType, int targetSeat) {
+        emitVfx(
+            kongType == MeldType.AN_GANG
+                ? MahjongVfxCatalog.VfxType.KAN_CONCEALED
+                : MahjongVfxCatalog.VfxType.KAN_OPEN,
+            seat, targetSeat, MahjongVfxCatalog.seatBit(seat), MahjongVfxCatalog.WinTier.NORMAL, false
+        );
         int[] taxDeltas = new int[4];
         List<String> taxLogs = new ArrayList<String>();
         rule.onKongDeclared(this, seat, kongType, targetSeat, taxDeltas, taxLogs);
         if (hasAnyNonZero(taxDeltas)) {
             gangTaxRecords.add(new GangTaxRecord(seat, taxDeltas));
             settlementLogs.addAll(taxLogs);
+            int taxMask = 0;
+            for (int s = 0; s < 4; s++) {
+                if (taxDeltas[s] < 0) {
+                    taxMask |= (1 << s);
+                }
+            }
+            emitVfx(MahjongVfxCatalog.VfxType.SICHUAN_RAIN, seat, targetSeat, taxMask,
+                MahjongVfxCatalog.WinTier.NORMAL, kongType != MeldType.AN_GANG);
         }
 
         // 日麻四杠散了检查
@@ -758,6 +790,8 @@ public final class MahjongGame {
             deadWall.add(insertPos, refill);
             if (revealedDoraCount < 5) {
                 revealedDoraCount++;
+                emitVfx(MahjongVfxCatalog.VfxType.DORA_REVEAL, seat, -1,
+                    MahjongVfxCatalog.seatBit(seat), MahjongVfxCatalog.WinTier.NORMAL, false);
             }
         } else {
             replacement = drawTileWithFlowerReplacement(seat);
@@ -967,13 +1001,16 @@ public final class MahjongGame {
             hands[claimer].removeClosedTile(lastDiscardTile);
         }
         List<Integer> tiles = Arrays.asList(lastDiscardTile, lastDiscardTile, lastDiscardTile);
-        hands[claimer].addMeld(new Meld(MeldType.PENG, tiles, lastDiscardSeat, lastDiscardTile));
+        int sourceSeat = lastDiscardSeat;
+        hands[claimer].addMeld(new Meld(MeldType.PENG, tiles, sourceSeat, lastDiscardTile));
 
         lastDiscardSeat = -1;
         lastDiscardTile = -1;
         currentSeat = claimer;
         // 碰后 drawnTile 保持 -1，必须打出一张牌
         phase = GamePhase.DISCARD;
+        emitVfx(MahjongVfxCatalog.VfxType.PON, claimer, sourceSeat,
+            MahjongVfxCatalog.seatBit(claimer), MahjongVfxCatalog.WinTier.NORMAL, false);
     }
 
     private void executeChiClaim(int claimer, List<Integer> meldTiles) {
@@ -1002,13 +1039,16 @@ public final class MahjongGame {
             }
             hands[claimer].removeClosedTile(t);
         }
-        hands[claimer].addMeld(new Meld(MeldType.CHI, meldTiles, lastDiscardSeat, lastDiscardTile));
+        int sourceSeat = lastDiscardSeat;
+        hands[claimer].addMeld(new Meld(MeldType.CHI, meldTiles, sourceSeat, lastDiscardTile));
 
         lastDiscardSeat = -1;
         lastDiscardTile = -1;
         currentSeat = claimer;
         // 吃后 drawnTile 保持 -1，必须打出一张牌
         phase = GamePhase.DISCARD;
+        emitVfx(MahjongVfxCatalog.VfxType.CHI, claimer, sourceSeat,
+            MahjongVfxCatalog.seatBit(claimer), MahjongVfxCatalog.WinTier.NORMAL, false);
     }
 
     private void removeLastDiscardFromRiver() {
@@ -1020,6 +1060,13 @@ public final class MahjongGame {
     }
 
     private void executeSingleWin(int winner, int loser, boolean tsumo, int winTile, MahjongRule.WinEvaluation eval) {
+        boolean specialBonus = lastDrawWasRinshan || lastDrawWasLastTile || firstTurnUninterrupted;
+        MahjongVfxCatalog.WinTier winTier = MahjongVfxCatalog.classifyWinTier(
+            rule, eval.getFan(), eval.getFu(), firstTurnUninterrupted && tsumo);
+        MahjongVfxCatalog.WinVoiceTier voiceTier = MahjongVfxCatalog.classifyWinVoiceTier(
+            rule, eval.getFan(), eval.getFu(), firstTurnUninterrupted && tsumo);
+        MahjongVfxCatalog.SpecialWinCallout specialCallout = MahjongVfxCatalog.classifySpecialWinCallout(
+            lastDrawWasRinshan, false, lastDrawWasLastTile);
         int[] deltas = new int[4];
         List<String> logs = new ArrayList<String>();
         rule.settleWin(this, winner, loser, tsumo, eval, deltas, logs);
@@ -1030,7 +1077,17 @@ public final class MahjongGame {
         riichiFlags[winner] = false;
         ippatsuFlags[winner] = false;
 
-        if (!rule.continuesAfterWin() || countActivePlayers() <= 1) {
+        boolean continuesBlood = rule.continuesAfterWin() && countActivePlayers() > 1;
+        emitVfx(
+            tsumo ? MahjongVfxCatalog.VfxType.TSUMO : MahjongVfxCatalog.VfxType.RON,
+            winner, loser, MahjongVfxCatalog.seatBit(winner), winTier, specialBonus, voiceTier, specialCallout
+        );
+        if (continuesBlood) {
+            emitVfx(MahjongVfxCatalog.VfxType.SICHUAN_BLOOD_WIN, winner, -1,
+                MahjongVfxCatalog.seatBit(winner), winTier, false);
+        }
+
+        if (!continuesBlood) {
             finishAgari("胡牌结束");
             return;
         }
@@ -1039,9 +1096,21 @@ public final class MahjongGame {
 
     private void executeRonWinners(List<Integer> winners, int loser, int winTile, boolean robbingKong) {
         int[] totalDeltas = new int[4];
+        int winnerMask = 0;
+        MahjongVfxCatalog.WinTier bestTier = MahjongVfxCatalog.WinTier.NORMAL;
+        MahjongVfxCatalog.WinVoiceTier bestVoiceTier = MahjongVfxCatalog.WinVoiceTier.NONE;
+        boolean lastTile = !robbingKong && liveWall.isEmpty();
+        boolean specialBonus = robbingKong || lastTile || firstTurnUninterrupted;
+        MahjongVfxCatalog.SpecialWinCallout specialCallout = MahjongVfxCatalog.classifySpecialWinCallout(
+            false, robbingKong, lastTile);
         for (int w : winners) {
             MahjongRule.WinEvaluation eval = rule.evaluateWin(
-                this, w, winTile, false, robbingKong, false, !robbingKong && liveWall.isEmpty());
+                this, w, winTile, false, robbingKong, false, lastTile);
+            bestTier = MahjongVfxCatalog.WinTier.max(bestTier,
+                MahjongVfxCatalog.classifyWinTier(rule, eval.getFan(), eval.getFu(), false));
+            bestVoiceTier = MahjongVfxCatalog.WinVoiceTier.max(bestVoiceTier,
+                MahjongVfxCatalog.classifyWinVoiceTier(rule, eval.getFan(), eval.getFu(), false));
+            winnerMask |= MahjongVfxCatalog.seatBit(w);
             int[] deltas = new int[4];
             List<String> logs = new ArrayList<String>();
             rule.settleWin(this, w, loser, false, eval, deltas, logs);
@@ -1055,7 +1124,16 @@ public final class MahjongGame {
             ippatsuFlags[w] = false;
         }
 
-        if (!rule.continuesAfterWin() || countActivePlayers() <= 1) {
+        boolean continuesBlood = rule.continuesAfterWin() && countActivePlayers() > 1;
+        if (!winners.isEmpty()) {
+            emitVfx(MahjongVfxCatalog.VfxType.RON, winners.get(0), loser, winnerMask, bestTier, specialBonus,
+                bestVoiceTier, specialCallout);
+            if (continuesBlood) {
+                emitVfx(MahjongVfxCatalog.VfxType.SICHUAN_BLOOD_WIN, winners.get(0), -1, winnerMask, bestTier, false);
+            }
+        }
+
+        if (!continuesBlood) {
             lastDiscardSeat = -1;
             lastDiscardTile = -1;
             finishAgari(winners.size() > 1 ? "一炮多响结束" : "荣和结束");
@@ -1080,6 +1158,18 @@ public final class MahjongGame {
         List<String> logs = new ArrayList<String>();
         rule.settleRyukyoku(this, reason, deltas, logs);
         settlementLogs.addAll(logs);
+        if ("sichuan".equals(rule.getRuleId()) && hasAnyNonZero(deltas)) {
+            int deltaMask = 0;
+            for (int s = 0; s < 4; s++) {
+                if (deltas[s] != 0) {
+                    deltaMask |= (1 << s);
+                }
+            }
+            emitVfx(MahjongVfxCatalog.VfxType.SICHUAN_END_SETTLE, -1, -1, deltaMask,
+                MahjongVfxCatalog.WinTier.NORMAL, false);
+        }
+        emitVfx(MahjongVfxCatalog.VfxType.EXHAUSTIVE_DRAW, -1, -1, 0xF,
+            MahjongVfxCatalog.WinTier.NORMAL, false);
         phase = GamePhase.RYUKYOKU;
         int[] totalDeltas = new int[4];
         for (int s = 0; s < 4; s++) {
@@ -1570,6 +1660,8 @@ public final class MahjongGame {
             return ActionResult.rejected("打出该牌后未构成有效听牌，无法报听锁牌");
         }
         tenpaiLocked[seat] = true;
+        emitVfx(MahjongVfxCatalog.VfxType.TENPAI_LOCK, seat, -1,
+            MahjongVfxCatalog.seatBit(seat), MahjongVfxCatalog.WinTier.NORMAL, false);
         return executeDiscard(seat, tile);
     }
 
@@ -1627,6 +1719,46 @@ public final class MahjongGame {
 
     public List<Integer> getFirstRoundDiscards() {
         return Collections.unmodifiableList(firstRoundDiscards);
+    }
+
+    private void emitVfx(MahjongVfxCatalog.VfxType type,
+                         int actorSeat,
+                         int sourceSeat,
+                         int actorMask,
+                         MahjongVfxCatalog.WinTier winTier,
+                         boolean specialBonus) {
+        emitVfx(type, actorSeat, sourceSeat, actorMask, winTier, specialBonus,
+            MahjongVfxCatalog.WinVoiceTier.NONE, MahjongVfxCatalog.SpecialWinCallout.NONE);
+    }
+
+    private void emitVfx(MahjongVfxCatalog.VfxType type,
+                         int actorSeat,
+                         int sourceSeat,
+                         int actorMask,
+                         MahjongVfxCatalog.WinTier winTier,
+                         boolean specialBonus,
+                         MahjongVfxCatalog.WinVoiceTier winVoiceTier,
+                         MahjongVfxCatalog.SpecialWinCallout specialWinCallout) {
+        if (recentVfxEvents.size() >= MahjongVfxCatalog.MAX_RECENT_EVENTS) {
+            recentVfxEvents.remove(0);
+        }
+        recentVfxEvents.add(new MahjongVfxCatalog.VfxEvent(
+            nextVfxSeq++, type, actorSeat, sourceSeat, actorMask, winTier, specialBonus,
+            winVoiceTier, specialWinCallout));
+    }
+
+    public List<MahjongVfxCatalog.VfxEvent> getRecentVfxEvents() {
+        return Collections.unmodifiableList(new ArrayList<MahjongVfxCatalog.VfxEvent>(recentVfxEvents));
+    }
+
+    public long getNextVfxSeq() {
+        return nextVfxSeq;
+    }
+
+    public void setNextVfxSeq(long nextVfxSeq) {
+        if (nextVfxSeq > 0L) {
+            this.nextVfxSeq = nextVfxSeq;
+        }
     }
 
     public int getTotalKongCount() {

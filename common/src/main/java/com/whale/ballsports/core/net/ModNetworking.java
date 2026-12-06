@@ -66,6 +66,7 @@ public final class ModNetworking {
 	public static final byte ACTION_SMASH_ACTIVATE = 4;
 	public static final byte ACTION_BADMINTON_STATE = 5;
 	public static final byte ACTION_TWIDDLE = 6;
+	public static final byte ACTION_HIDDEN_SERVE = 7;
 
 	private static final int PINGPONG_SWING_TICKS = 6;
 	private static final int TWIDDLE_COOLDOWN_TICKS = 6;
@@ -154,12 +155,16 @@ public final class ModNetworking {
 				com.whale.ballsports.core.match.SportType sport =
 						com.whale.ballsports.core.match.SportType.byId(sportId);
 				if (server.isSingleplayer() || player.hasPermissionLevel(2)) {
-					if (isStep) {
-						com.whale.ballsports.core.match.BallSportsMatchConfig.stepDefaultRule(sport, ruleId, valueOrDir);
+					if (com.whale.ballsports.core.match.BallSportsMatchConfig.applyGlobalExtRule(ruleId, isStep, valueOrDir)) {
+						com.whale.ballsports.mahjong.world.MahjongTableBlockEntity.propagateGlobalDefaultsToAll(server, ruleId);
 					} else {
-						com.whale.ballsports.core.match.BallSportsMatchConfig.setDefaultRuleInt(sport, ruleId, valueOrDir);
+						if (isStep) {
+							com.whale.ballsports.core.match.BallSportsMatchConfig.stepDefaultRule(sport, ruleId, valueOrDir);
+						} else {
+							com.whale.ballsports.core.match.BallSportsMatchConfig.setDefaultRuleInt(sport, ruleId, valueOrDir);
+						}
+						ScoreboardMatchRegistry.propagateGlobalConfigToWaitingBoards(sport);
 					}
-					ScoreboardMatchRegistry.propagateGlobalConfigToWaitingBoards(sport);
 					broadcastMatchConfigSync(server);
 				} else {
 					sendMatchConfigToPlayer(player);
@@ -275,10 +280,12 @@ public final class ModNetworking {
 			boolean badmintonServeBackhand = !buf.isReadable() || buf.readBoolean();
 			float badmintonHoldCharge = buf.isReadable() ? buf.readFloat() : 0.0F;
 			int swingDurationTicks = buf.isReadable() ? buf.readVarInt() : PINGPONG_SWING_TICKS;
+			int hiddenServeTicks = buf.isReadable() ? buf.readVarInt() : 0;
 			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
 					applyPose(uuid, tilt, sideTilt, PlayerHand.byId(handId), swingPower, autoHand,
 							StrokeType.byId(strokeId), smashMeter, smashActive, stamina, staminaActive,
-							badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks));
+							badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks,
+							hiddenServeTicks));
 		});
 
 		BallSportsServices.client().registerS2C(MOTION_CHANNEL, buf -> {
@@ -344,6 +351,10 @@ public final class ModNetworking {
 				}
 				if (mc.currentScreen instanceof com.whale.ballsports.core.client.SportSettingsScreen) {
 					((com.whale.ballsports.core.client.SportSettingsScreen) mc.currentScreen).refreshFromSync();
+				} else if (mc.currentScreen instanceof com.whale.ballsports.core.client.BallSportsSettingsScreen) {
+					((com.whale.ballsports.core.client.BallSportsSettingsScreen) mc.currentScreen).refreshFromSync();
+				} else if (mc.currentScreen instanceof com.whale.ballsports.mahjong.client.MahjongGlobalSettingsScreen) {
+					((com.whale.ballsports.mahjong.client.MahjongGlobalSettingsScreen) mc.currentScreen).refreshFromSync();
 				}
 			});
 		});
@@ -481,11 +492,22 @@ public final class ModNetworking {
 		});
 	}
 
-	/** 按 R 键切换定制乒乓球拍的正反手击球胶皮面（红 <-> 黑倒板）。 */
+	/** 按 B 键切换定制乒乓球拍的正反手击球胶皮面（红 <-> 黑倒板）。 */
 	public static void sendTwiddlePaddle() {
 		final int handId = ballSportsClientHand();
 		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
 			buf.writeByte(ACTION_TWIDDLE);
+			buf.writeFloat(0.0F);
+			buf.writeFloat(0.0F);
+			buf.writeByte((byte) handId);
+		});
+	}
+
+	/** 触发乒乓球遮挡发球准备动作（侧身+副手掩护，在发球击球瞬间隐蔽旋转与轨迹线索）。 */
+	public static void sendHiddenServe() {
+		final int handId = ballSportsClientHand();
+		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
+			buf.writeByte(ACTION_HIDDEN_SERVE);
 			buf.writeFloat(0.0F);
 			buf.writeFloat(0.0F);
 			buf.writeByte((byte) handId);
@@ -574,6 +596,7 @@ public final class ModNetworking {
 			buf.writeBoolean(state.badmintonServeBackhand);
 			buf.writeFloat(state.badmintonHoldCharge);
 			buf.writeVarInt(state.swingDurationTicks);
+			buf.writeVarInt(state.hiddenServeRemainingTicks(owner.getWorld().getTime()));
 		});
 	}
 
@@ -753,6 +776,19 @@ public final class ModNetworking {
 			case ACTION_TWIDDLE:
 				handleTwiddlePaddle(player);
 				break;
+			case ACTION_HIDDEN_SERVE:
+				if (!PingPongPaddleItem.isPingPongPaddle(player.getMainHandStack())) {
+					return;
+				}
+				long hideNow = player.getWorld().getTime();
+				state.hiddenServeUntil = hideNow + 15L;
+				player.getWorld().playSound(null, player.getX(), player.getY(), player.getZ(),
+						net.minecraft.sound.SoundEvents.ITEM_ARMOR_EQUIP_LEATHER,
+						net.minecraft.sound.SoundCategory.PLAYERS, 0.55F, 1.25F);
+				player.sendMessage(net.minecraft.text.Text.translatable("message.ballsports.hidden_serve.ready")
+						.formatted(net.minecraft.util.Formatting.AQUA), true);
+				PaddlePoseTracker.broadcast(player.getServer(), player, true);
+				break;
 			default:
 				break;
 		}
@@ -880,7 +916,7 @@ public final class ModNetworking {
 		TableGeometry.TableSpec nearSpec = TableGeometry.findTableSpec(player.getWorld(), player.getPos());
 		for (PingPongBallEntity ball : player.getWorld()
 				.getEntitiesByClass(PingPongBallEntity.class, searchBox,
-						ball -> !ball.isRemoved() && !ball.isReturning() && !ball.isPointEnded())) {
+						ball -> !ball.isRemoved() && !ball.isReturning() && !ball.isPointEnded() && !ball.isResolvedDeadBall())) {
 			Vec3d ballCenter = ball.getBoundingBox().getCenter();
 			Vec3d prevBallCenter = ballCenter.subtract(ball.getPhysicsVelocity());
 			boolean ballOverTable = nearSpec != null
@@ -921,6 +957,11 @@ public final class ModNetworking {
 		if (target != null) {
 			TableGeometry.SpatialContext ctx = TableGeometry.captureContext(player.getWorld(), player, target);
 			boolean wasServe = ctx.isServe;
+			boolean useHiddenServe = wasServe && state.isHiddenServeReady(now);
+			if (useHiddenServe) {
+				state.hiddenServeUntil = -1000L;
+				target.armHiddenServeForNextHit();
+			}
 			boolean useSmash = state.smashActive && !wasServe;
 			double effectiveTilt = state.tilt;
 			double effectiveSide = state.sideTilt;
@@ -937,7 +978,7 @@ public final class ModNetworking {
 					effectiveTilt = Math.max(-0.15, Math.min(0.30, effectiveTilt));
 				}
 			}
-			if (bestHitDist <= targetCoreLimit || useSmash) {
+			if (bestHitDist <= targetCoreLimit || useSmash || (wasServe && state.serveMode)) {
 				hitConnected = target.hitByPaddle(player, effectiveTilt, effectiveSide, effectivePower,
 						hand, stroke, ctx, 1.0, state.serveMode, useSmash, effAutoTilt,
 						forwardInput, sneaking, yawSwipeDeg);
@@ -1163,10 +1204,12 @@ public final class ModNetworking {
 								  float smashMeter, boolean smashActive,
 								  float stamina, boolean staminaActive,
 								  byte badmintonHoldState, boolean badmintonServeBackhand,
-								  float badmintonHoldCharge, int swingDurationTicks) {
+								  float badmintonHoldCharge, int swingDurationTicks,
+								  int hiddenServeTicks) {
 		com.whale.ballsports.core.client.PaddlePoseCache.update(
 				uuid, tilt, sideTilt, hand, swingPower, autoHand, stroke,
-				badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks);
+				badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks,
+				hiddenServeTicks);
 
 		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
 		if (client.player != null && client.player.getUuid().equals(uuid)) {

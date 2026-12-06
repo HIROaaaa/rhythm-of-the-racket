@@ -57,6 +57,18 @@ public final class MahjongTableLayout {
     public static final float MELD_FRONT_SAFE_MIN_X = 0.240F;
     public static final float HAND_MELD_SAFETY_GAP = 0.065F;
 
+    // 东家标记、听牌提示条与四家状态标签的安全无牌区坐标（距 24 张弃牌河与牌墙均保留清晰留白，零重合）
+    public static final float SEAT_LABEL_LOCAL_X = -0.395F;
+    public static final float SEAT_LABEL_LOCAL_Z = 0.395F;
+    public static final float SEAT_LABEL_BOUND_RADIUS = 0.110F;
+    public static final float DEALER_BADGE_LOCAL_X = -0.292F;
+    public static final float DEALER_BADGE_LOCAL_Z = 0.506F;
+    public static final float DEALER_BADGE_SIZE = 0.050F;
+    public static final float TENPAI_BAR_LOCAL_X = -0.155F;
+    public static final float TENPAI_BAR_LOCAL_Z = 0.191F;
+    public static final float TENPAI_BAR_W = 0.064F;
+    public static final float TENPAI_BAR_D = 0.012F;
+
     public static final double MAX_PICK_DISTANCE = 4.5D;
 
     public static final class MeldTilePlacement {
@@ -270,6 +282,34 @@ public final class MahjongTableLayout {
             default:
                 outXZ[0] = worldX;
                 outXZ[1] = worldZ;
+                break;
+        }
+    }
+
+    /**
+     * 将指定座位（0..3）局部坐标系 (lx, lz) 旋转回牌桌中心世界平面偏移 (wx, wz)，与 {@link #toSeatLocalXZ} 互为精确逆变换。
+     */
+    public static void seatLocalToWorldXZ(int seat, float lx, float lz, float[] outXZ) {
+        switch (seat & 3) {
+            case 0:
+                outXZ[0] = lx;
+                outXZ[1] = lz;
+                break;
+            case 1:
+                outXZ[0] = lz;
+                outXZ[1] = -lx;
+                break;
+            case 2:
+                outXZ[0] = -lx;
+                outXZ[1] = -lz;
+                break;
+            case 3:
+                outXZ[0] = -lz;
+                outXZ[1] = lx;
+                break;
+            default:
+                outXZ[0] = lx;
+                outXZ[1] = lz;
                 break;
         }
     }

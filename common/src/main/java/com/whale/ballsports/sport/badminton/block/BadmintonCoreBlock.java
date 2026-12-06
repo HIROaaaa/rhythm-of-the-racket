@@ -27,6 +27,8 @@ public class BadmintonCoreBlock extends BadmintonCourtBlock {
 	public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
 		if (!world.isClient && !state.isOf(newState.getBlock())) {
 			BadmintonCourtGeometry.unregisterCourt(world, pos);
+			com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyVenueBroken(
+					world, net.minecraft.util.math.Vec3d.ofCenter(pos), 24.0);
 		}
 		super.onStateReplaced(state, world, pos, newState, moved);
 	}

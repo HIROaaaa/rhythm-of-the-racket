@@ -11,6 +11,7 @@ import com.whale.ballsports.mahjong.core.model.MeldType;
 import com.whale.ballsports.mahjong.core.model.PlayerAction;
 import com.whale.ballsports.mahjong.core.model.PlayerHand;
 import com.whale.ballsports.mahjong.core.model.TileSuit;
+import com.whale.ballsports.mahjong.core.vfx.MahjongVfxCatalog;
 import com.whale.ballsports.mahjong.world.MahjongMaidBridge;
 import com.whale.ballsports.mahjong.world.TableAnimState;
 import net.minecraft.util.math.BlockPos;
@@ -65,6 +66,8 @@ public final class MahjongClientView {
     private final boolean allowTenpaiChange;
     private final boolean sichuanExchangeTiles;
     private final boolean muteMaidVoice;
+    private final boolean hideHandsFromSpectators;
+    private final int aiActionSpeedPercent;
     private final boolean maidCompatAvailable;
     private final int viewerSeat;
     private final GamePhase phase;
@@ -121,6 +124,7 @@ public final class MahjongClientView {
     private final int publicNoticeSeat;
     private final int privateNoticeSeq;
     private final int privateNoticeKind;
+    private final List<MahjongVfxCatalog.VfxEvent> recentVfxEvents;
     private final long clientReceiveTimeMs;
 
     public MahjongClientView(BlockPos tablePos,
@@ -179,7 +183,7 @@ public final class MahjongClientView {
                              int privateNoticeKind) {
         this(
             tablePos, ruleId, hkMinFan, aiDifficulty,
-            MahjongRuleSettings.DealerRule.WINNER_DEALER.ordinal(), true, true, false, false,
+            MahjongRuleSettings.DealerRule.WINNER_DEALER.ordinal(), true, true, true, false, false,
             viewerSeat, phase, currentSeat, dealerSeat, prevalentWind, remainingWallTiles, pot, honba,
             lastDiscardSeat, lastDiscardTile, doraIndicators,
             seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, riichiFlags, seatTenpai, wonFlags,
@@ -189,7 +193,8 @@ public final class MahjongClientView {
             resultReason, winRecords, scoreDeltas, settlementLogs,
             animState, animElapsedTicks, animDurationTicks, dice1, dice2,
             animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
-            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            Collections.<MahjongVfxCatalog.VfxEvent>emptyList()
         );
     }
 
@@ -253,7 +258,7 @@ public final class MahjongClientView {
                              int privateNoticeKind) {
         this(
             tablePos, ruleId, hkMinFan, aiDifficulty,
-            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, false, maidCompatAvailable,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, true, false, maidCompatAvailable,
             viewerSeat, phase, currentSeat, dealerSeat, prevalentWind, remainingWallTiles, pot, honba,
             lastDiscardSeat, lastDiscardTile, doraIndicators,
             seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, riichiFlags, seatTenpai, wonFlags,
@@ -263,7 +268,8 @@ public final class MahjongClientView {
             resultReason, winRecords, scoreDeltas, settlementLogs,
             animState, animElapsedTicks, animDurationTicks, dice1, dice2,
             animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
-            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            Collections.<MahjongVfxCatalog.VfxEvent>emptyList()
         );
     }
 
@@ -327,6 +333,246 @@ public final class MahjongClientView {
                              int publicNoticeSeat,
                              int privateNoticeSeq,
                              int privateNoticeKind) {
+        this(
+            tablePos, ruleId, hkMinFan, aiDifficulty,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice,
+            false, MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, maidCompatAvailable,
+            viewerSeat, phase, currentSeat, dealerSeat, prevalentWind, remainingWallTiles, pot, honba,
+            lastDiscardSeat, lastDiscardTile, doraIndicators,
+            seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, tenpaiLockedFlags, seatTenpai, wonFlags,
+            lackSuitOrdinals, closedCounts, hasDrawnTile, drawnTiles, flowerCounts,
+            riichiDiscardIndices, hoveredHandIndices, closedTiles, rivers, melds, legalActions,
+            legalHuTile, legalHuFan, legalHuTsumo, legalHuYaku,
+            resultReason, winRecords, scoreDeltas, settlementLogs,
+            animState, animElapsedTicks, animDurationTicks, dice1, dice2,
+            animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            Collections.<MahjongVfxCatalog.VfxEvent>emptyList()
+        );
+    }
+
+    public MahjongClientView(BlockPos tablePos,
+                             String ruleId,
+                             int hkMinFan,
+                             String aiDifficulty,
+                             int dealerRuleOrdinal,
+                             boolean allowTenpaiChange,
+                             boolean sichuanExchangeTiles,
+                             boolean muteMaidVoice,
+                             boolean maidCompatAvailable,
+                             int viewerSeat,
+                             GamePhase phase,
+                             int currentSeat,
+                             int dealerSeat,
+                             int prevalentWind,
+                             int remainingWallTiles,
+                             int pot,
+                             int honba,
+                             int lastDiscardSeat,
+                             int lastDiscardTile,
+                             List<Integer> doraIndicators,
+                             boolean[] seatOccupied,
+                             boolean[] seatIsHuman,
+                             String[] seatNames,
+                             int[] scores,
+                             boolean[] riichiFlags,
+                             boolean[] tenpaiLockedFlags,
+                             boolean[] seatTenpai,
+                             boolean[] wonFlags,
+                             int[] lackSuitOrdinals,
+                             int[] closedCounts,
+                             boolean[] hasDrawnTile,
+                             int[] drawnTiles,
+                             int[] flowerCounts,
+                             int[] riichiDiscardIndices,
+                             int[] hoveredHandIndices,
+                             List<List<Integer>> closedTiles,
+                             List<List<Integer>> rivers,
+                             List<List<MeldView>> melds,
+                             List<PlayerAction> legalActions,
+                             int legalHuTile,
+                             int legalHuFan,
+                             boolean legalHuTsumo,
+                             List<String> legalHuYaku,
+                             String resultReason,
+                             List<GameResult.WinRecord> winRecords,
+                             int[] scoreDeltas,
+                             List<String> settlementLogs,
+                             TableAnimState animState,
+                             int animElapsedTicks,
+                             int animDurationTicks,
+                             int dice1,
+                             int dice2,
+                             int animTriggerSeat,
+                             int actionEventSeq,
+                             int lastEventTypeOrdinal,
+                             int publicNoticeSeq,
+                             int publicNoticeKind,
+                             int publicNoticeSeat,
+                             int privateNoticeSeq,
+                             int privateNoticeKind,
+                             List<MahjongVfxCatalog.VfxEvent> recentVfxEvents) {
+        this(
+            tablePos, ruleId, hkMinFan, aiDifficulty,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice,
+            false, MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, maidCompatAvailable,
+            viewerSeat, phase, currentSeat, dealerSeat, prevalentWind, remainingWallTiles, pot, honba,
+            lastDiscardSeat, lastDiscardTile, doraIndicators,
+            seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, tenpaiLockedFlags, seatTenpai, wonFlags,
+            lackSuitOrdinals, closedCounts, hasDrawnTile, drawnTiles, flowerCounts,
+            riichiDiscardIndices, hoveredHandIndices, closedTiles, rivers, melds, legalActions,
+            legalHuTile, legalHuFan, legalHuTsumo, legalHuYaku,
+            resultReason, winRecords, scoreDeltas, settlementLogs,
+            animState, animElapsedTicks, animDurationTicks, dice1, dice2,
+            animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            recentVfxEvents
+        );
+    }
+
+    public MahjongClientView(BlockPos tablePos,
+                             String ruleId,
+                             int hkMinFan,
+                             String aiDifficulty,
+                             int dealerRuleOrdinal,
+                             boolean allowTenpaiChange,
+                             boolean sichuanExchangeTiles,
+                             boolean muteMaidVoice,
+                             boolean hideHandsFromSpectators,
+                             boolean maidCompatAvailable,
+                             int viewerSeat,
+                             GamePhase phase,
+                             int currentSeat,
+                             int dealerSeat,
+                             int prevalentWind,
+                             int remainingWallTiles,
+                             int pot,
+                             int honba,
+                             int lastDiscardSeat,
+                             int lastDiscardTile,
+                             List<Integer> doraIndicators,
+                             boolean[] seatOccupied,
+                             boolean[] seatIsHuman,
+                             String[] seatNames,
+                             int[] scores,
+                             boolean[] riichiFlags,
+                             boolean[] tenpaiLockedFlags,
+                             boolean[] seatTenpai,
+                             boolean[] wonFlags,
+                             int[] lackSuitOrdinals,
+                             int[] closedCounts,
+                             boolean[] hasDrawnTile,
+                             int[] drawnTiles,
+                             int[] flowerCounts,
+                             int[] riichiDiscardIndices,
+                             int[] hoveredHandIndices,
+                             List<List<Integer>> closedTiles,
+                             List<List<Integer>> rivers,
+                             List<List<MeldView>> melds,
+                             List<PlayerAction> legalActions,
+                             int legalHuTile,
+                             int legalHuFan,
+                             boolean legalHuTsumo,
+                             List<String> legalHuYaku,
+                             String resultReason,
+                             List<GameResult.WinRecord> winRecords,
+                             int[] scoreDeltas,
+                             List<String> settlementLogs,
+                             TableAnimState animState,
+                             int animElapsedTicks,
+                             int animDurationTicks,
+                             int dice1,
+                             int dice2,
+                             int animTriggerSeat,
+                             int actionEventSeq,
+                             int lastEventTypeOrdinal,
+                             int publicNoticeSeq,
+                             int publicNoticeKind,
+                             int publicNoticeSeat,
+                             int privateNoticeSeq,
+                             int privateNoticeKind,
+                             List<MahjongVfxCatalog.VfxEvent> recentVfxEvents) {
+        this(
+            tablePos, ruleId, hkMinFan, aiDifficulty,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice,
+            hideHandsFromSpectators, MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, maidCompatAvailable,
+            viewerSeat, phase, currentSeat, dealerSeat, prevalentWind, remainingWallTiles, pot, honba,
+            lastDiscardSeat, lastDiscardTile, doraIndicators,
+            seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, tenpaiLockedFlags, seatTenpai, wonFlags,
+            lackSuitOrdinals, closedCounts, hasDrawnTile, drawnTiles, flowerCounts,
+            riichiDiscardIndices, hoveredHandIndices, closedTiles, rivers, melds, legalActions,
+            legalHuTile, legalHuFan, legalHuTsumo, legalHuYaku,
+            resultReason, winRecords, scoreDeltas, settlementLogs,
+            animState, animElapsedTicks, animDurationTicks, dice1, dice2,
+            animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            recentVfxEvents
+        );
+    }
+
+    public MahjongClientView(BlockPos tablePos,
+                             String ruleId,
+                             int hkMinFan,
+                             String aiDifficulty,
+                             int dealerRuleOrdinal,
+                             boolean allowTenpaiChange,
+                             boolean sichuanExchangeTiles,
+                             boolean muteMaidVoice,
+                             boolean hideHandsFromSpectators,
+                             int aiActionSpeedPercent,
+                             boolean maidCompatAvailable,
+                             int viewerSeat,
+                             GamePhase phase,
+                             int currentSeat,
+                             int dealerSeat,
+                             int prevalentWind,
+                             int remainingWallTiles,
+                             int pot,
+                             int honba,
+                             int lastDiscardSeat,
+                             int lastDiscardTile,
+                             List<Integer> doraIndicators,
+                             boolean[] seatOccupied,
+                             boolean[] seatIsHuman,
+                             String[] seatNames,
+                             int[] scores,
+                             boolean[] riichiFlags,
+                             boolean[] tenpaiLockedFlags,
+                             boolean[] seatTenpai,
+                             boolean[] wonFlags,
+                             int[] lackSuitOrdinals,
+                             int[] closedCounts,
+                             boolean[] hasDrawnTile,
+                             int[] drawnTiles,
+                             int[] flowerCounts,
+                             int[] riichiDiscardIndices,
+                             int[] hoveredHandIndices,
+                             List<List<Integer>> closedTiles,
+                             List<List<Integer>> rivers,
+                             List<List<MeldView>> melds,
+                             List<PlayerAction> legalActions,
+                             int legalHuTile,
+                             int legalHuFan,
+                             boolean legalHuTsumo,
+                             List<String> legalHuYaku,
+                             String resultReason,
+                             List<GameResult.WinRecord> winRecords,
+                             int[] scoreDeltas,
+                             List<String> settlementLogs,
+                             TableAnimState animState,
+                             int animElapsedTicks,
+                             int animDurationTicks,
+                             int dice1,
+                             int dice2,
+                             int animTriggerSeat,
+                             int actionEventSeq,
+                             int lastEventTypeOrdinal,
+                             int publicNoticeSeq,
+                             int publicNoticeKind,
+                             int publicNoticeSeat,
+                             int privateNoticeSeq,
+                             int privateNoticeKind,
+                             List<MahjongVfxCatalog.VfxEvent> recentVfxEvents) {
         this.tablePos = tablePos;
         this.ruleId = ruleId;
         this.hkMinFan = hkMinFan;
@@ -335,6 +581,8 @@ public final class MahjongClientView {
         this.allowTenpaiChange = allowTenpaiChange;
         this.sichuanExchangeTiles = sichuanExchangeTiles;
         this.muteMaidVoice = muteMaidVoice;
+        this.hideHandsFromSpectators = hideHandsFromSpectators;
+        this.aiActionSpeedPercent = MahjongRuleSettings.clampAiActionSpeedPercent(aiActionSpeedPercent);
         this.maidCompatAvailable = maidCompatAvailable;
         this.viewerSeat = viewerSeat;
         this.phase = phase;
@@ -399,6 +647,9 @@ public final class MahjongClientView {
         this.publicNoticeSeat = publicNoticeSeat;
         this.privateNoticeSeq = privateNoticeSeq;
         this.privateNoticeKind = privateNoticeKind;
+        this.recentVfxEvents = recentVfxEvents == null
+            ? Collections.<MahjongVfxCatalog.VfxEvent>emptyList()
+            : Collections.unmodifiableList(new ArrayList<MahjongVfxCatalog.VfxEvent>(recentVfxEvents));
         this.clientReceiveTimeMs = System.currentTimeMillis();
     }
 
@@ -475,6 +726,10 @@ public final class MahjongClientView {
                                              int privateNoticeKind) {
         GamePhase phase = game.getPhase();
         boolean showdown = (phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU);
+        MahjongRuleSettings cfg = game.getRuleSettings() != null
+            ? game.getRuleSettings()
+            : MahjongRuleSettings.defaults();
+        boolean spectatorReveal = (viewerSeat < 0) && !cfg.isHideHandsFromSpectators();
 
         int[] scores = new int[4];
         boolean[] riichiFlags = new boolean[4];
@@ -502,7 +757,8 @@ public final class MahjongClientView {
             hasDrawn[s] = (drawn >= 0);
             flowerCounts[s] = hand.getFlowerCount();
 
-            boolean revealSecret = showdown || (s == viewerSeat);
+            // 严防已入座玩家之间互看暗牌：仅本人 / 亮牌结算 / 允许旁观显牌时的未入座观战者可读取暗手牌
+            boolean revealSecret = showdown || (s == viewerSeat) || spectatorReveal;
             if (revealSecret) {
                 closedList.add(Collections.unmodifiableList(sortedClosed));
                 drawnTiles[s] = drawn;
@@ -604,10 +860,6 @@ public final class MahjongClientView {
         int safePrivateSeq = (viewerSeat >= 0 && viewerSeat < 4) ? privateNoticeSeq : 0;
         int safePrivateKind = (viewerSeat >= 0 && viewerSeat < 4) ? privateNoticeKind : NOTICE_NONE;
 
-        MahjongRuleSettings cfg = game.getRuleSettings() != null
-            ? game.getRuleSettings()
-            : MahjongRuleSettings.defaults();
-
         return new MahjongClientView(
             tablePos,
             game.getRule().getRuleId(),
@@ -617,6 +869,8 @@ public final class MahjongClientView {
             cfg.isAllowTenpaiChange(),
             cfg.isSichuanExchangeTiles(),
             cfg.isMuteMaidVoice(),
+            cfg.isHideHandsFromSpectators(),
+            cfg.getAiActionSpeedPercent(),
             MahjongMaidBridge.isMaidSupportAvailable(),
             viewerSeat,
             phase,
@@ -668,7 +922,8 @@ public final class MahjongClientView {
             publicNoticeKind,
             publicNoticeSeat,
             safePrivateSeq,
-            safePrivateKind
+            safePrivateKind,
+            game.getRecentVfxEvents()
         );
     }
 
@@ -680,6 +935,8 @@ public final class MahjongClientView {
     public boolean isAllowTenpaiChange() { return allowTenpaiChange; }
     public boolean isSichuanExchangeTiles() { return sichuanExchangeTiles; }
     public boolean isMuteMaidVoice() { return muteMaidVoice; }
+    public boolean isHideHandsFromSpectators() { return hideHandsFromSpectators; }
+    public int getAiActionSpeedPercent() { return aiActionSpeedPercent; }
     public boolean isMaidCompatAvailable() { return maidCompatAvailable; }
     public int getViewerSeat() { return viewerSeat; }
     public GamePhase getPhase() { return phase; }
@@ -732,6 +989,7 @@ public final class MahjongClientView {
     public int getPublicNoticeSeat() { return publicNoticeSeat; }
     public int getPrivateNoticeSeq() { return privateNoticeSeq; }
     public int getPrivateNoticeKind() { return privateNoticeKind; }
+    public List<MahjongVfxCatalog.VfxEvent> getRecentVfxEvents() { return recentVfxEvents; }
     public long getClientReceiveTimeMs() { return clientReceiveTimeMs; }
 
     public float getSmoothAnimProgress() {

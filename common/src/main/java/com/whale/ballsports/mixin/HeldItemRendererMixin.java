@@ -51,7 +51,7 @@ public class HeldItemRendererMixin {
 											 float equipProgress, MatrixStack matrices,
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
-		this.ballsports$isPaddleInFirstPerson = item.isOf(ModItems.PINGPONG_PADDLE)
+		this.ballsports$isPaddleInFirstPerson = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
 				|| item.getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem;
 		this.ballsports$firstPersonTickDelta = tickDelta;
 	}
@@ -87,7 +87,7 @@ public class HeldItemRendererMixin {
 										   boolean leftHanded, MatrixStack matrices,
 										   VertexConsumerProvider vertexConsumers, int light,
 										   CallbackInfo ci) {
-		boolean isPingPong = item.isOf(ModItems.PINGPONG_PADDLE)
+		boolean isPingPong = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
 				|| item.isOf(ModItems.MAID_PINGPONG_PADDLE)
 				|| item.isOf(ModItems.GIANT_MAID_PINGPONG_PADDLE);
 		boolean isBadminton = item.getItem() instanceof com.whale.ballsports.sport.badminton.item.BadmintonRacketItem
@@ -218,6 +218,15 @@ public class HeldItemRendererMixin {
 			float handBlend = isSelf
 					? BallSportsClientState.handBlend(tickDelta)
 					: (hand == PlayerHand.BACKHAND ? 1.0F : 0.0F);
+			PaddlePoseCache.Pose cachedHidden = entity != null ? PaddlePoseCache.get(entity.getUuid()) : null;
+			boolean inHiddenPose = cachedHidden != null && cachedHidden.hiddenServeTicks > 0
+					&& (isSelf ? (!BallSportsClientState.isCharging() && !BallSportsClientState.isSwinging()) : cachedHidden.swingTicks <= 0);
+			if (inHiddenPose) {
+				float hiddenBlend = Math.min(1.0F, cachedHidden.hiddenServeTicks / 4.0F);
+				float handMirror = leftHanded ? -1.0F : 1.0F;
+				matrices.translate(0.08F * handMirror * hiddenBlend, -0.05F * hiddenBlend, -0.05F * hiddenBlend);
+				matrices.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Y.rotationDegrees(18.0F * handMirror * hiddenBlend));
+			}
 			BallSportsAnimations.applyFirstPerson(matrices, tilt, sideTilt, phases, hand, handBlend, stroke, inTable, leftHanded);
 		} else {
 			float progress = isSelf

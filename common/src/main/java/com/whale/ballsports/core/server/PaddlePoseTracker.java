@@ -72,9 +72,23 @@ public final class PaddlePoseTracker {
 		/** 玩家最近一次挥空时间（世界 tick），用于人机双打队友紧急兜底救球判定（击中后重置）。 */
 		public long lastBadmintonWhiffTick = -1000L;
 		public long lastPingPongWhiffTick = -1000L;
+		/** 乒乓遮挡发球准备动作到期世界 tick（~14-15 tick 有效窗口，挥拍命中或到期后自动清除）。 */
+		public long hiddenServeUntil = -1000L;
 
 		public boolean isSwinging(long now) {
 			return this.swingUntil > now;
+		}
+
+		public boolean isHiddenServeReady(long now) {
+			return this.hiddenServeUntil > now;
+		}
+
+		public int hiddenServeRemainingTicks(long now) {
+			long rem = this.hiddenServeUntil - now;
+			if (rem <= 0L) {
+				return 0;
+			}
+			return rem > 40L ? 40 : (int) rem;
 		}
 	}
 

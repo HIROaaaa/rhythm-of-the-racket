@@ -106,7 +106,7 @@ public class MahjongTableBlock extends BlockWithEntity {
 
     @Override
     protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
-        return handleInteraction(world, pos, player, hit.getPos(), true);
+        return handleInteraction(world, pos, player, hit.getPos(), true, -1);
     }
 
     public static ActionResult handleInteraction(World world,
@@ -114,6 +114,15 @@ public class MahjongTableBlock extends BlockWithEntity {
                                                PlayerEntity player,
                                                Vec3d hitPos,
                                                boolean clickedCenter) {
+        return handleInteraction(world, centerPos, player, hitPos, clickedCenter, -1);
+    }
+
+    public static ActionResult handleInteraction(World world,
+                                               BlockPos centerPos,
+                                               PlayerEntity player,
+                                               Vec3d hitPos,
+                                               boolean clickedCenter,
+                                               int clickedSeat) {
         if (world.isClient) {
             return ActionResult.SUCCESS;
         }
@@ -132,34 +141,53 @@ public class MahjongTableBlock extends BlockWithEntity {
             return ActionResult.SUCCESS;
         }
         int existingSeat = table.findSeatOf(player.getUuid());
-        if (existingSeat < 0) {
-            int seated = table.trySeatLivingEntity(serverPlayer, hitPos);
-            if (seated < 0) {
-                serverPlayer.sendMessage(
-                    net.minecraft.text.Text.translatable("message.ballsports.mahjong.table_full")
-                        .formatted(net.minecraft.util.Formatting.RED),
-                    true);
-            }
-            if (clickedCenter && (table.getGame().getPhase() == com.whale.ballsports.mahjong.core.engine.GamePhase.INIT
-                || table.getGame().isRoundOver())) {
-                table.triggerDiceStart(seated >= 0 ? seated : 0);
+        if (clickedCenter) {
+            // 右键桌面中央 / 骰盅按键：绝不自动将未入座玩家坐上沙发，仅在未开局或结算后启动/下一局
+            if (table.getGame().getPhase() == com.whale.ballsports.mahjong.core.engine.GamePhase.INIT) {
+                table.triggerDiceStart(existingSeat >= 0 ? existingSeat : 0);
+            } else if (table.getGame().isRoundOver()) {
+                table.triggerNextRoundWithAnim(existingSeat >= 0 ? existingSeat : 0);
             }
             return ActionResult.SUCCESS;
         }
-        // 已入座且点击桌面中央：未开局或已结算时直接按骰开局/下一局，开局状态绝不弹全屏遮挡界面
-        if (clickedCenter) {
-            if (table.getGame().getPhase() == com.whale.ballsports.mahjong.core.engine.GamePhase.INIT) {
-                table.triggerDiceStart(existingSeat);
-            } else if (table.getGame().isRoundOver()) {
-                table.triggerNextRoundWithAnim(existingSeat);
+        if (clickedSeat >= 0 && clickedSeat < 4) {
+            if (existingSeat < 0) {
+                if (table.isSeatOccupied(clickedSeat)) {
+                    serverPlayer.sendMessage(
+                        net.minecraft.text.Text.translatable("message.ballsports.mahjong.seat_occupied")
+                            .formatted(net.minecraft.util.Formatting.RED),
+                        true);
+                    return ActionResult.SUCCESS;
+                }
+                int seated = table.trySeatAtSpecificSeat(serverPlayer, clickedSeat);
+                if (seated < 0) {
+                    serverPlayer.sendMessage(
+                        net.minecraft.text.Text.translatable("message.ballsports.mahjong.seat_occupied")
+                            .formatted(net.minecraft.util.Formatting.RED),
+                        true);
+                }
+                return ActionResult.SUCCESS;
             }
+            if (existingSeat != clickedSeat && table.isSeatOccupied(clickedSeat)) {
+                serverPlayer.sendMessage(
+                    net.minecraft.text.Text.translatable("message.ballsports.mahjong.seat_occupied")
+                        .formatted(net.minecraft.util.Formatting.RED),
+                    true);
+            }
+            return ActionResult.SUCCESS;
         }
         return ActionResult.SUCCESS;
     }
 
     @Override
     public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
-        clearSurroundingParts(world, pos);
+        if (!world.isClient) {
+            BlockEntity be = world.getBlockEntity(pos);
+            if (be instanceof MahjongTableBlockEntity) {
+                ((MahjongTableBlockEntity) be).dismountAllSeats(true);
+            }
+            clearSurroundingParts(world, pos);
+        }
         return super.onBreak(world, pos, state, player);
     }
 
@@ -168,7 +196,7 @@ public class MahjongTableBlock extends BlockWithEntity {
         if (!state.isOf(newState.getBlock())) {
             BlockEntity be = world.getBlockEntity(pos);
             if (be instanceof MahjongTableBlockEntity) {
-                ((MahjongTableBlockEntity) be).dismountAllSeats();
+                ((MahjongTableBlockEntity) be).dismountAllSeats(true);
             }
             clearSurroundingParts(world, pos);
         }
@@ -187,7 +215,7 @@ public class MahjongTableBlock extends BlockWithEntity {
         try {
             BlockEntity be = world.getBlockEntity(centerPos);
             if (be instanceof MahjongTableBlockEntity) {
-                ((MahjongTableBlockEntity) be).dismountAllSeats();
+                ((MahjongTableBlockEntity) be).dismountAllSeats(true);
             }
             if (dropItem && ModBlocks.MAHJONG_TABLE_ITEM != null) {
                 Block.dropStack(world, centerPos, new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM));

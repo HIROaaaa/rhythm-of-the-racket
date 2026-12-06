@@ -39,7 +39,11 @@ public interface MahjongMaidBridge {
 
     void onMaidSeated(Entity entity, BlockPos tablePos, int seat);
 
+    boolean isMaidBoundAtTable(Entity entity, BlockPos tablePos);
+
     void onMaidDismounted(Entity entity);
+
+    void onMaidTableBrokenLeave(Entity entity, BlockPos safePos);
 
     void setMaidVoiceMuted(Entity entity, boolean muted);
 
@@ -92,10 +96,23 @@ public interface MahjongMaidBridge {
         }
     }
 
+    static boolean tryIsBoundAtTable(Entity entity, BlockPos tablePos) {
+        MahjongMaidBridge b = Registry.bridge;
+        return b != null && entity != null && tablePos != null && b.isAvailable()
+            && b.isMaidEntity(entity) && b.isMaidBoundAtTable(entity, tablePos);
+    }
+
     static void notifyDismounted(Entity entity) {
         MahjongMaidBridge b = Registry.bridge;
         if (b != null && entity != null && b.isAvailable() && b.isMaidEntity(entity)) {
             b.onMaidDismounted(entity);
+        }
+    }
+
+    static void notifyTableBrokenLeave(Entity entity, BlockPos safePos) {
+        MahjongMaidBridge b = Registry.bridge;
+        if (b != null && entity != null && b.isAvailable() && b.isMaidEntity(entity)) {
+            b.onMaidTableBrokenLeave(entity, safePos);
         }
     }
 

@@ -24,6 +24,8 @@ public class MahjongSeatEntity extends Entity {
     private static final TrackedData<Integer> SEAT_INDEX =
         DataTracker.registerData(MahjongSeatEntity.class, TrackedDataHandlerRegistry.INTEGER);
 
+    private boolean suppressingDismountCallback = false;
+
     public MahjongSeatEntity(EntityType<? extends MahjongSeatEntity> type, World world) {
         super(type, world);
         this.noClip = true;
@@ -137,13 +139,24 @@ public class MahjongSeatEntity extends Entity {
         return new Vec3d(0.0D, yOffset * scaleFactor, 0.0D);
     }
 
+    public void suppressDismountCallback() {
+        this.suppressingDismountCallback = true;
+    }
+
+    @Override
+    protected boolean canAddPassenger(Entity passenger) {
+        return this.getPassengerList().isEmpty();
+    }
+
     @Override
     protected void removePassenger(Entity passenger) {
         super.removePassenger(passenger);
         if (!this.getWorld().isClient) {
-            BlockEntity be = this.getWorld().getBlockEntity(getTablePos());
-            if (be instanceof MahjongTableBlockEntity) {
-                ((MahjongTableBlockEntity) be).onOccupantDismounted(getSeatIndex(), passenger.getUuid());
+            if (!this.suppressingDismountCallback) {
+                BlockEntity be = this.getWorld().getBlockEntity(getTablePos());
+                if (be instanceof MahjongTableBlockEntity) {
+                    ((MahjongTableBlockEntity) be).onOccupantDismounted(getSeatIndex(), passenger.getUuid());
+                }
             }
             this.discard();
         }

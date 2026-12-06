@@ -207,16 +207,22 @@ class MahjongRuleSettingsTest {
     }
 
     @Test
-    void testMuteMaidVoiceSettingDefaultAndCopy() {
+    void testMuteMaidVoiceAndSpectatorHideDefaultsAndCopy() {
         MahjongRuleSettings def = MahjongRuleSettings.defaults();
-        assertFalse(def.isMuteMaidVoice());
+        assertTrue(def.isMuteMaidVoice(), "Default muteMaidVoice must be true (maid original voice off by default)");
+        assertFalse(def.isHideHandsFromSpectators(), "Default hideHandsFromSpectators must be false");
 
-        MahjongRuleSettings muted = def.withMuteMaidVoice(true);
-        assertTrue(muted.isMuteMaidVoice());
-        assertFalse(def.isMuteMaidVoice());
-        assertFalse(def.equals(muted));
-        assertEquals(muted, muted.withAiDifficulty(AIDifficulty.NORMAL));
-        assertEquals(muted.hashCode(), muted.withHkMinFan(3).hashCode());
+        MahjongRuleSettings unmuted = def.withMuteMaidVoice(false);
+        assertFalse(unmuted.isMuteMaidVoice());
+        assertTrue(def.isMuteMaidVoice());
+        assertFalse(def.equals(unmuted));
+        assertEquals(unmuted, unmuted.withAiDifficulty(AIDifficulty.NORMAL));
+        assertEquals(unmuted.hashCode(), unmuted.withHkMinFan(3).hashCode());
+
+        MahjongRuleSettings hiddenSpec = def.withHideHandsFromSpectators(true);
+        assertTrue(hiddenSpec.isHideHandsFromSpectators());
+        assertFalse(def.isHideHandsFromSpectators());
+        assertFalse(def.equals(hiddenSpec));
     }
 
     @Test
@@ -241,5 +247,23 @@ class MahjongRuleSettingsTest {
         assertTrue(game.canDiscardTile(0, 28));
         assertFalse(game.canDiscardTile(0, 27));
         assertFalse(game.canDiscardTile(0, 0));
+    }
+
+    @Test
+    void testAiActionSpeedPercentScalingAndClamp() {
+        MahjongRuleSettings def = MahjongRuleSettings.defaults();
+        assertEquals(100, def.getAiActionSpeedPercent());
+        assertEquals(25, MahjongRuleSettings.clampAiActionSpeedPercent(5));
+        assertEquals(400, MahjongRuleSettings.clampAiActionSpeedPercent(900));
+
+        assertEquals(10, MahjongRuleSettings.scaleAiDelayTicks(10, 100));
+        assertEquals(40, MahjongRuleSettings.scaleAiDelayTicks(10, 25));
+        assertEquals(3, MahjongRuleSettings.scaleAiDelayTicks(10, 400));
+        assertEquals(2, MahjongRuleSettings.scaleAiDelayTicks(4, 400));
+        assertEquals(16, MahjongRuleSettings.scaleAiDelayTicks(4, 25));
+
+        MahjongRuleSettings fast = def.withAiActionSpeedPercent(300);
+        assertEquals(300, fast.getAiActionSpeedPercent());
+        assertFalse(def.equals(fast));
     }
 }

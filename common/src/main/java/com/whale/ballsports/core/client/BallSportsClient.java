@@ -31,10 +31,12 @@ public final class BallSportsClient {
 	public static KeyBinding keySwitchServeStyle;
 	/** V：切换辅助模式 / 手动模式 */
 	public static KeyBinding keyHandMode;
-	/** X：激活必杀模式 */
+	/** R：激活必杀模式 */
 	public static KeyBinding keySmashMode;
-	/** R：球拍倒板（正手红面 <-> 反手黑面切换） */
+	/** B：球拍倒板（正手红面 <-> 反手黑面切换） */
 	public static KeyBinding keyTwiddlePaddle;
+	/** G：遮挡发球准备动作（侧身 + 副手挡胸隐藏发球旋转） */
+	public static KeyBinding keyHiddenServe;
 	/** Ctrl+]：打开设置菜单 */
 	public static KeyBinding keyOpenSettings;
 	/** 羽毛球 1~9 档位快捷键（默认仅 1~4 绑定 1~4 键，5~9 默认 UNBOUND 避免占用常用快捷栏） */
@@ -86,8 +88,10 @@ public final class BallSportsClient {
 				mc.setScreen(new com.whale.ballsports.mahjong.client.MahjongConfigScreen(view.getTablePos()));
 			}
 		});
-		com.whale.ballsports.mahjong.network.MahjongNetwork.setClientSyncListener(
-				com.whale.ballsports.mahjong.client.MahjongCrosshairController::onSyncReceived);
+		com.whale.ballsports.mahjong.network.MahjongNetwork.setClientSyncListener(view -> {
+			com.whale.ballsports.mahjong.client.MahjongCrosshairController.onSyncReceived(view);
+			com.whale.ballsports.mahjong.client.MahjongVfxPlayer.onSyncReceived(view);
+		});
 
 		// 球网贴图带透明孔，必须走 cutout 渲染层，否则会画成一块实心白板
 		clientHelper.registerBlockCutout(() -> ModBlocks.PINGPONG_TABLE);
@@ -105,9 +109,7 @@ public final class BallSportsClient {
 						: -1,
 				() -> ModItems.PINGPONG_PADDLE);
 		clientHelper.registerItemColor(
-				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem
-						? (0xFF000000 | ((PingPongPaddleItem) stack.getItem()).getColor(stack))
-						: -1,
+				com.whale.ballsports.sport.pingpong.client.PaddleBakedModel::customItemColor,
 				() -> com.whale.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry.CUSTOM_PINGPONG_PADDLE);
 		clientHelper.registerItemColor(
 				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof BadmintonRacketItem
@@ -140,6 +142,7 @@ public final class BallSportsClient {
 			com.whale.ballsports.sport.pingpong.physics.TableGeometry.clearClientGiantTables();
 			com.whale.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
 			com.whale.ballsports.mahjong.client.MahjongCrosshairController.reset();
+			com.whale.ballsports.mahjong.client.MahjongVfxPlayer.reset();
 			attackKeyWasDown = false;
 			useKeyWasDown = false;
 			swingCooldown = 0;
@@ -158,9 +161,11 @@ public final class BallSportsClient {
 		keyHandMode = new KeyBinding(
 				"key.ballsports.hand_mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "key.categories.ballsports");
 		keySmashMode = new KeyBinding(
-				"key.ballsports.smash_mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_X, "key.categories.ballsports");
+				"key.ballsports.smash_mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "key.categories.ballsports");
 		keyTwiddlePaddle = new KeyBinding(
-				"key.ballsports.twiddle_paddle", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "key.categories.ballsports");
+				"key.ballsports.twiddle_paddle", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_B, "key.categories.ballsports");
+		keyHiddenServe = new KeyBinding(
+				"key.ballsports.hidden_serve", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "key.categories.ballsports");
 		keyOpenSettings = new KeyBinding(
 				"key.ballsports.open_settings", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_BRACKET, "key.categories.ballsports");
 		clientHelper.registerKeyBinding(keySwitchHand);
@@ -168,6 +173,7 @@ public final class BallSportsClient {
 		clientHelper.registerKeyBinding(keyHandMode);
 		clientHelper.registerKeyBinding(keySmashMode);
 		clientHelper.registerKeyBinding(keyTwiddlePaddle);
+		clientHelper.registerKeyBinding(keyHiddenServe);
 		clientHelper.registerKeyBinding(keyOpenSettings);
 		for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
 			int code = (i < 4) ? (GLFW.GLFW_KEY_1 + i) : InputUtil.UNKNOWN_KEY.getCode();
@@ -245,6 +251,7 @@ public final class BallSportsClient {
 		BallSportsClientState.tick(client);
 		PaddlePoseCache.tick();
 		com.whale.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
+		com.whale.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
 
 		if (client.player == null) {
 			attackKeyWasDown = false;
@@ -349,6 +356,12 @@ public final class BallSportsClient {
 			if (holdingCustomPaddle && twiddleCooldownTicks <= 0) {
 				ModNetworking.sendTwiddlePaddle();
 				twiddleCooldownTicks = 6;
+			}
+		}
+
+		while (keyHiddenServe != null && keyHiddenServe.wasPressed()) {
+			if (holdingPaddle && client.currentScreen == null) {
+				ModNetworking.sendHiddenServe();
 			}
 		}
 
@@ -464,7 +477,7 @@ public final class BallSportsClient {
 	 * 选择规则在服务端复算一遍（{@link StrokeType#select}），客户端这份只用于 HUD 预览与发包。
 	 */
 	private static void handleSwing(MinecraftClient client) {
-		boolean holdingPaddle = client.player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
+		boolean holdingPaddle = PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack());
 		boolean noScreen = client.currentScreen == null;
 		boolean attackDown = client.options.attackKey.isPressed() && holdingPaddle && noScreen;
 		// 右键：手里拿球拍、副手没举着球时才是"搓/削"；潜行+右键仅在附近无可击打球时才留给清球

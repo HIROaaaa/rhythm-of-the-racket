@@ -11,9 +11,16 @@ import java.util.List;
  * - hkMinFan：香港清章起和番数（0 / 1 / 3）；
  * - sichuanExchangeTiles：四川血战换三张开关；
  * - aiDifficulty：四档 HeuristicAI 难度；
- * - muteMaidVoice：是否静音本桌入座的车万女仆语音（默认 false）。
+ * - muteMaidVoice：是否静音本桌入座的车万女仆原始语音（默认 true，即默认关闭女仆原始语音）；
+ * - hideHandsFromSpectators：是否对未入座观战者隐藏四家暗手牌（默认 false，即允许旁观可见）；
+ * - aiActionSpeedPercent：AI 与女仆打牌速度百分比（25..400，默认 100）。
  */
 public final class MahjongRuleSettings {
+
+    public static final int DEFAULT_AI_ACTION_SPEED_PERCENT = 100;
+    public static final int MIN_AI_ACTION_SPEED_PERCENT = 25;
+    public static final int MAX_AI_ACTION_SPEED_PERCENT = 400;
+    public static final int AI_ACTION_SPEED_STEP_PERCENT = 25;
 
     public enum DealerRule {
         DICE_ROLL,
@@ -34,13 +41,16 @@ public final class MahjongRuleSettings {
     private final boolean sichuanExchangeTiles;
     private final AIDifficulty aiDifficulty;
     private final boolean muteMaidVoice;
+    private final boolean hideHandsFromSpectators;
+    private final int aiActionSpeedPercent;
 
     public MahjongRuleSettings(DealerRule dealerRule,
                                boolean allowTenpaiChange,
                                int hkMinFan,
                                boolean sichuanExchangeTiles,
                                AIDifficulty aiDifficulty) {
-        this(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty, false);
+        this(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty,
+            true, false, DEFAULT_AI_ACTION_SPEED_PERCENT);
     }
 
     public MahjongRuleSettings(DealerRule dealerRule,
@@ -49,16 +59,58 @@ public final class MahjongRuleSettings {
                                boolean sichuanExchangeTiles,
                                AIDifficulty aiDifficulty,
                                boolean muteMaidVoice) {
+        this(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty,
+            muteMaidVoice, false, DEFAULT_AI_ACTION_SPEED_PERCENT);
+    }
+
+    public MahjongRuleSettings(DealerRule dealerRule,
+                               boolean allowTenpaiChange,
+                               int hkMinFan,
+                               boolean sichuanExchangeTiles,
+                               AIDifficulty aiDifficulty,
+                               boolean muteMaidVoice,
+                               boolean hideHandsFromSpectators) {
+        this(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty,
+            muteMaidVoice, hideHandsFromSpectators, DEFAULT_AI_ACTION_SPEED_PERCENT);
+    }
+
+    public MahjongRuleSettings(DealerRule dealerRule,
+                               boolean allowTenpaiChange,
+                               int hkMinFan,
+                               boolean sichuanExchangeTiles,
+                               AIDifficulty aiDifficulty,
+                               boolean muteMaidVoice,
+                               boolean hideHandsFromSpectators,
+                               int aiActionSpeedPercent) {
         this.dealerRule = dealerRule == null ? DealerRule.WINNER_DEALER : dealerRule;
         this.allowTenpaiChange = allowTenpaiChange;
         this.hkMinFan = normalizeHkMinFan(hkMinFan);
         this.sichuanExchangeTiles = sichuanExchangeTiles;
         this.aiDifficulty = aiDifficulty == null ? AIDifficulty.NORMAL : aiDifficulty;
         this.muteMaidVoice = muteMaidVoice;
+        this.hideHandsFromSpectators = hideHandsFromSpectators;
+        this.aiActionSpeedPercent = clampAiActionSpeedPercent(aiActionSpeedPercent);
     }
 
     public static MahjongRuleSettings defaults() {
-        return new MahjongRuleSettings(DealerRule.WINNER_DEALER, true, 3, true, AIDifficulty.NORMAL, false);
+        return new MahjongRuleSettings(
+            DealerRule.WINNER_DEALER, true, 3, true, AIDifficulty.NORMAL,
+            true, false, DEFAULT_AI_ACTION_SPEED_PERCENT);
+    }
+
+    public static int clampAiActionSpeedPercent(int percent) {
+        return Math.max(MIN_AI_ACTION_SPEED_PERCENT, Math.min(MAX_AI_ACTION_SPEED_PERCENT, percent));
+    }
+
+    /**
+     * 按 AI 行动速度百分比缩放延迟 tick（保留 >= 2 ticks 下限保证出牌前抬牌与语音动画节拍稳定）。
+     */
+    public static int scaleAiDelayTicks(int baseDelayTicks, int aiActionSpeedPercent) {
+        if (baseDelayTicks <= 0) {
+            return 0;
+        }
+        int pct = clampAiActionSpeedPercent(aiActionSpeedPercent);
+        return Math.max(2, Math.round(baseDelayTicks * 100.0F / (float) pct));
     }
 
     public static MahjongRuleSettings defaultForRule(String ruleId) {
@@ -96,28 +148,52 @@ public final class MahjongRuleSettings {
         return muteMaidVoice;
     }
 
+    public boolean isHideHandsFromSpectators() {
+        return hideHandsFromSpectators;
+    }
+
+    public int getAiActionSpeedPercent() {
+        return aiActionSpeedPercent;
+    }
+
     public MahjongRuleSettings withDealerRule(DealerRule next) {
-        return new MahjongRuleSettings(next, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty, muteMaidVoice);
+        return new MahjongRuleSettings(next, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent);
     }
 
     public MahjongRuleSettings withAllowTenpaiChange(boolean allow) {
-        return new MahjongRuleSettings(dealerRule, allow, hkMinFan, sichuanExchangeTiles, aiDifficulty, muteMaidVoice);
+        return new MahjongRuleSettings(dealerRule, allow, hkMinFan, sichuanExchangeTiles,
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent);
     }
 
     public MahjongRuleSettings withHkMinFan(int fan) {
-        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, fan, sichuanExchangeTiles, aiDifficulty, muteMaidVoice);
+        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, fan, sichuanExchangeTiles,
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent);
     }
 
     public MahjongRuleSettings withSichuanExchangeTiles(boolean enabled) {
-        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, enabled, aiDifficulty, muteMaidVoice);
+        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, enabled,
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent);
     }
 
     public MahjongRuleSettings withAiDifficulty(AIDifficulty diff) {
-        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, diff, muteMaidVoice);
+        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
+            diff, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent);
     }
 
     public MahjongRuleSettings withMuteMaidVoice(boolean mute) {
-        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty, mute);
+        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
+            aiDifficulty, mute, hideHandsFromSpectators, aiActionSpeedPercent);
+    }
+
+    public MahjongRuleSettings withHideHandsFromSpectators(boolean hide) {
+        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
+            aiDifficulty, muteMaidVoice, hide, aiActionSpeedPercent);
+    }
+
+    public MahjongRuleSettings withAiActionSpeedPercent(int percent) {
+        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, percent);
     }
 
     /**
@@ -177,6 +253,8 @@ public final class MahjongRuleSettings {
             && hkMinFan == o.hkMinFan
             && sichuanExchangeTiles == o.sichuanExchangeTiles
             && muteMaidVoice == o.muteMaidVoice
+            && hideHandsFromSpectators == o.hideHandsFromSpectators
+            && aiActionSpeedPercent == o.aiActionSpeedPercent
             && dealerRule == o.dealerRule
             && aiDifficulty == o.aiDifficulty;
     }
@@ -189,6 +267,8 @@ public final class MahjongRuleSettings {
         h = 31 * h + (sichuanExchangeTiles ? 1 : 0);
         h = 31 * h + aiDifficulty.ordinal();
         h = 31 * h + (muteMaidVoice ? 1 : 0);
+        h = 31 * h + (hideHandsFromSpectators ? 1 : 0);
+        h = 31 * h + aiActionSpeedPercent;
         return h;
     }
 }

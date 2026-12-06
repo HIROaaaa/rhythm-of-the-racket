@@ -13,6 +13,7 @@ import net.minecraft.recipe.Recipe;
 import net.minecraft.recipe.RecipeSerializer;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Identifier;
 
 import java.util.function.Consumer;
@@ -86,6 +87,11 @@ public final class Registrar {
 	public static <T extends Recipe<?>> void recipeSerializer(
 			String path, Supplier<RecipeSerializer<T>> factory, Consumer<RecipeSerializer<T>> setter) {
 		BallSportsServices.PLATFORM.registerRecipeSerializer(path, factory, setter);
+	}
+
+	public static void soundEvent(
+			String path, Supplier<SoundEvent> factory, Consumer<SoundEvent> setter) {
+		BallSportsServices.PLATFORM.registerSoundEvent(path, factory, setter);
 	}
 
 	public static Identifier id(String path) {

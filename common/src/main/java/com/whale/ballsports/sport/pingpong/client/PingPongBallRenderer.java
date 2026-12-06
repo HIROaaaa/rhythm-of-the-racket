@@ -50,7 +50,7 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 		// 实体坐标原点在碰撞箱底部，球心抬高 0.10 * ballScale 格对齐物理包络
 		matrices.translate(0.0, 0.10 * ballScale, 0.0);
 
-		Vec3d spin = entity.getSpin();
+		Vec3d spin = entity.isHiddenServeStealth() ? Vec3d.ZERO : entity.getSpin();
 		float spinPhase = entity.age + tickDelta;
 		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) (spin.z * spinPhase * 6.0)));
 		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) (spin.x * spinPhase * 6.0)));

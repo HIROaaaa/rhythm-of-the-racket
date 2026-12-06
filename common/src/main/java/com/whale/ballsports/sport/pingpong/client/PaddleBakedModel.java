@@ -2,14 +2,17 @@ package com.whale.ballsports.sport.pingpong.client;
 
 import com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import net.minecraft.block.BlockState;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.BakedQuad;
 import net.minecraft.client.render.model.json.ModelOverrideList;
 import net.minecraft.client.render.model.json.ModelTransformation;
 import net.minecraft.client.texture.Sprite;
+import net.minecraft.client.texture.SpriteAtlasTexture;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.random.Random;
 
@@ -59,7 +62,7 @@ public final class PaddleBakedModel implements BakedModel {
 
 	private final BakedModel original;
 	private final Sprite sprite;
-	private final boolean tintableRubber;
+	private final int redRubberTintIndex;
 	private final boolean tintHandleAccent;
 	private final boolean swappedFaces;
 	private final float modelScale;
@@ -68,48 +71,107 @@ public final class PaddleBakedModel implements BakedModel {
 	private volatile List<BakedQuad> cachedQuads;
 
 	public PaddleBakedModel(BakedModel original) {
-		this(original, true, true, false, 1.0F, null);
+		this(original, 0, true, false, 1.0F, null);
 	}
 
 	public PaddleBakedModel(BakedModel original, boolean tintableRubber) {
-		this(original, tintableRubber, tintableRubber, false, 1.0F, null);
+		this(original, tintableRubber ? 0 : -1, tintableRubber, false, 1.0F, null);
 	}
 
 	public PaddleBakedModel(BakedModel original, boolean tintableRubber, float modelScale) {
-		this(original, tintableRubber, tintableRubber, false, modelScale, null);
+		this(original, tintableRubber ? 0 : -1, tintableRubber, false, modelScale, null);
 	}
 
 	/** Creates a custom dual-sided 3D model that dynamically flips Red/Black faces when activeSide == 1. */
 	public static PaddleBakedModel forCustomPaddle(BakedModel original) {
-		PaddleBakedModel blackFront = new PaddleBakedModel(original, false, true, true, 1.0F, null);
-		return new PaddleBakedModel(original, false, true, false, 1.0F, blackFront);
+		if (original == null) {
+			return null;
+		}
+		// 定制球拍固定一红一黑双面胶皮（tintIndex=1 固定染纯红，tintIndex=0 保留 7 款底板柄色；倒板互换正反面）
+		PaddleBakedModel blackFront = new PaddleBakedModel(original, 1, true, true, 1.0F, null);
+		return new PaddleBakedModel(original, 1, true, false, 1.0F, blackFront);
 	}
 
-	private PaddleBakedModel(BakedModel original, boolean tintableRubber, boolean tintHandleAccent,
+	/** 定制球拍物品染色通道：tintIndex=0 为底板柄色，tintIndex=1 为纯正红胶皮色（杜绝反手/正面发白）。 */
+	public static int customItemColor(ItemStack stack, int tintIndex) {
+		if (tintIndex == 0 && stack != null && stack.getItem() instanceof CustomPingPongPaddleItem) {
+			return 0xFF000000 | ((CustomPingPongPaddleItem) stack.getItem()).getColor(stack);
+		}
+		if (tintIndex == 1) {
+			return 0xFF000000 | com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.CUSTOM_RED_RUBBER_COLOR;
+		}
+		return -1;
+	}
+
+	/** 返回当前朝向配置下的 [frontTintIndex, backTintIndex]，保证红面恒受着色、黑面恒用黑色象限。 */
+	public static int[] resolveFaceTints(boolean swappedFaces, int redRubberTintIndex) {
+		int frontTint = swappedFaces ? -1 : redRubberTintIndex;
+		int backTint = swappedFaces ? redRubberTintIndex : -1;
+		return new int[]{frontTint, backTint};
+	}
+
+	private PaddleBakedModel(BakedModel original, int redRubberTintIndex, boolean tintHandleAccent,
 							 boolean swappedFaces, float modelScale, PaddleBakedModel twiddledCounterpart) {
 		this.original = original;
-		this.sprite = original.getParticleSprite();
-		this.tintableRubber = tintableRubber;
+		this.sprite = resolveSafeSprite(original);
+		this.redRubberTintIndex = redRubberTintIndex;
 		this.tintHandleAccent = tintHandleAccent;
 		this.swappedFaces = swappedFaces;
 		this.modelScale = modelScale > 0.01F ? modelScale : 1.0F;
 		this.twiddledCounterpart = twiddledCounterpart;
 		if (twiddledCounterpart != null) {
-			final PaddleBakedModel frontModel = this;
-			final PaddleBakedModel backModel = twiddledCounterpart;
-			this.customOverrides = new ModelOverrideList(null, null, Collections.emptyList()) {
-				@Override
-				public BakedModel apply(BakedModel model, ItemStack stack, ClientWorld world,
-										LivingEntity entity, int seed) {
-					if (stack != null && stack.getItem() instanceof CustomPingPongPaddleItem
-							&& CustomPingPongPaddleItem.getConfig(stack).isBackhandSideActive()) {
-						return backModel;
-					}
-					return frontModel;
-				}
-			};
+			this.customOverrides = new CustomPaddleOverrideList(this, twiddledCounterpart);
 		} else {
 			this.customOverrides = null;
+		}
+	}
+
+	public boolean isSwappedFaces() {
+		return this.swappedFaces;
+	}
+
+	public int getRedRubberTintIndex() {
+		return this.redRubberTintIndex;
+	}
+
+	private static Sprite resolveSafeSprite(BakedModel model) {
+		Sprite s = model != null ? model.getParticleSprite() : null;
+		if (s != null) {
+			return s;
+		}
+		MinecraftClient client = MinecraftClient.getInstance();
+		if (client != null && client.getBakedModelManager() != null) {
+			BakedModel missing = client.getBakedModelManager().getMissingModel();
+			if (missing != null && missing.getParticleSprite() != null) {
+				return missing.getParticleSprite();
+			}
+			return client.getSpriteAtlas(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE)
+					.apply(Identifier.ofVanilla("missingno"));
+		}
+		return null;
+	}
+
+	/** 自定义反手倒板覆盖列表：使用无参 super()，严禁向 ModelOverrideList(Baker, ...) 传入 null Baker。 */
+	private static final class CustomPaddleOverrideList extends ModelOverrideList {
+		private final PaddleBakedModel frontModel;
+		private final PaddleBakedModel backModel;
+
+		CustomPaddleOverrideList(PaddleBakedModel frontModel, PaddleBakedModel backModel) {
+			super();
+			this.frontModel = frontModel;
+			this.backModel = backModel;
+		}
+
+		@Override
+		public BakedModel apply(BakedModel model, ItemStack stack, ClientWorld world,
+								LivingEntity entity, int seed) {
+			if (stack != null && !stack.isEmpty() && stack.getItem() instanceof CustomPingPongPaddleItem) {
+				com.whale.ballsports.sport.pingpong.equipment.PaddleConfig cfg = CustomPingPongPaddleItem.getConfig(stack);
+				if (cfg != null && cfg.isBackhandSideActive()) {
+					return this.backModel;
+				}
+			}
+			return this.frontModel;
 		}
 	}
 
@@ -144,7 +206,9 @@ public final class PaddleBakedModel implements BakedModel {
 		float blackOuterZ0 = blackInnerZ0 - RUBBER_OUTER;
 		float[] frontUv = this.swappedFaces ? UV_BLACK : UV_RED;
 		float[] backUv = this.swappedFaces ? UV_RED : UV_BLACK;
-		int frontTint = this.tintableRubber ? 0 : -1;
+		int[] faceTints = resolveFaceTints(this.swappedFaces, this.redRubberTintIndex);
+		int frontTint = faceTints[0];
+		int backTint = faceTints[1];
 
 		float[] rx = new float[SEGMENTS + 1];
 		float[] ry = new float[SEGMENTS + 1];
@@ -168,8 +232,8 @@ public final class PaddleBakedModel implements BakedModel {
 			emitDiscCap(out, rx[i], ry[i], rx[i + 1], ry[i + 1], rx[i + 2], ry[i + 2], redInnerZ1, true, frontUv, frontTint);
 			emitDiscCap(out, sx[i], sy[i], sx[i + 1], sy[i + 1], sx[i + 2], sy[i + 2], redOuterZ1, true, frontUv, frontTint);
 
-			emitDiscCap(out, rx[i], ry[i], rx[i + 1], ry[i + 1], rx[i + 2], ry[i + 2], blackInnerZ0, false, backUv, -1);
-			emitDiscCap(out, sx[i], sy[i], sx[i + 1], sy[i + 1], sx[i + 2], sy[i + 2], blackOuterZ0, false, backUv, -1);
+			emitDiscCap(out, rx[i], ry[i], rx[i + 1], ry[i + 1], rx[i + 2], ry[i + 2], blackInnerZ0, false, backUv, backTint);
+			emitDiscCap(out, sx[i], sy[i], sx[i + 1], sy[i + 1], sx[i + 2], sy[i + 2], blackOuterZ0, false, backUv, backTint);
 		}
 
 		// 外缘环带与斜边倒角：逐段保持 24 段光滑圆弧
@@ -186,8 +250,8 @@ public final class PaddleBakedModel implements BakedModel {
 			emitRimQuad(out, ax, ay, bx, by, ax, ay, bx, by, coreZ0, coreZ1, UV_WOOD_SIDE, -1);
 			emitRimQuad(out, ax, ay, bx, by, ax, ay, bx, by, coreZ1, redInnerZ1, frontUv, frontTint);
 			emitRimQuad(out, ax, ay, bx, by, axOut, ayOut, bxOut, byOut, redInnerZ1, redOuterZ1, frontUv, frontTint);
-			emitRimQuad(out, ax, ay, bx, by, ax, ay, bx, by, blackInnerZ0, coreZ0, backUv, -1);
-			emitRimQuad(out, axOut, ayOut, bxOut, byOut, ax, ay, bx, by, blackOuterZ0, blackInnerZ0, backUv, -1);
+			emitRimQuad(out, ax, ay, bx, by, ax, ay, bx, by, blackInnerZ0, coreZ0, backUv, backTint);
+			emitRimQuad(out, axOut, ayOut, bxOut, byOut, ax, ay, bx, by, blackOuterZ0, blackInnerZ0, backUv, backTint);
 		}
 	}
 
@@ -322,11 +386,15 @@ public final class PaddleBakedModel implements BakedModel {
 			packedNormal = nbx | (nby << 8) | (nbz << 16);
 		}
 
+		Sprite quadSprite = this.sprite != null ? this.sprite : resolveSafeSprite(this.original);
+		if (quadSprite == null) {
+			return;
+		}
 		// 轻微内缩 UV 采样中心避免跨象限邻近像素渗色（1.20.2+ getFrameU/V 接收 0~1 归一化坐标）
-		float u0 = sprite.getFrameU((uv[0] + 0.1F) / 16.0F);
-		float v0 = sprite.getFrameV((uv[1] + 0.1F) / 16.0F);
-		float u1 = sprite.getFrameU((uv[2] - 0.1F) / 16.0F);
-		float v1 = sprite.getFrameV((uv[3] - 0.1F) / 16.0F);
+		float u0 = quadSprite.getFrameU((uv[0] + 0.1F) / 16.0F);
+		float v0 = quadSprite.getFrameV((uv[1] + 0.1F) / 16.0F);
+		float u1 = quadSprite.getFrameU((uv[2] - 0.1F) / 16.0F);
+		float v1 = quadSprite.getFrameV((uv[3] - 0.1F) / 16.0F);
 
 		int[] data = new int[32];
 		packVertex(data, 0, vx0, vy0, vz0, u0, v0, packedNormal);
@@ -334,7 +402,7 @@ public final class PaddleBakedModel implements BakedModel {
 		packVertex(data, 2, vx2, vy2, vz2, u1, v1, packedNormal);
 		packVertex(data, 3, vx3, vy3, vz3, u0, v1, packedNormal);
 
-		out.add(new BakedQuad(data, tintIndex, dir, sprite, true));
+		out.add(new BakedQuad(data, tintIndex, dir, quadSprite, true));
 	}
 
 	private static void packVertex(int[] data, int vertexIndex,
@@ -372,16 +440,25 @@ public final class PaddleBakedModel implements BakedModel {
 
 	@Override
 	public Sprite getParticleSprite() {
-		return sprite;
+		return this.sprite != null ? this.sprite : resolveSafeSprite(this.original);
 	}
 
 	@Override
 	public ModelTransformation getTransformation() {
-		return original.getTransformation();
+		if (this.original != null && this.original.getTransformation() != null) {
+			return this.original.getTransformation();
+		}
+		return ModelTransformation.NONE;
 	}
 
 	@Override
 	public ModelOverrideList getOverrides() {
-		return this.customOverrides != null ? this.customOverrides : original.getOverrides();
+		if (this.customOverrides != null) {
+			return this.customOverrides;
+		}
+		if (this.original != null && this.original.getOverrides() != null) {
+			return this.original.getOverrides();
+		}
+		return ModelOverrideList.EMPTY;
 	}
 }

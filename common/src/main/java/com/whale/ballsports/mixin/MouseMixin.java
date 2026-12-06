@@ -23,7 +23,8 @@ public class MouseMixin {
 		if (client.player == null || client.currentScreen != null) {
 			return;
 		}
-		boolean holdingPingPong = client.player.getMainHandStack().isOf(ModItems.PINGPONG_PADDLE);
+		boolean holdingPingPong = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem
+				.isPingPongPaddle(client.player.getMainHandStack());
 		boolean holdingBadminton = client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET);
 		if (!holdingPingPong && !holdingBadminton) {
 			return;

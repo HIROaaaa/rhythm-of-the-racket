@@ -32,6 +32,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -93,6 +94,7 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	private static final List<Entry<ScreenHandlerType<?>>> SCREEN_HANDLERS = new ArrayList<>();
 	private static final List<Entry<ComponentType<?>>> DATA_COMPONENTS = new ArrayList<>();
 	private static final List<Entry<RecipeSerializer<?>>> RECIPE_SERIALIZERS = new ArrayList<>();
+	private static final List<Entry<SoundEvent>> SOUND_EVENTS = new ArrayList<>();
 	private static final List<Runnable> COMMON_SETUPS = new ArrayList<>();
 
 	private static final Map<Identifier, C2SHandler> C2S_HANDLERS = new ConcurrentHashMap<>();
@@ -123,6 +125,7 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 		registerAll(event, RegistryKeys.ITEM_GROUP, ITEM_GROUPS);
 		registerAll(event, RegistryKeys.DATA_COMPONENT_TYPE, DATA_COMPONENTS);
 		registerAll(event, RegistryKeys.RECIPE_SERIALIZER, RECIPE_SERIALIZERS);
+		registerAll(event, RegistryKeys.SOUND_EVENT, SOUND_EVENTS);
 	}
 
 	private static <T> void registerAll(RegisterEvent event, RegistryKey<? extends Registry<T>> key,
@@ -319,6 +322,17 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public SoundEvent registerSoundEvent(String path, SoundEvent value) {
+		SOUND_EVENTS.add(new Entry<>(BallSportsMod.id(path), () -> value, v -> { }));
+		return value;
+	}
+
+	@Override
+	public void registerSoundEvent(String path, Supplier<SoundEvent> factory, Consumer<SoundEvent> setter) {
+		SOUND_EVENTS.add(new Entry<>(BallSportsMod.id(path), factory, setter));
+	}
+
+	@Override
 	public <T extends Entity> EntityType<T> createEntityType(EntityType.EntityFactory<T> factory,
 															 SpawnGroup group,
 															 float width, float height,
@@ -508,6 +522,9 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	@Override
 	public void initOptionalMaidCommon() {
 		com.whale.ballsports.compat.maid.MaidPingPongCompat.registerCommon(new NeoForgeMaidBridge());
-		registerCommonSetup(() -> com.whale.ballsports.compat.maid.mahjong.MaidMahjongCompat.initDeferred());
+		registerCommonSetup(() -> {
+			com.whale.ballsports.compat.maid.mahjong.MaidMahjongCompat.initDeferred();
+			com.whale.ballsports.compat.maid.MaidGuiGuardCompat.initDeferred();
+		});
 	}
 }

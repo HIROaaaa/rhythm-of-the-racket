@@ -253,16 +253,22 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 
 	@Override
 	public Sprite getParticleSprite() {
-		return this.sprite;
+		return this.sprite != null ? this.sprite : (this.original != null ? this.original.getParticleSprite() : null);
 	}
 
 	@Override
 	public ModelTransformation getTransformation() {
-		return this.original.getTransformation();
+		if (this.original != null && this.original.getTransformation() != null) {
+			return this.original.getTransformation();
+		}
+		return ModelTransformation.NONE;
 	}
 
 	@Override
 	public ModelOverrideList getOverrides() {
-		return this.original.getOverrides();
+		if (this.original != null && this.original.getOverrides() != null) {
+			return this.original.getOverrides();
+		}
+		return ModelOverrideList.EMPTY;
 	}
 }

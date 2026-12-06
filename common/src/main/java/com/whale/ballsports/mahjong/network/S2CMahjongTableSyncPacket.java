@@ -6,6 +6,7 @@ import com.whale.ballsports.mahjong.core.engine.MahjongGame;
 import com.whale.ballsports.mahjong.core.model.ActionType;
 import com.whale.ballsports.mahjong.core.model.MeldType;
 import com.whale.ballsports.mahjong.core.model.PlayerAction;
+import com.whale.ballsports.mahjong.core.vfx.MahjongVfxCatalog;
 import com.whale.ballsports.mahjong.world.TableAnimState;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.math.BlockPos;
@@ -122,6 +123,8 @@ public final class S2CMahjongTableSyncPacket {
         buf.writeBoolean(view.isAllowTenpaiChange());
         buf.writeBoolean(view.isSichuanExchangeTiles());
         buf.writeBoolean(view.isMuteMaidVoice());
+        buf.writeBoolean(view.isHideHandsFromSpectators());
+        buf.writeVarInt(view.getAiActionSpeedPercent());
         buf.writeBoolean(view.isMaidCompatAvailable());
         buf.writeVarInt(view.getViewerSeat());
         buf.writeVarInt(view.getPhase().ordinal());
@@ -241,6 +244,20 @@ public final class S2CMahjongTableSyncPacket {
         for (String line : logs) {
             buf.writeString(line, 128);
         }
+
+        List<MahjongVfxCatalog.VfxEvent> vfxEvents = view.getRecentVfxEvents();
+        buf.writeVarInt(vfxEvents.size());
+        for (MahjongVfxCatalog.VfxEvent ev : vfxEvents) {
+            buf.writeVarLong(ev.getSeq());
+            buf.writeVarInt(ev.getType().ordinal());
+            buf.writeVarInt(ev.getActorSeat());
+            buf.writeVarInt(ev.getSourceSeat());
+            buf.writeVarInt(ev.getActorMask());
+            buf.writeVarInt(ev.getWinTier().ordinal());
+            buf.writeBoolean(ev.isSpecialBonus());
+            buf.writeVarInt(ev.getWinVoiceTier().ordinal());
+            buf.writeVarInt(ev.getSpecialWinCallout().ordinal());
+        }
     }
 
     public static S2CMahjongTableSyncPacket read(PacketByteBuf buf) {
@@ -253,6 +270,8 @@ public final class S2CMahjongTableSyncPacket {
         boolean allowTenpaiChange = buf.readBoolean();
         boolean sichuanExchangeTiles = buf.readBoolean();
         boolean muteMaidVoice = buf.readBoolean();
+        boolean hideHandsFromSpectators = buf.readBoolean();
+        int aiActionSpeedPercent = buf.readVarInt();
         boolean maidCompatAvailable = buf.readBoolean();
         int viewerSeat = buf.readVarInt();
         GamePhase phase = GamePhase.values()[buf.readVarInt()];
@@ -401,9 +420,26 @@ public final class S2CMahjongTableSyncPacket {
             logs.add(buf.readString(128));
         }
 
+        int vfxLen = buf.readVarInt();
+        List<MahjongVfxCatalog.VfxEvent> vfxEvents = new ArrayList<MahjongVfxCatalog.VfxEvent>(vfxLen);
+        for (int i = 0; i < vfxLen; i++) {
+            long vSeq = buf.readVarLong();
+            MahjongVfxCatalog.VfxType vType = MahjongVfxCatalog.VfxType.fromOrdinal(buf.readVarInt());
+            int vActor = buf.readVarInt();
+            int vSource = buf.readVarInt();
+            int vMask = buf.readVarInt();
+            MahjongVfxCatalog.WinTier vTier = MahjongVfxCatalog.WinTier.fromOrdinal(buf.readVarInt());
+            boolean vSpecial = buf.readBoolean();
+            MahjongVfxCatalog.WinVoiceTier vVoiceTier = MahjongVfxCatalog.WinVoiceTier.fromOrdinal(buf.readVarInt());
+            MahjongVfxCatalog.SpecialWinCallout vSpecialCallout = MahjongVfxCatalog.SpecialWinCallout.fromOrdinal(buf.readVarInt());
+            vfxEvents.add(new MahjongVfxCatalog.VfxEvent(vSeq, vType, vActor, vSource, vMask, vTier, vSpecial,
+                vVoiceTier, vSpecialCallout));
+        }
+
         MahjongClientView view = new MahjongClientView(
             tablePos, ruleId, hkMinFan, aiDiff,
-            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice, maidCompatAvailable,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice,
+            hideHandsFromSpectators, aiActionSpeedPercent, maidCompatAvailable,
             viewerSeat, phase, currentSeat, dealerSeat,
             prevalentWind, remainingWall, pot, honba, lastDiscardSeat, lastDiscardTile, dora,
             seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, tenpaiLockedFlags, seatTenpai, wonFlags, lackOrdinals,
@@ -413,7 +449,8 @@ public final class S2CMahjongTableSyncPacket {
             resReason, wins, deltas, logs,
             animState, animElapsedTicks, animDurationTicks, dice1, dice2,
             animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
-            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind);
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            vfxEvents);
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
 }

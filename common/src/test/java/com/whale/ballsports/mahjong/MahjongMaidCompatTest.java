@@ -10,6 +10,7 @@ import com.whale.ballsports.mahjong.network.C2SMahjongActionPacket;
 import com.whale.ballsports.mahjong.network.MahjongClientView;
 import com.whale.ballsports.mahjong.network.S2CMahjongTableSyncPacket;
 import com.whale.ballsports.mahjong.world.MahjongMaidBridge;
+import com.whale.ballsports.mahjong.world.MahjongTableLayout;
 import io.netty.buffer.Unpooled;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
@@ -39,8 +40,10 @@ class MahjongMaidCompatTest {
 
         assertDoesNotThrow(() -> {
             MahjongMaidBridge.notifySeated(null, new BlockPos(0, 64, 0), 0);
+            assertFalse(MahjongMaidBridge.tryIsBoundAtTable(null, new BlockPos(0, 64, 0)));
             MahjongMaidBridge.trySetMaidVoiceMuted(null, true);
             MahjongMaidBridge.notifyDismounted(null);
+            MahjongMaidBridge.notifyTableBrokenLeave(null, new BlockPos(0, 64, 0));
             for (MahjongMaidBridge.MahjongMaidEvent ev : MahjongMaidBridge.MahjongMaidEvent.values()) {
                 MahjongMaidBridge.notifyReaction(null, ev, "");
             }
@@ -51,9 +54,14 @@ class MahjongMaidCompatTest {
     void testRuleSettingsAndMaidPacketsRoundTripAndPreservePrivacy() {
         BlockPos pos = new BlockPos(12, 70, -8);
 
+        assertTrue(MahjongRuleSettings.defaults().isMuteMaidVoice());
+        assertFalse(MahjongRuleSettings.defaults().isHideHandsFromSpectators());
+        assertEquals(MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT,
+            MahjongRuleSettings.defaults().getAiActionSpeedPercent());
+
         C2SMahjongActionPacket setRule = C2SMahjongActionPacket.setRule(
             pos, "sichuan", 1, "EXPERT",
-            MahjongRuleSettings.DealerRule.DICE_ROLL.ordinal(), false, false, true
+            MahjongRuleSettings.DealerRule.DICE_ROLL.ordinal(), false, false, false, true, 250
         );
         PacketByteBuf c2sBuf = new PacketByteBuf(Unpooled.buffer());
         setRule.write(c2sBuf);
@@ -67,7 +75,9 @@ class MahjongMaidCompatTest {
         assertEquals(MahjongRuleSettings.DealerRule.DICE_ROLL.ordinal(), decodedRule.getDealerRuleOrdinal());
         assertFalse(decodedRule.isAllowTenpaiChange());
         assertFalse(decodedRule.isSichuanExchangeTiles());
-        assertTrue(decodedRule.isMuteMaidVoice());
+        assertFalse(decodedRule.isMuteMaidVoice());
+        assertTrue(decodedRule.isHideHandsFromSpectators());
+        assertEquals(250, decodedRule.getAiActionSpeedPercent());
 
         C2SMahjongActionPacket declarePkt = C2SMahjongActionPacket.declareTenpai(pos, 15);
         PacketByteBuf decBuf = new PacketByteBuf(Unpooled.buffer());
@@ -89,6 +99,23 @@ class MahjongMaidCompatTest {
         assertEquals(C2SMahjongActionPacket.OP_DISMISS_MAIDS, C2SMahjongActionPacket.read(disBuf).getOperation());
         disBuf.release();
 
+        C2SMahjongActionPacket forceEndPkt = C2SMahjongActionPacket.forceEndRound(pos);
+        PacketByteBuf feBuf = new PacketByteBuf(Unpooled.buffer());
+        forceEndPkt.write(feBuf);
+        assertEquals(C2SMahjongActionPacket.OP_FORCE_END_ROUND, C2SMahjongActionPacket.read(feBuf).getOperation());
+        feBuf.release();
+
+        // 校验高倍速（400% -> threshold 1..2）到低倍速（25%）下预抬牌动画布尔守卫绝不漏触发且不重复触发
+        int fastThreshold = Math.min(6, Math.max(1, MahjongRuleSettings.scaleAiDelayTicks(10, 400) - 1));
+        assertTrue(com.whale.ballsports.mahjong.world.MahjongTableBlockEntity.shouldTriggerAiPreLift(
+            com.whale.ballsports.mahjong.core.engine.GamePhase.DISCARD, 2, fastThreshold, false));
+        assertTrue(com.whale.ballsports.mahjong.world.MahjongTableBlockEntity.shouldTriggerAiPreLift(
+            com.whale.ballsports.mahjong.core.engine.GamePhase.DISCARD, 1, 1, false));
+        assertFalse(com.whale.ballsports.mahjong.world.MahjongTableBlockEntity.shouldTriggerAiPreLift(
+            com.whale.ballsports.mahjong.core.engine.GamePhase.DISCARD, 1, fastThreshold, true));
+        assertFalse(com.whale.ballsports.mahjong.world.MahjongTableBlockEntity.shouldTriggerAiPreLift(
+            com.whale.ballsports.mahjong.core.engine.GamePhase.DRAW, 1, fastThreshold, false));
+
         // 校验 S2C 同步包携带规则设置、静音开关、锁听隐私掩码、女仆真实姓名与 compat 可用标志
         MahjongGame game = new MahjongGame(
             new RiichiRule(),
@@ -97,6 +124,7 @@ class MahjongMaidCompatTest {
                 .withAllowTenpaiChange(false)
                 .withSichuanExchangeTiles(false)
                 .withMuteMaidVoice(true)
+                .withAiActionSpeedPercent(300)
         );
         game.startRound(1234L);
         game.applyAction(PlayerAction.draw(0));
@@ -112,17 +140,20 @@ class MahjongMaidCompatTest {
         boolean[] human = {true, false, false, false};
         String[] names = {"Player0", "蕾米莉亚", "十六夜咲夜", "AI-北"};
 
-        MahjongMaidBridge.register(new MahjongMaidBridge() {
+        MahjongMaidBridge mockBridge = new MahjongMaidBridge() {
             @Override public boolean isAvailable() { return true; }
             @Override public boolean isMaidEntity(Entity entity) { return false; }
             @Override public boolean canInviteMaid(Entity entity, PlayerEntity requester) { return false; }
             @Override public String getMaidDisplayName(Entity entity) { return ""; }
-            @Override public double getMaidSeatYOffset(Entity entity) { return -0.460D; }
+            @Override public double getMaidSeatYOffset(Entity entity) { return -0.105D; }
             @Override public void onMaidSeated(Entity entity, BlockPos tablePos, int seat) {}
+            @Override public boolean isMaidBoundAtTable(Entity entity, BlockPos tablePos) { return false; }
             @Override public void onMaidDismounted(Entity entity) {}
+            @Override public void onMaidTableBrokenLeave(Entity entity, BlockPos safePos) {}
             @Override public void setMaidVoiceMuted(Entity entity, boolean muted) {}
             @Override public void triggerMaidReaction(Entity entity, MahjongMaidEvent event, String detailKey) {}
-        });
+        };
+        MahjongMaidBridge.register(mockBridge);
         try {
             MahjongClientView built = MahjongClientView.fromGame(
                 pos, game, 0,
@@ -139,6 +170,8 @@ class MahjongMaidCompatTest {
             assertFalse(view.isAllowTenpaiChange());
             assertFalse(view.isSichuanExchangeTiles());
             assertTrue(view.isMuteMaidVoice());
+            assertFalse(view.isHideHandsFromSpectators());
+            assertEquals(300, view.getAiActionSpeedPercent());
             assertTrue(view.isMaidCompatAvailable());
             assertTrue(view.isTenpaiLocked(0));
             assertFalse(view.isTenpaiLocked(1), "Opponent non-Riichi locked state must stay masked under Riichi rule!");
@@ -148,6 +181,10 @@ class MahjongMaidCompatTest {
                 assertEquals(-1, t);
             }
             assertEquals(Arrays.asList(-1, -1, -1, -1), view.getMelds(1).get(0).getTiles());
+            double expectedMaidRideY = MahjongTableLayout.CHAIR_SEAT_Y - 0.125D;
+            double actualMaidRideY = MahjongTableLayout.SEAT_ENTITY_OFFSET_Y + mockBridge.getMaidSeatYOffset(null);
+            assertEquals(-0.105D, expectedMaidRideY - MahjongTableLayout.SEAT_ENTITY_OFFSET_Y, 1.0E-6D);
+            assertEquals(expectedMaidRideY, actualMaidRideY, 1.0E-6D);
         } finally {
             MahjongMaidBridge.register(null);
         }

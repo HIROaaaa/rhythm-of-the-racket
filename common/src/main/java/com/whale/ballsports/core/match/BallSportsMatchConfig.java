@@ -35,12 +35,22 @@ import java.util.Map;
  */
 public final class BallSportsMatchConfig {
 
+	public static final String RULE_DISABLE_MAID_GUI_DURING_MATCH = "disable_maid_gui_during_match";
+	public static final String RULE_MAHJONG_AI_SPEED_PERCENT = "mahjong_ai_speed_percent";
+	public static final String RULE_MAHJONG_MUTE_MAID_VOICE = "mahjong_mute_maid_voice";
+	public static final String RULE_MAHJONG_HIDE_SPECTATOR_HANDS = "mahjong_hide_spectator_hands";
+
 	private static final int CURRENT_CONFIG_VERSION = 4;
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static final Path CONFIG_PATH = BallSportsServices.PLATFORM.configDir().resolve("ballsports-match.json");
 
 	private static final Map<SportType, MatchRuleSettings> SPORT_DEFAULTS =
 			new EnumMap<SportType, MatchRuleSettings>(SportType.class);
+	private static boolean disableMaidGuiDuringMatch = false;
+	private static int mahjongAiActionSpeedPercent =
+			com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT;
+	private static boolean mahjongDefaultMuteMaidVoice = true;
+	private static boolean mahjongDefaultHideSpectatorHands = false;
 	private static boolean loaded = false;
 
 	static {
@@ -55,6 +65,10 @@ public final class BallSportsMatchConfig {
 		for (int i = 0; i < sports.length; i++) {
 			SPORT_DEFAULTS.put(sports[i], MatchRuleSettings.createDefaultFor(sports[i]));
 		}
+		disableMaidGuiDuringMatch = false;
+		mahjongAiActionSpeedPercent = com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT;
+		mahjongDefaultMuteMaidVoice = true;
+		mahjongDefaultHideSpectatorHands = false;
 	}
 
 	private static MatchRuleSettings profile(SportType sport) {
@@ -98,6 +112,17 @@ public final class BallSportsMatchConfig {
 					} else {
 						migrateLegacyFlatJson(root, version);
 						shouldSaveUpgrade = true;
+					}
+					if (root.has("disableMaidGuiDuringMatch")) {
+						disableMaidGuiDuringMatch = readBoolOr(root, "disableMaidGuiDuringMatch", false);
+					}
+					if (root.has("mahjong") && root.get("mahjong").isJsonObject()) {
+						JsonObject mj = root.getAsJsonObject("mahjong");
+						mahjongAiActionSpeedPercent = com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings
+								.clampAiActionSpeedPercent(readIntOr(mj, "aiActionSpeedPercent",
+										com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT));
+						mahjongDefaultMuteMaidVoice = readBoolOr(mj, "muteMaidVoice", true);
+						mahjongDefaultHideSpectatorHands = readBoolOr(mj, "hideHandsFromSpectators", false);
 					}
 				}
 			} catch (Exception e) {
@@ -206,6 +231,12 @@ public final class BallSportsMatchConfig {
 			sportsObj.add(st.pathName, sObj);
 		}
 		root.add("sports", sportsObj);
+		root.addProperty("disableMaidGuiDuringMatch", disableMaidGuiDuringMatch);
+		JsonObject mjObj = new JsonObject();
+		mjObj.addProperty("aiActionSpeedPercent", mahjongAiActionSpeedPercent);
+		mjObj.addProperty("muteMaidVoice", mahjongDefaultMuteMaidVoice);
+		mjObj.addProperty("hideHandsFromSpectators", mahjongDefaultHideSpectatorHands);
+		root.add("mahjong", mjObj);
 		try {
 			Files.createDirectories(CONFIG_PATH.getParent());
 			try (BufferedWriter writer = Files.newBufferedWriter(CONFIG_PATH, StandardCharsets.UTF_8)) {
@@ -319,6 +350,10 @@ public final class BallSportsMatchConfig {
 			buf.writeVarInt(st.id);
 			profile(st).writeToBuf(buf);
 		}
+		buf.writeBoolean(disableMaidGuiDuringMatch);
+		buf.writeVarInt(mahjongAiActionSpeedPercent);
+		buf.writeBoolean(mahjongDefaultMuteMaidVoice);
+		buf.writeBoolean(mahjongDefaultHideSpectatorHands);
 	}
 
 	public static synchronized void readAllFromBuf(PacketByteBuf buf) {
@@ -329,6 +364,103 @@ public final class BallSportsMatchConfig {
 			s.readFromBuf(buf);
 			SPORT_DEFAULTS.put(st, s);
 		}
+		if (buf.isReadable()) {
+			disableMaidGuiDuringMatch = buf.readBoolean();
+		}
+		if (buf.isReadable()) {
+			mahjongAiActionSpeedPercent = com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings
+					.clampAiActionSpeedPercent(buf.readVarInt());
+		}
+		if (buf.isReadable()) {
+			mahjongDefaultMuteMaidVoice = buf.readBoolean();
+		}
+		if (buf.isReadable()) {
+			mahjongDefaultHideSpectatorHands = buf.readBoolean();
+		}
 		loaded = true;
+	}
+
+	public static synchronized boolean isDisableMaidGuiDuringMatch() {
+		ensureLoaded();
+		return disableMaidGuiDuringMatch;
+	}
+
+	public static synchronized void setDisableMaidGuiDuringMatch(boolean disabled) {
+		ensureLoaded();
+		disableMaidGuiDuringMatch = disabled;
+		save();
+	}
+
+	public static synchronized int getMahjongAiActionSpeedPercent() {
+		ensureLoaded();
+		return mahjongAiActionSpeedPercent;
+	}
+
+	public static synchronized void setMahjongAiActionSpeedPercent(int percent) {
+		ensureLoaded();
+		mahjongAiActionSpeedPercent = com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings
+				.clampAiActionSpeedPercent(percent);
+		save();
+	}
+
+	public static synchronized boolean isMahjongDefaultMuteMaidVoice() {
+		ensureLoaded();
+		return mahjongDefaultMuteMaidVoice;
+	}
+
+	public static synchronized void setMahjongDefaultMuteMaidVoice(boolean muted) {
+		ensureLoaded();
+		mahjongDefaultMuteMaidVoice = muted;
+		save();
+	}
+
+	public static synchronized boolean isMahjongDefaultHideSpectatorHands() {
+		ensureLoaded();
+		return mahjongDefaultHideSpectatorHands;
+	}
+
+	public static synchronized void setMahjongDefaultHideSpectatorHands(boolean hidden) {
+		ensureLoaded();
+		mahjongDefaultHideSpectatorHands = hidden;
+		save();
+	}
+
+	/**
+	 * 统一处理全局扩展配置（比赛中禁开女仆 GUI + 麻将全局默认项）。返回 true 表示已识别并处理。
+	 */
+	public static synchronized boolean applyGlobalExtRule(String ruleId, boolean isStep, int valueOrDir) {
+		if (RULE_DISABLE_MAID_GUI_DURING_MATCH.equals(ruleId)) {
+			ensureLoaded();
+			disableMaidGuiDuringMatch = isStep ? !disableMaidGuiDuringMatch : (valueOrDir != 0);
+			save();
+			return true;
+		}
+		if (RULE_MAHJONG_AI_SPEED_PERCENT.equals(ruleId)) {
+			ensureLoaded();
+			if (isStep) {
+				int step = com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings.AI_ACTION_SPEED_STEP_PERCENT;
+				int next = mahjongAiActionSpeedPercent + (valueOrDir >= 0 ? step : -step);
+				mahjongAiActionSpeedPercent = com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings
+						.clampAiActionSpeedPercent(next);
+			} else {
+				mahjongAiActionSpeedPercent = com.whale.ballsports.mahjong.core.engine.MahjongRuleSettings
+						.clampAiActionSpeedPercent(valueOrDir);
+			}
+			save();
+			return true;
+		}
+		if (RULE_MAHJONG_MUTE_MAID_VOICE.equals(ruleId)) {
+			ensureLoaded();
+			mahjongDefaultMuteMaidVoice = isStep ? !mahjongDefaultMuteMaidVoice : (valueOrDir != 0);
+			save();
+			return true;
+		}
+		if (RULE_MAHJONG_HIDE_SPECTATOR_HANDS.equals(ruleId)) {
+			ensureLoaded();
+			mahjongDefaultHideSpectatorHands = isStep ? !mahjongDefaultHideSpectatorHands : (valueOrDir != 0);
+			save();
+			return true;
+		}
+		return false;
 	}
 }

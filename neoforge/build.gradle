@@ -3,6 +3,10 @@ architectury {
 	neoForge()
 }
 
+loom {
+	accessWidenerPath = project(':common').file('src/main/resources/ballsports.accesswidener')
+}
+
 configurations {
 	common
 	shadowCommon

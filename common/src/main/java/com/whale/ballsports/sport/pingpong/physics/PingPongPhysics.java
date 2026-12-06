@@ -221,6 +221,18 @@ public final class PingPongPhysics {
 		return clampSpin(spin.multiply(s.spinDecay()));
 	}
 
+	/** 必杀飞行阶段自旋衰减：允许保留更高下扎上旋（弹台后会自动夹紧回 {@link #MAX_SPIN}）。 */
+	public static Vec3d decaySmashSpin(Vec3d spin, PhysicsScale scale) {
+		PhysicsScale s = scale != null ? scale : PhysicsScale.STANDARD;
+		return clampSmashSpin(spin.multiply(s.spinDecay()));
+	}
+
+	/** 必杀飞行阶段的自旋上限保护（允许超高速必杀所需的高马格努斯下压自旋）。 */
+	public static Vec3d clampSmashSpin(Vec3d spin) {
+		double[] clamped = PingPongBallistics.clampSmashSpin(spin.x, spin.y, spin.z);
+		return new Vec3d(clamped[0], clamped[1], clamped[2]);
+	}
+
 	/** 把自旋长度限制在 MAX_SPIN 内（方向不变）。 */
 	public static Vec3d clampSpin(Vec3d spin) {
 		double length = spin.length();
@@ -317,8 +329,80 @@ public final class PingPongPhysics {
 	public static final double[] GIANT_SMASH_SPEED_TIERS = {3.65, 3.30, 2.95, 2.60, 2.25, 1.90, 1.60, 1.35, 1.12, 0.92};
 	public static final double[] SMASH_YAW_OFFSETS_DEG = {0.0, -3.0, 3.0, -6.0, 6.0, -10.0, 10.0, -15.0, 15.0, -22.0, 22.0};
 
+	/** 闭环 3D 必定上台高速必杀求解（同时返回精确速度与高速自补偿下扎自旋）。 */
+	public static PingPongBallistics.SmashSolveResult solveClosedLoopSmash(
+			Vec3d preOrigin, Vec3d tableCenter,
+			double halfAlong, double halfAcross, double netHeight,
+			PhysicsScale scale, boolean isGiant,
+			Vec3d oppDir, Vec3d oppRight,
+			double targetU, double targetW,
+			Vec3d baseSpin, double desiredSpeed, double minSmashSpeed, double maxSpeedCap,
+			double hitNudge, double hitLift) {
+		if (tableCenter == null || oppDir == null || oppRight == null) {
+			return null;
+		}
+		PhysicsScale sc = scale != null ? scale : PhysicsScale.STANDARD;
+		PingPongBallistics.PhysicsParams params = new PingPongBallistics.PhysicsParams(
+				sc.gravity(), sc.dragLinear(), sc.dragQuadratic(),
+				sc.magnusCoefficient(), sc.spinDecay(), SMASH_MAGNUS_BOOST);
+		return PingPongBallistics.solveClosedLoopSmash(
+				preOrigin.x, preOrigin.y, preOrigin.z,
+				tableCenter.x, tableCenter.y, tableCenter.z,
+				halfAlong, halfAcross, netHeight, params, isGiant,
+				oppDir.x, oppDir.z, oppRight.x, oppRight.z,
+				targetU, targetW,
+				baseSpin.x, baseSpin.y, baseSpin.z,
+				desiredSpeed, minSmashSpeed, maxSpeedCap,
+				hitNudge, hitLift);
+	}
+
+	/** 闭环两跳发球反解桥接（完整模拟第一跳侧拐/下旋急刹与飞行马格努斯，零二次改动）。 */
+	public static PingPongBallistics.ServeSolveResult solveClosedLoopServe(
+			Vec3d preOrigin, Vec3d tableCenter,
+			double halfAlong, double halfAcross, double netHeight,
+			PhysicsScale scale, boolean isGiant,
+			Vec3d oppDir, Vec3d oppRight,
+			double targetU, double targetW,
+			float desiredTopSpin, float desiredSideSpin, float wobbleAmp, float sinkBias,
+			double desiredSpeed, boolean doublesMatch,
+			double hitNudge, double hitLift) {
+		if (tableCenter == null || oppDir == null || oppRight == null) {
+			return null;
+		}
+		PhysicsScale sc = scale != null ? scale : PhysicsScale.STANDARD;
+		PingPongBallistics.PhysicsParams params = new PingPongBallistics.PhysicsParams(
+				sc.ballRadius(), sc.gravity(), sc.dragLinear(), sc.dragQuadratic(),
+				sc.magnusCoefficient(), sc.spinDecay(), SMASH_MAGNUS_BOOST);
+		return PingPongBallistics.solveClosedLoopServe(
+				preOrigin.x, preOrigin.y, preOrigin.z,
+				tableCenter.x, tableCenter.y, tableCenter.z,
+				halfAlong, halfAcross, netHeight, params, isGiant,
+				oppDir.x, oppDir.z, oppRight.x, oppRight.z,
+				targetU, targetW,
+				desiredTopSpin, desiredSideSpin, wobbleAmp, sinkBias,
+				desiredSpeed, doublesMatch, hitNudge, hitLift);
+	}
+
 	/** 指定目标局部坐标 (targetU, targetW) 的 3D 必定上台高速必杀求解（纯数学物理引擎，零实体状态依赖）。 */
 	public static Vec3d solveGuaranteed3DSmash(Vec3d preOrigin, Vec3d tableCenter,
+											   double halfAlong, double halfAcross, double netHeight,
+											   PhysicsScale scale, boolean isGiant,
+											   Vec3d oppDir, Vec3d oppRight,
+											   double targetU, double targetW,
+											   Vec3d spin, double maxSpeedCap, double minSmashSpeed,
+											   double hitNudge, double hitLift) {
+		PingPongBallistics.SmashSolveResult closed = solveClosedLoopSmash(
+				preOrigin, tableCenter, halfAlong, halfAcross, netHeight, scale, isGiant,
+				oppDir, oppRight, targetU, targetW, spin, maxSpeedCap, minSmashSpeed, maxSpeedCap,
+				hitNudge, hitLift);
+		if (closed != null) {
+			return new Vec3d(closed.vx, closed.vy, closed.vz);
+		}
+		return null;
+	}
+
+	@SuppressWarnings("unused")
+	private static Vec3d legacySolveGuaranteed3DSmash(Vec3d preOrigin, Vec3d tableCenter,
 											   double halfAlong, double halfAcross, double netHeight,
 											   PhysicsScale scale, boolean isGiant,
 											   Vec3d oppDir, Vec3d oppRight,

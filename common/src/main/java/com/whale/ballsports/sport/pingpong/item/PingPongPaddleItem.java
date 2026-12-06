@@ -42,6 +42,8 @@ public class PingPongPaddleItem extends Item {
 
 	/** 默认经典乒乓球拍红胶皮颜色 */
 	public static final int DEFAULT_RUBBER_COLOR = 0xB22222;
+	/** 定制双面球拍正/反手红胶皮纯正红色 */
+	public static final int CUSTOM_RED_RUBBER_COLOR = 0xD62828;
 	/** 潜行右键回收球的半径（格） */
 	public static final double CLEAR_RADIUS = 16.0;
 
@@ -106,9 +108,14 @@ public class PingPongPaddleItem extends Item {
 		return balls.size();
 	}
 
+	/** 判断物品堆叠是否为玩家乒乓球拍（兼容经典单色拍与双面定制拍）。 */
+	public static boolean isPingPongPaddle(ItemStack stack) {
+		return stack != null && !stack.isEmpty() && stack.getItem() instanceof PingPongPaddleItem;
+	}
+
 	/** 供客户端 HUD / 挥拍判定判断「手里是不是球拍」。 */
 	public static boolean isHoldingPaddle(PlayerEntity player) {
-		return player != null && player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
+		return player != null && isPingPongPaddle(player.getMainHandStack());
 	}
 
 	/**

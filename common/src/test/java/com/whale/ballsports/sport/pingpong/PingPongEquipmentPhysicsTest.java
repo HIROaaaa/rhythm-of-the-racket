@@ -87,4 +87,23 @@ public class PingPongEquipmentPhysicsTest {
 		assertEquals(RubberType.INVERTED, replaced.forehandRubber());
 		assertEquals(RubberType.ANTI_SPIN, replaced.backhandRubber());
 	}
+
+	@Test
+	void customPaddleUnifiesBaseClassAndFixesRedBlackFaceTinting() {
+		assertTrue(com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.class.isAssignableFrom(
+				com.whale.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.class));
+
+		int[] fhTints = com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.resolveFaceTints(false, 1);
+		assertEquals(1, fhTints[0], "Forehand red rubber face must carry tintIndex 1");
+		assertEquals(-1, fhTints[1], "Backhand black rubber face must stay untinted charcoal (-1)");
+
+		int[] bhTints = com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.resolveFaceTints(true, 1);
+		assertEquals(-1, bhTints[0], "Twiddled black rubber front face must stay untinted charcoal (-1)");
+		assertEquals(1, bhTints[1], "Twiddled red rubber back face must carry tintIndex 1 instead of white");
+
+		int redTint = com.whale.ballsports.sport.pingpong.client.PaddleBakedModel.customItemColor(null, 1);
+		assertEquals(0xFF000000 | com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.CUSTOM_RED_RUBBER_COLOR, redTint);
+		assertNotEquals(-1, redTint);
+		assertNotEquals(0xFFFFFFFF, redTint);
+	}
 }

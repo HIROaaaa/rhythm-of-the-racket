@@ -3,6 +3,7 @@ package com.whale.ballsports.mahjong.client;
 import com.whale.ballsports.mahjong.core.engine.GamePhase;
 import com.whale.ballsports.mahjong.core.model.ActionType;
 import com.whale.ballsports.mahjong.core.model.MeldType;
+import com.whale.ballsports.mahjong.core.model.TileSuit;
 import com.whale.ballsports.mahjong.network.MahjongClientView;
 import com.whale.ballsports.mahjong.network.MahjongNetwork;
 import com.whale.ballsports.mahjong.world.MahjongTableBlockEntity;
@@ -23,6 +24,7 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.RotationAxis;
+import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 
 import java.util.List;
@@ -169,7 +171,13 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 renderRiver(matrices, opaqueVc, light, view, s, flightProgress);
 
                 if (s == view.getDealerSeat()) {
-                    drawSolidBox(matrices, opaqueVc, light, 0.48F, FELT_Y + 0.003F, 0.21F, 0.084F, 0.014F, 0.084F,
+                    drawSolidBox(matrices, opaqueVc, light,
+                        MahjongTableLayout.DEALER_BADGE_LOCAL_X,
+                        FELT_Y + 0.003F,
+                        MahjongTableLayout.DEALER_BADGE_LOCAL_Z,
+                        MahjongTableLayout.DEALER_BADGE_SIZE,
+                        0.014F,
+                        MahjongTableLayout.DEALER_BADGE_SIZE,
                         MahjongTileAtlas.CELL_DEALER_BADGE, MahjongTileAtlas.CELL_BRASS_GOLD, 255, 255, 255);
                 }
                 if (view.isRiichi(s)) {
@@ -182,7 +190,13 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                             MahjongTileAtlas.CELL_BRASS_GOLD, MahjongTileAtlas.CELL_BRASS_GOLD, 255, 232, 118);
                     }
                     if (!view.isRiichi(s) && view.isSeatTenpai(s)) {
-                        drawSolidBox(matrices, opaqueVc, light, -0.34F, FELT_Y + 0.003F, 0.194F, 0.14F, 0.008F, 0.018F,
+                        drawSolidBox(matrices, opaqueVc, light,
+                            MahjongTableLayout.TENPAI_BAR_LOCAL_X,
+                            FELT_Y + 0.003F,
+                            MahjongTableLayout.TENPAI_BAR_LOCAL_Z,
+                            MahjongTableLayout.TENPAI_BAR_W,
+                            0.008F,
+                            MahjongTableLayout.TENPAI_BAR_D,
                             MahjongTileAtlas.CELL_BLANK, MahjongTileAtlas.CELL_CONSOLE_METAL, 88, 232, 200);
                     }
                 }
@@ -202,13 +216,16 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         matrices.pop();
 
         if (view == null || view.getPhase() == GamePhase.INIT) {
-            renderCenterLabel(matrices, vertexConsumers, light, "点击中央按骰开局 · 点击座椅入座", 0xFFF3E2A2, FELT_Y + 0.088F);
+            renderCenterLabel(matrices, vertexConsumers, light, tablePos, view,
+                "点击中央按骰开局 · 点击座椅入座", 0xFFF3E2A2, FELT_Y + 0.088F);
         } else {
             String centerText = animState.isAnimatingStart()
                 ? animBannerText(animState, view.getDice1(), view.getDice2())
                 : ("余" + view.getRemainingWallTiles() + (view.getPot() > 0 ? " · 供托" + view.getPot() : ""));
-            renderCenterLabel(matrices, vertexConsumers, light, centerText, 0xFFF3E2A2, FELT_Y + 0.085F + consoleOffsetY);
+            renderCenterLabel(matrices, vertexConsumers, light, tablePos, view,
+                centerText, 0xFFF3E2A2, FELT_Y + 0.085F + consoleOffsetY);
         }
+        renderSeatEdgeLabels(matrices, vertexConsumers, light, tablePos, view);
 
         // 6. 他家出牌前方空中放大 3D 展示（严格仅对非出牌者与旁观者可见，绝不遮挡出牌者自己）
         if (view != null && view.getPhase() != GamePhase.INIT && !animState.isAnimatingStart()) {
@@ -819,7 +836,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         boolean hasDrawn = view.hasDrawnTile(seat);
         int drawn = view.getDrawnTile(seat);
         float handShiftX = handShiftForView(view, seat, count, hasDrawn);
-        boolean reveal = showdown || seat == view.getViewerSeat();
+        boolean reveal = showdown || seat == view.getViewerSeat()
+            || (view.getViewerSeat() < 0 && !view.isHideHandsFromSpectators());
         boolean isViewerSeat = (seat == view.getViewerSeat());
 
         int visibleCount = dealProgress >= 0.999F ? count : Math.min(count, (int) Math.ceil(dealProgress * count));
@@ -1108,25 +1126,177 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         }
     }
 
+    /**
+     * 计算牌面贴地文本绕 +Y 轴的正向旋转角（度）：
+     * - 已入座玩家（0..3）：固定面向其座位方向（seat * 90°）；
+     * - 未入座旁观者（-1）：按观察者摄像机与文本锚点的水平相对方向动态正对读者。
+     */
+    public static float computeViewerFacingAngleDeg(int viewerSeat,
+                                                      double anchorWorldX,
+                                                      double anchorWorldZ,
+                                                      double camX,
+                                                      double camZ) {
+        if (viewerSeat >= 0 && viewerSeat < 4) {
+            return viewerSeat * 90.0F;
+        }
+        double dx = camX - anchorWorldX;
+        double dz = camZ - anchorWorldZ;
+        if ((dx * dx + dz * dz) < 1.0E-4D) {
+            return 0.0F;
+        }
+        return (float) Math.toDegrees(Math.atan2(dx, dz));
+    }
+
+    private static float resolveViewerFacingAngleDeg(MahjongClientView view,
+                                                     double anchorWorldX,
+                                                     double anchorWorldZ) {
+        int viewerSeat = view != null ? view.getViewerSeat() : -1;
+        if (viewerSeat >= 0 && viewerSeat < 4) {
+            return viewerSeat * 90.0F;
+        }
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc != null && mc.gameRenderer != null && mc.gameRenderer.getCamera() != null) {
+            Camera cam = mc.gameRenderer.getCamera();
+            Vec3d camPos = cam.getPos();
+            return computeViewerFacingAngleDeg(-1, anchorWorldX, anchorWorldZ, camPos.x, camPos.z);
+        }
+        return 0.0F;
+    }
+
+    private void renderFlatWorldText(MatrixStack matrices,
+                                     VertexConsumerProvider vertexConsumers,
+                                     int light,
+                                     float localX,
+                                     float localY,
+                                     float localZ,
+                                     float angleYDeg,
+                                     float scale,
+                                     String line1,
+                                     int color1,
+                                     String line2,
+                                     int color2) {
+        if ((line1 == null || line1.isEmpty()) && (line2 == null || line2.isEmpty())) {
+            return;
+        }
+        matrices.push();
+        matrices.translate(localX, localY, localZ);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(angleYDeg));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-90.0F));
+        matrices.scale(scale, -scale, scale);
+        Matrix4f mat = matrices.peek().getPositionMatrix();
+        if (line1 != null && !line1.isEmpty()) {
+            int w1 = this.textRenderer.getWidth(line1);
+            float y1 = (line2 != null && !line2.isEmpty()) ? -8.5F : -4.0F;
+            this.textRenderer.draw(line1, -w1 * 0.5F, y1, color1, false,
+                mat, vertexConsumers, TextRenderer.TextLayerType.NORMAL, 0x60000000, light);
+        }
+        if (line2 != null && !line2.isEmpty()) {
+            int w2 = this.textRenderer.getWidth(line2);
+            this.textRenderer.draw(line2, -w2 * 0.5F, 1.5F, color2, false,
+                mat, vertexConsumers, TextRenderer.TextLayerType.NORMAL, 0x60000000, light);
+        }
+        matrices.pop();
+    }
+
     private void renderCenterLabel(MatrixStack matrices,
                                    VertexConsumerProvider vertexConsumers,
                                    int light,
+                                   BlockPos tablePos,
+                                   MahjongClientView view,
                                    String text,
                                    int argb,
                                    float yPos) {
         if (text == null || text.isEmpty()) {
             return;
         }
-        matrices.push();
-        matrices.translate(0.5F, yPos, 0.5F);
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-90.0F));
-        float scale = 0.0092F;
-        matrices.scale(scale, -scale, scale);
-        int w = this.textRenderer.getWidth(text);
-        this.textRenderer.draw(text, -w * 0.5F, -4.0F, argb, false,
-            matrices.peek().getPositionMatrix(), vertexConsumers,
-            TextRenderer.TextLayerType.NORMAL, 0, light);
-        matrices.pop();
+        float angleY = resolveViewerFacingAngleDeg(view, tablePos.getX() + 0.5D, tablePos.getZ() + 0.5D);
+        renderFlatWorldText(matrices, vertexConsumers, light,
+            0.5F, yPos, 0.5F, angleY, 0.0092F,
+            text, argb, null, 0);
+    }
+
+    private void renderSeatEdgeLabels(MatrixStack matrices,
+                                      VertexConsumerProvider vertexConsumers,
+                                      int light,
+                                      BlockPos tablePos,
+                                      MahjongClientView view) {
+        String[] winds = new String[] {"东", "南", "西", "北"};
+        float labelY = FELT_Y + 0.005F;
+        float[] xz = new float[2];
+        for (int s = 0; s < 4; s++) {
+            MahjongTableLayout.seatLocalToWorldXZ(
+                s, MahjongTableLayout.SEAT_LABEL_LOCAL_X, MahjongTableLayout.SEAT_LABEL_LOCAL_Z, xz);
+            float localX = 0.5F + xz[0];
+            float localZ = 0.5F + xz[1];
+            float angleY = resolveViewerFacingAngleDeg(view,
+                tablePos.getX() + localX, tablePos.getZ() + localZ);
+
+            String wind = winds[s];
+            if (view == null || view.getPhase() == GamePhase.INIT) {
+                String seatName = (view != null && view.isSeatOccupied(s) && view.getSeatName(s) != null)
+                    ? view.getSeatName(s) : "";
+                String line1 = !seatName.isEmpty() ? (wind + "·" + trimCompactName(seatName)) : wind;
+                int c1 = (view != null && view.isSeatOccupied(s)) ? 0xFFEAF6EA : 0xFFB8D4B8;
+                renderFlatWorldText(matrices, vertexConsumers, light,
+                    localX, labelY, localZ, angleY, 0.0050F,
+                    line1, c1, null, 0);
+                continue;
+            }
+
+            boolean isDealer = (s == view.getDealerSeat());
+            boolean isTurn = (s == view.getCurrentSeat());
+            String line1 = wind + (isDealer ? "[庄] " : " ") + view.getScore(s);
+            int c1 = isTurn ? 0xFFFFE67A : (isDealer ? 0xFFF7C97E : 0xFFEAF6EA);
+
+            StringBuilder tags = new StringBuilder();
+            if (view.isWon(s)) {
+                tags.append("胡");
+            } else if (view.isRiichi(s)) {
+                tags.append("立直");
+            } else if (view.isSeatTenpai(s)) {
+                tags.append("听牌");
+            }
+            int lackOrd = view.getLackSuitOrdinal(s);
+            if (lackOrd >= 0 && lackOrd < TileSuit.values().length) {
+                TileSuit lackSuit = TileSuit.values()[lackOrd];
+                if (lackSuit == TileSuit.WAN || lackSuit == TileSuit.BING || lackSuit == TileSuit.TIAO) {
+                    if (tags.length() > 0) {
+                        tags.append("·");
+                    }
+                    tags.append("缺").append(shortSuitChar(lackSuit));
+                }
+            }
+            String line2 = tags.length() > 0 ? tags.toString() : null;
+            int c2 = view.isWon(s) ? 0xFFFF8866 : (view.isRiichi(s) ? 0xFFFFD866 : 0xFF7AECE0);
+
+            renderFlatWorldText(matrices, vertexConsumers, light,
+                localX, labelY, localZ, angleY, 0.0046F,
+                line1, c1, line2, c2);
+        }
+    }
+
+    private static String trimCompactName(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String s = raw.trim();
+        if (s.length() > 6) {
+            return s.substring(0, 6) + "…";
+        }
+        return s;
+    }
+
+    private static String shortSuitChar(TileSuit suit) {
+        if (suit == TileSuit.WAN) {
+            return "万";
+        }
+        if (suit == TileSuit.BING) {
+            return "筒";
+        }
+        if (suit == TileSuit.TIAO) {
+            return "条";
+        }
+        return "";
     }
 
     private static float easeOutCubic(float t) {

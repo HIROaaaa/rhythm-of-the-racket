@@ -75,7 +75,39 @@ class MahjongNetworkPrivacyTest {
         assertEquals(1, v0.getMelds(1).size());
         assertEquals(Arrays.asList(-1, -1, -1, -1), v0.getMelds(1).get(0).getTiles());
 
-        // 旁观者（viewerSeat = -1）：四家暗牌与摸牌全部脱敏为 -1，且无合法可执行动作
+        // 默认 hideHandsFromSpectators = false：已入座玩家仍然绝对无法看到他家暗牌；未入座观战者默认可看到四家真实手牌
+        S2CMahjongTableSyncPacket pktSpecOpen = S2CMahjongTableSyncPacket.createForSeat(
+            new BlockPos(10, 64, 10), game, -1, 3, "NORMAL", occ, human, names, false);
+        PacketByteBuf bufSpecOpen = new PacketByteBuf(Unpooled.buffer());
+        pktSpecOpen.write(bufSpecOpen);
+        MahjongClientView vSpecOpen = S2CMahjongTableSyncPacket.read(bufSpecOpen).getView();
+        bufSpecOpen.release();
+
+        assertFalse(vSpecOpen.isHideHandsFromSpectators());
+        assertEquals(seat0ActualClosed, vSpecOpen.getClosedTiles(0));
+        assertEquals(seat0ActualDrawn, vSpecOpen.getDrawnTile(0));
+        assertEquals(Arrays.asList(31, 31, 31, 31), vSpecOpen.getMelds(1).get(0).getTiles());
+        assertTrue(vSpecOpen.getLegalActions().isEmpty());
+        assertEquals(-1, vSpecOpen.getLegalHuTile());
+        assertEquals(0, vSpecOpen.getLegalHuFan());
+        assertTrue(vSpecOpen.getLegalHuYaku().isEmpty());
+
+        // 开启 hideHandsFromSpectators = true：
+        // 1) 已入座玩家 0..3 依旧严禁互相看到对手暗牌；2) 未入座观战者四家暗牌与摸牌全部脱敏为 -1
+        game.setRuleSettings(game.getRuleSettings().withHideHandsFromSpectators(true));
+        S2CMahjongTableSyncPacket pktFor0Hidden = S2CMahjongTableSyncPacket.createForSeat(
+            new BlockPos(10, 64, 10), game, 0, 3, "NORMAL", occ, human, names, false);
+        PacketByteBuf buf0Hidden = new PacketByteBuf(Unpooled.buffer());
+        pktFor0Hidden.write(buf0Hidden);
+        MahjongClientView v0Hidden = S2CMahjongTableSyncPacket.read(buf0Hidden).getView();
+        buf0Hidden.release();
+        for (int opp = 1; opp <= 3; opp++) {
+            for (int t : v0Hidden.getClosedTiles(opp)) {
+                assertEquals(-1, t, "Opponent seat " + opp + " closed tile leaked!");
+            }
+            assertEquals(-1, v0Hidden.getDrawnTile(opp));
+        }
+
         S2CMahjongTableSyncPacket pktSpectator = S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(10, 64, 10), game, -1, 3, "NORMAL", occ, human, names, false);
         PacketByteBuf bufSpec = new PacketByteBuf(Unpooled.buffer());
@@ -83,12 +115,14 @@ class MahjongNetworkPrivacyTest {
         MahjongClientView vSpec = S2CMahjongTableSyncPacket.read(bufSpec).getView();
         bufSpec.release();
 
+        assertTrue(vSpec.isHideHandsFromSpectators());
         for (int s = 0; s < 4; s++) {
             for (int t : vSpec.getClosedTiles(s)) {
                 assertEquals(-1, t, "Spectator view leaked closed tile at seat " + s);
             }
             assertEquals(-1, vSpec.getDrawnTile(s));
         }
+        assertEquals(Arrays.asList(-1, -1, -1, -1), vSpec.getMelds(1).get(0).getTiles());
         assertTrue(vSpec.hasDrawnTile(0)); // 可见摸牌张数状态，但不知牌面 ID
         assertTrue(vSpec.getLegalActions().isEmpty());
         assertEquals(-1, vSpec.getLegalHuTile());
@@ -300,7 +334,45 @@ class MahjongNetworkPrivacyTest {
         int[] zeroArr = {-1, -1, -1, -1};
         boolean[] tenpai = {false, false, false, false};
 
-        // 未入座旁观者（viewerSeat = -1）：必须能拿到完整公开牌墙余张、牌河、明牌副露、骰子与动画态
+        // 默认 hideHandsFromSpectators == false 时，未入座旁观者可完整读取公开状态与四家手牌
+        PacketByteBuf specOpenBuf = new PacketByteBuf(Unpooled.buffer());
+        S2CMahjongTableSyncPacket.createForSeat(
+            new BlockPos(12, 65, 12), game, -1, 3, "NORMAL", occ, human, names,
+            zeroArr, zeroArr, tenpai,
+            TableAnimState.PLAYING, 0, 1, 3, 5, 0, 15, ActionType.DISCARD.ordinal(),
+            0, MahjongClientView.NOTICE_NONE, -1,
+            0, MahjongClientView.NOTICE_NONE, false).write(specOpenBuf);
+        MahjongClientView specOpenView = S2CMahjongTableSyncPacket.read(specOpenBuf).getView();
+        specOpenBuf.release();
+
+        assertFalse(specOpenView.isHideHandsFromSpectators());
+        assertEquals(game.getRemainingLiveWallTiles(), specOpenView.getRemainingWallTiles());
+        assertEquals(3, specOpenView.getDice1());
+        assertEquals(5, specOpenView.getDice2());
+        assertEquals(TableAnimState.PLAYING, specOpenView.getAnimState());
+        assertEquals(Arrays.asList(discardTile), specOpenView.getRiver(0));
+        assertEquals(1, specOpenView.getMelds(1).size());
+        assertEquals(Arrays.asList(19, 19, 19), specOpenView.getMelds(1).get(0).getTiles());
+        for (int s = 0; s < 4; s++) {
+            assertEquals(game.getHand(s).toSortedClosedList(), specOpenView.getClosedTiles(s));
+        }
+
+        // 但同桌已入座玩家 1 绝对看不到座位 0/2/3 的暗牌（即使 hideHandsFromSpectators == false）
+        PacketByteBuf p1Buf = new PacketByteBuf(Unpooled.buffer());
+        S2CMahjongTableSyncPacket.createForSeat(
+            new BlockPos(12, 65, 12), game, 1, 3, "NORMAL", occ, human, names,
+            zeroArr, zeroArr, tenpai,
+            TableAnimState.PLAYING, 0, 1, 3, 5, 0, 15, ActionType.DISCARD.ordinal(),
+            0, MahjongClientView.NOTICE_NONE, -1,
+            0, MahjongClientView.NOTICE_NONE, false).write(p1Buf);
+        MahjongClientView p1View = S2CMahjongTableSyncPacket.read(p1Buf).getView();
+        p1Buf.release();
+        for (int t : p1View.getClosedTiles(0)) {
+            assertEquals(-1, t, "Seated player 1 must never see seat 0 closed tiles");
+        }
+
+        // 开启 hideHandsFromSpectators = true：旁观者依然拿到公开牌河/牌墙/副露/骰子，但四家暗牌严格掩码为 -1
+        game.setRuleSettings(game.getRuleSettings().withHideHandsFromSpectators(true));
         PacketByteBuf specBuf = new PacketByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(12, 65, 12), game, -1, 3, "NORMAL", occ, human, names,
@@ -311,6 +383,7 @@ class MahjongNetworkPrivacyTest {
         MahjongClientView specView = S2CMahjongTableSyncPacket.read(specBuf).getView();
         specBuf.release();
 
+        assertTrue(specView.isHideHandsFromSpectators());
         assertEquals(game.getRemainingLiveWallTiles(), specView.getRemainingWallTiles());
         assertEquals(3, specView.getDice1());
         assertEquals(5, specView.getDice2());
@@ -319,7 +392,6 @@ class MahjongNetworkPrivacyTest {
         assertEquals(1, specView.getMelds(1).size());
         assertEquals(Arrays.asList(19, 19, 19), specView.getMelds(1).get(0).getTiles());
 
-        // 对局进行中：旁观者依然严禁看到四家任何暗牌或摸入牌 ID
         for (int s = 0; s < 4; s++) {
             assertTrue(specView.getClosedCount(s) > 0);
             for (int t : specView.getClosedTiles(s)) {

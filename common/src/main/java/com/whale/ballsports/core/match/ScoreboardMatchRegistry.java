@@ -53,6 +53,7 @@ public final class ScoreboardMatchRegistry {
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> lunaticMaidChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> godlikeMaidChecker;
 	private static volatile MaidMatchBallBridge maidBallBridge;
+	private static volatile MaidVenueBreakBridge maidVenueBreakBridge;
 
 	/** 可选女仆联动比赛专用球检查/发球配发/回收桥接，保持 core 层零强依赖。 */
 	public interface MaidMatchBallBridge {
@@ -67,6 +68,11 @@ public final class ScoreboardMatchRegistry {
 
 		void reclaimNearbyMaids(ServerWorld world, Box venueBox, BlockPos filterBoardPos,
 								UUID filterSessionUuid, boolean removeOnlyInvalid, UUID exemptUuid);
+	}
+
+	/** 场地方块被拆除时的女仆防传送稳定桥接。 */
+	public interface MaidVenueBreakBridge {
+		void onVenueBroken(ServerWorld world, Vec3d venueCenter, double radius);
 	}
 
 	private static final class FreePlayDoublesState {
@@ -91,6 +97,34 @@ public final class ScoreboardMatchRegistry {
 
 	public static void registerMaidMatchBallBridge(MaidMatchBallBridge bridge) {
 		maidBallBridge = bridge;
+	}
+
+	public static void registerMaidVenueBreakBridge(MaidVenueBreakBridge bridge) {
+		maidVenueBreakBridge = bridge;
+	}
+
+	/**
+	 * 乒乓球台/大型球台/羽毛球场地被拆除时：立刻中止受影响的记分赛，并将场地周边正在参赛或打球的女仆就地锚定，
+	 * 严禁因为场地消失而触发车万女仆的远距 Home/Owner 瞬移。
+	 */
+	public static void notifyVenueBroken(World world, Vec3d venueCenter, double radius) {
+		if (!(world instanceof ServerWorld) || venueCenter == null) {
+			return;
+		}
+		ServerWorld sw = (ServerWorld) world;
+		double maxSq = (radius + 14.0) * (radius + 14.0);
+		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
+			if (board.isRemoved() || board.getWorld() != sw || !board.isMatchActiveOrIntermission()) {
+				continue;
+			}
+			if (Vec3d.ofCenter(board.getPos()).squaredDistanceTo(venueCenter) <= maxSq) {
+				board.resetMatch();
+			}
+		}
+		MaidVenueBreakBridge vb = maidVenueBreakBridge;
+		if (vb != null) {
+			vb.onVenueBroken(sw, venueCenter, radius);
+		}
 	}
 
 	public static ScoreboardBlockEntity getLoadedActiveBoard(World world, BlockPos boardPos, UUID sessionUuid) {
@@ -840,6 +874,33 @@ public final class ScoreboardMatchRegistry {
 		ScoreboardBlockEntity board = findActiveMatchForParticipant(world, uuid);
 		int pct = board != null ? board.getStaminaDrainPercent() : BallSportsMatchConfig.getDefaultStaminaDrainPercent();
 		return MatchStamina.drainMultiplier(pct);
+	}
+
+	/** 获取乒乓球「常规击球球速百分比」倍率（先查进行中记分赛规则，再回退全局乒乓球默认配置）。 */
+	public static double getPingPongNormalSpeedMultiplier(World world, Vec3d pos, UUID hitterUuid) {
+		int pct = resolvePingPongSpeedPercent(world, pos, hitterUuid, false);
+		return PingPongSpeedConfig.multiplier(pct);
+	}
+
+	/** 获取乒乓球「必杀模式球速百分比」倍率（先查进行中记分赛规则，再回退全局乒乓球默认配置）。 */
+	public static double getPingPongUltimateSpeedMultiplier(World world, Vec3d pos, UUID hitterUuid) {
+		int pct = resolvePingPongSpeedPercent(world, pos, hitterUuid, true);
+		return PingPongSpeedConfig.multiplier(pct);
+	}
+
+	private static int resolvePingPongSpeedPercent(World world, Vec3d pos, UUID hitterUuid, boolean ultimate) {
+		ScoreboardBlockEntity board = hitterUuid != null ? findActiveMatchForParticipant(world, hitterUuid) : null;
+		if (board == null && pos != null) {
+			board = findActiveMatchNear(world, pos);
+		}
+		if (board != null && board.getSportType().isPingPong()) {
+			MatchRuleSettings rules = board.getRuleSettings();
+			return ultimate ? rules.getUltimateShotSpeedPercent() : rules.getNormalShotSpeedPercent();
+		}
+		String ruleId = ultimate
+				? PingPongSpeedConfig.RULE_ULTIMATE_SPEED_PERCENT
+				: PingPongSpeedConfig.RULE_NORMAL_SPEED_PERCENT;
+		return PingPongSpeedConfig.clampPercent(BallSportsMatchConfig.getDefaultRuleInt(SportType.PINGPONG, ruleId));
 	}
 
 	public static float getStamina(UUID uuid) {

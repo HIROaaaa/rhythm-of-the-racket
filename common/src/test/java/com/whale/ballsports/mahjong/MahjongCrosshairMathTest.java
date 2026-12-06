@@ -225,6 +225,87 @@ class MahjongCrosshairMathTest {
         }
     }
 
+    @Test
+    void testViewerFacingTextAngleAndPartSeatMapping() {
+        assertEquals(0.0F,
+            com.whale.ballsports.mahjong.client.MahjongTableRenderer.computeViewerFacingAngleDeg(0, 0.5, 0.5, 0.0, 0.0), 0.01F);
+        assertEquals(90.0F,
+            com.whale.ballsports.mahjong.client.MahjongTableRenderer.computeViewerFacingAngleDeg(1, 0.5, 0.5, 0.0, 0.0), 0.01F);
+        assertEquals(180.0F,
+            com.whale.ballsports.mahjong.client.MahjongTableRenderer.computeViewerFacingAngleDeg(2, 0.5, 0.5, 0.0, 0.0), 0.01F);
+        assertEquals(270.0F,
+            com.whale.ballsports.mahjong.client.MahjongTableRenderer.computeViewerFacingAngleDeg(3, 0.5, 0.5, 0.0, 0.0), 0.01F);
+
+        assertEquals(0.0F,
+            com.whale.ballsports.mahjong.client.MahjongTableRenderer.computeViewerFacingAngleDeg(-1, 0.5, 0.5, 0.5, 2.5), 0.01F);
+        assertEquals(90.0F,
+            com.whale.ballsports.mahjong.client.MahjongTableRenderer.computeViewerFacingAngleDeg(-1, 0.5, 0.5, 2.5, 0.5), 0.01F);
+        assertEquals(180.0F,
+            com.whale.ballsports.mahjong.client.MahjongTableRenderer.computeViewerFacingAngleDeg(-1, 0.5, 0.5, 0.5, -1.5), 0.01F);
+        assertEquals(-90.0F,
+            com.whale.ballsports.mahjong.client.MahjongTableRenderer.computeViewerFacingAngleDeg(-1, 0.5, 0.5, -1.5, 0.5), 0.01F);
+
+        assertEquals(0, com.whale.ballsports.mahjong.world.MahjongTablePartBlock.seatForOffset(1, 2));
+        assertEquals(1, com.whale.ballsports.mahjong.world.MahjongTablePartBlock.seatForOffset(2, 1));
+        assertEquals(2, com.whale.ballsports.mahjong.world.MahjongTablePartBlock.seatForOffset(1, 0));
+        assertEquals(3, com.whale.ballsports.mahjong.world.MahjongTablePartBlock.seatForOffset(0, 1));
+        assertEquals(-1, com.whale.ballsports.mahjong.world.MahjongTablePartBlock.seatForOffset(0, 0));
+        assertEquals(-1, com.whale.ballsports.mahjong.world.MahjongTablePartBlock.seatForOffset(2, 2));
+        assertEquals(-1, com.whale.ballsports.mahjong.world.MahjongTablePartBlock.seatForOffset(1, 1));
+    }
+
+    @Test
+    void testDealerBadgeAndSeatLabelsHaveZeroOverlapWithAll24RiverTiles() {
+        float tileMaxHalf = Math.max(MahjongTableLayout.TILE_W * 0.985F, MahjongTableLayout.TILE_H * 0.94F) * 0.5F;
+        float badgeHalf = MahjongTableLayout.DEALER_BADGE_SIZE * 0.5F;
+        float labelRadius = MahjongTableLayout.SEAT_LABEL_BOUND_RADIUS;
+        float tenpaiHalfW = MahjongTableLayout.TENPAI_BAR_W * 0.5F;
+        float tenpaiHalfD = MahjongTableLayout.TENPAI_BAR_D * 0.5F;
+
+        float[] badgeXZ = new float[2];
+        float[] labelXZ = new float[2];
+        float[] tenpaiXZ = new float[2];
+        float[] riverXZ = new float[2];
+
+        for (int markerSeat = 0; markerSeat < 4; markerSeat++) {
+            MahjongTableLayout.seatLocalToWorldXZ(
+                markerSeat, MahjongTableLayout.DEALER_BADGE_LOCAL_X, MahjongTableLayout.DEALER_BADGE_LOCAL_Z, badgeXZ);
+            MahjongTableLayout.seatLocalToWorldXZ(
+                markerSeat, MahjongTableLayout.SEAT_LABEL_LOCAL_X, MahjongTableLayout.SEAT_LABEL_LOCAL_Z, labelXZ);
+            MahjongTableLayout.seatLocalToWorldXZ(
+                markerSeat, MahjongTableLayout.TENPAI_BAR_LOCAL_X, MahjongTableLayout.TENPAI_BAR_LOCAL_Z, tenpaiXZ);
+
+            double labelToBadgeDist = Math.hypot(labelXZ[0] - badgeXZ[0], labelXZ[1] - badgeXZ[1]);
+            assertTrue(labelToBadgeDist > labelRadius + badgeHalf,
+                "Seat label and dealer badge must stay separated for seat " + markerSeat);
+
+            for (int riverSeat = 0; riverSeat < 4; riverSeat++) {
+                for (int idx = 0; idx < 24; idx++) {
+                    float rx = MahjongTableLayout.riverTileCenterX(idx);
+                    float rz = MahjongTableLayout.riverTileCenterZ(idx);
+                    MahjongTableLayout.seatLocalToWorldXZ(riverSeat, rx, rz, riverXZ);
+
+                    boolean badgeOverlap = Math.abs(badgeXZ[0] - riverXZ[0]) < (badgeHalf + tileMaxHalf + 0.015F)
+                        && Math.abs(badgeXZ[1] - riverXZ[1]) < (badgeHalf + tileMaxHalf + 0.015F);
+                    assertFalse(badgeOverlap,
+                        "Dealer badge seat " + markerSeat + " overlaps river seat " + riverSeat + " tile " + idx);
+
+                    boolean labelOverlap = Math.abs(labelXZ[0] - riverXZ[0]) < (labelRadius + tileMaxHalf + 0.035F)
+                        && Math.abs(labelXZ[1] - riverXZ[1]) < (labelRadius + tileMaxHalf + 0.035F);
+                    assertFalse(labelOverlap,
+                        "Seat status label " + markerSeat + " overlaps river seat " + riverSeat + " tile " + idx);
+
+                    float thX = (markerSeat % 2 == 0) ? tenpaiHalfW : tenpaiHalfD;
+                    float thZ = (markerSeat % 2 == 0) ? tenpaiHalfD : tenpaiHalfW;
+                    boolean tenpaiOverlap = Math.abs(tenpaiXZ[0] - riverXZ[0]) < (thX + tileMaxHalf + 0.010F)
+                        && Math.abs(tenpaiXZ[1] - riverXZ[1]) < (thZ + tileMaxHalf + 0.010F);
+                    assertFalse(tenpaiOverlap,
+                        "Tenpai bar " + markerSeat + " overlaps river seat " + riverSeat + " tile " + idx);
+                }
+            }
+        }
+    }
+
     private static double[] seatLocalToWorld(double cx, double cy, double cz, int seat, double lx, double ly, double lz) {
         double wx;
         double wz;

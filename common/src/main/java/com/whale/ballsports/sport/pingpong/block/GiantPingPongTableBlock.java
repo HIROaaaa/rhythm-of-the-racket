@@ -238,6 +238,8 @@ public class GiantPingPongTableBlock extends Block {
 		}
 		CLEARING.set(Boolean.TRUE);
 		try {
+			Vec3d center = spec != null ? spec.center : Vec3d.ofCenter(corePos);
+			com.whale.ballsports.core.match.ScoreboardMatchRegistry.notifyVenueBroken(world, center, 36.0);
 			BlockPos origin = originFromCenter(corePos, alongX);
 			for (int u = 0; u < LENGTH; u++) {
 				for (int v = 0; v < WIDTH; v++) {

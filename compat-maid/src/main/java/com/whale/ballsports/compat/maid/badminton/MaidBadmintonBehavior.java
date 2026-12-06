@@ -142,6 +142,9 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
 		forceBrakeAndStopNav(maid, true);
 		maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+		if (BadmintonCourtGeometry.findCourtSpec(world, maid.getPos()) == null) {
+			com.whale.ballsports.compat.maid.MaidPingPongCompat.anchorMaidSafeInPlace(world, maid, maid.getBlockPos());
+		}
 		MaidPingPongCompat.reclaimInvalidMatchBallsForMaid(maid);
 		this.observedShotRevision = -1;
 		this.lastReactionShotRev = -1;
@@ -750,7 +753,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				boolean doublesBounds = activeMatch != null
 						? activeMatch.isEffectiveBadmintonDoubles()
 						: hasDoublesPartner;
-				if ((activeMatch != null && activeMatch.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) || isServeCheck) {
+				if (activeMatch == null || activeMatch.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING || isServeCheck) {
 					if (shouldLeaveShuttle(diff, court, doublesBounds, plan.landU, plan.landW, plan.hasGroundLanding,
 							isServeCheck, expectRightServe, this.maidSideSign)) {
 						myTurnToHit = false;
@@ -1521,44 +1524,19 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		if (!hasGroundLanding || landU < 0.0 || court == null) {
 			return false;
 		}
-		double lineTol = BadmintonPhysics.SHUTTLE_RADIUS + 0.18;
-		double validHalfW = court.halfAcross(doubles) + lineTol;
-		double validHalfU = court.halfAlong + lineTol;
-		double leaveMargin;
-		if (diff == MaidPingPongDifficulty.GODLIKE) {
-			leaveMargin = 0.28;
-		} else if (diff == MaidPingPongDifficulty.LUNATIC) {
-			leaveMargin = 0.36;
-		} else if (diff == MaidPingPongDifficulty.HARD) {
-			leaveMargin = 0.44;
-		} else if (diff == MaidPingPongDifficulty.NORMAL) {
-			leaveMargin = 0.85;
-		} else {
-			leaveMargin = 1.25;
-		}
-		if (landU > (validHalfU + leaveMargin) || Math.abs(landW) > (validHalfW + leaveMargin)) {
-			return true;
-		}
-		if (!isServe) {
-			return false;
-		}
-		// 羽毛球接发球放球：明显短于前发球线（3.5）、双打长于后发球线（11.0）、或明显落入错区
-		if (landU < (BadmintonCourtGeometry.FRONT_SERVICE_LINE_U - lineTol - leaveMargin)) {
-			return true;
-		}
-		if (doubles && landU > (BadmintonCourtGeometry.DOUBLES_LONG_SERVICE_LINE_U + lineTol + leaveMargin)) {
-			return true;
-		}
+		int diffOrd = diff != null ? diff.ordinal() : MaidPingPongDifficulty.HARD.ordinal();
+		double leaveMargin = com.whale.ballsports.sport.badminton.physics.BadmintonTrajectoryPredictor
+				.leaveMarginForDifficultyOrdinal(diffOrd);
+		double landOppRight = 0.0;
 		if (maidSideSign != 0) {
 			Vec3d maidAxis = court.uAxis().multiply(maidSideSign);
 			Vec3d wAxis = court.wAxis();
 			Vec3d landWorld = court.center.add(maidAxis.multiply(landU)).add(wAxis.multiply(landW));
-			double landOppRight = landWorld.subtract(court.center).dotProduct(court.serviceRightAxis(maidSideSign));
-			double diagErr = expectRightBox ? -landOppRight : landOppRight;
-			if (diagErr > (lineTol + leaveMargin)) {
-				return true;
-			}
+			landOppRight = landWorld.subtract(court.center).dotProduct(court.serviceRightAxis(maidSideSign));
 		}
-		return false;
+		return com.whale.ballsports.sport.badminton.physics.BadmintonTrajectoryPredictor.shouldLeaveLanding(
+				landU, landW, landOppRight, true,
+				court.halfAlong, court.halfAcross(doubles), doubles,
+				leaveMargin, isServe && maidSideSign != 0, expectRightBox);
 	}
 }

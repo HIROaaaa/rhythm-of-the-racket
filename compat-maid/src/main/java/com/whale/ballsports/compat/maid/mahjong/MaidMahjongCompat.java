@@ -1,11 +1,13 @@
 package com.whale.ballsports.compat.maid.mahjong;
 
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPlaySoundEvent;
+import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.implement.TextChatBubbleData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.whale.ballsports.BallSportsMod;
 import com.whale.ballsports.mahjong.world.MahjongMaidBridge;
 import com.whale.ballsports.mahjong.world.MahjongSeatEntity;
+import com.whale.ballsports.mahjong.world.MahjongTableLayout;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.particle.ParticleEffect;
@@ -82,9 +84,23 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
         return isAvailable() ? handler.displayName(entity) : "";
     }
 
+    /**
+     * TLM 1.5.4 官方椅子/坐具骑乘点精确公式：
+     * - ChairModelInfo#decorate(): mountedYOffset = (mountedHeight - 3.0F) * 0.0625F
+     * - EntityChair#getPassengerAttachmentPoint(): ridePosY = mountedYOffset + 0.125D
+     * - 抽检 class_chair(Y_cushion=7px=0.4375, mh=6→ridePosY=0.3125) 与 long_stool(Y_cushion=8px=0.5000, mh=7→ridePosY=0.3750)，
+     *   稳定满足 delta_maid = ridePosY - Y_cushion = -0.125D（因 EntityMaid VEHICLE attachment=(0,0,0) 且坐乘动画自带 +0.30D 模型下沉）。
+     * - 我方沙发坐垫视觉顶面 CHAIR_SEAT_Y=0.665F → targetMaidRideY = 0.665 - 0.125 = 0.540D；
+     *   扣减 MahjongSeatEntity 基础位置 SEAT_ENTITY_OFFSET_Y=0.645F，精确骑乘偏移 = -0.105D。
+     */
+    public static final double TLM_OFFICIAL_RIDE_DELTA = -0.125D;
+    public static final double MAID_SEAT_Y_OFFSET =
+        ((double) MahjongTableLayout.CHAIR_SEAT_Y + TLM_OFFICIAL_RIDE_DELTA)
+            - (double) MahjongTableLayout.SEAT_ENTITY_OFFSET_Y;
+
     @Override
     public double getMaidSeatYOffset(Entity entity) {
-        return isAvailable() && handler.isMaid(entity) ? -0.460D : 0.0D;
+        return isAvailable() && handler.isMaid(entity) ? MAID_SEAT_Y_OFFSET : 0.0D;
     }
 
     @Override
@@ -95,9 +111,21 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
     }
 
     @Override
+    public boolean isMaidBoundAtTable(Entity entity, BlockPos tablePos) {
+        return isAvailable() && handler.isBoundAtTable(entity, tablePos);
+    }
+
+    @Override
     public void onMaidDismounted(Entity entity) {
         if (isAvailable()) {
             handler.onDismounted(entity);
+        }
+    }
+
+    @Override
+    public void onMaidTableBrokenLeave(Entity entity, BlockPos safePos) {
+        if (isAvailable()) {
+            handler.onTableBrokenLeave(entity, safePos);
         }
     }
 
@@ -178,22 +206,51 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             return entity.getDisplayName().getString();
         }
 
+        boolean isBoundAtTable(Entity entity, BlockPos tablePos) {
+            if (!(entity instanceof EntityMaid) || tablePos == null) {
+                return false;
+            }
+            EntityMaid maid = (EntityMaid) entity;
+            if (!savedStates.containsKey(maid.getUuid())) {
+                return false;
+            }
+            if (!(maid.getVehicle() instanceof MahjongSeatEntity)) {
+                return false;
+            }
+            return tablePos.equals(((MahjongSeatEntity) maid.getVehicle()).getTablePos());
+        }
+
         void onSeated(Entity entity, BlockPos tablePos, int seat) {
             if (!(entity instanceof EntityMaid)) {
                 return;
             }
             EntityMaid maid = (EntityMaid) entity;
+            boolean alreadySaved = savedStates.containsKey(maid.getUuid());
             savedStates.putIfAbsent(maid.getUuid(),
                 new SavedMaidState(maid.isMaidInSittingPose(), maid.isHomeModeEnable(), maid.isSilent(), seat));
             maid.getNavigation().stop();
-            // 关闭待机蹲坐改由椅子实体坐乘，开启 HomeMode 防止主人走开时被强行传送中断牌局
+            // 关闭待机蹲坐改由椅子实体坐乘，开启 HomeMode 并锚定牌桌坐标，防止重进存档后被 TLM 传送回老家或取消坐姿
             maid.setInSittingPose(false);
             maid.setHomeModeEnable(true);
+            if (tablePos != null) {
+                maid.setSchedule(MaidSchedule.ALL);
+                maid.getSchedulePos().setWorkPos(tablePos);
+                maid.getSchedulePos().setIdlePos(tablePos);
+                maid.getSchedulePos().setSleepPos(tablePos);
+                if (maid.getWorld() != null) {
+                    maid.getSchedulePos().setDimension(maid.getWorld().getRegistryKey().getValue());
+                }
+                maid.getSchedulePos().setConfigured(true);
+                maid.getSchedulePos().setHomeModeEnable(maid, tablePos);
+                maid.setPositionTarget(tablePos, 16);
+            }
             float yaw = MahjongSeatEntity.seatFacingYaw(seat);
             maid.setYaw(yaw);
             maid.setHeadYaw(yaw);
             maid.bodyYaw = yaw;
-            triggerReaction(maid, MahjongMaidEvent.SIT, "chatbubble.ballsports.mahjong.maid.sit");
+            if (!alreadySaved) {
+                triggerReaction(maid, MahjongMaidEvent.SIT, "chatbubble.ballsports.mahjong.maid.sit");
+            }
         }
 
         void setVoiceMuted(Entity entity, boolean muted) {
@@ -234,6 +291,40 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             }
         }
 
+        void onTableBrokenLeave(Entity entity, BlockPos safePos) {
+            if (!(entity instanceof EntityMaid)) {
+                return;
+            }
+            EntityMaid maid = (EntityMaid) entity;
+            UUID id = maid.getUuid();
+            SavedMaidState prev = savedStates.remove(id);
+            mutedMaids.remove(id);
+            lastBubbleTimeMs.remove(id);
+            maid.getNavigation().stop();
+            maid.setVelocity(net.minecraft.util.math.Vec3d.ZERO);
+            maid.fallDistance = 0.0F;
+            maid.setInSittingPose(false);
+            maid.setSilent(prev != null && prev.wasSilent);
+
+            // 拆桌时严禁恢复 FollowOwner 或指向远方旧家的 SchedulePos，必须锚定在原麻将桌旁安全地面
+            BlockPos anchor = safePos != null ? safePos : maid.getBlockPos();
+            maid.setSchedule(MaidSchedule.ALL);
+            maid.setHomeModeEnable(true);
+            maid.getSchedulePos().setWorkPos(anchor);
+            maid.getSchedulePos().setIdlePos(anchor);
+            maid.getSchedulePos().setSleepPos(anchor);
+            if (maid.getWorld() != null) {
+                maid.getSchedulePos().setDimension(maid.getWorld().getRegistryKey().getValue());
+            }
+            maid.getSchedulePos().setConfigured(true);
+            maid.getSchedulePos().setHomeModeEnable(maid, anchor);
+            maid.setPositionTarget(anchor, 16);
+
+            if (maid.isAlive()) {
+                pushBubble(maid, "chatbubble.ballsports.mahjong.maid.leave", false, true);
+            }
+        }
+
         void triggerReaction(Entity entity, MahjongMaidEvent event, String detailKey) {
             if (!(entity instanceof EntityMaid) || !entity.isAlive() || event == null) {
                 return;
@@ -250,7 +341,12 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 || event == MahjongMaidEvent.CHI || event == MahjongMaidEvent.PENG
                 || event == MahjongMaidEvent.GANG || event == MahjongMaidEvent.RIICHI
                 || event == MahjongMaidEvent.HU) {
-                maid.swingHand(Hand.MAIN_HAND);
+                // 清空上一帧极短未过半的挥手冷却（例如高 AI 倍速下摸牌与出牌仅间隔 2~3 ticks），确保动作包稳定下发全追踪客户端
+                if (event != MahjongMaidEvent.DRAW) {
+                    maid.handSwinging = false;
+                    maid.handSwingTicks = 0;
+                }
+                maid.swingHand(Hand.MAIN_HAND, true);
             }
 
             if (maid.getWorld() instanceof ServerWorld) {

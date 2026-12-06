@@ -48,7 +48,8 @@ public final class BallSportsHud {
 		drawMatchStaminaBar(context, client, centerX);
 		com.whale.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
 
-		boolean holdingPaddle = client.player.getMainHandStack().isOf(ModItems.PINGPONG_PADDLE);
+		boolean holdingPaddle = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem
+				.isPingPongPaddle(client.player.getMainHandStack());
 		boolean holdingBadminton = client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET);
 		// 抛球蓄力时也要显示力度条
 		boolean chargingPingPongToss = client.player.isUsingItem()
@@ -106,7 +107,7 @@ public final class BallSportsHud {
 			boolean bhActive = cfg.isBackhandSideActive();
 			Text twiddleKey = BallSportsClient.keyTwiddlePaddle != null
 					? BallSportsClient.keyTwiddlePaddle.getBoundKeyLocalizedText()
-					: Text.literal("R");
+					: Text.literal("B");
 			Text faceTag = Text.translatable(
 					bhActive ? "tooltip.ballsports.paddle.face.black" : "tooltip.ballsports.paddle.face.red");
 			Text rubberTag = Text.translatable(cfg.activeRubber().translationKey);
