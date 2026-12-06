@@ -3,9 +3,8 @@
 	"parent": "item/handheld",
 	"gui_light": "side",
 	"textures": {
-		"particle": "ballsports:item/pingpong_paddle",
-		"layer0": "ballsports:item/pingpong_paddle",
-		"surface": "ballsports:item/paddle_surface"
+		"particle": "ballsports:item/paddle_surface",
+		"layer0": "ballsports:item/paddle_surface"
 	},
 	"elements": [
 		{
