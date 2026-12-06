@@ -30,6 +30,7 @@ public final class BallSportsClientSettings {
 		public int badmintonSpeedLevel = 2;
 		public boolean showStaminaHud = true;
 		public boolean pingPongBallTrailEnabled = false;
+		public boolean pingPongHitParticlesEnabled = false;
 		public boolean mahjongParticleEffectsEnabled = true;
 		public boolean mahjongVoiceEnabled = true;
 	}
@@ -155,6 +156,15 @@ public final class BallSportsClientSettings {
 
 	public static void togglePingPongBallTrail() {
 		data.pingPongBallTrailEnabled = !data.pingPongBallTrailEnabled;
+		save();
+	}
+
+	public static boolean isPingPongHitParticlesEnabled() {
+		return data.pingPongHitParticlesEnabled;
+	}
+
+	public static void togglePingPongHitParticles() {
+		data.pingPongHitParticlesEnabled = !data.pingPongHitParticlesEnabled;
 		save();
 	}
 

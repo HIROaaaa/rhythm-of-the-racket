@@ -452,6 +452,8 @@
   "key.ballsports.twiddle_paddle": "Twiddle Paddle (Red/Black Side, Default B)",
   "gui.ballsports.settings.label.pingpong_ball_trail": "Ping-Pong Ball Trail",
   "gui.ballsports.settings.tip.pingpong_ball_trail": "Toggle spin-colored flight trail particles on Ping-Pong balls (Off by default; hidden serves stay cloaked)",
+  "gui.ballsports.settings.label.pingpong_hit_particles": "Hit Burst Particles",
+  "gui.ballsports.settings.tip.pingpong_hit_particles": "Toggle color-coded burst particles on player & maid Ping-Pong hits (Off by default; hit SFX & spin trail stay independent)",
   "item.ballsports.rubber_inverted": "Ping Pong Rubber · Inverted",
   "item.ballsports.rubber_short_pips": "Ping Pong Rubber · Short Pips",
   "item.ballsports.rubber_medium_pips": "Ping Pong Rubber · Medium Pips",

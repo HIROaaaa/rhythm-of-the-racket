@@ -452,6 +452,8 @@
   "key.ballsports.twiddle_paddle": "球拍倒板 (红/黑面切换，默认 B)",
   "gui.ballsports.settings.label.pingpong_ball_trail": "乒乓球拖尾",
   "gui.ballsports.settings.tip.pingpong_ball_trail": "开启/关闭乒乓球飞行时的分色旋转粒子拖尾（默认关闭，遮挡发球仍隐匿）",
+  "gui.ballsports.settings.label.pingpong_hit_particles": "击球瞬间粒子",
+  "gui.ballsports.settings.tip.pingpong_hit_particles": "开启/关闭玩家与女仆乒乓球击球瞬间的分色爆发粒子（默认关闭，击球音效与旋转拖尾独立）",
   "item.ballsports.rubber_inverted": "乒乓球胶皮 · 反胶",
   "item.ballsports.rubber_short_pips": "乒乓球胶皮 · 正胶",
   "item.ballsports.rubber_medium_pips": "乒乓球胶皮 · 生胶",

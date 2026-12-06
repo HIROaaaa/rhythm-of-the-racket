@@ -3198,36 +3198,93 @@ public class PingPongBallEntity extends Entity {
 
 		ModNetworking.broadcastBallMotion(this);
 
-		emitUnifiedHitEffects(player, hand, stroke, hitPower, this.pointHadSmash, wasServe,
-				this.topSpin, this.sideSpin, this.wobbleAmp, this.sinkBias);
-
-		this.pointHadHiddenServe = wasServe && this.armedHiddenServe;
+		boolean hiddenServeCloud = wasServe && this.armedHiddenServe;
+		this.pointHadHiddenServe = hiddenServeCloud;
 		this.armedHiddenServe = false;
 		if (this.pointHadHiddenServe) {
 			this.hiddenServeStealthTicks = 10;
 			this.dataTracker.set(HIDDEN_SERVE_STEALTH, true);
 			this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
 					SoundEvents.ITEM_ARMOR_EQUIP_LEATHER, SoundCategory.PLAYERS, 0.60F, 1.15F);
-			if (this.getWorld() instanceof ServerWorld) {
-				ServerWorld serverWorld = (ServerWorld) this.getWorld();
-				serverWorld.spawnParticles(ParticleTypes.CLOUD,
-						this.getX(), this.getY() + this.hitboxHalf() + 0.05, this.getZ(),
-						8, 0.16, 0.10, 0.16, 0.015);
-			}
 		} else {
 			this.hiddenServeStealthTicks = 0;
 			this.dataTracker.set(HIDDEN_SERVE_STEALTH, false);
 		}
+
+		emitUnifiedHitEffects(player, hand, stroke, hitPower, this.pointHadSmash, wasServe,
+				this.topSpin, this.sideSpin, this.wobbleAmp, this.sinkBias, hiddenServeCloud);
 		return true;
 	}
 
 	/**
+	 * 客户端按独立开关生成乒乓球击球瞬间爆发粒子：
+	 * 仅在 {@code BallSportsClientSettings.isPingPongHitParticlesEnabled()} 为 true 时生成，默认关闭则 0 粒子。
+	 */
+	public static void spawnClientHitParticles(World world, double px, double py, double pz,
+											   byte vfxKind, float hitPower, boolean hiddenServeCloud) {
+		if (world == null || !world.isClient
+				|| !com.whale.ballsports.core.client.BallSportsClientSettings.isPingPongHitParticlesEnabled()) {
+			return;
+		}
+		if (hiddenServeCloud) {
+			emitClientParticleBurst(world, ParticleTypes.CLOUD, px, py + 0.05, pz, 8, 0.16, 0.10, 0.16, 0.015);
+		}
+		if (vfxKind == PingPongSpinPhysics.HIT_VFX_SMASH) {
+			emitClientParticleBurst(world, ParticleTypes.FLAME, px, py, pz, 10, 0.12, 0.12, 0.12, 0.04);
+			emitClientParticleBurst(world, ParticleTypes.CRIT, px, py, pz,
+					4 + (int) Math.round(6.0 * MathHelper.clamp(hitPower, 0.0F, 1.0F)),
+					0.10, 0.10, 0.10, 0.06);
+			return;
+		}
+		if (vfxKind == PingPongSpinPhysics.HIT_VFX_WEIRD_PIPS) {
+			DustParticleEffect pipsDust = new DustParticleEffect(new Vector3f(0.18F, 0.88F, 0.45F), 0.85F);
+			emitClientParticleBurst(world, pipsDust, px, py, pz, 7, 0.09, 0.09, 0.09, 0.02);
+			return;
+		}
+		if (vfxKind == PingPongSpinPhysics.HIT_VFX_LOOP) {
+			DustParticleEffect loopDust = new DustParticleEffect(new Vector3f(1.0F, 0.38F, 0.12F), 0.82F);
+			emitClientParticleBurst(world, loopDust, px, py, pz, 6, 0.08, 0.08, 0.08, 0.02);
+			emitClientParticleBurst(world, ParticleTypes.CRIT, px, py, pz, 2, 0.06, 0.06, 0.06, 0.04);
+			return;
+		}
+		if (vfxKind == PingPongSpinPhysics.HIT_VFX_BACKSPIN) {
+			DustParticleEffect backDust = new DustParticleEffect(new Vector3f(0.22F, 0.72F, 1.0F), 0.78F);
+			emitClientParticleBurst(world, backDust, px, py, pz, 6, 0.08, 0.08, 0.08, 0.015);
+			return;
+		}
+		if (vfxKind == PingPongSpinPhysics.HIT_VFX_SIDESPIN) {
+			DustParticleEffect sideDust = new DustParticleEffect(new Vector3f(0.84F, 0.32F, 1.0F), 0.78F);
+			emitClientParticleBurst(world, sideDust, px, py, pz, 6, 0.08, 0.08, 0.08, 0.02);
+			return;
+		}
+		DustParticleEffect crispDust = new DustParticleEffect(new Vector3f(0.95F, 0.95F, 0.90F), 0.68F);
+		emitClientParticleBurst(world, crispDust, px, py, pz, 4, 0.07, 0.07, 0.07, 0.015);
+	}
+
+	private static void emitClientParticleBurst(World world, net.minecraft.particle.ParticleEffect effect,
+												double px, double py, double pz, int count,
+												double spreadX, double spreadY, double spreadZ, double speed) {
+		java.util.concurrent.ThreadLocalRandom rng = java.util.concurrent.ThreadLocalRandom.current();
+		for (int i = 0; i < count; i++) {
+			double ox = rng.nextGaussian() * spreadX;
+			double oy = rng.nextGaussian() * spreadY;
+			double oz = rng.nextGaussian() * spreadZ;
+			double vx = rng.nextGaussian() * speed;
+			double vy = rng.nextGaussian() * speed;
+			double vz = rng.nextGaussian() * speed;
+			world.addParticle(effect, px + ox, py + oy, pz + oz, vx, vy, vz);
+		}
+	}
+
+	/**
 	 * 玩家与女仆共用的统一击球视听特效通道：
-	 * 按击球类型（必杀/弧圈/快攻/削搓/发球）、胶皮（反胶/正胶/生胶/长胶/防弧）与力度生成触球爆发粒子与对应击球音效。
+	 * 按击球类型（必杀/弧圈/快攻/削搓/发球）、胶皮（反胶/正胶/生胶/长胶/防弧）与力度播放击球音效，
+	 * 并将触球爆发粒子改为 S2C 事件由客户端开关统一门控。
 	 */
 	private void emitUnifiedHitEffects(LivingEntity hitter, PlayerHand hand, StrokeType stroke,
 									   double hitPower, boolean smashShot, boolean wasServe,
-									   float outTop, float outSide, float outWobble, float outSink) {
+									   float outTop, float outSide, float outWobble, float outSink,
+									   boolean hiddenServeCloud) {
 		RubberType rubber = (hitter != null)
 				? PaddleProfileResolver.resolveEffectiveRubber(
 						hitter.getMainHandStack(),
@@ -3267,42 +3324,14 @@ public class PingPongBallEntity extends Entity {
 		if (!(this.getWorld() instanceof ServerWorld)) {
 			return;
 		}
-		ServerWorld serverWorld = (ServerWorld) this.getWorld();
-		double px = this.getX();
-		double py = this.getY() + this.hitboxHalf();
-		double pz = this.getZ();
-
-		if (smashShot && !wasServe) {
-			serverWorld.spawnParticles(ParticleTypes.FLAME, px, py, pz, 10, 0.12, 0.12, 0.12, 0.04);
-			serverWorld.spawnParticles(ParticleTypes.CRIT, px, py, pz, 4 + (int) Math.round(6.0 * hitPower), 0.10, 0.10, 0.10, 0.06);
-			return;
-		}
-
-		boolean weirdPips = outWobble >= 0.032F || outSink >= 0.060F
-				|| rubber == RubberType.LONG_PIPS || rubber == RubberType.MEDIUM_PIPS;
-		if (weirdPips) {
-			DustParticleEffect pipsDust = new DustParticleEffect(new Vector3f(0.18F, 0.88F, 0.45F), 0.85F);
-			serverWorld.spawnParticles(pipsDust, px, py, pz, 7, 0.09, 0.09, 0.09, 0.02);
-			return;
-		}
-		if ((stroke != null && stroke.isLoop()) || outTop >= 0.55F) {
-			DustParticleEffect loopDust = new DustParticleEffect(new Vector3f(1.0F, 0.38F, 0.12F), 0.82F);
-			serverWorld.spawnParticles(loopDust, px, py, pz, 6, 0.08, 0.08, 0.08, 0.02);
-			serverWorld.spawnParticles(ParticleTypes.CRIT, px, py, pz, 2, 0.06, 0.06, 0.06, 0.04);
-			return;
-		}
-		if ((stroke != null && (stroke.isChop() || stroke.isPush())) || outTop <= -0.35F) {
-			DustParticleEffect backDust = new DustParticleEffect(new Vector3f(0.22F, 0.72F, 1.0F), 0.78F);
-			serverWorld.spawnParticles(backDust, px, py, pz, 6, 0.08, 0.08, 0.08, 0.015);
-			return;
-		}
-		if (Math.abs(outSide) >= 0.42F) {
-			DustParticleEffect sideDust = new DustParticleEffect(new Vector3f(0.84F, 0.32F, 1.0F), 0.78F);
-			serverWorld.spawnParticles(sideDust, px, py, pz, 6, 0.08, 0.08, 0.08, 0.02);
-			return;
-		}
-		DustParticleEffect crispDust = new DustParticleEffect(new Vector3f(0.95F, 0.95F, 0.90F), 0.68F);
-		serverWorld.spawnParticles(crispDust, px, py, pz, 4, 0.07, 0.07, 0.07, 0.015);
+		byte vfxKind = PingPongSpinPhysics.classifyHitBurstVfxKind(
+				rubber == RubberType.LONG_PIPS || rubber == RubberType.MEDIUM_PIPS,
+				stroke != null && stroke.isLoop(),
+				stroke != null && (stroke.isChop() || stroke.isPush()),
+				smashShot, wasServe, outTop, outSide, outWobble, outSink);
+		ModNetworking.broadcastPingPongHitParticles(this,
+				this.getX(), this.getY() + this.hitboxHalf(), this.getZ(),
+				vfxKind, (float) hitPower, hiddenServeCloud);
 	}
 
 	public UUID getLastTeamHitterUuid(int teamSideSign) {
