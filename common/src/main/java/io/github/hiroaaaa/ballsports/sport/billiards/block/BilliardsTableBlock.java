@@ -1,0 +1,325 @@
+package io.github.hiroaaaa.ballsports.sport.billiards.block;
+
+import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
+import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockRenderType;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.BlockWithEntity;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.ShapeContext;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.BlockEntityTicker;
+import net.minecraft.block.entity.BlockEntityType;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemPlacementContext;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.state.StateManager;
+import net.minecraft.state.property.DirectionProperty;
+import net.minecraft.state.property.Properties;
+import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.BlockMirror;
+import net.minecraft.util.BlockRotation;
+import net.minecraft.util.Formatting;
+import net.minecraft.util.Hand;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.BlockView;
+import net.minecraft.world.World;
+
+/**
+ * 5x3 multi-block Chinese 8-Ball table center block:
+ * validates and places 14 surrounding placeholder blocks on placement,
+ * tears down the entire footprint cleanly on break, and hosts BilliardsTableBlockEntity.
+ */
+public class BilliardsTableBlock extends BlockWithEntity {
+
+	public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+	public static final VoxelShape TABLE_SHAPE = Block.createCuboidShape(0.0, 0.0, 0.0, 16.0, 14.64, 16.0);
+	private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+	public BilliardsTableBlock(Settings settings) {
+		super(settings);
+		this.setDefaultState(this.stateManager.getDefaultState().with(FACING, Direction.EAST));
+	}
+
+	@Override
+	protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+		builder.add(FACING);
+	}
+
+	@Override
+	public BlockState rotate(BlockState state, BlockRotation rotation) {
+		return state.with(FACING, rotation.rotate(state.get(FACING)));
+	}
+
+	@Override
+	public BlockState mirror(BlockState state, BlockMirror mirror) {
+		return state.rotate(mirror.getRotation(state.get(FACING)));
+	}
+
+	public static int halfSpanX(Direction facing) {
+		return facing.getAxis() == Direction.Axis.X ? 2 : 1;
+	}
+
+	public static int halfSpanZ(Direction facing) {
+		return facing.getAxis() == Direction.Axis.Z ? 2 : 1;
+	}
+
+	protected int getHalfSpanX(Direction facing) {
+		return halfSpanX(facing);
+	}
+
+	protected int getHalfSpanZ(Direction facing) {
+		return halfSpanZ(facing);
+	}
+
+	protected int getPartOffsetBase() {
+		return 2;
+	}
+
+	protected Block getPartBlock() {
+		return ModBlocks.BILLIARDS_TABLE_PART;
+	}
+
+	protected Item getTableItem() {
+		return ModBlocks.BILLIARDS_TABLE_ITEM;
+	}
+
+	protected BlockState createPartState(int dx, int dz) {
+		Block partBlock = getPartBlock();
+		if (partBlock == null) {
+			return null;
+		}
+		int base = getPartOffsetBase();
+		return partBlock.getDefaultState()
+				.with(BilliardsTablePartBlock.DX, dx + base)
+				.with(BilliardsTablePartBlock.DZ, dz + base);
+	}
+
+	@Override
+	public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+		return TABLE_SHAPE;
+	}
+
+	@Override
+	public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+		return TABLE_SHAPE;
+	}
+
+	@Override
+	public BlockRenderType getRenderType(BlockState state) {
+		return BlockRenderType.INVISIBLE;
+	}
+
+	@Override
+	public BlockState getPlacementState(ItemPlacementContext ctx) {
+		World world = ctx.getWorld();
+		BlockPos center = ctx.getBlockPos();
+		Direction facing = ctx.getHorizontalPlayerFacing().rotateYClockwise();
+		int hx = getHalfSpanX(facing);
+		int hz = getHalfSpanZ(facing);
+		for (int dx = -hx; dx <= hx; dx++) {
+			for (int dz = -hz; dz <= hz; dz++) {
+				BlockPos p = center.add(dx, 0, dz);
+				if (!world.isInBuildLimit(p) || !world.getBlockState(p).isReplaceable()) {
+					return null;
+				}
+			}
+		}
+		return this.getDefaultState().with(FACING, facing);
+	}
+
+	@Override
+	public void onPlaced(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
+		super.onPlaced(world, pos, state, placer, itemStack);
+		if (!world.isClient) {
+			placeSurroundingParts(world, pos, state);
+		}
+	}
+
+	public static void placeSurroundingParts(World world, BlockPos centerPos, BlockState centerState) {
+		if (centerState == null || !(centerState.getBlock() instanceof BilliardsTableBlock)) {
+			return;
+		}
+		BilliardsTableBlock tableBlock = (BilliardsTableBlock) centerState.getBlock();
+		if (tableBlock.getPartBlock() == null) {
+			return;
+		}
+		Direction facing = centerState.contains(FACING) ? centerState.get(FACING) : Direction.EAST;
+		int hx = tableBlock.getHalfSpanX(facing);
+		int hz = tableBlock.getHalfSpanZ(facing);
+		for (int dx = -hx; dx <= hx; dx++) {
+			for (int dz = -hz; dz <= hz; dz++) {
+				if (dx == 0 && dz == 0) {
+					continue;
+				}
+				BlockPos p = centerPos.add(dx, 0, dz);
+				BlockState partState = tableBlock.createPartState(dx, dz);
+				if (partState != null) {
+					world.setBlockState(p, partState, Block.NOTIFY_ALL);
+				}
+			}
+		}
+	}
+
+	@Override
+	public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, Hand hand, BlockHitResult hit) {
+		if (hand != Hand.MAIN_HAND) {
+			return ActionResult.PASS;
+		}
+		return handleInteraction(world, pos, player);
+	}
+
+	public static ActionResult handleInteraction(World world, BlockPos centerPos, PlayerEntity player) {
+		if (player == null) {
+			return ActionResult.PASS;
+		}
+		ItemStack held = player.getMainHandStack();
+		if (player.isSneaking()) {
+			if (world.isClient) {
+				return ActionResult.SUCCESS;
+			}
+			if (!(player instanceof ServerPlayerEntity)) {
+				return ActionResult.PASS;
+			}
+			ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
+			BlockEntity be = world.getBlockEntity(centerPos);
+			if (!(be instanceof BilliardsTableBlockEntity)) {
+				return ActionResult.PASS;
+			}
+			BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
+			if (!table.tryResetRack(serverPlayer)) {
+				serverPlayer.sendMessage(
+						Text.translatable("message.ballsports.billiards.racking").formatted(Formatting.YELLOW), true);
+				return ActionResult.SUCCESS;
+			}
+			world.playSound(null, centerPos, SoundEvents.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 0.85F, 1.1F);
+			serverPlayer.sendMessage(
+					Text.translatable("message.ballsports.billiards.racked").formatted(Formatting.GREEN), true);
+			return ActionResult.SUCCESS;
+		}
+		if (held.getItem() instanceof BilliardsCueItem) {
+			return ActionResult.PASS;
+		}
+		if (world.isClient) {
+			return ActionResult.SUCCESS;
+		}
+		if (!(player instanceof ServerPlayerEntity)) {
+			return ActionResult.PASS;
+		}
+		ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
+		BlockEntity be = world.getBlockEntity(centerPos);
+		if (!(be instanceof BilliardsTableBlockEntity)) {
+			return ActionResult.PASS;
+		}
+		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
+		BilliardsNetwork.sendOpenSettings(serverPlayer, centerPos, table);
+		return ActionResult.SUCCESS;
+	}
+
+	@Override
+	public void onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
+		if (!world.isClient) {
+			clearSurroundingParts(world, pos, state);
+		}
+		super.onBreak(world, pos, state, player);
+	}
+
+	@Override
+	public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
+		if (!state.isOf(newState.getBlock()) && !world.isClient) {
+			clearSurroundingParts(world, pos, state);
+		}
+		super.onStateReplaced(state, world, pos, newState, moved);
+	}
+
+	static boolean isClearing() {
+		return Boolean.TRUE.equals(CLEARING.get());
+	}
+
+	static void clearEntireTableFromPart(World world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
+		clearEntireTableFromPart(world, centerPos, brokenPartPos, dropItem,
+				2, ModBlocks.BILLIARDS_TABLE, ModBlocks.BILLIARDS_TABLE_PART, ModBlocks.BILLIARDS_TABLE_ITEM);
+	}
+
+	static void clearEntireTableFromPart(World world,
+										 BlockPos centerPos,
+										 BlockPos brokenPartPos,
+										 boolean dropItem,
+										 int maxRadius,
+										 Block centerBlock,
+										 Block partBlock,
+										 Item dropItemTarget) {
+		if (world.isClient || isClearing()) {
+			return;
+		}
+		CLEARING.set(Boolean.TRUE);
+		try {
+			if (dropItem && dropItemTarget != null) {
+				Block.dropStack(world, centerPos, new ItemStack(dropItemTarget));
+			}
+			for (int dx = -maxRadius; dx <= maxRadius; dx++) {
+				for (int dz = -maxRadius; dz <= maxRadius; dz++) {
+					BlockPos p = centerPos.add(dx, 0, dz);
+					if (p.equals(brokenPartPos)) {
+						continue;
+					}
+					BlockState st = world.getBlockState(p);
+					if ((centerBlock != null && st.isOf(centerBlock))
+							|| (partBlock != null && st.isOf(partBlock))) {
+						world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
+					}
+				}
+			}
+		} finally {
+			CLEARING.set(Boolean.FALSE);
+		}
+	}
+
+	private void clearSurroundingParts(World world, BlockPos centerPos, BlockState state) {
+		if (world.isClient || isClearing()) {
+			return;
+		}
+		int maxRadius = getPartOffsetBase();
+		Block partBlock = getPartBlock();
+		CLEARING.set(Boolean.TRUE);
+		try {
+			for (int dx = -maxRadius; dx <= maxRadius; dx++) {
+				for (int dz = -maxRadius; dz <= maxRadius; dz++) {
+					if (dx == 0 && dz == 0) {
+						continue;
+					}
+					BlockPos p = centerPos.add(dx, 0, dz);
+					if (partBlock != null && world.getBlockState(p).isOf(partBlock)) {
+						world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
+					}
+				}
+			}
+		} finally {
+			CLEARING.set(Boolean.FALSE);
+		}
+	}
+
+	@Override
+	public BlockEntity createBlockEntity(BlockPos pos, BlockState state) {
+		return new BilliardsTableBlockEntity(pos, state);
+	}
+
+	@Override
+	public <T extends BlockEntity> BlockEntityTicker<T> getTicker(World world, BlockState state, BlockEntityType<T> type) {
+		if (world.isClient) {
+			return null;
+		}
+		return checkType(type, ModBlocks.BILLIARDS_TABLE_BLOCK_ENTITY, BilliardsTableBlockEntity::serverTick);
+	}
+}

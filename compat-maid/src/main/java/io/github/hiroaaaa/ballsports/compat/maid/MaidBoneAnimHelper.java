@@ -32,6 +32,10 @@ public final class MaidBoneAnimHelper {
 		BedrockPart leftArm = model.getLeftArm();
 		HashMap<String, BedrockPart> map = model.getModelMap();
 		BedrockPart body = firstBedrock(map, "body", "upperBody", "waist", "torso");
+		BedrockPart head = model.getHead();
+		if (head == null) {
+			head = firstBedrock(map, "head", "Head");
+		}
 
 		if (pose.celebrateActive) {
 			if (rightArm != null) {
@@ -68,6 +72,13 @@ public final class MaidBoneAnimHelper {
 			body.yRot += pose.bodyRotY;
 			body.zRot += pose.bodyRotZ;
 		}
+		if (pose.hasHeadOverride && head != null) {
+			boolean headChildOfBody = isBedrockDescendant(head, body);
+			float rx = headChildOfBody ? (pose.headWorldRotX - pose.bodyRotX) : pose.headWorldRotX;
+			float ry = headChildOfBody ? (pose.headWorldRotY - pose.bodyRotY) : pose.headWorldRotY;
+			head.xRot = head.getInitRotX() + rx;
+			head.yRot = head.getInitRotY() + ry;
+		}
 	}
 
 	public static void applyToGecko(AnimatedGeoModel model, LivingEntity entity) {
@@ -90,6 +101,10 @@ public final class MaidBoneAnimHelper {
 		}
 		AnimatedGeoBone leftFore = firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand");
 		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body");
+		AnimatedGeoBone head = model.head();
+		if (head == null) {
+			head = firstGeo(bones, "Head", "head");
+		}
 
 		// 权威写入 initialSnapshot + pose，彻底不被 GeckoLib idle / swing_hand 动画控制器覆盖或抵消
 		// 注意：TLM GeckoLib 的 RawBoneKeyFrame 与 GeoBuilder 对 X/Y 轴旋转取反、Z 轴保持不变（对应 LivingEntityRenderer scale(-1,-1,1)），
@@ -123,6 +138,43 @@ public final class MaidBoneAnimHelper {
 		if (body != null) {
 			body.addRotation(-pose.bodyRotX, -pose.bodyRotY, pose.bodyRotZ);
 		}
+		if (pose.hasHeadOverride && head != null) {
+			boolean headChildOfBody = isGeoDescendant(body, head);
+			float rx = headChildOfBody ? (pose.headWorldRotX - pose.bodyRotX) : pose.headWorldRotX;
+			float ry = headChildOfBody ? (pose.headWorldRotY - pose.bodyRotY) : pose.headWorldRotY;
+			head.setRotationX(head.getInitialSnapshot().rotationValueX - rx);
+			head.setRotationY(head.getInitialSnapshot().rotationValueY - ry);
+		}
+	}
+
+	private static boolean isBedrockDescendant(BedrockPart node, BedrockPart ancestor) {
+		if (node == null || ancestor == null) {
+			return false;
+		}
+		BedrockPart cur = node.getParent();
+		int guard = 0;
+		while (cur != null && guard++ < 16) {
+			if (cur == ancestor) {
+				return true;
+			}
+			cur = cur.getParent();
+		}
+		return false;
+	}
+
+	private static boolean isGeoDescendant(AnimatedGeoBone parent, AnimatedGeoBone target) {
+		if (parent == null || target == null) {
+			return false;
+		}
+		if (parent == target) {
+			return true;
+		}
+		for (AnimatedGeoBone child : parent.children()) {
+			if (child == target || isGeoDescendant(child, target)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static BedrockPart firstBedrock(HashMap<String, BedrockPart> map, String... names) {

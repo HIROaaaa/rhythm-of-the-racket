@@ -28,7 +28,7 @@ public final class ModItemGroups {
 		Registrar.itemGroup(
 				"ballsports",
 				() -> BallSportsServices.PLATFORM.createItemGroup(
-						() -> new ItemStack(ModItems.PINGPONG_PADDLE),
+						() -> new ItemStack(ModItems.PINGPONG_GUIDEBOOK),
 						Text.translatable("itemGroup.ballsports.ballsports"),
 						entries -> {
 							entries.add(ModItems.PINGPONG_PADDLE);
@@ -46,6 +46,7 @@ public final class ModItemGroups {
 							entries.add(CustomPingPongPaddleItem.presetSuperZlc());
 							entries.add(CustomPingPongPaddleItem.presetJooSaehyukLongPips());
 							entries.add(CustomPingPongPaddleItem.presetAntiSpinControl());
+							entries.add(ModBlocks.RACKET_WORKBENCH_ITEM);
 							entries.add(PingPongEquipmentRegistry.BLADE_VISCARIA);
 							entries.add(PingPongEquipmentRegistry.BLADE_FAN_ZHENDONG_ALC);
 							entries.add(PingPongEquipmentRegistry.BLADE_HURRICANE_LONG_5);
@@ -81,6 +82,11 @@ public final class ModItemGroups {
 							entries.add(ModItems.BADMINTON_HALL_BUILDER);
 							entries.add(ModBlocks.MAHJONG_TABLE_ITEM);
 							entries.add(ModItems.MAHJONG_PARLOR_BUILDER);
+							entries.add(ModBlocks.BILLIARDS_TABLE_ITEM);
+							entries.add(ModBlocks.SNOOKER_TABLE_ITEM);
+							entries.add(ModItems.BILLIARDS_CUE);
+							entries.add(ModItems.BILLIARDS_REST_CUE);
+							entries.add(ModItems.BILLIARDS_HALL_BUILDER);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),

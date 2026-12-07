@@ -18,6 +18,7 @@ public final class EntityAnimCache {
 
 	public static final byte SPORT_PINGPONG = 0;
 	public static final byte SPORT_BADMINTON = 1;
+	public static final byte SPORT_BILLIARDS = 2;
 
 	/** 供第 1 层骨骼驱动使用的平滑关节角（弧度，直接叠加到 TLM Bedrock/GeckoLib 骨骼）。 */
 	public static final class BonePose {
@@ -52,6 +53,11 @@ public final class EntityAnimCache {
 		public float bodyRotX;
 		public float bodyRotY;
 		public float bodyRotZ;
+
+		// 头部目标世界俯仰/偏航（由骨骼父子层级决定是否减除躯干倾斜）
+		public boolean hasHeadOverride;
+		public float headWorldRotX;
+		public float headWorldRotY;
 	}
 
 	private static final class Entry {
@@ -264,6 +270,21 @@ public final class EntityAnimCache {
 				out.leftForeArmRotX = (-16.0F * bw) * deg2Rad;
 				out.bodyRotX = (-10.0F * bw) * deg2Rad;
 				out.bodyRotY = (18.0F * bw) * deg2Rad;
+			} else if (e.windupStroke == StrokeType.BILLIARDS_AIM || e.windupStroke == StrokeType.BILLIARDS_AIM_REST) {
+				boolean rest = e.windupStroke == StrokeType.BILLIARDS_AIM_REST;
+				out.hasHeadOverride = true;
+				out.headWorldRotX = (rest ? 16.0F : 12.0F) * bw * deg2Rad;
+				out.headWorldRotY = 0.0F;
+				out.bodyRotX = (rest ? 24.0F : 44.0F) * bw * deg2Rad;
+				out.bodyRotY = (14.0F * bw) * deg2Rad;
+				out.rightArmRotX = (rest ? 28.0F : 46.0F) * bw * deg2Rad;
+				out.rightArmRotY = (14.0F * bw) * deg2Rad;
+				out.rightArmRotZ = (18.0F * bw) * deg2Rad;
+				out.rightForeArmRotX = (-82.0F * bw) * deg2Rad;
+				out.leftArmRotX = (rest ? -84.0F : -74.0F) * bw * deg2Rad;
+				out.leftArmRotY = (22.0F * bw) * deg2Rad;
+				out.leftArmRotZ = (-8.0F * bw) * deg2Rad;
+				out.leftForeArmRotX = (rest ? -10.0F : -18.0F) * bw * deg2Rad;
 			} else if (e.windupStroke == StrokeType.PINGPONG_WINDUP_BACKHAND) {
 				out.rightArmRotX = (-36.0F * bw) * deg2Rad;
 				out.rightArmRotY = (-38.0F * bw) * deg2Rad;
@@ -317,6 +338,35 @@ public final class EntityAnimCache {
 		}
 
 		float pwr = 0.65F + 0.35F * e.power;
+
+		if (e.sportType == SPORT_BILLIARDS) {
+			boolean rest = e.stroke == StrokeType.BILLIARDS_STROKE_REST || e.stroke == StrokeType.BILLIARDS_AIM_REST;
+			float stroke;
+			if (p < 0.32F) {
+				stroke = -smoothstep(p / 0.32F);
+			} else if (p < 0.56F) {
+				stroke = -1.0F + 2.0F * smoothstep((p - 0.32F) / 0.24F);
+			} else {
+				stroke = 1.0F - smoothstep((p - 0.56F) / 0.44F);
+			}
+			float hold = 1.0F - smoothstep((p - 0.78F) / 0.22F);
+			out.pingpongWindup = Math.max(0.0F, -stroke);
+			out.pingpongStrike = Math.max(0.0F, stroke);
+			out.hasHeadOverride = true;
+			out.headWorldRotX = ((rest ? 16.0F : 12.0F) * hold) * deg2Rad;
+			out.headWorldRotY = 0.0F;
+			out.bodyRotX = ((rest ? 24.0F : 44.0F) * hold) * deg2Rad;
+			out.bodyRotY = (14.0F * hold) * deg2Rad;
+			out.rightArmRotX = ((rest ? 28.0F : 46.0F) * hold - 38.0F * stroke * pwr) * deg2Rad;
+			out.rightArmRotY = (14.0F * hold) * deg2Rad;
+			out.rightArmRotZ = (18.0F * hold) * deg2Rad;
+			out.rightForeArmRotX = ((-82.0F - 24.0F * stroke * pwr) * hold) * deg2Rad;
+			out.leftArmRotX = ((rest ? -84.0F : -74.0F) * hold) * deg2Rad;
+			out.leftArmRotY = (22.0F * hold) * deg2Rad;
+			out.leftArmRotZ = (-8.0F * hold) * deg2Rad;
+			out.leftForeArmRotX = ((rest ? -10.0F : -18.0F) * hold) * deg2Rad;
+			return out;
+		}
 
 		if (e.sportType == SPORT_BADMINTON) {
 			BallSportsClientState.BadmintonMotionType bMotion =

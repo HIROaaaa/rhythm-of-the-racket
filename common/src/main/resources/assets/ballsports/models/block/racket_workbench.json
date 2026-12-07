@@ -1,0 +1,12 @@
+{
+	"parent": "minecraft:block/cube",
+	"textures": {
+		"up": "ballsports:block/racket_workbench_top",
+		"down": "ballsports:block/racket_workbench_bottom",
+		"north": "ballsports:block/racket_workbench_front",
+		"south": "ballsports:block/racket_workbench_side",
+		"east": "ballsports:block/racket_workbench_side",
+		"west": "ballsports:block/racket_workbench_side",
+		"particle": "ballsports:block/racket_workbench_top"
+	}
+}

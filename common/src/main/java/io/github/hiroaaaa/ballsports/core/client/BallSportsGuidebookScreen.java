@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
+import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RubberType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import net.minecraft.client.gui.DrawContext;
@@ -27,7 +28,7 @@ public class BallSportsGuidebookScreen extends Screen {
 
 	private static final int BOOK_W = 308;
 	private static final int BOOK_H = 204;
-	private static final int TOTAL_SPREADS = 11;
+	private static final int TOTAL_SPREADS = 13;
 
 	private static final int COL_INK = 0xFF2B2118;
 	private static final int COL_SUB_INK = 0xFF5A4837;
@@ -36,6 +37,7 @@ public class BallSportsGuidebookScreen extends Screen {
 	private static final int COL_RULE = 0xFFC5B18B;
 
 	private int spread;
+	private int selectedTocCategory;
 	private int x0;
 	private int y0;
 
@@ -44,6 +46,7 @@ public class BallSportsGuidebookScreen extends Screen {
 	private ButtonWidget indexBtn;
 
 	private final List<TocRegion> tocRegions = new ArrayList<>();
+	private final List<TocRegion> categoryRegions = new ArrayList<>();
 	private ItemStack hoveredRecipeStack = ItemStack.EMPTY;
 
 	private static final class TocRegion {
@@ -143,6 +146,16 @@ public class BallSportsGuidebookScreen extends Screen {
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		if (button == 0 && this.spread == 0) {
+			for (int i = 0; i < this.categoryRegions.size(); i++) {
+				TocRegion c = this.categoryRegions.get(i);
+				if (c.contains(mouseX, mouseY)) {
+					this.selectedTocCategory = c.targetSpread;
+					if (this.client != null && this.client.player != null) {
+						this.client.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.5F, 1.1F);
+					}
+					return true;
+				}
+			}
 			for (int i = 0; i < this.tocRegions.size(); i++) {
 				TocRegion r = this.tocRegions.get(i);
 				if (r.contains(mouseX, mouseY)) {
@@ -157,10 +170,11 @@ public class BallSportsGuidebookScreen extends Screen {
 	@Override
 	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
 		this.renderBackground(context);
+		drawBookFrame(context);
+		super.render(context, mouseX, mouseY, delta);
 		this.hoveredRecipeStack = ItemStack.EMPTY;
 		this.tocRegions.clear();
-
-		drawBookFrame(context);
+		this.categoryRegions.clear();
 
 		int leftX = this.x0 + 20;
 		int rightX = this.x0 + 164;
@@ -201,6 +215,12 @@ public class BallSportsGuidebookScreen extends Screen {
 			case 10:
 				renderPingPongEquipmentGuide(context, leftX, rightX, topY, pageW, mouseX, mouseY);
 				break;
+			case 11:
+				renderRacketWorkbenchGuide(context, leftX, rightX, topY, pageW, mouseX, mouseY);
+				break;
+			case 12:
+				renderBilliardsGuide(context, leftX, rightX, topY, pageW, mouseX, mouseY);
+				break;
 			default:
 				break;
 		}
@@ -209,8 +229,6 @@ public class BallSportsGuidebookScreen extends Screen {
 		String rightNum = String.valueOf(this.spread * 2 + 2);
 		context.drawText(this.textRenderer, leftNum, this.x0 + 78, this.y0 + BOOK_H - 21, COL_SUB_INK, false);
 		context.drawText(this.textRenderer, rightNum, this.x0 + BOOK_W - 84, this.y0 + BOOK_H - 21, COL_SUB_INK, false);
-
-		super.render(context, mouseX, mouseY, delta);
 
 		if (!this.hoveredRecipeStack.isEmpty()) {
 			context.drawItemTooltip(this.textRenderer, this.hoveredRecipeStack, mouseX, mouseY);
@@ -321,7 +339,49 @@ public class BallSportsGuidebookScreen extends Screen {
 
 		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.toc.title", COL_HEADING_BLUE,
 				new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
-		String[] keys = {
+
+		// Categorized TOC filter pills: Row 1 (Ping Pong / Badminton / Mahjong), Row 2 (Billiards / General)
+		String[] catKeys = {
+				"guide.ballsports.toc.cat.pingpong",
+				"guide.ballsports.toc.cat.badminton",
+				"guide.ballsports.toc.cat.mahjong",
+				"guide.ballsports.toc.cat.billiards",
+				"guide.ballsports.toc.cat.general"
+		};
+		int[] catColors = {0xFF1A4E8A, 0xFF2B6CB0, 0xFFB45309, 0xFF15803D, 0xFF6B21A8};
+		int pillGap = 2;
+		int row1W = (w - pillGap * 2) / 3;
+		int row2W = (w - pillGap) / 2;
+		for (int c = 0; c < 5; c++) {
+			int px = c < 3 ? rx + c * (row1W + pillGap) : rx + (c - 3) * (row2W + pillGap);
+			int py = c < 3 ? ry : ry + 15;
+			int pw = c < 3 ? row1W : row2W;
+			TocRegion catReg = new TocRegion(c, px, py, pw, 13);
+			this.categoryRegions.add(catReg);
+			boolean active = this.selectedTocCategory == c;
+			boolean hover = catReg.contains(mouseX, mouseY);
+			int bg = active ? catColors[c] : (hover ? 0x44E3B23C : 0x269C845B);
+			context.fill(px, py, px + pw, py + 13, bg);
+			context.drawBorder(px, py, pw, 13, active ? 0xFFE3B23C : 0x889C845B);
+			Text label = Text.translatable(catKeys[c]);
+			float lblScale = 0.66F;
+			int tw = Math.round(this.textRenderer.getWidth(label) * lblScale);
+			int tx = px + Math.max(2, (pw - tw) / 2);
+			drawScaledLine(context, tx, py + 3, label, lblScale, active ? 0xFFFFFFFF : COL_INK);
+		}
+
+		int listTop = ry + 32;
+		context.fill(rx, listTop - 2, rx + w, listTop - 1, COL_RULE);
+
+		int[][] catSpreads = {
+				{2, 3, 4, 10, 11},
+				{5, 6},
+				{8, 9},
+				{12},
+				{1, 7}
+		};
+		String[] allChKeys = {
+				"",
 				"guide.ballsports.toc.ch1",
 				"guide.ballsports.toc.ch2",
 				"guide.ballsports.toc.ch3",
@@ -331,9 +391,12 @@ public class BallSportsGuidebookScreen extends Screen {
 				"guide.ballsports.toc.ch7",
 				"guide.ballsports.toc.ch8",
 				"guide.ballsports.toc.ch9",
-				"guide.ballsports.toc.ch10"
+				"guide.ballsports.toc.ch10",
+				"guide.ballsports.toc.ch11",
+				"guide.ballsports.toc.ch12"
 		};
-		ItemStack[] icons = {
+		ItemStack[] allChIcons = {
+				ItemStack.EMPTY,
 				new ItemStack(ModItems.PINGPONG_PADDLE),
 				new ItemStack(ModBlocks.SCOREBOARD_ITEM),
 				new ItemStack(ModItems.PINGPONG_BALL),
@@ -343,22 +406,43 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(ModItems.MAID_BADMINTON_RACKET),
 				new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM),
 				new ItemStack(ModItems.MAHJONG_PARLOR_BUILDER),
-				CustomPingPongPaddleItem.presetViscariaStandard()
+				CustomPingPongPaddleItem.presetViscariaStandard(),
+				new ItemStack(ModBlocks.RACKET_WORKBENCH_ITEM),
+				new ItemStack(ModItems.BILLIARDS_CUE)
 		};
-		for (int i = 0; i < keys.length; i++) {
-			int rowY = ry + i * 13;
-			TocRegion region = new TocRegion(i + 1, rx, rowY, w, 12);
+
+		int catIdx = Math.max(0, Math.min(catSpreads.length - 1, this.selectedTocCategory));
+		int[] visibleSpreads = catSpreads[catIdx];
+		int rowStep = 18;
+		for (int i = 0; i < visibleSpreads.length; i++) {
+			int sp = visibleSpreads[i];
+			int rowY = listTop + i * rowStep;
+			TocRegion region = new TocRegion(sp, rx, rowY, w, 16);
 			this.tocRegions.add(region);
 			boolean hover = region.contains(mouseX, mouseY);
-			context.fill(rx, rowY, rx + w, rowY + 12, hover ? 0x44E3B23C : 0x189C845B);
+			context.fill(rx, rowY, rx + w, rowY + 16, hover ? 0x44E3B23C : 0x1A9C845B);
+			context.fill(rx, rowY, rx + 2, rowY + 16, catColors[catIdx]);
 			if (hover) {
-				context.drawBorder(rx, rowY, w, 12, 0xFFC88A1E);
+				context.drawBorder(rx, rowY, w, 16, 0xFFC88A1E);
 			}
-			context.drawItem(icons[i], rx + 2, rowY - 2);
-			drawScaledLine(context, rx + 20, rowY + 2,
-					Text.translatable(keys[i]), 0.75F, hover ? COL_HEADING_RED : COL_INK);
-			context.drawText(this.textRenderer, ">", rx + w - 9, rowY + 2,
+			MatrixStack matrices = context.getMatrices();
+			matrices.push();
+			matrices.translate(rx + 4, rowY + 2.0F, 0.0F);
+			matrices.scale(0.75F, 0.75F, 1.0F);
+			context.drawItem(allChIcons[sp], 0, 0);
+			matrices.pop();
+			drawScaledLine(context, rx + 19, rowY + 5,
+					Text.translatable(allChKeys[sp]), 0.73F, hover ? COL_HEADING_RED : COL_INK);
+			String pgLabel = "P." + (sp * 2 + 1);
+			drawScaledLine(context, rx + w - 21, rowY + 5,
+					Text.literal(pgLabel), 0.65F, COL_SUB_INK);
+			context.drawText(this.textRenderer, ">", rx + w - 7, rowY + 4,
 					hover ? COL_HEADING_RED : COL_SUB_INK, false);
+		}
+		int tipY = listTop + visibleSpreads.length * rowStep + 6;
+		if (tipY + 18 <= this.y0 + BOOK_H - 28) {
+			drawWrappedScaled(context, rx, tipY, w,
+					Text.translatable("guide.ballsports.toc.hint"), 0.72F, COL_SUB_INK);
 		}
 	}
 
@@ -590,6 +674,63 @@ public class BallSportsGuidebookScreen extends Screen {
 		drawSection(context, rx, ry, w, "guide.ballsports.ch_pp_equip.h4", "guide.ballsports.ch_pp_equip.b4", COL_HEADING_RED);
 	}
 
+	/** 第11章：球拍制作台、五大胶皮配方特性与正反手换胶 */
+	private void renderRacketWorkbenchGuide(DrawContext context, int lx, int rx, int y, int w, int mx, int my) {
+		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch_workbench.left.title", COL_HEADING_BLUE,
+				new ItemStack(ModBlocks.RACKET_WORKBENCH_ITEM));
+		ly = drawRecipeBox(context, lx, ly, w, "guide.ballsports.recipe.racket_workbench", mx, my,
+				new ItemStack(Items.RED_DYE), new ItemStack(Items.SLIME_BALL), new ItemStack(Items.BLACK_DYE),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.CRAFTING_TABLE), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.IRON_INGOT), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(ModBlocks.RACKET_WORKBENCH_ITEM));
+		ly += 3;
+		ly = drawSection(context, lx, ly, w, "guide.ballsports.ch_workbench.h1", "guide.ballsports.ch_workbench.b1", COL_HEADING_RED);
+		drawSection(context, lx, ly, w, "guide.ballsports.ch_workbench.h2", "guide.ballsports.ch_workbench.b2", COL_HEADING_BLUE);
+
+		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.ch_workbench.right.title", COL_HEADING_RED,
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_INVERTED));
+		ItemStack[] rubbers = {
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_INVERTED),
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_SHORT_PIPS),
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_MEDIUM_PIPS),
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_LONG_PIPS),
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_ANTI_SPIN)
+		};
+		RubberType[] types = {
+				RubberType.INVERTED,
+				RubberType.SHORT_PIPS,
+				RubberType.MEDIUM_PIPS,
+				RubberType.LONG_PIPS,
+				RubberType.ANTI_SPIN
+		};
+		String[] descKeys = {
+				"guide.ballsports.ch_workbench.rubber.inverted",
+				"guide.ballsports.ch_workbench.rubber.short_pips",
+				"guide.ballsports.ch_workbench.rubber.medium_pips",
+				"guide.ballsports.ch_workbench.rubber.long_pips",
+				"guide.ballsports.ch_workbench.rubber.anti_spin"
+		};
+		for (int i = 0; i < rubbers.length; i++) {
+			ry = drawRubberGuideCard(context, rx, ry, w, rubbers[i], types[i], descKeys[i], mx, my);
+		}
+	}
+
+	private int drawRubberGuideCard(DrawContext context, int x, int y, int w, ItemStack stack,
+									RubberType type, String descKey, int mx, int my) {
+		int h = 25;
+		int accent = 0xFF000000 | type.accentColor;
+		context.fill(x, y, x + w, y + h, 0x168A7350);
+		context.fill(x, y, x + 3, y + h, accent);
+		context.drawBorder(x, y, w, h, 0x66B7A07A);
+
+		drawTrackableItem(context, stack, x + 5, y + 4, mx, my);
+		drawScaledLine(context, x + 23, y + 2,
+				Text.translatable(type.translationKey).formatted(Formatting.BOLD), 0.72F, accent);
+		drawWrappedScaled(context, x + 23, y + 10, w - 25,
+				Text.translatable(descKey), 0.64F, COL_INK);
+		return y + h + 2;
+	}
+
 	private int drawRecipeBox(DrawContext context, int x, int y, int w, String labelKey, int mx, int my,
 							  ItemStack s0, ItemStack s1, ItemStack s2,
 							  ItemStack s3, ItemStack s4, ItemStack s5,
@@ -620,6 +761,34 @@ public class BallSportsGuidebookScreen extends Screen {
 		context.drawBorder(ox - 1, oy - 1, 18, 18, 0xFFB8862D);
 		drawTrackableItem(context, output, ox, oy, mx, my);
 		return y + boxH;
+	}
+
+	/** 第12章：中式八球台球桌、架杆击球、辅助杆、瞄准辅助线与女仆对战 */
+	private void renderBilliardsGuide(DrawContext context, int lx, int rx, int y, int w, int mx, int my) {
+		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch_billiards.left.title", COL_HEADING_BLUE,
+				new ItemStack(ModBlocks.BILLIARDS_TABLE_ITEM));
+		ly = drawRecipeBox(context, lx, ly, w, "guide.ballsports.recipe.billiards_table", mx, my,
+				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(Items.DARK_OAK_LOG), ItemStack.EMPTY, new ItemStack(Items.DARK_OAK_LOG),
+				new ItemStack(ModBlocks.BILLIARDS_TABLE_ITEM));
+		ly += 3;
+		ly = drawRecipeBox(context, lx, ly, w, "guide.ballsports.recipe.billiards_cue", mx, my,
+				ItemStack.EMPTY, ItemStack.EMPTY, new ItemStack(Items.LIGHT_BLUE_DYE),
+				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
+				new ItemStack(Items.DARK_OAK_PLANKS), ItemStack.EMPTY, ItemStack.EMPTY,
+				new ItemStack(ModItems.BILLIARDS_CUE));
+		drawTrackableItem(context, new ItemStack(ModBlocks.SNOOKER_TABLE_ITEM), lx + 2, ly + 3, mx, my);
+		drawTrackableItem(context, new ItemStack(ModItems.BILLIARDS_REST_CUE), lx + 20, ly + 3, mx, my);
+		drawTrackableItem(context, new ItemStack(ModItems.BILLIARDS_HALL_BUILDER), lx + 38, ly + 3, mx, my);
+		drawWrappedScaled(context, lx + 57, ly + 3, w - 58,
+				Text.translatable("guide.ballsports.ch_billiards.items_note"), 0.72F, COL_INK);
+
+		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.ch_billiards.right.title", COL_HEADING_RED,
+				new ItemStack(ModItems.BILLIARDS_REST_CUE));
+		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_billiards.h1", "guide.ballsports.ch_billiards.b1", COL_HEADING_BLUE);
+		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_billiards.h2", "guide.ballsports.ch_billiards.b2", COL_HEADING_RED);
+		drawSection(context, rx, ry, w, "guide.ballsports.ch_billiards.h3", "guide.ballsports.ch_billiards.b3", COL_HEADING_BLUE);
 	}
 
 	private void drawTrackableItem(DrawContext context, ItemStack stack, int x, int y, int mx, int my) {

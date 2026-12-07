@@ -1,12 +1,14 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
 import io.github.hiroaaaa.ballsports.core.client.BallSportsModelPose;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.Arm;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -31,6 +33,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = PlayerEntityModel.class, priority = 1500)
 public class PlayerEntityModelMixin {
 
+	@Unique
+	private boolean ballsports$billiardsPivotsDirty;
+
 	@Inject(method = "setAngles(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("RETURN"))
 	private void ballsports$applyPaddlePose(LivingEntity entity, float limbAngle, float limbDistance,
 										  float animationProgress, float headYaw, float headPitch,
@@ -43,8 +48,25 @@ public class PlayerEntityModelMixin {
 		BallSportsModelPose.noteMixinHit();
 
 		BallSportsModelPose.PoseState st = BallSportsModelPose.stateFor(player.getUuid());
-		BallSportsModelPose.updateAndStep(st, player, MinecraftClient.getInstance().getTickDelta());
 		PlayerEntityModel<?> model = (PlayerEntityModel<?>) (Object) this;
+		float tickDelta = MinecraftClient.getInstance().getTickDelta();
+		if (BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)) {
+			this.ballsports$billiardsPivotsDirty = true;
+			BallSportsModelPose.clearModelBendsIfNeeded(st,
+					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg);
+			model.rightSleeve.copyTransform(model.rightArm);
+			model.leftSleeve.copyTransform(model.leftArm);
+			model.jacket.copyTransform(model.body);
+			model.rightPants.copyTransform(model.rightLeg);
+			model.leftPants.copyTransform(model.leftLeg);
+			model.hat.copyTransform(model.head);
+			return;
+		}
+		if (this.ballsports$billiardsPivotsDirty || BilliardsClientAnimator.consumePivotReset(player.getUuid())) {
+			BilliardsClientAnimator.restoreStandingPivots(model);
+			this.ballsports$billiardsPivotsDirty = false;
+		}
+		BallSportsModelPose.updateAndStep(st, player, tickDelta);
 		if (st.isRest()) {
 			if (BallSportsModelPose.clearModelBendsIfNeeded(st,
 					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg)) {

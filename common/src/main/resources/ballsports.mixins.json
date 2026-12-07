@@ -11,7 +11,9 @@
 		"HeldItemRendererInvoker",
 		"PlayerEntityModelMixin",
 		"ModelPartAccessor",
-		"ModelPartBendCompatMixin"
+		"ModelPartBendCompatMixin",
+		"KeyboardInputMixin",
+		"CameraMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

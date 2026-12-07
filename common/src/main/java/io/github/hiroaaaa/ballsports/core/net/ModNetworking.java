@@ -213,6 +213,7 @@ public final class ModNetworking {
 		});
 
 		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.registerCommon();
+		io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork.registerCommon();
 	}
 
 	public static void sendScoreboardAction(BlockPos pos, int action) {

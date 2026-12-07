@@ -58,7 +58,15 @@ public enum StrokeType {
 	/** 女仆乒乓球正手侧身沉肩引拍状态 */
 	PINGPONG_WINDUP_FOREHAND("windup_pp_fh", 18, 0.88, 0.45, 0.32, PingPongContact.PaddleSurface.BRUSH),
 	/** 女仆乒乓球反手胸前收拍蓄力状态 */
-	PINGPONG_WINDUP_BACKHAND("windup_pp_bh", 32, 0.95, 0.15, 0.28, PingPongContact.PaddleSurface.NORMAL);
+	PINGPONG_WINDUP_BACKHAND("windup_pp_bh", 32, 0.95, 0.15, 0.28, PingPongContact.PaddleSurface.NORMAL),
+	/** 台球架杆瞄准（标准球杆） */
+	BILLIARDS_AIM("billiards_aim", 30, 1.0, 0.0, 0.10, PingPongContact.PaddleSurface.NORMAL),
+	/** 台球架杆瞄准（机械架杆器/辅助杆） */
+	BILLIARDS_AIM_REST("billiards_aim_rest", 30, 1.0, 0.0, 0.10, PingPongContact.PaddleSurface.NORMAL),
+	/** 台球击球出杆（标准球杆） */
+	BILLIARDS_STROKE("billiards_stroke", 30, 1.0, 0.0, 0.30, PingPongContact.PaddleSurface.NORMAL),
+	/** 台球击球出杆（机械架杆器/辅助杆） */
+	BILLIARDS_STROKE_REST("billiards_stroke_rest", 30, 1.0, 0.0, 0.28, PingPongContact.PaddleSurface.NORMAL);
 
 	/** 稳定标识（日志 / 调试用） */
 	public final String id;
@@ -91,6 +99,8 @@ public enum StrokeType {
 			this.translationKey = "stroke.ballsports.badminton_serve";
 		} else if ("windup".equals(family)) {
 			this.translationKey = "stroke.ballsports.windup";
+		} else if ("billiards".equals(family)) {
+			this.translationKey = "stroke.ballsports.billiards";
 		} else {
 			this.translationKey = "stroke.pingpong.chop";
 		}
@@ -130,7 +140,9 @@ public enum StrokeType {
 				|| this == BADMINTON_WINDUP_SMASH
 				|| this == BADMINTON_WINDUP_SCOOP
 				|| this == PINGPONG_WINDUP_FOREHAND
-				|| this == PINGPONG_WINDUP_BACKHAND;
+				|| this == PINGPONG_WINDUP_BACKHAND
+				|| this == BILLIARDS_AIM
+				|| this == BILLIARDS_AIM_REST;
 	}
 
 	/** 同一类击球的手型切换（正手 ↔ 反手）。【Java 8 兼容】用传统 switch 而不是 switch 表达式。 */
@@ -164,6 +176,14 @@ public enum StrokeType {
 				return PINGPONG_WINDUP_BACKHAND;
 			case PINGPONG_WINDUP_BACKHAND:
 				return PINGPONG_WINDUP_FOREHAND;
+			case BILLIARDS_AIM:
+				return BILLIARDS_AIM;
+			case BILLIARDS_AIM_REST:
+				return BILLIARDS_AIM_REST;
+			case BILLIARDS_STROKE:
+				return BILLIARDS_STROKE;
+			case BILLIARDS_STROKE_REST:
+				return BILLIARDS_STROKE_REST;
 			case CHOP_BACKHAND:
 			default:
 				return CHOP_FOREHAND;

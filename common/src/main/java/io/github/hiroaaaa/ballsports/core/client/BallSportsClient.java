@@ -81,7 +81,12 @@ public final class BallSportsClient {
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.mahjong.client.MahjongTableRenderer::new);
+		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.BILLIARDS_TABLE_BLOCK_ENTITY,
+				io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsTableRenderer::new);
 		clientHelper.registerHandledScreen(() -> io.github.hiroaaaa.ballsports.core.match.ScoreboardScreenHandler.TYPE, ScoreboardScreen::new);
+		clientHelper.registerHandledScreen(
+				() -> io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RacketWorkbenchScreenHandler.TYPE,
+				io.github.hiroaaaa.ballsports.sport.pingpong.client.RacketWorkbenchScreen::new);
 		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.setClientScreenOpener(view -> {
 			MinecraftClient mc = MinecraftClient.getInstance();
 			if (!(mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongConfigScreen)) {
@@ -99,6 +104,9 @@ public final class BallSportsClient {
 		clientHelper.registerBlockCutout(() -> ModBlocks.BADMINTON_NET);
 
 		ModNetworking.registerClient();
+		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientNetworking.register();
+		BallSportsSettingsScreen.setBilliardsSettingsOpener(
+				io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsSettingsScreen::new);
 		BallSportsHud.register();
 		BallSportsClientSettings.load();
 		io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.load();
@@ -143,6 +151,8 @@ public final class BallSportsClient {
 			io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
 			io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.reset();
 			io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.reset();
+			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
+			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
 			attackKeyWasDown = false;
 			useKeyWasDown = false;
 			swingCooldown = 0;
@@ -252,6 +262,7 @@ public final class BallSportsClient {
 		PaddlePoseCache.tick();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
+		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.onClientTick(client);
 
 		if (client.player == null) {
 			attackKeyWasDown = false;

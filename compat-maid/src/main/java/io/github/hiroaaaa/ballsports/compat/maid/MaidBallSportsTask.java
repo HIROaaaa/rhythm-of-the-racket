@@ -7,9 +7,11 @@ import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.badminton.MaidBadmintonBehavior;
+import io.github.hiroaaaa.ballsports.compat.maid.billiards.MaidBilliardsBehavior;
 import io.github.hiroaaaa.ballsports.compat.maid.pingpong.MaidPingPongBehavior;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import net.minecraft.entity.ai.brain.task.Task;
 import net.minecraft.item.ItemStack;
@@ -54,7 +56,8 @@ public class MaidBallSportsTask implements IMaidTask {
 	public static boolean isAnySportsRacket(ItemStack stack) {
 		return stack != null && !stack.isEmpty()
 				&& (PingPongPaddleItem.isPingPongPaddle(stack)
-				|| stack.getItem() instanceof MaidBadmintonRacketItem);
+				|| stack.getItem() instanceof MaidBadmintonRacketItem
+				|| stack.getItem() instanceof BilliardsCueItem);
 	}
 
 	@Override
@@ -66,7 +69,8 @@ public class MaidBallSportsTask implements IMaidTask {
 	public List<Pair<Integer, Task<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
 		return Lists.newArrayList(
 				Pair.of(5, new MaidPingPongBehavior()),
-				Pair.of(5, new MaidBadmintonBehavior())
+				Pair.of(5, new MaidBadmintonBehavior()),
+				Pair.of(5, new MaidBilliardsBehavior())
 		);
 	}
 

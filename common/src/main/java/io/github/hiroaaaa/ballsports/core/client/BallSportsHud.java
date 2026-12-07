@@ -4,6 +4,8 @@ import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongBallItem;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -47,6 +49,7 @@ public final class BallSportsHud {
 		drawScoreboardBanner(context, client, centerX);
 		drawMatchStaminaBar(context, client, centerX);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
+		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsHudOverlay.render(context, tickDelta);
 
 		boolean holdingPaddle = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem
 				.isPingPongPaddle(client.player.getMainHandStack());
@@ -306,6 +309,11 @@ public final class BallSportsHud {
 	/** 比赛模式专属底部体力条（非正式体力开启状态或设置关闭时自动隐藏）。 */
 	private static void drawMatchStaminaBar(DrawContext context, MinecraftClient client, int centerX) {
 		if (!BallSportsClientSettings.isShowStaminaHud() || !BallSportsClientState.isMatchStaminaActive()) {
+			return;
+		}
+		if (client.player != null && (BilliardsAimController.isInStance()
+				|| BilliardsCueItem.isHoldingCue(client.player)
+				|| BilliardsCueItem.isCueStack(client.player.getOffHandStack()))) {
 			return;
 		}
 		boolean hasArmor = client.player.getArmor() > 0;

@@ -538,6 +538,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 			}
 			io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat.registerBridgeAndHooks(new ForgeMaidBridge());
 			io.github.hiroaaaa.ballsports.compat.maid.mahjong.MaidMahjongCompat.initDeferred();
+			io.github.hiroaaaa.ballsports.compat.maid.billiards.MaidBilliardsCompat.initDeferred();
 			io.github.hiroaaaa.ballsports.compat.maid.MaidGuiGuardCompat.initDeferred();
 			ForgeMaidEventHooks.register();
 		});

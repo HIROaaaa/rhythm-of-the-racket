@@ -98,5 +98,25 @@
     "category": "voice",
     "subtitle": "subtitles.ballsports.mahjong.voice.haitei",
     "sounds": ["ballsports:mahjong/voice/haitei"]
+  },
+  "billiards.cue_hit": {
+    "category": "block",
+    "subtitle": "subtitles.ballsports.billiards.cue_hit",
+    "sounds": ["ballsports:billiards/billiards_cue_hit"]
+  },
+  "billiards.ball_clack": {
+    "category": "block",
+    "subtitle": "subtitles.ballsports.billiards.ball_clack",
+    "sounds": ["ballsports:billiards/billiards_ball_clack"]
+  },
+  "billiards.cushion": {
+    "category": "block",
+    "subtitle": "subtitles.ballsports.billiards.cushion",
+    "sounds": ["ballsports:billiards/billiards_cushion"]
+  },
+  "billiards.pocket": {
+    "category": "block",
+    "subtitle": "subtitles.ballsports.billiards.pocket",
+    "sounds": ["ballsports:billiards/billiards_pocket"]
   }
 }

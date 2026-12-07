@@ -9,6 +9,7 @@ import io.github.hiroaaaa.ballsports.core.registry.ModItemGroups;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
@@ -124,9 +125,11 @@ public final class BallSportsMod {
 					}
 				}
 
-				// 比赛体力推进与跳跃软惩罚（换边间歇期间免耗体并顺畅恢复，其余比赛时段正常按真实位移耗体）
+				// 比赛体力推进与跳跃软惩罚（手持台球杆时彻底屏蔽体力消耗；换边间歇期间免耗体并顺畅恢复）
 				ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(player.getWorld(), player.getUuid());
-				boolean staminaActiveNow = activeMatch != null && activeMatch.isStaminaEnabled();
+				boolean holdingBilliardsCue = BilliardsCueItem.isHoldingCue(player)
+						|| BilliardsCueItem.isCueStack(player.getOffHandStack());
+				boolean staminaActiveNow = !holdingBilliardsCue && activeMatch != null && activeMatch.isStaminaEnabled();
 				boolean inIntermission = activeMatch != null && activeMatch.isIntermission();
 				state.staminaActive = staminaActiveNow;
 				double curX = player.getX();

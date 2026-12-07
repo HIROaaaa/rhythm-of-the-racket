@@ -1,0 +1,8 @@
+{
+	"variants": {
+		"facing=north": { "model": "ballsports:block/billiards_table" },
+		"facing=east":  { "model": "ballsports:block/billiards_table", "y": 90 },
+		"facing=south": { "model": "ballsports:block/billiards_table", "y": 180 },
+		"facing=west":  { "model": "ballsports:block/billiards_table", "y": 270 }
+	}
+}

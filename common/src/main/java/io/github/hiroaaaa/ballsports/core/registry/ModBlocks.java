@@ -10,6 +10,8 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongNetBlock;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
+import io.github.hiroaaaa.ballsports.sport.pingpong.block.RacketWorkbenchBlock;
+import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RacketWorkbenchScreenHandler;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardScreenHandler;
@@ -18,6 +20,11 @@ import io.github.hiroaaaa.ballsports.core.registry.Registrar;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlock;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.SnookerTableBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.SnookerTablePartBlock;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.MapColor;
@@ -65,11 +72,24 @@ public final class ModBlocks {
 	public static BlockEntityType<ScoreboardBlockEntity> SCOREBOARD_BLOCK_ENTITY;
 	public static BlockEntityType<GiantTableBlockEntity> GIANT_TABLE_BLOCK_ENTITY;
 
+	/** 球拍组装台。 */
+	public static Block RACKET_WORKBENCH;
+	public static Item RACKET_WORKBENCH_ITEM;
+
 	/** 3x3 多方块麻将桌：中心主块、8 占位块与桌体 BlockEntity。 */
 	public static Block MAHJONG_TABLE;
 	public static Item MAHJONG_TABLE_ITEM;
 	public static Block MAHJONG_TABLE_PART;
 	public static BlockEntityType<MahjongTableBlockEntity> MAHJONG_TABLE_BLOCK_ENTITY;
+
+	/** 5x3 台球桌与 7x5 斯诺克球台：中心主块、外围占位块与共享桌体 BlockEntity。 */
+	public static Block BILLIARDS_TABLE;
+	public static Item BILLIARDS_TABLE_ITEM;
+	public static Block BILLIARDS_TABLE_PART;
+	public static Block SNOOKER_TABLE;
+	public static Item SNOOKER_TABLE_ITEM;
+	public static Block SNOOKER_TABLE_PART;
+	public static BlockEntityType<BilliardsTableBlockEntity> BILLIARDS_TABLE_BLOCK_ENTITY;
 
 	private ModBlocks() {
 	}
@@ -139,6 +159,13 @@ public final class ModBlocks {
 						.nonOpaque()), v -> SCOREBOARD = v);
 		Registrar.item("scoreboard", () -> new BlockItem(SCOREBOARD, new Item.Settings()),
 				v -> SCOREBOARD_ITEM = v);
+		Registrar.block("racket_workbench", () -> new RacketWorkbenchBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.OAK_TAN)
+						.strength(2.5F)
+						.sounds(BlockSoundGroup.WOOD)), v -> RACKET_WORKBENCH = v);
+		Registrar.item("racket_workbench", () -> new BlockItem(RACKET_WORKBENCH, new Item.Settings()),
+				v -> RACKET_WORKBENCH_ITEM = v);
 		registerBlockAndItem("blue_court_floor", () -> createCourtFloor(MapColor.BLUE),
 				v -> BLUE_COURT_FLOOR = v, () -> BLUE_COURT_FLOOR);
 		registerBlockAndItem("cyan_court_floor", () -> createCourtFloor(MapColor.CYAN),
@@ -174,6 +201,39 @@ public final class ModBlocks {
 		Registrar.blockEntityType("mahjong_table",
 				() -> BallSportsServices.PLATFORM.createBlockEntityType(MahjongTableBlockEntity::new, MAHJONG_TABLE),
 				v -> MAHJONG_TABLE_BLOCK_ENTITY = v);
+		Registrar.block("billiards_table", () -> new BilliardsTableBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.EMERALD_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> BILLIARDS_TABLE = v);
+		Registrar.item("billiards_table", () -> new BlockItem(BILLIARDS_TABLE, new Item.Settings()),
+				v -> BILLIARDS_TABLE_ITEM = v);
+		Registrar.block("billiards_table_part", () -> new BilliardsTablePartBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.EMERALD_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> BILLIARDS_TABLE_PART = v);
+		Registrar.block("snooker_table", () -> new SnookerTableBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.EMERALD_GREEN)
+						.strength(1.8F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> SNOOKER_TABLE = v);
+		Registrar.item("snooker_table", () -> new BlockItem(SNOOKER_TABLE, new Item.Settings()),
+				v -> SNOOKER_TABLE_ITEM = v);
+		Registrar.block("snooker_table_part", () -> new SnookerTablePartBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.EMERALD_GREEN)
+						.strength(1.8F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> SNOOKER_TABLE_PART = v);
+		Registrar.blockEntityType("billiards_table",
+				() -> BallSportsServices.PLATFORM.createBlockEntityType(
+						BilliardsTableBlockEntity::new, BILLIARDS_TABLE, SNOOKER_TABLE),
+				v -> BILLIARDS_TABLE_BLOCK_ENTITY = v);
 		ScoreboardScreenHandler.register();
+		RacketWorkbenchScreenHandler.register();
 	}
 }
