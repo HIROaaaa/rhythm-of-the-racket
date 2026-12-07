@@ -10,6 +10,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceL
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.physics.BilliardsPhysics.ShotTrace;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
@@ -324,5 +325,50 @@ public class BilliardsPhase3Test {
 		double[] wp = BilliardsMaidStateLogic.computePerimeterWaypointLocalBlocks(0.0, -2.35, 0.0, 2.35, 0.85);
 		assertNotNull(wp, "Crossing across opposite table sides must emit an exterior corner waypoint");
 		assertFalse(BilliardsMaidStateLogic.isInsideTableExclusionZone(wp[0], wp[1], 0.75 - 1.0e-5));
+	}
+
+	@Test
+	void boundMaidSeatExclusivityAndSnookerFootprintRouting() {
+		UUID maidA = UUID.randomUUID();
+		UUID maidB = UUID.randomUUID();
+		UUID maidC = UUID.randomUUID();
+
+		UUID[] seats = new UUID[]{maidA, maidB, null, null};
+		SeatKind[] kinds = new SeatKind[]{SeatKind.MAID, SeatKind.MAID, SeatKind.OPEN, SeatKind.OPEN};
+		UUID[] bounds = new UUID[]{maidA, maidB, null, null};
+
+		// Bound maid A owns seat 0 exclusively even if human holding cue is nearby, and is barred from seat 1
+		assertTrue(BilliardsMaidStateLogic.canMaidClaimSeat(
+				0, MatchPhase.BREAK_READY, false, maidA, seats, kinds, bounds, true));
+		assertFalse(BilliardsMaidStateLogic.canMaidClaimSeat(
+				1, MatchPhase.IN_PROGRESS, false, maidA, seats, kinds, bounds, false));
+		// Bound maid A cannot steal an unbound seat 2 in Doubles either!
+		assertFalse(BilliardsMaidStateLogic.canMaidClaimSeat(
+				2, MatchPhase.IN_PROGRESS, false, maidA, seats, kinds, bounds, false));
+		// Unbound maid C can claim open seat 2, never seat 0/1
+		assertTrue(BilliardsMaidStateLogic.canMaidClaimSeat(
+				2, MatchPhase.IN_PROGRESS, false, maidC, seats, kinds, bounds, false));
+		assertFalse(BilliardsMaidStateLogic.canMaidClaimSeat(
+				0, MatchPhase.BREAK_READY, false, maidC, seats, kinds, bounds, false));
+
+		// Verify 7x5 Snooker table perimeter routing & labels
+		assertEquals("message.ballsports.billiards.seat.a2_maid",
+				BilliardsMaidStateLogic.seatLabelKey(BilliardsMatchFormat.DOUBLES, 2, SeatKind.MAID));
+		TableDimensions snookerDims = TableDimensions.snooker();
+		double halfL = snookerDims.footprintHalfLenBlocks();
+		double halfW = snookerDims.footprintHalfWidBlocks();
+		assertEquals(3.50, halfL, 1.0e-6);
+		assertEquals(2.50, halfW, 1.0e-6);
+		List<double[]> snookerRoute = BilliardsMaidStateLogic.computePerimeterWaypointsLocalBlocks(
+				0.0, -3.40, 0.0, 3.40, halfL, halfW, BilliardsMaidStateLogic.SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS);
+		assertTrue(snookerRoute.size() >= 3);
+		double px = 0.0;
+		double pz = -3.40;
+		for (int i = 0; i < snookerRoute.size(); i++) {
+			double[] pt = snookerRoute.get(i);
+			assertFalse(BilliardsMaidStateLogic.segmentIntersectsTableObstacle(px, pz, pt[0], pt[1], halfL, halfW, 0.55));
+			px = pt[0];
+			pz = pt[1];
+		}
 	}
 }

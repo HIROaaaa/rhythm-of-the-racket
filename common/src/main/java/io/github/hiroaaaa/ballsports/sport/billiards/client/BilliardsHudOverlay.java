@@ -2,7 +2,11 @@ package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngine.SnookerTargetPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -28,7 +32,7 @@ public final class BilliardsHudOverlay {
 		if (!inStance && !holdingCue) {
 			return;
 		}
-		BilliardsTableBlockEntity table = BilliardsAimController.resolveTargetTable(client, 5.2);
+		BilliardsTableBlockEntity table = BilliardsAimController.resolveTargetTable(client, 6.2);
 		if (table == null) {
 			return;
 		}
@@ -37,8 +41,8 @@ public final class BilliardsHudOverlay {
 		int sh = client.getWindow().getScaledHeight();
 		int cx = sw / 2;
 
-		EightBallRuleEngine rules = table.getRuleEngine();
-		Text status = buildStatusText(table, rules);
+		BilliardsMatchEngine match = table.getMatchEngine();
+		Text status = buildStatusText(table, match);
 		int statusW = client.textRenderer.getWidth(status) + 14;
 		context.fill(cx - statusW / 2, 26, cx + statusW / 2, 39, 0xCC0D131D);
 		context.drawBorder(cx - statusW / 2, 26, statusW, 13, 0xFF2D5E4A);
@@ -47,9 +51,13 @@ public final class BilliardsHudOverlay {
 		boolean hasArmor = client.player.getArmor() > 0;
 		int baseBottom = sh - (hasArmor ? 54 : 44);
 		if (!inStance) {
-			Text prompt = rules.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND
-					? Text.translatable("hud.ballsports.billiards.prompt.ball_in_hand").formatted(Formatting.GOLD)
-					: Text.translatable("hud.ballsports.billiards.prompt.right_click").formatted(Formatting.AQUA);
+			String promptKey = match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND
+					? (match.isFreeBallInD()
+					? "hud.ballsports.billiards.prompt.ball_in_d"
+					: "hud.ballsports.billiards.prompt.ball_in_hand")
+					: "hud.ballsports.billiards.prompt.right_click";
+			Text prompt = Text.translatable(promptKey)
+					.formatted(match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND ? Formatting.GOLD : Formatting.AQUA);
 			context.drawCenteredTextWithShadow(client.textRenderer, prompt, cx, baseBottom - 12, 0xFFFFFFFF);
 			return;
 		}
@@ -122,32 +130,63 @@ public final class BilliardsHudOverlay {
 				: "hud.ballsports.billiards.tip.right").formatted(Formatting.GOLD);
 	}
 
-	private static Text buildStatusText(BilliardsTableBlockEntity table, EightBallRuleEngine rules) {
+	private static Text buildStatusText(BilliardsTableBlockEntity table, BilliardsMatchEngine match) {
 		if (table.isRackingInProgress()) {
 			return Text.translatable("hud.ballsports.billiards.status.racking").formatted(Formatting.AQUA);
 		}
 		if (table.isShotInProgress()) {
 			return Text.translatable("hud.ballsports.billiards.status.simulating").formatted(Formatting.YELLOW);
 		}
-		if (rules.phase() == EightBallRuleEngine.MatchPhase.FINISHED) {
-			EightBallRuleEngine.PlayerSeat winSeat = rules.winner() != null
-					? rules.winner()
-					: rules.currentShooter();
+		if (match.phase() == EightBallRuleEngine.MatchPhase.FINISHED) {
+			EightBallRuleEngine.PlayerSeat winSeat = match.winner() != null
+					? match.winner()
+					: match.currentTeam();
 			return Text.translatable("hud.ballsports.billiards.status.winner", table.seatText(winSeat))
 					.formatted(Formatting.GOLD);
 		}
-		Text seat = table.seatText(rules.currentShooter());
-		EightBallRuleEngine.BallGroup group = rules.groupOf(rules.currentShooter());
+		Text seat = table.activeShooterText();
+		BilliardsGameMode mode = match.mode();
+		if (mode == BilliardsGameMode.SNOOKER) {
+			Text targetText = snookerTargetText(match);
+			return Text.translatable("hud.ballsports.billiards.status.snooker",
+					match.teamAScore(), match.teamBScore(), seat, targetText)
+					.formatted(match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND ? Formatting.GOLD : Formatting.GREEN);
+		}
+		if (mode == BilliardsGameMode.NINE_BALL) {
+			BallId low = match.nineBallLowestTarget();
+			int lowNum = low != null ? low.number : 9;
+			String key = match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND
+					? "hud.ballsports.billiards.status.nine_ball_hand"
+					: "hud.ballsports.billiards.status.nine_ball";
+			return Text.translatable(key, seat, lowNum, table.activeBallCount())
+					.formatted(match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND ? Formatting.GOLD : Formatting.GREEN);
+		}
+		EightBallRuleEngine.BallGroup group = match.eightBallGroupOf(match.currentTeam());
 		String groupKey = group == EightBallRuleEngine.BallGroup.SOLIDS
 				? "hud.ballsports.billiards.group.solids"
 				: (group == EightBallRuleEngine.BallGroup.STRIPES
 				? "hud.ballsports.billiards.group.stripes"
 				: "hud.ballsports.billiards.group.open");
-		if (rules.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND) {
+		if (match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND) {
 			return Text.translatable("hud.ballsports.billiards.status.ball_in_hand", seat, Text.translatable(groupKey))
 					.formatted(Formatting.GOLD);
 		}
 		return Text.translatable("hud.ballsports.billiards.status.turn",
 				seat, Text.translatable(groupKey), table.activeBallCount()).formatted(Formatting.GREEN);
+	}
+
+	private static Text snookerTargetText(BilliardsMatchEngine match) {
+		SnookerTargetPhase sp = match.snookerTargetPhase();
+		if (sp == SnookerTargetPhase.RED) {
+			return Text.translatable("hud.ballsports.billiards.snooker_target.red");
+		}
+		if (sp == SnookerTargetPhase.ANY_COLOR) {
+			return Text.translatable("hud.ballsports.billiards.snooker_target.any_color");
+		}
+		BallId c = match.snookerClearanceColor();
+		if (c == null) {
+			return Text.translatable("hud.ballsports.billiards.snooker_target.any_color");
+		}
+		return Text.translatable("hud.ballsports.billiards.snooker_target.color_" + (c.number - 15));
 	}
 }

@@ -23,6 +23,8 @@ import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTablePartBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.SnookerTableBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.SnookerTablePartBlock;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.MapColor;
@@ -84,6 +86,9 @@ public final class ModBlocks {
 	public static Block BILLIARDS_TABLE;
 	public static Item BILLIARDS_TABLE_ITEM;
 	public static Block BILLIARDS_TABLE_PART;
+	public static Block SNOOKER_TABLE;
+	public static Item SNOOKER_TABLE_ITEM;
+	public static Block SNOOKER_TABLE_PART;
 	public static BlockEntityType<BilliardsTableBlockEntity> BILLIARDS_TABLE_BLOCK_ENTITY;
 
 	private ModBlocks() {
@@ -210,8 +215,23 @@ public final class ModBlocks {
 						.strength(1.5F)
 						.sounds(BlockSoundGroup.WOOD)
 						.nonOpaque()), v -> BILLIARDS_TABLE_PART = v);
+		Registrar.block("snooker_table", () -> new SnookerTableBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.EMERALD_GREEN)
+						.strength(1.8F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> SNOOKER_TABLE = v);
+		Registrar.item("snooker_table", () -> new BlockItem(SNOOKER_TABLE, new Item.Settings()),
+				v -> SNOOKER_TABLE_ITEM = v);
+		Registrar.block("snooker_table_part", () -> new SnookerTablePartBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.EMERALD_GREEN)
+						.strength(1.8F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> SNOOKER_TABLE_PART = v);
 		Registrar.blockEntityType("billiards_table",
-				() -> BallSportsServices.PLATFORM.createBlockEntityType(BilliardsTableBlockEntity::new, BILLIARDS_TABLE),
+				() -> BallSportsServices.PLATFORM.createBlockEntityType(
+						BilliardsTableBlockEntity::new, BILLIARDS_TABLE, SNOOKER_TABLE),
 				v -> BILLIARDS_TABLE_BLOCK_ENTITY = v);
 		ScoreboardScreenHandler.register();
 		RacketWorkbenchScreenHandler.register();

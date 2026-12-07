@@ -20,12 +20,12 @@ public class NeoForgeBilliardsTableRenderer extends BilliardsTableRenderer {
 	public Box getRenderBoundingBox(BilliardsTableBlockEntity blockEntity) {
 		BlockPos pos = blockEntity.getPos();
 		return new Box(
-				pos.getX() - 4.0D,
+				pos.getX() - 5.5D,
 				pos.getY() - 0.2D,
-				pos.getZ() - 4.0D,
-				pos.getX() + 5.0D,
+				pos.getZ() - 5.5D,
+				pos.getX() + 6.5D,
 				pos.getY() + 2.8D,
-				pos.getZ() + 5.0D
+				pos.getZ() + 6.5D
 		);
 	}
 }

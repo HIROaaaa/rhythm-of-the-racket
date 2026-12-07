@@ -16,6 +16,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableCoords;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.SnookerTablePartBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsAiSolver;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
@@ -23,7 +24,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
-import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
@@ -49,9 +50,9 @@ import java.util.List;
 public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 	private static final MotionProfile BILLIARDS_MOTION = new MotionProfile(
-			0.70, 0.55,
-			1.10, 0.85,
-			1.40, 2.80,
+			0.78, 0.62,
+			1.15, 0.90,
+			1.45, 2.85,
 			0.72F, 0.50F,
 			0.20, 0.16,
 			2.8);
@@ -89,13 +90,12 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		if (!super.shouldRun(world, maid) || !isValidState(maid)) {
 			return false;
 		}
-		BilliardsTableBlockEntity table = BilliardsTableCoords.findNearestTable(world, maid.getPos(), 12.0);
-		return table != null;
+		return resolveTargetTableForMaid(world, maid, 14.0) != null;
 	}
 
 	@Override
 	protected boolean shouldKeepRunning(ServerWorld world, EntityMaid maid, long time) {
-		return isValidState(maid) && BilliardsTableCoords.findNearestTable(world, maid.getPos(), 13.0) != null;
+		return isValidState(maid) && resolveTargetTableForMaid(world, maid, 15.0) != null;
 	}
 
 	@Override
@@ -123,7 +123,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				clearMaidPose(world, maid);
 			}
 		}
-		BilliardsTableBlockEntity table = BilliardsTableCoords.findNearestTable(world, maid.getPos(), 12.0);
+		BilliardsTableBlockEntity table = resolveTargetTableForMaid(world, maid, 14.0);
 		if (table == null) {
 			finishRunning(world, maid, time);
 			return;
@@ -169,16 +169,17 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		}
 
 		table.claimMaidSeat(maid.getUuid());
-		EightBallRuleEngine rules = table.getRuleEngine();
+		BilliardsMatchEngine match = table.getMatchEngine();
 		MaidPingPongDifficulty diff = MaidPingPongDifficulty.byId(table.getMaidDifficulty());
 
-		// 1. Handle ball-in-hand placement automatically
-		if (rules.phase() == MatchPhase.BALL_IN_HAND) {
-			double[] placement = BilliardsAiSolver.chooseFreeBallPlacement(
+		// 1. Handle ball-in-hand placement automatically (including Snooker D)
+		if (match.phase() == MatchPhase.BALL_IN_HAND) {
+			double[] placement = BilliardsAiSolver.chooseFreeBallPlacementForMode(
 					table.getDimensions(),
-					rules.balls(),
-					rules.groupOf(rules.currentShooter()),
-					false);
+					match.balls(),
+					match.legalTargetBalls(),
+					false,
+					match.isFreeBallInD());
 			table.placeCueBall(placement[0], placement[1]);
 			this.phase = Phase.IDLE;
 			this.plannedShot = null;
@@ -202,7 +203,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			this.animSyncCooldown = 0;
 		}
 
-		// 3. Follow sequential corner queue, unstick if blocked, and arrive strictly (<= 0.45 blocks)
+		// 3. Follow sequential corner queue, unstick if blocked, and arrive smoothly (<= 0.62 blocks)
 		if (this.phase == Phase.APPROACHING) {
 			this.approachTicks++;
 			double distToStand = Math.hypot(maid.getX() - this.standPos.x, maid.getZ() - this.standPos.z);
@@ -212,7 +213,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 					this.stuckTicks = 0;
 				} else if (Math.hypot(maid.getX() - this.stuckAnchorPos.x, maid.getZ() - this.stuckAnchorPos.z) < 0.08) {
 					this.stuckTicks++;
-					if (this.stuckTicks >= 18) {
+					if (this.stuckTicks >= 12) {
 						pushOutwardAndRebuildQueue(world, maid, table);
 						this.stuckTicks = 0;
 						this.stuckAnchorPos = maid.getPos();
@@ -222,7 +223,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 					this.stuckTicks = 0;
 				}
 
-				if (this.approachTicks >= 120) {
+				if (BilliardsMaidStateLogic.hasApproachTimedOut(this.approachTicks)) {
 					this.replanAttempts++;
 					ShotInput replanned = planReachableShotForMaid(world, maid, table, diff, this.replanAttempts);
 					this.plannedShot = replanned;
@@ -245,9 +246,9 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 					activeTarget = currentWaypointTarget();
 				}
 				boolean isIntermediate = this.waypointIndex < this.approachWaypoints.size() - 1;
-				double stopTol = isIntermediate ? 0.50 : 0.25;
+				double stopTol = isIntermediate ? 0.65 : 0.35;
 				MaidMotionController.driveTo(
-						maid, activeTarget, 0.58F, false, true, this.motionState, BILLIARDS_MOTION, stopTol);
+						maid, activeTarget, 0.64F, false, true, this.motionState, BILLIARDS_MOTION, stopTol);
 				return;
 			}
 			MaidMotionController.forceBrakeAndStopNav(maid, true);
@@ -261,7 +262,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			double distToStand = this.standPos != null
 					? Math.hypot(maid.getX() - this.standPos.x, maid.getZ() - this.standPos.z)
 					: 999.0;
-			if (distToStand > 0.65) {
+			if (distToStand > 0.78) {
 				clearMaidPose(world, maid);
 				rebuildWaypointQueue(maid, table, this.standPos);
 				this.phase = Phase.APPROACHING;
@@ -269,7 +270,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				return;
 			}
 
-			BallState cue = rules.findBall(BallId.CUE_BALL);
+			BallState cue = match.findBall(BallId.CUE_BALL);
 			double originX = cue != null ? cue.x() : 0.0;
 			double originZ = cue != null ? cue.z() : 0.0;
 			double[] maidLocal = BilliardsTableCoords.worldToLocal(
@@ -346,6 +347,20 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		this.lastPoseTablePos = null;
 	}
 
+	private static BilliardsTableBlockEntity resolveTargetTableForMaid(ServerWorld world,
+																	   EntityMaid maid,
+																	   double unboundRadius) {
+		if (world == null || maid == null) {
+			return null;
+		}
+		BilliardsTableBlockEntity bound = BilliardsTableBlockEntity.findBoundTable(world, maid.getUuid());
+		if (bound != null) {
+			double dSq = Vec3d.ofCenter(bound.getPos()).squaredDistanceTo(maid.getPos());
+			return dSq <= 24.0 * 24.0 ? bound : null;
+		}
+		return BilliardsTableCoords.findNearestTable(world, maid.getPos(), unboundRadius);
+	}
+
 	private static boolean isHumanNearHoldingCue(ServerWorld world, BilliardsTableBlockEntity table) {
 		if (world == null || table == null) {
 			return false;
@@ -354,15 +369,11 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			return true;
 		}
 		BlockPos tablePos = table.getPos();
+		double rangeSq = table.getDimensions().isSnooker() ? (7.0 * 7.0) : (5.5 * 5.5);
 		for (ServerPlayerEntity p : world.getPlayers()) {
-			if (p.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) <= 6.0 * 6.0) {
+			if (p.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) <= rangeSq) {
 				if (BilliardsCueItem.isHoldingCue(p)) {
 					return true;
-				}
-				for (int slot = 0; slot < 9; slot++) {
-					if (BilliardsCueItem.isCueStack(p.getInventory().getStack(slot))) {
-						return true;
-					}
 				}
 			}
 		}
@@ -385,13 +396,14 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 											 BilliardsTableBlockEntity table,
 											 MaidPingPongDifficulty diff,
 											 boolean approachTimedOut) {
-		EightBallRuleEngine rules = table.getRuleEngine();
+		BilliardsMatchEngine match = table.getMatchEngine();
 		double accuracy = accuracyForDifficulty(diff);
-		boolean isBreak = rules.phase() == MatchPhase.BREAK_READY;
-		ShotInput solved = BilliardsAiSolver.solveShot(
+		boolean isBreak = match.phase() == MatchPhase.BREAK_READY;
+		ShotInput solved = BilliardsAiSolver.solveShotForMode(
 				table.getDimensions(),
-				rules.balls(),
-				rules.groupOf(rules.currentShooter()),
+				match.balls(),
+				match.legalTargetBalls(),
+				match.mode(),
 				isBreak,
 				accuracy);
 
@@ -399,12 +411,12 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		double noiseRad = Math.toRadians((maid.getRandom().nextDouble() * 2.0 - 1.0) * maxNoiseDeg);
 		double finalYaw = BilliardsStanceLogic.wrapRadians(solved.yaw() + noiseRad);
 
-		BallState cue = rules.findBall(BallId.CUE_BALL);
+		BallState cue = match.findBall(BallId.CUE_BALL);
 		double reachNeededMeters = 0.8;
 		if (cue != null && !cue.isPocketed()) {
 			Vec3d stand = computeSafeStandPosition(world, table, finalYaw);
 			Vec3d cueWorld = BilliardsTableCoords.localToWorld(
-					table.getPos(), table.getFacing(), cue.x(), cue.z());
+					table.getPos(), table.getFacing(), cue.x(), cue.z(), table.getDimensions());
 			reachNeededMeters = Math.hypot(stand.x - cueWorld.x, stand.z - cueWorld.z)
 					/ BilliardsTableCoords.RENDER_SCALE;
 		}
@@ -419,7 +431,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 													  MaidPingPongDifficulty diff,
 													  int attempt) {
 		ShotInput base = planShotForMaid(world, maid, table, diff, attempt >= 2);
-		BallState cue = table.getRuleEngine().findBall(BallId.CUE_BALL);
+		BallState cue = table.getMatchEngine().findBall(BallId.CUE_BALL);
 		if (cue == null || cue.isPocketed()) {
 			return base;
 		}
@@ -451,9 +463,12 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	}
 
 	private static Vec3d computeSafeStandPosition(ServerWorld world, BilliardsTableBlockEntity table, double localYaw) {
-		BallState cue = table.getRuleEngine().findBall(BallId.CUE_BALL);
-		double cx = cue != null ? cue.x() : -0.635;
+		TableDimensions dims = table.getDimensions();
+		BallState cue = table.getMatchEngine().findBall(BallId.CUE_BALL);
+		double cx = cue != null ? cue.x() : dims.headStringX();
 		double cz = cue != null ? cue.z() : 0.0;
+		double halfLenBlocks = dims.footprintHalfLenBlocks();
+		double halfWidBlocks = dims.footprintHalfWidBlocks();
 
 		double[] margins = new double[]{
 				BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS,
@@ -465,7 +480,8 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			for (int aIdx = 0; aIdx < yawOffsetsDeg.length; aIdx++) {
 				double probeYaw = localYaw + Math.toRadians(yawOffsetsDeg[aIdx]);
 				double[] localBlocks = BilliardsMaidStateLogic.computeSafeStandLocalBlocks(
-						cx, cz, probeYaw, BilliardsTableCoords.RENDER_SCALE, margins[mIdx]);
+						cx, cz, probeYaw, BilliardsTableCoords.RENDER_SCALE,
+						halfLenBlocks, halfWidBlocks, margins[mIdx]);
 				Vec3d candidate = localBlocksToWorldFloor(table, localBlocks[0], localBlocks[1]);
 				if (fallback == null) {
 					fallback = candidate;
@@ -484,6 +500,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		if (finalStandPos == null) {
 			return;
 		}
+		TableDimensions dims = table.getDimensions();
 		double[] curMeters = BilliardsTableCoords.worldToLocal(
 				table.getPos(), table.getFacing(), maid.getX(), maid.getZ());
 		double[] tgtMeters = BilliardsTableCoords.worldToLocal(
@@ -493,6 +510,8 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				curMeters[1] * BilliardsTableCoords.RENDER_SCALE,
 				tgtMeters[0] * BilliardsTableCoords.RENDER_SCALE,
 				tgtMeters[1] * BilliardsTableCoords.RENDER_SCALE,
+				dims.footprintHalfLenBlocks(),
+				dims.footprintHalfWidBlocks(),
 				BilliardsMaidStateLogic.SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS);
 		for (int i = 0; i < seq.size() - 1; i++) {
 			double[] pt = seq.get(i);
@@ -510,13 +529,17 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	}
 
 	private void pushOutwardAndRebuildQueue(ServerWorld world, EntityMaid maid, BilliardsTableBlockEntity table) {
+		TableDimensions dims = table.getDimensions();
+		double halfLenBlocks = dims.footprintHalfLenBlocks();
+		double halfWidBlocks = dims.footprintHalfWidBlocks();
 		double[] curMeters = BilliardsTableCoords.worldToLocal(
 				table.getPos(), table.getFacing(), maid.getX(), maid.getZ());
 		double curBx = curMeters[0] * BilliardsTableCoords.RENDER_SCALE;
 		double curBz = curMeters[1] * BilliardsTableCoords.RENDER_SCALE;
 		if (BilliardsMaidStateLogic.isInsideTableExclusionZone(
-				curBx, curBz, BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS)) {
-			double[] normal = BilliardsMaidStateLogic.computeOutwardPushNormalLocalBlocks(curBx, curBz);
+				curBx, curBz, halfLenBlocks, halfWidBlocks, BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS)) {
+			double[] normal = BilliardsMaidStateLogic.computeOutwardPushNormalLocalBlocks(
+					curBx, curBz, halfLenBlocks, halfWidBlocks);
 			Vec3d pushPos = localBlocksToWorldFloor(table, curBx + normal[0] * 0.45, curBz + normal[1] * 0.45);
 			if (isWalkableStandPos(world, pushPos)) {
 				maid.refreshPositionAndAngles(pushPos.x, pushPos.y, pushPos.z, maid.getYaw(), maid.getPitch());
@@ -527,6 +550,9 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	}
 
 	private static void guardNoTableJumpOrClimb(ServerWorld world, EntityMaid maid, BilliardsTableBlockEntity table) {
+		TableDimensions dims = table.getDimensions();
+		double halfLenBlocks = dims.footprintHalfLenBlocks();
+		double halfWidBlocks = dims.footprintHalfWidBlocks();
 		double[] curMeters = BilliardsTableCoords.worldToLocal(
 				table.getPos(), table.getFacing(), maid.getX(), maid.getZ());
 		double curBx = curMeters[0] * BilliardsTableCoords.RENDER_SCALE;
@@ -544,16 +570,17 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				: feetPos;
 
 		boolean onTableBlock = isTableBlock(world, feetPos) || isTableBlock(world, belowPos);
-		boolean mountedTableZone = BilliardsMaidStateLogic.isInsideTableExclusionZone(curBx, curBz, 0.10)
+		boolean mountedTableZone = BilliardsMaidStateLogic.isInsideTableExclusionZone(
+				curBx, curBz, halfLenBlocks, halfWidBlocks, 0.10)
 				&& maid.getY() > table.getPos().getY() + 0.35;
 		if (onTableBlock || mountedTableZone) {
 			double[] safeBlocks = BilliardsMaidStateLogic.projectOutsideTableZone(
-					curBx, curBz, BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS);
+					curBx, curBz, halfLenBlocks, halfWidBlocks, BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS);
 			Vec3d ejectPos = localBlocksToWorldFloor(table, safeBlocks[0], safeBlocks[1]);
 			if (!isWalkableStandPos(world, ejectPos)) {
 				double[] safeStand = BilliardsMaidStateLogic.computeSafeStandLocalBlocks(
 						curMeters[0], curMeters[1], 0.0, BilliardsTableCoords.RENDER_SCALE,
-						BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS);
+						halfLenBlocks, halfWidBlocks, BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS);
 				Vec3d alt = localBlocksToWorldFloor(table, safeStand[0], safeStand[1]);
 				if (isWalkableStandPos(world, alt)) {
 					ejectPos = alt;
@@ -569,7 +596,8 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 		boolean nearTableBorder = isTableBlock(world, aheadPos)
 				|| isTableBlock(world, aheadPos.up())
-				|| BilliardsMaidStateLogic.isInsideTableExclusionZone(curBx, curBz, 0.90);
+				|| BilliardsMaidStateLogic.isInsideTableExclusionZone(
+				curBx, curBz, halfLenBlocks, halfWidBlocks, 0.90);
 		if (nearTableBorder) {
 			maid.setJumping(false);
 			if (vel.y > 0.0) {
@@ -581,7 +609,9 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 	private static boolean isTableBlock(ServerWorld world, BlockPos pos) {
 		Block blk = world.getBlockState(pos).getBlock();
-		return blk instanceof BilliardsTableBlock || blk instanceof BilliardsTablePartBlock;
+		return blk instanceof BilliardsTableBlock
+				|| blk instanceof BilliardsTablePartBlock
+				|| blk instanceof SnookerTablePartBlock;
 	}
 
 	private static boolean isWalkableStandPos(ServerWorld world, Vec3d pos) {
@@ -681,16 +711,16 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	private static int aimDurationTicks(MaidPingPongDifficulty diff) {
 		switch (diff) {
 			case EASY:
-				return 24;
+				return 28;
 			case NORMAL:
-				return 20;
+				return 25;
 			case HARD:
-				return 16;
+				return 22;
 			case LUNATIC:
 			case GODLIKE:
-				return 12;
-			default:
 				return 20;
+			default:
+				return 25;
 		}
 	}
 }

@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.core.model;
 
 /**
- * Standard 16-ball set for Chinese 8-Ball (cue ball 0, solids 1-7, 8-ball 8, stripes 9-15).
+ * Billiards ball identifiers covering standard pool (0-15) and Snooker (reds 1-15, colors 16-21).
  */
 public enum BallId {
 	CUE_BALL(0),
@@ -19,7 +19,18 @@ public enum BallId {
 	BALL_12(12),
 	BALL_13(13),
 	BALL_14(14),
-	BALL_15(15);
+	BALL_15(15),
+	SNOOKER_YELLOW(16),
+	SNOOKER_GREEN(17),
+	SNOOKER_BROWN(18),
+	SNOOKER_BLUE(19),
+	SNOOKER_PINK(20),
+	SNOOKER_BLACK(21);
+
+	public static final int TOTAL_COUNT = 22;
+	public static final BallId[] SNOOKER_COLOR_ORDER = new BallId[]{
+			SNOOKER_YELLOW, SNOOKER_GREEN, SNOOKER_BROWN, SNOOKER_BLUE, SNOOKER_PINK, SNOOKER_BLACK
+	};
 
 	public final int number;
 
@@ -44,7 +55,25 @@ public enum BallId {
 	}
 
 	public boolean isObjectBall() {
+		return this.number >= 1;
+	}
+
+	public boolean isSnookerRed() {
 		return this.number >= 1 && this.number <= 15;
+	}
+
+	public boolean isSnookerColor() {
+		return this.number >= 16 && this.number <= 21;
+	}
+
+	public int snookerPoints() {
+		if (this.number == 0) {
+			return 0;
+		}
+		if (this.number <= 15) {
+			return 1;
+		}
+		return this.number - 14;
 	}
 
 	public static BallId byNumber(int number) {

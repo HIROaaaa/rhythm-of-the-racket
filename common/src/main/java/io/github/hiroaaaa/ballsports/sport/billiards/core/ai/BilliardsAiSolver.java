@@ -5,10 +5,13 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.BallGroup;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngine;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -33,11 +36,30 @@ public final class BilliardsAiSolver {
 									  BallGroup shooterGroup,
 									  boolean isBreakShot,
 									  double skillAccuracy) {
+		List<BallState> targets = gatherLegalTargets(balls, shooterGroup);
+		return solveShotForMode(dims, balls, targets, BilliardsGameMode.EIGHT_BALL, isBreakShot, skillAccuracy);
+	}
+
+	public static ShotInput solveShotForMode(TableDimensions dims,
+											 List<BallState> balls,
+											 List<BallState> legalTargets,
+											 BilliardsGameMode mode,
+											 boolean isBreakShot,
+											 double skillAccuracy) {
 		BallState cue = findCueBall(balls);
 		if (cue == null || cue.isPocketed()) {
 			return ShotInput.standard(0.0, 0.5, 0.0, 0.0);
 		}
+		BilliardsGameMode effMode = mode != null ? mode : BilliardsGameMode.EIGHT_BALL;
 		if (isBreakShot) {
+			if (effMode == BilliardsGameMode.SNOOKER) {
+				BallState wingRed = findWingRed(balls);
+				if (wingRed != null) {
+					double edgeZ = wingRed.z() + (wingRed.z() >= 0.0 ? 1.0 : -1.0) * (dims.ballRadius() * 1.45);
+					double yaw = Math.atan2(edgeZ - cue.z(), wingRed.x() - cue.x());
+					return ShotInput.standard(yaw, 0.56, 0.0, -0.20);
+				}
+			}
 			BallState apex = findBreakTarget(balls, cue);
 			if (apex != null) {
 				double yaw = Math.atan2(apex.z() - cue.z(), apex.x() - cue.x());
@@ -46,7 +68,7 @@ public final class BilliardsAiSolver {
 			return ShotInput.standard(0.0, 0.95, 0.0, 0.10);
 		}
 
-		List<BallState> targets = gatherLegalTargets(balls, shooterGroup);
+		List<BallState> targets = (legalTargets != null) ? legalTargets : Collections.<BallState>emptyList();
 		if (targets.isEmpty()) {
 			return ShotInput.standard(0.0, 0.5, 0.0, 0.0);
 		}
@@ -97,7 +119,10 @@ public final class BilliardsAiSolver {
 					continue;
 				}
 
-				double score = cosCut * 2.2 - 0.35 * (dCG + dTP);
+				double valueBonus = (effMode == BilliardsGameMode.SNOOKER)
+						? 0.14 * target.id().snookerPoints()
+						: 0.0;
+				double score = cosCut * 2.2 - 0.32 * (dCG + dTP) + valueBonus;
 				if (score > bestPotScore) {
 					bestPotScore = score;
 					double yaw = Math.atan2(cgDz, cgDx);
@@ -159,11 +184,53 @@ public final class BilliardsAiSolver {
 												   BallGroup shooterGroup,
 												   boolean behindHeadString) {
 		List<BallState> targets = gatherLegalTargets(balls, shooterGroup);
+		return chooseFreeBallPlacementForMode(dims, balls, targets, behindHeadString, false);
+	}
+
+	public static double[] chooseFreeBallPlacementForMode(TableDimensions dims,
+														  List<BallState> balls,
+														  List<BallState> legalTargets,
+														  boolean behindHeadString,
+														  boolean insideSnookerD) {
+		List<BallState> targets = legalTargets != null ? legalTargets : Collections.<BallState>emptyList();
 		double r = dims.ballRadius();
 		double bestScore = Double.NEGATIVE_INFINITY;
-		double bestX = dims.headStringX();
+		double bestX = insideSnookerD ? (dims.headStringX() - dims.snookerDRadius() * 0.50) : dims.headStringX();
 		double bestZ = 0.0;
 		boolean found = false;
+
+		if (insideSnookerD) {
+			double dR = Math.max(r * 2.0, dims.snookerDRadius() - r * 1.15);
+			for (int ir = 1; ir <= 4; ir++) {
+				double rad = dR * (ir / 4.0);
+				for (int ia = -4; ia <= 4; ia++) {
+					double ang = Math.PI + (ia * Math.PI * 0.42 / 4.0);
+					double cx = dims.headStringX() + Math.cos(ang) * rad;
+					double cz = Math.sin(ang) * rad;
+					if (!SnookerRuleEngine.isValidSnookerDPlacement(dims, balls, cx, cz)) {
+						continue;
+					}
+					double score = 0.0;
+					for (int t = 0; t < targets.size(); t++) {
+						BallState target = targets.get(t);
+						if (isSegmentClear(balls, cx, cz, target.x(), target.z(), 2.0 * r * 0.96,
+								BallId.CUE_BALL, target.id())) {
+							score = Math.max(score, 10.0 - Math.hypot(target.x() - cx, target.z() - cz));
+						}
+					}
+					if (!found || score > bestScore) {
+						bestScore = score;
+						bestX = cx;
+						bestZ = cz;
+						found = true;
+					}
+				}
+			}
+			if (found) {
+				return new double[]{bestX, bestZ};
+			}
+			return new double[]{dims.headStringX() - dims.snookerDRadius() * 0.45, 0.0};
+		}
 
 		if (!behindHeadString && !targets.isEmpty()) {
 			List<PocketZone> pockets = dims.pockets();
@@ -302,6 +369,22 @@ public final class BilliardsAiSolver {
 			}
 		}
 		return null;
+	}
+
+	private static BallState findWingRed(List<BallState> balls) {
+		BallState wing = null;
+		double maxAbsZ = -1.0;
+		for (int i = 0; i < balls.size(); i++) {
+			BallState b = balls.get(i);
+			if (!b.isPocketed() && b.id().isSnookerRed()) {
+				double az = Math.abs(b.z());
+				if (az > maxAbsZ) {
+					maxAbsZ = az;
+					wing = b;
+				}
+			}
+		}
+		return wing;
 	}
 
 	private static BallState findBreakTarget(List<BallState> balls, BallState cue) {

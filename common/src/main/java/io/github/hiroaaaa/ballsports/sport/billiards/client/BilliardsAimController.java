@@ -5,11 +5,14 @@ import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableCoords;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.SnookerTablePartBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.AimState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
@@ -183,11 +186,13 @@ public final class BilliardsAimController {
 			return true;
 		}
 
-		BilliardsTableBlockEntity table = resolveTargetTable(client, 4.8);
+		BilliardsTableBlockEntity table = resolveTargetTable(client, 6.2);
 		if (table == null) {
 			return false;
 		}
 		BlockPos tablePos = table.getPos();
+		BilliardsMatchEngine match = table.getMatchEngine();
+		TableDimensions dims = table.getDimensions();
 
 		if (table.isRackingInProgress()) {
 			client.inGameHud.setOverlayMessage(
@@ -199,31 +204,45 @@ public final class BilliardsAimController {
 					Text.translatable("message.ballsports.billiards.balls_moving").formatted(Formatting.YELLOW), true);
 			return true;
 		}
-		if (table.getRuleEngine().phase() == MatchPhase.FINISHED) {
+		if (match.phase() == MatchPhase.FINISHED) {
 			client.inGameHud.setOverlayMessage(
 					Text.translatable("message.ballsports.billiards.empty_hand_hint").formatted(Formatting.GOLD), true);
 			return true;
 		}
-		if (table.getRuleEngine().phase() == MatchPhase.BALL_IN_HAND) {
-			double lx = -table.getDimensions().halfLength() * 0.5;
+		if (match.phase() == MatchPhase.BALL_IN_HAND) {
+			double lx = match.isFreeBallInD()
+					? (dims.headStringX() - dims.snookerDRadius() * 0.50)
+					: (-dims.halfLength() * 0.5);
 			double lz = 0.0;
 			if (client.crosshairTarget instanceof BlockHitResult && client.crosshairTarget.getType() == HitResult.Type.BLOCK) {
 				Vec3d hitPos = client.crosshairTarget.getPos();
 				double[] local = BilliardsTableCoords.worldToLocal(tablePos, table.getFacing(), hitPos.x, hitPos.z);
 				lx = local[0];
 				lz = local[1];
+				if (match.isFreeBallInD()) {
+					double dxD = Math.min(0.0, lx - dims.headStringX());
+					double dzD = lz;
+					double distD = Math.hypot(dxD, dzD);
+					double maxR = Math.max(0.02, dims.snookerDRadius() - 0.002);
+					if (distD > maxR && distD > 1.0e-6) {
+						dxD *= maxR / distD;
+						dzD *= maxR / distD;
+					}
+					lx = dims.headStringX() + dxD;
+					lz = dzD;
+				}
 			}
 			BilliardsNetwork.sendPlaceCueBall(tablePos, lx, lz);
 			client.player.playSound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON, 0.45F, 1.3F);
 			return true;
 		}
 
-		BallState cue = table.getRuleEngine().findBall(BallId.CUE_BALL);
+		BallState cue = match.findBall(BallId.CUE_BALL);
 		if (cue == null || cue.isPocketed()) {
 			return false;
 		}
 		boolean rest = BilliardsCueItem.isUsingRestCue(client.player);
-		Vec3d cueWorld = BilliardsTableCoords.localToWorld(tablePos, table.getFacing(), cue.x(), cue.z());
+		Vec3d cueWorld = BilliardsTableCoords.localToWorld(tablePos, table.getFacing(), cue.x(), cue.z(), dims);
 		double horizMeters = Math.hypot(client.player.getX() - cueWorld.x, client.player.getZ() - cueWorld.z)
 				/ BilliardsTableCoords.RENDER_SCALE;
 		if (horizMeters > BilliardsStanceLogic.maxCueReachMeters(rest)) {
@@ -308,7 +327,7 @@ public final class BilliardsAimController {
 			if (table == null || table.isShotInProgress() || table.isRackingInProgress()) {
 				return true;
 			}
-			BallState cue = table.getRuleEngine().findBall(BallId.CUE_BALL);
+			BallState cue = table.getMatchEngine().findBall(BallId.CUE_BALL);
 			if (cue == null || cue.isPocketed()) {
 				return true;
 			}
@@ -426,11 +445,14 @@ public final class BilliardsAimController {
 			}
 			Vec3d center = Vec3d.ofCenter(activeTablePos);
 			double dist = client.player.getPos().distanceTo(center);
-			if (dist > BilliardsStanceLogic.STANCE_EXIT_MAX_DIST_BLOCKS) {
+			double exitMaxDist = table.getDimensions().isSnooker()
+					? 7.4
+					: BilliardsStanceLogic.STANCE_EXIT_MAX_DIST_BLOCKS;
+			if (dist > exitMaxDist) {
 				exitStance(client, true);
 				return;
 			}
-			BallState cue = table.getRuleEngine().findBall(BallId.CUE_BALL);
+			BallState cue = table.getMatchEngine().findBall(BallId.CUE_BALL);
 			if (cue != null && !cue.isPocketed()) {
 				camCueX = cue.x();
 				camCueZ = cue.z();
@@ -637,6 +659,12 @@ public final class BilliardsAimController {
 				}
 			} else if (st.getBlock() instanceof BilliardsTablePartBlock) {
 				BlockPos center = BilliardsTablePartBlock.centerPosOf(hitPos, st);
+				BlockEntity be = client.world.getBlockEntity(center);
+				if (be instanceof BilliardsTableBlockEntity) {
+					return (BilliardsTableBlockEntity) be;
+				}
+			} else if (st.getBlock() instanceof SnookerTablePartBlock) {
+				BlockPos center = SnookerTablePartBlock.centerPosOf(hitPos, st);
 				BlockEntity be = client.world.getBlockEntity(center);
 				if (be instanceof BilliardsTableBlockEntity) {
 					return (BilliardsTableBlockEntity) be;

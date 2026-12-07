@@ -22,12 +22,21 @@ public final class BilliardsTableCoords {
 	}
 
 	public static Vec3d localToWorld(BlockPos center, Direction facing, double lx, double lz) {
+		return localToWorld(center, facing, lx, lz, TableDimensions.STANDARD_CHINESE_EIGHT_BALL);
+	}
+
+	public static Vec3d localToWorld(BlockPos center,
+									 Direction facing,
+									 double lx,
+									 double lz,
+									 TableDimensions dims) {
 		double fx = facing.getOffsetX();
 		double fz = facing.getOffsetZ();
 		double rx = -facing.getOffsetZ();
 		double rz = facing.getOffsetX();
+		double ballR = dims != null ? (dims.ballRadius() * RENDER_SCALE) : BALL_R;
 		double wx = center.getX() + 0.5 + (lx * fx + lz * rx) * RENDER_SCALE;
-		double wy = center.getY() + FELT_Y + BALL_R;
+		double wy = center.getY() + FELT_Y + ballR;
 		double wz = center.getZ() + 0.5 + (lx * fz + lz * rz) * RENDER_SCALE;
 		return new Vec3d(wx, wy, wz);
 	}

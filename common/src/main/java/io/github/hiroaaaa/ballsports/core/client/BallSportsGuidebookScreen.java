@@ -782,9 +782,10 @@ public class BallSportsGuidebookScreen extends Screen {
 				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
 				new ItemStack(Items.DARK_OAK_PLANKS), ItemStack.EMPTY, ItemStack.EMPTY,
 				new ItemStack(ModItems.BILLIARDS_CUE));
-		drawTrackableItem(context, new ItemStack(ModItems.BILLIARDS_REST_CUE), lx + 2, ly + 3, mx, my);
-		drawTrackableItem(context, new ItemStack(ModItems.BILLIARDS_HALL_BUILDER), lx + 20, ly + 3, mx, my);
-		drawWrappedScaled(context, lx + 39, ly + 3, w - 40,
+		drawTrackableItem(context, new ItemStack(ModBlocks.SNOOKER_TABLE_ITEM), lx + 2, ly + 3, mx, my);
+		drawTrackableItem(context, new ItemStack(ModItems.BILLIARDS_REST_CUE), lx + 20, ly + 3, mx, my);
+		drawTrackableItem(context, new ItemStack(ModItems.BILLIARDS_HALL_BUILDER), lx + 38, ly + 3, mx, my);
+		drawWrappedScaled(context, lx + 57, ly + 3, w - 58,
 				Text.translatable("guide.ballsports.ch_billiards.items_note"), 0.72F, COL_INK);
 
 		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.ch_billiards.right.title", COL_HEADING_RED,

@@ -28,6 +28,24 @@ public final class TableDimensions {
 			))
 	);
 
+	public static final TableDimensions STANDARD_SNOOKER = new TableDimensions(
+			1.7845,
+			0.889,
+			0.02625,
+			-1.0475,
+			0.89225,
+			0.064,
+			0.058,
+			Collections.unmodifiableList(Arrays.asList(
+					new PocketZone(0, "CORNER_TOP_LEFT", -1.798, -0.903, 0.068, 0.104, true),
+					new PocketZone(1, "CORNER_TOP_RIGHT", 1.798, -0.903, 0.068, 0.104, true),
+					new PocketZone(2, "CORNER_BOTTOM_LEFT", -1.798, 0.903, 0.068, 0.104, true),
+					new PocketZone(3, "CORNER_BOTTOM_RIGHT", 1.798, 0.903, 0.068, 0.104, true),
+					new PocketZone(4, "SIDE_TOP", 0.0, -0.914, 0.070, 0.104, false),
+					new PocketZone(5, "SIDE_BOTTOM", 0.0, 0.914, 0.070, 0.104, false)
+			))
+	);
+
 	private final double halfLength;
 	private final double halfWidth;
 	private final double ballRadius;
@@ -85,6 +103,64 @@ public final class TableDimensions {
 
 	public List<PocketZone> pockets() {
 		return this.pockets;
+	}
+
+	public static TableDimensions snooker() {
+		return STANDARD_SNOOKER;
+	}
+
+	public boolean isSnooker() {
+		return this.halfLength > 1.5;
+	}
+
+	public double footprintHalfLenBlocks() {
+		return isSnooker() ? 3.50 : 2.50;
+	}
+
+	public double footprintHalfWidBlocks() {
+		return isSnooker() ? 2.50 : 1.50;
+	}
+
+	public double snookerDRadius() {
+		return isSnooker() ? 0.292 : 0.0;
+	}
+
+	public double snookerRedApexX() {
+		return this.footSpotX + 2.0 * this.ballRadius + 0.008;
+	}
+
+	public double[] snookerSpot(BallId id) {
+		if (id == null) {
+			return new double[]{0.0, 0.0};
+		}
+		double dR = snookerDRadius();
+		switch (id) {
+			case SNOOKER_YELLOW:
+				return new double[]{this.headStringX, dR};
+			case SNOOKER_GREEN:
+				return new double[]{this.headStringX, -dR};
+			case SNOOKER_BROWN:
+				return new double[]{this.headStringX, 0.0};
+			case SNOOKER_BLUE:
+				return new double[]{0.0, 0.0};
+			case SNOOKER_PINK:
+				return new double[]{this.footSpotX, 0.0};
+			case SNOOKER_BLACK:
+				return new double[]{1.4605, 0.0};
+			default:
+				return new double[]{this.footSpotX, 0.0};
+		}
+	}
+
+	public boolean isInsideSnookerD(double x, double z) {
+		double dR = snookerDRadius();
+		if (dR <= 0.0) {
+			return false;
+		}
+		if (x > this.headStringX + 1.0e-6) {
+			return false;
+		}
+		return Math.hypot(x - this.headStringX, z) <= dR + 1.0e-6;
 	}
 
 	/**

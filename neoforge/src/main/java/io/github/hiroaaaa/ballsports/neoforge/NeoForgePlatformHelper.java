@@ -524,6 +524,7 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 		io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat.registerCommon(new NeoForgeMaidBridge());
 		registerCommonSetup(() -> {
 			io.github.hiroaaaa.ballsports.compat.maid.mahjong.MaidMahjongCompat.initDeferred();
+			io.github.hiroaaaa.ballsports.compat.maid.billiards.MaidBilliardsCompat.initDeferred();
 			io.github.hiroaaaa.ballsports.compat.maid.MaidGuiGuardCompat.initDeferred();
 		});
 	}

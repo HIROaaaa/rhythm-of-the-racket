@@ -1,10 +1,15 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
+import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.math.BlockPos;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -39,10 +44,39 @@ public final class BilliardsClientNetworking {
 
 		BallSportsServices.client().registerS2C(BilliardsNetwork.S2C_OPEN_SETTINGS_CHANNEL, buf -> {
 			BlockPos tablePos = buf.readBlockPos();
+			boolean snookerTable = buf.readBoolean();
+			BilliardsGameMode gameMode = BilliardsGameMode.byId(buf.readVarInt());
+			BilliardsMatchFormat matchFormat = BilliardsMatchFormat.byId(buf.readVarInt());
 			int maidDiff = buf.readVarInt();
+			UUID[] boundUuids = new UUID[4];
+			String[] boundNames = new String[4];
+			for (int i = 0; i < 4; i++) {
+				boundNames[i] = "";
+				if (buf.readBoolean()) {
+					boundUuids[i] = buf.readUuid();
+					boundNames[i] = buf.readString(64);
+				}
+			}
+			int nearbyCount = buf.readVarInt();
+			List<BilliardsMaidBridge.NearbyMaidInfo> nearby = new ArrayList<BilliardsMaidBridge.NearbyMaidInfo>(Math.max(0, nearbyCount));
+			for (int i = 0; i < nearbyCount; i++) {
+				UUID u = buf.readUuid();
+				String name = buf.readString(64);
+				boolean holdingCue = buf.readBoolean();
+				nearby.add(new BilliardsMaidBridge.NearbyMaidInfo(u, name, holdingCue));
+			}
+			BilliardsSettingsScreen.TableSnapshot snapshot = new BilliardsSettingsScreen.TableSnapshot(
+					tablePos, snookerTable, gameMode, matchFormat, maidDiff, boundUuids, boundNames, nearby);
 			MinecraftClient.getInstance().execute(() -> {
 				MinecraftClient client = MinecraftClient.getInstance();
-				client.setScreen(new BilliardsSettingsScreen(client.currentScreen, tablePos, maidDiff));
+				if (client.currentScreen instanceof BilliardsSettingsScreen) {
+					BilliardsSettingsScreen screen = (BilliardsSettingsScreen) client.currentScreen;
+					if (screen.matchesTable(tablePos)) {
+						screen.applySnapshot(snapshot);
+						return;
+					}
+				}
+				client.setScreen(new BilliardsSettingsScreen(client.currentScreen, snapshot));
 			});
 		});
 	}

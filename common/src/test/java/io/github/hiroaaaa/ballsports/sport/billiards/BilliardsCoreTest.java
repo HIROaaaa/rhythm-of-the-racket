@@ -8,16 +8,25 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.physics.BilliardsPhysics;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchEngine;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.DoublesTurnTracker;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.BallGroup;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.FoulType;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.ShotOutcome;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.NineBallRuleEngine;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngine;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngine.SnookerTargetPhase;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -372,5 +381,147 @@ public class BilliardsCoreTest {
 			}
 		}
 		assertTrue(scattered >= 8, "Full power=1.0 break must explosively scatter >= 8 object balls, got " + scattered);
+	}
+
+	@Test
+	void nineBallDiamondRackLowestContactFoulAndGoldenWin() {
+		List<BallState> rack = NineBallRuleEngine.createInitialRack(DIMS);
+		assertEquals(10, rack.size(), "9-Ball rack must contain cue ball + 1..9");
+		BallState nineSpot = null;
+		for (int i = 0; i < rack.size(); i++) {
+			if (rack.get(i).id() == BallId.BALL_9) {
+				nineSpot = rack.get(i);
+			}
+		}
+		assertNotNull(nineSpot);
+		assertEquals(0.0, nineSpot.z(), 1.0e-6, "9-ball must sit in dead center of diamond");
+
+		// Hitting 5-ball first when 1-ball is still on table is WRONG_FIRST_CONTACT foul + respot 9 if potted
+		NineBallRuleEngine engine = new NineBallRuleEngine(DIMS, rack, PlayerSeat.PLAYER_ONE, MatchPhase.IN_PROGRESS);
+		BilliardsPhysics.ShotTrace foulTrace = new BilliardsPhysics.ShotTrace(
+				BallId.BALL_5,
+				Arrays.asList(BallId.BALL_9),
+				true,
+				new LinkedHashSet<BallId>(Arrays.asList(BallId.BALL_5)),
+				1, 1, 0.5, true);
+		ShotOutcome foulOut = engine.evaluateShotTrace(foulTrace, BallId.BALL_1);
+		assertTrue(foulOut.isFoul());
+		assertEquals(FoulType.WRONG_FIRST_CONTACT, foulOut.foulType());
+		assertTrue(foulOut.isBallInHandNext());
+		assertEquals(PlayerSeat.PLAYER_TWO, engine.currentShooter());
+		assertFalse(engine.findBall(BallId.BALL_9).isPocketed(), "9-ball potted on foul must respot");
+
+		// Legal lowest-ball hit (1-ball) with 9-ball potted via combo/Golden-9 wins immediately
+		NineBallRuleEngine winEngine = new NineBallRuleEngine(DIMS);
+		BilliardsPhysics.ShotTrace legalCombo = new BilliardsPhysics.ShotTrace(
+				BallId.BALL_1,
+				Arrays.asList(BallId.BALL_9),
+				true,
+				new LinkedHashSet<BallId>(Arrays.asList(BallId.BALL_1, BallId.BALL_2, BallId.BALL_3, BallId.BALL_4)),
+				5, 4, 1.0, true);
+		ShotOutcome winOut = winEngine.evaluateShotTrace(legalCombo, BallId.BALL_1);
+		assertFalse(winOut.isFoul());
+		assertEquals(MatchPhase.FINISHED, winEngine.phase());
+		assertEquals(PlayerSeat.PLAYER_ONE, winEngine.winner());
+	}
+
+	@Test
+	void snookerSmallerBallsAlternatingScoringColorRespotAndClearance() {
+		TableDimensions snookerDims = TableDimensions.snooker();
+		assertTrue(snookerDims.ballRadius() < DIMS.ballRadius(),
+				"Snooker balls must be physically smaller than pool balls");
+		List<BallState> snookerRack = SnookerRuleEngine.createInitialRack(snookerDims);
+		assertEquals(22, snookerRack.size(), "Snooker initial rack must contain 22 balls");
+
+		SnookerRuleEngine engine = new SnookerRuleEngine(snookerDims);
+		BallState cue = engine.findBall(BallId.CUE_BALL);
+		assertTrue(snookerDims.isInsideSnookerD(cue.x(), cue.z()), "Snooker cue ball must start inside D");
+
+		// 1. Pot Red (+1 pt) -> turn continues onto ANY_COLOR
+		engine.findBall(BallId.BALL_1).markPocketed(1);
+		ShotOutcome redOut = engine.evaluateShotTrace(new BilliardsPhysics.ShotTrace(
+				BallId.BALL_1, Arrays.asList(BallId.BALL_1), false, Collections.<BallId>emptySet(), 1, 0, 0.4, true),
+				SnookerTargetPhase.RED, 0);
+		assertFalse(redOut.isFoul());
+		assertTrue(redOut.turnContinues());
+		assertEquals(1, engine.scoreTeamA());
+		assertEquals(SnookerTargetPhase.ANY_COLOR, engine.targetPhase());
+
+		// 2. Pot Black (+7 pts) while reds remain -> score becomes 8, Black respots automatically
+		engine.findBall(BallId.SNOOKER_BLACK).markPocketed(1);
+		ShotOutcome blackOut = engine.evaluateShotTrace(new BilliardsPhysics.ShotTrace(
+				BallId.SNOOKER_BLACK, Arrays.asList(BallId.SNOOKER_BLACK), false, Collections.<BallId>emptySet(), 1, 0, 0.4, true),
+				SnookerTargetPhase.ANY_COLOR, 0);
+		assertFalse(blackOut.isFoul());
+		assertTrue(blackOut.turnContinues());
+		assertEquals(8, engine.scoreTeamA());
+		assertEquals(SnookerTargetPhase.RED, engine.targetPhase());
+		assertFalse(engine.findBall(BallId.SNOOKER_BLACK).isPocketed(), "Black must respot while reds remain");
+
+		// 3. Foul on pink awards 6 pts to opponent Team B & respots pink
+		engine.findBall(BallId.SNOOKER_PINK).markPocketed(0);
+		ShotOutcome foulOut = engine.evaluateShotTrace(new BilliardsPhysics.ShotTrace(
+				BallId.SNOOKER_PINK, Arrays.asList(BallId.SNOOKER_PINK, BallId.CUE_BALL), false, Collections.<BallId>emptySet(), 1, 0, 0.4, true),
+				SnookerTargetPhase.RED, 0);
+		assertTrue(foulOut.isFoul());
+		assertEquals(6, engine.scoreTeamB());
+		assertEquals(PlayerSeat.PLAYER_TWO, engine.currentShooter());
+		assertFalse(engine.findBall(BallId.SNOOKER_PINK).isPocketed(), "Pink potted on foul must respot");
+		assertEquals(MatchPhase.BALL_IN_HAND, engine.phase());
+
+		// 4. Snooker AI solver & D placement return valid legal outputs
+		ShotInput aiBreak = BilliardsAiSolver.solveShotForMode(
+				snookerDims, snookerRack, new SnookerRuleEngine(snookerDims).legalTargetBalls(),
+				BilliardsGameMode.SNOOKER, true, 1.0);
+		assertTrue(aiBreak.power() > 0.3 && aiBreak.power() < 0.75);
+		double[] dPos = BilliardsAiSolver.chooseFreeBallPlacementForMode(
+				snookerDims, engine.balls(), engine.legalTargetBalls(), true, true);
+		assertTrue(SnookerRuleEngine.isValidSnookerDPlacement(snookerDims, engine.balls(), dPos[0], dPos[1]));
+	}
+
+	@Test
+	void doublesTurnTrackerRotatesAcrossAllFourSeatsProperly() {
+		BilliardsMatchEngine match = new BilliardsMatchEngine(
+				BilliardsGameMode.NINE_BALL, BilliardsMatchFormat.DOUBLES, DIMS);
+		DoublesTurnTracker tt = match.turnTracker();
+		assertEquals(0, tt.activeSeatIndex(PlayerSeat.PLAYER_ONE));
+
+		// Legal break with miss switches A1(0) -> B1(1)
+		match.evaluateShotTrace(new BilliardsPhysics.ShotTrace(
+				BallId.BALL_1, Collections.<BallId>emptyList(), true,
+				new LinkedHashSet<BallId>(Arrays.asList(BallId.BALL_1, BallId.BALL_2, BallId.BALL_3, BallId.BALL_4)),
+				4, 4, 0.8, true), match.prepareBeforeShot());
+		assertEquals(PlayerSeat.PLAYER_TWO, match.currentTeam());
+		assertEquals(1, match.currentSeatIndex());
+
+		// Team B misses -> switches B1(1) -> A2(2)
+		match.evaluateShotTrace(new BilliardsPhysics.ShotTrace(
+				BallId.BALL_1, Collections.<BallId>emptyList(), true,
+				new LinkedHashSet<BallId>(Arrays.asList(BallId.BALL_1)),
+				1, 1, 0.5, true), match.prepareBeforeShot());
+		assertEquals(PlayerSeat.PLAYER_ONE, match.currentTeam());
+		assertEquals(2, match.currentSeatIndex());
+
+		// A2 pots 1-ball -> A2 keeps shooting (stays seat 2)
+		BilliardsMatchEngine.PreShotSnapshot potSnap = match.prepareBeforeShot();
+		match.findBall(BallId.BALL_1).markPocketed(1);
+		match.evaluateShotTrace(new BilliardsPhysics.ShotTrace(
+				BallId.BALL_1, Arrays.asList(BallId.BALL_1), false,
+				Collections.<BallId>emptySet(), 1, 0, 0.4, true), potSnap);
+		assertEquals(2, match.currentSeatIndex());
+
+		// A2 misses -> switches A2(2) -> B2(3)
+		match.evaluateShotTrace(new BilliardsPhysics.ShotTrace(
+				BallId.BALL_2, Collections.<BallId>emptyList(), true,
+				new LinkedHashSet<BallId>(Arrays.asList(BallId.BALL_2)),
+				1, 1, 0.5, true), match.prepareBeforeShot());
+		assertEquals(3, match.currentSeatIndex());
+
+		// B2 misses -> wraps cleanly back to A1(0)
+		match.evaluateShotTrace(new BilliardsPhysics.ShotTrace(
+				BallId.BALL_2, Collections.<BallId>emptyList(), true,
+				new LinkedHashSet<BallId>(Arrays.asList(BallId.BALL_2)),
+				1, 1, 0.5, true), match.prepareBeforeShot());
+		assertEquals(0, match.currentSeatIndex());
 	}
 }
