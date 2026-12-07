@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
 import io.github.hiroaaaa.ballsports.core.client.BallSportsModelPose;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
@@ -43,8 +44,19 @@ public class PlayerEntityModelMixin {
 		BallSportsModelPose.noteMixinHit();
 
 		BallSportsModelPose.PoseState st = BallSportsModelPose.stateFor(player.getUuid());
-		BallSportsModelPose.updateAndStep(st, player, MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false));
 		PlayerEntityModel<?> model = (PlayerEntityModel<?>) (Object) this;
+		float tickDelta = MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
+		if (BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)) {
+			BallSportsModelPose.clearModelBendsIfNeeded(st,
+					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg);
+			model.rightSleeve.copyTransform(model.rightArm);
+			model.leftSleeve.copyTransform(model.leftArm);
+			model.jacket.copyTransform(model.body);
+			model.rightPants.copyTransform(model.rightLeg);
+			model.leftPants.copyTransform(model.leftLeg);
+			return;
+		}
+		BallSportsModelPose.updateAndStep(st, player, tickDelta);
 		if (st.isRest()) {
 			if (BallSportsModelPose.clearModelBendsIfNeeded(st,
 					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg)) {

@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
 import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
+import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.mahjong.client.MahjongGlobalSettingsScreen;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -56,6 +57,11 @@ public class BallSportsSettingsScreen extends Screen {
 	private ButtonWidget disableMaidGuiToggleBtn;
 
 	private final List<SportRowButton> sportRows = new ArrayList<SportRowButton>();
+	private static volatile java.util.function.Function<Screen, Screen> billiardsSettingsOpener;
+
+	public static void setBilliardsSettingsOpener(java.util.function.Function<Screen, Screen> opener) {
+		billiardsSettingsOpener = opener;
+	}
 
 	private static final class SportRowButton {
 		final String entryButtonKey;
@@ -138,6 +144,22 @@ public class BallSportsSettingsScreen extends Screen {
 						? new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM)
 						: ItemStack.EMPTY,
 				mahjongOpenBtn));
+
+		ButtonWidget billiardsOpenBtn = this.addDrawableChild(ButtonWidget.builder(
+						Text.translatable("gui.ballsports.settings.open_sport_menu"), b -> {
+							if (this.client != null && billiardsSettingsOpener != null) {
+								this.client.setScreen(billiardsSettingsOpener.apply(this));
+							}
+						})
+				.dimensions(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
+		this.sportRows.add(new SportRowButton(
+				"gui.ballsports.settings.sport_entry.billiards",
+				"gui.ballsports.settings.sport_summary.billiards",
+				0xFF22C55E,
+				() -> ModItems.BILLIARDS_CUE != null
+						? new ItemStack(ModItems.BILLIARDS_CUE)
+						: ItemStack.EMPTY,
+				billiardsOpenBtn));
 
 		this.staminaHudToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
 			BallSportsClientSettings.toggleShowStaminaHud();

@@ -169,11 +169,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 			return ActionResult.SUCCESS;
 		}
 		if (held.getItem() instanceof BilliardsCueItem) {
-			serverPlayer.sendMessage(
-					Text.translatable("message.ballsports.billiards.cue_ready",
-							table.activeBallCount()).formatted(Formatting.AQUA),
-					true);
-			return ActionResult.SUCCESS;
+			return ActionResult.PASS;
 		}
 		serverPlayer.sendMessage(
 				Text.translatable("message.ballsports.billiards.empty_hand_hint").formatted(Formatting.GRAY), true);

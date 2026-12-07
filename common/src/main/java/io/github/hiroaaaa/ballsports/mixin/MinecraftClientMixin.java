@@ -1,6 +1,8 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClient;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -43,6 +45,11 @@ public class MinecraftClientMixin {
 			return;
 		}
 		ItemStack stack = client.player.getMainHandStack();
+		if (BilliardsAimController.tryConsumeLeftClick(client)) {
+			cir.setReturnValue(false);
+			cir.cancel();
+			return;
+		}
 		boolean holdingPingPong = stack.getItem() instanceof io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 		boolean holdingBadminton = stack.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 		if (!holdingPingPong && !holdingBadminton) {
@@ -68,7 +75,16 @@ public class MinecraftClientMixin {
 	@Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onMahjongItemUse(CallbackInfo ci) {
 		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.tryConsumeRightClick(client)) {
+		if (BilliardsAimController.tryConsumeRightClick(client)
+				|| io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.tryConsumeRightClick(client)) {
+			ci.cancel();
+		}
+	}
+
+	@Inject(method = "openGameMenu", at = @At("HEAD"), cancellable = true)
+	private void ballsports$onOpenGameMenu(boolean pauseOnly, CallbackInfo ci) {
+		MinecraftClient client = (MinecraftClient) (Object) this;
+		if (BilliardsAimController.tryConsumeEscape(client)) {
 			ci.cancel();
 		}
 	}
@@ -83,7 +99,8 @@ public class MinecraftClientMixin {
 			return;
 		}
 		if (!io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isHoldingAnyPaddle(client.player)
-				&& !io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem.isHoldingAnyRacket(client.player)) {
+				&& !io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem.isHoldingAnyRacket(client.player)
+				&& !BilliardsCueItem.isHoldingCue(client.player)) {
 			return;
 		}
 		// 清掉可能残留的挖掘进度（cancelBlockBreaking 只在真在挖时发包，不会每 tick 刷包）

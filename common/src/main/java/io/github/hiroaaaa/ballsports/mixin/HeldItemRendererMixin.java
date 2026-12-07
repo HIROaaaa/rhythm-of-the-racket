@@ -8,6 +8,9 @@ import io.github.hiroaaaa.ballsports.core.client.BallSportsModelPose;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -52,7 +55,9 @@ public class HeldItemRendererMixin {
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
 		this.ballsports$isPaddleInFirstPerson = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
-				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
+				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
+				|| (item.getItem() instanceof BilliardsCueItem
+				&& (BilliardsAimController.isInStance() || BilliardsAimController.isStrokeAnimating()));
 		this.ballsports$firstPersonTickDelta = tickDelta;
 	}
 
@@ -90,6 +95,13 @@ public class HeldItemRendererMixin {
 		boolean isPingPong = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item);
 		boolean isBadminton = item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
 				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
+		boolean isCue = item.getItem() instanceof BilliardsCueItem;
+		if (isCue) {
+			matrices.push();
+			this.ballsports$pushedInRenderItem = true;
+			BilliardsClientAnimator.applyCueItemTransform(entity, item, mode, leftHanded, matrices);
+			return;
+		}
 		MinecraftClient mc = MinecraftClient.getInstance();
 		AbstractClientPlayerEntity localPlayer = mc.player;
 		boolean servePressedOffhand = localPlayer == entity && BallSportsClientState.isBadmintonServePressed();

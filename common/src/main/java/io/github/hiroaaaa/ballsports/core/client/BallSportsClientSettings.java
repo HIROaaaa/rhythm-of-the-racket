@@ -18,7 +18,6 @@ import java.nio.file.Path;
 public final class BallSportsClientSettings {
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-	private static final Path CONFIG_PATH = BallSportsServices.PLATFORM.configDir().resolve("ballsports-client.json");
 
 	public static final class Data {
 		public boolean serveMode = true;
@@ -33,6 +32,7 @@ public final class BallSportsClientSettings {
 		public boolean pingPongHitParticlesEnabled = false;
 		public boolean mahjongParticleEffectsEnabled = true;
 		public boolean mahjongVoiceEnabled = true;
+		public boolean billiardsAimGuideEnabled = false;
 	}
 
 	private static Data data = new Data();
@@ -40,9 +40,19 @@ public final class BallSportsClientSettings {
 	private BallSportsClientSettings() {
 	}
 
+	private static Path configPath() {
+		return BallSportsServices.PLATFORM != null
+				? BallSportsServices.PLATFORM.configDir().resolve("ballsports-client.json")
+				: null;
+	}
+
 	public static void load() {
-		if (Files.exists(CONFIG_PATH)) {
-			try (BufferedReader reader = Files.newBufferedReader(CONFIG_PATH, StandardCharsets.UTF_8)) {
+		Path path = configPath();
+		if (path == null) {
+			return;
+		}
+		if (Files.exists(path)) {
+			try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
 				Data loaded = GSON.fromJson(reader, Data.class);
 				if (loaded != null) {
 					data = loaded;
@@ -56,9 +66,13 @@ public final class BallSportsClientSettings {
 	}
 
 	public static void save() {
+		Path path = configPath();
+		if (path == null) {
+			return;
+		}
 		try {
-			Files.createDirectories(CONFIG_PATH.getParent());
-			try (BufferedWriter writer = Files.newBufferedWriter(CONFIG_PATH, StandardCharsets.UTF_8)) {
+			Files.createDirectories(path.getParent());
+			try (BufferedWriter writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
 				GSON.toJson(data, writer);
 			}
 		} catch (Exception e) {
@@ -194,5 +208,19 @@ public final class BallSportsClientSettings {
 		data.badmintonSpeedLevel = (getBadmintonSpeedLevel() + 1) % 11;
 		save();
 		syncToServerIfConnected();
+	}
+
+	public static boolean isBilliardsAimGuideEnabled() {
+		return data.billiardsAimGuideEnabled;
+	}
+
+	public static void toggleBilliardsAimGuideEnabled() {
+		data.billiardsAimGuideEnabled = !data.billiardsAimGuideEnabled;
+		save();
+	}
+
+	public static void setBilliardsAimGuideEnabled(boolean enabled) {
+		data.billiardsAimGuideEnabled = enabled;
+		save();
 	}
 }

@@ -1,9 +1,11 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
 import net.minecraft.client.render.LightmapTextureManager;
@@ -119,6 +121,11 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		TableDimensions dims = entity.getDimensions();
 		renderTableBody(matrices, vc, light, dims);
 		renderBalls(matrices, vc, light, entity.getBalls(), tracker, frameDt);
+		renderActiveCues(matrices, vc, light, entity);
+		if (BallSportsClientSettings.isBilliardsAimGuideEnabled()
+				&& BilliardsAimController.isInStanceAt(entity.getPos())) {
+			renderAimGuide(matrices, vc, light, dims, entity.getBalls(), BilliardsAimController.getLocalYaw());
+		}
 
 		matrices.pop();
 	}
@@ -401,6 +408,132 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 				-1.0F, 0.0F, 0.0F, (r * 220) / 255, (g * 220) / 255, (b * 220) / 255);
 		emitSurfaceQuad(vc, entry, mat, light, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1,
 				1.0F, 0.0F, 0.0F, (r * 220) / 255, (g * 220) / 255, (b * 220) / 255);
+	}
+
+	private static void renderActiveCues(MatrixStack matrices,
+										 VertexConsumer vc,
+										 int light,
+										 BilliardsTableBlockEntity entity) {
+		List<BilliardsClientAnimator.TableCueVisual> visuals =
+				BilliardsClientAnimator.getActiveTableVisuals(entity.getPos());
+		if (visuals.isEmpty()) {
+			return;
+		}
+		BallState cue = entity.getRuleEngine().findBall(BallId.CUE_BALL);
+		if (cue == null || cue.isPocketed()) {
+			return;
+		}
+		float cx = (float) (cue.x() * RENDER_SCALE);
+		float cz = (float) (cue.z() * RENDER_SCALE);
+		for (int i = 0; i < visuals.size(); i++) {
+			BilliardsClientAnimator.TableCueVisual v = visuals.get(i);
+			matrices.push();
+			matrices.translate(cx, FELT_Y + BALL_R, cz);
+			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) -Math.toDegrees(v.localYaw)));
+
+			float tipX = -(BALL_R + 0.06F) + (float) (v.strokeOffset * 0.45);
+			matrices.push();
+			matrices.translate(tipX, 0.008F, 0.0F);
+			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-6.5F));
+			// Tip (leather blue), ferrule (ivory), maple shaft, and dark walnut butt
+			drawBox(matrices, vc, light, -0.015F, -0.012F, 0.0F, 0.030F, 0.024F, 0.024F, 48, 128, 210);
+			drawBox(matrices, vc, light, -0.048F, -0.013F, 0.0F, 0.036F, 0.026F, 0.026F, 240, 236, 224);
+			drawBox(matrices, vc, light, -0.516F, -0.015F, 0.0F, 0.900F, 0.030F, 0.030F, 224, 186, 128);
+			drawBox(matrices, vc, light, -1.216F, -0.019F, 0.0F, 0.500F, 0.038F, 0.038F, 72, 34, 20);
+			matrices.pop();
+
+			if (v.usingRestCue) {
+				// Golden brass cross-head mechanical bridge resting on the felt
+				float restX = -0.38F;
+				drawBox(matrices, vc, light, restX, -BALL_R + 0.002F, 0.0F, 0.036F, 0.075F, 0.14F, 204, 166, 72);
+				drawBox(matrices, vc, light, restX - 0.45F, 0.032F, 0.08F, 0.90F, 0.022F, 0.022F, 148, 92, 48);
+			}
+			matrices.pop();
+		}
+	}
+
+	private static void renderAimGuide(MatrixStack matrices,
+									   VertexConsumer vc,
+									   int light,
+									   TableDimensions dims,
+									   List<BallState> balls,
+									   double localYaw) {
+		BilliardsStanceLogic.AimGuidePreview guide = BilliardsStanceLogic.computeAimGuide(dims, balls, localYaw);
+		if (guide == null) {
+			return;
+		}
+		float lineY = FELT_Y + 0.005F;
+		float sx = (float) (guide.startX() * RENDER_SCALE);
+		float sz = (float) (guide.startZ() * RENDER_SCALE);
+		float gx = (float) (guide.ghostX() * RENDER_SCALE);
+		float gz = (float) (guide.ghostZ() * RENDER_SCALE);
+
+		drawFeltLine(matrices, vc, light, sx, sz, gx, gz, lineY, 0.010F, 245, 248, 255);
+		drawGhostRing(matrices, vc, light, gx, gz, lineY + 0.001F, BALL_R, 120, 230, 255);
+
+		if (guide.hitBall()) {
+			float tx = (float) (guide.targetCenterX() * RENDER_SCALE);
+			float tz = (float) (guide.targetCenterZ() * RENDER_SCALE);
+			float ox = (float) (guide.objDirX() * 0.62);
+			float oz = (float) (guide.objDirZ() * 0.62);
+			drawFeltLine(matrices, vc, light, tx, tz, tx + ox, tz + oz, lineY, 0.011F, 255, 212, 72);
+			double sepLen = Math.hypot(guide.cueSepDirX(), guide.cueSepDirZ());
+			if (sepLen > 1.0e-3) {
+				float cx2 = (float) (guide.cueSepDirX() * 0.42);
+				float cz2 = (float) (guide.cueSepDirZ() * 0.42);
+				drawFeltLine(matrices, vc, light, gx, gz, gx + cx2, gz + cz2, lineY, 0.009F, 72, 226, 200);
+			}
+		} else {
+			float rx = (float) (guide.reflectDirX() * 0.52);
+			float rz = (float) (guide.reflectDirZ() * 0.52);
+			drawFeltLine(matrices, vc, light, gx, gz, gx + rx, gz + rz, lineY, 0.009F, 72, 226, 200);
+		}
+	}
+
+	private static void drawGhostRing(MatrixStack matrices,
+									  VertexConsumer vc,
+									  int light,
+									  float cx,
+									  float cz,
+									  float y,
+									  float radius,
+									  int r,
+									  int g,
+									  int b) {
+		final int segs = 12;
+		for (int i = 0; i < segs; i++) {
+			double a0 = 2.0 * Math.PI * i / segs;
+			double a1 = 2.0 * Math.PI * (i + 1) / segs;
+			drawFeltLine(matrices, vc, light,
+					cx + (float) Math.cos(a0) * radius, cz + (float) Math.sin(a0) * radius,
+					cx + (float) Math.cos(a1) * radius, cz + (float) Math.sin(a1) * radius,
+					y, 0.006F, r, g, b);
+		}
+	}
+
+	private static void drawFeltLine(MatrixStack matrices,
+									 VertexConsumer vc,
+									 int light,
+									 float x0, float z0,
+									 float x1, float z1,
+									 float y, float halfW,
+									 int r, int g, int b) {
+		float dx = x1 - x0;
+		float dz = z1 - z0;
+		float len = (float) Math.sqrt(dx * dx + dz * dz);
+		if (len < 1.0e-4F) {
+			return;
+		}
+		float px = (-dz / len) * halfW;
+		float pz = (dx / len) * halfW;
+		MatrixStack.Entry entry = matrices.peek();
+		Matrix4f mat = entry.getPositionMatrix();
+		emitSurfaceQuad(vc, entry, mat, light,
+				x0 - px, y, z0 - pz,
+				x0 + px, y, z0 + pz,
+				x1 + px, y, z1 + pz,
+				x1 - px, y, z1 - pz,
+				0.0F, 1.0F, 0.0F, r, g, b);
 	}
 
 	private static void emitSurfaceQuad(VertexConsumer vc,

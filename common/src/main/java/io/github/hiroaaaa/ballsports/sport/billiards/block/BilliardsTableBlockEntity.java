@@ -14,6 +14,8 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEng
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtList;
@@ -21,8 +23,12 @@ import net.minecraft.network.listener.ClientPlayPacketListener;
 import net.minecraft.network.packet.Packet;
 import net.minecraft.network.packet.s2c.play.BlockEntityUpdateS2CPacket;
 import net.minecraft.registry.RegistryWrapper;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.world.World;
@@ -31,6 +37,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Server-authoritative BlockEntity holding a Chinese 8-Ball rule engine and driving
@@ -53,6 +60,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 	private int traceBallCols;
 	private int traceRailCols;
 	private int soundCooldownTicks;
+	private UUID maidSeatUuid;
 
 	private final BilliardsPhysics.TraceRecorder activeRecorder = new BilliardsPhysics.TraceRecorder() {
 		@Override
@@ -125,9 +133,10 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 					be.traceRailCols,
 					be.shotElapsedSeconds,
 					settled);
-			be.ruleEngine.evaluateShotTrace(trace, be.shotWasOnEightBefore);
+			EightBallRuleEngine.ShotOutcome outcome = be.ruleEngine.evaluateShotTrace(trace, be.shotWasOnEightBefore);
 			be.shotInProgress = false;
 			be.clearTrace();
+			be.notifyShotOutcome(world, pos, outcome);
 		}
 		be.markDirtyAndSync();
 	}
@@ -136,8 +145,112 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		this.ruleEngine = new EightBallRuleEngine(this.dims);
 		this.shotInProgress = false;
 		this.shotWasOnEightBefore = false;
+		this.maidSeatUuid = null;
 		clearTrace();
 		markDirtyAndSync();
+	}
+
+	public boolean submitShot(ShotInput input, Entity shooter) {
+		if (!submitShot(input)) {
+			return false;
+		}
+		if (this.world != null && !this.world.isClient) {
+			float vol = 0.50F + 0.50F * (float) input.effectivePower();
+			this.world.playSound(null, this.pos, SoundEvents.BLOCK_WOOD_HIT, SoundCategory.BLOCKS, vol, 1.25F);
+			if (shooter != null && !(shooter instanceof PlayerEntity)) {
+				this.maidSeatUuid = shooter.getUuid();
+			}
+		}
+		return true;
+	}
+
+	public boolean canMaidAct(UUID maidUuid) {
+		if (this.shotInProgress || this.ruleEngine.phase() == MatchPhase.FINISHED) {
+			return false;
+		}
+		if (this.ruleEngine.currentShooter() != PlayerSeat.PLAYER_TWO) {
+			return false;
+		}
+		return this.maidSeatUuid == null || this.maidSeatUuid.equals(maidUuid);
+	}
+
+	public void claimMaidSeat(UUID maidUuid) {
+		if (maidUuid != null && this.maidSeatUuid == null) {
+			this.maidSeatUuid = maidUuid;
+		}
+	}
+
+	public void releaseMaidSeat(UUID maidUuid) {
+		if (maidUuid != null && maidUuid.equals(this.maidSeatUuid)) {
+			this.maidSeatUuid = null;
+		}
+	}
+
+	private void notifyShotOutcome(World world, BlockPos pos, EightBallRuleEngine.ShotOutcome outcome) {
+		if (!(world instanceof ServerWorld) || outcome == null) {
+			return;
+		}
+		ServerWorld sw = (ServerWorld) world;
+		Text notice;
+		if (outcome.winner() != null) {
+			Text seatLabel = seatText(outcome.winner());
+			notice = Text.translatable("message.ballsports.billiards.win", seatLabel).formatted(Formatting.GOLD, Formatting.BOLD);
+		} else if (outcome.isFoul()) {
+			String foulKey = foulTranslationKey(outcome.foulType());
+			notice = Text.translatable(foulKey, seatText(outcome.nextShooter())).formatted(Formatting.RED);
+		} else if (outcome.groupsAssignedNow()) {
+			notice = Text.translatable("message.ballsports.billiards.groups_assigned",
+					groupText(this.ruleEngine.groupOf(PlayerSeat.PLAYER_ONE)),
+					groupText(this.ruleEngine.groupOf(PlayerSeat.PLAYER_TWO))).formatted(Formatting.AQUA);
+		} else if (outcome.turnContinues()) {
+			notice = Text.translatable("message.ballsports.billiards.turn_continue",
+					seatText(outcome.nextShooter())).formatted(Formatting.GREEN);
+		} else {
+			notice = Text.translatable("message.ballsports.billiards.turn_switch",
+					seatText(outcome.nextShooter())).formatted(Formatting.YELLOW);
+		}
+		for (ServerPlayerEntity p : sw.getPlayers()) {
+			if (p.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 100.0) {
+				p.sendMessage(notice, true);
+			}
+		}
+	}
+
+	private static Text seatText(PlayerSeat seat) {
+		return Text.translatable(seat == PlayerSeat.PLAYER_TWO
+				? "message.ballsports.billiards.seat.p2"
+				: "message.ballsports.billiards.seat.p1");
+	}
+
+	private static Text groupText(BallGroup group) {
+		if (group == BallGroup.SOLIDS) {
+			return Text.translatable("hud.ballsports.billiards.group.solids");
+		}
+		if (group == BallGroup.STRIPES) {
+			return Text.translatable("hud.ballsports.billiards.group.stripes");
+		}
+		return Text.translatable("hud.ballsports.billiards.group.open");
+	}
+
+	private static String foulTranslationKey(EightBallRuleEngine.FoulType foul) {
+		if (foul == null) {
+			return "message.ballsports.billiards.foul.scratch";
+		}
+		switch (foul) {
+			case NO_BALL_HIT:
+				return "message.ballsports.billiards.foul.no_hit";
+			case WRONG_FIRST_CONTACT:
+				return "message.ballsports.billiards.foul.wrong_first";
+			case NO_RAIL_OR_POCKET:
+				return "message.ballsports.billiards.foul.no_rail";
+			case ILLEGAL_BREAK:
+				return "message.ballsports.billiards.foul.illegal_break";
+			case EARLY_EIGHT_BALL:
+				return "message.ballsports.billiards.foul.early_eight";
+			case SCRATCH_CUE_BALL:
+			default:
+				return "message.ballsports.billiards.foul.scratch";
+		}
 	}
 
 	public boolean submitShot(ShotInput input) {

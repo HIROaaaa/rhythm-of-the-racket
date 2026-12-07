@@ -104,6 +104,9 @@ public final class BallSportsClient {
 		clientHelper.registerBlockCutout(() -> ModBlocks.BADMINTON_NET);
 
 		ModNetworking.registerClient();
+		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientNetworking.register();
+		BallSportsSettingsScreen.setBilliardsSettingsOpener(
+				io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsSettingsScreen::new);
 		BallSportsHud.register();
 		BallSportsClientSettings.load();
 		io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.load();
@@ -148,6 +151,8 @@ public final class BallSportsClient {
 			io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
 			io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.reset();
 			io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.reset();
+			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
+			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
 			attackKeyWasDown = false;
 			useKeyWasDown = false;
 			swingCooldown = 0;
@@ -257,6 +262,7 @@ public final class BallSportsClient {
 		PaddlePoseCache.tick();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
+		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.onClientTick(client);
 
 		if (client.player == null) {
 			attackKeyWasDown = false;

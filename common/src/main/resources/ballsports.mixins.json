@@ -11,7 +11,8 @@
 		"HeldItemRendererInvoker",
 		"PlayerEntityModelMixin",
 		"ModelPartAccessor",
-		"ModelPartBendCompatMixin"
+		"ModelPartBendCompatMixin",
+		"KeyboardInputMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

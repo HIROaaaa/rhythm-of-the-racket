@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.item;
 
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.tooltip.TooltipType;
@@ -15,6 +16,23 @@ public class BilliardsCueItem extends Item {
 
 	public BilliardsCueItem(Settings settings) {
 		super(settings);
+	}
+
+	public static boolean isCueStack(ItemStack stack) {
+		return stack != null && !stack.isEmpty() && stack.getItem() instanceof BilliardsCueItem;
+	}
+
+	public static boolean isRestCueStack(ItemStack stack) {
+		return stack != null && !stack.isEmpty() && stack.getItem() instanceof BilliardsRestCueItem;
+	}
+
+	public static boolean isHoldingCue(LivingEntity entity) {
+		return entity != null && isCueStack(entity.getMainHandStack());
+	}
+
+	public static boolean isUsingRestCue(LivingEntity entity) {
+		return entity != null
+				&& (isRestCueStack(entity.getMainHandStack()) || isRestCueStack(entity.getOffHandStack()));
 	}
 
 	public boolean isRestCue() {
