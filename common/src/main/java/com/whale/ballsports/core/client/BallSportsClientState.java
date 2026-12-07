@@ -14,22 +14,20 @@ import java.util.Map;
 /**
  * 客户端本地的「球拍状态」：拍面俯仰 / 侧偏 / 手型 / 蓄力 / 跟球视角。
  *
- * 与二期的最大差别：
- * 1. 【不再归零】以前手里没拿球拍就把角度慢慢衰减到 0，用户实测「切物品再切回来拍形就没了」。
- *    现在角度<b>按快捷栏槽位分别保存</b>，切走再切回来原样恢复（需求 2）。
- * 2. 【有手型】正手 / 反手（需求 4），默认正手，切换时拍形回到该手型的准备姿势（需求 4.2）。
- * 3. 【有力度】左键按住时长决定击球力度（需求 1），这里只管攒力度，判定在服务端。
- * 4. 【跟球视角】开关状态（需求 6），相机实现在 CameraMixin。
+ * 设计要点：
+ * 1. 【按槽位保存】拍面角度按快捷栏槽位分别保存，切走再切回来原样恢复，不会归零丢失。
+ * 2. 【正反手型】支持正手 / 反手（默认正手），切换时拍形回到该手型的准备姿势。
+ * 3. 【蓄力时长】左键或右键按住时长决定击球力度，客户端只负责累积，判定在服务端执行。
+ * 4. 【跟球视角】开关状态，相机实现在 CameraMixin。
  *
- * 这些值属于输入状态，服务端不需要每 tick 知道；但拍面角度与手型要<b>发给服务端转发给别人</b>，
- * 否则第三人称和其他玩家看到的永远是固定角度的拍子（这正是用户报的「别的视角看不出变动」）。
+ * 这些值属于输入状态，服务端不需要每 tick 知道；但拍面角度与手型需要发给服务端转发给其他玩家，
+ * 否则第三人称和其他玩家看到的拍子角度不会同步变化。
  */
 public final class BallSportsClientState {
 
 	/**
-	 * 滚轮每一格改变多少角度比例。
-	 * 取 0.25：滚 4 格到满值。之前是 0.1（要滚 10 格），
-	 * 用户实测说「旋转没有任何体现」，有一大半原因就是这个步长太小、根本摸不到满自旋。
+	 * 滚轮每一格改变的角度比例。
+	 * 取 0.25（滚 4 格到满值），保证玩家通过滚轮即可快速调满侧旋与俯仰角度。
 	 */
 	public static final double SCROLL_STEP = 0.25;
 	/** 挥拍动画持续多少 tick（仅用于 HUD 提示与动画相位） */
@@ -53,7 +51,7 @@ public final class BallSportsClientState {
 	private static float swingStartWindup;
 	private static int chargeTicks;
 
-	/** 每个快捷栏槽位各存一份拍形，切物品不丢（需求 2） */
+	/** 每个快捷栏槽位各存一份拍形，切换物品不丢失 */
 	private static final Map<Integer, Pose> POSES = new HashMap<>();
 	/** 拍形/手型有变化时置位，BallSportsClient 负责发包（状态类不碰网络） */
 	private static boolean poseDirty;
@@ -341,7 +339,7 @@ public final class BallSportsClientState {
 		ItemStack main = client.player.getMainHandStack();
 		boolean holdingPaddle = com.whale.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(main);
 
-		// 换槽位：先把旧槽位的拍形存好，再读新槽位的（需求 2 的核心）
+		// 换槽位：先把旧槽位的拍形存好，再读新槽位的
 		updateSlot(client.player.getInventory().selectedSlot);
 
 		if (holdingPaddle) {
@@ -384,22 +382,11 @@ public final class BallSportsClientState {
 					sideTilt = pose.side;
 				}
 			} else {
-				// 【bug 修复：切回来之后改不了拍形（需求 26）】
-				// 滚轮刚改过的这一 tick 就得把值写回槽位存档。原来只在「手里不是球拍」的分支里保存，
-				// 于是「滚完立刻切槽位」的最后一格会丢：切槽那一 tick 走的是 else 分支，
-				// 而本 tick 开头的 updateSlot() 已经用**旧存档**覆盖了 tilt/sideTilt，
-				// 保存下去的自然是旧值 —— 再切回球拍槽位读到的还是旧值，看起来就像拍形改不动了。
-				// savePose 幂等，重复写没有副作用。
+				// 滚轮刚改过的这一 tick 立即把值写回槽位存档（savePose 幂等），
+				// 避免在「调整后立即切换槽位」的同一 tick 内被旧存档覆盖。
 				savePose(client.player.getInventory().selectedSlot);
 			}
-			// 蓄力：左键（拍击/弧圈）或右键（搓/削）按住时每 tick 累加，到满值封顶。
-			//
-			// 【2026-09-22 修 bug：右键蓄力「没做」的真因】原来这里**只判断了左键**：
-			//     if (client.options.attackKey.isPressed()) { chargeTicks++; }
-			// 于是按住右键搓/削时 chargeTicks 一直是 0，BallSportsClient.handleSwing 松手时
-			// 拿到的 power 恒定 ≈0，击球永远是"最轻的一档"，服务端与客户端动画也都收到 0 ——
-			// 玩家感受就是"右键蓄力功能没做"（其实右键的击球状态机、发包、服务端处理都在）。
-			//
+			// 蓄力：左键（攻球/弧圈）或右键（搓/削）按住时每 tick 累加，到满值封顶。
 			// 右键的条件与 handleSwing 里的判定保持一致：副手没举球（举球时右键归抛球）、
 			// 且没有潜行（潜行右键是回收球）。
 			boolean holdingBallOffhand = client.player.getOffHandStack().isOf(ModItems.PINGPONG_BALL)
@@ -410,7 +397,7 @@ public final class BallSportsClientState {
 				chargeTicks = Math.min(chargeTicks + 1, CHARGE_FULL_TICKS);
 			}
 		} else {
-			// 手里不是球拍：把当前角度写回原槽位存档，绝不归零（需求 2）
+			// 手里不是球拍：把当前角度写回原槽位存档，不归零
 			savePose(client.player.getInventory().selectedSlot);
 			chargeTicks = 0;
 		}

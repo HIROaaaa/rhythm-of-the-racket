@@ -34,9 +34,8 @@ import java.util.List;
  * - V 键：切换跟球视角
  * - 潜行 + 右键：回收场上的乒乓球，方便重新开始
  *
- * 【注意】球拍<b>只负责击球</b>，右键不会生成或打出乒乓球。
- * 球由「乒乓球」物品单独上抛（见 {@link PingPongBallItem}），玩家自己调拍形去击球 ——
- * 这是用户明确要求的交互，不要在这里加「便利」的自动发球。
+ * 【注意】球拍<b>只负责击球</b>，普通右键不会自动生成或发射乒乓球；
+ * 发球由 {@link PingPongBallItem} 垂直上抛后再行击打，保留手动发球手感。
  */
 public class PingPongPaddleItem extends Item {
 
@@ -139,21 +138,15 @@ public class PingPongPaddleItem extends Item {
 
 	/**
 	 * 球拍的击球点（拍面中心）。
-	 *
-	 * 【为什么不再是「眼睛前方 1.1 格」】
-	 * 用户要求 4/6：击球点要分正反手、并且<b>不跟随视角</b>，而是由「球台朝向 + 玩家站在哪一边」决定 ——
-	 * 两个人站在球台两端时，击球点必须各在一侧，否则会挤在同一片空气里挥拍。
-	 * 具体几何在 {@link TableGeometry}。
+	 * 击球点区分正反手且不随视角旋转，而是由球台朝向与玩家站位侧共同决定，
+	 * 具体几何计算在 {@link TableGeometry}。
 	 */
 	public static Vec3d paddlePoint(PlayerEntity player, PlayerHand hand) {
 		return paddlePoint(player, hand, 0.0);
 	}
 
 	/**
-	 * 带引拍进度的版本（需求 12）。
-	 *
-	 * 引拍越深，击球点越靠后、越靠下，还绕肘画弧 —— 命中判定与动作必须用同一个点，
-	 * 否则会出现"看着够到了却没打到"。
+	 * 带引拍进度的版本：引拍越深，击球点越靠后、越靠下并绕肘画弧，确保命中判定与动作模型对齐。
 	 *
 	 * @param windUp 引拍进度 0~1（= 蓄力比例）
 	 */

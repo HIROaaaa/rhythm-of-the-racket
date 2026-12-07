@@ -1564,13 +1564,9 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	/**
 	 * 女仆必杀出球的**速度上限**（格/tick）。
 	 *
-	 * <p>【为什么困难档要单独降】用户要求「困难模式女仆的必杀模式球速降低一些」。
-	 * 必杀求解器的候选速度档是 {@code {1.52, 1.40, 1.28, ...}}，在这个上限之内从上往下试，
-	 * 所以上限就是实际球速的天花板：原来困难档为 1.30，现降到 75% 即 0.975，
-	 * 与「疯狂 1.55 / 逆天 1.85」形成更明显的节奏区分。</p>
-	 *
-	 * <p>注意这个值同时作为求解器的速度地板传入（见 {@code hitBySmash} 的 minSmashSpeed），
-	 * 否则求解器内部会把它抬回玩家必杀的地板 1.55，改了毫无反应。</p>
+	 * <p>必杀求解器的候选速度档从上限往下尝试，因此必须将速度上限同时作为求解器的 {@code minSmashSpeed}
+	 * 地板参数传入，否则求解器内部会回落到玩家必杀默认值 1.55。困难档压低至 0.975（75%），
+	 * 与「疯狂 1.55 / 逆天 1.85」形成明显的节奏梯度。</p>
 	 */
 	private static double smashSpeedCap(MaidPingPongDifficulty diff) {
 		return PingPongMaidProfile.of(diff).smashSpeedCap;

@@ -2,16 +2,14 @@
 /**
  * 推送前门禁：扫「即将提交的内容」里有没有不该进仓库的东西。
  *
- * 【为什么需要】用户明确要求：推到 GitHub 之前先检查有没有会影响本机安全的文件，
- * 并且「如果之前也提交过这种文件，就把这些文件都删掉」。第一遍人工排查的结论是仓库干净，
- * 但这个检查必须是**每次提交都自动跑**的，否则下次手滑就漏了。
+ * 【为什么需要】防止将密钥、凭据或本机绝对路径意外提交到仓库，每次提交时自动执行校验。
  *
  * 检查对象：`git diff --cached --name-only`（已 staged 的文件）+ 这些文件的真实内容。
  * 命中任意一条 → 退出码 1（阻止提交），并打印原因与处置建议。
  *
  * 两类检查：
  *   A. 文件名：凭据/密钥/本地环境文件（.env、*.jks、*.pem、*.key、*.pfx、local.properties…）
- *   B. 文件内容：私钥块、GitHub/npm/OpenAI/DeepSeek 常见 token 形态、绝对路径泄漏（C:\Users\<用户名>）
+ *   B. 文件内容：私钥块、GitHub/npm/OpenAI/DeepSeek 常见 token 形态、Windows/Linux 用户目录绝对路径泄漏
  *
  * 例外面：已知的「本来就该有的」命中点写在 ALLOWLIST 里（例如发布脚本里出现 "token" 这个词），
  * 只对**当前仓库实际存在**的这几处放行，避免误杀。
@@ -62,9 +60,7 @@ const BAD_CONTENT_PATTERNS = [
 /** 文件级例外：这些文件里允许出现某些"看起来像密钥"的词（只是文档说明/变量名） */
 const CONTENT_ALLOW = {
   'tools/pre_push_check.js': ['token', 'password', 'secret', 'private key'],
-  'tools/publish_release.ps1': ['token', 'password', 'Authorization'],
   'README.md': ['token', 'password'],
-  'docs/plan/v1.3-plan.md': ['token', 'absolute'],
 };
 
 /** 文本文件判定：这些扩展名才做内容扫描（避免扫贴图/二进制浪费时间） */

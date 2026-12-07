@@ -489,15 +489,10 @@ public final class BallSportsModelPose {
 	}
 
 	/**
-	 * 把当前平滑姿态**直接写进玩家模型**（在 {@code setAngles} 末尾执行）。
+	 * 把当前平滑姿态直接写进玩家模型（在 {@code setAngles} 末尾执行）。
 	 *
-	 * <h2>为什么回到「直接改 ModelPart」这条路（2026-11-28 回归）</h2>
-	 * 11/26 的一次重构把玩家动作改成「注册 playerAnimator 的 {@code IAnimation} 层、
-	 * 由它调 {@code get3DTransform} 来做」——结果用户实测「玩家的平滑弯曲动作渲染没了」。
-	 * 1.9.16（committed）里同一套动作是**我们自己**在 mixin 里加旋转 + 直接调
-	 * {@code IBendHelper.initBend/bend} 做关节弯曲的，那是被验证过可用的路径。
-	 * 现在保留新版调好的姿态参数（{@link #updateAndStep}），但渲染改回自己动手：
-	 * 少一层外部依赖，出问题也不需要用户重启一轮才知道。
+	 * <p>直接在 mixin 里对 {@code ModelPart} 叠加旋转并调用 {@code IBendHelper.initBend/bend}
+	 * 驱动关节弯曲（姿态参数由 {@link #updateAndStep} 计算），避免再套一层外部动画层导致弯曲渲染失效。</p>
 	 *
 	 * <p>注意：这里只做**加法**，因为原版 {@code setAngles} 每帧都会**重新赋值**
 	 * pitch/yaw/roll；但 pivot（枢轴）不会每帧重置，所以这里绝不改 pivot，

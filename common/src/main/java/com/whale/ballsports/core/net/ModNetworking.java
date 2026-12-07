@@ -418,7 +418,7 @@ public final class ModNetworking {
 		});
 	}
 
-	/** 左键松手：一次挥拍，带上蓄力力度 0~1（需求 1）。 */
+	/** 左键松手：一次挥拍，带上蓄力力度 0~1。 */
 	public static void sendSwing(double power) {
 		sendSwing(power, false);
 	}
@@ -904,30 +904,17 @@ public final class ModNetworking {
 			hand = state.hand;
 		}
 
-		// 哪个键 = 哪一类击球（需求 17/20b）：
+		// 按键映射到击球类型：
 		//   左键：蓄力大 → 拉弧圈；否则 → 攻球
 		//   右键：蓄力 ≥ 57% → 削球；否则 → 搓球
 		boolean rightButton = (handId & 0x80) != 0;
 		float power = clampPose(charge);
 		StrokeType stroke = StrokeType.select(hand == PlayerHand.BACKHAND, rightButton, power);
 
-		// 击球点：**跟着动作里球拍的实际位置**（用户第 4 条反馈：「点位要跟着动画里球拍的位置更改，
-		// 不要固定在一个地方」）。
-		//
-		// 【为什么不再用固定偏移】以前判定点是 TableGeometry.paddlePoint 的一组写死偏移
-		// （前 0.55 / 侧 ±0.38 / 上 0.45），而动画早就把手臂摆到别处了 —— 于是"看到的拍子"
-		// 与"判定的拍子"分家，玩家会觉得"明明够到了却没打到"。
-		// 现在判定点由 util/ArmPose 按「击球类型 + 力度 + 手型」算出手臂姿态后再取球拍中心，
-		// 与客户端摆动画用的是**同一个函数**，两边天然对齐。
-		//
-		// 判定相位取「**击球中段**」而不是"蓄力结束那一刻"。
-		//
-		// 【2026-09-22 用户报「感觉击球点有点问题或者是太小了，根本打不到球」】
-		// 原来传的是 (windup = power*0.35, forward = 0.65 + 0.35*power)：那套参数描述的是
-		// **蓄力刚结束、还没挥出去**的姿态。用 tools/paddle_point_check.js 对照：
-		// 蓄满力时球拍在身前 +0.25 格（正手）/ +0.42（反手），而真正挥出去时在 +0.70/+0.73 ——
-		// 判定点比"玩家看到的拍子"落后约 0.3 格，1.15 格容差下就是"明明碰到却没打到"。
-		// 现在固定用 (0.2, 0.8)：对应球拍已经挥到身前的击球时刻，与客户端动画的中段对齐。
+		// 击球点跟随动作中球拍的实际位置计算：
+		// 由 util/ArmPose 按「击球类型 + 力度 + 手型」算出手臂姿态并取球拍中心，
+		// 与客户端动画使用同一套坐标计算，确保视觉位置与服务端判定点一致。
+		// 判定相位取击球中段 (windup=0.2, forward=0.8)，对齐挥拍至身前的击球瞬间。
 		Vec3d eyePos = player.getEyePos();
 		Vec3d look = player.getRotationVec(1.0F);
 		Vec3d flatLook = new Vec3d(look.x, 0.0, look.z);
@@ -989,7 +976,7 @@ public final class ModNetworking {
 			}
 		}
 
-		// 动作**无条件播放**（需求 20a：碰不到球也要做动作），只有球是否响应不同。
+		// 未命中球时仍无条件播放挥拍动作，仅球实体不触发击球响应。
 		state.badmintonHoldState = 0;
 		state.badmintonHoldCharge = 0.0F;
 		state.lastStroke = stroke;

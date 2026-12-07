@@ -21,13 +21,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 乒乓球物品：右键【按住蓄力】，松手把球垂直上抛 —— 和现实里发球前的抛球一样。
- *
- * 用户要求 5：「拿着乒乓球抛球的时候也是按下右键的时间越长，抛球高度越高，但是也要有一个上限高度」。
- * 做法用的是原版物品使用计时（{@link #getMaxUseTime} + {@link #onStoppedUsing}），
- * 不需要任何额外的库，也不会误判「点一下就抛」。
- *
- * 刻意不沿视线扔：扔出去玩家没时间调拍形，也没法自己「接」。
+ * 乒乓球物品：右键按住蓄力、松手将球垂直上抛发球，抛球高度随按住时长线性增长并设上限。
+ * 使用原版物品使用计时（{@link #getMaxUseTime} + {@link #onStoppedUsing}）实现，不依赖额外库。
  */
 public class PingPongBallItem extends Item {
 
@@ -39,11 +34,8 @@ public class PingPongBallItem extends Item {
 	/**
 	 * 上抛初速度下限 / 上限（格/tick）。
 	 *
-	 * 【单位换算】峰值高度 = v²/(2g)，g=0.030：
-	 * 旧值 0.34 → 1.93 格、0.74 → 9.13 格（用户原话「抛球的默认高度也太高了」，
-	 * 9 格等于抛到树顶上，而球台才 0.76 格高）。
-	 * 现在 0.20 → 0.67 格、0.32 → 1.71 格：球从头顶飞起一两格再落回手边，
-	 * 滞空 13~21 tick（0.65~1.05 秒），够玩家翻腕调拍形。
+	 * 【单位换算】峰值高度 ≈ v²/(2g)，0.20~0.32 对应约 0.67~1.71 格高度、滞空 13~21 tick
+	 * （0.65~1.05 秒），方便玩家在发球时调整拍形击球。
 	 */
 	public static final double MIN_TOSS_SPEED = 0.20;
 	public static final double MAX_TOSS_SPEED = 0.32;
@@ -59,11 +51,7 @@ public class PingPongBallItem extends Item {
 	}
 
 	/**
-	 * 举球时的动作（需求 15/16：「发球时拿着乒乓球抛球的动作也要做出来」）。
-	 *
-	 * 用原版 {@code UseAction.BOW}：手臂会做出"举到身前再放开"的姿势 ——
-	 * 这正是抛球该有的样子，而且**不用写任何 mixin**（原版动画系统直接支持）。
-	 * 松手时 {@link #onStoppedUsing} 把球抛出去，动作与球离手在同一刻结束。
+	 * 举球蓄力动作：使用原版 {@code UseAction.BOW} 呈现举球准备姿态，松手时触发 {@link #onStoppedUsing} 抛出。
 	 */
 	@Override
 	public net.minecraft.util.UseAction getUseAction(ItemStack stack) {
@@ -131,11 +119,7 @@ public class PingPongBallItem extends Item {
 					0.45F + 0.25F * (float) chargeRatio(usedTicks),
 					1.35F - 0.35F * (float) chargeRatio(usedTicks));
 
-			// 【五期 M7.6：需求 24「使用不消耗」被用户撤销】
-			// 原话：「副手发球后球要消失，乒乓球不要不消耗了，但是等球完全不动了之后要自动回到玩家身上」。
-			// 所以恢复消耗 —— 一颗球用一次，但那颗球**会自己飞回物品栏**
-			// （见 PingPongBallEntity 的飞回逻辑：静止 1 秒后出发，到达即还回球）。
-			// 4 tick 冷却保留：否则狂点右键仍然会每 tick 生成一颗球。
+			// 抛出时消耗物品（比赛球/非创造模式），回合结束后球实体会自动飞回物品栏；保留 4 tick 冷却防连发。
 			if (isMatchBall || !player.getAbilities().creativeMode) {
 				stack.decrement(1);
 			}
@@ -143,7 +127,7 @@ public class PingPongBallItem extends Item {
 		}
 	}
 
-	/** 按住时长 → 上抛初速度。线性映射，两头都夹紧（需求 5 的「上限高度」）。 */
+	/** 按住时长 → 上抛初速度（线性映射并在上下限间夹紧）。 */
 	public static double tossSpeedFor(int usedTicks) {
 		return MathHelper.lerp(chargeRatio(usedTicks), MIN_TOSS_SPEED, MAX_TOSS_SPEED);
 	}

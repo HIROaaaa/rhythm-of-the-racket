@@ -11,22 +11,14 @@ import java.util.Map;
 /**
  * 打开 {@link ModelPart} 的私有结构，供 {@code client/ForearmPart} 做几何切割用。
  *
- * <h2>三轮踩坑记录（每一轮都只在真实游戏里才暴露）</h2>
+ * <h2>实现约束</h2>
  * <ol>
- *   <li><b>类名字符串反射 → ClassNotFoundException</b>：开发环境是 Yarn 名
- *       （`net.minecraft.client.model.ModelPart$Cuboid`），而生产 jar 里是 intermediary 名
- *       （`class_630$class_628`）。改用**类引用**（`ModelPart.Cuboid.class`）与 Accessor 解决。</li>
- *   <li><b>直接写 final 字段 → IllegalAccessError</b>：`cuboids` 是 final，
- *       Mixin 生成的普通 setter 会被 JVM 拒绝（"Update to non-static final field …
- *       attempted from a different method than the initializer &lt;init&gt;"）。</li>
- *   <li><b>改列表内容 → UnsupportedOperationException</b>：原版这个列表是
- *       `Collections.unmodifiableList(...)`，`clear()` / `add()` 都不允许。</li>
+ *   <li><b>禁止类名字符串反射</b>：生产环境采用 intermediary 命名，必须使用类引用
+ *       （{@code ModelPart.Cuboid.class}）与 Mixin Accessor 保证重映射正确。</li>
+ *   <li><b>final 字段写入</b>：{@code cuboids} 为 final 字段，需使用 {@code @Mutable} 生成可写 setter。</li>
+ *   <li><b>不可变列表替换</b>：{@code cuboids} 原值为 {@code Collections.unmodifiableList(...)}，
+ *       必须整体替换为新的可变 {@code ArrayList}，不可直接调用 {@code clear()}/{@code add()}。</li>
  * </ol>
- *
- * <h2>最终解法</h2>
- * 给 setter 加 **`@Mutable`**：Mixin 会生成一个"去掉 final 限制"的字段写入，
- * 这样就能整体替换 cuboids 列表（新列表用 `new ArrayList<>` 建，完全可写）。
- * 这也是 Mixin 处理 final 字段的标准做法。
  */
 @Mixin(ModelPart.class)
 public interface ModelPartAccessor {
