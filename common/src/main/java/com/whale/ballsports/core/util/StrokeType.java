@@ -4,7 +4,7 @@ import com.whale.ballsports.sport.pingpong.physics.PingPongContact;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * 击球类型（需求 9~22）。
+ * 击球类型枚举。
  *
  * <h2>局部坐标系约定</h2>
  * 这里所有方向都在「球台局部坐标」里写死：<b>+x = 从击球者飞向对面</b>，+y = 上，+z = 击球者右手侧。
@@ -17,7 +17,7 @@ import net.minecraft.util.math.Vec3d;
  *       负 = 法线朝下 = 拍面**前倾**（压球、上旋）。</li>
  *   <li><b>swingX / swingY</b>：挥拍方向单位矢量的前向与竖直分量。
  *       <b>swingX 必须为正</b>（+x 是"飞向对面"）—— 挥拍方向与出球方向同侧；
- *       写成负数会让拍子朝来球方向挥，接触模型算出来的球会**倒着往回飞**（脚本实测过这个 bug）。
+ *       写成负数会让拍子朝来球方向挥，接触模型算出来的球会倒着往回飞。
  *       swingY 为正 = 向上刷（弧圈），为负 = 向下劈（搓/削）。</li>
  *   <li><b>swingSpeed</b>：满力度时的挥拍速度（格/tick）。它**不是**出球速度 ——
  *       出球速度由 {@link PingPongContact} 的接触模型算出来，这才是"符合物理"的地方。</li>
@@ -36,12 +36,12 @@ public enum StrokeType {
 	/** 反手拉弧圈：反手引拍幅度小、高速斜向上抽拉。 */
 	LOOP_BACKHAND("loop_bh", 17, 0.89, 0.45, 0.34, PingPongContact.PaddleSurface.BRUSH),
 
-	/** 正手搓球（需求 17/18）：拍面后仰 33°、手臂放低向前推。慢、低、带下旋。 */
+	/** 正手搓球：拍面后仰 33°、手臂放低向前推。慢、低、带下旋。 */
 	PUSH_FOREHAND("push_fh", 33, 1.00, -0.18, 0.24, PingPongContact.PaddleSurface.BRUSH),
 	/** 反手搓球：肘收拢，推得更平。 */
 	PUSH_BACKHAND("push_bh", 32, 1.00, -0.12, 0.23, PingPongContact.PaddleSurface.BRUSH),
 
-	/** 正手削球（需求 21）：后仰 42°、从上往下斜劈。强烈下旋。 */
+	/** 正手削球：后仰 42°、从上往下斜劈。强烈下旋。 */
 	CHOP_FOREHAND("chop_fh", 42, 0.87, -0.49, 0.62, PingPongContact.PaddleSurface.BRUSH),
 	/** 反手削球：后仰 41°、斜劈带强下旋并稳健过网。 */
 	CHOP_BACKHAND("chop_bh", 41, 0.88, -0.47, 0.59, PingPongContact.PaddleSurface.BRUSH),
@@ -269,7 +269,7 @@ public enum StrokeType {
 	}
 
 	// ------------------------------------------------------------------
-	// 选择规则（需求 17 / 20b）
+	// 选择规则
 	// ------------------------------------------------------------------
 
 	/** 右键蓄力超过这个比例就改成削球（真实发力比例：轻推是搓、大力才是削） */

@@ -3,12 +3,15 @@ build/
 run/
 out/
 *.log
-!docs/verification/*.log
+docs/verification/
+docs/plan/
+docs/收工清单.md
+HANDOFF.md
 .idea/
 .vscode/
 *.iml
 
-# 凭据 / 密钥：绝不允许进仓库（tools/pre_push_check.ps1 也会拦）
+# 凭据 / 密钥：绝不允许进仓库（tools/pre_push_check.js 也会拦截）
 .env
 .env.*
 *.jks
@@ -18,13 +21,13 @@ out/
 *.pfx
 *.p12
 
-# 打包产物与本地临时件
+# 打包产物与本地临时文件
 *.tgz
 *.vsix
 local.properties
 
-# ���������� jar��playerAnimator �ȣ�������ֿ⣺����ʱ���ص� build/libs-external/
+# 第三方依赖 jar（playerAnimator 等）不打进仓库：构建时下载到 build/libs-external/
 libs/
 
-# ���߽ű�����ʱ��־
+# 工具脚本的临时日志
 tools/.*.log

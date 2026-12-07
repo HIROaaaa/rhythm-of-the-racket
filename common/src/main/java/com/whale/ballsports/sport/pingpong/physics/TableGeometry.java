@@ -29,9 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 球台几何：找台、算「该站哪边、往哪打」。
  *
- * 【为什么需要它】用户要求 6：跟球视角下击球点不能跟着视线跑，而应该由
- * 「球台的朝向 + 玩家站在球台哪一边」决定 —— 两个人站在台子两端，击球点必须各在一侧，
- * 否则两人会挤在同一侧的同一片空气里挥拍。
+ * 击球点由「球台朝向 + 玩家站位侧」决定而非随玩家视线转动，确保球台两端的击球点各自落在对应半区。
  *
  * 这里只做纯几何计算，不碰实体、不发包，方便服务端权威使用，也方便单测。
  */
@@ -44,7 +42,7 @@ public final class TableGeometry {
 	/** 击球点左右偏移（格）：正手在外侧、反手在内侧 */
 	private static final double SIDE_OUT = 0.38;
 
-	// ---- 引拍圆弧（需求 12）----
+	// ---- 引拍圆弧 ----
 	/** 正手引拍圆弧半径（格）：以肘关节为圆心 */
 	private static final double FOREHAND_ARC_RADIUS = 0.45;
 	/** 正手引拍时肘部整体后移量（格） */
@@ -568,7 +566,7 @@ public final class TableGeometry {
 	}
 
 	/**
-	 * 计算击球点（拍面中心）的世界坐标，可带**引拍进度**（需求 12）。
+	 * 计算击球点（拍面中心）的世界坐标，可带引拍进度。
 	 *
 	 * <h3>为什么击球点会随引拍变化</h3>
 	 * 现实里引拍不是"把手往后一收"这么简单：正手引拍时，前臂以**肘关节**为圆心向后下方画圆，
@@ -588,7 +586,7 @@ public final class TableGeometry {
 	}
 
 	/**
-	 * 完整版：带引拍圆弧（需求 12）与台内伸手（需求 19）。
+	 * 完整版：带引拍圆弧与台内伸手。
 	 *
 	 * @param inTable 是否处于台内（由 {@link #inTable(World, Vec3d)} 判定后传入）
 	 */
@@ -622,7 +620,7 @@ public final class TableGeometry {
 			sideOut -= BACKHAND_ARC_RADIUS * Math.sin(angle) * 0.15 * sideSign;
 		}
 
-		// 【需求 19】台内：眼到台缘很近时，手臂要往台内多伸一点。
+		// 台内前伸：眼到台缘距离较近时，手臂向台内方向多伸出一段距离。
 		double reach = inTable ? IN_TABLE_REACH : 0.0;
 
 		return eyePos
@@ -700,7 +698,7 @@ public final class TableGeometry {
 	}
 
 	/**
-	 * 是否处于「台内」位置（需求 19）：玩家离最近台缘的水平距离小于 {@link #IN_TABLE_DISTANCE}。
+	 * 是否处于「台内」位置：玩家离最近台缘的水平距离小于 {@link #IN_TABLE_DISTANCE}。
 	 *
 	 * 台内搓球时身体要往台内前倾、手臂也要向球伸出去 —— 渲染层按这个标志改姿态，
 	 * 命中判定也据此把击球点往前送一点。

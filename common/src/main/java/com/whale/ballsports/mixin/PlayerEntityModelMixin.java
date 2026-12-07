@@ -14,15 +14,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * 把乒乓球动作写进**玩家模型骨骼**（自己与别人、第一/第三人称的玩家模型都走这里）。
  *
- * <h2>2026-11-28 回归修复：动作又由我们自己来加</h2>
- * 11/26 曾把玩家动作改成「注册 playerAnimator 的 {@code IAnimation} 层、由它调
- * {@code get3DTransform} 驱动」——用户实测「玩家的平滑弯曲动作渲染没了」。
- * 现在改回 1.9.16 里验证过的那条路，每帧在这里：
+ * <h2>驱动方式</h2>
+ * 直接在模型 {@code setAngles} 末尾叠加平滑姿态，每帧执行以下步骤：
  * <ol>
  *   <li>推进一次平滑状态（{@link BallSportsModelPose#updateAndStep}）；</li>
- *   <li>把旋转**加法**到模型骨骼，并直接调 {@code IBendHelper.initBend/bend}
+ *   <li>把旋转叠加到模型骨骼，并直接调 {@code IBendHelper.initBend/bend}
  *       做肘部 / 腰胯 / 膝盖的顶点弯曲（{@link BallSportsModelPose#applyToModel}）；</li>
- *   <li>再把内层骨骼的变换复制到外层皮肤（袖子 / 外套 / 裤腿），否则第二层皮肤不跟着动。</li>
+ *   <li>把内层骨骼的变换复制到外层皮肤（袖子 / 外套 / 裤腿），保持第二层皮肤同步。</li>
  * </ol>
  *
  * <h2>为什么注入在 setAngles 的末尾</h2>

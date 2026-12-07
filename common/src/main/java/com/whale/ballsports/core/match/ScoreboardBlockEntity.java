@@ -140,11 +140,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private String statusNotice = "";
 	private UUID lastScoredBallUuid;
 	/**
-	 * 最近一次判分的来龙去脉（写进 NBT，所以客户端 `/ballsports diag` 也能看到）。
+	 * 最近一次判分的来龙去脉（写入 NBT，供客户端 `/ballsports diag` 排查）。
 	 *
-	 * <p>【为什么要有它】用户报「球落地/出台后分数根本不涨」时，判分链路有三道会**静默请求返回**的闸门
-	 * （找不到裁判记分牌 / 发球人不是参赛者 / 比赛不在进行中）。没有这行字就只能猜；
-	 * 有了它，一次实测就能看出是被哪一道挡掉的。</p>
+	 * <p>由于判分链路存在多道校验闸门（裁判记分牌查找 / 发球人合法性 / 比赛进行中状态），
+	 * 记录最近一次判分或丢弃原因可用于定位被哪一步拦截。</p>
 	 */
 	private String lastJudgeText = "";
 	/** 记分赛允许使用的自动模式功能开关由 {@link #ruleSettings} 统一承载 */
@@ -2147,8 +2146,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	/** 由球裁判触发：本回合无异议分出胜负（可记录是否必杀得分并触发战报/成就/特效）。 */
 	public void awardPointBySideSign(UUID ballUuid, int winnerTableSideSign, String reasonKey, boolean fromSmash) {
 		if (this.phase != PHASE_PLAYING || !(this.world instanceof ServerWorld) || winnerTableSideSign == 0) {
-			// 【静默丢弃是排查地狱】这两个条件里任何一个不满足，这一分就凭空消失了。
-			// 记一行痕迹（日志 + NBT），下次实测直接看是哪一条挡的。
+			// 记录判分拦截原因（日志 + NBT），便于排查丢分条件。
 			noteJudge("丢弃 " + reasonKey + " → phase=" + this.phase + " playing=" + PHASE_PLAYING
 					+ " 胜方侧=" + winnerTableSideSign);
 			return;

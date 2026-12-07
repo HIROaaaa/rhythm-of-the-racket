@@ -13,26 +13,20 @@ import java.util.WeakHashMap;
 /**
  * 真·肘关节：把上臂方块**几何切成两段**，下半段当小臂挂到肘部旋转。
  *
- * <h2>做法参照 Mo' Bends（照成熟实现写的）</h2>
- * 前面几轮本鲸娘一直用 playerAnimator 的顶点变形（bendy-lib 的 bend）做弯曲，用户把
- * {@code /ballsports bend} 从 40° 试到 150° 之后回答：**「全都没区别」**。
- * 于是去读 Mo' Bends 的源码（[MoBends-Reforged](https://github.com/astryxion/MoBends-Reforged)），
- * 核心在 {@code BoxMutator.sliceFromBottom()} —— **不是变形，是把方块切开**：
+ * <h2>做法参照 Mo' Bends</h2>
+ * 当顶点变形弯曲效果不够明显时，可参照 Mo' Bends 的 {@code BoxMutator.sliceFromBottom()} 思路把方块切开：
  *
  * <pre>
  * 1. 记下原方块尺寸与 UV；
  * 2. 在切点切一刀：上半段留给上臂，下半段作为小臂；
  * 3. UV 按比例切（vSizeSlice = vSize × newHeight/height），皮肤纹理在切口处正好接上；
  * 4. 切开后隐藏内侧的面，避免看到空心；
- * 5. 小臂挂在上臂的肘部位置、相对上臂旋转 → 这就是"胳膊折了"。
+ * 5. 小臂挂在上臂的肘部位置、相对上臂旋转，实现几何折弯。
  * </pre>
  *
- * <h2>v1.9.11 修的一个重要错误</h2>
- * 上一版用 **字符串反射**（`Class.forName("…ModelPart$Cuboid")`）操作模型结构：
- * 开发环境是 Yarn 名、能跑；而**生产环境 jar 里是 intermediary 名**（`class_630$class_628`），
- * 于是用户实测报 `ClassNotFoundException`，切割从未执行。
- * 现在改成：**类引用**（loom 自动重映射）+ {@link ModelPartAccessor}（Mixin 生成的访问器，
- * 名字随 remap 一起翻译）—— 这两条都不会再出现"开发能跑、装进游戏失效"。
+ * <h2>重映射与访问器约定</h2>
+ * 禁止使用字符串反射（生产 jar 为 intermediary 命名会导致 {@code ClassNotFoundException}），
+ * 必须使用类引用（由 Loom 自动重映射）以及 {@link ModelPartAccessor}（Mixin 生成的访问器）。
  */
 public final class ForearmPart {
 
@@ -71,15 +65,8 @@ public final class ForearmPart {
 	/**
 	 * 默认关闭几何切割。
 	 *
-	 * <h2>为什么关掉（2026-09-21 实测复盘）</h2>
-	 * 照 MoBends 的 `sliceFromBottom` 思路把上臂切成两段的做法，连改了四版都没能让用户
-	 * 看到"折弯"：1.9.10 类名没 remap → 1.9.11 final 字段 → 1.9.12 不可变列表 →
-	 * 1.9.13 用 `@Mutable` 才通 → 1.9.14 修坐标系后**手臂直接消失**。
-	 * 每修一层、下一层才暴露，而每次验证都要用户重启游戏配合 —— 这种投入产出比不值得再赌。
-	 *
-	 * <p>所以策略改为：**几何切割默认关闭**（代码保留，将来有本地验证手段再启）；
-	 * 动作仍然通过骨骼旋转表达（上臂大幅旋转 + 躯干转体），至少不会把模型弄坏。
-	 * 打开它只需把这里改成 true —— 但这属于"有把握时再开"的实验开关。
+	 * <p>保留实验性的方块切割实现；常规动作统一通过骨骼旋转（上臂旋转 + 躯干转体）
+	 * 与关节弯曲渲染表达，避免直接修改原版 {@code ModelPart} 几何带来兼容性风险。</p>
 	 */
 	private static final boolean ENABLE_GEOMETRY_SPLIT = false;
 
@@ -181,11 +168,8 @@ public final class ForearmPart {
 				width, half, depth);
 
 		/*
-		 * 【为什么不直接改列表内容】原版的 cuboids 是 `Collections.unmodifiableList(...)`：
-		 * `clear()` / `add()` 会抛 `UnsupportedOperationException`（用户实测报错原文）。
-		 * 而字段本身又是 final，普通 setter 会被 JVM 拒绝
-		 * （`IllegalAccessError: Update to non-static final field …`）。
-		 * 所以走第三条路：**用 `@Mutable` 的 accessor 整体替换**成自己建的可变列表。
+		 * 原版的 cuboids 是 Collections.unmodifiableList(...)，调用 clear()/add() 会抛出
+		 * UnsupportedOperationException；而字段本身是 final，因此通过 @Mutable accessor 整体替换。
 		 */
 		List<ModelPart.Cuboid> upperList = new ArrayList<>();
 		upperList.add(upper);
@@ -211,9 +195,7 @@ public final class ForearmPart {
 		children.put(CHILD_NAME, forearm);
 
 		/*
-		 * 【诊断：把真实几何打出来】手臂方块的实际坐标范围是"我以为 0…12"还是别的，
-		 * 只有看了才知道 —— 上一版就是因为假设了范围而把小臂放到了看不见的地方。
-		 * 这行数据能直接判定：上臂剩哪一段、小臂落在哪一段。
+		 * 记录实际切割后的几何范围与枢轴坐标，供诊断命令输出。
 		 */
 		lastGeometry = String.format(
 				"原 y=[%.1f, %.1f]（高 %.1f）切点 %.1f ｜ 上臂装 y=[%.1f, %.1f] ｜ 小臂装 y=[%.1f, 0] 枢轴 %.1f",

@@ -19,7 +19,7 @@
 			"com.whale.ballsports.fabric.BallSportsFabricClient"
 		],
 		"little_maid_extension": [
-			"com.whale.pingpong.compat.maid.MaidPingPongExtension"
+			"com.whale.ballsports.compat.maid.MaidPingPongExtension"
 		],
 		"modmenu": [
 			"com.whale.ballsports.fabric.compat.modmenu.BallSportsModMenuIntegration"

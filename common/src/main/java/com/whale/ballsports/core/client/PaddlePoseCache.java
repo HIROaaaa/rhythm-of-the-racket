@@ -92,9 +92,9 @@ public final class PaddlePoseCache {
 	/**
 	 * 挥拍进度 0~1（和本地玩家的 {@code BallSportsClientState.swingProgress()} 同一语义）。
 	 *
-	 * 【为什么需要它】M6 的动作系统要按三段式（引拍/触球/随挥）给骨骼摆姿势，
-	 * 而其他玩家的挥拍是服务端广播过来的「剩余 tick 数」——这里换算成进度，
-	 * 于是本地和远程玩家走的是同一套动作公式。
+	 * 【设计用途】动作系统按三段式（引拍/触球/随挥）驱动骨骼姿态，
+	 * 其他玩家的挥拍是服务端广播过来的「剩余 tick 数」——这里换算成进度，
+	 * 使本地和远程玩家复用同一套动作公式。
 	 */
 	public static float swingProgressOf(Pose pose) {
 		return swingProgressOf(pose, 0.0F);

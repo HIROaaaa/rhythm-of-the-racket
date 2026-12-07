@@ -56,8 +56,7 @@ import java.util.function.BiConsumer;
  * 客户端不跑物理，只接收 / 插值，所以多人联机时所有人看到的球完全一致。
  *
  * 【速度为什么自己存一份】原版 {@code Entity#move} 在碰撞时会把实体速度清零
- * （1.20.1 字节码里能看到两处 setVelocity 调用），于是「落地瞬间的真实速度」被抹掉，
- * 反弹就永远算不出来 —— 实测就是球落地后一次都不弹。
+ * （碰撞后落地瞬间的真实速度会被抹掉，导致无法计算真实反弹）。
  * 所以物理量存在 {@link #physicsVelocity} 里，原版速度只用于追踪同步与渲染。
  *
  * 同步策略：
@@ -87,11 +86,10 @@ public class PingPongBallEntity extends Entity {
 	private static final TrackedData<Float> SINK_BIAS =
 			DataTracker.registerData(PingPongBallEntity.class, TrackedDataHandlerRegistry.FLOAT);
 	/**
-	 * 是否正在「飞回」玩家（五期 M7.6 需求 30）。
+	 * 是否正在「飞回」玩家。
 	 *
-	 * 【为什么必须同步给客户端】飞回期间服务端每 tick 用命令式的速度推向玩家，
-	 * 而客户端默认跑自己的马格努斯+重力积分 —— 不告诉它"这球在飞回"，两边会打架：
-	 * 客户端把球往下拽、服务端又往上推，屏幕上就是一路抖回玩家身上。
+	 * 【为什么必须同步给客户端】飞回期间服务端每 tick 以控制速度牵引球飞向玩家，
+	 * 若不同步状态，客户端仍会按重力与马格努斯公式积分，导致视觉抖动。
 	 */
 	private static final TrackedData<Boolean> RETURNING =
 			DataTracker.registerData(PingPongBallEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
@@ -127,7 +125,7 @@ public class PingPongBallEntity extends Entity {
 	public static final int HIT_COOLDOWN_TICKS = 3;
 	/** 单次未击打最长飞行时间（tick）：60 秒兜底清理，每次击球都会重置计时防止长多拍误回收 */
 	public static final int MAX_LIFE_TICKS = 1200;
-	// ---- 回收（五期 M7.6 需求 30）----
+	// ---- 回合结束回收 ----
 	/** 静止多少 tick 后开始「飞回」玩家（20 tick = 1 秒，让玩家看清楚球停在哪） */
 	public static final int RETURN_DELAY_TICKS = 20;
 	/** 飞回时的起始速度（格/tick）：快速干脆收回玩家/女仆背包 */
@@ -150,18 +148,13 @@ public class PingPongBallEntity extends Entity {
 	/**
 	 * 基础拍速（格/tick）：轻点一下的最低出球速度。
 	 *
-	 * 【怎么定出来的】球台几何换算成格：半场 1.37、全场 2.74、网高 0.15（台面上方）、
+	 * 【参数来源】球台几何换算：半场 1.37、全场 2.74、网高 0.15（台面上方），
 	 * 击球点约在台面上方 0.23 格、距球网 1.97 格、距远端台缘 3.34 格。
-	 * 用 tools/calibrate_hit_speed.js 反解：速度低于 0.28 时**无论怎么调仰角都爬不过网**
-	 * （低速球在 1.97 格的飞行距离内抬不起 0.15 格），所以 0.30 是留了余量的合理下限区间。
-	 *
-	 * 【五期 M7.6 §8.3：0.30 → 0.27】用户反馈「击球后球出去的距离还是太远了」。
-	 * 计划里写的是降到 0.24，但 tools/calibrate_m76.js 实测：**0.24 和 0.25 任何仰角都过不了网**
-	 * （0.26 也不行），可行下界是 0.265（需 42.5° 仰角，控制窗口极窄）。
-	 * 所以取 0.27：既是物理上真正可行的下界，又让落点从 2.47~3.02 收到 2.35~2.65。
+	 * 离线校准（{@code tools/calibrate_hit_speed.js} / {@code tools/calibrate_m76.js}）表明：
+	 * 0.24~0.26 在常见仰角下难以过网，0.265~0.27 为低平球的物理可行下界，落点收在约 2.35~2.65 格区间。
 	 */
 	public static final double BASE_HIT_SPEED = 0.265;
-	/** 蓄力加成：满力度额外加多少（格/tick）。2026-09-22 由 0.07 降到 0.045 → 满力 0.305（原 0.34） */
+	/** 蓄力加成：满力度额外增加的出球速度（格/tick），满力基础速度 0.31。 */
 	public static final double CHARGE_SPEED_BONUS = 0.045;
 	/** 借力系数：来球越快回球越快。0.25 会让「挡回去」的球也飞出球台，降到 0.10 */
 	public static final double HIT_SPEED_INHERIT = 0.10;
@@ -195,25 +188,21 @@ public class PingPongBallEntity extends Entity {
 	 */
 	public static final double AIM_PITCH_WEIGHT = 0.25;
 	/**
-	 * 玩家用滚轮最多能把拍面角调整多少度（M3 起）。
-	 * 击球类型自带基准角（攻球 52°、拉球 16°、搓球 30°、削球 37°），滚轮只做**微调**，
-	 * 所以给 ±12° 而不是二期的 ±26° —— 幅度再大就把接触模型的标定打乱了。
+	 * 玩家用滚轮最多能把拍面角调整多少度。
+	 * 击球类型自带基准角（攻球 48°/46°、拉球 16°/17°、搓球 33°/32°、削球 42°/41°），
+	 * 滚轮仅作 ±12° 微调，以免破坏接触模型的标定范围。
 	 */
 	public static final double PLAYER_TILT_MAX_DEGREES = 12.0;
 	/**
-	 * 玩家侧偏（Alt+滚轮）**直接偏转出球方向**的最大角度（度）。
+	 * 玩家侧偏（Alt+滚轮）直接偏转出球方向的最大角度（度）。
 	 *
-	 * 【五期 M7.5 现象 B 的修法】M3 换用接触模型后，侧偏只被喂进「挥拍方向」，
-	 * 而挥拍方向的侧向分量会被切向摩擦**吸收成自旋**，出球水平方向几乎不变 ——
-	 * 于是玩家左右拨滚轮，看到的球飞得一模一样。
-	 *
-	 * 现在把侧偏拆成两部分：
+	 * 若仅将侧偏输入挥拍方向，切向摩擦会主要将其转化为自旋而难以产生明显的水平变线。
+	 * 因此将侧偏拆成两部分：
 	 * <ul>
-	 *   <li><b>本常量（10°）</b>：直接绕竖直轴旋转出球速度的水平方向 —— 眼睛看得见球被"拨"向哪边；</li>
-	 *   <li>{@link #SWING_SIDE_MAX_DEGREES}（30°）：仍然偏转挥拍方向，负责造侧旋（香蕉球的弧线）。</li>
+	 *   <li><b>本常量</b>：直接绕竖直轴旋转出球速度的水平方向，提供可见的左右变线；</li>
+	 *   <li>{@link #SWING_SIDE_MAX_DEGREES}：偏转挥拍方向，负责产生侧旋弧线。</li>
 	 * </ul>
-	 * 只取滚轮那一部分（{@code s}）参与偏转：正反手固有的 ±3.5° 挥拍偏置是「握姿」，
-	 * 不是玩家在拨拍，不该让球无故横飘。
+	 * 仅取滚轮输入的侧偏分量参与偏转，正反手固有握姿偏置不额外引入横飘。
 	 */
 	public static final double PLAYER_SIDE_MAX_DEGREES = 15.0;
 	/** 拍面前倾对出球速度的增益系数：前倾角度越大，出球速度越快；后仰越慢。 */
@@ -238,16 +227,10 @@ public class PingPongBallEntity extends Entity {
 	public static final double SPIN_SPEED_COUPLING = 0.10;
 	/**
 	 * 侧旋轴相对竖直方向的倾斜角（度）。
-	 * 【关键】纯竖直轴的自旋，在水平地面上的接触点速度 ω×r 恒为 0 —— 数学上就不可能侧拐。
-	 * 侧旋轴写成 sin(θ)·up + cos(θ)·flat 后：竖直分量 sin(θ) 负责飞行侧弯，
+	 * 【物理约束】纯竖直轴自旋在水平地面上的接触点切向速度 ω×r 恒为 0，不会产生落地侧拐。
+	 * 将侧旋轴写作 sin(θ)·up + cos(θ)·flat 后，竖直分量 sin(θ) 负责飞行阶段侧弯，
 	 * 行进分量 cos(θ) 负责落地侧向搓动。
-	 *
-	 * 【五期 M8：60° → 75°，与计划里的 45° 相反】用户三次反馈「侧旋根本体现不出来」。
-	 * 用 tools/side_spin_sweep.js 在**球台实际尺度**里量：第一跳前的横向位移
-	 * 30°/45°/60°/75°/82° 分别是 0.039/0.060/0.076/0.088/0.091 格 ——
-	 * **倾角越大、飞行侧弯越明显**（竖直分量 ∝ sin θ）。计划里写 45° 的用意是"加强落地侧拐"，
-	 * 但那恰恰砍掉了飞行侧弯，而玩家看得见的正是飞行那一段（球台只有 2.74 格，
-	 * 二跳基本已经飞出视野）。所以这里反向调整到 75°。
+	 * 取 75°（配合 {@code tools/side_spin_sweep.js} 扫参）兼顾第一跳前的肉眼可见侧弯与落地侧拐。
 	 */
 	public static final double SIDE_AXIS_TILT_DEGREES = 75.0;
 	private static final double SIDE_AXIS_TILT = Math.toRadians(SIDE_AXIS_TILT_DEGREES);
@@ -255,9 +238,8 @@ public class PingPongBallEntity extends Entity {
 	public static final double MAX_SPIN = PingPongPhysics.MAX_SPIN;
 	/**
 	 * 贴地时自旋的额外每 tick 衰减。
-	 * 【为什么必须有】地面接触会把自旋不断转成切向冲量：自旋不消，球就会被自己的自旋
-	 * 反复「拧」着跑（实测侧旋球在地面滚出 7 格以上横向位移，完全失真）。
-	 * 真实球在台面上滚两下自旋就没了，0.85/tick 约 15 tick 衰减到 9%。
+	 * 【物理约束】地面接触会把自旋不断转化为切向冲量，若不施加额外衰减，
+	 * 侧旋球会在地面反复侧向搓动滚出失真位移。0.85/tick 可使自旋在约 15 tick 内自然耗散。
 	 */
 	public static final double GROUND_SPIN_DECAY = 0.85;
 	/** 贴地时的滚动阻力：水平速度每 tick 保留比例（乒乓球的滚动阻力很大，滚不远） */
@@ -318,13 +300,8 @@ public class PingPongBallEntity extends Entity {
 	/**
 	 * 本回合归属的记分牌坐标（被记分赛参赛者击中时记下）。
 	 *
-	 * <p>【为什么必须记住它】用户实测：「必杀把球打远了，这时候直接没有判断胜负，球直接回来了」。
-	 * 真因是判分时按**球落点附近**去找裁判记分牌：
-	 * {@code TableGeometry.findTable} 只搜 ±10 格、{@code findActiveMatchNear} 只认 12 格内的记分牌，
-	 * 必杀球飞出十几格后两样都找不到 → 记分牌拿到的是 null → 这一分**静默消失**
-	 * （而球的「回合结束」逻辑是好的，所以球照样飞回来，看起来就像"没判"）。
-	 * 现在改成：击球那一刻球还紧贴球台，此时就把记分牌记到球上，判分时直接用——
-	 * 与球最后落在哪里完全无关。</p>
+	 * <p>击球时刻球仍紧贴球台，此时记录裁判记分牌坐标可保证即使必杀球飞出十余格后落点远离球台，
+	 * 回合结束判分仍能准确定位该场比赛而不丢失判分。</p>
 	 */
 	private net.minecraft.util.math.BlockPos matchBoardPos;
 	private boolean matchBall;
@@ -381,19 +358,10 @@ public class PingPongBallEntity extends Entity {
 	private static final int TOSS_RETRY_MAX = 4;
 
 	/**
-	 * 把球【垂直上抛】—— 用户要的发球方式：球自己上抛、落下，玩家调好拍形去打。
+	 * 将球垂直上抛，供玩家在球落回身前时调好拍形发球。
 	 *
-	 * <h3>出手点：为什么在身前 0.45 格</h3>
-	 * 两次实测反馈把这件事推到了现在的位置：
-	 * <ol>
-	 *   <li>用户要求「抛球暂时垂直向上抛，现在抛球会有一点向前」→ 去掉水平漂移（TOSS_DRIFT），
-	 *       并把生成点移到玩家**正上方**；</li>
-	 *   <li>但正上方马上就出了新问题：用户原话「抛球不要从玩家身上开始抛球，要从玩家视角前面一点，
-	 *       现在发球直接从身体里发出去了，根本看不见球」—— 生成在身体正中，球从脖子/胸口冒出来。</li>
-	 * </ol>
-	 * 现在取「眼睛 + 视线水平方向 × 0.45 格、低 0.15 格」：举在面前的球，第一人称看得见，
-	 * 也符合抛球的动作。**注意：出手点前移不等于往前飞** —— 水平速度仍然是严格 0，
-	 * 球从那个点垂直起落（这正是两次需求不冲突的地方）。
+	 * <p>出手点选在眼睛沿视线水平前方 0.45 格、低 0.15 格处（第一人称可见且不穿模），
+	 * 同时水平初速度严格为 0，确保球从出手点垂直起落、不向前漂移。</p>
 	 *
 	 * @param verticalSpeed 竖直初速度（格/tick）。0.20~0.32 → 峰值约 0.67~1.7 格、滞空 13~21 tick
 	 */
@@ -460,8 +428,7 @@ public class PingPongBallEntity extends Entity {
 		}
 		ball.bumpMotionRevision();
 
-		// 【需求 5：一个世界里同时只能存在一个球】
-		// 抛新球时把同一个世界里其它球都收回，避免"跟球跟到之前扔出去、还没消失的旧球"。
+		// 单次练习发球时清理周边非比赛旧球，防止跟球逻辑误跟踪遗留球体。
 		if (!world.isClient) {
 			com.whale.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
 			for (PingPongBallEntity old : world.getEntitiesByClass(PingPongBallEntity.class,
@@ -916,12 +883,7 @@ public class PingPongBallEntity extends Entity {
 	}
 
 	/**
-	 * 判分痕迹：把「这一拍按什么理由、判给哪一侧」写进服务端日志。
-	 *
-	 * <p>【为什么加】用户报「球落地/出台后分数根本不涨」，而判分链路从球的碰撞面一路走到记分牌，
-	 * 中间任何一环静默返回，外部都看不出来。现在日志里有 {@code [judge]} 行：
-	 * 有这行 = 球这边判出来了（再往下丢就是记分牌那边的问题）；
-	 * 没这行 = 球这边根本没判（落点/击球方识别的问题）。一次实测就能二分开。</p>
+	 * 判分痕迹：把「这一拍按什么理由、判给哪一侧」写进服务端日志，便于二分定位判分链路问题。
 	 */
 	private void traceJudge(String reason, int winnerSide) {
 		com.whale.ballsports.BallSportsMod.LOGGER.info(
@@ -1313,7 +1275,7 @@ public class PingPongBallEntity extends Entity {
 			return;
 		}
 
-		// --- 0. 飞回阶段（五期 M7.6 需求 30）---
+		// --- 0. 飞回阶段 ---
 		// 独立分支：飞回期间不跑重力/马格努斯/碰撞，否则球会被物理拖住、回不到玩家身上。
 		if (this.isReturning()) {
 			this.tickReturning();
@@ -1393,8 +1355,7 @@ public class PingPongBallEntity extends Entity {
 		this.updateRotationFromVelocity();
 		this.pushSpin();
 
-		// --- 4.6 按需把权威速度/自旋补发给客户端（自旋球每 2 tick 一次），
-		//     这样客户端预测出来的弧线不会漂太久（用户报的"侧旋只动一下"就是缺了这一步）
+		// --- 4.6 按需把权威速度/自旋补发给客户端（自旋球每 2 tick 一次），防止客户端预测弧线漂移。
 		ModNetworking.syncBallMotionIfNeeded(this);
 
 		// --- 5. 静止 / 生命周期判定 ---
@@ -1417,12 +1378,8 @@ public class PingPongBallEntity extends Entity {
 					+ " rest=" + this.restTicks);
 		}
 
-		// 【五期 M7.6 需求 30：静止后飞回玩家】
-		// 原来的行为是「静止超过 MAX_REST_TICKS 就 discard（凭空消失）」，用户明确要求
-		// 「等球完全不动了之后要自动回到玩家身上」。现在的顺序是：
-		//   静止 RETURN_DELAY_TICKS（1 秒，让玩家看清楚球停在哪）→ 开始飞回 → 到达玩家物品栏。
-		// 球直接在主人手里/身上时不算「静止回收」的场合 —— 那种情况球早就被接住了。
-		// MAX_REST_TICKS 退居兜底：主人离线、或球卡在飞回不了的地方时才丢掉。
+		// 静止后自动飞回玩家/女仆背包：静止 RETURN_DELAY_TICKS 后启动牵引飞回；
+		// MAX_REST_TICKS 作为主人离线或卡死时的兜底销毁阈值。
 		if (this.restTicks == RETURN_DELAY_TICKS) {
 			this.startReturn();
 			return;
@@ -2050,7 +2007,7 @@ public class PingPongBallEntity extends Entity {
 	// ==================================================================
 
 	/**
-	 * 把出球速度的**水平方向**按玩家侧偏转一个角度（五期 M7.5 现象 B）。
+	 * 把出球速度的水平方向按玩家侧偏转一个角度。
 	 *
 	 * <p>方向约定与「挥拍向哪边偏」一致：侧偏量 s &gt; 0 时向击球者**右手侧**偏转。
 	 * 旋转公式直接照搬 {@link StrokeType#worldSwing} 里对局部坐标的写法，
@@ -2642,11 +2599,10 @@ public class PingPongBallEntity extends Entity {
 	}
 
 	/**
-	 * 带「速度地板」的必杀击球（女仆按难度压球速时用）。
+	 * 带「速度地板」的必杀击球（女仆按难度压球速时使用）。
 	 *
-	 * <p>【为什么要这个参数】求解器内部原本把上限抬成 {@code max(1.55, maxSpeedCap)}，
-	 * 于是女仆传 1.30 这种上限会被抬回 1.55、完全失效（"改了没反应"）。
-	 * 用户要求「困难模式女仆的必杀模式球速降低一些」，必须让调用方把这条地板一起指定。</p>
+	 * <p>由于求解器内部默认按 {@code max(PLAYER_SMASH_MIN_SPEED, maxSpeedCap)} 下限约束，
+	 * 女仆降低难度球速时需同步传入较低的 {@code minSmashSpeed} 以使上限真正生效。</p>
 	 *
 	 * @param minSmashSpeed 速度地板；女仆传自己的上限即可（地板 == 上限 → 上限真正生效）
 	 */

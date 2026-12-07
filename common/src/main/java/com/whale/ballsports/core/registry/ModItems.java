@@ -22,7 +22,7 @@ public final class ModItems {
 	/** 乒乓球拍：主手持有，左键挥拍击球，右键搓/削（玩家与女仆共用）。 */
 	public static Item PINGPONG_PADDLE;
 
-	/** 乒乓球（物品形态）：右键按住蓄力上抛，可以被球拍击打。使用不消耗（用户需求 24）。 */
+	/** 乒乓球（物品形态）：右键按住蓄力上抛，可以被球拍击打；使用消耗物品并在回合结束后飞回。 */
 	public static Item PINGPONG_BALL;
 
 	/** 乒乓球馆建造核心：右键一键搭建完整室内乒乓球馆与装备箱。 */

@@ -10,20 +10,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * 拦截左键：手里拿着球拍时，把「左键按下」转成一次蓄力开始（需求 1）。
+ * 拦截左键：手里拿着球拍时，把「左键按下」转成一次蓄力开始并取消原版攻击动作。
  *
- * <h2>五期 M6：取消原版攻击动作</h2>
- * 用户实测原话：「现在左键会先攻击一下然后再蓄力，这个原版攻击的动作不能有」。
- * 之前这里只发通知、不取消原版逻辑，于是左键**先播一次原版挥臂**（还带着攻击判定），
- * 再进入我们的蓄力 —— 两个动作叠在一起，看起来就是"先抡一拳再说"。
- *
- * 现在手持球拍时直接 {@code cancel}：
+ * 手持球拍时直接 {@code cancel}：
  * <ul>
- *   <li>不再有原版挥手动画（动作全部交给 M6 的模型骨骼系统）；</li>
- *   <li>不再对实体/方块产生攻击判定（拿着球拍本来就不该打人）；</li>
- *   <li>玩家视角完全不动（我们的挥拍从不改视线朝向）；</li>
- *   <li>蓄力照常：{@code onAttackPressed()} 在 cancel 之前已经调用了，
- *       而出球（{@code BallSportsClient.handleSwing}）只看按键状态、不看返回值。</li>
+ *   <li>不再播放原版挥手动画（动作全部由骨骼姿态系统接管）；</li>
+ *   <li>不再对实体/方块产生攻击判定；</li>
+ *   <li>不改变玩家视角朝向；</li>
+ *   <li>蓄力照常触发：{@code onAttackPressed()} 在 cancel 之前调用，
+ *       出球逻辑（{@code BallSportsClient.handleSwing}）仅读取按键状态。</li>
  * </ul>
  */
 @Mixin(MinecraftClient.class)
@@ -62,19 +57,13 @@ public class MinecraftClientMixin {
 	}
 
 	/**
-	 * 手持球拍时**彻底禁止挖方块**。
+	 * 手持球拍时禁止破坏方块（避免蓄力挥拍误伤球台）。
 	 *
-	 * <p>【为什么上面那个注入挡不住】原版挖方块是两段：
-	 * {@code doAttack()} 只管"按下那一瞬间的第一次 attackBlock"，而持续挖掘进度是
-	 * {@code handleBlockBreaking(true)} 每 tick 调
-	 * {@code ClientPlayerInteractionManager.updateBlockBreakingProgress} 推的 ——
-	 * 只取消 doAttack，按住左键蓄力时方块依然会被一点点挖掉。
-	 * 用户实测原话：「拿着球拍的时候不能有破坏方块的能力，不然可能会直接把乒乓球台撸掉」。</p>
+	 * <p>仅取消 {@code doAttack()} 无法阻止持续挖掘进度：原版在按住左键时由
+	 * {@code handleBlockBreaking(true)} 每 tick 推进 {@code updateBlockBreakingProgress}。</p>
 	 *
-	 * <p>【注入点已用 javap 核对】1.20.1 yarn 的实际签名是
-	 * {@code private void handleBlockBreaking(boolean)}：参数 false 是"松手/未触发"分支
-	 * （内部 {@code attackCooldown = 0} + {@code cancelBlockBreaking()}），必须放行，
-	 * 否则挖掘状态和攻击冷却会卡住；参数 true 才是真正推进挖掘，这里 cancel 掉并主动清一次进度。</p>
+	 * <p>{@code handleBlockBreaking(false)} 为松手清理分支（重置 {@code attackCooldown} 并调用
+	 * {@code cancelBlockBreaking()}），必须放行以免卡住挖掘状态；{@code true} 分支则取消并清除进度。</p>
 	 */
 	@Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onMahjongItemUse(CallbackInfo ci) {

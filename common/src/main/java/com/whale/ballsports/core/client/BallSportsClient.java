@@ -44,7 +44,7 @@ public final class BallSportsClient {
 
 	/** 左键是否按着（用来识别「松手」那一刻） */
 	private static boolean attackKeyWasDown;
-	/** 右键是否按着（搓/削，需求 17） */
+	/** 右键是否按着（搓/削） */
 	private static boolean useKeyWasDown;
 	/** 右键低手发球按键沿锁定，避免发球松手误触发捞球 */
 	private static boolean serveKeyWasDown;
@@ -241,7 +241,7 @@ public final class BallSportsClient {
 
 	/**
 	 * 左键按下（由 MinecraftClientMixin 在本回合最开头调用）：
-	 * 立刻进入蓄力，力度由「按住多久」决定（需求 1）。
+	 * 立刻进入蓄力，力度由按住时长决定。
 	 */
 	public static void onAttackPressed() {
 		BallSportsClientState.startCharge();
@@ -471,7 +471,7 @@ public final class BallSportsClient {
 	 * 松手 → 一次挥拍，力度来自蓄力时长。按住时不重复发包，松手才打出去，
 	 * 这样「点一下」和「按住蓄力」的手感才分得开。
 	 *
-	 * 【左右键各一套（需求 17/20b）】
+	 * 【左右键击球映射】
 	 * - 左键：蓄力大 → 拉弧圈，否则 → 攻球
 	 * - 右键：蓄力 ≥ 57% → 削球，否则 → 搓球
 	 * 选择规则在服务端复算一遍（{@link StrokeType#select}），客户端这份只用于 HUD 预览与发包。

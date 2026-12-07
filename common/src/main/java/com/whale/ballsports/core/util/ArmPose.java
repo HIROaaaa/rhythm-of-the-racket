@@ -6,16 +6,12 @@ import net.minecraft.util.math.Vec3d;
 /**
  * 手臂姿态的**纯数学**：由「正反手 + 击球类型 + 相位进度」算出球拍相对眼睛的位置与朝向。
  *
- * <h2>为什么要单独抽出来（用户第 4 条反馈）</h2>
- * 用户原话：「击球点也要相应更改，点位要跟着动画里球拍的位置更改，不要固定在一个地方」。
- * 之前击球点是 {@link TableGeometry#paddlePoint} 里一组**固定偏移**（前 0.55、侧向 ±0.38、上 0.45），
- * 而动画已经把手臂摆到别处了 —— 于是"看到的拍子"和"判定用的拍子"是两回事，
- * 玩家会觉得"明明够到了却没打到"。
+ * <h2>设计动机</h2>
+ * 击球判定点随动画中球拍的实际位置联动，而不是使用固定偏移。
+ * 把姿态计算抽成同一套纯数学函数：客户端用它驱动模型动画，服务端用它计算击球判定点，
+ * 两边仅同步手型、击球类型与力度参数，兼顾服务端权威与视觉一致。
  *
- * 现在把姿态算成**同一个函数**：客户端用它摆动画、服务端用它定判定点，
- * 两边只传参数（手型 + 击球类型 + 力度），不传位置 —— 服务端权威保住了，也不会不同步。
- *
- * <h2>模型几何（Yarn 1.20.1 实测）</h2>
+ * <h2>模型几何约定</h2>
  * 手臂只能**绕肩旋转**，手恒在过肩的竖直面内；臂长 11 模型像素 = 0.6875 格，
  * 右肩相对躯干中心 x = −5 像素。球拍再往手外延伸约 0.25 格（真实球拍全长 25cm）。
  * 横向位置只能靠**躯干转体**给 —— 这正是真人打球要转腰的原因。
@@ -91,7 +87,7 @@ public final class ArmPose {
 		// 随挥
 		double followPitch = -12.0;
 
-		// ---- 击球类型的形态差异（用户第 2、3 条反馈都落在这里）----
+		// ---- 击球类型的形态差异 ----
 		if (stroke != null) {
 			switch (stroke) {
 				case LOOP_FOREHAND:
@@ -223,15 +219,10 @@ public final class ArmPose {
 		double handX = -SHOULDER_OFFSET * handed;
 
 		/*
-		 * 【2026-09-22 第六次修正：横向位移的真正杠杆是 **手臂自己的 yaw**】
-		 * 前面几版我都在调 bodyYaw（躯干转体），但实测算过：躯干转 60° 只能让球拍横移约 0.2 格，
-		 * 而且叠加在"肩只偏离躯干中心 1 像素"上，实际到手只有 0.01 格 —— 视觉上等于没动。
-		 *
-		 * 对照实测（tools/_arm_lateral_sweep.mjs）：
-		 *   armYaw −60°→+60°：球拍 x 从 +0.72 移到 −0.40（**满程 1.1 格**）
-		 *   bodyYaw 同样范围：x 只在 0.31 ↔ 0.54 之间（约 0.2 格）
-		 * 所以"手臂收向胸前"必须靠 armYaw。这里补上这段几何：
-		 * 手在过肩平面内旋转后，先绕 Y 转 armYaw（把手甩到身体内侧/外侧），再叠躯干。
+		 * 横向位移的主要杠杆是手臂自身的 yaw（armYaw），而非躯干转体（bodyYaw）：
+		 * 肩部仅偏离躯干中心 5 模型像素，单靠 bodyYaw 仅能带来约 0.2 格横移；
+		 * 通过 armYaw 在 [-60°, +60°] 旋转可覆盖约 1.1 格横向行程。
+		 * 手在过肩平面内旋转后，先绕 Y 轴应用 armYaw（内收/外展），再叠加躯干旋转。
 		 */
 		double armYaw = Math.toRadians(angles.yaw);
 		double armRoll = Math.toRadians(angles.roll);
@@ -264,7 +255,7 @@ public final class ArmPose {
 	public static Vec3d paddleWorld(Vec3d eyePos, Vec3d forward, Vec3d outward, Angles angles, boolean forehand) {
 		Vec3d flat = new Vec3d(forward.x, 0.0, forward.z);
 		flat = flat.lengthSquared() < 1.0e-8 ? new Vec3d(0.0, 0.0, 1.0) : flat.normalize();
-		// 以"朝向球台"为基准方向，而不是玩家视线 —— 与需求 6（击球点由球台与站位决定）一致
+		// 以"朝向球台"为基准方向（击球点由球台朝向与玩家站位决定，不随视角乱漂）
 		Vec3d toward = outward.lengthSquared() < 1.0e-8 ? flat : outward.multiply(-1.0);
 		Vec3d right = new Vec3d(toward.x, 0.0, toward.z).crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
 
