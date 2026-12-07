@@ -36,5 +36,14 @@ public final class BilliardsClientNetworking {
 							actorUuid, entityId, tablePos, active, localYaw, power,
 							usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw));
 		});
+
+		BallSportsServices.client().registerS2C(BilliardsNetwork.S2C_OPEN_SETTINGS_CHANNEL, buf -> {
+			BlockPos tablePos = buf.readBlockPos();
+			int maidDiff = buf.readVarInt();
+			MinecraftClient.getInstance().execute(() -> {
+				MinecraftClient client = MinecraftClient.getInstance();
+				client.setScreen(new BilliardsSettingsScreen(client.currentScreen, tablePos, maidDiff));
+			});
+		});
 	}
 }

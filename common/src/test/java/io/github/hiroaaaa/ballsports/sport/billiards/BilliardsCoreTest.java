@@ -347,4 +347,30 @@ public class BilliardsCoreTest {
 					"Direct full-power pocket shot must either pocket or stay strictly bounded at " + pocket.name());
 		}
 	}
+
+	@Test
+	void fullPowerBreakScattersRackLegallyWithoutEscapingTable() {
+		EightBallRuleEngine engine = new EightBallRuleEngine(DIMS);
+		List<BallState> initialRack = EightBallRuleEngine.createInitialRack(DIMS);
+		ShotOutcome breakOutcome = engine.playShot(ShotInput.standard(0.0, 1.0, 0.0, 0.15));
+
+		assertFalse(breakOutcome.isFoul(), "Full-power break should be legal, foul=" + breakOutcome.foulType());
+		int scattered = 0;
+		for (int i = 0; i < initialRack.size(); i++) {
+			BallState orig = initialRack.get(i);
+			BallState now = engine.findBall(orig.id());
+			assertNotNull(now);
+			if (!now.isPocketed()) {
+				assertTrue(Math.abs(now.x()) <= DIMS.halfLength() - DIMS.ballRadius() + 1.0e-5,
+						"Break ball X exceeded bounds: " + now.id() + " x=" + now.x());
+				assertTrue(Math.abs(now.z()) <= DIMS.halfWidth() - DIMS.ballRadius() + 1.0e-5,
+						"Break ball Z exceeded bounds: " + now.id() + " z=" + now.z());
+			}
+			if (orig.id().isObjectBall()
+					&& (now.isPocketed() || Math.hypot(now.x() - orig.x(), now.z() - orig.z()) > 0.15)) {
+				scattered++;
+			}
+		}
+		assertTrue(scattered >= 8, "Full power=1.0 break must explosively scatter >= 8 object balls, got " + scattered);
+	}
 }

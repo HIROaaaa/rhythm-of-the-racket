@@ -46,11 +46,11 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 	private static final float RENDER_SCALE = 1.60F;
 	private static final float FELT_Y = 0.855F;
 	private static final float RAIL_TOP_Y = 0.916F;
-	private static final float TRAY_APEX_Y = 0.592F;
-	private static final float TRAY_TILT_DEG = -14.0F;
-	private static final float CHUTE_HIGH_Y = 0.655F;
-	private static final float CHUTE_LOW_Y = 0.580F;
-	private static final float TRAY_ENTRY_Y = 0.525F;
+	private static final float TRAY_BASE_Y = 0.640F;
+	private static final float TRAY_TILT_DEG = -25.0F;
+	private static final float CHUTE_HIGH_Y = 0.670F;
+	private static final float CHUTE_LOW_Y = 0.600F;
+	private static final float TRAY_ENTRY_Y = 0.578F;
 	private static final float EXT_CHUTE_Z_OFFSET = 0.255F;
 	private static final float BALL_R = (float) (TableDimensions.STANDARD_CHINESE_EIGHT_BALL.ballRadius() * RENDER_SCALE);
 	private static final float RACK_DURATION_MS = BilliardsTableBlockEntity.RACK_ANIM_TICKS * 50.0F;
@@ -307,7 +307,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		// 8. 6 Recessed 16-sided circular pockets, curved leather liners, curved chrome/gold castings & angled drop spouts
 		float extChuteZ = halfBedZ + EXT_CHUTE_Z_OFFSET;
 		float chuteStartX = -halfBedX - 0.16F;
-		float chuteCornerX = halfBedX + 0.19F;
+		float chuteCornerX = halfBedX + 0.06F;
 		List<PocketZone> pockets = dims.pockets();
 		for (int i = 0; i < pockets.size(); i++) {
 			PocketZone p = pockets.get(i);
@@ -405,122 +405,145 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			matrices.pop();
 		}
 
-		// 10. Compact, Downward-Tilted (+X) Foot-End Triangular Ball Collection Rack Tray (tucked inside +/-2.50 footprint)
-		float trayApexX = halfBedX - 0.12F;
+		// 10. Apex-Outward (+X) Steeply Sloped (-25 deg) Triangular Collection Tray
+		float trayBaseX = halfBedX - 0.10F;
 		float spacing = BALL_R * 2.04F;
 		float rowDx = spacing * 0.8660254F;
-		float trayBackXRel = 4.0F * rowDx + BALL_R + 0.032F;
-		float trayFrontTipXRel = -BALL_R * 2.0F - 0.026F;
-		float trayHalfBackZ = 2.0F * spacing + BALL_R + 0.042F;
+		float trayApexXRel = BALL_R + 0.025F + 4.0F * rowDx + BALL_R * 2.0F + 0.030F;
+		float trayHalfBaseZ = 2.0F * spacing + BALL_R + 0.044F;
 
-		// Chrome support struts holding recessed tray cleanly underneath the +X apron
-		drawBox(matrices, vc, light, trayApexX + 0.18F, TRAY_APEX_Y + 0.03F, -0.14F, 0.04F, 0.16F, 0.04F, 198, 204, 214);
-		drawBox(matrices, vc, light, trayApexX + 0.18F, TRAY_APEX_Y + 0.03F, 0.14F, 0.04F, 0.16F, 0.04F, 198, 204, 214);
+		// Chrome support struts holding tray base cleanly under the +X apron
+		drawBox(matrices, vc, light, trayBaseX + 0.06F, TRAY_BASE_Y + 0.02F, -0.16F, 0.04F, 0.14F, 0.04F, 198, 204, 214);
+		drawBox(matrices, vc, light, trayBaseX + 0.06F, TRAY_BASE_Y + 0.02F, 0.16F, 0.04F, 0.14F, 0.04F, 198, 204, 214);
 
 		matrices.push();
-		matrices.translate(trayApexX, TRAY_APEX_Y, 0.0F);
+		matrices.translate(trayBaseX, TRAY_BASE_Y, 0.0F);
 		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(TRAY_TILT_DEG));
 
-		// True equilateral-triangular tray floor (stepped green felt planks + dark obsidian underplate)
+		// True equilateral-triangular floor: flat base anchored at x=0, tapering to outward pointed apex (+X)
 		final int strips = 8;
-		float xSpan = trayBackXRel - trayFrontTipXRel;
-		float stripW = xSpan / strips + 0.006F;
+		float stripW = trayApexXRel / strips + 0.006F;
 		for (int sIdx = 0; sIdx < strips; sIdx++) {
 			float frac = (sIdx + 0.5F) / strips;
-			float sxLocal = trayFrontTipXRel + frac * xSpan;
-			float halfW = Math.max(0.038F, frac * trayHalfBackZ);
+			float sxLocal = frac * trayApexXRel;
+			float halfW = Math.max(0.042F, (1.0F - frac) * trayHalfBaseZ);
 			drawBox(matrices, vc, light, sxLocal, -0.022F, 0.0F, stripW, 0.010F, halfW * 2.0F + 0.03F, 26, 28, 34);
 			drawBox(matrices, vc, light, sxLocal, -0.012F, 0.0F, stripW, 0.012F, halfW * 2.0F, 20, 98, 56);
 		}
-		// Triangular back stop wall (+X outer edge) + gold top rim
-		drawBox(matrices, vc, light, trayBackXRel + 0.010F, -0.014F, 0.0F, 0.022F, 0.064F, trayHalfBackZ * 2.04F, 26, 28, 34);
-		drawBox(matrices, vc, light, trayBackXRel + 0.010F, 0.050F, 0.0F, 0.024F, 0.010F, trayHalfBackZ * 2.06F, 226, 186, 86);
-		// Two converged triangular side walls meeting cleanly at the front apex
-		float trayLegLen = (float) Math.hypot(trayBackXRel - trayFrontTipXRel, trayHalfBackZ);
-		float traySideAngle = (float) Math.atan2(trayHalfBackZ, trayBackXRel - trayFrontTipXRel);
-		float trayWallMidX = (trayFrontTipXRel + trayBackXRel) * 0.5F;
-		float trayWallMidZ = trayHalfBackZ * 0.5F;
+		// Inner base wall attached under the +X foot end
+		drawBox(matrices, vc, light, -0.010F, -0.014F, 0.0F, 0.022F, 0.062F, trayHalfBaseZ * 2.04F, 26, 28, 34);
+		drawBox(matrices, vc, light, -0.010F, 0.048F, 0.0F, 0.024F, 0.010F, trayHalfBaseZ * 2.06F, 226, 186, 86);
+		// Two tapered side walls converging cleanly from the inner base to the outer (+X) pointed apex
+		float trayLegLen = (float) Math.hypot(trayApexXRel, trayHalfBaseZ);
+		float traySideAngle = (float) Math.atan2(trayHalfBaseZ, trayApexXRel);
+		float trayWallMidX = trayApexXRel * 0.5F;
+		float trayWallMidZ = trayHalfBaseZ * 0.5F;
 		for (int s = -1; s <= 1; s += 2) {
 			matrices.push();
 			matrices.translate(trayWallMidX, -0.014F, s * trayWallMidZ);
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) -Math.toDegrees(s * traySideAngle)));
-			drawBox(matrices, vc, light, 0.0F, 0.0F, 0.0F, trayLegLen * 0.72F, 0.064F, 0.020F, 26, 28, 34);
-			drawBox(matrices, vc, light, 0.0F, 0.064F, 0.0F, trayLegLen * 0.72F, 0.010F, 0.022F, 226, 186, 86);
+			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) Math.toDegrees(s * traySideAngle)));
+			drawBox(matrices, vc, light, 0.0F, 0.0F, 0.0F, trayLegLen, 0.062F, 0.020F, 26, 28, 34);
+			drawBox(matrices, vc, light, 0.0F, 0.062F, 0.0F, trayLegLen, 0.010F, 0.022F, 226, 186, 86);
 			matrices.pop();
 		}
+		// Outer brass apex tip cap pointing outward (+X)
+		drawBox(matrices, vc, light, trayApexXRel - 0.010F, -0.014F, 0.0F, 0.036F, 0.072F, 0.056F, 226, 186, 86);
 		matrices.pop();
 	}
 
 	private static float chuteYAtX(float halfBedX, float x) {
 		float chuteStartX = -halfBedX - 0.16F;
-		float chuteCornerX = halfBedX + 0.19F;
+		float chuteCornerX = halfBedX + 0.06F;
 		float t = MathHelper.clamp((x - chuteStartX) / (chuteCornerX - chuteStartX), 0.0F, 1.0F);
 		return MathHelper.lerp(t, CHUTE_HIGH_Y, CHUTE_LOW_Y);
 	}
 
-	private static void trayRackOffset(int slot, float[] outXZ) {
+	/**
+	 * Positions pocketed balls inside the apex-outward tray:
+	 * slot 0 rests at the lowest outer (+X) pointed tip, expanding back inward to row 4 near the table base.
+	 */
+	private static void trayRackOffsetOutwardApex(int slot, float[] outXZ) {
 		float spacing = BALL_R * 2.04F;
 		float rowDx = spacing * 0.8660254F;
+		float baseInnerX = BALL_R + 0.025F;
 		int idx = 0;
 		for (int row = 0; row < 5; row++) {
 			int count = row + 1;
 			if (slot < idx + count) {
 				int col = slot - idx;
-				outXZ[0] = row * rowDx;
+				outXZ[0] = baseInnerX + (4 - row) * rowDx;
 				outXZ[1] = (-0.5F * row + col) * spacing;
 				return;
 			}
 			idx += count;
 		}
-		outXZ[0] = 0.0F;
+		outXZ[0] = baseInnerX + 4.0F * rowDx;
 		outXZ[1] = 0.0F;
 	}
 
 	/**
-	 * Computes [apexX, baseY, tiltDeg] for the triangle rack along the 1.40s setup animation,
-	 * lifting directly out of the tilted +X tray onto footSpotX (opposite to the -X cue ball).
+	 * Computes [centroidX, centroidY, tiltZDeg, yawYDeg] pivoted around the equilateral triangle centroid:
+	 * idle rests at -25 deg with yawY=180 deg (pointed apex outward +X), flipping 180 deg smoothly onto
+	 * the felt rack spot (pointed apex toward -X cue ball) and returning.
 	 */
-	private static void rackApexAndYForPhase(TableDimensions dims, float rackProgress, float[] outPose) {
+	private static void rackPoseForPhase(TableDimensions dims, float rackProgress, float[] outPose4) {
 		float halfBedX = (float) (dims.halfLength() * RENDER_SCALE);
-		float trayApexX = halfBedX - 0.12F;
+		float trayBaseX = halfBedX - 0.10F;
 		float footX = (float) (dims.footSpotX() * RENDER_SCALE);
-		float liftY = RAIL_TOP_Y + 0.28F;
+		float spacing = BALL_R * 2.04F;
+		float rowDx = spacing * 0.8660254F;
+		float baseInnerX = BALL_R + 0.025F;
+		float trayCentroidDist = baseInnerX + 2.0F * rowDx;
+		float tiltRad = (float) Math.toRadians(TRAY_TILT_DEG);
+
+		float trayCentroidX = trayBaseX + trayCentroidDist * MathHelper.cos(tiltRad);
+		float trayCentroidY = TRAY_BASE_Y + trayCentroidDist * MathHelper.sin(tiltRad);
+		float tableCentroidX = footX + 2.0F * rowDx;
+		float liftY = RAIL_TOP_Y + 0.30F;
+
 		if (rackProgress < 0.0F) {
-			outPose[0] = trayApexX;
-			outPose[1] = TRAY_APEX_Y;
-			outPose[2] = TRAY_TILT_DEG;
+			outPose4[0] = trayCentroidX;
+			outPose4[1] = trayCentroidY;
+			outPose4[2] = TRAY_TILT_DEG;
+			outPose4[3] = 180.0F;
 			return;
 		}
 		if (rackProgress < 0.20F) {
 			float t = smooth01(rackProgress / 0.20F);
-			outPose[0] = trayApexX;
-			outPose[1] = MathHelper.lerp(t, TRAY_APEX_Y, liftY);
-			outPose[2] = MathHelper.lerp(t, TRAY_TILT_DEG, 0.0F);
+			outPose4[0] = trayCentroidX;
+			outPose4[1] = MathHelper.lerp(t, trayCentroidY, liftY);
+			outPose4[2] = MathHelper.lerp(t, TRAY_TILT_DEG, 0.0F);
+			outPose4[3] = 180.0F;
 		} else if (rackProgress < 0.52F) {
 			float t = smooth01((rackProgress - 0.20F) / 0.32F);
-			outPose[0] = MathHelper.lerp(t, trayApexX, footX);
-			outPose[1] = liftY + 0.07F * MathHelper.sin(t * (float) Math.PI);
-			outPose[2] = 0.0F;
+			outPose4[0] = MathHelper.lerp(t, trayCentroidX, tableCentroidX);
+			outPose4[1] = liftY + 0.08F * MathHelper.sin(t * (float) Math.PI);
+			outPose4[2] = 0.0F;
+			outPose4[3] = MathHelper.lerp(t, 180.0F, 0.0F);
 		} else if (rackProgress < 0.68F) {
 			float t = smooth01((rackProgress - 0.52F) / 0.16F);
-			outPose[0] = footX;
-			outPose[1] = MathHelper.lerp(t, liftY, FELT_Y);
-			outPose[2] = 0.0F;
+			outPose4[0] = tableCentroidX;
+			outPose4[1] = MathHelper.lerp(t, liftY, FELT_Y);
+			outPose4[2] = 0.0F;
+			outPose4[3] = 0.0F;
 		} else if (rackProgress < 0.78F) {
 			float t = smooth01((rackProgress - 0.68F) / 0.10F);
-			outPose[0] = footX;
-			outPose[1] = MathHelper.lerp(t, FELT_Y, liftY);
-			outPose[2] = 0.0F;
+			outPose4[0] = tableCentroidX;
+			outPose4[1] = MathHelper.lerp(t, FELT_Y, liftY);
+			outPose4[2] = 0.0F;
+			outPose4[3] = 0.0F;
 		} else if (rackProgress < 0.92F) {
 			float t = smooth01((rackProgress - 0.78F) / 0.14F);
-			outPose[0] = MathHelper.lerp(t, footX, trayApexX);
-			outPose[1] = liftY + 0.06F * MathHelper.sin(t * (float) Math.PI);
-			outPose[2] = 0.0F;
+			outPose4[0] = MathHelper.lerp(t, tableCentroidX, trayCentroidX);
+			outPose4[1] = liftY + 0.06F * MathHelper.sin(t * (float) Math.PI);
+			outPose4[2] = 0.0F;
+			outPose4[3] = MathHelper.lerp(t, 0.0F, 180.0F);
 		} else {
 			float t = smooth01((rackProgress - 0.92F) / 0.08F);
-			outPose[0] = trayApexX;
-			outPose[1] = MathHelper.lerp(t, liftY, TRAY_APEX_Y);
-			outPose[2] = MathHelper.lerp(t, 0.0F, TRAY_TILT_DEG);
+			outPose4[0] = trayCentroidX;
+			outPose4[1] = MathHelper.lerp(t, liftY, trayCentroidY);
+			outPose4[2] = MathHelper.lerp(t, 0.0F, TRAY_TILT_DEG);
+			outPose4[3] = 180.0F;
 		}
 	}
 
@@ -529,33 +552,37 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 										int light,
 										TableDimensions dims,
 										float rackProgress) {
-		float[] pose = new float[3];
-		rackApexAndYForPhase(dims, rackProgress, pose);
-		float apexX = pose[0];
+		float[] pose = new float[4];
+		rackPoseForPhase(dims, rackProgress, pose);
+		float cx = pose[0];
 		float baseY = pose[1];
 		float tiltDeg = pose[2];
+		float yawDeg = pose[3];
 
 		float spacing = BALL_R * 2.04F;
 		float rowDx = spacing * 0.8660254F;
-		float backX = 4.0F * rowDx + BALL_R + 0.018F;
-		float frontTipX = -BALL_R * 2.0F - 0.018F;
+		float backXRel = 2.0F * rowDx + BALL_R + 0.018F;
+		float frontTipXRel = -2.0F * rowDx - BALL_R * 2.0F - 0.018F;
 		float halfSideZ = 2.0F * spacing + BALL_R + 0.028F;
-		float legLen = (float) Math.hypot(backX - frontTipX, halfSideZ);
-		float sideAngle = (float) Math.atan2(halfSideZ, backX - frontTipX);
+		float legLen = (float) Math.hypot(backXRel - frontTipXRel, halfSideZ);
+		float sideAngle = (float) Math.atan2(halfSideZ, backXRel - frontTipXRel);
 		float frameH = 0.044F;
 
 		matrices.push();
-		matrices.translate(apexX, baseY, 0.0F);
+		matrices.translate(cx, baseY, 0.0F);
 		if (Math.abs(tiltDeg) > 0.01F) {
 			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(tiltDeg));
 		}
+		if (Math.abs(yawDeg) > 0.01F) {
+			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yawDeg));
+		}
 
 		// Back wall of equilateral triangle rack
-		drawBox(matrices, vc, light, backX, 0.002F, 0.0F, 0.022F, frameH, halfSideZ * 2.04F, 48, 30, 22);
-		drawBox(matrices, vc, light, backX, frameH + 0.002F, 0.0F, 0.024F, 0.008F, halfSideZ * 2.04F, 226, 186, 86);
+		drawBox(matrices, vc, light, backXRel, 0.002F, 0.0F, 0.022F, frameH, halfSideZ * 2.04F, 48, 30, 22);
+		drawBox(matrices, vc, light, backXRel, frameH + 0.002F, 0.0F, 0.024F, 0.008F, halfSideZ * 2.04F, 226, 186, 86);
 
-		// Two angled side walls meeting at front apex
-		float midX = (frontTipX + backX) * 0.5F;
+		// Two angled side walls converging cleanly at front apex (-2*rowDx when yawY=0, +X outward when yawY=180)
+		float midX = (frontTipXRel + backXRel) * 0.5F;
 		float midZ = halfSideZ * 0.5F;
 		for (int s = -1; s <= 1; s += 2) {
 			matrices.push();
@@ -565,8 +592,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			drawBox(matrices, vc, light, 0.0F, frameH, 0.0F, legLen, 0.008F, 0.024F, 226, 186, 86);
 			matrices.pop();
 		}
-		// Brass handle knob on top of apex
-		drawBox(matrices, vc, light, frontTipX + 0.03F, 0.002F, 0.0F, 0.05F, frameH + 0.016F, 0.05F, 226, 186, 86);
+		// Brass handle knob on apex tip
+		drawBox(matrices, vc, light, frontTipXRel + 0.03F, 0.002F, 0.0F, 0.05F, frameH + 0.016F, 0.05F, 226, 186, 86);
 		matrices.pop();
 	}
 
@@ -585,10 +612,13 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 									float rackProgress) {
 		float footX = (float) (dims.footSpotX() * RENDER_SCALE);
 		float headX = (float) (dims.headStringX() * RENDER_SCALE);
+		float spacing = BALL_R * 2.04F;
+		float rowDx = spacing * 0.8660254F;
+		float tableCentroidX = footX + 2.0F * rowDx;
 		boolean ballsMovingInRack = rackProgress >= 0.0F && rackProgress < 0.68F;
-		float[] rackPose = new float[3];
+		float[] rackPose = new float[4];
 		if (ballsMovingInRack) {
-			rackApexAndYForPhase(dims, rackProgress, rackPose);
+			rackPoseForPhase(dims, rackProgress, rackPose);
 		}
 
 		for (int i = 0; i < balls.size(); i++) {
@@ -621,12 +651,15 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			}
 
 			if (ballsMovingInRack && !b.id().isCueBall()) {
-				float relX = (float) (b.x() * RENDER_SCALE) - footX;
+				float relX = (float) (b.x() * RENDER_SCALE) - tableCentroidX;
 				float relZ = (float) (b.z() * RENDER_SCALE);
 				matrices.push();
 				matrices.translate(rackPose[0], rackPose[1], 0.0F);
 				if (Math.abs(rackPose[2]) > 0.01F) {
 					matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rackPose[2]));
+				}
+				if (Math.abs(rackPose[3]) > 0.01F) {
+					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(rackPose[3]));
 				}
 				matrices.translate(relX, BALL_R, relZ);
 				matrices.multiply(tracker.rotations[idx]);
@@ -684,8 +717,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		float halfBedZ = (float) (dims.halfWidth() * RENDER_SCALE);
 		float extChuteZ = halfBedZ + EXT_CHUTE_Z_OFFSET;
 		float chuteStartX = -halfBedX - 0.16F;
-		float chuteCornerX = halfBedX + 0.19F;
-		float trayApexX = halfBedX - 0.12F;
+		float chuteCornerX = halfBedX + 0.06F;
+		float trayBaseX = halfBedX - 0.10F;
 		List<PocketZone> pockets = dims.pockets();
 		float[] slotXZ = new float[2];
 
@@ -697,11 +730,11 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 				tracker.trayStartMs[num] = tracker.trayInitialized ? nowMs : (nowMs - 2000L);
 			}
 			float prog = MathHelper.clamp((nowMs - tracker.trayStartMs[num]) / 1600.0F, 0.0F, 1.0F);
-			trayRackOffset(slot, slotXZ);
+			trayRackOffsetOutwardApex(slot, slotXZ);
 
 			if (prog >= 1.0F) {
 				matrices.push();
-				matrices.translate(trayApexX, TRAY_APEX_Y, 0.0F);
+				matrices.translate(trayBaseX, TRAY_BASE_Y, 0.0F);
 				matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(TRAY_TILT_DEG));
 				matrices.translate(slotXZ[0], BALL_R, slotXZ[1]);
 				drawBallSphere(matrices, vc, light, id);
@@ -710,8 +743,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			}
 
 			float tiltRad = (float) Math.toRadians(TRAY_TILT_DEG);
-			float slotWorldX = trayApexX + slotXZ[0] * MathHelper.cos(tiltRad);
-			float slotWorldY = TRAY_APEX_Y + slotXZ[0] * MathHelper.sin(tiltRad) + BALL_R;
+			float slotWorldX = trayBaseX + slotXZ[0] * MathHelper.cos(tiltRad) - BALL_R * MathHelper.sin(tiltRad);
+			float slotWorldY = TRAY_BASE_Y + slotXZ[0] * MathHelper.sin(tiltRad) + BALL_R * MathHelper.cos(tiltRad);
 			float slotWorldZ = slotXZ[1];
 
 			BallState bs = entity.getRuleEngine().findBall(id);

@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.sport.billiards.block;
 import com.mojang.serialization.MapCodec;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
+import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
 import net.minecraft.block.BlockState;
@@ -148,20 +149,23 @@ public class BilliardsTableBlock extends BlockWithEntity {
 	}
 
 	public static ActionResult handleInteraction(World world, BlockPos centerPos, PlayerEntity player) {
-		if (world.isClient) {
-			return ActionResult.SUCCESS;
-		}
-		if (!(player instanceof ServerPlayerEntity)) {
+		if (player == null) {
 			return ActionResult.PASS;
 		}
-		ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
-		BlockEntity be = world.getBlockEntity(centerPos);
-		if (!(be instanceof BilliardsTableBlockEntity)) {
-			return ActionResult.PASS;
-		}
-		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
-		ItemStack held = serverPlayer.getMainHandStack();
-		if (held.isEmpty() || serverPlayer.isSneaking()) {
+		ItemStack held = player.getMainHandStack();
+		if (player.isSneaking()) {
+			if (world.isClient) {
+				return ActionResult.SUCCESS;
+			}
+			if (!(player instanceof ServerPlayerEntity)) {
+				return ActionResult.PASS;
+			}
+			ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
+			BlockEntity be = world.getBlockEntity(centerPos);
+			if (!(be instanceof BilliardsTableBlockEntity)) {
+				return ActionResult.PASS;
+			}
+			BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
 			if (!table.tryResetRack(serverPlayer)) {
 				serverPlayer.sendMessage(
 						Text.translatable("message.ballsports.billiards.racking").formatted(Formatting.YELLOW), true);
@@ -175,8 +179,19 @@ public class BilliardsTableBlock extends BlockWithEntity {
 		if (held.getItem() instanceof BilliardsCueItem) {
 			return ActionResult.PASS;
 		}
-		serverPlayer.sendMessage(
-				Text.translatable("message.ballsports.billiards.empty_hand_hint").formatted(Formatting.GRAY), true);
+		if (world.isClient) {
+			return ActionResult.SUCCESS;
+		}
+		if (!(player instanceof ServerPlayerEntity)) {
+			return ActionResult.PASS;
+		}
+		ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
+		BlockEntity be = world.getBlockEntity(centerPos);
+		if (!(be instanceof BilliardsTableBlockEntity)) {
+			return ActionResult.PASS;
+		}
+		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
+		BilliardsNetwork.sendOpenSettings(serverPlayer, centerPos, table.getMaidDifficulty());
 		return ActionResult.SUCCESS;
 	}
 

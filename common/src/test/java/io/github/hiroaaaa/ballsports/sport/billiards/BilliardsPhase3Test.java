@@ -233,6 +233,41 @@ public class BilliardsPhase3Test {
 	}
 
 	@Test
+	void maidPerimeterRoutingGeneratesObstacleFreeCornerQueue() {
+		// Opposite side N (-Z) to S (+Z): must queue at least 2 outer corners without crossing table
+		List<double[]> oppSide = BilliardsMaidStateLogic.computePerimeterWaypointsLocalBlocks(
+				0.0, -2.35, 0.0, 2.35, BilliardsMaidStateLogic.SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS);
+		assertTrue(oppSide.size() >= 3, "Opposite-side route must emit >= 2 corners + final target, got " + oppSide.size());
+		double prevX = 0.0;
+		double prevZ = -2.35;
+		for (int i = 0; i < oppSide.size(); i++) {
+			double[] wp = oppSide.get(i);
+			assertFalse(BilliardsMaidStateLogic.segmentIntersectsTableObstacle(prevX, prevZ, wp[0], wp[1], 0.55),
+					"Waypoint segment " + i + " must stay outside the 5x3 table obstacle box");
+			prevX = wp[0];
+			prevZ = wp[1];
+		}
+
+		// Adjacent side W (-X) to N (-Z): must emit corner and end cleanly without table overlap
+		List<double[]> adjSide = BilliardsMaidStateLogic.computePerimeterWaypointsLocalBlocks(
+				-3.40, 0.0, 0.0, -2.40, BilliardsMaidStateLogic.SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS);
+		assertTrue(adjSide.size() >= 2);
+		double[] nPush = BilliardsMaidStateLogic.computeOutwardPushNormalLocalBlocks(0.2, 2.1);
+		assertEquals(0.0, nPush[0], 1.0e-6);
+		assertEquals(1.0, nPush[1], 1.0e-6);
+	}
+
+	@Test
+	void maidBilliardsDifficultyClampsCyclesAndMapsKeys() {
+		assertEquals(0, BilliardsMaidStateLogic.clampMaidDifficulty(-3));
+		assertEquals(4, BilliardsMaidStateLogic.clampMaidDifficulty(99));
+		assertEquals(1, BilliardsMaidStateLogic.nextMaidDifficulty(0));
+		assertEquals(0, BilliardsMaidStateLogic.nextMaidDifficulty(4));
+		assertEquals("gui.ballsports.maid.difficulty.easy", BilliardsMaidStateLogic.maidDifficultyLangKey(0));
+		assertEquals("gui.ballsports.maid.difficulty.godlike", BilliardsMaidStateLogic.maidDifficultyLangKey(4));
+	}
+
+	@Test
 	void turnSwitchAndSeatLabelConsistencyMatchesRuleEngine() {
 		EightBallRuleEngine engine = new EightBallRuleEngine(DIMS);
 		assertEquals(PlayerSeat.PLAYER_ONE, engine.currentShooter());

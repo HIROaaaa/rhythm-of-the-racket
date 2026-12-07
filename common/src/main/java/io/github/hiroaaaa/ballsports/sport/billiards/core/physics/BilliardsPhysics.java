@@ -28,7 +28,8 @@ public final class BilliardsPhysics {
 	public static final double CUSHION_ENGLISH_FACTOR = 0.28;
 	public static final double POCKET_FUNNEL_ACCEL = 1.80;
 	public static final double MIN_SHOT_SPEED = 0.45;
-	public static final double MAX_SHOT_SPEED = 6.80;
+	public static final double CONTROL_SHOT_SPEED = 6.80;
+	public static final double MAX_SHOT_SPEED = 10.50;
 	public static final double SLIP_EPS = 0.02;
 	public static final double STOP_SPEED_EPS = 0.008;
 	public static final double STOP_SPIN_EPS = 0.35;
@@ -167,7 +168,10 @@ public final class BilliardsPhysics {
 			cueBall.stop();
 			return;
 		}
-		double v0 = MIN_SHOT_SPEED + (MAX_SHOT_SPEED - MIN_SHOT_SPEED) * Math.pow(effPower, 1.15);
+		// Keep low-to-medium positional control calibrated while ramping smoothly to explosive break speeds near full power.
+		double v0 = MIN_SHOT_SPEED
+				+ (CONTROL_SHOT_SPEED - MIN_SHOT_SPEED) * Math.pow(effPower, 1.15)
+				+ (MAX_SHOT_SPEED - CONTROL_SHOT_SPEED) * Math.pow(effPower, 7.0);
 		double ux = Math.cos(input.yaw());
 		double uz = Math.sin(input.yaw());
 		double r = dims.ballRadius();
@@ -216,8 +220,8 @@ public final class BilliardsPhysics {
 		}
 		double maxStepDist = Math.max(1.0e-4, 0.25 * dims.ballRadius());
 		int substeps = Math.max(1, (int) Math.ceil((maxSpeed * dt) / maxStepDist));
-		if (substeps > 32) {
-			substeps = 32;
+		if (substeps > 96) {
+			substeps = 96;
 		}
 		double subDt = dt / substeps;
 		for (int s = 0; s < substeps; s++) {

@@ -33,6 +33,11 @@ public final class ModSounds {
 	public static SoundEvent MAHJONG_VOICE_CHANKAN;
 	public static SoundEvent MAHJONG_VOICE_HAITEI;
 
+	public static SoundEvent BILLIARDS_CUE_HIT;
+	public static SoundEvent BILLIARDS_BALL_CLACK;
+	public static SoundEvent BILLIARDS_CUSHION;
+	public static SoundEvent BILLIARDS_POCKET;
+
 	private static final Map<String, SoundEvent> VOICE_BY_SLOT = new HashMap<String, SoundEvent>();
 
 	private ModSounds() {
@@ -59,6 +64,15 @@ public final class ModSounds {
 		regVoice("rinshan", s -> MAHJONG_VOICE_RINSHAN = s);
 		regVoice("chankan", s -> MAHJONG_VOICE_CHANKAN = s);
 		regVoice("haitei", s -> MAHJONG_VOICE_HAITEI = s);
+
+		regSound("billiards.cue_hit", s -> BILLIARDS_CUE_HIT = s);
+		regSound("billiards.ball_clack", s -> BILLIARDS_BALL_CLACK = s);
+		regSound("billiards.cushion", s -> BILLIARDS_CUSHION = s);
+		regSound("billiards.pocket", s -> BILLIARDS_POCKET = s);
+	}
+
+	private static void regSound(String path, Consumer<SoundEvent> setter) {
+		Registrar.soundEvent(path, () -> SoundEvent.of(Registrar.id(path)), setter);
 	}
 
 	private static void regVoice(String slot, Consumer<SoundEvent> setter) {

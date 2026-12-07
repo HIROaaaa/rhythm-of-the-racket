@@ -4,6 +4,8 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceL
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -22,8 +24,19 @@ public final class BilliardsMaidStateLogic {
 	public static final double TABLE_FOOTPRINT_HALF_WID_BLOCKS = 1.50;
 	public static final double SAFE_CORRIDOR_MIN_MARGIN_BLOCKS = 0.75;
 	public static final double SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS = 0.85;
+	public static final double SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS = 0.90;
+	public static final double MAID_WAYPOINT_ADVANCE_TOLERANCE_BLOCKS = 0.65;
 	public static final double MAID_STAND_ARRIVAL_TOLERANCE_BLOCKS = 0.45;
 	public static final int MAID_APPROACH_REPLAN_TICKS = 70;
+	public static final int DEFAULT_MAID_DIFFICULTY = 1;
+
+	private static final String[] DIFFICULTY_LANG_KEYS = new String[]{
+			"gui.ballsports.maid.difficulty.easy",
+			"gui.ballsports.maid.difficulty.normal",
+			"gui.ballsports.maid.difficulty.hard",
+			"gui.ballsports.maid.difficulty.lunatic",
+			"gui.ballsports.maid.difficulty.godlike"
+	};
 
 	private BilliardsMaidStateLogic() {
 	}
@@ -146,6 +159,140 @@ public final class BilliardsMaidStateLogic {
 			sideX = curBx >= 0.0 ? 1.0 : -1.0;
 		}
 		return new double[]{sideX * cornerX, sideZ * cornerZ};
+	}
+
+	public static int clampMaidDifficulty(int id) {
+		if (id < 0) {
+			return 0;
+		}
+		if (id >= DIFFICULTY_LANG_KEYS.length) {
+			return DIFFICULTY_LANG_KEYS.length - 1;
+		}
+		return id;
+	}
+
+	public static int nextMaidDifficulty(int id) {
+		return (clampMaidDifficulty(id) + 1) % DIFFICULTY_LANG_KEYS.length;
+	}
+
+	public static String maidDifficultyLangKey(int id) {
+		return DIFFICULTY_LANG_KEYS[clampMaidDifficulty(id)];
+	}
+
+	public static boolean segmentIntersectsTableObstacle(double x0,
+														 double z0,
+														 double x1,
+														 double z1,
+														 double marginBlocks) {
+		double hx = TABLE_FOOTPRINT_HALF_LEN_BLOCKS + Math.max(0.0, marginBlocks);
+		double hz = TABLE_FOOTPRINT_HALF_WID_BLOCKS + Math.max(0.0, marginBlocks);
+		final int samples = 24;
+		for (int i = 0; i <= samples; i++) {
+			double t = (double) i / (double) samples;
+			double sx = x0 + (x1 - x0) * t;
+			double sz = z0 + (z1 - z0) * t;
+			if (Math.abs(sx) < hx && Math.abs(sz) < hz) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Generates an ordered, obstacle-free outer-corridor waypoint queue around the 5x3 table
+	 * using its 4 expanded corners (+/-3.40, +/-2.40) so maids walk smoothly around corners
+	 * instead of pushing directly against table sides.
+	 */
+	public static List<double[]> computePerimeterWaypointsLocalBlocks(double curBx,
+																	  double curBz,
+																	  double targetBx,
+																	  double targetBz,
+																	  double marginBlocks) {
+		double m = Double.isFinite(marginBlocks)
+				? Math.max(SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS, marginBlocks)
+				: SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS;
+		double obstacleMargin = 0.55;
+		List<double[]> direct = new ArrayList<double[]>(1);
+		if (!segmentIntersectsTableObstacle(curBx, curBz, targetBx, targetBz, obstacleMargin)) {
+			direct.add(new double[]{targetBx, targetBz});
+			return direct;
+		}
+
+		double cx = TABLE_FOOTPRINT_HALF_LEN_BLOCKS + m;
+		double cz = TABLE_FOOTPRINT_HALF_WID_BLOCKS + m;
+		double[][] corners = new double[][]{
+				{cx, -cz},
+				{cx, cz},
+				{-cx, cz},
+				{-cx, -cz}
+		};
+
+		List<double[]> bestPath = null;
+		double bestLen = Double.POSITIVE_INFINITY;
+
+		// Single intermediate corner candidates
+		for (int i = 0; i < 4; i++) {
+			double[] c = corners[i];
+			if (!segmentIntersectsTableObstacle(curBx, curBz, c[0], c[1], obstacleMargin)
+					&& !segmentIntersectsTableObstacle(c[0], c[1], targetBx, targetBz, obstacleMargin)) {
+				double len = Math.hypot(c[0] - curBx, c[1] - curBz) + Math.hypot(targetBx - c[0], targetBz - c[1]);
+				if (len < bestLen) {
+					bestLen = len;
+					bestPath = new ArrayList<double[]>(2);
+					bestPath.add(c);
+					bestPath.add(new double[]{targetBx, targetBz});
+				}
+			}
+		}
+
+		// Adjacent double-corner perimeter paths (CW and CCW around the table)
+		for (int i = 0; i < 4; i++) {
+			int[] nextIndices = new int[]{(i + 1) % 4, (i + 3) % 4};
+			for (int n = 0; n < nextIndices.length; n++) {
+				int j = nextIndices[n];
+				double[] c1 = corners[i];
+				double[] c2 = corners[j];
+				if (!segmentIntersectsTableObstacle(curBx, curBz, c1[0], c1[1], obstacleMargin)
+						&& !segmentIntersectsTableObstacle(c2[0], c2[1], targetBx, targetBz, obstacleMargin)) {
+					double len = Math.hypot(c1[0] - curBx, c1[1] - curBz)
+							+ Math.hypot(c2[0] - c1[0], c2[1] - c1[1])
+							+ Math.hypot(targetBx - c2[0], targetBz - c2[1]);
+					if (len < bestLen) {
+						bestLen = len;
+						bestPath = new ArrayList<double[]>(3);
+						bestPath.add(c1);
+						bestPath.add(c2);
+						bestPath.add(new double[]{targetBx, targetBz});
+					}
+				}
+			}
+		}
+
+		if (bestPath != null) {
+			return bestPath;
+		}
+		int nearest = 0;
+		double nearestDist = Double.POSITIVE_INFINITY;
+		for (int i = 0; i < 4; i++) {
+			double d = Math.hypot(corners[i][0] - curBx, corners[i][1] - curBz);
+			if (d < nearestDist) {
+				nearestDist = d;
+				nearest = i;
+			}
+		}
+		List<double[]> fallback = new ArrayList<double[]>(2);
+		fallback.add(corners[nearest]);
+		fallback.add(new double[]{targetBx, targetBz});
+		return fallback;
+	}
+
+	public static double[] computeOutwardPushNormalLocalBlocks(double localBlockX, double localBlockZ) {
+		double dx = Math.abs(localBlockX) - TABLE_FOOTPRINT_HALF_LEN_BLOCKS;
+		double dz = Math.abs(localBlockZ) - TABLE_FOOTPRINT_HALF_WID_BLOCKS;
+		if (dx >= dz) {
+			return new double[]{localBlockX >= 0.0 ? 1.0 : -1.0, 0.0};
+		}
+		return new double[]{0.0, localBlockZ >= 0.0 ? 1.0 : -1.0};
 	}
 
 	public static boolean canMaidClaimTurn(PlayerSeat currentShooter,

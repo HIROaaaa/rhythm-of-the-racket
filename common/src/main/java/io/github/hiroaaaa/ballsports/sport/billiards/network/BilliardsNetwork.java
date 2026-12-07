@@ -30,7 +30,9 @@ public final class BilliardsNetwork {
 	public static final Identifier C2S_SHOT_CHANNEL = BallSportsMod.id("billiards_shot");
 	public static final Identifier C2S_PLACE_BALL_CHANNEL = BallSportsMod.id("billiards_place_ball");
 	public static final Identifier C2S_STANCE_CHANNEL = BallSportsMod.id("billiards_stance");
+	public static final Identifier C2S_TABLE_SETTINGS_CHANNEL = BallSportsMod.id("billiards_table_settings");
 	public static final Identifier S2C_POSE_CHANNEL = BallSportsMod.id("billiards_pose");
+	public static final Identifier S2C_OPEN_SETTINGS_CHANNEL = BallSportsMod.id("billiards_open_settings");
 
 	private BilliardsNetwork() {
 	}
@@ -64,6 +66,25 @@ public final class BilliardsNetwork {
 			float anchorYaw = buf.isReadable() ? buf.readFloat() : localYaw;
 			server.execute(() -> handleStance(player, tablePos, active, localYaw, power, reqRestCue, tipX, tipY, anchorYaw));
 		});
+
+		BallSportsServices.PLATFORM.registerC2S(C2S_TABLE_SETTINGS_CHANNEL, (server, player, buf) -> {
+			BlockPos tablePos = buf.readBlockPos();
+			int maidDiff = buf.readVarInt();
+			server.execute(() -> handleTableSettings(player, tablePos, maidDiff));
+		});
+	}
+
+	private static void handleTableSettings(ServerPlayerEntity player, BlockPos tablePos, int maidDiff) {
+		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+			return;
+		}
+		if (player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 8.5 * 8.5) {
+			return;
+		}
+		BlockEntity be = player.getWorld().getBlockEntity(tablePos);
+		if (be instanceof BilliardsTableBlockEntity) {
+			((BilliardsTableBlockEntity) be).setMaidDifficulty(maidDiff);
+		}
 	}
 
 	private static void handleShot(ServerPlayerEntity player,
@@ -220,6 +241,27 @@ public final class BilliardsNetwork {
 			buf.writeFloat(tipX);
 			buf.writeFloat(tipY);
 			buf.writeFloat(anchorYaw);
+		});
+	}
+
+	public static void sendTableSettings(BlockPos tablePos, int maidDifficulty) {
+		if (tablePos == null) {
+			return;
+		}
+		BallSportsServices.PLATFORM.sendToServer(C2S_TABLE_SETTINGS_CHANNEL, buf -> {
+			buf.writeBlockPos(tablePos);
+			buf.writeVarInt(maidDifficulty);
+		});
+	}
+
+	public static void sendOpenSettings(ServerPlayerEntity player, BlockPos tablePos, int maidDifficulty) {
+		if (player == null || tablePos == null
+				|| !BallSportsServices.PLATFORM.canSendToPlayer(player, S2C_OPEN_SETTINGS_CHANNEL)) {
+			return;
+		}
+		BallSportsServices.PLATFORM.sendToPlayer(player, S2C_OPEN_SETTINGS_CHANNEL, buf -> {
+			buf.writeBlockPos(tablePos);
+			buf.writeVarInt(maidDifficulty);
 		});
 	}
 

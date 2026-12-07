@@ -33,6 +33,7 @@ public final class BallSportsClientSettings {
 		public boolean mahjongParticleEffectsEnabled = true;
 		public boolean mahjongVoiceEnabled = true;
 		public boolean billiardsAimGuideEnabled = false;
+		public int billiardsMaidDifficulty = 1;
 	}
 
 	private static Data data = new Data();
@@ -221,6 +222,15 @@ public final class BallSportsClientSettings {
 
 	public static void setBilliardsAimGuideEnabled(boolean enabled) {
 		data.billiardsAimGuideEnabled = enabled;
+		save();
+	}
+
+	public static int getBilliardsMaidDifficulty() {
+		return Math.max(0, Math.min(4, data.billiardsMaidDifficulty));
+	}
+
+	public static void setBilliardsMaidDifficulty(int difficulty) {
+		data.billiardsMaidDifficulty = Math.max(0, Math.min(4, difficulty));
 		save();
 	}
 }

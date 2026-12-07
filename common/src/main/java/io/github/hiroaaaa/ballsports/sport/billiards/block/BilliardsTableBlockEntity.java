@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.block;
 
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
+import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
@@ -27,6 +28,7 @@ import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -64,10 +66,15 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 	private final Set<BallId> traceObjHitRail = new LinkedHashSet<BallId>();
 	private int traceBallCols;
 	private int traceRailCols;
-	private int soundCooldownTicks;
+	private int tickBallHits;
+	private double tickMaxBallSpeed;
+	private int tickRailHits;
+	private double tickMaxRailSpeed;
+	private int tickPocketHits;
 	private int rackAnimTicksRemaining;
 	private int rackAnimSeq;
 	private long humanRackGraceUntilTick;
+	private int maidDifficulty = BilliardsMaidStateLogic.DEFAULT_MAID_DIFFICULTY;
 
 	private UUID seatOneUuid;
 	private boolean seatOneIsMaid;
@@ -80,6 +87,11 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		@Override
 		public void onBallCollision(BallState a, BallState b) {
 			traceBallCols++;
+			tickBallHits++;
+			double relSpeed = Math.hypot(a.vx() - b.vx(), a.vz() - b.vz());
+			if (relSpeed > tickMaxBallSpeed) {
+				tickMaxBallSpeed = relSpeed;
+			}
 			if (traceFirstHit == null) {
 				if (a.id().isCueBall() && b.id().isObjectBall()) {
 					traceFirstHit = b.id();
@@ -92,6 +104,11 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		@Override
 		public void onRailCollision(BallState ball) {
 			traceRailCols++;
+			tickRailHits++;
+			double spd = ball.speed();
+			if (spd > tickMaxRailSpeed) {
+				tickMaxRailSpeed = spd;
+			}
 			if (traceFirstHit != null) {
 				traceAnyRailAfterFirst = true;
 			}
@@ -103,6 +120,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		@Override
 		public void onBallPocketed(BallState ball, PocketZone pocket) {
 			tracePocketed.add(ball.id());
+			tickPocketHits++;
 			if (ball.id().isObjectBall() && !pocketedTrayOrder.contains(ball.id())) {
 				pocketedTrayOrder.add(ball.id());
 			}
@@ -118,9 +136,6 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		if (world == null || world.isClient) {
 			return;
 		}
-		if (be.soundCooldownTicks > 0) {
-			be.soundCooldownTicks--;
-		}
 		if (be.rackAnimTicksRemaining > 0) {
 			be.rackAnimTicksRemaining--;
 			if (be.rackAnimTicksRemaining == 0) {
@@ -132,18 +147,40 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 			return;
 		}
 
-		int prevBallCols = be.traceBallCols;
-		int prevPocketed = be.tracePocketed.size();
+		be.tickBallHits = 0;
+		be.tickMaxBallSpeed = 0.0;
+		be.tickRailHits = 0;
+		be.tickMaxRailSpeed = 0.0;
+		be.tickPocketHits = 0;
 		BilliardsPhysics.step(be.ruleEngine.balls(), be.dims, TICK_DT,
 				BilliardsPhysics.BALL_RESTITUTION, be.activeRecorder);
 		be.shotElapsedSeconds += TICK_DT;
 
-		if (be.traceBallCols > prevBallCols && be.soundCooldownTicks == 0) {
-			world.playSound(null, pos, SoundEvents.BLOCK_STONE_HIT, SoundCategory.BLOCKS, 0.45F, 1.65F);
-			be.soundCooldownTicks = 2;
+		if (be.tickBallHits > 0) {
+			float intensity = (float) Math.max(0.15, Math.min(1.0, be.tickMaxBallSpeed / 7.5));
+			SoundEvent clackSfx = ModSounds.BILLIARDS_BALL_CLACK != null
+					? ModSounds.BILLIARDS_BALL_CLACK
+					: SoundEvents.BLOCK_STONE_HIT;
+			int plays = Math.min(2, be.tickBallHits);
+			for (int s = 0; s < plays; s++) {
+				float vol = (0.28F + 0.72F * intensity) * (s == 0 ? 1.0F : 0.65F);
+				float pitch = 0.92F + 0.18F * intensity + s * 0.05F;
+				world.playSound(null, pos, clackSfx, SoundCategory.BLOCKS, vol, pitch);
+			}
 		}
-		if (be.tracePocketed.size() > prevPocketed) {
-			world.playSound(null, pos, SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON, SoundCategory.BLOCKS, 0.65F, 0.75F);
+		if (be.tickRailHits > 0) {
+			float rIntensity = (float) Math.max(0.15, Math.min(1.0, be.tickMaxRailSpeed / 6.0));
+			SoundEvent cushionSfx = ModSounds.BILLIARDS_CUSHION != null
+					? ModSounds.BILLIARDS_CUSHION
+					: SoundEvents.BLOCK_WOOL_HIT;
+			world.playSound(null, pos, cushionSfx, SoundCategory.BLOCKS,
+					0.25F + 0.65F * rIntensity, 0.88F + 0.16F * rIntensity);
+		}
+		if (be.tickPocketHits > 0) {
+			SoundEvent pocketSfx = ModSounds.BILLIARDS_POCKET != null
+					? ModSounds.BILLIARDS_POCKET
+					: SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON;
+			world.playSound(null, pos, pocketSfx, SoundCategory.BLOCKS, 0.85F, 0.94F);
 		}
 
 		boolean settled = BilliardsPhysics.isTableAtRest(be.ruleEngine.balls(), be.dims);
@@ -233,8 +270,13 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 			return false;
 		}
 		if (this.world != null && !this.world.isClient) {
-			float vol = 0.50F + 0.50F * (float) input.effectivePower();
-			this.world.playSound(null, this.pos, SoundEvents.BLOCK_WOOD_HIT, SoundCategory.BLOCKS, vol, 1.25F);
+			float eff = (float) input.effectivePower();
+			float vol = 0.35F + 0.65F * eff;
+			float pitch = 0.90F + 0.22F * eff;
+			SoundEvent cueSfx = ModSounds.BILLIARDS_CUE_HIT != null
+					? ModSounds.BILLIARDS_CUE_HIT
+					: SoundEvents.BLOCK_WOOD_HIT;
+			this.world.playSound(null, this.pos, cueSfx, SoundCategory.BLOCKS, vol, pitch);
 			boolean seatChanged = false;
 			if (shooter != null) {
 				boolean isMaid = !(shooter instanceof PlayerEntity);
@@ -386,6 +428,18 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		return worldTime > 0L && worldTime < this.humanRackGraceUntilTick;
 	}
 
+	public int getMaidDifficulty() {
+		return this.maidDifficulty;
+	}
+
+	public void setMaidDifficulty(int diff) {
+		int clamped = BilliardsMaidStateLogic.clampMaidDifficulty(diff);
+		if (this.maidDifficulty != clamped) {
+			this.maidDifficulty = clamped;
+			markDirtyAndSync();
+		}
+	}
+
 	public BilliardsMaidStateLogic.SeatKind getSeatKind(PlayerSeat seat) {
 		return seat == PlayerSeat.PLAYER_TWO ? this.seatTwoKind : this.seatOneKind;
 	}
@@ -531,6 +585,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		}
 		nbt.putInt("RackAnimTicks", forClientSync ? this.rackAnimTicksRemaining : 0);
 		nbt.putInt("RackAnimSeq", this.rackAnimSeq);
+		nbt.putInt("MaidDifficulty", this.maidDifficulty);
 
 		int[] trayNums = new int[this.pocketedTrayOrder.size()];
 		for (int i = 0; i < this.pocketedTrayOrder.size(); i++) {
@@ -613,6 +668,9 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		} else {
 			// Guard against unfinished rack animation lingering across chunk reload
 			this.rackAnimTicksRemaining = 0;
+		}
+		if (nbt.contains("MaidDifficulty", NbtElement.INT_TYPE)) {
+			this.maidDifficulty = BilliardsMaidStateLogic.clampMaidDifficulty(nbt.getInt("MaidDifficulty"));
 		}
 
 		this.pocketedTrayOrder.clear();
