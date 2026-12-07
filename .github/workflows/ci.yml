@@ -1,0 +1,68 @@
+name: CI (MC 1.20.1 Forge)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run static gates & bilingual lang parity check
+        run: |
+          node tools/java8_check.js
+          node tools/arch_check.js
+          node -e "
+            const fs = require('fs');
+            const zh = Object.keys(JSON.parse(fs.readFileSync('common/src/main/resources/assets/ballsports/lang/zh_cn.json', 'utf8')));
+            const en = Object.keys(JSON.parse(fs.readFileSync('common/src/main/resources/assets/ballsports/lang/en_us.json', 'utf8')));
+            const zhSet = new Set(zh), enSet = new Set(en);
+            const missEn = zh.filter(k => !enSet.has(k));
+            const missZh = en.filter(k => !zhSet.has(k));
+            if (missEn.length || missZh.length) {
+              console.error('Lang mismatch:', { missEn, missZh });
+              process.exit(1);
+            }
+            console.log('Bilingual lang parity OK:', zh.length, 'keys');
+          "
+
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests and Forge build
+        run: ./gradlew :common:test :forge:build --no-daemon --console=plain
+
+      - name: Upload Forge build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rhythm-of-the-racket-mc1.20.1-forge
+          path: |
+            forge/build/libs/Rhythm-of-the-Racket-*.jar
+            !forge/build/libs/*-dev*.jar
+            !forge/build/libs/*-sources*.jar
+          if-no-files-found: error
+          retention-days: 14
