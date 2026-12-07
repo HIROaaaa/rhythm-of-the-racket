@@ -7,7 +7,11 @@
 	"authors": [
 		"HIROaaaa"
 	],
-	"contact": {},
+	"contact": {
+		"homepage": "https://github.com/HIROaaaa/pingpong-mod",
+		"sources": "https://github.com/HIROaaaa/pingpong-mod",
+		"issues": "https://github.com/HIROaaaa/pingpong-mod/issues"
+	},
 	"license": "MIT",
 	"icon": "assets/ballsports/icon.png",
 	"environment": "*",

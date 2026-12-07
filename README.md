@@ -55,6 +55,8 @@
 
 项目使用 **Gradle Java Toolchain**（配合 Foojay Resolver）自动解析与下载对应版本 JDK（`main` 为 JDK 17，`mc/1.21.1` 为 JDK 21），无需在仓库内写死本机路径；如需指定本机 JDK 路径，请在个人 `~/.gradle/gradle.properties` 中配置。
 
+> 提示：构建 `mc/1.21.1` 分支需使用 **JDK 21** 启动 Gradle（如先将 `JAVA_HOME` 指向 JDK 21）。
+
 ```bash
 # 运行核心模块单元测试（85 项纯 Java 规则与物理测试）
 ./gradlew :common:test
