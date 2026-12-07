@@ -1,0 +1,52 @@
+package io.github.hiroaaaa.ballsports.core.registry;
+
+
+import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
+import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
+import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.core.registry.Registrar;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.SpawnGroup;
+
+/** 实体类型注册（跨 Fabric / Forge 通用）。 */
+public final class ModEntities {
+
+	/**
+	 * 乒乓球实体。
+	 * - trackRangeBlocks = 128：128 格内可见
+	 * - trackedUpdateRate = 1：每 tick 同步一次位置（球很快，慢了会瞬移）
+	 */
+	public static EntityType<PingPongBallEntity> PINGPONG_BALL;
+
+	/** 羽毛球实体：气动阻力 + 高远/扣杀空气切变，trackRange = 128，每 tick 同步。 */
+	public static EntityType<ShuttlecockEntity> SHUTTLECOCK;
+
+	/** 麻将桌通用座位实体（隐形，兼容玩家与女仆入座）。 */
+	public static EntityType<MahjongSeatEntity> MAHJONG_SEAT;
+
+	private ModEntities() {
+	}
+
+	/** 触发实体类型注册。 */
+	public static void register() {
+		Registrar.entityType(
+				"pingpong_ball",
+				() -> BallSportsServices.PLATFORM.createEntityType(
+						PingPongBallEntity::new, SpawnGroup.MISC, 0.20F, 0.20F, 192, 1),
+				v -> PINGPONG_BALL = v
+		);
+		Registrar.entityType(
+				"shuttlecock",
+				() -> BallSportsServices.PLATFORM.createEntityType(
+						ShuttlecockEntity::new, SpawnGroup.MISC, 0.24F, 0.24F, 192, 1),
+				v -> SHUTTLECOCK = v
+		);
+		Registrar.entityType(
+				"mahjong_seat",
+				() -> BallSportsServices.PLATFORM.createEntityType(
+						MahjongSeatEntity::new, SpawnGroup.MISC, 0.20F, 0.05F, 64, 10),
+				v -> MAHJONG_SEAT = v
+		);
+	}
+}

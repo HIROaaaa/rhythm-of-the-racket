@@ -62,11 +62,11 @@ jar {
 	manifest {
 		attributes(
 				'Specification-Title': 'ballsports',
-				'Specification-Vendor': 'whale',
+				'Specification-Vendor': 'HIROaaaa',
 				'Specification-Version': '1',
 				'Implementation-Title': rootProject.archives_base_name,
 				'Implementation-Version': project.version,
-				'Implementation-Vendor': 'whale'
+				'Implementation-Vendor': 'HIROaaaa'
 		)
 	}
 }

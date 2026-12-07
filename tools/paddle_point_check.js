@@ -16,9 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const ARM_POSE = fs.existsSync(path.join(ROOT, 'common/src/main/java/com/whale/pingpong/util/ArmPose.java'))
-  ? 'common/src/main/java/com/whale/pingpong/util/ArmPose.java'
-  : 'src/main/java/com/whale/pingpong/util/ArmPose.java';
+const ARM_POSE = 'common/src/main/java/io/github/hiroaaaa/ballsports/core/util/ArmPose.java';
 const src = fs.readFileSync(path.join(ROOT, ARM_POSE), 'utf8');
 
 function constOf(name, type = 'double') {

@@ -113,7 +113,7 @@ if (fmj) {
   check('元数据文件存在', false);
 }
 
-const DEFAULT_CLASS = 'com/whale/ballsports/sport/pingpong/entity/PingPongBallEntity.class';
+const DEFAULT_CLASS = 'io/github/hiroaaaa/ballsports/sport/pingpong/entity/PingPongBallEntity.class';
 const classCache = new Map();
 function classOf(spec) {
   const at = spec.indexOf('@');

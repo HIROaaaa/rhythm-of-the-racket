@@ -238,7 +238,7 @@ flowchart LR
 
 ### 5.1 Phase 1 纯 Java 核心类设计（无 MC 依赖）
 
-建议包结构：`com.whale.mahjong.core`
+建议包结构：`io.github.hiroaaaa.mahjong.core`
 
 ```text
 core/

@@ -29,8 +29,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const PHYSICS = path.join(ROOT, 'src/main/java/com/whale/pingpong/physics/PingPongPhysics.java');
-const ENTITY = path.join(ROOT, 'src/main/java/com/whale/pingpong/entity/PingPongBallEntity.java');
+const PHYSICS = path.join(ROOT, 'common/src/main/java/io/github/hiroaaaa/ballsports/sport/pingpong/physics/PingPongPhysics.java');
+const ENTITY = path.join(ROOT, 'common/src/main/java/io/github/hiroaaaa/ballsports/sport/pingpong/entity/PingPongBallEntity.java');
 
 // ------------------------------------------------------------------
 // 1. 从 Java 源码解析常量（唯一真实来源）

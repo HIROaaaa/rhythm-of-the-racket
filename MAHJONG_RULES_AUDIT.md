@@ -1,6 +1,6 @@
 # 四套麻将规则深度合规审计与修复档案（MAHJONG_RULES_AUDIT）
 
-> 审计范围：`common/src/main/java/com/whale/ballsports/mahjong/core/` 下 `MahjongGame.java`、`AgariHelper.java`、`UkeireHelper.java`、`RiichiRule.java`、`SichuanRule.java`、`HongKongRule.java`、`McrRule.java`、`RuleEvalUtil.java`。
+> 审计范围：`common/src/main/java/io/github/hiroaaaa/ballsports/mahjong/core/` 下 `MahjongGame.java`、`AgariHelper.java`、`UkeireHelper.java`、`RiichiRule.java`、`SichuanRule.java`、`HongKongRule.java`、`McrRule.java`、`RuleEvalUtil.java`。
 
 ---
 

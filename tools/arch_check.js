@@ -76,7 +76,7 @@ let coreToSportFiles = new Map();
 let totalCoreToSportRefs = 0;
 
 for (const mod of MODULE_ROOTS) {
-  const javaBase = path.join(ROOT, mod, 'src', 'main', 'java', 'com', 'whale', 'ballsports');
+  const javaBase = path.join(ROOT, mod, 'src', 'main', 'java', 'io', 'github', 'hiroaaaa', 'ballsports');
   if (!fs.existsSync(javaBase)) continue;
   for (const file of walkJavaFiles(javaBase)) {
     scannedFiles++;
@@ -88,7 +88,7 @@ for (const mod of MODULE_ROOTS) {
     const sportMatch = /^sport\/([^/]+)\//.exec(relFromPkg);
     if (sportMatch) {
       const ownSport = sportMatch[1];
-      for (const hit of findPackageRefs(clean, /com\.whale\.ballsports\.sport\.([a-zA-Z0-9_]+)\b/)) {
+      for (const hit of findPackageRefs(clean, /io\.github\.hiroaaaa\.ballsports\.sport\.([a-zA-Z0-9_]+)\b/)) {
         if (hit.pkg !== ownSport) {
           violations.push(`${relFromRoot}:${hit.line} [sport/${ownSport} -> sport/${hit.pkg}] ${hit.snippet}`);
         }
@@ -102,21 +102,21 @@ for (const mod of MODULE_ROOTS) {
       const slice = maidSliceMatch[1];
       if (slice === 'mixin') continue;
       if (slice === 'core') {
-        for (const hit of findPackageRefs(clean, /com\.whale\.ballsports\.sport\.([a-zA-Z0-9_]+)\b/)) {
+        for (const hit of findPackageRefs(clean, /io\.github\.hiroaaaa\.ballsports\.sport\.([a-zA-Z0-9_]+)\b/)) {
           violations.push(`${relFromRoot}:${hit.line} [compat/maid/core -> sport/${hit.pkg}] ${hit.snippet}`);
         }
-        for (const hit of findPackageRefs(clean, /com\.whale\.ballsports\.compat\.maid\.([a-zA-Z0-9_]+)\b/)) {
+        for (const hit of findPackageRefs(clean, /io\.github\.hiroaaaa\.ballsports\.compat\.maid\.([a-zA-Z0-9_]+)\b/)) {
           if (hit.pkg !== 'core' && !/^[A-Z]/.test(hit.pkg)) {
             violations.push(`${relFromRoot}:${hit.line} [compat/maid/core -> compat/maid/${hit.pkg}] ${hit.snippet}`);
           }
         }
       } else {
-        for (const hit of findPackageRefs(clean, /com\.whale\.ballsports\.sport\.([a-zA-Z0-9_]+)\b/)) {
+        for (const hit of findPackageRefs(clean, /io\.github\.hiroaaaa\.ballsports\.sport\.([a-zA-Z0-9_]+)\b/)) {
           if (hit.pkg !== slice) {
             violations.push(`${relFromRoot}:${hit.line} [compat/maid/${slice} -> sport/${hit.pkg}] ${hit.snippet}`);
           }
         }
-        for (const hit of findPackageRefs(clean, /com\.whale\.ballsports\.compat\.maid\.([a-zA-Z0-9_]+)\b/)) {
+        for (const hit of findPackageRefs(clean, /io\.github\.hiroaaaa\.ballsports\.compat\.maid\.([a-zA-Z0-9_]+)\b/)) {
           if (hit.pkg !== slice && hit.pkg !== 'core' && hit.pkg !== 'mixin' && !/^[A-Z]/.test(hit.pkg)) {
             violations.push(`${relFromRoot}:${hit.line} [compat/maid/${slice} -> compat/maid/${hit.pkg}] ${hit.snippet}`);
           }
@@ -127,7 +127,7 @@ for (const mod of MODULE_ROOTS) {
 
     // 4. common core/** -> sport/** 基线审计与防新增
     if (mod === 'common' && relFromPkg.startsWith('core/')) {
-      const hits = findPackageRefs(clean, /com\.whale\.ballsports\.sport\.([a-zA-Z0-9_]+)\b/);
+      const hits = findPackageRefs(clean, /io\.github\.hiroaaaa\.ballsports\.sport\.([a-zA-Z0-9_]+)\b/);
       if (hits.length > 0) {
         totalCoreToSportRefs += hits.length;
         coreToSportFiles.set(relFromPkg, hits.length);
