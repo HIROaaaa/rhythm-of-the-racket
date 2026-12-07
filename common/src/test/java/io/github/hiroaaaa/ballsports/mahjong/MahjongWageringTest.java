@@ -7,6 +7,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMatchSettlement;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringSeatRole;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringStackSplitter;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -298,5 +299,30 @@ class MahjongWageringTest {
         assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6)),
             tieRes.getPayoutsBySeat().get(Integer.valueOf(1)));
         assertTrue(session.getPotSummary().isEmpty());
+    }
+
+    @Test
+    void testStackSplitBoundariesZeroLoss() {
+        assertTrue(WageringStackSplitter.splitCountByMaxStack(0, 64).isEmpty());
+        assertTrue(WageringStackSplitter.splitCountByMaxStack(-5, 64).isEmpty());
+        assertEquals(Arrays.asList(64, 64), WageringStackSplitter.splitCountByMaxStack(128, 64));
+        assertEquals(Arrays.asList(1, 1), WageringStackSplitter.splitCountByMaxStack(2, 1));
+        assertEquals(Arrays.asList(16, 16), WageringStackSplitter.splitCountByMaxStack(32, 16));
+        assertEquals(Arrays.asList(64, 64, 2), WageringStackSplitter.splitCountByMaxStack(130, 64));
+        assertEquals(Arrays.asList(1, 1, 1, 1, 1), WageringStackSplitter.splitCountByMaxStack(5, 0));
+
+        int[] totals = {1, 16, 63, 64, 65, 128, 255};
+        int[] limits = {1, 16, 64};
+        for (int t : totals) {
+            for (int lim : limits) {
+                List<Integer> parts = WageringStackSplitter.splitCountByMaxStack(t, lim);
+                int sum = 0;
+                for (Integer p : parts) {
+                    assertTrue(p.intValue() >= 1 && p.intValue() <= lim);
+                    sum += p.intValue();
+                }
+                assertEquals(t, sum);
+            }
+        }
     }
 }

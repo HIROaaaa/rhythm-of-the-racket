@@ -195,4 +195,36 @@ class RiichiRuleGoldenTest {
         assertFalse(game3.getRule().canDeclareRiichi(game3, 0, 27),
             "Pure 4-held empty wait (虚听) must not permit Riichi");
     }
+
+    @Test
+    void testRiichiAuthenticScoringScale() {
+        MahjongGame game = new MahjongGame(new RiichiRule());
+        game.startRound(707L);
+        assertEquals(25000, game.getRule().getInitialScore());
+
+        // Non-dealer 1 han 30 fu -> 1000 ron
+        int[] d1Han = new int[4];
+        game.getRule().settleWin(game, 1, 2, false,
+            MahjongRule.WinEvaluation.valid(1, 30, 1000, Arrays.asList("断幺九")), d1Han, new java.util.ArrayList<String>());
+        assertEquals(1000, d1Han[1]);
+        assertEquals(-1000, d1Han[2]);
+
+        // Mangan: non-dealer 8000, dealer (seat 0) 12000
+        int[] dManganChild = new int[4];
+        game.getRule().settleWin(game, 1, 2, false,
+            MahjongRule.WinEvaluation.valid(5, 30, 8000, Arrays.asList("满贯")), dManganChild, new java.util.ArrayList<String>());
+        assertEquals(8000, dManganChild[1]);
+
+        int[] dManganDealer = new int[4];
+        game.getRule().settleWin(game, 0, 1, false,
+            MahjongRule.WinEvaluation.valid(5, 30, 12000, Arrays.asList("满贯")), dManganDealer, new java.util.ArrayList<String>());
+        assertEquals(12000, dManganDealer[0]);
+
+        // Yakuman: non-dealer 32000
+        int[] dYakuman = new int[4];
+        game.getRule().settleWin(game, 1, 2, false,
+            MahjongRule.WinEvaluation.valid(13, 0, 32000, Arrays.asList("国士无双")), dYakuman, new java.util.ArrayList<String>());
+        assertEquals(32000, dYakuman[1]);
+        assertEquals(-32000, dYakuman[2]);
+    }
 }

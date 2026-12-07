@@ -22,6 +22,8 @@ import java.util.List;
 public final class McrRule implements MahjongRule {
 
     public static final int MIN_FAN = 8;
+    public static final int BASE_POINTS = 8;
+    public static final int SCORE_MULTIPLIER = 5;
 
     @Override
     public String getRuleId() {
@@ -426,7 +428,8 @@ public final class McrRule implements MahjongRule {
             yaku.add("花牌x" + flowerFan);
         }
         int totalFan = baseFan + flowerFan;
-        return WinEvaluation.valid(totalFan, 0, totalFan, yaku);
+        int winPoints = (tsumo ? 3 * (BASE_POINTS + totalFan) : (3 * BASE_POINTS + totalFan)) * SCORE_MULTIPLIER;
+        return WinEvaluation.valid(totalFan, 0, winPoints, yaku);
     }
 
     private static int countTriplet(AgariHelper.WinDecomposition dec, List<Meld> melds, int tileId) {
@@ -566,9 +569,10 @@ public final class McrRule implements MahjongRule {
                           int[] scoreDeltas,
                           List<String> logs) {
         int fan = eval.getFan();
-        int base = 8;
+        int base = BASE_POINTS * SCORE_MULTIPLIER;
+        int scaledFan = fan * SCORE_MULTIPLIER;
         if (tsumo) {
-            int per = base + fan;
+            int per = base + scaledFan;
             for (int s = 0; s < 4; s++) {
                 if (s == winnerSeat) {
                     continue;
@@ -583,7 +587,7 @@ public final class McrRule implements MahjongRule {
                 if (s == winnerSeat) {
                     continue;
                 }
-                int pay = (s == loserSeat) ? (base + fan) : base;
+                int pay = (s == loserSeat) ? (base + scaledFan) : base;
                 game.addScore(s, -pay);
                 game.addScore(winnerSeat, pay);
                 scoreDeltas[s] -= pay;

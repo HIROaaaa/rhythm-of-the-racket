@@ -863,5 +863,17 @@
 	"message.ballsports.mahjong.wager_solo_win": "§6[麻将下注] §f大局终局！%s 获胜，获得双倍（2x）托管战利品！",
 	"message.ballsports.mahjong.wager_mp_win": "§6[麻将下注] §f大局终局！%s 独占总奖池全部战利品！",
 	"message.ballsports.mahjong.wager_tie_refund": "§b[麻将下注] §f大局最高分出现绝对平分，所有在场玩家下注物品已原路退回！",
-	"message.ballsports.mahjong.wager_ai_win_confiscated": "§c[麻将下注] §f大局终局由 AI 夺魁，奖池内所有物品已被牌桌没收销毁！"
+	"message.ballsports.mahjong.wager_ai_win_confiscated": "§c[麻将下注] §f大局终局由 AI 夺魁，奖池内所有物品已被牌桌没收销毁！",
+	"message.ballsports.mahjong.wager_inventory_overflow": "§e[麻将下注] §f背包已满，溢出的下注奖励已掉落在脚下！",
+	"guide.ballsports.toc.ch13": "第13章 · 麻将物品下注",
+	"guide.ballsports.ch_mahjong_wager.left.title": "麻将下注开关与模式",
+	"guide.ballsports.ch_mahjong_wager.right.title": "弃注均分与奖池安全",
+	"guide.ballsports.ch_mahjong_wager.h1": "开启开关与下注时机",
+	"guide.ballsports.ch_mahjong_wager.b1": "右键牌桌设置开启下注开关(默认关)。大局首轮与每小局发牌后弹出 20 秒倒计时界面，可确认下注/跟注或弃注。",
+	"guide.ballsports.ch_mahjong_wager.h2": "1P+3AI 双倍 vs 多人通吃",
+	"guide.ballsports.ch_mahjong_wager.b2": "1人+3AI可任意下注，大局胜者双倍(2x)领奖，败则没收；多人联机须同种同量跟注，终局第一名胜者通吃。",
+	"guide.ballsports.ch_mahjong_wager.h3": "弃注销毁与流局滚存",
+	"guide.ballsports.ch_mahjong_wager.b3": "多人弃注按(在场玩家+AI)均分已押物品，AI份额销毁、余数与荒牌流局物品统一滚入奖池；罕见绝对平分原路退回。",
+	"guide.ballsports.ch_mahjong_wager.h4": "奖池保护与满包掉落",
+	"guide.ballsports.ch_mahjong_wager.b4": "奖池全程随区块 NBT 保存，拆桌安全喷出原物；发奖或退还若背包已满，按最大堆叠拆分后自动掉落脚下不吞物。"
 }

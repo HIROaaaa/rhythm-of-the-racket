@@ -38,7 +38,7 @@ public class MaidBallSportsTask implements IMaidTask {
 
 	@Override
 	public ItemStack getIcon() {
-		return ModItems.PINGPONG_PADDLE.getDefaultStack();
+		return ModItems.PINGPONG_GUIDEBOOK.getDefaultStack();
 	}
 
 	@Override

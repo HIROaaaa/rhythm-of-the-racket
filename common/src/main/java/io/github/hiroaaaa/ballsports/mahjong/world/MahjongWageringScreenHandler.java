@@ -11,6 +11,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.screen.slot.Slot;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.ArrayList;
@@ -156,7 +157,25 @@ public class MahjongWageringScreenHandler extends ScreenHandler {
     public void onClosed(PlayerEntity player) {
         super.onClosed(player);
         if (player != null && !player.getWorld().isClient) {
-            this.dropInventory(player, this.wagerInput);
+            List<ItemStack> returned = new ArrayList<ItemStack>();
+            for (int i = 0; i < WAGER_SLOT_COUNT; i++) {
+                ItemStack st = this.wagerInput.getStack(i);
+                if (!st.isEmpty()) {
+                    returned.add(st.copy());
+                    this.wagerInput.setStack(i, ItemStack.EMPTY);
+                }
+            }
+            if (!returned.isEmpty()) {
+                this.wagerInput.markDirty();
+                if (player instanceof ServerPlayerEntity) {
+                    MahjongTableBlockEntity.giveOrDropItems(
+                        player.getWorld(), (ServerPlayerEntity) player, returned, this.tablePos);
+                } else {
+                    for (int i = 0; i < returned.size(); i++) {
+                        player.dropItem(returned.get(i), false);
+                    }
+                }
+            }
         }
     }
 }

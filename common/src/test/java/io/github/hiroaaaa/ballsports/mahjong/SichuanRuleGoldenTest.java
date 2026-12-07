@@ -57,7 +57,7 @@ class SichuanRuleGoldenTest {
         h0.setDrawnTile(14);
         assertFalse(game.getRule().evaluateWin(game, 0, 14, true, false, false, false).isValid());
 
-        // 龙七对：7对且含 1 组暗 4 张（不叠加重复算根）-> 龙七对(3番) -> 8 分，自摸加底 = 9 分
+        // 龙七对：7对且含 1 组暗 4 张（不叠加重复算根）-> 龙七对(3番) -> 8*50=400，自摸加底(+50) = 450 分
         h0.clear();
         for (int t : new int[]{0, 0, 0, 0, 2, 2, 4, 4, 9, 9, 11, 11, 15}) {
             h0.addClosedTile(t);
@@ -67,7 +67,7 @@ class SichuanRuleGoldenTest {
         assertTrue(lqd.isValid());
         assertTrue(lqd.getYakuNames().contains("龙七对"));
         assertEquals(3, lqd.getFan());
-        assertEquals(9, lqd.getPoints()); // 2^3 + 1 自摸加底
+        assertEquals(450, lqd.getPoints()); // (2^3 + 1) * 50 自摸加底
     }
 
     @Test
@@ -119,8 +119,8 @@ class SichuanRuleGoldenTest {
         assertTrue(game.isWon(1));
         assertTrue(game.isWon(2));
 
-        // 确认总分守恒 400
-        assertEquals(400, game.getScore(0) + game.getScore(1) + game.getScore(2) + game.getScore(3));
+        // 确认总分守恒 4000
+        assertEquals(4000, game.getScore(0) + game.getScore(1) + game.getScore(2) + game.getScore(3));
 
         // 验证已胡者 1、2 不付后续刮风下雨
         int s1Before = game.getScore(1);
@@ -129,8 +129,8 @@ class SichuanRuleGoldenTest {
         game.getRule().onKongDeclared(game, 0, MeldType.AN_GANG, 0, d, new java.util.ArrayList<String>());
         assertEquals(s1Before, game.getScore(1));
         assertEquals(s2Before, game.getScore(2));
-        assertEquals(-2, d[3]);
-        assertEquals(2, d[0]);
+        assertEquals(-100, d[3]);
+        assertEquals(100, d[0]);
     }
 
     @Test
@@ -161,7 +161,24 @@ class SichuanRuleGoldenTest {
 
         int sumDelta = deltas[0] + deltas[1] + deltas[2] + deltas[3];
         assertEquals(0, sumDelta, "Ryukyoku settlement must be strictly zero-sum");
-        assertTrue(deltas[2] <= -32, "Huazhu seat 2 must pay max 16 to both tenpai seats 0 and 3");
+        assertTrue(deltas[2] <= -1600, "Huazhu seat 2 must pay max 800 to both tenpai seats 0 and 3");
         assertTrue(deltas[0] > 0 && deltas[3] > 0);
+    }
+
+    @Test
+    void testCalibratedSichuanScoringScale() {
+        MahjongGame game = new MahjongGame(new SichuanRule());
+        game.startRound(999L);
+        assertEquals(1000, game.getRule().getInitialScore());
+
+        int[] expectedRon = {50, 100, 200, 400, 800};
+        for (int fan = 0; fan <= 4; fan++) {
+            int[] d = new int[4];
+            int pts = (1 << fan) * SichuanRule.BASE_UNIT;
+            game.getRule().settleWin(game, 0, 1, false,
+                MahjongRule.WinEvaluation.valid(fan, 0, pts, Arrays.asList(fan + "番")), d, new java.util.ArrayList<String>());
+            assertEquals(expectedRon[fan], d[0]);
+            assertEquals(-expectedRon[fan], d[1]);
+        }
     }
 }
