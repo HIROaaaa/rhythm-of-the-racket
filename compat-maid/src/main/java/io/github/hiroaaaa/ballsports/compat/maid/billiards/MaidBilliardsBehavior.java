@@ -69,6 +69,10 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	private int approachTicks;
 	private int aimTicksRemaining;
 	private int animSyncCooldown;
+	private int replanAttempts;
+	private boolean poseBroadcasted;
+	private int postStrokeClearTicks;
+	private BlockPos lastPoseTablePos;
 
 	public MaidBilliardsBehavior() {
 		super(ImmutableMap.of(), 2400, 2400);
@@ -91,17 +95,25 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
+		clearMaidPose(world, maid);
 		releaseCurrentTable(world, maid);
 		this.phase = Phase.IDLE;
 		this.plannedShot = null;
 		this.standPos = null;
 		this.approachTicks = 0;
 		this.aimTicksRemaining = 0;
+		this.replanAttempts = 0;
 		this.motionState.reset();
 	}
 
 	@Override
 	protected void keepRunning(ServerWorld world, EntityMaid maid, long time) {
+		if (this.postStrokeClearTicks > 0) {
+			this.postStrokeClearTicks--;
+			if (this.postStrokeClearTicks == 0) {
+				clearMaidPose(world, maid);
+			}
+		}
 		BilliardsTableBlockEntity table = BilliardsTableCoords.findNearestTable(world, maid.getPos(), 12.0);
 		if (table == null) {
 			finishRunning(world, maid, time);
@@ -112,11 +124,13 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		guardNoTableJumpOrClimb(world, maid, table);
 
 		if (table.isRackingInProgress()) {
+			clearMaidPose(world, maid);
 			this.phase = Phase.IDLE;
 			this.plannedShot = null;
 			this.standPos = null;
 			this.approachTicks = 0;
 			this.aimTicksRemaining = 0;
+			this.replanAttempts = 0;
 			MaidMotionController.forceBrakeAndStopNav(maid, true);
 			faceTableCenter(maid, table);
 			return;
@@ -124,10 +138,14 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 		boolean humanNearHoldingCue = isHumanNearHoldingCue(world, table);
 		if (!table.canMaidAct(maid.getUuid(), humanNearHoldingCue)) {
+			if (this.postStrokeClearTicks <= 0) {
+				clearMaidPose(world, maid);
+			}
 			this.phase = Phase.IDLE;
 			this.plannedShot = null;
 			this.approachTicks = 0;
 			this.aimTicksRemaining = 0;
+			this.replanAttempts = 0;
 			MaidMotionController.forceBrakeAndStopNav(maid, false);
 			faceTableCenter(maid, table);
 			return;
@@ -159,42 +177,66 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			this.standPos = computeSafeStandPosition(world, table, this.plannedShot.yaw());
 			this.phase = Phase.APPROACHING;
 			this.approachTicks = 0;
+			this.replanAttempts = 0;
 			this.aimTicksRemaining = aimDurationTicks(diff);
 			this.animSyncCooldown = 0;
 		}
 
-		// 3. Pathfind strictly along outer corridor around table perimeter with stall-safe fallback
+		// 3. Strictly arrive at stand point (<= 0.45 blocks); replan reachable route on timeout
 		if (this.phase == Phase.APPROACHING) {
 			this.approachTicks++;
 			double distToStand = Math.hypot(maid.getX() - this.standPos.x, maid.getZ() - this.standPos.z);
-			double distToCenter = Math.hypot(
-					maid.getX() - (table.getPos().getX() + 0.5),
-					maid.getZ() - (table.getPos().getZ() + 0.5));
-			if (!BilliardsMaidStateLogic.shouldFinishApproach(distToStand, distToCenter, this.approachTicks)) {
+			if (!BilliardsMaidStateLogic.hasReachedStandPosition(distToStand)) {
+				if (BilliardsMaidStateLogic.hasApproachTimedOut(this.approachTicks)) {
+					this.replanAttempts++;
+					ShotInput replanned = planReachableShotForMaid(world, maid, table, diff, this.replanAttempts);
+					this.plannedShot = replanned;
+					this.standPos = computeSafeStandPosition(world, table, replanned.yaw());
+					this.approachTicks = 0;
+					this.motionState.reset();
+					MaidMotionController.forceBrakeAndStopNav(maid, true);
+					return;
+				}
 				Vec3d moveTarget = resolveCorridorDriveTarget(maid, table, this.standPos);
 				MaidMotionController.driveTo(
-						maid, moveTarget, 0.58F, false, true, this.motionState, BILLIARDS_MOTION, 0.78);
+						maid, moveTarget, 0.58F, false, true, this.motionState, BILLIARDS_MOTION, 0.28);
 				return;
 			}
 			MaidMotionController.forceBrakeAndStopNav(maid, true);
-			if (distToStand > 1.0 && !this.plannedShot.isUsingRestCue()) {
-				this.plannedShot = new ShotInput(
-						this.plannedShot.yaw(), this.plannedShot.power(),
-						this.plannedShot.tipX(), this.plannedShot.tipY(), true);
-			}
 			this.phase = Phase.AIMING;
 			this.animSyncCooldown = 0;
 		}
 
-		// 4. Hold bridge stance then execute shot with locked cue origin
+		// 4. Hold aligned bridge stance then execute shot with locked cue origin
 		if (this.phase == Phase.AIMING) {
 			MaidMotionController.forceBrakeAndStopNav(maid, true);
-			faceShotDirection(maid, table, this.plannedShot.yaw());
+			double distToStand = this.standPos != null
+					? Math.hypot(maid.getX() - this.standPos.x, maid.getZ() - this.standPos.z)
+					: 999.0;
+			if (distToStand > 0.65) {
+				clearMaidPose(world, maid);
+				this.phase = Phase.APPROACHING;
+				this.approachTicks = 0;
+				return;
+			}
 
 			BallState cue = rules.findBall(BallId.CUE_BALL);
 			double originX = cue != null ? cue.x() : 0.0;
 			double originZ = cue != null ? cue.z() : 0.0;
+			double[] maidLocal = BilliardsTableCoords.worldToLocal(
+					table.getPos(), table.getFacing(), maid.getX(), maid.getZ());
+			double maidAnchorYaw = BilliardsMaidStateLogic.computeMaidAnchorYaw(
+					maidLocal[0], maidLocal[1], originX, originZ);
 			boolean rest = this.plannedShot.isUsingRestCue();
+			double alignedYaw = BilliardsMaidStateLogic.alignMaidShotYawToStance(
+					this.plannedShot.yaw(), maidAnchorYaw, rest);
+			if (Math.abs(alignedYaw - this.plannedShot.yaw()) > 1.0e-5) {
+				this.plannedShot = new ShotInput(
+						alignedYaw, this.plannedShot.power(),
+						this.plannedShot.tipX(), this.plannedShot.tipY(), rest);
+			}
+			faceShotDirection(maid, table, alignedYaw);
+
 			if (this.animSyncCooldown <= 0) {
 				StrokeType aimStroke = rest ? StrokeType.BILLIARDS_AIM_REST : StrokeType.BILLIARDS_AIM;
 				ModNetworking.broadcastEntityAnim(
@@ -202,9 +244,11 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 						(float) this.plannedShot.power(), 10, 0);
 				BilliardsNetwork.broadcastPose(
 						world, maid.getUuid(), maid.getId(), table.getPos(), true,
-						(float) this.plannedShot.yaw(), (float) this.plannedShot.power(),
+						(float) alignedYaw, (float) this.plannedShot.power(),
 						rest, false, (float) this.plannedShot.tipX(), (float) this.plannedShot.tipY(),
-						true, originX, originZ, null);
+						true, originX, originZ, (float) maidAnchorYaw, null);
+				this.poseBroadcasted = true;
+				this.lastPoseTablePos = table.getPos();
 				this.animSyncCooldown = 6;
 			} else {
 				this.animSyncCooldown--;
@@ -221,9 +265,12 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 					(float) this.plannedShot.power(), 11, 0);
 			BilliardsNetwork.broadcastPose(
 					world, maid.getUuid(), maid.getId(), table.getPos(), false,
-					(float) this.plannedShot.yaw(), (float) this.plannedShot.power(),
+					(float) alignedYaw, (float) this.plannedShot.power(),
 					rest, true, (float) this.plannedShot.tipX(), (float) this.plannedShot.tipY(),
-					true, originX, originZ, null);
+					true, originX, originZ, (float) maidAnchorYaw, null);
+			this.poseBroadcasted = true;
+			this.lastPoseTablePos = table.getPos();
+			this.postStrokeClearTicks = 12;
 			maid.swingHand(Hand.MAIN_HAND, true);
 			table.submitShot(this.plannedShot, maid);
 
@@ -231,7 +278,23 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			this.plannedShot = null;
 			this.standPos = null;
 			this.approachTicks = 0;
+			this.replanAttempts = 0;
 		}
+	}
+
+	private void clearMaidPose(ServerWorld world, EntityMaid maid) {
+		if (!this.poseBroadcasted || world == null || maid == null) {
+			return;
+		}
+		BlockPos pos = this.lastPoseTablePos != null ? this.lastPoseTablePos : this.activeTablePos;
+		if (pos != null) {
+			BilliardsNetwork.broadcastPose(
+					world, maid.getUuid(), maid.getId(), pos, false,
+					0.0F, 0.5F, false, false, 0.0F, 0.0F, false, 0.0, 0.0, 0.0F, null);
+		}
+		this.poseBroadcasted = false;
+		this.postStrokeClearTicks = 0;
+		this.lastPoseTablePos = null;
 	}
 
 	private static boolean isHumanNearHoldingCue(ServerWorld world, BilliardsTableBlockEntity table) {
@@ -307,6 +370,34 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		boolean useRest = BilliardsMaidStateLogic.shouldMaidUseRestCue(
 				BilliardsCueItem.isUsingRestCue(maid), reachNeededMeters, approachTimedOut);
 		return new ShotInput(finalYaw, solved.power(), solved.tipX(), solved.tipY(), useRest);
+	}
+
+	private static ShotInput planReachableShotForMaid(ServerWorld world,
+													  EntityMaid maid,
+													  BilliardsTableBlockEntity table,
+													  MaidPingPongDifficulty diff,
+													  int attempt) {
+		ShotInput base = planShotForMaid(world, maid, table, diff, attempt >= 2);
+		BallState cue = table.getRuleEngine().findBall(BallId.CUE_BALL);
+		if (cue == null || cue.isPocketed()) {
+			return base;
+		}
+		double[] offsetsDeg = new double[]{0.0, 25.0, -25.0, 55.0, -55.0, 90.0, -90.0, 130.0, -130.0, 180.0};
+		for (int i = 0; i < offsetsDeg.length; i++) {
+			int idx = (attempt + i) % offsetsDeg.length;
+			double probeYaw = BilliardsStanceLogic.wrapRadians(base.yaw() + Math.toRadians(offsetsDeg[idx]));
+			Vec3d candStand = computeSafeStandPosition(world, table, probeYaw);
+			if (candStand != null && isWalkableStandPos(world, candStand)) {
+				double[] maidLocal = BilliardsTableCoords.worldToLocal(
+						table.getPos(), table.getFacing(), candStand.x, candStand.z);
+				double anchorYaw = BilliardsMaidStateLogic.computeMaidAnchorYaw(
+						maidLocal[0], maidLocal[1], cue.x(), cue.z());
+				boolean useRest = base.isUsingRestCue() || BilliardsCueItem.isUsingRestCue(maid) || attempt >= 2;
+				double aligned = BilliardsMaidStateLogic.alignMaidShotYawToStance(probeYaw, anchorYaw, useRest);
+				return new ShotInput(aligned, base.power(), 0.0, 0.0, useRest);
+			}
+		}
+		return base;
 	}
 
 	private static Vec3d localBlocksToWorldFloor(BilliardsTableBlockEntity table, double localBlockX, double localBlockZ) {

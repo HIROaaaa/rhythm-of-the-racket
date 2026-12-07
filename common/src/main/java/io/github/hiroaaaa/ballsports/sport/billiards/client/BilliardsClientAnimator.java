@@ -34,7 +34,7 @@ public final class BilliardsClientAnimator {
 
 	public static final float WORLD_CUE_TAKEOVER_BLEND = 0.08F;
 	private static final long STROKE_DURATION_NANOS = 550_000_000L;
-	private static final long REMOTE_STANCE_TIMEOUT_NANOS = 8_000_000_000L;
+	private static final long REMOTE_STANCE_TIMEOUT_NANOS = 2_500_000_000L;
 
 	public static final class TableCueVisual {
 		public final BlockPos tablePos;
@@ -233,6 +233,12 @@ public final class BilliardsClientAnimator {
 			pose.strokeStartNanos = pose.lastUpdateNanos;
 		} else if (stanceActive) {
 			pose.strokeStartNanos = 0L;
+		} else {
+			pose.stanceActive = false;
+			pose.strokeStartNanos = 0L;
+			if (!pose.pivotsDirty) {
+				ACTORS.remove(actorUuid);
+			}
 		}
 	}
 
@@ -245,12 +251,23 @@ public final class BilliardsClientAnimator {
 		Iterator<Map.Entry<UUID, ActorPose>> it = ACTORS.entrySet().iterator();
 		while (it.hasNext()) {
 			ActorPose pose = it.next().getValue();
-			if (pose.tablePos == null || !pose.tablePos.equals(tablePos)) {
-				continue;
-			}
 			boolean stroking = isStrokingNow(pose, now);
+			if (!pose.isLocal && pose.strokeStartNanos > 0L && !stroking) {
+				pose.strokeStartNanos = 0L;
+				pose.stanceActive = false;
+			}
 			if (!pose.isLocal && (now - pose.lastUpdateNanos) > REMOTE_STANCE_TIMEOUT_NANOS && !stroking) {
 				pose.stanceActive = false;
+				pose.strokeStartNanos = 0L;
+			}
+			if (!pose.isLocal && !pose.stanceActive && !stroking && !pose.pivotsDirty) {
+				pose.rawProgress = 0.0F;
+				pose.curBlend = 0.0F;
+				it.remove();
+				continue;
+			}
+			if (pose.tablePos == null || !pose.tablePos.equals(tablePos)) {
+				continue;
 			}
 			boolean wantActive = pose.stanceActive || stroking;
 			if (!pose.isLocal && wantActive && (now - pose.lastFrameNanos) > 80_000_000L) {
@@ -489,7 +506,16 @@ public final class BilliardsClientAnimator {
 		ActorPose actor = ACTORS.get(entity.getUuid());
 		if (actor != null) {
 			long now = System.nanoTime();
-			if (actor.stanceActive || isStrokingNow(actor, now) || actor.curBlend > WORLD_CUE_TAKEOVER_BLEND) {
+			boolean stroking = isStrokingNow(actor, now);
+			if (!actor.isLocal && actor.strokeStartNanos > 0L && !stroking) {
+				actor.strokeStartNanos = 0L;
+				actor.stanceActive = false;
+			}
+			if (!actor.isLocal && (now - actor.lastUpdateNanos) > REMOTE_STANCE_TIMEOUT_NANOS && !stroking) {
+				actor.stanceActive = false;
+				actor.strokeStartNanos = 0L;
+			}
+			if (actor.stanceActive || stroking || (actor.isLocal && actor.curBlend > WORLD_CUE_TAKEOVER_BLEND)) {
 				return true;
 			}
 		}

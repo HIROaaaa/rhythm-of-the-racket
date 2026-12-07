@@ -16,15 +16,15 @@ public final class TableDimensions {
 			0.028575,
 			-0.635,
 			0.635,
-			0.072,
 			0.068,
+			0.062,
 			Collections.unmodifiableList(Arrays.asList(
-					new PocketZone(0, "CORNER_TOP_LEFT", -1.27, -0.635, 0.056, 0.088, true),
-					new PocketZone(1, "CORNER_TOP_RIGHT", 1.27, -0.635, 0.056, 0.088, true),
-					new PocketZone(2, "CORNER_BOTTOM_LEFT", -1.27, 0.635, 0.056, 0.088, true),
-					new PocketZone(3, "CORNER_BOTTOM_RIGHT", 1.27, 0.635, 0.056, 0.088, true),
-					new PocketZone(4, "SIDE_TOP", 0.0, -0.649, 0.060, 0.092, false),
-					new PocketZone(5, "SIDE_BOTTOM", 0.0, 0.649, 0.060, 0.092, false)
+					new PocketZone(0, "CORNER_TOP_LEFT", -1.288, -0.653, 0.074, 0.112, true),
+					new PocketZone(1, "CORNER_TOP_RIGHT", 1.288, -0.653, 0.074, 0.112, true),
+					new PocketZone(2, "CORNER_BOTTOM_LEFT", -1.288, 0.653, 0.074, 0.112, true),
+					new PocketZone(3, "CORNER_BOTTOM_RIGHT", 1.288, 0.653, 0.074, 0.112, true),
+					new PocketZone(4, "SIDE_TOP", 0.0, -0.665, 0.076, 0.112, false),
+					new PocketZone(5, "SIDE_BOTTOM", 0.0, 0.665, 0.076, 0.112, false)
 			))
 	);
 
@@ -85,6 +85,31 @@ public final class TableDimensions {
 
 	public List<PocketZone> pockets() {
 		return this.pockets;
+	}
+
+	/**
+	 * Table-local X direction (+1 foot end / -1 head end) where the triangular return tray sits.
+	 */
+	public double ballTrayEndSign() {
+		return 1.0;
+	}
+
+	public boolean isCueBallOppositeTray() {
+		return Math.signum(this.headStringX) * ballTrayEndSign() < 0.0;
+	}
+
+	public PocketZone findNearestPocket(double x, double z) {
+		PocketZone nearest = null;
+		double bestDist = Double.POSITIVE_INFINITY;
+		for (int i = 0; i < this.pockets.size(); i++) {
+			PocketZone p = this.pockets.get(i);
+			double d = p.distanceTo(x, z);
+			if (d < bestDist) {
+				bestDist = d;
+				nearest = p;
+			}
+		}
+		return nearest;
 	}
 
 	/**

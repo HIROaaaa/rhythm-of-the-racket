@@ -194,11 +194,42 @@ public class BilliardsPhase3Test {
 				PlayerSeat.PLAYER_TWO, MatchPhase.IN_PROGRESS, false, maidB,
 				maidA, true, null, false, false));
 
-		// Approach completion and timeout fallback prevent infinite aiming freeze
-		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(0.75, 2.5, 5));
-		assertFalse(BilliardsMaidStateLogic.shouldFinishApproach(1.4, 3.0, 20));
-		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(1.4, 3.2, 55));
+		// Strict arrival <= 0.45 blocks and replanning timeout trigger (never shoot from afar)
+		assertTrue(BilliardsMaidStateLogic.hasReachedStandPosition(0.42));
+		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(0.42, 2.5, 5));
+		assertFalse(BilliardsMaidStateLogic.shouldFinishApproach(0.75, 2.5, 5));
+		assertFalse(BilliardsMaidStateLogic.shouldFinishApproach(1.4, 3.2, 55));
+		assertTrue(BilliardsMaidStateLogic.hasApproachTimedOut(70));
 		assertTrue(BilliardsMaidStateLogic.shouldMaidUseRestCue(false, 1.0, true));
+	}
+
+	@Test
+	void maidMustReachStandPosAndAlignCueWithBody() {
+		double cueX = 0.30;
+		double cueZ = -0.10;
+		double maidX = -1.60;
+		double maidZ = 0.20;
+		double anchorYaw = BilliardsMaidStateLogic.computeMaidAnchorYaw(maidX, maidZ, cueX, cueZ);
+
+		// A shot wildly angled 95 deg off the maid's body vector must be aligned to +/-15 deg cone
+		double wildYaw = BilliardsStanceLogic.wrapRadians(anchorYaw + Math.toRadians(95.0));
+		assertFalse(BilliardsMaidStateLogic.isMaidAlignedWithShot(wildYaw, anchorYaw, false));
+		double clampedStd = BilliardsMaidStateLogic.alignMaidShotYawToStance(wildYaw, anchorYaw, false);
+		assertEquals(15.0, Math.toDegrees(Math.abs(BilliardsStanceLogic.shortestArcDiffRad(clampedStd, anchorYaw))), 1.0e-5);
+		assertTrue(BilliardsMaidStateLogic.isMaidAlignedWithShot(clampedStd, anchorYaw, false));
+
+		double clampedRest = BilliardsMaidStateLogic.alignMaidShotYawToStance(wildYaw, anchorYaw, true);
+		assertEquals(20.0, Math.toDegrees(Math.abs(BilliardsStanceLogic.shortestArcDiffRad(clampedRest, anchorYaw))), 1.0e-5);
+		assertTrue(BilliardsMaidStateLogic.isMaidAlignedWithShot(clampedRest, anchorYaw, true));
+	}
+
+	@Test
+	void cueBallBreakSpotAndCollectionTrayAreOnOppositeEnds() {
+		assertTrue(DIMS.isCueBallOppositeTray(), "Cue ball break end and triangular tray must sit on opposite ends");
+		assertTrue(DIMS.headStringX() < 0.0 && DIMS.ballTrayEndSign() > 0.0,
+				"Cue ball must break from -X while collection tray sits at +X foot end");
+		assertTrue(DIMS.footSpotX() * DIMS.ballTrayEndSign() > 0.0,
+				"15-ball rack foot spot must lie on the same +X end as the triangular tray");
 	}
 
 	@Test

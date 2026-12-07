@@ -275,6 +275,7 @@ public final class BilliardsPhysics {
 		resolveCushions(balls, dims, recorder);
 		resolveBallCollisions(balls, dims, ballRestitution, recorder);
 		resolveFrictionAndSpin(balls, dims, dt);
+		enforceHardTableBounds(balls, dims, recorder);
 	}
 
 	private static void resolvePockets(List<BallState> balls,
@@ -282,17 +283,22 @@ public final class BilliardsPhysics {
 									   double dt,
 									   TraceRecorder recorder) {
 		List<PocketZone> pockets = dims.pockets();
+		double r = dims.ballRadius();
 		for (int i = 0; i < balls.size(); i++) {
 			BallState b = balls.get(i);
 			if (b.isPocketed()) {
 				continue;
 			}
+			boolean inMouth = dims.isInsideAnyPocketMouth(b.x(), b.z());
+			boolean pastThroat = Math.abs(b.x()) > dims.halfLength() - r * 0.35
+					|| Math.abs(b.z()) > dims.halfWidth() - r * 0.35;
 			for (int p = 0; p < pockets.size(); p++) {
 				PocketZone pocket = pockets.get(p);
 				double dx = pocket.x() - b.x();
 				double dz = pocket.z() - b.z();
 				double dist = Math.hypot(dx, dz);
-				if (dist <= pocket.captureRadius()) {
+				boolean backstopCapture = inMouth && pastThroat && dist <= pocket.funnelRadius() * 1.15;
+				if (dist <= pocket.captureRadius() || backstopCapture) {
 					b.markPocketed(pocket.id());
 					if (recorder != null) {
 						recorder.onBallPocketed(b, pocket);
@@ -303,6 +309,67 @@ public final class BilliardsPhysics {
 					double pull = POCKET_FUNNEL_ACCEL * dt;
 					b.setVelocity(b.vx() + (dx / dist) * pull, b.vz() + (dz / dist) * pull);
 				}
+			}
+		}
+	}
+
+	private static void enforceHardTableBounds(List<BallState> balls,
+											   TableDimensions dims,
+											   TraceRecorder recorder) {
+		double r = dims.ballRadius();
+		double minX = -dims.halfLength() + r;
+		double maxX = dims.halfLength() - r;
+		double minZ = -dims.halfWidth() + r;
+		double maxZ = dims.halfWidth() - r;
+
+		for (int i = 0; i < balls.size(); i++) {
+			BallState b = balls.get(i);
+			if (b.isPocketed()) {
+				continue;
+			}
+			if (!Double.isFinite(b.x()) || !Double.isFinite(b.z())
+					|| !Double.isFinite(b.vx()) || !Double.isFinite(b.vz())) {
+				b.setPosition(0.0, 0.0);
+				b.stop();
+				continue;
+			}
+			boolean outsideBed = b.x() < -dims.halfLength() || b.x() > dims.halfLength()
+					|| b.z() < -dims.halfWidth() || b.z() > dims.halfWidth();
+			boolean outsidePlayable = !dims.isInsideAnyPocketMouth(b.x(), b.z())
+					&& (b.x() < minX || b.x() > maxX || b.z() < minZ || b.z() > maxZ);
+			if (!outsideBed && !outsidePlayable) {
+				continue;
+			}
+
+			PocketZone nearest = dims.findNearestPocket(b.x(), b.z());
+			if (nearest != null && nearest.distanceTo(b.x(), b.z()) <= nearest.funnelRadius() * 1.25) {
+				b.markPocketed(nearest.id());
+				if (recorder != null) {
+					recorder.onBallPocketed(b, nearest);
+				}
+				continue;
+			}
+
+			boolean hitRail = false;
+			double cx = Math.max(minX, Math.min(maxX, b.x()));
+			double cz = Math.max(minZ, Math.min(maxZ, b.z()));
+			if (b.x() < minX) {
+				b.setPosition(minX, cz);
+				hitRail |= bounceSingleCushion(b, 1.0, 0.0, r);
+			} else if (b.x() > maxX) {
+				b.setPosition(maxX, cz);
+				hitRail |= bounceSingleCushion(b, -1.0, 0.0, r);
+			}
+			if (b.z() < minZ) {
+				b.setPosition(cx, minZ);
+				hitRail |= bounceSingleCushion(b, 0.0, 1.0, r);
+			} else if (b.z() > maxZ) {
+				b.setPosition(cx, maxZ);
+				hitRail |= bounceSingleCushion(b, 0.0, -1.0, r);
+			}
+			b.setPosition(Math.max(minX, Math.min(maxX, b.x())), Math.max(minZ, Math.min(maxZ, b.z())));
+			if (hitRail && recorder != null) {
+				recorder.onRailCollision(b);
 			}
 		}
 	}

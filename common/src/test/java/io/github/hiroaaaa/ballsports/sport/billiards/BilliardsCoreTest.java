@@ -306,4 +306,45 @@ public class BilliardsCoreTest {
 		ShotInput restShot = new ShotInput(0.0, 0.80, 0.50, 0.50, true);
 		assertTrue(restShot.effectivePower() < 0.80 && restShot.restReachExtension() > 0.5);
 	}
+
+	@Test
+	void highSpeedCueBallAtPocketsAndJawsNeverEscapesTable() {
+		List<PocketZone> pockets = DIMS.pockets();
+		for (int p = 0; p < pockets.size(); p++) {
+			PocketZone pocket = pockets.get(p);
+			// Sweep direct pocket shot and +/-8 deg jaw offsets at extreme 12 m/s velocity
+			double[] offsetAnglesDeg = new double[]{0.0, -8.0, 8.0, -16.0, 16.0};
+			for (int a = 0; a < offsetAnglesDeg.length; a++) {
+				double startX = pocket.x() * 0.62;
+				double startZ = pocket.z() * 0.62;
+				double yaw = Math.atan2(pocket.z() - startZ, pocket.x() - startX) + Math.toRadians(offsetAnglesDeg[a]);
+				BallState cue = new BallState(BallId.CUE_BALL, startX, startZ);
+				cue.setVelocity(12.0 * Math.cos(yaw), 12.0 * Math.sin(yaw));
+				List<BallState> single = Arrays.asList(cue);
+				for (int step = 0; step < 300; step++) {
+					BilliardsPhysics.step(single, DIMS, BilliardsPhysics.DEFAULT_DT);
+					if (!cue.isPocketed()) {
+						assertTrue(Math.abs(cue.x()) <= DIMS.halfLength() + 1.0e-6,
+								"Cue ball X escaped bed at pocket " + pocket.name() + ": x=" + cue.x());
+						assertTrue(Math.abs(cue.z()) <= DIMS.halfWidth() + 1.0e-6,
+								"Cue ball Z escaped bed at pocket " + pocket.name() + ": z=" + cue.z());
+					}
+				}
+			}
+		}
+
+		// Also run full power=1.0 shots aimed cleanly into every corner and side pocket mouth
+		for (int p = 0; p < pockets.size(); p++) {
+			PocketZone pocket = pockets.get(p);
+			double startX = pocket.x() * 0.55;
+			double startZ = pocket.z() * 0.55;
+			double yaw = Math.atan2(pocket.z() - startZ, pocket.x() - startX);
+			BallState cue = new BallState(BallId.CUE_BALL, startX, startZ);
+			BilliardsPhysics.simulateShot(Arrays.asList(cue), DIMS, ShotInput.standard(yaw, 1.0, 0.25, 0.25));
+			assertTrue(cue.isPocketed()
+							|| (Math.abs(cue.x()) <= DIMS.halfLength() - DIMS.ballRadius() + 1.0e-6
+							&& Math.abs(cue.z()) <= DIMS.halfWidth() - DIMS.ballRadius() + 1.0e-6),
+					"Direct full-power pocket shot must either pocket or stay strictly bounded at " + pocket.name());
+		}
+	}
 }

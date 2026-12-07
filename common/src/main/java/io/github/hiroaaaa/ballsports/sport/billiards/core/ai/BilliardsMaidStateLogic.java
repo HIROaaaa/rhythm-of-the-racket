@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.core.ai;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
 
@@ -21,6 +22,8 @@ public final class BilliardsMaidStateLogic {
 	public static final double TABLE_FOOTPRINT_HALF_WID_BLOCKS = 1.50;
 	public static final double SAFE_CORRIDOR_MIN_MARGIN_BLOCKS = 0.75;
 	public static final double SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS = 0.85;
+	public static final double MAID_STAND_ARRIVAL_TOLERANCE_BLOCKS = 0.45;
+	public static final int MAID_APPROACH_REPLAN_TICKS = 70;
 
 	private BilliardsMaidStateLogic() {
 	}
@@ -169,16 +172,43 @@ public final class BilliardsMaidStateLogic {
 		return !humanNearHoldingCue && (seatTwoUuid == null || !seatTwoUuid.equals(maidUuid));
 	}
 
+	public static boolean hasReachedStandPosition(double horizDistToStand) {
+		return Double.isFinite(horizDistToStand) && horizDistToStand <= MAID_STAND_ARRIVAL_TOLERANCE_BLOCKS;
+	}
+
 	public static boolean shouldFinishApproach(double horizDistToStand,
 												double horizDistToTableCenter,
 												int approachTicks) {
-		if (!Double.isFinite(horizDistToStand) || !Double.isFinite(horizDistToTableCenter)) {
-			return false;
+		return hasReachedStandPosition(horizDistToStand);
+	}
+
+	public static boolean hasApproachTimedOut(int approachTicks) {
+		return approachTicks >= MAID_APPROACH_REPLAN_TICKS;
+	}
+
+	public static double computeMaidAnchorYaw(double maidLocalMetersX,
+											  double maidLocalMetersZ,
+											  double cueLocalMetersX,
+											  double cueLocalMetersZ) {
+		double dx = cueLocalMetersX - maidLocalMetersX;
+		double dz = cueLocalMetersZ - maidLocalMetersZ;
+		if (Math.hypot(dx, dz) < 1.0e-5) {
+			return 0.0;
 		}
-		if (horizDistToStand <= 0.85) {
-			return true;
-		}
-		return approachTicks >= 55 && horizDistToTableCenter <= 5.2;
+		return Math.atan2(dz, dx);
+	}
+
+	public static double alignMaidShotYawToStance(double desiredShotYaw,
+												  double maidAnchorYaw,
+												  boolean usingRestCue) {
+		return BilliardsStanceLogic.clampYawToStanceCone(desiredShotYaw, maidAnchorYaw, usingRestCue);
+	}
+
+	public static boolean isMaidAlignedWithShot(double desiredShotYaw,
+												double maidAnchorYaw,
+												boolean usingRestCue) {
+		double diff = Math.abs(BilliardsStanceLogic.shortestArcDiffRad(desiredShotYaw, maidAnchorYaw));
+		return diff <= BilliardsStanceLogic.maxStanceYawOffsetRad(usingRestCue) + 1.0e-4;
 	}
 
 	public static boolean shouldMaidUseRestCue(boolean holdingRestItem,
