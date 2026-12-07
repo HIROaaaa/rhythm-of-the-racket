@@ -1,0 +1,302 @@
+package io.github.hiroaaaa.ballsports.mahjong;
+
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.MahjongWageringSession;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringFoldDistribution;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMatchSettlement;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMode;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringSeatRole;
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 麻将下注系统核心状态机单元测试：
+ * 1) 默认关闭与切换不可变性；
+ * 2) 1P+3AI 无限下注、胜者双倍(2x)、败北/弃注/超时没收；
+ * 3) 多人局底注标杆强一致（同种同量）校验；
+ * 4) 弃注按 N=活跃人类+AI 平分、AI 份额销毁、余数滚存及弃权通吃；
+ * 5) 流局滚存、终局高分独揽、绝对平分原路退回。
+ */
+class MahjongWageringTest {
+
+    @Test
+    void testRuleSettingsDefaultWageringOffAndToggle() {
+        MahjongRuleSettings def = MahjongRuleSettings.defaults();
+        assertFalse(def.isWageringEnabled());
+        MahjongRuleSettings enabled = def.withWageringEnabled(true);
+        assertTrue(enabled.isWageringEnabled());
+        assertFalse(def.isWageringEnabled());
+        assertFalse(def.equals(enabled));
+    }
+
+    @Test
+    void testSoloVsAiUnlimitedBetDoublePayoutOnWinAndConfiscateOnLoss() {
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, false, false, false}, 4);
+        assertTrue(session.isMatchActive());
+        assertEquals(WageringMode.SOLO_VS_AI, session.getMode());
+
+        // Hand 1: mixed items allowed in 1P+3AI
+        session.openWageringWindowForDealtHand();
+        assertTrue(session.isWindowActive());
+        assertTrue(session.submitBet(0, Arrays.asList(
+            new WageringItemEntry("minecraft:diamond", 3),
+            new WageringItemEntry("minecraft:gold_ingot", 5)
+        )).isAccepted());
+        assertFalse(session.isWindowActive());
+        assertFalse(session.onHandAgari());
+
+        // Hand 2..4
+        for (int h = 2; h <= 4; h++) {
+            session.openWageringWindowForDealtHand();
+            assertTrue(session.submitBet(0, Collections.singletonList(
+                new WageringItemEntry("minecraft:diamond", 2)
+            )).isAccepted());
+            boolean done = session.onHandAgari();
+            assertEquals(h == 4, done);
+        }
+
+        // Seat 0 wins -> exact 2x payout (9+9=18 diamonds, 10 gold ingots)
+        WageringMatchSettlement winRes = session.settleMatch(new int[]{38000, 22000, 21000, 19000});
+        assertEquals(WageringMatchSettlement.Outcome.SOLO_WIN_DOUBLE, winRes.getOutcome());
+        assertEquals(0, winRes.getWinnerSeat());
+        assertEquals(Arrays.asList(
+            new WageringItemEntry("minecraft:diamond", 18),
+            new WageringItemEntry("minecraft:gold_ingot", 10)
+        ), winRes.getPayoutsBySeat().get(Integer.valueOf(0)));
+        assertTrue(session.getPotSummary().isEmpty());
+
+        // Loss scenario: AI highest score -> confiscated
+        MahjongWageringSession lossSession = new MahjongWageringSession();
+        lossSession.beginMatch(new boolean[]{true, false, false, false}, 1);
+        lossSession.openWageringWindowForDealtHand();
+        assertTrue(lossSession.submitBet(0, Collections.singletonList(
+            new WageringItemEntry("minecraft:emerald", 7)
+        )).isAccepted());
+        assertTrue(lossSession.onHandAgari());
+        WageringMatchSettlement lossRes = lossSession.settleMatch(new int[]{15000, 35000, 25000, 25000});
+        assertEquals(WageringMatchSettlement.Outcome.SOLO_LOSS_CONFISCATED, lossRes.getOutcome());
+        assertTrue(lossRes.getPayoutsBySeat().isEmpty());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:emerald", 7)), lossRes.getDestroyedItems());
+    }
+
+    @Test
+    void testSoloFoldAndTimeoutImmediatelyEndMatchAndConfiscate() {
+        MahjongWageringSession foldSession = new MahjongWageringSession();
+        foldSession.beginMatch(new boolean[]{true, false, false, false}, 4);
+        foldSession.openWageringWindowForDealtHand();
+        assertTrue(foldSession.submitBet(0, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4))).isAccepted());
+        foldSession.openWageringWindowForDealtHand();
+
+        WageringFoldDistribution foldDist = foldSession.foldSeat(0);
+        assertTrue(foldDist.isMatchEnded());
+        assertFalse(foldSession.isMatchActive());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4)), foldDist.getConfiscatedPot());
+
+        // 400-tick (20s) timeout check
+        MahjongWageringSession timeoutSession = new MahjongWageringSession();
+        timeoutSession.beginMatch(new boolean[]{true, false, false, false}, 4);
+        timeoutSession.openWageringWindowForDealtHand();
+        for (int t = 1; t < MahjongWageringSession.WAGER_WINDOW_TIMEOUT_TICKS; t++) {
+            assertTrue(timeoutSession.tickWindow().isEmpty());
+        }
+        List<Integer> timedOut = timeoutSession.tickWindow();
+        assertEquals(Collections.singletonList(Integer.valueOf(0)), timedOut);
+        WageringFoldDistribution timeoutDist = timeoutSession.foldSeat(0);
+        assertTrue(timeoutDist.isMatchEnded());
+        assertFalse(timeoutSession.isMatchActive());
+    }
+
+    @Test
+    void testMultiplayerBenchmarkEnforcement() {
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, true, false, false}, 4);
+        assertEquals(WageringMode.MULTIPLAYER, session.getMode());
+        session.openWageringWindowForDealtHand();
+
+        // Mixed item types rejected even for first bettor in multiplayer
+        assertFalse(session.submitBet(0, Arrays.asList(
+            new WageringItemEntry("minecraft:diamond", 2),
+            new WageringItemEntry("minecraft:gold_ingot", 3)
+        )).isAccepted());
+
+        // First bettor locks benchmark: minecraft:diamond x5
+        assertTrue(session.submitBet(0, Collections.singletonList(
+            new WageringItemEntry("minecraft:diamond", 5)
+        )).isAccepted());
+        assertEquals("minecraft:diamond", session.getBenchmarkItemId());
+        assertEquals(5, session.getBenchmarkCount());
+
+        // Second bettor with wrong item or wrong count rejected
+        assertFalse(session.submitBet(1, Collections.singletonList(
+            new WageringItemEntry("minecraft:emerald", 5)
+        )).isAccepted());
+        assertFalse(session.submitBet(1, Collections.singletonList(
+            new WageringItemEntry("minecraft:diamond", 4)
+        )).isAccepted());
+
+        // Matching benchmark accepted (even across split stacks totaling 5)
+        assertTrue(session.submitBet(1, Arrays.asList(
+            new WageringItemEntry("minecraft:diamond", 2),
+            new WageringItemEntry("minecraft:diamond", 3)
+        )).isAccepted());
+        assertFalse(session.isWindowActive());
+
+        // Hand 2 must still match diamond x5
+        session.openWageringWindowForDealtHand();
+        assertFalse(session.submitBet(1, Collections.singletonList(
+            new WageringItemEntry("minecraft:diamond", 10)
+        )).isAccepted());
+        assertTrue(session.submitBet(1, Collections.singletonList(
+            new WageringItemEntry("minecraft:diamond", 5)
+        )).isAccepted());
+    }
+
+    @Test
+    void testMultiplayerFoldDistributionAiBurnAndRemainderConservation() {
+        // Case A: 2 Humans + 2 AI -> Seat 1 folds with 10 diamonds; N = 1 + 2 = 3
+        MahjongWageringSession s2h2ai = new MahjongWageringSession();
+        s2h2ai.beginMatch(new boolean[]{true, true, false, false}, 4);
+        s2h2ai.openWageringWindowForDealtHand();
+        assertTrue(s2h2ai.submitBet(0, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))).isAccepted());
+        assertTrue(s2h2ai.submitBet(1, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))).isAccepted());
+
+        s2h2ai.openWageringWindowForDealtHand();
+        WageringFoldDistribution dist = s2h2ai.foldSeat(1);
+        assertFalse(dist.isMatchEnded());
+        assertEquals(WageringMode.MULTIPLAYER, s2h2ai.getMode()); // NEVER switches to 2x!
+        assertEquals(3, dist.getDivisorN());
+        assertEquals(1, dist.getActiveHumanCount());
+        assertEquals(2, dist.getAiCount());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 3)),
+            dist.getHumanPayouts().get(Integer.valueOf(0)));
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6)),
+            dist.getBurnedForAi());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 1)),
+            dist.getRolledToPot());
+        // Seat 0 still has 10 + shared carryover 1 = 11 in pot
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 11)),
+            s2h2ai.getPotSummary());
+
+        // If Seat 0 ALSO folds -> 0 humans left, remaining 11 confiscated & match ends
+        WageringFoldDistribution dist2 = s2h2ai.foldSeat(0);
+        assertTrue(dist2.isMatchEnded());
+        assertFalse(s2h2ai.isMatchActive());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 11)), dist2.getConfiscatedPot());
+
+        // Case B: 3 Humans + 1 AI -> Seat 2 folds with 8 emeralds; N = 2 + 1 = 3
+        MahjongWageringSession s3h1ai = new MahjongWageringSession();
+        s3h1ai.beginMatch(new boolean[]{true, true, true, false}, 4);
+        s3h1ai.openWageringWindowForDealtHand();
+        assertTrue(s3h1ai.submitBet(0, Collections.singletonList(new WageringItemEntry("minecraft:emerald", 8))).isAccepted());
+        assertTrue(s3h1ai.submitBet(1, Collections.singletonList(new WageringItemEntry("minecraft:emerald", 8))).isAccepted());
+        assertTrue(s3h1ai.submitBet(2, Collections.singletonList(new WageringItemEntry("minecraft:emerald", 8))).isAccepted());
+
+        s3h1ai.openWageringWindowForDealtHand();
+        WageringFoldDistribution dist3 = s3h1ai.foldSeat(2);
+        assertEquals(3, dist3.getDivisorN());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:emerald", 2)),
+            dist3.getHumanPayouts().get(Integer.valueOf(0)));
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:emerald", 2)),
+            dist3.getHumanPayouts().get(Integer.valueOf(1)));
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:emerald", 2)),
+            dist3.getBurnedForAi());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:emerald", 2)),
+            dist3.getRolledToPot());
+        // 2 + 2 + 2 + 2 = 8 conserved; pot now holds 8 + 8 + 2 = 18
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:emerald", 18)),
+            s3h1ai.getPotSummary());
+    }
+
+    @Test
+    void testMultiplayerForfeitWhenLastHumanRemainsWithZeroAi() {
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, true, true, true}, 4);
+        session.openWageringWindowForDealtHand();
+        for (int s = 0; s < 4; s++) {
+            assertTrue(session.submitBet(s, Collections.singletonList(new WageringItemEntry("minecraft:gold_ingot", 4))).isAccepted());
+        }
+        session.openWageringWindowForDealtHand();
+        // Seat 1 folds -> N = 3 + 0 = 3 -> 1 to each of 0,2,3 + remainder 1 to pot (pot has 13)
+        WageringFoldDistribution d1 = session.foldSeat(1);
+        assertFalse(d1.isMatchEnded());
+        // Seat 2 folds -> N = 2 + 0 = 2 -> 2 to each of 0,3 + remainder 0 to pot (pot has 9)
+        WageringFoldDistribution d2 = session.foldSeat(2);
+        assertFalse(d2.isMatchEnded());
+        // Seat 3 folds -> N = 1 + 0 = 1 -> 4 to seat 0; Seat 0 is sole active human with 0 AI -> forfeit wins remaining 5!
+        WageringFoldDistribution d3 = session.foldSeat(3);
+        assertTrue(d3.isMatchEnded());
+        assertEquals(0, d3.getForfeitWinnerSeat());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:gold_ingot", 5)),
+            d3.getForfeitWinnerPayout());
+        assertTrue(session.getPotSummary().isEmpty());
+    }
+
+    @Test
+    void testDrawRolloverFoldedDisqualificationAndFinalWinnerTakeAll() {
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, true, true, false}, 4);
+
+        // Hand 1: all bet 10 diamonds -> Draw (Ryukyoku) rolls over!
+        session.openWageringWindowForDealtHand();
+        assertTrue(session.submitBet(0, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))).isAccepted());
+        assertTrue(session.submitBet(1, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))).isAccepted());
+        assertTrue(session.submitBet(2, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))).isAccepted());
+        session.onHandDraw();
+        assertEquals(1, session.getDrawRolloverCount());
+        assertEquals(0, session.getCompletedAgariHands());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 30)), session.getPotSummary());
+
+        // Hand 2: Seat 2 folds (10 diamonds split by N=3 -> 3 to S0, 3 to S1, 3 burned for AI, 1 to carryover)
+        session.openWageringWindowForDealtHand();
+        session.foldSeat(2);
+        assertEquals(WageringSeatRole.HUMAN_FOLDED, session.getSeatRole(2));
+        assertTrue(session.submitBet(0, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))).isAccepted());
+        assertTrue(session.submitBet(1, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))).isAccepted());
+        assertFalse(session.onHandAgari());
+
+        // Hands 3, 4, 5 (Agari #2, #3, #4)
+        for (int i = 0; i < 3; i++) {
+            session.openWageringWindowForDealtHand();
+            assertTrue(session.submitBet(0, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))).isAccepted());
+            assertTrue(session.submitBet(1, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))).isAccepted());
+            boolean done = session.onHandAgari();
+            assertEquals(i == 2, done);
+        }
+
+        // Pot should hold: S0(50) + S1(50) + carryover(1) = 101 diamonds
+        // Even if folded seat 2 has highest Mahjong points (50000), seat 2 is disqualified -> S1 (32000) wins all 101!
+        WageringMatchSettlement res = session.settleMatch(new int[]{24000, 32000, 50000, 18000});
+        assertEquals(WageringMatchSettlement.Outcome.MULTIPLAYER_WIN_ALL, res.getOutcome());
+        assertEquals(1, res.getWinnerSeat());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 101)),
+            res.getPayoutsBySeat().get(Integer.valueOf(1)));
+        assertTrue(session.getPotSummary().isEmpty());
+    }
+
+    @Test
+    void testAbsoluteTieRefundsOriginalContributions() {
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, true, false, false}, 4);
+        session.openWageringWindowForDealtHand();
+        assertTrue(session.submitBet(0, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6))).isAccepted());
+        assertTrue(session.submitBet(1, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6))).isAccepted());
+
+        WageringMatchSettlement tieRes = session.settleMatch(new int[]{25000, 25000, 25000, 25000});
+        assertEquals(WageringMatchSettlement.Outcome.TIE_REFUND, tieRes.getOutcome());
+        assertEquals(-1, tieRes.getWinnerSeat());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6)),
+            tieRes.getPayoutsBySeat().get(Integer.valueOf(0)));
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6)),
+            tieRes.getPayoutsBySeat().get(Integer.valueOf(1)));
+        assertTrue(session.getPotSummary().isEmpty());
+    }
+}

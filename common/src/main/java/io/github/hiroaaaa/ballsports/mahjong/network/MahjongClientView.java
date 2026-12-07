@@ -12,6 +12,10 @@ import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerAction;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerHand;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.TileSuit;
 import io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.MahjongWageringSession;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMode;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringSeatRole;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongMaidBridge;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
 import net.minecraft.util.math.BlockPos;
@@ -125,6 +129,19 @@ public final class MahjongClientView {
     private final int privateNoticeSeq;
     private final int privateNoticeKind;
     private final List<MahjongVfxCatalog.VfxEvent> recentVfxEvents;
+    private final boolean wageringEnabled;
+    private final boolean wageringMatchActive;
+    private final int wageringModeOrdinal;
+    private final int wageringHandNumber;
+    private final int wageringTargetHands;
+    private final boolean wageringWindowActive;
+    private final int wageringCountdownTicks;
+    private final String wageringBenchmarkItemId;
+    private final int wageringBenchmarkCount;
+    private final int[] wageringSeatRoles;
+    private final boolean[] wageringSeatConfirmed;
+    private final List<WageringItemEntry> wageringPotSummary;
+    private final String wageringStatusBanner;
     private final long clientReceiveTimeMs;
 
     public MahjongClientView(BlockPos tablePos,
@@ -573,6 +590,102 @@ public final class MahjongClientView {
                              int privateNoticeSeq,
                              int privateNoticeKind,
                              List<MahjongVfxCatalog.VfxEvent> recentVfxEvents) {
+        this(
+            tablePos, ruleId, hkMinFan, aiDifficulty,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice,
+            hideHandsFromSpectators, aiActionSpeedPercent, maidCompatAvailable,
+            viewerSeat, phase, currentSeat, dealerSeat, prevalentWind, remainingWallTiles, pot, honba,
+            lastDiscardSeat, lastDiscardTile, doraIndicators,
+            seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, tenpaiLockedFlags, seatTenpai, wonFlags,
+            lackSuitOrdinals, closedCounts, hasDrawnTile, drawnTiles, flowerCounts,
+            riichiDiscardIndices, hoveredHandIndices, closedTiles, rivers, melds, legalActions,
+            legalHuTile, legalHuFan, legalHuTsumo, legalHuYaku,
+            resultReason, winRecords, scoreDeltas, settlementLogs,
+            animState, animElapsedTicks, animDurationTicks, dice1, dice2,
+            animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            recentVfxEvents,
+            false, false, WageringMode.NONE.ordinal(), 0, MahjongWageringSession.DEFAULT_TARGET_HANDS,
+            false, 0, "", 0, new int[4], new boolean[4], Collections.<WageringItemEntry>emptyList(), ""
+        );
+    }
+
+    public MahjongClientView(BlockPos tablePos,
+                             String ruleId,
+                             int hkMinFan,
+                             String aiDifficulty,
+                             int dealerRuleOrdinal,
+                             boolean allowTenpaiChange,
+                             boolean sichuanExchangeTiles,
+                             boolean muteMaidVoice,
+                             boolean hideHandsFromSpectators,
+                             int aiActionSpeedPercent,
+                             boolean maidCompatAvailable,
+                             int viewerSeat,
+                             GamePhase phase,
+                             int currentSeat,
+                             int dealerSeat,
+                             int prevalentWind,
+                             int remainingWallTiles,
+                             int pot,
+                             int honba,
+                             int lastDiscardSeat,
+                             int lastDiscardTile,
+                             List<Integer> doraIndicators,
+                             boolean[] seatOccupied,
+                             boolean[] seatIsHuman,
+                             String[] seatNames,
+                             int[] scores,
+                             boolean[] riichiFlags,
+                             boolean[] tenpaiLockedFlags,
+                             boolean[] seatTenpai,
+                             boolean[] wonFlags,
+                             int[] lackSuitOrdinals,
+                             int[] closedCounts,
+                             boolean[] hasDrawnTile,
+                             int[] drawnTiles,
+                             int[] flowerCounts,
+                             int[] riichiDiscardIndices,
+                             int[] hoveredHandIndices,
+                             List<List<Integer>> closedTiles,
+                             List<List<Integer>> rivers,
+                             List<List<MeldView>> melds,
+                             List<PlayerAction> legalActions,
+                             int legalHuTile,
+                             int legalHuFan,
+                             boolean legalHuTsumo,
+                             List<String> legalHuYaku,
+                             String resultReason,
+                             List<GameResult.WinRecord> winRecords,
+                             int[] scoreDeltas,
+                             List<String> settlementLogs,
+                             TableAnimState animState,
+                             int animElapsedTicks,
+                             int animDurationTicks,
+                             int dice1,
+                             int dice2,
+                             int animTriggerSeat,
+                             int actionEventSeq,
+                             int lastEventTypeOrdinal,
+                             int publicNoticeSeq,
+                             int publicNoticeKind,
+                             int publicNoticeSeat,
+                             int privateNoticeSeq,
+                             int privateNoticeKind,
+                             List<MahjongVfxCatalog.VfxEvent> recentVfxEvents,
+                             boolean wageringEnabled,
+                             boolean wageringMatchActive,
+                             int wageringModeOrdinal,
+                             int wageringHandNumber,
+                             int wageringTargetHands,
+                             boolean wageringWindowActive,
+                             int wageringCountdownTicks,
+                             String wageringBenchmarkItemId,
+                             int wageringBenchmarkCount,
+                             int[] wageringSeatRoles,
+                             boolean[] wageringSeatConfirmed,
+                             List<WageringItemEntry> wageringPotSummary,
+                             String wageringStatusBanner) {
         this.tablePos = tablePos;
         this.ruleId = ruleId;
         this.hkMinFan = hkMinFan;
@@ -650,6 +763,21 @@ public final class MahjongClientView {
         this.recentVfxEvents = recentVfxEvents == null
             ? Collections.<MahjongVfxCatalog.VfxEvent>emptyList()
             : Collections.unmodifiableList(new ArrayList<MahjongVfxCatalog.VfxEvent>(recentVfxEvents));
+        this.wageringEnabled = wageringEnabled;
+        this.wageringMatchActive = wageringMatchActive;
+        this.wageringModeOrdinal = wageringModeOrdinal;
+        this.wageringHandNumber = Math.max(0, wageringHandNumber);
+        this.wageringTargetHands = Math.max(1, wageringTargetHands);
+        this.wageringWindowActive = wageringWindowActive;
+        this.wageringCountdownTicks = Math.max(0, wageringCountdownTicks);
+        this.wageringBenchmarkItemId = wageringBenchmarkItemId == null ? "" : wageringBenchmarkItemId;
+        this.wageringBenchmarkCount = Math.max(0, wageringBenchmarkCount);
+        this.wageringSeatRoles = wageringSeatRoles == null ? new int[4] : Arrays.copyOf(wageringSeatRoles, 4);
+        this.wageringSeatConfirmed = wageringSeatConfirmed == null ? new boolean[4] : Arrays.copyOf(wageringSeatConfirmed, 4);
+        this.wageringPotSummary = wageringPotSummary == null
+            ? Collections.<WageringItemEntry>emptyList()
+            : Collections.unmodifiableList(new ArrayList<WageringItemEntry>(wageringPotSummary));
+        this.wageringStatusBanner = wageringStatusBanner == null ? "" : wageringStatusBanner;
         this.clientReceiveTimeMs = System.currentTimeMillis();
     }
 
@@ -724,6 +852,43 @@ public final class MahjongClientView {
                                              int publicNoticeSeat,
                                              int privateNoticeSeq,
                                              int privateNoticeKind) {
+        return fromGame(
+            tablePos, game, viewerSeat, hkMinFan, aiDifficulty,
+            seatOccupied, seatIsHuman, seatNames,
+            riichiDiscardIndices, hoveredHandIndices, seatTenpaiFlags,
+            animState, animElapsedTicks, animDurationTicks,
+            dice1, dice2, animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            null, ""
+        );
+    }
+
+    public static MahjongClientView fromGame(BlockPos tablePos,
+                                             MahjongGame game,
+                                             int viewerSeat,
+                                             int hkMinFan,
+                                             String aiDifficulty,
+                                             boolean[] seatOccupied,
+                                             boolean[] seatIsHuman,
+                                             String[] seatNames,
+                                             int[] riichiDiscardIndices,
+                                             int[] hoveredHandIndices,
+                                             boolean[] seatTenpaiFlags,
+                                             TableAnimState animState,
+                                             int animElapsedTicks,
+                                             int animDurationTicks,
+                                             int dice1,
+                                             int dice2,
+                                             int animTriggerSeat,
+                                             int actionEventSeq,
+                                             int lastEventTypeOrdinal,
+                                             int publicNoticeSeq,
+                                             int publicNoticeKind,
+                                             int publicNoticeSeat,
+                                             int privateNoticeSeq,
+                                             int privateNoticeKind,
+                                             MahjongWageringSession wageringSession,
+                                             String wageringStatusBanner) {
         GamePhase phase = game.getPhase();
         boolean showdown = (phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU);
         MahjongRuleSettings cfg = game.getRuleSettings() != null
@@ -860,6 +1025,24 @@ public final class MahjongClientView {
         int safePrivateSeq = (viewerSeat >= 0 && viewerSeat < 4) ? privateNoticeSeq : 0;
         int safePrivateKind = (viewerSeat >= 0 && viewerSeat < 4) ? privateNoticeKind : NOTICE_NONE;
 
+        boolean wMatchActive = wageringSession != null && wageringSession.isMatchActive();
+        int wModeOrd = wageringSession != null ? wageringSession.getMode().ordinal() : WageringMode.NONE.ordinal();
+        int wHandNum = wageringSession != null ? wageringSession.getHandNumber() : 0;
+        int wTargetHands = wageringSession != null ? wageringSession.getTargetHands() : MahjongWageringSession.DEFAULT_TARGET_HANDS;
+        boolean wWindowActive = wageringSession != null && wageringSession.isWindowActive();
+        int wTicks = wageringSession != null ? wageringSession.getWindowTicksRemaining() : 0;
+        String wBenchId = wageringSession != null ? wageringSession.getBenchmarkItemId() : "";
+        int wBenchCnt = wageringSession != null ? wageringSession.getBenchmarkCount() : 0;
+        int[] wRoles = new int[4];
+        boolean[] wConfirmed = new boolean[4];
+        for (int s = 0; s < 4; s++) {
+            wRoles[s] = wageringSession != null ? wageringSession.getSeatRole(s).ordinal() : WageringSeatRole.AI.ordinal();
+            wConfirmed[s] = wageringSession != null && wageringSession.isSeatConfirmed(s);
+        }
+        List<WageringItemEntry> wPot = wageringSession != null
+            ? wageringSession.getPotSummary()
+            : Collections.<WageringItemEntry>emptyList();
+
         return new MahjongClientView(
             tablePos,
             game.getRule().getRuleId(),
@@ -923,7 +1106,20 @@ public final class MahjongClientView {
             publicNoticeSeat,
             safePrivateSeq,
             safePrivateKind,
-            game.getRecentVfxEvents()
+            game.getRecentVfxEvents(),
+            cfg.isWageringEnabled(),
+            wMatchActive,
+            wModeOrd,
+            wHandNum,
+            wTargetHands,
+            wWindowActive,
+            wTicks,
+            wBenchId,
+            wBenchCnt,
+            wRoles,
+            wConfirmed,
+            wPot,
+            wageringStatusBanner
         );
     }
 
@@ -990,6 +1186,34 @@ public final class MahjongClientView {
     public int getPrivateNoticeSeq() { return privateNoticeSeq; }
     public int getPrivateNoticeKind() { return privateNoticeKind; }
     public List<MahjongVfxCatalog.VfxEvent> getRecentVfxEvents() { return recentVfxEvents; }
+    public boolean isWageringEnabled() { return wageringEnabled; }
+    public boolean isWageringMatchActive() { return wageringMatchActive; }
+    public int getWageringModeOrdinal() { return wageringModeOrdinal; }
+    public WageringMode getWageringMode() { return WageringMode.fromOrdinal(wageringModeOrdinal); }
+    public int getWageringHandNumber() { return wageringHandNumber; }
+    public int getWageringTargetHands() { return wageringTargetHands; }
+    public boolean isWageringWindowActive() { return wageringWindowActive; }
+    public int getWageringCountdownTicks() { return wageringCountdownTicks; }
+    public String getWageringBenchmarkItemId() { return wageringBenchmarkItemId; }
+    public int getWageringBenchmarkCount() { return wageringBenchmarkCount; }
+    public int getWageringSeatRoleOrdinal(int s) { return (s >= 0 && s < 4) ? wageringSeatRoles[s] : 0; }
+    public WageringSeatRole getWageringSeatRole(int s) { return WageringSeatRole.fromOrdinal(getWageringSeatRoleOrdinal(s)); }
+    public boolean isWageringSeatConfirmed(int s) { return s >= 0 && s < 4 && wageringSeatConfirmed[s]; }
+    public List<WageringItemEntry> getWageringPotSummary() { return wageringPotSummary; }
+    public String getWageringStatusBanner() { return wageringStatusBanner; }
+    public boolean isViewerFolded() {
+        return viewerSeat >= 0 && viewerSeat < 4
+            && getWageringSeatRole(viewerSeat) == WageringSeatRole.HUMAN_FOLDED;
+    }
+    public boolean isViewerWagerConfirmed() {
+        return viewerSeat >= 0 && viewerSeat < 4 && isWageringSeatConfirmed(viewerSeat);
+    }
+    public boolean needsViewerWager() {
+        return wageringMatchActive && wageringWindowActive
+            && viewerSeat >= 0 && viewerSeat < 4
+            && getWageringSeatRole(viewerSeat) == WageringSeatRole.HUMAN_ACTIVE
+            && !wageringSeatConfirmed[viewerSeat];
+    }
     public long getClientReceiveTimeMs() { return clientReceiveTimeMs; }
 
     public float getSmoothAnimProgress() {

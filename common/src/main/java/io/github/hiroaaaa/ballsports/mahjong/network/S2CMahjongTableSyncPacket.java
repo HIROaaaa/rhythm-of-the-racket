@@ -7,6 +7,8 @@ import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MeldType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerAction;
 import io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.MahjongWageringSession;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.math.BlockPos;
@@ -94,13 +96,52 @@ public final class S2CMahjongTableSyncPacket {
                                                         int privateNoticeSeq,
                                                         int privateNoticeKind,
                                                         boolean openScreen) {
+        return createForSeat(
+            tablePos, game, viewerSeat, hkMinFan, aiDifficulty,
+            seatOccupied, seatIsHuman, seatNames,
+            riichiDiscardIndices, hoveredHandIndices, seatTenpaiFlags,
+            animState, animElapsedTicks, animDurationTicks,
+            dice1, dice2, animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            null, "", openScreen
+        );
+    }
+
+    public static S2CMahjongTableSyncPacket createForSeat(BlockPos tablePos,
+                                                        MahjongGame game,
+                                                        int viewerSeat,
+                                                        int hkMinFan,
+                                                        String aiDifficulty,
+                                                        boolean[] seatOccupied,
+                                                        boolean[] seatIsHuman,
+                                                        String[] seatNames,
+                                                        int[] riichiDiscardIndices,
+                                                        int[] hoveredHandIndices,
+                                                        boolean[] seatTenpaiFlags,
+                                                        TableAnimState animState,
+                                                        int animElapsedTicks,
+                                                        int animDurationTicks,
+                                                        int dice1,
+                                                        int dice2,
+                                                        int animTriggerSeat,
+                                                        int actionEventSeq,
+                                                        int lastEventTypeOrdinal,
+                                                        int publicNoticeSeq,
+                                                        int publicNoticeKind,
+                                                        int publicNoticeSeat,
+                                                        int privateNoticeSeq,
+                                                        int privateNoticeKind,
+                                                        MahjongWageringSession wageringSession,
+                                                        String wageringStatusBanner,
+                                                        boolean openScreen) {
         MahjongClientView view = MahjongClientView.fromGame(
             tablePos, game, viewerSeat, hkMinFan, aiDifficulty,
             seatOccupied, seatIsHuman, seatNames,
             riichiDiscardIndices, hoveredHandIndices, seatTenpaiFlags,
             animState, animElapsedTicks, animDurationTicks,
             dice1, dice2, animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
-            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            wageringSession, wageringStatusBanner
         );
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
@@ -258,6 +299,27 @@ public final class S2CMahjongTableSyncPacket {
             buf.writeVarInt(ev.getWinVoiceTier().ordinal());
             buf.writeVarInt(ev.getSpecialWinCallout().ordinal());
         }
+
+        buf.writeBoolean(view.isWageringEnabled());
+        buf.writeBoolean(view.isWageringMatchActive());
+        buf.writeVarInt(view.getWageringModeOrdinal());
+        buf.writeVarInt(view.getWageringHandNumber());
+        buf.writeVarInt(view.getWageringTargetHands());
+        buf.writeBoolean(view.isWageringWindowActive());
+        buf.writeVarInt(view.getWageringCountdownTicks());
+        buf.writeString(view.getWageringBenchmarkItemId(), 128);
+        buf.writeVarInt(view.getWageringBenchmarkCount());
+        for (int s = 0; s < 4; s++) {
+            buf.writeVarInt(view.getWageringSeatRoleOrdinal(s));
+            buf.writeBoolean(view.isWageringSeatConfirmed(s));
+        }
+        List<WageringItemEntry> wPot = view.getWageringPotSummary();
+        buf.writeVarInt(wPot.size());
+        for (WageringItemEntry entry : wPot) {
+            buf.writeString(entry.getItemId(), 128);
+            buf.writeVarInt(entry.getCount());
+        }
+        buf.writeString(view.getWageringStatusBanner(), 256);
     }
 
     public static S2CMahjongTableSyncPacket read(PacketByteBuf buf) {
@@ -436,6 +498,32 @@ public final class S2CMahjongTableSyncPacket {
                 vVoiceTier, vSpecialCallout));
         }
 
+        boolean wEnabled = buf.readBoolean();
+        boolean wMatchActive = buf.readBoolean();
+        int wModeOrd = buf.readVarInt();
+        int wHandNum = buf.readVarInt();
+        int wTargetHands = buf.readVarInt();
+        boolean wWindowActive = buf.readBoolean();
+        int wTicks = buf.readVarInt();
+        String wBenchId = buf.readString(128);
+        int wBenchCnt = buf.readVarInt();
+        int[] wRoles = new int[4];
+        boolean[] wConfirmed = new boolean[4];
+        for (int s = 0; s < 4; s++) {
+            wRoles[s] = buf.readVarInt();
+            wConfirmed[s] = buf.readBoolean();
+        }
+        int wPotLen = buf.readVarInt();
+        List<WageringItemEntry> wPot = new ArrayList<WageringItemEntry>(wPotLen);
+        for (int i = 0; i < wPotLen; i++) {
+            String itemId = buf.readString(128);
+            int cnt = buf.readVarInt();
+            if (!itemId.isEmpty() && cnt > 0) {
+                wPot.add(new WageringItemEntry(itemId, cnt));
+            }
+        }
+        String wBanner = buf.readString(256);
+
         MahjongClientView view = new MahjongClientView(
             tablePos, ruleId, hkMinFan, aiDiff,
             dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice,
@@ -450,7 +538,9 @@ public final class S2CMahjongTableSyncPacket {
             animState, animElapsedTicks, animDurationTicks, dice1, dice2,
             animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
             publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
-            vfxEvents);
+            vfxEvents,
+            wEnabled, wMatchActive, wModeOrd, wHandNum, wTargetHands, wWindowActive, wTicks,
+            wBenchId, wBenchCnt, wRoles, wConfirmed, wPot, wBanner);
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
 }

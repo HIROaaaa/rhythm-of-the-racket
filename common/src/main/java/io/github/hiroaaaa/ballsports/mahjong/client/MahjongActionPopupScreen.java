@@ -131,7 +131,7 @@ public class MahjongActionPopupScreen extends Screen {
         GamePhase phase = view.getPhase();
         int seat = view.getViewerSeat();
         if (phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU) {
-            buildSettlementCards();
+            buildSettlementCards(view);
             return;
         }
 
@@ -149,20 +149,25 @@ public class MahjongActionPopupScreen extends Screen {
         buildMeldAndSpecialCards(view, seat);
     }
 
-    private void buildSettlementCards() {
+    private void buildSettlementCards(MahjongClientView view) {
         int cy = this.height - 46;
         int cx = this.width / 2;
 
+        boolean newMatch = view.isWageringEnabled() && !view.isWageringMatchActive();
         ActionCard next = new ActionCard();
         next.x = cx - 106;
         next.y = cy;
         next.w = 100;
         next.h = 26;
         next.keyBadge = "1";
-        next.title = "下一局";
+        next.title = newMatch ? "开启新大局" : "下一局";
         next.titleColor = 0xFFFFE588;
         next.onClick = () -> {
-            MahjongNetwork.sendToServer(C2SMahjongActionPacket.restartGame(tablePos));
+            if (newMatch) {
+                MahjongNetwork.sendToServer(C2SMahjongActionPacket.startGame(tablePos));
+            } else {
+                MahjongNetwork.sendToServer(C2SMahjongActionPacket.restartGame(tablePos));
+            }
             close();
         };
         cards.add(next);
@@ -665,7 +670,9 @@ public class MahjongActionPopupScreen extends Screen {
         int boxX = this.width / 2 - boxW / 2;
         int boxY = 34;
         List<GameResult.WinRecord> wins = view.getWinRecords();
-        int boxH = 78 + Math.max(1, wins.size()) * 24;
+        String wBanner = view.getWageringStatusBanner();
+        boolean hasWagerBanner = wBanner != null && !wBanner.isEmpty();
+        int boxH = 78 + Math.max(1, wins.size()) * 24 + (hasWagerBanner ? 16 : 0);
         drawFrame(ctx, boxX, boxY, boxW, boxH, 0xD80D1712, BORDER_GOLD);
 
         String header = view.getPhase() == GamePhase.RYUKYOKU ? "荒牌流局" : "本局胡牌结算";
@@ -692,7 +699,11 @@ public class MahjongActionPopupScreen extends Screen {
             if (s > 0) sb.append("  ");
             sb.append(view.getSeatName(s)).append(deltas[s] >= 0 ? "+" : "").append(deltas[s]);
         }
-        ctx.drawCenteredTextWithShadow(this.textRenderer, sb.toString(), this.width / 2, boxY + boxH - 18, 0xFFEFE6C8);
+        int scoresY = boxY + boxH - (hasWagerBanner ? 34 : 18);
+        ctx.drawCenteredTextWithShadow(this.textRenderer, sb.toString(), this.width / 2, scoresY, 0xFFEFE6C8);
+        if (hasWagerBanner) {
+            ctx.drawCenteredTextWithShadow(this.textRenderer, wBanner, this.width / 2, boxY + boxH - 16, 0xFFFFD868);
+        }
     }
 
     private static void playClickSound() {

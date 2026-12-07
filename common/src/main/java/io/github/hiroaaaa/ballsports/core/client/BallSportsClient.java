@@ -87,6 +87,9 @@ public final class BallSportsClient {
 		clientHelper.registerHandledScreen(
 				() -> io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RacketWorkbenchScreenHandler.TYPE,
 				io.github.hiroaaaa.ballsports.sport.pingpong.client.RacketWorkbenchScreen::new);
+		clientHelper.registerHandledScreen(
+				() -> io.github.hiroaaaa.ballsports.mahjong.world.MahjongWageringScreenHandler.TYPE,
+				io.github.hiroaaaa.ballsports.mahjong.client.MahjongWageringScreen::new);
 		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.setClientScreenOpener(view -> {
 			MinecraftClient mc = MinecraftClient.getInstance();
 			if (!(mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongConfigScreen)) {

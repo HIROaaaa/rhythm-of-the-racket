@@ -138,6 +138,8 @@ public final class MahjongNetwork {
             table.getPublicNoticeSeat(),
             table.getPrivateNoticeSeqFor(viewerSeat),
             table.getPrivateNoticeKindFor(viewerSeat),
+            table.getWageringSession(),
+            table.getLastWageringBanner(),
             openScreen
         );
         int sentVersion = table.getSyncStateVersion();

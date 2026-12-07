@@ -1580,6 +1580,16 @@ public final class MahjongGame {
         return Arrays.copyOf(scores, 4);
     }
 
+    public void setScoresForRestore(int[] restoredScores) {
+        if (restoredScores == null || restoredScores.length < 4) {
+            return;
+        }
+        for (int s = 0; s < 4; s++) {
+            this.scores[s] = restoredScores[s];
+            this.initialRoundScores[s] = restoredScores[s];
+        }
+    }
+
     public int getPot() {
         return pot;
     }

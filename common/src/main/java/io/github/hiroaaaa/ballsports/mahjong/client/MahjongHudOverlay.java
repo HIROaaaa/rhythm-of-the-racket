@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MahjongTile;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.TileSuit;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
@@ -94,6 +95,20 @@ public final class MahjongHudOverlay {
         }
         if (view.getPot() > 0) {
             windText = windText + " · 供托" + view.getPot();
+        }
+        if (view.isWageringMatchActive()) {
+            int potTotal = 0;
+            List<WageringItemEntry> wp = view.getWageringPotSummary();
+            for (int i = 0; i < wp.size(); i++) {
+                potTotal += wp.get(i).getCount();
+            }
+            windText = windText + " · 局" + view.getWageringHandNumber() + "/" + view.getWageringTargetHands()
+                + " 池" + potTotal;
+        } else if (view.isWageringEnabled()) {
+            windText = windText + " · 下注";
+        }
+        if (view.isViewerFolded()) {
+            windText = windText + " · 已弃注观战";
         }
         int curX = x0 + 8;
         ctx.drawTextWithShadow(tr, ruleLabel + " " + windText, curX, y0 + 7, 0xFFEFE3A8);
@@ -209,10 +224,24 @@ public final class MahjongHudOverlay {
         }
 
         if (hit.getKind() == MahjongTableLayout.HitKind.CENTER_CONSOLE) {
-            String hint = view.getPhase() == GamePhase.INIT ? "右键按骰开始对局（Shift+右键改规则）" : "右键按骰开始下一局";
+            String hint;
+            if (view.isWageringWindowActive() && view.needsViewerWager()) {
+                int sec = Math.max(0, (view.getWageringCountdownTicks() + 19) / 20);
+                hint = "右键中央打开下注面板（剩余 " + sec + " 秒）";
+            } else {
+                hint = view.getPhase() == GamePhase.INIT ? "右键按骰开始对局（Shift+右键改规则）" : "右键按骰开始下一局";
+            }
             int mw = tr.getWidth(hint) + 16;
             renderPanelBox(ctx, cx - mw / 2, cy + 14, mw, 18, BG_DARK, BORDER_GOLD);
             ctx.drawCenteredTextWithShadow(tr, hint, cx, cy + 19, 0xFFFFE588);
+            return;
+        }
+        if (view.isWageringWindowActive() && view.needsViewerWager()) {
+            int sec = Math.max(0, (view.getWageringCountdownTicks() + 19) / 20);
+            String wMsg = "下注窗口开启中（剩余 " + sec + "s）· 请右键牌桌中央完成下注或弃注";
+            int mw = tr.getWidth(wMsg) + 16;
+            renderPanelBox(ctx, cx - mw / 2, cy + 16, mw, 18, 0xCC3D2810, BORDER_GOLD);
+            ctx.drawCenteredTextWithShadow(tr, wMsg, cx, cy + 21, 0xFFFFE588);
             return;
         }
 

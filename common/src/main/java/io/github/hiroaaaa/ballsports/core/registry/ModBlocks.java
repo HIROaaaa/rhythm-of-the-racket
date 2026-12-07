@@ -20,6 +20,7 @@ import io.github.hiroaaaa.ballsports.core.registry.Registrar;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlock;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTablePartBlock;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongWageringScreenHandler;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTablePartBlock;
@@ -235,5 +236,6 @@ public final class ModBlocks {
 				v -> BILLIARDS_TABLE_BLOCK_ENTITY = v);
 		ScoreboardScreenHandler.register();
 		RacketWorkbenchScreenHandler.register();
+		MahjongWageringScreenHandler.register();
 	}
 }

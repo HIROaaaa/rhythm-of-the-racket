@@ -142,11 +142,17 @@ public class MahjongTableBlock extends BlockWithEntity {
         }
         int existingSeat = table.findSeatOf(player.getUuid());
         if (clickedCenter) {
-            // 右键桌面中央 / 骰盅按键：绝不自动将未入座玩家坐上沙发，仅在未开局或结算后启动/下一局
-            if (table.getGame().getPhase() == io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase.INIT) {
+            // 右键桌面中央 / 骰盅按键：绝不自动将未入座玩家坐上沙发；下注窗口期内可重开下注界面，其余按开局/下一局流转
+            if (table.isWageringWindowActive() && existingSeat >= 0 && table.needsWagerConfirmation(existingSeat)) {
+                table.openWageringScreenForPlayer(serverPlayer);
+            } else if (table.getGame().getPhase() == io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase.INIT) {
                 table.triggerDiceStart(existingSeat >= 0 ? existingSeat : 0);
             } else if (table.getGame().isRoundOver()) {
-                table.triggerNextRoundWithAnim(existingSeat >= 0 ? existingSeat : 0);
+                if (table.getRuleSettings().isWageringEnabled() && !table.isWageringMatchActive()) {
+                    table.triggerDiceStart(existingSeat >= 0 ? existingSeat : 0);
+                } else {
+                    table.triggerNextRoundWithAnim(existingSeat >= 0 ? existingSeat : 0);
+                }
             }
             return ActionResult.SUCCESS;
         }
@@ -184,7 +190,9 @@ public class MahjongTableBlock extends BlockWithEntity {
         if (!world.isClient) {
             BlockEntity be = world.getBlockEntity(pos);
             if (be instanceof MahjongTableBlockEntity) {
-                ((MahjongTableBlockEntity) be).dismountAllSeats(true);
+                MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
+                table.dropWageringPotOnBreak();
+                table.dismountAllSeats(true);
             }
             clearSurroundingParts(world, pos);
         }
@@ -196,7 +204,9 @@ public class MahjongTableBlock extends BlockWithEntity {
         if (!state.isOf(newState.getBlock())) {
             BlockEntity be = world.getBlockEntity(pos);
             if (be instanceof MahjongTableBlockEntity) {
-                ((MahjongTableBlockEntity) be).dismountAllSeats(true);
+                MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
+                table.dropWageringPotOnBreak();
+                table.dismountAllSeats(true);
             }
             clearSurroundingParts(world, pos);
         }
@@ -215,7 +225,9 @@ public class MahjongTableBlock extends BlockWithEntity {
         try {
             BlockEntity be = world.getBlockEntity(centerPos);
             if (be instanceof MahjongTableBlockEntity) {
-                ((MahjongTableBlockEntity) be).dismountAllSeats(true);
+                MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
+                table.dropWageringPotOnBreak();
+                table.dismountAllSeats(true);
             }
             if (dropItem && ModBlocks.MAHJONG_TABLE_ITEM != null) {
                 Block.dropStack(world, centerPos, new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM));

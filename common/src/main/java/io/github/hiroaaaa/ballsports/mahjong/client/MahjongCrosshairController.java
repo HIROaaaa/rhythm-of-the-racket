@@ -418,7 +418,8 @@ public final class MahjongCrosshairController {
         float handShiftX = MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, meldSizes);
         boolean allowConsole = (view.getPhase() == GamePhase.INIT
             || view.getPhase() == GamePhase.AGARI
-            || view.getPhase() == GamePhase.RYUKYOKU);
+            || view.getPhase() == GamePhase.RYUKYOKU
+            || (view.isWageringWindowActive() && view.needsViewerWager()));
 
         currentHit = MahjongTableLayout.raycastTableTarget(
             pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D,
@@ -545,7 +546,9 @@ public final class MahjongCrosshairController {
         if (currentHit.getKind() == MahjongTableLayout.HitKind.CENTER_CONSOLE) {
             mc.player.swingHand(Hand.MAIN_HAND);
             mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.65F, 1.18F);
-            if (view.getPhase() == GamePhase.INIT) {
+            if (view.isWageringWindowActive() && view.needsViewerWager()) {
+                MahjongNetwork.sendToServer(C2SMahjongActionPacket.openWagerScreen(tablePos));
+            } else if (view.getPhase() == GamePhase.INIT) {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.startGame(tablePos));
             } else if (view.getPhase() == GamePhase.AGARI || view.getPhase() == GamePhase.RYUKYOKU) {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.restartGame(tablePos));
@@ -644,7 +647,7 @@ public final class MahjongCrosshairController {
     }
 
     public static void maybeAutoOpenActionPopup(MinecraftClient mc, MahjongClientView view) {
-        if (mc == null || view == null || view.getAnimState().isAnimatingStart()) {
+        if (mc == null || view == null || view.getAnimState().isAnimatingStart() || view.isWageringWindowActive()) {
             return;
         }
         if (view.getViewerSeat() < 0 && view.getPhase() != GamePhase.AGARI && view.getPhase() != GamePhase.RYUKYOKU) {
@@ -677,12 +680,15 @@ public final class MahjongCrosshairController {
     }
 
     public static String buildSpecialPromptKey(MahjongClientView view) {
-        if (view == null || view.getAnimState().isAnimatingStart()) {
+        if (view == null || view.getAnimState().isAnimatingStart() || view.isWageringWindowActive()) {
             return null;
         }
         GamePhase phase = view.getPhase();
         if (phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU) {
             return "END|" + view.getTablePos() + "|" + view.getActionEventSeq();
+        }
+        if (view.isViewerFolded()) {
+            return null;
         }
         int seat = view.getViewerSeat();
         if (seat < 0) {

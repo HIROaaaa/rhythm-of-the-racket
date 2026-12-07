@@ -172,6 +172,16 @@ public class MahjongGlobalSettingsScreen extends Screen {
 						BallSportsMatchConfig.RULE_DISABLE_MAID_GUI_DURING_MATCH,
 						true, 1)));
 
+		this.defaultRows.add(new GlobalRowDescriptor(
+				"gui.ballsports.settings.label.mahjong_wagering",
+				"gui.ballsports.settings.tip.mahjong_wagering",
+				false,
+				() -> onOffBadge(BallSportsMatchConfig.isMahjongWageringEnabled()),
+				() -> ModNetworking.sendGlobalMatchRule(
+						SportType.PINGPONG,
+						BallSportsMatchConfig.RULE_MAHJONG_WAGERING_ENABLED,
+						true, 1)));
+
 		int btnRight = this.panelLeft + this.panelW - 18;
 		int ctrlW = 110;
 		for (int i = 0; i < this.defaultRows.size(); i++) {

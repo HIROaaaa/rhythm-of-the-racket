@@ -118,6 +118,8 @@ public class MahjongConfigScreen extends Screen {
             .append(view.isMuteMaidVoice()).append('|')
             .append(view.isHideHandsFromSpectators()).append('|')
             .append(view.getAiActionSpeedPercent()).append('|')
+            .append(view.isWageringEnabled()).append('|')
+            .append(view.isWageringMatchActive()).append('|')
             .append(view.isMaidCompatAvailable()).append('|')
             .append(view.getViewerSeat()).append('|')
             .append(view.getPhase().name()).append('|')
@@ -140,7 +142,8 @@ public class MahjongConfigScreen extends Screen {
                                 boolean sichuanExchangeTiles,
                                 boolean muteMaidVoice,
                                 boolean hideHandsFromSpectators,
-                                int aiActionSpeedPercent) {
+                                int aiActionSpeedPercent,
+                                boolean wageringEnabled) {
         MahjongNetwork.sendToServer(C2SMahjongActionPacket.setRule(
             tablePos,
             ruleId,
@@ -151,7 +154,8 @@ public class MahjongConfigScreen extends Screen {
             sichuanExchangeTiles,
             muteMaidVoice,
             hideHandsFromSpectators,
-            aiActionSpeedPercent
+            aiActionSpeedPercent,
+            wageringEnabled
         ));
     }
 
@@ -201,7 +205,8 @@ public class MahjongConfigScreen extends Screen {
                 view.isSichuanExchangeTiles(),
                 view.isMuteMaidVoice(),
                 view.isHideHandsFromSpectators(),
-                view.getAiActionSpeedPercent()
+                view.getAiActionSpeedPercent(),
+                view.isWageringEnabled()
             )
         ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
         ruleBtn.active = canEditRule;
@@ -219,7 +224,8 @@ public class MahjongConfigScreen extends Screen {
                     view.isSichuanExchangeTiles(),
                     view.isMuteMaidVoice(),
                     view.isHideHandsFromSpectators(),
-                    view.getAiActionSpeedPercent()
+                    view.getAiActionSpeedPercent(),
+                    view.isWageringEnabled()
                 )
             ).dimensions(rightX, 0, colW, 20).build(), y, 20);
             hkBtn.active = canEditRule;
@@ -238,7 +244,8 @@ public class MahjongConfigScreen extends Screen {
                     !view.isSichuanExchangeTiles(),
                     view.isMuteMaidVoice(),
                     view.isHideHandsFromSpectators(),
-                    view.getAiActionSpeedPercent()
+                    view.getAiActionSpeedPercent(),
+                    view.isWageringEnabled()
                 )
             ).dimensions(rightX, 0, colW, 20).build(), y, 20);
             scExchangeBtn.active = canEditRule;
@@ -267,7 +274,8 @@ public class MahjongConfigScreen extends Screen {
                 view.isSichuanExchangeTiles(),
                 view.isMuteMaidVoice(),
                 view.isHideHandsFromSpectators(),
-                view.getAiActionSpeedPercent()
+                view.getAiActionSpeedPercent(),
+                view.isWageringEnabled()
             )
         ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
 
@@ -285,9 +293,31 @@ public class MahjongConfigScreen extends Screen {
                 view.isSichuanExchangeTiles(),
                 view.isMuteMaidVoice(),
                 view.isHideHandsFromSpectators(),
-                view.getAiActionSpeedPercent()
+                view.getAiActionSpeedPercent(),
+                view.isWageringEnabled()
             )
         ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+        y += 23;
+
+        ButtonWidget wageringBtn = addScrollWidget(ButtonWidget.builder(
+            Text.translatable(view.isWageringEnabled()
+                ? "button.ballsports.mahjong.wagering_on"
+                : "button.ballsports.mahjong.wagering_off"),
+            b -> sendRulePacket(
+                view,
+                view.getRuleId(),
+                view.getHkMinFan(),
+                view.getAiDifficulty(),
+                view.getDealerRuleOrdinal(),
+                view.isAllowTenpaiChange(),
+                view.isSichuanExchangeTiles(),
+                view.isMuteMaidVoice(),
+                view.isHideHandsFromSpectators(),
+                view.getAiActionSpeedPercent(),
+                !view.isWageringEnabled()
+            )
+        ).dimensions(innerLeft, 0, fullW, 20).build(), y, 20);
+        wageringBtn.active = canEditRule && !view.isWageringMatchActive();
         y += 25;
 
         // ---------- 2. 【AI 与牌桌】 ----------
@@ -306,7 +336,8 @@ public class MahjongConfigScreen extends Screen {
                 view.isSichuanExchangeTiles(),
                 view.isMuteMaidVoice(),
                 view.isHideHandsFromSpectators(),
-                view.getAiActionSpeedPercent()
+                view.getAiActionSpeedPercent(),
+                view.isWageringEnabled()
             )
         ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
 
@@ -325,7 +356,8 @@ public class MahjongConfigScreen extends Screen {
                 view.isMuteMaidVoice(),
                 view.isHideHandsFromSpectators(),
                 MahjongRuleSettings.clampAiActionSpeedPercent(
-                    speedPct - MahjongRuleSettings.AI_ACTION_SPEED_STEP_PERCENT)
+                    speedPct - MahjongRuleSettings.AI_ACTION_SPEED_STEP_PERCENT),
+                view.isWageringEnabled()
             )
         ).dimensions(rightX, 0, stepBtnW, 20).build(), y, 20);
         minusSpeedBtn.active = speedPct > MahjongRuleSettings.MIN_AI_ACTION_SPEED_PERCENT;
@@ -342,7 +374,8 @@ public class MahjongConfigScreen extends Screen {
                 view.isSichuanExchangeTiles(),
                 view.isMuteMaidVoice(),
                 view.isHideHandsFromSpectators(),
-                nextAiSpeedPercent(speedPct)
+                nextAiSpeedPercent(speedPct),
+                view.isWageringEnabled()
             )
         ).dimensions(rightX + stepBtnW + 2, 0, midBtnW, 20).build(), y, 20);
 
@@ -358,7 +391,8 @@ public class MahjongConfigScreen extends Screen {
                 view.isMuteMaidVoice(),
                 view.isHideHandsFromSpectators(),
                 MahjongRuleSettings.clampAiActionSpeedPercent(
-                    speedPct + MahjongRuleSettings.AI_ACTION_SPEED_STEP_PERCENT)
+                    speedPct + MahjongRuleSettings.AI_ACTION_SPEED_STEP_PERCENT),
+                view.isWageringEnabled()
             )
         ).dimensions(rightX + stepBtnW + 4 + midBtnW, 0, stepBtnW, 20).build(), y, 20);
         plusSpeedBtn.active = speedPct < MahjongRuleSettings.MAX_AI_ACTION_SPEED_PERCENT;
@@ -378,7 +412,8 @@ public class MahjongConfigScreen extends Screen {
                 view.isSichuanExchangeTiles(),
                 view.isMuteMaidVoice(),
                 !view.isHideHandsFromSpectators(),
-                view.getAiActionSpeedPercent()
+                view.getAiActionSpeedPercent(),
+                view.isWageringEnabled()
             )
         ).dimensions(innerLeft, 0, maidAvail ? colW : fullW, 20).build(), y, 20);
 
@@ -397,7 +432,8 @@ public class MahjongConfigScreen extends Screen {
                     view.isSichuanExchangeTiles(),
                     !view.isMuteMaidVoice(),
                     view.isHideHandsFromSpectators(),
-                    view.getAiActionSpeedPercent()
+                    view.getAiActionSpeedPercent(),
+                    view.isWageringEnabled()
                 )
             ).dimensions(rightX, 0, colW, 20).build(), y, 20);
             y += 23;
@@ -506,7 +542,8 @@ public class MahjongConfigScreen extends Screen {
                     view.isSichuanExchangeTiles(),
                     view.isMuteMaidVoice(),
                     view.isHideHandsFromSpectators(),
-                    view.getAiActionSpeedPercent()
+                    view.getAiActionSpeedPercent(),
+                    view.isWageringEnabled()
                 );
                 close();
             }
