@@ -1,0 +1,309 @@
+package io.github.hiroaaaa.ballsports.sport.billiards;
+
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsAiSolver;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.AimState;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.physics.BilliardsPhysics;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.BallGroup;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.FoulType;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.ShotOutcome;
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * JUnit verification for Phase 1 pure-Java billiards physics, 8-ball rules, and AI solver.
+ */
+public class BilliardsCoreTest {
+
+	private static final TableDimensions DIMS = TableDimensions.STANDARD_CHINESE_EIGHT_BALL;
+
+	@Test
+	void headOnAndObliqueCollisionsConserveMomentumAndDirections() {
+		double r = DIMS.ballRadius();
+
+		// Head-on pure elastic collision
+		BallState cueHead = new BallState(BallId.CUE_BALL, -2.0 * r - 0.002, 0.0);
+		cueHead.setVelocity(2.0, 0.0);
+		cueHead.setSpinDirection(1.0, 0.0);
+		cueHead.setSpinTop(2.0 / r);
+		BallState objHead = new BallState(BallId.BALL_1, 0.0, 0.0);
+		List<BallState> headList = Arrays.asList(cueHead, objHead);
+
+		for (int i = 0; i < 6; i++) {
+			BilliardsPhysics.step(headList, DIMS, 0.001, 1.0, null);
+		}
+		assertTrue(objHead.vx() > 1.95, "Object ball should receive nearly all forward momentum");
+		assertTrue(Math.abs(cueHead.vx()) < 0.03, "Cue ball should stop cleanly on head-on elastic hit");
+		assertEquals(2.0, cueHead.vx() + objHead.vx(), 0.01, "Total X momentum must be conserved");
+		assertEquals(0.0, cueHead.vz() + objHead.vz(), 1.0e-6, "Total Z momentum must stay zero");
+
+		// Oblique 30-degree cut collision (center offset z = R)
+		BallState cueCut = new BallState(BallId.CUE_BALL, -0.20, 0.0);
+		cueCut.setVelocity(2.4, 0.0);
+		cueCut.setSpinDirection(1.0, 0.0);
+		cueCut.setSpinTop(2.4 / r);
+		BallState objCut = new BallState(BallId.BALL_2, 0.0, r);
+		List<BallState> cutList = Arrays.asList(cueCut, objCut);
+
+		for (int i = 0; i < 400; i++) {
+			BilliardsPhysics.step(cutList, DIMS, BilliardsPhysics.DEFAULT_DT, 1.0, null);
+			if (objCut.speed() > 0.2) {
+				break;
+			}
+		}
+		assertTrue(objCut.speed() > 1.5, "Cut object ball should accelerate along collision normal");
+		assertTrue(cueCut.speed() > 0.8, "Cue ball should retain tangent speed");
+		assertTrue(objCut.vx() > 0.0 && objCut.vz() > 0.0, "Object ball should depart into +X/+Z");
+		assertTrue(cueCut.vx() > 0.0 && cueCut.vz() < 0.0, "Cue ball should deflect toward +X/-Z tangent");
+
+		double dot = cueCut.vx() * objCut.vx() + cueCut.vz() * objCut.vz();
+		double cosAngle = dot / (cueCut.speed() * objCut.speed());
+		assertTrue(Math.abs(cosAngle) < 0.10, "Equal-mass elastic oblique cut must separate near 90 degrees");
+		assertEquals(2.4, cueCut.vx() + objCut.vx(), 0.05, "Oblique X momentum conserved");
+		assertEquals(0.0, cueCut.vz() + objCut.vz(), 0.05, "Oblique Z momentum conserved");
+	}
+
+	@Test
+	void followAndDrawSpinDriveCueBallForwardAndBackwardAfterImpact() {
+		// Shoot toward SIDE_TOP pocket (0, -0.649) so object ball pockets without rail rebound
+		double yawToSideTop = -Math.PI * 0.5;
+
+		// Follow (high topspin): cue ball follows forward past object ball's original z = -0.15
+		BallState cueFollow = new BallState(BallId.CUE_BALL, 0.0, 0.15);
+		BallState objFollow = new BallState(BallId.BALL_1, 0.0, -0.15);
+		BilliardsPhysics.ShotTrace followTrace = BilliardsPhysics.simulateShot(
+				Arrays.asList(cueFollow, objFollow), DIMS, new ShotInput(yawToSideTop, 0.35, 0.0, 0.75, false));
+		assertTrue(followTrace.isSettled());
+		assertTrue(objFollow.isPocketed(), "Object ball should pocket cleanly into SIDE_TOP");
+		assertTrue(cueFollow.isPocketed() || cueFollow.z() < -0.25,
+				"Follow topspin should drive cue ball forward past impact z=-0.15, got z=" + cueFollow.z());
+
+		// Draw (heavy backspin): cue ball reverses back behind starting z = 0.05 without hitting rail
+		BallState cueDraw = new BallState(BallId.CUE_BALL, 0.0, 0.05);
+		BallState objDraw = new BallState(BallId.BALL_2, 0.0, -0.20);
+		BilliardsPhysics.ShotTrace drawTrace = BilliardsPhysics.simulateShot(
+				Arrays.asList(cueDraw, objDraw), DIMS, new ShotInput(yawToSideTop, 0.30, 0.0, -0.75, false));
+		assertTrue(drawTrace.isSettled());
+		assertTrue(objDraw.isPocketed(), "Object ball should pocket cleanly into SIDE_TOP");
+		assertFalse(cueDraw.isPocketed());
+		assertTrue(cueDraw.z() > 0.20,
+				"Draw backspin should pull cue ball backward behind start z=0.05, got z=" + cueDraw.z());
+	}
+
+	@Test
+	void cushionReboundFollowsRestitutionAndEnglishDeflection() {
+		// Straight perpendicular bounce with zero English
+		BallState straight = new BallState(BallId.CUE_BALL, DIMS.halfLength() - DIMS.ballRadius() - 0.04, 0.0);
+		straight.setVelocity(2.5, 0.0);
+		straight.setSpinDirection(1.0, 0.0);
+		straight.setSpinTop(2.5 / DIMS.ballRadius());
+		List<BallState> straightList = Arrays.asList(straight);
+		for (int i = 0; i < 20; i++) {
+			BilliardsPhysics.step(straightList, DIMS, BilliardsPhysics.DEFAULT_DT);
+		}
+		assertTrue(straight.vx() < -1.5, "Straight rail hit should reverse X velocity");
+		assertEquals(0.0, straight.vz(), 1.0e-5, "Center rail hit should have zero Z drift");
+
+		// Oblique rail hit preserves tangent sign and flips normal sign
+		BallState oblique = new BallState(BallId.CUE_BALL, DIMS.halfLength() - DIMS.ballRadius() - 0.04, -0.20);
+		oblique.setVelocity(2.0, 1.0);
+		oblique.setSpinDirection(2.0, 1.0);
+		List<BallState> obliqueList = Arrays.asList(oblique);
+		for (int i = 0; i < 20; i++) {
+			BilliardsPhysics.step(obliqueList, DIMS, BilliardsPhysics.DEFAULT_DT);
+		}
+		assertTrue(oblique.vx() < -1.2 && oblique.vz() > 0.7,
+				"Oblique hit on +X rail should reverse vx while keeping +vz");
+
+		// Right English vs Left English on perpendicular approach to far (+X) rail
+		BallState rightEng = new BallState(BallId.CUE_BALL, 0.90, 0.0);
+		BilliardsPhysics.simulateShot(Arrays.asList(rightEng), DIMS, ShotInput.standard(0.0, 0.65, 0.75, 0.0));
+
+		BallState leftEng = new BallState(BallId.CUE_BALL, 0.90, 0.0);
+		BilliardsPhysics.simulateShot(Arrays.asList(leftEng), DIMS, ShotInput.standard(0.0, 0.65, -0.75, 0.0));
+
+		assertTrue(rightEng.z() > 0.12, "Right English should deflect +Z off far rail, got z=" + rightEng.z());
+		assertTrue(leftEng.z() < -0.12, "Left English should deflect -Z off far rail, got z=" + leftEng.z());
+	}
+
+	@Test
+	void initialRackAndLegalBreakWorkPerChineseEightBallRules() {
+		List<BallState> rack = EightBallRuleEngine.createInitialRack(DIMS);
+		assertEquals(16, rack.size());
+
+		Set<BallId> seen = new HashSet<BallId>();
+		BallState eight = null;
+		for (int i = 0; i < rack.size(); i++) {
+			BallState b = rack.get(i);
+			seen.add(b.id());
+			if (b.id() == BallId.BALL_8) {
+				eight = b;
+			}
+		}
+		assertEquals(16, seen.size(), "Rack must contain all 16 distinct balls");
+		assertNotNull(eight);
+		assertTrue(eight.x() > DIMS.footSpotX());
+		assertEquals(0.0, eight.z(), 1.0e-6, "8-ball must sit on triangle centerline");
+
+		double minSpacing = 2.0 * DIMS.ballRadius();
+		for (int i = 0; i < rack.size(); i++) {
+			for (int j = i + 1; j < rack.size(); j++) {
+				BallState a = rack.get(i);
+				BallState b = rack.get(j);
+				assertTrue(Math.hypot(b.x() - a.x(), b.z() - a.z()) >= minSpacing - 1.0e-6,
+						"Rack balls must not overlap: " + a.id() + " vs " + b.id());
+			}
+		}
+
+		EightBallRuleEngine engine = new EightBallRuleEngine(DIMS);
+		ShotOutcome breakOutcome = engine.playShot(ShotInput.standard(0.0, 0.98, 0.0, 0.10));
+		assertFalse(breakOutcome.isFoul(), "Full-power head-on break should be legal, foul=" + breakOutcome.foulType());
+		assertEquals(MatchPhase.IN_PROGRESS, engine.phase());
+		assertEquals(BallGroup.OPEN, engine.groupOf(PlayerSeat.PLAYER_ONE));
+	}
+
+	@Test
+	void groupAssignmentScratchFoulFreeBallAndEightBallWinLoss() {
+		// 1) Open table group assignment (potting solid ball 2)
+		List<BallState> openBalls = Arrays.asList(
+				new BallState(BallId.CUE_BALL, 0.85, -0.35),
+				new BallState(BallId.BALL_2, 1.05, -0.49),
+				new BallState(BallId.BALL_10, -0.40, 0.25),
+				new BallState(BallId.BALL_8, 0.0, 0.0)
+		);
+		EightBallRuleEngine openEngine = new EightBallRuleEngine(
+				DIMS, openBalls, PlayerSeat.PLAYER_ONE, BallGroup.OPEN, BallGroup.OPEN, MatchPhase.IN_PROGRESS);
+		double yawToPocket = Math.atan2(-0.49 - (-0.35), 1.05 - 0.85);
+		ShotOutcome potSolid = openEngine.playShot(ShotInput.standard(yawToPocket, 0.50, 0.0, 0.0));
+		assertFalse(potSolid.isFoul());
+		assertTrue(potSolid.groupsAssignedNow());
+		assertTrue(potSolid.turnContinues());
+		assertEquals(BallGroup.SOLIDS, openEngine.groupOf(PlayerSeat.PLAYER_ONE));
+		assertEquals(BallGroup.STRIPES, openEngine.groupOf(PlayerSeat.PLAYER_TWO));
+
+		// 2) Cue ball scratch grants opponent ball-in-hand & placement validation works
+		List<BallState> scratchBalls = Arrays.asList(
+				new BallState(BallId.CUE_BALL, 1.05, -0.45),
+				new BallState(BallId.BALL_3, -0.40, 0.0),
+				new BallState(BallId.BALL_11, -0.20, 0.30),
+				new BallState(BallId.BALL_8, 0.20, 0.20)
+		);
+		EightBallRuleEngine scratchEngine = new EightBallRuleEngine(
+				DIMS, scratchBalls, PlayerSeat.PLAYER_ONE, BallGroup.SOLIDS, BallGroup.STRIPES, MatchPhase.IN_PROGRESS);
+		PocketZone corner = DIMS.pockets().get(1); // (+1.27, -0.635)
+		ShotOutcome scratch = scratchEngine.playShot(
+				ShotInput.standard(Math.atan2(corner.z() - (-0.45), corner.x() - 1.05), 0.55, 0.0, 0.0));
+		assertTrue(scratch.isFoul());
+		assertEquals(FoulType.SCRATCH_CUE_BALL, scratch.foulType());
+		assertTrue(scratch.isBallInHandNext());
+		assertEquals(PlayerSeat.PLAYER_TWO, scratchEngine.currentShooter());
+		assertEquals(MatchPhase.BALL_IN_HAND, scratchEngine.phase());
+		assertFalse(scratchEngine.placeCueBall(-0.40, 0.0), "Cannot place cue ball overlapping ball 3");
+		assertFalse(scratchEngine.placeCueBall(DIMS.halfLength() + 0.1, 0.0), "Cannot place out of bounds");
+		assertTrue(scratchEngine.placeCueBall(-0.80, -0.20), "Valid open bed placement must succeed");
+		assertEquals(MatchPhase.IN_PROGRESS, scratchEngine.phase());
+
+		// 3) Early 8-ball pocketed while group balls remain -> instant loss
+		List<BallState> earlyEightBalls = Arrays.asList(
+				new BallState(BallId.CUE_BALL, 0.90, -0.35),
+				new BallState(BallId.BALL_4, -0.50, 0.20),
+				new BallState(BallId.BALL_8, 1.08, -0.50)
+		);
+		EightBallRuleEngine earlyEightEngine = new EightBallRuleEngine(
+				DIMS, earlyEightBalls, PlayerSeat.PLAYER_ONE, BallGroup.SOLIDS, BallGroup.STRIPES, MatchPhase.IN_PROGRESS);
+		BilliardsPhysics.ShotTrace earlyTrace = new BilliardsPhysics.ShotTrace(
+				BallId.BALL_8, Arrays.asList(BallId.BALL_8), true,
+				new HashSet<BallId>(), 1, 1, 1.0, true);
+		ShotOutcome earlyLoss = earlyEightEngine.evaluateShotTrace(earlyTrace, false);
+		assertTrue(earlyLoss.isFoul());
+		assertEquals(FoulType.EARLY_EIGHT_BALL, earlyLoss.foulType());
+		assertEquals(MatchPhase.FINISHED, earlyLoss.nextPhase());
+		assertEquals(PlayerSeat.PLAYER_TWO, earlyLoss.winner());
+
+		// 4) Cleared group + legal 8-ball pocketed -> win
+		List<BallState> winBalls = Arrays.asList(
+				new BallState(BallId.CUE_BALL, 0.90, -0.35),
+				new BallState(BallId.BALL_12, -0.50, 0.20),
+				new BallState(BallId.BALL_8, 1.10, -0.51)
+		);
+		EightBallRuleEngine winEngine = new EightBallRuleEngine(
+				DIMS, winBalls, PlayerSeat.PLAYER_ONE, BallGroup.SOLIDS, BallGroup.STRIPES, MatchPhase.IN_PROGRESS);
+		BilliardsPhysics.ShotTrace winTrace = new BilliardsPhysics.ShotTrace(
+				BallId.BALL_8, Arrays.asList(BallId.BALL_8), true,
+				new HashSet<BallId>(), 1, 1, 1.0, true);
+		ShotOutcome winOutcome = winEngine.evaluateShotTrace(winTrace, true);
+		assertFalse(winOutcome.isFoul());
+		assertEquals(MatchPhase.FINISHED, winOutcome.nextPhase());
+		assertEquals(PlayerSeat.PLAYER_ONE, winOutcome.winner());
+
+		// 5) Cleared group + 8-ball pocketed WITH cue scratch -> loss
+		EightBallRuleEngine scratchEightEngine = new EightBallRuleEngine(
+				DIMS, winBalls, PlayerSeat.PLAYER_ONE, BallGroup.SOLIDS, BallGroup.STRIPES, MatchPhase.IN_PROGRESS);
+		BilliardsPhysics.ShotTrace scratchEightTrace = new BilliardsPhysics.ShotTrace(
+				BallId.BALL_8, Arrays.asList(BallId.BALL_8, BallId.CUE_BALL), true,
+				new HashSet<BallId>(), 1, 1, 1.0, true);
+		ShotOutcome scratchEightLoss = scratchEightEngine.evaluateShotTrace(scratchEightTrace, true);
+		assertTrue(scratchEightLoss.isFoul());
+		assertEquals(MatchPhase.FINISHED, scratchEightLoss.nextPhase());
+		assertEquals(PlayerSeat.PLAYER_TWO, scratchEightLoss.winner());
+	}
+
+	@Test
+	void aiSolverPotsOpenTargetsAndEscapesSnookers() {
+		// Clear straight-in setup toward top-right corner
+		List<BallState> clearLayout = Arrays.asList(
+				new BallState(BallId.CUE_BALL, 0.60, -0.15),
+				new BallState(BallId.BALL_5, 0.95, -0.40),
+				new BallState(BallId.BALL_13, -0.50, 0.30),
+				new BallState(BallId.BALL_8, -0.20, 0.0)
+		);
+		ShotInput aiPot = BilliardsAiSolver.solveShot(DIMS, clearLayout, BallGroup.SOLIDS, false);
+		assertNotNull(aiPot);
+		assertTrue(Double.isFinite(aiPot.yaw()) && aiPot.power() > 0.1);
+
+		BilliardsPhysics.ShotTrace trace = BilliardsPhysics.simulateShot(clearLayout, DIMS, aiPot);
+		assertEquals(BallId.BALL_5, trace.firstHitBall());
+		assertTrue(trace.pocketedOrder().contains(BallId.BALL_5),
+				"AI solver should pocket clear target BALL_5");
+
+		// Heavily snookered layout (wall of opponent stripes blocking direct path to BALL_6)
+		List<BallState> snookered = Arrays.asList(
+				new BallState(BallId.CUE_BALL, -0.50, 0.0),
+				new BallState(BallId.BALL_9, -0.20, -0.06),
+				new BallState(BallId.BALL_10, -0.20, 0.0),
+				new BallState(BallId.BALL_11, -0.20, 0.06),
+				new BallState(BallId.BALL_6, 0.40, 0.0),
+				new BallState(BallId.BALL_8, 0.70, 0.25)
+		);
+		ShotInput escape = BilliardsAiSolver.solveShot(DIMS, snookered, BallGroup.SOLIDS, false);
+		assertNotNull(escape);
+		assertTrue(Double.isFinite(escape.yaw()) && escape.power() > 0.1);
+
+		double[] freeSpot = BilliardsAiSolver.chooseFreeBallPlacement(DIMS, snookered, BallGroup.SOLIDS, false);
+		assertEquals(2, freeSpot.length);
+		assertTrue(EightBallRuleEngine.isValidCueBallPlacement(DIMS, snookered, freeSpot[0], freeSpot[1], false));
+
+		// Verify AimState defaults have aim guide disabled and rest-cue modifier wired
+		AimState defaultAim = AimState.initialDefault();
+		assertFalse(defaultAim.isAimGuideEnabled());
+		assertFalse(defaultAim.isUsingRestCue());
+		ShotInput restShot = new ShotInput(0.0, 0.80, 0.50, 0.50, true);
+		assertTrue(restShot.effectivePower() < 0.80 && restShot.restReachExtension() > 0.5);
+	}
+}
