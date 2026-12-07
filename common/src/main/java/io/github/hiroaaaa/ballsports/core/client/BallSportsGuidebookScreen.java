@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
+import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RubberType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import net.minecraft.client.gui.DrawContext;
@@ -27,7 +28,7 @@ public class BallSportsGuidebookScreen extends Screen {
 
 	private static final int BOOK_W = 308;
 	private static final int BOOK_H = 204;
-	private static final int TOTAL_SPREADS = 11;
+	private static final int TOTAL_SPREADS = 12;
 
 	private static final int COL_INK = 0xFF2B2118;
 	private static final int COL_SUB_INK = 0xFF5A4837;
@@ -205,6 +206,9 @@ public class BallSportsGuidebookScreen extends Screen {
 			case 10:
 				renderPingPongEquipmentGuide(context, leftX, rightX, topY, pageW, mouseX, mouseY);
 				break;
+			case 11:
+				renderRacketWorkbenchGuide(context, leftX, rightX, topY, pageW, mouseX, mouseY);
+				break;
 			default:
 				break;
 		}
@@ -333,7 +337,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				"guide.ballsports.toc.ch7",
 				"guide.ballsports.toc.ch8",
 				"guide.ballsports.toc.ch9",
-				"guide.ballsports.toc.ch10"
+				"guide.ballsports.toc.ch10",
+				"guide.ballsports.toc.ch11"
 		};
 		ItemStack[] icons = {
 				new ItemStack(ModItems.PINGPONG_PADDLE),
@@ -345,20 +350,26 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(ModItems.MAID_BADMINTON_RACKET),
 				new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM),
 				new ItemStack(ModItems.MAHJONG_PARLOR_BUILDER),
-				CustomPingPongPaddleItem.presetViscariaStandard()
+				CustomPingPongPaddleItem.presetViscariaStandard(),
+				new ItemStack(ModBlocks.RACKET_WORKBENCH_ITEM)
 		};
 		for (int i = 0; i < keys.length; i++) {
-			int rowY = ry + i * 13;
-			TocRegion region = new TocRegion(i + 1, rx, rowY, w, 12);
+			int rowY = ry + i * 12;
+			TocRegion region = new TocRegion(i + 1, rx, rowY, w, 11);
 			this.tocRegions.add(region);
 			boolean hover = region.contains(mouseX, mouseY);
-			context.fill(rx, rowY, rx + w, rowY + 12, hover ? 0x44E3B23C : 0x189C845B);
+			context.fill(rx, rowY, rx + w, rowY + 11, hover ? 0x44E3B23C : 0x189C845B);
 			if (hover) {
-				context.drawBorder(rx, rowY, w, 12, 0xFFC88A1E);
+				context.drawBorder(rx, rowY, w, 11, 0xFFC88A1E);
 			}
-			context.drawItem(icons[i], rx + 2, rowY - 2);
-			drawScaledLine(context, rx + 20, rowY + 2,
-					Text.translatable(keys[i]), 0.75F, hover ? COL_HEADING_RED : COL_INK);
+			MatrixStack matrices = context.getMatrices();
+			matrices.push();
+			matrices.translate(rx + 2, rowY + 0.5F, 0.0F);
+			matrices.scale(0.625F, 0.625F, 1.0F);
+			context.drawItem(icons[i], 0, 0);
+			matrices.pop();
+			drawScaledLine(context, rx + 16, rowY + 2,
+					Text.translatable(keys[i]), 0.72F, hover ? COL_HEADING_RED : COL_INK);
 			context.drawText(this.textRenderer, ">", rx + w - 9, rowY + 2,
 					hover ? COL_HEADING_RED : COL_SUB_INK, false);
 		}
@@ -590,6 +601,63 @@ public class BallSportsGuidebookScreen extends Screen {
 		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_pp_equip.h2", "guide.ballsports.ch_pp_equip.b2", COL_HEADING_RED);
 		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_pp_equip.h3", "guide.ballsports.ch_pp_equip.b3", COL_HEADING_BLUE);
 		drawSection(context, rx, ry, w, "guide.ballsports.ch_pp_equip.h4", "guide.ballsports.ch_pp_equip.b4", COL_HEADING_RED);
+	}
+
+	/** 第11章：球拍制作台、五大胶皮配方特性与正反手换胶 */
+	private void renderRacketWorkbenchGuide(DrawContext context, int lx, int rx, int y, int w, int mx, int my) {
+		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch_workbench.left.title", COL_HEADING_BLUE,
+				new ItemStack(ModBlocks.RACKET_WORKBENCH_ITEM));
+		ly = drawRecipeBox(context, lx, ly, w, "guide.ballsports.recipe.racket_workbench", mx, my,
+				new ItemStack(Items.RED_DYE), new ItemStack(Items.SLIME_BALL), new ItemStack(Items.BLACK_DYE),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.CRAFTING_TABLE), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.IRON_INGOT), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(ModBlocks.RACKET_WORKBENCH_ITEM));
+		ly += 3;
+		ly = drawSection(context, lx, ly, w, "guide.ballsports.ch_workbench.h1", "guide.ballsports.ch_workbench.b1", COL_HEADING_RED);
+		drawSection(context, lx, ly, w, "guide.ballsports.ch_workbench.h2", "guide.ballsports.ch_workbench.b2", COL_HEADING_BLUE);
+
+		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.ch_workbench.right.title", COL_HEADING_RED,
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_INVERTED));
+		ItemStack[] rubbers = {
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_INVERTED),
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_SHORT_PIPS),
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_MEDIUM_PIPS),
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_LONG_PIPS),
+				new ItemStack(PingPongEquipmentRegistry.RUBBER_ANTI_SPIN)
+		};
+		RubberType[] types = {
+				RubberType.INVERTED,
+				RubberType.SHORT_PIPS,
+				RubberType.MEDIUM_PIPS,
+				RubberType.LONG_PIPS,
+				RubberType.ANTI_SPIN
+		};
+		String[] descKeys = {
+				"guide.ballsports.ch_workbench.rubber.inverted",
+				"guide.ballsports.ch_workbench.rubber.short_pips",
+				"guide.ballsports.ch_workbench.rubber.medium_pips",
+				"guide.ballsports.ch_workbench.rubber.long_pips",
+				"guide.ballsports.ch_workbench.rubber.anti_spin"
+		};
+		for (int i = 0; i < rubbers.length; i++) {
+			ry = drawRubberGuideCard(context, rx, ry, w, rubbers[i], types[i], descKeys[i], mx, my);
+		}
+	}
+
+	private int drawRubberGuideCard(DrawContext context, int x, int y, int w, ItemStack stack,
+									RubberType type, String descKey, int mx, int my) {
+		int h = 25;
+		int accent = 0xFF000000 | type.accentColor;
+		context.fill(x, y, x + w, y + h, 0x168A7350);
+		context.fill(x, y, x + 3, y + h, accent);
+		context.drawBorder(x, y, w, h, 0x66B7A07A);
+
+		drawTrackableItem(context, stack, x + 5, y + 4, mx, my);
+		drawScaledLine(context, x + 23, y + 2,
+				Text.translatable(type.translationKey).formatted(Formatting.BOLD), 0.72F, accent);
+		drawWrappedScaled(context, x + 23, y + 10, w - 25,
+				Text.translatable(descKey), 0.64F, COL_INK);
+		return y + h + 2;
 	}
 
 	private int drawRecipeBox(DrawContext context, int x, int y, int w, String labelKey, int mx, int my,

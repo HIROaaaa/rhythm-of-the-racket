@@ -1,0 +1,33 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"RKB",
+		"PCP",
+		"PIP"
+	],
+	"key": {
+		"R": {
+			"item": "minecraft:red_dye"
+		},
+		"K": {
+			"item": "minecraft:slime_ball"
+		},
+		"B": {
+			"item": "minecraft:black_dye"
+		},
+		"P": {
+			"tag": "minecraft:planks"
+		},
+		"C": {
+			"item": "minecraft:crafting_table"
+		},
+		"I": {
+			"item": "minecraft:iron_ingot"
+		}
+	},
+	"result": {
+		"id": "ballsports:racket_workbench",
+		"count": 1
+	}
+}

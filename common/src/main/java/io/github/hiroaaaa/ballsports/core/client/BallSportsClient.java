@@ -82,6 +82,9 @@ public final class BallSportsClient {
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.mahjong.client.MahjongTableRenderer::new);
 		clientHelper.registerHandledScreen(() -> io.github.hiroaaaa.ballsports.core.match.ScoreboardScreenHandler.TYPE, ScoreboardScreen::new);
+		clientHelper.registerHandledScreen(
+				() -> io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RacketWorkbenchScreenHandler.TYPE,
+				io.github.hiroaaaa.ballsports.sport.pingpong.client.RacketWorkbenchScreen::new);
 		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.setClientScreenOpener(view -> {
 			MinecraftClient mc = MinecraftClient.getInstance();
 			if (!(mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongConfigScreen)) {

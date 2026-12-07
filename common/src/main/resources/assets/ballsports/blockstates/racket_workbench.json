@@ -1,0 +1,8 @@
+{
+	"variants": {
+		"facing=north": { "model": "ballsports:block/racket_workbench" },
+		"facing=east":  { "model": "ballsports:block/racket_workbench", "y": 90 },
+		"facing=south": { "model": "ballsports:block/racket_workbench", "y": 180 },
+		"facing=west":  { "model": "ballsports:block/racket_workbench", "y": 270 }
+	}
+}

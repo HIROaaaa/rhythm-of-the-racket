@@ -10,6 +10,8 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongNetBlock;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
+import io.github.hiroaaaa.ballsports.sport.pingpong.block.RacketWorkbenchBlock;
+import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RacketWorkbenchScreenHandler;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardScreenHandler;
@@ -49,10 +51,14 @@ public final class ModBlocks {
 	public static Block BADMINTON_CORE;
 	public static Block BADMINTON_NET;
 
-	/** 乒乓球记分牌：支持双方准备开启 11 分制比赛。 */
+	/** 记分牌：支持双方准备开启 11 分制比赛。 */
 	public static Block SCOREBOARD;
 
 	public static Item SCOREBOARD_ITEM;
+
+	/** 球拍制作台：支持双面贴胶、单面补胶与正反手换胶皮。 */
+	public static Block RACKET_WORKBENCH;
+	public static Item RACKET_WORKBENCH_ITEM;
 
 	/** 自发光赛事级 PVC 运动地胶方块（亮度 15，兼顾原版与光影下赛场地面均光照明）。 */
 	public static Block BLUE_COURT_FLOOR;
@@ -139,6 +145,13 @@ public final class ModBlocks {
 						.nonOpaque()), v -> SCOREBOARD = v);
 		Registrar.item("scoreboard", () -> new BlockItem(SCOREBOARD, new Item.Settings()),
 				v -> SCOREBOARD_ITEM = v);
+		Registrar.block("racket_workbench", () -> new RacketWorkbenchBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.OAK_TAN)
+						.strength(2.5F)
+						.sounds(BlockSoundGroup.WOOD)), v -> RACKET_WORKBENCH = v);
+		Registrar.item("racket_workbench", () -> new BlockItem(RACKET_WORKBENCH, new Item.Settings()),
+				v -> RACKET_WORKBENCH_ITEM = v);
 		registerBlockAndItem("blue_court_floor", () -> createCourtFloor(MapColor.BLUE),
 				v -> BLUE_COURT_FLOOR = v, () -> BLUE_COURT_FLOOR);
 		registerBlockAndItem("cyan_court_floor", () -> createCourtFloor(MapColor.CYAN),
@@ -175,5 +188,6 @@ public final class ModBlocks {
 				() -> BallSportsServices.PLATFORM.createBlockEntityType(MahjongTableBlockEntity::new, MAHJONG_TABLE),
 				v -> MAHJONG_TABLE_BLOCK_ENTITY = v);
 		ScoreboardScreenHandler.register();
+		RacketWorkbenchScreenHandler.register();
 	}
 }

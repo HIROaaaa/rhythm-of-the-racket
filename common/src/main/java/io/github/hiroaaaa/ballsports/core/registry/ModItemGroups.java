@@ -46,6 +46,7 @@ public final class ModItemGroups {
 							entries.add(CustomPingPongPaddleItem.presetSuperZlc());
 							entries.add(CustomPingPongPaddleItem.presetJooSaehyukLongPips());
 							entries.add(CustomPingPongPaddleItem.presetAntiSpinControl());
+							entries.add(ModBlocks.RACKET_WORKBENCH_ITEM);
 							entries.add(PingPongEquipmentRegistry.BLADE_VISCARIA);
 							entries.add(PingPongEquipmentRegistry.BLADE_FAN_ZHENDONG_ALC);
 							entries.add(PingPongEquipmentRegistry.BLADE_HURRICANE_LONG_5);
