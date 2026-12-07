@@ -1,0 +1,30 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"DLD",
+		"STS",
+		"GGG"
+	],
+	"key": {
+		"D": {
+			"item": "minecraft:dark_oak_planks"
+		},
+		"L": {
+			"item": "minecraft:lantern"
+		},
+		"S": {
+			"item": "minecraft:stone_bricks"
+		},
+		"T": {
+			"item": "ballsports:billiards_table"
+		},
+		"G": {
+			"item": "minecraft:green_wool"
+		}
+	},
+	"result": {
+		"id": "ballsports:billiards_hall_builder",
+		"count": 1
+	}
+}

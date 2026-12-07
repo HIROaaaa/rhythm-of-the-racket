@@ -20,6 +20,9 @@ import io.github.hiroaaaa.ballsports.core.registry.Registrar;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlock;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTablePartBlock;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.MapColor;
@@ -76,6 +79,12 @@ public final class ModBlocks {
 	public static Item MAHJONG_TABLE_ITEM;
 	public static Block MAHJONG_TABLE_PART;
 	public static BlockEntityType<MahjongTableBlockEntity> MAHJONG_TABLE_BLOCK_ENTITY;
+
+	/** 5x3 中式八球台球桌：中心主块、14 占位块与桌体 BlockEntity。 */
+	public static Block BILLIARDS_TABLE;
+	public static Item BILLIARDS_TABLE_ITEM;
+	public static Block BILLIARDS_TABLE_PART;
+	public static BlockEntityType<BilliardsTableBlockEntity> BILLIARDS_TABLE_BLOCK_ENTITY;
 
 	private ModBlocks() {
 	}
@@ -187,6 +196,23 @@ public final class ModBlocks {
 		Registrar.blockEntityType("mahjong_table",
 				() -> BallSportsServices.PLATFORM.createBlockEntityType(MahjongTableBlockEntity::new, MAHJONG_TABLE),
 				v -> MAHJONG_TABLE_BLOCK_ENTITY = v);
+		Registrar.block("billiards_table", () -> new BilliardsTableBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.EMERALD_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> BILLIARDS_TABLE = v);
+		Registrar.item("billiards_table", () -> new BlockItem(BILLIARDS_TABLE, new Item.Settings()),
+				v -> BILLIARDS_TABLE_ITEM = v);
+		Registrar.block("billiards_table_part", () -> new BilliardsTablePartBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.EMERALD_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> BILLIARDS_TABLE_PART = v);
+		Registrar.blockEntityType("billiards_table",
+				() -> BallSportsServices.PLATFORM.createBlockEntityType(BilliardsTableBlockEntity::new, BILLIARDS_TABLE),
+				v -> BILLIARDS_TABLE_BLOCK_ENTITY = v);
 		ScoreboardScreenHandler.register();
 		RacketWorkbenchScreenHandler.register();
 	}

@@ -687,5 +687,22 @@
 	"button.ballsports.mahjong.force_end_confirm": "再次点击确认结束",
 	"gui.ballsports.settings.note.mahjong_live_sync": "全局规则调完立即同步至所有已加载及新麻将桌",
 	"gui.ballsports.settings.section.client_prefs": "【客户端本地偏好】",
-	"gui.ballsports.settings.section.global_defaults": "【全局默认牌桌规则】"
+	"gui.ballsports.settings.section.global_defaults": "【全局默认牌桌规则】",
+	"block.ballsports.billiards_table": "中式八球台球桌",
+	"block.ballsports.billiards_table_part": "台球桌边沿",
+	"item.ballsports.billiards_cue": "台球杆",
+	"item.ballsports.billiards_cue.tip1": "标准枫木球杆：全能力度与高精度加塞控制",
+	"item.ballsports.billiards_cue.tip2": "空手右键台球桌可重新摆好十六球开局",
+	"item.ballsports.billiards_rest_cue": "辅助杆（架杆器）",
+	"item.ballsports.billiards_rest_cue.tip1": "十字铜头架杆器：击球覆盖距离 +0.65m（力度 92% · 旋转 80%）",
+	"item.ballsports.billiards_rest_cue.tip2": "远台或障碍球架杆专用辅助杆",
+	"item.ballsports.billiards_hall_builder": "台球馆建造核心",
+	"item.ballsports.billiards_hall_builder.tip1": "右键地面一键建造 13×11×7 室内木构台球馆",
+	"item.ballsports.billiards_hall_builder.tip2": "内置台球照明、休息区与已摆好十六球的中式八球桌",
+	"message.ballsports.billiards.racked": "已重新摆好十六球中式八球开局阵型",
+	"message.ballsports.billiards.cue_ready": "台球桌就绪（在台 %d 颗球 · 空手或潜行右键可重新摆球）",
+	"message.ballsports.billiards.empty_hand_hint": "空手或潜行右键台球桌可重新摆球开局",
+	"message.ballsports.billiards_hall_out_of_bounds": "台球馆建造范围超出世界建筑高度限制！",
+	"message.ballsports.billiards_hall_blocked": "建造区域内包含不可破坏方块，已取消生成！",
+	"message.ballsports.billiards_hall_built": "13×11×7 室内台球馆已建成！"
 }

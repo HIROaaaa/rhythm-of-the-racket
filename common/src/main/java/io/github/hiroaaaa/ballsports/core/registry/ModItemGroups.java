@@ -82,6 +82,10 @@ public final class ModItemGroups {
 							entries.add(ModItems.BADMINTON_HALL_BUILDER);
 							entries.add(ModBlocks.MAHJONG_TABLE_ITEM);
 							entries.add(ModItems.MAHJONG_PARLOR_BUILDER);
+							entries.add(ModBlocks.BILLIARDS_TABLE_ITEM);
+							entries.add(ModItems.BILLIARDS_CUE);
+							entries.add(ModItems.BILLIARDS_REST_CUE);
+							entries.add(ModItems.BILLIARDS_HALL_BUILDER);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),

@@ -1,6 +1,8 @@
 {
 	"replace": false,
 	"values": [
-		"ballsports:racket_workbench"
+		"ballsports:racket_workbench",
+		"ballsports:billiards_table",
+		"ballsports:billiards_table_part"
 	]
 }

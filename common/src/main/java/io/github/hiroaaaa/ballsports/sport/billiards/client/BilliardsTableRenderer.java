@@ -1,0 +1,425 @@
+package io.github.hiroaaaa.ballsports.sport.billiards.client;
+
+import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
+import net.minecraft.client.render.LightmapTextureManager;
+import net.minecraft.client.render.OverlayTexture;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.WorldRenderer;
+import net.minecraft.client.render.block.entity.BlockEntityRenderer;
+import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.RotationAxis;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 3D BlockEntityRenderer for the 5x3 Chinese 8-Ball table:
+ * draws mahogany legs/rails, non-coplanar emerald felt, 6 pockets, diamond sights,
+ * and 16 distinct solid/striped/8-ball spheres with rolling quaternion integration.
+ */
+public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTableBlockEntity> {
+
+	private static final Identifier SURFACE_TEXTURE = BallSportsMod.id("textures/entity/billiards_surface.png");
+
+	private static final float RENDER_SCALE = 1.60F;
+	private static final float FELT_Y = 0.855F;
+	private static final float RAIL_TOP_Y = 0.916F;
+	private static final float BALL_R = (float) (TableDimensions.STANDARD_CHINESE_EIGHT_BALL.ballRadius() * RENDER_SCALE);
+
+	private static final int[] GROUP_COLORS = new int[]{
+			0xF2C94C, // 1 / 9: Yellow
+			0x2563EB, // 2 / 10: Blue
+			0xDC2626, // 3 / 11: Red
+			0x7C3AED, // 4 / 12: Purple
+			0xEA580C, // 5 / 13: Orange
+			0x15803D, // 6 / 14: Green
+			0x7F1D1D  // 7 / 15: Maroon
+	};
+
+	private static final Map<BlockPos, ClientRollTracker> ROLL_TRACKERS =
+			new ConcurrentHashMap<BlockPos, ClientRollTracker>();
+
+	private static final class ClientRollTracker {
+		final double[] prevX = new double[16];
+		final double[] prevZ = new double[16];
+		final boolean[] initialized = new boolean[16];
+		final Quaternionf[] rotations = new Quaternionf[16];
+		long lastFrameMs = System.currentTimeMillis();
+
+		ClientRollTracker() {
+			for (int i = 0; i < 16; i++) {
+				this.rotations[i] = new Quaternionf();
+			}
+		}
+	}
+
+	public BilliardsTableRenderer(BlockEntityRendererFactory.Context ctx) {
+	}
+
+	@Override
+	public boolean rendersOutsideBoundingBox(BilliardsTableBlockEntity blockEntity) {
+		return true;
+	}
+
+	@Override
+	public int getRenderDistance() {
+		return 96;
+	}
+
+	public Box getRenderBoundingBox(BilliardsTableBlockEntity blockEntity) {
+		BlockPos pos = blockEntity.getPos();
+		return new Box(
+				pos.getX() - 3.0D,
+				pos.getY() - 0.1D,
+				pos.getZ() - 3.0D,
+				pos.getX() + 4.0D,
+				pos.getY() + 2.2D,
+				pos.getZ() + 4.0D
+		);
+	}
+
+	@Override
+	public void render(BilliardsTableBlockEntity entity,
+					   float tickDelta,
+					   MatrixStack matrices,
+					   VertexConsumerProvider vertexConsumers,
+					   int packedLight,
+					   int overlay) {
+		int light = resolveStableTableLight(entity, packedLight);
+		ClientRollTracker tracker = ROLL_TRACKERS.get(entity.getPos());
+		if (tracker == null) {
+			tracker = new ClientRollTracker();
+			ROLL_TRACKERS.put(entity.getPos(), tracker);
+		}
+		long nowMs = System.currentTimeMillis();
+		float frameDt = Math.max(0.001F, Math.min(0.05F, (nowMs - tracker.lastFrameMs) / 1000.0F));
+		tracker.lastFrameMs = nowMs;
+
+		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(SURFACE_TEXTURE));
+
+		matrices.push();
+		matrices.translate(0.5F, 0.0F, 0.5F);
+		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yawForFacing(entity.getFacing())));
+
+		TableDimensions dims = entity.getDimensions();
+		renderTableBody(matrices, vc, light, dims);
+		renderBalls(matrices, vc, light, entity.getBalls(), tracker, frameDt);
+
+		matrices.pop();
+	}
+
+	private static float yawForFacing(Direction facing) {
+		if (facing == Direction.SOUTH) {
+			return -90.0F;
+		}
+		if (facing == Direction.WEST) {
+			return 180.0F;
+		}
+		if (facing == Direction.NORTH) {
+			return 90.0F;
+		}
+		return 0.0F;
+	}
+
+	private static int resolveStableTableLight(BilliardsTableBlockEntity entity, int packedLight) {
+		if (entity.getWorld() == null) {
+			return packedLight;
+		}
+		int aboveLight = WorldRenderer.getLightmapCoordinates(entity.getWorld(), entity.getPos().up());
+		int blockL = Math.max(
+				LightmapTextureManager.getBlockLightCoordinates(packedLight),
+				LightmapTextureManager.getBlockLightCoordinates(aboveLight));
+		int skyL = Math.max(
+				LightmapTextureManager.getSkyLightCoordinates(packedLight),
+				LightmapTextureManager.getSkyLightCoordinates(aboveLight));
+		return LightmapTextureManager.pack(Math.max(4, blockL), skyL);
+	}
+
+	private static void renderTableBody(MatrixStack matrices, VertexConsumer vc, int light, TableDimensions dims) {
+		float halfBedX = (float) (dims.halfLength() * RENDER_SCALE);
+		float halfBedZ = (float) (dims.halfWidth() * RENDER_SCALE);
+		float fullBedW = halfBedX * 2.0F;
+		float fullBedD = halfBedZ * 2.0F;
+
+		// 1. Four mahogany legs with brass feet
+		float legX = halfBedX - 0.12F;
+		float legZ = halfBedZ - 0.06F;
+		float[] sx = new float[]{-1.0F, 1.0F};
+		for (int ix = 0; ix < 2; ix++) {
+			for (int iz = 0; iz < 2; iz++) {
+				float lx = sx[ix] * legX;
+				float lz = sx[iz] * legZ;
+				drawBox(matrices, vc, light, lx, 0.000F, lz, 0.24F, 0.042F, 0.24F, 198, 162, 74);
+				drawBox(matrices, vc, light, lx, 0.042F, lz, 0.21F, 0.638F, 0.21F, 92, 46, 26);
+			}
+		}
+
+		// 2. Mahogany apron cabinet underneath slate bed
+		drawBox(matrices, vc, light, 0.0F, 0.680F, 0.0F, fullBedW + 0.28F, 0.138F, fullBedD + 0.28F, 108, 54, 30);
+
+		// 3. Tournament emerald baize playing bed (non-coplanar layers)
+		drawBox(matrices, vc, light, 0.0F, 0.818F, 0.0F, fullBedW + 0.08F, 0.037F, fullBedD + 0.08F, 22, 118, 82);
+
+		// 4. Subtle baize markings strictly above FELT_Y
+		float headX = (float) (dims.headStringX() * RENDER_SCALE);
+		float footX = (float) (dims.footSpotX() * RENDER_SCALE);
+		drawBox(matrices, vc, light, headX, FELT_Y + 0.001F, 0.0F, 0.014F, 0.002F, fullBedD - 0.04F, 196, 232, 212);
+		drawBox(matrices, vc, light, footX, FELT_Y + 0.001F, 0.0F, 0.028F, 0.002F, 0.028F, 230, 240, 234);
+
+		// 5. Segmented cushion noses around corner and side pocket mouths
+		float cMouth = 0.14F;
+		float sMouth = 0.13F;
+		float sideCushionLen = (halfBedX - cMouth - sMouth);
+		float sideCushionCenter = sMouth + sideCushionLen * 0.5F;
+		float endCushionLen = (halfBedZ - cMouth) * 2.0F;
+		float cushH = 0.047F;
+
+		drawBox(matrices, vc, light, -sideCushionCenter, FELT_Y, -halfBedZ - 0.028F, sideCushionLen, cushH, 0.056F, 18, 102, 70);
+		drawBox(matrices, vc, light, sideCushionCenter, FELT_Y, -halfBedZ - 0.028F, sideCushionLen, cushH, 0.056F, 18, 102, 70);
+		drawBox(matrices, vc, light, -sideCushionCenter, FELT_Y, halfBedZ + 0.028F, sideCushionLen, cushH, 0.056F, 18, 102, 70);
+		drawBox(matrices, vc, light, sideCushionCenter, FELT_Y, halfBedZ + 0.028F, sideCushionLen, cushH, 0.056F, 18, 102, 70);
+		drawBox(matrices, vc, light, -halfBedX - 0.028F, FELT_Y, 0.0F, 0.056F, cushH, endCushionLen, 18, 102, 70);
+		drawBox(matrices, vc, light, halfBedX + 0.028F, FELT_Y, 0.0F, 0.056F, cushH, endCushionLen, 18, 102, 70);
+
+		// 6. Outer mahogany top rails
+		float railW = 0.21F;
+		float railCenterX = halfBedX + 0.056F + railW * 0.5F;
+		float railCenterZ = halfBedZ + 0.056F + railW * 0.5F;
+		float railSpanX = (halfBedX + 0.056F) * 2.0F + railW * 2.0F;
+		float railSpanZ = (halfBedZ + 0.056F) * 2.0F;
+		float railH = RAIL_TOP_Y - 0.818F;
+
+		drawBox(matrices, vc, light, 0.0F, 0.818F, -railCenterZ, railSpanX, railH, railW, 124, 62, 34);
+		drawBox(matrices, vc, light, 0.0F, 0.818F, railCenterZ, railSpanX, railH, railW, 124, 62, 34);
+		drawBox(matrices, vc, light, -railCenterX, 0.818F, 0.0F, railW, railH, railSpanZ, 118, 58, 32);
+		drawBox(matrices, vc, light, railCenterX, 0.818F, 0.0F, railW, railH, railSpanZ, 118, 58, 32);
+
+		// 7. Diamond aim sights along top rail
+		for (int i = 1; i <= 3; i++) {
+			float frac = i * 0.25F;
+			float dx = halfBedX * frac;
+			drawBox(matrices, vc, light, -dx, RAIL_TOP_Y + 0.001F, -railCenterZ, 0.026F, 0.003F, 0.026F, 238, 234, 222);
+			drawBox(matrices, vc, light, dx, RAIL_TOP_Y + 0.001F, -railCenterZ, 0.026F, 0.003F, 0.026F, 238, 234, 222);
+			drawBox(matrices, vc, light, -dx, RAIL_TOP_Y + 0.001F, railCenterZ, 0.026F, 0.003F, 0.026F, 238, 234, 222);
+			drawBox(matrices, vc, light, dx, RAIL_TOP_Y + 0.001F, railCenterZ, 0.026F, 0.003F, 0.026F, 238, 234, 222);
+		}
+		for (int i = -1; i <= 1; i += 2) {
+			float dz = halfBedZ * 0.5F * i;
+			drawBox(matrices, vc, light, -railCenterX, RAIL_TOP_Y + 0.001F, dz, 0.026F, 0.003F, 0.026F, 238, 234, 222);
+			drawBox(matrices, vc, light, railCenterX, RAIL_TOP_Y + 0.001F, dz, 0.026F, 0.003F, 0.026F, 238, 234, 222);
+		}
+
+		// 8. 6 Pocket wells and brass corner/side plates
+		List<PocketZone> pockets = dims.pockets();
+		for (int i = 0; i < pockets.size(); i++) {
+			PocketZone p = pockets.get(i);
+			float px = (float) (p.x() * RENDER_SCALE);
+			float pz = (float) (p.z() * RENDER_SCALE);
+			float holeSize = p.isCorner() ? 0.16F : 0.15F;
+			drawBox(matrices, vc, light, px, FELT_Y + 0.001F, pz, holeSize, 0.005F, holeSize, 16, 16, 20);
+			if (p.isCorner()) {
+				float bx = Math.signum(px) * (halfBedX + 0.14F);
+				float bz = Math.signum(pz) * (halfBedZ + 0.14F);
+				drawBox(matrices, vc, light, bx, RAIL_TOP_Y + 0.001F, bz, 0.24F, 0.006F, 0.24F, 198, 162, 74);
+			} else {
+				float bz = Math.signum(pz) * (halfBedZ + 0.16F);
+				drawBox(matrices, vc, light, 0.0F, RAIL_TOP_Y + 0.001F, bz, 0.24F, 0.006F, 0.20F, 198, 162, 74);
+			}
+		}
+	}
+
+	private static void renderBalls(MatrixStack matrices,
+									VertexConsumer vc,
+									int light,
+									List<BallState> balls,
+									ClientRollTracker tracker,
+									float frameDt) {
+		for (int i = 0; i < balls.size(); i++) {
+			BallState b = balls.get(i);
+			if (b.isPocketed()) {
+				tracker.initialized[b.id().number] = false;
+				continue;
+			}
+			int idx = b.id().number;
+			if (!tracker.initialized[idx]) {
+				tracker.prevX[idx] = b.x();
+				tracker.prevZ[idx] = b.z();
+				tracker.initialized[idx] = true;
+			} else {
+				double dx = b.x() - tracker.prevX[idx];
+				double dz = b.z() - tracker.prevZ[idx];
+				double dist = Math.hypot(dx, dz);
+				if (dist > 1.0e-5) {
+					float angle = (float) (dist / TableDimensions.STANDARD_CHINESE_EIGHT_BALL.ballRadius());
+					float ax = (float) (dz / dist);
+					float az = (float) (-dx / dist);
+					tracker.rotations[idx].premul(new Quaternionf().fromAxisAngleRad(ax, 0.0F, az, angle));
+				}
+				if (Math.abs(b.spinSide()) > 0.2) {
+					tracker.rotations[idx].premul(new Quaternionf().fromAxisAngleRad(
+							0.0F, 1.0F, 0.0F, (float) (b.spinSide() * frameDt)));
+				}
+				tracker.prevX[idx] = b.x();
+				tracker.prevZ[idx] = b.z();
+			}
+
+			matrices.push();
+			matrices.translate((float) (b.x() * RENDER_SCALE), FELT_Y + BALL_R, (float) (b.z() * RENDER_SCALE));
+			matrices.multiply(tracker.rotations[idx]);
+			drawBallSphere(matrices, vc, light, b.id());
+			matrices.pop();
+		}
+	}
+
+	private static void drawBallSphere(MatrixStack matrices, VertexConsumer vc, int light, BallId id) {
+		MatrixStack.Entry entry = matrices.peek();
+		Matrix4f mat = entry.getPositionMatrix();
+
+		final int latBands = 6;
+		final int lonSlices = 10;
+		for (int lat = 0; lat < latBands; lat++) {
+			float theta0 = (float) (-Math.PI * 0.5 + Math.PI * lat / latBands);
+			float theta1 = (float) (-Math.PI * 0.5 + Math.PI * (lat + 1) / latBands);
+			float y0 = (float) Math.sin(theta0);
+			float r0 = (float) Math.cos(theta0);
+			float y1 = (float) Math.sin(theta1);
+			float r1 = (float) Math.cos(theta1);
+			float midY = (y0 + y1) * 0.5F;
+
+			for (int lon = 0; lon < lonSlices; lon++) {
+				float phi0 = (float) (2.0 * Math.PI * lon / lonSlices);
+				float phi1 = (float) (2.0 * Math.PI * (lon + 1) / lonSlices);
+
+				float x00 = r0 * (float) Math.cos(phi0);
+				float z00 = r0 * (float) Math.sin(phi0);
+				float x10 = r0 * (float) Math.cos(phi1);
+				float z10 = r0 * (float) Math.sin(phi1);
+				float x11 = r1 * (float) Math.cos(phi1);
+				float z11 = r1 * (float) Math.sin(phi1);
+				float x01 = r1 * (float) Math.cos(phi0);
+				float z01 = r1 * (float) Math.sin(phi0);
+
+				float nx = (x00 + x10 + x11 + x01) * 0.25F;
+				float ny = midY;
+				float nz = (z00 + z10 + z11 + z01) * 0.25F;
+				float nLen = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+				if (nLen > 1.0e-5F) {
+					nx /= nLen;
+					ny /= nLen;
+					nz /= nLen;
+				}
+
+				int rgb = resolveBallPatchColor(id, midY, lat, lon);
+				int cr = (rgb >> 16) & 0xFF;
+				int cg = (rgb >> 8) & 0xFF;
+				int cb = rgb & 0xFF;
+
+				emitSurfaceQuad(vc, entry, mat, light,
+						x00 * BALL_R, y0 * BALL_R, z00 * BALL_R,
+						x10 * BALL_R, y0 * BALL_R, z10 * BALL_R,
+						x11 * BALL_R, y1 * BALL_R, z11 * BALL_R,
+						x01 * BALL_R, y1 * BALL_R, z01 * BALL_R,
+						nx, ny, nz, cr, cg, cb);
+			}
+		}
+	}
+
+	private static int resolveBallPatchColor(BallId id, float midY, int lat, int lon) {
+		if (id.isCueBall()) {
+			if (lat == 3 && lon == 0) {
+				return 0xC83232;
+			}
+			return 0xF7F5ED;
+		}
+		if (id.isEightBall()) {
+			if (Math.abs(midY) > 0.78F) {
+				return 0xF2EFE6;
+			}
+			return 0x1A1B20;
+		}
+		int idx = id.isSolid() ? (id.number - 1) : (id.number - 9);
+		int baseColor = GROUP_COLORS[Math.max(0, Math.min(GROUP_COLORS.length - 1, idx))];
+		if (id.isSolid()) {
+			if (midY > 0.80F) {
+				return 0xF4F2EA;
+			}
+			return baseColor;
+		}
+		// Striped balls 9-15: bold equatorial color band with ivory caps
+		if (Math.abs(midY) <= 0.45F) {
+			return baseColor;
+		}
+		return 0xF5F3EB;
+	}
+
+	private static void drawBox(MatrixStack matrices,
+								VertexConsumer vc,
+								int light,
+								float cx,
+								float baseY,
+								float cz,
+								float w,
+								float h,
+								float d,
+								int r,
+								int g,
+								int b) {
+		float x0 = cx - w * 0.5F;
+		float x1 = cx + w * 0.5F;
+		float y0 = baseY;
+		float y1 = baseY + h;
+		float z0 = cz - d * 0.5F;
+		float z1 = cz + d * 0.5F;
+
+		MatrixStack.Entry entry = matrices.peek();
+		Matrix4f mat = entry.getPositionMatrix();
+
+		emitSurfaceQuad(vc, entry, mat, light, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0,
+				0.0F, 1.0F, 0.0F, r, g, b);
+		emitSurfaceQuad(vc, entry, mat, light, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1,
+				0.0F, -1.0F, 0.0F, (r * 200) / 255, (g * 200) / 255, (b * 200) / 255);
+		emitSurfaceQuad(vc, entry, mat, light, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1,
+				0.0F, 0.0F, 1.0F, (r * 235) / 255, (g * 235) / 255, (b * 235) / 255);
+		emitSurfaceQuad(vc, entry, mat, light, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0,
+				0.0F, 0.0F, -1.0F, (r * 235) / 255, (g * 235) / 255, (b * 235) / 255);
+		emitSurfaceQuad(vc, entry, mat, light, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0,
+				-1.0F, 0.0F, 0.0F, (r * 220) / 255, (g * 220) / 255, (b * 220) / 255);
+		emitSurfaceQuad(vc, entry, mat, light, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1,
+				1.0F, 0.0F, 0.0F, (r * 220) / 255, (g * 220) / 255, (b * 220) / 255);
+	}
+
+	private static void emitSurfaceQuad(VertexConsumer vc,
+										MatrixStack.Entry entry,
+										Matrix4f mat,
+										int light,
+										float x0, float y0, float z0,
+										float x1, float y1, float z1,
+										float x2, float y2, float z2,
+										float x3, float y3, float z3,
+										float nx, float ny, float nz,
+										int r, int g, int b) {
+		vc.vertex(mat, x0, y0, z0).color(r, g, b, 255).texture(0.1F, 0.9F)
+				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+		vc.vertex(mat, x1, y1, z1).color(r, g, b, 255).texture(0.9F, 0.9F)
+				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+		vc.vertex(mat, x2, y2, z2).color(r, g, b, 255).texture(0.9F, 0.1F)
+				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+		vc.vertex(mat, x3, y3, z3).color(r, g, b, 255).texture(0.1F, 0.1F)
+				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+	}
+}

@@ -687,5 +687,22 @@
 	"button.ballsports.mahjong.force_end_confirm": "Click Again to End",
 	"gui.ballsports.settings.note.mahjong_live_sync": "Global defaults sync live to all loaded & new tables",
 	"gui.ballsports.settings.section.client_prefs": "[Client Preferences]",
-	"gui.ballsports.settings.section.global_defaults": "[Global Table Defaults]"
+	"gui.ballsports.settings.section.global_defaults": "[Global Table Defaults]",
+	"block.ballsports.billiards_table": "Chinese 8-Ball Billiards Table",
+	"block.ballsports.billiards_table_part": "Billiards Table Rim",
+	"item.ballsports.billiards_cue": "Billiards Cue",
+	"item.ballsports.billiards_cue.tip1": "Maple Pro Cue: full power & precision spin control",
+	"item.ballsports.billiards_cue.tip2": "Empty-hand RClick table to re-rack all 16 balls",
+	"item.ballsports.billiards_rest_cue": "Mechanical Rest Cue",
+	"item.ballsports.billiards_rest_cue.tip1": "Cross-Head Bridge Rest: +0.65m reach (92% power · 80% spin)",
+	"item.ballsports.billiards_rest_cue.tip2": "Extended reach cue for long shots over blocking balls",
+	"item.ballsports.billiards_hall_builder": "Billiards Hall Builder",
+	"item.ballsports.billiards_hall_builder.tip1": "RClick ground to build a 13x11x7 indoor Billiards Hall",
+	"item.ballsports.billiards_hall_builder.tip2": "Includes overhead table lighting, seating, and a racked 8-Ball table",
+	"message.ballsports.billiards.racked": "Re-racked all 16 Chinese 8-Ball spheres for break",
+	"message.ballsports.billiards.cue_ready": "Billiards table ready (%d active balls · empty-hand/sneak RClick to re-rack)",
+	"message.ballsports.billiards.empty_hand_hint": "Empty-hand or sneak RClick the table to re-rack",
+	"message.ballsports.billiards_hall_out_of_bounds": "Billiards Hall footprint exceeds world height limits!",
+	"message.ballsports.billiards_hall_blocked": "Build area contains unbreakable blocks!",
+	"message.ballsports.billiards_hall_built": "13x11x7 Indoor Billiards Hall constructed!"
 }

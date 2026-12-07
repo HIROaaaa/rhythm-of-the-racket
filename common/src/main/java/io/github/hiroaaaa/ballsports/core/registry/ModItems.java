@@ -7,6 +7,9 @@ import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonHallBuilderIt
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsHallBuilderItem;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsRestCueItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.GiantPingPongHallBuilderItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongBallItem;
@@ -49,6 +52,11 @@ public final class ModItems {
 	/** 球类运动图鉴：双页精装教程手册（右键打开查阅乒乓球、羽毛球、体力机制与配方）。 */
 	public static Item PINGPONG_GUIDEBOOK;
 
+	/** 台球杆、辅助杆与台球馆建造核心。 */
+	public static Item BILLIARDS_CUE;
+	public static Item BILLIARDS_REST_CUE;
+	public static Item BILLIARDS_HALL_BUILDER;
+
 	private ModItems() {
 	}
 
@@ -64,6 +72,9 @@ public final class ModItems {
 		Registrar.item("badminton_hall_builder", () -> new BadmintonHallBuilderItem(new Item.Settings().maxCount(1)), v -> BADMINTON_HALL_BUILDER = v);
 		Registrar.item("mahjong_parlor_builder", () -> new MahjongParlorBuilderItem(new Item.Settings().maxCount(1)), v -> MAHJONG_PARLOR_BUILDER = v);
 		Registrar.item("pingpong_guidebook", () -> new BallSportsGuidebookItem(new Item.Settings().maxCount(1)), v -> PINGPONG_GUIDEBOOK = v);
+		Registrar.item("billiards_cue", () -> new BilliardsCueItem(new Item.Settings().maxCount(1)), v -> BILLIARDS_CUE = v);
+		Registrar.item("billiards_rest_cue", () -> new BilliardsRestCueItem(new Item.Settings().maxCount(1)), v -> BILLIARDS_REST_CUE = v);
+		Registrar.item("billiards_hall_builder", () -> new BilliardsHallBuilderItem(new Item.Settings().maxCount(1)), v -> BILLIARDS_HALL_BUILDER = v);
 
 		PingPongEquipmentRegistry.register();
 	}

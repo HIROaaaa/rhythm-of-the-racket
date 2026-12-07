@@ -1,0 +1,24 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		"  B",
+		" S ",
+		"W  "
+	],
+	"key": {
+		"B": {
+			"item": "minecraft:light_blue_dye"
+		},
+		"S": {
+			"item": "minecraft:stick"
+		},
+		"W": {
+			"item": "minecraft:dark_oak_planks"
+		}
+	},
+	"result": {
+		"id": "ballsports:billiards_cue",
+		"count": 1
+	}
+}

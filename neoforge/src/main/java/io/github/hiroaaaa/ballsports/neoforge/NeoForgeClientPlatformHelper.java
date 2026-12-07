@@ -211,6 +211,11 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 				BlockEntityRendererFactory<T> nf = (BlockEntityRendererFactory<T>) (BlockEntityRendererFactory<?>)
 					(BlockEntityRendererFactory<io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity>) NeoForgeMahjongTableRenderer::new;
 				event.registerBlockEntityRenderer(resolved, nf);
+			} else if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.BILLIARDS_TABLE_BLOCK_ENTITY) {
+				@SuppressWarnings("unchecked")
+				BlockEntityRendererFactory<T> nf = (BlockEntityRendererFactory<T>) (BlockEntityRendererFactory<?>)
+					(BlockEntityRendererFactory<io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity>) NeoForgeBilliardsTableRenderer::new;
+				event.registerBlockEntityRenderer(resolved, nf);
 			} else {
 				event.registerBlockEntityRenderer(resolved, factory);
 			}

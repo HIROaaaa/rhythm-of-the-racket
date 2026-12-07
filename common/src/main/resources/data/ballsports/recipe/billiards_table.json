@@ -1,0 +1,27 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"GGG",
+		"POP",
+		"L L"
+	],
+	"key": {
+		"G": {
+			"item": "minecraft:green_wool"
+		},
+		"P": {
+			"tag": "minecraft:planks"
+		},
+		"O": {
+			"item": "minecraft:gold_ingot"
+		},
+		"L": {
+			"item": "minecraft:dark_oak_log"
+		}
+	},
+	"result": {
+		"id": "ballsports:billiards_table",
+		"count": 1
+	}
+}
