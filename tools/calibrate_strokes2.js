@@ -27,7 +27,7 @@ function javaConst(file, name, scope = {}) {
   return Function(...keys, `"use strict";return (${m[1].trim()});`)(...keys.map((k) => scope[k]));
 }
 
-const P = 'src/main/java/com/whale/pingpong/physics/PingPongPhysics.java';
+const P = 'common/src/main/java/io/github/hiroaaaa/ballsports/sport/pingpong/physics/PingPongPhysics.java';
 const G = {
   BALL_RADIUS: javaConst(P, 'BALL_RADIUS'),
   MASS: javaConst(P, 'MASS'),

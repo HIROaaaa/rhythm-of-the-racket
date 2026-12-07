@@ -1,0 +1,82 @@
+package io.github.hiroaaaa.ballsports.core.registry;
+
+import net.minecraft.sound.SoundEvent;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * 模组音效事件注册表（含四规则麻将日语事件播报语音）。
+ */
+public final class ModSounds {
+
+	public static SoundEvent MAHJONG_VOICE_ROUND_START;
+	public static SoundEvent MAHJONG_VOICE_CHI;
+	public static SoundEvent MAHJONG_VOICE_PON;
+	public static SoundEvent MAHJONG_VOICE_KAN;
+	public static SoundEvent MAHJONG_VOICE_RIICHI;
+	public static SoundEvent MAHJONG_VOICE_DOUBLE_RIICHI;
+	public static SoundEvent MAHJONG_VOICE_TENPAI;
+	public static SoundEvent MAHJONG_VOICE_FLOWER;
+	public static SoundEvent MAHJONG_VOICE_DORA;
+	public static SoundEvent MAHJONG_VOICE_TSUMO;
+	public static SoundEvent MAHJONG_VOICE_RON;
+	public static SoundEvent MAHJONG_VOICE_DRAW;
+	public static SoundEvent MAHJONG_VOICE_MANGAN;
+	public static SoundEvent MAHJONG_VOICE_HANEMAN;
+	public static SoundEvent MAHJONG_VOICE_BAIMAN;
+	public static SoundEvent MAHJONG_VOICE_SANBAIMAN;
+	public static SoundEvent MAHJONG_VOICE_YAKUMAN;
+	public static SoundEvent MAHJONG_VOICE_RINSHAN;
+	public static SoundEvent MAHJONG_VOICE_CHANKAN;
+	public static SoundEvent MAHJONG_VOICE_HAITEI;
+
+	private static final Map<String, SoundEvent> VOICE_BY_SLOT = new HashMap<String, SoundEvent>();
+
+	private ModSounds() {
+	}
+
+	public static void register() {
+		regVoice("round_start", s -> MAHJONG_VOICE_ROUND_START = s);
+		regVoice("chi", s -> MAHJONG_VOICE_CHI = s);
+		regVoice("pon", s -> MAHJONG_VOICE_PON = s);
+		regVoice("kan", s -> MAHJONG_VOICE_KAN = s);
+		regVoice("riichi", s -> MAHJONG_VOICE_RIICHI = s);
+		regVoice("double_riichi", s -> MAHJONG_VOICE_DOUBLE_RIICHI = s);
+		regVoice("tenpai", s -> MAHJONG_VOICE_TENPAI = s);
+		regVoice("flower", s -> MAHJONG_VOICE_FLOWER = s);
+		regVoice("dora", s -> MAHJONG_VOICE_DORA = s);
+		regVoice("tsumo", s -> MAHJONG_VOICE_TSUMO = s);
+		regVoice("ron", s -> MAHJONG_VOICE_RON = s);
+		regVoice("draw", s -> MAHJONG_VOICE_DRAW = s);
+		regVoice("mangan", s -> MAHJONG_VOICE_MANGAN = s);
+		regVoice("haneman", s -> MAHJONG_VOICE_HANEMAN = s);
+		regVoice("baiman", s -> MAHJONG_VOICE_BAIMAN = s);
+		regVoice("sanbaiman", s -> MAHJONG_VOICE_SANBAIMAN = s);
+		regVoice("yakuman", s -> MAHJONG_VOICE_YAKUMAN = s);
+		regVoice("rinshan", s -> MAHJONG_VOICE_RINSHAN = s);
+		regVoice("chankan", s -> MAHJONG_VOICE_CHANKAN = s);
+		regVoice("haitei", s -> MAHJONG_VOICE_HAITEI = s);
+	}
+
+	private static void regVoice(String slot, Consumer<SoundEvent> setter) {
+		String path = "mahjong.voice." + slot;
+		Registrar.soundEvent(path, () -> SoundEvent.of(Registrar.id(path)), sound -> {
+			setter.accept(sound);
+			VOICE_BY_SLOT.put(slot, sound);
+		});
+	}
+
+	public static SoundEvent forMahjongVoiceSlot(String slot) {
+		if (slot == null) {
+			return null;
+		}
+		return VOICE_BY_SLOT.get(slot);
+	}
+
+	public static Map<String, SoundEvent> getRegisteredVoiceSlots() {
+		return Collections.unmodifiableMap(VOICE_BY_SLOT);
+	}
+}

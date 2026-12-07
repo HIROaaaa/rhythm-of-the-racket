@@ -43,7 +43,7 @@ function javaConst(file, name, scope = {}) {
   return Function(...keys, `"use strict";return (${expr});`)(...keys.map((k) => scope[k]));
 }
 
-const P = 'src/main/java/com/whale/pingpong/physics/PingPongPhysics.java';
+const P = 'common/src/main/java/io/github/hiroaaaa/ballsports/sport/pingpong/physics/PingPongPhysics.java';
 const G = {
   BALL_RADIUS: javaConst(P, 'BALL_RADIUS'),
   MASS: javaConst(P, 'MASS'),
@@ -382,7 +382,7 @@ check('每一类击球都有可行的力度档（不会完全打不上台）', n
  * 修法是把侧偏拆成：① 挥拍方向（造侧旋）② 出球水平方向直接偏转（看得见）。
  * 这里镜像 PingPongBallEntity.applySideDeflection()，验证 ② 真的存在、方向对、幅度够。
  */
-const ENTITY = 'src/main/java/com/whale/pingpong/entity/PingPongBallEntity.java';
+const ENTITY = 'common/src/main/java/io/github/hiroaaaa/ballsports/sport/pingpong/entity/PingPongBallEntity.java';
 const sideDeflectMax = javaConst(ENTITY, 'PLAYER_SIDE_MAX_DEGREES');
 const swingSideMax = javaConst(ENTITY, 'SWING_SIDE_MAX_DEGREES');
 

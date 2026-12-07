@@ -21,7 +21,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const P = 'src/main/java/com/whale/pingpong/physics/PingPongPhysics.java';
+const P = 'common/src/main/java/io/github/hiroaaaa/ballsports/sport/pingpong/physics/PingPongPhysics.java';
 
 /** 从 Java 源码里读常量，保证脚本与实机同源（踩过坑：手抄值会和代码漂移） */
 function javaConst(file, name) {

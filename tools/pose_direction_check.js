@@ -25,8 +25,8 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
-const poseSrc = read('src/main/java/com/whale/pingpong/client/PingPongModelPose.java');
-const armSrc = read('src/main/java/com/whale/pingpong/util/ArmPose.java');
+const poseSrc = read('common/src/main/java/io/github/hiroaaaa/ballsports/core/client/BallSportsModelPose.java');
+const armSrc = read('common/src/main/java/io/github/hiroaaaa/ballsports/core/util/ArmPose.java');
 
 /** 从 ArmPose.anglesFor 抓基准值（注意 roll 那条带 `* handed` 后缀，正则要容忍） */
 function armBase(name) {

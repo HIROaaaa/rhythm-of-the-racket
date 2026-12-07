@@ -25,7 +25,7 @@ function javaConst(file, name, scope = {}) {
   return Function(...keys, `"use strict";return (${m[1].trim()});`)(...keys.map((k) => scope[k]));
 }
 
-const P = 'src/main/java/com/whale/pingpong/physics/PingPongPhysics.java';
+const P = 'common/src/main/java/io/github/hiroaaaa/ballsports/sport/pingpong/physics/PingPongPhysics.java';
 /**
  * 【踩过的坑】javaConst 的 scope 形参名必须与 **Java 里引用的名字一致**
  * （INERTIA 的表达式写的是 `MASS * BALL_RADIUS`，所以 scope 的键必须是 MASS / BALL_RADIUS，

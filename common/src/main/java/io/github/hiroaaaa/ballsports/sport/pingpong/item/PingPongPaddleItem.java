@@ -1,0 +1,160 @@
+package io.github.hiroaaaa.ballsports.sport.pingpong.item;
+
+
+import io.github.hiroaaaa.ballsports.core.registry.ModItems;
+import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
+import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
+import io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.DyeableItem;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.ItemUsageContext;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Formatting;
+import net.minecraft.util.Hand;
+import net.minecraft.util.TypedActionResult;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+
+import java.util.List;
+
+/**
+ * 乒乓球拍。
+ *
+ * 操作：
+ * - 左键：挥拍击球（击球力度由按住时长决定，客户端打包发给服务端判定，见 ModNetworking），不改变玩家视角
+ * - C 键：切换正手 / 反手（在选项→控制→按键绑定里可改键）
+ * - V 键：切换跟球视角
+ * - 潜行 + 右键：回收场上的乒乓球，方便重新开始
+ *
+ * 【注意】球拍<b>只负责击球</b>，普通右键不会自动生成或发射乒乓球；
+ * 发球由 {@link PingPongBallItem} 垂直上抛后再行击打，保留手动发球手感。
+ */
+public class PingPongPaddleItem extends Item implements DyeableItem {
+
+	/** 默认经典乒乓球拍红胶皮颜色 */
+	public static final int DEFAULT_RUBBER_COLOR = 0xC82828;
+	/** 定制双面球拍正/反手红胶皮纯正红色 */
+	public static final int CUSTOM_RED_RUBBER_COLOR = 0xC82828;
+	/** 潜行右键回收球的半径（格） */
+	public static final double CLEAR_RADIUS = 16.0;
+
+	public PingPongPaddleItem(Settings settings) {
+		super(settings);
+	}
+
+	/** 判断玩家是否对经典球拍进行过显式染色。 */
+	public boolean hasCustomColor(ItemStack stack) {
+		net.minecraft.nbt.NbtCompound display = stack != null && !stack.isEmpty() ? stack.getSubNbt(DISPLAY_KEY) : null;
+		return display != null && display.contains(COLOR_KEY, 99);
+	}
+
+	@Override
+	public int getColor(ItemStack stack) {
+		net.minecraft.nbt.NbtCompound display = stack.getSubNbt(DISPLAY_KEY);
+		if (display != null && display.contains(COLOR_KEY, 99)) {
+			return display.getInt(COLOR_KEY);
+		}
+		return DEFAULT_RUBBER_COLOR;
+	}
+
+	/** 构造指定胶皮颜色的球拍堆叠（创造模式物品栏与球馆装备箱复用）。 */
+	public static ItemStack dyedStack(int rgb) {
+		ItemStack stack = new ItemStack(ModItems.PINGPONG_PADDLE);
+		((PingPongPaddleItem) ModItems.PINGPONG_PADDLE).setColor(stack, rgb);
+		return stack;
+	}
+
+	@Override
+	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
+		ItemStack stack = user.getStackInHand(hand);
+
+		// 普通右键：什么都不做（球拍不产生球）
+		if (!user.isSneaking()) {
+			return TypedActionResult.pass(stack);
+		}
+
+		// 潜行右键：若有可击打在场球（正在下蹲搓下旋），不误清场内球；否则回收附近的球
+		if (!world.getEntitiesByClass(PingPongBallEntity.class, user.getBoundingBox().expand(4.2),
+				ball -> !ball.isRemoved() && !ball.isReturning() && !ball.isPointEnded()).isEmpty()) {
+			return TypedActionResult.pass(stack);
+		}
+		if (!world.isClient) {
+			int removed = clearNearbyBalls(world, user);
+			if (removed > 0 && user instanceof ServerPlayerEntity) {
+				// 【Java 8 兼容】显式强转代替 instanceof 模式匹配
+				ServerPlayerEntity serverPlayer = (ServerPlayerEntity) user;
+				serverPlayer.sendMessage(
+						Text.translatable("message.ballsports.cleared", removed).formatted(Formatting.GRAY), true);
+			}
+		}
+		return TypedActionResult.success(stack);
+	}
+
+	/** 右键方块时不要触发放置逻辑。 */
+	@Override
+	public ActionResult useOnBlock(ItemUsageContext context) {
+		return ActionResult.PASS;
+	}
+
+	private static int clearNearbyBalls(World world, PlayerEntity user) {
+		Box area = user.getBoundingBox().expand(CLEAR_RADIUS);
+		List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, area, ball -> true);
+		for (PingPongBallEntity ball : balls) {
+			ball.discard();
+		}
+		return balls.size();
+	}
+
+	/** 判断物品堆叠是否为玩家乒乓球拍（兼容经典单色拍与双面定制拍）。 */
+	public static boolean isPingPongPaddle(ItemStack stack) {
+		return stack != null && !stack.isEmpty() && stack.getItem() instanceof PingPongPaddleItem;
+	}
+
+	/** 供客户端 HUD / 挥拍判定判断「手里是不是球拍」。 */
+	public static boolean isHoldingPaddle(PlayerEntity player) {
+		return player != null && isPingPongPaddle(player.getMainHandStack());
+	}
+
+	/**
+	 * 手里拿的是不是「任意可击球的球拍」——经典拍与双面定制拍均算（供玩家与车万女仆共用）。
+	 *
+	 * <p>【用途】手持球拍时<b>禁止破坏方块</b>（见 {@code MinecraftClientMixin#ballsports$blockBreaking}
+	 * 与 {@code BallSportsMod} 里注册的 {@code PlayerBlockBreakEvents.BEFORE}）。</p>
+	 */
+	public static boolean isPaddleStack(ItemStack stack) {
+		return isPingPongPaddle(stack);
+	}
+
+	/** 主手是否拿着任意球拍（球拍 = 禁止挖方块）。 */
+	public static boolean isHoldingAnyPaddle(PlayerEntity player) {
+		return player != null && isPaddleStack(player.getMainHandStack());
+	}
+
+	/**
+	 * 球拍的击球点（拍面中心）。
+	 * 击球点区分正反手且不随视角旋转，而是由球台朝向与玩家站位侧共同决定，
+	 * 具体几何计算在 {@link TableGeometry}。
+	 */
+	public static Vec3d paddlePoint(PlayerEntity player, PlayerHand hand) {
+		return paddlePoint(player, hand, 0.0);
+	}
+
+	/**
+	 * 带引拍进度的版本：引拍越深，击球点越靠后、越靠下并绕肘画弧，确保命中判定与动作模型对齐。
+	 *
+	 * @param windUp 引拍进度 0~1（= 蓄力比例）
+	 */
+	public static Vec3d paddlePoint(PlayerEntity player, PlayerHand hand, double windUp) {
+		Vec3d look = player.getRotationVec(1.0F);
+		Vec3d outward = TableGeometry.outward(player.getWorld(), player.getPos());
+		boolean inTable = TableGeometry.inTable(player.getWorld(), player.getPos());
+		return TableGeometry.paddlePoint(player.getEyePos(), look, outward, hand, windUp, inTable);
+	}
+}
