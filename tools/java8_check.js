@@ -26,7 +26,6 @@ const ROOT = path.resolve(__dirname, '..');
 const SRC_DIRS = [
   'common/src/main/java',
   'compat-maid/src/main/java',
-  'fabric/src/main/java',
   'forge/src/main/java',
   'src/main/java',
 ].map((p) => path.join(ROOT, p)).filter((p) => fs.existsSync(p));
