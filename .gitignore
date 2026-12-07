@@ -3,10 +3,6 @@ build/
 run/
 out/
 *.log
-docs/verification/
-docs/plan/
-docs/收工清单.md
-HANDOFF.md
 .idea/
 .vscode/
 *.iml
@@ -32,3 +28,11 @@ libs/
 # 工具脚本的临时日志与缓存
 tools/.*.log
 tools/.cache/
+
+# Local AI workspace & session artifacts (never commit)
+/.ai/
+HANDOFF.md
+*AUDIT*.md
+docs/plan/
+docs/verification/
+docs/*收工*

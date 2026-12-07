@@ -38,6 +38,12 @@ const BAD_NAME_PATTERNS = [
   [/(^|\/)id_(rsa|ed25519|ecdsa)(\.pub)?$/, 'SSH 私钥'],
   [/(credential|secret|password|token)s?\.(json|ya?ml|txt|ini)$/, '疑似凭据文件'],
   [/\.(tgz|vsix|zip|jar)$/, '二进制包（jar 只允许 gradle-wrapper.jar）'],
+  [/(^|\/)\.ai(\/|$)/, '本地 AI 工作区目录（禁止纳入 Git 跟踪）'],
+  [/(^|\/)handoff\.md$/, 'AI 跨会话交接文档（应放至 .ai/handoffs/）'],
+  [/(^|\/)[^/]*audit[^/]*\.md$/, 'AI 审计过程文档（应放至 .ai/audits/）'],
+  [/收工/, 'AI 收工记录文件（应放至 .ai/handoffs/）'],
+  [/^docs\/plan\//, 'AI 规划草稿目录（应放至 .ai/plans/）'],
+  [/^docs\/verification\//, '手工验证日志目录（应放至 .ai/logs/）'],
 ];
 
 /** 允许存在的二进制例外 */
