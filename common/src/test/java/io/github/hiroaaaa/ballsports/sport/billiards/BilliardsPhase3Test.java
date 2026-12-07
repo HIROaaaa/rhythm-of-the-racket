@@ -2,17 +2,21 @@ package io.github.hiroaaaa.ballsports.sport.billiards;
 
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic.SeatKind;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.AimState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.physics.BilliardsPhysics.ShotTrace;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -64,10 +68,35 @@ public class BilliardsPhase3Test {
 		double rightYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, 1, false, 1.0);
 		double fineYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, 1, true, 1.0);
 
+		assertEquals(0.50, Math.toDegrees(BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK), 1.0e-6);
+		assertEquals(0.12, Math.toDegrees(BilliardsStanceLogic.FINE_AD_RAD_PER_TICK), 1.0e-6);
 		assertEquals(-BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK, leftYaw, 1.0e-9);
 		assertEquals(BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK, rightYaw, 1.0e-9);
 		assertEquals(BilliardsStanceLogic.FINE_AD_RAD_PER_TICK, fineYaw, 1.0e-9);
 		assertTrue(fineYaw < rightYaw, "Shift fine orbit mode must rotate slower than coarse A/D");
+	}
+
+	@Test
+	void stanceYawClampEnforcesLimitsAcrossZeroAndPiSeams() {
+		// 1. Standard +/-15 deg around 0 deg
+		double overPos = BilliardsStanceLogic.clampYawToStanceCone(Math.toRadians(28.0), 0.0, false);
+		double overNeg = BilliardsStanceLogic.clampYawToStanceCone(Math.toRadians(-31.0), 0.0, false);
+		assertEquals(15.0, Math.toDegrees(overPos), 1.0e-6);
+		assertEquals(-15.0, Math.toDegrees(overNeg), 1.0e-6);
+
+		// 2. Rest cue +/-20 deg around +174 deg crossing the +/-180 deg seam
+		double anchorPosPi = Math.toRadians(174.0);
+		double candCrossPos = Math.toRadians(-162.0); // shortest arc = +24 deg -> must clamp to +20 deg (=-166 deg)
+		double clampedPosPi = BilliardsStanceLogic.clampYawToStanceCone(candCrossPos, anchorPosPi, true);
+		assertEquals(20.0, Math.toDegrees(BilliardsStanceLogic.shortestArcDiffRad(clampedPosPi, anchorPosPi)), 1.0e-6);
+		assertTrue(BilliardsStanceLogic.isAtYawClampLimit(clampedPosPi, anchorPosPi, 1, true));
+
+		// 3. Standard +/-15 deg around -174 deg crossing -180 -> +180 seam
+		double anchorNegPi = Math.toRadians(-174.0);
+		double candCrossNeg = Math.toRadians(165.0); // shortest arc = -21 deg -> must clamp to -15 deg (=+171 deg)
+		double clampedNegPi = BilliardsStanceLogic.clampYawToStanceCone(candCrossNeg, anchorNegPi, false);
+		assertEquals(-15.0, Math.toDegrees(BilliardsStanceLogic.shortestArcDiffRad(clampedNegPi, anchorNegPi)), 1.0e-6);
+		assertTrue(BilliardsStanceLogic.isAtYawClampLimit(clampedNegPi, anchorNegPi, -1, false));
 	}
 
 	@Test
@@ -170,5 +199,64 @@ public class BilliardsPhase3Test {
 		assertFalse(BilliardsMaidStateLogic.shouldFinishApproach(1.4, 3.0, 20));
 		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(1.4, 3.2, 55));
 		assertTrue(BilliardsMaidStateLogic.shouldMaidUseRestCue(false, 1.0, true));
+	}
+
+	@Test
+	void turnSwitchAndSeatLabelConsistencyMatchesRuleEngine() {
+		EightBallRuleEngine engine = new EightBallRuleEngine(DIMS);
+		assertEquals(PlayerSeat.PLAYER_ONE, engine.currentShooter());
+		assertEquals("message.ballsports.billiards.seat.p1_player",
+				BilliardsMaidStateLogic.seatLabelKey(engine.currentShooter(), SeatKind.PLAYER));
+
+		// P1 breaks legally with no pot -> turn strictly switches to PLAYER_TWO (Maid)
+		ShotTrace breakDry = new ShotTrace(
+				BallId.BALL_1,
+				Collections.<BallId>emptyList(),
+				true,
+				new java.util.LinkedHashSet<BallId>(Arrays.asList(BallId.BALL_1, BallId.BALL_2, BallId.BALL_3, BallId.BALL_4)),
+				4, 4, 1.0, true);
+		EightBallRuleEngine.ShotOutcome o1 = engine.evaluateShotTrace(breakDry, false);
+		assertEquals(PlayerSeat.PLAYER_TWO, o1.nextShooter());
+		assertEquals(PlayerSeat.PLAYER_TWO, engine.currentShooter());
+		assertEquals("message.ballsports.billiards.seat.p2_maid",
+				BilliardsMaidStateLogic.seatLabelKey(engine.currentShooter(), SeatKind.MAID));
+
+		// Reverse order (Maid as P1 vs Human as P2) + Winner restoration
+		assertEquals("message.ballsports.billiards.seat.p1_maid",
+				BilliardsMaidStateLogic.seatLabelKey(PlayerSeat.PLAYER_ONE, SeatKind.MAID));
+		assertEquals("message.ballsports.billiards.seat.p2_player",
+				BilliardsMaidStateLogic.seatLabelKey(PlayerSeat.PLAYER_TWO, SeatKind.PLAYER));
+		engine.restoreWinner(PlayerSeat.PLAYER_TWO);
+		assertEquals(PlayerSeat.PLAYER_TWO, engine.winner());
+	}
+
+	@Test
+	void maidSafeStandPositionNeverIntrudesTableFootprint() {
+		double[][] cueSpots = new double[][]{
+				{0.0, 0.0},
+				{-1.1, -0.5},
+				{1.1, 0.5},
+				{-0.635, 0.0},
+				{0.635, -0.45}
+		};
+		for (int c = 0; c < cueSpots.length; c++) {
+			double cx = cueSpots[c][0];
+			double cz = cueSpots[c][1];
+			for (int deg = 0; deg < 360; deg += 5) {
+				double yaw = Math.toRadians(deg);
+				double[] stand = BilliardsMaidStateLogic.computeSafeStandLocalBlocks(
+						cx, cz, yaw, 1.60, BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS);
+				assertFalse(BilliardsMaidStateLogic.isInsideTableExclusionZone(
+						stand[0], stand[1], BilliardsMaidStateLogic.SAFE_CORRIDOR_MIN_MARGIN_BLOCKS - 1.0e-5),
+						"Safe stand must remain >= 0.75 blocks outside 5x3 table at deg=" + deg);
+			}
+		}
+
+		// Interior points must project outside >= 0.75 corridor, and cross-table routes emit outer corner waypoint
+		double[] ejected = BilliardsMaidStateLogic.projectOutsideTableZone(0.4, 0.9, 0.85);
+		assertFalse(BilliardsMaidStateLogic.isInsideTableExclusionZone(ejected[0], ejected[1], 0.75 - 1.0e-5));
+		double[] wp = BilliardsMaidStateLogic.computePerimeterWaypointLocalBlocks(0.0, -2.35, 0.0, 2.35, 0.85);
+		assertNotNull(wp, "Crossing across opposite table sides must emit an exterior corner waypoint");
+		assertFalse(BilliardsMaidStateLogic.isInsideTableExclusionZone(wp[0], wp[1], 0.75 - 1.0e-5));
 	}
 }

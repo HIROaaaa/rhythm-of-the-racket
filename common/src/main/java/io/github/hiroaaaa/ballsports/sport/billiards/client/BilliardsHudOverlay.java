@@ -123,18 +123,20 @@ public final class BilliardsHudOverlay {
 	}
 
 	private static Text buildStatusText(BilliardsTableBlockEntity table, EightBallRuleEngine rules) {
+		if (table.isRackingInProgress()) {
+			return Text.translatable("hud.ballsports.billiards.status.racking").formatted(Formatting.AQUA);
+		}
 		if (table.isShotInProgress()) {
 			return Text.translatable("hud.ballsports.billiards.status.simulating").formatted(Formatting.YELLOW);
 		}
 		if (rules.phase() == EightBallRuleEngine.MatchPhase.FINISHED) {
-			Text seat = Text.translatable(rules.winner() == EightBallRuleEngine.PlayerSeat.PLAYER_TWO
-					? "message.ballsports.billiards.seat.p2"
-					: "message.ballsports.billiards.seat.p1");
-			return Text.translatable("hud.ballsports.billiards.status.winner", seat).formatted(Formatting.GOLD);
+			EightBallRuleEngine.PlayerSeat winSeat = rules.winner() != null
+					? rules.winner()
+					: rules.currentShooter();
+			return Text.translatable("hud.ballsports.billiards.status.winner", table.seatText(winSeat))
+					.formatted(Formatting.GOLD);
 		}
-		Text seat = Text.translatable(rules.currentShooter() == EightBallRuleEngine.PlayerSeat.PLAYER_TWO
-				? "message.ballsports.billiards.seat.p2"
-				: "message.ballsports.billiards.seat.p1");
+		Text seat = table.seatText(rules.currentShooter());
 		EightBallRuleEngine.BallGroup group = rules.groupOf(rules.currentShooter());
 		String groupKey = group == EightBallRuleEngine.BallGroup.SOLIDS
 				? "hud.ballsports.billiards.group.solids"

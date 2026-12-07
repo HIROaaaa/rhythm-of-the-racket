@@ -273,6 +273,10 @@ public final class EightBallRuleEngine {
 		return this.winner;
 	}
 
+	public void restoreWinner(PlayerSeat winnerSeat) {
+		this.winner = winnerSeat;
+	}
+
 	public int remainingGroupBalls(BallGroup group) {
 		if (group == null || group == BallGroup.OPEN) {
 			return 0;

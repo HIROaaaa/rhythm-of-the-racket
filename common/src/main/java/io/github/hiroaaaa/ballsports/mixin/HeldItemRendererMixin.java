@@ -97,9 +97,7 @@ public class HeldItemRendererMixin {
 				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 		boolean isCue = item.getItem() instanceof BilliardsCueItem;
 		if (isCue) {
-			boolean fp = mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
-					|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND;
-			if (fp && BilliardsClientAnimator.shouldHideFirstPersonCue(entity)) {
+			if (BilliardsClientAnimator.shouldHideHeldCue(entity, mode)) {
 				ci.cancel();
 				return;
 			}

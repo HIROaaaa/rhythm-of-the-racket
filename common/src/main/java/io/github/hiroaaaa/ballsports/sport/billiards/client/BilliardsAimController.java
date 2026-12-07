@@ -57,6 +57,7 @@ public final class BilliardsAimController {
 
 	private static boolean inStance;
 	private static BlockPos activeTablePos;
+	private static double anchorYaw;
 	private static double localYaw;
 	private static double power = BilliardsStanceLogic.DEFAULT_POWER;
 	private static double tipX;
@@ -65,6 +66,7 @@ public final class BilliardsAimController {
 	private static boolean orbitLeft;
 	private static boolean orbitRight;
 	private static boolean orbitFine;
+	private static int yawLimitHintCooldown;
 
 	private static double stanceProgress;
 	private static long lastCameraFrameNanos;
@@ -84,6 +86,7 @@ public final class BilliardsAimController {
 	private static float strokePower = (float) BilliardsStanceLogic.DEFAULT_POWER;
 
 	private static double lastSyncedYaw = Double.NaN;
+	private static double lastSyncedAnchorYaw = Double.NaN;
 	private static double lastSyncedPower = Double.NaN;
 	private static double lastSyncedTipX = Double.NaN;
 	private static double lastSyncedTipY = Double.NaN;
@@ -96,9 +99,11 @@ public final class BilliardsAimController {
 	public static void reset() {
 		inStance = false;
 		activeTablePos = null;
+		anchorYaw = 0.0;
 		orbitLeft = false;
 		orbitRight = false;
 		orbitFine = false;
+		yawLimitHintCooldown = 0;
 		stanceProgress = 0.0;
 		lastCameraFrameNanos = 0L;
 		camTablePos = null;
@@ -106,6 +111,7 @@ public final class BilliardsAimController {
 		hasStrikeOrigin = false;
 		strokeStartNanos = 0L;
 		lastSyncedYaw = Double.NaN;
+		lastSyncedAnchorYaw = Double.NaN;
 		lastSyncedPower = Double.NaN;
 		lastSyncedTipX = Double.NaN;
 		lastSyncedTipY = Double.NaN;
@@ -130,6 +136,14 @@ public final class BilliardsAimController {
 
 	public static double getLocalYaw() {
 		return localYaw;
+	}
+
+	public static double getAnchorYaw() {
+		return anchorYaw;
+	}
+
+	public static double getYawOffsetRad() {
+		return BilliardsStanceLogic.shortestArcDiffRad(localYaw, anchorYaw);
 	}
 
 	public static double getPower() {
@@ -175,6 +189,11 @@ public final class BilliardsAimController {
 		}
 		BlockPos tablePos = table.getPos();
 
+		if (table.isRackingInProgress()) {
+			client.inGameHud.setOverlayMessage(
+					Text.translatable("message.ballsports.billiards.racking").formatted(Formatting.YELLOW), true);
+			return true;
+		}
 		if (table.isShotInProgress()) {
 			client.inGameHud.setOverlayMessage(
 					Text.translatable("message.ballsports.billiards.balls_moving").formatted(Formatting.YELLOW), true);
@@ -216,13 +235,22 @@ public final class BilliardsAimController {
 		}
 
 		activeTablePos = tablePos;
-		localYaw = BilliardsTableCoords.mcYawDegToLocalYaw(table.getFacing(), client.player.getYaw());
+		double dx = cueWorld.x - client.player.getX();
+		double dz = cueWorld.z - client.player.getZ();
+		if (Math.hypot(dx, dz) > 0.08) {
+			anchorYaw = BilliardsTableCoords.worldDirToLocalYaw(table.getFacing(), dx, dz);
+		} else {
+			anchorYaw = BilliardsTableCoords.mcYawDegToLocalYaw(table.getFacing(), client.player.getYaw());
+		}
+		double initialCandidateYaw = BilliardsTableCoords.mcYawDegToLocalYaw(table.getFacing(), client.player.getYaw());
+		localYaw = BilliardsStanceLogic.clampYawToStanceCone(initialCandidateYaw, anchorYaw, rest);
 		usingRestCue = rest;
 		inStance = true;
 		hasStrikeOrigin = false;
 		orbitLeft = false;
 		orbitRight = false;
 		orbitFine = false;
+		yawLimitHintCooldown = 0;
 		camTablePos = tablePos;
 		camTableFacing = table.getFacing();
 		camCueX = cue.x();
@@ -231,17 +259,24 @@ public final class BilliardsAimController {
 		lastCameraFrameNanos = System.nanoTime();
 
 		lastSyncedYaw = localYaw;
+		lastSyncedAnchorYaw = anchorYaw;
 		lastSyncedPower = power;
 		lastSyncedTipX = tipX;
 		lastSyncedTipY = tipY;
 		lastSyncedRest = usingRestCue;
 		stanceSyncCooldown = 0;
 
+		float baseMcYaw = BilliardsTableCoords.localYawToMcYawDeg(table.getFacing(), anchorYaw);
+		float aimMcYaw = BilliardsTableCoords.localYawToMcYawDeg(table.getFacing(), localYaw);
 		float clampedPitch = MathHelper.clamp(client.player.getPitch(), 8.0F, 36.0F);
 		client.player.setPitch(clampedPitch);
-		client.player.setHeadYaw(client.player.getYaw());
+		client.player.setYaw(baseMcYaw);
+		client.player.bodyYaw = baseMcYaw;
+		client.player.setHeadYaw(aimMcYaw);
 
-		BilliardsNetwork.sendStance(tablePos, true, (float) localYaw, (float) power, usingRestCue, (float) tipX, (float) tipY);
+		BilliardsNetwork.sendStance(
+				tablePos, true, (float) localYaw, (float) power, usingRestCue,
+				(float) tipX, (float) tipY, (float) anchorYaw);
 		BilliardsClientAnimator.updateLocalPose(
 				client.player.getUuid(),
 				client.player.getId(),
@@ -255,7 +290,8 @@ public final class BilliardsAimController {
 				(float) tipY,
 				true,
 				cue.x(),
-				cue.z());
+				cue.z(),
+				anchorYaw);
 		client.player.playSound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON, 0.30F, 1.4F);
 		return true;
 	}
@@ -269,7 +305,7 @@ public final class BilliardsAimController {
 		}
 		if (inStance && activeTablePos != null && !isStrokeAnimating()) {
 			BilliardsTableBlockEntity table = getLoadedTable(client, activeTablePos);
-			if (table == null || table.isShotInProgress()) {
+			if (table == null || table.isShotInProgress() || table.isRackingInProgress()) {
 				return true;
 			}
 			BallState cue = table.getRuleEngine().findBall(BallId.CUE_BALL);
@@ -313,7 +349,8 @@ public final class BilliardsAimController {
 					(float) shot.tipY(),
 					true,
 					strikeOriginX,
-					strikeOriginZ);
+					strikeOriginZ,
+					anchorYaw);
 			return true;
 		}
 		return resolveTargetTable(client, 5.0) != null;
@@ -383,7 +420,7 @@ public final class BilliardsAimController {
 				return;
 			}
 			BilliardsTableBlockEntity table = getLoadedTable(client, activeTablePos);
-			if (table == null || table.isShotInProgress()) {
+			if (table == null || table.isShotInProgress() || table.isRackingInProgress()) {
 				exitStance(client, true);
 				return;
 			}
@@ -401,31 +438,49 @@ public final class BilliardsAimController {
 			camTableFacing = table.getFacing();
 			usingRestCue = BilliardsCueItem.isUsingRestCue(client.player);
 			camRestCue = usingRestCue;
+			if (yawLimitHintCooldown > 0) {
+				yawLimitHintCooldown--;
+			}
 
 			int ad = (orbitRight ? 1 : 0) - (orbitLeft ? 1 : 0);
 			if (ad != 0) {
-				localYaw = BilliardsStanceLogic.applyOrbitYaw(localYaw, ad, orbitFine, 1.0);
-				float mcYaw = BilliardsTableCoords.localYawToMcYawDeg(table.getFacing(), localYaw);
-				client.player.setYaw(mcYaw);
-				client.player.setHeadYaw(mcYaw);
+				boolean atLimit = BilliardsStanceLogic.isAtYawClampLimit(localYaw, anchorYaw, ad, usingRestCue);
+				localYaw = BilliardsStanceLogic.applyClampedOrbitYaw(
+						localYaw, anchorYaw, ad, orbitFine, usingRestCue, 1.0);
+				if (atLimit && yawLimitHintCooldown == 0) {
+					client.inGameHud.setOverlayMessage(
+							Text.translatable("message.ballsports.billiards.yaw_limit_reached",
+									(int) Math.round(BilliardsStanceLogic.maxStanceYawOffsetDeg(usingRestCue)))
+									.formatted(Formatting.GOLD),
+							true);
+					yawLimitHintCooldown = 25;
+				}
 			}
+			float baseMcYaw = BilliardsTableCoords.localYawToMcYawDeg(table.getFacing(), anchorYaw);
+			float aimMcYaw = BilliardsTableCoords.localYawToMcYawDeg(table.getFacing(), localYaw);
+			client.player.setYaw(baseMcYaw);
+			client.player.bodyYaw = baseMcYaw;
+			client.player.setHeadYaw(aimMcYaw);
 			if (stanceSyncCooldown > 0) {
 				stanceSyncCooldown--;
 			}
-			boolean changed = Math.abs(localYaw - lastSyncedYaw) > 0.02
+			boolean changed = Math.abs(localYaw - lastSyncedYaw) > 0.008
+					|| Math.abs(anchorYaw - lastSyncedAnchorYaw) > 0.008
 					|| Math.abs(power - lastSyncedPower) > 0.04
-					|| Math.abs(tipX - lastSyncedTipX) > 0.04
-					|| Math.abs(tipY - lastSyncedTipY) > 0.04
+					|| Math.abs(tipX - lastSyncedTipX) > 0.025
+					|| Math.abs(tipY - lastSyncedTipY) > 0.025
 					|| usingRestCue != lastSyncedRest;
 			if (changed && stanceSyncCooldown == 0) {
 				lastSyncedYaw = localYaw;
+				lastSyncedAnchorYaw = anchorYaw;
 				lastSyncedPower = power;
 				lastSyncedTipX = tipX;
 				lastSyncedTipY = tipY;
 				lastSyncedRest = usingRestCue;
-				stanceSyncCooldown = 4;
+				stanceSyncCooldown = 2;
 				BilliardsNetwork.sendStance(
-						activeTablePos, true, (float) localYaw, (float) power, usingRestCue, (float) tipX, (float) tipY);
+						activeTablePos, true, (float) localYaw, (float) power, usingRestCue,
+						(float) tipX, (float) tipY, (float) anchorYaw);
 			}
 			BilliardsClientAnimator.updateLocalPose(
 					client.player.getUuid(),
@@ -440,7 +495,8 @@ public final class BilliardsAimController {
 					(float) tipY,
 					true,
 					camCueX,
-					camCueZ);
+					camCueZ,
+					anchorYaw);
 			return;
 		}
 
@@ -458,7 +514,8 @@ public final class BilliardsAimController {
 					(float) tipY,
 					hasStrikeOrigin,
 					strikeOriginX,
-					strikeOriginZ);
+					strikeOriginZ,
+					anchorYaw);
 		} else if (strokeStartNanos > 0L) {
 			strokeStartNanos = 0L;
 			strokeTablePos = null;
@@ -476,6 +533,7 @@ public final class BilliardsAimController {
 					(float) tipY,
 					false,
 					0.0,
+					0.0,
 					0.0);
 		}
 	}
@@ -492,9 +550,11 @@ public final class BilliardsAimController {
 				: MathHelper.clamp((now - lastCameraFrameNanos) * 1.0e-9, 0.001, 0.05);
 		lastCameraFrameNanos = now;
 
-		stanceProgress = BilliardsStanceLogic.stepStanceProgress(stanceProgress, inStance, dt);
+		boolean cameraHold = inStance
+				|| (isStrokeAnimating() && (now - strokeStartNanos) < 380_000_000L);
+		stanceProgress = BilliardsStanceLogic.stepStanceProgress(stanceProgress, cameraHold, dt);
 		if (stanceProgress <= 1.0e-4 || thirdPerson || camTablePos == null) {
-			if (!inStance && stanceProgress <= 1.0e-4) {
+			if (!cameraHold && stanceProgress <= 1.0e-4) {
 				camTablePos = null;
 			}
 			return null;
@@ -504,14 +564,15 @@ public final class BilliardsAimController {
 			return null;
 		}
 
+		double activeCamYaw = isStrokeAnimating() ? strokeYaw : localYaw;
 		float s = (float) BilliardsStanceLogic.smoothStanceCurve(stanceProgress);
 		Vec3d cueWorld = BilliardsTableCoords.localToWorld(camTablePos, camTableFacing, camCueX, camCueZ);
-		Vec3d dir = BilliardsTableCoords.localYawToWorldDir(camTableFacing, localYaw);
+		Vec3d dir = BilliardsTableCoords.localYawToWorldDir(camTableFacing, activeCamYaw);
 
 		double eyeOffset = camRestCue ? 0.56 : 0.24;
 		double backDist = camRestCue ? 1.04 : 0.78;
 		float targetPitch = camRestCue ? 21.0F : 11.5F;
-		float targetYaw = BilliardsTableCoords.localYawToMcYawDeg(camTableFacing, localYaw);
+		float targetYaw = BilliardsTableCoords.localYawToMcYawDeg(camTableFacing, activeCamYaw);
 
 		Vec3d targetPos = cueWorld.subtract(dir.multiply(backDist)).add(0.0, eyeOffset, 0.0);
 		if (area instanceof World) {
@@ -553,11 +614,12 @@ public final class BilliardsAimController {
 					(float) tipY,
 					false,
 					0.0,
-					0.0);
+					0.0,
+					anchorYaw);
 		}
 		if (notifyServer && prevTable != null && client != null && client.getNetworkHandler() != null) {
 			BilliardsNetwork.sendStance(
-					prevTable, false, (float) localYaw, (float) power, false, (float) tipX, (float) tipY);
+					prevTable, false, (float) localYaw, (float) power, false, (float) tipX, (float) tipY, (float) anchorYaw);
 		}
 	}
 

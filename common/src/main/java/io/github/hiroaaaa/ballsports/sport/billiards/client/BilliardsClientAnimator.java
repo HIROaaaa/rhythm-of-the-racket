@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class BilliardsClientAnimator {
 
+	public static final float WORLD_CUE_TAKEOVER_BLEND = 0.08F;
 	private static final long STROKE_DURATION_NANOS = 550_000_000L;
 	private static final long REMOTE_STANCE_TIMEOUT_NANOS = 8_000_000_000L;
 
@@ -79,10 +80,15 @@ public final class BilliardsClientAnimator {
 		boolean stanceActive;
 		boolean isLocal;
 		float localYaw;
+		float anchorYaw;
+		float smoothYaw;
 		float power = 0.5F;
 		boolean usingRestCue;
 		float tipX;
 		float tipY;
+		float smoothTipX;
+		float smoothTipY;
+		boolean smoothInit;
 		boolean hasLockedOrigin;
 		double originX;
 		double originZ;
@@ -117,6 +123,24 @@ public final class BilliardsClientAnimator {
 									   boolean hasOrigin,
 									   double originX,
 									   double originZ) {
+		updateLocalPose(playerUuid, entityId, tablePos, stanceActive, localYaw, power, usingRestCue,
+				strokeStartNanos, tipX, tipY, hasOrigin, originX, originZ, localYaw);
+	}
+
+	public static void updateLocalPose(UUID playerUuid,
+									   int entityId,
+									   BlockPos tablePos,
+									   boolean stanceActive,
+									   double localYaw,
+									   double power,
+									   boolean usingRestCue,
+									   long strokeStartNanos,
+									   float tipX,
+									   float tipY,
+									   boolean hasOrigin,
+									   double originX,
+									   double originZ,
+									   double anchorYaw) {
 		if (playerUuid == null) {
 			return;
 		}
@@ -128,10 +152,15 @@ public final class BilliardsClientAnimator {
 		}
 		pose.stanceActive = stanceActive;
 		pose.localYaw = (float) localYaw;
+		pose.anchorYaw = (float) anchorYaw;
+		pose.smoothYaw = (float) localYaw;
 		pose.power = (float) power;
 		pose.usingRestCue = usingRestCue;
 		pose.tipX = tipX;
 		pose.tipY = tipY;
+		pose.smoothTipX = tipX;
+		pose.smoothTipY = tipY;
+		pose.smoothInit = true;
 		pose.hasLockedOrigin = hasOrigin;
 		pose.originX = originX;
 		pose.originZ = originZ;
@@ -152,6 +181,24 @@ public final class BilliardsClientAnimator {
 									   boolean hasOrigin,
 									   double originX,
 									   double originZ) {
+		applyRemotePose(actorUuid, entityId, tablePos, stanceActive, localYaw, power, usingRestCue,
+				strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, localYaw);
+	}
+
+	public static void applyRemotePose(UUID actorUuid,
+									   int entityId,
+									   BlockPos tablePos,
+									   boolean stanceActive,
+									   float localYaw,
+									   float power,
+									   boolean usingRestCue,
+									   boolean strokeTrigger,
+									   float tipX,
+									   float tipY,
+									   boolean hasOrigin,
+									   double originX,
+									   double originZ,
+									   float anchorYaw) {
 		if (actorUuid == null) {
 			return;
 		}
@@ -167,10 +214,17 @@ public final class BilliardsClientAnimator {
 		}
 		pose.stanceActive = stanceActive;
 		pose.localYaw = localYaw;
+		pose.anchorYaw = anchorYaw;
 		pose.power = MathHelper.clamp(power, 0.08F, 1.0F);
 		pose.usingRestCue = usingRestCue;
 		pose.tipX = tipX;
 		pose.tipY = tipY;
+		if (!pose.smoothInit) {
+			pose.smoothYaw = localYaw;
+			pose.smoothTipX = tipX;
+			pose.smoothTipY = tipY;
+			pose.smoothInit = true;
+		}
 		pose.hasLockedOrigin = hasOrigin;
 		pose.originX = originX;
 		pose.originZ = originZ;
@@ -199,21 +253,32 @@ public final class BilliardsClientAnimator {
 				pose.stanceActive = false;
 			}
 			boolean wantActive = pose.stanceActive || stroking;
+			if (!pose.isLocal && wantActive && (now - pose.lastFrameNanos) > 80_000_000L) {
+				pose.rawProgress = 1.0F;
+				pose.curBlend = 1.0F;
+				pose.smoothYaw = pose.localYaw;
+				pose.smoothTipX = pose.tipX;
+				pose.smoothTipY = pose.tipY;
+				pose.smoothInit = true;
+			}
 			float blend = pose.isLocal && !stroking
 					? (float) BilliardsAimController.getStanceBlend()
-					: (wantActive ? Math.max(0.15F, pose.curBlend) : pose.curBlend);
-			if (wantActive || blend > 0.02F) {
+					: (wantActive ? Math.max(0.25F, pose.curBlend) : pose.curBlend);
+			if (wantActive || blend > WORLD_CUE_TAKEOVER_BLEND) {
 				double offset = stroking
 						? BilliardsStanceLogic.computeStrokeOffset(strokeProgress(pose, now), pose.power)
 						: 0.0;
+				double effYaw = (pose.isLocal || !pose.smoothInit) ? pose.localYaw : pose.smoothYaw;
+				float effTipX = (pose.isLocal || !pose.smoothInit) ? pose.tipX : pose.smoothTipX;
+				float effTipY = (pose.isLocal || !pose.smoothInit) ? pose.tipY : pose.smoothTipY;
 				out.add(new TableCueVisual(
 						tablePos,
-						pose.localYaw,
+						effYaw,
 						offset,
 						pose.usingRestCue,
 						stroking,
-						pose.tipX,
-						pose.tipY,
+						effTipX,
+						effTipY,
 						pose.hasLockedOrigin,
 						pose.originX,
 						pose.originZ,
@@ -273,6 +338,26 @@ public final class BilliardsClientAnimator {
 			return false;
 		}
 
+		if (pose.isLocal) {
+			pose.smoothYaw = pose.localYaw;
+			pose.smoothTipX = pose.tipX;
+			pose.smoothTipY = pose.tipY;
+			pose.smoothInit = true;
+		} else {
+			float lerpAlpha = 1.0F - (float) Math.exp(-18.0 * dt);
+			double yawDiff = BilliardsStanceLogic.shortestArcDiffRad(pose.localYaw, pose.smoothYaw);
+			pose.smoothYaw = (float) BilliardsStanceLogic.wrapRadians(pose.smoothYaw + yawDiff * lerpAlpha);
+			pose.smoothTipX = MathHelper.lerp(lerpAlpha, pose.smoothTipX, pose.tipX);
+			pose.smoothTipY = MathHelper.lerp(lerpAlpha, pose.smoothTipY, pose.tipY);
+			pose.smoothInit = true;
+		}
+
+		float effYaw = pose.smoothYaw;
+		float effTipX = pose.smoothTipX;
+		float effTipY = pose.smoothTipY;
+		float yawOffRad = (float) BilliardsStanceLogic.shortestArcDiffRad(effYaw, pose.anchorYaw);
+		float yawOffDeg = MathHelper.clamp((float) Math.toDegrees(yawOffRad), -22.0F, 22.0F);
+
 		float blend = pose.curBlend;
 		pose.pivotsDirty = true;
 
@@ -286,10 +371,10 @@ public final class BilliardsClientAnimator {
 		boolean rest = pose.usingRestCue || BilliardsCueItem.isUsingRestCue(player);
 		float deg2Rad = (float) (Math.PI / 180.0);
 
-		// 1. Prone lean for standard cue vs upright stance for mechanical rest cue
-		float theta = (rest ? 26.0F : 60.0F) * blend * deg2Rad;
-		float bodyYaw = (rest ? 12.0F : 18.0F) * sideSign * blend * deg2Rad;
-		float hipDrop = (rest ? 0.4F : 1.5F) * blend;
+		// 1. Prone lean for standard cue vs upright stance for rest cue, with dynamic A/D yaw twist
+		float theta = (rest ? 24.0F : 54.0F) * blend * deg2Rad;
+		float bodyYaw = ((rest ? 12.0F : 16.0F) * sideSign + yawOffDeg * 0.50F) * blend * deg2Rad;
+		float hipDrop = (rest ? 0.35F : 1.40F) * blend;
 
 		// 2. Anchor hips cleanly; solve exact connected torso top (neck) & shoulders
 		float hipY = 12.0F + hipDrop;
@@ -303,16 +388,17 @@ public final class BilliardsClientAnimator {
 		model.body.pivotZ = neckZ;
 		model.body.pitch = theta;
 		model.body.yaw = bodyYaw;
+		model.body.roll = 0.0F;
 
+		// Head is a sibling of body in PlayerEntityModel (world space): pitch > 0 gazes down along cue
 		model.head.pivotY = neckY;
 		model.head.pivotZ = neckZ;
-		model.head.pitch = -theta * 0.85F;
-		model.head.yaw = -bodyYaw * 0.65F;
+		float targetHeadPitch = (rest ? 18.0F : 12.0F) * deg2Rad;
+		model.head.pitch = MathHelper.lerp(blend, model.head.pitch, targetHeadPitch);
+		model.head.yaw = (yawOffDeg * 0.85F) * blend * deg2Rad;
+		model.head.roll = 0.0F;
 		if (model.hat != null) {
-			model.hat.pivotY = neckY;
-			model.hat.pivotZ = neckZ;
-			model.hat.pitch = model.head.pitch;
-			model.hat.yaw = model.head.yaw;
+			model.hat.copyTransform(model.head);
 		}
 
 		// Legs stay planted cleanly under the anchored hip pivot with mild athletic stance
@@ -339,41 +425,85 @@ public final class BilliardsClientAnimator {
 		net.minecraft.client.model.ModelPart cueArm = leftMain ? model.leftArm : model.rightArm;
 		net.minecraft.client.model.ModelPart bridgeArm = leftMain ? model.rightArm : model.leftArm;
 
-		float baseCuePitch = rest ? -18.0F : -6.0F;
-		float thrustPitch = -48.0F * (strokeMeters / 0.35F);
-		cueArm.pitch = (baseCuePitch + thrustPitch) * blend * deg2Rad;
-		cueArm.yaw = (14.0F * sideSign * blend) * deg2Rad;
-		cueArm.roll = (20.0F * sideSign * blend) * deg2Rad;
+		// Rear grip arm angles backward along hip height (+pitch) and thrusts forward synchronized with stroke
+		float strokeNorm = MathHelper.clamp(strokeMeters / 0.32F, -1.2F, 1.0F);
+		float baseCuePitch = rest ? 38.0F : 64.0F;
+		cueArm.pitch = (baseCuePitch - 56.0F * strokeNorm + effTipY * 5.0F) * blend * deg2Rad;
+		cueArm.yaw = ((rest ? 12.0F : 15.0F) * sideSign + yawOffDeg * 0.85F - effTipX * 6.0F) * blend * deg2Rad;
+		cueArm.roll = ((rest ? 14.0F : 18.0F) * sideSign * blend) * deg2Rad;
 
-		float bridgePitch = rest ? -92.0F : -82.0F;
+		// Front bridge arm reaches forward & inward across the felt directly under the cue front shaft
+		float bridgePitch = (rest ? -86.0F : -74.0F) - effTipY * 6.0F;
 		bridgeArm.pitch = bridgePitch * blend * deg2Rad;
-		bridgeArm.yaw = (-24.0F * sideSign * blend) * deg2Rad;
-		bridgeArm.roll = (-12.0F * sideSign * blend) * deg2Rad;
+		bridgeArm.yaw = ((rest ? 18.0F : 22.0F) * sideSign + yawOffDeg * 0.95F + effTipX * 7.0F) * blend * deg2Rad;
+		bridgeArm.roll = (-8.0F * sideSign * blend) * deg2Rad;
 		return true;
 	}
 
-	private static void restoreStandingPivots(PlayerEntityModel<?> model) {
+	public static void restoreStandingPivots(PlayerEntityModel<?> model) {
 		model.head.setPivot(0.0F, 0.0F, 0.0F);
-		if (model.hat != null) {
-			model.hat.setPivot(0.0F, 0.0F, 0.0F);
-		}
+		model.head.roll = 0.0F;
 		model.body.setPivot(0.0F, 0.0F, 0.0F);
+		model.body.roll = 0.0F;
 		model.rightArm.setPivot(-5.0F, 2.0F, 0.0F);
+		model.rightArm.roll = 0.0F;
 		model.leftArm.setPivot(5.0F, 2.0F, 0.0F);
+		model.leftArm.roll = 0.0F;
 		model.rightLeg.setPivot(-1.9F, 12.0F, 0.0F);
+		model.rightLeg.roll = 0.0F;
 		model.leftLeg.setPivot(1.9F, 12.0F, 0.0F);
+		model.leftLeg.roll = 0.0F;
+		if (model.hat != null) {
+			model.hat.copyTransform(model.head);
+		}
+		model.jacket.copyTransform(model.body);
+		model.rightSleeve.copyTransform(model.rightArm);
+		model.leftSleeve.copyTransform(model.leftArm);
+		model.rightPants.copyTransform(model.rightLeg);
+		model.leftPants.copyTransform(model.leftLeg);
 	}
 
 	/**
-	 * Smoothly tucks first-person item away once the lowered table camera takes over
-	 * to avoid double-rendering cues over the cue ball, while keeping smooth 3D hand animation.
+	 * Hides duplicate held cue items whenever world-space 3D cue rendering takes over
+	 * (covers both first-person and third-person for players and maids).
 	 */
-	public static boolean shouldHideFirstPersonCue(LivingEntity entity) {
+	public static boolean shouldHideHeldCue(LivingEntity entity, ModelTransformationMode mode) {
+		if (entity == null) {
+			return false;
+		}
+		boolean firstPerson = mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
+				|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND;
+		boolean thirdPerson = mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND
+				|| mode == ModelTransformationMode.THIRD_PERSON_RIGHT_HAND;
+		if (!firstPerson && !thirdPerson) {
+			return false;
+		}
 		MinecraftClient mc = MinecraftClient.getInstance();
-		if (entity == mc.player && BilliardsAimController.getStanceBlend() >= 0.55) {
-			return true;
+		if (entity == mc.player) {
+			if (BilliardsAimController.isInStance()
+					|| BilliardsAimController.isStrokeAnimating()
+					|| BilliardsAimController.getStanceBlend() > WORLD_CUE_TAKEOVER_BLEND) {
+				return true;
+			}
+		}
+		ActorPose actor = ACTORS.get(entity.getUuid());
+		if (actor != null) {
+			long now = System.nanoTime();
+			if (actor.stanceActive || isStrokingNow(actor, now) || actor.curBlend > WORLD_CUE_TAKEOVER_BLEND) {
+				return true;
+			}
+		}
+		if (!(entity instanceof AbstractClientPlayerEntity)) {
+			EntityAnimCache.BonePose maidPose = EntityAnimCache.sample(entity.getId());
+			if (maidPose != null && maidPose.sportType == EntityAnimCache.SPORT_BILLIARDS) {
+				return true;
+			}
 		}
 		return false;
+	}
+
+	public static boolean shouldHideFirstPersonCue(LivingEntity entity) {
+		return shouldHideHeldCue(entity, ModelTransformationMode.FIRST_PERSON_RIGHT_HAND);
 	}
 
 	public static void applyCueItemTransform(LivingEntity entity,

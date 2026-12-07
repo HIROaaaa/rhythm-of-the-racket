@@ -53,6 +53,11 @@ public final class EntityAnimCache {
 		public float bodyRotX;
 		public float bodyRotY;
 		public float bodyRotZ;
+
+		// 头部目标世界俯仰/偏航（由骨骼父子层级决定是否减除躯干倾斜）
+		public boolean hasHeadOverride;
+		public float headWorldRotX;
+		public float headWorldRotY;
 	}
 
 	private static final class Entry {
@@ -267,16 +272,19 @@ public final class EntityAnimCache {
 				out.bodyRotY = (18.0F * bw) * deg2Rad;
 			} else if (e.windupStroke == StrokeType.BILLIARDS_AIM || e.windupStroke == StrokeType.BILLIARDS_AIM_REST) {
 				boolean rest = e.windupStroke == StrokeType.BILLIARDS_AIM_REST;
-				out.bodyRotX = (rest ? 36.0F : 32.0F) * bw * deg2Rad;
+				out.hasHeadOverride = true;
+				out.headWorldRotX = (rest ? 16.0F : 12.0F) * bw * deg2Rad;
+				out.headWorldRotY = 0.0F;
+				out.bodyRotX = (rest ? 24.0F : 44.0F) * bw * deg2Rad;
 				out.bodyRotY = (14.0F * bw) * deg2Rad;
-				out.rightArmRotX = (rest ? -14.0F : 22.0F) * bw * deg2Rad;
-				out.rightArmRotY = (10.0F * bw) * deg2Rad;
-				out.rightArmRotZ = (16.0F * bw) * deg2Rad;
-				out.rightForeArmRotX = (-72.0F * bw) * deg2Rad;
-				out.leftArmRotX = (rest ? -96.0F : -72.0F) * bw * deg2Rad;
-				out.leftArmRotY = (20.0F * bw) * deg2Rad;
-				out.leftArmRotZ = (-10.0F * bw) * deg2Rad;
-				out.leftForeArmRotX = (rest ? -10.0F : -26.0F) * bw * deg2Rad;
+				out.rightArmRotX = (rest ? 28.0F : 46.0F) * bw * deg2Rad;
+				out.rightArmRotY = (14.0F * bw) * deg2Rad;
+				out.rightArmRotZ = (18.0F * bw) * deg2Rad;
+				out.rightForeArmRotX = (-82.0F * bw) * deg2Rad;
+				out.leftArmRotX = (rest ? -84.0F : -74.0F) * bw * deg2Rad;
+				out.leftArmRotY = (22.0F * bw) * deg2Rad;
+				out.leftArmRotZ = (-8.0F * bw) * deg2Rad;
+				out.leftForeArmRotX = (rest ? -10.0F : -18.0F) * bw * deg2Rad;
 			} else if (e.windupStroke == StrokeType.PINGPONG_WINDUP_BACKHAND) {
 				out.rightArmRotX = (-36.0F * bw) * deg2Rad;
 				out.rightArmRotY = (-38.0F * bw) * deg2Rad;
@@ -344,16 +352,19 @@ public final class EntityAnimCache {
 			float hold = 1.0F - smoothstep((p - 0.78F) / 0.22F);
 			out.pingpongWindup = Math.max(0.0F, -stroke);
 			out.pingpongStrike = Math.max(0.0F, stroke);
-			out.bodyRotX = ((rest ? 36.0F : 32.0F) * hold) * deg2Rad;
+			out.hasHeadOverride = true;
+			out.headWorldRotX = ((rest ? 16.0F : 12.0F) * hold) * deg2Rad;
+			out.headWorldRotY = 0.0F;
+			out.bodyRotX = ((rest ? 24.0F : 44.0F) * hold) * deg2Rad;
 			out.bodyRotY = (14.0F * hold) * deg2Rad;
-			out.rightArmRotX = ((rest ? -18.0F : 24.0F) * hold - 52.0F * stroke * pwr) * deg2Rad;
-			out.rightArmRotY = (10.0F * hold) * deg2Rad;
-			out.rightArmRotZ = (16.0F * hold) * deg2Rad;
-			out.rightForeArmRotX = ((-72.0F + 28.0F * stroke) * hold) * deg2Rad;
-			out.leftArmRotX = ((rest ? -96.0F : -72.0F) * hold) * deg2Rad;
-			out.leftArmRotY = (20.0F * hold) * deg2Rad;
-			out.leftArmRotZ = (-10.0F * hold) * deg2Rad;
-			out.leftForeArmRotX = ((rest ? -10.0F : -26.0F) * hold) * deg2Rad;
+			out.rightArmRotX = ((rest ? 28.0F : 46.0F) * hold - 38.0F * stroke * pwr) * deg2Rad;
+			out.rightArmRotY = (14.0F * hold) * deg2Rad;
+			out.rightArmRotZ = (18.0F * hold) * deg2Rad;
+			out.rightForeArmRotX = ((-82.0F - 24.0F * stroke * pwr) * hold) * deg2Rad;
+			out.leftArmRotX = ((rest ? -84.0F : -74.0F) * hold) * deg2Rad;
+			out.leftArmRotY = (22.0F * hold) * deg2Rad;
+			out.leftArmRotZ = (-8.0F * hold) * deg2Rad;
+			out.leftForeArmRotX = ((rest ? -10.0F : -18.0F) * hold) * deg2Rad;
 			return out;
 		}
 

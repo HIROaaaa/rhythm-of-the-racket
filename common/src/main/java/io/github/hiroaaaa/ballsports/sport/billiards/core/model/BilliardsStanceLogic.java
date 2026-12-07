@@ -10,8 +10,10 @@ public final class BilliardsStanceLogic {
 
 	public static final double FINE_MOUSE_SENSITIVITY = 0.0012;
 	public static final double MOUSE_TIP_SENSITIVITY = 0.0022;
-	public static final double COARSE_AD_RAD_PER_TICK = Math.toRadians(1.6);
-	public static final double FINE_AD_RAD_PER_TICK = Math.toRadians(0.32);
+	public static final double COARSE_AD_RAD_PER_TICK = Math.toRadians(0.50);
+	public static final double FINE_AD_RAD_PER_TICK = Math.toRadians(0.12);
+	public static final double MAX_STANCE_YAW_OFFSET_DEG = 15.0;
+	public static final double MAX_REST_STANCE_YAW_OFFSET_DEG = 20.0;
 	public static final double STANCE_TRANSITION_SECONDS = 0.30;
 	public static final double POWER_SCROLL_STEP = 0.05;
 	public static final double MIN_POWER = 0.08;
@@ -140,6 +142,67 @@ public final class BilliardsStanceLogic {
 			wrapped -= Math.PI * 2.0;
 		}
 		return wrapped;
+	}
+
+	public static double wrapDegrees(double deg) {
+		if (!Double.isFinite(deg)) {
+			return 0.0;
+		}
+		double wrapped = deg % 360.0;
+		if (wrapped <= -180.0) {
+			wrapped += 360.0;
+		} else if (wrapped > 180.0) {
+			wrapped -= 360.0;
+		}
+		return wrapped;
+	}
+
+	public static double maxStanceYawOffsetDeg(boolean usingRestCue) {
+		return usingRestCue ? MAX_REST_STANCE_YAW_OFFSET_DEG : MAX_STANCE_YAW_OFFSET_DEG;
+	}
+
+	public static double maxStanceYawOffsetRad(boolean usingRestCue) {
+		return Math.toRadians(maxStanceYawOffsetDeg(usingRestCue));
+	}
+
+	public static double shortestArcDiffRad(double currentYawRad, double anchorYawRad) {
+		return wrapRadians(currentYawRad - anchorYawRad);
+	}
+
+	/**
+	 * Clamps candidate aim yaw inside the stance cone (+/-15 deg standard, +/-20 deg rest cue)
+	 * using shortest-arc angular difference around +/-pi seams.
+	 */
+	public static double clampYawToStanceCone(double candidateYawRad, double anchorYawRad, boolean usingRestCue) {
+		double maxOff = maxStanceYawOffsetRad(usingRestCue);
+		double diff = shortestArcDiffRad(candidateYawRad, anchorYawRad);
+		double clamped = clamp(diff, -maxOff, maxOff);
+		return wrapRadians(anchorYawRad + clamped);
+	}
+
+	public static double applyClampedOrbitYaw(double currentYawRad,
+											  double anchorYawRad,
+											  int adDirection,
+											  boolean fineModifier,
+											  boolean usingRestCue,
+											  double tickFraction) {
+		double stepped = applyOrbitYaw(currentYawRad, adDirection, fineModifier, tickFraction);
+		return clampYawToStanceCone(stepped, anchorYawRad, usingRestCue);
+	}
+
+	public static boolean isAtYawClampLimit(double currentYawRad,
+											double anchorYawRad,
+											int adDirection,
+											boolean usingRestCue) {
+		if (adDirection == 0) {
+			return false;
+		}
+		double maxOff = maxStanceYawOffsetRad(usingRestCue);
+		double diff = shortestArcDiffRad(currentYawRad, anchorYawRad);
+		if (adDirection > 0) {
+			return diff >= maxOff - 1.0e-4;
+		}
+		return diff <= -maxOff + 1.0e-4;
 	}
 
 	public static double applyMouseFineYaw(double currentYaw, double deltaX, boolean usingRestCue) {
