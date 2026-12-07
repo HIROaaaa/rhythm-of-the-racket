@@ -39,6 +39,7 @@ public final class BallSportsMatchConfig {
 	public static final String RULE_MAHJONG_AI_SPEED_PERCENT = "mahjong_ai_speed_percent";
 	public static final String RULE_MAHJONG_MUTE_MAID_VOICE = "mahjong_mute_maid_voice";
 	public static final String RULE_MAHJONG_HIDE_SPECTATOR_HANDS = "mahjong_hide_spectator_hands";
+	public static final String RULE_MAHJONG_WAGERING_ENABLED = "mahjong_wagering_enabled";
 
 	private static final int CURRENT_CONFIG_VERSION = 4;
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -51,6 +52,7 @@ public final class BallSportsMatchConfig {
 			io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT;
 	private static boolean mahjongDefaultMuteMaidVoice = true;
 	private static boolean mahjongDefaultHideSpectatorHands = false;
+	private static boolean mahjongWageringEnabled = false;
 	private static boolean loaded = false;
 
 	static {
@@ -69,6 +71,7 @@ public final class BallSportsMatchConfig {
 		mahjongAiActionSpeedPercent = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT;
 		mahjongDefaultMuteMaidVoice = true;
 		mahjongDefaultHideSpectatorHands = false;
+		mahjongWageringEnabled = false;
 	}
 
 	private static MatchRuleSettings profile(SportType sport) {
@@ -123,6 +126,7 @@ public final class BallSportsMatchConfig {
 										io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT));
 						mahjongDefaultMuteMaidVoice = readBoolOr(mj, "muteMaidVoice", true);
 						mahjongDefaultHideSpectatorHands = readBoolOr(mj, "hideHandsFromSpectators", false);
+						mahjongWageringEnabled = readBoolOr(mj, "wageringEnabled", false);
 					}
 				}
 			} catch (Exception e) {
@@ -236,6 +240,7 @@ public final class BallSportsMatchConfig {
 		mjObj.addProperty("aiActionSpeedPercent", mahjongAiActionSpeedPercent);
 		mjObj.addProperty("muteMaidVoice", mahjongDefaultMuteMaidVoice);
 		mjObj.addProperty("hideHandsFromSpectators", mahjongDefaultHideSpectatorHands);
+		mjObj.addProperty("wageringEnabled", mahjongWageringEnabled);
 		root.add("mahjong", mjObj);
 		try {
 			Files.createDirectories(CONFIG_PATH.getParent());
@@ -354,6 +359,7 @@ public final class BallSportsMatchConfig {
 		buf.writeVarInt(mahjongAiActionSpeedPercent);
 		buf.writeBoolean(mahjongDefaultMuteMaidVoice);
 		buf.writeBoolean(mahjongDefaultHideSpectatorHands);
+		buf.writeBoolean(mahjongWageringEnabled);
 	}
 
 	public static synchronized void readAllFromBuf(PacketByteBuf buf) {
@@ -376,6 +382,9 @@ public final class BallSportsMatchConfig {
 		}
 		if (buf.isReadable()) {
 			mahjongDefaultHideSpectatorHands = buf.readBoolean();
+		}
+		if (buf.isReadable()) {
+			mahjongWageringEnabled = buf.readBoolean();
 		}
 		loaded = true;
 	}
@@ -425,6 +434,17 @@ public final class BallSportsMatchConfig {
 		save();
 	}
 
+	public static synchronized boolean isMahjongWageringEnabled() {
+		ensureLoaded();
+		return mahjongWageringEnabled;
+	}
+
+	public static synchronized void setMahjongWageringEnabled(boolean enabled) {
+		ensureLoaded();
+		mahjongWageringEnabled = enabled;
+		save();
+	}
+
 	/**
 	 * 统一处理全局扩展配置（比赛中禁开女仆 GUI + 麻将全局默认项）。返回 true 表示已识别并处理。
 	 */
@@ -458,6 +478,12 @@ public final class BallSportsMatchConfig {
 		if (RULE_MAHJONG_HIDE_SPECTATOR_HANDS.equals(ruleId)) {
 			ensureLoaded();
 			mahjongDefaultHideSpectatorHands = isStep ? !mahjongDefaultHideSpectatorHands : (valueOrDir != 0);
+			save();
+			return true;
+		}
+		if (RULE_MAHJONG_WAGERING_ENABLED.equals(ruleId)) {
+			ensureLoaded();
+			mahjongWageringEnabled = isStep ? !mahjongWageringEnabled : (valueOrDir != 0);
 			save();
 			return true;
 		}
