@@ -28,5 +28,4 @@ plugins {
 rootProject.name = 'ballsports'
 
 include 'common'
-include 'fabric'
 include 'neoforge'

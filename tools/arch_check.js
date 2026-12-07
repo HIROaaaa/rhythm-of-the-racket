@@ -15,7 +15,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const QUIET = process.argv.includes('--quiet');
 
-const MODULE_ROOTS = ['common', 'compat-maid', 'forge', 'fabric', 'neoforge'];
+const MODULE_ROOTS = ['common', 'compat-maid', 'forge', 'neoforge'];
 
 // Phase 1 基线白名单：已有 core/** 引用 sport/** 的 14 个文件（Phase 2 目标清零，期间严禁新增文件）
 const CORE_TO_SPORT_ALLOWLIST = new Set([
