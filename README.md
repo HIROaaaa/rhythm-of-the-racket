@@ -1,5 +1,8 @@
 # 方庭球韵 (Rhythm of the Racket)
 
+[![CI 1.20.1](https://github.com/HIROaaaa/pingpong-mod/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HIROaaaa/pingpong-mod/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI 1.21.1](https://github.com/HIROaaaa/pingpong-mod/actions/workflows/ci.yml/badge.svg?branch=mc%2F1.21.1)](https://github.com/HIROaaaa/pingpong-mod/actions/workflows/ci.yml?query=branch%3Amc%2F1.21.1)
+
 **方庭球韵** 是一款基于服务端权威物理与纯 Java 规则引擎的 Minecraft 体育棋牌模组，涵盖**乒乓球 2.0**、**四规则麻将**、**羽毛球**以及可选的**车万女仆（Touhou Little Maid）**联动对战，未来将会持续更新内容。
 
 ---
