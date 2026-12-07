@@ -57,7 +57,7 @@ class HongKongRuleGoldenTest {
         assertTrue(openPinfu.isValid());
         assertTrue(openPinfu.getYakuNames().contains("平胡(1)"));
 
-        // 清一色对对胡 + 自摸 = 7 + 3 + 1 = 11 番 -> 在 maxFanCap=8 下封顶 8 番 = 64 分，且清一色不叠混一色
+        // 清一色对对胡 + 自摸 = 7 + 3 + 1 = 11 番 -> 在 maxFanCap=8 下封顶 8 番 = 64*5 = 320 分，且清一色不叠混一色
         h0.clear();
         for (int t : new int[]{0, 0, 0, 1, 1, 1, 2, 2, 2, 4, 4, 4, 8}) {
             h0.addClosedTile(t);
@@ -66,7 +66,7 @@ class HongKongRuleGoldenTest {
         MahjongRule.WinEvaluation capEval = game.getRule().evaluateWin(game, 0, 8, true, false, false, false);
         assertTrue(capEval.isValid());
         assertEquals(8, capEval.getFan());
-        assertEquals(64, capEval.getPoints());
+        assertEquals(320, capEval.getPoints());
         assertTrue(capEval.getYakuNames().contains("清一色(7)"));
         assertFalse(capEval.getYakuNames().contains("混一色(3)"));
     }
@@ -98,5 +98,42 @@ class HongKongRuleGoldenTest {
         assertTrue(game.applyAction(PlayerAction.hu(1)).isAccepted());
         assertEquals(1, game.getResult().getWinRecords().size());
         assertEquals(1, game.getResult().getWinRecords().get(0).getWinnerSeat());
+    }
+
+    @Test
+    void testCalibratedHongKongScoringScale() {
+        MahjongGame game = new MahjongGame(new HongKongRule(3, 8));
+        game.startRound(333L);
+        assertEquals(1000, game.getRule().getInitialScore());
+
+        int[] d3Ron = new int[4];
+        game.getRule().settleWin(game, 0, 1, false,
+            MahjongRule.WinEvaluation.valid(3, 0, 40, Arrays.asList("3番")), d3Ron, new java.util.ArrayList<String>());
+        assertEquals(80, d3Ron[0]);
+        assertEquals(-80, d3Ron[1]);
+
+        int[] d3Tsumo = new int[4];
+        game.getRule().settleWin(game, 0, -1, true,
+            MahjongRule.WinEvaluation.valid(3, 0, 40, Arrays.asList("3番")), d3Tsumo, new java.util.ArrayList<String>());
+        assertEquals(120, d3Tsumo[0]);
+        assertEquals(-40, d3Tsumo[1]);
+        assertEquals(-40, d3Tsumo[2]);
+        assertEquals(-40, d3Tsumo[3]);
+
+        int[] d4Ron = new int[4];
+        game.getRule().settleWin(game, 0, 1, false,
+            MahjongRule.WinEvaluation.valid(4, 0, 80, Arrays.asList("4番")), d4Ron, new java.util.ArrayList<String>());
+        assertEquals(160, d4Ron[0]);
+
+        int[] d8Ron = new int[4];
+        game.getRule().settleWin(game, 0, 1, false,
+            MahjongRule.WinEvaluation.valid(8, 0, 320, Arrays.asList("8番")), d8Ron, new java.util.ArrayList<String>());
+        assertEquals(640, d8Ron[0]);
+
+        int[] d8Tsumo = new int[4];
+        game.getRule().settleWin(game, 0, -1, true,
+            MahjongRule.WinEvaluation.valid(8, 0, 320, Arrays.asList("8番")), d8Tsumo, new java.util.ArrayList<String>());
+        assertEquals(960, d8Tsumo[0]);
+        assertEquals(0, d8Tsumo[0] + d8Tsumo[1] + d8Tsumo[2] + d8Tsumo[3]);
     }
 }

@@ -24,7 +24,8 @@ import java.util.List;
 public final class SichuanRule implements MahjongRule {
 
     public static final int MAX_FAN_CAP = 4;
-    public static final int MAX_PENALTY_POINTS = 16;
+    public static final int BASE_UNIT = 50;
+    public static final int MAX_PENALTY_POINTS = (1 << MAX_FAN_CAP) * BASE_UNIT;
 
     @Override
     public String getRuleId() {
@@ -38,7 +39,7 @@ public final class SichuanRule implements MahjongRule {
 
     @Override
     public int getInitialScore() {
-        return 100;
+        return 1000;
     }
 
     @Override
@@ -263,9 +264,9 @@ public final class SichuanRule implements MahjongRule {
         }
 
         int cappedFan = Math.min(MAX_FAN_CAP, fan);
-        int points = 1 << cappedFan;
+        int points = (1 << cappedFan) * BASE_UNIT;
         if (tsumo) {
-            points += 1; // 自摸加底
+            points += BASE_UNIT; // 自摸加底
             yaku.add("自摸加底");
         }
         return WinEvaluation.valid(fan, 0, points, yaku);
@@ -394,35 +395,38 @@ public final class SichuanRule implements MahjongRule {
                                int[] scoreDeltas,
                                List<String> logs) {
         if (kongType == MeldType.AN_GANG) {
+            int pay = 2 * BASE_UNIT;
             for (int s = 0; s < 4; s++) {
                 if (s == seat || game.isWon(s)) {
                     continue;
                 }
-                game.addScore(s, -2);
-                game.addScore(seat, 2);
-                scoreDeltas[s] -= 2;
-                scoreDeltas[seat] += 2;
+                game.addScore(s, -pay);
+                game.addScore(seat, pay);
+                scoreDeltas[s] -= pay;
+                scoreDeltas[seat] += pay;
             }
-            logs.add("座位" + seat + " 暗杠下雨（每家2分）");
+            logs.add("座位" + seat + " 暗杠下雨（每家" + pay + "分）");
         } else if (kongType == MeldType.MIN_GANG) {
+            int pay = 2 * BASE_UNIT;
             if (targetSeat >= 0 && targetSeat != seat && !game.isWon(targetSeat)) {
-                game.addScore(targetSeat, -2);
-                game.addScore(seat, 2);
-                scoreDeltas[targetSeat] -= 2;
-                scoreDeltas[seat] += 2;
-                logs.add("座位" + seat + " 直杠刮风（座位" + targetSeat + "付2分）");
+                game.addScore(targetSeat, -pay);
+                game.addScore(seat, pay);
+                scoreDeltas[targetSeat] -= pay;
+                scoreDeltas[seat] += pay;
+                logs.add("座位" + seat + " 直杠刮风（座位" + targetSeat + "付" + pay + "分）");
             }
         } else if (kongType == MeldType.JIA_GANG) {
+            int pay = BASE_UNIT;
             for (int s = 0; s < 4; s++) {
                 if (s == seat || game.isWon(s)) {
                     continue;
                 }
-                game.addScore(s, -1);
-                game.addScore(seat, 1);
-                scoreDeltas[s] -= 1;
-                scoreDeltas[seat] += 1;
+                game.addScore(s, -pay);
+                game.addScore(seat, pay);
+                scoreDeltas[s] -= pay;
+                scoreDeltas[seat] += pay;
             }
-            logs.add("座位" + seat + " 加杠刮风（每家1分）");
+            logs.add("座位" + seat + " 加杠刮风（每家" + pay + "分）");
         }
     }
 
@@ -451,7 +455,7 @@ public final class SichuanRule implements MahjongRule {
             List<Integer> waits = getValidTenpaiWaits(game, s, hand);
             if (!waits.isEmpty()) {
                 tenpai[s] = true;
-                int maxPts = 1;
+                int maxPts = BASE_UNIT;
                 int[] baseClosed = hand.getClosedCountsCopy();
                 for (int w : waits) {
                     baseClosed[w]++;

@@ -64,11 +64,11 @@ class McrRuleGoldenTest {
 
         int[] deltas = new int[4];
         game.getRule().settleWin(game, 0, 1, false, ev, deltas, new java.util.ArrayList<String>());
-        // 点炮：放铳 1 付 8+10=18，闲家 2、3 各付 8，和家 +34，严格零和
-        assertEquals(34, deltas[0]);
-        assertEquals(-18, deltas[1]);
-        assertEquals(-8, deltas[2]);
-        assertEquals(-8, deltas[3]);
+        // 点炮（倍率 x5）：放铳 1 付 (8+10)*5=90，闲家 2、3 各付 40，和家 +170，严格零和
+        assertEquals(170, deltas[0]);
+        assertEquals(-90, deltas[1]);
+        assertEquals(-40, deltas[2]);
+        assertEquals(-40, deltas[3]);
         assertEquals(0, deltas[0] + deltas[1] + deltas[2] + deltas[3]);
     }
 
@@ -120,5 +120,44 @@ class McrRuleGoldenTest {
         MahjongRule.WinEvaluation voidSuitHonor = game.getRule().evaluateWin(game, 0, 4, true, false, false, false);
         assertTrue(voidSuitHonor.isValid());
         assertTrue(voidSuitHonor.getYakuNames().contains("缺一门(1)"));
+    }
+
+    @Test
+    void testCalibratedMcrScoringScaleAndBigHands() {
+        MahjongGame game = new MahjongGame(new McrRule());
+        game.startRound(555L);
+        assertEquals(1000, game.getRule().getInitialScore());
+
+        int[] d8Ron = new int[4];
+        game.getRule().settleWin(game, 0, 1, false,
+            MahjongRule.WinEvaluation.valid(8, 0, 160, Arrays.asList("8番")), d8Ron, new java.util.ArrayList<String>());
+        assertEquals(160, d8Ron[0]);
+        assertEquals(-80, d8Ron[1]);
+        assertEquals(-40, d8Ron[2]);
+        assertEquals(-40, d8Ron[3]);
+        assertTrue(d8Ron[0] >= 120 && d8Ron[0] <= 320);
+
+        int[] d8Tsumo = new int[4];
+        game.getRule().settleWin(game, 0, -1, true,
+            MahjongRule.WinEvaluation.valid(8, 0, 240, Arrays.asList("8番")), d8Tsumo, new java.util.ArrayList<String>());
+        assertEquals(240, d8Tsumo[0]);
+        assertEquals(-80, d8Tsumo[1]);
+        assertTrue(d8Tsumo[0] >= 120 && d8Tsumo[0] <= 320);
+
+        int[] d16Ron = new int[4];
+        game.getRule().settleWin(game, 0, 1, false,
+            MahjongRule.WinEvaluation.valid(16, 0, 200, Arrays.asList("16番")), d16Ron, new java.util.ArrayList<String>());
+        assertEquals(200, d16Ron[0]);
+        assertTrue(d16Ron[0] >= 120 && d16Ron[0] <= 320);
+
+        int[] d88Ron = new int[4];
+        game.getRule().settleWin(game, 0, 1, false,
+            MahjongRule.WinEvaluation.valid(88, 0, 560, Arrays.asList("88番")), d88Ron, new java.util.ArrayList<String>());
+        assertEquals(560, d88Ron[0]);
+        assertTrue(d88Ron[0] >= 500);
+        assertEquals(0, d8Ron[0] + d8Ron[1] + d8Ron[2] + d8Ron[3]
+            + d8Tsumo[0] + d8Tsumo[1] + d8Tsumo[2] + d8Tsumo[3]
+            + d16Ron[0] + d16Ron[1] + d16Ron[2] + d16Ron[3]
+            + d88Ron[0] + d88Ron[1] + d88Ron[2] + d88Ron[3]);
     }
 }

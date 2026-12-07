@@ -21,6 +21,8 @@ import java.util.List;
  */
 public final class HongKongRule implements MahjongRule {
 
+    public static final int BASE_UNIT = 5;
+
     private final int minFan;
     private final int maxFanCap;
 
@@ -289,7 +291,7 @@ public final class HongKongRule implements MahjongRule {
             return WinEvaluation.invalid();
         }
         int capped = Math.min(maxFanCap, fan);
-        int points = spicyPoints(capped);
+        int points = spicyPoints(capped) * BASE_UNIT;
         return WinEvaluation.valid(capped, 0, points, yaku);
     }
 

@@ -23,6 +23,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMatchSettlement;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringSeatRole;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringStackSplitter;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringValidationResult;
 import io.github.hiroaaaa.ballsports.mahjong.network.C2SMahjongActionPacket;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
@@ -1862,9 +1863,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         List<ItemStack> extracted = handler.extractAllNonEmptyStacks();
         WageringValidationResult commit = wageringSession.submitBet(seat, entries);
         if (!commit.isAccepted()) {
-            for (int i = 0; i < extracted.size(); i++) {
-                player.getInventory().offerOrDrop(extracted.get(i));
-            }
+            giveOrDropItems(this.world, player, extracted, this.pos);
             sendValidationError(player, commit);
             return;
         }
@@ -1918,27 +1917,35 @@ public class MahjongTableBlockEntity extends BlockEntity {
 
         List<StackBucket> merged = mergeEquivalentStacks(foldedReal);
         int n = Math.max(1, dist.getDivisorN());
+        Map<Integer, List<ItemStack>> splitPayouts = new HashMap<Integer, List<ItemStack>>();
         for (int i = 0; i < merged.size(); i++) {
             StackBucket bucket = merged.get(i);
             int perShare = bucket.totalCount / n;
             int remainder = bucket.totalCount % n;
             if (perShare > 0) {
                 for (Map.Entry<Integer, List<WageringItemEntry>> e : dist.getHumanPayouts().entrySet()) {
-                    deliverCountToSeat(e.getKey().intValue(), bucket.template, perShare);
+                    Integer targetSeat = e.getKey();
+                    List<ItemStack> targetStacks = splitPayouts.get(targetSeat);
+                    if (targetStacks == null) {
+                        targetStacks = new ArrayList<ItemStack>();
+                        splitPayouts.put(targetSeat, targetStacks);
+                    }
+                    appendSplitCount(targetStacks, bucket.template, perShare);
                 }
             }
             if (remainder > 0) {
                 addNormalizedCount(realSharedPot, bucket.template, remainder);
             }
         }
+        for (Map.Entry<Integer, List<ItemStack>> e : splitPayouts.entrySet()) {
+            deliverItemsToSeat(e.getKey().intValue(), e.getValue());
+        }
 
         if (dist.isMatchEnded() && dist.getForfeitWinnerSeat() >= 0) {
             int winner = dist.getForfeitWinnerSeat();
             List<ItemStack> allRemaining = drainAllRealEscrows();
             closeAllWageringScreens();
-            for (int i = 0; i < allRemaining.size(); i++) {
-                deliverStackToSeat(winner, allRemaining.get(i));
-            }
+            deliverItemsToSeat(winner, allRemaining);
             String winName = getSeatDisplayName(winner);
             lastWageringBanner = "对手弃注 · " + winName + " 获胜通吃";
             broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_forfeit_win",
@@ -1999,10 +2006,12 @@ public class MahjongTableBlockEntity extends BlockEntity {
             }
             combined.addAll(sharedCopy);
             List<StackBucket> merged = mergeEquivalentStacks(combined);
+            List<ItemStack> payouts = new ArrayList<ItemStack>();
             for (int i = 0; i < merged.size(); i++) {
                 StackBucket b = merged.get(i);
-                deliverCountToSeat(winner, b.template, b.totalCount * 2);
+                appendSplitCount(payouts, b.template, b.totalCount * 2);
             }
+            deliverItemsToSeat(winner, payouts);
             String winName = getSeatDisplayName(winner);
             lastWageringBanner = "大局完结 · " + winName + " 双倍(2x)领奖！";
             broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_solo_win", winName).formatted(Formatting.GOLD));
@@ -2015,10 +2024,12 @@ public class MahjongTableBlockEntity extends BlockEntity {
             }
             combined.addAll(sharedCopy);
             List<StackBucket> merged = mergeEquivalentStacks(combined);
+            List<ItemStack> payouts = new ArrayList<ItemStack>();
             for (int i = 0; i < merged.size(); i++) {
                 StackBucket b = merged.get(i);
-                deliverCountToSeat(winner, b.template, b.totalCount);
+                appendSplitCount(payouts, b.template, b.totalCount);
             }
+            deliverItemsToSeat(winner, payouts);
             String winName = getSeatDisplayName(winner);
             lastWageringBanner = "大局完结 · " + winName + " 胜者通吃全部奖池！";
             broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_mp_win", winName).formatted(Formatting.GOLD));
@@ -2026,16 +2037,15 @@ public class MahjongTableBlockEntity extends BlockEntity {
         } else if (outcome == WageringMatchSettlement.Outcome.TIE_REFUND) {
             int activeHumanCount = 0;
             int aiCount = 0;
+            @SuppressWarnings("unchecked")
+            List<ItemStack>[] refundLists = new List[4];
             for (int s = 0; s < 4; s++) {
+                refundLists[s] = new ArrayList<ItemStack>();
                 if (wageringSeatUuids[s] != null) {
                     if (settlement.getPayoutsBySeat().containsKey(Integer.valueOf(s))) {
                         activeHumanCount++;
                     }
-                    if (!seatCopy[s].isEmpty()) {
-                        for (int i = 0; i < seatCopy[s].size(); i++) {
-                            deliverStackToSeat(s, seatCopy[s].get(i));
-                        }
-                    }
+                    refundLists[s].addAll(seatCopy[s]);
                 } else {
                     aiCount++;
                 }
@@ -2048,9 +2058,14 @@ public class MahjongTableBlockEntity extends BlockEntity {
                     int per = b.totalCount / n;
                     if (per > 0) {
                         for (Integer hs : settlement.getPayoutsBySeat().keySet()) {
-                            deliverCountToSeat(hs.intValue(), b.template, per);
+                            appendSplitCount(refundLists[hs.intValue()], b.template, per);
                         }
                     }
+                }
+            }
+            for (int s = 0; s < 4; s++) {
+                if (!refundLists[s].isEmpty()) {
+                    deliverItemsToSeat(s, refundLists[s]);
                 }
             }
             lastWageringBanner = "绝对平分 · 下注物品已原路退回";
@@ -2094,8 +2109,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
         for (int s = 0; s < 4; s++) {
             List<ItemStack> copy = new ArrayList<ItemStack>(realSeatEscrow[s]);
             realSeatEscrow[s].clear();
-            for (int i = 0; i < copy.size(); i++) {
-                deliverStackToSeat(s, copy.get(i));
+            if (!copy.isEmpty()) {
+                deliverItemsToSeat(s, copy);
             }
         }
         List<ItemStack> sharedCopy = new ArrayList<ItemStack>(realSharedPot);
@@ -2217,34 +2232,85 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
     }
 
-    private void deliverCountToSeat(int seat, ItemStack template, int count) {
-        if (template == null || template.isEmpty() || count <= 0) {
+    private static void appendSplitCount(List<ItemStack> target, ItemStack template, int count) {
+        if (target == null || template == null || template.isEmpty() || count <= 0) {
             return;
         }
         int maxStack = Math.max(1, template.getMaxCount());
-        int rem = count;
-        while (rem > 0) {
-            int take = Math.min(rem, maxStack);
-            deliverStackToSeat(seat, template.copyWithCount(take));
-            rem -= take;
+        List<Integer> parts = WageringStackSplitter.splitCountByMaxStack(count, maxStack);
+        for (int i = 0; i < parts.size(); i++) {
+            target.add(template.copyWithCount(parts.get(i).intValue()));
         }
     }
 
-    private void deliverStackToSeat(int seat, ItemStack stack) {
-        if (stack == null || stack.isEmpty() || this.world == null || this.world.isClient) {
+    private void deliverItemsToSeat(int seat, List<ItemStack> stacks) {
+        if (stacks == null || stacks.isEmpty() || this.world == null || this.world.isClient) {
             return;
         }
         UUID uuid = (seat >= 0 && seat < 4)
             ? (wageringSeatUuids[seat] != null ? wageringSeatUuids[seat] : seatOccupants[seat])
             : null;
-        if (uuid != null && this.world instanceof ServerWorld) {
-            ServerPlayerEntity sp = ((ServerWorld) this.world).getServer().getPlayerManager().getPlayer(uuid);
-            if (sp != null && !sp.isRemoved()) {
-                sp.getInventory().offerOrDrop(stack.copy());
-                return;
+        ServerPlayerEntity sp = (uuid != null && this.world instanceof ServerWorld)
+            ? ((ServerWorld) this.world).getServer().getPlayerManager().getPlayer(uuid)
+            : null;
+        giveOrDropItems(this.world, sp, stacks, this.pos);
+    }
+
+    /**
+     * Safely delivers wagering rewards or refunds by splitting oversized stacks according to
+     * {@code getMaxCount()}, inserting into inventory, dropping any overflow at the player's
+     * feet with a bilingual notice, or falling back to dropping above the table if offline.
+     */
+    public static void giveOrDropItems(World world,
+                                       ServerPlayerEntity player,
+                                       List<ItemStack> stacks,
+                                       BlockPos fallbackTablePos) {
+        if (stacks == null || stacks.isEmpty()) {
+            return;
+        }
+        List<ItemStack> chunks = new ArrayList<ItemStack>();
+        for (int i = 0; i < stacks.size(); i++) {
+            ItemStack st = stacks.get(i);
+            if (st == null || st.isEmpty()) {
+                continue;
+            }
+            appendSplitCount(chunks, st, st.getCount());
+        }
+        if (chunks.isEmpty()) {
+            return;
+        }
+
+        if (player != null && !player.isRemoved()) {
+            boolean overflowDropped = false;
+            for (int i = 0; i < chunks.size(); i++) {
+                ItemStack chunk = chunks.get(i);
+                if (chunk.isEmpty()) {
+                    continue;
+                }
+                player.getInventory().insertStack(chunk);
+                if (!chunk.isEmpty()) {
+                    player.dropItem(chunk, false);
+                    overflowDropped = true;
+                }
+            }
+            if (overflowDropped) {
+                player.sendMessage(
+                    Text.translatable("message.ballsports.mahjong.wager_inventory_overflow").formatted(Formatting.YELLOW),
+                    false
+                );
+            }
+            return;
+        }
+
+        if (world != null && !world.isClient) {
+            BlockPos dropPos = (fallbackTablePos != null ? fallbackTablePos : BlockPos.ORIGIN).up();
+            for (int i = 0; i < chunks.size(); i++) {
+                ItemStack chunk = chunks.get(i);
+                if (!chunk.isEmpty()) {
+                    Block.dropStack(world, dropPos, chunk);
+                }
             }
         }
-        Block.dropStack(this.world, this.pos.up(), stack.copy());
     }
 
     private static List<WageringItemEntry> toWageringEntries(List<ItemStack> stacks) {

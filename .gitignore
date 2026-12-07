@@ -1,8 +1,15 @@
 .gradle/
+.architectury-transformer/
 build/
 run/
 out/
+logs/
+common/logs/
 *.log
+*.tmp
+*.bak
+output.txt
+spill-*.txt
 .idea/
 .vscode/
 *.iml

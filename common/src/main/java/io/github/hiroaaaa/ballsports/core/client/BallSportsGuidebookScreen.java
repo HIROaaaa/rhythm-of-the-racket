@@ -28,7 +28,7 @@ public class BallSportsGuidebookScreen extends Screen {
 
 	private static final int BOOK_W = 308;
 	private static final int BOOK_H = 204;
-	private static final int TOTAL_SPREADS = 13;
+	private static final int TOTAL_SPREADS = 14;
 
 	private static final int COL_INK = 0xFF2B2118;
 	private static final int COL_SUB_INK = 0xFF5A4837;
@@ -225,6 +225,9 @@ public class BallSportsGuidebookScreen extends Screen {
 			case 12:
 				renderBilliardsGuide(context, leftX, rightX, topY, pageW, mouseX, mouseY);
 				break;
+			case 13:
+				renderMahjongWageringGuide(context, leftX, rightX, topY, pageW);
+				break;
 			default:
 				break;
 		}
@@ -380,7 +383,7 @@ public class BallSportsGuidebookScreen extends Screen {
 		int[][] catSpreads = {
 				{2, 3, 4, 10, 11},
 				{5, 6},
-				{8, 9},
+				{8, 9, 13},
 				{12},
 				{1, 7}
 		};
@@ -397,7 +400,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				"guide.ballsports.toc.ch9",
 				"guide.ballsports.toc.ch10",
 				"guide.ballsports.toc.ch11",
-				"guide.ballsports.toc.ch12"
+				"guide.ballsports.toc.ch12",
+				"guide.ballsports.toc.ch13"
 		};
 		ItemStack[] allChIcons = {
 				ItemStack.EMPTY,
@@ -412,7 +416,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(ModItems.MAHJONG_PARLOR_BUILDER),
 				CustomPingPongPaddleItem.presetViscariaStandard(),
 				new ItemStack(ModBlocks.RACKET_WORKBENCH_ITEM),
-				new ItemStack(ModItems.BILLIARDS_CUE)
+				new ItemStack(ModItems.BILLIARDS_CUE),
+				new ItemStack(Items.DIAMOND)
 		};
 
 		int catIdx = Math.max(0, Math.min(catSpreads.length - 1, this.selectedTocCategory));
@@ -655,6 +660,19 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(Items.EMERALD));
 		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_mahjong_maid.h3", "guide.ballsports.ch_mahjong_maid.b3", COL_HEADING_RED);
 		drawSection(context, rx, ry, w, "guide.ballsports.ch_mahjong_maid.h4", "guide.ballsports.ch_mahjong_maid.b4", COL_HEADING_BLUE);
+	}
+
+	/** 第13章：麻将下注对局与安全托管机制 */
+	private void renderMahjongWageringGuide(DrawContext context, int lx, int rx, int y, int w) {
+		int ly = drawPageHeader(context, lx, y, w, "guide.ballsports.ch_mahjong_wager.left.title", COL_HEADING_BLUE,
+				new ItemStack(Items.DIAMOND));
+		ly = drawSection(context, lx, ly, w, "guide.ballsports.ch_mahjong_wager.h1", "guide.ballsports.ch_mahjong_wager.b1", COL_HEADING_RED);
+		drawSection(context, lx, ly, w, "guide.ballsports.ch_mahjong_wager.h2", "guide.ballsports.ch_mahjong_wager.b2", COL_HEADING_BLUE);
+
+		int ry = drawPageHeader(context, rx, y, w, "guide.ballsports.ch_mahjong_wager.right.title", COL_HEADING_RED,
+				new ItemStack(Items.GOLD_INGOT));
+		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_mahjong_wager.h3", "guide.ballsports.ch_mahjong_wager.b3", COL_HEADING_BLUE);
+		drawSection(context, rx, ry, w, "guide.ballsports.ch_mahjong_wager.h4", "guide.ballsports.ch_mahjong_wager.b4", COL_HEADING_RED);
 	}
 
 	/** 第10章：乒乓球五大胶皮、七大名板、双面粘拍与旋转/倒板体系 */
