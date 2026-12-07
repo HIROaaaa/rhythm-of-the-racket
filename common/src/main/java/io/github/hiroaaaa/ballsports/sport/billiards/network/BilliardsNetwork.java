@@ -59,7 +59,9 @@ public final class BilliardsNetwork {
 			float localYaw = buf.readFloat();
 			float power = buf.readFloat();
 			boolean reqRestCue = buf.readBoolean();
-			server.execute(() -> handleStance(player, tablePos, active, localYaw, power, reqRestCue));
+			float tipX = buf.isReadable() ? buf.readFloat() : 0.0F;
+			float tipY = buf.isReadable() ? buf.readFloat() : 0.0F;
+			server.execute(() -> handleStance(player, tablePos, active, localYaw, power, reqRestCue, tipX, tipY));
 		});
 	}
 
@@ -92,6 +94,8 @@ public final class BilliardsNetwork {
 		if (horizDist > maxWorldDist) {
 			return;
 		}
+		double originX = cue.x();
+		double originZ = cue.z();
 		ShotInput input = new ShotInput(yaw, power, tipX, tipY, effRest);
 		if (table.submitShot(input, player) && player.getWorld() instanceof ServerWorld) {
 			broadcastPose((ServerWorld) player.getWorld(),
@@ -103,6 +107,11 @@ public final class BilliardsNetwork {
 					(float) input.power(),
 					effRest,
 					true,
+					(float) input.tipX(),
+					(float) input.tipY(),
+					true,
+					originX,
+					originZ,
 					null);
 		}
 	}
@@ -128,7 +137,9 @@ public final class BilliardsNetwork {
 									 boolean active,
 									 float localYaw,
 									 float power,
-									 boolean reqRestCue) {
+									 boolean reqRestCue,
+									 float tipX,
+									 float tipY) {
 		if (player == null || tablePos == null || !(player.getWorld() instanceof ServerWorld)) {
 			return;
 		}
@@ -145,6 +156,7 @@ public final class BilliardsNetwork {
 		}
 		boolean effRest = active && reqRestCue && BilliardsCueItem.isUsingRestCue(player);
 		float clampedPower = MathHelper.clamp(power, (float) BilliardsStanceLogic.MIN_POWER, 1.0F);
+		ShotInput clampedTip = new ShotInput(localYaw, clampedPower, tipX, tipY, effRest);
 		broadcastPose((ServerWorld) player.getWorld(),
 				player.getUuid(),
 				player.getId(),
@@ -154,6 +166,11 @@ public final class BilliardsNetwork {
 				clampedPower,
 				effRest,
 				false,
+				(float) clampedTip.tipX(),
+				(float) clampedTip.tipY(),
+				false,
+				0.0,
+				0.0,
 				player.getUuid());
 	}
 
@@ -177,12 +194,19 @@ public final class BilliardsNetwork {
 	}
 
 	public static void sendStance(BlockPos tablePos, boolean active, float localYaw, float power, boolean usingRestCue) {
+		sendStance(tablePos, active, localYaw, power, usingRestCue, 0.0F, 0.0F);
+	}
+
+	public static void sendStance(BlockPos tablePos, boolean active, float localYaw, float power,
+								  boolean usingRestCue, float tipX, float tipY) {
 		BallSportsServices.PLATFORM.sendToServer(C2S_STANCE_CHANNEL, buf -> {
 			buf.writeBlockPos(tablePos);
 			buf.writeBoolean(active);
 			buf.writeFloat(localYaw);
 			buf.writeFloat(power);
 			buf.writeBoolean(usingRestCue);
+			buf.writeFloat(tipX);
+			buf.writeFloat(tipY);
 		});
 	}
 
@@ -195,6 +219,25 @@ public final class BilliardsNetwork {
 									 float power,
 									 boolean usingRestCue,
 									 boolean strokeTrigger,
+									 UUID excludeUuid) {
+		broadcastPose(world, actorUuid, entityId, tablePos, active, localYaw, power,
+				usingRestCue, strokeTrigger, 0.0F, 0.0F, false, 0.0, 0.0, excludeUuid);
+	}
+
+	public static void broadcastPose(ServerWorld world,
+									 UUID actorUuid,
+									 int entityId,
+									 BlockPos tablePos,
+									 boolean active,
+									 float localYaw,
+									 float power,
+									 boolean usingRestCue,
+									 boolean strokeTrigger,
+									 float tipX,
+									 float tipY,
+									 boolean hasOrigin,
+									 double originX,
+									 double originZ,
 									 UUID excludeUuid) {
 		if (world == null || actorUuid == null || tablePos == null) {
 			return;
@@ -221,6 +264,11 @@ public final class BilliardsNetwork {
 				buf.writeFloat(power);
 				buf.writeBoolean(usingRestCue);
 				buf.writeBoolean(strokeTrigger);
+				buf.writeFloat(tipX);
+				buf.writeFloat(tipY);
+				buf.writeBoolean(hasOrigin);
+				buf.writeDouble(originX);
+				buf.writeDouble(originZ);
 			});
 		}
 	}

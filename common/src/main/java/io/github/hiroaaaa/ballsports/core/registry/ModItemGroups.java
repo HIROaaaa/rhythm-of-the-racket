@@ -28,7 +28,7 @@ public final class ModItemGroups {
 		Registrar.itemGroup(
 				"ballsports",
 				() -> BallSportsServices.PLATFORM.createItemGroup(
-						() -> new ItemStack(ModItems.PINGPONG_PADDLE),
+						() -> new ItemStack(ModItems.PINGPONG_GUIDEBOOK),
 						Text.translatable("itemGroup.ballsports.ballsports"),
 						entries -> {
 							entries.add(ModItems.PINGPONG_PADDLE);

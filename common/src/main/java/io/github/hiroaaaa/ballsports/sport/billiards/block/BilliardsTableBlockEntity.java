@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.block;
 
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
@@ -34,6 +35,7 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.world.World;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -41,7 +43,8 @@ import java.util.UUID;
 
 /**
  * Server-authoritative BlockEntity holding a Chinese 8-Ball rule engine and driving
- * tick-by-tick physics simulation, NBT persistence, and client sync packets.
+ * tick-by-tick physics simulation, ordered pocketed ball tray tracking, seat arbitration,
+ * NBT persistence, and client sync packets.
  */
 public class BilliardsTableBlockEntity extends BlockEntity {
 
@@ -49,6 +52,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 
 	private final TableDimensions dims = TableDimensions.STANDARD_CHINESE_EIGHT_BALL;
 	private EightBallRuleEngine ruleEngine;
+	private final List<BallId> pocketedTrayOrder = new ArrayList<BallId>();
 
 	private boolean shotInProgress;
 	private boolean shotWasOnEightBefore;
@@ -60,7 +64,11 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 	private int traceBallCols;
 	private int traceRailCols;
 	private int soundCooldownTicks;
-	private UUID maidSeatUuid;
+
+	private UUID seatOneUuid;
+	private boolean seatOneIsMaid;
+	private UUID seatTwoUuid;
+	private boolean seatTwoIsMaid;
 
 	private final BilliardsPhysics.TraceRecorder activeRecorder = new BilliardsPhysics.TraceRecorder() {
 		@Override
@@ -89,6 +97,9 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		@Override
 		public void onBallPocketed(BallState ball, PocketZone pocket) {
 			tracePocketed.add(ball.id());
+			if (ball.id().isObjectBall() && !pocketedTrayOrder.contains(ball.id())) {
+				pocketedTrayOrder.add(ball.id());
+			}
 		}
 	};
 
@@ -143,47 +154,159 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 
 	public void resetRack() {
 		this.ruleEngine = new EightBallRuleEngine(this.dims);
+		this.pocketedTrayOrder.clear();
 		this.shotInProgress = false;
 		this.shotWasOnEightBefore = false;
-		this.maidSeatUuid = null;
+		this.seatOneUuid = null;
+		this.seatOneIsMaid = false;
+		this.seatTwoUuid = null;
+		this.seatTwoIsMaid = false;
 		clearTrace();
 		markDirtyAndSync();
 	}
 
+	public boolean submitShot(ShotInput input) {
+		if (input == null || this.shotInProgress) {
+			return false;
+		}
+		MatchPhase phase = this.ruleEngine.phase();
+		if (phase == MatchPhase.FINISHED || phase == MatchPhase.BALL_IN_HAND) {
+			return false;
+		}
+		BallState cue = this.ruleEngine.findBall(BallId.CUE_BALL);
+		if (cue == null || cue.isPocketed()) {
+			return false;
+		}
+		BallGroup shooterGroup = this.ruleEngine.groupOf(this.ruleEngine.currentShooter());
+		this.shotWasOnEightBefore = (phase == MatchPhase.IN_PROGRESS)
+				&& shooterGroup != BallGroup.OPEN
+				&& this.ruleEngine.remainingGroupBalls(shooterGroup) == 0;
+		clearTrace();
+		BilliardsPhysics.applyShot(cue, input, this.dims);
+		this.shotInProgress = true;
+		markDirtyAndSync();
+		return true;
+	}
+
 	public boolean submitShot(ShotInput input, Entity shooter) {
+		PlayerSeat activeSeat = this.ruleEngine.currentShooter();
 		if (!submitShot(input)) {
 			return false;
 		}
 		if (this.world != null && !this.world.isClient) {
 			float vol = 0.50F + 0.50F * (float) input.effectivePower();
 			this.world.playSound(null, this.pos, SoundEvents.BLOCK_WOOD_HIT, SoundCategory.BLOCKS, vol, 1.25F);
-			if (shooter != null && !(shooter instanceof PlayerEntity)) {
-				this.maidSeatUuid = shooter.getUuid();
+			if (shooter != null) {
+				boolean isMaid = !(shooter instanceof PlayerEntity);
+				if (activeSeat == PlayerSeat.PLAYER_ONE) {
+					if (this.seatOneUuid == null) {
+						this.seatOneUuid = shooter.getUuid();
+						this.seatOneIsMaid = isMaid;
+					}
+				} else {
+					if (this.seatTwoUuid == null) {
+						this.seatTwoUuid = shooter.getUuid();
+						this.seatTwoIsMaid = isMaid;
+					}
+				}
 			}
 		}
 		return true;
 	}
 
 	public boolean canMaidAct(UUID maidUuid) {
-		if (this.shotInProgress || this.ruleEngine.phase() == MatchPhase.FINISHED) {
-			return false;
-		}
-		if (this.ruleEngine.currentShooter() != PlayerSeat.PLAYER_TWO) {
-			return false;
-		}
-		return this.maidSeatUuid == null || this.maidSeatUuid.equals(maidUuid);
+		return canMaidAct(maidUuid, false);
+	}
+
+	public boolean canMaidAct(UUID maidUuid, boolean humanNearHoldingCue) {
+		return BilliardsMaidStateLogic.canMaidClaimTurn(
+				this.ruleEngine.currentShooter(),
+				this.ruleEngine.phase(),
+				this.shotInProgress,
+				maidUuid,
+				this.seatOneUuid,
+				this.seatOneIsMaid,
+				this.seatTwoUuid,
+				this.seatTwoIsMaid,
+				humanNearHoldingCue);
 	}
 
 	public void claimMaidSeat(UUID maidUuid) {
-		if (maidUuid != null && this.maidSeatUuid == null) {
-			this.maidSeatUuid = maidUuid;
+		if (maidUuid == null) {
+			return;
+		}
+		PlayerSeat seat = this.ruleEngine.currentShooter();
+		if (seat == PlayerSeat.PLAYER_ONE && this.seatOneUuid == null && !maidUuid.equals(this.seatTwoUuid)) {
+			this.seatOneUuid = maidUuid;
+			this.seatOneIsMaid = true;
+		} else if (seat == PlayerSeat.PLAYER_TWO && this.seatTwoUuid == null && !maidUuid.equals(this.seatOneUuid)) {
+			this.seatTwoUuid = maidUuid;
+			this.seatTwoIsMaid = true;
 		}
 	}
 
 	public void releaseMaidSeat(UUID maidUuid) {
-		if (maidUuid != null && maidUuid.equals(this.maidSeatUuid)) {
-			this.maidSeatUuid = null;
+		if (maidUuid == null) {
+			return;
 		}
+		if (maidUuid.equals(this.seatOneUuid) && this.seatOneIsMaid) {
+			this.seatOneUuid = null;
+			this.seatOneIsMaid = false;
+		}
+		if (maidUuid.equals(this.seatTwoUuid) && this.seatTwoIsMaid) {
+			this.seatTwoUuid = null;
+			this.seatTwoIsMaid = false;
+		}
+	}
+
+	public boolean placeCueBall(double x, double z) {
+		if (this.shotInProgress) {
+			return false;
+		}
+		boolean ok = this.ruleEngine.placeCueBall(x, z);
+		if (ok) {
+			markDirtyAndSync();
+		}
+		return ok;
+	}
+
+	public TableDimensions getDimensions() {
+		return this.dims;
+	}
+
+	public EightBallRuleEngine getRuleEngine() {
+		return this.ruleEngine;
+	}
+
+	public List<BallState> getBalls() {
+		return this.ruleEngine.balls();
+	}
+
+	public List<BallId> getPocketedTrayOrder() {
+		return Collections.unmodifiableList(this.pocketedTrayOrder);
+	}
+
+	public int activeBallCount() {
+		int count = 0;
+		List<BallState> balls = this.ruleEngine.balls();
+		for (int i = 0; i < balls.size(); i++) {
+			if (!balls.get(i).isPocketed()) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	public boolean isShotInProgress() {
+		return this.shotInProgress;
+	}
+
+	public Direction getFacing() {
+		BlockState state = getCachedState();
+		if (state != null && state.contains(BilliardsTableBlock.FACING)) {
+			return state.get(BilliardsTableBlock.FACING);
+		}
+		return Direction.EAST;
 	}
 
 	private void notifyShotOutcome(World world, BlockPos pos, EightBallRuleEngine.ShotOutcome outcome) {
@@ -253,75 +376,6 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		}
 	}
 
-	public boolean submitShot(ShotInput input) {
-		if (input == null || this.shotInProgress) {
-			return false;
-		}
-		MatchPhase phase = this.ruleEngine.phase();
-		if (phase == MatchPhase.FINISHED || phase == MatchPhase.BALL_IN_HAND) {
-			return false;
-		}
-		BallState cue = this.ruleEngine.findBall(BallId.CUE_BALL);
-		if (cue == null || cue.isPocketed()) {
-			return false;
-		}
-		BallGroup shooterGroup = this.ruleEngine.groupOf(this.ruleEngine.currentShooter());
-		this.shotWasOnEightBefore = (phase == MatchPhase.IN_PROGRESS)
-				&& shooterGroup != BallGroup.OPEN
-				&& this.ruleEngine.remainingGroupBalls(shooterGroup) == 0;
-		clearTrace();
-		BilliardsPhysics.applyShot(cue, input, this.dims);
-		this.shotInProgress = true;
-		markDirtyAndSync();
-		return true;
-	}
-
-	public boolean placeCueBall(double x, double z) {
-		if (this.shotInProgress) {
-			return false;
-		}
-		boolean ok = this.ruleEngine.placeCueBall(x, z);
-		if (ok) {
-			markDirtyAndSync();
-		}
-		return ok;
-	}
-
-	public TableDimensions getDimensions() {
-		return this.dims;
-	}
-
-	public EightBallRuleEngine getRuleEngine() {
-		return this.ruleEngine;
-	}
-
-	public List<BallState> getBalls() {
-		return this.ruleEngine.balls();
-	}
-
-	public int activeBallCount() {
-		int count = 0;
-		List<BallState> balls = this.ruleEngine.balls();
-		for (int i = 0; i < balls.size(); i++) {
-			if (!balls.get(i).isPocketed()) {
-				count++;
-			}
-		}
-		return count;
-	}
-
-	public boolean isShotInProgress() {
-		return this.shotInProgress;
-	}
-
-	public Direction getFacing() {
-		BlockState state = getCachedState();
-		if (state != null && state.contains(BilliardsTableBlock.FACING)) {
-			return state.get(BilliardsTableBlock.FACING);
-		}
-		return Direction.EAST;
-	}
-
 	private void clearTrace() {
 		this.shotElapsedSeconds = 0.0;
 		this.traceFirstHit = null;
@@ -376,6 +430,12 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		PlayerSeat winner = this.ruleEngine.winner();
 		nbt.putInt("Winner", winner != null ? winner.ordinal() : -1);
 		nbt.putBoolean("ShotInProgress", this.shotInProgress);
+
+		int[] trayNums = new int[this.pocketedTrayOrder.size()];
+		for (int i = 0; i < this.pocketedTrayOrder.size(); i++) {
+			trayNums[i] = this.pocketedTrayOrder.get(i).number;
+		}
+		nbt.putIntArray("TrayOrder", trayNums);
 
 		NbtList list = new NbtList();
 		List<BallState> balls = this.ruleEngine.balls();
@@ -433,6 +493,26 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		this.ruleEngine = new EightBallRuleEngine(
 				this.dims, loaded, seats[sOrd], groups[g1Ord], groups[g2Ord], phases[pOrd]);
 		this.shotInProgress = nbt.getBoolean("ShotInProgress");
+
+		this.pocketedTrayOrder.clear();
+		if (nbt.contains("TrayOrder", NbtElement.INT_ARRAY_TYPE)) {
+			int[] nums = nbt.getIntArray("TrayOrder");
+			for (int i = 0; i < nums.length; i++) {
+				if (nums[i] >= 1 && nums[i] <= 15) {
+					BallId id = BallId.byNumber(nums[i]);
+					if (!this.pocketedTrayOrder.contains(id)) {
+						this.pocketedTrayOrder.add(id);
+					}
+				}
+			}
+		} else {
+			for (int i = 0; i < loaded.size(); i++) {
+				BallState b = loaded.get(i);
+				if (b.isPocketed() && b.id().isObjectBall()) {
+					this.pocketedTrayOrder.add(b.id());
+				}
+			}
+		}
 	}
 
 	private static int clampIdx(int idx, int len) {

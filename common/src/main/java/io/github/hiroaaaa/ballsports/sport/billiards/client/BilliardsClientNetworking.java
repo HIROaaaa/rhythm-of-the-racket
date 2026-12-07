@@ -25,9 +25,15 @@ public final class BilliardsClientNetworking {
 			float power = buf.readFloat();
 			boolean usingRestCue = buf.readBoolean();
 			boolean strokeTrigger = buf.readBoolean();
+			float tipX = buf.isReadable() ? buf.readFloat() : 0.0F;
+			float tipY = buf.isReadable() ? buf.readFloat() : 0.0F;
+			boolean hasOrigin = buf.isReadable() && buf.readBoolean();
+			double originX = (hasOrigin && buf.isReadable()) ? buf.readDouble() : 0.0;
+			double originZ = (hasOrigin && buf.isReadable()) ? buf.readDouble() : 0.0;
 			MinecraftClient.getInstance().execute(() ->
 					BilliardsClientAnimator.applyRemotePose(
-							actorUuid, entityId, tablePos, active, localYaw, power, usingRestCue, strokeTrigger));
+							actorUuid, entityId, tablePos, active, localYaw, power,
+							usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ));
 		});
 	}
 }

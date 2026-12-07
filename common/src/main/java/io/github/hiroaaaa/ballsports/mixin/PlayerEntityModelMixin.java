@@ -54,7 +54,16 @@ public class PlayerEntityModelMixin {
 			model.jacket.copyTransform(model.body);
 			model.rightPants.copyTransform(model.rightLeg);
 			model.leftPants.copyTransform(model.leftLeg);
+			model.hat.copyTransform(model.head);
 			return;
+		}
+		if (BilliardsClientAnimator.consumePivotReset(player.getUuid())) {
+			model.rightSleeve.copyTransform(model.rightArm);
+			model.leftSleeve.copyTransform(model.leftArm);
+			model.jacket.copyTransform(model.body);
+			model.rightPants.copyTransform(model.rightLeg);
+			model.leftPants.copyTransform(model.leftLeg);
+			model.hat.copyTransform(model.head);
 		}
 		BallSportsModelPose.updateAndStep(st, player, tickDelta);
 		if (st.isRest()) {

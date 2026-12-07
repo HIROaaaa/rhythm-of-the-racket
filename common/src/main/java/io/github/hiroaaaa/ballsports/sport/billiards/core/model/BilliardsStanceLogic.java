@@ -9,12 +9,16 @@ import java.util.List;
 public final class BilliardsStanceLogic {
 
 	public static final double FINE_MOUSE_SENSITIVITY = 0.0012;
-	public static final double COARSE_AD_RAD_PER_TICK = Math.toRadians(2.4);
+	public static final double MOUSE_TIP_SENSITIVITY = 0.0022;
+	public static final double COARSE_AD_RAD_PER_TICK = Math.toRadians(1.6);
+	public static final double FINE_AD_RAD_PER_TICK = Math.toRadians(0.32);
+	public static final double STANCE_TRANSITION_SECONDS = 0.30;
 	public static final double POWER_SCROLL_STEP = 0.05;
 	public static final double MIN_POWER = 0.08;
 	public static final double MAX_POWER = 1.00;
 	public static final double DEFAULT_POWER = 0.50;
 	public static final double TIP_SCROLL_STEP = 0.12;
+	public static final double MAX_TIP_OFFSET = 0.85;
 	public static final double BASE_REACH_METERS = 2.05;
 	public static final double REST_REACH_BONUS_METERS = 0.65;
 	public static final double STANCE_EXIT_MAX_DIST_BLOCKS = 5.5;
@@ -147,11 +151,45 @@ public final class BilliardsStanceLogic {
 	}
 
 	public static double applyCoarseOrbitYaw(double currentYaw, int adDirection, double tickFraction) {
+		return applyOrbitYaw(currentYaw, adDirection, false, tickFraction);
+	}
+
+	public static double applyOrbitYaw(double currentYaw, int adDirection, boolean fineModifier, double tickFraction) {
 		if (adDirection == 0 || tickFraction <= 0.0 || !Double.isFinite(tickFraction)) {
 			return wrapRadians(currentYaw);
 		}
 		double dir = adDirection > 0 ? 1.0 : -1.0;
-		return wrapRadians(currentYaw + dir * COARSE_AD_RAD_PER_TICK * tickFraction);
+		double speed = fineModifier ? FINE_AD_RAD_PER_TICK : COARSE_AD_RAD_PER_TICK;
+		return wrapRadians(currentYaw + dir * speed * tickFraction);
+	}
+
+	/**
+	 * Maps mouse movement directly to cue-tip English offsets (tipX: left/right, tipY: draw/follow)
+	 * clamped inside the miscue-safe circle (radius 0.85).
+	 */
+	public static double[] applyMouseTipOffset(double curTipX, double curTipY, double deltaX, double deltaY) {
+		double nx = clamp(curTipX + (Double.isFinite(deltaX) ? deltaX : 0.0) * MOUSE_TIP_SENSITIVITY, -1.0, 1.0);
+		double ny = clamp(curTipY - (Double.isFinite(deltaY) ? deltaY : 0.0) * MOUSE_TIP_SENSITIVITY, -1.0, 1.0);
+		double r = Math.hypot(nx, ny);
+		if (r > MAX_TIP_OFFSET && r > 1.0e-9) {
+			double scale = MAX_TIP_OFFSET / r;
+			nx *= scale;
+			ny *= scale;
+		}
+		return new double[]{nx, ny};
+	}
+
+	public static double stepStanceProgress(double current, boolean targetActive, double dtSeconds) {
+		double c = clamp(current, 0.0, 1.0);
+		if (!Double.isFinite(dtSeconds) || dtSeconds <= 0.0) {
+			return c;
+		}
+		double step = dtSeconds / STANCE_TRANSITION_SECONDS;
+		return targetActive ? clamp(c + step, 0.0, 1.0) : clamp(c - step, 0.0, 1.0);
+	}
+
+	public static double smoothStanceCurve(double progress) {
+		return smoothstep(progress);
 	}
 
 	public static double adjustPowerByScroll(double currentPower, double scrollDelta) {

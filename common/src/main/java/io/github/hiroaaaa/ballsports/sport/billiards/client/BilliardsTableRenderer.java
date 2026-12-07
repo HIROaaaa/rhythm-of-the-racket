@@ -21,6 +21,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -30,9 +31,11 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 3D BlockEntityRenderer for the 5x3 Chinese 8-Ball table:
- * draws mahogany legs/rails, non-coplanar emerald felt, 6 pockets, diamond sights,
- * and 16 distinct solid/striped/8-ball spheres with rolling quaternion integration.
+ * Detailed 3D BlockEntityRenderer for the 5x3 Chinese 8-Ball table:
+ * - Carved multi-tier mahogany legs, brass feet/collars, recessed apron, and pearl diamond sights
+ * - Leather pocket collars with hanging drop baskets feeding a semi-open under-table ball return track
+ * - Visible head-end open Ball Return Tray with 1.6s smooth pocket-to-tray ball rolling animations
+ * - Locked pre-shot cue origin & real-time 3D English tip offset visualization on the cue ball
  */
 public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTableBlockEntity> {
 
@@ -41,6 +44,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 	private static final float RENDER_SCALE = 1.60F;
 	private static final float FELT_Y = 0.855F;
 	private static final float RAIL_TOP_Y = 0.916F;
+	private static final float TRACK_FLOOR_Y = 0.562F;
 	private static final float BALL_R = (float) (TableDimensions.STANDARD_CHINESE_EIGHT_BALL.ballRadius() * RENDER_SCALE);
 
 	private static final int[] GROUP_COLORS = new int[]{
@@ -61,6 +65,9 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		final double[] prevZ = new double[16];
 		final boolean[] initialized = new boolean[16];
 		final Quaternionf[] rotations = new Quaternionf[16];
+		final boolean[] traySeen = new boolean[16];
+		final long[] trayStartMs = new long[16];
+		boolean trayInitialized;
 		long lastFrameMs = System.currentTimeMillis();
 
 		ClientRollTracker() {
@@ -121,6 +128,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		TableDimensions dims = entity.getDimensions();
 		renderTableBody(matrices, vc, light, dims);
 		renderBalls(matrices, vc, light, entity.getBalls(), tracker, frameDt);
+		renderBallReturnTrayAndAnimations(matrices, vc, light, dims, entity, tracker, nowMs);
 		renderActiveCues(matrices, vc, light, entity);
 		if (BallSportsClientSettings.isBilliardsAimGuideEnabled()
 				&& BilliardsAimController.isInStanceAt(entity.getPos())) {
@@ -154,7 +162,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		int skyL = Math.max(
 				LightmapTextureManager.getSkyLightCoordinates(packedLight),
 				LightmapTextureManager.getSkyLightCoordinates(aboveLight));
-		return LightmapTextureManager.pack(Math.max(4, blockL), skyL);
+		return LightmapTextureManager.pack(Math.max(5, blockL), skyL);
 	}
 
 	private static void renderTableBody(MatrixStack matrices, VertexConsumer vc, int light, TableDimensions dims) {
@@ -163,32 +171,36 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		float fullBedW = halfBedX * 2.0F;
 		float fullBedD = halfBedZ * 2.0F;
 
-		// 1. Four mahogany legs with brass feet
-		float legX = halfBedX - 0.12F;
+		// 1. Carved multi-tier mahogany legs with brass collars & feet
+		float legX = halfBedX - 0.14F;
 		float legZ = halfBedZ - 0.06F;
 		float[] sx = new float[]{-1.0F, 1.0F};
 		for (int ix = 0; ix < 2; ix++) {
 			for (int iz = 0; iz < 2; iz++) {
 				float lx = sx[ix] * legX;
 				float lz = sx[iz] * legZ;
-				drawBox(matrices, vc, light, lx, 0.000F, lz, 0.24F, 0.042F, 0.24F, 198, 162, 74);
-				drawBox(matrices, vc, light, lx, 0.042F, lz, 0.21F, 0.638F, 0.21F, 92, 46, 26);
+				drawBox(matrices, vc, light, lx, 0.000F, lz, 0.25F, 0.044F, 0.25F, 198, 162, 74);
+				drawBox(matrices, vc, light, lx, 0.044F, lz, 0.23F, 0.070F, 0.23F, 76, 36, 20);
+				drawBox(matrices, vc, light, lx, 0.114F, lz, 0.18F, 0.510F, 0.18F, 92, 46, 26);
+				drawBox(matrices, vc, light, lx, 0.624F, lz, 0.22F, 0.036F, 0.22F, 198, 162, 74);
+				drawBox(matrices, vc, light, lx, 0.660F, lz, 0.25F, 0.075F, 0.25F, 102, 50, 28);
 			}
 		}
 
-		// 2. Mahogany apron cabinet underneath slate bed
-		drawBox(matrices, vc, light, 0.0F, 0.680F, 0.0F, fullBedW + 0.28F, 0.138F, fullBedD + 0.28F, 108, 54, 30);
+		// 2. Sculpted apron cabinet underneath slate bed (leaving open space below 0.72 for ball return track)
+		drawBox(matrices, vc, light, 0.0F, 0.720F, 0.0F, fullBedW + 0.28F, 0.098F, fullBedD + 0.28F, 106, 52, 28);
+		drawBox(matrices, vc, light, 0.0F, 0.706F, 0.0F, fullBedW + 0.31F, 0.014F, fullBedD + 0.31F, 74, 35, 19);
 
-		// 3. Tournament emerald baize playing bed (non-coplanar layers)
+		// 3. Tournament emerald baize playing bed
 		drawBox(matrices, vc, light, 0.0F, 0.818F, 0.0F, fullBedW + 0.08F, 0.037F, fullBedD + 0.08F, 22, 118, 82);
 
-		// 4. Subtle baize markings strictly above FELT_Y
+		// 4. Head string line & foot spot strictly above FELT_Y
 		float headX = (float) (dims.headStringX() * RENDER_SCALE);
 		float footX = (float) (dims.footSpotX() * RENDER_SCALE);
 		drawBox(matrices, vc, light, headX, FELT_Y + 0.001F, 0.0F, 0.014F, 0.002F, fullBedD - 0.04F, 196, 232, 212);
 		drawBox(matrices, vc, light, footX, FELT_Y + 0.001F, 0.0F, 0.028F, 0.002F, 0.028F, 230, 240, 234);
 
-		// 5. Segmented cushion noses around corner and side pocket mouths
+		// 5. Cushion noses around pocket mouths
 		float cMouth = 0.14F;
 		float sMouth = 0.13F;
 		float sideCushionLen = (halfBedX - cMouth - sMouth);
@@ -216,22 +228,22 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		drawBox(matrices, vc, light, -railCenterX, 0.818F, 0.0F, railW, railH, railSpanZ, 118, 58, 32);
 		drawBox(matrices, vc, light, railCenterX, 0.818F, 0.0F, railW, railH, railSpanZ, 118, 58, 32);
 
-		// 7. Diamond aim sights along top rail
+		// 7. Pearl-white diamond sights along top rails
 		for (int i = 1; i <= 3; i++) {
 			float frac = i * 0.25F;
 			float dx = halfBedX * frac;
-			drawBox(matrices, vc, light, -dx, RAIL_TOP_Y + 0.001F, -railCenterZ, 0.026F, 0.003F, 0.026F, 238, 234, 222);
-			drawBox(matrices, vc, light, dx, RAIL_TOP_Y + 0.001F, -railCenterZ, 0.026F, 0.003F, 0.026F, 238, 234, 222);
-			drawBox(matrices, vc, light, -dx, RAIL_TOP_Y + 0.001F, railCenterZ, 0.026F, 0.003F, 0.026F, 238, 234, 222);
-			drawBox(matrices, vc, light, dx, RAIL_TOP_Y + 0.001F, railCenterZ, 0.026F, 0.003F, 0.026F, 238, 234, 222);
+			drawBox(matrices, vc, light, -dx, RAIL_TOP_Y + 0.001F, -railCenterZ, 0.030F, 0.003F, 0.024F, 242, 238, 224);
+			drawBox(matrices, vc, light, dx, RAIL_TOP_Y + 0.001F, -railCenterZ, 0.030F, 0.003F, 0.024F, 242, 238, 224);
+			drawBox(matrices, vc, light, -dx, RAIL_TOP_Y + 0.001F, railCenterZ, 0.030F, 0.003F, 0.024F, 242, 238, 224);
+			drawBox(matrices, vc, light, dx, RAIL_TOP_Y + 0.001F, railCenterZ, 0.030F, 0.003F, 0.024F, 242, 238, 224);
 		}
 		for (int i = -1; i <= 1; i += 2) {
 			float dz = halfBedZ * 0.5F * i;
-			drawBox(matrices, vc, light, -railCenterX, RAIL_TOP_Y + 0.001F, dz, 0.026F, 0.003F, 0.026F, 238, 234, 222);
-			drawBox(matrices, vc, light, railCenterX, RAIL_TOP_Y + 0.001F, dz, 0.026F, 0.003F, 0.026F, 238, 234, 222);
+			drawBox(matrices, vc, light, -railCenterX, RAIL_TOP_Y + 0.001F, dz, 0.024F, 0.003F, 0.030F, 242, 238, 224);
+			drawBox(matrices, vc, light, railCenterX, RAIL_TOP_Y + 0.001F, dz, 0.024F, 0.003F, 0.030F, 242, 238, 224);
 		}
 
-		// 8. 6 Pocket wells and brass corner/side plates
+		// 8. 6 Pocket wells, brass corner/side plates, leather rims & hanging drop baskets
 		List<PocketZone> pockets = dims.pockets();
 		for (int i = 0; i < pockets.size(); i++) {
 			PocketZone p = pockets.get(i);
@@ -239,15 +251,33 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			float pz = (float) (p.z() * RENDER_SCALE);
 			float holeSize = p.isCorner() ? 0.16F : 0.15F;
 			drawBox(matrices, vc, light, px, FELT_Y + 0.001F, pz, holeSize, 0.005F, holeSize, 16, 16, 20);
+			// Hanging dark woven basket / chute under each pocket connecting into ball return track
+			drawBox(matrices, vc, light, px, 0.585F, pz, holeSize * 0.88F, 0.135F, holeSize * 0.88F, 36, 26, 24);
 			if (p.isCorner()) {
 				float bx = Math.signum(px) * (halfBedX + 0.14F);
 				float bz = Math.signum(pz) * (halfBedZ + 0.14F);
-				drawBox(matrices, vc, light, bx, RAIL_TOP_Y + 0.001F, bz, 0.24F, 0.006F, 0.24F, 198, 162, 74);
+				drawBox(matrices, vc, light, bx, RAIL_TOP_Y + 0.001F, bz, 0.25F, 0.006F, 0.25F, 198, 162, 74);
 			} else {
 				float bz = Math.signum(pz) * (halfBedZ + 0.16F);
-				drawBox(matrices, vc, light, 0.0F, RAIL_TOP_Y + 0.001F, bz, 0.24F, 0.006F, 0.20F, 198, 162, 74);
+				drawBox(matrices, vc, light, 0.0F, RAIL_TOP_Y + 0.001F, bz, 0.25F, 0.006F, 0.20F, 198, 162, 74);
 			}
 		}
+
+		// 9. Under-table semi-open Ball Return Track rails leading to head-end (-X) Ball Tray
+		float trackLen = fullBedW + 0.14F;
+		drawBox(matrices, vc, light, 0.0F, TRACK_FLOOR_Y - 0.012F, -0.78F, trackLen, 0.012F, 0.022F, 152, 132, 92);
+		drawBox(matrices, vc, light, 0.0F, TRACK_FLOOR_Y - 0.012F, -0.68F, trackLen, 0.012F, 0.022F, 152, 132, 92);
+		drawBox(matrices, vc, light, 0.0F, TRACK_FLOOR_Y - 0.012F, 0.68F, trackLen, 0.012F, 0.022F, 152, 132, 92);
+		drawBox(matrices, vc, light, 0.0F, TRACK_FLOOR_Y - 0.012F, 0.78F, trackLen, 0.012F, 0.022F, 152, 132, 92);
+
+		// 10. Open Head-End (-X) Visible Ball Collection Tray
+		float trayX = -halfBedX - 0.22F;
+		float trayD = 1.62F;
+		float trayW = 0.22F;
+		drawBox(matrices, vc, light, trayX, TRACK_FLOOR_Y - 0.018F, 0.0F, trayW, 0.018F, trayD, 22, 86, 60);
+		drawBox(matrices, vc, light, trayX - trayW * 0.5F - 0.015F, TRACK_FLOOR_Y - 0.018F, 0.0F, 0.030F, 0.088F, trayD + 0.04F, 84, 42, 22);
+		drawBox(matrices, vc, light, trayX, TRACK_FLOOR_Y - 0.018F, -trayD * 0.5F - 0.015F, trayW + 0.03F, 0.088F, 0.030F, 84, 42, 22);
+		drawBox(matrices, vc, light, trayX, TRACK_FLOOR_Y - 0.018F, trayD * 0.5F + 0.015F, trayW + 0.03F, 0.088F, 0.030F, 84, 42, 22);
 	}
 
 	private static void renderBalls(MatrixStack matrices,
@@ -291,6 +321,83 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			drawBallSphere(matrices, vc, light, b.id());
 			matrices.pop();
 		}
+	}
+
+	private static void renderBallReturnTrayAndAnimations(MatrixStack matrices,
+														  VertexConsumer vc,
+														  int light,
+														  TableDimensions dims,
+														  BilliardsTableBlockEntity entity,
+														  ClientRollTracker tracker,
+														  long nowMs) {
+		List<BallId> trayOrder = entity.getPocketedTrayOrder();
+		boolean[] inTrayNow = new boolean[16];
+		for (int i = 0; i < trayOrder.size(); i++) {
+			inTrayNow[trayOrder.get(i).number] = true;
+		}
+		for (int n = 1; n <= 15; n++) {
+			if (!inTrayNow[n]) {
+				tracker.traySeen[n] = false;
+			}
+		}
+
+		float halfBedX = (float) (dims.halfLength() * RENDER_SCALE);
+		float trayX = -halfBedX - 0.22F;
+		float trayBallY = TRACK_FLOOR_Y + BALL_R;
+		List<PocketZone> pockets = dims.pockets();
+
+		for (int slot = 0; slot < trayOrder.size(); slot++) {
+			BallId id = trayOrder.get(slot);
+			int num = id.number;
+			if (!tracker.traySeen[num]) {
+				tracker.traySeen[num] = true;
+				tracker.trayStartMs[num] = tracker.trayInitialized ? nowMs : (nowMs - 2000L);
+			}
+			float prog = MathHelper.clamp((nowMs - tracker.trayStartMs[num]) / 1600.0F, 0.0F, 1.0F);
+			float targetZ = -0.68F + slot * (BALL_R * 2.08F);
+
+			float bx;
+			float by;
+			float bz;
+			if (prog < 1.0F) {
+				BallState bs = entity.getRuleEngine().findBall(id);
+				int pid = bs != null ? bs.pocketId() : -1;
+				PocketZone pz = (pid >= 0 && pid < pockets.size()) ? pockets.get(pid) : pockets.get(0);
+				float px = (float) (pz.x() * RENDER_SCALE);
+				float pzz = (float) (pz.z() * RENDER_SCALE);
+				float railZ = pzz < 0.0F ? -0.73F : 0.73F;
+
+				if (prog < 0.22F) {
+					float u = prog / 0.22F;
+					bx = px;
+					by = MathHelper.lerp(u, FELT_Y - 0.02F, trayBallY);
+					bz = MathHelper.lerp(u, pzz, railZ);
+				} else if (prog < 0.80F) {
+					float u = (prog - 0.22F) / 0.58F;
+					bx = MathHelper.lerp(u, px, trayX);
+					by = trayBallY;
+					bz = railZ;
+				} else {
+					float u = (prog - 0.80F) / 0.20F;
+					bx = trayX;
+					by = trayBallY;
+					bz = MathHelper.lerp(u, railZ, targetZ);
+				}
+			} else {
+				bx = trayX;
+				by = trayBallY;
+				bz = targetZ;
+			}
+
+			matrices.push();
+			matrices.translate(bx, by, bz);
+			if (prog < 1.0F) {
+				matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(prog * 720.0F));
+			}
+			drawBallSphere(matrices, vc, light, id);
+			matrices.pop();
+		}
+		tracker.trayInitialized = true;
 	}
 
 	private static void drawBallSphere(MatrixStack matrices, VertexConsumer vc, int light, BallId id) {
@@ -367,7 +474,6 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			}
 			return baseColor;
 		}
-		// Striped balls 9-15: bold equatorial color band with ivory caps
 		if (Math.abs(midY) <= 0.45F) {
 			return baseColor;
 		}
@@ -410,6 +516,26 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 				1.0F, 0.0F, 0.0F, (r * 220) / 255, (g * 220) / 255, (b * 220) / 255);
 	}
 
+	private static void emitSurfaceQuad(VertexConsumer vc,
+										MatrixStack.Entry entry,
+										Matrix4f mat,
+										int light,
+										float x0, float y0, float z0,
+										float x1, float y1, float z1,
+										float x2, float y2, float z2,
+										float x3, float y3, float z3,
+										float nx, float ny, float nz,
+										int r, int g, int b) {
+		vc.vertex(mat, x0, y0, z0).color(r, g, b, 255).texture(0.1F, 0.9F)
+				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+		vc.vertex(mat, x1, y1, z1).color(r, g, b, 255).texture(0.9F, 0.9F)
+				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+		vc.vertex(mat, x2, y2, z2).color(r, g, b, 255).texture(0.9F, 0.1F)
+				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+		vc.vertex(mat, x3, y3, z3).color(r, g, b, 255).texture(0.1F, 0.1F)
+				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+	}
+
 	private static void renderActiveCues(MatrixStack matrices,
 										 VertexConsumer vc,
 										 int light,
@@ -420,32 +546,50 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			return;
 		}
 		BallState cue = entity.getRuleEngine().findBall(BallId.CUE_BALL);
-		if (cue == null || cue.isPocketed()) {
-			return;
-		}
-		float cx = (float) (cue.x() * RENDER_SCALE);
-		float cz = (float) (cue.z() * RENDER_SCALE);
 		for (int i = 0; i < visuals.size(); i++) {
 			BilliardsClientAnimator.TableCueVisual v = visuals.get(i);
+			double anchorLocalX;
+			double anchorLocalZ;
+			if (v.hasLockedOrigin) {
+				anchorLocalX = v.originX;
+				anchorLocalZ = v.originZ;
+			} else if (cue != null && !cue.isPocketed()) {
+				anchorLocalX = cue.x();
+				anchorLocalZ = cue.z();
+			} else {
+				continue;
+			}
+			float cx = (float) (anchorLocalX * RENDER_SCALE);
+			float cz = (float) (anchorLocalZ * RENDER_SCALE);
+
 			matrices.push();
 			matrices.translate(cx, FELT_Y + BALL_R, cz);
 			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) -Math.toDegrees(v.localYaw)));
 
-			float tipX = -(BALL_R + 0.06F) + (float) (v.strokeOffset * 0.45);
+			float liftRetract = (1.0F - v.stanceBlend);
+			float tipYOff = v.tipY * BALL_R * 0.72F + liftRetract * 0.12F;
+			float tipZOff = v.tipX * BALL_R * 0.72F;
+			float tipX = -(BALL_R + 0.048F) + (float) (v.strokeOffset * 0.45) - liftRetract * 0.32F;
+
+			// Vivid English contact dot right on cue ball back face while aiming
+			if (!v.stroking && v.stanceBlend > 0.25F) {
+				drawBox(matrices, vc, light, -(BALL_R + 0.004F),
+						v.tipY * BALL_R * 0.72F - 0.005F, tipZOff,
+						0.008F, 0.010F, 0.010F, 220, 42, 42);
+			}
+
 			matrices.push();
-			matrices.translate(tipX, 0.008F, 0.0F);
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-6.5F));
-			// Tip (leather blue), ferrule (ivory), maple shaft, and dark walnut butt
-			drawBox(matrices, vc, light, -0.015F, -0.012F, 0.0F, 0.030F, 0.024F, 0.024F, 48, 128, 210);
-			drawBox(matrices, vc, light, -0.048F, -0.013F, 0.0F, 0.036F, 0.026F, 0.026F, 240, 236, 224);
-			drawBox(matrices, vc, light, -0.516F, -0.015F, 0.0F, 0.900F, 0.030F, 0.030F, 224, 186, 128);
-			drawBox(matrices, vc, light, -1.216F, -0.019F, 0.0F, 0.500F, 0.038F, 0.038F, 72, 34, 20);
+			matrices.translate(tipX, tipYOff, tipZOff);
+			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-6.2F));
+			drawBox(matrices, vc, light, -0.014F, -0.010F, 0.0F, 0.028F, 0.020F, 0.020F, 50, 132, 214);
+			drawBox(matrices, vc, light, -0.046F, -0.011F, 0.0F, 0.036F, 0.022F, 0.022F, 240, 236, 224);
+			drawBox(matrices, vc, light, -0.514F, -0.014F, 0.0F, 0.900F, 0.028F, 0.028F, 224, 186, 128);
+			drawBox(matrices, vc, light, -1.214F, -0.018F, 0.0F, 0.500F, 0.036F, 0.036F, 70, 34, 20);
 			matrices.pop();
 
 			if (v.usingRestCue) {
-				// Golden brass cross-head mechanical bridge resting on the felt
 				float restX = -0.38F;
-				drawBox(matrices, vc, light, restX, -BALL_R + 0.002F, 0.0F, 0.036F, 0.075F, 0.14F, 204, 166, 72);
+				drawBox(matrices, vc, light, restX, -BALL_R + 0.002F, tipZOff * 0.5F, 0.036F, 0.075F, 0.14F, 204, 166, 72);
 				drawBox(matrices, vc, light, restX - 0.45F, 0.032F, 0.08F, 0.90F, 0.022F, 0.022F, 148, 92, 48);
 			}
 			matrices.pop();
@@ -534,25 +678,5 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 				x1 + px, y, z1 + pz,
 				x1 - px, y, z1 - pz,
 				0.0F, 1.0F, 0.0F, r, g, b);
-	}
-
-	private static void emitSurfaceQuad(VertexConsumer vc,
-										MatrixStack.Entry entry,
-										Matrix4f mat,
-										int light,
-										float x0, float y0, float z0,
-										float x1, float y1, float z1,
-										float x2, float y2, float z2,
-										float x3, float y3, float z3,
-										float nx, float ny, float nz,
-										int r, int g, int b) {
-		vc.vertex(mat, x0, y0, z0).color(r, g, b, 255).texture(0.1F, 0.9F)
-				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-		vc.vertex(mat, x1, y1, z1).color(r, g, b, 255).texture(0.9F, 0.9F)
-				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-		vc.vertex(mat, x2, y2, z2).color(r, g, b, 255).texture(0.9F, 0.1F)
-				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-		vc.vertex(mat, x3, y3, z3).color(r, g, b, 255).texture(0.1F, 0.1F)
-				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
 	}
 }

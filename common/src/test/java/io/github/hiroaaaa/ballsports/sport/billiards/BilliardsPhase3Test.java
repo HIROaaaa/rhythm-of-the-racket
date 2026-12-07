@@ -1,16 +1,20 @@
 package io.github.hiroaaaa.ballsports.sport.billiards;
 
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.AimState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -18,35 +22,52 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Unit tests for Billiards Phase 3 stance controls, rest-cue modifiers,
- * stroke animation curve, aim guide geometry, and default-off aim guide config.
+ * Unit tests for Billiards stance transitions, separated A/D yaw vs mouse tip-offset English,
+ * scroll power bounds, rest-cue modifiers, stroke curve, aim guide geometry, and maid arbitration.
  */
 public class BilliardsPhase3Test {
 
 	private static final TableDimensions DIMS = TableDimensions.STANDARD_CHINESE_EIGHT_BALL;
 
 	@Test
-	void mouseFineAimRespectsSensitivityRestScaleAndWrapping() {
-		double yaw0 = 0.0;
-		double standardDelta = BilliardsStanceLogic.applyMouseFineYaw(yaw0, 20.0, false);
-		double restDelta = BilliardsStanceLogic.applyMouseFineYaw(yaw0, 20.0, true);
+	void smoothStanceProgressAndCurveTransitionOverTime() {
+		double p = 0.0;
+		p = BilliardsStanceLogic.stepStanceProgress(p, true, 0.15);
+		assertEquals(0.50, p, 1.0e-6, "Half of 0.30s transition should reach 0.50 progress");
+		assertEquals(0.50, BilliardsStanceLogic.smoothStanceCurve(p), 1.0e-6);
 
-		assertEquals(20.0 * BilliardsStanceLogic.FINE_MOUSE_SENSITIVITY, standardDelta, 1.0e-9);
-		assertEquals(standardDelta * 0.90, restDelta, 1.0e-9,
-				"Mechanical rest cue should slightly damp fine aim sensitivity");
+		p = BilliardsStanceLogic.stepStanceProgress(p, true, 0.25);
+		assertEquals(1.0, p, 1.0e-6);
 
-		double wrapped = BilliardsStanceLogic.applyMouseFineYaw(Math.PI - 0.005, 50.0, false);
-		assertTrue(wrapped > -Math.PI && wrapped <= Math.PI, "Wrapped yaw must stay inside (-PI, PI]");
+		p = BilliardsStanceLogic.stepStanceProgress(p, false, 0.15);
+		assertEquals(0.50, p, 1.0e-6);
+
+		p = BilliardsStanceLogic.stepStanceProgress(p, false, 0.20);
+		assertEquals(0.0, p, 1.0e-6);
 	}
 
 	@Test
-	void coarseAdOrbitRotatesLeftAndRightPredictably() {
-		double leftYaw = BilliardsStanceLogic.applyCoarseOrbitYaw(0.0, -1, 1.0);
-		double rightYaw = BilliardsStanceLogic.applyCoarseOrbitYaw(0.0, 1, 1.0);
+	void mouseTipOffsetAdjustsEnglishAndClampsInsideMiscueCircle() {
+		double[] followRight = BilliardsStanceLogic.applyMouseTipOffset(0.0, 0.0, 50.0, -50.0);
+		assertTrue(followRight[0] > 0.0, "Mouse right should produce positive right English tipX");
+		assertTrue(followRight[1] > 0.0, "Mouse up (-dy) should produce positive follow tipY");
+
+		double[] extreme = BilliardsStanceLogic.applyMouseTipOffset(0.5, 0.5, 900.0, -900.0);
+		double radius = Math.hypot(extreme[0], extreme[1]);
+		assertEquals(BilliardsStanceLogic.MAX_TIP_OFFSET, radius, 1.0e-6,
+				"Extreme mouse movement must remain clamped inside 0.85 miscue circle");
+	}
+
+	@Test
+	void adOrbitYawSupportsCoarseAndShiftFineModes() {
+		double leftYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, -1, false, 1.0);
+		double rightYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, 1, false, 1.0);
+		double fineYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, 1, true, 1.0);
 
 		assertEquals(-BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK, leftYaw, 1.0e-9);
 		assertEquals(BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK, rightYaw, 1.0e-9);
-		assertEquals(0.25, BilliardsStanceLogic.applyCoarseOrbitYaw(0.25, 0, 1.0), 1.0e-9);
+		assertEquals(BilliardsStanceLogic.FINE_AD_RAD_PER_TICK, fineYaw, 1.0e-9);
+		assertTrue(fineYaw < rightYaw, "Shift fine orbit mode must rotate slower than coarse A/D");
 	}
 
 	@Test
@@ -116,5 +137,38 @@ public class BilliardsPhase3Test {
 				"Client settings aim guide getter must default to false");
 		assertFalse(AimState.initialDefault().isAimGuideEnabled(),
 				"Initial AimState aimGuideEnabled must default to false");
+	}
+
+	@Test
+	void maidStateArbitrationAndStallSafeApproachWorkAcrossModes() {
+		UUID human = UUID.randomUUID();
+		UUID maidA = UUID.randomUUID();
+		UUID maidB = UUID.randomUUID();
+
+		// Solo maid near empty table can break when no human holds a cue nearby
+		assertTrue(BilliardsMaidStateLogic.canMaidClaimTurn(
+				PlayerSeat.PLAYER_ONE, MatchPhase.BREAK_READY, false, maidA,
+				null, false, null, false, false));
+		// If a human holding a cue is standing nearby at turn 1, maid yields P1 turn
+		assertFalse(BilliardsMaidStateLogic.canMaidClaimTurn(
+				PlayerSeat.PLAYER_ONE, MatchPhase.BREAK_READY, false, maidA,
+				null, false, null, false, true));
+		// Once turn switches to P2 against human P1, maid acts immediately even if human stands close
+		assertTrue(BilliardsMaidStateLogic.canMaidClaimTurn(
+				PlayerSeat.PLAYER_TWO, MatchPhase.IN_PROGRESS, false, maidA,
+				human, false, null, false, true));
+		// Second maid in Maid-vs-Maid matches P2 when P1 belongs to maidA
+		assertFalse(BilliardsMaidStateLogic.canMaidClaimTurn(
+				PlayerSeat.PLAYER_TWO, MatchPhase.IN_PROGRESS, false, maidA,
+				maidA, true, null, false, false));
+		assertTrue(BilliardsMaidStateLogic.canMaidClaimTurn(
+				PlayerSeat.PLAYER_TWO, MatchPhase.IN_PROGRESS, false, maidB,
+				maidA, true, null, false, false));
+
+		// Approach completion and timeout fallback prevent infinite aiming freeze
+		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(0.75, 2.5, 5));
+		assertFalse(BilliardsMaidStateLogic.shouldFinishApproach(1.4, 3.0, 20));
+		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(1.4, 3.2, 55));
+		assertTrue(BilliardsMaidStateLogic.shouldMaidUseRestCue(false, 1.0, true));
 	}
 }
