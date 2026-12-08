@@ -806,7 +806,13 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private void setRuleConfig(C2SMahjongActionPacket packet) {
+        boolean wagerActive = wageringSession.isMatchActive();
+        if (game.getPhase() == GamePhase.INIT && wagerActive) {
+            abortWageringMatch();
+            wagerActive = false;
+        }
         boolean idleOrBetween = (game.getPhase() == GamePhase.INIT || game.isRoundOver());
+        boolean allowMatchRuleChange = idleOrBetween && !wagerActive;
         AIDifficulty nextDiff = this.aiDifficulty;
         try {
             if (packet.getAiDifficulty() != null && !packet.getAiDifficulty().isEmpty()) {
@@ -814,26 +820,26 @@ public class MahjongTableBlockEntity extends BlockEntity {
             }
         } catch (IllegalArgumentException ignored) {
         }
-        boolean nextWagering = wageringSession.isMatchActive()
+        boolean nextWagering = wagerActive
             ? ruleSettings.isWageringEnabled()
             : packet.isWageringEnabled();
         MahjongRuleSettings nextSettings = new MahjongRuleSettings(
             MahjongRuleSettings.DealerRule.fromOrdinal(packet.getDealerRuleOrdinal()),
             packet.isAllowTenpaiChange(),
-            idleOrBetween ? packet.getHkMinFan() : ruleSettings.getHkMinFan(),
-            idleOrBetween ? packet.isSichuanExchangeTiles() : ruleSettings.isSichuanExchangeTiles(),
+            allowMatchRuleChange ? packet.getHkMinFan() : ruleSettings.getHkMinFan(),
+            allowMatchRuleChange ? packet.isSichuanExchangeTiles() : ruleSettings.isSichuanExchangeTiles(),
             nextDiff,
             packet.isMuteMaidVoice(),
             packet.isHideHandsFromSpectators(),
             packet.getAiActionSpeedPercent(),
             nextWagering,
-            idleOrBetween ? packet.getScoreMultiplierPercent() : ruleSettings.getScoreMultiplierPercent(),
-            idleOrBetween ? packet.isMcrEightFanMinimum() : ruleSettings.isMcrEightFanMinimum()
+            allowMatchRuleChange ? packet.getScoreMultiplierPercent() : ruleSettings.getScoreMultiplierPercent(),
+            allowMatchRuleChange ? packet.isMcrEightFanMinimum() : ruleSettings.isMcrEightFanMinimum()
         );
         this.ruleSettings = nextSettings;
         this.aiDifficulty = nextSettings.getAiDifficulty();
         this.hkMinFan = nextSettings.getHkMinFan();
-        if (idleOrBetween) {
+        if (allowMatchRuleChange) {
             String nextRuleId = packet.getRuleId();
             if ("sichuan".equals(nextRuleId) || "riichi".equals(nextRuleId)
                 || "guobiao".equals(nextRuleId) || "hk".equals(nextRuleId)) {
@@ -868,7 +874,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
             }
         }
         if (wageringSession.isMatchActive()) {
-            refundAllEscrowOnAdminReset();
+            abortWageringMatch();
         }
         if (game.getPhase() == GamePhase.INIT) {
             if (requester != null) {
@@ -1980,6 +1986,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 timedOut ? "message.ballsports.mahjong.wager_solo_timeout" : "message.ballsports.mahjong.wager_solo_fold",
                 actorName).formatted(Formatting.RED));
             playTableSound(SoundEvents.ENTITY_ITEM_BREAK, 0.80F, 0.85F);
+            for (int s = 0; s < 4; s++) {
+                wageringSeatUuids[s] = null;
+            }
             resetGameAfterWageringMatchEnded();
             markDirtyAndSync(false, null);
             return;
@@ -2007,6 +2016,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
             wageringSession.clearAllLoanEscrows();
             closeAllWageringScreens();
             deliverStandardAndRealPayout(winner, dist.getForfeitWinnerPayout(), allRemaining, winnerMatchLoans, loanState);
+            for (int s = 0; s < 4; s++) {
+                wageringSeatUuids[s] = null;
+            }
             String winName = getSeatDisplayName(winner);
             lastWageringBanner = "对手弃注 · " + winName + " 获胜通吃";
             broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_forfeit_win",
@@ -2046,11 +2058,17 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private void settleFinalMatch() {
+        if (!wageringSession.isReadyForNaturalSettlement()) {
+            abortWageringMatch();
+            return;
+        }
+        boolean[] wasActiveHuman = new boolean[4];
         @SuppressWarnings("unchecked")
         List<ItemStack>[] seatCopy = new List[4];
         @SuppressWarnings("unchecked")
         List<WageringItemEntry>[] seatLoanCopy = new List[4];
         for (int s = 0; s < 4; s++) {
+            wasActiveHuman[s] = (wageringSession.getSeatRole(s) == WageringSeatRole.HUMAN_ACTIVE);
             seatCopy[s] = new ArrayList<ItemStack>(realSeatEscrow[s]);
             realSeatEscrow[s].clear();
             seatLoanCopy[s] = wageringSession.drainSeatLoanEscrow(s);
@@ -2062,8 +2080,21 @@ public class MahjongTableBlockEntity extends BlockEntity {
         MahjongLoanState loanState = (this.world instanceof ServerWorld)
             ? MahjongLoanState.get(((ServerWorld) this.world).getServer())
             : null;
-        WageringMatchSettlement settlement = wageringSession.settleMatch(game.getScoresCopy());
+        WageringMatchSettlement settlement = wageringSession.settleMatchIfCompleted(game.getScoresCopy());
         WageringMatchSettlement.Outcome outcome = settlement.getOutcome();
+
+        if (outcome == WageringMatchSettlement.Outcome.ABORTED_REFUND) {
+            for (int s = 0; s < 4; s++) {
+                if (wasActiveHuman[s] && !seatCopy[s].isEmpty()) {
+                    deliverItemsToSeat(s, seatCopy[s]);
+                }
+                wageringSeatUuids[s] = null;
+            }
+            lastWageringBanner = "对局已强制结束 · 已原样退还真实下注";
+            broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_force_ended_refund").formatted(Formatting.YELLOW));
+            playTableSound(SoundEvents.BLOCK_WOOD_PLACE, 0.80F, 0.95F);
+            return;
+        }
 
         if (outcome == WageringMatchSettlement.Outcome.SOLO_WIN_DOUBLE
             || outcome == WageringMatchSettlement.Outcome.MULTIPLAYER_WIN_ALL) {
@@ -2133,12 +2164,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
             List<ItemStack>[] refundLists = new List[4];
             for (int s = 0; s < 4; s++) {
                 refundLists[s] = new ArrayList<ItemStack>();
-                if (wageringSeatUuids[s] != null) {
-                    if (settlement.getPayoutsBySeat().containsKey(Integer.valueOf(s))) {
-                        activeHumanCount++;
-                    }
+                if (wasActiveHuman[s]) {
+                    activeHumanCount++;
                     refundLists[s].addAll(seatCopy[s]);
-                } else {
+                } else if (wageringSeatUuids[s] == null) {
                     aiCount++;
                 }
             }
@@ -2149,8 +2178,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
                     StackBucket b = mergedShared.get(i);
                     int per = b.totalCount / n;
                     if (per > 0) {
-                        for (Integer hs : settlement.getPayoutsBySeat().keySet()) {
-                            appendSplitCount(refundLists[hs.intValue()], b.template, per);
+                        for (int s = 0; s < 4; s++) {
+                            if (wasActiveHuman[s]) {
+                                appendSplitCount(refundLists[s], b.template, per);
+                            }
                         }
                     }
                 }
@@ -2173,6 +2204,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
             lastWageringBanner = "大局完结 · AI 获胜，奖池物品已没收";
             broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_ai_win_confiscated").formatted(Formatting.RED));
             playTableSound(SoundEvents.ENTITY_ITEM_BREAK, 0.80F, 0.85F);
+        }
+        for (int s = 0; s < 4; s++) {
+            wageringSeatUuids[s] = null;
         }
     }
 
@@ -2202,25 +2236,30 @@ public class MahjongTableBlockEntity extends BlockEntity {
         rebuildGame();
     }
 
-    private void refundAllEscrowOnAdminReset() {
+    private void abortWageringMatch() {
         closeAllWageringScreens();
+        boolean[] activeHuman = new boolean[4];
+        @SuppressWarnings("unchecked")
+        List<ItemStack>[] realCopy = new List[4];
         for (int s = 0; s < 4; s++) {
-            List<ItemStack> copy = new ArrayList<ItemStack>(realSeatEscrow[s]);
+            activeHuman[s] = (wageringSession.getSeatRole(s) == WageringSeatRole.HUMAN_ACTIVE);
+            realCopy[s] = new ArrayList<ItemStack>(realSeatEscrow[s]);
             realSeatEscrow[s].clear();
-            if (!copy.isEmpty()) {
-                deliverItemsToSeat(s, copy);
-            }
         }
-        List<ItemStack> sharedCopy = new ArrayList<ItemStack>(realSharedPot);
         realSharedPot.clear();
-        if (this.world != null && !this.world.isClient) {
-            for (int i = 0; i < sharedCopy.size(); i++) {
-                Block.dropStack(this.world, this.pos.up(), sharedCopy.get(i));
-            }
-        }
         benchmarkDisplayStack = ItemStack.EMPTY;
-        wageringSession.reset();
-        lastWageringBanner = "";
+        wageringSession.abortMatch();
+
+        for (int s = 0; s < 4; s++) {
+            if (activeHuman[s] && !realCopy[s].isEmpty()) {
+                deliverItemsToSeat(s, realCopy[s]);
+            }
+            wageringSeatUuids[s] = null;
+        }
+        lastWageringBanner = "对局已强制结束 · 已原样退还真实下注";
+        broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_force_ended_refund").formatted(Formatting.YELLOW));
+        playTableSound(SoundEvents.BLOCK_WOOD_PLACE, 0.80F, 0.95F);
+        markDirtyAndSync(false, null);
     }
 
     public void dropWageringPotOnBreak() {
@@ -2229,7 +2268,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         closeAllWageringScreens();
         List<ItemStack> toDrop = drainAllRealEscrows();
-        wageringSession.reset();
+        wageringSession.abortMatch();
+        for (int s = 0; s < 4; s++) {
+            wageringSeatUuids[s] = null;
+        }
         lastWageringBanner = "";
         for (int i = 0; i < toDrop.size(); i++) {
             ItemStack st = toDrop.get(i);

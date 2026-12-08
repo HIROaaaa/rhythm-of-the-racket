@@ -872,6 +872,7 @@
 	"message.ballsports.mahjong.wager_wait_window": "请先完成本局下注/跟注确认（右键牌桌中央可重开界面）！",
 	"message.ballsports.mahjong.wager_folded_spectating": "你已弃注退出本大局，当前席位转为观战模式。",
 	"message.ballsports.mahjong.wager_no_force_end": "下注对局进行中，仅管理员可执行强制结束！",
+	"message.ballsports.mahjong.wager_force_ended_refund": "§e[麻将下注] §f对局已强制结束，已按 1x 原样退还未弃权玩家的真实下注物品，本局未结贷款已核销，不发放双倍或通吃奖励。",
 	"message.ballsports.mahjong.wager_confirmed_chat": "§a[麻将下注] §f%s 已完成下注托管。",
 	"message.ballsports.mahjong.wager_solo_fold": "§c[麻将下注] §f%s 选择弃注，本大局立即结束并没收已押注物品。",
 	"message.ballsports.mahjong.wager_solo_timeout": "§c[麻将下注] §f%s 超时未下注，自动判负并没收已押注物品。",

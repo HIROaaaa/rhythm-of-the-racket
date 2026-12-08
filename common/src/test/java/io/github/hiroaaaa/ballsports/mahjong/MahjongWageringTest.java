@@ -463,4 +463,129 @@ class MahjongWageringTest {
         assertEquals(WageringLoanLedger.MAX_SAFE_COUNT, doubled);
         assertTrue(doubled > 0);
     }
+
+    @Test
+    void testSoloForceEndAbortRefundsOneXNeverDouble() {
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, false, false, false}, 4);
+        session.openWageringWindowForDealtHand();
+        assertTrue(session.submitBet(0, Collections.singletonList(
+            new WageringItemEntry("minecraft:diamond", 10)
+        )).isAccepted());
+        assertFalse(session.isReadyForNaturalSettlement());
+
+        // 中途哪怕误调 settleMatchIfCompleted 且玩家分最高，也绝不发放 2x，必须走 1x 中止退还
+        WageringMatchSettlement guardAbort = session.settleMatchIfCompleted(new int[]{40000, 20000, 20000, 20000});
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, guardAbort.getOutcome());
+        assertFalse(session.isMatchActive());
+        assertTrue(session.isAborted());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10)),
+            guardAbort.getPayoutsBySeat().get(Integer.valueOf(0)));
+
+        // 直接调用 abortMatch() 同样只退 1x 真实物品，且中止后不可再二次 settleMatch
+        MahjongWageringSession abortDirect = new MahjongWageringSession();
+        abortDirect.beginMatch(new boolean[]{true, false, false, false}, 4);
+        abortDirect.openWageringWindowForDealtHand();
+        assertTrue(abortDirect.submitBet(0, Arrays.asList(
+            new WageringItemEntry("minecraft:emerald", 5),
+            new WageringItemEntry("minecraft:gold_ingot", 12)
+        )).isAccepted());
+        WageringMatchSettlement abortRes = abortDirect.abortMatch();
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, abortRes.getOutcome());
+        assertEquals(Arrays.asList(
+            new WageringItemEntry("minecraft:emerald", 5),
+            new WageringItemEntry("minecraft:gold_ingot", 12)
+        ), abortRes.getPayoutsBySeat().get(Integer.valueOf(0)));
+        assertTrue(abortDirect.getPotSummary().isEmpty());
+        WageringMatchSettlement postAbort = abortDirect.settleMatch(new int[]{50000, 10000, 10000, 10000});
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, postAbort.getOutcome());
+        assertTrue(postAbort.getPayoutsBySeat().isEmpty());
+    }
+
+    @Test
+    void testSoloForceEndWithLoanRefundsRealOnlyAndVoidsMatchLoan() {
+        java.util.UUID p0 = new java.util.UUID(0L, 501L);
+        WageringLoanLedger ledger = new WageringLoanLedger();
+        // 历史欠款应保留，不被本局强制结束清除或扩大
+        ledger.addDebt(p0, "minecraft:diamond", 2);
+
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, false, false, false}, 4);
+        session.openWageringWindowForDealtHand();
+        assertTrue(session.submitBetWithLoan(0,
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 3)),
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10))
+        ).isAccepted());
+
+        WageringMatchSettlement abortRes = session.abortMatch();
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, abortRes.getOutcome());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 3)),
+            abortRes.getPayoutsBySeat().get(Integer.valueOf(0)));
+        assertTrue(session.getSeatRealEscrow(0).isEmpty());
+        assertTrue(session.getSeatLoanEscrow(0).isEmpty());
+        assertTrue(session.getPotSummary().isEmpty());
+        assertEquals(2, ledger.getDebt(p0, "minecraft:diamond"));
+
+        // 多人局：已弃注席位后续强制结束时绝不重复退还
+        MahjongWageringSession mp = new MahjongWageringSession();
+        mp.beginMatch(new boolean[]{true, true, true, false}, 4);
+        mp.openWageringWindowForDealtHand();
+        assertTrue(mp.submitBet(0, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4))).isAccepted());
+        assertTrue(mp.submitBet(1, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4))).isAccepted());
+        assertTrue(mp.submitBet(2, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4))).isAccepted());
+        mp.foldSeat(2);
+        WageringMatchSettlement mpAbort = mp.abortMatch();
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, mpAbort.getOutcome());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4)),
+            mpAbort.getPayoutsBySeat().get(Integer.valueOf(0)));
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4)),
+            mpAbort.getPayoutsBySeat().get(Integer.valueOf(1)));
+        assertFalse(mpAbort.getPayoutsBySeat().containsKey(Integer.valueOf(2)));
+    }
+
+    @Test
+    void testSoloNormalFinishTieWithAiRefundsOneXRealOnlyNeverDouble() {
+        // 全员 1000 分（1P+3AI 四人均并列最高分）：正常完赛亦严禁发 2x，只按 1x 退还真实投入并核销本局贷款
+        MahjongWageringSession allTie = new MahjongWageringSession();
+        allTie.beginMatch(new boolean[]{true, false, false, false}, 1);
+        allTie.openWageringWindowForDealtHand();
+        assertTrue(allTie.submitBetWithLoan(0,
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6)),
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 14))
+        ).isAccepted());
+        assertTrue(allTie.onHandAgari());
+        assertTrue(allTie.isReadyForNaturalSettlement());
+
+        WageringMatchSettlement tieRes = allTie.settleMatchIfCompleted(new int[]{1000, 1000, 1000, 1000});
+        assertEquals(WageringMatchSettlement.Outcome.TIE_REFUND, tieRes.getOutcome());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6)),
+            tieRes.getPayoutsBySeat().get(Integer.valueOf(0)));
+        assertTrue(allTie.getSeatLoanEscrow(0).isEmpty());
+        assertTrue(allTie.getPotSummary().isEmpty());
+
+        // 1P 与 1 名 AI 并列第一（[1500, 1500, 500, 500]）：同样禁止发 2x，只退 1x 真实物品
+        MahjongWageringSession duoTie = new MahjongWageringSession();
+        duoTie.beginMatch(new boolean[]{true, false, false, false}, 1);
+        duoTie.openWageringWindowForDealtHand();
+        assertTrue(duoTie.submitBet(0, Collections.singletonList(
+            new WageringItemEntry("minecraft:emerald", 9)
+        )).isAccepted());
+        assertTrue(duoTie.onHandAgari());
+        WageringMatchSettlement duoRes = duoTie.settleMatchIfCompleted(new int[]{1500, 1500, 500, 500});
+        assertEquals(WageringMatchSettlement.Outcome.TIE_REFUND, duoRes.getOutcome());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:emerald", 9)),
+            duoRes.getPayoutsBySeat().get(Integer.valueOf(0)));
+
+        // 两名 AI 并列最高分压过人类（[800, 1200, 1200, 800]）：应判人类失败没收，绝不可错判为 TIE_REFUND
+        MahjongWageringSession aiTieLoss = new MahjongWageringSession();
+        aiTieLoss.beginMatch(new boolean[]{true, false, false, false}, 1);
+        aiTieLoss.openWageringWindowForDealtHand();
+        assertTrue(aiTieLoss.submitBet(0, Collections.singletonList(
+            new WageringItemEntry("minecraft:diamond", 8)
+        )).isAccepted());
+        assertTrue(aiTieLoss.onHandAgari());
+        WageringMatchSettlement aiTieRes = aiTieLoss.settleMatchIfCompleted(new int[]{800, 1200, 1200, 800});
+        assertEquals(WageringMatchSettlement.Outcome.SOLO_LOSS_CONFISCATED, aiTieRes.getOutcome());
+        assertTrue(aiTieRes.getPayoutsBySeat().isEmpty());
+    }
 }
