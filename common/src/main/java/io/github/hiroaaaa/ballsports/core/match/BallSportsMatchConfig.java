@@ -40,6 +40,8 @@ public final class BallSportsMatchConfig {
 	public static final String RULE_MAHJONG_MUTE_MAID_VOICE = "mahjong_mute_maid_voice";
 	public static final String RULE_MAHJONG_HIDE_SPECTATOR_HANDS = "mahjong_hide_spectator_hands";
 	public static final String RULE_MAHJONG_WAGERING_ENABLED = "mahjong_wagering_enabled";
+	public static final String RULE_MAHJONG_SCORE_MULTIPLIER_PERCENT = "mahjong_score_multiplier_percent";
+	public static final String RULE_MAHJONG_MCR_EIGHT_FAN_MIN = "mahjong_mcr_eight_fan_min";
 
 	private static final int CURRENT_CONFIG_VERSION = 4;
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -53,6 +55,10 @@ public final class BallSportsMatchConfig {
 	private static boolean mahjongDefaultMuteMaidVoice = true;
 	private static boolean mahjongDefaultHideSpectatorHands = false;
 	private static boolean mahjongWageringEnabled = false;
+	private static int mahjongScoreMultiplierPercent =
+			io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_SCORE_MULTIPLIER_PERCENT;
+	private static boolean mahjongMcrEightFanMin =
+			io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_MCR_EIGHT_FAN_MIN;
 	private static boolean loaded = false;
 
 	static {
@@ -72,6 +78,8 @@ public final class BallSportsMatchConfig {
 		mahjongDefaultMuteMaidVoice = true;
 		mahjongDefaultHideSpectatorHands = false;
 		mahjongWageringEnabled = false;
+		mahjongScoreMultiplierPercent = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_SCORE_MULTIPLIER_PERCENT;
+		mahjongMcrEightFanMin = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_MCR_EIGHT_FAN_MIN;
 	}
 
 	private static MatchRuleSettings profile(SportType sport) {
@@ -127,6 +135,11 @@ public final class BallSportsMatchConfig {
 						mahjongDefaultMuteMaidVoice = readBoolOr(mj, "muteMaidVoice", true);
 						mahjongDefaultHideSpectatorHands = readBoolOr(mj, "hideHandsFromSpectators", false);
 						mahjongWageringEnabled = readBoolOr(mj, "wageringEnabled", false);
+						mahjongScoreMultiplierPercent = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings
+								.normalizeScoreMultiplierPercent(readIntOr(mj, "scoreMultiplierPercent",
+										io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_SCORE_MULTIPLIER_PERCENT));
+						mahjongMcrEightFanMin = readBoolOr(mj, "mcrEightFanMin",
+								io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_MCR_EIGHT_FAN_MIN);
 					}
 				}
 			} catch (Exception e) {
@@ -241,6 +254,8 @@ public final class BallSportsMatchConfig {
 		mjObj.addProperty("muteMaidVoice", mahjongDefaultMuteMaidVoice);
 		mjObj.addProperty("hideHandsFromSpectators", mahjongDefaultHideSpectatorHands);
 		mjObj.addProperty("wageringEnabled", mahjongWageringEnabled);
+		mjObj.addProperty("scoreMultiplierPercent", mahjongScoreMultiplierPercent);
+		mjObj.addProperty("mcrEightFanMin", mahjongMcrEightFanMin);
 		root.add("mahjong", mjObj);
 		try {
 			Files.createDirectories(CONFIG_PATH.getParent());
@@ -360,6 +375,8 @@ public final class BallSportsMatchConfig {
 		buf.writeBoolean(mahjongDefaultMuteMaidVoice);
 		buf.writeBoolean(mahjongDefaultHideSpectatorHands);
 		buf.writeBoolean(mahjongWageringEnabled);
+		buf.writeVarInt(mahjongScoreMultiplierPercent);
+		buf.writeBoolean(mahjongMcrEightFanMin);
 	}
 
 	public static synchronized void readAllFromBuf(PacketByteBuf buf) {
@@ -385,6 +402,13 @@ public final class BallSportsMatchConfig {
 		}
 		if (buf.isReadable()) {
 			mahjongWageringEnabled = buf.readBoolean();
+		}
+		if (buf.isReadable()) {
+			mahjongScoreMultiplierPercent = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings
+					.normalizeScoreMultiplierPercent(buf.readVarInt());
+		}
+		if (buf.isReadable()) {
+			mahjongMcrEightFanMin = buf.readBoolean();
 		}
 		loaded = true;
 	}
@@ -445,6 +469,29 @@ public final class BallSportsMatchConfig {
 		save();
 	}
 
+	public static synchronized int getMahjongScoreMultiplierPercent() {
+		ensureLoaded();
+		return mahjongScoreMultiplierPercent;
+	}
+
+	public static synchronized void setMahjongScoreMultiplierPercent(int percent) {
+		ensureLoaded();
+		mahjongScoreMultiplierPercent = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings
+				.normalizeScoreMultiplierPercent(percent);
+		save();
+	}
+
+	public static synchronized boolean isMahjongMcrEightFanMin() {
+		ensureLoaded();
+		return mahjongMcrEightFanMin;
+	}
+
+	public static synchronized void setMahjongMcrEightFanMin(boolean enabled) {
+		ensureLoaded();
+		mahjongMcrEightFanMin = enabled;
+		save();
+	}
+
 	/**
 	 * 统一处理全局扩展配置（比赛中禁开女仆 GUI + 麻将全局默认项）。返回 true 表示已识别并处理。
 	 */
@@ -484,6 +531,24 @@ public final class BallSportsMatchConfig {
 		if (RULE_MAHJONG_WAGERING_ENABLED.equals(ruleId)) {
 			ensureLoaded();
 			mahjongWageringEnabled = isStep ? !mahjongWageringEnabled : (valueOrDir != 0);
+			save();
+			return true;
+		}
+		if (RULE_MAHJONG_SCORE_MULTIPLIER_PERCENT.equals(ruleId)) {
+			ensureLoaded();
+			if (isStep) {
+				mahjongScoreMultiplierPercent = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings
+						.stepScoreMultiplierPercent(mahjongScoreMultiplierPercent, valueOrDir, false);
+			} else {
+				mahjongScoreMultiplierPercent = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings
+						.normalizeScoreMultiplierPercent(valueOrDir);
+			}
+			save();
+			return true;
+		}
+		if (RULE_MAHJONG_MCR_EIGHT_FAN_MIN.equals(ruleId)) {
+			ensureLoaded();
+			mahjongMcrEightFanMin = isStep ? !mahjongMcrEightFanMin : (valueOrDir != 0);
 			save();
 			return true;
 		}

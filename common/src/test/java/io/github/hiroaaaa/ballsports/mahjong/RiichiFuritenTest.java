@@ -195,20 +195,20 @@ class RiichiFuritenTest {
         assertFalse(scGame.applyAction(PlayerAction.discard(0, 18)).isAccepted()); // 手里有万时打饼必须被拒！
         assertTrue(scGame.applyAction(PlayerAction.discard(0, 0)).isAccepted());
 
-        // 国标 8 番起和校验：1 番平胡 + 花牌不足 8 番被拒
+        // 国标 8 番起和校验：双面 7 番听牌(14万) + 8 花牌仍不足 8 番基本番，必须被拒
         McrRule mcr = new McrRule();
         MahjongGame mcrGame = new MahjongGame(mcr);
         mcrGame.startRound(55L);
         PlayerHand mh = mcrGame.getHand(0);
         mh.clear();
-        // 123万 234条 567饼 789饼 22万 (平和2 + 不求人4 + 无字1 = 7番 < 8番，即使带 8 张花牌仍不足 8 番起和！)
-        for (int t : new int[]{0, 1, 2, 10, 11, 12, 22, 23, 24, 24, 25, 26, 1}) {
+        // 23万 + 234条 + 678条 + 345饼 + 55万 + 摸 1万(0)：平和(2) + 不求人(4) + 无字(1) = 7 番 (< 8 番)
+        for (int t : new int[]{1, 2, 10, 11, 12, 14, 15, 16, 20, 21, 22, 4, 4}) {
             mh.addClosedTile(t);
         }
         for (int f = 34; f <= 41; f++) {
             mh.addFlower(f);
         }
-        mh.setDrawnTile(1);
-        assertFalse(mcr.evaluateWin(mcrGame, 0, 1, true, false, false, false).isValid());
+        mh.setDrawnTile(0);
+        assertFalse(mcr.evaluateWin(mcrGame, 0, 0, true, false, false, false).isValid());
     }
 }

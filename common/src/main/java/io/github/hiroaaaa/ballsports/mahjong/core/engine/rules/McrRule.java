@@ -11,19 +11,24 @@ import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerHand;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.TileSuit;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
  * 国标麻将 (MCR) 规则引擎：
  * - 144 张牌池（含 8 张花牌，摸花自动补花且每花计 1 番，不计入 8 番起和门槛）；
- * - 严格 8 番起和校验；
- * - 覆盖核心经典番型（大四喜、大三元、清一色、混一色、七对、七星不靠、全不靠、碰碰和、平和、清龙、花龙等）并应用基本不重复原则。
+ * - 支持可配置 8 番起和开关（默认开启，关闭时 0~7 番亦可和牌）；
+ * - 覆盖常见 1~88 番役种与边张/嵌张/单钓将并应用不重复原则，提供前后端一致的听牌资格分类。
  */
 public final class McrRule implements MahjongRule {
 
     public static final int MIN_FAN = 8;
     public static final int BASE_POINTS = 8;
     public static final int SCORE_MULTIPLIER = 5;
+
+    public static final int WAIT_INVALID = 0;
+    public static final int WAIT_TSUMO_ONLY = 1;
+    public static final int WAIT_RON_AND_TSUMO = 2;
 
     @Override
     public String getRuleId() {
@@ -146,16 +151,97 @@ public final class McrRule implements MahjongRule {
         if (closed == null) {
             return WinEvaluation.invalid();
         }
+        boolean requireEightFan = (game == null || game.getRuleSettings() == null
+            || game.getRuleSettings().isMcrEightFanMinimum());
+        return evaluateHandStatic(
+            closed,
+            hand.getMelds(),
+            hand.getFlowerCount(),
+            game.getSeatWind(seat),
+            game.getPrevalentWind(),
+            requireEightFan,
+            winningTile,
+            tsumo,
+            isRinshan,
+            isRobbingKong,
+            isLastTile
+        );
+    }
 
+    /**
+     * 分类 13 张听牌状态下单张待牌的国标胡牌资格（前后端共用）：
+     * - WAIT_RON_AND_TSUMO：点炮（及自摸）均满足番数门槛；
+     * - WAIT_TSUMO_ONLY：仅自摸满足 8 番门槛，他人点炮不足 8 番（仅在开启 8 番起和时可能出现）；
+     * - WAIT_INVALID：自摸与点炮均不足 8 番门槛或牌型非法。
+     */
+    public static int classifyWaitEligibility(int[] closed13,
+                                              List<Meld> melds,
+                                              int flowerCount,
+                                              int seatWind,
+                                              int prevalentWind,
+                                              boolean requireEightFan,
+                                              int waitTile) {
+        if (closed13 == null || closed13.length < MahjongTile.BASIC_TILE_KIND_COUNT
+            || !MahjongTile.isValidBasicId(waitTile) || closed13[waitTile] >= 4) {
+            return WAIT_INVALID;
+        }
+        int[] closed14 = Arrays.copyOf(closed13, MahjongTile.BASIC_TILE_KIND_COUNT);
+        closed14[waitTile]++;
+
+        WinEvaluation ronEval = evaluateHandStatic(
+            closed14, melds, flowerCount, seatWind, prevalentWind, requireEightFan,
+            waitTile, false, false, false, false);
+        if (ronEval.isValid()) {
+            return WAIT_RON_AND_TSUMO;
+        }
+        if (!requireEightFan) {
+            return WAIT_INVALID;
+        }
+        WinEvaluation tsumoEval = evaluateHandStatic(
+            closed14, melds, flowerCount, seatWind, prevalentWind, true,
+            waitTile, true, false, false, false);
+        return tsumoEval.isValid() ? WAIT_TSUMO_ONLY : WAIT_INVALID;
+    }
+
+    public static WinEvaluation evaluateHandStatic(int[] closed,
+                                                   List<Meld> melds,
+                                                   int flowerCount,
+                                                   int seatWind,
+                                                   int prevalentWind,
+                                                   boolean requireEightFan,
+                                                   int winningTile,
+                                                   boolean tsumo,
+                                                   boolean isRinshan,
+                                                   boolean isRobbingKong,
+                                                   boolean isLastTile) {
+        if (!MahjongTile.isValidBasicId(winningTile) || closed == null
+            || closed.length < MahjongTile.BASIC_TILE_KIND_COUNT || closed[winningTile] <= 0) {
+            return WinEvaluation.invalid();
+        }
+        List<Meld> safeMelds = melds == null ? java.util.Collections.<Meld>emptyList() : melds;
         List<AgariHelper.WinDecomposition> decomps = AgariHelper.findAllDecompositions(
-            closed, hand.getMeldCount(), true, false, true, true, true);
+            closed, safeMelds.size(), true, false, true, true, true);
         if (decomps.isEmpty()) {
             return WinEvaluation.invalid();
         }
 
+        int[] closed13 = Arrays.copyOf(closed, MahjongTile.BASIC_TILE_KIND_COUNT);
+        closed13[winningTile]--;
+        boolean isSingleWait = UkeireHelper.findTenpaiWaits(
+            closed13, safeMelds.size(), true, false, true, true, true, true).size() == 1;
+        boolean menzen = true;
+        for (Meld m : safeMelds) {
+            if (m.getType() != MeldType.AN_GANG) {
+                menzen = false;
+                break;
+            }
+        }
+
         WinEvaluation best = WinEvaluation.invalid();
         for (AgariHelper.WinDecomposition dec : decomps) {
-            WinEvaluation ev = scoreDecomposition(game, seat, hand, closed, dec, winningTile, tsumo, isRobbingKong, isRinshan, isLastTile);
+            WinEvaluation ev = scoreDecompositionStatic(
+                safeMelds, menzen, flowerCount, seatWind, prevalentWind, requireEightFan,
+                isSingleWait, closed, dec, winningTile, tsumo, isRobbingKong, isRinshan, isLastTile);
             if (ev.isValid() && (!best.isValid() || ev.getFan() > best.getFan())) {
                 best = ev;
             }
@@ -163,20 +249,22 @@ public final class McrRule implements MahjongRule {
         return best;
     }
 
-    private WinEvaluation scoreDecomposition(MahjongGame game,
-                                             int seat,
-                                             PlayerHand hand,
-                                             int[] closed,
-                                             AgariHelper.WinDecomposition dec,
-                                             int winningTile,
-                                             boolean tsumo,
-                                             boolean isRobbingKong,
-                                             boolean isRinshan,
-                                             boolean isLastTile) {
+    private static WinEvaluation scoreDecompositionStatic(List<Meld> melds,
+                                                          boolean menzen,
+                                                          int flowerCount,
+                                                          int seatWindTile,
+                                                          int prevalentWindTile,
+                                                          boolean requireEightFan,
+                                                          boolean isSingleWait,
+                                                          int[] closed,
+                                                          AgariHelper.WinDecomposition dec,
+                                                          int winningTile,
+                                                          boolean tsumo,
+                                                          boolean isRobbingKong,
+                                                          boolean isRinshan,
+                                                          boolean isLastTile) {
         List<String> yaku = new ArrayList<String>();
         int baseFan = 0;
-        List<Meld> melds = hand.getMelds();
-        boolean menzen = hand.isMenzen();
 
         if (dec.getShape() == AgariHelper.WinShape.THIRTEEN_ORPHANS) {
             baseFan += 88;
@@ -216,6 +304,12 @@ public final class McrRule implements MahjongRule {
                 baseFan += 2;
                 yaku.add("断幺(2)");
             }
+            for (int t = 0; t < MahjongTile.BASIC_TILE_KIND_COUNT; t++) {
+                if (closed[t] == 4) {
+                    baseFan += 2;
+                    yaku.add("四归一(2)");
+                }
+            }
             if (tsumo) {
                 baseFan += 1;
                 yaku.add("自摸(1)");
@@ -223,9 +317,6 @@ public final class McrRule implements MahjongRule {
         } else if (dec.getShape() == AgariHelper.WinShape.COMBINATION_DRAGON) {
             baseFan += 12;
             yaku.add("组合龙(12)");
-            if (RuleEvalUtil.isTanyao(closed, melds) && false) {
-                // 组合龙含 1/9 不可能断幺
-            }
             if (menzen) {
                 if (tsumo) {
                     baseFan += 4;
@@ -277,14 +368,14 @@ public final class McrRule implements MahjongRule {
                 yaku.add("箭刻(2)");
             }
 
+            int seatWindIdx = (seatWindTile - 27) & 3;
+            int prevWindIdx = (prevalentWindTile - 27) & 3;
             if (!bigFourWinds) {
-                int seatWind = game.getSeatWind(seat) - 27;
-                int prevWind = game.getPrevalentWind() - 27;
-                if (windTrips[prevWind] > 0) {
+                if (windTrips[prevWindIdx] > 0) {
                     baseFan += 2;
                     yaku.add("圈风刻(2)");
                 }
-                if (windTrips[seatWind] > 0) {
+                if (windTrips[seatWindIdx] > 0) {
                     baseFan += 2;
                     yaku.add("门风刻(2)");
                 }
@@ -313,16 +404,25 @@ public final class McrRule implements MahjongRule {
             } else if (suits == 1 && !allHonors) {
                 baseFan += 6;
                 yaku.add("混一色(6)");
-            } else if (suits == 0 && !allHonors) {
-                // impossible
             } else if (suits == 2) {
                 baseFan += 1;
                 yaku.add("缺一门(1)");
             }
 
+            if (suits == 3 && hasAnyWind(closed, melds) && hasAnyDragon(closed, melds)) {
+                baseFan += 6;
+                yaku.add("五门齐(6)");
+            }
+
             if (!hasHonors[0] && suits > 1) {
                 baseFan += 1;
                 yaku.add("无字(1)");
+            }
+
+            boolean quanQiuRen = !tsumo && melds.size() == 4 && countMeldsOfType(melds, MeldType.AN_GANG) == 0;
+            if (quanQiuRen) {
+                baseFan += 6;
+                yaku.add("全求人(6)");
             }
 
             int concealedTrips = countConcealedTriplets(dec, melds, winningTile, tsumo);
@@ -343,17 +443,125 @@ public final class McrRule implements MahjongRule {
                 yaku.add("碰碰和(6)");
             }
 
-            if (hasPureStraight(dec, melds)) {
+            int[][] tripRankSuits = collectTripletRankSuits(dec, melds);
+            for (int r = 0; r < 9; r++) {
+                int distinctSuits = (tripRankSuits[r][0] > 0 ? 1 : 0)
+                    + (tripRankSuits[r][1] > 0 ? 1 : 0)
+                    + (tripRankSuits[r][2] > 0 ? 1 : 0);
+                if (distinctSuits == 3) {
+                    baseFan += 16;
+                    yaku.add("三同刻(16)");
+                } else if (distinctSuits == 2) {
+                    baseFan += 2;
+                    yaku.add("双同刻(2)");
+                }
+            }
+
+            int[][] seqCounts = collectSequenceCounts(dec, melds);
+            boolean pureStraight = hasPureStraight(seqCounts);
+            if (pureStraight) {
                 baseFan += 16;
                 yaku.add("清龙(16)");
-            } else if (hasMixedStraight(dec, melds)) {
+            } else if (hasMixedStraight(seqCounts)) {
                 baseFan += 8;
                 yaku.add("花龙(8)");
             }
 
-            if (hasMixedTripleChow(dec, melds)) {
-                baseFan += 8;
-                yaku.add("三色三同顺(8)");
+            boolean pureTripleSameSeq = false;
+            for (int s = 0; s < 3; s++) {
+                for (int r = 0; r < 7; r++) {
+                    if (seqCounts[s][r] >= 3) {
+                        pureTripleSameSeq = true;
+                        baseFan += 24;
+                        yaku.add("一色三同顺(24)");
+                    }
+                }
+            }
+
+            boolean[] rankMixedTriple = new boolean[7];
+            for (int r = 0; r < 7; r++) {
+                if (seqCounts[0][r] > 0 && seqCounts[1][r] > 0 && seqCounts[2][r] > 0) {
+                    rankMixedTriple[r] = true;
+                    baseFan += 8;
+                    yaku.add("三色三同顺(8)");
+                }
+            }
+
+            if (!pureTripleSameSeq) {
+                for (int s = 0; s < 3; s++) {
+                    for (int r = 0; r < 7; r++) {
+                        if (seqCounts[s][r] >= 2) {
+                            baseFan += 1;
+                            yaku.add("一般高(1)");
+                        }
+                    }
+                }
+            }
+
+            for (int r = 0; r < 7; r++) {
+                if (!rankMixedTriple[r]) {
+                    int suitsAtRank = (seqCounts[0][r] > 0 ? 1 : 0)
+                        + (seqCounts[1][r] > 0 ? 1 : 0)
+                        + (seqCounts[2][r] > 0 ? 1 : 0);
+                    if (suitsAtRank == 2) {
+                        baseFan += 1;
+                        yaku.add("喜相逢(1)");
+                    }
+                }
+            }
+
+            if (!pureStraight) {
+                for (int s = 0; s < 3; s++) {
+                    for (int r = 0; r <= 3; r++) {
+                        if (seqCounts[s][r] > 0 && seqCounts[s][r + 3] > 0) {
+                            baseFan += 1;
+                            yaku.add("连六(1)");
+                            break;
+                        }
+                    }
+                    if (seqCounts[s][0] > 0 && seqCounts[s][6] > 0) {
+                        baseFan += 1;
+                        yaku.add("老少副(1)");
+                    }
+                }
+            }
+
+            if (!allHonors && !allTerminals && !allTermOrHonor && isOutsideHand(dec, melds)) {
+                baseFan += 4;
+                yaku.add("全带幺(4)");
+            }
+
+            if (!allHonors && !allTerminals && !allTermOrHonor && !bigFourWinds && !smallFourWinds) {
+                int[] terminals = {0, 8, 9, 17, 18, 26};
+                for (int term : terminals) {
+                    if (countTriplet(dec, melds, term) > 0) {
+                        baseFan += 1;
+                        yaku.add("幺九刻(1)");
+                    }
+                }
+                for (int w = 0; w < 4; w++) {
+                    if (w != seatWindIdx && w != prevWindIdx && windTrips[w] > 0) {
+                        baseFan += 1;
+                        yaku.add("幺九刻(1)");
+                    }
+                }
+            }
+
+            int[] nonKongTotal = Arrays.copyOf(closed, MahjongTile.BASIC_TILE_KIND_COUNT);
+            for (Meld m : melds) {
+                if (m.getType() == MeldType.CHI || m.getType() == MeldType.PENG) {
+                    for (int t : m.getTiles()) {
+                        if (MahjongTile.isValidBasicId(t)) {
+                            nonKongTotal[t]++;
+                        }
+                    }
+                }
+            }
+            for (int t = 0; t < MahjongTile.BASIC_TILE_KIND_COUNT; t++) {
+                if (nonKongTotal[t] == 4) {
+                    baseFan += 2;
+                    yaku.add("四归一(2)");
+                }
             }
 
             if (isAllSequenceWithNumberedPair(dec, melds)) {
@@ -377,6 +585,37 @@ public final class McrRule implements MahjongRule {
             } else if (tsumo) {
                 baseFan += 1;
                 yaku.add("自摸(1)");
+            }
+
+            if (isSingleWait) {
+                if (!quanQiuRen && dec.getPairTile() == winningTile) {
+                    baseFan += 1;
+                    yaku.add("单钓将(1)");
+                } else {
+                    boolean addedWait = false;
+                    for (AgariHelper.ClosedGroup g : dec.getClosedGroups()) {
+                        if (!g.isSequence()) {
+                            continue;
+                        }
+                        int st = g.getStartTile();
+                        int sr = st % 9;
+                        if ((sr == 0 && winningTile == st + 2) || (sr == 6 && winningTile == st)) {
+                            baseFan += 1;
+                            yaku.add("边张(1)");
+                            addedWait = true;
+                            break;
+                        }
+                    }
+                    if (!addedWait) {
+                        for (AgariHelper.ClosedGroup g : dec.getClosedGroups()) {
+                            if (g.isSequence() && winningTile == g.getStartTile() + 1) {
+                                baseFan += 1;
+                                yaku.add("嵌张(1)");
+                                break;
+                            }
+                        }
+                    }
+                }
             }
 
             int anGangCount = countMeldsOfType(melds, MeldType.AN_GANG);
@@ -418,16 +657,18 @@ public final class McrRule implements MahjongRule {
             yaku.add(tsumo ? "妙手回春(8)" : "海底捞月(8)");
         }
 
-        // 严格 8 番起和门槛：花牌不计入 8 番门槛！
-        if (baseFan < MIN_FAN) {
+        // 开启 8 番起和时花牌不计入 8 番门槛；关闭 8 番起和时允许 0~7 番直接按 (8 + 番数) 计分和牌
+        if (requireEightFan && baseFan < MIN_FAN) {
             return WinEvaluation.invalid();
         }
-
-        int flowerFan = hand.getFlowerCount();
-        if (flowerFan > 0) {
-            yaku.add("花牌x" + flowerFan);
+        if (yaku.isEmpty()) {
+            yaku.add("无番(0)");
         }
-        int totalFan = baseFan + flowerFan;
+
+        if (flowerCount > 0) {
+            yaku.add("花牌x" + flowerCount);
+        }
+        int totalFan = baseFan + flowerCount;
         int winPoints = (tsumo ? 3 * (BASE_POINTS + totalFan) : (3 * BASE_POINTS + totalFan)) * SCORE_MULTIPLIER;
         return WinEvaluation.valid(totalFan, 0, winPoints, yaku);
     }
@@ -502,52 +743,119 @@ public final class McrRule implements MahjongRule {
         return true;
     }
 
-    private static boolean hasPureStraight(AgariHelper.WinDecomposition dec, List<Meld> melds) {
-        boolean[][] seq = collectSequences(dec, melds);
+    private static boolean hasPureStraight(int[][] seq) {
         for (int s = 0; s < 3; s++) {
-            if (seq[s][0] && seq[s][3] && seq[s][6]) {
+            if (seq[s][0] > 0 && seq[s][3] > 0 && seq[s][6] > 0) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean hasMixedStraight(AgariHelper.WinDecomposition dec, List<Meld> melds) {
-        boolean[][] seq = collectSequences(dec, melds);
+    private static boolean hasMixedStraight(int[][] seq) {
         int[][] perms = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
         for (int[] p : perms) {
-            if (seq[p[0]][0] && seq[p[1]][3] && seq[p[2]][6]) {
+            if (seq[p[0]][0] > 0 && seq[p[1]][3] > 0 && seq[p[2]][6] > 0) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean hasMixedTripleChow(AgariHelper.WinDecomposition dec, List<Meld> melds) {
-        boolean[][] seq = collectSequences(dec, melds);
-        for (int r = 0; r < 7; r++) {
-            if (seq[0][r] && seq[1][r] && seq[2][r]) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean[][] collectSequences(AgariHelper.WinDecomposition dec, List<Meld> melds) {
-        boolean[][] seq = new boolean[3][7];
+    private static int[][] collectSequenceCounts(AgariHelper.WinDecomposition dec, List<Meld> melds) {
+        int[][] seq = new int[3][7];
         for (Meld m : melds) {
             if (m.getType() == MeldType.CHI) {
                 int st = m.getFirstTile();
-                seq[st / 9][st % 9] = true;
+                seq[st / 9][st % 9]++;
             }
         }
         for (AgariHelper.ClosedGroup g : dec.getClosedGroups()) {
             if (g.isSequence()) {
                 int st = g.getStartTile();
-                seq[st / 9][st % 9] = true;
+                seq[st / 9][st % 9]++;
             }
         }
         return seq;
+    }
+
+    private static int[][] collectTripletRankSuits(AgariHelper.WinDecomposition dec, List<Meld> melds) {
+        int[][] trip = new int[9][3];
+        for (Meld m : melds) {
+            if (m.getType() != MeldType.CHI && m.getFirstTile() < 27) {
+                int t = m.getFirstTile();
+                trip[t % 9][t / 9]++;
+            }
+        }
+        for (AgariHelper.ClosedGroup g : dec.getClosedGroups()) {
+            if (!g.isSequence() && g.getStartTile() < 27) {
+                int t = g.getStartTile();
+                trip[t % 9][t / 9]++;
+            }
+        }
+        return trip;
+    }
+
+    private static boolean hasAnyWind(int[] closed, List<Meld> melds) {
+        for (int t = 27; t <= 30; t++) {
+            if (closed[t] > 0) {
+                return true;
+            }
+        }
+        for (Meld m : melds) {
+            for (int t : m.getTiles()) {
+                if (t >= 27 && t <= 30) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasAnyDragon(int[] closed, List<Meld> melds) {
+        for (int t = 31; t <= 33; t++) {
+            if (closed[t] > 0) {
+                return true;
+            }
+        }
+        for (Meld m : melds) {
+            for (int t : m.getTiles()) {
+                if (t >= 31 && t <= 33) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isOutsideHand(AgariHelper.WinDecomposition dec, List<Meld> melds) {
+        if (!MahjongTile.isTerminalOrHonor(dec.getPairTile())) {
+            return false;
+        }
+        for (Meld m : melds) {
+            boolean hasYaoJiu = false;
+            for (int t : m.getTiles()) {
+                if (MahjongTile.isTerminalOrHonor(t)) {
+                    hasYaoJiu = true;
+                    break;
+                }
+            }
+            if (!hasYaoJiu) {
+                return false;
+            }
+        }
+        for (AgariHelper.ClosedGroup g : dec.getClosedGroups()) {
+            int st = g.getStartTile();
+            if (g.isSequence()) {
+                int sr = st % 9;
+                if (sr != 0 && sr != 6) {
+                    return false;
+                }
+            } else if (!MahjongTile.isTerminalOrHonor(st)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static int countMeldsOfType(List<Meld> melds, MeldType type) {
@@ -572,7 +880,7 @@ public final class McrRule implements MahjongRule {
         int base = BASE_POINTS * SCORE_MULTIPLIER;
         int scaledFan = fan * SCORE_MULTIPLIER;
         if (tsumo) {
-            int per = base + scaledFan;
+            int per = game.scaleScore(base + scaledFan);
             for (int s = 0; s < 4; s++) {
                 if (s == winnerSeat) {
                     continue;
@@ -583,11 +891,13 @@ public final class McrRule implements MahjongRule {
                 scoreDeltas[winnerSeat] += per;
             }
         } else {
+            int loserPay = game.scaleScore(base + scaledFan);
+            int otherPay = game.scaleScore(base);
             for (int s = 0; s < 4; s++) {
                 if (s == winnerSeat) {
                     continue;
                 }
-                int pay = (s == loserSeat) ? (base + scaledFan) : base;
+                int pay = (s == loserSeat) ? loserPay : otherPay;
                 game.addScore(s, -pay);
                 game.addScore(winnerSeat, pay);
                 scoreDeltas[s] -= pay;
@@ -622,9 +932,26 @@ public final class McrRule implements MahjongRule {
 
     @Override
     public List<Integer> getValidTenpaiWaits(MahjongGame game, int seat, PlayerHand hand) {
-        return UkeireHelper.findTenpaiWaits(
-            hand.getClosedCountsCopy(), hand.getMeldCount(),
+        int[] closed13 = hand.getClosedCountsCopy();
+        List<Integer> rawWaits = UkeireHelper.findTenpaiWaits(
+            closed13, hand.getMeldCount(),
             true, false, true, true, true, true);
+        if (rawWaits.isEmpty()) {
+            return rawWaits;
+        }
+        boolean requireEightFan = (game == null || game.getRuleSettings() == null
+            || game.getRuleSettings().isMcrEightFanMinimum());
+        List<Meld> melds = hand.getMelds();
+        int flowerCount = hand.getFlowerCount();
+        int seatWind = game != null ? game.getSeatWind(seat) : 27;
+        int prevWind = game != null ? game.getPrevalentWind() : 27;
+        List<Integer> valid = new ArrayList<Integer>();
+        for (int w : rawWaits) {
+            if (classifyWaitEligibility(closed13, melds, flowerCount, seatWind, prevWind, requireEightFan, w) != WAIT_INVALID) {
+                valid.add(w);
+            }
+        }
+        return valid;
     }
 
     @Override

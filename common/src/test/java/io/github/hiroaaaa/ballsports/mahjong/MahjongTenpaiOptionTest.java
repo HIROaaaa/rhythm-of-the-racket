@@ -204,8 +204,12 @@ class MahjongTenpaiOptionTest {
         assertTrue(sc.applyAction(PlayerAction.discard(0, 16)).isAccepted());
         assertEquals(Arrays.asList(13, 15), sc.getRule().getValidTenpaiWaits(sc, 0, sch0));
 
-        // 2. 国标麻将 & 香港清章同样在听牌后保持完全自由换听
-        for (MahjongGame g : new MahjongGame[]{new MahjongGame(new McrRule()), new MahjongGame(new HongKongRule())}) {
+        // 2. 国标麻将（关闭8番门槛测纯听牌换听） & 香港清章同样在听牌后保持完全自由换听
+        MahjongGame mcrFree = new MahjongGame(
+            new McrRule(),
+            MahjongRuleSettings.defaults().withMcrEightFanMinimum(false)
+        );
+        for (MahjongGame g : new MahjongGame[]{mcrFree, new MahjongGame(new HongKongRule())}) {
             g.startRound(606L);
             assertTrue(g.applyAction(PlayerAction.draw(0)).isAccepted());
             PlayerHand h = g.getHand(0);

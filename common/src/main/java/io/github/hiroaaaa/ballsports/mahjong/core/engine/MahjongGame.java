@@ -160,6 +160,24 @@ public final class MahjongGame {
         }
     }
 
+    public int getScoreMultiplierPercent() {
+        return ruleSettings != null
+            ? ruleSettings.getScoreMultiplierPercent()
+            : MahjongRuleSettings.DEFAULT_SCORE_MULTIPLIER_PERCENT;
+    }
+
+    public int scaleScore(int baseAmount) {
+        if (baseAmount == 0) {
+            return 0;
+        }
+        int mult = getScoreMultiplierPercent();
+        if (mult == 100) {
+            return baseAmount;
+        }
+        int sign = baseAmount < 0 ? -1 : 1;
+        return sign * Math.round(Math.abs(baseAmount) * mult / 100.0F);
+    }
+
     public void startRound(long seed) {
         startRound(new Random(seed), 0, 27, 0);
     }
@@ -1070,7 +1088,8 @@ public final class MahjongGame {
         int[] deltas = new int[4];
         List<String> logs = new ArrayList<String>();
         rule.settleWin(this, winner, loser, tsumo, eval, deltas, logs);
-        winRecords.add(new GameResult.WinRecord(winner, loser, tsumo, winTile, eval.getFan(), eval.getFu(), eval.getPoints(), eval.getYakuNames()));
+        winRecords.add(new GameResult.WinRecord(
+            winner, loser, tsumo, winTile, eval.getFan(), eval.getFu(), scaleScore(eval.getPoints()), eval.getYakuNames()));
         settlementLogs.addAll(logs);
 
         wonFlags[winner] = true;
@@ -1117,7 +1136,8 @@ public final class MahjongGame {
             for (int s = 0; s < 4; s++) {
                 totalDeltas[s] += deltas[s];
             }
-            winRecords.add(new GameResult.WinRecord(w, loser, false, winTile, eval.getFan(), eval.getFu(), eval.getPoints(), eval.getYakuNames()));
+            winRecords.add(new GameResult.WinRecord(
+                w, loser, false, winTile, eval.getFan(), eval.getFu(), scaleScore(eval.getPoints()), eval.getYakuNames()));
             settlementLogs.addAll(logs);
             wonFlags[w] = true;
             riichiFlags[w] = false;
@@ -1196,6 +1216,9 @@ public final class MahjongGame {
     }
 
     private void markPassedHuPunishment(int seat) {
+        if (!rule.supportsRiichi()) {
+            return;
+        }
         sameTurnFuriten[seat] = true;
         if (riichiFlags[seat]) {
             riichiFuriten[seat] = true;
@@ -1704,6 +1727,9 @@ public final class MahjongGame {
     }
 
     public boolean isFuriten(int seat) {
+        if (!rule.supportsRiichi()) {
+            return false;
+        }
         if (sameTurnFuriten[seat] || riichiFuriten[seat]) {
             return true;
         }
@@ -1998,6 +2024,21 @@ public final class MahjongGame {
             isMcr,
             rule.includesHonors()
         );
+        if (isMcr) {
+            boolean requireEightFan = (ruleSettings == null || ruleSettings.isMcrEightFanMinimum());
+            List<Meld> melds = hands[seat].getMelds();
+            int flowerCount = hands[seat].getFlowerCount();
+            int seatWind = getSeatWind(seat);
+            List<Integer> filtered = new ArrayList<Integer>();
+            for (int w : rawWaits) {
+                if (io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule.classifyWaitEligibility(
+                    counts13, melds, flowerCount, seatWind, prevalentWind, requireEightFan, w)
+                    != io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule.WAIT_INVALID) {
+                    filtered.add(w);
+                }
+            }
+            return filtered;
+        }
         if (lack == null) {
             return rawWaits;
         }

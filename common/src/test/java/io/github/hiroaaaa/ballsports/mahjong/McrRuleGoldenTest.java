@@ -38,10 +38,10 @@ class McrRuleGoldenTest {
         h0.addFlower(35);
         h0.addMeld(new Meld(MeldType.PENG, Arrays.asList(1, 1, 1), 1, 1));
         h0.addMeld(new Meld(MeldType.PENG, Arrays.asList(11, 11, 11), 2, 11));
-        for (int t : new int[]{21, 21, 21, 12, 12, 31, 31}) {
+        for (int t : new int[]{22, 22, 22, 12, 12, 31, 31}) {
             h0.addClosedTile(t);
         }
-        // 碰碰和(6) + 荣和12(仅1组暗刻21, 31做雀头无箭刻) = 6 番 + 2 花 -> 不足 8 番基本番，必须拒胡！
+        // 碰碰和(6) + 荣和12(仅1组暗刻22, 31做雀头无箭刻且无双同刻/幺九刻) = 6 番 + 2 花 -> 不足 8 番基本番，必须拒胡！
         assertFalse(game.getRule().evaluateWin(game, 0, 12, false, false, false, false).isValid(),
             "6 base fan + 2 flowers must NOT satisfy MCR 8-fan threshold");
 

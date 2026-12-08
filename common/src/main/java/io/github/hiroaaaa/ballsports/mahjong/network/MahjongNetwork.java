@@ -113,6 +113,10 @@ public final class MahjongNetwork {
             isHuman[s] = table.isSeatHuman(s);
             names[s] = table.getSeatDisplayName(s);
         }
+        java.util.List<io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry> viewerDebts =
+            (player.getServer() != null)
+                ? io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanState.get(player.getServer()).getDebts(player.getUuid())
+                : java.util.Collections.emptyList();
         S2CMahjongTableSyncPacket pkt = S2CMahjongTableSyncPacket.createForSeat(
             table.getPos(),
             table.getGame(),
@@ -140,6 +144,7 @@ public final class MahjongNetwork {
             table.getPrivateNoticeKindFor(viewerSeat),
             table.getWageringSession(),
             table.getLastWageringBanner(),
+            viewerDebts,
             openScreen
         );
         int sentVersion = table.getSyncStateVersion();

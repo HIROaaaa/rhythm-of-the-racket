@@ -83,6 +83,11 @@ public final class MahjongHudOverlay {
         renderPanelBox(ctx, x0, y0, barW, 22, BG_DARK, BORDER_GOLD);
 
         String ruleLabel = ruleShortName(view.getRuleId());
+        if (view.getScoreMultiplierPercent() != 100) {
+            ruleLabel = ruleLabel + " ×"
+                + io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings
+                    .formatScoreMultiplier(view.getScoreMultiplierPercent()).replace("x", "");
+        }
         String windText = windShort(view.getPrevalentWind()) + " · 余" + view.getRemainingWallTiles();
         if (view.getDealerRuleOrdinal() == 0) {
             windText = windText + " · 骰庄";
@@ -176,7 +181,12 @@ public final class MahjongHudOverlay {
             labelColor = 0xFF8BEEC4;
         }
         int shown = Math.min(7, current.getWaitTiles().size());
-        int boxW = 14 + tr.getWidth(label) + shown * 22 + (current.isFuritenRisk() ? 32 : 4);
+        boolean allTsumoOnly = current.areAllWaitsTsumoOnly();
+        String tsumoTag = allTsumoOnly
+            ? net.minecraft.text.Text.translatable("hud.ballsports.mahjong.tsumo_only_tag").getString()
+            : "";
+        int extraW = (current.isFuritenRisk() ? 32 : 0) + (tsumoTag.isEmpty() ? 4 : tr.getWidth(tsumoTag) + 8);
+        int boxW = 14 + tr.getWidth(label) + shown * 22 + extraW;
         int x0 = Math.max(8, barRight - boxW);
         int y0 = 31;
         renderPanelBox(ctx, x0, y0, boxW, 24, BG_DARK, BORDER_GOLD);
@@ -188,9 +198,18 @@ public final class MahjongHudOverlay {
         for (int i = 0; i < shown; i++) {
             int wt = current.getWaitTiles().get(i);
             int rem = current.getRemainingCounts().get(i);
+            boolean waitTsumoOnly = current.isWaitTsumoOnly(i);
+            if (waitTsumoOnly) {
+                ctx.fill(cx - 1, y0 + 2, cx + 21, y0 + 22, 0x44E68A20);
+            }
             MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(wt), cx, y0 + 3, 13, 18);
-            ctx.drawTextWithShadow(tr, String.valueOf(rem), cx + 14, y0 + 8, rem > 0 ? 0xFFE8F4EC : 0xFFFF6E6E);
+            int numCol = rem <= 0 ? 0xFFFF6E6E : (waitTsumoOnly ? 0xFFFFC060 : 0xFFE8F4EC);
+            ctx.drawTextWithShadow(tr, String.valueOf(rem), cx + 14, y0 + 8, numCol);
             cx += 22;
+        }
+        if (!tsumoTag.isEmpty()) {
+            ctx.drawTextWithShadow(tr, tsumoTag, cx + 2, y0 + 8, 0xFFFFB040);
+            cx += tr.getWidth(tsumoTag) + 4;
         }
         if (current.isFuritenRisk()) {
             ctx.drawTextWithShadow(tr, "振听", cx + 2, y0 + 8, 0xFFFF6666);
@@ -289,13 +308,16 @@ public final class MahjongHudOverlay {
         String tpTitle = "打出 " + tile.getDisplayName() + " 听牌（共 " + totalRem + " 张）";
         if (tp.isFuritenRisk()) {
             tpTitle = tpTitle + " [振听]";
+        } else if (tp.areAllWaitsTsumoOnly()) {
+            tpTitle = tpTitle + " " + net.minecraft.text.Text.translatable("hud.ballsports.mahjong.tsumo_only_tag").getString();
         }
         int shown = Math.min(9, tp.getWaitTiles().size());
         int rowW = shown * 22 + 16;
         int boxW = Math.max(tr.getWidth(tpTitle) + 36, rowW);
         int bx0 = cx - boxW / 2;
         int by0 = cy + 14;
-        int boxH = 56;
+        boolean hasTsumoOnly = tp.hasAnyTsumoOnlyWait();
+        int boxH = hasTsumoOnly ? 67 : 56;
         renderPanelBox(ctx, bx0, by0, boxW, boxH, BG_DARK, tp.isFuritenRisk() ? 0xFFE86A60 : BORDER_GOLD);
 
         MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(tileId), bx0 + 6, by0 + 3, 14, 19);
@@ -306,14 +328,22 @@ public final class MahjongHudOverlay {
         for (int i = 0; i < shown; i++) {
             int wt = tp.getWaitTiles().get(i);
             int rem = tp.getRemainingCounts().get(i);
+            boolean waitTsumoOnly = tp.isWaitTsumoOnly(i);
             if (rem == 0) {
                 ctx.fill(wx, wy, wx + 16, wy + 22, 0x88303030);
+            } else if (waitTsumoOnly) {
+                ctx.fill(wx - 1, wy, wx + 17, wy + 22, 0x44E68A20);
             }
             MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(wt), wx + 1, wy + 1, 14, 19);
             String remTxt = "余" + rem;
             int rw = tr.getWidth(remTxt);
-            ctx.drawTextWithShadow(tr, remTxt, wx + 8 - rw / 2, wy + 22, rem > 0 ? 0xFFE8F4EC : 0xFFFF6868);
+            int remCol = rem <= 0 ? 0xFFFF6868 : (waitTsumoOnly ? 0xFFFFC060 : 0xFFE8F4EC);
+            ctx.drawTextWithShadow(tr, remTxt, wx + 8 - rw / 2, wy + 22, remCol);
             wx += 22;
+        }
+        if (hasTsumoOnly) {
+            String hint = net.minecraft.text.Text.translatable("hud.ballsports.mahjong.tsumo_only_hint").getString();
+            ctx.drawCenteredTextWithShadow(tr, hint, cx, by0 + 55, 0xFFFFB040);
         }
     }
 

@@ -119,6 +119,8 @@ public class MahjongConfigScreen extends Screen {
             .append(view.isHideHandsFromSpectators()).append('|')
             .append(view.getAiActionSpeedPercent()).append('|')
             .append(view.isWageringEnabled()).append('|')
+            .append(view.getScoreMultiplierPercent()).append('|')
+            .append(view.isMcrEightFanMinimum()).append('|')
             .append(view.isWageringMatchActive()).append('|')
             .append(view.isMaidCompatAvailable()).append('|')
             .append(view.getViewerSeat()).append('|')
@@ -144,6 +146,26 @@ public class MahjongConfigScreen extends Screen {
                                 boolean hideHandsFromSpectators,
                                 int aiActionSpeedPercent,
                                 boolean wageringEnabled) {
+        sendRulePacket(
+            ruleId, hkMinFan, aiDifficulty, dealerRuleOrdinal,
+            allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice, hideHandsFromSpectators,
+            aiActionSpeedPercent, wageringEnabled,
+            view.getScoreMultiplierPercent(), view.isMcrEightFanMinimum()
+        );
+    }
+
+    private void sendRulePacket(String ruleId,
+                                int hkMinFan,
+                                String aiDifficulty,
+                                int dealerRuleOrdinal,
+                                boolean allowTenpaiChange,
+                                boolean sichuanExchangeTiles,
+                                boolean muteMaidVoice,
+                                boolean hideHandsFromSpectators,
+                                int aiActionSpeedPercent,
+                                boolean wageringEnabled,
+                                int scoreMultiplierPercent,
+                                boolean mcrEightFanMinimum) {
         MahjongNetwork.sendToServer(C2SMahjongActionPacket.setRule(
             tablePos,
             ruleId,
@@ -155,7 +177,9 @@ public class MahjongConfigScreen extends Screen {
             muteMaidVoice,
             hideHandsFromSpectators,
             aiActionSpeedPercent,
-            wageringEnabled
+            wageringEnabled,
+            scoreMultiplierPercent,
+            mcrEightFanMinimum
         ));
     }
 
@@ -249,11 +273,30 @@ public class MahjongConfigScreen extends Screen {
                 )
             ).dimensions(rightX, 0, colW, 20).build(), y, 20);
             scExchangeBtn.active = canEditRule;
+        } else if ("guobiao".equals(view.getRuleId())) {
+            ButtonWidget mcrEightBtn = addScrollWidget(ButtonWidget.builder(
+                Text.translatable(view.isMcrEightFanMinimum()
+                    ? "button.ballsports.mahjong.mcr_eight_fan_on"
+                    : "button.ballsports.mahjong.mcr_eight_fan_off"),
+                b -> sendRulePacket(
+                    view.getRuleId(),
+                    view.getHkMinFan(),
+                    view.getAiDifficulty(),
+                    view.getDealerRuleOrdinal(),
+                    view.isAllowTenpaiChange(),
+                    view.isSichuanExchangeTiles(),
+                    view.isMuteMaidVoice(),
+                    view.isHideHandsFromSpectators(),
+                    view.getAiActionSpeedPercent(),
+                    view.isWageringEnabled(),
+                    view.getScoreMultiplierPercent(),
+                    !view.isMcrEightFanMinimum()
+                )
+            ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+            mcrEightBtn.active = canEditRule;
         } else {
             ButtonWidget stdInfoBtn = addScrollWidget(ButtonWidget.builder(
-                Text.translatable("riichi".equals(view.getRuleId())
-                    ? "gui.ballsports.mahjong.rule_badge.riichi"
-                    : "gui.ballsports.mahjong.rule_badge.guobiao"),
+                Text.translatable("gui.ballsports.mahjong.rule_badge.riichi"),
                 b -> {}
             ).dimensions(rightX, 0, colW, 20).build(), y, 20);
             stdInfoBtn.active = false;
@@ -299,6 +342,26 @@ public class MahjongConfigScreen extends Screen {
         ).dimensions(rightX, 0, colW, 20).build(), y, 20);
         y += 23;
 
+        ButtonWidget scoreMultBtn = addScrollWidget(ButtonWidget.builder(
+            Text.translatable("button.ballsports.mahjong.score_multiplier",
+                MahjongRuleSettings.formatScoreMultiplier(view.getScoreMultiplierPercent())),
+            b -> sendRulePacket(
+                view.getRuleId(),
+                view.getHkMinFan(),
+                view.getAiDifficulty(),
+                view.getDealerRuleOrdinal(),
+                view.isAllowTenpaiChange(),
+                view.isSichuanExchangeTiles(),
+                view.isMuteMaidVoice(),
+                view.isHideHandsFromSpectators(),
+                view.getAiActionSpeedPercent(),
+                view.isWageringEnabled(),
+                MahjongRuleSettings.nextScoreMultiplierPercent(view.getScoreMultiplierPercent()),
+                view.isMcrEightFanMinimum()
+            )
+        ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
+        scoreMultBtn.active = canEditRule;
+
         ButtonWidget wageringBtn = addScrollWidget(ButtonWidget.builder(
             Text.translatable(view.isWageringEnabled()
                 ? "button.ballsports.mahjong.wagering_on"
@@ -316,7 +379,7 @@ public class MahjongConfigScreen extends Screen {
                 view.getAiActionSpeedPercent(),
                 !view.isWageringEnabled()
             )
-        ).dimensions(innerLeft, 0, fullW, 20).build(), y, 20);
+        ).dimensions(rightX, 0, colW, 20).build(), y, 20);
         wageringBtn.active = canEditRule && !view.isWageringMatchActive();
         y += 25;
 
