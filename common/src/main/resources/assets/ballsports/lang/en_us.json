@@ -872,6 +872,7 @@
 	"message.ballsports.mahjong.wager_wait_window": "Confirm or fold your wager first (RClick table center to reopen).",
 	"message.ballsports.mahjong.wager_folded_spectating": "You folded this match and are now spectating.",
 	"message.ballsports.mahjong.wager_no_force_end": "Only an operator can force-end an active wagering match!",
+	"message.ballsports.mahjong.wager_force_ended_refund": "§e[Mahjong Wager] §fMatch force-ended: real wagers of active players refunded 1x, unsettled match loans voided, no 2x or pot payout awarded.",
 	"message.ballsports.mahjong.wager_confirmed_chat": "§a[Mahjong Wager] §f%s locked in their wager.",
 	"message.ballsports.mahjong.wager_solo_fold": "§c[Mahjong Wager] §f%s folded — match ended and escrowed items were confiscated.",
 	"message.ballsports.mahjong.wager_solo_timeout": "§c[Mahjong Wager] §f%s timed out — match ended and escrowed items were confiscated.",
