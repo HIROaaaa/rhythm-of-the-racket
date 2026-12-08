@@ -14,6 +14,7 @@ import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -134,6 +135,45 @@ public final class S2CMahjongTableSyncPacket {
                                                         MahjongWageringSession wageringSession,
                                                         String wageringStatusBanner,
                                                         boolean openScreen) {
+        return createForSeat(
+            tablePos, game, viewerSeat, hkMinFan, aiDifficulty,
+            seatOccupied, seatIsHuman, seatNames,
+            riichiDiscardIndices, hoveredHandIndices, seatTenpaiFlags,
+            animState, animElapsedTicks, animDurationTicks,
+            dice1, dice2, animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            wageringSession, wageringStatusBanner, Collections.<WageringItemEntry>emptyList(), openScreen
+        );
+    }
+
+    public static S2CMahjongTableSyncPacket createForSeat(BlockPos tablePos,
+                                                        MahjongGame game,
+                                                        int viewerSeat,
+                                                        int hkMinFan,
+                                                        String aiDifficulty,
+                                                        boolean[] seatOccupied,
+                                                        boolean[] seatIsHuman,
+                                                        String[] seatNames,
+                                                        int[] riichiDiscardIndices,
+                                                        int[] hoveredHandIndices,
+                                                        boolean[] seatTenpaiFlags,
+                                                        TableAnimState animState,
+                                                        int animElapsedTicks,
+                                                        int animDurationTicks,
+                                                        int dice1,
+                                                        int dice2,
+                                                        int animTriggerSeat,
+                                                        int actionEventSeq,
+                                                        int lastEventTypeOrdinal,
+                                                        int publicNoticeSeq,
+                                                        int publicNoticeKind,
+                                                        int publicNoticeSeat,
+                                                        int privateNoticeSeq,
+                                                        int privateNoticeKind,
+                                                        MahjongWageringSession wageringSession,
+                                                        String wageringStatusBanner,
+                                                        List<WageringItemEntry> viewerLoanDebts,
+                                                        boolean openScreen) {
         MahjongClientView view = MahjongClientView.fromGame(
             tablePos, game, viewerSeat, hkMinFan, aiDifficulty,
             seatOccupied, seatIsHuman, seatNames,
@@ -141,7 +181,7 @@ public final class S2CMahjongTableSyncPacket {
             animState, animElapsedTicks, animDurationTicks,
             dice1, dice2, animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
             publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
-            wageringSession, wageringStatusBanner
+            wageringSession, wageringStatusBanner, viewerLoanDebts
         );
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
@@ -320,6 +360,14 @@ public final class S2CMahjongTableSyncPacket {
             buf.writeVarInt(entry.getCount());
         }
         buf.writeString(view.getWageringStatusBanner(), 256);
+        buf.writeVarInt(view.getScoreMultiplierPercent());
+        buf.writeBoolean(view.isMcrEightFanMinimum());
+        List<WageringItemEntry> loanDebts = view.getViewerLoanDebts();
+        buf.writeVarInt(loanDebts.size());
+        for (WageringItemEntry debt : loanDebts) {
+            buf.writeString(debt.getItemId(), 128);
+            buf.writeVarInt(debt.getCount());
+        }
     }
 
     public static S2CMahjongTableSyncPacket read(PacketByteBuf buf) {
@@ -523,6 +571,24 @@ public final class S2CMahjongTableSyncPacket {
             }
         }
         String wBanner = buf.readString(256);
+        int scoreMultPct = buf.isReadable()
+            ? buf.readVarInt()
+            : io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_SCORE_MULTIPLIER_PERCENT;
+        boolean mcrEightFan = buf.isReadable() ? buf.readBoolean() : true;
+        List<WageringItemEntry> loanDebts = Collections.emptyList();
+        if (buf.isReadable()) {
+            int debtLen = buf.readVarInt();
+            if (debtLen > 0) {
+                loanDebts = new ArrayList<WageringItemEntry>(debtLen);
+                for (int i = 0; i < debtLen; i++) {
+                    String itemId = buf.readString(128);
+                    int cnt = buf.readVarInt();
+                    if (!itemId.isEmpty() && cnt > 0) {
+                        loanDebts.add(new WageringItemEntry(itemId, cnt));
+                    }
+                }
+            }
+        }
 
         MahjongClientView view = new MahjongClientView(
             tablePos, ruleId, hkMinFan, aiDiff,
@@ -540,7 +606,8 @@ public final class S2CMahjongTableSyncPacket {
             publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
             vfxEvents,
             wEnabled, wMatchActive, wModeOrd, wHandNum, wTargetHands, wWindowActive, wTicks,
-            wBenchId, wBenchCnt, wRoles, wConfirmed, wPot, wBanner);
+            wBenchId, wBenchCnt, wRoles, wConfirmed, wPot, wBanner,
+            scoreMultPct, mcrEightFan, loanDebts);
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
 }

@@ -2,8 +2,10 @@ package io.github.hiroaaaa.ballsports.mahjong.client;
 
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MahjongTile;
+import io.github.hiroaaaa.ballsports.mahjong.core.model.Meld;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerAction;
 import io.github.hiroaaaa.ballsports.mahjong.network.C2SMahjongActionPacket;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
@@ -35,16 +37,54 @@ public final class MahjongCrosshairController {
     public static final class TenpaiPreview {
         private final List<Integer> waitTiles;
         private final List<Integer> remainingCounts;
+        private final List<Boolean> tsumoOnlyFlags;
         private final boolean furitenRisk;
 
         public TenpaiPreview(List<Integer> waitTiles, List<Integer> remainingCounts, boolean furitenRisk) {
+            this(waitTiles, remainingCounts, Collections.<Boolean>emptyList(), furitenRisk);
+        }
+
+        public TenpaiPreview(List<Integer> waitTiles,
+                             List<Integer> remainingCounts,
+                             List<Boolean> tsumoOnlyFlags,
+                             boolean furitenRisk) {
             this.waitTiles = Collections.unmodifiableList(waitTiles);
             this.remainingCounts = Collections.unmodifiableList(remainingCounts);
+            List<Boolean> flags = new ArrayList<Boolean>(waitTiles.size());
+            for (int i = 0; i < waitTiles.size(); i++) {
+                boolean tOnly = tsumoOnlyFlags != null && i < tsumoOnlyFlags.size()
+                    && Boolean.TRUE.equals(tsumoOnlyFlags.get(i));
+                flags.add(Boolean.valueOf(tOnly));
+            }
+            this.tsumoOnlyFlags = Collections.unmodifiableList(flags);
             this.furitenRisk = furitenRisk;
         }
 
         public List<Integer> getWaitTiles() { return waitTiles; }
         public List<Integer> getRemainingCounts() { return remainingCounts; }
+        public List<Boolean> getTsumoOnlyFlags() { return tsumoOnlyFlags; }
+        public boolean isWaitTsumoOnly(int index) {
+            return index >= 0 && index < tsumoOnlyFlags.size() && Boolean.TRUE.equals(tsumoOnlyFlags.get(index));
+        }
+        public boolean hasAnyTsumoOnlyWait() {
+            for (int i = 0; i < tsumoOnlyFlags.size(); i++) {
+                if (Boolean.TRUE.equals(tsumoOnlyFlags.get(i))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        public boolean areAllWaitsTsumoOnly() {
+            if (waitTiles.isEmpty()) {
+                return false;
+            }
+            for (int i = 0; i < waitTiles.size(); i++) {
+                if (!isWaitTsumoOnly(i)) {
+                    return false;
+                }
+            }
+            return true;
+        }
         public boolean isFuritenRisk() { return furitenRisk; }
     }
 
@@ -826,16 +866,45 @@ public final class MahjongCrosshairController {
             }
         }
 
+        List<Meld> coreMelds = Collections.emptyList();
+        int flowerCount = 0;
+        int seatWind = 27;
+        int prevalentWind = 27;
+        boolean requireMcrEightFan = true;
+        if (isMcr) {
+            List<MahjongClientView.MeldView> viewMelds = view.getMelds(seat);
+            coreMelds = new ArrayList<Meld>(viewMelds.size());
+            for (MahjongClientView.MeldView mv : viewMelds) {
+                coreMelds.add(new Meld(mv.getType(), mv.getTiles(), mv.getTargetSeat(),
+                    mv.getTiles().isEmpty() ? -1 : mv.getTiles().get(0)));
+            }
+            flowerCount = view.getFlowerCount(seat);
+            seatWind = 27 + ((seat - view.getDealerSeat() + 4) & 3);
+            prevalentWind = view.getPrevalentWind();
+            requireMcrEightFan = view.isMcrEightFanMinimum();
+        }
+
         List<Integer> riverSelf = view.getRiver(seat);
         boolean furiten = false;
         List<Integer> finalWaits = new ArrayList<Integer>();
         List<Integer> rems = new ArrayList<Integer>();
+        List<Boolean> tsumoOnly = new ArrayList<Boolean>();
         for (int w : rawWaits) {
             if (lackOrdinal >= 0 && w < 27 && MahjongTile.fromId(w).getSuit().ordinal() == lackOrdinal) {
                 continue;
             }
+            boolean isTsumoOnly = false;
+            if (isMcr) {
+                int eligibility = McrRule.classifyWaitEligibility(
+                    counts, coreMelds, flowerCount, seatWind, prevalentWind, requireMcrEightFan, w);
+                if (eligibility == McrRule.WAIT_INVALID) {
+                    continue;
+                }
+                isTsumoOnly = (eligibility == McrRule.WAIT_TSUMO_ONLY);
+            }
             finalWaits.add(Integer.valueOf(w));
             rems.add(Integer.valueOf(Math.max(0, 4 - visible[w])));
+            tsumoOnly.add(Boolean.valueOf(isTsumoOnly));
             if ("riichi".equals(view.getRuleId()) && riverSelf.contains(Integer.valueOf(w))) {
                 furiten = true;
             }
@@ -843,6 +912,6 @@ public final class MahjongCrosshairController {
         if (finalWaits.isEmpty()) {
             return null;
         }
-        return new TenpaiPreview(finalWaits, rems, furiten);
+        return new TenpaiPreview(finalWaits, rems, tsumoOnly, furiten);
     }
 }

@@ -15,6 +15,7 @@ import net.minecraft.util.Formatting;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -41,9 +42,6 @@ public class MahjongGlobalSettingsScreen extends Screen {
 
 	private ButtonWidget vfxBtn;
 	private ButtonWidget voiceBtn;
-	private ButtonWidget aiMinusBtn;
-	private ButtonWidget aiCenterBtn;
-	private ButtonWidget aiPlusBtn;
 	private ButtonWidget scrollUpBtn;
 	private ButtonWidget scrollDownBtn;
 
@@ -56,20 +54,45 @@ public class MahjongGlobalSettingsScreen extends Screen {
 	private static final class GlobalRowDescriptor {
 		final String labelKey;
 		final String tipKey;
-		final boolean isAiSpeedStepper;
+		final boolean isStepper;
 		final Supplier<Text> badgeSupplier;
 		final Runnable onAction;
+		final Runnable onMinus;
+		final Runnable onPlus;
+		final BooleanSupplier canMinus;
+		final BooleanSupplier canPlus;
 		ButtonWidget singleBtn;
+		ButtonWidget minusBtn;
+		ButtonWidget centerBtn;
+		ButtonWidget plusBtn;
 		int contentY;
 		boolean visible;
 
-		GlobalRowDescriptor(String labelKey, String tipKey, boolean isAiSpeedStepper,
+		GlobalRowDescriptor(String labelKey, String tipKey,
 							Supplier<Text> badgeSupplier, Runnable onAction) {
+			this(labelKey, tipKey, false, badgeSupplier, onAction, null, null, null, null);
+		}
+
+		GlobalRowDescriptor(String labelKey, String tipKey,
+							Supplier<Text> badgeSupplier, Runnable onAction,
+							Runnable onMinus, Runnable onPlus,
+							BooleanSupplier canMinus, BooleanSupplier canPlus) {
+			this(labelKey, tipKey, true, badgeSupplier, onAction, onMinus, onPlus, canMinus, canPlus);
+		}
+
+		private GlobalRowDescriptor(String labelKey, String tipKey, boolean isStepper,
+									Supplier<Text> badgeSupplier, Runnable onAction,
+									Runnable onMinus, Runnable onPlus,
+									BooleanSupplier canMinus, BooleanSupplier canPlus) {
 			this.labelKey = labelKey;
 			this.tipKey = tipKey;
-			this.isAiSpeedStepper = isAiSpeedStepper;
+			this.isStepper = isStepper;
 			this.badgeSupplier = badgeSupplier;
 			this.onAction = onAction;
+			this.onMinus = onMinus;
+			this.onPlus = onPlus;
+			this.canMinus = canMinus;
+			this.canPlus = canPlus;
 		}
 	}
 
@@ -133,19 +156,59 @@ public class MahjongGlobalSettingsScreen extends Screen {
 		this.defaultRows.add(new GlobalRowDescriptor(
 				"gui.ballsports.settings.label.mahjong_ai_speed",
 				"gui.ballsports.settings.tip.mahjong_ai_speed",
-				true,
 				() -> Text.literal(BallSportsMatchConfig.getMahjongAiActionSpeedPercent() + "%")
 						.formatted(Formatting.GOLD),
 				() -> ModNetworking.sendGlobalMatchRule(
 						SportType.PINGPONG,
 						BallSportsMatchConfig.RULE_MAHJONG_AI_SPEED_PERCENT,
 						false,
-						nextAiSpeedPreset(BallSportsMatchConfig.getMahjongAiActionSpeedPercent()))));
+						nextAiSpeedPreset(BallSportsMatchConfig.getMahjongAiActionSpeedPercent())),
+				() -> ModNetworking.sendGlobalMatchRule(
+						SportType.PINGPONG,
+						BallSportsMatchConfig.RULE_MAHJONG_AI_SPEED_PERCENT,
+						true, -1),
+				() -> ModNetworking.sendGlobalMatchRule(
+						SportType.PINGPONG,
+						BallSportsMatchConfig.RULE_MAHJONG_AI_SPEED_PERCENT,
+						true, 1),
+				() -> BallSportsMatchConfig.getMahjongAiActionSpeedPercent() > MahjongRuleSettings.MIN_AI_ACTION_SPEED_PERCENT,
+				() -> BallSportsMatchConfig.getMahjongAiActionSpeedPercent() < MahjongRuleSettings.MAX_AI_ACTION_SPEED_PERCENT));
+
+		this.defaultRows.add(new GlobalRowDescriptor(
+				"gui.ballsports.settings.label.mahjong_score_multiplier",
+				"gui.ballsports.settings.tip.mahjong_score_multiplier",
+				() -> Text.literal(MahjongRuleSettings.formatScoreMultiplier(
+						BallSportsMatchConfig.getMahjongScoreMultiplierPercent()))
+						.formatted(Formatting.GOLD),
+				() -> ModNetworking.sendGlobalMatchRule(
+						SportType.PINGPONG,
+						BallSportsMatchConfig.RULE_MAHJONG_SCORE_MULTIPLIER_PERCENT,
+						false,
+						MahjongRuleSettings.nextScoreMultiplierPercent(
+								BallSportsMatchConfig.getMahjongScoreMultiplierPercent())),
+				() -> ModNetworking.sendGlobalMatchRule(
+						SportType.PINGPONG,
+						BallSportsMatchConfig.RULE_MAHJONG_SCORE_MULTIPLIER_PERCENT,
+						true, -1),
+				() -> ModNetworking.sendGlobalMatchRule(
+						SportType.PINGPONG,
+						BallSportsMatchConfig.RULE_MAHJONG_SCORE_MULTIPLIER_PERCENT,
+						true, 1),
+				() -> BallSportsMatchConfig.getMahjongScoreMultiplierPercent() > MahjongRuleSettings.SCORE_MULTIPLIER_PRESETS[0],
+				() -> BallSportsMatchConfig.getMahjongScoreMultiplierPercent() < MahjongRuleSettings.SCORE_MULTIPLIER_PRESETS[MahjongRuleSettings.SCORE_MULTIPLIER_PRESETS.length - 1]));
+
+		this.defaultRows.add(new GlobalRowDescriptor(
+				"gui.ballsports.settings.label.mahjong_mcr_eight_fan_min",
+				"gui.ballsports.settings.tip.mahjong_mcr_eight_fan_min",
+				() -> onOffBadge(BallSportsMatchConfig.isMahjongMcrEightFanMin()),
+				() -> ModNetworking.sendGlobalMatchRule(
+						SportType.PINGPONG,
+						BallSportsMatchConfig.RULE_MAHJONG_MCR_EIGHT_FAN_MIN,
+						true, 1)));
 
 		this.defaultRows.add(new GlobalRowDescriptor(
 				"gui.ballsports.settings.label.mahjong_mute_maid",
 				"gui.ballsports.settings.tip.mahjong_mute_maid",
-				false,
 				() -> onOffBadge(BallSportsMatchConfig.isMahjongDefaultMuteMaidVoice()),
 				() -> ModNetworking.sendGlobalMatchRule(
 						SportType.PINGPONG,
@@ -155,7 +218,6 @@ public class MahjongGlobalSettingsScreen extends Screen {
 		this.defaultRows.add(new GlobalRowDescriptor(
 				"gui.ballsports.settings.label.mahjong_hide_spectator",
 				"gui.ballsports.settings.tip.mahjong_hide_spectator",
-				false,
 				() -> onOffBadge(BallSportsMatchConfig.isMahjongDefaultHideSpectatorHands()),
 				() -> ModNetworking.sendGlobalMatchRule(
 						SportType.PINGPONG,
@@ -165,7 +227,6 @@ public class MahjongGlobalSettingsScreen extends Screen {
 		this.defaultRows.add(new GlobalRowDescriptor(
 				"gui.ballsports.settings.label.disable_maid_gui",
 				"gui.ballsports.settings.tip.disable_maid_gui",
-				false,
 				() -> onOffBadge(BallSportsMatchConfig.isDisableMaidGuiDuringMatch()),
 				() -> ModNetworking.sendGlobalMatchRule(
 						SportType.PINGPONG,
@@ -175,7 +236,6 @@ public class MahjongGlobalSettingsScreen extends Screen {
 		this.defaultRows.add(new GlobalRowDescriptor(
 				"gui.ballsports.settings.label.mahjong_wagering",
 				"gui.ballsports.settings.tip.mahjong_wagering",
-				false,
 				() -> onOffBadge(BallSportsMatchConfig.isMahjongWageringEnabled()),
 				() -> ModNetworking.sendGlobalMatchRule(
 						SportType.PINGPONG,
@@ -187,18 +247,14 @@ public class MahjongGlobalSettingsScreen extends Screen {
 		for (int i = 0; i < this.defaultRows.size(); i++) {
 			final GlobalRowDescriptor row = this.defaultRows.get(i);
 			row.contentY = y;
-			if (row.isAiSpeedStepper) {
+			if (row.isStepper) {
 				int stepW = 20;
 				int midW = ctrlW - stepW * 2 - 4;
-				this.aiMinusBtn = addScrollWidget(ButtonWidget.builder(Text.literal("-"), b ->
-						ModNetworking.sendGlobalMatchRule(SportType.PINGPONG,
-								BallSportsMatchConfig.RULE_MAHJONG_AI_SPEED_PERCENT, true, -1))
+				row.minusBtn = addScrollWidget(ButtonWidget.builder(Text.literal("-"), b -> row.onMinus.run())
 						.dimensions(btnRight - ctrlW, 0, stepW, 19).build(), y + 1, 19);
-				this.aiCenterBtn = addScrollWidget(ButtonWidget.builder(Text.empty(), b -> row.onAction.run())
+				row.centerBtn = addScrollWidget(ButtonWidget.builder(Text.empty(), b -> row.onAction.run())
 						.dimensions(btnRight - ctrlW + stepW + 2, 0, midW, 19).build(), y + 1, 19);
-				this.aiPlusBtn = addScrollWidget(ButtonWidget.builder(Text.literal("+"), b ->
-						ModNetworking.sendGlobalMatchRule(SportType.PINGPONG,
-								BallSportsMatchConfig.RULE_MAHJONG_AI_SPEED_PERCENT, true, 1))
+				row.plusBtn = addScrollWidget(ButtonWidget.builder(Text.literal("+"), b -> row.onPlus.run())
 						.dimensions(btnRight - stepW, 0, stepW, 19).build(), y + 1, 19);
 			} else {
 				row.singleBtn = addScrollWidget(ButtonWidget.builder(Text.empty(), b -> row.onAction.run())
@@ -259,30 +315,30 @@ public class MahjongGlobalSettingsScreen extends Screen {
 						? "button.ballsports.mahjong.voice_on"
 						: "button.ballsports.mahjong.voice_off"));
 
-		int curSpeed = BallSportsMatchConfig.getMahjongAiActionSpeedPercent();
-		for (int i = 0; i < this.defaultRows.size(); i++) {
-			GlobalRowDescriptor row = this.defaultRows.get(i);
-			int screenY = this.cardTop + row.contentY - this.scrollOffset;
-			row.visible = (screenY >= this.cardTop - 2) && (screenY + 21 <= this.cardBottom + 2);
-			if (row.isAiSpeedStepper) {
-				if (this.aiCenterBtn != null) {
-					this.aiCenterBtn.setMessage(row.badgeSupplier.get());
-				}
-			} else if (row.singleBtn != null) {
-				row.singleBtn.setMessage(row.badgeSupplier.get());
-			}
-		}
-
 		for (int i = 0; i < this.scrollWidgets.size(); i++) {
 			ScrollWidget sw = this.scrollWidgets.get(i);
 			int screenY = this.cardTop + sw.contentY - this.scrollOffset;
 			sw.widget.setY(screenY);
 			boolean vis = (screenY >= this.cardTop - 2) && (screenY + sw.height <= this.cardBottom + 2);
 			sw.widget.visible = vis;
-			if (sw.widget == this.aiMinusBtn) {
-				sw.widget.active = vis && curSpeed > MahjongRuleSettings.MIN_AI_ACTION_SPEED_PERCENT;
-			} else if (sw.widget == this.aiPlusBtn) {
-				sw.widget.active = vis && curSpeed < MahjongRuleSettings.MAX_AI_ACTION_SPEED_PERCENT;
+			sw.widget.active = vis;
+		}
+		for (int i = 0; i < this.defaultRows.size(); i++) {
+			GlobalRowDescriptor row = this.defaultRows.get(i);
+			int screenY = this.cardTop + row.contentY - this.scrollOffset;
+			row.visible = (screenY >= this.cardTop - 2) && (screenY + 21 <= this.cardBottom + 2);
+			if (row.isStepper) {
+				if (row.centerBtn != null) {
+					row.centerBtn.setMessage(row.badgeSupplier.get());
+				}
+				if (row.minusBtn != null && row.canMinus != null) {
+					row.minusBtn.active = row.visible && row.canMinus.getAsBoolean();
+				}
+				if (row.plusBtn != null && row.canPlus != null) {
+					row.plusBtn.active = row.visible && row.canPlus.getAsBoolean();
+				}
+			} else if (row.singleBtn != null) {
+				row.singleBtn.setMessage(row.badgeSupplier.get());
 			}
 		}
 	}

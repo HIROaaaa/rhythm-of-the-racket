@@ -106,6 +106,7 @@ public final class BallSportsMod {
 		// 手里没拿球拍时把姿态复位；更新持拍移速加成、记分牌间歇倒计时与权威比赛体力条
 		BallSportsServices.PLATFORM.registerEndServerTick(server -> {
 			ScoreboardMatchRegistry.tickServer(server);
+			io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.tickServer(server);
 			boolean validateMatchBallsThisTick = (server.getTicks() % 10) == 0;
 			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
 				if (validateMatchBallsThisTick) {

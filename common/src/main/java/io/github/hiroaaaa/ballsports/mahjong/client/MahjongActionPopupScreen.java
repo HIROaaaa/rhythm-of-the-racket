@@ -646,9 +646,13 @@ public class MahjongActionPopupScreen extends Screen {
         for (int i = 0; i < shown; i++) {
             int wt = tp.getWaitTiles().get(i);
             int rem = tp.getRemainingCounts().get(i);
+            boolean waitTsumoOnly = tp.isWaitTsumoOnly(i);
+            if (waitTsumoOnly) {
+                ctx.fill(px - 1, py + 1, px + 31, py + 23, 0x44E68A20);
+            }
             MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(wt), px, py + 2, 15, 20);
-            ctx.drawTextWithShadow(this.textRenderer, "余" + rem, px + 16, py + 7,
-                rem > 0 ? 0xFFE8F4EC : 0xFFFF6868);
+            int remCol = rem <= 0 ? 0xFFFF6868 : (waitTsumoOnly ? 0xFFFFC060 : 0xFFE8F4EC);
+            ctx.drawTextWithShadow(this.textRenderer, "余" + rem, px + 16, py + 7, remCol);
             px += 33;
         }
 
@@ -658,6 +662,12 @@ public class MahjongActionPopupScreen extends Screen {
             int fw = this.textRenderer.getWidth(fTxt);
             rx -= fw;
             ctx.drawTextWithShadow(this.textRenderer, fTxt, rx, py + 7, 0xFFFF6666);
+            rx -= 6;
+        } else if (tp.areAllWaitsTsumoOnly()) {
+            String tTxt = net.minecraft.text.Text.translatable("hud.ballsports.mahjong.tsumo_only_tag").getString();
+            int fw = this.textRenderer.getWidth(tTxt);
+            rx -= fw;
+            ctx.drawTextWithShadow(this.textRenderer, tTxt, rx, py + 7, 0xFFFFB040);
             rx -= 6;
         }
         String totTxt = "共" + totalRem + "张";

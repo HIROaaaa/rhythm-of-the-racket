@@ -49,7 +49,7 @@ public final class WageringItemEntry {
                 continue;
             }
             Integer prev = totals.get(e.getItemId());
-            int sum = (prev == null ? 0 : prev.intValue()) + e.getCount();
+            int sum = WageringLoanLedger.saturatedAdd(prev == null ? 0 : prev.intValue(), e.getCount());
             totals.put(e.getItemId(), Integer.valueOf(sum));
         }
         if (totals.isEmpty()) {

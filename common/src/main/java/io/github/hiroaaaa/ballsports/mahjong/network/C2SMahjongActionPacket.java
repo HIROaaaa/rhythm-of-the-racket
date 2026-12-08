@@ -42,6 +42,10 @@ public final class C2SMahjongActionPacket {
     private final boolean hideHandsFromSpectators;
     private final int aiActionSpeedPercent;
     private final boolean wageringEnabled;
+    private final int scoreMultiplierPercent;
+    private final boolean mcrEightFanMinimum;
+    private final String loanItemId;
+    private final int loanCount;
     private final ActionType actionType;
     private final int tile;
     private final List<Integer> tiles;
@@ -58,6 +62,10 @@ public final class C2SMahjongActionPacket {
                                    boolean hideHandsFromSpectators,
                                    int aiActionSpeedPercent,
                                    boolean wageringEnabled,
+                                   int scoreMultiplierPercent,
+                                   boolean mcrEightFanMinimum,
+                                   String loanItemId,
+                                   int loanCount,
                                    ActionType actionType,
                                    int tile,
                                    List<Integer> tiles) {
@@ -73,6 +81,10 @@ public final class C2SMahjongActionPacket {
         this.hideHandsFromSpectators = hideHandsFromSpectators;
         this.aiActionSpeedPercent = MahjongRuleSettings.clampAiActionSpeedPercent(aiActionSpeedPercent);
         this.wageringEnabled = wageringEnabled;
+        this.scoreMultiplierPercent = MahjongRuleSettings.normalizeScoreMultiplierPercent(scoreMultiplierPercent);
+        this.mcrEightFanMinimum = mcrEightFanMinimum;
+        this.loanItemId = loanItemId == null ? "" : loanItemId;
+        this.loanCount = Math.max(0, loanCount);
         this.actionType = actionType;
         this.tile = tile;
         this.tiles = tiles == null
@@ -80,21 +92,28 @@ public final class C2SMahjongActionPacket {
             : Collections.unmodifiableList(new ArrayList<Integer>(tiles));
     }
 
+    private static C2SMahjongActionPacket simple(BlockPos tablePos, int op, ActionType actType, int tile, List<Integer> tiles) {
+        return new C2SMahjongActionPacket(
+            tablePos, op, "", 3, "", 1, true, true, true, false,
+            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false,
+            MahjongRuleSettings.DEFAULT_SCORE_MULTIPLIER_PERCENT,
+            MahjongRuleSettings.DEFAULT_MCR_EIGHT_FAN_MIN,
+            "", 0, actType, tile, tiles);
+    }
+
     public static C2SMahjongActionPacket sit(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_SIT, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return simple(tablePos, OP_SIT, null, -1, null);
     }
 
     public static C2SMahjongActionPacket leave(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_LEAVE, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return simple(tablePos, OP_LEAVE, null, -1, null);
     }
 
     public static C2SMahjongActionPacket setRule(BlockPos tablePos, String ruleId, int hkMinFan, String aiDifficulty) {
-        return new C2SMahjongActionPacket(
-            tablePos, OP_SET_RULE, ruleId, hkMinFan, aiDifficulty,
+        return setRule(
+            tablePos, ruleId, hkMinFan, aiDifficulty,
             MahjongRuleSettings.DealerRule.WINNER_DEALER.ordinal(), true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false);
     }
 
     public static C2SMahjongActionPacket setRule(BlockPos tablePos,
@@ -164,69 +183,88 @@ public final class C2SMahjongActionPacket {
                                                  boolean hideHandsFromSpectators,
                                                  int aiActionSpeedPercent,
                                                  boolean wageringEnabled) {
+        return setRule(
+            tablePos, ruleId, hkMinFan, aiDifficulty,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice, hideHandsFromSpectators,
+            aiActionSpeedPercent, wageringEnabled,
+            MahjongRuleSettings.DEFAULT_SCORE_MULTIPLIER_PERCENT,
+            MahjongRuleSettings.DEFAULT_MCR_EIGHT_FAN_MIN);
+    }
+
+    public static C2SMahjongActionPacket setRule(BlockPos tablePos,
+                                                 String ruleId,
+                                                 int hkMinFan,
+                                                 String aiDifficulty,
+                                                 int dealerRuleOrdinal,
+                                                 boolean allowTenpaiChange,
+                                                 boolean sichuanExchangeTiles,
+                                                 boolean muteMaidVoice,
+                                                 boolean hideHandsFromSpectators,
+                                                 int aiActionSpeedPercent,
+                                                 boolean wageringEnabled,
+                                                 int scoreMultiplierPercent,
+                                                 boolean mcrEightFanMinimum) {
         return new C2SMahjongActionPacket(
             tablePos, OP_SET_RULE, ruleId, hkMinFan, aiDifficulty,
             dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice, hideHandsFromSpectators,
-            aiActionSpeedPercent, wageringEnabled, null, -1, null);
+            aiActionSpeedPercent, wageringEnabled, scoreMultiplierPercent, mcrEightFanMinimum,
+            "", 0, null, -1, null);
     }
 
     public static C2SMahjongActionPacket startGame(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_START_GAME, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return simple(tablePos, OP_START_GAME, null, -1, null);
     }
 
     public static C2SMahjongActionPacket restartGame(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_RESTART_GAME, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return simple(tablePos, OP_RESTART_GAME, null, -1, null);
     }
 
     public static C2SMahjongActionPacket gameAction(BlockPos tablePos, PlayerAction action) {
-        return new C2SMahjongActionPacket(
-            tablePos, OP_GAME_ACTION, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, action.getType(), action.getTile(), action.getTiles());
+        return simple(tablePos, OP_GAME_ACTION, action.getType(), action.getTile(), action.getTiles());
     }
 
     /**
      * 仅同步玩家当前瞄准/选中的手牌视觉槽位索引（-1 或 0..13），绝不传输牌面 ID。
      */
     public static C2SMahjongActionPacket hoverTile(BlockPos tablePos, int slotIndex) {
-        return new C2SMahjongActionPacket(tablePos, OP_HOVER_TILE, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, slotIndex, null);
+        return simple(tablePos, OP_HOVER_TILE, null, slotIndex, null);
     }
 
     public static C2SMahjongActionPacket inviteMaids(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_INVITE_MAIDS, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return simple(tablePos, OP_INVITE_MAIDS, null, -1, null);
     }
 
     public static C2SMahjongActionPacket dismissMaids(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_DISMISS_MAIDS, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return simple(tablePos, OP_DISMISS_MAIDS, null, -1, null);
     }
 
     public static C2SMahjongActionPacket declareTenpai(BlockPos tablePos, int tileId) {
-        return new C2SMahjongActionPacket(tablePos, OP_DECLARE_TENPAI, "", 3, "", 1, false, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, tileId, null);
+        return simple(tablePos, OP_DECLARE_TENPAI, null, tileId, null);
     }
 
     public static C2SMahjongActionPacket forceEndRound(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_FORCE_END_ROUND, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return simple(tablePos, OP_FORCE_END_ROUND, null, -1, null);
     }
 
     public static C2SMahjongActionPacket wagerConfirm(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_WAGER_CONFIRM, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return wagerConfirm(tablePos, "", 0);
+    }
+
+    public static C2SMahjongActionPacket wagerConfirm(BlockPos tablePos, String loanItemId, int loanCount) {
+        return new C2SMahjongActionPacket(
+            tablePos, OP_WAGER_CONFIRM, "", 3, "", 1, true, true, true, false,
+            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false,
+            MahjongRuleSettings.DEFAULT_SCORE_MULTIPLIER_PERCENT,
+            MahjongRuleSettings.DEFAULT_MCR_EIGHT_FAN_MIN,
+            loanItemId, loanCount, null, -1, null);
     }
 
     public static C2SMahjongActionPacket wagerFold(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_WAGER_FOLD, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return simple(tablePos, OP_WAGER_FOLD, null, -1, null);
     }
 
     public static C2SMahjongActionPacket openWagerScreen(BlockPos tablePos) {
-        return new C2SMahjongActionPacket(tablePos, OP_OPEN_WAGER_SCREEN, "", 3, "", 1, true, true, true, false,
-            MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT, false, null, -1, null);
+        return simple(tablePos, OP_OPEN_WAGER_SCREEN, null, -1, null);
     }
 
     public int getHoverSlot() {
@@ -285,6 +323,22 @@ public final class C2SMahjongActionPacket {
         return wageringEnabled;
     }
 
+    public int getScoreMultiplierPercent() {
+        return scoreMultiplierPercent;
+    }
+
+    public boolean isMcrEightFanMinimum() {
+        return mcrEightFanMinimum;
+    }
+
+    public String getLoanItemId() {
+        return loanItemId;
+    }
+
+    public int getLoanCount() {
+        return loanCount;
+    }
+
     public PlayerAction toPlayerAction(int seat) {
         if (actionType == null || seat < 0 || seat > 3) {
             return null;
@@ -305,6 +359,10 @@ public final class C2SMahjongActionPacket {
         buf.writeBoolean(hideHandsFromSpectators);
         buf.writeVarInt(aiActionSpeedPercent);
         buf.writeBoolean(wageringEnabled);
+        buf.writeVarInt(scoreMultiplierPercent);
+        buf.writeBoolean(mcrEightFanMinimum);
+        buf.writeString(loanItemId, 128);
+        buf.writeVarInt(loanCount);
         buf.writeVarInt(actionType != null ? actionType.ordinal() : -1);
         buf.writeVarInt(tile);
         buf.writeVarInt(tiles.size());
@@ -326,6 +384,10 @@ public final class C2SMahjongActionPacket {
         boolean hideSpectators = buf.readBoolean();
         int aiSpeedPct = buf.readVarInt();
         boolean wageringOn = buf.readBoolean();
+        int scoreMultPct = buf.readVarInt();
+        boolean mcrEightFan = buf.readBoolean();
+        String lItemId = buf.readString(128);
+        int lCount = buf.readVarInt();
         int actOrd = buf.readVarInt();
         ActionType aType = (actOrd >= 0 && actOrd < ActionType.values().length) ? ActionType.values()[actOrd] : null;
         int tile = buf.readVarInt();
@@ -336,6 +398,7 @@ public final class C2SMahjongActionPacket {
         }
         return new C2SMahjongActionPacket(
             pos, op, ruleId, hkMinFan, aiDiff, dealerOrd, allowTenpaiChg, scExTiles, muteVoice,
-            hideSpectators, aiSpeedPct, wageringOn, aType, tile, tiles);
+            hideSpectators, aiSpeedPct, wageringOn, scoreMultPct, mcrEightFan, lItemId, lCount,
+            aType, tile, tiles);
     }
 }

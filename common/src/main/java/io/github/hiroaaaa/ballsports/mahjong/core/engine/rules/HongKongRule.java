@@ -363,8 +363,8 @@ public final class HongKongRule implements MahjongRule {
                           WinEvaluation eval,
                           int[] scoreDeltas,
                           List<String> logs) {
-        int pts = eval.getPoints();
         if (tsumo) {
+            int pts = game.scaleScore(eval.getPoints());
             for (int s = 0; s < 4; s++) {
                 if (s == winnerSeat) {
                     continue;
@@ -377,7 +377,7 @@ public final class HongKongRule implements MahjongRule {
             logs.add("座位" + winnerSeat + " 自摸 " + eval.getYakuNames() + " (" + eval.getFan() + "番, 每家" + pts + "分)");
         } else {
             // 全铳：放铳者独付 2 * pts
-            int pay = pts * 2;
+            int pay = game.scaleScore(eval.getPoints() * 2);
             game.addScore(loserSeat, -pay);
             game.addScore(winnerSeat, pay);
             scoreDeltas[loserSeat] -= pay;

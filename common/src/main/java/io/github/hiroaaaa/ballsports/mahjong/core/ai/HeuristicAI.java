@@ -332,7 +332,8 @@ public final class HeuristicAI implements MahjongAI {
         MahjongRule rule = game.getRule();
         String id = rule.getRuleId();
         boolean isHk = "hk".equals(id);
-        boolean isMcr = "guobiao".equals(id);
+        boolean isMcr = "guobiao".equals(id)
+            && (game.getRuleSettings() == null || game.getRuleSettings().isMcrEightFanMinimum());
         if (!isHk && !isMcr) {
             return 0.0;
         }
@@ -625,6 +626,9 @@ public final class HeuristicAI implements MahjongAI {
                 return true;
             }
             return isSingleSuitPath(hand, call);
+        }
+        if ("guobiao".equals(id) && game.getRuleSettings() != null && !game.getRuleSettings().isMcrEightFanMinimum()) {
+            return true;
         }
         if ("hk".equals(id) || "guobiao".equals(id)) {
             // 对对胡路线禁止吃牌破型，鼓励碰出凑对对胡

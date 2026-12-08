@@ -14,7 +14,9 @@ import java.util.List;
  * - muteMaidVoice：是否静音本桌入座的车万女仆原始语音（默认 true，即默认关闭女仆原始语音）；
  * - hideHandsFromSpectators：是否对未入座观战者隐藏四家暗手牌（默认 false，即允许旁观可见）；
  * - aiActionSpeedPercent：AI 与女仆打牌速度百分比（25..400，默认 100）；
- * - wageringEnabled：是否开启物品下注模式（默认 false）。
+ * - wageringEnabled：是否开启物品下注模式（默认 false）；
+ * - scoreMultiplierPercent：局内积分倍率百分比（50/100/200/300/500/1000，默认 100 = 1x）；
+ * - mcrEightFanMinimum：国标麻将是否启用 8 番起和门槛（默认 true）。
  */
 public final class MahjongRuleSettings {
 
@@ -22,6 +24,10 @@ public final class MahjongRuleSettings {
     public static final int MIN_AI_ACTION_SPEED_PERCENT = 25;
     public static final int MAX_AI_ACTION_SPEED_PERCENT = 400;
     public static final int AI_ACTION_SPEED_STEP_PERCENT = 25;
+
+    public static final int[] SCORE_MULTIPLIER_PRESETS = {50, 100, 200, 300, 500, 1000};
+    public static final int DEFAULT_SCORE_MULTIPLIER_PERCENT = 100;
+    public static final boolean DEFAULT_MCR_EIGHT_FAN_MIN = true;
 
     public enum DealerRule {
         DICE_ROLL,
@@ -45,6 +51,8 @@ public final class MahjongRuleSettings {
     private final boolean hideHandsFromSpectators;
     private final int aiActionSpeedPercent;
     private final boolean wageringEnabled;
+    private final int scoreMultiplierPercent;
+    private final boolean mcrEightFanMinimum;
 
     public MahjongRuleSettings(DealerRule dealerRule,
                                boolean allowTenpaiChange,
@@ -52,7 +60,8 @@ public final class MahjongRuleSettings {
                                boolean sichuanExchangeTiles,
                                AIDifficulty aiDifficulty) {
         this(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty,
-            true, false, DEFAULT_AI_ACTION_SPEED_PERCENT, false);
+            true, false, DEFAULT_AI_ACTION_SPEED_PERCENT, false,
+            DEFAULT_SCORE_MULTIPLIER_PERCENT, DEFAULT_MCR_EIGHT_FAN_MIN);
     }
 
     public MahjongRuleSettings(DealerRule dealerRule,
@@ -62,7 +71,8 @@ public final class MahjongRuleSettings {
                                AIDifficulty aiDifficulty,
                                boolean muteMaidVoice) {
         this(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty,
-            muteMaidVoice, false, DEFAULT_AI_ACTION_SPEED_PERCENT, false);
+            muteMaidVoice, false, DEFAULT_AI_ACTION_SPEED_PERCENT, false,
+            DEFAULT_SCORE_MULTIPLIER_PERCENT, DEFAULT_MCR_EIGHT_FAN_MIN);
     }
 
     public MahjongRuleSettings(DealerRule dealerRule,
@@ -73,7 +83,8 @@ public final class MahjongRuleSettings {
                                boolean muteMaidVoice,
                                boolean hideHandsFromSpectators) {
         this(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty,
-            muteMaidVoice, hideHandsFromSpectators, DEFAULT_AI_ACTION_SPEED_PERCENT, false);
+            muteMaidVoice, hideHandsFromSpectators, DEFAULT_AI_ACTION_SPEED_PERCENT, false,
+            DEFAULT_SCORE_MULTIPLIER_PERCENT, DEFAULT_MCR_EIGHT_FAN_MIN);
     }
 
     public MahjongRuleSettings(DealerRule dealerRule,
@@ -85,7 +96,8 @@ public final class MahjongRuleSettings {
                                boolean hideHandsFromSpectators,
                                int aiActionSpeedPercent) {
         this(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty,
-            muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, false);
+            muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, false,
+            DEFAULT_SCORE_MULTIPLIER_PERCENT, DEFAULT_MCR_EIGHT_FAN_MIN);
     }
 
     public MahjongRuleSettings(DealerRule dealerRule,
@@ -97,6 +109,22 @@ public final class MahjongRuleSettings {
                                boolean hideHandsFromSpectators,
                                int aiActionSpeedPercent,
                                boolean wageringEnabled) {
+        this(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles, aiDifficulty,
+            muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled,
+            DEFAULT_SCORE_MULTIPLIER_PERCENT, DEFAULT_MCR_EIGHT_FAN_MIN);
+    }
+
+    public MahjongRuleSettings(DealerRule dealerRule,
+                               boolean allowTenpaiChange,
+                               int hkMinFan,
+                               boolean sichuanExchangeTiles,
+                               AIDifficulty aiDifficulty,
+                               boolean muteMaidVoice,
+                               boolean hideHandsFromSpectators,
+                               int aiActionSpeedPercent,
+                               boolean wageringEnabled,
+                               int scoreMultiplierPercent,
+                               boolean mcrEightFanMinimum) {
         this.dealerRule = dealerRule == null ? DealerRule.WINNER_DEALER : dealerRule;
         this.allowTenpaiChange = allowTenpaiChange;
         this.hkMinFan = normalizeHkMinFan(hkMinFan);
@@ -106,12 +134,65 @@ public final class MahjongRuleSettings {
         this.hideHandsFromSpectators = hideHandsFromSpectators;
         this.aiActionSpeedPercent = clampAiActionSpeedPercent(aiActionSpeedPercent);
         this.wageringEnabled = wageringEnabled;
+        this.scoreMultiplierPercent = normalizeScoreMultiplierPercent(scoreMultiplierPercent);
+        this.mcrEightFanMinimum = mcrEightFanMinimum;
     }
 
     public static MahjongRuleSettings defaults() {
         return new MahjongRuleSettings(
             DealerRule.WINNER_DEALER, true, 3, true, AIDifficulty.NORMAL,
-            true, false, DEFAULT_AI_ACTION_SPEED_PERCENT, false);
+            true, false, DEFAULT_AI_ACTION_SPEED_PERCENT, false,
+            DEFAULT_SCORE_MULTIPLIER_PERCENT, DEFAULT_MCR_EIGHT_FAN_MIN);
+    }
+
+    public static int normalizeScoreMultiplierPercent(int percent) {
+        if (percent <= 0) {
+            return DEFAULT_SCORE_MULTIPLIER_PERCENT;
+        }
+        int best = SCORE_MULTIPLIER_PRESETS[0];
+        int bestDiff = Integer.MAX_VALUE;
+        for (int preset : SCORE_MULTIPLIER_PRESETS) {
+            if (preset == percent) {
+                return preset;
+            }
+            int diff = Math.abs(preset - percent);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = preset;
+            }
+        }
+        return best;
+    }
+
+    public static int stepScoreMultiplierPercent(int current, int direction, boolean wrap) {
+        int normalized = normalizeScoreMultiplierPercent(current);
+        int idx = 1;
+        for (int i = 0; i < SCORE_MULTIPLIER_PRESETS.length; i++) {
+            if (SCORE_MULTIPLIER_PRESETS[i] == normalized) {
+                idx = i;
+                break;
+            }
+        }
+        int len = SCORE_MULTIPLIER_PRESETS.length;
+        int nextIdx;
+        if (wrap) {
+            nextIdx = (idx + (direction >= 0 ? 1 : len - 1)) % len;
+        } else {
+            nextIdx = Math.max(0, Math.min(len - 1, idx + (direction >= 0 ? 1 : -1)));
+        }
+        return SCORE_MULTIPLIER_PRESETS[nextIdx];
+    }
+
+    public static int nextScoreMultiplierPercent(int current) {
+        return stepScoreMultiplierPercent(current, 1, true);
+    }
+
+    public static String formatScoreMultiplier(int percent) {
+        int normalized = normalizeScoreMultiplierPercent(percent);
+        if (normalized == 50) {
+            return "0.5x";
+        }
+        return (normalized / 100) + "x";
     }
 
     public static int clampAiActionSpeedPercent(int percent) {
@@ -176,49 +257,78 @@ public final class MahjongRuleSettings {
         return wageringEnabled;
     }
 
+    public int getScoreMultiplierPercent() {
+        return scoreMultiplierPercent;
+    }
+
+    public boolean isMcrEightFanMinimum() {
+        return mcrEightFanMinimum;
+    }
+
     public MahjongRuleSettings withDealerRule(DealerRule next) {
         return new MahjongRuleSettings(next, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
-            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled);
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled,
+            scoreMultiplierPercent, mcrEightFanMinimum);
     }
 
     public MahjongRuleSettings withAllowTenpaiChange(boolean allow) {
         return new MahjongRuleSettings(dealerRule, allow, hkMinFan, sichuanExchangeTiles,
-            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled);
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled,
+            scoreMultiplierPercent, mcrEightFanMinimum);
     }
 
     public MahjongRuleSettings withHkMinFan(int fan) {
         return new MahjongRuleSettings(dealerRule, allowTenpaiChange, fan, sichuanExchangeTiles,
-            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled);
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled,
+            scoreMultiplierPercent, mcrEightFanMinimum);
     }
 
     public MahjongRuleSettings withSichuanExchangeTiles(boolean enabled) {
         return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, enabled,
-            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled);
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled,
+            scoreMultiplierPercent, mcrEightFanMinimum);
     }
 
     public MahjongRuleSettings withAiDifficulty(AIDifficulty diff) {
         return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
-            diff, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled);
+            diff, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled,
+            scoreMultiplierPercent, mcrEightFanMinimum);
     }
 
     public MahjongRuleSettings withMuteMaidVoice(boolean mute) {
         return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
-            aiDifficulty, mute, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled);
+            aiDifficulty, mute, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled,
+            scoreMultiplierPercent, mcrEightFanMinimum);
     }
 
     public MahjongRuleSettings withHideHandsFromSpectators(boolean hide) {
         return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
-            aiDifficulty, muteMaidVoice, hide, aiActionSpeedPercent, wageringEnabled);
+            aiDifficulty, muteMaidVoice, hide, aiActionSpeedPercent, wageringEnabled,
+            scoreMultiplierPercent, mcrEightFanMinimum);
     }
 
     public MahjongRuleSettings withAiActionSpeedPercent(int percent) {
         return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
-            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, percent, wageringEnabled);
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, percent, wageringEnabled,
+            scoreMultiplierPercent, mcrEightFanMinimum);
     }
 
     public MahjongRuleSettings withWageringEnabled(boolean enabled) {
         return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
-            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, enabled);
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, enabled,
+            scoreMultiplierPercent, mcrEightFanMinimum);
+    }
+
+    public MahjongRuleSettings withScoreMultiplierPercent(int percent) {
+        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled,
+            percent, mcrEightFanMinimum);
+    }
+
+    public MahjongRuleSettings withMcrEightFanMinimum(boolean enabled) {
+        return new MahjongRuleSettings(dealerRule, allowTenpaiChange, hkMinFan, sichuanExchangeTiles,
+            aiDifficulty, muteMaidVoice, hideHandsFromSpectators, aiActionSpeedPercent, wageringEnabled,
+            scoreMultiplierPercent, enabled);
     }
 
     /**
@@ -281,6 +391,8 @@ public final class MahjongRuleSettings {
             && hideHandsFromSpectators == o.hideHandsFromSpectators
             && aiActionSpeedPercent == o.aiActionSpeedPercent
             && wageringEnabled == o.wageringEnabled
+            && scoreMultiplierPercent == o.scoreMultiplierPercent
+            && mcrEightFanMinimum == o.mcrEightFanMinimum
             && dealerRule == o.dealerRule
             && aiDifficulty == o.aiDifficulty;
     }
@@ -296,6 +408,8 @@ public final class MahjongRuleSettings {
         h = 31 * h + (hideHandsFromSpectators ? 1 : 0);
         h = 31 * h + aiActionSpeedPercent;
         h = 31 * h + (wageringEnabled ? 1 : 0);
+        h = 31 * h + scoreMultiplierPercent;
+        h = 31 * h + (mcrEightFanMinimum ? 1 : 0);
         return h;
     }
 }

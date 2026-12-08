@@ -34,11 +34,14 @@ public final class MahjongWageringSession {
     private final boolean[] seatConfirmed = new boolean[4];
     @SuppressWarnings("unchecked")
     private final List<WageringItemEntry>[] seatEscrow = new List[4];
+    @SuppressWarnings("unchecked")
+    private final List<WageringItemEntry>[] seatLoanEscrow = new List[4];
     private final List<WageringItemEntry> sharedPotCarryover = new ArrayList<WageringItemEntry>();
 
     public MahjongWageringSession() {
         for (int s = 0; s < 4; s++) {
             seatEscrow[s] = new ArrayList<WageringItemEntry>();
+            seatLoanEscrow[s] = new ArrayList<WageringItemEntry>();
         }
     }
 
@@ -57,6 +60,7 @@ public final class MahjongWageringSession {
             seatRoles[s] = WageringSeatRole.AI;
             seatConfirmed[s] = false;
             seatEscrow[s].clear();
+            seatLoanEscrow[s].clear();
         }
         sharedPotCarryover.clear();
     }
@@ -104,6 +108,12 @@ public final class MahjongWageringSession {
     }
 
     public WageringValidationResult validateBet(int seat, List<WageringItemEntry> submitted) {
+        return validateBetWithLoan(seat, submitted, Collections.<WageringItemEntry>emptyList());
+    }
+
+    public WageringValidationResult validateBetWithLoan(int seat,
+                                                        List<WageringItemEntry> realSubmitted,
+                                                        List<WageringItemEntry> loanSubmitted) {
         if (!matchActive || !windowActive) {
             return WageringValidationResult.rejected("message.ballsports.mahjong.wager_err_no_window", benchmarkItemId, benchmarkCount);
         }
@@ -113,7 +123,14 @@ public final class MahjongWageringSession {
         if (seatConfirmed[seat]) {
             return WageringValidationResult.rejected("message.ballsports.mahjong.wager_err_already_confirmed", benchmarkItemId, benchmarkCount);
         }
-        List<WageringItemEntry> merged = WageringItemEntry.mergeByItemId(submitted);
+        List<WageringItemEntry> combined = new ArrayList<WageringItemEntry>();
+        if (realSubmitted != null) {
+            combined.addAll(realSubmitted);
+        }
+        if (loanSubmitted != null) {
+            combined.addAll(loanSubmitted);
+        }
+        List<WageringItemEntry> merged = WageringItemEntry.mergeByItemId(combined);
         if (merged.isEmpty()) {
             return WageringValidationResult.rejected("message.ballsports.mahjong.wager_err_empty", benchmarkItemId, benchmarkCount);
         }
@@ -133,17 +150,34 @@ public final class MahjongWageringSession {
     }
 
     public WageringValidationResult submitBet(int seat, List<WageringItemEntry> submitted) {
-        WageringValidationResult check = validateBet(seat, submitted);
+        return submitBetWithLoan(seat, submitted, Collections.<WageringItemEntry>emptyList());
+    }
+
+    public WageringValidationResult submitBetWithLoan(int seat,
+                                                      List<WageringItemEntry> realSubmitted,
+                                                      List<WageringItemEntry> loanSubmitted) {
+        WageringValidationResult check = validateBetWithLoan(seat, realSubmitted, loanSubmitted);
         if (!check.isAccepted()) {
             return check;
         }
-        List<WageringItemEntry> merged = WageringItemEntry.mergeByItemId(submitted);
+        List<WageringItemEntry> combined = new ArrayList<WageringItemEntry>();
+        if (realSubmitted != null) {
+            combined.addAll(realSubmitted);
+        }
+        if (loanSubmitted != null) {
+            combined.addAll(loanSubmitted);
+        }
+        List<WageringItemEntry> mergedTotal = WageringItemEntry.mergeByItemId(combined);
+        List<WageringItemEntry> mergedLoans = WageringItemEntry.mergeByItemId(loanSubmitted);
         if (mode == WageringMode.MULTIPLAYER && benchmarkItemId.isEmpty()) {
-            WageringItemEntry first = merged.get(0);
+            WageringItemEntry first = mergedTotal.get(0);
             benchmarkItemId = first.getItemId();
             benchmarkCount = first.getCount();
         }
-        addEntriesToList(seatEscrow[seat], merged);
+        addEntriesToList(seatEscrow[seat], mergedTotal);
+        if (!mergedLoans.isEmpty()) {
+            addEntriesToList(seatLoanEscrow[seat], mergedLoans);
+        }
         seatConfirmed[seat] = true;
         closeWindowIfAllConfirmed();
         return WageringValidationResult.ok();
@@ -395,7 +429,7 @@ public final class MahjongWageringSession {
             List<WageringItemEntry> doubled = new ArrayList<WageringItemEntry>(totalPot.size());
             for (int i = 0; i < totalPot.size(); i++) {
                 WageringItemEntry e = totalPot.get(i);
-                doubled.add(new WageringItemEntry(e.getItemId(), e.getCount() * 2));
+                doubled.add(new WageringItemEntry(e.getItemId(), WageringLoanLedger.saturatedMultiply(e.getCount(), 2)));
             }
             payouts.put(Integer.valueOf(winnerSeat), doubled);
             return new WageringMatchSettlement(
@@ -442,6 +476,28 @@ public final class MahjongWageringSession {
         return WageringItemEntry.mergeByItemId(seatEscrow[seat]);
     }
 
+    public List<WageringItemEntry> getSeatLoanEscrow(int seat) {
+        if (seat < 0 || seat >= 4) {
+            return Collections.emptyList();
+        }
+        return WageringItemEntry.mergeByItemId(seatLoanEscrow[seat]);
+    }
+
+    public List<WageringItemEntry> drainSeatLoanEscrow(int seat) {
+        if (seat < 0 || seat >= 4) {
+            return Collections.emptyList();
+        }
+        List<WageringItemEntry> out = WageringItemEntry.mergeByItemId(seatLoanEscrow[seat]);
+        seatLoanEscrow[seat].clear();
+        return out;
+    }
+
+    public void clearAllLoanEscrows() {
+        for (int s = 0; s < 4; s++) {
+            seatLoanEscrow[s].clear();
+        }
+    }
+
     public List<WageringItemEntry> getSharedPotCarryover() {
         return WageringItemEntry.mergeByItemId(sharedPotCarryover);
     }
@@ -482,6 +538,28 @@ public final class MahjongWageringSession {
                              boolean[] confirmed,
                              List<WageringItemEntry>[] escrows,
                              List<WageringItemEntry> sharedPot) {
+        restoreState(
+            matchActive, mode, handNumber, completedAgariHands, drawRolloverCount, targetHands,
+            windowActive, windowTicksRemaining, benchmarkItemId, benchmarkCount,
+            roles, confirmed, escrows, null, sharedPot
+        );
+    }
+
+    public void restoreState(boolean matchActive,
+                             WageringMode mode,
+                             int handNumber,
+                             int completedAgariHands,
+                             int drawRolloverCount,
+                             int targetHands,
+                             boolean windowActive,
+                             int windowTicksRemaining,
+                             String benchmarkItemId,
+                             int benchmarkCount,
+                             WageringSeatRole[] roles,
+                             boolean[] confirmed,
+                             List<WageringItemEntry>[] escrows,
+                             List<WageringItemEntry>[] seatLoans,
+                             List<WageringItemEntry> sharedPot) {
         reset();
         this.matchActive = matchActive;
         this.mode = mode == null ? WageringMode.NONE : mode;
@@ -502,6 +580,9 @@ public final class MahjongWageringSession {
             }
             if (escrows != null && s < escrows.length && escrows[s] != null) {
                 addEntriesToList(this.seatEscrow[s], escrows[s]);
+            }
+            if (seatLoans != null && s < seatLoans.length && seatLoans[s] != null) {
+                addEntriesToList(this.seatLoanEscrow[s], seatLoans[s]);
             }
         }
         if (sharedPot != null) {

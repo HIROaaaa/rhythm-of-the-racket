@@ -366,7 +366,7 @@ public final class SichuanRule implements MahjongRule {
                           WinEvaluation eval,
                           int[] scoreDeltas,
                           List<String> logs) {
-        int pts = eval.getPoints();
+        int pts = game.scaleScore(eval.getPoints());
         if (tsumo) {
             for (int s = 0; s < 4; s++) {
                 if (s == winnerSeat || game.isWon(s)) {
@@ -395,7 +395,7 @@ public final class SichuanRule implements MahjongRule {
                                int[] scoreDeltas,
                                List<String> logs) {
         if (kongType == MeldType.AN_GANG) {
-            int pay = 2 * BASE_UNIT;
+            int pay = game.scaleScore(2 * BASE_UNIT);
             for (int s = 0; s < 4; s++) {
                 if (s == seat || game.isWon(s)) {
                     continue;
@@ -407,7 +407,7 @@ public final class SichuanRule implements MahjongRule {
             }
             logs.add("座位" + seat + " 暗杠下雨（每家" + pay + "分）");
         } else if (kongType == MeldType.MIN_GANG) {
-            int pay = 2 * BASE_UNIT;
+            int pay = game.scaleScore(2 * BASE_UNIT);
             if (targetSeat >= 0 && targetSeat != seat && !game.isWon(targetSeat)) {
                 game.addScore(targetSeat, -pay);
                 game.addScore(seat, pay);
@@ -416,7 +416,7 @@ public final class SichuanRule implements MahjongRule {
                 logs.add("座位" + seat + " 直杠刮风（座位" + targetSeat + "付" + pay + "分）");
             }
         } else if (kongType == MeldType.JIA_GANG) {
-            int pay = BASE_UNIT;
+            int pay = game.scaleScore(BASE_UNIT);
             for (int s = 0; s < 4; s++) {
                 if (s == seat || game.isWon(s)) {
                     continue;
@@ -485,17 +485,18 @@ public final class SichuanRule implements MahjongRule {
         }
 
         // 3. 查花猪：手里留有定缺花色者，顶格(16分)赔付全部已听牌玩家
+        int huazhuPenalty = game.scaleScore(MAX_PENALTY_POINTS);
         for (int s = 0; s < 4; s++) {
             if (!active[s] || !huazhu[s]) {
                 continue;
             }
             for (int t = 0; t < 4; t++) {
                 if (active[t] && tenpai[t]) {
-                    game.addScore(s, -MAX_PENALTY_POINTS);
-                    game.addScore(t, MAX_PENALTY_POINTS);
-                    scoreDeltas[s] -= MAX_PENALTY_POINTS;
-                    scoreDeltas[t] += MAX_PENALTY_POINTS;
-                    logs.add("查花猪：座位" + s + " 赔付听牌座位" + t + " " + MAX_PENALTY_POINTS + "分");
+                    game.addScore(s, -huazhuPenalty);
+                    game.addScore(t, huazhuPenalty);
+                    scoreDeltas[s] -= huazhuPenalty;
+                    scoreDeltas[t] += huazhuPenalty;
+                    logs.add("查花猪：座位" + s + " 赔付听牌座位" + t + " " + huazhuPenalty + "分");
                 }
             }
         }
@@ -507,7 +508,7 @@ public final class SichuanRule implements MahjongRule {
             }
             for (int t = 0; t < 4; t++) {
                 if (active[t] && tenpai[t]) {
-                    int pen = maxTenpaiPoints[t];
+                    int pen = game.scaleScore(maxTenpaiPoints[t]);
                     game.addScore(s, -pen);
                     game.addScore(t, pen);
                     scoreDeltas[s] -= pen;

@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.MahjongWageringSession;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringFoldDistribution;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry;
+import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringLoanLedger;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMatchSettlement;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringSeatRole;
@@ -324,5 +325,142 @@ class MahjongWageringTest {
                 assertEquals(t, sum);
             }
         }
+    }
+
+    @Test
+    void testLoanWinOffsetPriorDebtAndNetProfit() {
+        java.util.UUID p0 = new java.util.UUID(0L, 100L);
+        WageringLoanLedger ledger = new WageringLoanLedger();
+        // 历史欠款：4 颗钻石
+        ledger.addDebt(p0, "minecraft:diamond", 4);
+
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, false, false, false}, 1);
+        session.openWageringWindowForDealtHand();
+        // 本局混合投入：实物 3 钻石 + 贷款 7 钻石 = 总下注 10 钻石
+        assertTrue(session.submitBetWithLoan(0,
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 3)),
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 7))
+        ).isAccepted());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10)), session.getSeatEscrow(0));
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 7)), session.getSeatLoanEscrow(0));
+
+        List<WageringItemEntry> matchLoans = session.drainSeatLoanEscrow(0);
+        assertTrue(session.getSeatLoanEscrow(0).isEmpty());
+
+        WageringMatchSettlement res = session.settleMatch(new int[]{35000, 22000, 22000, 21000});
+        assertEquals(WageringMatchSettlement.Outcome.SOLO_WIN_DOUBLE, res.getOutcome());
+        List<WageringItemEntry> gross = res.getPayoutsBySeat().get(Integer.valueOf(0));
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 20)), gross);
+
+        // 赢 20 钻石：先抵本局贷款 7 -> 再抵历史欠款 4 -> 净盈利 9 钻石，且账本清零！
+        WageringLoanLedger.WinOffsetResult offset = ledger.settleWinnerAndOffsetDebts(p0, gross, matchLoans);
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 7)), offset.getOffsetMatchLoans());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4)), offset.getOffsetPriorDebts());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 9)), offset.getNetPayouts());
+        assertTrue(offset.getUnpaidMatchLoans().isEmpty());
+        assertFalse(ledger.hasAnyDebt(p0));
+    }
+
+    @Test
+    void testLoanLossFoldAndIncrementalAutoRepayment() {
+        java.util.UUID p0 = new java.util.UUID(0L, 200L);
+        java.util.UUID p1 = new java.util.UUID(0L, 201L);
+        WageringLoanLedger ledger = new WageringLoanLedger();
+
+        // 多人局：P0 全额用贷款设定底注 (64 绿宝石)，P1 实物 32 + 贷款 32 跟注
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, true, false, false}, 1);
+        session.openWageringWindowForDealtHand();
+        assertTrue(session.submitBetWithLoan(0,
+            Collections.<WageringItemEntry>emptyList(),
+            Collections.singletonList(new WageringItemEntry("minecraft:emerald", 64))
+        ).isAccepted());
+        assertEquals("minecraft:emerald", session.getBenchmarkItemId());
+        assertEquals(64, session.getBenchmarkCount());
+
+        // 若实物+贷款总额不等于标杆 64 则拒绝，恰好等于 64 则放行
+        assertFalse(session.submitBetWithLoan(1,
+            Collections.singletonList(new WageringItemEntry("minecraft:emerald", 30)),
+            Collections.singletonList(new WageringItemEntry("minecraft:emerald", 32))
+        ).isAccepted());
+        assertTrue(session.submitBetWithLoan(1,
+            Collections.singletonList(new WageringItemEntry("minecraft:emerald", 32)),
+            Collections.singletonList(new WageringItemEntry("minecraft:emerald", 32))
+        ).isAccepted());
+
+        // P0 输给 P1：P0 的 64 绿宝石贷款计入持久化欠款账本
+        List<WageringItemEntry> p0Loans = session.drainSeatLoanEscrow(0);
+        List<WageringItemEntry> p1Loans = session.drainSeatLoanEscrow(1);
+        WageringMatchSettlement res = session.settleMatch(new int[]{18000, 42000, 20000, 20000});
+        assertEquals(WageringMatchSettlement.Outcome.MULTIPLAYER_WIN_ALL, res.getOutcome());
+        assertEquals(1, res.getWinnerSeat());
+
+        ledger.addDebts(p0, p0Loans);
+        assertEquals(64, ledger.getDebt(p0, "minecraft:emerald"));
+        WageringLoanLedger.WinOffsetResult p1Offset = ledger.settleWinnerAndOffsetDebts(
+            p1, res.getPayoutsBySeat().get(Integer.valueOf(1)), p1Loans);
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:emerald", 96)), p1Offset.getNetPayouts());
+        assertFalse(ledger.hasAnyDebt(p1));
+
+        // 模拟玩家 P0 分多次获取绿宝石并自动追债扣除直至归零
+        assertTrue(ledger.hasAnyDebt(p0));
+        assertEquals(20, ledger.reclaimDebt(p0, "minecraft:emerald", 20));
+        assertEquals(44, ledger.getDebt(p0, "minecraft:emerald"));
+        assertEquals(30, ledger.reclaimDebt(p0, "minecraft:emerald", 30));
+        assertEquals(14, ledger.getDebt(p0, "minecraft:emerald"));
+        assertEquals(14, ledger.reclaimDebt(p0, "minecraft:emerald", 64));
+        assertEquals(0, ledger.getDebt(p0, "minecraft:emerald"));
+        assertFalse(ledger.hasAnyDebt(p0));
+        assertFalse(ledger.hasAnyDebts());
+
+        // 拆桌核销防刷：本局纯贷款下注若中途 reset()，贷款全部作废，绝不生成欠款或虚空物
+        MahjongWageringSession breakSession = new MahjongWageringSession();
+        breakSession.beginMatch(new boolean[]{true, false, false, false}, 4);
+        breakSession.openWageringWindowForDealtHand();
+        assertTrue(breakSession.submitBetWithLoan(0,
+            Collections.<WageringItemEntry>emptyList(),
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 500))
+        ).isAccepted());
+        assertFalse(breakSession.getSeatLoanEscrow(0).isEmpty());
+        breakSession.reset();
+        assertTrue(breakSession.getSeatLoanEscrow(0).isEmpty());
+        assertTrue(breakSession.getPotSummary().isEmpty());
+        assertFalse(ledger.hasAnyDebts());
+    }
+
+    @Test
+    void testLargeLoanAmountsAndSaturationNoOverflow() {
+        java.util.UUID whale = new java.util.UUID(0L, 999L);
+        WageringLoanLedger ledger = new WageringLoanLedger();
+
+        // 放宽单次与累计上限：单次借贷 100,000 与 500,000,000，无 64/512 低封顶
+        MahjongWageringSession big = new MahjongWageringSession();
+        big.beginMatch(new boolean[]{true, false, false, false}, 1);
+        big.openWageringWindowForDealtHand();
+        assertTrue(big.submitBetWithLoan(0,
+            Collections.<WageringItemEntry>emptyList(),
+            Collections.singletonList(new WageringItemEntry("minecraft:gold_ingot", 100_000))
+        ).isAccepted());
+
+        ledger.addDebt(whale, "minecraft:gold_ingot", 500_000_000);
+        assertEquals(500_000_000, ledger.getDebt(whale, "minecraft:gold_ingot"));
+        ledger.addDebt(whale, "minecraft:gold_ingot", 500_000_000);
+        assertEquals(WageringLoanLedger.MAX_SAFE_COUNT, ledger.getDebt(whale, "minecraft:gold_ingot"));
+        ledger.addDebt(whale, "minecraft:gold_ingot", 999_999);
+        assertEquals(WageringLoanLedger.MAX_SAFE_COUNT, ledger.getDebt(whale, "minecraft:gold_ingot"));
+
+        // 单人 2x 超大额结算出奖亦采用饱和运算，绝不溢出为负数
+        MahjongWageringSession overflowSolo = new MahjongWageringSession();
+        overflowSolo.beginMatch(new boolean[]{true, false, false, false}, 1);
+        overflowSolo.openWageringWindowForDealtHand();
+        assertTrue(overflowSolo.submitBetWithLoan(0,
+            Collections.<WageringItemEntry>emptyList(),
+            Collections.singletonList(new WageringItemEntry("minecraft:iron_ingot", 700_000_000))
+        ).isAccepted());
+        WageringMatchSettlement satRes = overflowSolo.settleMatch(new int[]{40000, 20000, 20000, 20000});
+        int doubled = satRes.getPayoutsBySeat().get(Integer.valueOf(0)).get(0).getCount();
+        assertEquals(WageringLoanLedger.MAX_SAFE_COUNT, doubled);
+        assertTrue(doubled > 0);
     }
 }

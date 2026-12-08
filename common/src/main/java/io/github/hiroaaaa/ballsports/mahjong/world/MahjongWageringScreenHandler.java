@@ -48,20 +48,20 @@ public class MahjongWageringScreenHandler extends ScreenHandler {
         super(TYPE, syncId);
         this.tablePos = tablePos != null ? tablePos : BlockPos.ORIGIN;
 
-        int wagerStartX = 65;
-        int wagerY = 72;
+        int wagerStartX = 73;
+        int wagerY = 71;
         for (int i = 0; i < WAGER_SLOT_COUNT; i++) {
             this.addSlot(new Slot(this.wagerInput, i, wagerStartX + i * 18, wagerY));
         }
 
-        int invX = 29;
-        int invY = 130;
+        int invX = 37;
+        int invY = 185;
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 this.addSlot(new Slot(playerInv, col + row * 9 + 9, invX + col * 18, invY + row * 18));
             }
         }
-        int hotbarY = 188;
+        int hotbarY = 243;
         for (int col = 0; col < 9; col++) {
             this.addSlot(new Slot(playerInv, col, invX + col * 18, hotbarY));
         }

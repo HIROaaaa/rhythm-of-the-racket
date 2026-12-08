@@ -864,9 +864,9 @@ public final class RiichiRule implements MahjongRule {
                 }
                 int pay;
                 if (winnerIsDealer || s == game.getDealerSeat()) {
-                    pay = ceil100(basePoints * 2) + honbaBonusPerPayer;
+                    pay = game.scaleScore(ceil100(basePoints * 2) + honbaBonusPerPayer);
                 } else {
-                    pay = ceil100(basePoints) + honbaBonusPerPayer;
+                    pay = game.scaleScore(ceil100(basePoints) + honbaBonusPerPayer);
                 }
                 game.addScore(s, -pay);
                 game.addScore(winnerSeat, pay);
@@ -874,7 +874,7 @@ public final class RiichiRule implements MahjongRule {
                 scoreDeltas[winnerSeat] += pay;
             }
         } else {
-            int pay = computeTotalWinningScore(basePoints, winnerIsDealer) + game.getHonba() * 300;
+            int pay = game.scaleScore(computeTotalWinningScore(basePoints, winnerIsDealer) + game.getHonba() * 300);
             game.addScore(loserSeat, -pay);
             game.addScore(winnerSeat, pay);
             scoreDeltas[loserSeat] -= pay;
@@ -922,8 +922,18 @@ public final class RiichiRule implements MahjongRule {
             logs.add("荒牌流局（" + tenpaiCount + "家听牌，无罚符）");
             return;
         }
-        int gain = 3000 / tenpaiCount;
-        int loss = 3000 / (4 - tenpaiCount);
+        int gain;
+        int loss;
+        if (tenpaiCount == 1) {
+            loss = game.scaleScore(1000);
+            gain = loss * 3;
+        } else if (tenpaiCount == 2) {
+            loss = game.scaleScore(1500);
+            gain = loss;
+        } else {
+            gain = game.scaleScore(1000);
+            loss = gain * 3;
+        }
         for (int s = 0; s < 4; s++) {
             if (tenpai[s]) {
                 game.addScore(s, gain);
