@@ -1,7 +1,13 @@
-package io.github.hiroaaaa.ballsports.compat.maid;
+package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.task.MaidTaskConfigGui;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongConfigContainer;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDrillMode;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongExtension;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.entity.player.PlayerInventory;

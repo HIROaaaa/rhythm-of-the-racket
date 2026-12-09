@@ -4,6 +4,8 @@ import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.ClientPlatformHelper;
+import io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeBilliardsTableRenderer;
+import io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeMahjongTableRenderer;
 import io.github.hiroaaaa.ballsports.sport.badminton.client.BadmintonRacketBakedModel;
 import io.github.hiroaaaa.ballsports.sport.pingpong.client.PaddleBakedModel;
 import net.minecraft.block.Block;
@@ -284,6 +286,6 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 
 	@Override
 	public void initOptionalMaidClient() {
-		io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat.registerClient();
+		io.github.hiroaaaa.ballsports.compat.maid.client.MaidPingPongClientCompat.registerClient();
 	}
 }

@@ -5,6 +5,12 @@ architectury {
 
 loom {
 	accessWidenerPath = project(':common').file('src/main/resources/ballsports.accesswidener')
+	mods {
+		ballsports {
+			sourceSet sourceSets.main
+			sourceSet project(':common').sourceSets.main
+		}
+	}
 }
 
 configurations {
@@ -12,7 +18,6 @@ configurations {
 	shadowCommon
 	compileClasspath.extendsFrom common
 	runtimeClasspath.extendsFrom common
-	developmentNeoForge.extendsFrom common
 }
 
 sourceSets {

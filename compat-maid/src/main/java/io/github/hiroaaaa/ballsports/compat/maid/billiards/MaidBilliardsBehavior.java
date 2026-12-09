@@ -8,7 +8,6 @@ import io.github.hiroaaaa.ballsports.compat.maid.MaidBallSportsTask;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MaidMotionController;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MotionProfile;
-import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
@@ -290,7 +289,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			if (this.animSyncCooldown <= 0) {
 				StrokeType aimStroke = rest ? StrokeType.BILLIARDS_AIM_REST : StrokeType.BILLIARDS_AIM;
 				ModNetworking.broadcastEntityAnim(
-						world, maid, EntityAnimCache.SPORT_BILLIARDS, PlayerHand.FOREHAND, aimStroke,
+						world, maid, ModNetworking.ENTITY_ANIM_SPORT_BILLIARDS, PlayerHand.FOREHAND, aimStroke,
 						(float) this.plannedShot.power(), 10, 0);
 				BilliardsNetwork.broadcastPose(
 						world, maid.getUuid(), maid.getId(), table.getPos(), true,
@@ -311,7 +310,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 			StrokeType strokeType = rest ? StrokeType.BILLIARDS_STROKE_REST : StrokeType.BILLIARDS_STROKE;
 			ModNetworking.broadcastEntityAnim(
-					world, maid, EntityAnimCache.SPORT_BILLIARDS, PlayerHand.FOREHAND, strokeType,
+					world, maid, ModNetworking.ENTITY_ANIM_SPORT_BILLIARDS, PlayerHand.FOREHAND, strokeType,
 					(float) this.plannedShot.power(), 11, 0);
 			BilliardsNetwork.broadcastPose(
 					world, maid.getUuid(), maid.getId(), table.getPos(), false,

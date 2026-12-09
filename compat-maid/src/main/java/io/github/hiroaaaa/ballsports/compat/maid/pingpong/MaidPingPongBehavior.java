@@ -603,7 +603,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 								MatchBallHelper.getSessionUuid(consumedBall));
 					}
 					io.github.hiroaaaa.ballsports.core.net.ModNetworking.broadcastEntityAnim(
-							world, maid, io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
+							world, maid, io.github.hiroaaaa.ballsports.core.net.ModNetworking.ENTITY_ANIM_SPORT_PINGPONG,
 							PlayerHand.FOREHAND, StrokeType.PUSH_FOREHAND, 0.45F, 10, 0);
 					triggerVisibleMaidSwing(maid);
 					world.playSound(null, maid.getX(), maid.getY(), maid.getZ(),
@@ -991,7 +991,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				long nowTime = world.getTime();
 				if (this.lastWindupSentStroke != windupStroke || (nowTime - this.lastWindupSentTick) >= 5L) {
 					io.github.hiroaaaa.ballsports.core.net.ModNetworking.broadcastEntityAnim(
-							world, maid, io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
+							world, maid, io.github.hiroaaaa.ballsports.core.net.ModNetworking.ENTITY_ANIM_SPORT_PINGPONG,
 							previewHand, windupStroke, 0.72F, 12, 0);
 					this.lastWindupSentStroke = windupStroke;
 					this.lastWindupSentTick = nowTime;
@@ -1010,7 +1010,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				long nowTime = world.getTime();
 				if (this.lastWindupSentStroke != windupStroke || (nowTime - this.lastWindupSentTick) >= 5L) {
 					io.github.hiroaaaa.ballsports.core.net.ModNetworking.broadcastEntityAnim(
-							world, maid, io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
+							world, maid, io.github.hiroaaaa.ballsports.core.net.ModNetworking.ENTITY_ANIM_SPORT_PINGPONG,
 							previewHand, windupStroke, 0.78F, 12, 0);
 					this.lastWindupSentStroke = windupStroke;
 					this.lastWindupSentTick = nowTime;
@@ -1515,7 +1515,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				: (hand == PlayerHand.BACKHAND ? StrokeType.DRIVE_BACKHAND : StrokeType.DRIVE_FOREHAND))
 				: stroke;
 		io.github.hiroaaaa.ballsports.core.net.ModNetworking.broadcastEntityAnim(
-				world, maid, io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG,
+				world, maid, io.github.hiroaaaa.ballsports.core.net.ModNetworking.ENTITY_ANIM_SPORT_PINGPONG,
 				hand, animStroke, (float) power, actualSmashShot ? 11 : 10, 0);
 		boolean hitOk = actualSmashShot
 				? ball.hitBySolvedSmash(maid, solvedVelocity, spin, forward, 1.0, hand, animStroke)

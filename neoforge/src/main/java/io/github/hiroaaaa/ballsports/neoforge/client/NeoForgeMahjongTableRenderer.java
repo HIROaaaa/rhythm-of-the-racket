@@ -1,4 +1,4 @@
-package io.github.hiroaaaa.ballsports.neoforge;
+package io.github.hiroaaaa.ballsports.neoforge.client;
 
 import io.github.hiroaaaa.ballsports.mahjong.client.MahjongTableRenderer;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
@@ -13,20 +13,20 @@ import net.minecraft.util.math.Box;
  */
 public class NeoForgeMahjongTableRenderer extends MahjongTableRenderer {
 
-    public NeoForgeMahjongTableRenderer(BlockEntityRendererFactory.Context ctx) {
-        super(ctx);
-    }
+	public NeoForgeMahjongTableRenderer(BlockEntityRendererFactory.Context ctx) {
+		super(ctx);
+	}
 
-    @Override
-    public Box getRenderBoundingBox(MahjongTableBlockEntity blockEntity) {
-        BlockPos pos = blockEntity.getPos();
-        return new Box(
-            pos.getX() - 2.6D,
-            pos.getY() - 0.1D,
-            pos.getZ() - 2.6D,
-            pos.getX() + 3.6D,
-            pos.getY() + 2.6D,
-            pos.getZ() + 3.6D
-        );
-    }
+	@Override
+	public Box getRenderBoundingBox(MahjongTableBlockEntity blockEntity) {
+		BlockPos pos = blockEntity.getPos();
+		return new Box(
+				pos.getX() - 2.6D,
+				pos.getY() - 0.1D,
+				pos.getZ() - 2.6D,
+				pos.getX() + 3.6D,
+				pos.getY() + 2.6D,
+				pos.getZ() + 3.6D
+		);
+	}
 }

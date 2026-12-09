@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.compat.maid.mixin;
 
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
-import io.github.hiroaaaa.ballsports.compat.maid.MaidBoneAnimHelper;
+import io.github.hiroaaaa.ballsports.compat.maid.client.MaidBoneAnimHelper;
 import net.minecraft.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

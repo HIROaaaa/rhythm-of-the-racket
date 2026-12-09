@@ -240,10 +240,6 @@ public final class MaidPingPongCompat {
 		});
 	}
 
-	public static void registerClient() {
-		BallSportsServices.client().registerHandledScreen(MaidPingPongConfigContainer.TYPE, MaidPingPongConfigGui::new);
-	}
-
 	public static void sendDifficulty(int maidId, MaidPingPongDifficulty difficulty) {
 		sendConfig(maidId, difficulty, MaidPingPongDrillMode.VERSUS);
 	}

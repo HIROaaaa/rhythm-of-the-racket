@@ -1,4 +1,4 @@
-package io.github.hiroaaaa.ballsports.neoforge;
+package io.github.hiroaaaa.ballsports.neoforge.client;
 
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsTableRenderer;

@@ -15,7 +15,6 @@ import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRa
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
-import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
@@ -560,7 +559,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 						StrokeType serveStroke = this.pendingMaidServeHigh
 								? StrokeType.BADMINTON_SERVE_FOREHAND
 								: StrokeType.BADMINTON_SERVE_BACKHAND;
-						ModNetworking.broadcastEntityAnim(world, maid, EntityAnimCache.SPORT_BADMINTON,
+						ModNetworking.broadcastEntityAnim(world, maid, ModNetworking.ENTITY_ANIM_SPORT_BADMINTON,
 								PlayerHand.FOREHAND, serveStroke, this.pendingMaidServeHigh ? 0.80F : 0.45F, 12, 0);
 					}
 				} else if (maidPosU >= 1.2) {
@@ -962,7 +961,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 							this.jumpSmashLockTicks = diff == MaidPingPongDifficulty.GODLIKE ? 16 : 24;
 							this.jumpSmashState = JumpSmashState.AIRBORNE_RISING;
 							this.jumpSmashAirTicks = 0;
-							ModNetworking.broadcastEntityAnim(world, maid, EntityAnimCache.SPORT_BADMINTON,
+							ModNetworking.broadcastEntityAnim(world, maid, ModNetworking.ENTITY_ANIM_SPORT_BADMINTON,
 									PlayerHand.FOREHAND, StrokeType.BADMINTON_WINDUP_SMASH, 0.98F, 14, 0);
 							this.lastWindupSentStroke = StrokeType.BADMINTON_WINDUP_SMASH;
 							this.lastWindupSentTick = nowTime;
@@ -1147,7 +1146,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	private void sendWindupIfNeeded(ServerWorld world, EntityMaid maid, StrokeType windupStroke,
 									float power, int durationTicks, long nowTime) {
 		if (this.lastWindupSentStroke != windupStroke || (nowTime - this.lastWindupSentTick) >= 5L) {
-			ModNetworking.broadcastEntityAnim(world, maid, EntityAnimCache.SPORT_BADMINTON,
+			ModNetworking.broadcastEntityAnim(world, maid, ModNetworking.ENTITY_ANIM_SPORT_BADMINTON,
 					PlayerHand.FOREHAND, windupStroke, power, durationTicks, 0);
 			this.lastWindupSentStroke = windupStroke;
 			this.lastWindupSentTick = nowTime;
@@ -1309,7 +1308,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				: (isDrop || sPos.y < court.floorY + 1.35
 				? StrokeType.PUSH_FOREHAND
 				: (basePower >= 0.65 ? StrokeType.LOOP_FOREHAND : StrokeType.DRIVE_FOREHAND));
-		ModNetworking.broadcastEntityAnim(world, maid, EntityAnimCache.SPORT_BADMINTON,
+		ModNetworking.broadcastEntityAnim(world, maid, ModNetworking.ENTITY_ANIM_SPORT_BADMINTON,
 				PlayerHand.FOREHAND, animStroke, (float) basePower, useSmash ? 11 : 10, 0);
 		boolean hitOk = shuttle.hitByRacket(maid, solvedVelocity, basePower, useSmash, jumpSmash);
 		if (hitOk) {
