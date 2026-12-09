@@ -978,8 +978,8 @@ public final class ScoreboardMatchRegistry {
 		BlockPos boardPos = board.getPos().toImmutable();
 		Vec3d facePos = Vec3d.ofCenter(boardPos);
 		byte sportType = (byte) (board.isBadmintonMode()
-				? io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.SPORT_BADMINTON
-				: io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.SPORT_PINGPONG);
+				? io.github.hiroaaaa.ballsports.core.net.ModNetworking.ENTITY_ANIM_SPORT_BADMINTON
+				: io.github.hiroaaaa.ballsports.core.net.ModNetworking.ENTITY_ANIM_SPORT_PINGPONG);
 
 		java.util.List<UUID> winners = new java.util.ArrayList<UUID>();
 		if (board.isNoRulesMode()) {

@@ -5,7 +5,7 @@ import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.event.predicate.A
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.molang.context.AnimationContext;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.GeoReplacedEntityRenderer;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoModel;
-import io.github.hiroaaaa.ballsports.compat.maid.MaidBoneAnimHelper;
+import io.github.hiroaaaa.ballsports.compat.maid.client.MaidBoneAnimHelper;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.LivingEntity;

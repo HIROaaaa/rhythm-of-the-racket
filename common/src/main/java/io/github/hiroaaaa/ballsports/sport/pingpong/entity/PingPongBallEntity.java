@@ -158,6 +158,16 @@ public class PingPongBallEntity extends Entity {
 	public static final double CHARGE_SPEED_BONUS = 0.045;
 	/** 借力系数：来球越快回球越快。0.25 会让「挡回去」的球也飞出球台，降到 0.10 */
 	public static final double HIT_SPEED_INHERIT = 0.10;
+	/** 客户端注入的球体轨迹/击球粒子开关提供器（避免实体类静态引用客户端设置类）。 */
+	private static volatile java.util.function.BooleanSupplier clientTrailEnabled = () -> false;
+	private static volatile java.util.function.BooleanSupplier clientHitParticlesEnabled = () -> false;
+
+	public static void setClientVfxPredicates(java.util.function.BooleanSupplier trailEnabled,
+											  java.util.function.BooleanSupplier hitParticlesEnabled) {
+		clientTrailEnabled = trailEnabled != null ? trailEnabled : () -> false;
+		clientHitParticlesEnabled = hitParticlesEnabled != null ? hitParticlesEnabled : () -> false;
+	}
+
 	/** 速度下限：3×5 格长球台发球/轻挡都能过网的最低球速 */
 	public static final double MIN_HIT_SPEED = 0.35;
 	/** 速度上限：0.78 格/tick 适配 5 格长球台高速拉冲 */
@@ -1513,7 +1523,7 @@ public class PingPongBallEntity extends Entity {
 			this.hasClientTrackedPos = false;
 		}
 		this.setPosition(predictedPos.x, predictedPos.y, predictedPos.z);
-		if (io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isPingPongBallTrailEnabled()
+		if (clientTrailEnabled.getAsBoolean()
 				&& !this.isHiddenServeStealth()) {
 			this.spawnSpinFlightTrail(curPos, predictedPos, cTop, cSide, cWobble, cSink, this.isSmashShot());
 		}
@@ -3179,7 +3189,7 @@ public class PingPongBallEntity extends Entity {
 	public static void spawnClientHitParticles(World world, double px, double py, double pz,
 											   byte vfxKind, float hitPower, boolean hiddenServeCloud) {
 		if (world == null || !world.isClient
-				|| !io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isPingPongHitParticlesEnabled()) {
+				|| !clientHitParticlesEnabled.getAsBoolean()) {
 			return;
 		}
 		if (hiddenServeCloud) {

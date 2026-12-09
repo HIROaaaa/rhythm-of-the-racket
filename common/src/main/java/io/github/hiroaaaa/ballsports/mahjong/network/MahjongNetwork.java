@@ -4,7 +4,6 @@ import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.client.MinecraftClient;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
@@ -55,21 +54,17 @@ public final class MahjongNetwork {
         });
     }
 
-    public static void registerClient() {
-        BallSportsServices.client().registerS2C(MAHJONG_SYNC_CHANNEL, buf -> {
-            S2CMahjongTableSyncPacket pkt = S2CMahjongTableSyncPacket.read(buf);
-            MinecraftClient mc = MinecraftClient.getInstance();
-            mc.execute(() -> {
-                MahjongClientView view = pkt.getView();
-                CLIENT_VIEWS.put(view.getTablePos(), view);
-                if (clientSyncListener != null) {
-                    clientSyncListener.accept(view);
-                }
-                if (pkt.isOpenScreen() && clientScreenOpener != null) {
-                    clientScreenOpener.accept(view);
-                }
-            });
-        });
+    public static void onClientSyncReceived(MahjongClientView view, boolean openScreen) {
+        if (view == null) {
+            return;
+        }
+        CLIENT_VIEWS.put(view.getTablePos(), view);
+        if (clientSyncListener != null) {
+            clientSyncListener.accept(view);
+        }
+        if (openScreen && clientScreenOpener != null) {
+            clientScreenOpener.accept(view);
+        }
     }
 
     public static void clearClientCache() {

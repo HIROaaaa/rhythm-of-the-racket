@@ -106,8 +106,12 @@ public final class BallSportsClient {
 		clientHelper.registerBlockCutout(() -> ModBlocks.GIANT_PINGPONG_NET);
 		clientHelper.registerBlockCutout(() -> ModBlocks.BADMINTON_NET);
 
-		ModNetworking.registerClient();
+		ModClientNetworking.register();
+		io.github.hiroaaaa.ballsports.mahjong.client.MahjongClientNetworking.register();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientNetworking.register();
+		io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity.setClientVfxPredicates(
+				BallSportsClientSettings::isPingPongBallTrailEnabled,
+				BallSportsClientSettings::isPingPongHitParticlesEnabled);
 		BallSportsSettingsScreen.setBilliardsSettingsOpener(
 				io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsSettingsScreen::new);
 		BallSportsHud.register();

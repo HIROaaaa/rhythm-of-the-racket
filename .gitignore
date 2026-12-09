@@ -38,6 +38,7 @@ tools/.cache/
 
 # Local AI workspace & session artifacts (never commit)
 /.ai/
+/.dsh-meow/
 HANDOFF.md
 *AUDIT*.md
 docs/plan/

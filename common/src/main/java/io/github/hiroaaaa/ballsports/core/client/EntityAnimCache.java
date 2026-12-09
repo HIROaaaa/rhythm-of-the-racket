@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
+import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import net.minecraft.util.math.MathHelper;
@@ -16,9 +17,9 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class EntityAnimCache {
 
-	public static final byte SPORT_PINGPONG = 0;
-	public static final byte SPORT_BADMINTON = 1;
-	public static final byte SPORT_BILLIARDS = 2;
+	public static final byte SPORT_PINGPONG = ModNetworking.ENTITY_ANIM_SPORT_PINGPONG;
+	public static final byte SPORT_BADMINTON = ModNetworking.ENTITY_ANIM_SPORT_BADMINTON;
+	public static final byte SPORT_BILLIARDS = ModNetworking.ENTITY_ANIM_SPORT_BILLIARDS;
 
 	/** 供第 1 层骨骼驱动使用的平滑关节角（弧度，直接叠加到 TLM Bedrock/GeckoLib 骨骼）。 */
 	public static final class BonePose {

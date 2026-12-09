@@ -1,4 +1,4 @@
-package io.github.hiroaaaa.ballsports.compat.maid;
+package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import com.github.tartaricacid.simplebedrockmodel.client.bedrock.model.BedrockPart;
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;

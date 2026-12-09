@@ -28,6 +28,7 @@ import net.minecraft.util.math.Vec3d;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.IntSupplier;
 
 /**
  * 网络层（1.20.1 Fabric 经典 Identifier + PacketByteBuf 通道）。
@@ -69,7 +70,12 @@ public final class ModNetworking {
 	public static final byte ACTION_TWIDDLE = 6;
 	public static final byte ACTION_HIDDEN_SERVE = 7;
 
-	private static final int PINGPONG_SWING_TICKS = 6;
+	/** 实体骨骼动画同步包运动类型标识（服务端广播与客户端缓存共用）。 */
+	public static final byte ENTITY_ANIM_SPORT_PINGPONG = 0;
+	public static final byte ENTITY_ANIM_SPORT_BADMINTON = 1;
+	public static final byte ENTITY_ANIM_SPORT_BILLIARDS = 2;
+
+	public static final int PINGPONG_SWING_TICKS = 6;
 	private static final int TWIDDLE_COOLDOWN_TICKS = 6;
 	private static final int BADMINTON_SERVE_ANIM_TICKS = 11;
 	private static final int BADMINTON_CLEAR_ANIM_TICKS = 9;
@@ -264,115 +270,11 @@ public final class ModNetworking {
 		}
 	}
 
-	/** 客户端：注册 S2C 接收器。 */
-	public static void registerClient() {
-		BallSportsServices.client().registerS2C(POSE_CHANNEL, buf -> {
-			UUID uuid = buf.readUuid();
-			float tilt = buf.readFloat();
-			float sideTilt = buf.readFloat();
-			byte handId = buf.readByte();
-			float swingPower = buf.readFloat();
-			boolean autoHand = buf.readBoolean();
-			byte strokeId = buf.readByte();
-			float smashMeter = buf.readFloat();
-			boolean smashActive = buf.readBoolean();
-			float stamina = buf.isReadable() ? buf.readFloat() : MatchStamina.MAX_STAMINA;
-			boolean staminaActive = buf.isReadable() && buf.readBoolean();
-			byte badmintonHoldState = buf.isReadable() ? buf.readByte() : 0;
-			boolean badmintonServeBackhand = !buf.isReadable() || buf.readBoolean();
-			float badmintonHoldCharge = buf.isReadable() ? buf.readFloat() : 0.0F;
-			int swingDurationTicks = buf.isReadable() ? buf.readVarInt() : PINGPONG_SWING_TICKS;
-			int hiddenServeTicks = buf.isReadable() ? buf.readVarInt() : 0;
-			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
-					applyPose(uuid, tilt, sideTilt, PlayerHand.byId(handId), swingPower, autoHand,
-							StrokeType.byId(strokeId), smashMeter, smashActive, stamina, staminaActive,
-							badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks,
-							hiddenServeTicks));
-		});
+	/** 客户端注入的当前手型序号提供器（避免通用网络类静态引用客户端状态类）。 */
+	private static volatile IntSupplier clientHandOrdinalSupplier = () -> PlayerHand.FOREHAND.ordinal();
 
-		BallSportsServices.client().registerS2C(MOTION_CHANNEL, buf -> {
-			int entityId = buf.readVarInt();
-			double px = buf.readDouble();
-			double py = buf.readDouble();
-			double pz = buf.readDouble();
-			double vx = buf.readDouble();
-			double vy = buf.readDouble();
-			double vz = buf.readDouble();
-			float sx = buf.readFloat();
-			float sy = buf.readFloat();
-			float sz = buf.readFloat();
-			boolean smashShot = buf.readBoolean();
-			int revision = buf.readVarInt();
-			float topSpin = buf.isReadable() ? buf.readFloat() : 0.0F;
-			float sideSpin = buf.isReadable() ? buf.readFloat() : 0.0F;
-			float wobbleAmp = buf.isReadable() ? buf.readFloat() : 0.0F;
-			float sinkBias = buf.isReadable() ? buf.readFloat() : 0.0F;
-			int flightAge = buf.isReadable() ? buf.readVarInt() : 0;
-			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
-					applyMotion(entityId, px, py, pz, vx, vy, vz, sx, sy, sz, smashShot, revision,
-							topSpin, sideSpin, wobbleAmp, sinkBias, flightAge));
-		});
-
-		BallSportsServices.client().registerS2C(SHUTTLE_MOTION_CHANNEL, buf -> {
-			int entityId = buf.readVarInt();
-			double px = buf.readDouble();
-			double py = buf.readDouble();
-			double pz = buf.readDouble();
-			double vx = buf.readDouble();
-			double vy = buf.readDouble();
-			double vz = buf.readDouble();
-			boolean smashShot = buf.readBoolean();
-			int revision = buf.readVarInt();
-			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
-					applyShuttleMotion(entityId, px, py, pz, vx, vy, vz, smashShot, revision));
-		});
-
-		BallSportsServices.client().registerS2C(ENTITY_ANIM_CHANNEL, buf -> {
-			int entityId = buf.readVarInt();
-			byte sportType = buf.readByte();
-			byte handId = buf.readByte();
-			byte strokeId = buf.readByte();
-			float power = buf.readFloat();
-			int swingDurationTicks = buf.readVarInt();
-			int celebrationTicks = buf.readVarInt();
-			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
-					io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.applyPacket(
-							entityId, sportType, handId, strokeId, power, swingDurationTicks, celebrationTicks));
-		});
-
-		BallSportsServices.client().registerS2C(PINGPONG_HIT_VFX_CHANNEL, buf -> {
-			double px = buf.readDouble();
-			double py = buf.readDouble();
-			double pz = buf.readDouble();
-			byte vfxKind = buf.readByte();
-			float hitPower = buf.readFloat();
-			boolean hiddenServeCloud = buf.readBoolean();
-			net.minecraft.client.MinecraftClient.getInstance().execute(() ->
-					applyPingPongHitParticles(px, py, pz, vfxKind, hitPower, hiddenServeCloud));
-		});
-
-		BallSportsServices.client().registerS2C(MATCH_CONFIG_SYNC_CHANNEL, buf -> {
-			byte[] payload = new byte[buf.readableBytes()];
-			buf.readBytes(payload);
-			net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
-			mc.execute(() -> {
-				PacketByteBuf copy = new PacketByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(payload));
-				try {
-					io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.readAllFromBuf(copy);
-				} finally {
-					copy.release();
-				}
-				if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.core.client.SportSettingsScreen) {
-					((io.github.hiroaaaa.ballsports.core.client.SportSettingsScreen) mc.currentScreen).refreshFromSync();
-				} else if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.core.client.BallSportsSettingsScreen) {
-					((io.github.hiroaaaa.ballsports.core.client.BallSportsSettingsScreen) mc.currentScreen).refreshFromSync();
-				} else if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongGlobalSettingsScreen) {
-					((io.github.hiroaaaa.ballsports.mahjong.client.MahjongGlobalSettingsScreen) mc.currentScreen).refreshFromSync();
-				}
-			});
-		});
-
-		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.registerClient();
+	public static void setClientHandSupplier(IntSupplier supplier) {
+		clientHandOrdinalSupplier = supplier != null ? supplier : () -> PlayerHand.FOREHAND.ordinal();
 	}
 
 	/** 广播非玩家实体（女仆）的挥拍或胜利庆祝动作给周围跟踪客户端。 */
@@ -578,9 +480,9 @@ public final class ModNetworking {
 		});
 	}
 
-	/** 小工具：取当前客户端手型序号（避免在发送方法里散落客户端状态引用）。 */
+	/** 小工具：取当前客户端手型序号（经由客户端初始化注入回调，避免通用类依赖客户端状态）。 */
 	private static int ballSportsClientHand() {
-		return io.github.hiroaaaa.ballsports.core.client.BallSportsClientState.hand().ordinal();
+		return clientHandOrdinalSupplier.getAsInt();
 	}
 
 	// ==================================================================
@@ -1230,72 +1132,5 @@ public final class ModNetworking {
 		state.pendingBadmintonServePower = clampedPower;
 		state.pendingBadmintonServeTier = clampedTier;
 		PaddlePoseTracker.broadcast(player.getServer(), player, true);
-	}
-
-	private static void applyPose(UUID uuid, float tilt, float sideTilt, PlayerHand hand,
-								  float swingPower, boolean autoHand, StrokeType stroke,
-								  float smashMeter, boolean smashActive,
-								  float stamina, boolean staminaActive,
-								  byte badmintonHoldState, boolean badmintonServeBackhand,
-								  float badmintonHoldCharge, int swingDurationTicks,
-								  int hiddenServeTicks) {
-		io.github.hiroaaaa.ballsports.core.client.PaddlePoseCache.update(
-				uuid, tilt, sideTilt, hand, swingPower, autoHand, stroke,
-				badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks,
-				hiddenServeTicks);
-
-		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
-		if (client.player != null && client.player.getUuid().equals(uuid)) {
-			if (autoHand && swingPower > 0.0F) {
-				io.github.hiroaaaa.ballsports.core.client.BallSportsClientState.applyServerAutoHand(hand);
-			}
-			// 自己：服务端已确认，清掉 dirty 标记，避免每 tick 重复发包
-			io.github.hiroaaaa.ballsports.core.client.BallSportsClientState.markSynced(tilt, sideTilt, hand);
-			io.github.hiroaaaa.ballsports.core.client.BallSportsClientState.updateSmashState(smashMeter, smashActive);
-			io.github.hiroaaaa.ballsports.core.client.BallSportsClientState.updateStaminaState(stamina, staminaActive);
-		}
-	}
-
-	private static void applyShuttleMotion(int entityId, double px, double py, double pz,
-										   double vx, double vy, double vz,
-										   boolean smashShot, int revision) {
-		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
-		if (client.world == null) {
-			return;
-		}
-		Entity entity = client.world.getEntityById(entityId);
-		if (entity instanceof ShuttlecockEntity) {
-			((ShuttlecockEntity) entity).applyAuthoritativeMotion(px, py, pz, vx, vy, vz, smashShot, revision);
-		}
-	}
-
-	private static void applyMotion(int entityId, double px, double py, double pz,
-									double vx, double vy, double vz,
-									float sx, float sy, float sz,
-									boolean smashShot, int revision,
-									float topSpin, float sideSpin, float wobbleAmp,
-									float sinkBias, int flightAge) {
-		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
-		if (client.world == null) {
-			return;
-		}
-		Entity entity = client.world.getEntityById(entityId);
-		if (entity instanceof PingPongBallEntity) {
-			PingPongBallEntity ball = (PingPongBallEntity) entity;
-			ball.applyAuthoritativeMotion(px, py, pz, vx, vy, vz, new Vec3d(sx, sy, sz), smashShot, revision,
-					topSpin, sideSpin, wobbleAmp, sinkBias, flightAge);
-		}
-	}
-
-	private static void applyPingPongHitParticles(double px, double py, double pz,
-												  byte vfxKind, float hitPower, boolean hiddenServeCloud) {
-		if (!io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isPingPongHitParticlesEnabled()) {
-			return;
-		}
-		net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
-		if (client.world == null) {
-			return;
-		}
-		PingPongBallEntity.spawnClientHitParticles(client.world, px, py, pz, vfxKind, hitPower, hiddenServeCloud);
 	}
 }

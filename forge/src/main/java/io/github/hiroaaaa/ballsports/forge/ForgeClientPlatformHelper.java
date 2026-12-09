@@ -259,6 +259,6 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 
 	@Override
 	public void initOptionalMaidClient() {
-		io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat.registerClient();
+		io.github.hiroaaaa.ballsports.compat.maid.client.MaidPingPongClientCompat.registerClient();
 	}
 }

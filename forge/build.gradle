@@ -5,6 +5,14 @@ architectury {
 
 loom {
 	accessWidenerPath = project(':common').loom.accessWidenerPath
+	// common 与 compat-maid 共用 compat.maid 包，dev 运行期须合并进同一模组模块，
+	// 否则 ModLauncher 的模块层会因拆分包（split package）直接启动失败。
+	mods {
+		ballsports {
+			sourceSet sourceSets.main
+			sourceSet project(':common').sourceSets.main
+		}
+	}
 	forge {
 		convertAccessWideners = true
 		extraAccessWideners.add loom.accessWidenerPath.get().asFile.name
@@ -18,7 +26,6 @@ configurations {
 	shadowCommon
 	compileClasspath.extendsFrom common
 	runtimeClasspath.extendsFrom common
-	developmentForge.extendsFrom common
 }
 
 sourceSets {
