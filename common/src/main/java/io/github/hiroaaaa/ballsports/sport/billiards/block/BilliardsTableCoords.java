@@ -9,7 +9,7 @@ import net.minecraft.world.World;
 
 /**
  * Shared server/client coordinate transforms between table-local metric coordinates
- * and world space matching {@link io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsTableRenderer}.
+ * and world space. The table geometry and block collision shapes use the same origin and scale.
  */
 public final class BilliardsTableCoords {
 

@@ -15,7 +15,7 @@ import java.util.Set;
 /**
  * Deterministic 2D/3D billiards rigid-body physics engine (pure Java, zero MC imports):
  * adaptive substepping, sliding-to-rolling transition, equal-mass ball-ball collisions,
- * rail restitution with English throw, pocket funneling, and rest convergence.
+ * rail restitution with English throw, recessed pocket capture, and rest convergence.
  */
 public final class BilliardsPhysics {
 
@@ -26,7 +26,6 @@ public final class BilliardsPhysics {
 	public static final double BALL_RESTITUTION = 0.98;
 	public static final double CUSHION_RESTITUTION = 0.80;
 	public static final double CUSHION_ENGLISH_FACTOR = 0.28;
-	public static final double POCKET_FUNNEL_ACCEL = 1.80;
 	public static final double MIN_SHOT_SPEED = 0.45;
 	public static final double CONTROL_SHOT_SPEED = 6.80;
 	public static final double MAX_SHOT_SPEED = 10.50;
@@ -219,7 +218,7 @@ public final class BilliardsPhysics {
 			}
 		}
 		double maxStepDist = Math.max(1.0e-4, 0.25 * dims.ballRadius());
-		int substeps = Math.max(1, (int) Math.ceil((maxSpeed * dt) / maxStepDist));
+		int substeps = (int) Math.ceil(Math.max(dt / DEFAULT_DT, maxSpeed * dt / maxStepDist));
 		if (substeps > 96) {
 			substeps = 96;
 		}
@@ -272,145 +271,87 @@ public final class BilliardsPhysics {
 			if (b.isPocketed()) {
 				continue;
 			}
+			b.advanceRotation(dt);
 			b.setPosition(b.x() + b.vx() * dt, b.z() + b.vz() * dt);
 		}
 
-		resolvePockets(balls, dims, dt, recorder);
-		resolveCushions(balls, dims, recorder);
+		resolveTableContacts(balls, dims, recorder);
 		resolveBallCollisions(balls, dims, ballRestitution, recorder);
+		resolveTableContacts(balls, dims, recorder);
 		resolveFrictionAndSpin(balls, dims, dt);
-		enforceHardTableBounds(balls, dims, recorder);
 	}
 
-	private static void resolvePockets(List<BallState> balls,
-									   TableDimensions dims,
-									   double dt,
-									   TraceRecorder recorder) {
-		List<PocketZone> pockets = dims.pockets();
+	private static void resolveTableContacts(List<BallState> balls, TableDimensions dims, TraceRecorder recorder) {
 		double r = dims.ballRadius();
-		for (int i = 0; i < balls.size(); i++) {
-			BallState b = balls.get(i);
-			if (b.isPocketed()) {
+		for (BallState ball : balls) {
+			if (ball.isPocketed()) {
 				continue;
 			}
-			boolean inMouth = dims.isInsideAnyPocketMouth(b.x(), b.z());
-			boolean pastThroat = Math.abs(b.x()) > dims.halfLength() - r * 0.35
-					|| Math.abs(b.z()) > dims.halfWidth() - r * 0.35;
-			for (int p = 0; p < pockets.size(); p++) {
-				PocketZone pocket = pockets.get(p);
-				double dx = pocket.x() - b.x();
-				double dz = pocket.z() - b.z();
-				double dist = Math.hypot(dx, dz);
-				boolean backstopCapture = inMouth && pastThroat && dist <= pocket.funnelRadius() * 1.15;
-				if (dist <= pocket.captureRadius() || backstopCapture) {
-					b.markPocketed(pocket.id());
-					if (recorder != null) {
-						recorder.onBallPocketed(b, pocket);
-					}
-					break;
-				}
-				if (dist <= pocket.funnelRadius() && dist > 1.0e-7) {
-					double pull = POCKET_FUNNEL_ACCEL * dt;
-					b.setVelocity(b.vx() + (dx / dist) * pull, b.vz() + (dz / dist) * pull);
-				}
-			}
-		}
-	}
-
-	private static void enforceHardTableBounds(List<BallState> balls,
-											   TableDimensions dims,
-											   TraceRecorder recorder) {
-		double r = dims.ballRadius();
-		double minX = -dims.halfLength() + r;
-		double maxX = dims.halfLength() - r;
-		double minZ = -dims.halfWidth() + r;
-		double maxZ = dims.halfWidth() - r;
-
-		for (int i = 0; i < balls.size(); i++) {
-			BallState b = balls.get(i);
-			if (b.isPocketed()) {
+			if (!Double.isFinite(ball.x()) || !Double.isFinite(ball.z())
+					|| !Double.isFinite(ball.vx()) || !Double.isFinite(ball.vz())) {
+				ball.setPosition(0.0, 0.0);
+				ball.stop();
 				continue;
 			}
-			if (!Double.isFinite(b.x()) || !Double.isFinite(b.z())
-					|| !Double.isFinite(b.vx()) || !Double.isFinite(b.vz())) {
-				b.setPosition(0.0, 0.0);
-				b.stop();
+			boolean hitRail = false;
+			for (TableDimensions.Cushion cushion : dims.cushions()) {
+				hitRail |= resolveCushion(ball, cushion, r);
+			}
+			// Jaw contacts take precedence over capture and use the normal at the closest point.
+			if (hitRail && recorder != null) {
+				recorder.onRailCollision(ball);
+			}
+			if (Math.abs(ball.x()) <= dims.halfLength() && Math.abs(ball.z()) <= dims.halfWidth()) {
 				continue;
 			}
-			boolean outsideBed = b.x() < -dims.halfLength() || b.x() > dims.halfLength()
-					|| b.z() < -dims.halfWidth() || b.z() > dims.halfWidth();
-			boolean outsidePlayable = !dims.isInsideAnyPocketMouth(b.x(), b.z())
-					&& (b.x() < minX || b.x() > maxX || b.z() < minZ || b.z() > maxZ);
-			if (!outsideBed && !outsidePlayable) {
-				continue;
-			}
-
-			PocketZone nearest = dims.findNearestPocket(b.x(), b.z());
-			if (nearest != null && nearest.distanceTo(b.x(), b.z()) <= nearest.funnelRadius() * 1.25) {
-				b.markPocketed(nearest.id());
+			PocketZone pocket = dims.findNearestPocket(ball.x(), ball.z());
+			if (pocket.captures(ball.x(), ball.z())) {
+				ball.markPocketed(pocket.id());
 				if (recorder != null) {
-					recorder.onBallPocketed(b, nearest);
+					recorder.onBallPocketed(ball, pocket);
 				}
 				continue;
 			}
-
-			boolean hitRail = false;
-			double cx = Math.max(minX, Math.min(maxX, b.x()));
-			double cz = Math.max(minZ, Math.min(maxZ, b.z()));
-			if (b.x() < minX) {
-				b.setPosition(minX, cz);
-				hitRail |= bounceSingleCushion(b, 1.0, 0.0, r);
-			} else if (b.x() > maxX) {
-				b.setPosition(maxX, cz);
-				hitRail |= bounceSingleCushion(b, -1.0, 0.0, r);
-			}
-			if (b.z() < minZ) {
-				b.setPosition(cx, minZ);
-				hitRail |= bounceSingleCushion(b, 0.0, 1.0, r);
-			} else if (b.z() > maxZ) {
-				b.setPosition(cx, maxZ);
-				hitRail |= bounceSingleCushion(b, 0.0, -1.0, r);
-			}
-			b.setPosition(Math.max(minX, Math.min(maxX, b.x())), Math.max(minZ, Math.min(maxZ, b.z())));
-			if (hitRail && recorder != null) {
-				recorder.onRailCollision(b);
+			if (!dims.isInsideAnyPocketMouth(ball.x(), ball.z())) {
+				// Recover escaped or legacy positions at the bed boundary without awarding a pot.
+				double x = clamp(ball.x(), -dims.halfLength() + r, dims.halfLength() - r);
+				double z = clamp(ball.z(), -dims.halfWidth() + r, dims.halfWidth() - r);
+				double dx = x - ball.x();
+				double dz = z - ball.z();
+				double distance = Math.hypot(dx, dz);
+				ball.setPosition(x, z);
+				if (bounceSingleCushion(ball, dx / distance, dz / distance, r) && recorder != null) {
+					recorder.onRailCollision(ball);
+				}
 			}
 		}
 	}
 
-	private static void resolveCushions(List<BallState> balls,
-										TableDimensions dims,
-										TraceRecorder recorder) {
-		double r = dims.ballRadius();
-		double minX = -dims.halfLength() + r;
-		double maxX = dims.halfLength() - r;
-		double minZ = -dims.halfWidth() + r;
-		double maxZ = dims.halfWidth() - r;
-
-		for (int i = 0; i < balls.size(); i++) {
-			BallState b = balls.get(i);
-			if (b.isPocketed() || dims.isInsideAnyPocketMouth(b.x(), b.z())) {
-				continue;
-			}
-			boolean hitRail = false;
-			if (b.x() < minX) {
-				b.setPosition(minX, b.z());
-				hitRail |= bounceSingleCushion(b, 1.0, 0.0, r);
-			} else if (b.x() > maxX) {
-				b.setPosition(maxX, b.z());
-				hitRail |= bounceSingleCushion(b, -1.0, 0.0, r);
-			}
-			if (b.z() < minZ) {
-				b.setPosition(b.x(), minZ);
-				hitRail |= bounceSingleCushion(b, 0.0, 1.0, r);
-			} else if (b.z() > maxZ) {
-				b.setPosition(b.x(), maxZ);
-				hitRail |= bounceSingleCushion(b, 0.0, -1.0, r);
-			}
-			if (hitRail && recorder != null) {
-				recorder.onRailCollision(b);
-			}
+	private static boolean resolveCushion(BallState ball, TableDimensions.Cushion cushion, double radius) {
+		double along = cushion.alongX ? ball.x() : ball.z();
+		double across = cushion.alongX ? ball.z() : ball.x();
+		double inward = -Math.signum(cushion.edge);
+		double alongOffset = along - clamp(along, cushion.start, cushion.end);
+		// The jaw extends outward from the nose, following the end face of the rail.
+		double acrossOffset = across - cushion.edge;
+		if (alongOffset != 0.0 && acrossOffset * inward < 0.0) {
+			acrossOffset = 0.0;
 		}
+		double distance = Math.hypot(alongOffset, acrossOffset);
+		if (distance >= radius) {
+			return false;
+		}
+		double nAlong = alongOffset == 0.0 ? 0.0 : alongOffset / distance;
+		double nAcross = alongOffset == 0.0 ? inward : acrossOffset / distance;
+		double penetration = radius - (alongOffset == 0.0 ? acrossOffset * inward : distance);
+		double nx = cushion.alongX ? nAlong : nAcross;
+		double nz = cushion.alongX ? nAcross : nAlong;
+		ball.setPosition(ball.x() + nx * penetration, ball.z() + nz * penetration);
+		return bounceSingleCushion(ball, nx, nz, radius);
+	}
+
+	private static double clamp(double value, double min, double max) {
+		return Math.max(min, Math.min(max, value));
 	}
 
 	private static boolean bounceSingleCushion(BallState b, double nx, double nz, double r) {
@@ -481,6 +422,7 @@ public final class BilliardsPhysics {
 					double rvz = b.vz() - a.vz();
 					double relNormal = rvx * nx + rvz * nz;
 					if (relNormal < 0.0) {
+						// The contact impulse passes through both centers and applies no torque.
 						double jImpulse = -0.5 * (1.0 + restitution) * relNormal;
 						a.setVelocity(a.vx() - jImpulse * nx, a.vz() - jImpulse * nz);
 						b.setVelocity(b.vx() + jImpulse * nx, b.vz() + jImpulse * nz);
@@ -500,48 +442,26 @@ public final class BilliardsPhysics {
 			if (b.isPocketed()) {
 				continue;
 			}
-			double dx = b.spinDirX();
-			double dz = b.spinDirZ();
-			double px = -dz;
-			double pz = dx;
-
-			double vAlong = b.vx() * dx + b.vz() * dz;
-			double vPerp = b.vx() * px + b.vz() * pz;
-
-			double spinLinear = b.spinTop() * r;
-			double slipAlong = vAlong - spinLinear;
-			double slipMag = Math.hypot(slipAlong, vPerp);
-
-			if (slipMag > SLIP_EPS) {
-				double maxDelta = 3.5 * MU_SLIDE * GRAVITY * dt;
-				if (Math.abs(slipAlong) > 1.0e-7) {
-					double deltaSlip = -Math.signum(slipAlong) * Math.min(Math.abs(slipAlong), maxDelta);
-					vAlong += (2.0 / 7.0) * deltaSlip;
-					double nextSpinLinear = spinLinear - (5.0 / 7.0) * deltaSlip;
-					b.setSpinTop(nextSpinLinear / r);
-				}
-				if (Math.abs(vPerp) > 1.0e-7) {
-					double perpDrop = Math.min(Math.abs(vPerp), MU_SLIDE * GRAVITY * dt);
-					vPerp -= Math.signum(vPerp) * perpDrop;
-				}
-				b.setVelocity(vAlong * dx + vPerp * px, vAlong * dz + vPerp * pz);
+			double spinX = b.spinTop() * b.spinDirX() * r;
+			double spinZ = b.spinTop() * b.spinDirZ() * r;
+			double slipX = b.vx() - spinX;
+			double slipZ = b.vz() - spinZ;
+			double slip = Math.hypot(slipX, slipZ);
+			if (slip > SLIP_EPS) {
+				// Cloth friction opposes the full contact slip vector and generates the ball's own roll.
+				double impulse = Math.min(slip / 3.5, MU_SLIDE * GRAVITY * dt) / slip;
+				b.setVelocity(b.vx() - impulse * slipX, b.vz() - impulse * slipZ);
+				spinX += 2.5 * impulse * slipX;
+				spinZ += 2.5 * impulse * slipZ;
 			} else {
 				double speed = b.speed();
-				if (speed > 1.0e-6) {
-					double decel = MU_ROLL * GRAVITY * dt;
-					double nextSpeed = Math.max(0.0, speed - decel);
-					double ratio = nextSpeed / speed;
-					b.setVelocity(b.vx() * ratio, b.vz() * ratio);
-					if (nextSpeed > 1.0e-6) {
-						b.setSpinDirection(b.vx() / nextSpeed, b.vz() / nextSpeed);
-						b.setSpinTop(nextSpeed / r);
-					} else {
-						b.setSpinTop(0.0);
-					}
-				} else {
-					b.setSpinTop(0.0);
-				}
+				double ratio = speed > 0.0 ? Math.max(0.0, 1.0 - MU_ROLL * GRAVITY * dt / speed) : 0.0;
+				b.setVelocity(b.vx() * ratio, b.vz() * ratio);
+				spinX = b.vx();
+				spinZ = b.vz();
 			}
+			b.setSpinDirection(spinX, spinZ);
+			b.setSpinTop(Math.hypot(spinX, spinZ) / r);
 
 			double sideSpin = b.spinSide();
 			if (Math.abs(sideSpin) > 1.0e-6) {

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+- 台球桌和斯诺克桌的碰撞轮廓贴合桌腿、台面和库边。袋口移入库边外的凹槽，擦袋角的球会反弹。
+- 目标球受撞后由台呢摩擦带动滚动。台球采用带清晰号码的高细分球体，球杆与架杆采用细长的圆截面模型。
+
 ## [1.1.0-beta.2] - 2026-12-07
 
 ### Added

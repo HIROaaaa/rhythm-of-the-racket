@@ -1,114 +1,15 @@
 {
+	"parent": "minecraft:block/block",
+	"gui_light": "front",
+	"loader": "neoforge:obj",
+	"model": "ballsports:models/item/billiards_cue.obj",
+	"automatic_culling": false,
+	"emissive_ambient": false,
 	"textures": {
-		"cue": "ballsports:item/billiards_cue_3d",
+		"cue": "ballsports:item/billiards_cue_materials",
 		"particle": "ballsports:item/billiards_cue"
 	},
-	"elements": [
-		{
-			"name": "bumper",
-			"from": [7.1, -10.0, 7.1],
-			"to": [8.9, -8.8, 8.9],
-			"faces": {
-				"north": {"uv": [8.5, 0.5, 11.5, 3.5], "texture": "#cue"},
-				"east": {"uv": [8.5, 0.5, 11.5, 3.5], "texture": "#cue"},
-				"south": {"uv": [8.5, 0.5, 11.5, 3.5], "texture": "#cue"},
-				"west": {"uv": [8.5, 0.5, 11.5, 3.5], "texture": "#cue"},
-				"up": {"uv": [8.5, 0.5, 11.5, 3.5], "texture": "#cue"},
-				"down": {"uv": [8.5, 0.5, 11.5, 3.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "butt_grip",
-			"from": [7.15, -8.8, 7.15],
-			"to": [8.85, 0.8, 8.85],
-			"faces": {
-				"north": {"uv": [4.5, 0.5, 7.5, 3.5], "texture": "#cue"},
-				"east": {"uv": [4.5, 0.5, 7.5, 3.5], "texture": "#cue"},
-				"south": {"uv": [4.5, 0.5, 7.5, 3.5], "texture": "#cue"},
-				"west": {"uv": [4.5, 0.5, 7.5, 3.5], "texture": "#cue"},
-				"up": {"uv": [4.5, 0.5, 7.5, 3.5], "texture": "#cue"},
-				"down": {"uv": [4.5, 0.5, 7.5, 3.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "joint_collar",
-			"from": [7.22, 0.8, 7.22],
-			"to": [8.78, 2.0, 8.78],
-			"faces": {
-				"north": {"uv": [8.5, 4.5, 11.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [8.5, 4.5, 11.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [8.5, 4.5, 11.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [8.5, 4.5, 11.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [8.5, 4.5, 11.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [8.5, 4.5, 11.5, 7.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "shaft_lower",
-			"from": [7.32, 2.0, 7.32],
-			"to": [8.68, 10.5, 8.68],
-			"faces": {
-				"north": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"east": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"south": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"west": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"up": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"down": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "shaft_mid",
-			"from": [7.45, 10.5, 7.45],
-			"to": [8.55, 19.5, 8.55],
-			"faces": {
-				"north": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"east": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"south": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"west": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"up": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"down": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "shaft_taper",
-			"from": [7.56, 19.5, 7.56],
-			"to": [8.44, 24.4, 8.44],
-			"faces": {
-				"north": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"east": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"south": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"west": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"up": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"},
-				"down": {"uv": [0.5, 0.5, 3.5, 3.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "ferrule",
-			"from": [7.56, 24.4, 7.56],
-			"to": [8.44, 25.4, 8.44],
-			"faces": {
-				"north": {"uv": [12.5, 0.5, 15.5, 3.5], "texture": "#cue"},
-				"east": {"uv": [12.5, 0.5, 15.5, 3.5], "texture": "#cue"},
-				"south": {"uv": [12.5, 0.5, 15.5, 3.5], "texture": "#cue"},
-				"west": {"uv": [12.5, 0.5, 15.5, 3.5], "texture": "#cue"},
-				"up": {"uv": [12.5, 0.5, 15.5, 3.5], "texture": "#cue"},
-				"down": {"uv": [12.5, 0.5, 15.5, 3.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "tip",
-			"from": [7.58, 25.4, 7.58],
-			"to": [8.42, 26.2, 8.42],
-			"faces": {
-				"north": {"uv": [0.5, 4.5, 3.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [0.5, 4.5, 3.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [0.5, 4.5, 3.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [0.5, 4.5, 3.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [0.5, 4.5, 3.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [0.5, 4.5, 3.5, 7.5], "texture": "#cue"}
-			}
-		}
-	],
+	"mtl_override": "ballsports:models/item/billiards_cue.mtl",
 	"display": {
 		"thirdperson_righthand": {
 			"rotation": [12, 0, 0],
@@ -138,12 +39,12 @@
 		"ground": {
 			"rotation": [0, 0, 90],
 			"translation": [0, 2.0, 0],
-			"scale": [0.50, 0.50, 0.50]
+			"scale": [0.5, 0.5, 0.5]
 		},
 		"fixed": {
 			"rotation": [0, 0, -45],
 			"translation": [0, 0, 0],
-			"scale": [0.50, 0.50, 0.50]
+			"scale": [0.5, 0.5, 0.5]
 		}
 	}
 }

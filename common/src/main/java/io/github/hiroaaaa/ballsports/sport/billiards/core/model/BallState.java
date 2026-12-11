@@ -14,6 +14,10 @@ public final class BallState {
 	private double spinSide;
 	private double spinDirX;
 	private double spinDirZ;
+	private double rotationX;
+	private double rotationY;
+	private double rotationZ;
+	private double rotationW = 1.0;
 	private boolean pocketed;
 	private int pocketId;
 
@@ -36,6 +40,10 @@ public final class BallState {
 		this.spinSide = src.spinSide;
 		this.spinDirX = src.spinDirX;
 		this.spinDirZ = src.spinDirZ;
+		this.rotationX = src.rotationX;
+		this.rotationY = src.rotationY;
+		this.rotationZ = src.rotationZ;
+		this.rotationW = src.rotationW;
 		this.pocketed = src.pocketed;
 		this.pocketId = src.pocketId;
 	}
@@ -78,6 +86,65 @@ public final class BallState {
 
 	public double spinDirZ() {
 		return this.spinDirZ;
+	}
+
+	public double angularX() {
+		return this.spinDirZ * this.spinTop;
+	}
+
+	public double angularY() {
+		return this.spinSide;
+	}
+
+	public double angularZ() {
+		return -this.spinDirX * this.spinTop;
+	}
+
+	public double rotationX() {
+		return this.rotationX;
+	}
+
+	public double rotationY() {
+		return this.rotationY;
+	}
+
+	public double rotationZ() {
+		return this.rotationZ;
+	}
+
+	public double rotationW() {
+		return this.rotationW;
+	}
+
+	public void setRotation(double x, double y, double z, double w) {
+		double norm = Math.sqrt(x * x + y * y + z * z + w * w);
+		if (Double.isFinite(norm) && norm > 1.0e-9) {
+			this.rotationX = x / norm;
+			this.rotationY = y / norm;
+			this.rotationZ = z / norm;
+			this.rotationW = w / norm;
+		}
+	}
+
+	public void advanceRotation(double dt) {
+		double ax = angularX();
+		double ay = angularY();
+		double az = angularZ();
+		double speed = Math.sqrt(ax * ax + ay * ay + az * az);
+		if (speed <= 1.0e-9) {
+			return;
+		}
+		double halfAngle = speed * dt * 0.5;
+		double scale = Math.sin(halfAngle) / speed;
+		double x = ax * scale;
+		double y = ay * scale;
+		double z = az * scale;
+		double w = Math.cos(halfAngle);
+		setRotation(
+				w * rotationX + x * rotationW + y * rotationZ - z * rotationY,
+				w * rotationY - x * rotationZ + y * rotationW + z * rotationX,
+				w * rotationZ + x * rotationY - y * rotationX + z * rotationW,
+				w * rotationW - x * rotationX - y * rotationY - z * rotationZ);
 	}
 
 	public boolean isPocketed() {

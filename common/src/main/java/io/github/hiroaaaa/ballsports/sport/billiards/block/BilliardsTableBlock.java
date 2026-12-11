@@ -45,7 +45,6 @@ public class BilliardsTableBlock extends BlockWithEntity {
 
 	public static final MapCodec<BilliardsTableBlock> CODEC = createCodec(BilliardsTableBlock::new);
 	public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
-	public static final VoxelShape TABLE_SHAPE = Block.createCuboidShape(0.0, 0.0, 0.0, 16.0, 14.64, 16.0);
 	private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
 	public BilliardsTableBlock(Settings settings) {
@@ -114,12 +113,12 @@ public class BilliardsTableBlock extends BlockWithEntity {
 
 	@Override
 	public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return TABLE_SHAPE;
+		return BilliardsTableShapes.get(this instanceof SnookerTableBlock, state.get(FACING), 0, 0);
 	}
 
 	@Override
 	public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return TABLE_SHAPE;
+		return getOutlineShape(state, world, pos, context);
 	}
 
 	@Override

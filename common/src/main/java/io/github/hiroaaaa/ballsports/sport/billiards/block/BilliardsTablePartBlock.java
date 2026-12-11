@@ -13,6 +13,7 @@ import net.minecraft.util.ActionResult;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldView;
@@ -27,7 +28,7 @@ public class BilliardsTablePartBlock extends Block {
 	public static final IntProperty DZ = IntProperty.of("dz", 0, 4);
 
 	public BilliardsTablePartBlock(Settings settings) {
-		super(settings);
+		super(settings.dynamicBounds());
 		this.setDefaultState(this.stateManager.getDefaultState().with(DX, 2).with(DZ, 2));
 	}
 
@@ -38,12 +39,18 @@ public class BilliardsTablePartBlock extends Block {
 
 	@Override
 	public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return BilliardsTableBlock.TABLE_SHAPE;
+		BlockPos center = centerPosOf(pos, state);
+		BlockState centerState = world.getBlockState(center);
+		if (!(centerState.getBlock() instanceof BilliardsTableBlock)) {
+			return VoxelShapes.empty();
+		}
+		return BilliardsTableShapes.get(false, centerState.get(BilliardsTableBlock.FACING),
+				pos.getX() - center.getX(), pos.getZ() - center.getZ());
 	}
 
 	@Override
 	public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return BilliardsTableBlock.TABLE_SHAPE;
+		return getOutlineShape(state, world, pos, context);
 	}
 
 	@Override

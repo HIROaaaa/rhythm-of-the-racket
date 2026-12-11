@@ -1,129 +1,15 @@
 {
+	"parent": "minecraft:block/block",
+	"gui_light": "front",
+	"loader": "neoforge:obj",
+	"model": "ballsports:models/item/billiards_rest_cue.obj",
+	"automatic_culling": false,
+	"emissive_ambient": false,
 	"textures": {
-		"cue": "ballsports:item/billiards_cue_3d",
+		"cue": "ballsports:item/billiards_cue_materials",
 		"particle": "ballsports:item/billiards_rest_cue"
 	},
-	"elements": [
-		{
-			"name": "brass_cap",
-			"from": [7.15, -12.0, 7.15],
-			"to": [8.85, -10.8, 8.85],
-			"faces": {
-				"north": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "mahogany_shaft_lower",
-			"from": [7.28, -10.8, 7.28],
-			"to": [8.72, 6.0, 8.72],
-			"faces": {
-				"north": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "brass_mid_ring",
-			"from": [7.24, 6.0, 7.24],
-			"to": [8.76, 7.0, 8.76],
-			"faces": {
-				"north": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "mahogany_shaft_upper",
-			"from": [7.38, 7.0, 7.38],
-			"to": [8.62, 23.8, 8.62],
-			"faces": {
-				"north": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [12.5, 4.5, 15.5, 7.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "brass_head_socket",
-			"from": [7.2, 23.8, 7.2],
-			"to": [8.8, 25.4, 8.8],
-			"faces": {
-				"north": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "brass_cross_bar_x",
-			"from": [4.4, 24.4, 7.55],
-			"to": [11.6, 25.4, 8.45],
-			"faces": {
-				"north": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "brass_cross_bar_z",
-			"from": [7.55, 24.4, 4.4],
-			"to": [8.45, 25.4, 11.6],
-			"faces": {
-				"north": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "brass_x_horn_left",
-			"from": [4.6, 25.4, 7.55],
-			"to": [6.3, 27.9, 8.45],
-			"rotation": {"origin": [5.5, 25.4, 8.0], "axis": "z", "angle": 22.5},
-			"faces": {
-				"north": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"}
-			}
-		},
-		{
-			"name": "brass_x_horn_right",
-			"from": [9.7, 25.4, 7.55],
-			"to": [11.4, 27.9, 8.45],
-			"rotation": {"origin": [10.5, 25.4, 8.0], "axis": "z", "angle": -22.5},
-			"faces": {
-				"north": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"east": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"south": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"west": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"up": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"},
-				"down": {"uv": [4.5, 4.5, 7.5, 7.5], "texture": "#cue"}
-			}
-		}
-	],
+	"mtl_override": "ballsports:models/item/billiards_cue.mtl",
 	"display": {
 		"thirdperson_righthand": {
 			"rotation": [12, 0, 0],
@@ -153,7 +39,7 @@
 		"ground": {
 			"rotation": [0, 0, 90],
 			"translation": [0, 2.0, 0],
-			"scale": [0.50, 0.50, 0.50]
+			"scale": [0.5, 0.5, 0.5]
 		},
 		"fixed": {
 			"rotation": [0, 0, -45],

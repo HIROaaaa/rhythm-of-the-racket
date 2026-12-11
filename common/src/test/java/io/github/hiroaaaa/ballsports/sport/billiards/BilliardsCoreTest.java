@@ -89,8 +89,95 @@ public class BilliardsCoreTest {
 	}
 
 	@Test
+	void collisionTransfersOnlyNormalMomentumThenClothBuildsTargetRoll() {
+		double r = DIMS.ballRadius();
+		double yaw = 0.72;
+		double nx = Math.cos(yaw);
+		double nz = Math.sin(yaw);
+		double[][] offsets = {{0.0, 0.95}, {0.0, -0.95}, {0.95, 0.0}, {-0.95, 0.0}};
+		for (double[] offset : offsets) {
+			BallState cue = new BallState(BallId.CUE_BALL, -2.0 * r * nx, -2.0 * r * nz);
+			BallState target = new BallState(BallId.BALL_1, 0.0, 0.0);
+			List<BallState> balls = Arrays.asList(cue, target);
+			BilliardsPhysics.applyShot(cue, ShotInput.standard(yaw, 0.5, offset[0], offset[1]), DIMS);
+			assertTrue(Math.max(Math.abs(cue.spinTop()), Math.abs(cue.spinSide())) > 50.0);
+
+			boolean[] collided = {false};
+			BilliardsPhysics.step(balls, DIMS, 0.001, new BilliardsPhysics.TraceRecorder() {
+				@Override
+				public void onBallCollision(BallState a, BallState b) {
+					collided[0] = true;
+					assertEquals(0.0, target.spinTop(), 1.0e-12);
+					assertEquals(0.0, target.spinSide(), 1.0e-12);
+					assertEquals(0.0, -nz * target.vx() + nx * target.vz(), 1.0e-12);
+				}
+
+				@Override
+				public void onRailCollision(BallState ball) {
+				}
+
+				@Override
+				public void onBallPocketed(BallState ball, PocketZone pocket) {
+				}
+			});
+			assertTrue(collided[0]);
+			assertTrue(target.speed() > 2.0);
+			assertEquals(0.0, target.spinSide(), 1.0e-12);
+			assertTrue(target.spinTop() * r < 0.01, "One cloth step can only induce a small amount of roll");
+			for (int step = 0; step < 145; step++) {
+				BilliardsPhysics.step(Collections.singletonList(target), DIMS, 0.002);
+			}
+			assertTrue(target.spinTop() * r > 1.0);
+			assertEquals(0.0, -nz * target.spinDirX() + nx * target.spinDirZ(), 1.0e-8);
+			assertEquals(1.0, target.rotationX() * target.rotationX() + target.rotationY() * target.rotationY()
+					+ target.rotationZ() * target.rotationZ() + target.rotationW() * target.rotationW(), 1.0e-12);
+		}
+	}
+
+	@Test
+	void railHuggersAndJawGrazesStayUpButCleanLinesFindAllSixWells() {
+		for (TableDimensions dims : Arrays.asList(DIMS, TableDimensions.STANDARD_SNOOKER)) {
+			double r = dims.ballRadius();
+			for (double side : new double[]{-1.0, 1.0}) {
+				BallState sideRunner = new BallState(BallId.BALL_1, -0.30, side * (dims.halfWidth() - r));
+				sideRunner.setVelocity(1.1, 0.0);
+				sideRunner.setSpinTop(1.1 / r);
+				for (int step = 0; step < 140; step++) {
+					BilliardsPhysics.step(Collections.singletonList(sideRunner), dims, BilliardsPhysics.DEFAULT_DT);
+				}
+				assertTrue(sideRunner.x() > 0.20);
+				assertEquals(side * (dims.halfWidth() - r), sideRunner.z(), 1.0e-7);
+				assertFalse(sideRunner.isPocketed());
+
+				double jawX = dims.cushions().get(1).start - r * 0.3;
+				BallState graze = new BallState(BallId.BALL_1, jawX, side * (dims.halfWidth() - 0.09));
+				graze.setVelocity(0.0, side * 1.2);
+				for (int step = 0; step < 32; step++) {
+					BilliardsPhysics.step(Collections.singletonList(graze), dims, BilliardsPhysics.DEFAULT_DT);
+				}
+				assertFalse(graze.isPocketed());
+				assertTrue(graze.vz() * side < 0.0, "Pocket jaw should send the grazing ball back onto the bed");
+			}
+			for (PocketZone pocket : dims.pockets()) {
+				double outwardX = pocket.isCorner() ? Math.signum(pocket.x()) : 0.0;
+				double outwardZ = Math.signum(pocket.z());
+				BallState entry = new BallState(BallId.BALL_1,
+						pocket.x() - 0.24 * outwardX, pocket.z() - 0.24 * outwardZ);
+				entry.setVelocity(outwardX, outwardZ);
+				for (int step = 0; step < 90 && !entry.isPocketed(); step++) {
+					BilliardsPhysics.step(Collections.singletonList(entry), dims, BilliardsPhysics.DEFAULT_DT);
+				}
+				assertTrue(entry.isPocketed(), pocket.name());
+				assertEquals(pocket.id(), entry.pocketId());
+				assertTrue(pocket.captures(entry.x(), entry.z()));
+				assertTrue(Math.abs(entry.x()) > dims.halfLength() || Math.abs(entry.z()) > dims.halfWidth());
+			}
+		}
+	}
+
+	@Test
 	void followAndDrawSpinDriveCueBallForwardAndBackwardAfterImpact() {
-		// Shoot toward SIDE_TOP pocket (0, -0.649) so object ball pockets without rail rebound
+		// Shoot toward center of the side pocket so object ball pockets without rail rebound
 		double yawToSideTop = -Math.PI * 0.5;
 
 		// Follow (high topspin): cue ball follows forward past object ball's original z = -0.15
@@ -215,7 +302,7 @@ public class BilliardsCoreTest {
 		);
 		EightBallRuleEngine scratchEngine = new EightBallRuleEngine(
 				DIMS, scratchBalls, PlayerSeat.PLAYER_ONE, BallGroup.SOLIDS, BallGroup.STRIPES, MatchPhase.IN_PROGRESS);
-		PocketZone corner = DIMS.pockets().get(1); // (+1.27, -0.635)
+		PocketZone corner = DIMS.pockets().get(1);
 		ShotOutcome scratch = scratchEngine.playShot(
 				ShotInput.standard(Math.atan2(corner.z() - (-0.45), corner.x() - 1.05), 0.55, 0.0, 0.0));
 		assertTrue(scratch.isFoul());
@@ -333,10 +420,10 @@ public class BilliardsCoreTest {
 				for (int step = 0; step < 300; step++) {
 					BilliardsPhysics.step(single, DIMS, BilliardsPhysics.DEFAULT_DT);
 					if (!cue.isPocketed()) {
-						assertTrue(Math.abs(cue.x()) <= DIMS.halfLength() + 1.0e-6,
-								"Cue ball X escaped bed at pocket " + pocket.name() + ": x=" + cue.x());
-						assertTrue(Math.abs(cue.z()) <= DIMS.halfWidth() + 1.0e-6,
-								"Cue ball Z escaped bed at pocket " + pocket.name() + ": z=" + cue.z());
+						boolean onBed = Math.abs(cue.x()) <= DIMS.halfLength() + 1.0e-6
+								&& Math.abs(cue.z()) <= DIMS.halfWidth() + 1.0e-6;
+						assertTrue(onBed || DIMS.isInsideAnyPocketMouth(cue.x(), cue.z()),
+								"Cue ball escaped the bed and recess at " + pocket.name());
 					}
 				}
 			}

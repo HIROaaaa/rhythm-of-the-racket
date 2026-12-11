@@ -855,6 +855,10 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 			entry.putDouble("ss", b.spinSide());
 			entry.putDouble("sdx", b.spinDirX());
 			entry.putDouble("sdz", b.spinDirZ());
+			entry.putFloat("qx", (float) b.rotationX());
+			entry.putFloat("qy", (float) b.rotationY());
+			entry.putFloat("qz", (float) b.rotationZ());
+			entry.putFloat("qw", (float) b.rotationW());
 			entry.putBoolean("p", b.isPocketed());
 			entry.putInt("pid", b.pocketId());
 			list.add(entry);
@@ -893,6 +897,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 			b.setSpinDirection(entry.getDouble("sdx"), entry.getDouble("sdz"));
 			b.setSpinTop(entry.getDouble("st"));
 			b.setSpinSide(entry.getDouble("ss"));
+			b.setRotation(entry.getFloat("qx"), entry.getFloat("qy"), entry.getFloat("qz"), entry.getFloat("qw"));
 			if (entry.getBoolean("p")) {
 				b.markPocketed(entry.getInt("pid"));
 			}
