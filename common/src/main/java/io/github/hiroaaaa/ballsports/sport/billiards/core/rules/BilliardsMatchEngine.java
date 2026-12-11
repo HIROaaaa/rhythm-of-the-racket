@@ -48,6 +48,8 @@ public final class BilliardsMatchEngine {
 	private final NineBallRuleEngine nineBall;
 	private final SnookerRuleEngine snooker;
 
+	private boolean cueRepositionOpen;
+
 	public BilliardsMatchEngine(BilliardsGameMode mode,
 								BilliardsMatchFormat format,
 								TableDimensions dims) {
@@ -190,7 +192,7 @@ public final class BilliardsMatchEngine {
 	}
 
 	public boolean isFreeBallInD() {
-		return this.mode == BilliardsGameMode.SNOOKER && this.phase() == MatchPhase.BALL_IN_HAND;
+		return this.mode == BilliardsGameMode.SNOOKER && canPlaceCueBall();
 	}
 
 	public int teamAScore() {
@@ -262,14 +264,69 @@ public final class BilliardsMatchEngine {
 		return list;
 	}
 
+	public boolean canPlaceCueBall() {
+		MatchPhase phase = phase();
+		return phase == MatchPhase.BALL_IN_HAND || phase == MatchPhase.BREAK_READY
+				|| (phase == MatchPhase.IN_PROGRESS && this.cueRepositionOpen);
+	}
+
+	public boolean canNudgeCueBall() {
+		BallState cue = findBall(BallId.CUE_BALL);
+		return (this.cueRepositionOpen || phase() == MatchPhase.BREAK_READY) && cue != null && !cue.isPocketed();
+	}
+
+	public boolean isCueRepositionOpen() {
+		return this.cueRepositionOpen;
+	}
+
+	public void setCueRepositionOpen(boolean open) {
+		this.cueRepositionOpen = open && phase() == MatchPhase.IN_PROGRESS;
+	}
+
+	public boolean isLegalCueBallPlacement(double x, double z) {
+		return canPlaceCueBall() && (this.mode == BilliardsGameMode.SNOOKER
+				? SnookerRuleEngine.isValidSnookerDPlacement(this.dims, balls(), x, z)
+				: EightBallRuleEngine.isValidCueBallPlacement(this.dims, balls(), x, z,
+						phase() == MatchPhase.BREAK_READY));
+	}
+
 	public boolean placeCueBall(double x, double z) {
+		if (!isLegalCueBallPlacement(x, z)) {
+			return false;
+		}
+		if (this.cueRepositionOpen) {
+			BallState cue = findBall(BallId.CUE_BALL);
+			if (cue == null) {
+				return false;
+			}
+			cue.placeOnTable(x, z);
+			return true;
+		}
+		boolean inHand = phase() == MatchPhase.BALL_IN_HAND;
+		boolean placed;
 		if (this.mode == BilliardsGameMode.NINE_BALL) {
-			return this.nineBall.placeCueBall(x, z);
+			placed = this.nineBall.placeCueBall(x, z);
+		} else if (this.mode == BilliardsGameMode.SNOOKER) {
+			placed = this.snooker.placeCueBall(x, z);
+		} else {
+			placed = this.eightBall.placeCueBall(x, z);
 		}
-		if (this.mode == BilliardsGameMode.SNOOKER) {
-			return this.snooker.placeCueBall(x, z);
+		this.cueRepositionOpen = placed && inHand;
+		return placed;
+	}
+
+	public boolean nudgeCueBall(int dx, int dz) {
+		if (!canNudgeCueBall() || dx < -1 || dx > 1 || dz < -1 || dz > 1 || (dx == 0 && dz == 0)) {
+			return false;
 		}
-		return this.eightBall.placeCueBall(x, z);
+		BallState cue = findBall(BallId.CUE_BALL);
+		double step = 0.002 / Math.hypot(dx, dz);
+		return placeCueBall(cue.x() + dx * step, cue.z() + dz * step);
+	}
+
+	public PreShotSnapshot beginShot() {
+		this.cueRepositionOpen = false;
+		return prepareBeforeShot();
 	}
 
 	public PreShotSnapshot prepareBeforeShot() {
@@ -289,6 +346,7 @@ public final class BilliardsMatchEngine {
 	}
 
 	public ShotOutcome evaluateShotTrace(BilliardsPhysics.ShotTrace trace, PreShotSnapshot snap) {
+		this.cueRepositionOpen = false;
 		ShotOutcome outcome;
 		PlayerSeat prevTeam = snap != null ? snap.shooterTeamBefore : currentTeam();
 		if (this.mode == BilliardsGameMode.NINE_BALL) {
@@ -306,7 +364,7 @@ public final class BilliardsMatchEngine {
 	}
 
 	public ShotOutcome playShot(ShotInput input) {
-		PreShotSnapshot snap = prepareBeforeShot();
+		PreShotSnapshot snap = beginShot();
 		BilliardsPhysics.ShotTrace trace = BilliardsPhysics.simulateShot(balls(), this.dims, input);
 		return evaluateShotTrace(trace, snap);
 	}

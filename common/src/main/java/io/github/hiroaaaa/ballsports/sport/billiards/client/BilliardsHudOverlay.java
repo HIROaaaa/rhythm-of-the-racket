@@ -32,7 +32,7 @@ public final class BilliardsHudOverlay {
 		if (!inStance && !holdingCue) {
 			return;
 		}
-		BilliardsTableBlockEntity table = BilliardsAimController.resolveTargetTable(client, 6.2);
+		BilliardsTableBlockEntity table = BilliardsAimController.hudTable(client);
 		if (table == null) {
 			return;
 		}
@@ -50,17 +50,31 @@ public final class BilliardsHudOverlay {
 
 		boolean hasArmor = client.player.getArmor() > 0;
 		int baseBottom = sh - (hasArmor ? 54 : 44);
+		boolean canNudge = BilliardsAimController.canNudgeAt(client, table);
 		if (!inStance) {
-			String promptKey = match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND
-					? (match.isFreeBallInD()
-					? "hud.ballsports.billiards.prompt.ball_in_d"
-					: "hud.ballsports.billiards.prompt.ball_in_hand")
-					: "hud.ballsports.billiards.prompt.right_click";
-			Text prompt = Text.translatable(promptKey)
-					.formatted(match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND ? Formatting.GOLD : Formatting.AQUA);
-			context.drawCenteredTextWithShadow(client.textRenderer, prompt, cx, baseBottom - 12, 0xFFFFFFFF);
+			String promptKey = "hud.ballsports.billiards.prompt.right_click";
+			if (BilliardsAimController.hasPlacementControl(client, table)) {
+				if (match.canNudgeCueBall()) {
+					promptKey = canNudge ? "hud.ballsports.billiards.prompt.reposition"
+							: "hud.ballsports.billiards.prompt.placement_ready";
+				} else {
+					promptKey = match.isFreeBallInD() ? "hud.ballsports.billiards.prompt.ball_in_d"
+							: "hud.ballsports.billiards.prompt.ball_in_hand";
+				}
+			}
+			context.drawCenteredTextWithShadow(client.textRenderer, Text.translatable(promptKey).formatted(Formatting.AQUA),
+					cx, baseBottom - 12, 0xFFFFFFFF);
 			return;
 		}
+
+		if (canNudge) {
+			context.drawCenteredTextWithShadow(client.textRenderer,
+					Text.translatable("hud.ballsports.billiards.prompt.nudge").formatted(Formatting.GOLD),
+					cx, baseBottom - 68, 0xFFFFFFFF);
+		}
+		Text elevation = Text.translatable("hud.ballsports.billiards.elevation",
+				Math.round(Math.toDegrees(BilliardsAimController.getElevation())));
+		context.drawCenteredTextWithShadow(client.textRenderer, elevation, cx, baseBottom - 53, 0xFFFFFFFF);
 
 		boolean rest = BilliardsAimController.isUsingRestCue();
 		double pwr = BilliardsAimController.getPower();

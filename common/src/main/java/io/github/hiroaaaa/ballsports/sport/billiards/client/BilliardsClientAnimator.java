@@ -1,20 +1,24 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsRestCueItem;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.client.render.model.json.ModelTransformationMode;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Arm;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
+import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -39,6 +43,8 @@ public final class BilliardsClientAnimator {
 	public static final class TableCueVisual {
 		public final BlockPos tablePos;
 		public final double localYaw;
+		public final double elevation;
+		public final boolean localPlayer;
 		public final double strokeOffset;
 		public final boolean usingRestCue;
 		public final boolean stroking;
@@ -59,9 +65,13 @@ public final class BilliardsClientAnimator {
 							  boolean hasLockedOrigin,
 							  double originX,
 							  double originZ,
-							  float stanceBlend) {
+							  float stanceBlend,
+							  double elevation,
+							  boolean localPlayer) {
 			this.tablePos = tablePos;
 			this.localYaw = localYaw;
+			this.elevation = elevation;
+			this.localPlayer = localPlayer;
 			this.strokeOffset = strokeOffset;
 			this.usingRestCue = usingRestCue;
 			this.stroking = stroking;
@@ -81,6 +91,7 @@ public final class BilliardsClientAnimator {
 		boolean isLocal;
 		float localYaw;
 		float anchorYaw;
+		float elevation;
 		float smoothYaw;
 		float power = 0.5F;
 		boolean usingRestCue;
@@ -124,7 +135,7 @@ public final class BilliardsClientAnimator {
 									   double originX,
 									   double originZ) {
 		updateLocalPose(playerUuid, entityId, tablePos, stanceActive, localYaw, power, usingRestCue,
-				strokeStartNanos, tipX, tipY, hasOrigin, originX, originZ, localYaw);
+				strokeStartNanos, tipX, tipY, hasOrigin, originX, originZ, localYaw, 0.0);
 	}
 
 	public static void updateLocalPose(UUID playerUuid,
@@ -140,7 +151,8 @@ public final class BilliardsClientAnimator {
 									   boolean hasOrigin,
 									   double originX,
 									   double originZ,
-									   double anchorYaw) {
+									   double anchorYaw,
+									   double elevation) {
 		if (playerUuid == null) {
 			return;
 		}
@@ -153,6 +165,7 @@ public final class BilliardsClientAnimator {
 		pose.stanceActive = stanceActive;
 		pose.localYaw = (float) localYaw;
 		pose.anchorYaw = (float) anchorYaw;
+		pose.elevation = (float) elevation;
 		pose.smoothYaw = (float) localYaw;
 		pose.power = (float) power;
 		pose.usingRestCue = usingRestCue;
@@ -182,7 +195,7 @@ public final class BilliardsClientAnimator {
 									   double originX,
 									   double originZ) {
 		applyRemotePose(actorUuid, entityId, tablePos, stanceActive, localYaw, power, usingRestCue,
-				strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, localYaw);
+				strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, localYaw, 0.0F);
 	}
 
 	public static void applyRemotePose(UUID actorUuid,
@@ -198,12 +211,16 @@ public final class BilliardsClientAnimator {
 									   boolean hasOrigin,
 									   double originX,
 									   double originZ,
-									   float anchorYaw) {
+									   float anchorYaw,
+									   float elevation) {
 		if (actorUuid == null) {
 			return;
 		}
 		MinecraftClient mc = MinecraftClient.getInstance();
 		if (mc.player != null && actorUuid.equals(mc.player.getUuid())) {
+			if (strokeTrigger && hasOrigin) {
+				BilliardsAimController.confirmStrike(tablePos, localYaw, elevation, originX, originZ);
+			}
 			return;
 		}
 		ActorPose pose = ACTORS.computeIfAbsent(actorUuid, k -> new ActorPose());
@@ -215,11 +232,12 @@ public final class BilliardsClientAnimator {
 		pose.stanceActive = stanceActive;
 		pose.localYaw = localYaw;
 		pose.anchorYaw = anchorYaw;
+		pose.elevation = elevation;
 		pose.power = MathHelper.clamp(power, 0.08F, 1.0F);
 		pose.usingRestCue = usingRestCue;
 		pose.tipX = tipX;
 		pose.tipY = tipY;
-		if (!pose.smoothInit) {
+		if (!pose.smoothInit || strokeTrigger) {
 			pose.smoothYaw = localYaw;
 			pose.smoothTipX = tipX;
 			pose.smoothTipY = tipY;
@@ -299,7 +317,7 @@ public final class BilliardsClientAnimator {
 						pose.hasLockedOrigin,
 						pose.originX,
 						pose.originZ,
-						MathHelper.clamp(wantActive ? Math.max(0.25F, blend) : blend, 0.0F, 1.0F)));
+						MathHelper.clamp(wantActive ? Math.max(0.25F, blend) : blend, 0.0F, 1.0F), pose.elevation, pose.isLocal));
 			}
 		}
 		return out;
@@ -389,7 +407,7 @@ public final class BilliardsClientAnimator {
 		float deg2Rad = (float) (Math.PI / 180.0);
 
 		// 1. Prone lean for standard cue vs upright stance for rest cue, with dynamic A/D yaw twist
-		float theta = (rest ? 24.0F : 54.0F) * blend * deg2Rad;
+		float theta = ((rest ? 24.0F : 54.0F) * deg2Rad - 0.24F * pose.elevation) * blend;
 		float bodyYaw = ((rest ? 12.0F : 16.0F) * sideSign + yawOffDeg * 0.50F) * blend * deg2Rad;
 		float hipDrop = (rest ? 0.35F : 1.40F) * blend;
 
@@ -445,6 +463,8 @@ public final class BilliardsClientAnimator {
 		// Rear grip arm angles backward along hip height (+pitch) and thrusts forward synchronized with stroke
 		float strokeNorm = MathHelper.clamp(strokeMeters / 0.32F, -1.2F, 1.0F);
 		float baseCuePitch = rest ? 38.0F : 64.0F;
+		cueArm.yScale = 1.0F;
+		bridgeArm.yScale = 1.0F;
 		cueArm.pitch = (baseCuePitch - 56.0F * strokeNorm + effTipY * 5.0F) * blend * deg2Rad;
 		cueArm.yaw = ((rest ? 12.0F : 15.0F) * sideSign + yawOffDeg * 0.85F - effTipX * 6.0F) * blend * deg2Rad;
 		cueArm.roll = ((rest ? 14.0F : 18.0F) * sideSign * blend) * deg2Rad;
@@ -454,7 +474,36 @@ public final class BilliardsClientAnimator {
 		bridgeArm.pitch = bridgePitch * blend * deg2Rad;
 		bridgeArm.yaw = ((rest ? 18.0F : 22.0F) * sideSign + yawOffDeg * 0.95F + effTipX * 7.0F) * blend * deg2Rad;
 		bridgeArm.roll = (-8.0F * sideSign * blend) * deg2Rad;
+
+		BlockEntity entity = pose.tablePos == null ? null : player.getWorld().getBlockEntity(pose.tablePos);
+		if (entity instanceof BilliardsTableBlockEntity) {
+			BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) entity;
+			BilliardsCuePose cue = BilliardsCuePose.resolve(table, effYaw, pose.elevation, strokeMeters,
+					effTipX, effTipY, pose.hasLockedOrigin && stroking, pose.originX, pose.originZ);
+			if (cue != null) {
+				pointArmAtGrip(player, cueArm, BilliardsCuePose.toWorld(table, cue.hand(false, leftMain)), tickDelta, blend);
+				pointArmAtGrip(player, bridgeArm, BilliardsCuePose.toWorld(table, cue.hand(true, !leftMain)), tickDelta, blend);
+			}
+		}
 		return true;
+	}
+
+	private static void pointArmAtGrip(AbstractClientPlayerEntity player, ModelPart arm, Vec3d grip,
+									  float tickDelta, float blend) {
+		float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw);
+		Vec3d inBody = grip.subtract(player.getLerpedPos(tickDelta))
+				.rotateY((float) Math.toRadians(bodyYaw - 180.0F)).multiply(1.0 / 0.9375);
+		double dx = -16.0 * inBody.x - arm.pivotX;
+		double dy = 16.0 * (1.501 - inBody.y) - arm.pivotY;
+		double dz = 16.0 * inBody.z - arm.pivotZ;
+		float pitch = (float) Math.atan2(dz, Math.hypot(dx, dy));
+		float roll = (float) Math.atan2(-dx, dy);
+		arm.pitch = MathHelper.lerp(blend, arm.pitch, pitch);
+		arm.roll = MathHelper.lerpAngleDegrees(blend, (float) Math.toDegrees(arm.roll), (float) Math.toDegrees(roll))
+				* (float) (Math.PI / 180.0);
+		arm.yaw *= 1.0F - blend;
+		float reach = (float) (Math.sqrt(dx * dx + dy * dy + dz * dz) / 10.0);
+		arm.yScale = MathHelper.lerp(blend, 1.0F, MathHelper.clamp(reach, 0.65F, 1.35F));
 	}
 
 	public static void restoreStandingPivots(PlayerEntityModel<?> model) {
@@ -464,8 +513,12 @@ public final class BilliardsClientAnimator {
 		model.body.roll = 0.0F;
 		model.rightArm.setPivot(-5.0F, 2.0F, 0.0F);
 		model.rightArm.roll = 0.0F;
+		model.rightArm.yScale = 1.0F;
+		model.rightSleeve.yScale = 1.0F;
 		model.leftArm.setPivot(5.0F, 2.0F, 0.0F);
 		model.leftArm.roll = 0.0F;
+		model.leftArm.yScale = 1.0F;
+		model.leftSleeve.yScale = 1.0F;
 		model.rightLeg.setPivot(-1.9F, 12.0F, 0.0F);
 		model.rightLeg.roll = 0.0F;
 		model.leftLeg.setPivot(1.9F, 12.0F, 0.0F);

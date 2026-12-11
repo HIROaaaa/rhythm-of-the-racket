@@ -33,13 +33,14 @@ public final class BilliardsClientNetworking {
 			float tipX = buf.isReadable() ? buf.readFloat() : 0.0F;
 			float tipY = buf.isReadable() ? buf.readFloat() : 0.0F;
 			boolean hasOrigin = buf.isReadable() && buf.readBoolean();
-			double originX = (hasOrigin && buf.isReadable()) ? buf.readDouble() : 0.0;
-			double originZ = (hasOrigin && buf.isReadable()) ? buf.readDouble() : 0.0;
-			float anchorYaw = buf.isReadable() ? buf.readFloat() : localYaw;
+			double originX = (buf.readableBytes() >= Double.BYTES) ? buf.readDouble() : 0.0;
+			double originZ = (buf.readableBytes() >= Double.BYTES) ? buf.readDouble() : 0.0;
+			float anchorYaw = buf.readableBytes() >= Float.BYTES ? buf.readFloat() : localYaw;
+			float elevation = buf.readableBytes() >= Float.BYTES ? buf.readFloat() : 0.0F;
 			MinecraftClient.getInstance().execute(() ->
 					BilliardsClientAnimator.applyRemotePose(
 							actorUuid, entityId, tablePos, active, localYaw, power,
-							usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw));
+							usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, elevation));
 		});
 
 		BallSportsServices.client().registerS2C(BilliardsNetwork.S2C_OPEN_SETTINGS_CHANNEL, buf -> {

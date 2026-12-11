@@ -6,6 +6,7 @@ package io.github.hiroaaaa.ballsports.sport.billiards.core.model;
 public final class AimState {
 
 	private final double yaw;
+	private final double elevation;
 	private final double power;
 	private final double tipX;
 	private final double tipY;
@@ -20,7 +21,13 @@ public final class AimState {
 					double tipY,
 					boolean usingRestCue,
 					boolean aimGuideEnabled) {
-		ShotInput normalized = new ShotInput(yaw, power, tipX, tipY, usingRestCue);
+		this(yaw, power, tipX, tipY, usingRestCue, aimGuideEnabled, 0.0);
+	}
+
+	public AimState(double yaw, double power, double tipX, double tipY, boolean usingRestCue,
+					boolean aimGuideEnabled, double elevation) {
+		ShotInput normalized = new ShotInput(yaw, power, tipX, tipY, usingRestCue, elevation);
+		this.elevation = normalized.elevation();
 		this.yaw = normalized.yaw();
 		this.power = normalized.power();
 		this.tipX = normalized.tipX();
@@ -68,6 +75,6 @@ public final class AimState {
 	}
 
 	public ShotInput toShotInput() {
-		return new ShotInput(this.yaw, this.power, this.tipX, this.tipY, this.usingRestCue);
+		return new ShotInput(this.yaw, this.power, this.tipX, this.tipY, this.usingRestCue, this.elevation);
 	}
 }

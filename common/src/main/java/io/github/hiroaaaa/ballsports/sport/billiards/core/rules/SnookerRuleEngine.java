@@ -101,23 +101,8 @@ public final class SnookerRuleEngine {
 													 List<BallState> balls,
 													 double x,
 													 double z) {
-		if (!Double.isFinite(x) || !Double.isFinite(z)) {
-			return false;
-		}
-		if (!dims.isInsideSnookerD(x, z)) {
-			return false;
-		}
-		double minDist = 2.0 * dims.ballRadius() + 1.0e-4;
-		for (int i = 0; i < balls.size(); i++) {
-			BallState b = balls.get(i);
-			if (b.id().isCueBall() || b.isPocketed()) {
-				continue;
-			}
-			if (Math.hypot(b.x() - x, b.z() - z) < minDist) {
-				return false;
-			}
-		}
-		return true;
+		return dims.isInsideSnookerD(x, z)
+				&& EightBallRuleEngine.isValidCueBallPlacement(dims, balls, x, z, false);
 	}
 
 	public TableDimensions dimensions() {

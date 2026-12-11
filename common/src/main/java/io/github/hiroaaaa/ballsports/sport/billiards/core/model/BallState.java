@@ -8,6 +8,8 @@ public final class BallState {
 	private final BallId id;
 	private double x;
 	private double z;
+	private double y;
+	private double vy;
 	private double vx;
 	private double vz;
 	private double spinTop;
@@ -34,6 +36,8 @@ public final class BallState {
 		this.id = src.id;
 		this.x = src.x;
 		this.z = src.z;
+		this.y = src.y;
+		this.vy = src.vy;
 		this.vx = src.vx;
 		this.vz = src.vz;
 		this.spinTop = src.spinTop;
@@ -62,6 +66,20 @@ public final class BallState {
 
 	public double z() {
 		return this.z;
+	}
+
+	/** Height above the center of a ball resting on the cloth, in meters. */
+	public double y() {
+		return this.y;
+	}
+
+	public double vy() {
+		return this.vy;
+	}
+
+	public void setVerticalMotion(double y, double vy) {
+		this.y = Math.max(0.0, y);
+		this.vy = vy;
 	}
 
 	public double vx() {
@@ -189,12 +207,13 @@ public final class BallState {
 		if (this.pocketed) {
 			return false;
 		}
-		return speed() >= speedEps
+		return this.y > 0.0 || Math.abs(this.vy) >= speedEps || speed() >= speedEps
 				|| Math.abs(this.spinTop) * ballRadius >= speedEps
 				|| Math.abs(this.spinSide) >= spinEps;
 	}
 
 	public void stop() {
+		setVerticalMotion(0.0, 0.0);
 		this.vx = 0.0;
 		this.vz = 0.0;
 		this.spinTop = 0.0;

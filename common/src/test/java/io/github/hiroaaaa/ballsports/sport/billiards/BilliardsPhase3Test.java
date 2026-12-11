@@ -69,8 +69,8 @@ public class BilliardsPhase3Test {
 		double rightYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, 1, false, 1.0);
 		double fineYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, 1, true, 1.0);
 
-		assertEquals(0.50, Math.toDegrees(BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK), 1.0e-6);
-		assertEquals(0.12, Math.toDegrees(BilliardsStanceLogic.FINE_AD_RAD_PER_TICK), 1.0e-6);
+		assertEquals(0.065, Math.toDegrees(BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK), 1.0e-6);
+		assertEquals(0.015, Math.toDegrees(BilliardsStanceLogic.FINE_AD_RAD_PER_TICK), 1.0e-6);
 		assertEquals(-BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK, leftYaw, 1.0e-9);
 		assertEquals(BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK, rightYaw, 1.0e-9);
 		assertEquals(BilliardsStanceLogic.FINE_AD_RAD_PER_TICK, fineYaw, 1.0e-9);

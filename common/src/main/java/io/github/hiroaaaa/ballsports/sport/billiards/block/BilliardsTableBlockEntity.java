@@ -72,6 +72,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 	private boolean shotInProgress;
 	private BilliardsMatchEngine.PreShotSnapshot activeShotSnap;
 	private double shotElapsedSeconds;
+	private long lastCueNudgeTick = Long.MIN_VALUE;
 	private BallId traceFirstHit;
 	private final List<BallId> tracePocketed = new ArrayList<BallId>();
 	private boolean traceAnyRailAfterFirst;
@@ -302,7 +303,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		if (cue == null || cue.isPocketed()) {
 			return false;
 		}
-		this.activeShotSnap = this.matchEngine.prepareBeforeShot();
+		this.activeShotSnap = this.matchEngine.beginShot();
 		clearTrace();
 		BilliardsPhysics.applyShot(cue, input, this.dims);
 		this.shotInProgress = true;
@@ -313,8 +314,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 	public boolean submitShot(ShotInput input, Entity shooter) {
 		int activeIdx = this.matchEngine.currentSeatIndex();
 		if (shooter instanceof PlayerEntity) {
-			if (this.seatKinds[activeIdx] == BilliardsMaidStateLogic.SeatKind.MAID
-					|| this.boundMaidUuids[activeIdx] != null) {
+			if (!canHumanPlay(shooter.getUuid())) {
 				((PlayerEntity) shooter).sendMessage(
 						Text.translatable("message.ballsports.billiards.not_your_turn").formatted(Formatting.GOLD), true);
 				return false;
@@ -501,6 +501,38 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		if (changed) {
 			markDirtyAndSync();
 		}
+	}
+
+	public boolean canHumanPlay(UUID player) {
+		int seat = this.matchEngine.currentSeatIndex();
+		return this.seatKinds[seat] != BilliardsMaidStateLogic.SeatKind.MAID && this.boundMaidUuids[seat] == null
+				&& (this.seatUuids[seat] == null || this.seatUuids[seat].equals(player));
+	}
+
+	public boolean canHumanPlaceCueBall(UUID player) {
+		return !this.shotInProgress && this.rackAnimTicksRemaining == 0
+				&& canHumanPlay(player) && this.matchEngine.canPlaceCueBall();
+	}
+
+	public void placeCueBallForPlayer(double x, double z, UUID player) {
+		if (!canHumanPlaceCueBall(player) || !this.matchEngine.placeCueBall(x, z)) {
+			return;
+		}
+		int seat = this.matchEngine.currentSeatIndex();
+		if (this.seatUuids[seat] == null) {
+			this.seatUuids[seat] = player;
+			this.seatKinds[seat] = BilliardsMaidStateLogic.SeatKind.PLAYER;
+		}
+		markDirtyAndSync();
+	}
+
+	public boolean nudgeCueBall(int dx, int dz, long tick) {
+		if (tick == this.lastCueNudgeTick || !this.matchEngine.nudgeCueBall(dx, dz)) {
+			return false;
+		}
+		this.lastCueNudgeTick = tick;
+		markDirtyAndSync();
+		return true;
 	}
 
 	public boolean placeCueBall(double x, double z) {
@@ -817,6 +849,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 		nbt.putInt("SnookerPhase", this.matchEngine.snookerTargetPhase().ordinal());
 		nbt.putInt("SnookerClearIdx", this.matchEngine.snookerClearanceIndex());
 		nbt.putBoolean("ShotInProgress", this.shotInProgress);
+		nbt.putBoolean("CueRepositionOpen", this.matchEngine.isCueRepositionOpen());
 
 		for (int i = 0; i < MAX_SEATS; i++) {
 			nbt.putInt("Seat" + i + "Kind", this.seatKinds[i].ordinal());
@@ -850,6 +883,8 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 			entry.putDouble("x", b.x());
 			entry.putDouble("z", b.z());
 			entry.putDouble("vx", b.vx());
+			entry.putDouble("y", b.y());
+			entry.putDouble("vy", b.vy());
 			entry.putDouble("vz", b.vz());
 			entry.putDouble("st", b.spinTop());
 			entry.putDouble("ss", b.spinSide());
@@ -894,6 +929,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 			BallId id = BallId.byNumber(entry.getInt("id"));
 			BallState b = new BallState(id, entry.getDouble("x"), entry.getDouble("z"));
 			b.setVelocity(entry.getDouble("vx"), entry.getDouble("vz"));
+			b.setVerticalMotion(entry.getDouble("y"), entry.getDouble("vy"));
 			b.setSpinDirection(entry.getDouble("sdx"), entry.getDouble("sdz"));
 			b.setSpinTop(entry.getDouble("st"));
 			b.setSpinSide(entry.getDouble("ss"));
@@ -937,6 +973,7 @@ public class BilliardsTableBlockEntity extends BlockEntity {
 				nbt.getInt("ScoreA"),
 				nbt.getInt("ScoreB"));
 		this.shotInProgress = nbt.getBoolean("ShotInProgress");
+		this.matchEngine.setCueRepositionOpen(!this.shotInProgress && nbt.getBoolean("CueRepositionOpen"));
 
 		BilliardsMaidStateLogic.SeatKind[] skValues = BilliardsMaidStateLogic.SeatKind.values();
 		for (int i = 0; i < MAX_SEATS; i++) {

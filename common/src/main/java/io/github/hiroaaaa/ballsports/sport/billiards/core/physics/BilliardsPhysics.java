@@ -23,6 +23,8 @@ public final class BilliardsPhysics {
 	public static final double GRAVITY = 9.81;
 	public static final double MU_SLIDE = 0.20;
 	public static final double MU_ROLL = 0.015;
+	private static final double CLOTH_BOUNCE = 0.26;
+	private static final double LANDING_SPEED_EPS = 0.16;
 	public static final double BALL_RESTITUTION = 0.98;
 	public static final double CUSHION_RESTITUTION = 0.80;
 	public static final double CUSHION_ENGLISH_FACTOR = 0.28;
@@ -175,10 +177,25 @@ public final class BilliardsPhysics {
 		double uz = Math.sin(input.yaw());
 		double r = dims.ballRadius();
 
-		cueBall.setVelocity(v0 * ux, v0 * uz);
-		cueBall.setSpinDirection(ux, uz);
-		cueBall.setSpinTop((v0 / r) * (1.25 * input.effectiveTipY()));
-		cueBall.setSpinSide((v0 / r) * (1.35 * input.effectiveTipX()));
+		double elevation = input.elevation();
+		double sin = Math.sin(elevation);
+		double cos = Math.cos(elevation);
+		cueBall.setVelocity(v0 * cos * ux, v0 * cos * uz);
+
+		// An inclined strike converts part of the downward impulse into rebound off the slate.
+		// At steep elevations a soft strike keeps the cue ball in contact for massé.
+		double jumpWindow = Math.max(0.0, Math.min((Math.toDegrees(elevation) - 16.0) / 18.0,
+				(80.0 - Math.toDegrees(elevation)) / 16.0));
+		double lift = Math.max(0.0, v0 * sin - 0.85) * 0.38 * Math.min(1.0, jumpWindow)
+				* (1.0 - 0.55 * Math.abs(input.effectiveTipX()));
+		cueBall.setVerticalMotion(0.0, lift >= LANDING_SPEED_EPS ? lift : 0.0);
+
+		// Elevated English tilts the spin axis. The resulting lateral contact slip bends the path.
+		double roll = (v0 / r) * 1.25 * input.effectiveTipY() * cos;
+		double lateralRoll = (v0 / r) * 1.35 * input.effectiveTipX() * sin;
+		cueBall.setSpinDirection(roll * ux - lateralRoll * uz, roll * uz + lateralRoll * ux);
+		cueBall.setSpinTop(Math.hypot(roll, lateralRoll));
+		cueBall.setSpinSide((v0 / r) * 1.35 * input.effectiveTipX() * cos);
 	}
 
 	public static boolean isTableAtRest(List<BallState> balls, TableDimensions dims) {
@@ -211,7 +228,7 @@ public final class BilliardsPhysics {
 		for (int i = 0; i < balls.size(); i++) {
 			BallState b = balls.get(i);
 			if (!b.isPocketed()) {
-				double spd = b.speed();
+				double spd = Math.hypot(b.speed(), b.vy());
 				if (spd > maxSpeed) {
 					maxSpeed = spd;
 				}
@@ -273,12 +290,38 @@ public final class BilliardsPhysics {
 			}
 			b.advanceRotation(dt);
 			b.setPosition(b.x() + b.vx() * dt, b.z() + b.vz() * dt);
+			advanceHeight(b, dims, dt);
 		}
 
 		resolveTableContacts(balls, dims, recorder);
 		resolveBallCollisions(balls, dims, ballRestitution, recorder);
 		resolveTableContacts(balls, dims, recorder);
 		resolveFrictionAndSpin(balls, dims, dt);
+	}
+
+	private static void advanceHeight(BallState ball, TableDimensions dims, double dt) {
+		if (ball.y() == 0.0 && ball.vy() <= 0.0) {
+			ball.setVerticalMotion(0.0, 0.0);
+			return;
+		}
+		double nextY = ball.y() + (ball.vy() - 0.5 * GRAVITY * dt) * dt;
+		double nextVy = ball.vy() - GRAVITY * dt;
+		if (nextY > 0.0) {
+			ball.setVerticalMotion(nextY, nextVy);
+			return;
+		}
+		// The recessed well has no cloth at this height to produce a rebound.
+		if (Math.abs(ball.x()) > dims.halfLength() || Math.abs(ball.z()) > dims.halfWidth()) {
+			PocketZone pocket = dims.findNearestPocket(ball.x(), ball.z());
+			if (pocket.captures(ball.x(), ball.z())) {
+				ball.setVerticalMotion(0.0, 0.0);
+				return;
+			}
+		}
+		double impactSpeed = Math.sqrt(ball.vy() * ball.vy() + 2.0 * GRAVITY * ball.y());
+		double rebound = CLOTH_BOUNCE * impactSpeed;
+		ball.setVerticalMotion(0.0, rebound >= LANDING_SPEED_EPS ? rebound : 0.0);
+		ball.setVelocity(ball.vx() * 0.91, ball.vz() * 0.91);
 	}
 
 	private static void resolveTableContacts(List<BallState> balls, TableDimensions dims, TraceRecorder recorder) {
@@ -288,7 +331,8 @@ public final class BilliardsPhysics {
 				continue;
 			}
 			if (!Double.isFinite(ball.x()) || !Double.isFinite(ball.z())
-					|| !Double.isFinite(ball.vx()) || !Double.isFinite(ball.vz())) {
+					|| !Double.isFinite(ball.vx()) || !Double.isFinite(ball.vz())
+					|| !Double.isFinite(ball.y()) || !Double.isFinite(ball.vy())) {
 				ball.setPosition(0.0, 0.0);
 				ball.stop();
 				continue;
@@ -305,7 +349,7 @@ public final class BilliardsPhysics {
 				continue;
 			}
 			PocketZone pocket = dims.findNearestPocket(ball.x(), ball.z());
-			if (pocket.captures(ball.x(), ball.z())) {
+			if (ball.y() == 0.0 && ball.vy() == 0.0 && pocket.captures(ball.x(), ball.z())) {
 				ball.markPocketed(pocket.id());
 				if (recorder != null) {
 					recorder.onBallPocketed(ball, pocket);
@@ -397,35 +441,53 @@ public final class BilliardsPhysics {
 					}
 					double dx = b.x() - a.x();
 					double dz = b.z() - a.z();
-					double distSq = dx * dx + dz * dz;
+					double dy = b.y() - a.y();
+					double distSq = dx * dx + dy * dy + dz * dz;
 					if (distSq >= minDistSq) {
 						continue;
 					}
 					double dist = Math.sqrt(distSq);
 					double nx;
+					double ny;
 					double nz;
 					if (dist > 1.0e-9) {
 						nx = dx / dist;
+						ny = dy / dist;
 						nz = dz / dist;
 					} else {
 						nx = 1.0;
+						ny = 0.0;
 						nz = 0.0;
 					}
 					double overlap = minDist - dist;
 					if (overlap > 0.0) {
-						double half = 0.5 * overlap;
-						a.setPosition(a.x() - nx * half, a.z() - nz * half);
-						b.setPosition(b.x() + nx * half, b.z() + nz * half);
+						// The bed holds the lower ball up during overlap correction.
+						double aShift = 0.5 * overlap;
+						double bShift = aShift;
+						if (ny > 0.0 && a.y() < ny * aShift) {
+							aShift = a.y() / ny;
+							bShift = overlap - aShift;
+						}
+						if (ny < 0.0 && b.y() < -ny * bShift) {
+							bShift = b.y() / -ny;
+							aShift = overlap - bShift;
+						}
+						a.setPosition(a.x() - nx * aShift, a.z() - nz * aShift);
+						b.setPosition(b.x() + nx * bShift, b.z() + nz * bShift);
+						a.setVerticalMotion(a.y() - ny * aShift, a.vy());
+						b.setVerticalMotion(b.y() + ny * bShift, b.vy());
 					}
 
 					double rvx = b.vx() - a.vx();
 					double rvz = b.vz() - a.vz();
-					double relNormal = rvx * nx + rvz * nz;
+					double relNormal = rvx * nx + (b.vy() - a.vy()) * ny + rvz * nz;
 					if (relNormal < 0.0) {
 						// The contact impulse passes through both centers and applies no torque.
 						double jImpulse = -0.5 * (1.0 + restitution) * relNormal;
 						a.setVelocity(a.vx() - jImpulse * nx, a.vz() - jImpulse * nz);
 						b.setVelocity(b.vx() + jImpulse * nx, b.vz() + jImpulse * nz);
+						applyVerticalImpulse(a, -jImpulse * ny);
+						applyVerticalImpulse(b, jImpulse * ny);
 						if (recorder != null) {
 							recorder.onBallCollision(a, b);
 						}
@@ -435,11 +497,16 @@ public final class BilliardsPhysics {
 		}
 	}
 
+	private static void applyVerticalImpulse(BallState ball, double impulse) {
+		double vy = ball.vy() + impulse;
+		ball.setVerticalMotion(ball.y(), ball.y() > 0.0 ? vy : Math.max(0.0, vy));
+	}
+
 	private static void resolveFrictionAndSpin(List<BallState> balls, TableDimensions dims, double dt) {
 		double r = dims.ballRadius();
 		for (int i = 0; i < balls.size(); i++) {
 			BallState b = balls.get(i);
-			if (b.isPocketed()) {
+			if (b.isPocketed() || b.y() > 0.0 || b.vy() > 0.0) {
 				continue;
 			}
 			double spinX = b.spinTop() * b.spinDirX() * r;

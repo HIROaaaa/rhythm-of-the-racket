@@ -34,6 +34,7 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
+import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
@@ -160,12 +161,13 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 
 		if (rackProgress < 0.0F
 				&& BallSportsClientSettings.isBilliardsAimGuideEnabled()
-				&& BilliardsAimController.isInStanceAt(entity.getPos())) {
+				&& BilliardsAimController.isInStanceAt(entity.getPos())
+				&& BilliardsAimController.getElevation() < Math.toRadians(16.0)) {
 			renderAimGuide(matrices, vc, light, dims, ballR, entity.getBalls(), BilliardsAimController.getLocalYaw());
 		}
 
 		if (rackProgress < 0.0F) {
-			renderActiveCues(matrices, vertexConsumers, light, ballR, entity);
+			renderActiveCues(matrices, vertexConsumers, light, entity);
 		}
 
 		List<BallState> balls = entity.getBalls();
@@ -339,7 +341,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 				drawBox(matrices, vc, light, bx, by - 0.022F, cz - s * 0.085F, 0.06F, 0.022F, 0.18F, 192, 198, 210);
 			}
 
-			// Seamless mitered 90-degree corner elbow at (chuteCornerX, CHUTE_LOW_Y, ±extChuteZ)
+			// Seamless mitered 90-degree corner elbow at (chuteCornerX, CHUTE_LOW_Y, 卤extChuteZ)
 			drawBox(matrices, vc, light, chuteCornerX, CHUTE_LOW_Y - 0.014F, cz, 0.120F, 0.014F, 0.120F, 208, 214, 224);
 			drawBox(matrices, vc, light, chuteCornerX + 0.056F, CHUTE_LOW_Y - 0.002F, cz, 0.016F, 0.050F, 0.120F, 226, 186, 86);
 			drawBox(matrices, vc, light, chuteCornerX, CHUTE_LOW_Y - 0.002F, cz + s * 0.056F, 0.120F, 0.050F, 0.016F, 226, 186, 86);
@@ -667,7 +669,9 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			}
 
 			float drawX = (float) (b.x() * RENDER_SCALE);
-			float drawY = FELT_Y + ballR;
+			double altitude = b.y() > 0.0 || b.vy() > 0.0
+					? Math.max(0.0, b.y() + b.vy() * sampleAge - 4.905 * sampleAge * sampleAge) : 0.0;
+			float drawY = FELT_Y + ballR + (float) (altitude * RENDER_SCALE);
 			float drawZ = (float) (b.z() * RENDER_SCALE);
 
 			if (ballsMovingInRack && mode == BilliardsGameMode.SNOOKER && b.id().isSnookerColor()) {
@@ -963,61 +967,43 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 	private static void renderActiveCues(MatrixStack matrices,
 										 VertexConsumerProvider vertices,
 										 int light,
-										 float ballR,
 										 BilliardsTableBlockEntity entity) {
 		List<BilliardsClientAnimator.TableCueVisual> visuals =
 				BilliardsClientAnimator.getActiveTableVisuals(entity.getPos());
 		if (visuals.isEmpty()) {
 			return;
 		}
-		BallState cue = entity.getMatchEngine().findBall(BallId.CUE_BALL);
-		for (int i = 0; i < visuals.size(); i++) {
-			BilliardsClientAnimator.TableCueVisual v = visuals.get(i);
-			double anchorLocalX;
-			double anchorLocalZ;
-			if (v.hasLockedOrigin) {
-				anchorLocalX = v.originX;
-				anchorLocalZ = v.originZ;
-			} else if (cue != null && !cue.isPocketed()) {
-				anchorLocalX = cue.x();
-				anchorLocalZ = cue.z();
-			} else {
+		for (BilliardsClientAnimator.TableCueVisual v : visuals) {
+			BilliardsCuePose pose = BilliardsCuePose.resolve(entity, v.localYaw, v.elevation, v.strokeOffset,
+					v.tipX, v.tipY, v.hasLockedOrigin && v.stroking, v.originX, v.originZ);
+			if (pose == null) {
 				continue;
 			}
-			float cx = (float) (anchorLocalX * RENDER_SCALE);
-			float cz = (float) (anchorLocalZ * RENDER_SCALE);
-
-			matrices.push();
-			matrices.translate(cx, FELT_Y + ballR, cz);
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) -Math.toDegrees(v.localYaw)));
-
-			float liftRetract = (1.0F - v.stanceBlend);
-			float tipYOff = v.tipY * ballR * 0.72F + liftRetract * 0.10F;
-			float tipZOff = v.tipX * ballR * 0.72F;
-			float tipX = -(ballR + 0.044F) + (float) (v.strokeOffset * 0.58) - liftRetract * 0.26F;
-
-			// Vivid English contact dot right on cue ball back face while aiming
 			if (!v.stroking && v.stanceBlend > 0.25F) {
-				VertexConsumer vc = vertices.getBuffer(RenderLayer.getEntityCutoutNoCull(SURFACE_TEXTURE));
-				drawBox(matrices, vc, light, -(ballR + 0.004F),
-						v.tipY * ballR * 0.72F - 0.005F, tipZOff,
-						0.008F, 0.010F, 0.010F, 220, 42, 42);
+				Vec3d contact = pose.point(0.003);
+				VertexConsumer mark = vertices.getBuffer(RenderLayer.getEntityCutoutNoCull(SURFACE_TEXTURE));
+				drawBox(matrices, mark, light, (float) contact.x, (float) contact.y - 0.004F, (float) contact.z,
+						0.008F, 0.008F, 0.008F, 220, 42, 42);
 			}
-
+			Vec3d tip = pose.point(pose.gap);
 			matrices.push();
-			matrices.translate(tipX, tipYOff, tipZOff);
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(v.usingRestCue ? -5.5F : -4.2F));
+			matrices.translate(tip.x, tip.y, tip.z);
+			matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -pose.yaw));
+			matrices.multiply(RotationAxis.POSITIVE_Z.rotation((float) -pose.elevation));
 			renderCueModel(matrices, vertices, light, entity, ModItems.BILLIARDS_CUE, 2.0F / 3.0F, 1.125F);
 			matrices.pop();
 
 			if (v.usingRestCue) {
+				Vec3d bridge = pose.point(0.26);
 				matrices.push();
-				matrices.translate(-0.38F, -ballR + 0.050F, tipZOff * 0.5F);
+				matrices.translate(bridge.x, FELT_Y + 0.050F, bridge.z);
+				matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -pose.yaw));
 				renderCueModel(matrices, vertices, light, entity, ModItems.BILLIARDS_REST_CUE, 0.67F, 1.025F);
 				matrices.pop();
 			}
-
-			matrices.pop();
+			if (v.localPlayer) {
+				BilliardsFirstPersonBridge.render(matrices, vertices, light, pose);
+			}
 		}
 	}
 

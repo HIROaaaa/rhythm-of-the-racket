@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.block;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
 
 import java.util.ArrayList;
@@ -12,8 +13,8 @@ import static io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTable
 
 /** Table-local structural pieces in block units, shared by voxel shapes and the table mesh. */
 public final class BilliardsTableGeometry {
-	private static final float CUSHION_DEPTH = 0.056F;
-	private static final float RAIL_DEPTH = 0.210F;
+	private static final float CUSHION_DEPTH = BilliardsCueGeometry.CUSHION_DEPTH_BLOCKS;
+	private static final float RAIL_DEPTH = BilliardsCueGeometry.RAIL_DEPTH_BLOCKS;
 	public static final float RAIL_CENTER_OFFSET = CUSHION_DEPTH + RAIL_DEPTH * 0.5F;
 	private static final List<Piece> POOL = build(TableDimensions.STANDARD_CHINESE_EIGHT_BALL);
 	private static final List<Piece> SNOOKER = build(TableDimensions.STANDARD_SNOOKER);
@@ -91,7 +92,7 @@ public final class BilliardsTableGeometry {
 			float edge = (float) (cushion.edge * RENDER_SCALE);
 			float sign = Math.signum(edge);
 			addRail(boxes, cushion.alongX, center, edge + sign * CUSHION_DEPTH * 0.5F,
-					FELT_Y, length, 0.047F, CUSHION_DEPTH, Surface.CUSHION);
+					FELT_Y, length, BilliardsCueGeometry.CUSHION_HEIGHT_BLOCKS, CUSHION_DEPTH, Surface.CUSHION);
 			addRail(boxes, cushion.alongX, center, edge + sign * CUSHION_DEPTH * 0.5F,
 					0.715F, length, FELT_Y - 0.715F, CUSHION_DEPTH, Surface.LEG);
 			addRail(boxes, cushion.alongX, center, edge + sign * RAIL_CENTER_OFFSET,

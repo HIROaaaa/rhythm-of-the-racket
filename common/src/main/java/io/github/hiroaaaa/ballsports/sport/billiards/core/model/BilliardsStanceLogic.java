@@ -10,8 +10,8 @@ public final class BilliardsStanceLogic {
 
 	public static final double FINE_MOUSE_SENSITIVITY = 0.0012;
 	public static final double MOUSE_TIP_SENSITIVITY = 0.0022;
-	public static final double COARSE_AD_RAD_PER_TICK = Math.toRadians(0.50);
-	public static final double FINE_AD_RAD_PER_TICK = Math.toRadians(0.12);
+	public static final double COARSE_AD_RAD_PER_TICK = Math.toRadians(0.065);
+	public static final double FINE_AD_RAD_PER_TICK = Math.toRadians(0.015);
 	public static final double MAX_STANCE_YAW_OFFSET_DEG = 15.0;
 	public static final double MAX_REST_STANCE_YAW_OFFSET_DEG = 20.0;
 	public static final double STANCE_TRANSITION_SECONDS = 0.30;
