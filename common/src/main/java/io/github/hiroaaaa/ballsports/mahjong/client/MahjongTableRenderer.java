@@ -2,7 +2,7 @@ package io.github.hiroaaaa.ballsports.mahjong.client;
 
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
-import io.github.hiroaaaa.ballsports.mahjong.core.model.MeldType;
+import io.github.hiroaaaa.ballsports.mahjong.core.model.Meld;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.TileSuit;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork;
@@ -141,6 +141,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 matrices.push();
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
                 renderWallStack(matrices, opaqueVc, light, 34, palletOffsetY);
+                if (view != null) renderMelds(matrices, opaqueVc, light, view, s);
                 matrices.pop();
             }
         } else {
@@ -167,7 +168,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                     renderClosedHand(matrices, opaqueVc, light, tracker, frameDt, tablePos, view, s, showdown, dealProgress);
                 }
 
-                renderMelds(matrices, opaqueVc, light, view.getMelds(s));
+                renderMelds(matrices, opaqueVc, light, view, s);
                 renderRiver(matrices, opaqueVc, light, view, s, flightProgress);
 
                 if (s == view.getDealerSeat()) {
@@ -947,29 +948,16 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
     }
 
     private static float handShiftForView(MahjongClientView view, int seat, int closedCount, boolean hasDrawn) {
-        List<MahjongClientView.MeldView> melds = view.getMelds(seat);
-        if (melds.isEmpty()) {
-            return 0.0F;
-        }
-        int[] counts = new int[melds.size()];
-        for (int i = 0; i < melds.size(); i++) {
-            counts[i] = melds.get(i).getTiles().size();
-        }
-        return MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, counts);
+        return MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, view.getMeldLayout(seat));
     }
 
     private void renderMelds(MatrixStack matrices,
                              VertexConsumer vc,
                              int light,
-                             List<MahjongClientView.MeldView> melds) {
-        if (melds.isEmpty()) {
-            return;
-        }
-        int[] counts = new int[melds.size()];
-        for (int i = 0; i < melds.size(); i++) {
-            counts[i] = melds.get(i).getTiles().size();
-        }
-        MahjongTableLayout.MeldLayoutResult layout = MahjongTableLayout.computeMeldLayout(counts);
+                             MahjongClientView view, int seat) {
+        List<MahjongClientView.MeldView> melds = view.getMelds(seat);
+        if (melds.isEmpty()) return;
+        MahjongTableLayout.MeldLayoutResult layout = view.getMeldLayout(seat);
         float mw = MahjongTableLayout.MELD_TILE_W;
         float ml = MahjongTableLayout.MELD_TILE_L;
         float mt = MahjongTableLayout.MELD_TILE_T;
@@ -978,17 +966,17 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             List<Integer> tiles = m.getTiles();
             int i = p.getTileIndex();
             int tileId = tiles.get(i);
-            boolean faceDown = (m.getType() == MeldType.AN_GANG && (i == 0 || i == tiles.size() - 1 || tileId < 0));
+            boolean faceDown = tileId < 0 || Meld.isFaceDown(m.getType(), view.getRuleId(), i);
             int cell = faceDown ? MahjongTileAtlas.CELL_BACK : MahjongTileAtlas.cellForTileId(tileId);
             if (Math.abs(p.getRotYDeg()) > 0.1F) {
                 matrices.push();
-                matrices.translate(p.getCenterX(), FELT_Y + 0.004F, p.getCenterZ());
+                matrices.translate(p.getCenterX(), FELT_Y + 0.004F + p.getLift(), p.getCenterZ());
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(p.getRotYDeg()));
                 drawTwoToneFlatTile(matrices, vc, light, 0.0F, 0.0F, 0.0F,
                     mw, mt, ml, cell, !faceDown, 255, 255, 255);
                 matrices.pop();
             } else {
-                drawTwoToneFlatTile(matrices, vc, light, p.getCenterX(), FELT_Y + 0.004F, p.getCenterZ(),
+                drawTwoToneFlatTile(matrices, vc, light, p.getCenterX(), FELT_Y + 0.004F + p.getLift(), p.getCenterZ(),
                     mw, mt, ml, cell, !faceDown, 255, 255, 255);
             }
         }

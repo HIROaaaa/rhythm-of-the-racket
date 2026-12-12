@@ -180,7 +180,8 @@ class MahjongMaidCompatTest {
             for (int t : view.getClosedTiles(1)) {
                 assertEquals(-1, t);
             }
-            assertEquals(Arrays.asList(-1, -1, -1, -1), view.getMelds(1).get(0).getTiles());
+            assertEquals(Arrays.asList(-1, 31, 31, -1), view.getMelds(1).get(0).getTiles());
+            assertEquals(-1, view.getMelds(1).get(0).getCalledTile());
             double expectedMaidRideY = MahjongTableLayout.CHAIR_SEAT_Y - 0.125D;
             double actualMaidRideY = MahjongTableLayout.SEAT_ENTITY_OFFSET_Y + mockBridge.getMaidSeatYOffset(null);
             assertEquals(-0.105D, expectedMaidRideY - MahjongTableLayout.SEAT_ENTITY_OFFSET_Y, 1.0E-6D);

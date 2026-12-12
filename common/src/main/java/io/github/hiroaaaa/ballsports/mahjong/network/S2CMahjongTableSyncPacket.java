@@ -273,8 +273,11 @@ public final class S2CMahjongTableSyncPacket {
                 buf.writeVarInt(m.getType().ordinal());
                 buf.writeVarInt(m.getTargetSeat());
                 buf.writeVarInt(m.getTiles().size());
-                for (int t : m.getTiles()) {
-                    buf.writeVarInt(t);
+                // Chi tiles are distinct. Send the called tile first without changing packet length.
+                int called = m.getType() == MeldType.CHI ? m.getTiles().indexOf(m.getCalledTile()) : -1;
+                if (called >= 0) buf.writeVarInt(m.getCalledTile());
+                for (int i = 0; i < m.getTiles().size(); i++) {
+                    if (i != called) buf.writeVarInt(m.getTiles().get(i));
                 }
             }
         }
@@ -470,11 +473,14 @@ public final class S2CMahjongTableSyncPacket {
                 MeldType mType = MeldType.values()[buf.readVarInt()];
                 int targetSeat = buf.readVarInt();
                 int tLen = buf.readVarInt();
+                if (tLen != mType.getTileCount()) throw new IllegalArgumentException("Invalid meld size");
                 List<Integer> mTiles = new ArrayList<Integer>(tLen);
                 for (int i = 0; i < tLen; i++) {
                     mTiles.add(buf.readVarInt());
                 }
-                mList.add(new MahjongClientView.MeldView(mType, targetSeat, mTiles));
+                int called = mTiles.get(0);
+                if (mType == MeldType.CHI) Collections.sort(mTiles);
+                mList.add(new MahjongClientView.MeldView(mType, targetSeat, mTiles, called));
             }
             melds.add(mList);
         }

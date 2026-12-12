@@ -53,6 +53,35 @@ public final class Meld {
         return calledTile;
     }
 
+    /** Stored alongside the stable type name: source seat, called tile, sorted tiles. */
+    public int[] saveData() {
+        int[] data = new int[tiles.size() + 2];
+        data[0] = targetSeat;
+        data[1] = calledTile;
+        for (int i = 0; i < tiles.size(); i++) data[i + 2] = tiles.get(i);
+        return data;
+    }
+
+    public static Meld restore(String name, int[] data) {
+        if (name == null || data == null) return null;
+        try {
+            MeldType type = MeldType.valueOf(name);
+            int start = data.length - type.getTileCount();
+            if ((start != 1 && start != 2) || data[0] < 0 || data[0] >= 4) return null;
+            List<Integer> tiles = new ArrayList<Integer>();
+            for (int i = start; i < data.length; i++) tiles.add(data[i]);
+            // Older records without a called tile fall back to the first tile.
+            int called = start == 2 && tiles.contains(data[1]) ? data[1] : tiles.get(0);
+            return new Meld(type, tiles, data[0], called);
+        } catch (IllegalArgumentException invalidRecord) {
+            return null;
+        }
+    }
+
+    public static boolean isFaceDown(MeldType type, String ruleId, int index) {
+        return type == MeldType.AN_GANG && (!"riichi".equals(ruleId) || index == 0 || index == 3);
+    }
+
     public int getFirstTile() {
         return tiles.get(0);
     }

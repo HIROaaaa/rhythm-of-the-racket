@@ -6,6 +6,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MahjongTile;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.Meld;
+import io.github.hiroaaaa.ballsports.mahjong.core.model.MeldType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerAction;
 import io.github.hiroaaaa.ballsports.mahjong.network.C2SMahjongActionPacket;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
@@ -450,12 +451,7 @@ public final class MahjongCrosshairController {
         Vec3d dir = mc.player.getRotationVec(tickDelta);
         int closedCount = view.getPhase() == GamePhase.INIT ? 0 : view.getClosedTiles(viewerSeat).size();
         boolean hasDrawn = view.getPhase() != GamePhase.INIT && view.hasDrawnTile(viewerSeat);
-        List<MahjongClientView.MeldView> melds = view.getMelds(viewerSeat);
-        int[] meldSizes = new int[melds.size()];
-        for (int i = 0; i < melds.size(); i++) {
-            meldSizes[i] = melds.get(i).getTiles().size();
-        }
-        float handShiftX = MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, meldSizes);
+        float handShiftX = MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, view.getMeldLayout(viewerSeat));
         boolean allowConsole = (view.getPhase() == GamePhase.INIT
             || view.getPhase() == GamePhase.AGARI
             || view.getPhase() == GamePhase.RYUKYOKU
@@ -858,6 +854,11 @@ public final class MahjongCrosshairController {
                 }
             }
             for (MahjongClientView.MeldView mv : view.getMelds(s)) {
+                // The two public faces of a riichi concealed kong account for all four copies.
+                if (mv.getType() == MeldType.AN_GANG && mv.getTiles().get(1) >= 0) {
+                    visible[mv.getTiles().get(1)] = 4;
+                    continue;
+                }
                 for (int t : mv.getTiles()) {
                     if (t >= 0 && t < 34) {
                         visible[t]++;
@@ -876,7 +877,7 @@ public final class MahjongCrosshairController {
             coreMelds = new ArrayList<Meld>(viewMelds.size());
             for (MahjongClientView.MeldView mv : viewMelds) {
                 coreMelds.add(new Meld(mv.getType(), mv.getTiles(), mv.getTargetSeat(),
-                    mv.getTiles().isEmpty() ? -1 : mv.getTiles().get(0)));
+                    mv.getCalledTile()));
             }
             flowerCount = view.getFlowerCount(seat);
             seatWind = 27 + ((seat - view.getDealerSeat() + 4) & 3);
