@@ -29,7 +29,7 @@ public final class BilliardsMaidStateLogic {
 	public static final double SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS = 0.90;
 	public static final double MAID_WAYPOINT_ADVANCE_TOLERANCE_BLOCKS = 0.85;
 	public static final double MAID_STAND_ARRIVAL_TOLERANCE_BLOCKS = 0.62;
-	public static final int MAID_APPROACH_REPLAN_TICKS = 70;
+	public static final int MAID_APPROACH_REPLAN_TICKS = 36;
 	public static final int DEFAULT_MAID_DIFFICULTY = 1;
 
 	private static final String[] DIFFICULTY_LANG_KEYS = new String[]{

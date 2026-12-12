@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.block;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.util.math.BlockPos;
@@ -9,13 +10,13 @@ import net.minecraft.world.World;
 
 /**
  * Shared server/client coordinate transforms between table-local metric coordinates
- * and world space matching {@link io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsTableRenderer}.
+ * and world space. The table geometry and block collision shapes use the same origin and scale.
  */
 public final class BilliardsTableCoords {
 
-	public static final float RENDER_SCALE = 1.60F;
-	public static final float FELT_Y = 0.855F;
-	public static final float RAIL_TOP_Y = 0.916F;
+	public static final float RENDER_SCALE = BilliardsCueGeometry.BLOCKS_PER_METER;
+	public static final float FELT_Y = BilliardsCueGeometry.FELT_HEIGHT_BLOCKS;
+	public static final float RAIL_TOP_Y = BilliardsCueGeometry.RAIL_TOP_BLOCKS;
 	public static final float BALL_R = (float) (TableDimensions.STANDARD_CHINESE_EIGHT_BALL.ballRadius() * RENDER_SCALE);
 
 	private BilliardsTableCoords() {

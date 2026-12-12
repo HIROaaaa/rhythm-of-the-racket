@@ -10,67 +10,69 @@ import java.util.List;
  */
 public final class TableDimensions {
 
-	public static final TableDimensions STANDARD_CHINESE_EIGHT_BALL = new TableDimensions(
-			1.27,
-			0.635,
-			0.028575,
-			-0.635,
-			0.635,
-			0.068,
-			0.062,
-			Collections.unmodifiableList(Arrays.asList(
-					new PocketZone(0, "CORNER_TOP_LEFT", -1.288, -0.653, 0.074, 0.112, true),
-					new PocketZone(1, "CORNER_TOP_RIGHT", 1.288, -0.653, 0.074, 0.112, true),
-					new PocketZone(2, "CORNER_BOTTOM_LEFT", -1.288, 0.653, 0.074, 0.112, true),
-					new PocketZone(3, "CORNER_BOTTOM_RIGHT", 1.288, 0.653, 0.074, 0.112, true),
-					new PocketZone(4, "SIDE_TOP", 0.0, -0.665, 0.076, 0.112, false),
-					new PocketZone(5, "SIDE_BOTTOM", 0.0, 0.665, 0.076, 0.112, false)
-			))
-	);
-
-	public static final TableDimensions STANDARD_SNOOKER = new TableDimensions(
-			1.7845,
-			0.889,
-			0.02625,
-			-1.0475,
-			0.89225,
-			0.064,
-			0.058,
-			Collections.unmodifiableList(Arrays.asList(
-					new PocketZone(0, "CORNER_TOP_LEFT", -1.798, -0.903, 0.068, 0.104, true),
-					new PocketZone(1, "CORNER_TOP_RIGHT", 1.798, -0.903, 0.068, 0.104, true),
-					new PocketZone(2, "CORNER_BOTTOM_LEFT", -1.798, 0.903, 0.068, 0.104, true),
-					new PocketZone(3, "CORNER_BOTTOM_RIGHT", 1.798, 0.903, 0.068, 0.104, true),
-					new PocketZone(4, "SIDE_TOP", 0.0, -0.914, 0.070, 0.104, false),
-					new PocketZone(5, "SIDE_BOTTOM", 0.0, 0.914, 0.070, 0.104, false)
-			))
-	);
+	public static final TableDimensions STANDARD_CHINESE_EIGHT_BALL =
+			new TableDimensions(1.27, 0.635, 0.028575, -0.635, 0.635, 0.088, 0.076, 0.075);
+	public static final TableDimensions STANDARD_SNOOKER =
+			new TableDimensions(1.7845, 0.889, 0.02625, -1.0475, 0.89225, 0.082, 0.071, 0.069);
 
 	private final double halfLength;
 	private final double halfWidth;
 	private final double ballRadius;
 	private final double headStringX;
 	private final double footSpotX;
-	private final double cornerMouthClearance;
-	private final double sideMouthClearance;
 	private final List<PocketZone> pockets;
+	private final List<Cushion> cushions;
 
-	public TableDimensions(double halfLength,
-						   double halfWidth,
-						   double ballRadius,
-						   double headStringX,
-						   double footSpotX,
-						   double cornerMouthClearance,
-						   double sideMouthClearance,
-						   List<PocketZone> pockets) {
+	private TableDimensions(double halfLength, double halfWidth, double ballRadius,
+							double headStringX, double footSpotX,
+							double cornerMouth, double sideMouth, double openingRadius) {
 		this.halfLength = halfLength;
 		this.halfWidth = halfWidth;
 		this.ballRadius = ballRadius;
 		this.headStringX = headStringX;
 		this.footSpotX = footSpotX;
-		this.cornerMouthClearance = cornerMouthClearance;
-		this.sideMouthClearance = sideMouthClearance;
-		this.pockets = pockets;
+
+		// The well rims are tangent to the rectangular bed at the corner or side midpoint.
+		double cornerOffset = openingRadius / Math.sqrt(2.0);
+		double cornerX = halfLength + cornerOffset;
+		double cornerZ = halfWidth + cornerOffset;
+		double sideZ = halfWidth + openingRadius;
+		this.pockets = Collections.unmodifiableList(Arrays.asList(
+				new PocketZone(0, "CORNER_TOP_LEFT", -cornerX, -cornerZ, openingRadius, ballRadius, true),
+				new PocketZone(1, "CORNER_TOP_RIGHT", cornerX, -cornerZ, openingRadius, ballRadius, true),
+				new PocketZone(2, "CORNER_BOTTOM_LEFT", -cornerX, cornerZ, openingRadius, ballRadius, true),
+				new PocketZone(3, "CORNER_BOTTOM_RIGHT", cornerX, cornerZ, openingRadius, ballRadius, true),
+				new PocketZone(4, "SIDE_TOP", 0.0, -sideZ, openingRadius, ballRadius, false),
+				new PocketZone(5, "SIDE_BOTTOM", 0.0, sideZ, openingRadius, ballRadius, false)));
+
+		double sideEnd = halfLength - cornerMouth;
+		double endSpan = halfWidth - cornerMouth;
+		this.cushions = Collections.unmodifiableList(Arrays.asList(
+				new Cushion(true, -halfWidth, -sideEnd, -sideMouth),
+				new Cushion(true, -halfWidth, sideMouth, sideEnd),
+				new Cushion(true, halfWidth, -sideEnd, -sideMouth),
+				new Cushion(true, halfWidth, sideMouth, sideEnd),
+				new Cushion(false, -halfLength, -endSpan, endSpan),
+				new Cushion(false, halfLength, -endSpan, endSpan)));
+	}
+
+	public List<Cushion> cushions() {
+		return this.cushions;
+	}
+
+	/** A straight cushion nose with finite endpoints at the pocket jaws. */
+	public static final class Cushion {
+		public final boolean alongX;
+		public final double edge;
+		public final double start;
+		public final double end;
+
+		private Cushion(boolean alongX, double edge, double start, double end) {
+			this.alongX = alongX;
+			this.edge = edge;
+			this.start = start;
+			this.end = end;
+		}
 	}
 
 	public double halfLength() {
@@ -188,17 +190,13 @@ public final class TableDimensions {
 		return nearest;
 	}
 
-	/**
-	 * Returns true when a ball center lies inside any pocket mouth opening,
-	 * bypassing flat rail reflection so the pocket funnel can capture it cleanly.
-	 */
+	/** True in the approach to a recessed well, including the space just beyond the bed. */
 	public boolean isInsideAnyPocketMouth(double x, double z) {
-		boolean inCornerMouth = Math.abs(x) >= (this.halfLength - this.cornerMouthClearance)
-				&& Math.abs(z) >= (this.halfWidth - this.cornerMouthClearance);
-		if (inCornerMouth) {
-			return true;
+		for (PocketZone pocket : this.pockets) {
+			if (pocket.distanceTo(x, z) <= pocket.openingRadius() + this.ballRadius) {
+				return true;
+			}
 		}
-		return Math.abs(x) <= this.sideMouthClearance
-				&& Math.abs(z) >= (this.halfWidth - this.ballRadius * 1.6);
+		return false;
 	}
 }

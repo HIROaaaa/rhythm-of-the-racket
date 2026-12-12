@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.core.model;
 
 /**
- * Immutable pocket geometry descriptor defining funnel influence and capture radii.
+ * Immutable pocket geometry descriptor shared by the well mesh and ball-center capture test.
  */
 public final class PocketZone {
 
@@ -10,22 +10,22 @@ public final class PocketZone {
 	private final double x;
 	private final double z;
 	private final double captureRadius;
-	private final double funnelRadius;
+	private final double openingRadius;
 	private final boolean corner;
 
 	public PocketZone(int id,
 					  String name,
 					  double x,
 					  double z,
-					  double captureRadius,
-					  double funnelRadius,
+					  double openingRadius,
+					  double ballRadius,
 					  boolean corner) {
 		this.id = id;
 		this.name = name;
 		this.x = x;
 		this.z = z;
-		this.captureRadius = captureRadius;
-		this.funnelRadius = funnelRadius;
+		this.captureRadius = openingRadius - ballRadius;
+		this.openingRadius = openingRadius;
 		this.corner = corner;
 	}
 
@@ -49,8 +49,8 @@ public final class PocketZone {
 		return this.captureRadius;
 	}
 
-	public double funnelRadius() {
-		return this.funnelRadius;
+	public double openingRadius() {
+		return this.openingRadius;
 	}
 
 	public boolean isCorner() {
@@ -63,9 +63,5 @@ public final class PocketZone {
 
 	public boolean captures(double bx, double bz) {
 		return distanceTo(bx, bz) <= this.captureRadius;
-	}
-
-	public boolean influences(double bx, double bz) {
-		return distanceTo(bx, bz) <= this.funnelRadius;
 	}
 }

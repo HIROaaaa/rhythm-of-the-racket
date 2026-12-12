@@ -5,7 +5,8 @@ package io.github.hiroaaaa.ballsports.core.match;
  */
 public enum SportType {
 	PINGPONG(0, "pingpong", 11, Integer.MAX_VALUE),
-	BADMINTON(1, "badminton", 21, 30);
+	BADMINTON(1, "badminton", 21, 30),
+	BILLIARDS(2, "billiards", 1, 1);
 
 	public final int id;
 	public final String pathName;

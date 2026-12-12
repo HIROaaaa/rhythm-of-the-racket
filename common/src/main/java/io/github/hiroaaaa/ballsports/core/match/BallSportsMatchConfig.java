@@ -49,6 +49,7 @@ public final class BallSportsMatchConfig {
 
 	private static final Map<SportType, MatchRuleSettings> SPORT_DEFAULTS =
 			new EnumMap<SportType, MatchRuleSettings>(SportType.class);
+	private static int billiardsMaidDifficulty = 1;
 	private static boolean disableMaidGuiDuringMatch = false;
 	private static int mahjongAiActionSpeedPercent =
 			io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT;
@@ -74,6 +75,7 @@ public final class BallSportsMatchConfig {
 			SPORT_DEFAULTS.put(sports[i], MatchRuleSettings.createDefaultFor(sports[i]));
 		}
 		disableMaidGuiDuringMatch = false;
+		billiardsMaidDifficulty = 1;
 		mahjongAiActionSpeedPercent = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_AI_ACTION_SPEED_PERCENT;
 		mahjongDefaultMuteMaidVoice = true;
 		mahjongDefaultHideSpectatorHands = false;
@@ -127,6 +129,7 @@ public final class BallSportsMatchConfig {
 					if (root.has("disableMaidGuiDuringMatch")) {
 						disableMaidGuiDuringMatch = readBoolOr(root, "disableMaidGuiDuringMatch", false);
 					}
+					billiardsMaidDifficulty = Math.max(0, Math.min(4, readIntOr(root, "billiardsMaidDifficulty", 1)));
 					if (root.has("mahjong") && root.get("mahjong").isJsonObject()) {
 						JsonObject mj = root.getAsJsonObject("mahjong");
 						mahjongAiActionSpeedPercent = io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings
@@ -229,6 +232,7 @@ public final class BallSportsMatchConfig {
 
 	public static synchronized void save() {
 		JsonObject root = new JsonObject();
+		root.addProperty("billiardsMaidDifficulty", billiardsMaidDifficulty);
 		root.addProperty("configVersion", CURRENT_CONFIG_VERSION);
 		JsonObject sportsObj = new JsonObject();
 		SportType[] sports = SportType.values();
@@ -270,6 +274,17 @@ public final class BallSportsMatchConfig {
 	public static synchronized void reloadFromDisk() {
 		loaded = false;
 		load();
+	}
+
+	public static synchronized int getBilliardsMaidDifficulty() {
+		ensureLoaded();
+		return billiardsMaidDifficulty;
+	}
+
+	public static synchronized void setBilliardsMaidDifficulty(int difficulty) {
+		ensureLoaded();
+		billiardsMaidDifficulty = Math.max(0, Math.min(4, difficulty));
+		save();
 	}
 
 	private static void ensureLoaded() {

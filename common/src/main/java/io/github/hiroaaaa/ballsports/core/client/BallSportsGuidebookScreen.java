@@ -806,7 +806,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(ModItems.BILLIARDS_REST_CUE));
 		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_billiards.h1", "guide.ballsports.ch_billiards.b1", COL_HEADING_BLUE);
 		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_billiards.h2", "guide.ballsports.ch_billiards.b2", COL_HEADING_RED);
-		drawSection(context, rx, ry, w, "guide.ballsports.ch_billiards.h3", "guide.ballsports.ch_billiards.b3", COL_HEADING_BLUE);
+		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_billiards.h3", "guide.ballsports.ch_billiards.b3", COL_HEADING_BLUE);
+		drawSection(context, rx, ry, w, "guide.ballsports.ch_billiards.h4", "guide.ballsports.ch_billiards.b4", COL_HEADING_RED);
 	}
 
 	private void drawTrackableItem(DrawContext context, ItemStack stack, int x, int y, int mx, int my) {

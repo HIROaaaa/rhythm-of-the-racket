@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
@@ -32,7 +33,7 @@ public final class BilliardsHudOverlay {
 		if (!inStance && !holdingCue) {
 			return;
 		}
-		BilliardsTableBlockEntity table = BilliardsAimController.resolveTargetTable(client, 6.2);
+		BilliardsTableBlockEntity table = BilliardsAimController.hudTable(client);
 		if (table == null) {
 			return;
 		}
@@ -48,19 +49,41 @@ public final class BilliardsHudOverlay {
 		context.drawBorder(cx - statusW / 2, 26, statusW, 13, 0xFF2D5E4A);
 		context.drawCenteredTextWithShadow(client.textRenderer, status, cx, 29, 0xFFFFFFFF);
 
+		if (table.getSeriesBoard() != null
+				&& client.world.getBlockEntity(table.getSeriesBoard()) instanceof ScoreboardBlockEntity) {
+			ScoreboardBlockEntity board = (ScoreboardBlockEntity) client.world.getBlockEntity(table.getSeriesBoard());
+			Text rackScore = Text.translatable("hud.ballsports.billiards.series", board.getGamesA(), board.getGamesB(),
+					(board.getBestOf() + 1) / 2);
+			context.drawCenteredTextWithShadow(client.textRenderer, rackScore, cx, 15, 0xFFFFD278);
+		}
+
 		boolean hasArmor = client.player.getArmor() > 0;
 		int baseBottom = sh - (hasArmor ? 54 : 44);
+		boolean canNudge = BilliardsAimController.canNudgeAt(client, table);
 		if (!inStance) {
-			String promptKey = match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND
-					? (match.isFreeBallInD()
-					? "hud.ballsports.billiards.prompt.ball_in_d"
-					: "hud.ballsports.billiards.prompt.ball_in_hand")
-					: "hud.ballsports.billiards.prompt.right_click";
-			Text prompt = Text.translatable(promptKey)
-					.formatted(match.phase() == EightBallRuleEngine.MatchPhase.BALL_IN_HAND ? Formatting.GOLD : Formatting.AQUA);
-			context.drawCenteredTextWithShadow(client.textRenderer, prompt, cx, baseBottom - 12, 0xFFFFFFFF);
+			String promptKey = "hud.ballsports.billiards.prompt.right_click";
+			if (BilliardsAimController.hasPlacementControl(client, table)) {
+				if (match.canNudgeCueBall()) {
+					promptKey = canNudge ? "hud.ballsports.billiards.prompt.reposition"
+							: "hud.ballsports.billiards.prompt.placement_ready";
+				} else {
+					promptKey = match.isFreeBallInD() ? "hud.ballsports.billiards.prompt.ball_in_d"
+							: "hud.ballsports.billiards.prompt.ball_in_hand";
+				}
+			}
+			context.drawCenteredTextWithShadow(client.textRenderer, Text.translatable(promptKey).formatted(Formatting.AQUA),
+					cx, baseBottom - 12, 0xFFFFFFFF);
 			return;
 		}
+
+		if (canNudge) {
+			context.drawCenteredTextWithShadow(client.textRenderer,
+					Text.translatable("hud.ballsports.billiards.prompt.nudge").formatted(Formatting.GOLD),
+					cx, baseBottom - 68, 0xFFFFFFFF);
+		}
+		Text elevation = Text.translatable("hud.ballsports.billiards.elevation",
+				Math.round(Math.toDegrees(BilliardsAimController.getElevation())));
+		context.drawCenteredTextWithShadow(client.textRenderer, elevation, cx, baseBottom - 53, 0xFFFFFFFF);
 
 		boolean rest = BilliardsAimController.isUsingRestCue();
 		double pwr = BilliardsAimController.getPower();

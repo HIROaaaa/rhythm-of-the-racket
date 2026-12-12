@@ -1,0 +1,31 @@
+newmtl bumper
+Kd 1.0 1.0 1.0
+map_Kd #cue
+
+newmtl rosewood
+Kd 1.0 1.0 1.0
+map_Kd #cue
+
+newmtl linen
+Kd 1.0 1.0 1.0
+map_Kd #cue
+
+newmtl brass
+Kd 1.0 1.0 1.0
+map_Kd #cue
+
+newmtl maple
+Kd 1.0 1.0 1.0
+map_Kd #cue
+
+newmtl ferrule
+Kd 1.0 1.0 1.0
+map_Kd #cue
+
+newmtl leather
+Kd 1.0 1.0 1.0
+map_Kd #cue
+
+newmtl ash
+Kd 1.0 1.0 1.0
+map_Kd #cue

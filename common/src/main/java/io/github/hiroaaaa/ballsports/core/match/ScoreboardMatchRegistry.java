@@ -114,7 +114,7 @@ public final class ScoreboardMatchRegistry {
 		ServerWorld sw = (ServerWorld) world;
 		double maxSq = (radius + 14.0) * (radius + 14.0);
 		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
-			if (board.isRemoved() || board.getWorld() != sw || !board.isMatchActiveOrIntermission()) {
+			if (board.isRemoved() || board.isBilliardsMode() || board.getWorld() != sw || !board.isMatchActiveOrIntermission()) {
 				continue;
 			}
 			if (Vec3d.ofCenter(board.getPos()).squaredDistanceTo(venueCenter) <= maxSq) {
@@ -312,7 +312,7 @@ public final class ScoreboardMatchRegistry {
 		double bestAnyDist = Double.MAX_VALUE;
 
 		for (ScoreboardBlockEntity board : set) {
-			if (board.isRemoved() || board.getWorld() != world) {
+			if (board.isRemoved() || board.isBilliardsMode() || board.getWorld() != world) {
 				continue;
 			}
 			double dSq = Vec3d.ofCenter(board.getPos()).squaredDistanceTo(pos);
@@ -340,6 +340,45 @@ public final class ScoreboardMatchRegistry {
 
 	public static Set<ScoreboardBlockEntity> trackedClientBoards() {
 		return Collections.unmodifiableSet(CLIENT_BOARDS);
+	}
+
+	public static BilliardsMatchVenue findBilliardsVenue(World world, BlockPos board, BilliardsSeries.Rule rule) {
+		BilliardsMatchVenue best = null;
+		double bestDistance = MAX_BIND_DISTANCE_SQ + 1.0e-6;
+		for (BlockPos pos : BlockPos.iterateOutwards(board, 12, 3, 12)) {
+			if (!world.isChunkLoaded(pos)) {
+				continue;
+			}
+			BlockEntity block = world.getBlockEntity(pos);
+			if (block instanceof BilliardsMatchVenue) {
+				BilliardsMatchVenue venue = (BilliardsMatchVenue) block;
+				double distance = board.getSquaredDistance(pos);
+				if (venue.acceptsSeriesRule(rule) && distance < bestDistance) {
+					best = venue;
+					bestDistance = distance;
+				}
+			}
+		}
+		return best;
+	}
+
+	public static void notifyBilliardsRackWon(ServerWorld world, BlockPos boardPos, BlockPos tablePos,
+											UUID session, int winningSide) {
+		ScoreboardBlockEntity board = getLoadedActiveBoard(world, boardPos, session);
+		if (board != null) {
+			board.awardBilliardsRack(tablePos, session, winningSide);
+		}
+	}
+
+	public static String getBilliardsMaidName(ServerWorld world, UUID maid) {
+		java.util.function.BiFunction<ServerWorld, UUID, String> lookup = billiardsMaidName;
+		return lookup == null ? "" : lookup.apply(world, maid);
+	}
+
+	private static volatile java.util.function.BiFunction<ServerWorld, UUID, String> billiardsMaidName;
+
+	public static void registerBilliardsMaidLookup(java.util.function.BiFunction<ServerWorld, UUID, String> lookup) {
+		billiardsMaidName = lookup;
 	}
 
 	/** 当全局默认配置变更时，刷新当前处于等待阶段且未手动覆写规则的同项目记分牌。 */
@@ -418,7 +457,7 @@ public final class ScoreboardMatchRegistry {
 			double best = Double.MAX_VALUE;
 			for (ScoreboardBlockEntity candidate : SERVER_BOARDS) {
 				if (candidate.isRemoved() || candidate.getWorld() != ball.getWorld()
-						|| candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
+						|| candidate.isBilliardsMode() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
 					continue;
 				}
 				if (!candidate.isParticipant(ball.getLastHitterUuid())
@@ -733,7 +772,7 @@ public final class ScoreboardMatchRegistry {
 			net.minecraft.block.entity.BlockEntity be = shuttle.getWorld().getBlockEntity(shuttle.getMatchBoardPos());
 			if (be instanceof ScoreboardBlockEntity) {
 				ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
-				if (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
+				if (!board.isBilliardsMode() && board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
 					return board;
 				}
 			}
@@ -766,7 +805,7 @@ public final class ScoreboardMatchRegistry {
 			double best = Double.MAX_VALUE;
 			for (ScoreboardBlockEntity candidate : SERVER_BOARDS) {
 				if (candidate.isRemoved() || candidate.getWorld() != shuttle.getWorld()
-						|| candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
+						|| candidate.isBilliardsMode() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
 					continue;
 				}
 				if (!candidate.isParticipant(shuttle.getLastHitterUuid())

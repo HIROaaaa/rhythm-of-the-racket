@@ -13,6 +13,7 @@
 		"ModelPartAccessor",
 		"ModelPartBendCompatMixin",
 		"KeyboardInputMixin",
+		"BilliardsKeyboardMixin",
 		"CameraMixin"
 	],
 	"injectors": {

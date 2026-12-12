@@ -7,11 +7,17 @@ public final class ShotInput {
 
 	private final double yaw;
 	private final double power;
+	private final double elevation;
 	private final double tipX;
 	private final double tipY;
 	private final boolean usingRestCue;
 
 	public ShotInput(double yaw, double power, double tipX, double tipY, boolean usingRestCue) {
+		this(yaw, power, tipX, tipY, usingRestCue, 0.0);
+	}
+
+	public ShotInput(double yaw, double power, double tipX, double tipY, boolean usingRestCue, double elevation) {
+		this.elevation = BilliardsCueGeometry.clampElevation(elevation);
 		this.yaw = Double.isFinite(yaw) ? yaw : 0.0;
 		this.power = clamp(power, 0.0, 1.0);
 		double clampedX = clamp(tipX, -1.0, 1.0);
@@ -33,6 +39,10 @@ public final class ShotInput {
 
 	public double yaw() {
 		return this.yaw;
+	}
+
+	public double elevation() {
+		return this.elevation;
 	}
 
 	public double power() {

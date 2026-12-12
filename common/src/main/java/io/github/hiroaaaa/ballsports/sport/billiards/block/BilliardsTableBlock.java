@@ -44,7 +44,6 @@ import net.minecraft.world.World;
 public class BilliardsTableBlock extends BlockWithEntity {
 
 	public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
-	public static final VoxelShape TABLE_SHAPE = Block.createCuboidShape(0.0, 0.0, 0.0, 16.0, 14.64, 16.0);
 	private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
 	public BilliardsTableBlock(Settings settings) {
@@ -108,12 +107,12 @@ public class BilliardsTableBlock extends BlockWithEntity {
 
 	@Override
 	public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return TABLE_SHAPE;
+		return BilliardsTableShapes.get(this instanceof SnookerTableBlock, state.get(FACING), 0, 0);
 	}
 
 	@Override
 	public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return TABLE_SHAPE;
+		return getOutlineShape(state, world, pos, context);
 	}
 
 	@Override
@@ -200,7 +199,8 @@ public class BilliardsTableBlock extends BlockWithEntity {
 			BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
 			if (!table.tryResetRack(serverPlayer)) {
 				serverPlayer.sendMessage(
-						Text.translatable("message.ballsports.billiards.racking").formatted(Formatting.YELLOW), true);
+						Text.translatable(table.isSeriesLocked() ? "message.ballsports.scoreboard.billiards_use_board"
+								: "message.ballsports.billiards.racking").formatted(Formatting.YELLOW), true);
 				return ActionResult.SUCCESS;
 			}
 			world.playSound(null, centerPos, SoundEvents.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 0.85F, 1.1F);
