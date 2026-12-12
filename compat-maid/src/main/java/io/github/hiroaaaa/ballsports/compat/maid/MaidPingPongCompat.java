@@ -17,6 +17,7 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
+import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -54,6 +55,7 @@ import java.util.UUID;
  */
 public final class MaidPingPongCompat {
 
+	private static final Identifier OPEN_SPORTS = BallSportsMod.id("maid_open_sports");
 	public static final Identifier MAID_DIFFICULTY_CHANNEL = BallSportsMod.id("maid_pingpong_difficulty");
 	public static final String MODEL_WINE_FOX = "geckolib:winefox";
 	public static final String MODEL_SNOW_FOX = "geckolib:winefox_blue";
@@ -70,6 +72,22 @@ public final class MaidPingPongCompat {
 	public static void registerCommon(MaidLoaderBridge loaderBridge) {
 		bridge = loaderBridge;
 		Registrar.screenHandlerType("maid_pingpong_config", MaidPingPongConfigContainer.TYPE);
+		MaidSpeech.register(entity -> {
+			if (!(entity instanceof EntityMaid)) return null;
+			MaidPingPongData data = ((EntityMaid) entity).getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
+			return new MaidSpeech.MaidVoiceProfile(data.business(), data.difficulty().id);
+		});
+		BallSportsServices.PLATFORM.registerEndServerTick(MaidSpeech::tick);
+		BallSportsServices.PLATFORM.registerC2S(OPEN_SPORTS, (server, player, buf) -> {
+			int id = buf.readInt();
+			server.execute(() -> {
+				Entity entity = player.getWorld().getEntityById(id);
+				if (!(entity instanceof EntityMaid) || !entity.isAlive() || entity.squaredDistanceTo(player) > 100) return;
+				EntityMaid maid = (EntityMaid) entity;
+				if (!maid.isOwner(player) || maid.isSleeping()) return;
+				BallSportsServices.PLATFORM.openExtendedScreen(player, createTaskConfigProvider(maid), data -> data.writeInt(id));
+			});
+		});
 		PingPongBallEntity.registerReturnHandler((entity, stack) -> {
 			if (entity instanceof EntityMaid) {
 				ItemsUtil.giveItemToMaid((EntityMaid) entity, stack);
@@ -178,6 +196,7 @@ public final class MaidPingPongCompat {
 			int maidId = buf.readInt();
 			int difficultyId = buf.readVarInt();
 			int drillModeId = buf.readableBytes() > 0 ? buf.readVarInt() : MaidPingPongDrillMode.VERSUS.id;
+			boolean business = buf.isReadable() && buf.readBoolean();
 			server.execute(() -> {
 				Entity target = player.getWorld().getEntityById(maidId);
 				if (target instanceof EntityMaid) {
@@ -186,7 +205,7 @@ public final class MaidPingPongCompat {
 						MaidPingPongDifficulty diff = MaidPingPongDifficulty.byId(difficultyId);
 						MaidPingPongDrillMode drill = MaidPingPongDrillMode.byId(drillModeId);
 						maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
-								difficultyId == -1 ? MaidPingPongData.inherited(drill) : new MaidPingPongData(diff, drill));
+								(difficultyId == -1 ? MaidPingPongData.inherited(drill) : new MaidPingPongData(diff, drill)).withBusiness(business));
 					}
 				}
 			});
@@ -239,15 +258,20 @@ public final class MaidPingPongCompat {
 		});
 	}
 
-	public static void sendDifficulty(int maidId, MaidPingPongDifficulty difficulty) {
-		sendConfig(maidId, difficulty, MaidPingPongDrillMode.VERSUS);
+	public static void openSports(int id) {
+		BallSportsServices.PLATFORM.sendToServer(OPEN_SPORTS, buf -> buf.writeInt(id));
 	}
 
-	public static void sendConfig(int maidId, MaidPingPongDifficulty difficulty, MaidPingPongDrillMode drillMode) {
+	public static void sendDifficulty(int maidId, MaidPingPongDifficulty difficulty) {
+		sendConfig(maidId, difficulty, MaidPingPongDrillMode.VERSUS, false);
+	}
+
+	public static void sendConfig(int maidId, MaidPingPongDifficulty difficulty, MaidPingPongDrillMode drillMode, boolean business) {
 		BallSportsServices.PLATFORM.sendToServer(MAID_DIFFICULTY_CHANNEL, buf -> {
 			buf.writeInt(maidId);
 			buf.writeVarInt(difficulty == null ? -1 : difficulty.id);
 			buf.writeVarInt(drillMode.id);
+			buf.writeBoolean(business);
 		});
 	}
 

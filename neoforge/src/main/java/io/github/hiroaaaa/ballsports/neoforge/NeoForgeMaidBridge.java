@@ -129,6 +129,11 @@ public final class NeoForgeMaidBridge implements MaidLoaderBridge {
 		final int entityId = maid.getId();
 		return new NamedScreenHandlerFactory() {
 			@Override
+			public boolean shouldTriggerClientSideContainerClosingOnOpen() {
+				return false;
+			}
+
+			@Override
 			public Text getDisplayName() {
 				return Text.translatable("gui.ballsports.maid.difficulty.title");
 			}

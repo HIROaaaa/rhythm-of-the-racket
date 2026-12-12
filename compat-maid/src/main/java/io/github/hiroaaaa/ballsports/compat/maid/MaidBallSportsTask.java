@@ -15,7 +15,6 @@ import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import net.minecraft.entity.ai.brain.task.Task;
 import net.minecraft.item.ItemStack;
-import net.minecraft.screen.NamedScreenHandlerFactory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Identifier;
 
@@ -72,11 +71,6 @@ public class MaidBallSportsTask implements IMaidTask {
 				Pair.of(5, new MaidBadmintonBehavior()),
 				Pair.of(5, new MaidBilliardsBehavior())
 		);
-	}
-
-	@Override
-	public NamedScreenHandlerFactory getTaskConfigGuiProvider(final EntityMaid maid) {
-		return MaidPingPongCompat.createTaskConfigProvider(maid);
 	}
 
 	@Override

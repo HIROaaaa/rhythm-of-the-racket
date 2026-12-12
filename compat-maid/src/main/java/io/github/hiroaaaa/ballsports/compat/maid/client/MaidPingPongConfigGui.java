@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
-import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.task.MaidTaskConfigGui;
+import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.AbstractMaidContainerGui;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongConfigContainer;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
@@ -21,7 +21,7 @@ import java.util.List;
 /**
  * 女仆乒乓球模式的任务配置界面：点击难度按钮即时同步给女仆。
  */
-public class MaidPingPongConfigGui extends MaidTaskConfigGui<MaidPingPongConfigContainer> {
+public class MaidPingPongConfigGui extends AbstractMaidContainerGui<MaidPingPongConfigContainer> {
 
 	private static final Identifier BG = Identifier.of(TouhouLittleMaid.MOD_ID, "textures/gui/default_task_config.png");
 
@@ -30,12 +30,14 @@ public class MaidPingPongConfigGui extends MaidTaskConfigGui<MaidPingPongConfigC
 	private ButtonWidget drillBtn;
 	private ButtonWidget inheritBtn;
 	private boolean inherited;
+	private boolean business;
 	private final List<ButtonWidget> diffButtons = new ArrayList<ButtonWidget>();
 
 	public MaidPingPongConfigGui(MaidPingPongConfigContainer container, PlayerInventory inv, Text title) {
 		super(container, inv, title);
 		MaidPingPongData data = this.getMaid().getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
 		this.currentDifficulty = data.difficulty();
+		this.business = data.business();
 		this.inherited = !data.isDifficultyConfigured();
 		this.currentDrillMode = data.drillMode();
 	}
@@ -65,6 +67,11 @@ public class MaidPingPongConfigGui extends MaidTaskConfigGui<MaidPingPongConfigC
 				Text.translatable("gui.ballsports.maid.difficulty.inherit"), b -> this.selectDifficulty(null))
 				.dimensions(startLeft + 104, row2Y, 49, 18).build());
 		this.inheritBtn.active = !this.inherited;
+		this.addDrawableChild(ButtonWidget.builder(businessLabel(), button -> {
+			this.business = !this.business;
+			button.setMessage(businessLabel());
+			this.syncConfig();
+		}).dimensions(startLeft, this.y + 118, 154, 18).build());
 		this.drillBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
 			this.currentDrillMode = this.currentDrillMode.next();
 			this.syncConfig();
@@ -83,6 +90,10 @@ public class MaidPingPongConfigGui extends MaidTaskConfigGui<MaidPingPongConfigC
 		this.refreshDrillLabel();
 	}
 
+	private Text businessLabel() {
+		return Text.translatable("gui.ballsports.maid.business." + (this.business ? "on" : "off"));
+	}
+
 	private void selectDifficulty(MaidPingPongDifficulty difficulty) {
 		this.inherited = difficulty == null;
 		this.inheritBtn.active = !this.inherited;
@@ -97,9 +108,9 @@ public class MaidPingPongConfigGui extends MaidTaskConfigGui<MaidPingPongConfigC
 	private void syncConfig() {
 		if (this.maid != null) {
 			this.maid.setData(MaidPingPongExtension.PINGPONG_DATA,
-					this.inherited ? MaidPingPongData.inherited(this.currentDrillMode)
-							: new MaidPingPongData(this.currentDifficulty, this.currentDrillMode));
-			MaidPingPongCompat.sendConfig(this.maid.getId(), this.inherited ? null : this.currentDifficulty, this.currentDrillMode);
+					(this.inherited ? MaidPingPongData.inherited(this.currentDrillMode)
+							: new MaidPingPongData(this.currentDifficulty, this.currentDrillMode)).withBusiness(this.business));
+			MaidPingPongCompat.sendConfig(this.maid.getId(), this.inherited ? null : this.currentDifficulty, this.currentDrillMode, this.business);
 		}
 	}
 

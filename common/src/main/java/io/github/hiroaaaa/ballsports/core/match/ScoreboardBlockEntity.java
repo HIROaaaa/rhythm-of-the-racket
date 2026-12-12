@@ -2439,6 +2439,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		boolean wonByBadmintonCap = this.isBadmintonMode() && winPts <= 21
 				&& (this.scoreA >= SportType.BADMINTON.winPointsCap || this.scoreB >= SportType.BADMINTON.winPointsCap)
 				&& this.scoreA != this.scoreB;
+		boolean finalPoint = (wonByLead || wonByBadmintonCap) && (pointToA ? gamesA : gamesB) + 1 >= targetGames;
+		List<UUID> sideA = isNoRulesMode() ? noRulesTeamA : java.util.Arrays.asList(participantA, doublesMode ? participantA2 : null);
+		List<UUID> sideB = isNoRulesMode() ? noRulesTeamB : java.util.Arrays.asList(participantB, doublesMode ? participantB2 : null);
+		MaidSpeech.result(serverWorld, this.pos, isBadmintonMode() ? MaidVoiceRules.Game.BADMINTON : MaidVoiceRules.Game.PINGPONG,
+				pointToA ? sideA : sideB, pointToA ? sideB : sideA, finalPoint);
 		if (wonByLead || wonByBadmintonCap) {
 			boolean aWonGame = this.scoreA > this.scoreB;
 			if (aWonGame) {

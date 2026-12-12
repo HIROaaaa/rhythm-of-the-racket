@@ -3,6 +3,8 @@ package io.github.hiroaaaa.ballsports.sport.billiards.block;
 import io.github.hiroaaaa.ballsports.core.match.BilliardsMatchVenue;
 import io.github.hiroaaaa.ballsports.core.match.BilliardsSeries;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
+import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
@@ -1021,6 +1023,13 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			return;
 		}
 		ServerWorld sw = (ServerWorld) world;
+		if (outcome.winner() != null || outcome.isFoul() || outcome.turnContinues()) {
+			PlayerSeat favored = outcome.winner() != null ? outcome.winner() : this.matchEngine.currentTeam();
+			int first = favored == PlayerSeat.PLAYER_ONE ? 0 : 1;
+			MaidSpeech.result(sw, pos, MaidVoiceRules.Game.BILLIARDS,
+					java.util.Arrays.asList(seatUuids[first], seatUuids[first + 2]),
+					java.util.Arrays.asList(seatUuids[1 - first], seatUuids[3 - first]), outcome.winner() != null);
+		}
 		Text notice;
 		if (outcome.winner() != null) {
 			if (isSeriesLocked()) {

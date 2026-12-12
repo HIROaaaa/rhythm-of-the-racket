@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.registry;
 
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import net.minecraft.sound.SoundEvent;
 
 import java.util.Collections;
@@ -44,7 +45,20 @@ public final class ModSounds {
 	private ModSounds() {
 	}
 
+	private static final Map<String, SoundEvent> MAID_LINES = new HashMap<String, SoundEvent>();
+
+	public static SoundEvent maidLine(String slot) {
+		return MAID_LINES.get(slot);
+	}
+
 	public static void register() {
+		for (MaidVoiceRules.Line line : MaidVoiceRules.Line.values()) {
+			for (int i = 0; i < line.count; i++) {
+				String slot = line.slot(i);
+				regSound("maid." + slot, sound -> MAID_LINES.put(slot, sound));
+			}
+		}
+
 		regVoice("round_start", s -> MAHJONG_VOICE_ROUND_START = s);
 		regVoice("chi", s -> MAHJONG_VOICE_CHI = s);
 		regVoice("pon", s -> MAHJONG_VOICE_PON = s);
