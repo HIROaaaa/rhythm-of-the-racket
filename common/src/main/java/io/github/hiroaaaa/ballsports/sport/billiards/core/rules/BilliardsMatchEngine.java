@@ -113,6 +113,17 @@ public final class BilliardsMatchEngine {
 		}
 	}
 
+	public static BilliardsMatchEngine rackFor(BilliardsGameMode mode, BilliardsMatchFormat format,
+											  TableDimensions dims, int breakingSeat) {
+		BilliardsMatchEngine rack = new BilliardsMatchEngine(mode, format, dims);
+		if (breakingSeat == 0) {
+			return rack;
+		}
+		return new BilliardsMatchEngine(mode, format, dims, rack.balls(), DoublesTurnTracker.teamOfSeat(breakingSeat),
+				BallGroup.OPEN, BallGroup.OPEN, MatchPhase.BREAK_READY, null,
+				breakingSeat == 2 ? 1 : 0, breakingSeat == 3 ? 1 : 0, SnookerTargetPhase.RED, 0, 0, 0);
+	}
+
 	public BilliardsGameMode mode() {
 		return this.mode;
 	}

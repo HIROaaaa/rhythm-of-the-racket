@@ -66,8 +66,11 @@ public final class BilliardsClientNetworking {
 				boolean holdingCue = buf.readBoolean();
 				nearby.add(new BilliardsMaidBridge.NearbyMaidInfo(u, name, holdingCue));
 			}
+			int globalDifficulty = buf.isReadable() ? buf.readVarInt() : 1;
+			boolean canEditGlobal = buf.isReadable() && buf.readBoolean();
+			boolean seriesLocked = buf.isReadable() && buf.readBoolean();
 			BilliardsSettingsScreen.TableSnapshot snapshot = new BilliardsSettingsScreen.TableSnapshot(
-					tablePos, snookerTable, gameMode, matchFormat, maidDiff, boundUuids, boundNames, nearby);
+					tablePos, snookerTable, gameMode, matchFormat, maidDiff, boundUuids, boundNames, nearby, globalDifficulty, canEditGlobal, seriesLocked);
 			MinecraftClient.getInstance().execute(() -> {
 				MinecraftClient client = MinecraftClient.getInstance();
 				if (client.currentScreen instanceof BilliardsSettingsScreen) {

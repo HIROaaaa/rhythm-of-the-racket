@@ -2,6 +2,9 @@ package io.github.hiroaaaa.ballsports.sport.billiards.core.ai;
 
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.physics.BilliardsPhysics;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.physics.BilliardsPhysics.ShotTrace;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
@@ -12,7 +15,9 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngin
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.function.DoublePredicate;
 
 /**
  * Pure-Java billiards AI shot and free-ball placement solver:
@@ -20,6 +25,12 @@ import java.util.List;
  * and falls back to 1-rail kick or safety shots when snookered.
  */
 public final class BilliardsAiSolver {
+	private static final double[][] BASIC_STROKES = {{1.0, 0.0, 0.0}, {1.22, 0.0, 0.0}};
+	private static final double[][] HARD_STROKES = {{1.0, 0.0, 0.0}, {1.20, 0.0, 0.0}, {1.05, 0.0, 0.47}};
+	private static final double[][] EXTREME_STROKES = {
+			{1.0, 0.0, 0.0}, {0.83, 0.0, 0.0}, {1.19, 0.0, 0.0}, {1.34, 0.0, 0.0},
+			{1.07, 0.0, -0.66}, {1.09, 0.0, 0.68}, {1.04, -0.34, 0.22}, {1.04, 0.34, 0.22}
+	};
 
 	private BilliardsAiSolver() {
 	}
@@ -46,134 +57,333 @@ public final class BilliardsAiSolver {
 											 BilliardsGameMode mode,
 											 boolean isBreakShot,
 											 double skillAccuracy) {
+		BilliardsDifficulty difficulty = skillAccuracy >= 0.98 ? BilliardsDifficulty.EXTREME
+				: skillAccuracy >= 0.80 ? BilliardsDifficulty.HARD
+				: skillAccuracy >= 0.55 ? BilliardsDifficulty.NORMAL : BilliardsDifficulty.EASY;
+		return planShot(dims, balls, legalTargets, mode, isBreakShot, difficulty, false, yaw -> true);
+	}
+
+	public static ShotInput planShot(TableDimensions dims, List<BallState> balls, List<BallState> legalTargets,
+									BilliardsGameMode mode, boolean breaking, BilliardsDifficulty difficulty,
+									boolean rest, DoublePredicate reachableYaw) {
 		BallState cue = findCueBall(balls);
 		if (cue == null || cue.isPocketed()) {
-			return ShotInput.standard(0.0, 0.5, 0.0, 0.0);
+			return null;
 		}
-		BilliardsGameMode effMode = mode != null ? mode : BilliardsGameMode.EIGHT_BALL;
-		if (isBreakShot) {
-			if (effMode == BilliardsGameMode.SNOOKER) {
-				BallState wingRed = findWingRed(balls);
-				if (wingRed != null) {
-					double edgeZ = wingRed.z() + (wingRed.z() >= 0.0 ? 1.0 : -1.0) * (dims.ballRadius() * 1.45);
-					double yaw = Math.atan2(edgeZ - cue.z(), wingRed.x() - cue.x());
-					return ShotInput.standard(yaw, 0.56, 0.0, -0.20);
-				}
+		if (breaking) {
+			BallState apex = findBreakTarget(balls, mode, legalTargets);
+			if (apex == null) {
+				return null;
 			}
-			BallState apex = findBreakTarget(balls, cue);
-			if (apex != null) {
-				double yaw = Math.atan2(apex.z() - cue.z(), apex.x() - cue.x());
-				return ShotInput.standard(yaw, 0.95, 0.0, 0.10);
+			return withClearance(dims, balls, cue, Math.atan2(apex.z() - cue.z(), apex.x() - cue.x()),
+					1.0, 0.0, 0.0, rest, 0.0);
+		}
+
+		List<BallState> targets = legalTargets != null ? legalTargets : Collections.<BallState>emptyList();
+		ShotInput best = findPot(dims, balls, cue, potLines(dims, balls, cue, targets, false),
+				mode, difficulty, rest, reachableYaw);
+		if (best == null && difficulty == BilliardsDifficulty.EXTREME) {
+			best = findPot(dims, balls, cue, potLines(dims, balls, cue, targets, true),
+					mode, difficulty, rest, reachableYaw);
+		}
+		return best != null ? best : safetyShot(dims, balls, cue, targets, difficulty, rest, reachableYaw);
+	}
+
+	private static ShotInput findPot(TableDimensions dims, List<BallState> balls, BallState cue,
+									List<PotLine> lines, BilliardsGameMode mode, BilliardsDifficulty difficulty,
+									boolean rest, DoublePredicate reachableYaw) {
+		lines.sort(Comparator.comparingDouble((PotLine line) -> line.rank).reversed());
+		ShotInput best = null;
+		double bestScore = Double.NEGATIVE_INFINITY;
+		int considered = 0;
+		double[][] strokes = difficulty == BilliardsDifficulty.EXTREME ? EXTREME_STROKES
+				: difficulty == BilliardsDifficulty.HARD ? HARD_STROKES : BASIC_STROKES;
+		for (PotLine line : lines) {
+			if (!reachableYaw.test(line.yaw)) {
+				continue;
 			}
-			return ShotInput.standard(0.0, 0.95, 0.0, 0.10);
-		}
-
-		List<BallState> targets = (legalTargets != null) ? legalTargets : Collections.<BallState>emptyList();
-		if (targets.isEmpty()) {
-			return ShotInput.standard(0.0, 0.5, 0.0, 0.0);
-		}
-
-		double r = dims.ballRadius();
-		double bestPotScore = Double.NEGATIVE_INFINITY;
-		ShotInput bestPotShot = null;
-		List<PocketZone> pockets = dims.pockets();
-
-		for (int tIdx = 0; tIdx < targets.size(); tIdx++) {
-			BallState target = targets.get(tIdx);
-			for (int pIdx = 0; pIdx < pockets.size(); pIdx++) {
-				PocketZone pocket = pockets.get(pIdx);
-				double tpDx = pocket.x() - target.x();
-				double tpDz = pocket.z() - target.z();
-				double dTP = Math.hypot(tpDx, tpDz);
-				if (dTP < 1.0e-5) {
+			if (considered++ >= difficulty.candidateLimit) {
+				break;
+			}
+			double basePower = powerFor(line, rest);
+			for (double[] stroke : strokes) {
+				ShotInput input = withClearance(dims, balls, cue, line.yaw, clamp(basePower * stroke[0], 0.10, 0.88),
+						stroke[1], stroke[2], rest, 0.0);
+				if (input == null) {
 					continue;
 				}
-				double uTPx = tpDx / dTP;
-				double uTPz = tpDz / dTP;
-
-				double gx = target.x() - uTPx * (2.0 * r);
-				double gz = target.z() - uTPz * (2.0 * r);
-				if (!isGhostInsideBed(dims, gx, gz, r)) {
+				List<BallState> copy = copyBalls(balls);
+				ShotTrace trace = BilliardsPhysics.simulateShot(copy, dims, input);
+				if (trace.firstHitBall() != line.target || !trace.pocketedOrder().contains(line.target)
+						|| trace.pocketedOrder().contains(BallId.CUE_BALL)
+						|| !legalPots(mode, line.target, trace)) {
 					continue;
 				}
-
-				double cgDx = gx - cue.x();
-				double cgDz = gz - cue.z();
-				double dCG = Math.hypot(cgDx, cgDz);
-				if (dCG < 1.0e-5) {
-					continue;
+				double score = line.rank - input.power() * 0.46 + trace.pocketedOrder().size() * 0.3;
+				if (difficulty == BilliardsDifficulty.EXTREME || difficulty == BilliardsDifficulty.HARD) {
+					score += (difficulty == BilliardsDifficulty.EXTREME ? 1.65 : 0.65)
+							* nextPosition(dims, copy, mode, line.target);
 				}
-				double uCGx = cgDx / dCG;
-				double uCGz = cgDz / dCG;
-
-				double cosCut = uCGx * uTPx + uCGz * uTPz;
-				if (cosCut <= 0.22) {
-					continue;
-				}
-
-				if (!isSegmentClear(balls, cue.x(), cue.z(), gx, gz, 2.0 * r * 0.96, cue.id(), target.id())) {
-					continue;
-				}
-				if (!isSegmentClear(balls, target.x(), target.z(), pocket.x(), pocket.z(),
-						2.0 * r * 0.96, cue.id(), target.id())) {
-					continue;
-				}
-
-				double valueBonus = (effMode == BilliardsGameMode.SNOOKER)
-						? 0.14 * target.id().snookerPoints()
-						: 0.0;
-				double score = cosCut * 2.2 - 0.32 * (dCG + dTP) + valueBonus;
-				if (score > bestPotScore) {
-					bestPotScore = score;
-					double yaw = Math.atan2(cgDz, cgDx);
-					double power = clamp(0.32 + 0.16 * (dCG + dTP) + 0.18 * (1.0 - cosCut), 0.35, 0.85);
-					double tipY = clamp(0.15 * Math.max(0.0, skillAccuracy), -0.8, 0.8);
-					bestPotShot = ShotInput.standard(yaw, power, 0.0, tipY);
+				if (score > bestScore) {
+					best = input;
+					bestScore = score;
 				}
 			}
 		}
+		return best;
+	}
 
-		if (bestPotShot != null) {
-			return bestPotShot;
+	private static final class PotLine {
+		final BallId target;
+		final double yaw, cueDistance, objectDistance, cosine, rank;
+
+		PotLine(BallId target, double yaw, double cueDistance, double objectDistance, double cosine) {
+			this.target = target;
+			this.yaw = yaw;
+			this.cueDistance = cueDistance;
+			this.objectDistance = objectDistance;
+			this.cosine = cosine;
+			this.rank = 2.3 * cosine - 0.39 * cueDistance - 0.52 * objectDistance;
 		}
+	}
 
-		// Fallback 1: direct clear hit on a legal target
-		double bestDirectDist = Double.POSITIVE_INFINITY;
-		ShotInput directShot = null;
-		for (int i = 0; i < targets.size(); i++) {
-			BallState target = targets.get(i);
-			if (isSegmentClear(balls, cue.x(), cue.z(), target.x(), target.z(),
-					2.0 * r * 0.96, cue.id(), target.id())) {
-				double d = Math.hypot(target.x() - cue.x(), target.z() - cue.z());
-				if (d < bestDirectDist) {
-					bestDirectDist = d;
-					directShot = ShotInput.standard(Math.atan2(target.z() - cue.z(), target.x() - cue.x()),
-							0.55, 0.0, 0.0);
+	private static List<PotLine> potLines(TableDimensions dims, List<BallState> balls, BallState cue,
+										 List<BallState> targets, boolean offCenter) {
+		List<PotLine> lines = new ArrayList<PotLine>();
+		double diameter = 2.0 * dims.ballRadius();
+		for (BallState target : targets) {
+			if (target.isPocketed() || target.id().isCueBall()) {
+				continue;
+			}
+			for (PocketZone pocket : dims.pockets()) {
+				if (offCenter) {
+					double left = Math.atan2(pocket.z() - target.z(), pocket.x() - target.x()) + Math.PI / 2.0;
+					double offsetX = 0.48 * pocket.captureRadius() * Math.cos(left);
+					double offsetZ = 0.48 * pocket.captureRadius() * Math.sin(left);
+					addPotLine(lines, dims, balls, cue, target, pocket.x() + offsetX, pocket.z() + offsetZ, diameter);
+					addPotLine(lines, dims, balls, cue, target, pocket.x() - offsetX, pocket.z() - offsetZ, diameter);
+				} else {
+					addPotLine(lines, dims, balls, cue, target, pocket.x(), pocket.z(), diameter);
 				}
 			}
 		}
-		if (directShot != null) {
-			return directShot;
-		}
+		return lines;
+	}
 
-		// Fallback 2: 1-cushion kick shot around obstructing balls
-		ShotInput kickShot = findOneRailKickShot(dims, balls, cue, targets);
-		if (kickShot != null) {
-			return kickShot;
+	private static void addPotLine(List<PotLine> lines, TableDimensions dims, List<BallState> balls,
+								   BallState cue, BallState target, double pocketX, double pocketZ, double diameter) {
+		double dx = pocketX - target.x();
+		double dz = pocketZ - target.z();
+		double objectDistance = Math.hypot(dx, dz);
+		if (objectDistance < 1.0e-6) {
+			return;
 		}
+		double nx = dx / objectDistance;
+		double nz = dz / objectDistance;
+		double gx = target.x() - diameter * nx;
+		double gz = target.z() - diameter * nz;
+		double cx = gx - cue.x();
+		double cz = gz - cue.z();
+		double cueDistance = Math.hypot(cx, cz);
+		double cosine = (cx * nx + cz * nz) / Math.max(1.0e-6, cueDistance);
+		if (cosine > 0.20 && isGhostInsideBed(dims, gx, gz, dims.ballRadius())
+				&& isSegmentClear(balls, cue.x(), cue.z(), gx, gz, diameter, cue.id(), target.id())
+				&& isSegmentClear(balls, target.x(), target.z(), pocketX, pocketZ, diameter, target.id(), null)) {
+			lines.add(new PotLine(target.id(), Math.atan2(cz, cx), cueDistance, objectDistance, cosine));
+		}
+	}
 
-		// Final fallback: aim toward nearest legal target
-		BallState nearest = targets.get(0);
-		double minDist = Math.hypot(nearest.x() - cue.x(), nearest.z() - cue.z());
-		for (int i = 1; i < targets.size(); i++) {
-			BallState cand = targets.get(i);
-			double d = Math.hypot(cand.x() - cue.x(), cand.z() - cue.z());
-			if (d < minDist) {
-				minDist = d;
-				nearest = cand;
+	private static double powerFor(PotLine line, boolean rest) {
+		double objectSpeed = Math.sqrt(0.28 + 2.0 * BilliardsPhysics.MU_ROLL * BilliardsPhysics.GRAVITY * line.objectDistance)
+				* 1.40;
+		double minImpact = objectSpeed / (0.99 * line.cosine);
+		double cueSpeed = Math.sqrt(minImpact * minImpact
+				+ 2.0 * BilliardsPhysics.MU_ROLL * BilliardsPhysics.GRAVITY * line.cueDistance) + 0.36;
+		double low = 0.0;
+		double high = 1.0;
+		for (int i = 0; i < 16; i++) {
+			double power = (low + high) * 0.5;
+			double v = BilliardsPhysics.shotSpeed(rest ? power * 0.92 : power);
+			if (v < cueSpeed) {
+				low = power;
+			} else {
+				high = power;
 			}
 		}
-		return ShotInput.standard(Math.atan2(nearest.z() - cue.z(), nearest.x() - cue.x()), 0.60, 0.0, 0.0);
+		return clamp(high, 0.13, 0.85);
+	}
+
+	private static boolean legalPots(BilliardsGameMode mode, BallId target, ShotTrace trace) {
+		for (BallId id : trace.pocketedOrder()) {
+			if (mode == BilliardsGameMode.EIGHT_BALL && id.isEightBall() && !target.isEightBall()) {
+				return false;
+			}
+			if (mode == BilliardsGameMode.SNOOKER && id != target && !(id.isSnookerRed() && target.isSnookerRed())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static double nextPosition(TableDimensions dims, List<BallState> copy,
+									   BilliardsGameMode mode, BallId potted) {
+		BallState cue = findCueBall(copy);
+		List<BallState> next = new ArrayList<BallState>();
+		if (mode == BilliardsGameMode.NINE_BALL) {
+			BallState lowest = null;
+			for (BallState b : copy) {
+				if (b.id().isObjectBall() && !b.isPocketed() && (lowest == null || b.id().number < lowest.id().number)) {
+					lowest = b;
+				}
+			}
+			if (lowest != null) {
+				next.add(lowest);
+			}
+		} else {
+			for (BallState b : copy) {
+				if (b.isPocketed() || b.id().isCueBall()) {
+					continue;
+				}
+				if (mode == BilliardsGameMode.SNOOKER ? b.id().isSnookerRed() != potted.isSnookerRed()
+						: potted.isSolid() ? b.id().isSolid() : potted.isStripe() && b.id().isStripe()) {
+					next.add(b);
+				}
+			}
+			if (next.isEmpty() && mode != BilliardsGameMode.SNOOKER && !potted.isEightBall()) {
+				for (BallState b : copy) {
+					if (b.id().isEightBall() && !b.isPocketed()) {
+						next.add(b);
+					}
+				}
+			}
+		}
+		double best = next.isEmpty() ? 0.0 : -0.55;
+		for (PotLine line : potLines(dims, copy, cue, next, false)) {
+			best = Math.max(best, line.rank);
+		}
+		return best;
+	}
+
+	private static ShotInput safetyShot(TableDimensions dims, List<BallState> balls, BallState cue,
+										List<BallState> targets, BilliardsDifficulty difficulty,
+										boolean rest, DoublePredicate reachableYaw) {
+		ShotInput best = null;
+		double bestScore = Double.NEGATIVE_INFINITY;
+		int tried = 0;
+		for (BallState target : targets) {
+			if (target.isPocketed() || tried++ >= difficulty.candidateLimit) {
+				continue;
+			}
+			double yaw = Math.atan2(target.z() - cue.z(), target.x() - cue.x());
+			if (!reachableYaw.test(yaw)) {
+				continue;
+			}
+			boolean clear = isSegmentClear(balls, cue.x(), cue.z(), target.x(), target.z(),
+					2.0 * dims.ballRadius(), cue.id(), target.id());
+			if (!clear && difficulty.ordinal() < BilliardsDifficulty.HARD.ordinal()) {
+				continue;
+			}
+			double[] angles = clear ? new double[]{0.0} : new double[]{Math.toRadians(38.0), Math.toRadians(51.0)};
+			for (double angle : angles) {
+				double[] powers = clear ? new double[]{0.22, 0.37, 0.52} : new double[]{0.72, 0.89};
+				for (double power : powers) {
+					ShotInput input = withClearance(dims, balls, cue, yaw, power, 0.0, -0.12, rest, angle);
+					if (input == null) {
+						continue;
+					}
+					List<BallState> copy = copyBalls(balls);
+					ShotTrace trace = BilliardsPhysics.simulateShot(copy, dims, input);
+					if (trace.firstHitBall() != target.id() || trace.pocketedOrder().contains(BallId.CUE_BALL)) {
+						continue;
+					}
+					BallState leave = findCueBall(copy);
+					double railDistance = Math.min(dims.halfLength() - Math.abs(leave.x()),
+							dims.halfWidth() - Math.abs(leave.z()));
+					double score = (trace.anyRailAfterFirstContact() || !trace.pocketedOrder().isEmpty() ? 3.0 : 0.0)
+							- railDistance * 2.0 - power * 0.55;
+					if (score > bestScore) {
+						best = input;
+						bestScore = score;
+					}
+				}
+			}
+		}
+		if (bestScore > 0.0) {
+			return best;
+		}
+		ShotInput kick = findOneRailKickShot(dims, balls, cue, targets);
+		if (kick != null && reachableYaw.test(kick.yaw())) {
+			ShotInput input = withClearance(dims, balls, cue, kick.yaw(), kick.power(), 0.0, 0.0, rest, 0.0);
+			if (input != null) {
+				ShotTrace trace = BilliardsPhysics.simulateShot(copyBalls(balls), dims, input);
+				for (BallState target : targets) {
+					if (trace.firstHitBall() == target.id() && !trace.pocketedOrder().contains(BallId.CUE_BALL)) {
+						return input;
+					}
+				}
+			}
+		}
+		// When contact is impossible, move the cue ball toward a rail at controlled pace.
+		return best != null ? best : railEscape(dims, balls, cue, rest, reachableYaw);
+	}
+
+	private static ShotInput railEscape(TableDimensions dims, List<BallState> balls, BallState cue,
+										boolean rest, DoublePredicate reachableYaw) {
+		double[][] points = {{dims.halfLength(), cue.z()}, {-dims.halfLength(), cue.z()},
+				{cue.x(), dims.halfWidth()}, {cue.x(), -dims.halfWidth()}};
+		ShotInput best = null;
+		double bestDistance = Double.POSITIVE_INFINITY;
+		for (double[] point : points) {
+			double yaw = Math.atan2(point[1] - cue.z(), point[0] - cue.x());
+			double dist = Math.hypot(point[0] - cue.x(), point[1] - cue.z());
+			if (dist < bestDistance && reachableYaw.test(yaw) && !dims.isInsideAnyPocketMouth(point[0], point[1])
+					&& isSegmentClear(balls, cue.x(), cue.z(), point[0], point[1], 2.0 * dims.ballRadius(), cue.id(), null)) {
+				ShotInput input = withClearance(dims, balls, cue, yaw, 0.16 + dist * 0.08, 0.0, 0.0, rest, 0.0);
+				if (input != null) {
+					best = input;
+					bestDistance = dist;
+				}
+			}
+		}
+		return best;
+	}
+
+	public static ShotInput applyExecutionError(TableDimensions dims, List<BallState> balls, ShotInput shot,
+												BilliardsDifficulty difficulty, double yawSample, double powerSample) {
+		double yaw = shot.yaw() + Math.toRadians(difficulty.yawErrorDegrees) * clamp(yawSample, -1.0, 1.0);
+		double power = shot.power() * (1.0 + difficulty.powerError * clamp(powerSample, -1.0, 1.0));
+		ShotInput adjusted = withClearance(dims, balls, findCueBall(balls), yaw, power, shot.tipX(), shot.tipY(),
+				shot.isUsingRestCue(), shot.elevation());
+		if (adjusted != null && difficulty == BilliardsDifficulty.EXTREME) {
+			ShotTrace trial = BilliardsPhysics.simulateShot(copyBalls(balls), dims, adjusted);
+			if (trial.firstHitBall() == null || trial.pocketedOrder().contains(BallId.CUE_BALL)
+					|| !trial.pocketedOrder().contains(trial.firstHitBall())) {
+				ShotTrace original = BilliardsPhysics.simulateShot(copyBalls(balls), dims, shot);
+				if (original.firstHitBall() != null && original.pocketedOrder().contains(original.firstHitBall())
+						&& !original.pocketedOrder().contains(BallId.CUE_BALL)) {
+					return shot;
+				}
+			}
+		}
+		return adjusted != null ? adjusted : shot;
+	}
+
+	private static ShotInput withClearance(TableDimensions dims, List<BallState> balls, BallState cue,
+										  double yaw, double power, double x, double z, boolean rest, double elevation) {
+		if (cue == null) {
+			return null;
+		}
+		double pitch = BilliardsCueGeometry.safeElevation(dims, balls, cue, yaw, elevation, x, z);
+		return BilliardsCueGeometry.isClear(dims, balls, cue, yaw, pitch, x, z)
+				? new ShotInput(yaw, power, x, z, rest, pitch) : null;
+	}
+
+	private static List<BallState> copyBalls(List<BallState> balls) {
+		List<BallState> copy = new ArrayList<BallState>(balls.size());
+		for (BallState ball : balls) {
+			copy.add(ball.copy());
+		}
+		return copy;
 	}
 
 	/**
@@ -371,40 +581,21 @@ public final class BilliardsAiSolver {
 		return null;
 	}
 
-	private static BallState findWingRed(List<BallState> balls) {
-		BallState wing = null;
-		double maxAbsZ = -1.0;
-		for (int i = 0; i < balls.size(); i++) {
-			BallState b = balls.get(i);
-			if (!b.isPocketed() && b.id().isSnookerRed()) {
-				double az = Math.abs(b.z());
-				if (az > maxAbsZ) {
-					maxAbsZ = az;
-					wing = b;
-				}
-			}
-		}
-		return wing;
-	}
-
-	private static BallState findBreakTarget(List<BallState> balls, BallState cue) {
-		BallState closest = null;
-		double bestDist = Double.POSITIVE_INFINITY;
-		for (int i = 0; i < balls.size(); i++) {
-			BallState b = balls.get(i);
-			if (b.isPocketed() || b.id().isCueBall()) {
+	private static BallState findBreakTarget(List<BallState> balls,
+											BilliardsGameMode mode, List<BallState> legal) {
+		List<BallState> targets = mode == BilliardsGameMode.NINE_BALL && legal != null ? legal : balls;
+		BallState apex = null;
+		for (BallState ball : targets) {
+			if (ball.isPocketed() || ball.id().isCueBall()
+					|| (mode == BilliardsGameMode.SNOOKER && !ball.id().isSnookerRed())) {
 				continue;
 			}
-			if (b.id() == BallId.BALL_1) {
-				return b;
-			}
-			double d = Math.hypot(b.x() - cue.x(), b.z() - cue.z());
-			if (d < bestDist) {
-				bestDist = d;
-				closest = b;
+			if (apex == null || ball.x() < apex.x()
+					|| (ball.x() == apex.x() && Math.abs(ball.z()) < Math.abs(apex.z()))) {
+				apex = ball;
 			}
 		}
-		return closest;
+		return apex;
 	}
 
 	private static List<BallState> gatherLegalTargets(List<BallState> balls, BallGroup group) {
@@ -455,10 +646,7 @@ public final class BilliardsAiSolver {
 			if (b.isPocketed() || b.id() == ignoreA || b.id() == ignoreB) {
 				continue;
 			}
-			double t = ((b.x() - ax) * abx + (b.z() - az) * abz) / lenSq;
-			if (t <= 0.0 || t >= 1.0) {
-				continue;
-			}
+			double t = clamp(((b.x() - ax) * abx + (b.z() - az) * abz) / lenSq, 0.0, 1.0);
 			double projX = ax + t * abx;
 			double projZ = az + t * abz;
 			double dx = b.x() - projX;

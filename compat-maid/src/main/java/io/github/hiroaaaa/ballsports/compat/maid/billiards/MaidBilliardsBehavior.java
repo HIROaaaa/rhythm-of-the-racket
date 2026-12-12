@@ -5,7 +5,10 @@ import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRa
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidBallSportsTask;
-import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongExtension;
+import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsDifficulty;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MaidMotionController;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MotionProfile;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
@@ -66,13 +69,14 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	private BlockPos activeTablePos;
 	private Phase phase = Phase.IDLE;
 	private ShotInput plannedShot;
+	private BilliardsDifficulty plannedDifficulty;
+	private long retryAfter;
 	private Vec3d standPos;
 	private final List<Vec3d> approachWaypoints = new ArrayList<Vec3d>();
 	private int waypointIndex;
 	private int approachTicks;
 	private int aimTicksRemaining;
 	private int animSyncCooldown;
-	private int replanAttempts;
 	private Vec3d stuckAnchorPos;
 	private int stuckTicks;
 	private boolean poseBroadcasted;
@@ -108,7 +112,6 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		this.waypointIndex = 0;
 		this.approachTicks = 0;
 		this.aimTicksRemaining = 0;
-		this.replanAttempts = 0;
 		this.stuckAnchorPos = null;
 		this.stuckTicks = 0;
 		this.motionState.reset();
@@ -140,7 +143,6 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			this.waypointIndex = 0;
 			this.approachTicks = 0;
 			this.aimTicksRemaining = 0;
-			this.replanAttempts = 0;
 			this.stuckAnchorPos = null;
 			this.stuckTicks = 0;
 			MaidMotionController.forceBrakeAndStopNav(maid, true);
@@ -159,7 +161,6 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			this.waypointIndex = 0;
 			this.approachTicks = 0;
 			this.aimTicksRemaining = 0;
-			this.replanAttempts = 0;
 			this.stuckAnchorPos = null;
 			this.stuckTicks = 0;
 			MaidMotionController.forceBrakeAndStopNav(maid, false);
@@ -169,7 +170,10 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 		table.claimMaidSeat(maid.getUuid());
 		BilliardsMatchEngine match = table.getMatchEngine();
-		MaidPingPongDifficulty diff = MaidPingPongDifficulty.byId(table.getMaidDifficulty());
+		MaidPingPongData preferences = maid.getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
+		BilliardsDifficulty diff = BilliardsDifficulty.resolve(table.getMaidDifficulty(),
+				preferences.isDifficultyConfigured() ? preferences.difficulty().id : -1,
+				BallSportsMatchConfig.getBilliardsMaidDifficulty());
 
 		// 1. Handle ball-in-hand placement automatically (including Snooker D)
 		if (match.phase() == MatchPhase.BALL_IN_HAND) {
@@ -186,19 +190,23 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		}
 
 		// 2. Plan shot and build sequential 4-corner perimeter waypoint queue
-		if (this.phase == Phase.IDLE || this.plannedShot == null) {
+		if (this.phase == Phase.IDLE || this.plannedShot == null || this.plannedDifficulty != diff) {
+			if (time < this.retryAfter && this.plannedDifficulty == diff) {
+				return;
+			}
+			this.plannedDifficulty = diff;
 			this.plannedShot = planShotForMaid(world, maid, table, diff, false);
 			if (this.plannedShot == null) {
+				this.retryAfter = time + 10;
 				return;
 			}
 			this.standPos = computeSafeStandPosition(world, table, this.plannedShot.yaw());
 			rebuildWaypointQueue(maid, table, this.standPos);
 			this.phase = Phase.APPROACHING;
 			this.approachTicks = 0;
-			this.replanAttempts = 0;
 			this.stuckAnchorPos = maid.getPos();
 			this.stuckTicks = 0;
-			this.aimTicksRemaining = aimDurationTicks(diff);
+			this.aimTicksRemaining = diff.aimTicks;
 			this.animSyncCooldown = 0;
 		}
 
@@ -223,17 +231,17 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				}
 
 				if (BilliardsMaidStateLogic.hasApproachTimedOut(this.approachTicks)) {
-					this.replanAttempts++;
-					ShotInput replanned = planReachableShotForMaid(world, maid, table, diff, this.replanAttempts);
-					this.plannedShot = replanned;
-					this.standPos = computeSafeStandPosition(world, table, replanned.yaw());
-					rebuildWaypointQueue(maid, table, this.standPos);
+					ShotInput reachable = planShotForMaid(world, maid, table, diff, true);
+					if (reachable != null) {
+						this.plannedShot = reachable;
+						this.standPos = maid.getPos();
+						this.phase = Phase.AIMING;
+						this.aimTicksRemaining = diff.aimTicks;
+						return;
+					}
 					this.approachTicks = 0;
-					this.stuckTicks = 0;
-					this.stuckAnchorPos = maid.getPos();
-					this.motionState.reset();
-					MaidMotionController.forceBrakeAndStopNav(maid, true);
-					return;
+					this.motionState.lastNavTarget = null;
+					rebuildWaypointQueue(maid, table, this.standPos);
 				}
 
 				Vec3d activeTarget = currentWaypointTarget();
@@ -247,7 +255,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				boolean isIntermediate = this.waypointIndex < this.approachWaypoints.size() - 1;
 				double stopTol = isIntermediate ? 0.65 : 0.35;
 				MaidMotionController.driveTo(
-						maid, activeTarget, 0.64F, false, true, this.motionState, BILLIARDS_MOTION, stopTol);
+						maid, activeTarget, 0.77F, false, true, this.motionState, BILLIARDS_MOTION, stopTol);
 				return;
 			}
 			MaidMotionController.forceBrakeAndStopNav(maid, true);
@@ -277,25 +285,19 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			double maidAnchorYaw = BilliardsMaidStateLogic.computeMaidAnchorYaw(
 					maidLocal[0], maidLocal[1], originX, originZ);
 			boolean rest = this.plannedShot.isUsingRestCue();
-			double alignedYaw = BilliardsMaidStateLogic.alignMaidShotYawToStance(
-					this.plannedShot.yaw(), maidAnchorYaw, rest);
-			if (Math.abs(alignedYaw - this.plannedShot.yaw()) > 1.0e-5) {
-				this.plannedShot = new ShotInput(
-						alignedYaw, this.plannedShot.power(),
-						this.plannedShot.tipX(), this.plannedShot.tipY(), rest);
-			}
+			double alignedYaw = this.plannedShot.yaw();
 			faceShotDirection(maid, table, alignedYaw);
 
 			if (this.animSyncCooldown <= 0) {
 				StrokeType aimStroke = rest ? StrokeType.BILLIARDS_AIM_REST : StrokeType.BILLIARDS_AIM;
 				ModNetworking.broadcastEntityAnim(
 						world, maid, ModNetworking.ENTITY_ANIM_SPORT_BILLIARDS, PlayerHand.FOREHAND, aimStroke,
-						(float) this.plannedShot.power(), 10, 0);
+						(float) this.plannedShot.power(), diff.aimTicks + 1, 0);
 				BilliardsNetwork.broadcastPose(
 						world, maid.getUuid(), maid.getId(), table.getPos(), true,
 						(float) alignedYaw, (float) this.plannedShot.power(),
 						rest, false, (float) this.plannedShot.tipX(), (float) this.plannedShot.tipY(),
-						true, originX, originZ, (float) maidAnchorYaw, null);
+						true, originX, originZ, (float) maidAnchorYaw, (float) this.plannedShot.elevation(), null);
 				this.poseBroadcasted = true;
 				this.lastPoseTablePos = table.getPos();
 				this.animSyncCooldown = 6;
@@ -316,7 +318,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 					world, maid.getUuid(), maid.getId(), table.getPos(), false,
 					(float) alignedYaw, (float) this.plannedShot.power(),
 					rest, true, (float) this.plannedShot.tipX(), (float) this.plannedShot.tipY(),
-					true, originX, originZ, (float) maidAnchorYaw, null);
+					true, originX, originZ, (float) maidAnchorYaw, (float) this.plannedShot.elevation(), null);
 			this.poseBroadcasted = true;
 			this.lastPoseTablePos = table.getPos();
 			this.postStrokeClearTicks = 12;
@@ -327,7 +329,6 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			this.plannedShot = null;
 			this.standPos = null;
 			this.approachTicks = 0;
-			this.replanAttempts = 0;
 		}
 	}
 
@@ -390,66 +391,45 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				|| BilliardsCueItem.isCueStack(maid.getOffHandStack());
 	}
 
-	private static ShotInput planShotForMaid(ServerWorld world,
-											 EntityMaid maid,
-											 BilliardsTableBlockEntity table,
-											 MaidPingPongDifficulty diff,
-											 boolean approachTimedOut) {
+	private static ShotInput planShotForMaid(ServerWorld world, EntityMaid maid, BilliardsTableBlockEntity table,
+											 BilliardsDifficulty difficulty, boolean fromCurrentPosition) {
 		BilliardsMatchEngine match = table.getMatchEngine();
-		double accuracy = accuracyForDifficulty(diff);
-		boolean isBreak = match.phase() == MatchPhase.BREAK_READY;
-		ShotInput solved = BilliardsAiSolver.solveShotForMode(
-				table.getDimensions(),
-				match.balls(),
-				match.legalTargetBalls(),
-				match.mode(),
-				isBreak,
-				accuracy);
-
-		double maxNoiseDeg = yawNoiseDegForDifficulty(diff);
-		double noiseRad = Math.toRadians((maid.getRandom().nextDouble() * 2.0 - 1.0) * maxNoiseDeg);
-		double finalYaw = BilliardsStanceLogic.wrapRadians(solved.yaw() + noiseRad);
-
 		BallState cue = match.findBall(BallId.CUE_BALL);
-		double reachNeededMeters = 0.8;
-		if (cue != null && !cue.isPocketed()) {
-			Vec3d stand = computeSafeStandPosition(world, table, finalYaw);
-			Vec3d cueWorld = BilliardsTableCoords.localToWorld(
-					table.getPos(), table.getFacing(), cue.x(), cue.z(), table.getDimensions());
-			reachNeededMeters = Math.hypot(stand.x - cueWorld.x, stand.z - cueWorld.z)
-					/ BilliardsTableCoords.RENDER_SCALE;
-		}
-		boolean useRest = BilliardsMaidStateLogic.shouldMaidUseRestCue(
-				BilliardsCueItem.isUsingRestCue(maid), reachNeededMeters, approachTimedOut);
-		return new ShotInput(finalYaw, solved.power(), solved.tipX(), solved.tipY(), useRest);
-	}
-
-	private static ShotInput planReachableShotForMaid(ServerWorld world,
-													  EntityMaid maid,
-													  BilliardsTableBlockEntity table,
-													  MaidPingPongDifficulty diff,
-													  int attempt) {
-		ShotInput base = planShotForMaid(world, maid, table, diff, attempt >= 2);
-		BallState cue = table.getMatchEngine().findBall(BallId.CUE_BALL);
 		if (cue == null || cue.isPocketed()) {
-			return base;
+			return null;
 		}
-		double[] offsetsDeg = new double[]{0.0, 25.0, -25.0, 55.0, -55.0, 90.0, -90.0, 130.0, -130.0, 180.0};
-		for (int i = 0; i < offsetsDeg.length; i++) {
-			int idx = (attempt + i) % offsetsDeg.length;
-			double probeYaw = BilliardsStanceLogic.wrapRadians(base.yaw() + Math.toRadians(offsetsDeg[idx]));
-			Vec3d candStand = computeSafeStandPosition(world, table, probeYaw);
-			if (candStand != null && isWalkableStandPos(world, candStand)) {
-				double[] maidLocal = BilliardsTableCoords.worldToLocal(
-						table.getPos(), table.getFacing(), candStand.x, candStand.z);
-				double anchorYaw = BilliardsMaidStateLogic.computeMaidAnchorYaw(
-						maidLocal[0], maidLocal[1], cue.x(), cue.z());
-				boolean useRest = base.isUsingRestCue() || BilliardsCueItem.isUsingRestCue(maid) || attempt >= 2;
-				double aligned = BilliardsMaidStateLogic.alignMaidShotYawToStance(probeYaw, anchorYaw, useRest);
-				return new ShotInput(aligned, base.power(), 0.0, 0.0, useRest);
+		boolean breaking = match.phase() == MatchPhase.BREAK_READY;
+		boolean rest = !breaking && (BilliardsCueItem.isUsingRestCue(maid) || fromCurrentPosition);
+		Vec3d cueWorld = BilliardsTableCoords.localToWorld(table.getPos(), table.getFacing(), cue.x(), cue.z(),
+				table.getDimensions());
+		double[] here = BilliardsTableCoords.worldToLocal(table.getPos(), table.getFacing(), maid.getX(), maid.getZ());
+		double anchor = BilliardsMaidStateLogic.computeMaidAnchorYaw(here[0], here[1], cue.x(), cue.z());
+		java.util.function.DoublePredicate reachable = yaw -> {
+			Vec3d stand = fromCurrentPosition ? maid.getPos() : computeSafeStandPosition(world, table, yaw);
+			double reach = Math.hypot(stand.x - cueWorld.x, stand.z - cueWorld.z) / BilliardsTableCoords.RENDER_SCALE;
+			return isWalkableStandPos(world, stand) && reach <= BilliardsStanceLogic.maxCueReachMeters(true)
+					&& (!fromCurrentPosition || Math.abs(BilliardsStanceLogic.shortestArcDiffRad(yaw, anchor))
+							<= BilliardsStanceLogic.maxStanceYawOffsetRad(rest));
+		};
+		ShotInput shot = BilliardsAiSolver.planShot(table.getDimensions(), match.balls(), match.legalTargetBalls(),
+				match.mode(), breaking, difficulty, rest, reachable);
+		if (breaking) {
+			return shot != null && (!fromCurrentPosition || reachable.test(shot.yaw())) ? shot : null;
+		}
+		if (shot != null && !rest) {
+			Vec3d stand = computeSafeStandPosition(world, table, shot.yaw());
+			double reach = Math.hypot(stand.x - cueWorld.x, stand.z - cueWorld.z) / BilliardsTableCoords.RENDER_SCALE;
+			if (reach > BilliardsStanceLogic.maxCueReachMeters(false)) {
+				shot = BilliardsAiSolver.planShot(table.getDimensions(), match.balls(), match.legalTargetBalls(),
+						match.mode(), false, difficulty, true, reachable);
 			}
 		}
-		return base;
+		if (shot == null) {
+			return null;
+		}
+		ShotInput adjusted = BilliardsAiSolver.applyExecutionError(table.getDimensions(), match.balls(), shot,
+				difficulty, maid.getRandom().nextDouble() * 2.0 - 1.0, maid.getRandom().nextDouble() * 2.0 - 1.0);
+		return reachable.test(adjusted.yaw()) ? adjusted : shot;
 	}
 
 	private static Vec3d localBlocksToWorldFloor(BilliardsTableBlockEntity table, double localBlockX, double localBlockZ) {
@@ -673,53 +653,4 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		this.activeTablePos = null;
 	}
 
-	private static double accuracyForDifficulty(MaidPingPongDifficulty diff) {
-		switch (diff) {
-			case EASY:
-				return 0.45;
-			case NORMAL:
-				return 0.68;
-			case HARD:
-				return 0.84;
-			case LUNATIC:
-				return 0.94;
-			case GODLIKE:
-				return 1.00;
-			default:
-				return 0.68;
-		}
-	}
-
-	private static double yawNoiseDegForDifficulty(MaidPingPongDifficulty diff) {
-		switch (diff) {
-			case EASY:
-				return 4.0;
-			case NORMAL:
-				return 2.2;
-			case HARD:
-				return 1.1;
-			case LUNATIC:
-				return 0.45;
-			case GODLIKE:
-				return 0.08;
-			default:
-				return 2.2;
-		}
-	}
-
-	private static int aimDurationTicks(MaidPingPongDifficulty diff) {
-		switch (diff) {
-			case EASY:
-				return 28;
-			case NORMAL:
-				return 25;
-			case HARD:
-				return 22;
-			case LUNATIC:
-			case GODLIKE:
-				return 20;
-			default:
-				return 25;
-		}
-	}
 }

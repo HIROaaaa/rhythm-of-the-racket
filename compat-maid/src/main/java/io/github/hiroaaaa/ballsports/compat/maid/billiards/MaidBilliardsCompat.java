@@ -109,7 +109,7 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 				return "";
 			}
 			Entity ent = world.getEntity(maidUuid);
-			if (ent instanceof EntityMaid) {
+			if (ent instanceof EntityMaid && ent.isAlive() && ((EntityMaid) ent).isTamed()) {
 				return ent.getDisplayName().getString();
 			}
 			return "";

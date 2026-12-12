@@ -20,6 +20,7 @@ import java.util.Set;
 public final class BilliardsPhysics {
 
 	public static final double DEFAULT_DT = 1.0 / 240.0;
+	public static final double TABLE_TICK_SECONDS = 1.0 / 20.0;
 	public static final double GRAVITY = 9.81;
 	public static final double MU_SLIDE = 0.20;
 	public static final double MU_ROLL = 0.015;
@@ -170,9 +171,7 @@ public final class BilliardsPhysics {
 			return;
 		}
 		// Keep low-to-medium positional control calibrated while ramping smoothly to explosive break speeds near full power.
-		double v0 = MIN_SHOT_SPEED
-				+ (CONTROL_SHOT_SPEED - MIN_SHOT_SPEED) * Math.pow(effPower, 1.15)
-				+ (MAX_SHOT_SPEED - CONTROL_SHOT_SPEED) * Math.pow(effPower, 7.0);
+		double v0 = shotSpeed(effPower);
 		double ux = Math.cos(input.yaw());
 		double uz = Math.sin(input.yaw());
 		double r = dims.ballRadius();
@@ -196,6 +195,12 @@ public final class BilliardsPhysics {
 		cueBall.setSpinDirection(roll * ux - lateralRoll * uz, roll * uz + lateralRoll * ux);
 		cueBall.setSpinTop(Math.hypot(roll, lateralRoll));
 		cueBall.setSpinSide((v0 / r) * 1.35 * input.effectiveTipX() * cos);
+	}
+
+	public static double shotSpeed(double power) {
+		return MIN_SHOT_SPEED
+				+ (CONTROL_SHOT_SPEED - MIN_SHOT_SPEED) * Math.pow(power, 1.15)
+				+ (MAX_SHOT_SPEED - CONTROL_SHOT_SPEED) * Math.pow(power, 7.0);
 	}
 
 	public static boolean isTableAtRest(List<BallState> balls, TableDimensions dims) {
@@ -254,11 +259,11 @@ public final class BilliardsPhysics {
 		applyShot(cue, input, dims);
 		MutableTraceRecorder recorder = new MutableTraceRecorder();
 		double t = 0.0;
-		int maxSteps = (int) Math.ceil(MAX_SIM_SECONDS / DEFAULT_DT);
+		int maxSteps = (int) Math.ceil(MAX_SIM_SECONDS / TABLE_TICK_SECONDS);
 		boolean settled = false;
 		for (int i = 0; i < maxSteps; i++) {
-			step(balls, dims, DEFAULT_DT, BALL_RESTITUTION, recorder);
-			t += DEFAULT_DT;
+			step(balls, dims, TABLE_TICK_SECONDS, BALL_RESTITUTION, recorder);
+			t += TABLE_TICK_SECONDS;
 			if (isTableAtRest(balls, dims)) {
 				settled = true;
 				break;

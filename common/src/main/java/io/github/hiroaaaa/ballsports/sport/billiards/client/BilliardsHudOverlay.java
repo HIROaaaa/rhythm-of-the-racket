@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
@@ -47,6 +48,14 @@ public final class BilliardsHudOverlay {
 		context.fill(cx - statusW / 2, 26, cx + statusW / 2, 39, 0xCC0D131D);
 		context.drawBorder(cx - statusW / 2, 26, statusW, 13, 0xFF2D5E4A);
 		context.drawCenteredTextWithShadow(client.textRenderer, status, cx, 29, 0xFFFFFFFF);
+
+		if (table.getSeriesBoard() != null
+				&& client.world.getBlockEntity(table.getSeriesBoard()) instanceof ScoreboardBlockEntity) {
+			ScoreboardBlockEntity board = (ScoreboardBlockEntity) client.world.getBlockEntity(table.getSeriesBoard());
+			Text rackScore = Text.translatable("hud.ballsports.billiards.series", board.getGamesA(), board.getGamesB(),
+					(board.getBestOf() + 1) / 2);
+			context.drawCenteredTextWithShadow(client.textRenderer, rackScore, cx, 15, 0xFFFFD278);
+		}
 
 		boolean hasArmor = client.player.getArmor() > 0;
 		int baseBottom = sh - (hasArmor ? 54 : 44);

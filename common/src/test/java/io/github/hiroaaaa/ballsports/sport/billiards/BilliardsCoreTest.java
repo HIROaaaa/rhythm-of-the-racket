@@ -560,7 +560,7 @@ public class BilliardsCoreTest {
 		ShotInput aiBreak = BilliardsAiSolver.solveShotForMode(
 				snookerDims, snookerRack, new SnookerRuleEngine(snookerDims).legalTargetBalls(),
 				BilliardsGameMode.SNOOKER, true, 1.0);
-		assertTrue(aiBreak.power() > 0.3 && aiBreak.power() < 0.75);
+		assertEquals(1.0, aiBreak.power(), 1.0e-9);
 		double[] dPos = BilliardsAiSolver.chooseFreeBallPlacementForMode(
 				snookerDims, engine.balls(), engine.legalTargetBalls(), true, true);
 		assertTrue(SnookerRuleEngine.isValidSnookerDPlacement(snookerDims, engine.balls(), dPos[0], dPos[1]));

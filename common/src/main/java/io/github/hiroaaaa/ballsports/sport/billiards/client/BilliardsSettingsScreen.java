@@ -35,6 +35,9 @@ public class BilliardsSettingsScreen extends Screen {
 		public final BilliardsGameMode gameMode;
 		public final BilliardsMatchFormat matchFormat;
 		public final int maidDifficulty;
+		public final int globalDifficulty;
+		public final boolean canEditGlobal;
+		public final boolean seriesLocked;
 		public final UUID[] boundUuids;
 		public final String[] boundNames;
 		public final List<BilliardsMaidBridge.NearbyMaidInfo> nearbyMaids;
@@ -46,12 +49,15 @@ public class BilliardsSettingsScreen extends Screen {
 							 int maidDifficulty,
 							 UUID[] boundUuids,
 							 String[] boundNames,
-							 List<BilliardsMaidBridge.NearbyMaidInfo> nearbyMaids) {
+							 List<BilliardsMaidBridge.NearbyMaidInfo> nearbyMaids, int globalDifficulty, boolean canEditGlobal, boolean seriesLocked) {
 			this.tablePos = tablePos;
 			this.snookerTable = snookerTable;
 			this.gameMode = gameMode != null ? gameMode : BilliardsGameMode.EIGHT_BALL;
 			this.matchFormat = matchFormat != null ? matchFormat : BilliardsMatchFormat.SINGLES;
-			this.maidDifficulty = BilliardsMaidStateLogic.clampMaidDifficulty(maidDifficulty);
+			this.maidDifficulty = maidDifficulty < 0 ? -1 : BilliardsMaidStateLogic.clampMaidDifficulty(maidDifficulty);
+			this.globalDifficulty = globalDifficulty;
+			this.canEditGlobal = canEditGlobal;
+			this.seriesLocked = seriesLocked;
 			this.boundUuids = new UUID[4];
 			this.boundNames = new String[4];
 			for (int i = 0; i < 4; i++) {
@@ -71,6 +77,9 @@ public class BilliardsSettingsScreen extends Screen {
 	private BilliardsGameMode gameMode = BilliardsGameMode.EIGHT_BALL;
 	private BilliardsMatchFormat matchFormat = BilliardsMatchFormat.SINGLES;
 	private int maidDifficulty;
+	private int globalDifficulty = 1;
+	private boolean canEditGlobal;
+	private boolean seriesLocked;
 	private final UUID[] boundUuids = new UUID[4];
 	private final String[] boundNames = new String[4];
 	private final List<BilliardsMaidBridge.NearbyMaidInfo> nearbyMaids =
@@ -87,6 +96,7 @@ public class BilliardsSettingsScreen extends Screen {
 	private ButtonWidget gameModeBtn;
 	private ButtonWidget matchFormatBtn;
 	private ButtonWidget maidDifficultyBtn;
+	private ButtonWidget globalDifficultyBtn;
 	private final ButtonWidget[] seatBindBtns = new ButtonWidget[4];
 	private final ButtonWidget[] seatClearBtns = new ButtonWidget[4];
 
@@ -126,6 +136,9 @@ public class BilliardsSettingsScreen extends Screen {
 		this.gameMode = snapshot.gameMode;
 		this.matchFormat = snapshot.matchFormat;
 		this.maidDifficulty = snapshot.maidDifficulty;
+		this.globalDifficulty = snapshot.globalDifficulty;
+		this.canEditGlobal = snapshot.canEditGlobal;
+		this.seriesLocked = snapshot.seriesLocked;
 		for (int i = 0; i < 4; i++) {
 			this.boundUuids[i] = snapshot.boundUuids[i];
 			this.boundNames[i] = snapshot.boundNames[i];
@@ -144,7 +157,7 @@ public class BilliardsSettingsScreen extends Screen {
 				this.snookerTable = nearby.isSnookerTable();
 				this.gameMode = nearby.getGameMode();
 				this.matchFormat = nearby.getMatchFormat();
-				this.maidDifficulty = BilliardsMaidStateLogic.clampMaidDifficulty(nearby.getMaidDifficulty());
+				this.maidDifficulty = nearby.getMaidDifficulty();
 				for (int i = 0; i < 4; i++) {
 					this.boundUuids[i] = nearby.getBoundMaidUuid(i);
 					this.boundNames[i] = nearby.getBoundMaidName(i);
@@ -191,14 +204,21 @@ public class BilliardsSettingsScreen extends Screen {
 		}).dimensions(btnX, this.cardTop + 50, btnW, 18).build());
 
 		this.maidDifficultyBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
-			this.maidDifficulty = BilliardsMaidStateLogic.nextMaidDifficulty(this.maidDifficulty);
-			BallSportsClientSettings.setBilliardsMaidDifficulty(this.maidDifficulty);
+			this.maidDifficulty = this.maidDifficulty >= 3 ? -1 : nextDifficulty(this.maidDifficulty);
+
 			MinecraftClient mc = this.client;
 			if (this.targetTablePos != null && mc != null && mc.getNetworkHandler() != null) {
 				BilliardsNetwork.sendTableSettings(this.targetTablePos, this.maidDifficulty);
 			}
 			refreshLabels();
-		}).dimensions(btnX, this.cardTop + 72, btnW, 18).build());
+		}).dimensions(btnX, this.cardTop + 72, (btnW - 4) / 2, 18).build());
+		this.globalDifficultyBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+			if (this.canEditGlobal && this.targetTablePos != null) {
+				this.globalDifficulty = nextDifficulty(this.globalDifficulty);
+				BilliardsNetwork.sendGlobalDifficulty(this.targetTablePos, this.globalDifficulty);
+				refreshLabels();
+			}
+		}).dimensions(btnX + (btnW + 4) / 2, this.cardTop + 72, (btnW - 4) / 2, 18).build());
 
 		int seatCount = this.matchFormat.seatCount();
 		int colW = (this.panelW - 44) / 2;
@@ -296,6 +316,10 @@ public class BilliardsSettingsScreen extends Screen {
 		return false;
 	}
 
+	private static int nextDifficulty(int value) {
+		return value >= 3 ? 0 : value == 2 ? 4 : value + 1;
+	}
+
 	private void refreshLabels() {
 		boolean enabled = BallSportsClientSettings.isBilliardsAimGuideEnabled();
 		this.aimGuideToggleBtn.setMessage(
@@ -306,11 +330,11 @@ public class BilliardsSettingsScreen extends Screen {
 				? Formatting.DARK_GREEN
 				: (this.gameMode == BilliardsGameMode.NINE_BALL ? Formatting.GOLD : Formatting.AQUA);
 		this.gameModeBtn.setMessage(Text.translatable(this.gameMode.langKey()).formatted(modeCol, Formatting.BOLD));
-		this.gameModeBtn.active = !this.snookerTable && this.targetTablePos != null;
+		this.gameModeBtn.active = !this.seriesLocked && !this.snookerTable && this.targetTablePos != null;
 
 		Formatting fmtCol = this.matchFormat == BilliardsMatchFormat.DOUBLES ? Formatting.LIGHT_PURPLE : Formatting.GREEN;
 		this.matchFormatBtn.setMessage(Text.translatable(this.matchFormat.langKey()).formatted(fmtCol, Formatting.BOLD));
-		this.matchFormatBtn.active = this.targetTablePos != null;
+		this.matchFormatBtn.active = !this.seriesLocked && this.targetTablePos != null;
 
 		Formatting diffColor;
 		switch (this.maidDifficulty) {
@@ -332,8 +356,12 @@ public class BilliardsSettingsScreen extends Screen {
 				break;
 		}
 		this.maidDifficultyBtn.setMessage(
-				Text.translatable(BilliardsMaidStateLogic.maidDifficultyLangKey(this.maidDifficulty))
+				Text.translatable(this.maidDifficulty < 0 ? "gui.ballsports.billiards.difficulty.inherit"
+						: BilliardsMaidStateLogic.maidDifficultyLangKey(this.maidDifficulty == 3 ? 4 : this.maidDifficulty))
 						.formatted(diffColor, Formatting.BOLD));
+		this.globalDifficultyBtn.setMessage(Text.translatable("gui.ballsports.billiards.difficulty.global",
+				Text.translatable(BilliardsMaidStateLogic.maidDifficultyLangKey(this.globalDifficulty == 3 ? 4 : this.globalDifficulty))));
+		this.globalDifficultyBtn.active = this.canEditGlobal;
 
 		for (int i = 0; i < this.matchFormat.seatCount(); i++) {
 			ButtonWidget bindBtn = this.seatBindBtns[i];
@@ -356,8 +384,8 @@ public class BilliardsSettingsScreen extends Screen {
 				bindBtn.setMessage(Text.literal(prefix + ": ").formatted(Formatting.GRAY)
 						.append(Text.translatable("gui.ballsports.billiards.seat_open").formatted(Formatting.DARK_GRAY)));
 			}
-			bindBtn.active = this.targetTablePos != null && !this.nearbyMaids.isEmpty();
-			clearBtn.active = this.targetTablePos != null && hasBound;
+			bindBtn.active = !this.seriesLocked && this.targetTablePos != null && !this.nearbyMaids.isEmpty();
+			clearBtn.active = !this.seriesLocked && this.targetTablePos != null && hasBound;
 		}
 	}
 

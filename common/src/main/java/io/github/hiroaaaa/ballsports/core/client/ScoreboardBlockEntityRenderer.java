@@ -58,9 +58,7 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		int leftGames = aOnRight ? entity.getGamesB() : entity.getGamesA();
 		int rightGames = aOnRight ? entity.getGamesA() : entity.getGamesB();
 
-		String titleStr = I18n.translate(entity.isBadmintonMode()
-				? "block.ballsports.scoreboard.badminton"
-				: "block.ballsports.scoreboard.pingpong");
+		String titleStr = entity.getDisplayName().getString();
 		matrices.push();
 		matrices.translate(0.0F, -19.5F, 0.0F);
 		matrices.scale(0.58F, 0.58F, 1.0F);
@@ -70,7 +68,7 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 				TextRenderer.TextLayerType.NORMAL, 0, light);
 		matrices.pop();
 
-		String mainScore = leftScore + " : " + rightScore;
+		String mainScore = entity.isBilliardsMode() ? leftGames + " : " + rightGames : leftScore + " : " + rightScore;
 		if (entity.isNoRulesMode() && (entity.getTeamACount() > 2 || entity.getTeamBCount() > 2)) {
 			int leftCount = aOnRight ? entity.getTeamBCount() : entity.getTeamACount();
 			int rightCount = aOnRight ? entity.getTeamACount() : entity.getTeamBCount();
@@ -89,7 +87,9 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 				matrices.peek().getPositionMatrix(), vertexConsumers,
 				TextRenderer.TextLayerType.NORMAL, 0, light);
 
-		String gameLine = "(" + leftGames + " - " + rightGames + ")";
+		String gameLine = entity.isBilliardsMode()
+				? I18n.translate("gui.ballsports.scoreboard.billiards_race", (entity.getBestOf() + 1) / 2)
+				: "(" + leftGames + " - " + rightGames + ")";
 		int xGame = -this.textRenderer.getWidth(gameLine) / 2;
 		this.textRenderer.draw(gameLine, xGame, 5, 0xFFD700, false,
 				matrices.peek().getPositionMatrix(), vertexConsumers,
@@ -105,7 +105,9 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		} else if (entity.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
 			boolean serverIsA = (entity.getCurrentServerIndex() == 0);
 			boolean serverIsRight = (serverIsA == aOnRight);
-			String srv = I18n.translate(serverIsRight
+			String srv = entity.isBilliardsMode()
+					? I18n.translate("gui.ballsports.scoreboard.billiards_turn", entity.getBilliardsShooter().getString())
+					: I18n.translate(serverIsRight
 					? "gui.ballsports.scoreboard.serve_right"
 					: "gui.ballsports.scoreboard.serve_left");
 			int xSrv = -this.textRenderer.getWidth(srv) / 2;
@@ -117,7 +119,7 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 	}
 
 	private static boolean isParticipantAOnRight(ScoreboardBlockEntity entity, float yawDeg) {
-		if (entity.getWorld() == null) {
+		if (entity.getWorld() == null || entity.isBilliardsMode()) {
 			return false;
 		}
 		Vec3d uAxis = null;

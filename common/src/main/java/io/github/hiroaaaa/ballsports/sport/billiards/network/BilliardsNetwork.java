@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.network;
 
+import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
@@ -35,6 +37,7 @@ public final class BilliardsNetwork {
 	public static final byte OP_GAME_MODE = 1;
 	public static final byte OP_MATCH_FORMAT = 2;
 	public static final byte OP_BIND_MAID = 3;
+	public static final byte OP_GLOBAL_DIFFICULTY = 4;
 
 	public static final Identifier C2S_SHOT_CHANNEL = BallSportsMod.id("billiards_shot");
 	public static final Identifier C2S_PLACE_BALL_CHANNEL = BallSportsMod.id("billiards_place_ball");
@@ -47,6 +50,7 @@ public final class BilliardsNetwork {
 	}
 
 	public static void registerCommon() {
+		ScoreboardMatchRegistry.registerBilliardsMaidLookup(BilliardsMaidBridge::tryResolveMaidName);
 		BallSportsServices.PLATFORM.registerC2S(C2S_SHOT_CHANNEL, (server, player, buf) -> {
 			BlockPos tablePos = buf.readBlockPos();
 			double yaw = buf.readDouble();
@@ -109,7 +113,13 @@ public final class BilliardsNetwork {
 		}
 		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
 		if (op == OP_DIFFICULTY) {
-			table.setMaidDifficulty(argA);
+			if (argA >= -1 && argA <= 4) {
+				table.setMaidDifficulty(argA);
+			}
+		} else if (op == OP_GLOBAL_DIFFICULTY) {
+			if (player.hasPermissionLevel(2) && argA >= 0 && argA <= 4) {
+				BallSportsMatchConfig.setBilliardsMaidDifficulty(argA);
+			}
 		} else if (op == OP_GAME_MODE) {
 			table.setGameMode(BilliardsGameMode.byId(argA), player);
 		} else if (op == OP_MATCH_FORMAT) {
@@ -117,11 +127,13 @@ public final class BilliardsNetwork {
 		} else if (op == OP_BIND_MAID) {
 			int seatIdx = Math.max(0, Math.min(BilliardsTableBlockEntity.MAX_SEATS - 1, argA));
 			if (bind && maidUuid != null) {
-				String resolved = (player.getWorld() instanceof ServerWorld)
-						? BilliardsMaidBridge.tryResolveMaidName((ServerWorld) player.getWorld(), maidUuid)
-						: "";
-				String finalName = (resolved != null && !resolved.isEmpty()) ? resolved : maidName;
-				table.bindMaidToSeat(seatIdx, maidUuid, finalName);
+				for (BilliardsMaidBridge.NearbyMaidInfo maid : BilliardsMaidBridge.tryFindNearbyTamedMaids(
+						player.getServerWorld(), tablePos, 16.0, player)) {
+					if (maidUuid.equals(maid.uuid)) {
+						table.bindMaidToSeat(seatIdx, maid.uuid, maid.name);
+						break;
+					}
+				}
 			} else {
 				table.unbindSeat(seatIdx);
 			}
@@ -350,6 +362,14 @@ public final class BilliardsNetwork {
 		});
 	}
 
+	public static void sendGlobalDifficulty(BlockPos tablePos, int difficulty) {
+		BallSportsServices.PLATFORM.sendToServer(C2S_TABLE_SETTINGS_CHANNEL, buf -> {
+			buf.writeBlockPos(tablePos);
+			buf.writeByte(OP_GLOBAL_DIFFICULTY);
+			buf.writeVarInt(difficulty);
+		});
+	}
+
 	public static void sendTableMode(BlockPos tablePos, int gameModeId) {
 		if (tablePos == null) {
 			return;
@@ -418,6 +438,9 @@ public final class BilliardsNetwork {
 				buf.writeString(info.name, 64);
 				buf.writeBoolean(info.holdingCue);
 			}
+			buf.writeVarInt(BallSportsMatchConfig.getBilliardsMaidDifficulty());
+			buf.writeBoolean(player.hasPermissionLevel(2));
+			buf.writeBoolean(table.isSeriesLocked());
 		});
 	}
 

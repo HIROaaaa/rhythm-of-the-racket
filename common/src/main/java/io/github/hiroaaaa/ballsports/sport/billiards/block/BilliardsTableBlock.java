@@ -202,7 +202,8 @@ public class BilliardsTableBlock extends BlockWithEntity {
 			BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
 			if (!table.tryResetRack(serverPlayer)) {
 				serverPlayer.sendMessage(
-						Text.translatable("message.ballsports.billiards.racking").formatted(Formatting.YELLOW), true);
+						Text.translatable(table.isSeriesLocked() ? "message.ballsports.scoreboard.billiards_use_board"
+								: "message.ballsports.billiards.racking").formatted(Formatting.YELLOW), true);
 				return ActionResult.SUCCESS;
 			}
 			world.playSound(null, centerPos, SoundEvents.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 0.85F, 1.1F);

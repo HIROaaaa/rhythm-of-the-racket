@@ -27,6 +27,8 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 
 	private ButtonWidget sportTypeBtn;
 	private ButtonWidget modeBtn;
+	private ButtonWidget billiardsBreakBtn;
+	private ButtonWidget billiardsBindBtn;
 	private ButtonWidget formatBtn;
 	private ButtonWidget autoRulesBtn;
 	private ButtonWidget resetBtn;
@@ -96,8 +98,13 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.formatBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(6))
 				.dimensions(left + 122, top + 24, 56, 18).build());
 		this.autoRulesBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.scoreboard.auto_rules"), b -> {
-			this.showAutoRulesPage = true;
-			refreshButtons();
+			ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
+			if (board != null && board.isBilliardsMode()) {
+				sendAction(24);
+			} else {
+				this.showAutoRulesPage = true;
+				refreshButtons();
+			}
 		}).dimensions(left + 180, top + 24, 58, 18).build());
 		this.resetBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.scoreboard.reset"), b -> sendAction(7))
 				.dimensions(left + 240, top + 24, 52, 18).build());
@@ -137,6 +144,12 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.skipIntermissionBtn = this.addDrawableChild(ButtonWidget.builder(
 						Text.translatable("gui.ballsports.scoreboard.skip_intermission").formatted(Formatting.GOLD), b -> sendAction(23))
 				.dimensions(left + 86, top + 154, 132, 18).build());
+
+		this.billiardsBreakBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> sendAction(25))
+				.dimensions(left + 14, top + 158, 136, 16).build());
+		this.billiardsBindBtn = this.addDrawableChild(ButtonWidget.builder(
+				Text.translatable("gui.ballsports.scoreboard.billiards_bind"), b -> sendAction(26))
+				.dimensions(left + 154, top + 158, 136, 16).build());
 
 		// 规则分页顶部 3 标签
 		this.tabMatchBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.rules.tab.match"), b -> {
@@ -256,6 +269,10 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		boolean doubles = board.isDoublesMode();
 		boolean noRules = board.isNoRulesMode();
 		boolean badminton = board.isBadmintonMode();
+		boolean billiards = board.isBilliardsMode();
+		if (billiards) {
+			this.showAutoRulesPage = false;
+		}
 		boolean mainVisible = !this.showAutoRulesPage;
 		boolean waiting = !board.isMatchActiveOrIntermission();
 		boolean intermission = board.isIntermission();
@@ -279,6 +296,13 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.batchBBtn.visible = mainVisible && noRules;
 		this.targetPointsBtn.visible = mainVisible && noRules && waiting;
 		this.clearNoRulesBtn.visible = mainVisible && noRules && waiting;
+		this.billiardsBreakBtn.visible = mainVisible && billiards && board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING;
+		this.billiardsBindBtn.visible = this.billiardsBreakBtn.visible;
+		this.billiardsBreakBtn.setMessage(Text.translatable(board.usesBilliardsWinnerBreaks()
+				? "gui.ballsports.scoreboard.billiards_winner_breaks" : "gui.ballsports.scoreboard.billiards_alternate"));
+		this.autoRulesBtn.active = !billiards || board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING;
+		this.autoRulesBtn.setMessage(Text.translatable(billiards ? board.getBilliardsRule().translationKey()
+				: "gui.ballsports.scoreboard.auto_rules"));
 		this.skipIntermissionBtn.visible = mainVisible && intermission;
 		this.skipIntermissionBtn.active = intermission;
 
@@ -317,9 +341,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.refillBetweenToggleBtn.visible = showStaminaTab;
 
 		this.sportTypeBtn.active = waiting;
-		this.sportTypeBtn.setMessage(Text.translatable(badminton
-				? "gui.ballsports.scoreboard.sport_badminton"
-				: "gui.ballsports.scoreboard.sport_pingpong")
+		this.sportTypeBtn.setMessage(Text.translatable("gui.ballsports.scoreboard.sport_" + board.getSportType().pathName)
 				.formatted(badminton ? Formatting.GREEN : Formatting.AQUA));
 		this.modeBtn.active = waiting;
 		String modeKey = noRules ? "gui.ballsports.scoreboard.mode_no_rules"
@@ -495,9 +517,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 			return;
 		}
 
-		Text dynamicTitle = Text.translatable(board != null
-				? (board.isBadmintonMode() ? "block.ballsports.scoreboard.badminton" : "block.ballsports.scoreboard.pingpong")
-				: "block.ballsports.scoreboard");
+		Text dynamicTitle = board != null ? board.getDisplayName() : Text.translatable("block.ballsports.scoreboard");
 		context.drawCenteredTextWithShadow(this.textRenderer, dynamicTitle, this.backgroundWidth / 2, 8, 0xFFFFFF);
 		if (board == null) {
 			return;
@@ -526,12 +546,28 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		}
 
 		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.literal(String.valueOf(board.getScoreA())).formatted(Formatting.BOLD), 78, 72, 0xFFFFFF);
+				Text.literal(String.valueOf(board.isBilliardsMode() ? board.getGamesA() : board.getScoreA())).formatted(Formatting.BOLD), 78, 72, 0xFFFFFF);
 		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.literal(String.valueOf(board.getScoreB())).formatted(Formatting.BOLD), 226, 72, 0xFFFFFF);
+				Text.literal(String.valueOf(board.isBilliardsMode() ? board.getGamesB() : board.getScoreB())).formatted(Formatting.BOLD), 226, 72, 0xFFFFFF);
 		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.literal(board.getGamesA() + " - " + board.getGamesB()).formatted(Formatting.GOLD),
+				(board.isBilliardsMode() ? Text.translatable("gui.ballsports.scoreboard.billiards_race", (board.getBestOf() + 1) / 2)
+						: Text.literal(board.getGamesA() + " - " + board.getGamesB())).formatted(Formatting.GOLD),
 				this.backgroundWidth / 2, 72, 0xFFFFFF);
+
+		if (board.isBilliardsMode() && (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING
+				|| board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING)) {
+			Text line;
+			if (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
+				line = Text.translatable("gui.ballsports.scoreboard.billiards_turn", board.getBilliardsShooter());
+			} else if (board.getBilliardsTablePos() == null) {
+				line = Text.translatable("message.ballsports.scoreboard.billiards_unavailable");
+			} else {
+				line = Text.translatable("gui.ballsports.scoreboard.billiards_table",
+						board.getBilliardsTablePos().toShortString());
+			}
+			context.drawCenteredTextWithShadow(this.textRenderer, line, this.backgroundWidth / 2, 98, 0xFF7DD3FC);
+			return;
+		}
 
 		if (board.getPhase() == ScoreboardBlockEntity.PHASE_INTERMISSION) {
 			Text waitBanner = Text.translatable(
