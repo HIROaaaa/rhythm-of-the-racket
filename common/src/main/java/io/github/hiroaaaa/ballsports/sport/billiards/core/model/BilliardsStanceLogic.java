@@ -15,7 +15,8 @@ public final class BilliardsStanceLogic {
 	public static final double MAX_STANCE_YAW_OFFSET_DEG = 15.0;
 	public static final double MAX_REST_STANCE_YAW_OFFSET_DEG = 20.0;
 	public static final double STANCE_TRANSITION_SECONDS = 0.30;
-	public static final double POWER_SCROLL_STEP = 0.05;
+	private static final int FINE_POWER_STEP = 1;
+	private static final int FAST_POWER_STEP = 10;
 	public static final double MIN_POWER = 0.01;
 	public static final double MAX_POWER = 1.00;
 	public static final double DEFAULT_POWER = 0.50;
@@ -256,15 +257,20 @@ public final class BilliardsStanceLogic {
 	}
 
 	public static double adjustPowerByScroll(double currentPower, double scrollDelta) {
-		double cur = clamp(currentPower, MIN_POWER, MAX_POWER);
-		if (!Double.isFinite(scrollDelta) || scrollDelta == 0.0) {
-			return cur;
+		return adjustPowerByScroll(currentPower, scrollDelta, false);
+	}
+
+	public static double adjustPowerByScroll(double currentPower, double scrollDelta, boolean quick) {
+		int percent = powerPercent(currentPower);
+		if (Double.isFinite(scrollDelta) && scrollDelta != 0.0) {
+			int step = quick ? FAST_POWER_STEP : FINE_POWER_STEP;
+			percent += scrollDelta > 0.0 ? step : -step;
 		}
-		int percent = (int) Math.round(cur * 100.0);
-		boolean up = scrollDelta > 0.0;
-		boolean fine = up ? percent < 15 : percent <= 15;
-		double step = fine ? 0.01 : POWER_SCROLL_STEP;
-		return clamp(percent / 100.0 + (up ? step : -step), MIN_POWER, MAX_POWER);
+		return clamp(percent / 100.0, MIN_POWER, MAX_POWER);
+	}
+
+	public static int powerPercent(double power) {
+		return (int) Math.round(100.0 * clamp(Double.isFinite(power) ? power : DEFAULT_POWER, MIN_POWER, MAX_POWER));
 	}
 
 	public static double adjustTipByScroll(double currentTip, double scrollDelta) {

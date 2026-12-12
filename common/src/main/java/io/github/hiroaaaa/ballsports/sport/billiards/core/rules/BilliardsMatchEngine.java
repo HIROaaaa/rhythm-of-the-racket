@@ -49,6 +49,21 @@ public final class BilliardsMatchEngine {
 	private final SnookerRuleEngine snooker;
 
 	private boolean cueRepositionOpen;
+	private boolean practice;
+	private int practiceStreak;
+
+	public void restorePractice(boolean enabled, int streak) {
+		this.practice = enabled;
+		this.practiceStreak = enabled ? Math.max(0, streak) : 0;
+	}
+
+	public boolean isPractice() {
+		return this.practice;
+	}
+
+	public int practiceStreak() {
+		return this.practiceStreak;
+	}
 
 	public BilliardsMatchEngine(BilliardsGameMode mode,
 								BilliardsMatchFormat format,
@@ -179,6 +194,9 @@ public final class BilliardsMatchEngine {
 	}
 
 	public MatchPhase phase() {
+		if (this.practice) {
+			return MatchPhase.IN_PROGRESS;
+		}
 		if (this.mode == BilliardsGameMode.NINE_BALL) {
 			return this.nineBall.phase();
 		}
@@ -189,6 +207,9 @@ public final class BilliardsMatchEngine {
 	}
 
 	public PlayerSeat winner() {
+		if (this.practice) {
+			return null;
+		}
 		if (this.mode == BilliardsGameMode.NINE_BALL) {
 			return this.nineBall.winner();
 		}
@@ -203,7 +224,7 @@ public final class BilliardsMatchEngine {
 	}
 
 	public boolean isFreeBallInD() {
-		return this.mode == BilliardsGameMode.SNOOKER && canPlaceCueBall();
+		return !this.practice && this.mode == BilliardsGameMode.SNOOKER && canPlaceCueBall();
 	}
 
 	public int teamAScore() {
@@ -277,13 +298,13 @@ public final class BilliardsMatchEngine {
 
 	public boolean canPlaceCueBall() {
 		MatchPhase phase = phase();
-		return phase == MatchPhase.BALL_IN_HAND || phase == MatchPhase.BREAK_READY
+		return this.practice || phase == MatchPhase.BALL_IN_HAND || phase == MatchPhase.BREAK_READY
 				|| (phase == MatchPhase.IN_PROGRESS && this.cueRepositionOpen);
 	}
 
 	public boolean canNudgeCueBall() {
 		BallState cue = findBall(BallId.CUE_BALL);
-		return (this.cueRepositionOpen || phase() == MatchPhase.BREAK_READY) && cue != null && !cue.isPocketed();
+		return (this.practice || this.cueRepositionOpen || phase() == MatchPhase.BREAK_READY) && cue != null && !cue.isPocketed();
 	}
 
 	public boolean isCueRepositionOpen() {
@@ -295,7 +316,7 @@ public final class BilliardsMatchEngine {
 	}
 
 	public boolean isLegalCueBallPlacement(double x, double z) {
-		return canPlaceCueBall() && (this.mode == BilliardsGameMode.SNOOKER
+		return canPlaceCueBall() && (!this.practice && this.mode == BilliardsGameMode.SNOOKER
 				? SnookerRuleEngine.isValidSnookerDPlacement(this.dims, balls(), x, z)
 				: EightBallRuleEngine.isValidCueBallPlacement(this.dims, balls(), x, z,
 						phase() == MatchPhase.BREAK_READY));
@@ -305,7 +326,7 @@ public final class BilliardsMatchEngine {
 		if (!isLegalCueBallPlacement(x, z)) {
 			return false;
 		}
-		if (this.cueRepositionOpen) {
+		if (this.practice || this.cueRepositionOpen) {
 			BallState cue = findBall(BallId.CUE_BALL);
 			if (cue == null) {
 				return false;
@@ -358,6 +379,18 @@ public final class BilliardsMatchEngine {
 
 	public ShotOutcome evaluateShotTrace(BilliardsPhysics.ShotTrace trace, PreShotSnapshot snap) {
 		this.cueRepositionOpen = false;
+		if (this.practice) {
+			List<BallId> potted = new ArrayList<BallId>();
+			for (BallId id : trace.pocketedOrder()) {
+				if (id.isObjectBall()) {
+					potted.add(id);
+				}
+			}
+			this.practiceStreak = potted.isEmpty() ? 0 : this.practiceStreak + potted.size();
+			restorePracticeCue();
+			return new ShotOutcome(false, EightBallRuleEngine.FoulType.NONE, true, false, false,
+					currentTeam(), MatchPhase.IN_PROGRESS, null, potted);
+		}
 		ShotOutcome outcome;
 		PlayerSeat prevTeam = snap != null ? snap.shooterTeamBefore : currentTeam();
 		if (this.mode == BilliardsGameMode.NINE_BALL) {
@@ -372,6 +405,45 @@ public final class BilliardsMatchEngine {
 		}
 		this.turnTracker.onTurnResolved(prevTeam, outcome.nextShooter(), outcome.turnContinues());
 		return outcome;
+	}
+
+	private void restorePracticeCue() {
+		BallState cue = findBall(BallId.CUE_BALL);
+		if (cue == null || !cue.isPocketed()) {
+			return;
+		}
+		double cueX = this.dims.headStringX();
+		if (this.mode == BilliardsGameMode.SNOOKER) {
+			cueX -= this.dims.snookerDRadius() * 0.55;
+		}
+		if (placeCueBall(cueX, 0.0)) {
+			return;
+		}
+		double step = this.dims.ballRadius();
+		for (double x = -this.dims.halfLength() + step; x <= this.dims.halfLength() - step; x += step) {
+			for (double z = -this.dims.halfWidth() + step; z <= this.dims.halfWidth() - step; z += step) {
+				if (placeCueBall(x, z)) {
+					return;
+				}
+			}
+		}
+	}
+
+	public boolean expireTurn() {
+		if (this.practice || phase() == MatchPhase.FINISHED) {
+			return false;
+		}
+		PlayerSeat previous = currentTeam();
+		this.cueRepositionOpen = false;
+		if (this.eightBall != null) {
+			this.eightBall.expireTurn();
+		} else if (this.nineBall != null) {
+			this.nineBall.expireTurn();
+		} else {
+			this.snooker.expireTurn();
+		}
+		this.turnTracker.onTurnResolved(previous, currentTeam(), false);
+		return true;
 	}
 
 	public ShotOutcome playShot(ShotInput input) {

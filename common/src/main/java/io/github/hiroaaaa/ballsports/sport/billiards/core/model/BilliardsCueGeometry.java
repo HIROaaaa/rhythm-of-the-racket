@@ -16,7 +16,8 @@ public final class BilliardsCueGeometry {
 	public static final double REAR_GRIP = 0.75;
 	public static final double READY_GAP = 0.023;
 	public static final double MAX_PULLBACK = 0.38;
-	private static final double CUE_LENGTH = 1.50 / BLOCKS_PER_METER;
+	public static final float CUE_LENGTH_BLOCKS = 1.50F;
+	public static final double CUE_LENGTH = CUE_LENGTH_BLOCKS / (double) BLOCKS_PER_METER;
 	private static final double[] SECTION_ENDS = {0.17, 0.51, CUE_LENGTH + READY_GAP + MAX_PULLBACK};
 	private static final double[] SECTION_RADII = {0.006, 0.011, 0.016};
 

@@ -69,8 +69,12 @@ public final class BilliardsClientNetworking {
 			int globalDifficulty = buf.isReadable() ? buf.readVarInt() : 1;
 			boolean canEditGlobal = buf.isReadable() && buf.readBoolean();
 			boolean seriesLocked = buf.isReadable() && buf.readBoolean();
+			boolean practice = buf.isReadable() && buf.readBoolean();
+			int shotClockSeconds = buf.isReadable() ? buf.readVarInt() : 0;
+			boolean open = !buf.isReadable() || buf.readBoolean();
 			BilliardsSettingsScreen.TableSnapshot snapshot = new BilliardsSettingsScreen.TableSnapshot(
-					tablePos, snookerTable, gameMode, matchFormat, maidDiff, boundUuids, boundNames, nearby, globalDifficulty, canEditGlobal, seriesLocked);
+					tablePos, snookerTable, gameMode, matchFormat, maidDiff, boundUuids, boundNames, nearby, globalDifficulty, canEditGlobal,
+					seriesLocked, practice, shotClockSeconds);
 			MinecraftClient.getInstance().execute(() -> {
 				MinecraftClient client = MinecraftClient.getInstance();
 				if (client.currentScreen instanceof BilliardsSettingsScreen) {
@@ -80,7 +84,9 @@ public final class BilliardsClientNetworking {
 						return;
 					}
 				}
-				client.setScreen(new BilliardsSettingsScreen(client.currentScreen, snapshot));
+				if (open) {
+					client.setScreen(new BilliardsSettingsScreen(client.currentScreen, snapshot));
+				}
 			});
 		});
 	}

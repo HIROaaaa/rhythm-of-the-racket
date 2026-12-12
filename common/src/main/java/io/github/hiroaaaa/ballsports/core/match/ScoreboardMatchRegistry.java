@@ -342,8 +342,11 @@ public final class ScoreboardMatchRegistry {
 		return Collections.unmodifiableSet(CLIENT_BOARDS);
 	}
 
-	public static BilliardsMatchVenue findBilliardsVenue(World world, BlockPos board, BilliardsSeries.Rule rule) {
-		BilliardsMatchVenue best = null;
+	public static BlockPos findBilliardsVenuePos(World world, BlockPos board, BilliardsSeries.Rule rule) {
+		if (world == null) {
+			return null;
+		}
+		BlockPos best = null;
 		double bestDistance = MAX_BIND_DISTANCE_SQ + 1.0e-6;
 		for (BlockPos pos : BlockPos.iterateOutwards(board, 12, 3, 12)) {
 			if (!world.isChunkLoaded(pos)) {
@@ -354,7 +357,7 @@ public final class ScoreboardMatchRegistry {
 				BilliardsMatchVenue venue = (BilliardsMatchVenue) block;
 				double distance = board.getSquaredDistance(pos);
 				if (venue.acceptsSeriesRule(rule) && distance < bestDistance) {
-					best = venue;
+					best = pos.toImmutable();
 					bestDistance = distance;
 				}
 			}

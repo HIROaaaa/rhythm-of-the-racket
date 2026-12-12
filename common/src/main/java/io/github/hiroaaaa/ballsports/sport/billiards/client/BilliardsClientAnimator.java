@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableCoords;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsRestCueItem;
@@ -109,7 +110,6 @@ public final class BilliardsClientAnimator {
 		float curBlend;
 		long lastFrameNanos;
 		boolean pivotsDirty;
-		boolean pivotResetPending;
 	}
 
 	private static final Map<UUID, ActorPose> ACTORS = new ConcurrentHashMap<UUID, ActorPose>();
@@ -323,20 +323,6 @@ public final class BilliardsClientAnimator {
 		return out;
 	}
 
-	public static boolean consumePivotReset(UUID playerUuid) {
-		ActorPose pose = playerUuid == null ? null : ACTORS.get(playerUuid);
-		if (pose != null && pose.pivotResetPending) {
-			pose.pivotResetPending = false;
-			return true;
-		}
-		return false;
-	}
-
-	/**
-	 * Applies hip-anchored leaning bridge & stroke pose directly to PlayerEntityModel skeleton parts.
-	 * Explicitly locks leg hip pivots and derives exact neck/shoulder coordinates so torso, head,
-	 * arms, and legs stay tightly connected at every lean angle without vertical splitting.
-	 */
 	public static boolean tryApplyPlayerModelPose(AbstractClientPlayerEntity player,
 												  PlayerEntityModel<?> model,
 												  float tickDelta) {
@@ -365,11 +351,7 @@ public final class BilliardsClientAnimator {
 		pose.curBlend = (float) BilliardsStanceLogic.smoothStanceCurve(pose.rawProgress);
 		if (pose.curBlend <= 1.0e-4F && !active) {
 			pose.curBlend = 0.0F;
-			if (pose.pivotsDirty) {
-				restoreStandingPivots(model);
-				pose.pivotsDirty = false;
-				pose.pivotResetPending = true;
-			}
+			pose.pivotsDirty = false;
 			return false;
 		}
 
@@ -387,151 +369,78 @@ public final class BilliardsClientAnimator {
 			pose.smoothInit = true;
 		}
 
-		float effYaw = pose.smoothYaw;
-		float effTipX = pose.smoothTipX;
-		float effTipY = pose.smoothTipY;
-		float yawOffRad = (float) BilliardsStanceLogic.shortestArcDiffRad(effYaw, pose.anchorYaw);
-		float yawOffDeg = MathHelper.clamp((float) Math.toDegrees(yawOffRad), -22.0F, 22.0F);
-
-		float blend = pose.curBlend;
-		pose.pivotsDirty = true;
-
-		float strokeProg = stroking ? strokeProgress(pose, now) : 0.0F;
-		float strokeMeters = stroking
-				? (float) BilliardsStanceLogic.computeStrokeOffset(strokeProg, pose.power)
-				: 0.0F;
+		BlockEntity entity = pose.tablePos == null ? null : player.getWorld().getBlockEntity(pose.tablePos);
+		if (!(entity instanceof BilliardsTableBlockEntity)) {
+			pose.pivotsDirty = false;
+			return false;
+		}
+		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) entity;
+		double strokeMeters = stroking
+				? BilliardsStanceLogic.computeStrokeOffset(strokeProgress(pose, now), pose.power)
+				: 0.0;
+		BilliardsCuePose cue = BilliardsCuePose.resolve(table, pose.smoothYaw, pose.elevation, strokeMeters,
+				pose.smoothTipX, pose.smoothTipY, pose.hasLockedOrigin && stroking, pose.originX, pose.originZ);
+		if (cue == null) {
+			pose.pivotsDirty = false;
+			return false;
+		}
 
 		boolean leftMain = player.getMainArm() == Arm.LEFT;
 		float sideSign = leftMain ? -1.0F : 1.0F;
 		boolean rest = pose.usingRestCue || BilliardsCueItem.isUsingRestCue(player);
-		float deg2Rad = (float) (Math.PI / 180.0);
+		float blend = pose.curBlend;
+		float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw);
+		float shotYaw = BilliardsTableCoords.localYawToMcYawDeg(table.getFacing(), cue.yaw);
+		double rearYaw = Math.toRadians(MathHelper.wrapDegrees(shotYaw - bodyYaw));
+		Vec3d feet = player.getLerpedPos(tickDelta);
+		float modelYaw = (float) Math.toRadians(bodyYaw - 180.0F);
+		BilliardsPlayerStance.Result stance = BilliardsPlayerStance.solve(
+				modelPoint(table, cue.tip(), feet, modelYaw),
+				modelPoint(table, cue.butt(), feet, modelYaw),
+				modelPoint(table, cue.hand(false, leftMain), feet, modelYaw),
+				modelPoint(table, cue.hand(true, !leftMain), feet, modelYaw),
+				rearYaw, cue.elevation, leftMain, rest, blend);
 
-		// 1. Prone lean for standard cue vs upright stance for rest cue, with dynamic A/D yaw twist
-		float theta = ((rest ? 24.0F : 54.0F) * deg2Rad - 0.24F * pose.elevation) * blend;
-		float bodyYaw = ((rest ? 12.0F : 16.0F) * sideSign + yawOffDeg * 0.50F) * blend * deg2Rad;
-		float hipDrop = (rest ? 0.35F : 1.40F) * blend;
-
-		// 2. Anchor hips cleanly; solve exact connected torso top (neck) & shoulders
-		float hipY = 12.0F + hipDrop;
-		float hipZ = 0.0F;
-		float cosT = MathHelper.cos(theta);
-		float sinT = MathHelper.sin(theta);
-		float neckY = hipY - 12.0F * cosT;
-		float neckZ = hipZ - 12.0F * sinT;
-
-		model.body.pivotY = neckY;
-		model.body.pivotZ = neckZ;
-		model.body.pitch = theta;
-		model.body.yaw = bodyYaw;
+		pose.pivotsDirty = true;
+		setPivot(model.body, stance.neck);
+		model.body.pitch = (float) stance.pitch;
+		model.body.yaw = (float) stance.yaw;
 		model.body.roll = 0.0F;
-
-		// Head is a sibling of body in PlayerEntityModel (world space): pitch > 0 gazes down along cue
-		model.head.pivotY = neckY;
-		model.head.pivotZ = neckZ;
-		float targetHeadPitch = (rest ? 18.0F : 12.0F) * deg2Rad;
-		model.head.pitch = MathHelper.lerp(blend, model.head.pitch, targetHeadPitch);
-		model.head.yaw = (yawOffDeg * 0.85F) * blend * deg2Rad;
+		setPivot(model.head, stance.neck);
+		model.head.pitch = MathHelper.lerp(blend, model.head.pitch, (float) Math.toRadians(rest ? 18.0 : 12.0));
+		model.head.yaw = (float) stance.yaw;
 		model.head.roll = 0.0F;
-		if (model.hat != null) {
-			model.hat.copyTransform(model.head);
-		}
 
-		// Legs stay planted cleanly under the anchored hip pivot with mild athletic stance
-		model.rightLeg.pivotY = hipY;
-		model.rightLeg.pivotZ = hipZ;
-		model.leftLeg.pivotY = hipY;
-		model.leftLeg.pivotZ = hipZ;
-		model.rightLeg.pitch = (10.0F * sideSign * blend) * deg2Rad;
-		model.leftLeg.pitch = (-12.0F * sideSign * blend) * deg2Rad;
+		model.rightLeg.setPivot((float) stance.hip.x - 1.9F, (float) stance.hip.y, (float) stance.hip.z);
+		model.leftLeg.setPivot((float) stance.hip.x + 1.9F, (float) stance.hip.y, (float) stance.hip.z);
+		model.rightLeg.pitch = (float) Math.toRadians(10.0F * sideSign * blend);
+		model.leftLeg.pitch = (float) Math.toRadians(-12.0F * sideSign * blend);
 
-		// Shoulders sit 2px below neck along the leaned torso axis
-		float shoulderY = neckY + 2.0F * cosT;
-		float cosYaw = MathHelper.cos(bodyYaw);
-		float sinYaw = MathHelper.sin(bodyYaw);
-
-		float shoulderX = 2.0F * sinT * sinYaw;
-		float shoulderZ = neckZ + 2.0F * sinT * cosYaw;
-		float shoulderWidth = 5.0F + 0.5F * blend;
-		model.rightArm.pivotX = shoulderX - shoulderWidth * cosYaw;
-		model.rightArm.pivotY = shoulderY;
-		model.rightArm.pivotZ = shoulderZ + shoulderWidth * sinYaw;
-		model.leftArm.pivotX = shoulderX + shoulderWidth * cosYaw;
-		model.leftArm.pivotY = shoulderY;
-		model.leftArm.pivotZ = shoulderZ - shoulderWidth * sinYaw;
-
-		net.minecraft.client.model.ModelPart cueArm = leftMain ? model.leftArm : model.rightArm;
-		net.minecraft.client.model.ModelPart bridgeArm = leftMain ? model.rightArm : model.leftArm;
-
-		// Rear grip arm angles backward along hip height (+pitch) and thrusts forward synchronized with stroke
-		float strokeNorm = MathHelper.clamp(strokeMeters / 0.32F, -1.2F, 1.0F);
-		float baseCuePitch = rest ? 38.0F : 64.0F;
-		cueArm.yScale = 1.0F;
-		bridgeArm.yScale = 1.0F;
-		cueArm.pitch = (baseCuePitch - 56.0F * strokeNorm + effTipY * 5.0F) * blend * deg2Rad;
-		cueArm.yaw = ((rest ? 12.0F : 15.0F) * sideSign + yawOffDeg * 0.85F - effTipX * 6.0F) * blend * deg2Rad;
-		cueArm.roll = ((rest ? 14.0F : 18.0F) * sideSign * blend) * deg2Rad;
-
-		// Front bridge arm reaches forward & inward across the felt directly under the cue front shaft
-		float bridgePitch = (rest ? -86.0F : -74.0F) - effTipY * 6.0F;
-		bridgeArm.pitch = bridgePitch * blend * deg2Rad;
-		bridgeArm.yaw = ((rest ? 18.0F : 22.0F) * sideSign + yawOffDeg * 0.95F + effTipX * 7.0F) * blend * deg2Rad;
-		bridgeArm.roll = (-8.0F * sideSign * blend) * deg2Rad;
-
-		BlockEntity entity = pose.tablePos == null ? null : player.getWorld().getBlockEntity(pose.tablePos);
-		if (entity instanceof BilliardsTableBlockEntity) {
-			BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) entity;
-			BilliardsCuePose cue = BilliardsCuePose.resolve(table, effYaw, pose.elevation, strokeMeters,
-					effTipX, effTipY, pose.hasLockedOrigin && stroking, pose.originX, pose.originZ);
-			if (cue != null) {
-				pointRearArm(player, cueArm, BilliardsCuePose.toWorld(table, cue.hand(false, leftMain)),
-						tickDelta, blend, bodyYaw, sideSign, strokeNorm, cue.elevation);
-				pointArmAtGrip(player, bridgeArm, BilliardsCuePose.toWorld(table, cue.hand(true, !leftMain)), tickDelta, blend);
-			}
-		}
+		boolean slim = player.getSkinTextures().model().getName().equals("slim");
+		applyArm(leftMain ? model.leftArm : model.rightArm, stance.rear, leftMain, slim);
+		applyArm(leftMain ? model.rightArm : model.leftArm, stance.bridge, !leftMain, slim);
 		return true;
 	}
 
-	private static Vec3d modelGrip(AbstractClientPlayerEntity player, Vec3d grip, float tickDelta) {
-		float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw);
-		return grip.subtract(player.getLerpedPos(tickDelta))
-				.rotateY((float) Math.toRadians(bodyYaw - 180.0F)).multiply(1.0 / 0.9375);
+	private static BilliardsPlayerStance.Point modelPoint(BilliardsTableBlockEntity table, Vec3d point,
+														   Vec3d feet, float yaw) {
+		Vec3d local = BilliardsCuePose.toWorld(table, point).subtract(feet).rotateY(yaw).multiply(1.0 / 0.9375);
+		return new BilliardsPlayerStance.Point(-16.0 * local.x, 16.0 * (1.501 - local.y), 16.0 * local.z);
 	}
 
-	private static void pointRearArm(AbstractClientPlayerEntity player, ModelPart arm, Vec3d grip,
-									 float tickDelta, float blend, float torsoYaw, float side, float stroke, double elevation) {
-		Vec3d inBody = modelGrip(player, grip, tickDelta);
-		double dx = -16.0 * inBody.x - arm.pivotX;
-		double dy = 16.0 * (1.501 - inBody.y) - arm.pivotY;
-		double dz = 16.0 * inBody.z - arm.pivotZ;
-		// In the torso frame the shaft can cross the chest, but a rigid upper arm cannot.
-		double cos = Math.cos(torsoYaw);
-		double sin = Math.sin(torsoYaw);
-		double outward = Math.max(0.6, -side * (dx * cos - dz * sin));
-		double rear = Math.max(3.0 + 3.0 * Math.sin(elevation) - 2.0 * stroke, dz * cos + dx * sin);
-		double horizontal = Math.hypot(outward, rear);
-		float pitch = (float) Math.atan2(horizontal, dy);
-		float yaw = torsoYaw + (float) Math.atan2(-side * outward, rear);
-		arm.pitch = MathHelper.lerp(blend, arm.pitch, pitch);
-		arm.yaw = MathHelper.lerp(blend, arm.yaw, yaw);
-		arm.roll *= 1.0F - blend;
-		float reach = (float) (Math.hypot(horizontal, dy) / 10.0);
-		arm.yScale = MathHelper.lerp(blend, 1.0F, MathHelper.clamp(reach, 0.85F, 1.35F));
+	private static void setPivot(ModelPart part, BilliardsPlayerStance.Point point) {
+		part.setPivot((float) point.x, (float) point.y, (float) point.z);
 	}
 
-	private static void pointArmAtGrip(AbstractClientPlayerEntity player, ModelPart arm, Vec3d grip,
-									  float tickDelta, float blend) {
-		Vec3d inBody = modelGrip(player, grip, tickDelta);
-		double dx = -16.0 * inBody.x - arm.pivotX;
-		double dy = 16.0 * (1.501 - inBody.y) - arm.pivotY;
-		double dz = 16.0 * inBody.z - arm.pivotZ;
-		float pitch = (float) Math.atan2(dz, Math.hypot(dx, dy));
-		float roll = (float) Math.atan2(-dx, dy);
-		arm.pitch = MathHelper.lerp(blend, arm.pitch, pitch);
-		arm.roll = MathHelper.lerpAngleDegrees(blend, (float) Math.toDegrees(arm.roll), (float) Math.toDegrees(roll))
-				* (float) (Math.PI / 180.0);
-		arm.yaw *= 1.0F - blend;
-		float reach = (float) (Math.sqrt(dx * dx + dy * dy + dz * dz) / 10.0);
-		arm.yScale = MathHelper.lerp(blend, 1.0F, MathHelper.clamp(reach, 0.65F, 1.35F));
+	private static void applyArm(ModelPart part, BilliardsPlayerStance.Arm arm, boolean left, boolean slim) {
+		// The vanilla cuboid extends farther to the outside of its pivot. Center it on the solved segment.
+		double offset = (left ? 1.0 : -1.0) * (slim ? 0.5 : 1.0);
+		part.setPivot((float) (arm.shoulder.x - offset * Math.cos(arm.yaw)), (float) arm.shoulder.y,
+				(float) (arm.shoulder.z + offset * Math.sin(arm.yaw)));
+		part.yaw = (float) arm.yaw;
+		part.pitch = (float) arm.pitch;
+		part.roll = 0.0F;
+		part.yScale = (float) arm.scale;
 	}
 
 	public static void restoreStandingPivots(PlayerEntityModel<?> model) {

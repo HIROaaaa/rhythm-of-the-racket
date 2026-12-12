@@ -29,6 +29,7 @@ public final class BilliardsPhysics {
 	private static final double LANDING_SPEED_EPS = 0.16;
 	public static final double BALL_RESTITUTION = 0.98;
 	public static final double CUSHION_RESTITUTION = 0.80;
+	public static final double CUSHION_TANGENTIAL_RETENTION = 0.96;
 	public static final double CUSHION_ENGLISH_FACTOR = 0.28;
 	private static final double CONTROL_OFFSET = 0.45;
 	private static final double RAIL_HEIGHT = (BilliardsCueGeometry.RAIL_TOP_BLOCKS
@@ -469,7 +470,7 @@ public final class BilliardsPhysics {
 		double vt = b.vx() * tx + b.vz() * tz;
 
 		double vnAfter = -CUSHION_RESTITUTION * vn;
-		double vtAfter = vt * 0.96 + CUSHION_ENGLISH_FACTOR * b.spinSide() * r;
+		double vtAfter = vt * CUSHION_TANGENTIAL_RETENTION + CUSHION_ENGLISH_FACTOR * b.spinSide() * r;
 
 		b.setVelocity(vnAfter * nx + vtAfter * tx, vnAfter * nz + vtAfter * tz);
 		b.setSpinSide(b.spinSide() * 0.45);
@@ -598,7 +599,9 @@ public final class BilliardsPhysics {
 				b.setSpinSide(sideSpin - Math.signum(sideSpin) * sideDrop);
 			}
 
-			if (!b.isMoving(STOP_SPEED_EPS, STOP_SPIN_EPS, r)) {
+			// Pure side spin cannot restart a stationary ball on level cloth.
+			if (b.y() == 0.0 && Math.abs(b.vy()) < STOP_SPEED_EPS
+					&& b.speed() < STOP_SPEED_EPS && Math.abs(b.spinTop()) * r < STOP_SPEED_EPS) {
 				b.stop();
 			}
 		}

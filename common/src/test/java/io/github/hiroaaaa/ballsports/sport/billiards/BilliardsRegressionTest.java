@@ -22,6 +22,12 @@ class BilliardsRegressionTest {
 
 	@Test
 	void fineControlReachesOnePercentAndMovesOnlyMillimeters() {
+		assertEquals(0.51, BilliardsStanceLogic.adjustPowerByScroll(0.50, 1), 1e-10);
+		assertEquals(0.49, BilliardsStanceLogic.adjustPowerByScroll(0.50, -1), 1e-10);
+		assertEquals(0.60, BilliardsStanceLogic.adjustPowerByScroll(0.50, 1, true), 1e-10);
+		assertEquals(0.40, BilliardsStanceLogic.adjustPowerByScroll(0.50, -1, true), 1e-10);
+		assertEquals(1, BilliardsStanceLogic.powerPercent(BilliardsStanceLogic.adjustPowerByScroll(0.02, -1, true)));
+		assertEquals(100, BilliardsStanceLogic.powerPercent(BilliardsStanceLogic.adjustPowerByScroll(0.95, 1, true)));
 		double power = 0.15;
 		for (int i = 14; i >= 1; i--) {
 			power = BilliardsStanceLogic.adjustPowerByScroll(power, -1);

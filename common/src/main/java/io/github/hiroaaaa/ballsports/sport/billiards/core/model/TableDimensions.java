@@ -124,7 +124,7 @@ public final class TableDimensions {
 	}
 
 	public double snookerDRadius() {
-		return isSnooker() ? 0.292 : 0.0;
+		return isSnooker() ? 0.292 : 0.292 * this.halfWidth / STANDARD_SNOOKER.halfWidth;
 	}
 
 	public double snookerRedApexX() {
@@ -148,7 +148,7 @@ public final class TableDimensions {
 			case SNOOKER_PINK:
 				return new double[]{this.footSpotX, 0.0};
 			case SNOOKER_BLACK:
-				return new double[]{1.4605, 0.0};
+				return new double[]{1.4605 * this.halfLength / STANDARD_SNOOKER.halfLength, 0.0};
 			default:
 				return new double[]{this.footSpotX, 0.0};
 		}

@@ -18,7 +18,8 @@ public class BilliardsKeyboardMixin {
 												 CallbackInfo ci) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		if (action != GLFW.GLFW_RELEASE && window == client.getWindow().getHandle()
-				&& BilliardsAimController.onPlacementArrow(client, key, action == GLFW.GLFW_PRESS)) {
+				&& (BilliardsAimController.onPowerKey(client, key)
+					|| BilliardsAimController.onPlacementArrow(client, key, action == GLFW.GLFW_PRESS))) {
 			KeyBinding.setKeyPressed(InputUtil.fromKeyCode(key, scancode), false);
 			ci.cancel();
 		}

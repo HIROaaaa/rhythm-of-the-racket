@@ -223,6 +223,40 @@ public final class BilliardsMaidStateLogic {
 		return id;
 	}
 
+	public static int nextTableDifficulty(int id) {
+		return id < 0 ? 0 : id >= DIFFICULTY_LANG_KEYS.length - 1 ? -1 : id + 1;
+	}
+
+	/** Replanning changes the stroke, but only a new shot may extend the turn deadline. */
+	public static final class Turn {
+		private int sequence;
+		private long start;
+		private BilliardsDifficulty difficulty;
+
+		public boolean update(int shotSequence, BilliardsDifficulty effective, long now) {
+			if (difficulty == null || sequence != shotSequence) {
+				start = now;
+				sequence = shotSequence;
+			} else if (difficulty == effective) {
+				return false;
+			}
+			difficulty = effective;
+			return true;
+		}
+
+		public void reset() {
+			difficulty = null;
+		}
+
+		public boolean needsFallback(long now) {
+			return now - start >= MAID_APPROACH_REPLAN_TICKS;
+		}
+
+		public boolean mustShoot(long now) {
+			return now - start >= 100;
+		}
+	}
+
 	public static int nextMaidDifficulty(int id) {
 		return (clampMaidDifficulty(id) + 1) % DIFFICULTY_LANG_KEYS.length;
 	}

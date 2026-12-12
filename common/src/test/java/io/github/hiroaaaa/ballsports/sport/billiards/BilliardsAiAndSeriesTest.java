@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.sport.billiards;
 import io.github.hiroaaaa.ballsports.core.match.BilliardsSeries;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsAiSolver;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsDifficulty;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
@@ -13,6 +14,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchEn
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngine;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -35,7 +37,20 @@ class BilliardsAiAndSeriesTest {
 		assertEquals(BilliardsDifficulty.HARD, BilliardsDifficulty.resolve(-1, 2, 4));
 		assertEquals(BilliardsDifficulty.NORMAL, BilliardsDifficulty.resolve(-1, 1, 4));
 		assertEquals(BilliardsDifficulty.EXTREME, BilliardsDifficulty.resolve(-1, -1, 4));
-		assertEquals(BilliardsDifficulty.EXTREME, BilliardsDifficulty.byId(3));
+		assertEquals(5, BilliardsDifficulty.values().length);
+		int global = 0;
+		int table = -1;
+		for (int id = 0; id < 5; id++) {
+			table = BilliardsMaidStateLogic.nextTableDifficulty(table);
+			assertEquals(id, global);
+			assertEquals(id, table);
+			assertEquals(id, BilliardsDifficulty.resolve(table, 0, 0).id);
+			assertEquals(id, BilliardsDifficulty.resolve(-1, id, 0).id);
+			assertEquals(id, BilliardsDifficulty.resolve(-1, -1, global).id);
+			global = BilliardsMaidStateLogic.nextMaidDifficulty(global);
+		}
+		assertEquals(0, global);
+		assertEquals(-1, BilliardsMaidStateLogic.nextTableDifficulty(table));
 		List<BallState> balls = layout(new double[][]{{0.0, 0.29}, {0.0, -0.24}, {0.49, 0.28}, {0.93, -0.20}});
 		ShotInput line = ShotInput.standard(-Math.PI / 2.0, 0.5, 0.0, 0.0);
 		double previousYaw = Double.POSITIVE_INFINITY;
@@ -50,6 +65,120 @@ class BilliardsAiAndSeriesTest {
 			previousPower = powerError;
 		}
 		assertTrue(previousYaw < Math.toRadians(0.025));
+	}
+
+	@Test
+	void consecutiveTurnsAndLiveReplansCannotExtendWatchdog() {
+		BilliardsMaidStateLogic.Turn turn = new BilliardsMaidStateLogic.Turn();
+		for (int sequence = 0; sequence < 5; sequence++) {
+			long start = sequence * 200L;
+			assertTrue(turn.update(sequence, BilliardsDifficulty.EASY, start));
+			assertFalse(turn.update(sequence, BilliardsDifficulty.EASY, start + 1));
+			assertFalse(turn.needsFallback(start + 1));
+			assertTrue(turn.needsFallback(start + 65));
+			assertTrue(turn.update(sequence, BilliardsDifficulty.EXTREME, start + 90));
+			assertFalse(turn.mustShoot(start + 91));
+			assertTrue(turn.mustShoot(start + 110));
+		}
+	}
+
+	@Test
+	void stationarySideSpinDoesNotDelayTheNextStroke() {
+		BallState cue = new BallState(BallId.CUE_BALL, 0, 0);
+		cue.setVelocity(0.004, 0.001);
+		cue.setSpinSide(60);
+		BilliardsPhysics.step(Collections.singletonList(cue), DIMS, BilliardsPhysics.TABLE_TICK_SECONDS);
+		assertTrue(BilliardsPhysics.isTableAtRest(Collections.singletonList(cue), DIMS));
+		assertEquals(0, cue.speed());
+		assertEquals(0, cue.spinSide());
+	}
+
+	@Test
+	void crowdedBaulkDStillLeavesALegalPlacement() {
+		TableDimensions dims = TableDimensions.snooker();
+		List<BallState> balls = new ArrayList<BallState>();
+		balls.add(new BallState(BallId.CUE_BALL, 0, 0));
+		balls.get(0).markPocketed(0);
+		double[][] blockers = {{-0.080, 0}, {-0.055, -0.095}, {-0.055, 0.080}, {-0.205, -0.110},
+				{-0.205, 0.110}, {-0.080, -0.205}, {-0.080, 0.205}, {-0.145, -0.005},
+				{-0.110, -0.255}, {-0.110, 0.250}, {-0.210, 0}};
+		for (double[] point : blockers) {
+			balls.add(new BallState(BallId.byNumber(balls.size()), dims.headStringX() + point[0], point[1]));
+		}
+		SnookerRuleEngine game = new SnookerRuleEngine(dims, balls, PlayerSeat.PLAYER_ONE,
+				EightBallRuleEngine.MatchPhase.BALL_IN_HAND, SnookerRuleEngine.SnookerTargetPhase.RED, 0, 0, 0);
+		double[] spot = BilliardsAiSolver.chooseFreeBallPlacementForMode(
+				dims, game.balls(), game.legalTargetBalls(), false, true);
+		assertTrue(game.placeCueBall(spot[0], spot[1]));
+		assertEquals(EightBallRuleEngine.MatchPhase.IN_PROGRESS, game.phase());
+	}
+
+	@Test
+	void positionPlayLeavesAnOpenSecondShotAndPreservesChosenSpin() {
+		for (BilliardsDifficulty level : Arrays.asList(BilliardsDifficulty.byId(3), BilliardsDifficulty.byId(4))) {
+			List<BallState> balls = layout(new double[][]{{0, 0.20}, {0, -0.25}, {0.20, 0.25}, {0.70, 0.29}});
+			ShotInput plan = BilliardsAiSolver.planShot(DIMS, balls, Collections.singletonList(balls.get(1)),
+					BilliardsGameMode.NINE_BALL, false, level, false, yaw -> true);
+			assertTrue(Math.hypot(plan.tipX(), plan.tipY()) > 0.1);
+			assertTrue(plan.power() > 0.1 && plan.power() < 0.8);
+			ShotInput actual = BilliardsAiSolver.applyExecutionError(DIMS, balls, plan, level, 0, 0);
+			assertEquals(plan.tipX(), actual.tipX());
+			assertEquals(plan.tipY(), actual.tipY());
+			assertEquals(plan.elevation(), actual.elevation());
+			assertEquals(plan.power(), actual.power());
+			assertTrue(BilliardsPhysics.simulateShot(balls, DIMS, actual).pocketedOrder().contains(BallId.BALL_1));
+			ShotInput next = BilliardsAiSolver.planShot(DIMS, balls, Collections.singletonList(balls.get(2)),
+					BilliardsGameMode.NINE_BALL, false, level, false, yaw -> true);
+			BilliardsPhysics.ShotTrace trace = BilliardsPhysics.simulateShot(balls, DIMS, next);
+			assertEquals(BallId.BALL_2, trace.firstHitBall());
+			assertTrue(trace.pocketedOrder().contains(BallId.BALL_2));
+			assertFalse(balls.get(0).isPocketed());
+		}
+	}
+
+	@Test
+	void coveredPocketLinesProduceALegalSoftRailSafety() {
+		List<BallState> balls = layout(new double[][]{{-0.42, 0.43}, {0.41, 0.43}, {0.48, 0.43}, {1.10, -0.08}});
+		ShotInput shot = BilliardsAiSolver.planShot(DIMS, balls, Collections.singletonList(balls.get(1)),
+				BilliardsGameMode.NINE_BALL, false, BilliardsDifficulty.EXTREME, false, yaw -> true);
+		assertTrue(shot.power() <= 0.34);
+		BilliardsPhysics.ShotTrace trace = BilliardsPhysics.simulateShot(balls, DIMS, shot);
+		assertEquals(BallId.BALL_1, trace.firstHitBall());
+		assertTrue(trace.anyRailAfterFirstContact());
+		assertTrue(trace.pocketedOrder().isEmpty());
+		assertTrue(trace.offTable().isEmpty());
+		assertTrue(DIMS.halfWidth() - Math.abs(balls.get(0).z()) < 0.07);
+	}
+
+	@Test
+	void workerSnapshotIsDetachedAndPlaysEnglishOnBothSides() {
+		for (int sign : new int[]{-1, 1}) {
+			List<BallState> balls = layout(new double[][]{{0.65, sign * 0.28}, {-0.66, sign * -0.32},
+					{-0.43, sign * 0.38}, {-0.22, sign * 0.40}});
+			BilliardsMatchEngine game = new BilliardsMatchEngine(BilliardsGameMode.NINE_BALL,
+					BilliardsMatchFormat.SINGLES, DIMS, balls, PlayerSeat.PLAYER_ONE,
+					EightBallRuleEngine.BallGroup.OPEN, EightBallRuleEngine.BallGroup.OPEN,
+					EightBallRuleEngine.MatchPhase.IN_PROGRESS, null, 0, 0,
+					SnookerRuleEngine.SnookerTargetPhase.RED, 0, 0, 0);
+			BilliardsMatchEngine snapshot = BilliardsAiSolver.trialMatch(game);
+			ShotInput shot = BilliardsAiSolver.planMaidShot(snapshot, BilliardsDifficulty.EXTREME, false, 0, 0);
+			assertTrue(sign * shot.tipX() < -0.1);
+			assertTrue(snapshot.playShot(shot).turnContinues());
+			assertEquals(BallId.BALL_2, snapshot.legalTargetBalls().get(0).id());
+			assertEquals(BallId.BALL_1, game.legalTargetBalls().get(0).id());
+			assertEquals(0.65, game.findBall(BallId.CUE_BALL).x());
+			assertFalse(game.playShot(BilliardsAiSolver.recoveryShot(game, yaw -> true)).isFoul());
+		}
+	}
+
+	@Test
+	void singletonSnookerClearanceUsesTheSuppliedColor() {
+		TableDimensions dims = TableDimensions.snooker();
+		List<BallState> balls = Arrays.asList(new BallState(BallId.CUE_BALL, 0.0, 0.30),
+				new BallState(BallId.SNOOKER_BLUE, 0.0, -0.42), new BallState(BallId.SNOOKER_PINK, 0.53, 0.48));
+		ShotInput shot = BilliardsAiSolver.planShot(dims, balls, Collections.singletonList(balls.get(1)),
+				BilliardsGameMode.SNOOKER, false, BilliardsDifficulty.EXTREME, false, yaw -> true);
+		assertTrue(BilliardsPhysics.simulateShot(balls, dims, shot).pocketedOrder().contains(BallId.SNOOKER_BLUE));
 	}
 
 	@Test

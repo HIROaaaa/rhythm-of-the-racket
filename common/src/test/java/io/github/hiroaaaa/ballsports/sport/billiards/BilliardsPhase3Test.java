@@ -104,10 +104,10 @@ public class BilliardsPhase3Test {
 	void scrollPowerAdjustsInStepsAndClampsBounds() {
 		double up = BilliardsStanceLogic.adjustPowerByScroll(0.50, 1.0);
 		double down = BilliardsStanceLogic.adjustPowerByScroll(0.50, -1.0);
-		assertEquals(0.55, up, 1.0e-9);
-		assertEquals(0.45, down, 1.0e-9);
+		assertEquals(0.51, up, 1.0e-9);
+		assertEquals(0.49, down, 1.0e-9);
 
-		double maxClamped = BilliardsStanceLogic.adjustPowerByScroll(0.98, 1.0);
+		double maxClamped = BilliardsStanceLogic.adjustPowerByScroll(0.99, 1.0);
 		double minClamped = BilliardsStanceLogic.adjustPowerByScroll(0.01, -1.0);
 		assertEquals(BilliardsStanceLogic.MAX_POWER, maxClamped, 1.0e-9);
 		assertEquals(BilliardsStanceLogic.MIN_POWER, minClamped, 1.0e-9);

@@ -50,12 +50,20 @@ final class BilliardsCuePose {
 				(axis.z + axis.rearZ * distance) * RENDER_SCALE);
 	}
 
+	Vec3d tip() {
+		return point(gap);
+	}
+
+	Vec3d butt() {
+		return point(gap + BilliardsCueGeometry.CUE_LENGTH);
+	}
+
 	Vec3d hand(boolean bridge, boolean left) {
 		double distance = bridge ? BilliardsCueGeometry.FRONT_GRIP : BilliardsCueGeometry.REAR_GRIP + gap;
 		Vec3d grip = point(distance);
 		double elevationScale = Math.sin(elevation);
-		return new Vec3d(grip.x, Math.max(FELT_Y + 0.043, grip.y - 0.034 - 0.036 * elevationScale), grip.z)
-				.add(side.multiply(left ? -0.094 : 0.094));
+		double y = bridge ? FELT_Y + 0.043 : Math.max(FELT_Y + 0.043, grip.y - 0.034 - 0.036 * elevationScale);
+		return new Vec3d(grip.x, y, grip.z).add(side.multiply(left ? -0.094 : 0.094));
 	}
 
 	static Vec3d toWorld(BilliardsTableBlockEntity table, Vec3d point) {

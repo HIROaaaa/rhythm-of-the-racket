@@ -18,10 +18,15 @@ public final class BilliardsSeries {
 		public static Rule byId(int id) {
 			return id >= 0 && id < values().length ? values()[id] : null;
 		}
+
+		public Rule next() {
+			Rule[] rules = values();
+			return rules[(ordinal() + 1) % rules.length];
+		}
 	}
 
 	public static boolean acceptsMode(int mode) {
-		return mode == 0 || mode == 1;
+		return ScoreboardMatchMode.normalize(SportType.BILLIARDS, mode) == mode;
 	}
 
 	public static int normalizeBestOf(int bestOf) {
