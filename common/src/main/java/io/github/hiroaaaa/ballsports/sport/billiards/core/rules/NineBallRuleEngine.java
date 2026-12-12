@@ -192,9 +192,11 @@ public final class NineBallRuleEngine {
 		boolean isBreak = (this.phase == MatchPhase.BREAK_READY);
 		this.breakBehindHeadStringOnly = false;
 
-		FoulType foul = detectFoul(trace, expectedTarget, cueScratched, !pocketedObjects.isEmpty(), isBreak);
+		FoulType foul = trace.offTable().isEmpty()
+				? detectFoul(trace, expectedTarget, cueScratched, !pocketedObjects.isEmpty(), isBreak)
+				: FoulType.BALL_OFF_TABLE;
 		if (foul != FoulType.NONE) {
-			if (ninePocketed) {
+			if (ninePocketed || trace.offTable().contains(BallId.BALL_9)) {
 				respotNineBall();
 			}
 			this.currentShooter = this.currentShooter.opposite();

@@ -34,6 +34,7 @@ public final class ModSounds {
 	public static SoundEvent MAHJONG_VOICE_HAITEI;
 
 	public static SoundEvent BILLIARDS_CUE_HIT;
+	public static SoundEvent BILLIARDS_CUE_SOFT;
 	public static SoundEvent BILLIARDS_BALL_CLACK;
 	public static SoundEvent BILLIARDS_CUSHION;
 	public static SoundEvent BILLIARDS_POCKET;
@@ -66,6 +67,7 @@ public final class ModSounds {
 		regVoice("haitei", s -> MAHJONG_VOICE_HAITEI = s);
 
 		regSound("billiards.cue_hit", s -> BILLIARDS_CUE_HIT = s);
+		regSound("billiards.cue_soft", s -> BILLIARDS_CUE_SOFT = s);
 		regSound("billiards.ball_clack", s -> BILLIARDS_BALL_CLACK = s);
 		regSound("billiards.cushion", s -> BILLIARDS_CUSHION = s);
 		regSound("billiards.pocket", s -> BILLIARDS_POCKET = s);

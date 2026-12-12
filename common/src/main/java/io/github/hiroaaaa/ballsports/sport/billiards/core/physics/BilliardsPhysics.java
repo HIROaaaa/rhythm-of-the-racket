@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.billiards.core.physics;
 
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
@@ -29,7 +30,11 @@ public final class BilliardsPhysics {
 	public static final double BALL_RESTITUTION = 0.98;
 	public static final double CUSHION_RESTITUTION = 0.80;
 	public static final double CUSHION_ENGLISH_FACTOR = 0.28;
-	public static final double MIN_SHOT_SPEED = 0.45;
+	private static final double CONTROL_OFFSET = 0.45;
+	private static final double RAIL_HEIGHT = (BilliardsCueGeometry.RAIL_TOP_BLOCKS
+			- BilliardsCueGeometry.FELT_HEIGHT_BLOCKS) / BilliardsCueGeometry.BLOCKS_PER_METER;
+	private static final double FRAME_DEPTH = (BilliardsCueGeometry.CUSHION_DEPTH_BLOCKS
+			+ BilliardsCueGeometry.RAIL_DEPTH_BLOCKS) / BilliardsCueGeometry.BLOCKS_PER_METER;
 	public static final double CONTROL_SHOT_SPEED = 6.80;
 	public static final double MAX_SHOT_SPEED = 10.50;
 	public static final double SLIP_EPS = 0.02;
@@ -43,6 +48,12 @@ public final class BilliardsPhysics {
 		void onRailCollision(BallState ball);
 
 		void onBallPocketed(BallState ball, PocketZone pocket);
+
+		default void onBallImpact(double normalSpeed) {
+		}
+
+		default void onBallOffTable(BallState ball) {
+		}
 	}
 
 	public static final class ShotTrace {
@@ -54,6 +65,11 @@ public final class BilliardsPhysics {
 		private final int totalRailCollisions;
 		private final double simulatedSeconds;
 		private final boolean settled;
+		private final Set<BallId> offTable;
+
+		public Set<BallId> offTable() {
+			return this.offTable;
+		}
 
 		public ShotTrace(BallId firstHitBall,
 						 List<BallId> pocketedOrder,
@@ -63,6 +79,14 @@ public final class BilliardsPhysics {
 						 int totalRailCollisions,
 						 double simulatedSeconds,
 						 boolean settled) {
+			this(firstHitBall, pocketedOrder, anyRailAfterFirstContact, objectBallsHitRail, totalBallCollisions,
+					totalRailCollisions, simulatedSeconds, settled, Collections.<BallId>emptySet());
+		}
+
+		public ShotTrace(BallId firstHitBall, List<BallId> pocketedOrder, boolean anyRailAfterFirstContact,
+						 Set<BallId> objectBallsHitRail, int totalBallCollisions, int totalRailCollisions,
+						 double simulatedSeconds, boolean settled, Set<BallId> offTable) {
+			this.offTable = Collections.unmodifiableSet(new LinkedHashSet<BallId>(offTable));
 			this.firstHitBall = firstHitBall;
 			this.pocketedOrder = Collections.unmodifiableList(new ArrayList<BallId>(pocketedOrder));
 			this.anyRailAfterFirstContact = anyRailAfterFirstContact;
@@ -109,6 +133,12 @@ public final class BilliardsPhysics {
 	private static final class MutableTraceRecorder implements TraceRecorder {
 		BallId firstHitBall;
 		final List<BallId> pocketedOrder = new ArrayList<BallId>();
+		final Set<BallId> offTable = new LinkedHashSet<BallId>();
+
+		@Override
+		public void onBallOffTable(BallState ball) {
+			this.offTable.add(ball.id());
+		}
 		boolean anyRailAfterFirstContact;
 		final Set<BallId> objectBallsHitRail = new LinkedHashSet<BallId>();
 		int totalBallCollisions;
@@ -151,7 +181,7 @@ public final class BilliardsPhysics {
 					this.totalBallCollisions,
 					this.totalRailCollisions,
 					simulatedSeconds,
-					settled);
+					settled, this.offTable);
 		}
 	}
 
@@ -198,9 +228,15 @@ public final class BilliardsPhysics {
 	}
 
 	public static double shotSpeed(double power) {
-		return MIN_SHOT_SPEED
-				+ (CONTROL_SHOT_SPEED - MIN_SHOT_SPEED) * Math.pow(power, 1.15)
+		double control = CONTROL_OFFSET + (CONTROL_SHOT_SPEED - CONTROL_OFFSET) * Math.pow(power, 1.15)
 				+ (MAX_SHOT_SPEED - CONTROL_SHOT_SPEED) * Math.pow(power, 7.0);
+		if (power >= 0.30) {
+			return control;
+		}
+		// Blend short safety strokes into the existing positional and break calibration.
+		double soft = power * (3.25 - 2.0 * power);
+		double t = Math.max(0.0, (power - 0.15) / 0.15);
+		return soft + (control - soft) * t * t * (3.0 - 2.0 * t);
 	}
 
 	public static boolean isTableAtRest(List<BallState> balls, TableDimensions dims) {
@@ -342,6 +378,19 @@ public final class BilliardsPhysics {
 				ball.stop();
 				continue;
 			}
+			// y is the height of the ball bottom. Above the wood there is no cushion normal.
+			double beyond = Math.max(Math.abs(ball.x()) - dims.halfLength(), Math.abs(ball.z()) - dims.halfWidth());
+			if (ball.y() > RAIL_HEIGHT) {
+				if (beyond >= FRAME_DEPTH) {
+					removeOffTable(ball, recorder);
+				}
+				continue;
+			}
+			// A descending ball landing on the frame cannot be projected back through the rail.
+			if (beyond > 0 && ball.y() > 0 && ball.vy() < 0 && !dims.isInsideAnyPocketMouth(ball.x(), ball.z())) {
+				removeOffTable(ball, recorder);
+				continue;
+			}
 			boolean hitRail = false;
 			for (TableDimensions.Cushion cushion : dims.cushions()) {
 				hitRail |= resolveCushion(ball, cushion, r);
@@ -373,6 +422,13 @@ public final class BilliardsPhysics {
 					recorder.onRailCollision(ball);
 				}
 			}
+		}
+	}
+
+	private static void removeOffTable(BallState ball, TraceRecorder recorder) {
+		ball.markPocketed(BallState.OFF_TABLE);
+		if (recorder != null) {
+			recorder.onBallOffTable(ball);
 		}
 	}
 
@@ -494,6 +550,7 @@ public final class BilliardsPhysics {
 						applyVerticalImpulse(a, -jImpulse * ny);
 						applyVerticalImpulse(b, jImpulse * ny);
 						if (recorder != null) {
+							recorder.onBallImpact(-relNormal);
 							recorder.onBallCollision(a, b);
 						}
 					}

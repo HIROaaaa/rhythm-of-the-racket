@@ -595,7 +595,7 @@ public final class BilliardsAimController {
 					|| Math.abs(elevation - lastSyncedElevation) > 0.0002
 					|| Math.abs(localYaw - lastSyncedYaw) > 0.00015
 					|| Math.abs(anchorYaw - lastSyncedAnchorYaw) > 0.008
-					|| Math.abs(power - lastSyncedPower) > 0.04
+					|| Math.abs(power - lastSyncedPower) > 0.005
 					|| Math.abs(tipX - lastSyncedTipX) > 0.025
 					|| Math.abs(tipY - lastSyncedTipY) > 0.025
 					|| usingRestCue != lastSyncedRest;

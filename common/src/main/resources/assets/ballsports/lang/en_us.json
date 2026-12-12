@@ -812,6 +812,8 @@
 	"message.ballsports.billiards.snooker.score": "Snooker +%d pts! %s continues",
 	"message.ballsports.billiards.snooker.foul": "Snooker Foul (%d pts penalty)! %s to shoot",
 	"message.ballsports.billiards.snooker.win": "Snooker Frame Won by %s (%d : %d)",
+	"message.ballsports.billiards.foul.off_table": "Ball off table! %s receives Ball-in-Hand",
+	"message.ballsports.billiards.snooker.off_table": "Ball off table (%d pts penalty)! %s to shoot",
 	"message.ballsports.billiards.foul.scratch": "Foul: Cue ball scratched! %s receives Ball-in-Hand",
 	"message.ballsports.billiards.foul.no_hit": "Foul: Cue ball hit no object balls! %s receives Ball-in-Hand",
 	"message.ballsports.billiards.foul.wrong_first": "Foul: Wrong first contact! %s receives Ball-in-Hand",

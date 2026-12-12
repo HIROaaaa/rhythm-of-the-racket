@@ -1,6 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.billiards;
 
-import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRateTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
@@ -103,6 +103,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
+		MaidSportsMovement.release(maid);
 		clearMaidPose(world, maid);
 		releaseCurrentTable(world, maid);
 		this.phase = Phase.IDLE;
@@ -130,8 +131,20 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			finishRunning(world, maid, time);
 			return;
 		}
-		ensureHomeAnchor(world, maid);
+		if (table.getMatchEngine().phase() == MatchPhase.FINISHED) {
+			finishRunning(world, maid, time);
+			return;
+		}
+		if (this.activeTablePos != null && !this.activeTablePos.equals(table.getPos())) {
+			releaseCurrentTable(world, maid);
+		}
 		this.activeTablePos = table.getPos();
+		boolean canAct = table.canMaidAct(maid.getUuid(), isHumanNearHoldingCue(world, table));
+		if (!canAct && !table.isMaidSeated(maid.getUuid())) {
+			finishRunning(world, maid, time);
+			return;
+		}
+		MaidSportsMovement.playing(maid);
 		guardNoTableJumpOrClimb(world, maid, table);
 
 		if (table.isRackingInProgress()) {
@@ -150,8 +163,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			return;
 		}
 
-		boolean humanNearHoldingCue = isHumanNearHoldingCue(world, table);
-		if (!table.canMaidAct(maid.getUuid(), humanNearHoldingCue)) {
+		if (!canAct) {
 			if (this.postStrokeClearTicks <= 0) {
 				clearMaidPose(world, maid);
 			}
@@ -626,20 +638,6 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			maid.setYaw(mcYaw);
 			maid.setHeadYaw(mcYaw);
 			maid.bodyYaw = mcYaw;
-		}
-	}
-
-	private void ensureHomeAnchor(ServerWorld world, EntityMaid maid) {
-		if (!maid.isHomeModeEnable()) {
-			BlockPos walkableAnchor = maid.getBlockPos();
-			maid.setSchedule(MaidSchedule.ALL);
-			maid.getSchedulePos().setWorkPos(walkableAnchor);
-			maid.getSchedulePos().setIdlePos(walkableAnchor);
-			maid.getSchedulePos().setSleepPos(walkableAnchor);
-			maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
-			maid.getSchedulePos().setConfigured(true);
-			maid.getSchedulePos().setHomeModeEnable(maid, walkableAnchor);
-			maid.setHomeModeEnable(true);
 		}
 	}
 

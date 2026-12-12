@@ -263,11 +263,15 @@ public class BilliardsTableBlock extends BlockWithEntity {
 										 Block centerBlock,
 										 Block partBlock,
 										 Item dropItemTarget) {
-		if (world.isClient || isClearing()) {
+		if (world.isClient || isClearing() || !world.getBlockState(centerPos).isOf(centerBlock)) {
 			return;
 		}
 		CLEARING.set(Boolean.TRUE);
 		try {
+			// The part's replacement callback follows onBreak, even for creative players.
+			if (!world.setBlockState(centerPos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS)) {
+				return;
+			}
 			if (dropItem && dropItemTarget != null) {
 				Block.dropStack(world, centerPos, new ItemStack(dropItemTarget));
 			}
@@ -278,8 +282,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 						continue;
 					}
 					BlockState st = world.getBlockState(p);
-					if ((centerBlock != null && st.isOf(centerBlock))
-							|| (partBlock != null && st.isOf(partBlock))) {
+					if (belongsToTable(p, st, centerPos, partBlock)) {
 						world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
 					}
 				}
@@ -287,6 +290,16 @@ public class BilliardsTableBlock extends BlockWithEntity {
 		} finally {
 			CLEARING.set(Boolean.FALSE);
 		}
+	}
+
+	private static boolean belongsToTable(BlockPos pos, BlockState state, BlockPos center, Block partBlock) {
+		if (partBlock == null || !state.isOf(partBlock)) {
+			return false;
+		}
+		BlockPos owner = partBlock == ModBlocks.SNOOKER_TABLE_PART
+				? SnookerTablePartBlock.centerPosOf(pos, state)
+				: BilliardsTablePartBlock.centerPosOf(pos, state);
+		return center.equals(owner);
 	}
 
 	private void clearSurroundingParts(World world, BlockPos centerPos, BlockState state) {
@@ -303,7 +316,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 						continue;
 					}
 					BlockPos p = centerPos.add(dx, 0, dz);
-					if (partBlock != null && world.getBlockState(p).isOf(partBlock)) {
+					if (belongsToTable(p, world.getBlockState(p), centerPos, partBlock)) {
 						world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
 					}
 				}

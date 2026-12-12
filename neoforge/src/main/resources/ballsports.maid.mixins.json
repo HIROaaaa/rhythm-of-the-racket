@@ -4,7 +4,10 @@
 	"package": "io.github.hiroaaaa.ballsports.compat.maid.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"plugin": "io.github.hiroaaaa.ballsports.compat.maid.MaidMixinPlugin",
-	"mixins": [],
+	"mixins": [
+		"MaidFollowOwnerMixin",
+		"MaidSchedulePosMixin"
+	],
 	"client": [
 		"BedrockMaidModelMixin",
 		"GeckoMaidRendererMixin"
