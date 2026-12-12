@@ -16,7 +16,7 @@ public final class BilliardsStanceLogic {
 	public static final double MAX_REST_STANCE_YAW_OFFSET_DEG = 20.0;
 	public static final double STANCE_TRANSITION_SECONDS = 0.30;
 	public static final double POWER_SCROLL_STEP = 0.05;
-	public static final double MIN_POWER = 0.08;
+	public static final double MIN_POWER = 0.01;
 	public static final double MAX_POWER = 1.00;
 	public static final double DEFAULT_POWER = 0.50;
 	public static final double TIP_SCROLL_STEP = 0.12;
@@ -260,8 +260,11 @@ public final class BilliardsStanceLogic {
 		if (!Double.isFinite(scrollDelta) || scrollDelta == 0.0) {
 			return cur;
 		}
-		double step = scrollDelta > 0.0 ? POWER_SCROLL_STEP : -POWER_SCROLL_STEP;
-		return clamp(cur + step, MIN_POWER, MAX_POWER);
+		int percent = (int) Math.round(cur * 100.0);
+		boolean up = scrollDelta > 0.0;
+		boolean fine = up ? percent < 15 : percent <= 15;
+		double step = fine ? 0.01 : POWER_SCROLL_STEP;
+		return clamp(percent / 100.0 + (up ? step : -step), MIN_POWER, MAX_POWER);
 	}
 
 	public static double adjustTipByScroll(double currentTip, double scrollDelta) {

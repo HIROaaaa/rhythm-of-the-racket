@@ -262,7 +262,7 @@ public final class SnookerRuleEngine {
 		SnookerTargetPhase effPhase = phaseBefore != null ? phaseBefore : this.targetPhase;
 		int effClearance = Math.max(0, Math.min(BallId.SNOOKER_COLOR_ORDER.length - 1, clearanceIdxBefore));
 		List<BallId> pocketed = trace.pocketedOrder();
-		boolean cueScratched = pocketed.contains(BallId.CUE_BALL);
+		boolean cueScratched = pocketed.contains(BallId.CUE_BALL) || trace.offTable().contains(BallId.CUE_BALL);
 
 		List<BallId> pocketedReds = new ArrayList<BallId>();
 		List<BallId> pocketedColors = new ArrayList<BallId>();
@@ -276,7 +276,14 @@ public final class SnookerRuleEngine {
 		}
 
 		BallId firstHit = trace.firstHitBall();
-		FoulType foul = detectFoul(effPhase, effClearance, firstHit, cueScratched, pocketedReds, pocketedColors);
+		for (BallId id : trace.offTable()) {
+			if (id.isSnookerColor()) {
+				pocketedColors.add(id);
+			}
+		}
+		FoulType foul = trace.offTable().isEmpty()
+				? detectFoul(effPhase, effClearance, firstHit, cueScratched, pocketedReds, pocketedColors)
+				: FoulType.BALL_OFF_TABLE;
 		if (foul != FoulType.NONE) {
 			int penalty = computeFoulPenalty(effPhase, effClearance, firstHit, pocketedReds, pocketedColors);
 			addScore(this.currentShooter.opposite(), penalty);

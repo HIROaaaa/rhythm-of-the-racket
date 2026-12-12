@@ -69,7 +69,8 @@ public final class EightBallRuleEngine {
 		WRONG_FIRST_CONTACT,
 		NO_RAIL_OR_POCKET,
 		ILLEGAL_BREAK,
-		EARLY_EIGHT_BALL
+		EARLY_EIGHT_BALL,
+		BALL_OFF_TABLE
 	}
 
 	public static final class ShotOutcome {
@@ -340,6 +341,23 @@ public final class EightBallRuleEngine {
 		List<BallId> pocketed = trace.pocketedOrder();
 		boolean cueScratched = pocketed.contains(BallId.CUE_BALL);
 		boolean eightPocketed = pocketed.contains(BallId.BALL_8);
+		if (!trace.offTable().isEmpty()) {
+			boolean breakShot = this.phase == MatchPhase.BREAK_READY;
+			this.breakBehindHeadStringOnly = false;
+			this.currentShooter = this.currentShooter.opposite();
+			if (eightPocketed || trace.offTable().contains(BallId.BALL_8)) {
+				if (!breakShot) {
+					this.winner = this.currentShooter;
+					this.phase = MatchPhase.FINISHED;
+					return new ShotOutcome(true, FoulType.BALL_OFF_TABLE, false, false, false,
+							this.currentShooter, this.phase, this.winner, pocketed);
+				}
+				respotEightBall();
+			}
+			this.phase = MatchPhase.BALL_IN_HAND;
+			return new ShotOutcome(true, FoulType.BALL_OFF_TABLE, false, true, false,
+					this.currentShooter, this.phase, null, pocketed);
+		}
 
 		List<BallId> pocketedNonEight = new ArrayList<BallId>();
 		for (int i = 0; i < pocketed.size(); i++) {

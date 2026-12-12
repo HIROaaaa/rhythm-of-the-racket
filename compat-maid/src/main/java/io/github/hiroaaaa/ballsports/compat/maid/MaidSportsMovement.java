@@ -1,0 +1,48 @@
+package io.github.hiroaaaa.ballsports.compat.maid;
+
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
+import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
+
+import java.util.Map;
+import java.util.WeakHashMap;
+
+/** Server-only movement ownership. A brain replacement may skip finishRunning. */
+public final class MaidSportsMovement {
+	private static final Map<EntityMaid, Integer> LAST_PLAY_TICK = new WeakHashMap<>();
+
+	private MaidSportsMovement() {}
+
+	public static boolean hasSportsTask(EntityMaid maid) {
+		return maid.getTask() != null && MaidBallSportsTask.UID.equals(maid.getTask().getUid());
+	}
+
+	public static void playing(EntityMaid maid) {
+		LAST_PLAY_TICK.put(maid, maid.age);
+	}
+
+	public static boolean release(EntityMaid maid) {
+		return LAST_PLAY_TICK.remove(maid) != null;
+	}
+
+	public static boolean controlsMovement(EntityMaid maid) {
+		if (maid.getWorld().isClient) {
+			return false;
+		}
+		if (maid.getVehicle() instanceof MahjongSeatEntity) {
+			return true;
+		}
+		Integer tick = LAST_PLAY_TICK.get(maid);
+		if (tick == null) {
+			return false;
+		}
+		// Follow tasks may run before this tick's sports task.
+		if (maid.age - tick > 1 || !hasSportsTask(maid) || maid.isMaidInSittingPose()
+				|| !(MaidBallSportsTask.isAnySportsRacket(maid.getMainHandStack())
+				|| BilliardsCueItem.isCueStack(maid.getOffHandStack()))) {
+			release(maid);
+			return false;
+		}
+		return true;
+	}
+}

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.item;
 
+import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.SportType;
@@ -115,6 +116,7 @@ public class BadmintonHallBuilderItem extends Item {
 	}
 
 	private static void buildBadmintonHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
+		HallPlacement placement = new HallPlacement(world, Block.NOTIFY_LISTENERS);
 		BlockState air = Blocks.AIR.getDefaultState();
 		BlockState foundation = Blocks.DEEPSLATE_BRICKS.getDefaultState();
 		BlockState greenMat = ModBlocks.GREEN_COURT_FLOOR.getDefaultState();
@@ -141,7 +143,7 @@ public class BadmintonHallBuilderItem extends Item {
 			for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
 				boolean isSide = Math.abs(w) == HALF_WIDTH;
 
-				setFast(world, offset(base, forward, right, d, w, -1), foundation);
+				placement.set(offset(base, forward, right, d, w, -1), foundation);
 
 				// |u| <= 16 (d in [8..40]) 且 |w| <= 10 区域保持纯平无障碍缓冲跑动区
 				boolean inApron = d >= 8 && d <= 40 && Math.abs(w) <= 10;
@@ -162,10 +164,10 @@ public class BadmintonHallBuilderItem extends Item {
 				} else {
 					floorState = woodFloor;
 				}
-				setFast(world, offset(base, forward, right, d, w, 0), floorState);
+				placement.set(offset(base, forward, right, d, w, 0), floorState);
 
 				for (int y = 1; y < HEIGHT; y++) {
-					setFast(world, offset(base, forward, right, d, w, y), air);
+					placement.set(offset(base, forward, right, d, w, y), air);
 				}
 
 				if (isFront || isBack || isSide) {
@@ -193,7 +195,7 @@ public class BadmintonHallBuilderItem extends Item {
 						} else {
 							ws = (y >= 19) ? darkWall : grayWall;
 						}
-						setFast(world, offset(base, forward, right, d, w, y), ws);
+						placement.set(offset(base, forward, right, d, w, y), ws);
 					}
 				}
 
@@ -207,16 +209,16 @@ public class BadmintonHallBuilderItem extends Item {
 				} else {
 					roofState = roofPanel;
 				}
-				setFast(world, offset(base, forward, right, d, w, HEIGHT), roofState);
+				placement.set(offset(base, forward, right, d, w, HEIGHT), roofState);
 			}
 		}
 
 		// 2. 钢结构屋架横梁与双侧无眩光悬吊灯带（灯具设在场边 |w|=10/11 两侧，正上方不刺眼）
 		for (int d : new int[]{8, 16, 24, 32, 40}) {
 			for (int w = -HALF_WIDTH + 1; w <= HALF_WIDTH - 1; w++) {
-				setFast(world, offset(base, forward, right, d, w, HEIGHT - 1), trussBeam);
+				placement.set(offset(base, forward, right, d, w, HEIGHT - 1), trussBeam);
 				if (Math.abs(w) % 2 == 0) {
-					setFast(world, offset(base, forward, right, d, w, HEIGHT - 2), trussWeb);
+					placement.set(offset(base, forward, right, d, w, HEIGHT - 2), trussWeb);
 				}
 			}
 		}
@@ -226,9 +228,9 @@ public class BadmintonHallBuilderItem extends Item {
 				int wLamp = sideSign * 10;
 				BlockPos rodTop = offset(base, forward, right, d, wLamp, HEIGHT - 2);
 				BlockPos lampPos = offset(base, forward, right, d, wLamp, HEIGHT - 3);
-				setFast(world, rodTop, trussWeb);
-				setFast(world, lampPos, lightBlock);
-				setFast(world, offset(base, forward, right, d, wLamp - sideSign, HEIGHT - 3),
+				placement.set(rodTop, trussWeb);
+				placement.set(lampPos, lightBlock);
+				placement.set(offset(base, forward, right, d, wLamp - sideSign, HEIGHT - 3),
 						darkLouvre.with(TrapdoorBlock.FACING, sideSign > 0 ? right.getOpposite() : right));
 			}
 		}
@@ -236,12 +238,12 @@ public class BadmintonHallBuilderItem extends Item {
 		// 3. 前门玻璃双开入口雨棚与大厅踏步
 		for (int dOut = -1; dOut <= 0; dOut++) {
 			for (int w = -3; w <= 3; w++) {
-				setFast(world, offset(base, forward, right, dOut, w, 0), Blocks.SMOOTH_QUARTZ.getDefaultState());
-				setFast(world, offset(base, forward, right, dOut, w, 5), steelColumn);
+				placement.set(offset(base, forward, right, dOut, w, 0), Blocks.SMOOTH_QUARTZ.getDefaultState());
+				placement.set(offset(base, forward, right, dOut, w, 5), steelColumn);
 			}
 		}
-		setFast(world, offset(base, forward, right, 1, -2, 1), Blocks.GLASS_PANE.getDefaultState());
-		setFast(world, offset(base, forward, right, 1, 2, 1), Blocks.GLASS_PANE.getDefaultState());
+		placement.set(offset(base, forward, right, 1, -2, 1), Blocks.GLASS_PANE.getDefaultState());
+		placement.set(offset(base, forward, right, 1, 2, 1), Blocks.GLASS_PANE.getDefaultState());
 
 		// 4. 中央 13×25 标准羽毛球场（与 y=0 齐平，四面 >= 4 格纯平缓冲区）
 		boolean alongX = forward.getAxis() == Direction.Axis.X;
@@ -252,9 +254,9 @@ public class BadmintonHallBuilderItem extends Item {
 		BlockState barrierSlab = Blocks.DEEPSLATE_TILE_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM);
 		for (int w = -10; w <= 10; w++) {
 			if (Math.abs(w) > 2) {
-				setFast(world, offset(base, forward, right, 7, w, 1), barrierSlab);
+				placement.set(offset(base, forward, right, 7, w, 1), barrierSlab);
 			}
-			setFast(world, offset(base, forward, right, 41, w, 1), barrierSlab);
+			placement.set(offset(base, forward, right, 41, w, 1), barrierSlab);
 		}
 		for (int d = 8; d <= 40; d++) {
 			for (int sideSign : new int[]{-1, 1}) {
@@ -262,7 +264,7 @@ public class BadmintonHallBuilderItem extends Item {
 				if (Math.abs(d - CENTER_DEPTH) <= 1 || (d >= 14 && d <= 17) || (d >= 31 && d <= 34)) {
 					continue;
 				}
-				setFast(world, offset(base, forward, right, d, sideSign * 11, 1), barrierSlab);
+				placement.set(offset(base, forward, right, d, sideSign * 11, 1), barrierSlab);
 			}
 		}
 
@@ -279,42 +281,42 @@ public class BadmintonHallBuilderItem extends Item {
 					int wStand = sideSign * (13 + tier);
 					int topY = 1 + tier;
 					for (int fy = 1; fy < topY; fy++) {
-						setFast(world, offset(base, forward, right, d, wStand, fy), foundation);
+						placement.set(offset(base, forward, right, d, wStand, fy), foundation);
 					}
 					if (isAisle) {
-						setFast(world, offset(base, forward, right, d, wStand, topY),
+						placement.set(offset(base, forward, right, d, wStand, topY),
 								aisleStep.with(StairsBlock.FACING, faceCourt.getOpposite()));
 					} else {
 						BlockState seatMat = (d % 4 < 2) ? stairSeatBase.with(StairsBlock.FACING, faceCourt)
 								: ((sideSign < 0 ? redSeat : blueSeat));
-						setFast(world, offset(base, forward, right, d, wStand, topY), seatMat);
+						placement.set(offset(base, forward, right, d, wStand, topY), seatMat);
 					}
 				}
 				// 看台护栏（第 4 层后沿与前后两端的台阶端墙）
 				if (d == 10 || d == 38) {
-					setFast(world, offset(base, forward, right, d, sideSign * 13, 2), Blocks.IRON_BARS.getDefaultState());
-					setFast(world, offset(base, forward, right, d, sideSign * 14, 3), Blocks.IRON_BARS.getDefaultState());
-					setFast(world, offset(base, forward, right, d, sideSign * 15, 4), Blocks.IRON_BARS.getDefaultState());
-					setFast(world, offset(base, forward, right, d, sideSign * 16, 5), Blocks.IRON_BARS.getDefaultState());
+					placement.set(offset(base, forward, right, d, sideSign * 13, 2), Blocks.IRON_BARS.getDefaultState());
+					placement.set(offset(base, forward, right, d, sideSign * 14, 3), Blocks.IRON_BARS.getDefaultState());
+					placement.set(offset(base, forward, right, d, sideSign * 15, 4), Blocks.IRON_BARS.getDefaultState());
+					placement.set(offset(base, forward, right, d, sideSign * 16, 5), Blocks.IRON_BARS.getDefaultState());
 				}
 			}
 		}
 
 		// 7. 裁判高椅（左侧中线 w=-11, d=24）、发球裁判席（右侧中线 w=+11, d=24）及 21 分制记分牌（w=+11, d=21）
-		setFast(world, offset(base, forward, right, CENTER_DEPTH, -11, 1), Blocks.DARK_OAK_FENCE.getDefaultState());
-		setFast(world, offset(base, forward, right, CENTER_DEPTH, -11, 2), Blocks.SMOOTH_QUARTZ.getDefaultState());
-		setFast(world, offset(base, forward, right, CENTER_DEPTH, -11, 3),
+		placement.set(offset(base, forward, right, CENTER_DEPTH, -11, 1), Blocks.DARK_OAK_FENCE.getDefaultState());
+		placement.set(offset(base, forward, right, CENTER_DEPTH, -11, 2), Blocks.SMOOTH_QUARTZ.getDefaultState());
+		placement.set(offset(base, forward, right, CENTER_DEPTH, -11, 3),
 				Blocks.SPRUCE_STAIRS.getDefaultState().with(StairsBlock.FACING, right));
-		setFast(world, offset(base, forward, right, CENTER_DEPTH, -12, 1),
+		placement.set(offset(base, forward, right, CENTER_DEPTH, -12, 1),
 				Blocks.LADDER.getDefaultState().with(LadderBlock.FACING, right.getOpposite()));
-		setFast(world, offset(base, forward, right, CENTER_DEPTH, -12, 2),
+		placement.set(offset(base, forward, right, CENTER_DEPTH, -12, 2),
 				Blocks.LADDER.getDefaultState().with(LadderBlock.FACING, right.getOpposite()));
 
-		setFast(world, offset(base, forward, right, CENTER_DEPTH, 11, 1),
+		placement.set(offset(base, forward, right, CENTER_DEPTH, 11, 1),
 				Blocks.SPRUCE_STAIRS.getDefaultState().with(StairsBlock.FACING, right.getOpposite()));
 
 		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH - 3, 11, 1);
-		setFast(world, boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
+		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
 		BlockPos boardPos = boardStand.up();
 		world.setBlockState(boardPos, ModBlocks.SCOREBOARD.getDefaultState()
 				.with(ScoreboardBlock.FACING, right.getOpposite()), Block.NOTIFY_ALL);
@@ -328,20 +330,20 @@ public class BadmintonHallBuilderItem extends Item {
 			for (int sideSign : new int[]{-1, 1}) {
 				Direction faceCourt = sideSign < 0 ? right : right.getOpposite();
 				for (int bd = 0; bd <= 2; bd++) {
-					setFast(world, offset(base, forward, right, benchStart + bd, sideSign * 12, 1),
+					placement.set(offset(base, forward, right, benchStart + bd, sideSign * 12, 1),
 							Blocks.SPRUCE_STAIRS.getDefaultState().with(StairsBlock.FACING, faceCourt));
 				}
 				// 教练席
-				setFast(world, offset(base, forward, right, benchStart + 3, sideSign * 12, 1),
+				placement.set(offset(base, forward, right, benchStart + 3, sideSign * 12, 1),
 						Blocks.DARK_OAK_STAIRS.getDefaultState().with(StairsBlock.FACING, faceCourt));
 			}
 		}
 		// 绿化盆栽（门厅内角与后场外角）
 		for (int dPlant : new int[]{3, 44}) {
 			for (int wPlant : new int[]{-11, 11}) {
-				setFast(world, offset(base, forward, right, dPlant, wPlant, 1), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
-				setFast(world, offset(base, forward, right, dPlant, wPlant, 2), Blocks.AZALEA_LEAVES.getDefaultState());
-				setFast(world, offset(base, forward, right, dPlant, wPlant, 3), Blocks.FLOWERING_AZALEA_LEAVES.getDefaultState());
+				placement.set(offset(base, forward, right, dPlant, wPlant, 1), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
+				placement.set(offset(base, forward, right, dPlant, wPlant, 2), Blocks.AZALEA_LEAVES.getDefaultState());
+				placement.set(offset(base, forward, right, dPlant, wPlant, 3), Blocks.FLOWERING_AZALEA_LEAVES.getDefaultState());
 			}
 		}
 
@@ -375,13 +377,10 @@ public class BadmintonHallBuilderItem extends Item {
 				chest.setStack(3, new ItemStack(ModItems.MAID_BADMINTON_RACKET, 2));
 			}
 		}
+		placement.finish();
 	}
 
 	private static BlockPos offset(BlockPos base, Direction forward, Direction right, int d, int w, int y) {
 		return base.offset(forward, d).offset(right, w).up(y);
-	}
-
-	private static void setFast(ServerWorld world, BlockPos pos, BlockState state) {
-		world.setBlockState(pos, state, Block.NOTIFY_LISTENERS);
 	}
 }

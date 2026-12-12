@@ -180,22 +180,8 @@ public class MahjongTableBlock extends BlockWithEntity {
     }
 
     @Override
-    public void onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
-        if (!world.isClient) {
-            BlockEntity be = world.getBlockEntity(pos);
-            if (be instanceof MahjongTableBlockEntity) {
-                MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
-                table.dropWageringPotOnBreak();
-                table.dismountAllSeats(true);
-            }
-            clearSurroundingParts(world, pos);
-        }
-        super.onBreak(world, pos, state, player);
-    }
-
-    @Override
     public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        if (!state.isOf(newState.getBlock())) {
+        if (!world.isClient && !state.isOf(newState.getBlock())) {
             BlockEntity be = world.getBlockEntity(pos);
             if (be instanceof MahjongTableBlockEntity) {
                 MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
@@ -212,16 +198,14 @@ public class MahjongTableBlock extends BlockWithEntity {
     }
 
     static void clearEntireTableFromPart(World world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
-        if (world.isClient || isClearing()) {
+        if (world.isClient || isClearing() || !world.getBlockState(centerPos).isOf(ModBlocks.MAHJONG_TABLE)) {
             return;
         }
         CLEARING.set(Boolean.TRUE);
         try {
-            BlockEntity be = world.getBlockEntity(centerPos);
-            if (be instanceof MahjongTableBlockEntity) {
-                MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
-                table.dropWageringPotOnBreak();
-                table.dismountAllSeats(true);
+            // The part's replacement callback follows onBreak, even for creative players.
+            if (!world.setBlockState(centerPos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS)) {
+                return;
             }
             if (dropItem && ModBlocks.MAHJONG_TABLE_ITEM != null) {
                 Block.dropStack(world, centerPos, new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM));
@@ -233,7 +217,7 @@ public class MahjongTableBlock extends BlockWithEntity {
                         continue;
                     }
                     BlockState st = world.getBlockState(p);
-                    if (st.isOf(ModBlocks.MAHJONG_TABLE) || st.isOf(ModBlocks.MAHJONG_TABLE_PART)) {
+                    if (st.isOf(ModBlocks.MAHJONG_TABLE_PART) && MahjongTablePartBlock.centerPosOf(p, st).equals(centerPos)) {
                         world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
                     }
                 }

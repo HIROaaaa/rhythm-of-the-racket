@@ -812,6 +812,8 @@
 	"message.ballsports.billiards.snooker.score": "斯诺克 +%d 分！%s 继续击球",
 	"message.ballsports.billiards.snooker.foul": "斯诺克犯规罚 %d 分！换由 %s 击球",
 	"message.ballsports.billiards.snooker.win": "斯诺克单局获胜：%s（最终比分 %d : %d）",
+	"message.ballsports.billiards.foul.off_table": "飞台犯规！%s 获得自由球",
+	"message.ballsports.billiards.snooker.off_table": "飞台犯规，罚 %d 分！换由 %s 击球",
 	"message.ballsports.billiards.foul.scratch": "犯规：母球洗袋！换由 %s 获得全场自由球",
 	"message.ballsports.billiards.foul.no_hit": "犯规：母球未击中任何目标球！%s 获得自由球",
 	"message.ballsports.billiards.foul.wrong_first": "犯规：首碰非合法目标球！%s 获得自由球",

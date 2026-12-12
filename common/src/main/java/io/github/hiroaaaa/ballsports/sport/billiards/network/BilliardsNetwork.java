@@ -179,7 +179,10 @@ public final class BilliardsNetwork {
 		}
 		double originX = cue.x();
 		double originZ = cue.z();
-		ShotInput requested = new ShotInput(yaw, power, tipX, tipY, effRest, elevation);
+		if (!Double.isFinite(power) || power < BilliardsStanceLogic.MIN_POWER - 1.0e-7) {
+			return;
+		}
+		ShotInput requested = new ShotInput(yaw, Math.max(BilliardsStanceLogic.MIN_POWER, power), tipX, tipY, effRest, elevation);
 		double pitch = BilliardsCueGeometry.safeElevation(table.getDimensions(), table.getBalls(), cue,
 				requested.yaw(), requested.elevation(), requested.tipX(), requested.tipY());
 		if (!BilliardsCueGeometry.isClear(table.getDimensions(), table.getBalls(), cue,

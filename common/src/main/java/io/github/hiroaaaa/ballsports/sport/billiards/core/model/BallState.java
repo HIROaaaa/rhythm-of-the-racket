@@ -5,6 +5,9 @@ package io.github.hiroaaaa.ballsports.sport.billiards.core.model;
  */
 public final class BallState {
 
+	/** Removed from play without entering a numbered pocket. */
+	public static final int OFF_TABLE = -2;
+
 	private final BallId id;
 	private double x;
 	private double z;

@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
 
+import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
@@ -118,12 +119,13 @@ public class PingPongHallBuilderItem extends Item {
 	}
 
 	private static void buildHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
+		HallPlacement placement = new HallPlacement(world, Block.NOTIFY_ALL);
 		BlockPos tableCenterBlock = offset(base, forward, right, CENTER_DEPTH, 0, 1);
 
 		// 1. 地基、宽阔分层场地地胶、围墙玻璃幕墙与挑高穹顶
 		for (int d = 1; d <= DEPTH; d++) {
 			for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
-				set(world, offset(base, forward, right, d, w, -1), Blocks.STONE_BRICKS.getDefaultState());
+				placement.set(offset(base, forward, right, d, w, -1), Blocks.STONE_BRICKS.getDefaultState());
 
 				// 主赛区（21×25：w∈[-10,10], d∈[7,31]）让台前/台后各有 10 格、左右各 9 格充裕跑动区
 				boolean inArena = d >= 7 && d <= 31 && Math.abs(w) <= 10;
@@ -143,10 +145,10 @@ public class PingPongHallBuilderItem extends Item {
 				} else {
 					floorState = Blocks.OAK_PLANKS.getDefaultState();
 				}
-				set(world, offset(base, forward, right, d, w, 0), floorState);
+				placement.set(offset(base, forward, right, d, w, 0), floorState);
 
 				for (int y = 1; y <= HEIGHT - 1; y++) {
-					set(world, offset(base, forward, right, d, w, y), Blocks.AIR.getDefaultState());
+					placement.set(offset(base, forward, right, d, w, y), Blocks.AIR.getDefaultState());
 				}
 
 				boolean isFront = d == 1;
@@ -175,7 +177,7 @@ public class PingPongHallBuilderItem extends Item {
 						} else {
 							wall = Blocks.SMOOTH_QUARTZ.getDefaultState();
 						}
-						set(world, offset(base, forward, right, d, w, y), wall);
+						placement.set(offset(base, forward, right, d, w, y), wall);
 					}
 				}
 
@@ -184,22 +186,22 @@ public class PingPongHallBuilderItem extends Item {
 				boolean innerSkylight = Math.abs(w) <= 4 && d >= 8 && d <= 30;
 				if (!outerVault) {
 					boolean rimSpotlight = (Math.abs(w) == 9 && (d == 7 || d == 13 || d == 19 || d == 25 || d == 31));
-					set(world, offset(base, forward, right, d, w, 9),
+					placement.set(offset(base, forward, right, d, w, 9),
 							rimSpotlight ? Blocks.SEA_LANTERN.getDefaultState() : Blocks.WHITE_CONCRETE.getDefaultState());
 				} else if (!innerSkylight) {
-					set(world, offset(base, forward, right, d, w, 10), Blocks.WHITE_CONCRETE.getDefaultState());
+					placement.set(offset(base, forward, right, d, w, 10), Blocks.WHITE_CONCRETE.getDefaultState());
 					if (Math.abs(w) == 7 || d == 6 || d == 32) {
-						set(world, offset(base, forward, right, d, w, 10), Blocks.SMOOTH_QUARTZ.getDefaultState());
+						placement.set(offset(base, forward, right, d, w, 10), Blocks.SMOOTH_QUARTZ.getDefaultState());
 					}
 					if (Math.abs(w) == 5 && (d == 9 || d == 19 || d == 29)) {
-						set(world, offset(base, forward, right, d, w, 10), Blocks.SEA_LANTERN.getDefaultState());
+						placement.set(offset(base, forward, right, d, w, 10), Blocks.SEA_LANTERN.getDefaultState());
 					}
 				} else {
 					if (Math.abs(w) == 4 || d == 8 || d == 30) {
-						set(world, offset(base, forward, right, d, w, 11), Blocks.SMOOTH_QUARTZ.getDefaultState());
+						placement.set(offset(base, forward, right, d, w, 11), Blocks.SMOOTH_QUARTZ.getDefaultState());
 					}
 					boolean lampNode = (Math.abs(w) == 0 || Math.abs(w) == 3) && (d == 11 || d == 19 || d == 27);
-					set(world, offset(base, forward, right, d, w, 12),
+					placement.set(offset(base, forward, right, d, w, 12),
 							lampNode ? Blocks.SEA_LANTERN.getDefaultState() : Blocks.WHITE_CONCRETE.getDefaultState());
 				}
 			}
@@ -208,47 +210,47 @@ public class PingPongHallBuilderItem extends Item {
 		// 2. 赛场高空对称赛事聚光吊灯（留足挑高，完全不挡拉高吊球）
 		for (int wLamp : new int[]{-3, 3}) {
 			for (int dLamp : new int[]{11, 19, 27}) {
-				set(world, offset(base, forward, right, dLamp, wLamp, 11),
+				placement.set(offset(base, forward, right, dLamp, wLamp, 11),
 						Blocks.END_ROD.getDefaultState().with(EndRodBlock.FACING, Direction.DOWN));
-				set(world, offset(base, forward, right, dLamp, wLamp, 10), Blocks.SEA_LANTERN.getDefaultState());
+				placement.set(offset(base, forward, right, dLamp, wLamp, 10), Blocks.SEA_LANTERN.getDefaultState());
 			}
 		}
 
 		// 3. 正门大堂迎宾红毯大道与入口台阶灯柱
 		for (int dCarpet = 1; dCarpet <= 6; dCarpet++) {
 			for (int wCarpet = -2; wCarpet <= 2; wCarpet++) {
-				set(world, offset(base, forward, right, dCarpet, wCarpet, 1), Blocks.RED_CARPET.getDefaultState());
+				placement.set(offset(base, forward, right, dCarpet, wCarpet, 1), Blocks.RED_CARPET.getDefaultState());
 			}
 		}
 		for (int wStep = -2; wStep <= 2; wStep++) {
-			set(world, offset(base, forward, right, 0, wStep, 0),
+			placement.set(offset(base, forward, right, 0, wStep, 0),
 					Blocks.STONE_BRICK_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.TOP));
 		}
-		set(world, offset(base, forward, right, 0, -3, 4), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
-		set(world, offset(base, forward, right, 0, 3, 4), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
+		placement.set(offset(base, forward, right, 0, -3, 4), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
+		placement.set(offset(base, forward, right, 0, 3, 4), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
 
 		// 4. 入口左侧：运动补水休息吧台区（吧台 + 水桶 + 酿造饮料机 + 花盆 + 高脚凳）
 		BlockState barCounter = Blocks.DARK_OAK_STAIRS.getDefaultState().with(StairsBlock.FACING, forward);
 		for (int wBar = -12; wBar <= -7; wBar++) {
-			set(world, offset(base, forward, right, 2, wBar, 1), barCounter);
+			placement.set(offset(base, forward, right, 2, wBar, 1), barCounter);
 		}
-		set(world, offset(base, forward, right, 2, -12, 2),
+		placement.set(offset(base, forward, right, 2, -12, 2),
 				Blocks.WATER_CAULDRON.getDefaultState().with(LeveledCauldronBlock.LEVEL, 3));
-		set(world, offset(base, forward, right, 2, -10, 2), Blocks.BREWING_STAND.getDefaultState());
-		set(world, offset(base, forward, right, 2, -8, 2), Blocks.POTTED_OXEYE_DAISY.getDefaultState());
+		placement.set(offset(base, forward, right, 2, -10, 2), Blocks.BREWING_STAND.getDefaultState());
+		placement.set(offset(base, forward, right, 2, -8, 2), Blocks.POTTED_OXEYE_DAISY.getDefaultState());
 		for (int wStool : new int[]{-11, -9, -7}) {
-			set(world, offset(base, forward, right, 4, wStool, 1), Blocks.OAK_FENCE.getDefaultState());
-			set(world, offset(base, forward, right, 4, wStool, 2), Blocks.DARK_OAK_PRESSURE_PLATE.getDefaultState());
+			placement.set(offset(base, forward, right, 4, wStool, 1), Blocks.OAK_FENCE.getDefaultState());
+			placement.set(offset(base, forward, right, 4, wStool, 2), Blocks.DARK_OAK_PRESSURE_PLATE.getDefaultState());
 		}
 
 		// 5. 入口右侧：教练战术讲台 + 多色球拍/女仆球拍双列装备箱
-		set(world, offset(base, forward, right, 4, 8, 1),
+		placement.set(offset(base, forward, right, 4, 8, 1),
 				Blocks.LECTERN.getDefaultState().with(LecternBlock.FACING, forward.getOpposite()));
-		set(world, offset(base, forward, right, 4, 11, 1),
+		placement.set(offset(base, forward, right, 4, 11, 1),
 				Blocks.LECTERN.getDefaultState().with(LecternBlock.FACING, forward.getOpposite()));
 		for (int[] chestSpec : new int[][]{{2, -5, 0}, {2, 5, 1}, {2, 8, 1}, {2, 11, 1}}) {
 			BlockPos cp = offset(base, forward, right, chestSpec[0], chestSpec[1], 1);
-			set(world, cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward));
+			placement.set(cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward));
 			fillEquipmentChest(world, cp, chestSpec[2] != 0);
 		}
 
@@ -256,52 +258,52 @@ public class PingPongHallBuilderItem extends Item {
 		BlockState leftSeat = Blocks.OAK_STAIRS.getDefaultState().with(StairsBlock.FACING, right.getOpposite());
 		BlockState rightSeat = Blocks.OAK_STAIRS.getDefaultState().with(StairsBlock.FACING, right);
 		for (int dSeat = 8; dSeat <= 30; dSeat++) {
-			set(world, offset(base, forward, right, dSeat, -12, 1), leftSeat);
-			set(world, offset(base, forward, right, dSeat, -13, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
-			set(world, offset(base, forward, right, dSeat, -13, 2), leftSeat);
-			set(world, offset(base, forward, right, dSeat, -14, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
-			set(world, offset(base, forward, right, dSeat, -14, 2), Blocks.DARK_OAK_PLANKS.getDefaultState());
-			set(world, offset(base, forward, right, dSeat, -14, 3), leftSeat);
+			placement.set(offset(base, forward, right, dSeat, -12, 1), leftSeat);
+			placement.set(offset(base, forward, right, dSeat, -13, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, -13, 2), leftSeat);
+			placement.set(offset(base, forward, right, dSeat, -14, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, -14, 2), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, -14, 3), leftSeat);
 
-			set(world, offset(base, forward, right, dSeat, 12, 1), rightSeat);
-			set(world, offset(base, forward, right, dSeat, 13, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
-			set(world, offset(base, forward, right, dSeat, 13, 2), rightSeat);
-			set(world, offset(base, forward, right, dSeat, 14, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
-			set(world, offset(base, forward, right, dSeat, 14, 2), Blocks.DARK_OAK_PLANKS.getDefaultState());
-			set(world, offset(base, forward, right, dSeat, 14, 3), rightSeat);
+			placement.set(offset(base, forward, right, dSeat, 12, 1), rightSeat);
+			placement.set(offset(base, forward, right, dSeat, 13, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, 13, 2), rightSeat);
+			placement.set(offset(base, forward, right, dSeat, 14, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, 14, 2), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, 14, 3), rightSeat);
 		}
 		for (int dPost : new int[]{8, 13, 19, 25, 30}) {
-			set(world, offset(base, forward, right, dPost, -11, 1), Blocks.OAK_FENCE.getDefaultState());
-			set(world, offset(base, forward, right, dPost, 11, 1), Blocks.OAK_FENCE.getDefaultState());
+			placement.set(offset(base, forward, right, dPost, -11, 1), Blocks.OAK_FENCE.getDefaultState());
+			placement.set(offset(base, forward, right, dPost, 11, 1), Blocks.OAK_FENCE.getDefaultState());
 		}
 
 		// 7. 远端冠军领奖台 & 荣誉墙（位于 d=34..36，离球台端线足足 13 格外，丝毫不挡远台跑位）
 		for (int wStage = -5; wStage <= 5; wStage++) {
-			set(world, offset(base, forward, right, 35, wStage, 1),
+			placement.set(offset(base, forward, right, 35, wStage, 1),
 					Blocks.SMOOTH_QUARTZ_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM));
 		}
 		// 冠亚季军领奖台（中金 2 格高，左银、右铜）
-		set(world, offset(base, forward, right, 35, 0, 1), Blocks.CHISELED_QUARTZ_BLOCK.getDefaultState());
-		set(world, offset(base, forward, right, 35, 0, 2), Blocks.GOLD_BLOCK.getDefaultState());
-		set(world, offset(base, forward, right, 35, 0, 3), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
-		set(world, offset(base, forward, right, 35, -2, 1), Blocks.IRON_BLOCK.getDefaultState());
-		set(world, offset(base, forward, right, 35, 2, 1), Blocks.COPPER_BLOCK.getDefaultState());
-		set(world, offset(base, forward, right, 35, -4, 2), Blocks.POTTED_AZALEA_BUSH.getDefaultState());
-		set(world, offset(base, forward, right, 35, 4, 2), Blocks.POTTED_FLOWERING_AZALEA_BUSH.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 0, 1), Blocks.CHISELED_QUARTZ_BLOCK.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 0, 2), Blocks.GOLD_BLOCK.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 0, 3), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
+		placement.set(offset(base, forward, right, 35, -2, 1), Blocks.IRON_BLOCK.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 2, 1), Blocks.COPPER_BLOCK.getDefaultState());
+		placement.set(offset(base, forward, right, 35, -4, 2), Blocks.POTTED_AZALEA_BUSH.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 4, 2), Blocks.POTTED_FLOWERING_AZALEA_BUSH.getDefaultState());
 		// 荣誉墙红/蓝/青锦旗
-		set(world, offset(base, forward, right, DEPTH - 1, -3, 4),
+		placement.set(offset(base, forward, right, DEPTH - 1, -3, 4),
 				Blocks.RED_WALL_BANNER.getDefaultState().with(WallBannerBlock.FACING, forward.getOpposite()));
-		set(world, offset(base, forward, right, DEPTH - 1, 0, 5),
+		placement.set(offset(base, forward, right, DEPTH - 1, 0, 5),
 				Blocks.CYAN_WALL_BANNER.getDefaultState().with(WallBannerBlock.FACING, forward.getOpposite()));
-		set(world, offset(base, forward, right, DEPTH - 1, 3, 4),
+		placement.set(offset(base, forward, right, DEPTH - 1, 3, 4),
 				Blocks.BLUE_WALL_BANNER.getDefaultState().with(WallBannerBlock.FACING, forward.getOpposite()));
 
 		// 8. 四角室内景观树与绿植花坛
 		BlockState persistentLeaves = Blocks.FLOWERING_AZALEA_LEAVES.getDefaultState().with(LeavesBlock.PERSISTENT, true);
 		for (int[] corner : new int[][]{{2, -14}, {2, 14}, {35, -14}, {35, 14}}) {
-			set(world, offset(base, forward, right, corner[0], corner[1], 1), Blocks.COMPOSTER.getDefaultState());
-			set(world, offset(base, forward, right, corner[0], corner[1], 2), Blocks.OAK_FENCE.getDefaultState());
-			set(world, offset(base, forward, right, corner[0], corner[1], 3), persistentLeaves);
+			placement.set(offset(base, forward, right, corner[0], corner[1], 1), Blocks.COMPOSTER.getDefaultState());
+			placement.set(offset(base, forward, right, corner[0], corner[1], 2), Blocks.OAK_FENCE.getDefaultState());
+			placement.set(offset(base, forward, right, corner[0], corner[1], 3), persistentLeaves);
 		}
 
 		// 9. 中央标准 3×5 乒乓球台（处于宽阔赛场正中心）
@@ -310,7 +312,7 @@ public class PingPongHallBuilderItem extends Item {
 		for (int u = 0; u < PingPongTableBlock.LENGTH; u++) {
 			for (int v = 0; v < PingPongTableBlock.WIDTH; v++) {
 				BlockPos tp = PingPongTableBlock.posFor(tableOrigin, alongX, u, v);
-				set(world, tp, ModBlocks.PINGPONG_TABLE.getDefaultState()
+				placement.set(tp, ModBlocks.PINGPONG_TABLE.getDefaultState()
 						.with(PingPongTableBlock.ALONG_X, alongX)
 						.with(PingPongTableBlock.U, u)
 						.with(PingPongTableBlock.V, v));
@@ -319,18 +321,19 @@ public class PingPongHallBuilderItem extends Item {
 
 		// 10. 场边记分牌裁判席 & 供球休息区（外移至 w=±8 边外侧，保持球台周边 6 格以上净空）
 		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH, 8, 1);
-		set(world, boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
-		set(world, boardStand.up(), ModBlocks.SCOREBOARD.getDefaultState().with(ScoreboardBlock.FACING, right.getOpposite()));
+		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
+		placement.set(boardStand.up(), ModBlocks.SCOREBOARD.getDefaultState().with(ScoreboardBlock.FACING, right.getOpposite()));
 		BlockPos refChair = offset(base, forward, right, CENTER_DEPTH + 1, 9, 1);
-		set(world, refChair, Blocks.OAK_FENCE.getDefaultState());
-		set(world, refChair.up(), Blocks.RED_WOOL.getDefaultState());
+		placement.set(refChair, Blocks.OAK_FENCE.getDefaultState());
+		placement.set(refChair.up(), Blocks.RED_WOOL.getDefaultState());
 
-		set(world, offset(base, forward, right, CENTER_DEPTH, -8, 1),
+		placement.set(offset(base, forward, right, CENTER_DEPTH, -8, 1),
 				Blocks.BARREL.getDefaultState().with(BarrelBlock.FACING, Direction.UP));
-		set(world, offset(base, forward, right, CENTER_DEPTH - 2, -9, 1),
+		placement.set(offset(base, forward, right, CENTER_DEPTH - 2, -9, 1),
 				Blocks.SPRUCE_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM));
-		set(world, offset(base, forward, right, CENTER_DEPTH + 2, -9, 1),
+		placement.set(offset(base, forward, right, CENTER_DEPTH + 2, -9, 1),
 				Blocks.SPRUCE_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM));
+		placement.finish();
 	}
 
 	private static void fillEquipmentChest(ServerWorld world, BlockPos pos, boolean includeMaidGear) {
@@ -355,9 +358,5 @@ public class PingPongHallBuilderItem extends Item {
 
 	private static BlockPos offset(BlockPos base, Direction forward, Direction right, int d, int w, int y) {
 		return base.offset(forward, d).offset(right, w).up(y);
-	}
-
-	private static void set(ServerWorld world, BlockPos pos, BlockState state) {
-		world.setBlockState(pos, state, Block.NOTIFY_ALL);
 	}
 }

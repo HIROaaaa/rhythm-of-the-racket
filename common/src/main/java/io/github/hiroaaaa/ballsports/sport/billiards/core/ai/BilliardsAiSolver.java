@@ -114,7 +114,7 @@ public final class BilliardsAiSolver {
 				}
 				List<BallState> copy = copyBalls(balls);
 				ShotTrace trace = BilliardsPhysics.simulateShot(copy, dims, input);
-				if (trace.firstHitBall() != line.target || !trace.pocketedOrder().contains(line.target)
+				if (!trace.offTable().isEmpty() || trace.firstHitBall() != line.target || !trace.pocketedOrder().contains(line.target)
 						|| trace.pocketedOrder().contains(BallId.CUE_BALL)
 						|| !legalPots(mode, line.target, trace)) {
 					continue;
@@ -293,7 +293,7 @@ public final class BilliardsAiSolver {
 					}
 					List<BallState> copy = copyBalls(balls);
 					ShotTrace trace = BilliardsPhysics.simulateShot(copy, dims, input);
-					if (trace.firstHitBall() != target.id() || trace.pocketedOrder().contains(BallId.CUE_BALL)) {
+					if (!trace.offTable().isEmpty() || trace.firstHitBall() != target.id() || trace.pocketedOrder().contains(BallId.CUE_BALL)) {
 						continue;
 					}
 					BallState leave = findCueBall(copy);
@@ -317,7 +317,7 @@ public final class BilliardsAiSolver {
 			if (input != null) {
 				ShotTrace trace = BilliardsPhysics.simulateShot(copyBalls(balls), dims, input);
 				for (BallState target : targets) {
-					if (trace.firstHitBall() == target.id() && !trace.pocketedOrder().contains(BallId.CUE_BALL)) {
+					if (trace.offTable().isEmpty() && trace.firstHitBall() == target.id() && !trace.pocketedOrder().contains(BallId.CUE_BALL)) {
 						return input;
 					}
 				}
@@ -356,10 +356,10 @@ public final class BilliardsAiSolver {
 				shot.isUsingRestCue(), shot.elevation());
 		if (adjusted != null && difficulty == BilliardsDifficulty.EXTREME) {
 			ShotTrace trial = BilliardsPhysics.simulateShot(copyBalls(balls), dims, adjusted);
-			if (trial.firstHitBall() == null || trial.pocketedOrder().contains(BallId.CUE_BALL)
+			if (!trial.offTable().isEmpty() || trial.firstHitBall() == null || trial.pocketedOrder().contains(BallId.CUE_BALL)
 					|| !trial.pocketedOrder().contains(trial.firstHitBall())) {
 				ShotTrace original = BilliardsPhysics.simulateShot(copyBalls(balls), dims, shot);
-				if (original.firstHitBall() != null && original.pocketedOrder().contains(original.firstHitBall())
+				if (original.offTable().isEmpty() && original.firstHitBall() != null && original.pocketedOrder().contains(original.firstHitBall())
 						&& !original.pocketedOrder().contains(BallId.CUE_BALL)) {
 					return shot;
 				}

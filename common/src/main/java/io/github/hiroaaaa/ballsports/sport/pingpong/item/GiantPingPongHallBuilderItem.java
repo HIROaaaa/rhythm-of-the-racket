@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
 
+import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
@@ -108,6 +109,7 @@ public class GiantPingPongHallBuilderItem extends Item {
 	}
 
 	private static void buildGiantHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
+		HallPlacement placement = new HallPlacement(world, Block.NOTIFY_LISTENERS);
 		BlockState air = Blocks.AIR.getDefaultState();
 		BlockState baseStone = Blocks.STONE_BRICKS.getDefaultState();
 		BlockState blueFloor = ModBlocks.BLUE_COURT_FLOOR.getDefaultState();
@@ -129,7 +131,7 @@ public class GiantPingPongHallBuilderItem extends Item {
 			for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
 				boolean isSide = Math.abs(w) == HALF_WIDTH;
 
-				setFast(world, offset(base, forward, right, d, w, -1), baseStone);
+				placement.set(offset(base, forward, right, d, w, -1), baseStone);
 
 				boolean inArena = d >= 4 && d <= DEPTH - 3 && Math.abs(w) <= 29;
 				boolean arenaBorder = inArena && (d == 4 || d == DEPTH - 3 || Math.abs(w) == 29);
@@ -148,10 +150,10 @@ public class GiantPingPongHallBuilderItem extends Item {
 				} else {
 					floorState = Blocks.DARK_OAK_PLANKS.getDefaultState();
 				}
-				setFast(world, offset(base, forward, right, d, w, 0), floorState);
+				placement.set(offset(base, forward, right, d, w, 0), floorState);
 
 				for (int y = 1; y < HEIGHT; y++) {
-					setFast(world, offset(base, forward, right, d, w, y), air);
+					placement.set(offset(base, forward, right, d, w, y), air);
 				}
 
 				// 吸能低弹围挡（赛场边界外圈，入口通道预留）
@@ -159,7 +161,7 @@ public class GiantPingPongHallBuilderItem extends Item {
 						|| Math.abs(w) == 30 && d >= 3 && d <= DEPTH - 2;
 				boolean entranceGap = d == 3 && Math.abs(w) <= 4;
 				if (barrierRing && !entranceGap) {
-					setFast(world, offset(base, forward, right, d, w, 1), barrier);
+					placement.set(offset(base, forward, right, d, w, 1), barrier);
 				}
 
 				// 四周幕墙与隔柱
@@ -172,7 +174,7 @@ public class GiantPingPongHallBuilderItem extends Item {
 							continue;
 						}
 						BlockState ws = cornerOrPost ? pillar : (y <= 4 || y >= HEIGHT - 2 ? wallLower : wallUpper);
-						setFast(world, offset(base, forward, right, d, w, y), ws);
+						placement.set(offset(base, forward, right, d, w, y), ws);
 					}
 				}
 
@@ -182,13 +184,13 @@ public class GiantPingPongHallBuilderItem extends Item {
 						&& ((d == 10 || d == 22 || d == 36 || d == 52 || d == 66 || d == 78) && Math.abs(w) <= 27
 						|| (Math.abs(w) == 22 && d >= 8 && d <= 80 && d % 6 == 0));
 				BlockState roofState = lightStrip ? roofLight : (beamLine ? roofBeam : roofGlass);
-				setFast(world, offset(base, forward, right, d, w, HEIGHT), roofState);
+				placement.set(offset(base, forward, right, d, w, HEIGHT), roofState);
 			}
 		}
 
 		// 2. 入口迎宾踏板
 		for (int w = -4; w <= 4; w++) {
-			setFast(world, offset(base, forward, right, 0, w, 0), Blocks.SMOOTH_QUARTZ.getDefaultState());
+			placement.set(offset(base, forward, right, 0, w, 0), Blocks.SMOOTH_QUARTZ.getDefaultState());
 		}
 
 		// 3. 中央 19×31 巨型乒乓球台 + 0.90 格球网（d=29..59, w=-9..9）
@@ -198,7 +200,7 @@ public class GiantPingPongHallBuilderItem extends Item {
 
 		// 4. 场边预设「无规则大乱斗」记分牌（置于中线旁 w=16，远离跑动区且高空可见）
 		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH, 16, 1);
-		setFast(world, boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
+		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
 		BlockPos boardPos = boardStand.up();
 		world.setBlockState(boardPos, ModBlocks.SCOREBOARD.getDefaultState()
 				.with(ScoreboardBlock.FACING, right.getOpposite()), Block.NOTIFY_ALL);
@@ -222,13 +224,10 @@ public class GiantPingPongHallBuilderItem extends Item {
 				chest.setStack(5, new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
 			}
 		}
+		placement.finish();
 	}
 
 	private static BlockPos offset(BlockPos base, Direction forward, Direction right, int d, int w, int y) {
 		return base.offset(forward, d).offset(right, w).up(y);
-	}
-
-	private static void setFast(ServerWorld world, BlockPos pos, BlockState state) {
-		world.setBlockState(pos, state, Block.NOTIFY_LISTENERS);
 	}
 }

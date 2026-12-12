@@ -99,15 +99,19 @@
     "subtitle": "subtitles.ballsports.mahjong.voice.haitei",
     "sounds": ["ballsports:mahjong/voice/haitei"]
   },
+  "billiards.cue_soft": {
+    "subtitle": "subtitles.ballsports.billiards.cue_hit",
+    "sounds": ["ballsports:billiards/billiards_cue_soft", "ballsports:billiards/billiards_cue_soft2"]
+  },
   "billiards.cue_hit": {
     "category": "block",
     "subtitle": "subtitles.ballsports.billiards.cue_hit",
-    "sounds": ["ballsports:billiards/billiards_cue_hit"]
+    "sounds": ["ballsports:billiards/billiards_cue_hit", "ballsports:billiards/billiards_cue_hit2"]
   },
   "billiards.ball_clack": {
     "category": "block",
     "subtitle": "subtitles.ballsports.billiards.ball_clack",
-    "sounds": ["ballsports:billiards/billiards_ball_clack"]
+    "sounds": ["ballsports:billiards/billiards_ball_clack", "ballsports:billiards/billiards_ball_clack2", "ballsports:billiards/billiards_ball_clack3"]
   },
   "billiards.cushion": {
     "category": "block",

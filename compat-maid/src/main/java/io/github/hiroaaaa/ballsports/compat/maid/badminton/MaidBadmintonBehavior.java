@@ -10,16 +10,18 @@ import io.github.hiroaaaa.ballsports.compat.maid.core.MaidTacticalMemory;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MaidTacticsSupport;
 import io.github.hiroaaaa.ballsports.compat.maid.core.OppSnapshot;
 
-import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRateTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.core.match.MaidPlayState;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
+import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
@@ -99,6 +101,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	private double jumpSmashTakeoffY;
 	private int jumpSmashAirTicks;
 	private float smashMeter = 0.0F;
+	private final MaidPlayState playState = new MaidPlayState();
 	private BlockPos observedMatchPos;
 	private int observedMatchPhase = -1;
 	private int observedMatchGames = -1;
@@ -139,11 +142,9 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
+		MaidSportsMovement.release(maid);
 		forceBrakeAndStopNav(maid, true);
 		maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
-		if (BadmintonCourtGeometry.findCourtSpec(world, maid.getPos()) == null) {
-			io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat.anchorMaidSafeInPlace(world, maid, maid.getBlockPos());
-		}
 		MaidPingPongCompat.reclaimInvalidMatchBallsForMaid(maid);
 		this.observedShotRevision = -1;
 		this.lastReactionShotRev = -1;
@@ -184,67 +185,19 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		}
 	}
 
+	private static BadmintonCourtGeometry.CourtSpec findPlayableCourt(ServerWorld world, EntityMaid maid) {
+		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, maid.getPos());
+		// The geometry cache can outlive the core block. Leave room beyond the lines for saves.
+		return court != null && world.isChunkLoaded(court.anchor)
+				&& world.getBlockState(court.anchor).isOf(ModBlocks.BADMINTON_CORE)
+				&& Math.abs(maid.getY() - court.floorY) <= 6.0 && court.isInBounds(maid.getPos(), true, 6.0)
+				? court : null;
+	}
+
 	private boolean isValidState(ServerWorld world, EntityMaid maid) {
-		return maid.canBrainMoving()
+		return MaidSportsMovement.hasSportsTask(maid) && maid.canBrainMoving()
 				&& maid.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
-				&& BadmintonCourtGeometry.findCourtSpec(world, maid.getPos()) != null;
-	}
-
-	private static void ensureHomeMode(ServerWorld world, EntityMaid maid,
-									   BadmintonCourtGeometry.CourtSpec court, int sideSign, BlockPos safeHomeBlock) {
-		if (maid == null || safeHomeBlock == null) {
-			return;
-		}
-		BlockPos curWork = maid.getSchedulePos().getWorkPos();
-		boolean wrongWorkPos = curWork == null;
-		if (!wrongWorkPos && court != null) {
-			if (court.anchor.equals(curWork)) {
-				wrongWorkPos = true;
-			} else {
-				Vec3d workVec = Vec3d.ofCenter(curWork).subtract(court.center);
-				double workU = workVec.dotProduct(court.uAxis()) * sideSign;
-				double workW = Math.abs(workVec.dotProduct(court.wAxis()));
-				if (workU < 4.5 || workU > 9.5 || workW > 3.0 || Math.abs(curWork.getY() - Math.round(court.floorY)) > 2) {
-					wrongWorkPos = true;
-				}
-			}
-		}
-		boolean wrongDim = world != null && !world.getRegistryKey().getValue().equals(maid.getSchedulePos().getDimension());
-		boolean needInit = !maid.isHomeModeEnable()
-				|| maid.getSchedule() != MaidSchedule.ALL
-				|| !maid.getSchedulePos().isConfigured()
-				|| wrongWorkPos
-				|| wrongDim;
-		if (needInit) {
-			maid.setInSittingPose(false);
-			maid.setSchedule(MaidSchedule.ALL);
-			maid.setHomeModeEnable(true);
-			maid.getSchedulePos().setWorkPos(safeHomeBlock);
-			maid.getSchedulePos().setIdlePos(safeHomeBlock);
-			maid.getSchedulePos().setSleepPos(safeHomeBlock);
-			if (world != null) {
-				maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
-			}
-			maid.getSchedulePos().setConfigured(true);
-			maid.getSchedulePos().setHomeModeEnable(maid, safeHomeBlock);
-			maid.setPositionTarget(safeHomeBlock, 36);
-		} else if (!safeHomeBlock.equals(maid.getPositionTarget()) || maid.getPositionTargetRange() < 30.0F) {
-			// TLM SchedulePos.tick 每 40 ticks 会用 MAID_WORK_RANGE(12) 覆写半径，及时恢复 36 格防拦截冲突
-			maid.setPositionTarget(safeHomeBlock, 36);
-		}
-	}
-
-	/**
-	 * 将 Home 锚点锁定在己方半场中轴 u = 7.0 格处：
-	 * 从该点出发到全场边角与底线外救球区（u ∈ [0.75, 15.3], |w| <= 8.5）的最大欧氏距离 < 11.9 格，
-	 * 即使 TLM Default MaidWorkRange=12 触发也绝不会拉回或传送走正在追救底线球的女仆。
-	 */
-	private static BlockPos computeSafeHomeAnchor(EntityMaid maid, BadmintonCourtGeometry.CourtSpec court, int sideSign) {
-		if (court != null) {
-			Vec3d base = court.center.add(court.uAxis().multiply(sideSign * 7.0));
-			return BlockPos.ofFloored(base.x, court.floorY, base.z);
-		}
-		return maid.getBlockPos();
+				&& findPlayableCourt(world, maid) != null;
 	}
 
 	@Override
@@ -269,12 +222,13 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			this.jumpSmashLockTicks--;
 		}
 
-		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, maid.getPos());
+		BadmintonCourtGeometry.CourtSpec court = findPlayableCourt(world, maid);
 		if (court == null) {
 			return;
 		}
 		Vec3d celebFace = ScoreboardMatchRegistry.getCelebrationFacePos(world, maid.getUuid());
 		if (celebFace != null) {
+			MaidSportsMovement.release(maid);
 			this.celebratingActive = true;
 			this.jumpSmashState = JumpSmashState.NONE;
 			this.planJumpSmash = false;
@@ -334,6 +288,17 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		}
 
 		LivingEntity opponent = findOpponent(world, maid, court, uAxis, activeMatch);
+		ShuttlecockEntity shuttle = findActiveShuttle(world, court);
+		boolean readyOpponent = opponent != null && (opponent.getMainHandStack().getItem() instanceof BadmintonRacketItem
+				|| (opponent instanceof EntityMaid && MaidSportsMovement.hasSportsTask((EntityMaid) opponent)));
+		if (!playState.update(activeMatch != null, activeMatch != null && activeMatch.isParticipant(maid.getUuid()),
+				shuttle != null && !shuttle.isMatchBall(), readyOpponent)) {
+			if (MaidSportsMovement.release(maid)) {
+				forceBrakeAndStopNav(maid, true);
+			}
+			return;
+		}
+		MaidSportsMovement.playing(maid);
 		int assigned = activeMatch != null ? activeMatch.assignedSideSign(maid.getUuid()) : 0;
 		if (assigned != 0) {
 			this.maidSideSign = assigned;
@@ -386,7 +351,6 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			Vec3d p = court.center.add(maidAxis.multiply(6.2)).add(rightAxis.multiply(shadeW));
 			readySpot = new Vec3d(p.x, court.floorY, p.z);
 		}
-		ensureHomeMode(world, maid, court, this.maidSideSign, computeSafeHomeAnchor(maid, court, this.maidSideSign));
 
 		// 更新女仆体力走路/疾跑持续消耗与静止恢复（间歇期免耗体并恢复；GODLIKE 拥有 0.35 倍低耗高恢复体能）
 		boolean inIntermission = activeMatch != null && activeMatch.isIntermission();
@@ -410,7 +374,6 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			ScoreboardMatchRegistry.setStamina(world, maid.getUuid(), stamina);
 		}
 
-		ShuttlecockEntity shuttle = findActiveShuttle(world, court);
 		if (shuttle == null) {
 			this.smashMeter = 0.0F;
 			this.activeShuttleUuid = null;

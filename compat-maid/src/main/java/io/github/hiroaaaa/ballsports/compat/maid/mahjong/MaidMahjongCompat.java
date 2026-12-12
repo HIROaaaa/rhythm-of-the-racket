@@ -1,6 +1,5 @@
 package io.github.hiroaaaa.ballsports.compat.maid.mahjong;
 
-import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.implement.TextChatBubbleData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
@@ -165,13 +164,11 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
 
     private static final class SavedMaidState {
         final boolean wasSitting;
-        final boolean wasHomeMode;
         final boolean wasSilent;
         final int seat;
 
-        SavedMaidState(boolean wasSitting, boolean wasHomeMode, boolean wasSilent, int seat) {
+        SavedMaidState(boolean wasSitting, boolean wasSilent, int seat) {
             this.wasSitting = wasSitting;
-            this.wasHomeMode = wasHomeMode;
             this.wasSilent = wasSilent;
             this.seat = seat;
         }
@@ -240,23 +237,9 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             EntityMaid maid = (EntityMaid) entity;
             boolean alreadySaved = savedStates.containsKey(maid.getUuid());
             savedStates.putIfAbsent(maid.getUuid(),
-                new SavedMaidState(maid.isMaidInSittingPose(), maid.isHomeModeEnable(), maid.isSilent(), seat));
+                new SavedMaidState(maid.isMaidInSittingPose(), maid.isSilent(), seat));
             maid.getNavigation().stop();
-            // 关闭待机蹲坐改由椅子实体坐乘，开启 HomeMode 并锚定牌桌坐标，防止重进存档后被 TLM 传送回老家或取消坐姿
             maid.setInSittingPose(false);
-            maid.setHomeModeEnable(true);
-            if (tablePos != null) {
-                maid.setSchedule(MaidSchedule.ALL);
-                maid.getSchedulePos().setWorkPos(tablePos);
-                maid.getSchedulePos().setIdlePos(tablePos);
-                maid.getSchedulePos().setSleepPos(tablePos);
-                if (maid.getWorld() != null) {
-                    maid.getSchedulePos().setDimension(maid.getWorld().getRegistryKey().getValue());
-                }
-                maid.getSchedulePos().setConfigured(true);
-                maid.getSchedulePos().setHomeModeEnable(maid, tablePos);
-                maid.setPositionTarget(tablePos, 16);
-            }
             float yaw = MahjongSeatEntity.seatFacingYaw(seat);
             maid.setYaw(yaw);
             maid.setHeadYaw(yaw);
@@ -274,7 +257,7 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             UUID id = maid.getUuid();
             if (muted) {
                 savedStates.putIfAbsent(id,
-                    new SavedMaidState(maid.isMaidInSittingPose(), maid.isHomeModeEnable(), maid.isSilent(), 0));
+                    new SavedMaidState(maid.isMaidInSittingPose(), maid.isSilent(), 0));
                 mutedMaids.put(id, Boolean.TRUE);
                 maid.setSilent(true);
             } else {
@@ -295,7 +278,6 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             lastBubbleTimeMs.remove(id);
             maid.getNavigation().stop();
             if (prev != null) {
-                maid.setHomeModeEnable(prev.wasHomeMode);
                 maid.setInSittingPose(prev.wasSitting);
                 maid.setSilent(prev.wasSilent);
             }
@@ -309,33 +291,9 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 return;
             }
             EntityMaid maid = (EntityMaid) entity;
-            UUID id = maid.getUuid();
-            SavedMaidState prev = savedStates.remove(id);
-            mutedMaids.remove(id);
-            lastBubbleTimeMs.remove(id);
-            maid.getNavigation().stop();
             maid.setVelocity(net.minecraft.util.math.Vec3d.ZERO);
             maid.fallDistance = 0.0F;
-            maid.setInSittingPose(false);
-            maid.setSilent(prev != null && prev.wasSilent);
-
-            // 拆桌时严禁恢复 FollowOwner 或指向远方旧家的 SchedulePos，必须锚定在原麻将桌旁安全地面
-            BlockPos anchor = safePos != null ? safePos : maid.getBlockPos();
-            maid.setSchedule(MaidSchedule.ALL);
-            maid.setHomeModeEnable(true);
-            maid.getSchedulePos().setWorkPos(anchor);
-            maid.getSchedulePos().setIdlePos(anchor);
-            maid.getSchedulePos().setSleepPos(anchor);
-            if (maid.getWorld() != null) {
-                maid.getSchedulePos().setDimension(maid.getWorld().getRegistryKey().getValue());
-            }
-            maid.getSchedulePos().setConfigured(true);
-            maid.getSchedulePos().setHomeModeEnable(maid, anchor);
-            maid.setPositionTarget(anchor, 16);
-
-            if (maid.isAlive()) {
-                pushBubble(maid, "chatbubble.ballsports.mahjong.maid.leave", false, true);
-            }
+            onDismounted(maid);
         }
 
         void triggerReaction(Entity entity, MahjongMaidEvent event, String detailKey) {

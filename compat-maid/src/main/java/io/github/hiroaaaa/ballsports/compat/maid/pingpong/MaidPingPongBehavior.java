@@ -1,6 +1,5 @@
 package io.github.hiroaaaa.ballsports.compat.maid.pingpong;
 
-import io.github.hiroaaaa.ballsports.compat.maid.MaidBallSportsTask;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
@@ -12,7 +11,7 @@ import io.github.hiroaaaa.ballsports.compat.maid.core.MaidTacticalMemory;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MaidTacticsSupport;
 import io.github.hiroaaaa.ballsports.compat.maid.core.OppSnapshot;
 
-import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRateTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
@@ -25,6 +24,7 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PaddleProfileResol
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RubberType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
+import io.github.hiroaaaa.ballsports.core.match.MaidPlayState;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -93,6 +93,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	private int serveVariantCounter;
 	private int lastGodlikeServeStyle = -1;
 	private float smashMeter;
+	private final MaidPlayState playState = new MaidPlayState();
 	private BlockPos observedMatchPos;
 	private int observedMatchPhase = -1;
 	private int observedMatchGames = -1;
@@ -129,12 +130,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		if (!super.shouldRun(world, maid)) {
 			return false;
 		}
-		if (!isValidState(world, maid)) {
-			return false;
-		}
-		TableGeometry.TableSpec table = findNearestTableSpec(world, maid);
-		ensureHomeMode(world, maid, table, computeSafeHomeAnchor(maid, table, null));
-		return true;
+		return isValidState(world, maid);
 	}
 
 	@Override
@@ -144,6 +140,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
+		MaidSportsMovement.release(maid);
 		this.smashMeter = 0.0F;
 		this.prevObservedSideSign = 0;
 		this.sideSwitchWaitTicks = 0;
@@ -166,9 +163,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		this.claimMotionRevision = -1;
 		this.activePingPongClaim = MaidDoublesClaim.TeamBallClaim.MAID_CLAIM;
 		this.partnerAwayTicks = 0;
-		if (TableGeometry.findTableSpec(world, maid.getPos()) == null) {
-			io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat.anchorMaidSafeInPlace(world, maid, maid.getBlockPos());
-		}
 		MaidPingPongCompat.reclaimInvalidMatchBallsForMaid(maid);
 		forceBrakeAndStopNav(maid, true);
 		maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
@@ -179,92 +173,18 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	}
 
 	private static TableGeometry.TableSpec findNearestTableSpec(ServerWorld world, EntityMaid maid) {
-		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(world, maid.getPos());
-		if (spec == null) {
-			spec = TableGeometry.findTableSpec(world, Vec3d.ofCenter(maid.getBrainSearchPos()));
+		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, maid.getPos());
+		if (table == null || !world.isChunkLoaded(table.anchor)) {
+			return null;
 		}
-		return spec;
-	}
-
-	private static BlockPos computeSafeHomeAnchor(EntityMaid maid, TableGeometry.TableSpec table, Vec3d preferredSpot) {
-		if (preferredSpot != null) {
-			return BlockPos.ofFloored(preferredSpot);
+		if (table.isGiant && !world.getBlockState(table.anchor).isOf(ModBlocks.GIANT_PINGPONG_CORE)) {
+			return null;
 		}
-		if (table == null) {
-			return maid.getBlockPos();
-		}
-		Vec3d uAxis = table.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
-		double u = maid.getPos().subtract(table.center).dotProduct(uAxis);
-		double sign = u < 0.0 ? -1.0 : 1.0;
-		double safeU = Math.max(Math.abs(u), table.halfAlong + (table.isGiant ? 1.25 : 0.85));
-		double groundY = table.center.y - table.topY;
-		Vec3d safe = table.center.add(uAxis.multiply(sign * safeU));
-		return BlockPos.ofFloored(safe.x, groundY, safe.z);
-	}
-
-	/**
-	 * 打球时自动切换为居家模式（Home Mode），并严格将 Home 锚点设为女仆自身端线外地面位置（严禁设为球台中央），
-	 * 彻底杜绝 FollowOwner 瞬移到玩家脚边或 SchedulePos 越界瞬移回球台中心。
-	 */
-	private static void ensureHomeMode(ServerWorld world, EntityMaid maid, TableGeometry.TableSpec table, BlockPos safeHomeBlock) {
-		ensureHomeMode(world, maid, table, safeHomeBlock, false);
-	}
-
-	private static void ensureHomeMode(ServerWorld world, EntityMaid maid, TableGeometry.TableSpec table,
-									   BlockPos safeHomeBlock, boolean forceUpdateAnchor) {
-		if (maid == null || safeHomeBlock == null) {
-			return;
-		}
-		BlockPos curWork = maid.getSchedulePos().getWorkPos();
-		boolean anchorTrappedAtTableCenter = table != null && table.anchor != null
-				&& table.anchor.equals(curWork);
-		double maxAnchorDist = (table != null && table.isGiant) ? 48.0 : 18.0;
-		boolean wrongWorkPos = curWork == null
-				|| anchorTrappedAtTableCenter
-				|| (table != null && Math.sqrt(curWork.getSquaredDistance(table.anchor)) > maxAnchorDist);
-		boolean wrongDim = world != null
-				&& !world.getRegistryKey().getValue().equals(maid.getSchedulePos().getDimension());
-		boolean needInit = forceUpdateAnchor
-				|| !maid.isHomeModeEnable()
-				|| !maid.getSchedulePos().isConfigured()
-				|| wrongWorkPos
-				|| wrongDim;
-		if (!needInit) {
-			return;
-		}
-		maid.setInSittingPose(false);
-		if (table != null && table.isGiant && maid.getSchedule() != MaidSchedule.ALL) {
-			maid.setSchedule(MaidSchedule.ALL);
-		}
-		maid.setHomeModeEnable(true);
-		maid.getSchedulePos().setWorkPos(safeHomeBlock);
-		maid.getSchedulePos().setIdlePos(safeHomeBlock);
-		maid.getSchedulePos().setSleepPos(safeHomeBlock);
-		if (world != null) {
-			maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
-		}
-		maid.getSchedulePos().setConfigured(true);
-		maid.getSchedulePos().setHomeModeEnable(maid, safeHomeBlock);
-		maid.setPositionTarget(safeHomeBlock, (table != null && table.isGiant) ? 64 : 24);
-	}
-
-	private static void keepHomeRangeUnlocked(EntityMaid maid, TableGeometry.TableSpec table, Vec3d readySpot, boolean chasing) {
-		if (maid == null || table == null || !table.isGiant || readySpot == null) {
-			return;
-		}
-		BlockPos readyBlock = BlockPos.ofFloored(readySpot);
-		BlockPos currentWork = maid.getSchedulePos().getWorkPos();
-		if (chasing && maid.getBlockPos().getSquaredDistance(currentWork) > 100.0) {
-			maid.getSchedulePos().setWorkPos(maid.getBlockPos());
-			maid.getSchedulePos().restrictTo(maid);
-		} else if (!chasing && !readyBlock.equals(currentWork) && maid.getBlockPos().getSquaredDistance(readyBlock) <= 100.0) {
-			maid.getSchedulePos().setWorkPos(readyBlock);
-			maid.getSchedulePos().restrictTo(maid);
-		}
+		return table;
 	}
 
 	private boolean isValidState(ServerWorld world, EntityMaid maid) {
-		return maid.canBrainMoving()
+		return MaidSportsMovement.hasSportsTask(maid) && maid.canBrainMoving()
 				&& PingPongPaddleItem.isPingPongPaddle(maid.getMainHandStack())
 				&& findNearestTableSpec(world, maid) != null;
 	}
@@ -301,6 +221,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		}
 		Vec3d celebFace = ScoreboardMatchRegistry.getCelebrationFacePos(world, maid.getUuid());
 		if (celebFace != null) {
+			MaidSportsMovement.release(maid);
 			this.celebratingActive = true;
 			maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
 			maid.getNavigation().stop();
@@ -394,6 +315,17 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			this.observedMatchGames = -1;
 		}
 		LivingEntity opponent = findOpponent(world, maid, table, uAxis, activeMatch);
+		PingPongBallEntity ball = findActiveBall(world, table);
+		boolean readyOpponent = opponent != null && PingPongPaddleItem.isPingPongPaddle(opponent.getMainHandStack())
+				&& opponent.getPos().distanceTo(tableCenter) < (table.isGiant ? 48.0 : 10.5);
+		if (!playState.update(activeMatch != null, activeMatch != null && activeMatch.isParticipant(maid.getUuid()),
+				ball != null && !ball.isMatchBall(), readyOpponent)) {
+			if (MaidSportsMovement.release(maid)) {
+				forceBrakeAndStopNav(maid, true);
+			}
+			return;
+		}
+		MaidSportsMovement.playing(maid);
 
 		int matchAssignedSide = activeMatch != null ? activeMatch.assignedSideSign(maid.getUuid()) : 0;
 		if (matchAssignedSide != 0) {
@@ -491,8 +423,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		if (Math.abs(detourPrefSide) < 0.25) {
 			detourPrefSide = isRightLane ? 1.0 : -1.0;
 		}
-		ensureHomeMode(world, maid, table, computeSafeHomeAnchor(maid, table, readySpot), sideSwitchedThisTick || inIntermission);
-		PingPongBallEntity ball = findActiveBall(world, table);
 
 		if (ball == null) {
 			this.noBallIdleTicks++;
@@ -518,7 +448,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 					.add(maidAxis.multiply(table.halfAlong + (isGiantTable ? 1.15 : 0.85)))
 					.add(serverRight.multiply(serveW)), groundY)
 					: readySpot;
-			keepHomeRangeUnlocked(maid, table, readySpot, isAssignedNoRulesServer);
 
 			boolean attemptServe = shouldAttemptServe(world, table, maid, opponent, teammate, activeMatch, maidAxis, wAxis, serverRight, idleSpot, isDoublesMatch, isRightLane, doublesDiagonalServe);
 			double serveMaxDist = isGiantTable ? 1.85 : 1.05;
@@ -646,7 +575,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			this.activePingPongClaim = MaidDoublesClaim.TeamBallClaim.MAID_CLAIM;
 			this.partnerAwayTicks = 0;
 			this.godlikeMemory.reset();
-			keepHomeRangeUnlocked(maid, table, readySpot, false);
 			if (!inIntermission && isDesignatedServer && this.motionState.settled
 					&& horizDist(maid.getPos(), readySpot) > PingPongMaidProfile.SERVE_SPOT_STOP_DIST + 0.15) {
 				this.motionState.settled = false;
@@ -729,7 +657,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 					.add(maidAxis.multiply(table.halfAlong + (isGiantTable ? 1.15 : 0.85)))
 					.add(serverRight.multiply(serveW)), groundY)
 					: readySpot;
-			keepHomeRangeUnlocked(maid, table, readySpot, true);
 			moveMaidSafely(maid, table, serveAnchor, maidAxis, wAxis, groundY, effectiveMoveSpeed, detourPrefSide, true, false);
 			maid.getBrain().remember(MemoryModuleType.LOOK_TARGET, new EntityLookTarget(ball, false));
 			boolean droppedToStrike = ball.age >= 12 && ballVel.y <= -0.035 && ballPos.y <= maid.getEyePos().y + (isGiantTable ? 0.45 : 0.18);
@@ -761,7 +688,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 						this.smoothedIntercept = shifted;
 					}
 					boolean allowRescue = isGiantTable && isPrimary && pred.allowOnTableRescue;
-					keepHomeRangeUnlocked(maid, table, readySpot, true);
 					moveMaidSafely(maid, table, this.smoothedIntercept, maidAxis, wAxis, groundY, effectiveMoveSpeed, detourPrefSide, false, allowRescue);
 				} else {
 					if (!isGiantTable) {
@@ -772,7 +698,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 							? ArenaBallPredictionCache.computeDynamicSupportSpot(
 									world, maid, table, this.maidSideSign, noRulesSlot[0], noRulesSlot[1], ball, activeMatch, groundY)
 							: readySpot;
-					keepHomeRangeUnlocked(maid, table, dynamicSpot, true);
 					moveMaidSafely(maid, table, dynamicSpot, maidAxis, wAxis, groundY, effectiveMoveSpeed * 0.94F, detourPrefSide, true, false);
 				}
 			} else if (hasPartner) {
@@ -883,7 +808,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 						world, maid, table, this.maidSideSign, noRulesSlot[0], noRulesSlot[1], ball, activeMatch, groundY);
 				waitSpeed = effectiveMoveSpeed * 0.94F;
 			}
-			keepHomeRangeUnlocked(maid, table, waitSpot, isNoRulesChaos);
 			if (!myTurnToHit && hasPartner) {
 				// 双打让位机制：刚击球后或当前轮到队友击球时，主动退后并向非击球侧让开 >= 1.6 格通道
 				double ballRight = ballPos.subtract(tableCenter).dotProduct(serverRight);
@@ -2680,7 +2604,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		for (EntityMaid other : world.getEntitiesByClass(EntityMaid.class, search,
 				e -> e != maid && e.isAlive()
 						&& PingPongPaddleItem.isPingPongPaddle(e.getMainHandStack())
-						&& isMaidInPingPongTask(e))) {
+						&& MaidSportsMovement.hasSportsTask(e))) {
 			double otherU = other.getPos().subtract(tableCenter).dotProduct(uAxis);
 			if ((sideSign >= 0 && otherU > 0.25) || (sideSign < 0 && otherU < -0.25)) {
 				return other;
@@ -2737,7 +2661,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		List<EntityMaid> otherMaids = world.getEntitiesByClass(EntityMaid.class, search,
 				other -> other != maid && other.isAlive()
 						&& PingPongPaddleItem.isPingPongPaddle(other.getMainHandStack())
-						&& isMaidInPingPongTask(other));
+						&& MaidSportsMovement.hasSportsTask(other));
 		EntityMaid bestMaid = null;
 		double bestMaidDist = Double.MAX_VALUE;
 		for (EntityMaid other : otherMaids) {
@@ -2778,10 +2702,6 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			}
 		}
 		return bestPlayer != null ? bestPlayer : bestMaid;
-	}
-
-	private static boolean isMaidInPingPongTask(EntityMaid maid) {
-		return maid.getTask() != null && MaidBallSportsTask.UID.equals(maid.getTask().getUid());
 	}
 
 	private PingPongBallEntity findActiveBall(ServerWorld world, TableGeometry.TableSpec table) {

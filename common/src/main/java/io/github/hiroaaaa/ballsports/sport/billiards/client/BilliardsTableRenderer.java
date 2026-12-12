@@ -5,6 +5,7 @@ import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableGeometry;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsPocketMesh.Segment;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
@@ -55,6 +56,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 
 	private static final Identifier SURFACE_TEXTURE = BallSportsMod.id("textures/entity/billiards_surface.png");
 
+	// Center of the opaque white texel in the 16px surface texture.
+	private static final float WHITE_UV = 8.5F / 16.0F;
 	private static final float TRAY_BASE_Y = 0.500F;
 	private static final float TRAY_TILT_DEG = -25.0F;
 	private static final float CHUTE_HIGH_Y = 0.650F;
@@ -161,9 +164,9 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 
 		if (rackProgress < 0.0F
 				&& BallSportsClientSettings.isBilliardsAimGuideEnabled()
-				&& BilliardsAimController.isInStanceAt(entity.getPos())
-				&& BilliardsAimController.getElevation() < Math.toRadians(16.0)) {
-			renderAimGuide(matrices, vc, light, dims, ballR, entity.getBalls(), BilliardsAimController.getLocalYaw());
+				&& BilliardsAimController.isInStanceAt(entity.getPos())) {
+			renderAimGuide(matrices, vc, LightmapTextureManager.pack(15, 15), dims, ballR,
+					entity.getBalls(), BilliardsAimController.getLocalYaw());
 		}
 
 		if (rackProgress < 0.0F) {
@@ -219,7 +222,6 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 										float ballR) {
 		float halfBedX = (float) (dims.halfLength() * RENDER_SCALE);
 		float halfBedZ = (float) (dims.halfWidth() * RENDER_SCALE);
-		float fullBedD = halfBedZ * 2.0F;
 
 		for (BilliardsTableGeometry.Piece box : BilliardsTableGeometry.pieces(dims)) {
 			int rgb = TABLE_COLORS[box.surface.ordinal()];
@@ -227,15 +229,19 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 					(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
 		}
 
-		// 4. Head string / baulk line, foot spot, and Snooker D semicircle + 6 color spots strictly above FELT_Y
+		// Flat markings avoid a second, nearly coplanar underside against the cloth.
 		float headX = (float) (dims.headStringX() * RENDER_SCALE);
 		float footX = (float) (dims.footSpotX() * RENDER_SCALE);
-		drawBox(matrices, vc, light, headX, FELT_Y + 0.001F, 0.0F, 0.014F, 0.002F, fullBedD - 0.04F, 214, 236, 220);
-		drawBox(matrices, vc, light, footX, FELT_Y + 0.001F, 0.0F, 0.024F, 0.002F, 0.024F, 236, 244, 238);
+		drawFeltLine(matrices, vc, light, headX, -halfBedZ + 0.02F, headX, halfBedZ - 0.02F,
+				FELT_Y + 0.004F, 0.007F, 214, 236, 220);
+		if (!dims.isSnooker()) {
+			drawFeltLine(matrices, vc, light, footX - 0.012F, 0, footX + 0.012F, 0,
+					FELT_Y + 0.007F, 0.012F, 236, 244, 238);
+		}
 		if (dims.isSnooker()) {
 			float dRad = (float) (dims.snookerDRadius() * RENDER_SCALE);
 			final int dSegs = 16;
-			float lineY = FELT_Y + 0.002F;
+			float lineY = FELT_Y + 0.005F;
 			for (int s = 0; s < dSegs; s++) {
 				double a0 = Math.PI * 0.5 + Math.PI * s / dSegs;
 				double a1 = Math.PI * 0.5 + Math.PI * (s + 1) / dSegs;
@@ -246,9 +252,10 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			}
 			for (int c = 0; c < BallId.SNOOKER_COLOR_ORDER.length; c++) {
 				double[] sp = dims.snookerSpot(BallId.SNOOKER_COLOR_ORDER[c]);
-				drawBox(matrices, vc, light,
-						(float) (sp[0] * RENDER_SCALE), FELT_Y + 0.001F, (float) (sp[1] * RENDER_SCALE),
-						0.022F, 0.002F, 0.022F, 236, 244, 238);
+				float x = (float) (sp[0] * RENDER_SCALE);
+				float z = (float) (sp[1] * RENDER_SCALE);
+				drawFeltLine(matrices, vc, light, x - 0.011F, z, x + 0.011F, z,
+						FELT_Y + 0.008F, 0.011F, 236, 244, 238);
 			}
 		}
 
@@ -280,19 +287,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			float px = (float) (p.x() * RENDER_SCALE);
 			float pz = (float) (p.z() * RENDER_SCALE);
 			float sideZSign = pz < 0.0F ? -1.0F : 1.0F;
-			float holeR = (float) (p.openingRadius() * RENDER_SCALE);
-			drawCylinder(matrices, vc, light, px, 0.650F, pz, holeR, 0.072F, 32, 10, 11, 14);
-			drawArcCollar(matrices, vc, light, px, 0.722F, pz,
-					holeR, holeR + 0.006F, FELT_Y - 0.722F, 0.0F, 360.0F, 32, 50, 36, 31);
-			float outwardDeg = p.isCorner()
-					? (float) Math.toDegrees(Math.atan2(sideZSign, px < 0.0F ? -1.0F : 1.0F))
-					: sideZSign * 90.0F;
-			drawArcCollar(matrices, vc, light, px, FELT_Y, pz,
-					holeR, holeR + 0.024F, RAIL_TOP_Y - FELT_Y,
-					outwardDeg - 90.0F, outwardDeg + 90.0F, 16, 52, 35, 30);
-			drawArcCollar(matrices, vc, light, px, RAIL_TOP_Y - 0.006F, pz,
-					holeR, holeR + 0.024F, 0.006F,
-					outwardDeg - 90.0F, outwardDeg + 90.0F, 16, 236, 198, 102);
+			drawPocket(matrices, vc, light, dims, p, px, pz);
 
 			// Angled chrome drop spout connecting pocket bottom seamlessly into the sloped exterior side chute
 			float clampedX = MathHelper.clamp(px, chuteStartX + 0.05F, chuteCornerX - 0.05F);
@@ -804,99 +799,40 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		tracker.trayInitialized = true;
 	}
 
-	private static void drawCylinder(MatrixStack matrices,
-									 VertexConsumer vc,
-									 int light,
-									 float cx,
-									 float baseY,
-									 float cz,
-									 float radius,
-									 float height,
-									 int sides,
-									 int r,
-									 int g,
-									 int b) {
+	private static void drawPocket(MatrixStack matrices, VertexConsumer vc, int light,
+								   TableDimensions dims, PocketZone p, float cx, float cz) {
 		MatrixStack.Entry entry = matrices.peek();
 		Matrix4f mat = entry.getPositionMatrix();
-		float y0 = baseY;
-		float y1 = baseY + height;
-		for (int i = 0; i < sides; i++) {
-			double a0 = 2.0 * Math.PI * i / sides;
-			double a1 = 2.0 * Math.PI * (i + 1) / sides;
-			float c0 = (float) Math.cos(a0);
-			float s0 = (float) Math.sin(a0);
-			float c1 = (float) Math.cos(a1);
-			float s1 = (float) Math.sin(a1);
-			float x0 = cx + c0 * radius;
-			float z0 = cz + s0 * radius;
-			float x1 = cx + c1 * radius;
-			float z1 = cz + s1 * radius;
-			float nx = (c0 + c1) * 0.5F;
-			float nz = (s0 + s1) * 0.5F;
-
-			// Inner & outer cylinder wall
+		List<Segment> ring = BilliardsPocketMesh.segments(dims, p);
+		float radius = (float) (p.openingRadius() * RENDER_SCALE);
+		float bottom = 0.715F;
+		for (int i = 0; i < ring.size(); i++) {
+			Segment a = ring.get(i);
+			Segment b = ring.get((i + 1) % ring.size());
+			float top = a.raised ? RAIL_TOP_Y : FELT_Y;
 			emitSurfaceQuad(vc, entry, mat, light,
-					x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0,
-					nx, 0.0F, nz, r, g, b);
-			// Top flat disc wedge
+					a.x, top, a.z, b.x, top, b.z, b.outerX, top, b.outerZ, a.outerX, top, a.outerZ,
+					0, 1, 0, a.raised ? 226 : 22, a.raised ? 186 : 118, a.raised ? 88 : 68);
 			emitSurfaceQuad(vc, entry, mat, light,
-					cx, y1, cz, x0, y1, z0, x1, y1, z1, cx, y1, cz,
-					0.0F, 1.0F, 0.0F, r, g, b);
-		}
-	}
-
-	private static void drawArcCollar(MatrixStack matrices,
-									  VertexConsumer vc,
-									  int light,
-									  float cx,
-									  float baseY,
-									  float cz,
-									  float innerR,
-									  float outerR,
-									  float height,
-									  float startDeg,
-									  float endDeg,
-									  int segs,
-									  int r,
-									  int g,
-									  int b) {
-		MatrixStack.Entry entry = matrices.peek();
-		Matrix4f mat = entry.getPositionMatrix();
-		float y0 = baseY;
-		float y1 = baseY + height;
-		double startRad = Math.toRadians(startDeg);
-		double spanRad = Math.toRadians(endDeg - startDeg);
-		for (int i = 0; i < segs; i++) {
-			double a0 = startRad + spanRad * i / segs;
-			double a1 = startRad + spanRad * (i + 1) / segs;
-			float c0 = (float) Math.cos(a0);
-			float s0 = (float) Math.sin(a0);
-			float c1 = (float) Math.cos(a1);
-			float s1 = (float) Math.sin(a1);
-
-			float ix0 = cx + c0 * innerR;
-			float iz0 = cz + s0 * innerR;
-			float ix1 = cx + c1 * innerR;
-			float iz1 = cz + s1 * innerR;
-			float ox0 = cx + c0 * outerR;
-			float oz0 = cz + s0 * outerR;
-			float ox1 = cx + c1 * outerR;
-			float oz1 = cz + s1 * outerR;
-			float nx = (c0 + c1) * 0.5F;
-			float nz = (s0 + s1) * 0.5F;
-
-			// Top ring face
+					a.x, bottom, a.z, b.x, bottom, b.z, b.x, top, b.z, a.x, top, a.z,
+					(cx - a.x) / radius, 0, (cz - a.z) / radius, 50, 36, 31);
 			emitSurfaceQuad(vc, entry, mat, light,
-					ix0, y1, iz0, ox0, y1, oz0, ox1, y1, oz1, ix1, y1, iz1,
-					0.0F, 1.0F, 0.0F, r, g, b);
-			// Inner concave wall
-			emitSurfaceQuad(vc, entry, mat, light,
-					ix0, y0, iz0, ix1, y0, iz1, ix1, y1, iz1, ix0, y1, iz0,
-					-nx, 0.0F, -nz, (r * 210) / 255, (g * 210) / 255, (b * 210) / 255);
-			// Outer convex wall
-			emitSurfaceQuad(vc, entry, mat, light,
-					ox1, y0, oz1, ox0, y0, oz0, ox0, y1, oz0, ox1, y1, oz1,
-					nx, 0.0F, nz, (r * 225) / 255, (g * 225) / 255, (b * 225) / 255);
+					cx, bottom, cz, a.x, bottom, a.z, b.x, bottom, b.z, cx, bottom, cz,
+					0, 1, 0, 10, 11, 14);
+			if (a.raised != b.raised) {
+				emitSurfaceQuad(vc, entry, mat, light,
+						b.x, FELT_Y, b.z, b.outerX, FELT_Y, b.outerZ,
+						b.outerX, RAIL_TOP_Y, b.outerZ, b.x, RAIL_TOP_Y, b.z,
+						(cx - b.x) / radius, 0, (cz - b.z) / radius, 52, 35, 30);
+			}
+			if (a.exterior) {
+				float nx = a.outerX == b.outerX ? Math.signum(a.outerX) : 0;
+				float nz = a.outerZ == b.outerZ ? Math.signum(a.outerZ) : 0;
+				emitSurfaceQuad(vc, entry, mat, light,
+						a.outerX, bottom, a.outerZ, b.outerX, bottom, b.outerZ,
+						b.outerX, top, b.outerZ, a.outerX, top, a.outerZ,
+						nx, 0, nz, 34, 30, 32);
+			}
 		}
 	}
 
@@ -954,13 +890,13 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 										float x3, float y3, float z3,
 										float nx, float ny, float nz,
 										int r, int g, int b) {
-		vc.vertex(mat, x0, y0, z0).color(r, g, b, 255).texture(0.1F, 0.9F)
+		vc.vertex(mat, x0, y0, z0).color(r, g, b, 255).texture(WHITE_UV, WHITE_UV)
 				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry.getNormalMatrix(), nx, ny, nz).next();
-		vc.vertex(mat, x1, y1, z1).color(r, g, b, 255).texture(0.9F, 0.9F)
+		vc.vertex(mat, x1, y1, z1).color(r, g, b, 255).texture(WHITE_UV, WHITE_UV)
 				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry.getNormalMatrix(), nx, ny, nz).next();
-		vc.vertex(mat, x2, y2, z2).color(r, g, b, 255).texture(0.9F, 0.1F)
+		vc.vertex(mat, x2, y2, z2).color(r, g, b, 255).texture(WHITE_UV, WHITE_UV)
 				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry.getNormalMatrix(), nx, ny, nz).next();
-		vc.vertex(mat, x3, y3, z3).color(r, g, b, 255).texture(0.1F, 0.1F)
+		vc.vertex(mat, x3, y3, z3).color(r, g, b, 255).texture(WHITE_UV, WHITE_UV)
 				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry.getNormalMatrix(), nx, ny, nz).next();
 	}
 
@@ -1028,14 +964,14 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		if (guide == null) {
 			return;
 		}
-		float lineY = FELT_Y + 0.005F;
+		float lineY = FELT_Y + 0.012F;
 		float sx = (float) (guide.startX() * RENDER_SCALE);
 		float sz = (float) (guide.startZ() * RENDER_SCALE);
 		float gx = (float) (guide.ghostX() * RENDER_SCALE);
 		float gz = (float) (guide.ghostZ() * RENDER_SCALE);
 
 		drawFeltLine(matrices, vc, light, sx, sz, gx, gz, lineY, 0.010F, 245, 248, 255);
-		drawGhostRing(matrices, vc, light, gx, gz, lineY + 0.001F, ballR, 120, 230, 255);
+		drawGhostRing(matrices, vc, light, gx, gz, lineY + 0.003F, ballR, 120, 230, 255);
 
 		if (guide.hitBall()) {
 			float tx = (float) (guide.targetCenterX() * RENDER_SCALE);
@@ -1066,7 +1002,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 									  int r,
 									  int g,
 									  int b) {
-		final int segs = 12;
+		final int segs = 32;
 		for (int i = 0; i < segs; i++) {
 			double a0 = 2.0 * Math.PI * i / segs;
 			double a1 = 2.0 * Math.PI * (i + 1) / segs;

@@ -13,6 +13,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.physics.BilliardsPhysics;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.physics.BilliardsImpactAudio;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
@@ -85,8 +86,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	private final Set<BallId> traceObjHitRail = new LinkedHashSet<BallId>();
 	private int traceBallCols;
 	private int traceRailCols;
-	private int tickBallHits;
-	private double tickMaxBallSpeed;
+	private final BilliardsImpactAudio impacts = new BilliardsImpactAudio();
+	private final Set<BallId> traceOffTable = new LinkedHashSet<BallId>();
 	private int tickRailHits;
 	private double tickMaxRailSpeed;
 	private int tickPocketHits;
@@ -102,13 +103,18 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 
 	private final BilliardsPhysics.TraceRecorder activeRecorder = new BilliardsPhysics.TraceRecorder() {
 		@Override
+		public void onBallImpact(double normalSpeed) {
+			impacts.record(normalSpeed);
+		}
+
+		@Override
+		public void onBallOffTable(BallState ball) {
+			traceOffTable.add(ball.id());
+		}
+
+		@Override
 		public void onBallCollision(BallState a, BallState b) {
 			traceBallCols++;
-			tickBallHits++;
-			double relSpeed = Math.hypot(a.vx() - b.vx(), a.vz() - b.vz());
-			if (relSpeed > tickMaxBallSpeed) {
-				tickMaxBallSpeed = relSpeed;
-			}
 			if (traceFirstHit == null) {
 				if (a.id().isCueBall() && b.id().isObjectBall()) {
 					traceFirstHit = b.id();
@@ -214,8 +220,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			return;
 		}
 
-		be.tickBallHits = 0;
-		be.tickMaxBallSpeed = 0.0;
+		be.impacts.clear();
 		be.tickRailHits = 0;
 		be.tickMaxRailSpeed = 0.0;
 		be.tickPocketHits = 0;
@@ -223,15 +228,13 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				BilliardsPhysics.BALL_RESTITUTION, be.activeRecorder);
 		be.shotElapsedSeconds += BilliardsPhysics.TABLE_TICK_SECONDS;
 
-		if (be.tickBallHits > 0) {
-			float intensity = (float) Math.max(0.15, Math.min(1.0, be.tickMaxBallSpeed / 7.5));
+		if (be.impacts.size() > 0) {
 			SoundEvent clackSfx = ModSounds.BILLIARDS_BALL_CLACK != null
 					? ModSounds.BILLIARDS_BALL_CLACK
 					: SoundEvents.BLOCK_STONE_HIT;
-			int plays = Math.min(2, be.tickBallHits);
-			for (int s = 0; s < plays; s++) {
-				float vol = (0.28F + 0.72F * intensity) * (s == 0 ? 1.0F : 0.65F);
-				float pitch = 0.92F + 0.18F * intensity + s * 0.05F;
+			for (int i = 0; i < be.impacts.size(); i++) {
+				float vol = be.impacts.volume(i);
+				float pitch = BilliardsImpactAudio.pitch(be.impacts.speed(i)) + (world.getRandom().nextFloat() - 0.5F) * 0.04F;
 				world.playSound(null, pos, clackSfx, SoundCategory.BLOCKS, vol, pitch);
 			}
 		}
@@ -260,12 +263,12 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 					be.traceBallCols,
 					be.traceRailCols,
 					be.shotElapsedSeconds,
-					settled);
+					settled, be.traceOffTable);
 			EightBallRuleEngine.ShotOutcome outcome = be.matchEngine.evaluateShotTrace(trace, be.activeShotSnap);
-			List<BallId> respotted = be.matchEngine.lastRespottedBalls();
-			for (int i = 0; i < respotted.size(); i++) {
-				be.pocketedTrayOrder.remove(respotted.get(i));
-			}
+			be.pocketedTrayOrder.removeIf(id -> {
+				BallState ball = be.matchEngine.findBall(id);
+				return ball != null && !ball.isPocketed();
+			});
 			be.shotInProgress = false;
 			be.activeShotSnap = null;
 			be.clearTrace();
@@ -446,11 +449,12 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		}
 		if (this.world != null && !this.world.isClient) {
 			float eff = (float) input.effectivePower();
-			float vol = 0.35F + 0.65F * eff;
-			float pitch = 0.90F + 0.22F * eff;
-			SoundEvent cueSfx = ModSounds.BILLIARDS_CUE_HIT != null
-					? ModSounds.BILLIARDS_CUE_HIT
-					: SoundEvents.BLOCK_WOOD_HIT;
+			float vol = BilliardsImpactAudio.cueVolume(eff);
+			float pitch = 0.94F + 0.12F * eff + (this.world.getRandom().nextFloat() - 0.5F) * 0.04F;
+			SoundEvent cueSfx = eff < 0.30F ? ModSounds.BILLIARDS_CUE_SOFT : ModSounds.BILLIARDS_CUE_HIT;
+			if (cueSfx == null) {
+				cueSfx = SoundEvents.BLOCK_WOOD_HIT;
+			}
 			this.world.playSound(null, this.pos, cueSfx, SoundCategory.BLOCKS, vol, pitch);
 			boolean seatChanged = false;
 			if (shooter != null) {
@@ -544,6 +548,18 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 
 	public void releaseMaidSeat(UUID maidUuid) {
 		releaseDynamicMaidSeat(maidUuid);
+	}
+
+	public boolean isMaidSeated(UUID maidUuid) {
+		if (maidUuid == null) {
+			return false;
+		}
+		for (int i = 0; i < this.matchFormat.seatCount(); i++) {
+			if (this.seatKinds[i] == BilliardsMaidStateLogic.SeatKind.MAID && maidUuid.equals(this.seatUuids[i])) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public boolean isMaidBoundHere(UUID maidUuid) {
@@ -863,7 +879,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 							.formatted(Formatting.GOLD, Formatting.BOLD);
 		} else if (outcome.isFoul()) {
 			if (this.gameMode == BilliardsGameMode.SNOOKER) {
-				notice = Text.translatable("message.ballsports.billiards.snooker.foul",
+				notice = Text.translatable(outcome.foulType() == EightBallRuleEngine.FoulType.BALL_OFF_TABLE
+						? "message.ballsports.billiards.snooker.off_table" : "message.ballsports.billiards.snooker.foul",
 						this.matchEngine.lastSnookerFoulPenalty(),
 						this.activeShooterText()).formatted(Formatting.RED);
 			} else {
@@ -909,6 +926,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			return "message.ballsports.billiards.foul.scratch";
 		}
 		switch (foul) {
+			case BALL_OFF_TABLE:
+				return "message.ballsports.billiards.foul.off_table";
 			case NO_BALL_HIT:
 				return "message.ballsports.billiards.foul.no_hit";
 			case WRONG_FIRST_CONTACT:
@@ -929,6 +948,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		this.shotElapsedSeconds = 0.0;
 		this.traceFirstHit = null;
 		this.tracePocketed.clear();
+		this.traceOffTable.clear();
 		this.traceAnyRailAfterFirst = false;
 		this.traceObjHitRail.clear();
 		this.traceBallCols = 0;
@@ -1003,6 +1023,9 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		nbt.putInt("SnookerPhase", this.matchEngine.snookerTargetPhase().ordinal());
 		nbt.putInt("SnookerClearIdx", this.matchEngine.snookerClearanceIndex());
 		nbt.putBoolean("ShotInProgress", this.shotInProgress);
+		if (this.shotInProgress && !this.traceOffTable.isEmpty()) {
+			nbt.putIntArray("OffTable", this.traceOffTable.stream().mapToInt(id -> id.number).toArray());
+		}
 		nbt.putBoolean("CueRepositionOpen", this.matchEngine.isCueRepositionOpen());
 
 		for (int i = 0; i < MAX_SEATS; i++) {
@@ -1132,6 +1155,14 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				nbt.getInt("ScoreA"),
 				nbt.getInt("ScoreB"));
 		this.shotInProgress = nbt.getBoolean("ShotInProgress");
+		this.traceOffTable.clear();
+		if (this.shotInProgress) {
+			for (int number : nbt.getIntArray("OffTable")) {
+				if (number >= 0 && number < BallId.values().length) {
+					this.traceOffTable.add(BallId.byNumber(number));
+				}
+			}
+		}
 		this.seriesSession = nbt.containsUuid("SeriesSession") && nbt.contains("SeriesBoard")
 				? nbt.getUuid("SeriesSession") : null;
 		this.seriesBoard = this.seriesSession != null ? BlockPos.fromLong(nbt.getLong("SeriesBoard")) : null;
@@ -1183,7 +1214,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		} else {
 			for (int i = 0; i < loaded.size(); i++) {
 				BallState b = loaded.get(i);
-				if (b.isPocketed() && b.id().isObjectBall()) {
+				if (b.isPocketed() && b.pocketId() != BallState.OFF_TABLE && b.id().isObjectBall()) {
 					this.pocketedTrayOrder.add(b.id());
 				}
 			}

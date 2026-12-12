@@ -188,11 +188,9 @@ public final class MaidPingPongCompat {
 			List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box, m -> m != null && m.isAlive());
 			for (int i = 0; i < maids.size(); i++) {
 				EntityMaid maid = maids.get(i);
-				boolean holdsSportItem = PingPongPaddleItem.isPingPongPaddle(maid.getMainHandStack())
-						|| maid.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
-						|| MaidBallSportsTask.UID.equals(maid.getTask().getUid());
-				if (holdsSportItem) {
-					anchorMaidSafeInPlace(world, maid, maid.getBlockPos());
+				if (MaidSportsMovement.release(maid)) {
+					maid.getNavigation().stop();
+					reclaimInvalidMatchBallsForMaid(maid);
 				}
 			}
 		});
@@ -334,14 +332,13 @@ public final class MaidPingPongCompat {
 			String factionModelId = sideSign < 0 ? MODEL_WINE_FOX : MODEL_SNOW_FOX;
 			for (int idx = 0; idx < teamSize; idx++) {
 				Vec3d spawnPos = ArenaBallPredictionCache.computeArenaGridSpot(table, sideSign, idx, teamSize);
-				BlockPos maidHomePos = BlockPos.ofFloored(spawnPos);
+				BlockPos spawnBlock = BlockPos.ofFloored(spawnPos);
 				Vec3d toCenter = table.center.subtract(spawnPos);
 				float yaw = (float) (MathHelper.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
 				EntityMaid maid = new EntityMaid(world);
 				maid.refreshPositionAndAngles(spawnPos.x, spawnPos.y, spawnPos.z, yaw, 0.0F);
-				maid.initialize(world, world.getLocalDifficulty(maidHomePos),
+				maid.initialize(world, world.getLocalDifficulty(spawnBlock),
 						SpawnReason.COMMAND, null, null);
-				// 在 initialize 之后统一设置阵营皮肤与全天居家模式（Home 锚定到女仆自身端线格，严禁锚到球台中心）
 				maid.setModelId(factionModelId);
 				maid.setYaw(yaw);
 				maid.setHeadYaw(yaw);
@@ -349,14 +346,6 @@ public final class MaidPingPongCompat {
 				maid.setOwner(actor);
 				maid.setInSittingPose(false);
 				maid.setSchedule(MaidSchedule.ALL);
-				maid.setHomeModeEnable(true);
-				maid.getSchedulePos().setWorkPos(maidHomePos);
-				maid.getSchedulePos().setIdlePos(maidHomePos);
-				maid.getSchedulePos().setSleepPos(maidHomePos);
-				maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
-				maid.getSchedulePos().setConfigured(true);
-				maid.getSchedulePos().setHomeModeEnable(maid, maidHomePos);
-				maid.setPositionTarget(maidHomePos, 64);
 				maid.setStackInHand(Hand.MAIN_HAND, selectArenaPaddle(s, idx));
 				if (board == null) {
 					maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.PINGPONG_BALL, 1));
@@ -367,6 +356,7 @@ public final class MaidPingPongCompat {
 				maid.addCommandTag(ARENA_MAID_TAG);
 				if (world.spawnEntity(maid)) {
 					maid.refreshBrain(world);
+					MaidSportsMovement.playing(maid);
 					list.add(maid);
 				}
 			}
@@ -573,12 +563,12 @@ public final class MaidPingPongCompat {
 			String factionModelId = sideSign < 0 ? MODEL_WINE_FOX : MODEL_SNOW_FOX;
 			for (int idx = 0; idx < teamSize; idx++) {
 				Vec3d spawnPos = BadmintonPredictionCache.computeCourtGridSpot(court, sideSign, idx, teamSize);
-				BlockPos maidHomePos = BlockPos.ofFloored(spawnPos);
+				BlockPos spawnBlock = BlockPos.ofFloored(spawnPos);
 				Vec3d toCenter = court.center.subtract(spawnPos);
 				float yaw = (float) (MathHelper.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
 				EntityMaid maid = new EntityMaid(world);
 				maid.refreshPositionAndAngles(spawnPos.x, spawnPos.y, spawnPos.z, yaw, 0.0F);
-				maid.initialize(world, world.getLocalDifficulty(maidHomePos), SpawnReason.COMMAND, null, null);
+				maid.initialize(world, world.getLocalDifficulty(spawnBlock), SpawnReason.COMMAND, null, null);
 				maid.setModelId(factionModelId);
 				maid.setYaw(yaw);
 				maid.setHeadYaw(yaw);
@@ -586,14 +576,6 @@ public final class MaidPingPongCompat {
 				maid.setOwner(actor);
 				maid.setInSittingPose(false);
 				maid.setSchedule(MaidSchedule.ALL);
-				maid.setHomeModeEnable(true);
-				maid.getSchedulePos().setWorkPos(maidHomePos);
-				maid.getSchedulePos().setIdlePos(maidHomePos);
-				maid.getSchedulePos().setSleepPos(maidHomePos);
-				maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
-				maid.getSchedulePos().setConfigured(true);
-				maid.getSchedulePos().setHomeModeEnable(maid, maidHomePos);
-				maid.setPositionTarget(maidHomePos, 36);
 				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.MAID_BADMINTON_RACKET));
 				if (board == null) {
 					maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.SHUTTLECOCK, 1));
@@ -604,6 +586,7 @@ public final class MaidPingPongCompat {
 				maid.addCommandTag(ARENA_MAID_TAG);
 				if (world.spawnEntity(maid)) {
 					maid.refreshBrain(world);
+					MaidSportsMovement.playing(maid);
 					list.add(maid);
 				}
 			}
@@ -846,53 +829,5 @@ public final class MaidPingPongCompat {
 			removed = Math.max(0, removed - 1);
 		}
 		return removed;
-	}
-
-	/**
-	 * 场地拆除或赛中异常离场时，将女仆稳稳锚定在原地周边安全地面，防止触发远距 Home/Owner 瞬移。
-	 */
-	public static void anchorMaidSafeInPlace(ServerWorld world, EntityMaid maid, BlockPos hintPos) {
-		if (world == null || maid == null) {
-			return;
-		}
-		BlockPos base = hintPos != null ? hintPos : maid.getBlockPos();
-		BlockPos safe = base;
-		boolean found = false;
-		BlockPos[] offsets = new BlockPos[] {
-				base,
-				base.up(),
-				base.down(),
-				base.north(),
-				base.south(),
-				base.east(),
-				base.west()
-		};
-		for (int i = 0; i < offsets.length; i++) {
-			BlockPos c = offsets[i];
-			if (!world.getBlockState(c.down()).getCollisionShape(world, c.down()).isEmpty()
-					&& world.getBlockState(c).getCollisionShape(world, c).isEmpty()
-					&& world.getBlockState(c.up()).getCollisionShape(world, c.up()).isEmpty()) {
-				safe = c;
-				found = true;
-				break;
-			}
-		}
-		if (!found) {
-			safe = maid.getBlockPos();
-		}
-		maid.getNavigation().stop();
-		maid.setVelocity(Vec3d.ZERO);
-		maid.fallDistance = 0.0F;
-		maid.setInSittingPose(false);
-		maid.setSchedule(MaidSchedule.ALL);
-		maid.setHomeModeEnable(true);
-		maid.getSchedulePos().setWorkPos(safe);
-		maid.getSchedulePos().setIdlePos(safe);
-		maid.getSchedulePos().setSleepPos(safe);
-		maid.getSchedulePos().setDimension(world.getRegistryKey().getValue());
-		maid.getSchedulePos().setConfigured(true);
-		maid.getSchedulePos().setHomeModeEnable(maid, safe);
-		maid.setPositionTarget(safe, 16);
-		reclaimInvalidMatchBallsForMaid(maid);
 	}
 }

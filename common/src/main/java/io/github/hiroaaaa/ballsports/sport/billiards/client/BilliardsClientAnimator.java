@@ -233,7 +233,7 @@ public final class BilliardsClientAnimator {
 		pose.localYaw = localYaw;
 		pose.anchorYaw = anchorYaw;
 		pose.elevation = elevation;
-		pose.power = MathHelper.clamp(power, 0.08F, 1.0F);
+		pose.power = MathHelper.clamp(power, (float) BilliardsStanceLogic.MIN_POWER, 1.0F);
 		pose.usingRestCue = usingRestCue;
 		pose.tipX = tipX;
 		pose.tipY = tipY;
@@ -446,16 +446,18 @@ public final class BilliardsClientAnimator {
 
 		// Shoulders sit 2px below neck along the leaned torso axis
 		float shoulderY = neckY + 2.0F * cosT;
-		float shoulderZ = neckZ + 2.0F * sinT;
 		float cosYaw = MathHelper.cos(bodyYaw);
 		float sinYaw = MathHelper.sin(bodyYaw);
 
-		model.rightArm.pivotX = -5.0F * cosYaw;
+		float shoulderX = 2.0F * sinT * sinYaw;
+		float shoulderZ = neckZ + 2.0F * sinT * cosYaw;
+		float shoulderWidth = 5.0F + 0.5F * blend;
+		model.rightArm.pivotX = shoulderX - shoulderWidth * cosYaw;
 		model.rightArm.pivotY = shoulderY;
-		model.rightArm.pivotZ = shoulderZ + 5.0F * sinYaw;
-		model.leftArm.pivotX = 5.0F * cosYaw;
+		model.rightArm.pivotZ = shoulderZ + shoulderWidth * sinYaw;
+		model.leftArm.pivotX = shoulderX + shoulderWidth * cosYaw;
 		model.leftArm.pivotY = shoulderY;
-		model.leftArm.pivotZ = shoulderZ - 5.0F * sinYaw;
+		model.leftArm.pivotZ = shoulderZ - shoulderWidth * sinYaw;
 
 		net.minecraft.client.model.ModelPart cueArm = leftMain ? model.leftArm : model.rightArm;
 		net.minecraft.client.model.ModelPart bridgeArm = leftMain ? model.rightArm : model.leftArm;
@@ -481,18 +483,44 @@ public final class BilliardsClientAnimator {
 			BilliardsCuePose cue = BilliardsCuePose.resolve(table, effYaw, pose.elevation, strokeMeters,
 					effTipX, effTipY, pose.hasLockedOrigin && stroking, pose.originX, pose.originZ);
 			if (cue != null) {
-				pointArmAtGrip(player, cueArm, BilliardsCuePose.toWorld(table, cue.hand(false, leftMain)), tickDelta, blend);
+				pointRearArm(player, cueArm, BilliardsCuePose.toWorld(table, cue.hand(false, leftMain)),
+						tickDelta, blend, bodyYaw, sideSign, strokeNorm, cue.elevation);
 				pointArmAtGrip(player, bridgeArm, BilliardsCuePose.toWorld(table, cue.hand(true, !leftMain)), tickDelta, blend);
 			}
 		}
 		return true;
 	}
 
+	private static Vec3d modelGrip(AbstractClientPlayerEntity player, Vec3d grip, float tickDelta) {
+		float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw);
+		return grip.subtract(player.getLerpedPos(tickDelta))
+				.rotateY((float) Math.toRadians(bodyYaw - 180.0F)).multiply(1.0 / 0.9375);
+	}
+
+	private static void pointRearArm(AbstractClientPlayerEntity player, ModelPart arm, Vec3d grip,
+									 float tickDelta, float blend, float torsoYaw, float side, float stroke, double elevation) {
+		Vec3d inBody = modelGrip(player, grip, tickDelta);
+		double dx = -16.0 * inBody.x - arm.pivotX;
+		double dy = 16.0 * (1.501 - inBody.y) - arm.pivotY;
+		double dz = 16.0 * inBody.z - arm.pivotZ;
+		// In the torso frame the shaft can cross the chest, but a rigid upper arm cannot.
+		double cos = Math.cos(torsoYaw);
+		double sin = Math.sin(torsoYaw);
+		double outward = Math.max(0.6, -side * (dx * cos - dz * sin));
+		double rear = Math.max(3.0 + 3.0 * Math.sin(elevation) - 2.0 * stroke, dz * cos + dx * sin);
+		double horizontal = Math.hypot(outward, rear);
+		float pitch = (float) Math.atan2(horizontal, dy);
+		float yaw = torsoYaw + (float) Math.atan2(-side * outward, rear);
+		arm.pitch = MathHelper.lerp(blend, arm.pitch, pitch);
+		arm.yaw = MathHelper.lerp(blend, arm.yaw, yaw);
+		arm.roll *= 1.0F - blend;
+		float reach = (float) (Math.hypot(horizontal, dy) / 10.0);
+		arm.yScale = MathHelper.lerp(blend, 1.0F, MathHelper.clamp(reach, 0.85F, 1.35F));
+	}
+
 	private static void pointArmAtGrip(AbstractClientPlayerEntity player, ModelPart arm, Vec3d grip,
 									  float tickDelta, float blend) {
-		float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw);
-		Vec3d inBody = grip.subtract(player.getLerpedPos(tickDelta))
-				.rotateY((float) Math.toRadians(bodyYaw - 180.0F)).multiply(1.0 / 0.9375);
+		Vec3d inBody = modelGrip(player, grip, tickDelta);
 		double dx = -16.0 * inBody.x - arm.pivotX;
 		double dy = 16.0 * (1.501 - inBody.y) - arm.pivotY;
 		double dz = 16.0 * inBody.z - arm.pivotZ;
