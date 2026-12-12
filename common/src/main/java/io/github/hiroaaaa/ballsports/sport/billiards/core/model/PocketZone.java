@@ -12,6 +12,8 @@ public final class PocketZone {
 	private final double captureRadius;
 	private final double openingRadius;
 	private final boolean corner;
+	private final double mouth;
+	private final double lipOffset;
 
 	public PocketZone(int id,
 					  String name,
@@ -19,12 +21,15 @@ public final class PocketZone {
 					  double z,
 					  double openingRadius,
 					  double ballRadius,
+					  double mouth,
 					  boolean corner) {
 		this.id = id;
 		this.name = name;
 		this.x = x;
 		this.z = z;
-		this.captureRadius = openingRadius - ballRadius;
+		this.mouth = mouth;
+		this.lipOffset = corner ? openingRadius / Math.sqrt(2.0) : openingRadius;
+		this.captureRadius = mouth - ballRadius * 0.5;
 		this.openingRadius = openingRadius;
 		this.corner = corner;
 	}
@@ -62,6 +67,19 @@ public final class PocketZone {
 	}
 
 	public boolean captures(double bx, double bz) {
-		return distanceTo(bx, bz) <= this.captureRadius;
+		return contains(bx, bz, 1.0e-9, captureRadius);
+	}
+
+	// Bank-shot planning tests the center line one ball radius inside the cushion.
+	boolean nearMouth(double bx, double bz, double radius) {
+		return contains(bx, bz, -radius - 1.0e-9, mouth);
+	}
+
+	private boolean contains(double bx, double bz, double minDepth, double width) {
+		double dz = (bz - z) * Math.signum(z);
+		double dx = corner ? (bx - x) * Math.signum(x) : -Math.abs(bx);
+		double depth = (corner ? Math.max(dx, dz) : dz) + lipOffset;
+		double lateral = corner ? -Math.min(dx, dz) - lipOffset : Math.abs(bx);
+		return depth > minDepth && depth <= lipOffset + openingRadius && lateral <= width;
 	}
 }

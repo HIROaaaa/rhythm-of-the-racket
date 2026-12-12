@@ -21,12 +21,16 @@ final class BilliardsCuePose {
 		this.axis = axis;
 		this.yaw = yaw;
 		this.elevation = elevation;
-		this.gap = Math.max(0.0, BilliardsCueGeometry.READY_GAP - stroke);
+		this.gap = BilliardsCueGeometry.strokeGap(axis, stroke);
 		this.side = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw));
 	}
 
 	static BilliardsCuePose resolve(BilliardsTableBlockEntity table, double yaw, double elevation, double stroke,
 								  double tipX, double tipY, boolean locked, double x, double z) {
+		if (!Double.isFinite(yaw) || !Double.isFinite(tipX) || !Double.isFinite(tipY)
+				|| (locked && (!Double.isFinite(x) || !Double.isFinite(z)))) {
+			return null;
+		}
 		BallState cue = locked ? new BallState(BallId.CUE_BALL, x, z)
 				: table.getMatchEngine().findBall(BallId.CUE_BALL);
 		if (cue == null || cue.isPocketed()) {

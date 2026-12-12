@@ -299,6 +299,12 @@ public final class BilliardsStanceLogic {
 		return state == null ? AimState.initialDefault().toShotInput() : state.toShotInput();
 	}
 
+	public static final long STROKE_DURATION_NANOS = 550_000_000L;
+
+	public static boolean strokeActive(long start, long now) {
+		return start != 0L && now - start >= 0L && now - start < STROKE_DURATION_NANOS;
+	}
+
 	/**
 	 * Three-phase cue stroke offset curve in meters along the shooting axis:
 	 * pullback (-), rapid forward impact (+), and smooth return to 0.
@@ -307,9 +313,9 @@ public final class BilliardsStanceLogic {
 		if (!Double.isFinite(progress) || progress <= 0.0 || progress >= 1.0) {
 			return 0.0;
 		}
-		double p = clamp(power, 0.0, 1.0);
-		double maxPullback = -(0.22 + 0.16 * p);
-		double maxThrust = 0.18 + 0.12 * p;
+		double p = Double.isFinite(power) ? clamp(power, 0.0, 1.0) : DEFAULT_POWER;
+		double maxPullback = -(0.17 + 0.08 * p);
+		double maxThrust = 0.08 + 0.04 * p;
 		if (progress <= 0.32) {
 			double t = smoothstep(progress / 0.32);
 			return t * maxPullback;

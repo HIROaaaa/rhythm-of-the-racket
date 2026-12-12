@@ -24,6 +24,15 @@ public final class BilliardsHudOverlay {
 	private BilliardsHudOverlay() {
 	}
 
+	// The lowest control glyph (including shadow) ends 13 px below the anchor.
+	static int stanceAnchor(int height) {
+		return Math.max(100, height - 89);
+	}
+
+	static float stanceScale(int height) {
+		return Math.min(1.0F, Math.max(1, height - 76) / 113.0F);
+	}
+
 	public static BilliardsTableBlockEntity target(MinecraftClient client) {
 		if (client.player == null || client.world == null
 				|| (!BilliardsAimController.isInStance() && !BilliardsCueItem.isHoldingCue(client.player))) {
@@ -41,6 +50,12 @@ public final class BilliardsHudOverlay {
 		int sw = client.getWindow().getScaledWidth();
 		int sh = client.getWindow().getScaledHeight();
 		int cx = sw / 2;
+		if (inStance) {
+			float scale = stanceScale(sh);
+			context.getMatrices().push();
+			context.getMatrices().translate(cx * (1 - scale), 0, 0);
+			context.getMatrices().scale(scale, scale, 1);
+		}
 
 		BilliardsMatchEngine match = table.getMatchEngine();
 		Text status = buildStatusText(table, match);
@@ -57,8 +72,7 @@ public final class BilliardsHudOverlay {
 			context.drawCenteredTextWithShadow(client.textRenderer, rackScore, cx, 15, 0xFFFFD278);
 		}
 
-		boolean hasArmor = client.player.getArmor() > 0;
-		int baseBottom = sh - (hasArmor ? 54 : 44);
+		int baseBottom = stanceAnchor(sh);
 		if (!inStance) {
 			return;
 		}
@@ -118,6 +132,7 @@ public final class BilliardsHudOverlay {
 
 		Text controls = Text.translatable("hud.ballsports.billiards.controls").formatted(Formatting.GRAY);
 		context.drawCenteredTextWithShadow(client.textRenderer, controls, cx, barY + 27, 0xFFFFFFFF);
+		context.getMatrices().pop();
 	}
 
 	static Text describeTip(double tipX, double tipY) {

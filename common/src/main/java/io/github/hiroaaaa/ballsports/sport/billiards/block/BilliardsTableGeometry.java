@@ -159,20 +159,15 @@ public final class BilliardsTableGeometry {
 
 	private static List<Piece> buildCollision(TableDimensions dims, List<Piece> structure) {
 		List<Piece> boxes = new ArrayList<Piece>(structure);
-		float bedX = (float) (dims.halfLength() * RENDER_SCALE);
-		float bedZ = (float) (dims.halfWidth() * RENDER_SCALE);
 		for (PocketZone pocket : dims.pockets()) {
 			List<PocketEdge> outline = pocketOutline(dims, pocket);
 			float x = outline.get(0).x;
 			float xOuter = outline.get(5).x;
-			float z = Math.copySign(bedZ, (float) pocket.z());
-			float zOuter = z + Math.signum(z) * OUTER_OFFSET;
+			float zOuter = outline.get(6).z;
+			float zWall = pocketWall(pocket, pocket.z());
+			addBounds(boxes, x, xOuter, zWall, zOuter, DECK_BOTTOM, RAIL_TOP_Y);
 			if (pocket.isCorner()) {
-				float zJaw = outline.get(3).z;
-				addPocketDeck(boxes, pocket, x, xOuter, z, zOuter);
-				addPocketDeck(boxes, pocket, Math.copySign(bedX, xOuter), xOuter, zJaw, z);
-			} else {
-				addPocketDeck(boxes, pocket, x, xOuter, z, zOuter);
+				addBounds(boxes, pocketWall(pocket, pocket.x()), xOuter, outline.get(3).z, zWall, DECK_BOTTOM, RAIL_TOP_Y);
 			}
 			for (int i = 0; i < outline.size(); i++) {
 				PocketEdge a = outline.get(i);
@@ -188,32 +183,8 @@ public final class BilliardsTableGeometry {
 		return boxes;
 	}
 
-	private static void addPocketDeck(List<Piece> boxes, PocketZone pocket, float ax, float bx, float az, float bz) {
-		float x0 = Math.min(ax, bx);
-		float x1 = Math.max(ax, bx);
-		float z0 = Math.min(az, bz);
-		float z1 = Math.max(az, bz);
-		float cx = (float) (pocket.x() * RENDER_SCALE);
-		float cz = (float) (pocket.z() * RENDER_SCALE);
-		float radius = (float) (pocket.openingRadius() * RENDER_SCALE);
-		int rows = (int) Math.ceil((z1 - z0) / 0.016F);
-		for (int i = 0; i < rows; i++) {
-			float near = z0 + (z1 - z0) * i / rows;
-			float far = z0 + (z1 - z0) * (i + 1) / rows;
-			float dz = Math.max(0.0F, Math.max(near - cz, cz - far));
-			if (dz >= radius) {
-				addBounds(boxes, x0, x1, near, far, DECK_BOTTOM, FELT_Y);
-			} else {
-				// Leave the full circular opening clear even where a voxel row crosses the rim.
-				float halfGap = (float) Math.sqrt(radius * radius - dz * dz);
-				if (cx - halfGap > x0) {
-					addBounds(boxes, x0, Math.min(x1, cx - halfGap), near, far, DECK_BOTTOM, FELT_Y);
-				}
-				if (cx + halfGap < x1) {
-					addBounds(boxes, Math.max(x0, cx + halfGap), x1, near, far, DECK_BOTTOM, FELT_Y);
-				}
-			}
-		}
+	public static float pocketWall(PocketZone pocket, double center) {
+		return (float) ((Math.abs(center) + pocket.openingRadius()) * Math.signum(center) * RENDER_SCALE);
 	}
 
 	private static void addBounds(List<Piece> boxes, float ax, float bx, float az, float bz, float y0, float y1) {

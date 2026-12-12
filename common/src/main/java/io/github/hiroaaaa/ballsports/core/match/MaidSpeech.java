@@ -7,6 +7,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerCommonNetworkHandler;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
@@ -115,8 +116,10 @@ public final class MaidSpeech {
 		for (ServerPlayerEntity player : world.getPlayers()) {
 			float volume = game.volume(player.squaredDistanceTo(maid));
 			if (volume <= 0) continue;
-			player.networkHandler.sendPacket(new PlaySoundS2CPacket(Registries.SOUND_EVENT.getEntry(sound),
-					SoundCategory.VOICE, maid.getX(), maid.getEyeY(), maid.getZ(), volume, 1F, world.random.nextLong()));
+			// The two-argument send has a stable name in both mappings. Vanilla passes a null callback.
+			ServerCommonNetworkHandler connection = player.networkHandler;
+			connection.send(new PlaySoundS2CPacket(Registries.SOUND_EVENT.getEntry(sound),
+					SoundCategory.VOICE, maid.getX(), maid.getEyeY(), maid.getZ(), volume, 1F, world.random.nextLong()), null);
 			player.sendMessage(chat, false);
 			heard = true;
 		}

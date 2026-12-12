@@ -9,6 +9,10 @@ import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules.Line;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -17,6 +21,29 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MaidVoiceRulesTest {
+	@Test
+	void soundPacketUsesTheMappingStableSendOverload() throws java.io.IOException {
+		Set<String> owners = new HashSet<>();
+		try (java.io.InputStream in = MaidSpeech.class.getResourceAsStream("MaidSpeech.class")) {
+			new ClassReader(in).accept(new ClassVisitor(Opcodes.ASM9) {
+				@Override
+				public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+					return new MethodVisitor(Opcodes.ASM9) {
+						@Override
+						public void visitMethodInsn(int opcode, String owner, String method, String descriptor, boolean itf) {
+							if ("sendPacket".equals(method) || "send".equals(method)) {
+								owners.add(owner + "." + method + descriptor);
+							}
+						}
+					};
+				}
+			}, ClassReader.SKIP_DEBUG);
+		}
+		assertEquals(java.util.Collections.singleton(
+				"net/minecraft/server/network/ServerCommonNetworkHandler.send(Lnet/minecraft/network/packet/Packet;"
+						+ "Lnet/minecraft/network/PacketCallbacks;)V"), owners);
+	}
+
 	@Test
 	void venueAndSpeakerCooldownsAreIndependentAndFinalesWaitForAudio() {
 		MaidVoiceRules rules = new MaidVoiceRules();

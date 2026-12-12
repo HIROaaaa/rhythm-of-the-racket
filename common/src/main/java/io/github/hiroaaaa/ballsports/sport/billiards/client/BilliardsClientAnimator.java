@@ -37,8 +37,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class BilliardsClientAnimator {
 
-	public static final float WORLD_CUE_TAKEOVER_BLEND = 0.08F;
-	private static final long STROKE_DURATION_NANOS = 550_000_000L;
 	private static final long REMOTE_STANCE_TIMEOUT_NANOS = 2_500_000_000L;
 
 	public static final class TableCueVisual {
@@ -156,6 +154,11 @@ public final class BilliardsClientAnimator {
 		if (playerUuid == null) {
 			return;
 		}
+		if (!stanceActive && strokeStartNanos == 0L) {
+			// First person never ticks the third-person model blend. Retire it explicitly.
+			ACTORS.remove(playerUuid);
+			return;
+		}
 		ActorPose pose = ACTORS.computeIfAbsent(playerUuid, k -> new ActorPose());
 		pose.isLocal = true;
 		pose.entityId = entityId;
@@ -270,7 +273,7 @@ public final class BilliardsClientAnimator {
 		while (it.hasNext()) {
 			ActorPose pose = it.next().getValue();
 			boolean stroking = isStrokingNow(pose, now);
-			if (!pose.isLocal && pose.strokeStartNanos > 0L && !stroking) {
+			if (!pose.isLocal && pose.strokeStartNanos != 0L && !stroking) {
 				pose.strokeStartNanos = 0L;
 				pose.stanceActive = false;
 			}
@@ -299,7 +302,7 @@ public final class BilliardsClientAnimator {
 			float blend = pose.isLocal && !stroking
 					? (float) BilliardsAimController.getStanceBlend()
 					: (wantActive ? Math.max(0.25F, pose.curBlend) : pose.curBlend);
-			if (wantActive || blend > WORLD_CUE_TAKEOVER_BLEND) {
+			if (wantActive) {
 				double offset = stroking
 						? BilliardsStanceLogic.computeStrokeOffset(strokeProgress(pose, now), pose.power)
 						: 0.0;
@@ -317,7 +320,7 @@ public final class BilliardsClientAnimator {
 						pose.hasLockedOrigin,
 						pose.originX,
 						pose.originZ,
-						MathHelper.clamp(wantActive ? Math.max(0.25F, blend) : blend, 0.0F, 1.0F), pose.elevation, pose.isLocal));
+						MathHelper.clamp(blend, 0.25F, 1.0F), pose.elevation, pose.isLocal));
 			}
 		}
 		return out;
@@ -485,37 +488,26 @@ public final class BilliardsClientAnimator {
 		if (!firstPerson && !thirdPerson) {
 			return false;
 		}
-		MinecraftClient mc = MinecraftClient.getInstance();
-		if (entity == mc.player) {
-			if (BilliardsAimController.isInStance()
-					|| BilliardsAimController.isStrokeAnimating()
-					|| BilliardsAimController.getStanceBlend() > WORLD_CUE_TAKEOVER_BLEND) {
-				return true;
-			}
-		}
 		ActorPose actor = ACTORS.get(entity.getUuid());
-		if (actor != null) {
-			long now = System.nanoTime();
-			boolean stroking = isStrokingNow(actor, now);
-			if (!actor.isLocal && actor.strokeStartNanos > 0L && !stroking) {
-				actor.strokeStartNanos = 0L;
-				actor.stanceActive = false;
-			}
-			if (!actor.isLocal && (now - actor.lastUpdateNanos) > REMOTE_STANCE_TIMEOUT_NANOS && !stroking) {
-				actor.stanceActive = false;
-				actor.strokeStartNanos = 0L;
-			}
-			if (actor.stanceActive || stroking || (actor.isLocal && actor.curBlend > WORLD_CUE_TAKEOVER_BLEND)) {
-				return true;
-			}
+		if (actor == null || actor.tablePos == null) {
+			return false;
 		}
-		if (!(entity instanceof AbstractClientPlayerEntity)) {
-			EntityAnimCache.BonePose maidPose = EntityAnimCache.sample(entity.getId());
-			if (maidPose != null && maidPose.sportType == EntityAnimCache.SPORT_BILLIARDS) {
-				return true;
-			}
+		long now = System.nanoTime();
+		boolean stroking = isStrokingNow(actor, now);
+		if (!stroking && (!actor.stanceActive || actor.strokeStartNanos != 0L
+				|| (!actor.isLocal && now - actor.lastUpdateNanos > REMOTE_STANCE_TIMEOUT_NANOS))) {
+			return false;
 		}
-		return false;
+		BlockEntity block = entity.getWorld().getBlockEntity(actor.tablePos);
+		if (!(block instanceof BilliardsTableBlockEntity)) {
+			return false;
+		}
+		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) block;
+		boolean smooth = !actor.isLocal && actor.smoothInit;
+		return table.getRackAnimTicks() <= 0 && BilliardsCuePose.resolve(table,
+				smooth ? actor.smoothYaw : actor.localYaw, actor.elevation, 0.0,
+				smooth ? actor.smoothTipX : actor.tipX, smooth ? actor.smoothTipY : actor.tipY,
+				actor.hasLockedOrigin && stroking, actor.originX, actor.originZ) != null;
 	}
 
 	public static boolean shouldHideFirstPersonCue(LivingEntity entity) {
@@ -547,6 +539,9 @@ public final class BilliardsClientAnimator {
 		ActorPose actor = ACTORS.get(entity.getUuid());
 		if (actor != null) {
 			boolean stroking = isStrokingNow(actor, now);
+			if (actor.isLocal || (!stroking && (!actor.stanceActive || now - actor.lastUpdateNanos > REMOTE_STANCE_TIMEOUT_NANOS))) {
+				return;
+			}
 			blend = actor.curBlend;
 			if (stroking) {
 				strokeMeters = BilliardsStanceLogic.computeStrokeOffset(strokeProgress(actor, now), actor.power);
@@ -593,13 +588,13 @@ public final class BilliardsClientAnimator {
 	}
 
 	private static boolean isStrokingNow(ActorPose pose, long now) {
-		return pose.strokeStartNanos > 0L && (now - pose.strokeStartNanos) < STROKE_DURATION_NANOS;
+		return BilliardsStanceLogic.strokeActive(pose.strokeStartNanos, now);
 	}
 
 	private static float strokeProgress(ActorPose pose, long now) {
-		if (pose.strokeStartNanos <= 0L) {
+		if (pose.strokeStartNanos == 0L) {
 			return 0.0F;
 		}
-		return MathHelper.clamp((float) (now - pose.strokeStartNanos) / (float) STROKE_DURATION_NANOS, 0.0F, 1.0F);
+		return MathHelper.clamp((float) (now - pose.strokeStartNanos) / (float) BilliardsStanceLogic.STROKE_DURATION_NANOS, 0.0F, 1.0F);
 	}
 }

@@ -42,6 +42,13 @@ public final class BilliardsCueGeometry {
 		}
 	}
 
+	// A negative gap is follow-through beyond contact. Keep the tip above the cloth on steep shots.
+	public static double strokeGap(Axis axis, double stroke) {
+		double limit = axis.rearY > 0.0 ? Math.max(0.0, (axis.y - SECTION_RADII[0]) / axis.rearY) : 0.10;
+		double offset = Double.isFinite(stroke) ? stroke : 0.0;
+		return Math.max(-Math.min(0.10, limit), READY_GAP - Math.max(-0.25, offset));
+	}
+
 	public static Axis axis(BallState cue, double radius, double yaw, double elevation, double tipX, double tipY) {
 		double ux = Math.cos(yaw);
 		double uz = Math.sin(yaw);

@@ -10,9 +10,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.BLOCKS_PER_METER;
+import static io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableGeometry.pocketWall;
 
-/** Radial strips connecting the circular well to the bed, beveled jaws and exterior frame. */
+/** The vertical well follows the rail ends and the inner edges of the frame. */
 final class BilliardsPocketMesh {
 	private static final List<List<Segment>> POOL = build(TableDimensions.STANDARD_CHINESE_EIGHT_BALL);
 	private static final List<List<Segment>> SNOOKER = build(TableDimensions.snooker());
@@ -22,16 +22,19 @@ final class BilliardsPocketMesh {
 		final Surface surface;
 		final boolean exterior;
 
-		Segment(float cx, float cz, float radius, PocketEdge a, PocketEdge b, float t) {
-			outerX = a.x + (b.x - a.x) * t;
-			outerZ = a.z + (b.z - a.z) * t;
-			outerY = a.top + (b.top - a.top) * t;
-			double scale = radius / Math.hypot(outerX - cx, outerZ - cz);
-			x = (float) (cx + (outerX - cx) * scale);
-			z = (float) (cz + (outerZ - cz) * scale);
+		Segment(PocketEdge a, PocketZone pocket) {
+			outerX = a.x;
+			outerZ = a.z;
+			outerY = a.top;
+			x = pocket.isCorner() ? clip(a.x, pocketWall(pocket, pocket.x())) : a.x;
+			z = clip(a.z, pocketWall(pocket, pocket.z()));
 			surface = a.surface;
 			exterior = a.exterior;
 		}
+	}
+
+	private static float clip(float coordinate, float wall) {
+		return wall > 0 ? Math.min(coordinate, wall) : Math.max(coordinate, wall);
 	}
 
 	static List<Segment> segments(TableDimensions dims, PocketZone pocket) {
@@ -43,16 +46,8 @@ final class BilliardsPocketMesh {
 		for (PocketZone pocket : dims.pockets()) {
 			List<PocketEdge> outline = BilliardsTableGeometry.pocketOutline(dims, pocket);
 			List<Segment> segments = new ArrayList<>();
-			float cx = (float) (pocket.x() * BLOCKS_PER_METER);
-			float cz = (float) (pocket.z() * BLOCKS_PER_METER);
-			float radius = (float) (pocket.openingRadius() * BLOCKS_PER_METER);
-			for (int i = 0; i < outline.size(); i++) {
-				PocketEdge a = outline.get(i);
-				PocketEdge b = outline.get((i + 1) % outline.size());
-				int count = (int) Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (radius * 0.12));
-				for (int j = 0; j < count; j++) {
-					segments.add(new Segment(cx, cz, radius, a, b, (float) j / count));
-				}
+			for (PocketEdge edge : outline) {
+				segments.add(new Segment(edge, pocket));
 			}
 			result.add(Collections.unmodifiableList(segments));
 		}

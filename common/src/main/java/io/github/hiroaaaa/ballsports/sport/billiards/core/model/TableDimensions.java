@@ -32,18 +32,18 @@ public final class TableDimensions {
 		this.headStringX = headStringX;
 		this.footSpotX = footSpotX;
 
-		// The well rims are tangent to the rectangular bed at the corner or side midpoint.
+		// Keep the aiming centers on the bisectors of the straight pocket mouths.
 		double cornerOffset = openingRadius / Math.sqrt(2.0);
 		double cornerX = halfLength + cornerOffset;
 		double cornerZ = halfWidth + cornerOffset;
 		double sideZ = halfWidth + openingRadius;
 		this.pockets = Collections.unmodifiableList(Arrays.asList(
-				new PocketZone(0, "CORNER_TOP_LEFT", -cornerX, -cornerZ, openingRadius, ballRadius, true),
-				new PocketZone(1, "CORNER_TOP_RIGHT", cornerX, -cornerZ, openingRadius, ballRadius, true),
-				new PocketZone(2, "CORNER_BOTTOM_LEFT", -cornerX, cornerZ, openingRadius, ballRadius, true),
-				new PocketZone(3, "CORNER_BOTTOM_RIGHT", cornerX, cornerZ, openingRadius, ballRadius, true),
-				new PocketZone(4, "SIDE_TOP", 0.0, -sideZ, openingRadius, ballRadius, false),
-				new PocketZone(5, "SIDE_BOTTOM", 0.0, sideZ, openingRadius, ballRadius, false)));
+				new PocketZone(0, "CORNER_TOP_LEFT", -cornerX, -cornerZ, openingRadius, ballRadius, cornerMouth, true),
+				new PocketZone(1, "CORNER_TOP_RIGHT", cornerX, -cornerZ, openingRadius, ballRadius, cornerMouth, true),
+				new PocketZone(2, "CORNER_BOTTOM_LEFT", -cornerX, cornerZ, openingRadius, ballRadius, cornerMouth, true),
+				new PocketZone(3, "CORNER_BOTTOM_RIGHT", cornerX, cornerZ, openingRadius, ballRadius, cornerMouth, true),
+				new PocketZone(4, "SIDE_TOP", 0.0, -sideZ, openingRadius, ballRadius, sideMouth, false),
+				new PocketZone(5, "SIDE_BOTTOM", 0.0, sideZ, openingRadius, ballRadius, sideMouth, false)));
 
 		double sideEnd = halfLength - cornerMouth;
 		double endSpan = halfWidth - cornerMouth;
@@ -193,7 +193,7 @@ public final class TableDimensions {
 	/** True in the approach to a recessed well, including the space just beyond the bed. */
 	public boolean isInsideAnyPocketMouth(double x, double z) {
 		for (PocketZone pocket : this.pockets) {
-			if (pocket.distanceTo(x, z) <= pocket.openingRadius() + this.ballRadius) {
+			if (pocket.nearMouth(x, z, ballRadius)) {
 				return true;
 			}
 		}

@@ -41,7 +41,6 @@ import org.lwjgl.glfw.GLFW;
 /** Client input, placement controls, and camera for the table-local cue stance. */
 public final class BilliardsAimController {
 
-	private static final long STROKE_ANIM_NANOS = 550_000_000L;
 
 	public static final class CameraTarget {
 		public final Vec3d pos;
@@ -261,7 +260,7 @@ public final class BilliardsAimController {
 	}
 
 	public static boolean isStrokeAnimating() {
-		return strokeStartNanos > 0L && (System.nanoTime() - strokeStartNanos) < STROKE_ANIM_NANOS;
+		return BilliardsStanceLogic.strokeActive(strokeStartNanos, System.nanoTime());
 	}
 
 	public static boolean tryConsumeRightClick(MinecraftClient client) {
@@ -408,6 +407,8 @@ public final class BilliardsAimController {
 		elevationDirection = 0;
 		elevation = BilliardsCueGeometry.safeElevation(dims, table.getBalls(), cue, localYaw, 0.0, tipX, tipY);
 		inStance = true;
+		strokeStartNanos = 0L;
+		strokeTablePos = null;
 		hasStrikeOrigin = false;
 		orbitLeft = false;
 		orbitRight = false;
@@ -727,7 +728,7 @@ public final class BilliardsAimController {
 					strikeOriginX,
 					strikeOriginZ,
 					anchorYaw, strokeElevation);
-		} else if (strokeStartNanos > 0L) {
+		} else if (strokeStartNanos != 0L) {
 			strokeStartNanos = 0L;
 			strokeTablePos = null;
 			hasStrikeOrigin = false;

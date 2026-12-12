@@ -15,22 +15,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BilliardsPocketMeshTest {
 	@Test
-	void eachWellIsContinuousAndTangentToTheBed() {
+	void straightWellsMeetTheBedAndBothJaws() {
 		for (TableDimensions dims : new TableDimensions[]{TableDimensions.STANDARD_CHINESE_EIGHT_BALL, TableDimensions.snooker()}) {
 			for (PocketZone p : dims.pockets()) {
 				List<BilliardsPocketMesh.Segment> segments = BilliardsPocketMesh.segments(dims, p);
-				double angle = 0;
 				int jaws = 0;
 				int slopes = 0;
 				boolean exterior = false;
-				boolean tangent = false;
+				int bedEdges = 0;
 				for (int i = 0; i < segments.size(); i++) {
 					BilliardsPocketMesh.Segment a = segments.get(i);
 					BilliardsPocketMesh.Segment b = segments.get((i + 1) % segments.size());
-					assertEquals(p.openingRadius(), p.distanceTo(a.x / BLOCKS_PER_METER, a.z / BLOCKS_PER_METER), 1e-6);
-					double arc = 2 * Math.asin(Math.hypot(b.x - a.x, b.z - a.z) / (2 * p.openingRadius() * BLOCKS_PER_METER));
-					assertTrue(arc < Math.toRadians(8));
-					angle += arc;
+					assertTrue((a.x == b.x) != (a.z == b.z), "vertical wall must have one straight horizontal axis");
+					if (a.surface != BilliardsTableGeometry.Surface.RAIL_TRIM) {
+						assertEquals(a.outerX, a.x);
+						assertEquals(a.outerZ, a.z);
+					}
+					assertTrue(Math.abs(a.z) <= (Math.abs(p.z()) + p.openingRadius()) * BLOCKS_PER_METER + 1e-6);
 					assertTrue(a.outerY >= FELT_HEIGHT_BLOCKS && a.outerY <= RAIL_TOP_BLOCKS);
 					if (a.surface == BilliardsTableGeometry.Surface.CUSHION) {
 						if (a.surface != b.surface) {
@@ -45,13 +46,16 @@ class BilliardsPocketMeshTest {
 						assertEquals(RAIL_TOP_BLOCKS, a.outerY);
 						assertEquals(a.outerY, b.outerY);
 					}
-					tangent |= Math.hypot(a.x - a.outerX, a.z - a.outerZ) < 1e-6;
+					if (a.surface == BilliardsTableGeometry.Surface.FELT) {
+						bedEdges++;
+						assertEquals(FELT_HEIGHT_BLOCKS, a.outerY);
+						assertEquals(FELT_HEIGHT_BLOCKS, b.outerY);
+					}
 				}
-				assertEquals(2 * Math.PI, angle, 1e-5);
 				assertEquals(2, jaws);
-				assertTrue(slopes >= 4);
+				assertEquals(2, slopes);
 				assertTrue(exterior);
-				assertTrue(tangent);
+				assertEquals(2, bedEdges);
 			}
 		}
 	}

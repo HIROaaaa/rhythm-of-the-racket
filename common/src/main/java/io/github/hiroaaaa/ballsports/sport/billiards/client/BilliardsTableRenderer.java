@@ -809,9 +809,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		MatrixStack.Entry entry = matrices.peek();
 		Matrix4f mat = entry.getPositionMatrix();
 		List<Segment> ring = BilliardsPocketMesh.segments(dims, p);
-		float radius = (float) (p.openingRadius() * RENDER_SCALE);
 		float bottom = BilliardsTableGeometry.DECK_BOTTOM;
-		float linerShoulder = FELT_Y - 0.027F;
 		float outerX = (float) (dims.halfLength() * RENDER_SCALE)
 				+ BilliardsCueGeometry.CUSHION_DEPTH_BLOCKS + BilliardsCueGeometry.RAIL_DEPTH_BLOCKS;
 		float outerZ = (float) (dims.halfWidth() * RENDER_SCALE)
@@ -819,28 +817,21 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		for (int i = 0; i < ring.size(); i++) {
 			Segment a = ring.get(i);
 			Segment b = ring.get((i + 1) % ring.size());
-			int color = TABLE_COLORS[a.surface.ordinal()];
-			emitTopTriangle(vc, entry, mat, light, color,
-					a.x, FELT_Y, a.z, b.x, FELT_Y, b.z, a.outerX, a.outerY, a.outerZ);
-			emitTopTriangle(vc, entry, mat, light, color,
-					b.x, FELT_Y, b.z, b.outerX, b.outerY, b.outerZ, a.outerX, a.outerY, a.outerZ);
-
-			float nx = (cx - a.x) / radius;
-			float nz = (cz - a.z) / radius;
-			float innerAX = MathHelper.lerp(0.09F, a.x, cx);
-			float innerAZ = MathHelper.lerp(0.09F, a.z, cz);
-			float innerBX = MathHelper.lerp(0.09F, b.x, cx);
-			float innerBZ = MathHelper.lerp(0.09F, b.z, cz);
+			if (a.exterior) {
+				int color = TABLE_COLORS[a.surface.ordinal()];
+				emitTopTriangle(vc, entry, mat, light, color,
+						a.x, a.outerY, a.z, b.x, b.outerY, b.z, a.outerX, a.outerY, a.outerZ);
+				emitTopTriangle(vc, entry, mat, light, color,
+						b.x, b.outerY, b.z, b.outerX, b.outerY, b.outerZ, a.outerX, a.outerY, a.outerZ);
+			}
+			float nx = a.x == b.x ? Math.signum(cx - a.x) : 0.0F;
+			float nz = a.z == b.z ? Math.signum(cz - a.z) : 0.0F;
 			emitSurfaceQuad(vc, entry, mat, light,
-					innerAX, linerShoulder, innerAZ, innerBX, linerShoulder, innerBZ,
-					b.x, FELT_Y, b.z, a.x, FELT_Y, a.z,
-					nx * 0.93F, 0.37F, nz * 0.93F, 98, 70, 47);
-			emitSurfaceQuad(vc, entry, mat, light,
-					innerAX, bottom, innerAZ, innerBX, bottom, innerBZ,
-					innerBX, linerShoulder, innerBZ, innerAX, linerShoulder, innerAZ,
+					a.x, bottom, a.z, b.x, bottom, b.z,
+					b.x, b.outerY, b.z, a.x, a.outerY, a.z,
 					nx, 0, nz, 50, 36, 31);
 			emitSurfaceQuad(vc, entry, mat, light,
-					cx, bottom, cz, innerAX, bottom, innerAZ, innerBX, bottom, innerBZ, cx, bottom, cz,
+					cx, bottom, cz, a.x, bottom, a.z, b.x, bottom, b.z, cx, bottom, cz,
 					0, 1, 0, 10, 11, 14);
 			if (a.exterior) {
 				drawPocketFascia(vc, entry, mat, light, a, b, outerX, outerZ);

@@ -392,23 +392,25 @@ public final class BilliardsPhysics {
 				removeOffTable(ball, recorder);
 				continue;
 			}
+			// Once supported by neither bed nor jaw, the ball drops before any rail response.
+			if (beyond > 0 && ball.y() == 0.0 && ball.vy() == 0.0) {
+				PocketZone pocket = dims.findNearestPocket(ball.x(), ball.z());
+				if (pocket.captures(ball.x(), ball.z())) {
+					ball.markPocketed(pocket.id());
+					if (recorder != null) {
+						recorder.onBallPocketed(ball, pocket);
+					}
+					continue;
+				}
+			}
 			boolean hitRail = false;
 			for (TableDimensions.Cushion cushion : dims.cushions()) {
 				hitRail |= resolveCushion(ball, cushion, r);
 			}
-			// Jaw contacts take precedence over capture and use the normal at the closest point.
 			if (hitRail && recorder != null) {
 				recorder.onRailCollision(ball);
 			}
 			if (Math.abs(ball.x()) <= dims.halfLength() && Math.abs(ball.z()) <= dims.halfWidth()) {
-				continue;
-			}
-			PocketZone pocket = dims.findNearestPocket(ball.x(), ball.z());
-			if (ball.y() == 0.0 && ball.vy() == 0.0 && pocket.captures(ball.x(), ball.z())) {
-				ball.markPocketed(pocket.id());
-				if (recorder != null) {
-					recorder.onBallPocketed(ball, pocket);
-				}
 				continue;
 			}
 			if (!dims.isInsideAnyPocketMouth(ball.x(), ball.z())) {
@@ -445,6 +447,19 @@ public final class BilliardsPhysics {
 		}
 		double distance = Math.hypot(alongOffset, acrossOffset);
 		if (distance >= radius) {
+			return false;
+		}
+		// Past half a radius of clearance, slide along the straight jaw instead of
+		// reflecting the incoming speed off a circular end cap.
+		if (Math.abs(alongOffset) >= radius * 0.5 && (cushion.alongX ? ball.vz() : ball.vx()) * inward < 0) {
+			double normal = Math.signum(alongOffset);
+			double shift = normal * (radius - Math.abs(alongOffset));
+			double lateral = cushion.alongX ? ball.vx() : ball.vz();
+			ball.setPosition(ball.x() + (cushion.alongX ? shift : 0), ball.z() + (cushion.alongX ? 0 : shift));
+			if (normal * lateral < 0) {
+				ball.setVelocity(cushion.alongX ? -0.18 * lateral : ball.vx(), cushion.alongX ? ball.vz() : -0.18 * lateral);
+				return true;
+			}
 			return false;
 		}
 		double nAlong = alongOffset == 0.0 ? 0.0 : alongOffset / distance;
