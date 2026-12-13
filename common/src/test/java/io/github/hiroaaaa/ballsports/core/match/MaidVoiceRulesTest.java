@@ -22,8 +22,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MaidVoiceRulesTest {
 	@Test
-	void soundPacketUsesTheMappingStableSendOverload() throws java.io.IOException {
-		Set<String> owners = new HashSet<>();
+	void sportsVoicesUseOnlyTheOptionalBridge() throws java.io.IOException {
+		Set<String> calls = new HashSet<>();
 		try (java.io.InputStream in = MaidSpeech.class.getResourceAsStream("MaidSpeech.class")) {
 			new ClassReader(in).accept(new ClassVisitor(Opcodes.ASM9) {
 				@Override
@@ -31,17 +31,48 @@ class MaidVoiceRulesTest {
 					return new MethodVisitor(Opcodes.ASM9) {
 						@Override
 						public void visitMethodInsn(int opcode, String owner, String method, String descriptor, boolean itf) {
-							if ("sendPacket".equals(method) || "send".equals(method)) {
-								owners.add(owner + "." + method + descriptor);
-							}
+							assertFalse(owner.startsWith("net/minecraft/network/") || owner.contains("touhoulittlemaid"));
+							if (owner.endsWith("MaidSpeech$VoiceBridge")) calls.add(method);
 						}
 					};
 				}
 			}, ClassReader.SKIP_DEBUG);
 		}
-		assertEquals(java.util.Collections.singleton(
-				"net/minecraft/server/network/ServerCommonNetworkHandler.send(Lnet/minecraft/network/packet/Packet;"
-						+ "Lnet/minecraft/network/PacketCallbacks;)V"), owners);
+		assertEquals(java.util.Collections.singleton("prepare"), calls);
+	}
+
+	@Test
+	void nativeMuteAndSpeechWindowsIncludeTheLongestRecording() {
+		assertTrue(MaidVoiceRules.canSpeak(false, 0.5F, false));
+		assertFalse(MaidVoiceRules.canSpeak(true, 1, false));
+		assertFalse(MaidVoiceRules.canSpeak(false, 0, false));
+		assertFalse(MaidVoiceRules.canSpeak(false, 1, true));
+		assertTrue(MaidVoiceRules.postponeAmbient(45) + Math.ceil(9.6 * 20) < 0);
+		assertEquals(-400, MaidVoiceRules.postponeAmbient(-400));
+		UUID maid = UUID.randomUUID();
+		MaidVoiceRules rules = new MaidVoiceRules();
+		assertTrue(rules.allowNative(maid, 10));
+		assertEquals(60, rules.delay(maid, "table", 10, true));
+		rules.record(maid, "table", 70);
+		assertFalse(rules.allowNative(maid, 269));
+		assertTrue(rules.allowNative(UUID.randomUUID(), 75));
+		assertTrue(rules.allowNative(maid, 270));
+	}
+
+	@Test
+	void sportsPreemptOnlyTheSameMaidAndLateAudioCannotRestart() {
+		MaidVoiceRules.Channels<String, String> channels = new MaidVoiceRules.Channels<>();
+		Set<String> stopped = new HashSet<>();
+		assertTrue(channels.start("a", "idle", false, s -> true, stopped::add));
+		assertTrue(channels.start("a", "rally", true, s -> true, stopped::add));
+		assertTrue(stopped.contains("idle") && channels.retired("idle"));
+		assertFalse(channels.start("a", "tts", false, s -> true, stopped::add));
+		assertTrue(channels.start("b", "ambient", false, s -> true, stopped::add));
+		assertTrue(channels.start("a", "finale", true, s -> true, stopped::add));
+		assertTrue(channels.retired("rally"));
+		assertFalse(channels.retired("ambient"));
+		assertTrue(channels.start("a", "native", false, s -> false, stopped::add));
+		assertFalse(channels.retired("native"));
 	}
 
 	@Test

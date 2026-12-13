@@ -1,5 +1,8 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
 
+import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPlaySoundEvent;
+import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
+import com.github.tartaricacid.touhoulittlemaid.network.message.PlayMaidSoundPackage;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
@@ -18,6 +21,9 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleIte
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
+import net.neoforged.neoforge.common.NeoForge;
+import java.util.function.Consumer;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -69,6 +75,20 @@ public final class MaidPingPongCompat {
 		bridge = loaderBridge;
 	}
 
+	private static Consumer<ServerPlayerEntity> prepareVoice(Entity entity, SoundEvent line) {
+		if (!(entity instanceof EntityMaid)) return null;
+		EntityMaid maid = (EntityMaid) entity;
+		MaidPlaySoundEvent event = NeoForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
+		if (!MaidVoiceRules.canSpeak(entity.isSilent(), maid.getConfigManager().getSoundFreq(), event.isCanceled())) {
+			return null;
+		}
+		// EntityMaid.playSound broadcasts within 16 blocks. Use its native payload for each eligible listener.
+		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(line.getId(), maid.getSoundPackId(), entity.getId());
+		net.minecraft.entity.mob.MobEntity mob = maid;
+		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
+		return player -> NetworkHandler.sendToClientPlayer(packet, player);
+	}
+
 	public static void registerCommon(MaidLoaderBridge loaderBridge) {
 		bridge = loaderBridge;
 		Registrar.screenHandlerType("maid_pingpong_config", MaidPingPongConfigContainer.TYPE);
@@ -76,7 +96,7 @@ public final class MaidPingPongCompat {
 			if (!(entity instanceof EntityMaid)) return null;
 			MaidPingPongData data = ((EntityMaid) entity).getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
 			return new MaidSpeech.MaidVoiceProfile(data.business(), data.difficulty().id);
-		});
+		}, MaidPingPongCompat::prepareVoice);
 		BallSportsServices.PLATFORM.registerEndServerTick(MaidSpeech::tick);
 		BallSportsServices.PLATFORM.registerC2S(OPEN_SPORTS, (server, player, buf) -> {
 			int id = buf.readInt();

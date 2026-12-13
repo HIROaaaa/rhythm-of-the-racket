@@ -4,13 +4,9 @@ import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules.Game;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules.Line;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import net.minecraft.entity.Entity;
-import net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket;
-import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerCommonNetworkHandler;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -21,10 +17,16 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Server-only routing. The optional maid integration supplies the participant lookup. */
 public final class MaidSpeech {
+	public interface VoiceBridge {
+		Consumer<ServerPlayerEntity> prepare(Entity entity, SoundEvent line);
+	}
+
+	private static VoiceBridge voice = (entity, line) -> null;
 	private static Function<Entity, MaidVoiceProfile> lookup = entity -> null;
 	private static final Map<ServerWorld, MaidSpeech> WORLDS = new WeakHashMap<ServerWorld, MaidSpeech>();
 	private final MaidVoiceRules rules = new MaidVoiceRules();
@@ -40,8 +42,13 @@ public final class MaidSpeech {
 		}
 	}
 
-	public static void register(Function<Entity, MaidVoiceProfile> resolver) {
+	public static void register(Function<Entity, MaidVoiceProfile> resolver, VoiceBridge bridge) {
 		lookup = resolver;
+		voice = bridge;
+	}
+
+	public static boolean allowNative(ServerWorld world, UUID maid) {
+		return WORLDS.computeIfAbsent(world, w -> new MaidSpeech()).rules.allowNative(maid, world.getTime());
 	}
 
 	/** Prefer a winning maid, then a losing opponent. Only one speaker per result. */
@@ -111,19 +118,18 @@ public final class MaidSpeech {
 		String slot = line.slot(world.random.nextInt(line.count));
 		SoundEvent sound = ModSounds.maidLine(slot);
 		if (sound == null) return;
+		Consumer<ServerPlayerEntity> send = null;
 		Text chat = chat(maid.getName(), maid.getId(), line, slot);
-		boolean heard = false;
 		for (ServerPlayerEntity player : world.getPlayers()) {
-			float volume = game.volume(player.squaredDistanceTo(maid));
-			if (volume <= 0) continue;
-			// The two-argument send has a stable name in both mappings. Vanilla passes a null callback.
-			ServerCommonNetworkHandler connection = player.networkHandler;
-			connection.send(new PlaySoundS2CPacket(Registries.SOUND_EVENT.getEntry(sound),
-					SoundCategory.VOICE, maid.getX(), maid.getEyeY(), maid.getZ(), volume, 1F, world.random.nextLong()), null);
+			if (game.volume(player.squaredDistanceTo(maid)) <= 0) continue;
+			if (send == null) {
+				send = voice.prepare(maid, sound);
+				if (send == null) return;
+				rules.record(maid.getUuid(), venue, world.getTime());
+			}
+			send.accept(player);
 			player.sendMessage(chat, false);
-			heard = true;
 		}
-		if (heard) rules.record(maid.getUuid(), venue, world.getTime());
 	}
 
 	public static void tick(MinecraftServer server) {
@@ -136,7 +142,8 @@ public final class MaidSpeech {
 				Pending p = entry.getValue();
 				if (world.getTime() < p.due) continue;
 				Entity maid = world.getEntity(p.maid);
-				if (maid != null && maid.isAlive() && state.rules.delay(p.maid, entry.getKey(), world.getTime(), true) == 0) {
+				if (maid != null && maid.isAlive()) {
+					if (state.rules.delay(p.maid, entry.getKey(), world.getTime(), true) > 0) continue;
 					state.play(world, entry.getKey(), maid, p.game, p.line);
 				}
 				it.remove();

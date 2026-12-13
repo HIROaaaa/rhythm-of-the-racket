@@ -43,6 +43,7 @@ public final class MaidPingPongClientCompat {
 	}
 
 	public static void registerClient() {
+		MaidVoiceClient.register();
 		NeoForge.EVENT_BUS.addListener(MaidPingPongClientCompat::addSportsTab);
 		BallSportsServices.client().registerHandledScreen(MaidPingPongConfigContainer.TYPE, MaidPingPongConfigGui::new);
 	}

@@ -1,6 +1,10 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
+import java.lang.ref.WeakReference;
 import java.util.HashMap;
+import java.util.WeakHashMap;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.Map;
 import java.util.UUID;
 
@@ -53,14 +57,55 @@ public final class MaidVoiceRules {
 		return " #" + id + "] ";
 	}
 
-	// The longest recorded line lasts 9.6 seconds at normal pitch.
+	// 192 ticks for the longest recording plus a 0.4 second guard.
+	public static final int LINE_TICKS = 200;
+	private static final int NATIVE_LEAD_TICKS = 60;
+	private final Map<UUID, Long> nativeUntil = new HashMap<UUID, Long>();
+
+	public static boolean canSpeak(boolean silent, float frequency, boolean canceled) {
+		return !silent && frequency > 0 && !canceled;
+	}
+
+	public static int postponeAmbient(int current) {
+		return Math.min(current, -LINE_TICKS);
+	}
+
+	public boolean allowNative(UUID maid, long now) {
+		if (now - speakers.getOrDefault(maid, -1000L) < LINE_TICKS) return false;
+		nativeUntil.entrySet().removeIf(e -> e.getValue() <= now);
+		nativeUntil.put(maid, now + NATIVE_LEAD_TICKS);
+		return true;
+	}
+
+	/** The sound engine owns each instance. Do not retain an unloaded entity through its sound. */
+	public static final class Channels<K, S> {
+		private final Map<K, WeakReference<S>> current = new WeakHashMap<>();
+		private final Map<S, Boolean> retired = new WeakHashMap<>();
+
+		public synchronized boolean start(K maid, S next, boolean sports, Predicate<S> playing, Consumer<S> stop) {
+			WeakReference<S> ref = current.get(maid);
+			S previous = ref == null ? null : ref.get();
+			if (previous != null) {
+				if (playing.test(previous) && !sports) return false;
+				retired.put(previous, Boolean.TRUE);
+				stop.accept(previous);
+			}
+			current.put(maid, new WeakReference<>(next));
+			return true;
+		}
+
+		public synchronized boolean retired(S sound) {
+			return retired.containsKey(sound);
+		}
+	}
+
 	private final Map<UUID, Long> speakers = new HashMap<UUID, Long>();
 	private final Map<String, Long> venues = new HashMap<String, Long>();
 
 	public long delay(UUID maid, String venue, long now, boolean finale) {
-		long speaker = speakers.getOrDefault(maid, -1000L) + (finale ? 200 : 440);
-		long table = venues.getOrDefault(venue, -1000L) + (finale ? 200 : 300);
-		return Math.max(0, Math.max(speaker, table) - now);
+		long speaker = speakers.getOrDefault(maid, -1000L) + (finale ? LINE_TICKS : 440);
+		long table = venues.getOrDefault(venue, -1000L) + (finale ? LINE_TICKS : 300);
+		return Math.max(0, Math.max(nativeUntil.getOrDefault(maid, 0L), Math.max(speaker, table)) - now);
 	}
 
 	public void record(UUID maid, String venue, long now) {

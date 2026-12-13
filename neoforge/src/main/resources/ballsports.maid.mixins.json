@@ -6,11 +6,13 @@
 	"plugin": "io.github.hiroaaaa.ballsports.compat.maid.MaidMixinPlugin",
 	"mixins": [
 		"MaidFollowOwnerMixin",
-		"MaidSchedulePosMixin"
+		"MaidSchedulePosMixin",
+		"MaidVoiceMixin"
 	],
 	"client": [
 		"BedrockMaidModelMixin",
-		"GeckoMaidRendererMixin"
+		"GeckoMaidRendererMixin",
+		"MaidVoiceEntityAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 0
