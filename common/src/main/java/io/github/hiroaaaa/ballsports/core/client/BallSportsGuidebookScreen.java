@@ -28,7 +28,7 @@ public class BallSportsGuidebookScreen extends Screen {
 
 	private static final int BOOK_W = 308;
 	private static final int BOOK_H = 204;
-	private static final int TOTAL_SPREADS = 14;
+	private static final int TOTAL_SPREADS = 15;
 
 	private static final int COL_INK = 0xFF2B2118;
 	private static final int COL_SUB_INK = 0xFF5A4837;
@@ -225,6 +225,9 @@ public class BallSportsGuidebookScreen extends Screen {
 			case 12:
 				renderBilliardsGuide(context, leftX, rightX, topY, pageW, mouseX, mouseY);
 				break;
+			case 14:
+				renderBaseballGuide(context, leftX, rightX, topY, pageW);
+				break;
 			case 13:
 				renderMahjongWageringGuide(context, leftX, rightX, topY, pageW);
 				break;
@@ -385,7 +388,7 @@ public class BallSportsGuidebookScreen extends Screen {
 				{5, 6},
 				{8, 9, 13},
 				{12},
-				{1, 7}
+				{1, 7, 14}
 		};
 		String[] allChKeys = {
 				"",
@@ -401,7 +404,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				"guide.ballsports.toc.ch10",
 				"guide.ballsports.toc.ch11",
 				"guide.ballsports.toc.ch12",
-				"guide.ballsports.toc.ch13"
+				"guide.ballsports.toc.ch13",
+				"guide.ballsports.toc.ch14"
 		};
 		ItemStack[] allChIcons = {
 				ItemStack.EMPTY,
@@ -417,7 +421,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				CustomPingPongPaddleItem.presetViscariaStandard(),
 				new ItemStack(ModBlocks.RACKET_WORKBENCH_ITEM),
 				new ItemStack(ModItems.BILLIARDS_CUE),
-				new ItemStack(Items.DIAMOND)
+				new ItemStack(Items.DIAMOND),
+				new ItemStack(io.github.hiroaaaa.ballsports.sport.baseball.Baseball.BAT)
 		};
 
 		int catIdx = Math.max(0, Math.min(catSpreads.length - 1, this.selectedTocCategory));
@@ -660,6 +665,18 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(Items.EMERALD));
 		ry = drawSection(context, rx, ry, w, "guide.ballsports.ch_mahjong_maid.h3", "guide.ballsports.ch_mahjong_maid.b3", COL_HEADING_RED);
 		drawSection(context, rx, ry, w, "guide.ballsports.ch_mahjong_maid.h4", "guide.ballsports.ch_mahjong_maid.b4", COL_HEADING_BLUE);
+	}
+
+	private void renderBaseballGuide(DrawContext context, int lx, int rx, int y, int w) {
+		String key = "guide.ballsports.baseball.";
+		int left = drawPageHeader(context,lx,y,w,key+"left",COL_HEADING_BLUE,
+				new ItemStack(io.github.hiroaaaa.ballsports.sport.baseball.Baseball.BAT));
+		left = drawSection(context,lx,left,w,key+"h1",key+"b1",COL_HEADING_RED);
+		drawSection(context,lx,left,w,key+"h2",key+"b2",COL_HEADING_BLUE);
+		int right = drawPageHeader(context,rx,y,w,key+"right",COL_HEADING_RED,
+				new ItemStack(io.github.hiroaaaa.ballsports.sport.baseball.Baseball.MACHINE_ITEM));
+		right = drawSection(context,rx,right,w,key+"h3",key+"b3",COL_HEADING_BLUE);
+		drawSection(context,rx,right,w,key+"h4",key+"b4",COL_HEADING_RED);
 	}
 
 	/** 第13章：麻将下注对局与安全托管机制 */

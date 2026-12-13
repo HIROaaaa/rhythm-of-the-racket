@@ -91,6 +91,9 @@ public final class ModItemGroups {
 							entries.add(Baseball.BAT);
 							entries.add(Baseball.BALL);
 							entries.add(Baseball.GLOVE);
+							entries.add(Baseball.MACHINE_ITEM);
+							entries.add(Baseball.BOARD_ITEM);
+							entries.add(Baseball.CAGE);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),

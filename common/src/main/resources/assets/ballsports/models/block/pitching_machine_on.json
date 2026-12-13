@@ -1,0 +1,6 @@
+{
+  "parent": "ballsports:block/pitching_machine",
+  "textures": {
+    "lamp": "minecraft:block/glowstone"
+  }
+}

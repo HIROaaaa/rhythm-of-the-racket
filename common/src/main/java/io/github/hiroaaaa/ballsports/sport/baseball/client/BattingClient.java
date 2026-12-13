@@ -26,6 +26,8 @@ public final class BattingClient {
 	private BattingClient() {}
 
 	public static void register() {
+		PitchingScreen.register();
+		MaidBaseballAnimation.register();
 		BallSportsServices.client().registerS2C(BattingServer.POSE, buf -> {
 			UUID id = buf.readUuid();
 			boolean active = buf.readBoolean();
@@ -79,6 +81,8 @@ public final class BattingClient {
 
 	public static boolean use(MinecraftClient mc) {
 		if (mc.player == null || mc.currentScreen != null || !mc.player.getMainHandStack().isOf(Baseball.BAT)) return false;
+		if (!active() && mc.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult
+				&& mc.world.getBlockState(((net.minecraft.util.hit.BlockHitResult) mc.crosshairTarget).getBlockPos()).isOf(Baseball.MACHINE)) return false;
 		if (held) return true;
 		held = true;
 		if (active()) local().exit();

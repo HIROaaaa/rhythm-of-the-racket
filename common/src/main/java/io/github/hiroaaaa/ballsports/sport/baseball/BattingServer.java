@@ -40,6 +40,11 @@ public final class BattingServer {
 		right = forward.crossProduct(new Vec3d(0, 1, 0));
 	}
 
+	public static Vec3d forward(PlayerEntity player) {
+		BattingServer pose = PLAYERS.get(player);
+		return pose == null ? Vec3d.fromPolar(0, player.getYaw()) : pose.forward;
+	}
+
 	public static boolean active(PlayerEntity player) {
 		return PLAYERS.containsKey(player);
 	}
@@ -159,7 +164,9 @@ public final class BattingServer {
 			if (result.kind == BaseballHitResult.Kind.SWING_MISS) continue;
 			stance.resolved = true;
 			ball.applyHit(player, result, stance.forward);
-			feedback(player, result.kind);
+			if (result.kind == BaseballHitResult.Kind.HOME_RUN) {
+				player.sendMessage(Text.translatable("baseball.ballsports.sweet").formatted(Formatting.GOLD),true);
+			} else feedback(player, result.kind);
 			return true;
 		}
 		return false;

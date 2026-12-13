@@ -5,6 +5,7 @@ import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockMode
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoBone;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoModel;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
+import io.github.hiroaaaa.ballsports.sport.baseball.client.MaidBaseballAnimation;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
 import net.minecraft.entity.LivingEntity;
 
@@ -25,7 +26,8 @@ public final class MaidBoneAnimHelper {
 		if (model == null || entity == null) {
 			return;
 		}
-		EntityAnimCache.BonePose pose = BilliardsClientAnimator.sampleMaid(entity);
+		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
+		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
 			return;
@@ -33,6 +35,11 @@ public final class MaidBoneAnimHelper {
 		BedrockPart rightArm = model.getRightArm();
 		BedrockPart leftArm = model.getLeftArm();
 		HashMap<String, BedrockPart> map = model.getModelMap();
+		float lift = MaidBaseballAnimation.leg(entity);
+		if (lift > 0) {
+			BedrockPart leg = firstBedrock(map, "legLeft", "leftLeg", "LeftLeg");
+			if (leg != null) leg.xRot = leg.getInitRotX() - lift;
+		}
 		BedrockPart body = firstBedrock(map, "body", "upperBody", "waist", "torso");
 		BedrockPart head = model.getHead();
 		if (head == null) {
@@ -87,7 +94,8 @@ public final class MaidBoneAnimHelper {
 		if (model == null || entity == null) {
 			return;
 		}
-		EntityAnimCache.BonePose pose = BilliardsClientAnimator.sampleMaid(entity);
+		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
+		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
 			return;
@@ -103,6 +111,11 @@ public final class MaidBoneAnimHelper {
 			leftArm = model.leftArm();
 		}
 		AnimatedGeoBone leftFore = firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand");
+		float lift = MaidBaseballAnimation.leg(entity);
+		if (lift > 0) {
+			AnimatedGeoBone leg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "LeftThigh");
+			if (leg != null) leg.setRotationX(leg.getInitialSnapshot().rotationValueX + lift);
+		}
 		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body");
 		AnimatedGeoBone head = model.head();
 		if (head == null) {
