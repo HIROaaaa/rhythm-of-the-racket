@@ -1,6 +1,8 @@
 package io.github.hiroaaaa.ballsports.mahjong;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.model.MeldType;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout.MeldGroup;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -132,13 +134,6 @@ class MahjongCrosshairMathTest {
         double tableY = 64.0;
         double tableCz = -8.5;
 
-        int[][] meldConfigs = {
-            {4},
-            {4, 4},
-            {4, 4, 4},
-            {4, 4, 4, 4}
-        };
-
         // 站立倾斜手牌在局部 Z 方向的包络区间（绕 bottomPivot HAND_Z 向 +Z 倾角 -20°）
         double alpha = Math.toRadians(Math.abs(MahjongTableLayout.HAND_TILT_DEG));
         double handZMin = MahjongTableLayout.HAND_Z - MahjongTableLayout.TILE_D * 0.5 * Math.cos(alpha);
@@ -146,11 +141,13 @@ class MahjongCrosshairMathTest {
             + MahjongTableLayout.TILE_H * Math.sin(alpha)
             + MahjongTableLayout.TILE_D * 0.5 * Math.cos(alpha);
 
-        for (int[] kongs : meldConfigs) {
+        for (int n = 1; n <= 4; n++) {
+            MeldGroup[] kongs = new MeldGroup[n];
+            java.util.Arrays.fill(kongs, new MeldGroup(MeldType.MIN_GANG, 0, 2, 0));
             int closedCount = 13 - kongs.length * 3;
             boolean hasDrawn = true;
             MahjongTableLayout.MeldLayoutResult layout = MahjongTableLayout.computeMeldLayout(kongs);
-            float shiftX = MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, kongs);
+            float shiftX = MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, layout);
 
             assertEquals(kongs.length * 4, layout.getTiles().size());
             double handMinX = MahjongTableLayout.closedTileCenterX(0, closedCount, hasDrawn, shiftX) - MahjongTableLayout.TILE_W * 0.5;

@@ -1,11 +1,12 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.core.ai;
 
-/** Legacy maid difficulty IDs remain valid. The two highest IDs use the same billiards tier. */
+/** Stable IDs match the shared maid controls and saved table overrides. */
 public enum BilliardsDifficulty {
 	EASY(0, 2.8, 0.13, 2, 5),
 	NORMAL(1, 1.25, 0.065, 3, 4),
 	HARD(2, 0.38, 0.027, 4, 3),
-	EXTREME(4, 0.003, 0.0005, 5, 2);
+	LUNATIC(3, 0.10, 0.009, 5, 2),
+	EXTREME(4, 0.003, 0.0005, 7, 1);
 
 	public final int id;
 	public final double yawErrorDegrees;
@@ -25,7 +26,7 @@ public enum BilliardsDifficulty {
 		switch (id) {
 			case 0: return EASY;
 			case 2: return HARD;
-			case 3:
+			case 3: return LUNATIC;
 			case 4: return EXTREME;
 			default: return NORMAL;
 		}

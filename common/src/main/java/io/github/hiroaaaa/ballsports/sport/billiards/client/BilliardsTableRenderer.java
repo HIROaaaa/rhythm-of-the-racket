@@ -8,6 +8,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableGeometr
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsPocketMesh.Segment;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
@@ -225,8 +226,12 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 
 		for (BilliardsTableGeometry.Piece box : BilliardsTableGeometry.pieces(dims)) {
 			int rgb = TABLE_COLORS[box.surface.ordinal()];
-			drawBox(matrices, vc, light, box.x, box.y, box.z, box.width, box.height, box.depth,
-					(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+			if (box.surface == BilliardsTableGeometry.Surface.CUSHION) {
+				drawCushion(matrices, vc, light, box, rgb);
+			} else {
+				drawBox(matrices, vc, light, box.x, box.y, box.z, box.width, box.height, box.depth,
+						(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+			}
 		}
 
 		// Flat markings avoid a second, nearly coplanar underside against the cloth.
@@ -804,35 +809,122 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		MatrixStack.Entry entry = matrices.peek();
 		Matrix4f mat = entry.getPositionMatrix();
 		List<Segment> ring = BilliardsPocketMesh.segments(dims, p);
-		float radius = (float) (p.openingRadius() * RENDER_SCALE);
-		float bottom = 0.715F;
+		float bottom = BilliardsTableGeometry.DECK_BOTTOM;
+		float winding = Math.copySign(1.0F, cz) * Math.copySign(1.0F, cx);
 		for (int i = 0; i < ring.size(); i++) {
 			Segment a = ring.get(i);
 			Segment b = ring.get((i + 1) % ring.size());
-			float top = a.raised ? RAIL_TOP_Y : FELT_Y;
+			int color = TABLE_COLORS[a.surface.ordinal()];
+			float ay = a.top(a.surface);
+			float by = b.top(a.surface);
+			emitTopTriangle(vc, entry, mat, light, color,
+					a.x, ay, a.z, b.x, by, b.z, a.outerX, ay, a.outerZ);
+			emitTopTriangle(vc, entry, mat, light, color,
+					b.x, by, b.z, b.outerX, by, b.outerZ, a.outerX, ay, a.outerZ);
+			// The cheek is a vertical cut from the cushion nose to the rim.
+			if (a.surface == BilliardsTableGeometry.Surface.CUSHION && a.outerY == FELT_Y) {
+				drawFasciaBand(vc, entry, mat, light, a.outerX, a.outerZ, a.x, a.z,
+						FELT_Y, ay, winding * a.inwardZ, -winding * a.inwardX, color);
+			}
+			if (a.surface == BilliardsTableGeometry.Surface.CUSHION && b.outerY == FELT_Y) {
+				drawFasciaBand(vc, entry, mat, light, b.outerX, b.outerZ, b.x, b.z,
+						FELT_Y, by, -winding * a.inwardZ, winding * a.inwardX, color);
+			}
+			float nx = a.inwardX + b.inwardX;
+			float nz = a.inwardZ + b.inwardZ;
+			float length = (float) Math.hypot(nx, nz);
 			emitSurfaceQuad(vc, entry, mat, light,
-					a.x, top, a.z, b.x, top, b.z, b.outerX, top, b.outerZ, a.outerX, top, a.outerZ,
-					0, 1, 0, a.raised ? 226 : 22, a.raised ? 186 : 118, a.raised ? 88 : 68);
-			emitSurfaceQuad(vc, entry, mat, light,
-					a.x, bottom, a.z, b.x, bottom, b.z, b.x, top, b.z, a.x, top, a.z,
-					(cx - a.x) / radius, 0, (cz - a.z) / radius, 50, 36, 31);
+					a.x, bottom, a.z, b.x, bottom, b.z,
+					b.x, by, b.z, a.x, ay, a.z,
+					nx / length, 0, nz / length, 24, 22, 22);
 			emitSurfaceQuad(vc, entry, mat, light,
 					cx, bottom, cz, a.x, bottom, a.z, b.x, bottom, b.z, cx, bottom, cz,
 					0, 1, 0, 10, 11, 14);
-			if (a.raised != b.raised) {
-				emitSurfaceQuad(vc, entry, mat, light,
-						b.x, FELT_Y, b.z, b.outerX, FELT_Y, b.outerZ,
-						b.outerX, RAIL_TOP_Y, b.outerZ, b.x, RAIL_TOP_Y, b.z,
-						(cx - b.x) / radius, 0, (cz - b.z) / radius, 52, 35, 30);
-			}
 			if (a.exterior) {
-				float nx = a.outerX == b.outerX ? Math.signum(a.outerX) : 0;
-				float nz = a.outerZ == b.outerZ ? Math.signum(a.outerZ) : 0;
-				emitSurfaceQuad(vc, entry, mat, light,
-						a.outerX, bottom, a.outerZ, b.outerX, bottom, b.outerZ,
-						b.outerX, top, b.outerZ, a.outerX, top, a.outerZ,
-						nx, 0, nz, 34, 30, 32);
+				drawPocketFascia(vc, entry, mat, light, a, b);
 			}
+		}
+	}
+
+	private static void drawPocketFascia(VertexConsumer vc, MatrixStack.Entry entry, Matrix4f mat, int light,
+										 Segment a, Segment b) {
+		float nx = a.fasciaX;
+		float nz = a.fasciaZ;
+		int base = TABLE_COLORS[BilliardsTableGeometry.Surface.RAIL.ordinal()];
+		drawFasciaBand(vc, entry, mat, light, a.outerX, a.outerZ, b.outerX, b.outerZ,
+				BilliardsTableGeometry.DECK_BOTTOM, RAIL_TOP_Y, nx, nz, base);
+		for (BilliardsTableGeometry.RailBand band : BilliardsTableGeometry.railBands()) {
+			float offset = 0.5F * band.depth;
+			int color = TABLE_COLORS[band.surface.ordinal()];
+			float bx = b.outerX + nx * offset;
+			float bz = b.outerZ + nz * offset;
+			drawFasciaBand(vc, entry, mat, light, a.outerX + nx * offset, a.outerZ + nz * offset,
+					bx, bz, band.y, band.y + band.height, nx, nz, color);
+			// Bridge perpendicular strips with a short chamfer, without extending both axes.
+			if (b.exterior && nx != b.fasciaX) {
+				drawFasciaBand(vc, entry, mat, light, bx, bz, b.outerX + b.fasciaX * offset, b.outerZ + b.fasciaZ * offset,
+						band.y, band.y + band.height, (nx + b.fasciaX) * 0.7071F, (nz + b.fasciaZ) * 0.7071F, color);
+			}
+		}
+	}
+
+	private static void drawFasciaBand(VertexConsumer vc, MatrixStack.Entry entry, Matrix4f mat, int light,
+										float ax, float az, float bx, float bz, float bottom, float top,
+										float nx, float nz, int rgb) {
+		int shade = nx == 0.0F ? 235 : 220;
+		emitSurfaceQuad(vc, entry, mat, light,
+				ax, bottom, az, bx, bottom, bz, bx, top, bz, ax, top, az,
+				nx, 0, nz, ((rgb >> 16) & 255) * shade / 255, ((rgb >> 8) & 255) * shade / 255, (rgb & 255) * shade / 255);
+	}
+
+	private static void emitTopTriangle(VertexConsumer vc, MatrixStack.Entry entry, Matrix4f mat, int light, int rgb,
+										 float ax, float ay, float az, float bx, float by, float bz,
+										 float cx, float cy, float cz) {
+		float nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+		float ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+		float nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+		float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+		if (length > 1.0e-8F) {
+			float scale = Math.copySign(1.0F / length, ny);
+			emitSurfaceQuad(vc, entry, mat, light,
+					ax, ay, az, bx, by, bz, cx, cy, cz, cx, cy, cz,
+					nx * scale, ny * scale, nz * scale, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+		}
+	}
+
+	private static void drawCushion(MatrixStack matrices, VertexConsumer vc, int light,
+									 BilliardsTableGeometry.Piece box, int rgb) {
+		boolean alongX = box.width > box.depth;
+		float length = alongX ? box.width : box.depth;
+		float across = alongX ? box.z : box.x;
+		float depth = alongX ? box.depth : box.width;
+		float bevel = 0.034F;
+		float inside = across - Math.copySign(0.5F * depth, across);
+		float outside = across + Math.copySign(0.5F * depth, across);
+		float center = alongX ? box.x : box.z;
+		float top = box.y + box.height;
+		drawBox(matrices, vc, light, box.x, box.y, box.z,
+				alongX ? length - 2.0F * bevel : depth, box.height,
+				alongX ? depth : length - 2.0F * bevel, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+		MatrixStack.Entry entry = matrices.peek();
+		Matrix4f mat = entry.getPositionMatrix();
+		for (int sign = -1; sign <= 1; sign += 2) {
+			float start = center + sign * (0.5F * length - bevel);
+			float end = center + sign * 0.5F * length;
+			float ax = alongX ? start : inside;
+			float az = alongX ? inside : start;
+			float bx = alongX ? start : outside;
+			float bz = alongX ? outside : start;
+			float cx = alongX ? end : outside;
+			float cz = alongX ? outside : end;
+			float dx = alongX ? end : inside;
+			float dz = alongX ? inside : end;
+			emitTopTriangle(vc, entry, mat, light, rgb, ax, top, az, bx, top, bz, cx, RAIL_TOP_Y, cz);
+			emitTopTriangle(vc, entry, mat, light, rgb, ax, top, az, cx, RAIL_TOP_Y, cz, dx, top, dz);
+			int shade = alongX ? 235 : 220;
+			emitSurfaceQuad(vc, entry, mat, light, ax, box.y, az, dx, box.y, dz, dx, top, dz, ax, top, az,
+					alongX ? 0.0F : -Math.signum(inside), 0.0F, alongX ? -Math.signum(inside) : 0.0F,
+					((rgb >> 16) & 255) * shade / 255, ((rgb >> 8) & 255) * shade / 255, (rgb & 255) * shade / 255);
 		}
 	}
 
@@ -921,12 +1013,12 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 				drawBox(matrices, mark, light, (float) contact.x, (float) contact.y - 0.004F, (float) contact.z,
 						0.008F, 0.008F, 0.008F, 220, 42, 42);
 			}
-			Vec3d tip = pose.point(pose.gap);
+			Vec3d tip = pose.tip();
 			matrices.push();
 			matrices.translate(tip.x, tip.y, tip.z);
 			matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -pose.yaw));
 			matrices.multiply(RotationAxis.POSITIVE_Z.rotation((float) -pose.elevation));
-			renderCueModel(matrices, vertices, light, entity, ModItems.BILLIARDS_CUE, 2.0F / 3.0F, 1.125F);
+			renderCueModel(matrices, vertices, light, entity, ModItems.BILLIARDS_CUE, BilliardsCueGeometry.CUE_LENGTH_BLOCKS / 2.25F, 1.125F);
 			matrices.pop();
 
 			if (v.usingRestCue) {

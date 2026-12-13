@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.item;
 
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
@@ -12,6 +14,7 @@ import net.minecraft.block.LanternBlock;
 import net.minecraft.block.PillarBlock;
 import net.minecraft.block.SlabBlock;
 import net.minecraft.block.StairsBlock;
+import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.enums.DoorHinge;
 import net.minecraft.block.enums.DoubleBlockHalf;
 import net.minecraft.block.enums.SlabType;
@@ -312,6 +315,16 @@ public class BilliardsHallBuilderItem extends Item {
 					.with(BilliardsTableBlock.FACING, right);
 			placement.set(tableCenter, tableState);
 			BilliardsTableBlock.placeSurroundingParts(world, tableCenter, tableState);
+		}
+
+		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH + 2, HALF_WIDTH - 1, 1);
+		placement.set(boardStand, darkPlanks);
+		BlockPos boardPos = boardStand.up();
+		placement.set(boardPos, ModBlocks.SCOREBOARD.getDefaultState()
+				.with(ScoreboardBlock.FACING, right.getOpposite()));
+		BlockEntity board = world.getBlockEntity(boardPos);
+		if (board instanceof ScoreboardBlockEntity) {
+			((ScoreboardBlockEntity) board).configureForBilliards();
 		}
 		placement.finish();
 	}

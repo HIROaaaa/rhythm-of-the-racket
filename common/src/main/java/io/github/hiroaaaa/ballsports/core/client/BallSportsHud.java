@@ -4,7 +4,9 @@ import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsHudOverlay;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongBallItem;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
@@ -45,11 +47,17 @@ public final class BallSportsHud {
 			return;
 		}
 
+		BilliardsTableBlockEntity billiardsTable = BilliardsHudOverlay.target(client);
+		if (billiardsTable != null && billiardsTable.isPractice()) {
+			BilliardsHudOverlay.render(context, client, billiardsTable);
+			return;
+		}
+
 		int centerX = client.getWindow().getScaledWidth() / 2;
 		drawScoreboardBanner(context, client, centerX);
 		drawMatchStaminaBar(context, client, centerX);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
-		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsHudOverlay.render(context, tickDelta);
+		BilliardsHudOverlay.render(context, client, billiardsTable);
 
 		boolean holdingPaddle = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem
 				.isPingPongPaddle(client.player.getMainHandStack());

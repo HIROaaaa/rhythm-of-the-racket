@@ -89,6 +89,7 @@ public final class MahjongGame {
     // 日本立直、锁听、食替与振听状态机
     private final boolean[] riichiFlags = new boolean[4];
     private final boolean[] tenpaiLocked = new boolean[4];
+    private final boolean[] doubleRiichiFlags = new boolean[4];
     private final boolean[] ippatsuFlags = new boolean[4];
     private final boolean[] sameTurnFuriten = new boolean[4];
     private final boolean[] riichiFuriten = new boolean[4];
@@ -199,6 +200,7 @@ public final class MahjongGame {
             pendingExchanges[s] = null;
             riichiFlags[s] = false;
             tenpaiLocked[s] = false;
+            doubleRiichiFlags[s] = false;
             ippatsuFlags[s] = false;
             sameTurnFuriten[s] = false;
             riichiFuriten[s] = false;
@@ -430,9 +432,8 @@ public final class MahjongGame {
             finishRyukyoku("牌墙耗尽流局");
             return ActionResult.ok();
         }
-        // 摸牌前解除同巡振听，清除上一巡自己的一发资格与食替限制
+        // 一发资格保留到下一次舍牌，包含本次自摸。
         sameTurnFuriten[seat] = false;
-        ippatsuFlags[seat] = false;
         lastDrawWasRinshan = false;
         Arrays.fill(kuikaeForbidden, false);
 
@@ -486,6 +487,13 @@ public final class MahjongGame {
             return ActionResult.ok();
         }
 
+        if ((type == ActionType.AN_GANG || type == ActionType.JIA_GANG)
+            && !ruleSettings.isAllowTenpaiChange() && tenpaiLocked[seat] && !riichiFlags[seat]) {
+            if (type == ActionType.JIA_GANG || !MahjongTile.isValidBasicId(action.getTile())
+                || !preservesWaitsAfterAnGang(seat, action.getTile(), rule.getValidTenpaiWaits(this, seat, hands[seat]))) {
+                return ActionResult.rejected("报听后不可改变听牌");
+            }
+        }
         if (type == ActionType.AN_GANG) {
             int tile = action.getTile();
             if (!MahjongTile.isValidBasicId(tile)) {
@@ -524,7 +532,7 @@ public final class MahjongGame {
             if (!rule.canDeclareSelfKong(this, seat, tile, false)) {
                 return ActionResult.rejected("当前规则不允许加杠此牌");
             }
-            return executeJiaGang(seat, tile, pengIdx);
+            return executeJiaGang(seat, tile);
         }
 
         if (type == ActionType.RIICHI) {
@@ -535,7 +543,7 @@ public final class MahjongGame {
             if (hands[seat].getTotalHeldCount(tile) <= 0) {
                 return ActionResult.rejected("你没有这张牌可以打出");
             }
-            if (!rule.canDeclareRiichi(this, seat, tile)) {
+            if (!canDiscardTile(seat, tile) || !rule.canDeclareRiichi(this, seat, tile)) {
                 return ActionResult.rejected("不满足立直条件（需门清、>=1000点且打出后听牌）");
             }
             // 立直供托暂挂：若宣言牌被荣和则立直不成立（不扣 1000 点）
@@ -570,6 +578,7 @@ public final class MahjongGame {
 
     private ActionResult executeDiscard(int seat, int tile) {
         boolean isRiichiTurn = (pendingRiichiSeat == seat);
+        ippatsuFlags[seat] = false;
         Arrays.fill(kuikaeForbidden, false);
         hands[seat].discardTile(tile);
         rivers[seat].add(tile);
@@ -582,7 +591,7 @@ public final class MahjongGame {
             firstRoundDiscards.add(tile);
         }
 
-        // 无役错过的同巡/立直振听也要立刻标记（但放行荣和窗口内尚未决断者）
+        // 牌型吻合但不可荣和只标记同巡振听，立直振听须实际放弃和牌机会
         if (rule.supportsRiichi()) {
             for (int offset = 1; offset <= 3; offset++) {
                 int s = (seat + offset) % 4;
@@ -591,19 +600,8 @@ public final class MahjongGame {
                 }
                 if (isShapeMatchOnDiscard(s, tile) && !canHuOnLastDiscard(s)) {
                     sameTurnFuriten[s] = true;
-                    if (riichiFlags[s]) {
-                        riichiFuriten[s] = true;
-                    }
                 }
             }
-        }
-
-        // 判断特殊流局（如四风连打），若此时尚未扣立直棒直接流局前可判定四风连打
-        String specialDraw = rule.checkSpecialRyukyoku(this);
-        if (specialDraw != null) {
-            finalizePendingRiichi();
-            finishRyukyoku(specialDraw);
-            return ActionResult.ok();
         }
 
         // 检查是否有其他存活玩家可以吃/碰/明杠/荣和
@@ -631,6 +629,7 @@ public final class MahjongGame {
 
         // 无人荣和，立直正式成立并扣 1000 点供托
         finalizePendingRiichi();
+        if (finishSpecialDrawAfterRon()) return ActionResult.ok();
 
         // 若四家均已立直（且立直宣言牌未放铳）判四家立直流局
         if (isRiichiTurn) {
@@ -645,6 +644,12 @@ public final class MahjongGame {
         return ActionResult.ok();
     }
 
+    private boolean finishSpecialDrawAfterRon() {
+        String reason = rule.checkSpecialRyukyoku(this);
+        if (reason == null) return false;
+        finishRyukyoku(reason);
+        return true;
+    }
     private boolean isShapeMatchOnDiscard(int seat, int tile) {
         if (hands[seat].getDrawnTile() >= 0 || !MahjongTile.isValidBasicId(tile)) {
             return false;
@@ -669,6 +674,7 @@ public final class MahjongGame {
             tenpaiLocked[rs] = true;
             ippatsuFlags[rs] = true;
             boolean doubleRiichi = firstTurnUninterrupted && rivers[rs].size() <= 1 && turnCount <= 4;
+            doubleRiichiFlags[rs] = doubleRiichi;
             emitVfx(
                 doubleRiichi ? MahjongVfxCatalog.VfxType.DOUBLE_RIICHI : MahjongVfxCatalog.VfxType.RIICHI,
                 rs, -1, MahjongVfxCatalog.seatBit(rs), MahjongVfxCatalog.WinTier.NORMAL, doubleRiichi
@@ -679,27 +685,12 @@ public final class MahjongGame {
     private ActionResult executeAnGang(int seat, int tile) {
         clearAllIppatsu();
         firstTurnUninterrupted = false;
-        // 消耗 4 张同牌（若 drawnTile == tile 则连同摸牌一并消耗，否则先把 drawnTile 收进暗牌）
-        if (hands[seat].getDrawnTile() == tile) {
-            hands[seat].setDrawnTile(-1);
-            for (int k = 0; k < 3; k++) {
-                hands[seat].removeClosedTile(tile);
-            }
-        } else {
-            hands[seat].absorbDrawnTile();
-            for (int k = 0; k < 4; k++) {
-                hands[seat].removeClosedTile(tile);
-            }
-        }
-        List<Integer> tiles = Arrays.asList(tile, tile, tile, tile);
-        hands[seat].addMeld(new Meld(MeldType.AN_GANG, tiles, seat, tile));
-
-        // 日麻下国士无双抢暗杠检查
-        if (rule.allowsThirteenOrphans()) {
+        // 响应期间保留原手牌，待抢杠结果确定后再移动牌张。
+        pendingKongTile = tile;
+        if (rule.supportsRiichi() && rule.allowsThirteenOrphans()) {
             waitRobKong = false;
             waitRobAnGang = true;
             pendingKongSeat = seat;
-            pendingKongTile = tile;
             Arrays.fill(eligibleClaimants, false);
             Arrays.fill(pendingClaims, null);
             boolean anyRob = false;
@@ -723,18 +714,9 @@ public final class MahjongGame {
         return ActionResult.ok();
     }
 
-    private ActionResult executeJiaGang(int seat, int tile, int pengIdx) {
+    private ActionResult executeJiaGang(int seat, int tile) {
         clearAllIppatsu();
         firstTurnUninterrupted = false;
-
-        if (hands[seat].getDrawnTile() == tile) {
-            hands[seat].setDrawnTile(-1);
-        } else {
-            hands[seat].absorbDrawnTile();
-            hands[seat].removeClosedTile(tile);
-        }
-        Meld upgraded = hands[seat].getMelds().get(pengIdx).upgradeToJiaGang();
-        hands[seat].replaceMeld(pengIdx, upgraded);
 
         // 检查抢加杠
         waitRobKong = true;
@@ -766,6 +748,18 @@ public final class MahjongGame {
     }
 
     private void finishKongAndDrawReplacement(int seat, MeldType kongType, int targetSeat) {
+        if (kongType == MeldType.JIA_GANG) {
+            hands[seat].discardTile(pendingKongTile);
+            int index = findPengMeldIndex(seat, pendingKongTile);
+            hands[seat].replaceMeld(index, hands[seat].getMelds().get(index).upgradeToJiaGang());
+        } else if (kongType == MeldType.AN_GANG) {
+            int tile = pendingKongTile;
+            hands[seat].discardTile(tile);
+            for (int i = 0; i < 3; i++) hands[seat].removeClosedTile(tile);
+            hands[seat].addMeld(new Meld(kongType, Arrays.asList(tile, tile, tile, tile), seat, tile));
+        }
+        pendingKongSeat = pendingKongTile = -1;
+        waitRobKong = waitRobAnGang = false;
         emitVfx(
             kongType == MeldType.AN_GANG
                 ? MahjongVfxCatalog.VfxType.KAN_CONCEALED
@@ -786,13 +780,6 @@ public final class MahjongGame {
             }
             emitVfx(MahjongVfxCatalog.VfxType.SICHUAN_RAIN, seat, targetSeat, taxMask,
                 MahjongVfxCatalog.WinTier.NORMAL, kongType != MeldType.AN_GANG);
-        }
-
-        // 日麻四杠散了检查
-        String kongDraw = rule.checkSpecialRyukyoku(this);
-        if (kongDraw != null) {
-            finishRyukyoku(kongDraw);
-            return;
         }
 
         // 从王牌区岭上摸牌（deadWall[0..3]），并从牌山尾补入索引 3，严禁左移 [4..13] 宝牌/里宝牌指示区！
@@ -820,7 +807,7 @@ public final class MahjongGame {
 
         hands[seat].setDrawnTile(replacement);
         lastDrawWasRinshan = true;
-        lastDrawWasLastTile = liveWall.isEmpty();
+        lastDrawWasLastTile = rule.getDeadWallSize() == 0 && liveWall.isEmpty();
         currentSeat = seat;
         phase = GamePhase.DISCARD;
     }
@@ -853,9 +840,6 @@ public final class MahjongGame {
         } else {
             // 普通弃牌响应窗口
             if (type == ActionType.PASS) {
-                if (canHuOnLastDiscard(seat)) {
-                    markPassedHuPunishment(seat);
-                }
                 pendingClaims[seat] = action;
             } else if (type == ActionType.HU) {
                 if (!canHuOnLastDiscard(seat)) {
@@ -879,6 +863,9 @@ public final class MahjongGame {
                 pendingClaims[seat] = action;
             } else {
                 return ActionResult.rejected("等待响应阶段不支持动作: " + type);
+            }
+            if (type != ActionType.HU && rule.supportsRiichi() && canHuOnLastDiscard(seat)) {
+                markPassedHuPunishment(seat);
             }
         }
 
@@ -921,6 +908,7 @@ public final class MahjongGame {
         // 无人荣和：挂起的立直正式成立并扣 1000 点
         boolean hadPendingRiichi = (pendingRiichiSeat >= 0);
         finalizePendingRiichi();
+        if (finishSpecialDrawAfterRon()) return;
 
         // 2. 碰 / 大明杠（优先级次于胡，优于吃）
         for (int offset = 1; offset <= 3; offset++) {
@@ -978,6 +966,8 @@ public final class MahjongGame {
             waitRobAnGang = false;
             pendingKongSeat = -1;
             pendingKongTile = -1;
+            hands[kongSeat].discardTile(kongTile);
+            rivers[kongSeat].add(kongTile);
             executeRonWinners(winners, kongSeat, kongTile, true);
             return;
         }
@@ -1078,11 +1068,12 @@ public final class MahjongGame {
     }
 
     private void executeSingleWin(int winner, int loser, boolean tsumo, int winTile, MahjongRule.WinEvaluation eval) {
-        boolean specialBonus = lastDrawWasRinshan || lastDrawWasLastTile || firstTurnUninterrupted;
+        boolean firstDraw = firstTurnUninterrupted && turnCount <= 4;
+        boolean specialBonus = lastDrawWasRinshan || lastDrawWasLastTile || firstDraw;
         MahjongVfxCatalog.WinTier winTier = MahjongVfxCatalog.classifyWinTier(
-            rule, eval.getFan(), eval.getFu(), firstTurnUninterrupted && tsumo);
+            rule, eval.getFan(), eval.getFu(), firstDraw && tsumo);
         MahjongVfxCatalog.WinVoiceTier voiceTier = MahjongVfxCatalog.classifyWinVoiceTier(
-            rule, eval.getFan(), eval.getFu(), firstTurnUninterrupted && tsumo);
+            rule, eval.getFan(), eval.getFu(), firstDraw && tsumo);
         MahjongVfxCatalog.SpecialWinCallout specialCallout = MahjongVfxCatalog.classifySpecialWinCallout(
             lastDrawWasRinshan, false, lastDrawWasLastTile);
         int[] deltas = new int[4];
@@ -1119,7 +1110,7 @@ public final class MahjongGame {
         MahjongVfxCatalog.WinTier bestTier = MahjongVfxCatalog.WinTier.NORMAL;
         MahjongVfxCatalog.WinVoiceTier bestVoiceTier = MahjongVfxCatalog.WinVoiceTier.NONE;
         boolean lastTile = !robbingKong && liveWall.isEmpty();
-        boolean specialBonus = robbingKong || lastTile || firstTurnUninterrupted;
+        boolean specialBonus = robbingKong || lastTile || (firstTurnUninterrupted && turnCount <= 4);
         MahjongVfxCatalog.SpecialWinCallout specialCallout = MahjongVfxCatalog.classifySpecialWinCallout(
             false, robbingKong, lastTile);
         for (int w : winners) {
@@ -1275,7 +1266,7 @@ public final class MahjongGame {
                     if (drawn >= 0 && rule.evaluateWin(this, seat, drawn, true, false, lastDrawWasRinshan, lastDrawWasLastTile).isValid()) {
                         out.add(PlayerAction.hu(seat));
                     }
-                    if (!liveWall.isEmpty()) {
+                    if (!liveWall.isEmpty() && (rule.getDeadWallSize() == 0 || getTotalKongCount() < 4)) {
                         boolean strictTenpaiLock = !riichiFlags[seat]
                             && !ruleSettings.isAllowTenpaiChange() && tenpaiLocked[seat];
                         List<Integer> lockedWaits = strictTenpaiLock
@@ -1304,10 +1295,10 @@ public final class MahjongGame {
                             if (hands[seat].getTotalHeldCount(t) <= 0) {
                                 continue;
                             }
-                            if (rule.canDeclareRiichi(this, seat, t)) {
-                                out.add(PlayerAction.riichi(seat, t));
-                            }
                             if (canDiscardTile(seat, t)) {
+                                if (rule.canDeclareRiichi(this, seat, t)) {
+                                    out.add(PlayerAction.riichi(seat, t));
+                                }
                                 out.add(PlayerAction.discard(seat, t));
                             }
                         }
@@ -1386,7 +1377,7 @@ public final class MahjongGame {
     }
 
     public boolean canRobAnGangWithThirteenOrphans(int seat, int tile) {
-        if (!rule.allowsThirteenOrphans() || !hands[seat].isMenzen() || hands[seat].getDrawnTile() >= 0
+        if (!rule.supportsRiichi() || !rule.allowsThirteenOrphans() || !hands[seat].isMenzen() || hands[seat].getDrawnTile() >= 0
             || !MahjongTile.isValidBasicId(tile)) {
             return false;
         }
@@ -1656,6 +1647,9 @@ public final class MahjongGame {
         return lackSuits[seat];
     }
 
+    public boolean isDoubleRiichi(int seat) {
+        return riichiFlags[seat] && doubleRiichiFlags[seat];
+    }
     public boolean isRiichi(int seat) {
         return riichiFlags[seat];
     }
@@ -1683,7 +1677,7 @@ public final class MahjongGame {
         if (!MahjongTile.isValidBasicId(tile) || hands[seat].getTotalHeldCount(tile) <= 0) {
             return ActionResult.rejected("手牌中没有该报听切牌");
         }
-        if (!rule.canDiscard(this, seat, tile)) {
+        if (!canDiscardTile(seat, tile)) {
             return ActionResult.rejected("当前规则禁止打出该牌");
         }
         int[] afterCounts = hands[seat].getClosedWithDrawnCopy();
@@ -2032,7 +2026,8 @@ public final class MahjongGame {
             List<Integer> filtered = new ArrayList<Integer>();
             for (int w : rawWaits) {
                 if (io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule.classifyWaitEligibility(
-                    counts13, melds, flowerCount, seatWind, prevalentWind, requireEightFan, w)
+                    counts13, melds, flowerCount, seatWind, prevalentWind, requireEightFan, w,
+                    io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule.publicCopies(this, w, false) == 3)
                     != io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule.WAIT_INVALID) {
                     filtered.add(w);
                 }

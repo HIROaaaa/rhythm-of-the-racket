@@ -15,6 +15,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.RiichiRule;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.SichuanRule;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
+import io.github.hiroaaaa.ballsports.mahjong.core.model.Meld;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerAction;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerHand;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.MahjongWageringSession;
@@ -1517,7 +1518,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 if (idleWaitTicks >= HUMAN_OFFLINE_FALLBACK_TICKS) {
                     // 真人超时兜底托管，绝不卡死整桌
                     for (int s = 0; s < 4; s++) {
-                        if (game.isWaitingForAction(s)) {
+                        if (game.isWaitingForAction(s) && !hasHumanWinChoice(s)) {
                             applyActionTracked(ai.decideAction(game, s, aiDifficulty));
                             idleWaitTicks = 0;
                             markDirtyAndSync(false, null);
@@ -1580,7 +1581,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
             }
         } else {
             idleWaitTicks++;
-            if (idleWaitTicks >= HUMAN_OFFLINE_FALLBACK_TICKS) {
+            if (idleWaitTicks >= HUMAN_OFFLINE_FALLBACK_TICKS && !hasHumanWinChoice(activeSeat)) {
                 PlayerAction act = ai.decideAction(game, activeSeat, aiDifficulty);
                 if (applyActionTracked(act).isAccepted()) {
                     idleWaitTicks = 0;
@@ -1689,9 +1690,25 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
     }
 
+    private boolean hasHumanWinChoice(int seat) {
+        if (!isHumanControlled(seat) || !(world instanceof ServerWorld)
+            || ((ServerWorld) world).getServer().getPlayerManager().getPlayer(seatOccupants[seat]) == null) {
+            return false;
+        }
+        for (PlayerAction action : game.getLegalActionsForSeat(seat)) {
+            if (action.getType() == ActionType.HU) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public NbtCompound toInitialChunkDataNbt() {
-        return createNbt();
+        NbtCompound data = createNbt();
+        // Only the per-viewer table packet may expose concealed kong faces.
+        for (int s = 0; s < 4; s++) data.remove("Melds" + s);
+        return data;
     }
 
     /** Forge 1.20.1 IForgeBlockEntity#getRenderBoundingBox：覆盖 3x3 桌体与四向座椅，防止边缘转头视锥剔除。 */
@@ -1738,6 +1755,16 @@ public class MahjongTableBlockEntity extends BlockEntity {
                     nbt.putString("SeatName" + s, seatNames[s]);
                 }
             }
+        }
+        for (int s = 0; s < 4; s++) {
+            NbtList records = new NbtList();
+            for (Meld meld : game.getHand(s).getMelds()) {
+                NbtCompound record = new NbtCompound();
+                record.putString("Type", meld.getType().name());
+                record.putIntArray("Data", meld.saveData());
+                records.add(record);
+            }
+            if (!records.isEmpty()) nbt.put("Melds" + s, records);
         }
         writeWageringNbt(nbt);
     }
@@ -1813,6 +1840,15 @@ public class MahjongTableBlockEntity extends BlockEntity {
         postLoadMaidGraceTicks = 40;
         syncStateVersion++;
         rebuildGame();
+        // INIT displays the saved table only. startRound clears all hands before dealing.
+        for (int s = 0; s < 4; s++) {
+            NbtList records = nbt.getList("Melds" + s, NbtElement.COMPOUND_TYPE);
+            for (int i = 0; i < Math.min(4, records.size()); i++) {
+                NbtCompound record = records.getCompound(i);
+                Meld meld = Meld.restore(record.getString("Type"), record.getIntArray("Data"));
+                if (meld != null) game.getHand(s).addMeld(meld);
+            }
+        }
         readWageringNbt(nbt);
     }
 

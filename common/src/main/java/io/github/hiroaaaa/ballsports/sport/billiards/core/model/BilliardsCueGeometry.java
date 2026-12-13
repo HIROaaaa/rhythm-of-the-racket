@@ -16,7 +16,8 @@ public final class BilliardsCueGeometry {
 	public static final double REAR_GRIP = 0.75;
 	public static final double READY_GAP = 0.023;
 	public static final double MAX_PULLBACK = 0.38;
-	private static final double CUE_LENGTH = 1.50 / BLOCKS_PER_METER;
+	public static final float CUE_LENGTH_BLOCKS = 1.50F;
+	public static final double CUE_LENGTH = CUE_LENGTH_BLOCKS / (double) BLOCKS_PER_METER;
 	private static final double[] SECTION_ENDS = {0.17, 0.51, CUE_LENGTH + READY_GAP + MAX_PULLBACK};
 	private static final double[] SECTION_RADII = {0.006, 0.011, 0.016};
 
@@ -39,6 +40,13 @@ public final class BilliardsCueGeometry {
 			this.rearY = rearY;
 			this.rearZ = rearZ;
 		}
+	}
+
+	// A negative gap is follow-through beyond contact. Keep the tip above the cloth on steep shots.
+	public static double strokeGap(Axis axis, double stroke) {
+		double limit = axis.rearY > 0.0 ? Math.max(0.0, (axis.y - SECTION_RADII[0]) / axis.rearY) : 0.10;
+		double offset = Double.isFinite(stroke) ? stroke : 0.0;
+		return Math.max(-Math.min(0.10, limit), READY_GAP - Math.max(-0.25, offset));
 	}
 
 	public static Axis axis(BallState cue, double radius, double yaw, double elevation, double tipX, double tipY) {

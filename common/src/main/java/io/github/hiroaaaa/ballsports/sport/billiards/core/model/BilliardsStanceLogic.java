@@ -15,7 +15,8 @@ public final class BilliardsStanceLogic {
 	public static final double MAX_STANCE_YAW_OFFSET_DEG = 15.0;
 	public static final double MAX_REST_STANCE_YAW_OFFSET_DEG = 20.0;
 	public static final double STANCE_TRANSITION_SECONDS = 0.30;
-	public static final double POWER_SCROLL_STEP = 0.05;
+	private static final int FINE_POWER_STEP = 1;
+	private static final int FAST_POWER_STEP = 10;
 	public static final double MIN_POWER = 0.01;
 	public static final double MAX_POWER = 1.00;
 	public static final double DEFAULT_POWER = 0.50;
@@ -256,15 +257,20 @@ public final class BilliardsStanceLogic {
 	}
 
 	public static double adjustPowerByScroll(double currentPower, double scrollDelta) {
-		double cur = clamp(currentPower, MIN_POWER, MAX_POWER);
-		if (!Double.isFinite(scrollDelta) || scrollDelta == 0.0) {
-			return cur;
+		return adjustPowerByScroll(currentPower, scrollDelta, false);
+	}
+
+	public static double adjustPowerByScroll(double currentPower, double scrollDelta, boolean quick) {
+		int percent = powerPercent(currentPower);
+		if (Double.isFinite(scrollDelta) && scrollDelta != 0.0) {
+			int step = quick ? FAST_POWER_STEP : FINE_POWER_STEP;
+			percent += scrollDelta > 0.0 ? step : -step;
 		}
-		int percent = (int) Math.round(cur * 100.0);
-		boolean up = scrollDelta > 0.0;
-		boolean fine = up ? percent < 15 : percent <= 15;
-		double step = fine ? 0.01 : POWER_SCROLL_STEP;
-		return clamp(percent / 100.0 + (up ? step : -step), MIN_POWER, MAX_POWER);
+		return clamp(percent / 100.0, MIN_POWER, MAX_POWER);
+	}
+
+	public static int powerPercent(double power) {
+		return (int) Math.round(100.0 * clamp(Double.isFinite(power) ? power : DEFAULT_POWER, MIN_POWER, MAX_POWER));
 	}
 
 	public static double adjustTipByScroll(double currentTip, double scrollDelta) {
@@ -293,6 +299,12 @@ public final class BilliardsStanceLogic {
 		return state == null ? AimState.initialDefault().toShotInput() : state.toShotInput();
 	}
 
+	public static final long STROKE_DURATION_NANOS = 550_000_000L;
+
+	public static boolean strokeActive(long start, long now) {
+		return start != 0L && now - start >= 0L && now - start < STROKE_DURATION_NANOS;
+	}
+
 	/**
 	 * Three-phase cue stroke offset curve in meters along the shooting axis:
 	 * pullback (-), rapid forward impact (+), and smooth return to 0.
@@ -301,9 +313,9 @@ public final class BilliardsStanceLogic {
 		if (!Double.isFinite(progress) || progress <= 0.0 || progress >= 1.0) {
 			return 0.0;
 		}
-		double p = clamp(power, 0.0, 1.0);
-		double maxPullback = -(0.22 + 0.16 * p);
-		double maxThrust = 0.18 + 0.12 * p;
+		double p = Double.isFinite(power) ? clamp(power, 0.0, 1.0) : DEFAULT_POWER;
+		double maxPullback = -(0.17 + 0.08 * p);
+		double maxThrust = 0.08 + 0.04 * p;
 		if (progress <= 0.32) {
 			double t = smoothstep(progress / 0.32);
 			return t * maxPullback;

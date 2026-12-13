@@ -34,6 +34,10 @@ public final class MaidPingPongData {
 		this(difficulty, drillMode, true);
 	}
 
+	public static MaidPingPongData inherited(MaidPingPongDrillMode drillMode) {
+		return new MaidPingPongData(MaidPingPongDifficulty.NORMAL, drillMode, false);
+	}
+
 	private MaidPingPongData(MaidPingPongDifficulty difficulty, MaidPingPongDrillMode drillMode,
 							boolean difficultyConfigured) {
 		this.difficultyConfigured = difficultyConfigured;

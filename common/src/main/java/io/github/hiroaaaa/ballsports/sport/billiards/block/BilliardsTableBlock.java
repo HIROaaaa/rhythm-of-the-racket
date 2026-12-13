@@ -204,8 +204,10 @@ public class BilliardsTableBlock extends BlockWithEntity {
 				return ActionResult.SUCCESS;
 			}
 			world.playSound(null, centerPos, SoundEvents.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 0.85F, 1.1F);
-			serverPlayer.sendMessage(
-					Text.translatable("message.ballsports.billiards.racked").formatted(Formatting.GREEN), true);
+			if (!table.isPractice()) {
+				serverPlayer.sendMessage(
+						Text.translatable("message.ballsports.billiards.racked").formatted(Formatting.GREEN), false);
+			}
 			return ActionResult.SUCCESS;
 		}
 		if (held.getItem() instanceof BilliardsCueItem) {

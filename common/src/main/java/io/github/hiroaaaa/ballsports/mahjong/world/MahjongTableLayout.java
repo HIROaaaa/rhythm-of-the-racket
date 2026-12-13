@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.model.MeldType;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -50,7 +52,7 @@ public final class MahjongTableLayout {
     public static final float MELD_TILE_W = TILE_W * 0.92F;
     public static final float MELD_TILE_L = TILE_H * 0.90F;
     public static final float MELD_TILE_T = TILE_D * 0.85F;
-    public static final float MELD_TILE_STEP = MELD_TILE_W + 0.002F;
+    private static final float MELD_TILE_GAP = 0.002F;
     public static final float MELD_GROUP_GAP = 0.016F;
     public static final float MELD_FRONT_Z = INNER_WOOD_EDGE - MELD_RIM_GAP - MELD_TILE_L * 0.5F;
     public static final float MELD_RIGHT_X = INNER_WOOD_EDGE - MELD_RIM_GAP - MELD_TILE_L * 0.5F;
@@ -71,6 +73,28 @@ public final class MahjongTableLayout {
 
     public static final double MAX_PICK_DISTANCE = 4.5D;
 
+    public static final class MeldGroup {
+        private final int count;
+        private final int sideways;
+        private final int calledIndex;
+        private final boolean stacked;
+
+        public MeldGroup(MeldType type, int owner, int source, int calledIndex) {
+            stacked = type == MeldType.JIA_GANG;
+            count = stacked ? 3 : type.getTileCount();
+            int relative = (source - owner) & 3;
+            // Seat order advances toward the player on the right.
+            sideways = type == MeldType.AN_GANG ? -1 : type == MeldType.CHI ? 0
+                : relative == 1 ? count - 1 : relative == 2 ? 1 : 0;
+            this.calledIndex = type == MeldType.CHI && calledIndex >= 0 && calledIndex < count ? calledIndex : 0;
+        }
+
+        private int tileAt(int slot) {
+            if (calledIndex == 0) return slot;
+            return slot == 0 ? calledIndex : slot <= calledIndex ? slot - 1 : slot;
+        }
+    }
+
     public static final class MeldTilePlacement {
         private final int meldIndex;
         private final int tileIndex;
@@ -80,9 +104,10 @@ public final class MahjongTableLayout {
         private final float sizeZ;
         private final float rotYDeg;
         private final boolean cornerWrapped;
+        private final float lift;
 
         public MeldTilePlacement(int meldIndex, int tileIndex, float centerX, float centerZ,
-                                 float sizeX, float sizeZ, float rotYDeg, boolean cornerWrapped) {
+                                 float sizeX, float sizeZ, float rotYDeg, boolean cornerWrapped, float lift) {
             this.meldIndex = meldIndex;
             this.tileIndex = tileIndex;
             this.centerX = centerX;
@@ -91,8 +116,10 @@ public final class MahjongTableLayout {
             this.sizeZ = sizeZ;
             this.rotYDeg = rotYDeg;
             this.cornerWrapped = cornerWrapped;
+            this.lift = lift;
         }
 
+        public float getLift() { return lift; }
         public int getMeldIndex() { return meldIndex; }
         public int getTileIndex() { return tileIndex; }
         public float getCenterX() { return centerX; }
@@ -158,53 +185,46 @@ public final class MahjongTableLayout {
     private MahjongTableLayout() {
     }
 
-    public static MeldLayoutResult computeMeldLayout(int[] meldTileCounts) {
-        if (meldTileCounts == null || meldTileCounts.length == 0) {
-            return new MeldLayoutResult(Collections.<MeldTilePlacement>emptyList(), INNER_WOOD_EDGE - MELD_RIM_GAP);
-        }
+    public static MeldLayoutResult computeMeldLayout(MeldGroup... groups) {
         List<MeldTilePlacement> out = new ArrayList<MeldTilePlacement>();
-        float frontCurRight = INNER_WOOD_EDGE - MELD_RIM_GAP; // 0.874F 紧贴右内框
-        float frontMinX = frontCurRight;
-        boolean wrapping = false;
-        float rightCurMaxZ = MELD_FRONT_Z - MELD_TILE_L * 0.5F - 0.018F; // 避开前排角部第一组副露
-
-        for (int mIdx = 0; mIdx < meldTileCounts.length; mIdx++) {
-            int n = Math.max(0, meldTileCounts[mIdx]);
-            if (n == 0) {
-                continue;
+        float edge = INNER_WOOD_EDGE - MELD_RIM_GAP;
+        float frontMinX = edge;
+        float rightMaxZ = edge - MELD_TILE_L - 0.018F;
+        boolean wrapped = false;
+        for (int m = 0; m < groups.length; m++) {
+            MeldGroup group = groups[m];
+            float width = (group.count - 1) * (MELD_TILE_W + MELD_TILE_GAP)
+                + (group.sideways < 0 ? MELD_TILE_W : MELD_TILE_L);
+            float left = frontMinX - (m == 0 ? 0 : MELD_GROUP_GAP) - width;
+            if (left < MELD_FRONT_SAFE_MIN_X) wrapped = true;
+            // Local +X points to the right. After turning the corner it points toward -Z.
+            float cursor = wrapped ? rightMaxZ : left;
+            MeldTilePlacement base = null;
+            for (int i = 0; i < group.count; i++) {
+                boolean sideways = i == group.sideways;
+                float w = sideways ? MELD_TILE_L : MELD_TILE_W;
+                float d = sideways ? MELD_TILE_W : MELD_TILE_L;
+                float x = wrapped ? edge - d / 2 : cursor + w / 2;
+                float z = wrapped ? cursor - w / 2 : edge - d / 2;
+                float yaw = (wrapped ? 90F : 0F) + (sideways ? 90F : 0F);
+                MeldTilePlacement tile = new MeldTilePlacement(m, group.tileAt(i), x, z,
+                    wrapped ? d : w, wrapped ? w : d, yaw, wrapped, 0F);
+                out.add(tile);
+                if (sideways) base = tile;
+                cursor += (wrapped ? -1 : 1) * (w + MELD_TILE_GAP);
             }
-            float groupWidth = (n - 1) * MELD_TILE_STEP + MELD_TILE_W;
-            if (!wrapping && (frontCurRight - groupWidth) < MELD_FRONT_SAFE_MIN_X) {
-                wrapping = true;
+            if (group.stacked) {
+                out.add(new MeldTilePlacement(m, 3, base.centerX, base.centerZ, base.sizeX,
+                    base.sizeZ, base.rotYDeg, wrapped, MELD_TILE_T));
             }
-            if (!wrapping) {
-                for (int i = 0; i < n; i++) {
-                    float cx = frontCurRight - MELD_TILE_W * 0.5F - i * MELD_TILE_STEP;
-                    out.add(new MeldTilePlacement(
-                        mIdx, i, cx, MELD_FRONT_Z, MELD_TILE_W, MELD_TILE_L, 0.0F, false));
-                }
-                frontMinX = Math.min(frontMinX, frontCurRight - groupWidth);
-                frontCurRight -= (groupWidth + MELD_GROUP_GAP);
-            } else {
-                for (int i = 0; i < n; i++) {
-                    float cz = rightCurMaxZ - MELD_TILE_W * 0.5F - i * MELD_TILE_STEP;
-                    out.add(new MeldTilePlacement(
-                        mIdx, i, MELD_RIGHT_X, cz, MELD_TILE_L, MELD_TILE_W, 90.0F, true));
-                }
-                rightCurMaxZ -= (groupWidth + MELD_GROUP_GAP);
-            }
+            if (wrapped) rightMaxZ -= width + MELD_GROUP_GAP;
+            else frontMinX = left;
         }
         return new MeldLayoutResult(out, frontMinX);
     }
 
-    public static float computeHandShiftX(int closedCount, boolean hasDrawn, int[] meldTileCounts) {
-        if (meldTileCounts == null || meldTileCounts.length == 0 || (closedCount <= 0 && !hasDrawn)) {
-            return 0.0F;
-        }
-        MeldLayoutResult layout = computeMeldLayout(meldTileCounts);
-        if (layout.getTiles().isEmpty()) {
-            return 0.0F;
-        }
+    public static float computeHandShiftX(int closedCount, boolean hasDrawn, MeldLayoutResult layout) {
+        if (layout.getTiles().isEmpty() || (closedCount <= 0 && !hasDrawn)) return 0.0F;
         float rawMaxX = hasDrawn
             ? (drawnTileCenterX(closedCount, true) + TILE_W * 0.5F)
             : (closedTileCenterX(closedCount - 1, closedCount, false) + TILE_W * 0.5F);

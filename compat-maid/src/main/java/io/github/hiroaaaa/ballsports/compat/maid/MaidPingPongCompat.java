@@ -205,7 +205,8 @@ public final class MaidPingPongCompat {
 					if (maid.isOwner(player)) {
 						MaidPingPongDifficulty diff = MaidPingPongDifficulty.byId(difficultyId);
 						MaidPingPongDrillMode drill = MaidPingPongDrillMode.byId(drillModeId);
-						maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA, new MaidPingPongData(diff, drill));
+						maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
+								difficultyId == -1 ? MaidPingPongData.inherited(drill) : new MaidPingPongData(diff, drill));
 					}
 				}
 			});
@@ -265,7 +266,7 @@ public final class MaidPingPongCompat {
 	public static void sendConfig(int maidId, MaidPingPongDifficulty difficulty, MaidPingPongDrillMode drillMode) {
 		BallSportsServices.PLATFORM.sendToServer(MAID_DIFFICULTY_CHANNEL, buf -> {
 			buf.writeInt(maidId);
-			buf.writeVarInt(difficulty.id);
+			buf.writeVarInt(difficulty == null ? -1 : difficulty.id);
 			buf.writeVarInt(drillMode.id);
 		});
 	}

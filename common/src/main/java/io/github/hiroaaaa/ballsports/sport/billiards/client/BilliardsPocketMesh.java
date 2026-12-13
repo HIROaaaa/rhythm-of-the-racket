@@ -1,5 +1,8 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableGeometry;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableGeometry.PocketEdge;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableGeometry.Surface;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
 
@@ -8,26 +11,40 @@ import java.util.Collections;
 import java.util.List;
 
 import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.BLOCKS_PER_METER;
-import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.CUSHION_DEPTH_BLOCKS;
-import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.RAIL_DEPTH_BLOCKS;
+import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.CUSHION_HEIGHT_BLOCKS;
+import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.FELT_HEIGHT_BLOCKS;
+import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.RAIL_TOP_BLOCKS;
 
-/** Radial strips from the circular well to the exact edges of the bed and rail ends. */
+/** Radial strips keep each rail seam while the liner follows a circular cylinder. */
 final class BilliardsPocketMesh {
 	private static final List<List<Segment>> POOL = build(TableDimensions.STANDARD_CHINESE_EIGHT_BALL);
 	private static final List<List<Segment>> SNOOKER = build(TableDimensions.snooker());
 
 	static final class Segment {
-		final float x, z, outerX, outerZ;
-		final boolean raised, exterior;
+		final float x, z, outerX, outerZ, outerY;
+		final float inwardX, inwardZ, fasciaX, fasciaZ;
+		final Surface surface;
+		final boolean exterior;
 
-		Segment(PocketZone pocket, double ox, double oz, boolean raised, boolean exterior) {
-			double scale = pocket.openingRadius() / pocket.distanceTo(ox, oz);
-			x = (float) ((pocket.x() + (ox - pocket.x()) * scale) * BLOCKS_PER_METER);
-			z = (float) ((pocket.z() + (oz - pocket.z()) * scale) * BLOCKS_PER_METER);
-			outerX = (float) (ox * BLOCKS_PER_METER);
-			outerZ = (float) (oz * BLOCKS_PER_METER);
-			this.raised = raised;
-			this.exterior = exterior;
+		Segment(PocketEdge a, PocketEdge b, float t, float cx, float cz, float radius) {
+			outerX = a.x + (b.x - a.x) * t;
+			outerZ = a.z + (b.z - a.z) * t;
+			outerY = a.top + (b.top - a.top) * t;
+			float distance = (float) Math.hypot(cx - outerX, cz - outerZ);
+			inwardX = (cx - outerX) / distance;
+			inwardZ = (cz - outerZ) / distance;
+			x = cx - inwardX * radius;
+			z = cz - inwardZ * radius;
+			surface = a.surface;
+			exterior = a.exterior;
+			fasciaX = exterior && a.x == b.x ? Math.signum(a.x) : 0;
+			fasciaZ = exterior && a.z == b.z ? Math.signum(a.z) : 0;
+		}
+
+		float top(Surface face) {
+			if (face != Surface.CUSHION) return outerY;
+			float t = (outerY - FELT_HEIGHT_BLOCKS) / (RAIL_TOP_BLOCKS - FELT_HEIGHT_BLOCKS);
+			return outerY + (1 - t) * CUSHION_HEIGHT_BLOCKS;
 		}
 	}
 
@@ -37,44 +54,18 @@ final class BilliardsPocketMesh {
 
 	private static List<List<Segment>> build(TableDimensions dims) {
 		List<List<Segment>> result = new ArrayList<>();
-		double nose = CUSHION_DEPTH_BLOCKS / BLOCKS_PER_METER;
-		double depth = (CUSHION_DEPTH_BLOCKS + RAIL_DEPTH_BLOCKS) / BLOCKS_PER_METER;
-		double x = dims.halfLength();
-		double z = dims.halfWidth();
-		double end = 0;
-		double side = 0;
-		double jaw = 0;
-		for (TableDimensions.Cushion rail : dims.cushions()) {
-			if (rail.alongX && rail.start > 0) {
-				end = rail.end;
-				side = rail.start;
-			} else if (!rail.alongX) {
-				jaw = rail.end;
-			}
-		}
-		// Trace the positive quadrant from the rail's inner edge, via the bed, to the opposite rail.
-		double[][] corner = {
-				{end, z + nose}, {end, z}, {x, z}, {x, jaw},
-				{x + nose, jaw}, {x + depth, jaw}, {x + depth, z + depth}, {end, z + depth}
-		};
-		double[][] middle = {
-				{-side, z + nose}, {-side, z}, {0, z}, {side, z},
-				{side, z + nose}, {side, z + depth}, {0, z + depth}, {-side, z + depth}
-		};
-		for (PocketZone p : dims.pockets()) {
-			double[][] points = p.isCorner() ? corner : middle;
+		for (PocketZone pocket : dims.pockets()) {
+			List<PocketEdge> outline = BilliardsTableGeometry.pocketOutline(dims, pocket);
 			List<Segment> segments = new ArrayList<>();
-			for (int i = 0; i < points.length; i++) {
-				double[] a = points[i];
-				double[] b = points[(i + 1) % points.length];
-				// Uniform steps on each straight boundary bound the angular error on the well.
-				int count = (int) Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (p.openingRadius() * 0.12));
+			float cx = (float) (pocket.x() * BLOCKS_PER_METER);
+			float cz = (float) (pocket.z() * BLOCKS_PER_METER);
+			float radius = (float) (pocket.openingRadius() * BLOCKS_PER_METER);
+			for (int i = 0; i < outline.size(); i++) {
+				PocketEdge a = outline.get(i);
+				PocketEdge b = outline.get((i + 1) % outline.size());
+				int count = (int) Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (radius * 0.15));
 				for (int j = 0; j < count; j++) {
-					double t = (double) j / count;
-					double ox = a[0] + (b[0] - a[0]) * t;
-					double oz = a[1] + (b[1] - a[1]) * t;
-					segments.add(new Segment(p, p.x() < 0 ? -ox : ox, Math.copySign(oz, p.z()),
-							i >= 4, i == 5 || i == 6));
+					segments.add(new Segment(a, b, (float) j / count, cx, cz, radius));
 				}
 			}
 			result.add(Collections.unmodifiableList(segments));

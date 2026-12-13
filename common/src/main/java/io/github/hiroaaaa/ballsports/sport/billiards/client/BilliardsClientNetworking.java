@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic.Phase;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
@@ -37,10 +38,16 @@ public final class BilliardsClientNetworking {
 			double originZ = (buf.readableBytes() >= Double.BYTES) ? buf.readDouble() : 0.0;
 			float anchorYaw = buf.readableBytes() >= Float.BYTES ? buf.readFloat() : localYaw;
 			float elevation = buf.readableBytes() >= Float.BYTES ? buf.readFloat() : 0.0F;
+			int stage = buf.readableBytes() >= 10 ? buf.readUnsignedByte() : -1;
+			Phase phase = stage >= 0 && stage < Phase.values().length ? Phase.values()[stage] : null;
+			int tick = phase == null ? 0 : buf.readUnsignedByte();
+			float feetX = phase == null ? 0 : buf.readFloat();
+			float feetZ = phase == null ? 0 : buf.readFloat();
 			MinecraftClient.getInstance().execute(() ->
 					BilliardsClientAnimator.applyRemotePose(
 							actorUuid, entityId, tablePos, active, localYaw, power,
-							usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, elevation));
+							usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, elevation,
+							phase, tick, feetX, feetZ));
 		});
 
 		BallSportsServices.client().registerS2C(BilliardsNetwork.S2C_OPEN_SETTINGS_CHANNEL, buf -> {
@@ -69,8 +76,12 @@ public final class BilliardsClientNetworking {
 			int globalDifficulty = buf.isReadable() ? buf.readVarInt() : 1;
 			boolean canEditGlobal = buf.isReadable() && buf.readBoolean();
 			boolean seriesLocked = buf.isReadable() && buf.readBoolean();
+			boolean practice = buf.isReadable() && buf.readBoolean();
+			int shotClockSeconds = buf.isReadable() ? buf.readVarInt() : 0;
+			boolean open = !buf.isReadable() || buf.readBoolean();
 			BilliardsSettingsScreen.TableSnapshot snapshot = new BilliardsSettingsScreen.TableSnapshot(
-					tablePos, snookerTable, gameMode, matchFormat, maidDiff, boundUuids, boundNames, nearby, globalDifficulty, canEditGlobal, seriesLocked);
+					tablePos, snookerTable, gameMode, matchFormat, maidDiff, boundUuids, boundNames, nearby, globalDifficulty, canEditGlobal,
+					seriesLocked, practice, shotClockSeconds);
 			MinecraftClient.getInstance().execute(() -> {
 				MinecraftClient client = MinecraftClient.getInstance();
 				if (client.currentScreen instanceof BilliardsSettingsScreen) {
@@ -80,7 +91,9 @@ public final class BilliardsClientNetworking {
 						return;
 					}
 				}
-				client.setScreen(new BilliardsSettingsScreen(client.currentScreen, snapshot));
+				if (open) {
+					client.setScreen(new BilliardsSettingsScreen(client.currentScreen, snapshot));
+				}
 			});
 		});
 	}

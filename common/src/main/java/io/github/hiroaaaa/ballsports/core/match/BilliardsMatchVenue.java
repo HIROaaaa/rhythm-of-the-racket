@@ -7,8 +7,6 @@ import java.util.UUID;
 
 /** Server scoreboard contract for an in-world billiards table. */
 public interface BilliardsMatchVenue {
-	BlockPos getPos();
-
 	boolean acceptsSeriesRule(BilliardsSeries.Rule rule);
 
 	boolean startSeriesRack(BlockPos boardPos, UUID session, BilliardsSeries.Rule rule,

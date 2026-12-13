@@ -298,4 +298,36 @@ class MahjongTenpaiOptionTest {
         assertNull(MahjongCrosshairController.buildSpecialPromptKey(afterLock));
         MahjongCrosshairController.reset();
     }
+
+    @Test
+    void silentCutAndHuSurviveViewerSync() {
+        MahjongGame game = new MahjongGame(new RiichiRule());
+        game.startRound(42L);
+        game.applyAction(PlayerAction.draw(0));
+        for (int seat = 0; seat < 4; seat++) game.getHand(seat).clear();
+        PlayerHand hand = game.getHand(0);
+        for (int t : new int[]{0,1,2,3,4,5,6,7,8,10,11,22,22}) hand.addClosedTile(t);
+        hand.setDrawnTile(12);
+        MahjongClientView view = toClientView(game, 0);
+        assertTrue(view.isLegalHuTsumo());
+        assertNotNull(MahjongCrosshairController.buildSpecialPromptKey(view));
+        TenpaiCutCandidate cut = findCandidate(MahjongCrosshairController.computeAllTenpaiCutOptions(view, 0), 12);
+        assertNotNull(cut);
+        assertNotNull(cut.getRiichiAction());
+        assertEquals(ActionType.DISCARD, cut.getDiscardAction().getType());
+        assertTrue(cut.getPreview().isFuritenRisk());
+        hand.setDrawnTile(-1);
+        hand.setDrawnTile(33);
+        assertTrue(game.applyAction(PlayerAction.discard(0, 33)).isAccepted());
+        assertTrue(game.applyAction(PlayerAction.draw(1)).isAccepted());
+        game.getHand(1).setDrawnTile(-1);
+        game.getHand(1).setDrawnTile(12);
+        assertTrue(game.applyAction(PlayerAction.discard(1, 12)).isAccepted());
+        view = toClientView(game, 0);
+        assertFalse(view.isRiichi(0));
+        assertFalse(view.isLegalHuTsumo());
+        assertEquals(12, view.getLegalHuTile());
+        assertTrue(view.getLegalActions().stream().anyMatch(a -> a.getType() == ActionType.HU));
+        assertNotNull(MahjongCrosshairController.buildSpecialPromptKey(view));
+    }
 }

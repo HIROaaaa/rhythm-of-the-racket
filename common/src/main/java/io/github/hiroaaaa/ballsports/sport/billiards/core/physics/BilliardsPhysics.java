@@ -29,6 +29,7 @@ public final class BilliardsPhysics {
 	private static final double LANDING_SPEED_EPS = 0.16;
 	public static final double BALL_RESTITUTION = 0.98;
 	public static final double CUSHION_RESTITUTION = 0.80;
+	public static final double CUSHION_TANGENTIAL_RETENTION = 0.96;
 	public static final double CUSHION_ENGLISH_FACTOR = 0.28;
 	private static final double CONTROL_OFFSET = 0.45;
 	private static final double RAIL_HEIGHT = (BilliardsCueGeometry.RAIL_TOP_BLOCKS
@@ -391,23 +392,25 @@ public final class BilliardsPhysics {
 				removeOffTable(ball, recorder);
 				continue;
 			}
+			// Once supported by neither bed nor jaw, the ball drops before any rail response.
+			if (beyond > 0 && ball.y() == 0.0 && ball.vy() == 0.0) {
+				PocketZone pocket = dims.findNearestPocket(ball.x(), ball.z());
+				if (pocket.captures(ball.x(), ball.z())) {
+					ball.markPocketed(pocket.id());
+					if (recorder != null) {
+						recorder.onBallPocketed(ball, pocket);
+					}
+					continue;
+				}
+			}
 			boolean hitRail = false;
 			for (TableDimensions.Cushion cushion : dims.cushions()) {
 				hitRail |= resolveCushion(ball, cushion, r);
 			}
-			// Jaw contacts take precedence over capture and use the normal at the closest point.
 			if (hitRail && recorder != null) {
 				recorder.onRailCollision(ball);
 			}
 			if (Math.abs(ball.x()) <= dims.halfLength() && Math.abs(ball.z()) <= dims.halfWidth()) {
-				continue;
-			}
-			PocketZone pocket = dims.findNearestPocket(ball.x(), ball.z());
-			if (ball.y() == 0.0 && ball.vy() == 0.0 && pocket.captures(ball.x(), ball.z())) {
-				ball.markPocketed(pocket.id());
-				if (recorder != null) {
-					recorder.onBallPocketed(ball, pocket);
-				}
 				continue;
 			}
 			if (!dims.isInsideAnyPocketMouth(ball.x(), ball.z())) {
@@ -446,6 +449,19 @@ public final class BilliardsPhysics {
 		if (distance >= radius) {
 			return false;
 		}
+		// Past half a radius of clearance, slide along the straight jaw instead of
+		// reflecting the incoming speed off a circular end cap.
+		if (Math.abs(alongOffset) >= radius * 0.5 && (cushion.alongX ? ball.vz() : ball.vx()) * inward < 0) {
+			double normal = Math.signum(alongOffset);
+			double shift = normal * (radius - Math.abs(alongOffset));
+			double lateral = cushion.alongX ? ball.vx() : ball.vz();
+			ball.setPosition(ball.x() + (cushion.alongX ? shift : 0), ball.z() + (cushion.alongX ? 0 : shift));
+			if (normal * lateral < 0) {
+				ball.setVelocity(cushion.alongX ? -0.18 * lateral : ball.vx(), cushion.alongX ? ball.vz() : -0.18 * lateral);
+				return true;
+			}
+			return false;
+		}
 		double nAlong = alongOffset == 0.0 ? 0.0 : alongOffset / distance;
 		double nAcross = alongOffset == 0.0 ? inward : acrossOffset / distance;
 		double penetration = radius - (alongOffset == 0.0 ? acrossOffset * inward : distance);
@@ -469,7 +485,7 @@ public final class BilliardsPhysics {
 		double vt = b.vx() * tx + b.vz() * tz;
 
 		double vnAfter = -CUSHION_RESTITUTION * vn;
-		double vtAfter = vt * 0.96 + CUSHION_ENGLISH_FACTOR * b.spinSide() * r;
+		double vtAfter = vt * CUSHION_TANGENTIAL_RETENTION + CUSHION_ENGLISH_FACTOR * b.spinSide() * r;
 
 		b.setVelocity(vnAfter * nx + vtAfter * tx, vnAfter * nz + vtAfter * tz);
 		b.setSpinSide(b.spinSide() * 0.45);
@@ -598,7 +614,9 @@ public final class BilliardsPhysics {
 				b.setSpinSide(sideSpin - Math.signum(sideSpin) * sideDrop);
 			}
 
-			if (!b.isMoving(STOP_SPEED_EPS, STOP_SPIN_EPS, r)) {
+			// Pure side spin cannot restart a stationary ball on level cloth.
+			if (b.y() == 0.0 && Math.abs(b.vy()) < STOP_SPEED_EPS
+					&& b.speed() < STOP_SPEED_EPS && Math.abs(b.spinTop()) * r < STOP_SPEED_EPS) {
 				b.stop();
 			}
 		}

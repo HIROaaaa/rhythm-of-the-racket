@@ -24,6 +24,7 @@ import net.minecraft.client.input.Input;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.Entity;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.hit.BlockHitResult;
@@ -40,7 +41,6 @@ import org.lwjgl.glfw.GLFW;
 /** Client input, placement controls, and camera for the table-local cue stance. */
 public final class BilliardsAimController {
 
-	private static final long STROKE_ANIM_NANOS = 550_000_000L;
 
 	public static final class CameraTarget {
 		public final Vec3d pos;
@@ -72,6 +72,11 @@ public final class BilliardsAimController {
 	private static boolean orbitRight;
 	private static boolean orbitFine;
 	private static int yawLimitHintCooldown;
+	private static Text actionNotice;
+	private static long actionNoticeUntil;
+	private static BlockPos actionNoticeTable;
+	private static boolean actionNoticePractice;
+	private static int activeShotSequence;
 
 	private static double stanceProgress;
 	private static long lastCameraFrameNanos;
@@ -114,6 +119,8 @@ public final class BilliardsAimController {
 		orbitFine = false;
 		yawLimitHintCooldown = 0;
 		stanceProgress = 0.0;
+		actionNotice = null;
+		actionNoticeTable = null;
 		lastCameraFrameNanos = 0L;
 		camTablePos = null;
 		strokeTablePos = null;
@@ -190,7 +197,8 @@ public final class BilliardsAimController {
 	}
 
 	static boolean canNudgeAt(MinecraftClient client, BilliardsTableBlockEntity table) {
-		return hasPlacementControl(client, table) && table.getPos().equals(placementControlsPos)
+		return hasPlacementControl(client, table)
+				&& (table.isPractice() ? !inStance : table.getPos().equals(placementControlsPos))
 				&& table.getMatchEngine().canNudgeCueBall();
 	}
 
@@ -208,19 +216,26 @@ public final class BilliardsAimController {
 		return true;
 	}
 
+	public static boolean onPowerKey(MinecraftClient client, int key) {
+		if (!inStance || client.currentScreen != null || (key != GLFW.GLFW_KEY_LEFT_BRACKET && key != GLFW.GLFW_KEY_RIGHT_BRACKET)) {
+			return false;
+		}
+		return onMouseScroll(client, client.getWindow().getHandle(), key == GLFW.GLFW_KEY_RIGHT_BRACKET ? 1 : -1);
+	}
+
 	private static int arrow(MinecraftClient client, int key) {
 		return (pendingArrows & (1 << (key - GLFW.GLFW_KEY_RIGHT))) != 0
 				|| InputUtil.isKeyPressed(client.getWindow().getHandle(), key) ? 1 : 0;
 	}
 
-	private static void nudgeWithArrows(MinecraftClient client) {
-		if (placementControlsPos == null) {
+	private static void nudgeWithArrows(MinecraftClient client, BilliardsTableBlockEntity target) {
+		if (placementControlsPos == null && (target == null || !target.isPractice())) {
 			return;
 		}
-		BilliardsTableBlockEntity table = getLoadedTable(client, placementControlsPos);
+		BilliardsTableBlockEntity table = target != null && target.isPractice() ? target : getLoadedTable(client, placementControlsPos);
 		if (table == null || !BilliardsCueItem.isHoldingCue(client.player) || table.isShotInProgress()
 				|| !table.getMatchEngine().canPlaceCueBall()
-				|| client.player.squaredDistanceTo(Vec3d.ofCenter(placementControlsPos)) > 6.2 * 6.2) {
+				|| client.player.squaredDistanceTo(Vec3d.ofCenter(table.getPos())) > 7.4 * 7.4) {
 			placementControlsPos = null;
 			pendingArrows = 0;
 			return;
@@ -228,7 +243,7 @@ public final class BilliardsAimController {
 		int dx = arrow(client, GLFW.GLFW_KEY_UP) - arrow(client, GLFW.GLFW_KEY_DOWN);
 		int dz = arrow(client, GLFW.GLFW_KEY_RIGHT) - arrow(client, GLFW.GLFW_KEY_LEFT);
 		pendingArrows = 0;
-		if ((dx != 0 || dz != 0) && canNudgeAt(client, hudTable(client))) {
+		if ((dx != 0 || dz != 0) && canNudgeAt(client, table)) {
 			BilliardsNetwork.sendCueNudge(table.getPos(), dx, dz);
 		}
 	}
@@ -245,18 +260,30 @@ public final class BilliardsAimController {
 	}
 
 	public static boolean isStrokeAnimating() {
-		return strokeStartNanos > 0L && (System.nanoTime() - strokeStartNanos) < STROKE_ANIM_NANOS;
+		return BilliardsStanceLogic.strokeActive(strokeStartNanos, System.nanoTime());
 	}
 
 	public static boolean tryConsumeRightClick(MinecraftClient client) {
 		if (client == null || client.player == null || client.world == null || client.currentScreen != null) {
 			return false;
 		}
-		if (client.player.isSneaking() || !BilliardsCueItem.isHoldingCue(client.player)) {
+		if (!BilliardsCueItem.isHoldingCue(client.player)) {
 			return false;
 		}
 		BilliardsTableBlockEntity table = hudTable(client);
+		if (client.options.sneakKey.isPressed() || client.player.isSneaking()) {
+			if (table != null && table.isPractice() && (inStance || hitTargetTable(client, table))) {
+				exitStance(client, true);
+				BilliardsNetwork.sendTablePlaySetting(table.getPos(), BilliardsNetwork.OP_PRACTICE_RERACK, 0);
+				return true;
+			}
+			return false;
+		}
+		if (table != null && table.isPractice() && !inStance && !hitTargetTable(client, table)) {
+			return false;
+		}
 		if (hasPlacementControl(client, table)
+				&& (!table.isPractice() || hitTargetTable(client, table))
 				&& client.crosshairTarget instanceof BlockHitResult
 				&& client.crosshairTarget.getType() == HitResult.Type.BLOCK) {
 			Vec3d hit = client.crosshairTarget.getPos();
@@ -279,7 +306,48 @@ public final class BilliardsAimController {
 		if (table == null) {
 			return false;
 		}
-		return enterStance(client, table);
+		return table.isPractice() || enterStance(client, table);
+	}
+
+	private static boolean hitTargetTable(MinecraftClient client, BilliardsTableBlockEntity table) {
+		return lookedAtTable(client) == table;
+	}
+
+	private static void setActionNotice(MinecraftClient client, BilliardsTableBlockEntity table, Text notice) {
+		actionNotice = notice;
+		actionNoticeTable = table.getPos();
+		actionNoticePractice = table.isPractice();
+		actionNoticeUntil = client.world.getTime() + 25L;
+		updateActionBar(client, table);
+	}
+
+	private static void updateActionBar(MinecraftClient client, BilliardsTableBlockEntity table) {
+		if (table == null || client.currentScreen != null || !BilliardsCueItem.isHoldingCue(client.player)) {
+			return;
+		}
+		boolean aiming = inStance && table.getPos().equals(activeTablePos);
+		BilliardsMatchEngine match = table.getMatchEngine();
+		boolean nudge = !table.isPractice() && canNudgeAt(client, table);
+		String key = nudge && !aiming ? "hud.ballsports.billiards.prompt.nudge"
+				: BilliardsActionHints.key(table.isPractice(), aiming,
+						hasPlacementControl(client, table), match.isFreeBallInD());
+		MutableText line = aiming
+				? Text.translatable(key, BilliardsStanceLogic.powerPercent(power), Math.round(Math.toDegrees(elevation)),
+					BilliardsHudOverlay.describeTip(tipX, tipY))
+				: Text.translatable(key);
+		if (actionNotice != null && table.isPractice() == actionNoticePractice && table.getPos().equals(actionNoticeTable)
+				&& client.world.getTime() < actionNoticeUntil) {
+			line.append(" | ").append(actionNotice);
+		}
+		if (nudge && aiming) {
+			line.append(" | ").append(Text.translatable("hud.ballsports.billiards.prompt.nudge"));
+		}
+		int seconds = table.getShotSecondsRemaining();
+		if (seconds >= 0) {
+			line.append(" | ").append(Text.translatable("hud.ballsports.billiards.action.clock", seconds)
+					.formatted(seconds <= 5 ? Formatting.RED : Formatting.GOLD));
+		}
+		client.inGameHud.setOverlayMessage(line, false);
 	}
 
 	private static boolean enterStance(MinecraftClient client, BilliardsTableBlockEntity table) {
@@ -288,26 +356,22 @@ public final class BilliardsAimController {
 		TableDimensions dims = table.getDimensions();
 
 		if (table.isRackingInProgress()) {
-			client.inGameHud.setOverlayMessage(
-					Text.translatable("message.ballsports.billiards.racking").formatted(Formatting.YELLOW), true);
+			setActionNotice(client, table, Text.translatable("message.ballsports.billiards.racking").formatted(Formatting.YELLOW));
 			return true;
 		}
 		if (table.isShotInProgress()) {
-			client.inGameHud.setOverlayMessage(
-					Text.translatable("message.ballsports.billiards.balls_moving").formatted(Formatting.YELLOW), true);
+			setActionNotice(client, table, Text.translatable("message.ballsports.billiards.balls_moving").formatted(Formatting.YELLOW));
 			return true;
 		}
 		if (match.phase() == MatchPhase.FINISHED) {
-			client.inGameHud.setOverlayMessage(
-					Text.translatable("message.ballsports.billiards.empty_hand_hint").formatted(Formatting.GOLD), true);
+			setActionNotice(client, table, Text.translatable("message.ballsports.billiards.empty_hand_hint").formatted(Formatting.GOLD));
 			return true;
 		}
 		if (!table.canHumanPlay(client.player.getUuid())) {
 			return true;
 		}
 		if (match.phase() == MatchPhase.BALL_IN_HAND) {
-			client.inGameHud.setOverlayMessage(Text.translatable(match.isFreeBallInD()
-					? "hud.ballsports.billiards.prompt.ball_in_d" : "hud.ballsports.billiards.prompt.ball_in_hand"), true);
+			updateActionBar(client, table);
 			return true;
 		}
 
@@ -323,11 +387,12 @@ public final class BilliardsAimController {
 			String key = rest
 					? "message.ballsports.billiards.out_of_reach"
 					: "message.ballsports.billiards.out_of_reach_use_rest";
-			client.inGameHud.setOverlayMessage(Text.translatable(key).formatted(Formatting.YELLOW), true);
+			setActionNotice(client, table, Text.translatable(key).formatted(Formatting.YELLOW));
 			return true;
 		}
 
 		activeTablePos = tablePos;
+		activeShotSequence = table.getShotSequence();
 		double dx = cueWorld.x - client.player.getX();
 		double dz = cueWorld.z - client.player.getZ();
 		if (Math.hypot(dx, dz) > 0.08) {
@@ -342,6 +407,8 @@ public final class BilliardsAimController {
 		elevationDirection = 0;
 		elevation = BilliardsCueGeometry.safeElevation(dims, table.getBalls(), cue, localYaw, 0.0, tipX, tipY);
 		inStance = true;
+		strokeStartNanos = 0L;
+		strokeTablePos = null;
 		hasStrikeOrigin = false;
 		orbitLeft = false;
 		orbitRight = false;
@@ -403,7 +470,9 @@ public final class BilliardsAimController {
 		}
 		if (inStance && activeTablePos != null && !isStrokeAnimating()) {
 			BilliardsTableBlockEntity table = getLoadedTable(client, activeTablePos);
-			if (table == null || table.isShotInProgress() || table.isRackingInProgress()) {
+			if (table == null || table.isShotInProgress() || table.isRackingInProgress()
+					|| activeShotSequence != table.getShotSequence()) {
+				exitStance(client, true);
 				return true;
 			}
 			BallState cue = table.getMatchEngine().findBall(BallId.CUE_BALL);
@@ -434,7 +503,7 @@ public final class BilliardsAimController {
 			placementControlsPos = null;
 			pendingArrows = 0;
 			BilliardsNetwork.sendShot(
-					activeTablePos, shot.yaw(), shot.power(), shot.tipX(), shot.tipY(), shot.isUsingRestCue(), shot.elevation());
+					activeTablePos, shot.yaw(), shot.power(), shot.tipX(), shot.tipY(), shot.isUsingRestCue(), shot.elevation(), activeShotSequence);
 			inStance = false;
 			activeTablePos = null;
 			orbitLeft = false;
@@ -459,6 +528,13 @@ public final class BilliardsAimController {
 			return true;
 		}
 		BilliardsTableBlockEntity table = resolveTargetTable(client, 6.2);
+		if (table != null && table.isPractice()) {
+			if (!hitTargetTable(client, table)) {
+				return false;
+			}
+			enterStance(client, table);
+			return true;
+		}
 		if (hasPlacementControl(client, table) && table.getMatchEngine().canNudgeCueBall()) {
 			return enterStance(client, table);
 		}
@@ -500,7 +576,7 @@ public final class BilliardsAimController {
 		if (!inStance || vertical == 0.0 || client == null || client.player == null) {
 			return false;
 		}
-		power = BilliardsStanceLogic.adjustPowerByScroll(power, vertical);
+		power = BilliardsStanceLogic.adjustPowerByScroll(power, vertical, client.options.sneakKey.isPressed());
 		return true;
 	}
 
@@ -526,14 +602,22 @@ public final class BilliardsAimController {
 			reset();
 			return;
 		}
-		nudgeWithArrows(client);
+		if (BilliardsCueItem.isHoldingCue(client.player) && client.currentScreen == null) {
+			BilliardsTableBlockEntity target = hudTable(client);
+			nudgeWithArrows(client, target);
+			updateActionBar(client, target);
+		} else {
+			placementControlsPos = null;
+			pendingArrows = 0;
+		}
 		if (inStance) {
 			if (client.currentScreen != null || !BilliardsCueItem.isHoldingCue(client.player) || activeTablePos == null) {
 				exitStance(client, true);
 				return;
 			}
 			BilliardsTableBlockEntity table = getLoadedTable(client, activeTablePos);
-			if (table == null || table.isShotInProgress() || table.isRackingInProgress()) {
+			if (table == null || table.isShotInProgress() || table.isRackingInProgress()
+					|| activeShotSequence != table.getShotSequence()) {
 				exitStance(client, true);
 				return;
 			}
@@ -566,11 +650,8 @@ public final class BilliardsAimController {
 				localYaw = BilliardsStanceLogic.applyClampedOrbitYaw(
 						localYaw, anchorYaw, ad, orbitFine, usingRestCue, 1.0);
 				if (atLimit && yawLimitHintCooldown == 0) {
-					client.inGameHud.setOverlayMessage(
-							Text.translatable("message.ballsports.billiards.yaw_limit_reached",
-									(int) Math.round(BilliardsStanceLogic.maxStanceYawOffsetDeg(usingRestCue)))
-									.formatted(Formatting.GOLD),
-							true);
+					setActionNotice(client, table, Text.translatable("message.ballsports.billiards.yaw_limit_reached",
+							(int) Math.round(BilliardsStanceLogic.maxStanceYawOffsetDeg(usingRestCue))).formatted(Formatting.GOLD));
 					yawLimitHintCooldown = 25;
 				}
 			}
@@ -647,7 +728,7 @@ public final class BilliardsAimController {
 					strikeOriginX,
 					strikeOriginZ,
 					anchorYaw, strokeElevation);
-		} else if (strokeStartNanos > 0L) {
+		} else if (strokeStartNanos != 0L) {
 			strokeStartNanos = 0L;
 			strokeTablePos = null;
 			hasStrikeOrigin = false;
@@ -758,6 +839,11 @@ public final class BilliardsAimController {
 		if (client == null || client.world == null || client.player == null) {
 			return null;
 		}
+		BilliardsTableBlockEntity target = lookedAtTable(client);
+		return target != null ? target : BilliardsTableCoords.findNearestTable(client.world, client.player.getPos(), maxDist);
+	}
+
+	private static BilliardsTableBlockEntity lookedAtTable(MinecraftClient client) {
 		if (client.crosshairTarget instanceof BlockHitResult && client.crosshairTarget.getType() == HitResult.Type.BLOCK) {
 			BlockPos hitPos = ((BlockHitResult) client.crosshairTarget).getBlockPos();
 			BlockState st = client.world.getBlockState(hitPos);
@@ -780,7 +866,7 @@ public final class BilliardsAimController {
 				}
 			}
 		}
-		return BilliardsTableCoords.findNearestTable(client.world, client.player.getPos(), maxDist);
+		return null;
 	}
 
 	private static BilliardsTableBlockEntity getLoadedTable(MinecraftClient client, BlockPos pos) {

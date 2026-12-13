@@ -21,12 +21,16 @@ final class BilliardsCuePose {
 		this.axis = axis;
 		this.yaw = yaw;
 		this.elevation = elevation;
-		this.gap = Math.max(0.0, BilliardsCueGeometry.READY_GAP - stroke);
+		this.gap = BilliardsCueGeometry.strokeGap(axis, stroke);
 		this.side = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw));
 	}
 
 	static BilliardsCuePose resolve(BilliardsTableBlockEntity table, double yaw, double elevation, double stroke,
 								  double tipX, double tipY, boolean locked, double x, double z) {
+		if (!Double.isFinite(yaw) || !Double.isFinite(tipX) || !Double.isFinite(tipY)
+				|| (locked && (!Double.isFinite(x) || !Double.isFinite(z)))) {
+			return null;
+		}
 		BallState cue = locked ? new BallState(BallId.CUE_BALL, x, z)
 				: table.getMatchEngine().findBall(BallId.CUE_BALL);
 		if (cue == null || cue.isPocketed()) {
@@ -50,12 +54,20 @@ final class BilliardsCuePose {
 				(axis.z + axis.rearZ * distance) * RENDER_SCALE);
 	}
 
+	Vec3d tip() {
+		return point(gap);
+	}
+
+	Vec3d butt() {
+		return point(gap + BilliardsCueGeometry.CUE_LENGTH);
+	}
+
 	Vec3d hand(boolean bridge, boolean left) {
 		double distance = bridge ? BilliardsCueGeometry.FRONT_GRIP : BilliardsCueGeometry.REAR_GRIP + gap;
 		Vec3d grip = point(distance);
 		double elevationScale = Math.sin(elevation);
-		return new Vec3d(grip.x, Math.max(FELT_Y + 0.043, grip.y - 0.034 - 0.036 * elevationScale), grip.z)
-				.add(side.multiply(left ? -0.094 : 0.094));
+		double y = bridge ? FELT_Y + 0.043 : Math.max(FELT_Y + 0.043, grip.y - 0.034 - 0.036 * elevationScale);
+		return new Vec3d(grip.x, y, grip.z).add(side.multiply(left ? -0.094 : 0.094));
 	}
 
 	static Vec3d toWorld(BilliardsTableBlockEntity table, Vec3d point) {

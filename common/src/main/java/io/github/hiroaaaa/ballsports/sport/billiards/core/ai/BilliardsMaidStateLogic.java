@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.core.ai;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.DoublesTurnTracker;
@@ -27,8 +28,8 @@ public final class BilliardsMaidStateLogic {
 	public static final double SAFE_CORRIDOR_MIN_MARGIN_BLOCKS = 0.75;
 	public static final double SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS = 0.85;
 	public static final double SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS = 0.90;
-	public static final double MAID_WAYPOINT_ADVANCE_TOLERANCE_BLOCKS = 0.85;
-	public static final double MAID_STAND_ARRIVAL_TOLERANCE_BLOCKS = 0.62;
+	public static final double MAID_WAYPOINT_ADVANCE_TOLERANCE_BLOCKS = 0.38;
+	public static final double MAID_STAND_ARRIVAL_TOLERANCE_BLOCKS = 0.30;
 	public static final int MAID_APPROACH_REPLAN_TICKS = 36;
 	public static final int DEFAULT_MAID_DIFFICULTY = 1;
 
@@ -223,6 +224,129 @@ public final class BilliardsMaidStateLogic {
 		return id;
 	}
 
+	public static int nextTableDifficulty(int id) {
+		return id < 0 ? 0 : id >= DIFFICULTY_LANG_KEYS.length - 1 ? -1 : id + 1;
+	}
+
+	/** Replanning changes the stroke, but only a new shot may extend the turn deadline. */
+	public static final class Turn {
+		private int sequence;
+		private long start;
+		private long lastProgress;
+		private BilliardsDifficulty difficulty;
+
+		public boolean update(int shotSequence, BilliardsDifficulty effective, long now) {
+			if (difficulty == null || sequence != shotSequence) {
+				start = lastProgress = now;
+				sequence = shotSequence;
+			} else if (difficulty == effective) {
+				return false;
+			}
+			difficulty = effective;
+			return true;
+		}
+
+		public void reset() {
+			difficulty = null;
+		}
+
+		public boolean needsFallback(long now) {
+			return now - start >= MAID_APPROACH_REPLAN_TICKS;
+		}
+
+		public void progress(long now) {
+			lastProgress = now;
+		}
+
+		public boolean blocked(long now) {
+			return now - lastProgress >= 160 || now - start >= MAX_TURN_TICKS;
+		}
+	}
+
+	public static final int MAX_TURN_TICKS = 600;
+
+	public enum Phase {
+		IDLE(0), WALKING(0), ALIGNING(8), AIMING(26), PULLBACK(12), STRIKING(4), FOLLOW_THROUGH(14);
+
+		public final int duration;
+
+		Phase(int duration) {
+			this.duration = duration;
+		}
+
+		public boolean cueVisible() {
+			return ordinal() >= AIMING.ordinal();
+		}
+
+		public double blend(double tick) {
+			if (this == AIMING) return smooth(tick / 5);
+			if (this == FOLLOW_THROUGH) return smooth((duration - tick) / 5);
+			return cueVisible() ? 1 : 0;
+		}
+
+		public double offset(double tick, double power) {
+			double pull = 0.13 + 0.11 * Math.max(0, Math.min(1, power));
+			double contact = BilliardsCueGeometry.READY_GAP;
+			switch (this) {
+				case AIMING:
+					double wave = Math.sin(Math.PI * 2 * tick / duration);
+					return -0.075 * wave * wave;
+				case PULLBACK:
+					return -pull * smooth(tick / (duration - 2));
+				case STRIKING:
+					return -pull + (pull + contact) * Math.pow(tick / duration, 2);
+				case FOLLOW_THROUGH:
+					return (contact + 0.064 * smooth(tick / 2)) * blend(tick);
+				default:
+					return 0;
+			}
+		}
+
+		private static double smooth(double t) {
+			t = Math.max(0, Math.min(1, t));
+			return t * t * (3 - 2 * t);
+		}
+	}
+
+	public static final class Stroke {
+		private Phase phase = Phase.IDLE;
+		private int ticks;
+
+		public Phase phase() { return phase; }
+		public int ticks() { return ticks; }
+
+		public void reset() {
+			phase = Phase.IDLE;
+			ticks = 0;
+		}
+
+		public void walk() {
+			phase = Phase.WALKING;
+			ticks = 0;
+		}
+
+		/** Only the transition onto the contact frame authorizes a shot. */
+		public boolean advance(boolean settled, boolean aligned) {
+			if (phase == Phase.IDLE) return false;
+			if (phase == Phase.FOLLOW_THROUGH) {
+				if (++ticks >= phase.duration) reset();
+				return false;
+			}
+			if (!settled || (phase.cueVisible() && !aligned)) {
+				walk();
+				return false;
+			}
+			if (++ticks < phase.duration) return false;
+			if (phase == Phase.ALIGNING && !aligned) {
+				ticks = phase.duration;
+				return false;
+			}
+			phase = Phase.values()[phase.ordinal() + 1];
+			ticks = 0;
+			return phase == Phase.FOLLOW_THROUGH;
+		}
+	}
+
 	public static int nextMaidDifficulty(int id) {
 		return (clampMaidDifficulty(id) + 1) % DIFFICULTY_LANG_KEYS.length;
 	}
@@ -285,6 +409,13 @@ public final class BilliardsMaidStateLogic {
 				: SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS;
 		double obstacleMargin = 0.55;
 		List<double[]> direct = new ArrayList<double[]>(1);
+		if (isInsideTableExclusionZone(curBx, curBz, halfLenBlocks, halfWidBlocks, obstacleMargin)) {
+			double[] exit = projectOutsideTableZone(curBx, curBz, halfLenBlocks, halfWidBlocks, m);
+			direct.add(exit);
+			direct.addAll(computePerimeterWaypointsLocalBlocks(exit[0], exit[1], targetBx, targetBz,
+					halfLenBlocks, halfWidBlocks, m));
+			return direct;
+		}
 		if (!segmentIntersectsTableObstacle(curBx, curBz, targetBx, targetBz,
 				halfLenBlocks, halfWidBlocks, obstacleMargin)) {
 			direct.add(new double[]{targetBx, targetBz});
@@ -441,7 +572,11 @@ public final class BilliardsMaidStateLogic {
 	}
 
 	public static boolean hasReachedStandPosition(double horizDistToStand) {
-		return Double.isFinite(horizDistToStand) && horizDistToStand <= MAID_STAND_ARRIVAL_TOLERANCE_BLOCKS;
+		return horizDistToStand >= 0 && horizDistToStand <= MAID_STAND_ARRIVAL_TOLERANCE_BLOCKS;
+	}
+
+	public static boolean settled(double distance, double speed, boolean grounded) {
+		return grounded && hasReachedStandPosition(distance) && speed >= 0 && speed <= 0.035;
 	}
 
 	public static boolean shouldFinishApproach(double horizDistToStand,

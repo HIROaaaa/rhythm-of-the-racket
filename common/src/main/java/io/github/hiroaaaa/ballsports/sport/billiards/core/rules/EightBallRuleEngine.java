@@ -258,6 +258,11 @@ public final class EightBallRuleEngine {
 		return null;
 	}
 
+	void expireTurn() {
+		this.currentShooter = this.currentShooter.opposite();
+		this.phase = MatchPhase.BALL_IN_HAND;
+	}
+
 	public PlayerSeat currentShooter() {
 		return this.currentShooter;
 	}

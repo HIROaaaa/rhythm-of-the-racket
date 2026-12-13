@@ -6,6 +6,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateL
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.AimState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
@@ -104,10 +105,10 @@ public class BilliardsPhase3Test {
 	void scrollPowerAdjustsInStepsAndClampsBounds() {
 		double up = BilliardsStanceLogic.adjustPowerByScroll(0.50, 1.0);
 		double down = BilliardsStanceLogic.adjustPowerByScroll(0.50, -1.0);
-		assertEquals(0.55, up, 1.0e-9);
-		assertEquals(0.45, down, 1.0e-9);
+		assertEquals(0.51, up, 1.0e-9);
+		assertEquals(0.49, down, 1.0e-9);
 
-		double maxClamped = BilliardsStanceLogic.adjustPowerByScroll(0.98, 1.0);
+		double maxClamped = BilliardsStanceLogic.adjustPowerByScroll(0.99, 1.0);
 		double minClamped = BilliardsStanceLogic.adjustPowerByScroll(0.01, -1.0);
 		assertEquals(BilliardsStanceLogic.MAX_POWER, maxClamped, 1.0e-9);
 		assertEquals(BilliardsStanceLogic.MIN_POWER, minClamped, 1.0e-9);
@@ -126,6 +127,33 @@ public class BilliardsPhase3Test {
 		assertEquals(0.80 * 0.92, shot.effectivePower(), 1.0e-9);
 		assertEquals(0.40 * 0.80, shot.effectiveTipX(), 1.0e-9);
 		assertEquals(0.20 * 0.80, shot.effectiveTipY(), 1.0e-9);
+	}
+
+	@Test
+	void strokeEndsEvenWithoutModelTicksAndTipStaysInsideTheCameraDistance() {
+		long start = 123L;
+		long duration = BilliardsStanceLogic.STROKE_DURATION_NANOS;
+		assertFalse(BilliardsStanceLogic.strokeActive(0L, start));
+		assertFalse(BilliardsStanceLogic.strokeActive(start, start - 1));
+		assertTrue(BilliardsStanceLogic.strokeActive(start, start));
+		assertTrue(BilliardsStanceLogic.strokeActive(start, start + duration - 1));
+		assertFalse(BilliardsStanceLogic.strokeActive(start, start + duration));
+		BallState ball = new BallState(BallId.CUE_BALL, 0, 0);
+		for (double pitch : new double[]{0, 0.4, Math.PI / 2}) {
+			BilliardsCueGeometry.Axis axis = BilliardsCueGeometry.axis(ball, DIMS.ballRadius(), 0, pitch, 0, 0);
+			for (double power : new double[]{0, 1, Double.NaN, Double.POSITIVE_INFINITY}) {
+				for (int i = 0; i <= 100; i++) {
+					double stroke = BilliardsStanceLogic.computeStrokeOffset(i / 100.0, power);
+					double gap = BilliardsCueGeometry.strokeGap(axis, stroke);
+					assertTrue(Double.isFinite(stroke) && gap >= -0.10 && gap <= 0.274);
+					assertTrue(axis.y + axis.rearY * gap >= 0.00599);
+					assertTrue(Math.abs(axis.x + axis.rearX * gap) * BilliardsCueGeometry.BLOCKS_PER_METER < 0.60);
+					if (i == 54) assertTrue(gap < 0);
+					if (i == 100) assertEquals(BilliardsCueGeometry.READY_GAP, gap);
+				}
+			}
+			assertEquals(BilliardsCueGeometry.READY_GAP, BilliardsCueGeometry.strokeGap(axis, Double.NaN));
+		}
 	}
 
 	@Test
@@ -195,9 +223,9 @@ public class BilliardsPhase3Test {
 				PlayerSeat.PLAYER_TWO, MatchPhase.IN_PROGRESS, false, maidB,
 				maidA, true, null, false, false));
 
-		// Strict arrival <= 0.45 blocks and replanning timeout trigger (never shoot from afar)
-		assertTrue(BilliardsMaidStateLogic.hasReachedStandPosition(0.42));
-		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(0.42, 2.5, 5));
+		// Strict arrival <= 0.30 blocks and replanning timeout trigger (never shoot from afar)
+		assertTrue(BilliardsMaidStateLogic.hasReachedStandPosition(0.30));
+		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(0.30, 2.5, 5));
 		assertFalse(BilliardsMaidStateLogic.shouldFinishApproach(0.75, 2.5, 5));
 		assertFalse(BilliardsMaidStateLogic.shouldFinishApproach(1.4, 3.2, 55));
 		assertTrue(BilliardsMaidStateLogic.hasApproachTimedOut(70));

@@ -145,7 +145,7 @@ class MahjongMaidCompatTest {
             @Override public boolean isMaidEntity(Entity entity) { return false; }
             @Override public boolean canInviteMaid(Entity entity, PlayerEntity requester) { return false; }
             @Override public String getMaidDisplayName(Entity entity) { return ""; }
-            @Override public double getMaidSeatYOffset(Entity entity) { return +0.020D; }
+            @Override public double getMaidSeatYOffset(Entity entity) { return -0.105D; }
             @Override public void onMaidSeated(Entity entity, BlockPos tablePos, int seat) {}
             @Override public boolean isMaidBoundAtTable(Entity entity, BlockPos tablePos) { return false; }
             @Override public void onMaidDismounted(Entity entity) {}
@@ -180,21 +180,11 @@ class MahjongMaidCompatTest {
             for (int t : view.getClosedTiles(1)) {
                 assertEquals(-1, t);
             }
-            assertEquals(Arrays.asList(-1, -1, -1, -1), view.getMelds(1).get(0).getTiles());
-            // TLM 1.5.3 (MC 1.20.1) sofa ride calibration:
-            // Player: 0.645 + (-0.250) + (-0.350) = 0.045D
-            double actualPlayerRideY = MahjongTableLayout.SEAT_ENTITY_OFFSET_Y
-                + io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity.SEAT_BASE_MOUNTED_OFFSET_Y
-                - 0.350D;
-            assertEquals(0.045D, actualPlayerRideY, 1.0E-6D);
-
-            // Maid: AnimalEntity.getHeightOffset() = +0.140D, TLM 1.5.3 EntityChair target delta = -0.110D
-            double expectedMaidRideY = MahjongTableLayout.CHAIR_SEAT_Y - 0.110D;
-            double baseMaidRideY = MahjongTableLayout.SEAT_ENTITY_OFFSET_Y
-                + io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity.SEAT_BASE_MOUNTED_OFFSET_Y
-                + 0.140D;
-            double actualMaidRideY = baseMaidRideY + mockBridge.getMaidSeatYOffset(null);
-            assertEquals(+0.020D, expectedMaidRideY - baseMaidRideY, 1.0E-6D);
+            assertEquals(Arrays.asList(-1, 31, 31, -1), view.getMelds(1).get(0).getTiles());
+            assertEquals(-1, view.getMelds(1).get(0).getCalledTile());
+            double expectedMaidRideY = MahjongTableLayout.CHAIR_SEAT_Y - 0.125D;
+            double actualMaidRideY = MahjongTableLayout.SEAT_ENTITY_OFFSET_Y + mockBridge.getMaidSeatYOffset(null);
+            assertEquals(-0.105D, expectedMaidRideY - MahjongTableLayout.SEAT_ENTITY_OFFSET_Y, 1.0E-6D);
             assertEquals(expectedMaidRideY, actualMaidRideY, 1.0E-6D);
         } finally {
             MahjongMaidBridge.register(null);

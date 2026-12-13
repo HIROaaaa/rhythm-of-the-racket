@@ -18,6 +18,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringSeatRole;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongMaidBridge;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.ArrayList;
@@ -43,11 +44,16 @@ public final class MahjongClientView {
         private final int targetSeat;
         private final List<Integer> tiles;
 
-        public MeldView(MeldType type, int targetSeat, List<Integer> tiles) {
+        private final int calledTile;
+
+        public MeldView(MeldType type, int targetSeat, List<Integer> tiles, int calledTile) {
+            this.calledTile = type == MeldType.AN_GANG ? -1 : calledTile;
             this.type = type;
             this.targetSeat = targetSeat;
             this.tiles = Collections.unmodifiableList(new ArrayList<Integer>(tiles));
         }
+
+        public int getCalledTile() { return calledTile; }
 
         public MeldType getType() {
             return type;
@@ -103,6 +109,7 @@ public final class MahjongClientView {
     private final List<List<Integer>> closedTiles;
     private final List<List<Integer>> rivers;
     private final List<List<MeldView>> melds;
+    private final MahjongTableLayout.MeldLayoutResult[] layouts = new MahjongTableLayout.MeldLayoutResult[4];
     private final List<PlayerAction> legalActions;
 
     private final int legalHuTile;
@@ -1091,9 +1098,10 @@ public final class MahjongClientView {
             List<MeldView> mv = new ArrayList<MeldView>();
             for (Meld m : hand.getMelds()) {
                 if (m.getType() == MeldType.AN_GANG && !revealSecret) {
-                    mv.add(new MeldView(m.getType(), m.getTargetSeat(), Arrays.asList(-1, -1, -1, -1)));
+                    int middle = Meld.isFaceDown(m.getType(), game.getRule().getRuleId(), 1) ? -1 : m.getFirstTile();
+                    mv.add(new MeldView(m.getType(), m.getTargetSeat(), Arrays.asList(-1, middle, middle, -1), -1));
                 } else {
-                    mv.add(new MeldView(m.getType(), m.getTargetSeat(), m.getTiles()));
+                    mv.add(new MeldView(m.getType(), m.getTargetSeat(), m.getTiles(), m.getCalledTile()));
                 }
             }
             meldList.add(Collections.unmodifiableList(mv));
@@ -1316,6 +1324,20 @@ public final class MahjongClientView {
     public int getHoveredHandIndex(int s) { return hoveredHandIndices[s]; }
     public List<Integer> getClosedTiles(int s) { return closedTiles.get(s); }
     public List<Integer> getRiver(int s) { return rivers.get(s); }
+    public MahjongTableLayout.MeldLayoutResult getMeldLayout(int seat) {
+        if (layouts[seat] == null) {
+            List<MeldView> list = getMelds(seat);
+            MahjongTableLayout.MeldGroup[] groups = new MahjongTableLayout.MeldGroup[list.size()];
+            for (int i = 0; i < groups.length; i++) {
+                MeldView meld = list.get(i);
+                groups[i] = new MahjongTableLayout.MeldGroup(meld.type, seat, meld.targetSeat,
+                    meld.tiles.indexOf(meld.calledTile));
+            }
+            layouts[seat] = MahjongTableLayout.computeMeldLayout(groups);
+        }
+        return layouts[seat];
+    }
+
     public List<MeldView> getMelds(int s) { return melds.get(s); }
     public List<PlayerAction> getLegalActions() { return legalActions; }
     public int getLegalHuTile() { return legalHuTile; }

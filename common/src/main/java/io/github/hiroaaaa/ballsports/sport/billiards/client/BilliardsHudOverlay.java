@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
+import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine;
@@ -23,24 +24,38 @@ public final class BilliardsHudOverlay {
 	private BilliardsHudOverlay() {
 	}
 
-	public static void render(DrawContext context, float tickDelta) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client == null || client.player == null || client.world == null || client.options.hudHidden) {
-			return;
+	// The lowest control glyph (including shadow) ends 13 px below the anchor.
+	static int stanceAnchor(int height) {
+		return Math.max(100, height - 89);
+	}
+
+	static float stanceScale(int height) {
+		return Math.min(1.0F, Math.max(1, height - 76) / 113.0F);
+	}
+
+	public static BilliardsTableBlockEntity target(MinecraftClient client) {
+		if (client.player == null || client.world == null
+				|| (!BilliardsAimController.isInStance() && !BilliardsCueItem.isHoldingCue(client.player))) {
+			return null;
 		}
-		boolean inStance = BilliardsAimController.isInStance();
-		boolean holdingCue = BilliardsCueItem.isHoldingCue(client.player);
-		if (!inStance && !holdingCue) {
-			return;
-		}
-		BilliardsTableBlockEntity table = BilliardsAimController.hudTable(client);
+		return BilliardsAimController.hudTable(client);
+	}
+
+	public static void render(DrawContext context, MinecraftClient client, BilliardsTableBlockEntity table) {
 		if (table == null) {
 			return;
 		}
+		boolean inStance = BilliardsAimController.isInStance();
 
 		int sw = client.getWindow().getScaledWidth();
 		int sh = client.getWindow().getScaledHeight();
 		int cx = sw / 2;
+		if (inStance) {
+			float scale = stanceScale(sh);
+			context.getMatrices().push();
+			context.getMatrices().translate(cx * (1 - scale), 0, 0);
+			context.getMatrices().scale(scale, scale, 1);
+		}
 
 		BilliardsMatchEngine match = table.getMatchEngine();
 		Text status = buildStatusText(table, match);
@@ -49,7 +64,7 @@ public final class BilliardsHudOverlay {
 		context.drawBorder(cx - statusW / 2, 26, statusW, 13, 0xFF2D5E4A);
 		context.drawCenteredTextWithShadow(client.textRenderer, status, cx, 29, 0xFFFFFFFF);
 
-		if (table.getSeriesBoard() != null
+		if (!table.isPractice() && table.getSeriesBoard() != null
 				&& client.world.getBlockEntity(table.getSeriesBoard()) instanceof ScoreboardBlockEntity) {
 			ScoreboardBlockEntity board = (ScoreboardBlockEntity) client.world.getBlockEntity(table.getSeriesBoard());
 			Text rackScore = Text.translatable("hud.ballsports.billiards.series", board.getGamesA(), board.getGamesB(),
@@ -57,29 +72,9 @@ public final class BilliardsHudOverlay {
 			context.drawCenteredTextWithShadow(client.textRenderer, rackScore, cx, 15, 0xFFFFD278);
 		}
 
-		boolean hasArmor = client.player.getArmor() > 0;
-		int baseBottom = sh - (hasArmor ? 54 : 44);
-		boolean canNudge = BilliardsAimController.canNudgeAt(client, table);
+		int baseBottom = stanceAnchor(sh);
 		if (!inStance) {
-			String promptKey = "hud.ballsports.billiards.prompt.right_click";
-			if (BilliardsAimController.hasPlacementControl(client, table)) {
-				if (match.canNudgeCueBall()) {
-					promptKey = canNudge ? "hud.ballsports.billiards.prompt.reposition"
-							: "hud.ballsports.billiards.prompt.placement_ready";
-				} else {
-					promptKey = match.isFreeBallInD() ? "hud.ballsports.billiards.prompt.ball_in_d"
-							: "hud.ballsports.billiards.prompt.ball_in_hand";
-				}
-			}
-			context.drawCenteredTextWithShadow(client.textRenderer, Text.translatable(promptKey).formatted(Formatting.AQUA),
-					cx, baseBottom - 12, 0xFFFFFFFF);
 			return;
-		}
-
-		if (canNudge) {
-			context.drawCenteredTextWithShadow(client.textRenderer,
-					Text.translatable("hud.ballsports.billiards.prompt.nudge").formatted(Formatting.GOLD),
-					cx, baseBottom - 68, 0xFFFFFFFF);
 		}
 		Text elevation = Text.translatable("hud.ballsports.billiards.elevation",
 				Math.round(Math.toDegrees(BilliardsAimController.getElevation())));
@@ -89,7 +84,7 @@ public final class BilliardsHudOverlay {
 		double pwr = BilliardsAimController.getPower();
 		double tipX = BilliardsAimController.getTipX();
 		double tipY = BilliardsAimController.getTipY();
-		int pct = Math.max(8, Math.min(100, (int) Math.round(pwr * 100.0)));
+		int pct = BilliardsStanceLogic.powerPercent(pwr);
 		boolean guideOn = BallSportsClientSettings.isBilliardsAimGuideEnabled();
 
 		int barW = 166;
@@ -137,9 +132,10 @@ public final class BilliardsHudOverlay {
 
 		Text controls = Text.translatable("hud.ballsports.billiards.controls").formatted(Formatting.GRAY);
 		context.drawCenteredTextWithShadow(client.textRenderer, controls, cx, barY + 27, 0xFFFFFFFF);
+		context.getMatrices().pop();
 	}
 
-	private static Text describeTip(double tipX, double tipY) {
+	static Text describeTip(double tipX, double tipY) {
 		if (Math.hypot(tipX, tipY) < 0.12) {
 			return Text.translatable("hud.ballsports.billiards.tip.center").formatted(Formatting.WHITE);
 		}
@@ -154,6 +150,10 @@ public final class BilliardsHudOverlay {
 	}
 
 	private static Text buildStatusText(BilliardsTableBlockEntity table, BilliardsMatchEngine match) {
+		if (table.isPractice()) {
+			return Text.translatable("hud.ballsports.billiards.practice.status", Text.translatable(match.mode().langKey()),
+					table.getPocketedTrayOrder().size(), match.practiceStreak()).formatted(Formatting.AQUA);
+		}
 		if (table.isRackingInProgress()) {
 			return Text.translatable("hud.ballsports.billiards.status.racking").formatted(Formatting.AQUA);
 		}

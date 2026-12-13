@@ -87,7 +87,7 @@ public final class McrRule implements MahjongRule {
 
     @Override
     public boolean allowsQuadSevenPairs() {
-        return false;
+        return true;
     }
 
     @Override
@@ -164,8 +164,24 @@ public final class McrRule implements MahjongRule {
             tsumo,
             isRinshan,
             isRobbingKong,
-            isLastTile
+            isLastTile,
+            !isRobbingKong && publicCopies(game, winningTile, !tsumo) == 3
         );
+    }
+    public static int publicCopies(MahjongGame game, int tile, boolean excludeDiscard) {
+        if (game == null) return 0;
+        int copies = 0;
+        for (int seat = 0; seat < 4; seat++) {
+            List<Integer> river = game.getRiver(seat);
+            int size = river.size();
+            if (excludeDiscard && seat == game.getLastDiscardSeat() && size > 0 && river.get(size - 1) == tile) size--;
+            for (int i = 0; i < size; i++) if (river.get(i) == tile) copies++;
+            for (Meld meld : game.getHand(seat).getMelds()) {
+                if (meld.getType() == MeldType.AN_GANG) continue;
+                for (int t : meld.getTiles()) if (t == tile) copies++;
+            }
+        }
+        return copies;
     }
 
     /**
@@ -181,6 +197,13 @@ public final class McrRule implements MahjongRule {
                                               int prevalentWind,
                                               boolean requireEightFan,
                                               int waitTile) {
+        return classifyWaitEligibility(closed13, melds, flowerCount, seatWind, prevalentWind,
+            requireEightFan, waitTile, false);
+    }
+
+    public static int classifyWaitEligibility(int[] closed13, List<Meld> melds, int flowerCount,
+                                              int seatWind, int prevalentWind, boolean requireEightFan,
+                                              int waitTile, boolean lastCopy) {
         if (closed13 == null || closed13.length < MahjongTile.BASIC_TILE_KIND_COUNT
             || !MahjongTile.isValidBasicId(waitTile) || closed13[waitTile] >= 4) {
             return WAIT_INVALID;
@@ -190,7 +213,7 @@ public final class McrRule implements MahjongRule {
 
         WinEvaluation ronEval = evaluateHandStatic(
             closed14, melds, flowerCount, seatWind, prevalentWind, requireEightFan,
-            waitTile, false, false, false, false);
+            waitTile, false, false, false, false, lastCopy);
         if (ronEval.isValid()) {
             return WAIT_RON_AND_TSUMO;
         }
@@ -199,7 +222,7 @@ public final class McrRule implements MahjongRule {
         }
         WinEvaluation tsumoEval = evaluateHandStatic(
             closed14, melds, flowerCount, seatWind, prevalentWind, true,
-            waitTile, true, false, false, false);
+            waitTile, true, false, false, false, lastCopy);
         return tsumoEval.isValid() ? WAIT_TSUMO_ONLY : WAIT_INVALID;
     }
 
@@ -214,13 +237,21 @@ public final class McrRule implements MahjongRule {
                                                    boolean isRinshan,
                                                    boolean isRobbingKong,
                                                    boolean isLastTile) {
+        return evaluateHandStatic(closed, melds, flowerCount, seatWind, prevalentWind, requireEightFan,
+            winningTile, tsumo, isRinshan, isRobbingKong, isLastTile, false);
+    }
+
+    private static WinEvaluation evaluateHandStatic(int[] closed, List<Meld> melds, int flowerCount,
+                                                    int seatWind, int prevalentWind, boolean requireEightFan,
+                                                    int winningTile, boolean tsumo, boolean isRinshan,
+                                                    boolean isRobbingKong, boolean isLastTile, boolean lastCopy) {
         if (!MahjongTile.isValidBasicId(winningTile) || closed == null
             || closed.length < MahjongTile.BASIC_TILE_KIND_COUNT || closed[winningTile] <= 0) {
             return WinEvaluation.invalid();
         }
         List<Meld> safeMelds = melds == null ? java.util.Collections.<Meld>emptyList() : melds;
         List<AgariHelper.WinDecomposition> decomps = AgariHelper.findAllDecompositions(
-            closed, safeMelds.size(), true, false, true, true, true);
+            closed, safeMelds.size(), true, true, true, true, true);
         if (decomps.isEmpty()) {
             return WinEvaluation.invalid();
         }
@@ -228,7 +259,7 @@ public final class McrRule implements MahjongRule {
         int[] closed13 = Arrays.copyOf(closed, MahjongTile.BASIC_TILE_KIND_COUNT);
         closed13[winningTile]--;
         boolean isSingleWait = UkeireHelper.findTenpaiWaits(
-            closed13, safeMelds.size(), true, false, true, true, true, true).size() == 1;
+            closed13, safeMelds.size(), true, true, true, true, true, true).size() == 1;
         boolean menzen = true;
         for (Meld m : safeMelds) {
             if (m.getType() != MeldType.AN_GANG) {
@@ -241,7 +272,7 @@ public final class McrRule implements MahjongRule {
         for (AgariHelper.WinDecomposition dec : decomps) {
             WinEvaluation ev = scoreDecompositionStatic(
                 safeMelds, menzen, flowerCount, seatWind, prevalentWind, requireEightFan,
-                isSingleWait, closed, dec, winningTile, tsumo, isRobbingKong, isRinshan, isLastTile);
+                isSingleWait, closed, dec, winningTile, tsumo, isRobbingKong, isRinshan, isLastTile, lastCopy);
             if (ev.isValid() && (!best.isValid() || ev.getFan() > best.getFan())) {
                 best = ev;
             }
@@ -262,7 +293,8 @@ public final class McrRule implements MahjongRule {
                                                           boolean tsumo,
                                                           boolean isRobbingKong,
                                                           boolean isRinshan,
-                                                          boolean isLastTile) {
+                                                          boolean isLastTile,
+                                                          boolean lastCopy) {
         List<String> yaku = new ArrayList<String>();
         int baseFan = 0;
 
@@ -281,7 +313,7 @@ public final class McrRule implements MahjongRule {
                 baseFan += 12;
                 yaku.add("全不靠(12)");
             }
-            if (tsumo) {
+            if (tsumo && !isLastTile && !isRinshan) {
                 baseFan += 1;
                 yaku.add("自摸(1)");
             }
@@ -310,7 +342,7 @@ public final class McrRule implements MahjongRule {
                     yaku.add("四归一(2)");
                 }
             }
-            if (tsumo) {
+            if (tsumo && !isLastTile && !isRinshan) {
                 baseFan += 1;
                 yaku.add("自摸(1)");
             }
@@ -325,7 +357,7 @@ public final class McrRule implements MahjongRule {
                     baseFan += 2;
                     yaku.add("门前清(2)");
                 }
-            } else if (tsumo) {
+            } else if (tsumo && !isLastTile && !isRinshan) {
                 baseFan += 1;
                 yaku.add("自摸(1)");
             }
@@ -414,7 +446,8 @@ public final class McrRule implements MahjongRule {
                 yaku.add("五门齐(6)");
             }
 
-            if (!hasHonors[0] && suits > 1) {
+            if (!hasHonors[0] && suits > 1 && !isAllSequenceWithNumberedPair(dec, melds)
+                && !RuleEvalUtil.isTanyao(closed, melds)) {
                 baseFan += 1;
                 yaku.add("无字(1)");
             }
@@ -582,7 +615,7 @@ public final class McrRule implements MahjongRule {
                     baseFan += 2;
                     yaku.add("门前清(2)");
                 }
-            } else if (tsumo) {
+            } else if (tsumo && !isLastTile && !isRinshan) {
                 baseFan += 1;
                 yaku.add("自摸(1)");
             }
@@ -644,6 +677,10 @@ public final class McrRule implements MahjongRule {
             }
         }
 
+        if (lastCopy) {
+            baseFan += 4;
+            yaku.add("和绝张(4)");
+        }
         if (isRinshan) {
             baseFan += 8;
             yaku.add("杠上开花(8)");
@@ -698,7 +735,7 @@ public final class McrRule implements MahjongRule {
                 c++;
             }
         }
-        boolean ronSkipped = false;
+        boolean ronSkipped = RuleEvalUtil.canCompleteSequence(dec, winningTile);
         for (AgariHelper.ClosedGroup g : dec.getClosedGroups()) {
             if (g.isSequence()) {
                 continue;
@@ -935,7 +972,7 @@ public final class McrRule implements MahjongRule {
         int[] closed13 = hand.getClosedCountsCopy();
         List<Integer> rawWaits = UkeireHelper.findTenpaiWaits(
             closed13, hand.getMeldCount(),
-            true, false, true, true, true, true);
+            true, true, true, true, true, true);
         if (rawWaits.isEmpty()) {
             return rawWaits;
         }
@@ -947,7 +984,8 @@ public final class McrRule implements MahjongRule {
         int prevWind = game != null ? game.getPrevalentWind() : 27;
         List<Integer> valid = new ArrayList<Integer>();
         for (int w : rawWaits) {
-            if (classifyWaitEligibility(closed13, melds, flowerCount, seatWind, prevWind, requireEightFan, w) != WAIT_INVALID) {
+            if (classifyWaitEligibility(closed13, melds, flowerCount, seatWind, prevWind, requireEightFan,
+                w, publicCopies(game, w, false) == 3) != WAIT_INVALID) {
                 valid.add(w);
             }
         }

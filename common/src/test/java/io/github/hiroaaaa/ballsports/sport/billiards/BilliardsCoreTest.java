@@ -135,6 +135,34 @@ public class BilliardsCoreTest {
 	}
 
 	@Test
+	void offCenterSideAndRailFollowingCornerEntriesDropWithoutReversing() {
+		for (TableDimensions dims : Arrays.asList(DIMS, TableDimensions.STANDARD_SNOOKER)) {
+			double r = dims.ballRadius();
+			for (PocketZone pocket : dims.pockets()) {
+				for (double speed : new double[]{0.28, 0.55, 1.1}) {
+					for (int side : new int[]{-1, 1}) {
+						double sx = Math.signum(pocket.x());
+						double sz = Math.signum(pocket.z());
+						boolean alongX = pocket.isCorner() && side < 0;
+						double x = pocket.isCorner() ? sx * (dims.halfLength() - (alongX ? 0.06 : r))
+								: side * (dims.cushions().get(1).start - 0.7 * r);
+						double z = sz * (dims.halfWidth() - (alongX ? r : 0.06));
+						BallState ball = new BallState(BallId.BALL_1, x, z);
+						ball.setVelocity(alongX ? sx * speed : 0, alongX ? 0 : sz * speed);
+						ball.setSpinTop(speed / r);
+						ball.setSpinDirection(ball.vx() / speed, ball.vz() / speed);
+						for (int i = 0; i < 160 && !ball.isPocketed(); i++) {
+							BilliardsPhysics.step(Collections.singletonList(ball), dims, BilliardsPhysics.DEFAULT_DT);
+							assertTrue((alongX ? sx * ball.vx() : sz * ball.vz()) >= 0.0, pocket.name());
+						}
+						assertEquals(pocket.id(), ball.pocketId(), pocket.name() + " speed " + speed);
+					}
+				}
+			}
+		}
+	}
+
+	@Test
 	void railHuggersAndJawGrazesStayUpButCleanLinesFindAllSixWells() {
 		for (TableDimensions dims : Arrays.asList(DIMS, TableDimensions.STANDARD_SNOOKER)) {
 			double r = dims.ballRadius();

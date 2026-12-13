@@ -123,6 +123,15 @@ public final class SnookerRuleEngine {
 		return null;
 	}
 
+	void expireTurn() {
+		BallId ballOn = this.targetPhase == SnookerTargetPhase.COLOR_CLEARANCE ? currentClearanceColor() : null;
+		this.lastPointsScored = 0;
+		this.lastFoulPenalty = ballOn == null ? 4 : Math.max(4, ballOn.snookerPoints());
+		switchTurnPostMiss();
+		this.phase = MatchPhase.BALL_IN_HAND;
+		addScore(this.currentShooter, this.lastFoulPenalty);
+	}
+
 	public PlayerSeat currentShooter() {
 		return this.currentShooter;
 	}

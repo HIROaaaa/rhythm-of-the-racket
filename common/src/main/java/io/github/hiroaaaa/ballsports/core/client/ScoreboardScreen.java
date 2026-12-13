@@ -255,12 +255,6 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		ModNetworking.sendScoreboardRule(this.handler.getBoardPos(), option.id, false, nextVal);
 	}
 
-	@Override
-	protected void handledScreenTick() {
-		super.handledScreenTick();
-		refreshButtons();
-	}
-
 	private void refreshButtons() {
 		ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
 		if (board == null) {
@@ -667,6 +661,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 
 	@Override
 	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+		refreshButtons();
 		this.renderBackground(context);
 		super.render(context, mouseX, mouseY, delta);
 		drawRulesTooltip(context, mouseX, mouseY);

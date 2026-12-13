@@ -36,6 +36,16 @@ public class PlayerEntityModelMixin {
 	@Unique
 	private boolean ballsports$billiardsPivotsDirty;
 
+	@Inject(method = "setAngles(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("HEAD"))
+	private void ballsports$restorePlayerPivots(LivingEntity entity, float limbAngle, float limbDistance,
+												float animationProgress, float headYaw, float headPitch,
+												CallbackInfo ci) {
+		if (this.ballsports$billiardsPivotsDirty) {
+			BilliardsClientAnimator.restoreStandingPivots((PlayerEntityModel<?>) (Object) this);
+			this.ballsports$billiardsPivotsDirty = false;
+		}
+	}
+
 	@Inject(method = "setAngles(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("RETURN"))
 	private void ballsports$applyPaddlePose(LivingEntity entity, float limbAngle, float limbDistance,
 										  float animationProgress, float headYaw, float headPitch,
@@ -61,10 +71,6 @@ public class PlayerEntityModelMixin {
 			model.leftPants.copyTransform(model.leftLeg);
 			model.hat.copyTransform(model.head);
 			return;
-		}
-		if (this.ballsports$billiardsPivotsDirty || BilliardsClientAnimator.consumePivotReset(player.getUuid())) {
-			BilliardsClientAnimator.restoreStandingPivots(model);
-			this.ballsports$billiardsPivotsDirty = false;
 		}
 		BallSportsModelPose.updateAndStep(st, player, tickDelta);
 		if (st.isRest()) {

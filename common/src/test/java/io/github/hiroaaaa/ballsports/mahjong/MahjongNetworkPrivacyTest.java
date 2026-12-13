@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 防透视网络裁剪单元测试：
  * 断言 S2CMahjongTableSyncPacket 经过完整序列化/反序列化后，
- * 对手暗牌 ID、对手摸入牌及对手暗杠牌张在接收端均严格脱敏为 -1。
+ * 对手暗牌 ID、对手摸入牌及暗杠扣牌在接收端均严格脱敏为 -1。
  */
 class MahjongNetworkPrivacyTest {
 
@@ -64,7 +64,7 @@ class MahjongNetworkPrivacyTest {
         assertEquals(seat0ActualDrawn, v0.getDrawnTile(0));
         assertFalse(v0.getLegalActions().isEmpty());
 
-        // 其余 3 家的暗牌全部脱敏为 -1，且暗杠牌张同样脱敏为 -1
+        // 其余 3 家的暗牌全部脱敏为 -1，立直暗杠仅公开中间两张
         for (int opp = 1; opp <= 3; opp++) {
             assertEquals(v0.getClosedCount(opp), v0.getClosedTiles(opp).size());
             for (int t : v0.getClosedTiles(opp)) {
@@ -73,7 +73,7 @@ class MahjongNetworkPrivacyTest {
             assertEquals(-1, v0.getDrawnTile(opp), "Opponent drawn tile leaked!");
         }
         assertEquals(1, v0.getMelds(1).size());
-        assertEquals(Arrays.asList(-1, -1, -1, -1), v0.getMelds(1).get(0).getTiles());
+        assertEquals(Arrays.asList(-1, 31, 31, -1), v0.getMelds(1).get(0).getTiles());
 
         // 默认 hideHandsFromSpectators = false：已入座玩家仍然绝对无法看到他家暗牌；未入座观战者默认可看到四家真实手牌
         S2CMahjongTableSyncPacket pktSpecOpen = S2CMahjongTableSyncPacket.createForSeat(
@@ -122,12 +122,26 @@ class MahjongNetworkPrivacyTest {
             }
             assertEquals(-1, vSpec.getDrawnTile(s));
         }
-        assertEquals(Arrays.asList(-1, -1, -1, -1), vSpec.getMelds(1).get(0).getTiles());
+        assertEquals(Arrays.asList(-1, 31, 31, -1), vSpec.getMelds(1).get(0).getTiles());
         assertTrue(vSpec.hasDrawnTile(0)); // 可见摸牌张数状态，但不知牌面 ID
         assertTrue(vSpec.getLegalActions().isEmpty());
         assertEquals(-1, vSpec.getLegalHuTile());
         assertEquals(0, vSpec.getLegalHuFan());
         assertTrue(vSpec.getLegalHuYaku().isEmpty());
+    }
+
+    @Test
+    void concealedKongStaysPrivateOutsideRiichi() {
+        MahjongGame game = new MahjongGame(new SichuanRule());
+        game.startRound(2026L);
+        game.getHand(1).addMeld(new Meld(MeldType.AN_GANG, Arrays.asList(7, 7, 7, 7), 1));
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        S2CMahjongTableSyncPacket.createForSeat(BlockPos.ORIGIN, game, 0, 3, "NORMAL",
+            new boolean[4], new boolean[4], new String[]{"A","B","C","D"}, false).write(buf);
+        MahjongClientView.MeldView kong = S2CMahjongTableSyncPacket.read(buf).getView().getMelds(1).get(0);
+        buf.release();
+        assertEquals(Arrays.asList(-1, -1, -1, -1), kong.getTiles());
+        assertEquals(-1, kong.getCalledTile());
     }
 
     @Test
@@ -195,6 +209,13 @@ class MahjongNetworkPrivacyTest {
         assertEquals(1, h1.getClosedCount(5));
         assertEquals(1, h1.getMeldCount());
         assertEquals(Arrays.asList(2, 3, 4), h1.getMelds().get(0).getTiles());
+        PacketByteBuf afterChi = new PacketByteBuf(Unpooled.buffer());
+        S2CMahjongTableSyncPacket.createForSeat(
+            BlockPos.ORIGIN, game, 0, 3, "NORMAL", occ, human, names, false).write(afterChi);
+        MahjongClientView snapshot = S2CMahjongTableSyncPacket.read(afterChi).getView();
+        afterChi.release();
+        assertEquals(3, snapshot.getMelds(1).get(0).getCalledTile());
+        assertEquals(1, snapshot.getMeldLayout(1).getTiles().get(0).getTileIndex());
     }
 
     @Test
