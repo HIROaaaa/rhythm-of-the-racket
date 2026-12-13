@@ -66,8 +66,12 @@ public final class PracticeActors {
 		return best;
 	}
 
+	public static Vec3d forward(LivingEntity e) {
+		return e instanceof PlayerEntity ? BattingServer.forward((PlayerEntity) e) : ACTIVE.get(e).forward;
+	}
+
 	public static Vec3d zone(LivingEntity e) {
-		Vec3d f = e instanceof PlayerEntity ? BattingServer.forward((PlayerEntity) e) : ACTIVE.get(e).forward;
+		Vec3d f = forward(e);
 		return e.getPos().add(f.multiply(0.54)).add(f.crossProduct(new Vec3d(0,1,0)).multiply(0.72)).add(0,1.10,0);
 	}
 

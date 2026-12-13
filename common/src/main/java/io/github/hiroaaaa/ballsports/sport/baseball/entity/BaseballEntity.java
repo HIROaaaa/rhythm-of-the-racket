@@ -121,9 +121,18 @@ public final class BaseballEntity extends Entity {
 	}
 
 	public static boolean fire(ServerWorld world, Vec3d start, Vec3d goal, BaseballPitchType type,
-			double speed, boolean magic, LivingEntity pitcher, BaseballPitchingMachineBlockEntity machine, Practice.Round session) {
-		Flight release = Practice.aim(vector(goal.subtract(start)), type, speed, magic);
-		if (release == null) return false;
+			double speed, LivingEntity pitcher) {
+		Flight release = Practice.aim(vector(goal.subtract(start)), type, speed, false);
+		return release != null && spawn(world,start,release,pitcher,null,null) != null;
+	}
+
+	public static BaseballEntity firePrepared(ServerWorld world, Practice.Pitch pitch,
+			BaseballPitchingMachineBlockEntity machine, Practice.Round session) {
+		return spawn(world,vec(pitch.start),pitch.flight,null,machine,session);
+	}
+
+	private static BaseballEntity spawn(ServerWorld world, Vec3d start, Flight release, LivingEntity pitcher,
+			BaseballPitchingMachineBlockEntity machine, Practice.Round session) {
 		BaseballEntity ball = new BaseballEntity(Baseball.ENTITY, world);
 		ball.setPosition(start.add(0,-0.09,0));
 		ball.flight = release;
@@ -140,9 +149,9 @@ public final class BaseballEntity extends Entity {
 		ball.machine = machine;
 		ball.session = session;
 		ball.syncMotion();
-		if (!world.spawnEntity(ball)) return false;
+		if (!world.spawnEntity(ball)) return null;
 		ball.playSound(Baseball.THROW, 1.5F, 1);
-		return true;
+		return ball;
 	}
 
 	public void applyHit(LivingEntity hitter, BaseballHitResult hit, Vec3d forward) {

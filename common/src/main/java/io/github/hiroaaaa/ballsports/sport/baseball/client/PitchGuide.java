@@ -1,5 +1,8 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.client;
 
+import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
+import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.sport.baseball.BaseballPitchingMachineBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballPhysics.V;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.Batting;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.Practice;
@@ -10,23 +13,61 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /** Render both views from the same release. Network positions are interpolated and lag the simulation. */
 final class PitchGuide {
 	private static final Map<BaseballEntity, PitchGuide> CACHE = new WeakHashMap<>();
+	private static final Map<BlockPos, PitchGuide> PREVIEWS = new HashMap<>();
 	private final Vec3d forward, right, feet;
+	private long expires;
 	private final List<Vec3d> arc = new ArrayList<>();
 
-	private PitchGuide(BaseballEntity ball, Vec3d f, Vec3d player) {
+	static void register() {
+		BallSportsServices.client().registerS2C(BaseballPitchingMachineBlockEntity.PREVIEW, buf -> {
+			BlockPos pos = buf.readBlockPos();
+			int count = buf.readVarInt();
+			if (count < 0 || count > 76) return;
+			List<Vec3d> samples = new ArrayList<>(count);
+			for (int i=0;i<count;i++) samples.add(new Vec3d(buf.readDouble(),buf.readDouble(),buf.readDouble()));
+			MinecraftClient mc = MinecraftClient.getInstance();
+			mc.execute(() -> {
+				PREVIEWS.remove(pos);
+				if (count == 0 || mc.world == null || !BattingClient.active()) return;
+				Batting state = BattingClient.view(mc.player).state;
+				PitchGuide guide = new PitchGuide(Vec3d.fromPolar(0,state.bodyLockYaw-Batting.SIDE),mc.player.getPos());
+				guide.arc.addAll(samples);
+				guide.expires = mc.world.getTime()+70;
+				PREVIEWS.put(pos,guide);
+			});
+		});
+		BallSportsServices.client().registerClientDisconnect(PREVIEWS::clear);
+		BallSportsServices.client().registerEndClientTick(mc -> {
+			if (mc.world == null || !BattingClient.active()) PREVIEWS.clear();
+			else PREVIEWS.values().removeIf(guide -> mc.world.getTime() >= guide.expires);
+		});
+	}
+
+	static void preview(DrawContext ctx, int cx, int cy, int rw, int rh) {
+		if (!BallSportsClientSettings.baseballTrajectory(false)) return;
+		for (PitchGuide guide : PREVIEWS.values()) guide.hud(ctx,cx,cy,rw,rh);
+	}
+
+	private PitchGuide(Vec3d f, Vec3d player) {
 		forward = f;
 		right = f.crossProduct(new Vec3d(0,1,0));
 		feet = player;
+	}
+
+	private PitchGuide(BaseballEntity ball, Vec3d f, Vec3d player) {
+		this(f,player);
 		Vec3d origin = ball.releasePoint().subtract(feet);
 		double distance = origin.dotProduct(f) - 0.54;
 		for (V v : Practice.trace(ball.releaseFlight(), new V(-f.x,0,-f.z), distance))
@@ -35,7 +76,7 @@ final class PitchGuide {
 
 	static PitchGuide visible(BaseballEntity ball, float partial) {
 		MinecraftClient mc = MinecraftClient.getInstance();
-		if (mc.player == null || ball.guideId() != mc.player.getId() || mc.currentScreen != null
+		if (!BallSportsClientSettings.baseballTrajectory(true) || mc.player == null || ball.guideId() != mc.player.getId() || mc.currentScreen != null
 				|| mc.options.hudHidden || !BattingClient.active()) return null;
 		Batting state = BattingClient.view(mc.player).state;
 		Vec3d f = Vec3d.fromPolar(0, state.bodyLockYaw - Batting.SIDE);
@@ -68,7 +109,7 @@ final class PitchGuide {
 		}
 	}
 
-	void hud(DrawContext ctx, int cx, int cy, int rw, int rh) {
+	private void hud(DrawContext ctx, int cx, int cy, int rw, int rh) {
 		int x = cx, y = cy;
 		for (int i=0; i<arc.size(); i++) {
 			Vec3d p = arc.get(i);

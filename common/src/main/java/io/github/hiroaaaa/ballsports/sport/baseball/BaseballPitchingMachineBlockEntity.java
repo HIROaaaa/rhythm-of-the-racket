@@ -31,12 +31,15 @@ import java.util.WeakHashMap;
 
 public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 	public static final Identifier OPEN = BallSportsMod.id("pitch_open"), CONFIG = BallSportsMod.id("pitch_config");
+	public static final Identifier PREVIEW = BallSportsMod.id("pitch_preview");
 	public static final int[] OPTIONS = {4, 5, 3, 4};
 	private static final Set<BaseballPitchingMachineBlockEntity> LOADED = Collections.newSetFromMap(new WeakHashMap<>());
 	private int[] settings = {1, 0, 0, 1};
 	private Practice.Round round;
 	private int light;
 	private LivingEntity batter;
+	private ServerPlayerEntity viewer;
+	private BaseballEntity launched;
 
 	public BaseballPitchingMachineBlockEntity(BlockPos pos, BlockState state) {
 		super(Baseball.MACHINE_TYPE, pos, state);
@@ -75,7 +78,26 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		});
 	}
 
+	private void clearPreview() {
+		if (round != null) round.cancel();
+		if (viewer != null && !viewer.isRemoved()) {
+			BallSportsServices.PLATFORM.sendToPlayer(viewer, PREVIEW, buf -> {
+				buf.writeBlockPos(pos);
+				buf.writeVarInt(0);
+			});
+		}
+		viewer = null;
+		launched = null;
+	}
+
+	@Override
+	public void markRemoved() {
+		clearPreview();
+		super.markRemoved();
+	}
+
 	public void arm(boolean run) {
+		clearPreview();
 		round = run ? new Practice.Round() : null;
 		batter = null;
 		light = 0;
@@ -97,6 +119,8 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 	@Override
 	public void readNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup lookup) {
 		super.readNbt(nbt, lookup);
+		clearPreview();
+		batter = null;
 		int[] options = nbt.getIntArray("Settings");
 		if (valid(options)) settings = options;
 		round = nbt.getBoolean("Armed") ? new Practice.Round() : null;
@@ -137,25 +161,54 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		if (state.get(Properties.LIT) != lit) world.setBlockState(pos, state.with(Properties.LIT, lit), Block.NOTIFY_LISTENERS);
 	}
 
+	private static V vector(Vec3d p) { return new V(p.x,p.y,p.z); }
+
+	private void prepare(ServerWorld server, Vec3d out) {
+		int tier = settings[0];
+		V spread = Practice.scatter(server.random.nextDouble()*2-1, server.random.nextDouble()*2-1, tier);
+		Vec3d start = Vec3d.ofBottomCenter(pos).add(out.multiply(0.68)).add(0,0.72,0);
+		Vec3d forward = PracticeActors.forward(batter);
+		Vec3d across = forward.crossProduct(new Vec3d(0,1,0));
+		Vec3d goal = PracticeActors.zone(batter).add(across.multiply(spread.x)).add(0,spread.y,0);
+		int type = settings[1] == 4 ? server.random.nextInt(4) : settings[1];
+		Vec3d origin = start.subtract(batter.getPos());
+		Practice.Pitch plan = round.prepare(vector(start),vector(goal),BaseballPitchType.values()[type],
+				tier,vector(forward).scale(-1),origin.dotProduct(forward)-0.54);
+		if (plan == null || plan.samples.isEmpty() || !(batter instanceof ServerPlayerEntity)) return;
+		viewer = (ServerPlayerEntity) batter;
+		// Preserve double precision and the exact plate-plane intersection through release.
+		BallSportsServices.PLATFORM.sendToPlayer(viewer, PREVIEW, buf -> {
+			buf.writeBlockPos(pos);
+			buf.writeVarInt(plan.samples.size());
+			for (V point : plan.samples) {
+				buf.writeDouble(origin.x+point.x);
+				buf.writeDouble(origin.y+point.y);
+				buf.writeDouble(origin.z+point.z);
+			}
+		});
+	}
+
 	private void advance(ServerWorld server) {
 		Vec3d plate = plate();
 		Vec3d out = Vec3d.of(facing().getVector());
 		LivingEntity ready = PracticeActors.ready(server, plate);
 		if (ready != null && batter == null) batter = ready;
 		boolean present = ready != null && ready == batter;
+		if (!present || launched != null && (!launched.isAlive() || launched.guideId() < 0
+				|| launched.getPos().subtract(batter.getPos()).dotProduct(PracticeActors.forward(batter)) <= 0.54)) {
+			clearPreview();
+		}
 		int limit = Practice.LIMITS[settings[2]];
 		Practice.Round.Event event = round.advance(present, limit, Practice.INTERVALS[settings[3]]);
 		if (!present && (limit == 0 || round.pitches < limit)) batter = null;
 		if (event == Practice.Round.Event.BEEP) {
+			if (!round.prepared()) prepare(server,out);
 			light = 5;
 			server.playSound(null, pos, SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), SoundCategory.BLOCKS, 1.6F, 1.55F);
 		} else if (event == Practice.Round.Event.FIRE) {
-			int tier = settings[0];
-			V spread = Practice.scatter(server.random.nextDouble()*2-1, server.random.nextDouble()*2-1, tier);
-			Vec3d start = Vec3d.ofBottomCenter(pos).add(out.multiply(0.68)).add(0, 0.72, 0);
-			Vec3d goal = PracticeActors.zone(ready).add(out.crossProduct(new Vec3d(0,1,0)).multiply(spread.x)).add(0,spread.y,0);
-			int type = settings[1] == 4 ? server.random.nextInt(4) : settings[1];
-			BaseballEntity.fire(server, start, goal, BaseballPitchType.values()[type], Practice.speed(tier), tier == 3, null, this, round);
+			Practice.Pitch plan = round.take();
+			if (plan != null) launched = BaseballEntity.firePrepared(server,plan,this,round);
+			if (launched == null) clearPreview();
 			light = 3;
 			markDirty();
 		} else if (event == Practice.Round.Event.END) {

@@ -27,6 +27,7 @@ public final class BattingClient {
 
 	public static void register() {
 		PitchingScreen.register();
+		PitchGuide.register();
 		MaidBaseballAnimation.register();
 		BallSportsServices.client().registerS2C(BattingServer.POSE, buf -> {
 			UUID id = buf.readUuid();
@@ -211,10 +212,9 @@ public final class BattingClient {
 		ctx.fill(cx, cy-rh, cx+1, cy+rh, 0x44FFFFFF);
 		Vec3d f = Vec3d.fromPolar(0, v.state.bodyLockYaw - Batting.SIDE);
 		Vec3d r = f.crossProduct(new Vec3d(0, 1, 0));
+		PitchGuide.preview(ctx,cx,cy,rw,rh);
 		for (BaseballEntity ball : mc.world.getEntitiesByClass(BaseballEntity.class,
 				mc.player.getBoundingBox().expand(24), b -> b.getVelocity().dotProduct(f) < 0)) {
-			PitchGuide guide = PitchGuide.visible(ball,partial);
-			if (guide != null) guide.hud(ctx,cx,cy,rw,rh);
 			Vec3d rel = ball.getLerpedPos(partial).subtract(mc.player.getPos()).add(0, 0.09, 0);
 			double z = rel.dotProduct(f);
 			if (z < 0 || Math.abs(rel.dotProduct(r) - 0.72) > 2) continue;

@@ -54,7 +54,39 @@ public final class Practice {
 		public double elapsed(double now) { return now - start; }
 	}
 
+	public static final class Pitch {
+		public final V start;
+		public final BaseballPitchType type;
+		public final Flight flight;
+		public final List<V> samples;
+
+		private Pitch(V start, BaseballPitchType type, Flight flight, List<V> samples) {
+			this.start = start;
+			this.type = type;
+			this.flight = flight;
+			this.samples = Collections.unmodifiableList(samples);
+		}
+	}
+
 	public static final class Round {
+		private Pitch pending;
+
+		public Pitch prepare(V start, V goal, BaseballPitchType type, int tier, V axis, double depth) {
+			Flight flight = aim(goal.add(start.scale(-1)),type,speed(tier),tier==3);
+			pending = flight == null ? null : new Pitch(start,type,flight,trace(flight,axis,depth));
+			return pending;
+		}
+
+		public boolean prepared() { return pending != null; }
+
+		public Pitch take() {
+			Pitch result = pending;
+			cancel();
+			return result;
+		}
+
+		public void cancel() { pending = null; }
+
 		public int pitches, hits, homers;
 		private int countdown = WARNING;
 		public enum Event { WAIT, BEEP, FIRE, END }
@@ -62,6 +94,7 @@ public final class Practice {
 		public Event advance(boolean ready, int limit, int interval) {
 			boolean done = limit > 0 && pitches >= limit;
 			if (!ready && !done) {
+				cancel();
 				countdown = WARNING;
 				return Event.WAIT;
 			}
@@ -153,9 +186,26 @@ public final class Practice {
 	}
 
 	public static double pitchSpeed(int tier) { return 20 + tier*3.75; }
-	public static double pitchSpread(int tier) { return 1.55 - tier*0.21; }
-	public static double aimError(int tier) { return 0.52 - tier*0.125; }
-	public static double timingError(int tier) { return 2.15 - tier*0.52; }
+	// Separate deliberate edge placement from execution error in half-zone units.
+	public static double corner(double roll) { return 0.88 * Math.sin(roll * Math.PI / 2); }
+
+	private static final double[] PITCH_ERROR = {1.32, 0.9, 0.54, 0.28, 0.012};
+	private static final double[] AIM_ERROR = {0.52, 0.395, 0.27, 0.145, 0.002};
+	private static final double[] TIMING = {2.15, 1.63, 1.11, 0.80, 0.008};
+
+	public static double pitchSpread(int tier) { return PITCH_ERROR[tier]; }
+	public static double aimError(int tier) { return AIM_ERROR[tier]; }
+	public static double timingError(int tier) { return TIMING[tier]; }
+
+	/** Freeze a sub-tick swing at the predicted crossing, accounting for either entity tick order. */
+	public static double track(Batting bat, int tier, double x, double y, double ticks, boolean advanced,
+			double dx, double dy, double delay) {
+		double undercut = tier == 4 ? 0.052 : 0.014*tier;
+		float weight = tier == 4 ? 1 : 0.38F+0.14F*tier;
+		bat.aimX += (Batting.limit((float)((x-0.72)/Batting.WIDTH+dx))-bat.aimX)*weight;
+		bat.aimY += (Batting.limit((float)((y-1.10-undercut)/Batting.HEIGHT+dy))-bat.aimY)*weight;
+		return ticks + (advanced ? 1 : 0) - Batting.CONTACT + delay;
+	}
 
 	public static final class Motion {
 		public enum Phase { WALK, READY, WINDUP, RELEASE, FOLLOW, REST }

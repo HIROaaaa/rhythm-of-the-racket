@@ -33,7 +33,7 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 	private boolean pitching, placed;
 	private double swing = -100, vertical, horizontal, delay;
 	private int tracked = -1, recipient = -1;
-	private float x, y;
+	private final Batting bat = new Batting();
 
 	public MaidBaseballBehavior() {
 		super(ImmutableMap.of(), 2400, 2400);
@@ -155,17 +155,18 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		maid.bodyYaw = yaw + (pitching ? 0 : Batting.SIDE);
 		if (pitching && phase == Practice.Motion.Phase.RELEASE) pitch(world,maid,target,tier);
 		if (!pitching && world.getTime()-swing >= Batting.END) track(world,maid,tier);
-		PracticeActors.update(maid,forward,x,y,swing,pitching ? motion.tick : -1);
+		PracticeActors.update(maid,forward,bat.aimX,bat.aimY,swing,pitching ? motion.tick : -1);
 	}
 
 	private void pitch(ServerWorld world, EntityMaid maid, LivingEntity target, int tier) {
-		double dx = (2*world.random.nextDouble()-1)*Practice.pitchSpread(tier);
-		double dy = (2*world.random.nextDouble()-1)*Practice.pitchSpread(tier);
-		Vec3d goal = PracticeActors.zone(target).add(right().multiply(dx*Batting.WIDTH)).add(0,dy*Batting.HEIGHT,0);
+		double dx = Practice.corner(2*world.random.nextDouble()-1) + (2*world.random.nextDouble()-1)*Practice.pitchSpread(tier);
+		double dy = Practice.corner(2*world.random.nextDouble()-1) + (2*world.random.nextDouble()-1)*Practice.pitchSpread(tier);
+		Vec3d across = PracticeActors.forward(target).crossProduct(new Vec3d(0,1,0));
+		Vec3d goal = PracticeActors.zone(target).add(across.multiply(dx*Batting.WIDTH)).add(0,dy*Batting.HEIGHT,0);
 		Vec3d start = maid.getEyePos().add(0,0.18,0).add(right().multiply(0.28)).add(forward.multiply(0.44));
 		BaseballPitchType type = BaseballPitchType.values()[Practice.pitchType(tier,world.random.nextDouble())];
 		if (!Practice.release(heldBall(maid),
-				() -> BaseballEntity.fire(world,start,goal,type,Practice.pitchSpeed(tier),false,maid,null,null),
+				() -> BaseballEntity.fire(world,start,goal,type,Practice.pitchSpeed(tier),maid),
 				slot -> consume(maid,slot))) return;
 		if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && world.random.nextFloat() < 0.28F)
 			MaidSpeech.say(world,maid.getBlockPos(),Game.BASEBALL,maid,Line.SERVE,false);
@@ -180,14 +181,19 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 			if (distance <= 0 || !maid.canSee(ball)) continue;
 			Practice.Crossing c = Practice.predict(ball.flight(), new V(-forward.x,0,-forward.z),distance);
 			if (c == null || c.ticks > 30 || cross != null && c.ticks >= cross.ticks) continue;
+			if (tier == 4) {
+				Vec3d at = ball.getPos().add(c.point.x,c.point.y+0.09,c.point.z).subtract(maid.getPos());
+				if (Math.abs(at.dotProduct(right())-0.72)>Batting.WIDTH+0.25
+						|| Math.abs(at.y-1.10)>Batting.HEIGHT+0.13) continue;
+			}
 			cross = c;
 			next = ball;
 		}
 		if (next == null) {
-			x *= 0.75F;
-			y *= 0.75F;
-			if (Math.abs(x)<0.005) x = 0;
-			if (Math.abs(y)<0.005) y = 0;
+			bat.aimX *= 0.75F;
+			bat.aimY *= 0.75F;
+			if (Math.abs(bat.aimX)<0.005) bat.aimX = 0;
+			if (Math.abs(bat.aimY)<0.005) bat.aimY = 0;
 			return;
 		}
 		if (tracked != next.getId()) {
@@ -197,11 +203,8 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 			delay = (world.random.nextDouble()*2-1)*Practice.timingError(tier);
 		}
 		Vec3d point = next.getPos().add(cross.point.x, cross.point.y+0.09, cross.point.z).subtract(maid.getPos());
-		double tx = (point.dotProduct(right())-0.72)/Batting.WIDTH + horizontal;
-		double ty = (point.y-1.10-0.014*tier)/Batting.HEIGHT + vertical;
-		x += (Batting.limit((float)tx)-x)*(0.38F+0.14F*tier);
-		y += (Batting.limit((float)ty)-y)*(0.38F+0.14F*tier);
-		double until = cross.ticks + (next.advancedThisTick() ? 1 : 0) - Batting.CONTACT + delay;
+		double until = Practice.track(bat,tier,point.dotProduct(right()),point.y,cross.ticks,
+				next.advancedThisTick(),horizontal,vertical,delay);
 		if (until < 1) swing = world.getTime()+until;
 	}
 
@@ -213,6 +216,6 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		stand = null;
 		swing = -100;
 		tracked = -1;
-		x = y = 0;
+		bat.aimX = bat.aimY = 0;
 	}
 }

@@ -29,11 +29,22 @@ public final class BallSportsClientSettings {
 		public int badmintonSpeedLevel = 2;
 		public boolean showStaminaHud = true;
 		public boolean pingPongBallTrailEnabled = false;
+		public boolean baseballHudTrajectory = true;
+		public boolean baseballWorldTrajectory = false;
 		public boolean pingPongHitParticlesEnabled = false;
 		public boolean mahjongParticleEffectsEnabled = true;
 		public boolean mahjongVoiceEnabled = true;
 		public boolean billiardsAimGuideEnabled = false;
 		public int billiardsMaidDifficulty = 1;
+
+		public boolean trajectory(boolean world) {
+			return world ? baseballWorldTrajectory : baseballHudTrajectory;
+		}
+
+		public void toggleTrajectory(boolean world) {
+			if (world) baseballWorldTrajectory = !baseballWorldTrajectory;
+			else baseballHudTrajectory = !baseballHudTrajectory;
+		}
 	}
 
 	private static Data data = new Data();
@@ -163,6 +174,15 @@ public final class BallSportsClientSettings {
 		data.showStaminaHud = !data.showStaminaHud;
 		save();
 		syncToServerIfConnected();
+	}
+
+	public static boolean baseballTrajectory(boolean world) {
+		return data.trajectory(world);
+	}
+
+	public static void toggleBaseballTrajectory(boolean world) {
+		data.toggleTrajectory(world);
+		save();
 	}
 
 	public static boolean isPingPongBallTrailEnabled() {
