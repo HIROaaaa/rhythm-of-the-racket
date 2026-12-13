@@ -11,6 +11,8 @@
 	],
 	"client": [
 		"BedrockMaidModelMixin",
+		"BedrockMaidBatMixin",
+		"GeckoMaidBatMixin",
 		"GeckoMaidRendererMixin",
 		"MaidVoiceEntityAccessor"
 	],

@@ -5,6 +5,7 @@ import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.PracticeActors;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.Batting;
+import io.github.hiroaaaa.ballsports.sport.baseball.core.MaidBatPose;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.Practice;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.LivingEntity;
@@ -79,6 +80,13 @@ public final class MaidBaseballAnimation {
 		return a == null || a.pitch <= 0 || !holdingBall(e) ? 0 : (float) a.load(e)*1.05F;
 	}
 
+	public static MaidBatPose bat(LivingEntity e) {
+		MaidBaseballAnimation a = POSES.get(e.getUuid());
+		if (a == null || a.pitch >= 0 || a.entityId != e.getId() || e.getVelocity().horizontalLength() > 0.06)
+			return MaidBatPose.carry();
+		return MaidBatPose.swing(a.x,a.y,a.swing.elapsed(a.received + (double) a.age(e)));
+	}
+
 	public static BonePose sample(LivingEntity e) {
 		MaidBaseballAnimation a = POSES.get(e.getUuid());
 		if (a == null) return null;
@@ -100,21 +108,13 @@ public final class MaidBaseballAnimation {
 		if (!e.getMainHandStack().isOf(Baseball.BAT)) return null;
 		double t = a.swing.elapsed(a.received + (double) a.age(e));
 		Batting.Pose pose = Batting.pose(a.x,a.y,t,1);
-		float sweep = (float) pose.pivot;
-		float reach = (float) (Batting.smooth((t-1)/2)*(1-Batting.smooth((t-3)/3)));
-		float height = (float) (pose.grip.y-1.30);
-		p.bodyRotY = (float) Math.toRadians(pose.turn);
-		p.bodyRotX = (float) pose.crouch*1.8F;
-		p.rightArmRotX = -1.22F-height*1.2F-0.40F*sweep;
-		p.leftArmRotX = -1.35F-height*1.2F-0.38F*sweep;
-		// Keep the hands together and turn through the ball with the shoulders.
-		float handYaw = 0.53F - 1.42F*sweep - 0.20F*a.x;
-		p.rightArmRotY = handYaw - 0.42F;
-		p.leftArmRotY = handYaw + 0.42F;
-		p.rightArmRotZ = 0.48F-0.83F*sweep;
-		p.leftArmRotZ = 0.16F-0.78F*sweep;
-		p.rightForeArmRotX = -1.15F+0.93F*reach+0.12F*a.x;
-		p.leftForeArmRotX = -0.85F+0.65F*reach;
+		MaidBatPose bat = bat(e);
+		p.bodyRotY = (float) Math.toRadians(pose.turn*0.55);
+		p.bodyRotX = (float) pose.crouch;
+		p.rightArmRotX = bat.pitch;
+		p.leftArmRotX = bat.pitch + 0.14F;
+		p.rightArmRotY = bat.rightYaw;
+		p.leftArmRotY = bat.leftYaw;
 		p.hasHeadOverride = true;
 		p.headWorldRotY = MathHelper.clamp((float) Math.toRadians(-Batting.SIDE),-1.48F,1.48F);
 		return p;
