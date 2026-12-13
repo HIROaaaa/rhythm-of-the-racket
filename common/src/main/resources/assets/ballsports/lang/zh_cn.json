@@ -1156,7 +1156,15 @@
 	"card.ballsports.owner": "仅主人或邀请者可解绑该女仆。",
 	"card.ballsports.empty_scan": "未找到球类运动女仆",
 	"card.ballsports.seat_help": "左选女仆，右点空席入座 · 点 × 解绑",
-	"card.ballsports.maid_escrow": "女仆只用虚拟筹码 · 物品仅结算真人间配对输赢",
+	"card.ballsports.pointer": "指针灵敏度 %s%%",
+	"card.ballsports.stop": "强制结束对局",
+	"card.ballsports.confirm_stop": "确认结束并仅退本金？",
+	"card.ballsports.stopped": "%s 强制结束了牌局。仅退还托管本金，女仆保留席位。",
+	"card.ballsports.unsafe": "仅限普通原版材料或食物（如绿宝石、铁锭、面包），不能带自定义数据。",
+	"card.ballsports.cursor_help": "左键拖选 · 右键出牌",
+	"card.ballsports.settings": "设置",
+	"card.ballsports.no_stop": "仅牌手、女仆邀请者或管理员可结束对局。",
+	"card.ballsports.maid_escrow": "女仆奖励 64 件/日",
 	"card.ballsports.human": "玩家",
 	"voice.ballsports.maid_card_bomb": "炸弹！小心别把我的酒杯震翻啦。",
 	"voice.ballsports.maid_card_spring": "春天来得真快，杯里的冰还没化呢！",
@@ -1185,5 +1193,5 @@
 	"guide.ballsports.cards.h5": "加注与摊牌",
 	"guide.ballsports.cards.b5": "德州七选五比大小。炸金花可闷牌、看牌或付费比牌。",
 	"guide.ballsports.cards.h6": "物品托管",
-	"guide.ballsports.cards.b6": "选快捷栏物品和倍率。女仆用虚拟筹码，真人按比例结算配对输赢，单人全退。"
+	"guide.ballsports.cards.b6": "用普通原版材料下注。单局净赢上限为倍率×8，最多32件。女仆每分钟奖励一次，每游戏日64件。离桌不获利。"
 }

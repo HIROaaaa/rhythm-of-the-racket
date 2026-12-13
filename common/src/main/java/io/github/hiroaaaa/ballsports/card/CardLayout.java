@@ -3,6 +3,31 @@ package io.github.hiroaaaa.ballsports.card;
 public enum CardLayout {
     SQUARE(0x166954), OVAL(0x184467), PARTY(0x762954), DEALER(0x176d72);
 
+    // Local chair joinery, shared by the mesh and the rotated collision sampler.
+    public interface Part {
+        void box(double x,double y,double z,double w,double h,double depth,int material);
+    }
+
+    public static void chair(Part p) {
+        p.box(0,0,0,.5,.065,.46,0);
+        p.box(0,.065,0,.42,.032,.38,1);
+        p.box(0,.097,0,.19,.28,.19,0);
+        p.box(0,.377,0,.42,.048,.39,1);
+        p.box(0,.425,0,.62,.063,.56,0);
+        p.box(0,.488,0,.60,.018,.54,1);
+        p.box(0,.506,0,.57,.084,.51,2);
+        for (int side=-1;side<=1;side+=2) {
+            p.box(side*.262,.44,-.282,.088,.72,.08,0);
+            p.box(side*.262,1.12,-.282,.092,.045,.085,1);
+            p.box(side*.155,.59,-.282,.036,.51,.05,0);
+        }
+        p.box(0,.64,-.28,.47,.058,.06,0);
+        p.box(0,.79,-.28,.26,.22,.07,2);
+        p.box(0,.85,-.28,.09,.10,.078,1);
+        p.box(0,1.06,-.28,.60,.075,.085,0);
+        p.box(0,1.135,-.28,.48,.024,.09,1);
+    }
+
     public final int felt;
     CardLayout(int felt) { this.felt = felt; }
 
@@ -23,7 +48,7 @@ public enum CardLayout {
     }
 
     public double distance(int index, int seats) {
-        if (this == DEALER && index == 0) return 1.11;
+        if (this == DEALER && index == 0) return 1.10;
         return radius(angle(index, seats)) + .56;
     }
 
@@ -60,6 +85,11 @@ public enum CardLayout {
             reset();
             return true;
         }
+    }
+
+    static double exitAngle(double angle,int n) {
+        int step=n%32;
+        return angle+(step%2==0?1:-1)*((step+1)/2)*Math.PI/16;
     }
 
     public static double progress(long start, long now, float partial) {

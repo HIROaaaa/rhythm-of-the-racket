@@ -18,8 +18,8 @@ import net.minecraft.world.WorldView;
 
 public class CardTablePartBlock extends Block {
 
-    public static final IntProperty DX = IntProperty.of("dx", 0, 2);
-    public static final IntProperty DZ = IntProperty.of("dz", 0, 2);
+    public static final IntProperty DX = IntProperty.of("dx", 0, 4);
+    public static final IntProperty DZ = IntProperty.of("dz", 0, 4);
 
     public CardTablePartBlock(Settings settings) {
         super(settings);
@@ -47,8 +47,8 @@ public class CardTablePartBlock extends Block {
     }
 
     public static BlockPos centerPosOf(BlockPos partPos, BlockState state) {
-        int offsetX = state.get(DX) - 1;
-        int offsetZ = state.get(DZ) - 1;
+        int offsetX = state.get(DX) == 4 ? -2 : state.get(DX) - 1;
+        int offsetZ = state.get(DZ) == 4 ? -2 : state.get(DZ) - 1;
         return partPos.add(-offsetX, 0, -offsetZ);
     }
 
@@ -61,7 +61,7 @@ public class CardTablePartBlock extends Block {
 
     @Override
     protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
-        return CardTableBlock.interact(world, centerPosOf(pos, state), player);
+        return CardTableBlock.interact(world, centerPosOf(pos, state), player,hit);
     }
 
     @Override

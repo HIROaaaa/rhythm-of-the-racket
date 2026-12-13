@@ -20,7 +20,24 @@ import net.minecraft.text.Text;
 public final class CardScreen extends Screen {
     private final CardTableBlockEntity table;
     private int x, y, revision;
-    private boolean moving, more, panel;
+    private boolean moving, more, panel, confirm;
+    private static final java.io.File CONFIG=new java.io.File(MinecraftClient.getInstance().runDirectory,"config/ballsports-card-pointer.txt");
+    static double sensitivity=loadSensitivity();
+
+    private static double loadSensitivity() {
+        try (java.io.BufferedReader reader=java.nio.file.Files.newBufferedReader(CONFIG.toPath())) {
+            return Math.max(50,Math.min(200,Integer.parseInt(reader.readLine())))/100.;
+        } catch (java.io.IOException | NumberFormatException ignored) { return 1; }
+    }
+
+    @Override public void removed() {
+        try {
+            java.nio.file.Files.createDirectories(CONFIG.toPath().getParent());
+            java.nio.file.Files.write(CONFIG.toPath(),java.util.Collections.singletonList(String.valueOf(Math.round(sensitivity*100))));
+        } catch (java.io.IOException failure) {
+            io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("Cannot save card cursor sensitivity",failure);
+        }
+    }
     private final List<UUID> ids=new ArrayList<>();
     private final List<String> labels=new ArrayList<>();
     private int selected,page;
@@ -106,6 +123,7 @@ public final class CardScreen extends Screen {
     @Override protected void init() {
         x = (width-310)/2;
         y = (height-226)/2;
+        if (revision!=table.revision()) confirm=false;
         revision = table.revision();
         moving = table.progress(0)<1;
         if (panel) { roster(); return; }
@@ -133,7 +151,17 @@ public final class CardScreen extends Screen {
         for (i=0;i<9;i++) button(9+i*19,154,18,Text.empty(),10+i,edit && !client.player.getInventory().getStack(i).isEmpty());
         boolean mine=false;
         for (i=0;i<rules.seats();i++) mine |= table.ready(i) && client.player.getUuid().equals(table.occupant(i));
-        button(9,180,170,label(mine ? "cancel" : "deposit"),8,rules.wagering() && !table.playing() && !moving);
+        if (table.playing() || table.display()!=null || table.locked() && !mine) {
+            control(9,180,170,label(confirm?"confirm_stop":"stop").getString(),()->{
+                if (confirm) { manage(19,0); confirm=false; }
+                else { confirm=true; clearAndInit(); }
+            },true);
+        } else button(9,180,170,label(mine ? "cancel" : "deposit"),8,rules.wagering() && !moving);
+        addDrawableChild(new net.minecraft.client.gui.widget.SliderWidget(x+9,y+202,170,17,
+                label("pointer",Math.round(sensitivity*100)),(sensitivity-.5)/1.5) {
+            @Override protected void updateMessage() { setMessage(label("pointer",Math.round(sensitivity*100))); }
+            @Override protected void applyValue() { sensitivity=Math.round(50+150*value)/100.; }
+        });
         control(187,180,74,label("maid").getString(),()->{ panel=true; clearAndInit(); manage(28,0); },true);
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), b -> close())
                 .dimensions(x+263,y+180,38,18).build());
@@ -175,6 +203,6 @@ public final class CardScreen extends Screen {
             c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(line.getString(),108),x+190,y+55+i*15,
                     dealer ? 0xffdd97 : id==null ? 0xaac1bc : 0x92edb5);
         }
-        c.drawCenteredTextWithShadow(textRenderer,label(table.rules.wagering()?"maid_escrow":table.locked() ? "locked" : "hint"),x+155,y+207,0xe7cf99);
+        c.drawCenteredTextWithShadow(textRenderer,label(table.rules.wagering()?"maid_escrow":"cursor_help"),x+244,y+207,0xe7cf99);
     }
 }

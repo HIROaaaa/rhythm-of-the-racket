@@ -24,14 +24,37 @@ public final class RoundScreen extends Screen {
     private final List<Integer> order=new ArrayList<>();
     private final List<ButtonWidget> buttons=new ArrayList<>();
     private View v;
-    private int seat=-1,version=-1,amount,offset;
-    private boolean sorted;
+    private int seat=-1,version=-1,amount,offset,rows;
+    private boolean sorted,captured,dragValue,oldHud;
+    private final CardPointer cursor=new CardPointer();
+    private double rawX,rawY;
+    private int drag=-1,hovered=-1;
+    private long liftStart;
+
+    public static boolean pose(PlayerEntity player,net.minecraft.client.render.entity.model.PlayerEntityModel<?> model,float partial) {
+        if (!(player.getVehicle() instanceof CardSeatEntity)) return false;
+        CardTableBlockEntity t=((CardSeatEntity)player.getVehicle()).table();
+        if (t==null || t.display()==null) return false;
+        int i=t.seat(player.getUuid());
+        if (i<0) return false;
+        float flick=t.gesture(i,partial,true),pick=t.gesture(i,partial,false);
+        model.leftArm.pitch=-1.19f+.017f*(float)Math.sin((player.age+partial)*.11);
+        model.leftArm.yaw=.22f;
+        model.rightArm.pitch=-.80f-.52f*pick-.93f*flick;
+        model.rightArm.yaw=-.22f-.55f*pick+.22f*flick;
+        return true;
+    }
     private Action popup;
     private long animation,notice;
     private static final int GOLD=0xffd887, WHITE=0xfff6e7;
 
     public static void register() {
         CardScreen.registerRoster();
+        BallSportsServices.client().registerEndClientTick(mc->{
+            if (mc.player==null || mc.currentScreen!=null || !(mc.player.getVehicle() instanceof CardSeatEntity)) return;
+            CardTableBlockEntity t=((CardSeatEntity)mc.player.getVehicle()).table();
+            if (t!=null && t.playing() && t.seat(mc.player.getUuid())>=0) mc.setScreen(new RoundScreen(t));
+        });
         CardTableBlockEntity.openGame=t -> MinecraftClient.getInstance().setScreen(new RoundScreen(t));
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VIEW,buf -> {
             BlockPos pos=buf.readBlockPos();
@@ -109,6 +132,7 @@ public final class RoundScreen extends Screen {
                 });
             }
         }
+        button(label("settings"),()->client.setScreen(new CardScreen(table)));
         button(label("leave"),()->{send(24,0);close();});
     }
 
@@ -122,6 +146,7 @@ public final class RoundScreen extends Screen {
             picked.clear();
             popup=null;
             offset=0;
+            drag=hovered=-1;
             amount=v==null?0:v.min;
         }
         order.clear();
@@ -134,7 +159,9 @@ public final class RoundScreen extends Screen {
         }
         buttons.clear();
         controls();
-        int cols=Math.min(5,Math.max(1,buttons.size())),w=Math.min(78,(width-8)/cols);
+        int cols=Math.max(1,Math.min(Math.max(5,width/(active()?46:60)),buttons.size()));
+        int w=Math.min(active()?60:72,(width-8)/cols);
+        rows=1+(buttons.size()-1)/cols;
         for (int i=0;i<buttons.size();i++) {
             ButtonWidget b=buttons.get(i);
             int count=Math.min(cols,buttons.size()-i/cols*cols);
@@ -146,10 +173,17 @@ public final class RoundScreen extends Screen {
     @Override public void tick() {
         BlockPos p=table.getPos();
         if (table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>36) close();
+        else if (seat>=0 && (table.seat(client.player.getUuid())<0
+                || captured && !(client.player.getVehicle() instanceof CardSeatEntity))) close();
         else if (version!=table.revision() || table.hand()!=v) clearAndInit();
     }
     @Override public boolean shouldPause() { return false; }
     @Override public boolean keyPressed(int key,int scan,int mods) {
+        if (key==256 && table.playing()) {
+            client.setScreen(null);
+            client.openGameMenu(false);
+            return true;
+        }
         boolean command=client.options.commandKey.matchesKey(key,scan);
         if (command || client.options.chatKey.matchesKey(key,scan)) {
             client.setScreen(new ChatScreen(command?"/":""));
@@ -158,34 +192,105 @@ public final class RoundScreen extends Screen {
         return super.keyPressed(key,scan,mods);
     }
     @Override public void renderBackground(DrawContext c,int x,int y,float delta) {}
-    private int size() { return Math.min(52,Math.max(26,(height-170)*2/3)); }
-    private int capacity() { return Math.max(1,(width-size()-14)/7+1); }
+    private boolean active() { return table.playing() && seat>=0; }
+
+    private void pointer() {
+        if (!active()) { release(); return; }
+        if (!captured) {
+            captured=true;
+            oldHud=client.options.hudHidden;
+            client.options.hudHidden=true;
+            org.lwjgl.glfw.GLFW.glfwSetInputMode(client.getWindow().getHandle(),org.lwjgl.glfw.GLFW.GLFW_CURSOR,
+                    org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED);
+            rawX=client.mouse.getX();
+            rawY=client.mouse.getY();
+            cursor.move(width*.35-cursor.x(),height*.76-cursor.y(),width,height,1);
+        }
+        double x=client.mouse.getX(),y=client.mouse.getY();
+        cursor.move((x-rawX)*width/client.getWindow().getWidth(),(y-rawY)*height/client.getWindow().getHeight(),
+                width,height,CardScreen.sensitivity);
+        rawX=x;
+        rawY=y;
+    }
+
+    private void release() {
+        if (!captured) return;
+        captured=false;
+        client.options.hudHidden=oldHud;
+        org.lwjgl.glfw.GLFW.glfwSetInputMode(client.getWindow().getHandle(),org.lwjgl.glfw.GLFW.GLFW_CURSOR,
+                org.lwjgl.glfw.GLFW.GLFW_CURSOR_NORMAL);
+    }
+    @Override public void removed() { release(); }
+
+    private int size() { return Math.min(47,Math.max(24,height/9)); }
+    private int breadth() { return active()?width*2/3:width; }
+    private int capacity() { return Math.max(1,(breadth()-size()-14)/7+1); }
     private int count() { return Math.min(capacity(),order.size()); }
-    private int spacing() { return Math.min(size()+2,(width-size()-14)/Math.max(1,count()-1)); }
-    private int x(int i) { return (width-size()-(count()-1)*spacing())/2+i*spacing(); }
+    private int spacing() { return Math.min(size()*2/3,(breadth()-size()-14)/Math.max(1,count()-1)); }
+    private int x(int i) { return (breadth()-size()-(count()-1)*spacing())/2+i*spacing(); }
     private int y(int i) {
         double f=(2.0*i-count()+1)/Math.max(1,count()-1);
-        return height-51-size()*3/2+(int)(7*f*f)-(picked.get(order.get(offset+i))?9:0);
+        return height-(29+19*(rows-1))-size()*3/2+(int)(7*f*f)-(picked.get(order.get(offset+i))?9:0);
     }
     private int hover(double mx,double my) {
-        for (int i=count()-1;i>=0;i--) if (mx>=x(i) && mx<x(i)+size() && my>=y(i)-3 && my<y(i)+size()*3/2) return i;
-        return -1;
+        return CardPointer.hit(mx,my,count(),x(0),spacing(),size(),this::y);
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
+        drag=-1;
         offset=Math.max(0,Math.min(order.size()-count(),offset-(int)Math.signum(vertical)*3));
         return true;
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {
+        pointer();
+        if (captured) { mx=cursor.x(); my=cursor.y(); }
+        if (button==1 && captured) {
+            if (popup!=null) { popup=null; clearAndInit(); }
+            else if (!picked.isEmpty() && v!=null && v.allows(PLAY) && !hasShiftDown()) choose(PLAY);
+            else picked.clear();
+            return true;
+        }
         int h=hover(mx,my);
         if (button==0 && popup==null && h>=0 && v.allows(PLAY)) {
             int i=order.get(h+offset);
             boolean was=picked.get(i);
             if (table.rules.game()==UNO) picked.clear();
             picked.set(i,!was);
+            drag=h;
+            dragValue=!was;
+            send(9,0);
             return true;
         }
         return super.mouseClicked(mx,my,button);
     }
+    @Override public boolean mouseReleased(double x,double y,int button) {
+        drag=-1;
+        return super.mouseReleased(captured?cursor.x():x,captured?cursor.y():y,button);
+    }
+
+    private void sweep(int h) {
+        if (drag<0 || h<0 || h==drag || table.rules.game()==UNO) return;
+        for (int i=Math.min(drag,h);i<=Math.max(drag,h);i++) picked.set(order.get(i+offset),dragValue);
+        drag=h;
+    }
+
+    private void arm(DrawContext c,boolean left,int x,int y,float angle) {
+        net.minecraft.client.render.entity.EntityRenderer<?> renderer=client.getEntityRenderDispatcher().getRenderer(client.player);
+        if (!(renderer instanceof net.minecraft.client.render.entity.PlayerEntityRenderer)) return;
+        net.minecraft.client.render.entity.PlayerEntityRenderer player=(net.minecraft.client.render.entity.PlayerEntityRenderer)renderer;
+        net.minecraft.client.util.math.MatrixStack stack=c.getMatrices();
+        c.draw();
+        stack.push();
+        stack.translate(x,y,left?-30:45);
+        stack.multiply(RotationAxis.POSITIVE_Z.rotation(angle));
+        float scale=size()*2.4f;
+        stack.scale(scale,-scale,scale);
+        stack.translate(left?-.36:.36,-.72,0);
+        if (left) player.renderLeftArm(stack,c.getVertexConsumers(),0xf000f0,client.player);
+        else player.renderRightArm(stack,c.getVertexConsumers(),0xf000f0,client.player);
+        c.draw();
+        stack.pop();
+    }
+
     private void face(DrawContext c,int id,int x,int y,int w) {
         c.drawTexture(BallSportsMod.id("textures/card/"+CardFaces.path(table.rules.game(),id)+".png"),
                 x,y,w,w*3/2,0,0,96,144,96,144);
@@ -195,8 +300,16 @@ public final class RoundScreen extends Screen {
     }
     @Override public void render(DrawContext c,int mx,int my,float delta) {
         boolean result=v!=null && v.phase==CardRound.Phase.RESULT;
-        c.fill(0,0,width,92,0xdc10252a);
-        c.fill(0,height-42,width,height,0xdf10252a);
+        pointer();
+        if (captured) {
+            mx=cursor.x();
+            my=cursor.y();
+            if (client.player.getVehicle() instanceof CardSeatEntity) {
+                client.player.setYaw(client.player.getVehicle().getYaw());
+                client.player.setPitch(16);
+            }
+        }
+        if (!table.playing()) c.fill(0,0,width,92,0xb810252a);
         String state=label(v==null?"lobby":v.phase).getString();
         if (v!=null && v.turn>=0) state+="  #"+(v.turn+1)+"   "+label("stake_now",v.price).getString();
         if (v!=null && v.points>=0) state+="   "+label("points",v.points/2.0).getString();
@@ -204,7 +317,7 @@ public final class RoundScreen extends Screen {
         if (v!=null && v.color>=0 && v.color<4) c.fill(width-27,4,width-6,14,0xff000000|CardFaces.TINT[v.color]);
         long ticks=Math.max(0,table.deadline()-client.world.getTime());
         c.fill(0,17,(int)(width*Math.min(600,ticks)/600),19,ticks<100?0xffee7559:0xff68debe);
-        for (int i=0;i<table.rules.seats();i++) {
+        if (!table.playing()) for (int i=0;i<table.rules.seats();i++) {
             UUID id=table.occupant(i);
             PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
             String name=table.maidSeat(i)?table.maidName(i):p==null?id==null?"—":"…":p.getName().getString();
@@ -229,7 +342,7 @@ public final class RoundScreen extends Screen {
             line(c,score,left+width/2-57,top,51,result && v.net[i]<0?0xff9386:0x82edbf);
         }
         Text tip=label("help_"+table.rules.game().name().toLowerCase(Locale.ROOT));
-        line(c,tip.getString(),6,72,width-12,WHITE);
+        if (!table.playing()) line(c,tip.getString(),6,72,width-12,WHITE);
         if (result && seat>=0 && seat<v.net.length) {
             int deltaChips=v.net[seat];
             String net=(deltaChips>0?"+":"")+deltaChips;
@@ -249,10 +362,10 @@ public final class RoundScreen extends Screen {
                     detail=label("second_hand",v.flags[seat]).getString();
             }
             if (System.nanoTime()<notice) detail=label("no_play").getString();
-            line(c,detail,6,82,width-12,GOLD);
+            line(c,detail,6,22,width-12,GOLD);
         } else if (!table.playing()) {
             Text help=table.rules.wagering()?label("escrow",table.stakeName(),table.rules.multiplier(),
-                    CardRound.liability(table.rules,Math.max(0,seat))*table.rules.multiplier()):label("free");
+                    CardVault.exposure(CardRound.liability(table.rules,Math.max(0,seat)),table.rules.multiplier())):label("free");
             line(c,help.getString(),6,82,width-12,GOLD);
         }
         if (v!=null) {
@@ -260,10 +373,15 @@ public final class RoundScreen extends Screen {
             int w=Math.min(30,Math.max(10,(height-160-size()*3/2)*2/3));
             int step=Math.min(w+2,(width-w-12)/Math.max(1,row.length-1));
             int slide=(int)(18*Math.max(0,1-(System.nanoTime()-animation)/200000000.0));
-            if (!result || height>=270) for (int i=0;i<row.length;i++) face(c,row[i],(width-w-step*(row.length-1))/2+i*step,(result?111:94)+slide,w);
+            if (!table.playing() && (!result || height>=270)) for (int i=0;i<row.length;i++) face(c,row[i],(width-w-step*(row.length-1))/2+i*step,(result?111:94)+slide,w);
             int h=hover(mx,my);
+            sweep(h);
+            if (hovered!=h) { hovered=h; liftStart=System.nanoTime(); }
+            int lift=(int)(6*CardLayout.smooth((System.nanoTime()-liftStart)/95000000.0));
+            boolean arms=captured && count()>0 && client.options.getPerspective().isFirstPerson();
+            if (arms) arm(c,true,x(count()/2),y(count()/2)+size()+3,.64f);
             for (int i=0;i<count();i++) {
-                int id=order.get(i+offset),y=y(i)-(i==h?3:0);
+                int id=order.get(i+offset),y=y(i)-(i==h?lift:0);
                 float angle=(2f*i-count()+1)/Math.max(1,count()-1)*.085f;
                 int pivotX=x(i)+size()/2,pivotY=y+size()*3/2;
                 c.getMatrices().push();
@@ -274,8 +392,36 @@ public final class RoundScreen extends Screen {
                 face(c,v.hands[seat][id],x(i),y,size());
                 c.getMatrices().pop();
             }
-            if (h>=0 && spacing()<size()) face(c,v.hands[seat][order.get(h+offset)],x(h),y(h)-3,size());
+            if (h>=0 && spacing()<size()) face(c,v.hands[seat][order.get(h+offset)],x(h),y(h)-lift,size());
+            if (arms) {
+                float flick=table.gesture(seat,delta,true);
+                int tipX=h>=0?x(h)+size():Math.max(width*2/3,mx);
+                int tipY=h>=0?y(h)+size()-lift+(int)(4*table.gesture(seat,delta,false)):height-36;
+                arm(c,false,(int)CardLayout.mix(tipX,width*.55,flick),tipY-(int)(height*.18*flick),-.79f-.28f*flick);
+            }
         }
-        super.render(c,mx,my,delta);
+        if (!captured) super.render(c,mx,my,delta);
+        else {
+            boolean hot=hovered>=0;
+            for (ButtonWidget b:buttons) {
+                int x=b.getX(),y=b.getY(),w=b.getWidth();
+                boolean over=b.isMouseOver(mx,my);
+                hot|=over;
+                c.fill(x,y,x+w,y+17,over?0xd636554b:0x99132125);
+                c.fill(x+2,y+16,x+w-2,y+17,over?0xffffd887:0x99599a8a);
+                c.drawCenteredTextWithShadow(textRenderer,Text.literal(textRenderer.trimToWidth(b.getMessage().getString(),w-2)),
+                        x+w/2,y+4,over?GOLD:WHITE);
+            }
+            c.getMatrices().push();
+            c.getMatrices().translate(mx,my,500);
+            int r=hot?4:3;
+            for (int i=-r;i<=r;i++) {
+                int w=r-Math.abs(i);
+                c.fill(-w-1,i+r,w+2,i+r+1,0xff241523);
+                c.fill(-w,i+r,w+1,i+r+1,hot?0xffffcc61:0xfff1efe0);
+            }
+            c.fill(0,2*r+1,1,2*r+4,0xfff7ab56);
+            c.getMatrices().pop();
+        }
     }
 }

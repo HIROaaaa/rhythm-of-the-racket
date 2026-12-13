@@ -16,6 +16,29 @@ public final class CardBindings extends PersistentState {
     private final Map<UUID,BlockPos> index=new HashMap<>();
     private final Map<UUID,UUID> keepers=new HashMap<>();
 
+    private final Map<UUID,long[]> limits=new HashMap<>();
+
+    // Stored on the overworld clock so changing tables, dimensions or time of day cannot reset it.
+    int reward(UUID id,long now,int wanted,boolean eligible) {
+        long[] window=limits.computeIfAbsent(id,k->new long[]{now,0,0});
+        if (now-window[0]>=24000) {
+            window[0]=now;
+            window[1]=0;
+        }
+        if (!eligible || now<window[2] || wanted<=0) return 0;
+        int paid=Math.min(wanted,64-(int)window[1]);
+        window[1]+=paid;
+        window[2]=now+1200;
+        markDirty();
+        return paid;
+    }
+
+    void interrupt(UUID id,long now) {
+        long[] window=limits.computeIfAbsent(id,k->new long[]{now,0,0});
+        window[2]=Math.max(window[2],now+1200);
+        markDirty();
+    }
+
     static CardBindings get(ServerWorld world) {
         return world.getPersistentStateManager().getOrCreate(TYPE,"ballsports_card_seats");
     }
@@ -31,6 +54,19 @@ public final class CardBindings extends PersistentState {
         CardBindings state=get(world);
         BlockPos pos=state.index.get(id);
         if (pos!=null) state.remove(pos,id);
+    }
+
+    void compact(BlockPos pos,UUID[] owners,UUID[] maids) {
+        int next=0;
+        UUID[] seated=tables.get(pos);
+        for (int i=0;i<owners.length;i++) if (owners[i]!=null || maids[i]!=null) {
+            owners[next]=owners[i];
+            if (seated!=null) seated[next]=maids[i];
+            next++;
+        }
+        Arrays.fill(owners,next,owners.length,null);
+        if (seated!=null) Arrays.fill(seated,next,seated.length,null);
+        markDirty();
     }
 
     boolean mayRelease(UUID id,UUID player) { return player.equals(keepers.get(id)); }
@@ -82,6 +118,13 @@ public final class CardBindings extends PersistentState {
             if (seat>=0 && seat<8 && e.containsUuid("maid") && e.containsUuid("keeper"))
                 state.bind(BlockPos.fromLong(e.getLong("table")),seat,e.getUuid("maid"),e.getUuid("keeper"));
         }
+        NbtList limits=tag.getList("limits",NbtElement.COMPOUND_TYPE);
+        for (int i=0;i<limits.size();i++) {
+            NbtCompound entry=limits.getCompound(i);
+            long[] data=entry.getLongArray("window");
+            if (entry.containsUuid("player") && data.length==3 && data[1]>=0 && data[1]<=64)
+                state.limits.put(entry.getUuid("player"),data);
+        }
         return state;
     }
 
@@ -98,6 +141,14 @@ public final class CardBindings extends PersistentState {
             }
         });
         tag.put("seats",list);
+        NbtList windows=new NbtList();
+        limits.forEach((id,data)->{
+            NbtCompound entry=new NbtCompound();
+            entry.putUuid("player",id);
+            entry.putLongArray("window",data);
+            windows.add(entry);
+        });
+        tag.put("limits",windows);
         return tag;
     }
 }

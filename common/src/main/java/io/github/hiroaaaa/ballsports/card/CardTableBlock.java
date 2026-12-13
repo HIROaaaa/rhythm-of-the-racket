@@ -62,10 +62,10 @@ public class CardTableBlock extends BlockWithEntity {
     public BlockState getPlacementState(ItemPlacementContext ctx) {
         World world = ctx.getWorld();
         BlockPos center = ctx.getBlockPos();
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
                 BlockPos p = center.add(dx, 0, dz);
-                if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.getBlockState(p).isReplaceable()) {
+                if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.getBlockState(p).isAir()) {
                     return null;
                 }
             }
@@ -87,15 +87,16 @@ public class CardTableBlock extends BlockWithEntity {
         if (partBlock == null) {
             return;
         }
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
                 BlockPos p = pos.add(dx, 0, dz);
+                if (!world.isChunkLoaded(p) || !world.getBlockState(p).isAir()) continue;
                 BlockState partState = partBlock.getDefaultState()
-                    .with(CardTablePartBlock.DX, dx + 1)
-                    .with(CardTablePartBlock.DZ, dz + 1);
+                    .with(CardTablePartBlock.DX, dx == -2 ? 4 : dx + 1)
+                    .with(CardTablePartBlock.DZ, dz == -2 ? 4 : dz + 1);
                 world.setBlockState(p, partState, Block.NOTIFY_ALL);
             }
         }
@@ -103,10 +104,10 @@ public class CardTableBlock extends BlockWithEntity {
 
     @Override
     protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
-        return interact(world, pos, player);
+        return interact(world, pos, player,hit);
     }
 
-    static ActionResult interact(World world, BlockPos pos, PlayerEntity player) {
+    static ActionResult interact(World world, BlockPos pos, PlayerEntity player,BlockHitResult hit) {
         if (!player.isSneaking()) {
             BlockEntity be=world.getBlockEntity(pos);
             if (be instanceof CardTableBlockEntity) {
@@ -114,7 +115,7 @@ public class CardTableBlock extends BlockWithEntity {
                 if (world.isClient) {
                     if (CardTableBlockEntity.openGame!=null) CardTableBlockEntity.openGame.accept(table);
                 } else if (player instanceof net.minecraft.server.network.ServerPlayerEntity) {
-                    table.join((net.minecraft.server.network.ServerPlayerEntity)player);
+                    table.join((net.minecraft.server.network.ServerPlayerEntity)player,hit.getPos());
                 }
             }
             return ActionResult.SUCCESS;
@@ -157,8 +158,8 @@ public class CardTableBlock extends BlockWithEntity {
             if (dropItem && ModBlocks.CARD_TABLE_ITEM != null) {
                 Block.dropStack(world, centerPos, new ItemStack(ModBlocks.CARD_TABLE_ITEM));
             }
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
                     BlockPos p = centerPos.add(dx, 0, dz);
                     if (p.equals(brokenPartPos)) {
                         continue;
@@ -180,8 +181,8 @@ public class CardTableBlock extends BlockWithEntity {
         }
         CLEARING.set(Boolean.TRUE);
         try {
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
                     if (dx == 0 && dz == 0) {
                         continue;
                     }

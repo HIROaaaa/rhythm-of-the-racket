@@ -80,6 +80,8 @@ public final class BallSportsClient {
 		clientHelper.registerEntityRenderer(() -> Baseball.ENTITY, BaseballRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.SHUTTLECOCK, ShuttlecockRenderer::new);
+		clientHelper.registerEntityRenderer(() -> ModEntities.CARD_SEAT,
+				io.github.hiroaaaa.ballsports.card.client.CardSeatRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.MAHJONG_SEAT,
 				io.github.hiroaaaa.ballsports.mahjong.client.MahjongSeatRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);

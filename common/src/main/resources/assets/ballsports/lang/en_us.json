@@ -1156,7 +1156,15 @@
 	"card.ballsports.owner": "Only the owner or host can release this maid.",
 	"card.ballsports.empty_scan": "No sports maids nearby",
 	"card.ballsports.seat_help": "Pick maid, then empty seat · × to release",
-	"card.ballsports.maid_escrow": "Virtual maid chips · Items match human bets only",
+	"card.ballsports.pointer": "Cursor speed %s%%",
+	"card.ballsports.stop": "Force end round",
+	"card.ballsports.confirm_stop": "Confirm refund only?",
+	"card.ballsports.stopped": "%s ended the round. Deposits refunded without winnings. Maids stay assigned.",
+	"card.ballsports.unsafe": "Use plain materials or food such as emeralds, iron ingots or bread. No custom data.",
+	"card.ballsports.cursor_help": "Drag · Right-click play",
+	"card.ballsports.settings": "Settings",
+	"card.ballsports.no_stop": "Only players at this table, maid hosts or operators may end a round.",
+	"card.ballsports.maid_escrow": "Maid limit 64/day",
 	"card.ballsports.human": "Player",
 	"voice.ballsports.maid_card_bomb": "Boom! Mind my little sake cup!",
 	"voice.ballsports.maid_card_spring": "A clean sweep before the ice even melted!",
@@ -1185,5 +1193,5 @@
 	"guide.ballsports.cards.h5": "Raise or fold",
 	"guide.ballsports.cards.b5": "Hold’em uses the best five of seven. In Three Card, play blind, peek or pay to compare.",
 	"guide.ballsports.cards.h6": "Item escrow",
-	"guide.ballsports.cards.b6": "Choose item and rate. Maids use virtual chips. Humans settle matched amounts only. Solo stakes return."
+	"guide.ballsports.cards.b6": "Plain stakes only. Win up to 8× rate, max 32. Maid rewards once per minute, 64 per game day. Leaving forfeits wins."
 }

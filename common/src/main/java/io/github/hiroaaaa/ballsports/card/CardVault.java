@@ -68,6 +68,59 @@ public final class CardVault {
         return result;
     }
 
+    static boolean safe(String id, boolean modified) {
+        if (modified || !id.startsWith("minecraft:")) return false;
+        switch (id.substring(10)) {
+            case "emerald": case "diamond": case "gold_ingot": case "iron_ingot":
+            case "copper_ingot": case "gold_nugget": case "iron_nugget":
+            case "coal": case "quartz": case "lapis_lazuli": case "redstone":
+            case "amethyst_shard": case "bread": case "apple": case "wheat":
+                return true;
+            default: return false;
+        }
+    }
+
+    public static int exposure(int chips,int multiplier) {
+        return Math.min(32,Math.min(8,chips)*multiplier);
+    }
+
+    /** Match capped losses first. Only a net loss by the maids may fund additional wins. */
+    Map<UUID,Integer> finish(UUID[] owners,int[] net,int multiplier,int absent,CardBindings budget,long now) {
+        if (!playing || multiplier<1 || multiplier>8) throw new IllegalStateException();
+        int[] capped=new int[net.length];
+        int humanNet=0,wins=0,losses=0;
+        for (int i=0;i<net.length;i++) if (owners[i]!=null) {
+            humanNet+=net[i]*multiplier;
+            capped[i]=Integer.signum(net[i])*exposure(Math.abs(net[i]),multiplier);
+            wins+=Math.max(0,capped[i]);
+            losses+=Math.max(0,-capped[i]);
+            if (amount(owners[i])+capped[i]<0) throw new IllegalStateException("Unfunded card loss");
+        }
+        Map<UUID,Integer> claims=awards(owners,capped,1);
+        if (!claims.keySet().equals(deposits.keySet())) throw new IllegalStateException();
+        int unmatched=Math.abs(wins-losses);
+        int pool=budget==null?0:Math.min(unmatched,Math.max(0,Integer.signum(wins-losses)*humanNet));
+        int cursor=0;
+        for (int i=0;i<net.length;i++) {
+            UUID id=owners[i];
+            if (id==null) continue;
+            int principal=amount(id),matched=claims.get(id)-principal;
+            int remainder=capped[i]-matched;
+            int share=0;
+            if (pool>0 && remainder!=0) {
+                share=(cursor+Math.abs(remainder))*pool/unmatched-cursor*pool/unmatched;
+                cursor+=Math.abs(remainder);
+            }
+            boolean eligible=(absent & 1<<i)==0;
+            int delta=matched;
+            if (remainder<0) delta-=share;
+            if (remainder>0 && share>0) delta+=budget.reward(id,now,share,eligible);
+            claims.put(id,principal+(!eligible && delta>0?0:delta));
+        }
+        refund();
+        return claims;
+    }
+
     /** Validate the entire payout before consuming any claim. */
     Map<UUID, Integer> settle(Map<UUID, Integer> awards) {
         if (!playing) throw new IllegalStateException("No round");
@@ -81,6 +134,12 @@ public final class CardVault {
         if (balance != 0) throw new IllegalArgumentException("Unbalanced pot");
         refund();
         return result;
+    }
+
+    Map<UUID,Integer> interrupt(CardBindings budget,long now,UUID[] owners) {
+        if (playing) for (UUID id:deposits.keySet()) budget.interrupt(id,now);
+        java.util.Arrays.fill(owners,null);
+        return refund();
     }
 
     Map<UUID, Integer> refund() {
