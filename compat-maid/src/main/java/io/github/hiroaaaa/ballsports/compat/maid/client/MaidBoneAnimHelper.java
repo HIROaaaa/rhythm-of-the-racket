@@ -27,6 +27,7 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
+		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
@@ -44,6 +45,17 @@ public final class MaidBoneAnimHelper {
 		BedrockPart head = model.getHead();
 		if (head == null) {
 			head = firstBedrock(map, "head", "Head");
+		}
+
+		if (batting) {
+			if (rightArm == null) rightArm = firstBedrock(map, "armRight", "RightArm", "rightArm");
+			if (leftArm == null) leftArm = firstBedrock(map, "armLeft", "LeftArm", "leftArm");
+			if (!isBedrockDescendant(rightArm, body)) pose.rightArmRotY += pose.bodyRotY;
+			if (!isBedrockDescendant(leftArm, body)) pose.leftArmRotY += pose.bodyRotY;
+			if (body != null) {
+				body.xRot = body.getInitRotX();
+				body.yRot = body.getInitRotY();
+			}
 		}
 
 		if (pose.celebrateActive) {
@@ -95,6 +107,7 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
+		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
@@ -117,6 +130,15 @@ public final class MaidBoneAnimHelper {
 			if (leg != null) leg.setRotationX(leg.getInitialSnapshot().rotationValueX + lift);
 		}
 		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body");
+		if (batting) {
+			// TLM's held-item layers traverse these exact arm chains.
+			if (model.rightArm() != null) rightArm = model.rightArm();
+			if (model.leftArm() != null) leftArm = model.leftArm();
+			if (!isGeoDescendant(body, rightArm)) pose.rightArmRotY += pose.bodyRotY;
+			if (!isGeoDescendant(body, leftArm)) pose.leftArmRotY += pose.bodyRotY;
+			if (body != null) body.setRotation(body.getInitialSnapshot().rotationValueX,
+					body.getInitialSnapshot().rotationValueY, body.getInitialSnapshot().rotationValueZ);
+		}
 		AnimatedGeoBone head = model.head();
 		if (head == null) {
 			head = firstGeo(bones, "Head", "head");

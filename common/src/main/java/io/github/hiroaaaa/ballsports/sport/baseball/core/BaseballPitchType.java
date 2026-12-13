@@ -1,10 +1,10 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.core;
 
 public enum BaseballPitchType {
-	FASTBALL(44, 205, 0),
-	CURVEBALL(35, -265, 35),
-	SLIDER(39, -45, 255),
-	CHANGEUP(31, 75, -42);
+	FASTBALL(35, 178, 0),
+	CURVEBALL(29, -222, 30),
+	SLIDER(31, -40, 215),
+	CHANGEUP(25, 65, -36);
 
 	public final double speed, backspin, sidespin;
 

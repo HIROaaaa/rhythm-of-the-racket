@@ -88,7 +88,7 @@ public final class BaseballPhysics {
 		double radius = horizontal * horizontal + height * height;
 		if (radius > 1 || Math.abs(late) > 1) return new BaseballHitResult(Kind.SWING_MISS, 0, 0, 0, 0, 0);
 		double quality = Math.max(0.15, 1 - 0.62 * radius - 0.55 * late * late);
-		double exit = (36 + 0.4 * Math.min(50, Math.max(0, speed))) * quality;
+		double exit = (45.8 + 0.16 * Math.min(50, Math.max(0, speed))) * quality;
 		double launch = 9 + 72 * height + 0.006 * back;
 		double spray = 66 * late + 55 * horizontal + 0.01 * side;
 		double spin = (85 + 610 * height) * quality + 0.14 * back;

@@ -107,6 +107,8 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		}
 	}
 
+	public int batterId() { return batter instanceof PlayerEntity ? batter.getId() : -1; }
+
 	public Direction facing() { return getCachedState().get(Properties.HORIZONTAL_FACING); }
 
 	public Vec3d plate() {

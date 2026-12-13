@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import net.minecraft.client.Keyboard;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
@@ -17,6 +18,11 @@ public class BilliardsKeyboardMixin {
 	private void ballsports$consumePlacementArrow(long window, int key, int scancode, int action, int modifiers,
 												 CallbackInfo ci) {
 		MinecraftClient client = MinecraftClient.getInstance();
+		if (key == GLFW.GLFW_KEY_ESCAPE) {
+			if (action == GLFW.GLFW_PRESS && window == client.getWindow().getHandle()
+					&& client.currentScreen == null && BattingClient.active()) BattingClient.leaveForMenu(client);
+			return;
+		}
 		if (action != GLFW.GLFW_RELEASE && window == client.getWindow().getHandle()
 				&& (BilliardsAimController.onPowerKey(client, key)
 					|| BilliardsAimController.onPlacementArrow(client, key, action == GLFW.GLFW_PRESS))) {

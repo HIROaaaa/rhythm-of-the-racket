@@ -18,6 +18,8 @@ import io.github.hiroaaaa.ballsports.sport.baseball.core.Batting;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.Practice;
 import io.github.hiroaaaa.ballsports.sport.baseball.entity.BaseballEntity;
 import net.minecraft.block.Blocks;
+import net.minecraft.util.Hand;
+import net.neoforged.neoforge.items.wrapper.CombinedInvWrapper;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.ai.brain.MemoryModuleType;
 import net.minecraft.server.world.ServerWorld;
@@ -30,7 +32,7 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 	private Vec3d stand, forward;
 	private boolean pitching, placed;
 	private double swing = -100, vertical, horizontal, delay;
-	private int tracked = -1;
+	private int tracked = -1, recipient = -1;
 	private float x, y;
 
 	public MaidBaseballBehavior() {
@@ -38,9 +40,28 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		setMaxCheckRate(1);
 	}
 
+	private static Hand hand(int slot) { return slot == 0 ? Hand.MAIN_HAND : Hand.OFF_HAND; }
+
+	private static int heldBall(EntityMaid maid) {
+		return Practice.stock(2, i -> maid.getStackInHand(hand(i)).isOf(Baseball.BALL));
+	}
+
+	private static boolean pitcher(EntityMaid maid) {
+		return (maid.getMainHandStack().isEmpty() || maid.getMainHandStack().isOf(Baseball.BALL)) && heldBall(maid) >= 0;
+	}
+
+	private static void consume(EntityMaid maid, int slot) {
+		Hand used = hand(slot);
+		maid.getStackInHand(used).decrement(1);
+		if (heldBall(maid) >= 0) return;
+		CombinedInvWrapper bag = maid.getAvailableBackpackInv();
+		int next = Practice.stock(bag.getSlots(), i -> bag.getStackInSlot(i).isOf(Baseball.BALL));
+		if (next >= 0) maid.setStackInHand(used, bag.extractItem(next, bag.getStackInSlot(next).getCount(), false));
+	}
+
 	private static boolean valid(EntityMaid maid) {
 		return MaidSportsMovement.hasSportsTask(maid) && maid.isAlive() && !maid.isMaidInSittingPose()
-				&& !maid.hasVehicle() && (maid.getMainHandStack().isOf(Baseball.BAT) || maid.getMainHandStack().isOf(Baseball.BALL));
+				&& !maid.hasVehicle() && (maid.getMainHandStack().isOf(Baseball.BAT) || pitcher(maid));
 	}
 
 	@Override
@@ -50,12 +71,13 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected boolean shouldKeepRunning(ServerWorld world, EntityMaid maid, long time) {
-		return valid(maid) && maid.getMainHandStack().isOf(Baseball.BALL) == pitching;
+		return valid(maid) && pitcher(maid) == pitching;
 	}
 
 	@Override
 	protected void run(ServerWorld world, EntityMaid maid, long time) {
-		pitching = maid.getMainHandStack().isOf(Baseball.BALL);
+		pitching = pitcher(maid);
+		recipient = -1;
 		stand = maid.getPos();
 		forward = Vec3d.fromPolar(0, maid.getYaw());
 		placed = pitching || locate(world, maid);
@@ -116,6 +138,11 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		maid.getNavigation().stop();
 		maid.getMoveControl().moveTo(maid.getX(),maid.getY(),maid.getZ(),0);
 		LivingEntity target = pitching ? PracticeActors.target(maid) : null;
+		int next = target == null ? -1 : target.getId();
+		if (next != recipient) {
+			motion.advance(true, pitching, false, tier);
+			recipient = next;
+		}
 		Practice.Motion.Phase phase = motion.advance(maid.isOnGround(), pitching, target != null, tier);
 		if (phase == Practice.Motion.Phase.WALK) return;
 		if (target != null) {
@@ -137,7 +164,9 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		Vec3d goal = PracticeActors.zone(target).add(right().multiply(dx*Batting.WIDTH)).add(0,dy*Batting.HEIGHT,0);
 		Vec3d start = maid.getEyePos().add(0,0.18,0).add(right().multiply(0.28)).add(forward.multiply(0.44));
 		BaseballPitchType type = BaseballPitchType.values()[Practice.pitchType(tier,world.random.nextDouble())];
-		BaseballEntity.fire(world,start,goal,type,Practice.pitchSpeed(tier),false,maid,null,null);
+		if (!Practice.release(heldBall(maid),
+				() -> BaseballEntity.fire(world,start,goal,type,Practice.pitchSpeed(tier),false,maid,null,null),
+				slot -> consume(maid,slot))) return;
 		if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && world.random.nextFloat() < 0.28F)
 			MaidSpeech.say(world,maid.getBlockPos(),Game.BASEBALL,maid,Line.SERVE,false);
 	}

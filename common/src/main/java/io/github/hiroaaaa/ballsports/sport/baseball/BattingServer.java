@@ -46,7 +46,8 @@ public final class BattingServer {
 	}
 
 	public static boolean active(PlayerEntity player) {
-		return PLAYERS.containsKey(player);
+		BattingServer stance = PLAYERS.get(player);
+		return stance != null && player instanceof ServerPlayerEntity && stance.valid((ServerPlayerEntity) player);
 	}
 
 	public static boolean safe(PlayerEntity player) {

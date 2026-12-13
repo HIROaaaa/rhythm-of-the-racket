@@ -29,6 +29,8 @@ public final class BaseballRenderer extends EntityRenderer<BaseballEntity> {
 			VertexConsumerProvider consumers, int light) {
 		matrices.push();
 		matrices.translate(0, 0.09, 0);
+		PitchGuide guide = PitchGuide.visible(ball,partial);
+		if (guide != null) guide.world(matrices.peek(),consumers,ball.getLerpedPos(partial));
 		Vec3d axis = ball.spin().normalize();
 		if (axis.lengthSquared() > 0) {
 			matrices.multiply(new Quaternionf().rotationAxis((float) ball.phase(partial),

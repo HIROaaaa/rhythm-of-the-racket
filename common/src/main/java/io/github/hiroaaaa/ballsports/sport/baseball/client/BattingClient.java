@@ -63,6 +63,7 @@ public final class BattingClient {
 		BallSportsServices.client().registerHudRender(BattingClient::hud);
 		BallSportsServices.client().registerClientDisconnect(() -> {
 			VIEWS.clear();
+			PitchingScreen.cancelRequest();
 			held = false;
 		});
 	}
@@ -79,10 +80,15 @@ public final class BattingClient {
 
 	public static boolean active() { return local() != null; }
 
+	public static void leaveForMenu(MinecraftClient mc) {
+		BattingClient v = local();
+		if (v != null && v.state.leaveForMenu(true, mc.currentScreen != null)) v.send(BattingServer.EXIT);
+	}
+
 	public static boolean use(MinecraftClient mc) {
-		if (mc.player == null || mc.currentScreen != null || !mc.player.getMainHandStack().isOf(Baseball.BAT)) return false;
-		if (!active() && mc.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult
-				&& mc.world.getBlockState(((net.minecraft.util.hit.BlockHitResult) mc.crosshairTarget).getBlockPos()).isOf(Baseball.MACHINE)) return false;
+		if (mc.player == null || mc.currentScreen != null) return false;
+		if (!active() && PitchingScreen.request(mc)) return false;
+		if (!mc.player.getMainHandStack().isOf(Baseball.BAT)) return false;
 		if (held) return true;
 		held = true;
 		if (active()) local().exit();
@@ -207,6 +213,8 @@ public final class BattingClient {
 		Vec3d r = f.crossProduct(new Vec3d(0, 1, 0));
 		for (BaseballEntity ball : mc.world.getEntitiesByClass(BaseballEntity.class,
 				mc.player.getBoundingBox().expand(24), b -> b.getVelocity().dotProduct(f) < 0)) {
+			PitchGuide guide = PitchGuide.visible(ball,partial);
+			if (guide != null) guide.hud(ctx,cx,cy,rw,rh);
 			Vec3d rel = ball.getLerpedPos(partial).subtract(mc.player.getPos()).add(0, 0.09, 0);
 			double z = rel.dotProduct(f);
 			if (z < 0 || Math.abs(rel.dotProduct(r) - 0.72) > 2) continue;

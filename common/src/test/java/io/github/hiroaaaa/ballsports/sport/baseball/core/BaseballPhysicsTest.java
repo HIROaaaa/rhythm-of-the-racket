@@ -31,7 +31,7 @@ class BaseballPhysicsTest {
 		assertTrue(plate(SLIDER).x - fast.x > 0.55);
 		assertTrue(plate(CHANGEUP).z - fast.z > 0.15);
 		assertTrue(FASTBALL.speedAt(0) < FASTBALL.speedAt(10));
-		assertEquals(44, FASTBALL.speedAt(200));
+		assertEquals(35, FASTBALL.speedAt(200));
 	}
 
 	@Test

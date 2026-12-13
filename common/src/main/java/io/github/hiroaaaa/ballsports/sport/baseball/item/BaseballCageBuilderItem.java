@@ -51,12 +51,12 @@ public final class BaseballCageBuilderItem extends Item {
 				}
 			}
 		}
-		BlockPos sign = home.offset(f, Practice.WALL-1).up(6);
-		world.setBlockState(sign, Blocks.DARK_OAK_WALL_SIGN.getDefaultState().with(Properties.HORIZONTAL_FACING,f.getOpposite()));
-		if (world.getBlockEntity(sign) instanceof SignBlockEntity) {
-			SignText text = new SignText().withColor(DyeColor.YELLOW).withGlowing(true)
-					.withMessage(1, Text.literal("HOME RUN")).withMessage(2, Text.literal("← 22 m →"));
-			((SignBlockEntity) world.getBlockEntity(sign)).setText(text,true);
+		sign(world,home.offset(f,Practice.WALL-1).up(8),f,"HOME RUN","← 22 m →");
+		sign(world,home.offset(f,-7).up(4),f,"★ NIGHT ★","BATTING CLUB");
+		for (int side : new int[]{-1,1}) {
+			sign(world,home.offset(f,-5).offset(r,side*3).up(2),f.getOpposite(),"W A S D","↑ ← ↓ →");
+			for (int z : new int[]{6,14,18})
+				sign(world,home.offset(f,z).offset(r,side*4).up(2),side>0?r:r.getOpposite(),"— "+z+" m —","◆");
 		}
 		BlockPos machine = home.offset(f,Practice.MACHINE).up();
 		((BaseballPitchingMachineBlockEntity) world.getBlockEntity(machine)).arm(true);
@@ -65,31 +65,67 @@ public final class BaseballCageBuilderItem extends Item {
 		return ActionResult.SUCCESS;
 	}
 
+	private static void sign(World world, BlockPos pos, Direction wall, String top, String bottom) {
+		world.setBlockState(pos, Blocks.DARK_OAK_WALL_SIGN.getDefaultState().with(Properties.HORIZONTAL_FACING,wall.getOpposite()));
+		if (world.getBlockEntity(pos) instanceof SignBlockEntity) {
+			SignText text = new SignText().withColor(DyeColor.YELLOW).withGlowing(true)
+					.withMessage(1, Text.literal(top)).withMessage(2, Text.literal(bottom));
+			((SignBlockEntity) world.getBlockEntity(pos)).setText(text,true);
+		}
+	}
+
 	private static BlockState part(int x, int y, int z, Direction f) {
-		int side = Math.abs(x);
-		boolean edge = side == Practice.HALF, end = z == Practice.WALL, rear = z == Practice.BACK;
-		boolean post = edge && (rear || end || z%5 == 0);
+		int side = Math.abs(x), roof = Practice.roof(x);
+		boolean end = z == Practice.WALL, front = z == -6, rib = (z+6)%4 == 0;
+		BlockState steel = Blocks.POLISHED_BLACKSTONE.getDefaultState();
+		BlockState red = Blocks.RED_CONCRETE.getDefaultState();
+		BlockState lamp = Blocks.SHROOMLIGHT.getDefaultState();
 		if (y == 0) {
+			if (z < -6) return (side == 2 ? Blocks.SEA_LANTERN : Blocks.STONE_BRICKS).getDefaultState();
 			if (z == 0 && x == 0) return Blocks.QUARTZ_BLOCK.getDefaultState();
 			if (z == 0 && side == 1) return Blocks.YELLOW_CONCRETE.getDefaultState();
-			if (side == 2 && Math.abs(z) <= 2 || Math.abs(z) == 2 && side <= 2
-					|| side == 4 && z > 0 || z == 18 && side < 2) return Blocks.WHITE_CONCRETE.getDefaultState();
-			if (z < 3 && side <= 2) return Blocks.BROWN_TERRACOTTA.getDefaultState();
+			if (side == 2 && Math.abs(z) <= 2 || Math.abs(z) == 2 && side <= 2)
+				return side == 2 && Math.abs(z) == 2 ? red : Blocks.WHITE_CONCRETE.getDefaultState();
+			if (z < 3) return (side <= 2 ? Blocks.BROWN_TERRACOTTA : Blocks.DARK_OAK_PLANKS).getDefaultState();
+			if (side == 4 || z == Practice.MACHINE && side < 2) return Blocks.WHITE_CONCRETE.getDefaultState();
 			return (z%6 < 3 ? Blocks.GREEN_CONCRETE : Blocks.GREEN_WOOL).getDefaultState();
 		}
-		if (y == Practice.ROOF) {
-			if (side == 3 && z%5 == 0) return Blocks.SHROOMLIGHT.getDefaultState();
-			return (edge || z%5 == 0 || end || rear ? Blocks.DEEPSLATE_TILES : Blocks.GLASS).getDefaultState();
+		if (Practice.clearLane(x,y,z) || y > roof) return null;
+		if (z < -6) {
+			if (side == 4 && z == -8 && y <= 4) return y == 3 ? lamp : steel;
+			if (y == 5 && side <= 4) return z == -9 && side%2 == 0 ? red : Blocks.SMOOTH_QUARTZ_SLAB.getDefaultState();
+			if (y == 4 && z == -7 && side == 1) return Blocks.SEA_LANTERN.getDefaultState();
+			return null;
 		}
-		if (end && side <= 1 && y >= 11 && y <= 13) return Baseball.BOARD.getDefaultState();
-		if (rear && side <= 1 && y <= 2) return y == 2 ? null
-				: Blocks.DARK_OAK_FENCE_GATE.getDefaultState().with(Properties.HORIZONTAL_FACING,f);
-		if (post || end || rear && y == 3) return (y == 3 || y == 10 ? Blocks.RED_CONCRETE : Blocks.DEEPSLATE_TILES).getDefaultState();
-		if (edge || rear) {
-			if (z <= 2 && y <= 3) return (y == 1 ? Blocks.GRAY_CONCRETE : Blocks.GLASS).getDefaultState();
-			return Blocks.IRON_BARS.getDefaultState();
+		if (y == roof) return rib || side == 6 || side == 0 ? steel : Blocks.GRAY_STAINED_GLASS.getDefaultState();
+		if (end) {
+			if (side <= 1 && y >= 11 && y <= 13) return Baseball.BOARD.getDefaultState();
+			if (side <= 2 && y >= 10 && y <= 14) return (side+y)%2 == 0 ? lamp : red;
+			if (side == 4 || y == 9 || y == 15) return steel;
+			return (y < 5 ? Blocks.BRICKS : Blocks.GRAY_CONCRETE).getDefaultState();
 		}
-		if (side == 3 && z >= -2 && z <= 2 && y == 1) return Blocks.POLISHED_BLACKSTONE_SLAB.getDefaultState();
+		if (front) {
+			if (side == 2 || side == 5) return y == 3 || y == 6 ? lamp : steel;
+			if (y == 4 || y == 7) return red;
+			if (y <= 2 || y == 5 || y == 6) return Blocks.BRICKS.getDefaultState();
+			if (y >= roof-2 || y == 14-side) return steel;
+			return (y < 10 ? Blocks.LIGHT_BLUE_STAINED_GLASS : Blocks.IRON_BARS).getDefaultState();
+		}
+		if (side == 6) {
+			if (rib) return y == 4 || y == 13 ? lamp : steel;
+			if (y <= 2) return Blocks.BRICKS.getDefaultState();
+			if (y == 7 || y == 12 || y == 16) return y == 7 ? red : steel;
+			if (z <= 2 && y <= 6) return Blocks.LIGHT_BLUE_STAINED_GLASS.getDefaultState();
+			return null;
+		}
+		if (side == 5) {
+			if (rib || y == 8 || y >= roof-1) return steel;
+			if (y <= 2) return Blocks.GRAY_CONCRETE.getDefaultState();
+			return (z <= 2 && y <= 6 ? Blocks.GLASS : Blocks.IRON_BARS).getDefaultState();
+		}
+		if (rib && y == roof-1) return side == 3 ? lamp : steel;
+		if (side == 3 && Math.abs(z) <= 2 && y == 1)
+			return (Math.abs(z) == 2 ? Blocks.POLISHED_BLACKSTONE : Blocks.DARK_OAK_SLAB).getDefaultState();
 		if (z == Practice.MACHINE && x == 0 && y == 1)
 			return Baseball.MACHINE.getDefaultState().with(Properties.HORIZONTAL_FACING,f.getOpposite());
 		return null;

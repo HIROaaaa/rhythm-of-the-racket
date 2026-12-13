@@ -19,6 +19,33 @@ public final class Batting {
 		aimX = aimY = dx = dy = 0;
 	}
 
+	/** The menu itself belongs to vanilla. Only the gameplay press releases the stance. */
+	public boolean leaveForMenu(boolean press, boolean screenOpen) {
+		if (!active || !press || screenOpen) return false;
+		active = false;
+		return true;
+	}
+
+	/** Only the pending interaction may open the machine. Any intervening screen invalidates it. */
+	public static final class MachineRequest {
+		private long block, expires;
+		private boolean pending;
+
+		public void begin(long pos, long now) {
+			block = pos;
+			expires = now + 40;
+			pending = true;
+		}
+
+		public void cancel() { pending = false; }
+
+		public boolean accept(long pos, long now, boolean blocked) {
+			if (!pending || block != pos) return false;
+			cancel();
+			return !blocked && now <= expires;
+		}
+	}
+
 	public boolean check(boolean safe, int selected) {
 		active &= safe && slot == selected;
 		return active;

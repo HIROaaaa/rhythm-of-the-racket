@@ -53,9 +53,9 @@ class PracticeTest {
 
 	@Test
 	void cageClearanceAndPlateAlignment() {
-		assertEquals(11, Practice.HALF*2+1);
-		assertEquals(29, Practice.WALL-Practice.BACK+1);
-		assertEquals(16, Practice.ROOF+1);
+		assertEquals(13, Practice.HALF*2+1);
+		assertEquals(32, Practice.WALL-Practice.BACK+1);
+		assertEquals(21, Practice.ROOF+1);
 		assertTrue(Practice.BACK <= -5 && Practice.MACHINE < Practice.WALL);
 		V plate = new V(-0.72,0,0).add(Batting.zone(0,0));
 		assertEquals(0,plate.x,1e-8);

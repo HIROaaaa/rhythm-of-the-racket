@@ -2,12 +2,16 @@ package io.github.hiroaaaa.ballsports.sport.baseball.client;
 
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.baseball.BaseballPitchingMachineBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.baseball.core.Batting;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
+import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 
 public final class PitchingScreen extends Screen {
 	private static final String PREFIX = "baseball.ballsports.";
@@ -23,11 +27,29 @@ public final class PitchingScreen extends Screen {
 		this.running = running;
 	}
 
+	private static final Batting.MachineRequest REQUEST = new Batting.MachineRequest();
+
+	static boolean request(MinecraftClient mc) {
+		cancelRequest();
+		if (!(mc.crosshairTarget instanceof BlockHitResult) || mc.crosshairTarget.getType() != HitResult.Type.BLOCK) return false;
+		BlockPos target = ((BlockHitResult) mc.crosshairTarget).getBlockPos();
+		if (!mc.world.getBlockState(target).isOf(Baseball.MACHINE)) return false;
+		REQUEST.begin(target.asLong(), mc.world.getTime());
+		return true;
+	}
+
+	public static void cancelRequest() { REQUEST.cancel(); }
+
 	public static void register() {
 		BallSportsServices.client().registerS2C(BaseballPitchingMachineBlockEntity.OPEN, buf -> {
 			PitchingScreen screen = new PitchingScreen(buf.readBlockPos(), buf.readIntArray(4), buf.readBoolean());
 			MinecraftClient mc = MinecraftClient.getInstance();
-			mc.execute(() -> mc.setScreen(screen));
+			mc.execute(() -> {
+				if (mc.player == null || mc.world == null) return;
+				if (REQUEST.accept(screen.pos.asLong(), mc.world.getTime(), mc.currentScreen != null || BattingClient.active())
+						&& mc.world.getBlockState(screen.pos).isOf(Baseball.MACHINE)
+						&& mc.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(screen.pos)) <= 36) mc.setScreen(screen);
+			});
 		});
 	}
 

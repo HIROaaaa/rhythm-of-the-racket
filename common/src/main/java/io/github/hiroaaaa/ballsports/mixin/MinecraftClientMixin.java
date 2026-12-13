@@ -82,10 +82,17 @@ public class MinecraftClientMixin {
 		}
 	}
 
+	@Inject(method = "setScreen", at = @At("HEAD"))
+	private void ballsports$discardMachineRequest(net.minecraft.client.gui.screen.Screen screen, CallbackInfo ci) {
+		if (screen != null) io.github.hiroaaaa.ballsports.sport.baseball.client.PitchingScreen.cancelRequest();
+	}
+
 	@Inject(method = "openGameMenu", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onOpenGameMenu(boolean pauseOnly, CallbackInfo ci) {
 		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (BilliardsAimController.tryConsumeEscape(client)) {
+		if (client.currentScreen == null && client.player != null
+				&& io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem.isHoldingCue(client.player)
+				&& BilliardsAimController.tryConsumeEscape(client)) {
 			ci.cancel();
 		}
 	}

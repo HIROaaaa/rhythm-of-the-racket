@@ -32,9 +32,10 @@ public final class PracticeActors {
 
 	private static boolean waiting(LivingEntity e) {
 		if (!e.isAlive() || !e.getMainHandStack().isOf(Baseball.BAT)) return false;
-		if (e instanceof PlayerEntity) return BattingServer.active((PlayerEntity) e);
+		boolean player = e instanceof PlayerEntity;
 		PracticeActors actor = ACTIVE.get(e);
-		return actor != null && e.getWorld().getTime() - actor.seen <= 2;
+		return Practice.ready(player, player && BattingServer.active((PlayerEntity) e),
+				actor != null && actor.lastPitch < 0 && e.getWorld().getTime() - actor.seen <= 2);
 	}
 
 	public static LivingEntity ready(ServerWorld world, Vec3d plate) {
@@ -58,7 +59,7 @@ public final class PracticeActors {
 				v -> !v.isSpectator() && v.isAlive() && v.getMainHandStack().isOf(Baseball.BAT))) {
 			double d = pitcher.squaredDistanceTo(e);
 			if (d < 36 || d >= nearest || !pitcher.canSee(e) || e.getPos().subtract(pitcher.getPos()).dotProduct(look) <= 0) continue;
-			if (!(e instanceof PlayerEntity) && !waiting(e)) continue;
+			if (!waiting(e)) continue;
 			best = e;
 			nearest = d;
 		}
@@ -90,6 +91,7 @@ public final class PracticeActors {
 				buf.writeFloat(actor.bodyYaw);
 				buf.writeFloat(x);
 				buf.writeFloat(y);
+				buf.writeDouble(swing);
 				buf.writeFloat((float) (now - swing));
 				buf.writeInt(windup);
 			});
