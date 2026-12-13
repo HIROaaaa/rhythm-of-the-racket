@@ -2,6 +2,8 @@ package io.github.hiroaaaa.ballsports.compat.maid.badminton;
 
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
+import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongExtension;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MaidDoublesClaim;
@@ -1273,8 +1275,13 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				: (basePower >= 0.65 ? StrokeType.LOOP_FOREHAND : StrokeType.DRIVE_FOREHAND));
 		ModNetworking.broadcastEntityAnim(world, maid, ModNetworking.ENTITY_ANIM_SPORT_BADMINTON,
 				PlayerHand.FOREHAND, animStroke, (float) basePower, useSmash ? 11 : 10, 0);
+		UUID incomingSmash = activeMatch == null && !isServe && shuttle.isSmashShot()
+				&& error == ErrorKind.NONE ? shuttle.getLastHitterUuid() : null;
 		boolean hitOk = shuttle.hitByRacket(maid, solvedVelocity, basePower, useSmash, jumpSmash);
 		if (hitOk) {
+			if (incomingSmash != null) {
+				MaidSpeech.returnedSmash(world, BlockPos.ofFloored(court.center), MaidVoiceRules.Game.BADMINTON, maid, incomingSmash);
+			}
 			this.hitCooldownTicks = diff == MaidPingPongDifficulty.GODLIKE ? 4 : 6;
 			if (staminaActive) {
 				float drainMul = ScoreboardMatchRegistry.getStaminaDrainMultiplier(world, maid.getUuid())

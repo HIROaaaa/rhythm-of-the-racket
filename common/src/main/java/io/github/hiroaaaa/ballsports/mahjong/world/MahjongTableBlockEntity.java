@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
@@ -1124,17 +1126,27 @@ public class MahjongTableBlockEntity extends BlockEntity {
             }
         }
         if ((game.getPhase() == GamePhase.AGARI || game.isRoundOver()) && game.getResult() != null) {
+            List<UUID> winners = new ArrayList<UUID>();
+            List<UUID> losers = new ArrayList<UUID>();
             for (GameResult.WinRecord wr : game.getResult().getWinRecords()) {
+                winners.add(seatOccupants[wr.getWinnerSeat()]);
                 Entity winnerEnt = findSeatedNonHumanEntity(wr.getWinnerSeat());
                 if (winnerEnt != null) {
                     MahjongMaidBridge.notifyReaction(winnerEnt, MahjongMaidBridge.MahjongMaidEvent.HU, "");
                 }
                 if (!wr.isTsumo() && wr.getLoserSeat() >= 0 && wr.getLoserSeat() < 4) {
+                    losers.add(seatOccupants[wr.getLoserSeat()]);
                     Entity loserEnt = findSeatedNonHumanEntity(wr.getLoserSeat());
                     if (loserEnt != null) {
                         MahjongMaidBridge.notifyReaction(loserEnt, MahjongMaidBridge.MahjongMaidEvent.DEAL_IN, "");
                     }
                 }
+            }
+            if (!winners.isEmpty()) {
+                // Prefer the discarder over other losing seats. Blood battle can have multiple winners.
+                for (UUID id : seatOccupants) if (id != null && !losers.contains(id)) losers.add(id);
+                losers.removeAll(winners);
+                MaidSpeech.result((ServerWorld) world, pos, MaidVoiceRules.Game.MAHJONG, winners, losers, true);
             }
         }
     }

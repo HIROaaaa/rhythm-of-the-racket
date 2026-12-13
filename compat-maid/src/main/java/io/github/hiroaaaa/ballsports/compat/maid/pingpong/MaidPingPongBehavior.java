@@ -2,6 +2,8 @@ package io.github.hiroaaaa.ballsports.compat.maid.pingpong;
 
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
+import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDrillMode;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongExtension;
@@ -254,8 +256,8 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		Vec3d uAxis = alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
 		Vec3d wAxis = uAxis.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
 
-		MaidPingPongDifficulty diff = maid.getOrCreateData(
-				MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT).difficulty();
+		MaidPingPongData settings = maid.getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
+		MaidPingPongDifficulty diff = settings.business() ? MaidPingPongDifficulty.HARD : settings.difficulty();
 		PingPongMaidProfile.TierParams tp = PingPongMaidProfile.of(diff);
 		ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchNear(world, tableCenter);
 		boolean staminaActive = activeMatch != null && activeMatch.isStaminaEnabled()
@@ -963,6 +965,18 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 					dynamicMiss *= 0.45;
 				}
 			}
+			if (settings.business() && currentHitter != null && world.getEntity(currentHitter) instanceof ServerPlayerEntity) {
+				boolean receiving = activeMatch != null ? isServeReturnShot
+						: ball.getLastTeamHitterUuid(this.maidSideSign) == null;
+				boolean sharpServe = receiving && (inSpeed > 0.57 || ball.getSpin().length() > 4.0 || ball.isHiddenServeStealth());
+				boolean keyPoint = activeMatch != null && Math.max(activeMatch.getScoreA(), activeMatch.getScoreB())
+						>= activeMatch.getTargetPoints() - 1;
+				dynamicMiss = MaidVoiceRules.missChance(ball.hadSmashThisShot(), sharpServe, keyPoint);
+				if (maid.getRandom().nextDouble() < (receiving ? 0.24 : 0.075)) {
+					MaidSpeech.say(world, activeMatch == null ? BlockPos.ofFloored(tableCenter) : activeMatch.getPos(),
+							MaidVoiceRules.Game.PINGPONG, maid, receiving ? MaidVoiceRules.Line.SERVE : MaidVoiceRules.Line.RALLY, false);
+				}
+			}
 			ErrorKind hitError = ErrorKind.NONE;
 			if (dynamicMiss > 0.0 && maid.getRandom().nextDouble() < dynamicMiss) {
 				hitError = maid.getRandom().nextBoolean() ? ErrorKind.NET_FAULT : ErrorKind.OUT_OF_BOUNDS;
@@ -1091,9 +1105,10 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		BladeType heldBlade = PaddleProfileResolver.resolveBladeType(maid.getMainHandStack());
 		RubberType heldRubber = PaddleProfileResolver.resolveEffectiveRubber(maid.getMainHandStack(), hand);
 
+		MaidPingPongData maidData = maid.getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
+		if (maidData.business()) diff = MaidPingPongDifficulty.NORMAL;
 		PingPongMaidProfile.TierParams tp = PingPongMaidProfile.of(diff);
 		double power = MathHelper.lerp(maid.getRandom().nextDouble(), tp.minPower, tp.maxPower);
-		MaidPingPongData maidData = maid.getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
 		MaidPingPongDrillMode drillMode = isServe ? MaidPingPongDrillMode.VERSUS : maidData.drillMode();
 		// #3 发球多样性：0=近网短球下旋、1=急长底线奔球、2=大角度侧旋、3=追身球
 		int serveStyle = isServe ? chooseServeStyle(maid, diff) : -1;
@@ -1102,7 +1117,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				|| diff == MaidPingPongDifficulty.GODLIKE
 				|| (isGiantTable && diff == MaidPingPongDifficulty.NORMAL));
 		double smashMinU = (diff == MaidPingPongDifficulty.GODLIKE ? 0.45 : 1.10) * (isGiantTable ? 3.5 : 1.0);
-		boolean smashWindow = errorKind == ErrorKind.NONE
+		boolean smashWindow = !maidData.business() && errorKind == ErrorKind.NONE
 				&& drillMode == MaidPingPongDrillMode.VERSUS
 				&& !isServe && highTier
 				&& this.smashMeter >= 0.999F
@@ -1150,6 +1165,12 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		} else {
 			targetPoint = chooseOpponentTarget(world, activeMatch, maid, table, opponent, diff, stroke,
 					oppDir, oppRight, isServe, serveStyle, doublesMatch, smashWindow);
+			if (maidData.business() && !isServe && drillMode == MaidPingPongDrillMode.VERSUS) {
+				double lane = opponent == null ? 0 : opponent.getPos().subtract(tableCenter).dotProduct(oppRight);
+				lane = MathHelper.clamp(lane * 0.7, -table.halfAcross * 0.45, table.halfAcross * 0.45);
+				targetPoint = tableCenter.add(oppDir.multiply(table.halfAlong * 0.62))
+						.add(oppRight.multiply(lane + (maid.getRandom().nextDouble() - 0.5) * table.halfAcross * 0.22));
+			}
 			if (drillMode == MaidPingPongDrillMode.ALTERNATING) {
 				this.drillCornerSide = -this.drillCornerSide;
 				targetPoint = tableCenter.add(oppDir.multiply(table.halfAlong * 0.58))
@@ -1441,6 +1462,8 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 		io.github.hiroaaaa.ballsports.core.net.ModNetworking.broadcastEntityAnim(
 				world, maid, io.github.hiroaaaa.ballsports.core.net.ModNetworking.ENTITY_ANIM_SPORT_PINGPONG,
 				hand, animStroke, (float) power, actualSmashShot ? 11 : 10, 0);
+		UUID incomingSmash = activeMatch == null && !isServe && ball.hadSmashThisShot()
+				&& errorKind == ErrorKind.NONE ? ball.getLastHitterUuid() : null;
 		boolean hitOk = actualSmashShot
 				? ball.hitBySolvedSmash(maid, solvedVelocity, spin, forward, 1.0, hand, animStroke)
 				: (!Float.isNaN(solvedTopSpin)
@@ -1448,6 +1471,9 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 						solvedTopSpin, solvedSideSpin, solvedWobble, solvedSink)
 				: ball.hitWithSolvedMotion(maid, solvedVelocity, spin, forward, power));
 		if (hitOk) {
+			if (incomingSmash != null) {
+				MaidSpeech.returnedSmash(world, BlockPos.ofFloored(tableCenter), MaidVoiceRules.Game.PINGPONG, maid, incomingSmash);
+			}
 			triggerVisibleMaidSwing(maid);
 			this.hitCooldownTicks = diff == MaidPingPongDifficulty.GODLIKE ? 4 : 6;
 			if (maidSmash) {

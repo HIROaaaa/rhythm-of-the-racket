@@ -17,14 +17,16 @@ public final class MaidPingPongData {
 							.forGetter(data -> data.difficulty.id),
 					Codec.INT.optionalFieldOf("drill_mode", MaidPingPongDrillMode.VERSUS.id)
 							.forGetter(data -> data.drillMode.id),
-					Codec.BOOL.optionalFieldOf("difficulty_configured", false).forGetter(data -> data.difficultyConfigured)
-			).apply(instance, (diffId, drillId, configured) -> new MaidPingPongData(MaidPingPongDifficulty.byId(diffId),
-						MaidPingPongDrillMode.byId(drillId), configured || diffId != MaidPingPongDifficulty.NORMAL.id))
+					Codec.BOOL.optionalFieldOf("difficulty_configured", false).forGetter(data -> data.difficultyConfigured),
+					Codec.BOOL.optionalFieldOf("pingpong_business", false).forGetter(data -> data.business)
+			).apply(instance, (diffId, drillId, configured, business) -> new MaidPingPongData(MaidPingPongDifficulty.byId(diffId),
+						MaidPingPongDrillMode.byId(drillId), configured || diffId != MaidPingPongDifficulty.NORMAL.id, business))
 	);
 
 	private final MaidPingPongDifficulty difficulty;
 	private final MaidPingPongDrillMode drillMode;
 	private final boolean difficultyConfigured;
+	private final boolean business;
 
 	public MaidPingPongData(MaidPingPongDifficulty difficulty) {
 		this(difficulty, MaidPingPongDrillMode.VERSUS);
@@ -40,9 +42,23 @@ public final class MaidPingPongData {
 
 	private MaidPingPongData(MaidPingPongDifficulty difficulty, MaidPingPongDrillMode drillMode,
 							boolean difficultyConfigured) {
+		this(difficulty, drillMode, difficultyConfigured, false);
+	}
+
+	private MaidPingPongData(MaidPingPongDifficulty difficulty, MaidPingPongDrillMode drillMode,
+							boolean difficultyConfigured, boolean business) {
+		this.business = business;
 		this.difficultyConfigured = difficultyConfigured;
 		this.difficulty = difficulty != null ? difficulty : MaidPingPongDifficulty.NORMAL;
 		this.drillMode = drillMode != null ? drillMode : MaidPingPongDrillMode.VERSUS;
+	}
+
+	public MaidPingPongData withBusiness(boolean enabled) {
+		return new MaidPingPongData(difficulty, drillMode, difficultyConfigured, enabled);
+	}
+
+	public boolean business() {
+		return business;
 	}
 
 	public boolean isDifficultyConfigured() {
