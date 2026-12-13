@@ -324,6 +324,13 @@ public final class BallSportsHud {
 				|| BilliardsCueItem.isCueStack(client.player.getOffHandStack()))) {
 			return;
 		}
+		if (client.world != null && client.player != null) {
+			ScoreboardBlockEntity ownMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(
+					client.world, client.player.getUuid());
+			if (ownMatch != null && ownMatch.isBilliardsMode()) {
+				return;
+			}
+		}
 		boolean hasArmor = client.player.getArmor() > 0;
 		int y = client.getWindow().getScaledHeight() - (hasArmor ? 55 : 45);
 		float stam = BallSportsClientState.matchStamina();

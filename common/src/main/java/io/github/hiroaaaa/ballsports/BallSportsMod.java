@@ -128,11 +128,12 @@ public final class BallSportsMod {
 					}
 				}
 
-				// 比赛体力推进与跳跃软惩罚（手持台球杆时彻底屏蔽体力消耗；换边间歇期间免耗体并顺畅恢复）
+				// 比赛体力推进与跳跃软惩罚（台球比赛模式与手持台球杆时彻底屏蔽体力消耗；换边间歇期间免耗体并顺畅恢复）
 				ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(player.getWorld(), player.getUuid());
 				boolean holdingBilliardsCue = BilliardsCueItem.isHoldingCue(player)
 						|| BilliardsCueItem.isCueStack(player.getOffHandStack());
-				boolean staminaActiveNow = !holdingBilliardsCue && activeMatch != null && activeMatch.isStaminaEnabled();
+				boolean staminaActiveNow = !holdingBilliardsCue && activeMatch != null
+						&& !activeMatch.isBilliardsMode() && activeMatch.isStaminaEnabled();
 				boolean inIntermission = activeMatch != null && activeMatch.isIntermission();
 				state.staminaActive = staminaActiveNow;
 				double curX = player.getX();

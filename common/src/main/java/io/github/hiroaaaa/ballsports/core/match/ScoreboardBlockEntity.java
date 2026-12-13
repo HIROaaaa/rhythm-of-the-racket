@@ -670,7 +670,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isStaminaEnabled() {
-		return this.ruleSettings.isStaminaEnabled();
+		return MatchStamina.isEnabledForSport(this.sportType, this.ruleSettings.isStaminaEnabled());
 	}
 
 	public boolean isRefillStaminaBetweenGames() {
@@ -2205,6 +2205,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		broadcastNearby(Text.translatable(this.statusNotice, getTeamLabelA(), getTeamLabelB(), this.bestOf)
 				.formatted(Formatting.GOLD));
 		playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 1.2F);
+		ScoreboardMatchRegistry.restoreParticipantsStaminaFull((ServerWorld) this.world, this);
 		sync();
 	}
 

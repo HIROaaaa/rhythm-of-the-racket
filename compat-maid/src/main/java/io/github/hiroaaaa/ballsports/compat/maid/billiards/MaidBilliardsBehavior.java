@@ -111,6 +111,12 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	}
 
 	@Override
+	protected void run(ServerWorld world, EntityMaid maid, long time) {
+		this.turn.reset();
+		resetPlan();
+	}
+
+	@Override
 	protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
 		MaidSportsMovement.release(maid);
 		clearMaidPose(world, maid);
@@ -151,6 +157,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			if (this.stroke.phase() == Phase.IDLE || table.isRackingInProgress()
 					|| !BilliardsMaidStateLogic.hasReachedStandPosition(MaidMotionController.horizDist(maid.getPos(), this.standPos))) {
 				clearMaidPose(world, maid);
+				this.turn.reset();
 				resetPlan();
 			} else {
 				MaidMotionController.forceBrakeAndStopNav(maid, true);
@@ -160,6 +167,23 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			return;
 		}
 		if (table.getMatchEngine().phase() == MatchPhase.FINISHED) {
+			if (BilliardsMaidStateLogic.shouldKeepTableSelectionOnFinish(
+					table.isMaidBoundHere(maid.getUuid()), table.isMaidSeated(maid.getUuid()))) {
+				if (this.activeTablePos != null && !this.activeTablePos.equals(table.getPos())) {
+					clearMaidPose(world, maid);
+					releaseCurrentTable(world, maid);
+					resetPlan();
+				}
+				this.activeTablePos = table.getPos();
+				MaidSportsMovement.playing(maid);
+				guardNoTableJumpOrClimb(world, maid, table);
+				clearMaidPose(world, maid);
+				this.turn.reset();
+				resetPlan();
+				MaidMotionController.forceBrakeAndStopNav(maid, true);
+				faceTableCenter(maid, table);
+				return;
+			}
 			finishRunning(world, maid, time);
 			return;
 		}
@@ -213,6 +237,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				this.retryAfter = time + 10;
 				return;
 			}
+			this.turn.progress(time);
 			resetPlan();
 		}
 
@@ -285,7 +310,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			clearMaidPose(world, maid);
 			return;
 		}
-		if (this.stroke.phase().cueVisible()) this.turn.progress(time);
+		if (BilliardsMaidStateLogic.isActiveStrokePhase(this.stroke.phase())) this.turn.progress(time);
 		BallState cue = match.findBall(BallId.CUE_BALL);
 		this.originX = cue.x();
 		this.originZ = cue.z();
@@ -306,6 +331,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			target = currentWaypointTarget();
 			distance = MaidMotionController.horizDist(maid.getPos(), target);
 			this.bestDistance = distance;
+			this.turn.progress(time);
 			this.stuckTicks = 0;
 		}
 		if (distance < this.bestDistance - 0.06) {
@@ -329,6 +355,15 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			return;
 		}
 		MaidMotionController.lockLookHorizontally(maid, target);
+		if (this.waypointIndex >= this.approachWaypoints.size() - 1
+				&& distance <= BilliardsMaidStateLogic.MAID_STAND_ARRIVAL_TOLERANCE_BLOCKS) {
+			if (!maid.getNavigation().isIdle()) {
+				maid.getNavigation().stop();
+			}
+			this.motionState.reset();
+			maid.getMoveControl().moveTo(target.x, target.y, target.z, 0.45F);
+			return;
+		}
 		MaidMotionController.driveTo(maid, target, 0.82F, false, distance > 1.15,
 				this.motionState, BILLIARDS_MOTION, 0.04);
 	}
@@ -456,7 +491,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS,
 				0.78
 		};
-		double[] yawOffsetsDeg = new double[]{0.0, 8.0, -8.0, 15.0, -15.0, 20.0, -20.0};
+		double[] yawOffsetsDeg = new double[]{0.0, 6.0, -6.0, 11.0, -11.0, 14.0, -14.0};
 		for (int mIdx = 0; mIdx < margins.length; mIdx++) {
 			for (int aIdx = 0; aIdx < yawOffsetsDeg.length; aIdx++) {
 				double probeYaw = localYaw + Math.toRadians(yawOffsetsDeg[aIdx]);

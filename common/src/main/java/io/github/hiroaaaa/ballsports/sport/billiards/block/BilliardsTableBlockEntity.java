@@ -280,6 +280,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				return ball != null && !ball.isPocketed();
 			});
 			be.shotInProgress = false;
+			be.shotDeadline = 0L;
+			be.maidClockSequence = -1;
 			be.activeShotSnap = null;
 			be.clearTrace();
 			if (be.isPractice()) {
@@ -310,21 +312,15 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			rackForSeat(0);
 			return true;
 		}
-		int breakingSeat = 0;
-		if (initiator != null) {
-			UUID player = initiator.getUuid();
-			for (int i = 0; i < this.matchFormat.seatCount(); i++) {
-				if (player.equals(this.seatUuids[i])) {
-					breakingSeat = i;
-					break;
-				}
-				if (this.boundMaidUuids[breakingSeat] != null && this.boundMaidUuids[i] == null) {
-					breakingSeat = i;
-				}
-			}
-		}
-		resetSeatsPreservingBindings();
-		if (initiator != null) {
+		int breakingSeat = BilliardsMaidStateLogic.chooseBreakingSeatOnRerack(
+				this.matchFormat.seatCount(),
+				initiator != null ? initiator.getUuid() : null,
+				this.seatUuids,
+				this.seatKinds,
+				this.boundMaidUuids);
+		BilliardsMaidStateLogic.preserveMaidSeatsOnRerack(MAX_SEATS, this.seatUuids, this.seatKinds, this.boundMaidUuids);
+		if (initiator != null && this.boundMaidUuids[breakingSeat] == null
+				&& this.seatKinds[breakingSeat] != BilliardsMaidStateLogic.SeatKind.MAID) {
 			this.seatUuids[breakingSeat] = initiator.getUuid();
 			this.seatKinds[breakingSeat] = BilliardsMaidStateLogic.SeatKind.PLAYER;
 		}
@@ -340,6 +336,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		this.matchEngine = BilliardsMatchEngine.rackFor(this.gameMode, this.matchFormat, this.dims, breakingSeat);
 		this.matchEngine.restorePractice(practice, 0);
 		this.shotDeadline = 0L;
+		this.maidClockSequence = -1;
 		this.pocketedTrayOrder.clear();
 		this.shotInProgress = false;
 		this.activeShotSnap = null;
@@ -408,6 +405,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			this.seriesBoard = null;
 			this.seriesSession = null;
 			this.shotDeadline = 0L;
+			this.maidClockSequence = -1;
 			resetSeatsPreservingBindings();
 			markDirtyAndSync();
 		}
@@ -462,6 +460,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			return false;
 		}
 		this.shotDeadline = 0L;
+		this.maidClockSequence = -1;
 		this.activeShotSnap = this.matchEngine.beginShot();
 		clearTrace();
 		BilliardsPhysics.applyShot(cue, input, this.dims);
@@ -647,6 +646,10 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		this.boundMaidNames[seatIdx] = maidName != null ? maidName : "";
 		this.seatUuids[seatIdx] = maidUuid;
 		this.seatKinds[seatIdx] = BilliardsMaidStateLogic.SeatKind.MAID;
+		if (seatIdx == this.matchEngine.currentSeatIndex()) {
+			this.shotDeadline = 0L;
+			this.maidClockSequence = -1;
+		}
 		if (this.world != null && !this.world.isClient && this.pos != null) {
 			BOUND_TABLE_INDEX.put(maidUuid, this.pos);
 		}
@@ -797,6 +800,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		}
 		this.shotClockSeconds = seconds;
 		this.shotDeadline = 0L;
+		this.maidClockSequence = -1;
 		markDirtyAndSync();
 	}
 
@@ -824,22 +828,35 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		return false;
 	}
 
+	private boolean isActiveSeatMaid() {
+		int idx = this.matchEngine.currentSeatIndex();
+		return this.seatKinds[idx] == BilliardsMaidStateLogic.SeatKind.MAID
+				|| this.boundMaidUuids[idx] != null;
+	}
+
 	private void tickShotClock(long tick) {
 		int limit = BilliardsTablePlay.shotLimit(isPractice(), isSeriesLocked(), this.shotClockSeconds);
 		if (limit == 0 || this.matchEngine.phase() == MatchPhase.FINISHED || !isSeriesPlayable()
 				|| (this.shotDeadline == 0L && !isSeriesLocked() && !hasOccupiedSeat())) {
-			if (this.shotDeadline != 0L) {
+			if (this.shotDeadline != 0L || this.maidClockSequence != -1) {
 				this.shotDeadline = 0L;
+				this.maidClockSequence = -1;
 				markDirtyAndSync();
 			}
 			return;
 		}
 		if (this.shotDeadline == 0L) {
-			this.shotDeadline = tick + 20L * limit;
+			boolean maidTurn = isActiveSeatMaid();
+			this.shotDeadline = tick + BilliardsTablePlay.turnDurationTicks(
+					limit, maidTurn, BilliardsMaidStateLogic.MAX_TURN_TICKS);
+			this.maidClockSequence = maidTurn ? this.shotSequence : -1;
 			markDirtyAndSync();
-		} else if (tick >= this.shotDeadline && this.matchEngine.expireTurn()) {
+		} else if (BilliardsTablePlay.isClockExpired(tick, this.shotDeadline) && this.matchEngine.expireTurn()) {
 			this.shotSequence++;
-			this.shotDeadline = tick + 20L * limit;
+			boolean maidTurn = isActiveSeatMaid();
+			this.shotDeadline = tick + BilliardsTablePlay.turnDurationTicks(
+					limit, maidTurn, BilliardsMaidStateLogic.MAX_TURN_TICKS);
+			this.maidClockSequence = maidTurn ? this.shotSequence : -1;
 			notifyNearby("message.ballsports.billiards.shot_timeout", false);
 			markDirtyAndSync();
 		}
@@ -861,6 +878,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				&& canMaidAct(maidUuid) && this.matchEngine.expireTurn()) {
 			this.shotSequence++;
 			this.shotDeadline = 0L;
+			this.maidClockSequence = -1;
 			notifyNearby("message.ballsports.billiards.shot_timeout", false);
 			markDirtyAndSync();
 		}
@@ -1208,7 +1226,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		nbt.putBoolean("Practice", isPractice());
 		nbt.putInt("PracticeStreak", this.matchEngine.practiceStreak());
 		nbt.putInt("ShotClockSeconds", this.shotClockSeconds);
-		nbt.putLong("ShotDeadline", this.shotDeadline);
+		nbt.putLong("ShotDeadline", forClientSync ? this.shotDeadline : 0L);
 
 		for (int i = 0; i < MAX_SEATS; i++) {
 			nbt.putInt("Seat" + i + "Kind", this.seatKinds[i].ordinal());
@@ -1313,6 +1331,9 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		MatchPhase[] phases = MatchPhase.values();
 		SnookerTargetPhase[] sPhases = SnookerTargetPhase.values();
 
+		boolean hasP1Key = nbt.contains("P1Group", NbtElement.NUMBER_TYPE);
+		boolean hasP2Key = nbt.contains("P2Group", NbtElement.NUMBER_TYPE);
+		int loadedRackSeq = nbt.getInt("RackAnimSeq");
 		int sOrd = clampIdx(nbt.getInt("Shooter"), seats.length);
 		int g1Ord = clampIdx(nbt.getInt("P1Group"), groups.length);
 		int g2Ord = clampIdx(nbt.getInt("P2Group"), groups.length);
@@ -1320,6 +1341,9 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		int spOrd = clampIdx(nbt.getInt("SnookerPhase"), sPhases.length);
 		int winnerOrd = nbt.contains("Winner", NbtElement.INT_TYPE) ? nbt.getInt("Winner") : -1;
 		PlayerSeat winSeat = (winnerOrd >= 0 && winnerOrd < seats.length) ? seats[winnerOrd] : null;
+		BallGroup[] resolvedGroups = resolveLoadedGroups(
+				this.matchEngine, this.rackAnimSeq, this.gameMode, practice, phases[pOrd], loadedRackSeq,
+				hasP1Key, groups[g1Ord], hasP2Key, groups[g2Ord]);
 
 		this.matchEngine = new BilliardsMatchEngine(
 				this.gameMode,
@@ -1327,8 +1351,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				this.dims,
 				loaded,
 				seats[sOrd],
-				groups[g1Ord],
-				groups[g2Ord],
+				resolvedGroups[0],
+				resolvedGroups[1],
 				phases[pOrd],
 				winSeat,
 				nbt.getInt("TeamASub"),
@@ -1375,9 +1399,9 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			this.seatUuids[1] = nbt.containsUuid("Seat2Uuid") ? nbt.getUuid("Seat2Uuid") : null;
 		}
 
+		this.rackAnimSeq = loadedRackSeq;
 		if (this.world != null && this.world.isClient) {
 			this.rackAnimTicksRemaining = Math.max(0, nbt.getInt("RackAnimTicks"));
-			this.rackAnimSeq = nbt.getInt("RackAnimSeq");
 		} else {
 			this.rackAnimTicksRemaining = 0;
 		}
@@ -1406,6 +1430,30 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				}
 			}
 		}
+	}
+
+	public static BallGroup[] resolveLoadedGroups(BilliardsMatchEngine existing,
+												  int existingRackSeq,
+												  BilliardsGameMode loadedMode,
+												  boolean practice,
+												  MatchPhase loadedPhase,
+												  int loadedRackSeq,
+												  boolean hasP1Key,
+												  BallGroup loadedP1,
+												  boolean hasP2Key,
+												  BallGroup loadedP2) {
+		BallGroup[] norm = EightBallRuleEngine.normalizeGroupPair(loadedP1, loadedP2);
+		if (loadedMode == BilliardsGameMode.EIGHT_BALL && !practice && loadedPhase != MatchPhase.BREAK_READY
+				&& existing != null && existing.mode() == BilliardsGameMode.EIGHT_BALL && !existing.isPractice()
+				&& loadedRackSeq == existingRackSeq) {
+			BallGroup existingP1 = existing.eightBallGroupOf(PlayerSeat.PLAYER_ONE);
+			BallGroup existingP2 = existing.eightBallGroupOf(PlayerSeat.PLAYER_TWO);
+			if ((existingP1 != BallGroup.OPEN || existingP2 != BallGroup.OPEN)
+					&& (!hasP1Key || !hasP2Key || (norm[0] == BallGroup.OPEN && norm[1] == BallGroup.OPEN))) {
+				return EightBallRuleEngine.normalizeGroupPair(existingP1, existingP2);
+			}
+		}
+		return norm;
 	}
 
 	private static int clampIdx(int idx, int len) {

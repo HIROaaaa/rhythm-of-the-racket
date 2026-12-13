@@ -261,6 +261,26 @@ public final class BilliardsMaidStateLogic {
 		public boolean blocked(long now) {
 			return now - lastProgress >= 160 || now - start >= MAX_TURN_TICKS;
 		}
+
+		public boolean isActive() {
+			return difficulty != null;
+		}
+
+		public long startTick() {
+			return start;
+		}
+
+		public long lastProgressTick() {
+			return lastProgress;
+		}
+
+		public int sequence() {
+			return sequence;
+		}
+	}
+
+	public static boolean isActiveStrokePhase(Phase phase) {
+		return phase != null && phase != Phase.IDLE && phase != Phase.WALKING;
 	}
 
 	public static final int MAX_TURN_TICKS = 600;
@@ -618,5 +638,54 @@ public final class BilliardsMaidStateLogic {
 											   double reachMeters,
 											   boolean approachTimedOut) {
 		return holdingRestItem || reachMeters > 1.75 || approachTimedOut;
+	}
+
+	public static boolean shouldKeepTableSelectionOnFinish(boolean boundHere, boolean seatedHere) {
+		return boundHere || seatedHere;
+	}
+
+	public static int chooseBreakingSeatOnRerack(int seatCount,
+												 UUID initiatorUuid,
+												 UUID[] seatUuids,
+												 SeatKind[] seatKinds,
+												 UUID[] boundMaidUuids) {
+		if (seatCount <= 0 || seatUuids == null || seatKinds == null || boundMaidUuids == null) {
+			return 0;
+		}
+		int limit = Math.min(seatCount, Math.min(seatUuids.length, Math.min(seatKinds.length, boundMaidUuids.length)));
+		if (initiatorUuid != null) {
+			for (int i = 0; i < limit; i++) {
+				if (initiatorUuid.equals(seatUuids[i]) && seatKinds[i] != SeatKind.MAID && boundMaidUuids[i] == null) {
+					return i;
+				}
+			}
+		}
+		for (int i = 0; i < limit; i++) {
+			if (boundMaidUuids[i] == null && seatKinds[i] != SeatKind.MAID) {
+				return i;
+			}
+		}
+		return 0;
+	}
+
+	public static void preserveMaidSeatsOnRerack(int maxSeats,
+												 UUID[] seatUuids,
+												 SeatKind[] seatKinds,
+												 UUID[] boundMaidUuids) {
+		if (seatUuids == null || seatKinds == null || boundMaidUuids == null) {
+			return;
+		}
+		int limit = Math.min(maxSeats, Math.min(seatUuids.length, Math.min(seatKinds.length, boundMaidUuids.length)));
+		for (int i = 0; i < limit; i++) {
+			if (boundMaidUuids[i] != null) {
+				seatUuids[i] = boundMaidUuids[i];
+				seatKinds[i] = SeatKind.MAID;
+			} else if (seatKinds[i] == SeatKind.MAID && seatUuids[i] != null) {
+				// Keep dynamically seated maid selection across rack resets until explicitly unassigned.
+			} else {
+				seatUuids[i] = null;
+				seatKinds[i] = SeatKind.OPEN;
+			}
+		}
 	}
 }
