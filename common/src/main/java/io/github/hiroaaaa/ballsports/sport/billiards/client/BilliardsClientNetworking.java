@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic.Phase;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
@@ -37,10 +38,16 @@ public final class BilliardsClientNetworking {
 			double originZ = (buf.readableBytes() >= Double.BYTES) ? buf.readDouble() : 0.0;
 			float anchorYaw = buf.readableBytes() >= Float.BYTES ? buf.readFloat() : localYaw;
 			float elevation = buf.readableBytes() >= Float.BYTES ? buf.readFloat() : 0.0F;
+			int stage = buf.readableBytes() >= 10 ? buf.readUnsignedByte() : -1;
+			Phase phase = stage >= 0 && stage < Phase.values().length ? Phase.values()[stage] : null;
+			int tick = phase == null ? 0 : buf.readUnsignedByte();
+			float feetX = phase == null ? 0 : buf.readFloat();
+			float feetZ = phase == null ? 0 : buf.readFloat();
 			MinecraftClient.getInstance().execute(() ->
 					BilliardsClientAnimator.applyRemotePose(
 							actorUuid, entityId, tablePos, active, localYaw, power,
-							usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, elevation));
+							usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, elevation,
+							phase, tick, feetX, feetZ));
 		});
 
 		BallSportsServices.client().registerS2C(BilliardsNetwork.S2C_OPEN_SETTINGS_CHANNEL, buf -> {

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic.Phase;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableCoords;
@@ -13,6 +14,7 @@ import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.client.render.model.json.ModelTransformationMode;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Arm;
@@ -108,6 +110,10 @@ public final class BilliardsClientAnimator {
 		float curBlend;
 		long lastFrameNanos;
 		boolean pivotsDirty;
+		Phase phase;
+		int phaseTick;
+		float feetX;
+		float feetZ;
 	}
 
 	private static final Map<UUID, ActorPose> ACTORS = new ConcurrentHashMap<UUID, ActorPose>();
@@ -216,6 +222,14 @@ public final class BilliardsClientAnimator {
 									   double originZ,
 									   float anchorYaw,
 									   float elevation) {
+		applyRemotePose(actorUuid, entityId, tablePos, stanceActive, localYaw, power, usingRestCue,
+				strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, elevation, null, 0, 0, 0);
+	}
+
+	static void applyRemotePose(UUID actorUuid, int entityId, BlockPos tablePos, boolean stanceActive,
+			float localYaw, float power, boolean usingRestCue, boolean strokeTrigger, float tipX, float tipY,
+			boolean hasOrigin, double originX, double originZ, float anchorYaw, float elevation,
+			Phase phase, int phaseTick, float feetX, float feetZ) {
 		if (actorUuid == null) {
 			return;
 		}
@@ -228,6 +242,10 @@ public final class BilliardsClientAnimator {
 		}
 		ActorPose pose = ACTORS.computeIfAbsent(actorUuid, k -> new ActorPose());
 		pose.isLocal = false;
+		pose.phase = phase;
+		pose.phaseTick = phaseTick;
+		pose.feetX = feetX;
+		pose.feetZ = feetZ;
 		pose.entityId = entityId;
 		if (tablePos != null) {
 			pose.tablePos = tablePos;
@@ -271,7 +289,8 @@ public final class BilliardsClientAnimator {
 		long now = System.nanoTime();
 		Iterator<Map.Entry<UUID, ActorPose>> it = ACTORS.entrySet().iterator();
 		while (it.hasNext()) {
-			ActorPose pose = it.next().getValue();
+			Map.Entry<UUID, ActorPose> entry = it.next();
+			ActorPose pose = entry.getValue();
 			boolean stroking = isStrokingNow(pose, now);
 			if (!pose.isLocal && pose.strokeStartNanos != 0L && !stroking) {
 				pose.strokeStartNanos = 0L;
@@ -306,6 +325,13 @@ public final class BilliardsClientAnimator {
 				double offset = stroking
 						? BilliardsStanceLogic.computeStrokeOffset(strokeProgress(pose, now), pose.power)
 						: 0.0;
+				if (pose.phase != null) {
+					MaidFrame frame = maidFrame(entry.getKey(), pose);
+					if (frame == null) continue;
+					offset = frame.offset;
+					blend = frame.blend;
+					stroking = true;
+				}
 				double effYaw = (pose.isLocal || !pose.smoothInit) ? pose.localYaw : pose.smoothYaw;
 				float effTipX = (pose.isLocal || !pose.smoothInit) ? pose.tipX : pose.smoothTipX;
 				float effTipY = (pose.isLocal || !pose.smoothInit) ? pose.tipY : pose.smoothTipY;
@@ -324,6 +350,68 @@ public final class BilliardsClientAnimator {
 			}
 		}
 		return out;
+	}
+
+	private static final class MaidFrame {
+		final float blend;
+		final double offset;
+		final float lateral;
+
+		MaidFrame(ActorPose pose, float partial, double dx, double dz) {
+			double tick = Math.min(pose.phase.duration, pose.phaseTick + partial);
+			blend = (float) pose.phase.blend(tick);
+			double along = dx * Math.cos(pose.localYaw) + dz * Math.sin(pose.localYaw);
+			// Fade tracking error out before contact so the tip meets the locked ball exactly.
+			double correction = pose.phase == Phase.AIMING ? Math.min(0, along) * (1 - blend) : 0;
+			offset = pose.phase.offset(tick, pose.power) + correction - 0.10 * (1 - blend);
+			lateral = (float) (dz * Math.cos(pose.localYaw) - dx * Math.sin(pose.localYaw));
+		}
+	}
+
+	private static MaidFrame maidFrame(UUID id, ActorPose pose) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.world == null || pose == null || pose.phase == null || !pose.phase.cueVisible()
+				|| !pose.stanceActive || System.nanoTime() - pose.lastUpdateNanos > REMOTE_STANCE_TIMEOUT_NANOS) return null;
+		Entity entity = mc.world.getEntityById(pose.entityId);
+		BlockEntity block = mc.world.getBlockEntity(pose.tablePos);
+		if (!(entity instanceof LivingEntity) || !id.equals(entity.getUuid()) || !entity.isAlive()
+				|| !(block instanceof BilliardsTableBlockEntity)) return null;
+		LivingEntity maid = (LivingEntity) entity;
+		if (!BilliardsCueItem.isHoldingCue(maid) && !BilliardsCueItem.isCueStack(maid.getOffHandStack())) return null;
+		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) block;
+		float partial = mc.getRenderTickCounter().getTickDelta(false);
+		Vec3d feet = entity.getLerpedPos(partial);
+		double[] local = BilliardsTableCoords.worldToLocal(pose.tablePos, table.getFacing(), feet.x, feet.z);
+		double dx = local[0] - pose.feetX;
+		double dz = local[1] - pose.feetZ;
+		if (table.getRackAnimTicks() > 0 || Math.abs(feet.y - pose.tablePos.getY()) > 0.5
+				|| Math.hypot(dx, dz) * BilliardsTableCoords.RENDER_SCALE > 0.30) return null;
+		return new MaidFrame(pose, partial, dx, dz);
+	}
+
+	public static EntityAnimCache.BonePose sampleMaid(LivingEntity entity) {
+		ActorPose pose = ACTORS.get(entity.getUuid());
+		MaidFrame frame = maidFrame(entity.getUuid(), pose);
+		if (frame == null) return null;
+		float blend = frame.blend;
+		float slide = (float) frame.offset;
+		float turn = (float) BilliardsStanceLogic.shortestArcDiffRad(pose.anchorYaw, pose.localYaw) + frame.lateral;
+		EntityAnimCache.BonePose bones = new EntityAnimCache.BonePose();
+		bones.sportType = EntityAnimCache.SPORT_BILLIARDS;
+		bones.hasHeadOverride = true;
+		bones.headWorldRotX = 0.14F + 0.13F * blend;
+		bones.headWorldRotY = turn * blend;
+		bones.bodyRotX = (pose.usingRestCue ? 0.38F : 0.61F) * blend;
+		bones.bodyRotY = (0.18F + turn * 0.5F) * blend;
+		bones.leftArmRotX = -1.32F * blend;
+		bones.leftArmRotY = (0.34F + turn) * blend;
+		bones.leftArmRotZ = -0.12F * blend;
+		bones.leftForeArmRotX = -0.18F * blend;
+		bones.rightArmRotX = (0.48F - 1.65F * slide) * blend;
+		bones.rightArmRotY = (0.21F + turn) * blend;
+		bones.rightArmRotZ = 0.22F * blend;
+		bones.rightForeArmRotX = (-1.28F - 1.15F * slide) * blend;
+		return bones;
 	}
 
 	public static boolean tryApplyPlayerModelPose(AbstractClientPlayerEntity player,
@@ -503,6 +591,7 @@ public final class BilliardsClientAnimator {
 			return false;
 		}
 		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) block;
+		if (actor.phase != null) return maidFrame(entity.getUuid(), actor) != null;
 		boolean smooth = !actor.isLocal && actor.smoothInit;
 		return table.getRackAnimTicks() <= 0 && BilliardsCuePose.resolve(table,
 				smooth ? actor.smoothYaw : actor.localYaw, actor.elevation, 0.0,
@@ -538,6 +627,7 @@ public final class BilliardsClientAnimator {
 
 		ActorPose actor = ACTORS.get(entity.getUuid());
 		if (actor != null) {
+			if (actor.phase != null) return;
 			boolean stroking = isStrokingNow(actor, now);
 			if (actor.isLocal || (!stroking && (!actor.stanceActive || now - actor.lastUpdateNanos > REMOTE_STANCE_TIMEOUT_NANOS))) {
 				return;

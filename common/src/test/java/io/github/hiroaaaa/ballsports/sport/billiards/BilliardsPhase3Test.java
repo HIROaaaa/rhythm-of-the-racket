@@ -223,9 +223,9 @@ public class BilliardsPhase3Test {
 				PlayerSeat.PLAYER_TWO, MatchPhase.IN_PROGRESS, false, maidB,
 				maidA, true, null, false, false));
 
-		// Strict arrival <= 0.45 blocks and replanning timeout trigger (never shoot from afar)
-		assertTrue(BilliardsMaidStateLogic.hasReachedStandPosition(0.42));
-		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(0.42, 2.5, 5));
+		// Strict arrival <= 0.30 blocks and replanning timeout trigger (never shoot from afar)
+		assertTrue(BilliardsMaidStateLogic.hasReachedStandPosition(0.30));
+		assertTrue(BilliardsMaidStateLogic.shouldFinishApproach(0.30, 2.5, 5));
 		assertFalse(BilliardsMaidStateLogic.shouldFinishApproach(0.75, 2.5, 5));
 		assertFalse(BilliardsMaidStateLogic.shouldFinishApproach(1.4, 3.2, 55));
 		assertTrue(BilliardsMaidStateLogic.hasApproachTimedOut(70));

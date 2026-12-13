@@ -77,8 +77,8 @@ class BilliardsAiAndSeriesTest {
 			assertFalse(turn.needsFallback(start + 1));
 			assertTrue(turn.needsFallback(start + 65));
 			assertTrue(turn.update(sequence, BilliardsDifficulty.EXTREME, start + 90));
-			assertFalse(turn.mustShoot(start + 91));
-			assertTrue(turn.mustShoot(start + 110));
+			assertFalse(turn.blocked(start + 159));
+			assertTrue(turn.blocked(start + 160));
 		}
 	}
 

@@ -96,6 +96,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	private int tickPocketHits;
 	private int shotClockSeconds;
 	private long shotDeadline;
+	private int maidClockSequence = -1;
 	private int rackAnimTicksRemaining;
 	private int rackAnimSeq;
 	private int shotSequence;
@@ -821,6 +822,16 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			}
 		}
 		return false;
+	}
+
+	public void reserveMaidTurnTime() {
+		if (this.shotDeadline == 0 || this.maidClockSequence == this.shotSequence) return;
+		this.maidClockSequence = this.shotSequence;
+		long minimum = this.world.getTime() + BilliardsMaidStateLogic.MAX_TURN_TICKS;
+		if (this.shotDeadline < minimum) {
+			this.shotDeadline = minimum;
+			markDirtyAndSync();
+		}
 	}
 
 	private void tickShotClock(long tick) {

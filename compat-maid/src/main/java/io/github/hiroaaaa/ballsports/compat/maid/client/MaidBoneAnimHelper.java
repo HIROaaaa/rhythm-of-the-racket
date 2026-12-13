@@ -5,6 +5,7 @@ import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockMode
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoBone;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoModel;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
 import net.minecraft.entity.LivingEntity;
 
 import java.util.HashMap;
@@ -24,7 +25,8 @@ public final class MaidBoneAnimHelper {
 		if (model == null || entity == null) {
 			return;
 		}
-		EntityAnimCache.BonePose pose = EntityAnimCache.sample(entity.getId());
+		EntityAnimCache.BonePose pose = BilliardsClientAnimator.sampleMaid(entity);
+		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
 			return;
 		}
@@ -85,7 +87,8 @@ public final class MaidBoneAnimHelper {
 		if (model == null || entity == null) {
 			return;
 		}
-		EntityAnimCache.BonePose pose = EntityAnimCache.sample(entity.getId());
+		EntityAnimCache.BonePose pose = BilliardsClientAnimator.sampleMaid(entity);
+		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
 			return;
 		}

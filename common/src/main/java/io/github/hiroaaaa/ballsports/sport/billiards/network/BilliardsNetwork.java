@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.network;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic.Phase;
 import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
@@ -541,6 +542,14 @@ public final class BilliardsNetwork {
 									 float anchorYaw,
 									 float elevation,
 									 UUID excludeUuid) {
+		broadcastPose(world, actorUuid, entityId, tablePos, active, localYaw, power, usingRestCue,
+				strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, elevation, excludeUuid, null, 0, 0, 0);
+	}
+
+	public static void broadcastPose(ServerWorld world, UUID actorUuid, int entityId, BlockPos tablePos,
+			boolean active, float localYaw, float power, boolean usingRestCue, boolean strokeTrigger,
+			float tipX, float tipY, boolean hasOrigin, double originX, double originZ, float anchorYaw,
+			float elevation, UUID excludeUuid, Phase phase, int phaseTick, float feetX, float feetZ) {
 		if (world == null || actorUuid == null || tablePos == null) {
 			return;
 		}
@@ -573,6 +582,12 @@ public final class BilliardsNetwork {
 				buf.writeDouble(originZ);
 				buf.writeFloat(anchorYaw);
 				buf.writeFloat(elevation);
+				if (phase != null) {
+					buf.writeByte(phase.ordinal());
+					buf.writeByte(phaseTick);
+					buf.writeFloat(feetX);
+					buf.writeFloat(feetZ);
+				}
 			});
 		}
 	}
