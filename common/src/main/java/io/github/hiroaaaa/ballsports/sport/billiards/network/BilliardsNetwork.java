@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.network;
 
+import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic.Phase;
 import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -18,6 +19,8 @@ import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
@@ -42,6 +45,7 @@ public final class BilliardsNetwork {
 	public static final byte OP_PRACTICE = 5;
 	public static final byte OP_SHOT_CLOCK = 6;
 	public static final byte OP_PRACTICE_RERACK = 7;
+	public static final byte OP_REQUEST_SETTINGS = 8;
 
 	public static final Identifier C2S_SHOT_CHANNEL = BallSportsMod.id("billiards_shot");
 	public static final Identifier C2S_PLACE_BALL_CHANNEL = BallSportsMod.id("billiards_place_ball");
@@ -143,16 +147,36 @@ public final class BilliardsNetwork {
 		} else if (op == OP_BIND_MAID) {
 			int seatIdx = Math.max(0, Math.min(BilliardsTableBlockEntity.MAX_SEATS - 1, argA));
 			if (bind && maidUuid != null) {
-				for (BilliardsMaidBridge.NearbyMaidInfo maid : BilliardsMaidBridge.tryFindNearbyTamedMaids(
-						player.getServerWorld(), tablePos, 16.0, player)) {
-					if (maidUuid.equals(maid.uuid)) {
-						table.bindMaidToSeat(seatIdx, maid.uuid, maid.name);
-						break;
+				BilliardsMaidBridge.NearbyMaidInfo resolved = BilliardsMaidBridge.tryResolveBindableMaid(
+						player.getServerWorld(), maidUuid, player);
+				if (resolved == null) {
+					for (BilliardsMaidBridge.NearbyMaidInfo maid : BilliardsMaidBridge.tryFindNearbyTamedMaids(
+							player.getServerWorld(), tablePos, 24.0, player)) {
+						if (maidUuid.equals(maid.uuid)) {
+							resolved = maid;
+							break;
+						}
 					}
+				}
+				BilliardsMaidStateLogic.BindResult bindResult = resolved != null
+						? table.tryBindMaidToSeat(seatIdx, resolved.uuid, resolved.name)
+						: BilliardsMaidStateLogic.BindResult.MAID_UNAVAILABLE;
+				if (bindResult != BilliardsMaidStateLogic.BindResult.SUCCESS) {
+					String errKey;
+					if (bindResult == BilliardsMaidStateLogic.BindResult.SERIES_LOCKED) {
+						errKey = "message.ballsports.billiards.bind_failed_series_locked";
+					} else if (bindResult == BilliardsMaidStateLogic.BindResult.OTHER_TABLE_SERIES_LOCKED) {
+						errKey = "message.ballsports.billiards.bind_failed_maid_in_series";
+					} else {
+						errKey = "message.ballsports.billiards.bind_failed_maid_unavailable";
+					}
+					player.sendMessage(Text.translatable(errKey).formatted(Formatting.RED), true);
 				}
 			} else {
 				table.unbindSeat(seatIdx);
 			}
+		} else if (op == OP_REQUEST_SETTINGS) {
+			// Fall through to push a fresh server settings snapshot (nearby maids + authoritative bindings).
 		}
 		sendSettings(player, tablePos, table, false);
 	}
@@ -189,7 +213,8 @@ public final class BilliardsNetwork {
 		Vec3d cueWorld = BilliardsTableCoords.localToWorld(
 				tablePos, table.getFacing(), cue.x(), cue.z(), table.getDimensions());
 		double horizDist = Math.hypot(player.getX() - cueWorld.x, player.getZ() - cueWorld.z);
-		double maxWorldDist = BilliardsStanceLogic.maxCueReachMeters(effRest) * BilliardsTableCoords.RENDER_SCALE + 1.15;
+		double maxWorldDist = BilliardsStanceLogic.maxCueReachMeters(table.getDimensions(), effRest)
+				* BilliardsTableCoords.RENDER_SCALE + 1.15;
 		if (horizDist > maxWorldDist) {
 			return;
 		}
@@ -251,7 +276,8 @@ public final class BilliardsNetwork {
 			}
 		} else if (Double.isFinite(lx) && Double.isFinite(lz)) {
 			Vec3d target = BilliardsTableCoords.localToWorld(tablePos, table.getFacing(), lx, lz, table.getDimensions());
-			if (player.squaredDistanceTo(target) <= 7.0 * 7.0) {
+			double maxPlaceDist = table.getDimensions().isSnooker() ? 8.2 : 7.0;
+			if (player.squaredDistanceTo(target) <= maxPlaceDist * maxPlaceDist) {
 				table.placeCueBallForPlayer(lx, lz, player.getUuid());
 			}
 		}
@@ -442,6 +468,17 @@ public final class BilliardsNetwork {
 		});
 	}
 
+	public static void sendRequestSettings(BlockPos tablePos) {
+		if (tablePos == null) {
+			return;
+		}
+		BallSportsServices.PLATFORM.sendToServer(C2S_TABLE_SETTINGS_CHANNEL, buf -> {
+			buf.writeBlockPos(tablePos);
+			buf.writeByte(OP_REQUEST_SETTINGS);
+			buf.writeVarInt(0);
+		});
+	}
+
 	public static void sendOpenSettings(ServerPlayerEntity player, BlockPos tablePos, BilliardsTableBlockEntity table) {
 		sendSettings(player, tablePos, table, true);
 	}
@@ -452,7 +489,7 @@ public final class BilliardsNetwork {
 			return;
 		}
 		List<BilliardsMaidBridge.NearbyMaidInfo> nearby = (player.getWorld() instanceof ServerWorld)
-				? BilliardsMaidBridge.tryFindNearbyTamedMaids((ServerWorld) player.getWorld(), tablePos, 16.0, player)
+				? BilliardsMaidBridge.tryFindNearbyTamedMaids((ServerWorld) player.getWorld(), tablePos, 24.0, player)
 				: java.util.Collections.<BilliardsMaidBridge.NearbyMaidInfo>emptyList();
 		BallSportsServices.PLATFORM.sendToPlayer(player, S2C_OPEN_SETTINGS_CHANNEL, buf -> {
 			buf.writeBlockPos(tablePos);

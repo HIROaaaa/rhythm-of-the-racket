@@ -19,4 +19,16 @@ public final class BilliardsTablePlay {
 	public static int shotLimit(boolean practice, boolean series, int configuredSeconds) {
 		return practice ? 0 : series && configuredSeconds == 0 ? FORMAL_SHOT_SECONDS : configuredSeconds;
 	}
+
+	public static long turnDurationTicks(int limitSeconds, boolean maidTurn, int minMaidTicks) {
+		if (limitSeconds <= 0) {
+			return 0L;
+		}
+		long base = 20L * limitSeconds;
+		return maidTurn ? Math.max(base, minMaidTicks) : base;
+	}
+
+	public static boolean isClockExpired(long nowTick, long deadlineTick) {
+		return deadlineTick > 0L && nowTick >= deadlineTick;
+	}
 }

@@ -26,6 +26,10 @@ public final class MatchStamina {
 	private MatchStamina() {
 	}
 
+	public static boolean isEnabledForSport(SportType sportType, boolean ruleEnabled) {
+		return sportType != SportType.BILLIARDS && ruleEnabled;
+	}
+
 	public static float clamp(float stamina) {
 		if (Float.isNaN(stamina)) {
 			return MAX_STAMINA;

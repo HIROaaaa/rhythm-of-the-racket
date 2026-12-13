@@ -1033,5 +1033,8 @@
 	"guide.ballsports.ch_mahjong_wager.h3": "Fold Split, Rollover & Loan Offset",
 	"guide.ballsports.ch_mahjong_wager.b3": "Multiplayer fold divides stakes by (Humans+AI); AI shares burn, remainders & draws roll over. Wins offset match & prior debt first; losses record debt auto-reclaimed from inventory.",
 	"guide.ballsports.ch_mahjong_wager.h4": "Break Anti-Dupe & Persistence",
-	"guide.ballsports.ch_mahjong_wager.b4": "Breaking the table drops only real deposited items while voiding unsettled loans. Debts persist in Overworld save data; huge payouts split & batch safely."
+	"guide.ballsports.ch_mahjong_wager.b4": "Breaking the table drops only real deposited items while voiding unsettled loans. Debts persist in Overworld save data; huge payouts split & batch safely.",
+	"message.ballsports.billiards.bind_failed_series_locked": "Cannot change maid bindings while a scoreboard match is active",
+	"message.ballsports.billiards.bind_failed_maid_in_series": "This maid is currently locked in another table's scoreboard match",
+	"message.ballsports.billiards.bind_failed_maid_unavailable": "Cannot bind maid: maid is unavailable or not owned by you"
 }

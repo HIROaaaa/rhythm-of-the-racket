@@ -9,6 +9,7 @@ import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
+import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallState;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.PocketZone;
@@ -68,7 +69,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	public static final int RACK_ANIM_TICKS = 28;
 	public static final int MAX_SEATS = 4;
 	private static final Map<UUID, BilliardsTableBlockEntity> SERIES_MAIDS = new ConcurrentHashMap<UUID, BilliardsTableBlockEntity>();
-	private static final Map<UUID, BlockPos> BOUND_TABLE_INDEX = new ConcurrentHashMap<UUID, BlockPos>();
+	private static final Map<UUID, BilliardsTableBlockEntity> BOUND_TABLES = new ConcurrentHashMap<UUID, BilliardsTableBlockEntity>();
 
 	private boolean snookerTable;
 	private TableDimensions dims;
@@ -107,6 +108,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	private final BilliardsMaidStateLogic.SeatKind[] seatKinds = new BilliardsMaidStateLogic.SeatKind[MAX_SEATS];
 	private final UUID[] boundMaidUuids = new UUID[MAX_SEATS];
 	private final String[] boundMaidNames = new String[MAX_SEATS];
+	private final boolean[] boundMaidObservedSportsTask = new boolean[MAX_SEATS];
+	private int bindingAuditCooldown;
 
 	private final BilliardsPhysics.TraceRecorder activeRecorder = new BilliardsPhysics.TraceRecorder() {
 		@Override
@@ -170,43 +173,95 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	}
 
 	public static BilliardsTableBlockEntity findBoundTable(World world, UUID maidUuid) {
-		if (world == null || maidUuid == null) {
+		if (!(world instanceof ServerWorld) || maidUuid == null) {
 			return null;
 		}
 		BilliardsTableBlockEntity series = SERIES_MAIDS.get(maidUuid);
-		if (series != null && series.world == world && !series.isRemoved() && series.seriesSession != null) {
-			return series;
-		}
-		BlockPos boundPos = BOUND_TABLE_INDEX.get(maidUuid);
-		if (boundPos == null || !world.isChunkLoaded(boundPos)) {
-			return null;
-		}
-		BlockEntity be = world.getBlockEntity(boundPos);
-		if (be instanceof BilliardsTableBlockEntity) {
-			BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
-			if (table.isMaidBoundHere(maidUuid)) {
-				return table;
+		if (series != null) {
+			if (series.world == world && !series.isRemoved() && series.isSeriesActuallyActive()) {
+				return series;
 			}
+			SERIES_MAIDS.remove(maidUuid, series);
+		}
+		BilliardsTableBlockEntity bound = BOUND_TABLES.get(maidUuid);
+		if (bound != null) {
+			if (bound.world == world && !bound.isRemoved() && bound.isMaidBoundHere(maidUuid)) {
+				return bound;
+			}
+			BOUND_TABLES.remove(maidUuid, bound);
 		}
 		return null;
 	}
 
 	@Override
-	public void markRemoved() {
-		super.markRemoved();
-		unindexSeriesMaids();
-		for (int i = 0; i < MAX_SEATS; i++) {
-			UUID bound = this.boundMaidUuids[i];
-			if (bound != null && this.pos != null) {
-				BOUND_TABLE_INDEX.remove(bound, this.pos);
+	public void setWorld(World world) {
+		super.setWorld(world);
+		if (world instanceof ServerWorld && !isRemoved()) {
+			indexBoundMaids();
+			if (this.seriesSession != null) {
+				indexSeriesMaids();
 			}
 		}
 	}
 
-	public static void serverTick(World world, BlockPos pos, BlockState state, BilliardsTableBlockEntity be) {
-		if (world == null || world.isClient) {
+	private void indexBoundMaids() {
+		if (!(this.world instanceof ServerWorld) || isRemoved()) {
 			return;
 		}
+		for (int i = 0; i < MAX_SEATS; i++) {
+			UUID bound = this.boundMaidUuids[i];
+			if (bound != null) {
+				BOUND_TABLES.put(bound, this);
+			}
+		}
+	}
+
+	private void unindexBoundMaids() {
+		for (int i = 0; i < MAX_SEATS; i++) {
+			UUID bound = this.boundMaidUuids[i];
+			if (bound != null) {
+				BOUND_TABLES.remove(bound, this);
+			}
+		}
+	}
+
+	public void onTableBroken() {
+		if (!(this.world instanceof ServerWorld)) {
+			return;
+		}
+		ServerWorld sw = (ServerWorld) this.world;
+		unindexSeriesMaids();
+		for (int i = 0; i < MAX_SEATS; i++) {
+			UUID bound = this.boundMaidUuids[i];
+			if (bound != null) {
+				BOUND_TABLES.remove(bound, this);
+				BilliardsMaidBridge.tryReleaseMaidMovement(sw, bound);
+			}
+			if (this.seatKinds[i] == BilliardsMaidStateLogic.SeatKind.MAID && this.seatUuids[i] != null) {
+				BilliardsMaidBridge.tryReleaseMaidMovement(sw, this.seatUuids[i]);
+			}
+			this.boundMaidUuids[i] = null;
+			this.boundMaidNames[i] = "";
+			this.boundMaidObservedSportsTask[i] = false;
+		}
+	}
+
+	@Override
+	public void markRemoved() {
+		super.markRemoved();
+		// Singleplayer shares static maps across client/server threads; never purge server indices from client unload.
+		if (this.world instanceof ServerWorld) {
+			unindexSeriesMaids();
+			unindexBoundMaids();
+		}
+	}
+
+	public static void serverTick(World world, BlockPos pos, BlockState state, BilliardsTableBlockEntity be) {
+		if (!(world instanceof ServerWorld)) {
+			return;
+		}
+		ServerWorld serverWorld = (ServerWorld) world;
+		be.indexBoundMaids();
 		if (be.seriesSession != null) {
 			be.indexSeriesMaids();
 			if (!world.isChunkLoaded(be.seriesBoard)) {
@@ -216,6 +271,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				be.releaseSeries(be.seriesBoard, be.seriesSession);
 			}
 		}
+		be.auditLoadedMaidBindings(serverWorld);
 		if (be.rackAnimTicksRemaining > 0) {
 			be.rackAnimTicksRemaining--;
 			if (be.rackAnimTicksRemaining == 0) {
@@ -280,6 +336,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				return ball != null && !ball.isPocketed();
 			});
 			be.shotInProgress = false;
+			be.shotDeadline = 0L;
+			be.maidClockSequence = -1;
 			be.activeShotSnap = null;
 			be.clearTrace();
 			if (be.isPractice()) {
@@ -303,28 +361,25 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	}
 
 	public boolean tryResetRack(PlayerEntity initiator) {
-		if (this.rackAnimTicksRemaining > 0 || isSeriesLocked()) {
+		if (this.rackAnimTicksRemaining > 0 || isSeriesActuallyActive()) {
 			return false;
 		}
 		if (isPractice()) {
 			rackForSeat(0);
 			return true;
 		}
-		int breakingSeat = 0;
-		if (initiator != null) {
-			UUID player = initiator.getUuid();
-			for (int i = 0; i < this.matchFormat.seatCount(); i++) {
-				if (player.equals(this.seatUuids[i])) {
-					breakingSeat = i;
-					break;
-				}
-				if (this.boundMaidUuids[breakingSeat] != null && this.boundMaidUuids[i] == null) {
-					breakingSeat = i;
-				}
-			}
+		if (this.world instanceof ServerWorld) {
+			cleanZombieDynamicSeats((ServerWorld) this.world);
 		}
-		resetSeatsPreservingBindings();
-		if (initiator != null) {
+		int breakingSeat = BilliardsMaidStateLogic.chooseBreakingSeatOnRerack(
+				this.matchFormat.seatCount(),
+				initiator != null ? initiator.getUuid() : null,
+				this.seatUuids,
+				this.seatKinds,
+				this.boundMaidUuids);
+		BilliardsMaidStateLogic.preserveMaidSeatsOnRerack(MAX_SEATS, this.seatUuids, this.seatKinds, this.boundMaidUuids);
+		if (initiator != null && this.boundMaidUuids[breakingSeat] == null
+				&& this.seatKinds[breakingSeat] != BilliardsMaidStateLogic.SeatKind.MAID) {
 			this.seatUuids[breakingSeat] = initiator.getUuid();
 			this.seatKinds[breakingSeat] = BilliardsMaidStateLogic.SeatKind.PLAYER;
 		}
@@ -340,6 +395,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		this.matchEngine = BilliardsMatchEngine.rackFor(this.gameMode, this.matchFormat, this.dims, breakingSeat);
 		this.matchEngine.restorePractice(practice, 0);
 		this.shotDeadline = 0L;
+		this.maidClockSequence = -1;
 		this.pocketedTrayOrder.clear();
 		this.shotInProgress = false;
 		this.activeShotSnap = null;
@@ -353,6 +409,23 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 
 	public boolean isSeriesLocked() {
 		return this.seriesSession != null;
+	}
+
+	private boolean isSeriesActuallyActive() {
+		if (this.seriesSession == null) {
+			return false;
+		}
+		if (!(this.world instanceof ServerWorld)) {
+			return true;
+		}
+		if (this.seriesBoard == null || !this.world.isChunkLoaded(this.seriesBoard)) {
+			return true;
+		}
+		if (ScoreboardMatchRegistry.getLoadedActiveBoard(this.world, this.seriesBoard, this.seriesSession) == null) {
+			releaseSeries(this.seriesBoard, this.seriesSession);
+			return false;
+		}
+		return true;
 	}
 
 	public BlockPos getSeriesBoard() {
@@ -374,7 +447,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	public boolean startSeriesRack(BlockPos boardPos, UUID session, BilliardsSeries.Rule rule,
 								   boolean doubles, UUID[] seats, boolean[] maids, int breakingSeat) {
 		if (!acceptsSeriesRule(rule) || this.shotInProgress
-				|| (isSeriesLocked() && !ownsSeries(boardPos, session)) || this.rackAnimTicksRemaining > 0) {
+				|| (isSeriesActuallyActive() && !ownsSeries(boardPos, session)) || this.rackAnimTicksRemaining > 0) {
 			return false;
 		}
 		for (int i = 0; i < (doubles ? 4 : 2); i++) {
@@ -382,8 +455,11 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				return false;
 			}
 			BilliardsTableBlockEntity other = SERIES_MAIDS.get(seats[i]);
-			if (maids[i] && other != null && other != this && other.world == this.world && other.isSeriesLocked()) {
-				return false;
+			if (maids[i] && other != null && other != this) {
+				if (other.world == this.world && !other.isRemoved() && other.isSeriesActuallyActive()) {
+					return false;
+				}
+				SERIES_MAIDS.remove(seats[i], other);
 			}
 		}
 		unindexSeriesMaids();
@@ -408,6 +484,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			this.seriesBoard = null;
 			this.seriesSession = null;
 			this.shotDeadline = 0L;
+			this.maidClockSequence = -1;
 			resetSeatsPreservingBindings();
 			markDirtyAndSync();
 		}
@@ -462,6 +539,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			return false;
 		}
 		this.shotDeadline = 0L;
+		this.maidClockSequence = -1;
 		this.activeShotSnap = this.matchEngine.beginShot();
 		clearTrace();
 		BilliardsPhysics.applyShot(cue, input, this.dims);
@@ -616,56 +694,87 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		return false;
 	}
 
-	public void bindMaidToSeat(int seatIdx, UUID maidUuid, String maidName) {
-		if (seatIdx < 0 || seatIdx >= MAX_SEATS || maidUuid == null || isSeriesLocked()) {
-			return;
+	public BilliardsMaidStateLogic.BindResult tryBindMaidToSeat(int seatIdx, UUID maidUuid, String maidName) {
+		if (seatIdx < 0 || seatIdx >= MAX_SEATS || maidUuid == null) {
+			return BilliardsMaidStateLogic.BindResult.INVALID_SEAT;
 		}
-		if (this.world != null && !this.world.isClient) {
-			BilliardsTableBlockEntity prevTable = findBoundTable(this.world, maidUuid);
-			if (prevTable != null && prevTable != this) {
-				if (prevTable.isSeriesLocked()) {
-					return;
-				}
-				prevTable.unbindMaidByUuid(maidUuid);
+		if (isSeriesActuallyActive()) {
+			return BilliardsMaidStateLogic.BindResult.SERIES_LOCKED;
+		}
+		if (this.world instanceof ServerWorld) {
+			BilliardsMaidBridge.MaidBindStatus status = BilliardsMaidBridge.tryCheckMaidStatus((ServerWorld) this.world, maidUuid);
+			if (status == BilliardsMaidBridge.MaidBindStatus.INVALID_OR_DEAD) {
+				return BilliardsMaidStateLogic.BindResult.MAID_UNAVAILABLE;
 			}
-		}
-		for (int i = 0; i < MAX_SEATS; i++) {
-			if (maidUuid.equals(this.boundMaidUuids[i])) {
-				this.boundMaidUuids[i] = null;
-				this.boundMaidNames[i] = "";
-				if (maidUuid.equals(this.seatUuids[i])) {
-					this.seatUuids[i] = null;
-					this.seatKinds[i] = BilliardsMaidStateLogic.SeatKind.OPEN;
+			BilliardsTableBlockEntity seriesOther = SERIES_MAIDS.get(maidUuid);
+			if (seriesOther != null && seriesOther != this) {
+				if (seriesOther.world == this.world && !seriesOther.isRemoved() && seriesOther.isSeriesActuallyActive()) {
+					return BilliardsMaidStateLogic.BindResult.OTHER_TABLE_SERIES_LOCKED;
+				}
+				SERIES_MAIDS.remove(maidUuid, seriesOther);
+			}
+			BilliardsTableBlockEntity prevBound = BOUND_TABLES.get(maidUuid);
+			if (prevBound != null && prevBound != this) {
+				if (prevBound.world == this.world && !prevBound.isRemoved()) {
+					if (prevBound.isSeriesActuallyActive()) {
+						return BilliardsMaidStateLogic.BindResult.OTHER_TABLE_SERIES_LOCKED;
+					}
+					prevBound.unbindMaidByUuid(maidUuid);
+				} else {
+					BOUND_TABLES.remove(maidUuid, prevBound);
 				}
 			}
 		}
 		UUID displaced = this.boundMaidUuids[seatIdx];
-		if (displaced != null && this.pos != null) {
-			BOUND_TABLE_INDEX.remove(displaced, this.pos);
+		if (displaced != null && !displaced.equals(maidUuid)) {
+			BOUND_TABLES.remove(displaced, this);
+			if (this.world instanceof ServerWorld) {
+				BilliardsMaidBridge.tryReleaseMaidMovement((ServerWorld) this.world, displaced);
+			}
 		}
-		this.boundMaidUuids[seatIdx] = maidUuid;
+		BilliardsMaidStateLogic.applyBindMaidToSeat(
+				MAX_SEATS, seatIdx, maidUuid, this.seatUuids, this.seatKinds, this.boundMaidUuids);
+		for (int i = 0; i < MAX_SEATS; i++) {
+			if (this.boundMaidUuids[i] == null) {
+				this.boundMaidNames[i] = "";
+				this.boundMaidObservedSportsTask[i] = false;
+			}
+		}
 		this.boundMaidNames[seatIdx] = maidName != null ? maidName : "";
-		this.seatUuids[seatIdx] = maidUuid;
-		this.seatKinds[seatIdx] = BilliardsMaidStateLogic.SeatKind.MAID;
-		if (this.world != null && !this.world.isClient && this.pos != null) {
-			BOUND_TABLE_INDEX.put(maidUuid, this.pos);
+		this.boundMaidObservedSportsTask[seatIdx] = (this.world instanceof ServerWorld)
+				&& BilliardsMaidBridge.tryCheckMaidStatus((ServerWorld) this.world, maidUuid) == BilliardsMaidBridge.MaidBindStatus.VALID;
+		if (seatIdx == this.matchEngine.currentSeatIndex()) {
+			this.shotDeadline = 0L;
+			this.maidClockSequence = -1;
+		}
+		if (this.world instanceof ServerWorld) {
+			BOUND_TABLES.put(maidUuid, this);
 		}
 		markDirtyAndSync();
+		return BilliardsMaidStateLogic.BindResult.SUCCESS;
+	}
+
+	public void bindMaidToSeat(int seatIdx, UUID maidUuid, String maidName) {
+		tryBindMaidToSeat(seatIdx, maidUuid, maidName);
 	}
 
 	public void unbindSeat(int seatIdx) {
-		if (seatIdx < 0 || seatIdx >= MAX_SEATS || isSeriesLocked()) {
+		if (seatIdx < 0 || seatIdx >= MAX_SEATS || isSeriesActuallyActive()) {
 			return;
 		}
-		UUID prev = this.boundMaidUuids[seatIdx];
-		if (prev != null && this.pos != null) {
-			BOUND_TABLE_INDEX.remove(prev, this.pos);
+		UUID prev = BilliardsMaidStateLogic.applyUnbindSeat(
+				MAX_SEATS, seatIdx, this.seatUuids, this.seatKinds, this.boundMaidUuids);
+		for (int i = 0; i < MAX_SEATS; i++) {
+			if (this.boundMaidUuids[i] == null) {
+				this.boundMaidNames[i] = "";
+				this.boundMaidObservedSportsTask[i] = false;
+			}
 		}
-		this.boundMaidUuids[seatIdx] = null;
-		this.boundMaidNames[seatIdx] = "";
-		if (this.seatKinds[seatIdx] == BilliardsMaidStateLogic.SeatKind.MAID) {
-			this.seatUuids[seatIdx] = null;
-			this.seatKinds[seatIdx] = BilliardsMaidStateLogic.SeatKind.OPEN;
+		if (prev != null) {
+			BOUND_TABLES.remove(prev, this);
+			if (this.world instanceof ServerWorld) {
+				BilliardsMaidBridge.tryReleaseMaidMovement((ServerWorld) this.world, prev);
+			}
 		}
 		markDirtyAndSync();
 	}
@@ -674,20 +783,98 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		if (maidUuid == null) {
 			return;
 		}
+		boolean changed = BilliardsMaidStateLogic.applyUnbindMaidByUuid(
+				MAX_SEATS, maidUuid, this.seatUuids, this.seatKinds, this.boundMaidUuids);
+		for (int i = 0; i < MAX_SEATS; i++) {
+			if (this.boundMaidUuids[i] == null) {
+				this.boundMaidNames[i] = "";
+				this.boundMaidObservedSportsTask[i] = false;
+			}
+		}
+		BOUND_TABLES.remove(maidUuid, this);
+		if (this.world instanceof ServerWorld) {
+			BilliardsMaidBridge.tryReleaseMaidMovement((ServerWorld) this.world, maidUuid);
+		}
+		if (changed) {
+			markDirtyAndSync();
+		}
+	}
+
+	public boolean repairBoundSeat(UUID maidUuid) {
+		if (maidUuid == null || isPractice() || isSeriesActuallyActive() || !isMaidBoundHere(maidUuid)) {
+			return false;
+		}
+		boolean changed = BilliardsMaidStateLogic.repairBoundSeats(
+				MAX_SEATS, this.seatUuids, this.seatKinds, this.boundMaidUuids);
+		if (changed) {
+			markDirtyAndSync();
+		}
+		return isMaidSeated(maidUuid);
+	}
+
+	private boolean cleanZombieDynamicSeats(ServerWorld world) {
 		boolean changed = false;
 		for (int i = 0; i < MAX_SEATS; i++) {
-			if (maidUuid.equals(this.boundMaidUuids[i])) {
-				if (this.pos != null) {
-					BOUND_TABLE_INDEX.remove(maidUuid, this.pos);
-				}
-				this.boundMaidUuids[i] = null;
-				this.boundMaidNames[i] = "";
-				if (this.seatKinds[i] == BilliardsMaidStateLogic.SeatKind.MAID) {
+			if (this.boundMaidUuids[i] != null) {
+				continue;
+			}
+			if (this.seatKinds[i] == BilliardsMaidStateLogic.SeatKind.MAID && this.seatUuids[i] != null) {
+				BilliardsMaidBridge.MaidBindStatus status = BilliardsMaidBridge.tryCheckMaidStatus(world, this.seatUuids[i]);
+				if (status == BilliardsMaidBridge.MaidBindStatus.INVALID_OR_DEAD
+						|| status == BilliardsMaidBridge.MaidBindStatus.WRONG_TASK) {
 					this.seatUuids[i] = null;
 					this.seatKinds[i] = BilliardsMaidStateLogic.SeatKind.OPEN;
+					changed = true;
 				}
+			}
+		}
+		return changed;
+	}
+
+	private void auditLoadedMaidBindings(ServerWorld world) {
+		if (!isPractice() && !isSeriesLocked()
+				&& BilliardsMaidStateLogic.repairBoundSeats(MAX_SEATS, this.seatUuids, this.seatKinds, this.boundMaidUuids)) {
+			markDirtyAndSync();
+		}
+		if (this.bindingAuditCooldown > 0) {
+			this.bindingAuditCooldown--;
+			return;
+		}
+		this.bindingAuditCooldown = 20;
+		boolean changed = false;
+		for (int i = 0; i < MAX_SEATS; i++) {
+			UUID bound = this.boundMaidUuids[i];
+			if (bound == null) {
+				continue;
+			}
+			BilliardsMaidBridge.MaidBindStatus status = BilliardsMaidBridge.tryCheckMaidStatus(world, bound);
+			if (status == BilliardsMaidBridge.MaidBindStatus.UNLOADED) {
+				continue;
+			}
+			if (status == BilliardsMaidBridge.MaidBindStatus.VALID) {
+				this.boundMaidObservedSportsTask[i] = true;
+				if (this.boundMaidNames[i] == null || this.boundMaidNames[i].isEmpty()) {
+					String resolved = BilliardsMaidBridge.tryResolveMaidName(world, bound);
+					if (!resolved.isEmpty()) {
+						this.boundMaidNames[i] = resolved;
+						changed = true;
+					}
+				}
+				continue;
+			}
+			if ((status == BilliardsMaidBridge.MaidBindStatus.INVALID_OR_DEAD
+					|| (status == BilliardsMaidBridge.MaidBindStatus.WRONG_TASK && this.boundMaidObservedSportsTask[i]))
+					&& !isSeriesLocked()) {
+				BilliardsMaidStateLogic.applyUnbindSeat(MAX_SEATS, i, this.seatUuids, this.seatKinds, this.boundMaidUuids);
+				this.boundMaidNames[i] = "";
+				this.boundMaidObservedSportsTask[i] = false;
+				BOUND_TABLES.remove(bound, this);
+				BilliardsMaidBridge.tryReleaseMaidMovement(world, bound);
 				changed = true;
 			}
+		}
+		if (!isSeriesLocked()) {
+			changed |= cleanZombieDynamicSeats(world);
 		}
 		if (changed) {
 			markDirtyAndSync();
@@ -797,6 +984,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		}
 		this.shotClockSeconds = seconds;
 		this.shotDeadline = 0L;
+		this.maidClockSequence = -1;
 		markDirtyAndSync();
 	}
 
@@ -824,6 +1012,40 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		return false;
 	}
 
+	private boolean isActiveSeatMaid() {
+		int idx = this.matchEngine.currentSeatIndex();
+		return this.seatKinds[idx] == BilliardsMaidStateLogic.SeatKind.MAID
+				|| this.boundMaidUuids[idx] != null;
+	}
+
+	private void tickShotClock(long tick) {
+		int limit = BilliardsTablePlay.shotLimit(isPractice(), isSeriesLocked(), this.shotClockSeconds);
+		if (limit == 0 || this.matchEngine.phase() == MatchPhase.FINISHED || !isSeriesPlayable()
+				|| (this.shotDeadline == 0L && !isSeriesLocked() && !hasOccupiedSeat())) {
+			if (this.shotDeadline != 0L || this.maidClockSequence != -1) {
+				this.shotDeadline = 0L;
+				this.maidClockSequence = -1;
+				markDirtyAndSync();
+			}
+			return;
+		}
+		if (this.shotDeadline == 0L) {
+			boolean maidTurn = isActiveSeatMaid();
+			this.shotDeadline = tick + BilliardsTablePlay.turnDurationTicks(
+					limit, maidTurn, BilliardsMaidStateLogic.MAX_TURN_TICKS);
+			this.maidClockSequence = maidTurn ? this.shotSequence : -1;
+			markDirtyAndSync();
+		} else if (BilliardsTablePlay.isClockExpired(tick, this.shotDeadline) && this.matchEngine.expireTurn()) {
+			this.shotSequence++;
+			boolean maidTurn = isActiveSeatMaid();
+			this.shotDeadline = tick + BilliardsTablePlay.turnDurationTicks(
+					limit, maidTurn, BilliardsMaidStateLogic.MAX_TURN_TICKS);
+			this.maidClockSequence = maidTurn ? this.shotSequence : -1;
+			notifyNearby("message.ballsports.billiards.shot_timeout", false);
+			markDirtyAndSync();
+		}
+	}
+
 	public void reserveMaidTurnTime() {
 		if (this.shotDeadline == 0 || this.maidClockSequence == this.shotSequence) return;
 		this.maidClockSequence = this.shotSequence;
@@ -834,33 +1056,13 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		}
 	}
 
-	private void tickShotClock(long tick) {
-		int limit = BilliardsTablePlay.shotLimit(isPractice(), isSeriesLocked(), this.shotClockSeconds);
-		if (limit == 0 || this.matchEngine.phase() == MatchPhase.FINISHED || !isSeriesPlayable()
-				|| (this.shotDeadline == 0L && !isSeriesLocked() && !hasOccupiedSeat())) {
-			if (this.shotDeadline != 0L) {
-				this.shotDeadline = 0L;
-				markDirtyAndSync();
-			}
-			return;
-		}
-		if (this.shotDeadline == 0L) {
-			this.shotDeadline = tick + 20L * limit;
-			markDirtyAndSync();
-		} else if (tick >= this.shotDeadline && this.matchEngine.expireTurn()) {
-			this.shotSequence++;
-			this.shotDeadline = tick + 20L * limit;
-			notifyNearby("message.ballsports.billiards.shot_timeout", false);
-			markDirtyAndSync();
-		}
-	}
-
 	/** An unusable board must not keep a maid's seat forever, even with the shot clock disabled. */
 	public void expireBlockedMaidTurn(UUID maidUuid) {
 		if (this.world != null && !this.world.isClient && isMaidSeated(maidUuid)
 				&& canMaidAct(maidUuid) && this.matchEngine.expireTurn()) {
 			this.shotSequence++;
 			this.shotDeadline = 0L;
+			this.maidClockSequence = -1;
 			notifyNearby("message.ballsports.billiards.shot_timeout", false);
 			markDirtyAndSync();
 		}
@@ -1195,7 +1397,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		nbt.putBoolean("Practice", isPractice());
 		nbt.putInt("PracticeStreak", this.matchEngine.practiceStreak());
 		nbt.putInt("ShotClockSeconds", this.shotClockSeconds);
-		nbt.putLong("ShotDeadline", this.shotDeadline);
+		nbt.putLong("ShotDeadline", forClientSync ? this.shotDeadline : 0L);
 
 		for (int i = 0; i < MAX_SEATS; i++) {
 			nbt.putInt("Seat" + i + "Kind", this.seatKinds[i].ordinal());
@@ -1300,6 +1502,9 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		MatchPhase[] phases = MatchPhase.values();
 		SnookerTargetPhase[] sPhases = SnookerTargetPhase.values();
 
+		boolean hasP1Key = nbt.contains("P1Group", NbtElement.NUMBER_TYPE);
+		boolean hasP2Key = nbt.contains("P2Group", NbtElement.NUMBER_TYPE);
+		int loadedRackSeq = nbt.getInt("RackAnimSeq");
 		int sOrd = clampIdx(nbt.getInt("Shooter"), seats.length);
 		int g1Ord = clampIdx(nbt.getInt("P1Group"), groups.length);
 		int g2Ord = clampIdx(nbt.getInt("P2Group"), groups.length);
@@ -1307,6 +1512,9 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		int spOrd = clampIdx(nbt.getInt("SnookerPhase"), sPhases.length);
 		int winnerOrd = nbt.contains("Winner", NbtElement.INT_TYPE) ? nbt.getInt("Winner") : -1;
 		PlayerSeat winSeat = (winnerOrd >= 0 && winnerOrd < seats.length) ? seats[winnerOrd] : null;
+		BallGroup[] resolvedGroups = resolveLoadedGroups(
+				this.matchEngine, this.rackAnimSeq, this.gameMode, practice, phases[pOrd], loadedRackSeq,
+				hasP1Key, groups[g1Ord], hasP2Key, groups[g2Ord]);
 
 		this.matchEngine = new BilliardsMatchEngine(
 				this.gameMode,
@@ -1314,8 +1522,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				this.dims,
 				loaded,
 				seats[sOrd],
-				groups[g1Ord],
-				groups[g2Ord],
+				resolvedGroups[0],
+				resolvedGroups[1],
 				phases[pOrd],
 				winSeat,
 				nbt.getInt("TeamASub"),
@@ -1350,8 +1558,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			this.boundMaidNames[i] = nbt.contains("Bound" + i + "Name", NbtElement.STRING_TYPE)
 					? nbt.getString("Bound" + i + "Name")
 					: "";
-			if (this.boundMaidUuids[i] != null && (this.world == null || !this.world.isClient) && this.pos != null) {
-				BOUND_TABLE_INDEX.put(this.boundMaidUuids[i], this.pos);
+			if (this.boundMaidUuids[i] != null && this.world instanceof ServerWorld && !isRemoved()) {
+				BOUND_TABLES.put(this.boundMaidUuids[i], this);
 			}
 		}
 		// Backward-compatibility migration from legacy Seat1/Seat2 keys if Seat0 not present
@@ -1361,10 +1569,13 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			this.seatUuids[0] = nbt.containsUuid("Seat1Uuid") ? nbt.getUuid("Seat1Uuid") : null;
 			this.seatUuids[1] = nbt.containsUuid("Seat2Uuid") ? nbt.getUuid("Seat2Uuid") : null;
 		}
+		if (!isPractice() && !isSeriesLocked()) {
+			BilliardsMaidStateLogic.repairBoundSeats(MAX_SEATS, this.seatUuids, this.seatKinds, this.boundMaidUuids);
+		}
 
+		this.rackAnimSeq = loadedRackSeq;
 		if (this.world != null && this.world.isClient) {
 			this.rackAnimTicksRemaining = Math.max(0, nbt.getInt("RackAnimTicks"));
-			this.rackAnimSeq = nbt.getInt("RackAnimSeq");
 		} else {
 			this.rackAnimTicksRemaining = 0;
 		}
@@ -1393,6 +1604,30 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				}
 			}
 		}
+	}
+
+	public static BallGroup[] resolveLoadedGroups(BilliardsMatchEngine existing,
+												  int existingRackSeq,
+												  BilliardsGameMode loadedMode,
+												  boolean practice,
+												  MatchPhase loadedPhase,
+												  int loadedRackSeq,
+												  boolean hasP1Key,
+												  BallGroup loadedP1,
+												  boolean hasP2Key,
+												  BallGroup loadedP2) {
+		BallGroup[] norm = EightBallRuleEngine.normalizeGroupPair(loadedP1, loadedP2);
+		if (loadedMode == BilliardsGameMode.EIGHT_BALL && !practice && loadedPhase != MatchPhase.BREAK_READY
+				&& existing != null && existing.mode() == BilliardsGameMode.EIGHT_BALL && !existing.isPractice()
+				&& loadedRackSeq == existingRackSeq) {
+			BallGroup existingP1 = existing.eightBallGroupOf(PlayerSeat.PLAYER_ONE);
+			BallGroup existingP2 = existing.eightBallGroupOf(PlayerSeat.PLAYER_TWO);
+			if ((existingP1 != BallGroup.OPEN || existingP2 != BallGroup.OPEN)
+					&& (!hasP1Key || !hasP2Key || (norm[0] == BallGroup.OPEN && norm[1] == BallGroup.OPEN))) {
+				return EightBallRuleEngine.normalizeGroupPair(existingP1, existingP2);
+			}
+		}
+		return norm;
 	}
 
 	private static int clampIdx(int idx, int len) {

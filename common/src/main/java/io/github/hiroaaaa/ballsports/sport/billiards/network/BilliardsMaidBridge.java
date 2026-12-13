@@ -14,6 +14,13 @@ import java.util.UUID;
  */
 public interface BilliardsMaidBridge {
 
+	enum MaidBindStatus {
+		VALID,
+		UNLOADED,
+		WRONG_TASK,
+		INVALID_OR_DEAD
+	}
+
 	final class NearbyMaidInfo {
 		public final UUID uuid;
 		public final String name;
@@ -31,6 +38,12 @@ public interface BilliardsMaidBridge {
 	List<NearbyMaidInfo> findNearbyTamedMaids(ServerWorld world, BlockPos tablePos, double radius, PlayerEntity requester);
 
 	String resolveMaidName(ServerWorld world, UUID maidUuid);
+
+	MaidBindStatus checkMaidStatus(ServerWorld world, UUID maidUuid);
+
+	NearbyMaidInfo resolveBindableMaid(ServerWorld world, UUID maidUuid, PlayerEntity requester);
+
+	void releaseMaidMovement(ServerWorld world, UUID maidUuid);
 
 	final class Registry {
 		private static volatile BilliardsMaidBridge bridge;
@@ -65,5 +78,28 @@ public interface BilliardsMaidBridge {
 			return b.resolveMaidName(world, maidUuid);
 		}
 		return "";
+	}
+
+	static MaidBindStatus tryCheckMaidStatus(ServerWorld world, UUID maidUuid) {
+		BilliardsMaidBridge b = Registry.bridge;
+		if (b != null && b.isAvailable() && world != null && maidUuid != null) {
+			return b.checkMaidStatus(world, maidUuid);
+		}
+		return MaidBindStatus.UNLOADED;
+	}
+
+	static NearbyMaidInfo tryResolveBindableMaid(ServerWorld world, UUID maidUuid, PlayerEntity requester) {
+		BilliardsMaidBridge b = Registry.bridge;
+		if (b != null && b.isAvailable() && world != null && maidUuid != null) {
+			return b.resolveBindableMaid(world, maidUuid, requester);
+		}
+		return null;
+	}
+
+	static void tryReleaseMaidMovement(ServerWorld world, UUID maidUuid) {
+		BilliardsMaidBridge b = Registry.bridge;
+		if (b != null && b.isAvailable() && world != null && maidUuid != null) {
+			b.releaseMaidMovement(world, maidUuid);
+		}
 	}
 }

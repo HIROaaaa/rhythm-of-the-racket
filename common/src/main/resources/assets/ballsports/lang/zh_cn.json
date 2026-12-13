@@ -1033,5 +1033,8 @@
 	"guide.ballsports.ch_mahjong_wager.h3": "弃注均分、流局与贷款抵债",
 	"guide.ballsports.ch_mahjong_wager.b3": "多人弃注按(在场玩家+AI)均分、AI销毁、余数及流局滚入奖池。赢牌优先抵扣本局贷款与历史欠款；输局/弃注/超时挂账，背包获得欠款物品后自动回收。",
 	"guide.ballsports.ch_mahjong_wager.h4": "拆桌防刷与持久化安全",
-	"guide.ballsports.ch_mahjong_wager.b4": "拆桌仅掉落真实押注物品，未结贷款直接作废防刷；欠款随主世界存档永久跟随，满包及巨额奖金安全拆分或分批入包。"
+	"guide.ballsports.ch_mahjong_wager.b4": "拆桌仅掉落真实押注物品，未结贷款直接作废防刷；欠款随主世界存档永久跟随，满包及巨额奖金安全拆分或分批入包。",
+	"message.ballsports.billiards.bind_failed_series_locked": "计分板比赛进行期间无法更改女仆座位绑定",
+	"message.ballsports.billiards.bind_failed_maid_in_series": "该女仆当前正锁定在另一张球台的计分板比赛中",
+	"message.ballsports.billiards.bind_failed_maid_unavailable": "无法绑定女仆：女仆当前不可用或不属于你"
 }

@@ -91,6 +91,8 @@ public class BilliardsSettingsScreen extends Screen {
 	private final String[] boundNames = new String[4];
 	private final List<BilliardsMaidBridge.NearbyMaidInfo> nearbyMaids =
 			new ArrayList<BilliardsMaidBridge.NearbyMaidInfo>();
+	private boolean snapshotReceived;
+	private boolean snapshotRequested;
 
 	private int panelW;
 	private int panelH;
@@ -140,6 +142,7 @@ public class BilliardsSettingsScreen extends Screen {
 	}
 
 	private void copyFromSnapshot(TableSnapshot snapshot) {
+		this.snapshotReceived = true;
 		this.targetTablePos = snapshot.tablePos;
 		this.snookerTable = snapshot.snookerTable;
 		this.gameMode = snapshot.gameMode;
@@ -177,6 +180,11 @@ public class BilliardsSettingsScreen extends Screen {
 					this.boundNames[i] = nearby.getBoundMaidName(i);
 				}
 			}
+		}
+		if (!this.snapshotReceived && !this.snapshotRequested && this.targetTablePos != null
+				&& this.client != null && this.client.getNetworkHandler() != null) {
+			this.snapshotRequested = true;
+			BilliardsNetwork.sendRequestSettings(this.targetTablePos);
 		}
 
 		this.panelW = Math.min(376, Math.max(296, this.width - 16));

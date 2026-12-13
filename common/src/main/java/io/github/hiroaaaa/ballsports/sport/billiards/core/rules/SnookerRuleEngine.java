@@ -71,8 +71,9 @@ public final class SnookerRuleEngine {
 	 */
 	public static List<BallState> createInitialRack(TableDimensions dims) {
 		List<BallState> rack = new ArrayList<BallState>(BallId.TOTAL_COUNT);
-		double cueX = dims.headStringX() - dims.snookerDRadius() * 0.55;
-		rack.add(new BallState(BallId.CUE_BALL, cueX, 0.0));
+		double cueX = dims.headStringX() - dims.snookerDRadius() * 0.45;
+		double cueZ = dims.snookerDRadius() * 0.50;
+		rack.add(new BallState(BallId.CUE_BALL, cueX, cueZ));
 
 		double r = dims.ballRadius();
 		double spacing = 2.0 * r + 0.0005;

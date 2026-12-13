@@ -167,8 +167,9 @@ public final class EightBallRuleEngine {
 			this.balls.add(customBalls.get(i).copy());
 		}
 		this.currentShooter = shooter != null ? shooter : PlayerSeat.PLAYER_ONE;
-		this.playerOneGroup = p1Group != null ? p1Group : BallGroup.OPEN;
-		this.playerTwoGroup = p2Group != null ? p2Group : BallGroup.OPEN;
+		BallGroup[] normalizedGroups = normalizeGroupPair(p1Group, p2Group);
+		this.playerOneGroup = normalizedGroups[0];
+		this.playerTwoGroup = normalizedGroups[1];
 		this.phase = phase != null ? phase : MatchPhase.IN_PROGRESS;
 		this.winner = null;
 		this.breakBehindHeadStringOnly = (this.phase == MatchPhase.BREAK_READY);
@@ -507,7 +508,26 @@ public final class EightBallRuleEngine {
 		return FoulType.NONE;
 	}
 
+	public static BallGroup[] normalizeGroupPair(BallGroup p1, BallGroup p2) {
+		BallGroup g1 = p1 != null ? p1 : BallGroup.OPEN;
+		BallGroup g2 = p2 != null ? p2 : BallGroup.OPEN;
+		if (g1 != BallGroup.OPEN && g2 == BallGroup.OPEN) {
+			return new BallGroup[]{g1, g1.opposite()};
+		}
+		if (g2 != BallGroup.OPEN && g1 == BallGroup.OPEN) {
+			return new BallGroup[]{g2.opposite(), g2};
+		}
+		if (g1 != BallGroup.OPEN && g1 == g2) {
+			return new BallGroup[]{g1, g1.opposite()};
+		}
+		return new BallGroup[]{g1, g2};
+	}
+
 	private void assignGroup(PlayerSeat shooter, BallGroup group) {
+		if (this.playerOneGroup != BallGroup.OPEN || this.playerTwoGroup != BallGroup.OPEN
+				|| group == null || group == BallGroup.OPEN) {
+			return;
+		}
 		if (shooter == PlayerSeat.PLAYER_ONE) {
 			this.playerOneGroup = group;
 			this.playerTwoGroup = group.opposite();

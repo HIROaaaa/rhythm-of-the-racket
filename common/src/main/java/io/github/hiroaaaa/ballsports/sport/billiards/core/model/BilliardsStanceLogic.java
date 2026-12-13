@@ -24,6 +24,8 @@ public final class BilliardsStanceLogic {
 	public static final double MAX_TIP_OFFSET = 0.85;
 	public static final double BASE_REACH_METERS = 2.05;
 	public static final double REST_REACH_BONUS_METERS = 0.65;
+	public static final double SNOOKER_BASE_REACH_METERS = 2.90;
+	public static final double SNOOKER_REST_REACH_METERS = 5.45;
 	public static final double STANCE_EXIT_MAX_DIST_BLOCKS = 5.5;
 
 	public static final class AimGuidePreview {
@@ -284,6 +286,13 @@ public final class BilliardsStanceLogic {
 
 	public static double maxCueReachMeters(boolean usingRestCue) {
 		return BASE_REACH_METERS + (usingRestCue ? REST_REACH_BONUS_METERS : 0.0);
+	}
+
+	public static double maxCueReachMeters(TableDimensions dims, boolean usingRestCue) {
+		if (dims != null && dims.isSnooker()) {
+			return usingRestCue ? SNOOKER_REST_REACH_METERS : SNOOKER_BASE_REACH_METERS;
+		}
+		return maxCueReachMeters(usingRestCue);
 	}
 
 	public static AimState buildAimState(double yaw,
