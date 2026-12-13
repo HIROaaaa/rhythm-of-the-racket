@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.card.client;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.card.CardLayout;
 import io.github.hiroaaaa.ballsports.card.CardRules;
+import io.github.hiroaaaa.ballsports.card.CardRound;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
@@ -54,6 +55,8 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             m.box(.52,.961,-.22,.29,.17*shoe,.36,LEATHER);
             m.box(.52,.961+.17*shoe,-.22,.21,.02*shoe,.28,BRASS);
         }
+        CardRound.View view=table.display();
+        CardRules.Game game=table.rules.game();
         for (int i=0; i<Math.max(before,after); i++) {
             double scale = seatScale(i,before,after,t);
             if (scale <= .001) continue;
@@ -65,13 +68,40 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                     + (i < after && to == OVAL ? smooth((t-.75)*4) : 0);
             double ring = i == 0 ? 0 : (i < before && from == DEALER ? smooth(1-t*4) : 0)
                     + (i < after && to == DEALER ? smooth((t-.75)*4) : 0);
-            if (tray > .01) {
+            if (tray > .01 && view==null) {
                 m.box(0,.961,-radius+.31,.37,.045*tray,.15,LEATHER);
                 for (int j=-1;j<=1;j++) m.box(j*.11,.961+.045*tray,-radius+.31,.086,.047*tray,.10,
                         j<0 ? 0xcb4540 : j==0 ? BRASS : 0x489bb1);
             }
             if (ring > .01) for (int j=0;j<24;j++) {
                 m.arc(j*Math.PI/12,(j+1)*Math.PI/12,.145*ring,.127*ring,-radius+.39,trim);
+            }
+            if (view!=null && i<view.hands.length && t==1) {
+                double z=-radius+(to==DEALER && i==0?.18:.32);
+                if (i==view.turn) {
+                    double pulse=.5+.5*Math.sin((table.getWorld().getTime()+delta)*.2);
+                    m.box(0,.964,z,.51,.002,.275,blend(BRASS,0xfff4b8,pulse));
+                    m.box(0,.967,z,.49,.001,.255,felt);
+                }
+                int chips=view.paid[i];
+                if (chips==0 && (game==CardRules.Game.UNO || game==CardRules.Game.DOU_DIZHU))
+                    chips=Math.max(1,view.price);
+                for (int j=0;j<Math.min(14,chips);j++) {
+                    m.chip(.305,.966+j*.016,z,j%3==2?BRASS:i%2==0?0xb73b40:0x4f9ac9);
+                }
+                int[] hand=view.hands[i];
+                int count=Math.min(18,hand.length);
+                double gap=Math.min(.119,.31/Math.max(1,count-1));
+                for (int j=0;j<count;j++) {
+                    double dx=gap*(j-(count-1)*.5);
+                    matrices.push();
+                    matrices.translate(dx,.974+j*.002, z+dx*dx);
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)(Math.PI-dx*1.5)));
+                    m.texture(CardFaces.path(game,hand[j]));
+                    m.top(0,0,0,.123,.1845,0xffffff);
+                    matrices.pop();
+                }
+                m.texture("grain");
             }
             matrices.translate(0,0,-from.seatRadius(to,angle,t));
             matrices.scale((float)scale,(float)scale,(float)scale);
@@ -83,9 +113,40 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             m.box(0,.69,-.246,.46,.29,.028,felt);
             matrices.pop();
         }
-        m.box(0,.961,0,.18,.075,.27,0xffefd6);
-        m.texture(table.rules.game()==CardRules.Game.UNO ? "uno/back" : "poker/back_blue");
-        m.top(0,1.037,0,.18,.27,0xffffff);
+        int remaining=view==null?54:view.remaining;
+        double deckX=view==null?0:to==DEALER?.52:game==CardRules.Game.TEXAS_HOLDEM?0:-.23;
+        double deckZ=view==null?0:to==DEALER?-.22:game==CardRules.Game.TEXAS_HOLDEM?-.31:0;
+        if (remaining>0) {
+            double h=.005+Math.min(.18,remaining*.0013),y=view!=null && to==DEALER?1.153:.964;
+            m.box(deckX,y,deckZ,.16,h,.24,0xffefd6);
+            m.texture(CardFaces.path(game,-1));
+            m.top(deckX,y+h+.001,deckZ,.16,.24,0xffffff);
+        }
+        if (view!=null) {
+            boolean texas=game==CardRules.Game.TEXAS_HOLDEM;
+            int[] row=view.board;
+            if (texas) {
+                m.texture("grain");
+                for (int j=-2;j<=2;j++) {
+                    m.top(j*.17,.963,0,.162,.237,BRASS);
+                    m.top(j*.17,.965,0,.155,.23,felt);
+                }
+            }
+            double step=Math.min(.17,.68/Math.max(1,row.length-1));
+            for (int j=0;j<row.length;j++) {
+                matrices.push();
+                matrices.translate(texas?(j-2)*.17:game==CardRules.Game.UNO?.12:(j-(row.length-1)*.5)*step,
+                        .97+j*.002,0);
+                if (!texas) matrices.multiply(RotationAxis.POSITIVE_Y.rotation((row[j]%7-3)*.026f));
+                m.texture(CardFaces.path(game,row[j]));
+                m.top(0,0,0,.15,.225,0xffffff);
+                matrices.pop();
+            }
+            for (int j=0;j<view.bottom.length;j++) {
+                m.texture(CardFaces.path(game,view.bottom[j]));
+                m.top((j-(view.bottom.length-1)*.5)*.06,.968+j*.002,-.29,.11,.165,0xffffff);
+            }
+        }
         matrices.pop();
     }
 
@@ -133,6 +194,19 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
 
         void surface(double x,double y,double z,int c) {
             point(x,y,z,c,(float)(.5+x/3),(float)(.5+z/3),0,y==.77?-1:1,0);
+        }
+
+        void chip(double x,double y,double z,int tint) {
+            for (int k=0;k<12;k++) {
+                double a=k*Math.PI/6,b=(k+1)*Math.PI/6;
+                double l=x+.045*Math.sin(a),r=x+.045*Math.sin(b);
+                double f=z+.045*Math.cos(a),g=z+.045*Math.cos(b);
+                wall(l,f,r,g,y,y+.015,k%3==0?0xffefce:tint);
+                surface(l,y+.015,f,tint);
+                surface(r,y+.015,g,tint);
+                surface(x,y+.015,z,tint);
+                surface(x,y+.015,z,tint);
+            }
         }
 
         void arc(double a,double b,double r,double s,double z,int c) {

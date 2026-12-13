@@ -15,7 +15,7 @@ import net.minecraft.text.Text;
 public final class CardScreen extends Screen {
     private final CardTableBlockEntity table;
     private int x, y, revision;
-    private boolean moving;
+    private boolean moving, more;
 
     public CardScreen(CardTableBlockEntity table) {
         super(label("title"));
@@ -47,17 +47,24 @@ public final class CardScreen extends Screen {
         button(187,26,22,Text.literal("−"),1,edit && !moving);
         button(279,26,22,Text.literal("+"),2,edit && !moving);
         int i=0;
+        boolean pages=rules.game().options().length>3;
+        if (!pages) more=false;
+        if (pages) addDrawableChild(ButtonWidget.builder(Text.literal(more?"‹":"›"), b -> {
+            more=!more;
+            clearAndInit();
+        }).dimensions(x+157,y+51,22,58).build());
         for (CardRules.Rule option : rules.game().options()) {
             int value = rules.value(option);
             Text display = option.toggle() ? label(value==1 ? "on" : "off") : Text.literal(Integer.toString(value));
-            button(9,51+i*20,170,label(option.name().toLowerCase(Locale.ROOT),display),3+i,edit);
+            if (more==(i>=3)) button(9,51+i%3*20,pages?145:170,label(option.name().toLowerCase(Locale.ROOT),display),
+                    i<3?3+i:17+i,edit);
             i++;
         }
         button(9,117,112,label("bets",label(rules.wagering() ? "on" : "off")),6,edit);
         button(125,117,54,Text.literal("×"+rules.multiplier()),7,edit);
         for (i=0;i<9;i++) button(9+i*19,154,18,Text.empty(),10+i,edit && !client.player.getInventory().getStack(i).isEmpty());
         boolean mine=false;
-        for (i=0;i<rules.seats();i++) mine |= client.player.getUuid().equals(table.occupant(i));
+        for (i=0;i<rules.seats();i++) mine |= table.ready(i) && client.player.getUuid().equals(table.occupant(i));
         button(9,180,170,label(mine ? "cancel" : "deposit"),8,rules.wagering() && !table.playing() && !moving);
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), b -> close())
                 .dimensions(x+187,y+180,114,18).build());

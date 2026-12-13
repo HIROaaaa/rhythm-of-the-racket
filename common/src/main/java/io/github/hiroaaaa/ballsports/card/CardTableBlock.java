@@ -107,7 +107,19 @@ public class CardTableBlock extends BlockWithEntity {
     }
 
     static ActionResult interact(World world, BlockPos pos, PlayerEntity player) {
-        if (!player.isSneaking()) return ActionResult.PASS;
+        if (!player.isSneaking()) {
+            BlockEntity be=world.getBlockEntity(pos);
+            if (be instanceof CardTableBlockEntity) {
+                CardTableBlockEntity table=(CardTableBlockEntity)be;
+                if (world.isClient) {
+                    if (CardTableBlockEntity.openGame!=null) CardTableBlockEntity.openGame.accept(table);
+                } else if (player instanceof net.minecraft.server.network.ServerPlayerEntity) {
+                    table.join((net.minecraft.server.network.ServerPlayerEntity)player);
+                }
+            }
+            return ActionResult.SUCCESS;
+        }
+        if (!player.getMainHandStack().isEmpty()) return ActionResult.PASS;
         if (world.isClient && CardTableBlockEntity.openSettings != null) {
             BlockEntity be = world.getBlockEntity(pos);
             if (be instanceof CardTableBlockEntity) CardTableBlockEntity.openSettings.accept((CardTableBlockEntity) be);

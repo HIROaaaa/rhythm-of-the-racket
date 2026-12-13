@@ -31,6 +31,14 @@ public final class CardVault {
         return true;
     }
 
+    int amount(UUID id) { return deposits.getOrDefault(id,0); }
+
+    boolean increase(UUID id,int total) {
+        if (!contains(id) || total<amount(id) || total>16384) return false;
+        deposits.put(id,total);
+        return true;
+    }
+
     boolean start(int required) {
         if (playing || size() != required) return false;
         playing = true;
@@ -75,7 +83,9 @@ public final class CardVault {
         NbtList list = tag.getList("vault", NbtElement.COMPOUND_TYPE);
         for (int i = 0; i < list.size(); i++) {
             NbtCompound entry = list.getCompound(i);
-            if (entry.containsUuid("owner")) deposit(entry.getUuid("owner"), entry.getInt("amount"), 8);
+            int amount=entry.getInt("amount");
+            if (entry.containsUuid("owner") && amount>0 && amount<=16384 && size()<8)
+                deposits.put(entry.getUuid("owner"),amount);
         }
     }
 }
