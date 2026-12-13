@@ -1,4 +1,7 @@
 {
+  "baseball.throw": {"subtitle": "subtitles.ballsports.baseball.throw", "sounds": ["ballsports:baseball/throw"]},
+  "baseball.catch": {"subtitle": "subtitles.ballsports.baseball.catch", "sounds": ["ballsports:baseball/catch"]},
+  "baseball.crack": {"subtitle": "subtitles.ballsports.baseball.crack", "sounds": ["ballsports:baseball/crack"]},
   "mahjong.voice.round_start": {
     "category": "voice",
     "subtitle": "subtitles.ballsports.mahjong.voice.round_start",

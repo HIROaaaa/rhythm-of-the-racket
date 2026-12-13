@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.core.registry;
 
 
+import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
@@ -87,6 +88,9 @@ public final class ModItemGroups {
 							entries.add(ModItems.BILLIARDS_CUE);
 							entries.add(ModItems.BILLIARDS_REST_CUE);
 							entries.add(ModItems.BILLIARDS_HALL_BUILDER);
+							entries.add(Baseball.BAT);
+							entries.add(Baseball.BALL);
+							entries.add(Baseball.GLOVE);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),

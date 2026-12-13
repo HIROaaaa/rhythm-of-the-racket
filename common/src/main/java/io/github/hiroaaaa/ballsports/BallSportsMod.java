@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports;
 
+import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -54,6 +55,7 @@ public final class BallSportsMod {
 		}
 		initialized = true;
 
+		Baseball.register();
 		ModItems.register();
 		ModBlocks.register();
 		ModItemGroups.register();
