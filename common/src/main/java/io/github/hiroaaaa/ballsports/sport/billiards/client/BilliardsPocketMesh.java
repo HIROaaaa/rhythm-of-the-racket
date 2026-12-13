@@ -10,31 +10,42 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import static io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableGeometry.pocketWall;
+import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.BLOCKS_PER_METER;
+import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.CUSHION_HEIGHT_BLOCKS;
+import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.FELT_HEIGHT_BLOCKS;
+import static io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry.RAIL_TOP_BLOCKS;
 
-/** The vertical well follows the rail ends and the inner edges of the frame. */
+/** Radial strips keep each rail seam while the liner follows a circular cylinder. */
 final class BilliardsPocketMesh {
 	private static final List<List<Segment>> POOL = build(TableDimensions.STANDARD_CHINESE_EIGHT_BALL);
 	private static final List<List<Segment>> SNOOKER = build(TableDimensions.snooker());
 
 	static final class Segment {
 		final float x, z, outerX, outerZ, outerY;
+		final float inwardX, inwardZ, fasciaX, fasciaZ;
 		final Surface surface;
 		final boolean exterior;
 
-		Segment(PocketEdge a, PocketZone pocket) {
-			outerX = a.x;
-			outerZ = a.z;
-			outerY = a.top;
-			x = pocket.isCorner() ? clip(a.x, pocketWall(pocket, pocket.x())) : a.x;
-			z = clip(a.z, pocketWall(pocket, pocket.z()));
+		Segment(PocketEdge a, PocketEdge b, float t, float cx, float cz, float radius) {
+			outerX = a.x + (b.x - a.x) * t;
+			outerZ = a.z + (b.z - a.z) * t;
+			outerY = a.top + (b.top - a.top) * t;
+			float distance = (float) Math.hypot(cx - outerX, cz - outerZ);
+			inwardX = (cx - outerX) / distance;
+			inwardZ = (cz - outerZ) / distance;
+			x = cx - inwardX * radius;
+			z = cz - inwardZ * radius;
 			surface = a.surface;
 			exterior = a.exterior;
+			fasciaX = exterior && a.x == b.x ? Math.signum(a.x) : 0;
+			fasciaZ = exterior && a.z == b.z ? Math.signum(a.z) : 0;
 		}
-	}
 
-	private static float clip(float coordinate, float wall) {
-		return wall > 0 ? Math.min(coordinate, wall) : Math.max(coordinate, wall);
+		float top(Surface face) {
+			if (face != Surface.CUSHION) return outerY;
+			float t = (outerY - FELT_HEIGHT_BLOCKS) / (RAIL_TOP_BLOCKS - FELT_HEIGHT_BLOCKS);
+			return outerY + (1 - t) * CUSHION_HEIGHT_BLOCKS;
+		}
 	}
 
 	static List<Segment> segments(TableDimensions dims, PocketZone pocket) {
@@ -46,8 +57,16 @@ final class BilliardsPocketMesh {
 		for (PocketZone pocket : dims.pockets()) {
 			List<PocketEdge> outline = BilliardsTableGeometry.pocketOutline(dims, pocket);
 			List<Segment> segments = new ArrayList<>();
-			for (PocketEdge edge : outline) {
-				segments.add(new Segment(edge, pocket));
+			float cx = (float) (pocket.x() * BLOCKS_PER_METER);
+			float cz = (float) (pocket.z() * BLOCKS_PER_METER);
+			float radius = (float) (pocket.openingRadius() * BLOCKS_PER_METER);
+			for (int i = 0; i < outline.size(); i++) {
+				PocketEdge a = outline.get(i);
+				PocketEdge b = outline.get((i + 1) % outline.size());
+				int count = (int) Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (radius * 0.15));
+				for (int j = 0; j < count; j++) {
+					segments.add(new Segment(a, b, (float) j / count, cx, cz, radius));
+				}
 			}
 			result.add(Collections.unmodifiableList(segments));
 		}

@@ -810,54 +810,62 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		Matrix4f mat = entry.getPositionMatrix();
 		List<Segment> ring = BilliardsPocketMesh.segments(dims, p);
 		float bottom = BilliardsTableGeometry.DECK_BOTTOM;
-		float outerX = (float) (dims.halfLength() * RENDER_SCALE)
-				+ BilliardsCueGeometry.CUSHION_DEPTH_BLOCKS + BilliardsCueGeometry.RAIL_DEPTH_BLOCKS;
-		float outerZ = (float) (dims.halfWidth() * RENDER_SCALE)
-				+ BilliardsCueGeometry.CUSHION_DEPTH_BLOCKS + BilliardsCueGeometry.RAIL_DEPTH_BLOCKS;
+		float winding = Math.copySign(1.0F, cz) * Math.copySign(1.0F, cx);
 		for (int i = 0; i < ring.size(); i++) {
 			Segment a = ring.get(i);
 			Segment b = ring.get((i + 1) % ring.size());
-			if (a.exterior) {
-				int color = TABLE_COLORS[a.surface.ordinal()];
-				emitTopTriangle(vc, entry, mat, light, color,
-						a.x, a.outerY, a.z, b.x, b.outerY, b.z, a.outerX, a.outerY, a.outerZ);
-				emitTopTriangle(vc, entry, mat, light, color,
-						b.x, b.outerY, b.z, b.outerX, b.outerY, b.outerZ, a.outerX, a.outerY, a.outerZ);
+			int color = TABLE_COLORS[a.surface.ordinal()];
+			float ay = a.top(a.surface);
+			float by = b.top(a.surface);
+			emitTopTriangle(vc, entry, mat, light, color,
+					a.x, ay, a.z, b.x, by, b.z, a.outerX, ay, a.outerZ);
+			emitTopTriangle(vc, entry, mat, light, color,
+					b.x, by, b.z, b.outerX, by, b.outerZ, a.outerX, ay, a.outerZ);
+			// The cheek is a vertical cut from the cushion nose to the rim.
+			if (a.surface == BilliardsTableGeometry.Surface.CUSHION && a.outerY == FELT_Y) {
+				drawFasciaBand(vc, entry, mat, light, a.outerX, a.outerZ, a.x, a.z,
+						FELT_Y, ay, winding * a.inwardZ, -winding * a.inwardX, color);
 			}
-			float nx = a.x == b.x ? Math.signum(cx - a.x) : 0.0F;
-			float nz = a.z == b.z ? Math.signum(cz - a.z) : 0.0F;
+			if (a.surface == BilliardsTableGeometry.Surface.CUSHION && b.outerY == FELT_Y) {
+				drawFasciaBand(vc, entry, mat, light, b.outerX, b.outerZ, b.x, b.z,
+						FELT_Y, by, -winding * b.inwardZ, winding * b.inwardX, color);
+			}
+			float nx = a.inwardX + b.inwardX;
+			float nz = a.inwardZ + b.inwardZ;
+			float length = (float) Math.hypot(nx, nz);
 			emitSurfaceQuad(vc, entry, mat, light,
 					a.x, bottom, a.z, b.x, bottom, b.z,
-					b.x, b.outerY, b.z, a.x, a.outerY, a.z,
-					nx, 0, nz, 50, 36, 31);
+					b.x, by, b.z, a.x, ay, a.z,
+					nx / length, 0, nz / length, 24, 22, 22);
 			emitSurfaceQuad(vc, entry, mat, light,
 					cx, bottom, cz, a.x, bottom, a.z, b.x, bottom, b.z, cx, bottom, cz,
 					0, 1, 0, 10, 11, 14);
 			if (a.exterior) {
-				drawPocketFascia(vc, entry, mat, light, a, b, outerX, outerZ);
+				drawPocketFascia(vc, entry, mat, light, a, b);
 			}
 		}
 	}
 
 	private static void drawPocketFascia(VertexConsumer vc, MatrixStack.Entry entry, Matrix4f mat, int light,
-										 Segment a, Segment b, float outerX, float outerZ) {
-		float nx = a.outerX == b.outerX ? Math.signum(a.outerX) : 0.0F;
-		float nz = a.outerZ == b.outerZ ? Math.signum(a.outerZ) : 0.0F;
+										 Segment a, Segment b) {
+		float nx = a.fasciaX;
+		float nz = a.fasciaZ;
 		int base = TABLE_COLORS[BilliardsTableGeometry.Surface.RAIL.ordinal()];
 		drawFasciaBand(vc, entry, mat, light, a.outerX, a.outerZ, b.outerX, b.outerZ,
 				BilliardsTableGeometry.DECK_BOTTOM, RAIL_TOP_Y, nx, nz, base);
 		for (BilliardsTableGeometry.RailBand band : BilliardsTableGeometry.railBands()) {
 			float offset = 0.5F * band.depth;
-			drawFasciaBand(vc, entry, mat, light,
-					trimEdge(a.outerX, outerX, nx, offset), trimEdge(a.outerZ, outerZ, nz, offset),
-					trimEdge(b.outerX, outerX, nx, offset), trimEdge(b.outerZ, outerZ, nz, offset),
-					band.y, band.y + band.height, nx, nz, TABLE_COLORS[band.surface.ordinal()]);
+			int color = TABLE_COLORS[band.surface.ordinal()];
+			float bx = b.outerX + nx * offset;
+			float bz = b.outerZ + nz * offset;
+			drawFasciaBand(vc, entry, mat, light, a.outerX + nx * offset, a.outerZ + nz * offset,
+					bx, bz, band.y, band.y + band.height, nx, nz, color);
+			// Bridge perpendicular strips with a short chamfer, without extending both axes.
+			if (b.exterior && nx != b.fasciaX) {
+				drawFasciaBand(vc, entry, mat, light, bx, bz, b.outerX + b.fasciaX * offset, b.outerZ + b.fasciaZ * offset,
+						band.y, band.y + band.height, (nx + b.fasciaX) * 0.7071F, (nz + b.fasciaZ) * 0.7071F, color);
+			}
 		}
-	}
-
-	private static float trimEdge(float edge, float limit, float normal, float depth) {
-		// Offset both axes at a corner so the adjacent trim faces meet at the same miter.
-		return edge + depth * (Math.abs(Math.abs(edge) - limit) < 1.0e-6F ? Math.signum(edge) : normal);
 	}
 
 	private static void drawFasciaBand(VertexConsumer vc, MatrixStack.Entry entry, Matrix4f mat, int light,
@@ -912,9 +920,9 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			float dx = alongX ? end : inside;
 			float dz = alongX ? inside : end;
 			emitTopTriangle(vc, entry, mat, light, rgb, ax, top, az, bx, top, bz, cx, RAIL_TOP_Y, cz);
-			emitTopTriangle(vc, entry, mat, light, rgb, ax, top, az, cx, RAIL_TOP_Y, cz, dx, box.y, dz);
+			emitTopTriangle(vc, entry, mat, light, rgb, ax, top, az, cx, RAIL_TOP_Y, cz, dx, top, dz);
 			int shade = alongX ? 235 : 220;
-			emitSurfaceQuad(vc, entry, mat, light, ax, box.y, az, dx, box.y, dz, dx, box.y, dz, ax, top, az,
+			emitSurfaceQuad(vc, entry, mat, light, ax, box.y, az, dx, box.y, dz, dx, top, dz, ax, top, az,
 					alongX ? 0.0F : -Math.signum(inside), 0.0F, alongX ? -Math.signum(inside) : 0.0F,
 					((rgb >> 16) & 255) * shade / 255, ((rgb >> 8) & 255) * shade / 255, (rgb & 255) * shade / 255);
 		}
