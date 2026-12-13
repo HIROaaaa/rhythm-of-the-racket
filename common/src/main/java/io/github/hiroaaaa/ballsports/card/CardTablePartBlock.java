@@ -1,0 +1,85 @@
+package io.github.hiroaaaa.ballsports.card;
+
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockRenderType;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.ShapeContext;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.state.StateManager;
+import net.minecraft.state.property.IntProperty;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.BlockView;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldView;
+
+public class CardTablePartBlock extends Block {
+
+    public static final IntProperty DX = IntProperty.of("dx", 0, 2);
+    public static final IntProperty DZ = IntProperty.of("dz", 0, 2);
+
+    public CardTablePartBlock(Settings settings) {
+        super(settings);
+        this.setDefaultState(this.stateManager.getDefaultState().with(DX, 0).with(DZ, 0));
+    }
+
+    @Override
+    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+        builder.add(DX, DZ);
+    }
+
+    @Override
+    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+        return CardShapes.at(world, centerPosOf(pos, state), pos);
+    }
+
+    @Override
+    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+        return CardShapes.at(world, centerPosOf(pos, state), pos);
+    }
+
+    @Override
+    public BlockRenderType getRenderType(BlockState state) {
+        return BlockRenderType.INVISIBLE;
+    }
+
+    public static BlockPos centerPosOf(BlockPos partPos, BlockState state) {
+        int offsetX = state.get(DX) - 1;
+        int offsetZ = state.get(DZ) - 1;
+        return partPos.add(-offsetX, 0, -offsetZ);
+    }
+
+    @Override
+    public ItemStack getPickStack(WorldView world, BlockPos pos, BlockState state) {
+        return io.github.hiroaaaa.ballsports.core.registry.ModBlocks.CARD_TABLE_ITEM != null
+            ? new ItemStack(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.CARD_TABLE_ITEM)
+            : ItemStack.EMPTY;
+    }
+
+    @Override
+    protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
+        return CardTableBlock.interact(world, centerPosOf(pos, state), player);
+    }
+
+    @Override
+    public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
+        if (!world.isClient && !CardTableBlock.isClearing()) {
+            BlockPos center = centerPosOf(pos, state);
+            boolean drop = player != null && !player.isCreative();
+            CardTableBlock.clearEntireTableFromPart(world, center, pos, drop);
+        }
+        return super.onBreak(world, pos, state, player);
+    }
+
+    @Override
+    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
+        if (!state.isOf(newState.getBlock()) && !world.isClient && !CardTableBlock.isClearing()) {
+            BlockPos center = centerPosOf(pos, state);
+            CardTableBlock.clearEntireTableFromPart(world, center, pos, true);
+        }
+        super.onStateReplaced(state, world, pos, newState, moved);
+    }
+}

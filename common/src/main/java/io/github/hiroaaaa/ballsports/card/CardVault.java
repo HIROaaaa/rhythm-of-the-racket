@@ -1,0 +1,81 @@
+package io.github.hiroaaaa.ballsports.card;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtList;
+import net.minecraft.nbt.NbtElement;
+
+/** Single denomination. The table retains the exact component-bearing benchmark. */
+public final class CardVault {
+    private final Map<UUID, Integer> deposits = new LinkedHashMap<>();
+    private boolean playing;
+
+    public boolean locked() { return playing || !deposits.isEmpty(); }
+    public boolean playing() { return playing; }
+    public int size() { return deposits.size(); }
+    public boolean contains(UUID id) { return deposits.containsKey(id); }
+    public UUID owner(int seat) {
+        return seat >= 0 && seat < size() ? deposits.keySet().toArray(new UUID[0])[seat] : null;
+    }
+
+    Map<UUID, Integer> snapshot() {
+        return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(deposits));
+    }
+
+    boolean deposit(UUID id, int count, int seats) {
+        if (playing || id == null || count < 1 || count > 64 || size() >= Math.min(8, seats)
+                || contains(id) || (!deposits.isEmpty() && !deposits.containsValue(count))) return false;
+        deposits.put(id, count);
+        return true;
+    }
+
+    boolean start(int required) {
+        if (playing || size() != required) return false;
+        playing = true;
+        return true;
+    }
+
+    /** Validate the entire payout before consuming any claim. */
+    Map<UUID, Integer> settle(Map<UUID, Integer> awards) {
+        if (!playing) throw new IllegalStateException("No round");
+        Map<UUID, Integer> result = new LinkedHashMap<>(awards);
+        long balance = 0;
+        for (int n : deposits.values()) balance += n;
+        for (Map.Entry<UUID, Integer> e : result.entrySet()) {
+            if (!contains(e.getKey()) || e.getValue() < 0) throw new IllegalArgumentException("Invalid award");
+            balance -= e.getValue();
+        }
+        if (balance != 0) throw new IllegalArgumentException("Unbalanced pot");
+        refund();
+        return result;
+    }
+
+    Map<UUID, Integer> refund() {
+        Map<UUID, Integer> claims = new LinkedHashMap<>(deposits);
+        deposits.clear();
+        playing = false;
+        return claims;
+    }
+
+    void write(NbtCompound tag) {
+        NbtList list = new NbtList();
+        deposits.forEach((id, count) -> {
+            NbtCompound entry = new NbtCompound();
+            entry.putUuid("owner", id);
+            entry.putInt("amount", count);
+            list.add(entry);
+        });
+        tag.put("vault", list);
+    }
+
+    void read(NbtCompound tag) {
+        refund();
+        NbtList list = tag.getList("vault", NbtElement.COMPOUND_TYPE);
+        for (int i = 0; i < list.size(); i++) {
+            NbtCompound entry = list.getCompound(i);
+            if (entry.containsUuid("owner")) deposit(entry.getUuid("owner"), entry.getInt("amount"), 8);
+        }
+    }
+}

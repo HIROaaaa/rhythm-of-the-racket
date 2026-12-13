@@ -218,6 +218,7 @@ public final class ModNetworking {
 			server.execute(() -> handleBadmintonServe(player, backhandStyle, useChargePower, chargePower, fallbackTier));
 		});
 
+		io.github.hiroaaaa.ballsports.card.CardTableBlockEntity.register();
 		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.registerCommon();
 		io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork.registerCommon();
 	}

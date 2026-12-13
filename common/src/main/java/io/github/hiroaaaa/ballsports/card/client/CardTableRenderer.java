@@ -1,0 +1,170 @@
+package io.github.hiroaaaa.ballsports.card.client;
+
+import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.card.CardLayout;
+import io.github.hiroaaaa.ballsports.card.CardRules;
+import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
+import net.minecraft.client.render.OverlayTexture;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.block.entity.BlockEntityRenderer;
+import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.RotationAxis;
+import static io.github.hiroaaaa.ballsports.card.CardLayout.*;
+
+public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEntity> {
+    private static final int WALNUT = 0x593126, BRASS = 0xe9b964, LEATHER = 0x321d20;
+    public CardTableRenderer(BlockEntityRendererFactory.Context context) {}
+    @Override public boolean rendersOutsideBoundingBox(CardTableBlockEntity table) { return true; }
+
+    @Override public void render(CardTableBlockEntity table, float delta, MatrixStack matrices,
+                                 VertexConsumerProvider buffers, int light, int overlay) {
+        matrices.push();
+        matrices.translate(.5, 0, .5);
+        Direction front = table.getCachedState().get(Properties.HORIZONTAL_FACING);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -Math.atan2(front.getOffsetX(), -front.getOffsetZ())));
+        Mesh m = new Mesh(matrices, buffers, light);
+        m.texture("grain");
+        CardLayout from = table.fromPreset(), to = table.rules.layout();
+        int before = table.fromSeatCount(), after = table.rules.seats();
+        double t = table.progress(delta);
+        int felt = blend(from.felt, to.felt, t);
+        int trim = blend(from == OVAL ? 0xc4e7ef : BRASS, to == OVAL ? 0xc4e7ef : BRASS, t);
+        m.box(0,0,0,.84,.13,.84,LEATHER);
+        m.box(0,.13,0,.76,.04,.76,trim);
+        m.box(0,.17,0,.66,.5,.66,WALNUT);
+        m.box(0,.67,0,.84,.1,.84,LEATHER);
+        for (int i=0; i<64; i++) {
+            double a=i*Math.PI/32, b=(i+1)*Math.PI/32;
+            double r=mix(from.radius(a),to.radius(a),t), s=mix(from.radius(b),to.radius(b),t);
+            m.band(a,b,r,s,0,0,.77,.96,WALNUT);
+            m.band(a,b,r,s,0,.09,.96,.98,LEATHER);
+            m.band(a,b,r,s,.09,.113,.96,.96,trim);
+            m.band(a,b,r,s,.113,.19,.96,.96,felt);
+            m.band(a,b,r,s,.19,.201,.96,.96,trim);
+            m.band(a,b,r,s,.201,1,.96,.96,felt);
+            m.band(a,b,r,s,0,1,.77,.77,LEATHER);
+        }
+        double shoe = mix(from == DEALER ? 1 : 0, to == DEALER ? 1 : 0, t);
+        if (shoe > .01) {
+            m.box(.52,.961,-.22,.29,.17*shoe,.36,LEATHER);
+            m.box(.52,.961+.17*shoe,-.22,.21,.02*shoe,.28,BRASS);
+        }
+        for (int i=0; i<Math.max(before,after); i++) {
+            double scale = seatScale(i,before,after,t);
+            if (scale <= .001) continue;
+            double angle = from.seatAngle(to,i,before,after,t);
+            double radius = mix(from.radius(angle),to.radius(angle),t);
+            matrices.push();
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)-angle));
+            double tray = (i < before && from == OVAL ? smooth(1-t*4) : 0)
+                    + (i < after && to == OVAL ? smooth((t-.75)*4) : 0);
+            double ring = i == 0 ? 0 : (i < before && from == DEALER ? smooth(1-t*4) : 0)
+                    + (i < after && to == DEALER ? smooth((t-.75)*4) : 0);
+            if (tray > .01) {
+                m.box(0,.961,-radius+.31,.37,.045*tray,.15,LEATHER);
+                for (int j=-1;j<=1;j++) m.box(j*.11,.961+.045*tray,-radius+.31,.086,.047*tray,.10,
+                        j<0 ? 0xcb4540 : j==0 ? BRASS : 0x489bb1);
+            }
+            if (ring > .01) for (int j=0;j<24;j++) {
+                m.arc(j*Math.PI/12,(j+1)*Math.PI/12,.145*ring,.127*ring,-radius+.39,trim);
+            }
+            matrices.translate(0,0,-from.seatRadius(to,angle,t));
+            matrices.scale((float)scale,(float)scale,(float)scale);
+            m.box(0,0,0,.46,.1,.46,LEATHER);
+            m.box(0,.1,0,.18,.3,.18,trim);
+            m.box(0,.4,0,.59,.15,.52,felt);
+            m.box(0,.4,-.29,.59,.68,.06,WALNUT);
+            m.box(0,1.08,-.29,.59,.06,.06,trim);
+            m.box(0,.69,-.246,.46,.29,.028,felt);
+            matrices.pop();
+        }
+        m.box(0,.961,0,.18,.075,.27,0xffefd6);
+        m.texture(table.rules.game()==CardRules.Game.UNO ? "uno/back" : "poker/back_blue");
+        m.top(0,1.037,0,.18,.27,0xffffff);
+        matrices.pop();
+    }
+
+    private static int blend(int a,int b,double t) {
+        int c=0;
+        for (int shift=0;shift<24;shift+=8) c |= (int)mix(a>>shift&255,b>>shift&255,t)<<shift;
+        return c;
+    }
+
+    private static final class Mesh {
+        final MatrixStack matrices;
+        final VertexConsumerProvider buffers;
+        final int light;
+        VertexConsumer out;
+
+        Mesh(MatrixStack matrices, VertexConsumerProvider buffers, int light) {
+            this.matrices=matrices;
+            this.buffers=buffers;
+            this.light=light;
+        }
+
+        void texture(String path) {
+            out=buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(BallSportsMod.id("textures/card/"+path+".png")));
+        }
+
+        void point(double x,double y,double z,int c,float u,float v,float nx,float ny,float nz) {
+            MatrixStack.Entry entry=matrices.peek();
+            out.vertex(entry.getPositionMatrix(),(float)x,(float)y,(float)z).color(c>>16&255,c>>8&255,c&255,255)
+                    .texture(u,v).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry,nx,ny,nz);
+        }
+
+        void band(double a,double b,double r,double s,double inner,double outer,double y,double h,int c) {
+            double x=Math.sin(a)*r,z=-Math.cos(a)*r,u=Math.sin(b)*s,v=-Math.cos(b)*s;
+            if (y!=h) {
+                wall(x,z,u,v,y,h,c);
+                if (outer>0) wall(u*(1-outer),v*(1-outer),x*(1-outer),z*(1-outer),y,h,c);
+            }
+            if (inner!=outer) {
+                surface(x*(1-inner),h,z*(1-inner),c);
+                surface(x*(1-outer),h,z*(1-outer),c);
+                surface(u*(1-outer),h,v*(1-outer),c);
+                surface(u*(1-inner),h,v*(1-inner),c);
+            }
+        }
+
+        void surface(double x,double y,double z,int c) {
+            point(x,y,z,c,(float)(.5+x/3),(float)(.5+z/3),0,y==.77?-1:1,0);
+        }
+
+        void arc(double a,double b,double r,double s,double z,int c) {
+            surface(Math.sin(a)*r,.963,z+Math.cos(a)*r,c);
+            surface(Math.sin(b)*r,.963,z+Math.cos(b)*r,c);
+            surface(Math.sin(b)*s,.963,z+Math.cos(b)*s,c);
+            surface(Math.sin(a)*s,.963,z+Math.cos(a)*s,c);
+        }
+
+        void wall(double x,double z,double u,double v,double bottom,double top,int c) {
+            double len=Math.hypot(u-x,v-z);
+            float nx=(float)((v-z)/len), nz=(float)((x-u)/len);
+            point(x,bottom,z,c,0,1,nx,0,nz);
+            point(x,top,z,c,0,0,nx,0,nz);
+            point(u,top,v,c,1,0,nx,0,nz);
+            point(u,bottom,v,c,1,1,nx,0,nz);
+        }
+
+        void top(double x,double y,double z,double w,double d,int c) {
+            point(x-w/2,y,z-d/2,c,0,0,0,1,0);
+            point(x-w/2,y,z+d/2,c,0,1,0,1,0);
+            point(x+w/2,y,z+d/2,c,1,1,0,1,0);
+            point(x+w/2,y,z-d/2,c,1,0,0,1,0);
+        }
+
+        void box(double x,double y,double z,double w,double h,double d,int c) {
+            top(x,y+h,z,w,d,c);
+            double l=x-w/2,r=x+w/2,f=z-d/2,b=z+d/2;
+            wall(l,f,r,f,y,y+h,c);
+            wall(r,f,r,b,y,y+h,c);
+            wall(r,b,l,b,y,y+h,c);
+            wall(l,b,l,f,y,y+h,c);
+        }
+    }
+}

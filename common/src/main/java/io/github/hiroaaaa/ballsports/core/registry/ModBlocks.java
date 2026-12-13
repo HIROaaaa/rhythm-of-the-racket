@@ -17,6 +17,9 @@ import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardScreenHandler;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.registry.Registrar;
+import io.github.hiroaaaa.ballsports.card.CardTableBlock;
+import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
+import io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlock;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTablePartBlock;
@@ -78,6 +81,10 @@ public final class ModBlocks {
 	public static BlockEntityType<GiantTableBlockEntity> GIANT_TABLE_BLOCK_ENTITY;
 
 	/** 3x3 多方块麻将桌：中心主块、8 占位块与桌体 BlockEntity。 */
+	public static Block CARD_TABLE;
+	public static Item CARD_TABLE_ITEM;
+	public static Block CARD_TABLE_PART;
+	public static BlockEntityType<CardTableBlockEntity> CARD_TABLE_BLOCK_ENTITY;
 	public static Block MAHJONG_TABLE;
 	public static Item MAHJONG_TABLE_ITEM;
 	public static Block MAHJONG_TABLE_PART;
@@ -185,6 +192,23 @@ public final class ModBlocks {
 		Registrar.blockEntityType("giant_pingpong_table",
 				() -> BallSportsServices.PLATFORM.createBlockEntityType(GiantTableBlockEntity::new, GIANT_PINGPONG_CORE),
 				v -> GIANT_TABLE_BLOCK_ENTITY = v);
+		Registrar.block("card_table", () -> new CardTableBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.DARK_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.dynamicBounds().pistonBehavior(net.minecraft.block.piston.PistonBehavior.BLOCK).nonOpaque()), v -> CARD_TABLE = v);
+		Registrar.item("card_table", () -> new BlockItem(CARD_TABLE, new Item.Settings()),
+				v -> CARD_TABLE_ITEM = v);
+		Registrar.block("card_table_part", () -> new CardTablePartBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.DARK_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.dynamicBounds().pistonBehavior(net.minecraft.block.piston.PistonBehavior.BLOCK).nonOpaque()), v -> CARD_TABLE_PART = v);
+		Registrar.blockEntityType("card_table",
+				() -> BallSportsServices.PLATFORM.createBlockEntityType(CardTableBlockEntity::new, CARD_TABLE),
+				v -> CARD_TABLE_BLOCK_ENTITY = v);
 		Registrar.block("mahjong_table", () -> new MahjongTableBlock(
 				AbstractBlock.Settings.create()
 						.mapColor(MapColor.DARK_GREEN)

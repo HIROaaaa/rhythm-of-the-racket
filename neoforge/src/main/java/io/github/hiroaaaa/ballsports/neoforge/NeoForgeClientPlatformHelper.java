@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.ClientPlatformHelper;
 import io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeBilliardsTableRenderer;
+import io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeCardTableRenderer;
 import io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeMahjongTableRenderer;
 import io.github.hiroaaaa.ballsports.sport.badminton.client.BadmintonRacketBakedModel;
 import io.github.hiroaaaa.ballsports.sport.pingpong.client.PaddleBakedModel;
@@ -208,7 +209,12 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 																	BlockEntityRendererFactory<T> factory) {
 		RENDERER_CALLBACKS.add(event -> {
 			BlockEntityType<T> resolved = type.get();
-			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY) {
+			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.CARD_TABLE_BLOCK_ENTITY) {
+				@SuppressWarnings("unchecked")
+				BlockEntityRendererFactory<T> nf = (BlockEntityRendererFactory<T>) (BlockEntityRendererFactory<?>)
+					(BlockEntityRendererFactory<io.github.hiroaaaa.ballsports.card.CardTableBlockEntity>) NeoForgeCardTableRenderer::new;
+				event.registerBlockEntityRenderer(resolved, nf);
+			} else if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY) {
 				@SuppressWarnings("unchecked")
 				BlockEntityRendererFactory<T> nf = (BlockEntityRendererFactory<T>) (BlockEntityRendererFactory<?>)
 					(BlockEntityRendererFactory<io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity>) NeoForgeMahjongTableRenderer::new;

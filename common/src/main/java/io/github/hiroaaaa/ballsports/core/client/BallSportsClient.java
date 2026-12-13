@@ -83,6 +83,10 @@ public final class BallSportsClient {
 		clientHelper.registerEntityRenderer(() -> ModEntities.MAHJONG_SEAT,
 				io.github.hiroaaaa.ballsports.mahjong.client.MahjongSeatRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);
+		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.CARD_TABLE_BLOCK_ENTITY,
+				io.github.hiroaaaa.ballsports.card.client.CardTableRenderer::new);
+		io.github.hiroaaaa.ballsports.card.CardTableBlockEntity.openSettings = table ->
+				MinecraftClient.getInstance().setScreen(new io.github.hiroaaaa.ballsports.card.client.CardScreen(table));
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.mahjong.client.MahjongTableRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.BILLIARDS_TABLE_BLOCK_ENTITY,
