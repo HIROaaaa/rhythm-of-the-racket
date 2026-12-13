@@ -1,6 +1,9 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
 
+import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BaseballRenderer;
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.sport.badminton.client.ShuttlecockRenderer;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.client.PingPongBallRenderer;
@@ -74,6 +77,7 @@ public final class BallSportsClient {
 		initialized = true;
 		ClientPlatformHelper clientHelper = BallSportsServices.client();
 
+		clientHelper.registerEntityRenderer(() -> Baseball.ENTITY, BaseballRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.SHUTTLECOCK, ShuttlecockRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.MAHJONG_SEAT,
@@ -107,6 +111,7 @@ public final class BallSportsClient {
 		clientHelper.registerBlockCutout(() -> ModBlocks.BADMINTON_NET);
 
 		ModClientNetworking.register();
+		BattingClient.register();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongClientNetworking.register();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientNetworking.register();
 		io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity.setClientVfxPredicates(

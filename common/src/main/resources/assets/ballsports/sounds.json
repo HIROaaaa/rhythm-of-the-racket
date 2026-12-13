@@ -1,226 +1,423 @@
 {
-  "mahjong.voice.round_start": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.round_start",
-    "sounds": ["ballsports:mahjong/voice/round_start"]
-  },
-  "mahjong.voice.chi": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.chi",
-    "sounds": ["ballsports:mahjong/voice/chi"]
-  },
-  "mahjong.voice.pon": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.pon",
-    "sounds": ["ballsports:mahjong/voice/pon"]
-  },
-  "mahjong.voice.kan": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.kan",
-    "sounds": ["ballsports:mahjong/voice/kan"]
-  },
-  "mahjong.voice.riichi": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.riichi",
-    "sounds": ["ballsports:mahjong/voice/riichi"]
-  },
-  "mahjong.voice.double_riichi": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.double_riichi",
-    "sounds": ["ballsports:mahjong/voice/double_riichi"]
-  },
-  "mahjong.voice.tenpai": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.tenpai",
-    "sounds": ["ballsports:mahjong/voice/tenpai"]
-  },
-  "mahjong.voice.flower": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.flower",
-    "sounds": ["ballsports:mahjong/voice/flower"]
-  },
-  "mahjong.voice.dora": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.dora",
-    "sounds": ["ballsports:mahjong/voice/dora"]
-  },
-  "mahjong.voice.tsumo": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.tsumo",
-    "sounds": ["ballsports:mahjong/voice/tsumo"]
-  },
-  "mahjong.voice.ron": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.ron",
-    "sounds": ["ballsports:mahjong/voice/ron"]
-  },
-  "mahjong.voice.draw": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.draw",
-    "sounds": ["ballsports:mahjong/voice/draw"]
-  },
-  "mahjong.voice.mangan": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.mangan",
-    "sounds": ["ballsports:mahjong/voice/mangan"]
-  },
-  "mahjong.voice.haneman": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.haneman",
-    "sounds": ["ballsports:mahjong/voice/haneman"]
-  },
-  "mahjong.voice.baiman": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.baiman",
-    "sounds": ["ballsports:mahjong/voice/baiman"]
-  },
-  "mahjong.voice.sanbaiman": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.sanbaiman",
-    "sounds": ["ballsports:mahjong/voice/sanbaiman"]
-  },
-  "mahjong.voice.yakuman": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.yakuman",
-    "sounds": ["ballsports:mahjong/voice/yakuman"]
-  },
-  "mahjong.voice.rinshan": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.rinshan",
-    "sounds": ["ballsports:mahjong/voice/rinshan"]
-  },
-  "mahjong.voice.chankan": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.chankan",
-    "sounds": ["ballsports:mahjong/voice/chankan"]
-  },
-  "mahjong.voice.haitei": {
-    "category": "voice",
-    "subtitle": "subtitles.ballsports.mahjong.voice.haitei",
-    "sounds": ["ballsports:mahjong/voice/haitei"]
-  },
-  "billiards.cue_soft": {
-    "subtitle": "subtitles.ballsports.billiards.cue_hit",
-    "sounds": ["ballsports:billiards/billiards_cue_soft", "ballsports:billiards/billiards_cue_soft2"]
-  },
-  "billiards.cue_hit": {
-    "category": "block",
-    "subtitle": "subtitles.ballsports.billiards.cue_hit",
-    "sounds": ["ballsports:billiards/billiards_cue_hit", "ballsports:billiards/billiards_cue_hit2"]
-  },
-  "billiards.ball_clack": {
-    "category": "block",
-    "subtitle": "subtitles.ballsports.billiards.ball_clack",
-    "sounds": ["ballsports:billiards/billiards_ball_clack", "ballsports:billiards/billiards_ball_clack2", "ballsports:billiards/billiards_ball_clack3"]
-  },
-  "billiards.cushion": {
-    "category": "block",
-    "subtitle": "subtitles.ballsports.billiards.cushion",
-    "sounds": ["ballsports:billiards/billiards_cushion"]
-  },
-  "billiards.pocket": {
-    "category": "block",
-    "subtitle": "subtitles.ballsports.billiards.pocket",
-    "sounds": ["ballsports:billiards/billiards_pocket"]
-  },
-  "maid.business_serve_1": {
-    "subtitle": "voice.ballsports.maid_business_serve_1",
-    "sounds": [{"name": "ballsports:maid/maid_business_serve_1", "attenuation_distance": 48}]
-  },
-  "maid.business_serve_2": {
-    "subtitle": "voice.ballsports.maid_business_serve_2",
-    "sounds": [{"name": "ballsports:maid/maid_business_serve_2", "attenuation_distance": 48}]
-  },
-  "maid.business_rally_1": {
-    "subtitle": "voice.ballsports.maid_business_rally_1",
-    "sounds": [{"name": "ballsports:maid/maid_business_rally_1", "attenuation_distance": 48}]
-  },
-  "maid.business_rally_2": {
-    "subtitle": "voice.ballsports.maid_business_rally_2",
-    "sounds": [{"name": "ballsports:maid/maid_business_rally_2", "attenuation_distance": 48}]
-  },
-  "maid.business_rally_3": {
-    "subtitle": "voice.ballsports.maid_business_rally_3",
-    "sounds": [{"name": "ballsports:maid/maid_business_rally_3", "attenuation_distance": 48}]
-  },
-  "maid.business_player_score_1": {
-    "subtitle": "voice.ballsports.maid_business_player_score_1",
-    "sounds": [{"name": "ballsports:maid/maid_business_player_score_1", "attenuation_distance": 48}]
-  },
-  "maid.business_player_score_2": {
-    "subtitle": "voice.ballsports.maid_business_player_score_2",
-    "sounds": [{"name": "ballsports:maid/maid_business_player_score_2", "attenuation_distance": 48}]
-  },
-  "maid.business_player_score_3": {
-    "subtitle": "voice.ballsports.maid_business_player_score_3",
-    "sounds": [{"name": "ballsports:maid/maid_business_player_score_3", "attenuation_distance": 48}]
-  },
-  "maid.business_maid_score_1": {
-    "subtitle": "voice.ballsports.maid_business_maid_score_1",
-    "sounds": [{"name": "ballsports:maid/maid_business_maid_score_1", "attenuation_distance": 48}]
-  },
-  "maid.business_match_end": {
-    "subtitle": "voice.ballsports.maid_business_match_end",
-    "sounds": [{"name": "ballsports:maid/maid_business_match_end", "attenuation_distance": 48}]
-  },
-  "maid.normal_win_happy_1": {
-    "subtitle": "voice.ballsports.maid_normal_win_happy_1",
-    "sounds": [{"name": "ballsports:maid/maid_normal_win_happy_1", "attenuation_distance": 48}]
-  },
-  "maid.normal_win_happy_2": {
-    "subtitle": "voice.ballsports.maid_normal_win_happy_2",
-    "sounds": [{"name": "ballsports:maid/maid_normal_win_happy_2", "attenuation_distance": 48}]
-  },
-  "maid.normal_win_happy_3": {
-    "subtitle": "voice.ballsports.maid_normal_win_happy_3",
-    "sounds": [{"name": "ballsports:maid/maid_normal_win_happy_3", "attenuation_distance": 48}]
-  },
-  "maid.normal_win_happy_4": {
-    "subtitle": "voice.ballsports.maid_normal_win_happy_4",
-    "sounds": [{"name": "ballsports:maid/maid_normal_win_happy_4", "attenuation_distance": 48}]
-  },
-  "maid.normal_taunt_1": {
-    "subtitle": "voice.ballsports.maid_normal_taunt_1",
-    "sounds": [{"name": "ballsports:maid/maid_normal_taunt_1", "attenuation_distance": 48}]
-  },
-  "maid.normal_taunt_2": {
-    "subtitle": "voice.ballsports.maid_normal_taunt_2",
-    "sounds": [{"name": "ballsports:maid/maid_normal_taunt_2", "attenuation_distance": 48}]
-  },
-  "maid.normal_taunt_3": {
-    "subtitle": "voice.ballsports.maid_normal_taunt_3",
-    "sounds": [{"name": "ballsports:maid/maid_normal_taunt_3", "attenuation_distance": 48}]
-  },
-  "maid.normal_taunt_4": {
-    "subtitle": "voice.ballsports.maid_normal_taunt_4",
-    "sounds": [{"name": "ballsports:maid/maid_normal_taunt_4", "attenuation_distance": 48}]
-  },
-  "maid.normal_taunt_5": {
-    "subtitle": "voice.ballsports.maid_normal_taunt_5",
-    "sounds": [{"name": "ballsports:maid/maid_normal_taunt_5", "attenuation_distance": 48}]
-  },
-  "maid.normal_taunt_6": {
-    "subtitle": "voice.ballsports.maid_normal_taunt_6",
-    "sounds": [{"name": "ballsports:maid/maid_normal_taunt_6", "attenuation_distance": 48}]
-  },
-  "maid.normal_lose_1": {
-    "subtitle": "voice.ballsports.maid_normal_lose_1",
-    "sounds": [{"name": "ballsports:maid/maid_normal_lose_1", "attenuation_distance": 48}]
-  },
-  "maid.normal_lose_2": {
-    "subtitle": "voice.ballsports.maid_normal_lose_2",
-    "sounds": [{"name": "ballsports:maid/maid_normal_lose_2", "attenuation_distance": 48}]
-  },
-  "maid.normal_lose_3": {
-    "subtitle": "voice.ballsports.maid_normal_lose_3",
-    "sounds": [{"name": "ballsports:maid/maid_normal_lose_3", "attenuation_distance": 48}]
-  },
-  "maid.normal_lose_4": {
-    "subtitle": "voice.ballsports.maid_normal_lose_4",
-    "sounds": [{"name": "ballsports:maid/maid_normal_lose_4", "attenuation_distance": 48}]
-  },
-  "maid.normal_lose_5": {
-    "subtitle": "voice.ballsports.maid_normal_lose_5",
-    "sounds": [{"name": "ballsports:maid/maid_normal_lose_5", "attenuation_distance": 48}]
-  }
+	"mahjong.voice.round_start": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.round_start",
+		"sounds": [
+			"ballsports:mahjong/voice/round_start"
+		]
+	},
+	"mahjong.voice.chi": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.chi",
+		"sounds": [
+			"ballsports:mahjong/voice/chi"
+		]
+	},
+	"mahjong.voice.pon": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.pon",
+		"sounds": [
+			"ballsports:mahjong/voice/pon"
+		]
+	},
+	"mahjong.voice.kan": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.kan",
+		"sounds": [
+			"ballsports:mahjong/voice/kan"
+		]
+	},
+	"mahjong.voice.riichi": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.riichi",
+		"sounds": [
+			"ballsports:mahjong/voice/riichi"
+		]
+	},
+	"mahjong.voice.double_riichi": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.double_riichi",
+		"sounds": [
+			"ballsports:mahjong/voice/double_riichi"
+		]
+	},
+	"mahjong.voice.tenpai": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.tenpai",
+		"sounds": [
+			"ballsports:mahjong/voice/tenpai"
+		]
+	},
+	"mahjong.voice.flower": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.flower",
+		"sounds": [
+			"ballsports:mahjong/voice/flower"
+		]
+	},
+	"mahjong.voice.dora": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.dora",
+		"sounds": [
+			"ballsports:mahjong/voice/dora"
+		]
+	},
+	"mahjong.voice.tsumo": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.tsumo",
+		"sounds": [
+			"ballsports:mahjong/voice/tsumo"
+		]
+	},
+	"mahjong.voice.ron": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.ron",
+		"sounds": [
+			"ballsports:mahjong/voice/ron"
+		]
+	},
+	"mahjong.voice.draw": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.draw",
+		"sounds": [
+			"ballsports:mahjong/voice/draw"
+		]
+	},
+	"mahjong.voice.mangan": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.mangan",
+		"sounds": [
+			"ballsports:mahjong/voice/mangan"
+		]
+	},
+	"mahjong.voice.haneman": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.haneman",
+		"sounds": [
+			"ballsports:mahjong/voice/haneman"
+		]
+	},
+	"mahjong.voice.baiman": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.baiman",
+		"sounds": [
+			"ballsports:mahjong/voice/baiman"
+		]
+	},
+	"mahjong.voice.sanbaiman": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.sanbaiman",
+		"sounds": [
+			"ballsports:mahjong/voice/sanbaiman"
+		]
+	},
+	"mahjong.voice.yakuman": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.yakuman",
+		"sounds": [
+			"ballsports:mahjong/voice/yakuman"
+		]
+	},
+	"mahjong.voice.rinshan": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.rinshan",
+		"sounds": [
+			"ballsports:mahjong/voice/rinshan"
+		]
+	},
+	"mahjong.voice.chankan": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.chankan",
+		"sounds": [
+			"ballsports:mahjong/voice/chankan"
+		]
+	},
+	"mahjong.voice.haitei": {
+		"category": "voice",
+		"subtitle": "subtitles.ballsports.mahjong.voice.haitei",
+		"sounds": [
+			"ballsports:mahjong/voice/haitei"
+		]
+	},
+	"billiards.cue_soft": {
+		"subtitle": "subtitles.ballsports.billiards.cue_hit",
+		"sounds": [
+			"ballsports:billiards/billiards_cue_soft",
+			"ballsports:billiards/billiards_cue_soft2"
+		]
+	},
+	"billiards.cue_hit": {
+		"category": "block",
+		"subtitle": "subtitles.ballsports.billiards.cue_hit",
+		"sounds": [
+			"ballsports:billiards/billiards_cue_hit",
+			"ballsports:billiards/billiards_cue_hit2"
+		]
+	},
+	"billiards.ball_clack": {
+		"category": "block",
+		"subtitle": "subtitles.ballsports.billiards.ball_clack",
+		"sounds": [
+			"ballsports:billiards/billiards_ball_clack",
+			"ballsports:billiards/billiards_ball_clack2",
+			"ballsports:billiards/billiards_ball_clack3"
+		]
+	},
+	"billiards.cushion": {
+		"category": "block",
+		"subtitle": "subtitles.ballsports.billiards.cushion",
+		"sounds": [
+			"ballsports:billiards/billiards_cushion"
+		]
+	},
+	"billiards.pocket": {
+		"category": "block",
+		"subtitle": "subtitles.ballsports.billiards.pocket",
+		"sounds": [
+			"ballsports:billiards/billiards_pocket"
+		]
+	},
+	"maid.business_serve_1": {
+		"subtitle": "voice.ballsports.maid_business_serve_1",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_serve_1",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.business_serve_2": {
+		"subtitle": "voice.ballsports.maid_business_serve_2",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_serve_2",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.business_rally_1": {
+		"subtitle": "voice.ballsports.maid_business_rally_1",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_rally_1",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.business_rally_2": {
+		"subtitle": "voice.ballsports.maid_business_rally_2",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_rally_2",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.business_rally_3": {
+		"subtitle": "voice.ballsports.maid_business_rally_3",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_rally_3",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.business_player_score_1": {
+		"subtitle": "voice.ballsports.maid_business_player_score_1",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_player_score_1",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.business_player_score_2": {
+		"subtitle": "voice.ballsports.maid_business_player_score_2",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_player_score_2",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.business_player_score_3": {
+		"subtitle": "voice.ballsports.maid_business_player_score_3",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_player_score_3",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.business_maid_score_1": {
+		"subtitle": "voice.ballsports.maid_business_maid_score_1",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_maid_score_1",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.business_match_end": {
+		"subtitle": "voice.ballsports.maid_business_match_end",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_business_match_end",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_win_happy_1": {
+		"subtitle": "voice.ballsports.maid_normal_win_happy_1",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_win_happy_1",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_win_happy_2": {
+		"subtitle": "voice.ballsports.maid_normal_win_happy_2",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_win_happy_2",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_win_happy_3": {
+		"subtitle": "voice.ballsports.maid_normal_win_happy_3",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_win_happy_3",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_win_happy_4": {
+		"subtitle": "voice.ballsports.maid_normal_win_happy_4",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_win_happy_4",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_taunt_1": {
+		"subtitle": "voice.ballsports.maid_normal_taunt_1",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_taunt_1",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_taunt_2": {
+		"subtitle": "voice.ballsports.maid_normal_taunt_2",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_taunt_2",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_taunt_3": {
+		"subtitle": "voice.ballsports.maid_normal_taunt_3",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_taunt_3",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_taunt_4": {
+		"subtitle": "voice.ballsports.maid_normal_taunt_4",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_taunt_4",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_taunt_5": {
+		"subtitle": "voice.ballsports.maid_normal_taunt_5",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_taunt_5",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_taunt_6": {
+		"subtitle": "voice.ballsports.maid_normal_taunt_6",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_taunt_6",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_lose_1": {
+		"subtitle": "voice.ballsports.maid_normal_lose_1",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_lose_1",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_lose_2": {
+		"subtitle": "voice.ballsports.maid_normal_lose_2",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_lose_2",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_lose_3": {
+		"subtitle": "voice.ballsports.maid_normal_lose_3",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_lose_3",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_lose_4": {
+		"subtitle": "voice.ballsports.maid_normal_lose_4",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_lose_4",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"maid.normal_lose_5": {
+		"subtitle": "voice.ballsports.maid_normal_lose_5",
+		"sounds": [
+			{
+				"name": "ballsports:maid/maid_normal_lose_5",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"baseball.throw": {
+		"subtitle": "subtitles.ballsports.baseball.throw",
+		"sounds": [
+			"ballsports:baseball/throw"
+		]
+	},
+	"baseball.catch": {
+		"subtitle": "subtitles.ballsports.baseball.catch",
+		"sounds": [
+			"ballsports:baseball/catch"
+		]
+	},
+	"baseball.crack": {
+		"subtitle": "subtitles.ballsports.baseball.crack",
+		"sounds": [
+			"ballsports:baseball/crack"
+		]
+	}
 }

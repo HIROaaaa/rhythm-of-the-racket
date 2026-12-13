@@ -7,9 +7,11 @@ import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.badminton.MaidBadmintonBehavior;
+import io.github.hiroaaaa.ballsports.compat.maid.baseball.MaidBaseballBehavior;
 import io.github.hiroaaaa.ballsports.compat.maid.billiards.MaidBilliardsBehavior;
 import io.github.hiroaaaa.ballsports.compat.maid.pingpong.MaidPingPongBehavior;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
+import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
@@ -56,7 +58,8 @@ public class MaidBallSportsTask implements IMaidTask {
 		return stack != null && !stack.isEmpty()
 				&& (PingPongPaddleItem.isPingPongPaddle(stack)
 				|| stack.getItem() instanceof MaidBadmintonRacketItem
-				|| stack.getItem() instanceof BilliardsCueItem);
+				|| stack.getItem() instanceof BilliardsCueItem
+				|| stack.isOf(Baseball.BAT) || stack.isOf(Baseball.BALL));
 	}
 
 	@Override
@@ -69,12 +72,13 @@ public class MaidBallSportsTask implements IMaidTask {
 		return Lists.newArrayList(
 				Pair.of(5, new MaidPingPongBehavior()),
 				Pair.of(5, new MaidBadmintonBehavior()),
-				Pair.of(5, new MaidBilliardsBehavior())
+				Pair.of(5, new MaidBilliardsBehavior()),
+				Pair.of(5, new MaidBaseballBehavior())
 		);
 	}
 
 	@Override
 	public String getMaidActionSummary() {
-		return "Play ball sports (Ping Pong, Badminton, and future sports) matching equipped racket with shared difficulty settings";
+		return "Play ball sports (Ping Pong, Badminton, Billiards and Baseball) matching held equipment with shared difficulty settings";
 	}
 }

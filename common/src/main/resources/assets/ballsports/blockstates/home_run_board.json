@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "ballsports:block/home_run_board"
+    },
+    "lit=true": {
+      "model": "ballsports:block/home_run_board_on"
+    }
+  }
+}

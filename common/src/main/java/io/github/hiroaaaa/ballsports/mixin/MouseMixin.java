@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientState;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
@@ -40,6 +41,11 @@ public class MouseMixin {
 		this.cursorDeltaY = 0.0;
 		BilliardsAimController.onMouseDelta(client, dx, dy);
 		ci.cancel();
+	}
+
+	@Inject(method = "updateMouse", at = @At("RETURN"))
+	private void ballsports$limitBattingLook(CallbackInfo ci) {
+		BattingClient.clampLook();
 	}
 
 	@Inject(method = "onMouseScroll", at = @At("HEAD"), cancellable = true)

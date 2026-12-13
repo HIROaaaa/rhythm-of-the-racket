@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- 新增棒球玩法与 P5 风格单人打击练习场（13×32×21 笼网打击馆、`ballsports:pitching_machine` 四档球速/预演轨迹/过垒落点环、`ballsports:home_run_board` 全垒打靶板），配套球棒、手套（无穿模捕获）、四球种蓄力投球与女仆发球/击球 AI（含 15 tick 完整挥棒与持棒防穿头姿态）。
 - 女仆界面新增独立「方庭球韵」选项卡，支持为每名女仆切换乒乓球「商务难度」并触发 25 条女仆运动原生语音与彩色空间台词。
 - 台球桌新增练球模式，可换球组、自由摆白球，清台后快速重摆。
 - 限时对局在快捷栏上方显示击球倒计时。架杆时可按 1% 调力度，按住 Shift 可按 10% 快调。

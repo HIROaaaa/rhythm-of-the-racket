@@ -5,6 +5,8 @@ import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockMode
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoBone;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoModel;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
+import io.github.hiroaaaa.ballsports.sport.baseball.client.MaidBaseballAnimation;
+import io.github.hiroaaaa.ballsports.sport.baseball.core.MaidBatPose;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
 import net.minecraft.entity.LivingEntity;
 
@@ -25,7 +27,19 @@ public final class MaidBoneAnimHelper {
 		if (model == null || entity == null) {
 			return;
 		}
-		EntityAnimCache.BonePose pose = BilliardsClientAnimator.sampleMaid(entity);
+		MaidBatPose held = MaidBatRenderer.pose(entity);
+		if (held != null && held.carrying) {
+			BedrockPart arm = model.getRightArm();
+			if (arm != null) {
+				arm.xRot = arm.getInitRotX() + held.pitch;
+				arm.yRot = arm.getInitRotY() + held.rightYaw;
+				arm.zRot = arm.getInitRotZ();
+			}
+			return;
+		}
+		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
+		boolean batting = pose != null && pose.hasHeadOverride;
+		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
 			return;
@@ -33,10 +47,26 @@ public final class MaidBoneAnimHelper {
 		BedrockPart rightArm = model.getRightArm();
 		BedrockPart leftArm = model.getLeftArm();
 		HashMap<String, BedrockPart> map = model.getModelMap();
+		float lift = MaidBaseballAnimation.leg(entity);
+		if (lift > 0) {
+			BedrockPart leg = firstBedrock(map, "legLeft", "leftLeg", "LeftLeg");
+			if (leg != null) leg.xRot = leg.getInitRotX() - lift;
+		}
 		BedrockPart body = firstBedrock(map, "body", "upperBody", "waist", "torso");
 		BedrockPart head = model.getHead();
 		if (head == null) {
 			head = firstBedrock(map, "head", "Head");
+		}
+
+		if (batting) {
+			if (rightArm == null) rightArm = firstBedrock(map, "armRight", "RightArm", "rightArm");
+			if (leftArm == null) leftArm = firstBedrock(map, "armLeft", "LeftArm", "leftArm");
+			if (isBedrockDescendant(rightArm, body)) pose.rightArmRotY -= pose.bodyRotY;
+			if (isBedrockDescendant(leftArm, body)) pose.leftArmRotY -= pose.bodyRotY;
+			if (body != null) {
+				body.xRot = body.getInitRotX();
+				body.yRot = body.getInitRotY();
+			}
 		}
 
 		if (pose.celebrateActive) {
@@ -87,7 +117,16 @@ public final class MaidBoneAnimHelper {
 		if (model == null || entity == null) {
 			return;
 		}
-		EntityAnimCache.BonePose pose = BilliardsClientAnimator.sampleMaid(entity);
+		MaidBatPose held = MaidBatRenderer.pose(entity);
+		if (held != null && held.carrying) {
+			AnimatedGeoBone arm = model.rightArm();
+			if (arm != null) arm.setRotation(arm.getInitialSnapshot().rotationValueX - held.pitch,
+					arm.getInitialSnapshot().rotationValueY - held.rightYaw, arm.getInitialSnapshot().rotationValueZ);
+			return;
+		}
+		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
+		boolean batting = pose != null && pose.hasHeadOverride;
+		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
 			return;
@@ -103,7 +142,21 @@ public final class MaidBoneAnimHelper {
 			leftArm = model.leftArm();
 		}
 		AnimatedGeoBone leftFore = firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand");
+		float lift = MaidBaseballAnimation.leg(entity);
+		if (lift > 0) {
+			AnimatedGeoBone leg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "LeftThigh");
+			if (leg != null) leg.setRotationX(leg.getInitialSnapshot().rotationValueX + lift);
+		}
 		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body");
+		if (batting) {
+			// TLM's held-item layers traverse these exact arm chains.
+			if (model.rightArm() != null) rightArm = model.rightArm();
+			if (model.leftArm() != null) leftArm = model.leftArm();
+			if (isGeoDescendant(body, rightArm)) pose.rightArmRotY -= pose.bodyRotY;
+			if (isGeoDescendant(body, leftArm)) pose.leftArmRotY -= pose.bodyRotY;
+			if (body != null) body.setRotation(body.getInitialSnapshot().rotationValueX,
+					body.getInitialSnapshot().rotationValueY, body.getInitialSnapshot().rotationValueZ);
+		}
 		AnimatedGeoBone head = model.head();
 		if (head == null) {
 			head = firstGeo(bones, "Head", "head");

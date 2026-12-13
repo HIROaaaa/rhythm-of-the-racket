@@ -58,6 +58,13 @@ public class BallSportsSettingsScreen extends Screen {
 
 	private final List<SportRowButton> sportRows = new ArrayList<SportRowButton>();
 	private static volatile java.util.function.Function<Screen, Screen> billiardsSettingsOpener;
+	private static volatile java.util.function.Function<Screen, Screen> baseballOpener;
+	private static volatile Supplier<ItemStack> baseballIcon;
+
+	public static void setBaseballSettingsOpener(java.util.function.Function<Screen, Screen> opener, Supplier<ItemStack> icon) {
+		baseballOpener = opener;
+		baseballIcon = icon;
+	}
 
 	public static void setBilliardsSettingsOpener(java.util.function.Function<Screen, Screen> opener) {
 		billiardsSettingsOpener = opener;
@@ -160,6 +167,20 @@ public class BallSportsSettingsScreen extends Screen {
 						? new ItemStack(ModItems.BILLIARDS_CUE)
 						: ItemStack.EMPTY,
 				billiardsOpenBtn));
+
+		ButtonWidget baseballOpenBtn = this.addDrawableChild(ButtonWidget.builder(
+						Text.translatable("gui.ballsports.settings.open_sport_menu"), b -> {
+							if (this.client != null && baseballOpener != null) {
+								this.client.setScreen(baseballOpener.apply(this));
+							}
+						})
+				.dimensions(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
+		this.sportRows.add(new SportRowButton(
+				"gui.ballsports.settings.sport_entry.baseball",
+				"gui.ballsports.settings.sport_summary.baseball",
+				0xFF67E8FF,
+				() -> baseballIcon == null ? ItemStack.EMPTY : baseballIcon.get(),
+				baseballOpenBtn));
 
 		this.staminaHudToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
 			BallSportsClientSettings.toggleShowStaminaHud();
