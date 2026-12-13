@@ -133,7 +133,7 @@ public class CardTableBlock extends BlockWithEntity {
             BlockEntity be = world.getBlockEntity(pos);
             if (be instanceof CardTableBlockEntity) {
                 CardTableBlockEntity table = (CardTableBlockEntity) be;
-                table.abortRound();
+                table.broken();
             }
             clearSurroundingParts(world, pos);
         }

@@ -109,6 +109,7 @@ public abstract class CardRound {
         steps++;
         return true;
     }
+    void publicContext(View view,int viewer) {}
     int[] hint(int seat) { return new int[0]; }
     int min() { return 0; }
     int max() { return 0; }
@@ -148,10 +149,12 @@ public abstract class CardRound {
                 v.max=max();
             }
         }
+        publicContext(v,viewer);
         return v;
     }
 
     public static final class View {
+        public int leader=-1,direction=1,toCall,splitOffset;
         public Phase phase;
         public int turn,button,price,color,remaining,mask,min,max,points=-1;
         public int[][] hands;

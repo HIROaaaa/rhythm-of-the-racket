@@ -92,6 +92,7 @@ public final class MaidPingPongCompat {
 	public static void registerCommon(MaidLoaderBridge loaderBridge) {
 		bridge = loaderBridge;
 		Registrar.screenHandlerType("maid_pingpong_config", MaidPingPongConfigContainer.TYPE);
+		MaidCardBehavior.register();
 		MaidSpeech.register(entity -> {
 			if (!(entity instanceof EntityMaid)) return null;
 			MaidPingPongData data = ((EntityMaid) entity).getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);

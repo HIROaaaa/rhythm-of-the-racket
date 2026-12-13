@@ -31,6 +31,7 @@ public final class RoundScreen extends Screen {
     private static final int GOLD=0xffd887, WHITE=0xfff6e7;
 
     public static void register() {
+        CardScreen.registerRoster();
         CardTableBlockEntity.openGame=t -> MinecraftClient.getInstance().setScreen(new RoundScreen(t));
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VIEW,buf -> {
             BlockPos pos=buf.readBlockPos();
@@ -80,7 +81,10 @@ public final class RoundScreen extends Screen {
             return;
         }
         if (seat<0) {
-            if (!table.playing()) button(label("join"),()->send(23,0));
+            if (!table.playing()) {
+                if (table.allMaids()) button(label("start"),()->send(31,0));
+                else button(label("join"),()->send(23,0));
+            }
             return;
         }
         if (!table.playing()) {
@@ -203,7 +207,7 @@ public final class RoundScreen extends Screen {
         for (int i=0;i<table.rules.seats();i++) {
             UUID id=table.occupant(i);
             PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
-            String name=p==null?id==null?"—":"…":p.getName().getString();
+            String name=table.maidSeat(i)?table.maidName(i):p==null?id==null?"—":"…":p.getName().getString();
             String prefix=(i==seat?"›":"")+(i+1)+(table.ready(i)?"✓":"");
             String score="";
             if (v!=null && i<v.hands.length) {
@@ -229,7 +233,7 @@ public final class RoundScreen extends Screen {
         if (result && seat>=0 && seat<v.net.length) {
             int deltaChips=v.net[seat];
             String net=(deltaChips>0?"+":"")+deltaChips;
-            Text text=label("balance",net,table.rules.wagering()?deltaChips*table.rules.multiplier():0);
+            Text text=label("balance",net,table.itemNet(seat));
             c.fill(width/2-106,93,width/2+106,110,0xff183d39);
             c.drawCenteredTextWithShadow(textRenderer,text,width/2,97,GOLD);
         } else if (table.playing() && v!=null) {

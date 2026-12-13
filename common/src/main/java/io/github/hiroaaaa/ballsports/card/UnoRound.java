@@ -47,12 +47,16 @@ final class UnoRound extends CardRound {
         return count;
     }
     boolean playable(int card) {
-        if (price>0) return on(STACK) && (card==53 || card%13==12);
-        if (card==53) {
-            for (int other:hands.get(turn)) if (other/13==color) return false;
-        }
-        return card>=52 || card/13==color || board.get(0)<52 && board.get(0)%13==card%13;
+        return playable(card,price,on(STACK),color,board.get(0),hands.get(turn));
     }
+    static boolean playable(int card,int price,boolean stack,int color,int top,List<Integer> hand) {
+        if (price>0) return stack && (card==53 || card%13==12);
+        if (card==53) {
+            for (int other:hand) if (other/13==color) return false;
+        }
+        return card>=52 || card/13==color || top<52 && top%13==card%13;
+    }
+    @Override void publicContext(View v,int viewer) { v.direction=direction; }
     @Override void options(int s,Set<Action> moves) {
         if (vulnerable>=0) moves.add(s==vulnerable ? SHOUT : CATCH);
         if (s!=turn) return;

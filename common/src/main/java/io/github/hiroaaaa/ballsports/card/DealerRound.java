@@ -65,6 +65,7 @@ final class DealerRound extends CardRound {
     }
     @Override int min() { return blackjack?2:1; }
     @Override int max() { return 8; }
+    @Override void publicContext(View v,int viewer) { if (viewer>=0 && viewer<n) v.splitOffset=first.get(viewer).size(); }
     @Override void options(int s,Set<Action> m) {
         if (s!=turn) return;
         if (phase==Phase.WAGER) { m.add(BET); return; }

@@ -455,7 +455,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	}
 
 	private static boolean isValidState(EntityMaid maid) {
-		if (maid == null || !maid.isAlive() || maid.isMaidInSittingPose()) {
+		if (maid == null || !maid.isAlive() || maid.isMaidInSittingPose() || MaidSportsMovement.atCards(maid)) {
 			return false;
 		}
 		if (maid.getTask() == null || !MaidBallSportsTask.UID.equals(maid.getTask().getUid())) {

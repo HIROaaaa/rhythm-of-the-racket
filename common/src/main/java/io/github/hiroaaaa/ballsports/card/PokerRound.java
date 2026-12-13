@@ -28,6 +28,7 @@ final class PokerRound extends CardRound {
     }
     @Override int min() { return price+increment; }
     @Override int max() { return street[turn]+stacks[turn]-paid[turn]; }
+    @Override void publicContext(View v,int viewer) { if (viewer==turn && turn>=0) v.toCall=Math.min(price,max())-street[turn]; }
     @Override void options(int s,Set<Action> m) {
         if (turn!=s) return;
         m.add(FOLD);

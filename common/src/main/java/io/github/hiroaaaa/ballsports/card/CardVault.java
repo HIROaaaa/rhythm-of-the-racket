@@ -45,6 +45,29 @@ public final class CardVault {
         return true;
     }
 
+    /** Only matched human losses fund real winnings. Carry rounding across seats. */
+    Map<UUID,Integer> awards(UUID[] owners,int[] net,int multiplier) {
+        Map<UUID,Integer> result=new LinkedHashMap<>();
+        int wins=0,losses=0;
+        for (int i=0;i<net.length;i++) if (owners[i]!=null) {
+            wins+=Math.max(0,net[i]);
+            losses+=Math.max(0,-net[i]);
+        }
+        int matched=Math.min(wins,losses),won=0,lost=0;
+        for (int i=0;i<net.length;i++) if (owners[i]!=null) {
+            int delta=0;
+            if (net[i]>0) {
+                delta=(won+net[i])*matched/wins-won*matched/wins;
+                won+=net[i];
+            } else if (net[i]<0) {
+                delta=lost*matched/losses-(lost-net[i])*matched/losses;
+                lost-=net[i];
+            }
+            result.put(owners[i],amount(owners[i])+delta*multiplier);
+        }
+        return result;
+    }
+
     /** Validate the entire payout before consuming any claim. */
     Map<UUID, Integer> settle(Map<UUID, Integer> awards) {
         if (!playing) throw new IllegalStateException("No round");

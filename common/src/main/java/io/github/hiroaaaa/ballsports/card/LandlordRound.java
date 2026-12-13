@@ -5,6 +5,7 @@ import static io.github.hiroaaaa.ballsports.card.CardRules.Rule.*;
 import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 
 final class LandlordRound extends CardRound {
+    boolean springWin;
     private int bids,leader,bombs=1,bid;
     private final int[] plays;
     private LandlordPlay last;
@@ -19,6 +20,7 @@ final class LandlordRound extends CardRound {
     }
     @Override int min() { return bid+1; }
     @Override int max() { return 3; }
+    @Override void publicContext(View v,int viewer) { v.leader=leader; }
     @Override void options(int s,Set<Action> moves) {
         if (s!=turn) return;
         if (phase==Phase.AUCTION) {
@@ -71,7 +73,8 @@ final class LandlordRound extends CardRound {
                 bombs=factor;
             }
             if (hands.get(s).isEmpty()) {
-                if (spring(flags,plays,flags[s])) price*=2;
+                springWin=spring(flags,plays,flags[s]);
+                if (springWin) price*=2;
                 for (int i=0;i<n;i++) if (flags[i]!=flags[s])
                     for (int j=0;j<n;j++) if (flags[j]==flags[s]) transfer(i,j,price);
                 finish();

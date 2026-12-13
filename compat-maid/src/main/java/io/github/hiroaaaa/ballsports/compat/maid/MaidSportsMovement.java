@@ -4,6 +4,8 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 
+import io.github.hiroaaaa.ballsports.card.CardBindings;
+import net.minecraft.server.world.ServerWorld;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -25,11 +27,16 @@ public final class MaidSportsMovement {
 		return LAST_PLAY_TICK.remove(maid) != null;
 	}
 
+	public static boolean atCards(EntityMaid maid) {
+		return maid.getWorld() instanceof ServerWorld
+				&& CardBindings.find((ServerWorld)maid.getWorld(),maid.getUuid())!=null;
+	}
+
 	public static boolean controlsMovement(EntityMaid maid) {
 		if (maid.getWorld().isClient) {
 			return false;
 		}
-		if (maid.getVehicle() instanceof MahjongSeatEntity) {
+		if (maid.getVehicle() instanceof MahjongSeatEntity || atCards(maid) && hasSportsTask(maid)) {
 			return true;
 		}
 		Integer tick = LAST_PLAY_TICK.get(maid);

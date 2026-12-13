@@ -5,6 +5,11 @@ import io.github.hiroaaaa.ballsports.card.CardRules;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.util.math.BlockPos;
 import java.util.UUID;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -15,7 +20,69 @@ import net.minecraft.text.Text;
 public final class CardScreen extends Screen {
     private final CardTableBlockEntity table;
     private int x, y, revision;
-    private boolean moving, more;
+    private boolean moving, more, panel;
+    private final List<UUID> ids=new ArrayList<>();
+    private final List<String> labels=new ArrayList<>();
+    private int selected,page;
+
+    static void registerRoster() {
+        BallSportsServices.client().registerS2C(CardTableBlockEntity.ROSTER,buf->{
+            BlockPos pos=buf.readBlockPos();
+            int count=buf.readVarInt();
+            List<UUID> ids=new ArrayList<>();
+            List<String> names=new ArrayList<>();
+            for (int i=0;i<count;i++) {
+                ids.add(buf.readUuid());
+                String name=buf.readString();
+                names.add(MaidPingPongDifficulty.byId(buf.readByte()).label().getString()+" · "+name);
+            }
+            MinecraftClient mc=MinecraftClient.getInstance();
+            mc.execute(()->{
+                if (!(mc.currentScreen instanceof CardScreen)) return;
+                CardScreen screen=(CardScreen)mc.currentScreen;
+                if (!screen.table.getPos().equals(pos)) return;
+                screen.ids.clear();
+                screen.labels.clear();
+                screen.ids.addAll(ids);
+                screen.labels.addAll(names);
+                screen.selected=screen.page=0;
+                screen.clearAndInit();
+            });
+        });
+    }
+
+    private void manage(int action,int seat) {
+        BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION,buf->{
+            buf.writeBlockPos(table.getPos());
+            buf.writeInt(revision);
+            buf.writeByte(action);
+            if (action==29 || action==30) buf.writeByte(seat);
+            if (action==29) buf.writeUuid(ids.get(selected));
+        });
+    }
+
+    private void control(int left,int top,int width,String text,Runnable run,boolean active) {
+        addDrawableChild(ButtonWidget.builder(Text.literal(textRenderer.trimToWidth(text,width-6)),b->run.run())
+                .dimensions(x+left,y+top,width,17).build()).active=active;
+    }
+
+    private void roster() {
+        control(9,26,106,label("scan").getString(),()->manage(28,0),true);
+        control(117,26,22,"‹",()->{ page--; clearAndInit(); },page>0);
+        control(141,26,22,"›",()->{ page++; clearAndInit(); },(page+1)*8<ids.size());
+        for (int i=0;i<8;i++) {
+            int entry=page*8+i,seat=i;
+            if (entry<ids.size()) control(9,47+i*19,154,(selected==entry?"▶ ":"")+labels.get(entry),
+                    ()->{ selected=entry; clearAndInit(); },true);
+            if (i>=table.rules.seats()) continue;
+            boolean bound=table.maidSeat(i),empty=table.occupant(i)==null;
+            String name=bound?MaidPingPongDifficulty.byId(table.tier(i)).label().getString()+" · "+table.maidName(i)
+                    :label(empty?"vacant":"human").getString();
+            control(169,47+i*19,132,"#"+(i+1)+(bound?" × ":" + ")+name,
+                    ()->manage(bound?30:29,seat),bound || empty && !ids.isEmpty());
+        }
+        control(169,26,132,label("back").getString(),()->{ panel=false; clearAndInit(); },true);
+    }
 
     public CardScreen(CardTableBlockEntity table) {
         super(label("title"));
@@ -41,6 +108,7 @@ public final class CardScreen extends Screen {
         y = (height-226)/2;
         revision = table.revision();
         moving = table.progress(0)<1;
+        if (panel) { roster(); return; }
         boolean edit = !table.locked();
         CardRules rules = table.rules;
         button(9,26,170,label(rules.game().name().toLowerCase(Locale.ROOT)),0,edit && !moving);
@@ -66,8 +134,9 @@ public final class CardScreen extends Screen {
         boolean mine=false;
         for (i=0;i<rules.seats();i++) mine |= table.ready(i) && client.player.getUuid().equals(table.occupant(i));
         button(9,180,170,label(mine ? "cancel" : "deposit"),8,rules.wagering() && !table.playing() && !moving);
+        control(187,180,74,label("maid").getString(),()->{ panel=true; clearAndInit(); manage(28,0); },true);
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), b -> close())
-                .dimensions(x+187,y+180,114,18).build());
+                .dimensions(x+263,y+180,38,18).build());
     }
 
     @Override public void tick() {
@@ -87,6 +156,11 @@ public final class CardScreen extends Screen {
     @Override public void render(DrawContext c, int mx, int my, float delta) {
         super.render(c,mx,my,delta);
         c.drawCenteredTextWithShadow(textRenderer,title,x+155,y+10,0xffe1a1);
+        if (panel) {
+            if (ids.isEmpty()) c.drawTextWithShadow(textRenderer,label("empty_scan"),x+10,y+55,0xffdd97);
+            c.drawCenteredTextWithShadow(textRenderer,label("seat_help"),x+155,y+207,0xe7cf99);
+            return;
+        }
         c.drawCenteredTextWithShadow(textRenderer,label("seats",table.rules.seats()),x+244,y+31,0xffffff);
         c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(label("stake",table.stakeName()).getString(),168),x+10,y+140,0xffdd97);
         for (int i=0;i<9;i++) {
@@ -95,12 +169,12 @@ public final class CardScreen extends Screen {
         for (int i=0;i<table.rules.seats();i++) {
             UUID id=table.occupant(i);
             PlayerEntity p=id==null ? null : client.world.getPlayerByUuid(id);
-            Text name = table.maidSeat(i) ? label("maid") : p==null ? label(id==null ? "vacant" : "paid") : p.getName();
+            Text name = table.maidSeat(i) ? Text.literal(table.maidName(i)) : p==null ? label(id==null ? "vacant" : "paid") : p.getName();
             boolean dealer = i==0 && table.rules.layout()==CardLayout.DEALER;
             Text line = Text.literal((i+1)+"  ").append(dealer ? label("dealer") : Text.empty()).append(name);
             c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(line.getString(),108),x+190,y+55+i*15,
                     dealer ? 0xffdd97 : id==null ? 0xaac1bc : 0x92edb5);
         }
-        c.drawCenteredTextWithShadow(textRenderer,label(table.locked() ? "locked" : "hint"),x+155,y+207,0xe7cf99);
+        c.drawCenteredTextWithShadow(textRenderer,label(table.rules.wagering()?"maid_escrow":table.locked() ? "locked" : "hint"),x+155,y+207,0xe7cf99);
     }
 }

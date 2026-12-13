@@ -44,7 +44,16 @@ final class PokerHands {
     static int best(List<Integer> hole,List<Integer> board) {
         List<Integer> seven=new ArrayList<>(board);
         seven.addAll(hole);
+        if (seven.size()==5) return rank(seven);
         int best=0;
+        if (seven.size()==6) {
+            for (int i=0;i<6;i++) {
+                List<Integer> five=new ArrayList<>(seven);
+                five.remove(i);
+                best=Math.max(best,rank(five));
+            }
+            return best;
+        }
         for (int i=0;i<7;i++) for (int j=0;j<i;j++) {
             List<Integer> five=new ArrayList<>(seven);
             five.remove(i);

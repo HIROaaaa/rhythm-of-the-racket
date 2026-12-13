@@ -41,6 +41,27 @@ public enum CardLayout {
         return mix(radius(angle),target.radius(angle),t) + .56 + .15*Math.sin(Math.PI*t);
     }
 
+    /** Transient navigation progress. Restarting a brain cannot touch seat ownership. */
+    public static final class Approach {
+        private double best=Double.MAX_VALUE;
+        private int stalled;
+
+        public void reset() {
+            stalled=0;
+            best=Double.MAX_VALUE;
+        }
+
+        public boolean needsRecovery(double distance) {
+            if (distance<best-.08) {
+                best=distance;
+                stalled=0;
+            }
+            if (++stalled<240) return false;
+            reset();
+            return true;
+        }
+    }
+
     public static double progress(long start, long now, float partial) {
         if (start < 0 || now < start) return 1;
         double t = Math.min(1, (now - start + partial) / 20.0);
