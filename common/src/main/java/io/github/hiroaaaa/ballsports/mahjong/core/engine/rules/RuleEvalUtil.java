@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.core.engine.rules;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.algo.AgariHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MahjongTile;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.Meld;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerHand;
@@ -10,6 +11,15 @@ import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerHand;
 final class RuleEvalUtil {
 
     private RuleEvalUtil() {
+    }
+
+    // 同一拆分中和牌可放入顺子时，保留原有暗刻。
+    static boolean canCompleteSequence(AgariHelper.WinDecomposition dec, int tile) {
+        for (AgariHelper.ClosedGroup group : dec.getClosedGroups()) {
+            int start = group.getStartTile();
+            if (group.isSequence() && tile >= start && tile <= start + 2) return true;
+        }
+        return false;
     }
 
     static int[] buildClosedCountsForWin(PlayerHand hand, int winningTile, boolean tsumo) {

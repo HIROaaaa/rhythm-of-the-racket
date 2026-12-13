@@ -533,7 +533,7 @@ public final class MahjongCrosshairController {
                 return null;
             }
         }
-        return evaluateWaitsFrom13Counts(view, seat, counts);
+        return evaluateWaitsFrom13Counts(view, seat, counts, -1);
     }
 
     private static int resolveHoveredTileId(MahjongClientView view, int seat, MahjongTableLayout.RaycastHit hit) {
@@ -588,6 +588,9 @@ public final class MahjongCrosshairController {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.startGame(tablePos));
             } else if (view.getPhase() == GamePhase.AGARI || view.getPhase() == GamePhase.RYUKYOKU) {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.restartGame(tablePos));
+            } else if (view.getPhase() == GamePhase.DISCARD || view.getPhase() == GamePhase.WAIT_ACTION) {
+                dismissedPromptKey = null;
+                maybeAutoOpenActionPopup(mc, view);
             }
             return true;
         }
@@ -744,7 +747,7 @@ public final class MahjongCrosshairController {
         if (!hasSpecial && !selfLocked && phase == GamePhase.DISCARD && view.getCurrentSeat() == seat) {
             List<TenpaiCutCandidate> tenpaiOpts = computeAllTenpaiCutOptions(view, seat);
             if (!tenpaiOpts.isEmpty()) {
-                if (!view.isAllowTenpaiChange()) {
+                if (!view.isAllowTenpaiChange() && !"riichi".equals(view.getRuleId())) {
                     hasSpecial = true;
                 } else {
                     TenpaiPreview curTenpai = computeCurrentTenpai(view, seat);
@@ -755,7 +758,7 @@ public final class MahjongCrosshairController {
                 }
             }
         }
-        if (!hasSpecial || pendingRiichiMode) {
+        if (!hasSpecial || (pendingRiichiMode && !hasLegalActionType(view, ActionType.HU))) {
             return null;
         }
         return phase.name() + "|" + view.getTablePos() + "|" + view.getActionEventSeq() + "|" + view.getCurrentSeat();
@@ -806,10 +809,11 @@ public final class MahjongCrosshairController {
             return null;
         }
         counts[discardTile]--;
-        return evaluateWaitsFrom13Counts(view, seat, counts);
+        return evaluateWaitsFrom13Counts(view, seat, counts, discardTile);
     }
 
-    private static TenpaiPreview evaluateWaitsFrom13Counts(MahjongClientView view, int seat, int[] counts) {
+    private static TenpaiPreview evaluateWaitsFrom13Counts(MahjongClientView view, int seat, int[] counts,
+                                                            int plannedDiscard) {
         int lackOrdinal = view.getLackSuitOrdinal(seat);
         if (lackOrdinal >= 0) {
             for (int t = 0; t < 27; t++) {
@@ -827,7 +831,7 @@ public final class MahjongCrosshairController {
         boolean includeHonors = !isSichuan;
 
         List<Integer> rawWaits = UkeireHelper.findTenpaiWaits(
-            counts, meldCount, allow7, isSichuan, allow13, isMcr, isMcr, includeHonors);
+            counts, meldCount, allow7, isSichuan || isMcr, allow13, isMcr, isMcr, includeHonors);
         if (rawWaits.isEmpty()) {
             return null;
         }
@@ -836,11 +840,15 @@ public final class MahjongCrosshairController {
         for (int i = 0; i < 34; i++) {
             visible[i] = counts[i];
         }
-        if (view.hasDrawnTile(seat)) {
+        int[] exposed = new int[34];
+        List<Integer> riverSelf = new ArrayList<Integer>(view.getRiver(seat));
+        if (plannedDiscard >= 0) {
+            visible[plannedDiscard]++;
+            exposed[plannedDiscard]++;
+            riverSelf.add(plannedDiscard);
+        } else if (view.hasDrawnTile(seat)) {
             int dt = view.getDrawnTile(seat);
-            if (dt >= 0 && dt < 34) {
-                visible[dt]++;
-            }
+            if (dt >= 0 && dt < 34) visible[dt]++;
         }
         for (int d : view.getDoraIndicators()) {
             if (d >= 0 && d < 34) {
@@ -851,6 +859,7 @@ public final class MahjongCrosshairController {
             for (int t : view.getRiver(s)) {
                 if (t >= 0 && t < 34) {
                     visible[t]++;
+                    exposed[t]++;
                 }
             }
             for (MahjongClientView.MeldView mv : view.getMelds(s)) {
@@ -859,9 +868,13 @@ public final class MahjongCrosshairController {
                     visible[mv.getTiles().get(1)] = 4;
                     continue;
                 }
+                if (s != seat && mv.getTargetSeat() == seat && mv.getCalledTile() >= 0) {
+                    riverSelf.add(mv.getCalledTile());
+                }
                 for (int t : mv.getTiles()) {
                     if (t >= 0 && t < 34) {
                         visible[t]++;
+                        if (mv.getType() != MeldType.AN_GANG) exposed[t]++;
                     }
                 }
             }
@@ -885,7 +898,6 @@ public final class MahjongCrosshairController {
             requireMcrEightFan = view.isMcrEightFanMinimum();
         }
 
-        List<Integer> riverSelf = view.getRiver(seat);
         boolean furiten = false;
         List<Integer> finalWaits = new ArrayList<Integer>();
         List<Integer> rems = new ArrayList<Integer>();
@@ -897,7 +909,7 @@ public final class MahjongCrosshairController {
             boolean isTsumoOnly = false;
             if (isMcr) {
                 int eligibility = McrRule.classifyWaitEligibility(
-                    counts, coreMelds, flowerCount, seatWind, prevalentWind, requireMcrEightFan, w);
+                    counts, coreMelds, flowerCount, seatWind, prevalentWind, requireMcrEightFan, w, exposed[w] == 3);
                 if (eligibility == McrRule.WAIT_INVALID) {
                     continue;
                 }

@@ -206,25 +206,16 @@ class MahjongScoreMultiplierAndMcrRonTest {
 
     @Test
     void testMcrEightFanToggleOnVsOffAndTsumoOnlyClassification() {
-        // 构造 13 张：123m 456m 789m 234s 5p + 西（实际是 22p 雀头 wait 45s 等）
-        // 更简单精确：门前清(2) + 断幺(2) + 无字(1) + 缺一门(1) + 喜相逢(1) = 7 番（点炮不足 8 番，但自摸=不求人(4)+2+1+1+1=9 番！）
-        // 234m 456m 234s 567s + 3s 单钓？改为 234m 456m 345s 567s + 22s -> 吃开变成门前清(x)：
-        // 要用门清两面听 234m 567m 234s 67s + 55s -> 缺一门(1)+无字(1)+断幺(2)+一般高? 无+喜相逢(1) = 5 番（自摸不求人4+5=9，点炮门前清2+5=7！）
-        int[] closed13 = new int[34];
-        for (int t : new int[]{1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 13, 14, 15}) {
-            // 234m(1,2,3) 567m(4,5,6) 234s(10,11,12) 55s(13,13) 67s(14,15) -> 听 5/8条(13,16)? 13已经当雀头会成55+67 -> 听 5条/8条 (13->2223? 13,13,14,15 等待 13(5s)或16(8s))
-            closed13[t]++;
-        }
-        // Check 8s (16): closed=234m 567m 234s 678s 55s -> 缺一门(1)+无字(1)+断幺(2)+平和(2)+门前清(2) = 8 番；改把 5s 换成 1s/9m 破平和/断幺！
-        // 用 123m 567m 234s 56s 88p -> 碰不到一起；直接：123m 456m 234s 567p + 8p (单钓8p)：
-        // 门清点炮：门前清(2) + 平和(2) + 无字(1) + 单钓将(1)? 1+2+2+1=6 番（若带不求人自摸=4+2+1+1=8番！）
+        // 5678饼可和 5/8 饼，不是单钓。平和不重复计无字，自摸仅 7 番。
         int[] tsumoOnly13 = new int[34];
         for (int t : new int[]{0, 1, 2, 3, 4, 5, 10, 11, 12, 22, 23, 24, 25}) {
-            // 123m(0,1,2) 456m(3,4,5) 234s(10,11,12) 567p(22,23,24) 8p(25) -> 单钓 8p(25)!
             tsumoOnly13[t]++;
         }
-        // 点炮 8p(25): 门前清(2) + 连六(1) + 平和(2) + 无字(1) + 单钓将(1) = 7 番 (< 8 番)!
-        // 自摸 8p(25): 不求人(4) + 连六(1) + 平和(2) + 无字(1) + 单钓将(1) = 9 番 (>= 8 番)!
+        assertEquals(McrRule.WAIT_INVALID,
+            McrRule.classifyWaitEligibility(tsumoOnly13, Collections.<Meld>emptyList(), 0, 27, 27, true, 25));
+        // 234条换成 123条，与 123万构成喜相逢。点和 6 番，自摸 8 番。
+        tsumoOnly13[12]--;
+        tsumoOnly13[9]++;
         assertEquals(McrRule.WAIT_TSUMO_ONLY,
             McrRule.classifyWaitEligibility(tsumoOnly13, Collections.<Meld>emptyList(), 0, 27, 27, true, 25));
         assertEquals(McrRule.WAIT_RON_AND_TSUMO,
@@ -308,7 +299,7 @@ class MahjongScoreMultiplierAndMcrRonTest {
         tsumoUiGame.startRound(2002L);
         tsumoUiGame.applyAction(PlayerAction.draw(0));
         tsumoUiGame.getHand(0).clear();
-        for (int t : new int[]{0, 1, 2, 3, 4, 5, 10, 11, 12, 22, 23, 24, 25}) {
+        for (int t : new int[]{0, 1, 2, 3, 4, 5, 9, 10, 11, 22, 23, 24, 25}) {
             tsumoUiGame.getHand(0).addClosedTile(t);
         }
         tsumoUiGame.getHand(0).setDrawnTile(29);

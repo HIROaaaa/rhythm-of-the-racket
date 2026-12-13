@@ -67,6 +67,7 @@ public class MahjongActionPopupScreen extends Screen {
     private final BlockPos tablePos;
     private final String promptKey;
     private final List<ActionCard> cards = new ArrayList<ActionCard>();
+    private int cutPage;
     private ShowcaseMode showcaseMode = ShowcaseMode.NONE;
     private String lastBuiltKey = "";
     private String currentTenpaiSig = "";
@@ -267,8 +268,9 @@ public class MahjongActionPopupScreen extends Screen {
 
         // 2. 听牌 / 立直统一入口
         List<PlayerAction> riichiList = findAllActions(legal, ActionType.RIICHI);
-        boolean lockedMode = !view.isAllowTenpaiChange();
-        boolean selfLocked = view.isRiichi(seat) || (lockedMode && view.isTenpaiLocked(seat));
+        boolean riichiRule = "riichi".equals(view.getRuleId());
+        boolean lockedMode = !riichiRule && !view.isAllowTenpaiChange();
+        boolean selfLocked = view.isRiichi(seat) || (!view.isAllowTenpaiChange() && view.isTenpaiLocked(seat));
         List<MahjongCrosshairController.TenpaiCutCandidate> tenpaiOpts =
             (view.getPhase() == GamePhase.DISCARD && view.getCurrentSeat() == seat && !selfLocked)
                 ? MahjongCrosshairController.computeAllTenpaiCutOptions(view, seat)
@@ -286,15 +288,20 @@ public class MahjongActionPopupScreen extends Screen {
             c.w = 122;
             c.h = 44;
             c.onClick = () -> {
+                cutPage = 0;
                 showcaseMode = ShowcaseMode.RIICHI;
                 rebuildCards(MahjongNetwork.getClientView(tablePos));
             };
             built.add(c);
         }
 
-        if (!tenpaiOpts.isEmpty() && riichiList.isEmpty() && !selfLocked) {
+        if (!tenpaiOpts.isEmpty() && !selfLocked) {
             ActionCard c = new ActionCard();
-            if (lockedMode) {
+            if (riichiRule) {
+                c.title = "默听";
+                c.subtitle = "不立直 · 可改听";
+                c.w = 128;
+            } else if (lockedMode) {
                 c.title = "报听";
                 c.subtitle = "听牌锁定 · " + tenpaiOpts.size() + "种";
                 c.w = 132;
@@ -308,6 +315,7 @@ public class MahjongActionPopupScreen extends Screen {
             c.highlightTileId = tenpaiOpts.get(0).getCutTile();
             c.h = 44;
             c.onClick = () -> {
+                cutPage = 0;
                 showcaseMode = ShowcaseMode.TENPAI_DISCARD;
                 rebuildCards(MahjongNetwork.getClientView(tablePos));
             };
@@ -422,14 +430,18 @@ public class MahjongActionPopupScreen extends Screen {
 
         int rowH = 34;
         int rowGap = 5;
-        int totalRows = Math.min(6, filtered.size());
+        int perPage = Math.max(1, Math.min(6, (height - 70) / (rowH + rowGap)));
+        cutPage = Math.min(cutPage, Math.max(0, (filtered.size() - 1) / perPage));
+        int first = cutPage * perPage;
+        int totalRows = Math.min(perPage, filtered.size() - first);
         int cardW = 312;
         int baseBottom = this.height - 46;
         int topY = baseBottom - totalRows * (rowH + rowGap);
-        final boolean declareLockedTenpai = !riichiMode && !view.isAllowTenpaiChange();
+        final boolean declareLockedTenpai = !riichiMode && !"riichi".equals(view.getRuleId())
+            && !view.isAllowTenpaiChange();
 
         for (int i = 0; i < totalRows; i++) {
-            MahjongCrosshairController.TenpaiCutCandidate opt = filtered.get(i);
+            MahjongCrosshairController.TenpaiCutCandidate opt = filtered.get(first + i);
             PlayerAction actionToSend = riichiMode ? opt.getRiichiAction() : opt.getDiscardAction();
             ActionCard c = new ActionCard();
             c.x = this.width / 2 - cardW / 2;
@@ -467,6 +479,23 @@ public class MahjongActionPopupScreen extends Screen {
         };
         cards.add(back);
         this.passCard = back;
+        if (first > 0) addPageButton(-1, back.y);
+        if (first + totalRows < filtered.size()) addPageButton(1, back.y);
+    }
+
+    private void addPageButton(int direction, int y) {
+        ActionCard button = new ActionCard();
+        button.x = width / 2 + (direction < 0 ? -144 : 56);
+        button.y = y;
+        button.w = 88;
+        button.h = 22;
+        button.title = direction < 0 ? "上一页" : "下一页";
+        button.titleColor = 0xFFD0DAD4;
+        button.onClick = () -> {
+            cutPage += direction;
+            rebuildCards(MahjongNetwork.getClientView(tablePos));
+        };
+        cards.add(button);
     }
 
     private void layoutHorizontalWrapped(List<ActionCard> list, int bottomRowY) {
@@ -515,7 +544,8 @@ public class MahjongActionPopupScreen extends Screen {
             if (showcaseMode == ShowcaseMode.RIICHI) {
                 header = "选择切牌立直（宣言后锁定手牌，悬停同步抬起 3D 立牌）";
             } else if (showcaseMode == ShowcaseMode.TENPAI_DISCARD) {
-                header = !view.isAllowTenpaiChange()
+                header = "riichi".equals(view.getRuleId()) ? "选择默听切牌（荣和仍需有役，右键桌心可重开动作）"
+                    : !view.isAllowTenpaiChange()
                     ? "选择切牌报听（确认后锁定听牌，后续不可换听）"
                     : "选择切牌听牌（摸牌后可自由改听，悬停同步抬起 3D 立牌）";
             } else if (view.getPhase() == GamePhase.LACK_SELECTION) {

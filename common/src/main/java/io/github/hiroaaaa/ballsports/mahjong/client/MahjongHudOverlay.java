@@ -92,7 +92,7 @@ public final class MahjongHudOverlay {
         if (view.getDealerRuleOrdinal() == 0) {
             windText = windText + " · 骰庄";
         }
-        if (!view.isAllowTenpaiChange()) {
+        if (!view.isAllowTenpaiChange() && !"riichi".equals(view.getRuleId())) {
             windText = windText + " · 锁听";
         }
         if (view.isMuteMaidVoice()) {
@@ -173,6 +173,9 @@ public final class MahjongHudOverlay {
         } else if (!view.isAllowTenpaiChange() && view.isTenpaiLocked(seat)) {
             label = "已锁听(待和)";
             labelColor = 0xFFFFD868;
+        } else if ("riichi".equals(view.getRuleId())) {
+            label = "默听·可改听";
+            labelColor = 0xFF8BEEC4;
         } else if (!view.isAllowTenpaiChange()) {
             label = "听牌(可报听)";
             labelColor = 0xFF8BEEC4;

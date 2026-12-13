@@ -245,7 +245,7 @@ public final class RiichiRule implements MahjongRule {
         for (AgariHelper.WinDecomposition dec : decomps) {
             WinEvaluation ev = evaluateDecomposition(
                 game, hand, closed, dec, winningTile, tsumo, dealer, menzen,
-                riichi, ippatsu, isRobbingKong, isRinshan, isLastTile, seatWind, prevalentWind);
+                riichi, game.isDoubleRiichi(seat), ippatsu, isRobbingKong, isRinshan, isLastTile, seatWind, prevalentWind);
             if (ev.isValid() && (!best.isValid() || ev.getPoints() > best.getPoints()
                 || (ev.getPoints() == best.getPoints() && ev.getFan() > best.getFan()))) {
                 best = ev;
@@ -263,6 +263,7 @@ public final class RiichiRule implements MahjongRule {
                                                 boolean dealer,
                                                 boolean menzen,
                                                 boolean riichi,
+                                                boolean doubleRiichi,
                                                 boolean ippatsu,
                                                 boolean isRobbingKong,
                                                 boolean isRinshan,
@@ -281,6 +282,16 @@ public final class RiichiRule implements MahjongRule {
             return WinEvaluation.valid(13, 0, totalPts, yaku);
         }
 
+        if (RuleEvalUtil.isAllHonors(closed, melds)) {
+            yaku.add("字一色");
+            return WinEvaluation.valid(13, 0, computeTotalWinningScore(8000, dealer), yaku);
+        }
+        int kongs = 0;
+        for (Meld meld : melds) if (meld.isGang()) kongs++;
+        if (kongs == 4) {
+            yaku.add("四杠子");
+            return WinEvaluation.valid(13, 0, computeTotalWinningScore(8000, dealer), yaku);
+        }
         if (dec.getShape() == AgariHelper.WinShape.STANDARD) {
             if (isBigFourWinds(closed, melds)) {
                 yaku.add("大四喜");
@@ -292,10 +303,6 @@ public final class RiichiRule implements MahjongRule {
             }
             if (isBigThreeDragons(closed, melds)) {
                 yaku.add("大三元");
-                return WinEvaluation.valid(13, 0, computeTotalWinningScore(8000, dealer), yaku);
-            }
-            if (RuleEvalUtil.isAllHonors(closed, melds)) {
-                yaku.add("字一色");
                 return WinEvaluation.valid(13, 0, computeTotalWinningScore(8000, dealer), yaku);
             }
             if (RuleEvalUtil.isAllTerminals(closed, melds)) {
@@ -310,8 +317,8 @@ public final class RiichiRule implements MahjongRule {
 
         // 2. 普通役种判定（不含宝牌）
         if (riichi) {
-            han += 1;
-            yaku.add("立直");
+            han += doubleRiichi ? 2 : 1;
+            yaku.add(doubleRiichi ? "两立直" : "立直");
             if (ippatsu) {
                 han += 1;
                 yaku.add("一发");
@@ -333,7 +340,7 @@ public final class RiichiRule implements MahjongRule {
             han += 1;
             yaku.add("抢杠");
         }
-        if (isLastTile) {
+        if (isLastTile && !isRinshan && !isRobbingKong) {
             han += 1;
             yaku.add(tsumo ? "海底捞月" : "河底捞鱼");
         }
@@ -379,6 +386,18 @@ public final class RiichiRule implements MahjongRule {
             if (isAllTriplets(dec, melds)) {
                 han += 2;
                 yaku.add("对对胡");
+            }
+            if (kongs == 3) {
+                han += 2;
+                yaku.add("三杠子");
+            }
+            for (int rank = 0; rank < 9; rank++) {
+                if (countTripletForTile(dec, melds, rank) > 0 && countTripletForTile(dec, melds, rank + 9) > 0
+                    && countTripletForTile(dec, melds, rank + 18) > 0) {
+                    han += 2;
+                    yaku.add("三色同刻");
+                    break;
+                }
             }
             if (countConcealedTriplets(dec, melds, winningTile, tsumo) >= 3) {
                 han += 2;
@@ -489,7 +508,7 @@ public final class RiichiRule implements MahjongRule {
             }
         }
 
-        boolean ronTripletConsumed = false;
+        boolean ronTripletConsumed = RuleEvalUtil.canCompleteSequence(dec, winningTile);
         for (AgariHelper.ClosedGroup g : dec.getClosedGroups()) {
             if (g.isSequence()) {
                 continue;
@@ -509,28 +528,14 @@ public final class RiichiRule implements MahjongRule {
         if (dec.getPairTile() == winningTile) {
             fu += 2;
         } else {
-            boolean ryanmenOrShanpon = false;
-            for (AgariHelper.ClosedGroup g : dec.getClosedGroups()) {
-                if (!g.isSequence()) {
-                    if (g.getStartTile() == winningTile) {
-                        ryanmenOrShanpon = true;
-                        break;
-                    }
-                    continue;
-                }
-                int st = g.getStartTile();
-                int r = (st % 9) + 1;
-                if (winningTile == st && r != 7) {
-                    ryanmenOrShanpon = true;
+            for (AgariHelper.ClosedGroup group : dec.getClosedGroups()) {
+                if (!group.isSequence()) continue;
+                int start = group.getStartTile();
+                if (winningTile == start + 1 || (start % 9 == 0 && winningTile == start + 2)
+                    || (start % 9 == 6 && winningTile == start)) {
+                    fu += 2;
                     break;
                 }
-                if (winningTile == st + 2 && r != 1) {
-                    ryanmenOrShanpon = true;
-                    break;
-                }
-            }
-            if (!ryanmenOrShanpon) {
-                fu += 2;
             }
         }
 
@@ -655,7 +660,7 @@ public final class RiichiRule implements MahjongRule {
                 cnt++;
             }
         }
-        boolean ronSkipped = false;
+        boolean ronSkipped = RuleEvalUtil.canCompleteSequence(dec, winningTile);
         for (AgariHelper.ClosedGroup g : dec.getClosedGroups()) {
             if (g.isSequence()) {
                 continue;

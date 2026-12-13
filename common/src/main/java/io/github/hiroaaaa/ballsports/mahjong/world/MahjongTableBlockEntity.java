@@ -1531,7 +1531,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 if (idleWaitTicks >= HUMAN_OFFLINE_FALLBACK_TICKS) {
                     // 真人超时兜底托管，绝不卡死整桌
                     for (int s = 0; s < 4; s++) {
-                        if (game.isWaitingForAction(s)) {
+                        if (game.isWaitingForAction(s) && !hasHumanWinChoice(s)) {
                             applyActionTracked(ai.decideAction(game, s, aiDifficulty));
                             idleWaitTicks = 0;
                             markDirtyAndSync(false, null);
@@ -1594,7 +1594,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
             }
         } else {
             idleWaitTicks++;
-            if (idleWaitTicks >= HUMAN_OFFLINE_FALLBACK_TICKS) {
+            if (idleWaitTicks >= HUMAN_OFFLINE_FALLBACK_TICKS && !hasHumanWinChoice(activeSeat)) {
                 PlayerAction act = ai.decideAction(game, activeSeat, aiDifficulty);
                 if (applyActionTracked(act).isAccepted()) {
                     idleWaitTicks = 0;
@@ -1688,6 +1688,14 @@ public class MahjongTableBlockEntity extends BlockEntity {
         return -1;
     }
 
+    private boolean hasHumanWinChoice(int seat) {
+        if (!isHumanControlled(seat) || !(world instanceof ServerWorld)
+            || ((ServerWorld) world).getServer().getPlayerManager().getPlayer(seatOccupants[seat]) == null) return false;
+        for (PlayerAction action : game.getLegalActionsForSeat(seat)) {
+            if (action.getType() == ActionType.HU) return true;
+        }
+        return false;
+    }
     private boolean isHumanControlled(int seat) {
         return seatOccupants[seat] != null && seatIsHuman[seat] && !wageringSession.isSeatFolded(seat);
     }
