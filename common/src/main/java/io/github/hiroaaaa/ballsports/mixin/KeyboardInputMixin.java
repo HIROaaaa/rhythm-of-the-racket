@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
 import net.minecraft.client.input.Input;
 import net.minecraft.client.input.KeyboardInput;
@@ -17,6 +18,7 @@ public class KeyboardInputMixin {
 
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void ballsports$onKeyboardInputTick(boolean slowDown, float slowDownFactor, CallbackInfo ci) {
+		BattingClient.keyboard((Input) (Object) this);
 		BilliardsAimController.onKeyboardInput((Input) (Object) this);
 	}
 }

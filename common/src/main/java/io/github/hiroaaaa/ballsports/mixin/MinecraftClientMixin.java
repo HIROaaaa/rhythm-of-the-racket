@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClient;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
@@ -45,7 +46,7 @@ public class MinecraftClientMixin {
 			return;
 		}
 		ItemStack stack = client.player.getMainHandStack();
-		if (BilliardsAimController.tryConsumeLeftClick(client)) {
+		if (BattingClient.attack(client) || BilliardsAimController.tryConsumeLeftClick(client)) {
 			cir.setReturnValue(false);
 			cir.cancel();
 			return;
@@ -75,7 +76,7 @@ public class MinecraftClientMixin {
 	@Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onMahjongItemUse(CallbackInfo ci) {
 		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (BilliardsAimController.tryConsumeRightClick(client)
+		if (BattingClient.use(client) || BilliardsAimController.tryConsumeRightClick(client)
 				|| io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.tryConsumeRightClick(client)) {
 			ci.cancel();
 		}
@@ -91,6 +92,10 @@ public class MinecraftClientMixin {
 
 	@Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
 	private void ballsports$blockBreaking(boolean breaking, CallbackInfo ci) {
+		if (breaking && BattingClient.active()) {
+			ci.cancel();
+			return;
+		}
 		if (!breaking) {
 			return;
 		}

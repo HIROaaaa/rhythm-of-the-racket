@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
 
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.client.BaseballRenderer;
 import io.github.hiroaaaa.ballsports.sport.badminton.client.ShuttlecockRenderer;
@@ -110,6 +111,7 @@ public final class BallSportsClient {
 		clientHelper.registerBlockCutout(() -> ModBlocks.BADMINTON_NET);
 
 		ModClientNetworking.register();
+		BattingClient.register();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongClientNetworking.register();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientNetworking.register();
 		io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity.setClientVfxPredicates(

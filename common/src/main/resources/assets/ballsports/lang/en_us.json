@@ -1,4 +1,11 @@
 {
+	"baseball.ballsports.hit.home_run": "HOME RUN!",
+	"baseball.ballsports.hit.line_drive": "Line drive",
+	"baseball.ballsports.hit.grounder": "Grounder",
+	"baseball.ballsports.hit.pop_up": "Pop-up",
+	"baseball.ballsports.hit.foul": "Foul ball",
+	"baseball.ballsports.hit.swing_miss": "Swing and miss",
+	"baseball.ballsports.bat_controls": "Use to toggle stance · WASD to aim · Attack to swing",
 	"item.ballsports.baseball": "Baseball",
 	"item.ballsports.baseball_glove": "Baseball Glove",
 	"item.ballsports.baseball_bat": "Baseball Bat",

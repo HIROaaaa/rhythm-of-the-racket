@@ -1,4 +1,11 @@
 {
+	"baseball.ballsports.hit.home_run": "全垒打！",
+	"baseball.ballsports.hit.line_drive": "平飞安打",
+	"baseball.ballsports.hit.grounder": "滚地球",
+	"baseball.ballsports.hit.pop_up": "冲天球",
+	"baseball.ballsports.hit.foul": "界外球",
+	"baseball.ballsports.hit.swing_miss": "挥空",
+	"baseball.ballsports.bat_controls": "右键进入或退出击球模式 · WASD 调棒 · 左键挥棒",
 	"item.ballsports.baseball": "棒球",
 	"item.ballsports.baseball_glove": "棒球手套",
 	"item.ballsports.baseball_bat": "棒球棒",

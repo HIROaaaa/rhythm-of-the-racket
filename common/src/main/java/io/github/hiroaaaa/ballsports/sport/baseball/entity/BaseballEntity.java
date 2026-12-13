@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.entity;
 
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
+import io.github.hiroaaaa.ballsports.sport.baseball.BattingServer;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballHitResult;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballPhysics;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballPhysics.Flight;
@@ -82,7 +83,8 @@ public final class BaseballEntity extends Entity {
 		syncMotion();
 		batter = hit.kind == BaseballHitResult.Kind.HOME_RUN ? hitter.getUuid() : null;
 		origin = getPos();
-		if (batter != null) playSound(Baseball.CRACK, 1.2F, 1);
+		playSound(Baseball.CRACK, batter == null ? 0.75F : 1.2F, batter == null ? 0.82F : 1.12F);
+		((ServerWorld) getWorld()).spawnParticles(ParticleTypes.CRIT, getX(), getY()+0.09, getZ(), 8, 0.08, 0.08, 0.08, 0.12);
 	}
 
 	@Override
@@ -109,7 +111,9 @@ public final class BaseballEntity extends Entity {
 			Vec3d delta = vec(flight.velocity).multiply(BaseballPhysics.DT);
 			move(MovementType.SELF, delta);
 			Vec3d actual = getPos().subtract(start);
-			if (catchBall(world, start.add(0, 0.09, 0), actual)) return;
+			Vec3d center = start.add(0, 0.09, 0);
+			if (BattingServer.contact(this, center, actual, i, flight)) continue;
+			if (catchBall(world, center, actual)) return;
 			if (batter != null || flight.velocity.length() > 30 && i % 2 == 0) {
 				world.spawnParticles(batter != null ? ParticleTypes.END_ROD : ParticleTypes.CRIT,
 						getX(), getY() + 0.09, getZ(), 1, 0, 0, 0, 0);
@@ -141,7 +145,7 @@ public final class BaseballEntity extends Entity {
 
 	private boolean catchBall(ServerWorld world, Vec3d start, Vec3d delta) {
 		for (PlayerEntity player : world.getPlayers()) {
-			if (player.isSpectator() || !player.isAlive() || player.squaredDistanceTo(this) > 16) continue;
+			if (BattingServer.active(player) || player.isSpectator() || !player.isAlive() || player.squaredDistanceTo(this) > 16) continue;
 			Hand hand = player.getMainHandStack().isOf(Baseball.GLOVE) ? Hand.MAIN_HAND : Hand.OFF_HAND;
 			if (!BaseballPhysics.canCatch(player.getStackInHand(hand).isOf(Baseball.GLOVE),
 					vector(start.subtract(player.getEyePos())), vector(delta), vector(player.getRotationVec(1)))
@@ -167,7 +171,7 @@ public final class BaseballEntity extends Entity {
 		long distance = Math.round(Math.hypot(getX() - origin.x, getZ() - origin.z));
 		for (PlayerEntity player : world.getPlayers()) {
 			if (player.getUuid().equals(batter) || player.squaredDistanceTo(origin) < 4096) {
-				player.sendMessage(Text.translatable("baseball.ballsports.home_run", distance), true);
+				player.sendMessage(Text.translatable("baseball.ballsports.home_run", distance).formatted(net.minecraft.util.Formatting.GOLD), true);
 			}
 		}
 		batter = null;

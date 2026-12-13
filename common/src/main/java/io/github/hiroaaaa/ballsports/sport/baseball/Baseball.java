@@ -19,6 +19,7 @@ public final class Baseball {
 	private Baseball() {}
 
 	public static void register() {
+		BattingServer.register();
 		Registrar.item("baseball", BaseballItem::new, v -> BALL = v);
 		Registrar.item("baseball_bat", BaseballBatItem::new, v -> BAT = v);
 		Registrar.item("baseball_glove", BaseballGloveItem::new, v -> GLOVE = v);

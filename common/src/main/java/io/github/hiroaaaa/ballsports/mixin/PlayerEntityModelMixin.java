@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingRenderer;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsModelPose;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
 import net.minecraft.client.MinecraftClient;
@@ -41,6 +42,7 @@ public class PlayerEntityModelMixin {
 												float animationProgress, float headYaw, float headPitch,
 												CallbackInfo ci) {
 		if (this.ballsports$billiardsPivotsDirty) {
+			BattingRenderer.reset((PlayerEntityModel<?>) (Object) this);
 			BilliardsClientAnimator.restoreStandingPivots((PlayerEntityModel<?>) (Object) this);
 			this.ballsports$billiardsPivotsDirty = false;
 		}
@@ -60,7 +62,7 @@ public class PlayerEntityModelMixin {
 		BallSportsModelPose.PoseState st = BallSportsModelPose.stateFor(player.getUuid());
 		PlayerEntityModel<?> model = (PlayerEntityModel<?>) (Object) this;
 		float tickDelta = MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
-		if (BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)) {
+		if (BattingRenderer.apply(player, model, tickDelta) || BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)) {
 			this.ballsports$billiardsPivotsDirty = true;
 			BallSportsModelPose.clearModelBendsIfNeeded(st,
 					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg);

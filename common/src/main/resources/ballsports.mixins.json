@@ -8,6 +8,7 @@
 		"MinecraftClientMixin",
 		"MouseMixin",
 		"HeldItemRendererMixin",
+		"BaseballHeldItemMixin",
 		"HeldItemRendererInvoker",
 		"PlayerEntityModelMixin",
 		"ModelPartAccessor",

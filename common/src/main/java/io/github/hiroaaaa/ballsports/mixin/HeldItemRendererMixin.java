@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingRenderer;
 import io.github.hiroaaaa.ballsports.core.client.PaddlePoseCache;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsAnimations;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClient;
@@ -48,12 +49,16 @@ public class HeldItemRendererMixin {
 	@Unique
 	private boolean ballsports$pushedInRenderItem;
 
-	@Inject(method = "renderFirstPersonItem", at = @At("HEAD"))
+	@Inject(method = "renderFirstPersonItem", at = @At("HEAD"), cancellable = true)
 	private void ballsports$trackFirstPerson(AbstractClientPlayerEntity player, float tickDelta,
 											 float pitch, Hand hand, float swingProgress, ItemStack item,
 											 float equipProgress, MatrixStack matrices,
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
+		if (BattingRenderer.first(player, hand, tickDelta, matrices, vertexConsumers, light)) {
+			ci.cancel();
+			return;
+		}
 		this.ballsports$isPaddleInFirstPerson = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
 				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
 				|| (item.getItem() instanceof BilliardsCueItem

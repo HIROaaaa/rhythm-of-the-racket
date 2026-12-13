@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingRenderer;
 import io.github.hiroaaaa.ballsports.core.client.BendySodiumCompat;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.render.VertexConsumer;
@@ -56,6 +57,10 @@ public abstract class ModelPartBendCompatMixin {
 			return;
 		}
 		if (this.cuboids.isEmpty() && this.children.isEmpty()) {
+			return;
+		}
+		if (BattingRenderer.renderLimb((ModelPart) (Object) this, matrices, vertices, light, overlay, color)) {
+			ci.cancel();
 			return;
 		}
 		if (!BendySodiumCompat.shouldRenderVanilla((ModelPart) (Object) this)) {
