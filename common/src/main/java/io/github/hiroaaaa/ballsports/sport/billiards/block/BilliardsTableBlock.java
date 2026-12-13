@@ -240,6 +240,10 @@ public class BilliardsTableBlock extends BlockWithEntity {
 	@Override
 	public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
 		if (!state.isOf(newState.getBlock()) && !world.isClient) {
+			BlockEntity be = world.getBlockEntity(pos);
+			if (be instanceof BilliardsTableBlockEntity) {
+				((BilliardsTableBlockEntity) be).onTableBroken();
+			}
 			clearSurroundingParts(world, pos, state);
 		}
 		super.onStateReplaced(state, world, pos, newState, moved);

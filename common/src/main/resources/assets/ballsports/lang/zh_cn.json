@@ -1033,5 +1033,8 @@
   "baseball.ballsports.home_run": "全垒打！飞行距离 %s 米",
   "subtitles.ballsports.baseball.throw": "棒球呼啸",
   "subtitles.ballsports.baseball.catch": "手套接球",
-  "subtitles.ballsports.baseball.crack": "球棒清脆击球"
+  "subtitles.ballsports.baseball.crack": "球棒清脆击球",
+  "message.ballsports.billiards.bind_failed_series_locked": "计分板比赛进行期间无法更改女仆座位绑定",
+  "message.ballsports.billiards.bind_failed_maid_in_series": "该女仆当前正锁定在另一张球台的计分板比赛中",
+  "message.ballsports.billiards.bind_failed_maid_unavailable": "无法绑定女仆：女仆当前不可用或不属于你"
 }

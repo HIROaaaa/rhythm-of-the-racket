@@ -668,6 +668,140 @@ public final class BilliardsMaidStateLogic {
 		return 0;
 	}
 
+	public enum BindResult {
+		SUCCESS,
+		SERIES_LOCKED,
+		OTHER_TABLE_SERIES_LOCKED,
+		MAID_UNAVAILABLE,
+		INVALID_SEAT
+	}
+
+	public static boolean shouldReleaseDynamicSeatOnBehaviorStop(boolean validSportsState, boolean practiceMode) {
+		return practiceMode || !validSportsState;
+	}
+
+	public static void applyBindMaidToSeat(int maxSeats,
+										   int seatIndex,
+										   UUID maidUuid,
+										   UUID[] seatUuids,
+										   SeatKind[] seatKinds,
+										   UUID[] boundMaidUuids) {
+		if (maidUuid == null || seatUuids == null || seatKinds == null || boundMaidUuids == null) {
+			return;
+		}
+		int limit = Math.min(maxSeats, Math.min(seatUuids.length, Math.min(seatKinds.length, boundMaidUuids.length)));
+		if (seatIndex < 0 || seatIndex >= limit) {
+			return;
+		}
+		for (int i = 0; i < limit; i++) {
+			if (maidUuid.equals(boundMaidUuids[i])) {
+				boundMaidUuids[i] = null;
+			}
+			if (maidUuid.equals(seatUuids[i])) {
+				seatUuids[i] = null;
+				seatKinds[i] = SeatKind.OPEN;
+			}
+		}
+		boundMaidUuids[seatIndex] = maidUuid;
+		seatUuids[seatIndex] = maidUuid;
+		seatKinds[seatIndex] = SeatKind.MAID;
+	}
+
+	public static UUID applyUnbindSeat(int maxSeats,
+									   int seatIndex,
+									   UUID[] seatUuids,
+									   SeatKind[] seatKinds,
+									   UUID[] boundMaidUuids) {
+		if (seatUuids == null || seatKinds == null || boundMaidUuids == null) {
+			return null;
+		}
+		int limit = Math.min(maxSeats, Math.min(seatUuids.length, Math.min(seatKinds.length, boundMaidUuids.length)));
+		if (seatIndex < 0 || seatIndex >= limit) {
+			return null;
+		}
+		UUID removed = boundMaidUuids[seatIndex];
+		if (removed == null && seatKinds[seatIndex] == SeatKind.MAID) {
+			removed = seatUuids[seatIndex];
+		}
+		boundMaidUuids[seatIndex] = null;
+		if (seatKinds[seatIndex] == SeatKind.MAID || (removed != null && removed.equals(seatUuids[seatIndex]))) {
+			seatUuids[seatIndex] = null;
+			seatKinds[seatIndex] = SeatKind.OPEN;
+		}
+		if (removed != null) {
+			for (int i = 0; i < limit; i++) {
+				if (removed.equals(boundMaidUuids[i])) {
+					boundMaidUuids[i] = null;
+				}
+				if (removed.equals(seatUuids[i]) && seatKinds[i] == SeatKind.MAID) {
+					seatUuids[i] = null;
+					seatKinds[i] = SeatKind.OPEN;
+				}
+			}
+		}
+		return removed;
+	}
+
+	public static boolean applyUnbindMaidByUuid(int maxSeats,
+												  UUID maidUuid,
+												  UUID[] seatUuids,
+												  SeatKind[] seatKinds,
+												  UUID[] boundMaidUuids) {
+		if (maidUuid == null || seatUuids == null || seatKinds == null || boundMaidUuids == null) {
+			return false;
+		}
+		int limit = Math.min(maxSeats, Math.min(seatUuids.length, Math.min(seatKinds.length, boundMaidUuids.length)));
+		boolean changed = false;
+		for (int i = 0; i < limit; i++) {
+			if (maidUuid.equals(boundMaidUuids[i])) {
+				boundMaidUuids[i] = null;
+				changed = true;
+			}
+			if (maidUuid.equals(seatUuids[i])) {
+				seatUuids[i] = null;
+				seatKinds[i] = SeatKind.OPEN;
+				changed = true;
+			}
+		}
+		return changed;
+	}
+
+	public static boolean repairBoundSeats(int maxSeats,
+										   UUID[] seatUuids,
+										   SeatKind[] seatKinds,
+										   UUID[] boundMaidUuids) {
+		if (seatUuids == null || seatKinds == null || boundMaidUuids == null) {
+			return false;
+		}
+		int limit = Math.min(maxSeats, Math.min(seatUuids.length, Math.min(seatKinds.length, boundMaidUuids.length)));
+		boolean changed = false;
+		for (int i = 0; i < limit; i++) {
+			UUID bound = boundMaidUuids[i];
+			if (bound == null) {
+				continue;
+			}
+			for (int j = i + 1; j < limit; j++) {
+				if (bound.equals(boundMaidUuids[j])) {
+					boundMaidUuids[j] = null;
+					changed = true;
+				}
+			}
+			if (!bound.equals(seatUuids[i]) || seatKinds[i] != SeatKind.MAID) {
+				seatUuids[i] = bound;
+				seatKinds[i] = SeatKind.MAID;
+				changed = true;
+			}
+			for (int j = 0; j < limit; j++) {
+				if (j != i && bound.equals(seatUuids[j])) {
+					seatUuids[j] = null;
+					seatKinds[j] = SeatKind.OPEN;
+					changed = true;
+				}
+			}
+		}
+		return changed;
+	}
+
 	public static void preserveMaidSeatsOnRerack(int maxSeats,
 												 UUID[] seatUuids,
 												 SeatKind[] seatKinds,
@@ -687,5 +821,6 @@ public final class BilliardsMaidStateLogic {
 				seatKinds[i] = SeatKind.OPEN;
 			}
 		}
+		repairBoundSeats(maxSeats, seatUuids, seatKinds, boundMaidUuids);
 	}
 }

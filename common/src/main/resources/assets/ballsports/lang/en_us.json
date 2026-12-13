@@ -1033,5 +1033,8 @@
   "baseball.ballsports.home_run": "Home run! %s m",
   "subtitles.ballsports.baseball.throw": "Baseball whistles",
   "subtitles.ballsports.baseball.catch": "Glove snaps",
-  "subtitles.ballsports.baseball.crack": "Bat cracks"
+  "subtitles.ballsports.baseball.crack": "Bat cracks",
+  "message.ballsports.billiards.bind_failed_series_locked": "Cannot change maid bindings while a scoreboard match is active",
+  "message.ballsports.billiards.bind_failed_maid_in_series": "This maid is currently locked in another table's scoreboard match",
+  "message.ballsports.billiards.bind_failed_maid_unavailable": "Cannot bind maid: maid is unavailable or not owned by you"
 }

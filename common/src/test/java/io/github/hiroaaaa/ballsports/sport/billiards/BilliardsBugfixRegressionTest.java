@@ -23,6 +23,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEng
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.ShotOutcome;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngine.SnookerTargetPhase;
+import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -292,5 +295,102 @@ class BilliardsBugfixRegressionTest {
 
 		assertTrue(MatchStamina.isEnabledForSport(SportType.BADMINTON, true));
 		assertFalse(MatchStamina.isEnabledForSport(SportType.BADMINTON, false));
+	}
+
+	@Test
+	void brainRestartAndTaskExpiryDoNotDetachMaidSeatOrBinding() {
+		assertFalse(BilliardsMaidStateLogic.shouldReleaseDynamicSeatOnBehaviorStop(true, false));
+		assertTrue(BilliardsMaidStateLogic.shouldReleaseDynamicSeatOnBehaviorStop(false, false));
+		assertTrue(BilliardsMaidStateLogic.shouldReleaseDynamicSeatOnBehaviorStop(true, true));
+
+		UUID human = UUID.randomUUID();
+		UUID maidA = UUID.randomUUID();
+		UUID[] seats = new UUID[]{human, null, null, null};
+		SeatKind[] kinds = new SeatKind[]{SeatKind.PLAYER, SeatKind.OPEN, SeatKind.OPEN, SeatKind.OPEN};
+		UUID[] bound = new UUID[]{null, null, null, null};
+
+		BilliardsMaidStateLogic.applyBindMaidToSeat(4, 1, maidA, seats, kinds, bound);
+		for (int restart = 0; restart < 5; restart++) {
+			assertFalse(BilliardsMaidStateLogic.shouldReleaseDynamicSeatOnBehaviorStop(true, false));
+			assertFalse(BilliardsMaidStateLogic.repairBoundSeats(4, seats, kinds, bound));
+			assertEquals(maidA, bound[1]);
+			assertEquals(maidA, seats[1]);
+			assertEquals(SeatKind.MAID, kinds[1]);
+			BilliardsMaidStateLogic.preserveMaidSeatsOnRerack(4, seats, kinds, bound);
+			assertEquals(maidA, bound[1]);
+			assertEquals(maidA, seats[1]);
+		}
+	}
+
+	@Test
+	void chunkUnloadOrBridgeAbsentDoesNotDropPersistentBinding() {
+		UUID maidId = UUID.randomUUID();
+		assertEquals(BilliardsMaidBridge.MaidBindStatus.UNLOADED,
+				BilliardsMaidBridge.tryCheckMaidStatus(null, maidId));
+		assertEquals(BilliardsMaidBridge.MaidBindStatus.UNLOADED,
+				BilliardsMaidBridge.tryCheckMaidStatus(null, null));
+		assertNotEquals(BilliardsMaidBridge.MaidBindStatus.INVALID_OR_DEAD,
+				BilliardsMaidBridge.tryCheckMaidStatus(null, maidId));
+	}
+
+	@Test
+	void repeatedUnbindRebindAndHalfDetachedSelfHealing() {
+		UUID maidA = UUID.randomUUID();
+		UUID maidB = UUID.randomUUID();
+		UUID[] seats = new UUID[4];
+		SeatKind[] kinds = new SeatKind[]{SeatKind.OPEN, SeatKind.OPEN, SeatKind.OPEN, SeatKind.OPEN};
+		UUID[] bound = new UUID[4];
+
+		for (int cycle = 0; cycle < 4; cycle++) {
+			BilliardsMaidStateLogic.applyBindMaidToSeat(4, 1, maidA, seats, kinds, bound);
+			assertEquals(maidA, bound[1]);
+			assertEquals(maidA, seats[1]);
+			assertEquals(SeatKind.MAID, kinds[1]);
+
+			BilliardsMaidStateLogic.preserveMaidSeatsOnRerack(4, seats, kinds, bound);
+			assertEquals(maidA, seats[1]);
+
+			UUID removed = BilliardsMaidStateLogic.applyUnbindSeat(4, 1, seats, kinds, bound);
+			assertEquals(maidA, removed);
+			assertNull(bound[1]);
+			assertNull(seats[1]);
+			assertEquals(SeatKind.OPEN, kinds[1]);
+		}
+
+		// Re-bind to a new seat clears old seat and moves cleanly
+		BilliardsMaidStateLogic.applyBindMaidToSeat(4, 1, maidA, seats, kinds, bound);
+		BilliardsMaidStateLogic.applyBindMaidToSeat(4, 3, maidA, seats, kinds, bound);
+		assertNull(bound[1]);
+		assertNull(seats[1]);
+		assertEquals(SeatKind.OPEN, kinds[1]);
+		assertEquals(maidA, bound[3]);
+		assertEquals(maidA, seats[3]);
+		assertEquals(SeatKind.MAID, kinds[3]);
+
+		assertTrue(BilliardsMaidStateLogic.applyUnbindMaidByUuid(4, maidA, seats, kinds, bound));
+		assertNull(bound[3]);
+		assertNull(seats[3]);
+
+		// Half-detached & duplicate seat self-healing
+		bound[0] = maidA;
+		seats[0] = null;
+		kinds[0] = SeatKind.OPEN;
+		seats[2] = maidA;
+		kinds[2] = SeatKind.MAID;
+		assertTrue(BilliardsMaidStateLogic.repairBoundSeats(4, seats, kinds, bound));
+		assertEquals(maidA, seats[0]);
+		assertEquals(SeatKind.MAID, kinds[0]);
+		assertNull(seats[2]);
+		assertEquals(SeatKind.OPEN, kinds[2]);
+
+		// Re-binding when stale dynamic seat residue exists in another slot must purge it cleanly
+		seats[2] = maidB;
+		kinds[2] = SeatKind.MAID;
+		BilliardsMaidStateLogic.applyBindMaidToSeat(4, 1, maidB, seats, kinds, bound);
+		assertNull(seats[2]);
+		assertEquals(SeatKind.OPEN, kinds[2]);
+		assertEquals(maidB, bound[1]);
+		assertEquals(maidB, seats[1]);
+		assertEquals(SeatKind.MAID, kinds[1]);
 	}
 }

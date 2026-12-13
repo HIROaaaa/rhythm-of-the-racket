@@ -93,8 +93,13 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	private BlockPos lastPoseTablePos;
 
 	public MaidBilliardsBehavior() {
-		super(ImmutableMap.of(), 2400, 2400);
+		super(ImmutableMap.of(), Integer.MAX_VALUE, Integer.MAX_VALUE);
 		this.setMaxCheckRate(1);
+	}
+
+	@Override
+	protected boolean isTimeLimitExceeded(long time) {
+		return false;
 	}
 
 	@Override
@@ -102,7 +107,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		if (!super.shouldRun(world, maid) || !isValidState(maid)) {
 			return false;
 		}
-		return resolveTargetTableForMaid(world, maid, 14.0) != null;
+		return resolveTargetTableForMaid(world, maid, 15.0) != null;
 	}
 
 	@Override
@@ -118,9 +123,21 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
-		MaidSportsMovement.release(maid);
+		this.setNextCheckTickCount(0);
 		clearMaidPose(world, maid);
-		releaseCurrentTable(world, maid);
+		BilliardsTableBlockEntity active = getLoadedActiveTable(world);
+		boolean valid = isValidState(maid);
+		if (active != null && maid != null
+				&& BilliardsMaidStateLogic.shouldReleaseDynamicSeatOnBehaviorStop(valid, active.isPractice())) {
+			active.releaseDynamicMaidSeat(maid.getUuid());
+		}
+		boolean stillAssigned = active != null && maid != null && valid
+				&& (active.isMaidBoundHere(maid.getUuid()) || active.isMaidSeated(maid.getUuid()));
+		if (!stillAssigned) {
+			MaidSportsMovement.release(maid);
+		}
+		this.activeTablePos = null;
+		this.turn.reset();
 		resetPlan();
 	}
 
@@ -146,10 +163,13 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected void keepRunning(ServerWorld world, EntityMaid maid, long time) {
-		BilliardsTableBlockEntity table = resolveTargetTableForMaid(world, maid, 14.0);
+		BilliardsTableBlockEntity table = resolveTargetTableForMaid(world, maid, 15.0);
 		if (table == null) {
 			finishRunning(world, maid, time);
 			return;
+		}
+		if (table.isMaidBoundHere(maid.getUuid())) {
+			table.repairBoundSeat(maid.getUuid());
 		}
 		if (this.stroke.phase() == Phase.FOLLOW_THROUGH && table.getPos().equals(this.activeTablePos)) {
 			MaidSportsMovement.playing(maid);
@@ -180,8 +200,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 				clearMaidPose(world, maid);
 				this.turn.reset();
 				resetPlan();
-				MaidMotionController.forceBrakeAndStopNav(maid, true);
-				faceTableCenter(maid, table);
+				stationNearTable(maid, table, true);
 				return;
 			}
 			finishRunning(world, maid, time);
@@ -194,7 +213,8 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		}
 		this.activeTablePos = table.getPos();
 		boolean canAct = table.canMaidAct(maid.getUuid(), isHumanNearHoldingCue(world, table));
-		if (!canAct && !table.isMaidSeated(maid.getUuid())) {
+		boolean boundOrSeated = table.isMaidBoundHere(maid.getUuid()) || table.isMaidSeated(maid.getUuid());
+		if (!canAct && !boundOrSeated) {
 			finishRunning(world, maid, time);
 			return;
 		}
@@ -205,8 +225,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			clearMaidPose(world, maid);
 			this.turn.reset();
 			resetPlan();
-			MaidMotionController.forceBrakeAndStopNav(maid, table.isRackingInProgress());
-			faceTableCenter(maid, table);
+			stationNearTable(maid, table, table.isRackingInProgress());
 			return;
 		}
 
@@ -403,7 +422,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		BilliardsTableBlockEntity bound = BilliardsTableBlockEntity.findBoundTable(world, maid.getUuid());
 		if (bound != null) {
 			double dSq = Vec3d.ofCenter(bound.getPos()).squaredDistanceTo(maid.getPos());
-			return !bound.isPractice() && dSq <= 24.0 * 24.0 ? bound : null;
+			return !bound.isPractice() && dSq <= 48.0 * 48.0 ? bound : null;
 		}
 		BilliardsTableBlockEntity nearby = BilliardsTableCoords.findNearestTable(world, maid.getPos(), unboundRadius);
 		return nearby != null && !nearby.isPractice() ? nearby : null;
@@ -621,12 +640,46 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		}
 	}
 
-	private void releaseCurrentTable(ServerWorld world, EntityMaid maid) {
-		if (world != null && this.activeTablePos != null && world.isChunkLoaded(this.activeTablePos)) {
-			BlockEntity be = world.getBlockEntity(this.activeTablePos);
-			if (be instanceof BilliardsTableBlockEntity) {
-				((BilliardsTableBlockEntity) be).releaseMaidSeat(maid.getUuid());
+	private void stationNearTable(EntityMaid maid, BilliardsTableBlockEntity table, boolean stopNav) {
+		Vec3d center = Vec3d.ofCenter(table.getPos());
+		if (MaidMotionController.horizDist(maid.getPos(), center) > 6.5) {
+			TableDimensions dims = table.getDimensions();
+			double[] curMeters = BilliardsTableCoords.worldToLocal(
+					table.getPos(), table.getFacing(), maid.getX(), maid.getZ());
+			double halfL = dims.footprintHalfLenBlocks() + 0.95;
+			double halfW = dims.footprintHalfWidBlocks() + 0.95;
+			double bx = curMeters[0] * BilliardsTableCoords.RENDER_SCALE;
+			double bz = curMeters[1] * BilliardsTableCoords.RENDER_SCALE;
+			double tx = Math.max(-halfL, Math.min(halfL, bx));
+			double tz = Math.max(-halfW, Math.min(halfW, bz));
+			if (Math.abs(tx) < halfL - 0.1 && Math.abs(tz) < halfW - 0.1) {
+				if (Math.abs(tx) / halfL > Math.abs(tz) / halfW) {
+					tx = tx >= 0.0 ? halfL : -halfL;
+				} else {
+					tz = tz >= 0.0 ? halfW : -halfW;
+				}
 			}
+			Vec3d waitTarget = localBlocksToWorldFloor(table, tx, tz);
+			MaidMotionController.driveTo(maid, waitTarget, 0.78F, false, true,
+					this.motionState, BILLIARDS_MOTION, 0.04);
+			return;
+		}
+		MaidMotionController.forceBrakeAndStopNav(maid, stopNav);
+		faceTableCenter(maid, table);
+	}
+
+	private BilliardsTableBlockEntity getLoadedActiveTable(ServerWorld world) {
+		if (world == null || this.activeTablePos == null || !world.isChunkLoaded(this.activeTablePos)) {
+			return null;
+		}
+		BlockEntity be = world.getBlockEntity(this.activeTablePos);
+		return be instanceof BilliardsTableBlockEntity ? (BilliardsTableBlockEntity) be : null;
+	}
+
+	private void releaseCurrentTable(ServerWorld world, EntityMaid maid) {
+		BilliardsTableBlockEntity active = getLoadedActiveTable(world);
+		if (active != null && maid != null) {
+			active.releaseDynamicMaidSeat(maid.getUuid());
 		}
 		this.activeTablePos = null;
 		this.turn.reset();
