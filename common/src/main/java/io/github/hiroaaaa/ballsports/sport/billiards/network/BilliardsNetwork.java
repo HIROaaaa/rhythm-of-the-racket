@@ -213,7 +213,8 @@ public final class BilliardsNetwork {
 		Vec3d cueWorld = BilliardsTableCoords.localToWorld(
 				tablePos, table.getFacing(), cue.x(), cue.z(), table.getDimensions());
 		double horizDist = Math.hypot(player.getX() - cueWorld.x, player.getZ() - cueWorld.z);
-		double maxWorldDist = BilliardsStanceLogic.maxCueReachMeters(effRest) * BilliardsTableCoords.RENDER_SCALE + 1.15;
+		double maxWorldDist = BilliardsStanceLogic.maxCueReachMeters(table.getDimensions(), effRest)
+				* BilliardsTableCoords.RENDER_SCALE + 1.15;
 		if (horizDist > maxWorldDist) {
 			return;
 		}
@@ -275,7 +276,8 @@ public final class BilliardsNetwork {
 			}
 		} else if (Double.isFinite(lx) && Double.isFinite(lz)) {
 			Vec3d target = BilliardsTableCoords.localToWorld(tablePos, table.getFacing(), lx, lz, table.getDimensions());
-			if (player.squaredDistanceTo(target) <= 7.0 * 7.0) {
+			double maxPlaceDist = table.getDimensions().isSnooker() ? 8.2 : 7.0;
+			if (player.squaredDistanceTo(target) <= maxPlaceDist * maxPlaceDist) {
 				table.placeCueBallForPlayer(lx, lz, player.getUuid());
 			}
 		}

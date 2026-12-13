@@ -85,6 +85,7 @@ public final class BilliardsAimController {
 	private static double camCueX;
 	private static double camCueZ;
 	private static boolean camRestCue;
+	private static boolean camSnookerTable;
 
 	private static BlockPos strokeTablePos;
 	private static double strokeYaw;
@@ -123,6 +124,7 @@ public final class BilliardsAimController {
 		actionNoticeTable = null;
 		lastCameraFrameNanos = 0L;
 		camTablePos = null;
+		camSnookerTable = false;
 		strokeTablePos = null;
 		hasStrikeOrigin = false;
 		strokeStartNanos = 0L;
@@ -193,7 +195,7 @@ public final class BilliardsAimController {
 	}
 
 	static BilliardsTableBlockEntity hudTable(MinecraftClient client) {
-		return inStance && activeTablePos != null ? getLoadedTable(client, activeTablePos) : resolveTargetTable(client, 6.2);
+		return inStance && activeTablePos != null ? getLoadedTable(client, activeTablePos) : resolveTargetTable(client, 7.6);
 	}
 
 	static boolean canNudgeAt(MinecraftClient client, BilliardsTableBlockEntity table) {
@@ -233,9 +235,10 @@ public final class BilliardsAimController {
 			return;
 		}
 		BilliardsTableBlockEntity table = target != null && target.isPractice() ? target : getLoadedTable(client, placementControlsPos);
+		double maxNudgeDist = table != null && table.getDimensions().isSnooker() ? 8.2 : 7.4;
 		if (table == null || !BilliardsCueItem.isHoldingCue(client.player) || table.isShotInProgress()
 				|| !table.getMatchEngine().canPlaceCueBall()
-				|| client.player.squaredDistanceTo(Vec3d.ofCenter(table.getPos())) > 7.4 * 7.4) {
+				|| client.player.squaredDistanceTo(Vec3d.ofCenter(table.getPos())) > maxNudgeDist * maxNudgeDist) {
 			placementControlsPos = null;
 			pendingArrows = 0;
 			return;
@@ -383,7 +386,7 @@ public final class BilliardsAimController {
 		Vec3d cueWorld = BilliardsTableCoords.localToWorld(tablePos, table.getFacing(), cue.x(), cue.z(), dims);
 		double horizMeters = Math.hypot(client.player.getX() - cueWorld.x, client.player.getZ() - cueWorld.z)
 				/ BilliardsTableCoords.RENDER_SCALE;
-		if (horizMeters > BilliardsStanceLogic.maxCueReachMeters(rest)) {
+		if (horizMeters > BilliardsStanceLogic.maxCueReachMeters(dims, rest)) {
 			String key = rest
 					? "message.ballsports.billiards.out_of_reach"
 					: "message.ballsports.billiards.out_of_reach_use_rest";
@@ -419,6 +422,7 @@ public final class BilliardsAimController {
 		camCueX = cue.x();
 		camCueZ = cue.z();
 		camRestCue = rest;
+		camSnookerTable = dims.isSnooker();
 		lastCameraFrameNanos = System.nanoTime();
 
 		lastSyncedElevation = elevation;
@@ -527,7 +531,7 @@ public final class BilliardsAimController {
 					anchorYaw, strokeElevation);
 			return true;
 		}
-		BilliardsTableBlockEntity table = resolveTargetTable(client, 6.2);
+		BilliardsTableBlockEntity table = resolveTargetTable(client, 7.6);
 		if (table != null && table.isPractice()) {
 			if (!hitTargetTable(client, table)) {
 				return false;
@@ -624,7 +628,7 @@ public final class BilliardsAimController {
 			Vec3d center = Vec3d.ofCenter(activeTablePos);
 			double dist = client.player.getPos().distanceTo(center);
 			double exitMaxDist = table.getDimensions().isSnooker()
-					? 7.4
+					? 8.2
 					: BilliardsStanceLogic.STANCE_EXIT_MAX_DIST_BLOCKS;
 			if (dist > exitMaxDist) {
 				exitStance(client, true);
@@ -777,7 +781,8 @@ public final class BilliardsAimController {
 
 		double activeCamYaw = isStrokeAnimating() ? strokeYaw : localYaw;
 		float s = (float) BilliardsStanceLogic.smoothStanceCurve(stanceProgress);
-		Vec3d cueWorld = BilliardsTableCoords.localToWorld(camTablePos, camTableFacing, camCueX, camCueZ);
+		TableDimensions camDims = camSnookerTable ? TableDimensions.STANDARD_SNOOKER : TableDimensions.STANDARD_CHINESE_EIGHT_BALL;
+		Vec3d cueWorld = BilliardsTableCoords.localToWorld(camTablePos, camTableFacing, camCueX, camCueZ, camDims);
 		Vec3d dir = BilliardsTableCoords.localYawToWorldDir(camTableFacing, activeCamYaw);
 
 		double activeElevation = isStrokeAnimating() ? strokeElevation : elevation;

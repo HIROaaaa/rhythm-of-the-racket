@@ -249,7 +249,10 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		if (time < this.retryAfter) {
 			return;
 		}
-		if (match.phase() == MatchPhase.BALL_IN_HAND) {
+		if (match.phase() == MatchPhase.BALL_IN_HAND
+				|| (match.phase() == MatchPhase.BREAK_READY
+						&& table.getDimensions().isSnooker()
+						&& BilliardsAiSolver.isSnookerBreakCueBlocked(table.getDimensions(), match.balls()))) {
 			double[] placement = BilliardsAiSolver.chooseFreeBallPlacementForMode(
 					table.getDimensions(), match.balls(), match.legalTargetBalls(), false, match.isFreeBallInD());
 			if (placement == null || !table.placeCueBall(placement[0], placement[1])) {
@@ -261,7 +264,10 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		}
 
 		if (this.stroke.phase() == Phase.IDLE) {
-			if (this.turn.needsFallback(time) && (this.pending == null || !this.pending.isDone())) {
+			boolean planTimedOut = table.getDimensions().isSnooker()
+					? (time - this.turn.startTick() >= 80)
+					: this.turn.needsFallback(time);
+			if (planTimedOut && (this.pending == null || !this.pending.isDone())) {
 				cancelPlanning();
 				this.plannedShot = null;
 			} else {
@@ -300,6 +306,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 					return;
 				}
 			}
+			this.turn.progress(time);
 			rebuildWaypointQueue(maid, table, this.standPos);
 			this.stroke.walk();
 		}
@@ -493,7 +500,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		}
 		double[] local = BilliardsTableCoords.worldToLocal(table.getPos(), table.getFacing(), pos.x, pos.z);
 		double anchor = BilliardsMaidStateLogic.computeMaidAnchorYaw(local[0], local[1], cue.x(), cue.z());
-		return Math.hypot(local[0] - cue.x(), local[1] - cue.z()) <= BilliardsStanceLogic.maxCueReachMeters(rest)
+		return Math.hypot(local[0] - cue.x(), local[1] - cue.z()) <= BilliardsStanceLogic.maxCueReachMeters(table.getDimensions(), rest)
 				&& BilliardsMaidStateLogic.isMaidAlignedWithShot(yaw, anchor, rest);
 	}
 
@@ -508,9 +515,12 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 		double[] margins = new double[]{
 				BilliardsMaidStateLogic.SAFE_CORRIDOR_DEFAULT_MARGIN_BLOCKS,
-				0.78
+				0.78,
+				BilliardsMaidStateLogic.SAFE_CORRIDOR_MIN_MARGIN_BLOCKS
 		};
-		double[] yawOffsetsDeg = new double[]{0.0, 6.0, -6.0, 11.0, -11.0, 14.0, -14.0};
+		double[] yawOffsetsDeg = rest
+				? new double[]{0.0, 6.0, -6.0, 11.0, -11.0, 14.0, -14.0, 18.0, -18.0}
+				: new double[]{0.0, 6.0, -6.0, 11.0, -11.0, 14.0, -14.0};
 		for (int mIdx = 0; mIdx < margins.length; mIdx++) {
 			for (int aIdx = 0; aIdx < yawOffsetsDeg.length; aIdx++) {
 				double probeYaw = localYaw + Math.toRadians(yawOffsetsDeg[aIdx]);
