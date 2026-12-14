@@ -149,6 +149,14 @@ public final class CardVault {
         return claims;
     }
 
+    int refundOne(UUID id) {
+        if (playing || id == null) {
+            return 0;
+        }
+        Integer removed = deposits.remove(id);
+        return removed == null ? 0 : removed;
+    }
+
     void write(NbtCompound tag) {
         NbtList list = new NbtList();
         deposits.forEach((id, count) -> {

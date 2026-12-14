@@ -297,7 +297,8 @@ public final class CardScreen extends Screen {
             @Override protected void applyValue() { sensitivity=Math.round(50+150*value)/100.; }
         });
         button(187,66,114,label("spectators",label(rules.spectators()?"on":"off")),CardRules.SPECTATORS,edit);
-        button(214,5,87,label("sounds",label(rules.sounds()?"on":"off")),CardRules.SOUNDS,true);
+        button(133,5,82,label("sounds",label(rules.sounds()?"on":"off")),CardRules.SOUNDS,true);
+        button(218,5,83,label("voices",label(rules.voices()?"on":"off")),CardRules.VOICES,true);
         button(187,202,114,label("speed",label("speed_"+rules.speed().name().toLowerCase(Locale.ROOT))),
                 CardRules.SPEED,true);
         control(187,180,74,label("maid").getString(),()->{ panel=true; clearAndInit(); manage(28,0); },true);
@@ -334,15 +335,18 @@ public final class CardScreen extends Screen {
     @Override public boolean mouseClicked(double mx, double my, int button) {
         if (!panel && seatMenu.isOpen()) {
             int activeSeats = displaySeats();
-            CardSettingsMenu.Rect seatPanel = seatMenu.panelRect(x + 135, y + 46, width, height, activeSeats);
-            CardSettingsMenu.Rect trigger = CardSettingsMenu.switchSeatButtonRect(x, y);
             UUID local = client.player.getUuid();
+            CardSettingsMenu.Rect seatPanel = seatMenu.panelRect(x + 135, y + 46, width, height, activeSeats, table.isHost(local));
+            CardSettingsMenu.Rect trigger = CardSettingsMenu.switchSeatButtonRect(x, y);
             CardSeatMenu.Action sel = seatMenu.handleClick(
                     mx, my, button, seatPanel, trigger, activeSeats,
                     table.seat(local), table.isHost(local), table.playing(), occupiedSeats(activeSeats));
             if (sel.outcome == CardSeatMenu.Outcome.MOVE_OR_SWAP) {
                 sendSeatOp(sel.fromSeat, sel.toSeat);
                 seatMenu.close();
+                clearAndInit();
+            } else if (sel.outcome == CardSeatMenu.Outcome.REMOVE_SEAT) {
+                sendDirect(CardTableBlockEntity.ACTION_SEAT_REMOVE, sel.fromSeat);
                 clearAndInit();
             } else if (sel.outcome == CardSeatMenu.Outcome.DENIED_OCCUPIED) {
                 seatNotice = label("seat_occupied_denied").getString();
@@ -516,10 +520,12 @@ public final class CardScreen extends Screen {
         c.drawTextWithShadow(tr, tr.trimToWidth(hint, panel.w - 8),
                 panel.x + 4, panel.y + CardSeatMenu.HEADER_HEIGHT + 3, hintColor);
         int hovered = menu.hoveredRow(mx, my, panel, seatCount);
+        boolean[] occupiedMask = new boolean[seatCount];
         for (int i = 0; i < seatCount; i++) {
             CardSettingsMenu.Rect r = menu.rowRect(panel, seatCount, i);
             UUID occ = table.occupant(i);
             boolean occupied = occ != null;
+            occupiedMask[i] = occupied;
             boolean selected = i == menu.selectedSeat();
             boolean self = localUuid != null && localUuid.equals(occ);
             boolean host = occ != null && table.isHost(occ);
@@ -560,13 +566,25 @@ public final class CardScreen extends Screen {
             int textColor = selected ? 0xfffff1b8 : !occupied ? 0xff9bb9b2 : host ? 0xffffe1a1 : 0xffe4f3ef;
             c.drawTextWithShadow(tr, left, r.x + 5, r.y + 4, textColor);
         }
+        if (isHost) {
+            CardSettingsMenu.Rect removeBtn = menu.removeButtonRect(panel, seatCount, true);
+            boolean active = menu.canRemove(seatCount, table.seat(localUuid), true, table.playing(), occupiedMask);
+            boolean hover = removeBtn.contains(mx, my);
+            int rim = !active ? 0xff4c5759 : hover ? 0xffffd86b : 0xffd16b58;
+            int fill = !active ? 0xff273234 : hover ? 0xffa6342c : 0xff7e231e;
+            c.fill(removeBtn.x - 1, removeBtn.y - 1, removeBtn.x + removeBtn.w + 1, removeBtn.y + removeBtn.h + 1, rim);
+            c.fill(removeBtn.x, removeBtn.y, removeBtn.x + removeBtn.w, removeBtn.y + removeBtn.h, fill);
+            c.drawCenteredTextWithShadow(tr, label("seat_remove"),
+                    removeBtn.x + removeBtn.w / 2, removeBtn.y + 4, active ? 0xfffff1e6 : 0xff7c8c8a);
+        }
         c.getMatrices().pop();
     }
 
     @Override public void render(DrawContext c, int mx, int my, float delta) {
         boolean modal = !panel && (menu.isOpen() || seatMenu.isOpen());
         super.render(c, modal ? -1 : mx, modal ? -1 : my, delta);
-        c.drawCenteredTextWithShadow(textRenderer,title,x+(panel?155:109),y+10,0xffe1a1);
+        if (panel) c.drawCenteredTextWithShadow(textRenderer,title,x+155,y+10,0xffe1a1);
+        else c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(title.getString(),120),x+9,y+10,0xffe1a1);
         if (panel) {
             if (ids.isEmpty()) c.drawTextWithShadow(textRenderer,label("empty_scan"),x+10,y+55,0xffdd97);
             c.drawCenteredTextWithShadow(textRenderer,label("seat_help"),x+155,y+207,0xe7cf99);
@@ -601,7 +619,8 @@ public final class CardScreen extends Screen {
         if (!modal && mx>=x+9 && mx<x+179 && my>=y+202 && my<y+220)
             c.drawTooltip(textRenderer,label(table.rules.wagering()?"maid_escrow":"cursor_help"),mx,my);
         if (!panel && seatMenu.isOpen()) {
-            CardSettingsMenu.Rect seatPanel = seatMenu.panelRect(x + 135, y + 46, width, height, activeSeats);
+            CardSettingsMenu.Rect seatPanel = seatMenu.panelRect(x + 135, y + 46, width, height, activeSeats,
+                    table.isHost(client.player.getUuid()));
             renderSeatMenu(c, textRenderer, client.world, table, seatMenu, seatPanel, activeSeats,
                     client.player.getUuid(), mx, my, seatNotice, seatNoticeUntil);
         } else if (modal) {

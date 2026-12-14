@@ -225,5 +225,165 @@
   "maid.normal_lose_5": {
     "subtitle": "voice.ballsports.maid_normal_lose_5",
     "sounds": [{"name": "ballsports:maid/maid_normal_lose_5", "attenuation_distance": 48}]
+  },
+  "card.voice.card_start": {
+    "subtitle": "card.ballsports.voice_line.card_start",
+    "sounds": [{"name": "ballsports:card/voice/card_start", "stream": false}]
+  },
+  "card.voice.card_pass": {
+    "subtitle": "card.ballsports.voice_line.card_pass",
+    "sounds": [{"name": "ballsports:card/voice/card_pass", "stream": false}]
+  },
+  "card.voice.card_win": {
+    "subtitle": "card.ballsports.voice_line.card_win",
+    "sounds": [{"name": "ballsports:card/voice/card_win", "stream": false}]
+  },
+  "card.voice.card_lose": {
+    "subtitle": "card.ballsports.voice_line.card_lose",
+    "sounds": [{"name": "ballsports:card/voice/card_lose", "stream": false}]
+  },
+  "card.voice.card_draw": {
+    "subtitle": "card.ballsports.voice_line.card_draw",
+    "sounds": [{"name": "ballsports:card/voice/card_draw", "stream": false}]
+  },
+  "card.voice.ddz_bid": {
+    "subtitle": "card.ballsports.voice_line.ddz_bid",
+    "sounds": [{"name": "ballsports:card/voice/ddz_bid", "stream": false}]
+  },
+  "card.voice.ddz_pass_bid": {
+    "subtitle": "card.ballsports.voice_line.ddz_pass_bid",
+    "sounds": [{"name": "ballsports:card/voice/ddz_pass_bid", "stream": false}]
+  },
+  "card.voice.ddz_straight": {
+    "subtitle": "card.ballsports.voice_line.ddz_straight",
+    "sounds": [{"name": "ballsports:card/voice/ddz_straight", "stream": false}]
+  },
+  "card.voice.ddz_plane": {
+    "subtitle": "card.ballsports.voice_line.ddz_plane",
+    "sounds": [{"name": "ballsports:card/voice/ddz_plane", "stream": false}]
+  },
+  "card.voice.ddz_bomb": {
+    "subtitle": "card.ballsports.voice_line.ddz_bomb",
+    "sounds": [{"name": "ballsports:card/voice/ddz_bomb", "stream": false}]
+  },
+  "card.voice.ddz_rocket": {
+    "subtitle": "card.ballsports.voice_line.ddz_rocket",
+    "sounds": [{"name": "ballsports:card/voice/ddz_rocket", "stream": false}]
+  },
+  "card.voice.ddz_last_cards": {
+    "subtitle": "card.ballsports.voice_line.ddz_last_cards",
+    "sounds": [{"name": "ballsports:card/voice/ddz_last_cards", "stream": false}]
+  },
+  "card.voice.ddz_spring": {
+    "subtitle": "card.ballsports.voice_line.ddz_spring",
+    "sounds": [{"name": "ballsports:card/voice/ddz_spring", "stream": false}]
+  },
+  "card.voice.ep_hit": {
+    "subtitle": "card.ballsports.voice_line.ep_hit",
+    "sounds": [{"name": "ballsports:card/voice/ep_hit", "stream": false}]
+  },
+  "card.voice.ep_stand": {
+    "subtitle": "card.ballsports.voice_line.ep_stand",
+    "sounds": [{"name": "ballsports:card/voice/ep_stand", "stream": false}]
+  },
+  "card.voice.ep_bust": {
+    "subtitle": "card.ballsports.voice_line.ep_bust",
+    "sounds": [{"name": "ballsports:card/voice/ep_bust", "stream": false}]
+  },
+  "card.voice.ep_five_dragon": {
+    "subtitle": "card.ballsports.voice_line.ep_five_dragon",
+    "sounds": [{"name": "ballsports:card/voice/ep_five_dragon", "stream": false}]
+  },
+  "card.voice.bj_hit": {
+    "subtitle": "card.ballsports.voice_line.bj_hit",
+    "sounds": [{"name": "ballsports:card/voice/bj_hit", "stream": false}]
+  },
+  "card.voice.bj_stand": {
+    "subtitle": "card.ballsports.voice_line.bj_stand",
+    "sounds": [{"name": "ballsports:card/voice/bj_stand", "stream": false}]
+  },
+  "card.voice.bj_double": {
+    "subtitle": "card.ballsports.voice_line.bj_double",
+    "sounds": [{"name": "ballsports:card/voice/bj_double", "stream": false}]
+  },
+  "card.voice.bj_split": {
+    "subtitle": "card.ballsports.voice_line.bj_split",
+    "sounds": [{"name": "ballsports:card/voice/bj_split", "stream": false}]
+  },
+  "card.voice.bj_blackjack": {
+    "subtitle": "card.ballsports.voice_line.bj_blackjack",
+    "sounds": [{"name": "ballsports:card/voice/bj_blackjack", "stream": false}]
+  },
+  "card.voice.bj_bust": {
+    "subtitle": "card.ballsports.voice_line.bj_bust",
+    "sounds": [{"name": "ballsports:card/voice/bj_bust", "stream": false}]
+  },
+  "card.voice.uno_skip": {
+    "subtitle": "card.ballsports.voice_line.uno_skip",
+    "sounds": [{"name": "ballsports:card/voice/uno_skip", "stream": false}]
+  },
+  "card.voice.uno_reverse": {
+    "subtitle": "card.ballsports.voice_line.uno_reverse",
+    "sounds": [{"name": "ballsports:card/voice/uno_reverse", "stream": false}]
+  },
+  "card.voice.uno_draw2": {
+    "subtitle": "card.ballsports.voice_line.uno_draw2",
+    "sounds": [{"name": "ballsports:card/voice/uno_draw2", "stream": false}]
+  },
+  "card.voice.uno_wild": {
+    "subtitle": "card.ballsports.voice_line.uno_wild",
+    "sounds": [{"name": "ballsports:card/voice/uno_wild", "stream": false}]
+  },
+  "card.voice.uno_draw4": {
+    "subtitle": "card.ballsports.voice_line.uno_draw4",
+    "sounds": [{"name": "ballsports:card/voice/uno_draw4", "stream": false}]
+  },
+  "card.voice.uno_call": {
+    "subtitle": "card.ballsports.voice_line.uno_call",
+    "sounds": [{"name": "ballsports:card/voice/uno_call", "stream": false}]
+  },
+  "card.voice.uno_catch": {
+    "subtitle": "card.ballsports.voice_line.uno_catch",
+    "sounds": [{"name": "ballsports:card/voice/uno_catch", "stream": false}]
+  },
+  "card.voice.tx_check": {
+    "subtitle": "card.ballsports.voice_line.tx_check",
+    "sounds": [{"name": "ballsports:card/voice/tx_check", "stream": false}]
+  },
+  "card.voice.tx_call": {
+    "subtitle": "card.ballsports.voice_line.tx_call",
+    "sounds": [{"name": "ballsports:card/voice/tx_call", "stream": false}]
+  },
+  "card.voice.tx_raise": {
+    "subtitle": "card.ballsports.voice_line.tx_raise",
+    "sounds": [{"name": "ballsports:card/voice/tx_raise", "stream": false}]
+  },
+  "card.voice.tx_fold": {
+    "subtitle": "card.ballsports.voice_line.tx_fold",
+    "sounds": [{"name": "ballsports:card/voice/tx_fold", "stream": false}]
+  },
+  "card.voice.tx_allin": {
+    "subtitle": "card.ballsports.voice_line.tx_allin",
+    "sounds": [{"name": "ballsports:card/voice/tx_allin", "stream": false}]
+  },
+  "card.voice.tx_showdown": {
+    "subtitle": "card.ballsports.voice_line.tx_showdown",
+    "sounds": [{"name": "ballsports:card/voice/tx_showdown", "stream": false}]
+  },
+  "card.voice.zjh_blind": {
+    "subtitle": "card.ballsports.voice_line.zjh_blind",
+    "sounds": [{"name": "ballsports:card/voice/zjh_blind", "stream": false}]
+  },
+  "card.voice.zjh_look": {
+    "subtitle": "card.ballsports.voice_line.zjh_look",
+    "sounds": [{"name": "ballsports:card/voice/zjh_look", "stream": false}]
+  },
+  "card.voice.zjh_compare": {
+    "subtitle": "card.ballsports.voice_line.zjh_compare",
+    "sounds": [{"name": "ballsports:card/voice/zjh_compare", "stream": false}]
+  },
+  "card.voice.zjh_leopard": {
+    "subtitle": "card.ballsports.voice_line.zjh_leopard",
+    "sounds": [{"name": "ballsports:card/voice/zjh_leopard", "stream": false}]
   }
 }

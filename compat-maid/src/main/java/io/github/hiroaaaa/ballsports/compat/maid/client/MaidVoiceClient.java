@@ -3,6 +3,9 @@ package io.github.hiroaaaa.ballsports.compat.maid.client;
 import com.github.tartaricacid.touhoulittlemaid.client.sound.data.MaidAISoundInstance;
 import com.github.tartaricacid.touhoulittlemaid.client.sound.data.MaidSoundInstance;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
+import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
+import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.compat.maid.mixin.MaidVoiceEntityAccessor;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import net.minecraft.client.MinecraftClient;
@@ -42,7 +45,17 @@ final class MaidVoiceClient {
 			return;
 		}
 		Identifier id = sound.getId();
-		boolean sports = "ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid.");
+		boolean inCardRound = false;
+		if (maid.getVehicle() instanceof CardSeatEntity) {
+			CardTableBlockEntity table = ((CardSeatEntity) maid.getVehicle()).table();
+			inCardRound = table != null && table.playing();
+		}
+		boolean cardVoice = CardVoice.isWhitelistedSound(id);
+		if (inCardRound && !cardVoice) {
+			event.setSound(null);
+			return;
+		}
+		boolean sports = cardVoice || ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
 		SoundManager manager = MinecraftClient.getInstance().getSoundManager();
 		if (!VOICES.start(maid, sound, sports, manager::isPlaying, manager::stop)) {
 			event.setSound(null);

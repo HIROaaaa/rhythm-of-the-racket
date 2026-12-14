@@ -394,4 +394,91 @@ class CardUpgradeTest {
         assertEquals(maidB, mirror[3]);
         assertNull(mirror[2]);
     }
+
+    @Test
+    void hostSeatRemovalMenuPermissionsVaultRefundAndMaidUnbind() {
+        CardSeats seats = new CardSeats();
+        UUID[] owners = new UUID[8];
+        UUID[] maids = new UUID[8];
+        UUID host = UUID.randomUUID();
+        UUID guest = UUID.randomUUID();
+        UUID maid = UUID.randomUUID();
+        UUID keeper = UUID.randomUUID();
+        owners[0] = host;
+        owners[1] = guest;
+        maids[2] = maid;
+        seats.recordJoin(host);
+        seats.recordJoin(guest);
+        seats.reconcile(owners, 4, 0);
+
+        // Server-side validation: non-host, playing, empty, self, unseated all rejected.
+        assertEquals(CardSeats.RemoveResult.REJECT_NOT_HOST,
+                seats.validateRemove(guest, 1, false, 4, 2, owners, maids));
+        assertEquals(CardSeats.RemoveResult.REJECT_PLAYING,
+                seats.validateRemove(host, 0, true, 4, 1, owners, maids));
+        assertEquals(CardSeats.RemoveResult.REJECT_SELF,
+                seats.validateRemove(host, 0, false, 4, 0, owners, maids));
+        assertEquals(CardSeats.RemoveResult.REJECT_EMPTY,
+                seats.validateRemove(host, 0, false, 4, 3, owners, maids));
+        assertEquals(CardSeats.RemoveResult.REJECT_NOT_SEATED,
+                seats.validateRemove(UUID.randomUUID(), -1, false, 4, 1, owners, maids));
+        assertEquals(CardSeats.RemoveResult.REMOVED,
+                seats.validateRemove(host, 0, false, 4, 1, owners, maids));
+        assertEquals(CardSeats.RemoveResult.REMOVED,
+                seats.validateRemove(host, 0, false, 4, 2, owners, maids));
+
+        // CardSeatMenu footer button & anti-misclick checks.
+        CardSeatMenu menu = new CardSeatMenu();
+        boolean[] occ = {true, true, true, false};
+        assertTrue(menu.toggle(true));
+        CardSettingsMenu.Rect hostPanel = menu.panelRect(20, 20, 400, 300, 4, true);
+        CardSettingsMenu.Rect guestPanel = menu.panelRect(20, 20, 400, 300, 4, false);
+        assertEquals(guestPanel.h + CardSeatMenu.FOOTER_HEIGHT, hostPanel.h);
+
+        CardSettingsMenu.Rect removeBtn = menu.removeButtonRect(hostPanel, 4, true);
+        // No selection -> button disabled, click stays inside without emitting REMOVE_SEAT.
+        assertFalse(menu.canRemove(4, 0, true, false, occ));
+        assertEquals(CardSeatMenu.Outcome.CONSUMED_INSIDE,
+                menu.handleClick(removeBtn.x + 10, removeBtn.y + 4, 0, hostPanel, null, 4, 0, true, false, occ).outcome);
+
+        // Selecting host's own seat -> still disabled!
+        CardSettingsMenu.Rect r0 = menu.rowRect(hostPanel, 4, 0);
+        assertEquals(CardSeatMenu.Outcome.SELECT_SOURCE,
+                menu.handleClick(r0.x + 5, r0.y + 4, 0, hostPanel, null, 4, 0, true, false, occ).outcome);
+        assertFalse(menu.canRemove(4, 0, true, false, occ));
+        assertEquals(CardSeatMenu.Outcome.CONSUMED_INSIDE,
+                menu.handleClick(removeBtn.x + 10, removeBtn.y + 4, 0, hostPanel, null, 4, 0, true, false, occ).outcome);
+
+        // Clear selection first, then select guest (seat 1) -> remove enabled and emits REMOVE_SEAT(1), clearing selection.
+        assertEquals(CardSeatMenu.Outcome.CLEAR_SOURCE,
+                menu.handleClick(r0.x + 5, r0.y + 4, 0, hostPanel, null, 4, 0, true, false, occ).outcome);
+        CardSettingsMenu.Rect r1 = menu.rowRect(hostPanel, 4, 1);
+        assertEquals(CardSeatMenu.Outcome.SELECT_SOURCE,
+                menu.handleClick(r1.x + 5, r1.y + 4, 0, hostPanel, null, 4, 0, true, false, occ).outcome);
+        assertTrue(menu.canRemove(4, 0, true, false, occ));
+        CardSeatMenu.Action kickGuest = menu.handleClick(
+                removeBtn.x + 10, removeBtn.y + 4, 0, hostPanel, null, 4, 0, true, false, occ);
+        assertEquals(CardSeatMenu.Outcome.REMOVE_SEAT, kickGuest.outcome);
+        assertEquals(1, kickGuest.fromSeat);
+        assertEquals(-1, menu.selectedSeat());
+
+        // Vault single-player lobby refund leaves host deposit intact; blocked once round starts.
+        CardVault vault = new CardVault();
+        assertTrue(vault.deposit(host, 8, 4));
+        assertTrue(vault.deposit(guest, 8, 4));
+        assertEquals(8, vault.refundOne(guest));
+        assertEquals(0, vault.refundOne(guest));
+        assertEquals(8, vault.amount(host));
+        assertTrue(vault.start(1));
+        assertEquals(0, vault.refundOne(host));
+
+        // Maid unbind removes maid from CardBindings persistently.
+        CardBindings bindings = new CardBindings();
+        assertTrue(bindings.bind(BlockPos.ORIGIN, 2, maid, keeper));
+        bindings.remove(BlockPos.ORIGIN, maid);
+        CardBindings reloadedBindings = CardBindings.read(bindings.writeNbt(new NbtCompound(), null), null);
+        UUID[] mirrorAfter = new UUID[8];
+        reloadedBindings.refresh(BlockPos.ORIGIN, mirrorAfter, 4);
+        assertNull(mirrorAfter[2]);
+    }
 }

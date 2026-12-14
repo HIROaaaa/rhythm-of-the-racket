@@ -20,6 +20,16 @@ public final class CardSeats {
         REJECT_EMPTY_SOURCE
     }
 
+    public enum RemoveResult {
+        REMOVED,
+        REJECT_PLAYING,
+        REJECT_NOT_SEATED,
+        REJECT_NOT_HOST,
+        REJECT_INVALID,
+        REJECT_EMPTY,
+        REJECT_SELF
+    }
+
     public static final class Transfer {
         public final UUID previous;
         public final UUID current;
@@ -108,6 +118,30 @@ public final class CardSeats {
             return OpResult.REJECT_EMPTY_SOURCE;
         }
         return toOccupied ? OpResult.SWAPPED : OpResult.MOVED;
+    }
+
+    public RemoveResult validateRemove(UUID actor, int actorSeat, boolean playing, int seatCount,
+                                       int target, UUID[] owners, UUID[] maids) {
+        if (playing) {
+            return RemoveResult.REJECT_PLAYING;
+        }
+        if (actor == null || actorSeat < 0 || actorSeat >= seatCount || actorSeat >= owners.length
+                || !actor.equals(owners[actorSeat])) {
+            return RemoveResult.REJECT_NOT_SEATED;
+        }
+        if (!isHost(actor)) {
+            return RemoveResult.REJECT_NOT_HOST;
+        }
+        if (target < 0 || target >= seatCount || target >= owners.length || target >= maids.length) {
+            return RemoveResult.REJECT_INVALID;
+        }
+        if (target == actorSeat) {
+            return RemoveResult.REJECT_SELF;
+        }
+        if (owners[target] == null && maids[target] == null) {
+            return RemoveResult.REJECT_EMPTY;
+        }
+        return RemoveResult.REMOVED;
     }
 
     public static <T> void swap(T[] array, int a, int b) {

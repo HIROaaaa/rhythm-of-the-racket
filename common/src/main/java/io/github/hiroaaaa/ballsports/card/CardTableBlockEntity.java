@@ -22,6 +22,8 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Arrays;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
@@ -48,10 +50,12 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final Identifier ACTION = BallSportsMod.id("card_action");
     public static final Identifier ROSTER = BallSportsMod.id("card_roster");
     public static final Identifier VIEW = BallSportsMod.id("card_view");
+    public static final Identifier VOICE = BallSportsMod.id("card_voice");
     public static final int ACTION_SET_GAME = 100;
     public static final int ACTION_SET_SEATS = 101;
     public static final int ACTION_SET_DIFFICULTY = 106;
     public static final int ACTION_SEAT_OP = 107;
+    public static final int ACTION_SEAT_REMOVE = 108;
     public static Consumer<CardTableBlockEntity> openSettings, openGame;
     private CardRound round;
     private CardRound.View publicView;
@@ -100,6 +104,16 @@ public class CardTableBlockEntity extends BlockEntity {
     private final UUID[] maids = new UUID[8];
     private final UUID[] owners = new UUID[8];
     private final CardSeats seatState = new CardSeats();
+    private final CardVoice.Tracker voiceTracker = new CardVoice.Tracker();
+    private final CardVoiceSubtitle voiceSubtitle = new CardVoiceSubtitle();
+    private int voiceSeq;
+
+    public CardVoiceSubtitle voiceSubtitle() { return voiceSubtitle; }
+    public void receiveVoiceSubtitle(int seq, int seatIndex, String speakerName, CardVoice voice, long nowTick) {
+        if (rules.voices() && voice != null) {
+            voiceSubtitle.push(seq, seatIndex, speakerName, voice, nowTick);
+        }
+    }
 
     public UUID host() { return seatState.host(); }
     public boolean isHost(UUID id) { return seatState.isHost(id); }
@@ -114,7 +128,8 @@ public class CardTableBlockEntity extends BlockEntity {
             BlockPos pos = buf.readBlockPos();
             int version = buf.readInt();
             int action = buf.readUnsignedByte();
-            boolean direct = action == ACTION_SET_GAME || action == ACTION_SET_SEATS || action == ACTION_SET_DIFFICULTY;
+            boolean direct = action == ACTION_SET_GAME || action == ACTION_SET_SEATS
+                    || action == ACTION_SET_DIFFICULTY || action == ACTION_SEAT_REMOVE;
             int value = direct ? buf.readUnsignedByte()
                     : action == ACTION_SEAT_OP ? ((buf.readUnsignedByte() << 8) | buf.readUnsignedByte())
                     : action >= 32 && action < 100 ? buf.readInt()
@@ -211,6 +226,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private void stopTable(boolean broken) {
         for (int i=0;i<rules.seats();i++) release(i);
         standby=true;
+        voiceTracker.reset();
         if (broken) bindings().refresh(pos,maids,0);
         Map<UUID,Integer> claims=vault.interrupt(budget(),clock(),owners);
         seatState.clear();
@@ -471,9 +487,57 @@ public class CardTableBlockEntity extends BlockEntity {
             sync();
             return;
         }
-        if (action==CardRules.SPEED || action==CardRules.SOUNDS) {
+        if (action==ACTION_SEAT_REMOVE) {
+            CardSeats.RemoveResult res=seatState.validateRemove(
+                    player.getUuid(),s,playing,rules.seats(),value,owners,maids);
+            if (res!=CardSeats.RemoveResult.REMOVED) return;
+            ServerWorld server=(ServerWorld)world;
+            if (owners[value]!=null) {
+                UUID kickedId=owners[value];
+                ServerPlayerEntity kicked=server.getServer().getPlayerManager().getPlayer(kickedId);
+                Text kickedName=kicked!=null?kicked.getName():Text.translatable("card.ballsports.human");
+                release(value);
+                owners[value]=null;
+                ready&=~(1<<value);
+                itemNet[value]=0;
+                int refunded=vault.refundOne(kickedId);
+                syncHost(false);
+                round=null;
+                if (refunded>0) deliver(Collections.singletonMap(kickedId,refunded));
+                else sync();
+                if (kicked!=null) kicked.sendMessage(Text.translatable("card.ballsports.seat_removed_you",player.getName()),false);
+                for (int i=0;i<rules.seats();i++) {
+                    ServerPlayerEntity p=online(i);
+                    if (p!=null) p.sendMessage(Text.translatable("card.ballsports.seat_removed_notice",kickedName),false);
+                }
+            } else if (maids[value]!=null) {
+                UUID maidId=maids[value];
+                String removedName=names[value];
+                Entity maidEntity=server.getEntity(maidId);
+                Text mName=removedName!=null && !removedName.isEmpty()?Text.literal(removedName)
+                        :(maidEntity!=null?maidEntity.getDisplayName():Text.translatable("card.ballsports.maid_tag"));
+                release(value);
+                bindings().remove(pos,maidId);
+                BilliardsMaidBridge.tryReleaseMaidMovement(server,maidId);
+                maids[value]=null;
+                tiers[value]=0;
+                names[value]="";
+                itemNet[value]=0;
+                ready&=~(1<<value);
+                refreshSeats();
+                round=null;
+                sync();
+                for (int i=0;i<rules.seats();i++) {
+                    ServerPlayerEntity p=online(i);
+                    if (p!=null) p.sendMessage(Text.translatable("card.ballsports.seat_removed_notice",mName),false);
+                }
+            }
+            return;
+        }
+        if (action==CardRules.SPEED || action==CardRules.SOUNDS || action==CardRules.VOICES) {
             if (playing && s<0 && !allMaids() && !player.hasPermissionLevel(2)) return;
             rules.cycle(action);
+            if (action==CardRules.VOICES && !rules.voices()) voiceSubtitle.clear();
             if (playing && round!=null && action==CardRules.SPEED && maidSeat(round.actor()))
                 thinkAt=deadline-600+rules.speed().delay(RANDOM);
             sync();
@@ -531,8 +595,9 @@ public class CardTableBlockEntity extends BlockEntity {
             int code=action-32;
             if (round==null || s<0 || !mounted(player) || (absent & 1<<s)!=0 || code<0 || code>=CardRound.Action.values().length) return;
             CardRound.Action move=CardRound.Action.values()[code];
+            CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(round,s);
             if (round.act(s,move,value,indices)) {
-                changed(move!=CardRound.Action.SHOUT && move!=CardRound.Action.CATCH);
+                changed(move!=CardRound.Action.SHOUT && move!=CardRound.Action.CATCH,ctx);
             } else player.sendMessage(Text.translatable("card.ballsports.invalid"),true);
             return;
         }
@@ -615,6 +680,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private void cancel() {
         ready=0;
         round=null;
+        voiceTracker.reset();
         if (vault.locked()) abortRound();
         else sync();
     }
@@ -676,7 +742,7 @@ public class CardTableBlockEntity extends BlockEntity {
         round.funding=this::secure;
         dealer=(dealer+1)%stacks.length;
         ready=absent=forfeited=0;
-        changed(true);
+        changed(true,null);
     }
 
     private long lastSound=-100,resultAt=-1;
@@ -730,13 +796,60 @@ public class CardTableBlockEntity extends BlockEntity {
 
     private void playMaid(int seat,CardAi.Move move) {
         Action action=move.action;
+        CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(round,seat);
         if (!move.apply(round,seat)) throw new IllegalStateException("Rejected maid action "+action);
-        changed(action!=Action.CATCH && action!=Action.SHOUT);
+        changed(action!=Action.CATCH && action!=Action.SHOUT,ctx);
     }
 
-    private void changed(boolean resetClock) {
-        if (round.steps==0) sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.65f,.82f);
-        else actionFeedback();
+    private void emitVoice(CardVoiceRouter.Event event) {
+        if (event==null || !rules.voices() || !(world instanceof ServerWorld)) return;
+        ServerWorld server=(ServerWorld)world;
+        if (event.seat<0 || event.seat>=rules.seats()) return;
+        UUID maidId=maids[event.seat];
+        Entity maid=maidId==null?null:server.getEntity(maidId);
+        if (maid==null || !maid.isAlive()) return;
+        if (!voiceTracker.tryAcquire(event.voice,world.getTime())) return;
+        CardVoice.playNative(server,maid,event.voice,CardVoice.HEARING_RADIUS);
+        String speaker=maidName(event.seat);
+        if (speaker.isEmpty()) speaker=maid.getDisplayName().getString();
+        Vec3d center=Vec3d.ofCenter(pos);
+        Map<UUID,Double> distMap=new HashMap<UUID,Double>();
+        Map<UUID,ServerPlayerEntity> byUuid=new HashMap<UUID,ServerPlayerEntity>();
+        for (ServerPlayerEntity p:server.getPlayers()) {
+            distMap.put(p.getUuid(),p.squaredDistanceTo(center));
+            byUuid.put(p.getUuid(),p);
+        }
+        Text chat=CardVoice.spectatorChat(speaker,event.voice);
+        for (UUID spectatorId:CardVoice.selectSpectatorRecipients(distMap,owners,rules.seats(),CardVoice.HEARING_RADIUS)) {
+            ServerPlayerEntity spectator=byUuid.get(spectatorId);
+            if (spectator!=null && !spectator.isDisconnected()) spectator.sendMessage(chat,false);
+        }
+        int seq=++voiceSeq;
+        String finalSpeaker=speaker;
+        for (int i=0;i<rules.seats();i++) {
+            ServerPlayerEntity seated=online(i);
+            if (seated==null) continue;
+            BallSportsServices.PLATFORM.sendToPlayer(seated,VOICE,buf -> {
+                buf.writeBlockPos(pos);
+                buf.writeInt(seq);
+                buf.writeByte(event.seat);
+                buf.writeString(finalSpeaker);
+                buf.writeByte(event.voice.ordinal());
+            });
+        }
+    }
+
+    private void changed(boolean resetClock,CardVoiceRouter.Context before) {
+        boolean[] maidMask=new boolean[rules.seats()];
+        for (int i=0;i<maidMask.length;i++) maidMask[i]=maidSeat(i);
+        if (round.steps==0) {
+            sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.65f,.82f);
+            voiceTracker.reset();
+            emitVoice(CardVoiceRouter.onStart(round,maidMask));
+        } else {
+            actionFeedback();
+            emitVoice(CardVoiceRouter.onStep(round,before,maidMask));
+        }
         if (round.done()) {
             resultAt=world.getTime()+12;
             Map<UUID,Integer> deposits=vault.snapshot();
@@ -914,13 +1027,14 @@ public class CardTableBlockEntity extends BlockEntity {
             } else if (world.getTime()>=table.deadline || world.getTime()%6==0
                     && ((table.absent & 1<<actor)!=0 || table.online(actor)==null)) {
                 table.protect(() -> {
+                    CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(table.round,actor);
                     int before=table.round.steps;
                     if (table.owners[actor]==null && !table.rules.wagering()
                             && table.round.legal(actor).contains(CardRound.Action.CALL)) {
                         table.round.act(actor,CardRound.Action.CALL,0);
                     } else table.round.timeout();
                     if (before==table.round.steps) table.cancel();
-                    else table.changed(true);
+                    else table.changed(true,ctx);
                 });
             }
         } else if (world.getTime()%5==0) {
@@ -1011,6 +1125,7 @@ public class CardTableBlockEntity extends BlockEntity {
     @Override protected void readNbt(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
         super.readNbt(tag, lookup);
         rules.read(tag);
+        if (!rules.voices()) voiceSubtitle.clear();
         publicView=CardSnapshot.decode(tag.getIntArray("tableView"));
         ready=tag.getInt("ready");
         deadline=tag.getLong("deadline");

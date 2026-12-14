@@ -13,12 +13,13 @@ public final class CardRules {
         int delay(java.util.Random rng) { return min+rng.nextInt(max-min+1); }
     }
 
-    public static final int SPEED=102, SOUNDS=103, SORT=104, SPECTATORS=105;
+    public static final int SPEED=102, SOUNDS=103, SORT=104, SPECTATORS=105, VOICES=109;
     private boolean spectators;
     public boolean spectators() { return spectators; }
     private MaidPlaySpeed speed=MaidPlaySpeed.NORMAL;
     private MaidPingPongDifficulty maidDifficulty=MaidPingPongDifficulty.NORMAL;
     private boolean sounds=true;
+    private boolean voices=true;
 
     public MaidPlaySpeed speed() { return speed; }
     public MaidPingPongDifficulty maidDifficulty() { return maidDifficulty; }
@@ -32,6 +33,7 @@ public final class CardRules {
         return selectMaidDifficulty(MaidPingPongDifficulty.byId(id));
     }
     public boolean sounds() { return sounds; }
+    public boolean voices() { return voices; }
     int soundRadius(long elapsed) {
         return sounds && elapsed>=3?14:0;
     }
@@ -122,6 +124,7 @@ public final class CardRules {
         if (action==SPECTATORS) spectators=!spectators;
         else if (action==SPEED) speed=MaidPlaySpeed.values()[(speed.ordinal()+1)%MaidPlaySpeed.values().length];
         else if (action==SOUNDS) sounds=!sounds;
+        else if (action==VOICES) voices=!voices;
         else if (action == 0) {
             game = Game.values()[(game.ordinal() + 1) % Game.values().length];
             if (!game.accepts(seats)) seats = game.min;
@@ -145,6 +148,7 @@ public final class CardRules {
         tag.putString("maidDifficulty",maidDifficulty.name());
         tag.putBoolean("spectatorView",spectators);
         tag.putBoolean("cardSounds",sounds);
+        tag.putBoolean("cardVoices",voices);
         tag.putString("game", game.name());
         tag.putInt("toSeatCount", seats);
         tag.putString("toPreset", layout().name());
@@ -160,6 +164,7 @@ public final class CardRules {
         catch (IllegalArgumentException invalid) { maidDifficulty=MaidPingPongDifficulty.NORMAL; }
         spectators=tag.getBoolean("spectatorView");
         sounds=!tag.contains("cardSounds") || tag.getBoolean("cardSounds");
+        voices=!tag.contains("cardVoices") || tag.getBoolean("cardVoices");
         try { game = Game.valueOf(tag.getString("game")); }
         catch (IllegalArgumentException invalid) { game = Game.UNO; }
         seats = tag.getInt("toSeatCount");

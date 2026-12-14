@@ -81,6 +81,18 @@ public final class RoundScreen extends Screen {
                     ((CardTableBlockEntity)mc.world.getBlockEntity(pos)).receive(mc.player.getUuid(),revision,data);
             });
         });
+        BallSportsServices.client().registerS2C(CardTableBlockEntity.VOICE,buf -> {
+            BlockPos pos=buf.readBlockPos();
+            int seq=buf.readInt();
+            int seat=buf.readUnsignedByte();
+            String speaker=buf.readString();
+            CardVoice voice=CardVoice.byOrdinal(buf.readUnsignedByte());
+            MinecraftClient mc=MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (mc.world!=null && voice!=null && mc.world.getBlockEntity(pos) instanceof CardTableBlockEntity)
+                    ((CardTableBlockEntity)mc.world.getBlockEntity(pos)).receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime());
+            });
+        });
     }
     private RoundScreen(CardTableBlockEntity t) {
         super(label(t.rules.game()));
@@ -299,10 +311,19 @@ public final class RoundScreen extends Screen {
     }
     private CardSettingsMenu.Rect seatPanelRect() {
         int n=table.rules.seats();
-        int h=CardSeatMenu.HEADER_HEIGHT+CardSeatMenu.HINT_HEIGHT+4+n*CardSeatMenu.ROW_HEIGHT+4;
+        boolean isHost=client.player!=null && table.isHost(client.player.getUuid());
+        int h=CardSeatMenu.HEADER_HEIGHT+CardSeatMenu.HINT_HEIGHT+4+n*CardSeatMenu.ROW_HEIGHT+4+(isHost?CardSeatMenu.FOOTER_HEIGHT:0);
         int ax=switchButton!=null?switchButton.getX():(width-CardSeatMenu.PANEL_WIDTH)/2;
         int ay=(switchButton!=null?switchButton.getY():height-24)-h-4;
-        return seatMenu.panelRect(ax,ay,width,height,n);
+        return seatMenu.panelRect(ax,ay,width,height,n,isHost);
+    }
+    private void sendSeatRemove(int targetSeat) {
+        BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION,b -> {
+            b.writeBlockPos(table.getPos());
+            b.writeInt(version);
+            b.writeByte(CardTableBlockEntity.ACTION_SEAT_REMOVE);
+            b.writeByte(targetSeat);
+        });
     }
     private void sendSeatOp(int from,int to) {
         BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION,b -> {
@@ -333,6 +354,9 @@ public final class RoundScreen extends Screen {
             if (sel.outcome==CardSeatMenu.Outcome.MOVE_OR_SWAP) {
                 sendSeatOp(sel.fromSeat,sel.toSeat);
                 seatMenu.close();
+                clearAndInit();
+            } else if (sel.outcome==CardSeatMenu.Outcome.REMOVE_SEAT) {
+                sendSeatRemove(sel.fromSeat);
                 clearAndInit();
             } else if (sel.outcome==CardSeatMenu.Outcome.DENIED_OCCUPIED) {
                 seatNotice=label("seat_occupied_denied").getString();
@@ -509,12 +533,16 @@ public final class RoundScreen extends Screen {
 
     private void seats(DrawContext c,View pub) {
         int x=width-rail(),step=Math.min(25,(height-65)/pub.hands.length);
+        int speaking=table.rules.voices() && client.world!=null
+                ? table.voiceSubtitle().speakerSeat(client.world.getTime()) : -1;
         for (int i=0;i<pub.hands.length;i++) {
             if (table.occupant(i)==null) continue;
             int y=22+i*step;
             boolean turn=i==pub.turn;
-            c.fill(x,y,width-4,y+step-1,turn?0xe0523921:0xc0102824);
-            c.fill(x,y,x+2,y+step-1,turn?0xfff4be61:0xff4a847b);
+            boolean talk=i==speaking;
+            c.fill(x,y,width-4,y+step-1,turn?0xe0523921:talk?0xd81f3f3a:0xc0102824);
+            c.fill(x,y,x+2,y+step-1,turn?0xfff4be61:talk?0xffffd86b:0xff4a847b);
+            if (talk) c.fill(width-6,y,width-4,y+step-1,0xffe5b968);
             line(c,actor(i),x+5,y+2,rail()-42,turn?GOLD:WHITE);
             String count="×"+CardDisplay.count(pub,i);
             int right=width-8-textRenderer.getWidth(count);
@@ -574,6 +602,47 @@ public final class RoundScreen extends Screen {
             int stride=Math.min(17,(limit-left-17)/Math.max(1,pub.bottom.length-1));
             line(c,title,10,top+6,left-12,GOLD);
             for (int i=0;i<pub.bottom.length;i++) face(c,pub.bottom[i],left+i*stride,top,16);
+        }
+    }
+
+    private void renderVoiceSubtitle(DrawContext c,float delta) {
+        if (!table.rules.voices() || client.world==null) return;
+        CardVoiceSubtitle sub=table.voiceSubtitle();
+        long now=client.world.getTime();
+        float alpha=sub.alpha(now,delta);
+        int a=Math.round(alpha*255f);
+        if (a<8 || sub.voice()==null) return;
+        Text lineText=Text.translatable("card.ballsports.voice_ui_format",
+                Text.literal(sub.speaker()).formatted(net.minecraft.util.Formatting.GOLD),
+                Text.translatable(sub.voice().translationKey()).formatted(net.minecraft.util.Formatting.WHITE));
+        int zoneW=active()?breadth():Math.max(140,width-rail()-8);
+        int maxW=Math.min(256,Math.max(128,zoneW-20));
+        List<net.minecraft.text.OrderedText> wrapped=textRenderer.wrapLines(lineText,maxW-14);
+        if (wrapped.isEmpty()) return;
+        int lines=Math.min(2,wrapped.size());
+        int longest=0;
+        for (int i=0;i<lines;i++) longest=Math.max(longest,textRenderer.getWidth(wrapped.get(i)));
+        int boxW=Math.min(maxW,Math.max(96,longest+16));
+        int boxH=6+lines*10+4;
+        int handTop=count()>0?y(count()/2)-8:height-(active()?76:54);
+        if (seat>=0 && v!=null && seat<v.hands.length && v.hands[seat].length>0
+                && table.rules.layout()==CardLayout.DEALER) {
+            int pointsTop=height-(active()?71:46)-size()*3/2-6;
+            handTop=Math.min(handTop,pointsTop);
+        }
+        int boxBottom=Math.max(36+boxH,handTop-4);
+        int boxTop=boxBottom-boxH;
+        int centerX=active()?breadth()/2:Math.max(boxW/2+6,(width-rail())/2);
+        int boxX=Math.max(6,Math.min(centerX-boxW/2,Math.max(6,width-rail()-boxW-6)));
+        int border=(Math.min(255,Math.round(a*0.92f))<<24)|0xdaa952;
+        int bg=(Math.min(255,Math.round(a*0.84f))<<24)|0x0e1f1e;
+        int accent=(a<<24)|0xffd86b;
+        int textColor=(a<<24)|0xfff6e7;
+        c.fill(boxX-1,boxTop-1,boxX+boxW+1,boxTop+boxH+1,border);
+        c.fill(boxX,boxTop,boxX+boxW,boxTop+boxH,bg);
+        c.fill(boxX,boxTop,boxX+2,boxTop+boxH,accent);
+        for (int i=0;i<lines;i++) {
+            c.drawTextWithShadow(textRenderer,wrapped.get(i),boxX+7,boxTop+5+i*10,textColor);
         }
     }
 
@@ -695,6 +764,7 @@ public final class RoundScreen extends Screen {
             }
         }
         if (v!=null) ownPoints(c);
+        renderVoiceSubtitle(c,delta);
         boolean hot=hovered>=0;
         for (ButtonWidget b:buttons) {
             boolean over=!seatMenu.isOpen() && b.active && b.isMouseOver(mx,my);
