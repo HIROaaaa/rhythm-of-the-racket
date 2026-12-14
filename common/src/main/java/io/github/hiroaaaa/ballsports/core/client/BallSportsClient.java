@@ -170,6 +170,8 @@ public final class BallSportsClient {
 			io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
 			io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.reset();
 			io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.reset();
+			io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.reset();
+			TableTopDownCamera.reset();
 			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
 			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
 			attackKeyWasDown = false;
@@ -197,6 +199,8 @@ public final class BallSportsClient {
 				"key.ballsports.hidden_serve", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "key.categories.ballsports");
 		keyOpenSettings = new KeyBinding(
 				"key.ballsports.open_settings", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_BRACKET, "key.categories.ballsports");
+		TableTopDownCamera.keyToggleTopDown = new KeyBinding(
+				"key.ballsports.toggle_topdown_view", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_U, "key.categories.ballsports");
 		clientHelper.registerKeyBinding(keySwitchHand);
 		clientHelper.registerKeyBinding(keySwitchServeStyle);
 		clientHelper.registerKeyBinding(keyHandMode);
@@ -204,6 +208,7 @@ public final class BallSportsClient {
 		clientHelper.registerKeyBinding(keyTwiddlePaddle);
 		clientHelper.registerKeyBinding(keyHiddenServe);
 		clientHelper.registerKeyBinding(keyOpenSettings);
+		clientHelper.registerKeyBinding(TableTopDownCamera.keyToggleTopDown);
 		for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
 			int code = (i < 4) ? (GLFW.GLFW_KEY_1 + i) : InputUtil.UNKNOWN_KEY.getCode();
 			KEY_BADMINTON_TIERS[i] = new KeyBinding(
@@ -281,6 +286,8 @@ public final class BallSportsClient {
 		PaddlePoseCache.tick();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
+		io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.onClientTick(client);
+		TableTopDownCamera.onClientTick(client);
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.onClientTick(client);
 
 		if (client.player == null) {

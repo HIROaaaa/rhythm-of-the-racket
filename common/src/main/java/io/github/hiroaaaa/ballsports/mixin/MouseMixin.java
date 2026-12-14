@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.mixin;
 
 import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientState;
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
 import net.minecraft.client.MinecraftClient;
@@ -32,7 +33,19 @@ public class MouseMixin {
 	@Inject(method = "updateMouse", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onUpdateMouse(double timeDelta, CallbackInfo ci) {
 		MinecraftClient client = MinecraftClient.getInstance();
-		if (!this.cursorLocked || client.currentScreen != null || !BilliardsAimController.isInStance()) {
+		if (!this.cursorLocked || client.currentScreen != null) {
+			return;
+		}
+		if (TableTopDownCamera.isMahjongOverheadAimActive(client)) {
+			double dx = this.cursorDeltaX;
+			double dy = this.cursorDeltaY;
+			this.cursorDeltaX = 0.0;
+			this.cursorDeltaY = 0.0;
+			TableTopDownCamera.onMahjongMouseDelta(client, dx, dy);
+			ci.cancel();
+			return;
+		}
+		if (!BilliardsAimController.isInStance()) {
 			return;
 		}
 		double dx = this.cursorDeltaX;

@@ -1,0 +1,259 @@
+package io.github.hiroaaaa.ballsports.core.util;
+
+/**
+ * Pure-Java top-down tabletop camera state machine, ceiling-clearance clamping,
+ * and seat-oriented pose geometry shared by Mahjong, Card tables, and future board games
+ * (zero Minecraft client dependencies).
+ */
+public final class TableTopDownMath {
+
+    /** Smooth transition duration (~7 ticks at 20 TPS, within 6-8 tick window). */
+    public static final float TRANSITION_SECONDS = 0.35F;
+    public static final double DEFAULT_CEILING_MARGIN = 0.25D;
+    public static final double MAHJONG_DESIRED_HEIGHT = 2.70D;
+    public static final double CARD_DESIRED_HEIGHT = 2.80D;
+    public static final float MAHJONG_BASE_PITCH = 75.0F;
+    public static final float CARD_BASE_PITCH = 76.0F;
+    public static final double MIN_SAFE_HEIGHT = 0.45D;
+
+    private TableTopDownMath() {
+    }
+
+    public static final class Pose {
+        public final double x;
+        public final double y;
+        public final double z;
+        public final float yaw;
+        public final float pitch;
+        public final double effectiveHeight;
+
+        public Pose(double x, double y, double z, float yaw, float pitch, double effectiveHeight) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yaw = yaw;
+            this.pitch = pitch;
+            this.effectiveHeight = effectiveHeight;
+        }
+    }
+
+    public static final class State {
+        private boolean enabled;
+        private float blend;
+        private boolean seated;
+        private int tableKind;
+        private int tableX;
+        private int tableY;
+        private int tableZ;
+        private int seatIndex = -1;
+        private double focusX;
+        private double focusZ;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public float blend() {
+            return blend;
+        }
+
+        public float smoothBlend() {
+            float b = Math.max(0.0F, Math.min(1.0F, blend));
+            return b * b * (3.0F - 2.0F * b);
+        }
+
+        public boolean isSeated() {
+            return seated;
+        }
+
+        public int tableKind() {
+            return tableKind;
+        }
+
+        public int seatIndex() {
+            return seatIndex;
+        }
+
+        public double focusX() {
+            return focusX;
+        }
+
+        public double focusZ() {
+            return focusZ;
+        }
+
+        /**
+         * Updates the active seating session. Always starts in first-person when newly seated
+         * or changing seats/tables, and resets immediately when dismounting or ending.
+         */
+        public void updateSession(boolean seatedActive, int kind, int tx, int ty, int tz, int seat) {
+            if (!seatedActive) {
+                seated = false;
+                enabled = false;
+                tableKind = 0;
+                seatIndex = -1;
+                focusX = 0.0D;
+                focusZ = 0.0D;
+                return;
+            }
+            boolean sameSession = seated && tableKind == kind
+                    && tableX == tx && tableY == ty && tableZ == tz && seatIndex == seat;
+            if (!sameSession) {
+                seated = true;
+                enabled = false;
+                tableKind = kind;
+                tableX = tx;
+                tableY = ty;
+                tableZ = tz;
+                seatIndex = seat;
+                focusX = 0.0D;
+                focusZ = 0.0D;
+            }
+        }
+
+        public boolean toggle() {
+            if (!seated) {
+                return false;
+            }
+            enabled = !enabled;
+            focusX = 0.0D;
+            focusZ = 0.0D;
+            return enabled;
+        }
+
+        public void reset() {
+            enabled = false;
+            blend = 0.0F;
+            seated = false;
+            tableKind = 0;
+            seatIndex = -1;
+            focusX = 0.0D;
+            focusZ = 0.0D;
+        }
+
+        public float stepBlend(double dtSeconds) {
+            double dt = Math.max(0.001D, Math.min(0.1D, dtSeconds));
+            float step = (float) (dt / TRANSITION_SECONDS);
+            if (enabled) {
+                blend = Math.min(1.0F, blend + step);
+            } else {
+                blend = Math.max(0.0F, blend - step);
+            }
+            return blend;
+        }
+
+        public void applyFocusDelta(double dx, double dz) {
+            focusX = clamp(focusX + dx, -0.72D, 0.72D);
+            focusZ = clamp(focusZ + dz, -0.45D, 0.82D);
+        }
+    }
+
+    /**
+     * Clamps desired camera height above the tabletop felt against an overhead ceiling block Y
+     * while preserving at least {@code margin} blocks of headroom so the camera never clips into
+     * ceiling blocks or hanging chandeliers.
+     */
+    public static double clampHeightForCeiling(double feltY,
+                                               double desiredHeight,
+                                               double ceilingY,
+                                               double margin) {
+        double clampedDesired = Math.max(MIN_SAFE_HEIGHT, desiredHeight);
+        if (!Double.isFinite(ceilingY)) {
+            return clampedDesired;
+        }
+        double safeMargin = Math.max(0.05D, margin);
+        double maxAllowed = Math.max(MIN_SAFE_HEIGHT, (ceilingY - safeMargin) - feltY);
+        return Math.min(clampedDesired, maxAllowed);
+    }
+
+    /**
+     * Computes a top-down overhead pose positioned slightly behind the table center on the
+     * local player's side so the player's own seat always sits at the bottom of the screen.
+     *
+     * @param seatFacingYawDeg MC yaw facing from the local seat toward table center
+     * @param lookBiasTowardSeat horizontal offset along seat-to-center axis to keep own hand framed
+     * @param focusLocalX seat-local right offset (positive = screen right) for overhead aim panning
+     * @param focusLocalZ seat-local toward-seat offset (positive = screen bottom / toward own hand)
+     */
+    public static Pose computeTopDownPose(double centerX,
+                                            double feltY,
+                                            double centerZ,
+                                            float seatFacingYawDeg,
+                                            double desiredHeight,
+                                            double ceilingY,
+                                            double ceilingMargin,
+                                            float basePitchDeg,
+                                            double lookBiasTowardSeat,
+                                            double focusLocalX,
+                                            double focusLocalZ,
+                                            boolean mahjongAimPan) {
+        double h = clampHeightForCeiling(feltY, desiredHeight, ceilingY, ceilingMargin);
+        float pitch = clampFloat(basePitchDeg, 65.0F, 85.0F);
+        double pitchRad = Math.toRadians(pitch);
+        double yawRad = Math.toRadians(seatFacingYawDeg);
+
+        // Standard MC horizontal basis for yaw: forward = (-sin, cos), right = (-cos, -sin), back = (sin, -cos)
+        double fwdX = -Math.sin(yawRad);
+        double fwdZ = Math.cos(yawRad);
+        double rightX = -Math.cos(yawRad);
+        double rightZ = -Math.sin(yawRad);
+        double backX = -fwdX;
+        double backZ = -fwdZ;
+
+        double backDist = lookBiasTowardSeat + h / Math.tan(pitchRad);
+
+        if (!mahjongAimPan) {
+            double camX = centerX + backX * backDist;
+            double camY = feltY + h;
+            double camZ = centerZ + backZ * backDist;
+            return new Pose(camX, camY, camZ, normalizeYaw(seatFacingYawDeg), pitch, h);
+        }
+
+        // Mahjong top-down: keep player seat at screen bottom while gently panning & aiming at focus point
+        double targetX = centerX + rightX * focusLocalX + backX * (lookBiasTowardSeat + focusLocalZ);
+        double targetY = feltY + 0.055D;
+        double targetZ = centerZ + rightZ * focusLocalX + backZ * (lookBiasTowardSeat + focusLocalZ);
+
+        double camX = centerX + rightX * (focusLocalX * 0.84D) + backX * (backDist + focusLocalZ * 0.50D);
+        double camY = feltY + h;
+        double camZ = centerZ + rightZ * (focusLocalX * 0.84D) + backZ * (backDist + focusLocalZ * 0.50D);
+
+        double dx = targetX - camX;
+        double dy = targetY - camY;
+        double dz = targetZ - camZ;
+        double horiz = Math.max(1.0E-4D, Math.hypot(dx, dz));
+        float aimYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float aimPitch = clampFloat((float) Math.toDegrees(Math.atan2(-dy, horiz)), 45.0F, 88.0F);
+        return new Pose(camX, camY, camZ, normalizeYaw(aimYaw), aimPitch, h);
+    }
+
+    public static double[] lookDirectionFromYawPitch(float yawDeg, float pitchDeg) {
+        double yawRad = Math.toRadians(yawDeg);
+        double pitchRad = Math.toRadians(pitchDeg);
+        double cosP = Math.cos(pitchRad);
+        return new double[]{
+                -Math.sin(yawRad) * cosP,
+                -Math.sin(pitchRad),
+                Math.cos(yawRad) * cosP
+        };
+    }
+
+    public static float normalizeYaw(float yawDeg) {
+        float y = yawDeg % 360.0F;
+        if (y >= 180.0F) {
+            y -= 360.0F;
+        }
+        if (y < -180.0F) {
+            y += 360.0F;
+        }
+        return y;
+    }
+
+    private static double clamp(double v, double min, double max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    private static float clampFloat(float v, float min, float max) {
+        return Math.max(min, Math.min(max, v));
+    }
+}

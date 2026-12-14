@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.card.*;
 import io.github.hiroaaaa.ballsports.card.CardRound.Action;
 import io.github.hiroaaaa.ballsports.card.CardRound.View;
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import java.util.*;
 import net.minecraft.client.MinecraftClient;
@@ -91,6 +92,20 @@ public final class RoundScreen extends Screen {
             mc.execute(() -> {
                 if (mc.world!=null && voice!=null && mc.world.getBlockEntity(pos) instanceof CardTableBlockEntity)
                     ((CardTableBlockEntity)mc.world.getBlockEntity(pos)).receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime());
+            });
+        });
+        BallSportsServices.client().registerS2C(CardTableBlockEntity.VFX,buf -> {
+            BlockPos pos=buf.readBlockPos();
+            CardVfx.Preset preset=CardVfx.Preset.byOrdinal(buf.readUnsignedByte());
+            int actorSeat=buf.readByte();
+            int targetSeat=buf.readByte();
+            int seatMask=buf.readUnsignedByte();
+            int colorIndex=buf.readByte();
+            int direction=buf.readByte();
+            MinecraftClient mc=MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (mc.world!=null && preset!=null)
+                    CardVfxPlayer.enqueue(pos,new CardVfx.Event(preset,actorSeat,targetSeat,seatMask,colorIndex,direction));
             });
         });
     }
@@ -255,6 +270,10 @@ public final class RoundScreen extends Screen {
         boolean command=client.options.commandKey.matchesKey(key,scan);
         if (command || client.options.chatKey.matchesKey(key,scan)) {
             client.setScreen(new ChatScreen(command?"/":""));
+            return true;
+        }
+        if (seat>=0 && TableTopDownCamera.matchesToggleKey(key,scan)) {
+            TableTopDownCamera.toggle(client);
             return true;
         }
         return super.keyPressed(key,scan,mods);
@@ -731,7 +750,8 @@ public final class RoundScreen extends Screen {
             sweep(h);
             if (hovered!=h) { hovered=h; liftStart=System.nanoTime(); }
             int lift=(int)(6*CardLayout.smooth((System.nanoTime()-liftStart)/95000000.0));
-            boolean arms=captured && count()>0 && client.options.getPerspective().isFirstPerson() && !client.player.isInvisible();
+            boolean arms=captured && count()>0 && client.options.getPerspective().isFirstPerson()
+                    && !client.player.isInvisible() && !TableTopDownCamera.isTopDownOrBlending();
             boolean slim=arms && client.player.getSkinTextures().model().getName().equals("slim");
             double aspect=arms ? (double)client.getWindow().getWidth()/Math.max(1,client.getWindow().getHeight()) : 16.0/9.0;
             if (arms) {
@@ -775,6 +795,7 @@ public final class RoundScreen extends Screen {
             CardScreen.renderSeatMenu(c,textRenderer,client.world,table,seatMenu,seatPanelRect(),
                     table.rules.seats(),client.player.getUuid(),mx,my,seatNotice,seatNoticeUntil);
         }
+        if (seat>=0) renderViewToggleHint(c);
         if (captured) {
             c.getMatrices().push();
             c.getMatrices().translate(mx,my,500);
@@ -787,5 +808,16 @@ public final class RoundScreen extends Screen {
             c.fill(0,2*r+1,1,2*r+4,0xfff7ab56);
             c.getMatrices().pop();
         }
+    }
+
+    private void renderViewToggleHint(DrawContext c) {
+        Text hint=TableTopDownCamera.hudToggleHintText();
+        int bw=textRenderer.getWidth(hint)+10;
+        int bx=width-bw-6;
+        int by=height-20-19*((Math.max(1,buttons.size())-1)/Math.max(1,Math.min(Math.max(5,width/(active()?46:60)),Math.max(1,buttons.size()))))-17;
+        by=Math.min(by,height-36);
+        c.fill(bx-1,by-1,bx+bw+1,by+14,0xaa9a7a3e);
+        c.fill(bx,by,bx+bw,by+13,0xb80e1f1e);
+        c.drawTextWithShadow(textRenderer,hint,bx+5,by+3,TableTopDownCamera.isTopDownEnabled()?0xffffe38a:0xffcfe4db);
     }
 }

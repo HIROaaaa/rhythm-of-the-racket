@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GameResult;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
@@ -788,6 +789,10 @@ public class MahjongActionPopupScreen extends Screen {
                     return true;
                 }
             }
+        }
+        if (TableTopDownCamera.matchesToggleKey(keyCode, scanCode)) {
+            TableTopDownCamera.toggle(this.client);
+            return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }

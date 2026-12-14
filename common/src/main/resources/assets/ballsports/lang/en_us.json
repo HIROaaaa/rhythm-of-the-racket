@@ -1297,5 +1297,8 @@
 	"card.ballsports.voice_line.zjh_blind": "Blind call! Time to test our nerve!",
 	"card.ballsports.voice_line.zjh_look": "Taking a peek... Hehe, I see now.",
 	"card.ballsports.voice_line.zjh_compare": "Challenge! Let's compare hands!",
-	"card.ballsports.voice_line.zjh_leopard": "Three of a kind! The strongest Leopard!"
+	"card.ballsports.voice_line.zjh_leopard": "Three of a kind! The strongest Leopard!",
+	"key.ballsports.toggle_topdown_view": "Toggle Tabletop Top-Down View",
+	"hud.ballsports.view_hint.topdown": "[%s] Top-Down",
+	"hud.ballsports.view_hint.first_person": "[%s] First-Person"
 }

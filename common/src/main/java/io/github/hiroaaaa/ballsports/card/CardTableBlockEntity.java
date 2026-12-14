@@ -51,6 +51,7 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final Identifier ROSTER = BallSportsMod.id("card_roster");
     public static final Identifier VIEW = BallSportsMod.id("card_view");
     public static final Identifier VOICE = BallSportsMod.id("card_voice");
+    public static final Identifier VFX = BallSportsMod.id("card_vfx");
     public static final int ACTION_SET_GAME = 100;
     public static final int ACTION_SET_SEATS = 101;
     public static final int ACTION_SET_DIFFICULTY = 106;
@@ -596,8 +597,9 @@ public class CardTableBlockEntity extends BlockEntity {
             if (round==null || s<0 || !mounted(player) || (absent & 1<<s)!=0 || code<0 || code>=CardRound.Action.values().length) return;
             CardRound.Action move=CardRound.Action.values()[code];
             CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(round,s);
+            CardVfx.Context vfxCtx=CardVfx.Context.capture(round,s,value);
             if (round.act(s,move,value,indices)) {
-                changed(move!=CardRound.Action.SHOUT && move!=CardRound.Action.CATCH,ctx);
+                changed(move!=CardRound.Action.SHOUT && move!=CardRound.Action.CATCH,ctx,vfxCtx);
             } else player.sendMessage(Text.translatable("card.ballsports.invalid"),true);
             return;
         }
@@ -742,7 +744,7 @@ public class CardTableBlockEntity extends BlockEntity {
         round.funding=this::secure;
         dealer=(dealer+1)%stacks.length;
         ready=absent=forfeited=0;
-        changed(true,null);
+        changed(true,null,null);
     }
 
     private long lastSound=-100,resultAt=-1;
@@ -797,8 +799,9 @@ public class CardTableBlockEntity extends BlockEntity {
     private void playMaid(int seat,CardAi.Move move) {
         Action action=move.action;
         CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(round,seat);
+        CardVfx.Context vfxCtx=CardVfx.Context.capture(round,seat,move.amount);
         if (!move.apply(round,seat)) throw new IllegalStateException("Rejected maid action "+action);
-        changed(action!=Action.CATCH && action!=Action.SHOUT,ctx);
+        changed(action!=Action.CATCH && action!=Action.SHOUT,ctx,vfxCtx);
     }
 
     private void emitVoice(CardVoiceRouter.Event event) {
@@ -839,7 +842,33 @@ public class CardTableBlockEntity extends BlockEntity {
         }
     }
 
-    private void changed(boolean resetClock,CardVoiceRouter.Context before) {
+    private void emitVfx(List<CardVfx.Event> events) {
+        if (events==null || events.isEmpty() || !(world instanceof ServerWorld)) return;
+        ServerWorld server=(ServerWorld)world;
+        Vec3d center=Vec3d.ofCenter(pos);
+        double maxDistSq=CardVfx.SYNC_RADIUS*CardVfx.SYNC_RADIUS;
+        List<ServerPlayerEntity> nearby=new ArrayList<ServerPlayerEntity>();
+        for (ServerPlayerEntity p:server.getPlayers()) {
+            if (!p.isDisconnected() && p.squaredDistanceTo(center)<=maxDistSq) nearby.add(p);
+        }
+        if (nearby.isEmpty()) return;
+        for (CardVfx.Event ev:events) {
+            if (ev==null || ev.preset==null) continue;
+            for (ServerPlayerEntity p:nearby) {
+                BallSportsServices.PLATFORM.sendToPlayer(p,VFX,buf -> {
+                    buf.writeBlockPos(pos);
+                    buf.writeByte(ev.preset.ordinal());
+                    buf.writeByte(ev.actorSeat);
+                    buf.writeByte(ev.targetSeat);
+                    buf.writeByte(ev.seatMask);
+                    buf.writeByte(ev.colorIndex);
+                    buf.writeByte(ev.direction);
+                });
+            }
+        }
+    }
+
+    private void changed(boolean resetClock,CardVoiceRouter.Context before,CardVfx.Context vfxBefore) {
         boolean[] maidMask=new boolean[rules.seats()];
         for (int i=0;i<maidMask.length;i++) maidMask[i]=maidSeat(i);
         if (round.steps==0) {
@@ -849,6 +878,7 @@ public class CardTableBlockEntity extends BlockEntity {
         } else {
             actionFeedback();
             emitVoice(CardVoiceRouter.onStep(round,before,maidMask));
+            emitVfx(CardVfx.resolveStep(round,vfxBefore));
         }
         if (round.done()) {
             resultAt=world.getTime()+12;
@@ -1028,13 +1058,14 @@ public class CardTableBlockEntity extends BlockEntity {
                     && ((table.absent & 1<<actor)!=0 || table.online(actor)==null)) {
                 table.protect(() -> {
                     CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(table.round,actor);
+                    CardVfx.Context vfxCtx=CardVfx.Context.capture(table.round,actor,0);
                     int before=table.round.steps;
                     if (table.owners[actor]==null && !table.rules.wagering()
                             && table.round.legal(actor).contains(CardRound.Action.CALL)) {
                         table.round.act(actor,CardRound.Action.CALL,0);
                     } else table.round.timeout();
                     if (before==table.round.steps) table.cancel();
-                    else table.changed(true,ctx);
+                    else table.changed(true,ctx,vfxCtx);
                 });
             }
         } else if (world.getTime()%5==0) {

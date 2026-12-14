@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MahjongTile;
@@ -53,6 +54,17 @@ public final class MahjongHudOverlay {
         renderCurrentTenpaiPill(ctx, tr, view, sw);
         renderNoticeToast(ctx, tr, view, sw);
         renderCrosshairPrompt(ctx, tr, view, sw, sh);
+        renderViewToggleHint(ctx, tr, sw, sh);
+    }
+
+    private static void renderViewToggleHint(DrawContext ctx, TextRenderer tr, int sw, int sh) {
+        net.minecraft.text.Text hint = TableTopDownCamera.hudToggleHintText();
+        int bw = tr.getWidth(hint) + 10;
+        int bx = sw - bw - 8;
+        int by = sh - 20;
+        renderPanelBox(ctx, bx, by, bw, 14, BG_DARK, BORDER_GOLD);
+        ctx.drawTextWithShadow(tr, hint, bx + 5, by + 3,
+            TableTopDownCamera.isTopDownEnabled() ? 0xFFFFE588 : 0xFFD2E4DC);
     }
 
     private static void renderNoticeToast(DrawContext ctx, TextRenderer tr, MahjongClientView view, int sw) {
