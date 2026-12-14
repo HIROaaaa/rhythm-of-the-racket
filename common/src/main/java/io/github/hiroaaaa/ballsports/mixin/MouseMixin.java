@@ -36,12 +36,12 @@ public class MouseMixin {
 		if (!this.cursorLocked || client.currentScreen != null) {
 			return;
 		}
-		if (TableTopDownCamera.isMahjongOverheadAimActive(client)) {
+		if (TableTopDownCamera.isOverheadAimActive(client)) {
 			double dx = this.cursorDeltaX;
 			double dy = this.cursorDeltaY;
 			this.cursorDeltaX = 0.0;
 			this.cursorDeltaY = 0.0;
-			TableTopDownCamera.onMahjongMouseDelta(client, dx, dy);
+			TableTopDownCamera.onOverheadMouseDelta(client, dx, dy);
 			ci.cancel();
 			return;
 		}

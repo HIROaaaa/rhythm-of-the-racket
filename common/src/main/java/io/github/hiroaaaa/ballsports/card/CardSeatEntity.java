@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
+import io.github.hiroaaaa.ballsports.core.util.TableMaidLook;
 import net.minecraft.entity.*;
 import net.minecraft.entity.data.*;
 import net.minecraft.entity.player.PlayerEntity;
@@ -74,9 +75,16 @@ public final class CardSeatEntity extends Entity {
             rider.setYaw(yaw);
             rider.setHeadYaw(yaw);
             rider.setBodyYaw(yaw);
-            rider.setPitch(table.thinking(index,0)>0?25+2*(float)Math.sin(age*.3):16);
+            if (rider instanceof PlayerEntity) {
+                rider.setPitch(TableMaidLook.DEFAULT_TABLE_PITCH_DEG);
+            } else {
+                float targetPitch = table.thinking(index, 0) > 0
+                        ? TableMaidLook.ACTIVE_TABLE_PITCH_DEG
+                        : TableMaidLook.DEFAULT_TABLE_PITCH_DEG;
+                rider.setPitch(TableMaidLook.stepPitch(rider.getPitch(), targetPitch));
+            }
             if (first && rider instanceof ServerPlayerEntity)
-                ((ServerPlayerEntity)rider).networkHandler.requestTeleport(p.x,p.y,p.z,yaw,16);
+                ((ServerPlayerEntity)rider).networkHandler.requestTeleport(p.x,p.y,p.z,yaw,TableMaidLook.DEFAULT_TABLE_PITCH_DEG);
         }
     }
 

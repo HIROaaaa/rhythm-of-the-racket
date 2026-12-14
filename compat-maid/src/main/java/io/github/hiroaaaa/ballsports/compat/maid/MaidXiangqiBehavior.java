@@ -66,12 +66,11 @@ public final class MaidXiangqiBehavior extends MaidCheckRateTask {
         }
         MaidSportsMovement.playing(maid);
         maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+        maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
 
         BlockPos pos = table.getPos();
         if (maid.hasVehicle() && maid.getVehicle() instanceof XiangqiSeatEntity) {
-            if (time % 6 == 0) {
-                maid.getLookControl().lookAt(pos.getX() + 0.5D, pos.getY() + 0.98D, pos.getZ() + 0.5D);
-            }
+            maid.getNavigation().stop();
             return;
         }
 

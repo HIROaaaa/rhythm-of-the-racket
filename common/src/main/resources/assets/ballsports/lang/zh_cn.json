@@ -1407,11 +1407,18 @@
 	"guide.ballsports.xiangqi.left": "中国象棋 · 器物与合成",
 	"guide.ballsports.xiangqi.right": "中国象棋 · 对弈与女仆",
 	"guide.ballsports.xiangqi.h1": "标准规则与点选走子",
-	"guide.ballsports.xiangqi.b1": "红方先行、黑方后应。入座后左键选中己方棋子即可看到全部合法落点提示，禁将帅照面，困毙与绝杀皆判进攻方胜。",
+	"guide.ballsports.xiangqi.b1": "红方先行、黑方后应。入座后保持自由视角，准心瞄准棋格右键即可拎起棋子并显示全部合法落点，禁将帅照面，困毙与绝杀皆判进攻方胜。",
 	"guide.ballsports.xiangqi.h2": "U 键俯视视角",
 	"guide.ballsports.xiangqi.b2": "入座后按 U 即可在主视角与俯视视角之间平滑切换，红黑双方均自动朝向本方位于屏幕下方，低矮室内防穿顶。",
 	"guide.ballsports.xiangqi.h3": "女仆对战与 5 档 AI",
 	"guide.ballsports.xiangqi.b3": "空手 Shift+右键 打开设置管理，可邀请「球类运动」女仆入座对弈，调节 5 档难度与思考速度，并支持 14 条日语配音与双端台词。",
 	"guide.ballsports.xiangqi.h4": "安全押注托管",
-	"guide.ballsports.xiangqi.b4": "支持常见原版矿物通货押注，开局自动锁定、和棋或离桌拆桌 100% 无损退还；人机对局绝不额外刷出物品。"
+	"guide.ballsports.xiangqi.b4": "支持常见原版矿物通货押注，开局自动锁定、和棋或离桌拆桌 100% 无损退还；人机对局绝不额外刷出物品。",
+	"key.ballsports.xiangqi_menu": "象棋对局菜单",
+	"card.ballsports.seat_occupied": "该席位已有人，请右键空席位一侧",
+	"xiangqi.ballsports.seat_occupied": "该席位已有人，请右键空席位一侧",
+	"xiangqi.ballsports.hud.hint_play": "[右键] 选子/落子",
+	"xiangqi.ballsports.hud.hint_lobby": "[右键/%s] 准备与换座",
+	"xiangqi.ballsports.hud.hint_menu": "[%s] 对局菜单",
+	"xiangqi.ballsports.hud.hint_leave": "[Shift] 离座"
 }

@@ -9,7 +9,7 @@ import net.minecraft.util.math.Direction;
  */
 public final class XiangqiBoardPicking {
 
-    public static final double PICK_PLANE_Y_OFFSET = 0.996D;
+    public static final double PICK_PLANE_Y_OFFSET = 0.789D;
     public static final double PICK_MARGIN_CELLS = 0.48D;
 
     private XiangqiBoardPicking() {
@@ -65,17 +65,40 @@ public final class XiangqiBoardPicking {
         dy /= len;
         dz /= len;
 
+        return pickCellFromRay(camX, camY, camZ, dx, dy, dz, tableX, tableY, tableZ, tableFacing);
+    }
+
+    /**
+     * Intersects an explicit world-space ray against the chessboard plane and returns
+     * {@code int[]{col, row}} in {@code [0..8] x [0..9]}, or {@code null} when off-board.
+     */
+    public static int[] pickCellFromRay(double originX,
+                                        double originY,
+                                        double originZ,
+                                        double dirX,
+                                        double dirY,
+                                        double dirZ,
+                                        int tableX,
+                                        int tableY,
+                                        int tableZ,
+                                        Direction tableFacing) {
+        double len = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
+        if (len < 1.0E-6D) {
+            return null;
+        }
+        double dx = dirX / len;
+        double dy = dirY / len;
+        double dz = dirZ / len;
         if (dy >= -1.0E-4D) {
             return null;
         }
         double planeY = tableY + PICK_PLANE_Y_OFFSET;
-        double t = (planeY - camY) / dy;
+        double t = (planeY - originY) / dy;
         if (t <= 0.0D || t > 16.0D) {
             return null;
         }
-
-        double hitX = camX + dx * t;
-        double hitZ = camZ + dz * t;
+        double hitX = originX + dx * t;
+        double hitZ = originZ + dz * t;
         return worldHitToCell(hitX, hitZ, tableX, tableZ, tableFacing);
     }
 

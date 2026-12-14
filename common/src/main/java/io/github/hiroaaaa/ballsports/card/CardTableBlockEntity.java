@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.card;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
+import io.github.hiroaaaa.ballsports.core.util.TableSeatPicker;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.ItemEntity;
@@ -373,6 +374,26 @@ public class CardTableBlockEntity extends BlockEntity {
         return transfer.changed;
     }
 
+    public TableSeatPicker.Result resolveJoinSeat(Vec3d hit, Vec3d playerPos) {
+        int count = Math.max(1, rules.seats());
+        double[] sx = new double[count];
+        double[] sz = new double[count];
+        boolean[] occ = new boolean[count];
+        for (int i = 0; i < count; i++) {
+            Vec3d c = chair(i, 0);
+            sx[i] = c.x;
+            sz[i] = c.z;
+            occ[i] = occupant(i) != null;
+        }
+        Vec3d refHit = hit != null ? hit : (playerPos != null ? playerPos : Vec3d.ofCenter(pos));
+        Vec3d refPlayer = playerPos != null ? playerPos : refHit;
+        return TableSeatPicker.pickByHitPosition(
+                refHit.x, refHit.z,
+                pos.getX() + 0.5D, pos.getZ() + 0.5D,
+                refPlayer.x, refPlayer.z,
+                sx, sz, occ, 0.35D);
+    }
+
     void join(ServerPlayerEntity player) { join(player,player.getPos()); }
 
     void join(ServerPlayerEntity player,Vec3d hit) {
@@ -393,10 +414,10 @@ public class CardTableBlockEntity extends BlockEntity {
             return;
         }
         if (playing) return;
-        int nearest=-1;
-        for (int i=0;i<rules.seats();i++) if (occupant(i)==null
-                && (nearest<0 || chair(i,0).squaredDistanceTo(hit)<chair(nearest,0).squaredDistanceTo(hit))) nearest=i;
-        if (nearest>=0 && CardSeatEntity.mount(this,nearest,player)) {
+        TableSeatPicker.Result pick = resolveJoinSeat(hit, player.getPos());
+        if (pick.status == TableSeatPicker.Status.SIT && pick.seatIndex >= 0
+                && CardSeatEntity.mount(this, pick.seatIndex, player)) {
+            int nearest = pick.seatIndex;
             round=null;
             standby=false;
             owners[nearest]=player.getUuid();
@@ -406,7 +427,7 @@ public class CardTableBlockEntity extends BlockEntity {
             sync();
             return;
         }
-        notice(player,"full");
+        notice(player, pick.status == TableSeatPicker.Status.OCCUPIED ? "seat_occupied" : "full");
     }
 
     private ServerPlayerEntity online(int i) {

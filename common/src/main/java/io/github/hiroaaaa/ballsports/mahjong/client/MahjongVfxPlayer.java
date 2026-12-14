@@ -685,7 +685,7 @@ public final class MahjongVfxPlayer {
             playSeatSound(world, pos, seat, SoundEvents.BLOCK_BELL_RESONATE, 0.55F, dbl ? 1.45F : 1.30F);
             playSeatSound(world, pos, seat, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.24F, 1.80F);
         } else if (dbl && t == 2) {
-            playSeatSound(world, pos, seat, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.45F, 1.42F);
+            playSeatSound(world, pos, seat, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.50F, 1.42F);
         }
     }
 
@@ -699,7 +699,8 @@ public final class MahjongVfxPlayer {
                 playSeatSound(world, pos, seat, SoundEvents.BLOCK_BELL_RESONATE, 0.55F, 1.22F);
             }
             if (tier == MahjongVfxCatalog.WinTier.YAKUMAN) {
-                playTableSound(world, pos, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.60F, 1.15F);
+                playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.56F, 1.19F);
+                playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
                 playTableSound(world, pos, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.26F, 1.20F);
             }
         } else if (t == 6 && ev.isSpecialBonus()) {
@@ -717,7 +718,8 @@ public final class MahjongVfxPlayer {
             if (tier == MahjongVfxCatalog.WinTier.MANGAN) {
                 playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST, 0.52F, 1.15F);
             } else if (tier == MahjongVfxCatalog.WinTier.YAKUMAN) {
-                playTableSound(world, pos, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.62F, 1.12F);
+                playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.56F, 1.19F);
+                playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
                 playTableSound(world, pos, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, 0.55F, 1.05F);
                 playTableSound(world, pos, SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT, 0.30F, 1.25F);
             }

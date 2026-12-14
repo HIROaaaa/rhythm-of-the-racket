@@ -5,12 +5,9 @@ import io.github.hiroaaaa.ballsports.card.CardSettingsMenu;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
-import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoardPicking;
-import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSide;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
-import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoiceSubtitle;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
 import java.util.ArrayList;
@@ -21,14 +18,9 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.render.Camera;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.state.property.Properties;
-import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
 
 /**
  * Interactive seated Chinese Chess screen with accurate 3D board intersection ray-picking
@@ -61,21 +53,27 @@ public final class XiangqiRoundScreen extends Screen {
 
     public static void register() {
         XiangqiSettingsScreen.registerRoster();
-        BallSportsServices.client().registerEndClientTick(mc -> {
-            if (mc.player == null || mc.currentScreen != null
-                    || !(mc.player.getVehicle() instanceof XiangqiSeatEntity)) {
-                return;
-            }
-            XiangqiSeatEntity seatEnt = (XiangqiSeatEntity) mc.player.getVehicle();
-            if (mc.world != null && mc.world.getBlockEntity(seatEnt.getTablePos()) instanceof XiangqiTableBlockEntity) {
-                XiangqiTableBlockEntity t = (XiangqiTableBlockEntity) mc.world.getBlockEntity(seatEnt.getTablePos());
-                if (t.seatOf(mc.player.getUuid()) >= 0) {
-                    mc.setScreen(new XiangqiRoundScreen(t));
-                }
-            }
-        });
         XiangqiTableBlockEntity.openGame = t -> MinecraftClient.getInstance().setScreen(new XiangqiRoundScreen(t));
         XiangqiTableBlockEntity.openSettings = t -> MinecraftClient.getInstance().setScreen(new XiangqiSettingsScreen(t));
+
+        BallSportsServices.client().registerS2C(XiangqiTableBlockEntity.SEAT_VIEW, buf -> {
+            BlockPos pos = buf.readBlockPos();
+            int seatIdx = buf.readUnsignedByte();
+            float yaw = buf.readFloat();
+            float pitch = buf.readFloat();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (mc.player != null) {
+                    mc.player.setYaw(yaw);
+                    mc.player.prevYaw = yaw;
+                    mc.player.setHeadYaw(yaw);
+                    mc.player.setBodyYaw(yaw);
+                    mc.player.setPitch(pitch);
+                    mc.player.prevPitch = pitch;
+                    TableTopDownCamera.onSeatSwapped(TableTopDownCamera.KIND_XIANGQI, pos, seatIdx);
+                }
+            });
+        });
 
         BallSportsServices.client().registerS2C(XiangqiTableBlockEntity.VOICE, buf -> {
             BlockPos pos = buf.readBlockPos();
@@ -179,7 +177,10 @@ public final class XiangqiRoundScreen extends Screen {
             boolean canStart = table.occupant(0) != null && table.occupant(1) != null
                     && (table.owner(0) == null || table.isReady(0))
                     && (table.owner(1) == null || table.isReady(1));
-            addBarButton(txt("btn.start"), canStart, () -> sendAction(XiangqiTableBlockEntity.ACT_START));
+            addBarButton(txt("btn.start"), canStart, () -> {
+                sendAction(XiangqiTableBlockEntity.ACT_START);
+                close();
+            });
             String switchLbl = CardSettingsMenu.triggerLabel(txt("btn.switch_seat").getString(), seatMenu.isOpen());
             addBarButton(Text.literal(switchLbl), true, () -> {
                 seatMenu.toggle(true);
@@ -193,9 +194,18 @@ public final class XiangqiRoundScreen extends Screen {
             });
         } else {
             boolean canUndo = table.rules.isUndoEnabled() && table.board().canUndo(1);
-            addBarButton(txt("btn.undo"), canUndo, () -> sendAction(XiangqiTableBlockEntity.ACT_UNDO));
-            addBarButton(txt("btn.draw"), true, () -> sendAction(XiangqiTableBlockEntity.ACT_DRAW));
-            addBarButton(txt("btn.resign"), true, () -> sendAction(XiangqiTableBlockEntity.ACT_RESIGN));
+            addBarButton(txt("btn.undo"), canUndo, () -> {
+                sendAction(XiangqiTableBlockEntity.ACT_UNDO);
+                close();
+            });
+            addBarButton(txt("btn.draw"), true, () -> {
+                sendAction(XiangqiTableBlockEntity.ACT_DRAW);
+                close();
+            });
+            addBarButton(txt("btn.resign"), true, () -> {
+                sendAction(XiangqiTableBlockEntity.ACT_RESIGN);
+                close();
+            });
             addBarButton(txt("btn.settings"), true, () -> client.setScreen(new XiangqiSettingsScreen(table)));
             addBarButton(txt("btn.leave"), true, () -> {
                 sendAction(XiangqiTableBlockEntity.ACT_LEAVE);
@@ -239,7 +249,6 @@ public final class XiangqiRoundScreen extends Screen {
 
     @Override
     public void removed() {
-        XiangqiClientState.clear();
     }
 
     @Override
@@ -253,9 +262,9 @@ public final class XiangqiRoundScreen extends Screen {
             clearAndInit();
             return true;
         }
-        if (keyCode == 256 && table.playing()) {
-            client.setScreen(null);
-            client.openGameMenu(false);
+        if (keyCode == 256 || (XiangqiCrosshairController.keyOpenMenu != null
+                && XiangqiCrosshairController.keyOpenMenu.matchesKey(keyCode, scanCode))) {
+            close();
             return true;
         }
         boolean command = client.options.commandKey.matchesKey(keyCode, scanCode);
@@ -272,24 +281,6 @@ public final class XiangqiRoundScreen extends Screen {
 
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-    }
-
-    private int[] pickBoardCell(double mouseX, double mouseY) {
-        if (client == null || client.gameRenderer == null || client.gameRenderer.getCamera() == null) {
-            return null;
-        }
-        Camera cam = client.gameRenderer.getCamera();
-        double fov = client.options.getFov().getValue().doubleValue();
-        Direction facing = Direction.SOUTH;
-        if (table.getCachedState().contains(Properties.HORIZONTAL_FACING)) {
-            facing = table.getCachedState().get(Properties.HORIZONTAL_FACING);
-        }
-        return XiangqiBoardPicking.pickCell(
-                cam.getPos().x, cam.getPos().y, cam.getPos().z,
-                cam.getYaw(), cam.getPitch(),
-                fov, width, height, mouseX, mouseY,
-                table.getPos().getX(), table.getPos().getY(), table.getPos().getZ(),
-                facing);
     }
 
     private CardSettingsMenu.Rect switchTriggerRect() {
@@ -331,76 +322,19 @@ public final class XiangqiRoundScreen extends Screen {
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
-
-        if (mouseY < 42 || mouseY > height - 30) {
-            return false;
-        }
-
-        if (button == 1) {
-            XiangqiClientState.clearSelection();
-            return true;
-        }
-
-        if (button == 0 && seat >= 0 && table.playing() && table.board().isOngoing()) {
-            XiangqiBoard board = table.board();
-            if (board.turn().id != seat) {
-                return false;
-            }
-            int[] cell = pickBoardCell(mouseX, mouseY);
-            if (cell == null) {
-                XiangqiClientState.clearSelection();
-                return true;
-            }
-            int col = cell[0];
-            int row = cell[1];
-            BlockPos pos = table.getPos();
-            if (XiangqiClientState.hasSelectedOwnPiece(pos, board, seat)
-                    && XiangqiClientState.isLegalTarget(pos, col, row)) {
-                int fc = XiangqiClientState.selectedCol(pos);
-                int fr = XiangqiClientState.selectedRow(pos);
-                XiangqiClientState.clearSelection();
-                playLocalClickSound(1.32F);
-                sendAction(XiangqiTableBlockEntity.ACT_MOVE, fc, fr, col, row);
-                return true;
-            }
-            int clickedPiece = board.pieceAt(col, row);
-            if (!XiangqiPiece.isEmpty(clickedPiece) && XiangqiPiece.sideOf(clickedPiece).id == seat) {
-                XiangqiClientState.select(pos, col, row, board);
-                playLocalClickSound(1.12F);
-                return true;
-            }
-            XiangqiClientState.clearSelection();
+        if (mouseY < height - 32 && button == 0) {
+            close();
             return true;
         }
         return false;
     }
 
-    private void playLocalClickSound(float pitch) {
-        if (table.rules.isSounds() && client != null && client.player != null) {
-            client.player.playSound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON, 0.45F, pitch);
-        }
-    }
-
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        // Update live board hover marker when playing on own turn
-        if (seat >= 0 && table.playing() && !seatMenu.isOpen() && mouseY >= 42 && mouseY <= height - 30) {
-            int[] hover = pickBoardCell(mouseX, mouseY);
-            if (hover != null) {
-                XiangqiClientState.setHover(table.getPos(), hover[0], hover[1]);
-            } else {
-                XiangqiClientState.setHover(table.getPos(), -1, -1);
-            }
-        } else {
-            XiangqiClientState.setHover(table.getPos(), -1, -1);
-        }
-
         renderTopHudBar(context);
         renderBottomBarBackdrop(context);
         super.render(context, mouseX, mouseY, delta);
         renderSwitchSeatDropdown(context, mouseX, mouseY);
-        renderVoiceSubtitle(context, delta);
-        renderViewHint(context);
     }
 
     private void renderTopHudBar(DrawContext context) {
@@ -524,50 +458,5 @@ public final class XiangqiRoundScreen extends Screen {
             context.drawCenteredTextWithShadow(textRenderer, Text.literal(seatNotice),
                     panel.x + panel.w / 2, panel.y - 12, 0xFFFF8877);
         }
-    }
-
-    private void renderVoiceSubtitle(DrawContext context, float delta) {
-        if (client == null || client.world == null || !table.rules.isVoices()) {
-            return;
-        }
-        XiangqiVoiceSubtitle sub = table.voiceSubtitle();
-        long now = client.world.getTime();
-        float alpha = sub.alpha(now, delta);
-        if (alpha <= 0.02F || sub.voice() == null) {
-            return;
-        }
-        String speakerPrefix = "[" + (sub.speaker().isEmpty() ? txt("seat.maid").getString() : sub.speaker()) + "] ";
-        String line = Text.translatable(sub.voice().translationKey()).getString();
-        Text full = Text.literal(speakerPrefix).formatted(Formatting.GOLD)
-                .append(Text.literal(line).formatted(Formatting.WHITE));
-
-        int boxW = Math.min(310, width - 48);
-        List<OrderedText> wrapped = textRenderer.wrapLines(full, boxW - 16);
-        int lineCount = Math.min(2, wrapped.size());
-        int boxH = 10 + lineCount * 11;
-        int bx = (width - boxW) / 2;
-        int by = height - 34 - boxH;
-
-        int aBg = ((int) (alpha * 0xD2) & 0xFF) << 24;
-        int aBorder = ((int) (alpha * 0xFF) & 0xFF) << 24;
-        int aText = ((int) (alpha * 0xFF) & 0xFF) << 24;
-
-        context.fill(bx, by, bx + boxW, by + boxH, aBg | (SUB_BG & 0x00FFFFFF));
-        context.drawBorder(bx, by, boxW, boxH, aBorder | (GOLD_BORDER & 0x00FFFFFF));
-        for (int i = 0; i < lineCount; i++) {
-            context.drawCenteredTextWithShadow(textRenderer, wrapped.get(i),
-                    width / 2, by + 5 + i * 11, aText | 0x00FFFFFF);
-        }
-    }
-
-    private void renderViewHint(DrawContext context) {
-        if (seat < 0) return;
-        Text hint = TableTopDownCamera.hudToggleHintText();
-        int hw = textRenderer.getWidth(hint) + 10;
-        int hx = width - hw - 8;
-        int hy = height - 22;
-        context.fill(hx, hy, hx + hw, hy + 14, 0xAA161210);
-        context.drawBorder(hx, hy, hw, 14, GOLD_BORDER);
-        context.drawText(textRenderer, hint, hx + 5, hy + 3, GOLD, false);
     }
 }

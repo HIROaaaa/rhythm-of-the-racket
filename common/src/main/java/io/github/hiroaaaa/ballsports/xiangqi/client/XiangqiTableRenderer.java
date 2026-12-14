@@ -4,8 +4,8 @@ import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiMove;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
-import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSide;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.OverlayTexture;
@@ -94,52 +94,53 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
 
     private static void renderTableBase(Mesh m) {
         m.use(TEX_WALNUT, false);
-        m.box(0.0, 0.0, 0.0, 0.88, 0.12, 0.88, LEATHER);
-        m.box(0.0, 0.12, 0.0, 0.78, 0.04, 0.78, BRASS);
-        m.box(0.0, 0.16, 0.0, 0.64, 0.54, 0.64, WALNUT);
-        m.box(0.0, 0.70, 0.0, 1.44, 0.10, 1.44, DARK_WALNUT);
+        // Pedestal anchored to block floor (overall compact 1.44W x 1.56D x 0.76H)
+        m.box(0.0, 0.0, 0.0, 0.60, 0.09, 0.60, LEATHER);
+        m.box(0.0, 0.09, 0.0, 0.54, 0.03, 0.54, BRASS);
+        m.box(0.0, 0.12, 0.0, 0.42, 0.46, 0.42, WALNUT);
+        m.box(0.0, 0.58, 0.0, 0.96, 0.06, 0.96, DARK_WALNUT);
 
-        double[] lx = {-1.02, 1.02};
-        double[] lz = {-1.02, 1.02};
+        double[] lx = {-0.61, 0.61};
+        double[] lz = {-0.67, 0.67};
         for (int ix = 0; ix < 2; ix++) {
             for (int iz = 0; iz < 2; iz++) {
-                m.box(lx[ix], 0.0, lz[iz], 0.16, 0.10, 0.16, BRASS);
-                m.box(lx[ix], 0.10, lz[iz], 0.14, 0.72, 0.14, WALNUT);
+                m.box(lx[ix], 0.0, lz[iz], 0.12, 0.08, 0.12, BRASS);
+                m.box(lx[ix], 0.08, lz[iz], 0.10, 0.58, 0.10, WALNUT);
             }
         }
 
-        m.box(0.0, 0.78, 0.0, 2.34, 0.10, 2.34, DARK_WALNUT);
-        m.box(0.0, 0.88, 0.0, 2.40, 0.025, 2.40, BRASS);
+        m.box(0.0, 0.62, 0.0, 1.38, 0.08, 1.50, DARK_WALNUT);
+        m.box(0.0, 0.70, 0.0, XiangqiVfx.TABLE_WIDTH, 0.02, XiangqiVfx.TABLE_DEPTH, BRASS);
         m.use(TEX_GRAIN, false);
-        m.box(0.0, 0.905, 0.0, 2.36, 0.055, 2.36, WALNUT);
-        m.box(0.0, 0.960, 0.0, 1.62, 0.015, 1.78, BOARD_FRAME);
-        m.box(0.0, 0.962, 0.0, 1.54, 0.016, 1.70, BRASS);
+        m.box(0.0, 0.72, 0.0, 1.40, 0.04, 1.52, WALNUT);
+        m.box(0.0, 0.76, 0.0, 1.18, 0.011, 1.30, BOARD_FRAME);
+        m.box(0.0, 0.762, 0.0, 1.12, 0.011, 1.24, BRASS);
     }
 
     private static void renderChairs(Mesh m) {
-        double[] zOffsets = {1.28, -1.28};
+        double[] zOffsets = {XiangqiSeatEntity.SEAT_RADIUS, -XiangqiSeatEntity.SEAT_RADIUS};
         for (int i = 0; i < 2; i++) {
             double z = zOffsets[i];
             double backSign = i == 0 ? 1.0 : -1.0;
             int cushionColor = i == 0 ? 0x7c2020 : 0x1f2b38;
             m.use(TEX_WALNUT, false);
-            m.box(-0.22, 0.0, z - 0.18, 0.07, 0.48, 0.07, WALNUT);
-            m.box(0.22, 0.0, z - 0.18, 0.07, 0.48, 0.07, WALNUT);
-            m.box(-0.22, 0.0, z + 0.18, 0.07, 0.48, 0.07, WALNUT);
-            m.box(0.22, 0.0, z + 0.18, 0.07, 0.48, 0.07, WALNUT);
-            m.box(0.0, 0.48, z, 0.54, 0.07, 0.46, DARK_WALNUT);
-            m.box(0.0, 0.55, z, 0.46, 0.035, 0.38, cushionColor);
-            double bz = z + backSign * 0.21;
-            m.box(-0.21, 0.55, bz, 0.06, 0.48, 0.06, WALNUT);
-            m.box(0.21, 0.55, bz, 0.06, 0.48, 0.06, WALNUT);
-            m.box(0.0, 0.94, bz, 0.50, 0.10, 0.06, WALNUT);
-            m.box(0.0, 0.74, bz, 0.34, 0.18, 0.04, BRASS);
+            m.box(-0.20, 0.0, z - 0.16, 0.065, 0.40, 0.065, WALNUT);
+            m.box(0.20, 0.0, z - 0.16, 0.065, 0.40, 0.065, WALNUT);
+            m.box(-0.20, 0.0, z + 0.16, 0.065, 0.40, 0.065, WALNUT);
+            m.box(0.20, 0.0, z + 0.16, 0.065, 0.40, 0.065, WALNUT);
+            m.box(0.0, 0.40, z, 0.50, 0.065, 0.42, DARK_WALNUT);
+            m.box(0.0, 0.465, z, 0.42, 0.03, 0.34, cushionColor);
+            double bz = z + backSign * 0.19;
+            m.box(-0.19, 0.465, bz, 0.055, 0.46, 0.055, WALNUT);
+            m.box(0.19, 0.465, bz, 0.055, 0.46, 0.055, WALNUT);
+            m.box(0.0, 0.84, bz, 0.46, 0.09, 0.055, WALNUT);
+            m.box(0.0, 0.65, bz, 0.30, 0.16, 0.035, BRASS);
         }
     }
 
     private static void renderBoardSurface(Mesh m) {
         m.use(TEX_BOARD, true);
-        m.top(0.0, 0.979, 0.0, XiangqiVfx.BOARD_WIDTH, XiangqiVfx.BOARD_DEPTH, WHITE);
+        m.top(0.0, XiangqiVfx.BOARD_SURFACE_Y, 0.0, XiangqiVfx.BOARD_WIDTH, XiangqiVfx.BOARD_DEPTH, WHITE);
     }
 
     private static double cellX(double col) {
@@ -155,10 +156,10 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         BlockPos pos = table.getPos();
         double stepX = XiangqiVfx.CELL_STEP_X;
         double stepZ = XiangqiVfx.CELL_STEP_Z;
-        double r = Math.min(stepX, stepZ) * 0.44D;
-        double h = 0.032D;
+        double r = Math.min(stepX, stepZ) * 0.46D;
+        double h = 0.028D;
         double baseY = XiangqiVfx.BOARD_TOP_Y;
-        double overlayY = 0.9803D;
+        double overlayY = XiangqiVfx.BOARD_SURFACE_Y + 0.0012D;
 
         int fromCol = board.lastFromCol();
         int fromRow = board.lastFromRow();
@@ -185,35 +186,45 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
             }
         }
 
-        // 3. Local player's selected piece highlight, hover highlight & legal destination markers
+        // 3. Server-synced selection (all clients see lifted piece) & local hover pointer + legal markers
         MinecraftClient mc = MinecraftClient.getInstance();
         int localSeat = mc != null && mc.player != null ? table.seatOf(mc.player.getUuid()) : -1;
-        int selCol = XiangqiClientState.selectedCol(pos);
-        int selRow = XiangqiClientState.selectedRow(pos);
+        int selSeat = table.selectedSeat();
+        int selCol = table.selectedCol();
+        int selRow = table.selectedRow();
+        int selPiece = (selCol >= 0 && selRow >= 0) ? board.pieceAt(selCol, selRow) : XiangqiPiece.EMPTY;
+        boolean hasSyncedSelection = table.playing() && board.isOngoing()
+                && selSeat >= 0 && selCol >= 0 && selRow >= 0
+                && !XiangqiPiece.isEmpty(selPiece) && XiangqiPiece.sideOf(selPiece).id == selSeat;
+        float rawLiftProg = hasSyncedSelection ? table.selectLiftProgress(worldTime, delta) : 0.0F;
+        double smoothLift = rawLiftProg * rawLiftProg * (3.0D - 2.0D * rawLiftProg);
+
         int hovCol = XiangqiClientState.hoveredCol(pos);
         int hovRow = XiangqiClientState.hoveredRow(pos);
+        boolean showHover = localSeat >= 0 && table.playing() && board.isOngoing() && hovCol >= 0 && hovRow >= 0;
 
-        if (hovCol >= 0 && hovRow >= 0 && localSeat >= 0) {
-            m.ringFlat(cellX(hovCol), overlayY + 0.0003D, cellZ(hovRow), r * 0.92D, r * 1.05D, HOVER_GLOW, 16);
+        if (showHover) {
+            m.ringFlat(cellX(hovCol), overlayY + 0.0003D, cellZ(hovRow), r * 0.90D, r * 1.08D, HOVER_GLOW, 16);
         }
 
-        boolean hasSelection = localSeat >= 0 && table.playing()
-                && XiangqiClientState.hasSelectedOwnPiece(pos, board, localSeat);
-        if (hasSelection) {
+        if (hasSyncedSelection) {
             m.ringFlat(cellX(selCol), overlayY + 0.0007D, cellZ(selRow), r * 0.92D, r * 1.15D, SELECT_GOLD, 20);
-            for (int row = 0; row < XiangqiBoard.ROWS; row++) {
-                for (int col = 0; col < XiangqiBoard.COLS; col++) {
-                    if (!XiangqiClientState.isLegalTarget(pos, col, row)) {
-                        continue;
-                    }
-                    double cx = cellX(col);
-                    double cz = cellZ(row);
-                    int targetPiece = board.pieceAt(col, row);
-                    if (XiangqiPiece.isEmpty(targetPiece)) {
-                        m.diskColor(cx, overlayY + 0.0010D, cz, r * 0.34D, LEGAL_JADE, 12);
-                        m.diskColor(cx, overlayY + 0.0013D, cz, r * 0.16D, SELECT_GOLD, 10);
-                    } else {
-                        m.ringFlat(cx, overlayY + 0.0010D, cz, r * 0.88D, r * 1.16D, CAPTURE_CRIMSON, 18);
+            if (selSeat == localSeat) {
+                XiangqiClientState.ensureLegalTargets(pos, board, selCol, selRow);
+                for (int row = 0; row < XiangqiBoard.ROWS; row++) {
+                    for (int col = 0; col < XiangqiBoard.COLS; col++) {
+                        if (!XiangqiClientState.isLegalTarget(pos, col, row)) {
+                            continue;
+                        }
+                        double cx = cellX(col);
+                        double cz = cellZ(row);
+                        int targetPiece = board.pieceAt(col, row);
+                        if (XiangqiPiece.isEmpty(targetPiece)) {
+                            m.diskColor(cx, overlayY + 0.0010D, cz, r * 0.34D, LEGAL_JADE, 12);
+                            m.diskColor(cx, overlayY + 0.0013D, cz, r * 0.16D, SELECT_GOLD, 10);
+                        } else {
+                            m.ringFlat(cx, overlayY + 0.0010D, cz, r * 0.88D, r * 1.16D, CAPTURE_CRIMSON, 18);
+                        }
                     }
                 }
             }
@@ -249,15 +260,28 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
                     double sz = cellZ(fromRow);
                     px = sx + (px - sx) * smoothT;
                     pz = sz + (pz - sz) * smoothT;
-                    double arc = table.lastWasCannon() ? 0.15D : 0.055D;
+                    double arc = table.lastWasCannon() ? 0.14D : 0.055D;
                     py += Math.sin(smoothT * Math.PI) * arc;
-                } else if (hasSelection && col == selCol && row == selRow) {
-                    double bob = 0.004D * Math.sin((worldTime + delta) * 0.22D);
-                    py += 0.028D + bob;
+                } else if (hasSyncedSelection && col == selCol && row == selRow) {
+                    double bob = 0.004D * Math.sin((worldTime + delta) * 0.24D);
+                    py += 0.12D * smoothLift + bob;
                 }
 
                 drawPiece3D(m, piece, px, py, pz, r, h);
             }
+        }
+
+        // 6. Crisp 3D floating hover pointer above aimed cell
+        if (showHover) {
+            boolean hoveringLifted = hasSyncedSelection && hovCol == selCol && hovRow == selRow;
+            boolean legalHover = hasSyncedSelection && selSeat == localSeat
+                    && XiangqiClientState.isLegalTarget(pos, hovCol, hovRow);
+            int ptrColor = legalHover ? LEGAL_JADE : HOVER_GLOW;
+            double hoverBob = 0.012D * Math.sin((worldTime + delta) * 0.26D);
+            double tipY = baseY + (hoveringLifted ? (0.12D * smoothLift + h + 0.075D)
+                    : (XiangqiPiece.isEmpty(board.pieceAt(hovCol, hovRow)) ? 0.075D : h + 0.075D)) + hoverBob;
+            m.use(TEX_GRAIN, true);
+            m.pointerDiamond(cellX(hovCol), tipY, cellZ(hovRow), 0.026D, 0.055D, ptrColor);
         }
     }
 
@@ -399,6 +423,27 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
                 point(cx + sx1 * r, y, cz + sz1 * r, WHITE, u1, v1, 0.0F, 1.0F, 0.0F);
                 point(cx + sx2 * r, y, cz + sz2 * r, WHITE, u2, v2, 0.0F, 1.0F, 0.0F);
                 point(cx, y, cz, WHITE, 0.5F, 0.5F, 0.0F, 1.0F, 0.0F);
+            }
+        }
+
+        void pointerDiamond(double cx, double tipY, double cz, double r, double height, int c) {
+            double midY = tipY + height * 0.52D;
+            double topY = tipY + height;
+            double[] ox = {0.0D, r, 0.0D, -r};
+            double[] oz = {r, 0.0D, -r, 0.0D};
+            for (int i = 0; i < 4; i++) {
+                int j = (i + 1) & 3;
+                float nx = (float) ((ox[i] + ox[j]) * 0.5D / Math.max(0.001D, r));
+                float nz = (float) ((oz[i] + oz[j]) * 0.5D / Math.max(0.001D, r));
+                point(cx, tipY, cz, c, 0.5F, 0.5F, nx, -0.5F, nz);
+                point(cx + ox[i], midY, cz + oz[i], c, 0.25F, 0.25F, nx, -0.5F, nz);
+                point(cx + ox[j], midY, cz + oz[j], c, 0.75F, 0.25F, nx, -0.5F, nz);
+                point(cx, tipY, cz, c, 0.5F, 0.5F, nx, -0.5F, nz);
+
+                point(cx + ox[i], midY, cz + oz[i], c, 0.25F, 0.25F, nx, 0.5F, nz);
+                point(cx, topY, cz, WHITE, 0.5F, 0.75F, nx, 0.5F, nz);
+                point(cx + ox[j], midY, cz + oz[j], c, 0.75F, 0.25F, nx, 0.5F, nz);
+                point(cx + ox[i], midY, cz + oz[i], c, 0.25F, 0.25F, nx, 0.5F, nz);
             }
         }
     }

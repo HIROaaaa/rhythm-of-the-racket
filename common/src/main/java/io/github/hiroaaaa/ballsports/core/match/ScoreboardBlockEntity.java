@@ -2230,7 +2230,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			Text notice = Text.translatable(this.statusNotice, name, this.gamesA, this.gamesB).formatted(Formatting.GOLD);
 			broadcastNearby(notice);
 			broadcastChatNearby(notice);
-			playTableSound(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1.0F);
+			playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.55F, 1.19F);
+			playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
 			spawnCelebrationEffects(world, true);
 			ScoreboardMatchRegistry.triggerVictoryCelebration(world, this, winner == 0, 140);
 			releaseBilliardsVenue();
@@ -2468,7 +2469,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				broadcastChatNearby(Text.translatable("message.ballsports.scoreboard.match_stats",
 						this.maxRallyHits, String.format("%.1f", this.maxShotSpeedBps),
 						this.smashScoresA + this.smashScoresB).formatted(Formatting.AQUA));
-				playTableSound(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1.0F);
+				playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.55F, 1.19F);
+				playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
 				spawnCelebrationEffects(serverWorld, true);
 				ScoreboardMatchRegistry.triggerVictoryCelebration(serverWorld, this, aWonGame, 140);
 				grantMatchWinAdvancements(serverWorld, aWonGame);
@@ -2725,8 +2727,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void playTableSound(net.minecraft.sound.SoundEvent sound, float pitch) {
+		playTableSound(sound, 0.75F, pitch);
+	}
+
+	private void playTableSound(net.minecraft.sound.SoundEvent sound, float volume, float pitch) {
 		if (this.world != null) {
-			this.world.playSound(null, this.pos, sound, SoundCategory.BLOCKS, 0.75F, pitch);
+			this.world.playSound(null, this.pos, sound, SoundCategory.BLOCKS, volume, pitch);
 		}
 	}
 

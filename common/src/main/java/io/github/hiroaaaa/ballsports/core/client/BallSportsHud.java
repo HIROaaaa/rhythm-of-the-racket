@@ -57,6 +57,7 @@ public final class BallSportsHud {
 		drawScoreboardBanner(context, client, centerX);
 		drawMatchStaminaBar(context, client, centerX);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiHudOverlay.render(context, tickDelta);
 		BilliardsHudOverlay.render(context, client, billiardsTable);
 
 		boolean holdingPaddle = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem

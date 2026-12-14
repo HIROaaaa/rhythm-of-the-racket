@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.mahjong.world;
 
 import com.mojang.serialization.MapCodec;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
+import io.github.hiroaaaa.ballsports.core.util.TableSeatPicker;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
 import net.minecraft.block.BlockState;
@@ -158,17 +159,17 @@ public class MahjongTableBlock extends BlockWithEntity {
         }
         if (clickedSeat >= 0 && clickedSeat < 4) {
             if (existingSeat < 0) {
-                if (table.isSeatOccupied(clickedSeat)) {
-                    serverPlayer.sendMessage(
-                        net.minecraft.text.Text.translatable("message.ballsports.mahjong.seat_occupied")
-                            .formatted(net.minecraft.util.Formatting.RED),
-                        true);
-                    return ActionResult.SUCCESS;
+                boolean[] occupied = new boolean[4];
+                for (int s = 0; s < 4; s++) {
+                    occupied[s] = table.isSeatOccupied(s);
                 }
-                int seated = table.trySeatAtSpecificSeat(serverPlayer, clickedSeat);
-                if (seated < 0) {
+                TableSeatPicker.Result pick = TableSeatPicker.pickExplicitSeat(clickedSeat, occupied);
+                if (pick.status != TableSeatPicker.Status.SIT || table.trySeatAtSpecificSeat(serverPlayer, pick.seatIndex) < 0) {
+                    String msgKey = pick.status == TableSeatPicker.Status.FULL
+                        ? "message.ballsports.mahjong.table_full"
+                        : "message.ballsports.mahjong.seat_occupied";
                     serverPlayer.sendMessage(
-                        net.minecraft.text.Text.translatable("message.ballsports.mahjong.seat_occupied")
+                        net.minecraft.text.Text.translatable(msgKey)
                             .formatted(net.minecraft.util.Formatting.RED),
                         true);
                 }
@@ -181,6 +182,33 @@ public class MahjongTableBlock extends BlockWithEntity {
                     true);
             }
             return ActionResult.SUCCESS;
+        }
+        if (existingSeat < 0 && hitPos != null) {
+            double[] sx = new double[4];
+            double[] sz = new double[4];
+            boolean[] occupied = new boolean[4];
+            for (int s = 0; s < 4; s++) {
+                Vec3d sp = MahjongSeatEntity.seatWorldPos(centerPos, s);
+                sx[s] = sp.x;
+                sz[s] = sp.z;
+                occupied[s] = table.isSeatOccupied(s);
+            }
+            TableSeatPicker.Result pick = TableSeatPicker.pickByHitPosition(
+                hitPos.x, hitPos.z,
+                centerPos.getX() + 0.5D, centerPos.getZ() + 0.5D,
+                player.getX(), player.getZ(),
+                sx, sz, occupied, 0.30D);
+            if (pick.status == TableSeatPicker.Status.SIT) {
+                table.trySeatAtSpecificSeat(serverPlayer, pick.seatIndex);
+            } else {
+                String msgKey = pick.status == TableSeatPicker.Status.FULL
+                    ? "message.ballsports.mahjong.table_full"
+                    : "message.ballsports.mahjong.seat_occupied";
+                serverPlayer.sendMessage(
+                    net.minecraft.text.Text.translatable(msgKey)
+                        .formatted(net.minecraft.util.Formatting.RED),
+                    true);
+            }
         }
         return ActionResult.SUCCESS;
     }

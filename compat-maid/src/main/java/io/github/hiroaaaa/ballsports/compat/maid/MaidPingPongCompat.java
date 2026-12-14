@@ -104,21 +104,19 @@ public final class MaidPingPongCompat {
 
 			@Override
 			public void onMaidThink(ServerWorld world, UUID maidId, BlockPos tablePos) {
-				Entity ent = world.getEntity(maidId);
-				if (ent instanceof EntityMaid && ent.isAlive()) {
-					((EntityMaid) ent).getLookControl().lookAt(
-							tablePos.getX() + 0.5D, tablePos.getY() + 0.98D, tablePos.getZ() + 0.5D);
-				}
+				// Seated maid gaze is stabilized continuously by MaidSeatedLookMixin + TableMaidLook.
+			}
+
+			@Override
+			public void onMaidLiftPiece(ServerWorld world, UUID maidId, BlockPos tablePos, int col, int row) {
+				// Hand/piece reach pose is synced through XiangqiTableBlockEntity selection fields.
 			}
 
 			@Override
 			public void onMaidMoveArm(ServerWorld world, UUID maidId, BlockPos tablePos) {
 				Entity ent = world.getEntity(maidId);
 				if (ent instanceof EntityMaid && ent.isAlive()) {
-					EntityMaid maid = (EntityMaid) ent;
-					maid.getLookControl().lookAt(
-							tablePos.getX() + 0.5D, tablePos.getY() + 0.98D, tablePos.getZ() + 0.5D);
-					maid.swingHand(Hand.MAIN_HAND);
+					((EntityMaid) ent).swingHand(Hand.MAIN_HAND);
 				}
 			}
 

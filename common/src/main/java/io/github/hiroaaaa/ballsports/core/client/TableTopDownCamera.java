@@ -6,6 +6,7 @@ import io.github.hiroaaaa.ballsports.core.util.TableTopDownMath;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
 import net.minecraft.block.entity.BlockEntity;
@@ -87,13 +88,29 @@ public final class TableTopDownCamera {
         return STATE.isEnabled() || STATE.blend() > 0.02F;
     }
 
+    public static boolean isOverheadAimActive(MinecraftClient mc) {
+        if (!STATE.isEnabled() || mc == null || mc.currentScreen != null || mc.player == null) {
+            return false;
+        }
+        if (STATE.tableKind() == KIND_MAHJONG) {
+            return mc.player.getVehicle() instanceof MahjongSeatEntity;
+        }
+        if (STATE.tableKind() == KIND_XIANGQI) {
+            return mc.player.getVehicle() instanceof XiangqiSeatEntity;
+        }
+        return false;
+    }
+
     public static boolean isMahjongOverheadAimActive(MinecraftClient mc) {
-        return STATE.isEnabled()
-                && STATE.tableKind() == KIND_MAHJONG
-                && mc != null
-                && mc.currentScreen == null
-                && mc.player != null
-                && mc.player.getVehicle() instanceof MahjongSeatEntity;
+        return isOverheadAimActive(mc);
+    }
+
+    public static void onSeatSwapped(int kind, BlockPos pos, int newSeat) {
+        if (pos == null) {
+            return;
+        }
+        STATE.onSameTableSeatChanged(kind, pos.getX(), pos.getY(), pos.getZ(), newSeat);
+        lastTargetPose = null;
     }
 
     public static Vec3d getActiveAimOrigin(MinecraftClient mc, float tickDelta) {
@@ -147,13 +164,18 @@ public final class TableTopDownCamera {
         }
     }
 
-    public static void onMahjongMouseDelta(MinecraftClient mc, double dx, double dy) {
-        if (mc == null || !STATE.isEnabled() || STATE.tableKind() != KIND_MAHJONG) {
+    public static void onOverheadMouseDelta(MinecraftClient mc, double dx, double dy) {
+        if (mc == null || !STATE.isEnabled()
+                || (STATE.tableKind() != KIND_MAHJONG && STATE.tableKind() != KIND_XIANGQI)) {
             return;
         }
         double sens = mc.options != null ? mc.options.getMouseSensitivity().getValue() : 0.5D;
         double scale = (0.0012D + sens * 0.0022D);
         STATE.applyFocusDelta(dx * scale, dy * scale);
+    }
+
+    public static void onMahjongMouseDelta(MinecraftClient mc, double dx, double dy) {
+        onOverheadMouseDelta(mc, dx, dy);
     }
 
     public static Text hudToggleHintText() {
@@ -298,7 +320,7 @@ public final class TableTopDownCamera {
             XiangqiSeatEntity seatEnt = (XiangqiSeatEntity) vehicle;
             BlockPos pos = seatEnt.getTablePos();
             centerX = pos.getX() + 0.5D;
-            feltY = pos.getY() + 0.98D;
+            feltY = pos.getY() + XiangqiVfx.BOARD_TOP_Y;
             centerZ = pos.getZ() + 0.5D;
             Direction facing = Direction.SOUTH;
             if (area != null && area.getBlockState(pos).contains(Properties.HORIZONTAL_FACING)) {
@@ -308,8 +330,8 @@ public final class TableTopDownCamera {
                     facing.getOffsetX(), facing.getOffsetZ(), seatEnt.getSeatIndex());
             desiredHeight = TableTopDownMath.XIANGQI_DESIRED_HEIGHT;
             basePitch = TableTopDownMath.XIANGQI_BASE_PITCH;
-            lookBias = 0.08D;
-            mahjongAimPan = false;
+            lookBias = 0.06D;
+            mahjongAimPan = true;
         } else {
             return null;
         }

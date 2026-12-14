@@ -23,8 +23,9 @@ import net.minecraft.world.World;
  */
 public final class XiangqiSeatEntity extends Entity {
 
-    public static final double SEAT_RADIUS = 1.28D;
-    public static final double SEAT_Y_OFFSET = 0.58D;
+    public static final double SEAT_RADIUS = 1.32D;
+    public static final double SEAT_Y_OFFSET = 0.46D;
+    public static final float INITIAL_LOOK_PITCH = 24.0F;
 
     private static final TrackedData<BlockPos> TABLE_POS =
             DataTracker.registerData(XiangqiSeatEntity.class, TrackedDataHandlerRegistry.BLOCK_POS);
@@ -80,7 +81,7 @@ public final class XiangqiSeatEntity extends Entity {
         seat.setSeatIndex(seatIndex);
         Vec3d pos = seatWorldPos(table.getPos(), facing, seatIndex);
         float yaw = seatFacingYaw(facing, seatIndex);
-        seat.refreshPositionAndAngles(pos.x, pos.y, pos.z, yaw, 16.0F);
+        seat.refreshPositionAndAngles(pos.x, pos.y, pos.z, yaw, INITIAL_LOOK_PITCH);
         if (!rider.getWorld().spawnEntity(seat)) {
             return false;
         }
@@ -88,8 +89,10 @@ public final class XiangqiSeatEntity extends Entity {
             rider.setYaw(yaw);
             rider.setHeadYaw(yaw);
             rider.setBodyYaw(yaw);
+            rider.setPitch(INITIAL_LOOK_PITCH);
             if (rider instanceof ServerPlayerEntity) {
-                ((ServerPlayerEntity) rider).networkHandler.requestTeleport(pos.x, pos.y, pos.z, yaw, 16.0F);
+                ((ServerPlayerEntity) rider).networkHandler.requestTeleport(pos.x, pos.y, pos.z, yaw, INITIAL_LOOK_PITCH);
+                XiangqiTableBlockEntity.sendSeatView((ServerPlayerEntity) rider, table.getPos(), seatIndex, yaw, INITIAL_LOOK_PITCH);
             }
             return true;
         }
@@ -107,10 +110,14 @@ public final class XiangqiSeatEntity extends Entity {
                         : Direction.SOUTH;
                 Vec3d p = seatWorldPos(table.getPos(), facing, seatIndex);
                 float yaw = seatFacingYaw(facing, seatIndex);
-                seat.refreshPositionAndAngles(p.x, p.y, p.z, yaw, 16.0F);
+                seat.refreshPositionAndAngles(p.x, p.y, p.z, yaw, INITIAL_LOOK_PITCH);
                 rider.setYaw(yaw);
                 rider.setHeadYaw(yaw);
                 rider.setBodyYaw(yaw);
+                rider.setPitch(INITIAL_LOOK_PITCH);
+                if (rider instanceof ServerPlayerEntity) {
+                    XiangqiTableBlockEntity.sendSeatView((ServerPlayerEntity) rider, table.getPos(), seatIndex, yaw, INITIAL_LOOK_PITCH);
+                }
             }
         }
     }

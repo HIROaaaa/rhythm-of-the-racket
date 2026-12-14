@@ -10,11 +10,15 @@ public final class XiangqiVfx {
 
     public static final int MAX_PARTICLES_PER_EVENT = 44;
     public static final double SYNC_RADIUS = 40.0D;
-    public static final double BOARD_WIDTH = 1.50D;
-    public static final double BOARD_DEPTH = 1.66D;
+    public static final double TABLE_WIDTH = 1.44D;
+    public static final double TABLE_DEPTH = 1.56D;
+    public static final double TABLE_HEIGHT = 0.76D;
+    public static final double BOARD_WIDTH = 1.08D;
+    public static final double BOARD_DEPTH = 1.20D;
     public static final double CELL_STEP_X = BOARD_WIDTH / 9.0D;
     public static final double CELL_STEP_Z = BOARD_DEPTH / 10.0D;
-    public static final double BOARD_TOP_Y = 0.982D;
+    public static final double BOARD_SURFACE_Y = 0.772D;
+    public static final double BOARD_TOP_Y = 0.775D;
 
     public enum Preset {
         CAPTURE(10, 18, 0xE8B454),

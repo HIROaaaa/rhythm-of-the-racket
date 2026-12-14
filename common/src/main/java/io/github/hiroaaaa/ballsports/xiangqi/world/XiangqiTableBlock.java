@@ -36,8 +36,8 @@ public class XiangqiTableBlock extends BlockWithEntity {
 
     public static final MapCodec<XiangqiTableBlock> CODEC = createCodec(XiangqiTableBlock::new);
     public static final VoxelShape TABLE_SHAPE = VoxelShapes.union(
-            Block.createCuboidShape(2.0, 0.0, 2.0, 14.0, 11.12, 14.0),
-            Block.createCuboidShape(0.0, 11.12, 0.0, 16.0, 15.60, 16.0)
+            Block.createCuboidShape(2.5, 0.0, 2.5, 13.5, 9.8, 13.5),
+            Block.createCuboidShape(0.0, 9.8, 0.0, 16.0, 12.16, 16.0)
     );
     private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
@@ -118,10 +118,18 @@ public class XiangqiTableBlock extends BlockWithEntity {
 
     @Override
     protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
-        return handleInteraction(world, pos, player, hit.getPos());
+        return handleInteraction(world, pos, player, hit.getPos(), -1);
     }
 
     public static ActionResult handleInteraction(World world, BlockPos centerPos, PlayerEntity player, Vec3d hitPos) {
+        return handleInteraction(world, centerPos, player, hitPos, -1);
+    }
+
+    public static ActionResult handleInteraction(World world,
+                                               BlockPos centerPos,
+                                               PlayerEntity player,
+                                               Vec3d hitPos,
+                                               int clickedSeat) {
         if (world == null || player == null) {
             return ActionResult.PASS;
         }
@@ -137,9 +145,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
             return ActionResult.SUCCESS;
         }
         if (!world.isClient && player instanceof ServerPlayerEntity) {
-            table.join((ServerPlayerEntity) player, hitPos);
-        } else if (world.isClient && XiangqiTableBlockEntity.openGame != null) {
-            XiangqiTableBlockEntity.openGame.accept(table);
+            table.join((ServerPlayerEntity) player, hitPos, clickedSeat);
         }
         return ActionResult.SUCCESS;
     }
