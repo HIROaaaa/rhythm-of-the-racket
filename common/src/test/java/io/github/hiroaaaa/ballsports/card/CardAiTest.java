@@ -140,8 +140,8 @@ class CardAiTest {
             while (!round.done()) {
                 int actor=round.actor();
                 assertTrue(round.steps<2000,game+" "+seed);
-                int delay=CardAi.delay(random);
-                assertTrue(delay>=18 && delay<=38);
+                int delay=r.speed().delay(random);
+                assertTrue(delay>=42 && delay<=62);
                 CardAi.Move move=new CardAi(r,round.view(actor),tier,random).decide();
                 assertTrue(move.apply(round,actor),game+" "+seed+" "+move.action);
             }

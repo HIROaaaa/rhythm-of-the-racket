@@ -23,7 +23,12 @@ public final class RoundScreen extends Screen {
     private final BitSet picked=new BitSet();
     private final List<Integer> order=new ArrayList<>();
     private final List<ButtonWidget> buttons=new ArrayList<>();
-    private View v;
+    private final Set<ButtonWidget> primary=new HashSet<>();
+    private ButtonWidget pressed;
+    private long pressUntil;
+    private View v,shownPublic;
+    private int[] shownCards;
+    private String shownPattern;
     private int seat=-1,version=-1,amount,offset,rows;
     private boolean sorted,captured,dragValue,oldHud;
     private final CardPointer cursor=new CardPointer();
@@ -48,7 +53,7 @@ public final class RoundScreen extends Screen {
         return true;
     }
     private Action popup;
-    private long animation,notice;
+    private long notice;
     private static final int GOLD=0xffd887, WHITE=0xfff6e7;
 
     public static void register() {
@@ -83,11 +88,17 @@ public final class RoundScreen extends Screen {
             b.writeBlockPos(table.getPos());
             b.writeInt(version);
             b.writeByte(code);
-            if (code>=32) { b.writeInt(value); b.writeIntArray(cards); }
+            if (code>=32 && code<100) { b.writeInt(value); b.writeIntArray(cards); }
         });
     }
     private void button(Text text,Runnable press) {
-        buttons.add(ButtonWidget.builder(text,b -> press.run()).dimensions(0,0,50,17).build());
+        buttons.add(new ButtonWidget(0,0,50,17,text,b -> {
+            pressed=b;
+            pressUntil=System.nanoTime()+110000000L;
+            press.run();
+        },supplier->supplier.get()) {
+            @Override public void playDownSound(net.minecraft.client.sound.SoundManager manager) {}
+        });
     }
     private void choose(Action a) {
         if (a==COMPARE || a==PLAY && table.rules.game()==UNO && picked.cardinality()==1
@@ -118,16 +129,22 @@ public final class RoundScreen extends Screen {
             button(label(table.ready(seat)?"unready":"ready"),()->send(25,0));
             if (table.ready(seat)) button(label("start"),()->send(26,0));
         } else if (v!=null) {
-            for (Action a:Action.values()) if (v.allows(a)) button(label(a),()->choose(a));
+            for (Action a:Action.values()) if (v.allows(a)) {
+                button(label(a),()->choose(a));
+                if (a==PLAY || a==BID || a==RAISE || a==ALL_IN || a==SHOUT || a==HIT || a==BET || a==CALL)
+                    primary.add(buttons.get(buttons.size()-1));
+            }
             if (v.allows(BET) || v.allows(RAISE) || v.allows(BID)) {
                 int step=table.rules.game()==BLACKJACK?2:1;
                 button(Text.literal("− "+amount),()->{amount=Math.max(v.min,amount-step);clearAndInit();});
+                buttons.get(buttons.size()-1).active=amount>v.min;
                 button(Text.literal("+ "+step),()->{amount=Math.min(v.max,amount+step);clearAndInit();});
                 button(Text.literal("×2"),()->{amount=Math.min(v.max,amount*2);clearAndInit();});
                 button(Text.literal("↑ "+v.max),()->{amount=v.max;clearAndInit();});
+                for (int i=buttons.size()-3;i<buttons.size();i++) buttons.get(i).active=amount<v.max;
             }
             if (table.rules.game()==DOU_DIZHU || table.rules.game()==UNO) {
-                button(label("sort"),()->{sorted=!sorted;clearAndInit();});
+                button(label("sort"),()->{send(CardRules.SORT,0);sorted=!sorted;clearAndInit();});
                 if (v.allows(PLAY) && table.rules.game()==DOU_DIZHU) button(label("suggest"),()->{
                     picked.clear();
                     if (v.hint.length==0) notice=System.nanoTime()+1300000000L;
@@ -142,7 +159,6 @@ public final class RoundScreen extends Screen {
     @Override protected void init() {
         View incoming=table.hand();
         if (version!=table.revision() || incoming!=v) {
-            if (incoming!=null && (v==null || !Arrays.equals(v.board,incoming.board))) animation=System.nanoTime();
             version=table.revision();
             v=incoming;
             seat=table.seat(client.player.getUuid());
@@ -160,6 +176,7 @@ public final class RoundScreen extends Screen {
                 return table.rules.game()==UNO || c>=52?c:(c%13+12)%13;
             }));
         }
+        primary.clear();
         buttons.clear();
         controls();
         int cols=Math.max(1,Math.min(Math.max(5,width/(active()?46:60)),buttons.size()));
@@ -330,6 +347,62 @@ public final class RoundScreen extends Screen {
     private void line(DrawContext c,String text,int x,int y,int w,int color) {
         c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(text,w),x,y,color);
     }
+    private void plaque(DrawContext c,ButtonWidget b,boolean over) {
+        boolean down=pressed==b && System.nanoTime()<pressUntil;
+        boolean main=primary.contains(b);
+        int x=b.getX(),y=b.getY()+(down?1:over?-1:0),w=b.getWidth();
+        int edge=!b.active?0xff807e77:over?0xffffeea4:main?0xffffce68:0xffd6a25b;
+        if (over) c.fill(x-1,y-1,x+w+1,y+18,0x99ffb946);
+        c.fill(x,y,x+w,y+18,0xff1c100e);
+        c.fill(x+1,y+1,x+w-1,y+16,edge);
+        c.fillGradient(x+2,y+2,x+w-2,y+15,!b.active?0xff535454:main?0xffcf4926:0xff70402a,
+                !b.active?0xff303334:main?0xff761d14:0xff321b19);
+        c.fill(x+3,y+2,x+w-3,y+3,down?0x90000000:0x55ffdf94);
+        for (int dx:new int[]{2,w-4}) c.fill(x+dx,y+7,x+dx+2,y+10,edge);
+        String text=b.getMessage().getString();
+        float scale=Math.min(1f,(w-9f)/Math.max(1,textRenderer.getWidth(text)));
+        c.getMatrices().push();
+        c.getMatrices().translate(x+w/2f,y+8.5f,0);
+        c.getMatrices().scale(scale,scale,1);
+        c.drawCenteredTextWithShadow(textRenderer,text,0,-4,b.active?WHITE:0xaaa9a6);
+        c.getMatrices().pop();
+    }
+
+    private String actor(int i) {
+        if (i<0 || i>=table.rules.seats()) return "";
+        UUID id=table.occupant(i);
+        PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
+        String name=table.maidSeat(i)?table.maidName(i):p==null?"":p.getName().getString();
+        return "#"+(i+1)+" "+textRenderer.trimToWidth(name,54);
+    }
+
+    private void recent(DrawContext c,View pub,boolean result) {
+        CardRules.Game game=table.rules.game();
+        if (shownPublic!=pub) {
+            shownPublic=pub;
+            shownCards=CardDisplay.faces(game,pub);
+            if (game==DOU_DIZHU) shownPattern=CardDisplay.pattern(shownCards);
+        }
+        int[] cards=shownCards;
+        String action=pub.lastAction==null?label("dealt").getString():
+                actor(pub.lastSeat)+" "+label(pub.lastAction).getString();
+        if (game==DOU_DIZHU && cards.length>0) {
+            String lead=actor(pub.leader)+" "+label(shownPattern).getString();
+            action=pub.lastAction==PLAY?lead:lead+" · "+action;
+        }
+        if (game==UNO && pub.color>=0 && pub.color<4) {
+            int top=cards.length==0?-1:cards[0];
+            action+=" · "+(top==53?"+4 ":top%13==12?"+2 ":"")+label(CardFaces.COLORS[pub.color]).getString();
+        }
+        int y=result?111:34,w=height<300?20:26;
+        int step=Math.min(w+1,(width-22-w)/Math.max(1,cards.length-1));
+        int right=Math.min(width-5,Math.max(textRenderer.getWidth(action)+16,16+w+step*(cards.length-1)));
+        c.fill(5,y,right,y+15+(cards.length==0?0:w*3/2+2),0xda102824);
+        c.fill(5,y,7,y+15,0xffe5b968);
+        line(c,action,10,y+3,right-12,GOLD);
+        for (int i=0;i<cards.length;i++) face(c,cards[i],10+i*step,y+14,w);
+    }
+
     @Override public void render(DrawContext c,int mx,int my,float delta) {
         boolean result=v!=null && v.phase==CardRound.Phase.RESULT;
         pointer();
@@ -401,11 +474,7 @@ public final class RoundScreen extends Screen {
             line(c,help.getString(),6,82,width-12,GOLD);
         }
         if (v!=null) {
-            int[] row=v.board.length==0?v.bottom:v.board;
-            int w=Math.min(30,Math.max(10,(height-160-size()*3/2)*2/3));
-            int step=Math.min(w+2,(width-w-12)/Math.max(1,row.length-1));
-            int slide=(int)(18*Math.max(0,1-(System.nanoTime()-animation)/200000000.0));
-            if (!table.playing() && (!result || height>=270)) for (int i=0;i<row.length;i++) face(c,row[i],(width-w-step*(row.length-1))/2+i*step,(result?111:94)+slide,w);
+            if ((table.playing() || result) && table.display()!=null) recent(c,table.display(),result);
             int h=hover(mx,my);
             sweep(h);
             if (hovered!=h) { hovered=h; liftStart=System.nanoTime(); }
@@ -440,18 +509,13 @@ public final class RoundScreen extends Screen {
                 arm(c,false,CardArmLayout.rightArm(width,height,aspect,mx,my,hx,hy,size(),h>=0,pick,flick,slim),delta);
             }
         }
-        if (!captured) super.render(c,mx,my,delta);
-        else {
-            boolean hot=hovered>=0;
-            for (ButtonWidget b:buttons) {
-                int x=b.getX(),y=b.getY(),w=b.getWidth();
-                boolean over=b.isMouseOver(mx,my);
-                hot|=over;
-                c.fill(x,y,x+w,y+17,over?0xd636554b:0x99132125);
-                c.fill(x+2,y+16,x+w-2,y+17,over?0xffffd887:0x99599a8a);
-                c.drawCenteredTextWithShadow(textRenderer,Text.literal(textRenderer.trimToWidth(b.getMessage().getString(),w-2)),
-                        x+w/2,y+4,over?GOLD:WHITE);
-            }
+        boolean hot=hovered>=0;
+        for (ButtonWidget b:buttons) {
+            boolean over=b.active && b.isMouseOver(mx,my);
+            hot|=over;
+            plaque(c,b,over);
+        }
+        if (captured) {
             c.getMatrices().push();
             c.getMatrices().translate(mx,my,500);
             int r=hot?4:3;

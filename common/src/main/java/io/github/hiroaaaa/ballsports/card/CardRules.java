@@ -4,6 +4,24 @@ import net.minecraft.nbt.NbtCompound;
 import static io.github.hiroaaaa.ballsports.card.CardRules.Rule.*;
 
 public final class CardRules {
+    public enum MaidPlaySpeed {
+        VERY_SLOW(80,110), SLOW(55,80), NORMAL(42,62), FAST(24,38), TURBO(10,18);
+
+        public final int min,max;
+        MaidPlaySpeed(int min,int max) { this.min=min; this.max=max; }
+        int delay(java.util.Random rng) { return min+rng.nextInt(max-min+1); }
+    }
+
+    public static final int SPEED=102, SOUNDS=103, SORT=104;
+    private MaidPlaySpeed speed=MaidPlaySpeed.NORMAL;
+    private boolean sounds=true;
+
+    public MaidPlaySpeed speed() { return speed; }
+    public boolean sounds() { return sounds; }
+    int soundRadius(long elapsed) {
+        return sounds && elapsed>=3?14:0;
+    }
+
     public enum Rule {
         BASE(5), BOMB_CAP(8), OPEN(1), SOFT_17(1), DOUBLE(1), STACK(1), TWO_DECKS(1),
         BLIND(5), ANTE(1), DARK(1), LIMIT(8), PARTNERS(1), INSURANCE(1), MANUAL(1),
@@ -87,7 +105,9 @@ public final class CardRules {
     }
 
     void cycle(int action) {
-        if (action == 0) {
+        if (action==SPEED) speed=MaidPlaySpeed.values()[(speed.ordinal()+1)%MaidPlaySpeed.values().length];
+        else if (action==SOUNDS) sounds=!sounds;
+        else if (action == 0) {
             game = Game.values()[(game.ordinal() + 1) % Game.values().length];
             if (!game.accepts(seats)) seats = game.min;
         } else if (action == 1 || action == 2) {
@@ -106,6 +126,8 @@ public final class CardRules {
     }
 
     void write(NbtCompound tag) {
+        tag.putString("maidPlaySpeed",speed.name());
+        tag.putBoolean("cardSounds",sounds);
         tag.putString("game", game.name());
         tag.putInt("toSeatCount", seats);
         tag.putString("toPreset", layout().name());
@@ -115,6 +137,9 @@ public final class CardRules {
     }
 
     void read(NbtCompound tag) {
+        try { speed=MaidPlaySpeed.valueOf(tag.getString("maidPlaySpeed")); }
+        catch (IllegalArgumentException invalid) { speed=MaidPlaySpeed.NORMAL; }
+        sounds=!tag.contains("cardSounds") || tag.getBoolean("cardSounds");
         try { game = Game.valueOf(tag.getString("game")); }
         catch (IllegalArgumentException invalid) { game = Game.UNO; }
         seats = tag.getInt("toSeatCount");

@@ -28,10 +28,14 @@ import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge.MaidBindStatus;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge.NearbyMaidInfo;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
-import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
-import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules.Line;
 import io.github.hiroaaaa.ballsports.card.CardRound.Action;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.Arm;
+import net.minecraft.util.Hand;
+import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
@@ -89,10 +93,10 @@ public class CardTableBlockEntity extends BlockEntity {
             int action = buf.readUnsignedByte();
             boolean direct = action == ACTION_SET_GAME || action == ACTION_SET_SEATS;
             int value = direct ? buf.readUnsignedByte()
-                    : action >= 32 ? buf.readInt()
+                    : action >= 32 && action < 100 ? buf.readInt()
                     : action == 29 || action == 30 ? buf.readUnsignedByte() : 0;
             UUID maid = action == 29 ? buf.readUuid() : null;
-            int[] indices = !direct && action >= 32 ? buf.readIntArray(40) : new int[0];
+            int[] indices = !direct && action >= 32 && action < 100 ? buf.readIntArray(40) : new int[0];
             server.execute(() -> {
                 World w = player.getWorld();
                 if (!player.isAlive() || player.isSpectator() || !w.isChunkLoaded(pos)
@@ -138,9 +142,14 @@ public class CardTableBlockEntity extends BlockEntity {
     private int gestureSeat=-1;
     private boolean throwing;
 
+    public double thinking(int seat,float partial) {
+        return playing && maidSeat(seat) && publicView!=null && publicView.turn==seat
+                ? Math.max(0,thinkAt-world.getTime()-partial):0;
+    }
+
     public double flight(int seat,float partial) {
         if (seat!=gestureSeat || !throwing) return 0;
-        return 1-CardLayout.smooth((world.getTime()-gestureTick+partial)/9);
+        return CardDisplay.flight(world.getTime()-gestureTick+partial);
     }
 
     public float gesture(int seat,float partial,boolean play) {
@@ -153,7 +162,7 @@ public class CardTableBlockEntity extends BlockEntity {
         gestureTick=world.getTime();
         gestureSeat=seat;
         throwing=play;
-        world.playSound(null,pos,SoundEvents.ITEM_BOOK_PAGE_TURN,SoundCategory.BLOCKS,play?.65f:.22f,play?1.28f:1.7f);
+        if (!play) sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.22f,1.7f);
     }
 
     private CardBindings budget() { return CardBindings.get(world.getServer().getOverworld()); }
@@ -386,6 +395,18 @@ public class CardTableBlockEntity extends BlockEntity {
     private void act(ServerPlayerEntity player,int version,int action,int value,int[] indices) {
         if (revision!=version || recover || !playing && progress(0)<1) return;
         int s=seat(player.getUuid());
+        if (action==CardRules.SPEED || action==CardRules.SOUNDS) {
+            if (playing && s<0 && !allMaids() && !player.hasPermissionLevel(2)) return;
+            rules.cycle(action);
+            if (playing && round!=null && action==CardRules.SPEED && maidSeat(round.actor()))
+                thinkAt=deadline-600+rules.speed().delay(RANDOM);
+            sync();
+            return;
+        }
+        if (action==CardRules.SORT && playing && s>=0 && mounted(player)) {
+            sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.38f,.85f);
+            return;
+        }
         if (action==19 && (playing || round!=null || locked)) {
             boolean allowed=s>=0 || player.isCreative() || player.hasPermissionLevel(2);
             for (UUID maid:maids) if (maid!=null && bindings().mayRelease(maid,player.getUuid())) allowed=true;
@@ -428,7 +449,6 @@ public class CardTableBlockEntity extends BlockEntity {
             if (round==null || s<0 || !mounted(player) || (absent & 1<<s)!=0 || code<0 || code>=CardRound.Action.values().length) return;
             CardRound.Action move=CardRound.Action.values()[code];
             if (round.act(s,move,value,indices)) {
-                if (move==Action.PLAY) gesture(s,true);
                 changed(move!=CardRound.Action.SHOUT && move!=CardRound.Action.CATCH);
             } else player.sendMessage(Text.translatable("card.ballsports.invalid"),true);
             return;
@@ -573,50 +593,66 @@ public class CardTableBlockEntity extends BlockEntity {
         changed(true);
     }
 
-    private void speak(int seat,Line line,String caption,boolean finale) {
-        if (!maidSeat(seat)) return;
-        ServerWorld server=(ServerWorld)world;
-        Entity entity=server.getEntity(maids[seat]);
-        if (entity!=null && entity.isAlive())
-            MaidSpeech.say(server,pos,MaidVoiceRules.Game.CARDS,entity,line,finale,"card_"+caption);
+    private long lastSound=-100,resultAt=-1;
+
+    private void sound(SoundEvent event,float volume,float pitch) {
+        long now=world.getTime();
+        int radius=rules.soundRadius(now-lastSound);
+        if (radius==0) return;
+        Vec3d center=Vec3d.ofCenter(pos);
+        world.getServer().getPlayerManager().sendToAround(null,center.x,center.y,center.z,radius,
+                world.getRegistryKey(),new PlaySoundS2CPacket(RegistryEntry.of(event),SoundCategory.BLOCKS,
+                        center.x,center.y,center.z,volume,pitch,world.random.nextLong()));
+        lastSound=now;
     }
 
-    private void resultSpeech() {
-        for (int sign:new int[]{1,-1}) for (int i=0;i<rules.seats();i++) {
-            if (!maidSeat(i) || sign*round.net[i]<=0) continue;
-            String key=sign>0?"win":"loss";
-            if (sign>0) {
-                if (round instanceof LandlordRound && ((LandlordRound)round).springWin) key="spring";
-                if (round instanceof PokerRound && round.exposed[i]) key="pot";
-                if (rules.game()==CardRules.Game.BLACKJACK && round.flags[i]==0
-                        && DealerRound.natural(round.hands.get(i))) key="natural";
+    private void actionFeedback() {
+        CardRound.View v=round.view(-1);
+        Action action=v.lastAction;
+        int seat=v.lastSeat;
+        if (action==null) return;
+        if (maidSeat(seat)) {
+            Entity maid=((ServerWorld)world).getEntity(maids[seat]);
+            if (maid instanceof LivingEntity && mounted(maid)) {
+                LivingEntity rider=(LivingEntity)maid;
+                rider.swingHand(rider.getMainArm()==Arm.RIGHT?Hand.MAIN_HAND:Hand.OFF_HAND,true);
             }
-            speak(i,sign>0?Line.HAPPY:round instanceof DealerRound?Line.CONGRATS:Line.LOSE,key,true);
-            return;
+        }
+        if (action==Action.PLAY || maidSeat(seat) && (action==Action.CALL || action==Action.HIT
+                || action==Action.RAISE || action==Action.ALL_IN || action==Action.DRAW)) gesture(seat,true);
+        switch (action) {
+            case PLAY:
+                if (round instanceof LandlordRound && LandlordPlay.read(round.board).bomb())
+                    sound(SoundEvents.BLOCK_NOTE_BLOCK_BASS.value(),.8f,.8f);
+                else if (round instanceof UnoRound && v.board[0]>=52)
+                    sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.5f,1.5f);
+                else sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.55f,1.28f);
+                break;
+            case SHOUT: case CATCH: sound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(),.45f,1.55f); break;
+            case ALL_IN: sound(SoundEvents.BLOCK_AMETHYST_BLOCK_BREAK,.55f,1.35f); break;
+            case BET:
+                if (round instanceof DealerRound && seat==rules.seats()-1)
+                    sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.65f,1.1f);
+                else sound(SoundEvents.BLOCK_AMETHYST_BLOCK_STEP,.55f,1.45f);
+                break;
+            case CALL: case RAISE: case DOUBLE_DOWN: case INSURE:
+                sound(SoundEvents.BLOCK_AMETHYST_BLOCK_STEP,.55f,1.45f); break;
+            case DRAW: case HIT: case SPLIT: sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.45f,1.05f); break;
+            default: sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.32f,1.15f);
         }
     }
 
     private void playMaid(int seat,CardAi.Move move) {
         Action action=move.action;
-        boolean dark=round instanceof ThreeRound && round.flags[seat]==0;
-        boolean four=round instanceof UnoRound && round.price>=4 && round.board.get(0)==53;
         if (!move.apply(round,seat)) throw new IllegalStateException("Rejected maid action "+action);
-        if (action==Action.PLAY) gesture(seat,true);
-        if (action==Action.SHOUT) speak(seat,Line.TAUNT,"uno",false);
-        if (action==Action.CATCH) speak(seat,Line.TAUNT,"catch",false);
-        if (action==Action.DRAW && four) speak(seat,Line.PLAYER_POINT,"four",false);
-        if (action==Action.PLAY && round instanceof LandlordRound && LandlordPlay.read(round.board).bomb())
-            speak(seat,Line.TAUNT,"bomb",false);
-        if (action==Action.ALL_IN) speak(seat,Line.SERVE,"allin",false);
-        if (action==Action.COMPARE) speak(seat,Line.RALLY,"compare",false);
-        if (dark && action!=Action.LOOK) speak(seat,Line.MAID_POINT,"dark",false);
-        if (action==Action.DOUBLE_DOWN) speak(seat,Line.RALLY,"double",false);
         changed(action!=Action.CATCH && action!=Action.SHOUT);
     }
 
     private void changed(boolean resetClock) {
+        if (round.steps==0) sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.65f,.82f);
+        else actionFeedback();
         if (round.done()) {
-            resultSpeech();
+            resultAt=world.getTime()+12;
             Map<UUID,Integer> deposits=vault.snapshot();
             checkAttendance();
             Map<UUID,Integer> awards=vault.finish(rules.wagering()?owners:new UUID[8],round.net,
@@ -628,8 +664,10 @@ public class CardTableBlockEntity extends BlockEntity {
             idle=world.getTime()+2400;
             deliver(awards);
         } else {
-            if (resetClock) deadline=world.getTime()+600;
-            thinkAt=world.getTime()+CardAi.delay(RANDOM);
+            if (resetClock) {
+                deadline=world.getTime()+600;
+                thinkAt=world.getTime()+rules.speed().delay(RANDOM);
+            } else if (thinkAt<=world.getTime()) thinkAt=world.getTime()+CardDisplay.PREVIEW;
             catcher=-1;
             if (round instanceof UnoRound && ((UnoRound)round).vulnerable>=0) {
                 for (int j=0;j<rules.seats();j++) {
@@ -734,8 +772,14 @@ public class CardTableBlockEntity extends BlockEntity {
             table.morphStartTick = -1;
             world.playSound(null, pos, SoundEvents.BLOCK_BARREL_CLOSE, SoundCategory.BLOCKS, .55f, 1.1f);
         }
-        if (table.throwing && world.getTime()-table.gestureTick==8)
-            world.playSound(null,pos,SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,SoundCategory.BLOCKS,.34f,1.6f);
+        if (table.round!=null && table.gestureSeat>=0 && table.throwing && world.getTime()-table.gestureTick==8)
+            table.sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.42f,1.6f);
+        if (world.getTime()==table.resultAt && table.round!=null && table.round.done()) {
+            boolean natural=table.rules.game()==CardRules.Game.BLACKJACK
+                    && table.round.hands.stream().anyMatch(DealerRound::natural);
+            table.sound(natural?SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value():SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP,
+                    .55f,natural?1.6f:1.15f);
+        }
         if (table.playing && table.round!=null) {
             table.checkAttendance();
             if (table.rules.wagering()) for (int i=0;i<table.rules.seats();i++)
@@ -812,6 +856,7 @@ public class CardTableBlockEntity extends BlockEntity {
         CardSnapshot.publish(tag,round);
         tag.putInt("ready",ready);
         tag.putLong("deadline",deadline);
+        tag.putLong("thinkAt",thinkAt);
         tag.putLong("gesture",gestureTick);
         tag.putInt("gestureSeat",gestureSeat);
         tag.putBoolean("throwing",throwing);
@@ -847,6 +892,7 @@ public class CardTableBlockEntity extends BlockEntity {
         publicView=CardSnapshot.decode(tag.getIntArray("tableView"));
         ready=tag.getInt("ready");
         deadline=tag.getLong("deadline");
+        thinkAt=tag.getLong("thinkAt");
         gestureTick=tag.getLong("gesture");
         gestureSeat=tag.getInt("gestureSeat");
         throwing=tag.getBoolean("throwing");

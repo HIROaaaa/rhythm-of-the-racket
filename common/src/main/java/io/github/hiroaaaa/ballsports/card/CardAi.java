@@ -44,7 +44,6 @@ final class CardAi {
     private Move choose(Action a) { return new Move(a,0); }
     private double error() { return (rng.nextDouble()-.5)*(4-tier)*.12; }
     static boolean catches(int tier,Random rng) { return rng.nextInt(100)<30+17*tier; }
-    static int delay(Random rng) { return 18+rng.nextInt(21); }
 
     Move decide() {
         switch (rules.game()) {

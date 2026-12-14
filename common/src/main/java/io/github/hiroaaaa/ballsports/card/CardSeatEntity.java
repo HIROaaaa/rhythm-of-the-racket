@@ -67,7 +67,7 @@ public final class CardSeatEntity extends Entity {
             rider.setYaw(yaw);
             rider.setHeadYaw(yaw);
             rider.setBodyYaw(yaw);
-            rider.setPitch(16);
+            rider.setPitch(table.thinking(index,0)>0?25+2*(float)Math.sin(age*.3):16);
             if (first && rider instanceof ServerPlayerEntity)
                 ((ServerPlayerEntity)rider).networkHandler.requestTeleport(p.x,p.y,p.z,yaw,16);
         }

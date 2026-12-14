@@ -22,6 +22,7 @@ public final class CardSnapshot {
         put(b,v.net);
         put(b,v.flags);
         put(b,v.hint);
+        b.put(v.publicOnly?1:0).put(v.leader).put(v.lastSeat).put(v.lastAction==null?-1:v.lastAction.ordinal());
         return java.util.Arrays.copyOf(b.array(),b.position());
     }
     private static void put(IntBuffer b,int[] a) { b.put(a.length).put(a); }
@@ -57,6 +58,11 @@ public final class CardSnapshot {
             v.net=get(b,n);
             v.flags=get(b,n);
             v.hint=get(b,40);
+            v.publicOnly=b.get()==1;
+            v.leader=b.get();
+            v.lastSeat=b.get();
+            int action=b.get();
+            if (action>=0) v.lastAction=CardRound.Action.values()[action];
             if (v.paid.length!=n || v.net.length!=n || v.flags.length!=n) return null;
             return v;
         } catch (RuntimeException invalid) { return null; }

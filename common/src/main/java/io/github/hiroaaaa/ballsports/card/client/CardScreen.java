@@ -230,6 +230,9 @@ public final class CardScreen extends Screen {
             @Override protected void updateMessage() { setMessage(label("pointer",Math.round(sensitivity*100))); }
             @Override protected void applyValue() { sensitivity=Math.round(50+150*value)/100.; }
         });
+        button(214,5,87,label("sounds",label(rules.sounds()?"on":"off")),CardRules.SOUNDS,true);
+        button(187,202,114,label("speed",label("speed_"+rules.speed().name().toLowerCase(Locale.ROOT))),
+                CardRules.SPEED,true);
         control(187,180,74,label("maid").getString(),()->{ panel=true; clearAndInit(); manage(28,0); },true);
         addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), b -> close())
                 .dimensions(x+263,y+180,38,18).build());
@@ -369,7 +372,7 @@ public final class CardScreen extends Screen {
     @Override public void render(DrawContext c, int mx, int my, float delta) {
         boolean modal = !panel && menu.isOpen();
         super.render(c, modal ? -1 : mx, modal ? -1 : my, delta);
-        c.drawCenteredTextWithShadow(textRenderer,title,x+155,y+10,0xffe1a1);
+        c.drawCenteredTextWithShadow(textRenderer,title,x+(panel?155:109),y+10,0xffe1a1);
         if (panel) {
             if (ids.isEmpty()) c.drawTextWithShadow(textRenderer,label("empty_scan"),x+10,y+55,0xffdd97);
             c.drawCenteredTextWithShadow(textRenderer,label("seat_help"),x+155,y+207,0xe7cf99);
@@ -391,7 +394,8 @@ public final class CardScreen extends Screen {
             c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(line.getString(),108),x+190,y+55+i*15,
                     dealer ? 0xffdd97 : id==null ? 0xaac1bc : 0x92edb5);
         }
-        c.drawCenteredTextWithShadow(textRenderer,label(table.rules.wagering()?"maid_escrow":"cursor_help"),x+244,y+207,0xe7cf99);
+        if (!modal && mx>=x+9 && mx<x+179 && my>=y+202 && my<y+220)
+            c.drawTooltip(textRenderer,label(table.rules.wagering()?"maid_escrow":"cursor_help"),mx,my);
         if (modal) {
             renderSubmenu(c, mx, my);
         } else if (!canEditStructure() && (CardSettingsMenu.gameButtonRect(x, y).contains(mx, my)

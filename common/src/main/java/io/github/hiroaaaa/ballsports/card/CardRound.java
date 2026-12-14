@@ -22,6 +22,8 @@ public abstract class CardRound {
     final List<Integer> deck = new ArrayList<>(), board = new ArrayList<>(), bottom = new ArrayList<>();
     final int[] paid, net, flags, reserve;
     final boolean[] exposed, out;
+    private int lastSeat=-1;
+    private Action lastAction;
     int turn, button, price, color = -1, steps;
     Phase phase;
     Funding funding = (seat, total) -> true;
@@ -106,6 +108,8 @@ public abstract class CardRound {
             cards.add(hand.get(index));
         }
         if (!move(seat,action,amount,cards)) return false;
+        lastSeat=seat;
+        lastAction=action;
         steps++;
         return true;
     }
@@ -124,6 +128,9 @@ public abstract class CardRound {
     /** Negative viewer is the public (chunk) view. No reference to the round escapes. */
     public final View view(int viewer) {
         View v=new View();
+        v.publicOnly=viewer<0;
+        v.lastSeat=lastSeat;
+        v.lastAction=lastAction;
         v.phase=phase;
         v.turn=turn;
         v.button=button;
@@ -154,6 +161,9 @@ public abstract class CardRound {
     }
 
     public static final class View {
+        boolean publicOnly;
+        public int lastSeat=-1;
+        public Action lastAction;
         public int leader=-1,direction=1,toCall,splitOffset;
         public Phase phase;
         public int turn,button,price,color,remaining,mask,min,max,points=-1;
