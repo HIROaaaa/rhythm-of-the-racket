@@ -6,7 +6,11 @@ import io.github.hiroaaaa.ballsports.core.util.TableTopDownMath;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.Direction;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.sound.PositionedSoundInstance;
@@ -31,6 +35,7 @@ public final class TableTopDownCamera {
     public static final int KIND_NONE = 0;
     public static final int KIND_MAHJONG = 1;
     public static final int KIND_CARD = 2;
+    public static final int KIND_XIANGQI = 3;
 
     /** Default U keybinding registered in BallSportsClient. */
     public static KeyBinding keyToggleTopDown;
@@ -237,6 +242,16 @@ public final class TableTopDownCamera {
                     return;
                 }
             }
+        } else if (vehicle instanceof XiangqiSeatEntity) {
+            XiangqiSeatEntity seatEnt = (XiangqiSeatEntity) vehicle;
+            BlockPos pos = seatEnt.getTablePos();
+            if (pos != null && mc.world.isChunkLoaded(pos)) {
+                BlockEntity be = mc.world.getBlockEntity(pos);
+                if (be instanceof XiangqiTableBlockEntity && !be.isRemoved()) {
+                    STATE.updateSession(true, KIND_XIANGQI, pos.getX(), pos.getY(), pos.getZ(), seatEnt.getSeatIndex());
+                    return;
+                }
+            }
         }
         STATE.updateSession(false, KIND_NONE, 0, 0, 0, -1);
     }
@@ -278,6 +293,22 @@ public final class TableTopDownCamera {
             desiredHeight = TableTopDownMath.CARD_DESIRED_HEIGHT;
             basePitch = TableTopDownMath.CARD_BASE_PITCH;
             lookBias = 0.12D;
+            mahjongAimPan = false;
+        } else if (vehicle instanceof XiangqiSeatEntity) {
+            XiangqiSeatEntity seatEnt = (XiangqiSeatEntity) vehicle;
+            BlockPos pos = seatEnt.getTablePos();
+            centerX = pos.getX() + 0.5D;
+            feltY = pos.getY() + 0.98D;
+            centerZ = pos.getZ() + 0.5D;
+            Direction facing = Direction.SOUTH;
+            if (area != null && area.getBlockState(pos).contains(Properties.HORIZONTAL_FACING)) {
+                facing = area.getBlockState(pos).get(Properties.HORIZONTAL_FACING);
+            }
+            seatFacingYaw = TableTopDownMath.xiangqiSeatFacingYaw(
+                    facing.getOffsetX(), facing.getOffsetZ(), seatEnt.getSeatIndex());
+            desiredHeight = TableTopDownMath.XIANGQI_DESIRED_HEIGHT;
+            basePitch = TableTopDownMath.XIANGQI_BASE_PITCH;
+            lookBias = 0.08D;
             mahjongAimPan = false;
         } else {
             return null;

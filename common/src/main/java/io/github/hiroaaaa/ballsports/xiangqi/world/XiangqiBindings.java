@@ -105,6 +105,28 @@ public final class XiangqiBindings extends PersistentState {
         return changed;
     }
 
+    public static XiangqiTableBlockEntity find(ServerWorld world, UUID maidId) {
+        if (world == null || maidId == null) {
+            return null;
+        }
+        BlockPos pos = get(world).index.get(maidId);
+        if (pos == null || !world.isChunkLoaded(pos)) {
+            return null;
+        }
+        net.minecraft.block.entity.BlockEntity be = world.getBlockEntity(pos);
+        return be instanceof XiangqiTableBlockEntity ? (XiangqiTableBlockEntity) be : null;
+    }
+
+    public static void died(ServerWorld world, UUID maidId) {
+        XiangqiTableBlockEntity table = find(world, maidId);
+        if (table != null) {
+            int seat = table.seatOf(maidId);
+            if (seat >= 0 && table.isMaidSeat(seat)) {
+                table.unbindMaid(seat);
+            }
+        }
+    }
+
     public void clearTable(BlockPos pos) {
         UUID[] seats = tables.remove(pos);
         if (seats != null) {

@@ -71,6 +71,7 @@ public class MaidBallSportsTask implements IMaidTask {
 	public List<Pair<Integer, Task<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
 		return Lists.newArrayList(
 				Pair.of(4, new MaidCardBehavior()),
+				Pair.of(4, new MaidXiangqiBehavior()),
 				Pair.of(5, new MaidPingPongBehavior()),
 				Pair.of(5, new MaidBadmintonBehavior()),
 				Pair.of(5, new MaidBilliardsBehavior()),

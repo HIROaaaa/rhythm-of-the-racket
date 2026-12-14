@@ -92,6 +92,7 @@ public final class BallSportsClient {
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.XIANGQI_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiTableRenderer::new);
 		io.github.hiroaaaa.ballsports.card.client.RoundScreen.register();
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen.register();
 		io.github.hiroaaaa.ballsports.card.CardTableBlockEntity.openSettings = table ->
 				MinecraftClient.getInstance().setScreen(new io.github.hiroaaaa.ballsports.card.client.CardScreen(table));
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY,
@@ -291,6 +292,7 @@ public final class BallSportsClient {
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
 		io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.onClientTick(client);
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiVfxPlayer.onClientTick(client);
 		TableTopDownCamera.onClientTick(client);
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.onClientTick(client);
 

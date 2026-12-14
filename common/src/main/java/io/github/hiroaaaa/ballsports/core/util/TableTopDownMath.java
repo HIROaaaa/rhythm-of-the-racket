@@ -12,8 +12,10 @@ public final class TableTopDownMath {
     public static final double DEFAULT_CEILING_MARGIN = 0.25D;
     public static final double MAHJONG_DESIRED_HEIGHT = 2.70D;
     public static final double CARD_DESIRED_HEIGHT = 2.80D;
+    public static final double XIANGQI_DESIRED_HEIGHT = 2.65D;
     public static final float MAHJONG_BASE_PITCH = 75.0F;
     public static final float CARD_BASE_PITCH = 76.0F;
+    public static final float XIANGQI_BASE_PITCH = 78.0F;
     public static final double MIN_SAFE_HEIGHT = 0.45D;
 
     private TableTopDownMath() {
@@ -247,6 +249,17 @@ public final class TableTopDownMath {
             y += 360.0F;
         }
         return y;
+    }
+
+    /**
+     * Computes camera yaw (degrees) from table horizontal facing vector and seat index:
+     * seat 0 (Red) looks along table facing so Red sits at screen bottom;
+     * seat 1 (Black) rotates 180 degrees so Black sits at screen bottom.
+     */
+    public static float xiangqiSeatFacingYaw(int facingOffsetX, int facingOffsetZ, int seatIndex) {
+        int lx = (seatIndex & 1) == 0 ? facingOffsetX : -facingOffsetX;
+        int lz = (seatIndex & 1) == 0 ? facingOffsetZ : -facingOffsetZ;
+        return normalizeYaw((float) Math.toDegrees(Math.atan2(-lx, lz)));
     }
 
     private static double clamp(double v, double min, double max) {
