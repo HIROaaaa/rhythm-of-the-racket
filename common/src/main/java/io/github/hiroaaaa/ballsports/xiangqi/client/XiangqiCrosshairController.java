@@ -24,12 +24,14 @@ public final class XiangqiCrosshairController {
     public static KeyBinding keyOpenMenu;
 
     private static BlockPos activeTablePos;
+    private static final XiangqiSelectionHelper.ClickEdgeLatch RIGHT_CLICK_LATCH = new XiangqiSelectionHelper.ClickEdgeLatch();
 
     private XiangqiCrosshairController() {
     }
 
     public static void reset() {
         activeTablePos = null;
+        RIGHT_CLICK_LATCH.reset();
         XiangqiClientState.clear();
     }
 
@@ -49,6 +51,8 @@ public final class XiangqiCrosshairController {
     }
 
     public static void onClientTick(MinecraftClient mc) {
+        boolean useDown = mc != null && mc.options != null && mc.options.useKey.isPressed();
+        RIGHT_CLICK_LATCH.updateKeyState(useDown);
         XiangqiTableBlockEntity table = seatedTable(mc);
         if (table == null) {
             if (activeTablePos != null) {
@@ -104,6 +108,9 @@ public final class XiangqiCrosshairController {
         XiangqiTableBlockEntity table = seatedTable(mc);
         if (table == null) {
             return false;
+        }
+        if (!RIGHT_CLICK_LATCH.tryConsumePress()) {
+            return true;
         }
         if (mc.player.isSneaking() && mc.player.getMainHandStack().isEmpty()) {
             mc.setScreen(new XiangqiSettingsScreen(table));

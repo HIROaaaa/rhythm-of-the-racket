@@ -23,9 +23,9 @@ import net.minecraft.world.World;
  */
 public final class XiangqiSeatEntity extends Entity {
 
-    public static final double SEAT_RADIUS = 1.32D;
-    public static final double SEAT_Y_OFFSET = 0.46D;
-    public static final float INITIAL_LOOK_PITCH = 24.0F;
+    public static final double SEAT_RADIUS = 1.16D;
+    public static final double SEAT_Y_OFFSET = 0.50D;
+    public static final float INITIAL_LOOK_PITCH = 42.0F;
 
     private static final TrackedData<BlockPos> TABLE_POS =
             DataTracker.registerData(XiangqiSeatEntity.class, TrackedDataHandlerRegistry.BLOCK_POS);

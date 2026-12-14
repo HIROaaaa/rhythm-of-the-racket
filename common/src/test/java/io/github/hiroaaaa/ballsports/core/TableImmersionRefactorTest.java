@@ -7,10 +7,12 @@ import io.github.hiroaaaa.ballsports.core.util.TableTopDownMath;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoardPicking;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSelectionHelper;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeats;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -20,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
+import javax.imageio.ImageIO;
 import net.minecraft.util.math.Direction;
 import org.junit.jupiter.api.Test;
 
@@ -54,17 +57,28 @@ public class TableImmersionRefactorTest {
 
     @Test
     void xiangqiCompactTableDimensionsAndRayPickingAndLegroomAreValid() {
-        assertTrue(XiangqiVfx.BOARD_WIDTH < 1.25D && XiangqiVfx.BOARD_DEPTH < 1.35D);
-        assertTrue(XiangqiVfx.TABLE_WIDTH <= 1.50D && XiangqiVfx.TABLE_DEPTH <= 1.60D);
-        assertTrue(XiangqiVfx.TABLE_HEIGHT >= 0.72D && XiangqiVfx.TABLE_HEIGHT <= 0.78D);
+        assertTrue(XiangqiVfx.BOARD_WIDTH < 1.05D && XiangqiVfx.BOARD_DEPTH < 1.15D);
+        assertTrue(XiangqiVfx.TABLE_WIDTH <= 1.40D && XiangqiVfx.TABLE_DEPTH <= 1.45D);
+        assertTrue(XiangqiVfx.TABLE_HEIGHT >= 0.50D && XiangqiVfx.TABLE_HEIGHT <= 0.54D);
+        assertTrue(XiangqiVfx.BOARD_SURFACE_Y >= XiangqiVfx.TABLE_HEIGHT + 0.007D);
+        assertTrue(XiangqiVfx.BOARD_GRID_Y > XiangqiVfx.BOARD_SURFACE_Y);
+        assertTrue(XiangqiVfx.BOARD_TOP_Y > XiangqiVfx.BOARD_GRID_Y);
+        assertTrue(XiangqiSeatEntity.INITIAL_LOOK_PITCH >= 38.0F && XiangqiSeatEntity.INITIAL_LOOK_PITCH <= 45.0F);
 
         double legroom = XiangqiSeatEntity.SEAT_RADIUS - (XiangqiVfx.TABLE_DEPTH * 0.5D);
-        assertTrue(legroom >= 0.45D, "Chair must stay comfortably spaced from tabletop rim: " + legroom);
+        assertTrue(legroom >= 0.42D, "Chair must stay comfortably spaced from tabletop rim: " + legroom);
 
         int tx = 20;
         int ty = 64;
         int tz = 30;
         for (Direction facing : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
+            float topDownYaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getOffsetX(), facing.getOffsetZ(), 0);
+            TableTopDownMath.Pose overhead = TableTopDownMath.computeTopDownPose(
+                    tx + 0.5D, ty + XiangqiVfx.BOARD_TOP_Y, tz + 0.5D, topDownYaw,
+                    TableTopDownMath.XIANGQI_DESIRED_HEIGHT, Double.POSITIVE_INFINITY,
+                    TableTopDownMath.DEFAULT_CEILING_MARGIN,
+                    TableTopDownMath.XIANGQI_BASE_PITCH, 0.06D, 0.0D, 0.0D, true);
+
             for (int row = 0; row < XiangqiBoard.ROWS; row++) {
                 for (int col = 0; col < XiangqiBoard.COLS; col++) {
                     double[] wp = XiangqiVfx.boardCellWorldPos(tx, ty, tz, facing, col, row);
@@ -72,19 +86,95 @@ public class TableImmersionRefactorTest {
                     double oz = Math.abs(wp[2] - (tz + 0.5D));
                     assertTrue(ox < XiangqiVfx.TABLE_WIDTH * 0.52D && oz < XiangqiVfx.TABLE_DEPTH * 0.52D);
 
-                    // Ray from a seated Red eye position directly toward intersection center
+                    // 1. Seated first-person eye ray directly toward intersection center
                     double eyeX = (tx + 0.5D) - facing.getOffsetX() * XiangqiSeatEntity.SEAT_RADIUS;
                     double eyeY = ty + XiangqiSeatEntity.SEAT_Y_OFFSET + 1.12D;
                     double eyeZ = (tz + 0.5D) - facing.getOffsetZ() * XiangqiSeatEntity.SEAT_RADIUS;
-                    int[] picked = XiangqiBoardPicking.pickCellFromRay(
+                    int[] pickedFp = XiangqiBoardPicking.pickCellFromRay(
                             eyeX, eyeY, eyeZ,
                             wp[0] - eyeX, (ty + XiangqiBoardPicking.PICK_PLANE_Y_OFFSET) - eyeY, wp[2] - eyeZ,
                             tx, ty, tz, facing);
-                    assertNotNull(picked);
-                    assertEquals(col, picked[0]);
-                    assertEquals(row, picked[1]);
+                    assertNotNull(pickedFp);
+                    assertEquals(col, pickedFp[0]);
+                    assertEquals(row, pickedFp[1]);
+
+                    // 2. Overhead U-key camera ray toward exact intersection
+                    int[] pickedTop = XiangqiBoardPicking.pickCellFromRay(
+                            overhead.x, overhead.y, overhead.z,
+                            wp[0] - overhead.x, (ty + XiangqiBoardPicking.PICK_PLANE_Y_OFFSET) - overhead.y, wp[2] - overhead.z,
+                            tx, ty, tz, facing);
+                    assertNotNull(pickedTop);
+                    assertEquals(col, pickedTop[0]);
+                    assertEquals(row, pickedTop[1]);
                 }
             }
+        }
+    }
+
+    @Test
+    void xiangqiRightClickEdgeLatchAndServerDebouncePreventDoubleToggle() {
+        // Client rising-edge latch: held right button never fires twice until released
+        XiangqiSelectionHelper.ClickEdgeLatch latch = new XiangqiSelectionHelper.ClickEdgeLatch();
+        assertTrue(latch.tryConsumePress(), "First press edge must consume cleanly");
+        assertTrue(latch.isLatched());
+        assertFalse(latch.tryConsumePress(), "Same-tick / held repeat must not re-fire");
+        latch.updateKeyState(true);
+        assertFalse(latch.tryConsumePress(), "Still held -> must stay latched");
+        latch.updateKeyState(false);
+        assertFalse(latch.isLatched());
+        assertTrue(latch.tryConsumePress(), "After release, next press edge works again");
+
+        // Server debounce: duplicate ACT_SELECT within <= 4 ticks on newly lifted piece stays lifted
+        assertTrue(XiangqiSelectionHelper.shouldIgnoreDuplicateDeselect(0, 1, 2, 0, 1, 2, 100L, 100L));
+        assertTrue(XiangqiSelectionHelper.shouldIgnoreDuplicateDeselect(0, 1, 2, 0, 1, 2, 100L, 104L));
+        assertFalse(XiangqiSelectionHelper.shouldIgnoreDuplicateDeselect(0, 1, 2, 0, 1, 2, 100L, 105L));
+        assertFalse(XiangqiSelectionHelper.shouldIgnoreDuplicateDeselect(0, 1, 2, 0, 4, 3, 100L, 101L));
+    }
+
+    @Test
+    void xiangqiBoardTextureHasHighContrastGridLinesAndPiecesExist() throws IOException {
+        Path root = locateRepoRoot();
+        Path xqTexDir = root.resolve("common/src/main/resources/assets/ballsports/textures/xiangqi");
+        Path boardPath = xqTexDir.resolve("board.png");
+        assertTrue(Files.exists(boardPath));
+        BufferedImage boardImg = ImageIO.read(boardPath.toFile());
+        assertNotNull(boardImg);
+        assertEquals(512, boardImg.getWidth());
+        assertEquals(512, boardImg.getHeight());
+
+        int darkGridPixels = 0;
+        int warmWoodPixels = 0;
+        for (int r = 0; r < XiangqiBoard.ROWS; r++) {
+            int y = (int) Math.round((r + 0.5D) * (512.0D / 10.0D));
+            for (int x = 35; x <= 475; x += 2) {
+                int argb = boardImg.getRGB(x, y);
+                int red = (argb >> 16) & 255;
+                int green = (argb >> 8) & 255;
+                int blue = argb & 255;
+                int lum = (red * 299 + green * 587 + blue * 114) / 1000;
+                if (lum < 80) {
+                    darkGridPixels++;
+                }
+            }
+        }
+        // Sample open board interior wood outside grid lines
+        for (int y = 218; y <= 232; y += 2) {
+            for (int x = 160; x <= 340; x += 5) {
+                int argb = boardImg.getRGB(x, y);
+                int lum = (((argb >> 16) & 255) * 299 + ((argb >> 8) & 255) * 587 + (argb & 255) * 114) / 1000;
+                if (lum > 140) {
+                    warmWoodPixels++;
+                }
+            }
+        }
+        assertTrue(darkGridPixels >= 500, "Board texture lacks high-contrast grid lines: " + darkGridPixels);
+        assertTrue(warmWoodPixels >= 100, "Board texture lacks warm beech wood background: " + warmWoodPixels);
+
+        for (int p : XiangqiPiece.allFourteenPieces()) {
+            String rel = XiangqiPiece.texturePath(p);
+            assertNotNull(rel);
+            Path pf = root.resolve("common/src/main/resources/assets/ballsports").resolve(rel);
+            assertTrue(Files.exists(pf) && Files.size(pf) > 1000L, "Missing or corrupt piece texture: " + pf);
         }
     }
 

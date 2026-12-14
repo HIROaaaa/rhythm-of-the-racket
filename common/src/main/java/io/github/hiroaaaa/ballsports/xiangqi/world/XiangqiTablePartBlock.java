@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
 import net.minecraft.block.BlockState;
@@ -29,7 +30,7 @@ public class XiangqiTablePartBlock extends Block {
     public static final IntProperty DX = IntProperty.of("dx", 0, 2);
     public static final IntProperty DZ = IntProperty.of("dz", 0, 2);
 
-    private static final VoxelShape COMPACT_EMPTY_RIM = Block.createCuboidShape(0.0, 9.8, 0.0, 16.0, 12.16, 16.0);
+    private static final VoxelShape COMPACT_EMPTY_RIM = Block.createCuboidShape(0.0, 6.40, 0.0, 16.0, 8.32, 16.0);
 
     public XiangqiTablePartBlock(Settings settings) {
         super(settings);
@@ -54,40 +55,40 @@ public class XiangqiTablePartBlock extends Block {
         }
         int seat = seatForOffset(ox + 1, oz + 1, facing);
         boolean ewTable = facing == Direction.EAST || facing == Direction.WEST;
-        // Tabletop footprint: W=1.44 x D=1.56 (half 0.72 x 0.78 around center -> overhangs ~3.5px sides, ~4.5px ends)
-        double rx = ewTable ? 0.78D : 0.72D;
-        double rz = ewTable ? 0.72D : 0.78D;
+        // Tabletop footprint: W=1.32 x D=1.40 x H=0.52 (strictly below board surface 0.535)
+        double rx = ewTable ? (XiangqiVfx.TABLE_DEPTH * 0.5D) : (XiangqiVfx.TABLE_WIDTH * 0.5D);
+        double rz = ewTable ? (XiangqiVfx.TABLE_WIDTH * 0.5D) : (XiangqiVfx.TABLE_DEPTH * 0.5D);
         double minX = Math.max(0.0D, 0.5D - rx - ox);
         double maxX = Math.min(1.0D, 0.5D + rx - ox);
         double minZ = Math.max(0.0D, 0.5D - rz - oz);
         double maxZ = Math.min(1.0D, 0.5D + rz - oz);
         VoxelShape shape = VoxelShapes.empty();
         if (maxX > minX + 1.0E-4D && maxZ > minZ + 1.0E-4D) {
-            shape = VoxelShapes.cuboid(minX, 0.61D, minZ, maxX, 0.76D, maxZ);
+            shape = VoxelShapes.cuboid(minX, 0.40D, minZ, maxX, XiangqiVfx.TABLE_HEIGHT, maxZ);
         }
         if (seat >= 0) {
             Direction sideDir = seat == 0 ? facing.getOpposite() : facing;
             double cx = 0.5D + sideDir.getOffsetX() * XiangqiSeatEntity.SEAT_RADIUS - ox;
             double cz = 0.5D + sideDir.getOffsetZ() * XiangqiSeatEntity.SEAT_RADIUS - oz;
-            double hw = ewTable ? 0.21D : 0.25D;
-            double hd = ewTable ? 0.25D : 0.21D;
+            double hw = ewTable ? 0.19D : 0.24D;
+            double hd = ewTable ? 0.24D : 0.19D;
             double sMinX = Math.max(0.0D, cx - hw);
             double sMaxX = Math.min(1.0D, cx + hw);
             double sMinZ = Math.max(0.0D, cz - hd);
             double sMaxZ = Math.min(1.0D, cz + hd);
             if (sMaxX > sMinX + 1.0E-4D && sMaxZ > sMinZ + 1.0E-4D) {
-                shape = VoxelShapes.union(shape, VoxelShapes.cuboid(sMinX, 0.0D, sMinZ, sMaxX, 0.495D, sMaxZ));
+                shape = VoxelShapes.union(shape, VoxelShapes.cuboid(sMinX, 0.0D, sMinZ, sMaxX, 0.50D, sMaxZ));
             }
-            double bx = cx + sideDir.getOffsetX() * 0.19D;
-            double bz = cz + sideDir.getOffsetZ() * 0.19D;
-            double bhw = ewTable ? 0.04D : 0.24D;
-            double bhd = ewTable ? 0.24D : 0.04D;
+            double bx = cx + sideDir.getOffsetX() * 0.18D;
+            double bz = cz + sideDir.getOffsetZ() * 0.18D;
+            double bhw = ewTable ? 0.04D : 0.23D;
+            double bhd = ewTable ? 0.23D : 0.04D;
             double bMinX = Math.max(0.0D, bx - bhw);
             double bMaxX = Math.min(1.0D, bx + bhw);
             double bMinZ = Math.max(0.0D, bz - bhd);
             double bMaxZ = Math.min(1.0D, bz + bhd);
             if (bMaxX > bMinX + 1.0E-4D && bMaxZ > bMinZ + 1.0E-4D) {
-                shape = VoxelShapes.union(shape, VoxelShapes.cuboid(bMinX, 0.495D, bMinZ, bMaxX, 0.94D, bMaxZ));
+                shape = VoxelShapes.union(shape, VoxelShapes.cuboid(bMinX, 0.50D, bMinZ, bMaxX, 0.92D, bMaxZ));
             }
         }
         return shape.isEmpty() ? COMPACT_EMPTY_RIM : shape;

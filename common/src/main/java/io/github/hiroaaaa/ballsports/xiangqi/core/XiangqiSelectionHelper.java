@@ -8,6 +8,51 @@ import java.util.List;
  */
 public final class XiangqiSelectionHelper {
 
+    public static final int SELECT_DEBOUNCE_TICKS = 4;
+
+    public static final class ClickEdgeLatch {
+        private boolean latched;
+
+        public boolean isLatched() {
+            return latched;
+        }
+
+        public boolean tryConsumePress() {
+            if (latched) {
+                return false;
+            }
+            latched = true;
+            return true;
+        }
+
+        public void updateKeyState(boolean keyPressed) {
+            if (!keyPressed) {
+                latched = false;
+            }
+        }
+
+        public void reset() {
+            latched = false;
+        }
+    }
+
+    public static boolean shouldIgnoreDuplicateDeselect(int currentSeat,
+                                                        int currentCol,
+                                                        int currentRow,
+                                                        int actorSeat,
+                                                        int targetCol,
+                                                        int targetRow,
+                                                        long lastSelectTick,
+                                                        long nowTick) {
+        if (currentSeat < 0 || currentSeat != actorSeat
+                || currentCol != targetCol || currentRow != targetRow
+                || lastSelectTick < 0L) {
+            return false;
+        }
+        long dt = nowTick - lastSelectTick;
+        return dt >= 0L && dt <= SELECT_DEBOUNCE_TICKS;
+    }
+
     public enum ClickKind {
         NONE,
         SELECT,

@@ -127,13 +127,13 @@ public class XiangqiAssetGen {
     private static void generateBoard(Path out) throws Exception {
         int size = 512;
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
-        paintWoodGrain(img, 20260401L, 224, 180, 108, 12, false);
+        paintWoodGrain(img, 20260401L, 214, 168, 96, 10, false);
 
         Graphics2D g = img.createGraphics();
         enableQuality(g);
 
         // Warm vignette bevel near outer edge
-        g.setColor(new Color(95, 55, 24, 48));
+        g.setColor(new Color(88, 50, 22, 56));
         g.setStroke(new BasicStroke(14.0F));
         g.drawRect(7, 7, size - 14, size - 14);
 
@@ -144,15 +144,18 @@ public class XiangqiAssetGen {
         double riverTop = rowY(4, size);
         double riverBottom = rowY(5, size);
 
-        // Outer double frame
-        Color ink = new Color(46, 26, 13);
+        // High-contrast deep walnut/ink grid lines & outer double frame
+        Color ink = new Color(43, 24, 11);
         g.setColor(ink);
-        g.setStroke(new BasicStroke(4.2F));
-        g.drawRect((int) Math.round(left - 8), (int) Math.round(top - 8),
-                (int) Math.round(right - left + 16), (int) Math.round(bottom - top + 16));
+        g.setStroke(new BasicStroke(8.5F));
+        g.drawRect((int) Math.round(left - 11), (int) Math.round(top - 11),
+                (int) Math.round(right - left + 22), (int) Math.round(bottom - top + 22));
+
+        g.setStroke(new BasicStroke(4.5F));
+        g.drawRect((int) Math.round(left), (int) Math.round(top),
+                (int) Math.round(right - left), (int) Math.round(bottom - top));
 
         // Main grid lines
-        g.setStroke(new BasicStroke(2.2F));
         for (int r = 0; r < 10; r++) {
             int y = (int) Math.round(rowY(r, size));
             g.drawLine((int) Math.round(left), y, (int) Math.round(right), y);
@@ -175,7 +178,7 @@ public class XiangqiAssetGen {
         g.drawLine(x3, (int) Math.round(rowY(7, size)), x5, (int) Math.round(rowY(9, size)));
         g.drawLine(x5, (int) Math.round(rowY(7, size)), x3, (int) Math.round(rowY(9, size)));
 
-        // Crosshairs on cannon and soldier home points
+        // Bold crosshairs on cannon and soldier home points
         int[][] marks = {
                 {1, 2}, {7, 2}, {1, 7}, {7, 7},
                 {0, 3}, {2, 3}, {4, 3}, {6, 3}, {8, 3},
@@ -185,11 +188,12 @@ public class XiangqiAssetGen {
             drawStarMark(g, colX(mk[0], size), rowY(mk[1], size), mk[0] > 0, mk[0] < 8);
         }
 
-        // Chu River & Han Border typography
-        Font riverFont = loadCalligraphyFont().deriveFont(Font.BOLD, 30.0F);
+        // Bold Chu River & Han Border typography centered vertically inside the river
+        Font riverFont = loadCalligraphyFont().deriveFont(Font.BOLD, 40.0F);
         g.setFont(riverFont);
-        g.setColor(new Color(52, 28, 14, 220));
-        int midY = (int) Math.round((riverTop + riverBottom) * 0.5 + 10);
+        FontMetrics rfm = g.getFontMetrics();
+        g.setColor(ink);
+        int midY = (int) Math.round((riverTop + riverBottom) * 0.5 + rfm.getAscent() * 0.36);
         drawCentered(g, "楚  河", (int) Math.round((colX(1, size) + colX(2, size)) * 0.5), midY);
         drawCentered(g, "漢  界", (int) Math.round((colX(6, size) + colX(7, size)) * 0.5), midY);
 
@@ -198,9 +202,9 @@ public class XiangqiAssetGen {
     }
 
     private static void drawStarMark(Graphics2D g, double cx, double cy, boolean leftSide, boolean rightSide) {
-        int d = 5;
-        int len = 7;
-        g.setStroke(new BasicStroke(1.6F));
+        int d = 6;
+        int len = 9;
+        g.setStroke(new BasicStroke(3.0F));
         if (leftSide) {
             drawCorner(g, (int) Math.round(cx - d), (int) Math.round(cy - d), -1, -1, len);
             drawCorner(g, (int) Math.round(cx - d), (int) Math.round(cy + d), -1, 1, len);
@@ -225,42 +229,41 @@ public class XiangqiAssetGen {
     private static void generatePieceFace(Path out, String glyph, boolean isRed, Font baseFont) throws Exception {
         int size = 128;
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
-        paintWoodGrain(img, 7000L + glyph.hashCode(), 238, 206, 150, 9, true);
+        paintWoodGrain(img, 7000L + glyph.hashCode(), 244, 218, 168, 7, true);
 
         Graphics2D g = img.createGraphics();
         enableQuality(g);
 
         // Outer beveled wood rim shadow & highlight
-        g.setColor(new Color(148, 102, 54));
-        g.setStroke(new BasicStroke(6.0F));
+        g.setColor(new Color(140, 94, 48));
+        g.setStroke(new BasicStroke(5.5F));
         g.draw(new Ellipse2D.Double(4, 4, size - 8, size - 8));
 
-        g.setPaint(new GradientPaint(18, 18, new Color(255, 244, 214, 150), size - 18, size - 18, new Color(175, 128, 72, 90)));
-        g.fill(new Ellipse2D.Double(8, 8, size - 16, size - 16));
+        g.setPaint(new GradientPaint(16, 16, new Color(255, 248, 224, 145), size - 16, size - 16, new Color(185, 138, 80, 75)));
+        g.fill(new Ellipse2D.Double(7, 7, size - 14, size - 14));
 
-        Color sideColor = isRed ? new Color(178, 26, 20) : new Color(26, 38, 34);
-        Color ringAccent = isRed ? new Color(196, 44, 34, 225) : new Color(38, 52, 46, 225);
+        Color sideColor = isRed ? new Color(184, 20, 20) : new Color(20, 20, 20);
+        Color ringAccent = isRed ? new Color(184, 20, 20, 235) : new Color(20, 20, 20, 235);
 
-        // Carved groove ring
-        g.setColor(new Color(95, 62, 32, 130));
-        g.setStroke(new BasicStroke(4.2F));
-        g.draw(new Ellipse2D.Double(15, 15, size - 30, size - 30));
+        // Crisp double carved ring leaving generous room for large bold glyphs
+        g.setColor(new Color(95, 62, 32, 135));
+        g.setStroke(new BasicStroke(3.8F));
+        g.draw(new Ellipse2D.Double(12, 12, size - 24, size - 24));
 
         g.setColor(ringAccent);
-        g.setStroke(new BasicStroke(3.0F));
-        g.draw(new Ellipse2D.Double(17, 17, size - 34, size - 34));
+        g.setStroke(new BasicStroke(2.6F));
+        g.draw(new Ellipse2D.Double(15, 15, size - 30, size - 30));
 
-        // Carved traditional calligraphy glyph
-        Font font = baseFont.deriveFont(Font.BOLD, 68.0F);
+        // Large bold carved traditional calligraphy glyph (~74% of disc diameter)
+        Font font = baseFont.deriveFont(Font.BOLD, 78.0F);
         g.setFont(font);
         FontMetrics fm = g.getFontMetrics();
         int tx = (size - fm.stringWidth(glyph)) / 2;
-        int ty = (size - fm.getHeight()) / 2 + fm.getAscent() - 2;
+        int ty = (size - fm.getHeight()) / 2 + fm.getAscent() - 1;
 
-        // Subtle recessed inner drop shadow then bright glyph fill
-        g.setColor(new Color(252, 236, 200, 140));
+        g.setColor(new Color(255, 244, 214, 150));
         g.drawString(glyph, tx + 1, ty + 2);
-        g.setColor(new Color(52, 24, 14, 110));
+        g.setColor(new Color(44, 20, 12, 110));
         g.drawString(glyph, tx - 1, ty - 1);
         g.setColor(sideColor);
         g.drawString(glyph, tx, ty);

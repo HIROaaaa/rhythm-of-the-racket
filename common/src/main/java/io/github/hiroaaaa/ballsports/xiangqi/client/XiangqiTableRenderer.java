@@ -34,6 +34,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
     private static final int BRASS = 0xe9b964;
     private static final int LEATHER = 0x492324;
     private static final int BOARD_FRAME = 0xa86b38;
+    private static final int GRID_INK = 0x2b180b;
     private static final int WHITE = 0xffffff;
     private static final int SELECT_GOLD = 0xffe066;
     private static final int HOVER_GLOW = 0xfff3b8;
@@ -85,6 +86,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         renderTableBase(m);
         renderChairs(m);
         renderBoardSurface(m);
+        renderBoardGridLines3D(m);
 
         long worldTime = table.getWorld() != null ? table.getWorld().getTime() : 0L;
         renderBoardOverlaysAndPieces(m, table, worldTime, delta);
@@ -94,27 +96,29 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
 
     private static void renderTableBase(Mesh m) {
         m.use(TEX_WALNUT, false);
-        // Pedestal anchored to block floor (overall compact 1.44W x 1.56D x 0.76H)
-        m.box(0.0, 0.0, 0.0, 0.60, 0.09, 0.60, LEATHER);
-        m.box(0.0, 0.09, 0.0, 0.54, 0.03, 0.54, BRASS);
-        m.box(0.0, 0.12, 0.0, 0.42, 0.46, 0.42, WALNUT);
-        m.box(0.0, 0.58, 0.0, 0.96, 0.06, 0.96, DARK_WALNUT);
+        // Compact low-profile Xiangqi table (1.32W x 1.40D x 0.52H, strictly below board surface 0.535)
+        m.box(0.0, 0.0, 0.0, 0.52, 0.06, 0.52, LEATHER);
+        m.box(0.0, 0.06, 0.0, 0.46, 0.025, 0.46, BRASS);
+        m.box(0.0, 0.085, 0.0, 0.36, 0.315, 0.36, WALNUT);
+        m.box(0.0, 0.36, 0.0, 0.86, 0.04, 0.86, DARK_WALNUT);
 
-        double[] lx = {-0.61, 0.61};
-        double[] lz = {-0.67, 0.67};
+        double[] lx = {-0.54, 0.54};
+        double[] lz = {-0.58, 0.58};
         for (int ix = 0; ix < 2; ix++) {
             for (int iz = 0; iz < 2; iz++) {
-                m.box(lx[ix], 0.0, lz[iz], 0.12, 0.08, 0.12, BRASS);
-                m.box(lx[ix], 0.08, lz[iz], 0.10, 0.58, 0.10, WALNUT);
+                m.box(lx[ix], 0.0, lz[iz], 0.11, 0.06, 0.11, BRASS);
+                m.box(lx[ix], 0.06, lz[iz], 0.095, 0.36, 0.095, WALNUT);
             }
         }
 
-        m.box(0.0, 0.62, 0.0, 1.38, 0.08, 1.50, DARK_WALNUT);
-        m.box(0.0, 0.70, 0.0, XiangqiVfx.TABLE_WIDTH, 0.02, XiangqiVfx.TABLE_DEPTH, BRASS);
+        m.box(0.0, 0.40, 0.0, 1.24, 0.06, 1.32, DARK_WALNUT);
+        m.box(0.0, 0.46, 0.0, XiangqiVfx.TABLE_WIDTH, 0.02, XiangqiVfx.TABLE_DEPTH, BRASS);
         m.use(TEX_GRAIN, false);
-        m.box(0.0, 0.72, 0.0, 1.40, 0.04, 1.52, WALNUT);
-        m.box(0.0, 0.76, 0.0, 1.18, 0.011, 1.30, BOARD_FRAME);
-        m.box(0.0, 0.762, 0.0, 1.12, 0.011, 1.24, BRASS);
+        m.box(0.0, 0.48, 0.0, 1.28, 0.04, 1.36, WALNUT);
+        m.box(0.0, 0.520, 0.0, 1.08, 0.006, 1.20, BOARD_FRAME);
+        m.box(0.0, 0.520, 0.0, 1.02, 0.007, 1.14, BRASS);
+        // Raised board base slab strictly 0.001 below BOARD_SURFACE_Y to prevent Z-fighting
+        m.box(0.0, 0.527, 0.0, XiangqiVfx.BOARD_WIDTH, 0.007, XiangqiVfx.BOARD_DEPTH, BOARD_FRAME);
     }
 
     private static void renderChairs(Mesh m) {
@@ -124,23 +128,66 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
             double backSign = i == 0 ? 1.0 : -1.0;
             int cushionColor = i == 0 ? 0x7c2020 : 0x1f2b38;
             m.use(TEX_WALNUT, false);
-            m.box(-0.20, 0.0, z - 0.16, 0.065, 0.40, 0.065, WALNUT);
-            m.box(0.20, 0.0, z - 0.16, 0.065, 0.40, 0.065, WALNUT);
-            m.box(-0.20, 0.0, z + 0.16, 0.065, 0.40, 0.065, WALNUT);
-            m.box(0.20, 0.0, z + 0.16, 0.065, 0.40, 0.065, WALNUT);
-            m.box(0.0, 0.40, z, 0.50, 0.065, 0.42, DARK_WALNUT);
-            m.box(0.0, 0.465, z, 0.42, 0.03, 0.34, cushionColor);
-            double bz = z + backSign * 0.19;
-            m.box(-0.19, 0.465, bz, 0.055, 0.46, 0.055, WALNUT);
-            m.box(0.19, 0.465, bz, 0.055, 0.46, 0.055, WALNUT);
-            m.box(0.0, 0.84, bz, 0.46, 0.09, 0.055, WALNUT);
-            m.box(0.0, 0.65, bz, 0.30, 0.16, 0.035, BRASS);
+            m.box(-0.19, 0.0, z - 0.145, 0.06, 0.41, 0.06, WALNUT);
+            m.box(0.19, 0.0, z - 0.145, 0.06, 0.41, 0.06, WALNUT);
+            m.box(-0.19, 0.0, z + 0.145, 0.06, 0.41, 0.06, WALNUT);
+            m.box(0.19, 0.0, z + 0.145, 0.06, 0.41, 0.06, WALNUT);
+            m.box(0.0, 0.41, z, 0.48, 0.06, 0.38, DARK_WALNUT);
+            m.box(0.0, 0.47, z, 0.42, 0.03, 0.32, cushionColor);
+            double bz = z + backSign * 0.175;
+            m.box(-0.18, 0.47, bz, 0.055, 0.45, 0.055, WALNUT);
+            m.box(0.18, 0.47, bz, 0.055, 0.45, 0.055, WALNUT);
+            m.box(0.0, 0.83, bz, 0.44, 0.085, 0.055, WALNUT);
+            m.box(0.0, 0.65, bz, 0.28, 0.15, 0.035, BRASS);
         }
     }
 
     private static void renderBoardSurface(Mesh m) {
         m.use(TEX_BOARD, true);
         m.top(0.0, XiangqiVfx.BOARD_SURFACE_Y, 0.0, XiangqiVfx.BOARD_WIDTH, XiangqiVfx.BOARD_DEPTH, WHITE);
+    }
+
+    private static void renderBoardGridLines3D(Mesh m) {
+        double y = XiangqiVfx.BOARD_GRID_Y;
+        double hw = 0.0028D;
+        double outerHw = 0.0040D;
+        double pad = 0.018D;
+        double left = cellX(0);
+        double right = cellX(8);
+        double nearZ = cellZ(0);
+        double farZ = cellZ(9);
+        double riverNear = cellZ(4);
+        double riverFar = cellZ(5);
+
+        m.use(TEX_GRAIN, true);
+        // Outer double frame
+        m.lineQuad(left - pad, nearZ + pad, right + pad, nearZ + pad, y, outerHw, GRID_INK);
+        m.lineQuad(left - pad, farZ - pad, right + pad, farZ - pad, y, outerHw, GRID_INK);
+        m.lineQuad(left - pad, farZ - pad, left - pad, nearZ + pad, y, outerHw, GRID_INK);
+        m.lineQuad(right + pad, farZ - pad, right + pad, nearZ + pad, y, outerHw, GRID_INK);
+
+        // 10 horizontal rank lines
+        for (int row = 0; row < XiangqiBoard.ROWS; row++) {
+            double z = cellZ(row);
+            m.lineQuad(left, z, right, z, y, hw, GRID_INK);
+        }
+        // 9 vertical file lines (cols 1..7 stop cleanly at Chu-Han river banks)
+        for (int col = 0; col < XiangqiBoard.COLS; col++) {
+            double x = cellX(col);
+            if (col == 0 || col == 8) {
+                m.lineQuad(x, farZ, x, nearZ, y, hw, GRID_INK);
+            } else {
+                m.lineQuad(x, riverNear, x, nearZ, y, hw, GRID_INK);
+                m.lineQuad(x, farZ, x, riverFar, y, hw, GRID_INK);
+            }
+        }
+        // Both palaces' X-diagonals
+        double x3 = cellX(3);
+        double x5 = cellX(5);
+        m.lineQuad(x3, cellZ(0), x5, cellZ(2), y, hw, GRID_INK);
+        m.lineQuad(x5, cellZ(0), x3, cellZ(2), y, hw, GRID_INK);
+        m.lineQuad(x3, cellZ(7), x5, cellZ(9), y, hw, GRID_INK);
+        m.lineQuad(x5, cellZ(7), x3, cellZ(9), y, hw, GRID_INK);
     }
 
     private static double cellX(double col) {
@@ -157,9 +204,9 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         double stepX = XiangqiVfx.CELL_STEP_X;
         double stepZ = XiangqiVfx.CELL_STEP_Z;
         double r = Math.min(stepX, stepZ) * 0.46D;
-        double h = 0.028D;
+        double h = 0.032D;
         double baseY = XiangqiVfx.BOARD_TOP_Y;
-        double overlayY = XiangqiVfx.BOARD_SURFACE_Y + 0.0012D;
+        double overlayY = XiangqiVfx.BOARD_GRID_Y + 0.0012D;
 
         int fromCol = board.lastFromCol();
         int fromRow = board.lastFromRow();
@@ -355,6 +402,23 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
             point(x, top, z, c, 0.0F, 0.0F, nx, 0.0F, nz);
             point(u, top, v, c, 1.0F, 0.0F, nx, 0.0F, nz);
             point(u, bottom, v, c, 1.0F, 1.0F, nx, 0.0F, nz);
+        }
+
+        void lineQuad(double x1, double z1, double x2, double z2, double y, double halfWidth, int c) {
+            double dx = x2 - x1;
+            double dz = z2 - z1;
+            double len = Math.hypot(dx, dz);
+            if (len < 1.0E-6) {
+                return;
+            }
+            double px = (-dz / len) * halfWidth;
+            double pz = (dx / len) * halfWidth;
+            double capX = (dx / len) * halfWidth;
+            double capZ = (dz / len) * halfWidth;
+            point(x1 - capX - px, y, z1 - capZ - pz, c, 0.25F, 0.25F, 0.0F, 1.0F, 0.0F);
+            point(x1 - capX + px, y, z1 - capZ + pz, c, 0.25F, 0.75F, 0.0F, 1.0F, 0.0F);
+            point(x2 + capX + px, y, z2 + capZ + pz, c, 0.75F, 0.75F, 0.0F, 1.0F, 0.0F);
+            point(x2 + capX - px, y, z2 + capZ - pz, c, 0.75F, 0.25F, 0.0F, 1.0F, 0.0F);
         }
 
         void box(double x, double y, double z, double w, double h, double d, int c) {

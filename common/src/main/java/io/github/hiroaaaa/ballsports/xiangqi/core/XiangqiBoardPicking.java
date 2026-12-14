@@ -9,7 +9,7 @@ import net.minecraft.util.math.Direction;
  */
 public final class XiangqiBoardPicking {
 
-    public static final double PICK_PLANE_Y_OFFSET = 0.789D;
+    public static final double PICK_PLANE_Y_OFFSET = XiangqiVfx.BOARD_TOP_Y + 0.016D;
     public static final double PICK_MARGIN_CELLS = 0.48D;
 
     private XiangqiBoardPicking() {

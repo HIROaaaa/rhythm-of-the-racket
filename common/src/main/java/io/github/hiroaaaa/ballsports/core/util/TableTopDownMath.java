@@ -12,7 +12,7 @@ public final class TableTopDownMath {
     public static final double DEFAULT_CEILING_MARGIN = 0.25D;
     public static final double MAHJONG_DESIRED_HEIGHT = 2.70D;
     public static final double CARD_DESIRED_HEIGHT = 2.80D;
-    public static final double XIANGQI_DESIRED_HEIGHT = 2.15D;
+    public static final double XIANGQI_DESIRED_HEIGHT = 2.05D;
     public static final float MAHJONG_BASE_PITCH = 75.0F;
     public static final float CARD_BASE_PITCH = 76.0F;
     public static final float XIANGQI_BASE_PITCH = 78.0F;

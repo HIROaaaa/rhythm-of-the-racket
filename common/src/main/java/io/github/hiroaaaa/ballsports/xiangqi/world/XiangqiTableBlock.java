@@ -36,8 +36,8 @@ public class XiangqiTableBlock extends BlockWithEntity {
 
     public static final MapCodec<XiangqiTableBlock> CODEC = createCodec(XiangqiTableBlock::new);
     public static final VoxelShape TABLE_SHAPE = VoxelShapes.union(
-            Block.createCuboidShape(2.5, 0.0, 2.5, 13.5, 9.8, 13.5),
-            Block.createCuboidShape(0.0, 9.8, 0.0, 16.0, 12.16, 16.0)
+            Block.createCuboidShape(3.0, 0.0, 3.0, 13.0, 6.40, 13.0),
+            Block.createCuboidShape(0.0, 6.40, 0.0, 16.0, 8.32, 16.0)
     );
     private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 

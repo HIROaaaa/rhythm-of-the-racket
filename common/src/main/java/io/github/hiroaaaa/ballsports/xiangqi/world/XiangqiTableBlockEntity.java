@@ -11,6 +11,7 @@ import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiMoveEvent;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPieceType;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiRules;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSelectionHelper;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSide;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
@@ -193,6 +194,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
     private int selectedCol = -1;
     private int selectedRow = -1;
     private int selectionSeq;
+    private long lastSelectServerTick = -100L;
     private int clientSelSeq;
     private long clientSelStartTick = -100L;
 
@@ -433,6 +435,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         selectedSeat = -1;
         selectedCol = -1;
         selectedRow = -1;
+        lastSelectServerTick = -100L;
         pendingMaidMove = null;
         maidPlaceAtTick = 0L;
     }
@@ -442,6 +445,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         selectedCol = col;
         selectedRow = row;
         selectionSeq++;
+        lastSelectServerTick = world != null ? world.getTime() : 0L;
         gestureSeat = seat;
         gestureCol = col;
         gestureRow = row;
@@ -833,6 +837,11 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                 return;
             }
             if (selectedSeat == seat && selectedCol == a && selectedRow == b) {
+                long nowTick = world != null ? world.getTime() : 0L;
+                if (XiangqiSelectionHelper.shouldIgnoreDuplicateDeselect(
+                        selectedSeat, selectedCol, selectedRow, seat, a, b, lastSelectServerTick, nowTick)) {
+                    return;
+                }
                 clearSelectionAndPending();
                 emitSound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_OFF, 0.35F, 1.15F);
                 sync();
