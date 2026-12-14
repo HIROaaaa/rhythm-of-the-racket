@@ -24,6 +24,9 @@ import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlock;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTablePartBlock;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongWageringScreenHandler;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlock;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTablePartBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTablePartBlock;
@@ -89,6 +92,11 @@ public final class ModBlocks {
 	public static Item MAHJONG_TABLE_ITEM;
 	public static Block MAHJONG_TABLE_PART;
 	public static BlockEntityType<MahjongTableBlockEntity> MAHJONG_TABLE_BLOCK_ENTITY;
+	/** 3x3 多方块中国象棋桌：中心主块、8 占位块与桌体 BlockEntity。 */
+	public static Block XIANGQI_TABLE;
+	public static Item XIANGQI_TABLE_ITEM;
+	public static Block XIANGQI_TABLE_PART;
+	public static BlockEntityType<XiangqiTableBlockEntity> XIANGQI_TABLE_BLOCK_ENTITY;
 
 	/** 5x3 中式八球台球桌：中心主块、14 占位块与桌体 BlockEntity。 */
 	public static Block BILLIARDS_TABLE;
@@ -226,6 +234,23 @@ public final class ModBlocks {
 		Registrar.blockEntityType("mahjong_table",
 				() -> BallSportsServices.PLATFORM.createBlockEntityType(MahjongTableBlockEntity::new, MAHJONG_TABLE),
 				v -> MAHJONG_TABLE_BLOCK_ENTITY = v);
+		Registrar.block("xiangqi_table", () -> new XiangqiTableBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.OAK_TAN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> XIANGQI_TABLE = v);
+		Registrar.item("xiangqi_table", () -> new BlockItem(XIANGQI_TABLE, new Item.Settings()),
+				v -> XIANGQI_TABLE_ITEM = v);
+		Registrar.block("xiangqi_table_part", () -> new XiangqiTablePartBlock(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.OAK_TAN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.nonOpaque()), v -> XIANGQI_TABLE_PART = v);
+		Registrar.blockEntityType("xiangqi_table",
+				() -> BallSportsServices.PLATFORM.createBlockEntityType(XiangqiTableBlockEntity::new, XIANGQI_TABLE),
+				v -> XIANGQI_TABLE_BLOCK_ENTITY = v);
 		Registrar.block("billiards_table", () -> new BilliardsTableBlock(
 				AbstractBlock.Settings.create()
 						.mapColor(MapColor.EMERALD_GREEN)

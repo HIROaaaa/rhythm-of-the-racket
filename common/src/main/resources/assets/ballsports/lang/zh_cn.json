@@ -1300,5 +1300,18 @@
 	"card.ballsports.voice_line.zjh_leopard": "豹子！最强三同点！",
 	"key.ballsports.toggle_topdown_view": "切换棋牌俯视视角",
 	"hud.ballsports.view_hint.topdown": "[%s] 俯视视角",
-	"hud.ballsports.view_hint.first_person": "[%s] 主视角"
+	"hud.ballsports.view_hint.first_person": "[%s] 主视角",
+	"block.ballsports.xiangqi_table": "中国象棋桌 (3×3)",
+	"block.ballsports.xiangqi_table_part": "象棋桌边角",
+	"entity.ballsports.xiangqi_seat": "象棋桌座位",
+	"item.ballsports.xiangqi_parlor": "象棋牌屋建造卷轴",
+	"item.ballsports.xiangqi_parlor.tip1": "右键一键搭建 11×11×7 中式木构象棋牌屋",
+	"item.ballsports.xiangqi_parlor.tip2": "内置 3×3 实木象棋桌、五盏吊灯与四角茶歇软装",
+	"message.ballsports.xiangqi_parlor_out_of_bounds": "§c牌屋建筑范围超出世界高度限制！",
+	"message.ballsports.xiangqi_parlor_blocked": "§c建筑范围内存在基岩或不可破坏方块！",
+	"message.ballsports.xiangqi_parlor_built": "§a象棋牌屋建造完成，入座即可开弈！",
+	"xiangqi.ballsports.deposit_failed": "底注锁定失败：请先清空或备好背包中对应的押注物品。",
+	"xiangqi.ballsports.full": "该象棋桌双人席位已满！",
+	"xiangqi.ballsports.stale": "操作已过期，请刷新棋桌状态。",
+	"xiangqi.ballsports.waiting": "请等待对局准备就绪。"
 }

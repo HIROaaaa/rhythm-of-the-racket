@@ -52,8 +52,17 @@ public class MahjongParlorBuilderItem extends Item {
 
     @Override
     public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
-        tooltip.add(Text.translatable("item.ballsports.mahjong_parlor_builder.tip1").formatted(Formatting.AQUA));
-        tooltip.add(Text.translatable("item.ballsports.mahjong_parlor_builder.tip2").formatted(Formatting.GRAY));
+        String prefix = tooltipKeyPrefix();
+        tooltip.add(Text.translatable(prefix + ".tip1").formatted(Formatting.AQUA));
+        tooltip.add(Text.translatable(prefix + ".tip2").formatted(Formatting.GRAY));
+    }
+
+    protected String tooltipKeyPrefix() {
+        return "item.ballsports.mahjong_parlor_builder";
+    }
+
+    protected String messageKeyPrefix() {
+        return "message.ballsports.mahjong_parlor";
     }
 
     @Override
@@ -76,11 +85,11 @@ public class MahjongParlorBuilderItem extends Item {
                 for (int y = -1; y <= HEIGHT; y++) {
                     BlockPos p = offset(base, forward, right, d, w, y);
                     if (!serverWorld.isInBuildLimit(p)) {
-                        user.sendMessage(Text.translatable("message.ballsports.mahjong_parlor_out_of_bounds").formatted(Formatting.RED), true);
+                        user.sendMessage(Text.translatable(messageKeyPrefix() + "_out_of_bounds").formatted(Formatting.RED), true);
                         return TypedActionResult.fail(stack);
                     }
                     if (serverWorld.getBlockState(p).getHardness(serverWorld, p) < 0.0F) {
-                        user.sendMessage(Text.translatable("message.ballsports.mahjong_parlor_blocked").formatted(Formatting.RED), true);
+                        user.sendMessage(Text.translatable(messageKeyPrefix() + "_blocked").formatted(Formatting.RED), true);
                         return TypedActionResult.fail(stack);
                     }
                 }
@@ -100,7 +109,7 @@ public class MahjongParlorBuilderItem extends Item {
                 40, 4.0, 1.5, 4.0, 0.05);
 
         if (user instanceof ServerPlayerEntity) {
-            user.sendMessage(Text.translatable("message.ballsports.mahjong_parlor_built").formatted(Formatting.GREEN), true);
+            user.sendMessage(Text.translatable(messageKeyPrefix() + "_built").formatted(Formatting.GREEN), true);
         }
         if (!user.getAbilities().creativeMode) {
             stack.decrement(1);
@@ -109,7 +118,7 @@ public class MahjongParlorBuilderItem extends Item {
         return TypedActionResult.success(stack);
     }
 
-    private static void buildParlor(ServerWorld world, BlockPos base, Direction forward, Direction right) {
+    private void buildParlor(ServerWorld world, BlockPos base, Direction forward, Direction right) {
         HallPlacement placement = new HallPlacement(world, Block.NOTIFY_ALL);
         BlockState darkOakLogV = Blocks.DARK_OAK_LOG.getDefaultState().with(PillarBlock.AXIS, Direction.Axis.Y);
         BlockState darkOakLogF = Blocks.DARK_OAK_LOG.getDefaultState().with(PillarBlock.AXIS, forward.getAxis());
@@ -297,8 +306,13 @@ public class MahjongParlorBuilderItem extends Item {
         placement.set(offset(base, forward, right, 3, 4, 1), barrelUp);
         placement.set(offset(base, forward, right, 3, 4, 2), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
 
-        // 9. 中央直接开局的 3×3 自动麻将桌
+        // 9. 中央直接开局的 3×3 自动牌桌
         BlockPos tableCenter = offset(base, forward, right, CENTER_DEPTH, 0, 1);
+        placeCenterTable(placement, world, tableCenter, forward);
+        placement.finish();
+    }
+
+    protected void placeCenterTable(HallPlacement placement, ServerWorld world, BlockPos tableCenter, Direction forward) {
         placement.set(tableCenter, ModBlocks.MAHJONG_TABLE.getDefaultState());
         Block partBlock = ModBlocks.MAHJONG_TABLE_PART;
         if (partBlock != null) {
@@ -314,7 +328,6 @@ public class MahjongParlorBuilderItem extends Item {
                 }
             }
         }
-        placement.finish();
     }
 
     private static BlockPos offset(BlockPos base, Direction forward, Direction right, int forwardSteps, int rightSteps, int upSteps) {

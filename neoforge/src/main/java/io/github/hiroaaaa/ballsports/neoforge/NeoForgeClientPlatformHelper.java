@@ -7,6 +7,7 @@ import io.github.hiroaaaa.ballsports.core.platform.ClientPlatformHelper;
 import io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeBilliardsTableRenderer;
 import io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeCardTableRenderer;
 import io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeMahjongTableRenderer;
+import io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeXiangqiTableRenderer;
 import io.github.hiroaaaa.ballsports.sport.badminton.client.BadmintonRacketBakedModel;
 import io.github.hiroaaaa.ballsports.sport.pingpong.client.PaddleBakedModel;
 import net.minecraft.block.Block;
@@ -225,7 +226,14 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 					(BlockEntityRendererFactory<io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity>) NeoForgeBilliardsTableRenderer::new;
 				event.registerBlockEntityRenderer(resolved, nf);
 			} else {
-				event.registerBlockEntityRenderer(resolved, factory);
+				if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.XIANGQI_TABLE_BLOCK_ENTITY) {
+					@SuppressWarnings("unchecked")
+					BlockEntityRendererFactory<T> nf = (BlockEntityRendererFactory<T>) (BlockEntityRendererFactory<?>)
+						(BlockEntityRendererFactory<io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity>) NeoForgeXiangqiTableRenderer::new;
+					event.registerBlockEntityRenderer(resolved, nf);
+				} else {
+					event.registerBlockEntityRenderer(resolved, factory);
+				}
 			}
 		});
 	}

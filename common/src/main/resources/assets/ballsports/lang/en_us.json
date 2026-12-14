@@ -1300,5 +1300,18 @@
 	"card.ballsports.voice_line.zjh_leopard": "Three of a kind! The strongest Leopard!",
 	"key.ballsports.toggle_topdown_view": "Toggle Tabletop Top-Down View",
 	"hud.ballsports.view_hint.topdown": "[%s] Top-Down",
-	"hud.ballsports.view_hint.first_person": "[%s] First-Person"
+	"hud.ballsports.view_hint.first_person": "[%s] First-Person",
+	"block.ballsports.xiangqi_table": "Xiangqi Table (3x3)",
+	"block.ballsports.xiangqi_table_part": "Xiangqi Table Edge",
+	"entity.ballsports.xiangqi_seat": "Xiangqi Table Seat",
+	"item.ballsports.xiangqi_parlor": "Xiangqi Parlor Builder Scroll",
+	"item.ballsports.xiangqi_parlor.tip1": "Right-click to generate an 11x11x7 Chinese wooden xiangqi parlor",
+	"item.ballsports.xiangqi_parlor.tip2": "Includes a ready-to-play 3x3 wooden xiangqi table, lanterns & tea decor",
+	"message.ballsports.xiangqi_parlor_out_of_bounds": "§cParlor footprint exceeds world build height limits!",
+	"message.ballsports.xiangqi_parlor_blocked": "§cBlocked by bedrock or an unbreakable block!",
+	"message.ballsports.xiangqi_parlor_built": "§aXiangqi Parlor built with a 3x3 xiangqi table ready inside!",
+	"xiangqi.ballsports.deposit_failed": "Stake lock failed: ensure you carry the matching stake items in inventory.",
+	"xiangqi.ballsports.full": "Both seats at this Xiangqi table are occupied!",
+	"xiangqi.ballsports.stale": "Action expired; board state updated.",
+	"xiangqi.ballsports.waiting": "Waiting for the match to become ready."
 }
