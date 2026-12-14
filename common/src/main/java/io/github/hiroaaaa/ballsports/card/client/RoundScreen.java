@@ -57,7 +57,10 @@ public final class RoundScreen extends Screen {
         return true;
     }
     private Action popup;
-    private long notice;
+    private long notice,seatNoticeUntil;
+    private final CardSeatMenu seatMenu=new CardSeatMenu();
+    private ButtonWidget switchButton;
+    private String seatNotice;
     private static final int GOLD=0xffd887, WHITE=0xfff6e7;
 
     public static void register() {
@@ -130,7 +133,9 @@ public final class RoundScreen extends Screen {
             return;
         }
         if (!table.playing()) {
-            if (!table.ready(seat)) button(label("switch"),()->send(27,0));
+            button(Text.literal(CardSettingsMenu.triggerLabel(label("switch").getString(),seatMenu.isOpen())),
+                    ()->{ seatMenu.toggle(true); clearAndInit(); });
+            switchButton=buttons.get(buttons.size()-1);
             button(label(table.ready(seat)?"unready":"ready"),()->send(25,0));
             if (table.ready(seat)) button(label("start"),()->send(26,0));
         } else if (v!=null) {
@@ -201,6 +206,9 @@ public final class RoundScreen extends Screen {
         }
         v=incoming;
         fan.offset=Math.min(fan.offset,order.size()-count());
+        if (table.playing() || seat<0 || popup!=null) seatMenu.close();
+        else seatMenu.validateSelection(table.rules.seats(),occupiedSeats());
+        switchButton=null;
         primary.clear();
         buttons.clear();
         controls();
@@ -223,6 +231,10 @@ public final class RoundScreen extends Screen {
     }
     @Override public boolean shouldPause() { return false; }
     @Override public boolean keyPressed(int key,int scan,int mods) {
+        if (key==256 && seatMenu.onEscape()) {
+            clearAndInit();
+            return true;
+        }
         if (key==256 && table.playing()) {
             client.setScreen(null);
             client.openGameMenu(false);
@@ -279,7 +291,30 @@ public final class RoundScreen extends Screen {
     private int hover(double mx,double my) {
         return CardPointer.hit(mx,my,count(),x(0),spacing(),size(),this::y);
     }
+    private boolean[] occupiedSeats() {
+        int n=table.rules.seats();
+        boolean[] occupied=new boolean[n];
+        for (int i=0;i<n;i++) occupied[i]=table.occupant(i)!=null;
+        return occupied;
+    }
+    private CardSettingsMenu.Rect seatPanelRect() {
+        int n=table.rules.seats();
+        int h=CardSeatMenu.HEADER_HEIGHT+CardSeatMenu.HINT_HEIGHT+4+n*CardSeatMenu.ROW_HEIGHT+4;
+        int ax=switchButton!=null?switchButton.getX():(width-CardSeatMenu.PANEL_WIDTH)/2;
+        int ay=(switchButton!=null?switchButton.getY():height-24)-h-4;
+        return seatMenu.panelRect(ax,ay,width,height,n);
+    }
+    private void sendSeatOp(int from,int to) {
+        BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION,b -> {
+            b.writeBlockPos(table.getPos());
+            b.writeInt(version);
+            b.writeByte(CardTableBlockEntity.ACTION_SEAT_OP);
+            b.writeByte(from);
+            b.writeByte(to);
+        });
+    }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
+        if (seatMenu.isOpen()) return true;
         drag=-1;
         fanStart=0;
         fan.offset=Math.max(0,Math.min(order.size()-count(),fan.offset-(int)Math.signum(vertical)*3));
@@ -288,6 +323,27 @@ public final class RoundScreen extends Screen {
     @Override public boolean mouseClicked(double mx,double my,int button) {
         pointer();
         if (captured) { mx=cursor.x(); my=cursor.y(); }
+        if (seatMenu.isOpen()) {
+            CardSettingsMenu.Rect panel=seatPanelRect();
+            CardSettingsMenu.Rect trigger=switchButton==null?null:new CardSettingsMenu.Rect(
+                    switchButton.getX(),switchButton.getY(),switchButton.getWidth(),switchButton.getHeight());
+            UUID local=client.player.getUuid();
+            CardSeatMenu.Action sel=seatMenu.handleClick(mx,my,button,panel,trigger,table.rules.seats(),
+                    seat,table.isHost(local),table.playing(),occupiedSeats());
+            if (sel.outcome==CardSeatMenu.Outcome.MOVE_OR_SWAP) {
+                sendSeatOp(sel.fromSeat,sel.toSeat);
+                seatMenu.close();
+                clearAndInit();
+            } else if (sel.outcome==CardSeatMenu.Outcome.DENIED_OCCUPIED) {
+                seatNotice=label("seat_occupied_denied").getString();
+                seatNoticeUntil=System.nanoTime()+2000000000L;
+            } else if (sel.outcome==CardSeatMenu.Outcome.SELECT_SOURCE
+                    || sel.outcome==CardSeatMenu.Outcome.CLEAR_SOURCE
+                    || sel.outcome==CardSeatMenu.Outcome.CONSUMED_CLOSE) {
+                clearAndInit();
+            }
+            return true;
+        }
         if (button==1 && captured) {
             if (popup!=null) { popup=null; clearAndInit(); }
             else if (!picked.isEmpty() && v!=null && v.allows(PLAY) && !hasShiftDown()) choose(PLAY);
@@ -308,8 +364,13 @@ public final class RoundScreen extends Screen {
         return super.mouseClicked(mx,my,button);
     }
     @Override public boolean mouseReleased(double x,double y,int button) {
+        if (seatMenu.isOpen()) return true;
         drag=-1;
         return super.mouseReleased(captured?cursor.x():x,captured?cursor.y():y,button);
+    }
+    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
+        if (seatMenu.isOpen()) return true;
+        return super.mouseDragged(x,y,button,dx,dy);
     }
 
     private void sweep(int h) {
@@ -459,7 +520,12 @@ public final class RoundScreen extends Screen {
             int right=width-8-textRenderer.getWidth(count);
             c.drawTextWithShadow(textRenderer,count,right,y+step/2-4,turn?GOLD:0x82edbf);
             if (right>x+rail()-29) face(c,CardRound.BACK,right-10,y+step/2-6,8);
-            line(c,status(pub,i),x+5,y+step-11,rail()-42,pub.vulnerable==i?0xff8067:GOLD);
+            String st=status(pub,i);
+            if (table.isHost(table.occupant(i))) {
+                String h=label("host_tag").getString();
+                st=st.isEmpty()?h:h+" "+st;
+            }
+            line(c,st,x+5,y+step-11,rail()-42,pub.vulnerable==i?0xff8067:GOLD);
         }
     }
 
@@ -534,6 +600,8 @@ public final class RoundScreen extends Screen {
             UUID id=table.occupant(i);
             PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
             String name=table.maidSeat(i)?table.maidName(i):p==null?id==null?"—":"…":p.getName().getString();
+            boolean host=id!=null && table.isHost(id);
+            if (host) name=label("host_tag").getString()+" "+name;
             String prefix=(i==seat?"›":"")+(i+1)+(table.ready(i)?"✓":"");
             String score="";
             if (v!=null && i<v.hands.length) {
@@ -551,7 +619,7 @@ public final class RoundScreen extends Screen {
                     for (int j=0;j<shown;j++) face(c,cards[j],left+space+2+j*7,top-1,8);
                 }
             }
-            line(c,prefix+" "+name,left,top,space,v!=null && i==v.turn?GOLD:WHITE);
+            line(c,prefix+" "+name,left,top,space,host?0xffffd86b:v!=null && i==v.turn?GOLD:WHITE);
             line(c,score,left+width/2-57,top,51,result && v.net[i]<0?0xff9386:0x82edbf);
         }
         Text tip=label("help_"+table.rules.game().name().toLowerCase(Locale.ROOT));
@@ -629,9 +697,13 @@ public final class RoundScreen extends Screen {
         if (v!=null) ownPoints(c);
         boolean hot=hovered>=0;
         for (ButtonWidget b:buttons) {
-            boolean over=b.active && b.isMouseOver(mx,my);
+            boolean over=!seatMenu.isOpen() && b.active && b.isMouseOver(mx,my);
             hot|=over;
             plaque(c,b,over);
+        }
+        if (seatMenu.isOpen()) {
+            CardScreen.renderSeatMenu(c,textRenderer,client.world,table,seatMenu,seatPanelRect(),
+                    table.rules.seats(),client.player.getUuid(),mx,my,seatNotice,seatNoticeUntil);
         }
         if (captured) {
             c.getMatrices().push();

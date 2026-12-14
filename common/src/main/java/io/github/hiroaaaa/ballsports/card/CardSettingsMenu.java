@@ -1,20 +1,22 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 /**
  * Pure-logic state, option generation, layout geometry, and click/ESC interception
- * for CardScreen's Game Mode and Seat Count two-level dropdown menus.
+ * for CardScreen's Game Mode, Seat Count, and Maid Difficulty two-level dropdown menus.
  */
 public final class CardSettingsMenu {
     public enum Kind {
-        NONE, GAME, SEATS
+        NONE, GAME, SEATS, DIFFICULTY
     }
 
     public enum Outcome {
-        PASS_THROUGH, CONSUMED_CLOSE, CONSUMED_SWITCH, CONSUMED_INSIDE, SELECT_GAME, SELECT_SEATS
+        PASS_THROUGH, CONSUMED_CLOSE, CONSUMED_SWITCH, CONSUMED_INSIDE,
+        SELECT_GAME, SELECT_SEATS, SELECT_DIFFICULTY
     }
 
     public static final class Rect {
@@ -36,35 +38,41 @@ public final class CardSettingsMenu {
         public final Outcome outcome;
         public final CardRules.Game game;
         public final int seats;
+        public final MaidPingPongDifficulty difficulty;
 
-        private Selection(Outcome outcome, CardRules.Game game, int seats) {
+        private Selection(Outcome outcome, CardRules.Game game, int seats, MaidPingPongDifficulty difficulty) {
             this.outcome = outcome;
             this.game = game;
             this.seats = seats;
+            this.difficulty = difficulty;
         }
 
         public static Selection passThrough() {
-            return new Selection(Outcome.PASS_THROUGH, null, 0);
+            return new Selection(Outcome.PASS_THROUGH, null, 0, null);
         }
 
         public static Selection consumedClose() {
-            return new Selection(Outcome.CONSUMED_CLOSE, null, 0);
+            return new Selection(Outcome.CONSUMED_CLOSE, null, 0, null);
         }
 
         public static Selection consumedSwitch() {
-            return new Selection(Outcome.CONSUMED_SWITCH, null, 0);
+            return new Selection(Outcome.CONSUMED_SWITCH, null, 0, null);
         }
 
         public static Selection consumedInside() {
-            return new Selection(Outcome.CONSUMED_INSIDE, null, 0);
+            return new Selection(Outcome.CONSUMED_INSIDE, null, 0, null);
         }
 
         public static Selection selectGame(CardRules.Game game, int seats) {
-            return new Selection(Outcome.SELECT_GAME, game, seats);
+            return new Selection(Outcome.SELECT_GAME, game, seats, null);
         }
 
         public static Selection selectSeats(int seats) {
-            return new Selection(Outcome.SELECT_SEATS, null, seats);
+            return new Selection(Outcome.SELECT_SEATS, null, seats, null);
+        }
+
+        public static Selection selectDifficulty(MaidPingPongDifficulty difficulty) {
+            return new Selection(Outcome.SELECT_DIFFICULTY, null, 0, difficulty);
         }
     }
 
@@ -115,6 +123,10 @@ public final class CardSettingsMenu {
         return Collections.unmodifiableList(Arrays.asList(CardRules.Game.values()));
     }
 
+    public static List<MaidPingPongDifficulty> difficultyOptions() {
+        return Collections.unmodifiableList(Arrays.asList(MaidPingPongDifficulty.values()));
+    }
+
     public static int[] seatOptions(CardRules.Game game) {
         int count = 0;
         for (int n = game.min; n <= game.max; n++) {
@@ -152,7 +164,15 @@ public final class CardSettingsMenu {
     }
 
     public static Rect seatButtonRect(int dx, int dy) {
-        return new Rect(dx + 187, dy + 26, 114, 18);
+        return new Rect(dx + 187, dy + 26, 55, 18);
+    }
+
+    public static Rect switchSeatButtonRect(int dx, int dy) {
+        return new Rect(dx + 245, dy + 26, 56, 18);
+    }
+
+    public static Rect difficultyButtonRect(int dx, int dy) {
+        return new Rect(dx + 187, dy + 46, 114, 18);
     }
 
     public Rect panelRect(int dx, int dy, CardRules.Game currentGame) {
@@ -163,6 +183,10 @@ public final class CardSettingsMenu {
         if (active == Kind.SEATS) {
             int h = HEADER_HEIGHT + 4 + seatOptions(currentGame).length * SEAT_ROW_HEIGHT + 4;
             return new Rect(dx + 187, dy + 46, 114, h);
+        }
+        if (active == Kind.DIFFICULTY) {
+            int h = HEADER_HEIGHT + 4 + difficultyOptions().size() * SEAT_ROW_HEIGHT + 4;
+            return new Rect(dx + 187, dy + 66, 114, h);
         }
         return new Rect(0, 0, 0, 0);
     }
@@ -179,11 +203,18 @@ public final class CardSettingsMenu {
         return active == Kind.GAME ? GAME_ROW_HEIGHT : SEAT_ROW_HEIGHT;
     }
 
+    private int optionCount(CardRules.Game currentGame) {
+        if (active == Kind.GAME) return gameOptions().size();
+        if (active == Kind.SEATS) return seatOptions(currentGame).length;
+        if (active == Kind.DIFFICULTY) return difficultyOptions().size();
+        return 0;
+    }
+
     public Rect rowRect(int dx, int dy, CardRules.Game currentGame, int index) {
         if (!isOpen() || index < 0) {
             return new Rect(0, 0, 0, 0);
         }
-        int total = active == Kind.GAME ? gameOptions().size() : seatOptions(currentGame).length;
+        int total = optionCount(currentGame);
         if (index >= total) {
             return new Rect(0, 0, 0, 0);
         }
@@ -196,7 +227,7 @@ public final class CardSettingsMenu {
         if (!isOpen()) {
             return -1;
         }
-        int total = active == Kind.GAME ? gameOptions().size() : seatOptions(currentGame).length;
+        int total = optionCount(currentGame);
         for (int i = 0; i < total; i++) {
             if (rowRect(dx, dy, currentGame, i).contains(mx, my)) {
                 return i;
@@ -207,10 +238,17 @@ public final class CardSettingsMenu {
 
     public Selection handleClick(double mx, double my, int button, int dx, int dy,
                                  CardRules.Game currentGame, int currentSeats, boolean editable) {
+        return handleClick(mx, my, button, dx, dy, currentGame, currentSeats, editable, editable);
+    }
+
+    public Selection handleClick(double mx, double my, int button, int dx, int dy,
+                                 CardRules.Game currentGame, int currentSeats,
+                                 boolean structureEditable, boolean difficultyEditable) {
         if (!isOpen()) {
             return Selection.passThrough();
         }
-        if (!editable) {
+        boolean currentEditable = active == Kind.DIFFICULTY ? difficultyEditable : structureEditable;
+        if (!currentEditable) {
             close();
             return Selection.consumedClose();
         }
@@ -234,23 +272,34 @@ public final class CardSettingsMenu {
                 close();
                 return Selection.selectGame(chosen, clamped);
             }
+            if (active == Kind.DIFFICULTY) {
+                MaidPingPongDifficulty chosen = difficultyOptions().get(row);
+                close();
+                return Selection.selectDifficulty(chosen);
+            }
             int chosenSeats = seatOptions(currentGame)[row];
             close();
             return Selection.selectSeats(chosenSeats);
         }
         Rect gameBtn = gameButtonRect(dx, dy);
         Rect seatBtn = seatButtonRect(dx, dy);
+        Rect diffBtn = difficultyButtonRect(dx, dy);
         if ((active == Kind.GAME && gameBtn.contains(mx, my))
-                || (active == Kind.SEATS && seatBtn.contains(mx, my))) {
+                || (active == Kind.SEATS && seatBtn.contains(mx, my))
+                || (active == Kind.DIFFICULTY && diffBtn.contains(mx, my))) {
             close();
             return Selection.consumedClose();
         }
-        if (active == Kind.GAME && seatBtn.contains(mx, my)) {
+        if (structureEditable && gameBtn.contains(mx, my)) {
+            active = Kind.GAME;
+            return Selection.consumedSwitch();
+        }
+        if (structureEditable && seatBtn.contains(mx, my)) {
             active = Kind.SEATS;
             return Selection.consumedSwitch();
         }
-        if (active == Kind.SEATS && gameBtn.contains(mx, my)) {
-            active = Kind.GAME;
+        if (difficultyEditable && diffBtn.contains(mx, my)) {
+            active = Kind.DIFFICULTY;
             return Selection.consumedSwitch();
         }
         if (panel.contains(mx, my)) {

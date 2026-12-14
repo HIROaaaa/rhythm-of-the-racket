@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import net.minecraft.nbt.NbtCompound;
 import static io.github.hiroaaaa.ballsports.card.CardRules.Rule.*;
 
@@ -16,9 +17,20 @@ public final class CardRules {
     private boolean spectators;
     public boolean spectators() { return spectators; }
     private MaidPlaySpeed speed=MaidPlaySpeed.NORMAL;
+    private MaidPingPongDifficulty maidDifficulty=MaidPingPongDifficulty.NORMAL;
     private boolean sounds=true;
 
     public MaidPlaySpeed speed() { return speed; }
+    public MaidPingPongDifficulty maidDifficulty() { return maidDifficulty; }
+    public int maidTier() { return maidDifficulty.id; }
+    public boolean selectMaidDifficulty(MaidPingPongDifficulty target) {
+        if (target == null || target == maidDifficulty) return false;
+        maidDifficulty = target;
+        return true;
+    }
+    public boolean selectMaidDifficulty(int id) {
+        return selectMaidDifficulty(MaidPingPongDifficulty.byId(id));
+    }
     public boolean sounds() { return sounds; }
     int soundRadius(long elapsed) {
         return sounds && elapsed>=3?14:0;
@@ -130,6 +142,7 @@ public final class CardRules {
 
     void write(NbtCompound tag) {
         tag.putString("maidPlaySpeed",speed.name());
+        tag.putString("maidDifficulty",maidDifficulty.name());
         tag.putBoolean("spectatorView",spectators);
         tag.putBoolean("cardSounds",sounds);
         tag.putString("game", game.name());
@@ -143,6 +156,8 @@ public final class CardRules {
     void read(NbtCompound tag) {
         try { speed=MaidPlaySpeed.valueOf(tag.getString("maidPlaySpeed")); }
         catch (IllegalArgumentException invalid) { speed=MaidPlaySpeed.NORMAL; }
+        try { maidDifficulty=MaidPingPongDifficulty.valueOf(tag.getString("maidDifficulty")); }
+        catch (IllegalArgumentException invalid) { maidDifficulty=MaidPingPongDifficulty.NORMAL; }
         spectators=tag.getBoolean("spectatorView");
         sounds=!tag.contains("cardSounds") || tag.getBoolean("cardSounds");
         try { game = Game.valueOf(tag.getString("game")); }

@@ -50,6 +50,8 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final Identifier VIEW = BallSportsMod.id("card_view");
     public static final int ACTION_SET_GAME = 100;
     public static final int ACTION_SET_SEATS = 101;
+    public static final int ACTION_SET_DIFFICULTY = 106;
+    public static final int ACTION_SEAT_OP = 107;
     public static Consumer<CardTableBlockEntity> openSettings, openGame;
     private CardRound round;
     private CardRound.View publicView;
@@ -97,6 +99,11 @@ public class CardTableBlockEntity extends BlockEntity {
     private int revision;
     private final UUID[] maids = new UUID[8];
     private final UUID[] owners = new UUID[8];
+    private final CardSeats seatState = new CardSeats();
+
+    public UUID host() { return seatState.host(); }
+    public boolean isHost(UUID id) { return seatState.isHost(id); }
+    public int hostSeat() { UUID h = seatState.host(); return h == null ? -1 : seat(h); }
 
     public CardTableBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.CARD_TABLE_BLOCK_ENTITY, pos, state);
@@ -107,8 +114,9 @@ public class CardTableBlockEntity extends BlockEntity {
             BlockPos pos = buf.readBlockPos();
             int version = buf.readInt();
             int action = buf.readUnsignedByte();
-            boolean direct = action == ACTION_SET_GAME || action == ACTION_SET_SEATS;
+            boolean direct = action == ACTION_SET_GAME || action == ACTION_SET_SEATS || action == ACTION_SET_DIFFICULTY;
             int value = direct ? buf.readUnsignedByte()
+                    : action == ACTION_SEAT_OP ? ((buf.readUnsignedByte() << 8) | buf.readUnsignedByte())
                     : action >= 32 && action < 100 ? buf.readInt()
                     : action == 29 || action == 30 ? buf.readUnsignedByte() : 0;
             UUID maid = action == 29 ? buf.readUuid() : null;
@@ -205,6 +213,7 @@ public class CardTableBlockEntity extends BlockEntity {
         standby=true;
         if (broken) bindings().refresh(pos,maids,0);
         Map<UUID,Integer> claims=vault.interrupt(budget(),clock(),owners);
+        seatState.clear();
         ready=0;
         round=null;
         Arrays.fill(itemNet,0);
@@ -333,6 +342,20 @@ public class CardTableBlockEntity extends BlockEntity {
         return world == null ? 1 : CardLayout.progress(morphStartTick, world.getTime(), partial);
     }
 
+    private boolean syncHost(boolean notifyTransfer) {
+        CardSeats.Transfer transfer=seatState.reconcile(owners,rules.seats(),playing?absent:0);
+        if (notifyTransfer && transfer.changed && transfer.previous!=null && transfer.current!=null
+                && world instanceof ServerWorld) {
+            ServerPlayerEntity nextHost=world.getServer().getPlayerManager().getPlayer(transfer.current);
+            Text name=nextHost!=null?nextHost.getName():Text.literal("Player");
+            for (int i=0;i<rules.seats();i++) {
+                ServerPlayerEntity p=online(i);
+                if (p!=null) p.sendMessage(Text.translatable("card.ballsports.host_changed",name),false);
+            }
+        }
+        return transfer.changed;
+    }
+
     void join(ServerPlayerEntity player) { join(player,player.getPos()); }
 
     void join(ServerPlayerEntity player,Vec3d hit) {
@@ -343,8 +366,13 @@ public class CardTableBlockEntity extends BlockEntity {
             if (!CardSeatEntity.mount(this,s,player)) return;
             if (playing && (absent & 1<<s)!=0) {
                 absent &= ~(1<<s);
+                syncHost(true);
                 sync();
-            } else sendView(s);
+            } else {
+                seatState.recordJoin(player.getUuid());
+                if (syncHost(false)) sync();
+                else sendView(s);
+            }
             return;
         }
         if (playing) return;
@@ -355,6 +383,8 @@ public class CardTableBlockEntity extends BlockEntity {
             round=null;
             standby=false;
             owners[nearest]=player.getUuid();
+            seatState.recordJoin(player.getUuid());
+            syncHost(false);
             idle=world.getTime()+2400;
             sync();
             return;
@@ -411,6 +441,36 @@ public class CardTableBlockEntity extends BlockEntity {
     private void act(ServerPlayerEntity player,int version,int action,int value,int[] indices) {
         if (revision!=version || recover || !playing && progress(0)<1) return;
         int s=seat(player.getUuid());
+        if (action==ACTION_SET_DIFFICULTY) {
+            if (playing && s<0 && !allMaids() && !player.hasPermissionLevel(2)) return;
+            if (rules.selectMaidDifficulty(value)) sync();
+            return;
+        }
+        if (action==ACTION_SEAT_OP) {
+            int from=(value>>8)&255, to=value&255;
+            CardSeats.OpResult op=seatState.validate(player.getUuid(),s,playing,rules.seats(),from,to,owners,maids);
+            if (op!=CardSeats.OpResult.MOVED && op!=CardSeats.OpResult.SWAPPED) {
+                if (op==CardSeats.OpResult.REJECT_PLAYING) notice(player,"seat_locked_playing");
+                else if (op==CardSeats.OpResult.REJECT_OCCUPIED || op==CardSeats.OpResult.REJECT_NOT_HOST)
+                    notice(player,"seat_occupied_denied");
+                else notice(player,"invalid");
+                return;
+            }
+            CardSeats.swap(owners,from,to);
+            CardSeats.swap(maids,from,to);
+            CardSeats.swapInt(tiers,from,to);
+            CardSeats.swap(names,from,to);
+            CardSeats.swapInt(itemNet,from,to);
+            ready=CardSeats.swapBits(ready,from,to);
+            bindings().swapSeats(pos,from,to);
+            ServerWorld server=(ServerWorld)world;
+            if (occupant(from)!=null) CardSeatEntity.relocate(this,from,server.getEntity(occupant(from)));
+            if (occupant(to)!=null) CardSeatEntity.relocate(this,to,server.getEntity(occupant(to)));
+            syncHost(false);
+            round=null;
+            sync();
+            return;
+        }
         if (action==CardRules.SPEED || action==CardRules.SOUNDS) {
             if (playing && s<0 && !allMaids() && !player.hasPermissionLevel(2)) return;
             rules.cycle(action);
@@ -445,6 +505,8 @@ public class CardTableBlockEntity extends BlockEntity {
                 if (occupant(target)!=null) continue;
                 owners[target]=owners[s];
                 owners[s]=null;
+                CardSeatEntity.relocate(this,target,player);
+                syncHost(false);
                 round=null;
                 sync();
                 break;
@@ -453,9 +515,14 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         if (action==24 && s>=0) {
             release(s);
-            if (playing) { absent|=1<<s; forfeited|=1<<s; sync(); }
-            else {
+            if (playing) {
+                absent|=1<<s;
+                forfeited|=1<<s;
+                syncHost(true);
+                sync();
+            } else {
                 owners[s]=null;
+                syncHost(true);
                 cancel();
             }
             return;
@@ -529,6 +596,7 @@ public class CardTableBlockEntity extends BlockEntity {
                     }
                 }
                 refreshSeats();
+                syncHost(true);
             }
             while (rules.multiplier() > stake.getMaxCount()) rules.cycle(7);
             if (shapeChange) {
@@ -593,6 +661,7 @@ public class CardTableBlockEntity extends BlockEntity {
             bindings().compact(pos,owners,maids);
             rules.resize(count);
             refreshSeats();
+            syncHost(true);
             morphStartTick=world.getTime();
         }
         roundId=revision+1;
@@ -689,7 +758,7 @@ public class CardTableBlockEntity extends BlockEntity {
             if (round instanceof UnoRound && ((UnoRound)round).vulnerable>=0) {
                 for (int j=0;j<rules.seats();j++) {
                     int i=(round.actor()+j)%rules.seats();
-                    if (maidSeat(i) && round.legal(i).contains(CardRound.Action.CATCH) && CardAi.catches(tiers[i],RANDOM)) {
+                    if (maidSeat(i) && round.legal(i).contains(CardRound.Action.CATCH) && CardAi.catches(rules.maidTier(),RANDOM)) {
                         catcher=i;
                         catchAt=world.getTime()+18;
                         break;
@@ -827,6 +896,7 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         if (table.playing && table.round!=null) {
             table.checkAttendance();
+            if (table.syncHost(true)) table.sync();
             if (table.rules.wagering()) for (int i=0;i<table.rules.seats();i++)
                 if (table.owners[i]==null && (!table.maidSeat(i) || !table.mounted(((ServerWorld)world).getEntity(table.maids[i])))) {
                     table.stopTable(false);
@@ -840,7 +910,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 table.protect(()->table.playMaid(seat,new CardAi.Move(CardRound.Action.CATCH,0)));
             } else if (table.maidSeat(actor)) {
                 if (world.getTime()>=table.thinkAt)
-                    table.protect(()->table.playMaid(actor,new CardAi(table.rules,table.round.view(actor),table.tiers[actor],RANDOM).decide()));
+                    table.protect(()->table.playMaid(actor,new CardAi(table.rules,table.round.view(actor),table.rules.maidTier(),RANDOM).decide()));
             } else if (world.getTime()>=table.deadline || world.getTime()%6==0
                     && ((table.absent & 1<<actor)!=0 || table.online(actor)==null)) {
                 table.protect(() -> {
@@ -853,14 +923,17 @@ public class CardTableBlockEntity extends BlockEntity {
                     else table.changed(true);
                 });
             }
-        } else if (world.getTime()%20==0) {
+        } else if (world.getTime()%5==0) {
             boolean removed=false;
             for (int i=0;i<table.rules.seats();i++) if (table.owners[i]!=null
                     && (!table.mounted(table.online(i)) || table.ready!=0 && world.getTime()>=table.idle)) {
                 table.owners[i]=null;
                 removed=true;
             }
-            if (removed) table.cancel();
+            if (removed) {
+                table.syncHost(true);
+                table.cancel();
+            }
         }
     }
 
@@ -883,6 +956,7 @@ public class CardTableBlockEntity extends BlockEntity {
         tag.putBoolean("locked", locked);
         tag.putBoolean("playing", playing);
         for (int i = 0; i < owners.length; i++) if (owners[i] != null) tag.putUuid("seat"+i, owners[i]);
+        if (seatState.host() != null) tag.putUuid("host", seatState.host());
         return tag;
     }
 
@@ -895,6 +969,7 @@ public class CardTableBlockEntity extends BlockEntity {
         tag.remove("locked");
         tag.remove("playing");
         for (int i = 0; i < owners.length; i++) tag.remove("seat"+i);
+        tag.remove("host");
     }
 
     @Override public NbtCompound toInitialChunkDataNbt(RegistryWrapper.WrapperLookup lookup) {
@@ -950,6 +1025,7 @@ public class CardTableBlockEntity extends BlockEntity {
         locked = tag.getBoolean("locked");
         playing = tag.getBoolean("playing");
         for (int i = 0; i < owners.length; i++) owners[i] = tag.containsUuid("seat"+i) ? tag.getUuid("seat"+i) : null;
+        seatState.setHost(tag.containsUuid("host") ? tag.getUuid("host") : null);
         for (int i = 0; i < maids.length; i++) {
             maids[i] = tag.containsUuid("maid"+i) ? tag.getUuid("maid"+i) : null;
             tiers[i]=tag.getInt("tier"+i);
@@ -970,6 +1046,7 @@ public class CardTableBlockEntity extends BlockEntity {
             playing = false;
             locked = recover;
             Arrays.fill(owners,null);
+            seatState.clear();
         }
     }
 }

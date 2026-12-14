@@ -56,6 +56,13 @@ public final class CardSeatEntity extends Entity {
         return false;
     }
 
+    static void relocate(CardTableBlockEntity table,int index,Entity rider) {
+        if (rider!=null && rider.getVehicle() instanceof CardSeatEntity) {
+            CardSeatEntity seat=(CardSeatEntity)rider.getVehicle();
+            if (seat.table()==table) seat.follow(table,index,rider,false);
+        }
+    }
+
     private void follow(CardTableBlockEntity table,int index,Entity rider,boolean first) {
         Vec3d p=table.chair(index,0);
         Vec3d dir=p.subtract(Vec3d.ofBottomCenter(center()));

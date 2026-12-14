@@ -94,6 +94,16 @@ public final class CardBindings extends PersistentState {
         markDirty();
     }
 
+    void swapSeats(BlockPos pos,int a,int b) {
+        if (a==b || a<0 || a>=8 || b<0 || b>=8) return;
+        UUID[] seats=tables.get(pos);
+        if (seats==null) return;
+        UUID tmp=seats[a];
+        seats[a]=seats[b];
+        seats[b]=tmp;
+        markDirty();
+    }
+
     boolean refresh(BlockPos pos,UUID[] mirror,int count) {
         UUID[] seats=tables.get(pos);
         boolean changed=false;

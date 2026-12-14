@@ -26,10 +26,14 @@ final class CardAi {
     private final Random rng;
     private final List<Integer> hand;
 
+    CardAi(CardRules rules,View view,Random rng) {
+        this(rules,view,rules.maidTier(),rng);
+    }
+
     CardAi(CardRules rules,View view,int tier,Random rng) {
         this.rules=rules;
         v=view;
-        this.tier=tier;
+        this.tier=Math.max(0,Math.min(4,tier));
         this.rng=rng;
         s=v.turn;
         n=v.hands.length;
@@ -75,6 +79,7 @@ final class CardAi {
         int next=(s+1)%n;
         boolean block=tier>=2 && v.flags[next]!=v.flags[s] && v.hands[next].length<=2;
         if (v.board.length==0) {
+            if (tier==0 && rng.nextInt(3)==0) return new Move(PLAY,0,ids);
             // Prefer intact groups and long runs over breaking a bomb.
             int best=-100;
             for (int width=1;width<=3; width++) for (int r=0;r<15;r++) {
@@ -117,7 +122,7 @@ final class CardAi {
     private Move uno() {
         if (v.allows(CATCH) && catches(tier,rng)) return choose(CATCH);
         if (!v.allows(PLAY)) return choose(DRAW);
-        if (v.allows(SHOUT) && rng.nextInt(100)>=Math.max(0,12-4*tier)) return choose(SHOUT);
+        if (v.allows(SHOUT) && rng.nextInt(100)>=Math.max(0,24-6*tier)) return choose(SHOUT);
         int[] colors=new int[4];
         for (int c:hand) if (c<52) colors[c/13]++;
         int color=0,index=-1;
@@ -127,7 +132,7 @@ final class CardAi {
         for (int i=0;i<hand.size();i++) {
             int c=hand.get(i);
             if (!UnoRound.playable(c,v.price,rules.value(STACK)>0,v.color,v.board[0],hand)) continue;
-            double score=(c>=52?-12:c%13+colors[c/13])+error()*50;
+            double score=(c>=52?-(6+2*tier):c%13+colors[c/13])+error()*50;
             if (threat && (c==53 || c<52 && (c%13>=10 && (c%13!=11 || n==2))))
                 score+=tier*(c==53?18:7);
             if (score>best) { best=score; index=i; }
@@ -158,9 +163,11 @@ final class CardAi {
 
     private Move eleven() {
         // A closed bank cannot assume each opponent has just one unknown card.
-        if (s==0)
-            return choose(v.points<2*rules.value(THRESHOLD)?HIT:STAND);
-        if (tier>=3) return choose(new ElevenStrategy(rules,v).best());
+        if (s==0) {
+            double noise=tier<=1?error()*6:0;
+            return choose(v.points+noise<2*rules.value(THRESHOLD)?HIT:STAND);
+        }
+        if (tier==4 || tier==3 && rng.nextInt(10)<9) return choose(new ElevenStrategy(rules,v).best());
         int score=v.points;
         if (v.allows(DOUBLE_DOWN) && score>=8 && score<=10+tier && rng.nextInt(5)<tier) return choose(DOUBLE_DOWN);
         return choose(score+error()*12<14+tier ? HIT : STAND);
@@ -189,17 +196,17 @@ final class CardAi {
         int pot=Arrays.stream(v.paid).sum();
         double odds=(double)v.toCall/(pot+v.toCall);
         boolean late=(v.button+n-s)%n<=1;
-        strength+=error()+(late?.045:0);
-        boolean bluff=tier>=2 && draw && rng.nextDouble()<(late?.22:.09);
+        strength+=error()+(late?.02+.012*tier:0);
+        boolean bluff=tier>=2 && draw && rng.nextDouble()<(late?.10+.04*tier:.04+.02*tier);
         if (v.allows(ALL_IN) && strength>.88 && v.max<=pot && rng.nextInt(3)==0) return choose(ALL_IN);
         Action raise=v.price==0?BET:RAISE;
-        if (v.allows(raise) && (bluff || strength>.65 && rng.nextDouble()<.58)
+        if (v.allows(raise) && (bluff || strength>.72-.025*tier && rng.nextDouble()<.45+.05*tier)
                 && v.price<=4*rules.value(BLIND)) {
             int target=Math.max(v.min,v.price+pot/(bluff?3:2));
             if (target<v.max) return new Move(raise,target);
         }
         if (v.allows(CHECK)) return choose(CHECK);
-        return choose(strength>odds+.09+Math.min(.23,v.toCall*.01)?CALL:FOLD);
+        return choose(strength>odds+.04+.025*tier+Math.min(.23,v.toCall*.01)?CALL:FOLD);
     }
 
     private Move duel() {
@@ -215,8 +222,8 @@ final class CardAi {
         for (int i=0;i<n;i++) if (i!=s && (v.flags[i]&128)==0
                 && (target<0 || v.flags[i]<v.flags[target] || v.flags[i]==v.flags[target] && v.paid[i]>v.paid[target])) target=i;
         boolean chicken=tier>=2 && v.flags[target]==0 && v.price>=2;
-        if (power<.24+.045*v.price && !chicken) return choose(FOLD);
-        if (v.allows(RAISE) && power>.64 && v.price<4 && rng.nextBoolean())
+        if (power<.16+.03*tier+.045*v.price && !chicken) return choose(FOLD);
+        if (v.allows(RAISE) && power>.72-.025*tier && v.price<4 && rng.nextBoolean())
             return new Move(RAISE,Math.min(v.max,v.min+(category>=3?1:0)));
         if (chicken || v.paid[s]>5 || rng.nextInt(4)==0) return new Move(COMPARE,target);
         return choose(CALL);
