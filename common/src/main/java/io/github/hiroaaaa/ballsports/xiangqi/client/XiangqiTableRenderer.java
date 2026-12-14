@@ -49,8 +49,17 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
 
     static {
         for (int p : XiangqiPiece.allFourteenPieces()) {
-            PIECE_TEXTURES[p] = BallSportsMod.id("textures/xiangqi/" + XiangqiPiece.textureKey(p) + ".png");
+            int slot = XiangqiPiece.slotOf(p);
+            String path = XiangqiPiece.texturePath(p);
+            if (slot >= 0 && slot < PIECE_TEXTURES.length && path != null) {
+                PIECE_TEXTURES[slot] = BallSportsMod.id(path);
+            }
         }
+    }
+
+    public static Identifier pieceTexture(int piece) {
+        int slot = XiangqiPiece.slotOf(piece);
+        return (slot >= 0 && slot < PIECE_TEXTURES.length) ? PIECE_TEXTURES[slot] : null;
     }
 
     public XiangqiTableRenderer(BlockEntityRendererFactory.Context context) {
@@ -255,7 +264,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
     private static void drawPiece3D(Mesh m, int piece, double px, double py, double pz, double r, double h) {
         m.use(TEX_PIECE_SIDE, false);
         m.cylinderSide(px, pz, r, py, py + h, WHITE);
-        Identifier faceTex = PIECE_TEXTURES[piece];
+        Identifier faceTex = pieceTexture(piece);
         if (faceTex != null) {
             m.use(faceTex, true);
             boolean flip = XiangqiPiece.isBlack(piece);

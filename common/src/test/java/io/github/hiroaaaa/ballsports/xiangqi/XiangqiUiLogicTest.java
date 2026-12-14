@@ -1,13 +1,19 @@
 package io.github.hiroaaaa.ballsports.xiangqi;
 
 import io.github.hiroaaaa.ballsports.core.util.TableTopDownMath;
+import io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiTableRenderer;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoardPicking;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiMoveEvent;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSide;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.Set;
 import net.minecraft.util.math.Direction;
 import org.junit.jupiter.api.Test;
 
@@ -163,5 +169,45 @@ public class XiangqiUiLogicTest {
                 (ndcX + 1.0D) * 0.5D * w,
                 (1.0D - ndcY) * 0.5D * h
         };
+    }
+
+    @Test
+    void pieceTextureMappingHandlesAllFourteenPiecesAndInvalidCodesSafely() throws Exception {
+        int[] all = XiangqiPiece.allFourteenPieces();
+        assertEquals(14, all.length);
+
+        Set<Integer> seenSlots = new HashSet<Integer>();
+        Set<String> seenPaths = new HashSet<String>();
+        Path assetRoot = Paths.get("src/main/resources/assets/ballsports");
+
+        for (int p : all) {
+            int slot = XiangqiPiece.slotOf(p);
+            assertTrue(slot >= 0 && slot < 15, "Slot out of bounds for piece " + p + ": " + slot);
+            assertTrue(seenSlots.add(Integer.valueOf(slot)), "Duplicate texture slot " + slot);
+
+            String path = XiangqiPiece.texturePath(p);
+            assertNotNull(path, "Null texturePath for valid piece " + p);
+            assertTrue(seenPaths.add(path), "Duplicate texturePath " + path);
+
+            Path file = assetRoot.resolve(path);
+            assertTrue(Files.isRegularFile(file), "Missing piece texture PNG on disk: " + file);
+            assertTrue(Files.size(file) > 100L, "Empty piece texture PNG on disk: " + file);
+            assertEquals("ballsports:" + path, XiangqiTableRenderer.pieceTexture(p).toString());
+        }
+
+        // Empty and out-of-range codes must never throw and must safely yield slot -1 / null path
+        int[] invalid = {0, -8, 8, -99, 99, Integer.MIN_VALUE, Integer.MAX_VALUE};
+        for (int code : invalid) {
+            assertEquals(-1, XiangqiPiece.slotOf(code), "Invalid code mapped to non-negative slot: " + code);
+            assertNull(XiangqiPiece.texturePath(code), "Invalid code should return null path: " + code);
+            assertNull(XiangqiTableRenderer.pieceTexture(code), "Renderer texture should be null for: " + code);
+            int zs = XiangqiPiece.zobristSlot(code);
+            assertTrue(zs >= 0 && zs < 15);
+        }
+        // Specific Red/Black extremes still valid
+        assertEquals(0, XiangqiPiece.slotOf(-7));
+        assertEquals(6, XiangqiPiece.slotOf(-1));
+        assertEquals(8, XiangqiPiece.slotOf(1));
+        assertEquals(14, XiangqiPiece.slotOf(7));
     }
 }

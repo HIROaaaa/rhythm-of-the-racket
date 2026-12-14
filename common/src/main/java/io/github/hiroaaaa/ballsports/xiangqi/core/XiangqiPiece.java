@@ -79,7 +79,18 @@ public final class XiangqiPiece {
     }
 
     public static int zobristSlot(int piece) {
+        if (piece < -7 || piece > 7) {
+            return 7;
+        }
         return piece + 7; // 0..14
+    }
+
+    /**
+     * Maps valid signed piece codes (-7..-1, +1..+7) into dense array indices 0..14
+     * (with slot 7 unused for EMPTY), returning -1 for empty or out-of-range values.
+     */
+    public static int slotOf(int piece) {
+        return isValid(piece) ? (piece + 7) : -1;
     }
 
     public static String textureKey(int piece) {
@@ -89,6 +100,14 @@ public final class XiangqiPiece {
             return "";
         }
         return side.key + "_" + type.key;
+    }
+
+    public static String texturePath(int piece) {
+        if (!isValid(piece)) {
+            return null;
+        }
+        String key = textureKey(piece);
+        return key.isEmpty() ? null : "textures/xiangqi/piece_" + key + ".png";
     }
 
     public static String glyph(int piece) {
