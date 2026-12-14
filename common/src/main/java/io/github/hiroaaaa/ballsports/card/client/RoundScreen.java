@@ -31,7 +31,10 @@ public final class RoundScreen extends Screen {
     private int drag=-1,hovered=-1;
     private long liftStart;
 
+    private static boolean renderingFirstPersonArm;
+
     public static boolean pose(PlayerEntity player,net.minecraft.client.render.entity.model.PlayerEntityModel<?> model,float partial) {
+        if (renderingFirstPersonArm) return false;
         if (!(player.getVehicle() instanceof CardSeatEntity)) return false;
         CardTableBlockEntity t=((CardSeatEntity)player.getVehicle()).table();
         if (t==null || t.display()==null) return false;
@@ -273,22 +276,51 @@ public final class RoundScreen extends Screen {
         drag=h;
     }
 
-    private void arm(DrawContext c,boolean left,int x,int y,float angle) {
-        net.minecraft.client.render.entity.EntityRenderer<?> renderer=client.getEntityRenderDispatcher().getRenderer(client.player);
+    private void arm(DrawContext c, boolean left, CardArmLayout.Pose pose, float delta) {
+        net.minecraft.client.render.entity.EntityRenderer<?> renderer =
+                client.getEntityRenderDispatcher().getRenderer(client.player);
         if (!(renderer instanceof net.minecraft.client.render.entity.PlayerEntityRenderer)) return;
-        net.minecraft.client.render.entity.PlayerEntityRenderer player=(net.minecraft.client.render.entity.PlayerEntityRenderer)renderer;
-        net.minecraft.client.util.math.MatrixStack stack=c.getMatrices();
+        net.minecraft.client.render.entity.PlayerEntityRenderer player =
+                (net.minecraft.client.render.entity.PlayerEntityRenderer) renderer;
+        int light = client.world == null ? 0xf000f0
+                : client.getEntityRenderDispatcher().getLight(client.player, delta);
         c.draw();
-        stack.push();
-        stack.translate(x,y,left?-30:45);
-        stack.multiply(RotationAxis.POSITIVE_Z.rotation(angle));
-        float scale=size()*2.4f;
-        stack.scale(scale,-scale,scale);
-        stack.translate(left?-.36:.36,-.72,0);
-        if (left) player.renderLeftArm(stack,c.getVertexConsumers(),0xf000f0,client.player);
-        else player.renderRightArm(stack,c.getVertexConsumers(),0xf000f0,client.player);
-        c.draw();
-        stack.pop();
+        com.mojang.blaze3d.systems.RenderSystem.backupProjectionMatrix();
+        com.mojang.blaze3d.systems.RenderSystem.setProjectionMatrix(
+                client.gameRenderer.getBasicProjectionMatrix(CardArmLayout.HAND_FOV),
+                com.mojang.blaze3d.systems.VertexSorter.BY_DISTANCE);
+        org.joml.Matrix4fStack mv = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
+        mv.pushMatrix();
+        mv.identity();
+        com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
+        com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();
+        com.mojang.blaze3d.systems.RenderSystem.enableCull();
+        com.mojang.blaze3d.systems.RenderSystem.clear(
+                org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, MinecraftClient.IS_SYSTEM_MAC);
+        net.minecraft.client.render.DiffuseLighting.enableForLevel();
+        try {
+            net.minecraft.client.util.math.MatrixStack stack = new net.minecraft.client.util.math.MatrixStack();
+            stack.translate(pose.tx, pose.ty, pose.tz);
+            stack.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(pose.rzDeg));
+            stack.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pose.rxDeg));
+            stack.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(pose.ryDeg));
+            stack.translate(left ? -pose.armCenterX : pose.armCenterX, -pose.armLength, 0f);
+            renderingFirstPersonArm = true;
+            try {
+                if (left) player.renderLeftArm(stack, c.getVertexConsumers(), light, client.player);
+                else player.renderRightArm(stack, c.getVertexConsumers(), light, client.player);
+            } finally {
+                renderingFirstPersonArm = false;
+            }
+            c.draw();
+        } finally {
+            com.mojang.blaze3d.systems.RenderSystem.clear(
+                    org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, MinecraftClient.IS_SYSTEM_MAC);
+            mv.popMatrix();
+            com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
+            com.mojang.blaze3d.systems.RenderSystem.restoreProjectionMatrix();
+            net.minecraft.client.render.DiffuseLighting.enableGuiDepthLighting();
+        }
     }
 
     private void face(DrawContext c,int id,int x,int y,int w) {
@@ -378,8 +410,15 @@ public final class RoundScreen extends Screen {
             sweep(h);
             if (hovered!=h) { hovered=h; liftStart=System.nanoTime(); }
             int lift=(int)(6*CardLayout.smooth((System.nanoTime()-liftStart)/95000000.0));
-            boolean arms=captured && count()>0 && client.options.getPerspective().isFirstPerson();
-            if (arms) arm(c,true,x(count()/2),y(count()/2)+size()+3,.64f);
+            boolean arms=captured && count()>0 && client.options.getPerspective().isFirstPerson() && !client.player.isInvisible();
+            boolean slim=arms && client.player.getSkinTextures().model().getName().equals("slim");
+            double aspect=arms ? (double)client.getWindow().getWidth()/Math.max(1,client.getWindow().getHeight()) : 16.0/9.0;
+            if (arms) {
+                int mid=count()/2;
+                int fanCenterX=(x(0)+x(count()-1)+size())/2;
+                int fanBottomY=y(mid)+size()*3/2;
+                arm(c,true,CardArmLayout.leftArm(width,height,aspect,fanCenterX,fanBottomY,slim),delta);
+            }
             for (int i=0;i<count();i++) {
                 int id=order.get(i+offset),y=y(i)-(i==h?lift:0);
                 float angle=(2f*i-count()+1)/Math.max(1,count()-1)*.085f;
@@ -394,10 +433,11 @@ public final class RoundScreen extends Screen {
             }
             if (h>=0 && spacing()<size()) face(c,v.hands[seat][order.get(h+offset)],x(h),y(h)-lift,size());
             if (arms) {
+                float pick=table.gesture(seat,delta,false);
                 float flick=table.gesture(seat,delta,true);
-                int tipX=h>=0?x(h)+size():Math.max(width*2/3,mx);
-                int tipY=h>=0?y(h)+size()-lift+(int)(4*table.gesture(seat,delta,false)):height-36;
-                arm(c,false,(int)CardLayout.mix(tipX,width*.55,flick),tipY-(int)(height*.18*flick),-.79f-.28f*flick);
+                int hx=h>=0?x(h):0;
+                int hy=h>=0?y(h)-lift:0;
+                arm(c,false,CardArmLayout.rightArm(width,height,aspect,mx,my,hx,hy,size(),h>=0,pick,flick,slim),delta);
             }
         }
         if (!captured) super.render(c,mx,my,delta);

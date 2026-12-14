@@ -66,6 +66,21 @@ public final class CardRules {
     public int multiplier() { return multiplier; }
     public int value(Rule rule) { return Math.max(rule.minimum(), values[game.ordinal()][rule.ordinal()]); }
 
+    public static int clampSeats(Game target, int seats) {
+        if (target.accepts(seats)) return seats;
+        if (seats < target.min) return target.min;
+        if (seats > target.max) return target.max;
+        return 4;
+    }
+
+    boolean selectGame(Game target) {
+        int clamped = clampSeats(target, seats);
+        if (target == game && clamped == seats) return false;
+        game = target;
+        seats = clamped;
+        return true;
+    }
+
     void resize(int count) {
         if (!game.accepts(count)) throw new IllegalArgumentException("Invalid table size");
         seats=count;

@@ -44,6 +44,8 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final Identifier ACTION = BallSportsMod.id("card_action");
     public static final Identifier ROSTER = BallSportsMod.id("card_roster");
     public static final Identifier VIEW = BallSportsMod.id("card_view");
+    public static final int ACTION_SET_GAME = 100;
+    public static final int ACTION_SET_SEATS = 101;
     public static Consumer<CardTableBlockEntity> openSettings, openGame;
     private CardRound round;
     private CardRound.View publicView, personal;
@@ -85,9 +87,12 @@ public class CardTableBlockEntity extends BlockEntity {
             BlockPos pos = buf.readBlockPos();
             int version = buf.readInt();
             int action = buf.readUnsignedByte();
-            int value=action>=32 ? buf.readInt() : action==29 || action==30 ? buf.readUnsignedByte() : 0;
-            UUID maid=action==29?buf.readUuid():null;
-            int[] indices=action>=32 ? buf.readIntArray(40) : new int[0];
+            boolean direct = action == ACTION_SET_GAME || action == ACTION_SET_SEATS;
+            int value = direct ? buf.readUnsignedByte()
+                    : action >= 32 ? buf.readInt()
+                    : action == 29 || action == 30 ? buf.readUnsignedByte() : 0;
+            UUID maid = action == 29 ? buf.readUuid() : null;
+            int[] indices = !direct && action >= 32 ? buf.readIntArray(40) : new int[0];
             server.execute(() -> {
                 World w = player.getWorld();
                 if (!player.isAlive() || player.isSpectator() || !w.isChunkLoaded(pos)
@@ -452,17 +457,28 @@ public class CardTableBlockEntity extends BlockEntity {
             ItemStack item = player.getInventory().getStack(action - 10);
             if (!safe(item)) { notice(player,"unsafe"); return; }
             stake = item.copyWithCount(1);
-        } else if (action <= 7 || action>=20 && action<=22) {
-            if (action <= 2 && progress(0) < 1) return;
-            if (action<=2 && s<0) {
+        } else if (action <= 7 || action>=20 && action<=22 || action == ACTION_SET_GAME || action == ACTION_SET_SEATS) {
+            boolean shapeChange = action <= 2 || action == ACTION_SET_GAME || action == ACTION_SET_SEATS;
+            if (shapeChange && progress(0) < 1) return;
+            if (shapeChange && s<0) {
                 for (UUID id:owners) if (id!=null) return;
             }
             CardLayout old = rules.layout();
             int count = rules.seats();
             NbtCompound previous=new NbtCompound();
-            if (action<=2) rules.write(previous);
-            rules.cycle(action);
-            if (action<=2) {
+            if (shapeChange) rules.write(previous);
+            if (action == ACTION_SET_GAME) {
+                CardRules.Game[] games = CardRules.Game.values();
+                if (value < 0 || value >= games.length) return;
+                if (!rules.selectGame(games[value])) return;
+            } else if (action == ACTION_SET_SEATS) {
+                if (!rules.game().accepts(value)) return;
+                if (value == rules.seats()) return;
+                rules.resize(value);
+            } else {
+                rules.cycle(action);
+            }
+            if (shapeChange) {
                 if (rules.seats()<count) {
                     int occupied=0;
                     for (int i=0;i<count;i++) if (occupant(i)!=null) occupied++;
@@ -479,7 +495,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 refreshSeats();
             }
             while (rules.multiplier() > stake.getMaxCount()) rules.cycle(7);
-            if (action <= 2) {
+            if (shapeChange) {
                 fromPreset = old;
                 fromSeatCount = count;
                 morphStartTick = world.getTime();
