@@ -230,6 +230,7 @@ public final class CardScreen extends Screen {
             @Override protected void updateMessage() { setMessage(label("pointer",Math.round(sensitivity*100))); }
             @Override protected void applyValue() { sensitivity=Math.round(50+150*value)/100.; }
         });
+        button(187,49,114,label("spectators",label(rules.spectators()?"on":"off")),CardRules.SPECTATORS,edit);
         button(214,5,87,label("sounds",label(rules.sounds()?"on":"off")),CardRules.SOUNDS,true);
         button(187,202,114,label("speed",label("speed_"+rules.speed().name().toLowerCase(Locale.ROOT))),
                 CardRules.SPEED,true);
@@ -391,9 +392,11 @@ public final class CardScreen extends Screen {
             Text name = table.maidSeat(i) ? Text.literal(table.maidName(i)) : p==null ? label(id==null ? "vacant" : "paid") : p.getName();
             boolean dealer = i==0 && isDealer;
             Text line = Text.literal((i+1)+"  ").append(dealer ? label("dealer") : Text.empty()).append(name);
-            c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(line.getString(),108),x+190,y+55+i*15,
+            c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(line.getString(),108),x+190,y+71+i*13,
                     dealer ? 0xffdd97 : id==null ? 0xaac1bc : 0x92edb5);
         }
+        if (!modal && mx>=x+187 && mx<x+301 && my>=y+49 && my<y+67)
+            c.drawTooltip(textRenderer,label("spectator_help"),mx,my);
         if (!modal && mx>=x+9 && mx<x+179 && my>=y+202 && my<y+220)
             c.drawTooltip(textRenderer,label(table.rules.wagering()?"maid_escrow":"cursor_help"),mx,my);
         if (modal) {

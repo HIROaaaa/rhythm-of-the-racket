@@ -16,6 +16,7 @@ final class ThreeRound extends CardRound {
         if (!on(DARK)) Arrays.fill(flags,1);
         turn=next(this.button);
     }
+    @Override void publicContext(View v,int viewer) { v.lap=Math.min(laps+1,rule(ROUNDS)); }
     @Override boolean own(int s) { return flags[s]!=0; }
     int cost(int s,int base) { return base*(own(s)?2:1); }
     @Override int min() { return price+1; }
@@ -53,10 +54,11 @@ final class ThreeRound extends CardRound {
             int best=0;
             int[] ranks=new int[n];
             for (int i=0;i<n;i++) if (!out[i]) {
-                exposed[i]=alive>1;
+                exposed[i]=alive>1 || a==COMPARE;
                 ranks[i]=PokerHands.rank(hands.get(i));
                 best=Math.max(best,ranks[i]);
             }
+            if (a==COMPARE) exposed[s]=exposed[value]=true;
             // Resolve the non-transitive 235 exception against the strongest normal hand.
             if (on(BEAT_TRIPS) && best>>20==5)
                 for (int rank:ranks) if (rank==0x532) best=rank;

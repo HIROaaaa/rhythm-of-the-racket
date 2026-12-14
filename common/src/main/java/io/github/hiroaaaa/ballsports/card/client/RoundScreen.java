@@ -20,7 +20,11 @@ import static io.github.hiroaaaa.ballsports.card.CardRules.Game.*;
 
 public final class RoundScreen extends Screen {
     private final CardTableBlockEntity table;
-    private final BitSet picked=new BitSet();
+    private final CardDisplay.Fan fan=new CardDisplay.Fan();
+    private final BitSet picked=fan.picked;
+    private boolean sortedOrder;
+    private long fanStart;
+    private int[] slide=new int[0];
     private final List<Integer> order=new ArrayList<>();
     private final List<ButtonWidget> buttons=new ArrayList<>();
     private final Set<ButtonWidget> primary=new HashSet<>();
@@ -29,7 +33,7 @@ public final class RoundScreen extends Screen {
     private View v,shownPublic;
     private int[] shownCards;
     private String shownPattern;
-    private int seat=-1,version=-1,amount,offset,rows;
+    private int seat=-1,version=-1,amount;
     private boolean sorted,captured,dragValue,oldHud;
     private final CardPointer cursor=new CardPointer();
     private double rawX,rawY;
@@ -70,8 +74,8 @@ public final class RoundScreen extends Screen {
             int[] data=buf.readIntArray(1024);
             MinecraftClient mc=MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.world!=null && mc.world.getBlockEntity(pos) instanceof CardTableBlockEntity)
-                    ((CardTableBlockEntity)mc.world.getBlockEntity(pos)).receive(revision,data);
+                if (mc.player!=null && mc.world!=null && mc.world.getBlockEntity(pos) instanceof CardTableBlockEntity)
+                    ((CardTableBlockEntity)mc.world.getBlockEntity(pos)).receive(mc.player.getUuid(),revision,data);
             });
         });
     }
@@ -83,6 +87,7 @@ public final class RoundScreen extends Screen {
         return Text.translatable("card.ballsports."+key.toString().toLowerCase(Locale.ROOT),args);
     }
     private void send(int code,int value) {
+        if (code>=32 && code<100 && (table.waitingForHand() || v!=table.hand())) return;
         int[] cards=code==32+PLAY.ordinal()?picked.stream().toArray():new int[0];
         BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION,b -> {
             b.writeBlockPos(table.getPos());
@@ -158,30 +163,49 @@ public final class RoundScreen extends Screen {
 
     @Override protected void init() {
         View incoming=table.hand();
-        if (version!=table.revision() || incoming!=v) {
-            version=table.revision();
-            v=incoming;
-            seat=table.seat(client.player.getUuid());
-            picked.clear();
+        int nextSeat=table.seat(client.player.getUuid());
+        int previousOffset=fan.offset;
+        int previousSeat=seat;
+        boolean changed=fan.update(nextSeat,incoming);
+        if (changed || incoming==null || v==null || incoming.mask!=v.mask || incoming.min!=v.min || incoming.max!=v.max) {
             popup=null;
-            offset=0;
+            amount=incoming==null?0:incoming.min;
+        }
+        version=table.revision();
+        seat=nextSeat;
+        if (changed || sortedOrder!=sorted) {
+            Map<Integer,Deque<Integer>> old=new HashMap<>();
+            if (v!=null && seat>=0 && seat==previousSeat && seat<v.hands.length) for (int i=0;i<count() && i+previousOffset<order.size();i++) {
+                int index=order.get(i+previousOffset);
+                if (index<v.hands[seat].length)
+                    old.computeIfAbsent(v.hands[seat][index],k->new ArrayDeque<>()).add(x(i));
+            }
+            v=incoming;
+            sortedOrder=sorted;
             drag=hovered=-1;
-            amount=v==null?0:v.min;
+            order.clear();
+            if (v!=null && seat>=0 && seat<v.hands.length) {
+                for (int i=0;i<v.hands[seat].length;i++) order.add(i);
+                if (sorted) order.sort(Comparator.comparingInt(i -> {
+                    int c=v.hands[seat][i];
+                    return table.rules.game()==UNO || c>=52?c:(c%13+12)%13;
+                }));
+            }
+            fan.offset=Math.min(fan.offset,order.size()-count());
+            slide=new int[count()];
+            for (int i=0;i<count();i++) {
+                Deque<Integer> positions=old.get(v.hands[seat][order.get(i+fan.offset)]);
+                slide[i]=positions==null || positions.isEmpty()?size():positions.remove()-x(i);
+            }
+            fanStart=System.nanoTime();
         }
-        order.clear();
-        if (v!=null && seat>=0 && seat<v.hands.length) {
-            for (int i=0;i<v.hands[seat].length;i++) order.add(i);
-            if (sorted) order.sort(Comparator.comparingInt(i -> {
-                int c=v.hands[seat][i];
-                return table.rules.game()==UNO || c>=52?c:(c%13+12)%13;
-            }));
-        }
+        v=incoming;
+        fan.offset=Math.min(fan.offset,order.size()-count());
         primary.clear();
         buttons.clear();
         controls();
         int cols=Math.max(1,Math.min(Math.max(5,width/(active()?46:60)),buttons.size()));
         int w=Math.min(active()?60:72,(width-8)/cols);
-        rows=1+(buttons.size()-1)/cols;
         for (int i=0;i<buttons.size();i++) {
             ButtonWidget b=buttons.get(i);
             int count=Math.min(cols,buttons.size()-i/cols*cols);
@@ -250,14 +274,15 @@ public final class RoundScreen extends Screen {
     private int x(int i) { return (breadth()-size()-(count()-1)*spacing())/2+i*spacing(); }
     private int y(int i) {
         double f=(2.0*i-count()+1)/Math.max(1,count()-1);
-        return height-(29+19*(rows-1))-size()*3/2+(int)(7*f*f)-(picked.get(order.get(offset+i))?9:0);
+        return height-(active()?48:29)-size()*3/2+(int)(7*f*f)-(picked.get(order.get(fan.offset+i))?9:0);
     }
     private int hover(double mx,double my) {
         return CardPointer.hit(mx,my,count(),x(0),spacing(),size(),this::y);
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
         drag=-1;
-        offset=Math.max(0,Math.min(order.size()-count(),offset-(int)Math.signum(vertical)*3));
+        fanStart=0;
+        fan.offset=Math.max(0,Math.min(order.size()-count(),fan.offset-(int)Math.signum(vertical)*3));
         return true;
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {
@@ -271,7 +296,7 @@ public final class RoundScreen extends Screen {
         }
         int h=hover(mx,my);
         if (button==0 && popup==null && h>=0 && v.allows(PLAY)) {
-            int i=order.get(h+offset);
+            int i=order.get(h+fan.offset);
             boolean was=picked.get(i);
             if (table.rules.game()==UNO) picked.clear();
             picked.set(i,!was);
@@ -289,7 +314,7 @@ public final class RoundScreen extends Screen {
 
     private void sweep(int h) {
         if (drag<0 || h<0 || h==drag || table.rules.game()==UNO) return;
-        for (int i=Math.min(drag,h);i<=Math.max(drag,h);i++) picked.set(order.get(i+offset),dragValue);
+        for (int i=Math.min(drag,h);i<=Math.max(drag,h);i++) picked.set(order.get(i+fan.offset),dragValue);
         drag=h;
     }
 
@@ -376,11 +401,73 @@ public final class RoundScreen extends Screen {
         return "#"+(i+1)+" "+textRenderer.trimToWidth(name,54);
     }
 
+    private String points(int[] hand,boolean split) {
+        CardDisplay.Score score=new CardDisplay.Score(table.rules,hand,split);
+        int half=score.halfPoints;
+        String value=half/2+(half%2==0?"":".5");
+        return score.status.isEmpty()?value:label(score.status).getString()+" "+value;
+    }
+
+    private void ownPoints(DrawContext c) {
+        if (seat<0 || seat>=v.hands.length || v.hands[seat].length==0 || table.rules.layout()!=CardLayout.DEALER) return;
+        int[] hand=v.hands[seat];
+        int split=v.splitOffset;
+        String text=points(hand,false);
+        if (split>0 && split<hand.length) {
+            boolean first=(v.flags[seat]&3)==1;
+            String saved=points(Arrays.copyOf(hand,split),true);
+            String current=points(Arrays.copyOfRange(hand,split,hand.length),true);
+            text=(first?"› 1  ":"1  ")+(first?current:saved)+"   "+(first?"2  ":"› 2  ")+(first?saved:current);
+        }
+        text=label("points",text).getString();
+        int x=breadth()/2,y=height-(active()?71:46)-size()*3/2;
+        int w=Math.min(x-3,textRenderer.getWidth(text)/2+6);
+        c.fill(x-w,y-3,x+w,y+11,0xdf102824);
+        c.drawCenteredTextWithShadow(textRenderer,text,x,y,GOLD);
+    }
+
+    private String status(View pub,int i) {
+        int flags=pub.flags[i];
+        if ((flags&128)!=0) return label("fold").getString();
+        switch (table.rules.game()) {
+            case DOU_DIZHU:
+                return pub.phase==CardRound.Phase.AUCTION?"":label(flags==1?"lord":"farmer").getString();
+            case ELEVEN_POINTS:
+            case BLACKJACK:
+                if (i==0) return label("bank").getString();
+                if ((flags&CardRound.BUST)!=0) return label("bust").getString();
+                if ((flags&CardRound.STOOD)!=0) return label("stood").getString();
+                return flags==0?"":label("split").getString()+" "+(flags&3);
+            case UNO: return pub.vulnerable==i?"UNO!":pub.hands[i].length==1?"UNO":"";
+            case TEXAS_HOLDEM: return flags==1?label("all_in").getString():i==pub.button?"D":"";
+            default: return label((flags&1)==0?"blind_play":"seen").getString();
+        }
+    }
+
+    private int rail() { return Math.min(146,width/3); }
+
+    private void seats(DrawContext c,View pub) {
+        int x=width-rail(),step=Math.min(25,(height-65)/pub.hands.length);
+        for (int i=0;i<pub.hands.length;i++) {
+            if (table.occupant(i)==null) continue;
+            int y=22+i*step;
+            boolean turn=i==pub.turn;
+            c.fill(x,y,width-4,y+step-1,turn?0xe0523921:0xc0102824);
+            c.fill(x,y,x+2,y+step-1,turn?0xfff4be61:0xff4a847b);
+            line(c,actor(i),x+5,y+2,rail()-42,turn?GOLD:WHITE);
+            String count="×"+CardDisplay.count(pub,i);
+            int right=width-8-textRenderer.getWidth(count);
+            c.drawTextWithShadow(textRenderer,count,right,y+step/2-4,turn?GOLD:0x82edbf);
+            if (right>x+rail()-29) face(c,CardRound.BACK,right-10,y+step/2-6,8);
+            line(c,status(pub,i),x+5,y+step-11,rail()-42,pub.vulnerable==i?0xff8067:GOLD);
+        }
+    }
+
     private void recent(DrawContext c,View pub,boolean result) {
         CardRules.Game game=table.rules.game();
         if (shownPublic!=pub) {
             shownPublic=pub;
-            shownCards=CardDisplay.faces(game,pub);
+            shownCards=CardDisplay.core(game,pub);
             if (game==DOU_DIZHU) shownPattern=CardDisplay.pattern(shownCards);
         }
         int[] cards=shownCards;
@@ -390,17 +477,38 @@ public final class RoundScreen extends Screen {
             String lead=actor(pub.leader)+" "+label(shownPattern).getString();
             action=pub.lastAction==PLAY?lead:lead+" · "+action;
         }
+        if (game==BLACKJACK || game==ELEVEN_POINTS)
+            action=label("upcards",points(cards,false)).getString();
         if (game==UNO && pub.color>=0 && pub.color<4) {
             int top=cards.length==0?-1:cards[0];
-            action+=" · "+(top==53?"+4 ":top%13==12?"+2 ":"")+label(CardFaces.COLORS[pub.color]).getString();
+            action=label(CardFaces.COLORS[pub.color]).getString()+" · "+label(pub.direction>0?"cw":"ccw").getString()
+                    +" · "+(top==53?"+4 ":top%13==12?"+2 ":"")+action;
         }
-        int y=result?111:34,w=height<300?20:26;
-        int step=Math.min(w+1,(width-22-w)/Math.max(1,cards.length-1));
-        int right=Math.min(width-5,Math.max(textRenderer.getWidth(action)+16,16+w+step*(cards.length-1)));
+        int limit=result?width-5:width-rail()-5;
+        int y=result?111:34;
+        if (game==DOU_DIZHU && pub.bottom.length>0) y=result?137:49;
+        int w=result && height<270?16:height<300?22:28;
+        int step=Math.min(w+1,(limit-16-w)/Math.max(1,cards.length-1));
+        int right=Math.min(limit,Math.max(textRenderer.getWidth(action)+16,16+w+step*(cards.length-1)));
         c.fill(5,y,right,y+15+(cards.length==0?0:w*3/2+2),0xda102824);
         c.fill(5,y,7,y+15,0xffe5b968);
         line(c,action,10,y+3,right-12,GOLD);
-        for (int i=0;i<cards.length;i++) face(c,cards[i],10+i*step,y+14,w);
+        for (int i=0;i<cards.length;i++) {
+            int x=10+i*step;
+            if (game==TEXAS_HOLDEM && cards[i]<0) {
+                c.fill(x,y+14,x+w,y+14+w*3/2,0xffc49e62);
+                c.fill(x+1,y+15,x+w-1,y+13+w*3/2,0xff174039);
+                c.drawCenteredTextWithShadow(textRenderer,"◇",x+w/2,y+10+w*3/4,GOLD);
+            } else face(c,cards[i],x,y+14,w);
+        }
+        if (game==DOU_DIZHU && pub.bottom.length>0) {
+            int top=result?111:22;
+            String title=label("bottom").getString();
+            int left=10+textRenderer.getWidth(title)+5;
+            int stride=Math.min(17,(limit-left-17)/Math.max(1,pub.bottom.length-1));
+            line(c,title,10,top+6,left-12,GOLD);
+            for (int i=0;i<pub.bottom.length;i++) face(c,pub.bottom[i],left+i*stride,top,16);
+        }
     }
 
     @Override public void render(DrawContext c,int mx,int my,float delta) {
@@ -417,7 +525,7 @@ public final class RoundScreen extends Screen {
         if (!table.playing()) c.fill(0,0,width,92,0xb810252a);
         String state=label(v==null?"lobby":v.phase).getString();
         if (v!=null && v.turn>=0) state+="  #"+(v.turn+1)+"   "+label("stake_now",v.price).getString();
-        if (v!=null && v.points>=0) state+="   "+label("points",v.points/2.0).getString();
+        if (v!=null && table.rules.game()==ZHA_JIN_HUA) state=label("lap",v.lap).getString()+" · "+state;
         line(c,label(table.rules.game()).getString()+" · "+state,6,5,width-35,GOLD);
         if (v!=null && v.color>=0 && v.color<4) c.fill(width-27,4,width-6,14,0xff000000|CardFaces.TINT[v.color]);
         long ticks=Math.max(0,table.deadline()-client.world.getTime());
@@ -457,24 +565,31 @@ public final class RoundScreen extends Screen {
         } else if (table.playing() && v!=null) {
             String detail="";
             if (table.rules.game()==TEXAS_HOLDEM || table.rules.game()==ZHA_JIN_HUA)
-                detail=label("pot",Arrays.stream(v.paid).sum()).getString();
+                detail=label("pot",CardDisplay.pot(v)).getString();
             if (seat>=0 && seat<v.flags.length) {
                 if (table.rules.game()==ZHA_JIN_HUA) {
                     int call=v.price*((v.flags[seat]&1)==0?1:2);
                     detail+="   "+label("duel_cost",call,call*2).getString();
                 }
-                if (table.rules.game()==BLACKJACK && v.flags[seat]>0)
-                    detail=label("second_hand",v.flags[seat]).getString();
             }
-            if (System.nanoTime()<notice) detail=label("no_play").getString();
-            line(c,detail,6,22,width-12,GOLD);
+            if (System.nanoTime()<notice) {
+                detail=label("no_play").getString();
+                if (table.rules.game()==DOU_DIZHU && v.bottom.length>0) {
+                    line(c,detail,6,69+(height<300?33:42),width-rail()-12,GOLD);
+                    detail="";
+                }
+            }
+            line(c,detail,6,22,width-rail()-12,GOLD);
         } else if (!table.playing()) {
             Text help=table.rules.wagering()?label("escrow",table.stakeName(),table.rules.multiplier(),
                     CardVault.exposure(CardRound.liability(table.rules,Math.max(0,seat)),table.rules.multiplier())):label("free");
             line(c,help.getString(),6,82,width-12,GOLD);
         }
         if (v!=null) {
-            if ((table.playing() || result) && table.display()!=null) recent(c,table.display(),result);
+            if ((table.playing() || result) && table.display()!=null) {
+                recent(c,table.display(),result);
+                if (!result) seats(c,table.display());
+            }
             int h=hover(mx,my);
             sweep(h);
             if (hovered!=h) { hovered=h; liftStart=System.nanoTime(); }
@@ -488,11 +603,13 @@ public final class RoundScreen extends Screen {
                 int fanBottomY=y(mid)+size()*3/2;
                 arm(c,true,CardArmLayout.leftArm(width,height,aspect,fanCenterX,fanBottomY,slim),delta);
             }
+            double remaining=1-CardLayout.smooth((System.nanoTime()-fanStart)/145000000.0);
             for (int i=0;i<count();i++) {
-                int id=order.get(i+offset),y=y(i)-(i==h?lift:0);
+                int id=order.get(i+fan.offset),y=y(i)-(i==h?lift:0);
                 float angle=(2f*i-count()+1)/Math.max(1,count()-1)*.085f;
                 int pivotX=x(i)+size()/2,pivotY=y+size()*3/2;
                 c.getMatrices().push();
+                if (remaining>0 && i<slide.length) c.getMatrices().translate((float)(slide[i]*remaining),0,0);
                 c.getMatrices().translate(pivotX,pivotY,0);
                 c.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotation(i==h?0:angle));
                 c.getMatrices().translate(-pivotX,-pivotY,0);
@@ -500,7 +617,7 @@ public final class RoundScreen extends Screen {
                 face(c,v.hands[seat][id],x(i),y,size());
                 c.getMatrices().pop();
             }
-            if (h>=0 && spacing()<size()) face(c,v.hands[seat][order.get(h+offset)],x(h),y(h)-lift,size());
+            if (remaining==0 && h>=0 && spacing()<size()) face(c,v.hands[seat][order.get(h+fan.offset)],x(h),y(h)-lift,size());
             if (arms) {
                 float pick=table.gesture(seat,delta,false);
                 float flick=table.gesture(seat,delta,true);
@@ -509,6 +626,7 @@ public final class RoundScreen extends Screen {
                 arm(c,false,CardArmLayout.rightArm(width,height,aspect,mx,my,hx,hy,size(),h>=0,pick,flick,slim),delta);
             }
         }
+        if (v!=null) ownPoints(c);
         boolean hot=hovered>=0;
         for (ButtonWidget b:buttons) {
             boolean over=b.active && b.isMouseOver(mx,my);

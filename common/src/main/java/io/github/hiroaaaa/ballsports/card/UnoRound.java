@@ -56,7 +56,7 @@ final class UnoRound extends CardRound {
         }
         return card>=52 || card/13==color || top<52 && top%13==card%13;
     }
-    @Override void publicContext(View v,int viewer) { v.direction=direction; }
+    @Override void publicContext(View v,int viewer) { v.direction=direction; v.vulnerable=vulnerable; }
     @Override void options(int s,Set<Action> moves) {
         if (vulnerable>=0) moves.add(s==vulnerable ? SHOUT : CATCH);
         if (s!=turn) return;

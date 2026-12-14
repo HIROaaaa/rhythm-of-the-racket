@@ -12,7 +12,9 @@ public final class CardRules {
         int delay(java.util.Random rng) { return min+rng.nextInt(max-min+1); }
     }
 
-    public static final int SPEED=102, SOUNDS=103, SORT=104;
+    public static final int SPEED=102, SOUNDS=103, SORT=104, SPECTATORS=105;
+    private boolean spectators;
+    public boolean spectators() { return spectators; }
     private MaidPlaySpeed speed=MaidPlaySpeed.NORMAL;
     private boolean sounds=true;
 
@@ -35,7 +37,7 @@ public final class CardRules {
 
     public enum Game {
         DOU_DIZHU(3, 6, BASE, BOMB_CAP, OPEN, PARTNERS),
-        ELEVEN_POINTS(3, 7, DOUBLE, OPEN, FIVE, MANUAL, THRESHOLD, DEALER_TIES),
+        ELEVEN_POINTS(3, 7, DOUBLE, FIVE, MANUAL, THRESHOLD, DEALER_TIES),
         BLACKJACK(3, 7, SOFT_17, DOUBLE, INSURANCE),
         UNO(2, 8, STACK, TWO_DECKS),
         TEXAS_HOLDEM(2, 8, BLIND, ANTE),
@@ -105,7 +107,8 @@ public final class CardRules {
     }
 
     void cycle(int action) {
-        if (action==SPEED) speed=MaidPlaySpeed.values()[(speed.ordinal()+1)%MaidPlaySpeed.values().length];
+        if (action==SPECTATORS) spectators=!spectators;
+        else if (action==SPEED) speed=MaidPlaySpeed.values()[(speed.ordinal()+1)%MaidPlaySpeed.values().length];
         else if (action==SOUNDS) sounds=!sounds;
         else if (action == 0) {
             game = Game.values()[(game.ordinal() + 1) % Game.values().length];
@@ -127,6 +130,7 @@ public final class CardRules {
 
     void write(NbtCompound tag) {
         tag.putString("maidPlaySpeed",speed.name());
+        tag.putBoolean("spectatorView",spectators);
         tag.putBoolean("cardSounds",sounds);
         tag.putString("game", game.name());
         tag.putInt("toSeatCount", seats);
@@ -139,6 +143,7 @@ public final class CardRules {
     void read(NbtCompound tag) {
         try { speed=MaidPlaySpeed.valueOf(tag.getString("maidPlaySpeed")); }
         catch (IllegalArgumentException invalid) { speed=MaidPlaySpeed.NORMAL; }
+        spectators=tag.getBoolean("spectatorView");
         sounds=!tag.contains("cardSounds") || tag.getBoolean("cardSounds");
         try { game = Game.valueOf(tag.getString("game")); }
         catch (IllegalArgumentException invalid) { game = Game.UNO; }

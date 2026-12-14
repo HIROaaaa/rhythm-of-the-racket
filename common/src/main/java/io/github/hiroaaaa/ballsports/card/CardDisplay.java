@@ -9,6 +9,58 @@ public final class CardDisplay {
     public static final int PREVIEW=8;
     public static final double WIDTH=.225, DEPTH=WIDTH*1.5;
 
+    public static final class Fan {
+        public final java.util.BitSet picked=new java.util.BitSet();
+        private int[] cards;
+        private int seat=-1;
+        public int offset;
+
+        public boolean update(int nextSeat,CardRound.View view) {
+            int[] incoming=view==null || nextSeat<0 || nextSeat>=view.hands.length?null:view.hands[nextSeat];
+            if (nextSeat==seat && Arrays.equals(cards,incoming)) return false;
+            seat=nextSeat;
+            cards=incoming;
+            picked.clear();
+            offset=0;
+            return true;
+        }
+    }
+
+    public static int count(CardRound.View view,int seat) { return view.hands[seat].length; }
+    public static int pot(CardRound.View view) { return Arrays.stream(view.paid).sum(); }
+
+    public static int[] core(Game game,CardRound.View pub) {
+        if (pub==null || !pub.publicOnly) return new int[0];
+        if (game==Game.BLACKJACK || game==Game.ELEVEN_POINTS) return pub.hands[0].clone();
+        if (game==Game.TEXAS_HOLDEM) {
+            int[] slots=Arrays.copyOf(pub.board,5);
+            Arrays.fill(slots,pub.board.length,5,CardRound.BACK);
+            return slots;
+        }
+        return faces(game,pub);
+    }
+
+    public static final class Score {
+        public final int halfPoints;
+        public final String status;
+        public Score(CardRules rules,int[] cards,boolean split) {
+            java.util.List<Integer> h=Arrays.stream(cards).filter(id->id>=0).boxed().collect(Collectors.toList());
+            boolean bj=rules.game()==Game.BLACKJACK;
+            halfPoints=bj?2*DealerRound.total(h):DealerRound.eleven(h);
+            if (h.isEmpty()) status="";
+            else if (halfPoints>(bj?42:22)) status="bust";
+            else if (bj) status=!split && DealerRound.natural(h)?"natural":DealerRound.soft(h)?"soft":"hard";
+            else status=rules.value(CardRules.Rule.FIVE)>0 && h.size()==5?"dragon":"";
+        }
+    }
+
+    // Seat space points towards the table along +Z. Local +Y is the printed side.
+    public static final float FAN_PITCH=1.39f;
+    public static final float SEAT_YAW=(float)Math.PI;
+    public static int fanSide(int published,int own,boolean inward) {
+        return inward?published:published<0?own:CardRound.BACK;
+    }
+
     public static double boardX(Game game,int i,int count) {
         if (game==Game.TEXAS_HOLDEM) return (i-2)*.24;
         if (game==Game.UNO) return .14;

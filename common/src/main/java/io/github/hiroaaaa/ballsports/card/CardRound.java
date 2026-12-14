@@ -15,6 +15,7 @@ public abstract class CardRound {
         boolean secure(int seat, int total);
     }
     public static final int BACK = -1;
+    public static final int STOOD=4, BUST=8;
     final CardRules rules;
     final Random random;
     final int n;
@@ -125,6 +126,19 @@ public abstract class CardRound {
     }
     static int[] array(List<Integer> cards) { return cards.stream().mapToInt(Integer::intValue).toArray(); }
 
+    /** Only the server resolves the seat. Never use this projection for chunk data or AI. */
+    final View recipient(int seat) {
+        View v=view(seat);
+        if (seat<0 && rules.spectators()) {
+            v.publicOnly=false;
+            v.spectator=true;
+            for (int i=0;i<n;i++) v.hands[i]=array(fullHand(i));
+        }
+        return v;
+    }
+
+    List<Integer> fullHand(int seat) { return hands.get(seat); }
+
     /** Negative viewer is the public (chunk) view. No reference to the round escapes. */
     public final View view(int viewer) {
         View v=new View();
@@ -161,10 +175,10 @@ public abstract class CardRound {
     }
 
     public static final class View {
-        boolean publicOnly;
+        boolean publicOnly,spectator;
         public int lastSeat=-1;
         public Action lastAction;
-        public int leader=-1,direction=1,toCall,splitOffset;
+        public int leader=-1,direction=1,toCall,splitOffset,lap=1,vulnerable=-1;
         public Phase phase;
         public int turn,button,price,color,remaining,mask,min,max,points=-1;
         public int[][] hands;

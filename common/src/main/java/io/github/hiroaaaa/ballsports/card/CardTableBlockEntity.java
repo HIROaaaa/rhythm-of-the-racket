@@ -52,19 +52,35 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final int ACTION_SET_SEATS = 101;
     public static Consumer<CardTableBlockEntity> openSettings, openGame;
     private CardRound round;
-    private CardRound.View publicView, personal;
-    private int personalVersion=-1, ready, absent, dealer;
+    private CardRound.View publicView;
+    private final CardSnapshot.Cache snapshots=new CardSnapshot.Cache();
+    private final CardSnapshot.Spectators spectatorCards=new CardSnapshot.Spectators();
+    private final java.util.Set<ServerPlayerEntity> watchers=new java.util.HashSet<>();
+    private UUID viewer;
+    private int roundId,ready,absent,dealer;
     private long deadline, idle;
     private final List<Integer> shoe=new ArrayList<>();
     private static final java.security.SecureRandom RANDOM=new java.security.SecureRandom();
 
     public CardRound.View display() { return publicView; }
-    public CardRound.View hand() { return personalVersion==revision ? personal : publicView; }
-    public void receive(int version,int[] data) {
+    public CardRound.View hand() { return snapshots.hand(publicView); }
+    public void receive(UUID local,int version,int[] data) {
         if (version<revision) return;
-        personalVersion=version;
-        personal=CardSnapshot.decode(data);
+        viewer=local;
+        CardRound.View incoming=CardSnapshot.decode(data);
+        if (incoming==null || incoming.spectator) {
+            spectatorCards.receive(version,incoming);
+            spectatorView(local);
+        } else {
+            spectatorCards.receive(version,null);
+            snapshots.receive(revision,version,incoming);
+        }
     }
+
+    public CardRound.View spectatorView(UUID local) {
+        return spectatorCards.get(revision,seat(local),rules.spectators() && publicView!=null && local.equals(viewer));
+    }
+    public boolean waitingForHand() { return snapshots.waiting(revision); }
     public long deadline() { return deadline; }
     public boolean ready(int i) { return (ready & 1<<i)!=0; }
     public int seat(UUID id) {
@@ -477,7 +493,7 @@ public class CardTableBlockEntity extends BlockEntity {
             ItemStack item = player.getInventory().getStack(action - 10);
             if (!safe(item)) { notice(player,"unsafe"); return; }
             stake = item.copyWithCount(1);
-        } else if (action <= 7 || action>=20 && action<=22 || action == ACTION_SET_GAME || action == ACTION_SET_SEATS) {
+        } else if (action == CardRules.SPECTATORS || action <= 7 || action>=20 && action<=22 || action == ACTION_SET_GAME || action == ACTION_SET_SEATS) {
             boolean shapeChange = action <= 2 || action == ACTION_SET_GAME || action == ACTION_SET_SEATS;
             if (shapeChange && progress(0) < 1) return;
             if (shapeChange && s<0) {
@@ -579,6 +595,7 @@ public class CardTableBlockEntity extends BlockEntity {
             refreshSeats();
             morphStartTick=world.getTime();
         }
+        roundId=revision+1;
         round=CardRound.create(rules,RANDOM,dealer,stacks);
         if (rules.game()==CardRules.Game.BLACKJACK && shoe.size()>104) {
             round.deck.clear();
@@ -687,7 +704,34 @@ public class CardTableBlockEntity extends BlockEntity {
         if (round==null || owners[i]==null) return;
         ServerPlayerEntity player=online(i);
         if (player==null) return;
-        int[] data=CardSnapshot.encode(round.view(i));
+        sendPacket(player,CardSnapshot.encode(round.recipient(i)));
+    }
+
+    private void updateWatchers(boolean force) {
+        if ((round==null || !rules.spectators()) && watchers.isEmpty()) return;
+        java.util.Set<ServerPlayerEntity> nearby=new java.util.HashSet<>();
+        int[] data=null;
+        if (round!=null && rules.spectators()) {
+            ServerWorld level=(ServerWorld)world;
+            for (ServerPlayerEntity player:level.getChunkManager().chunkLoadingManager
+                    .getPlayersWatchingChunk(new net.minecraft.util.math.ChunkPos(pos))) {
+                // A disconnected or temporarily dismounted participant still owns the seat.
+                if (seat(player.getUuid())>=0 || player.squaredDistanceTo(Vec3d.ofCenter(pos))>24*24) continue;
+                nearby.add(player);
+                if (force || !watchers.contains(player)) {
+                    if (data==null) data=CardSnapshot.encode(round.recipient(-1));
+                    sendPacket(player,data);
+                }
+            }
+        }
+        for (ServerPlayerEntity player:watchers)
+            if (!nearby.contains(player) && player.getWorld()==world && !player.isDisconnected())
+                sendPacket(player,new int[0]);
+        watchers.clear();
+        watchers.addAll(nearby);
+    }
+
+    private void sendPacket(ServerPlayerEntity player,int[] data) {
         BallSportsServices.PLATFORM.sendToPlayer(player,VIEW,buf -> {
             buf.writeBlockPos(pos);
             buf.writeInt(revision);
@@ -759,6 +803,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if ((table.firstTick || world.getTime()%10==0) && table.refreshSeats()) table.sync();
         if (table.firstTick) CardTableBlock.placeParts(world,pos);
         table.firstTick=false;
+        if (world.getTime()%10==0) table.updateWatchers(false);
         for (int i=0;i<table.rules.seats();i++) if (!table.standby && table.maidSeat(i) && world.getTime()%5==0 && table.progress(0)>=1) {
             Entity maid=((ServerWorld)world).getEntity(table.maids[i]);
             if (maid!=null && maid.isAlive() && !maid.hasVehicle() && (maid.squaredDistanceTo(table.chair(i,.94))<.36 || maid.squaredDistanceTo(table.chair(i,0))<.16))
@@ -824,6 +869,7 @@ public class CardTableBlockEntity extends BlockEntity {
         locked = vault.locked() || ready!=0;
         playing = vault.playing();
         publicView=round==null?null:round.view(-1);
+        updateWatchers(true);
         for (int i=0;i<rules.seats();i++) sendView(i);
         markDirty();
         world.updateListeners(pos, getCachedState(), getCachedState(), 3);
@@ -853,6 +899,7 @@ public class CardTableBlockEntity extends BlockEntity {
 
     @Override public NbtCompound toInitialChunkDataNbt(RegistryWrapper.WrapperLookup lookup) {
         NbtCompound tag = view(lookup);
+        tag.putInt("cardRound",roundId);
         CardSnapshot.publish(tag,round);
         tag.putInt("ready",ready);
         tag.putLong("deadline",deadline);
@@ -899,6 +946,7 @@ public class CardTableBlockEntity extends BlockEntity {
         int[] items=tag.getIntArray("itemNet");
         if (items.length==8) System.arraycopy(items,0,itemNet,0,8);
         revision = tag.getInt("revision");
+        snapshots.update(revision,tag.getInt("cardRound"),publicView);
         locked = tag.getBoolean("locked");
         playing = tag.getBoolean("playing");
         for (int i = 0; i < owners.length; i++) owners[i] = tag.containsUuid("seat"+i) ? tag.getUuid("seat"+i) : null;
@@ -906,6 +954,10 @@ public class CardTableBlockEntity extends BlockEntity {
             maids[i] = tag.containsUuid("maid"+i) ? tag.getUuid("maid"+i) : null;
             tiers[i]=tag.getInt("tier"+i);
             names[i]=tag.getString("maidName"+i);
+        }
+        if (viewer!=null) {
+            spectatorView(viewer);
+            snapshots.result(revision,seat(viewer),publicView);
         }
         stake = ItemStack.fromNbtOrEmpty(lookup, tag.getCompound("stake"));
         if (stake.isEmpty()) stake = new ItemStack(Items.EMERALD);

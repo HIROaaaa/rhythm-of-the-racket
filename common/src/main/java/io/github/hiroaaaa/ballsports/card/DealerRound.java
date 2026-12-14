@@ -57,15 +57,30 @@ final class DealerRound extends CardRound {
     }
     @Override List<Integer> visible(int seat,boolean self) {
         List<Integer> h=hands.get(seat);
-        if (blackjack && seat==0 && !exposed[0] && h.size()==2) return Arrays.asList(h.get(0),BACK);
+        if (blackjack && seat==0 && !exposed[0] && !h.isEmpty()) {
+            List<Integer> up=new ArrayList<>(Collections.nCopies(h.size(),BACK));
+            up.set(0,h.get(0));
+            return up;
+        }
+        List<Integer> result=fullHand(seat);
+        if (!self && !exposed[seat] && !result.isEmpty()) {
+            if (seat!=0) return Collections.nCopies(result.size(),BACK);
+            result.set(0,BACK);
+        }
+        return result;
+    }
+    @Override List<Integer> fullHand(int seat) {
         List<Integer> result=new ArrayList<>(first.get(seat));
-        result.addAll(h);
-        if (!blackjack && !self && !exposed[seat] && !on(OPEN) && !result.isEmpty()) result.set(0,BACK);
+        result.addAll(hands.get(seat));
         return result;
     }
     @Override int min() { return blackjack?2:1; }
     @Override int max() { return 8; }
-    @Override void publicContext(View v,int viewer) { if (viewer>=0 && viewer<n) v.splitOffset=first.get(viewer).size(); }
+    @Override void publicContext(View v,int viewer) {
+        if (viewer>=0 && viewer<n) v.splitOffset=first.get(viewer).size();
+        for (int i=1;i<n;i++) if (phase==Phase.BANK || done() || phase==Phase.PLAYER && i<turn)
+            v.flags[i]|=score(hands.get(i),flags[i]!=0)<0?BUST:STOOD;
+    }
     @Override void options(int s,Set<Action> m) {
         if (s!=turn) return;
         if (phase==Phase.WAGER) { m.add(BET); return; }

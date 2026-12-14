@@ -157,6 +157,9 @@ final class CardAi {
     }
 
     private Move eleven() {
+        // A closed bank cannot assume each opponent has just one unknown card.
+        if (s==0)
+            return choose(v.points<2*rules.value(THRESHOLD)?HIT:STAND);
         if (tier>=3) return choose(new ElevenStrategy(rules,v).best());
         int score=v.points;
         if (v.allows(DOUBLE_DOWN) && score>=8 && score<=10+tier && rng.nextInt(5)<tier) return choose(DOUBLE_DOWN);

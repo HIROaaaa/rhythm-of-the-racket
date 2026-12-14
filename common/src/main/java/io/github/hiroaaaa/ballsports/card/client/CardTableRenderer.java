@@ -68,6 +68,8 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                 m.box(.52+side*.13,.961+.17*shoe,-.22,.026,.02*shoe,.36,WALNUT);
         }
         CardRound.View view=table.display();
+        net.minecraft.client.MinecraftClient mc=net.minecraft.client.MinecraftClient.getInstance();
+        CardRound.View watch=mc.player==null?null:table.spectatorView(mc.player.getUuid());
         CardRules.Game game=table.rules.game();
         boolean flyingBoard=false;
         for (int i=0; i<Math.max(before,after); i++) {
@@ -103,11 +105,30 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                 for (int j=0;j<Math.min(14,chips);j++) {
                     m.chip(chipX(to,i),.966+j*.016,chipZ(to,i,radius),j%3==2?BRASS:i%2==0?0xb73b40:0x4f9ac9);
                 }
-                int[] hand=view.hands[i];
-                if (to==DEALER) for (int j=0;j<hand.length;j++)
-                    m.card(game,hand[j],dealerX(i,j,hand.length),.975+j*.003,dealerZ(i));
-                boolean local=net.minecraft.client.MinecraftClient.getInstance().options.getPerspective().isFirstPerson()
-                        && net.minecraft.client.MinecraftClient.getInstance().player.getUuid().equals(table.occupant(i));
+                int[] hand=watch==null?view.hands[i]:watch.hands[i];
+                if (watch!=null && to!=DEALER && hand.length>0) {
+                    int rows=Math.min(2,(hand.length+15)/16);
+                    int cols=(hand.length+rows-1)/rows;
+                    for (int j=0;j<hand.length;j++) {
+                        int row=j/cols,n=Math.min(cols,hand.length-row*cols);
+                        double step=Math.min(.156,(row==0?.63:.39)/Math.max(1,n-1));
+                        matrices.push();
+                        matrices.translate(((n-1)*.5-j%cols)*step,.983+(j%cols)*.002,-radius+.145+.225*row);
+                        matrices.multiply(RotationAxis.POSITIVE_Y.rotation(SEAT_YAW));
+                        matrices.scale(.64f,1,.64f);
+                        m.card(game,hand[j],0,0,0);
+                        matrices.pop();
+                    }
+                }
+                if (to==DEALER) for (int j=0;j<hand.length;j++) {
+                    matrices.push();
+                    matrices.translate(dealerX(i,hand.length-1-j,hand.length),.975+j*.003,dealerZ(i));
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation(SEAT_YAW));
+                    m.card(game,hand[j],0,0,0);
+                    matrices.pop();
+                }
+                boolean owner=mc.player!=null && mc.player.getUuid().equals(table.occupant(i));
+                boolean local=owner && mc.options.getPerspective().isFirstPerson();
                 if (!local && table.occupant(i)!=null) {
                     int count=Math.min(20,hand.length);
                     double swing=table.gesture(i,delta,false)*.028;
@@ -117,10 +138,15 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                         matrices.translate(.21+f*.32,(table.maidSeat(i)?1.14:1.29)-f*f*.11
                                 +.008*Math.sin((table.getWorld().getTime()+delta)*.11)+swing+lift(table.thinking(i,delta),j,count),
                                 -radius-.105+j*.002);
-                        matrices.multiply(RotationAxis.POSITIVE_Z.rotation((float)(-f*.65)));
-                        matrices.multiply(RotationAxis.POSITIVE_X.rotation(1.39f));
-                        m.texture(CardFaces.path(game,hand[j]));
-                        m.top(0,0,0,.145,.2175,0xffffff);
+                        matrices.multiply(RotationAxis.POSITIVE_X.rotation(FAN_PITCH));
+                        matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)(-f*.65)));
+                        int own=owner && !table.waitingForHand() && table.hand().hands[i].length==hand.length
+                                ?table.hand().hands[i][j]:CardRound.BACK;
+                        m.texture(CardFaces.path(game,fanSide(hand[j],own,true)));
+                        m.top(0,.0004,0,.145,.2175,0xffffff);
+                        matrices.multiply(RotationAxis.POSITIVE_Z.rotation((float)Math.PI));
+                        m.texture(CardFaces.path(game,fanSide(hand[j],own,false)));
+                        m.top(0,.0004,0,.145,.2175,0xffffff);
                         matrices.pop();
                     }
                 }
@@ -136,7 +162,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                                 .975+j*.003+.16*flight+.24*Math.sin(Math.PI*flight),
                                 mix(-end*Math.sin(angle),-radius-.105,flight));
                         matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)mix(angle,0,flight)));
-                        matrices.multiply(RotationAxis.POSITIVE_X.rotation((float)(flight*1.39)));
+                        matrices.multiply(RotationAxis.POSITIVE_X.rotation((float)(flight*FAN_PITCH)));
                         matrices.scale((float)mix(1,.65,flight),1,(float)mix(1,.65,flight));
                         m.card(game,played?view.board[j]:-1,0,0,0);
                         matrices.pop();
@@ -205,7 +231,9 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         void texture(String path) {
             if (path.equals(current)) return;
             current=path;
-            out=buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(BallSportsMod.id("textures/card/"+path+".png")));
+            net.minecraft.util.Identifier id=BallSportsMod.id("textures/card/"+path+".png");
+            out=buffers.getBuffer(path.startsWith("poker/") || path.startsWith("uno/")
+                    ?RenderLayer.getEntityCutout(id):RenderLayer.getEntityCutoutNoCull(id));
         }
 
         void point(double x,double y,double z,int c,float u,float v,float nx,float ny,float nz) {
