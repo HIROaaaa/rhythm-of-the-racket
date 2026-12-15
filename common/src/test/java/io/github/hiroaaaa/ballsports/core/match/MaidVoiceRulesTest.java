@@ -140,4 +140,46 @@ class MaidVoiceRulesTest {
 		assertTrue(MaidVoiceRules.missChance(true, false, true) > MaidVoiceRules.missChance(true, false, false));
 		assertTrue(MaidVoiceRules.missChance(false, true, false) > MaidVoiceRules.missChance(false, false, false));
 	}
+
+	@Test
+	void ineligibleProfileBlocksSpeechWithoutBreakingTierLookup() throws java.io.IOException {
+		MaidSpeech.MaidVoiceProfile eligible = new MaidSpeech.MaidVoiceProfile(true, 4);
+		assertTrue(eligible.eligible);
+		MaidSpeech.MaidVoiceProfile ineligible = new MaidSpeech.MaidVoiceProfile(false, 3, false);
+		assertFalse(ineligible.eligible);
+		assertEquals(3, ineligible.tier);
+
+		try {
+			MaidSpeech.register(e -> ineligible, (e, s) -> p -> {
+				throw new AssertionError("prepare must not be called for ineligible profile");
+			});
+			assertEquals(1, MaidSpeech.difficulty(null));
+			assertDoesNotThrow(() -> MaidSpeech.say(null, null, Game.PINGPONG, null, Line.HAPPY, true));
+			assertDoesNotThrow(() -> MaidSpeech.result(null, null, Game.PINGPONG,
+					java.util.Collections.emptyList(), java.util.Collections.emptyList(), true));
+			assertDoesNotThrow(() -> MaidSpeech.returnedSmash(null, null, Game.PINGPONG, null, null));
+			assertDoesNotThrow(() -> MaidSpeech.tick(null));
+		} finally {
+			MaidSpeech.register(e -> null, (e, l) -> null);
+		}
+
+		// Verify static guards exist in source for non-task maid isolation and non-recursive sound playback
+		java.nio.file.Path root = java.nio.file.Paths.get("").toAbsolutePath();
+		while (root != null && !java.nio.file.Files.exists(root.resolve("compat-maid"))) {
+			root = root.getParent();
+		}
+		assertNotNull(root);
+		String compatSrc = new String(java.nio.file.Files.readAllBytes(
+				root.resolve("compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/MaidPingPongCompat.java")),
+				java.nio.charset.StandardCharsets.UTF_8);
+		assertTrue(compatSrc.contains("isMaidEligibleForModVoice"));
+		String mixinSrc = new String(java.nio.file.Files.readAllBytes(
+				root.resolve("compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/mixin/MaidVoiceMixin.java")),
+				java.nio.charset.StandardCharsets.UTF_8);
+		assertTrue(mixinSrc.contains("isMaidEligibleForModVoice"));
+		String boardSrc = new String(java.nio.file.Files.readAllBytes(
+				root.resolve("common/src/main/java/io/github/hiroaaaa/ballsports/core/match/ScoreboardBlockEntity.java")),
+				java.nio.charset.StandardCharsets.UTF_8);
+		assertTrue(boardSrc.contains("Float.isFinite(volume) && Float.isFinite(pitch)"));
+	}
 }

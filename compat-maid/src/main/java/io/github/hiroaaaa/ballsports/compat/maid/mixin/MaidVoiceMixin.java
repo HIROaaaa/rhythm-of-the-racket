@@ -22,19 +22,22 @@ public abstract class MaidVoiceMixin {
 		if (!(maid.getWorld() instanceof ServerWorld)) {
 			return;
 		}
+		if (!MaidPingPongCompat.isMaidEligibleForModVoice(maid)) {
+			return;
+		}
 		if (MaidPingPongCompat.isMaidInActiveCardRound(maid)) {
-			if (sound == null || !CardVoice.isWhitelistedSound(sound.getId())) {
+			if (sound == null || sound.getId() == null || !CardVoice.isWhitelistedSound(sound.getId())) {
 				ci.cancel();
 			}
 			return;
 		}
 		if (MaidPingPongCompat.isMaidInActiveXiangqiRound(maid)) {
-			if (sound == null || !XiangqiVoice.isWhitelistedSound(sound.getId())) {
+			if (sound == null || sound.getId() == null || !XiangqiVoice.isWhitelistedSound(sound.getId())) {
 				ci.cancel();
 			}
 			return;
 		}
-		if (sound != null && sound.getId().getPath().startsWith("maid")) {
+		if (sound != null && sound.getId() != null && sound.getId().getPath().startsWith("maid")) {
 			if (!MaidSpeech.allowNative((ServerWorld) maid.getWorld(), maid.getUuid())) {
 				ci.cancel();
 			}

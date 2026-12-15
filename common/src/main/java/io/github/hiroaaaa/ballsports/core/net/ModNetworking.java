@@ -619,7 +619,7 @@ public final class ModNetworking {
 		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
 				BallSportsServices.PLATFORM.trackingPlayers(ball));
 		UUID owner = ball.getOwnerUuid();
-		if (owner != null) {
+		if (owner != null && serverWorld.getServer() != null) {
 			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
 			if (ownerPlayer != null) {
 				receivers.add(ownerPlayer);

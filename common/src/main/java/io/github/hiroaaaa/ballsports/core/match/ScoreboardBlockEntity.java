@@ -235,23 +235,23 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.participantA != null) {
 			nbt.putUuid("ParticipantA", this.participantA);
 		}
-		nbt.putString("NameA", this.nameA);
+		nbt.putString("NameA", safeStr(this.nameA));
 		nbt.putBoolean("AIsMaid", this.aIsMaid);
 		if (this.participantA2 != null) {
 			nbt.putUuid("ParticipantA2", this.participantA2);
 		}
-		nbt.putString("NameA2", this.nameA2);
+		nbt.putString("NameA2", safeStr(this.nameA2));
 		nbt.putBoolean("A2IsMaid", this.a2IsMaid);
 		nbt.putBoolean("ReadyA", this.readyA);
 		if (this.participantB != null) {
 			nbt.putUuid("ParticipantB", this.participantB);
 		}
-		nbt.putString("NameB", this.nameB);
+		nbt.putString("NameB", safeStr(this.nameB));
 		nbt.putBoolean("BIsMaid", this.bIsMaid);
 		if (this.participantB2 != null) {
 			nbt.putUuid("ParticipantB2", this.participantB2);
 		}
-		nbt.putString("NameB2", this.nameB2);
+		nbt.putString("NameB2", safeStr(this.nameB2));
 		nbt.putBoolean("B2IsMaid", this.b2IsMaid);
 		nbt.putBoolean("ReadyB", this.readyB);
 		nbt.putBoolean("DoublesMode", this.matchMode == MODE_DOUBLES);
@@ -305,8 +305,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.winnerUuid != null) {
 			nbt.putUuid("WinnerUuid", this.winnerUuid);
 		}
-		nbt.putString("WinnerName", this.winnerName);
-		nbt.putString("StatusNotice", this.statusNotice);
+		nbt.putString("WinnerName", safeStr(this.winnerName));
+		nbt.putString("StatusNotice", safeStr(this.statusNotice));
 		nbt.putInt("RallyHits", this.rallyHits);
 		nbt.putInt("MaxRallyHits", this.maxRallyHits);
 		nbt.putFloat("LastShotSpd", this.lastShotSpeedBps);
@@ -316,7 +316,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.matchSession != null) {
 			nbt.putUuid("MatchSession", this.matchSession);
 		}
-		nbt.putString("LastJudge", this.lastJudgeText);
+		nbt.putString("LastJudge", safeStr(this.lastJudgeText));
 
 		int countA = this.world != null && this.world.isClient ? this.noRulesCountA : this.noRulesTeamA.size();
 		int countB = this.world != null && this.world.isClient ? this.noRulesCountB : this.noRulesTeamB.size();
@@ -920,17 +920,19 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				return "";
 			}
 			if (count == 1 && !this.noRulesPreviewA.isEmpty()) {
-				return this.noRulesPreviewA.get(0);
+				return safeStr(this.noRulesPreviewA.get(0));
 			}
 			return Text.translatable("gui.ballsports.scoreboard.team_a_count", count).getString();
 		}
+		String nA = safeStr(this.nameA);
+		String nA2 = safeStr(this.nameA2);
 		if (!this.isDoublesMode()) {
-			return this.nameA;
+			return nA;
 		}
-		if (this.nameA.isEmpty() && this.nameA2.isEmpty()) {
+		if (nA.isEmpty() && nA2.isEmpty()) {
 			return "";
 		}
-		return (this.nameA.isEmpty() ? "?" : this.nameA) + " & " + (this.nameA2.isEmpty() ? "?" : this.nameA2);
+		return (nA.isEmpty() ? "?" : nA) + " & " + (nA2.isEmpty() ? "?" : nA2);
 	}
 
 	public String getTeamLabelB() {
@@ -940,17 +942,19 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				return "";
 			}
 			if (count == 1 && !this.noRulesPreviewB.isEmpty()) {
-				return this.noRulesPreviewB.get(0);
+				return safeStr(this.noRulesPreviewB.get(0));
 			}
 			return Text.translatable("gui.ballsports.scoreboard.team_b_count", count).getString();
 		}
+		String nB = safeStr(this.nameB);
+		String nB2 = safeStr(this.nameB2);
 		if (!this.isDoublesMode()) {
-			return this.nameB;
+			return nB;
 		}
-		if (this.nameB.isEmpty() && this.nameB2.isEmpty()) {
+		if (nB.isEmpty() && nB2.isEmpty()) {
 			return "";
 		}
-		return (this.nameB.isEmpty() ? "?" : this.nameB) + " & " + (this.nameB2.isEmpty() ? "?" : this.nameB2);
+		return (nB.isEmpty() ? "?" : nB) + " & " + (nB2.isEmpty() ? "?" : nB2);
 	}
 
 	public UUID getPartnerUuid(UUID uuid) {
@@ -981,16 +985,16 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return "";
 		}
 		if (uuid.equals(this.participantA)) {
-			return this.nameA;
+			return safeStr(this.nameA);
 		}
 		if (uuid.equals(this.participantA2)) {
-			return this.nameA2;
+			return safeStr(this.nameA2);
 		}
 		if (uuid.equals(this.participantB)) {
-			return this.nameB;
+			return safeStr(this.nameB);
 		}
 		if (uuid.equals(this.participantB2)) {
-			return this.nameB2;
+			return safeStr(this.nameB2);
 		}
 		return "";
 	}
@@ -1223,7 +1227,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.isDoublesMode() && this.doublesServerUuid != null) {
 			return nameOf(this.doublesServerUuid);
 		}
-		return getCurrentServerIndex() == 0 ? this.nameA : this.nameB;
+		return safeStr(getCurrentServerIndex() == 0 ? this.nameA : this.nameB);
 	}
 
 	public boolean isParticipant(UUID uuid) {
@@ -2444,8 +2448,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		boolean finalPoint = (wonByLead || wonByBadmintonCap) && (pointToA ? gamesA : gamesB) + 1 >= targetGames;
 		List<UUID> sideA = isNoRulesMode() ? noRulesTeamA : java.util.Arrays.asList(participantA, doublesMode ? participantA2 : null);
 		List<UUID> sideB = isNoRulesMode() ? noRulesTeamB : java.util.Arrays.asList(participantB, doublesMode ? participantB2 : null);
-		MaidSpeech.result(serverWorld, this.pos, isBadmintonMode() ? MaidVoiceRules.Game.BADMINTON : MaidVoiceRules.Game.PINGPONG,
-				pointToA ? sideA : sideB, pointToA ? sideB : sideA, finalPoint);
+		try {
+			MaidSpeech.result(serverWorld, this.pos, isBadmintonMode() ? MaidVoiceRules.Game.BADMINTON : MaidVoiceRules.Game.PINGPONG,
+					pointToA ? sideA : sideB, pointToA ? sideB : sideA, finalPoint);
+		} catch (Throwable err) {
+			io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("[judge] 忽略女仆语音回调异常: {}", err.toString());
+		}
 		if (wonByLead || wonByBadmintonCap) {
 			boolean aWonGame = this.scoreA > this.scoreB;
 			if (aWonGame) {
@@ -2731,9 +2739,15 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void playTableSound(net.minecraft.sound.SoundEvent sound, float volume, float pitch) {
-		if (this.world != null) {
-			this.world.playSound(null, this.pos, sound, SoundCategory.BLOCKS, volume, pitch);
+		if (this.world != null && sound != null && Float.isFinite(volume) && Float.isFinite(pitch)) {
+			float safeVol = Math.max(0.0F, Math.min(2.0F, volume));
+			float safePitch = Math.max(0.5F, Math.min(2.0F, pitch));
+			this.world.playSound(null, this.pos, sound, SoundCategory.BLOCKS, safeVol, safePitch);
 		}
+	}
+
+	private static String safeStr(String s) {
+		return s == null ? "" : s;
 	}
 
 	public void tickMatchBallOwnership(ServerWorld serverWorld) {
@@ -2779,8 +2793,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			Entity ent = resolveLoadedParticipantEntity(serverWorld, uid);
 			if (ent instanceof LivingEntity) {
 				int maxKeep = (serverUuid != null && serverUuid.equals(uid)) ? serverKeepCap : 0;
-				ScoreboardMatchRegistry.reclaimEntityMatchBalls(
-						(LivingEntity) ent, this.pos, this.matchSession, false, maxKeep);
+				try {
+					ScoreboardMatchRegistry.reclaimEntityMatchBalls(
+							(LivingEntity) ent, this.pos, this.matchSession, false, maxKeep);
+				} catch (Throwable err) {
+					io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("[judge] 忽略参赛者回收异常: {}", err.toString());
+				}
 			}
 		}
 		if (serverWorld.getServer() != null) {
@@ -2789,17 +2807,25 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				MatchBallHelper.reclaimPlayerMatchBalls(p, this.pos, this.matchSession, false, maxKeep);
 			}
 		}
-		ScoreboardMatchRegistry.reclaimNearbyMaidsInBox(
-				serverWorld, venueBox, this.pos, this.matchSession, false,
-				liveMatchBallInVenue ? null : serverUuid);
+		try {
+			ScoreboardMatchRegistry.reclaimNearbyMaidsInBox(
+					serverWorld, venueBox, this.pos, this.matchSession, false,
+					liveMatchBallInVenue ? null : serverUuid);
+		} catch (Throwable err) {
+			io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("[judge] 忽略场地女仆清理异常: {}", err.toString());
+		}
 
 		boolean shouldSupply = (this.phase == PHASE_PLAYING)
 				|| (this.phase == PHASE_INTERMISSION && this.intermissionReason == MatchIntermissionReason.MATCH_START_PREP);
 		if (shouldSupply && !liveMatchBallInVenue && currentServer != null && currentServer.isAlive()) {
-			int curCount = ScoreboardMatchRegistry.countMatchBallsForSession(currentServer, this.pos, this.matchSession);
-			if (curCount == 0 && !ScoreboardMatchRegistry.hasAnyNormalBallInHandsOrMaid(currentServer, expectedItem)) {
-				ItemStack matchBall = MatchBallHelper.createMatchBall(expectedItem, 1, this.pos, this.matchSession);
-				ScoreboardMatchRegistry.giveMatchBallToParticipant(currentServer, matchBall);
+			try {
+				int curCount = ScoreboardMatchRegistry.countMatchBallsForSession(currentServer, this.pos, this.matchSession);
+				if (curCount == 0 && !ScoreboardMatchRegistry.hasAnyNormalBallInHandsOrMaid(currentServer, expectedItem)) {
+					ItemStack matchBall = MatchBallHelper.createMatchBall(expectedItem, 1, this.pos, this.matchSession);
+					ScoreboardMatchRegistry.giveMatchBallToParticipant(currentServer, matchBall);
+				}
+			} catch (Throwable err) {
+				io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("[judge] 忽略配球异常: {}", err.toString());
 			}
 		}
 	}
@@ -2933,7 +2959,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	private void sync() {
 		this.markDirty();
-		if (this.world != null && !this.world.isClient) {
+		if (this.world != null && !this.world.isClient && this.world.isChunkLoaded(this.pos)) {
 			BlockState state = this.getCachedState();
 			this.world.updateListeners(this.pos, state, state, Block.NOTIFY_ALL);
 		}

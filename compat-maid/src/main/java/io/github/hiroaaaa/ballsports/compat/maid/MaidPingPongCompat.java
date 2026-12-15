@@ -12,6 +12,7 @@ import io.github.hiroaaaa.ballsports.card.CardBindings;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.CardVoice;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiBindings;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
@@ -165,6 +166,33 @@ public final class MaidPingPongCompat {
 		bridge = loaderBridge;
 	}
 
+	private static MaidPingPongData safePingPongData(EntityMaid maid) {
+		if (maid == null || MaidPingPongExtension.PINGPONG_DATA == null) {
+			return MaidPingPongData.DEFAULT;
+		}
+		MaidPingPongData data = maid.getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
+		return data != null ? data : MaidPingPongData.DEFAULT;
+	}
+
+	public static boolean isMaidAtTabletop(Entity entity) {
+		if (!(entity instanceof EntityMaid)) return false;
+		Entity vehicle = entity.getVehicle();
+		if (vehicle instanceof CardSeatEntity || vehicle instanceof MahjongSeatEntity || vehicle instanceof XiangqiSeatEntity) {
+			return true;
+		}
+		if (entity.getWorld() instanceof ServerWorld) {
+			ServerWorld sw = (ServerWorld) entity.getWorld();
+			return CardBindings.find(sw, entity.getUuid()) != null
+					|| XiangqiBindings.find(sw, entity.getUuid()) != null;
+		}
+		return false;
+	}
+
+	public static boolean isMaidEligibleForModVoice(Entity entity) {
+		if (!(entity instanceof EntityMaid)) return false;
+		return MaidSportsMovement.hasSportsTask((EntityMaid) entity) || isMaidAtTabletop(entity);
+	}
+
 	public static boolean isMaidInActiveCardRound(Entity entity) {
 		if (!(entity instanceof EntityMaid)) return false;
 		if (entity.getVehicle() instanceof CardSeatEntity) {
@@ -207,18 +235,26 @@ public final class MaidPingPongCompat {
 	}
 
 	private static Consumer<ServerPlayerEntity> prepareVoice(Entity entity, SoundEvent line) {
-		if (!(entity instanceof EntityMaid)) return null;
+		if (!(entity instanceof EntityMaid) || line == null || line.getId() == null || !entity.isAlive()) return null;
+		if (!isMaidEligibleForModVoice(entity)) return null;
 		if (isMaidInActiveCardRound(entity) || isMaidInActiveXiangqiRound(entity)) return null;
 		EntityMaid maid = (EntityMaid) entity;
 		MaidPlaySoundEvent event = NeoForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
-		if (!MaidVoiceRules.canSpeak(entity.isSilent(), maid.getConfigManager().getSoundFreq(), event.isCanceled())) {
+		float soundFreq = maid.getConfigManager() != null ? maid.getConfigManager().getSoundFreq() : 0.0F;
+		if (!MaidVoiceRules.canSpeak(entity.isSilent(), soundFreq, event.isCanceled())) {
 			return null;
 		}
+		String packId = maid.getSoundPackId();
+		if (packId == null) packId = "";
 		// EntityMaid.playSound broadcasts within 16 blocks. Use its native payload for each eligible listener.
-		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(line.getId(), maid.getSoundPackId(), entity.getId());
+		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(line.getId(), packId, entity.getId());
 		net.minecraft.entity.mob.MobEntity mob = maid;
 		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
-		return player -> NetworkHandler.sendToClientPlayer(packet, player);
+		return player -> {
+			if (player != null && !player.isDisconnected()) {
+				NetworkHandler.sendToClientPlayer(packet, player);
+			}
+		};
 	}
 
 	public static void registerCommon(MaidLoaderBridge loaderBridge) {
@@ -235,8 +271,8 @@ public final class MaidPingPongCompat {
 		});
 		MaidSpeech.register(entity -> {
 			if (!(entity instanceof EntityMaid)) return null;
-			MaidPingPongData data = ((EntityMaid) entity).getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
-			return new MaidSpeech.MaidVoiceProfile(data.business(), data.difficulty().id);
+			MaidPingPongData data = safePingPongData((EntityMaid) entity);
+			return new MaidSpeech.MaidVoiceProfile(data.business(), data.difficulty().id, isMaidEligibleForModVoice(entity));
 		}, MaidPingPongCompat::prepareVoice);
 		BallSportsServices.PLATFORM.registerEndServerTick(MaidSpeech::tick);
 		BallSportsServices.PLATFORM.registerC2S(OPEN_SPORTS, (server, player, buf) -> {
@@ -261,22 +297,22 @@ public final class MaidPingPongCompat {
 		});
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.registerMaidHooks(
 				mob -> !(mob instanceof EntityMaid)
-						|| MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid()),
+						|| (((EntityMaid) mob).getTask() != null
+								&& MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid())),
 				mob -> {
 					if (!(mob instanceof EntityMaid)) {
 						return false;
 					}
-					MaidPingPongDifficulty d = ((EntityMaid) mob)
-							.getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT).difficulty();
+					MaidPingPongDifficulty d = safePingPongData((EntityMaid) mob).difficulty();
 					return d == MaidPingPongDifficulty.LUNATIC || d == MaidPingPongDifficulty.GODLIKE;
 				},
 				mob -> (mob instanceof EntityMaid)
-						&& ((EntityMaid) mob).getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT)
-								.difficulty() == MaidPingPongDifficulty.GODLIKE
+						&& safePingPongData((EntityMaid) mob).difficulty() == MaidPingPongDifficulty.GODLIKE
 		);
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.registerBadmintonMaidHook(
 				mob -> !(mob instanceof EntityMaid)
-						|| MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid())
+						|| (((EntityMaid) mob).getTask() != null
+								&& MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid()))
 		);
 		ScoreboardMatchRegistry.registerMaidMatchBallBridge(new ScoreboardMatchRegistry.MaidMatchBallBridge() {
 			@Override
@@ -331,7 +367,7 @@ public final class MaidPingPongCompat {
 				if (world == null || venueBox == null) {
 					return;
 				}
-				List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, venueBox, m -> m != null);
+				List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, venueBox, m -> m != null && m.isAlive());
 				for (int i = 0; i < maids.size(); i++) {
 					EntityMaid m = maids.get(i);
 					int keep = (exemptUuid != null && exemptUuid.equals(m.getUuid()) && !removeOnlyInvalid) ? 1 : 0;

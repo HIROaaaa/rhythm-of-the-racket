@@ -6,8 +6,10 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.CardVoice;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import io.github.hiroaaaa.ballsports.compat.maid.mixin.MaidVoiceEntityAccessor;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
@@ -48,6 +50,9 @@ final class MaidVoiceClient {
 			return;
 		}
 		Identifier id = sound.getId();
+		if (id == null) {
+			return;
+		}
 		boolean inCardRound = false;
 		if (maid.getVehicle() instanceof CardSeatEntity) {
 			CardTableBlockEntity table = ((CardSeatEntity) maid.getVehicle()).table();
@@ -73,6 +78,13 @@ final class MaidVoiceClient {
 		}
 		boolean sports = cardVoice || xiangqiVoice
 				|| ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
+		boolean inModActivity = inCardRound
+				|| inXiangqiRound
+				|| (maid.getVehicle() instanceof MahjongSeatEntity)
+				|| MaidSportsMovement.hasSportsTask((EntityMaid) maid);
+		if (!inModActivity && !sports) {
+			return;
+		}
 		SoundManager manager = MinecraftClient.getInstance().getSoundManager();
 		if (!VOICES.start(maid, sound, sports, manager::isPlaying, manager::stop)) {
 			event.setSound(null);
@@ -81,6 +93,8 @@ final class MaidVoiceClient {
 
 	// A superseded Ogg or TTS stream may finish decoding after SoundManager.stop.
 	private static void onSource(SoundEvent.SoundSourceEvent event) {
-		if (VOICES.retired(event.getSound())) event.getChannel().stop();
+		if (event.getSound() != null && event.getChannel() != null && VOICES.retired(event.getSound())) {
+			event.getChannel().stop();
+		}
 	}
 }

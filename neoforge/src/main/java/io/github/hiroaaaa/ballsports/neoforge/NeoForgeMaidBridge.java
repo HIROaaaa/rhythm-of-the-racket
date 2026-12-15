@@ -81,6 +81,9 @@ public final class NeoForgeMaidBridge implements MaidLoaderBridge {
 		ItemStack off = maid.getOffHandStack();
 		ItemStack main = maid.getMainHandStack();
 		CombinedInvWrapper inv = maid.getAvailableInv(false);
+		if (inv == null) {
+			return 0;
+		}
 		int total = 0;
 		for (int i = 0; i < inv.getSlots(); i++) {
 			ItemStack stack = inv.getStackInSlot(i);
@@ -100,6 +103,9 @@ public final class NeoForgeMaidBridge implements MaidLoaderBridge {
 			return 0;
 		}
 		CombinedInvWrapper inv = maid.getAvailableInv(false);
+		if (inv == null) {
+			return 0;
+		}
 		int removed = 0;
 		int keepLeft = Math.max(0, remainingKeepBudget);
 		for (int i = 0; i < inv.getSlots(); i++) {
@@ -113,12 +119,17 @@ public final class NeoForgeMaidBridge implements MaidLoaderBridge {
 				keepLeft -= allow;
 				int toExtract = count - allow;
 				if (toExtract > 0) {
-					inv.extractItem(i, toExtract, false);
-					removed += toExtract;
+					ItemStack extracted = inv.extractItem(i, toExtract, false);
+					removed += extracted.isEmpty() ? 0 : extracted.getCount();
 				}
 			} else {
-				inv.setStackInSlot(i, ItemStack.EMPTY);
-				removed += count;
+				ItemStack extracted = inv.extractItem(i, count, false);
+				if (extracted.isEmpty() && !inv.getStackInSlot(i).isEmpty()) {
+					inv.setStackInSlot(i, ItemStack.EMPTY);
+					removed += count;
+				} else {
+					removed += extracted.getCount();
+				}
 			}
 		}
 		return removed;
