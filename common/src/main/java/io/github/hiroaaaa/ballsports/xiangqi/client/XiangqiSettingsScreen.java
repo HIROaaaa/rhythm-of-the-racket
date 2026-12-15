@@ -203,8 +203,13 @@ public final class XiangqiSettingsScreen extends Screen {
         // Bottom-left action: Stop/Refund or Ready/Join
         UUID local = client != null && client.player != null ? client.player.getUuid() : null;
         int mySeat = local != null ? table.seatOf(local) : -1;
+        boolean spectatorMgr = table.canManageAsSpectator(local);
+        boolean isAdmin = client != null && client.player != null
+                && (client.player.isCreative() || client.player.hasPermissionLevel(2));
+        boolean hostNow = table.isHost(local);
+        boolean canStop = spectatorMgr || hostNow || (mySeat >= 0 && table.host() == null) || isAdmin;
         if (table.playing() || table.locked()) {
-            addBtn(8, 180, 150, txt(confirmStop ? "settings.confirm_stop" : "settings.stop"), true, () -> {
+            addBtn(8, 180, 150, txt(confirmStop ? "settings.confirm_stop" : "settings.stop"), canStop, () -> {
                 if (confirmStop) {
                     confirmStop = false;
                     sendAction(XiangqiTableBlockEntity.ACT_STOP, 0, 0);
@@ -216,23 +221,28 @@ public final class XiangqiSettingsScreen extends Screen {
         } else if (mySeat >= 0) {
             addBtn(8, 180, 150, txt(table.isReady(mySeat) ? "btn.unready" : "btn.ready"), true,
                     () -> sendAction(XiangqiTableBlockEntity.ACT_READY, 0, 0));
+        } else if (table.allMaids()) {
+            addBtn(8, 180, 150, txt("btn.start_all_maids"), true, () -> {
+                sendAction(XiangqiTableBlockEntity.ACT_START, 0, 0);
+                close();
+            });
         } else {
             addBtn(8, 180, 150, txt("btn.join"), table.occupant(0) == null || table.occupant(1) == null,
                     () -> sendAction(XiangqiTableBlockEntity.ACT_JOIN, 0, 0));
         }
 
         // Right column: Seat #0 Red / Seat #1 Black management + Maid Roster + Done
-        boolean host = table.isHost(local);
+        boolean host = hostNow || spectatorMgr;
         for (int s = 0; s < 2; s++) {
             final int seatIdx = s;
             int ry = 50 + s * 42;
             boolean canKick = !table.playing() && host && table.occupant(seatIdx) != null
-                    && !local.equals(table.owner(seatIdx));
+                    && (local == null || !local.equals(table.owner(seatIdx)));
             addBtn(266, ry + 16, 48, txt("btn.remove"), canKick,
                     () -> sendAction(XiangqiTableBlockEntity.ACT_REMOVE_SEAT, seatIdx, 0));
         }
 
-        boolean canSwapNow = !table.playing() && mySeat >= 0;
+        boolean canSwapNow = !table.playing() && (mySeat >= 0 || spectatorMgr);
         addBtn(166, 134, 73, txt("btn.swap_now"), canSwapNow,
                 () -> sendAction(XiangqiTableBlockEntity.ACT_SWAP_SEATS, 0, 1));
         addBtn(243, 134, 73, txt("settings.swap_start", txt(r.isSwapSides() ? "on" : "off")), edit,
@@ -246,7 +256,7 @@ public final class XiangqiSettingsScreen extends Screen {
         });
         addBtn(266, 180, 50, Text.translatable("gui.done"), true, this::close);
 
-        if (mySeat >= 0) {
+        if (mySeat >= 0 || table.allMaids()) {
             addBtn(8, 204, 150, txt("btn.open_round"), true, () -> client.setScreen(new XiangqiRoundScreen(table)));
         }
     }
@@ -303,7 +313,7 @@ public final class XiangqiSettingsScreen extends Screen {
         if (client == null || client.player == null) return;
         BlockPos p = table.getPos();
         if (table.isRemoved()
-                || client.player.squaredDistanceTo(p.getX() + 0.5D, p.getY() + 0.5D, p.getZ() + 0.5D) > 36.0D) {
+                || client.player.squaredDistanceTo(p.getX() + 0.5D, p.getY() + 0.5D, p.getZ() + 0.5D) > 64.0D) {
             close();
             return;
         }

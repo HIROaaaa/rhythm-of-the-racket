@@ -153,10 +153,14 @@ public final class RoundScreen extends Screen {
             return;
         }
         if (seat<0) {
+            java.util.UUID me=client.player.getUuid();
             if (!table.playing()) {
-                if (table.allMaids()) button(label("start"),()->send(31,0));
+                if (table.canStartAllMaids()) button(label("start_all_maids"),()->{send(31,0);close();});
                 else button(label("join"),()->send(23,0));
+            } else if (table.canManageAsSpectator(me)) {
+                button(label("stop"),()->{send(19,0);close();});
             }
+            button(label("settings"),()->client.setScreen(new CardScreen(table)));
             return;
         }
         if (!table.playing()) {
@@ -251,7 +255,7 @@ public final class RoundScreen extends Screen {
     }
     @Override public void tick() {
         BlockPos p=table.getPos();
-        if (table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>36) close();
+        if (table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) close();
         else if (seat>=0 && (table.seat(client.player.getUuid())<0
                 || captured && !(client.player.getVehicle() instanceof CardSeatEntity))) close();
         else if (version!=table.revision() || table.hand()!=v) clearAndInit();

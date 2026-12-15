@@ -150,8 +150,10 @@ public final class XiangqiRoundScreen extends Screen {
             XiangqiClientState.clearSelection();
         }
 
+        UUID localId = client != null && client.player != null ? client.player.getUuid() : null;
+        boolean spectatorMgr = table.canManageAsSpectator(localId);
         boolean[] occ = {table.occupant(0) != null, table.occupant(1) != null};
-        if (table.playing() || seat < 0) {
+        if (table.playing() || (seat < 0 && !spectatorMgr)) {
             seatMenu.close();
         } else {
             seatMenu.validateSelection(2, occ);
@@ -163,11 +165,25 @@ public final class XiangqiRoundScreen extends Screen {
         if (seat < 0) {
             if (!table.playing()) {
                 if (table.allMaids()) {
-                    addBarButton(txt("btn.start"), true, () -> sendAction(XiangqiTableBlockEntity.ACT_START));
+                    addBarButton(txt("btn.start_all_maids"), true, () -> {
+                        sendAction(XiangqiTableBlockEntity.ACT_START);
+                        close();
+                    });
+                    String swLbl = CardSettingsMenu.triggerLabel(txt("btn.switch_seat").getString(), seatMenu.isOpen());
+                    addBarButton(Text.literal(swLbl), true, () -> {
+                        seatMenu.toggle(true);
+                        clearAndInit();
+                    });
+                    switchButton = barButtons.get(barButtons.size() - 1);
                 } else {
                     addBarButton(txt("btn.join"), table.occupant(0) == null || table.occupant(1) == null,
                             () -> sendAction(XiangqiTableBlockEntity.ACT_JOIN));
                 }
+            } else if (spectatorMgr) {
+                addBarButton(txt("settings.stop"), true, () -> {
+                    sendAction(XiangqiTableBlockEntity.ACT_STOP);
+                    close();
+                });
             }
             addBarButton(txt("btn.settings"), true, () -> client.setScreen(new XiangqiSettingsScreen(table)));
         } else if (!table.playing()) {
@@ -233,7 +249,7 @@ public final class XiangqiRoundScreen extends Screen {
         }
         BlockPos p = table.getPos();
         if (table.isRemoved()
-                || client.player.squaredDistanceTo(p.getX() + 0.5D, p.getY() + 0.5D, p.getZ() + 0.5D) > 36.0D) {
+                || client.player.squaredDistanceTo(p.getX() + 0.5D, p.getY() + 0.5D, p.getZ() + 0.5D) > 64.0D) {
             close();
             return;
         }
@@ -293,9 +309,9 @@ public final class XiangqiRoundScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (seatMenu.isOpen() && seat >= 0 && !table.playing()) {
+        if (seatMenu.isOpen() && (seat >= 0 || table.canManageAsSpectator(client.player != null ? client.player.getUuid() : null)) && !table.playing()) {
             UUID local = client.player != null ? client.player.getUuid() : null;
-            boolean host = table.isHost(local);
+            boolean host = table.isHost(local) || table.canManageAsSpectator(local);
             CardSettingsMenu.Rect trig = switchTriggerRect();
             CardSettingsMenu.Rect panel = seatMenu.panelRect(trig.x, trig.y - 82, width, height, 2, host);
             boolean[] occ = {table.occupant(0) != null, table.occupant(1) != null};
@@ -421,11 +437,14 @@ public final class XiangqiRoundScreen extends Screen {
     }
 
     private void renderSwitchSeatDropdown(DrawContext context, int mouseX, int mouseY) {
-        if (!seatMenu.isOpen() || seat < 0 || table.playing()) {
+        if (!seatMenu.isOpen() || table.playing()) {
             return;
         }
         UUID local = client != null && client.player != null ? client.player.getUuid() : null;
-        boolean host = table.isHost(local);
+        if (seat < 0 && !table.canManageAsSpectator(local)) {
+            return;
+        }
+        boolean host = table.isHost(local) || table.canManageAsSpectator(local);
         CardSettingsMenu.Rect trig = switchTriggerRect();
         CardSettingsMenu.Rect panel = seatMenu.panelRect(trig.x, trig.y - 82, width, height, 2, host);
         context.fill(panel.x, panel.y, panel.x + panel.w, panel.y + panel.h, 0xEE18110E);

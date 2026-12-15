@@ -141,14 +141,24 @@ public class MahjongTableBlock extends BlockWithEntity {
             if (table.isWageringWindowActive() && existingSeat >= 0 && table.needsWagerConfirmation(existingSeat)) {
                 table.openWageringScreenForPlayer(serverPlayer);
             } else if (table.getGame().getPhase() == io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase.INIT) {
-                table.triggerDiceStart(existingSeat >= 0 ? existingSeat : 0);
-            } else if (table.getGame().isRoundOver()) {
-                if (table.getRuleSettings().isWageringEnabled() && !table.isWageringMatchActive()) {
+                if (table.guardStart(serverPlayer)) {
                     table.triggerDiceStart(existingSeat >= 0 ? existingSeat : 0);
-                } else {
-                    table.triggerNextRoundWithAnim(existingSeat >= 0 ? existingSeat : 0);
                 }
+            } else if (table.getGame().isRoundOver()) {
+                if (table.guardStart(serverPlayer)) {
+                    if (table.getRuleSettings().isWageringEnabled() && !table.isWageringMatchActive()) {
+                        table.triggerDiceStart(existingSeat >= 0 ? existingSeat : 0);
+                    } else {
+                        table.triggerNextRoundWithAnim(existingSeat >= 0 ? existingSeat : 0);
+                    }
+                }
+            } else if (existingSeat < 0 && table.isAllFourMaids()) {
+                table.openControlScreen(serverPlayer);
             }
+            return ActionResult.SUCCESS;
+        }
+        if (existingSeat < 0 && table.isAllFourMaids()) {
+            table.openControlScreen(serverPlayer);
             return ActionResult.SUCCESS;
         }
         if (clickedSeat >= 0 && clickedSeat < 4) {

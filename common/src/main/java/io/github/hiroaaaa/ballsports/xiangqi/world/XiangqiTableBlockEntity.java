@@ -226,7 +226,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             server.execute(() -> {
                 World w = player.getWorld();
                 if (!player.isAlive() || player.isSpectator() || !w.isChunkLoaded(pos)
-                        || player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > 36.0D) {
+                        || player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > 64.0D) {
                     return;
                 }
                 BlockEntity be = w.getBlockEntity(pos);
@@ -271,7 +271,19 @@ public class XiangqiTableBlockEntity extends BlockEntity {
     }
 
     public boolean allMaids() {
-        return maids[0] != null && maids[1] != null;
+        return canStartAllMaids();
+    }
+
+    public int seatedHumanCount() {
+        return XiangqiSeats.countSeatedHumans(owners);
+    }
+
+    public boolean canStartAllMaids() {
+        return XiangqiSeats.canStartAllMaids(owners, maids);
+    }
+
+    public boolean canManageAsSpectator(UUID id) {
+        return id != null && seatOf(id) < 0 && seatState.canSpectatorControl(id, -1, owners);
     }
 
     public boolean hasAnyMaid() {
@@ -707,8 +719,11 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             return;
         }
         if (action == ACT_STOP && (playing || vault.locked())) {
-            if (seat >= 0 || player.isCreative() || player.hasPermissionLevel(2)) {
+            if (seatState.canStop(player.getUuid(), seat, true, owners,
+                    player.isCreative() || player.hasPermissionLevel(2))) {
                 abortAndRefund();
+            } else {
+                player.sendMessage(Text.translatable("xiangqi.ballsports.host_only"), true);
             }
             return;
         }
@@ -726,7 +741,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
         if (action == ACT_UNBIND_MAID && !playing && !vault.locked()) {
             if (a >= 0 && a < 2 && maids[a] != null) {
-                if (player.isCreative() || isHost(player.getUuid())
+                if (player.isCreative() || isHost(player.getUuid()) || canManageAsSpectator(player.getUuid())
                         || bindings().mayRelease(maids[a], player.getUuid())
                         || (maidBridge != null && maidBridge.canBindMaid(sw, maids[a], player))) {
                     unbindMaid(a);
@@ -810,7 +825,17 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                 return;
             }
             if (action == ACT_START) {
-                tryStartMatch(player);
+                if (seatedHumanCount() == 0) {
+                    if (canStartAllMaids()) {
+                        tryStartMatch(player);
+                    } else {
+                        player.sendMessage(Text.translatable("xiangqi.ballsports.waiting"), true);
+                    }
+                } else if (seat >= 0 && (isHost(player.getUuid()) || host() == null)) {
+                    tryStartMatch(player);
+                } else {
+                    player.sendMessage(Text.translatable("xiangqi.ballsports.host_only"), true);
+                }
             }
             return;
         }
@@ -1013,7 +1038,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             if (occupant(1) != null) XiangqiSeatEntity.relocate(this, 1, sw.getEntity(occupant(1)));
             rules.setSwapSides(false);
         }
-        if (rules.isWagering() && !vault.start(humanCount)) {
+        if (rules.isWagering() && humanCount > 0 && !vault.start(humanCount)) {
             requester.sendMessage(Text.translatable("xiangqi.ballsports.deposit_failed"), true);
             return;
         }

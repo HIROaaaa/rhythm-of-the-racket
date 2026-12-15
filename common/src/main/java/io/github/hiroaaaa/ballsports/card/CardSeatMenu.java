@@ -180,7 +180,7 @@ public final class CardSeatMenu {
         if (!open) {
             return Action.passThrough();
         }
-        if (playing || actorSeat < 0 || actorSeat >= seatCount) {
+        if (playing || (!isHost && (actorSeat < 0 || actorSeat >= seatCount))) {
             close();
             return Action.consumedClose();
         }
@@ -208,7 +208,7 @@ public final class CardSeatMenu {
             }
             if (selectedSeat < 0) {
                 if (!targetOccupied) {
-                    return Action.moveOrSwap(actorSeat, row);
+                    return actorSeat >= 0 ? Action.moveOrSwap(actorSeat, row) : Action.consumedInside();
                 }
                 selectedSeat = row;
                 return Action.selectSource(row);

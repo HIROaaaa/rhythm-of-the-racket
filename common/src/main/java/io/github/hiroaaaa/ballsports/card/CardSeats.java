@@ -62,6 +62,64 @@ public final class CardSeats {
         return player != null && player.equals(host);
     }
 
+    public static int countSeatedHumans(UUID[] owners, int seatCount) {
+        int n = 0;
+        for (int i = 0; i < Math.min(seatCount, owners.length); i++) {
+            if (owners[i] != null) n++;
+        }
+        return n;
+    }
+
+    public static int countSeatedMaids(UUID[] owners, UUID[] maids, int seatCount) {
+        int n = 0;
+        for (int i = 0; i < Math.min(seatCount, Math.min(owners.length, maids.length)); i++) {
+            if (owners[i] == null && maids[i] != null) n++;
+        }
+        return n;
+    }
+
+    /** Zero humans seated and a legal number of maids for the selected game. */
+    public static boolean canStartAllMaids(CardRules rules, UUID[] owners, UUID[] maids) {
+        if (rules == null) return false;
+        int seats = rules.seats();
+        if (countSeatedHumans(owners, seats) != 0) return false;
+        int m = countSeatedMaids(owners, maids, seats);
+        return m >= rules.game().min && rules.game().accepts(m);
+    }
+
+    /** Unseated bystanders may manage the table only while no human sits and there is no host. */
+    public boolean canSpectatorControl(UUID actor, int actorSeat, UUID[] owners, int seatCount) {
+        return actor != null && actorSeat < 0 && host == null && countSeatedHumans(owners, seatCount) == 0;
+    }
+
+    public boolean canStart(UUID actor, int actorSeat, boolean playing, CardRules rules,
+                            UUID[] owners, UUID[] maids, int readyMask) {
+        if (playing || actor == null || rules == null) return false;
+        int seats = rules.seats();
+        int humans = countSeatedHumans(owners, seats);
+        if (humans == 0) return canStartAllMaids(rules, owners, maids);
+        if (actorSeat < 0 || actorSeat >= seats || !actor.equals(owners[actorSeat])) return false;
+        if (!isHost(actor) && host != null) return false;
+        int count = 0;
+        for (int i = 0; i < seats && i < owners.length && i < maids.length; i++) {
+            if (owners[i] != null) {
+                if ((readyMask & (1 << i)) == 0) return false;
+                count++;
+            } else if (maids[i] != null) {
+                count++;
+            }
+        }
+        boolean resize = count < seats && rules.game().min == 2 && rules.game().accepts(count);
+        return count == seats || resize || (count == 1 && !rules.wagering());
+    }
+
+    public boolean canStop(UUID actor, int actorSeat, boolean playingOrLocked, UUID[] owners,
+                           int seatCount, boolean isAdmin) {
+        if (!playingOrLocked || actor == null) return false;
+        if (countSeatedHumans(owners, seatCount) == 0) return true;
+        return (actorSeat >= 0 && (isHost(actor) || host == null)) || isAdmin;
+    }
+
     public void recordJoin(UUID player) {
         if (player != null && !joinOrder.contains(player)) {
             joinOrder.add(player);
@@ -96,8 +154,9 @@ public final class CardSeats {
         if (playing) {
             return OpResult.REJECT_PLAYING;
         }
-        if (actor == null || actorSeat < 0 || actorSeat >= seatCount || actorSeat >= owners.length
-                || !actor.equals(owners[actorSeat])) {
+        boolean spectator = canSpectatorControl(actor, actorSeat, owners, seatCount);
+        if (!spectator && (actor == null || actorSeat < 0 || actorSeat >= seatCount || actorSeat >= owners.length
+                || !actor.equals(owners[actorSeat]))) {
             return OpResult.REJECT_NOT_SEATED;
         }
         if (from < 0 || from >= seatCount || to < 0 || to >= seatCount || from == to) {
@@ -105,7 +164,7 @@ public final class CardSeats {
         }
         boolean fromOccupied = owners[from] != null || maids[from] != null;
         boolean toOccupied = owners[to] != null || maids[to] != null;
-        if (!isHost(actor)) {
+        if (!spectator && !isHost(actor)) {
             if (from != actorSeat) {
                 return OpResult.REJECT_NOT_HOST;
             }
@@ -125,11 +184,12 @@ public final class CardSeats {
         if (playing) {
             return RemoveResult.REJECT_PLAYING;
         }
-        if (actor == null || actorSeat < 0 || actorSeat >= seatCount || actorSeat >= owners.length
-                || !actor.equals(owners[actorSeat])) {
+        boolean spectator = canSpectatorControl(actor, actorSeat, owners, seatCount);
+        if (!spectator && (actor == null || actorSeat < 0 || actorSeat >= seatCount || actorSeat >= owners.length
+                || !actor.equals(owners[actorSeat]))) {
             return RemoveResult.REJECT_NOT_SEATED;
         }
-        if (!isHost(actor)) {
+        if (!spectator && !isHost(actor)) {
             return RemoveResult.REJECT_NOT_HOST;
         }
         if (target < 0 || target >= seatCount || target >= owners.length || target >= maids.length) {

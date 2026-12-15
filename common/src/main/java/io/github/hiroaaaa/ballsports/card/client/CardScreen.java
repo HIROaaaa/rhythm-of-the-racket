@@ -151,7 +151,20 @@ public final class CardScreen extends Screen {
     }
 
     private boolean canSwitchSeats() {
-        return !table.playing() && client.player != null && table.seat(client.player.getUuid()) >= 0;
+        return !table.playing() && client.player != null
+                && (table.seat(client.player.getUuid()) >= 0 || table.canManageAsSpectator(client.player.getUuid()));
+    }
+
+    private boolean effectiveHost(UUID id) {
+        return id != null && (table.isHost(id) || table.canManageAsSpectator(id));
+    }
+
+    private boolean canStopTable() {
+        if (client.player == null) return false;
+        UUID id = client.player.getUuid();
+        return table.canManageAsSpectator(id) || table.isHost(id)
+                || (table.seat(id) >= 0 && table.host() == null)
+                || client.player.isCreative() || client.player.hasPermissionLevel(2);
     }
 
     private boolean[] occupiedSeats(int count) {
@@ -285,11 +298,18 @@ public final class CardScreen extends Screen {
         for (i=0;i<9;i++) button(9+i*19,154,18,Text.empty(),10+i,edit && !client.player.getInventory().getStack(i).isEmpty());
         boolean mine=false;
         for (i=0;i<rules.seats();i++) mine |= table.ready(i) && client.player.getUuid().equals(table.occupant(i));
-        if (table.playing() || table.display()!=null || table.locked() && !mine) {
+        if (table.playing() || table.locked() && !mine) {
             control(9,180,170,label(confirm?"confirm_stop":"stop").getString(),()->{
                 if (confirm) { manage(19,0); confirm=false; }
                 else { confirm=true; clearAndInit(); }
-            },true);
+            },canStopTable());
+        } else if (table.canStartAllMaids()) {
+            control(9,180,170,"▶ "+label("start_all_maids").getString(),()->{ manage(31,0); close(); },!moving);
+        } else if (table.display()!=null) {
+            control(9,180,170,label(confirm?"confirm_stop":"stop").getString(),()->{
+                if (confirm) { manage(19,0); confirm=false; }
+                else { confirm=true; clearAndInit(); }
+            },canStopTable() || table.seat(client.player.getUuid())>=0);
         } else button(9,180,170,label(mine ? "cancel" : "deposit"),8,rules.wagering() && !moving);
         addDrawableChild(new net.minecraft.client.gui.widget.SliderWidget(x+9,y+202,170,17,
                 label("pointer",Math.round(sensitivity*100)),(sensitivity-.5)/1.5) {
@@ -308,7 +328,7 @@ public final class CardScreen extends Screen {
 
     @Override public void tick() {
         if (table.isRemoved() || client.player.squaredDistanceTo(table.getPos().getX()+.5,
-                table.getPos().getY()+.5,table.getPos().getZ()+.5)>36) close();
+                table.getPos().getY()+.5,table.getPos().getZ()+.5)>64) close();
         else {
             if (pendingTicks > 0 && --pendingTicks == 0) {
                 pendingGame = null;
@@ -336,11 +356,11 @@ public final class CardScreen extends Screen {
         if (!panel && seatMenu.isOpen()) {
             int activeSeats = displaySeats();
             UUID local = client.player.getUuid();
-            CardSettingsMenu.Rect seatPanel = seatMenu.panelRect(x + 135, y + 46, width, height, activeSeats, table.isHost(local));
+            CardSettingsMenu.Rect seatPanel = seatMenu.panelRect(x + 135, y + 46, width, height, activeSeats, effectiveHost(local));
             CardSettingsMenu.Rect trigger = CardSettingsMenu.switchSeatButtonRect(x, y);
             CardSeatMenu.Action sel = seatMenu.handleClick(
                     mx, my, button, seatPanel, trigger, activeSeats,
-                    table.seat(local), table.isHost(local), table.playing(), occupiedSeats(activeSeats));
+                    table.seat(local), effectiveHost(local), table.playing(), occupiedSeats(activeSeats));
             if (sel.outcome == CardSeatMenu.Outcome.MOVE_OR_SWAP) {
                 sendSeatOp(sel.fromSeat, sel.toSeat);
                 seatMenu.close();
@@ -495,7 +515,7 @@ public final class CardScreen extends Screen {
                                CardTableBlockEntity table, CardSeatMenu menu,
                                CardSettingsMenu.Rect panel, int seatCount, UUID localUuid,
                                int mx, int my, String notice, long noticeUntil) {
-        boolean isHost = localUuid != null && table.isHost(localUuid);
+        boolean isHost = localUuid != null && (table.isHost(localUuid) || table.canManageAsSpectator(localUuid));
         CardSettingsMenu.Rect closeBox = menu.closeButtonRect(panel);
         c.getMatrices().push();
         c.getMatrices().translate(0, 0, 300);
@@ -621,7 +641,7 @@ public final class CardScreen extends Screen {
             c.drawTooltip(textRenderer,label(table.rules.wagering()?"maid_escrow":"cursor_help"),mx,my);
         if (!panel && seatMenu.isOpen()) {
             CardSettingsMenu.Rect seatPanel = seatMenu.panelRect(x + 135, y + 46, width, height, activeSeats,
-                    table.isHost(client.player.getUuid()));
+                    effectiveHost(client.player.getUuid()));
             renderSeatMenu(c, textRenderer, client.world, table, seatMenu, seatPanel, activeSeats,
                     client.player.getUuid(), mx, my, seatNotice, seatNoticeUntil);
         } else if (modal) {
