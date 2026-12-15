@@ -7,6 +7,7 @@ import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.registry.Registrar;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnGroup;
 
@@ -27,6 +28,9 @@ public final class ModEntities {
 	public static EntityType<MahjongSeatEntity> MAHJONG_SEAT;
 
 	public static EntityType<CardSeatEntity> CARD_SEAT;
+
+	/** 象棋桌双人座位实体（隐形，兼容玩家与女仆入座）。 */
+	public static EntityType<XiangqiSeatEntity> XIANGQI_SEAT;
 
 	private ModEntities() {
 	}
@@ -56,6 +60,12 @@ public final class ModEntities {
 				() -> BallSportsServices.PLATFORM.createEntityType(
 						MahjongSeatEntity::new, SpawnGroup.MISC, 0.20F, 0.05F, 64, 10),
 				v -> MAHJONG_SEAT = v
+		);
+		Registrar.entityType(
+				"xiangqi_seat",
+				() -> BallSportsServices.PLATFORM.createEntityType(
+						XiangqiSeatEntity::new, SpawnGroup.MISC, 0.20F, 0.05F, 64, 10),
+				v -> XIANGQI_SEAT = v
 		);
 	}
 }

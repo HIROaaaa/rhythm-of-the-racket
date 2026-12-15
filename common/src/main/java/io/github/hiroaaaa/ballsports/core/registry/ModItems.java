@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.core.registry;
 
 import io.github.hiroaaaa.ballsports.core.item.BallSportsGuidebookItem;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongParlorBuilderItem;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiParlorBuilderItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonHallBuilderItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
@@ -49,6 +50,7 @@ public final class ModItems {
 	/** 方庭牌屋建造卷轴：右键一键搭建 11×11×7 中式木构麻将牌屋（内置 3×3 自动麻将桌）。 */
 	public static Item CARD_PARLOR;
 	public static Item MAHJONG_PARLOR_BUILDER;
+	public static Item XIANGQI_PARLOR;
 
 	/** 球类运动图鉴：双页精装教程手册（右键打开查阅乒乓球、羽毛球、体力机制与配方）。 */
 	public static Item PINGPONG_GUIDEBOOK;
@@ -73,6 +75,7 @@ public final class ModItems {
 		Registrar.item("badminton_hall_builder", () -> new BadmintonHallBuilderItem(new Item.Settings().maxCount(1)), v -> BADMINTON_HALL_BUILDER = v);
 		Registrar.item("card_parlor", () -> new io.github.hiroaaaa.ballsports.card.CardParlorBuilderItem(new Item.Settings().maxCount(1)), v -> CARD_PARLOR = v);
 		Registrar.item("mahjong_parlor_builder", () -> new MahjongParlorBuilderItem(new Item.Settings().maxCount(1)), v -> MAHJONG_PARLOR_BUILDER = v);
+		Registrar.item("xiangqi_parlor", () -> new XiangqiParlorBuilderItem(new Item.Settings().maxCount(1)), v -> XIANGQI_PARLOR = v);
 		Registrar.item("pingpong_guidebook", () -> new BallSportsGuidebookItem(new Item.Settings().maxCount(1)), v -> PINGPONG_GUIDEBOOK = v);
 		Registrar.item("billiards_cue", () -> new BilliardsCueItem(new Item.Settings().maxCount(1)), v -> BILLIARDS_CUE = v);
 		Registrar.item("billiards_rest_cue", () -> new BilliardsRestCueItem(new Item.Settings().maxCount(1)), v -> BILLIARDS_REST_CUE = v);

@@ -81,6 +81,9 @@ public final class ForgeMaidBridge implements MaidLoaderBridge {
 		ItemStack off = maid.getOffHandStack();
 		ItemStack main = maid.getMainHandStack();
 		CombinedInvWrapper inv = maid.getAvailableInv(false);
+		if (inv == null) {
+			return 0;
+		}
 		int total = 0;
 		for (int i = 0; i < inv.getSlots(); i++) {
 			ItemStack stack = inv.getStackInSlot(i);
@@ -100,6 +103,9 @@ public final class ForgeMaidBridge implements MaidLoaderBridge {
 			return 0;
 		}
 		CombinedInvWrapper inv = maid.getAvailableInv(false);
+		if (inv == null) {
+			return 0;
+		}
 		int removed = 0;
 		int keepLeft = Math.max(0, remainingKeepBudget);
 		for (int i = 0; i < inv.getSlots(); i++) {
@@ -117,8 +123,14 @@ public final class ForgeMaidBridge implements MaidLoaderBridge {
 					removed += toExtract;
 				}
 			} else {
-				inv.setStackInSlot(i, ItemStack.EMPTY);
-				removed += count;
+				ItemStack extracted = inv.extractItem(i, count, false);
+				int got = extracted.isEmpty() ? 0 : extracted.getCount();
+				if (got < count) {
+					inv.setStackInSlot(i, ItemStack.EMPTY);
+					removed += count;
+				} else {
+					removed += got;
+				}
 			}
 		}
 		return removed;

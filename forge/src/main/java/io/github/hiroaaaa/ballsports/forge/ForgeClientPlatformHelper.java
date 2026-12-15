@@ -199,6 +199,12 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 						io.github.hiroaaaa.ballsports.forge.client.ForgeCardTableRenderer::new);
 				return;
 			}
+			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.XIANGQI_TABLE_BLOCK_ENTITY) {
+				event.registerBlockEntityRenderer(
+						(BlockEntityType<io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity>) resolved,
+						io.github.hiroaaaa.ballsports.forge.client.ForgeXiangqiTableRenderer::new);
+				return;
+			}
 			event.registerBlockEntityRenderer(resolved, factory);
 		});
 	}

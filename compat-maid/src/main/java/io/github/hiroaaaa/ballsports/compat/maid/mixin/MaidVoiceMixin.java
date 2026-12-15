@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvent;
@@ -21,13 +22,22 @@ public abstract class MaidVoiceMixin {
 		if (!(maid.getWorld() instanceof ServerWorld)) {
 			return;
 		}
+		if (!MaidPingPongCompat.isMaidEligibleForModVoice(maid)) {
+			return;
+		}
 		if (MaidPingPongCompat.isMaidInActiveCardRound(maid)) {
-			if (sound == null || !CardVoice.isWhitelistedSound(sound.getId())) {
+			if (sound == null || sound.getId() == null || !CardVoice.isWhitelistedSound(sound.getId())) {
 				ci.cancel();
 			}
 			return;
 		}
-		if (sound != null && sound.getId().getPath().startsWith("maid")
+		if (MaidPingPongCompat.isMaidInActiveXiangqiRound(maid)) {
+			if (sound == null || sound.getId() == null || !XiangqiVoice.isWhitelistedSound(sound.getId())) {
+				ci.cancel();
+			}
+			return;
+		}
+		if (sound != null && sound.getId() != null && sound.getId().getPath().startsWith("maid")
 				&& !MaidSpeech.allowNative((ServerWorld) maid.getWorld(), maid.getUuid())) {
 			ci.cancel();
 		}

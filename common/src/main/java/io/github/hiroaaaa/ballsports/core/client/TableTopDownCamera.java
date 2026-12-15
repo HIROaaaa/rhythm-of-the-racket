@@ -6,7 +6,12 @@ import io.github.hiroaaaa.ballsports.core.util.TableTopDownMath;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.Direction;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.sound.PositionedSoundInstance;
@@ -90,6 +95,9 @@ public final class TableTopDownCamera {
         if (STATE.tableKind() == KIND_MAHJONG) {
             return mc.player.getVehicle() instanceof MahjongSeatEntity;
         }
+        if (STATE.tableKind() == KIND_XIANGQI) {
+            return mc.player.getVehicle() instanceof XiangqiSeatEntity;
+        }
         return false;
     }
 
@@ -157,7 +165,8 @@ public final class TableTopDownCamera {
     }
 
     public static void onOverheadMouseDelta(MinecraftClient mc, double dx, double dy) {
-        if (mc == null || !STATE.isEnabled() || STATE.tableKind() != KIND_MAHJONG) {
+        if (mc == null || !STATE.isEnabled()
+                || (STATE.tableKind() != KIND_MAHJONG && STATE.tableKind() != KIND_XIANGQI)) {
             return;
         }
         double sens = mc.options != null ? mc.options.getMouseSensitivity().getValue() : 0.5D;
@@ -255,6 +264,16 @@ public final class TableTopDownCamera {
                     return;
                 }
             }
+        } else if (vehicle instanceof XiangqiSeatEntity) {
+            XiangqiSeatEntity seatEnt = (XiangqiSeatEntity) vehicle;
+            BlockPos pos = seatEnt.getTablePos();
+            if (pos != null && mc.world.isChunkLoaded(pos)) {
+                BlockEntity be = mc.world.getBlockEntity(pos);
+                if (be instanceof XiangqiTableBlockEntity && !be.isRemoved()) {
+                    STATE.updateSession(true, KIND_XIANGQI, pos.getX(), pos.getY(), pos.getZ(), seatEnt.getSeatIndex());
+                    return;
+                }
+            }
         }
         STATE.updateSession(false, KIND_NONE, 0, 0, 0, -1);
     }
@@ -297,6 +316,22 @@ public final class TableTopDownCamera {
             basePitch = TableTopDownMath.CARD_BASE_PITCH;
             lookBias = 0.12D;
             mahjongAimPan = false;
+        } else if (vehicle instanceof XiangqiSeatEntity) {
+            XiangqiSeatEntity seatEnt = (XiangqiSeatEntity) vehicle;
+            BlockPos pos = seatEnt.getTablePos();
+            centerX = pos.getX() + 0.5D;
+            feltY = pos.getY() + XiangqiVfx.BOARD_TOP_Y;
+            centerZ = pos.getZ() + 0.5D;
+            Direction facing = Direction.SOUTH;
+            if (area != null && area.getBlockState(pos).contains(Properties.HORIZONTAL_FACING)) {
+                facing = area.getBlockState(pos).get(Properties.HORIZONTAL_FACING);
+            }
+            seatFacingYaw = TableTopDownMath.xiangqiSeatFacingYaw(
+                    facing.getOffsetX(), facing.getOffsetZ(), seatEnt.getSeatIndex());
+            desiredHeight = TableTopDownMath.XIANGQI_DESIRED_HEIGHT;
+            basePitch = TableTopDownMath.XIANGQI_BASE_PITCH;
+            lookBias = 0.06D;
+            mahjongAimPan = true;
         } else {
             return null;
         }

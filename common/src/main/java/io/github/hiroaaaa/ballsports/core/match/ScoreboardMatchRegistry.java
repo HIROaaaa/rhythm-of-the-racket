@@ -726,7 +726,7 @@ public final class ScoreboardMatchRegistry {
 			pose.smashMeter = 0.0F;
 			pose.smashActive = false;
 		}
-		if (world != null) {
+		if (world != null && world.getServer() != null) {
 			net.minecraft.server.network.ServerPlayerEntity player = world.getServer().getPlayerManager().getPlayer(participantUuid);
 			if (player != null) {
 				io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker.State live = io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker.get(player);

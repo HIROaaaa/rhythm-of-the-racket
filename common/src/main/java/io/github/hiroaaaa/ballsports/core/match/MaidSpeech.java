@@ -35,10 +35,16 @@ public final class MaidSpeech {
 	public static final class MaidVoiceProfile {
 		public final boolean business;
 		public final int tier;
+		public final boolean eligible;
 
 		public MaidVoiceProfile(boolean business, int tier) {
+			this(business, tier, true);
+		}
+
+		public MaidVoiceProfile(boolean business, int tier, boolean eligible) {
 			this.business = business;
 			this.tier = tier;
+			this.eligible = eligible;
 		}
 	}
 
@@ -59,6 +65,7 @@ public final class MaidSpeech {
 	/** Prefer a winning maid, then a losing opponent. Only one speaker per result. */
 	public static void result(ServerWorld world, BlockPos pos, Game game, Iterable<UUID> winners,
 							  Iterable<UUID> losers, boolean finale) {
+		if (world == null || pos == null || game == null || winners == null || losers == null) return;
 		boolean humanLost = hasPlayer(world, losers);
 		boolean humanWon = hasPlayer(world, winners);
 		if (humanLost && react(world, pos, game, winners, true, finale)) return;
@@ -78,7 +85,7 @@ public final class MaidSpeech {
 			Entity maid = id == null ? null : world.getEntity(id);
 			if (maid == null || !maid.isAlive()) continue;
 			MaidVoiceProfile profile = lookup.apply(maid);
-			if (profile == null) continue;
+			if (profile == null || !profile.eligible) continue;
 			boolean business = game == Game.PINGPONG && profile.business;
 			Line line = MaidVoiceRules.result(business, won, finale);
 			double chance = business ? 0.38 : 0.06 + 0.035 * profile.tier;
@@ -95,6 +102,9 @@ public final class MaidSpeech {
 	}
 
 	public static void say(ServerWorld world, BlockPos pos, Game game, Entity maid, Line line, boolean finale, String caption) {
+		if (world == null || pos == null || game == null || maid == null || !maid.isAlive() || line == null) return;
+		MaidVoiceProfile profile = lookup.apply(maid);
+		if (profile == null || !profile.eligible) return;
 		if (world.getPlayers().stream().noneMatch(p -> game.volume(p.squaredDistanceTo(maid)) > 0)) return;
 		MaidSpeech state = WORLDS.computeIfAbsent(world, w -> new MaidSpeech());
 		String venue = game.name() + pos.asLong();
@@ -110,9 +120,10 @@ public final class MaidSpeech {
 	}
 
 	public static void returnedSmash(ServerWorld world, BlockPos pos, Game game, Entity maid, UUID hitter) {
+		if (world == null || pos == null || game == null || maid == null || !maid.isAlive()) return;
 		if (hitter == null || !(world.getEntity(hitter) instanceof ServerPlayerEntity)) return;
 		MaidVoiceProfile profile = lookup.apply(maid);
-		if (profile == null || (game == Game.PINGPONG && profile.business)) return;
+		if (profile == null || !profile.eligible || (game == Game.PINGPONG && profile.business)) return;
 		if (world.random.nextDouble() < 0.06 + 0.035 * profile.tier) say(world, pos, game, maid, Line.TAUNT, false);
 	}
 
@@ -130,18 +141,29 @@ public final class MaidSpeech {
 		Consumer<ServerPlayerEntity> send = null;
 		Text chat = chat(maid.getName(), maid.getId(), line, caption==null?slot:caption);
 		for (ServerPlayerEntity player : world.getPlayers()) {
-			if (game.volume(player.squaredDistanceTo(maid)) <= 0) continue;
+			if (player == null || player.isDisconnected() || game.volume(player.squaredDistanceTo(maid)) <= 0) continue;
 			if (send == null) {
-				send = voice.prepare(maid, sound);
+				try {
+					send = voice.prepare(maid, sound);
+				} catch (Throwable err) {
+					io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("[MaidSpeech] 语音准备异常，已跳过: {}", err.toString());
+					return;
+				}
 				if (send == null) return;
 				rules.record(maid.getUuid(), venue, world.getTime());
 			}
-			send.accept(player);
+			try {
+				send.accept(player);
+			} catch (Throwable err) {
+				io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("[MaidSpeech] 语音发包异常，已跳过: {}", err.toString());
+				continue;
+			}
 			player.sendMessage(chat, false);
 		}
 	}
 
 	public static void tick(MinecraftServer server) {
+		if (server == null) return;
 		for (ServerWorld world : server.getWorlds()) {
 			MaidSpeech state = WORLDS.get(world);
 			if (state == null || state.pending.isEmpty()) continue;
@@ -152,6 +174,11 @@ public final class MaidSpeech {
 				if (world.getTime() < p.due) continue;
 				Entity maid = world.getEntity(p.maid);
 				if (maid != null && maid.isAlive()) {
+					MaidVoiceProfile profile = lookup.apply(maid);
+					if (profile == null || !profile.eligible) {
+						it.remove();
+						continue;
+					}
 					if (state.rules.delay(p.maid, entry.getKey(), world.getTime(), true) > 0) continue;
 					state.play(world, entry.getKey(), maid, p.game, p.line, p.caption);
 				}

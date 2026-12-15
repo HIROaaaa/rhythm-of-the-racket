@@ -82,12 +82,17 @@ public final class BallSportsClient {
 		clientHelper.registerEntityRenderer(() -> ModEntities.SHUTTLECOCK, ShuttlecockRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.CARD_SEAT,
 				io.github.hiroaaaa.ballsports.card.client.CardSeatRenderer::new);
+		clientHelper.registerEntityRenderer(() -> ModEntities.XIANGQI_SEAT,
+				io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiSeatRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.MAHJONG_SEAT,
 				io.github.hiroaaaa.ballsports.mahjong.client.MahjongSeatRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.CARD_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.card.client.CardTableRenderer::new);
+		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.XIANGQI_TABLE_BLOCK_ENTITY,
+				io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiTableRenderer::new);
 		io.github.hiroaaaa.ballsports.card.client.RoundScreen.register();
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen.register();
 		io.github.hiroaaaa.ballsports.card.CardTableBlockEntity.openSettings = table ->
 				MinecraftClient.getInstance().setScreen(new io.github.hiroaaaa.ballsports.card.client.CardScreen(table));
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY,
@@ -169,6 +174,7 @@ public final class BallSportsClient {
 			io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.clearClientGiantTables();
 			io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
 			io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.reset();
+			io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.reset();
 			io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.reset();
 			io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.reset();
 			TableTopDownCamera.reset();
@@ -201,6 +207,8 @@ public final class BallSportsClient {
 				"key.ballsports.open_settings", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_BRACKET, "key.categories.ballsports");
 		TableTopDownCamera.keyToggleTopDown = new KeyBinding(
 				"key.ballsports.toggle_topdown_view", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_U, "key.categories.ballsports");
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu = new KeyBinding(
+				"key.ballsports.xiangqi_menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_M, "key.categories.ballsports");
 		clientHelper.registerKeyBinding(keySwitchHand);
 		clientHelper.registerKeyBinding(keySwitchServeStyle);
 		clientHelper.registerKeyBinding(keyHandMode);
@@ -209,6 +217,7 @@ public final class BallSportsClient {
 		clientHelper.registerKeyBinding(keyHiddenServe);
 		clientHelper.registerKeyBinding(keyOpenSettings);
 		clientHelper.registerKeyBinding(TableTopDownCamera.keyToggleTopDown);
+		clientHelper.registerKeyBinding(io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu);
 		for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
 			int code = (i < 4) ? (GLFW.GLFW_KEY_1 + i) : InputUtil.UNKNOWN_KEY.getCode();
 			KEY_BADMINTON_TIERS[i] = new KeyBinding(
@@ -285,8 +294,10 @@ public final class BallSportsClient {
 		BallSportsClientState.tick(client);
 		PaddlePoseCache.tick();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.onClientTick(client);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
 		io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.onClientTick(client);
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiVfxPlayer.onClientTick(client);
 		TableTopDownCamera.onClientTick(client);
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.onClientTick(client);
 

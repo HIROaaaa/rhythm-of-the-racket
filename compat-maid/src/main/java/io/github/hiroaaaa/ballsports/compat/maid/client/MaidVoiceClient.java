@@ -6,8 +6,13 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.CardVoice;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import io.github.hiroaaaa.ballsports.compat.maid.mixin.MaidVoiceEntityAccessor;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.sound.SoundInstance;
 import net.minecraft.client.sound.SoundManager;
@@ -45,17 +50,41 @@ final class MaidVoiceClient {
 			return;
 		}
 		Identifier id = sound.getId();
+		if (id == null) {
+			return;
+		}
 		boolean inCardRound = false;
 		if (maid.getVehicle() instanceof CardSeatEntity) {
 			CardTableBlockEntity table = ((CardSeatEntity) maid.getVehicle()).table();
 			inCardRound = table != null && table.playing();
 		}
+		boolean inXiangqiRound = false;
+		if (maid.getVehicle() instanceof XiangqiSeatEntity) {
+			XiangqiSeatEntity xqSeat = (XiangqiSeatEntity) maid.getVehicle();
+			if (maid.getWorld() != null && maid.getWorld().getBlockEntity(xqSeat.getTablePos()) instanceof XiangqiTableBlockEntity) {
+				XiangqiTableBlockEntity xqTable = (XiangqiTableBlockEntity) maid.getWorld().getBlockEntity(xqSeat.getTablePos());
+				inXiangqiRound = xqTable.playing();
+			}
+		}
 		boolean cardVoice = CardVoice.isWhitelistedSound(id);
+		boolean xiangqiVoice = XiangqiVoice.isWhitelistedSound(id);
 		if (inCardRound && !cardVoice) {
 			event.setSound(null);
 			return;
 		}
-		boolean sports = cardVoice || ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
+		if (inXiangqiRound && !xiangqiVoice) {
+			event.setSound(null);
+			return;
+		}
+		boolean sports = cardVoice || xiangqiVoice
+				|| ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
+		boolean inModActivity = inCardRound
+				|| inXiangqiRound
+				|| (maid.getVehicle() instanceof MahjongSeatEntity)
+				|| MaidSportsMovement.hasSportsTask((EntityMaid) maid);
+		if (!inModActivity && !sports) {
+			return;
+		}
 		SoundManager manager = MinecraftClient.getInstance().getSoundManager();
 		if (!VOICES.start(maid, sound, sports, manager::isPlaying, manager::stop)) {
 			event.setSound(null);
@@ -64,6 +93,8 @@ final class MaidVoiceClient {
 
 	// A superseded Ogg or TTS stream may finish decoding after SoundManager.stop.
 	private static void onSource(SoundEvent.SoundSourceEvent event) {
-		if (VOICES.retired(event.getSound())) event.getChannel().stop();
+		if (event.getSound() != null && event.getChannel() != null && VOICES.retired(event.getSound())) {
+			event.getChannel().stop();
+		}
 	}
 }

@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.core.registry;
 
 import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import net.minecraft.sound.SoundEvent;
 
 import java.util.Collections;
@@ -50,6 +51,8 @@ public final class ModSounds {
 	private static final Map<String, SoundEvent> MAID_LINES = new HashMap<String, SoundEvent>();
 	private static final Map<CardVoice, SoundEvent> CARD_VOICES = new EnumMap<CardVoice, SoundEvent>(CardVoice.class);
 	private static final Map<String, SoundEvent> CARD_VOICE_BY_ID = new HashMap<String, SoundEvent>();
+	private static final Map<XiangqiVoice, SoundEvent> XIANGQI_VOICES = new EnumMap<XiangqiVoice, SoundEvent>(XiangqiVoice.class);
+	private static final Map<String, SoundEvent> XIANGQI_VOICE_BY_ID = new HashMap<String, SoundEvent>();
 
 	public static SoundEvent maidLine(String slot) {
 		return MAID_LINES.get(slot);
@@ -67,6 +70,18 @@ public final class ModSounds {
 		return Collections.unmodifiableMap(CARD_VOICE_BY_ID);
 	}
 
+	public static SoundEvent xiangqiVoice(XiangqiVoice voice) {
+		return voice == null ? null : XIANGQI_VOICES.get(voice);
+	}
+
+	public static SoundEvent xiangqiVoice(String id) {
+		return id == null ? null : XIANGQI_VOICE_BY_ID.get(id);
+	}
+
+	public static Map<String, SoundEvent> getRegisteredXiangqiVoices() {
+		return Collections.unmodifiableMap(XIANGQI_VOICE_BY_ID);
+	}
+
 	public static void register() {
 		for (MaidVoiceRules.Line line : MaidVoiceRules.Line.values()) {
 			for (int i = 0; i < line.count; i++) {
@@ -78,6 +93,12 @@ public final class ModSounds {
 			regSound(voice.soundPath(), sound -> {
 				CARD_VOICES.put(voice, sound);
 				CARD_VOICE_BY_ID.put(voice.id(), sound);
+			});
+		}
+		for (XiangqiVoice voice : XiangqiVoice.values()) {
+			regSound(voice.soundPath(), sound -> {
+				XIANGQI_VOICES.put(voice, sound);
+				XIANGQI_VOICE_BY_ID.put(voice.id(), sound);
 			});
 		}
 

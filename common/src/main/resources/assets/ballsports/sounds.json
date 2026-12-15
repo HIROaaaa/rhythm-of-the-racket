@@ -779,5 +779,131 @@
         "stream": false
       }
     ]
+  },
+  "xiangqi.voice.xq_start": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_start",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_start",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_capture": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_capture",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_capture",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_capture_major": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_capture_major",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_capture_major",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_cannon": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_cannon",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_cannon",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_check": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_check",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_check",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_checked": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_checked",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_checked",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_checkmate": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_checkmate",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_checkmate",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_stalemate": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_stalemate",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_stalemate",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_good_move": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_good_move",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_good_move",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_undo": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_undo",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_undo",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_draw": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_draw",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_draw",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_resign": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_resign",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_resign",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_win": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_win",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_win",
+        "stream": false
+      }
+    ]
+  },
+  "xiangqi.voice.xq_lose": {
+    "subtitle": "xiangqi.ballsports.voice_line.xq_lose",
+    "sounds": [
+      {
+        "name": "ballsports:xiangqi/voice/xq_lose",
+        "stream": false
+      }
+    ]
   }
 }

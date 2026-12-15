@@ -219,6 +219,7 @@ public final class ModNetworking {
 		});
 
 		io.github.hiroaaaa.ballsports.card.CardTableBlockEntity.register();
+		io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity.register();
 		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.registerCommon();
 		io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork.registerCommon();
 	}
@@ -618,7 +619,7 @@ public final class ModNetworking {
 		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
 				BallSportsServices.PLATFORM.trackingPlayers(ball));
 		UUID owner = ball.getOwnerUuid();
-		if (owner != null) {
+		if (owner != null && serverWorld.getServer() != null) {
 			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
 			if (ownerPlayer != null) {
 				receivers.add(ownerPlayer);
