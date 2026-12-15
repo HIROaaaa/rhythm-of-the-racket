@@ -1309,6 +1309,13 @@ public final class MahjongClientView {
     public List<Integer> getDoraIndicators() { return doraIndicators; }
     public boolean isSeatOccupied(int s) { return seatOccupied[s]; }
     public boolean isSeatHuman(int s) { return seatIsHuman[s]; }
+    public int getSeatedHumanCount() { return io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongSeatAccess.countSeatedHumans(seatOccupied, seatIsHuman); }
+    public int getSeatedMaidCount() { return io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongSeatAccess.countSeatedMaids(seatOccupied, seatIsHuman); }
+    public boolean isAllFourMaids() { return io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongSeatAccess.isAllFourMaids(seatOccupied, seatIsHuman); }
+    public boolean canStartMatch() {
+        return io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongSeatAccess.canStart(
+            seatOccupied, seatIsHuman, animState != null && animState.isAnimatingStart(), phase);
+    }
     public String getSeatName(int s) { return seatNames[s]; }
     public int getScore(int s) { return scores[s]; }
     public boolean isRiichi(int s) { return riichiFlags[s]; }

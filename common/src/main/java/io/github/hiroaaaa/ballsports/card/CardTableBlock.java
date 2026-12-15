@@ -113,14 +113,18 @@ public class CardTableBlock extends BlockWithEntity {
             if (be instanceof CardTableBlockEntity) {
                 CardTableBlockEntity table=(CardTableBlockEntity)be;
                 if (world.isClient) {
-                    if (CardTableBlockEntity.openGame!=null
+                    if (table.seat(player.getUuid()) < 0 && table.allMaids()) {
+                        if (CardTableBlockEntity.openSettings!=null) CardTableBlockEntity.openSettings.accept(table);
+                    } else if (CardTableBlockEntity.openGame!=null
                             && (table.seat(player.getUuid()) >= 0 || table.playing()
                             || table.resolveJoinSeat(hit.getPos(), player.getPos()).status
                             == io.github.hiroaaaa.ballsports.core.util.TableSeatPicker.Status.SIT)) {
                         CardTableBlockEntity.openGame.accept(table);
                     }
                 } else if (player instanceof net.minecraft.server.network.ServerPlayerEntity) {
-                    table.join((net.minecraft.server.network.ServerPlayerEntity)player,hit.getPos());
+                    if (table.seat(player.getUuid()) >= 0 || !table.allMaids()) {
+                        table.join((net.minecraft.server.network.ServerPlayerEntity)player,hit.getPos());
+                    }
                 }
             }
             return ActionResult.SUCCESS;

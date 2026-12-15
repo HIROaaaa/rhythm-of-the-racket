@@ -1420,5 +1420,11 @@
 	"xiangqi.ballsports.hud.hint_play": "[右键] 选子/落子",
 	"xiangqi.ballsports.hud.hint_lobby": "[右键/%s] 准备与换座",
 	"xiangqi.ballsports.hud.hint_menu": "[%s] 对局菜单",
-	"xiangqi.ballsports.hud.hint_leave": "[Shift] 离座"
+	"xiangqi.ballsports.hud.hint_leave": "[Shift] 离座",
+	"card.ballsports.start_all_maids": "开始观战 (全女仆)",
+	"button.ballsports.mahjong.start_all_maids": "开始观战 (全女仆)",
+	"message.ballsports.mahjong.host_only": "当前有真人入座，仅房主可执行此操作",
+	"message.ballsports.mahjong.need_four_maids": "全女仆观战需先坐满 4 位女仆，或请至少 1 位玩家入座",
+	"xiangqi.ballsports.btn.start_all_maids": "开始观战 (全女仆)",
+	"xiangqi.ballsports.host_only": "当前有真人入座，仅房主可执行此操作"
 }

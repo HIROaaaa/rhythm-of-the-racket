@@ -144,6 +144,12 @@ public class XiangqiTableBlock extends BlockWithEntity {
             }
             return ActionResult.SUCCESS;
         }
+        if (table.seatOf(player.getUuid()) < 0 && table.allMaids()) {
+            if (world.isClient && XiangqiTableBlockEntity.openGame != null) {
+                XiangqiTableBlockEntity.openGame.accept(table);
+            }
+            return ActionResult.SUCCESS;
+        }
         if (!world.isClient && player instanceof ServerPlayerEntity) {
             table.join((ServerPlayerEntity) player, hitPos, clickedSeat);
         }

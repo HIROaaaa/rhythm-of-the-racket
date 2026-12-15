@@ -48,6 +48,50 @@ public final class XiangqiSeats {
         return id != null && id.equals(host);
     }
 
+    public static int countSeatedHumans(UUID[] owners) {
+        int n = 0;
+        for (int i = 0; i < 2 && i < owners.length; i++) {
+            if (owners[i] != null) n++;
+        }
+        return n;
+    }
+
+    public static int countSeatedMaids(UUID[] owners, UUID[] maids) {
+        int n = 0;
+        for (int i = 0; i < 2 && i < owners.length && i < maids.length; i++) {
+            if (owners[i] == null && maids[i] != null) n++;
+        }
+        return n;
+    }
+
+    public static boolean canStartAllMaids(UUID[] owners, UUID[] maids) {
+        return countSeatedHumans(owners) == 0 && countSeatedMaids(owners, maids) == 2;
+    }
+
+    public boolean canSpectatorControl(UUID actor, int actorSeat, UUID[] owners) {
+        return actor != null && actorSeat < 0 && host == null && countSeatedHumans(owners) == 0;
+    }
+
+    public boolean canStart(UUID actor, int actorSeat, boolean playing, UUID[] owners, UUID[] maids, int readyMask) {
+        if (playing || actor == null) return false;
+        for (int i = 0; i < 2; i++) {
+            if (owners[i] == null && maids[i] == null) return false;
+        }
+        if (countSeatedHumans(owners) == 0) return canStartAllMaids(owners, maids);
+        if (actorSeat < 0 || actorSeat >= 2 || !actor.equals(owners[actorSeat])) return false;
+        if (!isHost(actor) && host != null) return false;
+        for (int i = 0; i < 2; i++) {
+            if (owners[i] != null && (readyMask & (1 << i)) == 0) return false;
+        }
+        return true;
+    }
+
+    public boolean canStop(UUID actor, int actorSeat, boolean playingOrLocked, UUID[] owners, boolean isAdmin) {
+        if (!playingOrLocked || actor == null) return false;
+        if (countSeatedHumans(owners) == 0) return true;
+        return (actorSeat >= 0 && (isHost(actor) || host == null)) || isAdmin;
+    }
+
     public void clear() {
         host = null;
         joinedAt[0] = 0L;
@@ -96,11 +140,12 @@ public final class XiangqiSeats {
         if (playing) {
             return OpResult.REJECT_PLAYING;
         }
-        if (actor == null || actorSeat < 0 || actorSeat >= 2
+        boolean spectator = canSpectatorControl(actor, actorSeat, owners);
+        if (actor == null || actorSeat >= 2 || (actorSeat < 0 && !spectator)
                 || fromSeat < 0 || fromSeat >= 2 || toSeat < 0 || toSeat >= 2 || fromSeat == toSeat) {
             return OpResult.REJECT_INVALID;
         }
-        boolean isHost = isHost(actor);
+        boolean isHost = isHost(actor) || spectator;
         if (!isHost && fromSeat != actorSeat) {
             return OpResult.REJECT_NOT_HOST;
         }
@@ -124,7 +169,8 @@ public final class XiangqiSeats {
         if (playing) {
             return RemoveResult.REJECT_PLAYING;
         }
-        if (actor == null || actorSeat < 0 || actorSeat >= 2 || !isHost(actor)) {
+        boolean spectator = canSpectatorControl(actor, actorSeat, owners);
+        if (actor == null || actorSeat >= 2 || (actorSeat < 0 && !spectator) || (!spectator && !isHost(actor))) {
             return RemoveResult.REJECT_NOT_HOST;
         }
         if (targetSeat < 0 || targetSeat >= 2) {

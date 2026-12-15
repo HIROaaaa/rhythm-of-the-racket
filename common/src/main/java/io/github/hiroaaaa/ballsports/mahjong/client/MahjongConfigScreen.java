@@ -204,6 +204,7 @@ public class MahjongConfigScreen extends Screen {
         boolean canEditRule = (view.getPhase() == GamePhase.INIT
             || view.getPhase() == GamePhase.AGARI
             || view.getPhase() == GamePhase.RYUKYOKU);
+        boolean canControl = (view.getSeatedHumanCount() == 0) || (view.getViewerSeat() >= 0);
 
         int innerLeft = this.panelLeft + 14;
         int colGap = 8;
@@ -504,12 +505,12 @@ public class MahjongConfigScreen extends Screen {
             addScrollWidget(ButtonWidget.builder(
                 Text.translatable("button.ballsports.mahjong.invite_maids"),
                 b -> MahjongNetwork.sendToServer(C2SMahjongActionPacket.inviteMaids(tablePos))
-            ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
+            ).dimensions(innerLeft, 0, colW, 20).build(), y, 20).active = canControl;
 
             addScrollWidget(ButtonWidget.builder(
                 Text.translatable("button.ballsports.mahjong.dismiss_maids"),
                 b -> MahjongNetwork.sendToServer(C2SMahjongActionPacket.dismissMaids(tablePos))
-            ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+            ).dimensions(rightX, 0, colW, 20).build(), y, 20).active = canControl;
         }
         y += 25;
 
@@ -573,7 +574,9 @@ public class MahjongConfigScreen extends Screen {
 
         ButtonWidget startBtn = ButtonWidget.builder(
             Text.translatable(view.getPhase() == GamePhase.INIT
-                ? "button.ballsports.mahjong.start"
+                ? (view.isAllFourMaids()
+                    ? "button.ballsports.mahjong.start_all_maids"
+                    : "button.ballsports.mahjong.start")
                 : "button.ballsports.mahjong.next_round"),
             b -> {
                 if (view.getPhase() == GamePhase.INIT) {
@@ -584,7 +587,7 @@ public class MahjongConfigScreen extends Screen {
                 close();
             }
         ).dimensions(rightX, footerRow1Y, colW, 20).build();
-        startBtn.active = canEditRule && !view.getAnimState().isAnimatingStart();
+        startBtn.active = canEditRule && !view.getAnimState().isAnimatingStart() && view.canStartMatch() && canControl;
         this.addDrawableChild(startBtn);
 
         int gap3 = 6;
@@ -623,7 +626,7 @@ public class MahjongConfigScreen extends Screen {
                 refreshForceEndLabel();
             }
         }).dimensions(midX3, footerRow2Y, btnW3, 20).build());
-        this.forceEndBtn.active = (view.getPhase() != GamePhase.INIT);
+        this.forceEndBtn.active = (view.getPhase() != GamePhase.INIT) && canControl;
         if (!this.forceEndBtn.active) {
             forceEndConfirmUntilMs = 0L;
         }
