@@ -8,6 +8,10 @@ import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.network.message.PlayMaidSoundMessage;
 import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.card.CardBindings;
+import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
+import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
+import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.compat.maid.badminton.BadmintonPredictionCache;
 import io.github.hiroaaaa.ballsports.compat.maid.badminton.MaidBadmintonBehavior;
 import io.github.hiroaaaa.ballsports.compat.maid.pingpong.ArenaBallPredictionCache;
@@ -45,6 +49,7 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.eventbus.api.EventPriority;
 
 import java.util.function.Consumer;
 
@@ -92,8 +97,34 @@ public final class MaidPingPongCompat {
 		registerBridgeAndHooks(loaderBridge);
 	}
 
+	public static boolean isMaidInActiveCardRound(Entity entity) {
+		if (!(entity instanceof EntityMaid)) return false;
+		if (entity.getVehicle() instanceof CardSeatEntity) {
+			CardTableBlockEntity table = ((CardSeatEntity) entity.getVehicle()).table();
+			if (table != null && table.playing()) return true;
+		}
+		if (entity.getWorld() instanceof ServerWorld) {
+			CardTableBlockEntity table = CardBindings.find((ServerWorld) entity.getWorld(), entity.getUuid());
+			if (table != null && table.playing()) return true;
+		}
+		return false;
+	}
+
+	private static boolean playCardVoice(ServerWorld world, Entity entity, SoundEvent sound, int radius) {
+		if (!(entity instanceof EntityMaid) || sound == null || !entity.isAlive() || entity.isSilent()) {
+			return false;
+		}
+		EntityMaid maid = (EntityMaid) entity;
+		net.minecraft.entity.mob.MobEntity mob = maid;
+		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
+		PlayMaidSoundMessage packet = new PlayMaidSoundMessage(sound.getId(), "", maid.getId());
+		NetworkHandler.sendToNearby(maid, packet, radius);
+		return true;
+	}
+
 	private static Consumer<ServerPlayerEntity> prepareVoice(Entity entity, SoundEvent line) {
 		if (!(entity instanceof EntityMaid)) return null;
+		if (isMaidInActiveCardRound(entity)) return null;
 		EntityMaid maid = (EntityMaid) entity;
 		boolean canceled = MinecraftForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
 		if (!MaidVoiceRules.canSpeak(entity.isSilent(), maid.getConfigManager().getSoundFreq(), canceled)) {
@@ -112,6 +143,13 @@ public final class MaidPingPongCompat {
 			return;
 		}
 		bridgeAndHooksRegistered = true;
+		MaidCardBehavior.register();
+		CardVoice.registerBridge(MaidPingPongCompat::playCardVoice);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
+			if (isMaidInActiveCardRound(event.getMaid())) {
+				event.setCanceled(true);
+			}
+		});
 		MaidSpeech.register(entity -> {
 			if (!(entity instanceof EntityMaid)) return null;
 			MaidPingPongData data = ((EntityMaid) entity).getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);

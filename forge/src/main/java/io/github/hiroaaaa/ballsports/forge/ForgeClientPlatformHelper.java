@@ -188,9 +188,19 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	}
 
 	@Override
+	@SuppressWarnings("unchecked")
 	public <T extends BlockEntity> void registerBlockEntityRenderer(Supplier<BlockEntityType<T>> type,
 																	BlockEntityRendererFactory<T> factory) {
-		RENDERER_CALLBACKS.add(event -> event.registerBlockEntityRenderer(type.get(), factory));
+		RENDERER_CALLBACKS.add(event -> {
+			BlockEntityType<T> resolved = type.get();
+			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.CARD_TABLE_BLOCK_ENTITY) {
+				event.registerBlockEntityRenderer(
+						(BlockEntityType<io.github.hiroaaaa.ballsports.card.CardTableBlockEntity>) resolved,
+						io.github.hiroaaaa.ballsports.forge.client.ForgeCardTableRenderer::new);
+				return;
+			}
+			event.registerBlockEntityRenderer(resolved, factory);
+		});
 	}
 
 	@Override

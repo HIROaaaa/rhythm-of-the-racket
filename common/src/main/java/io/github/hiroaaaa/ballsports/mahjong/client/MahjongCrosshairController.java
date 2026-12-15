@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule;
@@ -179,6 +180,42 @@ public final class MahjongCrosshairController {
 
     public static int getHoveredTileId() {
         return hoveredTileId;
+    }
+
+    /**
+     * Returns the canonical tile ID currently selected or hovered by the local seated player,
+     * used only for highlighting matching public river and face-up open meld tiles.
+     */
+    public static int getSelectedHighlightTileId(BlockPos pos, MahjongClientView view) {
+        if (pos == null || view == null || !pos.equals(activeTablePos)) {
+            return -1;
+        }
+        int viewerSeat = view.getViewerSeat();
+        GamePhase phase = view.getPhase();
+        if (viewerSeat < 0 || viewerSeat >= 4
+                || phase == GamePhase.INIT
+                || phase == GamePhase.AGARI
+                || phase == GamePhase.RYUKYOKU
+                || view.getAnimState().isAnimatingStart()) {
+            return -1;
+        }
+        if (hoveredTileId >= 0) {
+            return hoveredTileId;
+        }
+        if (uiHoveredDiscardTileId >= 0) {
+            return uiHoveredDiscardTileId;
+        }
+        if (phase == GamePhase.EXCHANGE && !SELECTED_EXCHANGE_SLOTS.isEmpty()) {
+            int lastSlot = SELECTED_EXCHANGE_SLOTS.get(SELECTED_EXCHANGE_SLOTS.size() - 1).intValue();
+            List<Integer> closed = view.getClosedTiles(viewerSeat);
+            if (lastSlot >= 0 && lastSlot < closed.size()) {
+                return closed.get(lastSlot).intValue();
+            }
+            if (view.hasDrawnTile(viewerSeat) && lastSlot == closed.size()) {
+                return view.getDrawnTile(viewerSeat);
+            }
+        }
+        return -1;
     }
 
     public static boolean isPendingRiichiMode() {
@@ -447,8 +484,15 @@ public final class MahjongCrosshairController {
             return;
         }
 
-        Vec3d eye = mc.player.getCameraPosVec(tickDelta);
-        Vec3d dir = mc.player.getRotationVec(tickDelta);
+        Vec3d eye;
+        Vec3d dir;
+        if (TableTopDownCamera.isMahjongOverheadAimActive(mc)) {
+            eye = TableTopDownCamera.getActiveAimOrigin(mc, tickDelta);
+            dir = TableTopDownCamera.getActiveAimDirection(mc, tickDelta);
+        } else {
+            eye = mc.player.getCameraPosVec(tickDelta);
+            dir = mc.player.getRotationVec(tickDelta);
+        }
         int closedCount = view.getPhase() == GamePhase.INIT ? 0 : view.getClosedTiles(viewerSeat).size();
         boolean hasDrawn = view.getPhase() != GamePhase.INIT && view.hasDrawnTile(viewerSeat);
         float handShiftX = MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, view.getMeldLayout(viewerSeat));

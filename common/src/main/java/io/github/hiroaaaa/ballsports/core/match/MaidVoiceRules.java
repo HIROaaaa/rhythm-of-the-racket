@@ -10,7 +10,7 @@ import java.util.UUID;
 
 public final class MaidVoiceRules {
 	public enum Game {
-		PINGPONG(20), BADMINTON(32), BILLIARDS(16), MAHJONG(12), BASEBALL(28);
+		PINGPONG(20), BADMINTON(32), BILLIARDS(16), MAHJONG(12), BASEBALL(28), CARDS(14);
 
 		public final int radius;
 

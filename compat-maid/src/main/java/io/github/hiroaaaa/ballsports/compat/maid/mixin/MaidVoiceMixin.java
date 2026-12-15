@@ -1,6 +1,8 @@
 package io.github.hiroaaaa.ballsports.compat.maid.mixin;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import io.github.hiroaaaa.ballsports.card.CardVoice;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.world.ServerWorld;
@@ -16,7 +18,16 @@ public abstract class MaidVoiceMixin {
 	@Inject(method = "playSound(Lnet/minecraft/sound/SoundEvent;FF)V", at = @At("HEAD"), cancellable = true, require = 1)
 	private void ballsports$guardVoice(SoundEvent sound, float volume, float pitch, CallbackInfo ci) {
 		Entity maid = (Entity) (Object) this;
-		if (maid.getWorld() instanceof ServerWorld && sound != null && sound.getId().getPath().startsWith("maid")
+		if (!(maid.getWorld() instanceof ServerWorld)) {
+			return;
+		}
+		if (MaidPingPongCompat.isMaidInActiveCardRound(maid)) {
+			if (sound == null || !CardVoice.isWhitelistedSound(sound.getId())) {
+				ci.cancel();
+			}
+			return;
+		}
+		if (sound != null && sound.getId().getPath().startsWith("maid")
 				&& !MaidSpeech.allowNative((ServerWorld) maid.getWorld(), maid.getUuid())) {
 			ci.cancel();
 		}

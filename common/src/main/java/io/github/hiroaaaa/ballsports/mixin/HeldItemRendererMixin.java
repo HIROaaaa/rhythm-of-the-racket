@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingRenderer;
 import io.github.hiroaaaa.ballsports.core.client.PaddlePoseCache;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsAnimations;
@@ -55,7 +56,8 @@ public class HeldItemRendererMixin {
 											 float equipProgress, MatrixStack matrices,
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
-		if (BattingRenderer.first(player, hand, tickDelta, matrices, vertexConsumers, light)) {
+		if (TableTopDownCamera.isTopDownOrBlending()
+				|| BattingRenderer.first(player, hand, tickDelta, matrices, vertexConsumers, light)) {
 			ci.cancel();
 			return;
 		}

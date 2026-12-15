@@ -1,9 +1,11 @@
 package io.github.hiroaaaa.ballsports.core.registry;
 
+import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import net.minecraft.sound.SoundEvent;
 
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -46,9 +48,23 @@ public final class ModSounds {
 	}
 
 	private static final Map<String, SoundEvent> MAID_LINES = new HashMap<String, SoundEvent>();
+	private static final Map<CardVoice, SoundEvent> CARD_VOICES = new EnumMap<CardVoice, SoundEvent>(CardVoice.class);
+	private static final Map<String, SoundEvent> CARD_VOICE_BY_ID = new HashMap<String, SoundEvent>();
 
 	public static SoundEvent maidLine(String slot) {
 		return MAID_LINES.get(slot);
+	}
+
+	public static SoundEvent cardVoice(CardVoice voice) {
+		return voice == null ? null : CARD_VOICES.get(voice);
+	}
+
+	public static SoundEvent cardVoice(String id) {
+		return id == null ? null : CARD_VOICE_BY_ID.get(id);
+	}
+
+	public static Map<String, SoundEvent> getRegisteredCardVoices() {
+		return Collections.unmodifiableMap(CARD_VOICE_BY_ID);
 	}
 
 	public static void register() {
@@ -57,6 +73,12 @@ public final class ModSounds {
 				String slot = line.slot(i);
 				regSound("maid." + slot, sound -> MAID_LINES.put(slot, sound));
 			}
+		}
+		for (CardVoice voice : CardVoice.values()) {
+			regSound(voice.soundPath(), sound -> {
+				CARD_VOICES.put(voice, sound);
+				CARD_VOICE_BY_ID.put(voice.id(), sound);
+			});
 		}
 
 		regVoice("round_start", s -> MAHJONG_VOICE_ROUND_START = s);

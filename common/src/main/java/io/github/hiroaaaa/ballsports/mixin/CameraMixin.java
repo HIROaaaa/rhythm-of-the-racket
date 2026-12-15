@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mixin;
 
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
 import net.minecraft.client.render.Camera;
 import net.minecraft.entity.Entity;
@@ -50,6 +51,13 @@ public abstract class CameraMixin {
 		if (target != null) {
 			setRotation(target.yaw, target.pitch);
 			setPos(target.pos.x, target.pos.y, target.pos.z);
+			return;
+		}
+		TableTopDownCamera.CameraOverride tabletop = TableTopDownCamera.computeCameraOverride(
+				this.area, this.focusedEntity, this.thirdPerson, getPos(), getYaw(), getPitch());
+		if (tabletop != null) {
+			setRotation(tabletop.yaw, tabletop.pitch);
+			setPos(tabletop.x, tabletop.y, tabletop.z);
 		}
 	}
 }

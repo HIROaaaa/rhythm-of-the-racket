@@ -6,6 +6,7 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.registry.Registrar;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
+import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnGroup;
 
@@ -25,6 +26,8 @@ public final class ModEntities {
 	/** 麻将桌通用座位实体（隐形，兼容玩家与女仆入座）。 */
 	public static EntityType<MahjongSeatEntity> MAHJONG_SEAT;
 
+	public static EntityType<CardSeatEntity> CARD_SEAT;
+
 	private ModEntities() {
 	}
 
@@ -41,6 +44,12 @@ public final class ModEntities {
 				() -> BallSportsServices.PLATFORM.createEntityType(
 						ShuttlecockEntity::new, SpawnGroup.MISC, 0.24F, 0.24F, 192, 1),
 				v -> SHUTTLECOCK = v
+		);
+		Registrar.entityType(
+				"card_seat",
+				() -> BallSportsServices.PLATFORM.createEntityType(
+						CardSeatEntity::new, SpawnGroup.MISC, .15F, .04F, 64, 1),
+				v -> CARD_SEAT = v
 		);
 		Registrar.entityType(
 				"mahjong_seat",

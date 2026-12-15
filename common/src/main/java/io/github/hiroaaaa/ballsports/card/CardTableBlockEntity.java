@@ -1,0 +1,1231 @@
+package io.github.hiroaaaa.ballsports.card;
+
+import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
+import io.github.hiroaaaa.ballsports.core.util.TableSeatPicker;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.network.listener.ClientPlayPacketListener;
+import net.minecraft.network.packet.Packet;
+import net.minecraft.network.packet.s2c.play.BlockEntityUpdateS2CPacket;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.world.World;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Arrays;
+import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
+import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge.MaidBindStatus;
+import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge.NearbyMaidInfo;
+import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.card.CardRound.Action;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.Arm;
+import net.minecraft.util.Hand;
+import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket;
+import net.minecraft.sound.SoundEvent;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+public class CardTableBlockEntity extends BlockEntity {
+    public static final Identifier ACTION = BallSportsMod.id("card_action");
+    public static final Identifier ROSTER = BallSportsMod.id("card_roster");
+    public static final Identifier VIEW = BallSportsMod.id("card_view");
+    public static final Identifier VOICE = BallSportsMod.id("card_voice");
+    public static final Identifier VFX = BallSportsMod.id("card_vfx");
+    public static final int ACTION_SET_GAME = 100;
+    public static final int ACTION_SET_SEATS = 101;
+    public static final int ACTION_SET_DIFFICULTY = 106;
+    public static final int ACTION_SEAT_OP = 107;
+    public static final int ACTION_SEAT_REMOVE = 108;
+    public static Consumer<CardTableBlockEntity> openSettings, openGame;
+    private CardRound round;
+    private CardRound.View publicView;
+    private final CardSnapshot.Cache snapshots=new CardSnapshot.Cache();
+    private final CardSnapshot.Spectators spectatorCards=new CardSnapshot.Spectators();
+    private final java.util.Set<ServerPlayerEntity> watchers=new java.util.HashSet<>();
+    private UUID viewer;
+    private int roundId,ready,absent,dealer;
+    private long deadline, idle;
+    private final List<Integer> shoe=new ArrayList<>();
+    private static final java.security.SecureRandom RANDOM=new java.security.SecureRandom();
+
+    public CardRound.View display() { return publicView; }
+    public CardRound.View hand() { return snapshots.hand(publicView); }
+    public void receive(UUID local,int version,int[] data) {
+        if (version<revision) return;
+        viewer=local;
+        CardRound.View incoming=CardSnapshot.decode(data);
+        if (incoming==null || incoming.spectator) {
+            spectatorCards.receive(version,incoming);
+            spectatorView(local);
+        } else {
+            spectatorCards.receive(version,null);
+            snapshots.receive(revision,version,incoming);
+        }
+    }
+
+    public CardRound.View spectatorView(UUID local) {
+        return spectatorCards.get(revision,seat(local),rules.spectators() && publicView!=null && local.equals(viewer));
+    }
+    public boolean waitingForHand() { return snapshots.waiting(revision); }
+    public long deadline() { return deadline; }
+    public boolean ready(int i) { return (ready & 1<<i)!=0; }
+    public int seat(UUID id) {
+        for (int i=0;i<rules.seats();i++) if (id.equals(owners[i])) return i;
+        return -1;
+    }
+    public final CardRules rules = new CardRules();
+    private final CardVault vault = new CardVault();
+    private ItemStack stake = new ItemStack(Items.EMERALD);
+    private long morphStartTick = -1;
+    private CardLayout fromPreset = rules.layout();
+    private int fromSeatCount = rules.seats();
+    private boolean firstTick=true, recover, locked, playing;
+    private int revision;
+    private final UUID[] maids = new UUID[8];
+    private final UUID[] owners = new UUID[8];
+    private final CardSeats seatState = new CardSeats();
+    private final CardVoice.Tracker voiceTracker = new CardVoice.Tracker();
+    private final CardVoiceSubtitle voiceSubtitle = new CardVoiceSubtitle();
+    private int voiceSeq;
+
+    public CardVoiceSubtitle voiceSubtitle() { return voiceSubtitle; }
+    public void receiveVoiceSubtitle(int seq, int seatIndex, String speakerName, CardVoice voice, long nowTick) {
+        if (rules.voices() && voice != null) {
+            voiceSubtitle.push(seq, seatIndex, speakerName, voice, nowTick);
+        }
+    }
+
+    public UUID host() { return seatState.host(); }
+    public boolean isHost(UUID id) { return seatState.isHost(id); }
+    public int hostSeat() { UUID h = seatState.host(); return h == null ? -1 : seat(h); }
+
+    public CardTableBlockEntity(BlockPos pos, BlockState state) {
+        super(ModBlocks.CARD_TABLE_BLOCK_ENTITY, pos, state);
+    }
+
+    public static void register() {
+        BallSportsServices.PLATFORM.registerC2S(ACTION, (server, player, buf) -> {
+            BlockPos pos = buf.readBlockPos();
+            int version = buf.readInt();
+            int action = buf.readUnsignedByte();
+            boolean direct = action == ACTION_SET_GAME || action == ACTION_SET_SEATS
+                    || action == ACTION_SET_DIFFICULTY || action == ACTION_SEAT_REMOVE;
+            int value = direct ? buf.readUnsignedByte()
+                    : action == ACTION_SEAT_OP ? ((buf.readUnsignedByte() << 8) | buf.readUnsignedByte())
+                    : action >= 32 && action < 100 ? buf.readInt()
+                    : action == 29 || action == 30 ? buf.readUnsignedByte() : 0;
+            UUID maid = action == 29 ? buf.readUuid() : null;
+            int[] indices = !direct && action >= 32 && action < 100 ? buf.readIntArray(40) : new int[0];
+            server.execute(() -> {
+                World w = player.getWorld();
+                if (!player.isAlive() || player.isSpectator() || !w.isChunkLoaded(pos)
+                        || player.squaredDistanceTo(pos.getX()+.5, pos.getY()+.5, pos.getZ()+.5) > 36) return;
+                BlockEntity be = w.getBlockEntity(pos);
+                if (be instanceof CardTableBlockEntity) {
+                    CardTableBlockEntity table=(CardTableBlockEntity)be;
+                    table.protect(() -> {
+                        if (action>=28 && action<=31) {
+                            if (!table.recover && (action==28 || version==table.revision))
+                                table.manage(player,action,value,maid);
+                            else table.notice(player,"invalid");
+                        } else table.act(player,version,action,value,indices);
+                    });
+                }
+            });
+        });
+    }
+
+    public int revision() { return revision; }
+    public boolean locked() { return locked; }
+    public boolean playing() { return playing; }
+    public UUID occupant(int index) { return maids[index] != null ? maids[index] : owners[index]; }
+    public boolean maidSeat(int index) { return maids[index] != null; }
+
+    private final int[] tiers=new int[8],itemNet=new int[8];
+    public int itemNet(int i) { return i<0?0:itemNet[i]; }
+    private final String[] names=new String[8];
+    private long thinkAt,catchAt;
+    private int catcher=-1;
+
+    public String maidName(int seat) { return names[seat]==null?"":names[seat]; }
+    public int tier(int seat) { return tiers[seat]; }
+    public boolean allMaids() {
+        for (int i=0;i<rules.seats();i++) if (!maidSeat(i)) return false;
+        return true;
+    }
+
+    private int forfeited;
+    private boolean standby;
+    final CardShapes.Frame frame=new CardShapes.Frame();
+    private long gestureTick=-100;
+    private int gestureSeat=-1;
+    private boolean throwing;
+
+    public double thinking(int seat,float partial) {
+        return playing && maidSeat(seat) && publicView!=null && publicView.turn==seat
+                ? Math.max(0,thinkAt-world.getTime()-partial):0;
+    }
+
+    public double flight(int seat,float partial) {
+        if (seat!=gestureSeat || !throwing) return 0;
+        return CardDisplay.flight(world.getTime()-gestureTick+partial);
+    }
+
+    public float gesture(int seat,float partial,boolean play) {
+        if (seat!=gestureSeat || throwing!=play) return 0;
+        double t=(world.getTime()-gestureTick+partial)/(play?9:5);
+        return t>=0 && t<1?(float)Math.sin(Math.PI*t):0;
+    }
+
+    private void gesture(int seat,boolean play) {
+        gestureTick=world.getTime();
+        gestureSeat=seat;
+        throwing=play;
+        if (!play) sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.22f,1.7f);
+    }
+
+    private CardBindings budget() { return CardBindings.get(world.getServer().getOverworld()); }
+    private long clock() { return world.getServer().getOverworld().getTime(); }
+
+    private boolean safe(ItemStack item) {
+        return !item.isEmpty() && CardVault.safe(net.minecraft.registry.Registries.ITEM.getId(item.getItem()).toString(),
+                item.hasNbt());
+    }
+
+    private void release(int i) {
+        UUID id=occupant(i);
+        Entity rider=id==null?null:((ServerWorld)world).getEntity(id);
+        if (rider!=null && mounted(rider)) rider.stopRiding();
+    }
+
+    private boolean mounted(Entity rider) {
+        return rider!=null && rider.getVehicle() instanceof CardSeatEntity
+                && ((CardSeatEntity)rider.getVehicle()).center().equals(pos);
+    }
+
+    private void stopTable(boolean broken) {
+        for (int i=0;i<rules.seats();i++) release(i);
+        standby=true;
+        voiceTracker.reset();
+        if (broken) bindings().refresh(pos,maids,0);
+        Map<UUID,Integer> claims=vault.interrupt(budget(),clock(),owners);
+        seatState.clear();
+        ready=0;
+        round=null;
+        Arrays.fill(itemNet,0);
+        absent=forfeited=0;
+        deadline=0;
+        gestureSeat=catcher=-1;
+        shoe.clear();
+        deliver(claims);
+    }
+
+    Vec3d chair(int i,double extra) {
+        Direction front=getCachedState().get(Properties.HORIZONTAL_FACING);
+        double t=progress(0);
+        double angle=fromPreset.seatAngle(rules.layout(),i,fromSeatCount,rules.seats(),t);
+        double r=fromPreset.seatRadius(rules.layout(),angle,t)+extra;
+        angle+=Math.atan2(front.getOffsetX(),-front.getOffsetZ());
+        return Vec3d.ofBottomCenter(pos).add(r*Math.sin(angle),extra==0?.57:0,-r*Math.cos(angle));
+    }
+
+    public Vec3d stand(UUID id) {
+        for (int i=0;i<rules.seats();i++) if (id.equals(maids[i])) {
+            return chair(i,.94);
+        }
+        return null;
+    }
+
+    private CardBindings bindings() { return CardBindings.get((ServerWorld)world); }
+
+    void broken() {
+        stopTable(true);
+    }
+
+    private boolean refreshSeats() {
+        ServerWorld server=(ServerWorld)world;
+        CardBindings state=bindings();
+        boolean changed=state.refresh(pos,maids,rules.seats());
+        for (int i=0;i<rules.seats();i++) if (maidSeat(i)) {
+            UUID id=maids[i];
+            Entity entity=server.getEntity(id);
+            if (entity==null || entity.isRemoved()) continue;
+            MaidBindStatus status=BilliardsMaidBridge.tryCheckMaidStatus(server,id);
+            if (owners[i]!=null || status==MaidBindStatus.INVALID_OR_DEAD || status==MaidBindStatus.WRONG_TASK) {
+                state.remove(pos,id);
+                maids[i]=null;
+                changed=true;
+                continue;
+            }
+            int tier=MaidSpeech.difficulty(entity);
+            String name=entity.getDisplayName().getString();
+            changed|=tiers[i]!=tier || !name.equals(names[i]);
+            tiers[i]=tier;
+            names[i]=name;
+        }
+        return changed;
+    }
+
+    private void notice(ServerPlayerEntity player,String key) {
+        player.sendMessage(Text.translatable("card.ballsports."+key),true);
+    }
+
+    private void manage(ServerPlayerEntity player,int action,int seat,UUID id) {
+        ServerWorld server=(ServerWorld)world;
+        if (refreshSeats()) sync();
+        if (action==28) {
+            List<NearbyMaidInfo> nearby=new ArrayList<>(BilliardsMaidBridge.tryFindNearbyTamedMaids(server,pos,12,player));
+            nearby.removeIf(info->{
+                Entity e=server.getEntity(info.uuid);
+                return e==null || e.hasVehicle() || e.squaredDistanceTo(Vec3d.ofCenter(pos))>144
+                        || BilliardsMaidBridge.tryCheckMaidStatus(server,info.uuid)!=MaidBindStatus.VALID;
+            });
+            if (nearby.isEmpty()) notice(player,"task");
+            else {
+                int free=0;
+                for (int i=0;i<rules.seats();i++) if (occupant(i)==null) free++;
+                if (free==0) notice(player,"full");
+            }
+            BallSportsServices.PLATFORM.sendToPlayer(player,ROSTER,buf->{
+                buf.writeBlockPos(pos);
+                buf.writeVarInt(Math.min(nearby.size(),128));
+                for (int i=0;i<Math.min(nearby.size(),128);i++) {
+                    NearbyMaidInfo info=nearby.get(i);
+                    buf.writeUuid(info.uuid);
+                    buf.writeString(info.name);
+                    buf.writeByte(MaidSpeech.difficulty(server.getEntity(info.uuid)));
+                }
+            });
+            return;
+        }
+        if (action==31) {
+            if (!playing && allMaids() && progress(0)>=1) start(player);
+            return;
+        }
+        if (playing || seat<0 || seat>=rules.seats()) return;
+        CardBindings state=bindings();
+        if (action==30) {
+            UUID current=maids[seat];
+            if (current==null) return;
+            if (!player.isCreative() && !state.mayRelease(current,player.getUuid())
+                    && BilliardsMaidBridge.tryResolveBindableMaid(server,current,player)==null) {
+                notice(player,"owner");
+                return;
+            }
+            release(seat);
+            state.remove(pos,current);
+            BilliardsMaidBridge.tryReleaseMaidMovement(server,current);
+        } else {
+            Entity entity=server.getEntity(id);
+            if (entity==null || entity.hasVehicle() || entity.squaredDistanceTo(Vec3d.ofCenter(pos))>144
+                    || BilliardsMaidBridge.tryResolveBindableMaid(server,id,player)==null
+                    || BilliardsMaidBridge.tryCheckMaidStatus(server,id)!=MaidBindStatus.VALID) {
+                notice(player,"task");
+                return;
+            }
+            if (owners[seat]!=null || !state.bind(pos,seat,id,player.getUuid())) {
+                notice(player,"full");
+                return;
+            }
+        }
+        refreshSeats();
+        sync();
+    }
+    public Text stakeName() { return stake.getName(); }
+    public CardLayout fromPreset() { return fromPreset; }
+    public int fromSeatCount() { return fromSeatCount; }
+    public double progress(float partial) {
+        return world == null ? 1 : CardLayout.progress(morphStartTick, world.getTime(), partial);
+    }
+
+    private boolean syncHost(boolean notifyTransfer) {
+        CardSeats.Transfer transfer=seatState.reconcile(owners,rules.seats(),playing?absent:0);
+        if (notifyTransfer && transfer.changed && transfer.previous!=null && transfer.current!=null
+                && world instanceof ServerWorld) {
+            ServerPlayerEntity nextHost=world.getServer().getPlayerManager().getPlayer(transfer.current);
+            Text name=nextHost!=null?nextHost.getName():Text.literal("Player");
+            for (int i=0;i<rules.seats();i++) {
+                ServerPlayerEntity p=online(i);
+                if (p!=null) p.sendMessage(Text.translatable("card.ballsports.host_changed",name),false);
+            }
+        }
+        return transfer.changed;
+    }
+
+    public TableSeatPicker.Result resolveJoinSeat(Vec3d hit, Vec3d playerPos) {
+        int count = Math.max(1, rules.seats());
+        double[] sx = new double[count];
+        double[] sz = new double[count];
+        boolean[] occ = new boolean[count];
+        for (int i = 0; i < count; i++) {
+            Vec3d c = chair(i, 0);
+            sx[i] = c.x;
+            sz[i] = c.z;
+            occ[i] = occupant(i) != null;
+        }
+        Vec3d refHit = hit != null ? hit : (playerPos != null ? playerPos : Vec3d.ofCenter(pos));
+        Vec3d refPlayer = playerPos != null ? playerPos : refHit;
+        return TableSeatPicker.pickByHitPosition(
+                refHit.x, refHit.z,
+                pos.getX() + 0.5D, pos.getZ() + 0.5D,
+                refPlayer.x, refPlayer.z,
+                sx, sz, occ, 0.35D);
+    }
+
+    void join(ServerPlayerEntity player) { join(player,player.getPos()); }
+
+    void join(ServerPlayerEntity player,Vec3d hit) {
+        if (recover || player.isSpectator() || !player.isAlive() || progress(0)<1) return;
+        if (refreshSeats()) sync();
+        int s=seat(player.getUuid());
+        if (s>=0) {
+            if (!CardSeatEntity.mount(this,s,player)) return;
+            if (playing && (absent & 1<<s)!=0) {
+                absent &= ~(1<<s);
+                syncHost(true);
+                sync();
+            } else {
+                seatState.recordJoin(player.getUuid());
+                if (syncHost(false)) sync();
+                else sendView(s);
+            }
+            return;
+        }
+        if (playing) return;
+        TableSeatPicker.Result pick = resolveJoinSeat(hit, player.getPos());
+        if (pick.status == TableSeatPicker.Status.SIT && pick.seatIndex >= 0
+                && CardSeatEntity.mount(this, pick.seatIndex, player)) {
+            int nearest = pick.seatIndex;
+            round=null;
+            standby=false;
+            owners[nearest]=player.getUuid();
+            seatState.recordJoin(player.getUuid());
+            syncHost(false);
+            idle=world.getTime()+2400;
+            sync();
+            return;
+        }
+        notice(player, pick.status == TableSeatPicker.Status.OCCUPIED ? "seat_occupied" : "full");
+    }
+
+    private ServerPlayerEntity online(int i) {
+        if (owners[i]==null) return null;
+        ServerPlayerEntity p=world.getServer().getPlayerManager().getPlayer(owners[i]);
+        return p!=null && p.isAlive() && !p.isSpectator() && p.getWorld()==world
+                && p.squaredDistanceTo(pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5)<=36 ? p : null;
+    }
+
+    private int available(ServerPlayerEntity p) {
+        if (p==null || p.isCreative()) return 0;
+        int count=vault.amount(p.getUuid());
+        for (int i=0;i<36;i++) {
+            ItemStack stack=p.getInventory().getStack(i);
+            if (ItemStack.canCombine(stake,stack)) count+=stack.getCount();
+        }
+        return count;
+    }
+
+    private boolean secure(int i,int chips) {
+        if (!rules.wagering() || owners[i]==null) return true;
+        UUID id=owners[i];
+        int total=CardVault.exposure(chips,rules.multiplier()), left=total-vault.amount(id);
+        if (left<=0) return true;
+        ServerPlayerEntity player=online(i);
+        if (available(player)<total) return false;
+        if (vault.contains(id) ? !vault.increase(id,total) : !vault.deposit(id,total,rules.seats())) return false;
+        for (int slot=0;slot<36 && left>0;slot++) {
+            ItemStack stack=player.getInventory().getStack(slot);
+            if (!ItemStack.canCombine(stake,stack)) continue;
+            int count=Math.min(left,stack.getCount());
+            stack.decrement(count);
+            left-=count;
+        }
+        player.getInventory().markDirty();
+        markDirty();
+        return true;
+    }
+
+    private void protect(Runnable transition) {
+        try {
+            transition.run();
+        } catch (RuntimeException failure) {
+            BallSportsMod.LOGGER.error("Interrupted card round at {}",pos,failure);
+            cancel();
+        }
+    }
+
+    private void act(ServerPlayerEntity player,int version,int action,int value,int[] indices) {
+        if (revision!=version || recover || !playing && progress(0)<1) return;
+        int s=seat(player.getUuid());
+        if (action==ACTION_SET_DIFFICULTY) {
+            if (playing && s<0 && !allMaids() && !player.hasPermissionLevel(2)) return;
+            if (rules.selectMaidDifficulty(value)) sync();
+            return;
+        }
+        if (action==ACTION_SEAT_OP) {
+            int from=(value>>8)&255, to=value&255;
+            CardSeats.OpResult op=seatState.validate(player.getUuid(),s,playing,rules.seats(),from,to,owners,maids);
+            if (op!=CardSeats.OpResult.MOVED && op!=CardSeats.OpResult.SWAPPED) {
+                if (op==CardSeats.OpResult.REJECT_PLAYING) notice(player,"seat_locked_playing");
+                else if (op==CardSeats.OpResult.REJECT_OCCUPIED || op==CardSeats.OpResult.REJECT_NOT_HOST)
+                    notice(player,"seat_occupied_denied");
+                else notice(player,"invalid");
+                return;
+            }
+            CardSeats.swap(owners,from,to);
+            CardSeats.swap(maids,from,to);
+            CardSeats.swapInt(tiers,from,to);
+            CardSeats.swap(names,from,to);
+            CardSeats.swapInt(itemNet,from,to);
+            ready=CardSeats.swapBits(ready,from,to);
+            bindings().swapSeats(pos,from,to);
+            ServerWorld server=(ServerWorld)world;
+            if (occupant(from)!=null) CardSeatEntity.relocate(this,from,server.getEntity(occupant(from)));
+            if (occupant(to)!=null) CardSeatEntity.relocate(this,to,server.getEntity(occupant(to)));
+            syncHost(false);
+            round=null;
+            sync();
+            return;
+        }
+        if (action==ACTION_SEAT_REMOVE) {
+            CardSeats.RemoveResult res=seatState.validateRemove(
+                    player.getUuid(),s,playing,rules.seats(),value,owners,maids);
+            if (res!=CardSeats.RemoveResult.REMOVED) return;
+            ServerWorld server=(ServerWorld)world;
+            if (owners[value]!=null) {
+                UUID kickedId=owners[value];
+                ServerPlayerEntity kicked=server.getServer().getPlayerManager().getPlayer(kickedId);
+                Text kickedName=kicked!=null?kicked.getName():Text.translatable("card.ballsports.human");
+                release(value);
+                owners[value]=null;
+                ready&=~(1<<value);
+                itemNet[value]=0;
+                int refunded=vault.refundOne(kickedId);
+                syncHost(false);
+                round=null;
+                if (refunded>0) deliver(Collections.singletonMap(kickedId,refunded));
+                else sync();
+                if (kicked!=null) kicked.sendMessage(Text.translatable("card.ballsports.seat_removed_you",player.getName()),false);
+                for (int i=0;i<rules.seats();i++) {
+                    ServerPlayerEntity p=online(i);
+                    if (p!=null) p.sendMessage(Text.translatable("card.ballsports.seat_removed_notice",kickedName),false);
+                }
+            } else if (maids[value]!=null) {
+                UUID maidId=maids[value];
+                String removedName=names[value];
+                Entity maidEntity=server.getEntity(maidId);
+                Text mName=removedName!=null && !removedName.isEmpty()?Text.literal(removedName)
+                        :(maidEntity!=null?maidEntity.getDisplayName():Text.translatable("card.ballsports.maid_tag"));
+                release(value);
+                bindings().remove(pos,maidId);
+                BilliardsMaidBridge.tryReleaseMaidMovement(server,maidId);
+                maids[value]=null;
+                tiers[value]=0;
+                names[value]="";
+                itemNet[value]=0;
+                ready&=~(1<<value);
+                refreshSeats();
+                round=null;
+                sync();
+                for (int i=0;i<rules.seats();i++) {
+                    ServerPlayerEntity p=online(i);
+                    if (p!=null) p.sendMessage(Text.translatable("card.ballsports.seat_removed_notice",mName),false);
+                }
+            }
+            return;
+        }
+        if (action==CardRules.SPEED || action==CardRules.SOUNDS || action==CardRules.VOICES) {
+            if (playing && s<0 && !allMaids() && !player.hasPermissionLevel(2)) return;
+            rules.cycle(action);
+            if (action==CardRules.VOICES && !rules.voices()) voiceSubtitle.clear();
+            if (playing && round!=null && action==CardRules.SPEED && maidSeat(round.actor()))
+                thinkAt=deadline-600+rules.speed().delay(RANDOM);
+            sync();
+            return;
+        }
+        if (action==CardRules.SORT && playing && s>=0 && mounted(player)) {
+            sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.38f,.85f);
+            return;
+        }
+        if (action==19 && (playing || round!=null || locked)) {
+            boolean allowed=s>=0 || player.isCreative() || player.hasPermissionLevel(2);
+            for (UUID maid:maids) if (maid!=null && bindings().mayRelease(maid,player.getUuid())) allowed=true;
+            if (!allowed) { notice(player,"no_stop"); return; }
+            stopTable(false);
+            for (ServerPlayerEntity nearby:((ServerWorld)world).getPlayers())
+                if (nearby.squaredDistanceTo(Vec3d.ofCenter(pos))<256)
+                    nearby.sendMessage(Text.translatable("card.ballsports.stopped",player.getName()),false);
+            return;
+        }
+        if (action==9 && playing && s>=0 && mounted(player) && world.getTime()-gestureTick>=(throwing?9:5)) {
+            gesture(s,false);
+            world.updateListeners(pos,getCachedState(),getCachedState(),2);
+            return;
+        }
+        if (action==23) { join(player); return; }
+        if (action==27 && s>=0 && !playing && !ready(s)) {
+            for (int j=1;j<rules.seats();j++) {
+                int target=(s+j)%rules.seats();
+                if (occupant(target)!=null) continue;
+                owners[target]=owners[s];
+                owners[s]=null;
+                CardSeatEntity.relocate(this,target,player);
+                syncHost(false);
+                round=null;
+                sync();
+                break;
+            }
+            return;
+        }
+        if (action==24 && s>=0) {
+            release(s);
+            if (playing) {
+                absent|=1<<s;
+                forfeited|=1<<s;
+                syncHost(true);
+                sync();
+            } else {
+                owners[s]=null;
+                syncHost(true);
+                cancel();
+            }
+            return;
+        }
+        if (playing) {
+            int code=action-32;
+            if (round==null || s<0 || !mounted(player) || (absent & 1<<s)!=0 || code<0 || code>=CardRound.Action.values().length) return;
+            CardRound.Action move=CardRound.Action.values()[code];
+            CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(round,s);
+            CardVfx.Context vfxCtx=CardVfx.Context.capture(round,s,value);
+            if (round.act(s,move,value,indices)) {
+                changed(move!=CardRound.Action.SHOUT && move!=CardRound.Action.CATCH,ctx,vfxCtx);
+            } else player.sendMessage(Text.translatable("card.ballsports.invalid"),true);
+            return;
+        }
+        if (action==8 || action==25) {
+            if (s<0) {
+                join(player);
+                s=seat(player.getUuid());
+            }
+            if (s<0) return;
+            if (ready(s)) { cancel(); return; }
+            if (!mounted(player)) return;
+            if (rules.wagering() && !safe(stake) || !secure(s,1)) {
+                player.sendMessage(Text.translatable("card.ballsports.deposit_failed"),true);
+                return;
+            }
+            ready|=1<<s;
+            idle=world.getTime()+2400;
+            round=null;
+            sync();
+            return;
+        }
+        if (action==26 && s>=0 && ready(s)) { start(player); return; }
+        if (locked) return;
+        if (action >= 10 && action <= 18) {
+            ItemStack item = player.getInventory().getStack(action - 10);
+            if (!safe(item)) { notice(player,"unsafe"); return; }
+            stake = item.copyWithCount(1);
+        } else if (action == CardRules.SPECTATORS || action <= 7 || action>=20 && action<=22 || action == ACTION_SET_GAME || action == ACTION_SET_SEATS) {
+            boolean shapeChange = action <= 2 || action == ACTION_SET_GAME || action == ACTION_SET_SEATS;
+            if (shapeChange && progress(0) < 1) return;
+            if (shapeChange && s<0) {
+                for (UUID id:owners) if (id!=null) return;
+            }
+            CardLayout old = rules.layout();
+            int count = rules.seats();
+            NbtCompound previous=new NbtCompound();
+            if (shapeChange) rules.write(previous);
+            if (action == ACTION_SET_GAME) {
+                CardRules.Game[] games = CardRules.Game.values();
+                if (value < 0 || value >= games.length) return;
+                if (!rules.selectGame(games[value])) return;
+            } else if (action == ACTION_SET_SEATS) {
+                if (!rules.game().accepts(value)) return;
+                if (value == rules.seats()) return;
+                rules.resize(value);
+            } else {
+                rules.cycle(action);
+            }
+            if (shapeChange) {
+                if (rules.seats()<count) {
+                    int occupied=0;
+                    for (int i=0;i<count;i++) if (occupant(i)!=null) occupied++;
+                    if (occupied>rules.seats()) {
+                        rules.read(previous);
+                        notice(player,"full");
+                        return;
+                    }
+                    for (int i=rules.seats();i<count;i++) if (occupant(i)!=null) {
+                        bindings().compact(pos,owners,maids);
+                        break;
+                    }
+                }
+                refreshSeats();
+                syncHost(true);
+            }
+            while (rules.multiplier() > stake.getMaxCount()) rules.cycle(7);
+            if (shapeChange) {
+                fromPreset = old;
+                fromSeatCount = count;
+                morphStartTick = world.getTime();
+                world.playSound(null, pos, SoundEvents.BLOCK_BARREL_OPEN, SoundCategory.BLOCKS, .6f, 1.25f);
+                ((ServerWorld) world).spawnParticles(ParticleTypes.WAX_ON, pos.getX()+.5, pos.getY()+1.1,
+                        pos.getZ()+.5, 9, .8, .04, .8, .02);
+            }
+        } else return;
+        round=null;
+        sync();
+    }
+
+    private void cancel() {
+        ready=0;
+        round=null;
+        voiceTracker.reset();
+        if (vault.locked()) abortRound();
+        else sync();
+    }
+
+    private void start(ServerPlayerEntity player) {
+        if (rules.wagering() && !safe(stake)) { notice(player,"unsafe"); return; }
+        standby=false;
+        int count=0,humans=0;
+        for (int i=0;i<rules.seats();i++) if (occupant(i)!=null) {
+            if (maidSeat(i)) {
+                if (rules.wagering() && !mounted(((ServerWorld)world).getEntity(maids[i]))) {
+                    notice(player,"waiting");
+                    return;
+                }
+                count++;
+                continue;
+            }
+            humans++;
+            if (!ready(i) || !mounted(online(i))) {
+                player.sendMessage(Text.translatable("card.ballsports.waiting"),true);
+                return;
+            }
+            count++;
+        }
+        boolean resize=humans>0 && count<rules.seats() && rules.game().min==2 && rules.game().accepts(count);
+        if (!resize && count!=rules.seats() && (count!=1 || rules.wagering() || humans==0)) {
+            player.sendMessage(Text.translatable("card.ballsports.waiting"),true);
+            return;
+        }
+        int[] stacks=new int[resize?count:rules.seats()];
+        int index=0;
+        for (int i=0;i<rules.seats();i++) {
+            if (resize && occupant(i)==null) continue;
+            int available=rules.wagering() && owners[i]!=null?available(online(i))/rules.multiplier():64;
+            stacks[index++]=available*rules.multiplier()>=CardVault.exposure(64,rules.multiplier())?64:available;
+            if (rules.wagering() && owners[i]!=null && available*rules.multiplier()<CardVault.exposure(CardRound.liability(rules,i),rules.multiplier())) {
+                player.sendMessage(Text.translatable("card.ballsports.deposit_failed"),true);
+                return;
+            }
+        }
+        if (resize) {
+            fromPreset=rules.layout();
+            fromSeatCount=rules.seats();
+            bindings().compact(pos,owners,maids);
+            rules.resize(count);
+            refreshSeats();
+            syncHost(true);
+            morphStartTick=world.getTime();
+        }
+        roundId=revision+1;
+        round=CardRound.create(rules,RANDOM,dealer,stacks);
+        if (rules.game()==CardRules.Game.BLACKJACK && shoe.size()>104) {
+            round.deck.clear();
+            round.deck.addAll(shoe);
+        }
+        shoe.clear();
+        if (!vault.start(rules.wagering()?humans:0)) { cancel(); return; }
+        for (int i=0;i<stacks.length;i++) if (!secure(i,round.reserve[i])) { cancel(); return; }
+        round.funding=this::secure;
+        dealer=(dealer+1)%stacks.length;
+        ready=absent=forfeited=0;
+        changed(true,null,null);
+    }
+
+    private long lastSound=-100,resultAt=-1;
+
+    private void sound(SoundEvent event,float volume,float pitch) {
+        long now=world.getTime();
+        int radius=rules.soundRadius(now-lastSound);
+        if (radius==0) return;
+        Vec3d center=Vec3d.ofCenter(pos);
+        world.getServer().getPlayerManager().sendToAround(null,center.x,center.y,center.z,radius,
+                world.getRegistryKey(),new PlaySoundS2CPacket(RegistryEntry.of(event),SoundCategory.BLOCKS,
+                        center.x,center.y,center.z,volume,pitch,world.random.nextLong()));
+        lastSound=now;
+    }
+
+    private void actionFeedback() {
+        CardRound.View v=round.view(-1);
+        Action action=v.lastAction;
+        int seat=v.lastSeat;
+        if (action==null) return;
+        if (maidSeat(seat)) {
+            Entity maid=((ServerWorld)world).getEntity(maids[seat]);
+            if (maid instanceof LivingEntity && mounted(maid)) {
+                LivingEntity rider=(LivingEntity)maid;
+                rider.swingHand(rider.getMainArm()==Arm.RIGHT?Hand.MAIN_HAND:Hand.OFF_HAND,true);
+            }
+        }
+        if (action==Action.PLAY || maidSeat(seat) && (action==Action.CALL || action==Action.HIT
+                || action==Action.RAISE || action==Action.ALL_IN || action==Action.DRAW)) gesture(seat,true);
+        switch (action) {
+            case PLAY:
+                if (round instanceof LandlordRound && LandlordPlay.read(round.board).bomb())
+                    sound(SoundEvents.BLOCK_NOTE_BLOCK_BASS.value(),.8f,.8f);
+                else if (round instanceof UnoRound && v.board[0]>=52)
+                    sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.5f,1.5f);
+                else sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.55f,1.28f);
+                break;
+            case SHOUT: case CATCH: sound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(),.45f,1.55f); break;
+            case ALL_IN: sound(SoundEvents.BLOCK_AMETHYST_BLOCK_BREAK,.55f,1.35f); break;
+            case BET:
+                if (round instanceof DealerRound && seat==rules.seats()-1)
+                    sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.65f,1.1f);
+                else sound(SoundEvents.BLOCK_AMETHYST_BLOCK_STEP,.55f,1.45f);
+                break;
+            case CALL: case RAISE: case DOUBLE_DOWN: case INSURE:
+                sound(SoundEvents.BLOCK_AMETHYST_BLOCK_STEP,.55f,1.45f); break;
+            case DRAW: case HIT: case SPLIT: sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.45f,1.05f); break;
+            default: sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.32f,1.15f);
+        }
+    }
+
+    private void playMaid(int seat,CardAi.Move move) {
+        Action action=move.action;
+        CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(round,seat);
+        CardVfx.Context vfxCtx=CardVfx.Context.capture(round,seat,move.amount);
+        if (!move.apply(round,seat)) throw new IllegalStateException("Rejected maid action "+action);
+        changed(action!=Action.CATCH && action!=Action.SHOUT,ctx,vfxCtx);
+    }
+
+    private void emitVoice(CardVoiceRouter.Event event) {
+        if (event==null || !rules.voices() || !(world instanceof ServerWorld)) return;
+        ServerWorld server=(ServerWorld)world;
+        if (event.seat<0 || event.seat>=rules.seats()) return;
+        UUID maidId=maids[event.seat];
+        Entity maid=maidId==null?null:server.getEntity(maidId);
+        if (maid==null || !maid.isAlive()) return;
+        if (!voiceTracker.tryAcquire(event.voice,world.getTime())) return;
+        CardVoice.playNative(server,maid,event.voice,CardVoice.HEARING_RADIUS);
+        String speaker=maidName(event.seat);
+        if (speaker.isEmpty()) speaker=maid.getDisplayName().getString();
+        Vec3d center=Vec3d.ofCenter(pos);
+        Map<UUID,Double> distMap=new HashMap<UUID,Double>();
+        Map<UUID,ServerPlayerEntity> byUuid=new HashMap<UUID,ServerPlayerEntity>();
+        for (ServerPlayerEntity p:server.getPlayers()) {
+            distMap.put(p.getUuid(),p.squaredDistanceTo(center));
+            byUuid.put(p.getUuid(),p);
+        }
+        Text chat=CardVoice.spectatorChat(speaker,event.voice);
+        for (UUID spectatorId:CardVoice.selectSpectatorRecipients(distMap,owners,rules.seats(),CardVoice.HEARING_RADIUS)) {
+            ServerPlayerEntity spectator=byUuid.get(spectatorId);
+            if (spectator!=null && !spectator.isDisconnected()) spectator.sendMessage(chat,false);
+        }
+        int seq=++voiceSeq;
+        String finalSpeaker=speaker;
+        for (int i=0;i<rules.seats();i++) {
+            ServerPlayerEntity seated=online(i);
+            if (seated==null) continue;
+            BallSportsServices.PLATFORM.sendToPlayer(seated,VOICE,buf -> {
+                buf.writeBlockPos(pos);
+                buf.writeInt(seq);
+                buf.writeByte(event.seat);
+                buf.writeString(finalSpeaker);
+                buf.writeByte(event.voice.ordinal());
+            });
+        }
+    }
+
+    private void emitVfx(List<CardVfx.Event> events) {
+        if (events==null || events.isEmpty() || !(world instanceof ServerWorld)) return;
+        ServerWorld server=(ServerWorld)world;
+        Vec3d center=Vec3d.ofCenter(pos);
+        double maxDistSq=CardVfx.SYNC_RADIUS*CardVfx.SYNC_RADIUS;
+        List<ServerPlayerEntity> nearby=new ArrayList<ServerPlayerEntity>();
+        for (ServerPlayerEntity p:server.getPlayers()) {
+            if (!p.isDisconnected() && p.squaredDistanceTo(center)<=maxDistSq) nearby.add(p);
+        }
+        if (nearby.isEmpty()) return;
+        for (CardVfx.Event ev:events) {
+            if (ev==null || ev.preset==null) continue;
+            for (ServerPlayerEntity p:nearby) {
+                BallSportsServices.PLATFORM.sendToPlayer(p,VFX,buf -> {
+                    buf.writeBlockPos(pos);
+                    buf.writeByte(ev.preset.ordinal());
+                    buf.writeByte(ev.actorSeat);
+                    buf.writeByte(ev.targetSeat);
+                    buf.writeByte(ev.seatMask);
+                    buf.writeByte(ev.colorIndex);
+                    buf.writeByte(ev.direction);
+                });
+            }
+        }
+    }
+
+    private void changed(boolean resetClock,CardVoiceRouter.Context before,CardVfx.Context vfxBefore) {
+        boolean[] maidMask=new boolean[rules.seats()];
+        for (int i=0;i<maidMask.length;i++) maidMask[i]=maidSeat(i);
+        if (round.steps==0) {
+            sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.65f,.82f);
+            voiceTracker.reset();
+            emitVoice(CardVoiceRouter.onStart(round,maidMask));
+        } else {
+            actionFeedback();
+            emitVoice(CardVoiceRouter.onStep(round,before,maidMask));
+            emitVfx(CardVfx.resolveStep(round,vfxBefore));
+        }
+        if (round.done()) {
+            resultAt=world.getTime()+12;
+            Map<UUID,Integer> deposits=vault.snapshot();
+            checkAttendance();
+            Map<UUID,Integer> awards=vault.finish(rules.wagering()?owners:new UUID[8],round.net,
+                    rules.multiplier(),forfeited,deposits.size()<round.net.length?budget():null,clock());
+            for (int i=0;i<rules.seats();i++)
+                itemNet[i]=awards.getOrDefault(owners[i],0)-deposits.getOrDefault(owners[i],0);
+            if (rules.game()==CardRules.Game.BLACKJACK) shoe.addAll(round.deck);
+            deadline=0;
+            idle=world.getTime()+2400;
+            deliver(awards);
+        } else {
+            if (resetClock) {
+                deadline=world.getTime()+600;
+                thinkAt=world.getTime()+rules.speed().delay(RANDOM);
+            } else if (thinkAt<=world.getTime()) thinkAt=world.getTime()+CardDisplay.PREVIEW;
+            catcher=-1;
+            if (round instanceof UnoRound && ((UnoRound)round).vulnerable>=0) {
+                for (int j=0;j<rules.seats();j++) {
+                    int i=(round.actor()+j)%rules.seats();
+                    if (maidSeat(i) && round.legal(i).contains(CardRound.Action.CATCH) && CardAi.catches(rules.maidTier(),RANDOM)) {
+                        catcher=i;
+                        catchAt=world.getTime()+18;
+                        break;
+                    }
+                }
+            }
+            sync();
+        }
+    }
+
+    private void sendView(int i) {
+        if (round==null || owners[i]==null) return;
+        ServerPlayerEntity player=online(i);
+        if (player==null) return;
+        sendPacket(player,CardSnapshot.encode(round.recipient(i)));
+    }
+
+    private void updateWatchers(boolean force) {
+        if ((round==null || !rules.spectators()) && watchers.isEmpty()) return;
+        java.util.Set<ServerPlayerEntity> nearby=new java.util.HashSet<>();
+        int[] data=null;
+        if (round!=null && rules.spectators()) {
+            ServerWorld level=(ServerWorld)world;
+            for (ServerPlayerEntity player:level.getChunkManager().threadedAnvilChunkStorage
+                    .getPlayersWatchingChunk(new net.minecraft.util.math.ChunkPos(pos),false)) {
+                // A disconnected or temporarily dismounted participant still owns the seat.
+                if (seat(player.getUuid())>=0 || player.squaredDistanceTo(Vec3d.ofCenter(pos))>24*24) continue;
+                nearby.add(player);
+                if (force || !watchers.contains(player)) {
+                    if (data==null) data=CardSnapshot.encode(round.recipient(-1));
+                    sendPacket(player,data);
+                }
+            }
+        }
+        for (ServerPlayerEntity player:watchers)
+            if (!nearby.contains(player) && player.getWorld()==world && !player.isDisconnected())
+                sendPacket(player,new int[0]);
+        watchers.clear();
+        watchers.addAll(nearby);
+    }
+
+    private void sendPacket(ServerPlayerEntity player,int[] data) {
+        BallSportsServices.PLATFORM.sendToPlayer(player,VIEW,buf -> {
+            buf.writeBlockPos(pos);
+            buf.writeInt(revision);
+            buf.writeIntArray(data);
+        });
+    }
+
+    public boolean beginRound() {
+        if (!(world instanceof ServerWorld) || recover || progress(0)<1 || playing) return false;
+        for (int i=0;i<rules.seats();i++) if (ready(i) && online(i)!=null) {
+            start(online(i));
+            return playing;
+        }
+        return false;
+    }
+
+    /** Engines convert their chip balances and rule multipliers to whole stake items. */
+    public interface Settlement {
+        Map<UUID, Integer> payouts(CardRules rules, Map<UUID, Integer> deposits);
+    }
+
+    public void settleChips(Settlement settlement) {
+        if (!(world instanceof ServerWorld) || !vault.playing()) return;
+        settleRound(settlement.payouts(rules, vault.snapshot()));
+    }
+
+    public void settleRound(Map<UUID, Integer> payouts) {
+        if (world instanceof ServerWorld) deliver(vault.settle(payouts));
+    }
+
+    public void abortRound() {
+        if (world instanceof ServerWorld && vault.locked()) {
+            ready=0;
+            round=null;
+            deliver(vault.refund());
+        }
+    }
+
+    private void deliver(Map<UUID, Integer> claims) {
+        markDirty();
+        for (Map.Entry<UUID, Integer> claim : claims.entrySet()) {
+            ServerPlayerEntity player = world.getServer().getPlayerManager().getPlayer(claim.getKey());
+            for (int left = claim.getValue(); left > 0; left -= stake.getMaxCount()) {
+                ItemStack stack = stake.copyWithCount(Math.min(left, stake.getMaxCount()));
+                if (player != null && player.isAlive() && !player.isCreative()) player.getInventory().insertStack(stack);
+                if (!stack.isEmpty()) {
+                    ItemEntity drop = new ItemEntity(world, pos.getX()+.5, pos.getY()+1.25, pos.getZ()+.5, stack);
+                    drop.setOwner(claim.getKey());
+                    drop.setNeverDespawn();
+                    drop.setInvulnerable(true);
+                    world.spawnEntity(drop);
+                }
+            }
+        }
+        sync();
+    }
+
+    private void checkAttendance() {
+        for (int i=0;i<rules.seats();i++) if (owners[i]!=null) {
+            ServerPlayerEntity p=online(i);
+            if (!mounted(p) || rules.wagering() && p.isCreative() || p.isDisconnected()) {
+                absent|=1<<i;
+                forfeited|=1<<i;
+            }
+        }
+    }
+
+    public static void serverTick(World world, BlockPos pos, BlockState state, CardTableBlockEntity table) {
+        if ((table.firstTick || world.getTime()%10==0) && table.refreshSeats()) table.sync();
+        if (table.firstTick) CardTableBlock.placeParts(world,pos);
+        table.firstTick=false;
+        if (world.getTime()%10==0) table.updateWatchers(false);
+        for (int i=0;i<table.rules.seats();i++) if (!table.standby && table.maidSeat(i) && world.getTime()%5==0 && table.progress(0)>=1) {
+            Entity maid=((ServerWorld)world).getEntity(table.maids[i]);
+            if (maid!=null && maid.isAlive() && !maid.hasVehicle() && (maid.squaredDistanceTo(table.chair(i,.94))<.36 || maid.squaredDistanceTo(table.chair(i,0))<.16))
+                CardSeatEntity.mount(table,i,maid);
+        }
+        if (table.recover) {
+            table.recover = false;
+            table.abortRound();
+        }
+        if (table.morphStartTick >= 0 && table.progress(0) >= 1) {
+            table.morphStartTick = -1;
+            world.playSound(null, pos, SoundEvents.BLOCK_BARREL_CLOSE, SoundCategory.BLOCKS, .55f, 1.1f);
+        }
+        if (table.round!=null && table.gestureSeat>=0 && table.throwing && world.getTime()-table.gestureTick==8)
+            table.sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.42f,1.6f);
+        if (world.getTime()==table.resultAt && table.round!=null && table.round.done()) {
+            boolean natural=table.rules.game()==CardRules.Game.BLACKJACK
+                    && table.round.hands.stream().anyMatch(DealerRound::natural);
+            table.sound(natural?SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value():SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP,
+                    .55f,natural?1.6f:1.15f);
+        }
+        if (table.playing && table.round!=null) {
+            table.checkAttendance();
+            if (table.syncHost(true)) table.sync();
+            if (table.rules.wagering()) for (int i=0;i<table.rules.seats();i++)
+                if (table.owners[i]==null && (!table.maidSeat(i) || !table.mounted(((ServerWorld)world).getEntity(table.maids[i])))) {
+                    table.stopTable(false);
+                    return;
+                }
+            int actor=table.round.actor();
+            if (table.catcher>=0 && world.getTime()>=table.catchAt && table.maidSeat(table.catcher)
+                    && table.round.legal(table.catcher).contains(Action.CATCH)) {
+                int seat=table.catcher;
+                table.catcher=-1;
+                table.protect(()->table.playMaid(seat,new CardAi.Move(CardRound.Action.CATCH,0)));
+            } else if (table.maidSeat(actor)) {
+                if (world.getTime()>=table.thinkAt)
+                    table.protect(()->table.playMaid(actor,new CardAi(table.rules,table.round.view(actor),table.rules.maidTier(),RANDOM).decide()));
+            } else if (world.getTime()>=table.deadline || world.getTime()%6==0
+                    && ((table.absent & 1<<actor)!=0 || table.online(actor)==null)) {
+                table.protect(() -> {
+                    CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(table.round,actor);
+                    CardVfx.Context vfxCtx=CardVfx.Context.capture(table.round,actor,0);
+                    int before=table.round.steps;
+                    if (table.owners[actor]==null && !table.rules.wagering()
+                            && table.round.legal(actor).contains(CardRound.Action.CALL)) {
+                        table.round.act(actor,CardRound.Action.CALL,0);
+                    } else table.round.timeout();
+                    if (before==table.round.steps) table.cancel();
+                    else table.changed(true,ctx,vfxCtx);
+                });
+            }
+        } else if (world.getTime()%5==0) {
+            boolean removed=false;
+            for (int i=0;i<table.rules.seats();i++) if (table.owners[i]!=null
+                    && (!table.mounted(table.online(i)) || table.ready!=0 && world.getTime()>=table.idle)) {
+                table.owners[i]=null;
+                removed=true;
+            }
+            if (removed) {
+                table.syncHost(true);
+                table.cancel();
+            }
+        }
+    }
+
+    private void sync() {
+        revision++;
+        locked = vault.locked() || ready!=0;
+        playing = vault.playing();
+        publicView=round==null?null:round.view(-1);
+        updateWatchers(true);
+        for (int i=0;i<rules.seats();i++) sendView(i);
+        markDirty();
+        world.updateListeners(pos, getCachedState(), getCachedState(), 3);
+    }
+
+    private NbtCompound view() {
+        NbtCompound tag = new NbtCompound();
+        rules.write(tag);
+        NbtCompound stakeNbt = new NbtCompound();
+        stake.writeNbt(stakeNbt);
+        tag.put("stake", stakeNbt);
+        tag.putInt("revision", revision);
+        tag.putBoolean("locked", locked);
+        tag.putBoolean("playing", playing);
+        for (int i = 0; i < owners.length; i++) if (owners[i] != null) tag.putUuid("seat"+i, owners[i]);
+        if (seatState.host() != null) tag.putUuid("host", seatState.host());
+        return tag;
+    }
+
+    @Override public boolean copyItemDataRequiresOperator() { return true; }
+
+    @Override public void setStackNbt(ItemStack stack) {
+        super.setStackNbt(stack);
+        NbtCompound tag = net.minecraft.item.BlockItem.getBlockEntityNbt(stack);
+        if (tag != null) {
+            tag.remove("vault");
+            tag.remove("vaultPos");
+            tag.remove("locked");
+            tag.remove("playing");
+            for (int i = 0; i < owners.length; i++) tag.remove("seat"+i);
+            tag.remove("host");
+        }
+    }
+
+    @Override public NbtCompound toInitialChunkDataNbt() {
+        NbtCompound tag = view();
+        tag.putInt("cardRound",roundId);
+        CardSnapshot.publish(tag,round);
+        tag.putInt("ready",ready);
+        tag.putLong("deadline",deadline);
+        tag.putLong("thinkAt",thinkAt);
+        tag.putLong("gesture",gestureTick);
+        tag.putInt("gestureSeat",gestureSeat);
+        tag.putBoolean("throwing",throwing);
+        if (round!=null && round.done()) tag.putIntArray("itemNet",itemNet);
+        for (int i = 0; i < maids.length; i++) if (maids[i] != null) {
+            tag.putUuid("maid"+i, maids[i]);
+            tag.putInt("tier"+i,tiers[i]);
+            tag.putString("maidName"+i,maidName(i));
+        }
+        return tag;
+    }
+
+    /** Forge 1.20.1 IForgeBlockEntity#getRenderBoundingBox：覆盖牌桌、座椅与悬空手牌扇。 */
+    public Box getRenderBoundingBox() {
+        BlockPos p = this.getPos();
+        return new Box(p.getX() - 2.6D, p.getY() - 0.1D, p.getZ() - 2.6D,
+                p.getX() + 3.6D, p.getY() + 2.6D, p.getZ() + 3.6D);
+    }
+
+    @Override public Packet<ClientPlayPacketListener> toUpdatePacket() {
+        return BlockEntityUpdateS2CPacket.create(this, be -> {
+            NbtCompound tag = toInitialChunkDataNbt();
+            tag.putLong("morphStartTick", morphStartTick);
+            tag.putString("fromPreset", fromPreset.name());
+            tag.putInt("fromSeatCount", fromSeatCount);
+            return tag;
+        });
+    }
+
+    @Override protected void writeNbt(NbtCompound tag) {
+        super.writeNbt(tag);
+        tag.copyFrom(view());
+        tag.putLong("vaultPos", pos.asLong());
+        vault.write(tag);
+    }
+
+    @Override public void readNbt(NbtCompound tag) {
+        super.readNbt(tag);
+        rules.read(tag);
+        if (!rules.voices()) voiceSubtitle.clear();
+        publicView=CardSnapshot.decode(tag.getIntArray("tableView"));
+        ready=tag.getInt("ready");
+        deadline=tag.getLong("deadline");
+        thinkAt=tag.getLong("thinkAt");
+        gestureTick=tag.getLong("gesture");
+        gestureSeat=tag.getInt("gestureSeat");
+        throwing=tag.getBoolean("throwing");
+        int[] items=tag.getIntArray("itemNet");
+        if (items.length==8) System.arraycopy(items,0,itemNet,0,8);
+        revision = tag.getInt("revision");
+        snapshots.update(revision,tag.getInt("cardRound"),publicView);
+        locked = tag.getBoolean("locked");
+        playing = tag.getBoolean("playing");
+        for (int i = 0; i < owners.length; i++) owners[i] = tag.containsUuid("seat"+i) ? tag.getUuid("seat"+i) : null;
+        seatState.setHost(tag.containsUuid("host") ? tag.getUuid("host") : null);
+        for (int i = 0; i < maids.length; i++) {
+            maids[i] = tag.containsUuid("maid"+i) ? tag.getUuid("maid"+i) : null;
+            tiers[i]=tag.getInt("tier"+i);
+            names[i]=tag.getString("maidName"+i);
+        }
+        if (viewer!=null) {
+            spectatorView(viewer);
+            snapshots.result(revision,seat(viewer),publicView);
+        }
+        stake = ItemStack.fromNbt(tag.getCompound("stake"));
+        if (stake.isEmpty()) stake = new ItemStack(Items.EMERALD);
+        morphStartTick = tag.contains("morphStartTick") ? tag.getLong("morphStartTick") : -1;
+        fromPreset = morphStartTick < 0 ? rules.layout() : CardLayout.valueOf(tag.getString("fromPreset"));
+        fromSeatCount = morphStartTick < 0 ? rules.seats() : tag.getInt("fromSeatCount");
+        if (tag.contains("vault") && tag.getLong("vaultPos") == pos.asLong()) {
+            vault.read(tag);
+            recover = vault.locked();
+            playing = false;
+            locked = recover;
+            Arrays.fill(owners,null);
+            seatState.clear();
+        }
+    }
+}

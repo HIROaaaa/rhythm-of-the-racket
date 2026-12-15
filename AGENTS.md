@@ -1,7 +1,14 @@
 # Repository Engineering Conventions
 
-1. **Workspace Isolation**: Store all session handoffs, stage plans, audit reports, manual logs, and local scripts under `.ai/` (`.ai/handoffs/`, `.ai/plans/`, `.ai/audits/`, `.ai/logs/`, `.ai/scripts/`). Never commit them to the repository root or `docs/`.
-2. **Source Comment Hygiene**: Keep code comments focused on implementation intent, physical constraints, and boundary invariants. Do not record conversation history, feedback rounds, internal section numbers, or local paths.
-3. **Dual-Branch Build Rules**: Only `main` (MC 1.20.1 Forge / JDK 17, supports root `./gradlew build`) and `mc/1.21.1` (MC 1.21.1 NeoForge / JDK 21, requires launching Gradle with JDK 21) are actively maintained. Never hardcode local JDK paths in `gradle.properties`.
-4. **Architecture & Package Boundaries**: Root package is `io.github.hiroaaaa.ballsports` and `MOD_ID` is fixed as `ballsports`. Keep `common/` compliant with `tools/java8_check.js` and `tools/arch_check.js`, and avoid static references to client-only classes from non-client packages.
-5. **Versioning & Changelog**: Follow Semantic Versioning (use `-beta.x` for pre-releases; never overwrite published releases). Keep `CHANGELOG.md` concise and limited to player-facing changes and fixes.
+1. **Minimal Diff & No Refactoring**: Prefer surgical, minimal incremental changes. Do NOT refactor existing modules, rewrite working systems, or rename/split unrelated classes unless explicitly requested—or unless a small, localized refactor is clearly lower-cost and lower-risk than patching.
+2. **Strict Branch & Loader Isolation**: Stay strictly on the current Git branch unless explicitly asked to switch or port.
+   - When working on `mc/1.21.1` (NeoForge / JDK 21), NEVER switch to `main`, modify anything under `forge/`, or run `:forge:*` tasks.
+   - When working on `main` (Forge / JDK 17), NEVER modify anything under `neoforge/` or run `:neoforge:*` tasks.
+   - NEVER run `git push` unless explicitly instructed.
+3. **Dual-Branch Build Rules**: Only `main` (MC 1.20.1 Forge / JDK 17) and `mc/1.21.1` (MC 1.21.1 NeoForge / JDK 21) are actively maintained. Never hardcode local JDK paths or alter mod version in `gradle.properties` unless asked. Always run `./gradlew --stop` (or `.\gradlew.bat --stop`) after builds and clean temporary `run/` directories before committing.
+4. **Architecture, Server Safety & Quality Gates**: Root package is `io.github.hiroaaaa.ballsports` and `MOD_ID` is `ballsports`. Keep `common/` compliant with `tools/java8_check.js`, `tools/arch_check.js`, and `tools/pre_push_check.js --all`. Never statically reference client-only classes from non-client packages, and keep optional mod integrations (e.g., Touhou Little Maid) strictly soft-dependency safe so dedicated servers boot cleanly without them.
+5. **Localization & Audio Assets**: Maintain 100% key parity between `zh_cn.json` and `en_us.json`. All in-game 3D sound effects must be valid Mono Ogg Vorbis (`.ogg`).
+6. **Workspace Isolation**: Store all session handoffs, stage plans, audit reports, manual logs, and local scripts under `.ai/` (`.ai/handoffs/`, `.ai/plans/`, `.ai/audits/`, `.ai/logs/`, `.ai/scripts/`). Never commit them to the repository root or `docs/`.
+7. **Source Comment Hygiene**: Keep code comments focused on implementation intent, physical constraints, and boundary invariants. Do not record conversation history, feedback rounds, internal section numbers, or local paths.
+8. **Versioning & Changelog**: Follow Semantic Versioning (use `-beta.x` for pre-releases; never overwrite published releases). Keep `CHANGELOG.md` concise and limited to player-facing changes and fixes.
+9. **Global Sound Restraint**: NEVER use `UI_TOAST_CHALLENGE_COMPLETE` (`ui.toast.challenge_complete`) in any gameplay, victory celebration, or event across any module; use soft, restrained chime/harp accents instead (`volume <= 0.65F`).

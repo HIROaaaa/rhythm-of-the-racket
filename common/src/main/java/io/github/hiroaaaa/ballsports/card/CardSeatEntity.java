@@ -1,0 +1,132 @@
+package io.github.hiroaaaa.ballsports.card;
+
+import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
+import io.github.hiroaaaa.ballsports.core.util.TableMaidLook;
+import net.minecraft.entity.*;
+import net.minecraft.entity.data.*;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.network.listener.ClientPlayPacketListener;
+import net.minecraft.network.packet.Packet;
+import net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+
+public final class CardSeatEntity extends Entity {
+    private static final TrackedData<BlockPos> CENTER=DataTracker.registerData(CardSeatEntity.class,TrackedDataHandlerRegistry.BLOCK_POS);
+
+    public CardSeatEntity(EntityType<? extends CardSeatEntity> type,World world) {
+        super(type,world);
+        noClip=true;
+        setSilent(true);
+        setNoGravity(true);
+        setInvisible(true);
+        setInvulnerable(true);
+    }
+
+    @Override public Packet<ClientPlayPacketListener> createSpawnPacket() { return new EntitySpawnS2CPacket(this); }
+    @Override protected void initDataTracker() { dataTracker.startTracking(CENTER,BlockPos.ORIGIN); }
+    @Override protected void writeCustomDataToNbt(NbtCompound tag) {}
+    @Override protected void readCustomDataFromNbt(NbtCompound tag) {}
+
+    // A mounted mob is skipped by chunk storage. Serialize the rider as the root, never the anchor.
+    @Override public boolean saveNbt(NbtCompound tag) { return saveSelfNbt(tag); }
+
+    @Override public boolean saveSelfNbt(NbtCompound tag) {
+        Entity rider=getFirstPassenger();
+        return rider!=null && !(rider instanceof PlayerEntity) && rider.saveSelfNbt(tag);
+    }
+
+    public BlockPos center() { return dataTracker.get(CENTER); }
+
+    public CardTableBlockEntity table() {
+        Object be=getWorld().getBlockEntity(center());
+        return be instanceof CardTableBlockEntity?(CardTableBlockEntity)be:null;
+    }
+
+    static boolean mount(CardTableBlockEntity table,int index,Entity rider) {
+        if (rider.hasVehicle()) return rider.getVehicle() instanceof CardSeatEntity
+                && ((CardSeatEntity)rider.getVehicle()).table()==table;
+        CardSeatEntity seat=new CardSeatEntity(ModEntities.CARD_SEAT,rider.getWorld());
+        seat.dataTracker.set(CENTER,table.getPos());
+        seat.setPosition(table.chair(index,0));
+        if (!rider.getWorld().spawnEntity(seat)) return false;
+        if (rider.startRiding(seat,true)) {
+            seat.follow(table,index,rider,true);
+            return true;
+        }
+        seat.discard();
+        return false;
+    }
+
+    static void relocate(CardTableBlockEntity table,int index,Entity rider) {
+        if (rider!=null && rider.getVehicle() instanceof CardSeatEntity) {
+            CardSeatEntity seat=(CardSeatEntity)rider.getVehicle();
+            if (seat.table()==table) seat.follow(table,index,rider,false);
+        }
+    }
+
+    private void follow(CardTableBlockEntity table,int index,Entity rider,boolean first) {
+        Vec3d p=table.chair(index,0);
+        Vec3d dir=p.subtract(Vec3d.ofBottomCenter(center()));
+        float yaw=(float)Math.toDegrees(Math.atan2(dir.x,-dir.z));
+        boolean moved=first || squaredDistanceTo(p)>1e-8;
+        setPosition(p);
+        setYaw(yaw);
+        if (moved || !(rider instanceof PlayerEntity)) {
+            rider.setYaw(yaw);
+            rider.setHeadYaw(yaw);
+            rider.setBodyYaw(yaw);
+            if (rider instanceof PlayerEntity) {
+                rider.setPitch(TableMaidLook.DEFAULT_TABLE_PITCH_DEG);
+            } else {
+                float targetPitch = table.thinking(index, 0) > 0
+                        ? TableMaidLook.ACTIVE_TABLE_PITCH_DEG
+                        : TableMaidLook.DEFAULT_TABLE_PITCH_DEG;
+                rider.setPitch(TableMaidLook.stepPitch(rider.getPitch(), targetPitch));
+            }
+            if (first && rider instanceof ServerPlayerEntity)
+                ((ServerPlayerEntity)rider).networkHandler.requestTeleport(p.x,p.y,p.z,yaw,TableMaidLook.DEFAULT_TABLE_PITCH_DEG);
+        }
+    }
+
+    @Override public void tick() {
+        super.tick();
+        Entity rider=getFirstPassenger();
+        CardTableBlockEntity table=table();
+        if (rider!=null && rider.isAlive() && table!=null) {
+            for (int i=0;i<table.rules.seats();i++) if (rider.getUuid().equals(table.occupant(i))) {
+                follow(table,i,rider,false);
+                return;
+            }
+        }
+        if (!getWorld().isClient) {
+            removeAllPassengers();
+            discard();
+        }
+    }
+
+    @Override public double getMountedHeightOffset() {
+        return -0.25D;
+    }
+
+    @Override public Vec3d updatePassengerForDismount(LivingEntity rider) {
+        World w=getWorld();
+        Vec3d origin=Vec3d.ofBottomCenter(center());
+        Vec3d dir=getPos().subtract(origin);
+        double angle=Math.atan2(dir.x,-dir.z);
+        for (int layer:new int[]{0,1,-1,2}) for (int n=0;n<96;n++) {
+            double a=CardLayout.exitAngle(angle,n);
+            double r=dir.horizontalLength()+.96+n/32*.8;
+            Vec3d p=origin.add(Math.sin(a)*r,layer,-Math.cos(a)*r);
+            BlockPos floor=BlockPos.ofFloored(p).down();
+            if (w.isChunkLoaded(floor) && w.getWorldBorder().contains(floor)
+                    && w.getBlockState(floor).isSolidBlock(w,floor) && w.getFluidState(floor.up()).isEmpty()
+                    && w.getFluidState(floor.up(2)).isEmpty()
+                    && w.isSpaceEmpty(rider,rider.getDimensions(net.minecraft.entity.EntityPose.STANDING).getBoxAt(p))) return p;
+        }
+        return super.updatePassengerForDismount(rider);
+    }
+}

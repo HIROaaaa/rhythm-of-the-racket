@@ -2083,7 +2083,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
             lastWageringBanner = "对手弃注 · " + winName + " 获胜通吃";
             broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_forfeit_win",
                 actorName, winName).formatted(Formatting.GOLD));
-            playTableSound(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.85F, 1.10F);
+            playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.55F, 1.19F);
+            playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
             resetGameAfterWageringMatchEnded();
             markDirtyAndSync(false, null);
             return;
@@ -2211,11 +2212,13 @@ public class MahjongTableBlockEntity extends BlockEntity {
             if (outcome == WageringMatchSettlement.Outcome.SOLO_WIN_DOUBLE) {
                 lastWageringBanner = "大局完结 · " + winName + " 双倍(2x)领奖！";
                 broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_solo_win", winName).formatted(Formatting.GOLD));
-                playTableSound(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.90F, 1.15F);
+                playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.58F, 1.26F);
+                playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.50F, 1.59F);
             } else {
                 lastWageringBanner = "大局完结 · " + winName + " 胜者通吃全部奖池！";
                 broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_mp_win", winName).formatted(Formatting.GOLD));
-                playTableSound(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.90F, 1.10F);
+                playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.56F, 1.19F);
+                playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
             }
         } else if (outcome == WageringMatchSettlement.Outcome.TIE_REFUND) {
             int activeHumanCount = 0;

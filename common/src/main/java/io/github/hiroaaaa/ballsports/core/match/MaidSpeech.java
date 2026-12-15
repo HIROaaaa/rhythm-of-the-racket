@@ -47,6 +47,11 @@ public final class MaidSpeech {
 		voice = bridge;
 	}
 
+	public static int difficulty(Entity entity) {
+		MaidVoiceProfile profile=entity==null?null:lookup.apply(entity);
+		return profile==null?1:profile.tier;
+	}
+
 	public static boolean allowNative(ServerWorld world, UUID maid) {
 		return WORLDS.computeIfAbsent(world, w -> new MaidSpeech()).rules.allowNative(maid, world.getTime());
 	}
@@ -86,18 +91,22 @@ public final class MaidSpeech {
 	}
 
 	public static void say(ServerWorld world, BlockPos pos, Game game, Entity maid, Line line, boolean finale) {
+		say(world,pos,game,maid,line,finale,null);
+	}
+
+	public static void say(ServerWorld world, BlockPos pos, Game game, Entity maid, Line line, boolean finale, String caption) {
 		if (world.getPlayers().stream().noneMatch(p -> game.volume(p.squaredDistanceTo(maid)) > 0)) return;
 		MaidSpeech state = WORLDS.computeIfAbsent(world, w -> new MaidSpeech());
 		String venue = game.name() + pos.asLong();
 		long now = world.getTime();
 		long wait = state.rules.delay(maid.getUuid(), venue, now, finale);
 		if (wait > 0) {
-			if (finale) state.pending.put(venue, new Pending(maid.getUuid(), game, line, now + wait));
+			if (finale) state.pending.put(venue, new Pending(maid.getUuid(), game, line, caption, now + wait));
 			return;
 		}
 		if (!finale && state.pending.containsKey(venue)) return;
 		state.pending.remove(venue);
-		state.play(world, venue, maid, game, line);
+		state.play(world, venue, maid, game, line, caption);
 	}
 
 	public static void returnedSmash(ServerWorld world, BlockPos pos, Game game, Entity maid, UUID hitter) {
@@ -114,12 +123,12 @@ public final class MaidSpeech {
 				.append(Text.translatable("voice.ballsports.maid_" + slot).formatted(Formatting.valueOf(line.color)));
 	}
 
-	private void play(ServerWorld world, String venue, Entity maid, Game game, Line line) {
+	private void play(ServerWorld world, String venue, Entity maid, Game game, Line line, String caption) {
 		String slot = line.slot(world.random.nextInt(line.count));
 		SoundEvent sound = ModSounds.maidLine(slot);
 		if (sound == null) return;
 		Consumer<ServerPlayerEntity> send = null;
-		Text chat = chat(maid.getName(), maid.getId(), line, slot);
+		Text chat = chat(maid.getName(), maid.getId(), line, caption==null?slot:caption);
 		for (ServerPlayerEntity player : world.getPlayers()) {
 			if (game.volume(player.squaredDistanceTo(maid)) <= 0) continue;
 			if (send == null) {
@@ -144,7 +153,7 @@ public final class MaidSpeech {
 				Entity maid = world.getEntity(p.maid);
 				if (maid != null && maid.isAlive()) {
 					if (state.rules.delay(p.maid, entry.getKey(), world.getTime(), true) > 0) continue;
-					state.play(world, entry.getKey(), maid, p.game, p.line);
+					state.play(world, entry.getKey(), maid, p.game, p.line, p.caption);
 				}
 				it.remove();
 			}
@@ -155,12 +164,14 @@ public final class MaidSpeech {
 		final UUID maid;
 		final Game game;
 		final Line line;
+		final String caption;
 		final long due;
 
-		Pending(UUID maid, Game game, Line line, long due) {
+		Pending(UUID maid, Game game, Line line, String caption, long due) {
 			this.maid = maid;
 			this.game = game;
 			this.line = line;
+			this.caption = caption;
 			this.due = due;
 		}
 	}

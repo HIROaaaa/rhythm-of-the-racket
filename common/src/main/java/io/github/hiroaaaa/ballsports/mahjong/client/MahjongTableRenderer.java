@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.mahjong.client;
 
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
+import io.github.hiroaaaa.ballsports.mahjong.core.model.MahjongSameTileMatcher;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.Meld;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.TileSuit;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
@@ -58,6 +59,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         TableAnimState lastState = TableAnimState.IDLE;
         float maxProgress = 0.0F;
         final float[][] tileLift = new float[4][14];
+        final float[][] riverMatchLift = new float[4][36];
+        final float[][] meldMatchLift = new float[4][20];
         long lastFrameMs = System.currentTimeMillis();
     }
 
@@ -141,13 +144,16 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 matrices.push();
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
                 renderWallStack(matrices, opaqueVc, light, 34, palletOffsetY);
-                if (view != null) renderMelds(matrices, opaqueVc, light, view, s);
+                if (view != null) renderMelds(matrices, opaqueVc, light, tracker, frameDt, view, s, -1);
                 matrices.pop();
             }
         } else {
             float flightProgress = resolveDiscardFlightProgress(tracker, view);
             GamePhase phase = view.getPhase();
             boolean showdown = (phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU);
+            int matchTileId = (showdown || animState.isAnimatingStart())
+                ? -1
+                : MahjongCrosshairController.getSelectedHighlightTileId(tablePos, view);
 
             float wallRaiseY = palletOffsetY;
             boolean showWalls = (animState != TableAnimState.SHUFFLING) && !(animState == TableAnimState.WALL_RISING && animProg < 0.25F);
@@ -168,8 +174,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                     renderClosedHand(matrices, opaqueVc, light, tracker, frameDt, tablePos, view, s, showdown, dealProgress);
                 }
 
-                renderMelds(matrices, opaqueVc, light, view, s);
-                renderRiver(matrices, opaqueVc, light, view, s, flightProgress);
+                renderMelds(matrices, opaqueVc, light, tracker, frameDt, view, s, matchTileId);
+                renderRiver(matrices, opaqueVc, light, tracker, frameDt, view, s, flightProgress, matchTileId);
 
                 if (s == view.getDealerSeat()) {
                     drawSolidBox(matrices, opaqueVc, light,
@@ -212,6 +218,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         renderCenterGlassCoverTranslucent(matrices, transVc, light, consoleOffsetY, consoleHovered);
         if (view != null && view.getPhase() != GamePhase.INIT && !animState.isAnimatingStart()) {
             renderCrosshairHighlightShellTranslucent(matrices, transVc, light, tracker, tablePos, view);
+            renderSameTileMatchShellsTranslucent(matrices, transVc, tracker, view);
         }
 
         matrices.pop();
@@ -954,31 +961,135 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
     private void renderMelds(MatrixStack matrices,
                              VertexConsumer vc,
                              int light,
-                             MahjongClientView view, int seat) {
+                             ClientAnimTracker tracker,
+                             float frameDt,
+                             MahjongClientView view,
+                             int seat,
+                             int matchTileId) {
         List<MahjongClientView.MeldView> melds = view.getMelds(seat);
-        if (melds.isEmpty()) return;
-        MahjongTableLayout.MeldLayoutResult layout = view.getMeldLayout(seat);
+        int slotIdx = 0;
+        if (!melds.isEmpty()) {
+            MahjongTableLayout.MeldLayoutResult layout = view.getMeldLayout(seat);
+            float mw = MahjongTableLayout.MELD_TILE_W;
+            float ml = MahjongTableLayout.MELD_TILE_L;
+            float mt = MahjongTableLayout.MELD_TILE_T;
+            for (MahjongTableLayout.MeldTilePlacement p : layout.getTiles()) {
+                MahjongClientView.MeldView m = melds.get(p.getMeldIndex());
+                List<Integer> tiles = m.getTiles();
+                int i = p.getTileIndex();
+                int tileId = tiles.get(i);
+                boolean faceDown = tileId < 0 || Meld.isFaceDown(m.getType(), view.getRuleId(), i);
+                int cell = faceDown ? MahjongTileAtlas.CELL_BACK : MahjongTileAtlas.cellForTileId(tileId);
+                boolean matched = !faceDown && matchTileId >= 0
+                    && MahjongSameTileMatcher.matchesOpenMeldTile(matchTileId, m.getType(), view.getRuleId(), i, tileId);
+                float lift = slotIdx < 20
+                    ? (tracker.meldMatchLift[seat][slotIdx] = MahjongSameTileMatcher.stepLift(
+                        tracker.meldMatchLift[seat][slotIdx], matched, frameDt))
+                    : (matched ? MahjongSameTileMatcher.MATCH_LIFT_HEIGHT : 0.0F);
+                float glow = Math.min(1.0F, lift / MahjongSameTileMatcher.MATCH_LIFT_HEIGHT);
+                int tileLight = glow > 0.02F ? LightmapTextureManager.MAX_LIGHT_COORDINATE : light;
+                int r = 255;
+                int g = glow > 0.02F ? Math.round(255 - 8.0F * glow) : 255;
+                int b = glow > 0.02F ? Math.round(255 - 64.0F * glow) : 255;
+                if (Math.abs(p.getRotYDeg()) > 0.1F) {
+                    matrices.push();
+                    matrices.translate(p.getCenterX(), FELT_Y + 0.004F + p.getLift() + lift, p.getCenterZ());
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(p.getRotYDeg()));
+                    drawTwoToneFlatTile(matrices, vc, tileLight, 0.0F, 0.0F, 0.0F,
+                        mw, mt, ml, cell, !faceDown, r, g, b);
+                    matrices.pop();
+                } else {
+                    drawTwoToneFlatTile(matrices, vc, tileLight, p.getCenterX(), FELT_Y + 0.004F + p.getLift() + lift, p.getCenterZ(),
+                        mw, mt, ml, cell, !faceDown, r, g, b);
+                }
+                slotIdx++;
+            }
+        }
+        for (int k = slotIdx; k < 20; k++) {
+            if (tracker.meldMatchLift[seat][k] > 0.0F) {
+                tracker.meldMatchLift[seat][k] = MahjongSameTileMatcher.stepLift(tracker.meldMatchLift[seat][k], false, frameDt);
+            }
+        }
+    }
+
+    private static void renderSameTileMatchShellsTranslucent(MatrixStack matrices,
+                                                             VertexConsumer vc,
+                                                             ClientAnimTracker tracker,
+                                                             MahjongClientView view) {
+        int brightLight = LightmapTextureManager.MAX_LIGHT_COORDINATE;
+        float rw = TW * 0.985F;
+        float rl = TH * 0.94F;
+        float rt = TD * 0.85F;
         float mw = MahjongTableLayout.MELD_TILE_W;
         float ml = MahjongTableLayout.MELD_TILE_L;
         float mt = MahjongTableLayout.MELD_TILE_T;
-        for (MahjongTableLayout.MeldTilePlacement p : layout.getTiles()) {
-            MahjongClientView.MeldView m = melds.get(p.getMeldIndex());
-            List<Integer> tiles = m.getTiles();
-            int i = p.getTileIndex();
-            int tileId = tiles.get(i);
-            boolean faceDown = tileId < 0 || Meld.isFaceDown(m.getType(), view.getRuleId(), i);
-            int cell = faceDown ? MahjongTileAtlas.CELL_BACK : MahjongTileAtlas.cellForTileId(tileId);
-            if (Math.abs(p.getRotYDeg()) > 0.1F) {
-                matrices.push();
-                matrices.translate(p.getCenterX(), FELT_Y + 0.004F + p.getLift(), p.getCenterZ());
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(p.getRotYDeg()));
-                drawTwoToneFlatTile(matrices, vc, light, 0.0F, 0.0F, 0.0F,
-                    mw, mt, ml, cell, !faceDown, 255, 255, 255);
-                matrices.pop();
-            } else {
-                drawTwoToneFlatTile(matrices, vc, light, p.getCenterX(), FELT_Y + 0.004F + p.getLift(), p.getCenterZ(),
-                    mw, mt, ml, cell, !faceDown, 255, 255, 255);
+        float pad = 0.0045F;
+
+        for (int s = 0; s < 4; s++) {
+            matrices.push();
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
+
+            List<Integer> river = view.getRiver(s);
+            int rn = Math.min(river.size(), 36);
+            int riichiIdx = view.getRiichiDiscardIndex(s);
+            for (int i = 0; i < rn; i++) {
+                float lift = tracker.riverMatchLift[s][i];
+                if (lift <= 0.002F) {
+                    continue;
+                }
+                float drawX = MahjongTableLayout.riverTileCenterX(i);
+                float drawZ = MahjongTableLayout.riverTileCenterZ(i);
+                boolean isLast = (s == view.getLastDiscardSeat() && i == river.size() - 1);
+                float drawY = (isLast ? (FELT_Y + 0.007F) : (FELT_Y + 0.004F)) + lift;
+                if (i == riichiIdx) {
+                    matrices.push();
+                    matrices.translate(drawX, drawY - pad * 0.4F, drawZ);
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90.0F));
+                    drawSolidBox(matrices, vc, brightLight, 0.0F, 0.0F, 0.0F,
+                        rw + pad, rt + pad, rl + pad,
+                        MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT, 255, 224, 102);
+                    matrices.pop();
+                } else {
+                    drawSolidBox(matrices, vc, brightLight, drawX, drawY - pad * 0.4F, drawZ,
+                        rw + pad, rt + pad, rl + pad,
+                        MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT, 255, 224, 102);
+                }
             }
+
+            List<MahjongClientView.MeldView> melds = view.getMelds(s);
+            if (!melds.isEmpty()) {
+                MahjongTableLayout.MeldLayoutResult layout = view.getMeldLayout(s);
+                int slotIdx = 0;
+                for (MahjongTableLayout.MeldTilePlacement p : layout.getTiles()) {
+                    if (slotIdx >= 20) {
+                        break;
+                    }
+                    float lift = tracker.meldMatchLift[s][slotIdx];
+                    MahjongClientView.MeldView m = melds.get(p.getMeldIndex());
+                    int ti = p.getTileIndex();
+                    int tileId = m.getTiles().get(ti);
+                    boolean faceDown = tileId < 0 || !m.getType().isOpen() || Meld.isFaceDown(m.getType(), view.getRuleId(), ti);
+                    if (!faceDown && lift > 0.002F) {
+                        float drawY = FELT_Y + 0.004F + p.getLift() + lift - pad * 0.4F;
+                        if (Math.abs(p.getRotYDeg()) > 0.1F) {
+                            matrices.push();
+                            matrices.translate(p.getCenterX(), drawY, p.getCenterZ());
+                            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(p.getRotYDeg()));
+                            drawSolidBox(matrices, vc, brightLight, 0.0F, 0.0F, 0.0F,
+                                mw + pad, mt + pad, ml + pad,
+                                MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT, 255, 224, 102);
+                            matrices.pop();
+                        } else {
+                            drawSolidBox(matrices, vc, brightLight, p.getCenterX(), drawY, p.getCenterZ(),
+                                mw + pad, mt + pad, ml + pad,
+                                MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT, 255, 224, 102);
+                        }
+                    }
+                    slotIdx++;
+                }
+            }
+
+            matrices.pop();
         }
     }
 
@@ -1069,9 +1180,12 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
     private void renderRiver(MatrixStack matrices,
                              VertexConsumer vc,
                              int light,
+                             ClientAnimTracker tracker,
+                             float frameDt,
                              MahjongClientView view,
                              int seat,
-                             float flightProgress) {
+                             float flightProgress,
+                             int matchTileId) {
         List<Integer> river = view.getRiver(seat);
         int n = river.size();
         int riichiIdx = view.getRiichiDiscardIndex(seat);
@@ -1083,33 +1197,49 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             float targetZ = MahjongTableLayout.riverTileCenterZ(i);
             boolean isLast = (seat == view.getLastDiscardSeat() && i == n - 1);
             boolean isRiichiTile = (i == riichiIdx);
+            int tileId = river.get(i);
+            boolean matched = matchTileId >= 0 && MahjongSameTileMatcher.matchesRiverTile(matchTileId, tileId);
+            float lift = i < 36
+                ? (tracker.riverMatchLift[seat][i] = MahjongSameTileMatcher.stepLift(
+                    tracker.riverMatchLift[seat][i], matched, frameDt))
+                : (matched ? MahjongSameTileMatcher.MATCH_LIFT_HEIGHT : 0.0F);
+            float glow = Math.min(1.0F, lift / MahjongSameTileMatcher.MATCH_LIFT_HEIGHT);
 
             float drawX = targetX;
-            float drawY = isLast ? (FELT_Y + 0.007F) : (FELT_Y + 0.004F);
+            float drawY = (isLast ? (FELT_Y + 0.007F) : (FELT_Y + 0.004F)) + lift * (isLast ? flightProgress : 1.0F);
             float drawZ = targetZ;
 
             if (isLast && flightProgress < 1.0F) {
                 float e = easeOutCubic(flightProgress);
                 drawX = targetX * e;
                 drawZ = MahjongTableLayout.HAND_Z + (targetZ - MahjongTableLayout.HAND_Z) * e;
-                drawY = FELT_Y + 0.007F + 0.06F * (1.0F - e) + (float) Math.sin(flightProgress * Math.PI) * 0.10F;
+                drawY = FELT_Y + 0.007F + 0.06F * (1.0F - e) + (float) Math.sin(flightProgress * Math.PI) * 0.10F + lift * flightProgress;
             }
 
-            int r = isLast ? 255 : 246;
-            int g = isLast ? 248 : 246;
-            int b = isLast ? 196 : 246;
-            int cell = MahjongTileAtlas.cellForTileId(river.get(i));
+            int baseR = isLast ? 255 : 246;
+            int baseG = isLast ? 248 : 246;
+            int baseB = isLast ? 196 : 246;
+            int r = glow > 0.02F ? 255 : baseR;
+            int g = glow > 0.02F ? Math.round(baseG + (246.0F - baseG) * glow) : baseG;
+            int b = glow > 0.02F ? Math.round(baseB + (182.0F - baseB) * glow) : baseB;
+            int tileLight = glow > 0.02F ? LightmapTextureManager.MAX_LIGHT_COORDINATE : light;
+            int cell = MahjongTileAtlas.cellForTileId(tileId);
 
             if (isRiichiTile) {
                 matrices.push();
                 matrices.translate(drawX, drawY, drawZ);
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90.0F));
-                drawTwoToneFlatTile(matrices, vc, light, 0.0F, 0.0F, 0.0F, rw, rt, rl,
+                drawTwoToneFlatTile(matrices, vc, tileLight, 0.0F, 0.0F, 0.0F, rw, rt, rl,
                     cell, true, r, g, b);
                 matrices.pop();
             } else {
-                drawTwoToneFlatTile(matrices, vc, light, drawX, drawY, drawZ, rw, rt, rl,
+                drawTwoToneFlatTile(matrices, vc, tileLight, drawX, drawY, drawZ, rw, rt, rl,
                     cell, true, r, g, b);
+            }
+        }
+        for (int k = n; k < 36; k++) {
+            if (tracker.riverMatchLift[seat][k] > 0.0F) {
+                tracker.riverMatchLift[seat][k] = MahjongSameTileMatcher.stepLift(tracker.riverMatchLift[seat][k], false, frameDt);
             }
         }
     }
