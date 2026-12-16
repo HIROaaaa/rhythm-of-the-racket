@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GameResult;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
@@ -765,6 +766,14 @@ public class MahjongActionPopupScreen extends Screen {
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
+        if (TableTopDownCamera.onMahjongPopupScroll(this.client, this.tablePos, amount)) {
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, amount);
     }
 
     @Override

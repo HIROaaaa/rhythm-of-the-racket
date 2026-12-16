@@ -64,7 +64,7 @@ public class MouseMixin {
 	@Inject(method = "onMouseScroll", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onMouseScroll(long window, double horizontal, double vertical, CallbackInfo ci) {
 		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.player == null || client.currentScreen != null) {
+		if (client.player == null || client.currentScreen != null || client.getOverlay() != null) {
 			return;
 		}
 		if (BilliardsAimController.onMouseScroll(client, window, vertical)) {
@@ -74,6 +74,12 @@ public class MouseMixin {
 		boolean holdingPingPong = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem
 				.isPingPongPaddle(client.player.getMainHandStack());
 		boolean holdingBadminton = client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET);
+		boolean holdingCue = io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem
+				.isHoldingCue(client.player);
+		if (TableTopDownCamera.onWorldMouseScroll(client, vertical, holdingPingPong || holdingBadminton || holdingCue)) {
+			ci.cancel();
+			return;
+		}
 		if (!holdingPingPong && !holdingBadminton) {
 			return;
 		}

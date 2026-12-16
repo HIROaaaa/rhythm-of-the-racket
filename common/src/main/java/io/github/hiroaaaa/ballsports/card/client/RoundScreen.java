@@ -119,6 +119,9 @@ public final class RoundScreen extends Screen {
         super(label(t.rules.game()));
         table=t;
     }
+    public BlockPos tablePos() {
+        return table.getPos();
+    }
     private static Text label(Object key,Object... args) {
         return Text.translatable("card.ballsports."+key.toString().toLowerCase(Locale.ROOT),args);
     }
@@ -384,10 +387,15 @@ public final class RoundScreen extends Screen {
     }
     @Override public boolean mouseScrolled(double x,double y,double vertical) {
         if (seatMenu.isOpen()) return true;
-        drag=-1;
-        fanStart=0;
-        fan.offset=Math.max(0,Math.min(order.size()-count(),fan.offset-(int)Math.signum(vertical)*3));
-        return true;
+        double my=captured?cursor.y():y;
+        if (order.size()>count() && my>=y(count()/2)-16) {
+            drag=-1;
+            fanStart=0;
+            fan.offset=Math.max(0,Math.min(order.size()-count(),fan.offset-(int)Math.signum(vertical)*3));
+            return true;
+        }
+        if (TableTopDownCamera.onCardRoundScroll(client,table.getPos(),vertical)) return true;
+        return super.mouseScrolled(x,y,vertical);
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {
         pointer();
@@ -827,7 +835,7 @@ public final class RoundScreen extends Screen {
             CardScreen.renderSeatMenu(c,textRenderer,client.world,table,seatMenu,seatPanelRect(),
                     table.rules.seats(),client.player.getUuid(),mx,my,seatNotice,seatNoticeUntil);
         }
-        if (seat>=0) renderViewToggleHint(c);
+        if (seat>=0 || table.playing()) renderViewToggleHint(c);
         if (captured) {
             c.getMatrices().push();
             c.getMatrices().translate(mx,my,500);
@@ -843,13 +851,16 @@ public final class RoundScreen extends Screen {
     }
 
     private void renderViewToggleHint(DrawContext c) {
-        Text hint=TableTopDownCamera.hudToggleHintText();
+        Text hint=seat>=0
+                ? TableTopDownCamera.hudToggleHintText().copy().append(" · ").append(TableTopDownCamera.hudZoomHintText())
+                : TableTopDownCamera.hudZoomHintText();
         int bw=textRenderer.getWidth(hint)+10;
         int bx=width-bw-6;
         int by=height-20-19*((Math.max(1,buttons.size())-1)/Math.max(1,Math.min(Math.max(5,width/(active()?46:60)),Math.max(1,buttons.size()))))-17;
         by=Math.min(by,height-36);
         c.fill(bx-1,by-1,bx+bw+1,by+14,0xaa9a7a3e);
         c.fill(bx,by,bx+bw,by+13,0xb80e1f1e);
-        c.drawTextWithShadow(textRenderer,hint,bx+5,by+3,TableTopDownCamera.isTopDownEnabled()?0xffffe38a:0xffcfe4db);
+        c.drawTextWithShadow(textRenderer,hint,bx+5,by+3,
+                (TableTopDownCamera.isTopDownEnabled() || TableTopDownCamera.isZoomed())?0xffffe38a:0xffcfe4db);
     }
 }

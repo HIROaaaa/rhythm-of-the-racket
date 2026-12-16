@@ -10,8 +10,8 @@ public final class BilliardsStanceLogic {
 
 	public static final double FINE_MOUSE_SENSITIVITY = 0.0012;
 	public static final double MOUSE_TIP_SENSITIVITY = 0.0022;
-	public static final double COARSE_AD_RAD_PER_TICK = Math.toRadians(0.065);
-	public static final double FINE_AD_RAD_PER_TICK = Math.toRadians(0.015);
+	public static final double COARSE_AD_RAD_PER_TICK = Math.toRadians(0.10);
+	public static final double FAST_AD_RAD_PER_TICK = Math.toRadians(0.32);
 	public static final double MAX_STANCE_YAW_OFFSET_DEG = 15.0;
 	public static final double MAX_REST_STANCE_YAW_OFFSET_DEG = 20.0;
 	public static final double STANCE_TRANSITION_SECONDS = 0.30;
@@ -186,10 +186,10 @@ public final class BilliardsStanceLogic {
 	public static double applyClampedOrbitYaw(double currentYawRad,
 											  double anchorYawRad,
 											  int adDirection,
-											  boolean fineModifier,
+											  boolean fastModifier,
 											  boolean usingRestCue,
 											  double tickFraction) {
-		double stepped = applyOrbitYaw(currentYawRad, adDirection, fineModifier, tickFraction);
+		double stepped = applyOrbitYaw(currentYawRad, adDirection, fastModifier, tickFraction);
 		return clampYawToStanceCone(stepped, anchorYawRad, usingRestCue);
 	}
 
@@ -220,12 +220,12 @@ public final class BilliardsStanceLogic {
 		return applyOrbitYaw(currentYaw, adDirection, false, tickFraction);
 	}
 
-	public static double applyOrbitYaw(double currentYaw, int adDirection, boolean fineModifier, double tickFraction) {
+	public static double applyOrbitYaw(double currentYaw, int adDirection, boolean fastModifier, double tickFraction) {
 		if (adDirection == 0 || tickFraction <= 0.0 || !Double.isFinite(tickFraction)) {
 			return wrapRadians(currentYaw);
 		}
 		double dir = adDirection > 0 ? 1.0 : -1.0;
-		double speed = fineModifier ? FINE_AD_RAD_PER_TICK : COARSE_AD_RAD_PER_TICK;
+		double speed = fastModifier ? FAST_AD_RAD_PER_TICK : COARSE_AD_RAD_PER_TICK;
 		return wrapRadians(currentYaw + dir * speed * tickFraction);
 	}
 

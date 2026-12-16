@@ -136,4 +136,59 @@ class TableTopDownMathTest {
         assertEquals(0.5D + focusX, hitX, 0.01D);
         assertEquals(0.5D + 0.16D + focusZ, hitZ, 0.01D);
     }
+
+    @Test
+    void scrollZoomZoomsInOutClampsSmoothlyAndResets() {
+        TableTopDownMath.ZoomState zoom = new TableTopDownMath.ZoomState();
+        assertEquals(1.0D, zoom.targetZoom(), 1.0e-9D);
+        assertEquals(1.0D, zoom.currentZoom(), 1.0e-9D);
+        assertFalse(zoom.isZoomed());
+        assertEquals(70.0D, zoom.applyToFov(70.0D), 1.0e-9D);
+
+        assertFalse(zoom.adjustByScroll(0.0D));
+        assertFalse(zoom.adjustByScroll(Double.NaN));
+
+        // Scroll forward (+delta) zooms in by step and narrows FOV
+        assertTrue(zoom.adjustByScroll(1.0D));
+        assertEquals(1.15D, zoom.targetZoom(), 1.0e-9D);
+        assertTrue(zoom.isZoomed());
+
+        double prev = zoom.currentZoom();
+        for (int i = 0; i < 60; i++) {
+            double next = zoom.step(0.016D);
+            assertTrue(next >= prev - 1.0e-9D && next <= zoom.targetZoom() + 1.0e-9D);
+            prev = next;
+        }
+        assertEquals(1.15D, zoom.currentZoom(), 1.0e-3D);
+        assertEquals(70.0D / 1.15D, zoom.applyToFov(70.0D), 0.05D);
+
+        // Repeated forward scrolls clamp cleanly at MAX_ZOOM (2.2x)
+        for (int i = 0; i < 20; i++) {
+            zoom.adjustByScroll(1.0D);
+        }
+        assertEquals(TableTopDownMath.MAX_ZOOM, zoom.targetZoom(), 1.0e-9D);
+        for (int i = 0; i < 80; i++) {
+            zoom.step(0.016D);
+        }
+        assertEquals(TableTopDownMath.MAX_ZOOM, zoom.currentZoom(), 1.0e-3D);
+
+        // Scroll backward (-delta) zooms out toward 1.0x and clamps at MIN_ZOOM
+        assertTrue(zoom.adjustByScroll(-1.0D));
+        assertEquals(2.05D, zoom.targetZoom(), 1.0e-9D);
+        for (int i = 0; i < 20; i++) {
+            zoom.adjustByScroll(-1.0D);
+        }
+        assertEquals(TableTopDownMath.MIN_ZOOM, zoom.targetZoom(), 1.0e-9D);
+
+        // Reset immediately clears both target and current zoom back to 1.0x (dismount / exit top-down)
+        zoom.adjustByScroll(1.0D);
+        zoom.adjustByScroll(1.0D);
+        zoom.step(0.05D);
+        assertTrue(zoom.isZoomed());
+        zoom.reset();
+        assertEquals(1.0D, zoom.targetZoom(), 1.0e-9D);
+        assertEquals(1.0D, zoom.currentZoom(), 1.0e-9D);
+        assertFalse(zoom.isZoomed());
+        assertEquals(70.0D, zoom.applyToFov(70.0D), 1.0e-9D);
+    }
 }
