@@ -42,6 +42,11 @@ public final class RoundScreen extends Screen {
     private long liftStart;
 
     private static boolean renderingFirstPersonArm;
+    /** Vanilla stops feeding the sneak key to the player while a screen is open, so the seat
+     *  screen owns the dismount request itself and briefly blocks the auto-reopen that would
+     *  otherwise fire before the server-side dismount packet lands. */
+    private static final long LEAVE_GRACE_MS = 2000L;
+    private static long leavingUntil;
 
     public static boolean pose(PlayerEntity player,net.minecraft.client.render.entity.model.PlayerEntityModel<?> model,float partial) {
         if (renderingFirstPersonArm) return false;
@@ -67,7 +72,8 @@ public final class RoundScreen extends Screen {
     public static void register() {
         CardScreen.registerRoster();
         BallSportsServices.client().registerEndClientTick(mc->{
-            if (mc.player==null || mc.currentScreen!=null || !(mc.player.getVehicle() instanceof CardSeatEntity)) return;
+            if (mc.player==null || mc.currentScreen!=null || System.currentTimeMillis()<leavingUntil) return;
+            if (!(mc.player.getVehicle() instanceof CardSeatEntity)) return;
             CardTableBlockEntity t=((CardSeatEntity)mc.player.getVehicle()).table();
             if (t!=null && t.playing() && t.seat(mc.player.getUuid())>=0) mc.setScreen(new RoundScreen(t));
         });
@@ -194,7 +200,7 @@ public final class RoundScreen extends Screen {
             }
         }
         button(label("settings"),()->client.setScreen(new CardScreen(table)));
-        button(label("leave"),()->{send(24,0);close();});
+        button(label("leave"),()->leaveSeat());
     }
 
     @Override protected void init() {
@@ -280,7 +286,18 @@ public final class RoundScreen extends Screen {
             TableTopDownCamera.toggle(client);
             return true;
         }
+        if (seat>=0 && client.options.sneakKey.matchesKey(key,scan)) {
+            leaveSeat();
+            return true;
+        }
         return super.keyPressed(key,scan,mods);
+    }
+
+    /** Drops the chair from the UI: the keyboard sneak never reaches the player under a screen. */
+    private void leaveSeat() {
+        leavingUntil=System.currentTimeMillis()+LEAVE_GRACE_MS;
+        send(24,0);
+        close();
     }
     @Override public void renderBackground(DrawContext c,int x,int y,float delta) {}
     private boolean active() { return table.playing() && seat>=0; }
@@ -313,15 +330,23 @@ public final class RoundScreen extends Screen {
     }
     @Override public void removed() { release(); }
 
-    private int size() { return Math.min(47,Math.max(24,height/9)); }
+    // The HUD fan shares the world card magnification so table and hand faces read at one size.
+    private static final float CARD_SCALE=CardDisplay.CARD_SCALE;
+    private int size() {
+        return Math.min(Math.round(47*CARD_SCALE),Math.max(Math.round(24*CARD_SCALE),
+                Math.round(height/9f*CARD_SCALE)));
+    }
+    /** Horizontal pitch of a collapsed card row, kept proportional to the face width. */
+    private static int pitch() { return Math.max(1,Math.round(7*CARD_SCALE)); }
     private int breadth() { return active()?width*2/3:width; }
-    private int capacity() { return Math.max(1,(breadth()-size()-14)/7+1); }
+    private int capacity() { return Math.max(1,(breadth()-size()-14)/pitch()+1); }
     private int count() { return Math.min(capacity(),order.size()); }
     private int spacing() { return Math.min(size()*2/3,(breadth()-size()-14)/Math.max(1,count()-1)); }
     private int x(int i) { return (breadth()-size()-(count()-1)*spacing())/2+i*spacing(); }
     private int y(int i) {
         double f=(2.0*i-count()+1)/Math.max(1,count()-1);
-        return height-(active()?48:29)-size()*3/2+(int)(7*f*f)-(picked.get(order.get(fan.offset+i))?9:0);
+        return height-(active()?48:29)-size()*3/2+(int)(pitch()*f*f)
+                -(picked.get(order.get(fan.offset+i))?Math.round(9*CARD_SCALE):0);
     }
     private int hover(double mx,double my) {
         return CardPointer.hit(mx,my,count(),x(0),spacing(),size(),this::y);
@@ -570,7 +595,8 @@ public final class RoundScreen extends Screen {
             String count="×"+CardDisplay.count(pub,i);
             int right=width-8-textRenderer.getWidth(count);
             c.drawTextWithShadow(textRenderer,count,right,y+step/2-4,turn?GOLD:0x82edbf);
-            if (right>x+rail()-29) face(c,CardRound.BACK,right-10,y+step/2-6,8);
+            if (right>x+rail()-Math.round(29*CARD_SCALE)) face(c,CardRound.BACK,
+                    right-Math.round(10*CARD_SCALE),y+step/2-6,Math.round(8*CARD_SCALE));
             String st=status(pub,i);
             if (table.isHost(table.occupant(i))) {
                 String h=label("host_tag").getString();
@@ -604,7 +630,7 @@ public final class RoundScreen extends Screen {
         int limit=result?width-5:width-rail()-5;
         int y=result?111:34;
         if (game==DOU_DIZHU && pub.bottom.length>0) y=result?137:49;
-        int w=result && height<270?16:height<300?22:28;
+        int w=Math.round((result && height<270?16:height<300?22:28)*CARD_SCALE);
         int step=Math.min(w+1,(limit-16-w)/Math.max(1,cards.length-1));
         int right=Math.min(limit,Math.max(textRenderer.getWidth(action)+16,16+w+step*(cards.length-1)));
         c.fill(5,y,right,y+15+(cards.length==0?0:w*3/2+2),0xda102824);
@@ -622,9 +648,10 @@ public final class RoundScreen extends Screen {
             int top=result?111:22;
             String title=label("bottom").getString();
             int left=10+textRenderer.getWidth(title)+5;
-            int stride=Math.min(17,(limit-left-17)/Math.max(1,pub.bottom.length-1));
+            int size=Math.round(16*CARD_SCALE);
+            int stride=Math.min(Math.round(17*CARD_SCALE),(limit-left-size)/Math.max(1,pub.bottom.length-1));
             line(c,title,10,top+6,left-12,GOLD);
-            for (int i=0;i<pub.bottom.length;i++) face(c,pub.bottom[i],left+i*stride,top,16);
+            for (int i=0;i<pub.bottom.length;i++) face(c,pub.bottom[i],left+i*stride,top,size);
         }
     }
 
@@ -707,8 +734,9 @@ public final class RoundScreen extends Screen {
                 int[] cards=v.hands[i];
                 int shown=Math.min(6,cards.length);
                 if (cards[0]>=0 || cards[cards.length-1]>=0) {
-                    space-=shown*7+2;
-                    for (int j=0;j<shown;j++) face(c,cards[j],left+space+2+j*7,top-1,8);
+                    space-=shown*pitch()+2;
+                    for (int j=0;j<shown;j++) face(c,cards[j],left+space+2+j*pitch(),top-1,
+                            Math.round(8*CARD_SCALE));
                 }
             }
             line(c,prefix+" "+name,left,top,space,host?0xffffd86b:v!=null && i==v.turn?GOLD:WHITE);

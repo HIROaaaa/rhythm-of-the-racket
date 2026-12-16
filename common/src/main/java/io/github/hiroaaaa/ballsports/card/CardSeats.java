@@ -62,6 +62,16 @@ public final class CardSeats {
         return player != null && player.equals(host);
     }
 
+    /** Seat index holding the given human or maid id in either column, or -1 when it holds none. */
+    public static int seatOf(UUID id, UUID[] owners, UUID[] maids, int seatCount) {
+        if (id == null) return -1;
+        int limit = Math.min(seatCount, Math.min(owners.length, maids.length));
+        for (int i = 0; i < limit; i++) {
+            if (id.equals(owners[i]) || id.equals(maids[i])) return i;
+        }
+        return -1;
+    }
+
     public static int countSeatedHumans(UUID[] owners, int seatCount) {
         int n = 0;
         for (int i = 0; i < Math.min(seatCount, owners.length); i++) {

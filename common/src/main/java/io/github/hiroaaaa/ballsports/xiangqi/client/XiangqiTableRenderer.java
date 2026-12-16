@@ -95,7 +95,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
     }
 
     private static void renderTableBase(Mesh m) {
-        m.use(TEX_WALNUT, false);
+        m.use(TEX_WALNUT);
         // Compact low-profile Xiangqi table (1.32W x 1.40D x 0.52H, strictly below board surface 0.535)
         m.box(0.0, 0.0, 0.0, 0.52, 0.06, 0.52, LEATHER);
         m.box(0.0, 0.06, 0.0, 0.46, 0.025, 0.46, BRASS);
@@ -113,7 +113,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
 
         m.box(0.0, 0.40, 0.0, 1.24, 0.06, 1.32, DARK_WALNUT);
         m.box(0.0, 0.46, 0.0, XiangqiVfx.TABLE_WIDTH, 0.02, XiangqiVfx.TABLE_DEPTH, BRASS);
-        m.use(TEX_GRAIN, false);
+        m.use(TEX_GRAIN);
         m.box(0.0, 0.48, 0.0, 1.28, 0.04, 1.36, WALNUT);
         m.box(0.0, 0.520, 0.0, 1.08, 0.006, 1.20, BOARD_FRAME);
         m.box(0.0, 0.520, 0.0, 1.02, 0.007, 1.14, BRASS);
@@ -127,7 +127,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
             double z = zOffsets[i];
             double backSign = i == 0 ? 1.0 : -1.0;
             int cushionColor = i == 0 ? 0x7c2020 : 0x1f2b38;
-            m.use(TEX_WALNUT, false);
+            m.use(TEX_WALNUT);
             m.box(-0.19, 0.0, z - 0.145, 0.06, 0.41, 0.06, WALNUT);
             m.box(0.19, 0.0, z - 0.145, 0.06, 0.41, 0.06, WALNUT);
             m.box(-0.19, 0.0, z + 0.145, 0.06, 0.41, 0.06, WALNUT);
@@ -143,7 +143,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
     }
 
     private static void renderBoardSurface(Mesh m) {
-        m.use(TEX_BOARD, true);
+        m.use(TEX_BOARD);
         m.top(0.0, XiangqiVfx.BOARD_SURFACE_Y, 0.0, XiangqiVfx.BOARD_WIDTH, XiangqiVfx.BOARD_DEPTH, WHITE);
     }
 
@@ -159,7 +159,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         double riverNear = cellZ(4);
         double riverFar = cellZ(5);
 
-        m.use(TEX_GRAIN, true);
+        m.use(TEX_GRAIN);
         // Outer double frame
         m.lineQuad(left - pad, nearZ + pad, right + pad, nearZ + pad, y, outerHw, GRID_INK);
         m.lineQuad(left - pad, farZ - pad, right + pad, farZ - pad, y, outerHw, GRID_INK);
@@ -214,7 +214,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         int toRow = board.lastToRow();
 
         // 1. Last move origin & destination rings
-        m.use(TEX_GRAIN, true);
+        m.use(TEX_GRAIN);
         if (fromCol >= 0 && fromRow >= 0 && toCol >= 0 && toRow >= 0) {
             m.ringFlat(cellX(fromCol), overlayY, cellZ(fromRow), r * 0.78D, r * 0.96D, BRASS, 16);
             m.ringFlat(cellX(toCol), overlayY, cellZ(toRow), r * 0.88D, r * 1.08D, SELECT_GOLD, 16);
@@ -327,17 +327,17 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
             double hoverBob = 0.012D * Math.sin((worldTime + delta) * 0.26D);
             double tipY = baseY + (hoveringLifted ? (0.12D * smoothLift + h + 0.075D)
                     : (XiangqiPiece.isEmpty(board.pieceAt(hovCol, hovRow)) ? 0.075D : h + 0.075D)) + hoverBob;
-            m.use(TEX_GRAIN, true);
+            m.use(TEX_GRAIN);
             m.pointerDiamond(cellX(hovCol), tipY, cellZ(hovRow), 0.026D, 0.055D, ptrColor);
         }
     }
 
     private static void drawPiece3D(Mesh m, int piece, double px, double py, double pz, double r, double h) {
-        m.use(TEX_PIECE_SIDE, false);
+        m.use(TEX_PIECE_SIDE);
         m.cylinderSide(px, pz, r, py, py + h, WHITE);
         Identifier faceTex = pieceTexture(piece);
         if (faceTex != null) {
-            m.use(faceTex, true);
+            m.use(faceTex);
             boolean flip = XiangqiPiece.isBlack(piece);
             m.diskTop(px, py + h + 0.0005D, pz, r, flip);
         }
@@ -356,7 +356,6 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         private final int light;
         private VertexConsumer out;
         private Identifier current;
-        private boolean bright;
 
         Mesh(MatrixStack matrices, VertexConsumerProvider buffers, int light) {
             this.matrices = matrices;
@@ -364,8 +363,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
             this.light = light;
         }
 
-        void use(Identifier tex, boolean brightLit) {
-            this.bright = brightLit;
+        void use(Identifier tex) {
             if (tex.equals(current)) {
                 return;
             }
@@ -375,12 +373,13 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
 
         void point(double x, double y, double z, int c, float u, float v, float nx, float ny, float nz) {
             MatrixStack.Entry entry = matrices.peek();
-            int usedLight = bright ? 0x00F000F0 : light;
+            // Board and pieces follow the sampled light of the table position; a packed full-bright
+            // value turned the whole set into a glowing slab under Iris/Oculus shaders.
             out.vertex(entry.getPositionMatrix(), (float) x, (float) y, (float) z)
                     .color((c >> 16) & 255, (c >> 8) & 255, c & 255, 255)
                     .texture(u, v)
                     .overlay(OverlayTexture.DEFAULT_UV)
-                    .light(usedLight)
+                    .light(light)
                     .normal(entry, nx, ny, nz);
         }
 
