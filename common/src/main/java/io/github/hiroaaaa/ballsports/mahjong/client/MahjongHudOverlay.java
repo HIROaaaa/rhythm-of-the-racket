@@ -58,13 +58,14 @@ public final class MahjongHudOverlay {
     }
 
     private static void renderViewToggleHint(DrawContext ctx, TextRenderer tr, int sw, int sh) {
-        net.minecraft.text.Text hint = TableTopDownCamera.hudToggleHintText();
+        net.minecraft.text.Text hint = TableTopDownCamera.hudToggleHintText().copy()
+            .append(" · ").append(TableTopDownCamera.hudZoomHintText());
         int bw = tr.getWidth(hint) + 10;
         int bx = sw - bw - 8;
         int by = sh - 20;
         renderPanelBox(ctx, bx, by, bw, 14, BG_DARK, BORDER_GOLD);
         ctx.drawTextWithShadow(tr, hint, bx + 5, by + 3,
-            TableTopDownCamera.isTopDownEnabled() ? 0xFFFFE588 : 0xFFD2E4DC);
+            (TableTopDownCamera.isTopDownEnabled() || TableTopDownCamera.isZoomed()) ? 0xFFFFE588 : 0xFFD2E4DC);
     }
 
     private static void renderNoticeToast(DrawContext ctx, TextRenderer tr, MahjongClientView view, int sw) {

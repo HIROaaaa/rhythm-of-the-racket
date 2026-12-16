@@ -17,6 +17,10 @@ public final class TableTopDownMath {
     public static final float CARD_BASE_PITCH = 76.0F;
     public static final float XIANGQI_BASE_PITCH = 78.0F;
     public static final double MIN_SAFE_HEIGHT = 0.45D;
+    public static final double MIN_ZOOM = 1.0D;
+    public static final double MAX_ZOOM = 2.2D;
+    public static final double ZOOM_STEP = 0.15D;
+    public static final double ZOOM_SMOOTH_RATE = 14.0D;
 
     private TableTopDownMath() {
     }
@@ -155,6 +159,60 @@ public final class TableTopDownMath {
         public void applyFocusDelta(double dx, double dz) {
             focusX = clamp(focusX + dx, -0.72D, 0.72D);
             focusZ = clamp(focusZ + dz, -0.45D, 0.82D);
+        }
+    }
+
+    /** Pure-Java smooth tabletop scroll-zoom state machine (zero MC dependencies). */
+    public static final class ZoomState {
+        private double targetZoom = MIN_ZOOM;
+        private double currentZoom = MIN_ZOOM;
+
+        public double targetZoom() {
+            return targetZoom;
+        }
+
+        public double currentZoom() {
+            return currentZoom;
+        }
+
+        public boolean isZoomed() {
+            return targetZoom > MIN_ZOOM + 1.0e-4D || currentZoom > MIN_ZOOM + 1.0e-4D;
+        }
+
+        public boolean adjustByScroll(double delta) {
+            if (!Double.isFinite(delta) || delta == 0.0D) {
+                return false;
+            }
+            double dir = delta > 0.0D ? 1.0D : -1.0D;
+            double next = clamp(targetZoom + dir * ZOOM_STEP, MIN_ZOOM, MAX_ZOOM);
+            targetZoom = Math.round(next * 100.0D) / 100.0D;
+            return true;
+        }
+
+        public double step(double dtSeconds) {
+            if (!Double.isFinite(dtSeconds) || dtSeconds <= 0.0D) {
+                return currentZoom;
+            }
+            double dt = Math.min(0.1D, dtSeconds);
+            double alpha = 1.0D - Math.exp(-ZOOM_SMOOTH_RATE * dt);
+            currentZoom += (targetZoom - currentZoom) * alpha;
+            if (Math.abs(targetZoom - currentZoom) <= 1.0e-4D) {
+                currentZoom = targetZoom;
+            }
+            currentZoom = clamp(currentZoom, MIN_ZOOM, MAX_ZOOM);
+            return currentZoom;
+        }
+
+        public void reset() {
+            targetZoom = MIN_ZOOM;
+            currentZoom = MIN_ZOOM;
+        }
+
+        public double applyToFov(double baseFovDeg) {
+            if (!Double.isFinite(baseFovDeg) || baseFovDeg <= 0.0D || currentZoom <= MIN_ZOOM + 1.0e-5D) {
+                return baseFovDeg;
+            }
+            return Math.max(10.0D, baseFovDeg / currentZoom);
         }
     }
 

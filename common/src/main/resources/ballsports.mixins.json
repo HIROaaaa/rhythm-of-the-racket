@@ -15,7 +15,8 @@
 		"ModelPartBendCompatMixin",
 		"KeyboardInputMixin",
 		"BilliardsKeyboardMixin",
-		"CameraMixin"
+		"CameraMixin",
+		"GameRendererMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
