@@ -31,7 +31,7 @@ public class MahjongConfigScreen extends Screen {
 
     private static final String[] RULES = {"sichuan", "riichi", "guobiao", "hk"};
     private static final int[] HK_FANS = {0, 1, 3};
-    private static final long FORCE_CONFIRM_TIMEOUT_MS = 3000L;
+    private static final long FORCE_CONFIRM_TIMEOUT_MS = 10000L;
 
     private final BlockPos tablePos;
     private String lastSignature = "";

@@ -119,9 +119,10 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                     int cols=(hand.length+rows-1)/rows;
                     for (int j=0;j<hand.length;j++) {
                         int row=j/cols,n=Math.min(cols,hand.length-row*cols);
-                        double step=Math.min(.156,(row==0?.63:.39)/Math.max(1,n-1));
+                        double step=Math.min(HAND_PITCH,(row==0?.63:.39)*CARD_SCALE/Math.max(1,n-1));
                         matrices.push();
-                        matrices.translate(((n-1)*.5-j%cols)*step,.983+(j%cols)*.002,-radius+.145+.225*row);
+                        matrices.translate(((n-1)*.5-j%cols)*step,.983+(j%cols)*.002,
+                                -radius+HAND_W+HAND_ROW*row);
                         matrices.multiply(RotationAxis.POSITIVE_Y.rotation(SEAT_YAW));
                         matrices.scale(.64f,1,.64f);
                         m.card(game,hand[j],0,0,0);
@@ -151,10 +152,10 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                         int own=owner && !table.waitingForHand() && table.hand().hands[i].length==hand.length
                                 ?table.hand().hands[i][j]:CardRound.BACK;
                         m.texture(CardFaces.path(game,fanSide(hand[j],own,true)));
-                        m.top(0,.0004,0,.145,.2175,0xffffff);
+                        m.top(0,.0004,0,HAND_W,HAND_H,0xffffff);
                         matrices.multiply(RotationAxis.POSITIVE_Z.rotation((float)Math.PI));
                         m.texture(CardFaces.path(game,fanSide(hand[j],own,false)));
-                        m.top(0,.0004,0,.145,.2175,0xffffff);
+                        m.top(0,.0004,0,HAND_W,HAND_H,0xffffff);
                         matrices.pop();
                     }
                 }
@@ -188,13 +189,13 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         }
         m.texture("grain");
         int remaining=view==null?54:view.remaining;
-        double deckX=view==null?0:to==DEALER?.52:game==CardRules.Game.TEXAS_HOLDEM?0:-.23;
-        double deckZ=view==null?0:to==DEALER?-.22:game==CardRules.Game.TEXAS_HOLDEM?-.40:0;
+        double deckX=view==null?0:to==DEALER?.52:game==CardRules.Game.TEXAS_HOLDEM?0:-.23*CARD_SCALE;
+        double deckZ=view==null?0:to==DEALER?-.22:game==CardRules.Game.TEXAS_HOLDEM?-.40*CARD_SCALE:0;
         if (remaining>0) {
             double h=.005+Math.min(.18,remaining*.0013),y=view!=null && to==DEALER?1.153:.964;
-            m.box(deckX,y,deckZ,.16,h,.24,0xffefd6);
+            m.box(deckX,y,deckZ,STACK_W,h,STACK_D,0xffefd6);
             m.texture(CardFaces.path(game,-1));
-            m.top(deckX,y+h+.001,deckZ,.16,.24,0xffffff);
+            m.top(deckX,y+h+.001,deckZ,STACK_W,STACK_D,0xffffff);
         }
         if (view!=null) {
             boolean texas=game==CardRules.Game.TEXAS_HOLDEM;
@@ -202,16 +203,16 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             if (texas) {
                 m.texture("grain");
                 for (int j=-2;j<=2;j++) {
-                    m.top(j*.24,.963,0,.235,.35,BRASS);
-                    m.top(j*.24,.965,0,.228,.34,felt);
+                    m.top(j*PITCH,.963,0,WIDTH*1.04,DEPTH*1.04,BRASS);
+                    m.top(j*PITCH,.965,0,WIDTH,DEPTH,felt);
                 }
             }
             if (!flyingBoard) for (int j=0;j<row.length;j++)
                 m.card(game,row[j],boardX(game,j,row.length),.975+j*.003,0);
             for (int j=0;j<view.bottom.length;j++) {
-                double step=Math.min(.17,.78/Math.max(1,view.bottom.length-1));
+                double step=Math.min(BOTTOM_PITCH,.78*CARD_SCALE/Math.max(1,view.bottom.length-1));
                 m.texture(CardFaces.path(game,view.bottom[j]));
-                m.top((j-(view.bottom.length-1)*.5)*step,.97+j*.003,-.36,.16,.24,0xffffff);
+                m.top((j-(view.bottom.length-1)*.5)*step,.97+j*.003,-.36,STACK_W,STACK_D,0xffffff);
             }
         }
         matrices.pop();
@@ -246,8 +247,11 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
 
         void point(double x,double y,double z,int c,float u,float v,float nx,float ny,float nz) {
             MatrixStack.Entry entry=matrices.peek();
+            // Sampled light of the table position only: a packed full-bright value washes the
+            // faces out under Iris/Oculus and hides day-night and torch lighting.
             out.vertex(entry.getPositionMatrix(),(float)x,(float)y,(float)z).color(c>>16&255,c>>8&255,c&255,255)
-                    .texture(u,v).overlay(OverlayTexture.DEFAULT_UV).light(current.startsWith("poker/") || current.startsWith("uno/")?0xf000f0:light).normal(entry.getNormalMatrix(),nx,ny,nz).next();
+                    .texture(u,v).overlay(OverlayTexture.DEFAULT_UV).light(light)
+                    .normal(entry.getNormalMatrix(),nx,ny,nz).next();
         }
 
         void band(double a,double b,double r,double s,double inner,double outer,double y,double h,int c) {

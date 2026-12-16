@@ -24,7 +24,10 @@ public final class CardScreen extends Screen {
     private final CardSettingsMenu menu = new CardSettingsMenu();
     private final CardSeatMenu seatMenu = new CardSeatMenu();
     private int x, y, revision, pendingSeats, pendingTicks;
-    private boolean moving, more, panel, confirm;
+    private boolean moving, more, panel;
+    /** Force-end arming window in epoch milliseconds; table sync packets must never clear it. */
+    private long stopConfirmUntilMs;
+    private static final long STOP_CONFIRM_MS = 10000L;
     private CardRules.Game pendingGame;
     private MaidPingPongDifficulty pendingDifficulty;
     private String seatNotice;
@@ -39,6 +42,7 @@ public final class CardScreen extends Screen {
     }
 
     @Override public void removed() {
+        stopConfirmUntilMs = 0L;
         try {
             java.nio.file.Files.createDirectories(CONFIG.toPath().getParent());
             java.nio.file.Files.write(CONFIG.toPath(),java.util.Collections.singletonList(String.valueOf(Math.round(sensitivity*100))));
@@ -89,6 +93,25 @@ public final class CardScreen extends Screen {
     private void control(int left,int top,int width,String text,Runnable run,boolean active) {
         addDrawableChild(ButtonWidget.builder(Text.literal(textRenderer.trimToWidth(text,width-6)),b->run.run())
                 .dimensions(x+left,y+top,width,17).build()).active=active;
+    }
+
+    private boolean stopArmed() {
+        return stopConfirmUntilMs > 0L && System.currentTimeMillis() < stopConfirmUntilMs;
+    }
+
+    /** First press arms the confirmation for a fixed window, second press inside it ends the round. */
+    private void pressStop() {
+        if (stopArmed()) {
+            manage(19, 0);
+            stopConfirmUntilMs = 0L;
+        } else {
+            stopConfirmUntilMs = System.currentTimeMillis() + STOP_CONFIRM_MS;
+        }
+        clearAndInit();
+    }
+
+    private void stopControl(boolean enabled) {
+        control(9, 180, 170, label(stopArmed() ? "confirm_stop" : "stop").getString(), this::pressStop, enabled);
     }
 
     private void roster() {
@@ -228,7 +251,6 @@ public final class CardScreen extends Screen {
         x = (width-310)/2;
         y = (height-226)/2;
         if (revision!=table.revision()) {
-            confirm=false;
             pendingGame=null;
             pendingSeats=0;
             pendingDifficulty=null;
@@ -299,18 +321,16 @@ public final class CardScreen extends Screen {
         boolean mine=false;
         for (i=0;i<rules.seats();i++) mine |= table.ready(i) && client.player.getUuid().equals(table.occupant(i));
         if (table.playing() || table.locked() && !mine) {
-            control(9,180,170,label(confirm?"confirm_stop":"stop").getString(),()->{
-                if (confirm) { manage(19,0); confirm=false; }
-                else { confirm=true; clearAndInit(); }
-            },canStopTable());
+            stopControl(canStopTable());
         } else if (table.canStartAllMaids()) {
+            stopConfirmUntilMs=0L;
             control(9,180,170,"▶ "+label("start_all_maids").getString(),()->{ manage(31,0); close(); },!moving);
         } else if (table.display()!=null) {
-            control(9,180,170,label(confirm?"confirm_stop":"stop").getString(),()->{
-                if (confirm) { manage(19,0); confirm=false; }
-                else { confirm=true; clearAndInit(); }
-            },canStopTable() || table.seat(client.player.getUuid())>=0);
-        } else button(9,180,170,label(mine ? "cancel" : "deposit"),8,rules.wagering() && !moving);
+            stopControl(canStopTable() || table.seat(client.player.getUuid())>=0);
+        } else {
+            stopConfirmUntilMs=0L;
+            button(9,180,170,label(mine ? "cancel" : "deposit"),8,rules.wagering() && !moving);
+        }
         addDrawableChild(new net.minecraft.client.gui.widget.SliderWidget(x+9,y+202,170,17,
                 label("pointer",Math.round(sensitivity*100)),(sensitivity-.5)/1.5) {
             @Override protected void updateMessage() { setMessage(label("pointer",Math.round(sensitivity*100))); }
@@ -349,6 +369,11 @@ public final class CardScreen extends Screen {
                 return;
             }
             if (revision!=table.revision() || moving!=(table.progress(0)<1)) clearAndInit();
+            if (stopConfirmUntilMs > 0L && (System.currentTimeMillis() >= stopConfirmUntilMs
+                    || !table.playing() && !table.locked() && table.display() == null)) {
+                stopConfirmUntilMs = 0L;
+                clearAndInit();
+            }
         }
     }
 
@@ -415,6 +440,13 @@ public final class CardScreen extends Screen {
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == 256 && !panel && (seatMenu.onEscape() || menu.onEscape())) {
             clearAndInit();
+            return true;
+        }
+        // The sneak key never reaches the player while a screen is open, so the chair releases here.
+        if (client.player != null && client.options.sneakKey.matchesKey(keyCode, scanCode)
+                && table.seat(client.player.getUuid()) >= 0) {
+            manage(24, 0);
+            close();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

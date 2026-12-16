@@ -7,7 +7,22 @@ import io.github.hiroaaaa.ballsports.card.CardRules.Game;
 public final class CardDisplay {
     private CardDisplay() {}
     public static final int PREVIEW=8;
-    public static final double WIDTH=.225, DEPTH=WIDTH*1.5;
+    /** Uniform face magnification for world and HUD cards. Texture art and UV crops stay untouched;
+     *  every layout pitch below is derived from this so ranks keep their readability. The felt and
+     *  the chip column do not grow, so the dealer hand keeps its outer edge and only its pitch
+     *  absorbs the larger face. */
+    public static final float CARD_SCALE=1.25F;
+    /** Face width the felt, chip column and dealer hand were dimensioned against. */
+    private static final double BASE_WIDTH=.225;
+    public static final double WIDTH=BASE_WIDTH*CARD_SCALE, DEPTH=WIDTH*1.5;
+    /** Neighbouring table-card pitch, proportional to the enlarged face. */
+    public static final double PITCH=.24*CARD_SCALE;
+    /** Seat-side fan face and its pitch/row offsets. */
+    public static final double HAND_W=.145*CARD_SCALE, HAND_H=.2175*CARD_SCALE;
+    public static final double HAND_PITCH=.156*CARD_SCALE, HAND_ROW=.225*CARD_SCALE;
+    /** Deck stack and landlord bottom row, both stacked smaller than a face. */
+    public static final double STACK_W=.16*CARD_SCALE, STACK_D=.24*CARD_SCALE;
+    public static final double BOTTOM_PITCH=.17*CARD_SCALE;
 
     public static final class Fan {
         public final java.util.BitSet picked=new java.util.BitSet();
@@ -62,9 +77,9 @@ public final class CardDisplay {
     }
 
     public static double boardX(Game game,int i,int count) {
-        if (game==Game.TEXAS_HOLDEM) return (i-2)*.24;
+        if (game==Game.TEXAS_HOLDEM) return (i-2)*PITCH;
         if (game==Game.UNO) return .14;
-        return (i-(count-1)*.5)*Math.min(.24,.94/Math.max(1,count-1));
+        return (i-(count-1)*.5)*Math.min(PITCH,.94*CARD_SCALE/Math.max(1,count-1));
     }
 
     public static double chipX(CardLayout layout,int seat) {
@@ -78,8 +93,9 @@ public final class CardDisplay {
     }
 
     public static double dealerX(int seat,int i,int count) {
-        double span=seat==0?.66:.26;
-        return (seat==0?-.12:0)+(i-(count-1)*.5)*Math.min(.24,span/Math.max(1,count-1));
+        // The dealer hand keeps its outer edge on the felt; only the pitch absorbs the larger face.
+        double span=seat==0?.66-(WIDTH-BASE_WIDTH):.26;
+        return (seat==0?-.12:0)+(i-(count-1)*.5)*Math.min(PITCH,span/Math.max(1,count-1));
     }
 
     public static double dealerZ(int seat) { return seat==0?-.14:-.91; }

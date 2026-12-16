@@ -58,6 +58,8 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final int ACTION_SET_DIFFICULTY = 106;
     public static final int ACTION_SEAT_OP = 107;
     public static final int ACTION_SEAT_REMOVE = 108;
+    /** Seats further than this from the table drop their binding instead of blocking the chairs. */
+    public static final double SEAT_REACH = 12.0D;
     public static Consumer<CardTableBlockEntity> openSettings, openGame;
     private CardRound round;
     private CardRound.View publicView;
@@ -222,7 +224,65 @@ public class CardTableBlockEntity extends BlockEntity {
     private void release(int i) {
         UUID id=occupant(i);
         Entity rider=id==null?null:((ServerWorld)world).getEntity(id);
-        if (rider!=null && mounted(rider)) rider.stopRiding();
+        if (rider!=null && mounted(rider)) CardSeatEntity.release(rider);
+    }
+
+    /** Seat index of a seated human or maid, or -1 when the id holds no seat. */
+    public int seatOf(UUID id) {
+        return CardSeats.seatOf(id,owners,maids,rules.seats());
+    }
+
+    /**
+     * Seat-entity callback: the rider left the chair by its own action. Outside a round the
+     * binding is dropped immediately so the chair can be taken again; inside a round the seat
+     * stays bound and the table plays on for the absent player.
+     */
+    void onOccupantDismounted(UUID id) {
+        int seat=seatOf(id);
+        if (seat<0 || !id.equals(owners[seat])) return;
+        if (playing && round!=null) {
+            absent|=1<<seat;
+            forfeited|=1<<seat;
+            ServerPlayerEntity p=world.getServer().getPlayerManager().getPlayer(id);
+            if (p!=null) notice(p,"seat_stand_play");
+            syncHost(true);
+            sync();
+            return;
+        }
+        owners[seat]=null;
+        ready&=~(1<<seat);
+        itemNet[seat]=0;
+        syncHost(true);
+        cancel();
+    }
+
+    /**
+     * Clears seat bindings whose recorded player can no longer hold the chair: offline, dead,
+     * spectator, other dimension, out of reach, or standing outside a round. Inside a round only
+     * unreachable players are dropped; a merely standing player stays as the managed seat.
+     */
+    private boolean sanitizeSeats() {
+        boolean changed=false;
+        Vec3d center=Vec3d.ofCenter(pos);
+        boolean inRound=playing && round!=null;
+        for (int i=0;i<rules.seats();i++) {
+            UUID id=owners[i];
+            if (id==null) continue;
+            ServerPlayerEntity p=world.getServer().getPlayerManager().getPlayer(id);
+            boolean unreachable=p==null || p.isRemoved() || p.isDisconnected() || !p.isAlive()
+                    || p.isSpectator() || p.getWorld()!=world;
+            boolean detached=!mounted(p) || p.squaredDistanceTo(center)>SEAT_REACH*SEAT_REACH;
+            if (inRound ? !unreachable : !unreachable && !detached) continue;
+            if (inRound) {
+                absent|=1<<i;
+                forfeited|=1<<i;
+            }
+            owners[i]=null;
+            ready&=~(1<<i);
+            itemNet[i]=0;
+            changed=true;
+        }
+        return changed;
     }
 
     private boolean mounted(Entity rider) {
@@ -403,10 +463,11 @@ public class CardTableBlockEntity extends BlockEntity {
 
     void join(ServerPlayerEntity player,Vec3d hit) {
         if (recover || player.isSpectator() || !player.isAlive() || progress(0)<1) return;
-        if (refreshSeats()) sync();
+        boolean changed=sanitizeSeats();
+        if (refreshSeats() || changed) sync();
         int s=seat(player.getUuid());
         if (s>=0) {
-            if (!CardSeatEntity.mount(this,s,player)) return;
+            if (!CardSeatEntity.mount(this,s,player)) { notice(player,"seat_blocked"); return; }
             if (playing && (absent & 1<<s)!=0) {
                 absent &= ~(1<<s);
                 syncHost(true);
@@ -418,10 +479,10 @@ public class CardTableBlockEntity extends BlockEntity {
             }
             return;
         }
-        if (playing) return;
+        if (playing) { notice(player,"round_running"); return; }
         TableSeatPicker.Result pick = resolveJoinSeat(hit, player.getPos());
-        if (pick.status == TableSeatPicker.Status.SIT && pick.seatIndex >= 0
-                && CardSeatEntity.mount(this, pick.seatIndex, player)) {
+        if (pick.status == TableSeatPicker.Status.SIT && pick.seatIndex >= 0) {
+            if (!CardSeatEntity.mount(this, pick.seatIndex, player)) { notice(player,"seat_blocked"); return; }
             int nearest = pick.seatIndex;
             round=null;
             standby=false;
@@ -1066,6 +1127,7 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         if (table.playing && table.round!=null) {
             table.checkAttendance();
+            if (world.getTime()%5==0 && table.sanitizeSeats()) table.sync();
             if (table.syncHost(true)) table.sync();
             if (table.rules.wagering() && table.vault.size()>0) for (int i=0;i<table.rules.seats();i++)
                 if (table.owners[i]==null && (!table.maidSeat(i) || !table.mounted(((ServerWorld)world).getEntity(table.maids[i])))) {
@@ -1096,10 +1158,12 @@ public class CardTableBlockEntity extends BlockEntity {
                 });
             }
         } else if (world.getTime()%5==0) {
-            boolean removed=false;
+            boolean removed=table.sanitizeSeats();
             for (int i=0;i<table.rules.seats();i++) if (table.owners[i]!=null
-                    && (!table.mounted(table.online(i)) || table.ready!=0 && world.getTime()>=table.idle)) {
+                    && table.ready!=0 && world.getTime()>=table.idle) {
                 table.owners[i]=null;
+                table.ready&=~(1<<i);
+                table.itemNet[i]=0;
                 removed=true;
             }
             if (removed) {

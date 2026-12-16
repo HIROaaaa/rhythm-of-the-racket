@@ -16,6 +16,7 @@ import net.minecraft.world.World;
 
 public final class CardSeatEntity extends Entity {
     private static final TrackedData<BlockPos> CENTER=DataTracker.registerData(CardSeatEntity.class,TrackedDataHandlerRegistry.BLOCK_POS);
+    private boolean suppressingDismountCallback;
 
     public CardSeatEntity(EntityType<? extends CardSeatEntity> type,World world) {
         super(type,world);
@@ -68,6 +69,15 @@ public final class CardSeatEntity extends Entity {
         }
     }
 
+    /** Internal release: drop the rider without reporting it as a player-initiated dismount. */
+    static void release(Entity rider) {
+        if (rider==null) return;
+        if (rider.getVehicle() instanceof CardSeatEntity) {
+            ((CardSeatEntity)rider.getVehicle()).suppressingDismountCallback=true;
+        }
+        rider.stopRiding();
+    }
+
     private void follow(CardTableBlockEntity table,int index,Entity rider,boolean first) {
         Vec3d p=table.chair(index,0);
         Vec3d dir=p.subtract(Vec3d.ofBottomCenter(center()));
@@ -94,18 +104,34 @@ public final class CardSeatEntity extends Entity {
 
     @Override public void tick() {
         super.tick();
-        Entity rider=getFirstPassenger();
+        if (getWorld().isClient) return;
         CardTableBlockEntity table=table();
-        if (rider!=null && rider.isAlive() && table!=null) {
-            for (int i=0;i<table.rules.seats();i++) if (rider.getUuid().equals(table.occupant(i))) {
-                follow(table,i,rider,false);
+        Entity rider=getFirstPassenger();
+        if (table!=null && rider!=null && rider.isAlive()) {
+            int seat=table.seatOf(rider.getUuid());
+            if (seat>=0) {
+                follow(table,seat,rider,false);
                 return;
             }
         }
-        if (!getWorld().isClient) {
-            removeAllPassengers();
-            discard();
+        removeAllPassengers();
+        discard();
+    }
+
+    @Override protected boolean canAddPassenger(Entity passenger) {
+        return getPassengerList().isEmpty();
+    }
+
+    // Row occupancy is owned by the table: a rider leaving on its own must clear the seat at once,
+    // otherwise the chair keeps a stale occupant UUID and refuses the next right-click.
+    @Override protected void removePassenger(Entity passenger) {
+        super.removePassenger(passenger);
+        if (getWorld().isClient) return;
+        if (!suppressingDismountCallback && passenger!=null) {
+            CardTableBlockEntity table=table();
+            if (table!=null) table.onOccupantDismounted(passenger.getUuid());
         }
+        discard();
     }
 
     @Override public double getMountedHeightOffset() {
