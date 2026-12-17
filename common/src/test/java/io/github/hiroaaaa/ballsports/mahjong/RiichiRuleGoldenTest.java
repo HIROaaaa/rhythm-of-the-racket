@@ -312,6 +312,26 @@ class RiichiRuleGoldenTest {
             assertEquals(GamePhase.AGARI, game.getPhase());
             assertFalse(game.getResult().getWinRecords().isEmpty());
             assertTrue(game.getResult().getWinRecords().get(0).getYakuNames().contains("自风"));
+
+            // Also verify MIN_GANG, AN_GANG, and JIA_GANG of WEST (29) each grant 自风 (1 han) for West seat.
+            MeldType[] westKongs = new MeldType[]{MeldType.MIN_GANG, MeldType.AN_GANG, MeldType.JIA_GANG};
+            for (MeldType kongType : westKongs) {
+                MahjongGame kongGame = new MahjongGame(new RiichiRule());
+                kongGame.startRound(new java.util.Random(1010L + dealerSeat), dealerSeat, 27, 0);
+                PlayerHand kh = kongGame.getHand(westSeat);
+                kh.clear();
+                kh.addMeld(new Meld(MeldType.PENG, Arrays.asList(1, 1, 1), discarderSeat, 1));
+                kh.addMeld(new Meld(kongType, Arrays.asList(29, 29, 29, 29),
+                    kongType == MeldType.AN_GANG ? westSeat : dealerSeat, 29));
+                for (int t : new int[]{6, 7, 8, 21, 21, 24, 24}) {
+                    kh.addClosedTile(t);
+                }
+                MahjongRule.WinEvaluation kongEval = kongGame.getRule().evaluateWin(
+                    kongGame, westSeat, 24, false, false, false, false);
+                assertTrue(kongEval.isValid(), "West seat with " + kongType + " WEST must allow Ron");
+                assertTrue(kongEval.getYakuNames().contains("自风"), "Expected 自风 for " + kongType);
+                assertTrue(kongEval.getFan() >= 1);
+            }
         }
     }
 }
