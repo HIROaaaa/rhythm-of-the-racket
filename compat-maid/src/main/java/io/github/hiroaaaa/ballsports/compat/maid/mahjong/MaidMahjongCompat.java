@@ -83,23 +83,9 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
         return isAvailable() ? handler.displayName(entity) : "";
     }
 
-    /**
-     * TLM 1.5.4 官方椅子/坐具骑乘点精确公式：
-     * - ChairModelInfo#decorate(): mountedYOffset = (mountedHeight - 3.0F) * 0.0625F
-     * - EntityChair#getPassengerAttachmentPoint(): ridePosY = mountedYOffset + 0.125D
-     * - 抽检 class_chair(Y_cushion=7px=0.4375, mh=6→ridePosY=0.3125) 与 long_stool(Y_cushion=8px=0.5000, mh=7→ridePosY=0.3750)，
-     *   稳定满足 delta_maid = ridePosY - Y_cushion = -0.125D（因 EntityMaid VEHICLE attachment=(0,0,0) 且坐乘动画自带 +0.30D 模型下沉）。
-     * - 我方沙发坐垫视觉顶面 CHAIR_SEAT_Y=0.665F → targetMaidRideY = 0.665 - 0.125 = 0.540D；
-     *   扣减 MahjongSeatEntity 基础位置 SEAT_ENTITY_OFFSET_Y=0.645F，精确骑乘偏移 = -0.105D。
-     */
-    public static final double TLM_OFFICIAL_RIDE_DELTA = -0.125D;
-    public static final double MAID_SEAT_Y_OFFSET =
-        ((double) MahjongTableLayout.CHAIR_SEAT_Y + TLM_OFFICIAL_RIDE_DELTA)
-            - (double) MahjongTableLayout.SEAT_ENTITY_OFFSET_Y;
-
     @Override
     public double getMaidSeatYOffset(Entity entity) {
-        return isAvailable() && handler.isMaid(entity) ? MAID_SEAT_Y_OFFSET : 0.0D;
+        return isAvailable() && handler.isMaid(entity) ? io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.offset(entity, MahjongTableLayout.CHAIR_SEAT_Y - MahjongTableLayout.SEAT_ENTITY_OFFSET_Y) : 0.0D;
     }
 
     @Override

@@ -5,6 +5,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
 import io.github.hiroaaaa.ballsports.card.CardBindings;
 import io.github.hiroaaaa.ballsports.card.CardLayout;
+import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ai.brain.MemoryModuleType;
@@ -38,7 +39,7 @@ public final class MaidCardBehavior extends MaidCheckRateTask {
     }
 
     @Override protected boolean shouldKeepRunning(ServerWorld world,EntityMaid maid,long time) {
-        return maid.isAlive() && !maid.hasVehicle() && MaidSportsMovement.hasSportsTask(maid)
+        return maid.isAlive() && MaidSportsMovement.hasSportsTask(maid)
                 && MaidSportsMovement.atCards(maid);
     }
 
@@ -46,21 +47,30 @@ public final class MaidCardBehavior extends MaidCheckRateTask {
         setNextCheckTickCount(0);
         approach.reset();
         maid.getNavigation().stop();
+        if (maid.getVehicle() instanceof CardSeatEntity) {
+            maid.stopRiding();
+        }
         MaidSportsMovement.release(maid);
     }
 
     @Override protected void keepRunning(ServerWorld world,EntityMaid maid,long time) {
         CardTableBlockEntity table=CardBindings.find(world,maid.getUuid());
         if (table==null) return;
-        Vec3d goal=table.stand(maid.getUuid());
-        if (goal==null) return;
         MaidSportsMovement.playing(maid);
-        if (maid.isMaidInSittingPose()) maid.setInSittingPose(false);
         maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+        maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+        if (maid.getVehicle() instanceof CardSeatEntity) {
+            maid.getNavigation().stop();
+            approach.reset();
+            return;
+        }
+        Vec3d goal=table.chairPos(maid.getUuid());
+        if (goal==null) return;
+        if (maid.isMaidInSittingPose()) maid.setInSittingPose(false);
         Vec3d center=Vec3d.ofBottomCenter(table.getPos());
         Vec3d here=maid.getPos().subtract(center);
         double distance=maid.getPos().distanceTo(goal);
-        if (distance<.16) {
+        if (distance<.85) {
             maid.getNavigation().stop();
             float yaw=(float)Math.toDegrees(Math.atan2(here.x,-here.z));
             maid.setYaw(yaw);

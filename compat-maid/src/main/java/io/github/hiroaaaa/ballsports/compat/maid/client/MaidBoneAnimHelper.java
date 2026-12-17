@@ -5,6 +5,9 @@ import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockMode
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoBone;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoModel;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
+import io.github.hiroaaaa.ballsports.core.util.SeatGeometry;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.MaidBatPose;
 import io.github.hiroaaaa.ballsports.sport.baseball.client.MaidBaseballAnimation;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
@@ -115,10 +118,28 @@ public final class MaidBoneAnimHelper {
 		}
 	}
 
-	public static void applyToGecko(AnimatedGeoModel model, LivingEntity entity) {
+	private static void seatMiniFox(AnimatedGeoModel model, LivingEntity entity) {
+        if (!(entity instanceof EntityMaid) || !MaidSeatHeight.atTable((EntityMaid) entity)) return;
+        EntityMaid maid = (EntityMaid) entity;
+        if (!"geckolib:winefox_mini".equals(maid.getModelId())) return;
+        Map<String, AnimatedGeoBone> bones = model.bones();
+        AnimatedGeoBone root = bones.get("Root"), legs = bones.get("Leg");
+        AnimatedGeoBone left = bones.get("LeftLeg"), right = bones.get("RightLeg");
+        if (root == null || legs == null || left == null || right == null) return;
+        root.setPositionY((float) SeatGeometry.miniRootPixels(MaidSeatHeight.scale(maid)));
+        legs.setPosition(0, 0, 0);
+        legs.setRotation(0, 0, 0);
+        left.setRotation((float) Math.PI / 2, 0, 0);
+        right.setRotation((float) Math.PI / 2, 0, 0);
+        AnimatedGeoBone tail = bones.get("MTail");
+        if (tail != null) tail.setRotationX(-0.85F);
+    }
+
+    public static void applyToGecko(AnimatedGeoModel model, LivingEntity entity) {
 		if (model == null || entity == null) {
 			return;
 		}
+		seatMiniFox(model, entity);
 		MaidBatPose held = MaidBatRenderer.pose(entity);
 		if (held != null && held.carrying) {
 			AnimatedGeoBone arm = model.rightArm();

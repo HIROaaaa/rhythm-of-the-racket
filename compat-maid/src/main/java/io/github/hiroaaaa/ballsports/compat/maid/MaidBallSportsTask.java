@@ -50,7 +50,8 @@ public class MaidBallSportsTask implements IMaidTask {
 	@Override
 	public List<Pair<String, Predicate<EntityMaid>>> getConditionDescription(EntityMaid maid) {
 		return Lists.newArrayList(
-				Pair.of("hold_ball_sports_racket", m -> m != null && isAnySportsRacket(m.getMainHandStack()))
+				Pair.of("hold_ball_sports_racket", m -> m != null && (isAnySportsRacket(m.getMainHandStack())
+                        || MaidSeatHeight.atTable(m)))
 		);
 	}
 

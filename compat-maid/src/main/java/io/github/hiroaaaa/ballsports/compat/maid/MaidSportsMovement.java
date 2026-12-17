@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 
@@ -43,7 +44,8 @@ public final class MaidSportsMovement {
 		if (maid.getWorld().isClient) {
 			return false;
 		}
-		if (maid.getVehicle() instanceof MahjongSeatEntity
+		if (maid.getVehicle() instanceof CardSeatEntity
+				|| maid.getVehicle() instanceof MahjongSeatEntity
 				|| maid.getVehicle() instanceof XiangqiSeatEntity
 				|| (atCards(maid) || atXiangqi(maid)) && hasSportsTask(maid)) {
 			return true;

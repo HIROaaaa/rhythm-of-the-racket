@@ -164,7 +164,7 @@ public final class RoundScreen extends Screen {
         if (seat<0) {
             java.util.UUID me=client.player.getUuid();
             if (!table.playing()) {
-                if (table.emptySeatCount()>0) button(label("join"),()->send(23,0));
+                if (table.emptySeatCount()>0) button(label("join_seat"),()->send(23,0));
                 if (table.canStartAllMaids()) button(label("start_all_maids"),()->{send(31,0);close();});
             } else if (table.canManageAsSpectator(me)) {
                 button(label("stop"),()->{send(19,0);close();});

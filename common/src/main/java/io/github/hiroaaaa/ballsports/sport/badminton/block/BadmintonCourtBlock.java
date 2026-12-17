@@ -31,6 +31,7 @@ public class BadmintonCourtBlock extends Block {
 	public static final int CENTER_U = LENGTH / 2; // 12
 	public static final int CENTER_V = WIDTH / 2;  // 6
 	public static final double TOP_Y = 1.0;
+	public static final double NET_BOTTOM = 12.0 / 16.0;
 	public static final double NET_HEIGHT = 1.80;
 
 	public static final BooleanProperty ALONG_X = BooleanProperty.of("along_x");

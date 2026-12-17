@@ -1,12 +1,15 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
 import io.github.hiroaaaa.ballsports.core.util.TableMaidLook;
+import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import net.minecraft.entity.*;
 import net.minecraft.entity.data.*;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -44,13 +47,34 @@ public final class CardSeatEntity extends Entity {
     }
 
     static boolean mount(CardTableBlockEntity table,int index,Entity rider) {
-        if (rider.hasVehicle()) return rider.getVehicle() instanceof CardSeatEntity
-                && ((CardSeatEntity)rider.getVehicle()).table()==table;
+        if (rider==null || table==null || table.getWorld()==null) return false;
+        if (!(rider instanceof PlayerEntity) && !SeatSpace.clear(rider, table.getPos(), table.chair(index,0))) return false;
+        if (rider.getVehicle() instanceof CardSeatEntity) {
+            CardSeatEntity current=(CardSeatEntity)rider.getVehicle();
+            if (current.table()==table) {
+                current.follow(table,index,rider,false);
+                return true;
+            }
+            return false;
+        } else if (rider.hasVehicle()) {
+            return false;
+        }
+        if (rider.getWorld() instanceof ServerWorld) {
+            BilliardsMaidBridge.tryPrepareMaidForSeat((ServerWorld)rider.getWorld(),rider.getUuid());
+        }
+        Vec3d p=table.chair(index,0);
+        Vec3d dir=p.subtract(Vec3d.ofBottomCenter(table.getPos()));
+        float yaw=(float)Math.toDegrees(Math.atan2(dir.x,-dir.z));
         CardSeatEntity seat=new CardSeatEntity(ModEntities.CARD_SEAT,rider.getWorld());
         seat.dataTracker.set(CENTER,table.getPos());
-        seat.setPosition(table.chair(index,0));
+        seat.refreshPositionAndAngles(p.x,p.y,p.z,yaw,0.0F);
         if (!rider.getWorld().spawnEntity(seat)) return false;
         if (rider.startRiding(seat,true)) {
+            if (!(rider instanceof PlayerEntity)) {
+                rider.refreshPositionAndAngles(p.x,p.y,p.z,yaw,TableMaidLook.DEFAULT_TABLE_PITCH_DEG);
+                rider.setHeadYaw(yaw);
+                rider.setBodyYaw(yaw);
+            }
             seat.follow(table,index,rider,true);
             return true;
         }
@@ -130,8 +154,19 @@ public final class CardSeatEntity extends Entity {
         discard();
     }
 
+    @Override public boolean canHit() {
+        return false;
+    }
+
+    @Override public boolean isPushable() {
+        return false;
+    }
+
     @Override protected Vec3d getPassengerAttachmentPos(Entity passenger,EntityDimensions dimensions,float scale) {
-        return Vec3d.ZERO;
+        double yOffset=BilliardsMaidBridge.tryIsMaid(passenger)
+                ? BilliardsMaidBridge.tryGetMaidSeatYOffset(passenger)
+                : 0.0D;
+        return new Vec3d(0.0D,yOffset*scale,0.0D);
     }
 
     @Override public Vec3d updatePassengerForDismount(LivingEntity rider) {
