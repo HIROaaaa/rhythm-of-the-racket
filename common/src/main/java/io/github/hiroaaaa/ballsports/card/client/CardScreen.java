@@ -114,8 +114,10 @@ public final class CardScreen extends Screen {
         clearAndInit();
     }
 
-    private void stopControl(boolean enabled) {
-        control(9, 180, 170, label(stopArmed() ? "confirm_stop" : "stop").getString(), this::pressStop, enabled);
+    private void joinFromSettings() {
+        manage(23, 0);
+        if (CardTableBlockEntity.openGame != null) CardTableBlockEntity.openGame.accept(table);
+        else close();
     }
 
     private void roster() {
@@ -322,17 +324,20 @@ public final class CardScreen extends Screen {
         button(9,117,112,label("bets",label(rules.wagering() ? "on" : "off")),6,edit);
         button(125,117,54,Text.literal("×"+rules.multiplier()),7,edit);
         for (i=0;i<9;i++) button(9+i*19,154,18,Text.empty(),10+i,edit && !client.player.getInventory().getStack(i).isEmpty());
-        boolean mine=false;
-        for (i=0;i<rules.seats();i++) mine |= table.ready(i) && client.player.getUuid().equals(table.occupant(i));
-        if (table.playing() || table.locked() && !mine) {
-            stopControl(canStopTable());
-        } else if (table.canStartAllMaids()) {
-            stopConfirmUntilMs=0L;
-            control(9,180,170,"▶ "+label("start_all_maids").getString(),()->{ manage(31,0); close(); },!moving);
-        } else if (table.display()!=null) {
-            stopControl(canStopTable() || table.seat(client.player.getUuid())>=0);
-        } else {
-            stopConfirmUntilMs=0L;
+        boolean seated=table.seat(client.player.getUuid())>=0;
+        boolean join=!seated && !table.playing() && table.emptySeatCount()>0;
+        boolean mine=seated && table.ready(table.seat(client.player.getUuid()));
+        boolean stop=table.playing() || table.locked() && !mine || table.display()!=null;
+        boolean start=!stop && table.canStartAllMaids();
+        if (join) control(9,180,stop || start ? 83 : 170,label("join").getString(),this::joinFromSettings,!moving);
+        int left=join ? 95 : 9, width=join ? 84 : 170;
+        if (!stop) stopConfirmUntilMs=0L;
+        if (stop) {
+            control(left,180,width,label(stopArmed() ? "confirm_stop" : "stop").getString(),
+                    this::pressStop,canStopTable() || !table.playing() && seated && table.display()!=null);
+        } else if (start) {
+            control(left,180,width,"▶ "+label("start_all_maids").getString(),()->{ manage(31,0); close(); },!moving);
+        } else if (!join) {
             button(9,180,170,label(mine ? "cancel" : "deposit"),8,rules.wagering() && !moving);
         }
         addDrawableChild(new net.minecraft.client.gui.widget.SliderWidget(x+9,y+202,170,17,
@@ -442,10 +447,13 @@ public final class CardScreen extends Screen {
 
     @Override public boolean mouseScrolled(double mx, double my, double vertical) {
         if (!panel && (menu.isOpen() || seatMenu.isOpen())) return true;
+        if (!panel && !hoveredElement(mx, my).isPresent()
+                && TableTopDownCamera.onCardRoundScroll(client,table.getPos(),vertical)) return true;
         return super.mouseScrolled(mx, my, vertical);
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (TableTopDownCamera.viewKey(client, keyCode, scanCode)) return true;
         if (keyCode == 256 && !panel && (seatMenu.onEscape() || menu.onEscape())) {
             clearAndInit();
             return true;

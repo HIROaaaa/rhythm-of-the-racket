@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.TableSeatPicker;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -95,6 +96,37 @@ public final class CardSeats {
         if (countSeatedHumans(owners, seats) != 0) return false;
         int m = countSeatedMaids(owners, maids, seats);
         return m >= rules.game().min && rules.game().accepts(m);
+    }
+
+    public static int countEmptySeats(UUID[] owners, UUID[] maids, int count) {
+        int empty = 0;
+        for (int i = 0; i < count; i++) if (owners[i] == null && maids[i] == null) empty++;
+        return empty;
+    }
+
+    public static boolean isFullAllMaids(CardRules rules, UUID[] owners, UUID[] maids) {
+        return canStartAllMaids(rules, owners, maids) && countEmptySeats(owners, maids, rules.seats()) == 0;
+    }
+
+    public static TableSeatPicker.Result resolveJoinSeat(double hitX, double hitZ, double cx, double cz,
+            double px, double pz, double[] xs, double[] zs, boolean[] occupied, double radius) {
+        TableSeatPicker.Result pick = TableSeatPicker.pickByHitPosition(
+                hitX, hitZ, cx, cz, px, pz, xs, zs, occupied, radius);
+        // A click on an occupied chair still means join, never evict its occupant.
+        return pick.status == TableSeatPicker.Status.OCCUPIED
+                ? TableSeatPicker.pickByHitPosition(cx, cz, cx, cz, px, pz, xs, zs, occupied, radius)
+                : pick;
+    }
+
+    void releaseAll(UUID[] owners, UUID[] maids, CardBindings bindings, net.minecraft.util.math.BlockPos pos,
+                    java.util.function.IntConsumer dismount, java.util.function.Consumer<UUID> releaseMaid) {
+        // Dismount while both UUID arrays still identify the passengers.
+        for (int i = 0; i < owners.length; i++) {
+            if (owners[i] != null || maids[i] != null) dismount.accept(i);
+            if (maids[i] != null) releaseMaid.accept(maids[i]);
+        }
+        bindings.refresh(pos, maids, 0);
+        clear();
     }
 
     /** Unseated bystanders may manage the table only while no human sits and there is no host. */

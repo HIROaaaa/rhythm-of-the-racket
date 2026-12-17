@@ -275,6 +275,7 @@ public final class XiangqiRoundScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (TableTopDownCamera.viewKey(client, keyCode, scanCode)) return true;
         if (keyCode == 256 && seatMenu.onEscape()) {
             clearAndInit();
             return true;
@@ -289,10 +290,7 @@ public final class XiangqiRoundScreen extends Screen {
             client.setScreen(new ChatScreen(command ? "/" : ""));
             return true;
         }
-        if (seat >= 0 && TableTopDownCamera.matchesToggleKey(keyCode, scanCode)) {
-            TableTopDownCamera.toggle(client);
-            return true;
-        }
+
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 

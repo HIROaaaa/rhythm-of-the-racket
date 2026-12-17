@@ -164,8 +164,8 @@ public final class RoundScreen extends Screen {
         if (seat<0) {
             java.util.UUID me=client.player.getUuid();
             if (!table.playing()) {
+                if (table.emptySeatCount()>0) button(label("join"),()->send(23,0));
                 if (table.canStartAllMaids()) button(label("start_all_maids"),()->{send(31,0);close();});
-                else button(label("join"),()->send(23,0));
             } else if (table.canManageAsSpectator(me)) {
                 button(label("stop"),()->{send(19,0);close();});
             }
@@ -271,6 +271,7 @@ public final class RoundScreen extends Screen {
     }
     @Override public boolean shouldPause() { return false; }
     @Override public boolean keyPressed(int key,int scan,int mods) {
+        if (TableTopDownCamera.viewKey(client, key, scan)) return true;
         if (key==256 && seatMenu.onEscape()) {
             clearAndInit();
             return true;
@@ -285,10 +286,7 @@ public final class RoundScreen extends Screen {
             client.setScreen(new ChatScreen(command?"/":""));
             return true;
         }
-        if (seat>=0 && TableTopDownCamera.matchesToggleKey(key,scan)) {
-            TableTopDownCamera.toggle(client);
-            return true;
-        }
+
         if (seat>=0 && client.options.sneakKey.matchesKey(key,scan)) {
             leaveSeat();
             return true;
@@ -737,10 +735,6 @@ public final class RoundScreen extends Screen {
         if (captured) {
             mx=cursor.x();
             my=cursor.y();
-            if (client.player.getVehicle() instanceof CardSeatEntity) {
-                client.player.setYaw(client.player.getVehicle().getYaw());
-                client.player.setPitch(16);
-            }
         }
         CardDisplay.ResultLayout layout=result?new CardDisplay.ResultLayout(width,height,table.rules.seats()):null;
         if (!table.playing()) c.fill(0,0,width,result?layout.balanceY:92,0xb810252a);
