@@ -100,6 +100,8 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	private int maidClockSequence = -1;
 	private int rackAnimTicksRemaining;
 	private int rackAnimSeq;
+	// Explicitly removed opponents must not immediately reclaim the open seat.
+	private final java.util.Set<UUID> dismissedMaids = new java.util.HashSet<UUID>();
 	private int shotSequence;
 	private long humanRackGraceUntilTick;
 	private int maidDifficulty = -1;
@@ -272,6 +274,14 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			}
 		}
 		be.auditLoadedMaidBindings(serverWorld);
+		// Sitting maids may not tick their work task, so wake assigned players from the table.
+		if (be.controlsMaidMovement()) {
+			for (int i = 0; i < be.matchFormat.seatCount(); i++) {
+				if (be.seatKinds[i] == BilliardsMaidStateLogic.SeatKind.MAID && be.seatUuids[i] != null) {
+					BilliardsMaidBridge.tryControlBilliards(serverWorld, be.seatUuids[i], pos);
+				}
+			}
+		}
 		if (be.rackAnimTicksRemaining > 0) {
 			be.rackAnimTicksRemaining--;
 			if (be.rackAnimTicksRemaining == 0) {
@@ -392,6 +402,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	}
 
 	private void rackForSeat(int breakingSeat, boolean practice) {
+		this.dismissedMaids.clear();
 		this.matchEngine = BilliardsMatchEngine.rackFor(this.gameMode, this.matchFormat, this.dims, breakingSeat);
 		this.matchEngine.restorePractice(practice, 0);
 		this.shotDeadline = 0L;
@@ -592,12 +603,16 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		return true;
 	}
 
+	public boolean controlsMaidMovement() {
+		return !isPractice() && !isRackingInProgress() && isSeriesPlayable() && matchEngine.phase() != MatchPhase.FINISHED;
+	}
+
 	public boolean canMaidAct(UUID maidUuid) {
 		return canMaidAct(maidUuid, false);
 	}
 
 	public boolean canMaidAct(UUID maidUuid, boolean humanNearHoldingCue) {
-		if (isPractice() || this.rackAnimTicksRemaining > 0 || !isSeriesPlayable()) {
+		if (dismissedMaids.contains(maidUuid) || isPractice() || this.rackAnimTicksRemaining > 0 || !isSeriesPlayable()) {
 			return false;
 		}
 		int seat = this.matchEngine.currentSeatIndex();
@@ -725,8 +740,10 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				}
 			}
 		}
+		this.dismissedMaids.remove(maidUuid);
 		UUID displaced = this.boundMaidUuids[seatIdx];
 		if (displaced != null && !displaced.equals(maidUuid)) {
+			this.dismissedMaids.add(displaced);
 			BOUND_TABLES.remove(displaced, this);
 			if (this.world instanceof ServerWorld) {
 				BilliardsMaidBridge.tryReleaseMaidMovement((ServerWorld) this.world, displaced);
@@ -771,6 +788,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			}
 		}
 		if (prev != null) {
+			this.dismissedMaids.add(prev);
 			BOUND_TABLES.remove(prev, this);
 			if (this.world instanceof ServerWorld) {
 				BilliardsMaidBridge.tryReleaseMaidMovement((ServerWorld) this.world, prev);

@@ -393,16 +393,18 @@ public final class BilliardsMaidStateLogic {
 														 double marginBlocks) {
 		double hx = halfLenBlocks + Math.max(0.0, marginBlocks);
 		double hz = halfWidBlocks + Math.max(0.0, marginBlocks);
-		final int samples = 24;
-		for (int i = 0; i <= samples; i++) {
-			double t = (double) i / (double) samples;
-			double sx = x0 + (x1 - x0) * t;
-			double sz = z0 + (z1 - z0) * t;
-			if (Math.abs(sx) < hx && Math.abs(sz) < hz) {
-				return true;
-			}
+		// Clip the segment against both open slabs, including short corner crossings.
+		double lo = 0, hi = 1;
+		if (x0 == x1) {
+			if (Math.abs(x0) >= hx) return false;
+		} else {
+			double a = (-hx - x0) / (x1 - x0), b = (hx - x0) / (x1 - x0);
+			lo = Math.max(lo, Math.min(a, b));
+			hi = Math.min(hi, Math.max(a, b));
 		}
-		return false;
+		if (z0 == z1) return lo < hi && Math.abs(z0) < hz;
+		double a = (-hz - z0) / (z1 - z0), b = (hz - z0) / (z1 - z0);
+		return Math.max(lo, Math.min(a, b)) < Math.min(hi, Math.max(a, b));
 	}
 
 	public static List<double[]> computePerimeterWaypointsLocalBlocks(double curBx,
@@ -424,6 +426,11 @@ public final class BilliardsMaidStateLogic {
 																	  double halfLenBlocks,
 																	  double halfWidBlocks,
 																	  double marginBlocks) {
+		return route(curBx, curBz, targetBx, targetBz, halfLenBlocks, halfWidBlocks, marginBlocks, point -> true);
+	}
+
+	public static List<double[]> route(double curBx, double curBz, double targetBx, double targetBz,
+			double halfLenBlocks, double halfWidBlocks, double marginBlocks, java.util.function.Predicate<double[]> usable) {
 		double m = Double.isFinite(marginBlocks)
 				? Math.max(SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS, marginBlocks)
 				: SAFE_CORRIDOR_CORNER_MARGIN_BLOCKS;
@@ -431,9 +438,11 @@ public final class BilliardsMaidStateLogic {
 		List<double[]> direct = new ArrayList<double[]>(1);
 		if (isInsideTableExclusionZone(curBx, curBz, halfLenBlocks, halfWidBlocks, obstacleMargin)) {
 			double[] exit = projectOutsideTableZone(curBx, curBz, halfLenBlocks, halfWidBlocks, m);
+			List<double[]> onward = route(exit[0], exit[1], targetBx, targetBz,
+					halfLenBlocks, halfWidBlocks, m, usable);
+			if (onward.isEmpty()) return direct;
 			direct.add(exit);
-			direct.addAll(computePerimeterWaypointsLocalBlocks(exit[0], exit[1], targetBx, targetBz,
-					halfLenBlocks, halfWidBlocks, m));
+			direct.addAll(onward);
 			return direct;
 		}
 		if (!segmentIntersectsTableObstacle(curBx, curBz, targetBx, targetBz,
@@ -454,62 +463,32 @@ public final class BilliardsMaidStateLogic {
 		List<double[]> bestPath = null;
 		double bestLen = Double.POSITIVE_INFINITY;
 
-		for (int i = 0; i < 4; i++) {
-			double[] c = corners[i];
-			if (!segmentIntersectsTableObstacle(curBx, curBz, c[0], c[1],
-					halfLenBlocks, halfWidBlocks, obstacleMargin)
-					&& !segmentIntersectsTableObstacle(c[0], c[1], targetBx, targetBz,
-					halfLenBlocks, halfWidBlocks, obstacleMargin)) {
-				double len = Math.hypot(c[0] - curBx, c[1] - curBz) + Math.hypot(targetBx - c[0], targetBz - c[1]);
-				if (len < bestLen) {
-					bestLen = len;
-					bestPath = new ArrayList<double[]>(2);
-					bestPath.add(c);
-					bestPath.add(new double[]{targetBx, targetBz});
-				}
-			}
-		}
-
-		for (int i = 0; i < 4; i++) {
-			int[] nextIndices = new int[]{(i + 1) % 4, (i + 3) % 4};
-			for (int n = 0; n < nextIndices.length; n++) {
-				int j = nextIndices[n];
-				double[] c1 = corners[i];
-				double[] c2 = corners[j];
-				if (!segmentIntersectsTableObstacle(curBx, curBz, c1[0], c1[1],
-						halfLenBlocks, halfWidBlocks, obstacleMargin)
-						&& !segmentIntersectsTableObstacle(c2[0], c2[1], targetBx, targetBz,
-						halfLenBlocks, halfWidBlocks, obstacleMargin)) {
-					double len = Math.hypot(c1[0] - curBx, c1[1] - curBz)
-							+ Math.hypot(c2[0] - c1[0], c2[1] - c1[1])
-							+ Math.hypot(targetBx - c2[0], targetBz - c2[1]);
-					if (len < bestLen) {
-						bestLen = len;
-						bestPath = new ArrayList<double[]>(3);
-						bestPath.add(c1);
-						bestPath.add(c2);
+		boolean[] open = new boolean[4];
+		for (int i = 0; i < 4; i++) open[i] = usable.test(corners[i]);
+		for (int first = 0; first < 4; first++) {
+			for (int direction : new int[]{1, -1}) {
+				List<double[]> path = new ArrayList<double[]>();
+				double x = curBx, z = curBz, length = 0;
+				for (int n = 0; n < 4; n++) {
+					int index = (first + direction * n + 4) % 4;
+					double[] corner = corners[index];
+					if (!open[index] || segmentIntersectsTableObstacle(x, z, corner[0], corner[1],
+							halfLenBlocks, halfWidBlocks, obstacleMargin)) break;
+					length += Math.hypot(corner[0] - x, corner[1] - z);
+					path.add(corner);
+					x = corner[0];
+					z = corner[1];
+					double total = length + Math.hypot(targetBx - x, targetBz - z);
+					if (total < bestLen && !segmentIntersectsTableObstacle(x, z, targetBx, targetBz,
+							halfLenBlocks, halfWidBlocks, obstacleMargin)) {
+						bestLen = total;
+						bestPath = new ArrayList<double[]>(path);
 						bestPath.add(new double[]{targetBx, targetBz});
 					}
 				}
 			}
 		}
-
-		if (bestPath != null) {
-			return bestPath;
-		}
-		int nearest = 0;
-		double nearestDist = Double.POSITIVE_INFINITY;
-		for (int i = 0; i < 4; i++) {
-			double d = Math.hypot(corners[i][0] - curBx, corners[i][1] - curBz);
-			if (d < nearestDist) {
-				nearestDist = d;
-				nearest = i;
-			}
-		}
-		List<double[]> fallback = new ArrayList<double[]>(2);
-		fallback.add(corners[nearest]);
-		fallback.add(new double[]{targetBx, targetBz});
-		return fallback;
+		return bestPath == null ? direct : bestPath;
 	}
 
 	public static double[] computeOutwardPushNormalLocalBlocks(double localBlockX, double localBlockZ) {
