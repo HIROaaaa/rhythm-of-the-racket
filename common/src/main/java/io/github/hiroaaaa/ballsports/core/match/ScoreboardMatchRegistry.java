@@ -840,7 +840,7 @@ public final class ScoreboardMatchRegistry {
 		if (!board.isParticipant(serveOwner) && !board.isParticipant(lastHitter)) {
 			return;
 		}
-		if ("badminton_serve_short".equals(reasonKey)
+		if ("badminton_under_net".equals(reasonKey) || "badminton_serve_short".equals(reasonKey)
 				|| "badminton_serve_long".equals(reasonKey)
 				|| "badminton_serve_wrong_court".equals(reasonKey)) {
 			if (shuttle.getWorld() instanceof ServerWorld) {

@@ -154,10 +154,9 @@ public class MahjongSeatEntity extends Entity {
         if (!this.hasPassenger(passenger)) {
             return;
         }
-        double extraOffset = MahjongMaidBridge.tryIsMaid(passenger)
-            ? MahjongMaidBridge.tryGetMaidSeatYOffset(passenger)
-            : 0.0D;
-        double y = this.getY() + this.getMountedHeightOffset() + passenger.getHeightOffset() + extraOffset;
+        double y = getY() + (MahjongMaidBridge.tryIsMaid(passenger)
+                ? MahjongMaidBridge.tryGetMaidSeatYOffset(passenger)
+                : getMountedHeightOffset() + passenger.getHeightOffset());
         positionUpdater.accept(passenger, this.getX(), y, this.getZ());
     }
 

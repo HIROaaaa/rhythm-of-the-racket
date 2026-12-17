@@ -6,6 +6,7 @@ import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.ai.brain.MemoryModuleType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
@@ -100,6 +101,24 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 		this.scanner.releaseMovement(world, maidUuid);
 	}
 
+	@Override
+	public boolean isMaidEntity(Entity entity) {
+		return isAvailable() && entity instanceof EntityMaid;
+	}
+
+	@Override
+	public double getMaidSeatYOffset(Entity entity) {
+		return isAvailable() && entity instanceof EntityMaid ? io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.offset(entity, 0.020D) : 0.0D;
+	}
+
+	@Override
+	public void prepareMaidForSeat(ServerWorld world, UUID maidUuid) {
+		if (!isAvailable() || world == null || maidUuid == null) {
+			return;
+		}
+		this.scanner.prepareForSeat(world, maidUuid);
+	}
+
 	private static final class TlmScanner {
 		List<NearbyMaidInfo> findNearby(ServerWorld world, BlockPos tablePos, double radius, PlayerEntity requester) {
 			if (world == null || tablePos == null || radius <= 0.0) {
@@ -188,10 +207,31 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 			return new NearbyMaidInfo(maid.getUuid(), maid.getDisplayName().getString(), cue);
 		}
 
+		void prepareForSeat(ServerWorld world, UUID maidUuid) {
+			Entity ent = world.getEntity(maidUuid);
+			if (ent instanceof EntityMaid) {
+				EntityMaid maid = (EntityMaid) ent;
+				maid.getNavigation().stop();
+				maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+				maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+				if (maid.isMaidInSittingPose()) {
+					maid.setInSittingPose(false);
+				}
+				MaidSportsMovement.playing(maid);
+			}
+		}
+
 		void releaseMovement(ServerWorld world, UUID maidUuid) {
 			Entity ent = world.getEntity(maidUuid);
 			if (ent instanceof EntityMaid) {
-				MaidSportsMovement.release((EntityMaid) ent);
+				EntityMaid maid = (EntityMaid) ent;
+				maid.getNavigation().stop();
+				maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+				maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+				if (maid.isMaidInSittingPose()) {
+					maid.setInSittingPose(false);
+				}
+				MaidSportsMovement.release(maid);
 			}
 		}
 	}

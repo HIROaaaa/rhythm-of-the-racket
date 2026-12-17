@@ -145,7 +145,7 @@ class MahjongMaidCompatTest {
             @Override public boolean isMaidEntity(Entity entity) { return false; }
             @Override public boolean canInviteMaid(Entity entity, PlayerEntity requester) { return false; }
             @Override public String getMaidDisplayName(Entity entity) { return ""; }
-            @Override public double getMaidSeatYOffset(Entity entity) { return -0.105D; }
+            @Override public double getMaidSeatYOffset(Entity entity) { return io.github.hiroaaaa.ballsports.core.util.SeatGeometry.origin(0.020D, 1.0D); }
             @Override public void onMaidSeated(Entity entity, BlockPos tablePos, int seat) {}
             @Override public boolean isMaidBoundAtTable(Entity entity, BlockPos tablePos) { return false; }
             @Override public void onMaidDismounted(Entity entity) {}
@@ -182,9 +182,9 @@ class MahjongMaidCompatTest {
             }
             assertEquals(Arrays.asList(-1, 31, 31, -1), view.getMelds(1).get(0).getTiles());
             assertEquals(-1, view.getMelds(1).get(0).getCalledTile());
-            double expectedMaidRideY = MahjongTableLayout.CHAIR_SEAT_Y - 0.125D;
+            double expectedMaidRideY = MahjongTableLayout.CHAIR_SEAT_Y - 0.110D;
             double actualMaidRideY = MahjongTableLayout.SEAT_ENTITY_OFFSET_Y + mockBridge.getMaidSeatYOffset(null);
-            assertEquals(-0.105D, expectedMaidRideY - MahjongTableLayout.SEAT_ENTITY_OFFSET_Y, 1.0E-6D);
+            assertEquals(-0.090D, expectedMaidRideY - MahjongTableLayout.SEAT_ENTITY_OFFSET_Y, 1.0E-6D);
             assertEquals(expectedMaidRideY, actualMaidRideY, 1.0E-6D);
         } finally {
             MahjongMaidBridge.register(null);

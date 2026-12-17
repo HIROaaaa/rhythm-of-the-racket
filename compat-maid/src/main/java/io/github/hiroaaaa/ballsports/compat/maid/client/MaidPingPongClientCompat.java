@@ -43,6 +43,9 @@ public final class MaidPingPongClientCompat {
 	}
 
 	public static void registerClient() {
+        io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.modelScale = id ->
+            com.github.tartaricacid.touhoulittlemaid.client.resource.models.MaidModels.getInstance()
+                .getInfo(id).map(info -> info.getRenderEntityScale()).orElse(1.0F);
 		MinecraftForge.EVENT_BUS.addListener(MaidPingPongClientCompat::addSportsTab);
 		MaidVoiceClient.register();
 		BallSportsServices.client().registerHandledScreen(MaidPingPongConfigContainer.TYPE, MaidPingPongConfigGui::new);

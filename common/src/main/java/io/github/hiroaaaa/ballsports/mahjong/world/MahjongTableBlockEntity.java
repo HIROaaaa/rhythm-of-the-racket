@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
@@ -517,8 +518,14 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         int existing = findSeatOf(entity.getUuid());
         if (existing >= 0) {
+            if (!(entity instanceof PlayerEntity) && !SeatSpace.clear(entity, pos, MahjongSeatEntity.seatWorldPos(pos, existing))) {
+                leaveSeat(entity);
+                return -1;
+            }
             ensureMountedOnSeatEntity(entity, existing);
-            return existing;
+            if (isMountedOnSeatEntity(entity, existing)) return existing;
+            leaveSeat(entity);
+            return -1;
         }
         if (targetSeat < 0 || targetSeat >= 4 || isSeatOccupied(targetSeat)) {
             return -1;
@@ -535,8 +542,14 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         int existing = findSeatOf(entity.getUuid());
         if (existing >= 0) {
+            if (!(entity instanceof PlayerEntity) && !SeatSpace.clear(entity, pos, MahjongSeatEntity.seatWorldPos(pos, existing))) {
+                leaveSeat(entity);
+                return -1;
+            }
             ensureMountedOnSeatEntity(entity, existing);
-            return existing;
+            if (isMountedOnSeatEntity(entity, existing)) return existing;
+            leaveSeat(entity);
+            return -1;
         }
         int bestSeat = findClosestEmptySeat(hitPos != null ? hitPos : entity.getPos());
         if (bestSeat < 0) {
@@ -546,12 +559,17 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private int bindEntityToSeat(LivingEntity entity, int seat) {
+        if (!(entity instanceof PlayerEntity) && !SeatSpace.clear(entity, pos, MahjongSeatEntity.seatWorldPos(pos, seat))) return -1;
         seatOccupants[seat] = entity.getUuid();
         seatIsHuman[seat] = (entity instanceof PlayerEntity);
         seatNames[seat] = seatIsHuman[seat]
             ? entity.getName().getString()
             : MahjongMaidBridge.tryGetDisplayName(entity);
         ensureMountedOnSeatEntity(entity, seat);
+        if (!isMountedOnSeatEntity(entity, seat)) {
+            leaveSeat(entity);
+            return -1;
+        }
         if (!seatIsHuman[seat]) {
             MahjongMaidBridge.notifySeated(entity, this.pos, seat);
             MahjongMaidBridge.trySetMaidVoiceMuted(entity, ruleSettings.isMuteMaidVoice());
@@ -581,25 +599,40 @@ public class MahjongTableBlockEntity extends BlockEntity {
         return best;
     }
 
+    private boolean isMountedOnSeatEntity(Entity entity, int seat) {
+        if (!(entity != null && entity.getVehicle() instanceof MahjongSeatEntity)) {
+            return false;
+        }
+        MahjongSeatEntity cur = (MahjongSeatEntity) entity.getVehicle();
+        return this.pos.equals(cur.getTablePos()) && cur.getSeatIndex() == seat;
+    }
+
     private void ensureMountedOnSeatEntity(LivingEntity entity, int seat) {
         if (!(this.world instanceof ServerWorld) || ModEntities.MAHJONG_SEAT == null) {
             return;
         }
-        if (entity.getVehicle() instanceof MahjongSeatEntity) {
+        if (isMountedOnSeatEntity(entity, seat)) {
             MahjongSeatEntity cur = (MahjongSeatEntity) entity.getVehicle();
-            if (this.pos.equals(cur.getTablePos()) && cur.getSeatIndex() == seat) {
-                seatEntityIds[seat] = cur.getId();
-                return;
-            }
+            seatEntityIds[seat] = cur.getId();
+            return;
+        }
+        if (entity.hasVehicle()) {
+            if (!(entity instanceof PlayerEntity)) return;
+            entity.stopRiding();
         }
         Entity old = seatEntityIds[seat] >= 0 ? this.world.getEntityById(seatEntityIds[seat]) : null;
         if (old instanceof MahjongSeatEntity) {
             old.discard();
         }
         MahjongSeatEntity seatEntity = MahjongSeatEntity.create(ModEntities.MAHJONG_SEAT, this.world, this.pos, seat);
-        this.world.spawnEntity(seatEntity);
+        if (!world.spawnEntity(seatEntity)) return;
+        if (!(entity instanceof PlayerEntity))
+            io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge.tryPrepareMaidForSeat((ServerWorld) world, entity.getUuid());
+        if (!entity.startRiding(seatEntity, true)) {
+            seatEntity.discard();
+            return;
+        }
         seatEntityIds[seat] = seatEntity.getId();
-        entity.startRiding(seatEntity, true);
     }
 
     void onSeatEntityEmpty(int seat, int entityId) {
@@ -867,6 +900,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
             if (trySeatLivingEntity(maid, maid.getPos()) >= 0) {
                 invited++;
             } else {
+                if (findClosestEmptySeat(maid.getPos()) >= 0)
+                    requester.sendMessage(Text.translatable(SeatSpace.BLOCKED), true);
                 break;
             }
         }
@@ -1094,7 +1129,17 @@ public class MahjongTableBlockEntity extends BlockEntity {
         markDirtyAndSync(false, null);
     }
 
+    private boolean maidsMounted() {
+        if (!(world instanceof ServerWorld)) return false;
+        for (int i = 0; i < 4; i++) {
+            if (!seatIsHuman[i] && seatOccupants[i] != null
+                    && !isMountedOnSeatEntity(((ServerWorld) world).getEntity(seatOccupants[i]), i)) return false;
+        }
+        return true;
+    }
+
     public void triggerDiceStart(int triggerSeat) {
+        if (!maidsMounted()) return;
         if (animState.isAnimatingStart()) {
             return;
         }
@@ -1103,6 +1148,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     public void triggerNextRoundWithAnim(int triggerSeat) {
+        if (!maidsMounted()) return;
         if (animState.isAnimatingStart()) {
             return;
         }
@@ -1538,8 +1584,15 @@ public class MahjongTableBlockEntity extends BlockEntity {
             } else {
                 Entity maid = serverWorld.getEntity(seatOccupants[s]);
                 if (maid instanceof LivingEntity && maid.isAlive()) {
-                    if (!(maid.getVehicle() instanceof MahjongSeatEntity)) {
-                        ensureMountedOnSeatEntity((LivingEntity) maid, s);
+                    boolean clear = SeatSpace.clear(maid, pos, MahjongSeatEntity.seatWorldPos(pos, s));
+                    boolean wasMounted = isMountedOnSeatEntity(maid, s);
+                    if (clear && !wasMounted) ensureMountedOnSeatEntity((LivingEntity) maid, s);
+                    if (!io.github.hiroaaaa.ballsports.core.util.SeatGeometry.canSeat(!clear, isMountedOnSeatEntity(maid, s))) {
+                        leaveSeat((LivingEntity) maid);
+                        SeatSpace.blocked(serverWorld, pos, maid);
+                        continue;
+                    }
+                    if (!wasMounted) {
                         MahjongMaidBridge.notifySeated(maid, this.pos, s);
                         MahjongMaidBridge.trySetMaidVoiceMuted(maid, ruleSettings.isMuteMaidVoice());
                         seatChanged = true;
@@ -1718,6 +1771,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
 
         // DRAW 或 DISCARD 阶段
+        if (!maidsMounted()) return;
         int activeSeat = game.getCurrentSeat();
         if (activeSeat < 0 || activeSeat >= 4) {
             return;
@@ -1925,7 +1979,14 @@ public class MahjongTableBlockEntity extends BlockEntity {
     public NbtCompound toInitialChunkDataNbt() {
         NbtCompound data = createNbt();
         // Only the per-viewer table packet may expose concealed kong faces.
-        for (int s = 0; s < 4; s++) data.remove("Melds" + s);
+        for (int s = 0; s < 4; s++) {
+            data.remove("Melds" + s);
+            if (!seatIsHuman[s] && seatOccupants[s] != null && world instanceof ServerWorld
+                    && !isMountedOnSeatEntity(((ServerWorld) world).getEntity(seatOccupants[s]), s)) {
+                data.remove("SeatOcc" + s);
+                data.remove("SeatName" + s);
+            }
+        }
         return data;
     }
 

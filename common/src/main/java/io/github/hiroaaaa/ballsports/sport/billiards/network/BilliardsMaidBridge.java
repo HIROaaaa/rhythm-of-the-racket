@@ -52,6 +52,17 @@ public interface BilliardsMaidBridge {
 
 	void releaseMaidMovement(ServerWorld world, UUID maidUuid);
 
+	default boolean isMaidEntity(net.minecraft.entity.Entity entity) {
+		return false;
+	}
+
+	default double getMaidSeatYOffset(net.minecraft.entity.Entity entity) {
+		return 0.0D;
+	}
+
+	default void prepareMaidForSeat(ServerWorld world, UUID maidUuid) {
+	}
+
 	final class Registry {
 		private static volatile BilliardsMaidBridge bridge;
 
@@ -107,6 +118,26 @@ public interface BilliardsMaidBridge {
 		BilliardsMaidBridge b = Registry.bridge;
 		if (b != null && b.isAvailable() && world != null && maidUuid != null) {
 			b.releaseMaidMovement(world, maidUuid);
+		}
+	}
+
+	static boolean tryIsMaid(net.minecraft.entity.Entity entity) {
+		BilliardsMaidBridge b = Registry.bridge;
+		return b != null && b.isAvailable() && entity != null && b.isMaidEntity(entity);
+	}
+
+	static double tryGetMaidSeatYOffset(net.minecraft.entity.Entity entity) {
+		BilliardsMaidBridge b = Registry.bridge;
+		if (b != null && b.isAvailable() && entity != null) {
+			return b.getMaidSeatYOffset(entity);
+		}
+		return 0.0D;
+	}
+
+	static void tryPrepareMaidForSeat(ServerWorld world, UUID maidUuid) {
+		BilliardsMaidBridge b = Registry.bridge;
+		if (b != null && b.isAvailable() && world != null && maidUuid != null) {
+			b.prepareMaidForSeat(world, maidUuid);
 		}
 	}
 }

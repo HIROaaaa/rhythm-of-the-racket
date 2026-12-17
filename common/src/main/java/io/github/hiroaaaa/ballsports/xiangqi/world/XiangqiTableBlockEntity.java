@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
@@ -149,6 +150,17 @@ public class XiangqiTableBlockEntity extends BlockEntity {
 
         default String bindMaidNoticeKey() {
             return "xiangqi.ballsports.maid_unavailable";
+        }
+
+        default boolean isMaidEntity(Entity entity) {
+            return false;
+        }
+
+        default double getMaidSeatYOffset(Entity entity) {
+            return 0.0D;
+        }
+
+        default void prepareMaidForSeat(ServerWorld world, UUID maidId) {
         }
     }
 
@@ -649,6 +661,8 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                 || maids[seat] != null || !(world instanceof ServerWorld)) {
             return false;
         }
+        Entity candidate = ((ServerWorld) world).getEntity(maidId);
+        if (candidate == null || candidate.hasVehicle() || !seatClear(candidate, seat)) return false;
         if (!bindings().bind(pos, seat, maidId, keeper)) {
             return false;
         }
@@ -657,8 +671,9 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         readyMask &= ~(1 << seat);
         ServerWorld sw = (ServerWorld) world;
         Entity maidEnt = sw.getEntity(maidId);
-        if (maidEnt != null) {
-            XiangqiSeatEntity.mount(this, seat, maidEnt);
+        if (!XiangqiSeatEntity.mount(this, seat, maidEnt)) {
+            unbindMaid(seat);
+            return false;
         }
         sync();
         return true;
@@ -731,7 +746,9 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             if (a >= 0 && a < 2 && maidBridge != null && maidBridge.canBindMaid(sw, targetId, player)) {
                 Entity maidEnt = sw.getEntity(targetId);
                 String name = maidEnt != null ? maidEnt.getDisplayName().getString() : "Maid";
-                if (!bindMaid(a, targetId, name, player.getUuid())) {
+                if (maidEnt != null && !seatClear(maidEnt, a)) {
+                    player.sendMessage(Text.translatable(SeatSpace.BLOCKED), true);
+                } else if (!bindMaid(a, targetId, name, player.getUuid())) {
                     player.sendMessage(Text.translatable("xiangqi.ballsports.full"), true);
                 }
             } else if (maidBridge != null) {
@@ -1012,10 +1029,43 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
     }
 
+    private boolean seatClear(Entity ent, int i) {
+        return SeatSpace.clear(ent, pos, XiangqiSeatEntity.seatWorldPos(pos,
+                getCachedState().get(net.minecraft.state.property.Properties.HORIZONTAL_FACING), i));
+    }
+
+    private boolean seated(Entity ent, int i) {
+        return mounted(ent) && ((XiangqiSeatEntity) ent.getVehicle()).getSeatIndex() == i;
+    }
+
+    private final int[] missingMaidChecks = new int[2];
+
+    private void reconcileMaidSeats(ServerWorld sw) {
+        if (sw == null) return;
+        Vec3d center = Vec3d.ofCenter(pos);
+        for (int i = 0; i < 2; i++) {
+            if (maids[i] == null || owners[i] != null) continue;
+            Entity ent = sw.getEntity(maids[i]);
+            boolean missing = ent == null || !ent.isAlive() || ent.isRemoved();
+            if (missing && ++missingMaidChecks[i] < 20) continue;
+            missingMaidChecks[i] = 0;
+            boolean alreadySeated = !missing && seated(ent, i);
+            if (missing || !seatClear(ent, i) || (!seated(ent, i) && (ent.squaredDistanceTo(center) > 144.0D
+                    || !XiangqiSeatEntity.mount(this, i, ent)))) {
+                if (playing) abortAndRefund();
+                unbindMaid(i);
+                SeatSpace.blocked(sw, pos, ent);
+            } else if (!alreadySeated) sync();
+        }
+    }
+
     private void tryStartMatch(ServerPlayerEntity requester) {
+        if (world instanceof ServerWorld) {
+            reconcileMaidSeats((ServerWorld) world);
+        }
         int humanCount = 0;
         for (int i = 0; i < 2; i++) {
-            if (occupant(i) == null) {
+            if (occupant(i) == null || (maids[i] != null && !seated(((ServerWorld) world).getEntity(maids[i]), i))) {
                 requester.sendMessage(Text.translatable("xiangqi.ballsports.waiting"), true);
                 return;
             }
@@ -1028,6 +1078,12 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             }
         }
         if (rules.isSwapSides()) {
+            for (int i = 0; i < 2; i++) {
+                if (maids[i] != null && !seatClear(((ServerWorld) world).getEntity(maids[i]), 1-i)) {
+                    requester.sendMessage(Text.translatable(SeatSpace.BLOCKED), true);
+                    return;
+                }
+            }
             XiangqiSeats.swap(owners, 0, 1);
             XiangqiSeats.swapStrings(ownerNames, 0, 1);
             XiangqiSeats.swap(maids, 0, 1);
@@ -1285,10 +1341,8 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                     table.maidNames[i] = liveName;
                     dirty = true;
                 }
-                if (!table.mounted(ent) && ent.squaredDistanceTo(table.chairPos(i)) < 1.8D) {
-                    XiangqiSeatEntity.mount(table, i, ent);
-                }
             }
+            table.reconcileMaidSeats(sw);
             if (dirty) {
                 table.sync();
             }
@@ -1310,6 +1364,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
         long now = sw.getTime();
         int activeSeat = table.board.turn().id;
+        if (table.maids[activeSeat] != null && !table.seated(sw.getEntity(table.maids[activeSeat]), activeSeat)) return;
         if (table.isMaidSeat(activeSeat)) {
             if (maidBridge != null && now % 8 == 0) {
                 maidBridge.onMaidThink(sw, table.maids[activeSeat], pos);
@@ -1488,6 +1543,8 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         for (int i = 0; i < 2; i++) {
             if (owners[i] != null) tag.putUuid("xqOwner" + i, owners[i]);
             if (ownerNames[i] != null && !ownerNames[i].isEmpty()) tag.putString("xqOwnerName" + i, ownerNames[i]);
+            if (maids[i] != null && world instanceof ServerWorld
+                    && !seated(((ServerWorld) world).getEntity(maids[i]), i)) continue;
             if (maids[i] != null) tag.putUuid("xqMaid" + i, maids[i]);
             if (maidNames[i] != null && !maidNames[i].isEmpty()) tag.putString("xqMaidName" + i, maidNames[i]);
         }

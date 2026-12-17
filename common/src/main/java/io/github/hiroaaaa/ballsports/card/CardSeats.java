@@ -267,4 +267,25 @@ public final class CardSeats {
         mask ^= (1 << a) | (1 << b);
         return mask;
     }
+
+    /** Returns true when a logically bound maid is alive, within reach, and needs seat mounting. */
+    public static boolean shouldMountBoundMaid(UUID boundMaidId, boolean maidAlive,
+                                               boolean alreadyMountedOnTable,
+                                               double squaredDistance, double maxReach) {
+        return boundMaidId != null && maidAlive && !alreadyMountedOnTable
+                && maxReach > 0.0D && squaredDistance <= maxReach * maxReach;
+    }
+
+    /** Clears per-seat maid metadata when unbinding, kicking, or breaking a card table. */
+    public static int clearMaidSeatSlot(UUID[] maids, int[] tiers, String[] names,
+                                        int[] itemNet, int readyMask, int seat) {
+        if (seat < 0) {
+            return readyMask;
+        }
+        if (maids != null && seat < maids.length) maids[seat] = null;
+        if (tiers != null && seat < tiers.length) tiers[seat] = 0;
+        if (names != null && seat < names.length) names[seat] = "";
+        if (itemNet != null && seat < itemNet.length) itemNet[seat] = 0;
+        return readyMask & ~(1 << seat);
+    }
 }

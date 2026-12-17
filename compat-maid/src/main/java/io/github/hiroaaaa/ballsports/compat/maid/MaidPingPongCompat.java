@@ -128,6 +128,11 @@ public final class MaidPingPongCompat {
 						maid.stopRiding();
 					}
 					maid.getNavigation().stop();
+					maid.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.WALK_TARGET);
+					maid.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.LOOK_TARGET);
+					if (maid.isMaidInSittingPose()) {
+						maid.setInSittingPose(false);
+					}
 					MaidSportsMovement.release(maid);
 				}
 			}
@@ -185,6 +190,31 @@ public final class MaidPingPongCompat {
 			@Override
 			public String bindMaidNoticeKey() {
 				return "card.ballsports.task";
+			}
+
+			@Override
+			public boolean isMaidEntity(Entity entity) {
+				return entity instanceof EntityMaid;
+			}
+
+			@Override
+			public double getMaidSeatYOffset(Entity entity) {
+				return entity instanceof EntityMaid ? io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.offset(entity, 0.0D) : 0.0D;
+			}
+
+			@Override
+			public void prepareMaidForSeat(ServerWorld world, UUID maidId) {
+				Entity ent = world.getEntity(maidId);
+				if (ent instanceof EntityMaid) {
+					EntityMaid maid = (EntityMaid) ent;
+					maid.getNavigation().stop();
+					maid.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.WALK_TARGET);
+					maid.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.LOOK_TARGET);
+					if (maid.isMaidInSittingPose()) {
+						maid.setInSittingPose(false);
+					}
+					MaidSportsMovement.playing(maid);
+				}
 			}
 		};
 	}

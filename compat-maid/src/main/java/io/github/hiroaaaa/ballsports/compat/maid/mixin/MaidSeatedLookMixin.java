@@ -95,7 +95,7 @@ public abstract class MaidSeatedLookMixin {
         float targetPitch = TableMaidLook.DEFAULT_TABLE_PITCH_DEG;
         CardTableBlockEntity table = seat.table();
         if (table != null && table.playing()) {
-            int idx = table.seat(maid.getUuid());
+            int idx = table.seatOf(maid.getUuid());
             if (idx >= 0 && table.thinking(idx, 0) > 0) {
                 targetPitch = TableMaidLook.ACTIVE_TABLE_PITCH_DEG;
             }

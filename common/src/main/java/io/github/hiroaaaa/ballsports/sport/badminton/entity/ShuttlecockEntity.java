@@ -12,6 +12,7 @@ import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics;
+import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonNetCrossing;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
@@ -82,7 +83,9 @@ public class ShuttlecockEntity extends Entity {
 	private boolean maidOwnedShuttle;
 	private boolean hitByServe;
 	private boolean pointHadSmash;
-	private boolean netTouchedThisShot;
+	private boolean crossedOverNet;
+    private boolean passedUnderNet;
+    private BadmintonCourtGeometry.CourtSpec shotCourt;
 	private BlockPos matchBoardPos;
 	private UUID lastNegSideHitterUuid;
 	private UUID lastPosSideHitterUuid;
@@ -183,7 +186,7 @@ public class ShuttlecockEntity extends Entity {
 		shuttle.maidOwnedShuttle = maidOwned;
 		shuttle.hitByServe = true;
 		shuttle.serveStartPos = server.getPos();
-		shuttle.netTouchedThisShot = false;
+		shuttle.shotCourt = BadmintonCourtGeometry.findCourtSpec(world, pos);
 		shuttle.ceilingFaultedThisPoint = false;
 		shuttle.noSelfCollisionTicks = 4;
 		shuttle.hitCooldown = HIT_COOLDOWN_TICKS;
@@ -256,7 +259,7 @@ public class ShuttlecockEntity extends Entity {
 		shuttle.matchBoardPos = boardPos;
 		shuttle.lastHitterSide = resolvedSide;
 		shuttle.maidOwnedShuttle = maidOwned;
-		shuttle.netTouchedThisShot = false;
+		shuttle.shotCourt = BadmintonCourtGeometry.findCourtSpec(world, pos);
 		shuttle.setPhysicsVelocity(new Vec3d(0.0, verticalSpeed, 0.0));
 		shuttle.setAwaitingServe(true);
 		shuttle.noSelfCollisionTicks = 2;
@@ -646,7 +649,42 @@ public class ShuttlecockEntity extends Entity {
 		this.setPosition(predictedPos.x, predictedPos.y, predictedPos.z);
 	}
 
-	private void stepMovement() {
+	private boolean checkNet(Vec3d before) {
+        BadmintonCourtGeometry.CourtSpec court = shotCourt;
+        if (court == null || ceilingFaultedThisPoint || isPointEnded()) return false;
+        Vec3d after = getPos();
+        Vec3d center = court.center;
+        BadmintonNetCrossing.Result crossing = BadmintonNetCrossing.sweep(court.alongX, court.floorY,
+                before.x - center.x, before.y, before.z - center.z,
+                after.x - center.x, after.y, after.z - center.z);
+        if (crossing == BadmintonNetCrossing.Result.NONE) return false;
+        if (crossing == BadmintonNetCrossing.Result.OVER) {
+            crossedOverNet = true;
+            return false;
+        }
+        Vec3d axis = court.uAxis();
+        double from = before.subtract(center).dotProduct(axis);
+        double travel = after.subtract(before).dotProduct(axis);
+        Vec3d impact = before.lerp(after, -from / travel);
+        setPosition(impact);
+        if (crossing == BadmintonNetCrossing.Result.UNDER) {
+            passedUnderNet = true;
+            ScoreboardMatchRegistry.notifyBadmintonPointWon(this,
+                    BadmintonNetCrossing.winner(lastHitterSide, true, crossedOverNet, false), "badminton_under_net");
+            ScoreboardMatchRegistry.clearRallySmashNear(getWorld(), impact);
+            endPoint();
+        } else {
+            Vec3d normal = axis.multiply(-Math.signum(travel));
+            Vec3d incoming = physicsVelocity;
+            setPhysicsVelocity(BadmintonPhysics.bounce(incoming, normal, BadmintonPhysics.Surface.NET));
+            setSmashShot(false);
+            resolveNetEscape(true, incoming, normal);
+        }
+        ModNetworking.broadcastShuttleMotion(this);
+        return true;
+    }
+
+    private void stepMovement() {
 		int steps = BadmintonPhysics.computeSubstepCount(this.physicsVelocity);
 		if (steps <= 0) {
 			return;
@@ -657,6 +695,7 @@ public class ShuttlecockEntity extends Entity {
 			Vec3d preVel = this.physicsVelocity;
 			Vec3d before = this.getPos();
 			this.move(MovementType.SELF, step);
+			if (checkNet(before)) return;
 			Vec3d actual = this.getPos().subtract(before);
 			Vec3d residual = step.subtract(actual);
 
@@ -671,7 +710,7 @@ public class ShuttlecockEntity extends Entity {
 					this.bumpShotRevision();
 
 					if (surface == BadmintonPhysics.Surface.NET) {
-						this.netTouchedThisShot = true;
+
 						this.getWorld().playSound(null, this.getX(), this.getY(), this.getZ(),
 								SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS, 0.45F, 1.35F);
 						this.setSmashShot(false);
@@ -781,7 +820,11 @@ public class ShuttlecockEntity extends Entity {
 					court.center.x + uAxis.x * (pushSign * targetAbsU) + wAxis.x * w,
 					this.getY(),
 					court.center.z + uAxis.z * (pushSign * targetAbsU) + wAxis.z * w);
-			this.setPosition(escaped);
+			if (fromContact && normal != null && normal.y > 0.5 && pushSign == -lastHitterSide
+                    && Math.abs(w) <= court.halfAcrossDoubles && getY() >= court.floorY + court.netHeight - 1.0e-6) {
+                crossedOverNet = true;
+            }
+            this.setPosition(escaped);
 
 			double outU = Math.max(0.14, Math.min(0.28, Math.abs(this.physicsVelocity.dotProduct(uAxis)) + 0.10));
 			double outW = this.physicsVelocity.dotProduct(wAxis) * 0.55;
@@ -850,7 +893,13 @@ public class ShuttlecockEntity extends Entity {
 			ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_out");
 			return;
 		}
-		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findJudgeBoardForBadminton(this, court.center);
+		if (passedUnderNet || !crossedOverNet) {
+            ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -lastHitterSide,
+                    passedUnderNet ? "badminton_under_net" : "badminton_net");
+            ScoreboardMatchRegistry.clearRallySmashNear(getWorld(), getPos());
+            return;
+        }
+        ScoreboardBlockEntity board = ScoreboardMatchRegistry.findJudgeBoardForBadminton(this, court.center);
 		boolean doubles = board != null && board.isEffectiveBadmintonDoubles();
 		double tol = BadmintonPhysics.SHUTTLE_RADIUS + 0.18;
 		if (this.hitByServe && (board == null || !board.isNoRulesMode())) {
@@ -866,14 +915,15 @@ public class ShuttlecockEntity extends Entity {
 			BadmintonCourtGeometry.ServeJudgment sj = BadmintonCourtGeometry.judgeServeLanding(
 					court, this.getPos(), this.lastHitterSide, expectRight, doubles, tol);
 			ScoreboardMatchRegistry.notifyBadmintonPointWon(this,
-					sj.inBounds ? this.lastHitterSide : -this.lastHitterSide, sj.reasonKey);
+					BadmintonNetCrossing.winner(lastHitterSide, passedUnderNet, crossedOverNet, sj.inBounds), sj.reasonKey);
 			ScoreboardMatchRegistry.clearRallySmashNear(this.getWorld(), this.getPos());
 			return;
 		}
 		boolean inBounds = court.isInBounds(this.getPos(), doubles, tol);
 		int landSide = court.sideSignOf(this.getPos());
 
-		if (inBounds && landSide == -this.lastHitterSide) {
+		if (BadmintonNetCrossing.winner(lastHitterSide, passedUnderNet, crossedOverNet,
+                inBounds && landSide == -lastHitterSide) == lastHitterSide) {
 			ScoreboardMatchRegistry.notifyBadmintonPointWon(this, this.lastHitterSide, "badminton_in");
 		} else {
 			ScoreboardMatchRegistry.notifyBadmintonPointWon(this, -this.lastHitterSide, "badminton_out");
@@ -901,8 +951,9 @@ public class ShuttlecockEntity extends Entity {
 		Vec3d probe = this.getPos().add(normal.multiply(-0.05));
 		BlockPos p = BlockPos.ofFloored(probe.x, probe.y, probe.z);
 		BlockState st = this.getWorld().getBlockState(p);
-		if (st.isOf(ModBlocks.BADMINTON_NET)) {
-			return BadmintonPhysics.Surface.NET;
+		if (st.isOf(ModBlocks.BADMINTON_NET) && (shotCourt == null
+                || getY() > shotCourt.floorY + 0.01 || normal.y < 0.5)) {
+            return BadmintonPhysics.Surface.NET;
 		}
 		if (normal.y > 0.5) {
 			return BadmintonPhysics.Surface.FLOOR;
@@ -938,7 +989,8 @@ public class ShuttlecockEntity extends Entity {
 		Vec3d finalVel = speedMult < 0.999 ? velocity.multiply(speedMult) : velocity;
 		this.setPhysicsVelocity(finalVel);
 		Vec3d dir = finalVel.lengthSquared() > 1.0e-8 ? finalVel.normalize() : new Vec3d(0.0, 0.0, 1.0);
-		this.setPosition(this.getPos().add(dir.multiply(HIT_NUDGE)).add(0.0, HIT_LIFT, 0.0));
+		Vec3d contact = getPos();
+		this.setPosition(contact.add(dir.multiply(HIT_NUDGE)).add(0.0, HIT_LIFT, 0.0));
 
 		this.noClip = false;
 		this.hitCooldown = HIT_COOLDOWN_TICKS;
@@ -948,7 +1000,9 @@ public class ShuttlecockEntity extends Entity {
 		if (wasServe) {
 			this.serveStartPos = hitter.getPos();
 		}
-		this.netTouchedThisShot = false;
+		this.crossedOverNet = false;
+        this.passedUnderNet = false;
+        this.shotCourt = BadmintonCourtGeometry.findCourtSpec(getWorld(), contact);
 		this.ceilingFaultedThisPoint = false;
 		this.lastHitterUuid = hitter.getUuid();
 		int resolvedSide = courtHalfSide(hitter.getPos());
@@ -984,7 +1038,9 @@ public class ShuttlecockEntity extends Entity {
 		this.bumpShotRevision();
 
 		boolean legalHit = ScoreboardMatchRegistry.onBadmintonShuttleHit(this, hitter, wasServe);
-		if (!legalHit) {
+		if (legalHit) {
+			checkNet(contact);
+		} else {
 			this.setPhysicsVelocity(Vec3d.ZERO);
 			this.setPointEnded(true);
 		}

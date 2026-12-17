@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 import io.github.hiroaaaa.ballsports.core.util.TableSeatPicker;
 import org.junit.jupiter.api.Test;
@@ -133,5 +135,103 @@ class CardSeatCycleTest {
                 assertEquals(seats, rulesOf(game, seats).seats());
             }
         }
+    }
+
+    @ParameterizedTest @EnumSource(CardRules.Game.class)
+    void forceEndWithOneToFiveMaidsAllowsHumanRejoinAcrossAllSeatCounts(CardRules.Game game) {
+        int[] targetSeats = {2, 3, 4, 6};
+        for (int seats : targetSeats) {
+            if (!game.accepts(seats)) continue;
+            CardRules rules = rulesOf(game, seats);
+            UUID[] owners = new UUID[8];
+            UUID[] maids = new UUID[8];
+            CardSeats seatState = new CardSeats();
+            UUID human = UUID.randomUUID();
+
+            // 1. Human joins seat 0
+            TableSeatPicker.Result joinPick = resolveTableClick(rules, owners, maids, 0.0D, 0.0D,
+                    chairX(rules, 0), chairZ(rules, 0));
+            assertEquals(TableSeatPicker.Status.SIT, joinPick.status, game + " seats=" + seats);
+            owners[joinPick.seatIndex] = human;
+            seatState.recordJoin(human);
+            seatState.reconcile(owners, seats, 0);
+
+            // 2. Bind 1..(seats-1) maids in remaining seats
+            for (int m = 1; m < seats; m++) {
+                maids[m] = UUID.randomUUID();
+            }
+            assertEquals(0, CardSeats.countEmptySeats(owners, maids, seats));
+            assertFalse(CardSeats.isFullAllMaids(rules, owners, maids));
+
+            // 3. Start round with 1 human + (seats - 1) maids
+            int[] stacks = new int[seats];
+            java.util.Arrays.fill(stacks, 64);
+            CardRound round = CardRound.create(rules, new Random(17L + seats), 0, stacks);
+            CardVault vault = new CardVault();
+            assertTrue(vault.start(0));
+            assertFalse(round.done());
+
+            // 4. Force end (mirrors CardTableBlockEntity.stopTable(false) + CardVault.interrupt)
+            Map<UUID, Integer> claims = vault.interrupt(new CardBindings(), 100L, owners);
+            assertTrue(claims.isEmpty());
+            seatState.clear();
+            assertNull(seatState.host());
+            assertFalse(vault.playing());
+            assertFalse(vault.locked());
+
+            // Maids remain cleanly bound; human seat 0 is completely clear (no ghost owner)
+            assertEquals(0, CardSeats.countSeatedHumans(owners, seats));
+            assertEquals(seats - 1, CardSeats.countSeatedMaids(owners, maids, seats));
+            assertEquals(1, CardSeats.countEmptySeats(owners, maids, seats));
+            for (int m = 1; m < seats; m++) {
+                assertNotNull(maids[m], game + " maid seat " + m + " must stay bound");
+            }
+            assertNull(owners[0]);
+
+            // Crucial invariant: even on 3+ seats where canStartAllMaids() is true (maids >= min),
+            // emptySeatCount > 0 means isFullAllMaids() MUST be false so normal RClick seats the human.
+            assertFalse(CardSeats.isFullAllMaids(rules, owners, maids),
+                    game + " seats=" + seats + " has open seat 0 and must not hijack RClick as full-all-maids");
+
+            // 5. Normal RClick on tabletop (even near a maid chair!) or on empty chair 0 re-seats human
+            TableSeatPicker.Result centerClick = resolveTableClick(rules, owners, maids, 0.0D, 0.0D,
+                    chairX(rules, 0), chairZ(rules, 0));
+            assertEquals(TableSeatPicker.Status.SIT, centerClick.status, game + " seats=" + seats);
+            assertEquals(0, centerClick.seatIndex);
+
+            TableSeatPicker.Result nearMaidRimClick = resolveTableClick(rules, owners, maids,
+                    chairX(rules, 1) * 0.45D, chairZ(rules, 1) * 0.45D,
+                    chairX(rules, 0), chairZ(rules, 0));
+            assertEquals(TableSeatPicker.Status.SIT, nearMaidRimClick.status,
+                    game + " seats=" + seats + " tabletop click must fall back to vacant seat 0");
+            assertEquals(0, nearMaidRimClick.seatIndex);
+
+            owners[0] = human;
+            seatState.recordJoin(human);
+            seatState.reconcile(owners, seats, 0);
+            assertTrue(seatState.isHost(human));
+
+            // 6. Full all-maids (0 empty seats, 0 humans) triggers full-all-maid spectator mode
+            owners[0] = null;
+            maids[0] = UUID.randomUUID();
+            assertEquals(0, CardSeats.countEmptySeats(owners, maids, seats));
+            assertTrue(CardSeats.isFullAllMaids(rules, owners, maids));
+        }
+    }
+
+    private static TableSeatPicker.Result resolveTableClick(CardRules rules, UUID[] owners, UUID[] maids,
+                                                            double hitX, double hitZ,
+                                                            double playerX, double playerZ) {
+        int count = rules.seats();
+        double[] sx = new double[count];
+        double[] sz = new double[count];
+        boolean[] occupied = new boolean[count];
+        for (int i = 0; i < count; i++) {
+            sx[i] = chairX(rules, i);
+            sz[i] = chairZ(rules, i);
+            occupied[i] = owners[i] != null || maids[i] != null;
+        }
+        return CardSeats.resolveJoinSeat(hitX, hitZ, 0.0D, 0.0D,
+                playerX, playerZ, sx, sz, occupied, AMBIGUITY_RADIUS);
     }
 }

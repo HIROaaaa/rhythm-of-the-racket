@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.Entity;
@@ -9,6 +10,8 @@ import net.minecraft.entity.data.DataTracker;
 import net.minecraft.entity.data.TrackedData;
 import net.minecraft.entity.data.TrackedDataHandlerRegistry;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.network.listener.ClientPlayPacketListener;
 import net.minecraft.network.packet.Packet;
 import net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket;
@@ -71,9 +74,19 @@ public final class XiangqiSeatEntity extends Entity {
         if (rider == null || table == null || table.getWorld() == null) {
             return false;
         }
-        if (rider.hasVehicle()) {
-            return rider.getVehicle() instanceof XiangqiSeatEntity
-                    && ((XiangqiSeatEntity) rider.getVehicle()).getTablePos().equals(table.getPos());
+        if (!(rider instanceof PlayerEntity) && !SeatSpace.clear(rider, table.getPos(), seatWorldPos(table.getPos(), table.getCachedState().get(Properties.HORIZONTAL_FACING), seatIndex))) return false;
+        if (rider.getVehicle() instanceof XiangqiSeatEntity) {
+            XiangqiSeatEntity current = (XiangqiSeatEntity) rider.getVehicle();
+            if (current.getTablePos().equals(table.getPos())) {
+                relocate(table, seatIndex, rider);
+                return true;
+            }
+            return false;
+        } else if (rider.hasVehicle()) {
+            return false;
+        }
+        if (rider.getWorld() instanceof ServerWorld && XiangqiTableBlockEntity.maidBridge != null) {
+            XiangqiTableBlockEntity.maidBridge.prepareMaidForSeat((ServerWorld) rider.getWorld(), rider.getUuid());
         }
         Direction facing = table.getCachedState().contains(Properties.HORIZONTAL_FACING)
                 ? table.getCachedState().get(Properties.HORIZONTAL_FACING)
@@ -88,6 +101,11 @@ public final class XiangqiSeatEntity extends Entity {
             return false;
         }
         if (rider.startRiding(seat, true)) {
+            if (!(rider instanceof PlayerEntity)) {
+                rider.refreshPositionAndAngles(pos.x, pos.y, pos.z, yaw, INITIAL_LOOK_PITCH);
+                rider.setHeadYaw(yaw);
+                rider.setBodyYaw(yaw);
+            }
             rider.setYaw(yaw);
             rider.setHeadYaw(yaw);
             rider.setBodyYaw(yaw);
@@ -174,6 +192,15 @@ public final class XiangqiSeatEntity extends Entity {
     @Override
     public double getMountedHeightOffset() {
         return -0.25D;
+    }
+
+    @Override
+    protected void updatePassengerPosition(Entity passenger, PositionUpdater update) {
+        if (!hasPassenger(passenger)) return;
+        double dy = XiangqiTableBlockEntity.maidBridge != null && XiangqiTableBlockEntity.maidBridge.isMaidEntity(passenger)
+                ? XiangqiTableBlockEntity.maidBridge.getMaidSeatYOffset(passenger)
+                : getMountedHeightOffset() + passenger.getHeightOffset();
+        update.accept(passenger, getX(), getY() + dy, getZ());
     }
 
     @Override

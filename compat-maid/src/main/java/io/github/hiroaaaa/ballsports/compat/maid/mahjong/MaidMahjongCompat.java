@@ -99,27 +99,9 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
         return isAvailable() ? handler.displayName(entity) : "";
     }
 
-    /**
-     * TLM 1.5.3（MC 1.20.1）官方椅子/坐具骑乘点精确公式（javap 实测字节码）：
-     * - ChairModelInfo#decorate(): mountedYOffset = (mountedHeight - 3.0F) * 0.0625F
-     * - EntityChair#getMountedHeightOffset() (m_6048_): 返回 mountedYOffset = Y_cushion - 0.250D（如 class_chair Y=0.4375→0.1875、long_stool Y=0.5000→0.2500）
-     * - EntityMaid 继承 TamableAnimal -> AnimalEntity#getHeightOffset() = +0.140D（玩家为 -0.350D），且 MaidBaseAnimation#ridingPosture 自带 +0.30D 模型下沉
-     * - 因此在 TLM 1.5.3 官方椅上，女仆世界 Y 恒等于 Y_cushion - 0.250D + 0.140D = Y_cushion - 0.110D
-     * - 我方沙发坐垫视觉顶面 CHAIR_SEAT_Y=0.665F -> 目标女仆世界 Y = 0.665 - 0.110 = 0.555D
-     * - 扣减 1.20.1 MahjongSeatEntity 基础骑乘高度 (SEAT_ENTITY_OFFSET_Y=0.645 + SEAT_BASE_MOUNTED_OFFSET_Y=-0.250 + AnimalEntity.getHeightOffset=0.140 = 0.535D)，
-     *   精确附加骑乘偏移 MAID_SEAT_Y_OFFSET = 0.555D - 0.535D = +0.020D。
-     */
-    public static final double MAID_1201_HEIGHT_OFFSET = 0.140D;
-    public static final double TLM_OFFICIAL_RIDE_DELTA = -0.110D;
-    public static final double MAID_SEAT_Y_OFFSET =
-        ((double) MahjongTableLayout.CHAIR_SEAT_Y + TLM_OFFICIAL_RIDE_DELTA)
-            - ((double) MahjongTableLayout.SEAT_ENTITY_OFFSET_Y
-                + MahjongSeatEntity.SEAT_BASE_MOUNTED_OFFSET_Y
-                + MAID_1201_HEIGHT_OFFSET);
-
     @Override
     public double getMaidSeatYOffset(Entity entity) {
-        return isAvailable() && handler.isMaid(entity) ? MAID_SEAT_Y_OFFSET : 0.0D;
+        return isAvailable() && handler.isMaid(entity) ? io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.offset(entity, MahjongTableLayout.CHAIR_SEAT_Y - MahjongTableLayout.SEAT_ENTITY_OFFSET_Y) : 0.0D;
     }
 
     @Override

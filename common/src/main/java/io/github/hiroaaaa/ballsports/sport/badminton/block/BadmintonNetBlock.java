@@ -24,10 +24,12 @@ public class BadmintonNetBlock extends Block {
 	/** false = 下格(y 0..1), true = 上格(y 0..0.80) */
 	public static final BooleanProperty UPPER = BooleanProperty.of("upper");
 
-	private static final VoxelShape LOWER_NET_X = Block.createCuboidShape(7.0, 12.0, 0.0, 9.0, 16.0, 16.0);
-	private static final VoxelShape LOWER_NET_Z = Block.createCuboidShape(0.0, 12.0, 7.0, 16.0, 16.0, 9.0);
-	private static final VoxelShape UPPER_NET_X = Block.createCuboidShape(7.0, 0.0, 0.0, 9.0, 12.8, 16.0);
-	private static final VoxelShape UPPER_NET_Z = Block.createCuboidShape(0.0, 0.0, 7.0, 16.0, 12.8, 9.0);
+	private static final double BOTTOM = BadmintonCourtBlock.NET_BOTTOM * 16.0;
+    private static final double TOP = (BadmintonCourtBlock.NET_HEIGHT - 1.0) * 16.0;
+    private static final VoxelShape LOWER_NET_X = Block.createCuboidShape(7.0, BOTTOM, 0.0, 9.0, 16.0, 16.0);
+	private static final VoxelShape LOWER_NET_Z = Block.createCuboidShape(0.0, BOTTOM, 7.0, 16.0, 16.0, 9.0);
+	private static final VoxelShape UPPER_NET_X = Block.createCuboidShape(7.0, 0.0, 0.0, 9.0, TOP, 16.0);
+	private static final VoxelShape UPPER_NET_Z = Block.createCuboidShape(0.0, 0.0, 7.0, 16.0, TOP, 9.0);
 	private static final VoxelShape POST_LOWER = Block.createCuboidShape(6.5, 0.0, 6.5, 9.5, 16.0, 9.5);
 	private static final VoxelShape POST_UPPER = Block.createCuboidShape(6.5, 0.0, 6.5, 9.5, 13.5, 9.5);
 
