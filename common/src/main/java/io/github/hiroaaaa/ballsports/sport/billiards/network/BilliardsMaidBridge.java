@@ -43,6 +43,13 @@ public interface BilliardsMaidBridge {
 
 	NearbyMaidInfo resolveBindableMaid(ServerWorld world, UUID maidUuid, PlayerEntity requester);
 
+	default void controlBilliards(ServerWorld world, UUID uuid, BlockPos table) {}
+
+	static void tryControlBilliards(ServerWorld world, UUID uuid, BlockPos table) {
+		BilliardsMaidBridge b = Registry.bridge;
+		if (b != null && b.isAvailable()) b.controlBilliards(world, uuid, table);
+	}
+
 	void releaseMaidMovement(ServerWorld world, UUID maidUuid);
 
 	final class Registry {

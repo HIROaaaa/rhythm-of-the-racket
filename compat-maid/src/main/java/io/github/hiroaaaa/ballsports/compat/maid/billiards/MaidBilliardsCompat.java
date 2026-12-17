@@ -88,6 +88,11 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 	}
 
 	@Override
+	public void controlBilliards(ServerWorld world, UUID uuid, BlockPos table) {
+		this.scanner.control(world, uuid, table);
+	}
+
+	@Override
 	public void releaseMaidMovement(ServerWorld world, UUID maidUuid) {
 		if (!isAvailable() || world == null || maidUuid == null) {
 			return;
@@ -127,6 +132,14 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 				out.add(new NearbyMaidInfo(m.getUuid(), m.getDisplayName().getString(), cue));
 			}
 			return out;
+		}
+
+		void control(ServerWorld world, UUID uuid, BlockPos table) {
+			Entity entity = world.getEntity(uuid);
+			if (entity instanceof EntityMaid && entity.squaredDistanceTo(Vec3d.ofCenter(table)) <= 48 * 48) {
+				EntityMaid maid = (EntityMaid) entity;
+				if (MaidBilliardsBehavior.isValidState(maid)) MaidBilliardsBehavior.takeControl(maid);
+			}
 		}
 
 		String resolveName(ServerWorld world, UUID maidUuid) {

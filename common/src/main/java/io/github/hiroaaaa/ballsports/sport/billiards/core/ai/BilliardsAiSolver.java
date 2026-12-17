@@ -657,6 +657,16 @@ public final class BilliardsAiSolver {
 		return adjusted != null ? adjusted : shot;
 	}
 
+	public static ShotInput edgeShot(BilliardsMatchEngine match, double anchor) {
+		BallState cue = findCueBall(match.balls());
+		for (int offset : new int[]{0, 5, -5, 10, -10, 15, -15, 20, -20}) {
+			ShotInput shot = withClearance(match.dimensions(), match.balls(), cue,
+					anchor + Math.toRadians(offset), 0.55, 0, 0, true, 0);
+			if (shot != null) return shot;
+		}
+		return null;
+	}
+
 	private static ShotInput withClearance(TableDimensions dims, List<BallState> balls, BallState cue,
 										  double yaw, double power, double x, double z, boolean rest, double elevation) {
 		if (cue == null) {
