@@ -827,6 +827,7 @@ public class MahjongActionPopupScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (TableTopDownCamera.viewKey(client, keyCode, scanCode)) return true;
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             playClickSound();
             if (passCard != null && passCard.onClick != null) {

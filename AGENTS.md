@@ -11,4 +11,4 @@
 6. **Workspace Isolation**: Store all session handoffs, stage plans, audit reports, manual logs, and local scripts under `.ai/` (`.ai/handoffs/`, `.ai/plans/`, `.ai/audits/`, `.ai/logs/`, `.ai/scripts/`). Never commit them to the repository root or `docs/`.
 7. **Source Comment Hygiene**: Keep code comments focused on implementation intent, physical constraints, and boundary invariants. Do not record conversation history, feedback rounds, internal section numbers, or local paths.
 8. **Versioning & Changelog**: Follow Semantic Versioning (use `-beta.x` for pre-releases; never overwrite published releases). Keep `CHANGELOG.md` concise and limited to player-facing changes and fixes.
-9. **Global Sound Restraint**: NEVER use `UI_TOAST_CHALLENGE_COMPLETE` (`ui.toast.challenge_complete`) in any gameplay, victory celebration, or event across any module; use soft, restrained chime/harp accents instead (`volume <= 0.65F`).
+9. **Global Sound Restraint**: NEVER use the challenge-completion toast sound (`ui.toast.challenge_complete`) in any gameplay, victory celebration, or event across any module; use soft, restrained chime/harp accents instead (`volume <= 0.65F`).

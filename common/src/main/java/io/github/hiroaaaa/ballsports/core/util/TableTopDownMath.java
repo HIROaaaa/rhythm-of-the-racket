@@ -43,7 +43,26 @@ public final class TableTopDownMath {
         }
     }
 
+    public enum DragMode { FIRST_PERSON_LOOK, THIRD_PERSON_ORBIT }
+
     public static final class Drag {
+        private DragMode mode = DragMode.THIRD_PERSON_ORBIT;
+        private boolean overhead;
+        private int perspective;
+        private float lookYaw, lookPitch;
+
+        public DragMode route(boolean topDown, boolean firstPerson, int cameraType) {
+            DragMode next = !topDown && firstPerson ? DragMode.FIRST_PERSON_LOOK : DragMode.THIRD_PERSON_ORBIT;
+            if (mode != next || overhead != topDown || perspective != cameraType) release();
+            mode = next;
+            overhead = topDown;
+            perspective = cameraType;
+            return mode;
+        }
+
+        public float lookYaw() { return lookYaw; }
+        public float lookPitch() { return lookPitch; }
+
         private boolean armed, dragging;
         private double dx, dy;
         private float yaw, pitch, targetYaw, targetPitch;
@@ -55,11 +74,21 @@ public final class TableTopDownMath {
         }
 
         public boolean move(double x, double y, float basePitch) {
+            return move(x, y, basePitch, 0, 0);
+        }
+
+        public boolean move(double x, double y, float basePitch, float playerYaw, float playerPitch) {
             if (!armed || !Double.isFinite(x) || !Double.isFinite(y)) return false;
             dx += x;
             dy += y;
             if (!dragging && dx * dx + dy * dy < 16) return false;
             dragging = true;
+            if (mode == DragMode.FIRST_PERSON_LOOK) {
+                lookYaw = playerYaw + (float)(dx * 0.35D);
+                lookPitch = clampFloat(playerPitch + (float)(dy * 0.25D), -85, 85);
+                dx = dy = 0;
+                return true;
+            }
             targetYaw = normalizeYaw(targetYaw + (float)(dx * 0.35D));
             targetPitch = clampFloat(targetPitch + (float)(dy * 0.25D), 18 - basePitch, 85 - basePitch);
             dx = dy = 0;
@@ -192,9 +221,13 @@ public final class TableTopDownMath {
         }
 
         public float stepBlend(double dtSeconds) {
+            return stepBlend(dtSeconds, false);
+        }
+
+        public float stepBlend(double dtSeconds, boolean orbit) {
             double dt = Math.max(0.001D, Math.min(0.1D, dtSeconds));
             float step = (float) (dt / TRANSITION_SECONDS);
-            if (enabled) {
+            if (enabled || orbit) {
                 blend = Math.min(1.0F, blend + step);
             } else {
                 blend = Math.max(0.0F, blend - step);

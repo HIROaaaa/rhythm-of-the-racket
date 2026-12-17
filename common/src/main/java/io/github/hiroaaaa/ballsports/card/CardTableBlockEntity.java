@@ -176,6 +176,8 @@ public class CardTableBlockEntity extends BlockEntity {
     public int tier(int seat) { return tiers[seat]; }
     public int seatedHumanCount() { return CardSeats.countSeatedHumans(owners,rules.seats()); }
     public int seatedMaidCount() { return CardSeats.countSeatedMaids(owners,maids,rules.seats()); }
+    public int emptySeatCount() { return CardSeats.countEmptySeats(owners,maids,rules.seats()); }
+    public boolean isFullAllMaids() { return CardSeats.isFullAllMaids(rules,owners,maids); }
     public boolean canStartAllMaids() { return CardSeats.canStartAllMaids(rules,owners,maids); }
     public boolean canManageAsSpectator(UUID id) {
         return id!=null && seat(id)<0 && seatState.canSpectatorControl(id,-1,owners,rules.seats());
@@ -185,7 +187,6 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private int forfeited;
-    private boolean standby;
     final CardShapes.Frame frame=new CardShapes.Frame();
     private long pickupTick=-100;
     private int pickupSeat, pickupCount;
@@ -308,20 +309,24 @@ public class CardTableBlockEntity extends BlockEntity {
                 && ((CardSeatEntity)rider.getVehicle()).center().equals(pos);
     }
 
-    private void stopTable(boolean broken) {
+    private void stopTable() {
         pokerReads=new PokerReads();
-        for (int i=0;i<rules.seats();i++) if (broken || owners[i]!=null) release(i);
-        standby=broken || seatedHumanCount()>0;
-        voiceTracker.reset();
-        if (broken) bindings().refresh(pos,maids,0);
+        seatState.releaseAll(owners,maids,bindings(),pos,this::release,
+                id -> BilliardsMaidBridge.tryReleaseMaidMovement((ServerWorld)world,id));
         Map<UUID,Integer> claims=vault.interrupt(budget(),clock(),owners);
-        seatState.clear();
-        ready=0;
+        voiceTracker.reset();
+        voiceSubtitle.clear();
+        ready=absent=forfeited=0;
         round=null;
         Arrays.fill(itemNet,0);
-        absent=forfeited=0;
-        deadline=0;
-        gestureSeat=catcher=-1;
+        Arrays.fill(tiers,0);
+        Arrays.fill(names,"");
+        deadline=idle=thinkAt=catchAt=0;
+        resultAt=morphStartTick=-1;
+        gestureTick=pickupTick=-100;
+        gestureSeat=pickupSeat=catcher=-1;
+        pickupCount=0;
+        throwing=false;
         shoe.clear();
         deliver(claims);
     }
@@ -345,7 +350,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private CardBindings bindings() { return CardBindings.get((ServerWorld)world); }
 
     void broken() {
-        stopTable(true);
+        stopTable();
     }
 
     private boolean refreshSeats() {
@@ -469,16 +474,16 @@ public class CardTableBlockEntity extends BlockEntity {
             sz[i] = c.z;
             occ[i] = occupant(i) != null;
         }
-        Vec3d refHit = hit != null ? hit : (playerPos != null ? playerPos : Vec3d.ofCenter(pos));
+        Vec3d refHit = hit != null ? hit : Vec3d.ofCenter(pos);
         Vec3d refPlayer = playerPos != null ? playerPos : refHit;
-        return TableSeatPicker.pickByHitPosition(
+        return CardSeats.resolveJoinSeat(
                 refHit.x, refHit.z,
                 pos.getX() + 0.5D, pos.getZ() + 0.5D,
                 refPlayer.x, refPlayer.z,
                 sx, sz, occ, 0.35D);
     }
 
-    void join(ServerPlayerEntity player) { join(player,player.getPos()); }
+    void join(ServerPlayerEntity player) { join(player,null); }
 
     void join(ServerPlayerEntity player,Vec3d hit) {
         if (recover || player.isSpectator() || !player.isAlive() || progress(0)<1) return;
@@ -504,7 +509,6 @@ public class CardTableBlockEntity extends BlockEntity {
             if (!CardSeatEntity.mount(this, pick.seatIndex, player)) { notice(player,"seat_blocked"); return; }
             int nearest = pick.seatIndex;
             round=null;
-            standby=false;
             owners[nearest]=player.getUuid();
             seatState.recordJoin(player.getUuid());
             syncHost(false);
@@ -562,6 +566,8 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private void act(ServerPlayerEntity player,int version,int action,int value,int[] indices) {
+        // Joining uses current occupancy and carries no revision-dependent seat index.
+        if (action==23) { join(player); return; }
         if (revision!=version || recover || !playing && progress(0)<1) return;
         int s=seat(player.getUuid());
         if (action==ACTION_SET_DIFFICULTY) {
@@ -658,7 +664,7 @@ public class CardTableBlockEntity extends BlockEntity {
             boolean admin=player.isCreative() || player.hasPermissionLevel(2);
             boolean allowed=seatState.canStop(player.getUuid(),s,true,owners,rules.seats(),admin);
             if (!allowed) { notice(player,"no_stop"); return; }
-            stopTable(false);
+            stopTable();
             for (ServerPlayerEntity nearby:((ServerWorld)world).getPlayers())
                 if (nearby.squaredDistanceTo(Vec3d.ofCenter(pos))<256)
                     nearby.sendMessage(Text.translatable("card.ballsports.stopped",player.getName()),false);
@@ -669,7 +675,6 @@ public class CardTableBlockEntity extends BlockEntity {
             world.updateListeners(pos,getCachedState(),getCachedState(),2);
             return;
         }
-        if (action==23) { join(player); return; }
         if (action==27 && s>=0 && !playing && !ready(s)) {
             for (int j=1;j<rules.seats();j++) {
                 int target=(s+j)%rules.seats();
@@ -795,7 +800,6 @@ public class CardTableBlockEntity extends BlockEntity {
 
     private void start(ServerPlayerEntity player) {
         if (rules.wagering() && !safe(stake)) { notice(player,"unsafe"); return; }
-        standby=false;
         int count=0,humans=0;
         for (int i=0;i<rules.seats();i++) if (occupant(i)!=null) {
             if (maidSeat(i)) {
@@ -1136,7 +1140,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (table.firstTick) CardTableBlock.placeParts(world,pos);
         table.firstTick=false;
         if (world.getTime()%10==0) table.updateWatchers(false);
-        for (int i=0;i<table.rules.seats();i++) if (!table.standby && table.maidSeat(i) && world.getTime()%5==0 && table.progress(0)>=1) {
+        for (int i=0;i<table.rules.seats();i++) if (table.maidSeat(i) && world.getTime()%5==0 && table.progress(0)>=1) {
             Entity maid=((ServerWorld)world).getEntity(table.maids[i]);
             if (maid!=null && maid.isAlive() && !maid.hasVehicle() && (maid.squaredDistanceTo(table.chair(i,.94))<.36 || maid.squaredDistanceTo(table.chair(i,0))<.16))
                 CardSeatEntity.mount(table,i,maid);
@@ -1163,7 +1167,7 @@ public class CardTableBlockEntity extends BlockEntity {
             if (table.syncHost(true)) table.sync();
             if (table.rules.wagering() && table.vault.size()>0) for (int i=0;i<table.rules.seats();i++)
                 if (table.owners[i]==null && (!table.maidSeat(i) || !table.mounted(((ServerWorld)world).getEntity(table.maids[i])))) {
-                    table.stopTable(false);
+                    table.stopTable();
                     return;
                 }
             int actor=table.round.actor();
@@ -1295,6 +1299,7 @@ public class CardTableBlockEntity extends BlockEntity {
         throwing=tag.getBoolean("throwing");
         int[] items=tag.getIntArray("itemNet");
         if (items.length==8) System.arraycopy(items,0,itemNet,0,8);
+        else Arrays.fill(itemNet,0);
         revision = tag.getInt("revision");
         snapshots.update(revision,tag.getInt("cardRound"),publicView);
         locked = tag.getBoolean("locked");

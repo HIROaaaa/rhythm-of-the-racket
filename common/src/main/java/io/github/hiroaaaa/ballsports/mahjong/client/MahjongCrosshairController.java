@@ -527,7 +527,7 @@ public final class MahjongCrosshairController {
 
         Vec3d eye;
         Vec3d dir;
-        if (TableTopDownCamera.isMahjongOverheadAimActive(mc)) {
+        if (TableTopDownCamera.isTopDownOrBlending()) {
             eye = TableTopDownCamera.getActiveAimOrigin(mc, tickDelta);
             dir = TableTopDownCamera.getActiveAimDirection(mc, tickDelta);
         } else {

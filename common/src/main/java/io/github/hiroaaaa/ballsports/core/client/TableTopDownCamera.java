@@ -99,13 +99,35 @@ public final class TableTopDownCamera {
     }
 
     private static final TableTopDownMath.Drag DRAG = new TableTopDownMath.Drag();
-    private static boolean spectatorOrbit;
+    private static boolean spectatorOrbit, thirdPersonOrbit;
+    private static net.minecraft.client.option.Perspective perspective;
+
+    private static TableTopDownMath.DragMode route(MinecraftClient mc) {
+        net.minecraft.client.option.Perspective current = mc.options.getPerspective();
+        if (current != perspective) {
+            perspective = current;
+            thirdPersonOrbit = spectatorOrbit = false;
+        }
+        return DRAG.route(STATE.isEnabled(), current.isFirstPerson(), current.ordinal());
+    }
+
+    public static boolean viewKey(MinecraftClient mc, int key, int scan) {
+        if (matchesToggleKey(key, scan)) return toggle(mc);
+        if (!mc.options.togglePerspectiveKey.matchesKey(key, scan)) return false;
+        mc.options.setPerspective(mc.options.getPerspective().next());
+        mc.gameRenderer.onCameraEntitySet(mc.options.getPerspective().isFirstPerson() ? mc.getCameraEntity() : null);
+        mc.worldRenderer.scheduleTerrainUpdate();
+        route(mc);
+        return true;
+    }
     private static double worldFov = 70;
 
     private static void resetControls() {
         ZOOM.reset();
         DRAG.reset();
-        spectatorOrbit = false;
+        spectatorOrbit = thirdPersonOrbit = false;
+        lastActiveCamPos = lastActiveCamDir = null;
+        lastTargetPose = null;
     }
 
     public static void screenClosed() {
@@ -121,17 +143,26 @@ public final class TableTopDownCamera {
         if (!blank || !mc.isWindowFocused() || mc.player == null || mc.world == null) return false;
         syncSession(mc);
         if (!STATE.isSeated() && !watch(mc, pos, kind)) return false;
+        route(mc);
         return DRAG.press(kind == zoomTableKind && pos.equals(zoomTablePos));
     }
 
     public static boolean drag(MinecraftClient mc, double dx, double dy) {
         if (!mc.isWindowFocused()) DRAG.release();
+        if (!DRAG.armed() || mc.player == null) return false;
+        syncSession(mc);
+        TableTopDownMath.DragMode mode = route(mc);
         if (!DRAG.armed()) return false;
         float base = zoomTableKind == KIND_CARD ? TableTopDownMath.CARD_BASE_PITCH
                 : zoomTableKind == KIND_MAHJONG ? TableTopDownMath.MAHJONG_BASE_PITCH : TableTopDownMath.XIANGQI_BASE_PITCH;
-        if (DRAG.move(dx, dy, base)) {
-            if (zoomSpectator) spectatorOrbit = true;
-            else if (!STATE.isEnabled()) STATE.toggle();
+        if (DRAG.move(dx, dy, base, mc.player.getYaw(), mc.player.getPitch())) {
+            if (mode == TableTopDownMath.DragMode.FIRST_PERSON_LOOK) {
+                mc.player.setYaw(DRAG.lookYaw());
+                mc.player.setPitch(DRAG.lookPitch());
+                mc.player.prevYaw = DRAG.lookYaw();
+                mc.player.prevPitch = DRAG.lookPitch();
+            } else if (zoomSpectator) spectatorOrbit = true;
+            else if (!STATE.isEnabled()) thirdPersonOrbit = true;
         }
         return true;
     }
@@ -195,7 +226,7 @@ public final class TableTopDownCamera {
     }
 
     public static boolean isTopDownOrBlending() {
-        return spectatorOrbit || STATE.isEnabled() || STATE.blend() > 0.02F;
+        return spectatorOrbit || thirdPersonOrbit || STATE.isEnabled() || STATE.blend() > 0.02F;
     }
 
     public static boolean isOverheadAimActive(MinecraftClient mc) {
@@ -252,11 +283,9 @@ public final class TableTopDownCamera {
         if (!STATE.isSeated()) {
             return false;
         }
-        boolean wasEnabled = STATE.isEnabled();
+        thirdPersonOrbit = false;
         boolean next = STATE.toggle();
-        if (wasEnabled && !next) {
-            resetControls();
-        }
+        route(mc);
         if (mc != null && mc.getSoundManager() != null) {
             mc.getSoundManager().play(PositionedSoundInstance.master(
                     SoundEvents.UI_BUTTON_CLICK, next ? 1.22F : 0.96F));
@@ -340,6 +369,7 @@ public final class TableTopDownCamera {
             return;
         }
         if (!mc.isWindowFocused()) releaseDrag();
+        route(mc);
         syncSession(mc);
         if (mc.currentScreen == null && keyToggleTopDown != null) {
             while (keyToggleTopDown.wasPressed()) {
@@ -397,18 +427,14 @@ public final class TableTopDownCamera {
                 : MathHelper.clamp((now - lastFrameNanos) * 1.0e-9D, 0.001D, 0.05D);
         lastFrameNanos = now;
 
-        DRAG.step(dt);
-        STATE.stepBlend(dt);
-        if (!spectatorOrbit && (STATE.blend() <= 1.0e-4F || thirdPerson)) {
-            if (!STATE.isEnabled() && STATE.blend() <= 1.0e-4F) {
-                lastTargetPose = null;
-                lastActiveCamPos = null;
-                lastActiveCamDir = null;
-            }
-            return null;
-        }
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || focusedEntity != mc.player) {
+        if (mc == null || focusedEntity != mc.player) return null;
+        route(mc);
+        DRAG.step(dt);
+        STATE.stepBlend(dt, thirdPersonOrbit || spectatorOrbit);
+        if (STATE.blend() <= 1.0e-4F || zoomTablePos == null) {
+            lastTargetPose = null;
+            lastActiveCamPos = lastActiveCamDir = null;
             return null;
         }
 
@@ -422,7 +448,7 @@ public final class TableTopDownCamera {
             return null;
         }
 
-        float s = spectatorOrbit ? 1 : STATE.smoothBlend();
+        float s = STATE.smoothBlend();
         Vec3d targetPos = new Vec3d(targetPose.x, targetPose.y, targetPose.z);
         Vec3d blendedPos = vanillaPos.lerp(targetPos, s);
         float blendedYaw = MathHelper.lerpAngleDegrees(s, vanillaYaw, targetPose.yaw);
@@ -636,7 +662,7 @@ public final class TableTopDownCamera {
     private static TableTopDownMath.Pose computeTargetPoseForCurrentSeat(MinecraftClient mc,
                                                                         BlockView area,
                                                                         Entity focusedEntity) {
-        if (mc == null || mc.player == null || (!STATE.isSeated() && !spectatorOrbit)) {
+        if (mc == null || mc.player == null || (!STATE.isSeated() && !zoomSpectator)) {
             return null;
         }
         Entity vehicle = mc.player.getVehicle();
@@ -649,7 +675,7 @@ public final class TableTopDownCamera {
         double lookBias;
         boolean mahjongAimPan;
 
-        if (spectatorOrbit) {
+        if (zoomSpectator) {
             centerX = zoomTablePos.getX() + 0.5D;
             centerZ = zoomTablePos.getZ() + 0.5D;
             feltY = zoomTablePos.getY() + (zoomTableKind == KIND_XIANGQI ? XiangqiVfx.BOARD_TOP_Y : 0.96D);
