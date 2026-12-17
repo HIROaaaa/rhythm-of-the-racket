@@ -7,12 +7,36 @@ import io.github.hiroaaaa.ballsports.card.CardRules.Game;
 public final class CardDisplay {
     private CardDisplay() {}
     public static final int PREVIEW=8;
-    /** Uniform face magnification for world and HUD cards. Texture art and UV crops stay untouched;
-     *  every layout pitch below is derived from this so ranks keep their readability. The felt and
-     *  the chip column do not grow, so the dealer hand keeps its outer edge and only its pitch
-     *  absorbs the larger face. */
-    public static final float CARD_SCALE=1.25F;
-    /** Face width the felt, chip column and dealer hand were dimensioned against. */
+    /** World cards and the bottom HUD fan have independent clearance constraints. */
+    public static final float CARD_SCALE=1.50F, HUD_SCALE=1.25F;
+    public static final double TEXAS_SCALE=1.60D;
+
+    public static final class ResultLayout {
+        public final boolean compact;
+        public final int cardWidth, cardHeight, rowHeight, columnWidth, tipY, balanceY, recentY;
+
+        public ResultLayout(int width, int height, int seats) {
+            int rows=(seats+1)/2;
+            columnWidth=width/2-10;
+            compact=height<300 && rows>=3 || height<340 && rows==4;
+            cardWidth=compact?18:22;
+            cardHeight=cardWidth*3/2;
+            rowHeight=cardHeight+6;
+            tipY=22+rows*rowHeight;
+            balanceY=tipY+12;
+            recentY=compact?tipY:balanceY+20;
+        }
+
+        public int cardY(int seat) { return 22+seat/2*rowHeight; }
+        public int scoreX(int scoreWidth) { return columnWidth-Math.min(56,Math.max(26,scoreWidth)); }
+        public int step(int count,int scoreWidth) {
+            return Math.min(cardWidth+2,(scoreX(scoreWidth)-36-cardWidth)/Math.max(1,count-1));
+        }
+        public int cardsX(int count,int scoreWidth) {
+            return scoreX(scoreWidth)-4-(count==0?0:cardWidth+(count-1)*step(count,scoreWidth));
+        }
+    }
+
     private static final double BASE_WIDTH=.225;
     public static final double WIDTH=BASE_WIDTH*CARD_SCALE, DEPTH=WIDTH*1.5;
     /** Neighbouring table-card pitch, proportional to the enlarged face. */
@@ -77,9 +101,9 @@ public final class CardDisplay {
     }
 
     public static double boardX(Game game,int i,int count) {
-        if (game==Game.TEXAS_HOLDEM) return (i-2)*PITCH;
+        if (game==Game.TEXAS_HOLDEM) return (i-2)*(BASE_WIDTH*TEXAS_SCALE*.64*1.04+.008);
         if (game==Game.UNO) return .14;
-        return (i-(count-1)*.5)*Math.min(PITCH,.94*CARD_SCALE/Math.max(1,count-1));
+        return (i-(count-1)*.5)*Math.min(PITCH,(1.04-WIDTH)/Math.max(1,count-1));
     }
 
     public static double chipX(CardLayout layout,int seat) {
@@ -88,17 +112,17 @@ public final class CardDisplay {
     }
 
     public static double chipZ(CardLayout layout,int seat,double radius) {
-        if (layout!=CardLayout.DEALER) return .32-radius;
-        return seat==0?-.2:-1.19;
+        if (layout!=CardLayout.DEALER) return .16-radius;
+        return seat==0?-.2:-1.27;
     }
 
     public static double dealerX(int seat,int i,int count) {
         // The dealer hand keeps its outer edge on the felt; only the pitch absorbs the larger face.
-        double span=seat==0?.66-(WIDTH-BASE_WIDTH):.26;
+        double span=(seat==0?.66:.32)-(WIDTH-BASE_WIDTH);
         return (seat==0?-.12:0)+(i-(count-1)*.5)*Math.min(PITCH,span/Math.max(1,count-1));
     }
 
-    public static double dealerZ(int seat) { return seat==0?-.14:-.91; }
+    public static double dealerZ(int seat) { return seat==0?-.14:-.96; }
 
     public static double lift(double remaining,int index,int count) {
         if (remaining<=0 || count<=0) return 0;

@@ -304,13 +304,13 @@ public enum CardLayout {
         double deckZ = 0.0D;
 
         if (game == CardRules.Game.TEXAS_HOLDEM) {
-            double slotScale = 0.64D;
+            double slotScale = 0.64D * CardDisplay.TEXAS_SCALE / CardDisplay.CARD_SCALE;
             double cardW = CardDisplay.WIDTH * slotScale;
             double cardD = CardDisplay.DEPTH * slotScale;
-            double pitch = 0.195D;
+            double pitch = cardW * 1.04D + 0.008D;
             double boardOffsetZ = hasDeck ? 0.09D : 0.0D;
             if (hasDeck) {
-                double deckObsZ = -0.26D;
+                double deckObsZ = boardOffsetZ - (cardD * 1.04D + CardDisplay.STACK_D) * 0.5D - 0.035D;
                 deckX = deckObsZ * nx;
                 deckZ = deckObsZ * nz;
                 raw = raw.union(slotBounds(deckX, deckZ, CardDisplay.STACK_W, CardDisplay.STACK_D, 0.008D, yawRad));
@@ -327,8 +327,9 @@ public enum CardLayout {
             double discardScale = 0.88D;
             double discardW = CardDisplay.WIDTH * discardScale;
             double discardD = CardDisplay.DEPTH * discardScale;
-            double deckObsX = boardCount > 0 ? -0.155D : 0.0D;
-            double boardObsX = hasDeck ? 0.155D : 0.0D;
+            double offset = (CardDisplay.STACK_W + discardW) * 0.25D + 0.04D;
+            double deckObsX = boardCount > 0 ? -offset : 0.0D;
+            double boardObsX = hasDeck ? offset : 0.0D;
             if (hasDeck) {
                 deckX = deckObsX * rx;
                 deckZ = deckObsX * rz;
@@ -345,7 +346,7 @@ public enum CardLayout {
             if (boardCount > 0) {
                 hasDeck = false;
                 bottomCount = 0;
-                int rows = boardCount > 7 ? 2 : 1;
+                int rows = (boardCount - 1) * CardDisplay.WIDTH * MIN_STEP_WIDTH_RATIO + CardDisplay.WIDTH > 1.04D ? 2 : 1;
                 int cols = (boardCount + rows - 1) / rows;
                 double scale = rows == 1 ? 1.0D : 0.88D;
                 double w = CardDisplay.WIDTH * scale, d = CardDisplay.DEPTH * scale;
@@ -360,8 +361,9 @@ public enum CardLayout {
                     raw = raw.union(slot.bounds);
                 }
             }
-            double deckObsZ = bottomCount > 0 ? -0.20D : 0.0D;
-            double bottomObsZ = hasDeck ? 0.20D : 0.0D;
+            double offset = (CardDisplay.STACK_D + 0.10D) * 0.5D;
+            double deckObsZ = bottomCount > 0 ? -offset : 0.0D;
+            double bottomObsZ = hasDeck ? offset : 0.0D;
             if (hasDeck) {
                 deckX = deckObsZ * nx;
                 deckZ = deckObsZ * nz;
@@ -405,7 +407,8 @@ public enum CardLayout {
         double ux = Math.sin(seatAngle);
         double uz = -Math.cos(seatAngle);
         double rimRadius = layout.radius(seatAngle);
-        double baseScale = 0.72D;
+        boolean showdown = center != null && center.boardSlots.size() == 5 && cardCount == 2;
+        double baseScale = showdown ? 0.82D : 0.72D;
         double nominalAnchorR = dealerMode
                 ? (seatIndex == 0 ? 0.20D : 0.96D)
                 : 0.60D * rimRadius;

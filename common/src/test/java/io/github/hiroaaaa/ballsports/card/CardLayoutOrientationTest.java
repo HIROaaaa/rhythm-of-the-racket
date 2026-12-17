@@ -105,6 +105,59 @@ class CardLayoutOrientationTest {
     }
 
     @Test
+    void texasBoardUsesLargerFacesAndClearsChipStacks() {
+        for (int seats = 2; seats <= 8; seats++) {
+            CardLayout layout = CardRules.Game.TEXAS_HOLDEM.layout(seats);
+            for (int viewer = 0; viewer < seats; viewer++) {
+                CardLayout.CenterTableLayout center = CardLayout.layoutCenter(CardRules.Game.TEXAS_HOLDEM,
+                        layout, layout.angle(viewer, seats), true, 5, 0);
+                assertEquals(5, center.boardSlots.size());
+                for (CardLayout.CardSlot slot : center.boardSlots) {
+                    assertEquals(.225 * 1.60 * .64, slot.width, 1e-6);
+                    for (int i = 0; i < seats; i++) {
+                        double angle = layout.angle(i, seats);
+                        double x = CardDisplay.chipX(layout, i), z = CardDisplay.chipZ(layout, i, layout.radius(angle));
+                        double cx = x * Math.cos(angle) - z * Math.sin(angle);
+                        double cz = x * Math.sin(angle) + z * Math.cos(angle);
+                        assertFalse(obbIntersects(slot.x, slot.z, slot.width * 1.04, slot.depth * 1.04,
+                                slot.yawRad, cx, cz, .09, .09, 0));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void settlementColumnsSeparateNamesCardsAndBalances() {
+        for (int seats : SEAT_COUNTS) for (int width : new int[]{320, 426, 640, 960}) {
+            for (int height : new int[]{240, 300, 540}) {
+                CardDisplay.ResultLayout layout = new CardDisplay.ResultLayout(width, height, seats);
+                assertEquals(2 * layout.cardHeight, 3 * layout.cardWidth);
+                assertTrue(layout.cardHeight >= 27 && layout.cardHeight <= 33);
+                if (height >= 300) assertEquals(33, layout.cardHeight);
+                assertTrue(layout.rowHeight >= layout.cardHeight + 6);
+                for (int i = 0; i < seats; i++) {
+                    int bottom = layout.cardY(i) + layout.cardHeight;
+                    assertTrue(bottom + 6 <= layout.cardY(i + 2));
+                    assertTrue(bottom + 6 <= layout.tipY);
+                    for (int count = 1; count <= 6; count++) for (int score : new int[]{12, 24, 56}) {
+                        int start = layout.cardsX(count, score);
+                        assertTrue(start >= 32);
+                        assertTrue(layout.step(count, score) >= 7);
+                        assertTrue(start + (count - 1) * layout.step(count, score) + layout.cardWidth < layout.scoreX(score));
+                        assertTrue(layout.scoreX(score) + score <= layout.columnWidth);
+                        assertTrue(5 + (i % 2) * (width / 2) + layout.columnWidth < width);
+                    }
+                }
+                assertTrue(layout.tipY + 10 <= layout.balanceY);
+                assertTrue(layout.balanceY + 17 < height - 40);
+                if (layout.compact) assertEquals(layout.tipY, layout.recentY);
+                else assertTrue(layout.balanceY + 17 < layout.recentY && layout.recentY < height - 40);
+            }
+        }
+    }
+
+    @Test
     void spectatorCameraAngleConversionFacesObserverUpright() {
         // Observer at South (+Z) -> angle PI -> cardYaw 0 (card top -Z away from observer)
         double southAngle = CardLayout.viewerAngleFromCameraOffset(0.0D, 3.0D, 0.0D);
