@@ -176,6 +176,10 @@ public abstract class CardRound {
 
     public static final class View {
         boolean publicOnly,spectator;
+        // Server decision context only. Never included in CardSnapshot.
+        int callers, chipsBehind;
+        boolean largeBet;
+        double bluffProb, tablePressure;
         public int lastSeat=-1;
         public Action lastAction;
         public int leader=-1,direction=1,toCall,splitOffset,lap=1,vulnerable=-1;

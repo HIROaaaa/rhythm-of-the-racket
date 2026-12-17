@@ -6,10 +6,16 @@ import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 
 final class PokerRound extends CardRound {
     final int[] stacks,street,actedAt;
-    private int increment;
+    private int increment,aggressor=-1,callers;
+    private boolean largeBet;
+    private final int[][] betBoard;
+    private final boolean[] shoved;
+    PokerReads.Style[] reads;
     PokerRound(CardRules rules,Random random,int button,int[] stacks) {
         super(rules,random,button);
         this.stacks=stacks.clone();
+        betBoard=new int[n][];
+        shoved=new boolean[n];
         street=new int[n];
         actedAt=new int[n];
         phase=Phase.PREFLOP;
@@ -28,7 +34,17 @@ final class PokerRound extends CardRound {
     }
     @Override int min() { return price+increment; }
     @Override int max() { return street[turn]+stacks[turn]-paid[turn]; }
-    @Override void publicContext(View v,int viewer) { if (viewer==turn && turn>=0) v.toCall=Math.min(price,max())-street[turn]; }
+    @Override void publicContext(View v,int viewer) {
+        if (viewer!=turn || turn<0) return;
+        v.toCall=Math.min(price,max())-street[turn];
+        v.chipsBehind=stacks[turn]-paid[turn];
+        v.callers=callers;
+        v.largeBet=largeBet;
+        if (reads==null) return;
+        if (aggressor>=0) v.bluffProb=reads[aggressor].estimatedBluffProb();
+        for (int i=0;i<n;i++) if (i!=turn && !out[i] && paid[i]<stacks[i])
+            v.tablePressure=Math.max(v.tablePressure,reads[i].estimatedBluffProb());
+    }
     @Override void options(int s,Set<Action> m) {
         if (turn!=s) return;
         m.add(FOLD);
@@ -46,6 +62,15 @@ final class PokerRound extends CardRound {
             int target=a==ALL_IN?max():a==BET || a==RAISE?value:Math.min(price,max());
             int total=paid[s]+target-street[s];
             if (!funding.secure(s,total)) return false;
+            if (target>price) {
+                int potAfterCall=Arrays.stream(paid).sum()+price-street[s];
+                boolean shove=total==stacks[s];
+                largeBet=shove || target-price>potAfterCall;
+                if (largeBet) betBoard[s]=array(board);
+                shoved[s]|=shove;
+                aggressor=s;
+                callers=0;
+            } else if (target>street[s] && aggressor>=0) callers++;
             street[s]=target;
             paid[s]=total;
             if (target>price) {
@@ -80,6 +105,9 @@ final class PokerRound extends CardRound {
             Arrays.fill(actedAt,-1);
             increment=rule(BLIND)*2;
             price=0;
+            aggressor=-1;
+            callers=0;
+            largeBet=false;
         }
         int[] ranks=new int[n];
         for (int i=0;i<n;i++) if (!out[i] && alive>1) {
@@ -89,6 +117,10 @@ final class PokerRound extends CardRound {
         int[] won=PokerHands.pots(paid,out,ranks,button);
         for (int i=0;i<n;i++) net[i]=won[i]-paid[i];
         finish();
+        if (reads!=null) {
+            View shown=view(-1);
+            for (int i=0;i<n;i++) reads[i].record(shoved[i],betBoard[i],shown.hands[i]);
+        }
     }
     @Override void automatic() { act(turn,street[turn]==price?CHECK:FOLD,0); }
 }

@@ -63,6 +63,23 @@ final class PokerHands {
         return best;
     }
 
+    // Count weaker three-card combinations by rank. Each distinct non-run has 60 non-flush suits.
+    static double threeCardPercentile(int rank) {
+        int category=rank>>20;
+        if (category==0) {
+            int h=rank>>8,m=(rank>>4)&15,l=rank&15;
+            int below=(h-2)*(h-3)*(h-4)/6+(m-2)*(m-3)/2+l-2;
+            int runs=h-4+(h==14?1:0);
+            return (below-runs+.5)*60/22100.0;
+        }
+        if (category==1) {
+            int pair=(rank>>4)&15,kicker=rank&15;
+            int below=(pair-2)*12+kicker-2-(kicker>pair?1:0);
+            return (16440+(below+.5)*24)/22100.0;
+        }
+        return category==2?.93:category==3?.97:.995;
+    }
+
     static int compare(int a,int b,boolean special) {
         if (special && a==0x532 && b>>20==5) return 1;
         if (special && b==0x532 && a>>20==5) return -1;

@@ -174,39 +174,76 @@ final class CardAi {
     }
 
     private Move poker() {
-        int a=hand.get(0),b=hand.get(1),x=a%13+2,y=b%13+2;
-        double strength=(x+y)/38.0+(x==y?.26:a/13==b/13?.08:0)-Math.abs(x-y)*.018;
+        int a=hand.get(0),b=hand.get(1),high=Math.max(a%13,b%13)+2,low=Math.min(a%13,b%13)+2;
+        boolean pair=high==low,pre=v.board.length==0;
+        boolean premium=pair && high>=11 || high==14 && low==13;
+        List<Integer> board=list(v.board);
+        int rankValue=pre?0:PokerHands.best(hand,board);
+        int made=rankValue>>20;
         boolean draw=false;
-        if (v.board.length>=3) {
-            List<Integer> board=list(v.board);
-            int made=PokerHands.best(hand,board)>>20;
+        int top=0,matches=0;
+        for (int c:board) {
+            int rank=c%13+2;
+            top=Math.max(top,rank);
+            if (rank==high || rank==low) matches++;
+        }
+        if (!pre && board.size()<5 && made<4) {
             int[] suits=new int[4];
             int ranks=0;
-            board.addAll(hand);
             for (int c:board) {
-                if (++suits[c/13]==4) draw=true;
+                suits[c/13]++;
                 ranks|=1<<(c%13+2);
-                if (c%13==12) ranks|=2;
             }
+            draw=++suits[a/13]==4;
+            draw|=++suits[b/13]==4;
+            ranks|=(1<<high)|(1<<low);
+            if ((ranks&(1<<14))!=0) ranks|=2;
             for (int i=1;i<=10;i++) if (Integer.bitCount((ranks>>i)&31)==4) draw=true;
-            draw &= v.board.length<5 && made<4;
-            strength=(made==0?.06:made==1?.32:made==2?.54:made==3?.72:.86)
-                    +Math.max(x,y)*.01+(draw?.16:0);
         }
-        int pot=Arrays.stream(v.paid).sum();
-        double odds=(double)v.toCall/(pot+v.toCall);
+        int stack=v.chipsBehind>0?v.chipsBehind:Math.max(v.toCall,v.max-v.price+v.toCall);
+        int pot=0,behind=0;
+        for (int i=0;i<n;i++) {
+            pot+=Math.min(v.paid[i],v.paid[s]+stack);
+            if (i!=s && (v.flags==null || (v.flags[i]&129)==0) && v.paid[i]<v.paid[s]+v.toCall) behind++;
+        }
+        double odds=HoldemEquity.odds(v.toCall,pot);
         boolean late=(v.button+n-s)%n<=1;
-        strength+=error()+(late?.02+.012*tier:0);
-        boolean bluff=tier>=2 && draw && rng.nextDouble()<(late?.10+.04*tier:.04+.02*tier);
-        if (v.allows(ALL_IN) && strength>.88 && v.max<=pot && rng.nextInt(3)==0) return choose(ALL_IN);
+        double adapt=v.bluffProb*(.12+.22*tier);
+        boolean pressure=v.toCall>0 && (v.largeBet || v.toCall==stack || odds>.34);
+        double equity;
+        if (pressure || !pre) {
+            int trials=pressure?48+24*tier:24+8*tier;
+            equity=HoldemEquity.sample(hand,board,v.callers,pressure?adapt:.72,trials,new Random(rng.nextLong()));
+        } else equity=HoldemEquity.opening(a,b);
+        // A paired board alone does not turn two unrelated low cards into a strong hand.
+        boolean topPair=high==top && low>=10 || low==top && high>=11;
+        boolean strong=pre?premium:made>=4 && (board.size()<5 || rankValue>PokerHands.rank(board))
+                || made==3 && matches>0 || made==2 && matches>=2
+                || made>=1 && (pair && high>top || !pair && topPair);
+        boolean committed=v.paid[s]>.4*(v.paid[s]+stack) || v.toCall*6<=stack;
+        double style=((s*7+3)%11-5)*.003;
+        double margin=(late?0:.012)+Math.min(3,behind)*.012+style+(4-tier)*.009;
+        if (committed) margin-=.055;
+        double estimate=equity+error()*.65;
         Action raise=v.price==0?BET:RAISE;
-        if (v.allows(raise) && (bluff || strength>.72-.025*tier && rng.nextDouble()<.45+.05*tier)
+        boolean bluff=tier>=2 && !pressure && v.allows(raise) && draw && equity>.25
+                && rng.nextDouble()<(late?.10+.04*tier:.04+.02*tier);
+        if (v.toCall>0) {
+            boolean protect=strong && (v.callers==0 || pre && pair && high>=12);
+            // Against repeated open shoves, use the stable random-hand estimate on close preflop decisions.
+            if (pre && pressure && v.callers==0 && adapt>.6)
+                estimate=estimate*.35+HoldemEquity.opening(a,b)*.65;
+            if (!protect && !bluff && estimate<odds+margin-.018*adapt) return choose(FOLD);
+            if (pressure) return choose(CALL);
+        }
+        boolean trap=strong && tier>=3 && rng.nextDouble()<v.tablePressure*.45;
+        if (!trap && v.allows(raise) && (bluff || (strong || (pre || made>0) && estimate>.66) && rng.nextDouble()<.45+.05*tier)
                 && v.price<=4*rules.value(BLIND)) {
             int target=Math.max(v.min,v.price+pot/(bluff?3:2));
             if (target<v.max) return new Move(raise,target);
+            if (strong && v.allows(ALL_IN)) return choose(ALL_IN);
         }
-        if (v.allows(CHECK)) return choose(CHECK);
-        return choose(strength>odds+.04+.025*tier+Math.min(.23,v.toCall*.01)?CALL:FOLD);
+        return choose(v.allows(CHECK)?CHECK:CALL);
     }
 
     private Move duel() {
@@ -216,16 +253,23 @@ final class CardAi {
             return choose(CALL);
         }
         int rank=PokerHands.rank(hand),category=rank>>20;
-        double power=category==0?(rank>>8)/35.0:category==1?.45+((rank>>4)&15)*.017:.68+category*.065;
+        double power=PokerHands.threeCardPercentile(rank);
         power+=error();
         int target=-1;
         for (int i=0;i<n;i++) if (i!=s && (v.flags[i]&128)==0
                 && (target<0 || v.flags[i]<v.flags[target] || v.flags[i]==v.flags[target] && v.paid[i]>v.paid[target])) target=i;
         boolean chicken=tier>=2 && v.flags[target]==0 && v.price>=2;
-        if (power<.16+.03*tier+.045*v.price && !chicken) return choose(FOLD);
-        if (v.allows(RAISE) && power>.72-.025*tier && v.price<4 && rng.nextBoolean())
+        int opponents=0;
+        for (int i=0;i<n;i++) if (i!=s && (v.flags[i]&128)==0) opponents++;
+        int cost=2*v.price;
+        int pot=Arrays.stream(v.paid).sum();
+        double odds=HoldemEquity.odds(cost,pot);
+        double threshold=odds+(chicken?.02:.10)+Math.min(.18,(opponents-1)*.045);
+        if (power<threshold) return choose(FOLD);
+        if (v.allows(RAISE) && power>.83-.015*tier && v.price<4 && rng.nextBoolean())
             return new Move(RAISE,Math.min(v.max,v.min+(category>=3?1:0)));
-        if (chicken || v.paid[s]>5 || rng.nextInt(4)==0) return new Move(COMPARE,target);
+        if ((chicken || v.paid[s]>5 || rng.nextInt(4)==0) && power>HoldemEquity.odds(cost*2,pot)+.06)
+            return new Move(COMPARE,target);
         return choose(CALL);
     }
 }

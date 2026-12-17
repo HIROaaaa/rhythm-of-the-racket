@@ -62,6 +62,7 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final double SEAT_REACH = 12.0D;
     public static Consumer<CardTableBlockEntity> openSettings, openGame;
     private CardRound round;
+    private PokerReads pokerReads=new PokerReads();
     private CardRound.View publicView;
     private final CardSnapshot.Cache snapshots=new CardSnapshot.Cache();
     private final CardSnapshot.Spectators spectatorCards=new CardSnapshot.Spectators();
@@ -308,6 +309,7 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private void stopTable(boolean broken) {
+        pokerReads=new PokerReads();
         for (int i=0;i<rules.seats();i++) if (broken || owners[i]!=null) release(i);
         standby=broken || seatedHumanCount()>0;
         voiceTracker.reset();
@@ -846,6 +848,11 @@ public class CardTableBlockEntity extends BlockEntity {
         shoe.clear();
         if (!vault.start(rules.wagering()?humans:0)) { cancel(); return; }
         for (int i=0;i<stacks.length;i++) if (!secure(i,round.reserve[i])) { cancel(); return; }
+        if (round instanceof PokerRound) {
+            UUID[] ids=new UUID[stacks.length];
+            for (int i=0;i<ids.length;i++) ids[i]=occupant(i);
+            ((PokerRound)round).reads=pokerReads.seats(ids);
+        } else pokerReads=new PokerReads();
         round.funding=this::secure;
         dealer=(dealer+1)%stacks.length;
         ready=absent=forfeited=0;
