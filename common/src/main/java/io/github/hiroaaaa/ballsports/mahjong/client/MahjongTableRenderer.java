@@ -1349,7 +1349,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             float angleY = resolveViewerFacingAngleDeg(view,
                 tablePos.getX() + localX, tablePos.getZ() + localZ);
 
-            String wind = winds[s];
+            int windIdx = (view != null && view.getPhase() != GamePhase.INIT)
+                ? ((s - view.getDealerSeat() + 4) & 3)
+                : (s & 3);
+            String wind = winds[windIdx];
             if (view == null || view.getPhase() == GamePhase.INIT) {
                 String seatName = (view != null && view.isSeatOccupied(s) && view.getSeatName(s) != null)
                     ? view.getSeatName(s) : "";

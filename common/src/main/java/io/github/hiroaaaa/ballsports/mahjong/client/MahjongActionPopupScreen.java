@@ -93,6 +93,7 @@ public class MahjongActionPopupScreen extends Screen {
     @Override
     public void removed() {
         MahjongCrosshairController.setUiHoveredDiscardTile(-1);
+        MahjongCrosshairController.clearManualPopupRequest();
         super.removed();
     }
 
@@ -385,7 +386,28 @@ public class MahjongActionPopupScreen extends Screen {
             }
         }
 
-        // 6. 过 / 准心手打
+        // 6. 听牌/立直后自动出牌开关
+        if (MahjongCrosshairController.isAutoDiscardControlAvailable(view)) {
+            boolean autoActive = view.isViewerAutoDiscard();
+            ActionCard autoCard = new ActionCard();
+            autoCard.title = Text.translatable(autoActive
+                ? "button.ballsports.mahjong.auto_discard_active"
+                : "button.ballsports.mahjong.auto_discard").getString();
+            autoCard.subtitle = Text.translatable(autoActive
+                ? "hud.ballsports.mahjong.auto_discard_sub_active"
+                : "hud.ballsports.mahjong.auto_discard_sub_idle").getString();
+            autoCard.titleColor = autoActive ? 0xFFFFD868 : 0xFF8BEEC4;
+            autoCard.borderColor = autoActive ? BORDER_GOLD_BRIGHT : BORDER_GOLD;
+            autoCard.w = Math.max(124, Math.max(this.textRenderer.getWidth(autoCard.title), this.textRenderer.getWidth(autoCard.subtitle)) + 28);
+            autoCard.h = 44;
+            autoCard.onClick = () -> {
+                MahjongNetwork.sendToServer(C2SMahjongActionPacket.toggleAutoDiscard(tablePos));
+                close();
+            };
+            built.add(autoCard);
+        }
+
+        // 7. 过 / 准心手打
         PlayerAction passAct = findFirstAction(legal, ActionType.PASS);
         ActionCard pass = new ActionCard();
         pass.keyBadge = "ESC";
@@ -796,6 +818,16 @@ public class MahjongActionPopupScreen extends Screen {
                     c.onClick.run();
                     return true;
                 }
+            }
+        }
+        if (MahjongCrosshairController.keyMahjongAutoDiscard != null
+            && MahjongCrosshairController.keyMahjongAutoDiscard.matchesKey(keyCode, scanCode)) {
+            MahjongClientView view = MahjongNetwork.getClientView(tablePos);
+            if (MahjongCrosshairController.isAutoDiscardControlAvailable(view)) {
+                playClickSound();
+                MahjongNetwork.sendToServer(C2SMahjongActionPacket.toggleAutoDiscard(tablePos));
+                close();
+                return true;
             }
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

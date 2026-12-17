@@ -1431,5 +1431,17 @@
   "message.ballsports.mahjong.host_only": "Only the seated table host can perform this action",
   "message.ballsports.mahjong.need_four_maids": "Seat 4 maids for all-maid spectate, or seat at least 1 player",
   "xiangqi.ballsports.btn.start_all_maids": "Start (All-Maid)",
-  "xiangqi.ballsports.host_only": "Only the seated table host can perform this action"
+  "xiangqi.ballsports.host_only": "Only the seated table host can perform this action",
+  "key.ballsports.mahjong_auto_discard": "Mahjong: Toggle Auto-Discard",
+  "button.ballsports.mahjong.auto_discard": "Auto Discard",
+  "button.ballsports.mahjong.auto_discard_active": "Auto-Discarding (Click to Cancel)",
+  "message.ballsports.mahjong.auto_discard_on": "Auto-discard enabled: auto tsumogiri & pass calls, auto-win on Hu",
+  "message.ballsports.mahjong.auto_discard_off": "Auto-discard cancelled; manual control restored",
+  "hud.ballsports.mahjong.auto_discard_badge": "[%s/Center] Auto Discard",
+  "hud.ballsports.mahjong.auto_discard_active_badge": "Auto-Discarding ([%s] or RClick Center to cancel)",
+  "hud.ballsports.mahjong.auto_discard_sub_idle": "Tsumogiri & auto-pass · Auto Hu",
+  "hud.ballsports.mahjong.auto_discard_sub_active": "Running · Click to cancel",
+  "hud.ballsports.mahjong.console_open_auto": "RClick Center: Actions / Auto Discard",
+  "hud.ballsports.mahjong.console_cancel_auto": "RClick Center: Cancel Auto Discard",
+  "hud.ballsports.mahjong.console_actions": "RClick Center: Action Panel"
 }

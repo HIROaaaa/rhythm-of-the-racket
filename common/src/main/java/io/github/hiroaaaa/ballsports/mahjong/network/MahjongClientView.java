@@ -152,6 +152,8 @@ public final class MahjongClientView {
     private final int scoreMultiplierPercent;
     private final boolean mcrEightFanMinimum;
     private final List<WageringItemEntry> viewerLoanDebts;
+    private final boolean viewerAutoDiscard;
+    private final boolean viewerAutoDiscardEligible;
     private final long clientReceiveTimeMs;
 
     public MahjongClientView(BlockPos tablePos,
@@ -800,6 +802,109 @@ public final class MahjongClientView {
                              int scoreMultiplierPercent,
                              boolean mcrEightFanMinimum,
                              List<WageringItemEntry> viewerLoanDebts) {
+        this(
+            tablePos, ruleId, hkMinFan, aiDifficulty,
+            dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice,
+            hideHandsFromSpectators, aiActionSpeedPercent, maidCompatAvailable,
+            viewerSeat, phase, currentSeat, dealerSeat, prevalentWind, remainingWallTiles, pot, honba,
+            lastDiscardSeat, lastDiscardTile, doraIndicators,
+            seatOccupied, seatIsHuman, seatNames, scores, riichiFlags, tenpaiLockedFlags, seatTenpai, wonFlags,
+            lackSuitOrdinals, closedCounts, hasDrawnTile, drawnTiles, flowerCounts,
+            riichiDiscardIndices, hoveredHandIndices, closedTiles, rivers, melds, legalActions,
+            legalHuTile, legalHuFan, legalHuTsumo, legalHuYaku,
+            resultReason, winRecords, scoreDeltas, settlementLogs,
+            animState, animElapsedTicks, animDurationTicks, dice1, dice2,
+            animTriggerSeat, actionEventSeq, lastEventTypeOrdinal,
+            publicNoticeSeq, publicNoticeKind, publicNoticeSeat, privateNoticeSeq, privateNoticeKind,
+            recentVfxEvents,
+            wageringEnabled, wageringMatchActive, wageringModeOrdinal, wageringHandNumber, wageringTargetHands,
+            wageringWindowActive, wageringCountdownTicks, wageringBenchmarkItemId, wageringBenchmarkCount,
+            wageringSeatRoles, wageringSeatConfirmed, wageringPotSummary, wageringStatusBanner,
+            scoreMultiplierPercent, mcrEightFanMinimum, viewerLoanDebts, false, false
+        );
+    }
+
+    public MahjongClientView(BlockPos tablePos,
+                             String ruleId,
+                             int hkMinFan,
+                             String aiDifficulty,
+                             int dealerRuleOrdinal,
+                             boolean allowTenpaiChange,
+                             boolean sichuanExchangeTiles,
+                             boolean muteMaidVoice,
+                             boolean hideHandsFromSpectators,
+                             int aiActionSpeedPercent,
+                             boolean maidCompatAvailable,
+                             int viewerSeat,
+                             GamePhase phase,
+                             int currentSeat,
+                             int dealerSeat,
+                             int prevalentWind,
+                             int remainingWallTiles,
+                             int pot,
+                             int honba,
+                             int lastDiscardSeat,
+                             int lastDiscardTile,
+                             List<Integer> doraIndicators,
+                             boolean[] seatOccupied,
+                             boolean[] seatIsHuman,
+                             String[] seatNames,
+                             int[] scores,
+                             boolean[] riichiFlags,
+                             boolean[] tenpaiLockedFlags,
+                             boolean[] seatTenpai,
+                             boolean[] wonFlags,
+                             int[] lackSuitOrdinals,
+                             int[] closedCounts,
+                             boolean[] hasDrawnTile,
+                             int[] drawnTiles,
+                             int[] flowerCounts,
+                             int[] riichiDiscardIndices,
+                             int[] hoveredHandIndices,
+                             List<List<Integer>> closedTiles,
+                             List<List<Integer>> rivers,
+                             List<List<MeldView>> melds,
+                             List<PlayerAction> legalActions,
+                             int legalHuTile,
+                             int legalHuFan,
+                             boolean legalHuTsumo,
+                             List<String> legalHuYaku,
+                             String resultReason,
+                             List<GameResult.WinRecord> winRecords,
+                             int[] scoreDeltas,
+                             List<String> settlementLogs,
+                             TableAnimState animState,
+                             int animElapsedTicks,
+                             int animDurationTicks,
+                             int dice1,
+                             int dice2,
+                             int animTriggerSeat,
+                             int actionEventSeq,
+                             int lastEventTypeOrdinal,
+                             int publicNoticeSeq,
+                             int publicNoticeKind,
+                             int publicNoticeSeat,
+                             int privateNoticeSeq,
+                             int privateNoticeKind,
+                             List<MahjongVfxCatalog.VfxEvent> recentVfxEvents,
+                             boolean wageringEnabled,
+                             boolean wageringMatchActive,
+                             int wageringModeOrdinal,
+                             int wageringHandNumber,
+                             int wageringTargetHands,
+                             boolean wageringWindowActive,
+                             int wageringCountdownTicks,
+                             String wageringBenchmarkItemId,
+                             int wageringBenchmarkCount,
+                             int[] wageringSeatRoles,
+                             boolean[] wageringSeatConfirmed,
+                             List<WageringItemEntry> wageringPotSummary,
+                             String wageringStatusBanner,
+                             int scoreMultiplierPercent,
+                             boolean mcrEightFanMinimum,
+                             List<WageringItemEntry> viewerLoanDebts,
+                             boolean viewerAutoDiscard,
+                             boolean viewerAutoDiscardEligible) {
         this.tablePos = tablePos;
         this.ruleId = ruleId;
         this.hkMinFan = hkMinFan;
@@ -897,6 +1002,8 @@ public final class MahjongClientView {
         this.viewerLoanDebts = viewerLoanDebts == null
             ? Collections.<WageringItemEntry>emptyList()
             : Collections.unmodifiableList(new ArrayList<WageringItemEntry>(viewerLoanDebts));
+        this.viewerAutoDiscard = viewerAutoDiscard;
+        this.viewerAutoDiscardEligible = viewerAutoDiscardEligible;
         this.clientReceiveTimeMs = System.currentTimeMillis();
     }
 
@@ -1202,6 +1309,9 @@ public final class MahjongClientView {
             ? wageringSession.getPotSummary()
             : Collections.<WageringItemEntry>emptyList();
 
+        boolean viewerAutoDiscard = (viewerSeat >= 0 && viewerSeat < 4) && game.isAutoDiscard(viewerSeat);
+        boolean viewerAutoDiscardEligible = (viewerSeat >= 0 && viewerSeat < 4) && game.isAutoDiscardEligible(viewerSeat);
+
         return new MahjongClientView(
             tablePos,
             game.getRule().getRuleId(),
@@ -1281,7 +1391,9 @@ public final class MahjongClientView {
             wageringStatusBanner,
             cfg.getScoreMultiplierPercent(),
             cfg.isMcrEightFanMinimum(),
-            viewerLoanDebts
+            viewerLoanDebts,
+            viewerAutoDiscard,
+            viewerAutoDiscardEligible
         );
     }
 
@@ -1387,6 +1499,8 @@ public final class MahjongClientView {
     public int getScoreMultiplierPercent() { return scoreMultiplierPercent; }
     public boolean isMcrEightFanMinimum() { return mcrEightFanMinimum; }
     public List<WageringItemEntry> getViewerLoanDebts() { return viewerLoanDebts; }
+    public boolean isViewerAutoDiscard() { return viewerAutoDiscard; }
+    public boolean isViewerAutoDiscardEligible() { return viewerAutoDiscardEligible; }
     public boolean isViewerFolded() {
         return viewerSeat >= 0 && viewerSeat < 4
             && getWageringSeatRole(viewerSeat) == WageringSeatRole.HUMAN_FOLDED;

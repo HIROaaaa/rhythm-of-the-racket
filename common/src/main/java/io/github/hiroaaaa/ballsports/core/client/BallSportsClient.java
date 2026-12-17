@@ -209,6 +209,8 @@ public final class BallSportsClient {
 				"key.ballsports.toggle_topdown_view", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_U, "key.categories.ballsports");
 		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu = new KeyBinding(
 				"key.ballsports.xiangqi_menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_M, "key.categories.ballsports");
+		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.keyMahjongAutoDiscard = new KeyBinding(
+				"key.ballsports.mahjong_auto_discard", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.ballsports");
 		clientHelper.registerKeyBinding(keySwitchHand);
 		clientHelper.registerKeyBinding(keySwitchServeStyle);
 		clientHelper.registerKeyBinding(keyHandMode);
@@ -218,6 +220,7 @@ public final class BallSportsClient {
 		clientHelper.registerKeyBinding(keyOpenSettings);
 		clientHelper.registerKeyBinding(TableTopDownCamera.keyToggleTopDown);
 		clientHelper.registerKeyBinding(io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu);
+		clientHelper.registerKeyBinding(io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.keyMahjongAutoDiscard);
 		for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
 			int code = (i < 4) ? (GLFW.GLFW_KEY_1 + i) : InputUtil.UNKNOWN_KEY.getCode();
 			KEY_BADMINTON_TIERS[i] = new KeyBinding(

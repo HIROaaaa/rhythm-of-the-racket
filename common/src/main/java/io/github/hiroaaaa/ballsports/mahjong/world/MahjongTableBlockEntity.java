@@ -82,6 +82,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
     private static final int AI_MIN_THINK_TICKS = 10;
     private static final int AI_MAX_THINK_TICKS = 18;
     private static final int AI_SETUP_THINK_TICKS = 4;
+    private static final int AUTO_DISCARD_DELAY_TICKS = 10;
     private static final int HUMAN_OFFLINE_FALLBACK_TICKS = 20 * 25;
 
     private static final Set<MahjongTableBlockEntity> SERVER_TABLES = ConcurrentHashMap.newKeySet();
@@ -129,6 +130,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
     private int lastEventTypeOrdinal = -1;
     private final int[] riichiDiscardIndices = new int[]{-1, -1, -1, -1};
     private final int[] hoveredHandIndices = new int[]{-1, -1, -1, -1};
+    private final int[] autoDiscardDelayTicks = new int[4];
     private final boolean[] seatTenpai = new boolean[4];
     // 仅在服务端内存中用于判定“换听”，绝不序列化或写入任何网络包
     private final int[] seatWaitHash = new int[4];
@@ -627,6 +629,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
             seatIsHuman[seat] = false;
             seatEntityIds[seat] = -1;
             hoveredHandIndices[seat] = -1;
+            autoDiscardDelayTicks[seat] = 0;
+            game.clearAutoDiscard(seat);
             reconcileHost();
             markDirtyAndSync(false, null);
         }
@@ -653,6 +657,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
             seatIsHuman[s] = false;
             seatEntityIds[s] = -1;
             hoveredHandIndices[s] = -1;
+            autoDiscardDelayTicks[s] = 0;
+            game.clearAutoDiscard(s);
             reconcileHost();
             markDirtyAndSync(false, null);
         }
@@ -715,6 +721,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
             seatNames[s] = null;
             seatIsHuman[s] = false;
             hoveredHandIndices[s] = -1;
+            autoDiscardDelayTicks[s] = 0;
+            game.clearAutoDiscard(s);
         }
         reconcileHost();
     }
@@ -828,6 +836,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 break;
             case C2SMahjongActionPacket.OP_OPEN_WAGER_SCREEN:
                 handleOpenWagerScreen(player);
+                break;
+            case C2SMahjongActionPacket.OP_TOGGLE_AUTO_DISCARD:
+                handleToggleAutoDiscard(player);
                 break;
             default:
                 break;
@@ -992,6 +1003,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         for (int i = 0; i < 4; i++) {
             riichiDiscardIndices[i] = -1;
             hoveredHandIndices[i] = -1;
+            autoDiscardDelayTicks[i] = 0;
             seatTenpai[i] = false;
             seatWaitHash[i] = 0;
             privateNoticeKind[i] = MahjongClientView.NOTICE_NONE;
@@ -1109,6 +1121,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         for (int i = 0; i < 4; i++) {
             this.riichiDiscardIndices[i] = -1;
             this.hoveredHandIndices[i] = -1;
+            this.autoDiscardDelayTicks[i] = 0;
             this.seatTenpai[i] = false;
             this.seatWaitHash[i] = 0;
             this.privateNoticeKind[i] = MahjongClientView.NOTICE_NONE;
@@ -1141,6 +1154,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
         } else if (!ruleSettings.isWageringEnabled() && !resumingWager) {
             lastWageringBanner = "";
         }
+        game.clearAllAutoDiscard();
+        Arrays.fill(autoDiscardDelayTicks, 0);
         game.startRound(random, dealerSeat, prevalentWind, honba);
         idleWaitTicks = 0;
         aiThinkCooldown = setupThinkDelay();
@@ -1163,6 +1178,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         dealerSeat = nextDealer;
         game.setRuleSettings(ruleSettings);
+        game.clearAllAutoDiscard();
+        Arrays.fill(autoDiscardDelayTicks, 0);
         game.startRound(random, dealerSeat, prevalentWind, honba);
         idleWaitTicks = 0;
         aiThinkCooldown = setupThinkDelay();
@@ -1178,6 +1195,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         if (res.isAccepted()) {
             if (s >= 0 && s < 4) {
                 hoveredHandIndices[s] = -1;
+                autoDiscardDelayTicks[s] = 0;
                 if (s == plannedAiSeat) {
                     plannedAiDiscard = null;
                     plannedAiSeat = -1;
@@ -1197,6 +1215,11 @@ public class MahjongTableBlockEntity extends BlockEntity {
             playActionSound(act.getType());
             if (!wasOver && game.isRoundOver()) {
                 onRoundFinished();
+            } else if (game.getPhase() == GamePhase.DISCARD) {
+                int curSeat = game.getCurrentSeat();
+                if (curSeat >= 0 && curSeat < 4 && game.getHand(curSeat).getDrawnTile() >= 0) {
+                    autoDiscardDelayTicks[curSeat] = AUTO_DISCARD_DELAY_TICKS;
+                }
             }
         }
         return res;
@@ -1409,6 +1432,42 @@ public class MahjongTableBlockEntity extends BlockEntity {
         markDirtyAndSync(false, null);
     }
 
+    private void handleToggleAutoDiscard(ServerPlayerEntity player) {
+        if (animState.isAnimatingStart()) {
+            MahjongNetwork.sendSyncToPlayer(this, player, false);
+            return;
+        }
+        if (wageringSession.isWindowActive()) {
+            player.sendMessage(Text.translatable("message.ballsports.mahjong.wager_wait_window").formatted(Formatting.YELLOW), true);
+            MahjongNetwork.sendSyncToPlayer(this, player, false);
+            return;
+        }
+        int seat = findSeatOf(player.getUuid());
+        if (seat < 0) {
+            player.sendMessage(Text.translatable("message.ballsports.mahjong.not_seated").formatted(Formatting.RED), true);
+            return;
+        }
+        if (wageringSession.isSeatFolded(seat)) {
+            player.sendMessage(Text.translatable("message.ballsports.mahjong.wager_folded_spectating").formatted(Formatting.RED), true);
+            return;
+        }
+        boolean next = !game.isAutoDiscard(seat);
+        MahjongGame.ActionResult res = game.setAutoDiscard(seat, next);
+        if (!res.isAccepted()) {
+            if (res.getError() != null) {
+                player.sendMessage(Text.literal(res.getError()).formatted(Formatting.RED), true);
+            }
+            MahjongNetwork.sendSyncToPlayer(this, player, false);
+            return;
+        }
+        autoDiscardDelayTicks[seat] = (next && game.getPhase() == GamePhase.DISCARD && game.getCurrentSeat() == seat)
+            ? AUTO_DISCARD_DELAY_TICKS : 0;
+        player.sendMessage(Text.translatable(next
+            ? "message.ballsports.mahjong.auto_discard_on"
+            : "message.ballsports.mahjong.auto_discard_off").formatted(next ? Formatting.AQUA : Formatting.GRAY), true);
+        markDirtyAndSync(false, null);
+    }
+
     private int randomThinkDelay() {
         int base = AI_MIN_THINK_TICKS + random.nextInt(AI_MAX_THINK_TICKS - AI_MIN_THINK_TICKS + 1);
         return MahjongRuleSettings.scaleAiDelayTicks(base, ruleSettings.getAiActionSpeedPercent());
@@ -1471,6 +1530,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
                     seatNames[s] = null;
                     seatIsHuman[s] = false;
                     seatEntityIds[s] = -1;
+                    hoveredHandIndices[s] = -1;
+                    autoDiscardDelayTicks[s] = 0;
+                    game.clearAutoDiscard(s);
                     seatChanged = true;
                 }
             } else {
@@ -1590,6 +1652,21 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
 
         if (phase == GamePhase.WAIT_ACTION) {
+            for (int s = 0; s < 4; s++) {
+                if (isHumanControlled(s) && game.isWaitingForAction(s) && game.isAutoDiscard(s)) {
+                    PlayerAction autoAct = game.decideAutoDiscardAction(s);
+                    if (autoAct != null) {
+                        if (applyActionTracked(autoAct).isAccepted()) {
+                            idleWaitTicks = 0;
+                            aiThinkCooldown = randomThinkDelay();
+                            markDirtyAndSync(false, null);
+                            return;
+                        }
+                    }
+                    game.clearAutoDiscard(s);
+                    autoDiscardDelayTicks[s] = 0;
+                }
+            }
             boolean anyAiWaiting = false;
             boolean anyHumanWaiting = false;
             for (int s = 0; s < 4; s++) {
@@ -1690,13 +1767,44 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 markDirtyAndSync(false, null);
             }
         } else {
-            idleWaitTicks++;
-            if (idleWaitTicks >= HUMAN_OFFLINE_FALLBACK_TICKS && !hasHumanWinChoice(activeSeat)) {
-                PlayerAction act = ai.decideAction(game, activeSeat, aiDifficulty);
-                if (applyActionTracked(act).isAccepted()) {
+            if (game.isAutoDiscard(activeSeat)) {
+                PlayerAction autoAct = game.decideAutoDiscardAction(activeSeat);
+                if (autoAct == null) {
+                    game.clearAutoDiscard(activeSeat);
+                    autoDiscardDelayTicks[activeSeat] = 0;
+                    idleWaitTicks++;
+                } else if (autoAct.getType() == ActionType.HU) {
+                    if (applyActionTracked(autoAct).isAccepted()) {
+                        idleWaitTicks = 0;
+                        aiThinkCooldown = randomThinkDelay();
+                        markDirtyAndSync(false, null);
+                    } else {
+                        game.clearAutoDiscard(activeSeat);
+                        autoDiscardDelayTicks[activeSeat] = 0;
+                    }
+                    return;
+                } else {
                     idleWaitTicks = 0;
-                    aiThinkCooldown = randomThinkDelay();
-                    markDirtyAndSync(false, null);
+                    if (autoDiscardDelayTicks[activeSeat] > 0) {
+                        autoDiscardDelayTicks[activeSeat]--;
+                    } else if (applyActionTracked(autoAct).isAccepted()) {
+                        aiThinkCooldown = randomThinkDelay();
+                        markDirtyAndSync(false, null);
+                    } else {
+                        game.clearAutoDiscard(activeSeat);
+                        autoDiscardDelayTicks[activeSeat] = 0;
+                    }
+                    return;
+                }
+            } else {
+                idleWaitTicks++;
+                if (idleWaitTicks >= HUMAN_OFFLINE_FALLBACK_TICKS && !hasHumanWinChoice(activeSeat)) {
+                    PlayerAction act = ai.decideAction(game, activeSeat, aiDifficulty);
+                    if (applyActionTracked(act).isAccepted()) {
+                        idleWaitTicks = 0;
+                        aiThinkCooldown = randomThinkDelay();
+                        markDirtyAndSync(false, null);
+                    }
                 }
             }
         }
@@ -2201,6 +2309,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private void onRoundFinished() {
+        game.clearAllAutoDiscard();
+        Arrays.fill(autoDiscardDelayTicks, 0);
         if (!wageringSession.isMatchActive()) {
             return;
         }
@@ -2388,6 +2498,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         for (int i = 0; i < 4; i++) {
             riichiDiscardIndices[i] = -1;
             hoveredHandIndices[i] = -1;
+            autoDiscardDelayTicks[i] = 0;
             seatTenpai[i] = false;
             seatWaitHash[i] = 0;
             privateNoticeKind[i] = MahjongClientView.NOTICE_NONE;

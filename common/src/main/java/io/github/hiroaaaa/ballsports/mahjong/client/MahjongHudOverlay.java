@@ -54,7 +54,29 @@ public final class MahjongHudOverlay {
         renderCurrentTenpaiPill(ctx, tr, view, sw);
         renderNoticeToast(ctx, tr, view, sw);
         renderCrosshairPrompt(ctx, tr, view, sw, sh);
+        renderAutoDiscardBadge(ctx, tr, view, sw, sh);
         renderViewToggleHint(ctx, tr, sw, sh);
+    }
+
+    private static void renderAutoDiscardBadge(DrawContext ctx, TextRenderer tr, MahjongClientView view, int sw, int sh) {
+        if (!MahjongCrosshairController.isAutoDiscardControlAvailable(view)) {
+            return;
+        }
+        String keyLabel = MahjongCrosshairController.keyMahjongAutoDiscard != null
+            ? MahjongCrosshairController.keyMahjongAutoDiscard.getBoundKeyLocalizedText().getString()
+            : "K";
+        boolean active = view.isViewerAutoDiscard();
+        net.minecraft.text.Text badge = active
+            ? net.minecraft.text.Text.translatable("hud.ballsports.mahjong.auto_discard_active_badge", keyLabel)
+            : net.minecraft.text.Text.translatable("hud.ballsports.mahjong.auto_discard_badge", keyLabel);
+        int bw = tr.getWidth(badge) + 12;
+        int bx = sw - bw - 8;
+        int by = sh - 38;
+        int bg = active ? 0xDD3A2610 : BG_DARK;
+        int border = active ? 0xFFFFE67A : BORDER_GOLD;
+        int textColor = active ? 0xFFFFE588 : 0xFF8BEEC4;
+        renderPanelBox(ctx, bx, by, bw, 15, bg, border);
+        ctx.drawTextWithShadow(tr, badge, bx + 6, by + 3, textColor);
     }
 
     private static void renderViewToggleHint(DrawContext ctx, TextRenderer tr, int sw, int sh) {
@@ -146,7 +168,7 @@ public final class MahjongHudOverlay {
         int rx = x0 + barW - 8;
         for (int s = 3; s >= 0; s--) {
             boolean turn = (view.getPhase() != GamePhase.INIT && !view.getAnimState().isAnimatingStart() && s == view.getCurrentSeat());
-            String tag = seatWind(s) + ":" + view.getScore(s);
+            String tag = seatWind(s, view) + ":" + view.getScore(s);
             if (view.isRiichi(s)) {
                 tag = tag + "*";
             } else if (view.isSeatTenpai(s)) {
@@ -263,8 +285,16 @@ public final class MahjongHudOverlay {
             if (view.isWageringWindowActive() && view.needsViewerWager()) {
                 int sec = Math.max(0, (view.getWageringCountdownTicks() + 19) / 20);
                 hint = "右键中央打开下注面板（剩余 " + sec + " 秒）";
+            } else if (view.getPhase() == GamePhase.INIT) {
+                hint = "右键按骰开始对局（Shift+右键改规则）";
+            } else if (view.getPhase() == GamePhase.AGARI || view.getPhase() == GamePhase.RYUKYOKU) {
+                hint = "右键按骰开始下一局";
+            } else if (MahjongCrosshairController.isAutoDiscardControlAvailable(view)) {
+                hint = net.minecraft.text.Text.translatable(view.isViewerAutoDiscard()
+                    ? "hud.ballsports.mahjong.console_cancel_auto"
+                    : "hud.ballsports.mahjong.console_open_auto").getString();
             } else {
-                hint = view.getPhase() == GamePhase.INIT ? "右键按骰开始对局（Shift+右键改规则）" : "右键按骰开始下一局";
+                hint = net.minecraft.text.Text.translatable("hud.ballsports.mahjong.console_actions").getString();
             }
             int mw = tr.getWidth(hint) + 16;
             renderPanelBox(ctx, cx - mw / 2, cy + 14, mw, 18, BG_DARK, BORDER_GOLD);
@@ -379,8 +409,11 @@ public final class MahjongHudOverlay {
         }
     }
 
-    private static String seatWind(int seat) {
-        switch (seat & 3) {
+    private static String seatWind(int seat, MahjongClientView view) {
+        int windIdx = (view != null && view.getPhase() != GamePhase.INIT)
+            ? ((seat - view.getDealerSeat() + 4) & 3)
+            : (seat & 3);
+        switch (windIdx) {
             case 0: return "东";
             case 1: return "南";
             case 2: return "西";

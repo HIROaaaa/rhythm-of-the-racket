@@ -227,4 +227,91 @@ class RiichiRuleGoldenTest {
         assertEquals(32000, dYakuman[1]);
         assertEquals(-32000, dYakuman[2]);
     }
+
+    @Test
+    void testSeatWindOpenWestMeldAllowsRonAndPonTogether() {
+        // Test across multiple dealer positions in East 1 (prevalentWind == 27):
+        // whenever targetSeat is West ((targetSeat - dealerSeat + 4) % 4 == 2),
+        // melds [PENG 2m, PENG WEST] + closed [789m, 44p, 77p] must yield BOTH HU (Ron, 自风 1 han) and PENG on 7p discard.
+        for (int dealerSeat = 0; dealerSeat < 4; dealerSeat++) {
+            int westSeat = (dealerSeat + 2) % 4;
+            int discarderSeat = (dealerSeat + 3) % 4;
+
+            MahjongGame game = new MahjongGame(new RiichiRule());
+            game.startRound(new java.util.Random(909L + dealerSeat), dealerSeat, 27, 0);
+            assertEquals(27, game.getPrevalentWind());
+            assertEquals(29, game.getSeatWind(westSeat), "Expected WEST seat wind (29) for dealerSeat=" + dealerSeat);
+
+            // Step to discarderSeat's DISCARD phase cleanly
+            int guard = 0;
+            while (guard++ < 20) {
+                if (game.getPhase() == GamePhase.DISCARD && game.getCurrentSeat() == discarderSeat) {
+                    break;
+                }
+                if (game.getPhase() == GamePhase.DRAW) {
+                    assertTrue(game.applyAction(PlayerAction.draw(game.getCurrentSeat())).isAccepted());
+                } else if (game.getPhase() == GamePhase.DISCARD) {
+                    int s = game.getCurrentSeat();
+                    int dt = game.getHand(s).getDrawnTile();
+                    assertTrue(game.applyAction(PlayerAction.discard(s, dt)).isAccepted());
+                } else if (game.getPhase() == GamePhase.WAIT_ACTION) {
+                    for (int s = 0; s < 4; s++) {
+                        if (game.isWaitingForAction(s)) {
+                            game.applyAction(PlayerAction.pass(s));
+                        }
+                    }
+                }
+            }
+            assertEquals(GamePhase.DISCARD, game.getPhase());
+            assertEquals(discarderSeat, game.getCurrentSeat());
+
+            // Configure westSeat hand: melds PENG 2m (1) + PENG WEST (29), closed 789m (6,7,8) + 44p (21,21) + 77p (24,24)
+            PlayerHand westHand = game.getHand(westSeat);
+            westHand.clear();
+            westHand.addMeld(new Meld(MeldType.PENG, Arrays.asList(1, 1, 1), discarderSeat, 1));
+            westHand.addMeld(new Meld(MeldType.PENG, Arrays.asList(29, 29, 29), dealerSeat, 29));
+            for (int t : new int[]{6, 7, 8, 21, 21, 24, 24}) {
+                westHand.addClosedTile(t);
+            }
+
+            // Force discarderSeat to discard 7p (24)
+            PlayerHand dHand = game.getHand(discarderSeat);
+            dHand.setDrawnTile(-1);
+            dHand.setDrawnTile(24);
+            assertTrue(game.applyAction(PlayerAction.discard(discarderSeat, 24)).isAccepted());
+
+            assertEquals(GamePhase.WAIT_ACTION, game.getPhase());
+            assertTrue(game.isWaitingForAction(westSeat));
+            assertTrue(game.canHuOnLastDiscard(westSeat), "West seat with PENG WEST must be able to Ron 7p");
+
+            MahjongRule.WinEvaluation eval = game.getRule().evaluateWin(game, westSeat, 24, false, false, false, false);
+            assertTrue(eval.isValid(), "WinEvaluation must be valid for seat wind WEST open meld");
+            assertTrue(eval.getYakuNames().contains("自风"), "Yaku list must include 自风, got: " + eval.getYakuNames());
+            assertTrue(eval.getFan() >= 1);
+
+            List<PlayerAction> legal = game.getLegalActionsForSeat(westSeat);
+            boolean hasHu = false;
+            boolean hasPeng = false;
+            for (PlayerAction a : legal) {
+                if (a.getType() == ActionType.HU) {
+                    hasHu = true;
+                } else if (a.getType() == ActionType.PENG && a.getTile() == 24) {
+                    hasPeng = true;
+                }
+            }
+            assertTrue(hasHu, "Legal actions must include HU (Ron)");
+            assertTrue(hasPeng, "Legal actions must include PENG (24)");
+
+            // Execute HU and settle round
+            assertTrue(game.applyAction(PlayerAction.hu(westSeat)).isAccepted());
+            for (int s = 0; s < 4; s++) {
+                if (s != westSeat && game.isWaitingForAction(s)) {
+                    game.applyAction(PlayerAction.pass(s));
+                }
+            }
+            assertEquals(GamePhase.AGARI, game.getPhase());
+            assertFalse(game.getResult().getWinRecords().isEmpty());
+            assertTrue(game.getResult().getWinRecords().get(0).getYakuNames().contains("自风"));
+        }
+    }
 }

@@ -1431,5 +1431,17 @@
   "message.ballsports.mahjong.host_only": "当前有真人入座，仅房主可执行此操作",
   "message.ballsports.mahjong.need_four_maids": "全女仆观战需先坐满 4 位女仆，或请至少 1 位玩家入座",
   "xiangqi.ballsports.btn.start_all_maids": "开始观战 (全女仆)",
-  "xiangqi.ballsports.host_only": "当前有真人入座，仅房主可执行此操作"
+  "xiangqi.ballsports.host_only": "当前有真人入座，仅房主可执行此操作",
+  "key.ballsports.mahjong_auto_discard": "麻将：听牌/立直后自动出牌",
+  "button.ballsports.mahjong.auto_discard": "自动出牌",
+  "button.ballsports.mahjong.auto_discard_active": "自动出牌中（点击取消）",
+  "message.ballsports.mahjong.auto_discard_on": "已开启听牌自动出牌：自动摸切与过鸣牌，有胡必胡",
+  "message.ballsports.mahjong.auto_discard_off": "已取消自动出牌，恢复手动操作",
+  "hud.ballsports.mahjong.auto_discard_badge": "[%s/桌心] 自动出牌",
+  "hud.ballsports.mahjong.auto_discard_active_badge": "自动出牌中（按 %s 或右键桌心取消）",
+  "hud.ballsports.mahjong.auto_discard_sub_idle": "摸切等待和牌 · 有胡必胡",
+  "hud.ballsports.mahjong.auto_discard_sub_active": "运行中 · 点击恢复手动",
+  "hud.ballsports.mahjong.console_open_auto": "右键中央：操作面板 / 自动出牌",
+  "hud.ballsports.mahjong.console_cancel_auto": "右键中央：取消自动出牌",
+  "hud.ballsports.mahjong.console_actions": "右键中央：查看动作面板"
 }

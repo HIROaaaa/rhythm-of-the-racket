@@ -93,6 +93,7 @@ public final class MahjongGame {
     private final boolean[] ippatsuFlags = new boolean[4];
     private final boolean[] sameTurnFuriten = new boolean[4];
     private final boolean[] riichiFuriten = new boolean[4];
+    private final boolean[] autoDiscardAfterTenpai = new boolean[4];
     private int pendingRiichiSeat = -1;
     private final boolean[] kuikaeForbidden = new boolean[MahjongTile.BASIC_TILE_KIND_COUNT];
     private final List<GangTaxRecord> gangTaxRecords = new ArrayList<GangTaxRecord>();
@@ -204,6 +205,7 @@ public final class MahjongGame {
             ippatsuFlags[s] = false;
             sameTurnFuriten[s] = false;
             riichiFuriten[s] = false;
+            autoDiscardAfterTenpai[s] = false;
             eligibleClaimants[s] = false;
             pendingClaims[s] = null;
             initialRoundScores[s] = scores[s];
@@ -1086,8 +1088,12 @@ public final class MahjongGame {
         wonFlags[winner] = true;
         riichiFlags[winner] = false;
         ippatsuFlags[winner] = false;
+        autoDiscardAfterTenpai[winner] = false;
 
         boolean continuesBlood = rule.continuesAfterWin() && countActivePlayers() > 1;
+        if (continuesBlood && (ruleSettings == null || !ruleSettings.isAllowTenpaiChange())) {
+            Arrays.fill(autoDiscardAfterTenpai, false);
+        }
         emitVfx(
             tsumo ? MahjongVfxCatalog.VfxType.TSUMO : MahjongVfxCatalog.VfxType.RON,
             winner, loser, MahjongVfxCatalog.seatBit(winner), winTier, specialBonus, voiceTier, specialCallout
@@ -1133,9 +1139,13 @@ public final class MahjongGame {
             wonFlags[w] = true;
             riichiFlags[w] = false;
             ippatsuFlags[w] = false;
+            autoDiscardAfterTenpai[w] = false;
         }
 
         boolean continuesBlood = rule.continuesAfterWin() && countActivePlayers() > 1;
+        if (continuesBlood && (ruleSettings == null || !ruleSettings.isAllowTenpaiChange())) {
+            Arrays.fill(autoDiscardAfterTenpai, false);
+        }
         if (!winners.isEmpty()) {
             emitVfx(MahjongVfxCatalog.VfxType.RON, winners.get(0), loser, winnerMask, bestTier, specialBonus,
                 bestVoiceTier, specialCallout);
@@ -1156,6 +1166,7 @@ public final class MahjongGame {
     }
 
     private void finishAgari(String reason) {
+        Arrays.fill(autoDiscardAfterTenpai, false);
         phase = GamePhase.AGARI;
         int[] deltas = new int[4];
         for (int s = 0; s < 4; s++) {
@@ -1165,6 +1176,7 @@ public final class MahjongGame {
     }
 
     private void finishRyukyoku(String reason) {
+        Arrays.fill(autoDiscardAfterTenpai, false);
         int[] deltas = new int[4];
         List<String> logs = new ArrayList<String>();
         rule.settleRyukyoku(this, reason, deltas, logs);
@@ -2085,5 +2097,83 @@ public final class MahjongGame {
             rule.allowsQuadSevenPairs(),
             rule.allowsThirteenOrphans()
         );
+    }
+
+    public boolean isAutoDiscard(int seat) {
+        return seat >= 0 && seat < 4 && autoDiscardAfterTenpai[seat];
+    }
+
+    public boolean isAutoDiscardEligible(int seat) {
+        if (seat < 0 || seat > 3 || wonFlags[seat]) {
+            return false;
+        }
+        if (phase == GamePhase.INIT || phase == GamePhase.EXCHANGE
+            || phase == GamePhase.LACK_SELECTION || isRoundOver()) {
+            return false;
+        }
+        return riichiFlags[seat] || tenpaiLocked[seat] || isTenpai(seat);
+    }
+
+    public ActionResult setAutoDiscard(int seat, boolean enabled) {
+        if (seat < 0 || seat > 3) {
+            return ActionResult.rejected("无效座位");
+        }
+        if (!enabled) {
+            autoDiscardAfterTenpai[seat] = false;
+            return ActionResult.ok();
+        }
+        if (!isAutoDiscardEligible(seat)) {
+            return ActionResult.rejected("仅在已听牌或立直后可开启自动出牌");
+        }
+        autoDiscardAfterTenpai[seat] = true;
+        return ActionResult.ok();
+    }
+
+    public void clearAutoDiscard(int seat) {
+        if (seat >= 0 && seat < 4) {
+            autoDiscardAfterTenpai[seat] = false;
+        }
+    }
+
+    public void clearAllAutoDiscard() {
+        Arrays.fill(autoDiscardAfterTenpai, false);
+    }
+
+    /**
+     * 为开启「听牌/立直后自动出牌」的座位决策下一步自动动作：
+     * 1) 存在合法和牌（自摸/荣和/抢杠）时优先执行 HU（绝不盲目开杠）；
+     * 2) WAIT_ACTION 阶段无荣和时自动 PASS 放弃吃/碰/明杠；
+     * 3) DISCARD 阶段摸入非和牌张时自动摸切刚摸入的牌，保持原听牌状态。
+     */
+    public PlayerAction decideAutoDiscardAction(int seat) {
+        if (!isAutoDiscard(seat) || wonFlags[seat] || isRoundOver()) {
+            return null;
+        }
+        List<PlayerAction> legal = getLegalActionsForSeat(seat);
+        if (legal.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < legal.size(); i++) {
+            PlayerAction act = legal.get(i);
+            if (act.getType() == ActionType.HU) {
+                return act;
+            }
+        }
+        if (phase == GamePhase.WAIT_ACTION) {
+            for (int i = 0; i < legal.size(); i++) {
+                PlayerAction act = legal.get(i);
+                if (act.getType() == ActionType.PASS) {
+                    return act;
+                }
+            }
+            return null;
+        }
+        if (phase == GamePhase.DISCARD && currentSeat == seat) {
+            int drawn = hands[seat].getDrawnTile();
+            if (drawn >= 0 && canDiscardTile(seat, drawn)) {
+                return PlayerAction.discard(seat, drawn);
+            }
+        }
+        return null;
     }
 }
