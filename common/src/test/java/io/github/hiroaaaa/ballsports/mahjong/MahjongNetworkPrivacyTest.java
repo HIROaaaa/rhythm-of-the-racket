@@ -422,4 +422,46 @@ class MahjongNetworkPrivacyTest {
         }
         assertTrue(specView.getLegalActions().isEmpty());
     }
+
+    @Test
+    void testAutoDiscardSyncFlagIsViewerScopedOnly() {
+        MahjongGame game = new MahjongGame(new RiichiRule());
+        game.startRound(1515L);
+        assertTrue(game.applyAction(PlayerAction.draw(0)).isAccepted());
+        PlayerHand h0 = game.getHand(0);
+        h0.clear();
+        for (int t : new int[]{0, 1, 2, 12, 13, 14, 15, 16, 17, 19, 20, 31, 31}) {
+            h0.addClosedTile(t);
+        }
+        assertTrue(game.isAutoDiscardEligible(0));
+        assertTrue(game.setAutoDiscard(0, true).isAccepted());
+
+        boolean[] occ = {true, true, false, false};
+        boolean[] human = {true, true, false, false};
+        String[] names = {"P0", "P1", "AI-W", "AI-N"};
+
+        PacketByteBuf selfBuf = new PacketByteBuf(Unpooled.buffer());
+        S2CMahjongTableSyncPacket.createForSeat(
+            BlockPos.ORIGIN, game, 0, 3, "NORMAL", occ, human, names, false).write(selfBuf);
+        MahjongClientView selfView = S2CMahjongTableSyncPacket.read(selfBuf).getView();
+        selfBuf.release();
+        assertTrue(selfView.isViewerAutoDiscard());
+        assertTrue(selfView.isViewerAutoDiscardEligible());
+
+        PacketByteBuf oppBuf = new PacketByteBuf(Unpooled.buffer());
+        S2CMahjongTableSyncPacket.createForSeat(
+            BlockPos.ORIGIN, game, 1, 3, "NORMAL", occ, human, names, false).write(oppBuf);
+        MahjongClientView oppView = S2CMahjongTableSyncPacket.read(oppBuf).getView();
+        oppBuf.release();
+        assertFalse(oppView.isViewerAutoDiscard(), "Auto-discard flag must never leak to opponents");
+        assertFalse(oppView.isViewerAutoDiscardEligible(), "Opponent tenpai eligibility must never leak");
+
+        PacketByteBuf specBuf = new PacketByteBuf(Unpooled.buffer());
+        S2CMahjongTableSyncPacket.createForSeat(
+            BlockPos.ORIGIN, game, -1, 3, "NORMAL", occ, human, names, false).write(specBuf);
+        MahjongClientView specView = S2CMahjongTableSyncPacket.read(specBuf).getView();
+        specBuf.release();
+        assertFalse(specView.isViewerAutoDiscard());
+        assertFalse(specView.isViewerAutoDiscardEligible());
+    }
 }

@@ -16,6 +16,7 @@ import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
@@ -112,6 +113,8 @@ public final class MahjongCrosshairController {
         public PlayerAction getDiscardAction() { return discardAction; }
     }
 
+    public static KeyBinding keyMahjongAutoDiscard;
+
     private static BlockPos activeTablePos;
     private static MahjongTableLayout.RaycastHit currentHit = MahjongTableLayout.RaycastHit.none();
     private static int hoveredTileId = -1;
@@ -122,6 +125,7 @@ public final class MahjongCrosshairController {
     private static final List<Integer> SELECTED_EXCHANGE_SLOTS = new ArrayList<Integer>();
     private static boolean pendingRiichiMode = false;
     private static boolean rightClickLatch = false;
+    private static boolean manualPopupRequested = false;
     private static String dismissedPromptKey = "";
     private static String lastOfferedTenpaiSig = "";
     private static int uiHoveredDiscardTileId = -1;
@@ -147,6 +151,7 @@ public final class MahjongCrosshairController {
         SELECTED_EXCHANGE_SLOTS.clear();
         pendingRiichiMode = false;
         rightClickLatch = false;
+        manualPopupRequested = false;
         dismissedPromptKey = "";
         lastOfferedTenpaiSig = "";
         uiHoveredDiscardTileId = -1;
@@ -230,6 +235,28 @@ public final class MahjongCrosshairController {
         return SELECTED_EXCHANGE_SLOTS;
     }
 
+    public static void clearManualPopupRequest() {
+        manualPopupRequested = false;
+    }
+
+    public static boolean isAutoDiscardControlAvailable(MahjongClientView view) {
+        if (view == null || view.getAnimState().isAnimatingStart() || view.isWageringWindowActive()) {
+            return false;
+        }
+        if (view.isViewerFolded()) {
+            return false;
+        }
+        int seat = view.getViewerSeat();
+        if (seat < 0 || seat >= 4 || view.isWon(seat)) {
+            return false;
+        }
+        GamePhase phase = view.getPhase();
+        if (phase != GamePhase.DRAW && phase != GamePhase.DISCARD && phase != GamePhase.WAIT_ACTION) {
+            return false;
+        }
+        return view.isViewerAutoDiscard() || view.isViewerAutoDiscardEligible();
+    }
+
     public static void markPromptDismissed(String key, String tenpaiSig) {
         dismissedPromptKey = key == null ? "" : key;
         if (tenpaiSig != null && !tenpaiSig.isEmpty()) {
@@ -292,6 +319,7 @@ public final class MahjongCrosshairController {
         if (!tablePos.equals(activeTablePos)) {
             SELECTED_EXCHANGE_SLOTS.clear();
             pendingRiichiMode = false;
+            manualPopupRequested = false;
             dismissedPromptKey = "";
             lastOfferedTenpaiSig = "";
             hoveredCacheSeq = -1;
@@ -311,6 +339,16 @@ public final class MahjongCrosshairController {
         }
         if (pendingRiichiMode && (view.getPhase() != GamePhase.DISCARD || !hasLegalActionType(view, ActionType.RIICHI))) {
             pendingRiichiMode = false;
+        }
+
+        if (mc.currentScreen == null && manualPopupRequested) {
+            manualPopupRequested = false;
+        }
+        while (keyMahjongAutoDiscard != null && keyMahjongAutoDiscard.wasPressed()) {
+            if (mc.currentScreen == null && isAutoDiscardControlAvailable(view)) {
+                mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.65F, 1.15F);
+                MahjongNetwork.sendToServer(C2SMahjongActionPacket.toggleAutoDiscard(tablePos));
+            }
         }
 
         refreshHover(mc, 1.0F);
@@ -454,7 +492,10 @@ public final class MahjongCrosshairController {
             return name;
         }
         String[] winds = {"东家", "南家", "西家", "北家"};
-        return winds[seat & 3];
+        int windIdx = view.getPhase() != GamePhase.INIT
+            ? ((seat - view.getDealerSeat() + 4) & 3)
+            : (seat & 3);
+        return winds[windIdx];
     }
 
     public static void refreshHover(MinecraftClient mc, float tickDelta) {
@@ -499,6 +540,9 @@ public final class MahjongCrosshairController {
         boolean allowConsole = (view.getPhase() == GamePhase.INIT
             || view.getPhase() == GamePhase.AGARI
             || view.getPhase() == GamePhase.RYUKYOKU
+            || view.getPhase() == GamePhase.DISCARD
+            || view.getPhase() == GamePhase.WAIT_ACTION
+            || isAutoDiscardControlAvailable(view)
             || (view.isWageringWindowActive() && view.needsViewerWager()));
 
         currentHit = MahjongTableLayout.raycastTableTarget(
@@ -632,8 +676,9 @@ public final class MahjongCrosshairController {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.startGame(tablePos));
             } else if (view.getPhase() == GamePhase.AGARI || view.getPhase() == GamePhase.RYUKYOKU) {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.restartGame(tablePos));
-            } else if (view.getPhase() == GamePhase.DISCARD || view.getPhase() == GamePhase.WAIT_ACTION) {
-                dismissedPromptKey = null;
+            } else if (view.getPhase() == GamePhase.DRAW || view.getPhase() == GamePhase.DISCARD || view.getPhase() == GamePhase.WAIT_ACTION) {
+                dismissedPromptKey = "";
+                manualPopupRequested = true;
                 maybeAutoOpenActionPopup(mc, view);
             }
             return true;
@@ -777,6 +822,9 @@ public final class MahjongCrosshairController {
         if (seat < 0) {
             return null;
         }
+        if (view.isViewerAutoDiscard() && !manualPopupRequested) {
+            return null;
+        }
         boolean hasSpecial = false;
         for (PlayerAction act : view.getLegalActions()) {
             ActionType t = act.getType();
@@ -802,10 +850,17 @@ public final class MahjongCrosshairController {
                 }
             }
         }
-        if (!hasSpecial || (pendingRiichiMode && !hasLegalActionType(view, ActionType.HU))) {
-            return null;
+        String autoTag = (view.isViewerAutoDiscard() ? "A1" : "A0")
+            + (view.isViewerAutoDiscardEligible() ? "E1" : "E0");
+        if (hasSpecial && !(pendingRiichiMode && !hasLegalActionType(view, ActionType.HU))) {
+            return phase.name() + "|" + view.getTablePos() + "|" + view.getActionEventSeq()
+                + "|" + view.getCurrentSeat() + "|" + autoTag;
         }
-        return phase.name() + "|" + view.getTablePos() + "|" + view.getActionEventSeq() + "|" + view.getCurrentSeat();
+        if (manualPopupRequested && isAutoDiscardControlAvailable(view)) {
+            return "MANUAL|" + phase.name() + "|" + view.getTablePos() + "|" + view.getActionEventSeq()
+                + "|" + view.getCurrentSeat() + "|" + autoTag;
+        }
+        return null;
     }
 
     public static boolean hasLegalActionType(MahjongClientView view, ActionType type) {

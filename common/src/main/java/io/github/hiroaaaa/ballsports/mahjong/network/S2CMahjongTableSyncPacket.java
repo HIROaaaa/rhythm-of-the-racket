@@ -371,6 +371,8 @@ public final class S2CMahjongTableSyncPacket {
             buf.writeString(debt.getItemId(), 128);
             buf.writeVarInt(debt.getCount());
         }
+        buf.writeBoolean(view.isViewerAutoDiscard());
+        buf.writeBoolean(view.isViewerAutoDiscardEligible());
     }
 
     public static S2CMahjongTableSyncPacket read(PacketByteBuf buf) {
@@ -596,6 +598,9 @@ public final class S2CMahjongTableSyncPacket {
             }
         }
 
+        boolean viewerAutoDiscard = buf.isReadable() && buf.readBoolean();
+        boolean viewerAutoDiscardEligible = buf.isReadable() && buf.readBoolean();
+
         MahjongClientView view = new MahjongClientView(
             tablePos, ruleId, hkMinFan, aiDiff,
             dealerRuleOrdinal, allowTenpaiChange, sichuanExchangeTiles, muteMaidVoice,
@@ -613,7 +618,7 @@ public final class S2CMahjongTableSyncPacket {
             vfxEvents,
             wEnabled, wMatchActive, wModeOrd, wHandNum, wTargetHands, wWindowActive, wTicks,
             wBenchId, wBenchCnt, wRoles, wConfirmed, wPot, wBanner,
-            scoreMultPct, mcrEightFan, loanDebts);
+            scoreMultPct, mcrEightFan, loanDebts, viewerAutoDiscard, viewerAutoDiscardEligible);
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
 }

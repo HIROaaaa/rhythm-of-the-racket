@@ -29,6 +29,7 @@ public final class C2SMahjongActionPacket {
     public static final int OP_WAGER_CONFIRM = 11;
     public static final int OP_WAGER_FOLD = 12;
     public static final int OP_OPEN_WAGER_SCREEN = 13;
+    public static final int OP_TOGGLE_AUTO_DISCARD = 14;
 
     private final BlockPos tablePos;
     private final int operation;
@@ -265,6 +266,10 @@ public final class C2SMahjongActionPacket {
 
     public static C2SMahjongActionPacket openWagerScreen(BlockPos tablePos) {
         return simple(tablePos, OP_OPEN_WAGER_SCREEN, null, -1, null);
+    }
+
+    public static C2SMahjongActionPacket toggleAutoDiscard(BlockPos tablePos) {
+        return simple(tablePos, OP_TOGGLE_AUTO_DISCARD, null, -1, null);
     }
 
     public int getHoverSlot() {
