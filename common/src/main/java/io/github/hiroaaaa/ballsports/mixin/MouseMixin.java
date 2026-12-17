@@ -30,18 +30,27 @@ public class MouseMixin {
 	@Shadow
 	private boolean cursorLocked;
 
+    @Inject(method = "onMouseButton", at = @At("HEAD"), cancellable = true)
+    private void ballsports$tableButton(long window, int button, int action, int mods, CallbackInfo ci) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || window != mc.getWindow().getHandle()) return;
+        if (action == GLFW.GLFW_RELEASE && mc.currentScreen == null) TableTopDownCamera.releaseDrag();
+        if (action == GLFW.GLFW_PRESS && TableTopDownCamera.beginWorldDrag(mc)) ci.cancel();
+    }
+
 	@Inject(method = "updateMouse", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onUpdateMouse(CallbackInfo ci) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		if (!this.cursorLocked || client.currentScreen != null) {
 			return;
 		}
-		if (TableTopDownCamera.isOverheadAimActive(client)) {
+		boolean orbit = TableTopDownCamera.drag(client, cursorDeltaX, cursorDeltaY);
+		if (orbit || TableTopDownCamera.isOverheadAimActive(client)) {
 			double dx = this.cursorDeltaX;
 			double dy = this.cursorDeltaY;
 			this.cursorDeltaX = 0.0;
 			this.cursorDeltaY = 0.0;
-			TableTopDownCamera.onOverheadMouseDelta(client, dx, dy);
+			if (!orbit) TableTopDownCamera.onOverheadMouseDelta(client, dx, dy);
 			ci.cancel();
 			return;
 		}

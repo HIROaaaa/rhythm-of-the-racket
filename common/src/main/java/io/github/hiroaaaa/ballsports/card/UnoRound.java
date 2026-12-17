@@ -8,6 +8,7 @@ final class UnoRound extends CardRound {
     final List<Integer> discard=new ArrayList<>();
     int direction=1, vulnerable=-1, stalled;
     boolean announced;
+    int drawSeat=-1, drawCount;
 
     UnoRound(CardRules rules,Random random,int button) {
         super(rules,random,button);
@@ -35,6 +36,8 @@ final class UnoRound extends CardRound {
     }
     int advance(int seat) { return (seat+n+direction)%n; }
     int take(int seat,int count) {
+        drawSeat=seat;
+        drawCount=0;
         for (int k=0;k<count;k++) {
             if (deck.isEmpty()) {
                 if (discard.isEmpty()) return k;
@@ -43,6 +46,7 @@ final class UnoRound extends CardRound {
                 Collections.shuffle(deck,random);
             }
             hands.get(seat).add(draw());
+            drawCount++;
         }
         return count;
     }
@@ -65,6 +69,7 @@ final class UnoRound extends CardRound {
         for (int card:hands.get(s)) if (playable(card)) { moves.add(PLAY); break; }
     }
     @Override boolean move(int s,Action a,int value,List<Integer> cards) {
+        drawCount=0;
         if (a==SHOUT) {
             if (s==vulnerable) vulnerable=-1;
             else announced=true;

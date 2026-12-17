@@ -331,7 +331,10 @@ public final class RoundScreen extends Screen {
         org.lwjgl.glfw.GLFW.glfwSetInputMode(client.getWindow().getHandle(),org.lwjgl.glfw.GLFW.GLFW_CURSOR,
                 org.lwjgl.glfw.GLFW.GLFW_CURSOR_NORMAL);
     }
-    @Override public void removed() { release(); }
+    @Override public void removed() {
+        TableTopDownCamera.screenClosed();
+        release();
+    }
 
     // The HUD fan shares the world card magnification so table and hand faces read at one size.
     private static final float CARD_SCALE=CardDisplay.CARD_SCALE;
@@ -441,14 +444,18 @@ public final class RoundScreen extends Screen {
             send(9,0);
             return true;
         }
-        return super.mouseClicked(mx,my,button);
+        if (super.mouseClicked(mx,my,button)) return true;
+        return button == 0 && h < 0 && popup == null && !hoveredElement(mx, my).isPresent()
+                && TableTopDownCamera.beginDrag(client, table.getPos(), TableTopDownCamera.KIND_CARD, true);
     }
     @Override public boolean mouseReleased(double x,double y,int button) {
+        if (button == 0) TableTopDownCamera.releaseDrag();
         if (seatMenu.isOpen()) return true;
         drag=-1;
         return super.mouseReleased(captured?cursor.x():x,captured?cursor.y():y,button);
     }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
+        if (button == 0 && TableTopDownCamera.drag(client, dx, dy)) return true;
         if (seatMenu.isOpen()) return true;
         return super.mouseDragged(x,y,button,dx,dy);
     }

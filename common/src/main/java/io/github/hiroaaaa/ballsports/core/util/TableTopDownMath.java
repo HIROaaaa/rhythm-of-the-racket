@@ -43,6 +43,52 @@ public final class TableTopDownMath {
         }
     }
 
+    public static final class Drag {
+        private boolean armed, dragging;
+        private double dx, dy;
+        private float yaw, pitch, targetYaw, targetPitch;
+
+        public boolean press(boolean blank) {
+            release();
+            armed = blank;
+            return armed;
+        }
+
+        public boolean move(double x, double y, float basePitch) {
+            if (!armed || !Double.isFinite(x) || !Double.isFinite(y)) return false;
+            dx += x;
+            dy += y;
+            if (!dragging && dx * dx + dy * dy < 16) return false;
+            dragging = true;
+            targetYaw = normalizeYaw(targetYaw + (float)(dx * 0.35D));
+            targetPitch = clampFloat(targetPitch + (float)(dy * 0.25D), 18 - basePitch, 85 - basePitch);
+            dx = dy = 0;
+            return true;
+        }
+
+        public void step(double dt) {
+            float alpha = (float)(1 - Math.exp(-24 * dt));
+            yaw = normalizeYaw(yaw + normalizeYaw(targetYaw - yaw) * alpha);
+            pitch += (targetPitch - pitch) * alpha;
+        }
+
+        public float yaw() { return yaw; }
+        public float pitch(float base) { return clampFloat(base + pitch, 18, 85); }
+        public boolean armed() { return armed; }
+
+        public boolean release() {
+            boolean click = armed && !dragging;
+            armed = dragging = false;
+            dx = dy = 0;
+            return click;
+        }
+
+        public void reset() {
+            release();
+            yaw = pitch = targetYaw = targetPitch = 0;
+        }
+    }
+
     public static final class State {
         private boolean enabled;
         private float blend;

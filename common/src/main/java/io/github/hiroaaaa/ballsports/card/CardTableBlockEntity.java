@@ -186,6 +186,23 @@ public class CardTableBlockEntity extends BlockEntity {
     private int forfeited;
     private boolean standby;
     final CardShapes.Frame frame=new CardShapes.Frame();
+    private long pickupTick=-100;
+    private int pickupSeat, pickupCount;
+
+    public double pickupAge(float partial) {
+        return world.getTime()-pickupTick+partial;
+    }
+
+    public int pickups(int seat) {
+        return pickupSeat==-1 || pickupSeat==seat ? pickupCount : 0;
+    }
+
+    private void pickup(int seat,int count) {
+        pickupTick=world.getTime();
+        pickupSeat=seat;
+        pickupCount=count;
+    }
+
     private long gestureTick=-100;
     private int gestureSeat=-1;
     private boolean throwing;
@@ -197,7 +214,7 @@ public class CardTableBlockEntity extends BlockEntity {
 
     public double flight(int seat,float partial) {
         if (seat!=gestureSeat || !throwing) return 0;
-        return CardDisplay.flight(world.getTime()-gestureTick+partial);
+        return CardDisplay.handWeight(false,world.getTime()-gestureTick+partial);
     }
 
     public float gesture(int seat,float partial,boolean play) {
@@ -861,7 +878,7 @@ public class CardTableBlockEntity extends BlockEntity {
             }
         }
         if (action==Action.PLAY || maidSeat(seat) && (action==Action.CALL || action==Action.HIT
-                || action==Action.RAISE || action==Action.ALL_IN || action==Action.DRAW)) gesture(seat,true);
+                || action==Action.RAISE || action==Action.ALL_IN)) gesture(seat,true);
         switch (action) {
             case PLAY:
                 if (round instanceof LandlordRound && LandlordPlay.read(round.board).bomb())
@@ -961,9 +978,17 @@ public class CardTableBlockEntity extends BlockEntity {
         for (int i=0;i<maidMask.length;i++) maidMask[i]=maidSeat(i);
         if (round.steps==0) {
             sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.65f,.82f);
+            pickup(-1,round instanceof UnoRound?7:0);
             voiceTracker.reset();
             emitVoice(CardVoiceRouter.onStart(round,maidMask));
         } else {
+            if (round instanceof UnoRound) {
+                UnoRound uno=(UnoRound)round;
+                if (uno.drawCount>0) pickup(uno.drawSeat,uno.drawCount);
+            } else if (round instanceof LandlordRound && vfxBefore!=null
+                    && vfxBefore.beforePhase==CardRound.Phase.AUCTION && round.phase==CardRound.Phase.TRICK) {
+                pickup(round.button,round.bottom.size());
+            }
             actionFeedback();
             emitVoice(CardVoiceRouter.onStep(round,before,maidMask));
             emitVfx(CardVfx.resolveStep(round,vfxBefore));
@@ -1220,6 +1245,9 @@ public class CardTableBlockEntity extends BlockEntity {
         tag.putInt("ready",ready);
         tag.putLong("deadline",deadline);
         tag.putLong("thinkAt",thinkAt);
+        tag.putLong("pickupTick",pickupTick);
+        tag.putInt("pickupSeat",pickupSeat);
+        tag.putInt("pickupCount",pickupCount);
         tag.putLong("gesture",gestureTick);
         tag.putInt("gestureSeat",gestureSeat);
         tag.putBoolean("throwing",throwing);
@@ -1264,6 +1292,9 @@ public class CardTableBlockEntity extends BlockEntity {
         ready=tag.getInt("ready");
         deadline=tag.getLong("deadline");
         thinkAt=tag.getLong("thinkAt");
+        pickupTick=tag.getLong("pickupTick");
+        pickupSeat=tag.getInt("pickupSeat");
+        pickupCount=tag.getInt("pickupCount");
         gestureTick=tag.getLong("gesture");
         gestureSeat=tag.getInt("gestureSeat");
         throwing=tag.getBoolean("throwing");

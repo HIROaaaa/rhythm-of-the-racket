@@ -106,6 +106,10 @@ public final class CardDisplay {
         return Math.max(0,1-Math.abs(index-target))*(remaining<PREVIEW?.085:.034+.012*Math.cos(remaining));
     }
 
+    public static double handWeight(boolean pickup,double elapsed) {
+        return pickup ? 1-flight(elapsed) : flight(elapsed);
+    }
+
     public static double flight(double elapsed) {
         return elapsed<0?0:1-CardLayout.smooth(elapsed/9);
     }
