@@ -15,6 +15,11 @@ import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTablePartBlock;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
+import io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen;
+import io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientState;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlock;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTablePartBlock;
+import io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
 import net.minecraft.block.BlockState;
@@ -93,8 +98,63 @@ public final class TableTopDownCamera {
         lastZoomFrameNanos = 0L;
     }
 
-    public static void resetZoom() {
+    private static final TableTopDownMath.Drag DRAG = new TableTopDownMath.Drag();
+    private static boolean spectatorOrbit;
+    private static double worldFov = 70;
+
+    private static void resetControls() {
         ZOOM.reset();
+        DRAG.reset();
+        spectatorOrbit = false;
+    }
+
+    public static void screenClosed() {
+        DRAG.release();
+        if (zoomSpectator) resetZoom();
+    }
+
+    public static boolean releaseDrag() {
+        return DRAG.release();
+    }
+
+    public static boolean beginDrag(MinecraftClient mc, BlockPos pos, int kind, boolean blank) {
+        if (!blank || !mc.isWindowFocused() || mc.player == null || mc.world == null) return false;
+        syncSession(mc);
+        if (!STATE.isSeated() && !watch(mc, pos, kind)) return false;
+        return DRAG.press(kind == zoomTableKind && pos.equals(zoomTablePos));
+    }
+
+    public static boolean drag(MinecraftClient mc, double dx, double dy) {
+        if (!mc.isWindowFocused()) DRAG.release();
+        if (!DRAG.armed()) return false;
+        float base = zoomTableKind == KIND_CARD ? TableTopDownMath.CARD_BASE_PITCH
+                : zoomTableKind == KIND_MAHJONG ? TableTopDownMath.MAHJONG_BASE_PITCH : TableTopDownMath.XIANGQI_BASE_PITCH;
+        if (DRAG.move(dx, dy, base)) {
+            if (zoomSpectator) spectatorOrbit = true;
+            else if (!STATE.isEnabled()) STATE.toggle();
+        }
+        return true;
+    }
+
+    public static boolean beginWorldDrag(MinecraftClient mc) {
+        if (!STATE.isEnabled() || mc.currentScreen != null || zoomTablePos == null
+                || mc.getOverlay() != null || !mc.mouse.isCursorLocked()) return false;
+        boolean hit = STATE.tableKind() == KIND_XIANGQI && XiangqiClientState.hoveredCol(zoomTablePos) >= 0
+                || STATE.tableKind() == KIND_MAHJONG && MahjongCrosshairController.getCurrentHit() != null
+                && MahjongCrosshairController.getCurrentHit().isHit();
+        return beginDrag(mc, zoomTablePos, zoomTableKind, !hit);
+    }
+
+    public static Vec3d cursorRay(MinecraftClient mc, double x, double y) {
+        double h = mc.getWindow().getScaledHeight();
+        double scale = Math.tan(Math.toRadians(worldFov * 0.5D)) / h;
+        org.joml.Vector3f ray = new org.joml.Vector3f((float)((2*x-mc.getWindow().getScaledWidth())*scale),
+                (float)((h-2*y)*scale), -1).rotate(mc.gameRenderer.getCamera().getRotation());
+        return new Vec3d(ray.x, ray.y, ray.z).normalize();
+    }
+
+    public static void resetZoom() {
+        resetControls();
         zoomTablePos = null;
         zoomTableKind = KIND_NONE;
         zoomSpectator = false;
@@ -120,7 +180,8 @@ public final class TableTopDownCamera {
                 ZOOM.step(MathHelper.clamp(elapsed * 1.0e-9D, 0.001D, 0.05D));
             }
         }
-        return ZOOM.applyToFov(baseFovDeg);
+        worldFov = ZOOM.applyToFov(baseFovDeg);
+        return worldFov;
     }
 
     public static boolean matchesToggleKey(int keyCode, int scanCode) {
@@ -134,7 +195,7 @@ public final class TableTopDownCamera {
     }
 
     public static boolean isTopDownOrBlending() {
-        return STATE.isEnabled() || STATE.blend() > 0.02F;
+        return spectatorOrbit || STATE.isEnabled() || STATE.blend() > 0.02F;
     }
 
     public static boolean isOverheadAimActive(MinecraftClient mc) {
@@ -159,7 +220,7 @@ public final class TableTopDownCamera {
             return;
         }
         STATE.onSameTableSeatChanged(kind, pos.getX(), pos.getY(), pos.getZ(), newSeat);
-        ZOOM.reset();
+        resetControls();
         lastTargetPose = null;
     }
 
@@ -194,7 +255,7 @@ public final class TableTopDownCamera {
         boolean wasEnabled = STATE.isEnabled();
         boolean next = STATE.toggle();
         if (wasEnabled && !next) {
-            ZOOM.reset();
+            resetControls();
         }
         if (mc != null && mc.getSoundManager() != null) {
             mc.getSoundManager().play(PositionedSoundInstance.master(
@@ -210,7 +271,7 @@ public final class TableTopDownCamera {
         }
         syncSession(mc);
         if (STATE.isSeated()) {
-            if (STATE.tableKind() == KIND_MAHJONG || STATE.tableKind() == KIND_CARD) {
+            if (STATE.tableKind() == KIND_MAHJONG || STATE.tableKind() == KIND_CARD || STATE.tableKind() == KIND_XIANGQI) {
                 return ZOOM.adjustByScroll(vertical);
             }
             return false;
@@ -221,7 +282,7 @@ public final class TableTopDownCamera {
         FoundTable found = findSpectatedTable(mc);
         if (found != null) {
             if (!found.pos.equals(zoomTablePos) || zoomTableKind != found.kind || !zoomSpectator) {
-                ZOOM.reset();
+                resetControls();
                 zoomTablePos = found.pos;
                 zoomTableKind = found.kind;
                 zoomSpectator = true;
@@ -240,21 +301,25 @@ public final class TableTopDownCamera {
                 || vertical == 0.0D || !Double.isFinite(vertical)) {
             return false;
         }
+        return onTableScroll(mc, tablePos, KIND_CARD, vertical);
+    }
+
+    public static boolean onTableScroll(MinecraftClient mc, BlockPos pos, int kind, double vertical) {
         syncSession(mc);
-        if (STATE.isSeated() && STATE.tableKind() == KIND_CARD) {
-            return ZOOM.adjustByScroll(vertical);
-        }
-        if (mc.player.squaredDistanceTo(Vec3d.ofCenter(tablePos)) > SPECTATOR_MAX_DIST_SQ) {
-            resetZoom();
-            return false;
-        }
-        if (!tablePos.equals(zoomTablePos) || zoomTableKind != KIND_CARD || !zoomSpectator) {
-            ZOOM.reset();
-            zoomTablePos = tablePos;
-            zoomTableKind = KIND_CARD;
+        if (mc.player == null || mc.world == null) return false;
+        if (STATE.isSeated()) return kind == zoomTableKind && pos.equals(zoomTablePos) && ZOOM.adjustByScroll(vertical);
+        return watch(mc, pos, kind) && ZOOM.adjustByScroll(vertical);
+    }
+
+    private static boolean watch(MinecraftClient mc, BlockPos pos, int kind) {
+        if (mc.player.squaredDistanceTo(Vec3d.ofCenter(pos)) > SPECTATOR_MAX_DIST_SQ) return false;
+        if (!pos.equals(zoomTablePos) || zoomTableKind != kind || !zoomSpectator) {
+            resetControls();
+            zoomTablePos = pos;
+            zoomTableKind = kind;
             zoomSpectator = true;
         }
-        return ZOOM.adjustByScroll(vertical);
+        return true;
     }
 
     public static boolean onMahjongPopupScroll(MinecraftClient mc, BlockPos tablePos, double vertical) {
@@ -274,6 +339,7 @@ public final class TableTopDownCamera {
             reset();
             return;
         }
+        if (!mc.isWindowFocused()) releaseDrag();
         syncSession(mc);
         if (mc.currentScreen == null && keyToggleTopDown != null) {
             while (keyToggleTopDown.wasPressed()) {
@@ -331,8 +397,9 @@ public final class TableTopDownCamera {
                 : MathHelper.clamp((now - lastFrameNanos) * 1.0e-9D, 0.001D, 0.05D);
         lastFrameNanos = now;
 
+        DRAG.step(dt);
         STATE.stepBlend(dt);
-        if (STATE.blend() <= 1.0e-4F || thirdPerson) {
+        if (!spectatorOrbit && (STATE.blend() <= 1.0e-4F || thirdPerson)) {
             if (!STATE.isEnabled() && STATE.blend() <= 1.0e-4F) {
                 lastTargetPose = null;
                 lastActiveCamPos = null;
@@ -355,7 +422,7 @@ public final class TableTopDownCamera {
             return null;
         }
 
-        float s = STATE.smoothBlend();
+        float s = spectatorOrbit ? 1 : STATE.smoothBlend();
         Vec3d targetPos = new Vec3d(targetPose.x, targetPose.y, targetPose.z);
         Vec3d blendedPos = vanillaPos.lerp(targetPos, s);
         float blendedYaw = MathHelper.lerpAngleDegrees(s, vanillaYaw, targetPose.yaw);
@@ -388,7 +455,7 @@ public final class TableTopDownCamera {
                     STATE.updateSession(true, KIND_MAHJONG, pos.getX(), pos.getY(), pos.getZ(), seatIdx);
                     if (!prevSeated || prevKind != KIND_MAHJONG || prevSeat != seatIdx
                             || zoomSpectator || !pos.equals(zoomTablePos)) {
-                        ZOOM.reset();
+                        resetControls();
                     }
                     zoomTablePos = pos;
                     zoomTableKind = KIND_MAHJONG;
@@ -406,7 +473,7 @@ public final class TableTopDownCamera {
                     STATE.updateSession(true, KIND_CARD, pos.getX(), pos.getY(), pos.getZ(), seatIdx);
                     if (!prevSeated || prevKind != KIND_CARD || prevSeat != seatIdx
                             || zoomSpectator || !pos.equals(zoomTablePos)) {
-                        ZOOM.reset();
+                        resetControls();
                     }
                     zoomTablePos = pos;
                     zoomTableKind = KIND_CARD;
@@ -421,7 +488,11 @@ public final class TableTopDownCamera {
                 BlockEntity be = mc.world.getBlockEntity(pos);
                 if (be instanceof XiangqiTableBlockEntity && !be.isRemoved()) {
                     STATE.updateSession(true, KIND_XIANGQI, pos.getX(), pos.getY(), pos.getZ(), seatEnt.getSeatIndex());
-                    resetZoom();
+                    if (!prevSeated || prevKind != KIND_XIANGQI || prevSeat != seatEnt.getSeatIndex()
+                            || zoomSpectator || !pos.equals(zoomTablePos)) resetControls();
+                    zoomTablePos = pos;
+                    zoomTableKind = KIND_XIANGQI;
+                    zoomSpectator = false;
                     return;
                 }
             }
@@ -476,7 +547,13 @@ public final class TableTopDownCamera {
         BlockState st = mc.world.getBlockState(hitPos);
         BlockPos center = null;
         int kind = KIND_NONE;
-        if (st.getBlock() instanceof MahjongTableBlock) {
+        if (st.getBlock() instanceof XiangqiTableBlock) {
+            center = hitPos;
+            kind = KIND_XIANGQI;
+        } else if (st.getBlock() instanceof XiangqiTablePartBlock) {
+            center = XiangqiTablePartBlock.centerPosOf(hitPos, st);
+            kind = KIND_XIANGQI;
+        } else if (st.getBlock() instanceof MahjongTableBlock) {
             center = hitPos;
             kind = KIND_MAHJONG;
         } else if (st.getBlock() instanceof MahjongTablePartBlock) {
@@ -503,6 +580,9 @@ public final class TableTopDownCamera {
         if (be == null || be.isRemoved()) {
             return false;
         }
+        if (kind == KIND_XIANGQI && be instanceof XiangqiTableBlockEntity) {
+            return ((XiangqiTableBlockEntity)be).playing();
+        }
         if (kind == KIND_MAHJONG && be instanceof MahjongTableBlockEntity) {
             MahjongClientView view = MahjongNetwork.getClientView(center);
             return view != null && view.getPhase() != GamePhase.INIT;
@@ -515,6 +595,14 @@ public final class TableTopDownCamera {
     }
 
     private static boolean isSpectatorSessionValid(MinecraftClient mc, BlockPos center, int kind) {
+        if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.CardScreen) {
+            return kind == KIND_CARD && center.equals(((io.github.hiroaaaa.ballsports.card.client.CardScreen)mc.currentScreen).tablePos())
+                    && mc.player.squaredDistanceTo(Vec3d.ofCenter(center)) <= SPECTATOR_MAX_DIST_SQ;
+        }
+        if (mc.currentScreen instanceof XiangqiRoundScreen) {
+            return kind == KIND_XIANGQI && center.equals(((XiangqiRoundScreen)mc.currentScreen).tablePos())
+                    && mc.player.squaredDistanceTo(Vec3d.ofCenter(center)) <= SPECTATOR_MAX_DIST_SQ;
+        }
         if (mc.currentScreen instanceof RoundScreen) {
             RoundScreen rs = (RoundScreen) mc.currentScreen;
             return kind == KIND_CARD && center.equals(rs.tablePos())
@@ -548,7 +636,7 @@ public final class TableTopDownCamera {
     private static TableTopDownMath.Pose computeTargetPoseForCurrentSeat(MinecraftClient mc,
                                                                         BlockView area,
                                                                         Entity focusedEntity) {
-        if (mc == null || mc.player == null || !STATE.isSeated()) {
+        if (mc == null || mc.player == null || (!STATE.isSeated() && !spectatorOrbit)) {
             return null;
         }
         Entity vehicle = mc.player.getVehicle();
@@ -561,7 +649,16 @@ public final class TableTopDownCamera {
         double lookBias;
         boolean mahjongAimPan;
 
-        if (vehicle instanceof MahjongSeatEntity) {
+        if (spectatorOrbit) {
+            centerX = zoomTablePos.getX() + 0.5D;
+            centerZ = zoomTablePos.getZ() + 0.5D;
+            feltY = zoomTablePos.getY() + (zoomTableKind == KIND_XIANGQI ? XiangqiVfx.BOARD_TOP_Y : 0.96D);
+            seatFacingYaw = mc.player.getYaw();
+            desiredHeight = zoomTableKind == KIND_CARD ? TableTopDownMath.CARD_DESIRED_HEIGHT : TableTopDownMath.XIANGQI_DESIRED_HEIGHT;
+            basePitch = zoomTableKind == KIND_CARD ? TableTopDownMath.CARD_BASE_PITCH : TableTopDownMath.XIANGQI_BASE_PITCH;
+            lookBias = 0;
+            mahjongAimPan = false;
+        } else if (vehicle instanceof MahjongSeatEntity) {
             MahjongSeatEntity seatEnt = (MahjongSeatEntity) vehicle;
             BlockPos pos = seatEnt.getTablePos();
             centerX = pos.getX() + 0.5D;
@@ -603,6 +700,7 @@ public final class TableTopDownCamera {
             return null;
         }
 
+        seatFacingYaw += DRAG.yaw();
         // First compute nominal XZ without ceiling clamping so we can probe ceiling directly above camera too
         TableTopDownMath.Pose nominal = TableTopDownMath.computeTopDownPose(
                 centerX, feltY, centerZ, seatFacingYaw, desiredHeight, Double.POSITIVE_INFINITY,
@@ -621,6 +719,15 @@ public final class TableTopDownCamera {
                 centerX, feltY, centerZ, seatFacingYaw, desiredHeight, ceilingY,
                 TableTopDownMath.DEFAULT_CEILING_MARGIN, basePitch, lookBias,
                 STATE.focusX(), STATE.focusZ(), mahjongAimPan);
+
+        // Orbit about the current aim point, keeping the viewing distance fixed.
+        float pitch = DRAG.pitch(pose.pitch);
+        double[] oldDir = TableTopDownMath.lookDirectionFromYawPitch(pose.yaw, pose.pitch);
+        double[] newDir = TableTopDownMath.lookDirectionFromYawPitch(pose.yaw, pitch);
+        double distance = pose.effectiveHeight / -oldDir[1];
+        double h = Math.max(TableTopDownMath.MIN_SAFE_HEIGHT, -distance * newDir[1]);
+        pose = new TableTopDownMath.Pose(pose.x + distance * (oldDir[0] - newDir[0]), feltY + h,
+                pose.z + distance * (oldDir[2] - newDir[2]), pose.yaw, pitch, h);
 
         if (area instanceof World) {
             World world = (World) area;

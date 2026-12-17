@@ -7,6 +7,41 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TableTopDownMathTest {
+    @Test void xiangqiDragAndScrollStayIndependent() {
+        TableTopDownMath.Drag drag = new TableTopDownMath.Drag();
+        TableTopDownMath.ZoomState zoom = new TableTopDownMath.ZoomState();
+        float base = TableTopDownMath.XIANGQI_BASE_PITCH;
+        assertFalse(drag.press(false));
+        assertFalse(drag.move(90, 90, base));
+        assertTrue(drag.press(true));
+        assertFalse(drag.move(3, 0, base));
+        assertTrue(drag.release());
+        drag.press(true);
+        assertTrue(drag.move(4, 0, base));
+        drag.move(1500, 200, base);
+        for (int i = 0; i < 50; i++) {
+            zoom.adjustByScroll(1);
+            drag.step(.05);
+            zoom.step(.05);
+        }
+        assertEquals(85, drag.pitch(base), .001);
+        assertTrue(Math.abs(drag.yaw()) > 0 && Math.abs(drag.yaw()) <= 180);
+        assertEquals(TableTopDownMath.MAX_ZOOM, zoom.targetZoom());
+        assertTrue(zoom.applyToFov(70) < 70);
+        drag.move(0, -800, base);
+        drag.step(1);
+        assertEquals(18, drag.pitch(base), .001);
+        assertFalse(drag.release());
+        assertFalse(drag.move(12, 12, base));
+        for (int i = 0; i < 50; i++) zoom.adjustByScroll(-1);
+        assertEquals(1, zoom.targetZoom());
+        drag.reset();
+        zoom.reset();
+        assertEquals(0, drag.yaw());
+        assertEquals(base, drag.pitch(base));
+        assertEquals(1, zoom.currentZoom());
+    }
+
 
     private static float mahjongSeatFacingYaw(int seatIndex) {
         switch (seatIndex & 3) {

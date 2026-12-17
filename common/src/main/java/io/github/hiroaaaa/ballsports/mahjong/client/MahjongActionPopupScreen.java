@@ -16,6 +16,7 @@ import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -92,6 +93,7 @@ public class MahjongActionPopupScreen extends Screen {
 
     @Override
     public void removed() {
+        TableTopDownCamera.screenClosed();
         MahjongCrosshairController.setUiHoveredDiscardTile(-1);
         MahjongCrosshairController.clearManualPopupRequest();
         super.removed();
@@ -777,6 +779,18 @@ public class MahjongActionPopupScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (button == 0 && TableTopDownCamera.drag(client, dx, dy)) return true;
+        return super.mouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int button) {
+        if (button == 0) TableTopDownCamera.releaseDrag();
+        return super.mouseReleased(x, y, button);
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
             for (ActionCard c : cards) {
@@ -787,7 +801,20 @@ public class MahjongActionPopupScreen extends Screen {
                 }
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        if (super.mouseClicked(mouseX, mouseY, button)) return true;
+        if (button != 0 || hoveredElement(mouseX, mouseY).isPresent()) return false;
+        for (ActionCard c : cards) if (c.contains(mouseX, mouseY)) return false;
+        MahjongClientView view = MahjongNetwork.getClientView(tablePos);
+        if (view == null || view.getViewerSeat() < 0) return false;
+        int seat = view.getViewerSeat();
+        int count = view.getClosedTiles(seat).size();
+        boolean drawn = view.hasDrawnTile(seat);
+        net.minecraft.util.math.Vec3d eye = client.gameRenderer.getCamera().getPos();
+        net.minecraft.util.math.Vec3d ray = TableTopDownCamera.cursorRay(client, mouseX, mouseY);
+        float shift = MahjongTableLayout.computeHandShiftX(count, drawn, view.getMeldLayout(seat));
+        boolean hit = MahjongTableLayout.raycastTableTarget(tablePos.getX()+0.5, tablePos.getY(), tablePos.getZ()+0.5,
+                seat, eye.x, eye.y, eye.z, ray.x, ray.y, ray.z, count, drawn, shift, true).isHit();
+        return TableTopDownCamera.beginDrag(client, tablePos, TableTopDownCamera.KIND_MAHJONG, !hit);
     }
 
     @Override

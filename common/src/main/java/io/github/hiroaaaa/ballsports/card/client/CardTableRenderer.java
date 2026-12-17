@@ -23,6 +23,21 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
     public CardTableRenderer(BlockEntityRendererFactory.Context context) {}
     @Override public boolean rendersOutsideBoundingBox(CardTableBlockEntity table) { return true; }
 
+    private static void fly(Mesh m,MatrixStack matrices,CardRules.Game game,int card,double angle,
+                            double radius,double hand,double x,double z,double y,double yaw,double scale,boolean maid) {
+        double localX=x*Math.cos(angle)+z*Math.sin(angle);
+        double localZ=-x*Math.sin(angle)+z*Math.cos(angle);
+        matrices.push();
+        matrices.translate(mix(localX,.21,hand),mix(y,maid?1.14:1.29,hand)+.24*Math.sin(Math.PI*hand),
+                mix(localZ,-radius-.105,hand));
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)mixAngle(yaw+angle,0.0D,hand)));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotation((float)(hand*FAN_PITCH)));
+        float size=(float)mix(scale,.65,hand);
+        matrices.scale(size,1,size);
+        m.card(game,card,0,0,0);
+        matrices.pop();
+    }
+
     @Override public void render(CardTableBlockEntity table, float delta, MatrixStack matrices,
                                  VertexConsumerProvider buffers, int light, int overlay) {
         matrices.push();
@@ -71,6 +86,35 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         net.minecraft.client.MinecraftClient mc=net.minecraft.client.MinecraftClient.getInstance();
         CardRound.View watch=mc.player==null?null:table.spectatorView(mc.player.getUuid());
         CardRules.Game game=table.rules.game();
+        int localSeat=mc.player==null?-1:table.seat(mc.player.getUuid());
+        double viewerAngle;
+        if (io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.isTopDownOrBlending()) {
+            viewerAngle=Math.toRadians(mc.gameRenderer.getCamera().getYaw())
+                    -Math.atan2(front.getOffsetX(),-front.getOffsetZ());
+        } else if (localSeat>=0) {
+            viewerAngle=from.seatAngle(to,localSeat,before,after,t);
+        } else {
+            net.minecraft.util.math.Vec3d camPos=mc.gameRenderer!=null && mc.gameRenderer.getCamera()!=null
+                    ?mc.gameRenderer.getCamera().getPos()
+                    :(mc.player!=null?mc.player.getCameraPosVec(delta):null);
+            if (camPos!=null) {
+                double dx=camPos.x-(table.getPos().getX()+0.5D);
+                double dz=camPos.z-(table.getPos().getZ()+0.5D);
+                double facingRad=Math.atan2(front.getOffsetX(),-front.getOffsetZ());
+                viewerAngle=viewerAngleFromCameraOffset(dx,dz,0.0D)-facingRad;
+            } else {
+                viewerAngle=Math.PI;
+            }
+        }
+        int remaining=view==null?54:view.remaining;
+        boolean landlord=game==CardRules.Game.DOU_DIZHU;
+        double age=table.pickupAge(delta);
+        boolean reveal=landlord && view!=null && view.phase==CardRound.Phase.TRICK
+                && view.board.length==0 && table.pickups(view.button)>0 && age>=0 && age<23;
+        boolean auction=landlord && view!=null && view.phase==CardRound.Phase.AUCTION;
+        int bottomCount=auction?remaining:reveal?view.bottom.length:0;
+        boolean deck=remaining>0 && (!landlord || view==null);
+        CenterTableLayout centerLayout=layoutCenter(game,to,viewerAngle,deck,view==null?0:view.board.length,bottomCount);
         boolean flyingBoard=false;
         for (int i=0; i<Math.max(before,after); i++) {
             double scale = seatScale(i,before,after,t);
@@ -106,28 +150,6 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                     m.chip(chipX(to,i),.966+j*.016,chipZ(to,i,radius),j%3==2?BRASS:i%2==0?0xb73b40:0x4f9ac9);
                 }
                 int[] hand=watch==null?view.hands[i]:watch.hands[i];
-                if (watch!=null && to!=DEALER && hand.length>0) {
-                    int rows=Math.min(2,(hand.length+15)/16);
-                    int cols=(hand.length+rows-1)/rows;
-                    for (int j=0;j<hand.length;j++) {
-                        int row=j/cols,n=Math.min(cols,hand.length-row*cols);
-                        double step=Math.min(HAND_PITCH,(row==0?.63:.39)*CARD_SCALE/Math.max(1,n-1));
-                        matrices.push();
-                        matrices.translate(((n-1)*.5-j%cols)*step,.983+(j%cols)*.002,
-                                -radius+HAND_W+HAND_ROW*row);
-                        matrices.multiply(RotationAxis.POSITIVE_Y.rotation(SEAT_YAW));
-                        matrices.scale(.64f,1,.64f);
-                        m.card(game,hand[j],0,0,0);
-                        matrices.pop();
-                    }
-                }
-                if (to==DEALER) for (int j=0;j<hand.length;j++) {
-                    matrices.push();
-                    matrices.translate(dealerX(i,hand.length-1-j,hand.length),.975+j*.003,dealerZ(i));
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation(SEAT_YAW));
-                    m.card(game,hand[j],0,0,0);
-                    matrices.pop();
-                }
                 boolean owner=mc.player!=null && mc.player.getUuid().equals(table.occupant(i));
                 boolean local=owner && mc.options.getPerspective().isFirstPerson();
                 if (!local && table.occupant(i)!=null) {
@@ -157,16 +179,33 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                     flyingBoard|=played;
                     int count=played?view.board.length:1;
                     for (int j=0;j<count;j++) {
-                        double end=played?boardX(game,j,count):0;
-                        matrices.push();
-                        matrices.translate(mix(end*Math.cos(angle),.21,flight),
-                                .975+j*.003+.16*flight+.24*Math.sin(Math.PI*flight),
-                                mix(-end*Math.sin(angle),-radius-.105,flight));
-                        matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)mix(angle,0,flight)));
-                        matrices.multiply(RotationAxis.POSITIVE_X.rotation((float)(flight*FAN_PITCH)));
-                        matrices.scale((float)mix(1,.65,flight),1,(float)mix(1,.65,flight));
-                        m.card(game,played?view.board[j]:-1,0,0,0);
-                        matrices.pop();
+                        CardSlot slot=played && game==CardRules.Game.UNO?centerLayout.unoEndpoint(false,remaining)
+                                :played && j<centerLayout.boardSlots.size()?centerLayout.boardSlots.get(j):null;
+                        fly(m,matrices,game,played?view.board[j]:-1,angle,radius,flight,
+                                slot==null?boardX(game,j,count):slot.x,slot==null?0:slot.z,
+                                .975+(slot==null?j*.003:slot.yOffset),slot==null?cardYawForViewer(viewerAngle):slot.yawRad,
+                                slot==null?1:slot.scale,table.maidSeat(i));
+                    }
+                }
+                if (game==CardRules.Game.UNO && age>=0 && age<15) {
+                    int count=table.pickups(i);
+                    CardSlot deckSlot=centerLayout.unoEndpoint(true,remaining);
+                    for (int j=0;j<count;j++) {
+                        double elapsed=age-j*6.0/Math.max(1,count);
+                        if (elapsed<0 || elapsed>=9) continue;
+                        fly(m,matrices,game,-1,angle,radius,handWeight(true,elapsed),
+                                deckSlot.x,deckSlot.z,.975+deckSlot.yOffset,
+                                deckSlot.yawRad,deckSlot.scale,table.maidSeat(i));
+                    }
+                }
+                if (reveal && age>=14 && view.flags[i]==1) {
+                    for (int j=0;j<centerLayout.bottomSlots.size();j++) {
+                        int target=after==6 && view.flags[(view.button+3)%6]==1 && j%2==1
+                                ?(view.button+3)%6:view.button;
+                        if (i!=target) continue;
+                        CardSlot slot=centerLayout.bottomSlots.get(j);
+                        fly(m,matrices,game,view.bottom[j],angle,radius,handWeight(true,age-14),
+                                slot.x,slot.z,.97+slot.yOffset,slot.yawRad,STACK_W/WIDTH,table.maidSeat(i));
                     }
                 }
                 m.texture("grain");
@@ -179,35 +218,98 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             });
             matrices.pop();
         }
+        if (view!=null && t==1) {
+            for (int i=0;i<Math.min(after,view.hands.length);i++) {
+                int[] hand=watch==null?view.hands[i]:watch.hands[i];
+                if (to==DEALER) {
+                    if (hand.length>0) {
+                        SeatCardGroup group=layoutSeatCards(to,i,after,viewerAngle,centerLayout,hand.length,true);
+                        for (int j=0;j<group.cards.size();j++) {
+                            CardSlot slot=group.cards.get(j);
+                            int cardId=hand[hand.length-1-j];
+                            matrices.push();
+                            matrices.translate(slot.x,.975+slot.yOffset,slot.z);
+                            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                            matrices.scale((float)slot.scale,1f,(float)slot.scale);
+                            m.card(game,cardId,0,0,0);
+                            matrices.pop();
+                        }
+                    }
+                } else {
+                    boolean showFlatHand=hand.length>0 && (watch!=null
+                            || (view.phase==CardRound.Phase.RESULT
+                            && (game==CardRules.Game.TEXAS_HOLDEM || game==CardRules.Game.ZHA_JIN_HUA)
+                            && hand[0]>=0));
+                    if (showFlatHand) {
+                        SeatCardGroup handGroup=layoutSeatCards(to,i,after,viewerAngle,centerLayout,hand.length,false);
+                        for (int j=0;j<handGroup.cards.size();j++) {
+                            CardSlot slot=handGroup.cards.get(j);
+                            matrices.push();
+                            matrices.translate(slot.x,.978+slot.yOffset,slot.z);
+                            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                            matrices.scale((float)slot.scale,1f,(float)slot.scale);
+                            m.card(game,hand[j],0,0,0);
+                            matrices.pop();
+                        }
+                    }
+                }
+            }
+        }
         m.texture("grain");
-        int remaining=view==null?54:view.remaining;
-        double deckX=view==null?0:to==DEALER?.52:game==CardRules.Game.TEXAS_HOLDEM?0:-.23*CARD_SCALE;
-        double deckZ=view==null?0:to==DEALER?-.22:game==CardRules.Game.TEXAS_HOLDEM?-.40*CARD_SCALE:0;
-        if (remaining>0) {
+        if (centerLayout.hasDeck) {
             double h=.005+Math.min(.18,remaining*.0013),y=view!=null && to==DEALER?1.153:.964;
-            m.box(deckX,y,deckZ,STACK_W,h,STACK_D,0xffefd6);
+            matrices.push();
+            matrices.translate(centerLayout.deckX,y,centerLayout.deckZ);
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)centerLayout.deckYawRad));
+            m.box(0,0,0,STACK_W,h,STACK_D,0xffefd6);
             m.texture(CardFaces.path(game,-1));
-            m.top(deckX,y+h+.001,deckZ,STACK_W,STACK_D,0xffffff);
+            m.top(0,h+.001,0,STACK_W,STACK_D,0xffffff);
+            matrices.pop();
         }
         if (view!=null) {
             boolean texas=game==CardRules.Game.TEXAS_HOLDEM;
             int[] row=view.board;
             if (texas) {
                 m.texture("grain");
-                for (int j=-2;j<=2;j++) {
-                    m.top(j*PITCH,.963,0,WIDTH*1.04,DEPTH*1.04,BRASS);
-                    m.top(j*PITCH,.965,0,WIDTH,DEPTH,felt);
+                for (CardSlot slot:centerLayout.boardSlots) {
+                    matrices.push();
+                    matrices.translate(slot.x,.963,slot.z);
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                    matrices.scale((float)slot.scale,1f,(float)slot.scale);
+                    m.top(0,0,0,WIDTH*1.04,DEPTH*1.04,BRASS);
+                    m.top(0,.002,0,WIDTH,DEPTH,felt);
+                    matrices.pop();
                 }
             }
-            if (!flyingBoard) for (int j=0;j<row.length;j++)
-                m.card(game,row[j],boardX(game,j,row.length),.975+j*.003,0);
-            for (int j=0;j<view.bottom.length;j++) {
-                double step=Math.min(BOTTOM_PITCH,.78*CARD_SCALE/Math.max(1,view.bottom.length-1));
-                m.texture(CardFaces.path(game,view.bottom[j]));
-                m.top((j-(view.bottom.length-1)*.5)*step,.97+j*.003,-.36,STACK_W,STACK_D,0xffffff);
+            if (!flyingBoard && (game==CardRules.Game.UNO || texas || landlord)) {
+                for (int j=0;j<Math.min(row.length,centerLayout.boardSlots.size());j++) {
+                    CardSlot slot=centerLayout.boardSlots.get(j);
+                    matrices.push();
+                    matrices.translate(slot.x,.975+slot.yOffset,slot.z);
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                    matrices.scale((float)slot.scale,1f,(float)slot.scale);
+                    m.card(game,row[j],0,0,0);
+                    matrices.pop();
+                }
+            }
+            for (int j=0;(auction || age<14) && j<centerLayout.bottomSlots.size();j++) {
+                CardSlot slot=centerLayout.bottomSlots.get(j);
+                matrices.push();
+                matrices.translate(slot.x,.97+slot.yOffset,slot.z);
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                m.texture(CardFaces.path(game,auction?-1:view.bottom[j]));
+                m.top(0,0,0,STACK_W,STACK_D,0xffffff);
+                matrices.pop();
             }
         }
         matrices.pop();
+    }
+
+    private static double mixAngle(double a,double b,double t) {
+        double diff=(b-a)%(2.0D*Math.PI);
+        if (diff>Math.PI) diff-=2.0D*Math.PI;
+        if (diff<-Math.PI) diff+=2.0D*Math.PI;
+        return a+diff*t;
     }
 
     private static int blend(int a,int b,double t) {

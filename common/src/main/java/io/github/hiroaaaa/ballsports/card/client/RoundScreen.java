@@ -331,10 +331,13 @@ public final class RoundScreen extends Screen {
         org.lwjgl.glfw.GLFW.glfwSetInputMode(client.getWindow().getHandle(),org.lwjgl.glfw.GLFW.GLFW_CURSOR,
                 org.lwjgl.glfw.GLFW.GLFW_CURSOR_NORMAL);
     }
-    @Override public void removed() { release(); }
+    @Override public void removed() {
+        TableTopDownCamera.screenClosed();
+        release();
+    }
 
     // The HUD fan shares the world card magnification so table and hand faces read at one size.
-    private static final float CARD_SCALE=CardDisplay.CARD_SCALE;
+    private static final float CARD_SCALE=CardDisplay.HUD_SCALE;
     private int size() {
         return Math.min(Math.round(47*CARD_SCALE),Math.max(Math.round(24*CARD_SCALE),
                 Math.round(height/9f*CARD_SCALE)));
@@ -441,14 +444,18 @@ public final class RoundScreen extends Screen {
             send(9,0);
             return true;
         }
-        return super.mouseClicked(mx,my,button);
+        if (super.mouseClicked(mx,my,button)) return true;
+        return button == 0 && h < 0 && popup == null && !hoveredElement(mx, my).isPresent()
+                && TableTopDownCamera.beginDrag(client, table.getPos(), TableTopDownCamera.KIND_CARD, true);
     }
     @Override public boolean mouseReleased(double x,double y,int button) {
+        if (button == 0) TableTopDownCamera.releaseDrag();
         if (seatMenu.isOpen()) return true;
         drag=-1;
         return super.mouseReleased(captured?cursor.x():x,captured?cursor.y():y,button);
     }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
+        if (button == 0 && TableTopDownCamera.drag(client, dx, dy)) return true;
         if (seatMenu.isOpen()) return true;
         return super.mouseDragged(x,y,button,dx,dy);
     }
@@ -549,7 +556,7 @@ public final class RoundScreen extends Screen {
         return score.status.isEmpty()?value:label(score.status).getString()+" "+value;
     }
 
-    private void ownPoints(DrawContext c) {
+    private void ownPoints(DrawContext c,boolean compact) {
         if (seat<0 || seat>=v.hands.length || v.hands[seat].length==0 || table.rules.layout()!=CardLayout.DEALER) return;
         int[] hand=v.hands[seat];
         int split=v.splitOffset;
@@ -562,6 +569,10 @@ public final class RoundScreen extends Screen {
         }
         text=label("points",text).getString();
         int x=breadth()/2,y=height-(active()?71:46)-size()*3/2;
+        if (compact) {
+            line(c,text,width/2,5,width/2-6,GOLD);
+            return;
+        }
         int w=Math.min(x-3,textRenderer.getWidth(text)/2+6);
         c.fill(x-w,y-3,x+w,y+11,0xdf102824);
         c.drawCenteredTextWithShadow(textRenderer,text,x,y,GOLD);
@@ -614,7 +625,8 @@ public final class RoundScreen extends Screen {
         }
     }
 
-    private void recent(DrawContext c,View pub,boolean result) {
+    private void recent(DrawContext c,View pub,CardDisplay.ResultLayout layout) {
+        boolean result=layout!=null;
         CardRules.Game game=table.rules.game();
         if (shownPublic!=pub) {
             shownPublic=pub;
@@ -636,9 +648,23 @@ public final class RoundScreen extends Screen {
                     +" · "+(top==53?"+4 ":top%13==12?"+2 ":"")+action;
         }
         int limit=result?width-5:width-rail()-5;
-        int y=result?111:34;
-        if (game==DOU_DIZHU && pub.bottom.length>0) y=result?137:49;
+        int y=result?layout.recentY:34;
+        if (game==DOU_DIZHU && pub.bottom.length>0) y=result?layout.recentY+33:49;
         int w=Math.round((result && height<270?16:height<300?22:28)*CARD_SCALE);
+        if (result) {
+            int bottom=height-42;
+            if (count()>0) bottom=Math.min(bottom,height-38-size()*3/2-(table.rules.layout()==CardLayout.DEALER?24:0));
+            int needed=y-layout.recentY+17+(cards.length==0?0:w*3/2);
+            float scale=Math.min(1f,Math.max(0,bottom-layout.recentY)/(float)needed);
+            if (layout.compact) {
+                int available=height-32-size()*3/2-layout.tipY;
+                scale=Math.max(.24f,Math.min(.65f,available/(float)needed));
+                limit=(int)((width/2-6)/scale);
+            }
+            c.getMatrices().push();
+            c.getMatrices().translate(layout.compact?width/2:0,layout.recentY*(1-scale),0);
+            c.getMatrices().scale(scale,scale,1);
+        }
         int step=Math.min(w+1,(limit-16-w)/Math.max(1,cards.length-1));
         int right=Math.min(limit,Math.max(textRenderer.getWidth(action)+16,16+w+step*(cards.length-1)));
         c.fill(5,y,right,y+15+(cards.length==0?0:w*3/2+2),0xda102824);
@@ -653,7 +679,7 @@ public final class RoundScreen extends Screen {
             } else face(c,cards[i],x,y+14,w);
         }
         if (game==DOU_DIZHU && pub.bottom.length>0) {
-            int top=result?111:22;
+            int top=result?layout.recentY:22;
             String title=label("bottom").getString();
             int left=10+textRenderer.getWidth(title)+5;
             int size=Math.round(16*CARD_SCALE);
@@ -661,6 +687,7 @@ public final class RoundScreen extends Screen {
             line(c,title,10,top+6,left-12,GOLD);
             for (int i=0;i<pub.bottom.length;i++) face(c,pub.bottom[i],left+i*stride,top,size);
         }
+        if (result) c.getMatrices().pop();
     }
 
     private void renderVoiceSubtitle(DrawContext c,float delta) {
@@ -715,11 +742,13 @@ public final class RoundScreen extends Screen {
                 client.player.setPitch(16);
             }
         }
-        if (!table.playing()) c.fill(0,0,width,92,0xb810252a);
+        CardDisplay.ResultLayout layout=result?new CardDisplay.ResultLayout(width,height,table.rules.seats()):null;
+        if (!table.playing()) c.fill(0,0,width,result?layout.balanceY:92,0xb810252a);
         String state=label(v==null?"lobby":v.phase).getString();
         if (v!=null && v.turn>=0) state+="  #"+(v.turn+1)+"   "+label("stake_now",v.price).getString();
         if (v!=null && table.rules.game()==ZHA_JIN_HUA) state=label("lap",v.lap).getString()+" · "+state;
-        line(c,label(table.rules.game()).getString()+" · "+state,6,5,width-35,GOLD);
+        boolean compactPoints=result && layout.compact && table.rules.layout()==CardLayout.DEALER;
+        line(c,label(table.rules.game()).getString()+" · "+state,6,5,compactPoints?width/2-10:width-35,GOLD);
         if (v!=null && v.color>=0 && v.color<4) c.fill(width-27,4,width-6,14,0xff000000|CardFaces.TINT[v.color]);
         long ticks=Math.max(0,table.deadline()-client.world.getTime());
         c.fill(0,17,(int)(width*Math.min(600,ticks)/600),19,ticks<100?0xffee7559:0xff68debe);
@@ -737,6 +766,17 @@ public final class RoundScreen extends Screen {
                 score=result?(v.net[i]>0?"+":"")+v.net[i]:(v.flags[i]&128)!=0?"×":v.hands[i].length+" / "+v.paid[i];
             }
             int left=5+(i%2)*(width/2),top=23+i/2*12;
+            if (result) {
+                int[] cards=i<v.hands.length?v.hands[i]:new int[0];
+                int shown=cards.length>0 && (cards[0]>=0 || cards[cards.length-1]>=0)?Math.min(6,cards.length):0;
+                int scoreWidth=textRenderer.getWidth(score);
+                int scoreX=layout.scoreX(scoreWidth),cardsX=layout.cardsX(shown,scoreWidth);
+                int cardY=layout.cardY(i),textY=cardY+(layout.cardHeight-9)/2;
+                line(c,prefix+" "+name,left,textY,cardsX-4,host?0xffffd86b:WHITE);
+                for (int j=0;j<shown;j++) face(c,cards[j],left+cardsX+j*layout.step(shown,scoreWidth),cardY,layout.cardWidth);
+                line(c,score,left+scoreX,textY,layout.columnWidth-scoreX,i<v.net.length && v.net[i]<0?0xff9386:0x82edbf);
+                continue;
+            }
             int space=width/2-59;
             if (v!=null && i<v.hands.length && v.hands[i].length!=0) {
                 int[] cards=v.hands[i];
@@ -751,13 +791,16 @@ public final class RoundScreen extends Screen {
             line(c,score,left+width/2-57,top,51,result && v.net[i]<0?0xff9386:0x82edbf);
         }
         Text tip=label("help_"+table.rules.game().name().toLowerCase(Locale.ROOT));
-        if (!table.playing()) line(c,tip.getString(),6,72,width-12,WHITE);
+        int footerWidth=result && layout.compact?width/2:width;
+        if (!table.playing()) line(c,tip.getString(),6,result?layout.tipY:72,footerWidth-12,WHITE);
         if (result && seat>=0 && seat<v.net.length) {
             int deltaChips=v.net[seat];
             String net=(deltaChips>0?"+":"")+deltaChips;
             Text text=label("balance",net,table.itemNet(seat));
-            c.fill(width/2-106,93,width/2+106,110,0xff183d39);
-            c.drawCenteredTextWithShadow(textRenderer,text,width/2,97,GOLD);
+            int half=Math.min(106,footerWidth/2-4);
+            c.fill(footerWidth/2-half,layout.balanceY,footerWidth/2+half,layout.balanceY+17,0xff183d39);
+            c.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(text.getString(),half*2-4),
+                    footerWidth/2,layout.balanceY+4,GOLD);
         } else if (table.playing() && v!=null) {
             String detail="";
             if (table.rules.game()==TEXAS_HOLDEM || table.rules.game()==ZHA_JIN_HUA)
@@ -779,11 +822,11 @@ public final class RoundScreen extends Screen {
         } else if (!table.playing()) {
             Text help=table.rules.wagering()?label("escrow",table.stakeName(),table.rules.multiplier(),
                     CardVault.exposure(CardRound.liability(table.rules,Math.max(0,seat)),table.rules.multiplier())):label("free");
-            line(c,help.getString(),6,82,width-12,GOLD);
+            line(c,help.getString(),6,result?layout.balanceY:82,footerWidth-12,GOLD);
         }
         if (v!=null) {
             if ((table.playing() || result) && table.display()!=null) {
-                recent(c,table.display(),result);
+                recent(c,table.display(),layout);
                 if (!result) seats(c,table.display());
             }
             int h=hover(mx,my);
@@ -823,7 +866,7 @@ public final class RoundScreen extends Screen {
                 arm(c,false,CardArmLayout.rightArm(width,height,aspect,mx,my,hx,hy,size(),h>=0,pick,flick,slim),delta);
             }
         }
-        if (v!=null) ownPoints(c);
+        if (v!=null) ownPoints(c,result && layout.compact);
         renderVoiceSubtitle(c,delta);
         boolean hot=hovered>=0;
         for (ButtonWidget b:buttons) {

@@ -11,6 +11,40 @@ import static io.github.hiroaaaa.ballsports.card.CardRules.Rule.*;
 import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 
 class CardRoundTest {
+    @Test void unoDrawAndPlayFlights() {
+        for (boolean maid : new boolean[]{false,true}) for (int price : new int[]{0,2,4}) {
+            CardRules rules=rules(UNO,3);
+            UnoRound g=(UnoRound)round(rules,4);
+            int seat=g.turn;
+            g.price=price;
+            g.color=0;
+            g.board.set(0,1);
+            Collections.fill(g.hands.get(seat),15);
+            if (maid) {
+                CardAi.Move move=new CardAi(rules,g.view(seat),new Random(0)).decide();
+                assertEquals(DRAW,move.action);
+                assertTrue(move.apply(g,seat));
+            } else assertTrue(g.act(seat,DRAW,0));
+            CardLayout layout=rules.layout();
+            CardLayout.CenterTableLayout center=CardLayout.layoutCenter(UNO,layout,layout.angle(seat,3),true,1,0);
+            CardLayout.CardSlot deck=center.unoEndpoint(true,g.deck.size());
+            assertEquals(center.deckX,deck.x);
+            assertEquals(center.deckZ,deck.z);
+            assertSame(center.boardSlots.get(0),center.unoEndpoint(false,g.deck.size()));
+            assertEquals(seat,g.drawSeat);
+            assertEquals(Math.max(1,price),g.drawCount);
+            assertEquals(0,CardDisplay.handWeight(true,0));
+            assertEquals(1,CardDisplay.handWeight(true,9));
+            seat=g.turn;
+            g.hands.get(seat).set(0,3);
+            assertTrue(g.act(seat,PLAY,0,0));
+            assertEquals(0,g.drawCount);
+            assertEquals(seat,g.view(-1).lastSeat);
+            assertEquals(1,CardDisplay.handWeight(false,0));
+            assertEquals(0,CardDisplay.handWeight(false,9));
+        }
+    }
+
     static CardRules rules(CardRules.Game game,int n,CardRules.Rule... changes) {
         CardRules r=new CardRules();
         while (r.game()!=game) r.cycle(0);

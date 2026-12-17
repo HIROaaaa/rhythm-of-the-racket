@@ -12,6 +12,7 @@ import java.util.List;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.math.BlockPos;
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import java.util.UUID;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -41,7 +42,10 @@ public final class CardScreen extends Screen {
         } catch (java.io.IOException | NumberFormatException ignored) { return 1; }
     }
 
+    public BlockPos tablePos() { return table.getPos(); }
+
     @Override public void removed() {
+        TableTopDownCamera.screenClosed();
         stopConfirmUntilMs = 0L;
         try {
             java.nio.file.Files.createDirectories(CONFIG.toPath().getParent());
@@ -419,15 +423,19 @@ public final class CardScreen extends Screen {
             }
             return true;
         }
-        return super.mouseClicked(mx, my, button);
+        if (super.mouseClicked(mx, my, button)) return true;
+        return button == 0 && !panel && !hoveredElement(mx, my).isPresent()
+                && TableTopDownCamera.beginDrag(client, table.getPos(), TableTopDownCamera.KIND_CARD, true);
     }
 
     @Override public boolean mouseReleased(double mx, double my, int button) {
+        if (button == 0) TableTopDownCamera.releaseDrag();
         if (!panel && (menu.isOpen() || seatMenu.isOpen())) return true;
         return super.mouseReleased(mx, my, button);
     }
 
     @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (button == 0 && TableTopDownCamera.drag(client, dx, dy)) return true;
         if (!panel && (menu.isOpen() || seatMenu.isOpen())) return true;
         return super.mouseDragged(mx, my, button, dx, dy);
     }

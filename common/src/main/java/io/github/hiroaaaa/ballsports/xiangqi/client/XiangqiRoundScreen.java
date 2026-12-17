@@ -265,6 +265,7 @@ public final class XiangqiRoundScreen extends Screen {
 
     @Override
     public void removed() {
+        TableTopDownCamera.screenClosed();
     }
 
     @Override
@@ -308,6 +309,26 @@ public final class XiangqiRoundScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (button == 0 && TableTopDownCamera.drag(client, dx, dy)) return true;
+        return super.mouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int button) {
+        if (button == 0 && TableTopDownCamera.releaseDrag()) { close(); return true; }
+        return super.mouseReleased(x, y, button);
+    }
+
+    public BlockPos tablePos() { return table.getPos(); }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double horizontal, double amount) {
+        if (super.mouseScrolled(x, y, horizontal, amount) || seatMenu.isOpen()) return true;
+        return TableTopDownCamera.onTableScroll(client, table.getPos(), TableTopDownCamera.KIND_XIANGQI, amount);
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (seatMenu.isOpen() && (seat >= 0 || table.canManageAsSpectator(client.player != null ? client.player.getUuid() : null)) && !table.playing()) {
             UUID local = client.player != null ? client.player.getUuid() : null;
@@ -338,7 +359,14 @@ public final class XiangqiRoundScreen extends Screen {
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
-        if (mouseY < height - 32 && button == 0) {
+        if (mouseY < height - 32 && button == 0 && !hoveredElement(mouseX, mouseY).isPresent()) {
+            net.minecraft.util.math.Vec3d eye = client.gameRenderer.getCamera().getPos();
+            net.minecraft.util.math.Vec3d ray = TableTopDownCamera.cursorRay(client, mouseX, mouseY);
+            BlockPos p = table.getPos();
+            net.minecraft.util.math.Direction facing = table.getCachedState().get(net.minecraft.state.property.Properties.HORIZONTAL_FACING);
+            boolean blank = io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoardPicking.pickCellFromRay(
+                    eye.x, eye.y, eye.z, ray.x, ray.y, ray.z, p.getX(), p.getY(), p.getZ(), facing) == null;
+            if (TableTopDownCamera.beginDrag(client, p, TableTopDownCamera.KIND_XIANGQI, blank)) return true;
             close();
             return true;
         }
