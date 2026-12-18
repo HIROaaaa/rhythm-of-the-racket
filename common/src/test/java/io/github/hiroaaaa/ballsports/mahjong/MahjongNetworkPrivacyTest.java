@@ -12,6 +12,7 @@ import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.network.S2CMahjongTableSyncPacket;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
 import io.netty.buffer.Unpooled;
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,37 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 对手暗牌 ID、对手摸入牌及暗杠扣牌在接收端均严格脱敏为 -1。
  */
 class MahjongNetworkPrivacyTest {
+    @Test
+    void spiritSecretsAreViewerScopedAcrossCodec() {
+        for (MahjongSkill skill : Arrays.asList(MahjongSkill.CLEAR_MIRROR, MahjongSkill.ANVIL_REFORGE)) {
+            MahjongGame g = new MahjongGame(new RiichiRule(true));
+            g.skills().select(0, skill);
+            for (int i = 1; i < 4; i++) g.skills().select(i, MahjongSkill.TWIN_PATROL);
+            g.startRound(529L);
+            g.applyAction(PlayerAction.draw(0));
+            for (int viewer = -1; viewer < 4; viewer++) {
+                PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+                try {
+                    boolean[] occupied = {true, true, true, true};
+                    S2CMahjongTableSyncPacket.createForSeat(BlockPos.ORIGIN, g, viewer, 3, "NORMAL",
+                        occupied, occupied, new String[]{"A","B","C","D"}, false).write(buf);
+                    MahjongClientView view = S2CMahjongTableSyncPacket.read(buf).getView();
+                    assertEquals(skill, view.skill(0));
+                    assertEquals("spirit_riichi", view.getRuleId());
+                    boolean mirror = viewer == 0 && skill == MahjongSkill.CLEAR_MIRROR;
+                    boolean active = viewer == 0 && skill == MahjongSkill.ANVIL_REFORGE;
+                    assertEquals(mirror ? g.getStandardShanten(0) : -2, view.shanten());
+                    assertEquals(mirror, view.recommendation() >= 0);
+                    assertEquals(active, view.skillAvailable());
+                    assertEquals(active ? 1 : 0, view.charges());
+                    assertEquals(0, buf.readableBytes());
+                } finally {
+                    buf.release();
+                }
+            }
+        }
+    }
+
 
     @Test
     void testSyncPacketMasksOpponentClosedTilesAndDarkKong() {

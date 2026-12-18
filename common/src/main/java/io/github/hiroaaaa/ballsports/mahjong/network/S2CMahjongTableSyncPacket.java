@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.network;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GameResult;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongGame;
@@ -373,6 +374,20 @@ public final class S2CMahjongTableSyncPacket {
         }
         buf.writeBoolean(view.isViewerAutoDiscard());
         buf.writeBoolean(view.isViewerAutoDiscardEligible());
+        if ("spirit_riichi".equals(view.getRuleId())) {
+            for (MahjongSkill skill : view.skills) buf.writeByte(skill.ordinal());
+            buf.writeByte(view.environment);
+            buf.writeByte(view.redMask);
+            buf.writeLong(view.discardHistory);
+            buf.writeByte(view.charges);
+            buf.writeByte(view.cooldown);
+            buf.writeByte(view.stacks);
+            buf.writeBoolean(view.available);
+            buf.writeBoolean(view.pending);
+            buf.writeBoolean(view.boost);
+            buf.writeByte(view.shanten);
+            buf.writeByte(view.recommendation);
+        }
     }
 
     public static S2CMahjongTableSyncPacket read(PacketByteBuf buf) {
@@ -619,6 +634,20 @@ public final class S2CMahjongTableSyncPacket {
             wEnabled, wMatchActive, wModeOrd, wHandNum, wTargetHands, wWindowActive, wTicks,
             wBenchId, wBenchCnt, wRoles, wConfirmed, wPot, wBanner,
             scoreMultPct, mcrEightFan, loanDebts, viewerAutoDiscard, viewerAutoDiscardEligible);
+        if ("spirit_riichi".equals(view.getRuleId())) {
+            for (int s = 0; s < 4; s++) view.skills[s] = MahjongSkill.values()[buf.readUnsignedByte()];
+            view.environment = buf.readByte();
+            view.redMask = buf.readByte();
+            view.discardHistory = buf.readLong();
+            view.charges = buf.readByte();
+            view.cooldown = buf.readByte();
+            view.stacks = buf.readByte();
+            view.available = buf.readBoolean();
+            view.pending = buf.readBoolean();
+            view.boost = buf.readBoolean();
+            view.shanten = buf.readByte();
+            view.recommendation = buf.readByte();
+        }
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
 }

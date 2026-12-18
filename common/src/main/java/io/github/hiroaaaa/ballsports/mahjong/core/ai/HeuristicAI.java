@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.mahjong.core.ai;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.ShantenHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
@@ -157,6 +159,10 @@ public final class HeuristicAI implements MahjongAI {
             }
         }
 
+        if (game.skills() != null && game.skills().skill(seat) == MahjongSkill.RINSHAN_BLOOM
+            && !kongOpts.isEmpty() && !hasDangerousOpponentRiichi(game, seat)
+            && shouldDeclareSelfKong(game, seat, hand, kongOpts.get(0), diff)) return kongOpts.get(0);
+
         if (!riichiOpts.isEmpty()) {
             PlayerAction bestRiichi = pickBestDiscardAction(game, seat, hand, riichiOpts, visible, diff);
             if (bestRiichi != null) {
@@ -172,6 +178,62 @@ public final class HeuristicAI implements MahjongAI {
         // 5. 从合法 DISCARD 中挑选综合得分最高者
         PlayerAction bestDiscard = pickBestDiscardAction(game, seat, hand, discardOpts, visible, diff);
         return bestDiscard != null ? bestDiscard : legal.get(0);
+    }
+
+    public static boolean trySkill(MahjongGame game, int seat) {
+        MahjongSkillState state = game.skills();
+        if (state == null || !state.available(seat)) return false;
+        boolean kan = false;
+        for (PlayerAction a : game.getLegalActionsForSeat(seat)) {
+            if (a.getType() == ActionType.HU) return false;
+            if (a.getType() == ActionType.AN_GANG || a.getType() == ActionType.JIA_GANG) kan = true;
+        }
+        PlayerHand hand = game.getHand(seat);
+        int shanten = game.getStandardShanten(seat);
+        MahjongSkill k = state.skill(seat);
+        if (k == MahjongSkill.ORBIT_SHIFT) {
+            return (kan || shanten <= 1) && game.tryActivateSkill(seat, -1, -1, -1);
+        }
+        if (k == MahjongSkill.SEAL_RECLAIM) {
+            if (game.getScore(seat) >= 5000 && shanten <= 1) {
+                for (int i = 0; i < hand.getMeldCount(); i++) {
+                    if (!hand.getMelds().get(i).isGang()) return game.tryActivateSkill(seat, i, -1, -1);
+                }
+            }
+            return false;
+        }
+        if (shanten <= 0) return false;
+        List<Integer> tiles = state.handTiles(seat);
+        int[] counts = hand.getClosedWithDrawnCopy();
+        for (int i = 0; i < tiles.size(); i++) {
+            int t = tiles.get(i);
+            if (counts[t] != 1 || state.dora(t) || state.spendsRed(seat, t)) continue;
+            if (k == MahjongSkill.ANVIL_REFORGE && t >= 27 && t <= 30
+                && t != game.getSeatWind(seat) && t != game.getPrevalentWind()) {
+                return game.tryActivateSkill(seat, i, -1, -1);
+            }
+            counts[t]--;
+            if (k == MahjongSkill.RANK_ASCEND && t < 27 && t % 9 < 6) {
+                counts[t+3]++;
+                int next = ShantenHelper.calculateShanten(counts, hand.getMeldCount(), true, true);
+                counts[t+3]--;
+                if (next < shanten) return game.tryActivateSkill(seat, i, -1, -1);
+            }
+            if (k == MahjongSkill.RIVER_EXCHANGE) {
+                for (int s = 0; s < 4; s++) if (s != seat) {
+                    List<Integer> river = game.getRiver(s);
+                    for (int j = 0; j < river.size(); j++) {
+                        int r = river.get(j);
+                        counts[r]++;
+                        int next = ShantenHelper.calculateShanten(counts, hand.getMeldCount(), true, true);
+                        counts[r]--;
+                        if (next < shanten) return game.tryActivateSkill(seat, i, s, j);
+                    }
+                }
+            }
+            counts[t]++;
+        }
+        return false;
     }
 
     private boolean shouldDeclareSelfKong(MahjongGame game,
@@ -238,6 +300,16 @@ public final class HeuristicAI implements MahjongAI {
             baseClosed[t]++;
 
             double score = -10000.0 * uk.getShanten() + 120.0 * uk.getTotalRemainingCopies();
+
+            MahjongSkillState state = game.skills();
+            if (state != null) {
+                switch (state.skill(seat)) {
+                    case CLEAR_MIRROR: score += 80 * uk.getTotalRemainingCopies(); break;
+                    case TWIN_PATROL: if (state.parity(t)) score -= 45; break;
+                    case CRIMSON_HOARD: if (state.dora(t) || state.spendsRed(seat, t)) score -= 350; break;
+                    default: break;
+                }
+            }
 
             // 高起和门槛做牌倾向（香港清章 3 番、国标 8 番）：全难度均启用轻量混一色/对对胡/役牌路线引导
             score += evaluateHighThresholdPlanBonus(game, seat, hand, t, diff);
@@ -595,7 +667,11 @@ public final class HeuristicAI implements MahjongAI {
 
             int shantenAfter = ShantenHelper.calculateShanten(
                 probe, meldCount + 1, rule.allowsSevenPairs(), rule.allowsQuadSevenPairs(), rule.allowsThirteenOrphans());
-            if (shantenAfter < bestShantenAfter) {
+            MahjongSkill skill = game.skills() == null ? null : game.skills().skill(seat);
+            boolean favored = (skill == MahjongSkill.ECHO_STEP && type != ActionType.GANG)
+                || (skill == MahjongSkill.SPIRIT_TALLY && a.getTile() >= 27)
+                || (skill == MahjongSkill.RINSHAN_BLOOM && type == ActionType.GANG && !hasDangerousOpponentRiichi(game, seat));
+            if (shantenAfter < bestShantenAfter || (favored && shantenAfter == bestShantenAfter && bestCall == null)) {
                 bestShantenAfter = shantenAfter;
                 bestCall = a;
             }
@@ -620,7 +696,7 @@ public final class HeuristicAI implements MahjongAI {
                 return true;
             }
         }
-        if ("riichi".equals(id)) {
+        if (MahjongMode.isRiichi(id)) {
             // 立直麻将若打破门清，必须符合断幺九或明显混一色/清一色/对对胡路线
             if (isHandTanyaoCompatibleAfterCall(hand, call)) {
                 return true;

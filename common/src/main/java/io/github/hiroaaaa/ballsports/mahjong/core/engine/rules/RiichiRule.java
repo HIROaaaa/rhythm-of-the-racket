@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.core.engine.rules;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.AgariHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.ShantenHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
@@ -22,15 +23,25 @@ import java.util.List;
  * - 支持四风连打、四家立直、四杠散了与荒牌流局听牌罚符。
  */
 public final class RiichiRule implements MahjongRule {
+    private final boolean spirit;
+
+    public RiichiRule() {
+        this(false);
+    }
+
+    public RiichiRule(boolean spirit) {
+        this.spirit = spirit;
+    }
+
 
     @Override
     public String getRuleId() {
-        return "riichi";
+        return spirit ? MahjongMode.SPIRIT_RIICHI.id() : "riichi";
     }
 
     @Override
     public String getDisplayName() {
-        return "日本立直麻将";
+        return spirit ? "灵韵立直" : "日本立直麻将";
     }
 
     @Override
@@ -244,7 +255,7 @@ public final class RiichiRule implements MahjongRule {
         WinEvaluation best = WinEvaluation.invalid();
         for (AgariHelper.WinDecomposition dec : decomps) {
             WinEvaluation ev = evaluateDecomposition(
-                game, hand, closed, dec, winningTile, tsumo, dealer, menzen,
+                game, seat, hand, closed, dec, winningTile, tsumo, dealer, menzen,
                 riichi, game.isDoubleRiichi(seat), ippatsu, isRobbingKong, isRinshan, isLastTile, seatWind, prevalentWind);
             if (ev.isValid() && (!best.isValid() || ev.getPoints() > best.getPoints()
                 || (ev.getPoints() == best.getPoints() && ev.getFan() > best.getFan()))) {
@@ -254,7 +265,7 @@ public final class RiichiRule implements MahjongRule {
         return best;
     }
 
-    private WinEvaluation evaluateDecomposition(MahjongGame game,
+    private WinEvaluation evaluateDecomposition(MahjongGame game, int seat,
                                                 PlayerHand hand,
                                                 int[] closed,
                                                 AgariHelper.WinDecomposition dec,
@@ -449,6 +460,7 @@ public final class RiichiRule implements MahjongRule {
 
         // 3. 宝牌 / 里宝牌统计
         int dora = countDoraTiles(closed, melds, game.getRevealedDoraIndicators());
+        if (spirit) dora += game.skills().redCount(seat, tsumo, winningTile, isRobbingKong);
         if (dora > 0) {
             han += dora;
             yaku.add("宝牌x" + dora);
@@ -593,7 +605,7 @@ public final class RiichiRule implements MahjongRule {
         return total;
     }
 
-    private static int indicatorToDora(int ind) {
+    public static int indicatorToDora(int ind) {
         if (ind < 27) {
             int base = (ind / 9) * 9;
             return base + ((ind - base + 1) % 9);
