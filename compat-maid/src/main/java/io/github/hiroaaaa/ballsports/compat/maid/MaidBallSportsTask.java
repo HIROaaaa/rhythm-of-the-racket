@@ -51,6 +51,7 @@ public class MaidBallSportsTask implements IMaidTask {
 	public List<Pair<String, Predicate<EntityMaid>>> getConditionDescription(EntityMaid maid) {
 		return Lists.newArrayList(
 				Pair.of("hold_ball_sports_racket", m -> m != null && (isAnySportsRacket(m.getMainHandStack())
+                        || MaidSportsMovement.atVolley(m) || m.getMainHandStack().isOf(ModItems.VOLLEYBALL)
                         || MaidSeatHeight.atTable(m)))
 		);
 	}
@@ -82,6 +83,6 @@ public class MaidBallSportsTask implements IMaidTask {
 
 	@Override
 	public String getMaidActionSummary() {
-		return "Play ball sports (Ping Pong, Badminton, Billiards and Baseball) matching held equipment with shared difficulty settings";
+		return "Play ball sports (Ping Pong, Badminton, Volleyball, Billiards and Baseball) matching held equipment with shared difficulty settings";
 	}
 }

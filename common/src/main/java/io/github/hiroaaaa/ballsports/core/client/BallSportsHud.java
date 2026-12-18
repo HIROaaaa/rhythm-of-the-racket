@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.core.client;
+import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
@@ -55,6 +56,7 @@ public final class BallSportsHud {
 
 		int centerX = client.getWindow().getScaledWidth() / 2;
 		drawScoreboardBanner(context, client, centerX);
+		if (VolleyClient.hud(client, context, centerX)) return;
 		drawMatchStaminaBar(context, client, centerX);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
 		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiHudOverlay.render(context, tickDelta);

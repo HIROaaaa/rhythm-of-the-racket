@@ -66,11 +66,13 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected boolean shouldRun(ServerWorld world, EntityMaid maid) {
+		if (MaidSportsMovement.atVolley(maid)) return false;
 		return valid(maid) && super.shouldRun(world, maid);
 	}
 
 	@Override
 	protected boolean shouldKeepRunning(ServerWorld world, EntityMaid maid, long time) {
+		if (MaidSportsMovement.atVolley(maid)) return false;
 		return valid(maid) && pitcher(maid) == pitching;
 	}
 

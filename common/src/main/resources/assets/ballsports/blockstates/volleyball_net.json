@@ -1,0 +1,52 @@
+{
+  "variants": {
+    "along_x=false,part=0": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 0
+    },
+    "along_x=true,part=0": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 90
+    },
+    "along_x=false,part=1": {
+      "model": "ballsports:block/volleyball_net1",
+      "y": 0
+    },
+    "along_x=true,part=1": {
+      "model": "ballsports:block/volleyball_net1",
+      "y": 90
+    },
+    "along_x=false,part=2": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 0
+    },
+    "along_x=true,part=2": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 90
+    },
+    "along_x=false,part=3": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 0
+    },
+    "along_x=true,part=3": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 90
+    },
+    "along_x=false,part=4": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 0
+    },
+    "along_x=true,part=4": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 90
+    },
+    "along_x=false,part=5": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 0
+    },
+    "along_x=true,part=5": {
+      "model": "ballsports:block/volleyball_net0",
+      "y": 90
+    }
+  }
+}

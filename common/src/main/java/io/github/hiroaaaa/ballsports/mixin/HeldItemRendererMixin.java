@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.mixin;
+import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingRenderer;
@@ -57,6 +58,7 @@ public class HeldItemRendererMixin {
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
 		if (TableTopDownCamera.isTopDownOrBlending()
+				|| VolleyClient.first(player,hand,matrices,vertexConsumers,light)
 				|| BattingRenderer.first(player, hand, tickDelta, matrices, vertexConsumers, light)) {
 			ci.cancel();
 			return;

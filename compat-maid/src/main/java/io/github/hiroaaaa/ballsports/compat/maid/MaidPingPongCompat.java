@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
+import io.github.hiroaaaa.ballsports.sport.volleyball.VolleySession;
 
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPlaySoundEvent;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
@@ -315,6 +316,33 @@ public final class MaidPingPongCompat {
 				BallSportsServices.PLATFORM.openExtendedScreen(player, createTaskConfigProvider(maid), data -> data.writeInt(id));
 			});
 		});
+		VolleySession.maids = new VolleySession.MaidBridge() {
+			private final java.util.Map<EntityMaid,Boolean> sitting = new java.util.WeakHashMap<>();
+
+			public boolean eligible(LivingEntity e) {
+				return e instanceof EntityMaid && MaidSportsMovement.hasSportsTask((EntityMaid)e) && !e.hasVehicle();
+			}
+
+			public MaidPingPongDifficulty takeControl(LivingEntity e) {
+				EntityMaid m = (EntityMaid)e;
+				sitting.putIfAbsent(m,m.isMaidInSittingPose());
+				if (m.isMaidInSittingPose()) m.setInSittingPose(false);
+				m.getNavigation().stop();
+				MaidSportsMovement.playing(m);
+				return safePingPongData(m).difficulty();
+			}
+
+			public void release(LivingEntity e) {
+				if (!(e instanceof EntityMaid)) return;
+				EntityMaid m = (EntityMaid)e;
+				if (Boolean.TRUE.equals(sitting.remove(m))) m.setInSittingPose(true);
+				MaidSportsMovement.release(m);
+			}
+
+			public void give(LivingEntity e, ItemStack stack) {
+				if (e instanceof EntityMaid) ItemsUtil.giveItemToMaid((EntityMaid)e,stack);
+			}
+		};
 		PingPongBallEntity.registerReturnHandler((entity, stack) -> {
 			if (entity instanceof EntityMaid) {
 				ItemsUtil.giveItemToMaid((EntityMaid) entity, stack);

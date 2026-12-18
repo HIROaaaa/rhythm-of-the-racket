@@ -107,6 +107,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected boolean shouldRun(ServerWorld world, EntityMaid maid) {
+		if (MaidSportsMovement.atVolley(maid)) return false;
 		if (!super.shouldRun(world, maid) || !isValidState(maid)) {
 			return false;
 		}
@@ -115,6 +116,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 
 	@Override
 	protected boolean shouldKeepRunning(ServerWorld world, EntityMaid maid, long time) {
+		if (MaidSportsMovement.atVolley(maid)) return false;
 		return isValidState(maid) && resolveTargetTableForMaid(world, maid, 15.0) != null;
 	}
 

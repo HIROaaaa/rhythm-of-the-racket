@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.mixin;
+import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 
 import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingRenderer;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsModelPose;
@@ -62,7 +63,7 @@ public class PlayerEntityModelMixin {
 		BallSportsModelPose.PoseState st = BallSportsModelPose.stateFor(player.getUuid());
 		PlayerEntityModel<?> model = (PlayerEntityModel<?>) (Object) this;
 		float tickDelta = MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
-		if (io.github.hiroaaaa.ballsports.card.client.RoundScreen.pose(player,model,tickDelta)
+		if (VolleyClient.apply(player,model) || io.github.hiroaaaa.ballsports.card.client.RoundScreen.pose(player,model,tickDelta)
 				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientAnimator.posePlayer(player, model, tickDelta)
 				|| BattingRenderer.apply(player, model, tickDelta) || BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)) {
 			this.ballsports$billiardsPivotsDirty = true;

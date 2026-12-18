@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.core.registry;
+import io.github.hiroaaaa.ballsports.sport.volleyball.*;
 
 
 import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCoreBlock;
@@ -124,7 +125,12 @@ public final class ModBlocks {
 		Registrar.item(name, () -> new BlockItem(blockGetter.get(), new Item.Settings()), item -> { });
 	}
 
+	public static Block VOLLEY_NET, VOLLEY_FLOOR, VOLLEY_POST;
+
 	public static void register() {
+		Registrar.block("volleyball_post", () -> new Block(AbstractBlock.Settings.create().strength(2)), b -> VOLLEY_POST = b);
+		Registrar.block("volleyball_net", () -> new VolleySurface(AbstractBlock.Settings.create().strength(1).nonOpaque()), b -> VOLLEY_NET = b);
+		Registrar.block("volleyball_floor", () -> new VolleySurface(AbstractBlock.Settings.create().strength(2)), b -> VOLLEY_FLOOR = b);
 		Registrar.block("pingpong_table", () -> new PingPongTableBlock(
 				AbstractBlock.Settings.create()
 						.strength(1.0F)

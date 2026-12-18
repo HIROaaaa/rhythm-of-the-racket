@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.mixin;
+import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 
 import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientState;
@@ -76,7 +77,7 @@ public class MouseMixin {
 		if (client.player == null || client.currentScreen != null || client.getOverlay() != null) {
 			return;
 		}
-		if (BilliardsAimController.onMouseScroll(client, window, vertical)) {
+		if (VolleyClient.scroll(vertical) || BilliardsAimController.onMouseScroll(client, window, vertical)) {
 			ci.cancel();
 			return;
 		}

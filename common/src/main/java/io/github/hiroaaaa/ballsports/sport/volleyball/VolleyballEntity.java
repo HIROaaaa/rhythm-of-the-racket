@@ -1,0 +1,286 @@
+package io.github.hiroaaaa.ballsports.sport.volleyball;
+
+import io.github.hiroaaaa.ballsports.core.match.*;
+import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
+import io.github.hiroaaaa.ballsports.core.registry.*;
+import io.github.hiroaaaa.ballsports.core.match.NetPlane.Result;
+import io.github.hiroaaaa.ballsports.sport.volleyball.core.*;
+import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic.Shot;
+import net.minecraft.entity.*;
+import net.minecraft.entity.data.*;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.*;
+import net.minecraft.text.Text;
+import net.minecraft.util.math.*;
+import net.minecraft.world.World;
+import java.util.UUID;
+import static io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.RULE;
+
+public final class VolleyballEntity extends Entity {
+    public static final double DRAG = .992, GRAVITY = .038;
+    private static final TrackedData<Integer> STATUS = DataTracker.registerData(VolleyballEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    final VolleyballMatchLogic rally = new VolleyballMatchLogic();
+    private final VolleyballState state = new VolleyballState();
+    private UUID owner, session;
+    private BlockPos boardPos;
+    private ItemStack original = ItemStack.EMPTY;
+    private VolleyCourt court;
+    private boolean crossed, spent;
+    private int bounce, hold;
+    int lastHit;
+    UUID hitter;
+
+    public VolleyballEntity(EntityType<? extends VolleyballEntity> type, World world) {
+        super(type,world);
+        setNoGravity(true);
+    }
+
+    @Override
+    protected void initDataTracker(DataTracker.Builder builder) { builder.add(STATUS,0); }
+    public Shot shot() { return Shot.values()[dataTracker.get(STATUS) & 7]; }
+    public int touches() { return dataTracker.get(STATUS) >> 3 & 7; }
+    public boolean dead() { return dataTracker.get(STATUS) < 0 || isRemoved(); }
+
+    public static boolean toss(LivingEntity actor, ItemStack stack) {
+        ServerWorld world = (ServerWorld)actor.getWorld();
+        UUID uid = actor.getUuid();
+        ScoreboardBlockEntity b = ScoreboardMatchRegistry.findActiveMatchForParticipant(world,uid);
+        if (b != null && (!b.isVolley() || !uid.equals(b.getCurrentServerUuid())
+                || b.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING || b.volley.live != null
+                || world.getTime() < b.volley.pauseUntil)) return false;
+        boolean token = MatchBallHelper.isMatchBall(stack);
+        if (token && (b == null || !MatchBallHelper.matchesSession(stack,b.getPos(),b.getMatchSession()))) return false;
+        VolleyCourt c = b == null ? VolleyCourt.find(world,actor.getPos()) : b.volley.court(world);
+        if (b != null && (c == null || c.u(actor.getPos())*b.assignedSideSign(uid) < .65)) return false;
+        if (c != null && !c.near(actor.getPos())) {
+            if (b != null) return false;
+            c = null;
+        }
+        if (b == null && c != null) {
+            ScoreboardBlockEntity match = ScoreboardMatchRegistry.findActiveMatchNear(world,c.center);
+            if (match != null && match.isVolley()) return false;
+        }
+        if (b != null && !token && b.volley.deposited()) return false;
+        final VolleyCourt area = c;
+        if (!world.getEntitiesByClass(VolleyballEntity.class,actor.getBoundingBox().expand(32),
+                e -> !e.dead() && (uid.equals(e.owner) || area != null && e.court != null && area.center.equals(e.court.center))).isEmpty()) return false;
+        VolleyballEntity ball = new VolleyballEntity(ModEntities.VOLLEYBALL,world);
+        ball.owner = uid;
+        ball.court = c;
+        ball.rally.side = b != null ? b.assignedSideSign(uid) : c != null && c.u(actor.getPos()) < 0 ? -1 : 1;
+        if (b != null) {
+            ball.boardPos = b.getPos();
+            ball.session = b.getMatchSession();
+        }
+        Vec3d dir = Vec3d.fromPolar(0,actor.getYaw());
+        ball.setPosition(actor.getPos().add(0,1.45,0).add(dir.multiply(.52)));
+        ball.setVelocity(0,.46,0);
+        if (!world.spawnEntity(ball)) return false;
+        if (b == null) ball.original = stack.split(1);
+        else {
+            if (token) ScoreboardMatchRegistry.reclaimEntityMatchBalls(actor,b.getPos(),b.getMatchSession(),false,0);
+            else if (!b.volley.deposit(uid,stack)) { ball.discard(); return false; }
+            b.volley.live = ball.getUuid();
+            b.markDirty();
+        }
+        ball.animate(actor,Shot.TOSS);
+        return true;
+    }
+
+    private ScoreboardBlockEntity board() {
+        return session == null ? null : ScoreboardMatchRegistry.getLoadedActiveBoard(getWorld(),boardPos,session);
+    }
+
+    public boolean active(PlayerEntity player) {
+        if (dead() || player.isSpectator() || !player.isAlive()) return false;
+        if (getWorld().isClient && court == null && (dataTracker.get(STATUS) & 64) != 0) {
+            court = VolleyCourt.find(getWorld(),player.getPos());
+        }
+        boolean match = (dataTracker.get(STATUS) & 128) != 0;
+        ScoreboardBlockEntity b = match ? ScoreboardMatchRegistry.findActiveMatchForParticipant(getWorld(),player.getUuid()) : null;
+        return state.active(court == null ? squaredDistanceTo(player) < 144 : court.near(player.getPos()),
+                !match || b != null && b.isVolley() && (getWorld().isClient || b == board()));
+    }
+
+    public static VolleyballEntity nearby(PlayerEntity player) {
+        VolleyballEntity best = null;
+        for (VolleyballEntity ball : player.getWorld().getEntitiesByClass(VolleyballEntity.class,
+                player.getBoundingBox().expand(30), e -> e.active(player))) {
+            if (best == null || ball.squaredDistanceTo(player) < best.squaredDistanceTo(player)) best = ball;
+        }
+        return best;
+    }
+
+    public static void swing(PlayerEntity player, int tier) {
+        VolleyballEntity ball = nearby(player);
+        if (ball == null || tier < 1 || tier > 9) return;
+        ball.hit(player,tier/9.0,null,null);
+    }
+
+    public boolean spikeReady(LivingEntity actor) {
+        return !actor.isOnGround() && court != null && getY() > court.center.y + RULE.top
+                && Math.abs(court.u(actor.getPos())) <= RULE.attackLine;
+    }
+
+    void hit(LivingEntity actor, double power, Shot requested, Vec3d target) {
+        if (dead() || age-lastHit < 4 || actor.getEyePos().squaredDistanceTo(getPos()) > 2.4*2.4) return;
+        ScoreboardBlockEntity b = board();
+        UUID uid = actor.getUuid();
+        int team = b != null ? b.assignedSideSign(uid) : court == null ? -rally.side : court.u(actor.getPos()) < 0 ? -1 : 1;
+        boolean serve = shot() == Shot.TOSS;
+        if (serve && !uid.equals(owner) || team == 0 || session != null && b == null) return;
+        if (serve) team = rally.side;
+        if (court != null && court.u(getPos())*team < -.14) return;
+        if (b != null && court.u(actor.getPos())*team < 0) return;
+        boolean high = spikeReady(actor);
+        Shot type = serve ? Shot.SERVE : high && team != rally.side && Math.abs(court.u(getPos())) < 1.25
+                ? Shot.BLOCK : high && requested != Shot.SET ? Shot.SPIKE
+                : requested == Shot.SET || requested == null && getY() > actor.getEyeY()+.18 ? Shot.SET : Shot.BUMP;
+        String fault = rally.contact(uid,team,type);
+        if (fault != null && court != null) { end(-team,fault,false); return; }
+        crossed = false;
+        lastHit = age;
+        hitter = uid;
+        Vec3d aim = target == null ? actor.getRotationVec(1) : target.subtract(getPos());
+        Vec3d dir = new Vec3d(aim.x,0,aim.z).normalize();
+        double speed = .25 + .36*power;
+        double lift = .44 + .12*power;
+        if (type == Shot.SERVE) {
+            speed = .4 + .42*power;
+            lift = .29 + .16*power + .16*aim.normalize().y;
+            if (!actor.isOnGround()) { speed += .12; lift -= .06; }
+        } else if (type == Shot.SET) {
+            speed *= .65;
+            lift += .08;
+        } else if (type == Shot.SPIKE) {
+            speed = .83 + .48*power;
+            lift = -.18 - .22*power;
+            hold = 1;
+        } else if (type == Shot.BLOCK) {
+            speed = .16 + .55*getVelocity().horizontalLength();
+            lift = getVelocity().y < -.18 ? .24 : -.08;
+        }
+        if (target != null && type != Shot.BLOCK) {
+            double ticks = type == Shot.SPIKE ? Math.max(5,aim.horizontalLength()/speed)
+                    : type == Shot.SERVE ? 27 : type == Shot.SET ? 29 : 25;
+            double travel = (1-Math.pow(DRAG,ticks))/(1-DRAG);
+            speed = Math.min(speed,aim.horizontalLength()/travel);
+            lift = MathHelper.clamp((aim.y+GRAVITY*(ticks-travel)/(1-DRAG))/travel,-.65,.65);
+        }
+        setVelocity(dir.multiply(speed).add(0,lift,0));
+        velocityDirty = true;
+        animate(actor,type);
+        boolean spike = type == Shot.SPIKE;
+        playSound(spike ? SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST : SoundEvents.ENTITY_SNOWBALL_THROW,.62F,spike ? 1.5F : .8F);
+        if (spike) for (int i=0;i<16;i++) {
+            double t = Math.PI*i/8;
+            ((ServerWorld)getWorld()).spawnParticles(ParticleTypes.CLOUD,getX()+.42*Math.cos(t),getY(),getZ()+.42*Math.sin(t),1,0,0,0,.02);
+        }
+    }
+
+    private void animate(LivingEntity actor, Shot type) {
+        dataTracker.set(STATUS,type.ordinal() | Math.min(3,rally.touches)<<3 | (court == null ? 0 : 64) | (session == null ? 0 : 128));
+        ModNetworking.broadcastEntityAnim((ServerWorld)getWorld(),actor,(byte)(10+type.ordinal()),null,null,1,10,0);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (getWorld().isClient) {
+            if (shot() == Shot.SPIKE && !dead()) getWorld().addParticle(ParticleTypes.CLOUD,getX(),getY(),getZ(),0,0,0);
+            return;
+        }
+        if (spent) {
+            if (--bounce <= 0) discard();
+            else {
+                setPosition(getPos().add(getVelocity()));
+                setVelocity(getVelocity().multiply(.94).add(0,-GRAVITY,0));
+            }
+            return;
+        }
+        if (session != null && (board() == null || !getUuid().equals(board().volley.live))) { discard(); return; }
+        if (hold > 0) { hold--; return; }
+        if (age > 400 || getY() < getWorld().getBottomY()+1 || court != null && !court.intact(getWorld())) {
+            end(-rally.side,"timeout",false);
+            return;
+        }
+        Vec3d velocity = getVelocity();
+        int steps = Math.max(1,(int)Math.ceil(velocity.length()/.12));
+        for (int i=0;i<steps;i++) {
+            Vec3d p = getPos(), q = p.add(velocity.multiply(1.0/steps));
+            if (court != null) {
+                Vec3d a = p.subtract(court.center), d = q.subtract(court.center);
+                Result cross = RULE.sweep(court.x,0,a.x,a.y,a.z,d.x,d.y,d.z);
+                if (cross == Result.UNDER) { end(-rally.side,"under",false); return; }
+                if (cross == Result.MESH) {
+                    setVelocity(-velocity.x*.24, Math.min(-.08,velocity.y*.25),-velocity.z*.24);
+                    velocityDirty = true;
+                    playSound(SoundEvents.BLOCK_WOOL_HIT,.55F,.7F);
+                    return;
+                }
+                if (cross == Result.OVER) {
+                    crossed = court.u(q)*rally.side <= 0;
+                    if (crossed && Math.min(a.y,d.y)<RULE.top+.1) {
+                        velocity = velocity.multiply(.91,.85,.91);
+                        playSound(SoundEvents.BLOCK_WOOL_HIT,.4F,1.3F);
+                    }
+                }
+            }
+            BlockPos block = BlockPos.ofFloored(q.add(0,-.13,0));
+            net.minecraft.block.BlockState s = getWorld().getBlockState(block);
+            if (!s.isOf(ModBlocks.VOLLEY_NET) && !s.getCollisionShape(getWorld(),block).isEmpty()) {
+                boolean in = court != null && RULE.inside(court.u(q),court.w(q)) && block.getY() == court.center.y-1;
+                int winner = VolleyballMatchLogic.landing(rally.side,crossed,in,court == null ? 0 : court.u(q));
+                end(winner,shot()==Shot.TOSS ? "miss" : in ? "land" : "out",velocity.y < 0);
+                return;
+            }
+            setPosition(q);
+        }
+        setVelocity(velocity.multiply(DRAG).add(RULE.windAccel,-GRAVITY,0));
+    }
+
+    private void end(int winner, String reason, boolean ground) {
+        ScoreboardBlockEntity b = board();
+        UUID recipient = state.finish(owner,b == null ? null : b.getCurrentServerUuid());
+        if (recipient == null) return;
+        spent = true;
+        dataTracker.set(STATUS,dataTracker.get(STATUS) | Integer.MIN_VALUE);
+        ServerWorld world = (ServerWorld)getWorld();
+        if (b != null) {
+            b.volley.live = null;
+            b.awardPointBySideSign(getUuid(),winner,"volley."+reason,shot()==Shot.SPIKE && winner==rally.side);
+        } else if (!original.isEmpty()) {
+            VolleySession.give(world,recipient,original,getPos());
+            original = ItemStack.EMPTY;
+            Entity server = world.getEntity(owner);
+            if (server instanceof PlayerEntity) ((PlayerEntity)server).sendMessage(Text.translatable("volley."+reason),true);
+        }
+        if (!ground) { discard(); return; }
+        playSound(SoundEvents.BLOCK_SLIME_BLOCK_FALL,.55F,1.25F);
+        if (shot()==Shot.SPIKE) world.spawnParticles(ParticleTypes.POOF,getX(),getY(),getZ(),12,.3,.04,.3,.04);
+        double up = Math.min(.24,-getVelocity().y*.38);
+        bounce = Math.max(1,(int)(2*up/GRAVITY));
+        setVelocity(getVelocity().multiply(.18,0,.18).add(0,up,0));
+    }
+
+    @Override
+    protected void writeCustomDataToNbt(NbtCompound tag) {
+        if (!original.isEmpty()) {
+            tag.putUuid("Owner",owner);
+            tag.put("Ball",original.encode(getWorld().getRegistryManager()));
+        }
+    }
+
+    @Override
+    protected void readCustomDataFromNbt(NbtCompound tag) {
+        // A reloaded practice ball is dead. Match inventory is held by the persistent board.
+        if (!tag.containsUuid("Owner")) { spent = true; return; }
+        owner = tag.getUuid("Owner");
+        original = ItemStack.fromNbtOrEmpty(getWorld().getRegistryManager(),tag.getCompound("Ball"));
+        age = 401;
+    }
+}

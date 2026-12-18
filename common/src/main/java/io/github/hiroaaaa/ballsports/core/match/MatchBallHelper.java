@@ -39,7 +39,7 @@ public final class MatchBallHelper {
 	}
 
 	public static boolean isBallItem(ItemStack stack) {
-		return !stack.isEmpty() && (stack.isOf(ModItems.SHUTTLECOCK) || stack.isOf(ModItems.PINGPONG_BALL));
+		return !stack.isEmpty() && (stack.isOf(ModItems.VOLLEYBALL) || stack.isOf(ModItems.SHUTTLECOCK) || stack.isOf(ModItems.PINGPONG_BALL));
 	}
 
 	public static boolean isMatchBall(ItemStack stack) {
@@ -142,6 +142,7 @@ public final class MatchBallHelper {
 		if (board == null || !board.isParticipant(living.getUuid())) {
 			return false;
 		}
+		if (board.isVolley()) return stack.isOf(ModItems.VOLLEYBALL) && living.getUuid().equals(board.getCurrentServerUuid());
 		if (board.isBadmintonMode()) {
 			return stack.isOf(ModItems.SHUTTLECOCK);
 		}
