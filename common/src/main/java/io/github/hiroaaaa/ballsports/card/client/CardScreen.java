@@ -480,13 +480,6 @@ public final class CardScreen extends Screen {
             clearAndInit();
             return true;
         }
-        // The sneak key never reaches the player while a screen is open, so the chair releases here.
-        if (client.player != null && client.options.sneakKey.matchesKey(keyCode, scanCode)
-                && table.seat(client.player.getUuid()) >= 0) {
-            manage(24, 0);
-            close();
-            return true;
-        }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 

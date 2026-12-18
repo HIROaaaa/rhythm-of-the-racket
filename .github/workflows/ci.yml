@@ -60,9 +60,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rhythm-of-the-racket-mc1.21.1-neoforge
-          path: |
-            neoforge/build/libs/Rhythm-of-the-Racket-*.jar
-            !neoforge/build/libs/*-dev*.jar
-            !neoforge/build/libs/*-sources*.jar
+          path: build/libs/Rhythm-of-the-Racket-*-neoforge.jar
           if-no-files-found: error
           retention-days: 14

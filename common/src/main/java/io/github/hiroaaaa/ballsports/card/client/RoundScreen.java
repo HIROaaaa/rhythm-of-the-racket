@@ -12,6 +12,8 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
@@ -64,6 +66,7 @@ public final class RoundScreen extends Screen {
     }
     private Action popup;
     private long notice,seatNoticeUntil;
+    private final SeatExitGuard exitGuard=new SeatExitGuard();
     private final CardSeatMenu seatMenu=new CardSeatMenu();
     private ButtonWidget switchButton;
     private String seatNotice;
@@ -206,9 +209,29 @@ public final class RoundScreen extends Screen {
         button(label("leave"),()->leaveSeat());
     }
 
+    // A departing player keeps a logical seat until the round ends.
+    private int mountedSeat() {
+        if (client.player==null || !(client.player.getVehicle() instanceof CardSeatEntity)) return -1;
+        CardSeatEntity chair=(CardSeatEntity)client.player.getVehicle();
+        return chair.table()==table ? table.seat(client.player.getUuid()) : -1;
+    }
+
+    private boolean sneakDown() {
+        if (hasShiftDown()) return true;
+        InputUtil.Key key=InputUtil.fromTranslationKey(client.options.sneakKey.getBoundKeyTranslationKey());
+        return key.getCategory()==InputUtil.Type.KEYSYM && key.getCode()>=0
+                && InputUtil.isKeyPressed(client.getWindow().getHandle(),key.getCode());
+    }
+
+    @Override public boolean keyReleased(int key,int scan,int mods) {
+        exitGuard.observeRelease(sneakDown());
+        return super.keyReleased(key,scan,mods);
+    }
+
     @Override protected void init() {
+        exitGuard.opened(sneakDown());
         View incoming=table.hand();
-        int nextSeat=table.seat(client.player.getUuid());
+        int nextSeat=mountedSeat();
         int previousOffset=fan.offset;
         int previousSeat=seat;
         boolean changed=fan.update(nextSeat,incoming);
@@ -263,11 +286,11 @@ public final class RoundScreen extends Screen {
         }
     }
     @Override public void tick() {
+        exitGuard.observeRelease(sneakDown());
         BlockPos p=table.getPos();
         if (table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) close();
-        else if (seat>=0 && (table.seat(client.player.getUuid())<0
-                || captured && !(client.player.getVehicle() instanceof CardSeatEntity))) close();
-        else if (version!=table.revision() || table.hand()!=v) clearAndInit();
+        else if (seat>=0 && table.seat(client.player.getUuid())<0) close();
+        else if (seat!=mountedSeat() || version!=table.revision() || table.hand()!=v) clearAndInit();
     }
     @Override public boolean shouldPause() { return false; }
     @Override public boolean keyPressed(int key,int scan,int mods) {
@@ -287,9 +310,12 @@ public final class RoundScreen extends Screen {
             return true;
         }
 
-        if (seat>=0 && client.options.sneakKey.matchesKey(key,scan)) {
-            leaveSeat();
-            return true;
+        if (client.options.sneakKey.matchesKey(key,scan)) {
+            boolean blocked=popup!=null || seatMenu.isOpen() || getFocused() instanceof TextFieldWidget;
+            if (exitGuard.press(mountedSeat()>=0,blocked)) {
+                leaveSeat();
+                return true;
+            }
         }
         return super.keyPressed(key,scan,mods);
     }
