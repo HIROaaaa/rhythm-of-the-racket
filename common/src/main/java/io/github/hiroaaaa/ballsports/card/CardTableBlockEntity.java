@@ -762,7 +762,7 @@ public class CardTableBlockEntity extends BlockEntity {
             }
             return;
         }
-        if (action==24 && s>=0) {
+        if (action==24 && s>=0 && mounted(player)) {
             release(s);
             if (playing) {
                 absent|=1<<s;

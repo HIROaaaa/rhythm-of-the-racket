@@ -60,9 +60,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rhythm-of-the-racket-mc1.20.1-forge
-          path: |
-            forge/build/libs/Rhythm-of-the-Racket-*.jar
-            !forge/build/libs/*-dev*.jar
-            !forge/build/libs/*-sources*.jar
+          path: build/libs/Rhythm-of-the-Racket-*-forge.jar
           if-no-files-found: error
           retention-days: 14

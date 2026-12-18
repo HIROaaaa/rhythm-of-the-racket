@@ -10,7 +10,7 @@
  * 光看"BUILD SUCCESSFUL + 文件存在"无法区分新旧产物（1.6.0 与 1.7.0 都是 95081 字节）。
  * 必须打开 jar 看内容。
  *
- * 用法：node tools/verify_jar.js 1.7.0 [新增符号1,新增符号2] [应消失符号1]
+ * 用法：node tools/verify_jar.js [版本或当前成品路径] [新增符号1,新增符号2] [应消失符号1]
  */
 'use strict';
 
@@ -55,33 +55,26 @@ function readZipEntry(file, name) {
   return null;
 }
 
-const version = process.argv[2];
-if (!version) {
-  console.error('用法：node tools/verify_jar.js <version> [新增符号,..] [应消失符号,..]');
+const properties = fs.readFileSync(path.join(ROOT, 'gradle.properties'), 'utf8');
+const property = name => properties.split(/\r?\n/).find(line => line.startsWith(name + '=')).split('=')[1].trim();
+const loader = 'forge';
+let releaseRoot = path.basename(path.dirname(ROOT)) === '.ai' ? path.resolve(ROOT, '../..') : ROOT;
+if (fs.statSync(path.join(releaseRoot, '.git'), {throwIfNoEntry: false})?.isFile()) {
+  releaseRoot = path.dirname(require('node:child_process').execFileSync('git',
+    ['rev-parse', '--path-format=absolute', '--git-common-dir'], {cwd: releaseRoot, encoding: 'utf8'}).trim());
+}
+const libs = path.join(releaseRoot, 'build', 'libs');
+const arg = process.argv[2] || property('mod_version');
+const version = arg.endsWith('.jar') ? property('mod_version') : arg;
+const fileName = `Rhythm-of-the-Racket-${version}-mc${property('minecraft_version')}-${loader}.jar`;
+const jar = path.join(libs, fileName);
+if (path.basename(fileName) !== fileName || (arg.endsWith('.jar') && path.resolve(arg) !== jar)) {
+  console.error('请使用当前分支根目录下的正式成品：' + jar);
   process.exit(2);
 }
 const expectPresent = (process.argv[3] || '').split(',').filter(Boolean);
 const expectAbsent = (process.argv[4] || '').split(',').filter(Boolean);
 
-function resolveJarPath(spec) {
-  if (fs.existsSync(spec)) return path.resolve(spec);
-  const libsDir = path.join(ROOT, 'build', 'libs');
-  if (fs.existsSync(libsDir)) {
-    const escapedSpec = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`^(?:Rhythm-of-the-Racket|ballsports|pingpong)-${escapedSpec}(?:-.*)?\\.jar$`);
-    const matches = fs.readdirSync(libsDir)
-      .filter((f) => re.test(f))
-      .sort((a, b) => {
-        const aPref = a.startsWith('Rhythm-of-the-Racket-') ? 0 : 1;
-        const bPref = b.startsWith('Rhythm-of-the-Racket-') ? 0 : 1;
-        return aPref !== bPref ? aPref - bPref : a.localeCompare(b);
-      });
-    if (matches.length > 0) return path.join(libsDir, matches[0]);
-  }
-  return path.join(libsDir, `Rhythm-of-the-Racket-${spec}.jar`);
-}
-
-const jar = resolveJarPath(version);
 if (!fs.existsSync(jar)) {
   console.error(`❌ 找不到产物 ${jar}`);
   process.exit(1);
@@ -98,17 +91,18 @@ console.log(`=== 产物自检 ${path.basename(jar)}（${bytes.length} 字节）=
 
 // ① 元数据 version 校验（兼容 Fabric / Forge / NeoForge）
 const fmj = readZipEntry(jar, 'fabric.mod.json');
-const modsToml = readZipEntry(jar, 'META-INF/mods.toml') || readZipEntry(jar, 'META-INF/neoforge.mods.toml');
+const modsToml = readZipEntry(jar, loader === 'forge' ? 'META-INF/mods.toml' : 'META-INF/neoforge.mods.toml');
+check('当前加载器元数据存在', !!modsToml);
 if (fmj) {
   const text = fmj.toString('utf8');
   const m = /"version"\s*:\s*"([^"]+)"/.exec(text);
   const got = m ? m[1] : '(未找到)';
-  check('fabric.mod.json 版本号与期望一致', got === version || path.basename(jar).includes(`-${got}-`), `jar=${path.basename(jar)} / 内嵌 v${got}`);
+  check('fabric.mod.json 版本号与期望一致', got === version, `jar=${path.basename(jar)} / 内嵌 v${got}`);
 } else if (modsToml) {
   const text = modsToml.toString('utf8');
   const m = /version\s*=\s*"([^"]+)"/.exec(text);
   const got = m ? m[1] : '(未找到)';
-  check('mods.toml 版本号与期望一致', got === version || path.basename(jar).includes(`-${got}-`), `jar=${path.basename(jar)} / 内嵌 v${got}`);
+  check('mods.toml 版本号与期望一致', got === version, `jar=${path.basename(jar)} / 内嵌 v${got}`);
 } else {
   check('元数据文件存在', false);
 }
@@ -125,6 +119,7 @@ function classOf(spec) {
 }
 
 const entityClass = readZipEntry(jar, DEFAULT_CLASS);
+check('核心实体字节码存在', !!entityClass);
 
 /**
  * 检查一个"期望存在"的符号。

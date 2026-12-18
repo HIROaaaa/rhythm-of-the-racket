@@ -2,6 +2,9 @@
 .architectury-transformer/
 build/
 run/
+/tmp/
+crash-reports/
+*.class
 out/
 logs/
 common/logs/

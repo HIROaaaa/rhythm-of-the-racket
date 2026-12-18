@@ -48,10 +48,30 @@ subprojects {
 	}
 }
 
-tasks.register('collectReleaseJars', Copy) {
-	dependsOn ':forge:remapJar'
-	from(project(':forge').layout.buildDirectory.dir('libs')) {
-		include "${rootProject.archives_base_name}-${rootProject.mod_version}-mc${rootProject.minecraft_version}-forge.jar"
-	}
-	into layout.buildDirectory.dir('libs')
+// Source snapshots under .ai share the owning checkout's release directory.
+def releaseRoot = rootDir.parentFile?.name == '.ai' ? rootDir.parentFile.parentFile : rootDir
+if (new File(releaseRoot, '.git').isFile()) {
+    def gitDir = providers.exec {
+        commandLine 'git', 'rev-parse', '--path-format=absolute', '--git-common-dir'
+    }.standardOutput.asText.get().trim()
+    releaseRoot = file(gitDir).parentFile
+}
+def releaseName = "${archives_base_name}-${mod_version}-mc${minecraft_version}-forge.jar"
+def releaseJar = new File(releaseRoot, "build/libs/${releaseName}")
+def remapped = project(':forge').layout.buildDirectory.file("libs/${releaseName}")
+
+// Track one output file, never a shared directory that another loader also writes to.
+def collectReleaseJars = tasks.register('collectReleaseJars') {
+    dependsOn ':forge:remapJar'
+    inputs.file(remapped)
+    outputs.file(releaseJar)
+    doLast {
+        copy {
+            from remapped
+            into releaseJar.parentFile
+        }
+    }
+}
+project(':forge').tasks.named('build') {
+    dependsOn collectReleaseJars
 }
