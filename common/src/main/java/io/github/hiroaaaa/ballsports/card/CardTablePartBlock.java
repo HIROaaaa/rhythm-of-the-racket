@@ -7,11 +7,14 @@ import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.state.StateManager;
+import net.minecraft.state.property.DirectionProperty;
+import net.minecraft.state.property.EnumProperty;
 import net.minecraft.state.property.IntProperty;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
@@ -20,25 +23,44 @@ public class CardTablePartBlock extends Block {
 
     public static final IntProperty DX = IntProperty.of("dx", 0, 4);
     public static final IntProperty DZ = IntProperty.of("dz", 0, 4);
+    public static final DirectionProperty FACING = CardTableBlock.FACING;
+    public static final EnumProperty<CardLayout> LAYOUT = CardTableBlock.LAYOUT;
+    public static final IntProperty SEATS = CardTableBlock.SEATS;
 
     public CardTablePartBlock(Settings settings) {
         super(settings);
-        this.setDefaultState(this.stateManager.getDefaultState().with(DX, 0).with(DZ, 0));
+        this.setDefaultState(this.stateManager.getDefaultState()
+                .with(DX, 0).with(DZ, 0)
+                .with(FACING, Direction.NORTH)
+                .with(LAYOUT, CardLayout.SQUARE)
+                .with(SEATS, 4));
     }
 
     @Override
     protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        builder.add(DX, DZ);
+        builder.add(DX, DZ, FACING, LAYOUT, SEATS);
+    }
+
+    private static int offsetX(BlockState state) {
+        return state.get(DX) == 4 ? -2 : state.get(DX) - 1;
+    }
+
+    private static int offsetZ(BlockState state) {
+        return state.get(DZ) == 4 ? -2 : state.get(DZ) - 1;
+    }
+
+    private static VoxelShape shapeFor(BlockState state) {
+        return CardShapes.forState(state, offsetX(state), offsetZ(state));
     }
 
     @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return CardShapes.at(world, centerPosOf(pos, state), pos);
+        return shapeFor(state);
     }
 
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return CardShapes.at(world, centerPosOf(pos, state), pos);
+        return shapeFor(state);
     }
 
     @Override

@@ -94,7 +94,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 		return ModBlocks.BILLIARDS_TABLE_ITEM;
 	}
 
-	protected BlockState createPartState(int dx, int dz) {
+	protected BlockState createPartState(Direction facing, int dx, int dz) {
 		Block partBlock = getPartBlock();
 		if (partBlock == null) {
 			return null;
@@ -102,7 +102,8 @@ public class BilliardsTableBlock extends BlockWithEntity {
 		int base = getPartOffsetBase();
 		return partBlock.getDefaultState()
 				.with(BilliardsTablePartBlock.DX, dx + base)
-				.with(BilliardsTablePartBlock.DZ, dz + base);
+				.with(BilliardsTablePartBlock.DZ, dz + base)
+				.with(BilliardsTablePartBlock.FACING, facing);
 	}
 
 	@Override
@@ -163,12 +164,53 @@ public class BilliardsTableBlock extends BlockWithEntity {
 					continue;
 				}
 				BlockPos p = centerPos.add(dx, 0, dz);
-				BlockState partState = tableBlock.createPartState(dx, dz);
+				BlockState partState = tableBlock.createPartState(facing, dx, dz);
 				if (partState != null) {
 					world.setBlockState(p, partState, Block.NOTIFY_ALL);
 				}
 			}
 		}
+	}
+
+	/**
+	 * Re-stamps the table facing onto every footprint part. Part shapes are pure state lookups,
+	 * so parts saved before FACING existed (default EAST) are corrected here on the main thread.
+	 */
+	public static void syncPartFacings(World world, BlockPos centerPos, BlockState centerState) {
+		if (centerState == null || !(centerState.getBlock() instanceof BilliardsTableBlock)) {
+			return;
+		}
+		BilliardsTableBlock tableBlock = (BilliardsTableBlock) centerState.getBlock();
+		Direction facing = centerState.contains(FACING) ? centerState.get(FACING) : Direction.EAST;
+		int hx = tableBlock.getHalfSpanX(facing);
+		int hz = tableBlock.getHalfSpanZ(facing);
+		for (int dx = -hx; dx <= hx; dx++) {
+			for (int dz = -hz; dz <= hz; dz++) {
+				if (dx == 0 && dz == 0) {
+					continue;
+				}
+				BlockPos p = centerPos.add(dx, 0, dz);
+				BlockState part = world.getBlockState(p);
+				BlockState synced = withPartFacing(part, facing);
+				if (synced != part) {
+					world.setBlockState(p, synced, Block.NOTIFY_ALL);
+				}
+			}
+		}
+	}
+
+	private static BlockState withPartFacing(BlockState part, Direction facing) {
+		if (part.getBlock() instanceof BilliardsTablePartBlock) {
+			return part.get(BilliardsTablePartBlock.FACING) == facing
+					? part
+					: part.with(BilliardsTablePartBlock.FACING, facing);
+		}
+		if (part.getBlock() instanceof SnookerTablePartBlock) {
+			return part.get(SnookerTablePartBlock.FACING) == facing
+					? part
+					: part.with(SnookerTablePartBlock.FACING, facing);
+		}
+		return part;
 	}
 
 	@Override

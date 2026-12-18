@@ -2,44 +2,23 @@ package io.github.hiroaaaa.ballsports.card;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.block.BlockState;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
 
 final class CardShapes {
     private static final Map<Integer, VoxelShape> CACHE = new ConcurrentHashMap<>();
 
-    static final class Frame {
-        private double time=-1;
-        private final VoxelShape[] parts=new VoxelShape[25];
-
-        VoxelShape get(CardTableBlockEntity table,Direction front,int dx,int dz,double t) {
-            if (time!=t) {
-                java.util.Arrays.fill(parts,null);
-                time=t;
-            }
-            int slot=(dx+2)*5+dz+2;
-            if (parts[slot]==null) parts[slot]=build(table.fromPreset(),table.fromSeatCount(),
-                    table.rules.layout(),table.rules.seats(),front,dx,dz,t);
-            return parts[slot];
-        }
-    }
-
-    static VoxelShape at(BlockView world, BlockPos center, BlockPos pos) {
-        BlockEntity be = world.getBlockEntity(center);
-        if (!(be instanceof CardTableBlockEntity)) return VoxelShapes.empty();
-        CardTableBlockEntity table = (CardTableBlockEntity) be;
-        if (!be.getCachedState().contains(Properties.HORIZONTAL_FACING)) return VoxelShapes.empty();
-        Direction front = be.getCachedState().get(Properties.HORIZONTAL_FACING);
-        CardLayout layout = table.rules.layout();
-        int count = table.rules.seats();
-        int dx = pos.getX() - center.getX(), dz = pos.getZ() - center.getZ();
-        double t=table.progress(0);
-        if (t<1) return table.frame.get(table,front,dx,dz,t);
+    /**
+     * Pure state lookup used by every shape/light query. Chunk light and render workers run
+     * while chunks are still loading, so the seat layout must be read from the block state
+     * instead of the block entity (which would force a main-thread chunk load).
+     */
+    static VoxelShape forState(BlockState state, int dx, int dz) {
+        Direction front = state.get(CardTableBlock.FACING);
+        CardLayout layout = state.get(CardTableBlock.LAYOUT);
+        int count = state.get(CardTableBlock.SEATS);
         int key = (((layout.ordinal()*10+count)*6+front.ordinal())*5+dx+2)*5+dz+2;
         return CACHE.computeIfAbsent(key, ignored -> build(layout,count,layout,count,front,dx,dz,1));
     }

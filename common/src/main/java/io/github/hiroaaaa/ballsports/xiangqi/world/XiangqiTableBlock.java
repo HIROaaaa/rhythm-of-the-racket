@@ -93,6 +93,9 @@ public class XiangqiTableBlock extends BlockWithEntity {
         if (partBlock == null) {
             return;
         }
+        BlockState centerState = world.getBlockState(pos);
+        Direction facing = centerState.contains(Properties.HORIZONTAL_FACING)
+                ? centerState.get(Properties.HORIZONTAL_FACING) : Direction.SOUTH;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) {
@@ -104,8 +107,37 @@ public class XiangqiTableBlock extends BlockWithEntity {
                 }
                 BlockState partState = partBlock.getDefaultState()
                         .with(XiangqiTablePartBlock.DX, dx + 1)
-                        .with(XiangqiTablePartBlock.DZ, dz + 1);
+                        .with(XiangqiTablePartBlock.DZ, dz + 1)
+                        .with(XiangqiTablePartBlock.FACING, facing);
                 world.setBlockState(p, partState, Block.NOTIFY_ALL);
+            }
+        }
+    }
+
+    /**
+     * Re-stamps the table facing onto every footprint part, repairing saves written before the
+     * part state carried FACING (default SOUTH). Runs on the main thread.
+     */
+    public static void syncPartFacings(World world, BlockPos pos, BlockState centerState) {
+        if (centerState == null || !(centerState.getBlock() instanceof XiangqiTableBlock)) {
+            return;
+        }
+        Direction facing = centerState.contains(Properties.HORIZONTAL_FACING)
+                ? centerState.get(Properties.HORIZONTAL_FACING) : Direction.SOUTH;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                BlockPos p = pos.add(dx, 0, dz);
+                BlockState part = world.getBlockState(p);
+                if (!(part.getBlock() instanceof XiangqiTablePartBlock)) {
+                    continue;
+                }
+                if (part.get(XiangqiTablePartBlock.FACING) == facing) {
+                    continue;
+                }
+                world.setBlockState(p, part.with(XiangqiTablePartBlock.FACING, facing), Block.NOTIFY_ALL);
             }
         }
     }

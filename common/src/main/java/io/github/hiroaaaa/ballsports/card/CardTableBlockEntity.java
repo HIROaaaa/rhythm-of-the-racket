@@ -188,7 +188,6 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private int forfeited;
-    final CardShapes.Frame frame=new CardShapes.Frame();
     private long pickupTick=-100;
     private int pickupSeat, pickupCount;
 
@@ -848,6 +847,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 }
                 refreshSeats();
                 syncHost(true);
+                syncShapeState();
             }
             while (rules.multiplier() > stake.getMaxCount()) rules.cycle(7);
             if (shapeChange) {
@@ -917,6 +917,7 @@ public class CardTableBlockEntity extends BlockEntity {
             rules.resize(count);
             refreshSeats();
             syncHost(true);
+            syncShapeState();
             morphStartTick=world.getTime();
         }
         roundId=revision+1;
@@ -1214,7 +1215,10 @@ public class CardTableBlockEntity extends BlockEntity {
 
     public static void serverTick(World world, BlockPos pos, BlockState state, CardTableBlockEntity table) {
         if ((table.firstTick || world.getTime()%10==0) && table.refreshSeats()) table.sync();
-        if (table.firstTick) CardTableBlock.placeParts(world,pos);
+        if (table.firstTick) {
+            CardTableBlock.placeParts(world,pos);
+            table.syncShapeState();
+        }
         table.firstTick=false;
         if (world.getTime()%10==0) table.updateWatchers(false);
         if (world.getTime()%10==0) table.reconcileMaidSeats((ServerWorld)world);
@@ -1279,6 +1283,12 @@ public class CardTableBlockEntity extends BlockEntity {
                 table.syncHost(true);
                 table.cancel();
             }
+        }
+    }
+
+    private void syncShapeState() {
+        if (world != null && !world.isClient) {
+            CardTableBlock.syncShapeState(world, pos, this);
         }
     }
 
