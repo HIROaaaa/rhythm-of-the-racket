@@ -51,13 +51,14 @@ public class SnookerTableBlock extends BilliardsTableBlock {
 	}
 
 	@Override
-	protected BlockState createPartState(int dx, int dz) {
+	protected BlockState createPartState(Direction facing, int dx, int dz) {
 		Block partBlock = getPartBlock();
 		if (partBlock == null) {
 			return null;
 		}
 		return partBlock.getDefaultState()
 				.with(SnookerTablePartBlock.DX, dx + 3)
-				.with(SnookerTablePartBlock.DZ, dz + 3);
+				.with(SnookerTablePartBlock.DZ, dz + 3)
+				.with(SnookerTablePartBlock.FACING, facing);
 	}
 }

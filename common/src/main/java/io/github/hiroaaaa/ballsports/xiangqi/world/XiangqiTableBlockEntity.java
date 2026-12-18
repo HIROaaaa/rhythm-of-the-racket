@@ -1322,7 +1322,11 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         ServerWorld sw = (ServerWorld) world;
         if (table.firstTick) {
             XiangqiTableBlock.placeParts(world, pos);
+            XiangqiTableBlock.syncPartFacings(world, pos, state);
             table.firstTick = false;
+        }
+        if (sw.getTime() % 20 == 0) {
+            XiangqiTableBlock.syncPartFacings(world, pos, state);
         }
         if (table.recover) {
             table.recover = false;

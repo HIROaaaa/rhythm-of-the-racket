@@ -3,9 +3,15 @@ package io.github.hiroaaaa.ballsports.card;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import net.minecraft.util.StringIdentifiable;
 
-public enum CardLayout {
+public enum CardLayout implements StringIdentifiable {
     SQUARE(0x166954), OVAL(0x184467), PARTY(0x762954), DEALER(0x176d72);
+
+    @Override
+    public String asString() {
+        return name().toLowerCase(java.util.Locale.ROOT);
+    }
 
     // Local chair joinery, shared by the mesh and the rotated collision sampler.
     public interface Part {

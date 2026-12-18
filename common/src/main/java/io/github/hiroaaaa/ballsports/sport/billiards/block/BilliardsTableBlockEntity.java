@@ -263,6 +263,10 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			return;
 		}
 		ServerWorld serverWorld = (ServerWorld) world;
+		// Parts carry the table facing on their own state; repair saves written before that.
+		if (world.getTime() % 20 == 0) {
+			BilliardsTableBlock.syncPartFacings(world, pos, state);
+		}
 		be.indexBoundMaids();
 		if (be.seriesSession != null) {
 			be.indexSeriesMaids();

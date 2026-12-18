@@ -8,12 +8,14 @@ import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.state.StateManager;
+import net.minecraft.state.property.DirectionProperty;
 import net.minecraft.state.property.IntProperty;
+import net.minecraft.state.property.Properties;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldView;
@@ -21,36 +23,41 @@ import net.minecraft.world.WorldView;
 /**
  * Outer placeholder blocks for the 5x3 Billiards Table footprint.
  * Delegates interaction and linked teardown back to the center anchor block.
+ *
+ * <p>The footprint slice is stored on the part itself (DX/DZ + FACING) so that shape and
+ * light queries stay pure state functions and never read the anchor block while a chunk
+ * is still loading.
  */
 public class BilliardsTablePartBlock extends Block {
 
 	public static final IntProperty DX = IntProperty.of("dx", 0, 4);
 	public static final IntProperty DZ = IntProperty.of("dz", 0, 4);
+	public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
 
 	public BilliardsTablePartBlock(Settings settings) {
 		super(settings.dynamicBounds());
-		this.setDefaultState(this.stateManager.getDefaultState().with(DX, 2).with(DZ, 2));
+		this.setDefaultState(this.stateManager.getDefaultState()
+				.with(DX, 2).with(DZ, 2).with(FACING, Direction.EAST));
 	}
 
 	@Override
 	protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-		builder.add(DX, DZ);
+		builder.add(DX, DZ, FACING);
+	}
+
+	/** Pure state lookup: the table facing is part of the block state. */
+	public static VoxelShape shapeFor(BlockState state) {
+		return BilliardsTableShapes.get(false, state.get(FACING), state.get(DX) - 2, state.get(DZ) - 2);
 	}
 
 	@Override
 	public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		BlockPos center = centerPosOf(pos, state);
-		BlockState centerState = world.getBlockState(center);
-		if (!(centerState.getBlock() instanceof BilliardsTableBlock)) {
-			return VoxelShapes.empty();
-		}
-		return BilliardsTableShapes.get(false, centerState.get(BilliardsTableBlock.FACING),
-				pos.getX() - center.getX(), pos.getZ() - center.getZ());
+		return shapeFor(state);
 	}
 
 	@Override
 	public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return getOutlineShape(state, world, pos, context);
+		return shapeFor(state);
 	}
 
 	@Override
