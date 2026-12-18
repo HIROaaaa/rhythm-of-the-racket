@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
@@ -825,7 +826,7 @@ public final class MahjongCrosshairController {
         if (view.isViewerAutoDiscard() && !manualPopupRequested) {
             return null;
         }
-        boolean hasSpecial = false;
+        boolean hasSpecial = view.skillAvailable();
         for (PlayerAction act : view.getLegalActions()) {
             ActionType t = act.getType();
             if (t == ActionType.CHI || t == ActionType.PENG || t == ActionType.GANG
@@ -839,7 +840,7 @@ public final class MahjongCrosshairController {
         if (!hasSpecial && !selfLocked && phase == GamePhase.DISCARD && view.getCurrentSeat() == seat) {
             List<TenpaiCutCandidate> tenpaiOpts = computeAllTenpaiCutOptions(view, seat);
             if (!tenpaiOpts.isEmpty()) {
-                if (!view.isAllowTenpaiChange() && !"riichi".equals(view.getRuleId())) {
+                if (!view.isAllowTenpaiChange() && !MahjongMode.isRiichi(view.getRuleId())) {
                     hasSpecial = true;
                 } else {
                     TenpaiPreview curTenpai = computeCurrentTenpai(view, seat);
@@ -1017,7 +1018,7 @@ public final class MahjongCrosshairController {
             finalWaits.add(Integer.valueOf(w));
             rems.add(Integer.valueOf(Math.max(0, 4 - visible[w])));
             tsumoOnly.add(Boolean.valueOf(isTsumoOnly));
-            if ("riichi".equals(view.getRuleId()) && riverSelf.contains(Integer.valueOf(w))) {
+            if (MahjongMode.isRiichi(view.getRuleId()) && (riverSelf.contains(Integer.valueOf(w)) || view.previouslyDiscarded(w))) {
                 furiten = true;
             }
         }

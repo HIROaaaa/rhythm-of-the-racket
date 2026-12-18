@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.core.vfx;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRule;
 
 import java.util.Objects;
@@ -219,7 +220,7 @@ public final class MahjongVfxCatalog {
     }
 
     public static WinTier classifyWinTier(String ruleId, int fanOrHan, int fu, boolean isTopLimit) {
-        if ("riichi".equals(ruleId)) {
+        if (MahjongMode.isRiichi(ruleId)) {
             if (isTopLimit || fanOrHan >= 13) {
                 return WinTier.YAKUMAN;
             }
@@ -274,7 +275,7 @@ public final class MahjongVfxCatalog {
                                                       int fanOrHan,
                                                       int fu,
                                                       boolean isYakumanOrTopLimit) {
-        if ("riichi".equals(ruleId)) {
+        if (MahjongMode.isRiichi(ruleId)) {
             if (isYakumanOrTopLimit || fanOrHan >= 13) {
                 return WinVoiceTier.YAKUMAN;
             }

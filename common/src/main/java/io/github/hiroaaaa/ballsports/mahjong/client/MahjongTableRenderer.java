@@ -890,6 +890,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             int tintR = selectedEx ? 215 : 255;
             int tintG = selectedEx ? 255 : (hoveredLocal ? 250 : 255);
             int tintB = selectedEx ? 230 : (hoveredLocal ? 212 : 255);
+            if (isViewerSeat && view.viewerRed(tileId) && closed.indexOf(tileId) == i) {
+                tintG = 148;
+                tintB = 140;
+            }
 
             if (showdown) {
                 drawTwoToneFlatTile(matrices, vc, light, x, FELT_Y + 0.004F, MahjongTableLayout.HAND_Z,
@@ -938,6 +942,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             int tintR = selectedEx ? 215 : 255;
             int tintG = selectedEx ? 255 : (hoveredLocal ? 250 : 255);
             int tintB = selectedEx ? 230 : (hoveredLocal ? 212 : 255);
+            if (isViewerSeat && view.viewerRed(drawn) && !closed.contains(drawn)) {
+                tintG = 148;
+                tintB = 140;
+            }
 
             if (showdown) {
                 drawTwoToneFlatTile(matrices, vc, light, x, FELT_Y + 0.004F, MahjongTableLayout.HAND_Z,

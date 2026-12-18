@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GameResult;
@@ -70,6 +72,8 @@ public class MahjongActionPopupScreen extends Screen {
     private final String promptKey;
     private final List<ActionCard> cards = new ArrayList<ActionCard>();
     private int cutPage;
+    private int skillSlot = -1;
+    private boolean selectingSkill;
     private ShowcaseMode showcaseMode = ShowcaseMode.NONE;
     private String lastBuiltKey = "";
     private String currentTenpaiSig = "";
@@ -117,6 +121,7 @@ public class MahjongActionPopupScreen extends Screen {
             return;
         }
         if (!currentKey.equals(lastBuiltKey)) {
+            selectingSkill = false;
             showcaseMode = ShowcaseMode.NONE;
             rebuildCards(view);
         }
@@ -146,6 +151,10 @@ public class MahjongActionPopupScreen extends Screen {
             return;
         }
 
+        if (selectingSkill && view.skillAvailable()) {
+            buildSkillTargets(view, seat);
+            return;
+        }
         if (showcaseMode != ShowcaseMode.NONE) {
             buildTenpaiShowcaseCards(view, seat, showcaseMode == ShowcaseMode.RIICHI);
             return;
@@ -272,7 +281,7 @@ public class MahjongActionPopupScreen extends Screen {
 
         // 2. 听牌 / 立直统一入口
         List<PlayerAction> riichiList = findAllActions(legal, ActionType.RIICHI);
-        boolean riichiRule = "riichi".equals(view.getRuleId());
+        boolean riichiRule = MahjongMode.isRiichi(view.getRuleId());
         boolean lockedMode = !riichiRule && !view.isAllowTenpaiChange();
         boolean selfLocked = view.isRiichi(seat) || (!view.isAllowTenpaiChange() && view.isTenpaiLocked(seat));
         List<MahjongCrosshairController.TenpaiCutCandidate> tenpaiOpts =
@@ -409,6 +418,25 @@ public class MahjongActionPopupScreen extends Screen {
             built.add(autoCard);
         }
 
+        if (view.skillAvailable()) {
+            MahjongSkill skill = view.skill(seat);
+            ActionCard use = new ActionCard();
+            use.title = Text.translatable(skill.key()).getString();
+            use.subtitle = Text.translatable("skill.ballsports.mahjong.activate").getString();
+            use.w = Math.max(106, textRenderer.getWidth(use.title) + 38);
+            use.h = 44;
+            use.onClick = () -> {
+                if (skill == MahjongSkill.ORBIT_SHIFT) sendSkill(-1, -1, -1);
+                else {
+                    selectingSkill = true;
+                    skillSlot = -1;
+                    cutPage = 0;
+                    rebuildCards(view);
+                }
+            };
+            built.add(use);
+        }
+
         // 7. 过 / 准心手打
         PlayerAction passAct = findFirstAction(legal, ActionType.PASS);
         ActionCard pass = new ActionCard();
@@ -439,6 +467,74 @@ public class MahjongActionPopupScreen extends Screen {
         this.cards.addAll(built);
     }
 
+    private void sendSkill(int slot, int opponent, int index) {
+        MahjongNetwork.sendToServer(C2SMahjongActionPacket.useSkill(tablePos, slot, opponent, index));
+        close();
+    }
+
+    private ActionCard target(String label, List<Integer> tiles, Runnable click) {
+        ActionCard card = new ActionCard();
+        card.w = 80;
+        card.h = 44;
+        card.title = label;
+        card.handPreviewTiles.addAll(tiles);
+        card.onClick = click;
+        return card;
+    }
+
+    private void buildSkillTargets(MahjongClientView view, int seat) {
+        List<ActionCard> options = new ArrayList<ActionCard>();
+        MahjongSkill skill = view.skill(seat);
+        if (skill == MahjongSkill.SEAL_RECLAIM) {
+            for (int i = 0; i < view.getMelds(seat).size(); i++) {
+                final int slot = i;
+                List<Integer> tiles = view.getMelds(seat).get(i).getTiles();
+                if (tiles.size() == 3) options.add(target("#" + (i + 1), tiles, () -> sendSkill(slot, -1, -1)));
+            }
+        } else if (skillSlot >= 0) {
+            for (int s = 0; s < 4; s++) if (s != seat) {
+                final int opponent = s;
+                List<Integer> river = view.getRiver(s);
+                for (int j = 0; j < river.size(); j++) {
+                    final int index = j;
+                    options.add(target((s + 1) + " · #" + (j + 1), river.subList(j, j + 1),
+                        () -> sendSkill(skillSlot, opponent, index)));
+                }
+            }
+        } else {
+            List<Integer> tiles = new ArrayList<Integer>(view.getClosedTiles(seat));
+            tiles.add(view.getDrawnTile(seat));
+            for (int i = 0; i < tiles.size(); i++) {
+                final int slot = i;
+                int t = tiles.get(i);
+                if (skill == MahjongSkill.RANK_ASCEND && (t >= 27 || t % 9 >= 6)) continue;
+                options.add(target("#" + (i + 1), tiles.subList(i, i + 1), () -> {
+                    if (skill == MahjongSkill.RIVER_EXCHANGE) {
+                        skillSlot = slot;
+                        cutPage = 0;
+                        rebuildCards(view);
+                    } else sendSkill(slot, -1, -1);
+                }));
+            }
+        }
+        int pageSize = Math.max(1, Math.min(560, width - 24) / 87) * Math.max(1, (height - 78) / 50);
+        int first = cutPage * pageSize;
+        cards.addAll(options.subList(first, Math.min(first + pageSize, options.size())));
+        layoutHorizontalWrapped(cards, height - 90);
+        passCard = target(Text.translatable("gui.back").getString(), java.util.Collections.<Integer>emptyList(), () -> {
+            selectingSkill = skillSlot >= 0;
+            skillSlot = -1;
+            cutPage = 0;
+            rebuildCards(view);
+        });
+        passCard.x = width / 2 - 40;
+        passCard.y = height - 39;
+        passCard.h = 22;
+        cards.add(passCard);
+        if (first > 0) addPageButton(-1, passCard.y);
+        if (first + pageSize < options.size()) addPageButton(1, passCard.y);
+    }
+
     private void buildTenpaiShowcaseCards(MahjongClientView view, int seat, boolean riichiMode) {
         List<MahjongCrosshairController.TenpaiCutCandidate> allOpts =
             MahjongCrosshairController.computeAllTenpaiCutOptions(view, seat);
@@ -462,7 +558,7 @@ public class MahjongActionPopupScreen extends Screen {
         int cardW = 312;
         int baseBottom = this.height - 46;
         int topY = baseBottom - totalRows * (rowH + rowGap);
-        final boolean declareLockedTenpai = !riichiMode && !"riichi".equals(view.getRuleId())
+        final boolean declareLockedTenpai = !riichiMode && !MahjongMode.isRiichi(view.getRuleId())
             && !view.isAllowTenpaiChange();
 
         for (int i = 0; i < totalRows; i++) {
@@ -566,10 +662,13 @@ public class MahjongActionPopupScreen extends Screen {
         } else if (view != null) {
             int cx = this.width / 2;
             String header;
-            if (showcaseMode == ShowcaseMode.RIICHI) {
+            if (selectingSkill) {
+                header = Text.translatable("skill.ballsports.mahjong." + (skillSlot >= 0 ? "river"
+                    : view.skill(view.getViewerSeat()) == MahjongSkill.SEAL_RECLAIM ? "meld" : "hand")).getString();
+            } else if (showcaseMode == ShowcaseMode.RIICHI) {
                 header = "选择切牌立直（宣言后锁定手牌，悬停同步抬起 3D 立牌）";
             } else if (showcaseMode == ShowcaseMode.TENPAI_DISCARD) {
-                header = "riichi".equals(view.getRuleId()) ? "选择默听切牌（荣和仍需有役，右键桌心可重开动作）"
+                header = MahjongMode.isRiichi(view.getRuleId()) ? "选择默听切牌（荣和仍需有役，右键桌心可重开动作）"
                     : !view.isAllowTenpaiChange()
                     ? "选择切牌报听（确认后锁定听牌，后续不可换听）"
                     : "选择切牌听牌（摸牌后可自由改听，悬停同步抬起 3D 立牌）";

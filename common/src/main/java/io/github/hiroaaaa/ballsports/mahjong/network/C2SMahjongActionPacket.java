@@ -272,6 +272,20 @@ public final class C2SMahjongActionPacket {
         return simple(tablePos, OP_TOGGLE_AUTO_DISCARD, null, -1, null);
     }
 
+    public static final int OP_USE_SKILL = 15;
+    public static final int OP_SELECT_SKILL = 16;
+
+    public static C2SMahjongActionPacket useSkill(BlockPos pos, int slot, int seat, int index) {
+        return simple(pos, OP_USE_SKILL, null, slot, java.util.Arrays.asList(seat, index));
+    }
+
+    public static C2SMahjongActionPacket selectSkill(BlockPos pos, int seat, int id) {
+        return simple(pos, OP_SELECT_SKILL, null, seat, java.util.Collections.singletonList(id));
+    }
+
+    public int skillSlot() { return tile; }
+    public List<Integer> skillArgs() { return tiles; }
+
     public int getHoverSlot() {
         return tile;
     }
@@ -397,6 +411,7 @@ public final class C2SMahjongActionPacket {
         ActionType aType = (actOrd >= 0 && actOrd < ActionType.values().length) ? ActionType.values()[actOrd] : null;
         int tile = buf.readVarInt();
         int tLen = buf.readVarInt();
+        if (tLen < 0 || tLen > 14) throw new IllegalArgumentException("Mahjong action length");
         List<Integer> tiles = new ArrayList<Integer>(tLen);
         for (int i = 0; i < tLen; i++) {
             tiles.add(buf.readVarInt());

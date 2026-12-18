@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.core.engine;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.AgariHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.ShantenHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
@@ -101,6 +102,23 @@ public final class MahjongGame {
     // 牌墙与王牌区
     private final List<Integer> liveWall = new ArrayList<Integer>();
     private final List<Integer> deadWall = new ArrayList<Integer>();
+    private final MahjongSkillState skills;
+
+    public MahjongSkillState skills() { return skills; }
+
+    public boolean tryActivateSkill(int seat, int slot, int opponent, int riverIndex) {
+        if (skills == null || !skills.activate(seat, slot, opponent, riverIndex)) return false;
+        if (skills.mustDiscard(seat)) {
+            everDiscarded[opponent][rivers[opponent].get(riverIndex)] = true;
+        }
+        clearAutoDiscard(seat);
+        return true;
+    }
+
+    private int receive(int seat, Integer tile) {
+        return skills == null ? tile : skills.receive(seat, tile);
+    }
+
     private int revealedDoraCount = 0;
 
     // 回合与阶段
@@ -143,6 +161,8 @@ public final class MahjongGame {
 
     public MahjongGame(MahjongRule rule, MahjongRuleSettings settings) {
         this.rule = Objects.requireNonNull(rule, "rule");
+        skills = MahjongMode.SPIRIT_RIICHI.id().equals(rule.getRuleId())
+            ? new MahjongSkillState(this, liveWall, deadWall, rivers) : null;
         this.ruleSettings = settings == null
             ? MahjongRuleSettings.defaultForRule(rule.getRuleId()) : settings;
         for (int s = 0; s < 4; s++) {
@@ -243,6 +263,7 @@ public final class MahjongGame {
             deadWall.add(deck.remove(deck.size() - 1));
         }
         liveWall.addAll(deck);
+        if (skills != null) skills.onRoundStart(random);
 
         if (deadSize > 0) {
             revealedDoraCount = 1;
@@ -252,14 +273,15 @@ public final class MahjongGame {
         for (int i = 0; i < 13; i++) {
             for (int offset = 0; offset < 4; offset++) {
                 int s = (dealerSeat + offset) % 4;
-                int tile = drawRawFromLiveWall();
+                if (skills != null) skills.onOpeningDeal(s);
+                int tile = drawRawFromLiveWall(s);
                 while (tile >= MahjongTile.BASIC_TILE_KIND_COUNT) {
                     hands[s].addFlower(tile);
                     if (liveWall.isEmpty()) {
                         finishRyukyoku("发牌阶段补花耗尽牌墙");
                         return;
                     }
-                    tile = drawRawFromLiveWall();
+                    tile = drawRawFromLiveWall(s);
                 }
                 hands[s].addClosedTile(tile);
             }
@@ -296,8 +318,8 @@ public final class MahjongGame {
         return deck;
     }
 
-    private int drawRawFromLiveWall() {
-        return liveWall.remove(liveWall.size() - 1);
+    private int drawRawFromLiveWall(int seat) {
+        return receive(seat, liveWall.remove(liveWall.size() - 1));
     }
 
     public ActionResult applyAction(PlayerAction action) {
@@ -453,7 +475,8 @@ public final class MahjongGame {
 
     private int drawTileWithFlowerReplacement(int seat) {
         while (!liveWall.isEmpty()) {
-            int t = drawRawFromLiveWall();
+            if (skills != null) skills.onBeforeDraw(seat);
+            int t = drawRawFromLiveWall(seat);
             if (t >= MahjongTile.BASIC_TILE_KIND_COUNT) {
                 hands[seat].addFlower(t);
                 emitVfx(MahjongVfxCatalog.VfxType.FLOWER_REPLACE, seat, -1,
@@ -473,6 +496,9 @@ public final class MahjongGame {
         }
         ActionType type = action.getType();
 
+        if (skills != null && skills.mustDiscard(seat) && type != ActionType.DISCARD) {
+            return ActionResult.rejected("换河后须先打牌");
+        }
         if (type == ActionType.HU) {
             // 严格防漏洞：只有当玩家手上存在刚摸入的牌（drawnTile >= 0）才允许自摸！
             // 吃/碰后 drawnTile == -1，绝不能调用 HU 自摸！
@@ -485,6 +511,7 @@ public final class MahjongGame {
             if (!eval.isValid()) {
                 return ActionResult.rejected("未满足自摸胡牌条件");
             }
+            if (skills != null && lastDrawWasRinshan) skills.rinshanWin(seat);
             executeSingleWin(seat, -1, true, drawn, eval);
             return ActionResult.ok();
         }
@@ -584,6 +611,7 @@ public final class MahjongGame {
         Arrays.fill(kuikaeForbidden, false);
         hands[seat].discardTile(tile);
         rivers[seat].add(tile);
+        if (skills != null) skills.onAfterDiscard(seat, tile);
         everDiscarded[seat][tile] = true;
         lastDiscardSeat = seat;
         lastDiscardTile = tile;
@@ -754,11 +782,13 @@ public final class MahjongGame {
             hands[seat].discardTile(pendingKongTile);
             int index = findPengMeldIndex(seat, pendingKongTile);
             hands[seat].replaceMeld(index, hands[seat].getMelds().get(index).upgradeToJiaGang());
+            if (skills != null) skills.onAfterMeld(seat, index);
         } else if (kongType == MeldType.AN_GANG) {
             int tile = pendingKongTile;
             hands[seat].discardTile(tile);
             for (int i = 0; i < 3; i++) hands[seat].removeClosedTile(tile);
             hands[seat].addMeld(new Meld(kongType, Arrays.asList(tile, tile, tile, tile), seat, tile));
+            if (skills != null) skills.onAfterMeld(seat, hands[seat].getMeldCount() - 1);
         }
         pendingKongSeat = pendingKongTile = -1;
         waitRobKong = waitRobAnGang = false;
@@ -791,11 +821,13 @@ public final class MahjongGame {
                 finishRyukyoku("开杠补牌耗尽牌墙流局");
                 return;
             }
-            replacement = deadWall.remove(0);
-            int refill = liveWall.remove(0);
+            if (skills != null) skills.onBeforeKanDraw(seat);
+            replacement = receive(seat, deadWall.remove(0));
+            Integer refill = liveWall.remove(0);
             int insertPos = Math.min(3, deadWall.size());
             deadWall.add(insertPos, refill);
             if (revealedDoraCount < 5) {
+                if (skills != null) skills.onBeforeRevealDora(revealedDoraCount);
                 revealedDoraCount++;
                 emitVfx(MahjongVfxCatalog.VfxType.DORA_REVEAL, seat, -1,
                     MahjongVfxCatalog.seatBit(seat), MahjongVfxCatalog.WinTier.NORMAL, false);
@@ -992,6 +1024,7 @@ public final class MahjongGame {
         }
         List<Integer> tiles = Arrays.asList(lastDiscardTile, lastDiscardTile, lastDiscardTile, lastDiscardTile);
         hands[claimer].addMeld(new Meld(MeldType.MIN_GANG, tiles, lastDiscardSeat, lastDiscardTile));
+        if (skills != null) skills.onAfterMeld(claimer, hands[claimer].getMeldCount() - 1);
 
         int sourceSeat = lastDiscardSeat;
         lastDiscardSeat = -1;
@@ -1013,6 +1046,7 @@ public final class MahjongGame {
         List<Integer> tiles = Arrays.asList(lastDiscardTile, lastDiscardTile, lastDiscardTile);
         int sourceSeat = lastDiscardSeat;
         hands[claimer].addMeld(new Meld(MeldType.PENG, tiles, sourceSeat, lastDiscardTile));
+        if (skills != null) skills.onAfterMeld(claimer, hands[claimer].getMeldCount() - 1);
 
         lastDiscardSeat = -1;
         lastDiscardTile = -1;
@@ -1051,6 +1085,7 @@ public final class MahjongGame {
         }
         int sourceSeat = lastDiscardSeat;
         hands[claimer].addMeld(new Meld(MeldType.CHI, meldTiles, sourceSeat, lastDiscardTile));
+        if (skills != null) skills.onAfterMeld(claimer, hands[claimer].getMeldCount() - 1);
 
         lastDiscardSeat = -1;
         lastDiscardTile = -1;
@@ -1275,10 +1310,11 @@ public final class MahjongGame {
             case DISCARD:
                 if (seat == currentSeat) {
                     int drawn = hands[seat].getDrawnTile();
-                    if (drawn >= 0 && rule.evaluateWin(this, seat, drawn, true, false, lastDrawWasRinshan, lastDrawWasLastTile).isValid()) {
+                    boolean mustCut = skills != null && skills.mustDiscard(seat);
+                    if (!mustCut && drawn >= 0 && rule.evaluateWin(this, seat, drawn, true, false, lastDrawWasRinshan, lastDrawWasLastTile).isValid()) {
                         out.add(PlayerAction.hu(seat));
                     }
-                    if (!liveWall.isEmpty() && (rule.getDeadWallSize() == 0 || getTotalKongCount() < 4)) {
+                    if (!mustCut && !liveWall.isEmpty() && (rule.getDeadWallSize() == 0 || getTotalKongCount() < 4)) {
                         boolean strictTenpaiLock = !riichiFlags[seat]
                             && !ruleSettings.isAllowTenpaiChange() && tenpaiLocked[seat];
                         List<Integer> lockedWaits = strictTenpaiLock
@@ -1308,7 +1344,7 @@ public final class MahjongGame {
                                 continue;
                             }
                             if (canDiscardTile(seat, t)) {
-                                if (rule.canDeclareRiichi(this, seat, t)) {
+                                if (!mustCut && rule.canDeclareRiichi(this, seat, t)) {
                                     out.add(PlayerAction.riichi(seat, t));
                                 }
                                 out.add(PlayerAction.discard(seat, t));

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.core.model;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -79,7 +80,7 @@ public final class Meld {
     }
 
     public static boolean isFaceDown(MeldType type, String ruleId, int index) {
-        return type == MeldType.AN_GANG && (!"riichi".equals(ruleId) || index == 0 || index == 3);
+        return type == MeldType.AN_GANG && (!MahjongMode.isRiichi(ruleId) || index == 0 || index == 3);
     }
 
     public int getFirstTile() {

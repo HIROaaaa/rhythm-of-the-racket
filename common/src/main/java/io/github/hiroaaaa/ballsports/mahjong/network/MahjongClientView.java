@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.mahjong.network;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GameResult;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongGame;
@@ -1275,7 +1277,7 @@ public final class MahjongClientView {
 
         boolean[] safeSeatTenpai = new boolean[4];
         boolean[] safeTenpaiLocked = new boolean[4];
-        boolean isRiichiRule = "riichi".equals(game.getRule().getRuleId());
+        boolean isRiichiRule = MahjongMode.isRiichi(game.getRule().getRuleId());
         for (int s = 0; s < 4; s++) {
             // 防透视约束：日麻默听绝不暴露他家；非日麻仅暴露布尔听牌标志，不暴露所听牌张
             if (isRiichiRule) {
@@ -1312,7 +1314,7 @@ public final class MahjongClientView {
         boolean viewerAutoDiscard = (viewerSeat >= 0 && viewerSeat < 4) && game.isAutoDiscard(viewerSeat);
         boolean viewerAutoDiscardEligible = (viewerSeat >= 0 && viewerSeat < 4) && game.isAutoDiscardEligible(viewerSeat);
 
-        return new MahjongClientView(
+        MahjongClientView view = new MahjongClientView(
             tablePos,
             game.getRule().getRuleId(),
             hkMinFan,
@@ -1395,7 +1397,54 @@ public final class MahjongClientView {
             viewerAutoDiscard,
             viewerAutoDiscardEligible
         );
+        MahjongSkillState state = game.skills();
+        if (state != null) {
+            for (int s = 0; s < 4; s++) view.skills[s] = state.skill(s);
+            view.environment = state.environment();
+            if (viewerSeat >= 0 && viewerSeat < 4 && !view.isViewerFolded()) {
+                view.redMask = state.redMask(viewerSeat);
+                for (int i = 0; i < 34; i++) if (game.hasEverDiscarded(viewerSeat, i)) view.discardHistory |= 1L << i;
+                view.charges = state.charges(viewerSeat);
+                view.cooldown = Math.min(2, state.cooldown(viewerSeat));
+                view.stacks = state.stacks(viewerSeat);
+                view.pending = state.pending(viewerSeat);
+                view.available = state.available(viewerSeat);
+                view.boost = state.deficit(viewerSeat) > 0;
+                if (state.skill(viewerSeat) == MahjongSkill.CLEAR_MIRROR && phase != GamePhase.INIT) {
+                    view.shanten = game.getStandardShanten(viewerSeat);
+                    view.recommendation = state.recommendation(viewerSeat);
+                }
+            }
+        }
+        return view;
     }
+
+    final MahjongSkill[] skills = new MahjongSkill[4];
+    int redMask;
+    long discardHistory;
+
+    public boolean viewerRed(int tile) {
+        return tile >= 0 && tile < 27 && tile % 9 == 4 && (redMask & (1 << (tile / 9))) != 0;
+    }
+
+    public boolean previouslyDiscarded(int tile) {
+        return (discardHistory & (1L << tile)) != 0L;
+    }
+
+    int charges, cooldown, stacks, environment;
+    boolean available, pending, boost;
+    int shanten = -2, recommendation = -1;
+
+    public MahjongSkill skill(int seat) { return skills[seat]; }
+    public int charges() { return charges; }
+    public int cooldown() { return cooldown; }
+    public int stacks() { return stacks; }
+    public int environment() { return environment; }
+    public boolean skillAvailable() { return available; }
+    public boolean pending() { return pending; }
+    public boolean boost() { return boost; }
+    public int shanten() { return shanten; }
+    public int recommendation() { return recommendation; }
 
     public BlockPos getTablePos() { return tablePos; }
     public String getRuleId() { return ruleId; }

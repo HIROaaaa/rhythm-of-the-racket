@@ -112,6 +112,11 @@ public final class PlayerHand {
         melds.add(meld);
     }
 
+    public void reclaimMeld(int index) {
+        if (melds.get(index).isGang()) throw new IllegalArgumentException("Kan");
+        for (int tile : melds.remove(index).getTiles()) addClosedTile(tile);
+    }
+
     public void replaceMeld(int index, Meld newMeld) {
         if (newMeld == null) {
             throw new IllegalArgumentException("newMeld cannot be null");

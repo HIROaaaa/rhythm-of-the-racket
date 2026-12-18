@@ -1,0 +1,403 @@
+package io.github.hiroaaaa.ballsports.mahjong.core.skill;
+
+import io.github.hiroaaaa.ballsports.mahjong.core.algo.ShantenHelper;
+import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongGame;
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.RiichiRule;
+import io.github.hiroaaaa.ballsports.mahjong.core.model.*;
+import java.util.*;
+
+import static io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill.*;
+
+public final class MahjongSkillState {
+    public enum Weather { CLEAR, RAIN, THUNDER }
+
+    private final MahjongGame game;
+    private final List<Integer> live, dead;
+    private final List<Integer>[] rivers;
+    private Random rng;
+    private final MahjongSkill[] skills = {RANDOM, RANDOM, RANDOM, RANDOM};
+    private final int[] charges = new int[4], stacks = new int[4], cooldown = new int[4];
+    private final boolean[] orbit = new boolean[4], exchanged = new boolean[4];
+    private Weather weather = Weather.CLEAR;
+    private boolean night;
+    private int moon;
+    private final List<Integer> events = new ArrayList<Integer>();
+
+    public MahjongSkillState(MahjongGame game, List<Integer> live, List<Integer> dead, List<Integer>[] rivers) {
+        this.game = game;
+        this.live = live;
+        this.dead = dead;
+        this.rivers = rivers;
+        Arrays.fill(holder, -1);
+    }
+
+    public void select(int s, MahjongSkill skill) {
+        if (game.getPhase() != GamePhase.INIT || skill == null || s < 0 || s > 3) return;
+        skills[s] = skill;
+    }
+
+    public MahjongSkill skill(int s) { return skills[s]; }
+    public int charges(int s) { return charges[s]; }
+    public int stacks(int s) { return stacks[s]; }
+    public int cooldown(int s) { return cooldown[s]; }
+    public boolean pending(int s) { return orbit[s]; }
+    public boolean mustDiscard(int s) { return exchanged[s]; }
+    public int environment() { return weather.ordinal() + (night ? 3 : 0) + 6 * moon; }
+
+    public boolean has(MahjongSkill skill) {
+        for (MahjongSkill k : skills) if (k == skill) return true;
+        return false;
+    }
+
+    public void environment(Weather w, boolean night, int phase) {
+        weather = w;
+        this.night = night;
+        moon = phase & 7;
+    }
+
+    public List<Integer> drainEvents() {
+        List<Integer> copy = new ArrayList<Integer>(events);
+        events.clear();
+        return copy;
+    }
+
+    public void onRoundStart(Random random) {
+        boolean first = rng == null;
+        rng = random;
+        events.clear();
+        for (int s = 0; s < 4; s++) {
+            if (skills[s] == RANDOM) skills[s] = values()[1 + rng.nextInt(values().length - 1)];
+            stacks[s] = 0;
+            orbit[s] = exchanged[s] = false;
+            cooldown[s] = Math.max(0, cooldown[s] - 1);
+            switch (skills[s]) {
+                case SEAL_RECLAIM: if (first) charges[s] = 1; break;
+                case ORBIT_SHIFT: if (first) charges[s] = 2; break;
+                case ANVIL_REFORGE:
+                case RIVER_EXCHANGE:
+                case RANK_ASCEND: charges[s] = 1; break;
+                default: break;
+            }
+        }
+        resetReds();
+    }
+
+    // Each wall five carries its physical identity through swaps. Hands spend ordinary copies first.
+    private final Integer[] red = new Integer[3];
+    private final int[] holder = new int[3], riverSlot = new int[3], meldSlot = new int[3];
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private void resetReds() {
+        Arrays.fill(holder, -1);
+        Arrays.fill(riverSlot, -1);
+        Arrays.fill(meldSlot, -1);
+        for (int i = 0; i < 3; i++) {
+            int five = i * 9 + 4;
+            red[i] = new Integer(five);
+            int skip = rng.nextInt(4);
+            for (List<Integer> wall : Arrays.asList(live, dead)) {
+                for (int j = 0; j < wall.size(); j++) {
+                    if (wall.get(j) == five && skip-- == 0) wall.set(j, red[i]);
+                }
+            }
+        }
+    }
+
+    private boolean redTile(Integer t) {
+        return t < 27 && t == red[t / 9];
+    }
+
+    public int receive(int s, Integer t) {
+        if (redTile(t)) {
+            holder[t / 9] = s;
+            riverSlot[t / 9] = -1;
+        }
+        return t;
+    }
+
+    public boolean spendsRed(int s, int t) {
+        return t < 27 && t % 9 == 4 && holder[t / 9] == s && meldSlot[t / 9] < 0
+            && game.getHand(s).getTotalHeldCount(t) == 1;
+    }
+
+    public int redMask(int s) {
+        int mask = 0;
+        for (int i = 0; i < 3; i++) if (holder[i] == s && meldSlot[i] < 0) mask |= 1 << i;
+        return mask;
+    }
+
+    public int redCount(int s, boolean tsumo, int tile, boolean robbing) {
+        int count = 0;
+        for (int i = 0; i < 3; i++) {
+            if (holder[i] == s) count++;
+            else if (!tsumo && red[i] != null && tile == red[i]) {
+                if (robbing ? holder[i] == game.getCurrentSeat() && meldSlot[i] < 0 : isLastRed(i)) count++;
+            }
+        }
+        return count;
+    }
+
+    private boolean isLastRed(int i) {
+        int s = game.getLastDiscardSeat();
+        return s >= 0 && holder[i] == -2 - s && riverSlot[i] == rivers[s].size() - 1;
+    }
+
+    public boolean dora(int t) {
+        for (int ind : game.getRevealedDoraIndicators()) if (RiichiRule.indicatorToDora(ind) == t) return true;
+        return false;
+    }
+
+    public void onAfterDiscard(int s, int tile) {
+        exchanged[s] = false;
+        int i = tile / 9;
+        boolean aka = tile < 27 && tile % 9 == 4 && holder[i] == s && meldSlot[i] < 0
+            && game.getHand(s).getTotalHeldCount(tile) == 0;
+        if (aka) {
+            holder[i] = -2 - s;
+            riverSlot[i] = rivers[s].size() - 1;
+        }
+        if (skills[s] == CRIMSON_HOARD && (aka || dora(tile))) {
+            cooldown[s] = 3; // Disabled immediately and for the next two complete hands.
+            events.add(s);
+        }
+    }
+
+    public void onAfterMeld(int s, int index) {
+        PlayerHand hand = game.getHand(s);
+        Meld m = hand.getMelds().get(index);
+        if (skills[s] == ECHO_STEP && !m.isGang()) stacks[s] = Math.min(2, stacks[s] + 1);
+        if (skills[s] == SPIRIT_TALLY && m.getFirstTile() >= 27) stacks[s] = Math.min(3, stacks[s] + 1);
+        for (int i = 0; i < 3; i++) {
+            if (!m.getTiles().contains(red[i])) continue;
+            int source = m.getTargetSeat();
+            boolean called = source != s && m.getType() != MeldType.JIA_GANG
+                && holder[i] == -2 - source && riverSlot[i] == rivers[source].size();
+            if (called || (holder[i] == s && meldSlot[i] < 0 && hand.getTotalHeldCount(red[i]) == 0)) {
+                holder[i] = s;
+                meldSlot[i] = index;
+            }
+        }
+    }
+
+    public void onBeforeRevealDora(int revealed) {
+        int start = 13 - 2 * revealed;
+        int best = -1, pick = start;
+        for (int j = start; j >= 5; j -= 2) {
+            int score = 0;
+            int suit = dead.get(j) / 9;
+            for (int s = 0; s < 4; s++) if (orbit[s]) {
+                for (int t : handTiles(s)) if (t / 9 == suit) score++;
+            }
+            if (score > best) {
+                best = score;
+                pick = j;
+            }
+        }
+        Collections.swap(dead, start, pick);
+        Arrays.fill(orbit, false);
+    }
+
+    public List<Integer> handTiles(int s) {
+        PlayerHand h = game.getHand(s);
+        List<Integer> tiles = h.toSortedClosedList();
+        if (h.getDrawnTile() >= 0) tiles.add(h.getDrawnTile());
+        return tiles;
+    }
+
+    public boolean parity(int t) { return t < 27 && (t % 9 % 2 == (night ? 1 : 0)); }
+
+    private boolean pure(int s) {
+        for (int t : handTiles(s)) if (!parity(t)) return false;
+        for (Meld m : game.getHand(s).getMelds()) for (int t : m.getTiles()) if (!parity(t)) return false;
+        return true;
+    }
+
+    public int deficit(int s) {
+        int ahead = 0, gap = 0;
+        for (int score : game.getScoresCopy()) {
+            if (score > game.getScore(s)) ahead++;
+            gap = Math.max(gap, score - game.getScore(s));
+        }
+        return ahead >= 2 && gap >= 6000 ? gap : 0;
+    }
+
+    public int lunar(int s) {
+        if (live.size() > 24 || skills[s] == CLEAR_MIRROR) return 0;
+        return has(LUNAR_NOCTURNE) ? (!night ? 1 : moon == 0 ? 3 : 2) : 0;
+    }
+
+    public void onOpeningDeal(int s) {
+        if (skills[s] == CRIMSON_HOARD && cooldown[s] == 0) {
+            choose(s, live, live.size() - 1, true);
+        }
+    }
+
+    public void onBeforeDraw(int s) {
+        choose(s, live, live.size() - 1, false);
+        if (skills[s] == ECHO_STEP && stacks[s] > 0) stacks[s]--;
+    }
+
+    public void onBeforeKanDraw(int s) {
+        if (skills[s] != RINSHAN_BLOOM) return;
+        choose(s, dead, 0, false);
+    }
+
+    // Weighted sampling without replacement. Only still drawable rinshan slots participate.
+    private void choose(int s, List<Integer> wall, int head, boolean opening) {
+        boolean kan = wall == dead;
+        int n = kan ? 5 - game.getTotalKongCount() : wall.size();
+        int total = 0, pick = head;
+        int[] c = game.getHand(s).getClosedWithDrawnCopy();
+        int melds = game.getHand(s).getMeldCount();
+        int base = opening ? 9 : ShantenHelper.calculateShanten(c, melds, true, true);
+        int[] weights = new int[34];
+        for (int j = 0; j < n; j++) {
+            Integer tile = wall.get(j);
+            int t = tile;
+            if (weights[t] == 0) {
+                c[t]++;
+                int next = opening ? base : ShantenHelper.calculateShanten(c, melds, true, true);
+                c[t]--;
+                weights[t] = opening ? 10 : weight(s, t, c, next < base, next < 0, kan);
+            }
+            int w = weights[t];
+            if (skills[s] == CRIMSON_HOARD && cooldown[s] == 0 && (redTile(tile) || dora(t))) w += 24;
+            total += w;
+            if (rng.nextInt(total) < w) pick = j;
+        }
+        Collections.swap(wall, head, pick);
+    }
+
+    int weight(int s, int t, int[] c, boolean effective, boolean win, boolean kan) {
+        if (kan) return win ? 500 : effective ? 80 : 10;
+        int w = 10;
+        if (weather == Weather.THUNDER && has(WEATHERCALLER)
+            && (t >= 27 || dora(t) || (t % 9 >= 3 && t % 9 <= 5))) w += 8;
+        switch (skills[s]) {
+            case WEATHERCALLER:
+                if (weather == Weather.CLEAR && t < 27 && effective
+                    && ((t % 9 > 0 && c[t-1] > 0) || (t % 9 < 8 && c[t+1] > 0))) w += 20;
+                if (weather == Weather.RAIN && (t >= 27 || c[t] > 0)) w += 15;
+                break;
+            case ECHO_STEP: if (effective) w += 13 * stacks[s]; break;
+            case EMBER_COMEBACK: if (effective) w += Math.min(8, deficit(s) / 3000) * (win ? 18 : 5); break;
+            case SPIRIT_TALLY: if (t >= 27) w += stacks[s] * (c[t] > 0 ? 20 : 8); break;
+            case TWIN_PATROL:
+                if (parity(t)) w += 10;
+                if (win && pure(s)) w += 60;
+                break;
+            case LUNAR_NOCTURNE: if (win) w += 30 * lunar(s); break;
+            default: break;
+        }
+        if (effective && skills[s] != LUNAR_NOCTURNE) w -= lunar(s);
+        return w;
+    }
+
+    public int recommendation(int s) {
+        if (game.getPhase() != GamePhase.DISCARD || game.getCurrentSeat() != s) return -1;
+        PlayerHand h = game.getHand(s);
+        int[] c = h.getClosedWithDrawnCopy(), visible = game.getVisibleTileCountsForSeat(s);
+        int best = Integer.MIN_VALUE, cut = -1;
+        for (int t = 0; t < 34; t++) {
+            if (c[t] == 0 || !game.canDiscardTile(s, t)) continue;
+            c[t]--;
+            UkeireHelper.UkeireResult u = UkeireHelper.calculateUkeire(c, h.getMeldCount(), visible, true, false, true, true);
+            c[t]++;
+            int score = u.getTotalRemainingCopies() - 200 * u.getShanten();
+            if (score > best) {
+                best = score;
+                cut = t;
+            }
+        }
+        return cut;
+    }
+
+    public boolean available(int s) {
+        if (s < 0 || s >= 4 || game.getPhase() != GamePhase.DISCARD || game.getCurrentSeat() != s
+            || game.isRiichi(s) || game.isTenpaiLocked(s) || charges[s] == 0 || orbit[s]) return false;
+        PlayerHand hand = game.getHand(s);
+        switch (skills[s]) {
+            case SEAL_RECLAIM:
+                if (game.getScore(s) < 1000) return false;
+                for (Meld m : hand.getMelds()) if (!m.isGang()) return true;
+                return false;
+            case ORBIT_SHIFT: return game.getTotalKongCount() < 4 && !live.isEmpty();
+            default: break;
+        }
+        if (hand.getDrawnTile() < 0) return false;
+        if (skills[s] == RIVER_EXCHANGE) {
+            for (int i = 0; i < 4; i++) if (i != s && !rivers[i].isEmpty()) return true;
+            return false;
+        }
+        if (skills[s] == RANK_ASCEND) {
+            for (int t : handTiles(s)) if (t < 27 && t % 9 < 6 && !live.isEmpty()) return true;
+            return false;
+        }
+        return live.size() >= 8;
+    }
+
+    public boolean activate(int s, int slot, int opponent, int index) {
+        if (!available(s)) return false;
+        PlayerHand h = game.getHand(s);
+        if (skills[s] == ORBIT_SHIFT) {
+            orbit[s] = true;
+        } else if (skills[s] == SEAL_RECLAIM) {
+            if (slot < 0 || slot >= h.getMeldCount() || h.getMelds().get(slot).isGang()) return false;
+            h.reclaimMeld(slot);
+            for (int i = 0; i < 3; i++) if (holder[i] == s) {
+                if (meldSlot[i] == slot) meldSlot[i] = -1;
+                else if (meldSlot[i] > slot) meldSlot[i]--;
+            }
+            game.addScore(s, -1000);
+            game.addToPot(1000);
+        } else {
+            List<Integer> tiles = handTiles(s);
+            if (slot < 0 || slot >= tiles.size()) return false;
+            int t = tiles.get(slot);
+            Integer outgoing = spendsRed(s, t) ? red[t / 9] : Integer.valueOf(t);
+            List<Integer> source = live;
+            int at;
+            switch (skills[s]) {
+                case ANVIL_REFORGE: at = rng.nextInt(live.size() / 2); break;
+                case RANK_ASCEND:
+                    if (t >= 27 || t % 9 >= 6) return false;
+                    at = live.indexOf(t + 3);
+                    if (at < 0) return false;
+                    break;
+                case RIVER_EXCHANGE:
+                    if (opponent < 0 || opponent >= 4 || opponent == s || index < 0
+                        || index >= rivers[opponent].size()) return false;
+                    source = rivers[opponent];
+                    at = index;
+                    exchanged[s] = true;
+                    break;
+                default: return false;
+            }
+            Integer incoming = source.set(at, outgoing);
+            int suit = incoming / 9;
+            if (source != live && suit < 3 && holder[suit] == -2 - opponent && riverSlot[suit] == at) {
+                incoming = red[suit];
+            }
+            if (redTile(outgoing)) {
+                holder[t / 9] = source == live ? -1 : -2 - opponent;
+                riverSlot[t / 9] = at;
+            }
+            if (slot == tiles.size() - 1) {
+                h.setDrawnTile(-1);
+                h.setDrawnTile(receive(s, incoming));
+            } else {
+                h.removeClosedTile(t);
+                h.addClosedTile(receive(s, incoming));
+            }
+        }
+        charges[s]--;
+        events.add(s);
+        return true;
+    }
+
+    public void rinshanWin(int seat) {
+        if (skills[seat] == RINSHAN_BLOOM) events.add(seat);
+    }
+}

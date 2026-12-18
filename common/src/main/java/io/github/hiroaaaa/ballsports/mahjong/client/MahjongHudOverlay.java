@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
@@ -51,6 +53,36 @@ public final class MahjongHudOverlay {
         TextRenderer tr = mc.textRenderer;
 
         renderTopStatusBar(ctx, tr, view, sw);
+        int s = view.getViewerSeat();
+        if (s >= 0 && view.skill(s) != null && view.getPhase() != GamePhase.INIT) {
+            MahjongSkill skill = view.skill(s);
+            String label = net.minecraft.text.Text.translatable(skill.key()).getString();
+            int env = view.environment();
+            String info = env % 3 == 0 ? "☀" : env % 3 == 1 ? "☂" : "⚡";
+            info += env % 6 >= 3 ? " ☾" + (env / 6) : " ☼";
+            switch (skill) {
+                case CLEAR_MIRROR:
+                    info += "  " + net.minecraft.text.Text.translatable("skill.ballsports.mahjong.shanten", view.shanten()).getString();
+                    if (view.recommendation() >= 0) info += " → " + MahjongTile.fromId(view.recommendation()).getDisplayName();
+                    break;
+                case SPIRIT_TALLY:
+                case ECHO_STEP: info += "  ×" + view.stacks(); break;
+                case ANVIL_REFORGE:
+                case RANK_ASCEND:
+                case RIVER_EXCHANGE:
+                case ORBIT_SHIFT:
+                case SEAL_RECLAIM:
+                    info += "  " + (view.pending() ? "◎ " : view.skillAvailable() ? "✦ " : "") + view.charges();
+                    break;
+                default:
+                    if (view.cooldown() > 0) info += " " + net.minecraft.text.Text.translatable("skill.ballsports.mahjong.cooldown", view.cooldown()).getString();
+                    else if (skill == MahjongSkill.EMBER_COMEBACK ? view.boost()
+                        : skill != MahjongSkill.LUNAR_NOCTURNE || view.getRemainingWallTiles() <= 24) info += " ✦";
+            }
+            renderPanelBox(ctx, 8, 60, Math.max(tr.getWidth(label), tr.getWidth(info)) + 12, 28, BG_DARK, BORDER_GOLD);
+            ctx.drawTextWithShadow(tr, label, 14, 65, 0xFFFFE588);
+            ctx.drawTextWithShadow(tr, info, 14, 76, 0xFF9AD8B4);
+        }
         renderCurrentTenpaiPill(ctx, tr, view, sw);
         renderNoticeToast(ctx, tr, view, sw);
         renderCrosshairPrompt(ctx, tr, view, sw, sh);
@@ -127,7 +159,7 @@ public final class MahjongHudOverlay {
         if (view.getDealerRuleOrdinal() == 0) {
             windText = windText + " · 骰庄";
         }
-        if (!view.isAllowTenpaiChange() && !"riichi".equals(view.getRuleId())) {
+        if (!view.isAllowTenpaiChange() && !MahjongMode.isRiichi(view.getRuleId())) {
             windText = windText + " · 锁听";
         }
         if (view.isMuteMaidVoice()) {
@@ -208,7 +240,7 @@ public final class MahjongHudOverlay {
         } else if (!view.isAllowTenpaiChange() && view.isTenpaiLocked(seat)) {
             label = "已锁听(待和)";
             labelColor = 0xFFFFD868;
-        } else if ("riichi".equals(view.getRuleId())) {
+        } else if (MahjongMode.isRiichi(view.getRuleId())) {
             label = "默听·可改听";
             labelColor = 0xFF8BEEC4;
         } else if (!view.isAllowTenpaiChange()) {
@@ -394,7 +426,8 @@ public final class MahjongHudOverlay {
     }
 
     private static String ruleShortName(String ruleId) {
-        if ("riichi".equals(ruleId)) return "立直";
+        if ("spirit_riichi".equals(ruleId)) return net.minecraft.text.Text.translatable("screen.ballsports.mahjong.rule.spirit_riichi").getString();
+        if (MahjongMode.isRiichi(ruleId)) return "立直";
         if ("guobiao".equals(ruleId)) return "国标";
         if ("hk".equals(ruleId)) return "港式";
         return "川麻";

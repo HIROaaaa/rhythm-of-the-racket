@@ -84,6 +84,7 @@ class MahjongAutoDiscardTest {
         MahjongRule[] rules = new MahjongRule[]{
             new SichuanRule(),
             new RiichiRule(),
+            new RiichiRule(true),
             new McrRule(),
             new HongKongRule(3, 8)
         };
@@ -108,7 +109,7 @@ class MahjongAutoDiscardTest {
 
             // 构造听牌并开启自动出牌
             setupTenpaiForMode(game, rule, 0);
-            if ("riichi".equals(rule.getRuleId())) {
+            if (rule.supportsRiichi()) {
                 game.setRiichiForTest(0, true);
             }
             assertTrue(game.isAutoDiscardEligible(0), "Tenpai hand must allow auto-discard in " + rule.getRuleId());
@@ -182,7 +183,7 @@ class MahjongAutoDiscardTest {
                 }
             }
             assertTrue(game.applyAction(PlayerAction.draw(0)).isAccepted());
-            if (!"riichi".equals(rule.getRuleId())) {
+            if (!rule.supportsRiichi()) {
                 forceDrawnTile(h0, 0); // 4th 1m -> legal contains AN_GANG(0) + DISCARD(0) (not winning in our test shape unless 1m waits)
                 PlayerAction kongCheck = game.decideAutoDiscardAction(0);
                 assertNotNull(kongCheck);
@@ -192,7 +193,7 @@ class MahjongAutoDiscardTest {
                     assertEquals(0, kongCheck.getTile());
                 }
             }
-            int winTile = ("sichuan".equals(rule.getRuleId())) ? 19 : ("riichi".equals(rule.getRuleId()) ? 18 : 7); // 2p / 1p / 8m
+            int winTile = ("sichuan".equals(rule.getRuleId())) ? 19 : (rule.supportsRiichi() ? 18 : 7); // 2p / 1p / 8m
             forceDrawnTile(h0, winTile);
             PlayerAction huAct = game.decideAutoDiscardAction(0);
             assertNotNull(huAct);

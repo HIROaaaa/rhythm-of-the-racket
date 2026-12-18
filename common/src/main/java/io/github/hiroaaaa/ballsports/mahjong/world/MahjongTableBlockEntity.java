@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
@@ -92,6 +94,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
     private final HeuristicAI ai = new HeuristicAI();
     private final Random random = new Random();
 
+    private final MahjongSkill[] chosenSkills = {MahjongSkill.RANDOM, MahjongSkill.RANDOM,
+        MahjongSkill.RANDOM, MahjongSkill.RANDOM};
     private String ruleId = "sichuan";
     private MahjongRuleSettings ruleSettings = MahjongRuleSettings.defaults();
     private int hkMinFan = ruleSettings.getHkMinFan();
@@ -250,8 +254,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private MahjongRule createRule() {
-        if ("riichi".equals(ruleId)) {
-            return new RiichiRule();
+        if (MahjongMode.isRiichi(ruleId)) {
+            return new RiichiRule("spirit_riichi".equals(ruleId));
         }
         if ("guobiao".equals(ruleId)) {
             return new McrRule();
@@ -268,6 +272,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
         this.aiDifficulty = ruleSettings.getAiDifficulty();
         this.game = new MahjongGame(createRule(), ruleSettings);
         this.game.setNextVfxSeq(prevSeq);
+        if (game.skills() != null) {
+            for (int s = 0; s < 4; s++) game.skills().select(s, chosenSkills[s]);
+        }
     }
 
     public MahjongRuleSettings getRuleSettings() {
@@ -802,6 +809,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
             return;
         }
         switch (packet.getOperation()) {
+            case C2SMahjongActionPacket.OP_SELECT_SKILL:
+            case C2SMahjongActionPacket.OP_USE_SKILL:
+                handleSkill(player, packet);
+                break;
             case C2SMahjongActionPacket.OP_SIT:
                 int sat = trySeatLivingEntity(player, player.getPos());
                 if (sat < 0) {
@@ -988,7 +999,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         this.hkMinFan = nextSettings.getHkMinFan();
         if (allowMatchRuleChange) {
             String nextRuleId = packet.getRuleId();
-            if ("sichuan".equals(nextRuleId) || "riichi".equals(nextRuleId)
+            if ("sichuan".equals(nextRuleId) || MahjongMode.isRiichi(nextRuleId)
                 || "guobiao".equals(nextRuleId) || "hk".equals(nextRuleId)) {
                 this.ruleId = nextRuleId;
             }
@@ -1191,9 +1202,11 @@ public class MahjongTableBlockEntity extends BlockEntity {
         honba = 0;
         boolean resumingWager = wageringSession.isMatchActive();
         int[] preservedScores = resumingWager ? game.getScoresCopy() : null;
+        int preservedPot = resumingWager && game.skills() != null ? game.getPot() : 0;
         rebuildGame();
         if (resumingWager && preservedScores != null) {
             game.setScoresForRestore(preservedScores);
+            game.addToPot(preservedPot);
         }
         if (ruleSettings.isWageringEnabled() && !resumingWager) {
             beginWageringMatch();
@@ -1203,6 +1216,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         game.clearAllAutoDiscard();
         Arrays.fill(autoDiscardDelayTicks, 0);
         game.startRound(random, dealerSeat, prevalentWind, honba);
+        updateSpiritWorld(true);
         idleWaitTicks = 0;
         aiThinkCooldown = setupThinkDelay();
         beginOpeningMechanicalSequence(hadPrev, false);
@@ -1227,6 +1241,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         game.clearAllAutoDiscard();
         Arrays.fill(autoDiscardDelayTicks, 0);
         game.startRound(random, dealerSeat, prevalentWind, honba);
+        updateSpiritWorld(true);
         idleWaitTicks = 0;
         aiThinkCooldown = setupThinkDelay();
         beginOpeningMechanicalSequence(true, false);
@@ -1255,6 +1270,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 }
             }
             updateTenpaiAndWaitTracking(s, wasRiichi);
+            flushSkills();
             triggerMaidActionReactions(s, act.getType());
             actionEventSeq++;
             lastEventTypeOrdinal = act.getType().ordinal();
@@ -1339,7 +1355,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
             }
             return;
         }
-        boolean isRiichiRule = "riichi".equals(game.getRule().getRuleId());
+        boolean isRiichiRule = MahjongMode.isRiichi(game.getRule().getRuleId());
         if (triggerSeat >= 0 && triggerSeat < 4 && !wasRiichi && game.isRiichi(triggerSeat)) {
             seatTenpai[triggerSeat] = true;
             List<Integer> waits = game.getRule().getValidTenpaiWaits(game, triggerSeat, game.getHand(triggerSeat));
@@ -1442,6 +1458,93 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
     }
 
+    private void handleSkill(ServerPlayerEntity player, C2SMahjongActionPacket packet) {
+        if (game.skills() == null || animState.isAnimatingStart() || wageringSession.isWindowActive()) return;
+        int s = findSeatOf(player.getUuid());
+        int slot = packet.skillSlot();
+        List<Integer> args = packet.skillArgs();
+        if (packet.getOperation() == C2SMahjongActionPacket.OP_SELECT_SKILL) {
+            if (game.getPhase() != GamePhase.INIT || args.size() != 1 || slot < 0 || slot >= 4) return;
+            if (slot != s && (seatIsHuman[slot] || seatOccupants[slot] == null || !canControlTable(player))) return;
+            int id = args.get(0);
+            if (id < 0 || id >= MahjongSkill.values().length) return;
+            chosenSkills[slot] = MahjongSkill.values()[id];
+            game.skills().select(slot, chosenSkills[slot]);
+        } else {
+            if (s < 0 || !isHumanControlled(s) || args.size() != 2) return;
+            if (!game.tryActivateSkill(s, slot, args.get(0), args.get(1))) {
+                String key = game.skills().skill(s) == MahjongSkill.SEAL_RECLAIM && game.getScore(s) < 1000
+                    ? "points" : "missing";
+                player.sendMessage(Text.translatable("skill.ballsports.mahjong." + key), true);
+                return;
+            }
+            hoveredHandIndices[s] = -1;
+            autoDiscardDelayTicks[s] = 0;
+            actionEventSeq++;
+            lastEventTypeOrdinal = -1;
+            updateTenpaiAndWaitTracking(s, false);
+            flushSkills();
+        }
+        markDirtyAndSync(false, null);
+    }
+
+    private void announceSkill(Text text) {
+        if (!(world instanceof ServerWorld)) return;
+        for (ServerPlayerEntity player : ((ServerWorld) world).getPlayers()) {
+            if (findSeatOf(player.getUuid()) >= 0 || player.squaredDistanceTo(pos.getX() + 0.5,
+                pos.getY() + 0.5, pos.getZ() + 0.5) <= 100) player.sendMessage(text, false);
+        }
+    }
+
+    private void updateSpiritWorld(boolean opening) {
+        MahjongSkillState state = game.skills();
+        if (state == null || !(world instanceof ServerWorld)) return;
+        int old = state.environment();
+        state.environment(world.isThundering() ? MahjongSkillState.Weather.THUNDER
+            : world.isRaining() ? MahjongSkillState.Weather.RAIN : MahjongSkillState.Weather.CLEAR,
+            world.isNight(), world.getMoonPhase());
+        if (opening) {
+            net.minecraft.text.MutableText names = Text.translatable("screen.ballsports.mahjong.rule.spirit_riichi");
+            for (int s = 0; s < 4; s++) names.append("  " + (s + 1) + " ").append(Text.translatable(state.skill(s).key()));
+            announceSkill(names);
+        }
+        if (opening || old != state.environment()) {
+            if (world.isThundering() && state.has(MahjongSkill.WEATHERCALLER))
+                spiritEffect(SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, net.minecraft.particle.ParticleTypes.ELECTRIC_SPARK, 1.6F);
+            if (world.isNight() && world.getMoonPhase() == 0 && state.has(MahjongSkill.LUNAR_NOCTURNE))
+                spiritEffect(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, net.minecraft.particle.ParticleTypes.END_ROD, 0.75F);
+            syncStateVersion++;
+        }
+    }
+
+    private void spiritEffect(net.minecraft.sound.SoundEvent sound, net.minecraft.particle.DefaultParticleType particle, float pitch) {
+        playTableSound(sound, 0.32F, pitch);
+        ((ServerWorld) world).spawnParticles(particle, pos.getX() + 0.5, pos.getY() + 1.2, pos.getZ() + 0.5,
+            12, 0.45, 0.12, 0.45, 0.035);
+    }
+
+    private void flushSkills() {
+        if (game.skills() == null || !(world instanceof ServerWorld)) return;
+        for (int seat : game.skills().drainEvents()) {
+            MahjongSkill k = game.skills().skill(seat);
+            announceSkill(Text.translatable(k == MahjongSkill.CRIMSON_HOARD
+                ? "skill.ballsports.mahjong.extinguished" : "skill.ballsports.mahjong.used",
+                seat + 1, Text.translatable(k.key())));
+            switch (k) {
+                case ANVIL_REFORGE: spiritEffect(SoundEvents.BLOCK_ANVIL_USE, net.minecraft.particle.ParticleTypes.ELECTRIC_SPARK, 1.3F); break;
+                case RIVER_EXCHANGE: spiritEffect(SoundEvents.ENTITY_PLAYER_SPLASH, net.minecraft.particle.ParticleTypes.SPLASH, 0.65F); break;
+                case SEAL_RECLAIM: spiritEffect(SoundEvents.BLOCK_BELL_USE, net.minecraft.particle.ParticleTypes.ENCHANT, 1.5F); break;
+                case RINSHAN_BLOOM: spiritEffect(SoundEvents.ENTITY_PHANTOM_FLAP, net.minecraft.particle.ParticleTypes.CHERRY_LEAVES, 1.2F); break;
+                case CRIMSON_HOARD: spiritEffect(SoundEvents.BLOCK_FIRE_EXTINGUISH, net.minecraft.particle.ParticleTypes.SMOKE, 1.1F); break;
+                case RANK_ASCEND:
+                    playTableSound(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 0.25F, 1.0F);
+                    spiritEffect(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, net.minecraft.particle.ParticleTypes.HAPPY_VILLAGER, 1.6F);
+                    break;
+                default: spiritEffect(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, net.minecraft.particle.ParticleTypes.END_ROD, 1.15F);
+            }
+        }
+    }
+
     private void handleGameAction(ServerPlayerEntity player, C2SMahjongActionPacket packet) {
         if (animState.isAnimatingStart()) {
             MahjongNetwork.sendSyncToPlayer(this, player, false);
@@ -1531,6 +1634,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private void tickServer(ServerWorld serverWorld) {
+        if (game.skills() != null && game.getPhase() != GamePhase.INIT && !game.isRoundOver()) updateSpiritWorld(false);
         // 清理离线真人或被传送/离座/死亡的女仆占用；世界重载或区块重加载后自动自愈重绑定女仆坐姿与动作桥接
         boolean seatChanged = false;
         seatReconcileTicker++;
@@ -1806,6 +1910,11 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 aiThinkCooldown--;
                 return;
             }
+            if (phase == GamePhase.DISCARD && HeuristicAI.trySkill(game, activeSeat)) {
+                plannedAiDiscard = null;
+                flushSkills();
+                updateTenpaiAndWaitTracking(activeSeat, false);
+            }
             PlayerAction act = (plannedAiSeat == activeSeat && plannedAiDiscard != null)
                 ? plannedAiDiscard
                 : ai.decideAction(game, activeSeat, aiDifficulty);
@@ -2012,6 +2121,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
     protected void writeNbt(NbtCompound nbt) {
         super.writeNbt(nbt);
         nbt.putString("RuleId", ruleId);
+        if (game.skills() != null) {
+            for (int i = 0; i < 4; i++) nbt.putInt("SpiritSkill" + i, chosenSkills[i].ordinal());
+        }
         nbt.putInt("HkMinFan", hkMinFan);
         nbt.putString("AiDiff", aiDifficulty.name());
         nbt.putInt("DealerRule", ruleSettings.getDealerRule().ordinal());
@@ -2066,6 +2178,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
         super.readNbt(nbt);
         if (nbt.contains("RuleId")) {
             ruleId = nbt.getString("RuleId");
+            for (int i = 0; i < 4; i++) {
+                int id = nbt.getInt("SpiritSkill" + i);
+                chosenSkills[i] = id >= 0 && id < MahjongSkill.values().length ? MahjongSkill.values()[id] : MahjongSkill.RANDOM;
+            }
         }
         int loadedHk = nbt.contains("HkMinFan") ? nbt.getInt("HkMinFan") : hkMinFan;
         AIDifficulty loadedDiff = aiDifficulty;
@@ -3113,6 +3229,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         int[] scores = game.getScoresCopy();
         ws.putIntArray("MatchScores", scores);
+        if (game.skills() != null) ws.putInt("SpiritPot", game.getPot());
         for (int s = 0; s < 4; s++) {
             ws.putInt("Role" + s, wageringSession.getSeatRole(s).ordinal());
             ws.putBoolean("Conf" + s, wageringSession.isSeatConfirmed(s));
@@ -3158,6 +3275,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         if (ws.contains("MatchScores", NbtElement.INT_ARRAY_TYPE)) {
             game.setScoresForRestore(ws.getIntArray("MatchScores"));
+            if (game.skills() != null) game.addToPot(ws.getInt("SpiritPot"));
         }
 
         WageringSeatRole[] roles = new WageringSeatRole[4];
