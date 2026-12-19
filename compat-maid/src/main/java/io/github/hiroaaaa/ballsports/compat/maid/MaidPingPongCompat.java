@@ -339,8 +339,20 @@ public final class MaidPingPongCompat {
 				MaidSportsMovement.release(m);
 			}
 
-			public void give(LivingEntity e, ItemStack stack) {
-				if (e instanceof EntityMaid) ItemsUtil.giveItemToMaid((EntityMaid)e,stack);
+			public ItemStack serveBall(LivingEntity e, java.util.function.Predicate<ItemStack> filter) {
+				for (ItemStack stack : new ItemStack[]{e.getMainHandStack(),e.getOffHandStack()}) {
+					if (stack.isOf(ModItems.VOLLEYBALL) && filter.test(stack)) return stack;
+				}
+				return bridge == null ? ItemStack.EMPTY : bridge.findVolleyBall((EntityMaid)e, filter);
+			}
+
+			public boolean give(LivingEntity e, ItemStack stack) {
+				if (!(e instanceof EntityMaid)) return false;
+				if (e.getMainHandStack().isEmpty() || e.getOffHandStack().isEmpty()) {
+					e.setStackInHand(e.getMainHandStack().isEmpty() ? Hand.MAIN_HAND : Hand.OFF_HAND, stack);
+					return true;
+				}
+				return bridge != null && bridge.storeVolleyBall((EntityMaid)e, stack);
 			}
 		};
 		PingPongBallEntity.registerReturnHandler((entity, stack) -> {
@@ -386,6 +398,9 @@ public final class MaidPingPongCompat {
 					return false;
 				}
 				EntityMaid maid = (EntityMaid) entity;
+				if (expectedItem == ModItems.VOLLEYBALL) {
+					return !VolleySession.maids.serveBall(entity, s -> !MatchBallHelper.isMatchBall(s)).isEmpty();
+				}
 				if (expectedItem == ModItems.SHUTTLECOCK) {
 					return hasShuttlecock(maid);
 				}
@@ -401,6 +416,7 @@ public final class MaidPingPongCompat {
 					return false;
 				}
 				EntityMaid maid = (EntityMaid) entity;
+				if (matchBall.isOf(ModItems.VOLLEYBALL)) return VolleySession.maids.give(maid, matchBall);
 				if (maid.getOffHandStack().isEmpty()) {
 					maid.setStackInHand(Hand.OFF_HAND, matchBall);
 					return true;

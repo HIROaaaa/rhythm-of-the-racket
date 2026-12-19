@@ -11,6 +11,14 @@ import static io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRule
 
 class VolleyballRuleConfigTest {
 
+    @Test void onlySupportedFormats() {
+        assertEquals(11,INDOOR.nextTarget(25));
+        assertEquals(15,INDOOR.nextTarget(11));
+        assertEquals(25,INDOOR.nextTarget(15));
+        assertEquals(25,INDOOR.target(21,3,0,0));
+        assertEquals(21,BEACH.target(21,3,0,0));
+    }
+
     @Test void indoor() {
         assertEquals(18,INDOOR.length);
         assertEquals(9,INDOOR.width);

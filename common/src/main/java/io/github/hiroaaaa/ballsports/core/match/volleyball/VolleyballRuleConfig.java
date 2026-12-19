@@ -36,7 +36,15 @@ public final class VolleyballRuleConfig {
         return Math.abs(u) <= length * .5 && Math.abs(w) <= width * .5;
     }
 
+    public int nextTarget(int current) {
+        return current == 11 ? decidingPoints : current == decidingPoints ? points : 11;
+    }
+
+    public int normalizeTarget(int current) {
+        return current == 11 || current == decidingPoints ? current : points;
+    }
+
     public int target(int points, int bestOf, int a, int b) {
-        return a == bestOf / 2 && b == bestOf / 2 ? decidingPoints : points;
+        return a == bestOf / 2 && b == bestOf / 2 ? decidingPoints : normalizeTarget(points);
     }
 }

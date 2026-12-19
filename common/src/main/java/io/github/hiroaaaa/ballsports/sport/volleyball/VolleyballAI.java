@@ -26,9 +26,13 @@ final class VolleyballAI {
         if (ball == null || !active) {
             face(m,c.center);
             move(m,c,home,ai.speed);
-            if (active && serving && m.squaredDistanceTo(home)<1 && world.getTime()>=b.volley.pauseUntil
-                    && ScoreboardMatchRegistry.countMatchBallsForSession(m,b.getPos(),b.getMatchSession())>0)
-                VolleyballEntity.toss(m,MatchBallHelper.createMatchBall(io.github.hiroaaaa.ballsports.core.registry.ModItems.VOLLEYBALL,1,b.getPos(),b.getMatchSession()));
+            if (active && serving && m.squaredDistanceTo(home)<1 && world.getTime()>=b.volley.pauseUntil) {
+                net.minecraft.item.ItemStack stock = VolleySession.maids.serveBall(m,
+                        stack -> MatchBallHelper.matchesSession(stack,b.getPos(),b.getMatchSession()));
+                if (stock.isEmpty() && !b.volley.deposited())
+                    stock = VolleySession.maids.serveBall(m,stack -> !MatchBallHelper.isMatchBall(stack));
+                if (!stock.isEmpty()) VolleyballEntity.toss(m,stock);
+            }
             return;
         }
         face(m,ball.getPos());
@@ -39,7 +43,7 @@ final class VolleyballAI {
                 ball.hit(m,.95,Shot.SERVE,c.at(-side*end*.72,.2,-lane));
             return;
         }
-        if (elapsed<ai.reaction || id.equals(ball.hitter)) {
+        if (elapsed<ai.reaction || (id.equals(ball.hitter) && ball.shot()!=Shot.BLOCK)) {
             move(m,c,c.at(side*(ball.touches()==2 ? 1.6 : end*.45),0,lane),ai.speed);
             return;
         }
@@ -64,7 +68,8 @@ final class VolleyballAI {
                 0,MathHelper.clamp(c.w(predicted)+bias,-edge-.65,edge+.65));
         move(m,c,intercept,ai.speed);
         double h = ball.getY()-c.center.y;
-        boolean attack = Math.abs(c.u(m.getPos()))<=RULE.attackLine && (block || m.getRandom().nextDouble()<ai.spike);
+        boolean attack = Math.abs(c.u(m.getPos()))<=RULE.attackLine
+                && (block || ai.attacks(ball.getId(),ball.lastHit,m.getId()));
         if (attack && h>RULE.top && h<5 && m.getPos().subtract(intercept).horizontalLength()<1.3) jump(m);
         if (m.getEyePos().squaredDistanceTo(ball.getPos())>4.9 || ball.getVelocity().y>.04 && !block
                 || c.u(ball.getPos())*side<0 || attack && m.isOnGround() && h>RULE.top) return;
@@ -78,7 +83,8 @@ final class VolleyballAI {
         double depth = level.id>=3 && m.getRandom().nextDouble()<.12 ? .31 : .76;
         Vec3d target = pass ? c.at(side*(hits==0 ? RULE.attackLine : 1.6),1.9,c.w(mate.getPos()))
                 : c.at(-side*end*depth,.18,Math.copySign(edge*.81,free)+bias);
-        ball.hit(m,.93,pass && hits==1 ? Shot.SET : Shot.BUMP,target);
+        Shot plan = block ? Shot.BLOCK : pass ? (hits==1 ? Shot.SET : Shot.BUMP) : attack ? Shot.SPIKE : Shot.BUMP;
+        ball.hit(m,.93,plan,target);
     }
 
     private static void face(LivingEntity m, Vec3d target) {
@@ -95,8 +101,12 @@ final class VolleyballAI {
 
     private static void move(LivingEntity m, VolleyCourt c, Vec3d target, double speed) {
         Vec3d p = m.getPos();
-        if (c.u(p)*c.u(target)<0 && Math.abs(c.w(p))<RULE.width*.5+1.4)
-            target = c.at(c.u(p),0,Math.copySign(RULE.width*.5+1.8,c.w(p)));
+        // Clear both the post and the referee board before cutting across the centre line.
+        if (c.u(p)*c.u(target)<0 || Math.abs(c.u(p))<.8 && Math.abs(c.w(p))>RULE.width*.5) {
+            double bypass = Math.copySign(RULE.width*.5+2.9,c.w(p));
+            double u = Math.abs(c.w(p))<Math.abs(bypass)-.3 ? c.u(p) : Math.copySign(1.5,c.u(target));
+            target = c.at(u,0,bypass);
+        }
         Vec3d d = target.subtract(p).multiply(1,0,1);
         Vec3d vel = d.normalize().multiply(Math.min(speed,d.length()));
         m.setVelocity(vel.x,m.getVelocity().y,vel.z);

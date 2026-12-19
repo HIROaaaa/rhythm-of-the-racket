@@ -20,7 +20,7 @@ public final class VolleyballState {
         return nextServer == null ? owner : nextServer;
     }
 
-    public static boolean mustDrop(boolean inserted, int remaining) {
-        return !inserted && remaining > 0;
+    public static boolean mustDrop(int remaining) {
+        return remaining > 0;
     }
 }

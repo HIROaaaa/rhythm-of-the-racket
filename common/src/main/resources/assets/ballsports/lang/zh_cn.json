@@ -1,4 +1,5 @@
 {
+	"volley.clear_slot": "请腾出一个背包格或副手槽以领取发球",
 	"item.ballsports.volleyball": "室内排球",
 	"item.ballsports.volleyball_court": "排球场建造器",
 	"item.ballsports.volleyball_hall": "排球馆建造器",
@@ -11,7 +12,7 @@
 	"volley.preview": "前方 %s × %s 格，高 %s 格。潜行右键确认建造",
 	"volley.obstructed": "此处无法建造，检查 %s",
 	"volley.full": "背包已满，排球已放在脚边",
-	"volley.no_court": "附近没有完整的排球场",
+	"volley.no_court": "请检查球场完整性、未结束的回合和队员占用",
 	"volley.toss": "抛球 · 左键发球  %s 档  %s%%",
 	"volley.spike": "扣杀就绪  %s 档  %s%%  本队 %s 击",
 	"volley.ready": "接球  %s 档  %s%%  触球 %s 次",

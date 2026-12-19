@@ -36,7 +36,7 @@ public final class VolleyBuilder extends Item {
             for (int y = 0; y <= height; y++) {
                 BlockPos p = floor.up(y);
                 BlockState s = world.getBlockState(p);
-                if (!world.isInBuildLimit(p) || !world.canPlayerModifyAt(player,p) || s.hasBlockEntity()
+                if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.canPlayerModifyAt(player,p) || s.hasBlockEntity()
                         || !(s.isAir() || s.isReplaceable() || y == 0 && (s.isOf(Blocks.GRASS_BLOCK)
                         || s.isOf(Blocks.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SANDSTONE)))
                         || s.getHardness(world,p) < 0 || !s.getFluidState().isEmpty()) {
@@ -50,7 +50,7 @@ public final class VolleyBuilder extends Item {
             BlockPos p = center.offset(f,i).offset(r,j);
             boolean inside = u <= end && w <= side;
             int part = (u == 0 || u == RULE.attackLine || u == end ? 1 : 0)
-                    + (w == side ? (x ? r.getOffsetZ() : r.getOffsetX()) * j > 0 ? 2 : 4 : 0);
+                    + (w == side ? (x ? -r.getOffsetZ() : r.getOffsetX()) * j > 0 ? 2 : 4 : 0);
             world.setBlockState(p, inside ? ModBlocks.VOLLEY_FLOOR.getDefaultState()
                     .with(VolleySurface.X,x).with(VolleySurface.PART,part) : Blocks.CYAN_CONCRETE.getDefaultState());
             if (u == 0 && w <= side) {

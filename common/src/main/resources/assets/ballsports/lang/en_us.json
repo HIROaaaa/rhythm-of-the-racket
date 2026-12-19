@@ -1,4 +1,5 @@
 {
+	"volley.clear_slot": "Make room for the serve ball or empty your off hand",
 	"item.ballsports.volleyball": "Indoor Volleyball",
 	"item.ballsports.volleyball_court": "Volleyball Court Builder",
 	"item.ballsports.volleyball_hall": "Volleyball Gym Builder",
@@ -11,7 +12,7 @@
 	"volley.preview": "Ahead: %s × %s blocks, height %s. Sneak and use to build",
 	"volley.obstructed": "Cannot build here. Check %s",
 	"volley.full": "Inventory full. Volleyball dropped at your feet",
-	"volley.no_court": "No complete volleyball court nearby",
+	"volley.no_court": "Check the court, live ball and team availability",
 	"volley.toss": "Toss · Attack to serve  %s / 9  %s%%",
 	"volley.spike": "Spike ready  %s / 9  %s%%  Team hits: %s",
 	"volley.ready": "Receive  %s / 9  %s%%  Contacts: %s",

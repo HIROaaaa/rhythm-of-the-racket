@@ -35,8 +35,8 @@ class VolleyballStateAndReturnTest {
     }
 
     @Test void fullInventory() {
-        assertTrue(VolleyballState.mustDrop(false,1));
-        assertFalse(VolleyballState.mustDrop(true,0));
-        assertFalse(VolleyballState.mustDrop(false,0));
+        assertTrue(VolleyballState.mustDrop(1));
+        assertFalse(VolleyballState.mustDrop(0));
+        assertTrue(VolleyballState.mustDrop(2));
     }
 }

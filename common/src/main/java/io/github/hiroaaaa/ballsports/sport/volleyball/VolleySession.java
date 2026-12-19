@@ -18,7 +18,8 @@ public final class VolleySession {
         boolean eligible(LivingEntity actor);
         MaidPingPongDifficulty takeControl(LivingEntity actor);
         void release(LivingEntity actor);
-        void give(LivingEntity actor, ItemStack ball);
+        ItemStack serveBall(LivingEntity actor, java.util.function.Predicate<ItemStack> filter);
+        boolean give(LivingEntity actor, ItemStack ball);
     }
 
     public static MaidBridge maids;
@@ -37,6 +38,16 @@ public final class VolleySession {
     public VolleyCourt court(ServerWorld world) {
         if (court == null) court = VolleyCourt.find(world, Vec3d.ofCenter(board.getPos()));
         return court;
+    }
+
+    public boolean canStart(ServerWorld world) {
+        court = VolleyCourt.find(world, Vec3d.ofCenter(board.getPos()));
+        if (court == null) return false;
+        for (UUID id : roster()) {
+            if (id != null && ScoreboardMatchRegistry.findActiveMatchForParticipant(world,id) != null) return false;
+        }
+        return world.getEntitiesByClass(VolleyballEntity.class, net.minecraft.util.math.Box.of(
+                court.center,32,32,32), e -> !e.dead() && e.belongsTo(court)).isEmpty();
     }
 
     public int rotate(boolean red, boolean gain) {
@@ -82,12 +93,14 @@ public final class VolleySession {
     public boolean tick(ServerWorld world) {
         if (court(world) == null || !court.intact(world)) return false;
         Entity ball = live == null ? null : world.getEntity(live);
+        if (ball != null && !(ball instanceof VolleyballEntity)) return false;
         if (live != null && ball == null) {
             if (++missing > 60) return false;
             return true;
         }
         missing = 0;
         for (UUID id : roster()) {
+            if (!board.isMatchActiveOrIntermission()) break;
             if (id == null) continue;
             Entity e = world.getEntity(id);
             if (e instanceof PlayerEntity && e.isAlive()) continue;
@@ -118,14 +131,17 @@ public final class VolleySession {
 
     public static void give(ServerWorld world, UUID id, ItemStack stack, Vec3d fallback) {
         Entity e = world.getEntity(id);
+        if (e == null) e = world.getServer().getPlayerManager().getPlayer(id);
         if (e instanceof PlayerEntity && e.isAlive()) {
             PlayerEntity player = (PlayerEntity)e;
-            if (!VolleyballState.mustDrop(player.getInventory().insertStack(stack),stack.getCount())) return;
+            player.getInventory().insertStack(stack);
+            if (!VolleyballState.mustDrop(stack.getCount())) return;
             player.sendMessage(Text.translatable("volley.full"),true);
-            fallback = e.getPos();
-        } else if (e instanceof LivingEntity && e.isAlive() && maids != null) {
-            maids.give((LivingEntity)e,stack);
+            player.dropItem(stack,false);
             return;
+        } else if (e instanceof LivingEntity && e.isAlive() && maids != null) {
+            if (maids.give((LivingEntity)e,stack)) return;
+            fallback = e.getPos();
         }
         world.spawnEntity(new ItemEntity(world,fallback.x,fallback.y,fallback.z,stack));
     }

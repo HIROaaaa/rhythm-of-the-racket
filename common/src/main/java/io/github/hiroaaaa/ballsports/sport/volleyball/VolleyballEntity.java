@@ -22,6 +22,8 @@ import static io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.RULE;
 
 public final class VolleyballEntity extends Entity {
     public static final double DRAG = .992, GRAVITY = .038;
+    private static final TrackedData<Integer> SERVER = DataTracker.registerData(VolleyballEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<Long> BOARD = DataTracker.registerData(VolleyballEntity.class, TrackedDataHandlerRegistry.LONG);
     private static final TrackedData<Integer> STATUS = DataTracker.registerData(VolleyballEntity.class, TrackedDataHandlerRegistry.INTEGER);
     final VolleyballMatchLogic rally = new VolleyballMatchLogic();
     private final VolleyballState state = new VolleyballState();
@@ -40,12 +42,17 @@ public final class VolleyballEntity extends Entity {
     }
 
     @Override
-    protected void initDataTracker(DataTracker.Builder builder) { builder.add(STATUS,0); }
+    protected void initDataTracker(DataTracker.Builder builder) { builder.add(STATUS,0); builder.add(BOARD,0L); builder.add(SERVER,-1); }
     public Shot shot() { return Shot.values()[dataTracker.get(STATUS) & 7]; }
     public int touches() { return dataTracker.get(STATUS) >> 3 & 7; }
     public boolean dead() { return dataTracker.get(STATUS) < 0 || isRemoved(); }
 
+    boolean belongsTo(VolleyCourt area) {
+        return court != null && area != null && area.center.equals(court.center);
+    }
+
     public static boolean toss(LivingEntity actor, ItemStack stack) {
+        if (!actor.isAlive() || actor.isSpectator() || !stack.isOf(ModItems.VOLLEYBALL)) return false;
         ServerWorld world = (ServerWorld)actor.getWorld();
         UUID uid = actor.getUuid();
         ScoreboardBlockEntity b = ScoreboardMatchRegistry.findActiveMatchForParticipant(world,uid);
@@ -67,13 +74,15 @@ public final class VolleyballEntity extends Entity {
         if (b != null && !token && b.volley.deposited()) return false;
         final VolleyCourt area = c;
         if (!world.getEntitiesByClass(VolleyballEntity.class,actor.getBoundingBox().expand(32),
-                e -> !e.dead() && (uid.equals(e.owner) || area != null && e.court != null && area.center.equals(e.court.center))).isEmpty()) return false;
+                e -> !e.dead() && (uid.equals(e.owner) || e.belongsTo(area))).isEmpty()) return false;
         VolleyballEntity ball = new VolleyballEntity(ModEntities.VOLLEYBALL,world);
         ball.owner = uid;
+        ball.dataTracker.set(SERVER,actor.getId());
         ball.court = c;
         ball.rally.side = b != null ? b.assignedSideSign(uid) : c != null && c.u(actor.getPos()) < 0 ? -1 : 1;
         if (b != null) {
             ball.boardPos = b.getPos();
+            ball.dataTracker.set(BOARD,ball.boardPos.asLong());
             ball.session = b.getMatchSession();
         }
         Vec3d dir = Vec3d.fromPolar(0,actor.getYaw());
@@ -102,8 +111,11 @@ public final class VolleyballEntity extends Entity {
         }
         boolean match = (dataTracker.get(STATUS) & 128) != 0;
         ScoreboardBlockEntity b = match ? ScoreboardMatchRegistry.findActiveMatchForParticipant(getWorld(),player.getUuid()) : null;
-        return state.active(court == null ? squaredDistanceTo(player) < 144 : court.near(player.getPos()),
-                !match || b != null && b.isVolley() && (getWorld().isClient || b == board()));
+        boolean onCourt = court != null ? court.near(player.getPos())
+                : dataTracker.get(SERVER) == player.getId() && squaredDistanceTo(player) < 144;
+        return state.active(onCourt,
+                !match || b != null && b.isVolley() && (getWorld().isClient
+                        ? b.getPos().equals(BlockPos.fromLong(dataTracker.get(BOARD))) : b == board()));
     }
 
     public static VolleyballEntity nearby(PlayerEntity player) {
@@ -134,9 +146,9 @@ public final class VolleyballEntity extends Entity {
         boolean serve = shot() == Shot.TOSS;
         if (serve && !uid.equals(owner) || team == 0 || session != null && b == null) return;
         if (serve) team = rally.side;
-        if (court != null && court.u(getPos())*team < -.14) return;
+        if (court != null && court.u(getPos())*team < 0) return;
         if (b != null && court.u(actor.getPos())*team < 0) return;
-        boolean high = spikeReady(actor);
+        boolean high = spikeReady(actor) && (requested == null || requested == Shot.SPIKE || requested == Shot.BLOCK);
         Shot type = serve ? Shot.SERVE : high && team != rally.side && Math.abs(court.u(getPos())) < 1.25
                 ? Shot.BLOCK : high && requested != Shot.SET ? Shot.SPIKE
                 : requested == Shot.SET || requested == null && getY() > actor.getEyeY()+.18 ? Shot.SET : Shot.BUMP;
@@ -161,8 +173,17 @@ public final class VolleyballEntity extends Entity {
             lift = -.18 - .22*power;
             hold = 1;
         } else if (type == Shot.BLOCK) {
-            speed = .16 + .55*getVelocity().horizontalLength();
+            Vec3d incoming = getVelocity();
+            Vec3d normal = court.at(-team,0,0).subtract(court.center);
+            dir = normal.add(incoming.multiply(.4,0,.4)).add(dir.multiply(.2)).normalize();
+            speed = .16 + .55*incoming.horizontalLength();
             lift = getVelocity().y < -.18 ? .24 : -.08;
+        }
+        if (type == Shot.SPIKE && target == null) {
+            double lane = MathHelper.clamp(court.w(getPos()) + (court.x ? dir.z : dir.x)*4, -RULE.width*.42, RULE.width*.42);
+            aim = court.at(-team*RULE.length*.34,.13,lane).subtract(getPos());
+            dir = aim.multiply(1,0,1).normalize();
+            target = getPos().add(aim);
         }
         if (target != null && type != Shot.BLOCK) {
             double ticks = type == Shot.SPIKE ? Math.max(5,aim.horizontalLength()/speed)
@@ -170,6 +191,7 @@ public final class VolleyballEntity extends Entity {
             double travel = (1-Math.pow(DRAG,ticks))/(1-DRAG);
             speed = Math.min(speed,aim.horizontalLength()/travel);
             lift = MathHelper.clamp((aim.y+GRAVITY*(ticks-travel)/(1-DRAG))/travel,-.65,.65);
+            if (type == Shot.SPIKE) lift = Math.min(-.16,lift);
         }
         setVelocity(dir.multiply(speed).add(0,lift,0));
         velocityDirty = true;
@@ -204,7 +226,11 @@ public final class VolleyballEntity extends Entity {
         }
         if (session != null && (board() == null || !getUuid().equals(board().volley.live))) { discard(); return; }
         if (hold > 0) { hold--; return; }
-        if (age > 400 || getY() < getWorld().getBottomY()+1 || court != null && !court.intact(getWorld())) {
+        if (court != null && !court.intact(getWorld()) && session != null) {
+            board().resetMatch();
+            return;
+        }
+        if (age > 400 || getY() < getWorld().getBottomY()+1 || session == null && court != null && !court.intact(getWorld())) {
             end(-rally.side,"timeout",false);
             return;
         }
@@ -222,7 +248,7 @@ public final class VolleyballEntity extends Entity {
                     playSound(SoundEvents.BLOCK_WOOL_HIT,.55F,.7F);
                     return;
                 }
-                if (cross == Result.OVER) {
+                if (cross == Result.OVER && court.u(p) != 0) {
                     crossed = court.u(q)*rally.side <= 0;
                     if (crossed && Math.min(a.y,d.y)<RULE.top+.1) {
                         velocity = velocity.multiply(.91,.85,.91);
@@ -233,8 +259,11 @@ public final class VolleyballEntity extends Entity {
             BlockPos block = BlockPos.ofFloored(q.add(0,-.13,0));
             net.minecraft.block.BlockState s = getWorld().getBlockState(block);
             if (!s.isOf(ModBlocks.VOLLEY_NET) && !s.getCollisionShape(getWorld(),block).isEmpty()) {
-                boolean in = court != null && RULE.inside(court.u(q),court.w(q)) && block.getY() == court.center.y-1;
-                int winner = VolleyballMatchLogic.landing(rally.side,crossed,in,court == null ? 0 : court.u(q));
+                boolean floor = court != null && block.getY() == court.center.y-1 && velocity.y < 0;
+                double t = floor ? MathHelper.clamp((court.center.y+.13-p.y)/(q.y-p.y),0,1) : 1;
+                Vec3d impact = p.lerp(q,t);
+                boolean in = floor && RULE.inside(court.u(impact),court.w(impact));
+                int winner = VolleyballMatchLogic.landing(rally.side,crossed,in,court == null ? 0 : court.u(impact));
                 end(winner,shot()==Shot.TOSS ? "miss" : in ? "land" : "out",velocity.y < 0);
                 return;
             }
@@ -251,7 +280,6 @@ public final class VolleyballEntity extends Entity {
         dataTracker.set(STATUS,dataTracker.get(STATUS) | Integer.MIN_VALUE);
         ServerWorld world = (ServerWorld)getWorld();
         if (b != null) {
-            b.volley.live = null;
             b.awardPointBySideSign(getUuid(),winner,"volley."+reason,shot()==Shot.SPIKE && winner==rally.side);
         } else if (!original.isEmpty()) {
             VolleySession.give(world,recipient,original,getPos());
@@ -261,7 +289,11 @@ public final class VolleyballEntity extends Entity {
         }
         if (!ground) { discard(); return; }
         playSound(SoundEvents.BLOCK_SLIME_BLOCK_FALL,.55F,1.25F);
-        if (shot()==Shot.SPIKE) world.spawnParticles(ParticleTypes.POOF,getX(),getY(),getZ(),12,.3,.04,.3,.04);
+        if (shot()==Shot.SPIKE) {
+            net.minecraft.block.BlockState surface = getWorld().getBlockState(getBlockPos().down());
+            world.spawnParticles(new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,surface),
+                    getX(),getY(),getZ(),12,.3,.04,.3,.04);
+        }
         double up = Math.min(.24,-getVelocity().y*.38);
         bounce = Math.max(1,(int)(2*up/GRAVITY));
         setVelocity(getVelocity().multiply(.18,0,.18).add(0,up,0));

@@ -39,6 +39,17 @@ class VolleyballMatchLogicTest {
         assertEquals("double",r.contact(b,-1,Shot.SET));
     }
 
+    @Test void blockedBallAllowsSamePlayerAndThreeMoreContacts() {
+        VolleyballMatchLogic r = new VolleyballMatchLogic();
+        assertNull(r.contact(a,1,Shot.BLOCK));
+        assertNull(r.contact(a,1,Shot.BUMP));
+        assertNull(r.contact(b,1,Shot.SET));
+        assertNull(r.contact(a,1,Shot.SPIKE));
+        assertEquals(3,r.touches);
+        assertNull(r.contact(b,-1,Shot.BUMP));
+        assertEquals(1,r.touches);
+    }
+
     @Test void fourth() {
         VolleyballMatchLogic r = new VolleyballMatchLogic();
         assertNull(r.contact(a,1,Shot.BUMP));

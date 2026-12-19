@@ -11,6 +11,14 @@ import static io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRule
 
 class VolleyballAiDifficultyTest {
 
+    @Test void repeatedTicksDoNotRerollAttackDecision() {
+        for (MaidPingPongDifficulty level : MaidPingPongDifficulty.values()) {
+            VolleyballAiDifficulty ai = new VolleyballAiDifficulty(level);
+            boolean attack = ai.attacks(42,18,100);
+            for (int i=0; i<50; i++) assertEquals(attack,ai.attacks(42,18,100));
+        }
+    }
+
     @Test void legalProgression() {
         VolleyballAiDifficulty prev = null;
         assertArrayEquals(new String[]{"EASY","NORMAL","HARD","LUNATIC","GODLIKE"},

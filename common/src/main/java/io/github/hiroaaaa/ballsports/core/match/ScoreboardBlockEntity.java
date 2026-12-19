@@ -426,6 +426,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		}
 		this.bestOf = isBilliardsMode() ? BilliardsSeries.normalizeBestOf(nbt.getInt("BestOf"))
 				: this.ruleSettings.getDefaultBestOf();
+		if (isVolley()) {
+			bestOf = bestOf == 5 ? 5 : 3;
+			targetPoints = VolleyCourt.RULE.normalizeTarget(targetPoints);
+			ruleSettings.setDefaultTargetPoints(targetPoints);
+			ruleSettings.setDefaultBestOf(bestOf);
+		}
 		this.customRuleOverrides = nbt.getBoolean("CustomRules");
 		this.lastPointWinnerIndex = nbt.contains("LastPtWinner") ? nbt.getInt("LastPtWinner") : -1;
 		this.doublesServerUuid = nbt.containsUuid("DoublesSrv") ? nbt.getUuid("DoublesSrv") : null;
@@ -786,7 +792,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	/** 当全局默认配置更新且当前记分牌尚未手动覆盖规则时，在等待状态下同步最新默认规则。 */
 	public void applyGlobalDefaultsIfNotCustomized(SportType updatedSport) {
-		if (isBilliardsMode() || updatedSport == null || this.sportType != updatedSport
+		if (isVolley() || isBilliardsMode() || updatedSport == null || this.sportType != updatedSport
 				|| this.phase != PHASE_WAITING || this.customRuleOverrides) {
 			return;
 		}
@@ -1103,7 +1109,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isDeuce() {
-		int cap = this.isBadmintonMode() ? 20 : 10;
+		int cap = isVolley() ? getTargetPoints() - 1 : this.isBadmintonMode() ? 20 : 10;
 		return this.phase == PHASE_PLAYING && this.scoreA >= cap && this.scoreB >= cap;
 	}
 
@@ -1400,7 +1406,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				break;
 			case 17:
 				if (isVolley() && this.phase == PHASE_WAITING) {
-					targetPoints = targetPoints == 11 ? 15 : targetPoints == 15 ? VolleyCourt.RULE.points : 11;
+					targetPoints = VolleyCourt.RULE.nextTarget(targetPoints);
 					ruleSettings.setDefaultTargetPoints(targetPoints);
 					customRuleOverrides = true;
 					sync();
@@ -1473,6 +1479,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return false;
 		}
 		MatchRuleOption opt = MatchRuleRegistry.byId(ruleId);
+		if (isVolley() && (opt == MatchRuleRegistry.DEFAULT_TARGET_POINTS || opt == MatchRuleRegistry.DEFAULT_BEST_OF)) return false;
 		if (opt == null) {
 			return false;
 		}
@@ -1495,6 +1502,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return false;
 		}
 		MatchRuleOption opt = MatchRuleRegistry.byId(ruleId);
+		if (isVolley() && (opt == MatchRuleRegistry.DEFAULT_TARGET_POINTS || opt == MatchRuleRegistry.DEFAULT_BEST_OF)) return false;
 		if (opt == null) {
 			return false;
 		}
@@ -2116,7 +2124,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void tryStartMatch() {
-		if (isVolley() && world instanceof ServerWorld && volley.court((ServerWorld)world) == null) {
+		if (isVolley() && world instanceof ServerWorld && !volley.canStart((ServerWorld)world)) {
 			broadcastNearby(Text.translatable("volley.no_court"));
 			return;
 		}
@@ -2434,7 +2442,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (isBilliardsMode()) {
 			return;
 		}
-		if (isVolley() && !reasonKey.startsWith("volley.")) return;
+		if (isVolley() && (ballUuid == null || reasonKey == null || !reasonKey.startsWith("volley.") || !java.util.Objects.equals(volley.live, ballUuid))) return;
 		if (this.phase != PHASE_PLAYING || !(this.world instanceof ServerWorld) || winnerTableSideSign == 0) {
 			// 记录判分拦截原因（日志 + NBT），便于排查丢分条件。
 			noteJudge("丢弃 " + reasonKey + " → phase=" + this.phase + " playing=" + PHASE_PLAYING
@@ -2450,6 +2458,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 		boolean pointToA = (winnerTableSideSign == this.sideSignA);
 		if (isVolley()) {
+			volley.live = null;
 			boolean gain = getCurrentServerIndex() != (pointToA ? 0 : 1);
 			if (doublesMode) {
 				int slot = volley.rotate(pointToA, gain);
@@ -2869,10 +2878,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (shouldSupply && !liveMatchBallInVenue && currentServer != null && currentServer.isAlive()) {
 			try {
 				int curCount = ScoreboardMatchRegistry.countMatchBallsForSession(currentServer, this.pos, this.matchSession);
-				if (curCount == 0 && ((isVolley() && (volley.deposited() || VolleySession.isMaid(currentServer)))
+				if (curCount == 0 && ((isVolley() && volley.deposited())
 						|| !ScoreboardMatchRegistry.hasAnyNormalBallInHandsOrMaid(currentServer, expectedItem))) {
 					ItemStack matchBall = MatchBallHelper.createMatchBall(expectedItem, 1, this.pos, this.matchSession);
-					ScoreboardMatchRegistry.giveMatchBallToParticipant(currentServer, matchBall);
+					if (!ScoreboardMatchRegistry.giveMatchBallToParticipant(currentServer, matchBall)
+							&& isVolley() && currentServer instanceof ServerPlayerEntity) {
+						((ServerPlayerEntity)currentServer).sendMessage(Text.translatable("volley.clear_slot"),true);
+					}
 				}
 			} catch (Throwable err) {
 				io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("[judge] 忽略配球异常: {}", err.toString());

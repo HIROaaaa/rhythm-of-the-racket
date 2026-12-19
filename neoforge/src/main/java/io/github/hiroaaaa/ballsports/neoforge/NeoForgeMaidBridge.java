@@ -74,6 +74,29 @@ public final class NeoForgeMaidBridge implements MaidLoaderBridge {
 	}
 
 	@Override
+	public ItemStack findVolleyBall(EntityMaid maid, Predicate<ItemStack> filter) {
+		CombinedInvWrapper inv = maid.getAvailableInv(false);
+		if (inv != null) {
+			for (int i = 0; i < inv.getSlots(); i++) {
+				ItemStack stack = inv.getStackInSlot(i);
+				if (stack.isOf(ModItems.VOLLEYBALL) && filter.test(stack)) return stack;
+			}
+		}
+		return ItemStack.EMPTY;
+	}
+
+	@Override
+	public boolean storeVolleyBall(EntityMaid maid, ItemStack stack) {
+		CombinedInvWrapper inv = maid.getAvailableInv(false);
+		if (inv != null) {
+			for (int i = 0; i < inv.getSlots(); i++) {
+				if (inv.getStackInSlot(i).isEmpty() && inv.insertItem(i, stack, false).isEmpty()) return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
 	public int countMatchingInInv(EntityMaid maid, Predicate<ItemStack> predicate) {
 		if (maid == null || predicate == null) {
 			return 0;

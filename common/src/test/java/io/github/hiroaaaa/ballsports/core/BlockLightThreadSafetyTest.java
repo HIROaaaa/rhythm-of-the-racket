@@ -19,6 +19,7 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBloc
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlock;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.volleyball.VolleySurface;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
@@ -96,6 +97,27 @@ class BlockLightThreadSafetyTest {
         assertTrue(probed > 500, "expected a broad sweep of legal table states, probed " + probed);
     }
 
+    @Test
+    void volleyballFloorNetAndPostNeverReadEvenTheirOwnPosition() {
+        Block floor = new VolleySurface(settings());
+        Block net = new VolleySurface.Net(settings());
+        Block post = new Block(settings());
+        int probed = 0;
+        for (Block block : Arrays.asList(floor, net, post)) {
+            for (BlockState state : block.getStateManager().getStates()) {
+                probe(state, poisonedWorld(null));
+                probed++;
+            }
+        }
+        assertEquals(25, probed);
+        for (BlockState state : net.getStateManager().getStates()) {
+            VoxelShape shape = state.getCollisionShape(poisonedWorld(null), ORIGIN);
+            boolean upper = state.get(VolleySurface.PART) == 1;
+            assertEquals(upper ? 0 : .4, shape.getMin(Direction.Axis.Y), 1e-8);
+            assertEquals(upper ? .4 : 1, shape.getMax(Direction.Axis.Y), 1e-8);
+        }
+    }
+
     /** A part's own state must resolve the same slice the anchor block reports for that facing. */
     @Test
     void partSlicesMatchTheAnchorBlockSlice() {
@@ -125,7 +147,10 @@ class BlockLightThreadSafetyTest {
     }
 
     private static void probe(BlockState state) {
-        BlockView view = poisonedWorld(state);
+        probe(state, poisonedWorld(state));
+    }
+
+    private static void probe(BlockState state, BlockView view) {
         try {
             state.getOutlineShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN, CONTEXT);
@@ -158,7 +183,7 @@ class BlockLightThreadSafetyTest {
 
             @Override
             public BlockState getBlockState(BlockPos pos) {
-                if (ORIGIN.equals(pos)) {
+                if (originState != null && ORIGIN.equals(pos)) {
                     return originState;
                 }
                 return fail("getBlockState", pos);

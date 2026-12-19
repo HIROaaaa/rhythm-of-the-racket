@@ -129,7 +129,7 @@ public final class ModBlocks {
 
 	public static void register() {
 		Registrar.block("volleyball_post", () -> new Block(AbstractBlock.Settings.create().strength(2)), b -> VOLLEY_POST = b);
-		Registrar.block("volleyball_net", () -> new VolleySurface(AbstractBlock.Settings.create().strength(1).nonOpaque()), b -> VOLLEY_NET = b);
+		Registrar.block("volleyball_net", () -> new VolleySurface.Net(AbstractBlock.Settings.create().strength(1).nonOpaque()), b -> VOLLEY_NET = b);
 		Registrar.block("volleyball_floor", () -> new VolleySurface(AbstractBlock.Settings.create().strength(2)), b -> VOLLEY_FLOOR = b);
 		Registrar.block("pingpong_table", () -> new PingPongTableBlock(
 				AbstractBlock.Settings.create()

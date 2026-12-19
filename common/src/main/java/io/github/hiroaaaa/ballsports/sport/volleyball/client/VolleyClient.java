@@ -20,33 +20,33 @@ import net.minecraft.util.math.*;
 public final class VolleyClient {
     public static void animate(BonePose out, int type, float w, float f, float fo, float env) {
         switch (Shot.values()[type]) {
-        	case TOSS:
-        		out.leftArmRotX = -2.4F*env;
-        		out.rightArmRotX = .7F*env;
-        		break;
-        	case SERVE:
-        	case SPIKE:
-        		out.rightArmRotX = -3.5F*w - 1.7F*f + .4F*fo;
-        		out.leftArmRotX = -1.6F*w;
-        		out.bodyRotY = .48F*(w-f);
-        		out.bodyRotX = .38F*f-.19F*w;
-        		out.rightForeArmRotX = -.8F*w;
-        		break;
-        	case BUMP:
-        		out.rightArmRotX = out.leftArmRotX = -1.47F*env;
-        		out.rightArmRotY = -.29F*env;
-        		out.leftArmRotY = .29F*env;
-        		out.bodyRotX = .24F*env;
-        		break;
-        	case SET:
-        		out.rightArmRotX = out.leftArmRotX = -2.54F*env;
-        		out.rightForeArmRotX = out.leftForeArmRotX = -.54F*w;
-        		break;
-        	case BLOCK:
-        		out.rightArmRotX = out.leftArmRotX = -3.04F*env;
-        		out.rightArmRotZ = .17F*env;
-        		out.leftArmRotZ = -.17F*env;
-        		break;
+            case TOSS:
+                out.leftArmRotX = -2.4F*env;
+                out.rightArmRotX = .7F*env;
+                break;
+            case SERVE:
+            case SPIKE:
+                out.rightArmRotX = -3.5F*w - 1.7F*f + .4F*fo;
+                out.leftArmRotX = -1.6F*w;
+                out.bodyRotY = .48F*(w-f);
+                out.bodyRotX = .38F*f-.19F*w;
+                out.rightForeArmRotX = -.8F*w;
+                break;
+            case BUMP:
+                out.rightArmRotX = out.leftArmRotX = -1.47F*env;
+                out.rightArmRotY = -.29F*env;
+                out.leftArmRotY = .29F*env;
+                out.bodyRotX = .24F*env;
+                break;
+            case SET:
+                out.rightArmRotX = out.leftArmRotX = -2.54F*env;
+                out.rightForeArmRotX = out.leftForeArmRotX = -.54F*w;
+                break;
+            case BLOCK:
+                out.rightArmRotX = out.leftArmRotX = -3.04F*env;
+                out.rightArmRotZ = .17F*env;
+                out.leftArmRotZ = -.17F*env;
+                break;
         }
     }
 
@@ -59,7 +59,13 @@ public final class VolleyClient {
 
     public static boolean keys(MinecraftClient mc) {
         if (!active()) return false;
-        for (int i=0;i<9;i++) while (mc.options.hotbarKeys[i].wasPressed()) tier = VolleyballState.tier(tier,true,i+1,0);
+        for (int i=0;i<9;i++) {
+            net.minecraft.client.option.KeyBinding key = io.github.hiroaaaa.ballsports.core.client.BallSportsClient.KEY_BADMINTON_TIERS[i];
+            if (key != null && !key.isUnbound()) {
+                while (key.wasPressed()) tier = VolleyballState.tier(tier,true,i+1,0);
+            }
+            while (mc.options.hotbarKeys[i].wasPressed()) tier = VolleyballState.tier(tier,true,i+1,0);
+        }
         return true;
     }
 
