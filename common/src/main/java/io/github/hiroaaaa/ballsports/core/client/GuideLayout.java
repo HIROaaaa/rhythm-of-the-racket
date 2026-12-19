@@ -259,7 +259,6 @@ final class GuideLayout {
 
         chapter(19);
         title("air.title");
-        recipe("recipe.aeroplane_table");
         header("air.h1");
         body("air.b1");
         header("air.h2");
@@ -268,6 +267,8 @@ final class GuideLayout {
         body("air.b3");
         header("air.h4");
         body("air.b4");
+        title("mono.title");
+        for (int i=1;i<=6;i++) { header("mono.h"+i); body("mono.b"+i); }
 
         chapter(14);
         title("baseball.left");

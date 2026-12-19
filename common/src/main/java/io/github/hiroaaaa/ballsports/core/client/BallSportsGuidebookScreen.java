@@ -333,11 +333,7 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(Items.OAK_PLANKS), ItemStack.EMPTY, new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(ModBlocks.XIANGQI_TABLE_ITEM)};
-			case "recipe.aeroplane_table": return new ItemStack[]{
-				new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.DARK_OAK_PLANKS),
-				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.PAPER), new ItemStack(Items.OAK_PLANKS),
-				new ItemStack(Items.OAK_PLANKS), ItemStack.EMPTY, new ItemStack(Items.OAK_PLANKS),
-				new ItemStack(ModBlocks.AIR_TABLE_ITEM)};
+
 			case "recipe.xiangqi_parlor": return new ItemStack[]{
 				new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.LANTERN), new ItemStack(Items.DARK_OAK_PLANKS),
 				new ItemStack(Items.PAPER), new ItemStack(ModBlocks.XIANGQI_TABLE_ITEM), new ItemStack(Items.PAPER),

@@ -6,6 +6,7 @@ import io.github.hiroaaaa.ballsports.card.CardSeatMenu;
 import io.github.hiroaaaa.ballsports.card.CardSettingsMenu;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.card.Monopoly;
 import java.util.Locale;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.SeatExitGuard;
@@ -50,7 +51,7 @@ public final class CardScreen extends Screen {
     @Override public void removed() {
         TableTopDownCamera.screenClosed();
         stopConfirmUntilMs = 0L;
-        if (table.air!=null) return;
+        if (table.board()) return;
         try {
             java.nio.file.Files.createDirectories(CONFIG.toPath().getParent());
             java.nio.file.Files.write(CONFIG.toPath(),java.util.Collections.singletonList(String.valueOf(Math.round(sensitivity*100))));
@@ -149,25 +150,30 @@ public final class CardScreen extends Screen {
     private final SeatExitGuard exitGuard=new SeatExitGuard();
 
     private void airControls() {
-        boolean edit=!table.playing();
+        boolean edit=canEditStructure();
+        Monopoly g=table.mono;
         for (int i=0;i<4;i++) {
             int bit=i;
             String key="air.ballsports.option"+i;
             String text=Text.translatable(key).getString();
-            control(10,30+22*i,175,((table.air.options>>i&1)!=0?"[+] ":"[-] ")+text,
+            if (g!=null) {
+                String option=Text.translatable("mono.ballsports.opt"+i,i==0?g.initial:i==1?g.salary:i==2?
+                        (g.limit==0?"∞":g.limit):g.round).getString();
+                control(10,47+20*i,175,option,()->sendDirect(CardTableBlockEntity.AIR_ACTION,bit+1),edit && i<3);
+            } else control(10,47+20*i,175,((table.air.options>>i&1)!=0?"[+] ":"[-] ")+text,
                     ()->sendDirect(CardTableBlockEntity.AIR_ACTION,1+bit),edit);
             UUID id=table.occupant(i);
             PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
             String name=table.maidSeat(i)?table.maidName(i):p==null?label("vacant").getString():p.getName().getString();
-            control(190,30+22*i,110,"#"+(i+1)+" "+name,()->{},false);
+            if (i<table.rules.seats()) control(190,47+20*i,110,"#"+(i+1)+" "+name,()->{},false);
         }
-        control(10,120,175,label("maid_difficulty",table.rules.maidDifficulty().label().getString()).getString(),
+        control(10,128,175,label("maid_difficulty",table.rules.maidDifficulty().label().getString()).getString(),
                 ()->sendDirect(CardTableBlockEntity.AIR_ACTION,5),edit);
-        control(190,120,110,label("maid").getString(),()->{panel=true;clearAndInit();manage(28,0);},edit);
+        control(190,128,110,label("maid").getString(),()->{panel=true;clearAndInit();manage(28,0);},edit);
         control(10,151,140,Text.translatable("air.ballsports.join").getString(),()->manage(23,0),edit && mountedSeat()<0);
         control(155,151,145,Text.translatable("air.ballsports.start").getString(),
                 ()->{ sendDirect(CardTableBlockEntity.AIR_ACTION,0); close(); },edit);
-        stopControl(10,140,table.air.mask!=0);
+        stopControl(10,140,(g==null?table.air.mask:g.mask)!=0);
         control(155,180,145,Text.translatable("gui.done").getString(),this::close,true);
     }
 
@@ -190,7 +196,7 @@ public final class CardScreen extends Screen {
     }
 
     public CardScreen(CardTableBlockEntity table) {
-        super(table.air!=null?Text.translatable("block.ballsports.aeroplane_table"):label("title"));
+        super(label("title"));
         this.table = table;
     }
 
@@ -221,7 +227,7 @@ public final class CardScreen extends Screen {
     }
 
     private boolean canEditStructure() {
-        return !table.locked() && !moving;
+        return table.rules.canSwitch(table.playing(),table.locked()) && !moving;
     }
 
     private boolean canEditDifficulty() {
@@ -315,9 +321,8 @@ public final class CardScreen extends Screen {
         }
         revision = table.revision();
         moving = table.progress(0)<1;
-        if (table.air!=null) exitGuard.opened(sneakDown());
+        if (table.board()) exitGuard.opened(sneakDown());
         if (panel) { menu.close(); seatMenu.close(); roster(); return; }
-        if (table.air!=null) { airControls(); return; }
         boolean edit = !table.locked();
         boolean structureEditable = canEditStructure();
         boolean difficultyEditable = canEditDifficulty();
@@ -345,6 +350,7 @@ public final class CardScreen extends Screen {
                 Text.literal(textRenderer.trimToWidth(seatLabel, seatRect.w - 6)),
                 b -> { seatMenu.close(); menu.toggle(CardSettingsMenu.Kind.SEATS, canEditStructure()); clearAndInit(); })
                 .dimensions(seatRect.x, seatRect.y, seatRect.w, seatRect.h).build()).active = structureEditable;
+        if (table.board()) { airControls(); return; }
         CardSettingsMenu.Rect switchRect = CardSettingsMenu.switchSeatButtonRect(x, y);
         String switchLabel = CardSettingsMenu.triggerLabel(label("switch").getString(), seatMenu.isOpen());
         addDrawableChild(ButtonWidget.builder(
@@ -427,7 +433,7 @@ public final class CardScreen extends Screen {
     }
 
     @Override public void tick() {
-        if (table.air!=null) exitGuard.observeRelease(sneakDown());
+        if (table.board()) exitGuard.observeRelease(sneakDown());
         if (table.isRemoved() || client.player.squaredDistanceTo(table.getPos().getX()+.5,
                 table.getPos().getY()+.5,table.getPos().getZ()+.5)>64) close();
         else {
@@ -451,7 +457,7 @@ public final class CardScreen extends Screen {
             }
             if (revision!=table.revision() || moving!=(table.progress(0)<1)) clearAndInit();
             if (stopConfirmUntilMs > 0L && (System.currentTimeMillis() >= stopConfirmUntilMs
-                    || !table.playing() && !table.locked() && table.display() == null && (table.air==null || table.air.mask==0))) {
+                    || !table.playing() && !table.locked() && table.display() == null && (table.mono!=null?table.mono.mask==0:table.air==null || table.air.mask==0))) {
                 stopConfirmUntilMs = 0L;
                 clearAndInit();
             }
@@ -525,7 +531,7 @@ public final class CardScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (table.air!=null && (keyCode==340 || keyCode==344 || client.options.sneakKey.matchesKey(keyCode,scanCode))) {
+        if (table.board() && (keyCode==340 || keyCode==344 || client.options.sneakKey.matchesKey(keyCode,scanCode))) {
             if (exitGuard.press(mountedSeat()>=0,stopArmed())) { manage(24,0); close(); }
             return true;
         }
@@ -720,7 +726,12 @@ public final class CardScreen extends Screen {
     @Override public void render(DrawContext c, int mx, int my, float delta) {
         boolean modal = !panel && (menu.isOpen() || seatMenu.isOpen());
         super.render(c, modal ? -1 : mx, modal ? -1 : my, delta);
-        if (table.air!=null && !panel) { c.drawCenteredTextWithShadow(textRenderer,title,x+155,y+10,0xffe1a1); return; }
+        if (table.board() && !panel) {
+            c.drawCenteredTextWithShadow(textRenderer,title,x+155,y+10,0xffe1a1);
+            if (menu.isOpen()) renderSubmenu(c,mx,my);
+            else if (table.playing()) c.drawCenteredTextWithShadow(textRenderer,label("locked_change"),x+155,y+204,0xffcc88);
+            return;
+        }
         if (panel) c.drawCenteredTextWithShadow(textRenderer,title,x+155,y+10,0xffe1a1);
         else c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(title.getString(),120),x+9,y+10,0xffe1a1);
         if (panel) {
@@ -765,7 +776,7 @@ public final class CardScreen extends Screen {
             renderSubmenu(c, mx, my);
         } else if (!canEditStructure() && (CardSettingsMenu.gameButtonRect(x, y).contains(mx, my)
                 || CardSettingsMenu.seatButtonRect(x, y).contains(mx, my))) {
-            c.drawTooltip(textRenderer, label(table.locked() ? "locked_change" : "morphing"), mx, my);
+            c.drawTooltip(textRenderer, label(table.locked() || table.playing() ? "locked_change" : "morphing"), mx, my);
         }
     }
 }

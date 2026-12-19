@@ -61,7 +61,7 @@ class CardRoundTest {
         for (int i=0;i<stacks.length;i++) stacks[i]=12+(seed+i*7)%43;
         return CardRound.create(r,new Random(seed),seed,stacks);
     }
-    @ParameterizedTest @EnumSource(CardRules.Game.class)
+    @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY"})
     void randomMatches(CardRules.Game game) {
         Random rng=new Random(817);
         for (int seed=0;seed<120;seed++) {
@@ -104,7 +104,7 @@ class CardRoundTest {
         }
     }
 
-    @ParameterizedTest @EnumSource(CardRules.Game.class)
+    @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY"})
     void personalizedAndChunkViews(CardRules.Game game) {
         CardRound g=round(rules(game,game.min),0);
         while (g.phase==CardRound.Phase.WAGER) g.timeout();
@@ -298,7 +298,7 @@ class CardRoundTest {
         assertEquals(vault.snapshot(),restored.refund());
         assertTrue(restored.refund().isEmpty());
     }
-    @ParameterizedTest @EnumSource(CardRules.Game.class)
+    @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY"})
     void timeoutsFinishAndConserveDeposits(CardRules.Game game) {
         CardRound g=round(rules(game,game.max),37);
         CardVault v=new CardVault();

@@ -1,7 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
 import io.github.hiroaaaa.ballsports.aeroplane.AirGame;
-import io.github.hiroaaaa.ballsports.card.CardLayout;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.client.CardTableRenderer.Mesh;
 import net.minecraft.client.util.math.MatrixStack;
@@ -15,32 +14,9 @@ final class AirRenderer {
     private static final int GOLD=0xefbd65, WOOD=0x743d25, WHITE=0xfff5dc;
     private AirRenderer() {}
 
-    static void render(CardTableBlockEntity table,Mesh m,float delta) {
+    static void render(CardTableBlockEntity table,Mesh m,float delta,AirGame a) {
         MatrixStack mat=m.matrices;
-        AirGame a=table.air;
         double time=table.getWorld().getTime()+delta, age=max(0,time-a.since);
-        m.texture("walnut");
-        m.box(0,.77,0,2.12,.19,2.12,WOOD);
-        m.box(0,.96,0,2.08,.02,2.08,GOLD);
-        m.box(0,0,0,.65,.77,.65,WOOD);
-        for (int c=0;c<4;c++) {
-            mat.push();
-            mat.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-90*c));
-            m.texture("walnut");
-            m.box(.87,0,.87,.14,.78,.14,WOOD);
-            m.box(.87,.12,.87,.15,.035,.15,GOLD);
-            m.box(0,.98,-1.025,2.05,.023,.05,WOOD);
-            m.box(0,.81,-1.067,.63,.11,.023,0x502812);
-            m.box(0,.845,-1.088,.15,.035,.04,GOLD);
-            m.box(1.02,.981,-1.02,.075,.034,.075,GOLD);
-            mat.translate(0,0,-1.62);
-            final int color=COLORS[c];
-            CardLayout.chair((x,y,z,w,h,d,material)->{
-                m.texture(material==2?"damask":"walnut");
-                m.box(x,y,z,w,h,d,material==2?color:material==1?GOLD:WOOD);
-            });
-            mat.pop();
-        }
         m.texture("air");
         m.top(0,TOP,0,2,2,0xffffff);
         m.texture("grain");
@@ -48,7 +24,7 @@ final class AirRenderer {
         m.box(.32,TOP+.006,.32,.194,.005,.194,0x235044);
         die(m,a,age);
         m.texture("grain");
-        int hovered=AirClient.hover(table);
+        int hovered=a==table.air?AirClient.hover(table):-1;
         if (hovered>=0) {
             AirGame.Route route=a.route(hovered,a.die);
             int prev=a.planes[hovered];
@@ -65,7 +41,7 @@ final class AirRenderer {
         }
         AirGame.Route path=a.phase==AirGame.FLIGHT?a.replay():null;
         for (int i=0;i<16;i++) if (a.mask==0 || a.active(i/4))
-            piece(table,m,i,hovered,age,time,path);
+            piece(table,a,m,i,hovered,age,time,path);
     }
 
     private static void ring(Mesh m,double x,double z,double radius,int color) {
@@ -79,7 +55,12 @@ final class AirRenderer {
         MatrixStack mat=m.matrices;
         int face=max(1,a.die);
         double t=a.phase==AirGame.DICE && a.mask!=0?min(1,age/24):1;
-        double u=1-smooth(t),angle=a.turn*PI/2;
+        dice(m,face,t,a.turn*PI/2);
+    }
+
+    static void dice(Mesh m,int face,double t,double angle) {
+        MatrixStack mat=m.matrices;
+        double u=1-smooth(t);
         mat.push();
         mat.translate(.32+u*(sin(angle)*.89-.32),1.062+bounce(t)+.19*u,.32+u*(-cos(angle)*.89-.32));
         mat.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float)(DIE_X[face]+1080*u)));
@@ -95,8 +76,7 @@ final class AirRenderer {
         mat.pop();
     }
 
-    private static void piece(CardTableBlockEntity table,Mesh m,int i,int hover,double age,double time,AirGame.Route path) {
-        AirGame a=table.air;
+    private static void piece(CardTableBlockEntity table,AirGame a,Mesh m,int i,int hover,double age,double time,AirGame.Route path) {
         double[] slot=slot(a.planes,i);
         double x=slot[0],y=slot[1],z=slot[2],yaw=-i/4*PI/2-PI/2,pitch=0;
         int progress=path!=null && i==a.moving?a.from:a.planes[i];

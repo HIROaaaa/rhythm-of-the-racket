@@ -15,6 +15,7 @@ import net.minecraft.util.math.*;
 
 public final class AirClient {
     private static boolean held;
+    private static int prompted=-1;
     private static final double[] lift=new double[16];
     private static CardTableBlockEntity current;
     private static long lastFrame;
@@ -23,7 +24,7 @@ public final class AirClient {
     public static CardTableBlockEntity seated(MinecraftClient mc) {
         if (mc.player==null || !(mc.player.getVehicle() instanceof CardSeatEntity)) return null;
         CardTableBlockEntity t=((CardSeatEntity)mc.player.getVehicle()).table();
-        return t!=null && !t.isRemoved() && t.air!=null && t.seat(mc.player.getUuid())>=0?t:null;
+        return t!=null && !t.isRemoved() && t.board() && t.seat(mc.player.getUuid())>=0?t:null;
     }
 
     public static boolean menu(MinecraftClient mc) {
@@ -37,21 +38,35 @@ public final class AirClient {
         CardTableBlockEntity t=seated(mc);
         if (t!=current) {
             current=t;
+            prompted=-1;
             java.util.Arrays.fill(lift,0);
             held=false;
         }
         if (t==null || mc.currentScreen!=null) return;
         if (XiangqiCrosshairController.keyOpenMenu.wasPressed()) menu(mc);
         boolean down=mc.options.jumpKey.isPressed();
-        if (down && !held && myTurn(mc,t) && t.air.phase==AirGame.ROLL) send(t,6);
+        if (t.mono!=null) {
+            Monopoly g=t.mono;
+            if (myTurn(mc,t) && g.duration()==0) {
+                if (g.phase==Monopoly.BUY || g.phase==Monopoly.DEBT) {
+                    if (prompted!=t.revision() || down && !held) {
+                        prompted=t.revision();
+                        mc.setScreen(new EstateScreen(t,property(t)));
+                    }
+                } else if (down && !held) {
+                    if (g.jail[g.turn]>0) mc.setScreen(new EstateScreen(t,property(t)));
+                    else send(t,6);
+                }
+            }
+        } else if (down && !held && myTurn(mc,t) && t.air.phase==AirGame.ROLL) send(t,6);
         held=down;
     }
 
     private static boolean myTurn(MinecraftClient mc,CardTableBlockEntity t) {
-        return mc.currentScreen==null && t.playing() && seated(mc)==t && t.seat(mc.player.getUuid())==t.air.turn;
+        return mc.currentScreen==null && t.playing() && seated(mc)==t && t.seat(mc.player.getUuid())==(t.mono!=null?t.mono.turn:t.air.turn);
     }
 
-    private static void send(CardTableBlockEntity t,int value) {
+    static void send(CardTableBlockEntity t,int value) {
         BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION,b->{
             b.writeBlockPos(t.getPos());
             b.writeInt(t.revision());
@@ -79,9 +94,38 @@ public final class AirClient {
         return AirBoard.pick(t.air.planes,t.air.legal(),new double[]{o.x,o.y,o.z},new double[]{d.x,d.y,d.z});
     }
 
+    private static CardTableBlockEntity watching(MinecraftClient mc) {
+        CardTableBlockEntity t=seated(mc);
+        if (t!=null || mc.world==null || !(mc.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult)) return t;
+        BlockPos pos=((net.minecraft.util.hit.BlockHitResult)mc.crosshairTarget).getBlockPos();
+        net.minecraft.block.BlockState state=mc.world.getBlockState(pos);
+        if (state.getBlock() instanceof CardTablePartBlock) pos=CardTablePartBlock.centerPosOf(pos,state);
+        else if (!(state.getBlock() instanceof CardTableBlock)) return null;
+        net.minecraft.block.entity.BlockEntity be=mc.world.getBlockEntity(pos);
+        if (!(be instanceof CardTableBlockEntity)) return null;
+        t=(CardTableBlockEntity)be;
+        return t.mono!=null?t:null;
+    }
+
+    static int property(CardTableBlockEntity t) {
+        MinecraftClient mc=MinecraftClient.getInstance();
+        if (watching(mc)!=t || mc.currentScreen!=null) return -1;
+        Camera cam=mc.gameRenderer.getCamera();
+        float angle=(float)rotation(t);
+        Vec3d o=cam.getPos().subtract(Vec3d.ofBottomCenter(t.getPos())).rotateY(angle);
+        Vec3d d=Vec3d.fromPolar(cam.getPitch(),cam.getYaw()).rotateY(angle);
+        if (d.y>=0) return -1;
+        Vec3d p=o.add(d.multiply((1.01-o.y)/d.y));
+        return BoardMotion.pick(p.x,p.z);
+    }
+
     public static boolean attack(MinecraftClient mc) {
         CardTableBlockEntity t=seated(mc);
         if (t==null) return false;
+        if (t.mono!=null) {
+            if (myTurn(mc,t) && t.mono.duration()==0) mc.setScreen(new EstateScreen(t,property(t)));
+            return true;
+        }
         int id=target(mc,t);
         if (id>=0) send(t,id==16?6:16+id);
         return true;
@@ -102,8 +146,9 @@ public final class AirClient {
     }
 
     public static void hud(MinecraftClient mc,DrawContext c,int x) {
-        CardTableBlockEntity t=seated(mc);
+        CardTableBlockEntity t=watching(mc);
         if (t==null || mc.currentScreen!=null) return;
+        if (t.mono!=null) { EstateScreen.hud(mc,c,t,x); return; }
         AirGame a=t.air;
         int color=a.color(a.turn);
         String key=a.mask==0?"idle":a.phase==AirGame.WON?"won":a.phase==AirGame.PASS?
@@ -118,6 +163,7 @@ public final class AirClient {
     public static EntityAnimCache.BonePose pose(LivingEntity e) {
         if (e==null || !(e.getVehicle() instanceof CardSeatEntity)) return null;
         CardTableBlockEntity t=((CardSeatEntity)e.getVehicle()).table();
+        if (t!=null && t.mono!=null) return estatePose(t.mono,t.seatOf(e.getUuid()),e.getWorld().getTime());
         if (t==null || t.air==null || t.air.mask==0) return null;
         AirGame a=t.air;
         int s=t.seatOf(e.getUuid());
@@ -127,6 +173,22 @@ public final class AirClient {
         boolean cheer=a.phase==AirGame.WON || a.phase==AirGame.FLIGHT && age>=8 &&
                 (a.victims!=0 || a.planes[a.moving]-a.from>=12);
         if (!sad && (s!=a.turn || a.phase!=AirGame.DICE && a.phase!=AirGame.FLIGHT && !cheer)) return null;
+        return arms(age,sad,cheer,a.phase==AirGame.DICE);
+    }
+
+    private static EntityAnimCache.BonePose estatePose(Monopoly g,int s,long now) {
+        if (s<0 || g.mask==0) return null;
+        boolean received=g.recipient==s && g.amount<0 && now-g.changed<20;
+        if (s!=g.turn && !received) return null;
+        boolean recent=now-g.changed<20;
+        boolean cheer=received || g.phase==Monopoly.WON || recent && g.amount>0 && g.mark<0;
+        boolean sad=!cheer && (g.phase==Monopoly.JAIL || g.phase==Monopoly.OUT || recent && g.amount<=-100 && g.mark<0);
+        boolean roll=g.phase==Monopoly.DICE;
+        if (!roll && !sad && !cheer && !(recent && g.mark>=0)) return null;
+        return arms((now-(roll || !recent?g.since:g.changed))*1.6f,sad,cheer,roll);
+    }
+
+    private static EntityAnimCache.BonePose arms(float age,boolean sad,boolean cheer,boolean roll) {
         if (age<0 || age>32) return null;
         EntityAnimCache.BonePose p=new EntityAnimCache.BonePose();
         float w=(float)Math.sin(Math.PI*age/32);
@@ -137,7 +199,7 @@ public final class AirClient {
             p.rightArmRotX=-2.4f*w;
             p.rightArmRotZ=.45f*w*(float)Math.sin(age);
             p.leftArmRotX=-1.5f*w;
-        } else if (a.phase==AirGame.DICE) {
+        } else if (roll) {
             p.rightArmRotX=-w*(age<10?1.1f:1.65f);
             p.rightForeArmRotX=-w*(float)(.5+.45*Math.sin(age*1.6));
         } else {

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.card.BoardMotion;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.card.CardLayout;
 import io.github.hiroaaaa.ballsports.card.CardRules;
@@ -45,11 +46,6 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         Direction front = table.getCachedState().get(Properties.HORIZONTAL_FACING);
         matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -Math.atan2(front.getOffsetX(), -front.getOffsetZ())));
         Mesh m = new Mesh(matrices, buffers, light);
-        if (table.air!=null) {
-            AirRenderer.render(table,m,delta);
-            matrices.pop();
-            return;
-        }
         CardLayout from = table.fromPreset(), to = table.rules.layout();
         int before = table.fromSeatCount(), after = table.rules.seats();
         double t = table.progress(delta);
@@ -222,6 +218,32 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                 m.box(x,y,z,w,h,depth,material==2?felt:material==1?trim:WALNUT);
             });
             matrices.pop();
+        }
+        if (table.board() || table.swapping && t<1) {
+            boolean old=table.swapping && t<.5;
+            double size=table.swapping?BoardMotion.ease(Math.abs(2*t-1)*1.55):1;
+            matrices.push();
+            double lift=BoardMotion.arc(size);
+            matrices.translate((old?-1:1)*.32*lift,1.02+.13*lift,0);
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)((old?-1:1)*lift*.24)));
+            matrices.scale((float)size,(float)size,(float)size);
+            matrices.translate(0,-.985,0);
+            if (size>.001) {
+                m.texture("walnut");
+                m.box(0,.933,0,2.012,.05,2.012,BRASS);
+                if ((old?table.oldAir:table.air)!=null) AirRenderer.render(table,m,delta,old?table.oldAir:table.air);
+                else if ((old?table.oldMono:table.mono)!=null)
+                    EstateRenderer.render(table,m,delta,old?table.oldMono:table.mono);
+                else {
+                    m.texture("damask");
+                    m.top(0,.985,0,2,2,felt);
+                    m.texture("grain");
+                    m.box(0,.986,0,STACK_W,.07,STACK_D,0xffefd6);
+                }
+            }
+            matrices.pop();
+            matrices.pop();
+            return;
         }
         if (view!=null && t==1) {
             for (int i=0;i<Math.min(after,view.hands.length);i++) {

@@ -38,10 +38,6 @@ public class CardTableBlock extends BlockWithEntity {
     public static final EnumProperty<CardLayout> LAYOUT = EnumProperty.of("layout", CardLayout.class);
     public static final IntProperty SEATS = IntProperty.of("seats", 2, 8);
 
-    public static final class Air extends CardTableBlock {
-        public Air(Settings settings) { super(settings); }
-    }
-
     public CardTableBlock(Settings settings) {
         super(settings);
         this.setDefaultState(this.stateManager.getDefaultState()
@@ -81,7 +77,6 @@ public class CardTableBlock extends BlockWithEntity {
         BlockPos center = ctx.getBlockPos();
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
-                if (this instanceof Air && Math.abs(dx)+Math.abs(dz)>2) continue;
                 BlockPos p = center.add(dx, 0, dz);
                 if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.getBlockState(p).isAir()) {
                     return null;
@@ -128,8 +123,7 @@ public class CardTableBlock extends BlockWithEntity {
     }
 
     private static void applyParts(World world, BlockPos pos, Direction front, CardLayout layout, int seats) {
-        boolean air=world.getBlockState(pos).getBlock() instanceof Air;
-        Block partBlock = air?ModBlocks.AIR_TABLE_PART:ModBlocks.CARD_TABLE_PART;
+        Block partBlock = ModBlocks.CARD_TABLE_PART;
         if (partBlock == null) {
             return;
         }
@@ -138,7 +132,6 @@ public class CardTableBlock extends BlockWithEntity {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                if (air && Math.abs(dx)+Math.abs(dz)>2) continue;
                 BlockPos p = pos.add(dx, 0, dz);
                 if (!world.isChunkLoaded(p)) continue;
                 BlockState existing = world.getBlockState(p);
@@ -174,7 +167,7 @@ public class CardTableBlock extends BlockWithEntity {
             if (be instanceof CardTableBlockEntity) {
                 CardTableBlockEntity table=(CardTableBlockEntity)be;
                 boolean seated=table.seat(player.getUuid())>=0;
-                if (table.air!=null) {
+                if (table.board()) {
                     if (world.isClient && CardTableBlockEntity.openSettings!=null)
                         CardTableBlockEntity.openSettings.accept(table);
                     return ActionResult.SUCCESS;
@@ -284,6 +277,6 @@ public class CardTableBlock extends BlockWithEntity {
         if (world.isClient) {
             return null;
         }
-        return validateTicker(type, this instanceof Air?ModBlocks.AIR_TABLE_BLOCK_ENTITY:ModBlocks.CARD_TABLE_BLOCK_ENTITY, CardTableBlockEntity::serverTick);
+        return validateTicker(type, ModBlocks.CARD_TABLE_BLOCK_ENTITY, CardTableBlockEntity::serverTick);
     }
 }

@@ -72,7 +72,7 @@ class CardUpgradeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(CardRules.Game.class)
+    @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY"})
     void allSixModesConsumeRulesDifficultyAndCompleteLegally(CardRules.Game game) {
         for (MaidPingPongDifficulty difficulty : MaidPingPongDifficulty.values()) {
             CardRules r = rules(game, game == DOU_DIZHU ? 3 : 4);

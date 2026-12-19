@@ -27,10 +27,6 @@ public class CardTablePartBlock extends Block {
     public static final EnumProperty<CardLayout> LAYOUT = CardTableBlock.LAYOUT;
     public static final IntProperty SEATS = CardTableBlock.SEATS;
 
-    public static final class Air extends CardTablePartBlock {
-        public Air(Settings settings) { super(settings); }
-    }
-
     public CardTablePartBlock(Settings settings) {
         super(settings);
         this.setDefaultState(this.stateManager.getDefaultState()
@@ -80,7 +76,6 @@ public class CardTablePartBlock extends Block {
 
     @Override
     public ItemStack getPickStack(WorldView world, BlockPos pos, BlockState state) {
-        if (this instanceof Air) return new ItemStack(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.AIR_TABLE_ITEM);
         return io.github.hiroaaaa.ballsports.core.registry.ModBlocks.CARD_TABLE_ITEM != null
             ? new ItemStack(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.CARD_TABLE_ITEM)
             : ItemStack.EMPTY;

@@ -218,8 +218,7 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 																	BlockEntityRendererFactory<T> factory) {
 		RENDERER_CALLBACKS.add(event -> {
 			BlockEntityType<T> resolved = type.get();
-			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.CARD_TABLE_BLOCK_ENTITY
-                    || resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.AIR_TABLE_BLOCK_ENTITY) {
+			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.CARD_TABLE_BLOCK_ENTITY) {
 				@SuppressWarnings("unchecked")
 				BlockEntityRendererFactory<T> nf = (BlockEntityRendererFactory<T>) (BlockEntityRendererFactory<?>)
 					(BlockEntityRendererFactory<io.github.hiroaaaa.ballsports.card.CardTableBlockEntity>) NeoForgeCardTableRenderer::new;

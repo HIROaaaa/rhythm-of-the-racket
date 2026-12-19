@@ -104,10 +104,10 @@ class BlockLightThreadSafetyTest {
     }
 
     @Test
-    void aeroplaneNeverReadsEvenItsOwnPosition() {
+    void tabletopNeverReadsEvenItsOwnPosition() {
         int count=0;
         BlockView poison=poisonedWorld(null);
-        for (Block block:Arrays.asList(new CardTableBlock.Air(settings()),new CardTablePartBlock.Air(settings()))) {
+        for (Block block:Arrays.asList(new CardTableBlock(settings()),new CardTablePartBlock(settings()))) {
             for (BlockState state:block.getStateManager().getStates()) {
                 probe(state,poison);
                 count++;
