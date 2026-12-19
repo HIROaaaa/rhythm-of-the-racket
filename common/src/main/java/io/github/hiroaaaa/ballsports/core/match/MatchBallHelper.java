@@ -284,15 +284,17 @@ public final class MatchBallHelper {
 		if (player == null || matchBall.isEmpty()) {
 			return false;
 		}
-		if (player.getOffHandStack().isEmpty()) {
-			player.setStackInHand(net.minecraft.util.Hand.OFF_HAND, matchBall);
+		boolean volley = matchBall.isOf(ModItems.VOLLEYBALL);
+		if (volley ? player.getMainHandStack().isEmpty() : player.getOffHandStack().isEmpty()) {
+			player.setStackInHand(volley ? net.minecraft.util.Hand.MAIN_HAND : net.minecraft.util.Hand.OFF_HAND, matchBall);
 			player.getInventory().markDirty();
 			if (player.currentScreenHandler != null) {
 				player.currentScreenHandler.sendContentUpdates();
 			}
 			return true;
 		}
-		boolean inserted = player.giveItemStack(matchBall);
+		if (volley && player.getInventory().getEmptySlot()<0) return false;
+		boolean inserted = volley ? player.getInventory().insertStack(matchBall) : player.giveItemStack(matchBall);
 		if (inserted) {
 			player.getInventory().markDirty();
 			if (player.currentScreenHandler != null) {

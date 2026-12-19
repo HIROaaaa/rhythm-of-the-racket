@@ -1,5 +1,15 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball.client;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballState;
+import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic;
+import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyLayout;
+import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
+import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
+import io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballItem;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.input.Input;
+import org.lwjgl.glfw.GLFW;
 
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose;
@@ -32,6 +42,13 @@ public final class VolleyClient {
                 out.bodyRotX = .38F*f-.19F*w;
                 out.rightForeArmRotX = -.8F*w;
                 break;
+            case DIVE_LEFT:
+            case DIVE_RIGHT:
+                out.rightArmRotX = out.leftArmRotX = -1.64F*env;
+                out.rightArmRotY = -.32F*env;
+                out.leftArmRotY = .32F*env;
+                out.bodyRotX = 1.26F*env;
+                break;
             case BUMP:
                 out.rightArmRotX = out.leftArmRotX = -1.47F*env;
                 out.rightArmRotY = -.29F*env;
@@ -50,7 +67,47 @@ public final class VolleyClient {
         }
     }
 
-    private static int tier = 6;
+    public static final KeyBinding TOGGLE = new KeyBinding("key.ballsports.dive",GLFW.GLFW_KEY_J,"key.categories.ballsports");
+    private static int tier = 6, remaining;
+    private static boolean jumpHeld, suppressJump, useHeld;
+
+    public static void keyboard(Input input) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (remaining>0) remaining--;
+        boolean edge = input.jumping && !jumpHeld;
+        jumpHeld = input.jumping;
+        if (!jumpHeld) suppressJump = false;
+        if (edge && active() && !mc.player.hasVehicle() && !mc.player.getAbilities().flying) {
+            int side = VolleyballMatchLogic.dive(BallSportsClientSettings.diveEnabled(),true,mc.player.isOnGround(),
+                    remaining,true,input.pressingLeft,input.pressingRight);
+            if (side!=0) {
+                suppressJump = true;
+                remaining = VolleyballMatchLogic.DIVE + VolleyballMatchLogic.RECOVERY;
+                ModNetworking.sendVolley(tier,side>0 ? 2 : 3,(input.pressingForward ? 1 : 0)-(input.pressingBack ? 1 : 0));
+            }
+        }
+        if (suppressJump && active() && BallSportsClientSettings.diveEnabled()) input.jumping = false;
+        else suppressJump = false;
+    }
+
+    public static boolean use(MinecraftClient mc) {
+        if (mc.player==null || mc.currentScreen!=null) return false;
+        if (useHeld) return true;
+        if (active()) {
+            ModNetworking.sendVolley(tier,1,0);
+        } else {
+            Hand hand = mc.player.getMainHandStack().getItem() instanceof VolleyballItem ? Hand.MAIN_HAND : Hand.OFF_HAND;
+            if (!(mc.player.getStackInHand(hand).getItem() instanceof VolleyballItem)) return false;
+            mc.interactionManager.interactItem(mc.player,hand);
+        }
+        useHeld = true;
+        return true;
+    }
+
+    public static VolleyLayout layout(MinecraftClient mc) {
+        return new VolleyLayout(mc.getWindow().getScaledWidth(),mc.getWindow().getScaledHeight(),
+                ScoreboardMatchRegistry.findActiveMatchForParticipant(mc.world,mc.player.getUuid())!=null);
+    }
 
     public static boolean active() {
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -58,6 +115,11 @@ public final class VolleyClient {
     }
 
     public static boolean keys(MinecraftClient mc) {
+        if (!mc.options.useKey.isPressed()) useHeld = false;
+        while (TOGGLE.wasPressed() && mc.player!=null) {
+            BallSportsClientSettings.toggleDive();
+            mc.player.sendMessage(Text.translatable(BallSportsClientSettings.diveEnabled() ? "volley.on" : "volley.off"),true);
+        }
         if (!active()) return false;
         for (int i=0;i<9;i++) {
             net.minecraft.client.option.KeyBinding key = io.github.hiroaaaa.ballsports.core.client.BallSportsClient.KEY_BADMINTON_TIERS[i];
@@ -77,14 +139,31 @@ public final class VolleyClient {
 
     public static boolean attack() {
         if (!active()) return false;
-        ModNetworking.sendVolley(tier);
+        ModNetworking.sendVolley(tier,0,0);
         return true;
     }
 
     public static boolean hud(MinecraftClient mc, DrawContext ctx, int x) {
         VolleyballEntity ball = VolleyballEntity.nearby(mc.player);
-        if (ball == null) return false;
-        int y = ctx.getScaledWindowHeight()-70;
+        int y = layout(mc).power.top;
+        if (ball == null) {
+            ScoreboardBlockEntity board = ScoreboardMatchRegistry.findActiveMatchForParticipant(mc.world,mc.player.getUuid());
+            if (board==null || !board.isVolley()) return false;
+            if (board.getPhase()==ScoreboardBlockEntity.PHASE_PLAYING && mc.player.getUuid().equals(board.getCurrentServerUuid())) {
+                for (int i=0;i<mc.player.getInventory().size();i++) {
+                    if (MatchBallHelper.matchesSession(mc.player.getInventory().getStack(i),board.getPos(),board.getMatchSession())) {
+                        ctx.drawCenteredTextWithShadow(mc.textRenderer,Text.translatable("volley.turn"),x,y,0xFFFFCC40);
+                        break;
+                    }
+                }
+            }
+            return true;
+        }
+        if (BallSportsClientSettings.diveEnabled()) {
+            Text status = remaining==0 ? Text.translatable("volley.dive")
+                    : Text.translatable("volley.cooldown",(remaining+1)/2/10.0);
+            ctx.drawCenteredTextWithShadow(mc.textRenderer,status,x,y+20,0x91E7FF);
+        }
         String key = ball.shot()==Shot.TOSS ? "toss" : ball.spikeReady(mc.player) ? "spike" : "ready";
         ctx.drawCenteredTextWithShadow(mc.textRenderer,Text.translatable("volley."+key,tier,Math.round(tier*100F/9),ball.touches()),x,y,0xFFFFFF);
         for (int i=0;i<9;i++) ctx.fill(x-54+i*12,y+12,x-44+i*12,y+16,i<tier ? 0xFFFFCC40 : 0x990B2446);
@@ -93,7 +172,12 @@ public final class VolleyClient {
 
     private static BonePose pose(AbstractClientPlayerEntity p) {
         BonePose pose = EntityAnimCache.sample(p.getId());
-        return pose != null && pose.swingActive && pose.sportType>=10 && pose.sportType<16 ? pose : null;
+        return pose != null && pose.swingActive && pose.sportType>=10 && pose.sportType<18 ? pose : null;
+    }
+
+    public static float dip(AbstractClientPlayerEntity p) {
+        BonePose a = pose(p);
+        return a!=null && a.sportType>=16 ? a.swingEnvelope : 0;
     }
 
     public static boolean apply(AbstractClientPlayerEntity p, PlayerEntityModel<?> m) {
@@ -107,6 +191,17 @@ public final class VolleyClient {
         m.leftArm.roll = a.leftArmRotZ;
         m.body.pitch = a.bodyRotX;
         m.body.yaw = a.bodyRotY;
+        if (a.sportType>=16) {
+            float e = a.swingEnvelope;
+            m.body.roll = (a.sportType==16 ? -.32F : .32F)*e;
+            m.head.pivotY = m.body.pivotY = 14*e;
+            m.head.pivotZ = m.body.pivotZ = -7*e;
+            m.rightArm.pivotY = m.leftArm.pivotY = 2+13*e;
+            m.rightArm.pivotZ = m.leftArm.pivotZ = -7*e;
+            m.rightLeg.pivotY = m.leftLeg.pivotY = 12+6*e;
+            m.rightLeg.pivotZ = m.leftLeg.pivotZ = 4*e;
+            m.rightLeg.pitch = m.leftLeg.pitch = 1.25F*e;
+        }
         m.rightLeg.pitch += .19F*a.swingEnvelope;
         m.leftLeg.pitch -= .19F*a.swingEnvelope;
         return true;
@@ -121,6 +216,10 @@ public final class VolleyClient {
             float angle = sign>0 ? a.rightArmRotX : a.leftArmRotX;
             m.push();
             m.translate(sign*(.34-.14*a.swingEnvelope),-.55-.17*angle,-.62);
+            if (a.sportType>=16) {
+                m.translate(-sign*.08*a.swingEnvelope,0,-.21*a.swingEnvelope);
+                m.multiply(RotationAxis.POSITIVE_Z.rotation((a.sportType==16 ? .1F : -.1F)*a.swingEnvelope));
+            }
             if (a.sportType == 14) m.translate(0,.018*Math.sin(16*a.swingProgress)*a.swingEnvelope,0);
             m.multiply(RotationAxis.POSITIVE_X.rotation(-1.25F-angle*.2F));
             m.multiply(RotationAxis.POSITIVE_Y.rotation(-sign*.32F));

@@ -111,6 +111,7 @@ public final class BallSportsMod {
 			io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.tickServer(server);
 			boolean validateMatchBallsThisTick = (server.getTicks() % 10) == 0;
 			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+				io.github.hiroaaaa.ballsports.sport.volleyball.VolleyDive.tick(player);
 				if (validateMatchBallsThisTick) {
 					ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls(player);
 				}

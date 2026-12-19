@@ -38,8 +38,6 @@ final class VolleyballAI {
             if (!practice && active && serving && m.squaredDistanceTo(home)<1 && world.getTime()>=b.volley.pauseUntil) {
                 net.minecraft.item.ItemStack stock = VolleySession.maids.serveBall(m,
                         stack -> MatchBallHelper.matchesSession(stack,b.getPos(),b.getMatchSession()));
-                if (stock.isEmpty() && !b.volley.deposited())
-                    stock = VolleySession.maids.serveBall(m,stack -> !MatchBallHelper.isMatchBall(stack));
                 if (!stock.isEmpty()) VolleyballEntity.toss(m,stock);
             }
             return;

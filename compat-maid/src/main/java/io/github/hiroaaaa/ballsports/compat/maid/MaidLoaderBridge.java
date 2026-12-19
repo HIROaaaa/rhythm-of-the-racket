@@ -31,7 +31,7 @@ public interface MaidLoaderBridge {
 		return consumeShuttlecockInInv(maid) ? ItemStack.EMPTY : ItemStack.EMPTY;
 	}
 
-	default ItemStack findVolleyBall(EntityMaid maid, Predicate<ItemStack> filter) {
+	default ItemStack findVolleyBall(EntityMaid maid, Predicate<ItemStack> filter, boolean take) {
 		return ItemStack.EMPTY;
 	}
 

@@ -346,7 +346,7 @@ public final class EntityAnimCache {
 
 		float pwr = 0.65F + 0.35F * e.power;
 
-		if (e.sportType >= 10 && e.sportType < 16) {
+		if (e.sportType >= 10 && e.sportType < 18) {
 			volleyPose.apply(out,e.sportType-10,w,f,fo,env);
 			return out;
 		}

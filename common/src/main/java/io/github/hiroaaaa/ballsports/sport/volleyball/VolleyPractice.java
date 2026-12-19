@@ -125,7 +125,12 @@ public final class VolleyPractice {
             VolleyballAI.play(world,null,court,actor,VolleySession.maids.takeControl(actor),ball,mate,(PlayerEntity)human,side);
             if (ball == null && idle >= VolleyPracticeRules.REST && side*court.u(actor.getPos())>RULE.attackLine) {
                 ItemStack stack = stock(actor);
-                if (!stack.isEmpty() && VolleyballEntity.toss(actor,stack)) break;
+                if (!VolleyPracticeRules.canToss(ScoreboardMatchRegistry.activeVolleyCourt(world,court.center)!=null,
+                        ball!=null,stack.getCount(),MatchBallHelper.isMatchBall(stack))) continue;
+                ItemStack taken = VolleySession.maids.takeRealBall(actor);
+                if (taken.isEmpty()) continue;
+                if (VolleyballEntity.toss(actor,taken)) break;
+                VolleySession.give(world,id,taken,actor.getPos());
             }
         }
         return true;

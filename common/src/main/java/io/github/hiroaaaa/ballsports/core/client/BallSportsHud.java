@@ -56,8 +56,9 @@ public final class BallSportsHud {
 
 		int centerX = client.getWindow().getScaledWidth() / 2;
 		drawScoreboardBanner(context, client, centerX);
-		if (VolleyClient.hud(client, context, centerX)) return;
-		drawMatchStaminaBar(context, client, centerX);
+		boolean volley = VolleyClient.hud(client, context, centerX);
+		drawMatchStaminaBar(context, client, centerX, volley);
+		if (volley) return;
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
 		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiHudOverlay.render(context, tickDelta);
 		BilliardsHudOverlay.render(context, client, billiardsTable);
@@ -318,7 +319,7 @@ public final class BallSportsHud {
 	}
 
 	/** 比赛模式专属底部体力条（非正式体力开启状态或设置关闭时自动隐藏）。 */
-	private static void drawMatchStaminaBar(DrawContext context, MinecraftClient client, int centerX) {
+	private static void drawMatchStaminaBar(DrawContext context, MinecraftClient client, int centerX, boolean volley) {
 		if (!BallSportsClientSettings.isShowStaminaHud() || !BallSportsClientState.isMatchStaminaActive()) {
 			return;
 		}
@@ -335,7 +336,8 @@ public final class BallSportsHud {
 			}
 		}
 		boolean hasArmor = client.player.getArmor() > 0;
-		int y = client.getWindow().getScaledHeight() - (hasArmor ? 55 : 45);
+		int y = volley ? VolleyClient.layout(client).stamina.top+9
+				: client.getWindow().getScaledHeight() - (hasArmor ? 55 : 45);
 		float stam = BallSportsClientState.matchStamina();
 		float frac = Math.max(0.0F, Math.min(1.0F, stam / MatchStamina.MAX_STAMINA));
 		int barW = POWER_BAR_WIDTH;

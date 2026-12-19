@@ -2168,7 +2168,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.winnerUuid = null;
 		this.winnerName = "";
 		this.lastScoredBallUuid = null;
-		this.doublesServerUuid = this.participantA;
+		this.doublesServerUuid = isVolley() && doublesMode
+				? volley.open((ServerWorld)world,true) : this.participantA;
 		this.doublesReceiverUuid = this.participantB;
 		this.doublesExpectedHitterUuid = this.participantA;
 		initBadmintonDoublesCourts();
@@ -2460,10 +2461,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (isVolley()) {
 			volley.live = null;
 			boolean gain = getCurrentServerIndex() != (pointToA ? 0 : 1);
-			if (doublesMode) {
-				int slot = volley.rotate(pointToA, gain);
-				doublesServerUuid = pointToA ? (slot == 0 ? participantA : participantA2) : (slot == 0 ? participantB : participantB2);
-			}
+			if (doublesMode) doublesServerUuid = volley.server(pointToA,gain);
 			volley.pauseUntil = serverWorld.getTime() + 16;
 			broadcastNearby(Text.translatable(reasonKey));
 		}
@@ -2544,9 +2542,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				this.switchedAtFive = false;
 				this.lastPointWinnerIndex = -1;
 				this.sideSignA = -this.sideSignA;
-				this.gameInitialServer = isVolley() || this.isBadmintonMode()
-						? (aWonGame ? 0 : 1)
-						: ((this.matchInitialServer + this.gamesA + this.gamesB) & 1);
+				this.gameInitialServer = this.isBadmintonMode() ? (aWonGame ? 0 : 1)
+						: VolleyballMatchLogic.openingTeam(matchInitialServer,gamesA+gamesB);
+				if (isVolley() && doublesMode) doublesServerUuid = volley.open(serverWorld,gameInitialServer==0);
 				if (isRefillStaminaBetweenGames()) {
 					ScoreboardMatchRegistry.restoreParticipantsStaminaFull(serverWorld, this);
 				}
@@ -2836,7 +2834,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (isBilliardsMode() || serverWorld == null || !isMatchActiveOrIntermission() || this.matchSession == null) {
 			return;
 		}
-		if (isVolley() && serverWorld.getTime() < volley.pauseUntil) return;
+		if (isVolley() && (phase!=PHASE_PLAYING || serverWorld.getTime() < volley.pauseUntil)) return;
 		Item expectedItem = isVolley() ? ModItems.VOLLEYBALL : this.isBadmintonMode() ? ModItems.SHUTTLECOCK : ModItems.PINGPONG_BALL;
 		Box venueBox = buildVenueMatchCleanupBox(serverWorld);
 		boolean liveMatchBallInVenue = isVolley() ? volley.live != null : hasLiveMatchProjectile(serverWorld, venueBox);
@@ -2878,12 +2876,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (shouldSupply && !liveMatchBallInVenue && currentServer != null && currentServer.isAlive()) {
 			try {
 				int curCount = ScoreboardMatchRegistry.countMatchBallsForSession(currentServer, this.pos, this.matchSession);
-				if (curCount == 0 && ((isVolley() && volley.deposited())
+				if (curCount == 0 && (isVolley()
 						|| !ScoreboardMatchRegistry.hasAnyNormalBallInHandsOrMaid(currentServer, expectedItem))) {
+					if (isVolley()) volley.reserve(currentServer);
 					ItemStack matchBall = MatchBallHelper.createMatchBall(expectedItem, 1, this.pos, this.matchSession);
-					if (!ScoreboardMatchRegistry.giveMatchBallToParticipant(currentServer, matchBall)
-							&& isVolley() && currentServer instanceof ServerPlayerEntity) {
-						((ServerPlayerEntity)currentServer).sendMessage(Text.translatable("volley.clear_slot"),true);
+					boolean given = ScoreboardMatchRegistry.giveMatchBallToParticipant(currentServer, matchBall);
+					if (isVolley() && currentServer instanceof ServerPlayerEntity) {
+						((ServerPlayerEntity)currentServer).sendMessage(Text.translatable(given ? "volley.turn" : "volley.clear_slot"),true);
 					}
 				}
 			} catch (Throwable err) {

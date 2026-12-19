@@ -18,6 +18,7 @@ public class KeyboardInputMixin {
 
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void ballsports$onKeyboardInputTick(boolean slowDown, float slowDownFactor, CallbackInfo ci) {
+		io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.keyboard((Input)(Object)this);
 		BattingClient.keyboard((Input) (Object) this);
 		BilliardsAimController.onKeyboardInput((Input) (Object) this);
 	}

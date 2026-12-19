@@ -213,6 +213,7 @@ public final class BallSportsClient {
 				"key.ballsports.xiangqi_menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_M, "key.categories.ballsports");
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.keyMahjongAutoDiscard = new KeyBinding(
 				"key.ballsports.mahjong_auto_discard", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.ballsports");
+		clientHelper.registerKeyBinding(io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.TOGGLE);
 		clientHelper.registerKeyBinding(keySwitchHand);
 		clientHelper.registerKeyBinding(keySwitchServeStyle);
 		clientHelper.registerKeyBinding(keyHandMode);

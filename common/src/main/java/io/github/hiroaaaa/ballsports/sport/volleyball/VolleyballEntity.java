@@ -21,7 +21,7 @@ import java.util.UUID;
 import static io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.RULE;
 
 public final class VolleyballEntity extends Entity {
-    public static final double DRAG = .992, GRAVITY = .038;
+    public static final double DRAG = VolleyballMatchLogic.DRAG, GRAVITY = VolleyballMatchLogic.GRAVITY;
     private static final TrackedData<Integer> SERVER = DataTracker.registerData(VolleyballEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private static final TrackedData<Long> BOARD = DataTracker.registerData(VolleyballEntity.class, TrackedDataHandlerRegistry.LONG);
     private static final TrackedData<Integer> STATUS = DataTracker.registerData(VolleyballEntity.class, TrackedDataHandlerRegistry.INTEGER);
@@ -62,9 +62,8 @@ public final class VolleyballEntity extends Entity {
         ServerWorld world = (ServerWorld)actor.getWorld();
         UUID uid = actor.getUuid();
         ScoreboardBlockEntity b = ScoreboardMatchRegistry.findActiveMatchForParticipant(world,uid);
-        if (b != null && (!b.isVolley() || !uid.equals(b.getCurrentServerUuid())
-                || b.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING || b.volley.live != null
-                || world.getTime() < b.volley.pauseUntil)) return false;
+        if (b != null && (!b.isVolley() || !VolleyballMatchLogic.canServe(uid,b.getCurrentServerUuid(),
+                b.getPhase()==ScoreboardBlockEntity.PHASE_PLAYING,b.volley.live!=null,b.volley.pauseUntil-world.getTime()))) return false;
         boolean token = MatchBallHelper.isMatchBall(stack);
         if (token && (b == null || !MatchBallHelper.matchesSession(stack,b.getPos(),b.getMatchSession()))) return false;
         VolleyCourt c = b == null ? VolleyCourt.find(world,actor.getPos()) : b.volley.court(world);
@@ -77,7 +76,8 @@ public final class VolleyballEntity extends Entity {
             ScoreboardBlockEntity match = ScoreboardMatchRegistry.activeVolleyCourt(world,c.center);
             if (match != null && match.isVolley()) return false;
         }
-        if (b != null && !token && b.volley.deposited()) return false;
+        if (b != null && !token) return false;
+        if (b == null && !(actor instanceof PlayerEntity) && (c == null || !VolleyPractice.controls(actor))) return false;
         final VolleyCourt area = c;
         if (!world.getEntitiesByClass(VolleyballEntity.class,actor.getBoundingBox().expand(32),
                 e -> !e.dead() && (uid.equals(e.owner) || e.belongsTo(area))).isEmpty()) return false;
@@ -97,8 +97,7 @@ public final class VolleyballEntity extends Entity {
         if (!world.spawnEntity(ball)) return false;
         if (b == null) ball.original = stack.split(1);
         else {
-            if (token) ScoreboardMatchRegistry.reclaimEntityMatchBalls(actor,b.getPos(),b.getMatchSession(),false,0);
-            else if (!b.volley.deposit(uid,stack)) { ball.discard(); return false; }
+            ScoreboardMatchRegistry.reclaimEntityMatchBalls(actor,b.getPos(),b.getMatchSession(),false,0);
             b.volley.live = ball.getUuid();
             b.markDirty();
         }
@@ -135,19 +134,21 @@ public final class VolleyballEntity extends Entity {
         return best;
     }
 
-    public static void swing(PlayerEntity player, int tier) {
+    public static void swing(PlayerEntity player, int tier, int action, int forward) {
         VolleyballEntity ball = nearby(player);
         if (ball == null || tier < 1 || tier > 9) return;
-        ball.hit(player,tier/9.0,null,null);
+        if (action==2 || action==3) VolleyDive.begin(player,action==2 ? 1 : -1,forward);
+        else if (action==0 || action==1) ball.hit(player,tier/9.0,action==1 ? Shot.SPIKE : null,null);
     }
 
     public boolean spikeReady(LivingEntity actor) {
-        return !actor.isOnGround() && court != null && getY() > court.center.y + RULE.top
-                && Math.abs(court.u(actor.getPos())) <= RULE.attackLine;
+        return !actor.isOnGround() || getY() > actor.getY()+RULE.top;
     }
 
     void hit(LivingEntity actor, double power, Shot requested, Vec3d target) {
-        if (dead() || age-lastHit < 4 || actor.getEyePos().squaredDistanceTo(getPos()) > 2.4*2.4) return;
+        boolean save = requested==Shot.DIVE_LEFT || requested==Shot.DIVE_RIGHT;
+        if (dead() || !VolleyballMatchLogic.ready(shot()==Shot.TOSS,age-lastHit)
+                || !save && actor.getEyePos().squaredDistanceTo(getPos()) > (requested==Shot.SPIKE ? 9 : 2.4*2.4)) return;
         ScoreboardBlockEntity b = board();
         UUID uid = actor.getUuid();
         int team = b != null ? b.assignedSideSign(uid) : court == null ? -rally.side : court.u(actor.getPos()) < 0 ? -1 : 1;
@@ -156,19 +157,23 @@ public final class VolleyballEntity extends Entity {
         if (serve) team = rally.side;
         if (court != null && court.u(getPos())*team < 0) return;
         if (b != null && court.u(actor.getPos())*team < 0) return;
-        boolean high = spikeReady(actor) && (requested == null || requested == Shot.SPIKE || requested == Shot.BLOCK);
-        Shot type = serve ? Shot.SERVE : high && team != rally.side && Math.abs(court.u(getPos())) < 1.25
-                ? Shot.BLOCK : high && requested != Shot.SET ? Shot.SPIKE
-                : requested == Shot.SET || requested == null && getY() > actor.getEyeY()+.18 ? Shot.SET : Shot.BUMP;
+        boolean high = spikeReady(actor);
+        boolean block = court != null && !actor.isOnGround() && getY()>court.center.y+RULE.top
+                && team != rally.side && Math.abs(court.u(getPos())) < 1.25;
+        Shot type = save ? requested : actor instanceof PlayerEntity
+                ? VolleyballMatchLogic.playerShot(requested==Shot.SPIKE,serve,block,getY()>actor.getEyeY()+.18)
+                : serve ? Shot.SERVE : block && (requested==Shot.BLOCK || requested==Shot.SPIKE) ? Shot.BLOCK
+                : requested==Shot.BLOCK ? Shot.BUMP : requested;
         String fault = rally.contact(uid,team,type);
         if (fault != null && court != null) { end(-team,fault,false); return; }
         crossed = false;
         lastHit = age;
         hitter = uid;
+        if (save && court != null) target = court.at(team*2,.3,0);
         Vec3d aim = target == null ? actor.getRotationVec(1) : target.subtract(getPos());
         Vec3d dir = new Vec3d(aim.x,0,aim.z).normalize();
-        double speed = .25 + .36*power;
-        double lift = .44 + .12*power;
+        double speed = VolleyballMatchLogic.speed(false,high,power);
+        double lift = VolleyballMatchLogic.lift(false,high,power);
         if (type == Shot.SERVE) {
             speed = .4 + .42*power;
             lift = .29 + .16*power + .16*aim.normalize().y;
@@ -177,8 +182,8 @@ public final class VolleyballEntity extends Entity {
             speed *= .65;
             lift += .08;
         } else if (type == Shot.SPIKE) {
-            speed = .83 + .48*power;
-            lift = -.18 - .22*power;
+            speed = VolleyballMatchLogic.speed(true,high,power);
+            lift = VolleyballMatchLogic.lift(true,high,power);
             hold = 1;
         } else if (type == Shot.BLOCK) {
             Vec3d incoming = getVelocity();
@@ -187,19 +192,23 @@ public final class VolleyballEntity extends Entity {
             speed = .16 + .55*incoming.horizontalLength();
             lift = getVelocity().y < -.18 ? .24 : -.08;
         }
-        if (type == Shot.SPIKE && target == null) {
+        if (type == Shot.SPIKE && target == null && court != null) {
             double lane = MathHelper.clamp(court.w(getPos()) + (court.x ? dir.z : dir.x)*4, -RULE.width*.42, RULE.width*.42);
-            aim = court.at(-team*RULE.length*.34,.13,lane).subtract(getPos());
+            aim = court.at(-team*RULE.length*(high && Math.abs(court.u(getPos()))<3 ? .25 : .42),.13,lane).subtract(getPos());
             dir = aim.multiply(1,0,1).normalize();
             target = getPos().add(aim);
         }
-        if (target != null && type != Shot.BLOCK) {
-            double ticks = type == Shot.SPIKE ? Math.max(5,aim.horizontalLength()/speed)
-                    : type == Shot.SERVE ? 27 : type == Shot.SET ? 29 : 25;
+        if (type==Shot.SPIKE && target!=null) {
+            double fraction = Math.abs(court.u(getPos())/(court.u(target)-court.u(getPos())));
+            VolleyballMatchLogic.Flight attack = VolleyballMatchLogic.attack(aim.horizontalLength(),aim.y,
+                    fraction,court.center.y+RULE.top+.14-getY(),speed);
+            speed = attack.speed;
+            lift = attack.lift;
+        } else if (target != null && type != Shot.BLOCK) {
+            double ticks = save ? 31 : type == Shot.SERVE ? 27 : type == Shot.SET ? 29 : 25;
             double travel = (1-Math.pow(DRAG,ticks))/(1-DRAG);
             speed = Math.min(speed,aim.horizontalLength()/travel);
             lift = MathHelper.clamp((aim.y+GRAVITY*(ticks-travel)/(1-DRAG))/travel,-.65,.65);
-            if (type == Shot.SPIKE) lift = Math.min(-.16,lift);
         }
         setVelocity(dir.multiply(speed).add(0,lift,0));
         velocityDirty = true;
@@ -214,6 +223,10 @@ public final class VolleyballEntity extends Entity {
 
     private void animate(LivingEntity actor, Shot type) {
         dataTracker.set(STATUS,type.ordinal() | Math.min(3,rally.touches)<<3 | (court == null ? 0 : 64) | (session == null ? 0 : 128));
+        if (type==Shot.DIVE_LEFT || type==Shot.DIVE_RIGHT) {
+            ((ServerWorld)getWorld()).spawnParticles(ParticleTypes.CLOUD,getX(),getY(),getZ(),6,.2,.08,.2,.03);
+            return;
+        }
         ModNetworking.broadcastEntityAnim((ServerWorld)getWorld(),actor,(byte)(10+type.ordinal()),null,null,1,10,0);
     }
 
@@ -245,6 +258,8 @@ public final class VolleyballEntity extends Entity {
         Vec3d velocity = getVelocity();
         int steps = Math.max(1,(int)Math.ceil(velocity.length()/.12));
         for (int i=0;i<steps;i++) {
+            VolleyDive.contact(this);
+            if (spent || lastHit==age) return;
             Vec3d p = getPos(), q = p.add(velocity.multiply(1.0/steps));
             if (court != null) {
                 Vec3d a = p.subtract(court.center), d = q.subtract(court.center);

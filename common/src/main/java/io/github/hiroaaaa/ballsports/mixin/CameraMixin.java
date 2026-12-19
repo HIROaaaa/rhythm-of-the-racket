@@ -46,6 +46,16 @@ public abstract class CameraMixin {
 	@Inject(method = "update", at = @At("TAIL"))
 	private void ballsports$onCameraUpdate(BlockView area, Entity focusedEntity, boolean thirdPerson,
 										   boolean inverseView, float tickDelta, CallbackInfo ci) {
+		if (!thirdPerson && focusedEntity instanceof net.minecraft.client.network.AbstractClientPlayerEntity) {
+			float dip = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.dip(
+					(net.minecraft.client.network.AbstractClientPlayerEntity)focusedEntity);
+			if (dip > 0) {
+				Vec3d eye = getPos();
+				setPos(eye.x,eye.y-.26*dip,eye.z);
+				setRotation(getYaw(),getPitch()+3*dip);
+				return;
+			}
+		}
 		BilliardsAimController.CameraTarget target = BilliardsAimController.computeCameraOverride(
 				this.area, this.focusedEntity, this.thirdPerson, getPos(), getYaw(), getPitch());
 		if (target != null) {

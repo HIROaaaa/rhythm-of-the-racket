@@ -20,6 +20,7 @@ public final class VolleySession {
         MaidPingPongDifficulty takeControl(LivingEntity actor);
         void release(LivingEntity actor);
         ItemStack serveBall(LivingEntity actor, java.util.function.Predicate<ItemStack> filter);
+        ItemStack takeRealBall(LivingEntity actor);
         boolean give(LivingEntity actor, ItemStack ball);
     }
 
@@ -57,12 +58,30 @@ public final class VolleySession {
         return true;
     }
 
-    public int rotate(boolean red, boolean gain) {
+    public UUID open(ServerWorld world, boolean red) {
+        a = preferred(world,board.getParticipantA(),board.getParticipantA2());
+        b = preferred(world,board.getParticipantB(),board.getParticipantB2());
+        return server(red,false);
+    }
+
+    private int preferred(ServerWorld world, UUID first, UUID second) {
+        return second!=null && world.getEntity(second) instanceof PlayerEntity
+                && !(world.getEntity(first) instanceof PlayerEntity) ? 1 : 0;
+    }
+
+    public UUID server(boolean red, boolean gain) {
+        int slot = rotate(red,gain);
+        return red ? (slot==0 ? board.getParticipantA() : board.getParticipantA2())
+                : (slot==0 ? board.getParticipantB() : board.getParticipantB2());
+    }
+
+    private int rotate(boolean red, boolean gain) {
         if (red) return a = VolleyballMatchLogic.rotate(a,2,gain);
         return b = VolleyballMatchLogic.rotate(b,2,gain);
     }
 
     public void save(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
+        tag.putLong("VolleyPause",pauseUntil);
         tag.putInt("VolleyA",a);
         tag.putInt("VolleyB",b);
         if (live != null) tag.putUuid("VolleyLive",live);
@@ -73,6 +92,7 @@ public final class VolleySession {
     }
 
     public void load(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
+        pauseUntil = tag.getLong("VolleyPause");
         a = tag.getInt("VolleyA");
         b = tag.getInt("VolleyB");
         live = tag.containsUuid("VolleyLive") ? tag.getUuid("VolleyLive") : null;
@@ -83,12 +103,15 @@ public final class VolleySession {
     }
 
     // Keep one real stake on the board. Only revocable session balls circulate between servers.
-    public boolean deposit(UUID player, ItemStack stack) {
-        if (!original.isEmpty()) return false;
+    public void reserve(LivingEntity actor) {
+        if (deposited()) return;
+        ItemStack stack = actor instanceof PlayerEntity ? actor.getMainHandStack() : maids.takeRealBall(actor);
+        if (actor instanceof PlayerEntity && !(stack.getItem() instanceof VolleyballItem)) stack = actor.getOffHandStack();
+        if (!(stack.getItem() instanceof VolleyballItem) || MatchBallHelper.isMatchBall(stack)) return;
+        UUID player = actor.getUuid();
         owner = player;
         original = stack.split(1);
         board.markDirty();
-        return true;
     }
 
     public boolean deposited() { return !original.isEmpty(); }

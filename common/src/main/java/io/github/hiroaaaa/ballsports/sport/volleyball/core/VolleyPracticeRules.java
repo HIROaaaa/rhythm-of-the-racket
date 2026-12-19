@@ -10,6 +10,10 @@ public final class VolleyPracticeRules {
         return task && !seated && !busy && nearby && !recalled;
     }
 
+    public static boolean canToss(boolean match, boolean live, int stock, boolean token) {
+        return !match && !live && stock>0 && !token;
+    }
+
     public static boolean retain(boolean playerNear, boolean courtValid, boolean match, int idle) {
         return playerNear && courtValid && !match && idle < IDLE;
     }

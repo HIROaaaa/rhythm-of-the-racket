@@ -115,7 +115,7 @@ public final class ModNetworking {
 			boolean sneaking = buf.isReadable() && buf.readBoolean();
 			float yawSwipeDeg = buf.isReadable() ? buf.readFloat() : 0.0F;
 			if (action == 99) {
-				server.execute(() -> io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity.swing(player,(int)a));
+				server.execute(() -> io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity.swing(player,(int)a,handId,(int)b));
 				return;
 			}
 			server.execute(() -> handleAction(player, action, a, b, handId, forwardInput, sneaking, yawSwipeDeg));
@@ -327,13 +327,12 @@ public final class ModNetworking {
 		});
 	}
 
-	/** 左键松手：一次挥拍，带上蓄力力度 0~1。 */
-	public static void sendVolley(int tier) {
+	public static void sendVolley(int tier, int action, int forward) {
 		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
 			buf.writeByte(99);
 			buf.writeFloat(tier);
-			buf.writeFloat(0);
-			buf.writeByte(0);
+			buf.writeFloat(forward);
+			buf.writeByte(action);
 		});
 	}
 

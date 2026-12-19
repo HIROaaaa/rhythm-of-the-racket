@@ -351,15 +351,23 @@ public final class MaidPingPongCompat {
 			}
 
 			public ItemStack serveBall(LivingEntity e, java.util.function.Predicate<ItemStack> filter) {
-				for (ItemStack stack : new ItemStack[]{e.getMainHandStack(),e.getOffHandStack()}) {
-					if (stack.isOf(ModItems.VOLLEYBALL) && filter.test(stack)) return stack;
-				}
-				return bridge == null ? ItemStack.EMPTY : bridge.findVolleyBall((EntityMaid)e, filter);
+				ItemStack main = e.getMainHandStack();
+				if (main.isOf(ModItems.VOLLEYBALL) && filter.test(main)) return main;
+				ItemStack off = e.getOffHandStack();
+				if (off.isOf(ModItems.VOLLEYBALL) && MatchBallHelper.isMatchBall(off) && filter.test(off)) return off;
+				return bridge == null ? ItemStack.EMPTY : bridge.findVolleyBall((EntityMaid)e, filter,false);
+			}
+
+			public ItemStack takeRealBall(LivingEntity e) {
+				ItemStack main = e.getMainHandStack();
+				if (main.isOf(ModItems.VOLLEYBALL) && !MatchBallHelper.isMatchBall(main)) return main.split(1);
+				return bridge == null ? ItemStack.EMPTY : bridge.findVolleyBall((EntityMaid)e,
+						stack -> !MatchBallHelper.isMatchBall(stack),true);
 			}
 
 			public boolean give(LivingEntity e, ItemStack stack) {
 				if (!(e instanceof EntityMaid)) return false;
-				if (e.getMainHandStack().isEmpty() || e.getOffHandStack().isEmpty()) {
+				if (e.getMainHandStack().isEmpty() || MatchBallHelper.isMatchBall(stack) && e.getOffHandStack().isEmpty()) {
 					e.setStackInHand(e.getMainHandStack().isEmpty() ? Hand.MAIN_HAND : Hand.OFF_HAND, stack);
 					return true;
 				}
