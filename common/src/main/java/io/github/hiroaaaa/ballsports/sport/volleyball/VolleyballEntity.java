@@ -31,6 +31,7 @@ public final class VolleyballEntity extends Entity {
     private BlockPos boardPos;
     private ItemStack original = ItemStack.EMPTY;
     private VolleyCourt court;
+    private final VolleyMotion prediction = new VolleyMotion();
     private boolean crossed, spent;
     private int bounce, hold;
     int lastHit;
@@ -146,6 +147,10 @@ public final class VolleyballEntity extends Entity {
     }
 
     void hit(LivingEntity actor, double power, Shot requested, Vec3d target) {
+        hit(actor,power,requested,target,null);
+    }
+
+    void hit(LivingEntity actor, double power, Shot requested, Vec3d target, VolleyballMatchLogic.Flight planned) {
         boolean save = requested==Shot.DIVE_LEFT || requested==Shot.DIVE_RIGHT;
         if (dead()
                 || !save && actor.getEyePos().squaredDistanceTo(getPos()) > (requested==Shot.SPIKE ? 9 : 2.4*2.4)) return;
@@ -168,7 +173,7 @@ public final class VolleyballEntity extends Entity {
                 : requested==Shot.BLOCK ? Shot.BUMP : requested;
         if (!VolleyballMatchLogic.legalContact(type,actorSide,ballSide,block)) return;
         if (type != Shot.BLOCK && !VolleyballMatchLogic.ready(serve,age-lastHit)) return;
-        if (!player && type == Shot.SPIKE && !VolleyballMatchLogic.maidSpike(!actor.isOnGround(),height))
+        if (!player && type == Shot.SPIKE && (planned==null || !VolleyballMatchLogic.maidSpike(!actor.isOnGround(),height)))
             type = Shot.BUMP;
         String fault = rally.contact(uid,team,type);
         if (fault != null && court != null) { end(-team,fault,false); return; }
@@ -189,7 +194,7 @@ public final class VolleyballEntity extends Entity {
             lift += .08;
         } else if (type == Shot.SPIKE) {
             if (player) dir = Vec3d.fromPolar(0,actor.getYaw());
-            VolleyballMatchLogic.Flight flight = VolleyballMatchLogic.spike(power,player ? actor.getPitch() : 28,height);
+            VolleyballMatchLogic.Flight flight = player ? VolleyballMatchLogic.spike(power,actor.getPitch(),height) : planned;
             speed = flight.speed;
             lift = flight.lift;
             hold = 1;
@@ -207,7 +212,7 @@ public final class VolleyballEntity extends Entity {
             lift = MathHelper.clamp((aim.y+GRAVITY*(ticks-travel)/(1-DRAG))/travel,-.65,.65);
         }
         setVelocity(dir.multiply(speed).add(0,lift,0));
-        velocityDirty = true;
+        syncMotion();
         animate(actor,type);
         boolean spike = type == Shot.SPIKE;
         playSound(spike ? SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST : SoundEvents.ENTITY_SNOWBALL_THROW,.62F,spike ? 1.2F+.45F*(float)power : .8F);
@@ -227,10 +232,33 @@ public final class VolleyballEntity extends Entity {
         ModNetworking.broadcastEntityAnim((ServerWorld)getWorld(),actor,(byte)(10+type.ordinal()),null,null,1,10,0);
     }
 
+    private void syncMotion() {
+        velocityDirty = true;
+        ModNetworking.broadcastVolleyMotion(this,hold>0);
+    }
+
+    public float spin(float delta) { return prediction.spin(delta); }
+
+    public void acceptMotion(Vec3d pos, Vec3d velocity, boolean pause) {
+        prediction.track(pos);
+        setVelocity(velocity);
+        hold = pause ? 1 : 0;
+    }
+
+    @Override
+    public void updateTrackedPositionAndAngles(double x, double y, double z, float yaw, float pitch, int steps) {
+        if (getWorld().isClient) prediction.track(new Vec3d(x,y,z));
+        else super.updateTrackedPositionAndAngles(x,y,z,yaw,pitch,steps);
+    }
+
     @Override
     public void tick() {
         super.tick();
         if (getWorld().isClient) {
+            prediction.tick(getPos(),getVelocity(),shot(),dead(),hold>0,RULE.windAccel);
+            hold = 0;
+            setPosition(prediction.position);
+            setVelocity(prediction.velocity);
             if (shot() == Shot.SPIKE && !dead()) getWorld().addParticle(ParticleTypes.CLOUD,getX(),getY(),getZ(),0,0,0);
             return;
         }
@@ -264,7 +292,7 @@ public final class VolleyballEntity extends Entity {
                 if (cross == Result.UNDER) { end(-rally.side,"under",false); return; }
                 if (cross == Result.MESH) {
                     setVelocity(-velocity.x*.24, Math.min(-.08,velocity.y*.25),-velocity.z*.24);
-                    velocityDirty = true;
+                    syncMotion();
                     playSound(SoundEvents.BLOCK_WOOL_HIT,.55F,.7F);
                     return;
                 }
@@ -272,6 +300,8 @@ public final class VolleyballEntity extends Entity {
                     crossed = court.u(q)*rally.side <= 0;
                     if (crossed && Math.min(a.y,d.y)<RULE.top+.1) {
                         velocity = velocity.multiply(.91,.85,.91);
+                        setVelocity(velocity);
+                        syncMotion();
                         playSound(SoundEvents.BLOCK_WOOL_HIT,.4F,1.3F);
                     }
                 }
@@ -284,6 +314,7 @@ public final class VolleyballEntity extends Entity {
                 Vec3d impact = p.lerp(q,t);
                 boolean in = floor && RULE.inside(court.u(impact),court.w(impact));
                 int winner = VolleyballMatchLogic.landing(rally.side,crossed,in,court == null ? 0 : court.u(impact));
+                setPosition(impact);
                 end(winner,shot()==Shot.TOSS ? "miss" : in ? "land" : "out",velocity.y < 0);
                 return;
             }
@@ -317,6 +348,7 @@ public final class VolleyballEntity extends Entity {
         double up = Math.min(.24,-getVelocity().y*.38);
         bounce = Math.max(1,(int)(2*up/GRAVITY));
         setVelocity(getVelocity().multiply(.18,0,.18).add(0,up,0));
+        syncMotion();
     }
 
     @Override

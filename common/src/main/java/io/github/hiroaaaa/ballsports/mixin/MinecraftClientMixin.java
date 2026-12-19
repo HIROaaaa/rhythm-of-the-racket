@@ -27,6 +27,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(MinecraftClient.class)
 public class MinecraftClientMixin {
+	@Inject(method = "hasOutline", at = @At("HEAD"), cancellable = true)
+	private void ballsports$volleyOutline(net.minecraft.entity.Entity entity, CallbackInfoReturnable<Boolean> cir) {
+		if (entity instanceof io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity)
+			cir.setReturnValue(io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.volleyballGlow());
+	}
+
 
 	@Inject(method = "handleInputEvents", at = @At("HEAD"))
 	private void ballsports$handleBadmintonTierHotkeys(CallbackInfo ci) {

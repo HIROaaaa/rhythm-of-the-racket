@@ -7,6 +7,15 @@ public final class VolleyballMatchLogic {
 
     public static final int DIVE = 12, RECOVERY = 22;
 
+    public static float diveYaw(int side, int forward) {
+        return (float)(-.58*Math.toDegrees(Math.atan2(side,.35*Integer.signum(forward))));
+    }
+
+    public static float diveEnvelope(float progress) {
+        float u = Math.max(0,Math.min(1,Math.min(progress/.35F,(1-progress)/.4F)));
+        return u*u*(3-2*u);
+    }
+
     public static int dive(boolean enabled, boolean active, boolean grounded, int remaining,
                            boolean jumpEdge, boolean left, boolean right) {
         if (!enabled || !active || !grounded || remaining > 0 || !jumpEdge || left == right) return 0;
@@ -29,7 +38,7 @@ public final class VolleyballMatchLogic {
     public static final class Flight {
         public final double speed, lift;
 
-        private Flight(double speed, double lift) {
+        Flight(double speed, double lift) {
             this.speed = speed;
             this.lift = lift;
         }

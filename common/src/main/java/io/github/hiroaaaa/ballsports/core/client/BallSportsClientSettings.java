@@ -27,6 +27,12 @@ public final class BallSportsClientSettings {
 		public boolean autoPower = false;
 		public int paddleSpeedLevel = 1;
 		public int badmintonSpeedLevel = 2;
+		public boolean enableVolleyballGlow = false;
+
+		public void toggleGlow() {
+			enableVolleyballGlow = !enableVolleyballGlow;
+		}
+
 		public boolean enableVolleyballDiveSave = true;
 		public boolean showStaminaHud = true;
 		public boolean pingPongBallTrailEnabled = false;
@@ -165,6 +171,15 @@ public final class BallSportsClientSettings {
 		data.paddleSpeedLevel = (getPaddleSpeedLevel() + 1) % 5;
 		save();
 		syncToServerIfConnected();
+	}
+
+	public static boolean volleyballGlow() {
+		return data.enableVolleyballGlow;
+	}
+
+	public static void toggleVolleyballGlow() {
+		data.toggleGlow();
+		save();
 	}
 
 	public static boolean diveEnabled() {

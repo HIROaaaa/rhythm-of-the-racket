@@ -38,16 +38,13 @@ public class VolleyballRenderer extends EntityRenderer<VolleyballEntity> {
 		matrices.push();
 
 		float age = entity.age + tickDelta;
-		float rate;
-		switch (entity.shot()) {
-			case SPIKE: rate = 49; break;
-			case SET: rate = 9; break;
-			case SERVE: rate = 2; matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(5*(float)Math.sin(age*.4))); break;
-			default: rate = 6;
-		}
+		if (entity.shot()==io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic.Shot.SERVE)
+			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(5*(float)Math.sin(age*.4)));
+		if (io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.volleyballGlow())
+			light = net.minecraft.client.render.LightmapTextureManager.MAX_LIGHT_COORDINATE;
 		net.minecraft.util.math.Vec3d velocity = entity.getVelocity();
 		matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.atan2(velocity.x,velocity.z)));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-rate*age));
+		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-entity.spin(tickDelta)));
 		sphere(matrices,vertexConsumers,light,VISUAL_RADIUS);
 		matrices.pop();
 		super.render(entity,yaw,tickDelta,matrices,vertexConsumers,light);

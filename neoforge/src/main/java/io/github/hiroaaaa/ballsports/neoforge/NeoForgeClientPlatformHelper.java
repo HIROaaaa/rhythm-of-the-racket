@@ -34,6 +34,8 @@ import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.util.Identifier;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ViewportEvent;
+import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -78,6 +80,12 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	private static boolean busInitialized;
 
 	public static void initModBus(IEventBus modBus) {
+		NeoForge.EVENT_BUS.addListener((ViewportEvent.ComputeCameraAngles event) -> {
+			if (!event.getCamera().isThirdPerson() && event.getCamera().getFocusedEntity() == MinecraftClient.getInstance().player) {
+				float dip = VolleyClient.dip((float)event.getPartialTick());
+				if (dip > 0) event.setRoll(event.getRoll()+Math.signum(VolleyClient.cameraYaw())*4*dip);
+			}
+		});
 		if (busInitialized) {
 			return;
 		}

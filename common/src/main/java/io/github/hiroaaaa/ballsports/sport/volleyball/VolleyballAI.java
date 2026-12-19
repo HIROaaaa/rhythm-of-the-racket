@@ -101,6 +101,30 @@ final class VolleyballAI {
                 : c.at(-side*end*depth,.18,Math.copySign(edge*.81,free)+bias);
         Shot plan = block ? Shot.BLOCK : pass ? (hits==1 ? Shot.SET : Shot.BUMP) :
                 attack && VolleyballMatchLogic.maidSpike(!m.isOnGround(),h-RULE.top) ? Shot.SPIKE : Shot.BUMP;
+        if (plan==Shot.SPIKE) {
+            double net = side*c.u(ball.getPos());
+            long seed = 31L*(31L*ball.getId()+ball.lastHit)+m.getId();
+            int tier = ai.tier(seed,h-RULE.top,net);
+            double deep = tier<=4 ? .45 : .84;
+            double w = c.w(ball.getPos());
+            double laneTarget = MathHelper.clamp(c.w(target),-edge,edge);
+            target = c.at(-side*end*deep,.13,laneTarget);
+            double distance = target.subtract(ball.getPos()).horizontalLength();
+            double scale = distance/(net+end*deep);
+            double limit = (net+end-.3)*scale;
+            if (laneTarget!=w) {
+                double sideline = Math.copySign(RULE.width*.5-.25,laneTarget-w);
+                limit = Math.min(limit,distance*(sideline-w)/(laneTarget-w));
+            }
+            for (;tier>=2;tier--) {
+                VolleyballMatchLogic.Flight flight = VolleyballAiDifficulty.aim(tier,h,RULE.top,net*scale,distance,limit);
+                if (flight!=null) {
+                    ball.hit(m,tier/9.0,plan,target,flight);
+                    return;
+                }
+            }
+            plan = Shot.BUMP;
+        }
         ball.hit(m,.93,plan,target);
     }
 

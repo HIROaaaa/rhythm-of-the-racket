@@ -50,6 +50,7 @@ public final class ModNetworking {
 	public static final Identifier ACTION_CHANNEL = BallSportsMod.id("paddle_action");
 	public static final Identifier POSE_CHANNEL = BallSportsMod.id("paddle_pose");
 	public static final Identifier MOTION_CHANNEL = BallSportsMod.id("ball_motion");
+	public static final Identifier VOLLEY_MOTION_CHANNEL = BallSportsMod.id("volley_motion");
 	public static final Identifier SHUTTLE_MOTION_CHANNEL = BallSportsMod.id("shuttle_motion");
 	public static final Identifier BADMINTON_SWING_CHANNEL = BallSportsMod.id("badminton_swing");
 	public static final Identifier BADMINTON_SERVE_CHANNEL = BallSportsMod.id("badminton_serve");
@@ -530,6 +531,18 @@ public final class ModNetworking {
 	}
 
 	/** 服务端：把羽毛球的最新位置 / 速度 / 扣杀标记与修订号推给所有能看到它的玩家。 */
+	public static void broadcastVolleyMotion(Entity ball, boolean hold) {
+		Vec3d pos = ball.getPos(), velocity = ball.getVelocity();
+		for (ServerPlayerEntity player : BallSportsServices.PLATFORM.trackingPlayers(ball)) {
+			BallSportsServices.PLATFORM.sendToPlayer(player, VOLLEY_MOTION_CHANNEL, buf -> {
+				buf.writeVarInt(ball.getId());
+				buf.writeVec3d(pos);
+				buf.writeVec3d(velocity);
+				buf.writeBoolean(hold);
+			});
+		}
+	}
+
 	public static void broadcastShuttleMotion(ShuttlecockEntity shuttle) {
 		if (!(shuttle.getWorld() instanceof ServerWorld)) {
 			return;

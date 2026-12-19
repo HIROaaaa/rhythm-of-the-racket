@@ -68,12 +68,15 @@ public final class VolleyClient {
     }
 
     public static final KeyBinding TOGGLE = new KeyBinding("key.ballsports.dive",GLFW.GLFW_KEY_J,"key.categories.ballsports");
+    public static final KeyBinding GLOW = new KeyBinding("key.ballsports.volleyball_glow",GLFW.GLFW_KEY_H,"key.categories.ballsports");
+    private static float diveYaw;
     private static int tier = 6, remaining;
     private static boolean jumpHeld, suppressJump, useHeld;
 
     public static void keyboard(Input input) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (remaining>0) remaining--;
+        if (diveYaw!=0 && (remaining<=VolleyballMatchLogic.RECOVERY || !active())) diveYaw = 0;
         boolean edge = input.jumping && !jumpHeld;
         jumpHeld = input.jumping;
         if (!jumpHeld) suppressJump = false;
@@ -83,7 +86,9 @@ public final class VolleyClient {
             if (side!=0) {
                 suppressJump = true;
                 remaining = VolleyballMatchLogic.DIVE + VolleyballMatchLogic.RECOVERY;
-                ModNetworking.sendVolley(tier,side>0 ? 2 : 3,(input.pressingForward ? 1 : 0)-(input.pressingBack ? 1 : 0));
+                int forward = (input.pressingForward ? 1 : 0)-(input.pressingBack ? 1 : 0);
+                diveYaw = VolleyballMatchLogic.diveYaw(side,forward);
+                ModNetworking.sendVolley(tier,side>0 ? 2 : 3,forward);
             }
         }
         if (suppressJump && active() && BallSportsClientSettings.diveEnabled()) input.jumping = false;
@@ -116,6 +121,10 @@ public final class VolleyClient {
 
     public static boolean keys(MinecraftClient mc) {
         if (!mc.options.useKey.isPressed()) useHeld = false;
+        while (GLOW.wasPressed() && mc.player!=null) {
+            BallSportsClientSettings.toggleVolleyballGlow();
+            mc.player.sendMessage(Text.translatable(BallSportsClientSettings.volleyballGlow() ? "volley.glow.on" : "volley.glow.off"),true);
+        }
         while (TOGGLE.wasPressed() && mc.player!=null) {
             BallSportsClientSettings.toggleDive();
             mc.player.sendMessage(Text.translatable(BallSportsClientSettings.diveEnabled() ? "volley.on" : "volley.off"),true);
@@ -175,9 +184,12 @@ public final class VolleyClient {
         return pose != null && pose.swingActive && pose.sportType>=10 && pose.sportType<18 ? pose : null;
     }
 
-    public static float dip(AbstractClientPlayerEntity p) {
-        BonePose a = pose(p);
-        return a!=null && a.sportType>=16 ? a.swingEnvelope : 0;
+    public static float cameraYaw() { return diveYaw; }
+
+    public static float dip(float delta) {
+        if (diveYaw==0) return 0;
+        return VolleyballMatchLogic.diveEnvelope((VolleyballMatchLogic.DIVE+VolleyballMatchLogic.RECOVERY-remaining+delta)
+                / VolleyballMatchLogic.DIVE);
     }
 
     public static boolean apply(AbstractClientPlayerEntity p, PlayerEntityModel<?> m) {
