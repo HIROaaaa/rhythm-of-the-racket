@@ -40,6 +40,8 @@ import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.client.event.ViewportEvent;
+import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 
 import java.util.ArrayList;
@@ -75,6 +77,12 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 			return;
 		}
 		busInitialized = true;
+		MinecraftForge.EVENT_BUS.addListener((ViewportEvent.ComputeCameraAngles event) -> {
+			if (!event.getCamera().isThirdPerson() && event.getCamera().getFocusedEntity() == MinecraftClient.getInstance().player) {
+				float dip = VolleyClient.dip((float)event.getPartialTick());
+				if (dip > 0) event.setRoll(event.getRoll()+Math.signum(VolleyClient.cameraYaw())*4*dip);
+			}
+		});
 		modBus.addListener(ForgeClientPlatformHelper::onClientSetup);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterRenderers);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterKeyMappings);

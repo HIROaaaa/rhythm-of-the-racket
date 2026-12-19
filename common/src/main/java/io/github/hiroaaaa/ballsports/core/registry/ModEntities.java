@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.core.registry;
+import io.github.hiroaaaa.ballsports.sport.volleyball.*;
 
 
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
@@ -36,7 +37,11 @@ public final class ModEntities {
 	}
 
 	/** 触发实体类型注册。 */
+	public static EntityType<VolleyballEntity> VOLLEYBALL;
+
 	public static void register() {
+		Registrar.entityType("volleyball", () -> BallSportsServices.PLATFORM.createEntityType(
+				VolleyballEntity::new, SpawnGroup.MISC, .26F, .26F, 128, 1), e -> VOLLEYBALL = e);
 		Registrar.entityType(
 				"pingpong_ball",
 				() -> BallSportsServices.PLATFORM.createEntityType(

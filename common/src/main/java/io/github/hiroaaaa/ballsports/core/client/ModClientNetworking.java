@@ -11,6 +11,7 @@ import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import io.netty.buffer.Unpooled;
 import net.minecraft.client.MinecraftClient;
+import io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.math.Vec3d;
@@ -74,6 +75,18 @@ public final class ModClientNetworking {
 			MinecraftClient.getInstance().execute(() ->
 					applyMotion(entityId, px, py, pz, vx, vy, vz, sx, sy, sz, smashShot, revision,
 							topSpin, sideSpin, wobbleAmp, sinkBias, flightAge));
+		});
+
+		BallSportsServices.client().registerS2C(ModNetworking.VOLLEY_MOTION_CHANNEL, buf -> {
+			int id = buf.readVarInt();
+			Vec3d pos = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+			Vec3d velocity = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+			boolean hold = buf.readBoolean();
+			MinecraftClient mc = MinecraftClient.getInstance();
+			mc.execute(() -> {
+				Entity ball = mc.world == null ? null : mc.world.getEntityById(id);
+				if (ball instanceof VolleyballEntity) ((VolleyballEntity)ball).acceptMotion(pos,velocity,hold);
+			});
 		});
 
 		BallSportsServices.client().registerS2C(ModNetworking.SHUTTLE_MOTION_CHANNEL, buf -> {

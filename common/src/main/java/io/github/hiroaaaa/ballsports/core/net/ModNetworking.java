@@ -50,6 +50,7 @@ public final class ModNetworking {
 	public static final Identifier ACTION_CHANNEL = BallSportsMod.id("paddle_action");
 	public static final Identifier POSE_CHANNEL = BallSportsMod.id("paddle_pose");
 	public static final Identifier MOTION_CHANNEL = BallSportsMod.id("ball_motion");
+	public static final Identifier VOLLEY_MOTION_CHANNEL = BallSportsMod.id("volley_motion");
 	public static final Identifier SHUTTLE_MOTION_CHANNEL = BallSportsMod.id("shuttle_motion");
 	public static final Identifier BADMINTON_SWING_CHANNEL = BallSportsMod.id("badminton_swing");
 	public static final Identifier BADMINTON_SERVE_CHANNEL = BallSportsMod.id("badminton_serve");
@@ -114,6 +115,10 @@ public final class ModNetworking {
 			int forwardInput = buf.isReadable() ? buf.readByte() : 0;
 			boolean sneaking = buf.isReadable() && buf.readBoolean();
 			float yawSwipeDeg = buf.isReadable() ? buf.readFloat() : 0.0F;
+			if (action == 99) {
+				server.execute(() -> io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity.swing(player,(int)a,handId,(int)b));
+				return;
+			}
 			server.execute(() -> handleAction(player, action, a, b, handId, forwardInput, sneaking, yawSwipeDeg));
 		});
 
@@ -323,7 +328,15 @@ public final class ModNetworking {
 		});
 	}
 
-	/** 左键松手：一次挥拍，带上蓄力力度 0~1。 */
+	public static void sendVolley(int tier, int action, int forward) {
+		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
+			buf.writeByte(99);
+			buf.writeFloat(tier);
+			buf.writeFloat(forward);
+			buf.writeByte(action);
+		});
+	}
+
 	public static void sendSwing(double power) {
 		sendSwing(power, false);
 	}
@@ -518,6 +531,18 @@ public final class ModNetworking {
 	}
 
 	/** 服务端：把羽毛球的最新位置 / 速度 / 扣杀标记与修订号推给所有能看到它的玩家。 */
+	public static void broadcastVolleyMotion(Entity ball, boolean hold) {
+		Vec3d pos = ball.getPos(), velocity = ball.getVelocity();
+		for (ServerPlayerEntity player : BallSportsServices.PLATFORM.trackingPlayers(ball)) {
+			BallSportsServices.PLATFORM.sendToPlayer(player, VOLLEY_MOTION_CHANNEL, buf -> {
+				buf.writeVarInt(ball.getId());
+				buf.writeDouble(pos.x).writeDouble(pos.y).writeDouble(pos.z);
+				buf.writeDouble(velocity.x).writeDouble(velocity.y).writeDouble(velocity.z);
+				buf.writeBoolean(hold);
+			});
+		}
+	}
+
 	public static void broadcastShuttleMotion(ShuttlecockEntity shuttle) {
 		if (!(shuttle.getWorld() instanceof ServerWorld)) {
 			return;

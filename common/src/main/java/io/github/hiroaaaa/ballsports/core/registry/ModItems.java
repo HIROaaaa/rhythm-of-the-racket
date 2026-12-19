@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.core.registry;
+import io.github.hiroaaaa.ballsports.sport.volleyball.*;
 
 
 import io.github.hiroaaaa.ballsports.core.item.BallSportsGuidebookItem;
@@ -42,6 +43,7 @@ public final class ModItems {
 	public static Item MAID_BADMINTON_RACKET;
 
 	/** 羽毛球（物品形态）：右键蓄力发球上抛，使用不消耗。 */
+	public static Item VOLLEYBALL, VOLLEY_COURT, VOLLEY_HALL;
 	public static Item SHUTTLECOCK;
 
 	/** 羽毛球馆建造核心：右键一键搭建 29×41×22 室内羽毛球馆与 13×25 标准球场。 */
@@ -71,6 +73,9 @@ public final class ModItems {
 		Registrar.item("giant_pingpong_hall_builder", () -> new GiantPingPongHallBuilderItem(new Item.Settings().maxCount(1)), v -> GIANT_PINGPONG_HALL_BUILDER = v);
 		Registrar.item("badminton_racket", () -> new BadmintonRacketItem(new Item.Settings().maxCount(1)), v -> BADMINTON_RACKET = v);
 		Registrar.item("maid_badminton_racket", () -> new MaidBadmintonRacketItem(new Item.Settings().maxCount(1)), v -> MAID_BADMINTON_RACKET = v);
+		Registrar.item("volleyball", VolleyballItem::new, i -> VOLLEYBALL = i);
+		Registrar.item("volleyball_court", () -> new VolleyBuilder(false), i -> VOLLEY_COURT = i);
+		Registrar.item("volleyball_hall", () -> new VolleyBuilder(true), i -> VOLLEY_HALL = i);
 		Registrar.item("shuttlecock", () -> new ShuttlecockItem(new Item.Settings().maxCount(16)), v -> SHUTTLECOCK = v);
 		Registrar.item("badminton_hall_builder", () -> new BadmintonHallBuilderItem(new Item.Settings().maxCount(1)), v -> BADMINTON_HALL_BUILDER = v);
 		Registrar.item("card_parlor", () -> new io.github.hiroaaaa.ballsports.card.CardParlorBuilderItem(new Item.Settings().maxCount(1)), v -> CARD_PARLOR = v);

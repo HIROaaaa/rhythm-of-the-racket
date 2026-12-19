@@ -19,6 +19,13 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBloc
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlock;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.volleyball.VolleySurface;
+import io.github.hiroaaaa.ballsports.core.registry.CourtFinish;
+import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCourtBlock;
+import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCoreBlock;
+import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonHallBuilderItem;
+import net.minecraft.block.MapColor;
+import net.minecraft.sound.BlockSoundGroup;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
@@ -96,6 +103,66 @@ class BlockLightThreadSafetyTest {
         assertTrue(probed > 500, "expected a broad sweep of legal table states, probed " + probed);
     }
 
+    @Test
+    void volleyballFloorNetAndPostNeverReadEvenTheirOwnPosition() {
+        Block floor = new VolleySurface(VolleySurface.floorSettings().dynamicBounds());
+        Block net = new VolleySurface.Net(settings());
+        Block post = new VolleySurface.Post(settings());
+        int probed = 0;
+        for (Block block : Arrays.asList(floor, net, post)) {
+            for (BlockState state : block.getStateManager().getStates()) {
+                probe(state, poisonedWorld(null));
+                probed++;
+            }
+        }
+        assertEquals(108, probed);
+        for (BlockState state : floor.getStateManager().getStates()) {
+            int part = state.get(VolleySurface.PART);
+            assertEquals(part == 7 || part >= 12 && part <= 15 ? 6 : 8, state.getLuminance());
+        }
+        BlockState wood = new Block(CourtFinish.volleyWood().dynamicBounds()).getDefaultState();
+        probe(wood, poisonedWorld(null));
+        assertEquals(6,wood.getLuminance());
+        for (BlockState state : net.getStateManager().getStates()) {
+            VoxelShape shape = state.getCollisionShape(poisonedWorld(null), ORIGIN);
+            boolean upper = VolleySurface.Net.upper(state.get(VolleySurface.PART));
+            assertEquals(upper ? 0 : .4, shape.getMin(Direction.Axis.Y), 1e-8);
+            assertEquals(upper ? .4 : 1, shape.getMax(Direction.Axis.Y), 1e-8);
+        }
+    }
+
+    @Test
+    void litFloorStatesAreIndependentOfWorld() {
+        int count = 0;
+        for (Block block : Arrays.asList(
+                new BadmintonCourtBlock(CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL).dynamicBounds()),
+                new BadmintonCoreBlock(CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOD).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.CYAN, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.BLUE, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.WHITE, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.RED, BlockSoundGroup.WOOL).dynamicBounds()))) {
+            for (BlockState state : block.getStateManager().getStates()) {
+                probe(state, poisonedWorld(null));
+                assertEquals(15,state.getLuminance());
+                count++;
+            }
+        }
+        assertEquals(247,count);
+    }
+
+    @Test
+    void badmintonHallIncludesFoundationButNeverTouchesApproach() {
+        for (int d=1;d<=47;d++) for (int w=-17;w<=17;w++) for (int y=-1;y<=24;y++)
+            assertTrue(BadmintonHallBuilderItem.inside(d,w,y));
+        assertTrue(!BadmintonHallBuilderItem.inside(0,0,0));
+        assertTrue(!BadmintonHallBuilderItem.inside(48,0,0));
+        assertTrue(!BadmintonHallBuilderItem.inside(24,-18,0));
+        assertTrue(!BadmintonHallBuilderItem.inside(24,0,25));
+    }
+
     /** A part's own state must resolve the same slice the anchor block reports for that facing. */
     @Test
     void partSlicesMatchTheAnchorBlockSlice() {
@@ -125,7 +192,10 @@ class BlockLightThreadSafetyTest {
     }
 
     private static void probe(BlockState state) {
-        BlockView view = poisonedWorld(state);
+        probe(state, poisonedWorld(state));
+    }
+
+    private static void probe(BlockState state, BlockView view) {
         try {
             state.getOutlineShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN, CONTEXT);
@@ -158,7 +228,7 @@ class BlockLightThreadSafetyTest {
 
             @Override
             public BlockState getBlockState(BlockPos pos) {
-                if (ORIGIN.equals(pos)) {
+                if (originState != null && ORIGIN.equals(pos)) {
                     return originState;
                 }
                 return fail("getBlockState", pos);

@@ -22,6 +22,12 @@ public final class EntityAnimCache {
 	public static final byte SPORT_BILLIARDS = ModNetworking.ENTITY_ANIM_SPORT_BILLIARDS;
 
 	/** 供第 1 层骨骼驱动使用的平滑关节角（弧度，直接叠加到 TLM Bedrock/GeckoLib 骨骼）。 */
+	public interface VolleyPose {
+		void apply(BonePose out, int type, float w, float f, float fo, float env);
+	}
+
+	public static VolleyPose volleyPose = (out,type,w,f,fo,env) -> {};
+
 	public static final class BonePose {
 		public boolean swingActive;
 		public boolean windupActive;
@@ -340,6 +346,10 @@ public final class EntityAnimCache {
 
 		float pwr = 0.65F + 0.35F * e.power;
 
+		if (e.sportType >= 10 && e.sportType < 18) {
+			volleyPose.apply(out,e.sportType-10,w,f,fo,env);
+			return out;
+		}
 		if (e.sportType == SPORT_BILLIARDS) {
 			boolean rest = e.stroke == StrokeType.BILLIARDS_STROKE_REST || e.stroke == StrokeType.BILLIARDS_AIM_REST;
 			float stroke;

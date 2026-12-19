@@ -288,7 +288,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.readyBBtn.visible = mainVisible;
 		this.batchABtn.visible = mainVisible && noRules;
 		this.batchBBtn.visible = mainVisible && noRules;
-		this.targetPointsBtn.visible = mainVisible && noRules && waiting;
+		this.targetPointsBtn.visible = mainVisible && (noRules || board.isVolley()) && waiting;
 		this.clearNoRulesBtn.visible = mainVisible && noRules && waiting;
 		this.billiardsBreakBtn.visible = mainVisible && billiards && board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING;
 		this.billiardsBindBtn.visible = this.billiardsBreakBtn.visible;

@@ -14,6 +14,8 @@ final class ScoreboardMatchMode {
 				return SportType.BADMINTON;
 			case BADMINTON:
 				return SportType.BILLIARDS;
+			case BILLIARDS:
+				return SportType.VOLLEYBALL;
 			default:
 				return SportType.PINGPONG;
 		}
@@ -32,6 +34,6 @@ final class ScoreboardMatchMode {
 	}
 
 	private static int lastMode(SportType sport) {
-		return sport == SportType.BILLIARDS ? DOUBLES : NO_RULES;
+		return sport == SportType.BILLIARDS || sport == SportType.VOLLEYBALL ? DOUBLES : NO_RULES;
 	}
 }

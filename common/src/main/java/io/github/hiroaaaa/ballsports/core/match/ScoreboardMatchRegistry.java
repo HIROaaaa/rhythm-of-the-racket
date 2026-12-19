@@ -107,6 +107,20 @@ public final class ScoreboardMatchRegistry {
 	 * 乒乓球台/大型球台/羽毛球场地被拆除时：立刻中止受影响的记分赛，并将场地周边正在参赛或打球的女仆就地锚定，
 	 * 严禁因为场地消失而触发车万女仆的远距 Home/Owner 瞬移。
 	 */
+	public static ScoreboardBlockEntity activeVolleyCourt(World world, Vec3d center) {
+		if (!(world instanceof ServerWorld)) return null;
+		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
+			if (board.getWorld() == world && !board.isRemoved() && board.isVolley() && board.isMatchActiveOrIntermission()
+					&& board.volley.owns((ServerWorld)world, center)) return board;
+		}
+		return null;
+	}
+
+	public static void closeVolleyCourt(World world, Vec3d center) {
+		ScoreboardBlockEntity board = activeVolleyCourt(world,center);
+		if (board != null) board.resetMatch();
+	}
+
 	public static void notifyVenueBroken(World world, Vec3d venueCenter, double radius) {
 		if (!(world instanceof ServerWorld) || venueCenter == null) {
 			return;

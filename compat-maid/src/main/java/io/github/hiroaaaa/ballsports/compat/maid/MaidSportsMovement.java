@@ -40,10 +40,18 @@ public final class MaidSportsMovement {
 				&& XiangqiBindings.find((ServerWorld) maid.getWorld(), maid.getUuid()) != null;
 	}
 
+	public static boolean atVolley(EntityMaid maid) {
+		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity b =
+				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchForParticipant(maid.getWorld(),maid.getUuid());
+		return hasSportsTask(maid) && (b != null ? b.isVolley()
+				: io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice.controls(maid));
+	}
+
 	public static boolean controlsMovement(EntityMaid maid) {
 		if (maid.getWorld().isClient) {
 			return false;
 		}
+		if (atVolley(maid)) return true;
 		if (maid.getVehicle() instanceof MahjongSeatEntity
 				|| maid.getVehicle() instanceof CardSeatEntity
 				|| maid.getVehicle() instanceof XiangqiSeatEntity

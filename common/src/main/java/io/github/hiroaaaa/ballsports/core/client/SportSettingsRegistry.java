@@ -31,9 +31,14 @@ public final class SportSettingsRegistry {
 	static {
 		registerPingPong();
 		registerBadminton();
+		registerVolleyball();
 	}
 
 	private SportSettingsRegistry() {
+	}
+
+	public static boolean opensSettings(boolean defaultKey, boolean controlDown) {
+		return defaultKey && controlDown;
 	}
 
 	private static void registerPingPong() {
@@ -76,6 +81,28 @@ public final class SportSettingsRegistry {
 				"gui.ballsports.settings.sport_summary.pingpong",
 				0xFF38BDF8,
 				() -> ModItems.PINGPONG_PADDLE != null ? new ItemStack(ModItems.PINGPONG_PADDLE) : ItemStack.EMPTY,
+				controls));
+	}
+
+	private static void registerVolleyball() {
+		List<SportSettingsEntry.ControlDescriptor> controls = new ArrayList<SportSettingsEntry.ControlDescriptor>();
+		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
+				"gui.ballsports.settings.label.volleyball_glow",
+				"gui.ballsports.settings.tip.volleyball_glow",
+				() -> onOffBadge(BallSportsClientSettings.volleyballGlow()),
+				BallSportsClientSettings::toggleVolleyballGlow));
+		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
+				"gui.ballsports.settings.label.volleyball_dive",
+				"gui.ballsports.settings.tip.volleyball_dive",
+				() -> onOffBadge(BallSportsClientSettings.diveEnabled()),
+				BallSportsClientSettings::toggleDive));
+		register(new SportSettingsEntry(
+				SportType.VOLLEYBALL,
+				"gui.ballsports.settings.sport_entry.volleyball",
+				"gui.ballsports.settings.sport_title.volleyball",
+				"gui.ballsports.settings.sport_summary.volleyball",
+				0xFFFFCC40,
+				() -> ModItems.VOLLEYBALL != null ? new ItemStack(ModItems.VOLLEYBALL) : ItemStack.EMPTY,
 				controls));
 	}
 

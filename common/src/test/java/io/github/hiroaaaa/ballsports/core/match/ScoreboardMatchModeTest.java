@@ -27,6 +27,9 @@ class ScoreboardMatchModeTest {
 			assertEquals(0, mode);
 
 			sport = ScoreboardMatchMode.nextSport(sport);
+			assertEquals(SportType.VOLLEYBALL, sport);
+			assertEquals(0, ScoreboardMatchMode.nextMode(sport, 1));
+			sport = ScoreboardMatchMode.nextSport(sport);
 			assertEquals(SportType.PINGPONG, sport);
 			mode = ScoreboardMatchMode.onSportSwitch(sport, mode);
 			assertEquals(0, mode);

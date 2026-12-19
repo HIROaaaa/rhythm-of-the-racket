@@ -27,6 +27,8 @@ public final class BallSportsClientSettings {
 		public boolean autoPower = false;
 		public int paddleSpeedLevel = 1;
 		public int badmintonSpeedLevel = 2;
+		public boolean enableVolleyballGlow = false;
+		public boolean enableVolleyballDiveSave = true;
 		public boolean showStaminaHud = true;
 		public boolean pingPongBallTrailEnabled = false;
 		public boolean baseballHudTrajectory = true;
@@ -36,6 +38,14 @@ public final class BallSportsClientSettings {
 		public boolean mahjongVoiceEnabled = true;
 		public boolean billiardsAimGuideEnabled = false;
 		public int billiardsMaidDifficulty = 1;
+
+		public void toggleGlow() {
+			enableVolleyballGlow = !enableVolleyballGlow;
+		}
+
+		public void toggleDive() {
+			enableVolleyballDiveSave = !enableVolleyballDiveSave;
+		}
 
 		public boolean trajectory(boolean world) {
 			return world ? baseballWorldTrajectory : baseballHudTrajectory;
@@ -48,6 +58,7 @@ public final class BallSportsClientSettings {
 	}
 
 	private static Data data = new Data();
+	static Runnable onDiveDisabled = () -> {};
 
 	private BallSportsClientSettings() {
 	}
@@ -164,6 +175,25 @@ public final class BallSportsClientSettings {
 		data.paddleSpeedLevel = (getPaddleSpeedLevel() + 1) % 5;
 		save();
 		syncToServerIfConnected();
+	}
+
+	public static boolean volleyballGlow() {
+		return data.enableVolleyballGlow;
+	}
+
+	public static void toggleVolleyballGlow() {
+		data.toggleGlow();
+		save();
+	}
+
+	public static boolean diveEnabled() {
+		return data.enableVolleyballDiveSave;
+	}
+
+	public static void toggleDive() {
+		data.toggleDive();
+		if (!diveEnabled()) onDiveDisabled.run();
+		save();
 	}
 
 	public static boolean isShowStaminaHud() {

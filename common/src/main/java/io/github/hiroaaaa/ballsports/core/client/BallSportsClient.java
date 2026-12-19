@@ -17,6 +17,7 @@ import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
@@ -79,6 +80,9 @@ public final class BallSportsClient {
 
 		clientHelper.registerEntityRenderer(() -> Baseball.ENTITY, BaseballRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
+		BallSportsClientSettings.onDiveDisabled = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::cancelDive;
+		EntityAnimCache.volleyPose = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::animate;
+		clientHelper.registerEntityRenderer(() -> ModEntities.VOLLEYBALL, io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyballRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.SHUTTLECOCK, ShuttlecockRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.CARD_SEAT,
 				io.github.hiroaaaa.ballsports.card.client.CardSeatRenderer::new);
@@ -168,6 +172,7 @@ public final class BallSportsClient {
 			BallSportsClientState.reset();
 			PaddlePoseCache.clear();
 			EntityAnimCache.clear();
+			io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.resetDive();
 			BallSportsModelPose.clear();
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.clearClient();
 			io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.reloadFromDisk();
@@ -417,7 +422,8 @@ public final class BallSportsClient {
 		}
 
 		while (keyOpenSettings.wasPressed()) {
-			if ((!keyOpenSettings.isDefault() || net.minecraft.client.gui.screen.Screen.hasControlDown()) && client.currentScreen == null) {
+			if (client.currentScreen != null) continue;
+			if (SportSettingsRegistry.opensSettings(keyOpenSettings.isDefault(), Screen.hasControlDown())) {
 				client.setScreen(new BallSportsSettingsScreen(null));
 			}
 		}

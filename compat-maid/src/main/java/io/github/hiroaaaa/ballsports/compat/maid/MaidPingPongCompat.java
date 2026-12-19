@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
+import io.github.hiroaaaa.ballsports.sport.volleyball.VolleySession;
 
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPlaySoundEvent;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
@@ -333,6 +334,64 @@ public final class MaidPingPongCompat {
 				BallSportsServices.PLATFORM.openExtendedScreen(player, createTaskConfigProvider(maid), data -> data.writeInt(id));
 			});
 		});
+		BallSportsServices.PLATFORM.registerEndServerTick(io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice::tick);
+		VolleySession.maids = new VolleySession.MaidBridge() {
+			private final java.util.Map<EntityMaid,Boolean> sitting = new java.util.WeakHashMap<>();
+
+			public boolean eligible(LivingEntity e) {
+				return e instanceof EntityMaid && MaidSportsMovement.hasSportsTask((EntityMaid)e) && !e.hasVehicle();
+			}
+
+			public boolean available(LivingEntity e, boolean controlled) {
+				if (!(e instanceof EntityMaid)) return false;
+				EntityMaid m = (EntityMaid)e;
+				return io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyPracticeRules.eligible(
+						MaidSportsMovement.hasSportsTask(m), m.hasVehicle() || MaidSeatHeight.atTable(m)
+						|| MaidSportsMovement.atCards(m) || MaidSportsMovement.atXiangqi(m),
+						m.getTarget() != null || ScoreboardMatchRegistry.findActiveMatchForParticipant(m.getWorld(),m.getUuid()) != null,
+						m.isAlive(), controlled && m.isMaidInSittingPose());
+			}
+
+			public MaidPingPongDifficulty takeControl(LivingEntity e) {
+				EntityMaid m = (EntityMaid)e;
+				sitting.putIfAbsent(m,m.isMaidInSittingPose());
+				if (m.isMaidInSittingPose()) m.setInSittingPose(false);
+				m.getNavigation().stop();
+				MaidSportsMovement.playing(m);
+				return safePingPongData(m).difficulty();
+			}
+
+			public void release(LivingEntity e) {
+				if (!(e instanceof EntityMaid)) return;
+				EntityMaid m = (EntityMaid)e;
+				if (Boolean.TRUE.equals(sitting.remove(m))) m.setInSittingPose(true);
+				MaidSportsMovement.release(m);
+			}
+
+			public ItemStack serveBall(LivingEntity e, java.util.function.Predicate<ItemStack> filter) {
+				ItemStack main = e.getMainHandStack();
+				if (main.isOf(ModItems.VOLLEYBALL) && filter.test(main)) return main;
+				ItemStack off = e.getOffHandStack();
+				if (off.isOf(ModItems.VOLLEYBALL) && MatchBallHelper.isMatchBall(off) && filter.test(off)) return off;
+				return bridge == null ? ItemStack.EMPTY : bridge.findVolleyBall((EntityMaid)e, filter,false);
+			}
+
+			public ItemStack takeRealBall(LivingEntity e) {
+				ItemStack main = e.getMainHandStack();
+				if (main.isOf(ModItems.VOLLEYBALL) && !MatchBallHelper.isMatchBall(main)) return main.split(1);
+				return bridge == null ? ItemStack.EMPTY : bridge.findVolleyBall((EntityMaid)e,
+						stack -> !MatchBallHelper.isMatchBall(stack),true);
+			}
+
+			public boolean give(LivingEntity e, ItemStack stack) {
+				if (!(e instanceof EntityMaid)) return false;
+				if (e.getMainHandStack().isEmpty() || MatchBallHelper.isMatchBall(stack) && e.getOffHandStack().isEmpty()) {
+					e.setStackInHand(e.getMainHandStack().isEmpty() ? Hand.MAIN_HAND : Hand.OFF_HAND, stack);
+					return true;
+				}
+				return bridge != null && bridge.storeVolleyBall((EntityMaid)e, stack);
+			}
+		};
 		PingPongBallEntity.registerReturnHandler((entity, stack) -> {
 			if (entity instanceof EntityMaid) {
 				ItemsUtil.giveItemToMaid((EntityMaid) entity, stack);
@@ -376,6 +435,9 @@ public final class MaidPingPongCompat {
 					return false;
 				}
 				EntityMaid maid = (EntityMaid) entity;
+				if (expectedItem == ModItems.VOLLEYBALL) {
+					return !VolleySession.maids.serveBall(entity, s -> !MatchBallHelper.isMatchBall(s)).isEmpty();
+				}
 				if (expectedItem == ModItems.SHUTTLECOCK) {
 					return hasShuttlecock(maid);
 				}
@@ -391,6 +453,7 @@ public final class MaidPingPongCompat {
 					return false;
 				}
 				EntityMaid maid = (EntityMaid) entity;
+				if (matchBall.isOf(ModItems.VOLLEYBALL)) return VolleySession.maids.give(maid, matchBall);
 				if (maid.getOffHandStack().isEmpty()) {
 					maid.setStackInHand(Hand.OFF_HAND, matchBall);
 					return true;
