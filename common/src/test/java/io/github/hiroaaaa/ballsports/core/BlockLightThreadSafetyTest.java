@@ -1,0 +1,200 @@
+package io.github.hiroaaaa.ballsports.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.hiroaaaa.ballsports.card.CardTableBlock;
+import io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlock;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonNetBlock;
+import io.github.hiroaaaa.ballsports.sport.baseball.BaseballHomeRunBoardBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.SnookerTableBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.SnookerTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongNetBlock;
+import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
+import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlock;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTablePartBlock;
+import java.lang.reflect.Field;
+import java.util.Arrays;
+import java.util.List;
+import net.minecraft.Bootstrap;
+import net.minecraft.SharedConstants;
+import net.minecraft.block.AbstractBlock;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.ShapeContext;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.fluid.FluidState;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.BlockView;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Chunk light and mesh workers call the shape/light query entry points while a chunk is still
+ * loading. Those entry points must resolve from the block state alone: reading a neighbouring
+ * block or a block entity makes the worker wait on the main thread, which is itself waiting for
+ * the worker, and the world load freezes at 0%.
+ *
+ * <p>Every legal state of the multi-block tables is probed against a poisoned view that only
+ * answers for the queried position and fails loudly on anything else.
+ */
+class BlockLightThreadSafetyTest {
+
+    private static final BlockPos ORIGIN = new BlockPos(8, 64, 8);
+    private static final ShapeContext CONTEXT;
+
+    static {
+        // Block states and ShapeContext pull in vanilla registry-backed statics. The full
+        // Bootstrap.initialize() cannot run on the yarn-remapped common test classpath (vanilla
+        // MobEntity fails verification after the package split), so only the bootstrap flag is
+        // raised and the handful of registries these queries touch initialise on demand.
+        try {
+            SharedConstants.createGameVersion();
+            Field initialized = Bootstrap.class.getDeclaredField("initialized");
+            initialized.setAccessible(true);
+            initialized.setBoolean(null, true);
+        } catch (ReflectiveOperationException failure) {
+            throw new ExceptionInInitializerError(failure);
+        }
+        CONTEXT = ShapeContext.absent();
+    }
+
+    @Test
+    void tableShapesNeverQueryNeighbouringBlocksOrBlockEntities() {
+        List<Block> blocks = Arrays.asList(
+                new BilliardsTableBlock(settings()),
+                new BilliardsTablePartBlock(settings()),
+                new SnookerTableBlock(settings()),
+                new SnookerTablePartBlock(settings()),
+                new XiangqiTableBlock(settings()),
+                new XiangqiTablePartBlock(settings()),
+                new CardTableBlock(settings()),
+                new CardTablePartBlock(settings()),
+                new PingPongTableBlock(settings()),
+                new GiantPingPongTableBlock(settings()),
+                new GiantPingPongNetBlock(settings()),
+                new BadmintonNetBlock(settings()),
+                new MahjongTableBlock(settings()),
+                new MahjongTablePartBlock(settings()),
+                new ScoreboardBlock(settings()),
+                new BaseballHomeRunBoardBlock(settings()));
+
+        int probed = 0;
+        for (Block block : blocks) {
+            for (BlockState state : block.getStateManager().getStates()) {
+                probe(state);
+                probed++;
+            }
+        }
+        assertTrue(probed > 500, "expected a broad sweep of legal table states, probed " + probed);
+    }
+
+    /** A part's own state must resolve the same slice the anchor block reports for that facing. */
+    @Test
+    void partSlicesMatchTheAnchorBlockSlice() {
+        BilliardsTableBlock pool = new BilliardsTableBlock(settings());
+        BilliardsTablePartBlock poolPart = new BilliardsTablePartBlock(settings());
+        SnookerTableBlock snooker = new SnookerTableBlock(settings());
+        SnookerTablePartBlock snookerPart = new SnookerTablePartBlock(settings());
+        for (Direction facing : Direction.Type.HORIZONTAL) {
+            BlockState poolCenter = pool.getDefaultState().with(BilliardsTableBlock.FACING, facing);
+            BlockState poolSlot = poolPart.getDefaultState().with(BilliardsTablePartBlock.FACING, facing);
+            assertEquals(shapeOf(poolCenter).isEmpty(), shapeOf(poolSlot).isEmpty());
+            assertEquals(shapeOf(poolCenter).getBoundingBox(), shapeOf(poolSlot).getBoundingBox());
+
+            BlockState snookerCenter = snooker.getDefaultState().with(BilliardsTableBlock.FACING, facing);
+            BlockState snookerSlot = snookerPart.getDefaultState().with(SnookerTablePartBlock.FACING, facing);
+            assertEquals(shapeOf(snookerCenter).isEmpty(), shapeOf(snookerSlot).isEmpty());
+            assertEquals(shapeOf(snookerCenter).getBoundingBox(), shapeOf(snookerSlot).getBoundingBox());
+        }
+    }
+
+    private static VoxelShape shapeOf(BlockState state) {
+        return state.getOutlineShape(poisonedWorld(state), ORIGIN, CONTEXT);
+    }
+
+    private static AbstractBlock.Settings settings() {
+        return AbstractBlock.Settings.create().dynamicBounds().nonOpaque();
+    }
+
+    private static void probe(BlockState state) {
+        BlockView view = poisonedWorld(state);
+        try {
+            state.getOutlineShape(view, ORIGIN, CONTEXT);
+            state.getCollisionShape(view, ORIGIN, CONTEXT);
+            state.getCollisionShape(view, ORIGIN);
+            state.getCullingShape(view, ORIGIN);
+            state.getCullingFace(view, ORIGIN, Direction.UP);
+            state.getOpacity(view, ORIGIN);
+            state.isOpaqueFullCube(view, ORIGIN);
+            state.isTransparent(view, ORIGIN);
+            state.getAmbientOcclusionLightLevel(view, ORIGIN);
+            state.getLuminance();
+            state.hasSidedTransparency();
+            state.isOpaque();
+            state.isSideInvisible(state, Direction.NORTH);
+        } catch (AssertionError failure) {
+            throw new AssertionError("shape/light query read the world for " + state, failure);
+        }
+    }
+
+    /**
+     * Answers only the queried position; every other block or block-entity request is a
+     * main-thread dependency and fails immediately.
+     */
+    private static BlockView poisonedWorld(final BlockState originState) {
+        return new BlockView() {
+            @Override
+            public BlockEntity getBlockEntity(BlockPos pos) {
+                return fail("getBlockEntity", pos);
+            }
+
+            @Override
+            public BlockState getBlockState(BlockPos pos) {
+                if (ORIGIN.equals(pos)) {
+                    return originState;
+                }
+                return fail("getBlockState", pos);
+            }
+
+            @Override
+            public FluidState getFluidState(BlockPos pos) {
+                return fail("getFluidState", pos);
+            }
+
+            @Override
+            public int getMaxLightLevel() {
+                return 15;
+            }
+
+            @Override
+            public int getLuminance(BlockPos pos) {
+                return fail("getLuminance", pos);
+            }
+
+            @Override
+            public int getHeight() {
+                return 384;
+            }
+
+            @Override
+            public int getBottomY() {
+                return -64;
+            }
+
+            private <T> T fail(String method, BlockPos pos) {
+                AssertionError failure = new AssertionError(
+                        "shape/light query called " + method + "(" + pos + "); only the queried position may be read");
+                failure.printStackTrace();
+                throw failure;
+            }
+        };
+    }
+}

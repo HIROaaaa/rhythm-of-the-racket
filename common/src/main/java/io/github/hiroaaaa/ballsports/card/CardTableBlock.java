@@ -16,10 +16,14 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.state.StateManager;
+import net.minecraft.state.property.DirectionProperty;
+import net.minecraft.state.property.EnumProperty;
+import net.minecraft.state.property.IntProperty;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
@@ -29,13 +33,22 @@ public class CardTableBlock extends BlockWithEntity {
     public static final MapCodec<CardTableBlock> CODEC = createCodec(CardTableBlock::new);
     private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
+    /** Seat layout mirrored onto the block state so shape queries never read the block entity. */
+    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+    public static final EnumProperty<CardLayout> LAYOUT = EnumProperty.of("layout", CardLayout.class);
+    public static final IntProperty SEATS = IntProperty.of("seats", 2, 8);
+
     public CardTableBlock(Settings settings) {
         super(settings);
+        this.setDefaultState(this.stateManager.getDefaultState()
+                .with(FACING, Direction.NORTH)
+                .with(LAYOUT, CardLayout.SQUARE)
+                .with(SEATS, 4));
     }
 
     @Override
     protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        builder.add(Properties.HORIZONTAL_FACING);
+        builder.add(FACING, LAYOUT, SEATS);
     }
 
     @Override
@@ -45,12 +58,12 @@ public class CardTableBlock extends BlockWithEntity {
 
     @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return CardShapes.at(world, pos, pos);
+        return CardShapes.forState(state, 0, 0);
     }
 
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return CardShapes.at(world, pos, pos);
+        return CardShapes.forState(state, 0, 0);
     }
 
     @Override
@@ -70,7 +83,7 @@ public class CardTableBlock extends BlockWithEntity {
                 }
             }
         }
-        return getDefaultState().with(Properties.HORIZONTAL_FACING, ctx.getHorizontalPlayerFacing());
+        return getDefaultState().with(FACING, ctx.getHorizontalPlayerFacing());
     }
 
     @Override
@@ -83,6 +96,33 @@ public class CardTableBlock extends BlockWithEntity {
     }
 
     static void placeParts(World world, BlockPos pos) {
+        BlockState center = world.getBlockState(pos);
+        if (!(center.getBlock() instanceof CardTableBlock)) {
+            return;
+        }
+        applyParts(world, pos, center.get(FACING), center.get(LAYOUT), center.get(SEATS));
+    }
+
+    /**
+     * Mirrors the live seat layout onto the center state and every footprint part. Shape queries
+     * are pure state lookups, so legacy saves (whose parts carry the default layout) are repaired
+     * here on the main thread instead of being probed from chunk workers.
+     */
+    static void syncShapeState(World world, BlockPos pos, CardTableBlockEntity table) {
+        BlockState center = world.getBlockState(pos);
+        if (!(center.getBlock() instanceof CardTableBlock)) {
+            return;
+        }
+        CardLayout layout = table.rules.layout();
+        int seats = table.rules.seats();
+        BlockState synced = center.with(LAYOUT, layout).with(SEATS, seats);
+        if (synced != center) {
+            world.setBlockState(pos, synced, Block.NOTIFY_ALL);
+        }
+        applyParts(world, pos, center.get(FACING), layout, seats);
+    }
+
+    private static void applyParts(World world, BlockPos pos, Direction front, CardLayout layout, int seats) {
         Block partBlock = ModBlocks.CARD_TABLE_PART;
         if (partBlock == null) {
             return;
@@ -93,10 +133,24 @@ public class CardTableBlock extends BlockWithEntity {
                     continue;
                 }
                 BlockPos p = pos.add(dx, 0, dz);
-                if (!world.isChunkLoaded(p) || !world.getBlockState(p).isAir()) continue;
+                if (!world.isChunkLoaded(p)) continue;
+                BlockState existing = world.getBlockState(p);
+                if (existing.isOf(partBlock)) {
+                    if (!CardTablePartBlock.centerPosOf(p, existing).equals(pos)) continue;
+                    BlockState repaired = existing
+                        .with(CardTablePartBlock.FACING, front)
+                        .with(CardTablePartBlock.LAYOUT, layout)
+                        .with(CardTablePartBlock.SEATS, seats);
+                    if (repaired != existing) world.setBlockState(p, repaired, Block.NOTIFY_ALL);
+                    continue;
+                }
+                if (!existing.isAir()) continue;
                 BlockState partState = partBlock.getDefaultState()
                     .with(CardTablePartBlock.DX, dx == -2 ? 4 : dx + 1)
-                    .with(CardTablePartBlock.DZ, dz == -2 ? 4 : dz + 1);
+                    .with(CardTablePartBlock.DZ, dz == -2 ? 4 : dz + 1)
+                    .with(CardTablePartBlock.FACING, front)
+                    .with(CardTablePartBlock.LAYOUT, layout)
+                    .with(CardTablePartBlock.SEATS, seats);
                 world.setBlockState(p, partState, Block.NOTIFY_ALL);
             }
         }

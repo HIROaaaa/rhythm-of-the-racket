@@ -9,6 +9,7 @@ import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.state.StateManager;
+import net.minecraft.state.property.DirectionProperty;
 import net.minecraft.state.property.IntProperty;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.ActionResult;
@@ -24,35 +25,33 @@ import net.minecraft.world.WorldView;
 /**
  * 3x3 Xiangqi table outer-ring placeholder block delegating interactions and teardown
  * to the center XiangqiTableBlock.
+ *
+ * <p>The table facing lives on the part state so shape and light queries stay pure state
+ * functions and never read the center block while a chunk is still loading.
  */
 public class XiangqiTablePartBlock extends Block {
 
     public static final IntProperty DX = IntProperty.of("dx", 0, 2);
     public static final IntProperty DZ = IntProperty.of("dz", 0, 2);
+    public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
 
     private static final VoxelShape COMPACT_EMPTY_RIM = Block.createCuboidShape(0.0, 6.40, 0.0, 16.0, 8.32, 16.0);
 
     public XiangqiTablePartBlock(Settings settings) {
         super(settings);
-        this.setDefaultState(this.stateManager.getDefaultState().with(DX, 0).with(DZ, 0));
+        this.setDefaultState(this.stateManager.getDefaultState()
+                .with(DX, 0).with(DZ, 0).with(FACING, Direction.SOUTH));
     }
 
     @Override
     protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        builder.add(DX, DZ);
+        builder.add(DX, DZ, FACING);
     }
 
-    private static VoxelShape shapeForPart(BlockView world, BlockPos partPos, BlockState state) {
+    private static VoxelShape shapeForPart(BlockState state) {
         int ox = state.get(DX) - 1;
         int oz = state.get(DZ) - 1;
-        Direction facing = Direction.SOUTH;
-        if (world != null) {
-            BlockPos center = partPos.add(-ox, 0, -oz);
-            BlockState centerState = world.getBlockState(center);
-            if (centerState.contains(Properties.HORIZONTAL_FACING)) {
-                facing = centerState.get(Properties.HORIZONTAL_FACING);
-            }
-        }
+        Direction facing = state.contains(FACING) ? state.get(FACING) : Direction.SOUTH;
         int seat = seatForOffset(ox + 1, oz + 1, facing);
         boolean ewTable = facing == Direction.EAST || facing == Direction.WEST;
         // Tabletop footprint: W=1.32 x D=1.40 x H=0.52 (strictly below board surface 0.535)
@@ -110,12 +109,12 @@ public class XiangqiTablePartBlock extends Block {
 
     @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return shapeForPart(world, pos, state);
+        return shapeForPart(state);
     }
 
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return shapeForPart(world, pos, state);
+        return shapeForPart(state);
     }
 
     @Override
