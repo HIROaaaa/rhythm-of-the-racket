@@ -55,6 +55,7 @@ public final class BallSportsHud {
 		}
 
 		int centerX = client.getWindow().getScaledWidth() / 2;
+		io.github.hiroaaaa.ballsports.card.client.AirClient.hud(client,context,centerX);
 		drawScoreboardBanner(context, client, centerX);
 		boolean volley = VolleyClient.hud(client, context, centerX);
 		drawMatchStaminaBar(context, client, centerX, volley);

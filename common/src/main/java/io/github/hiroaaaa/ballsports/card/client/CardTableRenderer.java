@@ -45,6 +45,11 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         Direction front = table.getCachedState().get(Properties.HORIZONTAL_FACING);
         matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -Math.atan2(front.getOffsetX(), -front.getOffsetZ())));
         Mesh m = new Mesh(matrices, buffers, light);
+        if (table.air!=null) {
+            AirRenderer.render(table,m,delta);
+            matrices.pop();
+            return;
+        }
         CardLayout from = table.fromPreset(), to = table.rules.layout();
         int before = table.fromSeatCount(), after = table.rules.seats();
         double t = table.progress(delta);
@@ -318,7 +323,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         return c;
     }
 
-    private static final class Mesh {
+    static final class Mesh {
         final MatrixStack matrices;
         final VertexConsumerProvider buffers;
         final int light;

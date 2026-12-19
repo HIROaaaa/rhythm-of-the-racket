@@ -66,6 +66,7 @@ public abstract class CameraMixin {
 		TableTopDownCamera.CameraOverride tabletop = TableTopDownCamera.computeCameraOverride(
 				this.area, this.focusedEntity, this.thirdPerson, getPos(), getYaw(), getPitch());
 		if (tabletop != null) {
+			if (TableTopDownCamera.airExternal()) this.thirdPerson=true;
 			setRotation(tabletop.yaw, tabletop.pitch);
 			setPos(tabletop.x, tabletop.y, tabletop.z);
 		}

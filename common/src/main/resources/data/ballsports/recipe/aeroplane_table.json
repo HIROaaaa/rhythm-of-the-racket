@@ -1,0 +1,18 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"key": {
+		"D": { "item": "minecraft:dark_oak_planks" },
+		"G": { "item": "minecraft:paper" },
+		"P": { "tag": "minecraft:planks" }
+	},
+	"pattern": [
+		"DDD",
+		"PGP",
+		"P P"
+	],
+	"result": {
+		"count": 1,
+		"id": "ballsports:aeroplane_table"
+	}
+}

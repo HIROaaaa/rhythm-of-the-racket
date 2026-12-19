@@ -89,6 +89,10 @@ public final class ModBlocks {
 	public static Item CARD_TABLE_ITEM;
 	public static Block CARD_TABLE_PART;
 	public static BlockEntityType<CardTableBlockEntity> CARD_TABLE_BLOCK_ENTITY;
+		public static Block AIR_TABLE;
+	public static Item AIR_TABLE_ITEM;
+	public static Block AIR_TABLE_PART;
+	public static BlockEntityType<CardTableBlockEntity> AIR_TABLE_BLOCK_ENTITY;
 	public static Block MAHJONG_TABLE;
 	public static Item MAHJONG_TABLE_ITEM;
 	public static Block MAHJONG_TABLE_PART;
@@ -215,6 +219,23 @@ public final class ModBlocks {
 		Registrar.blockEntityType("card_table",
 				() -> BallSportsServices.PLATFORM.createBlockEntityType(CardTableBlockEntity::new, CARD_TABLE),
 				v -> CARD_TABLE_BLOCK_ENTITY = v);
+		Registrar.block("aeroplane_table", () -> new CardTableBlock.Air(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.DARK_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.dynamicBounds().pistonBehavior(net.minecraft.block.piston.PistonBehavior.BLOCK).nonOpaque()), v -> AIR_TABLE = v);
+		Registrar.item("aeroplane_table", () -> new BlockItem(AIR_TABLE, new Item.Settings()),
+				v -> AIR_TABLE_ITEM = v);
+		Registrar.block("aeroplane_table_part", () -> new CardTablePartBlock.Air(
+				AbstractBlock.Settings.create()
+						.mapColor(MapColor.DARK_GREEN)
+						.strength(1.5F)
+						.sounds(BlockSoundGroup.WOOD)
+						.dynamicBounds().pistonBehavior(net.minecraft.block.piston.PistonBehavior.BLOCK).nonOpaque()), v -> AIR_TABLE_PART = v);
+		Registrar.blockEntityType("aeroplane_table",
+				() -> BallSportsServices.PLATFORM.createBlockEntityType(CardTableBlockEntity::new, AIR_TABLE),
+				v -> AIR_TABLE_BLOCK_ENTITY = v);
 		Registrar.block("mahjong_table", () -> new MahjongTableBlock(
 				AbstractBlock.Settings.create()
 						.mapColor(MapColor.DARK_GREEN)

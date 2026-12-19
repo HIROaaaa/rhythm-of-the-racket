@@ -104,6 +104,19 @@ class BlockLightThreadSafetyTest {
     }
 
     @Test
+    void aeroplaneNeverReadsEvenItsOwnPosition() {
+        int count=0;
+        BlockView poison=poisonedWorld(null);
+        for (Block block:Arrays.asList(new CardTableBlock.Air(settings()),new CardTablePartBlock.Air(settings()))) {
+            for (BlockState state:block.getStateManager().getStates()) {
+                probe(state,poison);
+                count++;
+            }
+        }
+        assertEquals(4*4*7*(1+25),count);
+    }
+
+    @Test
     void volleyballFloorNetAndPostNeverReadEvenTheirOwnPosition() {
         Block floor = new VolleySurface(VolleySurface.floorSettings().dynamicBounds());
         Block net = new VolleySurface.Net(settings());

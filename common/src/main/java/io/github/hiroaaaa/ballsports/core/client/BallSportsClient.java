@@ -91,7 +91,9 @@ public final class BallSportsClient {
 		clientHelper.registerEntityRenderer(() -> ModEntities.MAHJONG_SEAT,
 				io.github.hiroaaaa.ballsports.mahjong.client.MahjongSeatRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);
-		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.CARD_TABLE_BLOCK_ENTITY,
+		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.AIR_TABLE_BLOCK_ENTITY,
+                io.github.hiroaaaa.ballsports.card.client.CardTableRenderer::new);
+        clientHelper.registerBlockEntityRenderer(() -> ModBlocks.CARD_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.card.client.CardTableRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.XIANGQI_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiTableRenderer::new);
@@ -302,6 +304,7 @@ public final class BallSportsClient {
 		BallSportsClientState.tick(client);
 		PaddlePoseCache.tick();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
+		io.github.hiroaaaa.ballsports.card.client.AirClient.tick(client);
 		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.onClientTick(client);
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
 		io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.onClientTick(client);

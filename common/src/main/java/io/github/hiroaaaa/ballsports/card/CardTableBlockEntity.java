@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
+import io.github.hiroaaaa.ballsports.aeroplane.AirGame;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
@@ -126,7 +127,79 @@ public class CardTableBlockEntity extends BlockEntity {
     public int hostSeat() { UUID h = seatState.host(); return h == null ? -1 : seat(h); }
 
     public CardTableBlockEntity(BlockPos pos, BlockState state) {
-        super(ModBlocks.CARD_TABLE_BLOCK_ENTITY, pos, state);
+        super(state.getBlock() instanceof CardTableBlock.Air?ModBlocks.AIR_TABLE_BLOCK_ENTITY:ModBlocks.CARD_TABLE_BLOCK_ENTITY, pos, state);
+        air=state.getBlock() instanceof CardTableBlock.Air?new AirGame():null;
+    }
+
+    public final AirGame air;
+    public static final int AIR_ACTION=109;
+
+    private int airSeats() {
+        int mask=0;
+        for (int i=0;i<4;i++) if (occupant(i)!=null) mask|=1<<i;
+        return mask;
+    }
+
+    private boolean airMounted() {
+        for (int i=0;i<4;i++) if (occupant(i)!=null &&
+                !mounted(((ServerWorld)world).getEntity(occupant(i)))) return false;
+        return true;
+    }
+
+    private void airAction(ServerPlayerEntity player,int action,int value) {
+        int seat=seat(player.getUuid());
+        boolean seated=seat>=0 && mounted(player);
+        if (action==24 && seated) { player.stopRiding(); return; }
+        if (!seated && host()!=null && !player.hasPermissionLevel(2)) return;
+        if (action==19 && air.mask!=0) { stopTable(); return; }
+        if (action!=AIR_ACTION) return;
+        long now=world.getTime();
+        if (!playing) {
+            if (value==0) {
+                if (Integer.bitCount(airSeats())<2 || !airMounted()) {
+                    player.sendMessage(Text.translatable("air.ballsports.wait"),true);
+                    return;
+                }
+                air.start(airSeats(),now);
+            } else if (value<=4) air.options^=1<<(value-1);
+            else if (value==5) rules.selectMaidDifficulty((rules.maidTier()+1)%5);
+            else return;
+        } else {
+            if (!seated || air.turn!=seat) return;
+            if (value==6 && air.phase==AirGame.ROLL) air.roll(1+RANDOM.nextInt(6),now);
+            else if (value>=16 && value<32 && air.phase==AirGame.PICK) air.move(value-16,now);
+            else return;
+        }
+        sync();
+    }
+
+    private void airTick() {
+        long now=world.getTime();
+        if (now%10==0 && sanitizeSeats()) { syncHost(true); sync(); }
+        if (!playing) return;
+        if (air.mask!=airSeats() || !airMounted()) { stopTable(); return; }
+        long elapsed=now-air.since;
+        if (air.phase==AirGame.DICE && (elapsed==13 || elapsed==19 || elapsed==23))
+            sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.45f,1.4f);
+        if (air.phase==AirGame.FLIGHT && elapsed>0 && elapsed<=air.duration) {
+            int end=air.planes[air.moving];
+            int landing=air.duration-(air.victims!=0 || end==56?14:0);
+            if (elapsed==landing && air.victims!=0) sound(SoundEvents.ENTITY_ITEM_BREAK,.38f,1.45f);
+            else if (elapsed==landing && end==56) sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.5f,1.5f);
+            else if (elapsed==4*air.die && air.from>=0 && end-air.from>=12)
+                sound(SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP,.4f,1.6f);
+            else if (elapsed<=landing && (elapsed%4==0 || elapsed==landing))
+                sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_OFF,.3f,1.6f);
+        }
+        if (air.advance(now)) {
+            if (air.phase==AirGame.WON) sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.6f,1.2f);
+            sync();
+        } else if (maidSeat(air.turn) && elapsed>=12+rules.maidTier()*3) {
+            if (air.phase==AirGame.ROLL) air.roll(1+RANDOM.nextInt(6),now);
+            else if (air.phase==AirGame.PICK) air.move(air.choose(rules.maidDifficulty(),RANDOM),now);
+            else return;
+            sync();
+        }
     }
 
     public static void register() {
@@ -134,7 +207,7 @@ public class CardTableBlockEntity extends BlockEntity {
             BlockPos pos = buf.readBlockPos();
             int version = buf.readInt();
             int action = buf.readUnsignedByte();
-            boolean direct = action == ACTION_SET_GAME || action == ACTION_SET_SEATS
+            boolean direct = action == AIR_ACTION || action == ACTION_SET_GAME || action == ACTION_SET_SEATS
                     || action == ACTION_SET_DIFFICULTY || action == ACTION_SEAT_REMOVE;
             int value = direct ? buf.readUnsignedByte()
                     : action == ACTION_SEAT_OP ? ((buf.readUnsignedByte() << 8) | buf.readUnsignedByte())
@@ -210,6 +283,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private boolean throwing;
 
     public double thinking(int seat,float partial) {
+        if (air!=null && playing && seat==air.turn) return 1;
         return playing && maidSeat(seat) && publicView!=null && publicView.turn==seat
                 ? Math.max(0,thinkAt-world.getTime()-partial):0;
     }
@@ -268,6 +342,8 @@ public class CardTableBlockEntity extends BlockEntity {
             sync();
             return;
         }
+        if (air!=null && playing) { stopTable(); return; }
+        if (air!=null) air.clear();
         owners[seat]=null;
         ready&=~(1<<seat);
         itemNet[seat]=0;
@@ -310,9 +386,11 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private void stopTable() {
+        if (air!=null) air.clear();
         pokerReads=new PokerReads();
         seatState.releaseAll(owners,maids,bindings(),pos,this::release,
                 id -> BilliardsMaidBridge.tryReleaseMaidMovement((ServerWorld)world,id));
+        if (air!=null) Arrays.fill(owners,null);
         Map<UUID,Integer> claims=vault.interrupt(budget(),clock(),owners);
         voiceTracker.reset();
         voiceSubtitle.clear();
@@ -476,6 +554,7 @@ public class CardTableBlockEntity extends BlockEntity {
             return;
         }
         if (action==31) {
+            if (air!=null) return;
             if (!playing && canStartAllMaids() && progress(0)>=1) start(player);
             return;
         }
@@ -640,8 +719,11 @@ public class CardTableBlockEntity extends BlockEntity {
     private void act(ServerPlayerEntity player,int version,int action,int value,int[] indices) {
         // Joining uses current occupancy and carries no revision-dependent seat index.
         if (action==23) { join(player); return; }
+        if (air!=null && action==24) { airAction(player,action,value); return; }
         if (revision!=version || recover || !playing && progress(0)<1) return;
         int s=seat(player.getUuid());
+        if (air!=null) { airAction(player,action,value); return; }
+        if (action==AIR_ACTION) return;
         if (action==ACTION_SET_DIFFICULTY) {
             if (playing && s<0 && !allMaids() && !player.hasPermissionLevel(2)) return;
             if (rules.selectMaidDifficulty(value)) sync();
@@ -1220,8 +1302,9 @@ public class CardTableBlockEntity extends BlockEntity {
             table.syncShapeState();
         }
         table.firstTick=false;
-        if (world.getTime()%10==0) table.updateWatchers(false);
+        if (table.air==null && world.getTime()%10==0) table.updateWatchers(false);
         if (world.getTime()%10==0) table.reconcileMaidSeats((ServerWorld)world);
+        if (table.air!=null) { table.airTick(); return; }
         if (table.recover) {
             table.recover = false;
             table.abortRound();
@@ -1295,10 +1378,12 @@ public class CardTableBlockEntity extends BlockEntity {
     private void sync() {
         revision++;
         locked = vault.locked() || ready!=0;
-        playing = vault.playing();
+        playing = air!=null?air.mask!=0 && air.phase!=AirGame.WON:vault.playing();
         publicView=round==null?null:round.view(-1);
-        updateWatchers(true);
-        for (int i=0;i<rules.seats();i++) sendView(i);
+        if (air==null) {
+            updateWatchers(true);
+            for (int i=0;i<rules.seats();i++) sendView(i);
+        }
         markDirty();
         world.updateListeners(pos, getCachedState(), getCachedState(), 3);
     }
@@ -1306,6 +1391,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private NbtCompound view(RegistryWrapper.WrapperLookup lookup) {
         NbtCompound tag = new NbtCompound();
         rules.write(tag);
+        if (air!=null) tag.putInt("airOptions",air.options);
         tag.put("stake", stake.encode(lookup));
         tag.putInt("revision", revision);
         tag.putBoolean("locked", locked);
@@ -1329,6 +1415,12 @@ public class CardTableBlockEntity extends BlockEntity {
 
     @Override public NbtCompound toInitialChunkDataNbt(RegistryWrapper.WrapperLookup lookup) {
         NbtCompound tag = view(lookup);
+        if (air!=null) {
+            tag.putIntArray("airState",new int[]{air.mask,air.turn,air.phase,air.die,air.sixes,air.moving,air.victims,air.from,air.duration});
+            tag.putIntArray("planes",air.planes);
+            tag.putIntArray("before",air.before);
+            tag.putLong("airSince",air.since);
+        }
         tag.putInt("cardRound",roundId);
         CardSnapshot.publish(tag,round);
         tag.putInt("ready",ready);
@@ -1370,6 +1462,17 @@ public class CardTableBlockEntity extends BlockEntity {
     @Override protected void readNbt(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
         super.readNbt(tag, lookup);
         rules.read(tag);
+        if (air!=null) {
+            if (tag.contains("airOptions")) air.options=tag.getInt("airOptions");
+            int[] a=tag.getIntArray("airState");
+            if (a.length==9 && tag.getIntArray("planes").length==16 && tag.getIntArray("before").length==16) {
+                air.mask=a[0]; air.turn=a[1]; air.phase=a[2]; air.die=a[3]; air.sixes=a[4];
+                air.moving=a[5]; air.victims=a[6]; air.from=a[7]; air.duration=a[8];
+                air.since=tag.getLong("airSince");
+                System.arraycopy(tag.getIntArray("planes"),0,air.planes,0,16);
+                System.arraycopy(tag.getIntArray("before"),0,air.before,0,16);
+            }
+        }
         if (!rules.voices()) voiceSubtitle.clear();
         publicView=CardSnapshot.decode(tag.getIntArray("tableView"));
         ready=tag.getInt("ready");

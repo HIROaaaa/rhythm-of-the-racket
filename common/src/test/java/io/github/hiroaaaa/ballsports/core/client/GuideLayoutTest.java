@@ -29,6 +29,7 @@ class GuideLayoutTest {
                 return src.get(k).getAsString();
             },measure,9+extra);
             System.out.println(lang+" extra="+extra+" pages="+book.pages.size());
+            assertTrue(book.starts[19]>0);
             Set<Integer> links = new HashSet<>();
             for (List<GuideLayout.Row> page : book.pages) {
                 assertFalse(page.isEmpty());
@@ -44,7 +45,7 @@ class GuideLayoutTest {
                 GuideLayout.Kind last = page.get(page.size()-1).kind;
                 assertFalse(last == GuideLayout.Kind.HEADER || last == GuideLayout.Kind.TITLE);
             }
-            for (int id=1;id<=18;id++) {
+            for (int id=1;id<=19;id++) {
                 assertTrue(links.contains(id));
                 assertEquals(GuideLayout.Kind.TITLE,book.pages.get(book.starts[id]).get(0).kind);
             }

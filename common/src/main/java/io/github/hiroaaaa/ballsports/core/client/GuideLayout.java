@@ -28,7 +28,7 @@ final class GuideLayout {
     }
 
     final List<List<Row>> pages = new ArrayList<>();
-    final int[] starts = new int[19];
+    final int[] starts = new int[20];
     private final Function<String,String> translate;
     private final ToIntFunction<String> width;
     private final int line;
@@ -47,7 +47,7 @@ final class GuideLayout {
         group("badminton",5,6);
         group("billiards",12);
         group("mahjong",8,9,13);
-        group("general",7,14,15,16);
+        group("general",7,14,15,16,19);
         body("toc.hint");
         header("preface.h1");
         body("preface.b1");
@@ -256,6 +256,18 @@ final class GuideLayout {
         body("xiangqi.b3");
         header("xiangqi.h4");
         body("xiangqi.b4");
+
+        chapter(19);
+        title("air.title");
+        recipe("recipe.aeroplane_table");
+        header("air.h1");
+        body("air.b1");
+        header("air.h2");
+        body("air.b2");
+        header("air.h3");
+        body("air.b3");
+        header("air.h4");
+        body("air.b4");
 
         chapter(14);
         title("baseball.left");

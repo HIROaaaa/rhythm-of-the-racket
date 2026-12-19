@@ -1,6 +1,8 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
+import io.github.hiroaaaa.ballsports.card.client.AirClient;
+import io.github.hiroaaaa.ballsports.aeroplane.AirBoard;
 import io.github.hiroaaaa.ballsports.card.CardTableBlock;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
@@ -122,7 +124,13 @@ public final class TableTopDownCamera {
     }
     private static double worldFov = 70;
 
+    private static final AirBoard.View AIR=new AirBoard.View();
+    private static float airX,airY;
+
+    public static boolean airExternal() { return AIR.raised>.05; }
+
     private static void resetControls() {
+        AIR.reset();
         ZOOM.reset();
         DRAG.reset();
         spectatorOrbit = thirdPersonOrbit = false;
@@ -226,10 +234,11 @@ public final class TableTopDownCamera {
     }
 
     public static boolean isTopDownOrBlending() {
-        return spectatorOrbit || thirdPersonOrbit || STATE.isEnabled() || STATE.blend() > 0.02F;
+        return airExternal() || spectatorOrbit || thirdPersonOrbit || STATE.isEnabled() || STATE.blend() > 0.02F;
     }
 
     public static boolean isOverheadAimActive(MinecraftClient mc) {
+        if (AIR.mode!=0 && mc!=null && mc.currentScreen==null && AirClient.seated(mc)!=null) return true;
         if (!STATE.isEnabled() || mc == null || mc.currentScreen != null || mc.player == null) {
             return false;
         }
@@ -282,6 +291,12 @@ public final class TableTopDownCamera {
         syncSession(mc);
         if (!STATE.isSeated()) {
             return false;
+        }
+        if (AirClient.seated(mc)!=null) {
+            AIR.cycle();
+            airX=airY=0;
+            mc.player.sendMessage(Text.translatable("air.ballsports.view"+AIR.mode),true);
+            return true;
         }
         thirdPersonOrbit = false;
         boolean next = STATE.toggle();
@@ -381,6 +396,12 @@ public final class TableTopDownCamera {
     }
 
     public static void onOverheadMouseDelta(MinecraftClient mc, double dx, double dy) {
+        if (AIR.mode!=0 && AirClient.seated(mc)!=null) {
+            double speed=(.05+.17*mc.options.getMouseSensitivity().getValue())/ZOOM.currentZoom();
+            airX=MathHelper.clamp(airX+(float)(dx*speed),-42,42);
+            airY=MathHelper.clamp(airY+(float)(dy*speed),-42,42);
+            return;
+        }
         if (mc == null || !STATE.isEnabled()
                 || (STATE.tableKind() != KIND_MAHJONG && STATE.tableKind() != KIND_XIANGQI)) {
             return;
@@ -430,6 +451,24 @@ public final class TableTopDownCamera {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || focusedEntity != mc.player) return null;
         route(mc);
+        CardTableBlockEntity air=AirClient.seated(mc);
+        if (air!=null) {
+            AIR.step(dt);
+            if (AIR.raised<.001) return null;
+            Vec3d center=Vec3d.ofBottomCenter(air.getPos());
+            Vec3d side=mc.player.getPos().subtract(center).multiply(1,0,1).normalize();
+            float yaw=(float)Math.toDegrees(Math.atan2(side.x,-side.z));
+            float dx=airX, dy=airY;
+            Vec3d right=new Vec3d(side.z,0,-side.x);
+            Vec3d high=center.add(0,4.3,0).add(right.multiply(MathHelper.clamp(dx*.032,-1.25,1.25)))
+                    .add(side.multiply(MathHelper.clamp(dy*.032,-1.25,1.25)));
+            Vec3d target=center.add(side.multiply(2.65)).add(0,3.7,0).lerp(high,AIR.vertical);
+            Vec3d eye=vanillaPos.lerp(target,AIR.raised);
+            float aim=yaw+dx*(float)(1-AIR.vertical);
+            float pitch=MathHelper.lerp((float)AIR.vertical,MathHelper.clamp(45+dy,-85,89),90);
+            return new CameraOverride(eye.x,eye.y,eye.z,MathHelper.lerpAngleDegrees((float)AIR.raised,vanillaYaw,aim),
+                    MathHelper.lerp((float)AIR.raised,vanillaPitch,pitch));
+        }
         DRAG.step(dt);
         STATE.stepBlend(dt, thirdPersonOrbit || spectatorOrbit);
         if (STATE.blend() <= 1.0e-4F || zoomTablePos == null) {
