@@ -19,48 +19,76 @@ public final class VolleyBuilder extends Item {
     }
 
     @Override
+    public void appendTooltip(ItemStack stack, TooltipContext context, java.util.List<Text> tooltip,
+                              net.minecraft.item.tooltip.TooltipType type) {
+        if (!hall) tooltip.add(Text.translatable("item.ballsports.volleyball_court.tip").formatted(Formatting.GRAY));
+    }
+
+    @Override
+    public ActionResult useOnBlock(ItemUsageContext context) {
+        if (hall) return ActionResult.PASS;
+        PlayerEntity player = context.getPlayer();
+        if (player == null) return ActionResult.FAIL;
+        World world = context.getWorld();
+        Direction f = context.getHorizontalPlayerFacing();
+        BlockPos center = new ItemPlacementContext(context).getBlockPos().offset(f,RULE.halfDeckLength());
+        if (!world.isClient) {
+            if (!place(world,player,center,f,false)) return ActionResult.FAIL;
+            if (!player.isCreative()) context.getStack().decrement(1);
+            player.sendMessage(Text.translatable("volley.placed"),true);
+        }
+        return ActionResult.success(world.isClient);
+    }
+
+    @Override
     public TypedActionResult<ItemStack> use(World world, PlayerEntity player, Hand hand) {
         ItemStack stack = player.getStackInHand(hand);
         if (world.isClient) return TypedActionResult.success(stack);
-        Direction f = player.getHorizontalFacing(), r = f.rotateYClockwise();
-        boolean x = f.getAxis() == Direction.Axis.X;
-        int end = RULE.length / 2, side = RULE.width / 2;
-        int depth = end + (hall ? 6 : 4), width = side + (hall ? 6 : 3), height = hall ? 15 : 4;
-        BlockPos center = player.getBlockPos().down().offset(f, depth + 1);
+        Direction f = player.getHorizontalFacing();
+        if (!hall) return TypedActionResult.pass(stack);
         if (!player.isSneaking()) {
-            player.sendMessage(Text.translatable("volley.preview", depth*2+1, width*2+1, height), true);
+            player.sendMessage(Text.translatable("volley.preview", RULE.length+13, RULE.width+12, 15), true);
             return TypedActionResult.fail(stack);
         }
+        BlockPos center = player.getBlockPos().down().offset(f,RULE.length/2+7);
+        if (!place(world,player,center,f,true)) return TypedActionResult.fail(stack);
+        if (!player.isCreative()) stack.decrement(1);
+        return TypedActionResult.success(stack);
+    }
+
+    public static boolean place(World world, PlayerEntity player, BlockPos center, Direction f, boolean hall) {
+        Direction r = f.rotateYClockwise();
+        boolean x = f.getAxis() == Direction.Axis.X;
+        int end = RULE.length/2, side = RULE.width/2;
+        int depth = hall ? end+6 : RULE.halfDeckLength();
+        int width = hall ? side+6 : RULE.halfDeckWidth();
+        int height = hall ? 15 : 4;
         for (int u = -depth; u <= depth; u++) for (int w = -width; w <= width; w++) {
             BlockPos floor = center.offset(f,u).offset(r,w);
             for (int y = 0; y <= height; y++) {
                 BlockPos p = floor.up(y);
                 BlockState s = world.getBlockState(p);
-                if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.canPlayerModifyAt(player,p) || s.hasBlockEntity()
-                        || !(s.isAir() || s.isReplaceable() || y == 0 && (s.isOf(Blocks.GRASS_BLOCK)
+                if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || player != null && !world.canPlayerModifyAt(player,p) || s.hasBlockEntity()
+                        || !(s.isAir() || s.isReplaceable() || hall && y == 0 && (s.isOf(Blocks.GRASS_BLOCK)
                         || s.isOf(Blocks.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SANDSTONE)))
                         || s.getHardness(world,p) < 0 || !s.getFluidState().isEmpty()) {
-                    player.sendMessage(Text.translatable("volley.obstructed",p.toShortString()),true);
-                    return TypedActionResult.fail(stack);
+                    if (player != null) player.sendMessage(Text.translatable("volley.obstructed",p.toShortString()),true);
+                    return false;
                 }
             }
+        }
+        VolleyCourt.place(world,center,x);
+        if (!hall) {
+            if (player != null && player.getBlockY() == center.getY()
+                    && world.getBlockState(player.getBlockPos()).isOf(ModBlocks.VOLLEY_FLOOR))
+                player.requestTeleport(player.getX(),center.getY()+1.02,player.getZ());
+            return true;
         }
         for (int i = -depth; i <= depth; i++) for (int j = -width; j <= width; j++) {
             int u = Math.abs(i), w = Math.abs(j);
             BlockPos p = center.offset(f,i).offset(r,j);
-            boolean inside = u <= end && w <= side;
-            int part = (u == 0 || u == RULE.attackLine || u == end ? 1 : 0)
-                    + (w == side ? (x ? -r.getOffsetZ() : r.getOffsetX()) * j > 0 ? 2 : 4 : 0);
-            world.setBlockState(p, inside ? ModBlocks.VOLLEY_FLOOR.getDefaultState()
-                    .with(VolleySurface.X,x).with(VolleySurface.PART,part) : Blocks.CYAN_CONCRETE.getDefaultState());
-            if (u == 0 && w <= side) {
-                BlockState net = ModBlocks.VOLLEY_NET.getDefaultState().with(VolleySurface.X,x);
-                world.setBlockState(p.up(2),net.with(VolleySurface.PART,w == 0 ? 2 : 0));
-                world.setBlockState(p.up(3),net.with(VolleySurface.PART,1));
-            }
-            if (u == 0 && w == side + 1)
-                for (int h = 1; h <= 3; h++) world.setBlockState(p.up(h),ModBlocks.VOLLEY_POST.getDefaultState());
-            if (!hall) continue;
+            if (u > RULE.halfDeckLength() || w > RULE.halfDeckWidth())
+                world.setBlockState(p,ModBlocks.HALL_WOOD.getDefaultState());
             if (u == depth || w == width) {
                 for (int h = 1; h < height; h++) {
                     if (u == depth && w <= 1 && h <= 3) continue;
@@ -75,7 +103,6 @@ public final class VolleyBuilder extends Item {
         world.setBlockState(board,ModBlocks.SCOREBOARD.getDefaultState().with(ScoreboardBlock.FACING,r.getOpposite()));
         if (world.getBlockEntity(board) instanceof ScoreboardBlockEntity)
             ((ScoreboardBlockEntity)world.getBlockEntity(board)).configureForVolleyball();
-        if (!player.isCreative()) stack.decrement(1);
-        return TypedActionResult.success(stack);
+        return true;
     }
 }

@@ -316,11 +316,22 @@ public final class MaidPingPongCompat {
 				BallSportsServices.PLATFORM.openExtendedScreen(player, createTaskConfigProvider(maid), data -> data.writeInt(id));
 			});
 		});
+		BallSportsServices.PLATFORM.registerEndServerTick(io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice::tick);
 		VolleySession.maids = new VolleySession.MaidBridge() {
 			private final java.util.Map<EntityMaid,Boolean> sitting = new java.util.WeakHashMap<>();
 
 			public boolean eligible(LivingEntity e) {
 				return e instanceof EntityMaid && MaidSportsMovement.hasSportsTask((EntityMaid)e) && !e.hasVehicle();
+			}
+
+			public boolean available(LivingEntity e, boolean controlled) {
+				if (!(e instanceof EntityMaid)) return false;
+				EntityMaid m = (EntityMaid)e;
+				return io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyPracticeRules.eligible(
+						MaidSportsMovement.hasSportsTask(m), m.hasVehicle() || MaidSeatHeight.atTable(m)
+						|| MaidSportsMovement.atCards(m) || MaidSportsMovement.atXiangqi(m),
+						m.getTarget() != null || ScoreboardMatchRegistry.findActiveMatchForParticipant(m.getWorld(),m.getUuid()) != null,
+						m.isAlive(), controlled && m.isMaidInSittingPose());
 			}
 
 			public MaidPingPongDifficulty takeControl(LivingEntity e) {

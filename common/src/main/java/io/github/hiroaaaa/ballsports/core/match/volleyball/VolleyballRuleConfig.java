@@ -32,6 +32,24 @@ public final class VolleyballRuleConfig {
         return NetPlane.sweep(x, floorY, width * .5, bottom, top, x0, y0, z0, x1, y1, z1);
     }
 
+    public int halfDeckLength() { return length / 2 + 4; }
+    public int halfDeckWidth() { return width / 2 + 3; }
+
+    // Local texture axes: the model is rotated clockwise for courts running east-west.
+    public int panel(int u, int w) {
+        int d = Math.abs(u), side = width / 2;
+        if (u == 0 && w == 0) return 6;
+        if (Math.abs(w) > side) return 7;
+        if (d > length / 2) {
+            if (d == length / 2 + 1 && Math.abs(w) == side)
+                return (u < 0 ? 12 : 14) + (w > 0 ? 1 : 0);
+            return 7;
+        }
+        if (d == length/2) return (u < 0 ? 8 : 11) + (w == side ? (u < 0 ? 1 : 5) : w == -side ? (u < 0 ? 2 : 6) : 0);
+        int line = u == 0 || attackLine > 0 && d == attackLine || d == length / 2 ? 1 : 0;
+        return line + (w == -side ? 4 : w == side ? 2 : 0);
+    }
+
     public boolean inside(double u, double w) {
         return Math.abs(u) <= length * .5 && Math.abs(w) <= width * .5;
     }

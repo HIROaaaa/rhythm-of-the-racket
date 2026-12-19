@@ -112,11 +112,7 @@ public final class ModBlocks {
 	}
 
 	private static Block createCourtFloor(MapColor mapColor) {
-		return new Block(AbstractBlock.Settings.create()
-				.mapColor(mapColor)
-				.strength(1.0F)
-				.sounds(BlockSoundGroup.WOOL)
-				.luminance(state -> 15));
+		return new Block(CourtFinish.floor(mapColor, BlockSoundGroup.WOOL));
 	}
 
 	private static void registerBlockAndItem(String name, Supplier<Block> blockFactory,
@@ -125,12 +121,13 @@ public final class ModBlocks {
 		Registrar.item(name, () -> new BlockItem(blockGetter.get(), new Item.Settings()), item -> { });
 	}
 
-	public static Block VOLLEY_NET, VOLLEY_FLOOR, VOLLEY_POST;
+	public static Block HALL_WOOD, VOLLEY_NET, VOLLEY_FLOOR, VOLLEY_POST;
 
 	public static void register() {
-		Registrar.block("volleyball_post", () -> new Block(AbstractBlock.Settings.create().strength(2)), b -> VOLLEY_POST = b);
+		Registrar.block("hall_wood", () -> new Block(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOD)), b -> HALL_WOOD = b);
+		Registrar.block("volleyball_post", () -> new VolleySurface.Post(AbstractBlock.Settings.create().strength(2).nonOpaque()), b -> VOLLEY_POST = b);
 		Registrar.block("volleyball_net", () -> new VolleySurface.Net(AbstractBlock.Settings.create().strength(1).nonOpaque()), b -> VOLLEY_NET = b);
-		Registrar.block("volleyball_floor", () -> new VolleySurface(AbstractBlock.Settings.create().strength(2)), b -> VOLLEY_FLOOR = b);
+		Registrar.block("volleyball_floor", () -> new VolleySurface(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOL)), b -> VOLLEY_FLOOR = b);
 		Registrar.block("pingpong_table", () -> new PingPongTableBlock(
 				AbstractBlock.Settings.create()
 						.strength(1.0F)
@@ -156,19 +153,11 @@ public final class ModBlocks {
 						.sounds(BlockSoundGroup.WOOL)
 						.nonOpaque()), v -> GIANT_PINGPONG_NET = v);
 		Registrar.block("badminton_court", () -> new BadmintonCourtBlock(
-				AbstractBlock.Settings.create()
-						.mapColor(MapColor.GREEN)
-						.strength(1.0F)
-						.sounds(BlockSoundGroup.WOOL)
-						.luminance(state -> 15)), v -> BADMINTON_COURT = v);
+				CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL)), v -> BADMINTON_COURT = v);
 		Registrar.item("badminton_court", () -> new BadmintonCourtItem(BADMINTON_COURT, new Item.Settings()),
 				v -> BADMINTON_COURT_ITEM = v);
 		Registrar.block("badminton_core", () -> new BadmintonCoreBlock(
-				AbstractBlock.Settings.create()
-						.mapColor(MapColor.GREEN)
-						.strength(1.0F)
-						.sounds(BlockSoundGroup.WOOL)
-						.luminance(state -> 15)), v -> BADMINTON_CORE = v);
+				CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL)), v -> BADMINTON_CORE = v);
 		Registrar.block("badminton_net", () -> new BadmintonNetBlock(
 				AbstractBlock.Settings.create()
 						.strength(0.5F)

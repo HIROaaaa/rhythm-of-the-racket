@@ -11,6 +11,30 @@ import static io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRule
 
 class VolleyballRuleConfigTest {
 
+    @Test void rotatedDeckAndMarkings() {
+        net.minecraft.util.math.BlockPos origin = new net.minecraft.util.math.BlockPos(-25,70,92);
+        for (boolean x : new boolean[]{false,true}) {
+            java.util.Set<net.minecraft.util.math.BlockPos> tiles = new java.util.HashSet<>();
+            int anchors=0;
+            for (int u=-INDOOR.halfDeckLength();u<=INDOOR.halfDeckLength();u++) {
+                for (int w=-INDOOR.halfDeckWidth();w<=INDOOR.halfDeckWidth();w++) {
+                    net.minecraft.util.math.BlockPos p = io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.tile(origin,x,u,w);
+                    assertEquals(x ? -u : w,p.getX()-origin.getX());
+                    assertEquals(x ? w : u,p.getZ()-origin.getZ());
+                    assertTrue(tiles.add(p));
+                    if (INDOOR.panel(u,w)==6) anchors++;
+                }
+            }
+            assertEquals(1,anchors);
+            assertEquals(27*15,tiles.size());
+        }
+        assertEquals(1,INDOOR.panel(3,0));
+        assertEquals(1,INDOOR.panel(-3,0));
+        assertEquals(7,INDOOR.panel(12,0));
+        assertEquals(12,INDOOR.panel(-10,-4));
+        assertEquals(15,INDOOR.panel(10,4));
+    }
+
     @Test void onlySupportedFormats() {
         assertEquals(11,INDOOR.nextTarget(25));
         assertEquals(15,INDOOR.nextTarget(11));

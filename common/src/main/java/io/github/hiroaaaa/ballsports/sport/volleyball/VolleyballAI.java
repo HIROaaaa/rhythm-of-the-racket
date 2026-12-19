@@ -5,6 +5,8 @@ import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballAiDifficulty;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic.Shot;
 import net.minecraft.entity.*;
+import net.minecraft.entity.player.PlayerEntity;
+import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyPracticeRules;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.*;
 import java.util.UUID;
@@ -15,18 +17,25 @@ final class VolleyballAI {
 
     static void play(ServerWorld world, ScoreboardBlockEntity b, VolleyCourt c, LivingEntity m,
                      MaidPingPongDifficulty level, VolleyballEntity ball) {
+        play(world,b,c,m,level,ball,null,null,0);
+    }
+
+    static void play(ServerWorld world, ScoreboardBlockEntity b, VolleyCourt c, LivingEntity m,
+                     MaidPingPongDifficulty level, VolleyballEntity ball, Entity teammate, PlayerEntity opponent, int practiceSide) {
+        boolean practice = b == null;
         UUID id = m.getUuid();
-        int side = b.assignedSideSign(id);
-        boolean serving = id.equals(b.getCurrentServerUuid());
+        int side = practice ? practiceSide : b.assignedSideSign(id);
+        boolean serving = practice ? ball != null && ball.ownedBy(id) : id.equals(b.getCurrentServerUuid());
         VolleyballAiDifficulty ai = new VolleyballAiDifficulty(level);
-        boolean active = b.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING;
+        boolean active = practice || b.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING;
         double end = RULE.length*.5, edge = RULE.width*.5-1;
-        double lane = b.isDoublesMode() ? (b.isSlotOne(id) ? -1 : 1)*edge*.55 : 0;
+        double lane = practice ? (teammate == null ? 0 : (m.getId()<teammate.getId() ? -1 : 1)*edge*.55)
+                : b.isDoublesMode() ? (b.isSlotOne(id) ? -1 : 1)*edge*.55 : 0;
         Vec3d home = c.at(side*(serving && ball == null ? end+.65 : end*.55),0,lane);
         if (ball == null || !active) {
             face(m,c.center);
             move(m,c,home,ai.speed);
-            if (active && serving && m.squaredDistanceTo(home)<1 && world.getTime()>=b.volley.pauseUntil) {
+            if (!practice && active && serving && m.squaredDistanceTo(home)<1 && world.getTime()>=b.volley.pauseUntil) {
                 net.minecraft.item.ItemStack stock = VolleySession.maids.serveBall(m,
                         stack -> MatchBallHelper.matchesSession(stack,b.getPos(),b.getMatchSession()));
                 if (stock.isEmpty() && !b.volley.deposited())
@@ -38,6 +47,7 @@ final class VolleyballAI {
         face(m,ball.getPos());
         int elapsed = ball.age-ball.lastHit;
         if (ball.shot()==Shot.TOSS) {
+            if (!serving) move(m,c,home,ai.speed);
             if (serving && level.id>=3 && ball.age==10) jump(m);
             if (serving && ball.age>=14+ai.reaction/2)
                 ball.hit(m,.95,Shot.SERVE,c.at(-side*end*.72,.2,-lane));
@@ -55,11 +65,13 @@ final class VolleyballAI {
         }
         boolean block = level.id>=2 && ball.rally.side!=side && Math.abs(c.u(ball.getPos()))<2.6
                 && ball.getY()>c.center.y+RULE.top && ball.shot()!=Shot.SERVE;
-        UUID partner = b.getPartnerUuid(id);
+        UUID partner = practice ? (teammate == null ? null : teammate.getUuid()) : b.getPartnerUuid(id);
         Entity mate = partner==null ? null : world.getEntity(partner);
-        if (!block && (side*c.u(predicted)<0 || level.id>0 && (Math.abs(c.w(predicted))>edge+1.6
-                || Math.abs(c.u(predicted))>end+.7) || mate!=null && !partner.equals(ball.hitter)
-                && mate.squaredDistanceTo(predicted)<m.squaredDistanceTo(predicted))) {
+        Vec3d reception = block ? ball.getPos() : predicted;
+        boolean cover = mate != null && !VolleyPracticeRules.receives(m.squaredDistanceTo(reception),m.getId(),
+                mate.squaredDistanceTo(reception),mate.getId(),id.equals(ball.hitter),partner.equals(ball.hitter),ball.shot()==Shot.BLOCK);
+        if (cover || !block && (side*c.u(predicted)<0 || level.id>0 && (Math.abs(c.w(predicted))>edge+1.6
+                || Math.abs(c.u(predicted))>end+.7))) {
             move(m,c,home,ai.speed);
             return;
         }
@@ -75,10 +87,10 @@ final class VolleyballAI {
                 || c.u(ball.getPos())*side<0 || attack && m.isOnGround() && h>RULE.top) return;
         int hits = ball.rally.side==side ? ball.touches() : 0;
         boolean pass = mate!=null && hits<2 && !block && m.getRandom().nextDouble()<ai.combination;
-        double free = 0;
-        for (UUID opponent : new UUID[]{b.getParticipantA(),b.getParticipantB(),b.getParticipantA2(),b.getParticipantB2()}) {
-            if (opponent!=null && b.assignedSideSign(opponent)!=side && world.getEntity(opponent)!=null)
-                free -= c.w(world.getEntity(opponent).getPos());
+        double free = practice ? -c.w(opponent.getPos()) : 0;
+        if (!practice) for (UUID opponentId : new UUID[]{b.getParticipantA(),b.getParticipantB(),b.getParticipantA2(),b.getParticipantB2()}) {
+            if (opponentId!=null && b.assignedSideSign(opponentId)!=side && world.getEntity(opponentId)!=null)
+                free -= c.w(world.getEntity(opponentId).getPos());
         }
         double depth = level.id>=3 && m.getRandom().nextDouble()<.12 ? .31 : .76;
         Vec3d target = pass ? c.at(side*(hits==0 ? RULE.attackLine : 1.6),1.9,c.w(mate.getPos()))

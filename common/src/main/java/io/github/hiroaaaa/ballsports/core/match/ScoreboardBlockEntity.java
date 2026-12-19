@@ -2124,10 +2124,6 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private void tryStartMatch() {
-		if (isVolley() && world instanceof ServerWorld && !volley.canStart((ServerWorld)world)) {
-			broadcastNearby(Text.translatable("volley.no_court"));
-			return;
-		}
 		if (this.isNoRulesMode()) {
 			if (this.noRulesTeamA.isEmpty() || this.noRulesTeamB.isEmpty()) {
 				return;
@@ -2141,6 +2137,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			}
 		}
 		if (!this.readyA || !this.readyB) {
+			return;
+		}
+		if (isVolley() && world instanceof ServerWorld && !volley.canStart((ServerWorld)world)) {
+			broadcastNearby(Text.translatable("volley.no_court"));
 			return;
 		}
 		if (isBilliardsMode()) {

@@ -43,7 +43,8 @@ public final class MaidSportsMovement {
 	public static boolean atVolley(EntityMaid maid) {
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity b =
 				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchForParticipant(maid.getWorld(),maid.getUuid());
-		return b != null && b.isVolley() && hasSportsTask(maid);
+		return hasSportsTask(maid) && (b != null ? b.isVolley()
+				: io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice.controls(maid));
 	}
 
 	public static boolean controlsMovement(EntityMaid maid) {

@@ -51,6 +51,12 @@ public final class VolleyballEntity extends Entity {
         return court != null && area != null && area.center.equals(court.center);
     }
 
+    boolean ownedBy(UUID id) { return id.equals(owner); }
+
+    void finishPractice() {
+        if (session == null && !dead()) end(-rally.side,"timeout",false);
+    }
+
     public static boolean toss(LivingEntity actor, ItemStack stack) {
         if (!actor.isAlive() || actor.isSpectator() || !stack.isOf(ModItems.VOLLEYBALL)) return false;
         ServerWorld world = (ServerWorld)actor.getWorld();
@@ -68,7 +74,7 @@ public final class VolleyballEntity extends Entity {
             c = null;
         }
         if (b == null && c != null) {
-            ScoreboardBlockEntity match = ScoreboardMatchRegistry.findActiveMatchNear(world,c.center);
+            ScoreboardBlockEntity match = ScoreboardMatchRegistry.activeVolleyCourt(world,c.center);
             if (match != null && match.isVolley()) return false;
         }
         if (b != null && !token && b.volley.deposited()) return false;
@@ -97,6 +103,8 @@ public final class VolleyballEntity extends Entity {
             b.markDirty();
         }
         ball.animate(actor,Shot.TOSS);
+        if (b == null && c != null && VolleySession.maids != null)
+            VolleyPractice.begin(world,c,actor,ball);
         return true;
     }
 

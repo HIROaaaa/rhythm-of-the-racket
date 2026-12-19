@@ -16,6 +16,7 @@ import java.util.UUID;
 public final class VolleySession {
     public interface MaidBridge {
         boolean eligible(LivingEntity actor);
+        boolean available(LivingEntity actor, boolean controlled);
         MaidPingPongDifficulty takeControl(LivingEntity actor);
         void release(LivingEntity actor);
         ItemStack serveBall(LivingEntity actor, java.util.function.Predicate<ItemStack> filter);
@@ -40,14 +41,20 @@ public final class VolleySession {
         return court;
     }
 
+    public boolean owns(ServerWorld world, Vec3d center) {
+        return court(world) != null && court.center.equals(center);
+    }
+
     public boolean canStart(ServerWorld world) {
         court = VolleyCourt.find(world, Vec3d.ofCenter(board.getPos()));
-        if (court == null) return false;
+        if (court == null || ScoreboardMatchRegistry.activeVolleyCourt(world,court.center) != null) return false;
         for (UUID id : roster()) {
             if (id != null && ScoreboardMatchRegistry.findActiveMatchForParticipant(world,id) != null) return false;
         }
-        return world.getEntitiesByClass(VolleyballEntity.class, net.minecraft.util.math.Box.of(
-                court.center,32,32,32), e -> !e.dead() && e.belongsTo(court)).isEmpty();
+        VolleyPractice.stop(world,court);
+        for (VolleyballEntity ball : world.getEntitiesByClass(VolleyballEntity.class,net.minecraft.util.math.Box.of(
+                court.center,48,48,48), e -> !e.dead() && e.belongsTo(court))) ball.finishPractice();
+        return true;
     }
 
     public int rotate(boolean red, boolean gain) {
