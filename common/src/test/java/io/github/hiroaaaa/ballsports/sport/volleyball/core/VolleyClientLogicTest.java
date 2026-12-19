@@ -51,6 +51,16 @@ class VolleyClientLogicTest {
         }
     }
 
+    @Test void onlyControlBracketOpensGeneralSettings() {
+        assertTrue(SportSettingsRegistry.opensSettings(true, true));
+        // Bracket alone or with Alt alone has no Control modifier.
+        assertFalse(SportSettingsRegistry.opensSettings(true, false));
+        assertFalse(SportSettingsRegistry.opensSettings(false, true));
+        assertFalse(SportSettingsRegistry.opensSettings(false, false));
+        assertEquals(1, java.util.Collections.frequency(SportSettingsRegistry.allEntries(),
+                SportSettingsRegistry.bySport(SportType.VOLLEYBALL)));
+    }
+
     @Test void twoSwitchesAndBackFitScaledScreens() {
         for (int[] size : new int[][]{{320,240},{427,240},{480,270},{640,360},{854,480},{960,540},{1920,1080}}) {
             int count = 0, bottom = 0;

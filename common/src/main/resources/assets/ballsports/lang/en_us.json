@@ -258,7 +258,7 @@
 	"key.ballsports.smash_mode": "Activate Smash Mode (Default R)",
 	"key.ballsports.twiddle_paddle": "Twiddle Paddle (Red/Black Side, Default B)",
 	"key.ballsports.hidden_serve": "Obstructed Hidden Serve (Ping Pong)",
-	"key.ballsports.open_settings": "Sports settings (Ctrl+]) / Volleyball (Alt+])",
+	"key.ballsports.open_settings": "Sports settings (Ctrl+])",
 	"gui.ballsports.settings.title": "Rhythm of the Racket Settings",
 	"gui.ballsports.settings.serve_mode": "Serve Mode: %s",
 	"gui.ballsports.settings.paddle_speed": "Paddle Move Speed: %s",

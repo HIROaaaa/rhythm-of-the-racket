@@ -18,7 +18,6 @@ import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
-import io.github.hiroaaaa.ballsports.core.match.SportType;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
@@ -424,9 +423,7 @@ public final class BallSportsClient {
 
 		while (keyOpenSettings.wasPressed()) {
 			if (client.currentScreen != null) continue;
-			if (Screen.hasAltDown()) {
-				client.setScreen(new SportSettingsScreen(null, SportSettingsRegistry.bySport(SportType.VOLLEYBALL)));
-			} else if (!keyOpenSettings.isDefault() || Screen.hasControlDown()) {
+			if (SportSettingsRegistry.opensSettings(keyOpenSettings.isDefault(), Screen.hasControlDown())) {
 				client.setScreen(new BallSportsSettingsScreen(null));
 			}
 		}

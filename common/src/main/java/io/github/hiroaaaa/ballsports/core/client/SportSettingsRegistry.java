@@ -37,6 +37,10 @@ public final class SportSettingsRegistry {
 	private SportSettingsRegistry() {
 	}
 
+	public static boolean opensSettings(boolean defaultKey, boolean controlDown) {
+		return defaultKey && controlDown;
+	}
+
 	private static void registerPingPong() {
 		List<SportSettingsEntry.ControlDescriptor> controls = new ArrayList<SportSettingsEntry.ControlDescriptor>();
 		controls.add(SportSettingsEntry.ControlDescriptor.toggle(

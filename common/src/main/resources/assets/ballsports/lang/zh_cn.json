@@ -258,7 +258,7 @@
 	"key.ballsports.smash_mode": "激活必杀模式 (默认 R)",
 	"key.ballsports.twiddle_paddle": "球拍倒板 (红/黑面切换，默认 B)",
 	"key.ballsports.hidden_serve": "遮挡发球动作（乒乓）",
-	"key.ballsports.open_settings": "运动设置 (Ctrl+]) / 排球设置 (Alt+])",
+	"key.ballsports.open_settings": "运动设置 (Ctrl+])",
 	"gui.ballsports.settings.title": "方庭球韵设置",
 	"gui.ballsports.settings.serve_mode": "发球辅助模式：%s",
 	"gui.ballsports.settings.paddle_speed": "手持球拍移速：%s",
