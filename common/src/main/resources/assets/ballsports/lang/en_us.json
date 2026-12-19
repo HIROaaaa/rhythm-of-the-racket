@@ -1,5 +1,6 @@
 {
 	"item.ballsports.volleyball_court.tip": "Use on clear ground for a 27×15 court. Sports maids on the other side can rally freely.",
+	"block.ballsports.volleyball_wood": "Volleyball Gym Maple Flooring",
 	"block.ballsports.hall_wood": "Gymnasium Maple Flooring",
 	"message.ballsports.hall_obstacle": "Building area obstructed. Check %s",
 	"volley.placed": "Court installed. Break any section to recover the court.",

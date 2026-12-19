@@ -105,7 +105,7 @@ class BlockLightThreadSafetyTest {
 
     @Test
     void volleyballFloorNetAndPostNeverReadEvenTheirOwnPosition() {
-        Block floor = new VolleySurface(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOL).dynamicBounds());
+        Block floor = new VolleySurface(VolleySurface.floorSettings().dynamicBounds());
         Block net = new VolleySurface.Net(settings());
         Block post = new VolleySurface.Post(settings());
         int probed = 0;
@@ -116,7 +116,13 @@ class BlockLightThreadSafetyTest {
             }
         }
         assertEquals(108, probed);
-        for (BlockState state : floor.getStateManager().getStates()) assertEquals(15, state.getLuminance());
+        for (BlockState state : floor.getStateManager().getStates()) {
+            int part = state.get(VolleySurface.PART);
+            assertEquals(part == 7 || part >= 12 && part <= 15 ? 6 : 8, state.getLuminance());
+        }
+        BlockState wood = new Block(CourtFinish.volleyWood().dynamicBounds()).getDefaultState();
+        probe(wood, poisonedWorld(null));
+        assertEquals(6,wood.getLuminance());
         for (BlockState state : net.getStateManager().getStates()) {
             VoxelShape shape = state.getCollisionShape(poisonedWorld(null), ORIGIN);
             boolean upper = VolleySurface.Net.upper(state.get(VolleySurface.PART));

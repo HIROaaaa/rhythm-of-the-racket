@@ -16,6 +16,14 @@ public class VolleySurface extends Block {
     public static final BooleanProperty X = BooleanProperty.of("along_x");
     public static final IntProperty PART = IntProperty.of("part", 0, 17);
 
+    public static Settings floorSettings() {
+        return io.github.hiroaaaa.ballsports.core.registry.CourtFinish.floor(MapColor.ORANGE,
+                net.minecraft.sound.BlockSoundGroup.WOOL).luminance(state -> {
+            int part = state.get(PART);
+            return part == 7 || part >= 12 && part <= 15 ? 6 : 8;
+        });
+    }
+
     public VolleySurface(Settings settings) { super(settings); }
 
     @Override

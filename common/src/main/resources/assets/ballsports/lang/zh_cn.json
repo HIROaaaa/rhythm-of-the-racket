@@ -1,5 +1,6 @@
 {
 	"item.ballsports.volleyball_court.tip": "对准空地右键铺设 27×15 场地。方庭球韵女仆可在对面半场自由接球。",
+	"block.ballsports.volleyball_wood": "排球馆枫木地板",
 	"block.ballsports.hall_wood": "体育馆枫木地板",
 	"message.ballsports.hall_obstacle": "场馆范围受阻，请检查 %s",
 	"volley.placed": "排球场已铺设。拆除任一部件可整场收回。",

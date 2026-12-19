@@ -147,7 +147,7 @@ public final class VolleyballEntity extends Entity {
 
     void hit(LivingEntity actor, double power, Shot requested, Vec3d target) {
         boolean save = requested==Shot.DIVE_LEFT || requested==Shot.DIVE_RIGHT;
-        if (dead() || !VolleyballMatchLogic.ready(shot()==Shot.TOSS,age-lastHit)
+        if (dead()
                 || !save && actor.getEyePos().squaredDistanceTo(getPos()) > (requested==Shot.SPIKE ? 9 : 2.4*2.4)) return;
         ScoreboardBlockEntity b = board();
         UUID uid = actor.getUuid();
@@ -155,25 +155,31 @@ public final class VolleyballEntity extends Entity {
         boolean serve = shot() == Shot.TOSS;
         if (serve && !uid.equals(owner) || team == 0 || session != null && b == null) return;
         if (serve) team = rally.side;
-        if (court != null && court.u(getPos())*team < 0) return;
-        if (b != null && court.u(actor.getPos())*team < 0) return;
-        boolean high = spikeReady(actor);
-        boolean block = court != null && !actor.isOnGround() && getY()>court.center.y+RULE.top
-                && team != rally.side && Math.abs(court.u(getPos())) < 1.25;
-        Shot type = save ? requested : actor instanceof PlayerEntity
+        boolean player = actor instanceof PlayerEntity;
+        double height = getY() - (court == null ? actor.getY() : court.center.y) - RULE.top;
+        double actorSide = court == null ? 0 : team*court.u(actor.getPos());
+        double ballSide = court == null ? 0 : team*court.u(getPos());
+        Vec3d motion = getVelocity();
+        boolean block = court != null && VolleyballMatchLogic.canBlock(shot(),team != rally.side,
+                !actor.isOnGround() && actor.getY()>court.center.y,actorSide,ballSide,height,team*(court.x ? motion.x : motion.z),motion.y);
+        Shot type = save ? requested : player
                 ? VolleyballMatchLogic.playerShot(requested==Shot.SPIKE,serve,block,getY()>actor.getEyeY()+.18)
                 : serve ? Shot.SERVE : block && (requested==Shot.BLOCK || requested==Shot.SPIKE) ? Shot.BLOCK
                 : requested==Shot.BLOCK ? Shot.BUMP : requested;
+        if (!VolleyballMatchLogic.legalContact(type,actorSide,ballSide,block)) return;
+        if (type != Shot.BLOCK && !VolleyballMatchLogic.ready(serve,age-lastHit)) return;
+        if (!player && type == Shot.SPIKE && !VolleyballMatchLogic.maidSpike(!actor.isOnGround(),height))
+            type = Shot.BUMP;
         String fault = rally.contact(uid,team,type);
         if (fault != null && court != null) { end(-team,fault,false); return; }
-        crossed = false;
+        crossed = court != null && ballSide <= 0;
         lastHit = age;
         hitter = uid;
         if (save && court != null) target = court.at(team*2,.3,0);
         Vec3d aim = target == null ? actor.getRotationVec(1) : target.subtract(getPos());
         Vec3d dir = new Vec3d(aim.x,0,aim.z).normalize();
-        double speed = VolleyballMatchLogic.speed(false,high,power);
-        double lift = VolleyballMatchLogic.lift(false,high,power);
+        double speed = .25 + .36*power;
+        double lift = .44 + .12*power;
         if (type == Shot.SERVE) {
             speed = .4 + .42*power;
             lift = .29 + .16*power + .16*aim.normalize().y;
@@ -182,8 +188,10 @@ public final class VolleyballEntity extends Entity {
             speed *= .65;
             lift += .08;
         } else if (type == Shot.SPIKE) {
-            speed = VolleyballMatchLogic.speed(true,high,power);
-            lift = VolleyballMatchLogic.lift(true,high,power);
+            if (player) dir = Vec3d.fromPolar(0,actor.getYaw());
+            VolleyballMatchLogic.Flight flight = VolleyballMatchLogic.spike(power,player ? actor.getPitch() : 28,height);
+            speed = flight.speed;
+            lift = flight.lift;
             hold = 1;
         } else if (type == Shot.BLOCK) {
             Vec3d incoming = getVelocity();
@@ -192,19 +200,7 @@ public final class VolleyballEntity extends Entity {
             speed = .16 + .55*incoming.horizontalLength();
             lift = getVelocity().y < -.18 ? .24 : -.08;
         }
-        if (type == Shot.SPIKE && target == null && court != null) {
-            double lane = MathHelper.clamp(court.w(getPos()) + (court.x ? dir.z : dir.x)*4, -RULE.width*.42, RULE.width*.42);
-            aim = court.at(-team*RULE.length*(high && Math.abs(court.u(getPos()))<3 ? .25 : .42),.13,lane).subtract(getPos());
-            dir = aim.multiply(1,0,1).normalize();
-            target = getPos().add(aim);
-        }
-        if (type==Shot.SPIKE && target!=null) {
-            double fraction = Math.abs(court.u(getPos())/(court.u(target)-court.u(getPos())));
-            VolleyballMatchLogic.Flight attack = VolleyballMatchLogic.attack(aim.horizontalLength(),aim.y,
-                    fraction,court.center.y+RULE.top+.14-getY(),speed);
-            speed = attack.speed;
-            lift = attack.lift;
-        } else if (target != null && type != Shot.BLOCK) {
+        if (target != null && type != Shot.BLOCK && type != Shot.SPIKE) {
             double ticks = save ? 31 : type == Shot.SERVE ? 27 : type == Shot.SET ? 29 : 25;
             double travel = (1-Math.pow(DRAG,ticks))/(1-DRAG);
             speed = Math.min(speed,aim.horizontalLength()/travel);
@@ -214,9 +210,10 @@ public final class VolleyballEntity extends Entity {
         velocityDirty = true;
         animate(actor,type);
         boolean spike = type == Shot.SPIKE;
-        playSound(spike ? SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST : SoundEvents.ENTITY_SNOWBALL_THROW,.62F,spike ? 1.5F : .8F);
-        if (spike) for (int i=0;i<16;i++) {
-            double t = Math.PI*i/8;
+        playSound(spike ? SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST : SoundEvents.ENTITY_SNOWBALL_THROW,.62F,spike ? 1.2F+.45F*(float)power : .8F);
+        int count = 8 + (int)(12*power);
+        if (spike) for (int i=0;i<count;i++) {
+            double t = 2*Math.PI*i/count;
             ((ServerWorld)getWorld()).spawnParticles(ParticleTypes.CLOUD,getX()+.42*Math.cos(t),getY(),getZ()+.42*Math.sin(t),1,0,0,0,.02);
         }
     }
@@ -256,7 +253,7 @@ public final class VolleyballEntity extends Entity {
             return;
         }
         Vec3d velocity = getVelocity();
-        int steps = Math.max(1,(int)Math.ceil(velocity.length()/.12));
+        int steps = VolleyballMatchLogic.substeps(velocity.length());
         for (int i=0;i<steps;i++) {
             VolleyDive.contact(this);
             if (spent || lastHit==age) return;

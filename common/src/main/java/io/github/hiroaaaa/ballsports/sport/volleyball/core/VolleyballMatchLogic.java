@@ -24,14 +24,6 @@ public final class VolleyballMatchLogic {
         return overhead ? Shot.SET : Shot.BUMP;
     }
 
-    public static double speed(boolean spike, boolean high, double power) {
-        return spike ? (high ? 1.08 : .85) + .4*power : .25 + .36*power;
-    }
-
-    public static double lift(boolean spike, boolean high, double power) {
-        return spike ? (high ? -.27-.22*power : -.06) : .44+.12*power;
-    }
-
     public static final double DRAG = .992, GRAVITY = .038;
 
     public static final class Flight {
@@ -43,20 +35,32 @@ public final class VolleyballMatchLogic {
         }
     }
 
-    // Discrete drag and gravity use the same move-then-accelerate order as the ball.
-    public static Flight attack(double distance, double rise, double netFraction, double netRise, double maxSpeed) {
-        for (int ticks=3; ticks<=32; ticks++) {
-            double run = (1-Math.pow(DRAG,ticks))/(1-DRAG);
-            double speed = distance/run;
-            double lift = (rise+GRAVITY*(ticks-run)/(1-DRAG))/run;
-            if (speed>maxSpeed || lift<-.85) continue;
-            double toNet = run*netFraction;
-            double time = Math.log(1-toNet*(1-DRAG))/Math.log(DRAG);
-            if (lift*toNet-GRAVITY*(time-toNet)/(1-DRAG) >= netRise)
-                return new Flight(speed,lift);
-        }
-        // Below the tape and too close to clear it, allow a genuine net fault.
-        return new Flight(maxSpeed,.18);
+    public static Flight spike(double power, double pitch, double aboveTape) {
+        // The HUD represents tier one as 1/9 and tier nine as full power.
+        double total = .305 + 1.935*Math.max(0, Math.min(1, power));
+        double steepness = Math.max(0, Math.min(1, aboveTape/2));
+        double angle = Math.toRadians(6 + steepness*(6 + 20*Math.max(0, Math.min(1, pitch/60))));
+        return new Flight(total*Math.cos(angle), -total*Math.sin(angle));
+    }
+
+    public static int substeps(double speed) {
+        return Math.max(1,(int)Math.ceil(speed/.12));
+    }
+
+    public static boolean maidSpike(boolean airborne, double aboveTape) {
+        return airborne && aboveTape > .2;
+    }
+
+    // Distances and incoming speed are positive towards the receiving team's court.
+    public static boolean canBlock(Shot incoming, boolean opponent, boolean airborne,
+                                   double actor, double ball, double aboveTape, double towards, double vy) {
+        return opponent && airborne && actor >= 0 && actor <= 1.1 && Math.abs(ball) <= .35
+                && aboveTape >= -.15 && towards > 0 && vy <= 0
+                && incoming != Shot.TOSS && incoming != Shot.SERVE;
+    }
+
+    public static boolean legalContact(Shot shot, double actor, double ball, boolean block) {
+        return actor >= 0 && (shot == Shot.BLOCK ? block : ball >= 0);
     }
 
     public static boolean canServe(UUID actor, UUID server, boolean playing, boolean live, long pause) {

@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.sport.volleyball;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.match.*;
 import net.minecraft.block.*;
+import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyHall;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.*;
 import net.minecraft.text.Text;
@@ -47,10 +48,10 @@ public final class VolleyBuilder extends Item {
         Direction f = player.getHorizontalFacing();
         if (!hall) return TypedActionResult.pass(stack);
         if (!player.isSneaking()) {
-            player.sendMessage(Text.translatable("volley.preview", RULE.length+13, RULE.width+12, 15), true);
+            player.sendMessage(Text.translatable("volley.preview", 2*VolleyHall.DEPTH+1, 2*VolleyHall.WIDTH+1, VolleyHall.HEIGHT), true);
             return TypedActionResult.fail(stack);
         }
-        BlockPos center = player.getBlockPos().down().offset(f,RULE.length/2+7);
+        BlockPos center = player.getBlockPos().down().offset(f,VolleyHall.DEPTH+1);
         if (!place(world,player,center,f,true)) return TypedActionResult.fail(stack);
         if (!player.isCreative()) stack.decrement(1);
         return TypedActionResult.success(stack);
@@ -59,10 +60,9 @@ public final class VolleyBuilder extends Item {
     public static boolean place(World world, PlayerEntity player, BlockPos center, Direction f, boolean hall) {
         Direction r = f.rotateYClockwise();
         boolean x = f.getAxis() == Direction.Axis.X;
-        int end = RULE.length/2, side = RULE.width/2;
-        int depth = hall ? end+6 : RULE.halfDeckLength();
-        int width = hall ? side+6 : RULE.halfDeckWidth();
-        int height = hall ? 15 : 4;
+        int depth = hall ? VolleyHall.DEPTH : RULE.halfDeckLength();
+        int width = hall ? VolleyHall.WIDTH : RULE.halfDeckWidth();
+        int height = hall ? VolleyHall.HEIGHT : 4;
         for (int u = -depth; u <= depth; u++) for (int w = -width; w <= width; w++) {
             BlockPos floor = center.offset(f,u).offset(r,w);
             for (int y = 0; y <= height; y++) {
@@ -88,21 +88,48 @@ public final class VolleyBuilder extends Item {
             int u = Math.abs(i), w = Math.abs(j);
             BlockPos p = center.offset(f,i).offset(r,j);
             if (u > RULE.halfDeckLength() || w > RULE.halfDeckWidth())
-                world.setBlockState(p,ModBlocks.HALL_WOOD.getDefaultState());
-            if (u == depth || w == width) {
-                for (int h = 1; h < height; h++) {
-                    if (u == depth && w <= 1 && h <= 3) continue;
-                    world.setBlockState(p.up(h), (h >= 5 && h <= 11 && (i+j)%5 != 0
-                            ? Blocks.GLASS : Blocks.SMOOTH_QUARTZ).getDefaultState());
-                }
-            } else if (w >= width-2 && u < end)
-                for (int h = 1; h <= w-width+3; h++) world.setBlockState(p.up(h),Blocks.OAK_PLANKS.getDefaultState());
-            world.setBlockState(p.up(height),(u%4 == 0 && w%4 == 0 ? Blocks.SEA_LANTERN : Blocks.DEEPSLATE_TILES).getDefaultState());
+                world.setBlockState(p,ModBlocks.VOLLEY_WOOD.getDefaultState());
         }
-        BlockPos board = center.offset(r,side+2).offset(f,-2).up();
+        VolleyHall.build((u,w,y,part) -> {
+            Direction outward = w<0 ? r.getOpposite() : r;
+            BlockState state = material(part,outward);
+            world.setBlockState(center.offset(f,u).offset(r,w).up(y),state);
+        });
+        BlockPos board = center.offset(r,8).up(2);
         world.setBlockState(board,ModBlocks.SCOREBOARD.getDefaultState().with(ScoreboardBlock.FACING,r.getOpposite()));
         if (world.getBlockEntity(board) instanceof ScoreboardBlockEntity)
             ((ScoreboardBlockEntity)world.getBlockEntity(board)).configureForVolleyball();
         return true;
+    }
+
+    private static BlockState material(VolleyHall.Part part, Direction outward) {
+        Block block;
+        switch (part) {
+            case PAD: block = Blocks.BLUE_CONCRETE; break;
+            case PANEL: block = Blocks.OAK_PLANKS; break;
+            case FRAME: block = Blocks.STRIPPED_SPRUCE_LOG; break;
+            case WINDOW: block = Blocks.GLASS; break;
+            case WALL: block = Blocks.SMOOTH_QUARTZ; break;
+            case ROOF: block = Blocks.DEEPSLATE_TILES; break;
+            case BEAM: block = Blocks.DARK_OAK_PLANKS; break;
+            case STEEL: block = Blocks.IRON_BLOCK; break;
+            case CHAIN: block = Blocks.CHAIN; break;
+            case LAMP: return Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING,true);
+            case SEAT: block = Blocks.BIRCH_STAIRS; break;
+            case STEP: block = Blocks.STONE_BRICK_STAIRS; break;
+            case RAIL: block = Blocks.IRON_BARS; break;
+            case PLATFORM: block = Blocks.SMOOTH_QUARTZ; break;
+            case CHAIR: block = Blocks.CRIMSON_STAIRS; break;
+            case BENCH: block = Blocks.SPRUCE_STAIRS; break;
+            case MARK: block = outward == Direction.NORTH || outward == Direction.EAST
+                    ? Blocks.LIGHT_BLUE_CARPET : Blocks.ORANGE_CARPET; break;
+            case TACTICS: block = Blocks.TARGET; break;
+            case CART: block = Blocks.CAULDRON; break;
+            case BALL: block = Blocks.YELLOW_STAINED_GLASS; break;
+            case BACKING: block = Blocks.BLACK_CONCRETE; break;
+            default: throw new AssertionError(part);
+        }
+        if (block instanceof StairsBlock) return block.getDefaultState().with(StairsBlock.FACING,outward);
+        return block.getDefaultState();
     }
 }
