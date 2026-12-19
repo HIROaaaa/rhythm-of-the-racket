@@ -15,7 +15,7 @@ public final class VolleyDive {
     private final int start;
     private final Vec3d direction;
     private final Shot shot;
-    private boolean saved;
+    private boolean saved, cancelled;
 
     private VolleyDive(PlayerEntity p, int side, int forward) {
         start = p.age;
@@ -34,6 +34,11 @@ public final class VolleyDive {
         ModNetworking.broadcastEntityAnim((ServerWorld)p.getWorld(),p,(byte)(10+dive.shot.ordinal()),null,null,1,12,0);
     }
 
+    static void cancel(PlayerEntity p) {
+        VolleyDive dive = DIVES.get(p);
+        if (dive!=null) dive.cancelled = true;
+    }
+
     public static void tick(PlayerEntity p) {
         VolleyDive dive = DIVES.get(p);
         if (dive == null) return;
@@ -42,7 +47,7 @@ public final class VolleyDive {
             DIVES.remove(p);
             return;
         }
-        if (t >= VolleyballMatchLogic.DIVE || !p.isAlive() || p.hasVehicle()) return;
+        if (dive.cancelled || t >= VolleyballMatchLogic.DIVE || !p.isAlive() || p.hasVehicle()) return;
         VolleyballEntity ball = VolleyballEntity.nearby(p);
         if (ball == null) return;
         // Vanilla player movement resolves the swept collision box against walls and the net.
@@ -58,7 +63,7 @@ public final class VolleyDive {
         for (Map.Entry<PlayerEntity,VolleyDive> entry : DIVES.entrySet()) {
             PlayerEntity p = entry.getKey();
             VolleyDive d = entry.getValue();
-            if (d.saved || p.age-d.start >= VolleyballMatchLogic.DIVE || p.getWorld()!=ball.getWorld()
+            if (d.cancelled || d.saved || p.age-d.start >= VolleyballMatchLogic.DIVE || p.getWorld()!=ball.getWorld()
                     || p.hasVehicle() || !ball.active(p)) continue;
             Vec3d delta = ball.getPos().subtract(p.getPos());
             if (delta.y<0 || delta.y>2 || delta.dotProduct(d.direction)<-.25

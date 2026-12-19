@@ -5,6 +5,7 @@ import java.util.UUID;
 public final class VolleyballMatchLogic {
     public enum Shot { TOSS, SERVE, BUMP, SET, SPIKE, BLOCK, DIVE_LEFT, DIVE_RIGHT }
 
+    public static final int CANCEL_DIVE = 4;
     public static final int DIVE = 12, RECOVERY = 22;
 
     public static float diveYaw(int side, int forward) {

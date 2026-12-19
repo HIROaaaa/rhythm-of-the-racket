@@ -28,11 +28,6 @@ public final class BallSportsClientSettings {
 		public int paddleSpeedLevel = 1;
 		public int badmintonSpeedLevel = 2;
 		public boolean enableVolleyballGlow = false;
-
-		public void toggleGlow() {
-			enableVolleyballGlow = !enableVolleyballGlow;
-		}
-
 		public boolean enableVolleyballDiveSave = true;
 		public boolean showStaminaHud = true;
 		public boolean pingPongBallTrailEnabled = false;
@@ -43,6 +38,14 @@ public final class BallSportsClientSettings {
 		public boolean mahjongVoiceEnabled = true;
 		public boolean billiardsAimGuideEnabled = false;
 		public int billiardsMaidDifficulty = 1;
+
+		public void toggleGlow() {
+			enableVolleyballGlow = !enableVolleyballGlow;
+		}
+
+		public void toggleDive() {
+			enableVolleyballDiveSave = !enableVolleyballDiveSave;
+		}
 
 		public boolean trajectory(boolean world) {
 			return world ? baseballWorldTrajectory : baseballHudTrajectory;
@@ -55,6 +58,7 @@ public final class BallSportsClientSettings {
 	}
 
 	private static Data data = new Data();
+	static Runnable onDiveDisabled = () -> {};
 
 	private BallSportsClientSettings() {
 	}
@@ -187,7 +191,8 @@ public final class BallSportsClientSettings {
 	}
 
 	public static void toggleDive() {
-		data.enableVolleyballDiveSave = !data.enableVolleyballDiveSave;
+		data.toggleDive();
+		if (!diveEnabled()) onDiveDisabled.run();
 		save();
 	}
 

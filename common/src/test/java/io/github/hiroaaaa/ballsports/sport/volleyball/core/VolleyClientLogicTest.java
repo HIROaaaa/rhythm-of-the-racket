@@ -1,6 +1,12 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball.core;
 
 import com.google.gson.Gson;
+import io.github.hiroaaaa.ballsports.core.client.SportSettingsRegistry;
+import io.github.hiroaaaa.ballsports.core.client.SportSettingsScreen;
+import net.minecraft.client.gui.Element;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import io.github.hiroaaaa.ballsports.core.client.SportSettingsEntry;
+import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.Data;
 import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.Test;
@@ -34,6 +40,60 @@ class VolleyClientLogicTest {
         motion.tick(motion.position,motion.velocity,Shot.SPIKE,false,false,0);
         assertEquals(11,motion.position.x,1e-10);
         assertEquals(-GRAVITY,motion.velocity.y);
+    }
+
+    private static final class Page extends SportSettingsScreen {
+        Page(int w, int h) {
+            super(null,SportSettingsRegistry.bySport(SportType.VOLLEYBALL));
+            width = w;
+            height = h;
+            init();
+        }
+    }
+
+    @Test void twoSwitchesAndBackFitScaledScreens() {
+        for (int[] size : new int[][]{{320,240},{427,240},{480,270},{640,360},{854,480},{960,540},{1920,1080}}) {
+            int count = 0, bottom = 0;
+            for (Element child : new Page(size[0],size[1]).children()) {
+                if (!(child instanceof ButtonWidget)) continue;
+                ButtonWidget button = (ButtonWidget)child;
+                if (!button.visible) continue;
+                assertTrue(button.getX()>=0 && button.getX()+button.getWidth()<=size[0]);
+                assertTrue(button.getY()>=bottom);
+                bottom = button.getY()+button.getHeight();
+                assertTrue(bottom<=size[1]);
+                count++;
+            }
+            assertEquals(3,count);
+        }
+    }
+
+    @Test void volleyballPageOnlyHasLocalToggles() {
+        SportSettingsEntry page = SportSettingsRegistry.bySport(SportType.VOLLEYBALL);
+        assertNotNull(page);
+        assertTrue(page.matchRules().isEmpty());
+        assertEquals(2,page.controls().size());
+        assertEquals("gui.ballsports.settings.label.volleyball_glow",page.controls().get(0).labelKey);
+        assertEquals("gui.ballsports.settings.label.volleyball_dive",page.controls().get(1).labelKey);
+        for (SportSettingsEntry.ControlDescriptor row : page.controls()) {
+            assertEquals(SportSettingsEntry.ControlDescriptor.Kind.TOGGLE,row.kind);
+            assertNotNull(row.onPress);
+            assertNotNull(row.tooltipKey);
+        }
+    }
+
+    @Test void diveToggleRoundTripsIndependentlyOfGlow() {
+        Gson gson = new Gson();
+        Data settings = gson.fromJson("{\"enableVolleyballGlow\":true}",Data.class);
+        assertTrue(settings.enableVolleyballDiveSave);
+        settings.toggleDive();
+        Data saved = gson.fromJson(gson.toJson(settings),Data.class);
+        assertFalse(saved.enableVolleyballDiveSave);
+        assertTrue(saved.enableVolleyballGlow);
+        assertEquals(0,dive(saved.enableVolleyballDiveSave,true,true,0,true,true,false));
+        saved.toggleDive();
+        assertEquals(1,dive(saved.enableVolleyballDiveSave,true,true,0,true,true,false));
+        assertEquals(0,dive(saved.enableVolleyballDiveSave,true,true,RECOVERY,true,true,false));
     }
 
     @Test void glowDefaultAndRoundTrip() {

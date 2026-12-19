@@ -7,9 +7,7 @@ import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballItem;
-import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.input.Input;
-import org.lwjgl.glfw.GLFW;
 
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose;
@@ -67,11 +65,23 @@ public final class VolleyClient {
         }
     }
 
-    public static final KeyBinding TOGGLE = new KeyBinding("key.ballsports.dive",GLFW.GLFW_KEY_J,"key.categories.ballsports");
-    public static final KeyBinding GLOW = new KeyBinding("key.ballsports.volleyball_glow",GLFW.GLFW_KEY_H,"key.categories.ballsports");
     private static float diveYaw;
     private static int tier = 6, remaining;
     private static boolean jumpHeld, suppressJump, useHeld;
+
+    public static void resetDive() {
+        remaining = 0;
+        diveYaw = 0;
+        jumpHeld = suppressJump = false;
+    }
+
+    public static void cancelDive() {
+        // Cancel only the current action. Keep the recovery timer in step with the server.
+        if (remaining>VolleyballMatchLogic.RECOVERY && MinecraftClient.getInstance().player!=null)
+            ModNetworking.sendVolley(tier,VolleyballMatchLogic.CANCEL_DIVE,0);
+        diveYaw = 0;
+        suppressJump = false;
+    }
 
     public static void keyboard(Input input) {
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -121,14 +131,6 @@ public final class VolleyClient {
 
     public static boolean keys(MinecraftClient mc) {
         if (!mc.options.useKey.isPressed()) useHeld = false;
-        while (GLOW.wasPressed() && mc.player!=null) {
-            BallSportsClientSettings.toggleVolleyballGlow();
-            mc.player.sendMessage(Text.translatable(BallSportsClientSettings.volleyballGlow() ? "volley.glow.on" : "volley.glow.off"),true);
-        }
-        while (TOGGLE.wasPressed() && mc.player!=null) {
-            BallSportsClientSettings.toggleDive();
-            mc.player.sendMessage(Text.translatable(BallSportsClientSettings.diveEnabled() ? "volley.on" : "volley.off"),true);
-        }
         if (!active()) return false;
         for (int i=0;i<9;i++) {
             net.minecraft.client.option.KeyBinding key = io.github.hiroaaaa.ballsports.core.client.BallSportsClient.KEY_BADMINTON_TIERS[i];
@@ -181,6 +183,8 @@ public final class VolleyClient {
 
     private static BonePose pose(AbstractClientPlayerEntity p) {
         BonePose pose = EntityAnimCache.sample(p.getId());
+        if (pose!=null && (pose.sportType==16 || pose.sportType==17) && p==MinecraftClient.getInstance().player
+                && (!BallSportsClientSettings.diveEnabled() || diveYaw==0)) return null;
         return pose != null && pose.swingActive && pose.sportType>=10 && pose.sportType<18 ? pose : null;
     }
 

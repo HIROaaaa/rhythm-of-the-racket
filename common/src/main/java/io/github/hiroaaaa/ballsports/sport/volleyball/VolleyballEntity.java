@@ -136,6 +136,10 @@ public final class VolleyballEntity extends Entity {
     }
 
     public static void swing(PlayerEntity player, int tier, int action, int forward) {
+        if (action==VolleyballMatchLogic.CANCEL_DIVE) {
+            VolleyDive.cancel(player);
+            return;
+        }
         VolleyballEntity ball = nearby(player);
         if (ball == null || tier < 1 || tier > 9) return;
         if (action==2 || action==3) VolleyDive.begin(player,action==2 ? 1 : -1,forward);
