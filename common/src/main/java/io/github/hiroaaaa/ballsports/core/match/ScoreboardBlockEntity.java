@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.match;
 import io.github.hiroaaaa.ballsports.sport.volleyball.*;
+import io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRuleConfig;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic;
 
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
@@ -268,6 +269,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				nbt.putLong("BilliardsTable", this.billiardsTablePos.asLong());
 			}
 		}
+		nbt.putBoolean("BeachVolley", volleyRule == VolleyCourt.BEACH);
 		nbt.putInt("TargetPoints", this.targetPoints);
 		this.ruleSettings.writeToNbt(nbt);
 		nbt.putBoolean("CustomRules", this.customRuleOverrides);
@@ -389,6 +391,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			this.readyA = false;
 			this.readyB = false;
 		}
+		volleyRule = nbt.getBoolean("BeachVolley") ? VolleyCourt.BEACH : VolleyCourt.RULE;
 		int tp = nbt.getInt("TargetPoints");
 		this.targetPoints = (tp >= MatchRuleSettings.MIN_TARGET_POINTS && tp <= MatchRuleSettings.MAX_TARGET_POINTS)
 				? tp : this.sportType.defaultTargetPoints;
@@ -428,7 +431,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				: this.ruleSettings.getDefaultBestOf();
 		if (isVolley()) {
 			bestOf = bestOf == 5 ? 5 : 3;
-			targetPoints = VolleyCourt.RULE.normalizeTarget(targetPoints);
+			targetPoints = volleyRule.normalizeTarget(targetPoints);
 			ruleSettings.setDefaultTargetPoints(targetPoints);
 			ruleSettings.setDefaultBestOf(bestOf);
 		}
@@ -732,6 +735,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return (this.intermissionTicksRemaining + 19) / 20;
 	}
 
+	private VolleyballRuleConfig volleyRule = VolleyCourt.RULE;
 	public final VolleySession volley = new VolleySession(this);
 
 	public boolean isVolley() { return sportType == SportType.VOLLEYBALL; }
@@ -771,7 +775,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.bestOf = this.ruleSettings.getDefaultBestOf();
 		this.customRuleOverrides = false;
 		if (isVolley()) {
-			this.ruleSettings.setDefaultTargetPoints(this.targetPoints = VolleyCourt.RULE.points);
+			VolleyCourt court = world == null ? null : VolleyCourt.find(world, Vec3d.ofCenter(getPos()));
+			volleyRule = court == null ? VolleyCourt.RULE : court.rule;
+			if (volleyRule == VolleyCourt.BEACH) {
+				this.matchMode = MODE_DOUBLES;
+				this.doublesMode = true;
+			}
+			this.ruleSettings.setDefaultTargetPoints(this.targetPoints = volleyRule.points);
 			this.ruleSettings.setDefaultBestOf(this.bestOf = 3);
 		}
 		if (isBilliardsMode()) {
@@ -805,7 +815,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public int getTargetPoints() {
-		if (isVolley()) return VolleyCourt.RULE.target(ruleSettings.getDefaultTargetPoints(), bestOf, gamesA, gamesB);
+		if (isVolley()) return volleyRule.target(ruleSettings.getDefaultTargetPoints(), bestOf, gamesA, gamesB);
 		if (isBilliardsMode()) {
 			return SportType.BILLIARDS.defaultTargetPoints;
 		}
@@ -1406,7 +1416,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				break;
 			case 17:
 				if (isVolley() && this.phase == PHASE_WAITING) {
-					targetPoints = VolleyCourt.RULE.nextTarget(targetPoints);
+					targetPoints = volleyRule.nextTarget(targetPoints);
 					ruleSettings.setDefaultTargetPoints(targetPoints);
 					customRuleOverrides = true;
 					sync();
@@ -1883,7 +1893,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private VenueBounds findVenueBounds(ServerWorld world) {
 		if (isVolley()) {
 			VolleyCourt c = volley.court(world);
-			return c == null ? null : new VenueBounds(c.center, c.x, VolleyCourt.RULE.length * .5, VolleyCourt.RULE.width * .5, false);
+			return c == null ? null : new VenueBounds(c.center, c.x, c.rule.length * .5, c.rule.width * .5, false);
 		}
 		Vec3d boardPos = Vec3d.ofCenter(this.pos);
 		if (isBilliardsMode()) {

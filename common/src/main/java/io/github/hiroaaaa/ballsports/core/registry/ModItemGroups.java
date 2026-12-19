@@ -81,6 +81,7 @@ public final class ModItemGroups {
 							entries.add(ModItems.SHUTTLECOCK);
 							entries.add(ModItems.VOLLEYBALL);
 							entries.add(ModItems.VOLLEY_COURT);
+							entries.add(ModItems.BEACH_COURT);
 							entries.add(ModItems.VOLLEY_HALL);
 							entries.add(ModBlocks.BADMINTON_COURT_ITEM);
 							entries.add(ModItems.BADMINTON_HALL_BUILDER);

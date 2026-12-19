@@ -109,13 +109,14 @@ class BlockLightThreadSafetyTest {
         Block net = new VolleySurface.Net(settings());
         Block post = new VolleySurface.Post(settings());
         int probed = 0;
-        for (Block block : Arrays.asList(floor, net, post)) {
+        for (Block block : Arrays.asList(floor, net, post, new VolleySurface.Sand(VolleySurface.Sand.sandSettings().dynamicBounds()),
+                new VolleySurface(VolleySurface.baseSettings().dynamicBounds()))) {
             for (BlockState state : block.getStateManager().getStates()) {
                 probe(state, poisonedWorld(null));
                 probed++;
             }
         }
-        assertEquals(108, probed);
+        assertEquals(180, probed);
         for (BlockState state : floor.getStateManager().getStates()) {
             int part = state.get(VolleySurface.PART);
             assertEquals(part == 7 || part >= 12 && part <= 15 ? 6 : 8, state.getLuminance());

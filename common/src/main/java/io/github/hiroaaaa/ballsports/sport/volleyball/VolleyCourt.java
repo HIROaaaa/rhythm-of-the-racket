@@ -11,10 +11,17 @@ import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 
 public final class VolleyCourt {
     public static final VolleyballRuleConfig RULE = VolleyballRuleConfig.INDOOR;
+    public static final VolleyballRuleConfig BEACH = VolleyballRuleConfig.BEACH;
+    public final VolleyballRuleConfig rule;
     public final Vec3d center;
     public final boolean x;
 
     public VolleyCourt(Vec3d center, boolean x) {
+        this(center,x,RULE);
+    }
+
+    public VolleyCourt(Vec3d center, boolean x, VolleyballRuleConfig rule) {
+        this.rule = rule;
         this.center = center;
         this.x = x;
     }
@@ -23,7 +30,7 @@ public final class VolleyCourt {
     public double w(Vec3d p) { return x ? p.z - center.z : p.x - center.x; }
     public Vec3d at(double u, double h, double w) { return center.add(x ? u : w, h, x ? w : u); }
     public boolean near(Vec3d p) {
-        return Math.abs(u(p)) <= RULE.length / 2 + 4 && Math.abs(w(p)) <= RULE.width / 2 + 4
+        return Math.abs(u(p)) <= rule.length / 2 + 4 && Math.abs(w(p)) <= rule.width / 2 + 4
                 && Math.abs(p.y - center.y) < 6;
     }
 
@@ -37,21 +44,49 @@ public final class VolleyCourt {
         void set(BlockPos pos, BlockState state);
     }
 
-    private static void each(BlockPos origin, boolean x, Piece piece) {
-        int side = RULE.width/2;
-        for (int u=-RULE.halfDeckLength(); u<=RULE.halfDeckLength(); u++) {
-            for (int w=-RULE.halfDeckWidth(); w<=RULE.halfDeckWidth(); w++) {
+    public enum Layer { SANDSTONE, RIM, SAND, WOOD }
+
+    public interface DeckSink {
+        void set(BlockPos pos, Layer layer, int panel);
+    }
+
+    public static void deck(BlockPos origin, boolean x, VolleyballRuleConfig rule, DeckSink sink) {
+        for (int u=-rule.halfDeckLength(); u<=rule.halfDeckLength(); u++) {
+            for (int w=-rule.halfDeckWidth(); w<=rule.halfDeckWidth(); w++) {
                 BlockPos pos = tile(origin,x,u,w);
-                piece.set(pos,part(ModBlocks.VOLLEY_FLOOR,x,RULE.panel(u,w)));
-                if (u != 0) continue;
-                if (Math.abs(w) <= side) {
-                    int edge = w == -side ? 3 : w == side ? 5 : 0;
-                    piece.set(pos.up(2),part(ModBlocks.VOLLEY_NET,x,w == 0 ? 2 : edge));
-                    piece.set(pos.up(3),part(ModBlocks.VOLLEY_NET,x,edge+1));
-                } else if (Math.abs(w) == side+1) {
-                    for (int layer=0;layer<3;layer++)
-                        piece.set(pos.up(layer+1),part(ModBlocks.VOLLEY_POST,x,layer+(w>0 ? 3 : 0)));
+                if (rule == BEACH) {
+                    sink.set(pos.down(),Layer.SANDSTONE,0);
+                    boolean rim = Math.abs(u) == rule.halfDeckLength() || Math.abs(w) == rule.halfDeckWidth();
+                    sink.set(pos,rim ? Layer.RIM : Layer.SAND,rim ? 1 : rule.panel(u,w));
+                } else {
+                    sink.set(pos,Layer.WOOD,rule.panel(u,w));
                 }
+            }
+        }
+    }
+
+    private static void each(BlockPos origin, boolean x, VolleyballRuleConfig rule, Piece piece) {
+        deck(origin,x,rule,(pos,layer,panel) -> {
+            Block block = layer == Layer.WOOD ? ModBlocks.VOLLEY_FLOOR :
+                    layer == Layer.SAND ? ModBlocks.BEACH_SAND : ModBlocks.BEACH_BASE;
+            piece.set(pos,part(block,x,panel));
+        });
+        if (rule == BEACH) {
+            for (int u : new int[]{-6,-5,-4,4,5,6}) {
+                piece.set(tile(origin,x,u,-rule.halfDeckWidth()).up(), Blocks.OAK_STAIRS.getDefaultState()
+                        .with(net.minecraft.block.StairsBlock.FACING,x ? Direction.NORTH : Direction.WEST));
+            }
+        }
+        int side = rule.width/2;
+        for (int w=-side-1; w<=side+1; w++) {
+            BlockPos pos = tile(origin,x,0,w);
+            if (Math.abs(w) <= side) {
+                int edge = w == -side ? 3 : w == side ? 5 : 0;
+                piece.set(pos.up(2),part(ModBlocks.VOLLEY_NET,x,w == 0 ? 2 : edge));
+                piece.set(pos.up(3),part(ModBlocks.VOLLEY_NET,x,edge+1));
+            } else if (Math.abs(w) == side+1) {
+                for (int layer=0;layer<3;layer++)
+                    piece.set(pos.up(layer+1),part(ModBlocks.VOLLEY_POST,x,layer+(w>0 ? 3 : 0)));
             }
         }
     }
@@ -60,20 +95,33 @@ public final class VolleyCourt {
         return block.getDefaultState().with(VolleySurface.X,x).with(VolleySurface.PART,part);
     }
 
-    public static void place(World world, BlockPos origin, boolean x) {
-        each(origin,x,(p,s) -> world.setBlockState(p,s,Block.NOTIFY_LISTENERS));
+    private static BlockPos board(BlockPos origin, boolean x) {
+        return tile(origin,x,0,BEACH.halfDeckWidth()).up();
     }
 
-    static boolean remove(World world, BlockPos pos, BlockState state) {
-        if (Boolean.TRUE.equals(CLEARING.get())) return false;
+    public static void place(World world, BlockPos origin, boolean x, VolleyballRuleConfig rule) {
+        each(origin,x,rule,(p,s) -> world.setBlockState(p,s,Block.NOTIFY_LISTENERS));
+        if (rule == BEACH) {
+            BlockPos p = board(origin,x);
+            world.setBlockState(p,ModBlocks.SCOREBOARD.getDefaultState().with(
+                    io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock.FACING,x ? Direction.NORTH : Direction.WEST));
+            ((io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity)world.getBlockEntity(p)).configureForVolleyball();
+        }
+    }
+
+    static VolleyballRuleConfig remove(World world, BlockPos pos, BlockState state) {
+        if (Boolean.TRUE.equals(CLEARING.get())) return null;
         boolean x = state.get(VolleySurface.X);
         int index = state.get(VolleySurface.PART);
         BlockPos floor = state.isOf(ModBlocks.VOLLEY_NET) ? pos.down(VolleySurface.Net.upper(index) ? 3 : 2)
-                : state.isOf(ModBlocks.VOLLEY_POST) ? pos.down(index%3+1) : pos;
-        BlockState anchor = part(ModBlocks.VOLLEY_FLOOR,x,6);
+                : state.isOf(ModBlocks.VOLLEY_POST) ? pos.down(index%3+1)
+                : state.isOf(ModBlocks.BEACH_BASE) && index == 0 ? pos.up() : pos;
+        BlockState surface = floor.equals(pos) ? state : world.getBlockState(floor);
+        VolleyballRuleConfig rule = surface.isOf(ModBlocks.BEACH_SAND) || surface.isOf(ModBlocks.BEACH_BASE) ? BEACH : RULE;
+        BlockState anchor = part(rule == BEACH ? ModBlocks.BEACH_SAND : ModBlocks.VOLLEY_FLOOR,x,6);
         BlockPos core = state == anchor ? pos : null;
-        for (int u=-RULE.halfDeckLength();core == null && u<=RULE.halfDeckLength();u++) {
-            for (int w=-RULE.halfDeckWidth();w<=RULE.halfDeckWidth();w++) {
+        for (int u=-rule.halfDeckLength();core == null && u<=rule.halfDeckLength();u++) {
+            for (int w=-rule.halfDeckWidth();w<=rule.halfDeckWidth();w++) {
                 BlockPos p = tile(floor,x,-u,-w);
                 if (world.isChunkLoaded(p) && world.getBlockState(p) == anchor) {
                     core = p;
@@ -81,31 +129,33 @@ public final class VolleyCourt {
                 }
             }
         }
-        if (core == null) return false;
+        if (core == null) return null;
         CLEARING.set(true);
         try {
-            VolleyCourt court = new VolleyCourt(Vec3d.ofBottomCenter(core.up()),x);
+            VolleyCourt court = new VolleyCourt(Vec3d.ofBottomCenter(core.up()),x,rule);
             ScoreboardMatchRegistry.closeVolleyCourt(world,court.center);
             if (world instanceof net.minecraft.server.world.ServerWorld)
                 VolleyPractice.stop((net.minecraft.server.world.ServerWorld)world,court);
-            each(core,x,(p,s) -> {
+            if (rule == BEACH && world.getBlockState(board(core,x)).isOf(ModBlocks.SCOREBOARD))
+                world.removeBlock(board(core,x),false);
+            each(core,x,rule,(p,s) -> {
                 if (!p.equals(pos) && world.getBlockState(p) == s)
                     world.setBlockState(p,Blocks.AIR.getDefaultState(),Block.NOTIFY_LISTENERS);
             });
         } finally {
             CLEARING.remove();
         }
-        return true;
+        return rule;
     }
 
     public boolean intact(World world) {
-        for (int i = -RULE.width / 2; i <= RULE.width / 2; i++) {
+        for (int i = -rule.width / 2; i <= rule.width / 2; i++) {
             BlockPos p = BlockPos.ofFloored(at(0, 1, i));
             if (!world.getBlockState(p).isOf(ModBlocks.VOLLEY_NET)
                     || !world.getBlockState(p.up()).isOf(ModBlocks.VOLLEY_NET)
-                    || !world.getBlockState(p.down(2)).isOf(ModBlocks.VOLLEY_FLOOR)) return false;
+                    || !world.getBlockState(p.down(2)).isOf(rule == BEACH ? ModBlocks.BEACH_SAND : ModBlocks.VOLLEY_FLOOR)) return false;
         }
-        int post = RULE.width / 2 + 1;
+        int post = rule.width / 2 + 1;
         return world.getBlockState(BlockPos.ofFloored(at(0,1,post))).isOf(ModBlocks.VOLLEY_POST)
                 && world.getBlockState(BlockPos.ofFloored(at(0,1,-post))).isOf(ModBlocks.VOLLEY_POST);
     }
@@ -117,7 +167,8 @@ public final class VolleyCourt {
         for (BlockPos q : BlockPos.iterate(p.add(-14,-3,-14), p.add(14,2,14))) {
             net.minecraft.block.BlockState state = world.getBlockState(q);
             if (!state.isOf(ModBlocks.VOLLEY_NET) || state.get(VolleySurface.PART) != 2) continue;
-            VolleyCourt c = new VolleyCourt(Vec3d.ofBottomCenter(q.down()), state.get(VolleySurface.X));
+            VolleyCourt c = new VolleyCourt(Vec3d.ofBottomCenter(q.down()), state.get(VolleySurface.X),
+                    world.getBlockState(q.down(2)).isOf(ModBlocks.BEACH_SAND) ? BEACH : RULE);
             double d = c.center.squaredDistanceTo(pos);
             if (d < distance && c.intact(world)) {
                 best = c;

@@ -109,11 +109,11 @@ public final class VolleyPractice {
             }
         }
         if (ball != null && team.size()<2 && (ball.age<=1 || ball.age%5==0)) {
-            double span = RULE.length+10;
+            double span = court.rule.length+10;
             List<MobEntity> candidates = world.getEntitiesByClass(MobEntity.class, Box.of(court.center,span,10,span),
                     e -> !withdrawn.contains(e.getUuid()) && !controls(e) && court.near(e.getPos())
                             && side*court.u(e.getPos())>.4 && VolleySession.maids.available(e,false));
-            candidates.sort(Comparator.comparingDouble(e -> e.squaredDistanceTo(court.at(side*RULE.length*.25,0,0))));
+            candidates.sort(Comparator.comparingDouble(e -> e.squaredDistanceTo(court.at(side*court.rule.length*.25,0,0))));
             for (MobEntity e : candidates) {
                 if (team.size()==2) break;
                 team.add(e.getUuid());
@@ -123,7 +123,7 @@ public final class VolleyPractice {
             LivingEntity actor = (LivingEntity)world.getEntity(id);
             Entity mate = team.size()<2 ? null : world.getEntity(team.get(0).equals(id) ? team.get(1) : team.get(0));
             VolleyballAI.play(world,null,court,actor,VolleySession.maids.takeControl(actor),ball,mate,(PlayerEntity)human,side);
-            if (ball == null && idle >= VolleyPracticeRules.REST && side*court.u(actor.getPos())>RULE.attackLine) {
+            if (ball == null && idle >= VolleyPracticeRules.REST && side*court.u(actor.getPos())>court.rule.approachDistance()) {
                 ItemStack stack = stock(actor);
                 if (!VolleyPracticeRules.canToss(ScoreboardMatchRegistry.activeVolleyCourt(world,court.center)!=null,
                         ball!=null,stack.getCount(),MatchBallHelper.isMatchBall(stack))) continue;

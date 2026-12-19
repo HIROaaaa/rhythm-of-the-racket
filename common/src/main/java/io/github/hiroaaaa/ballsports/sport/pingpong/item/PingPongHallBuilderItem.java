@@ -284,10 +284,10 @@ public class PingPongHallBuilderItem extends Item {
 		}
 		// 冠亚季军领奖台（中金 2 格高，左银、右铜）
 		placement.set(offset(base, forward, right, 35, 0, 1), Blocks.CHISELED_QUARTZ_BLOCK.getDefaultState());
-		placement.set(offset(base, forward, right, 35, 0, 2), Blocks.GOLD_BLOCK.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 0, 2), Blocks.YELLOW_CONCRETE.getDefaultState());
 		placement.set(offset(base, forward, right, 35, 0, 3), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
-		placement.set(offset(base, forward, right, 35, -2, 1), Blocks.IRON_BLOCK.getDefaultState());
-		placement.set(offset(base, forward, right, 35, 2, 1), Blocks.COPPER_BLOCK.getDefaultState());
+		placement.set(offset(base, forward, right, 35, -2, 1), Blocks.LIGHT_GRAY_CONCRETE.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 2, 1), Blocks.ORANGE_TERRACOTTA.getDefaultState());
 		placement.set(offset(base, forward, right, 35, -4, 2), Blocks.POTTED_AZALEA_BUSH.getDefaultState());
 		placement.set(offset(base, forward, right, 35, 4, 2), Blocks.POTTED_FLOWERING_AZALEA_BUSH.getDefaultState());
 		// 荣誉墙红/蓝/青锦旗

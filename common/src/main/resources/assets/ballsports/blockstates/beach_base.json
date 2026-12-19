@@ -1,0 +1,148 @@
+{
+  "variants": {
+    "along_x=false,part=0": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=0": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=1": {
+      "model": "minecraft:block/stripped_oak_log",
+      "y": 0
+    },
+    "along_x=true,part=1": {
+      "model": "minecraft:block/stripped_oak_log",
+      "y": 90
+    },
+    "along_x=false,part=2": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=2": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=3": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=3": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=4": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=4": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=5": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=5": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=6": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=6": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=7": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=7": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=8": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=8": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=9": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=9": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=10": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=10": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=11": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=11": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=12": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=12": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=13": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=13": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=14": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=14": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=15": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=15": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=16": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=16": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    },
+    "along_x=false,part=17": {
+      "model": "minecraft:block/sandstone",
+      "y": 0
+    },
+    "along_x=true,part=17": {
+      "model": "minecraft:block/sandstone",
+      "y": 90
+    }
+  }
+}

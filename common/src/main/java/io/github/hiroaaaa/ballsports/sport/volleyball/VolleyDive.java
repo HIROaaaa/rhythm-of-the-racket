@@ -55,7 +55,10 @@ public final class VolleyDive {
         if (!p.getWorld().isSpaceEmpty(p,p.getBoundingBox().stretch(step))) step = Vec3d.ZERO;
         p.setVelocity(step.x,t <= 1 ? .12 : Math.max(-.24,.2-.08*t),step.z);
         p.velocityModified = true;
-        if (t%3==0) ((ServerWorld)p.getWorld()).spawnParticles(ParticleTypes.POOF,p.getX(),p.getY()+.08,p.getZ(),2,.15,.03,.15,.01);
+        if (t%3==0) ((ServerWorld)p.getWorld()).spawnParticles(
+                p.getWorld().getBlockState(p.getBlockPos().down()).isOf(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.BEACH_SAND)
+                        ? new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,net.minecraft.block.Blocks.SAND.getDefaultState())
+                        : ParticleTypes.POOF,p.getX(),p.getY()+.08,p.getZ(),2,.15,.03,.15,.01);
     }
 
     static void contact(VolleyballEntity ball) {

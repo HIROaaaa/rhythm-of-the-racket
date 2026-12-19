@@ -2,7 +2,8 @@ package io.github.hiroaaaa.ballsports.sport.volleyball.core;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-import java.util.UUID;
+import io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt;
+import net.minecraft.util.math.BlockPos;
 import io.github.hiroaaaa.ballsports.core.match.volleyball.*;
 import io.github.hiroaaaa.ballsports.core.match.NetPlane.Result;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
@@ -54,13 +55,60 @@ class VolleyballRuleConfigTest {
         assertEquals(3,INDOOR.maxTeamSize);
     }
 
-    @Test void futureCourt() {
+    @Test void beachFoundationPrecedesEverySandTile() {
+        for (boolean x : new boolean[]{true,false}) {
+            java.util.Map<BlockPos,VolleyCourt.Layer> deck = new java.util.HashMap<>();
+            VolleyCourt.deck(BlockPos.ORIGIN,x,BEACH,(pos,layer,panel) -> {
+                assertNull(deck.put(pos,layer));
+                if (layer != VolleyCourt.Layer.SANDSTONE)
+                    assertEquals(VolleyCourt.Layer.SANDSTONE,deck.get(pos.down()));
+            });
+            assertEquals(25*15*2,deck.size());
+            assertEquals(23*13,java.util.Collections.frequency(deck.values(),VolleyCourt.Layer.SAND));
+            assertEquals(VolleyCourt.Layer.RIM,deck.get(new BlockPos(x ? 12 : 7,0,x ? 7 : 12)));
+        }
+        assertEquals(3,BEACH.approachDistance());
+        assertEquals(2,BEACH.maxTeamSize);
+    }
+
+    @Test void beachOrientationAndDecider() {
+        assertEquals(15,BEACH.target(21,3,1,1));
+        assertEquals(21,BEACH.target(21,3,1,0));
+        assertEquals(0,BEACH.panel(3,0));
+        assertTrue(BEACH.inside(8,4));
+        assertFalse(BEACH.inside(8,4.01));
+        for (boolean x : new boolean[]{false,true}) {
+            assertEquals(Result.OVER,BEACH.sweep(x,0,-1,2.5,-1,1,2.5,1));
+            assertNotEquals(Result.OVER,BEACH.sweep(x,0,-1,2,-1,1,2,1));
+            io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt c =
+                    new io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt(net.minecraft.util.math.Vec3d.ZERO,x,BEACH);
+            assertEquals(8,c.u(c.at(8,0,4)));
+            assertEquals(4,c.w(c.at(8,0,4)));
+        }
+    }
+
+    @Test void noMineralBlocksInConstructionPalette() throws Exception {
+        java.nio.file.Path root = java.nio.file.Paths.get("src/main/java");
+        assertTrue(java.nio.file.Files.isDirectory(root));
+        java.util.regex.Pattern mineral = java.util.regex.Pattern.compile(
+                "Blocks\\.(?:RAW_)?(?:IRON|GOLD|COPPER|DIAMOND|NETHERITE|EMERALD|LAPIS|REDSTONE|COAL)_BLOCK\\b");
+        try (java.util.stream.Stream<java.nio.file.Path> sources = java.nio.file.Files.walk(root)) {
+            for (java.nio.file.Path p : (Iterable<java.nio.file.Path>)sources::iterator) {
+                if (!p.toString().endsWith(".java")) continue;
+                String code = new String(java.nio.file.Files.readAllBytes(p),java.nio.charset.StandardCharsets.UTF_8);
+                assertFalse(mineral.matcher(code).find(),p.toString());
+            }
+        }
+    }
+
+    @Test void beachCourt() {
         assertEquals(16,BEACH.length);
         assertEquals(8,BEACH.width);
         assertEquals(0,BEACH.attackLine);
         assertEquals(21,BEACH.points);
         assertEquals(15,BEACH.decidingPoints);
-        assertNotEquals(INDOOR.top,BEACH.top);
+        assertEquals(INDOOR.bottom,BEACH.bottom);
+        assertEquals(INDOOR.top,BEACH.top);
         assertNotEquals(INDOOR.skin,BEACH.skin);
         assertNotEquals(INDOOR.floor,BEACH.floor);
         assertNotEquals(0,BEACH.windAccel);

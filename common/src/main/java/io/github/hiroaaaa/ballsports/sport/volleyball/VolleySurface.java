@@ -31,10 +31,48 @@ public class VolleySurface extends Block {
         builder.add(X, PART);
     }
 
+    public static Settings baseSettings() {
+        return Settings.create().mapColor(MapColor.PALE_YELLOW).strength(.8F);
+    }
+
+    public static final class Sand extends ColoredFallingBlock {
+        public Sand(Settings settings) {
+            super(new net.minecraft.util.ColorCode(0xDBD3A0), settings);
+        }
+
+        public static Settings sandSettings() {
+            return Settings.create().mapColor(MapColor.PALE_YELLOW).strength(.5F)
+                    .sounds(net.minecraft.sound.BlockSoundGroup.SAND);
+        }
+
+        @Override
+        protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+            builder.add(X, PART);
+        }
+
+        @Override
+        public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
+            recover(world,pos,state,player);
+            return super.onBreak(world,pos,state,player);
+        }
+
+        @Override
+        public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState next, boolean moved) {
+            if (!world.isClient && !next.isOf(this)) VolleyCourt.remove(world,pos,state);
+            super.onStateReplaced(state,world,pos,next,moved);
+        }
+    }
+
+    private static void recover(World world, BlockPos pos, BlockState state, PlayerEntity player) {
+        if (world.isClient) return;
+        io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRuleConfig rule = VolleyCourt.remove(world,pos,state);
+        if (rule != null && !player.isCreative())
+            dropStack(world,pos,new ItemStack(rule == VolleyCourt.BEACH ? ModItems.BEACH_COURT : ModItems.VOLLEY_COURT));
+    }
+
     @Override
     public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
-        if (!world.isClient && VolleyCourt.remove(world,pos,state) && !player.isCreative())
-            dropStack(world,pos,new ItemStack(ModItems.VOLLEY_COURT));
+        recover(world,pos,state,player);
         return super.onBreak(world,pos,state,player);
     }
 

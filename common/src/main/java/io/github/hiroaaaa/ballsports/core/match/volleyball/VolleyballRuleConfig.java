@@ -7,7 +7,7 @@ public final class VolleyballRuleConfig {
     public static final VolleyballRuleConfig INDOOR = new VolleyballRuleConfig(
             VolleyballCourtVariant.INDOOR, 18, 9, 3, 1.4, 2.4, 25, 3, "volleyball", "birch_planks", 0);
     public static final VolleyballRuleConfig BEACH = new VolleyballRuleConfig(
-            VolleyballCourtVariant.BEACH, 16, 8, 0, 1.43, 2.43, 21, 2, "beach_volleyball", "sand", 0.001);
+            VolleyballCourtVariant.BEACH, 16, 8, 0, 1.4, 2.4, 21, 2, "beach_volleyball", "sand", 0.001);
     public final VolleyballCourtVariant variant;
     public final int length, width, attackLine, points, maxTeamSize, decidingPoints = 15;
     public final double bottom, top, windAccel;
@@ -48,6 +48,10 @@ public final class VolleyballRuleConfig {
         if (d == length/2) return (u < 0 ? 8 : 11) + (w == side ? (u < 0 ? 1 : 5) : w == -side ? (u < 0 ? 2 : 6) : 0);
         int line = u == 0 || attackLine > 0 && d == attackLine || d == length / 2 ? 1 : 0;
         return line + (w == -side ? 4 : w == side ? 2 : 0);
+    }
+
+    public int approachDistance() {
+        return attackLine == 0 ? 3 : attackLine;
     }
 
     public boolean inside(double u, double w) {
