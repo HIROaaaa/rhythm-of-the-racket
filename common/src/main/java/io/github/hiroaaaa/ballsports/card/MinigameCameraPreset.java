@@ -1,7 +1,8 @@
 package io.github.hiroaaaa.ballsports.card;
 
 public enum MinigameCameraPreset {
-    METEOR(45,2.18), ICE(86,2.05), RACE(34,2.35), PAINT(90,1.98), ORB(45,2.1), BOSS(45,2.25);
+    METEOR(45,2.18), ICE(86,2.05), RACE(34,2.35), PAINT(90,1.98), ORB(45,2.1), BOSS(45,2.25),
+    REDLIGHT(36,2.38), MEMORY(86,2.05), RELAY(48,2.20), HAMMER(46,2.22);
     public final double pitch,height,distance;
     MinigameCameraPreset(double pitch,double radius) {
         this.pitch=pitch;
@@ -21,9 +22,11 @@ public enum MinigameCameraPreset {
         return (bits&16)|(dx<0?1:dx>0?2:0)|(dz<0?4:dz>0?8:0);
     }
     public double track(PartyArena a) {
-        if (this!=RACE) return 0;
-        int sum=0;
-        for (int i=0;i<4;i++) if (a.has(i)) sum+=a.x[i];
-        return sum*.00045/Integer.bitCount(a.mask);
+        if (this!=RACE && this!=REDLIGHT) return 0;
+        int sum=0,count=0;
+        for (int i=0;i<4;i++) if (a.has(i)) { sum+=a.x[i]; count++; }
+        if (count==0) return 0;
+        if (this==REDLIGHT) return Math.max(-.16,Math.min(.22,sum*.00036/count+.06));
+        return sum*.00045/count;
     }
 }

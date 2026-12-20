@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class StarlightPartyCameraAndAiTest {
     @Test void smoothRestore() {
         StarlightParty g=new StarlightParty();
-        assertEquals(6,MinigameCameraPreset.values().length);
-        for (int i=1;i<=6;i++) {
+        assertEquals(PartyArena.GAME_COUNT,MinigameCameraPreset.values().length);
+        for (int i=1;i<=PartyArena.GAME_COUNT;i++) {
             g.arena.start(15,i);
             g.phase=INTRO; g.age=0;
             assertEquals(0,MinigameCameraPreset.blend(g,0));
@@ -45,7 +45,7 @@ class StarlightPartyCameraAndAiTest {
             routes+=g.choose(4,r)-g.choose(0,r);
             for (int tier:new int[]{0,4}) {
                 PartyArena a=new PartyArena();
-                a.start(15,3);
+                a.start(15,7);
                 while (!a.tick(r,15,tier)) assertTrue(a.time<400);
                 lead+=(tier==4?1:-1)*a.score[0];
             }

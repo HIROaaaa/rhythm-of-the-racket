@@ -22,7 +22,7 @@ final class PartyClient {
         held=bits;
         if (g.phase==PLAY) {
             int keys=bits&31;
-            if (g.arena.game!=PartyArena.RACE && g.arena.game!=PartyArena.BOSS)
+            if (g.arena.game!=PartyArena.RACE && g.arena.game!=PartyArena.BOSS && g.arena.game!=PartyArena.REDLIGHT)
                 keys=MinigameCameraPreset.project(bits,mc.gameRenderer.getCamera().getYaw(),AirClient.rotation(t));
             AirClient.send(t,64+keys);
             return;

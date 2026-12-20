@@ -155,9 +155,12 @@ final class TableHud {
             c.fill(x+210,y+6,x+308,y+10,0xff36405a);
             c.fill(x+210,y+6,x+210+98*Math.max(0,a.duration()-a.time)/a.duration(),y+10,0xff66edbe);
             for (int i=0;i<4;i++) if (p.has(i)) {
-                String team=a.game<3?"":msg((a.game==5?"role":"team")+a.team[i]);
-                String score=p.phase==PRIZE?"#"+(1+a.place(i))+" +"+a.reward[i]:(a.out[i]!=0?"× ":"")+a.score[i];
-                badge(a.game<3?token(i):a.team[i]==0?RED:BLUE,"#"+(i+1)+" "+team+" "+score,x+78*i,y+19,76,PartyRenderer.COLORS[i]);
+                boolean ffa=PartyArena.isFfa(a.game),bossGame=PartyArena.isBoss(a.game);
+                String team=ffa?"":msg((bossGame?"role":"team")+a.team[i]);
+                String extraTag=a.game==PartyArena.HAMMER && i!=a.boss && a.out[i]==0?"♥"+a.hp[i]+" ":
+                        a.game==PartyArena.RELAY && a.carry[i]>0?"★":"";
+                String score=p.phase==PRIZE?"#"+(1+a.place(i))+" +"+a.reward[i]:(a.out[i]!=0?"× ":extraTag)+a.score[i];
+                badge(ffa?token(i):a.team[i]==0?RED:BLUE,"#"+(i+1)+" "+team+" "+score,x+78*i,y+19,76,PartyRenderer.COLORS[i]);
             }
             keys=msg("hint"+a.game)+(me>=0?"  "+msg("cool",a.cool[me]):"");
         } else {

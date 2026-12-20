@@ -284,7 +284,7 @@ final class GuideLayout {
 
         chapter(21);
         title("party.title");
-        for (int i=1;i<=10;i++) { header("party.h"+i); body("party.b"+i); }
+        for (int i=1;i<=14;i++) { header("party.h"+i); body("party.b"+i); }
 
         chapter(14);
         title("baseball.left");

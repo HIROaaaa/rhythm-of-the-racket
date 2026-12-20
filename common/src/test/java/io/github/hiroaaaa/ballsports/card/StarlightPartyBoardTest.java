@@ -71,7 +71,7 @@ class StarlightPartyBoardTest {
                     assertArrayEquals(g.snapshot(),copy.snapshot());
                 }
             }
-            assertEquals(63,seen);
+            assertEquals((1<<PartyArena.GAME_COUNT)-1,seen);
             assertEquals(WON,g.phase);
             assertEquals(10,g.round);
         }

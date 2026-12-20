@@ -284,6 +284,46 @@ final class PartyRenderer {
             m.box(x+r*cos(j*2.4),.06+(fall?-.42*u*u:.18*arc(u)),z+r*sin(j*2.4),s,s,s,j%4==0?WHITE:color);
         }
     }
+    // 5x5 crisp high-contrast motifs for Memory Match Arena (Star, Gem, Leaf, Flame).
+    private static final String[][] PATTERNS={
+        {"..#..",".###.","#####",".###.","#.#.#"},
+        {"..#..",".###.","#####",".###.","..#.."},
+        {"..##.",".###.","#.###",".###.","#...."},
+        {"..#..",".###.","##.##","#####",".###."}
+    };
+    private static final int[] PAT_BG={0x252d4b,0x1d3147,0x1e382b,0x3f2122};
+    private static final int[] PAT_FG={0xffd23a,0x52e6ff,0x52f280,0xff6038};
+    private static final int[] RAINBOW={0xff6270,0xffb845,0xfff059,0x52f09a,0x56d8ff,0xc57aff};
+    private static void pattern(Mesh m,int id,double size,double y) {
+        if (id<0 || id>3) return;
+        double px=size/5.,half=size/2.;
+        m.box(0,y,0,size,.012,size,PAT_BG[id]);
+        String[] rows=PATTERNS[id];
+        for (int r=0;r<5;r++) for (int c=0;c<5;c++) if (rows[r].charAt(c)=='#') {
+            m.box((c+.5)*px-half,y+.012,(r+.5)*px-half,px*.92,.012,px*.92,
+                    r==2 && c==2?WHITE:PAT_FG[id]);
+        }
+    }
+    private static void beam(Mesh m,double x0,double y0,double z0,double x1,double y1,double z1,int color) {
+        int segs=12;
+        for (int s=0;s<=segs;s++) {
+            double u=s/(double)segs,sz=s%3==0?.038:.024;
+            m.box(x0+(x1-x0)*u,y0+(y1-y0)*u,z0+(z1-z0)*u,sz,sz,sz,s%2==0?WHITE:color);
+        }
+    }
+    private static void miniStar(Mesh m,double x,double y,double z,double s,double now,int col) {
+        MatrixStack a=m.matrices;
+        a.push();
+        a.translate(x,y,z);
+        a.multiply(RotationAxis.POSITIVE_Y.rotation((float)(now*.16)));
+        a.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-25));
+        for (int j=0;j<5;j++) {
+            a.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(72));
+            m.box(0,s*.35,0,s*.42,s*.72,s*.24,col);
+        }
+        m.box(0,0,0,s*.34,s*.34,s*.32,WHITE);
+        a.pop();
+    }
     private static void arena(CardTableBlockEntity t,Mesh m,PartyArena a,double now,float delta) {
         int game=a.game;
         MatrixStack mat=m.matrices;
@@ -318,14 +358,69 @@ final class PartyRenderer {
                 }
                 mat.pop();
             }
-        } else m.box(0,0,0,2,.042,2,game==4?0x217d81:INK);
-        if (game==2) {
+        } else if (game==PartyArena.MEMORY) {
+            m.box(0,-.03,0,2,.024,2,INK);
+            for (int j=0;j<16;j++) {
+                int v=a.grid[j];
+                double x=(2*(j%4)+1.)/4-1,z=(2*(j/4)+1.)/4-1;
+                if (v<0) {
+                    double u=(a.time-fx.changed[j]+delta)/12.;
+                    spray(m,x,z,u,PAT_FG[a.grid[16+j]&3],true);
+                    continue;
+                }
+                mat.push();
+                mat.translate(x,.022,z);
+                if (a.subPhase==0) {
+                    m.box(0,-.02,0,.47,.036,.47,0x3d4868);
+                    pattern(m,v,.39,.016);
+                } else if (a.subPhase==1) {
+                    m.box(0,-.02,0,.47,.036,.47,0x495370);
+                    m.box(0,.016,0,.42,.008,.42,0x677294);
+                    m.box(0,.024,0,.18,.006,.18,0x3a425c);
+                } else {
+                    m.box(0,-.02,0,.47,.036,.47,GOLD);
+                    pattern(m,v,.39,.016);
+                }
+                mat.pop();
+            }
+            // Floating 3D target pattern display board above the north edge.
+            mat.push();
+            mat.translate(0,.44+.02*sin(now*.12),-.78);
+            mat.multiply(RotationAxis.POSITIVE_X.rotationDegrees(74));
+            m.box(0,-.025,0,.56,.038,.56,INK);
+            m.box(0,.008,0,.52,.012,.52,a.subPhase==0?0x506088:GOLD);
+            if (a.subPhase==0) {
+                m.box(0,.022,0,.44,.012,.44,0x273252);
+                m.box(0,.034,-.08,.18,.012,.06,WHITE);
+                m.box(.06,.034,-.02,.06,.012,.09,WHITE);
+                m.box(0,.034,.04,.06,.012,.06,WHITE);
+                m.box(0,.034,.12,.06,.012,.06,GOLD);
+            } else {
+                pattern(m,a.target,.44,.020);
+            }
+            mat.pop();
+        } else if (game==PartyArena.HAMMER) {
+            m.box(0,-.02,0,2,.022,2,0x191d2b);
+            // Circular stone-patterned ring arena.
+            for (int seg=0;seg<24;seg++) {
+                double ang=seg*PI/12;
+                mat.push();
+                mat.multiply(RotationAxis.POSITIVE_Y.rotation((float)ang));
+                m.box(0,0,.45,.26,.042,.9,seg%2==0?0x565e73:0x4b5266);
+                m.box(0,.042,.91,.26,.014,.04,seg%3==0?GOLD:0x788199);
+                mat.pop();
+            }
+            m.box(0,.003,0,.38,.041,.38,0x3f4659);
+            ring(m,0,.046,0,.22,now*.04,0x7e87a1);
+        } else m.box(0,0,0,2,.042,2,game==4?0x217d81:game==PartyArena.RELAY?0x29354f:INK);
+        if (game==2 || game==PartyArena.REDLIGHT) {
             for (int s=-1;s<=1;s+=2) {
                 for (int d=-1;d<=1;d+=2) m.box(s*.9,.043,d*.96,.038,.28,.04,WHITE);
                 m.box(s*.9,.323,0,.04,.046,1.96,s<0?0x50deba:GOLD);
             }
-            for (int j=0;j<5;j++) {
-                m.box(0,.043,(j-2)*.48,2,.003,.012,WHITE);
+            for (int j=0;j<5;j++) m.box(0,.043,(j-2)*.48,2,.003,.012,WHITE);
+            m.box(.9,.044,0,.02,.004,1.92,GOLD);
+            if (game==2) for (int j=0;j<5;j++) {
                 mat.push();
                 mat.translate(a.hurdle(j)*.002,.092,0);
                 if (j%2==0) {
@@ -339,8 +434,68 @@ final class PartyRenderer {
                     }
                 }
                 mat.pop();
+            } else {
+                // Checkered start line + 3D rotatable Starlight Statue + 3-color signal light pole.
+                for (int k=0;k<16;k++) m.box(-.9,.044,(k-7.5)*.12,.03,.005,.12,k%2==0?WHITE:INK);
+                int sigColor=a.subPhase==2?0xff3238:a.subPhase==1?0xffd232:0x36e878;
+                // Statue pedestal & rotating statue
+                m.box(.95,.043,0,.22,.11,.24,0x434a66);
+                m.box(.95,.153,0,.18,.024,.20,GOLD);
+                mat.push();
+                mat.translate(.95,.177,0);
+                double lookYaw=a.subPhase==2?180:0;
+                double shiver=a.subPhase==1?8*sin(now*1.3):0;
+                mat.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float)(lookYaw+shiver)));
+                m.box(0,0,0,.12,.14,.09,0x6e5c9e);
+                m.box(0,.14,0,.13,.13,.12,0xede2c9);
+                m.box(.065,.18,-.028,.018,.028,.024,sigColor);
+                m.box(.065,.18,.028,.018,.028,.024,sigColor);
+                m.box(0,.27,0,.14,.04,.13,GOLD);
+                m.box(.05,.09,-.08,.03,.09,.03,GOLD);
+                m.box(.05,.09,.08,.03,.09,.03,GOLD);
+                mat.pop();
+                // Traffic light pole (Red top, Yellow mid, Green bottom)
+                m.box(.90,.043,-.82,.04,.46,.04,INK);
+                m.box(.90,.28,-.82,.11,.28,.11,0x272d40);
+                for (int li=0;li<3;li++) {
+                    boolean lit=(li==0 && a.subPhase==2)||(li==1 && a.subPhase==1)||(li==2 && a.subPhase==0);
+                    int onCol=li==0?0xff363c:li==1?0xffd633:0x36ee7a;
+                    int offCol=li==0?0x4c1d21:li==1?0x50441c:0x1b4528;
+                    double sz=lit?.088:.066;
+                    m.box(.84,.48-li*.09,-.82,.03,sz,sz,lit?onCol:offCol);
+                    if (lit) m.box(.82,.49-li*.09,-.82,.012,sz*.65,sz*.65,WHITE);
+                }
+                // Warning laser beam toward caught racer
+                if (a.beamTimer>0 && a.beamTarget>=0 && a.beamTarget<4 && a.has(a.beamTarget)) {
+                    double bx=a.x[a.beamTarget]*.002,bz=a.z[a.beamTarget]*.002;
+                    beam(m,.92,.36,0,bx,.12,bz,0xff3840);
+                    spray(m,bx,bz,(14-a.beamTimer+delta)/14.,0xff4a36,false);
+                }
             }
-            m.box(.9,.044,0,.02,.004,1.92,GOLD);
+        }
+        if (game==PartyArena.RELAY) {
+            // Diagonal glowing Red & Blue Star Vault Bases + light pillar burst on score.
+            for (int side=0;side<2;side++) {
+                double bx=(side==0?-PartyArena.RELAY_BASE_X:PartyArena.RELAY_BASE_X)*.002;
+                double bz=(side==0?-PartyArena.RELAY_BASE_Z:PartyArena.RELAY_BASE_Z)*.002;
+                int col=COLORS[side];
+                m.box(bx,.042,bz,.54,.012,.54,col);
+                m.box(bx,.054,bz,.44,.008,.44,WHITE);
+                ring(m,bx,.065,bz,.28,now*.07*(side==0?1:-1),col);
+                for (int cs=-1;cs<=1;cs+=2) for (int cd=-1;cd<=1;cd+=2)
+                    m.box(bx+cs*.25,.045,bz+cd*.25,.04,.16,.04,GOLD);
+                if (a.auxTimer>0 && a.beamTarget==side) {
+                    double u=a.auxTimer/18.;
+                    m.box(bx,.05,bz,.34*u,.85*u,.34*u,GOLD);
+                    spray(m,bx,bz,1-u,GOLD,false);
+                }
+            }
+            // Two small central obstacle bollards.
+            for (int s=-1;s<=1;s+=2) {
+                double px=s*PartyArena.RELAY_PILLAR_OFF*.002,pz=-s*PartyArena.RELAY_PILLAR_OFF*.002;
+                m.box(px,.042,pz,.18,.18,.18,0x6a738f);
+                m.box(px,.222,pz,.20,.026,.20,GOLD);
+            }
         }
         if (game==4) for (int s=-1;s<=1;s+=2) {
             for (int d=-1;d<=1;d+=2) m.box(s*.97,.043,d*.37,.036,.213,.033,WHITE);
@@ -360,6 +515,25 @@ final class PartyRenderer {
         }
         for (int k=0;k<a.kind.length;k++) if (a.kind[k]!=0) {
             double x=a.ox[k]*.002,z=a.oz[k]*.002;
+            if (game==PartyArena.HAMMER) {
+                double rad=(a.oaux[k]+delta*PartyArena.HAMMER_SHOCK_SPEED)*.002;
+                int segs=max(16,(int)(rad*36));
+                for (int j=0;j<segs;j++) {
+                    double ang=j*2*PI/segs;
+                    m.box(x+rad*cos(ang),.056,z+rad*sin(ang),.042,.042,.042,j%3==0?WHITE:0x5ceeff);
+                }
+                continue;
+            }
+            if (game==PartyArena.RELAY) {
+                boolean tossed=a.kind[k]>10;
+                int val=tossed?a.kind[k]-10:a.kind[k];
+                int col=val==3?RAINBOW[((int)(now*.35))%RAINBOW.length]:GOLD;
+                double y=.12+(tossed?.18*arc(a.oaux[k]/(double)PartyArena.RELAY_PASS_TICKS):.02*sin(now*.2+k));
+                miniStar(m,x,y,z,val==3?.13:.088,now,col);
+                if (tossed) for (int j=1;j<=3;j++)
+                    m.box(x-j*a.vx[k]*.0015,y-.02*j,z-j*a.vz[k]*.0015,.034-.007*j,.034-.007*j,.034-.007*j,col);
+                continue;
+            }
             if (a.kind[k]<0) {
                 double u=(-a.kind[k]-1-delta)/24,y=.05+.68*u;
                 ring(m,x,.053,z,.23*u,0,0xff3232);
@@ -401,14 +575,41 @@ final class PartyRenderer {
             }
         }
         PartyArena prev=t.previousArena;
-        for (int i=0;i<4;i++) if (a.has(i) && (a.out[i]==0 || game==2)) {
+        for (int i=0;i<4;i++) if (a.has(i) && (a.out[i]==0 || game==2 || game==PartyArena.REDLIGHT)) {
             double x=(prev.x[i]+(a.x[i]-prev.x[i])*delta)*.002,z=(prev.z[i]+(a.z[i]-prev.z[i])*delta)*.002;
             double y=.045+(game==5 && i==a.boss?.07:0);
-            if (game>=3) m.box(x,y,z,.116,.005,.116,COLORS[a.team[i]]);
-            if (a.jump[i]>0) y+=.14*arc(a.jump[i]/(game==1?17.:game==2?12.:game==5?PartyArena.DASH_TICKS:5.));
-            if (game==5 && a.jump[i]>0) for (int k=1;k<=4;k++)
+            if (!PartyArena.isFfa(game)) m.box(x,y,z,.116,.005,.116,COLORS[a.team[i]]);
+            double jumpDiv=game==1?17.:game==2?12.:game==5?PartyArena.DASH_TICKS:
+                    game==PartyArena.HAMMER?PartyArena.HAMMER_JUMP_TICKS:
+                    game==PartyArena.REDLIGHT?PartyArena.RED_DASH_TICKS:
+                    game==PartyArena.MEMORY?6.:game==PartyArena.RELAY?PartyArena.DASH_TICKS:5.;
+            if (a.jump[i]>0) y+=(game==PartyArena.HAMMER?.19:.14)*arc(a.jump[i]/jumpDiv);
+            if ((game==5 || game==PartyArena.RELAY) && a.jump[i]>0) for (int k=1;k<=4;k++)
                 m.box(x+(prev.x[i]-a.x[i])*.002*k,y+.05,z+(prev.z[i]-a.z[i])*.002*k,.033,.063,.033,COLORS[i]);
+            if (game==PartyArena.RELAY && a.boost[i]>0) ring(m,x,y+.015,z,.095,now*.25,0x63f5c8);
             figure(m,i,x,y,z,now,game==2 || (a.input[i]&15)!=0,a.stun[i]>0);
+            if (game==PartyArena.REDLIGHT && a.out[i]!=0) spray(m,x,z,((a.time%20)+delta)/20.,GOLD,false);
+            if (game==PartyArena.RELAY && a.carry[i]>0) {
+                int col=a.carry[i]==3?RAINBOW[((int)(now*.35))%RAINBOW.length]:GOLD;
+                miniStar(m,x,y+.25,z,a.carry[i]==3?.11:.078,now,col);
+            }
+            if (game==PartyArena.HAMMER && i==a.boss) {
+                // Giant glowing 3D energy hammer + charge warning ring.
+                if (a.charge>0) ring(m,x,.05,z,PartyArena.HAMMER_DIRECT_R*.002,now*.3,0xff4838);
+                if (a.auxTimer>0) spray(m,x,z,(12-a.auxTimer+delta)/12.,0xd4c8b4,false);
+                mat.push();
+                mat.translate(x,y+.12,z);
+                float lift=a.charge>0?-65f*(1-a.charge/(float)PartyArena.HAMMER_CHARGE_TICKS)-20f:
+                        a.auxTimer>6?48f:0f;
+                mat.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(lift));
+                m.box(.08,.04,0,.032,.22,.032,0x8a5230);
+                m.box(.08,.24,0,.15,.09,.09,0x58e4ff);
+                m.box(.08,.25,0,.16,.04,.095,GOLD);
+                mat.pop();
+            } else if (game==PartyArena.HAMMER && a.out[i]==0) {
+                for (int h=0;h<a.hp[i];h++)
+                    m.box(x+(h-(a.hp[i]-1)*.5)*.05,y+.21,z,.032,.032,.024,0xff4c58);
+            }
         }
     }
 }
