@@ -105,6 +105,9 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	private int shotSequence;
 	private long humanRackGraceUntilTick;
 	private int maidDifficulty = -1;
+	private UUID lastShooterUuid;
+	private UUID consecutivePotOwner;
+	private int consecutivePotShots;
 
 	private final UUID[] seatUuids = new UUID[MAX_SEATS];
 	private final BilliardsMaidStateLogic.SeatKind[] seatKinds = new BilliardsMaidStateLogic.SeatKind[MAX_SEATS];
@@ -366,6 +369,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			} else {
 				be.notifyShotOutcome(world, pos, outcome);
 			}
+			be.recordBilliardsShotAdvancements(world, outcome);
 		}
 		be.markDirtyAndSync();
 	}
@@ -407,6 +411,9 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 
 	private void rackForSeat(int breakingSeat, boolean practice) {
 		this.dismissedMaids.clear();
+		this.lastShooterUuid = null;
+		this.consecutivePotOwner = null;
+		this.consecutivePotShots = 0;
 		this.matchEngine = BilliardsMatchEngine.rackFor(this.gameMode, this.matchFormat, this.dims, breakingSeat);
 		this.matchEngine.restorePractice(practice, 0);
 		this.shotDeadline = 0L;
@@ -576,10 +583,22 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 				return false;
 			}
 		}
+		boolean wasBreakReady = this.matchEngine.phase() == MatchPhase.BREAK_READY;
 		if (!submitShot(input)) {
 			return false;
 		}
 		if (this.world != null && !this.world.isClient) {
+			this.lastShooterUuid = (shooter instanceof ServerPlayerEntity) ? shooter.getUuid() : null;
+			if (shooter instanceof ServerPlayerEntity) {
+				ServerPlayerEntity sp = (ServerPlayerEntity) shooter;
+				if (wasBreakReady) {
+					io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(sp, "billiards_first_pot");
+				}
+				BallState cueAfter = this.matchEngine.findBall(BallId.CUE_BALL);
+				if (cueAfter != null && cueAfter.vy() > 0.0) {
+					io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(sp, "billiards_trick_shot");
+				}
+			}
 			float eff = (float) input.effectivePower();
 			float vol = BilliardsImpactAudio.cueVolume(eff);
 			float pitch = 0.94F + 0.12F * eff + (this.world.getRandom().nextFloat() - 0.5F) * 0.04F;
@@ -1272,6 +1291,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 						outcome.winner() == PlayerSeat.PLAYER_ONE ? 0 : 1);
 				return;
 			}
+			grantStandaloneWinAdvancements(sw, outcome.winner());
 			String winKey = this.gameMode == BilliardsGameMode.SNOOKER
 					? "message.ballsports.billiards.snooker.win"
 					: (this.gameMode == BilliardsGameMode.NINE_BALL
@@ -1311,6 +1331,65 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 					this.activeShooterText()).formatted(Formatting.YELLOW);
 		}
 		sendNearby(notice, false);
+	}
+
+	private void recordBilliardsShotAdvancements(World world, EightBallRuleEngine.ShotOutcome outcome) {
+		if (!(world instanceof ServerWorld) || outcome == null) {
+			return;
+		}
+		boolean legalPot = !outcome.isFoul() && !outcome.pocketedBalls().isEmpty();
+		if (this.lastShooterUuid != null && legalPot) {
+			if (!this.lastShooterUuid.equals(this.consecutivePotOwner)) {
+				this.consecutivePotOwner = this.lastShooterUuid;
+				this.consecutivePotShots = 1;
+			} else {
+				this.consecutivePotShots++;
+			}
+			ServerWorld sw = (ServerWorld) world;
+			ServerPlayerEntity shooter = sw.getServer() == null ? null
+					: sw.getServer().getPlayerManager().getPlayer(this.lastShooterUuid);
+			if (shooter != null) {
+				io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(shooter, "billiards_first_pot");
+				if (this.consecutivePotShots >= 2) {
+					io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(shooter, "billiards_trick_shot");
+				}
+			}
+		} else {
+			this.consecutivePotOwner = null;
+			this.consecutivePotShots = 0;
+		}
+		this.lastShooterUuid = null;
+	}
+
+	private void grantStandaloneWinAdvancements(ServerWorld sw, PlayerSeat winner) {
+		if (sw.getServer() == null) {
+			return;
+		}
+		int first = winner == PlayerSeat.PLAYER_ONE ? 0 : 1;
+		grantBilliardsSeat(sw, first, "billiards_win");
+		grantBilliardsSeat(sw, first + 2, "billiards_win");
+		boolean hasMaid = false;
+		for (int i = 0; i < MAX_SEATS; i++) {
+			if (this.seatUuids[i] != null && BilliardsMaidBridge.tryIsMaid(sw.getEntity(this.seatUuids[i]))) {
+				hasMaid = true;
+				break;
+			}
+		}
+		if (hasMaid) {
+			for (int i = 0; i < MAX_SEATS; i++) {
+				grantBilliardsSeat(sw, i, "maid_sparring");
+			}
+		}
+	}
+
+	private void grantBilliardsSeat(ServerWorld sw, int seat, String advId) {
+		if (seat < 0 || seat >= MAX_SEATS || this.seatUuids[seat] == null || sw.getServer() == null) {
+			return;
+		}
+		ServerPlayerEntity player = sw.getServer().getPlayerManager().getPlayer(this.seatUuids[seat]);
+		if (player != null) {
+			io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(player, advId);
+		}
 	}
 
 	private static Text groupText(BallGroup group) {

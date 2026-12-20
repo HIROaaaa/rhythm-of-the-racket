@@ -212,6 +212,10 @@ public class ShuttlecockEntity extends Entity {
 		world.spawnEntity(shuttle);
 		if (!world.isClient) {
 			ScoreboardMatchRegistry.onBadmintonShuttleHit(shuttle, server, true);
+			if (server instanceof net.minecraft.server.network.ServerPlayerEntity) {
+				io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(
+						(net.minecraft.server.network.ServerPlayerEntity) server, "badminton_first_serve");
+			}
 			ModNetworking.broadcastShuttleMotion(shuttle);
 		}
 		world.playSound(null, shuttle.getX(), shuttle.getY(), shuttle.getZ(),
@@ -1034,6 +1038,10 @@ public class ShuttlecockEntity extends Entity {
 
 		boolean legalHit = ScoreboardMatchRegistry.onBadmintonShuttleHit(this, hitter, wasServe);
 		if (legalHit) {
+			if (hitter instanceof net.minecraft.server.network.ServerPlayerEntity) {
+				io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(
+						(net.minecraft.server.network.ServerPlayerEntity) hitter, "badminton_first_serve");
+			}
 			checkNet(contact);
 		} else {
 			this.setPhysicsVelocity(Vec3d.ZERO);

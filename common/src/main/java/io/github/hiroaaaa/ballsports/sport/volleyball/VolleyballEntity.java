@@ -222,6 +222,10 @@ public final class VolleyballEntity extends Entity {
         setVelocity(dir.multiply(speed).add(0,lift,0));
         syncMotion();
         animate(actor,type);
+        if (actor instanceof net.minecraft.server.network.ServerPlayerEntity && (type == Shot.SERVE || type == Shot.SPIKE)) {
+            io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(
+                    (net.minecraft.server.network.ServerPlayerEntity) actor, "volleyball_first_action");
+        }
         boolean spike = type == Shot.SPIKE;
         playSound(spike ? SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST : SoundEvents.ENTITY_SNOWBALL_THROW,.62F,spike ? 1.2F+.45F*(float)power : .8F);
         int count = 8 + (int)(12*power);

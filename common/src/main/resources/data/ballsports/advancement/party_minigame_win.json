@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:party_first_star",
+	"display": {
+		"icon": {
+			"id": "ballsports:card_table"
+		},
+		"title": {
+			"translate": "advancement.pingpong.party_minigame_win.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.party_minigame_win.desc"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"won": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

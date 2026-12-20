@@ -1160,6 +1160,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         emitVfx(ev);
         emitVoice(ev);
         dispatchEvent(ev);
+        grantXiangqiAdvancements(ev);
         if (!board.isOngoing()) {
             playing = false;
             virtualAiMask = 0;
@@ -1173,6 +1174,42 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             resetTurnClocks();
         }
         sync();
+    }
+
+    private ServerPlayerEntity advPlayer(int seat) {
+        if (seat < 0 || seat >= 2 || owners[seat] == null || !(world instanceof ServerWorld)) {
+            return null;
+        }
+        ServerWorld sw = (ServerWorld) world;
+        return sw.getServer() == null ? null : sw.getServer().getPlayerManager().getPlayer(owners[seat]);
+    }
+
+    private void grantXiangqiAdvancements(XiangqiMoveEvent ev) {
+        if (!(world instanceof ServerWorld)) {
+            return;
+        }
+        if (ev.hasTag(XiangqiMoveEvent.Type.CHECK) && ev.actor != null) {
+            ServerPlayerEntity actor = advPlayer(ev.actor.id);
+            if (actor != null) {
+                io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(actor, "xiangqi_check");
+            }
+        }
+        if (!board.isOngoing()) {
+            if (board.winner() != null) {
+                ServerPlayerEntity winner = advPlayer(board.winner().id);
+                if (winner != null) {
+                    io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(winner, "xiangqi_win");
+                }
+            }
+            if (isMaidSeat(0) || isMaidSeat(1)) {
+                for (int s = 0; s < 2; s++) {
+                    ServerPlayerEntity player = advPlayer(s);
+                    if (player != null) {
+                        io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(player, "maid_sparring");
+                    }
+                }
+            }
+        }
     }
 
     private void emitMoveSounds(XiangqiMoveEvent ev) {

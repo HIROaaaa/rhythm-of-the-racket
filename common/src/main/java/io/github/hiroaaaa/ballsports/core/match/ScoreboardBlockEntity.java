@@ -2290,6 +2290,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
 			spawnCelebrationEffects(world, true);
 			ScoreboardMatchRegistry.triggerVictoryCelebration(world, this, winner == 0, 140);
+			grantMatchWinAdvancements(world, winner == 0);
 			releaseBilliardsVenue();
 			this.matchSession = null;
 		} else {
@@ -2699,6 +2700,17 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.doublesMode) {
 			grantTeamAdvancement(world, aWon, "win_doubles");
 		}
+		if (this.isBadmintonMode()) {
+			grantTeamAdvancement(world, aWon, "badminton_win");
+		} else if (this.isVolley()) {
+			grantTeamAdvancement(world, aWon, "volleyball_win");
+			if (this.volleyRule != null
+					&& this.volleyRule.variant == io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballCourtVariant.BEACH) {
+				grantTeamAdvancement(world, aWon, "beach_volleyball_win");
+			}
+		} else if (this.isBilliardsMode()) {
+			grantTeamAdvancement(world, aWon, "billiards_win");
+		}
 		UUID loser1 = aWon ? this.participantB : this.participantA;
 		UUID loser2 = aWon ? this.participantB2 : this.participantA2;
 		boolean beatLunatic = isLunaticEntity(world, loser1) || isLunaticEntity(world, loser2);
@@ -2709,6 +2721,31 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (beatGodlike) {
 			grantTeamAdvancement(world, aWon, "defeat_godlike_maid");
 		}
+		if (hasMaidParticipant(world)) {
+			grantTeamAdvancement(world, true, "maid_sparring");
+			grantTeamAdvancement(world, false, "maid_sparring");
+		}
+	}
+
+	private boolean hasMaidParticipant(ServerWorld world) {
+		if (this.isNoRulesMode()) {
+			for (int i = 0; i < this.noRulesTeamA.size(); i++) {
+				if (isMaidUuid(world, this.noRulesTeamA.get(i))) return true;
+			}
+			for (int i = 0; i < this.noRulesTeamB.size(); i++) {
+				if (isMaidUuid(world, this.noRulesTeamB.get(i))) return true;
+			}
+			return false;
+		}
+		return isMaidUuid(world, this.participantA) || isMaidUuid(world, this.participantA2)
+				|| isMaidUuid(world, this.participantB) || isMaidUuid(world, this.participantB2);
+	}
+
+	private static boolean isMaidUuid(ServerWorld world, UUID uuid) {
+		if (uuid == null) {
+			return false;
+		}
+		return ScoreboardMatchRegistry.isMaidEntity(world.getEntity(uuid));
 	}
 
 	private static boolean isLunaticEntity(ServerWorld world, UUID uuid) {

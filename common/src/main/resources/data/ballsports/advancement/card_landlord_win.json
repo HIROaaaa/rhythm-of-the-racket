@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:root",
+	"display": {
+		"icon": {
+			"id": "ballsports:card_table"
+		},
+		"title": {
+			"translate": "advancement.pingpong.card_landlord_win.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.card_landlord_win.desc"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"won": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

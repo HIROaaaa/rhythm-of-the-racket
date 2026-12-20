@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:spirit_skill_cast",
+	"display": {
+		"icon": {
+			"id": "ballsports:mahjong_parlor_builder"
+		},
+		"title": {
+			"translate": "advancement.pingpong.spirit_riichi_win.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.spirit_riichi_win.desc"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"won": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

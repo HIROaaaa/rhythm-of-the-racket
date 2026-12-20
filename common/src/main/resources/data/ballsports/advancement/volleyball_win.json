@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:volleyball_first_action",
+	"display": {
+		"icon": {
+			"id": "ballsports:volleyball_hall"
+		},
+		"title": {
+			"translate": "advancement.pingpong.volleyball_win.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.volleyball_win.desc"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"won": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

@@ -403,6 +403,9 @@ public final class MaidPingPongCompat {
 						|| (((EntityMaid) mob).getTask() != null
 								&& MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid()))
 		);
+		io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.registerMaidEntityHook(
+				entity -> entity instanceof EntityMaid
+		);
 		ScoreboardMatchRegistry.registerMaidMatchBallBridge(new ScoreboardMatchRegistry.MaidMatchBallBridge() {
 			@Override
 			public int countMatchBalls(LivingEntity entity, BlockPos boardPos, UUID sessionUuid) {
