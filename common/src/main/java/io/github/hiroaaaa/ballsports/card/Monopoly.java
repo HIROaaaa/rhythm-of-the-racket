@@ -158,14 +158,15 @@ public final class Monopoly {
             default:return 0;
         }
     }
-    public boolean advance(Random rng,long now) {
+    public boolean advance(Random rng,long now) { return advance(rng,now,false); }
+    public boolean advance(Random rng,long now,boolean fast) {
         if (!active() || duration()==0) return false;
-        if (phase==MOVE && from+steps>=32 && now-since>=(32-from)*5 && changed<since) {
+        if (phase==MOVE && from+steps>=32 && now-since>=BoardHud.delay((32-from)*5,fast) && changed<since) {
             cash[turn]+=salary;
             event(MOVE,-1,salary,-1,now);
             return true;
         }
-        if (now-since<duration()) return false;
+        if (now-since<BoardHud.delay(duration(),fast)) return false;
         switch (phase) {
             case DICE:
                 if (jail[turn]>0) {
@@ -232,6 +233,12 @@ public final class Monopoly {
         return true;
     }
 
+    public int[] funding() {
+        java.util.List<Integer> ops=new java.util.ArrayList<Integer>();
+        for (int i=SELL;i<REDEEM;i++) if (legal(i)) ops.add(i);
+        ops.sort(java.util.Comparator.comparingInt(op->op>=LOAN?price(op&31)/20:cost(op&31)/2));
+        return ops.stream().mapToInt(Integer::intValue).toArray();
+    }
     public int choose(int tier,Random policy) {
         int i=pos[turn],money=cash[turn],risk=0,free=0;
         for (int j=0;j<32;j++) if (owner[j]<0 && GROUP[j]>=0) free++;

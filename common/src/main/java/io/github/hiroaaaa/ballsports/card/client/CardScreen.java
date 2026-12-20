@@ -171,8 +171,10 @@ public final class CardScreen extends Screen {
             String name=table.maidSeat(i)?table.maidName(i):p==null?label("vacant").getString():p.getName().getString();
             if (i<table.rules.seats()) control(190,47+20*i,110,"#"+(i+1)+" "+name,()->{},false);
         }
-        control(10,128,175,label("maid_difficulty",table.rules.maidDifficulty().label().getString()).getString(),
+        control(10,128,82,table.rules.maidDifficulty().label().getString(),
                 ()->sendDirect(CardTableBlockEntity.AIR_ACTION,5),edit);
+        control(94,128,91,Text.translatable("board.ballsports.speed"+(table.fast?1:0)).getString(),
+                ()->sendDirect(CardTableBlockEntity.AIR_ACTION,200),edit);
         control(190,128,110,label("maid").getString(),()->{panel=true;clearAndInit();manage(28,0);},edit);
         control(10,151,140,Text.translatable("air.ballsports.join").getString(),()->manage(23,0),edit && mountedSeat()<0);
         control(155,151,145,Text.translatable("air.ballsports.start").getString(),

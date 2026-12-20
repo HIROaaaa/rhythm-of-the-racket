@@ -9,6 +9,7 @@ public final class AirGame {
     public static final int FIVE=1, PENALTY=2, STACK=4, CHAIN=8;
     public static final int ROLL=0, DICE=1, PICK=2, FLIGHT=3, PASS=4, WON=5;
     public int options=PENALTY|STACK|CHAIN, mask, turn, phase, die, sixes, last=-1;
+    public int round=1;
     public int moving=-1, victims, from, duration;
     public long since;
     public final int[] planes=new int[16], before=new int[16];
@@ -23,6 +24,7 @@ public final class AirGame {
 
     public void start(int seats,long now) {
         if (Integer.bitCount(seats)<2 || (seats&15)!=seats) throw new IllegalArgumentException();
+        round=1;
         mask=seats;
         turn=Integer.numberOfTrailingZeros(mask);
         Arrays.fill(planes,-1);
@@ -128,7 +130,10 @@ public final class AirGame {
     }
 
     public boolean advance(long now) {
-        if (now-since<duration) return false;
+        return advance(now,duration);
+    }
+    public boolean advance(long now,int ticks) {
+        if (now-since<ticks) return false;
         if (phase==DICE) {
             if (sixes==3 && (options&PENALTY)!=0) {
                 System.arraycopy(planes,0,before,0,16);
@@ -146,6 +151,7 @@ public final class AirGame {
             else {
                 if (die!=6 || phase==PASS && sixes==3 && (options&PENALTY)!=0) {
                     do { turn=(turn+1)%4; } while ((mask>>turn&1)==0);
+                    if (turn==Integer.numberOfTrailingZeros(mask)) round++;
                     last=-1;
                     sixes=0;
                 }

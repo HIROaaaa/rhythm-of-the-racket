@@ -16,7 +16,7 @@ final class AirRenderer {
 
     static void render(CardTableBlockEntity table,Mesh m,float delta,AirGame a) {
         MatrixStack mat=m.matrices;
-        double time=table.getWorld().getTime()+delta, age=max(0,time-a.since);
+        double time=table.getWorld().getTime()+delta, age=max(0,(time-a.since)*(table.quick(a.turn)?1.5:1));
         m.texture("air");
         m.top(0,TOP,0,2,2,0xffffff);
         m.texture("grain");

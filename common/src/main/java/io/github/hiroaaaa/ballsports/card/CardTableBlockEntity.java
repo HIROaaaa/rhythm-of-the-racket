@@ -19,6 +19,7 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import io.github.hiroaaaa.ballsports.card.BoardHud.Event;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
@@ -131,6 +132,88 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     public AirGame air;
+    public boolean fast;
+    public final BoardHud.Feed feed=new BoardHud.Feed();
+    private int lastPhase=-1,lastItem,lastRound,lastDoubles;
+    private long lastChange=-100;
+    public boolean quick(int seat) { return fast && maidSeat(seat); }
+
+    private void mood(int seat,boolean happy) {
+        if (!maidSeat(seat)) return;
+        ServerWorld server=(ServerWorld)world;
+        net.minecraft.entity.Entity e=server.getEntity(occupant(seat));
+        if (e==null) return;
+        server.spawnParticles(happy?ParticleTypes.HEART:ParticleTypes.SMOKE,e.getX(),e.getY()+e.getHeight()+.18,
+                e.getZ(),3,.13,.06,.13,.015);
+    }
+    private void recordBoard() {
+        long now=world.getTime();
+        int mask=party!=null?party.mask:mono!=null?mono.mask:air.mask;
+        if (mask==0) {
+            feed.entries.clear();
+            lastPhase=-1;
+            lastChange=-100;
+            lastItem=lastRound=lastDoubles=0;
+            return;
+        }
+        int seat=party!=null?party.turn:mono!=null?mono.turn:air.turn;
+        int phase=party!=null?party.phase:mono!=null?mono.phase:air.phase;
+        boolean changed=lastPhase!=phase;
+        if (party!=null) {
+            if (party.used!=0 && party.used!=lastItem) feed.add(Event.ITEM,seat,party.used,now);
+            lastItem=party.used;
+            if (party.stolen>=0) {
+                mood(party.stolen,false);
+                feed.add(Event.STEAL,seat,party.stolen+1,now);
+                party.stolen=-1;
+            }
+            if (party.round!=lastRound && party.limit-party.round==2) feed.add(Event.SPRINT,seat,0,now);
+            lastRound=party.round;
+            if (changed && phase==StarlightParty.STAR) {
+                feed.add(Event.STAR,seat,0,now);
+                mood(seat,true);
+            }
+            if (changed && (phase==StarlightParty.PRIZE || phase==StarlightParty.WON)) {
+                boolean end=phase==StarlightParty.WON;
+                for (int i=0;i<4;i++) if (party.has(i)) {
+                    boolean first=(end?party.rank(i):party.arena.place(i))==0;
+                    mood(i,first);
+                    if (first) feed.add(end?Event.WIN:Event.PRIZE,i,0,now);
+                }
+            }
+        } else if (mono!=null) {
+            if (mono.changed!=lastChange) {
+                lastChange=mono.changed;
+                if (mono.recipient>=0) {
+                    feed.add(Event.RENT,seat,-mono.amount,now);
+                    if (mono.amount<=-100) { mood(seat,false); mood(mono.recipient,true); }
+                } else if (mono.action==Monopoly.CLAIM) feed.add(Event.CLAIM,seat,mono.mark,now);
+                else if (mono.action>=Monopoly.BUILD)
+                    feed.add(new Event[]{Event.BUILD,Event.SELL,Event.LOAN,Event.REDEEM}[mono.action/32-1],seat,mono.mark,now);
+            }
+            if (changed && phase==Monopoly.DRAW) feed.add(Event.DRAW,seat,mono.card,now);
+            if (changed && phase==Monopoly.OUT) feed.add(Event.OUT,seat,0,now);
+            if (changed && phase==Monopoly.JAIL) {
+                feed.add(lastPhase==Monopoly.DICE && lastDoubles==2?Event.TRIPLE:Event.JAIL,seat,0,now);
+                mood(seat,false);
+            }
+            lastDoubles=mono.doubles;
+        } else if (changed && phase==AirGame.FLIGHT) {
+            AirGame.Route route=air.replay();
+            if (route.fly || route.end-air.from>air.die) feed.add(route.fly?Event.FLY:Event.HOP,seat,route.end,now);
+            if (air.victims!=0) {
+                feed.add(Event.HIT,seat,Integer.bitCount(air.victims),now);
+                mood(seat,true);
+                for (int i=0;i<4;i++) if ((mask>>i&1)!=0 && (air.victims>>(4*air.color(i))&15)!=0) mood(i,false);
+            }
+        }
+        if (changed && (mono!=null && phase==Monopoly.WON || air!=null && phase==AirGame.WON)) {
+            feed.add(Event.WIN,seat,0,now);
+            mood(seat,true);
+        }
+        lastPhase=phase;
+    }
+
     public Monopoly mono;
     public StarlightParty party,oldParty;
     public final PartyArena previousArena=new PartyArena();
@@ -147,7 +230,7 @@ public class CardTableBlockEntity extends BlockEntity {
         int bots=0;
         for (int i=0;i<4;i++) if (maidSeat(i)) bots|=1<<i;
         int before=party.phase,used=party.used;
-        party.tick(RANDOM,bots,rules.maidTier());
+        party.tick(RANDOM,bots,rules.maidTier(),fast);
         if (before!=party.phase || party.age==0 || used!=party.used) {
             sync();
         } else if (party.phase==StarlightParty.PLAY || party.age<=110)
@@ -221,7 +304,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (!mono.active()) return;
         if (mono.mask!=(mono.mask&airSeats()) || !airMounted()) { stopTable(); return; }
         long now=world.getTime();
-        if (mono.advance(RANDOM,now)) {
+        if (mono.advance(RANDOM,now,quick(mono.turn))) {
             if (mono.phase==Monopoly.WON) cue(BoardCue.CHAMPION);
             else if (mono.phase==Monopoly.JAIL) cue(BoardCue.JAIL);
             else if (mono.phase==Monopoly.DRAW) cue(BoardCue.DRAW);
@@ -232,9 +315,9 @@ public class CardTableBlockEntity extends BlockEntity {
                 ((ServerWorld)world).spawnParticles(ParticleTypes.WAX_ON,pos.getX()+.5,pos.getY()+1.2,pos.getZ()+.5,6,.4,.1,.4,.02);
             }
             sync();
-        } else if (mono.duration()==0 && maidSeat(mono.turn) && now-Math.max(mono.changed,mono.since)>=18)
+        } else if (mono.duration()==0 && maidSeat(mono.turn) && now-Math.max(mono.changed,mono.since)>=BoardHud.delay(18,fast))
             monoMove(mono.choose(rules.maidTier(),java.util.concurrent.ThreadLocalRandom.current()),now);
-        else if (mono.phase==Monopoly.DICE && (now-mono.since==13 || now-mono.since==19))
+        else if (mono.phase==Monopoly.DICE && (now-mono.since==BoardHud.delay(13,quick(mono.turn)) || now-mono.since==BoardHud.delay(19,quick(mono.turn))))
             cue(BoardCue.DICE);
     }
 
@@ -275,6 +358,10 @@ public class CardTableBlockEntity extends BlockEntity {
                     player.sendMessage(Text.translatable("air.ballsports.wait"),true);
                     return;
                 }
+                feed.entries.clear();
+                lastChange=-100;
+                lastPhase=-1;
+                lastRound=lastDoubles=lastItem=0;
                 if (party!=null) party.start(airSeats(),RANDOM);
                 else if (mono!=null) mono.start(airSeats(),now);
                 else air.start(airSeats(),now);
@@ -286,6 +373,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 if (value==2) mono.salary=mono.salary==300?100:mono.salary+100;
                 if (value==3) mono.limit=mono.limit==0?30:mono.limit==30?50:0;
             } else if (air!=null && value>=1 && value<=4) air.options^=1<<(value-1);
+            else if (value==200) fast=!fast;
             else if (value==5) rules.selectMaidDifficulty((rules.maidTier()+1)%5);
             else return;
         } else {
@@ -311,25 +399,26 @@ public class CardTableBlockEntity extends BlockEntity {
         if (!playing) return;
         if (air.mask!=airSeats() || !airMounted()) { stopTable(); return; }
         long elapsed=now-air.since;
-        if (air.phase==AirGame.DICE && (elapsed==13 || elapsed==19 || elapsed==23))
+        boolean fastTurn=quick(air.turn);
+        if (air.phase==AirGame.DICE && (elapsed==BoardHud.delay(13,fastTurn) || elapsed==BoardHud.delay(19,fastTurn) || elapsed==BoardHud.delay(23,fastTurn)))
             sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.45f,1.4f);
         if (air.phase==AirGame.FLIGHT && elapsed>0 && elapsed<=air.duration) {
             int end=air.planes[air.moving];
             int landing=air.duration-(air.victims!=0 || end==56?14:0);
-            if (elapsed==landing && air.victims!=0) cue(BoardCue.CRASH);
-            else if (elapsed==landing && end==56) cue(BoardCue.HOME);
-            else if (elapsed==4*air.die && air.from>=0 && end-air.from>=12)
+            if (elapsed==BoardHud.delay(landing,fastTurn) && air.victims!=0) cue(BoardCue.CRASH);
+            else if (elapsed==BoardHud.delay(landing,fastTurn) && end==56) cue(BoardCue.HOME);
+            else if (elapsed==BoardHud.delay(4*air.die,fastTurn) && air.from>=0 && end-air.from>=12)
                 cue(BoardCue.FLY);
             else if (elapsed==1 && air.from<0) cue(BoardCue.TAKEOFF);
-            else if (elapsed==4*air.die && end-air.from>air.die) cue(BoardCue.HOP);
-            else if (elapsed==landing-4 && end==34 && air.from+air.die==18) cue(BoardCue.HOP);
-            else if (elapsed<=landing && (elapsed%4==0 || elapsed==landing))
+            else if (elapsed==BoardHud.delay(4*air.die,fastTurn) && end-air.from>air.die) cue(BoardCue.HOP);
+            else if (elapsed==BoardHud.delay(landing-4,fastTurn) && end==34 && air.from+air.die==18) cue(BoardCue.HOP);
+            else if (elapsed<=landing && (elapsed%4==0 || elapsed==BoardHud.delay(landing,fastTurn)))
                 sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_OFF,.3f,1.6f);
         }
-        if (air.advance(now)) {
+        if (air.advance(now,BoardHud.delay(air.duration,quick(air.turn)))) {
             if (air.phase==AirGame.WON) cue(BoardCue.CHAMPION);
             sync();
-        } else if (maidSeat(air.turn) && elapsed>=12+rules.maidTier()*3) {
+        } else if (maidSeat(air.turn) && elapsed>=BoardHud.delay(12+rules.maidTier()*3,fast)) {
             if (air.phase==AirGame.ROLL) air.roll(1+RANDOM.nextInt(6),now);
             else if (air.phase==AirGame.PICK) air.move(air.choose(rules.maidDifficulty(),RANDOM),now);
             else return;
@@ -1546,6 +1635,7 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private void sync() {
+        if (board() && world instanceof ServerWorld) recordBoard();
         revision++;
         locked = vault.locked() || ready!=0;
         playing = party!=null?party.active():mono!=null?mono.active():air!=null?air.mask!=0 && air.phase!=AirGame.WON:vault.playing();
@@ -1561,6 +1651,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private NbtCompound view(RegistryWrapper.WrapperLookup lookup) {
         NbtCompound tag = new NbtCompound();
         rules.write(tag);
+        tag.putBoolean("fastBoard",fast);
         if (party!=null) tag.putIntArray("partyOptions",new int[]{party.limit,party.initial});
         if (mono!=null) tag.putIntArray("estateOptions",new int[]{mono.initial,mono.salary,mono.limit});
         if (air!=null) tag.putInt("airOptions",air.options);
@@ -1587,12 +1678,14 @@ public class CardTableBlockEntity extends BlockEntity {
 
     @Override public NbtCompound toInitialChunkDataNbt(RegistryWrapper.WrapperLookup lookup) {
         NbtCompound tag = view(lookup);
+        if (board() && world!=null) tag.putLongArray("boardFeed",feed.snapshot(world.getTime()));
         if (party!=null) tag.putIntArray("party",party.snapshot());
         if (mono!=null) tag.putIntArray("estate",mono.snapshot());
         if (air!=null) {
             tag.putIntArray("airState",new int[]{air.mask,air.turn,air.phase,air.die,air.sixes,air.moving,air.victims,air.from,air.duration});
             tag.putIntArray("planes",air.planes);
             tag.putIntArray("before",air.before);
+            tag.putInt("airRound",air.round);
             tag.putLong("airSince",air.since);
         }
         tag.putInt("cardRound",roundId);
@@ -1638,6 +1731,8 @@ public class CardTableBlockEntity extends BlockEntity {
         super.readNbt(tag, lookup);
         CardRules.Game previous=rules.game();
         rules.read(tag);
+        fast=tag.getBoolean("fastBoard");
+        feed.restore(tag.getLongArray("boardFeed"));
         swapping=tag.getBoolean("swap");
         if (previous!=rules.game()) updateBoard();
         if (party!=null) {
@@ -1661,6 +1756,7 @@ public class CardTableBlockEntity extends BlockEntity {
             if (a.length==9 && tag.getIntArray("planes").length==16 && tag.getIntArray("before").length==16) {
                 air.mask=a[0]; air.turn=a[1]; air.phase=a[2]; air.die=a[3]; air.sixes=a[4];
                 air.moving=a[5]; air.victims=a[6]; air.from=a[7]; air.duration=a[8];
+                air.round=tag.getInt("airRound");
                 air.since=tag.getLong("airSince");
                 System.arraycopy(tag.getIntArray("planes"),0,air.planes,0,16);
                 System.arraycopy(tag.getIntArray("before"),0,air.before,0,16);

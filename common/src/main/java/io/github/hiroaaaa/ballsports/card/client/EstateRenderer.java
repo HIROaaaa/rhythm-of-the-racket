@@ -20,7 +20,7 @@ final class EstateRenderer {
 
     static void render(CardTableBlockEntity table,Mesh m,float delta,Monopoly g) {
         MatrixStack a=m.matrices;
-        double now=table.getWorld().getTime()+delta,age=now-g.since,elapsed=now-g.changed;
+        double now=table.getWorld().getTime()+delta,age=(now-g.since)*(table.quick(g.turn)?1.5:1),elapsed=now-g.changed;
         String art=artPath(net.minecraft.client.MinecraftClient.getInstance().getLanguageManager().getLanguage());
         m.texture(art+"estate");
         m.top(0,.985,0,2,2,0xffffff);

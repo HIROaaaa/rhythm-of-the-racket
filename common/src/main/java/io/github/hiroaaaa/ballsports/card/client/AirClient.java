@@ -14,7 +14,8 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.*;
 
 public final class AirClient {
-    private static boolean held;
+    private static boolean held,inventory;
+    static boolean showItems=true;
     private static int prompted=-1;
     private static final double[] lift=new double[16];
     private static CardTableBlockEntity current;
@@ -47,12 +48,18 @@ public final class AirClient {
         if (t!=current) {
             current=t;
             prompted=-1;
+            showItems=true;
             java.util.Arrays.fill(lift,0);
             held=false;
         }
         PartyClient.tick(mc,t);
         if (t==null || mc.currentScreen!=null) return;
         if (XiangqiCrosshairController.keyOpenMenu.wasPressed()) menu(mc);
+        boolean key=net.minecraft.client.util.InputUtil.isKeyPressed(mc.getWindow().getHandle(),73);
+        if (key && !inventory && t.mono!=null && myTurn(mc,t) && t.mono.duration()==0)
+            mc.setScreen(new EstateScreen(t,property(t)));
+        if (key && !inventory && t.party!=null && t.party.phase==StarlightParty.ROLL) showItems=!showItems;
+        inventory=key;
         if (t.party!=null) return;
         boolean down=mc.options.jumpKey.isPressed();
         if (t.mono!=null) {
@@ -114,7 +121,7 @@ public final class AirClient {
         net.minecraft.block.entity.BlockEntity be=mc.world.getBlockEntity(pos);
         if (!(be instanceof CardTableBlockEntity)) return null;
         t=(CardTableBlockEntity)be;
-        return t.mono!=null || t.party!=null?t:null;
+        return t.board()?t:null;
     }
 
     static int property(CardTableBlockEntity t) {
@@ -126,6 +133,11 @@ public final class AirClient {
         Vec3d d=Vec3d.fromPolar(cam.getPitch(),cam.getYaw()).rotateY(angle);
         if (d.y>=0) return -1;
         Vec3d p=o.add(d.multiply((BoardMotion.SURFACE-o.y)/d.y));
+        if (t.party!=null) {
+            for (int i=0;i<36;i++)
+                if (Math.hypot(p.x/BoardMotion.SCALE-PartyRenderer.px(i),p.z/BoardMotion.SCALE-PartyRenderer.pz(i))<.112) return i;
+            return -1;
+        }
         return BoardMotion.pick(p.x/BoardMotion.SCALE,p.z/BoardMotion.SCALE);
     }
 
@@ -143,7 +155,7 @@ public final class AirClient {
     }
 
     static int hover(CardTableBlockEntity t) {
-        if (t!=current) return -1;
+        if (t!=current || t.air==null) return -1;
         int id=target(MinecraftClient.getInstance(),t);
         long now=System.nanoTime();
         double dt=Math.min(.05,(now-lastFrame)*1e-9);
@@ -156,20 +168,21 @@ public final class AirClient {
         return current==t?AirBoard.smooth(lift[i]):0;
     }
 
-    public static void hud(MinecraftClient mc,DrawContext c,int x) {
+    public static boolean hud(MinecraftClient mc,DrawContext c) {
         CardTableBlockEntity t=watching(mc);
-        if (t==null || mc.currentScreen!=null) return;
-        if (t.party!=null) { PartyClient.hud(mc,c,t,x); return; }
-        if (t.mono!=null) { EstateScreen.hud(mc,c,t,x); return; }
-        AirGame a=t.air;
-        int color=a.color(a.turn);
-        String key=a.mask==0?"idle":a.phase==AirGame.WON?"won":a.phase==AirGame.PASS?
-                (a.sixes==3 && (a.options&AirGame.PENALTY)!=0?"penalty":"pass"):
-                a.phase==AirGame.DICE?"rolling":a.phase==AirGame.FLIGHT?"moving":
-                !myTurn(mc,t)?"other":a.phase==AirGame.ROLL?"roll":"pick";
-        Text msg=Text.translatable("air.ballsports."+key,Text.translatable("air.ballsports.color"+color),a.die);
-        c.drawCenteredTextWithShadow(mc.textRenderer,msg,x,12,0xffffff);
-        c.drawCenteredTextWithShadow(mc.textRenderer,Text.translatable("air.ballsports.controls"),x,25,0xffdd99);
+        if (t==null || mc.currentScreen!=null) return false;
+        int hover=-1;
+        if (t.air!=null && t.air.mask!=0) {
+            Camera cam=mc.gameRenderer.getCamera();
+            float angle=(float)rotation(t);
+            Vec3d o=cam.getPos().subtract(Vec3d.ofBottomCenter(t.getPos())).rotateY(angle);
+            Vec3d d=Vec3d.fromPolar(cam.getPitch(),cam.getYaw()).rotateY(angle);
+            int active=0;
+            for (int i=0;i<4;i++) if (t.air.active(i)) active|=15<<(4*i);
+            hover=AirBoard.pick(t.air.planes,active,new double[]{o.x,o.y-BoardMotion.SURFACE+AirBoard.TOP,o.z},new double[]{d.x,d.y,d.z});
+        } else if (t.air==null) hover=property(t);
+        new TableHud(mc,c,t).draw(hover);
+        return true;
     }
 
     public static EntityAnimCache.BonePose pose(LivingEntity e) {

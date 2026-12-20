@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.card.BoardHud;
+
 import io.github.hiroaaaa.ballsports.card.*;
 import io.github.hiroaaaa.ballsports.card.client.CardTableRenderer.Mesh;
 import net.minecraft.client.MinecraftClient;
@@ -42,7 +44,7 @@ final class PartyRenderer {
         m.texture("grain");
         if (scale>.001) {
             if (blend>.5) arena(t,m,g.arena,now,delta);
-            else board(m,g,now,age);
+            else board(m,g,now,age,t.quick(g.turn));
         }
         a.pop();
     }
@@ -118,7 +120,7 @@ final class PartyRenderer {
             if ((p==1 || p==17) && distance(q,star)!=left-1) q=next(p,true);
         }
     }
-    private static void board(Mesh m,StarlightParty g,double now,double age) {
+    private static void board(Mesh m,StarlightParty g,double now,double age,boolean quick) {
         m.box(0,-.005,0,2,.008,2,INK);
         MatrixStack mat=m.matrices;
         mat.push();
@@ -168,7 +170,7 @@ final class PartyRenderer {
         for (int i=0;i<4;i++) if (g.has(i)) {
             int p=g.pos[i];
             boolean turn=i==g.turn;
-            double u=turn && g.phase==WALK?min(1,age/6):1;
+            double u=turn && g.phase==WALK?min(1,age/BoardHud.delay(6,quick)):1;
             double x=px(g.from)+(px(p)-px(g.from))*ease(u)+(i%2*2-1)*.046;
             double z=pz(g.from)+(pz(p)-pz(g.from))*ease(u)+(i/2*2-1)*.046;
             double y=.036+.11*arc(u);

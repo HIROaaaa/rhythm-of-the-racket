@@ -22,6 +22,11 @@ class GuideLayoutTest {
     private void verify(String lang) {
         JsonObject src = JsonParser.parseReader(new InputStreamReader(getClass().getResourceAsStream(
                 "/assets/ballsports/lang/"+lang+".json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        for (String chapter:new String[]{"air.b2","mono.b2","party.b3"}) {
+            String content=src.get("guide.ballsports."+chapter).getAsString();
+            for (String key:new String[]{"Q/E","R","1.0x","1.5x",lang.equals("zh_cn")?"右键":"right-drag"})
+                assertTrue(content.contains(key),chapter+" "+key);
+        }
         for (int extra : new int[]{0,3}) {
             Map<String,String> rendered = new HashMap<>();
             java.util.function.ToIntFunction<String> measure = s -> pixels(s) + extra*s.length();

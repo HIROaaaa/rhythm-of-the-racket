@@ -129,7 +129,7 @@ public final class TableTopDownCamera {
     private static float airX,airY;
     private static boolean right,dragged;
     private static double travel;
-    private static boolean boardView(MinecraftClient mc) {
+    public static boolean boardView(MinecraftClient mc) {
         return AIR.mode!=0 && partyBlend==0 && mc.currentScreen==null && AirClient.seated(mc)!=null;
     }
     public static boolean boardKey(MinecraftClient mc,int key,int action) {
