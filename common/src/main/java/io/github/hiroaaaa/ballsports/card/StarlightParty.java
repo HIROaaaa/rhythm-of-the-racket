@@ -55,10 +55,25 @@ public final class StarlightParty {
         relocate(r);
     }
     private void relocate(Random r) {
+        if (round>0 && star!=0) audio.accept(BoardCue.RELOCATE);
         oldStar=star;
         do { star=2+2*r.nextInt(15); } while (star==oldStar);
     }
-    private void enter(int state) { phase=state; age=0; }
+    java.util.function.Consumer<BoardCue> audio=cue->{};
+    private void enter(int state) {
+        phase=state; age=0;
+        switch (state) {
+            case DICE: audio.accept(BoardCue.JUMP); break;
+            case WALK: audio.accept(BoardCue.STEP); break;
+            case FORK: audio.accept(BoardCue.FORK); break;
+            case SHOP: audio.accept(BoardCue.OPEN); break;
+            case STAR: audio.accept(BoardCue.STAR); break;
+            case PLAY: audio.accept(BoardCue.GO); break;
+            case PRIZE: audio.accept(BoardCue.WHISTLE); break;
+            case WON: audio.accept(BoardCue.BONUS); break;
+            default: break;
+        }
+    }
     void pay(int i,int amount) {
         coins[i]=max(0,coins[i]+amount);
         earned[i]+=max(0,amount);
@@ -85,6 +100,7 @@ public final class StarlightParty {
         if (phase==ROLL && code==6) roll(0,r);
         else if (phase==ROLL && used==0 && code>=10 && code<=12 && bag[slot+code-10]!=0) {
             used=bag[slot+code-10];
+            audio.accept(new BoardCue[]{BoardCue.DOUBLE,BoardCue.PRECISE,BoardCue.FLUTE,BoardCue.GATE,BoardCue.SHIELD}[used-1]);
             for (int i=code-10;i<2;i++) bag[slot+i]=bag[slot+i+1];
             bag[slot+2]=0;
             if (used==PRECISE) enter(EXACT);
@@ -93,7 +109,7 @@ public final class StarlightParty {
             if (used==SHIELD) shield[turn]=1;
         } else if (phase==EXACT && code>=1 && code<=6) roll(code,r);
         else if (phase==STEAL && code>=0 && code<4 && has(code) && code!=turn) { rob(code,r); enter(ROLL); }
-        else if (phase==FORK && (code==0 || code==1)) step(code==1);
+        else if (phase==FORK && (code==0 || code==1)) { audio.accept(BoardCue.CHOOSE); step(code==1); }
         else if (phase==BUY && (code==0 || code==1)) {
             if (code==1 && coins[turn]>=20) {
                 pay(turn,-20);
@@ -104,6 +120,7 @@ public final class StarlightParty {
         } else if (phase==SHOP && code>=0 && code<=5 && PRICE[code]<=coins[turn]) {
             if (code>0) {
                 pay(turn,-PRICE[code]);
+                audio.accept(BoardCue.SALE);
                 give(code);
             }
             resume(r);
@@ -133,14 +150,16 @@ public final class StarlightParty {
         int n=limit-round<3?6:3;
         event=0;
         switch (TILES.charAt(pos[turn])) {
-            case 'B': pay(turn,n); break;
+            case 'B': audio.accept(BoardCue.BLUE); pay(turn,n); break;
             case 'L':
+                audio.accept(BoardCue.LUCK);
                 event=1+r.nextInt(3);
                 if (event==1 || event==2 && bag[turn*3+2]!=0) { event=1; pay(turn,8); }
                 else if (event==2) give(1+r.nextInt(5));
                 break;
-            case 'D': rob(leader(),r); break;
+            case 'D': audio.accept(BoardCue.DUEL); rob(leader(),r); break;
             case 'C':
+                audio.accept(BoardCue.CHAOS);
                 int chaos=r.nextInt(3);
                 if (chaos==0) { relocate(r); break; }
                 if (chaos==1) {
@@ -152,12 +171,12 @@ public final class StarlightParty {
                 }
                 lose(8);
                 break;
-            case 'R': lose(n); break;
+            case 'R': audio.accept(BoardCue.RED); lose(n); break;
             default: break;
         }
     }
     private void lose(int n) {
-        if (shield[turn]>0) shield[turn]=0;
+        if (shield[turn]>0) { shield[turn]=0; audio.accept(BoardCue.BLOCK); }
         else { pay(turn,-n); event=-1; }
     }
     public int rank(int i) {
@@ -209,6 +228,12 @@ public final class StarlightParty {
     public void tick(Random r,int bots,int tier) {
         if (!active()) return;
         age++;
+        if (phase==DICE && age<=12 && age%3==0) audio.accept(BoardCue.ROLL);
+        if (phase==DICE && age==15) audio.accept(BoardCue.LAND);
+        if (phase==STAR && age==10) audio.accept(BoardCue.BURST);
+        if (phase==INTRO && (age==50 || age==70 || age==90))
+            audio.accept(age==50?BoardCue.THREE:age==70?BoardCue.TWO:BoardCue.ONE);
+        if (phase==PRIZE && age==6) audio.accept(BoardCue.PAYOUT);
         switch (phase) {
             case DICE: if (age>=18) resume(r); break;
             case WALK:
@@ -229,6 +254,7 @@ public final class StarlightParty {
                 break;
             case INTRO: if (age>=110) enter(PLAY); break;
             case PLAY:
+                arena.audio=audio;
                 if (arena.tick(r,bots,tier)) {
                     for (int i=0;i<4;i++) if (has(i)) {
                         pay(i,arena.reward[i]);
@@ -241,7 +267,7 @@ public final class StarlightParty {
             case RETURN:
                 if (age>=18) {
                     if (round==limit) finish();
-                    else { round++; enter(ROLL); }
+                    else { round++; if (limit-round==2) audio.accept(BoardCue.SPRINT); enter(ROLL); }
                 }
                 break;
             default:

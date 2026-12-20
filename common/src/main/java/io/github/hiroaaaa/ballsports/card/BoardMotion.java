@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.card;
 import static java.lang.Math.*;
 
 public final class BoardMotion {
+    public static final double SCALE=1.04, SURFACE=1.02;
     private BoardMotion() {}
     public static double ease(double t) { return CardLayout.smooth(max(0,min(1,t))); }
     public static double swap(long start,long now,float partial) {

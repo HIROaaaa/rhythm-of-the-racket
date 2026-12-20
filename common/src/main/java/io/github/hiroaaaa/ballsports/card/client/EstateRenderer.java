@@ -63,6 +63,11 @@ final class EstateRenderer {
             a.push();
             a.translate(x(i),.987,z(i));
             a.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-90*(i/8)));
+            if (g.owner[i]>=0) {
+                if (g.monopoly(i)) frame(m,.108,.001,.006,GOLD);
+                frame(m,.100,.003,.011,g.loan[i]==0?COLORS[g.owner[i]]:0x626274);
+                if (g.danger(i)) frame(m,.09,.006,.007+.004*sin(now*.09),0xff2636);
+            }
             if (i==hover) for (int sign:new int[]{-1,1}) {
                 m.box(.106*sign,0,0,.009,.004,.22,GOLD);
                 m.box(0,0,.106*sign,.22,.004,.009,GOLD);
@@ -100,16 +105,36 @@ final class EstateRenderer {
         }
     }
 
+    private static void frame(Mesh m,double r,double y,double w,int c) {
+        for (int s=-1;s<=1;s+=2) {
+            m.top(r*s,y,0,w,2*r+w,c);
+            m.top(0,y,r*s,2*r,w,c);
+        }
+    }
+
     private static void lot(Mesh m,Monopoly g,int i,double age) {
         MatrixStack a=m.matrices;
         double t=max(0,min(1,age/16)),u=g.action==CLAIM?pop(t):1;
         a.push();
-        a.translate(-.09,0,.09);
+        a.translate(-.077,0,.073);
         a.multiply(RotationAxis.POSITIVE_Y.rotation((float)((1-ease(t))*(g.action==CLAIM?2*PI:PI))));
         int color=(g.loan[i]!=0 ^ (g.action==LOAN || g.action==REDEEM) && t<.5)?0x777777:COLORS[g.owner[i]];
-        m.box(0,0,0,.01,.15*u,.01,INK);
-        m.box(.033,.105*u,0,.066,.043*u,.008,color);
+        boolean lien=g.loan[i]!=0;
+        double pole=(lien?.015:.087)*u;
+        m.box(0,0,0,.016,pole,.016,color);
+        a.translate(0,pole,0);
+        a.scale(.75f,.75f,.75f);
+        model(m,g.owner[i],color,lien);
         a.pop();
+        if (lien) {
+            m.texture("estate/lien");
+            m.top(0,.005,0,.19,.19,0xffffff);
+            m.texture("grain");
+            m.box(0,.008,.01,.075,.012,.048,0xd51628);
+            m.box(0,.02,.01,.009,.002,.022,INK);
+            for (int s=-1;s<=1;s+=2) m.box(.023*s,.008,-.028,.012,.012,.032,0xd51628);
+            m.box(0,.008,-.045,.056,.012,.012,0xd51628);
+        }
         int level=g.houses[i];
         if (level==5) {
             double h=g.action==BUILD?ease(2*t):1;
@@ -127,24 +152,28 @@ final class EstateRenderer {
         }
     }
     private static void model(Mesh m,int p) {
-        m.box(0,0,0,.074,.015,.074,COLORS[p]);
+        model(m,p,COLORS[p],false);
+    }
+    private static void model(Mesh m,int p,int color,boolean lien) {
+        int trim=lien?0x60616a:GOLD;
+        m.box(0,0,0,.074,.015,.074,color);
         if (p==0) {
             m.box(0,.015,0,.066,.01,.066,INK);
-            m.box(0,.025,0,.046,.056,.046,INK);
-            m.box(0,.033,0,.048,.01,.048,GOLD);
+            m.box(0,.025,0,.046,.056,.046,color);
+            m.box(0,.033,0,.048,.01,.048,trim);
         } else if (p==1) {
-            m.box(0,.025,0,.055,.022,.079,0xd85232);
+            m.box(0,.025,0,.055,.022,.079,color);
             m.box(0,.047,.006,.04,.02,.038,CREAM);
             for (int i:new int[]{-1,1}) for (int j:new int[]{-1,1})
                 m.box(.031*i,.015,.025*j,.012,.026,.02,INK);
         } else if (p==2) {
             m.box(0,.015,0,.074,.022,.034,INK);
-            m.box(0,.037,0,.006,.071,.006,GOLD);
-            for (int i=0;i<6;i++) m.box(.007,.04+.01*i,0,.009*(6-i),.01,.008,CREAM);
+            m.box(0,.037,0,.006,.071,.006,trim);
+            for (int i=0;i<6;i++) m.box(.007,.04+.01*i,0,.009*(6-i),.01,.008,color);
         } else {
-            m.box(0,.015,0,.057,.033,.057,GOLD);
+            m.box(0,.015,0,.057,.033,.057,color);
             for (int i:new int[]{-1,1}) for (int j:new int[]{-1,1})
-                m.box(i*.022,.048,j*.022,.016,.025,.016,GOLD);
+                m.box(i*.022,.048,j*.022,.016,.025,.016,trim);
             m.box(0,.03,.029,.014,.014,.005,0xb52e40);
         }
     }

@@ -54,6 +54,14 @@ public final class Monopoly {
         for (int j=0;j<32;j++) if (GROUP[j]==GROUP[i] && owner[j]==p) n++;
         return n;
     }
+    public boolean monopoly(int i) {
+        return owner[i]>=0 && GROUP[i]>=0 && GROUP[i]<8 && count(i,owner[i])==2;
+    }
+    public boolean danger(int i) {
+        int ahead=(i-pos[turn]+32)%32;
+        return active() && phase==ROLL && ahead>=2 && ahead<=12 && owner[i]>=0 &&
+                owner[i]!=turn && loan[i]==0 && houses[i]>0;
+    }
     public int rent(int i,int dice) {
         int p=owner[i];
         if (p<0 || loan[i]!=0) return 0;

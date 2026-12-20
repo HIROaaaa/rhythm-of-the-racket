@@ -224,11 +224,13 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             double size=table.swapping?BoardMotion.ease(Math.abs(2*t-1)*1.55):1;
             matrices.push();
             double lift=BoardMotion.arc(size);
-            matrices.translate((old?-1:1)*.32*lift,1.02+.13*lift,0);
+            matrices.translate((old?-1:1)*.32*lift,BoardMotion.SURFACE+.13*lift,0);
             matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)((old?-1:1)*lift*.24)));
             matrices.scale((float)size,(float)size,(float)size);
             matrices.translate(0,-.985,0);
             if (size>.001) {
+                if ((old?table.oldParty:table.party)!=null || (old?table.oldMono:table.mono)!=null)
+                    matrices.scale((float)BoardMotion.SCALE,1,(float)BoardMotion.SCALE);
                 m.texture("walnut");
                 m.box(0,.933,0,2.012,.05,2.012,BRASS);
                 if ((old?table.oldParty:table.party)!=null) PartyRenderer.render(table,m,delta,old?table.oldParty:table.party);
@@ -363,7 +365,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             if (path.equals(current)) return;
             current=path;
             net.minecraft.util.Identifier id=BallSportsMod.id("textures/card/"+path+".png");
-            out=buffers.getBuffer(path.startsWith("poker/") || path.startsWith("uno/")
+            out=buffers.getBuffer(path.equals("estate/lien")?RenderLayer.getEntityTranslucent(id):path.startsWith("poker/") || path.startsWith("uno/")
                     ?RenderLayer.getEntityCutout(id):RenderLayer.getEntityCutoutNoCull(id));
         }
 

@@ -72,13 +72,31 @@ public final class AirBoard {
 
     public static final class View {
         public int mode;
-        public double raised,vertical;
+        public double raised,vertical,yaw,zoom=1;
+        private double origin,target,elapsed=8,goal=1;
+        private boolean dragging;
+        public void rotate(int quarter) {
+            dragging=false;
+            origin=yaw;
+            target=quarter==0?yaw-Math.IEEEremainder(yaw,360):target+90*quarter;
+            elapsed=0;
+        }
+        public void drag(double dx) {
+            if (!dragging) target=yaw;
+            dragging=true;
+            target+=dx*.24;
+        }
+        public void scroll(double amount) { goal=Math.max(.48,Math.min(6,goal*Math.pow(1.16,amount))); }
         public void cycle() { mode=(mode+1)%3; }
         public void step(double dt) {
             double f=1-Math.exp(-12*dt);
+            zoom+=(goal-zoom)*f;
+            elapsed=Math.min(8,elapsed+20*dt);
+            double t=elapsed/8;
+            yaw=dragging?yaw+(target-yaw)*(1-Math.exp(-28*dt)):origin+(target-origin)*t*t*(3-2*t);
             raised+=((mode==0?0:1)-raised)*f;
             vertical+=((mode==2?1:0)-vertical)*f;
         }
-        public void reset() { mode=0; raised=vertical=0; }
+        public void reset() { mode=0; dragging=false; raised=vertical=yaw=origin=target=0; elapsed=8; zoom=goal=1; }
     }
 }

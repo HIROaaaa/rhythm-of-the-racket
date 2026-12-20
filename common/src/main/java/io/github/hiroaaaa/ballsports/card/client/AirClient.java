@@ -101,7 +101,7 @@ public final class AirClient {
             if (Math.abs(p.x)<1.06 && Math.abs(p.z)<1.06) return 16;
         }
         if (t.air.phase!=AirGame.PICK) return -1;
-        return AirBoard.pick(t.air.planes,t.air.legal(),new double[]{o.x,o.y,o.z},new double[]{d.x,d.y,d.z});
+        return AirBoard.pick(t.air.planes,t.air.legal(),new double[]{o.x,o.y-BoardMotion.SURFACE+AirBoard.TOP,o.z},new double[]{d.x,d.y,d.z});
     }
 
     private static CardTableBlockEntity watching(MinecraftClient mc) {
@@ -125,8 +125,8 @@ public final class AirClient {
         Vec3d o=cam.getPos().subtract(Vec3d.ofBottomCenter(t.getPos())).rotateY(angle);
         Vec3d d=Vec3d.fromPolar(cam.getPitch(),cam.getYaw()).rotateY(angle);
         if (d.y>=0) return -1;
-        Vec3d p=o.add(d.multiply((1.01-o.y)/d.y));
-        return BoardMotion.pick(p.x,p.z);
+        Vec3d p=o.add(d.multiply((BoardMotion.SURFACE-o.y)/d.y));
+        return BoardMotion.pick(p.x/BoardMotion.SCALE,p.z/BoardMotion.SCALE);
     }
 
     public static boolean attack(MinecraftClient mc) {

@@ -13,6 +13,13 @@ public enum MinigameCameraPreset {
         double t=BoardMotion.ease((g.age+partial)/14.);
         return g.phase==8?t:g.phase==11?1-t:1;
     }
+    public static double yaw(double rotation) { return 180+Math.toDegrees(rotation); }
+    public static int project(int bits,double yaw,double rotation) {
+        double a=Math.toRadians(yaw-yaw(rotation));
+        int x=(bits>>1&1)-(bits&1),z=(bits>>3&1)-(bits>>2&1);
+        long dx=Math.round(x*Math.cos(a)-z*Math.sin(a)),dz=Math.round(x*Math.sin(a)+z*Math.cos(a));
+        return (bits&16)|(dx<0?1:dx>0?2:0)|(dz<0?4:dz>0?8:0);
+    }
     public double track(PartyArena a) {
         if (this!=RACE) return 0;
         int sum=0;

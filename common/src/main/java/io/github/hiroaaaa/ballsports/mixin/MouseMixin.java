@@ -34,6 +34,8 @@ public class MouseMixin {
     @Inject(method = "onMouseButton", at = @At("HEAD"), cancellable = true)
     private void ballsports$tableButton(long window, int button, int action, int mods, CallbackInfo ci) {
         MinecraftClient mc = MinecraftClient.getInstance();
+        if (button==GLFW.GLFW_MOUSE_BUTTON_RIGHT && window==mc.getWindow().getHandle()
+                && TableTopDownCamera.boardButton(mc,action)) { ci.cancel(); return; }
         if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || window != mc.getWindow().getHandle()) return;
         if (action == GLFW.GLFW_RELEASE && mc.currentScreen == null) TableTopDownCamera.releaseDrag();
         if (action == GLFW.GLFW_PRESS && TableTopDownCamera.beginWorldDrag(mc)) ci.cancel();

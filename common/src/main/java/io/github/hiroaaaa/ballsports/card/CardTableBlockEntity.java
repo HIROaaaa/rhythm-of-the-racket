@@ -139,25 +139,66 @@ public class CardTableBlockEntity extends BlockEntity {
         if (world.getTime()%10==0 && sanitizeSeats()) { syncHost(true); sync(); }
         if (party.phase==StarlightParty.WON && party.age<20) {
             party.age++;
+            if (party.age==7) cue(BoardCue.CHAMPION);
             world.updateListeners(pos,getCachedState(),getCachedState(),2);
         }
         if (!party.active()) return;
         if ((airSeats()&party.mask)!=party.mask || !airMounted()) { stopTable(); return; }
         int bots=0;
         for (int i=0;i<4;i++) if (maidSeat(i)) bots|=1<<i;
-        int before=party.phase;
+        int before=party.phase,used=party.used;
         party.tick(RANDOM,bots,rules.maidTier());
-        if (before!=party.phase) {
-            partyCue();
+        if (before!=party.phase || party.age==0 || used!=party.used) {
             sync();
         } else if (party.phase==StarlightParty.PLAY || party.age<=110)
             world.updateListeners(pos,getCachedState(),getCachedState(),2);
     }
 
-    private void partyCue() {
-        if (party.phase==StarlightParty.STAR || party.phase==StarlightParty.PRIZE || party.phase==StarlightParty.WON)
-            sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.55f,1.4f);
-        if (party.phase==StarlightParty.DICE) sound(SoundEvents.BLOCK_WOOD_PLACE,.35f,1.4f);
+    private static SoundEvent sample(BoardCue.Tone tone) {
+        switch (tone) {
+            case HARP: return SoundEvents.BLOCK_NOTE_BLOCK_HARP.value();
+            case BELL: return SoundEvents.BLOCK_NOTE_BLOCK_BELL.value();
+            case BASS: return SoundEvents.BLOCK_NOTE_BLOCK_BASS.value();
+            case CHIME: return SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value();
+            case HAT: return SoundEvents.BLOCK_NOTE_BLOCK_HAT.value();
+            case PLINK: return SoundEvents.BLOCK_NOTE_BLOCK_PLING.value();
+            case XYLO: return SoundEvents.BLOCK_NOTE_BLOCK_XYLOPHONE.value();
+            case WOOD: return SoundEvents.BLOCK_WOOD_PLACE;
+            case COIN: return SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP;
+            case WHOOSH: return SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP;
+            case FIRE: return SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST;
+            case GLASS: return SoundEvents.BLOCK_GLASS_BREAK;
+            case CLANG: return SoundEvents.BLOCK_ANVIL_USE;
+            case DOOR: return SoundEvents.BLOCK_IRON_DOOR_CLOSE;
+            case PAPER: return SoundEvents.ITEM_BOOK_PAGE_TURN;
+            case SNAP: return SoundEvents.ENTITY_ITEM_BREAK;
+            case CLICK: return SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON;
+            case RING: return SoundEvents.BLOCK_BELL_USE;
+            case SHIELD: return SoundEvents.ITEM_SHIELD_BLOCK;
+            case BLOW: return SoundEvents.ENTITY_ARROW_SHOOT;
+            case HORN: return SoundEvents.BLOCK_NOTE_BLOCK_DIDGERIDOO.value();
+            default: throw new AssertionError(tone);
+        }
+    }
+    private final java.util.EnumMap<BoardCue,Long> cues=new java.util.EnumMap<>(BoardCue.class);
+    private void cue(BoardCue cue) {
+        long now=world.getTime();
+        if (cues.containsKey(cue) || rules.soundRadius(3)==0) return;
+        cues.put(cue,now);
+        float pitch=cue==BoardCue.ROLL && party!=null?.75f+party.age*.08f:cue.pitches[0];
+        broadcast(sample(cue.tone),cue.volume,pitch,rules.soundRadius(3));
+    }
+    private void playCues() {
+        if (cues.isEmpty()) return;
+        long now=world.getTime();
+        int radius=rules.soundRadius(3);
+        cues.entrySet().removeIf(e->{
+            BoardCue cue=e.getKey();
+            long age=now-e.getValue();
+            if (radius==0 || age>=3*cue.pitches.length || age<0) return true;
+            if (age>0 && age%3==0) broadcast(sample(cue.tone),cue.volume,cue.pitches[(int)age/3],radius);
+            return false;
+        });
     }
     public AirGame oldAir;
     public Monopoly oldMono;
@@ -165,10 +206,12 @@ public class CardTableBlockEntity extends BlockEntity {
     public boolean board() { return rules.game().board(); }
 
     private void updateBoard() {
+        cues.clear();
         oldAir=air;
         oldMono=mono;
         oldParty=party;
         party=rules.game()==CardRules.Game.STARLIGHT?new StarlightParty():null;
+        if (party!=null) party.audio=this::cue;
         air=rules.game()==CardRules.Game.AEROPLANE?new AirGame():null;
         mono=rules.game()==CardRules.Game.MONOPOLY?new Monopoly():null;
     }
@@ -179,8 +222,11 @@ public class CardTableBlockEntity extends BlockEntity {
         if (mono.mask!=(mono.mask&airSeats()) || !airMounted()) { stopTable(); return; }
         long now=world.getTime();
         if (mono.advance(RANDOM,now)) {
-            if (mono.phase==Monopoly.WON) sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.58f,1.3f);
-            else if (mono.phase==Monopoly.JAIL) sound(SoundEvents.BLOCK_IRON_DOOR_CLOSE,.32f,1.3f);
+            if (mono.phase==Monopoly.WON) cue(BoardCue.CHAMPION);
+            else if (mono.phase==Monopoly.JAIL) cue(BoardCue.JAIL);
+            else if (mono.phase==Monopoly.DRAW) cue(BoardCue.DRAW);
+            else if (mono.phase==Monopoly.OUT) cue(BoardCue.OUT);
+            else if (mono.changed==now && mono.recipient>=0) cue(BoardCue.RENT);
             else if (mono.action==Monopoly.MOVE && mono.changed==now) {
                 sound(SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(),.55f,1.6f);
                 ((ServerWorld)world).spawnParticles(ParticleTypes.WAX_ON,pos.getX()+.5,pos.getY()+1.2,pos.getZ()+.5,6,.4,.1,.4,.02);
@@ -189,12 +235,15 @@ public class CardTableBlockEntity extends BlockEntity {
         } else if (mono.duration()==0 && maidSeat(mono.turn) && now-Math.max(mono.changed,mono.since)>=18)
             monoMove(mono.choose(rules.maidTier(),java.util.concurrent.ThreadLocalRandom.current()),now);
         else if (mono.phase==Monopoly.DICE && (now-mono.since==13 || now-mono.since==19))
-            sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.4f,1.4f);
+            cue(BoardCue.DICE);
     }
 
     private void monoMove(int code,long now) {
         if (!mono.act(code,RANDOM,now)) return;
-        if (code>=Monopoly.BUILD && code<Monopoly.SELL) sound(SoundEvents.BLOCK_WOOD_PLACE,.42f,1.5f);
+        if (mono.changed==now && mono.recipient>=0) cue(BoardCue.RENT);
+        if (code==Monopoly.CLAIM) cue(BoardCue.CLAIM);
+        else if (code>=Monopoly.BUILD && code<Monopoly.SELL) cue(mono.houses[code&31]==5?BoardCue.HOTEL:BoardCue.BUILD);
+        else if (code>=Monopoly.LOAN) cue(BoardCue.LOAN);
         else sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.33f,1.2f);
         sync();
     }
@@ -241,7 +290,7 @@ public class CardTableBlockEntity extends BlockEntity {
             else return;
         } else {
             if (party!=null) {
-                if (seated && party.act(seat,value,RANDOM) && value<64) { partyCue(); sync(); }
+                if (seated && party.act(seat,value,RANDOM) && value<64) sync();
                 return;
             }
             if (mono!=null) {
@@ -267,15 +316,18 @@ public class CardTableBlockEntity extends BlockEntity {
         if (air.phase==AirGame.FLIGHT && elapsed>0 && elapsed<=air.duration) {
             int end=air.planes[air.moving];
             int landing=air.duration-(air.victims!=0 || end==56?14:0);
-            if (elapsed==landing && air.victims!=0) sound(SoundEvents.ENTITY_ITEM_BREAK,.38f,1.45f);
-            else if (elapsed==landing && end==56) sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.5f,1.5f);
+            if (elapsed==landing && air.victims!=0) cue(BoardCue.CRASH);
+            else if (elapsed==landing && end==56) cue(BoardCue.HOME);
             else if (elapsed==4*air.die && air.from>=0 && end-air.from>=12)
-                sound(SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP,.4f,1.6f);
+                cue(BoardCue.FLY);
+            else if (elapsed==1 && air.from<0) cue(BoardCue.TAKEOFF);
+            else if (elapsed==4*air.die && end-air.from>air.die) cue(BoardCue.HOP);
+            else if (elapsed==landing-4 && end==34 && air.from+air.die==18) cue(BoardCue.HOP);
             else if (elapsed<=landing && (elapsed%4==0 || elapsed==landing))
                 sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_OFF,.3f,1.6f);
         }
         if (air.advance(now)) {
-            if (air.phase==AirGame.WON) sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.6f,1.2f);
+            if (air.phase==AirGame.WON) cue(BoardCue.CHAMPION);
             sync();
         } else if (maidSeat(air.turn) && elapsed>=12+rules.maidTier()*3) {
             if (air.phase==AirGame.ROLL) air.roll(1+RANDOM.nextInt(6),now);
@@ -1140,11 +1192,14 @@ public class CardTableBlockEntity extends BlockEntity {
         long now=world.getTime();
         int radius=rules.soundRadius(now-lastSound);
         if (radius==0) return;
+        lastSound=now;
+        broadcast(event,volume,pitch,radius);
+    }
+    private void broadcast(SoundEvent event,float volume,float pitch,int radius) {
         Vec3d center=Vec3d.ofCenter(pos);
         world.getServer().getPlayerManager().sendToAround(null,center.x,center.y,center.z,radius,
                 world.getRegistryKey(),new PlaySoundS2CPacket(RegistryEntry.of(event),SoundCategory.BLOCKS,
                         center.x,center.y,center.z,volume,pitch,world.random.nextLong()));
-        lastSound=now;
     }
 
     private void actionFeedback() {
@@ -1166,7 +1221,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 if (round instanceof LandlordRound && LandlordPlay.read(round.board).bomb())
                     sound(SoundEvents.BLOCK_NOTE_BLOCK_BASS.value(),.8f,.8f);
                 else if (round instanceof UnoRound && v.board[0]>=52)
-                    sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.5f,1.5f);
+                    cue(BoardCue.HOME);
                 else sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.55f,1.28f);
                 break;
             case SHOUT: case CATCH: sound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(),.45f,1.55f); break;
@@ -1424,6 +1479,7 @@ public class CardTableBlockEntity extends BlockEntity {
             table.morphStartTick = -1;
             world.playSound(null, pos, SoundEvents.BLOCK_BARREL_CLOSE, SoundCategory.BLOCKS, .55f, 1.1f);
         }
+        table.playCues();
         if (table.party!=null) { table.partyTick(); return; }
         if (table.mono!=null) { table.monoTick(); return; }
         if (table.air!=null) { table.airTick(); return; }

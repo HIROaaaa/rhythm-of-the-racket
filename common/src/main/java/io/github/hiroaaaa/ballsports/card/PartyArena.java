@@ -7,6 +7,7 @@ import static java.lang.Math.*;
 /** Positions are in thousandths of the arena width. One step is one server tick. */
 public final class PartyArena {
     public static final int METEOR=0,ICE=1,RACE=2,PAINT=3,ORB=4,BOSS=5;
+    public static final int DASH_TICKS=8, DASH_COOLDOWN=24, FAN_COOLDOWN=30;
     public int game,mask,time,boss,angle;
     public final int[] x=new int[4],z=new int[4],team=new int[4],input=new int[4],score=new int[4],
             reward=new int[4],cool=new int[4],jump=new int[4],stun=new int[4],out=new int[4],
@@ -41,6 +42,7 @@ public final class PartyArena {
             return;
         }
     }
+    java.util.function.Consumer<BoardCue> audio=cue->{};
     private void wave(Random r) {
         int a=r.nextInt(861)-430,b=r.nextInt(861)-430;
         if (game==METEOR) {
@@ -48,13 +50,14 @@ public final class PartyArena {
             if (time%19==0) {
                 int i=r.nextInt(4);
                 while (!has(i)) i=(i+1)%4;
+                audio.accept(BoardCue.WARNING);
                 spawn(-25,x[i],z[i],0,0);
             }
         }
         if (game==PAINT && time%80==20) spawn(1,a,b,0,0);
         if (game==ORB && time%52==1) spawn(time%156==105?3:1,0,b/2,0,0);
         if (game==ICE) {
-            for (int j=0;j<36;j++) if (grid[j]>0 && --grid[j]==0) grid[j]=-1;
+            for (int j=0;j<36;j++) if (grid[j]>0 && --grid[j]==0) { grid[j]=-1; audio.accept(BoardCue.ICE); }
             if (time%36==18) for (int j=0;j<3;j++) {
                 int k=r.nextInt(36),tries=0;
                 while (grid[k]!=0 && tries++<36) k=(k+1)%36;
@@ -70,16 +73,20 @@ public final class PartyArena {
         if (stun[i]>0) stun[i]--;
         boolean press=(keys&16)!=0 && cool[i]==0 && stun[i]==0;
         if (game==BOSS && i==boss) {
+            if (cool[i]==6) audio.accept(BoardCue.CHARGE);
             angle=(angle+dx*7+360)%360;
             if (press) {
-                for (int j=-1;j<=1;j++) spawn(1,0,0,toRadians(angle+j*12),time%3==0?30:24);
-                cool[i]=25;
+                for (int j=-1;j<=1;j++) spawn(1,0,0,toRadians(angle+j*12),time%3==0?27:22);
+                audio.accept(BoardCue.FIRE);
+                cool[i]=FAN_COOLDOWN;
             }
             return;
         }
         if (press) {
-            jump[i]=game==ICE?17:game==RACE?12:game==BOSS?7:5;
-            cool[i]=game==RACE?21:game==ICE?25:game==BOSS?23:32;
+            if (game==BOSS) audio.accept(BoardCue.DASH);
+            if (game==RACE) audio.accept(BoardCue.HURDLE);
+            jump[i]=game==ICE?17:game==RACE?12:game==BOSS?DASH_TICKS:5;
+            cool[i]=game==RACE?21:game==ICE?25:game==BOSS?DASH_COOLDOWN:32;
         }
         if (game==RACE) {
             int last=x[i];
@@ -87,9 +94,9 @@ public final class PartyArena {
             z[i]=i*240-360+max(-70,min(70,z[i]-i*240+360+dx*8));
             for (int k=0;k<5;k++) {
                 int h=hurdle(k);
-                if (last<hurdleAt(k,time-1) && x[i]>=h && (jump[i]<2 || jump[i]>10)) stun[i]=23;
+                if (last<hurdleAt(k,time-1) && x[i]>=h && (jump[i]<2 || jump[i]>10)) { stun[i]=23; audio.accept(BoardCue.STUMBLE); }
             }
-            if (x[i]>=450) { score[i]=1000-time; out[i]=1; }
+            if (x[i]>=450) { audio.accept(BoardCue.FINISH); score[i]=1000-time; out[i]=1; }
             else score[i]=x[i];
             return;
         }
@@ -101,12 +108,15 @@ public final class PartyArena {
         int tile=cell(x[i],z[i],game==ICE?6:8);
         if (game==ICE) {
             score[i]=time;
-            if (jump[i]==0 && grid[tile]<0) out[i]=1;
+            if (jump[i]==0 && grid[tile]<0) { out[i]=1; audio.accept(BoardCue.FALL); }
             for (int j=0;j<4;j++) if (j!=i && has(j) && out[j]==0 && hypot(x[i]-x[j],z[i]-z[j])<64) {
                 x[j]=bound(x[j]+dx*5); z[j]=bound(z[j]+dz*5);
             }
         }
-        if (game==PAINT) grid[tile]=team[i]+1;
+        if (game==PAINT && grid[tile]!=team[i]+1) {
+            grid[tile]=team[i]+1;
+            audio.accept(BoardCue.BRUSH);
+        }
         if (game==BOSS && hypot(x[i],z[i])<185) {
             double a=atan2(z[i],x[i]);
             x[i]=(int)(186*cos(a)); z[i]=(int)(186*sin(a));
@@ -117,11 +127,13 @@ public final class PartyArena {
     private void objects() {
         for (int k=0;k<kind.length;k++) if (kind[k]!=0) {
             if (kind[k]<0 && ++kind[k]<-1) continue;
+            if (kind[k]<0) audio.accept(BoardCue.IMPACT);
             ox[k]+=vx[k]; oz[k]+=vz[k];
             if (game==ORB) {
                 if (abs(oz[k])>470) { vz[k]*=-1; oz[k]=bound(oz[k]); }
                 if (abs(ox[k])>=480) {
                     if (abs(oz[k])<185) {
+                        audio.accept(BoardCue.GOAL);
                         for (int i=0;i<4;i++) if (has(i) && team[i]==(ox[k]>0?0:1)) score[i]+=kind[k];
                         kind[k]=0;
                         continue;
@@ -134,14 +146,20 @@ public final class PartyArena {
                 if (kind[k]<0) { if (dist<115) stun[i]=25; continue; }
                 if (dist>(game==BOSS?46:60)) continue;
                 if (game==ORB) {
+                    audio.accept(BoardCue.KICK);
                     int force=jump[i]>0?29:14;
                     vx[k]=(int)round(force*dx/max(1,dist));
                     vz[k]=(int)round(force*dz/max(1,dist));
                 } else if (game==BOSS) {
                     if (i==boss || jump[i]>0) continue;
+                    audio.accept(BoardCue.HIT);
                     out[i]=1; kind[k]=0;
                 } else if (stun[i]==0) {
-                    if (game==METEOR) score[i]+=kind[k];
+                    if (game==METEOR) {
+                        audio.accept(kind[k]==3?BoardCue.BIG:BoardCue.COIN);
+                        score[i]+=kind[k];
+                    }
+                    if (game==PAINT) audio.accept(BoardCue.PAINT);
                     if (game==PAINT) for (int j=0;j<64;j++)
                         if (hypot(center(j%8,8)-x[i],center(j/8,8)-z[i])<215) grid[j]=team[i]+1;
                     kind[k]=0;
@@ -157,9 +175,10 @@ public final class PartyArena {
     }
     public boolean tick(Random r,int bots,int tier) {
         time++;
+        if (duration()-time<=100 && time<duration() && time%20==0) audio.accept(BoardCue.TICK);
         wave(r);
         for (int i=0;i<4;i++) if (has(i) && out[i]==0) {
-            if ((bots>>i&1)!=0 && (time-1)%(13-tier*3)==0) input[i]=plan(i,tier,r);
+            if ((bots>>i&1)!=0 && (time-1)%(game==BOSS && i!=boss?DASH_TICKS/2:13-tier*3)==0) input[i]=plan(i,tier,r);
             move(i);
         }
         objects();
@@ -185,7 +204,10 @@ public final class PartyArena {
         return (a<-6?1:a>6?2:0)|(b<-6?4:b>6?8:0);
     }
     int plan(int i,int tier,Random r) {
-        if (r.nextInt(12)<4-tier || game==BOSS && i!=boss && r.nextInt(15)==0) return r.nextInt(32);
+        // Sample dodges twice per invulnerability window, with a nonzero chance of a missed read.
+        boolean challenger=game==BOSS && i!=boss;
+        int misses=challenger?max(2,4-tier):4-tier;
+        if (r.nextInt(12)<misses || challenger && r.nextInt(15)==0) return r.nextInt(32);
         if (game==RACE) {
             for (int j=0;j<5;j++) {
                 int d=hurdle(j)-x[i];
@@ -208,7 +230,7 @@ public final class PartyArena {
             if (radius<360) { a+=x[i]; b+=z[i]; }
             if (radius>425) { a-=x[i]*.5; b-=z[i]*.5; }
             for (int k=0;k<kind.length;k++) if (kind[k]!=0 &&
-                    hypot(ox[k]+vx[k]*tier-x[i],oz[k]+vz[k]*tier-z[i])<85) {
+                    hypot(ox[k]+vx[k]*3-x[i],oz[k]+vz[k]*3-z[i])<85) {
                 double direction=(x[i]-ox[k])*vz[k]-(z[i]-oz[k])*vx[k];
                 return steer(direction>0?vz[k]:-vz[k],direction>0?-vx[k]:vx[k])|16;
             }

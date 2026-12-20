@@ -22,7 +22,10 @@ final class PartyClient {
         int pressed=bits&~held;
         held=bits;
         if (g.phase==PLAY) {
-            AirClient.send(t,64+(bits&31));
+            int keys=bits&31;
+            if (g.arena.game!=PartyArena.RACE && g.arena.game!=PartyArena.BOSS)
+                keys=MinigameCameraPreset.project(bits,mc.gameRenderer.getCamera().getYaw(),AirClient.rotation(t));
+            AirClient.send(t,64+keys);
             return;
         }
         if (t.seat(mc.player.getUuid())!=g.turn) return;
@@ -45,10 +48,10 @@ final class PartyClient {
         Vec3d o=cam.getPos().subtract(Vec3d.ofBottomCenter(t.getPos())).rotateY(angle);
         Vec3d d=Vec3d.fromPolar(cam.getPitch(),cam.getYaw()).rotateY(angle);
         if (d.y>=0) return;
-        Vec3d p=o.add(d.multiply((1.17-o.y)/d.y));
+        Vec3d p=o.add(d.multiply((1.20-o.y)/d.y));
         for (int i=0;i<2;i++) {
             int q=next(g.pos[g.turn],i==1);
-            if (Math.hypot(p.x-PartyRenderer.px(q),p.z-PartyRenderer.pz(q))<.14) {
+            if (Math.hypot(p.x/BoardMotion.SCALE-PartyRenderer.px(q),p.z/BoardMotion.SCALE-PartyRenderer.pz(q))<.14) {
                 AirClient.send(t,i);
                 break;
             }
