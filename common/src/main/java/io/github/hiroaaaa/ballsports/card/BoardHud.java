@@ -4,8 +4,42 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 public final class BoardHud {
+    public static final int NAME_GAP = 4;
+    public static final int SEAT_INNER_WIDTH = 140;
+    public static final int ICON_SIZE = 16;
+    public static final int TEXT_OFFSET = 18;
+    public static final int RIGHT_ICON_OFFSET = 125;
+    public static final int AI_BADGE_WIDTH = 37;
+    public static final int AI_BADGE_WITH_RIGHT_X = RIGHT_ICON_OFFSET - NAME_GAP - AI_BADGE_WIDTH;
+    public static final int AI_BADGE_NO_RIGHT_X = SEAT_INNER_WIDTH - AI_BADGE_WIDTH;
     private BoardHud() {}
     public static int delay(int ticks,boolean fast) { return fast?(ticks*2+2)/3:ticks; }
+
+    /** Available pixel width for the first-row seat name text, keeping at least NAME_GAP before trailing badges. */
+    public static int seatNameTextWidth(boolean hasAi, boolean hasRightIcon) {
+        int rightEdge = hasAi
+                ? (hasRightIcon ? AI_BADGE_WITH_RIGHT_X : AI_BADGE_NO_RIGHT_X) - NAME_GAP
+                : (hasRightIcon ? RIGHT_ICON_OFFSET - NAME_GAP : SEAT_INNER_WIDTH);
+        return Math.max(8, rightEdge - TEXT_OFFSET);
+    }
+
+    /** Truncates text to fit within maxWidth pixels using an ellipsis when needed. */
+    public static String truncate(String text, int maxWidth, java.util.function.ToIntFunction<String> measure) {
+        if (text == null || text.isEmpty() || maxWidth <= 0) return "";
+        if (measure.applyAsInt(text) <= maxWidth) return text;
+        String ellipsis = "…";
+        int ellipsisW = measure.applyAsInt(ellipsis);
+        if (ellipsisW > maxWidth) return "";
+        int end = text.length();
+        while (end > 0 && measure.applyAsInt(text.substring(0, end)) + ellipsisW > maxWidth) {
+            int cp = text.codePointBefore(end);
+            end -= Character.charCount(cp);
+        }
+        return end <= 0 ? ellipsis : text.substring(0, end) + ellipsis;
+    }
+
+    /** Whether the bottom key-hint bar draws a solid panel background (false: clean floating text only). */
+    public static boolean keysBarHasBackground() { return false; }
 
     public static final class Rect {
         public final int x,y,w,h;

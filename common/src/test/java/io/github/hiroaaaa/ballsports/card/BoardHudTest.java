@@ -133,4 +133,27 @@ class BoardHudTest {
         m.houses[31]=1;
         assertArrayEquals(new int[]{Monopoly.LOAN+1,Monopoly.SELL+31},m.funding());
     }
+
+    @Test void keysBarFloatingAndNameSpacing() {
+        assertFalse(BoardHud.keysBarHasBackground());
+        assertEquals(4,BoardHud.NAME_GAP);
+        // Verify >= 4px safe spacing between name text, AI badge, and right icon in all combinations.
+        assertTrue(BoardHud.TEXT_OFFSET+BoardHud.seatNameTextWidth(true,true)+BoardHud.NAME_GAP<=BoardHud.AI_BADGE_WITH_RIGHT_X);
+        assertTrue(BoardHud.AI_BADGE_WITH_RIGHT_X+BoardHud.AI_BADGE_WIDTH+BoardHud.NAME_GAP<=BoardHud.RIGHT_ICON_OFFSET);
+        assertTrue(BoardHud.TEXT_OFFSET+BoardHud.seatNameTextWidth(true,false)+BoardHud.NAME_GAP<=BoardHud.AI_BADGE_NO_RIGHT_X);
+        assertTrue(BoardHud.TEXT_OFFSET+BoardHud.seatNameTextWidth(false,true)+BoardHud.NAME_GAP<=BoardHud.RIGHT_ICON_OFFSET);
+        assertEquals(BoardHud.SEAT_INNER_WIDTH-BoardHud.TEXT_OFFSET,BoardHud.seatNameTextWidth(false,false));
+
+        java.util.function.ToIntFunction<String> measure=s->s.codePoints().map(c->c<128?6:10).sum();
+        assertEquals("Alice",BoardHud.truncate("Alice",BoardHud.seatNameTextWidth(true,true),measure));
+        String longName="▶ 1 VeryLongPlayerOrMaidName12345";
+        int maxW=BoardHud.seatNameTextWidth(true,true);
+        String clipped=BoardHud.truncate(longName,maxW,measure);
+        assertTrue(clipped.endsWith("…"));
+        assertTrue(measure.applyAsInt(clipped)<=maxW);
+        String longCjk="▶ 2 博丽灵梦超级无敌长昵称测试";
+        String clippedCjk=BoardHud.truncate(longCjk,maxW,measure);
+        assertTrue(clippedCjk.endsWith("…"));
+        assertTrue(measure.applyAsInt(clippedCjk)<=maxW);
+    }
 }

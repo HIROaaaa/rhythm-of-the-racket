@@ -13,6 +13,12 @@ import static io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill.*;
 public final class MahjongSkillState {
     public enum Weather { CLEAR, RAIN, THUNDER }
 
+    public static final int MAX_SAFEGUARD_WARNINGS = 3;
+    public static final int GLIMPSE_HAND_SAMPLES = 3;
+    public static final int GLIMPSE_WALL_PEEK = 2;
+    public static final int GLIMPSE_DURATION_TURNS = 2;
+    public static final int EVT_NORMAL = 0, EVT_SAFEGUARD_BLOCKED = 1, EVT_GLIMPSE = 2;
+
     private final MahjongGame game;
     private final List<Integer> live, dead;
     private final List<Integer>[] rivers;
@@ -20,10 +26,20 @@ public final class MahjongSkillState {
     private final MahjongSkill[] skills = {RANDOM, RANDOM, RANDOM, RANDOM};
     private final int[] charges = new int[4], stacks = new int[4], cooldown = new int[4];
     private final boolean[] orbit = new boolean[4], exchanged = new boolean[4];
+    private final boolean[] safeguardActive = new boolean[4], riichiBanned = new boolean[4];
+    private final int[] safeguardWarningsUsed = new int[4], safeguardWarningTurn = new int[4];
+    private final long[] safeguardDangerMask = new long[4];
+    private final int[] glimpseTarget = new int[4], glimpseTurnsLeft = new int[4];
+    @SuppressWarnings("unchecked")
+    private final List<Integer>[] glimpseHandTiles = new List[4];
+    @SuppressWarnings("unchecked")
+    private final List<Integer>[] glimpseWallTiles = new List[4];
+    private int lastRiichiSeat = -1;
     private Weather weather = Weather.CLEAR;
     private boolean night;
     private int moon;
     private final List<Integer> events = new ArrayList<Integer>();
+    private final List<int[]> eventDetails = new ArrayList<int[]>();
 
     public MahjongSkillState(MahjongGame game, List<Integer> live, List<Integer> dead, List<Integer>[] rivers) {
         this.game = game;
@@ -31,6 +47,12 @@ public final class MahjongSkillState {
         this.dead = dead;
         this.rivers = rivers;
         Arrays.fill(holder, -1);
+        Arrays.fill(safeguardWarningTurn, -1);
+        Arrays.fill(glimpseTarget, -1);
+        for (int s = 0; s < 4; s++) {
+            glimpseHandTiles[s] = new ArrayList<Integer>();
+            glimpseWallTiles[s] = new ArrayList<Integer>();
+        }
     }
 
     public static final int SELECT_TICKS = 600;
@@ -100,6 +122,25 @@ public final class MahjongSkillState {
     public int cooldown(int s) { return cooldown[s]; }
     public boolean pending(int s) { return orbit[s]; }
     public boolean mustDiscard(int s) { return exchanged[s]; }
+    public boolean safeguardActive(int s) { return s >= 0 && s < 4 && safeguardActive[s]; }
+    public boolean riichiBanned(int s) { return s >= 0 && s < 4 && riichiBanned[s]; }
+    public int safeguardWarningsUsed(int s) { return s >= 0 && s < 4 ? safeguardWarningsUsed[s] : 0; }
+    public int safeguardWarningsLeft(int s) { return Math.max(0, MAX_SAFEGUARD_WARNINGS - safeguardWarningsUsed(s)); }
+    public long dangerMask(int s) {
+        if (s < 0 || s >= 4 || skills[s] != SPIRIT_SAFEGUARD || game.getPhase() != GamePhase.DISCARD
+            || game.getCurrentSeat() != s || game.isRiichi(s)) return 0L;
+        return safeguardDangerMask[s];
+    }
+    public int glimpseTarget(int s) { return s >= 0 && s < 4 && glimpseTurnsLeft[s] > 0 ? glimpseTarget[s] : -1; }
+    public int glimpseTurnsLeft(int s) { return s >= 0 && s < 4 ? glimpseTurnsLeft[s] : 0; }
+    public List<Integer> glimpseHandTiles(int s) {
+        if (s < 0 || s >= 4 || glimpseTurnsLeft[s] <= 0) return Collections.emptyList();
+        return Collections.unmodifiableList(glimpseHandTiles[s]);
+    }
+    public List<Integer> glimpseWallTiles(int s) {
+        if (s < 0 || s >= 4 || glimpseTurnsLeft[s] <= 0) return Collections.emptyList();
+        return Collections.unmodifiableList(glimpseWallTiles[s]);
+    }
     public int environment() { return weather.ordinal() + (night ? 3 : 0) + 6 * moon; }
 
     public boolean has(MahjongSkill skill) {
@@ -116,7 +157,72 @@ public final class MahjongSkillState {
     public List<Integer> drainEvents() {
         List<Integer> copy = new ArrayList<Integer>(events);
         events.clear();
+        eventDetails.clear();
         return copy;
+    }
+
+    /** Returns {seat, kind, targetSeat} triples accumulated since the last drain. */
+    public List<int[]> drainEventDetails() {
+        List<int[]> copy = new ArrayList<int[]>(eventDetails);
+        events.clear();
+        eventDetails.clear();
+        return copy;
+    }
+
+    private void recordEvent(int seat, int kind, int target) {
+        events.add(seat);
+        eventDetails.add(new int[]{seat, kind, target});
+    }
+
+    public void onRiichiDeclared(int s) {
+        if (s >= 0 && s < 4) lastRiichiSeat = s;
+    }
+
+    public void onDiscardPhaseStart(int s, int turnNumber) {
+        if (s < 0 || s >= 4) return;
+        safeguardDangerMask[s] = 0L;
+        if (skills[s] != SPIRIT_SAFEGUARD || game.isRiichi(s) || game.getPhase() != GamePhase.DISCARD
+            || game.getCurrentSeat() != s) return;
+        if (!game.anyOpponentRiichiOrTenpai(s)) return;
+        long mask = game.dealInDangerMask(s);
+        if (mask == 0L) return;
+        if (safeguardWarningTurn[s] == turnNumber) {
+            safeguardDangerMask[s] = mask;
+        } else if (safeguardWarningsUsed[s] < MAX_SAFEGUARD_WARNINGS) {
+            safeguardWarningsUsed[s]++;
+            safeguardWarningTurn[s] = turnNumber;
+            safeguardDangerMask[s] = mask;
+        }
+    }
+
+    public void clearSafeguardActive(int s) {
+        if (s >= 0 && s < 4) safeguardActive[s] = false;
+    }
+
+    public boolean tryInterceptRon(int loser) {
+        if (loser < 0 || loser >= 4 || !safeguardActive[loser]) return false;
+        safeguardActive[loser] = false;
+        safeguardDangerMask[loser] = 0L;
+        riichiBanned[loser] = true;
+        game.addScore(loser, -1000);
+        game.addToPot(1000);
+        recordEvent(loser, EVT_SAFEGUARD_BLOCKED, -1);
+        return true;
+    }
+
+    private int chooseGlimpseTarget(int s) {
+        if (lastRiichiSeat >= 0 && lastRiichiSeat != s && !game.isWon(lastRiichiSeat) && game.isRiichi(lastRiichiSeat)) {
+            return lastRiichiSeat;
+        }
+        int best = -1, bestScore = Integer.MIN_VALUE;
+        for (int o = 0; o < 4; o++) {
+            if (o == s || game.isWon(o)) continue;
+            if (game.getScore(o) > bestScore) {
+                bestScore = game.getScore(o);
+                best = o;
+            }
+        }
+        return best;
     }
 
     public void onRoundStart(Random random) {
@@ -125,17 +231,29 @@ public final class MahjongSkillState {
         boolean first = rng == null;
         rng = random;
         events.clear();
+        eventDetails.clear();
+        lastRiichiSeat = -1;
         for (int s = 0; s < 4; s++) {
             if (skills[s] == RANDOM) skills[s] = values()[1 + rng.nextInt(values().length - 1)];
             stacks[s] = 0;
             orbit[s] = exchanged[s] = false;
+            safeguardActive[s] = riichiBanned[s] = false;
+            safeguardWarningsUsed[s] = 0;
+            safeguardWarningTurn[s] = -1;
+            safeguardDangerMask[s] = 0L;
+            glimpseTarget[s] = -1;
+            glimpseTurnsLeft[s] = 0;
+            glimpseHandTiles[s].clear();
+            glimpseWallTiles[s].clear();
             cooldown[s] = Math.max(0, cooldown[s] - 1);
             switch (skills[s]) {
                 case SEAL_RECLAIM: if (first) charges[s] = 1; break;
                 case ORBIT_SHIFT: if (first) charges[s] = 2; break;
                 case ANVIL_REFORGE:
                 case RIVER_EXCHANGE:
-                case RANK_ASCEND: charges[s] = 1; break;
+                case RANK_ASCEND:
+                case SPIRIT_SAFEGUARD:
+                case CELESTIAL_GLIMPSE: charges[s] = 1; break;
                 default: break;
             }
         }
@@ -209,6 +327,15 @@ public final class MahjongSkillState {
 
     public void onAfterDiscard(int s, int tile) {
         exchanged[s] = false;
+        safeguardDangerMask[s] = 0L;
+        if (glimpseTurnsLeft[s] > 0) {
+            glimpseTurnsLeft[s]--;
+            if (glimpseTurnsLeft[s] == 0) {
+                glimpseTarget[s] = -1;
+                glimpseHandTiles[s].clear();
+                glimpseWallTiles[s].clear();
+            }
+        }
         int i = tile / 9;
         boolean aka = tile < 27 && tile % 9 == 4 && holder[i] == s && meldSlot[i] < 0
             && game.getHand(s).getTotalHeldCount(tile) == 0;
@@ -218,7 +345,7 @@ public final class MahjongSkillState {
         }
         if (skills[s] == CRIMSON_HOARD && (aka || dora(tile))) {
             cooldown[s] = 3; // Disabled immediately and for the next two complete hands.
-            events.add(s);
+            recordEvent(s, EVT_NORMAL, -1);
         }
     }
 
@@ -382,6 +509,8 @@ public final class MahjongSkillState {
                 for (Meld m : hand.getMelds()) if (!m.isGang()) return true;
                 return false;
             case ORBIT_SHIFT: return game.getTotalKongCount() < 4 && !live.isEmpty();
+            case SPIRIT_SAFEGUARD: return !safeguardActive[s];
+            case CELESTIAL_GLIMPSE: return glimpseTurnsLeft[s] == 0 && chooseGlimpseTarget(s) >= 0;
             default: break;
         }
         if (hand.getDrawnTile() < 0) return false;
@@ -401,6 +530,32 @@ public final class MahjongSkillState {
         PlayerHand h = game.getHand(s);
         if (skills[s] == ORBIT_SHIFT) {
             orbit[s] = true;
+            charges[s]--;
+            recordEvent(s, EVT_NORMAL, -1);
+            return true;
+        } else if (skills[s] == SPIRIT_SAFEGUARD) {
+            safeguardActive[s] = true;
+            charges[s]--;
+            recordEvent(s, EVT_NORMAL, -1);
+            return true;
+        } else if (skills[s] == CELESTIAL_GLIMPSE) {
+            int target = chooseGlimpseTarget(s);
+            if (target < 0) return false;
+            List<Integer> closed = new ArrayList<Integer>(game.getHand(target).toSortedClosedList());
+            Collections.shuffle(closed, rng != null ? rng : new Random());
+            glimpseHandTiles[s].clear();
+            int sampleCount = Math.min(GLIMPSE_HAND_SAMPLES, closed.size());
+            for (int i = 0; i < sampleCount; i++) glimpseHandTiles[s].add(closed.get(i));
+            Collections.sort(glimpseHandTiles[s]);
+            glimpseWallTiles[s].clear();
+            for (int i = 0; i < GLIMPSE_WALL_PEEK && i < live.size(); i++) {
+                glimpseWallTiles[s].add(live.get(live.size() - 1 - i));
+            }
+            glimpseTarget[s] = target;
+            glimpseTurnsLeft[s] = GLIMPSE_DURATION_TURNS;
+            charges[s]--;
+            recordEvent(s, EVT_GLIMPSE, target);
+            return true;
         } else if (skills[s] == SEAL_RECLAIM) {
             if (slot < 0 || slot >= h.getMeldCount() || h.getMelds().get(slot).isGang()) return false;
             h.reclaimMeld(slot);
@@ -451,11 +606,11 @@ public final class MahjongSkillState {
             }
         }
         charges[s]--;
-        events.add(s);
+        recordEvent(s, EVT_NORMAL, -1);
         return true;
     }
 
     public void rinshanWin(int seat) {
-        if (skills[seat] == RINSHAN_BLOOM) events.add(seat);
+        if (skills[seat] == RINSHAN_BLOOM) recordEvent(seat, EVT_NORMAL, -1);
     }
 }

@@ -194,6 +194,14 @@ public final class HeuristicAI implements MahjongAI {
         if (k == MahjongSkill.ORBIT_SHIFT) {
             return (kan || shanten <= 1) && game.tryActivateSkill(seat, -1, -1, -1);
         }
+        if (k == MahjongSkill.SPIRIT_SAFEGUARD) {
+            return game.anyOpponentRiichiOrTenpai(seat) && state.dangerMask(seat) != 0L && shanten >= 1
+                && game.tryActivateSkill(seat, -1, -1, -1);
+        }
+        if (k == MahjongSkill.CELESTIAL_GLIMPSE) {
+            return (game.anyOpponentRiichiOrTenpai(seat) || game.getRemainingLiveWallTiles() <= 50)
+                && game.tryActivateSkill(seat, -1, -1, -1);
+        }
         if (k == MahjongSkill.SEAL_RECLAIM) {
             if (game.getScore(seat) >= 5000 && shanten <= 1) {
                 for (int i = 0; i < hand.getMeldCount(); i++) {
@@ -307,6 +315,19 @@ public final class HeuristicAI implements MahjongAI {
                     case CLEAR_MIRROR: score += 80 * uk.getTotalRemainingCopies(); break;
                     case TWIN_PATROL: if (state.parity(t)) score -= 45; break;
                     case CRIMSON_HOARD: if (state.dora(t) || state.spendsRed(seat, t)) score -= 350; break;
+                    case SPIRIT_SAFEGUARD:
+                        if (anyOppRiichi && (state.dangerMask(seat) & (1L << t)) != 0L && uk.getShanten() >= 1) {
+                            score -= diff == AIDifficulty.CASUAL ? 400 : 1200;
+                        }
+                        break;
+                    case CELESTIAL_GLIMPSE:
+                        if (state.glimpseTurnsLeft(seat) > 0) {
+                            for (int peek : state.glimpseHandTiles(seat)) {
+                                if (peek == t) score -= 90;
+                                else if (t < 27 && peek < 27 && t / 9 == peek / 9 && Math.abs(t - peek) <= 2) score -= 35;
+                            }
+                        }
+                        break;
                     default: break;
                 }
             }

@@ -91,10 +91,19 @@ final class TableHud {
         panel(r,active?GOLD:0x6384a2);
         int x=r.x+4,y=r.y+2;
         int color=air!=null?air.color(i):i;
-        badge(air!=null?plane(color):token(i),(active?"▶ ":"")+(i+1)+" "+name(i),x,y,84,active?GOLD:WHITE);
-        if (t.maidSeat(i)) badge(AI,""+(1+t.rules.maidTier())+(active?"...".substring(0,(int)(now/5%4)):""),x+86,y,39,MINT);
+        boolean hasAi=t.maidSeat(i);
+        boolean mOut=m!=null && ((mask>>i&1)==0 || m.phase==Monopoly.OUT && i==turn);
+        boolean mJail=m!=null && !mOut && m.jail[i]>0;
+        boolean hasRightIcon=p!=null || mOut || mJail;
+        String rawName=(active?"▶ ":"")+(i+1)+" "+name(i);
+        int nameW=BoardHud.seatNameTextWidth(hasAi,hasRightIcon);
+        String shownName=BoardHud.truncate(rawName,nameW,mc.textRenderer::getWidth);
+        icon(c,air!=null?plane(color):token(i),x,y);
+        c.drawTextWithShadow(mc.textRenderer,shownName,x+BoardHud.TEXT_OFFSET,y+4,(alpha<<24)|(active?GOLD:WHITE));
+        if (hasAi) badge(AI,""+(1+t.rules.maidTier())+(active?"...".substring(0,(int)(now/5%4)):""),
+                x+(hasRightIcon?BoardHud.AI_BADGE_WITH_RIGHT_X:BoardHud.AI_BADGE_NO_RIGHT_X),y,BoardHud.AI_BADGE_WIDTH,MINT);
         if (p!=null) {
-            line("#"+(p.rank(i)+1),x+125,y+4,16,GOLD);
+            line("#"+(p.rank(i)+1),x+BoardHud.RIGHT_ICON_OFFSET,y+4,15,GOLD);
             icon(c,BoardIcon.STAR,x,y+18);
             big(p.stars[i],x+19,y+20);
             badge(COIN,""+p.coins[i],x+67,y+18,70,WHITE);
@@ -111,8 +120,8 @@ final class TableHud {
                 lots++;
                 if (m.houses[j]==5) hotels++; else houses+=m.houses[j];
             }
-            if ((mask>>i&1)==0 || m.phase==Monopoly.OUT && i==turn) icon(c,BANKRUPT,x+125,y);
-            else if (m.jail[i]>0) icon(c,JAIL,x+125,y);
+            if (mOut) icon(c,BANKRUPT,x+BoardHud.RIGHT_ICON_OFFSET,y);
+            else if (mJail) icon(c,JAIL,x+BoardHud.RIGHT_ICON_OFFSET,y);
             icon(c,COIN,x,y+18);
             big(m.cash[i],x+18,y+20);
             badge(HOUSE,""+houses,x+80,y+18,32,MINT);
@@ -154,14 +163,21 @@ final class TableHud {
         } else {
             String game=Text.translatable("guide.ballsports."+(p!=null?"party":m!=null?"mono":"air")+".title").getString();
             int round=p!=null?p.round:m!=null?m.round:air.round,limit=p!=null?p.limit:m!=null?m.limit:0;
-            badge(p!=null?BoardIcon.STAR:m!=null?HOUSE:plane(air.color(turn)),game,x,y,130,GOLD);
-            line(tr("round",round+(limit>0?"/"+limit:""))+" · "+name(turn),x+134,y+4,174,sprint?0xff9350:WHITE);
+            if (p!=null) {
+                badge(BoardIcon.STAR,game,x,y,104,GOLD);
+                line(tr("round",round+(limit>0?"/"+limit:""))+" · "+name(turn),x+108,y+4,134,sprint?0xff9350:WHITE);
+                badge(BoardIcon.STAR,tr("star_cost",p.currentStarCost()),x+246,y,64,GOLD);
+            } else {
+                badge(m!=null?HOUSE:plane(air.color(turn)),game,x,y,130,GOLD);
+                line(tr("round",round+(limit>0?"/"+limit:""))+" · "+name(turn),x+134,y+4,174,WHITE);
+            }
             String state;
             if (p!=null) {
                 switch (p.phase) {
                     case DICE: state=tr("dice",p.d1+(p.d2>0?"+"+p.d2:"")); break;
                     case WALK: state=tr("move",p.d1+(p.d2>0?"+"+p.d2:""),p.steps); break;
                     case LAND: state=p.event>0?msg("luck"+p.event):effect(TILES.charAt(p.pos[turn])); break;
+                    case BUY: state=msg("phase4",p.currentStarCost()); break;
                     case StarlightParty.STAR: state=tr("star"); break;
                     case WON: state=msg("won"); break;
                     default: state=msg("phase"+p.phase);
@@ -184,7 +200,6 @@ final class TableHud {
             else line(state,x,y+23,308,WHITE);
         }
         Rect k=layout.keys;
-        panel(k,0x506781);
         line(keys,k.x+(k.w-Math.min(k.w-8,mc.textRenderer.getWidth(keys)))/2,k.y+5,k.w-8,WHITE);
     }
     private void items() {
@@ -232,9 +247,11 @@ final class TableHud {
             } else line(group==-1?tr("corner"+i):tr("special"+(-group)),x,y+26,140,WHITE);
         } else if (p!=null) {
             char type=TILES.charAt(i);
-            badge(type=='L'?FATE:type=='S'?GAMEPAD:type=='D'?BoardIcon.FLUTE:type=='C'?CHANCE:COIN,type=='B' || type=='R'?tr("tile"+type):msg("tile"+type),x,y,140,GOLD);
+            badge(i==p.star?BoardIcon.STAR:type=='L'?FATE:type=='S'?GAMEPAD:type=='D'?BoardIcon.FLUTE:type=='C'?CHANCE:COIN,
+                    type=='B' || type=='R'?tr("tile"+type):msg("tile"+type),x,y,140,GOLD);
             line(effect(type),x,y+24,140,WHITE);
-            badge(BoardIcon.STAR,tr("distance",distance(i,p.star)),x,y+47,140,MINT);
+            if (i==p.star) badge(BoardIcon.STAR,tr("star_tile_price",p.currentStarCost()),x,y+47,140,GOLD);
+            else badge(BoardIcon.STAR,tr("distance",distance(i,p.star)),x,y+47,140,MINT);
         } else {
             badge(plane(i/4),Text.translatable("air.ballsports.color"+(i/4)).getString()+" · "+air.planes[i]+"/56",x,y,140,GOLD);
             AirGame.Route route=air.phase==AirGame.PICK && air.color(turn)==i/4?air.route(i,air.die):null;
@@ -275,6 +292,7 @@ final class TableHud {
                 case BUILD: case SELL: case CLAIM: case LOAN: case REDEEM: value=estateText("tile"+e.value); break;
                 case ITEM: value=msg("item"+e.value); break;
                 case DRAW: value=estateText("card"+e.value); break;
+                case STAR: value=""+(e.value>0?e.value:p!=null?p.currentStarCost():StarlightParty.BASE_STAR_COST); break;
                 default: break;
             }
             int x=layout.feed.x;
@@ -293,7 +311,8 @@ final class TableHud {
             c.fill(r.x+inset,r.y,r.x+r.w-inset,r.y+r.h,0xef392239);
             c.fill(r.x+inset,r.y+18,r.x+r.w-inset,r.y+20,0xffffca60);
             badge(symbol(notice),name(notice.seat)+" · "+tr(notice.event.name(),notice.event==Event.DRAW?
-                    estateText("card"+notice.value):""),r.x+34,r.y+1,185,GOLD);
+                    estateText("card"+notice.value):notice.event==Event.STAR?
+                    ""+(notice.value>0?notice.value:p!=null?p.currentStarCost():StarlightParty.BASE_STAR_COST):""),r.x+34,r.y+1,185,GOLD);
         }
     }
 }

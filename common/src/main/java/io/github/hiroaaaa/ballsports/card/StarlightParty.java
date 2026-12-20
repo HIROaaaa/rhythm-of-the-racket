@@ -10,10 +10,11 @@ public final class StarlightParty {
     public int pending, stolen=-1;
     private boolean purchase;
     public static final int DOUBLE=1,PRECISE=2,FLUTE=3,GATE=4,SHIELD=5;
+    public static final int BASE_STAR_COST=20,STAR_COST_STEP=5,MAX_STAR_COST=50;
     public static final int[] PRICE={0,5,6,7,12,4};
     // The two inner paths bypass opposite corners of the perimeter.
     public static final String TILES="BLSBRDBCBLBRBSLBDBRSLBCBRBLDBSBR"+"LSDB";
-    public int mask,turn,phase,age,round,limit=10,initial=10,star,from,steps,d1,d2,used,event,oldStar;
+    public int mask,turn,phase,age,round,limit=10,initial=10,star,from,steps,d1,d2,used,event,oldStar,starsSold;
     public final int[] pos=new int[4],coins=new int[4],stars=new int[4],wins=new int[4],earned=new int[4],
             shield=new int[4],bag=new int[12],bonus=new int[4];
     public final PartyArena arena=new PartyArena();
@@ -41,11 +42,14 @@ public final class StarlightParty {
         }
         throw new IllegalArgumentException("Unknown tile");
     }
+    public int currentStarCost() {
+        return Math.min(MAX_STAR_COST,BASE_STAR_COST+starsSold*STAR_COST_STEP);
+    }
     public boolean has(int i) { return (mask>>i&1)!=0; }
     public boolean active() { return mask!=0 && phase!=WON; }
     public void clear() {
         pending=0; stolen=-1; purchase=false;
-        mask=phase=age=turn=round=star=from=steps=d1=d2=used=event=oldStar=0;
+        mask=phase=age=turn=round=star=from=steps=d1=d2=used=event=oldStar=starsSold=0;
         for (int[] row:rows) Arrays.fill(row,0);
     }
     public void start(int seats,Random r) {
@@ -115,9 +119,11 @@ public final class StarlightParty {
         else if (phase==STEAL && code>=0 && code<4 && has(code) && code!=turn) { rob(code,r); enter(ROLL); }
         else if (phase==FORK && (code==0 || code==1)) { audio.accept(BoardCue.CHOOSE); step(code==1); }
         else if (phase==BUY && (code==0 || code==1)) {
-            if (code==1 && coins[turn]>=20) {
-                pay(turn,-20);
+            int cost=currentStarCost();
+            if (code==1 && coins[turn]>=cost) {
+                pay(turn,-cost);
                 stars[turn]++;
+                starsSold++;
                 relocate(r);
                 enter(STAR);
             } else shop(r);
@@ -225,9 +231,17 @@ public final class StarlightParty {
         }
         enter(WON);
     }
+    private int fluteTarget() {
+        int cost=currentStarCost(),best=-1,bestScore=Integer.MIN_VALUE;
+        for (int j=0;j<4;j++) if (has(j) && j!=turn) {
+            int score=coins[j]*2+(coins[j]>=cost?20:0)+(coins[j]+8>=cost?10:0)-rank(j)*4;
+            if (score>bestScore) { bestScore=score; best=j; }
+        }
+        return best;
+    }
     public int choose(int tier,Random r) {
         boolean smart=r.nextInt(5)<=tier;
-        int cash=coins[turn],dist=distance(pos[turn],star);
+        int cash=coins[turn],dist=distance(pos[turn],star),cost=currentStarCost();
         switch (phase) {
             case REPLACE:
                 int low=0;
@@ -236,18 +250,18 @@ public final class StarlightParty {
             case FORK: return smart?(distance(next(pos[turn],true),star)<distance(next(pos[turn],false),star)?1:0):r.nextInt(2);
             case BUY: return smart || r.nextBoolean()?1:0;
             case SHOP:
-                if (!smart) return cash>=5?DOUBLE:0;
-                if (cash>=32 && dist>10) return GATE;
-                if (cash>=26 && dist<=6) return PRECISE;
-                if (cash>=25) return DOUBLE;
-                if (cash<12 && cash>=7) return FLUTE;
-                return cash>=4 && cash<7 && shield[turn]==0?SHIELD:0;
+                if (!smart) return cash>=PRICE[DOUBLE]?DOUBLE:0;
+                if (cash>=cost+PRICE[GATE] && dist>10) return GATE;
+                if (cash>=cost+PRICE[PRECISE] && dist<=6) return PRECISE;
+                if (cash>=cost+PRICE[DOUBLE]) return DOUBLE;
+                if (cash<cost && cash>=PRICE[FLUTE]) return FLUTE;
+                return cash>=PRICE[SHIELD] && cash<PRICE[FLUTE] && shield[turn]==0?SHIELD:0;
             case EXACT: return smart?min(6,max(1,dist)):1+r.nextInt(6);
-            case STEAL: return leader();
+            case STEAL: return smart?fluteTarget():leader();
             case ROLL:
                 if (used==0 && smart) for (int i=0;i<3;i++) {
                     int item=bag[turn*3+i];
-                    if (item==GATE && cash>=20 && dist>6 || item==PRECISE && dist<=6 && cash>=20 ||
+                    if (item==GATE && cash>=cost && dist>6 || item==PRECISE && dist<=6 && cash>=cost ||
                             item==FLUTE || item==DOUBLE || item==SHIELD && shield[turn]==0) return 10+i;
                 }
                 return 6;
@@ -272,7 +286,7 @@ public final class StarlightParty {
             case DICE: if (age>=18) resume(r); break;
             case WALK:
                 if (age>=BoardHud.delay(6,quick)) {
-                    if (pos[turn]==star && coins[turn]>=20) enter(BUY);
+                    if (pos[turn]==star && coins[turn]>=currentStarCost()) enter(BUY);
                     else shop(r);
                 }
                 break;
@@ -309,7 +323,7 @@ public final class StarlightParty {
         }
     }
     public int[] snapshot() {
-        int[] head={mask,turn,phase,age,round,limit,initial,star,from,steps,d1,d2,used,event,oldStar};
+        int[] head={mask,turn,phase,age,round,limit,initial,star,from,steps,d1,d2,used,event,oldStar,starsSold};
         int[] data=Arrays.copyOf(head,head.length+40+(phase>=INTRO && phase<=RETURN?arena.size():0));
         int at=head.length;
         for (int[] row:rows) { System.arraycopy(row,0,data,at,row.length); at+=row.length; }
@@ -321,10 +335,11 @@ public final class StarlightParty {
         return data;
     }
     public void restore(int[] a) {
-        if (a.length<55) return;
+        if (a.length<56) return;
         mask=a[0]; turn=a[1]; phase=a[2]; age=a[3]; round=a[4]; limit=a[5]; initial=a[6];
         star=a[7]; from=a[8]; steps=a[9]; d1=a[10]; d2=a[11]; used=a[12]; event=a[13]; oldStar=a[14];
-        int at=15;
+        starsSold=Math.max(0,a[15]);
+        int at=16;
         for (int[] row:rows) { System.arraycopy(a,at,row,0,row.length); at+=row.length; }
         purchase=phase==REPLACE && a.length>at && a[at]<0;
         pending=phase==REPLACE && a.length>at?Math.abs(a[at]):0;

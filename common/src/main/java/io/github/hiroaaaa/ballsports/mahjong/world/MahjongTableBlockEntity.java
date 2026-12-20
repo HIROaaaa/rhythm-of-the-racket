@@ -1565,8 +1565,20 @@ public class MahjongTableBlockEntity extends BlockEntity {
 
     private void flushSkills() {
         if (game.skills() == null || !(world instanceof ServerWorld)) return;
-        for (int seat : game.skills().drainEvents()) {
+        for (int[] ev : game.skills().drainEventDetails()) {
+            int seat = ev[0], kind = ev[1], target = ev[2];
             MahjongSkill k = game.skills().skill(seat);
+            if (kind == MahjongSkillState.EVT_SAFEGUARD_BLOCKED) {
+                announceSkill(Text.translatable("skill.ballsports.mahjong.safeguard_blocked", seat + 1));
+                spiritEffect(SoundEvents.ITEM_SHIELD_BLOCK, net.minecraft.particle.ParticleTypes.HAPPY_VILLAGER, 1.1F);
+                playTableSound(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 0.35F, 1.4F);
+                continue;
+            }
+            if (kind == MahjongSkillState.EVT_GLIMPSE && target >= 0) {
+                announceSkill(Text.translatable("skill.ballsports.mahjong.glimpse_announce", seat + 1, target + 1));
+                spiritEffect(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, net.minecraft.particle.ParticleTypes.END_ROD, 1.35F);
+                continue;
+            }
             announceSkill(Text.translatable(k == MahjongSkill.CRIMSON_HOARD
                 ? "skill.ballsports.mahjong.extinguished" : "skill.ballsports.mahjong.used",
                 seat + 1, Text.translatable(k.key())));
@@ -1576,6 +1588,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 case SEAL_RECLAIM: spiritEffect(SoundEvents.BLOCK_BELL_USE, net.minecraft.particle.ParticleTypes.ENCHANT, 1.5F); break;
                 case RINSHAN_BLOOM: spiritEffect(SoundEvents.ENTITY_PHANTOM_FLAP, net.minecraft.particle.ParticleTypes.CHERRY_LEAVES, 1.2F); break;
                 case CRIMSON_HOARD: spiritEffect(SoundEvents.BLOCK_FIRE_EXTINGUISH, net.minecraft.particle.ParticleTypes.SMOKE, 1.1F); break;
+                case SPIRIT_SAFEGUARD: spiritEffect(SoundEvents.ITEM_SHIELD_BLOCK, net.minecraft.particle.ParticleTypes.END_ROD, 1.35F); break;
+                case CELESTIAL_GLIMPSE: spiritEffect(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, net.minecraft.particle.ParticleTypes.END_ROD, 1.35F); break;
                 case RANK_ASCEND:
                     playTableSound(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 0.25F, 1.0F);
                     spiritEffect(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, net.minecraft.particle.ParticleTypes.HAPPY_VILLAGER, 1.6F);

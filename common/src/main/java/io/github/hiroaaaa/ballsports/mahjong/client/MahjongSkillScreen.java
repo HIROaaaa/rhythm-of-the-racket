@@ -22,7 +22,9 @@ final class MahjongSkillScreen extends Screen {
     private static final String KEY = "skill.ballsports.mahjong.";
     private static final String BUTTON = "button.ballsports.mahjong.";
     private static final MahjongSkill[] OPTIONS = MahjongSkill.values();
-    private static final int W = 456, H = 276, GOLD = 0xFFFFDA88, MINT = 0xFF96EDBE, WHITE = 0xFFF2F5EA;
+    private static final int ROWS = (OPTIONS.length + 2) / 3;
+    private static final int GRID_TOP = 63, GRID_BOTTOM = GRID_TOP + ROWS * 20;
+    private static final int W = 456, H = GRID_BOTTOM + 113, GOLD = 0xFFFFDA88, MINT = 0xFF96EDBE, WHITE = 0xFFF2F5EA;
     private final SeatExitGuard exit = new SeatExitGuard();
     private final BlockPos pos;
     private float scale;
@@ -81,9 +83,10 @@ final class MahjongSkillScreen extends Screen {
     private int hit(double mx, double my) {
         int x = (int) ((mx - left) / scale) - 12, y = (int) ((my - top) / scale);
         if (x < 0 || x >= 432 || x % 144 >= 140) return -1;
-        if (y >= 246 && y < 264) return OPTIONS.length + x / 144;
-        if (y < 63 || y >= 163 || (y - 63) % 20 >= 18) return -1;
-        return (y - 63) / 20 * 3 + x / 144;
+        if (y >= H - 30 && y < H - 12) return OPTIONS.length + x / 144;
+        if (y < GRID_TOP || y >= GRID_BOTTOM || (y - GRID_TOP) % 20 >= 18) return -1;
+        int index = (y - GRID_TOP) / 20 * 3 + x / 144;
+        return index < OPTIONS.length ? index : -1;
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
@@ -144,18 +147,19 @@ final class MahjongSkillScreen extends Screen {
                     v.ready(i) ? MINT : 0xFFADBDB2);
         }
         for (int i = 0; i < OPTIONS.length; i++) {
-            button(g, 12 + i % 3 * 144, 63 + i / 3 * 20, Text.translatable(OPTIONS[i].key()),
+            button(g, 12 + i % 3 * 144, GRID_TOP + i / 3 * 20, Text.translatable(OPTIONS[i].key()),
                     hover == i, chosen == i, chosen == i ? GOLD : WHITE);
         }
         int preview = hover >= 0 && hover < OPTIONS.length ? hover : Math.max(0, chosen);
-        label(g, Text.translatable(OPTIONS[preview].key()), 12, 167, 180, MINT);
+        int previewY = GRID_BOTTOM + 4;
+        label(g, Text.translatable(OPTIONS[preview].key()), 12, previewY, 180, MINT);
         label(g, chosen < 0 ? Text.translatable(KEY + "choose")
-                : Text.translatable(KEY + "selected", Text.translatable(v.skill(s).key())), 196, 167, 244, GOLD);
+                : Text.translatable(KEY + "selected", Text.translatable(v.skill(s).key())), 196, previewY, 244, GOLD);
         List<OrderedText> lines = textRenderer.wrapLines(Text.translatable(OPTIONS[preview].key() + ".desc"), 424);
         int lineHeight = textRenderer.fontHeight + 2;
         float fit = Math.min(1F, 60F / Math.max(1, lines.size() * lineHeight));
         g.getMatrices().push();
-        g.getMatrices().translate(15, 181, 0);
+        g.getMatrices().translate(15, previewY + 14, 0);
         g.getMatrices().scale(fit, fit, 1);
         int y = 0;
         for (OrderedText line : lines) {
@@ -164,10 +168,11 @@ final class MahjongSkillScreen extends Screen {
         }
         g.getMatrices().pop();
         int action = hover - OPTIONS.length;
-        button(g, 12, 246, Text.translatable(BUTTON + "leave"), action == 0, false, WHITE);
-        if (v.selectionHost()) button(g, 156, 246, Text.translatable(BUTTON + (confirm > 0 ? "force_end_confirm" : "force_end")),
+        int btnY = H - 30;
+        button(g, 12, btnY, Text.translatable(BUTTON + "leave"), action == 0, false, WHITE);
+        if (v.selectionHost()) button(g, 156, btnY, Text.translatable(BUTTON + (confirm > 0 ? "force_end_confirm" : "force_end")),
                 action == 1, confirm > 0, 0xFFFFAA99);
-        button(g, 300, 246, Text.translatable(KEY + (v.ready(s) ? "unready" : "ready")),
+        button(g, 300, btnY, Text.translatable(KEY + (v.ready(s) ? "unready" : "ready")),
                 chosen >= 0 && action == 2, chosen >= 0, chosen >= 0 ? MINT : 0xFF819087);
         g.getMatrices().pop();
     }

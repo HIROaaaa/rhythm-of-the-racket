@@ -170,7 +170,7 @@ public class CardTableBlockEntity extends BlockEntity {
             if (party.round!=lastRound && party.limit-party.round==2) feed.add(Event.SPRINT,seat,0,now);
             lastRound=party.round;
             if (changed && phase==StarlightParty.STAR) {
-                feed.add(Event.STAR,seat,0,now);
+                feed.add(Event.STAR,seat,party.currentStarCost(),now);
                 mood(seat,true);
             }
             if (changed && (phase==StarlightParty.PRIZE || phase==StarlightParty.WON)) {
@@ -271,10 +271,56 @@ public class CardTableBlockEntity extends BlockEntity {
         float pitch=cue==BoardCue.ROLL && party!=null?.75f+party.age*.08f:cue.pitches[0];
         broadcast(sample(cue.tone),cue.volume,pitch,rules.soundRadius(3));
     }
-    private void playCues() {
-        if (cues.isEmpty()) return;
+    private static final class ScheduledSound {
+        final long atTick;
+        final BoardCue.Tone tone;
+        final float volume,pitch;
+        ScheduledSound(long atTick,BoardCue.Tone tone,float volume,float pitch) {
+            this.atTick=atTick; this.tone=tone; this.volume=volume; this.pitch=pitch;
+        }
+    }
+    private final List<ScheduledSound> monoSounds=new ArrayList<>();
+    private long lastMonoDiceFx=-100,lastMonoCardFx=-100;
+    private int lastMonoStep=-1;
+    private void playMonoAudio(MonopolyAudio.Event ev,boolean fastTurn) {
         long now=world.getTime();
         int radius=rules.soundRadius(3);
+        if (radius==0) return;
+        for (MonopolyAudio.Step step:ev.steps) {
+            int delay=BoardHud.delay(step.delay,fastTurn);
+            if (delay<=0) broadcast(sample(step.tone),step.volume,step.pitch,radius);
+            else monoSounds.add(new ScheduledSound(now+delay,step.tone,step.volume,step.pitch));
+        }
+    }
+    private static BoardCue monoLegacyCue(MonopolyAudio.Event ev) {
+        switch (ev) {
+            case DICE_ROLL: case DICE_DOUBLES: return BoardCue.DICE;
+            case CLAIM: case MONOPOLY: return BoardCue.CLAIM;
+            case RENT_SMALL: case RENT_BIG: case SALARY: return BoardCue.RENT;
+            case BUILD_HOUSE: case SELL_HOUSE: return BoardCue.BUILD;
+            case BUILD_HOTEL: return BoardCue.HOTEL;
+            case LOAN: case REDEEM: return BoardCue.LOAN;
+            case JAIL: case UNJAIL: return BoardCue.JAIL;
+            case DRAW_CARD: case CARD_GOOD: case CARD_BAD: return BoardCue.DRAW;
+            case BANKRUPT: return BoardCue.OUT;
+            case CHAMPION: return BoardCue.CHAMPION;
+        }
+        return BoardCue.DICE;
+    }
+    private void playCues() {
+        long now=world.getTime();
+        int radius=rules.soundRadius(3);
+        if (!monoSounds.isEmpty()) {
+            monoSounds.removeIf(s->{
+                if (radius==0) return true;
+                if (now>=s.atTick) {
+                    broadcast(sample(s.tone),s.volume,s.pitch,radius);
+                    return true;
+                }
+                return false;
+            });
+        }
+        if (cues.isEmpty()) return;
         cues.entrySet().removeIf(e->{
             BoardCue cue=e.getKey();
             long age=now-e.getValue();
@@ -283,6 +329,46 @@ public class CardTableBlockEntity extends BlockEntity {
             return false;
         });
     }
+    private static net.minecraft.particle.DustParticleEffect monoDust(int rgb,float scale) {
+        return new net.minecraft.particle.DustParticleEffect(
+                new org.joml.Vector3f(((rgb>>16)&255)/255f,((rgb>>8)&255)/255f,(rgb&255)/255f),scale);
+    }
+    private void monoParticleLocal(net.minecraft.particle.ParticleEffect fx,double lx,double ly,double lz,
+                                   int count,double dx,double dy,double dz,double speed) {
+        if (!(world instanceof ServerWorld)) return;
+        Direction front=getCachedState().get(Properties.HORIZONTAL_FACING);
+        double[] o=MonopolyFx.worldOffset(lx,ly,lz,front.getOffsetX(),front.getOffsetZ());
+        ((ServerWorld)world).spawnParticles(fx,pos.getX()+o[0],pos.getY()+o[1],pos.getZ()+o[2],count,dx,dy,dz,speed);
+    }
+    private void monoRingLocal(net.minecraft.particle.ParticleEffect fx,double lx,double ly,double lz,double radius,int points) {
+        for (int i=0;i<points;i++) {
+            double ang=2.0*Math.PI*i/points;
+            monoParticleLocal(fx,lx+Math.cos(ang)*radius,ly,lz+Math.sin(ang)*radius,1,0,0.015,0,0.008);
+        }
+    }
+    private void monoRentArc(int fromSeat,int toSeat,int amountAbs) {
+        double[] src=MonopolyFx.tokenLocal(mono,fromSeat);
+        double[] dst=toSeat<0?new double[]{0,1.08,0}:MonopolyFx.tokenLocal(mono,toSeat);
+        int dots=MonopolyFx.rentParticleCount(amountAbs);
+        net.minecraft.particle.DustParticleEffect gold=monoDust(MonopolyFx.GOLD_RGB,0.68F);
+        for (int i=0;i<dots;i++) {
+            double t=(i+0.5)/dots;
+            double[] p=MonopolyFx.arcPoint(src,dst,t);
+            monoParticleLocal(gold,p[0],p[1],p[2],1,0.015,0.015,0.015,0.01);
+            if (amountAbs>=MonopolyAudio.BIG_RENT_THRESHOLD && i%3==0)
+                monoParticleLocal(ParticleTypes.WAX_ON,p[0],p[1]+0.02,p[2],1,0.02,0.02,0.02,0.015);
+        }
+    }
+    private void monoConfetti(int count) {
+        int[] palette={MonopolyFx.GOLD_RGB,MonopolyFx.SEAT_RGB[0],MonopolyFx.SEAT_RGB[2],MonopolyFx.EMERALD_RGB,MonopolyFx.FATE_RGB};
+        for (int i=0;i<count;i++) {
+            double ang=RANDOM.nextDouble()*Math.PI*2;
+            double r=0.1+RANDOM.nextDouble()*0.55;
+            double y=1.18+RANDOM.nextDouble()*0.42;
+            monoParticleLocal(monoDust(palette[i%palette.length],0.85F),Math.cos(ang)*r,y,Math.sin(ang)*r,1,0.08,0.06,0.08,0.04);
+        }
+        monoParticleLocal(ParticleTypes.FIREWORK,0,1.38,0,Math.max(2,count/3),0.22,0.12,0.22,0.05);
+    }
     public AirGame oldAir;
     public Monopoly oldMono;
     public boolean swapping;
@@ -290,6 +376,9 @@ public class CardTableBlockEntity extends BlockEntity {
 
     private void updateBoard() {
         cues.clear();
+        monoSounds.clear();
+        lastMonoDiceFx=lastMonoCardFx=-100;
+        lastMonoStep=-1;
         oldAir=air;
         oldMono=mono;
         oldParty=party;
@@ -301,33 +390,125 @@ public class CardTableBlockEntity extends BlockEntity {
 
     private void monoTick() {
         if (world.getTime()%10==0 && sanitizeSeats()) { syncHost(true); sync(); }
-        if (!mono.active()) return;
+        if (!mono.active()) {
+            if (mono.phase==Monopoly.WON && world.getTime()-mono.since<=28 && (world.getTime()-mono.since)%7==0)
+                monoConfetti(6);
+            return;
+        }
         if (mono.mask!=(mono.mask&airSeats()) || !airMounted()) { stopTable(); return; }
         long now=world.getTime();
-        if (mono.advance(RANDOM,now,quick(mono.turn))) {
-            if (mono.phase==Monopoly.WON) cue(BoardCue.CHAMPION);
-            else if (mono.phase==Monopoly.JAIL) cue(BoardCue.JAIL);
-            else if (mono.phase==Monopoly.DRAW) cue(BoardCue.DRAW);
-            else if (mono.phase==Monopoly.OUT) cue(BoardCue.OUT);
-            else if (mono.changed==now && mono.recipient>=0) cue(BoardCue.RENT);
-            else if (mono.action==Monopoly.MOVE && mono.changed==now) {
-                sound(SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(),.55f,1.6f);
-                ((ServerWorld)world).spawnParticles(ParticleTypes.WAX_ON,pos.getX()+.5,pos.getY()+1.2,pos.getZ()+.5,6,.4,.1,.4,.02);
+        boolean fastTurn=quick(mono.turn);
+        int prevTurn=mono.turn,prevJail=mono.jail[prevTurn];
+        if (mono.phase==Monopoly.MOVE) {
+            int step=Math.min(mono.steps,Math.max(0,(int)((now-mono.since)/Math.max(1,BoardHud.delay(5,fastTurn)))));
+            if (step>lastMonoStep && step>0 && step<=mono.steps) {
+                lastMonoStep=step;
+                broadcast(sample(BoardCue.Tone.WOOD),MonopolyAudio.stepVolume(),MonopolyAudio.stepPitch(step-1),rules.soundRadius(3));
             }
+        } else lastMonoStep=-1;
+        if (mono.phase==Monopoly.DICE && now-mono.since==BoardHud.delay(22,fastTurn) && lastMonoDiceFx!=mono.since) {
+            lastMonoDiceFx=mono.since;
+            if (mono.d1==mono.d2) {
+                playMonoAudio(MonopolyAudio.Event.DICE_DOUBLES,fastTurn);
+                monoRingLocal(monoDust(MonopolyFx.GOLD_RGB,0.78F),-0.32,1.06,-0.32,0.28,12);
+                monoParticleLocal(ParticleTypes.WAX_ON,-0.32,1.12,-0.32,6,0.18,0.06,0.12,0.02);
+            }
+        }
+        if (mono.phase==Monopoly.DRAW && now-mono.since==BoardHud.delay(22,fastTurn) && lastMonoCardFx!=mono.since) {
+            lastMonoCardFx=mono.since;
+            playMonoAudio(MonopolyAudio.cardRevealEvent(mono.card),fastTurn);
+            boolean fate=mono.card>=6;
+            double cz=fate?0.42:-0.42;
+            monoParticleLocal(monoDust(fate?MonopolyFx.FATE_RGB:MonopolyFx.GOLD_RGB,0.82F),0,1.28,cz,10,0.16,0.10,0.12,0.025);
+            monoParticleLocal(fate?ParticleTypes.ENCHANT:ParticleTypes.WAX_ON,0,1.30,cz,8,0.16,0.10,0.12,0.03);
+        }
+        if (mono.advance(RANDOM,now,fastTurn)) {
+            if (mono.phase==Monopoly.WON) {
+                playMonoAudio(MonopolyAudio.Event.CHAMPION,false);
+                monoConfetti(14);
+            } else if (mono.phase==Monopoly.JAIL) {
+                playMonoAudio(MonopolyAudio.Event.JAIL,fastTurn);
+                double[] jailTile=MonopolyFx.tileLocal(8);
+                monoRingLocal(monoDust(MonopolyFx.SMOKE_RGB,0.92F),jailTile[0],jailTile[1]+0.05,jailTile[2],0.12,10);
+                monoParticleLocal(ParticleTypes.SMOKE,jailTile[0],jailTile[1]+0.06,jailTile[2],6,0.08,0.04,0.08,0.015);
+            } else if (mono.phase==Monopoly.DRAW) {
+                playMonoAudio(MonopolyAudio.Event.DRAW_CARD,fastTurn);
+            } else if (mono.phase==Monopoly.OUT) {
+                playMonoAudio(MonopolyAudio.Event.BANKRUPT,fastTurn);
+                double[] tok=MonopolyFx.tokenLocal(mono,mono.turn);
+                monoParticleLocal(monoDust(MonopolyFx.BANKRUPT_RGB,0.85F),tok[0],tok[1],tok[2],14,0.10,0.10,0.10,0.025);
+                monoParticleLocal(ParticleTypes.SMOKE,tok[0],tok[1],tok[2],8,0.08,0.08,0.08,0.015);
+            } else if (mono.changed==now && mono.recipient>=0 && mono.amount<0) {
+                int abs=-mono.amount;
+                playMonoAudio(MonopolyAudio.rentEvent(abs),fastTurn);
+                monoRentArc(mono.turn,mono.recipient,abs);
+            } else if (mono.changed==now && mono.action==Monopoly.END && mono.amount<0) {
+                int abs=-mono.amount;
+                playMonoAudio(MonopolyAudio.rentEvent(abs),fastTurn);
+                monoRentArc(mono.turn,-1,abs);
+            } else if (mono.action==Monopoly.MOVE && mono.changed==now) {
+                playMonoAudio(MonopolyAudio.Event.SALARY,fastTurn);
+                double[] tok=MonopolyFx.tokenLocal(mono,mono.turn);
+                monoParticleLocal(ParticleTypes.WAX_ON,tok[0],tok[1]+0.08,tok[2],10,0.10,0.08,0.10,0.03);
+                monoParticleLocal(monoDust(MonopolyFx.GOLD_RGB,0.75F),tok[0],tok[1]+0.06,tok[2],8,0.09,0.07,0.09,0.025);
+            }
+            if (prevJail>0 && mono.jail[prevTurn]==0 && mono.phase!=Monopoly.JAIL)
+                playMonoAudio(MonopolyAudio.Event.UNJAIL,fastTurn);
             sync();
         } else if (mono.duration()==0 && maidSeat(mono.turn) && now-Math.max(mono.changed,mono.since)>=BoardHud.delay(18,fast))
             monoMove(mono.choose(rules.maidTier(),java.util.concurrent.ThreadLocalRandom.current()),now);
-        else if (mono.phase==Monopoly.DICE && (now-mono.since==BoardHud.delay(13,quick(mono.turn)) || now-mono.since==BoardHud.delay(19,quick(mono.turn))))
-            cue(BoardCue.DICE);
     }
 
     private void monoMove(int code,long now) {
+        int actor=mono.turn,prevJail=mono.jail[actor];
+        boolean fastTurn=quick(actor);
         if (!mono.act(code,RANDOM,now)) return;
-        if (mono.changed==now && mono.recipient>=0) cue(BoardCue.RENT);
-        if (code==Monopoly.CLAIM) cue(BoardCue.CLAIM);
-        else if (code>=Monopoly.BUILD && code<Monopoly.SELL) cue(mono.houses[code&31]==5?BoardCue.HOTEL:BoardCue.BUILD);
-        else if (code>=Monopoly.LOAN) cue(BoardCue.LOAN);
-        else sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.33f,1.2f);
+        int tile=code&31;
+        if (code==Monopoly.THROW) {
+            playMonoAudio(MonopolyAudio.Event.DICE_ROLL,fastTurn);
+        } else if (code==Monopoly.CLAIM) {
+            int lot=mono.pos[actor];
+            double[] tc=MonopolyFx.tileLocal(lot);
+            monoRingLocal(monoDust(MonopolyFx.seatColor(actor),0.74F),tc[0],tc[1]+0.04,tc[2],0.11,10);
+            if (mono.monopoly(lot)) {
+                playMonoAudio(MonopolyAudio.Event.MONOPOLY,fastTurn);
+                for (int pair:MonopolyFx.colorGroupTiles(Monopoly.GROUP[lot])) {
+                    double[] pc=MonopolyFx.tileLocal(pair);
+                    monoRingLocal(monoDust(MonopolyFx.GOLD_RGB,0.78F),pc[0],pc[1]+0.06,pc[2],0.12,10);
+                    monoParticleLocal(ParticleTypes.WAX_ON,pc[0],pc[1]+0.08,pc[2],5,0.08,0.04,0.08,0.02);
+                }
+            } else {
+                playMonoAudio(MonopolyAudio.Event.CLAIM,fastTurn);
+            }
+        } else if (code>=Monopoly.BUILD && code<Monopoly.SELL) {
+            double[] tc=MonopolyFx.tileLocal(tile);
+            if (mono.houses[tile]==5) {
+                playMonoAudio(MonopolyAudio.Event.BUILD_HOTEL,fastTurn);
+                monoParticleLocal(monoDust(MonopolyFx.CRIMSON_RGB,0.88F),tc[0],tc[1]+0.08,tc[2],10,0.09,0.08,0.09,0.03);
+                monoParticleLocal(monoDust(MonopolyFx.GOLD_RGB,0.80F),tc[0],tc[1]+0.10,tc[2],10,0.09,0.09,0.09,0.035);
+                monoParticleLocal(ParticleTypes.FIREWORK,tc[0],tc[1]+0.12,tc[2],5,0.06,0.08,0.06,0.03);
+            } else {
+                playMonoAudio(MonopolyAudio.Event.BUILD_HOUSE,fastTurn);
+                monoParticleLocal(monoDust(MonopolyFx.WOOD_RGB,0.68F),tc[0],tc[1]+0.05,tc[2],7,0.07,0.06,0.07,0.02);
+                monoParticleLocal(monoDust(MonopolyFx.EMERALD_RGB,0.72F),tc[0],tc[1]+0.07,tc[2],6,0.07,0.06,0.07,0.02);
+            }
+        } else if (code>=Monopoly.SELL && code<Monopoly.LOAN) {
+            playMonoAudio(MonopolyAudio.Event.SELL_HOUSE,fastTurn);
+        } else if (code>=Monopoly.LOAN && code<Monopoly.REDEEM) {
+            playMonoAudio(MonopolyAudio.Event.LOAN,fastTurn);
+        } else if (code>=Monopoly.REDEEM) {
+            playMonoAudio(MonopolyAudio.Event.REDEEM,fastTurn);
+            double[] tc=MonopolyFx.tileLocal(tile);
+            monoParticleLocal(monoDust(MonopolyFx.EMERALD_RGB,0.72F),tc[0],tc[1]+0.06,tc[2],6,0.08,0.05,0.08,0.02);
+        } else if (prevJail>0 && mono.jail[actor]==0 && (code==Monopoly.PASS || code==Monopoly.PAY)) {
+            playMonoAudio(MonopolyAudio.Event.UNJAIL,fastTurn);
+        } else if (mono.changed==now && mono.recipient>=0 && mono.amount<0) {
+            int abs=-mono.amount;
+            playMonoAudio(MonopolyAudio.rentEvent(abs),fastTurn);
+            monoRentArc(actor,mono.recipient,abs);
+        } else {
+            sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,.33f,1.2f);
+        }
         sync();
     }
     public static final int AIR_ACTION=110;
@@ -615,6 +796,9 @@ public class CardTableBlockEntity extends BlockEntity {
         if (party!=null) party.clear();
         if (mono!=null) mono.clear();
         if (air!=null) air.clear();
+        monoSounds.clear();
+        lastMonoDiceFx=lastMonoCardFx=-100;
+        lastMonoStep=-1;
         pokerReads=new PokerReads();
         seatState.releaseAll(owners,maids,bindings(),pos,this::release,
                 id -> BilliardsMaidBridge.tryReleaseMaidMovement((ServerWorld)world,id));

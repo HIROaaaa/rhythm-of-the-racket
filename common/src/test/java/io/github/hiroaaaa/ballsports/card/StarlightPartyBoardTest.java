@@ -76,4 +76,40 @@ class StarlightPartyBoardTest {
             assertEquals(10,g.round);
         }
     }
+    @Test void dynamicStarPriceAndAi() {
+        g.start(15,r);
+        assertEquals(20,g.currentStarCost());
+        int[] expected={20,25,30,35,40,45,50,50,50};
+        for (int k=0;k<expected.length;k++) {
+            assertEquals(expected[k],g.currentStarCost());
+            g.phase=BUY;
+            g.turn=0;
+            g.coins[0]=expected[k]-1;
+            assertTrue(g.act(0,1,r));
+            assertEquals(0,g.stars[0]-k);
+            assertEquals(expected[k],g.currentStarCost());
+            g.phase=BUY;
+            g.coins[0]=expected[k];
+            assertTrue(g.act(0,1,r));
+            assertEquals(0,g.coins[0]);
+            assertEquals(k+1,g.stars[0]);
+        }
+        StarlightParty copy=new StarlightParty();
+        copy.restore(g.snapshot());
+        assertEquals(50,copy.currentStarCost());
+        assertEquals(expected.length,copy.starsSold);
+
+        // AI adapts shop threshold to currentStarCost (50 instead of 20).
+        copy.phase=SHOP;
+        copy.turn=0;
+        copy.coins[0]=35;
+        copy.pos[0]=2;
+        assertNotEquals(GATE,copy.choose(4,new Random(1)));
+        assertEquals(FLUTE,copy.choose(4,new Random(1)));
+
+        // Restart resets star price back to 20.
+        g.start(15,r);
+        assertEquals(20,g.currentStarCost());
+        assertEquals(0,g.starsSold);
+    }
 }

@@ -426,7 +426,8 @@ public class MahjongActionPopupScreen extends Screen {
             use.w = Math.max(106, textRenderer.getWidth(use.title) + 38);
             use.h = 44;
             use.onClick = () -> {
-                if (skill == MahjongSkill.ORBIT_SHIFT) sendSkill(-1, -1, -1);
+                if (skill == MahjongSkill.ORBIT_SHIFT || skill == MahjongSkill.SPIRIT_SAFEGUARD
+                    || skill == MahjongSkill.CELESTIAL_GLIMPSE) sendSkill(-1, -1, -1);
                 else {
                     selectingSkill = true;
                     skillSlot = -1;

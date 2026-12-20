@@ -896,6 +896,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 tintG = 148;
                 tintB = 140;
             }
+            if (isViewerSeat && !showdown && view.isDangerTile(tileId)) {
+                tintG = Math.min(tintG, 178);
+                tintB = Math.min(tintB, 172);
+            }
 
             if (showdown) {
                 drawTwoToneFlatTile(matrices, vc, light, x, FELT_Y + 0.004F, MahjongTableLayout.HAND_Z,
@@ -947,6 +951,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             if (isViewerSeat && view.viewerRed(drawn) && !closed.contains(drawn)) {
                 tintG = 148;
                 tintB = 140;
+            }
+            if (isViewerSeat && !showdown && view.isDangerTile(drawn)) {
+                tintG = Math.min(tintG, 178);
+                tintB = Math.min(tintB, 172);
             }
 
             if (showdown) {

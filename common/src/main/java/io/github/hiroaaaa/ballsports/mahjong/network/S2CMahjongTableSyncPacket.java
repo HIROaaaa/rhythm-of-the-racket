@@ -393,6 +393,16 @@ public final class S2CMahjongTableSyncPacket {
             buf.writeBoolean(view.boost);
             buf.writeByte(view.shanten);
             buf.writeByte(view.recommendation);
+            buf.writeLong(view.dangerMask);
+            buf.writeBoolean(view.safeguardActive);
+            buf.writeBoolean(view.riichiBanned);
+            buf.writeByte(view.safeguardWarningsLeft);
+            buf.writeByte(view.glimpseTarget);
+            buf.writeByte(view.glimpseTurnsLeft);
+            buf.writeByte(view.glimpseHandTiles.size());
+            for (int t : view.glimpseHandTiles) buf.writeByte(t);
+            buf.writeByte(view.glimpseWallTiles.size());
+            for (int t : view.glimpseWallTiles) buf.writeByte(t);
         }
     }
 
@@ -659,6 +669,26 @@ public final class S2CMahjongTableSyncPacket {
             view.boost = buf.readBoolean();
             view.shanten = buf.readByte();
             view.recommendation = buf.readByte();
+            if (buf.isReadable()) {
+                view.dangerMask = buf.readLong();
+                view.safeguardActive = buf.readBoolean();
+                view.riichiBanned = buf.readBoolean();
+                view.safeguardWarningsLeft = buf.readUnsignedByte();
+                view.glimpseTarget = buf.readByte();
+                view.glimpseTurnsLeft = buf.readUnsignedByte();
+                int ghLen = Math.min(MahjongSkillState.GLIMPSE_HAND_SAMPLES, buf.readUnsignedByte());
+                if (ghLen > 0) {
+                    List<Integer> gh = new ArrayList<Integer>(ghLen);
+                    for (int i = 0; i < ghLen; i++) gh.add((int) buf.readByte());
+                    view.glimpseHandTiles = Collections.unmodifiableList(gh);
+                }
+                int gwLen = Math.min(MahjongSkillState.GLIMPSE_WALL_PEEK, buf.readUnsignedByte());
+                if (gwLen > 0) {
+                    List<Integer> gw = new ArrayList<Integer>(gwLen);
+                    for (int i = 0; i < gwLen; i++) gw.add((int) buf.readByte());
+                    view.glimpseWallTiles = Collections.unmodifiableList(gw);
+                }
+            }
         }
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
