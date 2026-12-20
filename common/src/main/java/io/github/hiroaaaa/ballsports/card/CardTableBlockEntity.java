@@ -111,6 +111,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private int revision;
     private final UUID[] maids = new UUID[8];
     private final UUID[] owners = new UUID[8];
+    private int unoShoutedMask;
     /** Bitmask of seats currently managed by entity-free virtual AI (cleared when match ends or stops). */
     private int virtualAiMask;
     /** Bitmask preserved briefly only for displaying finished card round virtual AI labels without keeping seats active. */
@@ -239,6 +240,7 @@ public class CardTableBlockEntity extends BlockEntity {
         int before=party.phase,used=party.used;
         party.tick(RANDOM,bots,rules.maidTier(),fast);
         if (before!=party.phase || party.age==0 || used!=party.used) {
+            if (before!=party.phase) grantPartyAdvancements();
             sync();
         } else if (party.phase==StarlightParty.PLAY || party.age<=110)
             world.updateListeners(pos,getCachedState(),getCachedState(),2);
@@ -434,6 +436,7 @@ public class CardTableBlockEntity extends BlockEntity {
             if (mono.phase==Monopoly.WON) {
                 playMonoAudio(MonopolyAudio.Event.CHAMPION,false);
                 monoConfetti(14);
+                grantBoardWinAdvancement(mono.mask, mono.turn, "monopoly_win");
             } else if (mono.phase==Monopoly.JAIL) {
                 playMonoAudio(MonopolyAudio.Event.JAIL,fastTurn);
                 double[] jailTile=MonopolyFx.tileLocal(8);
@@ -472,6 +475,14 @@ public class CardTableBlockEntity extends BlockEntity {
         boolean fastTurn=quick(actor);
         if (!mono.act(code,RANDOM,now)) return;
         int tile=code&31;
+        int housesAfter = (code >= Monopoly.BUILD && code < Monopoly.SELL) ? mono.houses[tile] : 0;
+        if (io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.isMonopolyEstateAction(
+                code, Monopoly.CLAIM, Monopoly.BUILD, Monopoly.SELL, housesAfter)) {
+            ServerPlayerEntity actorPlayer = advPlayer(actor);
+            if (actorPlayer != null) {
+                io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(actorPlayer, "monopoly_estate");
+            }
+        }
         if (code==Monopoly.THROW) {
             playMonoAudio(MonopolyAudio.Event.DICE_ROLL,fastTurn);
         } else if (code==Monopoly.CLAIM) {
@@ -591,7 +602,16 @@ public class CardTableBlockEntity extends BlockEntity {
             else return;
         } else {
             if (party!=null) {
-                if (seated && party.act(seat,value,RANDOM) && value<64) sync();
+                int before = party.phase;
+                if (seated && party.act(seat,value,RANDOM) && value<64) {
+                    if (before!=party.phase && party.phase==StarlightParty.STAR) {
+                        ServerPlayerEntity starPlayer = advPlayer(party.turn);
+                        if (starPlayer != null) {
+                            io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(starPlayer, "party_first_star");
+                        }
+                    }
+                    sync();
+                }
                 return;
             }
             if (mono!=null) {
@@ -600,7 +620,16 @@ public class CardTableBlockEntity extends BlockEntity {
             }
             if (!seated || air.turn!=seat) return;
             if (value==6 && air.phase==AirGame.ROLL) air.roll(1+RANDOM.nextInt(6),now);
-            else if (value>=16 && value<32 && air.phase==AirGame.PICK) air.move(value-16,now);
+            else if (value>=16 && value<32 && air.phase==AirGame.PICK) {
+                air.move(value-16,now);
+                if (air.phase==AirGame.FLIGHT) {
+                    AirGame.Route r = air.replay();
+                    if (io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.isAeroplaneFirstAction(
+                            air.from, r.end, air.die, r.fly, air.victims)) {
+                        io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(player, "aeroplane_first_action");
+                    }
+                }
+            }
             else return;
         }
         sync();
@@ -632,7 +661,11 @@ public class CardTableBlockEntity extends BlockEntity {
                 sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_OFF,.3f,1.6f);
         }
         if (air.advance(now,BoardHud.delay(air.duration,quick(air.turn)))) {
-            if (air.phase==AirGame.WON) { virtualAiMask=0; cue(BoardCue.CHAMPION); }
+            if (air.phase==AirGame.WON) {
+                virtualAiMask=0;
+                cue(BoardCue.CHAMPION);
+                grantBoardWinAdvancement(air.mask, air.turn, "aeroplane_win");
+            }
             sync();
         } else if (aiSeat(air.turn) && elapsed>=BoardHud.delay(12+rules.maidTier()*3,fast)) {
             if (air.phase==AirGame.ROLL) air.roll(1+RANDOM.nextInt(6),now);
@@ -1345,6 +1378,9 @@ public class CardTableBlockEntity extends BlockEntity {
             CardVoiceRouter.Context ctx=CardVoiceRouter.Context.capture(round,s);
             CardVfx.Context vfxCtx=CardVfx.Context.capture(round,s,value);
             if (round.act(s,move,value,indices)) {
+                if (round instanceof UnoRound && move==CardRound.Action.SHOUT) {
+                    unoShoutedMask |= (1 << s);
+                }
                 changed(move!=CardRound.Action.SHOUT && move!=CardRound.Action.CATCH,ctx,vfxCtx);
             } else player.sendMessage(Text.translatable("card.ballsports.invalid"),true);
             return;
@@ -1646,6 +1682,7 @@ public class CardTableBlockEntity extends BlockEntity {
         boolean[] maidMask=new boolean[rules.seats()];
         for (int i=0;i<maidMask.length;i++) maidMask[i]=maidSeat(i);
         if (round.steps==0) {
+            unoShoutedMask = 0;
             sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.65f,.82f);
             pickup(-1,round instanceof UnoRound?7:0);
             voiceTracker.reset();
@@ -1675,6 +1712,7 @@ public class CardTableBlockEntity extends BlockEntity {
             if (rules.game()==CardRules.Game.BLACKJACK) shoe.addAll(round.deck);
             deadline=0;
             idle=world.getTime()+2400;
+            grantCardRoundAdvancements();
             deliver(awards);
         } else {
             if (resetClock) {
@@ -1693,6 +1731,107 @@ public class CardTableBlockEntity extends BlockEntity {
                 }
             }
             sync();
+        }
+    }
+
+    private ServerPlayerEntity advPlayer(int seat) {
+        if (seat < 0 || seat >= owners.length || owners[seat] == null || !(world instanceof ServerWorld)) {
+            return null;
+        }
+        ServerWorld sw = (ServerWorld) world;
+        return sw.getServer() == null ? null : sw.getServer().getPlayerManager().getPlayer(owners[seat]);
+    }
+
+    private boolean hasBoardMaid(int mask) {
+        for (int i = 0; i < 4; i++) {
+            if ((mask & (1 << i)) != 0 && maidSeat(i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void grantBoardWinAdvancement(int mask, int winnerSeat, String winAdvId) {
+        ServerPlayerEntity winner = advPlayer(winnerSeat);
+        if (winner != null) {
+            io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(winner, winAdvId);
+        }
+        if (hasBoardMaid(mask)) {
+            for (int i = 0; i < 4; i++) {
+                if ((mask & (1 << i)) != 0) {
+                    ServerPlayerEntity p = advPlayer(i);
+                    if (p != null) {
+                        io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(p, "maid_sparring");
+                    }
+                }
+            }
+        }
+    }
+
+    private void grantPartyAdvancements() {
+        if (party.phase == StarlightParty.STAR) {
+            ServerPlayerEntity starPlayer = advPlayer(party.turn);
+            if (starPlayer != null) {
+                io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(starPlayer, "party_first_star");
+            }
+        } else if (party.phase == StarlightParty.PRIZE) {
+            for (int i = 0; i < 4; i++) {
+                if (party.has(i) && party.arena.place(i) == 0) {
+                    ServerPlayerEntity p = advPlayer(i);
+                    if (p != null) {
+                        io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(p, "party_minigame_win");
+                    }
+                }
+            }
+        } else if (party.phase == StarlightParty.WON) {
+            boolean hasMaid = hasBoardMaid(party.mask);
+            for (int i = 0; i < 4; i++) {
+                if (!party.has(i)) continue;
+                ServerPlayerEntity p = advPlayer(i);
+                if (p == null) continue;
+                if (party.stars[i] > 0) {
+                    io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(p, "party_first_star");
+                }
+                if (party.rank(i) == 0) {
+                    io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(p, "party_superstar");
+                }
+                if (hasMaid) {
+                    io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(p, "maid_sparring");
+                }
+            }
+        }
+    }
+
+    private void grantCardRoundAdvancements() {
+        if (round == null) return;
+        boolean hasMaid = false;
+        int seats = rules.seats();
+        for (int i = 0; i < seats; i++) {
+            if (maidSeat(i)) {
+                hasMaid = true;
+                break;
+            }
+        }
+        CardRules.Game game = rules.game();
+        for (int i = 0; i < seats; i++) {
+            ServerPlayerEntity p = advPlayer(i);
+            if (p == null) continue;
+            if (hasMaid) {
+                io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(p, "maid_sparring");
+            }
+            if (game == CardRules.Game.DOU_DIZHU && i < round.net.length && round.net[i] > 0) {
+                io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(p, "card_landlord_win");
+            } else if (game == CardRules.Game.BLACKJACK && i >= 1 && i < round.net.length) {
+                boolean natural = i < round.hands.size() && DealerRound.natural(round.hands.get(i));
+                if (round.net[i] > 0 || natural) {
+                    io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(p, "card_blackjack_win");
+                }
+            } else if (game == CardRules.Game.UNO && i < round.net.length) {
+                if (io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.isUnoWinEligible(
+                        true, round.net[i], (unoShoutedMask & (1 << i)) != 0)) {
+                    io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(p, "card_uno_win");
+                }
+            }
         }
     }
 

@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:root",
+	"display": {
+		"icon": {
+			"item": "ballsports:xiangqi_table"
+		},
+		"title": {
+			"translate": "advancement.pingpong.xiangqi_check.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.xiangqi_check.desc"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"checked": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

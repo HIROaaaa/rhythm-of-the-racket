@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:root",
+	"display": {
+		"icon": {
+			"item": "ballsports:mahjong_table"
+		},
+		"title": {
+			"translate": "advancement.pingpong.mahjong_riichi_or_win.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.mahjong_riichi_or_win.desc"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"achieved": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

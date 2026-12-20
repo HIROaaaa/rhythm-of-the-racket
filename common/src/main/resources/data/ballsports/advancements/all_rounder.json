@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:root",
+	"display": {
+		"icon": {
+			"item": "ballsports:pingpong_guidebook"
+		},
+		"title": {
+			"translate": "advancement.pingpong.all_rounder.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.all_rounder.desc"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"qualified": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

@@ -52,6 +52,7 @@ public final class ScoreboardMatchRegistry {
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> maidBadmintonTaskChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> lunaticMaidChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> godlikeMaidChecker;
+	private static volatile Predicate<net.minecraft.entity.Entity> maidEntityChecker;
 	private static volatile MaidMatchBallBridge maidBallBridge;
 	private static volatile MaidVenueBreakBridge maidVenueBreakBridge;
 
@@ -93,6 +94,10 @@ public final class ScoreboardMatchRegistry {
 
 	public static void registerBadmintonMaidHook(Predicate<net.minecraft.entity.mob.MobEntity> badmintonTaskChecker) {
 		maidBadmintonTaskChecker = badmintonTaskChecker;
+	}
+
+	public static void registerMaidEntityHook(Predicate<net.minecraft.entity.Entity> entityChecker) {
+		maidEntityChecker = entityChecker;
 	}
 
 	public static void registerMaidMatchBallBridge(MaidMatchBallBridge bridge) {
@@ -257,6 +262,12 @@ public final class ScoreboardMatchRegistry {
 	public static boolean isGodlikeMaid(net.minecraft.entity.mob.MobEntity mob) {
 		Predicate<net.minecraft.entity.mob.MobEntity> checker = godlikeMaidChecker;
 		return checker != null && checker.test(mob);
+	}
+
+	/** 软依赖安全的女仆实体判定；未安装 TLM 时始终返回 false。 */
+	public static boolean isMaidEntity(net.minecraft.entity.Entity entity) {
+		Predicate<net.minecraft.entity.Entity> checker = maidEntityChecker;
+		return checker != null && entity != null && checker.test(entity);
 	}
 
 	public static void notifyPlayerDisconnect(net.minecraft.server.MinecraftServer server,

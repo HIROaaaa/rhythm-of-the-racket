@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:badminton_first_serve",
+	"display": {
+		"icon": {
+			"item": "ballsports:badminton_racket"
+		},
+		"title": {
+			"translate": "advancement.pingpong.badminton_win.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.badminton_win.desc"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"won": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

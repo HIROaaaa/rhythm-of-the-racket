@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:root",
+	"display": {
+		"icon": {
+			"item": "ballsports:maid_badminton_racket"
+		},
+		"title": {
+			"translate": "advancement.pingpong.maid_sparring.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.maid_sparring.desc"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"played": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}
