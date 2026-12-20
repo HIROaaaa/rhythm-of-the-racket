@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -28,7 +29,7 @@ final class GuideLayout {
     }
 
     final List<List<Row>> pages = new ArrayList<>();
-    final int[] starts = new int[20];
+    final int[] starts = new int[21];
     private final Function<String,String> translate;
     private final ToIntFunction<String> width;
     private final int line;
@@ -46,7 +47,7 @@ final class GuideLayout {
         group("pingpong",1,2,3,4,10,11);
         group("badminton",5,6);
         group("billiards",12);
-        group("mahjong",8,9,13);
+        group("mahjong",8,20,9,13);
         group("general",7,14,15,16,19);
         body("toc.hint");
         header("preface.h1");
@@ -214,6 +215,17 @@ final class GuideLayout {
         body("ch_mahjong.b2");
         header("ch_mahjong.h3");
         body("ch_mahjong.b3");
+
+        chapter(20);
+        wrap(Kind.TITLE,"screen.ballsports.mahjong.rule.spirit_riichi",0);
+        for (int i = 1; i <= 4; i++) {
+            header("spirit.h" + i);
+            body("spirit.b" + i);
+        }
+        for (MahjongSkill skill : MahjongSkill.values()) {
+            wrap(Kind.HEADER,skill.key(),0);
+            wrap(Kind.BODY,skill.key() + ".desc",0);
+        }
 
         chapter(9);
         title("ch_mahjong_maid.left.title");

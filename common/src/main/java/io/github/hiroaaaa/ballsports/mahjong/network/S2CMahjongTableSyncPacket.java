@@ -376,6 +376,12 @@ public final class S2CMahjongTableSyncPacket {
         buf.writeBoolean(view.isViewerAutoDiscardEligible());
         if ("spirit_riichi".equals(view.getRuleId())) {
             for (MahjongSkill skill : view.skills) buf.writeByte(skill.ordinal());
+            if (view.getPhase() == GamePhase.SKILL_SELECT) {
+                buf.writeVarInt(view.selectionTicks);
+                buf.writeBoolean(view.selectionHost);
+                buf.writeByte(view.readyMask);
+                buf.writeByte(view.selectedMask);
+            }
             buf.writeByte(view.environment);
             buf.writeByte(view.redMask);
             buf.writeLong(view.discardHistory);
@@ -636,6 +642,12 @@ public final class S2CMahjongTableSyncPacket {
             scoreMultPct, mcrEightFan, loanDebts, viewerAutoDiscard, viewerAutoDiscardEligible);
         if ("spirit_riichi".equals(view.getRuleId())) {
             for (int s = 0; s < 4; s++) view.skills[s] = MahjongSkill.values()[buf.readUnsignedByte()];
+            if (phase == GamePhase.SKILL_SELECT) {
+                view.selectionTicks = buf.readVarInt();
+                view.selectionHost = buf.readBoolean();
+                view.readyMask = buf.readUnsignedByte();
+                view.selectedMask = buf.readUnsignedByte();
+            }
             view.environment = buf.readByte();
             view.redMask = buf.readByte();
             view.discardHistory = buf.readLong();

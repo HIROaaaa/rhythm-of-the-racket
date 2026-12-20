@@ -1399,6 +1399,9 @@ public final class MahjongClientView {
         );
         MahjongSkillState state = game.skills();
         if (state != null) {
+            view.selectionTicks = state.selectionTicks();
+            view.readyMask = state.readyMask();
+            view.selectedMask = state.selectedMask();
             for (int s = 0; s < 4; s++) view.skills[s] = state.skill(s);
             view.environment = state.environment();
             if (viewerSeat >= 0 && viewerSeat < 4 && !view.isViewerFolded()) {
@@ -1410,7 +1413,7 @@ public final class MahjongClientView {
                 view.pending = state.pending(viewerSeat);
                 view.available = state.available(viewerSeat);
                 view.boost = state.deficit(viewerSeat) > 0;
-                if (state.skill(viewerSeat) == MahjongSkill.CLEAR_MIRROR && phase != GamePhase.INIT) {
+                if (state.skill(viewerSeat) == MahjongSkill.CLEAR_MIRROR && phase != GamePhase.INIT && phase != GamePhase.SKILL_SELECT) {
                     view.shanten = game.getStandardShanten(viewerSeat);
                     view.recommendation = state.recommendation(viewerSeat);
                 }
@@ -1418,6 +1421,13 @@ public final class MahjongClientView {
         }
         return view;
     }
+
+    boolean selectionHost;
+    public boolean selectionHost() { return selectionHost; }
+    int selectionTicks, readyMask, selectedMask;
+    public int selectionTicks() { return selectionTicks; }
+    public boolean ready(int s) { return (readyMask & (1 << s)) != 0; }
+    public boolean selected(int s) { return (selectedMask & (1 << s)) != 0; }
 
     final MahjongSkill[] skills = new MahjongSkill[4];
     int redMask;

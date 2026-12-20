@@ -200,11 +200,24 @@ public final class MahjongGame {
         return sign * Math.round(Math.abs(baseAmount) * mult / 100.0F);
     }
 
+    public void beginSkillSelect(boolean[] humans, Runnable deal) {
+        if (skills == null || phase != GamePhase.INIT) return;
+        skills.beginSelection(humans, Objects.requireNonNull(deal));
+        phase = GamePhase.SKILL_SELECT;
+    }
+
+    public void cancelSkillSelect() {
+        if (phase != GamePhase.SKILL_SELECT) return;
+        skills.clearSelection();
+        phase = GamePhase.INIT;
+    }
+
     public void startRound(long seed) {
         startRound(new Random(seed), 0, 27, 0);
     }
 
     public void startRound(Random random, int dealerSeat, int prevalentWind, int honba) {
+        if (phase == GamePhase.SKILL_SELECT && !skills.selectionComplete()) return;
         if (dealerSeat < 0 || dealerSeat > 3) {
             throw new IllegalArgumentException("Invalid dealerSeat: " + dealerSeat);
         }
@@ -326,7 +339,7 @@ public final class MahjongGame {
         if (action == null) {
             return ActionResult.rejected("动作不能为空");
         }
-        if (phase == GamePhase.INIT || phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU) {
+        if (phase == GamePhase.INIT || phase == GamePhase.SKILL_SELECT || phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU) {
             return ActionResult.rejected("当前对局阶段不接受动作: " + phase);
         }
         int seat = action.getSeat();
@@ -2143,7 +2156,7 @@ public final class MahjongGame {
         if (seat < 0 || seat > 3 || wonFlags[seat]) {
             return false;
         }
-        if (phase == GamePhase.INIT || phase == GamePhase.EXCHANGE
+        if (phase == GamePhase.INIT || phase == GamePhase.SKILL_SELECT || phase == GamePhase.EXCHANGE
             || phase == GamePhase.LACK_SELECTION || isRoundOver()) {
             return false;
         }

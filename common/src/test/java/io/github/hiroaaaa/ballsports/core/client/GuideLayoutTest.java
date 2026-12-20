@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.core.client;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -28,8 +29,22 @@ class GuideLayoutTest {
                 assertTrue(src.has(k),k);
                 return src.get(k).getAsString();
             },measure,9+extra);
-            System.out.println(lang+" extra="+extra+" pages="+book.pages.size());
-            assertTrue(book.starts[19]>0);
+            int start = book.starts[20];
+            int end = Arrays.stream(book.starts).filter(p -> p > start).min().orElse(book.pages.size());
+            System.out.println(lang+" extra="+extra+" pages="+book.pages.size()+" spirit="+(end-start));
+            assertTrue(start > 0);
+            assertEquals("screen.ballsports.mahjong.rule.spirit_riichi",book.pages.get(start).get(0).key);
+            Map<String,String> spirit = new HashMap<>();
+            for (List<GuideLayout.Row> page : book.pages.subList(start,end)) {
+                for (GuideLayout.Row row : page) spirit.merge(row.key,row.text,String::concat);
+            }
+            for (MahjongSkill skill : MahjongSkill.values()) {
+                for (String key : new String[]{skill.key(),skill.key()+".desc"}) {
+                    assertTrue(spirit.containsKey(key),key);
+                    assertEquals(src.get(key).getAsString().replaceAll("\\s",""),
+                            spirit.get(key).replaceAll("\\s",""),key);
+                }
+            }
             Set<Integer> links = new HashSet<>();
             for (List<GuideLayout.Row> page : book.pages) {
                 assertFalse(page.isEmpty());
@@ -45,7 +60,7 @@ class GuideLayoutTest {
                 GuideLayout.Kind last = page.get(page.size()-1).kind;
                 assertFalse(last == GuideLayout.Kind.HEADER || last == GuideLayout.Kind.TITLE);
             }
-            for (int id=1;id<=19;id++) {
+            for (int id=1;id<book.starts.length;id++) {
                 assertTrue(links.contains(id));
                 assertEquals(GuideLayout.Kind.TITLE,book.pages.get(book.starts[id]).get(0).kind);
             }

@@ -44,7 +44,7 @@ public final class MahjongHudOverlay {
         MahjongSeatEntity seatEnt = (MahjongSeatEntity) mc.player.getVehicle();
         BlockPos tablePos = seatEnt.getTablePos();
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
-        if (view == null) {
+        if (view == null || view.getPhase() == GamePhase.SKILL_SELECT) {
             return;
         }
 

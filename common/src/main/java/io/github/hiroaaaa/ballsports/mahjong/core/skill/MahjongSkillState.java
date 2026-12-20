@@ -33,6 +33,62 @@ public final class MahjongSkillState {
         Arrays.fill(holder, -1);
     }
 
+    public static final int SELECT_TICKS = 600;
+    public static final int READY = -1, UNREADY = -2;
+    private int ticks, selected, ready, bots;
+    private Runnable deal;
+
+    public void clearSelection() {
+        deal = null;
+        ticks = selected = ready = bots = 0;
+        Arrays.fill(skills, RANDOM);
+    }
+
+    public void beginSelection(boolean[] humans, Runnable onReady) {
+        clearSelection();
+        deal = onReady;
+        ticks = SELECT_TICKS;
+        for (int s = 0; s < 4; s++) if (!humans[s]) bots |= 1 << s;
+    }
+
+    public int selectionTicks() { return ticks; }
+    public int selectedMask() { return selected; }
+    public int readyMask() { return ready; }
+    public boolean selectionComplete() { return ready == 15; }
+
+    public boolean chooseSkill(int seat, int id) {
+        if (ticks == 0 || seat < 0 || seat >= 4 || selectionComplete()) return false;
+        int bit = 1 << seat;
+        if ((bots & bit) != 0) return false;
+        if (id == UNREADY) ready &= ~bit;
+        else if (id == READY && (selected & bit) != 0) ready |= bit;
+        else if (id >= 0 && id < values().length && (ready & bit) == 0) {
+            skills[seat] = values()[id];
+            selected |= bit;
+        } else return false;
+        if (selectionComplete()) deal.run();
+        return true;
+    }
+
+    public void tickSelection(Random random) {
+        if (ticks == 0 || selectionComplete()) return;
+        ticks--;
+        if (ticks == SELECT_TICKS - 30) {
+            // Deal distinct skills to automated seats without privileging a particular suit or style.
+            List<MahjongSkill> pool = new ArrayList<MahjongSkill>(Arrays.asList(values()));
+            pool.remove(RANDOM);
+            for (int s = 0; s < 4; s++) if ((bots & (1 << s)) != 0)
+                skills[s] = pool.remove(random.nextInt(pool.size()));
+            selected |= bots;
+            ready |= bots;
+        }
+        if (ticks == 0) {
+            for (int s = 0; s < 4; s++) if ((selected & (1 << s)) == 0) skills[s] = CLEAR_MIRROR;
+            selected = ready = 15;
+        }
+        if (selectionComplete()) deal.run();
+    }
+
     public void select(int s, MahjongSkill skill) {
         if (game.getPhase() != GamePhase.INIT || skill == null || s < 0 || s > 3) return;
         skills[s] = skill;
@@ -64,6 +120,8 @@ public final class MahjongSkillState {
     }
 
     public void onRoundStart(Random random) {
+        deal = null;
+        ticks = selected = ready = bots = 0;
         boolean first = rng == null;
         rng = random;
         events.clear();
