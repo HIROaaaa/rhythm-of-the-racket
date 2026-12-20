@@ -200,11 +200,24 @@ public final class MahjongGame {
         return sign * Math.round(Math.abs(baseAmount) * mult / 100.0F);
     }
 
+    public void beginSkillSelect(boolean[] humans, Runnable deal) {
+        if (skills == null || phase != GamePhase.INIT) return;
+        skills.beginSelection(humans, Objects.requireNonNull(deal));
+        phase = GamePhase.SKILL_SELECT;
+    }
+
+    public void cancelSkillSelect() {
+        if (phase != GamePhase.SKILL_SELECT) return;
+        skills.clearSelection();
+        phase = GamePhase.INIT;
+    }
+
     public void startRound(long seed) {
         startRound(new Random(seed), 0, 27, 0);
     }
 
     public void startRound(Random random, int dealerSeat, int prevalentWind, int honba) {
+        if (phase == GamePhase.SKILL_SELECT && !skills.selectionComplete()) return;
         if (dealerSeat < 0 || dealerSeat > 3) {
             throw new IllegalArgumentException("Invalid dealerSeat: " + dealerSeat);
         }
@@ -326,7 +339,7 @@ public final class MahjongGame {
         if (action == null) {
             return ActionResult.rejected("动作不能为空");
         }
-        if (phase == GamePhase.INIT || phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU) {
+        if (phase == GamePhase.INIT || phase == GamePhase.SKILL_SELECT || phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU) {
             return ActionResult.rejected("当前对局阶段不接受动作: " + phase);
         }
         int seat = action.getSeat();
@@ -470,6 +483,7 @@ public final class MahjongGame {
         lastDrawWasLastTile = liveWall.isEmpty();
         turnCount++;
         phase = GamePhase.DISCARD;
+        if (skills != null) skills.onDiscardPhaseStart(seat, turnCount);
         return ActionResult.ok();
     }
 
@@ -658,6 +672,7 @@ public final class MahjongGame {
         }
 
         // 无人荣和，立直正式成立并扣 1000 点供托
+        if (skills != null) skills.clearSafeguardActive(seat);
         finalizePendingRiichi();
         if (finishSpecialDrawAfterRon()) return ActionResult.ok();
 
@@ -705,6 +720,7 @@ public final class MahjongGame {
             ippatsuFlags[rs] = true;
             boolean doubleRiichi = firstTurnUninterrupted && rivers[rs].size() <= 1 && turnCount <= 4;
             doubleRiichiFlags[rs] = doubleRiichi;
+            if (skills != null) skills.onRiichiDeclared(rs);
             emitVfx(
                 doubleRiichi ? MahjongVfxCatalog.VfxType.DOUBLE_RIICHI : MahjongVfxCatalog.VfxType.RIICHI,
                 rs, -1, MahjongVfxCatalog.seatBit(rs), MahjongVfxCatalog.WinTier.NORMAL, doubleRiichi
@@ -933,13 +949,22 @@ public final class MahjongGame {
         }
 
         if (!winners.isEmpty()) {
+            // 若放铳者开启了灵犀避铳，取消荣和、将该牌改为安全弃牌并罚扣1000点进供托、本局禁立直
+            if (skills != null && skills.tryInterceptRon(lastDiscardSeat)) {
+                pendingRiichiSeat = -1;
+                Arrays.fill(eligibleClaimants, false);
+                Arrays.fill(pendingClaims, null);
+                advanceTurnToNextActive(lastDiscardSeat);
+                return;
+            }
             // 若立直宣言牌被荣和，立直不成立，不扣除 1000 点供托
             pendingRiichiSeat = -1;
             executeRonWinners(winners, lastDiscardSeat, lastDiscardTile, false);
             return;
         }
 
-        // 无人荣和：挂起的立直正式成立并扣 1000 点
+        // 无人荣和：若开启了灵犀避铳则不扣分不惩罚，仅消耗本次能量；挂起的立直正式成立并扣 1000 点
+        if (skills != null) skills.clearSafeguardActive(lastDiscardSeat);
         boolean hadPendingRiichi = (pendingRiichiSeat >= 0);
         finalizePendingRiichi();
         if (finishSpecialDrawAfterRon()) return;
@@ -1748,6 +1773,40 @@ public final class MahjongGame {
         return sameTurnFuriten[seat];
     }
 
+    public boolean isRiichiBanned(int seat) {
+        return skills != null && skills.riichiBanned(seat);
+    }
+
+    public boolean anyOpponentRiichiOrTenpai(int seat) {
+        for (int o = 0; o < 4; o++) {
+            if (o != seat && !wonFlags[o] && (riichiFlags[o] || isTenpai(o))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Bitmask of tile IDs (0..33) in seat's hand that would directly deal in to an active opponent's Ron. */
+    public long dealInDangerMask(int seat) {
+        if (seat < 0 || seat >= 4) return 0L;
+        int[] mine = hands[seat].getClosedWithDrawnCopy();
+        long mask = 0L;
+        for (int t = 0; t < MahjongTile.BASIC_TILE_KIND_COUNT; t++) {
+            if (mine[t] <= 0) continue;
+            for (int o = 0; o < 4; o++) {
+                if (o == seat || wonFlags[o] || (!riichiFlags[o] && !isTenpai(o))) continue;
+                if (isFuriten(o) || hands[o].getDrawnTile() >= 0) continue;
+                int[] oppClosed = hands[o].getClosedCountsCopy();
+                if (oppClosed[t] >= 4) continue;
+                if (rule.evaluateWin(this, o, t, false, false, false, false).isValid()) {
+                    mask |= 1L << t;
+                    break;
+                }
+            }
+        }
+        return mask;
+    }
+
     public boolean isRiichiFuriten(int seat) {
         return riichiFuriten[seat];
     }
@@ -2143,7 +2202,7 @@ public final class MahjongGame {
         if (seat < 0 || seat > 3 || wonFlags[seat]) {
             return false;
         }
-        if (phase == GamePhase.INIT || phase == GamePhase.EXCHANGE
+        if (phase == GamePhase.INIT || phase == GamePhase.SKILL_SELECT || phase == GamePhase.EXCHANGE
             || phase == GamePhase.LACK_SELECTION || isRoundOver()) {
             return false;
         }

@@ -14,15 +14,19 @@ import static io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.RULE;
 
 public final class VolleyBuilder extends Item {
     private final boolean hall;
-    public VolleyBuilder(boolean hall) {
+    private final boolean beach;
+    public VolleyBuilder(boolean hall) { this(hall, false); }
+
+    public VolleyBuilder(boolean hall, boolean beach) {
         super(new Settings().maxCount(1));
         this.hall = hall;
+        this.beach = beach;
     }
 
     @Override
     public void appendTooltip(ItemStack stack, World world, java.util.List<Text> tooltip,
                               net.minecraft.client.item.TooltipContext context) {
-        if (!hall) tooltip.add(Text.translatable("item.ballsports.volleyball_court.tip").formatted(Formatting.GRAY));
+        if (!hall) tooltip.add(Text.translatable(getTranslationKey()+".tip").formatted(Formatting.GRAY));
     }
 
     @Override
@@ -32,9 +36,9 @@ public final class VolleyBuilder extends Item {
         if (player == null) return ActionResult.FAIL;
         World world = context.getWorld();
         Direction f = context.getHorizontalPlayerFacing();
-        BlockPos center = new ItemPlacementContext(context).getBlockPos().offset(f,RULE.halfDeckLength());
+        BlockPos center = new ItemPlacementContext(context).getBlockPos().offset(f,beach ? VolleyCourt.BEACH.halfDeckLength() : RULE.halfDeckLength());
         if (!world.isClient) {
-            if (!place(world,player,center,f,false)) return ActionResult.FAIL;
+            if (!place(world,player,center,f,false,beach)) return ActionResult.FAIL;
             if (!player.isCreative()) context.getStack().decrement(1);
             player.sendMessage(Text.translatable("volley.placed"),true);
         }
@@ -58,18 +62,24 @@ public final class VolleyBuilder extends Item {
     }
 
     public static boolean place(World world, PlayerEntity player, BlockPos center, Direction f, boolean hall) {
+        return place(world,player,center,f,hall,false);
+    }
+
+    public static boolean place(World world, PlayerEntity player, BlockPos center, Direction f, boolean hall, boolean beach) {
+        if (hall && beach) return false;
         Direction r = f.rotateYClockwise();
         boolean x = f.getAxis() == Direction.Axis.X;
-        int depth = hall ? VolleyHall.DEPTH : RULE.halfDeckLength();
-        int width = hall ? VolleyHall.WIDTH : RULE.halfDeckWidth();
+        int depth = hall ? VolleyHall.DEPTH : beach ? VolleyCourt.BEACH.halfDeckLength() : RULE.halfDeckLength();
+        int width = hall ? VolleyHall.WIDTH : beach ? VolleyCourt.BEACH.halfDeckWidth() : RULE.halfDeckWidth();
         int height = hall ? VolleyHall.HEIGHT : 4;
         for (int u = -depth; u <= depth; u++) for (int w = -width; w <= width; w++) {
             BlockPos floor = center.offset(f,u).offset(r,w);
-            for (int y = 0; y <= height; y++) {
+            for (int y = beach ? -1 : 0; y <= height; y++) {
                 BlockPos p = floor.up(y);
                 BlockState s = world.getBlockState(p);
                 if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || player != null && !world.canPlayerModifyAt(player,p) || s.hasBlockEntity()
-                        || !(s.isAir() || s.isReplaceable() || hall && y == 0 && (s.isOf(Blocks.GRASS_BLOCK)
+                        || !(s.isAir() || s.isReplaceable() || beach && y == -1 && (s.isOf(Blocks.SAND) || s.isOf(Blocks.GRAVEL))
+                        || (hall && y == 0 || beach && y == -1) && (s.isOf(Blocks.GRASS_BLOCK)
                         || s.isOf(Blocks.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SANDSTONE)))
                         || s.getHardness(world,p) < 0 || !s.getFluidState().isEmpty()) {
                     if (player != null) player.sendMessage(Text.translatable("volley.obstructed",p.toShortString()),true);
@@ -77,10 +87,10 @@ public final class VolleyBuilder extends Item {
                 }
             }
         }
-        VolleyCourt.place(world,center,x);
+        VolleyCourt.place(world,center,x,beach ? VolleyCourt.BEACH : RULE);
         if (!hall) {
             if (player != null && player.getBlockY() == center.getY()
-                    && world.getBlockState(player.getBlockPos()).isOf(ModBlocks.VOLLEY_FLOOR))
+                    && world.getBlockState(player.getBlockPos()).isOf(beach ? ModBlocks.BEACH_BASE : ModBlocks.VOLLEY_FLOOR))
                 player.requestTeleport(player.getX(),center.getY()+1.02,player.getZ());
             return true;
         }
@@ -112,7 +122,7 @@ public final class VolleyBuilder extends Item {
             case WALL: block = Blocks.SMOOTH_QUARTZ; break;
             case ROOF: block = Blocks.DEEPSLATE_TILES; break;
             case BEAM: block = Blocks.DARK_OAK_PLANKS; break;
-            case STEEL: block = Blocks.IRON_BLOCK; break;
+            case STEEL: block = Blocks.LIGHT_GRAY_CONCRETE; break;
             case CHAIN: block = Blocks.CHAIN; break;
             case LAMP: return Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING,true);
             case SEAT: block = Blocks.BIRCH_STAIRS; break;

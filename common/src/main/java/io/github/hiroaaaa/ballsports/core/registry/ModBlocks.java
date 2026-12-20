@@ -121,13 +121,15 @@ public final class ModBlocks {
 		Registrar.item(name, () -> new BlockItem(blockGetter.get(), new Item.Settings()), item -> { });
 	}
 
-	public static Block HALL_WOOD, VOLLEY_WOOD, VOLLEY_NET, VOLLEY_FLOOR, VOLLEY_POST;
+	public static Block HALL_WOOD, VOLLEY_WOOD, VOLLEY_NET, VOLLEY_FLOOR, BEACH_SAND, BEACH_BASE, VOLLEY_POST;
 
 	public static void register() {
 		Registrar.block("hall_wood", () -> new Block(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOD)), b -> HALL_WOOD = b);
 		Registrar.block("volleyball_wood", () -> new Block(CourtFinish.volleyWood()), b -> VOLLEY_WOOD = b);
 		Registrar.block("volleyball_post", () -> new VolleySurface.Post(AbstractBlock.Settings.create().strength(2).nonOpaque()), b -> VOLLEY_POST = b);
 		Registrar.block("volleyball_net", () -> new VolleySurface.Net(AbstractBlock.Settings.create().strength(1).nonOpaque()), b -> VOLLEY_NET = b);
+		Registrar.block("beach_sand", () -> new VolleySurface.Sand(VolleySurface.Sand.sandSettings()), b -> BEACH_SAND = b);
+		Registrar.block("beach_base", () -> new VolleySurface(VolleySurface.baseSettings()), b -> BEACH_BASE = b);
 		Registrar.block("volleyball_floor", () -> new VolleySurface(VolleySurface.floorSettings()), b -> VOLLEY_FLOOR = b);
 		Registrar.block("pingpong_table", () -> new PingPongTableBlock(
 				AbstractBlock.Settings.create()

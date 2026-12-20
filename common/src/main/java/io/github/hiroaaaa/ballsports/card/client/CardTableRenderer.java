@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.card.BoardMotion;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.card.CardLayout;
 import io.github.hiroaaaa.ballsports.card.CardRules;
@@ -226,6 +227,35 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             });
             matrices.pop();
         }
+        if (table.board() || table.swapping && t<1) {
+            boolean old=table.swapping && t<.5;
+            double size=table.swapping?BoardMotion.ease(Math.abs(2*t-1)*1.55):1;
+            matrices.push();
+            double lift=BoardMotion.arc(size);
+            matrices.translate((old?-1:1)*.32*lift,BoardMotion.SURFACE+.13*lift,0);
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)((old?-1:1)*lift*.24)));
+            matrices.scale((float)size,(float)size,(float)size);
+            matrices.translate(0,-.985,0);
+            if (size>.001) {
+                if ((old?table.oldParty:table.party)!=null || (old?table.oldMono:table.mono)!=null)
+                    matrices.scale((float)BoardMotion.SCALE,1,(float)BoardMotion.SCALE);
+                m.texture("walnut");
+                m.box(0,.933,0,2.012,.05,2.012,BRASS);
+                if ((old?table.oldParty:table.party)!=null) PartyRenderer.render(table,m,delta,old?table.oldParty:table.party);
+                else if ((old?table.oldAir:table.air)!=null) AirRenderer.render(table,m,delta,old?table.oldAir:table.air);
+                else if ((old?table.oldMono:table.mono)!=null)
+                    EstateRenderer.render(table,m,delta,old?table.oldMono:table.mono);
+                else {
+                    m.texture("damask");
+                    m.top(0,.985,0,2,2,felt);
+                    m.texture("grain");
+                    m.box(0,.986,0,STACK_W,.07,STACK_D,0xffefd6);
+                }
+            }
+            matrices.pop();
+            matrices.pop();
+            return;
+        }
         if (view!=null && t==1) {
             for (int i=0;i<Math.min(after,view.hands.length);i++) {
                 int[] hand=watch==null?view.hands[i]:watch.hands[i];
@@ -326,7 +356,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         return c;
     }
 
-    private static final class Mesh {
+    static final class Mesh {
         final MatrixStack matrices;
         final VertexConsumerProvider buffers;
         final int light;
@@ -343,7 +373,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             if (path.equals(current)) return;
             current=path;
             net.minecraft.util.Identifier id=BallSportsMod.id("textures/card/"+path+".png");
-            out=buffers.getBuffer(path.startsWith("poker/") || path.startsWith("uno/")
+            out=buffers.getBuffer(path.equals("estate/lien")?RenderLayer.getEntityTranslucent(id):path.startsWith("poker/") || path.startsWith("uno/")
                     ?RenderLayer.getEntityCutout(id):RenderLayer.getEntityCutoutNoCull(id));
         }
 

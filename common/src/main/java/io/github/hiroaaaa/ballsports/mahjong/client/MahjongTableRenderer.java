@@ -138,7 +138,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             renderShufflingInwardTiles(matrices, opaqueVc, light, animProg);
         }
 
-        if (view == null || view.getPhase() == GamePhase.INIT) {
+        if (view == null || view.getPhase() == GamePhase.INIT || view.getPhase() == GamePhase.SKILL_SELECT) {
             // 未开局/刚落座/旁观走进房间时也立即完整展示四面 136 张备战牌墙，绝不渲染空白绿布桌
             for (int s = 0; s < 4; s++) {
                 matrices.push();
@@ -227,7 +227,9 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             renderCenterLabel(matrices, vertexConsumers, light, tablePos, view,
                 "点击中央按骰开局 · 点击座椅入座", 0xFFF3E2A2, FELT_Y + 0.088F);
         } else {
-            String centerText = animState.isAnimatingStart()
+            String centerText = view.getPhase() == GamePhase.SKILL_SELECT
+                ? net.minecraft.text.Text.translatable("skill.ballsports.mahjong.select_title").getString()
+                : animState.isAnimatingStart()
                 ? animBannerText(animState, view.getDice1(), view.getDice2())
                 : ("余" + view.getRemainingWallTiles() + (view.getPot() > 0 ? " · 供托" + view.getPot() : ""));
             renderCenterLabel(matrices, vertexConsumers, light, tablePos, view,
@@ -894,6 +896,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 tintG = 148;
                 tintB = 140;
             }
+            if (isViewerSeat && !showdown && view.isDangerTile(tileId)) {
+                tintG = Math.min(tintG, 178);
+                tintB = Math.min(tintB, 172);
+            }
 
             if (showdown) {
                 drawTwoToneFlatTile(matrices, vc, light, x, FELT_Y + 0.004F, MahjongTableLayout.HAND_Z,
@@ -945,6 +951,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             if (isViewerSeat && view.viewerRed(drawn) && !closed.contains(drawn)) {
                 tintG = 148;
                 tintB = 140;
+            }
+            if (isViewerSeat && !showdown && view.isDangerTile(drawn)) {
+                tintG = Math.min(tintG, 178);
+                tintB = Math.min(tintB, 172);
             }
 
             if (showdown) {

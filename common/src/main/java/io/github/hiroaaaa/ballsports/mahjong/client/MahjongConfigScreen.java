@@ -1,7 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
-import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
 import io.github.hiroaaaa.ballsports.core.match.SportType;
@@ -132,7 +131,7 @@ public class MahjongConfigScreen extends Screen {
             .append(BallSportsClientSettings.isMahjongVoiceEnabled()).append('|')
             .append(BallSportsMatchConfig.isDisableMaidGuiDuringMatch());
         for (int s = 0; s < 4; s++) {
-            sb.append(view.skill(s)).append('|').append(view.isSeatOccupied(s)).append(':').append(view.getSeatName(s));
+            sb.append(view.isSeatOccupied(s)).append(':').append(view.getSeatName(s));
         }
         return sb.toString();
     }
@@ -303,21 +302,6 @@ public class MahjongConfigScreen extends Screen {
                 b -> {}
             ).dimensions(rightX, 0, colW, 20).build(), y, 20);
             stdInfoBtn.active = false;
-        }
-        if ("spirit_riichi".equals(view.getRuleId())) {
-            for (int i = 0; i < 4; i++) {
-                final int seat = i;
-                MahjongSkill k = view.skill(i);
-                if (i % 2 == 0) y += 23;
-                ButtonWidget choice = addScrollWidget(ButtonWidget.builder(
-                    Text.literal((i + 1) + " · ").append(Text.translatable(k.key())),
-                    b -> MahjongNetwork.sendToServer(C2SMahjongActionPacket.selectSkill(tablePos, seat,
-                        (k.ordinal() + (hasShiftDown() ? 14 : 1)) % MahjongSkill.values().length)))
-                    .dimensions(i % 2 == 0 ? innerLeft : rightX, 0, colW, 20).build(), y, 20);
-                choice.setTooltip(net.minecraft.client.gui.tooltip.Tooltip.of(Text.translatable(k.key() + ".desc")));
-                choice.active = view.getPhase() == GamePhase.INIT && (seat == view.getViewerSeat()
-                    || (view.isSeatOccupied(seat) && !view.isSeatHuman(seat) && canControl));
-            }
         }
         y += 23;
 

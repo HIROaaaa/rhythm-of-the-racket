@@ -21,5 +21,6 @@ public class KeyboardInputMixin {
 		io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.keyboard((Input)(Object)this);
 		BattingClient.keyboard((Input) (Object) this);
 		BilliardsAimController.onKeyboardInput((Input) (Object) this);
+		io.github.hiroaaaa.ballsports.card.client.AirClient.keyboard((Input)(Object)this);
 	}
 }

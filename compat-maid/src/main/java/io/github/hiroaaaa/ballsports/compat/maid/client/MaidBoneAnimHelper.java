@@ -44,6 +44,7 @@ public final class MaidBoneAnimHelper {
 		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
 		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
+		if (pose == null) pose = io.github.hiroaaaa.ballsports.card.client.AirClient.pose(entity);
 		if (pose == null) pose = XiangqiClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
@@ -150,6 +151,7 @@ public final class MaidBoneAnimHelper {
 		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
 		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
+		if (pose == null) pose = io.github.hiroaaaa.ballsports.card.client.AirClient.pose(entity);
 		if (pose == null) pose = XiangqiClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {

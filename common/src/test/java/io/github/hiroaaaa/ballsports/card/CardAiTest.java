@@ -125,7 +125,7 @@ class CardAiTest {
         assertNull(mirror[0]);
     }
 
-    @ParameterizedTest @EnumSource(CardRules.Game.class)
+    @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY","STARLIGHT"})
     void fullTables(CardRules.Game game) {
         Random random=new Random(9834);
         for (int seed=0;seed<100;seed++) {
@@ -169,7 +169,7 @@ class CardAiTest {
         }
     }
 
-    @ParameterizedTest @EnumSource(CardRules.Game.class)
+    @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY","STARLIGHT"})
     void hiddenCardsDoNotChangeMoves(CardRules.Game game) {
         CardRules r=rules(game,game.min);
         CardRound round=round(r,21);

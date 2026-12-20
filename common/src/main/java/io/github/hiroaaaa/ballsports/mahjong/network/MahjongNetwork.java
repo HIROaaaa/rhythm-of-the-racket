@@ -62,7 +62,7 @@ public final class MahjongNetwork {
         if (clientSyncListener != null) {
             clientSyncListener.accept(view);
         }
-        if (openScreen && clientScreenOpener != null) {
+        if (openScreen && clientScreenOpener != null && (view.selectionTicks() == 0 || view.getViewerSeat() < 0)) {
             clientScreenOpener.accept(view);
         }
     }
@@ -142,6 +142,7 @@ public final class MahjongNetwork {
             viewerDebts,
             openScreen
         );
+        if (pkt.getView().selectionTicks() > 0) pkt.getView().selectionHost = table.canControlTable(player);
         int sentVersion = table.getSyncStateVersion();
         BallSportsServices.PLATFORM.sendToPlayer(player, MAHJONG_SYNC_CHANNEL, pkt::write);
         table.markPlayerSynced(player.getUuid(), sentVersion);

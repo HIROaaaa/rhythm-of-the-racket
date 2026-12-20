@@ -44,7 +44,7 @@ public final class MahjongHudOverlay {
         MahjongSeatEntity seatEnt = (MahjongSeatEntity) mc.player.getVehicle();
         BlockPos tablePos = seatEnt.getTablePos();
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
-        if (view == null) {
+        if (view == null || view.getPhase() == GamePhase.SKILL_SELECT) {
             return;
         }
 
@@ -74,6 +74,13 @@ public final class MahjongHudOverlay {
                 case SEAL_RECLAIM:
                     info += "  " + (view.pending() ? "◎ " : view.skillAvailable() ? "✦ " : "") + view.charges();
                     break;
+                case SPIRIT_SAFEGUARD:
+                    info += "  " + (view.safeguardActive() ? "◎ " : view.skillAvailable() ? "✦ " : "") + view.charges()
+                        + " · " + net.minecraft.text.Text.translatable("skill.ballsports.mahjong.safeguard_warn", view.safeguardWarningsLeft()).getString();
+                    break;
+                case CELESTIAL_GLIMPSE:
+                    info += "  " + (view.glimpseTurnsLeft() > 0 ? "◉" + view.glimpseTurnsLeft() + " " : view.skillAvailable() ? "✦ " : "") + view.charges();
+                    break;
                 default:
                     if (view.cooldown() > 0) info += " " + net.minecraft.text.Text.translatable("skill.ballsports.mahjong.cooldown", view.cooldown()).getString();
                     else if (skill == MahjongSkill.EMBER_COMEBACK ? view.boost()
@@ -82,12 +89,62 @@ public final class MahjongHudOverlay {
             renderPanelBox(ctx, 8, 60, Math.max(tr.getWidth(label), tr.getWidth(info)) + 12, 28, BG_DARK, BORDER_GOLD);
             ctx.drawTextWithShadow(tr, label, 14, 65, 0xFFFFE588);
             ctx.drawTextWithShadow(tr, info, 14, 76, 0xFF9AD8B4);
+            if (skill == MahjongSkill.SPIRIT_SAFEGUARD && view.dangerMask() != 0L) {
+                renderDangerStrip(ctx, tr, view);
+            }
+            if (skill == MahjongSkill.CELESTIAL_GLIMPSE && view.glimpseTarget() >= 0) {
+                renderGlimpsePanel(ctx, tr, view);
+            }
         }
         renderCurrentTenpaiPill(ctx, tr, view, sw);
         renderNoticeToast(ctx, tr, view, sw);
         renderCrosshairPrompt(ctx, tr, view, sw, sh);
         renderAutoDiscardBadge(ctx, tr, view, sw, sh);
         renderViewToggleHint(ctx, tr, sw, sh);
+    }
+
+    private static void renderDangerStrip(DrawContext ctx, TextRenderer tr, MahjongClientView view) {
+        String badge = net.minecraft.text.Text.translatable("skill.ballsports.mahjong.danger_badge").getString();
+        java.util.List<Integer> tiles = new java.util.ArrayList<Integer>();
+        for (int t = 0; t < 34; t++) if (view.isDangerTile(t)) tiles.add(t);
+        if (tiles.isEmpty()) return;
+        int w = Math.max(40, 14 + tr.getWidth(badge) + tiles.size() * 17);
+        int x = 8, y = 92;
+        renderPanelBox(ctx, x, y, w, 24, 0xCC2A1214, 0xFFE06A60);
+        ctx.drawTextWithShadow(tr, badge, x + 5, y + 8, 0xFFFF8880);
+        int tx = x + 9 + tr.getWidth(badge);
+        for (int t : tiles) {
+            MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(t), tx, y + 3, 13, 18);
+            ctx.drawTextWithShadow(tr, badge, tx + 3, y - 2, 0xFFFF6860);
+            tx += 17;
+        }
+    }
+
+    private static void renderGlimpsePanel(DrawContext ctx, TextRenderer tr, MahjongClientView view) {
+        List<Integer> hand = view.glimpseHandTiles();
+        List<Integer> wall = view.glimpseWallTiles();
+        String head = net.minecraft.text.Text.translatable("skill.ballsports.mahjong.glimpse_panel",
+            view.glimpseTarget() + 1, view.glimpseTurnsLeft()).getString();
+        String wallLbl = net.minecraft.text.Text.translatable("skill.ballsports.mahjong.glimpse_wall").getString();
+        int rowW = hand.size() * 17 + (wall.isEmpty() ? 0 : tr.getWidth(wallLbl) + 8 + wall.size() * 17);
+        int w = Math.max(tr.getWidth(head), rowW) + 12;
+        int x = 8, y = 92;
+        renderPanelBox(ctx, x, y, w, 34, 0xCC121B28, 0xFF9C86E8);
+        ctx.drawTextWithShadow(tr, head, x + 6, y + 4, 0xFFCDBAFF);
+        int tx = x + 6;
+        for (int t : hand) {
+            MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(t), tx, y + 14, 13, 18);
+            tx += 17;
+        }
+        if (!wall.isEmpty()) {
+            tx += 4;
+            ctx.drawTextWithShadow(tr, wallLbl, tx, y + 18, 0xFF9AD8F4);
+            tx += tr.getWidth(wallLbl) + 4;
+            for (int t : wall) {
+                MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(t), tx, y + 14, 13, 18);
+                tx += 17;
+            }
+        }
     }
 
     private static void renderAutoDiscardBadge(DrawContext ctx, TextRenderer tr, MahjongClientView view, int sw, int sh) {

@@ -86,12 +86,14 @@ class MahjongSkillModeTest {
             kans += g.getTotalKongCount();
         }
         assertTrue(kans > 0);
-        assertEquals(EnumSet.of(ANVIL_REFORGE, SEAL_RECLAIM, RANK_ASCEND, RIVER_EXCHANGE, ORBIT_SHIFT), used);
+        assertEquals(EnumSet.of(ANVIL_REFORGE, SEAL_RECLAIM, RANK_ASCEND, RIVER_EXCHANGE, ORBIT_SHIFT,
+            SPIRIT_SAFEGUARD, CELESTIAL_GLIMPSE), used);
     }
 
     @Test
     void activeValidationAndCharges() throws Exception {
-        for (MahjongSkill k : Arrays.asList(ANVIL_REFORGE, SEAL_RECLAIM, RANK_ASCEND, RIVER_EXCHANGE, ORBIT_SHIFT)) {
+        for (MahjongSkill k : Arrays.asList(ANVIL_REFORGE, SEAL_RECLAIM, RANK_ASCEND, RIVER_EXCHANGE, ORBIT_SHIFT,
+            SPIRIT_SAFEGUARD, CELESTIAL_GLIMPSE)) {
             MahjongGame g = deal(k);
             int charges = g.skills().charges(0);
             assertFalse(g.tryActivateSkill(1, 0, 2, 0));

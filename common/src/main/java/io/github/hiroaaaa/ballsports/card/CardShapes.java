@@ -1,14 +1,19 @@
 package io.github.hiroaaaa.ballsports.card;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.block.BlockState;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.util.shape.VoxelShapes;
 
 final class CardShapes {
-    private static final Map<Integer, VoxelShape> CACHE = new ConcurrentHashMap<>();
+    private static final VoxelShape[][][][] CACHE=new VoxelShape[4][7][4][25];
+    static {
+        for (CardLayout layout:CardLayout.values()) for (int seats=2;seats<=8;seats++)
+            for (Direction front:Direction.Type.HORIZONTAL)
+                for (int x=-2;x<=2;x++) for (int z=-2;z<=2;z++)
+                    CACHE[layout.ordinal()][seats-2][front.ordinal()-2][5*x+z+12]=
+                            build(layout,seats,layout,seats,front,x,z,1);
+    }
 
     /**
      * Pure state lookup used by every shape/light query. Chunk light and render workers run
@@ -19,8 +24,7 @@ final class CardShapes {
         Direction front = state.get(CardTableBlock.FACING);
         CardLayout layout = state.get(CardTableBlock.LAYOUT);
         int count = state.get(CardTableBlock.SEATS);
-        int key = (((layout.ordinal()*10+count)*6+front.ordinal())*5+dx+2)*5+dz+2;
-        return CACHE.computeIfAbsent(key, ignored -> build(layout,count,layout,count,front,dx,dz,1));
+        return CACHE[layout.ordinal()][count-2][front.ordinal()-2][5*dx+dz+12];
     }
 
     static VoxelShape build(CardLayout from,int before,CardLayout layout,int count,Direction front,int dx,int dz,double t) {

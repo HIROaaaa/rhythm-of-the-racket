@@ -16,7 +16,7 @@ class CardHudTest {
         return CardSnapshot.decode(CardSnapshot.encode(round.view(viewer)));
     }
 
-    @ParameterizedTest @EnumSource(CardRules.Game.class)
+    @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY","STARLIGHT"})
     void spectatorPrivacy(CardRules.Game game) {
         CardRules original=rules(game,3);
         assertFalse(original.spectators());

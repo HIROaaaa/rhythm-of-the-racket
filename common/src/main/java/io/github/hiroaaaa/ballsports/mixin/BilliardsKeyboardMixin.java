@@ -18,6 +18,11 @@ public class BilliardsKeyboardMixin {
 	private void ballsports$consumePlacementArrow(long window, int key, int scancode, int action, int modifiers,
 												 CallbackInfo ci) {
 		MinecraftClient client = MinecraftClient.getInstance();
+		if (window==client.getWindow().getHandle() && action!=GLFW.GLFW_RELEASE
+				&& io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.boardKey(client,key,action)) {
+			ci.cancel();
+			return;
+		}
 		if (key == GLFW.GLFW_KEY_ESCAPE) {
 			if (action == GLFW.GLFW_PRESS && window == client.getWindow().getHandle()
 					&& client.currentScreen == null && BattingClient.active()) BattingClient.leaveForMenu(client);

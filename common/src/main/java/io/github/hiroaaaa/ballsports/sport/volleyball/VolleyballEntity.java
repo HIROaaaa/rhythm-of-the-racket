@@ -49,6 +49,9 @@ public final class VolleyballEntity extends Entity {
 
     @Override
     protected void initDataTracker() { dataTracker.startTracking(STATUS,0); dataTracker.startTracking(BOARD,0L); dataTracker.startTracking(SERVER,-1); }
+    private double wind() {
+        return (dataTracker.get(STATUS) & 256) != 0 ? VolleyCourt.BEACH.windAccel : RULE.windAccel;
+    }
     public Shot shot() { return Shot.values()[dataTracker.get(STATUS) & 7]; }
     public int touches() { return dataTracker.get(STATUS) >> 3 & 7; }
     public boolean dead() { return dataTracker.get(STATUS) < 0 || isRemoved(); }
@@ -233,7 +236,8 @@ public final class VolleyballEntity extends Entity {
     }
 
     private void animate(LivingEntity actor, Shot type) {
-        dataTracker.set(STATUS,type.ordinal() | Math.min(3,rally.touches)<<3 | (court == null ? 0 : 64) | (session == null ? 0 : 128));
+        dataTracker.set(STATUS,type.ordinal() | Math.min(3,rally.touches)<<3 | (court == null ? 0 : 64) | (session == null ? 0 : 128)
+                | (court != null && court.rule == VolleyCourt.BEACH ? 256 : 0));
         if (type==Shot.DIVE_LEFT || type==Shot.DIVE_RIGHT) {
             ((ServerWorld)getWorld()).spawnParticles(ParticleTypes.CLOUD,getX(),getY(),getZ(),6,.2,.08,.2,.03);
             return;
@@ -264,7 +268,7 @@ public final class VolleyballEntity extends Entity {
     public void tick() {
         super.tick();
         if (getWorld().isClient) {
-            prediction.tick(getPos(),getVelocity(),shot(),dead(),hold>0,RULE.windAccel);
+            prediction.tick(getPos(),getVelocity(),shot(),dead(),hold>0,wind());
             hold = 0;
             setPosition(prediction.position);
             setVelocity(prediction.velocity);
@@ -297,7 +301,7 @@ public final class VolleyballEntity extends Entity {
             Vec3d p = getPos(), q = p.add(velocity.multiply(1.0/steps));
             if (court != null) {
                 Vec3d a = p.subtract(court.center), d = q.subtract(court.center);
-                Result cross = RULE.sweep(court.x,0,a.x,a.y,a.z,d.x,d.y,d.z);
+                Result cross = court.rule.sweep(court.x,0,a.x,a.y,a.z,d.x,d.y,d.z);
                 if (cross == Result.UNDER) { end(-rally.side,"under",false); return; }
                 if (cross == Result.MESH) {
                     setVelocity(-velocity.x*.24, Math.min(-.08,velocity.y*.25),-velocity.z*.24);
@@ -321,7 +325,7 @@ public final class VolleyballEntity extends Entity {
                 boolean floor = court != null && block.getY() == court.center.y-1 && velocity.y < 0;
                 double t = floor ? MathHelper.clamp((court.center.y+.13-p.y)/(q.y-p.y),0,1) : 1;
                 Vec3d impact = p.lerp(q,t);
-                boolean in = floor && RULE.inside(court.u(impact),court.w(impact));
+                boolean in = floor && court.rule.inside(court.u(impact),court.w(impact));
                 int winner = VolleyballMatchLogic.landing(rally.side,crossed,in,court == null ? 0 : court.u(impact));
                 setPosition(impact);
                 end(winner,shot()==Shot.TOSS ? "miss" : in ? "land" : "out",velocity.y < 0);
@@ -329,7 +333,7 @@ public final class VolleyballEntity extends Entity {
             }
             setPosition(q);
         }
-        setVelocity(velocity.multiply(DRAG).add(RULE.windAccel,-GRAVITY,0));
+        setVelocity(velocity.multiply(DRAG).add(wind(),-GRAVITY,0));
     }
 
     private void end(int winner, String reason, boolean ground) {
@@ -349,7 +353,7 @@ public final class VolleyballEntity extends Entity {
         }
         if (!ground) { discard(); return; }
         playSound(SoundEvents.BLOCK_SLIME_BLOCK_FALL,.55F,1.25F);
-        if (shot()==Shot.SPIKE) {
+        if (shot()==Shot.SPIKE || court != null && court.rule == VolleyCourt.BEACH) {
             net.minecraft.block.BlockState surface = getWorld().getBlockState(getBlockPos().down());
             world.spawnParticles(new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,surface),
                     getX(),getY(),getZ(),12,.3,.04,.3,.04);

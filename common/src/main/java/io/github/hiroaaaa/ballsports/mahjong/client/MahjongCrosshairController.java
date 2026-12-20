@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkillState;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MahjongTile;
@@ -780,6 +781,14 @@ public final class MahjongCrosshairController {
             return;
         }
         if (view.getViewerSeat() < 0 && view.getPhase() != GamePhase.AGARI && view.getPhase() != GamePhase.RYUKYOKU) {
+            return;
+        }
+        if (view.getPhase() == GamePhase.SKILL_SELECT) {
+            if (!(mc.currentScreen instanceof MahjongSkillScreen) && (mc.currentScreen == null
+                    || view.selectionTicks() == MahjongSkillState.SELECT_TICKS
+                    || mc.currentScreen instanceof MahjongConfigScreen || mc.currentScreen instanceof MahjongActionPopupScreen)) {
+                mc.setScreen(new MahjongSkillScreen(view.getTablePos()));
+            }
             return;
         }
         if (mc.currentScreen instanceof MahjongConfigScreen || mc.currentScreen instanceof MahjongActionPopupScreen) {

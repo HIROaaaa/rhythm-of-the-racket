@@ -139,10 +139,15 @@ public class CardParlorBuilderItem extends Item {
                     hall.set(p.up(), Blocks.BARREL.getDefaultState().with(BarrelBlock.FACING, forward.getOpposite()));
                     hall.set(p.up(2), (x % 2 == 0 ? Blocks.POTTED_FERN : Blocks.LANTERN).getDefaultState());
                 }
-                if (x == 6 && z == 0) {
+                if (x == 6 && z <= 2) {
+                    hall.set(p.up(), Blocks.DARK_OAK_STAIRS.getDefaultState().with(
+                            net.minecraft.state.property.Properties.HORIZONTAL_FACING, w>0?right:right.getOpposite()));
+                }
+                if (x == 5 && z <= 1) hall.set(p.up(), Blocks.SPRUCE_SLAB.getDefaultState());
+                if (d == 14 && x >= 2 && x <= 4) {
                     hall.set(p.up(), Blocks.BOOKSHELF.getDefaultState());
                     hall.set(p.up(2), Blocks.BOOKSHELF.getDefaultState());
-                    hall.set(p.up(3), Blocks.BREWING_STAND.getDefaultState());
+                    hall.set(p.up(3), Blocks.CHISELED_BOOKSHELF.getDefaultState());
                 }
             }
         }

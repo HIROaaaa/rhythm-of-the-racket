@@ -1,0 +1,864 @@
+package io.github.hiroaaaa.ballsports.card;
+
+import java.util.Arrays;
+import java.util.Random;
+import static java.lang.Math.*;
+
+/** Positions are in thousandths of the arena width. One step is one server tick. */
+public final class PartyArena {
+    public static final int METEOR=0,ICE=1,RACE=2,PAINT=3,ORB=4,BOSS=5,
+            REDLIGHT=6,MEMORY=7,RELAY=8,HAMMER=9;
+    public static final int GAME_COUNT=10;
+    public static final int DASH_TICKS=8, DASH_COOLDOWN=24, FAN_COOLDOWN=30;
+    public static final int RED_YELLOW_TICKS=13, RED_STUN_TICKS=16, RED_DASH_TICKS=8, RED_DASH_COOLDOWN=34;
+    public static final int MEM_ROUNDS=4, MEM_DROP_TICKS=20;
+    public static final int[] MEM_SHOW_TICKS={56,48,42,36};
+    public static final int[] MEM_HIDE_TICKS={76,68,60,54};
+    public static final int RELAY_BASE_X=380, RELAY_BASE_Z=380, RELAY_BASE_R=155;
+    public static final int RELAY_PILLAR_OFF=145, RELAY_PILLAR_R=58;
+    public static final int RELAY_PASS_TICKS=11, RELAY_BOOST_TICKS=28;
+    public static final int HAMMER_CHARGE_TICKS=9, HAMMER_COOLDOWN=22, HAMMER_DIRECT_R=96;
+    public static final int HAMMER_SHOCK_SPEED=22, HAMMER_RING_HALF=32;
+    public static final int HAMMER_JUMP_TICKS=13, HAMMER_JUMP_COOLDOWN=19, HAMMER_JUMP_BUFFER=4;
+    public static final int HAMMER_STUN_TICKS=20;
+
+    public int game,mask,time,boss,angle;
+    public int subPhase,subTimer,subRound,target,beamTarget=-1,beamTimer,charge,auxTimer;
+    public final int[] x=new int[4],z=new int[4],team=new int[4],input=new int[4],score=new int[4],
+            reward=new int[4],cool=new int[4],jump=new int[4],stun=new int[4],out=new int[4],
+            hp=new int[4],carry=new int[4],boost=new int[4],memSeen=new int[4],jumpBuf=new int[4],extra=new int[4],
+            grid=new int[64],ox=new int[24],oz=new int[24],vx=new int[24],vz=new int[24],kind=new int[24],oaux=new int[24];
+    private final int[][] rows={x,z,team,input,score,reward,cool,jump,stun,out,hp,carry,boost,memSeen,jumpBuf,extra,
+            grid,ox,oz,vx,vz,kind,oaux};
+    // Interleave FFA / 2v2 / 1v3 so consecutive rounds never repeat the same mode or game.
+    private static final int[] ROTATION={0,3,6,5,1,8,2,9,7,4};
+    private static final int[] SOLO_ROTATION={0,1,2,6,7};
+
+    public static boolean isFfa(int g) { return g==METEOR || g==ICE || g==RACE || g==REDLIGHT || g==MEMORY; }
+    public static boolean isBoss(int g) { return g==BOSS || g==HAMMER; }
+    public static boolean isTeam(int g) { return !isFfa(g) && !isBoss(g); }
+
+    public boolean has(int i) { return (mask>>i&1)!=0; }
+    public int duration() {
+        if (game==ICE || game==ORB) return 440;
+        if (game==REDLIGHT || game==RELAY) return 480;
+        if (game==MEMORY) return 520;
+        return 400;
+    }
+
+    public void start(int seats,int round) {
+        mask=seats;
+        game=Integer.bitCount(mask)==4?ROTATION[(round-1)%ROTATION.length]:SOLO_ROTATION[(round-1)%SOLO_ROTATION.length];
+        boss=(round/ROTATION.length+round%ROTATION.length)%4;
+        while (!has(boss)) boss=(boss+1)%4;
+        time=angle=subPhase=subTimer=subRound=target=beamTimer=charge=auxTimer=0;
+        beamTarget=-1;
+        for (int[] row:rows) Arrays.fill(row,0);
+        for (int i=0;i<4;i++) if (has(i)) {
+            team[i]=isFfa(game)?i:isBoss(game)?(i==boss?0:1):((i+round)%4)/2;
+            if (game==RACE || game==REDLIGHT) {
+                x[i]=-450;
+                z[i]=i*240-360;
+            } else if (isBoss(game)) {
+                if (i==boss) { x[i]=0; z[i]=0; }
+                else {
+                    int idx=(i-boss+4)%4-1;
+                    if (game==HAMMER) {
+                        double a=idx*2*PI/3;
+                        x[i]=(int)round(330*cos(a));
+                        z[i]=(int)round(330*sin(a));
+                        hp[i]=2;
+                    } else {
+                        x[i]=310;
+                        z[i]=(idx-1)*330;
+                    }
+                }
+            } else if (game==RELAY) {
+                int slot=0;
+                for (int j=0;j<i;j++) if (has(j) && team[j]==team[i]) slot++;
+                int sign=team[i]==0?-1:1;
+                x[i]=sign*(slot==0?300:220);
+                z[i]=sign*(slot==0?220:300);
+            } else if (game==MEMORY) {
+                x[i]=(i%2*2-1)*180;
+                z[i]=(i/2*2-1)*180;
+            } else {
+                x[i]=team[i]%2==0?-310:310;
+                z[i]=isTeam(game)?((i+round)%2*2-1)*260:(i/2*2-1)*260;
+            }
+        }
+        if (game==REDLIGHT) {
+            subPhase=0;
+            subTimer=44;
+        } else if (game==MEMORY) {
+            shuffleMemory(new Random(round*9973L+seats*31L+17L));
+        } else if (game==RELAY) {
+            spawn(3,0,0,0,0);
+            spawn(1,-220,220,0,0);
+            spawn(1,220,-220,0,0);
+            spawn(1,0,-300,0,0);
+            spawn(1,0,300,0,0);
+        }
+    }
+
+    private void shuffleMemory(Random r) {
+        int[] deck=new int[16];
+        for (int j=0;j<16;j++) deck[j]=j/4;
+        for (int j=15;j>0;j--) {
+            int k=r.nextInt(j+1);
+            int tmp=deck[j]; deck[j]=deck[k]; deck[k]=tmp;
+        }
+        for (int j=0;j<16;j++) {
+            grid[j]=deck[j];
+            grid[16+j]=deck[j];
+        }
+        target=r.nextInt(4);
+        subPhase=0;
+        subTimer=MEM_SHOW_TICKS[min(MEM_ROUNDS-1,subRound)];
+        Arrays.fill(memSeen,0);
+        Arrays.fill(extra,-1);
+        audio.accept(BoardCue.FLIP);
+    }
+
+    private static int bound(int a) { return min(470,max(-470,a)); }
+    private static int cell(int x,int z,int n) {
+        int cx=max(0,min(n-1,(x+500)*n/1000));
+        int cz=max(0,min(n-1,(z+500)*n/1000));
+        return cx+n*cz;
+    }
+    private static int center(int i,int n) { return (2*i+1)*500/n-500; }
+    private static int axis(int v,int a,int b) { return (v>>a&1)-(v>>b&1); }
+    private void spawn(int type,int a,int b,double theta,int speed) {
+        spawn(type,a,b,theta,speed,0);
+    }
+    private void spawn(int type,int a,int b,double theta,int speed,int aux) {
+        for (int k=0;k<kind.length;k++) if (kind[k]==0) {
+            kind[k]=type;
+            ox[k]=a; oz[k]=b;
+            vx[k]=(int)round(speed*cos(theta)); vz[k]=(int)round(speed*sin(theta));
+            oaux[k]=aux;
+            return;
+        }
+    }
+    private void spawnRaw(int type,int a,int b,int velX,int velZ,int aux) {
+        for (int k=0;k<kind.length;k++) if (kind[k]==0) {
+            kind[k]=type;
+            ox[k]=a; oz[k]=b;
+            vx[k]=velX; vz[k]=velZ;
+            oaux[k]=aux;
+            return;
+        }
+    }
+    java.util.function.Consumer<BoardCue> audio=cue->{};
+
+    private void clampCircle(int i,int radius) {
+        double d=hypot(x[i],z[i]);
+        if (d>radius) {
+            x[i]=(int)round(x[i]*radius/d);
+            z[i]=(int)round(z[i]*radius/d);
+        }
+    }
+
+    private void pushRelayPillars(int i) {
+        int[][] pillars={{-RELAY_PILLAR_OFF,RELAY_PILLAR_OFF},{RELAY_PILLAR_OFF,-RELAY_PILLAR_OFF}};
+        double minD=RELAY_PILLAR_R+28;
+        for (int[] p:pillars) {
+            double dx=x[i]-p[0],dz=z[i]-p[1],d=hypot(dx,dz);
+            if (d<minD) {
+                double ang=d<1?0:atan2(dz,dx);
+                x[i]=bound((int)round(p[0]+minD*cos(ang)));
+                z[i]=bound((int)round(p[1]+minD*sin(ang)));
+            }
+        }
+    }
+
+    private void wave(Random r) {
+        int a=r.nextInt(861)-430,b=r.nextInt(861)-430;
+        if (game==METEOR) {
+            if (time%12==1) spawn(time%60==1?3:1,a,b,0,0);
+            if (time%19==0) {
+                int i=r.nextInt(4);
+                while (!has(i)) i=(i+1)%4;
+                audio.accept(BoardCue.WARNING);
+                spawn(-25,x[i],z[i],0,0);
+            }
+        }
+        if (game==PAINT && time%80==20) spawn(1,a,b,0,0);
+        if (game==ORB && time%52==1) spawn(time%156==105?3:1,0,b/2,0,0);
+        if (game==ICE) {
+            for (int j=0;j<36;j++) if (grid[j]>0 && --grid[j]==0) { grid[j]=-1; audio.accept(BoardCue.ICE); }
+            if (time%36==18) for (int j=0;j<3;j++) {
+                int k=r.nextInt(36),tries=0;
+                while (grid[k]!=0 && tries++<36) k=(k+1)%36;
+                if (grid[k]!=0) break;
+                grid[k]=27;
+            }
+        }
+        if (game==REDLIGHT) {
+            if (beamTimer>0) beamTimer--;
+            if (subPhase==0 && time%8==1) audio.accept(BoardCue.GREEN_BEAT);
+            if (subPhase==1 && subTimer%4==0) audio.accept(BoardCue.YELLOW_WARN);
+            if (--subTimer<=0) {
+                if (subPhase==0) {
+                    subPhase=1;
+                    subTimer=RED_YELLOW_TICKS;
+                    auxTimer=0;
+                    for (int i=0;i<4;i++) extra[i]=-1;
+                    audio.accept(BoardCue.YELLOW_WARN);
+                } else if (subPhase==1) {
+                    subPhase=2;
+                    subTimer=28+r.nextInt(17);
+                    auxTimer=0;
+                    audio.accept(BoardCue.STATUE_TURN);
+                } else {
+                    subPhase=0;
+                    subTimer=40+r.nextInt(25);
+                    subRound++;
+                    auxTimer=0;
+                }
+            } else auxTimer++;
+        }
+        if (game==MEMORY) {
+            if (subPhase==1 && subTimer<=30 && subTimer>0) {
+                int step=subTimer<=10?4:subTimer<=20?6:10;
+                if (subTimer%step==0) audio.accept(BoardCue.TICK);
+            }
+            if (--subTimer<=0) {
+                if (subPhase==0) {
+                    subPhase=1;
+                    subTimer=MEM_HIDE_TICKS[min(MEM_ROUNDS-1,subRound)];
+                    // Sample what each seat remembers from the exposed board.
+                    audio.accept(BoardCue.REVEAL);
+                } else if (subPhase==1) {
+                    subPhase=2;
+                    subTimer=MEM_DROP_TICKS;
+                    for (int j=0;j<16;j++) if (grid[j]!=target) grid[j]=-1;
+                    audio.accept(BoardCue.SHATTER);
+                    boolean anySaved=false;
+                    for (int i=0;i<4;i++) if (has(i) && out[i]==0) {
+                        int tile=cell(x[i],z[i],4);
+                        if (grid[tile]<0) { out[i]=1; audio.accept(BoardCue.FALL); }
+                        else { score[i]=subRound+1; anySaved=true; }
+                    }
+                    if (anySaved) audio.accept(BoardCue.ADVANCE);
+                } else {
+                    subRound++;
+                    if (subRound<MEM_ROUNDS) shuffleMemory(r);
+                }
+            }
+        }
+        if (game==RELAY) {
+            if (auxTimer>0) auxTimer--;
+            int small=0,big=0;
+            for (int k=0;k<kind.length;k++) {
+                if (kind[k]==1 || kind[k]==11) small++;
+                if (kind[k]==3 || kind[k]==13) big++;
+            }
+            if (small<5 && time%22==1) {
+                int sx=r.nextInt(541)-270,sz=r.nextInt(541)-270;
+                if (hypot(sx+RELAY_PILLAR_OFF,sz-RELAY_PILLAR_OFF)>RELAY_PILLAR_R+30 &&
+                        hypot(sx-RELAY_PILLAR_OFF,sz+RELAY_PILLAR_OFF)>RELAY_PILLAR_R+30 &&
+                        hypot(sx+RELAY_BASE_X,sz+RELAY_BASE_Z)>RELAY_BASE_R+40 &&
+                        hypot(sx-RELAY_BASE_X,sz-RELAY_BASE_Z)>RELAY_BASE_R+40)
+                    spawn(1,sx,sz,0,0);
+            }
+            if (big<2 && time%75==20) {
+                int sx=r.nextInt(181)-90,sz=r.nextInt(181)-90;
+                spawn(3,sx,sz,0,0);
+            }
+        }
+        if (game==HAMMER) {
+            if (auxTimer>0) auxTimer--;
+        }
+    }
+
+    private void memorySnapshot(int tier,Random r) {
+        int[] pct={28,48,68,84,95};
+        int chance=pct[max(0,min(4,tier))];
+        for (int i=0;i<4;i++) if (has(i) && out[i]==0) {
+            int seen=0;
+            for (int j=0;j<16;j++) if (r.nextInt(100)<chance) seen|=1<<j;
+            memSeen[i]=seen;
+            extra[i]=-1;
+        }
+    }
+
+    private void move(int i,Random r) {
+        int keys=input[i],dx=axis(keys,1,0),dz=axis(keys,3,2);
+        if (cool[i]>0) cool[i]--;
+        if (jump[i]>0) jump[i]--;
+        if (stun[i]>0) stun[i]--;
+        if (boost[i]>0) boost[i]--;
+        if (jumpBuf[i]>0) jumpBuf[i]--;
+        if (game==RELAY && extra[i]>0) extra[i]--;
+        boolean press=(keys&16)!=0 && cool[i]==0 && stun[i]==0;
+
+        if (game==BOSS && i==boss) {
+            if (cool[i]==6) audio.accept(BoardCue.CHARGE);
+            angle=(angle+dx*7+360)%360;
+            if (press) {
+                for (int j=-1;j<=1;j++) spawn(1,0,0,toRadians(angle+j*12),time%3==0?27:22);
+                audio.accept(BoardCue.FIRE);
+                cool[i]=FAN_COOLDOWN;
+            }
+            return;
+        }
+
+        if (game==HAMMER && i==boss) {
+            if (charge>0) {
+                double sp=2/max(1,hypot(dx,dz));
+                x[i]+=(int)round(dx*sp);
+                z[i]+=(int)round(dz*sp);
+                clampCircle(i,420);
+                if (--charge==0) {
+                    audio.accept(BoardCue.HAMMER_SLAM);
+                    auxTimer=12;
+                    cool[i]=HAMMER_COOLDOWN;
+                    spawnRaw(1,x[i],z[i],0,0,58);
+                    for (int j=0;j<4;j++) if (j!=boss && has(j) && out[j]==0) {
+                        double d=hypot(x[j]-x[i],z[j]-z[i]);
+                        if (d<=HAMMER_DIRECT_R) {
+                            hp[j]=0; out[j]=1; stun[j]=HAMMER_STUN_TICKS;
+                            double a=d<1?j*PI/2:atan2(z[j]-z[i],x[j]-x[i]);
+                            x[j]=(int)round(x[j]+90*cos(a));
+                            z[j]=(int)round(z[j]+90*sin(a));
+                            clampCircle(j,450);
+                            audio.accept(BoardCue.HIT);
+                        }
+                    }
+                }
+            } else {
+                double sp=9/max(1,hypot(dx,dz));
+                x[i]+=(int)round(dx*sp);
+                z[i]+=(int)round(dz*sp);
+                clampCircle(i,420);
+                if (press) {
+                    charge=HAMMER_CHARGE_TICKS;
+                    audio.accept(BoardCue.HAMMER_CHARGE);
+                }
+            }
+            return;
+        }
+
+        if (game==HAMMER) {
+            if ((keys&16)!=0 && stun[i]==0) jumpBuf[i]=HAMMER_JUMP_BUFFER;
+            if (jumpBuf[i]>0 && cool[i]==0 && jump[i]==0 && stun[i]==0) {
+                jumpBuf[i]=0;
+                jump[i]=HAMMER_JUMP_TICKS;
+                cool[i]=HAMMER_JUMP_COOLDOWN;
+                audio.accept(BoardCue.WAVE_JUMP);
+            }
+            if (stun[i]==0) {
+                double sp=12/max(1,hypot(dx,dz));
+                x[i]+=(int)round(dx*sp);
+                z[i]+=(int)round(dz*sp);
+                clampCircle(i,450);
+            }
+            return;
+        }
+
+        if (game==REDLIGHT) {
+            int moved=0;
+            if (press) {
+                jump[i]=RED_DASH_TICKS;
+                cool[i]=RED_DASH_COOLDOWN;
+                audio.accept(BoardCue.DASH);
+            }
+            if (stun[i]==0) {
+                if (jump[i]>0) moved=13;
+                else if (dz<0) moved=7;
+                x[i]=min(450,x[i]+moved);
+            }
+            // Judge velocity on red light after 2 ticks of turning grace.
+            if (subPhase==2 && auxTimer>=2 && stun[i]==0 && moved>2 && x[i]<450) {
+                stun[i]=RED_STUN_TICKS;
+                jump[i]=0;
+                x[i]=max(-450,x[i]-85);
+                beamTarget=i;
+                beamTimer=14;
+                audio.accept(BoardCue.ZAP);
+            }
+            if (x[i]>=450) {
+                audio.accept(BoardCue.FINISH);
+                score[i]=1000+(duration()-time);
+                out[i]=1;
+            } else score[i]=x[i]+450;
+            return;
+        }
+
+        if (game==RELAY) {
+            if (press) {
+                if (carry[i]>0) {
+                    int mate=-1;
+                    for (int j=0;j<4;j++) if (j!=i && has(j) && team[j]==team[i]) mate=j;
+                    double tx=mate>=0?x[mate]-x[i]:(team[i]==0?-300:300);
+                    double tz=mate>=0?z[mate]-z[i]:(team[i]==0?-300:300);
+                    double dist=max(1,hypot(tx,tz));
+                    double range=min(340,dist);
+                    int vxPass=(int)round((tx/dist)*range/RELAY_PASS_TICKS);
+                    int vzPass=(int)round((tz/dist)*range/RELAY_PASS_TICKS);
+                    spawnRaw(10+carry[i],x[i],z[i],vxPass,vzPass,RELAY_PASS_TICKS);
+                    carry[i]=0;
+                    extra[i]=14;
+                    cool[i]=16;
+                    audio.accept(BoardCue.PASS_THROW);
+                } else {
+                    jump[i]=DASH_TICKS;
+                    cool[i]=28;
+                    audio.accept(BoardCue.DASH);
+                }
+            }
+            if (stun[i]==0) {
+                double base=jump[i]>0?28:boost[i]>0?16:carry[i]>0?11:13;
+                double sp=base/max(1,hypot(dx,dz));
+                x[i]=bound(x[i]+(int)round(dx*sp));
+                z[i]=bound(z[i]+(int)round(dz*sp));
+                pushRelayPillars(i);
+            }
+            // Dash lunge steals carried star from enemy.
+            if (jump[i]>0 && carry[i]==0) {
+                for (int j=0;j<4;j++) if (j!=i && has(j) && team[j]!=team[i] && carry[j]>0 && stun[j]==0) {
+                    double d=hypot(x[j]-x[i],z[j]-z[i]);
+                    if (d<85) {
+                        int val=carry[j];
+                        carry[j]=0;
+                        stun[j]=16;
+                        extra[j]=20;
+                        double a=d<1?r.nextDouble()*PI*2:atan2(z[j]-z[i],x[j]-x[i]);
+                        int sx=bound((int)round(x[j]-55*cos(a)));
+                        int sz=bound((int)round(z[j]-55*sin(a)));
+                        spawn(val,sx,sz,0,0);
+                        audio.accept(BoardCue.HIT);
+                        break;
+                    }
+                }
+            }
+            // Deposit star at own base vault.
+            if (carry[i]>0) {
+                int bx=team[i]==0?-RELAY_BASE_X:RELAY_BASE_X;
+                int bz=team[i]==0?-RELAY_BASE_Z:RELAY_BASE_Z;
+                if (hypot(x[i]-bx,z[i]-bz)<RELAY_BASE_R) {
+                    int val=carry[i];
+                    carry[i]=0;
+                    boost[i]=0;
+                    for (int j=0;j<4;j++) if (has(j) && team[j]==team[i]) score[j]+=val;
+                    beamTarget=team[i];
+                    auxTimer=18;
+                    audio.accept(BoardCue.DEPOSIT);
+                }
+            }
+            return;
+        }
+
+        if (press) {
+            if (game==BOSS) audio.accept(BoardCue.DASH);
+            if (game==RACE) audio.accept(BoardCue.HURDLE);
+            jump[i]=game==ICE?17:game==RACE?12:game==BOSS?DASH_TICKS:game==MEMORY?6:5;
+            cool[i]=game==RACE?21:game==ICE?25:game==BOSS?DASH_COOLDOWN:game==MEMORY?22:32;
+        }
+        if (game==RACE) {
+            int last=x[i];
+            x[i]=min(450,last+(stun[i]>0?1:dz<0?5:4));
+            z[i]=i*240-360+max(-70,min(70,z[i]-i*240+360+dx*8));
+            for (int k=0;k<5;k++) {
+                int h=hurdle(k);
+                if (last<hurdleAt(k,time-1) && x[i]>=h && (jump[i]<2 || jump[i]>10)) { stun[i]=23; audio.accept(BoardCue.STUMBLE); }
+            }
+            if (x[i]>=450) { audio.accept(BoardCue.FINISH); score[i]=1000-time; out[i]=1; }
+            else score[i]=x[i];
+            return;
+        }
+        if (stun[i]==0) {
+            double speed=(jump[i]>0 && game!=ICE?game==MEMORY?23:29:11)/max(1,hypot(dx,dz));
+            x[i]=bound(x[i]+(int)round(dx*speed));
+            z[i]=bound(z[i]+(int)round(dz*speed));
+        }
+        if (game==MEMORY) {
+            // Light shove lets rivals contest safe tiles.
+            for (int j=0;j<4;j++) if (j!=i && has(j) && out[j]==0 && hypot(x[i]-x[j],z[i]-z[j])<68) {
+                int push=jump[i]>0?11:5;
+                x[j]=bound(x[j]+dx*push); z[j]=bound(z[j]+dz*push);
+            }
+            return;
+        }
+        int tile=cell(x[i],z[i],game==ICE?6:8);
+        if (game==ICE) {
+            score[i]=time;
+            if (jump[i]==0 && grid[tile]<0) { out[i]=1; audio.accept(BoardCue.FALL); }
+            for (int j=0;j<4;j++) if (j!=i && has(j) && out[j]==0 && hypot(x[i]-x[j],z[i]-z[j])<64) {
+                x[j]=bound(x[j]+dx*5); z[j]=bound(z[j]+dz*5);
+            }
+        }
+        if (game==PAINT && grid[tile]!=team[i]+1) {
+            grid[tile]=team[i]+1;
+            audio.accept(BoardCue.BRUSH);
+        }
+        if (game==BOSS && hypot(x[i],z[i])<185) {
+            double a=atan2(z[i],x[i]);
+            x[i]=(int)(186*cos(a)); z[i]=(int)(186*sin(a));
+        }
+    }
+
+    private static int hurdleAt(int k,int t) { return -315+k*170-(k%2)*t/5; }
+    public int hurdle(int k) { return hurdleAt(k,time); }
+
+    private void objects() {
+        for (int k=0;k<kind.length;k++) if (kind[k]!=0) {
+            if (game==HAMMER) {
+                oaux[k]+=HAMMER_SHOCK_SPEED;
+                if ((oaux[k]-58)%(HAMMER_SHOCK_SPEED*6)==0 && oaux[k]<720) audio.accept(BoardCue.WAVE_HUM);
+                for (int i=0;i<4;i++) if (i!=boss && has(i) && out[i]==0 && (vx[k]&(1<<i))==0) {
+                    if (jump[i]>0 || stun[i]>0) continue;
+                    double dx=x[i]-ox[k],dz=z[i]-oz[k],dist=hypot(dx,dz);
+                    if (abs(dist-oaux[k])<=HAMMER_RING_HALF) {
+                        vx[k]|=1<<i;
+                        hp[i]--;
+                        stun[i]=HAMMER_STUN_TICKS;
+                        double a=dist<1?0:atan2(dz,dx);
+                        x[i]=(int)round(x[i]+55*cos(a));
+                        z[i]=(int)round(z[i]+55*sin(a));
+                        clampCircle(i,450);
+                        audio.accept(BoardCue.HIT);
+                        if (hp[i]<=0) out[i]=1;
+                    }
+                }
+                if (oaux[k]>960) kind[k]=0;
+                continue;
+            }
+            if (game==RELAY) {
+                if (kind[k]>10) {
+                    ox[k]=bound(ox[k]+vx[k]);
+                    oz[k]=bound(oz[k]+vz[k]);
+                    oaux[k]--;
+                    boolean caught=false;
+                    for (int i=0;i<4;i++) if (has(i) && out[i]==0 && carry[i]==0 && extra[i]==0 && stun[i]==0) {
+                        if (hypot(ox[k]-x[i],oz[k]-z[i])<72) {
+                            carry[i]=kind[k]-10;
+                            boost[i]=RELAY_BOOST_TICKS;
+                            audio.accept(BoardCue.PASS_CATCH);
+                            kind[k]=0;
+                            caught=true;
+                            break;
+                        }
+                    }
+                    if (!caught && oaux[k]<=0) {
+                        kind[k]-=10;
+                        vx[k]=vz[k]=0;
+                    }
+                    continue;
+                }
+                for (int i=0;i<4;i++) if (has(i) && out[i]==0 && carry[i]==0 && extra[i]==0 && stun[i]==0) {
+                    if (hypot(ox[k]-x[i],oz[k]-z[i])<68) {
+                        carry[i]=kind[k];
+                        audio.accept(kind[k]==3?BoardCue.BIG:BoardCue.COIN);
+                        kind[k]=0;
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (kind[k]<0 && ++kind[k]<-1) continue;
+            if (kind[k]<0) audio.accept(BoardCue.IMPACT);
+            ox[k]+=vx[k]; oz[k]+=vz[k];
+            if (game==ORB) {
+                if (abs(oz[k])>470) { vz[k]*=-1; oz[k]=bound(oz[k]); }
+                if (abs(ox[k])>=480) {
+                    if (abs(oz[k])<185) {
+                        audio.accept(BoardCue.GOAL);
+                        for (int i=0;i<4;i++) if (has(i) && team[i]==(ox[k]>0?0:1)) score[i]+=kind[k];
+                        kind[k]=0;
+                        continue;
+                    }
+                    vx[k]*=-1; ox[k]=bound(ox[k]);
+                }
+            } else if (max(abs(ox[k]),abs(oz[k]))>510) { kind[k]=0; continue; }
+            for (int i=0;i<4 && kind[k]!=0;i++) if (has(i) && out[i]==0) {
+                double dx=ox[k]-x[i],dz=oz[k]-z[i],dist=hypot(dx,dz);
+                if (kind[k]<0) { if (dist<115) stun[i]=25; continue; }
+                if (dist>(game==BOSS?46:60)) continue;
+                if (game==ORB) {
+                    audio.accept(BoardCue.KICK);
+                    int force=jump[i]>0?29:14;
+                    vx[k]=(int)round(force*dx/max(1,dist));
+                    vz[k]=(int)round(force*dz/max(1,dist));
+                } else if (game==BOSS) {
+                    if (i==boss || jump[i]>0) continue;
+                    audio.accept(BoardCue.HIT);
+                    out[i]=1; kind[k]=0;
+                } else if (stun[i]==0) {
+                    if (game==METEOR) {
+                        audio.accept(kind[k]==3?BoardCue.BIG:BoardCue.COIN);
+                        score[i]+=kind[k];
+                    }
+                    if (game==PAINT) audio.accept(BoardCue.PAINT);
+                    if (game==PAINT) for (int j=0;j<64;j++)
+                        if (hypot(center(j%8,8)-x[i],center(j/8,8)-z[i])<215) grid[j]=team[i]+1;
+                    kind[k]=0;
+                }
+            }
+            if (kind[k]<0) kind[k]=0;
+        }
+    }
+
+    public int place(int i) {
+        int n=0;
+        for (int j=0;j<4;j++) if (has(j) && score[j]>score[i]) n++;
+        return n;
+    }
+
+    public boolean tick(Random r,int bots,int tier) {
+        time++;
+        if (duration()-time<=100 && time<duration() && time%20==0) audio.accept(BoardCue.TICK);
+        int prevSub=subPhase;
+        wave(r);
+        if (game==MEMORY && prevSub==0 && subPhase==1) memorySnapshot(tier,r);
+        for (int i=0;i<4;i++) if (has(i) && out[i]==0) {
+            if ((bots>>i&1)!=0) {
+                if (game==REDLIGHT || game==MEMORY) input[i]=plan(i,tier,r);
+                else if (game==HAMMER) {
+                    if ((time-1)%2==0) input[i]=plan(i,tier,r);
+                } else if (game==RELAY) {
+                    if ((time-1)%max(2,9-tier*2)==0) input[i]=plan(i,tier,r);
+                } else if ((time-1)%(game==BOSS && i!=boss?DASH_TICKS/2:13-tier*3)==0) {
+                    input[i]=plan(i,tier,r);
+                }
+            }
+            move(i,r);
+        }
+        objects();
+        int alive=0;
+        for (int i=0;i<4;i++) if (has(i)) {
+            if (out[i]==0) alive++;
+            if (game==PAINT) {
+                score[i]=0;
+                for (int v:grid) if (v==team[i]+1) score[i]++;
+            }
+        }
+        boolean memDone=game==MEMORY && (subRound>=MEM_ROUNDS || subPhase==2 && subTimer<=1 && alive<=1);
+        boolean ended=time>=duration() || memDone
+                || (game==ICE || isBoss(game)) && alive<=1
+                || (game==RACE || game==REDLIGHT) && alive==0;
+        if (!ended) return false;
+        int[] prizes={10,6,3,1};
+        for (int i=0;i<4;i++) if (has(i)) {
+            if (isBoss(game)) score[i]=(i==boss)==(alive==1)?1:0;
+            if (game==ICE && out[i]==0) score[i]++;
+        }
+        for (int i=0;i<4;i++) if (has(i)) reward[i]=(game==METEOR?score[i]:0)+
+                (isFfa(game)?prizes[place(i)]:place(i)>0?0:isBoss(game)?(i==boss?12:8):10);
+        return true;
+    }
+
+    private static int steer(double a,double b) {
+        return (a<-6?1:a>6?2:0)|(b<-6?4:b>6?8:0);
+    }
+
+    int plan(int i,int tier,Random r) {
+        if (game==REDLIGHT) {
+            if (stun[i]>0) return 0;
+            if (subPhase==0) {
+                // Higher tiers dash earlier in green so cooldown/dash never spills into red.
+                boolean canDash=cool[i]==0 && subTimer>10+(4-tier)*4 && r.nextInt(100)<18+tier*6;
+                return canDash?20:4;
+            }
+            if (subPhase==1) {
+                if (extra[i]<0) extra[i]=(4-tier)*3+r.nextInt(max(1,6-tier));
+                if (auxTimer<extra[i]) return 4;
+                // Tiny greedy slip scaled inversely by tier.
+                return r.nextInt(100)<(5-tier)*2?4:0;
+            }
+            // RED: low tiers occasionally sneak a greedy step and get zapped.
+            return r.nextInt(100)<max(1,7-tier*2)?4:0;
+        }
+        if (game==MEMORY) {
+            if (subPhase!=1) return 0;
+            int myTile=cell(x[i],z[i],4);
+            int seen=memSeen[i];
+            int bestTile=-1;
+            double bestDist=1e9;
+            for (int j=0;j<16;j++) if ((seen>>j&1)!=0 && grid[j]==target) {
+                double d=hypot(center(j%4,4)-x[i],center(j/4,4)-z[i]);
+                if (d<bestDist) { bestDist=d; bestTile=j; }
+            }
+            if (bestTile<0) {
+                if (extra[i]<0) {
+                    // Low tiers tend to follow the crowd; higher tiers pick an unruled-out tile.
+                    if (tier<=1 && r.nextInt(100)<65) {
+                        int pick=-1;
+                        for (int j=0;j<4;j++) if (j!=i && has(j) && out[j]==0) { pick=cell(x[j],z[j],4); break; }
+                        extra[i]=pick>=0?pick:r.nextInt(16);
+                    } else {
+                        int[] cand=new int[16];
+                        int n=0;
+                        for (int j=0;j<16;j++) if ((seen>>j&1)==0 || grid[j]==target) cand[n++]=j;
+                        extra[i]=n>0?cand[r.nextInt(n)]:r.nextInt(16);
+                    }
+                }
+                bestTile=extra[i];
+            }
+            double tx=center(bestTile%4,4),tz=center(bestTile/4,4);
+            double dx=tx-x[i],dz=tz-z[i],dist=hypot(dx,dz);
+            int keys=dist>28?steer(dx,dz):0;
+            // Higher tiers shove rivals near the same tile.
+            if (cool[i]==0 && dist<65 && tier>=2) {
+                for (int j=0;j<4;j++) if (j!=i && has(j) && out[j]==0 && hypot(x[j]-x[i],z[j]-z[i])<72) {
+                    keys|=16; break;
+                }
+            } else if (cool[i]==0 && dist>170 && myTile!=bestTile && tier>=1) {
+                keys|=16;
+            }
+            return keys;
+        }
+        if (game==RELAY) {
+            int bx=team[i]==0?-RELAY_BASE_X:RELAY_BASE_X;
+            int bz=team[i]==0?-RELAY_BASE_Z:RELAY_BASE_Z;
+            int mate=-1;
+            for (int j=0;j<4;j++) if (j!=i && has(j) && team[j]==team[i]) mate=j;
+            if (carry[i]>0) {
+                if (mate>=0 && cool[i]==0 && tier>=1) {
+                    double myD=hypot(bx-x[i],bz-z[i]);
+                    double mateD=hypot(bx-x[mate],bz-z[mate]);
+                    double gap=hypot(x[mate]-x[i],z[mate]-z[i]);
+                    if (mateD+75<myD && gap>=120 && gap<=340 && r.nextInt(100)<22+tier*18) return 16;
+                }
+                return steer(bx-x[i],bz-z[i]);
+            }
+            double bestCost=1e9,a=0,b=0;
+            boolean intercept=false;
+            // Higher tiers intercept enemy carriers (especially 3-pt rainbow star!).
+            if (tier>=1) for (int j=0;j<4;j++) if (has(j) && team[j]!=team[i] && carry[j]>0) {
+                double d=hypot(x[j]-x[i],z[j]-z[i]);
+                double cost=d/(carry[j]==3?2.4+tier*.4:1.3+tier*.2);
+                if (cost<bestCost) { bestCost=cost; a=x[j]-x[i]; b=z[j]-z[i]; intercept=true; }
+            }
+            for (int k=0;k<kind.length;k++) if (kind[k]>0) {
+                int val=kind[k]>10?kind[k]-10:kind[k];
+                double d=hypot(ox[k]-x[i],oz[k]-z[i]);
+                double weight=val==3?2.0+tier*.35:1.0;
+                double cost=d/weight;
+                if (cost<bestCost) { bestCost=cost; a=ox[k]-x[i]; b=oz[k]-z[i]; intercept=false; }
+            }
+            if (bestCost>1e8) return steer(-x[i],-z[i]);
+            int keys=steer(a,b);
+            if (cool[i]==0 && (intercept && hypot(a,b)<170 || !intercept && hypot(a,b)>160 && tier>=1)) keys|=16;
+            return keys;
+        }
+        if (game==HAMMER && i==boss) {
+            double bestD=1e9;
+            int tx=0,tz=0;
+            int lead=3+tier*3;
+            for (int j=0;j<4;j++) if (j!=boss && has(j) && out[j]==0) {
+                double px=x[j]+axis(input[j],1,0)*lead;
+                double pz=z[j]+axis(input[j],3,2)*lead;
+                double d=hypot(px-x[i],pz-z[i]);
+                if (d<bestD) { bestD=d; tx=(int)round(px); tz=(int)round(pz); }
+            }
+            if (bestD>1e8) return 0;
+            int keys=steer(tx-x[i],tz-z[i]);
+            if (cool[i]==0 && charge==0 && (bestD<185 || bestD<340 && r.nextInt(100)<35+tier*6))
+                keys|=16;
+            return keys;
+        }
+        if (game==HAMMER) {
+            // Kite around the boss inside the circular ring.
+            double dx=x[i]-x[boss],dz=z[i]-z[boss],bd=hypot(dx,dz);
+            double a=-dz,b=dx;
+            double rad=hypot(x[i],z[i]);
+            if (bd<250) { a+=dx*1.5; b+=dz*1.5; }
+            if (rad>380) { a-=x[i]*1.1; b-=z[i]*1.1; }
+            int keys=steer(a,b);
+            // Compute time until nearest expanding shockwave ring hits this challenger.
+            int[] missPct={28,25,23,21,20};
+            for (int k=0;k<kind.length;k++) if (kind[k]==1 && (vx[k]&(1<<i))==0) {
+                double dist=hypot(x[i]-ox[k],z[i]-oz[k]);
+                double gap=dist-oaux[k];
+                int triggerLo=-20;
+                int triggerHi=HAMMER_RING_HALF+55;
+                if (gap>=triggerLo && gap<=triggerHi) {
+                    if (jump[i]==0 && cool[i]==0 && r.nextInt(100)>=missPct[tier]) keys|=16;
+                    break;
+                }
+            }
+            return keys;
+        }
+        // Existing 6 minigames: keep behavior identical.
+        boolean challenger=game==BOSS && i!=boss;
+        int misses=challenger?max(2,4-tier):4-tier;
+        if (r.nextInt(12)<misses || challenger && r.nextInt(15)==0) return r.nextInt(32);
+        if (game==RACE) {
+            for (int j=0;j<5;j++) {
+                int d=hurdle(j)-x[i];
+                if (d>0 && d<=31+(4-tier)*6) return 20;
+            }
+            return 4;
+        }
+        double best=1e6,a=0,b=0;
+        if (game==BOSS && i==boss) {
+            for (int j=0;j<4;j++) if (j!=i && has(j) && out[j]==0) {
+                double aim=toDegrees(atan2(z[j]+axis(input[j],3,2)*tier*25,x[j]+axis(input[j],1,0)*tier*25));
+                double diff=IEEEremainder(aim-angle,360);
+                if (abs(diff)<best) { best=abs(diff); a=diff; }
+            }
+            return best<18?16:a<0?1:2;
+        }
+        if (game==BOSS) {
+            a=-z[i]; b=x[i];
+            double radius=hypot(x[i],z[i]);
+            if (radius<360) { a+=x[i]; b+=z[i]; }
+            if (radius>425) { a-=x[i]*.5; b-=z[i]*.5; }
+            for (int k=0;k<kind.length;k++) if (kind[k]!=0 &&
+                    hypot(ox[k]+vx[k]*3-x[i],oz[k]+vz[k]*3-z[i])<85) {
+                double direction=(x[i]-ox[k])*vz[k]-(z[i]-oz[k])*vx[k];
+                return steer(direction>0?vz[k]:-vz[k],direction>0?-vx[k]:vx[k])|16;
+            }
+            return steer(a,b);
+        }
+        if (game==ICE || game==PAINT) {
+            int n=game==ICE?6:8;
+            for (int j=0;j<n*n;j++) if (game==ICE?grid[j]==0:grid[j]!=team[i]+1) {
+                int dx=center(j%n,n)-x[i],dz=center(j/n,n)-z[i];
+                double cost=hypot(dx,dz);
+                if (game==PAINT) {
+                    if ((j/8<4)!=(i%2==0)) cost+=tier*18;
+                    if (grid[j]!=0) cost*=1-.08*tier;
+                }
+                if (cost<best) { a=dx; b=dz; best=cost; }
+            }
+            if (game==ICE) return steer(a,b)|(grid[cell(x[i],z[i],6)]!=0 && best>85?16:0);
+        }
+        for (int k=0;k<kind.length;k++) if (kind[k]!=0) {
+            double dx=ox[k]-x[i],dz=oz[k]-z[i];
+            if (kind[k]<0) {
+                if (hypot(dx,dz)<130 && -kind[k]<6+tier*4) return steer(-dx+9,-dz+9)|16;
+                continue;
+            }
+            double cost=hypot(dx,dz)/kind[k];
+            if (game==PAINT) cost*=.2;
+            if (game==ORB) {
+                int sign=team[i]==0?1:-1;
+                if ((i%2==0)!=(oz[k]<0)) cost+=tier*35;
+                if (dx*sign<40 || abs(dz)>35) { dx-=sign*86; dz+=oz[k]*.17; }
+            }
+            if (cost<best) { best=cost; a=dx; b=dz; }
+        }
+        return steer(a,b)|(best>120 && best<1000 || game==ORB && best<70?16:0);
+    }
+
+    int size() {
+        int total=13;
+        for (int[] row:rows) total+=row.length;
+        return total;
+    }
+    void write(int[] data,int at) {
+        data[at++]=game; data[at++]=mask; data[at++]=time; data[at++]=boss; data[at++]=angle;
+        data[at++]=subPhase; data[at++]=subTimer; data[at++]=subRound; data[at++]=target;
+        data[at++]=beamTarget; data[at++]=beamTimer; data[at++]=charge; data[at++]=auxTimer;
+        for (int[] row:rows) { System.arraycopy(row,0,data,at,row.length); at+=row.length; }
+    }
+    void read(int[] data,int at) {
+        game=data[at++]; mask=data[at++]; time=data[at++]; boss=data[at++]; angle=data[at++];
+        subPhase=data[at++]; subTimer=data[at++]; subRound=data[at++]; target=data[at++];
+        beamTarget=data[at++]; beamTimer=data[at++]; charge=data[at++]; auxTimer=data[at++];
+        for (int[] row:rows) { System.arraycopy(data,at,row,0,row.length); at+=row.length; }
+    }
+}

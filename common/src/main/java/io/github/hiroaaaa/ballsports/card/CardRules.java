@@ -55,7 +55,10 @@ public final class CardRules {
         BLACKJACK(3, 7, SOFT_17, DOUBLE, INSURANCE),
         UNO(2, 8, STACK, TWO_DECKS),
         TEXAS_HOLDEM(2, 8, BLIND, ANTE),
-        ZHA_JIN_HUA(2, 8, DARK, LIMIT, BEAT_TRIPS, ROUNDS);
+        ZHA_JIN_HUA(2, 8, DARK, LIMIT, BEAT_TRIPS, ROUNDS),
+        AEROPLANE(2,4), MONOPOLY(2,4), STARLIGHT(2,4);
+
+        public boolean board() { return this==AEROPLANE || this==MONOPOLY || this==STARLIGHT; }
 
         public final int min, max;
         private final Rule[] options;
@@ -106,6 +109,8 @@ public final class CardRules {
         if (seats > target.max) return target.max;
         return 4;
     }
+
+    public boolean canSwitch(boolean playing,boolean locked) { return !playing && !locked; }
 
     boolean selectGame(Game target) {
         int clamped = clampSeats(target, seats);
