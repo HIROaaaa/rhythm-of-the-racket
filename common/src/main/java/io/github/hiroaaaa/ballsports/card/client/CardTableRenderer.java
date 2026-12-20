@@ -231,7 +231,8 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             if (size>.001) {
                 m.texture("walnut");
                 m.box(0,.933,0,2.012,.05,2.012,BRASS);
-                if ((old?table.oldAir:table.air)!=null) AirRenderer.render(table,m,delta,old?table.oldAir:table.air);
+                if ((old?table.oldParty:table.party)!=null) PartyRenderer.render(table,m,delta,old?table.oldParty:table.party);
+                else if ((old?table.oldAir:table.air)!=null) AirRenderer.render(table,m,delta,old?table.oldAir:table.air);
                 else if ((old?table.oldMono:table.mono)!=null)
                     EstateRenderer.render(table,m,delta,old?table.oldMono:table.mono);
                 else {

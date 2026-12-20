@@ -110,6 +110,8 @@ class BlockLightThreadSafetyTest {
         for (Block block:Arrays.asList(new CardTableBlock(settings()),new CardTablePartBlock(settings()))) {
             for (BlockState state:block.getStateManager().getStates()) {
                 probe(state,poison);
+                VoxelShape fixed=state.getCollisionShape(poison,ORIGIN,CONTEXT);
+                org.junit.jupiter.api.Assertions.assertSame(fixed,state.getCollisionShape(poison,ORIGIN.up(),CONTEXT));
                 count++;
             }
         }

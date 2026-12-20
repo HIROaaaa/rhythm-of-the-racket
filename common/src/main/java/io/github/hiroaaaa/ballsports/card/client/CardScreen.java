@@ -156,7 +156,11 @@ public final class CardScreen extends Screen {
             int bit=i;
             String key="air.ballsports.option"+i;
             String text=Text.translatable(key).getString();
-            if (g!=null) {
+            if (table.party!=null) {
+                if (i<2) control(10,47+20*i,175,Text.translatable("party.ballsports.opt"+i,
+                        i==0?table.party.limit:table.party.initial).getString(),
+                        ()->sendDirect(CardTableBlockEntity.AIR_ACTION,bit+1),edit);
+            } else if (g!=null) {
                 String option=Text.translatable("mono.ballsports.opt"+i,i==0?g.initial:i==1?g.salary:i==2?
                         (g.limit==0?"∞":g.limit):g.round).getString();
                 control(10,47+20*i,175,option,()->sendDirect(CardTableBlockEntity.AIR_ACTION,bit+1),edit && i<3);
@@ -173,7 +177,7 @@ public final class CardScreen extends Screen {
         control(10,151,140,Text.translatable("air.ballsports.join").getString(),()->manage(23,0),edit && mountedSeat()<0);
         control(155,151,145,Text.translatable("air.ballsports.start").getString(),
                 ()->{ sendDirect(CardTableBlockEntity.AIR_ACTION,0); close(); },edit);
-        stopControl(10,140,(g==null?table.air.mask:g.mask)!=0);
+        stopControl(10,140,(table.party!=null?table.party.mask:g==null?table.air.mask:g.mask)!=0);
         control(155,180,145,Text.translatable("gui.done").getString(),this::close,true);
     }
 
@@ -457,7 +461,7 @@ public final class CardScreen extends Screen {
             }
             if (revision!=table.revision() || moving!=(table.progress(0)<1)) clearAndInit();
             if (stopConfirmUntilMs > 0L && (System.currentTimeMillis() >= stopConfirmUntilMs
-                    || !table.playing() && !table.locked() && table.display() == null && (table.mono!=null?table.mono.mask==0:table.air==null || table.air.mask==0))) {
+                    || !table.playing() && !table.locked() && table.display() == null && (table.party!=null?table.party.mask==0:table.mono!=null?table.mono.mask==0:table.air==null || table.air.mask==0))) {
                 stopConfirmUntilMs = 0L;
                 clearAndInit();
             }

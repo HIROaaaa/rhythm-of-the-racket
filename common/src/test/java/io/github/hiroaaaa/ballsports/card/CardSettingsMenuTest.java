@@ -13,12 +13,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class CardSettingsMenuTest {
 
     @Test
-    void gameSubmenuListsAllEightModesInCanonicalOrder() {
+    void gameSubmenuListsAllNineModesInCanonicalOrder() {
         List<CardRules.Game> games = CardSettingsMenu.gameOptions();
         assertEquals(
-                Arrays.asList(DOU_DIZHU, ELEVEN_POINTS, BLACKJACK, UNO, TEXAS_HOLDEM, ZHA_JIN_HUA, AEROPLANE, MONOPOLY),
+                Arrays.asList(DOU_DIZHU, ELEVEN_POINTS, BLACKJACK, UNO, TEXAS_HOLDEM, ZHA_JIN_HUA, AEROPLANE, MONOPOLY, STARLIGHT),
                 games
         );
+        assertTrue(STARLIGHT.board());
+        assertArrayEquals(new int[]{2,3,4},CardSettingsMenu.seatOptions(STARLIGHT));
+        for (int n=2;n<=4;n++) assertEquals(CardLayout.SQUARE,STARLIGHT.layout(n));
         assertEquals("3/4/6", CardSettingsMenu.seatRangeLabel(DOU_DIZHU));
         assertEquals("3–7", CardSettingsMenu.seatRangeLabel(ELEVEN_POINTS));
         assertEquals("3–7", CardSettingsMenu.seatRangeLabel(BLACKJACK));

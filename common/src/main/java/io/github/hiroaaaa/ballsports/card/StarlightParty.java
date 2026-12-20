@@ -1,0 +1,267 @@
+package io.github.hiroaaaa.ballsports.card;
+
+import java.util.Arrays;
+import java.util.Random;
+import static java.lang.Math.*;
+
+public final class StarlightParty {
+    public static final int ROLL=0,DICE=1,WALK=2,FORK=3,BUY=4,SHOP=5,STAR=6,LAND=7,
+            INTRO=8,PLAY=9,PRIZE=10,RETURN=11,WON=12,EXACT=13,STEAL=14;
+    public static final int DOUBLE=1,PRECISE=2,FLUTE=3,GATE=4,SHIELD=5;
+    public static final int[] PRICE={0,5,6,7,12,4};
+    // The two inner paths bypass opposite corners of the perimeter.
+    public static final String TILES="BLSBRDBCBLBRBSLBDBRSLBCBRBLDBSBR"+"LSDB";
+    public int mask,turn,phase,age,round,limit=10,initial=10,star,from,steps,d1,d2,used,event,oldStar;
+    public final int[] pos=new int[4],coins=new int[4],stars=new int[4],wins=new int[4],earned=new int[4],
+            shield=new int[4],bag=new int[12],bonus=new int[4];
+    public final PartyArena arena=new PartyArena();
+    private final int[][] rows={pos,coins,stars,wins,earned,shield,bag,bonus};
+
+    public static int next(int p,boolean alt) {
+        if (alt && (p==1 || p==17)) return p==1?32:34;
+        return p==33?7:p==35?23:p==31?0:p+1;
+    }
+    public static int distance(int p,int goal) {
+        int[] queue=new int[36],depth=new int[36];
+        Arrays.fill(depth,-1);
+        queue[0]=p;
+        depth[p]=0;
+        int end=1;
+        for (int at=0;at<end;at++) {
+            int here=queue[at];
+            if (here==goal) return depth[here];
+            for (int path=0;path<2;path++) {
+                int q=next(here,path==1);
+                if (depth[q]>=0) continue;
+                depth[q]=1+depth[here];
+                queue[end++]=q;
+            }
+        }
+        throw new IllegalArgumentException("Unknown tile");
+    }
+    public boolean has(int i) { return (mask>>i&1)!=0; }
+    public boolean active() { return mask!=0 && phase!=WON; }
+    public void clear() {
+        mask=phase=age=turn=round=star=from=steps=d1=d2=used=event=oldStar=0;
+        for (int[] row:rows) Arrays.fill(row,0);
+    }
+    public void start(int seats,Random r) {
+        clear();
+        mask=seats&15;
+        if (Integer.bitCount(mask)<2) { clear(); return; }
+        turn=Integer.numberOfTrailingZeros(mask);
+        round=1;
+        Arrays.fill(coins,initial);
+        relocate(r);
+    }
+    private void relocate(Random r) {
+        oldStar=star;
+        do { star=2+2*r.nextInt(15); } while (star==oldStar);
+    }
+    private void enter(int state) { phase=state; age=0; }
+    void pay(int i,int amount) {
+        coins[i]=max(0,coins[i]+amount);
+        earned[i]+=max(0,amount);
+    }
+    private void rob(int target,Random r) {
+        int n=min(coins[target],5+r.nextInt(4));
+        pay(target,-n);
+        pay(turn,n);
+    }
+    private void roll(int n,Random r) {
+        d1=n>0?n:1+r.nextInt(10);
+        d2=used==DOUBLE?1+r.nextInt(10):0;
+        steps=d1+d2;
+        enter(DICE);
+    }
+    public boolean act(int seat,int code,Random r) {
+        if (!active() || !has(seat)) return false;
+        if (phase==PLAY && code>=64 && code<96) {
+            arena.input[seat]=code-64;
+            return true;
+        }
+        if (turn!=seat) return false;
+        int slot=turn*3;
+        if (phase==ROLL && code==6) roll(0,r);
+        else if (phase==ROLL && used==0 && code>=10 && code<=12 && bag[slot+code-10]!=0) {
+            used=bag[slot+code-10];
+            for (int i=code-10;i<2;i++) bag[slot+i]=bag[slot+i+1];
+            bag[slot+2]=0;
+            if (used==PRECISE) enter(EXACT);
+            if (used==FLUTE) enter(STEAL);
+            if (used==GATE) pos[turn]=star-1;
+            if (used==SHIELD) shield[turn]=1;
+        } else if (phase==EXACT && code>=1 && code<=6) roll(code,r);
+        else if (phase==STEAL && code>=0 && code<4 && has(code) && code!=turn) { rob(code,r); enter(ROLL); }
+        else if (phase==FORK && (code==0 || code==1)) step(code==1);
+        else if (phase==BUY && (code==0 || code==1)) {
+            if (code==1 && coins[turn]>=20) {
+                pay(turn,-20);
+                stars[turn]++;
+                relocate(r);
+                enter(STAR);
+            } else shop(r);
+        } else if (phase==SHOP && code>=0 && code<=5 && PRICE[code]<=coins[turn]) {
+            if (code>0) {
+                pay(turn,-PRICE[code]);
+                give(code);
+            }
+            resume(r);
+        } else return false;
+        return true;
+    }
+    private void give(int item) {
+        for (int i=turn*3;i<turn*3+3;i++) if (bag[i]==0) { bag[i]=item; return; }
+    }
+    private void step(boolean alt) {
+        from=pos[turn];
+        pos[turn]=next(from,alt);
+        steps--;
+        enter(WALK);
+    }
+    private void shop(Random r) {
+        if (TILES.charAt(pos[turn])=='S' && bag[turn*3+2]==0 && coins[turn]>=4) enter(SHOP);
+        else resume(r);
+    }
+    private void resume(Random r) {
+        if (steps==0) land(r);
+        else if (pos[turn]==1 || pos[turn]==17) enter(FORK);
+        else step(false);
+    }
+    void land(Random r) {
+        enter(LAND);
+        int n=limit-round<3?6:3;
+        event=0;
+        switch (TILES.charAt(pos[turn])) {
+            case 'B': pay(turn,n); break;
+            case 'L':
+                event=1+r.nextInt(3);
+                if (event==1 || event==2 && bag[turn*3+2]!=0) { event=1; pay(turn,8); }
+                else if (event==2) give(1+r.nextInt(5));
+                break;
+            case 'D': rob(leader(),r); break;
+            case 'C':
+                int chaos=r.nextInt(3);
+                if (chaos==0) { relocate(r); break; }
+                if (chaos==1) {
+                    int sum=0,count=Integer.bitCount(mask);
+                    for (int i=0;i<4;i++) if (has(i)) sum+=coins[i];
+                    int extra=sum%count;
+                    for (int i=0;i<4;i++) if (has(i)) coins[i]=sum/count+(extra-->0?1:0);
+                    break;
+                }
+                lose(8);
+                break;
+            case 'R': lose(n); break;
+            default: break;
+        }
+    }
+    private void lose(int n) {
+        if (shield[turn]>0) shield[turn]=0;
+        else { pay(turn,-n); event=-1; }
+    }
+    public int rank(int i) {
+        int rank=0;
+        for (int j=0;j<4;j++) if (has(j) && (stars[j]>stars[i] || stars[j]==stars[i] && coins[j]>coins[i])) rank++;
+        return rank;
+    }
+    private int leader() {
+        int best=-1;
+        for (int j=0;j<4;j++) if (has(j) && j!=turn && (best<0 || rank(j)<rank(best))) best=j;
+        return best;
+    }
+    void finish() {
+        for (int[] stat:new int[][]{wins,earned}) {
+            int best=0;
+            for (int i=0;i<4;i++) if (has(i)) best=max(best,stat[i]);
+            for (int i=0;i<4;i++) if (has(i) && stat[i]==best) {
+                stars[i]++;
+                bonus[i]|=stat==wins?1:2;
+            }
+        }
+        enter(WON);
+    }
+    public int choose(int tier,Random r) {
+        boolean smart=r.nextInt(5)<=tier;
+        int cash=coins[turn],dist=distance(pos[turn],star);
+        switch (phase) {
+            case FORK: return smart?(distance(next(pos[turn],true),star)<distance(next(pos[turn],false),star)?1:0):r.nextInt(2);
+            case BUY: return smart || r.nextBoolean()?1:0;
+            case SHOP:
+                if (!smart) return cash>=5?DOUBLE:0;
+                if (cash>=32 && dist>10) return GATE;
+                if (cash>=26 && dist<=6) return PRECISE;
+                if (cash>=25) return DOUBLE;
+                if (cash<12 && cash>=7) return FLUTE;
+                return cash>=4 && cash<7 && shield[turn]==0?SHIELD:0;
+            case EXACT: return smart?min(6,max(1,dist)):1+r.nextInt(6);
+            case STEAL: return leader();
+            case ROLL:
+                if (used==0 && smart) for (int i=0;i<3;i++) {
+                    int item=bag[turn*3+i];
+                    if (item==GATE && cash>=20 && dist>6 || item==PRECISE && dist<=6 && cash>=20 ||
+                            item==FLUTE || item==DOUBLE || item==SHIELD && shield[turn]==0) return 10+i;
+                }
+                return 6;
+            default: return -1;
+        }
+    }
+    public void tick(Random r,int bots,int tier) {
+        if (!active()) return;
+        age++;
+        switch (phase) {
+            case DICE: if (age>=18) resume(r); break;
+            case WALK:
+                if (age>=6) {
+                    if (pos[turn]==star && coins[turn]>=20) enter(BUY);
+                    else shop(r);
+                }
+                break;
+            case STAR: if (age>=22) shop(r); break;
+            case LAND:
+                if (age<18) break;
+                used=0;
+                if (event!=3) do { turn=(turn+1)%4; } while (!has(turn));
+                if (event!=3 && turn==Integer.numberOfTrailingZeros(mask)) {
+                    arena.start(mask,round);
+                    enter(INTRO);
+                } else enter(ROLL);
+                break;
+            case INTRO: if (age>=110) enter(PLAY); break;
+            case PLAY:
+                if (arena.tick(r,bots,tier)) {
+                    for (int i=0;i<4;i++) if (has(i)) {
+                        pay(i,arena.reward[i]);
+                        if (arena.place(i)==0) wins[i]++;
+                    }
+                    enter(PRIZE);
+                }
+                break;
+            case PRIZE: if (age>=38) enter(RETURN); break;
+            case RETURN:
+                if (age>=18) {
+                    if (round==limit) finish();
+                    else { round++; enter(ROLL); }
+                }
+                break;
+            default:
+                if ((bots>>turn&1)!=0 && age>=16) act(turn,choose(tier,r),r);
+        }
+    }
+    public int[] snapshot() {
+        int[] head={mask,turn,phase,age,round,limit,initial,star,from,steps,d1,d2,used,event,oldStar};
+        int[] data=Arrays.copyOf(head,head.length+40+(phase>=INTRO && phase<=RETURN?arena.size():0));
+        int at=head.length;
+        for (int[] row:rows) { System.arraycopy(row,0,data,at,row.length); at+=row.length; }
+        if (at<data.length) arena.write(data,at);
+        return data;
+    }
+    public void restore(int[] a) {
+        if (a.length<55) return;
+        mask=a[0]; turn=a[1]; phase=a[2]; age=a[3]; round=a[4]; limit=a[5]; initial=a[6];
+        star=a[7]; from=a[8]; steps=a[9]; d1=a[10]; d2=a[11]; used=a[12]; event=a[13]; oldStar=a[14];
+        int at=15;
+        for (int[] row:rows) { System.arraycopy(a,at,row,0,row.length); at+=row.length; }
+        if (a.length==at+arena.size()) arena.read(a,at);
+    }
+}

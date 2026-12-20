@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.core.client;
 
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.client.AirClient;
+import io.github.hiroaaaa.ballsports.card.MinigameCameraPreset;
 import io.github.hiroaaaa.ballsports.aeroplane.AirBoard;
 import io.github.hiroaaaa.ballsports.card.CardTableBlock;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
@@ -127,9 +128,11 @@ public final class TableTopDownCamera {
     private static final AirBoard.View AIR=new AirBoard.View();
     private static float airX,airY;
 
-    public static boolean airExternal() { return AIR.raised>.05; }
+    private static float partyBlend;
+    public static boolean airExternal() { return AIR.raised>.05 || partyBlend>.05; }
 
     private static void resetControls() {
+        partyBlend=0;
         AIR.reset();
         ZOOM.reset();
         DRAG.reset();
@@ -219,7 +222,7 @@ public final class TableTopDownCamera {
                 ZOOM.step(MathHelper.clamp(elapsed * 1.0e-9D, 0.001D, 0.05D));
             }
         }
-        worldFov = ZOOM.applyToFov(baseFovDeg);
+        worldFov = MathHelper.lerp(partyBlend,ZOOM.applyToFov(baseFovDeg),70.0D);
         return worldFov;
     }
 
@@ -238,7 +241,7 @@ public final class TableTopDownCamera {
     }
 
     public static boolean isOverheadAimActive(MinecraftClient mc) {
-        if (AIR.mode!=0 && mc!=null && mc.currentScreen==null && AirClient.seated(mc)!=null) return true;
+        if ((partyBlend>0 || AIR.mode!=0) && mc!=null && mc.currentScreen==null && AirClient.seated(mc)!=null) return true;
         if (!STATE.isEnabled() || mc == null || mc.currentScreen != null || mc.player == null) {
             return false;
         }
@@ -293,6 +296,7 @@ public final class TableTopDownCamera {
             return false;
         }
         if (AirClient.seated(mc)!=null) {
+            if (MinigameCameraPreset.blend(AirClient.seated(mc).party,0)>0) return true;
             AIR.cycle();
             airX=airY=0;
             mc.player.sendMessage(Text.translatable("air.ballsports.view"+AIR.mode),true);
@@ -396,6 +400,7 @@ public final class TableTopDownCamera {
     }
 
     public static void onOverheadMouseDelta(MinecraftClient mc, double dx, double dy) {
+        if (partyBlend>0) return;
         if (AIR.mode!=0 && AirClient.seated(mc)!=null) {
             double speed=(.05+.17*mc.options.getMouseSensitivity().getValue())/ZOOM.currentZoom();
             airX=MathHelper.clamp(airX+(float)(dx*speed),-42,42);
@@ -451,10 +456,13 @@ public final class TableTopDownCamera {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || focusedEntity != mc.player) return null;
         route(mc);
+        partyBlend=0;
         CardTableBlockEntity air=AirClient.seated(mc);
         if (air!=null) {
             AIR.step(dt);
-            if (AIR.raised<.001) return null;
+            float blend=(float)MinigameCameraPreset.blend(air.party,mc.getRenderTickCounter().getTickDelta(false));
+            partyBlend=blend;
+            if (AIR.raised<.001 && blend==0) return null;
             Vec3d center=Vec3d.ofBottomCenter(air.getPos());
             Vec3d side=mc.player.getPos().subtract(center).multiply(1,0,1).normalize();
             float yaw=(float)Math.toDegrees(Math.atan2(side.x,-side.z));
@@ -466,8 +474,17 @@ public final class TableTopDownCamera {
             Vec3d eye=vanillaPos.lerp(target,AIR.raised);
             float aim=yaw+dx*(float)(1-AIR.vertical);
             float pitch=MathHelper.lerp((float)AIR.vertical,MathHelper.clamp(45+dy,-85,89),90);
-            return new CameraOverride(eye.x,eye.y,eye.z,MathHelper.lerpAngleDegrees((float)AIR.raised,vanillaYaw,aim),
-                    MathHelper.lerp((float)AIR.raised,vanillaPitch,pitch));
+            aim=MathHelper.lerpAngleDegrees((float)AIR.raised,vanillaYaw,aim);
+            pitch=MathHelper.lerp((float)AIR.raised,vanillaPitch,pitch);
+            if (blend>0) {
+                MinigameCameraPreset p=MinigameCameraPreset.values()[air.party.arena.game];
+                float rot=(float)AirClient.rotation(air);
+                Vec3d offset=new Vec3d(p.track(air.party.arena),1.09+p.height,p.distance).rotateY(-rot);
+                eye=eye.lerp(center.add(offset),blend);
+                aim=MathHelper.lerpAngleDegrees(blend,aim,180+(float)Math.toDegrees(rot));
+                pitch=MathHelper.lerp(blend,pitch,(float)p.pitch);
+            }
+            return new CameraOverride(eye.x,eye.y,eye.z,aim,pitch);
         }
         DRAG.step(dt);
         STATE.stepBlend(dt, thirdPersonOrbit || spectatorOrbit);

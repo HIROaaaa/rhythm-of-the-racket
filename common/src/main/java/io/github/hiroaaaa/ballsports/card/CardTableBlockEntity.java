@@ -132,6 +132,33 @@ public class CardTableBlockEntity extends BlockEntity {
 
     public AirGame air;
     public Monopoly mono;
+    public StarlightParty party,oldParty;
+    public final PartyArena previousArena=new PartyArena();
+
+    private void partyTick() {
+        if (world.getTime()%10==0 && sanitizeSeats()) { syncHost(true); sync(); }
+        if (party.phase==StarlightParty.WON && party.age<20) {
+            party.age++;
+            world.updateListeners(pos,getCachedState(),getCachedState(),2);
+        }
+        if (!party.active()) return;
+        if ((airSeats()&party.mask)!=party.mask || !airMounted()) { stopTable(); return; }
+        int bots=0;
+        for (int i=0;i<4;i++) if (maidSeat(i)) bots|=1<<i;
+        int before=party.phase;
+        party.tick(RANDOM,bots,rules.maidTier());
+        if (before!=party.phase) {
+            partyCue();
+            sync();
+        } else if (party.phase==StarlightParty.PLAY || party.age<=110)
+            world.updateListeners(pos,getCachedState(),getCachedState(),2);
+    }
+
+    private void partyCue() {
+        if (party.phase==StarlightParty.STAR || party.phase==StarlightParty.PRIZE || party.phase==StarlightParty.WON)
+            sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),.55f,1.4f);
+        if (party.phase==StarlightParty.DICE) sound(SoundEvents.BLOCK_WOOD_PLACE,.35f,1.4f);
+    }
     public AirGame oldAir;
     public Monopoly oldMono;
     public boolean swapping;
@@ -140,6 +167,8 @@ public class CardTableBlockEntity extends BlockEntity {
     private void updateBoard() {
         oldAir=air;
         oldMono=mono;
+        oldParty=party;
+        party=rules.game()==CardRules.Game.STARLIGHT?new StarlightParty():null;
         air=rules.game()==CardRules.Game.AEROPLANE?new AirGame():null;
         mono=rules.game()==CardRules.Game.MONOPOLY?new Monopoly():null;
     }
@@ -188,7 +217,7 @@ public class CardTableBlockEntity extends BlockEntity {
         boolean seated=seat>=0 && mounted(player);
         if (action==24 && seated) { player.stopRiding(); return; }
         if (!seated && host()!=null && !player.hasPermissionLevel(2)) return;
-        if (action==19 && (mono!=null?mono.mask:air.mask)!=0) { stopTable(); return; }
+        if (action==19 && (party!=null?party.mask:mono!=null?mono.mask:air.mask)!=0) { stopTable(); return; }
         if (action!=AIR_ACTION) return;
         long now=world.getTime();
         if (!playing) {
@@ -197,8 +226,12 @@ public class CardTableBlockEntity extends BlockEntity {
                     player.sendMessage(Text.translatable("air.ballsports.wait"),true);
                     return;
                 }
-                if (mono!=null) mono.start(airSeats(),now);
+                if (party!=null) party.start(airSeats(),RANDOM);
+                else if (mono!=null) mono.start(airSeats(),now);
                 else air.start(airSeats(),now);
+            } else if (party!=null && (value==1 || value==2)) {
+                if (value==1) party.limit=party.limit%15+5;
+                else party.initial=(party.initial+5)%35;
             } else if (mono!=null && value>=1 && value<=3) {
                 if (value==1) mono.initial=mono.initial==2500?1500:mono.initial+500;
                 if (value==2) mono.salary=mono.salary==300?100:mono.salary+100;
@@ -207,6 +240,10 @@ public class CardTableBlockEntity extends BlockEntity {
             else if (value==5) rules.selectMaidDifficulty((rules.maidTier()+1)%5);
             else return;
         } else {
+            if (party!=null) {
+                if (seated && party.act(seat,value,RANDOM) && value<64) { partyCue(); sync(); }
+                return;
+            }
             if (mono!=null) {
                 if (seated && mono.turn==seat) monoMove(value,now);
                 return;
@@ -329,7 +366,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private boolean throwing;
 
     public double thinking(int seat,float partial) {
-        if (board() && playing && seat==(mono!=null?mono.turn:air.turn)) return 1;
+        if (board() && playing && seat==(party!=null?party.turn:mono!=null?mono.turn:air.turn)) return 1;
         return playing && maidSeat(seat) && publicView!=null && publicView.turn==seat
                 ? Math.max(0,thinkAt-world.getTime()-partial):0;
     }
@@ -389,6 +426,7 @@ public class CardTableBlockEntity extends BlockEntity {
             return;
         }
         if (board() && playing) { stopTable(); return; }
+        if (party!=null) party.clear();
         if (mono!=null) mono.clear();
         if (air!=null) air.clear();
         owners[seat]=null;
@@ -433,6 +471,7 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private void stopTable() {
+        if (party!=null) party.clear();
         if (mono!=null) mono.clear();
         if (air!=null) air.clear();
         pokerReads=new PokerReads();
@@ -997,6 +1036,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 if (swapping) updateBoard();
                 else {
                     if (air!=null) air.clear();
+                    if (party!=null) party.clear();
                     if (mono!=null) mono.clear();
                 }
                 refreshSeats();
@@ -1384,6 +1424,7 @@ public class CardTableBlockEntity extends BlockEntity {
             table.morphStartTick = -1;
             world.playSound(null, pos, SoundEvents.BLOCK_BARREL_CLOSE, SoundCategory.BLOCKS, .55f, 1.1f);
         }
+        if (table.party!=null) { table.partyTick(); return; }
         if (table.mono!=null) { table.monoTick(); return; }
         if (table.air!=null) { table.airTick(); return; }
         if (table.round!=null && table.gestureSeat>=0 && table.throwing && world.getTime()-table.gestureTick==8)
@@ -1451,7 +1492,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private void sync() {
         revision++;
         locked = vault.locked() || ready!=0;
-        playing = mono!=null?mono.active():air!=null?air.mask!=0 && air.phase!=AirGame.WON:vault.playing();
+        playing = party!=null?party.active():mono!=null?mono.active():air!=null?air.mask!=0 && air.phase!=AirGame.WON:vault.playing();
         publicView=round==null?null:round.view(-1);
         if (!board()) {
             updateWatchers(true);
@@ -1464,6 +1505,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private NbtCompound view(RegistryWrapper.WrapperLookup lookup) {
         NbtCompound tag = new NbtCompound();
         rules.write(tag);
+        if (party!=null) tag.putIntArray("partyOptions",new int[]{party.limit,party.initial});
         if (mono!=null) tag.putIntArray("estateOptions",new int[]{mono.initial,mono.salary,mono.limit});
         if (air!=null) tag.putInt("airOptions",air.options);
         tag.put("stake", stake.encode(lookup));
@@ -1489,6 +1531,7 @@ public class CardTableBlockEntity extends BlockEntity {
 
     @Override public NbtCompound toInitialChunkDataNbt(RegistryWrapper.WrapperLookup lookup) {
         NbtCompound tag = view(lookup);
+        if (party!=null) tag.putIntArray("party",party.snapshot());
         if (mono!=null) tag.putIntArray("estate",mono.snapshot());
         if (air!=null) {
             tag.putIntArray("airState",new int[]{air.mask,air.turn,air.phase,air.die,air.sixes,air.moving,air.victims,air.from,air.duration});
@@ -1541,6 +1584,16 @@ public class CardTableBlockEntity extends BlockEntity {
         rules.read(tag);
         swapping=tag.getBoolean("swap");
         if (previous!=rules.game()) updateBoard();
+        if (party!=null) {
+            int[] opts=tag.getIntArray("partyOptions");
+            if (opts.length==2 && (opts[0]==5 || opts[0]==10 || opts[0]==15)) {
+                party.limit=opts[0];
+                party.initial=Math.max(0,Math.min(30,opts[1]));
+            }
+            System.arraycopy(party.arena.x,0,previousArena.x,0,4);
+            System.arraycopy(party.arena.z,0,previousArena.z,0,4);
+            party.restore(tag.getIntArray("party"));
+        }
         if (mono!=null) {
             int[] opts=tag.getIntArray("estateOptions");
             if (opts.length==3) { mono.initial=opts[0]; mono.salary=opts[1]; mono.limit=opts[2]; }

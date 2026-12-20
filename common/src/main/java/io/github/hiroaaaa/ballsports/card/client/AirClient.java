@@ -34,6 +34,14 @@ public final class AirClient {
         return true;
     }
 
+    public static void keyboard(net.minecraft.client.input.Input input) {
+        CardTableBlockEntity t=seated(MinecraftClient.getInstance());
+        if (t==null || t.party==null || t.party.phase!=StarlightParty.PLAY) return;
+        input.movementSideways=input.movementForward=0;
+        input.pressingLeft=input.pressingRight=input.pressingForward=input.pressingBack=false;
+        input.jumping=false;
+    }
+
     public static void tick(MinecraftClient mc) {
         CardTableBlockEntity t=seated(mc);
         if (t!=current) {
@@ -42,8 +50,10 @@ public final class AirClient {
             java.util.Arrays.fill(lift,0);
             held=false;
         }
+        PartyClient.tick(mc,t);
         if (t==null || mc.currentScreen!=null) return;
         if (XiangqiCrosshairController.keyOpenMenu.wasPressed()) menu(mc);
+        if (t.party!=null) return;
         boolean down=mc.options.jumpKey.isPressed();
         if (t.mono!=null) {
             Monopoly g=t.mono;
@@ -75,7 +85,7 @@ public final class AirClient {
         });
     }
 
-    static double rotation(CardTableBlockEntity t) {
+    public static double rotation(CardTableBlockEntity t) {
         Direction f=t.getCachedState().get(Properties.HORIZONTAL_FACING);
         return Math.atan2(f.getOffsetX(),-f.getOffsetZ());
     }
@@ -104,7 +114,7 @@ public final class AirClient {
         net.minecraft.block.entity.BlockEntity be=mc.world.getBlockEntity(pos);
         if (!(be instanceof CardTableBlockEntity)) return null;
         t=(CardTableBlockEntity)be;
-        return t.mono!=null?t:null;
+        return t.mono!=null || t.party!=null?t:null;
     }
 
     static int property(CardTableBlockEntity t) {
@@ -122,6 +132,7 @@ public final class AirClient {
     public static boolean attack(MinecraftClient mc) {
         CardTableBlockEntity t=seated(mc);
         if (t==null) return false;
+        if (t.party!=null) { PartyClient.click(mc,t); return true; }
         if (t.mono!=null) {
             if (myTurn(mc,t) && t.mono.duration()==0) mc.setScreen(new EstateScreen(t,property(t)));
             return true;
@@ -148,6 +159,7 @@ public final class AirClient {
     public static void hud(MinecraftClient mc,DrawContext c,int x) {
         CardTableBlockEntity t=watching(mc);
         if (t==null || mc.currentScreen!=null) return;
+        if (t.party!=null) { PartyClient.hud(mc,c,t,x); return; }
         if (t.mono!=null) { EstateScreen.hud(mc,c,t,x); return; }
         AirGame a=t.air;
         int color=a.color(a.turn);
@@ -163,6 +175,26 @@ public final class AirClient {
     public static EntityAnimCache.BonePose pose(LivingEntity e) {
         if (e==null || !(e.getVehicle() instanceof CardSeatEntity)) return null;
         CardTableBlockEntity t=((CardSeatEntity)e.getVehicle()).table();
+        if (t!=null && t.party!=null) {
+            StarlightParty g=t.party;
+            int s=t.seatOf(e.getUuid());
+            if (s<0 || !g.has(s)) return null;
+            if (g.phase==StarlightParty.PLAY) {
+                EntityAnimCache.BonePose p=arms(16,false,false,false);
+                p.leftArmRotX=-1.4f+.09f*(float)Math.sin(g.age);
+                p.rightArmRotX=-2.8f-p.leftArmRotX;
+                return p;
+            }
+            if (g.phase==StarlightParty.PRIZE || g.phase==StarlightParty.WON) {
+                boolean win=g.phase==StarlightParty.WON?g.rank(s)==0:g.arena.place(s)==0;
+                return arms(g.phase==StarlightParty.WON?e.age%32:g.age,!win,win,false);
+            }
+            if (s!=g.turn) return null;
+            if (g.phase==StarlightParty.DICE) return arms(g.age*1.7f,false,false,true);
+            if (g.phase==StarlightParty.STAR) return arms(g.age*1.4f,false,true,false);
+            if (g.phase==StarlightParty.LAND && g.event<0) return arms(g.age*1.7f,true,false,false);
+            return null;
+        }
         if (t!=null && t.mono!=null) return estatePose(t.mono,t.seatOf(e.getUuid()),e.getWorld().getTime());
         if (t==null || t.air==null || t.air.mask==0) return null;
         AirGame a=t.air;
