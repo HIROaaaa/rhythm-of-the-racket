@@ -153,13 +153,13 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                 int[] hand=watch==null?view.hands[i]:watch.hands[i];
                 boolean owner=mc.player!=null && mc.player.getUuid().equals(table.occupant(i));
                 boolean local=owner && mc.options.getPerspective().isFirstPerson();
-                if (!local && table.occupant(i)!=null) {
+                if (!local && table.hasSeatParticipant(i)) {
                     int count=Math.min(20,hand.length);
                     double swing=table.gesture(i,delta,false)*.028;
                     for (int j=0;j<count;j++) {
                         double f=(j-(count-1)*.5)/Math.max(4,count-1);
                         matrices.push();
-                        matrices.translate(.21+f*.32,(table.maidSeat(i)?1.14:1.29)-f*f*.11
+                        matrices.translate(.21+f*.32,(table.aiSeat(i)?1.14:1.29)-f*f*.11
                                 +.008*Math.sin((table.getWorld().getTime()+delta)*.11)+swing+lift(table.thinking(i,delta),j,count),
                                 -radius-.105+j*.002);
                         matrices.multiply(RotationAxis.POSITIVE_X.rotation(FAN_PITCH));
@@ -185,7 +185,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                         fly(m,matrices,game,played?view.board[j]:-1,angle,radius,flight,
                                 slot==null?boardX(game,j,count):slot.x,slot==null?0:slot.z,
                                 .975+(slot==null?j*.003:slot.yOffset),slot==null?cardYawForViewer(viewerAngle):slot.yawRad,
-                                slot==null?1:slot.scale,table.maidSeat(i));
+                                slot==null?1:slot.scale,table.aiSeat(i));
                     }
                 }
                 if (game==CardRules.Game.UNO && age>=0 && age<15) {
@@ -196,7 +196,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                         if (elapsed<0 || elapsed>=9) continue;
                         fly(m,matrices,game,-1,angle,radius,handWeight(true,elapsed),
                                 deckSlot.x,deckSlot.z,.975+deckSlot.yOffset,
-                                deckSlot.yawRad,deckSlot.scale,table.maidSeat(i));
+                                deckSlot.yawRad,deckSlot.scale,table.aiSeat(i));
                     }
                 }
                 if (reveal && age>=14 && view.flags[i]==1) {
@@ -206,7 +206,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                         if (i!=target) continue;
                         CardSlot slot=centerLayout.bottomSlots.get(j);
                         fly(m,matrices,game,view.bottom[j],angle,radius,handWeight(true,age-14),
-                                slot.x,slot.z,.97+slot.yOffset,slot.yawRad,STACK_W/WIDTH,table.maidSeat(i));
+                                slot.x,slot.z,.97+slot.yOffset,slot.yawRad,STACK_W/WIDTH,table.aiSeat(i));
                     }
                 }
                 m.texture("grain");

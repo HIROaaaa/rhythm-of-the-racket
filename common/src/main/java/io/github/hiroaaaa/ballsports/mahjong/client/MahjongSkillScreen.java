@@ -26,9 +26,11 @@ final class MahjongSkillScreen extends Screen {
     private static final int GRID_TOP = 63, GRID_BOTTOM = GRID_TOP + ROWS * 20;
     private static final int W = 456, H = GRID_BOTTOM + 113, GOLD = 0xFFFFDA88, MINT = 0xFF96EDBE, WHITE = 0xFFF2F5EA;
     private final SeatExitGuard exit = new SeatExitGuard();
+    private final io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState forceEndConfirm =
+            new io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState();
     private final BlockPos pos;
     private float scale;
-    private int left, top, confirm;
+    private int left, top;
 
     MahjongSkillScreen(BlockPos pos) {
         super(Text.translatable(KEY + "select_title"));
@@ -61,7 +63,7 @@ final class MahjongSkillScreen extends Screen {
 
     @Override public void tick() {
         exit.observeRelease(sneakDown());
-        if (confirm > 0) confirm--;
+        forceEndConfirm.expireIfNeeded(System.currentTimeMillis());
         if (current() == null) close();
     }
 
@@ -100,8 +102,11 @@ final class MahjongSkillScreen extends Screen {
             MahjongNetwork.sendToServer(C2SMahjongActionPacket.leave(pos));
         } else if (i == OPTIONS.length + 1) {
             if (!v.selectionHost()) return false;
-            if (confirm > 0) MahjongNetwork.sendToServer(C2SMahjongActionPacket.forceEndRound(pos));
-            else confirm = 50;
+            if (forceEndConfirm.press(System.currentTimeMillis())) {
+                MahjongNetwork.sendToServer(C2SMahjongActionPacket.forceEndRound(pos));
+            } else if (client != null && client.player != null) {
+                client.player.sendMessage(Text.translatable(BUTTON + "force_end_confirm_hint"), true);
+            }
         } else if (v.selected(s)) {
             MahjongNetwork.sendToServer(C2SMahjongActionPacket.selectSkill(pos, s,
                     v.ready(s) ? MahjongSkillState.UNREADY : MahjongSkillState.READY));
@@ -170,8 +175,9 @@ final class MahjongSkillScreen extends Screen {
         int action = hover - OPTIONS.length;
         int btnY = H - 30;
         button(g, 12, btnY, Text.translatable(BUTTON + "leave"), action == 0, false, WHITE);
-        if (v.selectionHost()) button(g, 156, btnY, Text.translatable(BUTTON + (confirm > 0 ? "force_end_confirm" : "force_end")),
-                action == 1, confirm > 0, 0xFFFFAA99);
+        boolean armed = forceEndConfirm.isArmed(System.currentTimeMillis());
+        if (v.selectionHost()) button(g, 156, btnY, Text.translatable(BUTTON + (armed ? "force_end_confirm" : "force_end")),
+                action == 1, armed, 0xFFFFAA99);
         button(g, 300, btnY, Text.translatable(KEY + (v.ready(s) ? "unready" : "ready")),
                 chosen >= 0 && action == 2, chosen >= 0, chosen >= 0 ? MINT : 0xFF819087);
         g.getMatrices().pop();

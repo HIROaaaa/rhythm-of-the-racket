@@ -10,17 +10,40 @@ final class DealerRound extends CardRound {
     final List<List<Integer>> first=new ArrayList<>();
 
     DealerRound(CardRules rules,Random random) {
+        this(rules,random,-1);
+    }
+
+    DealerRound(CardRules rules,Random random,int activeMask) {
         super(rules,random,0);
         blackjack=rules.game()==CardRules.Game.BLACKJACK;
         bets=new int[n];
         insurance=new int[n];
         firstBet=new int[n];
         for (int i=0;i<n;i++) first.add(new ArrayList<>());
+        if (blackjack && activeMask != -1) {
+            for (int i=1;i<n;i++) {
+                if ((activeMask & (1<<i)) == 0) out[i]=true;
+            }
+        }
         phase=Phase.WAGER;
-        turn=1;
+        turn=nextActivePlayer(1);
         shuffle(52,blackjack?6:1);
         reserve[0]=liability(rules,0);
-        for (int i=1;i<n;i++) reserve[i]=blackjack?2:1;
+        for (int i=1;i<n;i++) reserve[i]=out[i]?0:(blackjack?2:1);
+    }
+
+    private int nextActivePlayer(int from) {
+        int i=from;
+        while (i<n && out[i]) i++;
+        return i;
+    }
+
+    @Override void deal(int count) {
+        for (int j=0;j<count;j++) {
+            for (int i=0;i<n;i++) {
+                if (!out[i]) hands.get(i).add(draw());
+            }
+        }
     }
 
     // Half points keep the face cards exact. Blackjack wagers are even for 3:2.
@@ -78,7 +101,7 @@ final class DealerRound extends CardRound {
     @Override int max() { return 8; }
     @Override void publicContext(View v,int viewer) {
         if (viewer>=0 && viewer<n) v.splitOffset=first.get(viewer).size();
-        for (int i=1;i<n;i++) if (phase==Phase.BANK || done() || phase==Phase.PLAYER && i<turn)
+        for (int i=1;i<n;i++) if (!out[i] && (phase==Phase.BANK || done() || phase==Phase.PLAYER && i<turn))
             v.flags[i]|=score(hands.get(i),flags[i]!=0)<0?BUST:STOOD;
     }
     @Override void options(int s,Set<Action> m) {
@@ -97,9 +120,9 @@ final class DealerRound extends CardRound {
         if (a==BET) {
             if (amount<min() || amount>max() || amount%min()!=0 || !funding.secure(s,amount)) return false;
             paid[s]=bets[s]=amount;
-            if (++turn==n) {
+            if ((turn=nextActivePlayer(turn+1))==n) {
                 deal(blackjack?2:1);
-                turn=1;
+                turn=nextActivePlayer(1);
                 if (blackjack && on(INSURANCE) && hands.get(0).get(0)%13==12) phase=Phase.COVER;
                 else beginHands();
             }
@@ -110,7 +133,7 @@ final class DealerRound extends CardRound {
                 paid[s]+=cost;
                 insurance[s]=cost;
             }
-            if (++turn==n) beginHands();
+            if ((turn=nextActivePlayer(turn+1))==n) beginHands();
         } else if (a==SPLIT) {
             if (!funding.secure(s,paid[s]+bets[s])) return false;
             paid[s]+=bets[s];
@@ -130,9 +153,9 @@ final class DealerRound extends CardRound {
         return true;
     }
     private void beginHands() {
-        turn=1;
+        turn=nextActivePlayer(1);
         phase=Phase.PLAYER;
-        if (blackjack && natural(hands.get(0))) settle();
+        if (turn>=n || blackjack && natural(hands.get(0))) settle();
         else advance(false);
     }
     private boolean complete(List<Integer> h) {
@@ -143,7 +166,8 @@ final class DealerRound extends CardRound {
             if (stop || complete(hands.get(0))) settle();
             return;
         }
-        while (turn<n && (stop || complete(hands.get(turn)))) {
+        while (turn<n && (out[turn] || stop || complete(hands.get(turn)))) {
+            if (out[turn]) { turn++; continue; }
             stop=false;
             if (flags[turn]==1) {
                 List<Integer> saved=first.set(turn,hands.get(turn));
@@ -152,7 +176,7 @@ final class DealerRound extends CardRound {
                 hands.set(turn,saved);
                 saved.add(draw());
                 flags[turn]=2;
-            } else turn++;
+            } else turn=nextActivePlayer(turn+1);
         }
         if (turn<n) return;
         phase=Phase.BANK;
@@ -171,6 +195,7 @@ final class DealerRound extends CardRound {
         Arrays.fill(exposed,true);
         int bank=score(hands.get(0),false);
         for (int i=1;i<n;i++) {
+            if (out[i]) continue;
             if (insurance[i]>0) transfer(0,i,bank==22?2*insurance[i]:-insurance[i]);
             pay(i,bank,hands.get(i),bets[i]);
             if (firstBet[i]>0) pay(i,bank,first.get(i),firstBet[i]);

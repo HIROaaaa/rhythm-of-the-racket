@@ -1,21 +1,19 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.item;
 
-import io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements;
+import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCourtBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemUsageContext;
 import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.Hand;
+import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.world.World;
@@ -23,10 +21,16 @@ import net.minecraft.world.World;
 import java.util.List;
 
 /**
- * 标准羽毛球场物品：手持对准空地顶面右键，沿玩家面朝方向直接铺设完整 13×25 标准羽毛球场（含界线与 1.80 格镂空球网）；
- * 放置前校验整片占地与球网空间是否被阻挡或越界，也可作为核心材料合成「羽毛球馆建造核心」。
+ * Standard 13x25 badminton court builder using the unified Card &amp; Board Game Room interaction pattern.
  */
 public class BadmintonCourtItem extends BlockItem {
+
+	private static final int HALF_WIDTH = BadmintonCourtBlock.WIDTH / 2;
+	private static final int DEPTH = BadmintonCourtBlock.LENGTH;
+	private static final int CENTER_DEPTH = BadmintonCourtBlock.CENTER_U + 1;
+	private static final StructureBuilderHelper.Spec SPEC = new StructureBuilderHelper.Spec(
+			1, DEPTH, HALF_WIDTH, 1, 3, CENTER_DEPTH, 2, 1,
+			36, 4.5, 1.0, 4.5, 0.75F, 1.15F, 0.70F, 1.28F);
 
 	public BadmintonCourtItem(Block block, Settings settings) {
 		super(block, settings);
@@ -41,95 +45,41 @@ public class BadmintonCourtItem extends BlockItem {
 
 	@Override
 	public ActionResult useOnBlock(ItemUsageContext context) {
-		World world = context.getWorld();
-		PlayerEntity player = context.getPlayer();
-		ItemPlacementContext placementCtx = new ItemPlacementContext(context);
-		if (!placementCtx.canPlace()) {
-			if (!world.isClient && player != null) {
-				BlockPos p = placementCtx.getBlockPos();
-				player.sendMessage(Text.translatable("message.ballsports.badminton_court.blocked",
-						BadmintonCourtBlock.WIDTH, BadmintonCourtBlock.LENGTH,
-						p.getX(), p.getY(), p.getZ()).formatted(Formatting.RED), true);
-			}
-			return ActionResult.FAIL;
-		}
+		// Delegate to use() so right-clicking a block or air behaves identically.
+		return ActionResult.PASS;
+	}
 
-		BlockPos anchorPos = placementCtx.getBlockPos();
-		Direction forward = context.getHorizontalPlayerFacing();
-		boolean alongX = forward.getAxis() == Direction.Axis.X;
-		BlockPos corePos = anchorPos.offset(forward, BadmintonCourtBlock.CENTER_U);
-		BlockPos origin = BadmintonCourtBlock.originFromCenter(corePos, alongX);
-
-		for (int u = 0; u < BadmintonCourtBlock.LENGTH; u++) {
-			for (int v = 0; v < BadmintonCourtBlock.WIDTH; v++) {
-				BlockPos floorPos = BadmintonCourtBlock.posFor(origin, alongX, u, v);
-				if (!world.isInBuildLimit(floorPos)) {
-					if (!world.isClient && player != null) {
-						player.sendMessage(Text.translatable("message.ballsports.badminton_court.out_of_bounds")
-								.formatted(Formatting.RED), true);
+	@Override
+	public TypedActionResult<ItemStack> use(World world, PlayerEntity player, Hand hand) {
+		return StructureBuilderHelper.handleUse(
+				this, world, player, hand, SPEC,
+				Text.translatable("message.ballsports.badminton_court.out_of_bounds"),
+				Text.translatable("message.ballsports.card_parlor_blocked"),
+				Text.translatable("message.ballsports.badminton_court.placed"),
+				true, "message.ballsports.hall_obstacle",
+				(serverWorld, p, state, d, w, y) -> {
+					if (y == 1) {
+						return state.isReplaceable() && state.getFluidState().isEmpty();
 					}
-					return ActionResult.FAIL;
-				}
-				BlockState floorState = world.getBlockState(floorPos);
-				if (!floorState.isReplaceable() || !floorState.getFluidState().isEmpty()) {
-					if (!world.isClient && player != null) {
-						player.sendMessage(Text.translatable("message.ballsports.badminton_court.blocked",
-								BadmintonCourtBlock.WIDTH, BadmintonCourtBlock.LENGTH,
-								floorPos.getX(), floorPos.getY(), floorPos.getZ()).formatted(Formatting.RED), true);
+					if (d == CENTER_DEPTH) {
+						return state.isReplaceable() && state.getFluidState().isEmpty();
 					}
-					return ActionResult.FAIL;
-				}
-				if (u == BadmintonCourtBlock.CENTER_U) {
-					for (int dy = 1; dy <= 2; dy++) {
-						BlockPos netPos = floorPos.up(dy);
-						if (!world.isInBuildLimit(netPos)) {
-							if (!world.isClient && player != null) {
-								player.sendMessage(Text.translatable("message.ballsports.badminton_court.out_of_bounds")
-										.formatted(Formatting.RED), true);
-							}
-							return ActionResult.FAIL;
-						}
-						BlockState netState = world.getBlockState(netPos);
-						if (!netState.isReplaceable() || !netState.getFluidState().isEmpty()) {
-							if (!world.isClient && player != null) {
-								player.sendMessage(Text.translatable("message.ballsports.badminton_court.blocked",
-										BadmintonCourtBlock.WIDTH, BadmintonCourtBlock.LENGTH,
-										netPos.getX(), netPos.getY(), netPos.getZ()).formatted(Formatting.RED), true);
-							}
-							return ActionResult.FAIL;
-						}
+					return true;
+				},
+				(serverWorld, user, base, forward, right) -> {
+					boolean alongX = forward.getAxis() == Direction.Axis.X;
+					BlockPos corePos = base.offset(forward, CENTER_DEPTH).up();
+					BlockPos origin = BadmintonCourtBlock.originFromCenter(corePos, alongX);
+					BadmintonCourtBlock.placeWholeCourt(serverWorld, corePos, alongX, Block.NOTIFY_ALL);
+					int sizeX = alongX ? BadmintonCourtBlock.LENGTH : BadmintonCourtBlock.WIDTH;
+					int sizeZ = alongX ? BadmintonCourtBlock.WIDTH : BadmintonCourtBlock.LENGTH;
+					if (user.getX() >= origin.getX() - 0.35 && user.getX() <= origin.getX() + sizeX + 0.35
+							&& user.getZ() >= origin.getZ() - 0.35 && user.getZ() <= origin.getZ() + sizeZ + 0.35
+							&& user.getY() >= origin.getY() - 0.15 && user.getY() < origin.getY() + 1.0) {
+						user.requestTeleport(user.getX(), origin.getY() + 1.02, user.getZ());
 					}
-				}
-			}
-		}
-
-		if (!world.isClient) {
-			BadmintonCourtBlock.placeWholeCourt(world, corePos, alongX, Block.NOTIFY_ALL);
-
-			// 若玩家刚好站在铺设区域边缘内，轻托至球场顶面上方避免卡脚
-			if (player != null) {
-				int sizeX = alongX ? BadmintonCourtBlock.LENGTH : BadmintonCourtBlock.WIDTH;
-				int sizeZ = alongX ? BadmintonCourtBlock.WIDTH : BadmintonCourtBlock.LENGTH;
-				if (player.getX() >= origin.getX() - 0.35 && player.getX() <= origin.getX() + sizeX + 0.35
-						&& player.getZ() >= origin.getZ() - 0.35 && player.getZ() <= origin.getZ() + sizeZ + 0.35
-						&& player.getY() >= origin.getY() - 0.15 && player.getY() < origin.getY() + 1.0) {
-					player.requestTeleport(player.getX(), origin.getY() + 1.02, player.getZ());
-				}
-			}
-
-			world.playSound(null, anchorPos, SoundEvents.BLOCK_WOOL_PLACE, SoundCategory.BLOCKS, 1.0F, 1.0F);
-			world.playSound(null, anchorPos, SoundEvents.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 0.55F, 1.15F);
-
-			if (player instanceof ServerPlayerEntity) {
-				BallSportsAdvancements.grant((ServerPlayerEntity) player, "place_table");
-				player.sendMessage(Text.translatable("message.ballsports.badminton_court.placed")
-						.formatted(Formatting.GREEN), true);
-			}
-			if (player == null || !player.getAbilities().creativeMode) {
-				context.getStack().decrement(1);
-			}
-		}
-
-		return ActionResult.success(world.isClient);
+					return true;
+				},
+				"place_table");
 	}
 }

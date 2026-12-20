@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.sport.billiards.item;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
+import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
 import net.minecraft.block.BarrelBlock;
@@ -48,6 +49,9 @@ public class BilliardsHallBuilderItem extends Item {
 	public static final int HEIGHT = 7;
 	private static final int HALF_WIDTH = 8;
 	private static final int CENTER_DEPTH = 7;
+	private static final StructureBuilderHelper.Spec SPEC = new StructureBuilderHelper.Spec(
+			1, DEPTH, HALF_WIDTH, -1, HEIGHT, CENTER_DEPTH, 2, 1,
+			40, 4.5, 1.5, 4.0, 0.75F, 1.12F, 0.70F, 1.25F);
 
 	public BilliardsHallBuilderItem(Settings settings) {
 		super(settings);
@@ -61,58 +65,17 @@ public class BilliardsHallBuilderItem extends Item {
 
 	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
-		if (world.isClient) {
-			return TypedActionResult.success(stack);
-		}
-		if (!(world instanceof ServerWorld)) {
-			return TypedActionResult.pass(stack);
-		}
-
-		ServerWorld serverWorld = (ServerWorld) world;
-		Direction forward = user.getHorizontalFacing();
-		Direction right = forward.rotateYClockwise();
-		BlockPos base = user.getBlockPos().down();
-
-		for (int d = 1; d <= DEPTH; d++) {
-			for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
-				for (int y = -1; y <= HEIGHT; y++) {
-					BlockPos p = offset(base, forward, right, d, w, y);
-					if (!serverWorld.isInBuildLimit(p)) {
-						user.sendMessage(Text.translatable("message.ballsports.billiards_hall_out_of_bounds")
-								.formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-					if (serverWorld.getBlockState(p).getHardness(serverWorld, p) < 0.0F) {
-						user.sendMessage(Text.translatable("message.ballsports.billiards_hall_blocked")
-								.formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-				}
-			}
-		}
-
-		buildHall(serverWorld, base, forward, right);
-
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.BLOCK_ANVIL_USE, SoundCategory.BLOCKS, 0.75F, 1.12F);
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 0.70F, 1.25F);
-
-		BlockPos center = offset(base, forward, right, CENTER_DEPTH, 0, 2);
-		serverWorld.spawnParticles(ParticleTypes.HAPPY_VILLAGER,
-				center.getX() + 0.5, center.getY() + 0.5, center.getZ() + 0.5,
-				40, 4.5, 1.5, 4.0, 0.05);
-
-		if (user instanceof ServerPlayerEntity) {
-			user.sendMessage(Text.translatable("message.ballsports.billiards_hall_built")
-					.formatted(Formatting.GREEN), true);
-		}
-		if (!user.getAbilities().creativeMode) {
-			stack.decrement(1);
-		}
-		user.getItemCooldownManager().set(this, 20);
-		return TypedActionResult.success(stack);
+		return StructureBuilderHelper.handleUse(
+				this, world, user, hand, SPEC,
+				Text.translatable("message.ballsports.billiards_hall_out_of_bounds"),
+				Text.translatable("message.ballsports.card_parlor_blocked"),
+				Text.translatable("message.ballsports.billiards_hall_built"),
+				false, null, null,
+				(serverWorld, player, base, forward, right) -> {
+					buildHall(serverWorld, base, forward, right);
+					return true;
+				},
+				null);
 	}
 
 	private static void buildHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {

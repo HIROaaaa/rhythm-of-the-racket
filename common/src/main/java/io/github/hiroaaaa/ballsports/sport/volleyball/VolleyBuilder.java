@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.volleyball;
 
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.match.*;
+import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import net.minecraft.block.*;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyHall;
 import net.minecraft.entity.player.PlayerEntity;
@@ -26,39 +27,48 @@ public final class VolleyBuilder extends Item {
     @Override
     public void appendTooltip(ItemStack stack, TooltipContext context, java.util.List<Text> tooltip,
                               net.minecraft.item.tooltip.TooltipType type) {
-        if (!hall) tooltip.add(Text.translatable(getTranslationKey()+".tip").formatted(Formatting.GRAY));
+        tooltip.add(Text.translatable(getTranslationKey() + ".tip1").formatted(Formatting.AQUA));
+        tooltip.add(Text.translatable(getTranslationKey() + ".tip2").formatted(Formatting.GRAY));
     }
 
     @Override
     public ActionResult useOnBlock(ItemUsageContext context) {
-        if (hall) return ActionResult.PASS;
-        PlayerEntity player = context.getPlayer();
-        if (player == null) return ActionResult.FAIL;
-        World world = context.getWorld();
-        Direction f = context.getHorizontalPlayerFacing();
-        BlockPos center = new ItemPlacementContext(context).getBlockPos().offset(f,beach ? VolleyCourt.BEACH.halfDeckLength() : RULE.halfDeckLength());
-        if (!world.isClient) {
-            if (!place(world,player,center,f,false,beach)) return ActionResult.FAIL;
-            if (!player.isCreative()) context.getStack().decrement(1);
-            player.sendMessage(Text.translatable("volley.placed"),true);
-        }
-        return ActionResult.success(world.isClient);
+        // Delegate to use() so right-clicking a block or air behaves identically.
+        return ActionResult.PASS;
+    }
+
+    private StructureBuilderHelper.Spec spec() {
+        int halfDepth = hall ? VolleyHall.DEPTH : beach ? VolleyCourt.BEACH.halfDeckLength() : RULE.halfDeckLength();
+        int halfWidth = hall ? VolleyHall.WIDTH : beach ? VolleyCourt.BEACH.halfDeckWidth() : RULE.halfDeckWidth();
+        int maxY = hall ? VolleyHall.HEIGHT : 4;
+        int minY = beach ? -1 : 0;
+        int centerDepth = halfDepth + 1;
+        return new StructureBuilderHelper.Spec(
+                1, halfDepth * 2 + 1, halfWidth, minY, maxY, centerDepth, 2, 1,
+                hall ? 64 : 40, hall ? 8.0 : 5.0, hall ? 2.0 : 1.2, hall ? 8.0 : 5.0,
+                hall ? 0.85F : 0.75F, 1.12F, hall ? 0.75F : 0.70F, 1.25F);
     }
 
     @Override
     public TypedActionResult<ItemStack> use(World world, PlayerEntity player, Hand hand) {
-        ItemStack stack = player.getStackInHand(hand);
-        if (world.isClient) return TypedActionResult.success(stack);
-        Direction f = player.getHorizontalFacing();
-        if (!hall) return TypedActionResult.pass(stack);
-        if (!player.isSneaking()) {
-            player.sendMessage(Text.translatable("volley.preview", 2*VolleyHall.DEPTH+1, 2*VolleyHall.WIDTH+1, VolleyHall.HEIGHT), true);
-            return TypedActionResult.fail(stack);
-        }
-        BlockPos center = player.getBlockPos().down().offset(f,VolleyHall.DEPTH+1);
-        if (!place(world,player,center,f,true)) return TypedActionResult.fail(stack);
-        if (!player.isCreative()) stack.decrement(1);
-        return TypedActionResult.success(stack);
+        int halfDepth = hall ? VolleyHall.DEPTH : beach ? VolleyCourt.BEACH.halfDeckLength() : RULE.halfDeckLength();
+        return StructureBuilderHelper.handleUse(
+                this, world, player, hand, spec(),
+                Text.translatable("message.ballsports.hall_out_of_bounds"),
+                Text.translatable("message.ballsports.card_parlor_blocked"),
+                Text.translatable(hall ? "volley.hall_built" : "volley.placed"),
+                true, "volley.obstructed",
+                (serverWorld, p, s, d, w, y) ->
+                        s.getFluidState().isEmpty()
+                                && (s.isAir() || s.isReplaceable()
+                                || beach && y == -1 && (s.isOf(Blocks.SAND) || s.isOf(Blocks.GRAVEL))
+                                || (hall && y == 0 || beach && y == -1) && (s.isOf(Blocks.GRASS_BLOCK)
+                                || s.isOf(Blocks.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SANDSTONE))),
+                (serverWorld, user, base, forward, right) -> {
+                    BlockPos center = base.offset(forward, halfDepth + 1);
+                    return place(serverWorld, user, center, forward, hall, beach);
+                },
+                hall ? "build_hall" : null);
     }
 
     public static boolean place(World world, PlayerEntity player, BlockPos center, Direction f, boolean hall) {

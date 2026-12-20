@@ -44,7 +44,8 @@ public final class XiangqiSettingsScreen extends Screen {
     private int y0;
     private int revision;
     private boolean maidPanel;
-    private boolean confirmStop;
+    private final io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState stopConfirm =
+            new io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState();
     private Dropdown openDropdown = Dropdown.NONE;
     private ButtonWidget diffButton;
     private ButtonWidget speedButton;
@@ -208,25 +209,30 @@ public final class XiangqiSettingsScreen extends Screen {
                 && (client.player.isCreative() || client.player.hasPermissionLevel(2));
         boolean hostNow = table.isHost(local);
         boolean canStop = spectatorMgr || hostNow || (mySeat >= 0 && table.host() == null) || isAdmin;
-        if (table.playing() || table.locked()) {
-            addBtn(8, 180, 150, txt(confirmStop ? "settings.confirm_stop" : "settings.stop"), canStop, () -> {
-                if (confirmStop) {
-                    confirmStop = false;
+        if (table.playing() || table.locked() || table.virtualAiMask() != 0) {
+            boolean armed = stopConfirm.isArmed(System.currentTimeMillis());
+            addBtn(8, 180, 150, txt(armed ? "settings.confirm_stop" : "settings.stop"), canStop, () -> {
+                if (stopConfirm.press(System.currentTimeMillis())) {
                     sendAction(XiangqiTableBlockEntity.ACT_STOP, 0, 0);
                 } else {
-                    confirmStop = true;
+                    if (client != null && client.player != null) {
+                        client.player.sendMessage(txt("settings.confirm_stop_hint"), true);
+                    }
                     clearAndInit();
                 }
             });
         } else if (mySeat >= 0) {
+            stopConfirm.reset();
             addBtn(8, 180, 150, txt(table.isReady(mySeat) ? "btn.unready" : "btn.ready"), true,
                     () -> sendAction(XiangqiTableBlockEntity.ACT_READY, 0, 0));
-        } else if (table.allMaids()) {
-            addBtn(8, 180, 150, txt("btn.start_all_maids"), true, () -> {
+        } else if (table.seatedHumanCount() == 0) {
+            stopConfirm.reset();
+            addBtn(8, 180, 150, txt(table.allMaids() ? "btn.start_all_maids" : "btn.start_with_ai"), true, () -> {
                 sendAction(XiangqiTableBlockEntity.ACT_START, 0, 0);
                 close();
             });
         } else {
+            stopConfirm.reset();
             addBtn(8, 180, 150, txt("btn.join"), table.occupant(0) == null || table.occupant(1) == null,
                     () -> sendAction(XiangqiTableBlockEntity.ACT_JOIN, 0, 0));
         }
@@ -317,7 +323,7 @@ public final class XiangqiSettingsScreen extends Screen {
             close();
             return;
         }
-        if (revision != table.revision()) {
+        if (stopConfirm.expireIfNeeded(System.currentTimeMillis()) || revision != table.revision()) {
             clearAndInit();
         }
     }
@@ -429,7 +435,9 @@ public final class XiangqiSettingsScreen extends Screen {
             context.drawBorder(x0 + 166, ry, 150, 38, GOLD_BORDER);
             String sideTitle = txt("side.short." + (s == 0 ? "red" : "black")).getString();
             UUID occ = table.occupant(s);
-            String occName = occ == null ? txt("seat.vacant").getString() : table.seatDisplayName(s);
+            String occName = table.isVirtualAiSeat(s)
+                    ? Text.translatable("ballsports.virtual_ai.name", s + 1).getString()
+                    : occ == null ? txt("seat.vacant").getString() : table.seatDisplayName(s);
             boolean host = table.owner(s) != null && table.isHost(table.owner(s));
             String role = host ? " [" + txt("seat.host").getString() + "]"
                     : (table.isMaidSeat(s) ? " [" + txt("seat.maid").getString() + "]" : "");
