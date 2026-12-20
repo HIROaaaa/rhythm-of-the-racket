@@ -39,7 +39,8 @@ public class MahjongConfigScreen extends Screen {
     private int scrollOffset = 0;
     private int maxScroll = 0;
     private int totalContentH = 0;
-    private long forceEndConfirmUntilMs = 0L;
+    private final io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState forceEndConfirm =
+            new io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState(FORCE_CONFIRM_TIMEOUT_MS);
 
     private int panelW;
     private int panelH;
@@ -96,8 +97,7 @@ public class MahjongConfigScreen extends Screen {
 
     @Override
     public void tick() {
-        if (forceEndConfirmUntilMs > 0L && System.currentTimeMillis() > forceEndConfirmUntilMs) {
-            forceEndConfirmUntilMs = 0L;
+        if (forceEndConfirm.expireIfNeeded(System.currentTimeMillis())) {
             refreshForceEndLabel();
         }
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
@@ -617,19 +617,19 @@ public class MahjongConfigScreen extends Screen {
         ).dimensions(innerLeft, footerRow2Y, btnW3, 20).build());
 
         this.forceEndBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
-            long now = System.currentTimeMillis();
-            if (forceEndConfirmUntilMs > 0L && now <= forceEndConfirmUntilMs) {
-                forceEndConfirmUntilMs = 0L;
+            if (forceEndConfirm.press(System.currentTimeMillis())) {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.forceEndRound(tablePos));
                 refreshForceEndLabel();
             } else {
-                forceEndConfirmUntilMs = now + FORCE_CONFIRM_TIMEOUT_MS;
+                if (client != null && client.player != null) {
+                    client.player.sendMessage(Text.translatable("button.ballsports.mahjong.force_end_confirm_hint"), true);
+                }
                 refreshForceEndLabel();
             }
         }).dimensions(midX3, footerRow2Y, btnW3, 20).build());
         this.forceEndBtn.active = (view.getPhase() != GamePhase.INIT) && canControl;
         if (!this.forceEndBtn.active) {
-            forceEndConfirmUntilMs = 0L;
+            forceEndConfirm.reset();
         }
         refreshForceEndLabel();
 
@@ -667,7 +667,7 @@ public class MahjongConfigScreen extends Screen {
         if (this.forceEndBtn == null) {
             return;
         }
-        if (forceEndConfirmUntilMs > 0L && System.currentTimeMillis() <= forceEndConfirmUntilMs) {
+        if (forceEndConfirm.isArmed(System.currentTimeMillis())) {
             this.forceEndBtn.setMessage(
                 Text.translatable("button.ballsports.mahjong.force_end_confirm").formatted(Formatting.RED));
         } else if (!this.forceEndBtn.active) {

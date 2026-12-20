@@ -106,6 +106,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
     private final String[] seatNames = new String[4];
     private final boolean[] seatIsHuman = new boolean[4];
     private final int[] seatEntityIds = new int[]{-1, -1, -1, -1};
+    /** Bitmask of empty seats temporarily piloted by entity-free virtual AI during an active match. */
+    private int virtualAiMask = 0;
     private UUID hostUuid;
     private final List<UUID> humanJoinOrder = new ArrayList<UUID>();
 
@@ -461,13 +463,30 @@ public class MahjongTableBlockEntity extends BlockEntity {
         return false;
     }
 
-    public boolean guardStart(ServerPlayerEntity player) {
-        if (!guardControl(player)) return false;
-        if (seatedHumanCount() == 0 && !isAllFourMaids()) {
-            player.sendMessage(Text.translatable("message.ballsports.mahjong.need_four_maids").formatted(Formatting.RED), true);
-            return false;
+    public boolean isVirtualAiSeat(int seat) {
+        return seat >= 0 && seat < 4 && (virtualAiMask & (1 << seat)) != 0 && seatOccupants[seat] == null;
+    }
+
+    public int getVirtualAiMask() {
+        return virtualAiMask;
+    }
+
+    private void fillEmptySeatsWithVirtualAi() {
+        int mask = 0;
+        for (int s = 0; s < 4; s++) {
+            if (seatOccupants[s] == null) {
+                mask |= (1 << s);
+            }
         }
-        return true;
+        virtualAiMask = mask;
+    }
+
+    private void clearVirtualAi() {
+        virtualAiMask = 0;
+    }
+
+    public boolean guardStart(ServerPlayerEntity player) {
+        return guardControl(player);
     }
 
     public String getSeatDisplayName(int seat) {
@@ -570,6 +589,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         if (!(entity instanceof PlayerEntity) && !SeatSpace.clear(entity, pos, MahjongSeatEntity.seatWorldPos(pos, seat))) return -1;
         seatOccupants[seat] = entity.getUuid();
         seatIsHuman[seat] = (entity instanceof PlayerEntity);
+        virtualAiMask &= ~(1 << seat);
         seatNames[seat] = seatIsHuman[seat]
             ? entity.getName().getString()
             : MahjongMaidBridge.tryGetDisplayName(entity);
@@ -768,6 +788,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
             autoDiscardDelayTicks[s] = 0;
             game.clearAutoDiscard(s);
         }
+        clearVirtualAi();
         reconcileHost();
     }
 
@@ -1069,6 +1090,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         animDurationTicks = 1;
         actionEventSeq++;
         lastEventTypeOrdinal = -1;
+        clearVirtualAi();
         rebuildGame();
         applyMaidVoiceMuteStates();
         markDirtyAndSync(false, null);
@@ -1241,6 +1263,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
             wageringSession.reset();
             Arrays.fill(chosenSkills, MahjongSkill.RANDOM);
             animState = TableAnimState.IDLE;
+            fillEmptySeatsWithVirtualAi();
             game.beginSkillSelect(seatHumanMask(), () -> finishSelection(hadPrev));
             markDirtyAndSync(false, null);
             return;
@@ -1256,6 +1279,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         game.clearAllAutoDiscard();
         Arrays.fill(autoDiscardDelayTicks, 0);
+        fillEmptySeatsWithVirtualAi();
         game.startRound(random, dealerSeat, prevalentWind, honba);
         updateSpiritWorld(true);
         idleWaitTicks = 0;
@@ -1283,6 +1307,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         game.setRuleSettings(ruleSettings);
         game.clearAllAutoDiscard();
         Arrays.fill(autoDiscardDelayTicks, 0);
+        fillEmptySeatsWithVirtualAi();
         game.startRound(random, dealerSeat, prevalentWind, honba);
         updateSpiritWorld(true);
         idleWaitTicks = 0;
@@ -1354,13 +1379,15 @@ public class MahjongTableBlockEntity extends BlockEntity {
             List<UUID> winners = new ArrayList<UUID>();
             List<UUID> losers = new ArrayList<UUID>();
             for (GameResult.WinRecord wr : game.getResult().getWinRecords()) {
-                winners.add(seatOccupants[wr.getWinnerSeat()]);
+                UUID winId = seatOccupants[wr.getWinnerSeat()];
+                if (winId != null) winners.add(winId);
                 Entity winnerEnt = findSeatedNonHumanEntity(wr.getWinnerSeat());
                 if (winnerEnt != null) {
                     MahjongMaidBridge.notifyReaction(winnerEnt, MahjongMaidBridge.MahjongMaidEvent.HU, "");
                 }
                 if (!wr.isTsumo() && wr.getLoserSeat() >= 0 && wr.getLoserSeat() < 4) {
-                    losers.add(seatOccupants[wr.getLoserSeat()]);
+                    UUID loseId = seatOccupants[wr.getLoserSeat()];
+                    if (loseId != null) losers.add(loseId);
                     Entity loserEnt = findSeatedNonHumanEntity(wr.getLoserSeat());
                     if (loserEnt != null) {
                         MahjongMaidBridge.notifyReaction(loserEnt, MahjongMaidBridge.MahjongMaidEvent.DEAL_IN, "");
@@ -2203,6 +2230,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         nbt.putInt("Dealer", dealerSeat);
         nbt.putInt("PrevWind", prevalentWind);
         nbt.putInt("Honba", honba);
+        nbt.putInt("VirtualAiMask", virtualAiMask);
         if (hostUuid != null) {
             nbt.putUuid("HostUuid", hostUuid);
         }
@@ -2293,6 +2321,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
             prevalentWind = nbt.getInt("PrevWind");
         }
         honba = nbt.contains("Honba") ? nbt.getInt("Honba") : honba;
+        virtualAiMask = nbt.getInt("VirtualAiMask");
         hostUuid = nbt.containsUuid("HostUuid") ? nbt.getUuid("HostUuid") : null;
         for (int s = 0; s < 4; s++) {
             if (nbt.containsUuid("SeatOcc" + s)) {
@@ -2553,6 +2582,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
     private void onRoundFinished() {
         game.clearAllAutoDiscard();
         Arrays.fill(autoDiscardDelayTicks, 0);
+        clearVirtualAi();
         if (!wageringSession.isMatchActive()) {
             return;
         }
@@ -2752,6 +2782,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         animDurationTicks = 1;
         actionEventSeq++;
         lastEventTypeOrdinal = -1;
+        clearVirtualAi();
         rebuildGame();
     }
 

@@ -170,8 +170,7 @@ public class CardTableBlock extends BlockWithEntity {
                 if (world.isClient) {
                     if (settings) {
                         if (CardTableBlockEntity.openSettings!=null) CardTableBlockEntity.openSettings.accept(table);
-                    } else if (CardTableBlockEntity.openGame!=null
-                            && (seated || table.playing() || table.emptySeatCount()>0)) {
+                    } else if (CardTableBlockEntity.openGame!=null) {
                         CardTableBlockEntity.openGame.accept(table);
                     }
                 } else if (player instanceof net.minecraft.server.network.ServerPlayerEntity) {

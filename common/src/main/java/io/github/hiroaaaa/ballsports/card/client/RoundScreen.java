@@ -22,6 +22,8 @@ import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 import static io.github.hiroaaaa.ballsports.card.CardRules.Game.*;
 
 public final class RoundScreen extends Screen {
+    private final io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState stopConfirm =
+            new io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState();
     private final CardTableBlockEntity table;
     private final CardDisplay.Fan fan=new CardDisplay.Fan();
     private final BitSet picked=fan.picked;
@@ -167,10 +169,18 @@ public final class RoundScreen extends Screen {
         if (seat<0) {
             java.util.UUID me=client.player.getUuid();
             if (!table.playing()) {
+                stopConfirm.reset();
                 if (table.emptySeatCount()>0) button(label("join_seat"),()->send(23,0));
-                if (table.canStartAllMaids()) button(label("start_all_maids"),()->{send(31,0);close();});
+                if (table.seatedHumanCount()==0) button(label(table.canStartAllMaids()?"start_all_maids":"start_with_ai"),()->{send(31,0);close();});
             } else if (table.canManageAsSpectator(me)) {
-                button(label("stop"),()->{send(19,0);close();});
+                boolean armed=stopConfirm.isArmed(System.currentTimeMillis());
+                button(label(armed?"confirm_stop":"stop"),()->{
+                    if (stopConfirm.press(System.currentTimeMillis())) { send(19,0); close(); }
+                    else {
+                        if (client!=null && client.player!=null) client.player.sendMessage(label("confirm_stop_hint"),true);
+                        clearAndInit();
+                    }
+                });
             }
             button(label("settings"),()->client.setScreen(new CardScreen(table)));
             return;
@@ -290,7 +300,10 @@ public final class RoundScreen extends Screen {
         BlockPos p=table.getPos();
         if (table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) close();
         else if (seat>=0 && table.seat(client.player.getUuid())<0) close();
-        else if (seat!=mountedSeat() || version!=table.revision() || table.hand()!=v) clearAndInit();
+        else {
+            if (stopConfirm.expireIfNeeded(System.currentTimeMillis())) clearAndInit();
+            if (seat!=mountedSeat() || version!=table.revision() || table.hand()!=v) clearAndInit();
+        }
     }
     @Override public boolean shouldPause() { return false; }
     @Override public boolean keyPressed(int key,int scan,int mods) {
@@ -569,7 +582,9 @@ public final class RoundScreen extends Screen {
         if (i<0 || i>=table.rules.seats()) return "";
         UUID id=table.occupant(i);
         PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
-        String name=table.maidSeat(i)?table.maidName(i):p==null?"":p.getName().getString();
+        String name=table.virtualAiSeat(i) || table.lastRoundVirtualAiSeat(i)
+                ?Text.translatable("ballsports.virtual_ai.name",i+1).getString()
+                :table.maidSeat(i)?table.maidName(i):p==null?"":p.getName().getString();
         return "#"+(i+1)+" "+textRenderer.trimToWidth(name,54);
     }
 
@@ -627,7 +642,7 @@ public final class RoundScreen extends Screen {
         int speaking=table.rules.voices() && client.world!=null
                 ? table.voiceSubtitle().speakerSeat(client.world.getTime()) : -1;
         for (int i=0;i<pub.hands.length;i++) {
-            if (table.occupant(i)==null) continue;
+            if (table.occupant(i)==null && !table.virtualAiSeat(i) && !table.lastRoundVirtualAiSeat(i)) continue;
             int y=22+i*step;
             boolean turn=i==pub.turn;
             boolean talk=i==speaking;
@@ -775,7 +790,9 @@ public final class RoundScreen extends Screen {
         if (!table.playing()) for (int i=0;i<table.rules.seats();i++) {
             UUID id=table.occupant(i);
             PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
-            String name=table.maidSeat(i)?table.maidName(i):p==null?id==null?"—":"…":p.getName().getString();
+            String name=table.virtualAiSeat(i) || table.lastRoundVirtualAiSeat(i)
+                    ?Text.translatable("ballsports.virtual_ai.name",i+1).getString()
+                    :table.maidSeat(i)?table.maidName(i):p==null?id==null?"—":"…":p.getName().getString();
             boolean host=id!=null && table.isHost(id);
             if (host) name=label("host_tag").getString()+" "+name;
             String prefix=(i==seat?"›":"")+(i+1)+(table.ready(i)?"✓":"");

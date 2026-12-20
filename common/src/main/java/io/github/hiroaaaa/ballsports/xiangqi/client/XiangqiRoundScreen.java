@@ -37,6 +37,8 @@ public final class XiangqiRoundScreen extends Screen {
     private static final int SUB_BG = 0xD2151C19;
 
     private final XiangqiTableBlockEntity table;
+    private final io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState stopConfirm =
+            new io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState();
     private final CardSeatMenu seatMenu = new CardSeatMenu();
     private final List<ButtonWidget> barButtons = new ArrayList<ButtonWidget>();
     private ButtonWidget switchButton;
@@ -164,8 +166,9 @@ public final class XiangqiRoundScreen extends Screen {
 
         if (seat < 0) {
             if (!table.playing()) {
-                if (table.allMaids()) {
-                    addBarButton(txt("btn.start_all_maids"), true, () -> {
+                stopConfirm.reset();
+                if (table.seatedHumanCount() == 0) {
+                    addBarButton(txt(table.allMaids() ? "btn.start_all_maids" : "btn.start_with_ai"), true, () -> {
                         sendAction(XiangqiTableBlockEntity.ACT_START);
                         close();
                     });
@@ -175,14 +178,22 @@ public final class XiangqiRoundScreen extends Screen {
                         clearAndInit();
                     });
                     switchButton = barButtons.get(barButtons.size() - 1);
-                } else {
-                    addBarButton(txt("btn.join"), table.occupant(0) == null || table.occupant(1) == null,
-                            () -> sendAction(XiangqiTableBlockEntity.ACT_JOIN));
+                }
+                if (table.occupant(0) == null || table.occupant(1) == null) {
+                    addBarButton(txt("btn.join"), true, () -> sendAction(XiangqiTableBlockEntity.ACT_JOIN));
                 }
             } else if (spectatorMgr) {
-                addBarButton(txt("settings.stop"), true, () -> {
-                    sendAction(XiangqiTableBlockEntity.ACT_STOP);
-                    close();
+                boolean armed = stopConfirm.isArmed(System.currentTimeMillis());
+                addBarButton(txt(armed ? "settings.confirm_stop" : "settings.stop"), true, () -> {
+                    if (stopConfirm.press(System.currentTimeMillis())) {
+                        sendAction(XiangqiTableBlockEntity.ACT_STOP);
+                        close();
+                    } else {
+                        if (client != null && client.player != null) {
+                            client.player.sendMessage(txt("settings.confirm_stop_hint"), true);
+                        }
+                        clearAndInit();
+                    }
                 });
             }
             addBarButton(txt("btn.settings"), true, () -> client.setScreen(new XiangqiSettingsScreen(table)));
@@ -190,8 +201,7 @@ public final class XiangqiRoundScreen extends Screen {
             boolean ready = table.isReady(seat);
             addBarButton(txt(ready ? "btn.unready" : "btn.ready"), true,
                     () -> sendAction(XiangqiTableBlockEntity.ACT_READY));
-            boolean canStart = table.occupant(0) != null && table.occupant(1) != null
-                    && (table.owner(0) == null || table.isReady(0))
+            boolean canStart = (table.owner(0) == null || table.isReady(0))
                     && (table.owner(1) == null || table.isReady(1));
             addBarButton(txt("btn.start"), canStart, () -> {
                 sendAction(XiangqiTableBlockEntity.ACT_START);
@@ -258,7 +268,7 @@ public final class XiangqiRoundScreen extends Screen {
             close();
             return;
         }
-        if (version != table.revision() || lastPlaying != table.playing()) {
+        if (stopConfirm.expireIfNeeded(System.currentTimeMillis()) || version != table.revision() || lastPlaying != table.playing()) {
             clearAndInit();
         }
     }

@@ -43,9 +43,10 @@ final class TableHud {
     private static String tr(String key,Object... args) { return Text.translatable("board.ballsports."+key,args).getString(); }
     private static String estateText(String key) { return Text.translatable("mono.ballsports."+key).getString(); }
     private String name(int i) {
+        if (t.virtualAiSeat(i)) return Text.translatable("ballsports.virtual_ai.name",i+1).getString();
         if (t.maidSeat(i)) return t.maidName(i);
         PlayerEntity player=t.occupant(i)==null?null:mc.world.getPlayerByUuid(t.occupant(i));
-        return player==null?"#"+(i+1):player.getName().getString();
+        return player==null?Text.translatable("ballsports.virtual_ai.name",i+1).getString():player.getName().getString();
     }
     private void panel(Rect r,int edge) {
         c.fill(r.x,r.y,r.x+r.w,r.y+r.h,0xc0000000|edge);
@@ -91,7 +92,7 @@ final class TableHud {
         panel(r,active?GOLD:0x6384a2);
         int x=r.x+4,y=r.y+2;
         int color=air!=null?air.color(i):i;
-        boolean hasAi=t.maidSeat(i);
+        boolean hasAi=t.aiSeat(i);
         boolean mOut=m!=null && ((mask>>i&1)==0 || m.phase==Monopoly.OUT && i==turn);
         boolean mJail=m!=null && !mOut && m.jail[i]>0;
         boolean hasRightIcon=p!=null || mOut || mJail;

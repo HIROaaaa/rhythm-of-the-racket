@@ -57,12 +57,16 @@ public abstract class CardRound {
     }
 
     public static CardRound create(CardRules rules, Random random, int button, int[] stacks) {
+        return create(rules, random, button, stacks, -1);
+    }
+
+    public static CardRound create(CardRules rules, Random random, int button, int[] stacks, int activeMask) {
         switch (rules.game()) {
             case DOU_DIZHU: return new LandlordRound(rules,random,button);
             case UNO: return new UnoRound(rules,random,button);
             case TEXAS_HOLDEM: return new PokerRound(rules,random,button,stacks);
             case ZHA_JIN_HUA: return new ThreeRound(rules,random,button);
-            default: return new DealerRound(rules,random);
+            default: return new DealerRound(rules,random,activeMask);
         }
     }
 

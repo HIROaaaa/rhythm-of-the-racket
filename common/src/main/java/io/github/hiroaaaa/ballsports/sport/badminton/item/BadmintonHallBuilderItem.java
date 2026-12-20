@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.item;
 
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
+import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.SportType;
@@ -51,6 +52,9 @@ public class BadmintonHallBuilderItem extends Item {
 	public static final int DEPTH = 47;
 	public static final int HEIGHT = 24;
 	public static final int CENTER_DEPTH = 24;
+	private static final StructureBuilderHelper.Spec SPEC = new StructureBuilderHelper.Spec(
+			1, DEPTH, HALF_WIDTH, -1, HEIGHT, CENTER_DEPTH, 2, 1,
+			64, 8.0, 2.0, 8.0, 0.9F, 1.05F, 0.85F, 1.25F);
 
 	public BadmintonHallBuilderItem(Settings settings) {
 		super(settings);
@@ -64,60 +68,22 @@ public class BadmintonHallBuilderItem extends Item {
 
 	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
-		if (world.isClient) {
-			return TypedActionResult.success(stack);
-		}
-		if (!(world instanceof ServerWorld)) {
-			return TypedActionResult.pass(stack);
-		}
-
-		ServerWorld serverWorld = (ServerWorld) world;
-		Direction forward = user.getHorizontalFacing();
-		Direction right = forward.rotateYClockwise();
-		BlockPos base = user.getBlockPos().down();
-
-		for (int d = 1; d <= DEPTH; d++) {
-			for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
-				for (int y = -1; y <= HEIGHT; y++) {
-					BlockPos p = offset(base, forward, right, d, w, y);
-					if (!serverWorld.isInBuildLimit(p)) {
-						user.sendMessage(Text.translatable("message.ballsports.hall_out_of_bounds").formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-					BlockState existing = serverWorld.getBlockState(p);
-					if (!serverWorld.getWorldBorder().contains(p) || !serverWorld.canPlayerModifyAt(user,p)
-							|| existing.hasBlockEntity() || !existing.getFluidState().isEmpty()
-							|| existing.getHardness(serverWorld, p) < 0.0F
-							|| !(existing.isAir() || existing.isReplaceable() || y <= 0 && (existing.isOf(Blocks.GRASS_BLOCK)
-							|| existing.isOf(Blocks.STONE) || existing.isOf(Blocks.DIRT) || existing.isOf(Blocks.SAND)))) {
-						user.sendMessage(Text.translatable("message.ballsports.hall_obstacle",p.toShortString()).formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-				}
-			}
-		}
-
-		buildBadmintonHall(serverWorld, base, forward, right);
-
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.BLOCK_ANVIL_USE, SoundCategory.BLOCKS, 0.9F, 1.05F);
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 0.85F, 1.25F);
-		BlockPos center = offset(base, forward, right, CENTER_DEPTH, 0, 2);
-		serverWorld.spawnParticles(ParticleTypes.HAPPY_VILLAGER,
-				center.getX() + 0.5, center.getY() + 0.5, center.getZ() + 0.5,
-				64, 8.0, 2.0, 8.0, 0.04);
-
-		if (user instanceof ServerPlayerEntity) {
-			BallSportsAdvancements.grant((ServerPlayerEntity) user, "build_hall");
-			user.sendMessage(Text.translatable("message.ballsports.badminton_hall_built").formatted(Formatting.GREEN), true);
-		}
-		if (!user.getAbilities().creativeMode) {
-			stack.decrement(1);
-		}
-		user.getItemCooldownManager().set(this, 20);
-		return TypedActionResult.success(stack);
+		return StructureBuilderHelper.handleUse(
+				this, world, user, hand, SPEC,
+				Text.translatable("message.ballsports.hall_out_of_bounds"),
+				Text.translatable("message.ballsports.card_parlor_blocked"),
+				Text.translatable("message.ballsports.badminton_hall_built"),
+				true, "message.ballsports.hall_obstacle",
+				(serverWorld, p, existing, d, w, y) ->
+						existing.getFluidState().isEmpty()
+								&& (existing.isAir() || existing.isReplaceable()
+								|| y <= 0 && (existing.isOf(Blocks.GRASS_BLOCK)
+								|| existing.isOf(Blocks.STONE) || existing.isOf(Blocks.DIRT) || existing.isOf(Blocks.SAND))),
+				(serverWorld, player, base, forward, right) -> {
+					buildBadmintonHall(serverWorld, base, forward, right);
+					return true;
+				},
+				"build_hall");
 	}
 
 	public static void buildBadmintonHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
