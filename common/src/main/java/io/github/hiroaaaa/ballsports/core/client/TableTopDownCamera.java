@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.client.AirClient;
 import io.github.hiroaaaa.ballsports.card.MinigameCameraPreset;
 import io.github.hiroaaaa.ballsports.aeroplane.AirBoard;
+import io.github.hiroaaaa.ballsports.card.BoardHud;
 import io.github.hiroaaaa.ballsports.card.CardTableBlock;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
@@ -135,7 +136,7 @@ public final class TableTopDownCamera {
     public static boolean boardKey(MinecraftClient mc,int key,int action) {
         if ((key!=81 && key!=69 && key!=82) || !boardView(mc)) return false;
         if (action==1) {
-            AIR.rotate(key==81?-1:key==69?1:0);
+            AIR.rotate(AirBoard.View.quarterForKey(key));
             airX=airY=0;
         }
         return true;
@@ -323,12 +324,16 @@ public final class TableTopDownCamera {
         if (!STATE.isSeated()) {
             return false;
         }
-        if (AirClient.seated(mc)!=null) {
-            if (MinigameCameraPreset.blend(AirClient.seated(mc).party,0)>0) return true;
+        CardTableBlockEntity seated = AirClient.seated(mc);
+        if (seated != null) {
+            if (MinigameCameraPreset.blend(seated.party,0)>0) return true;
             right=false;
             AIR.cycle();
             airX=airY=0;
-            mc.player.sendMessage(Text.translatable("air.ballsports.view"+AIR.mode),true);
+            int mask = seated.party != null ? seated.party.mask : seated.mono != null ? seated.mono.mask : seated.air.mask;
+            if (BoardHud.shouldSendViewToast(mask != 0)) {
+                mc.player.sendMessage(Text.translatable("air.ballsports.view"+AIR.mode),true);
+            }
             return true;
         }
         thirdPersonOrbit = false;

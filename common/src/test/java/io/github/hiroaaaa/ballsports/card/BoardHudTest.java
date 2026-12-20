@@ -136,6 +136,8 @@ class BoardHudTest {
 
     @Test void keysBarFloatingAndNameSpacing() {
         assertFalse(BoardHud.keysBarHasBackground());
+        assertFalse(BoardHud.shouldSendViewToast(true));
+        assertTrue(BoardHud.shouldSendViewToast(false));
         assertEquals(4,BoardHud.NAME_GAP);
         // Verify >= 4px safe spacing between name text, AI badge, and right icon in all combinations.
         assertTrue(BoardHud.TEXT_OFFSET+BoardHud.seatNameTextWidth(true,true)+BoardHud.NAME_GAP<=BoardHud.AI_BADGE_WITH_RIGHT_X);

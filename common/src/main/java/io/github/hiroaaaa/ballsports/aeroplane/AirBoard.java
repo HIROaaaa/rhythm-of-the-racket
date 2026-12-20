@@ -6,6 +6,13 @@ public final class AirBoard {
     public static final double UNIT=.119, TOP=.985;
     public static final double[] DIE_X={0,0,90,0,0,-90,180}, DIE_Z={0,0,0,90,-90,0,0};
 
+    /** Center position on the 52-square outer circuit for square index {@code 0..51}. */
+    public static double[] ringPoint(int square) {
+        int sq=((square%52)+52)%52;
+        double a=sq*Math.PI/26;
+        return new double[]{-6.8*UNIT*Math.cos(a),-6.8*UNIT*Math.sin(a)};
+    }
+
     public static double[] point(int id,int p) {
         int c=id/4;
         double x,z;
@@ -15,8 +22,7 @@ public final class AirBoard {
         } else if (p==0) {
             x=-7.22; z=-2.72;
         } else if (p<=50) {
-            double a=AirGame.square(c,p)*Math.PI/26;
-            return new double[]{-6.8*UNIT*Math.cos(a),-6.8*UNIT*Math.sin(a)};
+            return ringPoint(AirGame.square(c,p));
         } else {
             x=p-57;
             z=0;
@@ -75,6 +81,10 @@ public final class AirBoard {
         public double raised,vertical,yaw,zoom=1;
         private double origin,target,elapsed=8,goal=1;
         private boolean dragging;
+        /** Maps GLFW key codes for Q (81), E (69), and R (82) to 90-degree yaw steps (+1 left, -1 right, 0 reset). */
+        public static int quarterForKey(int glfwKey) {
+            return glfwKey==81?1:glfwKey==69?-1:0;
+        }
         public void rotate(int quarter) {
             dragging=false;
             origin=yaw;

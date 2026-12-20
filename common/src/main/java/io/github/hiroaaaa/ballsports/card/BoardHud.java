@@ -41,6 +41,9 @@ public final class BoardHud {
     /** Whether the bottom key-hint bar draws a solid panel background (false: clean floating text only). */
     public static boolean keysBarHasBackground() { return false; }
 
+    /** Whether to emit the legacy actionbar view-mode toast (suppressed when TableHud draws the bottom key bar). */
+    public static boolean shouldSendViewToast(boolean tableHudKeysVisible) { return !tableHudKeysVisible; }
+
     public static final class Rect {
         public final int x,y,w,h;
         Rect(int x,int y,int w,int h) { this.x=x; this.y=y; this.w=w; this.h=h; }

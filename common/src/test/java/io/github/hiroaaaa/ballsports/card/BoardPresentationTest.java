@@ -34,6 +34,23 @@ class BoardPresentationTest {
         v.rotate(-1); v.reset(); v.step(1);
         assertEquals(0,v.yaw);
         assertEquals(1,v.zoom);
+
+        // Intuitive Q/E key mapping: Q (81) -> +90 deg yaw (board turns left/CCW), E (69) -> -90 deg, R (82) -> reset.
+        assertEquals(1,AirBoard.View.quarterForKey(81));
+        assertEquals(-1,AirBoard.View.quarterForKey(69));
+        assertEquals(0,AirBoard.View.quarterForKey(82));
+        v.rotate(AirBoard.View.quarterForKey(81));
+        v.step(.4);
+        assertEquals(90,v.yaw,1e-7);
+        v.rotate(AirBoard.View.quarterForKey(69));
+        v.step(.4);
+        assertEquals(0,v.yaw,1e-7);
+        v.rotate(AirBoard.View.quarterForKey(69));
+        v.step(.4);
+        assertEquals(-90,v.yaw,1e-7);
+        v.rotate(AirBoard.View.quarterForKey(82));
+        v.step(.4);
+        assertEquals(0,v.yaw,1e-7);
     }
     @ParameterizedTest @ValueSource(ints={0,1,2,3})
     void screenAxes(int side) {
@@ -42,6 +59,24 @@ class BoardPresentationTest {
             assertEquals(key,MinigameCameraPreset.project(key,MinigameCameraPreset.yaw(r),r));
         assertEquals(2,MinigameCameraPreset.project(4,270+side*90,r));
         assertEquals(8,MinigameCameraPreset.project(2,270+side*90,r));
+        // Verify WASD screen projection and 3D plane picking across Q/E rotated yaw steps.
+        AirBoard.View v=new AirBoard.View();
+        int[] planes=new int[16];
+        java.util.Arrays.fill(planes,-1);
+        double[] target=AirBoard.slot(planes,3);
+        for (int step=0;step<4;step++) {
+            double camYaw=MinigameCameraPreset.yaw(r)+v.yaw;
+            assertEquals(MinigameCameraPreset.project(1,camYaw,r),
+                    MinigameCameraPreset.project(1,MinigameCameraPreset.yaw(r+Math.toRadians(v.yaw)),r));
+            double rad=Math.toRadians(v.yaw);
+            double ox=target[0]+Math.sin(rad)*0.6, oz=target[2]+Math.cos(rad)*0.6;
+            double oy=target[1]+2.0;
+            double dx=target[0]-ox, dy=(target[1]+0.032)-oy, dz=target[2]-oz;
+            double len=Math.sqrt(dx*dx+dy*dy+dz*dz);
+            assertEquals(3,AirBoard.pick(planes,15,new double[]{ox,oy,oz},new double[]{dx/len,dy/len,dz/len}));
+            v.rotate(AirBoard.View.quarterForKey(81));
+            v.step(.4);
+        }
     }
     @Test void ownershipAndRisk() {
         Monopoly g=new Monopoly();
