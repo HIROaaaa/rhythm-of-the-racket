@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class StarlightPartyNewGamesTest {
     @Test void balancedRotationAndModes() {
         int seen4=0,prevMode=-1;
-        for (int round=1;round<=20;round++) {
+        for (int round=1;round<=PartyArena.GAME_COUNT;round++) {
             PartyArena a=new PartyArena();
             a.start(15,round);
             int mode=PartyArena.isFfa(a.game)?0:PartyArena.isBoss(a.game)?2:1;
@@ -24,18 +24,18 @@ class StarlightPartyNewGamesTest {
             else if (PartyArena.isBoss(g)) boss++;
             else team++;
         }
-        assertEquals(5,ffa);
-        assertEquals(3,team);
+        assertEquals(7,ffa);
+        assertEquals(4,team);
         assertEquals(2,boss);
         for (int mask:new int[]{3,5,7,11,13}) {
             int seenSolo=0;
-            for (int round=1;round<=5;round++) {
+            for (int round=1;round<=8;round++) {
                 PartyArena a=new PartyArena();
                 a.start(mask,round);
-                assertTrue(PartyArena.isFfa(a.game));
+                assertTrue(a.ffa());
                 seenSolo|=1<<a.game;
             }
-            assertEquals(5,Integer.bitCount(seenSolo));
+            assertEquals(8,Integer.bitCount(seenSolo));
         }
     }
 
@@ -44,6 +44,9 @@ class StarlightPartyNewGamesTest {
         assertEquals(86,MinigameCameraPreset.MEMORY.pitch,1e-6);
         assertEquals(48,MinigameCameraPreset.RELAY.pitch,1e-6);
         assertEquals(46,MinigameCameraPreset.HAMMER.pitch,1e-6);
+        assertEquals(58,MinigameCameraPreset.ZONE.pitch,1e-6);
+        assertEquals(52,MinigameCameraPreset.CROWN.pitch,1e-6);
+        assertEquals(50,MinigameCameraPreset.LASER.pitch,1e-6);
         PartyArena a=new PartyArena();
         a.start(15,3);
         assertEquals(PartyArena.REDLIGHT,a.game);

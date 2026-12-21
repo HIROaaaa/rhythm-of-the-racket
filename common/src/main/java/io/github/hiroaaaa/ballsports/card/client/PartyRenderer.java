@@ -324,8 +324,24 @@ final class PartyRenderer {
         m.box(0,0,0,s*.34,s*.34,s*.32,WHITE);
         a.pop();
     }
+    private static void crownModel(Mesh m,double x,double y,double z,double now) {
+        MatrixStack a=m.matrices;
+        a.push();
+        a.translate(x,y,z);
+        a.multiply(RotationAxis.POSITIVE_Y.rotation((float)(now*.12)));
+        m.box(0,0,0,.095,.034,.095,GOLD);
+        m.box(0,.022,0,.068,.028,.068,0x7b33a8);
+        for (int j=0;j<4;j++) {
+            a.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90));
+            m.box(0,.048,.04,.028,.038,.018,GOLD);
+            m.box(0,.068,.042,.016,.016,.016,j%2==0?0x58f0ff:0xff5a8a);
+        }
+        m.box(0,.06,.0,.022,.024,.022,WHITE);
+        a.pop();
+    }
     private static void arena(CardTableBlockEntity t,Mesh m,PartyArena a,double now,float delta) {
         int game=a.game;
+        int me=MinecraftClient.getInstance().player!=null?t.seat(MinecraftClient.getInstance().player.getUuid()):-1;
         MatrixStack mat=m.matrices;
         Effects fx=EFFECTS.computeIfAbsent(t,key->new Effects());
         fx.update(a);
@@ -399,20 +415,85 @@ final class PartyRenderer {
                 pattern(m,a.target,.44,.020);
             }
             mat.pop();
-        } else if (game==PartyArena.HAMMER) {
-            m.box(0,-.02,0,2,.022,2,0x191d2b);
-            // Circular stone-patterned ring arena.
+        } else if (game==PartyArena.HAMMER || game==PartyArena.LASER) {
+            m.box(0,-.02,0,2,.022,2,game==PartyArena.LASER?0x111524:0x191d2b);
+            // Circular stone-patterned / obsidian energy ring arena.
+            int c1=game==PartyArena.LASER?0x262d47:0x565e73,c2=game==PartyArena.LASER?0x1f253b:0x4b5266;
             for (int seg=0;seg<24;seg++) {
                 double ang=seg*PI/12;
                 mat.push();
                 mat.multiply(RotationAxis.POSITIVE_Y.rotation((float)ang));
-                m.box(0,0,.45,.26,.042,.9,seg%2==0?0x565e73:0x4b5266);
-                m.box(0,.042,.91,.26,.014,.04,seg%3==0?GOLD:0x788199);
+                m.box(0,0,.45,.26,.042,.9,seg%2==0?c1:c2);
+                m.box(0,.042,.91,.26,.014,.04,seg%3==0?GOLD:game==PartyArena.LASER?0x5575a8:0x788199);
                 mat.pop();
             }
-            m.box(0,.003,0,.38,.041,.38,0x3f4659);
-            ring(m,0,.046,0,.22,now*.04,0x7e87a1);
-        } else m.box(0,0,0,2,.042,2,game==4?0x217d81:game==PartyArena.RELAY?0x29354f:INK);
+            m.box(0,.003,0,.38,.041,.38,game==PartyArena.LASER?0x333c5d:0x3f4659);
+            ring(m,0,.046,0,game==PartyArena.LASER?.56:.22,now*.04,game==PartyArena.LASER?0x4f7cc4:0x7e87a1);
+            if (game==PartyArena.LASER) {
+                ring(m,0,.046,0,.30,-now*.05,0x3f649c);
+                int warnCol=a.charge>0 && (a.time/2)%2==0?GOLD:0xff4472;
+                // Center rotating turret emitter.
+                m.box(0,.043,0,.18,.11,.18,0x49356e);
+                m.box(0,.155,0,.11,.08,.11,a.charge>0?GOLD:0x78e8ff);
+                ring(m,0,.075,0,PartyArena.LASER_CENTER_R*.002,now*.18*a.subRound,warnCol);
+                int beams=a.subPhase==1?2:1;
+                for (int b=0;b<beams;b++) {
+                    double rad=toRadians((a.angle+b*1800)/10.0);
+                    double bx=cos(rad),bz=sin(rad);
+                    for (int s=0;s<18;s++) {
+                        double r=(PartyArena.LASER_CENTER_R+s*21)*.002;
+                        double w=s%3==0?.056:.042;
+                        int col=a.charge>0 && (a.time/2)%2==0?WHITE:(s%2==0?0xff3666:0xff7496);
+                        m.box(bx*r,.085,bz*r,w,.036,w,col);
+                        m.box(bx*r,.092,bz*r,w*.52,.018,w*.52,WHITE);
+                    }
+                }
+                if (a.charge>0 && a.beamTarget==1) {
+                    // Preview faint dashed opposite beam before beam 2 turns on.
+                    double rad=toRadians((a.angle+1800)/10.0);
+                    double bx=cos(rad),bz=sin(rad);
+                    for (int s=1;s<16;s+=2) {
+                        double r=(PartyArena.LASER_CENTER_R+s*24)*.002;
+                        m.box(bx*r,.06,bz*r,.03,.014,.03,GOLD);
+                    }
+                }
+            }
+        } else {
+            m.box(0,0,0,2,.042,2,game==4?0x217d81:game==PartyArena.RELAY?0x29354f:game==PartyArena.ZONE?0x1f2b42:game==PartyArena.CROWN?0x272042:INK);
+            if (game==PartyArena.ZONE) {
+                ring(m,0,.046,0,.38,0,0x3c527a);
+                ring(m,0,.046,0,.74,0,0x2e4060);
+                double zx=a.ox[0]*.002,zz=a.oz[0]*.002,zr=PartyArena.ZONE_R*.002;
+                int zCol=a.beamTarget<0?GOLD:COLORS[a.ffa()?a.beamTarget:a.beamTarget];
+                boolean blink=a.subPhase==1 && (a.time/3)%2==0;
+                int ringCol=blink?WHITE:zCol;
+                for (int j=0;j<24;j++) {
+                    double ang=j*PI/12+now*.05;
+                    m.box(zx+zr*cos(ang),.056,zz+zr*sin(ang),.032,.018,.032,j%4==0?WHITE:ringCol);
+                }
+                ring(m,zx,.085,zz,zr*.65,-now*.08,ringCol);
+                m.box(zx,.046,zz,zr*1.3,.005,zr*1.3,ringCol);
+                for (int c=0;c<4;c++) {
+                    double ang=c*PI/2+now*.04;
+                    m.box(zx+zr*cos(ang),.16,zz+zr*sin(ang),.018,.22,.018,ringCol);
+                }
+                if (a.kind[1]!=0) {
+                    double nx=a.ox[1]*.002,nz=a.oz[1]*.002;
+                    for (int j=0;j<16;j++) if ((j+(int)(now/2))%2==0) {
+                        double ang=j*PI/8;
+                        m.box(nx+zr*cos(ang),.054,nz+zr*sin(ang),.028,.014,.028,0x58f2ff);
+                    }
+                }
+            } else if (game==PartyArena.CROWN) {
+                ring(m,0,.046,0,.22,now*.04,GOLD);
+                ring(m,0,.046,0,.62,-now*.03,0x6e4cc2);
+                if (a.beamTarget<0) {
+                    double cx=a.ox[0]*.002,cz=a.oz[0]*.002;
+                    ring(m,cx,.058,cz,.12,now*.12,GOLD);
+                    crownModel(m,cx,.12+.024*sin(now*.18),cz,now);
+                }
+            }
+        }
         if (game==2 || game==PartyArena.REDLIGHT) {
             for (int s=-1;s<=1;s+=2) {
                 for (int d=-1;d<=1;d+=2) m.box(s*.9,.043,d*.96,.038,.28,.04,WHITE);
@@ -578,16 +659,32 @@ final class PartyRenderer {
         for (int i=0;i<4;i++) if (a.has(i) && (a.out[i]==0 || game==2 || game==PartyArena.REDLIGHT)) {
             double x=(prev.x[i]+(a.x[i]-prev.x[i])*delta)*.002,z=(prev.z[i]+(a.z[i]-prev.z[i])*delta)*.002;
             double y=.045+(game==5 && i==a.boss?.07:0);
-            if (!PartyArena.isFfa(game)) m.box(x,y,z,.116,.005,.116,COLORS[a.team[i]]);
+            if (!a.ffa()) {
+                int teamCol=PartyArena.isBoss(game)?(i==a.boss?GOLD:0x65bcff):COLORS[a.team[i]];
+                m.box(x,y,z,.124,.006,.124,teamCol);
+                ring(m,x,y+.008,z,.095,now*.1*(a.team[i]==0?1:-1),teamCol);
+                if (me>=0 && a.has(me) && a.team[i]==a.team[me] && i!=me) {
+                    ring(m,x,y+.014,z,.13,now*.16,WHITE);
+                }
+            }
             double jumpDiv=game==1?17.:game==2?12.:game==5?PartyArena.DASH_TICKS:
                     game==PartyArena.HAMMER?PartyArena.HAMMER_JUMP_TICKS:
+                    game==PartyArena.LASER?PartyArena.LASER_JUMP_TICKS:
+                    game==PartyArena.CROWN?PartyArena.CROWN_DASH_TICKS:
                     game==PartyArena.REDLIGHT?PartyArena.RED_DASH_TICKS:
                     game==PartyArena.MEMORY?6.:game==PartyArena.RELAY?PartyArena.DASH_TICKS:5.;
-            if (a.jump[i]>0) y+=(game==PartyArena.HAMMER?.19:.14)*arc(a.jump[i]/jumpDiv);
-            if ((game==5 || game==PartyArena.RELAY) && a.jump[i]>0) for (int k=1;k<=4;k++)
+            if (a.jump[i]>0) {
+                if (game==PartyArena.ZONE) ring(m,x,y+.025,z,.08+(.16*(6-a.jump[i])/5.),now*.25,0x64f4ff);
+                else y+=(game==PartyArena.HAMMER || game==PartyArena.LASER?.19:.14)*arc(a.jump[i]/jumpDiv);
+            }
+            if ((game==5 || game==PartyArena.RELAY || game==PartyArena.CROWN) && a.jump[i]>0) for (int k=1;k<=4;k++)
                 m.box(x+(prev.x[i]-a.x[i])*.002*k,y+.05,z+(prev.z[i]-a.z[i])*.002*k,.033,.063,.033,COLORS[i]);
             if (game==PartyArena.RELAY && a.boost[i]>0) ring(m,x,y+.015,z,.095,now*.25,0x63f5c8);
             figure(m,i,x,y,z,now,game==2 || (a.input[i]&15)!=0,a.stun[i]>0);
+            if (game==PartyArena.CROWN && a.beamTarget==i) {
+                crownModel(m,x,y+.22+.014*sin(now*.2),z,now);
+                if (a.beamTimer>0) ring(m,x,y+.08,z,.115,now*.32,0x5cf2ff);
+            }
             if (game==PartyArena.REDLIGHT && a.out[i]!=0) spray(m,x,z,((a.time%20)+delta)/20.,GOLD,false);
             if (game==PartyArena.RELAY && a.carry[i]>0) {
                 int col=a.carry[i]==3?RAINBOW[((int)(now*.35))%RAINBOW.length]:GOLD;
