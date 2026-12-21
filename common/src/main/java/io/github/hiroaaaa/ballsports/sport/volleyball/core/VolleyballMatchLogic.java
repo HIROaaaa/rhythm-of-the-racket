@@ -7,6 +7,11 @@ public final class VolleyballMatchLogic {
 
     public static final int CANCEL_DIVE = 4;
     public static final int DIVE = 12, RECOVERY = 22;
+    public static final int RALLY_IDLE_TIMEOUT_TICKS = 400;
+
+    public static boolean rallyTimedOut(int age, int lastHit) {
+        return age - lastHit > RALLY_IDLE_TIMEOUT_TICKS;
+    }
 
     // Tightened cylindrical hit envelopes relative to actor center (X/Z) and eye Y.
     public static final double NORMAL_HIT_HORIZ_RADIUS = 1.55;
