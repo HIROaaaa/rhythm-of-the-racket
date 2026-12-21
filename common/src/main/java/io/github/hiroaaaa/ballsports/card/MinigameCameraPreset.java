@@ -2,7 +2,8 @@ package io.github.hiroaaaa.ballsports.card;
 
 public enum MinigameCameraPreset {
     METEOR(45,2.18), ICE(86,2.05), RACE(34,2.35), PAINT(90,1.98), ORB(45,2.1), BOSS(45,2.25),
-    REDLIGHT(36,2.38), MEMORY(86,2.05), RELAY(48,2.20), HAMMER(46,2.22);
+    REDLIGHT(36,2.38), MEMORY(86,2.05), RELAY(48,2.20), HAMMER(46,2.22),
+    ZONE(58,2.15), CROWN(52,2.18), LASER(50,2.24);
     public final double pitch,height,distance;
     MinigameCameraPreset(double pitch,double radius) {
         this.pitch=pitch;

@@ -71,10 +71,21 @@ class StarlightPartyBoardTest {
                     assertArrayEquals(g.snapshot(),copy.snapshot());
                 }
             }
-            assertEquals((1<<PartyArena.GAME_COUNT)-1,seen);
+            assertEquals(10,Integer.bitCount(seen));
             assertEquals(WON,g.phase);
             assertEquals(10,g.round);
         }
+        // Full 13-round game visits every minigame exactly once with zero duplicates.
+        g.limit=PartyArena.GAME_COUNT;
+        g.start(15,r);
+        int allSeen=0;
+        for (int tick=0;tick<45000 && g.active();tick++) {
+            g.tick(r,15,2,true);
+            if (g.phase==PLAY && g.age==10) allSeen|=1<<g.arena.game;
+        }
+        assertEquals((1<<PartyArena.GAME_COUNT)-1,allSeen);
+        assertEquals(WON,g.phase);
+        g.limit=10;
     }
     @Test void dynamicStarPriceAndAi() {
         g.start(15,r);
