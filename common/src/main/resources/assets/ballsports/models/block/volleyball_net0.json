@@ -1,1 +1,81 @@
-{"ambientocclusion":false,"textures":{"wire":"minecraft:block/black_concrete","tape":"minecraft:block/white_concrete","red":"minecraft:block/red_concrete","pad":"minecraft:block/blue_wool","steel":"minecraft:block/iron_block","dark":"minecraft:block/polished_deepslate","cap":"minecraft:block/light_blue_concrete","gold":"minecraft:block/gold_block","particle":"minecraft:block/blue_wool"},"elements":[{"from":[0.88,6.4,7.91],"to":[1.12,16,8.09],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[2.88,6.4,7.91],"to":[3.12,16,8.09],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[4.88,6.4,7.91],"to":[5.12,16,8.09],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[6.88,6.4,7.91],"to":[7.12,16,8.09],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[8.88,6.4,7.91],"to":[9.120000000000001,16,8.09],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[10.88,6.4,7.91],"to":[11.120000000000001,16,8.09],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[12.88,6.4,7.91],"to":[13.120000000000001,16,8.09],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[14.88,6.4,7.91],"to":[15.120000000000001,16,8.09],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[0,8,7.89],"to":[16,8.2,8.11],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[0,10,7.89],"to":[16,10.2,8.11],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[0,12,7.89],"to":[16,12.2,8.11],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[0,14,7.89],"to":[16,14.2,8.11],"faces":{"north":{"texture":"#wire"},"south":{"texture":"#wire"},"west":{"texture":"#wire"},"east":{"texture":"#wire"},"up":{"texture":"#wire"},"down":{"texture":"#wire"}}},{"from":[0,6.4,7.64],"to":[16,7.34,8.36],"faces":{"north":{"texture":"#tape"},"south":{"texture":"#tape"},"west":{"texture":"#tape"},"east":{"texture":"#tape"},"up":{"texture":"#tape"},"down":{"texture":"#tape"}}}]}
+{
+  "ambientocclusion": false,
+  "textures": {
+    "wire": "ballsports:block/volley_mesh",
+    "tape": "minecraft:block/white_concrete",
+    "red": "minecraft:block/red_concrete",
+    "pad": "minecraft:block/blue_wool",
+    "steel": "minecraft:block/iron_block",
+    "dark": "minecraft:block/polished_deepslate",
+    "cap": "minecraft:block/light_blue_concrete",
+    "gold": "minecraft:block/gold_block",
+    "particle": "minecraft:block/blue_wool"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        6.4,
+        7.64
+      ],
+      "to": [
+        16,
+        7.34,
+        8.36
+      ],
+      "faces": {
+        "north": {
+          "texture": "#tape"
+        },
+        "south": {
+          "texture": "#tape"
+        },
+        "west": {
+          "texture": "#tape"
+        },
+        "east": {
+          "texture": "#tape"
+        },
+        "up": {
+          "texture": "#tape"
+        },
+        "down": {
+          "texture": "#tape"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        7.34,
+        7.91
+      ],
+      "to": [
+        16,
+        16,
+        8.09
+      ],
+      "faces": {
+        "north": {
+          "texture": "#wire",
+          "uv": [
+            0,
+            0,
+            16,
+            8.66
+          ]
+        },
+        "south": {
+          "texture": "#wire",
+          "uv": [
+            0,
+            0,
+            16,
+            8.66
+          ]
+        }
+      }
+    }
+  ],
+  "render_type": "minecraft:cutout"
+}

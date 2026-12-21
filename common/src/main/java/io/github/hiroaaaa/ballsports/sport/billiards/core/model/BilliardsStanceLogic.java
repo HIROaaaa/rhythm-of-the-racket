@@ -337,6 +337,41 @@ public final class BilliardsStanceLogic {
 		return maxThrust * (1.0 - t);
 	}
 
+	/** Aim geometry depends on the ordered live ball positions, not spin or interpolation. */
+	public static final class AimCache {
+		private final BallId[] ids = new BallId[BallId.TOTAL_COUNT];
+		private final double[] x = new double[ids.length];
+		private final double[] z = new double[ids.length];
+		private int count = -1;
+		private TableDimensions dimensions;
+		private double angle;
+		private AimGuidePreview preview;
+
+		public AimGuidePreview update(TableDimensions dims, List<BallState> balls, double yaw) {
+			if (balls.size() > ids.length) return computeAimGuide(dims, balls, yaw);
+			boolean changed = dimensions != dims || angle != yaw || count != balls.size();
+			for (int i = 0; i < balls.size(); i++) {
+				BallState ball = balls.get(i);
+				if (ball == null) return computeAimGuide(dims, balls, yaw);
+				BallId id = ball.isPocketed() ? null : ball.id();
+				if (ids[i] != id || x[i] != ball.x() || z[i] != ball.z()) changed = true;
+			}
+			if (changed) {
+				dimensions = dims;
+				angle = yaw;
+				count = balls.size();
+				for (int i = 0; i < count; i++) {
+					BallState ball = balls.get(i);
+					ids[i] = ball.isPocketed() ? null : ball.id();
+					x[i] = ball.x();
+					z[i] = ball.z();
+				}
+				preview = computeAimGuide(dims, balls, yaw);
+			}
+			return preview;
+		}
+	}
+
 	public static AimGuidePreview computeAimGuide(TableDimensions dims, List<BallState> balls, double yaw) {
 		if (dims == null || balls == null) {
 			return null;

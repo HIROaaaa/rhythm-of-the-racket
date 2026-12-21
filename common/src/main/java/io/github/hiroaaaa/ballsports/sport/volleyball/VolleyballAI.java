@@ -59,12 +59,7 @@ final class VolleyballAI {
             move(m,c,c.at(side*(ball.touches()==2 ? 1.6 : end*.45),0,lane),ai.speed);
             return;
         }
-        Vec3d predicted = ball.getPos(), velocity = ball.getVelocity();
-        for (int t=0;t<50;t++) {
-            predicted = predicted.add(velocity);
-            if (velocity.y<0 && predicted.y<c.center.y+1.65) break;
-            velocity = velocity.multiply(VolleyballEntity.DRAG).add(c.rule.windAccel,-VolleyballEntity.GRAVITY,0);
-        }
+        Vec3d predicted = ball.receptionPoint(c);
         boolean block = level.id>=2 && ball.rally.side!=side && Math.abs(c.u(ball.getPos()))<2.6
                 && ball.getY()>=c.center.y+c.rule.top-.15 && ball.shot()!=Shot.SERVE
                 && side*(c.x ? ball.getVelocity().x : ball.getVelocity().z)>0 && ball.getVelocity().y<=0;

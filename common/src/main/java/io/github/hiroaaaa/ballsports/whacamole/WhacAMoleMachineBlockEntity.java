@@ -811,7 +811,8 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         final int maxComboOut = engine.getMaxCombo();
         final int resTicksOut = resultDisplayTicks;
         final boolean feverOut = engine.isFever();
-        final int maidEntId = (maidId != null && sw.getEntity(maidId) != null) ? sw.getEntity(maidId).getId() : -1;
+        final Entity boundMaid = maidId == null ? null : sw.getEntity(maidId);
+        final int maidEntId = boundMaid == null ? -1 : boundMaid.getId();
         final int maidActId = maidAi.getActionState().getId();
         final int maidHole = maidAi.getTargetHole();
 
