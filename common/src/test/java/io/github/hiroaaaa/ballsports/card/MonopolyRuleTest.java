@@ -76,6 +76,8 @@ class MonopolyRuleTest {
     }
 
     @Test void unlimitedTaxAndTimedVictory() {
+        assertEquals(DEFAULT_LIMIT,g.limit);
+        g.limit=0;
         g.round=55;
         assertEquals(550,g.tax(14));
         g.limit=50;
@@ -85,6 +87,30 @@ class MonopolyRuleTest {
         g.advance(r,40);
         assertEquals(WON,g.phase);
         assertEquals(1,g.turn);
+    }
+
+    @Test void rentInflationAndCurve() {
+        assertEquals(1,rentMultiplier(1));
+        assertEquals(1,rentMultiplier(15));
+        assertEquals(2,rentMultiplier(16));
+        assertEquals(2,rentMultiplier(20));
+        assertEquals(4,rentMultiplier(21));
+        assertEquals(8,rentMultiplier(26));
+        assertEquals(16,rentMultiplier(31));
+        assertEquals(32,rentMultiplier(36));
+        assertEquals(32,rentMultiplier(99));
+        g.owner[1]=g.owner[3]=0;
+        g.houses[1]=g.houses[3]=5;
+        g.round=1;
+        assertEquals(6*HOUSE_RENT_MULT[5],g.rent(1,2));
+        g.round=16;
+        assertEquals(6*HOUSE_RENT_MULT[5]*2,g.rent(1,2));
+        g.round=26;
+        assertEquals(6*HOUSE_RENT_MULT[5]*8,g.rent(1,2));
+        g.owner[4]=0;
+        assertEquals(25*8,g.rent(4,6));
+        g.owner[10]=0;
+        assertEquals(4*6*8,g.rent(10,6));
     }
 
     @Test void cardsAndJailTimeout() {

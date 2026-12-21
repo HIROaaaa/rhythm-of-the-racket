@@ -41,7 +41,7 @@ final class TableHud {
         c.drawTexture(BallSportsMod.id(id.path()),x,y,16,16,0,0,16,16,16,16);
     }
     private static String tr(String key,Object... args) { return Text.translatable("board.ballsports."+key,args).getString(); }
-    private static String estateText(String key) { return Text.translatable("mono.ballsports."+key).getString(); }
+    private static String estateText(String key,Object... args) { return Text.translatable("mono.ballsports."+key,args).getString(); }
     private String name(int i) {
         if (t.virtualAiSeat(i)) return Text.translatable("ballsports.virtual_ai.name",i+1).getString();
         if (t.maidSeat(i)) return t.maidName(i);
@@ -143,7 +143,7 @@ final class TableHud {
     private void header() {
         Rect r=layout.top;
         int x=r.x+5,y=r.y+3;
-        boolean sprint=p!=null && p.limit-p.round<3;
+        boolean sprint=p!=null && p.limit-p.round<3 || m!=null && m.rentMultiplier()>1;
         panel(r,sprint?0xff6537:GOLD);
         String keys=io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.boardView(mc)?tr("keys"):tr("view");
         if (mini()) {
@@ -173,7 +173,10 @@ final class TableHud {
                 badge(BoardIcon.STAR,tr("star_cost",p.currentStarCost()),x+246,y,64,GOLD);
             } else {
                 badge(m!=null?HOUSE:plane(air.color(turn)),game,x,y,130,GOLD);
-                line(tr("round",round+(limit>0?"/"+limit:""))+" · "+name(turn),x+134,y+4,174,WHITE);
+                String roundLabel=tr("round",round+(limit>0?"/"+limit:""));
+                if (m!=null && m.rentMultiplier()>1) roundLabel+=" · "+estateText("mult",m.rentMultiplier());
+                else roundLabel+=" · "+name(turn);
+                line(roundLabel,x+134,y+4,174,sprint?0xff9350:WHITE);
             }
             String state;
             if (p!=null) {
@@ -242,11 +245,12 @@ final class TableHud {
                 }
                 badge(owner<0?COIN:token(owner),owner<0?"—":name(owner),x,y+18,63,WHITE);
                 line(n+"/"+total,x+118,y+22,22,MINT);
-                int v=m.price(i)/10;
+                int mult=m.rentMultiplier(),v=m.price(i)/10*mult;
                 if (group<8) {
-                    line(tr("rent",v,v*2,v*65),x,y+39,140,WHITE);
-                    line(tr("houses",v*5,v*15,v*40,v*52),x,y+52,140,MINT);
-                } else line(group==8?"1–4 · $25/50/100/200":tr("utility"),x,y+42,140,WHITE);
+                    line(tr("rent",v,v*2,v*Monopoly.HOUSE_RENT_MULT[5]),x,y+39,140,WHITE);
+                    line(tr("houses",v*Monopoly.HOUSE_RENT_MULT[1],v*Monopoly.HOUSE_RENT_MULT[2],
+                            v*Monopoly.HOUSE_RENT_MULT[3],v*Monopoly.HOUSE_RENT_MULT[4]),x,y+52,140,MINT);
+                } else line(group==8?"1–4 · $"+(25*mult)+"/"+(50*mult)+"/"+(100*mult)+"/"+(200*mult):tr("utility")+(mult>1?" ×"+mult:""),x,y+42,140,WHITE);
                 badge(m.loan[i]!=0?LOCK:m.houses[i]==5?HOTEL:HOUSE,estateText(m.loan[i]!=0?"pledged":"clear")+" · "+m.houses[i],x,y+65,140,GOLD);
             } else line(group==-1?tr("corner"+i):tr("special"+(-group)),x,y+26,140,WHITE);
         } else if (p!=null) {
@@ -304,7 +308,8 @@ final class TableHud {
             com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1,1,1,alpha/255f);
             icon(c,symbol(e),x+2,y+1);
             com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1,1,1,1);
-            line(name(e.seat)+" · "+tr(e.event.name(),value),x+22,y+5,122,WHITE);
+            String entryText=m!=null && e.event==Event.SPRINT?estateText("inflation",e.value):name(e.seat)+" · "+tr(e.event.name(),value);
+            line(entryText,x+22,y+5,122,WHITE);
             y+=21;
         }
         alpha=255;
@@ -314,9 +319,11 @@ final class TableHud {
             int inset=(int)(30*(1-BoardMotion.ease(Math.min(age,30-age)/6)));
             c.fill(r.x+inset,r.y,r.x+r.w-inset,r.y+r.h,0xef392239);
             c.fill(r.x+inset,r.y+18,r.x+r.w-inset,r.y+20,0xffffca60);
-            badge(symbol(notice),name(notice.seat)+" · "+tr(notice.event.name(),notice.event==Event.DRAW?
+            String noticeText=m!=null && notice.event==Event.SPRINT?estateText("inflation",notice.value):
+                    name(notice.seat)+" · "+tr(notice.event.name(),notice.event==Event.DRAW?
                     estateText("card"+notice.value):notice.event==Event.STAR?
-                    ""+(notice.value>0?notice.value:p!=null?p.currentStarCost():StarlightParty.BASE_STAR_COST):""),r.x+34,r.y+1,185,GOLD);
+                    ""+(notice.value>0?notice.value:p!=null?p.currentStarCost():StarlightParty.BASE_STAR_COST):"");
+            badge(symbol(notice),noticeText,r.x+34,r.y+1,185,GOLD);
         }
     }
 }
