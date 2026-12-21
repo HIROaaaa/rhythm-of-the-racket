@@ -357,13 +357,15 @@ public final class VolleyballEntity extends Entity {
             }
             return;
         }
-        if (session != null && (board() == null || !getUuid().equals(board().volley.live))) { discard(); return; }
+        ScoreboardBlockEntity b = session == null ? null : board();
+        if (session != null && (b == null || !getUuid().equals(b.volley.live))) { discard(); return; }
         if (hold > 0) { hold--; return; }
-        if (court != null && !court.intact(getWorld()) && session != null) {
-            board().resetMatch();
+        if (court != null && session != null && court.isLoaded(getWorld()) && !court.intact(getWorld())) {
+            b.resetMatch();
             return;
         }
-        if (age > 400 || getY() < getWorld().getBottomY()+1 || session == null && court != null && !court.intact(getWorld())) {
+        if (VolleyballMatchLogic.rallyTimedOut(age, lastHit) || getY() < getWorld().getBottomY()+1
+                || session == null && court != null && court.isLoaded(getWorld()) && !court.intact(getWorld())) {
             end(-rally.side,"timeout",false);
             return;
         }
@@ -452,6 +454,6 @@ public final class VolleyballEntity extends Entity {
         if (!tag.containsUuid("Owner")) { spent = true; return; }
         owner = tag.getUuid("Owner");
         original = ItemStack.fromNbt(tag.getCompound("Ball"));
-        age = 401;
+        age = VolleyballMatchLogic.RALLY_IDLE_TIMEOUT_TICKS + 1;
     }
 }

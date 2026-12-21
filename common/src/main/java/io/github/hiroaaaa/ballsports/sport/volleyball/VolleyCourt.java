@@ -153,6 +153,15 @@ public final class VolleyCourt {
         return rule;
     }
 
+    public boolean isLoaded(World world) {
+        int half = rule.width / 2 + 1;
+        for (int i = -half; i <= half; i++) {
+            BlockPos p = BlockPos.ofFloored(at(0, 1, i));
+            if (!world.isChunkLoaded(p)) return false;
+        }
+        return true;
+    }
+
     public boolean intact(World world) {
         for (int i = -rule.width / 2; i <= rule.width / 2; i++) {
             BlockPos p = BlockPos.ofFloored(at(0, 1, i));
