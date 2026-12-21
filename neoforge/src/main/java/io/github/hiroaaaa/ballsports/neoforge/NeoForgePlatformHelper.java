@@ -432,6 +432,24 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void registerServerWorldUnload(Consumer<ServerWorld> handler) {
+		NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.LevelEvent.Unload event) -> {
+			if (event.getLevel() instanceof ServerWorld world) {
+				handler.accept(world);
+			}
+		});
+	}
+
+	@Override
+	public void registerServerStopping(Consumer<MinecraftServer> handler) {
+		NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppingEvent event) -> {
+			if (event.getServer() != null) {
+				handler.accept(event.getServer());
+			}
+		});
+	}
+
+	@Override
 	public void registerPlayerBlockBreakBefore(BlockBreakGuard guard) {
 		NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
 			if (event.getLevel() instanceof World world) {

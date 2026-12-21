@@ -128,10 +128,11 @@ public final class XiangqiHudOverlay {
         if (alpha <= 0.02F || sub.voice() == null) {
             return;
         }
-        String speakerPrefix = "[" + (sub.speaker().isEmpty() ? txt("seat.maid").getString() : sub.speaker()) + "] ";
-        String line = Text.translatable(sub.voice().translationKey()).getString();
-        Text full = Text.literal(speakerPrefix).formatted(Formatting.GOLD)
-                .append(Text.literal(line).formatted(Formatting.WHITE));
+        String speakerName = sub.speaker().isEmpty() ? txt("seat.maid").getString() : sub.speaker();
+        Text full = Text.translatable("voice.ballsports.subtitle_format",
+                Text.literal(speakerName).formatted(Formatting.GOLD),
+                Text.translatable(sub.voice().translationKey()).formatted(Formatting.WHITE))
+                .formatted(Formatting.GOLD);
 
         int boxW = Math.min(300, sw - 48);
         List<OrderedText> wrapped = tr.wrapLines(full, boxW - 16);

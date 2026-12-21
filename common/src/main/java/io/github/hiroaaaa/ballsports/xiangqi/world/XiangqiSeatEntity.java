@@ -140,6 +140,26 @@ public final class XiangqiSeatEntity extends Entity {
         }
     }
 
+    // Never serialize seat anchor into chunk NBT; serialize only non-player riders as root entities.
+    @Override
+    public boolean saveNbt(NbtCompound tag) {
+        return saveSelfNbt(tag);
+    }
+
+    @Override
+    public boolean saveSelfNbt(NbtCompound tag) {
+        Entity rider = getFirstPassenger();
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
+                rider, rider instanceof PlayerEntity)
+                && rider.saveSelfNbt(tag);
+    }
+
+    @Override
+    public Vec3d updatePassengerForDismount(LivingEntity rider) {
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.findSafeStandPos(
+                getWorld(), getTablePos(), getPos(), rider);
+    }
+
     @Override
     protected void initDataTracker(DataTracker.Builder builder) {
         builder.add(TABLE_POS, BlockPos.ORIGIN);

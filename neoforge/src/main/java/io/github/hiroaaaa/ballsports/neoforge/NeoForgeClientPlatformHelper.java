@@ -65,8 +65,6 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 			ModelIdentifier.ofInventoryVariant(BallSportsMod.id("custom_pingpong_paddle"));
 	private static final ModelIdentifier BADMINTON_RACKET_MODEL =
 			ModelIdentifier.ofInventoryVariant(BallSportsMod.id("badminton_racket"));
-	private static final ModelIdentifier MAID_BADMINTON_RACKET_MODEL =
-			ModelIdentifier.ofInventoryVariant(BallSportsMod.id("maid_badminton_racket"));
 
 	private static final List<Supplier<Block>> CUTOUT_BLOCKS = new ArrayList<>();
 	private static final List<KeyBinding> KEY_BINDINGS = new ArrayList<>();
@@ -169,11 +167,6 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		if (badmintonRacket != null) {
 			models.put(BADMINTON_RACKET_MODEL, new BadmintonRacketBakedModel(badmintonRacket, true));
 			BallSportsMod.LOGGER.info("[ballsports] NeoForge 羽毛球拍模型已替换为 3D 烘焙模型（badminton_racket）");
-		}
-		BakedModel maidBadmintonRacket = models.get(MAID_BADMINTON_RACKET_MODEL);
-		if (maidBadmintonRacket != null) {
-			models.put(MAID_BADMINTON_RACKET_MODEL, new BadmintonRacketBakedModel(maidBadmintonRacket, false));
-			BallSportsMod.LOGGER.info("[ballsports] NeoForge 女仆羽毛球拍模型已替换为 3D 烘焙模型（maid_badminton_racket）");
 		}
 	}
 
@@ -286,6 +279,16 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	@Override
 	public void registerClientDisconnect(Runnable handler) {
 		NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> handler.run());
+	}
+
+	@Override
+	public void registerWorldRenderAfterTranslucent(
+			BiConsumer<net.minecraft.client.util.math.MatrixStack, net.minecraft.util.math.Vec3d> handler) {
+		NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderLevelStageEvent event) -> {
+			if (event.getStage() == net.neoforged.neoforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+				handler.accept(event.getPoseStack(), event.getCamera().getPos());
+			}
+		});
 	}
 
 	@Override

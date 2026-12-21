@@ -9,7 +9,6 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
-import io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics;
 import net.minecraft.entity.Entity;
@@ -381,7 +380,7 @@ public final class BadmintonPredictionCache {
 				Entity e = world.getEntity(team.get(i));
 				if (e instanceof EntityMaid && e.isAlive()) {
 					EntityMaid m = (EntityMaid) e;
-					if (!(m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem)) {
+					if (!(m.getMainHandStack().getItem() instanceof BadmintonRacketItem)) {
 						continue;
 					}
 					double sc = scoreStrikerCandidate(m, court, maidAxis, wAxis, plan, standU, standW);
@@ -433,7 +432,7 @@ public final class BadmintonPredictionCache {
 				|| io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement.atVolley(m);
 		return io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy.isStrikerEligible(
 				m.isAlive(),
-				m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem,
+				m.getMainHandStack().getItem() instanceof BadmintonRacketItem,
 				m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid()),
 				m.canBrainMoving(),
 				busy,
@@ -568,7 +567,7 @@ public final class BadmintonPredictionCache {
 		List<EntityMaid> nearby = world.getEntitiesByClass(EntityMaid.class,
 				Box.of(court.center, 44.0, 20.0, 44.0),
 				other -> other != self && other.isAlive()
-						&& other.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem);
+						&& other.getMainHandStack().getItem() instanceof BadmintonRacketItem);
 		EntityMaid best = null;
 		double bestDist = Double.MAX_VALUE;
 		for (int i = 0; i < nearby.size(); i++) {
@@ -607,7 +606,7 @@ public final class BadmintonPredictionCache {
 		List<EntityMaid> nearby = world.getEntitiesByClass(EntityMaid.class,
 				self.getBoundingBox().expand(3.2, 2.0, 3.2),
 				other -> other != self && other.isAlive()
-						&& other.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem);
+						&& other.getMainHandStack().getItem() instanceof BadmintonRacketItem);
 		for (int i = 0; i < nearby.size(); i++) {
 			EntityMaid other = nearby.get(i);
 			double dx = (desired.x + pushX) - other.getX();

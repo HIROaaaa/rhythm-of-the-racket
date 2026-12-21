@@ -257,7 +257,10 @@ public final class VolleyballEntity extends Entity {
                 chance = 0.80;
             }
             if (voice != null && sw.random.nextDouble() < chance) {
-                io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.emit(sw, actor, voice, tracker, false, true);
+                java.util.List<UUID> participants = b != null
+                        ? b.collectParticipantUuids()
+                        : java.util.Arrays.asList(owner, hitter);
+                io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.emit(sw, actor, voice, tracker, false, true, participants);
             }
         }
         if (actor instanceof net.minecraft.server.network.ServerPlayerEntity && (type == Shot.SERVE || type == Shot.SPIKE)) {

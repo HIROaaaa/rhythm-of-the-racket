@@ -75,4 +75,26 @@ public class BadmintonMaidPolicyTest {
 		assertFalse(BadmintonMaidPolicy.shouldEvictCourtEntry(true, true));
 		assertTrue(BadmintonMaidPolicy.shouldEvictCourtEntry(true, false));
 	}
+
+	@Test
+	public void maidsUsePlayerBadmintonRacketAndDedicatedMaidRacketIsRemoved() throws Exception {
+		String[] filesToCheck = {
+				"../compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/MaidBallSportsTask.java",
+				"../compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/MaidPingPongCompat.java",
+				"../compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/badminton/MaidBadmintonBehavior.java",
+				"../compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/badminton/BadmintonPredictionCache.java",
+				"src/main/java/io/github/hiroaaaa/ballsports/core/registry/ModItems.java",
+				"src/main/java/io/github/hiroaaaa/ballsports/sport/badminton/item/BadmintonRacketItem.java"
+		};
+		for (String rel : filesToCheck) {
+			String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(rel)),
+					java.nio.charset.StandardCharsets.UTF_8);
+			assertFalse(src.contains("MaidBadmintonRacketItem"), rel + " must not reference MaidBadmintonRacketItem");
+			assertFalse(src.contains("MAID_BADMINTON_RACKET"), rel + " must not reference MAID_BADMINTON_RACKET");
+			assertTrue(src.contains("BadmintonRacketItem"), rel + " must accept player BadmintonRacketItem");
+		}
+		assertFalse(java.nio.file.Files.exists(java.nio.file.Paths.get(
+				"src/main/java/io/github/hiroaaaa/ballsports/sport/badminton/item/MaidBadmintonRacketItem.java")));
+		assertTrue(BadmintonMaidPolicy.isStrikerEligible(true, true, true, true, false, false, false));
+	}
 }

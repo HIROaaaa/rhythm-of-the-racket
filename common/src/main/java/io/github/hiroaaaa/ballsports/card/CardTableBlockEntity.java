@@ -151,7 +151,11 @@ public class CardTableBlockEntity extends BlockEntity {
         if (chance < 1.0 && RANDOM.nextDouble() >= chance) return;
         net.minecraft.entity.Entity e = ((ServerWorld) world).getEntity(maids[seat]);
         if (e == null) return;
-        MaidNewVoice.emit((ServerWorld) world, e, voice, boardVoiceTracker, false, true);
+        java.util.List<UUID> participants = new java.util.ArrayList<UUID>();
+        for (int i = 0; i < owners.length; i++) {
+            if (owners[i] != null) participants.add(owners[i]);
+        }
+        MaidNewVoice.emit((ServerWorld) world, e, voice, boardVoiceTracker, false, true, participants);
     }
 
     private int firstRealBoardMaid(int mask) {
@@ -1724,14 +1728,14 @@ public class CardTableBlockEntity extends BlockEntity {
     private void emitVoice(CardVoiceRouter.Event event) {
         if (event==null || !rules.voices() || !(world instanceof ServerWorld)) return;
         ServerWorld server=(ServerWorld)world;
-        if (event.seat<0 || event.seat>=rules.seats()) return;
+        if (event.seat<0 || event.seat>=rules.seats() || virtualAiSeat(event.seat)) return;
         UUID maidId=maids[event.seat];
         Entity maid=maidId==null?null:server.getEntity(maidId);
         if (maid==null || !maid.isAlive()) return;
         if (!voiceTracker.tryAcquire(event.voice,world.getTime())) return;
         CardVoice.playNative(server,maid,event.voice,CardVoice.HEARING_RADIUS);
         String speaker=maidName(event.seat);
-        if (speaker.isEmpty()) speaker=maid.getDisplayName().getString();
+        if (speaker.isEmpty()) speaker=io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.maidDisplayName(maid);
         Vec3d center=Vec3d.ofCenter(pos);
         Map<UUID,Double> distMap=new HashMap<UUID,Double>();
         Map<UUID,ServerPlayerEntity> byUuid=new HashMap<UUID,ServerPlayerEntity>();

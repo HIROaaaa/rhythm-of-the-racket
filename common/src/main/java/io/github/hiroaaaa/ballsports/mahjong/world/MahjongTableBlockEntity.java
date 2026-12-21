@@ -1234,6 +1234,16 @@ public class MahjongTableBlockEntity extends BlockEntity {
         return true;
     }
 
+    private List<UUID> collectHumanParticipantIds() {
+        List<UUID> ids = new ArrayList<UUID>();
+        for (int s = 0; s < 4; s++) {
+            if (seatIsHuman[s] && seatOccupants[s] != null) {
+                ids.add(seatOccupants[s]);
+            }
+        }
+        return ids;
+    }
+
     private void emitSpiritVoice(int seat, MaidNewVoice voice) {
         if (game.skills() == null || voice == null
                 || !(world instanceof ServerWorld) || isVirtualAiSeat(seat)) {
@@ -1241,7 +1251,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         Entity actor = findSeatedNonHumanEntity(seat);
         if (actor == null) return;
-        MaidNewVoice.emit((ServerWorld) world, actor, voice, spiritVoiceTracker, false, true, true);
+        MaidNewVoice.emit((ServerWorld) world, actor, voice, spiritVoiceTracker, false, true, true,
+                collectHumanParticipantIds());
     }
 
     private void finishSelection(boolean hadPrev) {
@@ -1445,7 +1456,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
                     }
                 }
                 if (!spiritVoiced) {
-                    MaidSpeech.result((ServerWorld) world, pos, MaidVoiceRules.Game.MAHJONG, winners, losers, true);
+                    MaidSpeech.result((ServerWorld) world, pos, MaidVoiceRules.Game.MAHJONG, winners, losers, true,
+                            collectHumanParticipantIds());
                 }
             }
         }

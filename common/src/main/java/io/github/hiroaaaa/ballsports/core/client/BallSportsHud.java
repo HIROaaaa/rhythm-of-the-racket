@@ -51,15 +51,40 @@ public final class BallSportsHud {
 		BilliardsTableBlockEntity billiardsTable = BilliardsHudOverlay.target(client);
 		if (billiardsTable != null && billiardsTable.isPractice()) {
 			BilliardsHudOverlay.render(context, client, billiardsTable);
+			MaidVoiceSubtitleOverlay.render(context, client, tickDelta, BilliardsAimController.isInStance(),
+					io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack())
+							|| client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET)
+							|| (client.player.isUsingItem()
+							&& (client.player.getActiveItem().isOf(ModItems.PINGPONG_BALL)
+							|| client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK))),
+					VolleyClient.active(), VolleyClient.active() ? VolleyClient.layout(client).power.top : 0);
 			return;
 		}
 
 		int centerX = client.getWindow().getScaledWidth() / 2;
-		if (io.github.hiroaaaa.ballsports.card.client.AirClient.hud(client,context)) return;
+		if (io.github.hiroaaaa.ballsports.card.client.AirClient.hud(client,context)) {
+			MaidVoiceSubtitleOverlay.render(context, client, tickDelta, BilliardsAimController.isInStance(),
+					io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack())
+							|| client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET)
+							|| (client.player.isUsingItem()
+							&& (client.player.getActiveItem().isOf(ModItems.PINGPONG_BALL)
+							|| client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK))),
+					VolleyClient.active(), VolleyClient.active() ? VolleyClient.layout(client).power.top : 0);
+			return;
+		}
 		drawScoreboardBanner(context, client, centerX);
 		boolean volley = VolleyClient.hud(client, context, centerX);
 		drawMatchStaminaBar(context, client, centerX, volley);
-		if (volley) return;
+		if (volley) {
+			MaidVoiceSubtitleOverlay.render(context, client, tickDelta, BilliardsAimController.isInStance(),
+					io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack())
+							|| client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET)
+							|| (client.player.isUsingItem()
+							&& (client.player.getActiveItem().isOf(ModItems.PINGPONG_BALL)
+							|| client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK))),
+					VolleyClient.active(), VolleyClient.active() ? VolleyClient.layout(client).power.top : 0);
+			return;
+		}
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
 		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiHudOverlay.render(context, tickDelta);
 		BilliardsHudOverlay.render(context, client, billiardsTable);
@@ -74,6 +99,13 @@ public final class BallSportsHud {
 				&& client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK);
 		boolean chargingToss = chargingPingPongToss || chargingShuttleToss;
 		if (!holdingPaddle && !holdingBadminton && !chargingToss) {
+			MaidVoiceSubtitleOverlay.render(context, client, tickDelta, BilliardsAimController.isInStance(),
+					io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack())
+							|| client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET)
+							|| (client.player.isUsingItem()
+							&& (client.player.getActiveItem().isOf(ModItems.PINGPONG_BALL)
+							|| client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK))),
+					VolleyClient.active(), VolleyClient.active() ? VolleyClient.layout(client).power.top : 0);
 			return;
 		}
 
@@ -86,10 +118,24 @@ public final class BallSportsHud {
 
 		if (chargingToss) {
 			drawTossCharge(context, client, centerX, bottomAnchor - 18, chargingShuttleToss);
+			MaidVoiceSubtitleOverlay.render(context, client, tickDelta, BilliardsAimController.isInStance(),
+					io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack())
+							|| client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET)
+							|| (client.player.isUsingItem()
+							&& (client.player.getActiveItem().isOf(ModItems.PINGPONG_BALL)
+							|| client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK))),
+					VolleyClient.active(), VolleyClient.active() ? VolleyClient.layout(client).power.top : 0);
 			return;
 		}
 		if (holdingBadminton) {
 			drawBadmintonHud(context, client, centerX, bottomAnchor);
+			MaidVoiceSubtitleOverlay.render(context, client, tickDelta, BilliardsAimController.isInStance(),
+					io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack())
+							|| client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET)
+							|| (client.player.isUsingItem()
+							&& (client.player.getActiveItem().isOf(ModItems.PINGPONG_BALL)
+							|| client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK))),
+					VolleyClient.active(), VolleyClient.active() ? VolleyClient.layout(client).power.top : 0);
 			return;
 		}
 
@@ -152,6 +198,13 @@ public final class BallSportsHud {
 					Text.translatable("hud.ballsports.doubles.serve_right_hint").formatted(Formatting.YELLOW),
 					centerX, topHintY, 0xFFFFFF);
 		}
+		MaidVoiceSubtitleOverlay.render(context, client, tickDelta, BilliardsAimController.isInStance(),
+					io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(client.player.getMainHandStack())
+							|| client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET)
+							|| (client.player.isUsingItem()
+							&& (client.player.getActiveItem().isOf(ModItems.PINGPONG_BALL)
+							|| client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK))),
+					VolleyClient.active(), VolleyClient.active() ? VolleyClient.layout(client).power.top : 0);
 	}
 
 	/** 屏幕上方紧凑赛事播报风悬浮记分条（红/蓝阵营条 + 中央局分/小分徽章 + 精简发球与多拍副条）。 */

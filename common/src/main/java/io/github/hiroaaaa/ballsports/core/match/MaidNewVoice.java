@@ -6,6 +6,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Identifier;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -179,11 +180,22 @@ public enum MaidNewVoice {
 
     public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
                                boolean virtualAi, boolean enabled) {
-        return emit(world, maid, voice, tracker, virtualAi, enabled, false);
+        return emit(world, maid, voice, tracker, virtualAi, enabled, false, null);
     }
 
     public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
                                boolean virtualAi, boolean enabled, boolean allowSilent) {
+        return emit(world, maid, voice, tracker, virtualAi, enabled, allowSilent, null);
+    }
+
+    public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
+                               boolean virtualAi, boolean enabled, Collection<UUID> participants) {
+        return emit(world, maid, voice, tracker, virtualAi, enabled, false, participants);
+    }
+
+    public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
+                               boolean virtualAi, boolean enabled, boolean allowSilent,
+                               Collection<UUID> participants) {
         if (world == null || voice == null || !enabled) {
             return false;
         }
@@ -199,8 +211,13 @@ public enum MaidNewVoice {
             return false;
         }
         try {
-            return bridge.play(world, maid, sound, voice.translationKey(),
+            boolean played = bridge.play(world, maid, sound, voice.translationKey(),
                     voice.bubbleTicks, voice.type2, voice.priority, voice.radius);
+            if (played) {
+                MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(
+                        world, maid, voice.translationKey(), participants, voice.radius, false);
+            }
+            return played;
         } catch (Throwable err) {
             io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn(
                     "[MaidNewVoice] 语音/气泡触发异常，已跳过 {}: {}", voice.id, err.toString());

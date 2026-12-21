@@ -86,6 +86,7 @@ public final class BallSportsMod {
 		BallSportsServices.PLATFORM.registerMatchBallAntiDupeHooks();
 
 		BallSportsServices.PLATFORM.registerServerPlayerJoin(joined -> {
+			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(joined, true);
 			ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls(joined);
 			ModNetworking.sendMatchConfigToPlayer(joined);
 			for (ServerPlayerEntity other : BallSportsServices.PLATFORM.trackingPlayers(joined)) {
@@ -96,8 +97,19 @@ public final class BallSportsMod {
 		});
 
 		BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {
+			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(player, true);
+			io.github.hiroaaaa.ballsports.core.util.BuilderPreviewState.clearPlayer(player.getUuid());
 			PaddlePoseTracker.forget(player.getUuid());
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.notifyPlayerDisconnect(server, player);
+		});
+
+		BallSportsServices.PLATFORM.registerServerWorldUnload(
+				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper::dismountAllSeatedPlayersInWorld);
+
+		BallSportsServices.PLATFORM.registerServerStopping(server -> {
+			for (net.minecraft.server.world.ServerWorld world : server.getWorlds()) {
+				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountAllSeatedPlayersInWorld(world);
+			}
 		});
 
 		// 手持球拍时禁止破坏方块（服务端权威兜底）

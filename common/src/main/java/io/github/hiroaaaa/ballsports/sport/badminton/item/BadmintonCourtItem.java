@@ -56,20 +56,23 @@ public class BadmintonCourtItem extends BlockItem {
 				Text.translatable("message.ballsports.badminton_court.out_of_bounds"),
 				Text.translatable("message.ballsports.card_parlor_blocked"),
 				Text.translatable("message.ballsports.badminton_court.placed"),
-				true, "message.ballsports.hall_obstacle",
-				(serverWorld, p, state, d, w, y) -> {
-					if (y == 1) {
-						return state.isReplaceable() && state.getFluidState().isEmpty();
-					}
-					if (d == CENTER_DEPTH) {
-						return state.isReplaceable() && state.getFluidState().isEmpty();
-					}
-					return true;
-				},
+				false, null,
+				null,
 				(serverWorld, user, base, forward, right) -> {
 					boolean alongX = forward.getAxis() == Direction.Axis.X;
 					BlockPos corePos = base.offset(forward, CENTER_DEPTH).up();
 					BlockPos origin = BadmintonCourtBlock.originFromCenter(corePos, alongX);
+					for (int d = 1; d <= DEPTH; d++) {
+						for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
+							for (int y = 2; y <= 3; y++) {
+								StructureBuilderHelper.setBlockIfBreakable(
+										serverWorld,
+										StructureBuilderHelper.offset(base, forward, right, d, w, y),
+										net.minecraft.block.Blocks.AIR.getDefaultState(),
+										Block.NOTIFY_ALL);
+							}
+						}
+					}
 					BadmintonCourtBlock.placeWholeCourt(serverWorld, corePos, alongX, Block.NOTIFY_ALL);
 					int sizeX = alongX ? BadmintonCourtBlock.LENGTH : BadmintonCourtBlock.WIDTH;
 					int sizeZ = alongX ? BadmintonCourtBlock.WIDTH : BadmintonCourtBlock.LENGTH;

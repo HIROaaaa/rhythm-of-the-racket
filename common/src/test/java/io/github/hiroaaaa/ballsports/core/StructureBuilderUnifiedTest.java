@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core;
 
+import io.github.hiroaaaa.ballsports.core.util.BuilderPreviewState;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -69,5 +70,46 @@ class StructureBuilderUnifiedTest {
         String xiangqiParlor = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/io/github/hiroaaaa/ballsports/xiangqi/world/XiangqiParlorBuilderItem.java")), StandardCharsets.UTF_8);
         assertTrue(xiangqiParlor.contains("extends MahjongParlorBuilderItem"));
+    }
+
+    @Test
+    void twoStepSelectionAndOverwriteFlagsBehaveCorrectly() {
+        assertEquals(BuilderPreviewState.InteractionAction.SELECT_PREVIEW,
+                BuilderPreviewState.decideAction(false, false, false, false));
+        assertEquals(BuilderPreviewState.InteractionAction.SELECT_PREVIEW,
+                BuilderPreviewState.decideAction(false, true, true, false));
+        assertEquals(BuilderPreviewState.InteractionAction.REQUIRE_SELECT,
+                BuilderPreviewState.decideAction(true, false, false, false));
+        assertEquals(BuilderPreviewState.InteractionAction.REQUIRE_SELECT,
+                BuilderPreviewState.decideAction(true, true, false, false));
+        assertEquals(BuilderPreviewState.InteractionAction.REQUIRE_SELECT,
+                BuilderPreviewState.decideAction(true, true, true, true));
+        assertEquals(BuilderPreviewState.InteractionAction.BUILD_SELECTED,
+                BuilderPreviewState.decideAction(true, true, true, false));
+
+        assertEquals(StructureBuilderHelper.Status.OK,
+                StructureBuilderHelper.checkOverwriteFlags(true, true, true, 1.5F));
+        assertEquals(StructureBuilderHelper.Status.SKIP,
+                StructureBuilderHelper.checkOverwriteFlags(true, true, true, -1.0F));
+        assertEquals(StructureBuilderHelper.Status.OUT_OF_BOUNDS,
+                StructureBuilderHelper.checkOverwriteFlags(false, true, true, 1.5F));
+        assertEquals(StructureBuilderHelper.Status.NO_PERMISSION,
+                StructureBuilderHelper.checkOverwriteFlags(true, true, false, 1.5F));
+        assertTrue(BuilderPreviewState.PREVIEW_DURATION_TICKS >= 400);
+    }
+
+    @Test
+    void threeDimensionalBoundsCoverExactVolumeForAllHorizontalDirections() {
+        BlockPos base = new BlockPos(10, 64, 20);
+        StructureBuilderHelper.Spec spec = new StructureBuilderHelper.Spec(
+                1, 15, 7, -1, 7, 8, 2, 1, 20, 1.0, 1.0, 1.0, 0.7F, 1.0F, 0.7F, 1.0F);
+        for (Direction f : Direction.Type.HORIZONTAL) {
+            BuilderPreviewState.Bounds b = BuilderPreviewState.computeBounds(base, f, f.rotateYClockwise(), spec);
+            assertEquals(9, b.sizeY());
+            assertEquals(63, b.minY);
+            assertEquals(71, b.maxY);
+            assertEquals(15, b.sizeX());
+            assertEquals(15, b.sizeZ());
+        }
     }
 }

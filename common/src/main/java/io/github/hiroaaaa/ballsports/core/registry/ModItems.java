@@ -7,7 +7,6 @@ import io.github.hiroaaaa.ballsports.mahjong.world.MahjongParlorBuilderItem;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiParlorBuilderItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonHallBuilderItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
-import io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsHallBuilderItem;
@@ -36,11 +35,8 @@ public final class ModItems {
 	/** 巨型乒乓球馆建造核心：右键一键搭建 45×63×22 巨型赛事球馆与 19×31 巨型球台。 */
 	public static Item GIANT_PINGPONG_HALL_BUILDER;
 
-	/** 羽毛球拍（玩家专用）：支持染色与 1~9 档位 / 混合蓄力击球。 */
+	/** 羽毛球拍（玩家与女仆共用）：支持染色与 1~9 档位 / 混合蓄力击球。 */
 	public static Item BADMINTON_RACKET;
-
-	/** 女仆专用羽毛球拍：交给车万女仆并切换羽毛球任务后参与单/双打与大乱斗。 */
-	public static Item MAID_BADMINTON_RACKET;
 
 	/** 羽毛球（物品形态）：右键蓄力发球上抛，使用不消耗。 */
 	public static Item VOLLEYBALL, VOLLEY_COURT, BEACH_COURT, VOLLEY_HALL;
@@ -72,7 +68,6 @@ public final class ModItems {
 		Registrar.item("pingpong_hall_builder", () -> new PingPongHallBuilderItem(new Item.Settings().maxCount(1)), v -> PINGPONG_HALL_BUILDER = v);
 		Registrar.item("giant_pingpong_hall_builder", () -> new GiantPingPongHallBuilderItem(new Item.Settings().maxCount(1)), v -> GIANT_PINGPONG_HALL_BUILDER = v);
 		Registrar.item("badminton_racket", () -> new BadmintonRacketItem(new Item.Settings().maxCount(1)), v -> BADMINTON_RACKET = v);
-		Registrar.item("maid_badminton_racket", () -> new MaidBadmintonRacketItem(new Item.Settings().maxCount(1)), v -> MAID_BADMINTON_RACKET = v);
 		Registrar.item("volleyball", VolleyballItem::new, i -> VOLLEYBALL = i);
 		Registrar.item("beach_volleyball_court", () -> new VolleyBuilder(false, true), i -> BEACH_COURT = i);
 		Registrar.item("volleyball_court", () -> new VolleyBuilder(false), i -> VOLLEY_COURT = i);

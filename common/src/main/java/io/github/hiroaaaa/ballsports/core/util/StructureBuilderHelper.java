@@ -5,6 +5,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
@@ -12,6 +13,7 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -32,7 +34,8 @@ public final class StructureBuilderHelper {
         OK,
         OUT_OF_BOUNDS,
         NO_PERMISSION,
-        BLOCKED
+        BLOCKED,
+        SKIP
     }
 
     public static final class Spec {
@@ -120,6 +123,29 @@ public final class StructureBuilderHelper {
         return Status.OK;
     }
 
+    public static boolean isUnbreakable(float hardness) {
+        return hardness < 0.0F;
+    }
+
+    /** Overwrite mode: never fail on existing terrain or bedrock; skip unbreakable blocks only. */
+    public static Status checkOverwriteFlags(boolean inBuildLimit, boolean inWorldBorder,
+                                             boolean canModify, float hardness) {
+        if (!inBuildLimit || !inWorldBorder) return Status.OUT_OF_BOUNDS;
+        if (!canModify) return Status.NO_PERMISSION;
+        if (isUnbreakable(hardness)) return Status.SKIP;
+        return Status.OK;
+    }
+
+    public static boolean setBlockIfBreakable(World world, BlockPos pos, BlockState nextState, int flags) {
+        if (world == null || pos == null || nextState == null) {
+            return false;
+        }
+        if (isUnbreakable(world.getBlockState(pos).getHardness(world, pos))) {
+            return false;
+        }
+        return world.setBlockState(pos, nextState, flags);
+    }
+
     public static boolean shouldConsumeItem(boolean creativeMode) {
         return !creativeMode;
     }
@@ -167,30 +193,46 @@ public final class StructureBuilderHelper {
         }
 
         ServerWorld serverWorld = (ServerWorld) world;
-        Direction forward = user.getHorizontalFacing();
-        Direction right = forward.rotateYClockwise();
-        BlockPos base = user.getBlockPos().down();
+        Identifier itemId = Registries.ITEM.getId(item);
+        long nowTick = serverWorld.getTime();
+        BuilderPreviewState.Selection existing = BuilderPreviewState.get(user.getUuid());
+        boolean hasSelection = existing != null;
+        boolean sameItem = hasSelection && itemId.equals(existing.itemId);
+        boolean expired = hasSelection && existing.isExpired(nowTick);
+        BuilderPreviewState.InteractionAction action =
+                BuilderPreviewState.decideAction(user.isSneaking(), hasSelection, sameItem, expired);
 
-        if (user.isSneaking()) {
-            spawnPreviewBorder(serverWorld, base, forward, right, spec);
-            user.sendMessage(Text.translatable("message.ballsports.builder_preview",
+        if (action == BuilderPreviewState.InteractionAction.SELECT_PREVIEW) {
+            Direction forward = user.getHorizontalFacing();
+            BlockPos base = user.getBlockPos().down();
+            if (user instanceof ServerPlayerEntity) {
+                BuilderPreviewState.select((ServerPlayerEntity) user, itemId, base, forward, spec, nowTick);
+            }
+            user.sendMessage(Text.translatable("message.ballsports.builder_selected",
                     spec.width(), spec.depth(), spec.height()).formatted(Formatting.AQUA), true);
             return TypedActionResult.success(stack);
         }
+
+        if (action == BuilderPreviewState.InteractionAction.REQUIRE_SELECT) {
+            user.sendMessage(Text.translatable("message.ballsports.builder_select_first")
+                    .formatted(Formatting.YELLOW), true);
+            return TypedActionResult.fail(stack);
+        }
+
+        BlockPos base = existing.base;
+        Direction forward = existing.forward;
+        Direction right = forward.rotateYClockwise();
 
         for (int d = spec.minDepth; d <= spec.maxDepth; d++) {
             for (int w = -spec.halfWidth; w <= spec.halfWidth; w++) {
                 for (int y = spec.minY; y <= spec.maxY; y++) {
                     BlockPos p = offset(base, forward, right, d, w, y);
                     BlockState state = serverWorld.getBlockState(p);
-                    boolean extraOk = extraAllowed == null || extraAllowed.isAllowed(serverWorld, p, state, d, w, y);
-                    Status status = checkBlockFlags(
+                    Status status = checkOverwriteFlags(
                             serverWorld.isInBuildLimit(p),
                             serverWorld.getWorldBorder().contains(p),
                             serverWorld.canPlayerModifyAt(user, p),
-                            serverWorld.getBlockEntity(p) != null,
-                            state.getHardness(serverWorld, p),
-                            extraOk);
+                            state.getHardness(serverWorld, p));
                     if (status == Status.OUT_OF_BOUNDS) {
                         user.sendMessage(outOfBoundsMsg.copy().formatted(Formatting.RED), true);
                         return TypedActionResult.fail(stack);
@@ -200,19 +242,18 @@ public final class StructureBuilderHelper {
                                 .formatted(Formatting.RED), true);
                         return TypedActionResult.fail(stack);
                     }
-                    if (status == Status.BLOCKED) {
-                        Text msg = useBlockedPosArg && blockedPosKey != null
-                                ? Text.translatable(blockedPosKey, p.toShortString())
-                                : blockedMsg;
-                        user.sendMessage(msg.copy().formatted(Formatting.RED), true);
-                        return TypedActionResult.fail(stack);
-                    }
                 }
             }
         }
 
         if (!buildCallback.build(serverWorld, user, base, forward, right)) {
             return TypedActionResult.fail(stack);
+        }
+
+        if (user instanceof ServerPlayerEntity) {
+            BuilderPreviewState.clearAndNotify((ServerPlayerEntity) user);
+        } else {
+            BuilderPreviewState.clearPlayer(user.getUuid());
         }
 
         serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),

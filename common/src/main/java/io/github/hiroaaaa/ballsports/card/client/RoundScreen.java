@@ -52,6 +52,11 @@ public final class RoundScreen extends Screen {
     private static final long LEAVE_GRACE_MS = 2000L;
     private static long leavingUntil;
 
+    public static void resetClientState() {
+        renderingFirstPersonArm = false;
+        leavingUntil = 0L;
+    }
+
     public static boolean pose(PlayerEntity player,net.minecraft.client.render.entity.model.PlayerEntityModel<?> model,float partial) {
         if (renderingFirstPersonArm) return false;
         if (!(player.getVehicle() instanceof CardSeatEntity)) return false;

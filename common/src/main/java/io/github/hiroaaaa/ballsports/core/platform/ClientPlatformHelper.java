@@ -82,6 +82,9 @@ public interface ClientPlatformHelper {
 
 	void registerClientDisconnect(Runnable handler);
 
+	default void registerWorldRenderAfterTranslucent(BiConsumer<net.minecraft.client.util.math.MatrixStack, net.minecraft.util.math.Vec3d> handler) {
+	}
+
 	void registerDiagCommand(Function<String, Integer> diagRunner, Function<Float, Integer> bendRunner);
 
 	void registerPaddleModelWrapper();

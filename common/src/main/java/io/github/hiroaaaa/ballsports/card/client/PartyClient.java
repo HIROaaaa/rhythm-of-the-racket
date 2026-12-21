@@ -12,6 +12,7 @@ final class PartyClient {
     private static int held;
     private static final int[] KEYS={65,68,87,83,32,48,49,50,51,52,53,54};
     private PartyClient() {}
+    static void reset() { held=0; }
     static void tick(MinecraftClient mc,CardTableBlockEntity t) {
         if (t==null || t.party==null || !t.playing()) { held=0; return; }
         StarlightParty g=t.party;

@@ -22,7 +22,9 @@ public final class HallPlacement {
 	}
 
 	public void set(BlockPos pos, BlockState state) {
-		world.setBlockState(pos, state, flags);
+		if (!StructureBuilderHelper.setBlockIfBreakable(world, pos, state, flags)) {
+			return;
+		}
 		if (needsConnections(state)) {
 			connections.add(pos.toImmutable());
 		}

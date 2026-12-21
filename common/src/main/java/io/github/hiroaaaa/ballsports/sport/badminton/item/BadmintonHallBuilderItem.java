@@ -73,12 +73,8 @@ public class BadmintonHallBuilderItem extends Item {
 				Text.translatable("message.ballsports.hall_out_of_bounds"),
 				Text.translatable("message.ballsports.card_parlor_blocked"),
 				Text.translatable("message.ballsports.badminton_hall_built"),
-				true, "message.ballsports.hall_obstacle",
-				(serverWorld, p, existing, d, w, y) ->
-						existing.getFluidState().isEmpty()
-								&& (existing.isAir() || existing.isReplaceable()
-								|| y <= 0 && (existing.isOf(Blocks.GRASS_BLOCK)
-								|| existing.isOf(Blocks.STONE) || existing.isOf(Blocks.DIRT) || existing.isOf(Blocks.SAND))),
+				false, null,
+				null,
 				(serverWorld, player, base, forward, right) -> {
 					buildBadmintonHall(serverWorld, base, forward, right);
 					return true;
@@ -351,17 +347,20 @@ public class BadmintonHallBuilderItem extends Item {
 			}
 		}
 
-		// 9. 入口双侧补给箱 & 场边选手装备箱（水瓶/白色毛巾羊毛/球拍/女仆拍/羽毛球/图鉴）
+		// 9. 入口双侧补给箱 & 场边选手装备箱（水瓶/白色毛巾羊毛/球拍/羽毛球/图鉴）
 		for (int wChest : new int[]{-5, 5}) {
 			BlockPos cp = offset(base, forward, right, 3, wChest, 1);
-			world.setBlockState(cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward), Block.NOTIFY_ALL);
+			if (!io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+					world, cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward), Block.NOTIFY_ALL)) {
+				continue;
+			}
 			BlockEntity be = world.getBlockEntity(cp);
 			if (be instanceof ChestBlockEntity) {
 				ChestBlockEntity chest = (ChestBlockEntity) be;
 				chest.setStack(0, new ItemStack(ModItems.BADMINTON_RACKET, 2));
 				chest.setStack(1, BadmintonRacketItem.dyedStack(0x10B981));
 				chest.setStack(2, BadmintonRacketItem.dyedStack(0xF59E0B));
-				chest.setStack(3, new ItemStack(ModItems.MAID_BADMINTON_RACKET, 4));
+				chest.setStack(3, BadmintonRacketItem.dyedStack(0xEC4899));
 				chest.setStack(4, new ItemStack(ModItems.SHUTTLECOCK, 16));
 				chest.setStack(5, new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
 			}
@@ -370,15 +369,18 @@ public class BadmintonHallBuilderItem extends Item {
 			int wSide = sideIdx == 0 ? -12 : 12;
 			int dSide = sideIdx == 0 ? 13 : 35;
 			BlockPos benchChest = offset(base, forward, right, dSide, wSide, 1);
-			world.setBlockState(benchChest, Blocks.CHEST.getDefaultState()
-					.with(ChestBlock.FACING, wSide < 0 ? right : right.getOpposite()), Block.NOTIFY_ALL);
+			if (!io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+					world, benchChest, Blocks.CHEST.getDefaultState()
+							.with(ChestBlock.FACING, wSide < 0 ? right : right.getOpposite()), Block.NOTIFY_ALL)) {
+				continue;
+			}
 			BlockEntity be = world.getBlockEntity(benchChest);
 			if (be instanceof ChestBlockEntity) {
 				ChestBlockEntity chest = (ChestBlockEntity) be;
 				chest.setStack(0, new ItemStack(Items.WHITE_WOOL, 4));
 				chest.setStack(1, new ItemStack(Items.GLASS_BOTTLE, 4));
 				chest.setStack(2, new ItemStack(ModItems.SHUTTLECOCK, 12));
-				chest.setStack(3, new ItemStack(ModItems.MAID_BADMINTON_RACKET, 2));
+				chest.setStack(3, new ItemStack(ModItems.BADMINTON_RACKET, 2));
 			}
 		}
 		placement.finish();

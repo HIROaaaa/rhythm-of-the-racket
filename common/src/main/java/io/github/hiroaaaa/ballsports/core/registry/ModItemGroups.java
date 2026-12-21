@@ -77,7 +77,6 @@ public final class ModItemGroups {
 							entries.add(BadmintonRacketItem.dyedStack(0x16A34A));
 							entries.add(BadmintonRacketItem.dyedStack(0xF59E0B));
 							entries.add(BadmintonRacketItem.dyedStack(0xEC4899));
-							entries.add(ModItems.MAID_BADMINTON_RACKET);
 							entries.add(ModItems.SHUTTLECOCK);
 							entries.add(ModItems.VOLLEYBALL);
 							entries.add(ModItems.VOLLEY_COURT);

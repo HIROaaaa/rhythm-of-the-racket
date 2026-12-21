@@ -43,6 +43,17 @@ public final class AirClient {
         input.jumping=false;
     }
 
+    public static void reset() {
+        current=null;
+        prompted=-1;
+        showItems=true;
+        inventory=false;
+        held=false;
+        lastFrame=0L;
+        java.util.Arrays.fill(lift,0);
+        PartyClient.reset();
+    }
+
     public static void tick(MinecraftClient mc) {
         CardTableBlockEntity t=seated(mc);
         if (t!=current) {
