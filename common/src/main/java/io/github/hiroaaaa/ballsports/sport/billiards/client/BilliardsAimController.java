@@ -192,7 +192,24 @@ public final class BilliardsAimController {
 
 	public static boolean hasPlacementControl(MinecraftClient client, BilliardsTableBlockEntity table) {
 		return table != null && client.player != null && client.currentScreen == null && !isStrokeAnimating()
+				&& !table.getMatchEngine().isSnookerMissDecisionPending()
 				&& BilliardsCueItem.isHoldingCue(client.player) && table.canHumanPlaceCueBall(client.player.getUuid());
+	}
+
+	public static boolean onMissDecisionKey(MinecraftClient client, int key) {
+		if (client == null || client.player == null || client.currentScreen != null) {
+			return false;
+		}
+		if (key != GLFW.GLFW_KEY_Y && key != GLFW.GLFW_KEY_N) {
+			return false;
+		}
+		BilliardsTableBlockEntity table = hudTable(client);
+		if (table == null || !table.getMatchEngine().isSnookerMissDecisionPending()
+				|| !table.canHumanPlay(client.player.getUuid())) {
+			return false;
+		}
+		BilliardsNetwork.sendSnookerMissDecision(table.getPos(), key == GLFW.GLFW_KEY_Y, table.getShotSequence());
+		return true;
 	}
 
 	static BilliardsTableBlockEntity hudTable(MinecraftClient client) {
@@ -310,6 +327,11 @@ public final class BilliardsAimController {
 		if (table == null) {
 			return false;
 		}
+		if (table.getMatchEngine().isSnookerMissDecisionPending() && table.canHumanPlay(client.player.getUuid())) {
+			client.setScreen(new SnookerMissDecisionScreen(
+					table.getPos(), table.getShotSequence(), table.getMatchEngine().pendingSnookerMissPenalty()));
+			return true;
+		}
 		return table.isPractice() || enterStance(client, table);
 	}
 
@@ -332,9 +354,11 @@ public final class BilliardsAimController {
 		boolean aiming = inStance && table.getPos().equals(activeTablePos);
 		BilliardsMatchEngine match = table.getMatchEngine();
 		boolean nudge = !table.isPractice() && canNudgeAt(client, table);
+		boolean missDecision = !table.isPractice() && match.isSnookerMissDecisionPending()
+				&& table.canHumanPlay(client.player.getUuid());
 		String key = nudge && !aiming ? "hud.ballsports.billiards.prompt.nudge"
 				: BilliardsActionHints.key(table.isPractice(), aiming,
-						hasPlacementControl(client, table), match.isFreeBallInD());
+						hasPlacementControl(client, table), match.isFreeBallInD(), missDecision);
 		MutableText line = aiming
 				? Text.translatable(key, BilliardsStanceLogic.powerPercent(power), Math.round(Math.toDegrees(elevation)),
 					BilliardsHudOverlay.describeTip(tipX, tipY))
@@ -362,6 +386,9 @@ public final class BilliardsAimController {
 		if (table.isRackingInProgress()) {
 			setActionNotice(client, table, Text.translatable("message.ballsports.billiards.racking").formatted(Formatting.YELLOW));
 			return true;
+		}
+		if (match.isSnookerMissDecisionPending()) {
+			return false;
 		}
 		if (table.isShotInProgress()) {
 			setActionNotice(client, table, Text.translatable("message.ballsports.billiards.balls_moving").formatted(Formatting.YELLOW));

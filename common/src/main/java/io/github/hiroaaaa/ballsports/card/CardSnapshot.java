@@ -90,6 +90,7 @@ public final class CardSnapshot {
         put(b,v.hint);
         b.put(v.spectator?2:v.publicOnly?1:0).put(v.leader).put(v.lastSeat).put(v.lastAction==null?-1:v.lastAction.ordinal());
         b.put(v.direction).put(v.splitOffset).put(v.lap).put(v.vulnerable);
+        b.put(v.challengeFrom).put(v.challengeTarget).put(v.challengeColor);
         return java.util.Arrays.copyOf(b.array(),b.position());
     }
     private static void put(IntBuffer b,int[] a) { b.put(a.length).put(a); }
@@ -137,6 +138,11 @@ public final class CardSnapshot {
                 v.splitOffset=b.get();
                 v.lap=b.get();
                 v.vulnerable=b.get();
+                if (b.hasRemaining()) {
+                    v.challengeFrom=b.get();
+                    v.challengeTarget=b.get();
+                    v.challengeColor=b.get();
+                }
             }
             if (v.paid.length!=n || v.net.length!=n || v.flags.length!=n) return null;
             return v;

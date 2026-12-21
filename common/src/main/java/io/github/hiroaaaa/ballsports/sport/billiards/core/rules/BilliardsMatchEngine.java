@@ -21,23 +21,111 @@ import java.util.List;
  */
 public final class BilliardsMatchEngine {
 
+	public static final int MAX_CONSECUTIVE_MISSES = 3;
+
+	public static final class SnookerMissSnapshot {
+		final List<BallState> balls;
+		final MatchPhase phaseBefore;
+		final SnookerTargetPhase targetPhaseBefore;
+		final int clearanceIdxBefore;
+		final PlayerSeat shooterTeamBefore;
+		final int teamASubBefore;
+		final int teamBSubBefore;
+		final boolean cueRepositionOpenBefore;
+		final int penaltyAwarded;
+
+		public SnookerMissSnapshot(List<BallState> balls,
+								   MatchPhase phaseBefore,
+								   SnookerTargetPhase targetPhaseBefore,
+								   int clearanceIdxBefore,
+								   PlayerSeat shooterTeamBefore,
+								   int teamASubBefore,
+								   int teamBSubBefore,
+								   boolean cueRepositionOpenBefore,
+								   int penaltyAwarded) {
+			List<BallState> copies = new ArrayList<BallState>(balls.size());
+			for (int i = 0; i < balls.size(); i++) {
+				copies.add(balls.get(i).copy());
+			}
+			this.balls = Collections.unmodifiableList(copies);
+			this.phaseBefore = phaseBefore != null ? phaseBefore : MatchPhase.IN_PROGRESS;
+			this.targetPhaseBefore = targetPhaseBefore != null ? targetPhaseBefore : SnookerTargetPhase.RED;
+			this.clearanceIdxBefore = clearanceIdxBefore;
+			this.shooterTeamBefore = shooterTeamBefore != null ? shooterTeamBefore : PlayerSeat.PLAYER_ONE;
+			this.teamASubBefore = teamASubBefore & 1;
+			this.teamBSubBefore = teamBSubBefore & 1;
+			this.cueRepositionOpenBefore = cueRepositionOpenBefore;
+			this.penaltyAwarded = penaltyAwarded;
+		}
+
+		public List<BallState> copyBalls() {
+			List<BallState> copies = new ArrayList<BallState>(this.balls.size());
+			for (int i = 0; i < this.balls.size(); i++) {
+				copies.add(this.balls.get(i).copy());
+			}
+			return copies;
+		}
+
+		public MatchPhase phaseBefore() { return this.phaseBefore; }
+		public SnookerTargetPhase targetPhaseBefore() { return this.targetPhaseBefore; }
+		public int clearanceIdxBefore() { return this.clearanceIdxBefore; }
+		public PlayerSeat shooterTeamBefore() { return this.shooterTeamBefore; }
+		public int teamASubBefore() { return this.teamASubBefore; }
+		public int teamBSubBefore() { return this.teamBSubBefore; }
+		public boolean cueRepositionOpenBefore() { return this.cueRepositionOpenBefore; }
+		public int penaltyAwarded() { return this.penaltyAwarded; }
+	}
+
 	public static final class PreShotSnapshot {
 		final boolean wasOnEightBefore;
 		final BallId nineLowestBefore;
 		final SnookerTargetPhase snookerPhaseBefore;
 		final int snookerClearanceBefore;
 		final PlayerSeat shooterTeamBefore;
+		final List<BallState> snookerBallsBefore;
+		final MatchPhase snookerMatchPhaseBefore;
+		final int teamASubBefore;
+		final int teamBSubBefore;
+		final boolean cueRepositionOpenBefore;
+		final int scoreABefore;
+		final int scoreBBefore;
+		final int maxPointsBefore;
 
 		PreShotSnapshot(boolean wasOnEightBefore,
 						BallId nineLowestBefore,
 						SnookerTargetPhase snookerPhaseBefore,
 						int snookerClearanceBefore,
 						PlayerSeat shooterTeamBefore) {
+			this(wasOnEightBefore, nineLowestBefore, snookerPhaseBefore, snookerClearanceBefore,
+					shooterTeamBefore, null, null, 0, 0, false, 0, 0, 0);
+		}
+
+		PreShotSnapshot(boolean wasOnEightBefore,
+						BallId nineLowestBefore,
+						SnookerTargetPhase snookerPhaseBefore,
+						int snookerClearanceBefore,
+						PlayerSeat shooterTeamBefore,
+						List<BallState> snookerBallsBefore,
+						MatchPhase snookerMatchPhaseBefore,
+						int teamASubBefore,
+						int teamBSubBefore,
+						boolean cueRepositionOpenBefore,
+						int scoreABefore,
+						int scoreBBefore,
+						int maxPointsBefore) {
 			this.wasOnEightBefore = wasOnEightBefore;
 			this.nineLowestBefore = nineLowestBefore;
 			this.snookerPhaseBefore = snookerPhaseBefore;
 			this.snookerClearanceBefore = snookerClearanceBefore;
 			this.shooterTeamBefore = shooterTeamBefore;
+			this.snookerBallsBefore = snookerBallsBefore;
+			this.snookerMatchPhaseBefore = snookerMatchPhaseBefore;
+			this.teamASubBefore = teamASubBefore;
+			this.teamBSubBefore = teamBSubBefore;
+			this.cueRepositionOpenBefore = cueRepositionOpenBefore;
+			this.scoreABefore = scoreABefore;
+			this.scoreBBefore = scoreBBefore;
+			this.maxPointsBefore = maxPointsBefore;
 		}
 	}
 
@@ -51,10 +139,66 @@ public final class BilliardsMatchEngine {
 	private boolean cueRepositionOpen;
 	private boolean practice;
 	private int practiceStreak;
+	private boolean snookerMissDecisionPending;
+	private SnookerMissSnapshot pendingSnookerMiss;
+	private int pendingSnookerMissPenalty;
+	private int consecutiveSnookerMisses;
+
+	public boolean isSnookerMissDecisionPending() {
+		return !this.practice && this.mode == BilliardsGameMode.SNOOKER && this.snookerMissDecisionPending;
+	}
+
+	public SnookerMissSnapshot pendingSnookerMissSnapshot() {
+		return this.pendingSnookerMiss;
+	}
+
+	public int consecutiveSnookerMisses() {
+		return this.consecutiveSnookerMisses;
+	}
+
+	public int pendingSnookerMissPenalty() {
+		return this.pendingSnookerMissPenalty;
+	}
+
+	public void restoreSnookerMissState(boolean pending, SnookerMissSnapshot snapshot, int consecutiveMisses, int penalty) {
+		this.snookerMissDecisionPending = pending && !this.practice && this.mode == BilliardsGameMode.SNOOKER;
+		this.pendingSnookerMiss = this.snookerMissDecisionPending ? snapshot : null;
+		this.consecutiveSnookerMisses = Math.max(0, Math.min(MAX_CONSECUTIVE_MISSES, consecutiveMisses));
+		this.pendingSnookerMissPenalty = this.snookerMissDecisionPending ? Math.max(0, penalty) : 0;
+	}
+
+	public boolean resolveSnookerMissDecision(boolean askReplay) {
+		if (!isSnookerMissDecisionPending() || this.snooker == null) {
+			return false;
+		}
+		SnookerMissSnapshot snap = this.pendingSnookerMiss;
+		this.snookerMissDecisionPending = false;
+		this.pendingSnookerMiss = null;
+		this.pendingSnookerMissPenalty = 0;
+		if (askReplay) {
+			if (snap == null) {
+				this.consecutiveSnookerMisses = 0;
+				return false;
+			}
+			this.snooker.restoreStateFromSnapshot(
+					snap.balls, snap.phaseBefore, snap.targetPhaseBefore, snap.clearanceIdxBefore, snap.shooterTeamBefore);
+			this.turnTracker.restoreSubIndices(snap.teamASubBefore, snap.teamBSubBefore);
+			this.cueRepositionOpen = snap.cueRepositionOpenBefore && snap.phaseBefore == MatchPhase.IN_PROGRESS;
+		} else {
+			this.consecutiveSnookerMisses = 0;
+		}
+		return true;
+	}
 
 	public void restorePractice(boolean enabled, int streak) {
 		this.practice = enabled;
 		this.practiceStreak = enabled ? Math.max(0, streak) : 0;
+		if (enabled) {
+			this.snookerMissDecisionPending = false;
+			this.pendingSnookerMiss = null;
+			this.pendingSnookerMissPenalty = 0;
+			this.consecutiveSnookerMisses = 0;
+		}
 	}
 
 	public boolean isPractice() {
@@ -297,12 +441,18 @@ public final class BilliardsMatchEngine {
 	}
 
 	public boolean canPlaceCueBall() {
+		if (isSnookerMissDecisionPending()) {
+			return false;
+		}
 		MatchPhase phase = phase();
 		return this.practice || phase == MatchPhase.BALL_IN_HAND || phase == MatchPhase.BREAK_READY
 				|| (phase == MatchPhase.IN_PROGRESS && this.cueRepositionOpen);
 	}
 
 	public boolean canNudgeCueBall() {
+		if (isSnookerMissDecisionPending()) {
+			return false;
+		}
 		BallState cue = findBall(BallId.CUE_BALL);
 		return (this.practice || this.cueRepositionOpen || phase() == MatchPhase.BREAK_READY) && cue != null && !cue.isPocketed();
 	}
@@ -367,8 +517,17 @@ public final class BilliardsMatchEngine {
 					SnookerTargetPhase.RED, 0, this.nineBall.currentShooter());
 		}
 		if (this.mode == BilliardsGameMode.SNOOKER) {
-			return new PreShotSnapshot(false, null,
-					this.snooker.targetPhase(), this.snooker.clearanceColorIndex(), this.snooker.currentShooter());
+			List<BallState> current = this.snooker.balls();
+			List<BallState> copies = new ArrayList<BallState>(current.size());
+			for (int i = 0; i < current.size(); i++) {
+				copies.add(current.get(i).copy());
+			}
+			SnookerTargetPhase sp = this.snooker.targetPhase();
+			int ci = this.snooker.clearanceColorIndex();
+			int maxPts = this.snooker.maxPointsRemaining(sp, ci);
+			return new PreShotSnapshot(false, null, sp, ci, this.snooker.currentShooter(),
+					copies, this.snooker.phase(), this.turnTracker.teamASubIndex(), this.turnTracker.teamBSubIndex(),
+					this.cueRepositionOpen, this.snooker.scoreTeamA(), this.snooker.scoreTeamB(), maxPts);
 		}
 		BallGroup g = this.eightBall.groupOf(this.eightBall.currentShooter());
 		boolean onEight = (this.eightBall.phase() == MatchPhase.IN_PROGRESS)
@@ -396,10 +555,51 @@ public final class BilliardsMatchEngine {
 		if (this.mode == BilliardsGameMode.NINE_BALL) {
 			outcome = this.nineBall.evaluateShotTrace(trace, snap != null ? snap.nineLowestBefore : null);
 		} else if (this.mode == BilliardsGameMode.SNOOKER) {
-			outcome = this.snooker.evaluateShotTrace(
-					trace,
-					snap != null ? snap.snookerPhaseBefore : SnookerTargetPhase.RED,
-					snap != null ? snap.snookerClearanceBefore : 0);
+			SnookerTargetPhase phaseBefore = snap != null ? snap.snookerPhaseBefore : SnookerTargetPhase.RED;
+			int clearanceBefore = snap != null ? snap.snookerClearanceBefore : 0;
+			outcome = this.snooker.evaluateShotTrace(trace, phaseBefore, clearanceBefore);
+			if (outcome.isFoul() && outcome.foulType() != EightBallRuleEngine.FoulType.BALL_OFF_TABLE
+					&& snap != null && snap.snookerBallsBefore != null) {
+				int postMax = this.snooker.maxPointsRemaining(this.snooker.targetPhase(), this.snooker.clearanceColorIndex());
+				boolean eligible = SnookerRuleEngine.isMissEligible(
+						trace.firstHitBall(),
+						phaseBefore,
+						clearanceBefore,
+						snap.scoreABefore,
+						snap.scoreBBefore,
+						this.snooker.scoreTeamA(),
+						this.snooker.scoreTeamB(),
+						snap.maxPointsBefore,
+						postMax,
+						this.consecutiveSnookerMisses,
+						MAX_CONSECUTIVE_MISSES);
+				if (eligible) {
+					int penalty = this.snooker.lastFoulPenalty();
+					this.pendingSnookerMiss = new SnookerMissSnapshot(
+							snap.snookerBallsBefore,
+							snap.snookerMatchPhaseBefore,
+							phaseBefore,
+							clearanceBefore,
+							snap.shooterTeamBefore,
+							snap.teamASubBefore,
+							snap.teamBSubBefore,
+							snap.cueRepositionOpenBefore,
+							penalty);
+					this.snookerMissDecisionPending = true;
+					this.pendingSnookerMissPenalty = penalty;
+					this.consecutiveSnookerMisses++;
+				} else {
+					this.snookerMissDecisionPending = false;
+					this.pendingSnookerMiss = null;
+					this.pendingSnookerMissPenalty = 0;
+					this.consecutiveSnookerMisses = 0;
+				}
+			} else {
+				this.snookerMissDecisionPending = false;
+				this.pendingSnookerMiss = null;
+				this.pendingSnookerMissPenalty = 0;
+				this.consecutiveSnookerMisses = 0;
+			}
 		} else {
 			outcome = this.eightBall.evaluateShotTrace(trace, snap != null && snap.wasOnEightBefore);
 		}
@@ -433,6 +633,10 @@ public final class BilliardsMatchEngine {
 		if (this.practice || phase() == MatchPhase.FINISHED) {
 			return false;
 		}
+		this.snookerMissDecisionPending = false;
+		this.pendingSnookerMiss = null;
+		this.pendingSnookerMissPenalty = 0;
+		this.consecutiveSnookerMisses = 0;
 		PlayerSeat previous = currentTeam();
 		this.cueRepositionOpen = false;
 		if (this.eightBall != null) {

@@ -51,6 +51,7 @@ public final class BilliardsNetwork {
 	public static final Identifier C2S_PLACE_BALL_CHANNEL = BallSportsMod.id("billiards_place_ball");
 	public static final Identifier C2S_STANCE_CHANNEL = BallSportsMod.id("billiards_stance");
 	public static final Identifier C2S_TABLE_SETTINGS_CHANNEL = BallSportsMod.id("billiards_table_settings");
+	public static final Identifier C2S_SNOOKER_DECISION_CHANNEL = BallSportsMod.id("billiards_snooker_decision");
 	public static final Identifier S2C_POSE_CHANNEL = BallSportsMod.id("billiards_pose");
 	public static final Identifier S2C_OPEN_SETTINGS_CHANNEL = BallSportsMod.id("billiards_open_settings");
 
@@ -101,6 +102,30 @@ public final class BilliardsNetwork {
 			String maidName = bind ? buf.readString(64) : "";
 			server.execute(() -> handleTableSettings(player, tablePos, op, argA, bind, maidUuid, maidName));
 		});
+
+		BallSportsServices.PLATFORM.registerC2S(C2S_SNOOKER_DECISION_CHANNEL, (server, player, buf) -> {
+			BlockPos tablePos = buf.readBlockPos();
+			boolean replay = buf.readBoolean();
+			int shotSequence = buf.readVarInt();
+			server.execute(() -> handleSnookerMissDecision(player, tablePos, replay, shotSequence));
+		});
+	}
+
+	private static void handleSnookerMissDecision(ServerPlayerEntity player,
+												  BlockPos tablePos,
+												  boolean replay,
+												  int shotSequence) {
+		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+			return;
+		}
+		if (player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 11.0 * 11.0) {
+			return;
+		}
+		BlockEntity be = player.getWorld().getBlockEntity(tablePos);
+		if (!(be instanceof BilliardsTableBlockEntity)) {
+			return;
+		}
+		((BilliardsTableBlockEntity) be).resolveSnookerMissDecision(replay, player, shotSequence);
 	}
 
 	private static void handleTableSettings(ServerPlayerEntity player,
@@ -465,6 +490,17 @@ public final class BilliardsNetwork {
 				buf.writeUuid(maidUuid);
 				buf.writeString(maidName != null ? maidName : "", 64);
 			}
+		});
+	}
+
+	public static void sendSnookerMissDecision(BlockPos tablePos, boolean replay, int shotSequence) {
+		if (tablePos == null) {
+			return;
+		}
+		BallSportsServices.PLATFORM.sendToServer(C2S_SNOOKER_DECISION_CHANNEL, buf -> {
+			buf.writeBlockPos(tablePos);
+			buf.writeBoolean(replay);
+			buf.writeVarInt(shotSequence);
 		});
 	}
 

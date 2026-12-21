@@ -170,6 +170,11 @@ public final class BilliardsHudOverlay {
 		Text seat = table.activeShooterText();
 		BilliardsGameMode mode = match.mode();
 		if (mode == BilliardsGameMode.SNOOKER) {
+			if (match.isSnookerMissDecisionPending()) {
+				return Text.translatable("hud.ballsports.billiards.status.snooker_miss_decision",
+						match.teamAScore(), match.teamBScore(), seat, match.pendingSnookerMissPenalty())
+						.formatted(Formatting.GOLD);
+			}
 			Text targetText = snookerTargetText(match);
 			return Text.translatable("hud.ballsports.billiards.status.snooker",
 					match.teamAScore(), match.teamBScore(), seat, targetText)

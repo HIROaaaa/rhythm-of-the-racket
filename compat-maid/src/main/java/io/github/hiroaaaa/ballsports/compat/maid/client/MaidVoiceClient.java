@@ -8,6 +8,7 @@ import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import io.github.hiroaaaa.ballsports.compat.maid.mixin.MaidVoiceEntityAccessor;
+import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
@@ -45,11 +46,16 @@ final class MaidVoiceClient {
 		} else {
 			return;
 		}
-		if (!(maid instanceof EntityMaid) || maid.isSilent() || maid.isRemoved()) {
+		Identifier id = sound.getId();
+		boolean allowMahjongSilent = maid instanceof EntityMaid
+				&& maid.getVehicle() instanceof MahjongSeatEntity
+				&& id != null
+				&& MaidNewVoice.isWhitelistedSound(id)
+				&& id.getPath().startsWith("spirit.");
+		if (!(maid instanceof EntityMaid) || maid.isRemoved() || (maid.isSilent() && !allowMahjongSilent)) {
 			event.setSound(null);
 			return;
 		}
-		Identifier id = sound.getId();
 		if (id == null) {
 			return;
 		}
@@ -68,7 +74,8 @@ final class MaidVoiceClient {
 		}
 		boolean cardVoice = CardVoice.isWhitelistedSound(id);
 		boolean xiangqiVoice = XiangqiVoice.isWhitelistedSound(id);
-		if (inCardRound && !cardVoice) {
+		boolean newVoice = MaidNewVoice.isWhitelistedSound(id);
+		if (inCardRound && !cardVoice && !newVoice) {
 			event.setSound(null);
 			return;
 		}
@@ -76,7 +83,7 @@ final class MaidVoiceClient {
 			event.setSound(null);
 			return;
 		}
-		boolean sports = cardVoice || xiangqiVoice
+		boolean sports = cardVoice || xiangqiVoice || newVoice
 				|| ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
 		boolean inModActivity = inCardRound
 				|| inXiangqiRound

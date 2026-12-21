@@ -773,6 +773,20 @@ public final class CardScreen extends Screen {
         }
         if (!modal && CardSettingsMenu.difficultyButtonRect(x, y).contains(mx, my))
             c.drawTooltip(textRenderer,label("maid_difficulty_help"),mx,my);
+        if (!modal && activeGame==CardRules.Game.UNO) {
+            CardRules.Rule[] opts=activeGame.options();
+            boolean paged=opts.length>3;
+            int optW=paged?145:170;
+            for (int k=0;k<opts.length;k++) {
+                if (more!=(k>=3)) continue;
+                int bx=x+9, by=y+51+(k%3)*20;
+                if (mx>=bx && mx<bx+optW && my>=by && my<by+18) {
+                    CardRules.Rule r=opts[k];
+                    if (r==CardRules.Rule.JUMP_IN || r==CardRules.Rule.DRAW_PLAY || r==CardRules.Rule.BLUFF_FOUR)
+                        c.drawTooltip(textRenderer,label(r.name().toLowerCase(Locale.ROOT)+"_help"),mx,my);
+                }
+            }
+        }
         if (!modal && !canSwitchSeats() && CardSettingsMenu.switchSeatButtonRect(x, y).contains(mx, my))
             c.drawTooltip(textRenderer,label(table.playing() ? "seat_locked_playing" : "seat_need_seated"),mx,my);
         if (!modal && mx>=x+187 && mx<x+301 && my>=y+66 && my<y+84)

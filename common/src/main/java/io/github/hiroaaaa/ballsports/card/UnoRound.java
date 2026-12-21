@@ -9,6 +9,9 @@ final class UnoRound extends CardRound {
     int direction=1, vulnerable=-1, stalled;
     boolean announced;
     int drawSeat=-1, drawCount;
+    int drawnIndex=-1, drawnCard=-1;
+    int challengeFrom=-1, challengeTarget=-1, challengeColor=-1;
+    boolean challengeBluffed;
 
     UnoRound(CardRules rules,Random random,int button) {
         super(rules,random,button);
@@ -51,19 +54,58 @@ final class UnoRound extends CardRound {
         return count;
     }
     boolean playable(int card) {
-        return playable(card,price,on(STACK),color,board.get(0),hands.get(turn));
+        if (drawnIndex>=0) {
+            return card==drawnCard && playable(card,0,on(STACK),on(BLUFF_FOUR),color,board.get(0),hands.get(turn));
+        }
+        return playable(card,price,on(STACK),on(BLUFF_FOUR),color,board.get(0),hands.get(turn));
     }
     static boolean playable(int card,int price,boolean stack,int color,int top,List<Integer> hand) {
+        return playable(card,price,stack,false,color,top,hand);
+    }
+    static boolean playable(int card,int price,boolean stack,boolean bluffFour,int color,int top,List<Integer> hand) {
         if (price>0) return stack && (card==53 || card%13==12);
-        if (card==53) {
-            for (int other:hand) if (other/13==color) return false;
+        if (card==53 && !bluffFour) {
+            for (int other:hand) if (other<52 && other/13==color) return false;
         }
         return card>=52 || card/13==color || top<52 && top%13==card%13;
     }
-    @Override void publicContext(View v,int viewer) { v.direction=direction; v.vulnerable=vulnerable; }
+    boolean canJumpIn(int s) {
+        if (!on(JUMP_IN) || done() || s<0 || s>=n || s==turn || price>0 || challengeTarget>=0 || drawnIndex>=0) return false;
+        if (board.isEmpty()) return false;
+        int top=board.get(0);
+        return top>=0 && top<52 && hands.get(s).contains(top);
+    }
+    @Override int[] hint(int seat) {
+        return seat==turn && drawnIndex>=0 ? new int[]{drawnIndex} : new int[0];
+    }
+    @Override void publicContext(View v,int viewer) {
+        v.direction=direction;
+        v.vulnerable=vulnerable;
+        v.challengeFrom=challengeFrom;
+        v.challengeTarget=challengeTarget;
+        v.challengeColor=challengeColor;
+    }
     @Override void options(int s,Set<Action> moves) {
         if (vulnerable>=0) moves.add(s==vulnerable ? SHOUT : CATCH);
-        if (s!=turn) return;
+        if (challengeTarget>=0) {
+            if (s==challengeTarget) {
+                moves.add(CHALLENGE);
+                moves.add(DRAW);
+            }
+            return;
+        }
+        if (drawnIndex>=0) {
+            if (s==turn) {
+                moves.add(PLAY);
+                moves.add(PASS);
+                if (hands.get(s).size()==2 && !announced) moves.add(SHOUT);
+            }
+            return;
+        }
+        if (s!=turn) {
+            if (canJumpIn(s)) moves.add(JUMP);
+            return;
+        }
         moves.add(DRAW);
         if (hands.get(s).size()==2 && !announced) moves.add(SHOUT);
         for (int card:hands.get(s)) if (playable(card)) { moves.add(PLAY); break; }
@@ -80,10 +122,83 @@ final class UnoRound extends CardRound {
             vulnerable=-1;
             return true;
         }
-        if (a==DRAW) {
-            vulnerable=-1;
-            stalled=take(s,Math.max(1,price))==0 ? stalled+1 : 0;
+        if (a==PASS) {
+            if (drawnIndex<0 || s!=turn) return false;
+            drawnIndex=-1;
+            drawnCard=-1;
+            announced=false;
+            turn=advance(s);
+            return true;
+        }
+        if (a==CHALLENGE) {
+            if (challengeTarget<0 || s!=challengeTarget) return false;
+            int offender=challengeFrom;
+            boolean bluffed=challengeBluffed;
+            challengeFrom=-1;
+            challengeTarget=-1;
+            challengeColor=-1;
+            challengeBluffed=false;
             price=0;
+            if (bluffed) {
+                take(offender,4);
+                if (vulnerable==offender) vulnerable=-1;
+                turn=s;
+            } else {
+                take(s,6);
+                if (hands.get(offender).isEmpty()) settle(offender);
+                else turn=advance(s);
+            }
+            announced=false;
+            return true;
+        }
+        if (a==JUMP) {
+            if (!canJumpIn(s)) return false;
+            int card=board.get(0);
+            hands.get(s).remove(Integer.valueOf(card));
+            stalled=0;
+            vulnerable=hands.get(s).size()==1 && !announced ? s : -1;
+            discard.add(board.set(0,card));
+            color=card/13;
+            if (card%13==12) price+=2;
+            if (card%13==11) direction=-direction;
+            turn=advance(s);
+            if (card%13==10 || card%13==11 && n==2) turn=advance(turn);
+            if (hands.get(s).isEmpty()) {
+                if (price>0) take(turn,price);
+                settle(s);
+            }
+            announced=false;
+            return true;
+        }
+        if (a==DRAW) {
+            if (challengeTarget>=0 && s==challengeTarget) {
+                int offender=challengeFrom;
+                challengeFrom=-1;
+                challengeTarget=-1;
+                challengeColor=-1;
+                challengeBluffed=false;
+                take(s,4);
+                price=0;
+                if (hands.get(offender).isEmpty()) settle(offender);
+                else turn=advance(s);
+                announced=false;
+                return true;
+            }
+            vulnerable=-1;
+            int prevPrice=price;
+            int drew=take(s,Math.max(1,prevPrice));
+            stalled=drew==0 ? stalled+1 : 0;
+            price=0;
+            if (on(DRAW_PLAY) && prevPrice==0 && drew==1 && !hands.get(s).isEmpty()) {
+                int idx=hands.get(s).size()-1;
+                int c=hands.get(s).get(idx);
+                if (playable(c,0,on(STACK),on(BLUFF_FOUR),color,board.get(0),hands.get(s))) {
+                    drawnIndex=idx;
+                    drawnCard=c;
+                    announced=false;
+                    return true;
+                }
+            }
             turn=advance(s);
             if (stalled>=n) {
                 int best=0;
@@ -92,12 +207,31 @@ final class UnoRound extends CardRound {
             }
         } else {
             if (cards.size()!=1 || value>3 || !playable(cards.get(0))) return false;
+            if (drawnIndex>=0) {
+                if (cards.get(0)!=drawnCard) return false;
+                drawnIndex=-1;
+                drawnCard=-1;
+            }
             stalled=0;
             int card=cards.get(0);
+            int prevColor=color;
+            int prevPrice=price;
             hands.get(s).remove(cards.get(0));
             vulnerable=hands.get(s).size()==1 && !announced ? s : -1;
             discard.add(board.set(0,card));
             color=card>=52 ? value : card/13;
+            if (card==53 && prevPrice==0 && on(BLUFF_FOUR)) {
+                boolean hasMatch=false;
+                for (int other:hands.get(s)) if (other<52 && other/13==prevColor) { hasMatch=true; break; }
+                challengeFrom=s;
+                challengeTarget=advance(s);
+                challengeColor=prevColor;
+                challengeBluffed=hasMatch;
+                price=4;
+                turn=challengeTarget;
+                announced=false;
+                return true;
+            }
             if (card==53) price+=4;
             if (card%13==12) price+=2;
             if (card%13==11) direction=-direction;
@@ -116,6 +250,14 @@ final class UnoRound extends CardRound {
         finish();
     }
     @Override void automatic() {
+        if (challengeTarget>=0) {
+            act(turn,DRAW,0);
+            return;
+        }
+        if (drawnIndex>=0) {
+            act(turn,PASS,0);
+            return;
+        }
         List<Integer> hand=hands.get(turn);
         for (int i=0;i<hand.size();i++) if (playable(hand.get(i))) {
             act(turn,PLAY,random.nextInt(4),i);

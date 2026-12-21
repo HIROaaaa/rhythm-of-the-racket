@@ -1,0 +1,269 @@
+package io.github.hiroaaaa.ballsports.core.match;
+
+import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
+import net.minecraft.entity.Entity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundEvent;
+import net.minecraft.util.Identifier;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Fifty-one Japanese maid voice + TLM native chat-bubble events across
+ * Volleyball/Beach Volleyball, Airplane Chess, Monopoly, Starlight Party, and Spirit Riichi.
+ */
+public enum MaidNewVoice {
+    // Volleyball & Beach Volleyball (13)
+    VOLLEY_SERVE_1("volley_serve_1", "volley", MaidNewVoice.MEDIUM, 54, false, 28),
+    VOLLEY_SERVE_2("volley_serve_2", "volley", MaidNewVoice.MEDIUM, 56, false, 28),
+    VOLLEY_BEACH_SERVE("volley_beach_serve", "volley", MaidNewVoice.MEDIUM, 64, false, 28),
+    VOLLEY_RECEIVE("volley_receive", "volley", MaidNewVoice.LOW, 52, false, 28),
+    VOLLEY_SET("volley_set", "volley", MaidNewVoice.LOW, 52, false, 28),
+    VOLLEY_SPIKE_1("volley_spike_1", "volley", MaidNewVoice.MEDIUM, 54, true, 28),
+    VOLLEY_SPIKE_2("volley_spike_2", "volley", MaidNewVoice.MEDIUM, 54, true, 28),
+    VOLLEY_BLOCK("volley_block", "volley", MaidNewVoice.HIGH, 58, true, 28),
+    VOLLEY_DIVE("volley_dive", "volley", MaidNewVoice.MEDIUM, 54, true, 28),
+    VOLLEY_POINT("volley_point", "volley", MaidNewVoice.HIGH, 58, false, 28),
+    VOLLEY_MISS("volley_miss", "volley", MaidNewVoice.MEDIUM, 60, false, 28),
+    VOLLEY_WIN("volley_win", "volley", MaidNewVoice.HIGH, 70, true, 28),
+    VOLLEY_LOSE("volley_lose", "volley", MaidNewVoice.HIGH, 70, false, 28),
+
+    // Airplane Chess (8)
+    AIR_TAKEOFF("air_takeoff", "air", MaidNewVoice.MEDIUM, 58, false, 20),
+    AIR_JUMP("air_jump", "air", MaidNewVoice.LOW, 56, false, 20),
+    AIR_SHORTCUT("air_shortcut", "air", MaidNewVoice.HIGH, 60, true, 20),
+    AIR_KNOCK("air_knock", "air", MaidNewVoice.HIGH, 60, true, 20),
+    AIR_KNOCKED("air_knocked", "air", MaidNewVoice.HIGH, 62, true, 20),
+    AIR_TRIPLE_SIX("air_triple_six", "air", MaidNewVoice.HIGH, 64, true, 20),
+    AIR_GOAL("air_goal", "air", MaidNewVoice.HIGH, 60, false, 20),
+    AIR_WIN("air_win", "air", MaidNewVoice.HIGH, 70, true, 20),
+
+    // Monopoly (14)
+    MONO_DOUBLES("mono_doubles", "mono", MaidNewVoice.MEDIUM, 58, false, 20),
+    MONO_BUY("mono_buy", "mono", MaidNewVoice.LOW, 56, false, 20),
+    MONO_MONOPOLY("mono_monopoly", "mono", MaidNewVoice.HIGH, 64, true, 20),
+    MONO_HOUSE("mono_house", "mono", MaidNewVoice.LOW, 56, false, 20),
+    MONO_HOTEL("mono_hotel", "mono", MaidNewVoice.HIGH, 62, true, 20),
+    MONO_RENT_IN_SMALL("mono_rent_in_small", "mono", MaidNewVoice.LOW, 56, false, 20),
+    MONO_RENT_IN_BIG("mono_rent_in_big", "mono", MaidNewVoice.HIGH, 64, true, 20),
+    MONO_RENT_OUT_BIG("mono_rent_out_big", "mono", MaidNewVoice.HIGH, 66, true, 20),
+    MONO_CARD_GOOD("mono_card_good", "mono", MaidNewVoice.MEDIUM, 56, false, 20),
+    MONO_CARD_BAD("mono_card_bad", "mono", MaidNewVoice.MEDIUM, 56, true, 20),
+    MONO_JAIL("mono_jail", "mono", MaidNewVoice.HIGH, 64, true, 20),
+    MONO_UNJAIL("mono_unjail", "mono", MaidNewVoice.MEDIUM, 58, false, 20),
+    MONO_BANKRUPT("mono_bankrupt", "mono", MaidNewVoice.HIGH, 68, true, 20),
+    MONO_WIN("mono_win", "mono", MaidNewVoice.HIGH, 70, true, 20),
+
+    // Starlight Party (10)
+    PARTY_DICE("party_dice", "party", MaidNewVoice.LOW, 50, false, 20),
+    PARTY_ITEM("party_item", "party", MaidNewVoice.MEDIUM, 58, false, 20),
+    PARTY_STAR("party_star", "party", MaidNewVoice.HIGH, 66, true, 20),
+    PARTY_BAD("party_bad", "party", MaidNewVoice.HIGH, 62, true, 20),
+    PARTY_MINIGAME_START("party_minigame_start", "party", MaidNewVoice.MEDIUM, 58, false, 20),
+    PARTY_MINIGAME_WIN("party_minigame_win", "party", MaidNewVoice.HIGH, 64, true, 20),
+    PARTY_MINIGAME_LOSE("party_minigame_lose", "party", MaidNewVoice.MEDIUM, 62, false, 20),
+    PARTY_RUSH("party_rush", "party", MaidNewVoice.HIGH, 62, true, 20),
+    PARTY_BONUS("party_bonus", "party", MaidNewVoice.HIGH, 66, true, 20),
+    PARTY_WIN("party_win", "party", MaidNewVoice.HIGH, 70, true, 20),
+
+    // Mahjong Spirit Riichi (6)
+    SPIRIT_READY("spirit_ready", "spirit", MaidNewVoice.MEDIUM, 60, false, 20),
+    SPIRIT_CAST("spirit_cast", "spirit", MaidNewVoice.MEDIUM, 58, false, 20),
+    SPIRIT_WARN("spirit_warn", "spirit", MaidNewVoice.HIGH, 62, false, 20),
+    SPIRIT_SAFEGUARD("spirit_safeguard", "spirit", MaidNewVoice.HIGH, 66, true, 20),
+    SPIRIT_GLIMPSE("spirit_glimpse", "spirit", MaidNewVoice.MEDIUM, 62, false, 20),
+    SPIRIT_WIN("spirit_win", "spirit", MaidNewVoice.HIGH, 68, true, 20);
+
+    public static final int LOW = 1;
+    public static final int MEDIUM = 2;
+    public static final int HIGH = 3;
+    public static final int NORMAL_COOLDOWN_TICKS = 44;
+    public static final int HIGH_COOLDOWN_TICKS = 16;
+    public static final int MIN_BUBBLE_TICKS = 50;
+    public static final int MAX_BUBBLE_TICKS = 70;
+
+    public interface NativeBubbleVoiceBridge {
+        boolean play(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+                     int bubbleTicks, boolean type2, int priority, int radius);
+    }
+
+    private static volatile NativeBubbleVoiceBridge bridge = new NativeBubbleVoiceBridge() {
+        @Override
+        public boolean play(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+                            int bubbleTicks, boolean type2, int priority, int radius) {
+            return false;
+        }
+    };
+
+    private static final Map<String, MaidNewVoice> BY_ID = new HashMap<String, MaidNewVoice>();
+    private static final Map<String, MaidNewVoice> BY_SOUND_PATH = new HashMap<String, MaidNewVoice>();
+
+    static {
+        for (MaidNewVoice v : values()) {
+            BY_ID.put(v.id, v);
+            BY_SOUND_PATH.put(v.soundPath(), v);
+        }
+    }
+
+    private final String id;
+    private final String group;
+    private final int priority;
+    private final int bubbleTicks;
+    private final boolean type2;
+    private final int radius;
+
+    MaidNewVoice(String id, String group, int priority, int bubbleTicks, boolean type2, int radius) {
+        this.id = id;
+        this.group = group;
+        this.priority = priority;
+        this.bubbleTicks = bubbleTicks;
+        this.type2 = type2;
+        this.radius = radius;
+    }
+
+    public String id() {
+        return id;
+    }
+
+    public String group() {
+        return group;
+    }
+
+    public int priority() {
+        return priority;
+    }
+
+    public int bubbleTicks() {
+        return bubbleTicks;
+    }
+
+    public boolean type2() {
+        return type2;
+    }
+
+    public int radius() {
+        return radius;
+    }
+
+    public String soundPath() {
+        return group + ".voice." + id;
+    }
+
+    public String oggRelativePath() {
+        return "assets/ballsports/sounds/" + group + "/voice/" + id + ".ogg";
+    }
+
+    public String translationKey() {
+        return group + ".ballsports.voice_line." + id;
+    }
+
+    public static MaidNewVoice byId(String id) {
+        return id == null ? null : BY_ID.get(id);
+    }
+
+    public static MaidNewVoice bySoundPath(String path) {
+        return path == null ? null : BY_SOUND_PATH.get(path);
+    }
+
+    public static boolean isWhitelistedSound(Identifier id) {
+        return id != null && "ballsports".equals(id.getNamespace()) && bySoundPath(id.getPath()) != null;
+    }
+
+    public static void registerBridge(NativeBubbleVoiceBridge next) {
+        if (next != null) {
+            bridge = next;
+        }
+    }
+
+    public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
+                               boolean virtualAi, boolean enabled) {
+        return emit(world, maid, voice, tracker, virtualAi, enabled, false);
+    }
+
+    public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
+                               boolean virtualAi, boolean enabled, boolean allowSilent) {
+        if (world == null || voice == null || !enabled) {
+            return false;
+        }
+        if (virtualAi || maid == null || !maid.isAlive() || (maid.isSilent() && !allowSilent)) {
+            return false;
+        }
+        long now = world.getTime();
+        if (tracker != null && !tracker.tryAcquire(now, true, false, voice)) {
+            return false;
+        }
+        SoundEvent sound = ModSounds.newMaidVoice(voice);
+        if (sound == null) {
+            return false;
+        }
+        try {
+            return bridge.play(world, maid, sound, voice.translationKey(),
+                    voice.bubbleTicks, voice.type2, voice.priority, voice.radius);
+        } catch (Throwable err) {
+            io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn(
+                    "[MaidNewVoice] 语音/气泡触发异常，已跳过 {}: {}", voice.id, err.toString());
+            return false;
+        }
+    }
+
+    /**
+     * Per-table / per-court anti-overlap cooldown tracker.
+     * Strictly rejects empty-seat virtual AI and prevents overlapping maid voices.
+     */
+    public static final class Tracker {
+        private long lastTick = -10000L;
+        private int lastPriority = 0;
+        private final Map<UUID, Long> lastByMaid = new HashMap<UUID, Long>();
+
+        public void reset() {
+            lastTick = -10000L;
+            lastPriority = 0;
+            lastByMaid.clear();
+        }
+
+        public boolean canTrigger(long nowTick, boolean isRealMaid, boolean isVirtualAi, MaidNewVoice voice) {
+            if (!isRealMaid || isVirtualAi || voice == null) {
+                return false;
+            }
+            long elapsed = nowTick - lastTick;
+            if (elapsed < 0L) {
+                return true;
+            }
+            if (voice.priority >= HIGH) {
+                return elapsed >= HIGH_COOLDOWN_TICKS;
+            }
+            return elapsed >= NORMAL_COOLDOWN_TICKS;
+        }
+
+        public boolean tryAcquire(long nowTick, boolean isRealMaid, boolean isVirtualAi, MaidNewVoice voice) {
+            if (!canTrigger(nowTick, isRealMaid, isVirtualAi, voice)) {
+                return false;
+            }
+            lastTick = nowTick;
+            lastPriority = voice.priority;
+            return true;
+        }
+
+        public boolean tryAcquireForMaid(UUID maidId, long nowTick, boolean isRealMaid, boolean isVirtualAi,
+                                         MaidNewVoice voice, int perMaidMinTicks) {
+            if (!isRealMaid || isVirtualAi || voice == null) {
+                return false;
+            }
+            if (maidId != null) {
+                Long prev = lastByMaid.get(maidId);
+                if (prev != null && nowTick - prev.longValue() < perMaidMinTicks && nowTick >= prev.longValue()) {
+                    return false;
+                }
+            }
+            if (!tryAcquire(nowTick, isRealMaid, isVirtualAi, voice)) {
+                return false;
+            }
+            if (maidId != null) {
+                lastByMaid.put(maidId, Long.valueOf(nowTick));
+            }
+            return true;
+        }
+    }
+}

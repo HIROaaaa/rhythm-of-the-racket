@@ -239,6 +239,16 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		if (time < this.retryAfter) {
 			return;
 		}
+		if (match.isSnookerMissDecisionPending()) {
+			if (time - this.turn.startTick() < 18L) {
+				return;
+			}
+			boolean askReplay = BilliardsAiSolver.shouldAskSnookerMissReplay(match, diff);
+			table.resolveSnookerMissDecision(askReplay, maid);
+			this.turn.progress(time);
+			resetPlan();
+			return;
+		}
 		if (match.phase() == MatchPhase.BALL_IN_HAND
 				|| (match.phase() == MatchPhase.BREAK_READY
 						&& table.getDimensions().isSnooker()

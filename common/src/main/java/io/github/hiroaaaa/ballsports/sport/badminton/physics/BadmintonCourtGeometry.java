@@ -253,7 +253,19 @@ public final class BadmintonCourtGeometry {
 		CourtSpec best = null;
 		double bestDist = 48.0 * 48.0;
 		if (map != null && !map.isEmpty()) {
-			for (CourtSpec spec : map.values()) {
+			java.util.Iterator<java.util.Map.Entry<BlockPos, CourtSpec>> it = map.entrySet().iterator();
+			while (it.hasNext()) {
+				CourtSpec spec = it.next().getValue();
+				if (spec == null || spec.anchor == null) {
+					it.remove();
+					continue;
+				}
+				if (io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy.shouldEvictCourtEntry(
+						world.isChunkLoaded(spec.anchor),
+						world.getBlockState(spec.anchor).isOf(ModBlocks.BADMINTON_CORE))) {
+					it.remove();
+					continue;
+				}
 				double d = spec.center.squaredDistanceTo(pos);
 				if (d < bestDist) {
 					bestDist = d;

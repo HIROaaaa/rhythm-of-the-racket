@@ -168,7 +168,8 @@ public class ShuttlecockEntity extends Entity {
 		shuttle.lastHitterUuid = server.getUuid();
 
 		BlockPos resolvedBoardPos = boardPos;
-		int resolvedSide = hitterSide != 0 ? hitterSide : shuttle.courtHalfSide(server.getPos());
+		int physicalSide = shuttle.courtHalfSide(server.getPos());
+		int matchSide = 0;
 		if (!world.isClient) {
 			ScoreboardBlockEntity matchBoard = resolvedBoardPos != null
 					&& world.getBlockEntity(resolvedBoardPos) instanceof ScoreboardBlockEntity
@@ -176,11 +177,11 @@ public class ShuttlecockEntity extends Entity {
 					: ScoreboardMatchRegistry.findActiveMatchNear(world, pos);
 			if (matchBoard != null) {
 				resolvedBoardPos = matchBoard.getPos();
-				if (resolvedSide == 0) {
-					resolvedSide = matchBoard.assignedSideSign(server.getUuid());
-				}
+				matchSide = matchBoard.assignedSideSign(server.getUuid());
 			}
 		}
+		int resolvedSide = io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy
+				.resolveHitterSide(hitterSide, matchSide, physicalSide);
 		shuttle.matchBoardPos = resolvedBoardPos;
 		shuttle.lastHitterSide = resolvedSide;
 		shuttle.maidOwnedShuttle = maidOwned;
@@ -1009,18 +1010,19 @@ public class ShuttlecockEntity extends Entity {
         this.shotCourt = BadmintonCourtGeometry.findCourtSpec(getWorld(), contact);
 		this.ceilingFaultedThisPoint = false;
 		this.lastHitterUuid = hitter.getUuid();
-		int resolvedSide = courtHalfSide(hitter.getPos());
+		int physicalSide = courtHalfSide(hitter.getPos());
+		int matchSide = 0;
 		if (!this.getWorld().isClient) {
 			ScoreboardBlockEntity matchBoard = ScoreboardMatchRegistry.findActiveMatchNear(this.getWorld(), this.getPos());
 			if (matchBoard != null) {
 				if (this.matchBoardPos == null) {
 					this.matchBoardPos = matchBoard.getPos();
 				}
-				if (resolvedSide == 0) {
-					resolvedSide = matchBoard.assignedSideSign(hitter.getUuid());
-				}
+				matchSide = matchBoard.assignedSideSign(hitter.getUuid());
 			}
 		}
+		int resolvedSide = io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy
+				.resolveHitterSide(0, matchSide, physicalSide);
 		this.lastHitterSide = resolvedSide;
 		this.setPointEnded(false);
 		this.setAwaitingServe(false);

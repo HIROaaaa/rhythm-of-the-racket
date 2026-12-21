@@ -905,5 +905,464 @@
         "stream": false
       }
     ]
+  },
+  "volley.voice.volley_serve_1": {
+    "subtitle": "volley.ballsports.voice_line.volley_serve_1",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_serve_1",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_serve_2": {
+    "subtitle": "volley.ballsports.voice_line.volley_serve_2",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_serve_2",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_beach_serve": {
+    "subtitle": "volley.ballsports.voice_line.volley_beach_serve",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_beach_serve",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_receive": {
+    "subtitle": "volley.ballsports.voice_line.volley_receive",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_receive",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_set": {
+    "subtitle": "volley.ballsports.voice_line.volley_set",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_set",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_spike_1": {
+    "subtitle": "volley.ballsports.voice_line.volley_spike_1",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_spike_1",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_spike_2": {
+    "subtitle": "volley.ballsports.voice_line.volley_spike_2",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_spike_2",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_block": {
+    "subtitle": "volley.ballsports.voice_line.volley_block",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_block",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_dive": {
+    "subtitle": "volley.ballsports.voice_line.volley_dive",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_dive",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_point": {
+    "subtitle": "volley.ballsports.voice_line.volley_point",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_point",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_miss": {
+    "subtitle": "volley.ballsports.voice_line.volley_miss",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_miss",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_win": {
+    "subtitle": "volley.ballsports.voice_line.volley_win",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_win",
+        "stream": false
+      }
+    ]
+  },
+  "volley.voice.volley_lose": {
+    "subtitle": "volley.ballsports.voice_line.volley_lose",
+    "sounds": [
+      {
+        "name": "ballsports:volley/voice/volley_lose",
+        "stream": false
+      }
+    ]
+  },
+  "air.voice.air_takeoff": {
+    "subtitle": "air.ballsports.voice_line.air_takeoff",
+    "sounds": [
+      {
+        "name": "ballsports:air/voice/air_takeoff",
+        "stream": false
+      }
+    ]
+  },
+  "air.voice.air_jump": {
+    "subtitle": "air.ballsports.voice_line.air_jump",
+    "sounds": [
+      {
+        "name": "ballsports:air/voice/air_jump",
+        "stream": false
+      }
+    ]
+  },
+  "air.voice.air_shortcut": {
+    "subtitle": "air.ballsports.voice_line.air_shortcut",
+    "sounds": [
+      {
+        "name": "ballsports:air/voice/air_shortcut",
+        "stream": false
+      }
+    ]
+  },
+  "air.voice.air_knock": {
+    "subtitle": "air.ballsports.voice_line.air_knock",
+    "sounds": [
+      {
+        "name": "ballsports:air/voice/air_knock",
+        "stream": false
+      }
+    ]
+  },
+  "air.voice.air_knocked": {
+    "subtitle": "air.ballsports.voice_line.air_knocked",
+    "sounds": [
+      {
+        "name": "ballsports:air/voice/air_knocked",
+        "stream": false
+      }
+    ]
+  },
+  "air.voice.air_triple_six": {
+    "subtitle": "air.ballsports.voice_line.air_triple_six",
+    "sounds": [
+      {
+        "name": "ballsports:air/voice/air_triple_six",
+        "stream": false
+      }
+    ]
+  },
+  "air.voice.air_goal": {
+    "subtitle": "air.ballsports.voice_line.air_goal",
+    "sounds": [
+      {
+        "name": "ballsports:air/voice/air_goal",
+        "stream": false
+      }
+    ]
+  },
+  "air.voice.air_win": {
+    "subtitle": "air.ballsports.voice_line.air_win",
+    "sounds": [
+      {
+        "name": "ballsports:air/voice/air_win",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_doubles": {
+    "subtitle": "mono.ballsports.voice_line.mono_doubles",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_doubles",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_buy": {
+    "subtitle": "mono.ballsports.voice_line.mono_buy",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_buy",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_monopoly": {
+    "subtitle": "mono.ballsports.voice_line.mono_monopoly",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_monopoly",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_house": {
+    "subtitle": "mono.ballsports.voice_line.mono_house",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_house",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_hotel": {
+    "subtitle": "mono.ballsports.voice_line.mono_hotel",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_hotel",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_rent_in_small": {
+    "subtitle": "mono.ballsports.voice_line.mono_rent_in_small",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_rent_in_small",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_rent_in_big": {
+    "subtitle": "mono.ballsports.voice_line.mono_rent_in_big",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_rent_in_big",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_rent_out_big": {
+    "subtitle": "mono.ballsports.voice_line.mono_rent_out_big",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_rent_out_big",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_card_good": {
+    "subtitle": "mono.ballsports.voice_line.mono_card_good",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_card_good",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_card_bad": {
+    "subtitle": "mono.ballsports.voice_line.mono_card_bad",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_card_bad",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_jail": {
+    "subtitle": "mono.ballsports.voice_line.mono_jail",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_jail",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_unjail": {
+    "subtitle": "mono.ballsports.voice_line.mono_unjail",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_unjail",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_bankrupt": {
+    "subtitle": "mono.ballsports.voice_line.mono_bankrupt",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_bankrupt",
+        "stream": false
+      }
+    ]
+  },
+  "mono.voice.mono_win": {
+    "subtitle": "mono.ballsports.voice_line.mono_win",
+    "sounds": [
+      {
+        "name": "ballsports:mono/voice/mono_win",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_dice": {
+    "subtitle": "party.ballsports.voice_line.party_dice",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_dice",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_item": {
+    "subtitle": "party.ballsports.voice_line.party_item",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_item",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_star": {
+    "subtitle": "party.ballsports.voice_line.party_star",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_star",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_bad": {
+    "subtitle": "party.ballsports.voice_line.party_bad",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_bad",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_minigame_start": {
+    "subtitle": "party.ballsports.voice_line.party_minigame_start",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_minigame_start",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_minigame_win": {
+    "subtitle": "party.ballsports.voice_line.party_minigame_win",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_minigame_win",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_minigame_lose": {
+    "subtitle": "party.ballsports.voice_line.party_minigame_lose",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_minigame_lose",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_rush": {
+    "subtitle": "party.ballsports.voice_line.party_rush",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_rush",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_bonus": {
+    "subtitle": "party.ballsports.voice_line.party_bonus",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_bonus",
+        "stream": false
+      }
+    ]
+  },
+  "party.voice.party_win": {
+    "subtitle": "party.ballsports.voice_line.party_win",
+    "sounds": [
+      {
+        "name": "ballsports:party/voice/party_win",
+        "stream": false
+      }
+    ]
+  },
+  "spirit.voice.spirit_ready": {
+    "subtitle": "spirit.ballsports.voice_line.spirit_ready",
+    "sounds": [
+      {
+        "name": "ballsports:spirit/voice/spirit_ready",
+        "stream": false
+      }
+    ]
+  },
+  "spirit.voice.spirit_cast": {
+    "subtitle": "spirit.ballsports.voice_line.spirit_cast",
+    "sounds": [
+      {
+        "name": "ballsports:spirit/voice/spirit_cast",
+        "stream": false
+      }
+    ]
+  },
+  "spirit.voice.spirit_warn": {
+    "subtitle": "spirit.ballsports.voice_line.spirit_warn",
+    "sounds": [
+      {
+        "name": "ballsports:spirit/voice/spirit_warn",
+        "stream": false
+      }
+    ]
+  },
+  "spirit.voice.spirit_safeguard": {
+    "subtitle": "spirit.ballsports.voice_line.spirit_safeguard",
+    "sounds": [
+      {
+        "name": "ballsports:spirit/voice/spirit_safeguard",
+        "stream": false
+      }
+    ]
+  },
+  "spirit.voice.spirit_glimpse": {
+    "subtitle": "spirit.ballsports.voice_line.spirit_glimpse",
+    "sounds": [
+      {
+        "name": "ballsports:spirit/voice/spirit_glimpse",
+        "stream": false
+      }
+    ]
+  },
+  "spirit.voice.spirit_win": {
+    "subtitle": "spirit.ballsports.voice_line.spirit_win",
+    "sounds": [
+      {
+        "name": "ballsports:spirit/voice/spirit_win",
+        "stream": false
+      }
+    ]
   }
 }

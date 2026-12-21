@@ -17,7 +17,7 @@ public final class MahjongSkillState {
     public static final int GLIMPSE_HAND_SAMPLES = 3;
     public static final int GLIMPSE_WALL_PEEK = 2;
     public static final int GLIMPSE_DURATION_TURNS = 2;
-    public static final int EVT_NORMAL = 0, EVT_SAFEGUARD_BLOCKED = 1, EVT_GLIMPSE = 2;
+    public static final int EVT_NORMAL = 0, EVT_SAFEGUARD_BLOCKED = 1, EVT_GLIMPSE = 2, EVT_SAFEGUARD_WARN = 3;
 
     private final MahjongGame game;
     private final List<Integer> live, dead;
@@ -192,6 +192,7 @@ public final class MahjongSkillState {
             safeguardWarningsUsed[s]++;
             safeguardWarningTurn[s] = turnNumber;
             safeguardDangerMask[s] = mask;
+            recordEvent(s, EVT_SAFEGUARD_WARN, -1);
         }
     }
 

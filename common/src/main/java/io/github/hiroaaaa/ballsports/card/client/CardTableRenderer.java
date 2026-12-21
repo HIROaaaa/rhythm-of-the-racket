@@ -63,7 +63,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         m.box(0,0,0,.84,.13,.84,LEATHER);
         m.box(0,.13,0,.76,.04,.76,trim);
         m.box(0,.17,0,.66,.5,.66,WALNUT);
-        m.box(0,.67,0,.84,.1,.84,LEATHER);
+        m.box(0,.67,0,.84,.1,.84,LEATHER,false);
         for (int i=0; i<64; i++) {
             double a=i*Math.PI/32, b=(i+1)*Math.PI/32;
             double r=mix(from.radius(a),to.radius(a),t), s=mix(from.radius(b),to.radius(b),t);
@@ -184,7 +184,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                 }
                 double flight=table.flight(i,delta);
                 if (flight>0) {
-                    boolean played=view.lastAction==CardRound.Action.PLAY && view.board.length>0;
+                    boolean played=(view.lastAction==CardRound.Action.PLAY || view.lastAction==CardRound.Action.JUMP) && view.board.length>0;
                     flyingBoard|=played;
                     int count=played?view.board.length:1;
                     for (int j=0;j<count;j++) {
@@ -295,13 +295,14 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         }
         m.texture("grain");
         if (centerLayout.hasDeck) {
-            double h=.005+Math.min(.18,remaining*.0013),y=view!=null && to==DEALER?1.153:.964;
+            double h=.005+Math.min(.18,remaining*.0013),y=to==DEALER?.961+.19*shoe+.004:.964;
+            double dw=to==DEALER?.20:STACK_W,dd=to==DEALER?.27:STACK_D;
             matrices.push();
             matrices.translate(centerLayout.deckX,y,centerLayout.deckZ);
             matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)centerLayout.deckYawRad));
-            m.box(0,0,0,STACK_W,h,STACK_D,0xffefd6);
+            m.box(0,0,0,dw,h,dd,0xffefd6);
             m.texture(CardFaces.path(game,-1));
-            m.top(0,h+.001,0,STACK_W,STACK_D,0xffffff);
+            m.top(0,h+.002,0,dw,dd,0xffffff);
             matrices.pop();
         }
         if (view!=null) {
@@ -448,7 +449,11 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         }
 
         void box(double x,double y,double z,double w,double h,double d,int c) {
-            top(x,y+h,z,w,d,c);
+            box(x,y,z,w,h,d,c,true);
+        }
+
+        void box(double x,double y,double z,double w,double h,double d,int c,boolean drawTop) {
+            if (drawTop) top(x,y+h,z,w,d,c);
             double l=x-w/2,r=x+w/2,f=z-d/2,b=z+d/2;
             wall(l,f,r,f,y,y+h,c);
             wall(r,f,r,b,y,y+h,c);

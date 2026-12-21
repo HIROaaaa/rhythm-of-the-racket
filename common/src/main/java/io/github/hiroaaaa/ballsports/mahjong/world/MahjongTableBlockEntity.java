@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.mahjong.world;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
+import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
@@ -104,6 +105,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
 
     private final UUID[] seatOccupants = new UUID[4];
     private final String[] seatNames = new String[4];
+    private final MaidNewVoice.Tracker spiritVoiceTracker = new MaidNewVoice.Tracker();
     private final boolean[] seatIsHuman = new boolean[4];
     private final int[] seatEntityIds = new int[]{-1, -1, -1, -1};
     /** Bitmask of empty seats temporarily piloted by entity-free virtual AI during an active match. */
@@ -1232,6 +1234,16 @@ public class MahjongTableBlockEntity extends BlockEntity {
         return true;
     }
 
+    private void emitSpiritVoice(int seat, MaidNewVoice voice) {
+        if (game.skills() == null || voice == null
+                || !(world instanceof ServerWorld) || isVirtualAiSeat(seat)) {
+            return;
+        }
+        Entity actor = findSeatedNonHumanEntity(seat);
+        if (actor == null) return;
+        MaidNewVoice.emit((ServerWorld) world, actor, voice, spiritVoiceTracker, false, true, true);
+    }
+
     private void finishSelection(boolean hadPrev) {
         if (!selectionSeatsValid()) {
             game.cancelSkillSelect();
@@ -1240,6 +1252,12 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         dealFirstHand(hadPrev, false);
         for (int s = 0; s < 4; s++) chosenSkills[s] = game.skills().skill(s);
+        for (int s = 0; s < 4; s++) {
+            if (!isVirtualAiSeat(s) && findSeatedNonHumanEntity(s) != null) {
+                emitSpiritVoice(s, MaidNewVoice.SPIRIT_READY);
+                break;
+            }
+        }
         markDirty();
     }
 
@@ -1252,6 +1270,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         prevalentWind = 27;
         honba = 0;
         boolean resumingWager = wageringSession.isMatchActive();
+        spiritVoiceTracker.reset();
         int[] preservedScores = resumingWager ? game.getScoresCopy() : null;
         int preservedPot = resumingWager && game.skills() != null ? game.getPot() : 0;
         rebuildGame();
@@ -1414,7 +1433,20 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 // Prefer the discarder over other losing seats. Blood battle can have multiple winners.
                 for (UUID id : seatOccupants) if (id != null && !losers.contains(id)) losers.add(id);
                 losers.removeAll(winners);
-                MaidSpeech.result((ServerWorld) world, pos, MaidVoiceRules.Game.MAHJONG, winners, losers, true);
+                boolean spiritVoiced = false;
+                if (game.skills() != null) {
+                    for (GameResult.WinRecord wr : game.getResult().getWinRecords()) {
+                        int ws = wr.getWinnerSeat();
+                        if (!isVirtualAiSeat(ws) && findSeatedNonHumanEntity(ws) != null) {
+                            emitSpiritVoice(ws, MaidNewVoice.SPIRIT_WIN);
+                            spiritVoiced = true;
+                            break;
+                        }
+                    }
+                }
+                if (!spiritVoiced) {
+                    MaidSpeech.result((ServerWorld) world, pos, MaidVoiceRules.Game.MAHJONG, winners, losers, true);
+                }
             }
         }
     }
@@ -1612,17 +1644,24 @@ public class MahjongTableBlockEntity extends BlockEntity {
             int seat = ev[0], kind = ev[1], target = ev[2];
             grantMahjongSeat(seat, "spirit_skill_cast");
             MahjongSkill k = game.skills().skill(seat);
+            if (kind == MahjongSkillState.EVT_SAFEGUARD_WARN) {
+                emitSpiritVoice(seat, MaidNewVoice.SPIRIT_WARN);
+                continue;
+            }
             if (kind == MahjongSkillState.EVT_SAFEGUARD_BLOCKED) {
+                emitSpiritVoice(seat, MaidNewVoice.SPIRIT_SAFEGUARD);
                 announceSkill(Text.translatable("skill.ballsports.mahjong.safeguard_blocked", seat + 1));
                 spiritEffect(SoundEvents.ITEM_SHIELD_BLOCK, net.minecraft.particle.ParticleTypes.HAPPY_VILLAGER, 1.1F);
                 playTableSound(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 0.35F, 1.4F);
                 continue;
             }
             if (kind == MahjongSkillState.EVT_GLIMPSE && target >= 0) {
+                emitSpiritVoice(seat, MaidNewVoice.SPIRIT_GLIMPSE);
                 announceSkill(Text.translatable("skill.ballsports.mahjong.glimpse_announce", seat + 1, target + 1));
                 spiritEffect(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, net.minecraft.particle.ParticleTypes.END_ROD, 1.35F);
                 continue;
             }
+            emitSpiritVoice(seat, MaidNewVoice.SPIRIT_CAST);
             announceSkill(Text.translatable(k == MahjongSkill.CRIMSON_HOARD
                 ? "skill.ballsports.mahjong.extinguished" : "skill.ballsports.mahjong.used",
                 seat + 1, Text.translatable(k.key())));

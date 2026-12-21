@@ -257,9 +257,49 @@ public final class BilliardsAiSolver {
 		return null;
 	}
 
+	/**
+	 * Decides whether the AI/maid incoming opponent asks the offender to replay from the
+	 * restored pre-shot snapshot after a Snooker "Foul and a Miss".
+	 */
+	public static boolean shouldAskSnookerMissReplay(BilliardsMatchEngine match, BilliardsDifficulty difficulty) {
+		if (match == null || !match.isSnookerMissDecisionPending()) {
+			return false;
+		}
+		if (match.consecutiveSnookerMisses() >= BilliardsMatchEngine.MAX_CONSECUTIVE_MISSES) {
+			return false;
+		}
+		if (difficulty == BilliardsDifficulty.EASY) {
+			return false;
+		}
+		// If the cue ball is in hand (D-zone) or a clear legal pot exists, play on directly.
+		if (match.phase() == MatchPhase.BALL_IN_HAND) {
+			return false;
+		}
+		BilliardsMatchEngine trial = trialMatch(match);
+		List<BallState> targets = trial.legalTargetBalls();
+		BallState cue = findCueBall(trial.balls());
+		if (cue != null && !cue.isPocketed()) {
+			TableDimensions dims = trial.dimensions();
+			for (int i = 0; i < targets.size(); i++) {
+				BallState t = targets.get(i);
+				if (!t.isPocketed() && isSegmentClear(trial.balls(), cue.x(), cue.z(), t.x(), t.z(),
+						2.0 * dims.ballRadius(), cue.id(), t.id())) {
+					return false;
+				}
+			}
+		}
+		// Current position is snookered: Normal+ asks the offender to replay and earn points.
+		return true;
+	}
+
 	/** Worker input is a detached board. Stand collision checks stay on the game thread. */
 	public static ShotInput planMaidShot(BilliardsMatchEngine board, BilliardsDifficulty difficulty,
 										 boolean useRest, double yawSample, double powerSample) {
+		return planMaidShot(board, difficulty, useRest, yawSample, powerSample, board != null ? board.consecutiveSnookerMisses() : 0);
+	}
+
+	public static ShotInput planMaidShot(BilliardsMatchEngine board, BilliardsDifficulty difficulty,
+										 boolean useRest, double yawSample, double powerSample, int missAttempt) {
 		BallState cue = board.findBall(BallId.CUE_BALL);
 		if (cue == null || cue.isPocketed()) {
 			return null;
@@ -268,6 +308,37 @@ public final class BilliardsAiSolver {
 		boolean breaking = board.phase() == MatchPhase.BREAK_READY;
 		DoublePredicate reachable = yaw -> !Thread.currentThread().isInterrupted()
 				&& standDistance(dims, cue, yaw) <= BilliardsStanceLogic.maxCueReachMeters(dims, true);
+		if (missAttempt > 0 && board.mode() == BilliardsGameMode.SNOOKER) {
+			// Cycle escape kick angles/powers across forced replays so AI never repeats an identical miss.
+			List<ShotInput> kicks = findOneRailKickShots(dims, board.balls(), cue, board.legalTargetBalls());
+			double[] kickPowers = new double[]{0.62, 0.78, 0.52, 0.88};
+			if (!kicks.isEmpty()) {
+				int start = missAttempt % kicks.size();
+				for (int step = 0; step < kicks.size(); step++) {
+					ShotInput cand = kicks.get((start + step) % kicks.size());
+					if (!reachable.test(cand.yaw())) {
+						continue;
+					}
+					double p = kickPowers[(missAttempt + step) % kickPowers.length];
+					ShotInput varied = withClearance(dims, board.balls(), cue, cand.yaw(), p, 0.0, 0.0, true, 0.0);
+					if (varied != null && !trialMatch(board).playShot(varied).isFoul()) {
+						return varied;
+					}
+				}
+			}
+			ShotInput rec = recoveryShot(board, reachable);
+			if (rec != null) {
+				double offset = ((missAttempt & 1) == 0 ? 1.0 : -1.0) * 0.06 * Math.min(3, missAttempt);
+				double variedYaw = rec.yaw() + offset;
+				if (reachable.test(variedYaw)) {
+					ShotInput varied = withClearance(dims, board.balls(), cue, variedYaw, Math.min(0.9, rec.power() + 0.08), 0.0, 0.0, true, 0.0);
+					if (varied != null) {
+						return varied;
+					}
+				}
+				return rec;
+			}
+		}
 		ShotInput shot = planShot(board, difficulty, useRest && !breaking, reachable);
 		if (breaking || shot == null || Thread.currentThread().isInterrupted()) {
 			return shot;
