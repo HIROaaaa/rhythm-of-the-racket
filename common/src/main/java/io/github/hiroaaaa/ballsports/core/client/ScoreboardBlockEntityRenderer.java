@@ -24,6 +24,13 @@ import net.minecraft.util.math.Vec3d;
 public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<ScoreboardBlockEntity> {
 
 	private final TextRenderer textRenderer;
+	private final java.util.Map<ScoreboardBlockEntity, AxisSample> axes = new java.util.WeakHashMap<>();
+
+	private static final class AxisSample {
+		long tick;
+		boolean badminton;
+		Vec3d axis;
+	}
 
 	public ScoreboardBlockEntityRenderer(BlockEntityRendererFactory.Context ctx) {
 		this.textRenderer = ctx.getTextRenderer();
@@ -37,8 +44,10 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 				: Direction.NORTH;
 
 		float baseYaw = switchFacingYaw(facing);
-		renderFace(entity, matrices, vertexConsumers, light, baseYaw);
-		renderFace(entity, matrices, vertexConsumers, light, baseYaw + 180.0F);
+		Vec3d eye = net.minecraft.client.MinecraftClient.getInstance().gameRenderer.getCamera().getPos();
+		double side = (eye.x - entity.getPos().getX() - 0.5) * facing.getOffsetX()
+				+ (eye.z - entity.getPos().getZ() - 0.5) * facing.getOffsetZ();
+		renderFace(entity, matrices, vertexConsumers, light, side >= 0 ? baseYaw : baseYaw + 180.0F);
 	}
 
 	private void renderFace(ScoreboardBlockEntity entity, MatrixStack matrices,
@@ -58,18 +67,20 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		int leftGames = aOnRight ? entity.getGamesB() : entity.getGamesA();
 		int rightGames = aOnRight ? entity.getGamesA() : entity.getGamesB();
 
-		String titleStr = entity.getDisplayName().getString();
-		matrices.push();
-		matrices.translate(0.0F, -19.5F, 0.0F);
-		matrices.scale(0.58F, 0.58F, 1.0F);
-		int xTitle = -this.textRenderer.getWidth(titleStr) / 2;
-		this.textRenderer.draw(titleStr, xTitle, 0, entity.isBadmintonMode() ? 0xFF7DD3FC : 0xFFFDE68A, false,
-				matrices.peek().getPositionMatrix(), vertexConsumers,
-				TextRenderer.TextLayerType.NORMAL, 0, light);
-		matrices.pop();
-
+		boolean distant = io.github.hiroaaaa.ballsports.core.client.RenderDetail.distant(entity.getPos());
+		if (!distant) {
+			String titleStr = entity.getDisplayName().getString();
+			matrices.push();
+			matrices.translate(0.0F, -19.5F, 0.0F);
+			matrices.scale(0.58F, 0.58F, 1.0F);
+			int xTitle = -this.textRenderer.getWidth(titleStr) / 2;
+			this.textRenderer.draw(titleStr, xTitle, 0, entity.isBadmintonMode() ? 0xFF7DD3FC : 0xFFFDE68A, false,
+					matrices.peek().getPositionMatrix(), vertexConsumers,
+					TextRenderer.TextLayerType.NORMAL, 0, light);
+			matrices.pop();
+		}
 		String mainScore = entity.isBilliardsMode() ? leftGames + " : " + rightGames : leftScore + " : " + rightScore;
-		if (entity.isNoRulesMode() && (entity.getTeamACount() > 2 || entity.getTeamBCount() > 2)) {
+		if (!distant && entity.isNoRulesMode() && (entity.getTeamACount() > 2 || entity.getTeamBCount() > 2)) {
 			int leftCount = aOnRight ? entity.getTeamBCount() : entity.getTeamACount();
 			int rightCount = aOnRight ? entity.getTeamACount() : entity.getTeamBCount();
 			String rosterLine = I18n.translate("gui.ballsports.scoreboard.roster_line", leftCount, rightCount);
@@ -87,6 +98,10 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 				matrices.peek().getPositionMatrix(), vertexConsumers,
 				TextRenderer.TextLayerType.NORMAL, 0, light);
 
+		if (distant) {
+			matrices.pop();
+			return;
+		}
 		String gameLine = entity.isBilliardsMode()
 				? I18n.translate("gui.ballsports.scoreboard.billiards_race", (entity.getBestOf() + 1) / 2)
 				: "(" + leftGames + " - " + rightGames + ")";
@@ -118,10 +133,37 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		matrices.pop();
 	}
 
-	private static boolean isParticipantAOnRight(ScoreboardBlockEntity entity, float yawDeg) {
+	private boolean isParticipantAOnRight(ScoreboardBlockEntity entity, float yawDeg) {
 		if (entity.getWorld() == null || entity.isBilliardsMode()) {
 			return false;
 		}
+		long tick = entity.getWorld().getTime();
+		AxisSample sample = axes.get(entity);
+		// Negative lookups are expensive too. Refresh geometry independently from score and side changes.
+		if (sample == null || sample.badminton != entity.isBadmintonMode() || tick < sample.tick || tick - sample.tick >= 20) {
+			if (sample == null) {
+				sample = new AxisSample();
+				axes.put(entity, sample);
+			}
+			sample.tick = tick;
+			sample.badminton = entity.isBadmintonMode();
+			sample.axis = findAxis(entity);
+		}
+		Vec3d uAxis = sample.axis;
+		if (uAxis == null) {
+			return false;
+		}
+
+		double rad = Math.toRadians(yawDeg);
+		double dot = entity.getSideSignA() * (-uAxis.x * Math.cos(rad) + uAxis.z * Math.sin(rad));
+		if (Math.abs(dot) > 0.25) {
+			return dot > 0.0;
+		}
+		// 若记分牌垂直于长轴摆放，默认 A 在红方左侧
+		return false;
+	}
+
+	private static Vec3d findAxis(ScoreboardBlockEntity entity) {
 		Vec3d uAxis = null;
 		if (entity.isBadmintonMode()) {
 			BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(
@@ -136,25 +178,14 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 				uAxis = spec.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
 			}
 		}
-		if (uAxis == null) {
+		if (uAxis == null && !entity.isBadmintonMode()) {
 			BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(
 					entity.getWorld(), Vec3d.ofCenter(entity.getPos()));
 			if (court != null) {
 				uAxis = court.uAxis();
 			}
 		}
-		if (uAxis == null) {
-			return false;
-		}
-		Vec3d sideA = uAxis.multiply(entity.getSideSignA());
-		double rad = Math.toRadians(yawDeg);
-		Vec3d faceRight = new Vec3d(-Math.cos(rad), 0.0, Math.sin(rad));
-		double dot = sideA.dotProduct(faceRight);
-		if (Math.abs(dot) > 0.25) {
-			return dot > 0.0;
-		}
-		// 若记分牌垂直于长轴摆放，默认 A 在红方左侧
-		return false;
+		return uAxis;
 	}
 
 	private static float switchFacingYaw(Direction facing) {

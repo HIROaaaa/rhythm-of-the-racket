@@ -28,6 +28,33 @@ public class WhacAMoleMachineRenderer implements BlockEntityRenderer<WhacAMoleMa
     private static final Identifier ATLAS = BallSportsMod.id("textures/entity/whac_moles.png");
     private final TextRenderer textRenderer;
 
+    private final java.util.Map<WhacAMoleMachineBlockEntity, Labels> labels = new java.util.WeakHashMap<>();
+
+    private static final class Labels {
+        int second = -1, scoreA, scoreB, combo;
+        boolean dual;
+        String time, score, streak;
+
+        void update(WhacAMoleMachineBlockEntity entity) {
+            int sec = Math.max(0, (entity.getClientRemainingTicks() + 19) / 20);
+            if (second != sec) {
+                second = sec;
+                time = String.format("%02d:%02d", sec / 60, sec % 60);
+            }
+            if (score == null || scoreA != entity.getClientScoreA() || scoreB != entity.getClientScoreB()
+                    || dual != entity.getClientMode().isDualMachinePk()) {
+                scoreA = entity.getClientScoreA();
+                scoreB = entity.getClientScoreB();
+                dual = entity.getClientMode().isDualMachinePk();
+                score = dual ? String.format("%03d : %03d", scoreA, scoreB) : String.format("%04d PTS", scoreA);
+            }
+            if (combo != entity.getClientCombo()) {
+                combo = entity.getClientCombo();
+                streak = "COMBO x" + combo;
+            }
+        }
+    }
+
     public WhacAMoleMachineRenderer(BlockEntityRendererFactory.Context ctx) {
         this.textRenderer = ctx.getTextRenderer();
     }
@@ -45,13 +72,14 @@ public class WhacAMoleMachineRenderer implements BlockEntityRenderer<WhacAMoleMa
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yawDeg));
         matrices.translate(-0.5F, 0.0F, -0.5F);
 
-        renderScoreboard(entity, animTime, matrices, consumers, light);
+        boolean distant = io.github.hiroaaaa.ballsports.core.client.RenderDetail.distant(entity.getPos());
 
         VertexConsumer vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
         for (int i = 0; i < WhacAMoleEngine.GRID_SIZE; i++) {
+            WhacHoleState hole = entity.getClientHole(i);
+            if (i != aimedHole && !hole.isOccupied() && hole.helmetFlyTicks <= 0) continue;
             double hx = WhacAMoleGeometry.holeLocalX(i);
             double hz = WhacAMoleGeometry.holeLocalZ(i);
-            WhacHoleState hole = entity.getClientHole(i);
 
             // Subtle aim ring hovering 0.008 above deck surface so zero Z-fighting.
             if (i == aimedHole) {
@@ -72,7 +100,7 @@ public class WhacAMoleMachineRenderer implements BlockEntityRenderer<WhacAMoleMa
 
             if (ext > 0.02F) {
                 renderMole(matrices, vc, hole, (float) hx, (float) WhacAMoleGeometry.DECK_Y, (float) hz,
-                        ext, sqY, bulge, wobble, animTime, i, light);
+                        ext, sqY, bulge, wobble, animTime, i, light, distant);
             }
 
             if (hole.helmetFlyTicks > 0) {
@@ -91,6 +119,7 @@ public class WhacAMoleMachineRenderer implements BlockEntityRenderer<WhacAMoleMa
             }
         }
 
+        if (!distant) renderScoreboard(entity, animTime, matrices, consumers, light);
         matrices.pop();
     }
 
@@ -106,7 +135,7 @@ public class WhacAMoleMachineRenderer implements BlockEntityRenderer<WhacAMoleMa
 
     private void renderMole(MatrixStack matrices, VertexConsumer vc, WhacHoleState hole,
                             float x, float deckY, float z, float ext, float sqY, float bulge,
-                            float wobble, float animTime, int holeIdx, int light) {
+                            float wobble, float animTime, int holeIdx, int light, boolean distant) {
         float bodyH = 0.23F;
         float liftY = deckY + (ext - 0.85F) * bodyH * 0.92F;
         // Clamp bottom so squashed mole never floats above deck.
@@ -145,7 +174,7 @@ public class WhacAMoleMachineRenderer implements BlockEntityRenderer<WhacAMoleMa
                 faceU0, faceV0, faceU0 + 0.25F, faceV0 + 0.25F, useLight);
 
         // Ears for organic moles
-        if (hole.type == MoleType.NORMAL || hole.type == MoleType.GOLDEN || hole.type == MoleType.HELMET) {
+        if (!distant && (hole.type == MoleType.NORMAL || hole.type == MoleType.GOLDEN || hole.type == MoleType.HELMET)) {
             float earU = hole.type == MoleType.GOLDEN ? 0.0F : 0.75F;
             float earV = hole.type == MoleType.GOLDEN ? 0.25F : 0.75F;
             drawCube(matrices.peek(), vc, -w - 0.022F, h - 0.055F, -0.02F, -w, h - 0.005F, 0.02F,
@@ -173,7 +202,7 @@ public class WhacAMoleMachineRenderer implements BlockEntityRenderer<WhacAMoleMa
         }
 
         // Orbiting golden dizzy stars when bonked!
-        if (hole.stage == WhacHoleState.Stage.BONKED) {
+        if (!distant && hole.stage == WhacHoleState.Stage.BONKED) {
             for (int s = 0; s < 3; s++) {
                 double ang = animTime * 0.65 + (s * Math.PI * 2.0 / 3.0);
                 float sx = (float) Math.cos(ang) * 0.11F;
@@ -227,22 +256,17 @@ public class WhacAMoleMachineRenderer implements BlockEntityRenderer<WhacAMoleMa
         }
         drawCenteredText(matrices, consumers, topLabel, -17.5F, fever ? (flash ? 0xFFFFE066 : 0xFFFFB703) : 0xFF7DD3FC, 0.85F, fullLight);
 
-        int sec = Math.max(0, (entity.getClientRemainingTicks() + 19) / 20);
-        int mm = sec / 60;
-        int ss = sec % 60;
-        String timerStr = entity.isRunning()
-                ? String.format("%02d:%02d", mm, ss)
+        Labels cached = labels.computeIfAbsent(entity, key -> new Labels());
+        cached.update(entity);
+        String timerStr = entity.isRunning() ? cached.time
                 : (entity.getClientResultTicks() > 0 ? "FINISH" : "READY");
         int timerColor = fever ? 0xFFFFE66D : (entity.isRunning() ? 0xFF7CFF8A : 0xFFFDE68A);
         drawCenteredText(matrices, consumers, timerStr, -5.5F, timerColor, 1.15F, fullLight);
 
-        String scoreStr = mode.isDualMachinePk()
-                ? String.format("%03d : %03d", entity.getClientScoreA(), entity.getClientScoreB())
-                : String.format("%04d PTS", entity.getClientScoreA());
-        drawCenteredText(matrices, consumers, scoreStr, 7.5F, 0xFFFFFFFF, 1.0F, fullLight);
+        drawCenteredText(matrices, consumers, cached.score, 7.5F, 0xFFFFFFFF, 1.0F, fullLight);
 
         if (entity.isRunning() && entity.getClientCombo() >= 2) {
-            drawCenteredText(matrices, consumers, "COMBO x" + entity.getClientCombo(), 17.5F,
+            drawCenteredText(matrices, consumers, cached.streak, 17.5F,
                     entity.getClientCombo() >= 5 ? 0xFFFFC857 : 0xFF9BE7FF, 0.72F, fullLight);
         }
 

@@ -125,6 +125,7 @@ public final class BallSportsClient {
 		clientHelper.registerBlockCutout(() -> ModBlocks.PINGPONG_TABLE);
 		clientHelper.registerBlockCutout(() -> ModBlocks.GIANT_PINGPONG_NET);
 		clientHelper.registerBlockCutout(() -> ModBlocks.BADMINTON_NET);
+		clientHelper.registerBlockCutout(() -> ModBlocks.VOLLEY_NET);
 
 		ModClientNetworking.register();
 		MaidVoiceSubtitleOverlay.register();

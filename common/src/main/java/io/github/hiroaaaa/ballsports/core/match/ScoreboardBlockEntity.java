@@ -3127,8 +3127,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private void sync() {
 		this.markDirty();
 		if (this.world != null && !this.world.isClient && this.world.isChunkLoaded(this.pos)) {
-			BlockState state = this.getCachedState();
-			this.world.updateListeners(this.pos, state, state, Block.NOTIFY_ALL);
+			io.github.hiroaaaa.ballsports.core.BlockEntitySync.send(this);
 		}
 	}
 }
