@@ -282,7 +282,7 @@ public final class BilliardsClientAnimator {
 	}
 
 	public static List<TableCueVisual> getActiveTableVisuals(BlockPos tablePos) {
-		List<TableCueVisual> out = new ArrayList<TableCueVisual>();
+		List<TableCueVisual> out = java.util.Collections.emptyList();
 		if (tablePos == null) {
 			return out;
 		}
@@ -335,6 +335,7 @@ public final class BilliardsClientAnimator {
 				double effYaw = (pose.isLocal || !pose.smoothInit) ? pose.localYaw : pose.smoothYaw;
 				float effTipX = (pose.isLocal || !pose.smoothInit) ? pose.tipX : pose.smoothTipX;
 				float effTipY = (pose.isLocal || !pose.smoothInit) ? pose.tipY : pose.smoothTipY;
+				if (out.isEmpty()) out = new ArrayList<TableCueVisual>();
 				out.add(new TableCueVisual(
 						tablePos,
 						effYaw,

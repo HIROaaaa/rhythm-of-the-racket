@@ -110,7 +110,11 @@ public final class BilliardsAimController {
 	private BilliardsAimController() {
 	}
 
+	private static long cameraTick;
+	private static Vec3d rayOrigin, rayEnd, clippedCamera;
+
 	public static void reset() {
+		clippedCamera = null;
 		placementControlsPos = null;
 		pendingArrows = 0;
 		inStance = false;
@@ -151,6 +155,18 @@ public final class BilliardsAimController {
 
 	public static BlockPos getActiveTablePos() {
 		return activeTablePos;
+	}
+
+	private static final BilliardsStanceLogic.AimCache AIM_CACHE = new BilliardsStanceLogic.AimCache();
+	private static BilliardsStanceLogic.AimGuidePreview guide;
+
+	static BilliardsStanceLogic.AimGuidePreview aimGuide() {
+		return guide;
+	}
+
+	private static void updateGuide(BilliardsTableBlockEntity table) {
+		guide = BallSportsClientSettings.isBilliardsAimGuideEnabled()
+				? AIM_CACHE.update(table.getDimensions(), table.getBalls(), localYaw) : null;
 	}
 
 	public static double getLocalYaw() {
@@ -438,6 +454,7 @@ public final class BilliardsAimController {
 		elevationDirection = 0;
 		elevation = BilliardsCueGeometry.safeElevation(dims, table.getBalls(), cue, localYaw, 0.0, tipX, tipY);
 		inStance = true;
+		updateGuide(table);
 		strokeStartNanos = 0L;
 		strokeTablePos = null;
 		hasStrikeOrigin = false;
@@ -687,6 +704,7 @@ public final class BilliardsAimController {
 					yawLimitHintCooldown = 25;
 				}
 			}
+			updateGuide(table);
 			if (elevationDirection != 0) {
 				double start = elevationDirection > 0 ? elevation : requestedElevation;
 				requestedElevation = BilliardsCueGeometry.clampElevation(start + elevationDirection * Math.toRadians(0.9));
@@ -822,14 +840,22 @@ public final class BilliardsAimController {
 		Vec3d targetPos = cueWorld.subtract(dir.multiply(backDist)).add(0.0, eyeOffset, 0.0);
 		if (area instanceof World) {
 			Vec3d rayStart = cueWorld.add(0.0, 0.22, 0.0);
-			BlockHitResult hit = ((World) area).raycast(new RaycastContext(
-					rayStart, targetPos,
-					RaycastContext.ShapeType.VISUAL,
-					RaycastContext.FluidHandling.NONE,
-					focusedEntity));
-			if (hit.getType() == HitResult.Type.BLOCK) {
-				targetPos = rayStart.lerp(hit.getPos(), 0.85);
+			long tick = ((World) area).getTime();
+			if (clippedCamera == null || cameraTick != tick || !rayStart.equals(rayOrigin) || !targetPos.equals(rayEnd)) {
+				cameraTick = tick;
+				rayOrigin = rayStart;
+				rayEnd = targetPos;
+				BlockHitResult hit = ((World) area).raycast(new RaycastContext(
+						rayStart, targetPos,
+						RaycastContext.ShapeType.VISUAL,
+						RaycastContext.FluidHandling.NONE,
+						focusedEntity));
+				if (hit.getType() == HitResult.Type.BLOCK) {
+					targetPos = rayStart.lerp(hit.getPos(), 0.85);
+				}
+				clippedCamera = targetPos;
 			}
+			targetPos = clippedCamera;
 		}
 
 		Vec3d blendedPos = vanillaPos.lerp(targetPos, s);

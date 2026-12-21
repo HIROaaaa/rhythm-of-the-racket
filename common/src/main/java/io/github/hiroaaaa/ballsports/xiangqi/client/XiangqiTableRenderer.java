@@ -68,7 +68,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
 
     @Override
     public boolean rendersOutsideBoundingBox(XiangqiTableBlockEntity table) {
-        return true;
+        return false;
     }
 
     @Override
@@ -83,15 +83,26 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -Math.atan2(front.getOffsetX(), -front.getOffsetZ())));
 
         Mesh m = new Mesh(matrices, buffers, light);
+        m.distant = io.github.hiroaaaa.ballsports.core.client.RenderDetail.distant(table.getPos());
+        for (int i = 0; i < STATIC_VERTICES.size(); i++) STATIC_VERTICES.get(i).accept(m);
+
+        long worldTime = table.getWorld() != null ? table.getWorld().getTime() : 0L;
+        renderBoardOverlaysAndPieces(m, table, worldTime, delta);
+        matrices.pop();
+    }
+
+    // Capture only local coordinates. Light, transforms and buffers belong to the current frame.
+    private static final java.util.List<java.util.function.Consumer<Mesh>> STATIC_VERTICES = bake();
+
+    private static java.util.List<java.util.function.Consumer<Mesh>> bake() {
+        Mesh m = new Mesh(null, null, 0);
+        m.vertices = new java.util.ArrayList<>();
         renderTableBase(m);
         renderChairs(m);
         renderBoardSurface(m);
         renderBoardGridLines3D(m);
 
-        long worldTime = table.getWorld() != null ? table.getWorld().getTime() : 0L;
-        renderBoardOverlaysAndPieces(m, table, worldTime, delta);
-
-        matrices.pop();
+        return m.vertices;
     }
 
     private static void renderTableBase(Mesh m) {
@@ -356,6 +367,8 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         private final int light;
         private VertexConsumer out;
         private Identifier current;
+        private boolean distant;
+        private java.util.List<java.util.function.Consumer<Mesh>> vertices;
 
         Mesh(MatrixStack matrices, VertexConsumerProvider buffers, int light) {
             this.matrices = matrices;
@@ -368,10 +381,18 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
                 return;
             }
             current = tex;
+            if (vertices != null) {
+                vertices.add(mesh -> mesh.use(tex));
+                return;
+            }
             out = buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(tex));
         }
 
         void point(double x, double y, double z, int c, float u, float v, float nx, float ny, float nz) {
+            if (vertices != null) {
+                vertices.add(mesh -> mesh.point(x, y, z, c, u, v, nx, ny, nz));
+                return;
+            }
             MatrixStack.Entry entry = matrices.peek();
             // Board and pieces follow the sampled light of the table position; a packed full-bright
             // value turned the whole set into a glowing slab under Iris/Oculus shaders.
@@ -457,7 +478,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         }
 
         void cylinderSide(double cx, double cz, double r, double bottom, double top, int c) {
-            int segs = 16;
+            int segs = distant ? 8 : 16;
             for (int i = 0; i < segs; i++) {
                 double a = (i * 2.0 * Math.PI) / segs;
                 double b = ((i + 1) * 2.0 * Math.PI) / segs;
@@ -470,7 +491,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         }
 
         void diskTop(double cx, double y, double cz, double r, boolean flip180) {
-            int segs = 16;
+            int segs = distant ? 8 : 16;
             for (int i = 0; i < segs; i++) {
                 double a = (i * 2.0 * Math.PI) / segs;
                 double b = ((i + 1) * 2.0 * Math.PI) / segs;

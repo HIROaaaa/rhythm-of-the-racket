@@ -22,7 +22,7 @@ import static io.github.hiroaaaa.ballsports.card.CardDisplay.*;
 public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEntity> {
     private static final int WALNUT = 0x87452d, BRASS = 0xe9b964, LEATHER = 0x492324;
     public CardTableRenderer(BlockEntityRendererFactory.Context context) {}
-    @Override public boolean rendersOutsideBoundingBox(CardTableBlockEntity table) { return true; }
+    @Override public boolean rendersOutsideBoundingBox(CardTableBlockEntity table) { return false; }
 
     private static void fly(Mesh m,MatrixStack matrices,CardRules.Game game,int card,double angle,
                             double radius,double hand,double x,double z,double y,double yaw,double scale,boolean maid) {
@@ -361,11 +361,12 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             this.light=light;
         }
 
+        private static final java.util.Map<String, net.minecraft.util.Identifier> TEXTURES = new java.util.HashMap<>();
         String current;
         void texture(String path) {
             if (path.equals(current)) return;
             current=path;
-            net.minecraft.util.Identifier id=BallSportsMod.id("textures/card/"+path+".png");
+            net.minecraft.util.Identifier id=TEXTURES.computeIfAbsent(path, key -> BallSportsMod.id("textures/card/"+key+".png"));
             out=buffers.getBuffer(path.equals("estate/lien")?RenderLayer.getEntityTranslucent(id):path.startsWith("poker/") || path.startsWith("uno/")
                     ?RenderLayer.getEntityCutout(id):RenderLayer.getEntityCutoutNoCull(id));
         }
