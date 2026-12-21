@@ -7,11 +7,13 @@ import java.util.Random;
 public final class Monopoly {
     public static final int ROLL=0,DICE=1,MOVE=2,BUY=3,DRAW=4,JAIL=5,DEBT=6,END=7,WON=8,OUT=9;
     public static final int THROW=6,PAY=7,PASS=8,CLAIM=9,SKIP=10,BUILD=32,SELL=64,LOAN=96,REDEEM=128;
+    public static final int DEFAULT_LIMIT=30,INFLATION_START=16,INFLATION_STEP=5,MAX_INFLATION_SHIFT=5;
+    public static final int[] HOUSE_RENT_MULT={0,6,18,45,70,95};
     public static final int[] GROUP={-1,0,-2,0,8,1,-3,1,-1,2,9,2,8,3,-4,3,
             -1,4,-2,4,8,5,9,5,-1,6,-3,6,8,7,-4,7};
     public final int[] cash=new int[4],pos=new int[4],jail=new int[4],passes=new int[4],
             owner=new int[32],houses=new int[32],loan=new int[32];
-    public int initial=1500,salary=200,limit,round,mask,turn,phase,d1=1,d2=1,doubles,from,steps,
+    public int initial=1500,salary=200,limit=DEFAULT_LIMIT,round,mask,turn,phase,d1=1,d2=1,doubles,from,steps,
             card,owed,creditor=-1,next,mark=-1,action,amount,recipient=-1;
     public long since,changed=-100;
     public Monopoly() { Arrays.fill(owner,-1); }
@@ -62,14 +64,19 @@ public final class Monopoly {
         return active() && phase==ROLL && ahead>=2 && ahead<=12 && owner[i]>=0 &&
                 owner[i]!=turn && loan[i]==0 && houses[i]>0;
     }
+    public static int rentMultiplier(int roundNumber) {
+        if (roundNumber<INFLATION_START) return 1;
+        return 1<<Math.min(MAX_INFLATION_SHIFT,1+(roundNumber-INFLATION_START)/INFLATION_STEP);
+    }
+    public int rentMultiplier() { return rentMultiplier(round); }
     public int rent(int i,int dice) {
         int p=owner[i];
         if (p<0 || loan[i]!=0) return 0;
-        int n=count(i,p);
-        if (GROUP[i]==8) return 25<<(n-1);
-        if (GROUP[i]==9) return dice*(n==2?10:4);
+        int n=count(i,p),mult=rentMultiplier();
+        if (GROUP[i]==8) return (25<<(n-1))*mult;
+        if (GROUP[i]==9) return dice*(n==2?10:4)*mult;
         int base=price(i)/10;
-        return houses[i]==0?base*n:base*new int[]{0,5,15,40,52,65}[houses[i]];
+        return (houses[i]==0?base*n:base*HOUSE_RENT_MULT[houses[i]])*mult;
     }
     public boolean legal(int code) {
         int i=code&31, op=code-i;
@@ -246,19 +253,25 @@ public final class Monopoly {
             int k=(i+d)%32;
             if (owner[k]!=turn) risk+=rent(k,d)*(6-Math.abs(7-d));
         }
-        int reserve=tier<2?30*tier:100+(tier-2)*risk/36;
+        int reserve=Math.min(200,tier<2?20*tier:60+(tier-2)*risk/48);
         if (phase==BUY) {
+            boolean pair=count(i,turn)>0;
             boolean priority=GROUP[i]<8 && count(i,-1)==1;
-            if (tier>=2 && count(i,turn)>0 || tier>=3 && priority) reserve/=4;
-            return money>=price(i)+reserve && (tier>=2 || policy.nextInt(5)<2+tier)?CLAIM:SKIP;
+            int need=pair || priority?0:reserve;
+            if (tier>=2) return money>=price(i)+need?CLAIM:SKIP;
+            if (pair || priority) return money>=price(i)?CLAIM:SKIP;
+            return money>=price(i)+need && policy.nextInt(10)<8+tier?CLAIM:SKIP;
         }
         int best=THROW,score=Integer.MIN_VALUE;
         for (int j=0;j<32;j++) if (owner[j]==turn) {
             int op=phase==DEBT?(houses[j]>0?SELL:LOAN):(loan[j]!=0?REDEEM:BUILD);
             if (!legal(op+j)) continue;
-            if (phase!=DEBT && (money-reserve<(op==BUILD?cost(j):price(j)*55/100)
-                    || tier==0 && policy.nextBoolean())) continue;
+            int opCost=op==BUILD?cost(j):price(j)*55/100;
+            int buildReserve=op==BUILD && money>=opCost*2?0:reserve/2;
+            if (phase!=DEBT && (money-buildReserve<opCost
+                    || tier==0 && policy.nextInt(4)==0)) continue;
             int value=tier<2?policy.nextInt(100):price(j)+count(j,turn)*100;
+            if (op==BUILD && phase!=DEBT) value+=200;
             if (tier>=3 && (houses[j]==2 && phase!=DEBT || houses[j]==3 && phase==DEBT)) value+=600;
             if (tier==4 && op==BUILD) value+=price(j)*100/cost(j);
             if (phase==DEBT) value=-value;
