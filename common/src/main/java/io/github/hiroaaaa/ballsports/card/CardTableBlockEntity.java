@@ -761,6 +761,14 @@ public class CardTableBlockEntity extends BlockEntity {
                 cue(BoardCue.HOME);
                 emitBoardVoice(air.turn,MaidNewVoice.AIR_GOAL,1.0);
             }
+            else if (elapsed==BoardHud.delay(4*air.die,fastTurn) && air.from>=0 && air.from+air.die==14 && end==30) {
+                cue(BoardCue.HOP);
+                emitBoardVoice(air.turn,MaidNewVoice.AIR_JUMP,0.80);
+            }
+            else if (elapsed==BoardHud.delay(4*(air.die+1),fastTurn) && air.from>=0 && air.from+air.die==14 && end==30) {
+                cue(BoardCue.FLY);
+                emitBoardVoice(air.turn,MaidNewVoice.AIR_SHORTCUT,1.0);
+            }
             else if (elapsed==BoardHud.delay(4*air.die,fastTurn) && air.from>=0 && end-air.from>=12) {
                 cue(BoardCue.FLY);
                 emitBoardVoice(air.turn,MaidNewVoice.AIR_SHORTCUT,1.0);
