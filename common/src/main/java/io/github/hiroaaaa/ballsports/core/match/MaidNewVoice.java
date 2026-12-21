@@ -214,8 +214,9 @@ public enum MaidNewVoice {
             boolean played = bridge.play(world, maid, sound, voice.translationKey(),
                     voice.bubbleTicks, voice.type2, voice.priority, voice.radius);
             if (played) {
+                boolean directChatOnly = MaidVoiceSubtitleRouter.isSportVoiceGroup(voice.group);
                 MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(
-                        world, maid, voice.translationKey(), participants, voice.radius, false);
+                        world, maid, voice.translationKey(), participants, voice.radius, false, directChatOnly);
             }
             return played;
         } catch (Throwable err) {

@@ -273,7 +273,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         starter.sendMessage(Text.translatable("message.ballsports.whac.pvm_started",
                 maid.getDisplayName().getString()).formatted(Formatting.LIGHT_PURPLE), true);
         MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.whac.start",
-                collectHumanParticipants(), SUBTITLE_RADIUS, false);
+                collectHumanParticipants(), SUBTITLE_RADIUS, false, true);
     }
 
     private void beginRound(WhacGameMode mode, UUID pA, UUID pB, UUID maid, BlockPos partner, boolean secondary) {
@@ -339,7 +339,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
                 Entity maid = sw.getEntity(be.maidId);
                 if (maid != null) {
                     MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.whac.fever",
-                            be.collectHumanParticipants(), SUBTITLE_RADIUS, false);
+                            be.collectHumanParticipants(), SUBTITLE_RADIUS, false, true);
                 }
             }
         }
@@ -417,16 +417,16 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
                 if (res.outcome == WhacAMoleEngine.HitOutcome.HIT_BOMB) {
                     maidAi.triggerBombedDizzy();
                     MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.whac.bomb",
-                            collectHumanParticipants(), SUBTITLE_RADIUS, false);
+                            collectHumanParticipants(), SUBTITLE_RADIUS, false, true);
                 } else if (res.outcome == WhacAMoleEngine.HitOutcome.HIT_GOLDEN) {
                     maidAi.triggerCheer(26);
                     spawnWorldParticles(sw, ParticleTypes.HEART, maid.getX(), maid.getY() + 1.5, maid.getZ(), 5, 0.3, 0.2, 0.3);
                     MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.whac.golden",
-                            collectHumanParticipants(), SUBTITLE_RADIUS, false);
+                            collectHumanParticipants(), SUBTITLE_RADIUS, false, true);
                 } else if (res.outcome == WhacAMoleEngine.HitOutcome.MISS) {
                     maidAi.triggerMissPout();
                     MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.whac.miss",
-                            collectHumanParticipants(), SUBTITLE_RADIUS, false);
+                            collectHumanParticipants(), SUBTITLE_RADIUS, false, true);
                 } else {
                     boolean feverRush = engine.isFever() || engine.getCombo() >= WhacAMoleEngine.FEVER_COMBO_THRESHOLD;
                     maidAi.triggerSmash(holeToHit, feverRush);
@@ -565,7 +565,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
                     partner.broadcastMaidPose(maidWon ? MaidActionState.CHEER : MaidActionState.MISS_POUT, -1, 40);
                     MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid,
                             maidWon ? "voice.ballsports.whac.win" : "voice.ballsports.whac.lose",
-                            collectHumanParticipants(), SUBTITLE_RADIUS, false);
+                            collectHumanParticipants(), SUBTITLE_RADIUS, false, true);
                 }
             }
         } else if (!mode.isDualMachinePk()) {
