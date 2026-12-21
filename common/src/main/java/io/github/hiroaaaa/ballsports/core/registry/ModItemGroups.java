@@ -101,6 +101,10 @@ public final class ModItemGroups {
 							entries.add(Baseball.MACHINE_ITEM);
 							entries.add(Baseball.BOARD_ITEM);
 							entries.add(Baseball.CAGE);
+							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.MACHINE_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.HAMMER_RED);
+							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.HAMMER_GOLD);
+							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.STALL_BUILDER);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),

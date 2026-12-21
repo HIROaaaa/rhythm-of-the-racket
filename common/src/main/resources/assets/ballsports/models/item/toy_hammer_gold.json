@@ -1,0 +1,9 @@
+{
+  "parent": "ballsports:item/toy_hammer_red",
+  "textures": {
+    "hammer": "ballsports:item/toy_hammer_gold",
+    "wood": "ballsports:block/whac_machine_trim",
+    "trim": "ballsports:block/whac_machine_trim",
+    "particle": "ballsports:item/toy_hammer_gold"
+  }
+}

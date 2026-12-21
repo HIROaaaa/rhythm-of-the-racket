@@ -1,0 +1,125 @@
+{
+  "credit": "3D Squeaky Toy Hammer (Red) - zero Z-fighting",
+  "textures": {
+    "hammer": "ballsports:item/toy_hammer_red",
+    "wood": "ballsports:block/whac_machine_cabinet",
+    "trim": "ballsports:block/whac_machine_trim",
+    "particle": "ballsports:item/toy_hammer_red"
+  },
+  "elements": [
+    {
+      "name": "grip",
+      "from": [7.0, 0.0, 7.0],
+      "to": [9.0, 4.0, 9.0],
+      "faces": {
+        "north": {"uv": [0, 10, 4, 16], "texture": "#hammer"},
+        "south": {"uv": [0, 10, 4, 16], "texture": "#hammer"},
+        "east":  {"uv": [0, 10, 4, 16], "texture": "#hammer"},
+        "west":  {"uv": [0, 10, 4, 16], "texture": "#hammer"},
+        "up":    {"uv": [0, 10, 4, 14], "texture": "#hammer"},
+        "down":  {"uv": [0, 12, 4, 16], "texture": "#hammer"}
+      }
+    },
+    {
+      "name": "handle_shaft",
+      "from": [7.2, 4.0, 7.2],
+      "to": [8.8, 11.4, 8.8],
+      "faces": {
+        "north": {"uv": [2, 2, 6, 14], "texture": "#wood"},
+        "south": {"uv": [2, 2, 6, 14], "texture": "#wood"},
+        "east":  {"uv": [2, 2, 6, 14], "texture": "#wood"},
+        "west":  {"uv": [2, 2, 6, 14], "texture": "#wood"},
+        "up":    {"uv": [2, 2, 6, 6],  "texture": "#wood"},
+        "down":  {"uv": [2, 2, 6, 6],  "texture": "#wood"}
+      }
+    },
+    {
+      "name": "collar_ring",
+      "from": [6.6, 11.4, 6.6],
+      "to": [9.4, 12.0, 9.4],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "south": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 16, 3], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "head_core",
+      "from": [5.4, 12.0, 3.6],
+      "to": [10.6, 17.2, 12.4],
+      "faces": {
+        "north": {"uv": [4, 2, 12, 8], "texture": "#hammer"},
+        "south": {"uv": [4, 2, 12, 8], "texture": "#hammer"},
+        "east":  {"uv": [4, 2, 12, 8], "texture": "#hammer"},
+        "west":  {"uv": [4, 2, 12, 8], "texture": "#hammer"},
+        "up":    {"uv": [4, 2, 12, 8], "texture": "#hammer"},
+        "down":  {"uv": [4, 2, 12, 8], "texture": "#hammer"}
+      }
+    },
+    {
+      "name": "cap_front",
+      "from": [5.8, 12.4, 2.8],
+      "to": [10.2, 16.8, 3.6],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "south": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 16, 3], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "cap_back",
+      "from": [5.8, 12.4, 12.4],
+      "to": [10.2, 16.8, 13.2],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "south": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 16, 3], "texture": "#trim"}
+      }
+    }
+  ],
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 2.5, 1.0],
+      "scale": [0.85, 0.85, 0.85]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 2.5, 1.0],
+      "scale": [0.85, 0.85, 0.85]
+    },
+    "firstperson_righthand": {
+      "rotation": [-12, 8, 0],
+      "translation": [1.5, 2.0, -0.5],
+      "scale": [0.8, 0.8, 0.8]
+    },
+    "firstperson_lefthand": {
+      "rotation": [-12, -8, 0],
+      "translation": [-1.5, 2.0, -0.5],
+      "scale": [0.8, 0.8, 0.8]
+    },
+    "gui": {
+      "rotation": [22, -45, 30],
+      "translation": [0, -0.5, 0],
+      "scale": [0.85, 0.85, 0.85]
+    },
+    "ground": {
+      "rotation": [0, 0, 90],
+      "translation": [0, 2, 0],
+      "scale": [0.55, 0.55, 0.55]
+    },
+    "fixed": {
+      "rotation": [0, 90, 0],
+      "scale": [0.75, 0.75, 0.75]
+    }
+  }
+}

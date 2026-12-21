@@ -114,6 +114,110 @@ public final class MaidPingPongCompat {
 		return data != null ? data : MaidPingPongData.DEFAULT;
 	}
 
+	private static void registerWhacAMoleBridge() {
+		io.github.hiroaaaa.ballsports.whacamole.WhacAMoleServer.maidBridge =
+				new io.github.hiroaaaa.ballsports.whacamole.WhacAMoleServer.MaidBridge() {
+					@Override
+					public Entity findAvailableMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+						Vec3d center = Vec3d.ofCenter(machinePos);
+						Box box = new Box(center.x - 16.0, center.y - 8.0, center.z - 16.0,
+								center.x + 16.0, center.y + 8.0, center.z + 16.0);
+						List<EntityMaid> found = world.getEntitiesByClass(EntityMaid.class, box, maid ->
+								maid != null && maid.isAlive() && maid.isTamed() && !maid.hasVehicle()
+										&& !MaidSportsMovement.atCards(maid)
+										&& !MaidSportsMovement.atXiangqi(maid)
+										&& !MaidSportsMovement.atVolley(maid)
+										&& !MaidSportsMovement.atWhacAMole(maid)
+										&& MaidSportsMovement.hasSportsTask(maid)
+										&& (requester == null || requester.isCreative()
+										|| requester.getUuid().equals(maid.getOwnerUuid())));
+						if (found.isEmpty()) {
+							return null;
+						}
+						found.sort((a, b) -> Double.compare(a.squaredDistanceTo(center), b.squaredDistanceTo(center)));
+						return found.get(0);
+					}
+
+					@Override
+					public int getMaidDifficulty(Entity maid) {
+						if (!(maid instanceof EntityMaid)) {
+							return 2;
+						}
+						return Math.max(0, Math.min(4, safePingPongData((EntityMaid) maid).difficulty().id - 1));
+					}
+
+					@Override
+					public boolean isMaidEntity(Entity entity) {
+						return entity instanceof EntityMaid;
+					}
+
+					@Override
+					public boolean isMaidValidForGame(Entity maid) {
+						return maid instanceof EntityMaid && maid.isAlive() && !maid.hasVehicle()
+								&& MaidSportsMovement.hasSportsTask((EntityMaid) maid);
+					}
+
+					@Override
+					public void onMaidPrepare(Entity maid, Vec3d standPos, Vec3d lookTarget) {
+						if (!(maid instanceof EntityMaid)) {
+							return;
+						}
+						EntityMaid m = (EntityMaid) maid;
+						if (m.isMaidInSittingPose()) {
+							m.setInSittingPose(false);
+						}
+						m.getNavigation().stop();
+						m.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.WALK_TARGET);
+						m.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.LOOK_TARGET);
+						MaidSportsMovement.playing(m);
+						if (standPos != null) {
+							m.getNavigation().startMovingTo(standPos.x, standPos.y, standPos.z, 0.92);
+						}
+					}
+
+					@Override
+					public void onMaidMoveToward(Entity maid, Vec3d standPos) {
+						if (!(maid instanceof EntityMaid) || standPos == null) {
+							return;
+						}
+						EntityMaid m = (EntityMaid) maid;
+						MaidSportsMovement.playing(m);
+						if (m.age % 6 == 0 || m.getNavigation().isIdle()) {
+							m.getNavigation().startMovingTo(standPos.x, standPos.y, standPos.z, 0.92);
+						}
+					}
+
+					@Override
+					public void onMaidStopMove(Entity maid) {
+						if (!(maid instanceof EntityMaid)) {
+							return;
+						}
+						EntityMaid m = (EntityMaid) maid;
+						MaidSportsMovement.playing(m);
+						m.getNavigation().stop();
+					}
+
+					@Override
+					public void onMaidSwingArm(Entity maid) {
+						if (maid instanceof EntityMaid && maid.isAlive()) {
+							((EntityMaid) maid).swingHand(Hand.MAIN_HAND);
+						}
+					}
+
+					@Override
+					public void onMaidRelease(Entity maid) {
+						if (!(maid instanceof EntityMaid)) {
+							return;
+						}
+						EntityMaid m = (EntityMaid) maid;
+						m.getNavigation().stop();
+						m.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.WALK_TARGET);
+						m.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.LOOK_TARGET);
+						MaidSportsMovement.release(m);
+					}
+				};
+	}
+
 	private static void registerXiangqiBridge() {
 		MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, EntityLeaveLevelEvent.class, event -> {
 			if (event.getLevel() instanceof ServerWorld && event.getEntity() instanceof EntityMaid
@@ -346,6 +450,7 @@ public final class MaidPingPongCompat {
 		XiangqiVoice.registerBridge(MaidPingPongCompat::playCardVoice);
 		MaidNewVoice.registerBridge(MaidPingPongCompat::playNewVoiceWithBubble);
 		registerXiangqiBridge();
+		registerWhacAMoleBridge();
 		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
 			if (isMaidInActiveCardRound(event.getMaid()) || isMaidInActiveXiangqiRound(event.getMaid())) {
 				event.setCanceled(true);

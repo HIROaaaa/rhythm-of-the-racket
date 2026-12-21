@@ -65,6 +65,7 @@ public class PlayerEntityModelMixin {
 		float tickDelta = MinecraftClient.getInstance().getTickDelta();
 		if (VolleyClient.apply(player, model) || io.github.hiroaaaa.ballsports.card.client.RoundScreen.pose(player, model, tickDelta)
 				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientAnimator.posePlayer(player, model, tickDelta)
+				|| io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.posePlayer(player, model, tickDelta)
 				|| BattingRenderer.apply(player, model, tickDelta)
 				|| BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)) {
 			this.ballsports$billiardsPivotsDirty = true;

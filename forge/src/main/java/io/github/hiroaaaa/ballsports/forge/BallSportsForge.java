@@ -15,6 +15,13 @@ public final class BallSportsForge {
 		IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
 		ForgePlatformHelper.initModBus(modBus);
 		BallSportsMod.init();
+		net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+				(net.minecraftforge.event.entity.player.AttackEntityEvent event) -> {
+					if (io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(
+							event.getEntity().getMainHandStack())) {
+						event.setCanceled(true);
+					}
+				});
 		DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> BallSportsForgeClient.init(modBus));
 	}
 }

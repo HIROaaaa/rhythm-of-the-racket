@@ -1,0 +1,218 @@
+{
+  "credit": "Whac-A-Mole Arcade Cabinet - zero coplanar overlapping faces",
+  "textures": {
+    "cabinet": "ballsports:block/whac_machine_cabinet",
+    "front": "ballsports:block/whac_machine_front",
+    "deck": "ballsports:block/whac_machine_deck",
+    "backboard": "ballsports:block/whac_machine_backboard",
+    "trim": "ballsports:block/whac_machine_trim",
+    "particle": "ballsports:block/whac_machine_cabinet"
+  },
+  "elements": [
+    {
+      "name": "cabinet_plinth",
+      "from": [0.0, 0.0, 0.6],
+      "to": [16.0, 1.6, 15.4],
+      "faces": {
+        "north": {"uv": [0, 12, 16, 16], "texture": "#cabinet"},
+        "south": {"uv": [0, 12, 16, 16], "texture": "#cabinet"},
+        "east":  {"uv": [0, 12, 16, 16], "texture": "#cabinet"},
+        "west":  {"uv": [0, 12, 16, 16], "texture": "#cabinet"},
+        "up":    {"uv": [0, 0, 16, 16], "texture": "#cabinet"},
+        "down":  {"uv": [0, 0, 16, 16], "texture": "#cabinet"}
+      }
+    },
+    {
+      "name": "cabinet_body",
+      "from": [0.5, 1.6, 1.0],
+      "to": [15.5, 8.8, 15.0],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 16], "texture": "#front"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#cabinet"},
+        "east":  {"uv": [0, 0, 16, 16], "texture": "#cabinet"},
+        "west":  {"uv": [0, 0, 16, 16], "texture": "#cabinet"},
+        "up":    {"uv": [0, 0, 16, 16], "texture": "#cabinet"},
+        "down":  {"uv": [0, 0, 16, 16], "texture": "#cabinet"}
+      }
+    },
+    {
+      "name": "deck_plate",
+      "from": [0.2, 8.8, 0.8],
+      "to": [15.8, 9.4, 15.2],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 2], "texture": "#trim"},
+        "south": {"uv": [0, 0, 16, 2], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 16, 2], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 16, 2], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 16, 16], "texture": "#deck"},
+        "down":  {"uv": [0, 0, 16, 16], "texture": "#cabinet"}
+      }
+    },
+    {
+      "name": "rim_front",
+      "from": [0.2, 9.4, 0.8],
+      "to": [15.8, 10.1, 1.5],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "south": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 2, 3], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 2, 3], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 16, 2], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 16, 2], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "rim_back",
+      "from": [0.2, 9.4, 13.0],
+      "to": [15.8, 10.1, 15.2],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "south": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 4, 3], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 4, 3], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 16, 4], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 16, 4], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "rim_left",
+      "from": [0.2, 9.4, 1.5],
+      "to": [1.2, 10.1, 13.0],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 3], "texture": "#trim"},
+        "south": {"uv": [0, 0, 2, 3], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 12, 3], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 12, 3], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 2, 12], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 2, 12], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "rim_right",
+      "from": [14.8, 9.4, 1.5],
+      "to": [15.8, 10.1, 13.0],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 3], "texture": "#trim"},
+        "south": {"uv": [0, 0, 2, 3], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 12, 3], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 12, 3], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 2, 12], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 2, 12], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "backboard_panel",
+      "from": [0.6, 10.1, 13.2],
+      "to": [15.4, 21.8, 15.0],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 16], "texture": "#backboard"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#cabinet"},
+        "east":  {"uv": [0, 0, 3, 16], "texture": "#cabinet"},
+        "west":  {"uv": [0, 0, 3, 16], "texture": "#cabinet"},
+        "up":    {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 16, 3], "texture": "#cabinet"}
+      }
+    },
+    {
+      "name": "marquee_cap",
+      "from": [0.8, 21.8, 12.6],
+      "to": [15.2, 23.0, 15.2],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "south": {"uv": [0, 0, 16, 3], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 4, 3], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 4, 3], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 16, 4], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 16, 4], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "rack_arm_top",
+      "from": [15.5, 7.2, 4.4],
+      "to": [16.8, 8.0, 5.2],
+      "faces": {
+        "north": {"uv": [0, 0, 4, 2], "texture": "#trim"},
+        "south": {"uv": [0, 0, 4, 2], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 2, 2], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 2, 2], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 4, 2], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 4, 2], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "rack_arm_bottom",
+      "from": [15.5, 4.2, 4.4],
+      "to": [16.8, 5.0, 5.2],
+      "faces": {
+        "north": {"uv": [0, 0, 4, 2], "texture": "#trim"},
+        "south": {"uv": [0, 0, 4, 2], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 2, 2], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 2, 2], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 4, 2], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 4, 2], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "rack_post",
+      "from": [16.8, 4.0, 4.3],
+      "to": [17.4, 8.2, 5.3],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 6], "texture": "#trim"},
+        "south": {"uv": [0, 0, 2, 6], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 2, 6], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 2, 6], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 2, 2], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 2, 2], "texture": "#trim"}
+      }
+    },
+    {
+      "name": "racked_hammer_handle",
+      "from": [16.0, 4.8, 5.4],
+      "to": [16.6, 9.2, 6.0],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 8], "texture": "#cabinet"},
+        "south": {"uv": [0, 0, 2, 8], "texture": "#cabinet"},
+        "east":  {"uv": [0, 0, 2, 8], "texture": "#cabinet"},
+        "west":  {"uv": [0, 0, 2, 8], "texture": "#cabinet"},
+        "up":    {"uv": [0, 0, 2, 2], "texture": "#cabinet"},
+        "down":  {"uv": [0, 0, 2, 2], "texture": "#cabinet"}
+      }
+    },
+    {
+      "name": "racked_hammer_head",
+      "from": [15.6, 9.2, 4.5],
+      "to": [17.0, 10.6, 6.9],
+      "faces": {
+        "north": {"uv": [0, 0, 4, 4], "texture": "#trim"},
+        "south": {"uv": [0, 0, 4, 4], "texture": "#trim"},
+        "east":  {"uv": [0, 0, 6, 4], "texture": "#trim"},
+        "west":  {"uv": [0, 0, 6, 4], "texture": "#trim"},
+        "up":    {"uv": [0, 0, 4, 6], "texture": "#trim"},
+        "down":  {"uv": [0, 0, 4, 6], "texture": "#trim"}
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [24, 145, 0],
+      "translation": [0, -1.5, 0],
+      "scale": [0.55, 0.55, 0.55]
+    },
+    "ground": {
+      "translation": [0, 2, 0],
+      "scale": [0.3, 0.3, 0.3]
+    },
+    "fixed": {
+      "scale": [0.5, 0.5, 0.5]
+    },
+    "thirdperson_righthand": {
+      "rotation": [75, 45, 0],
+      "translation": [0, 2.5, 0],
+      "scale": [0.375, 0.375, 0.375]
+    },
+    "firstperson_righthand": {
+      "rotation": [0, 135, 0],
+      "scale": [0.4, 0.4, 0.4]
+    }
+  }
+}
