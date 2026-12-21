@@ -1,7 +1,10 @@
 package io.github.hiroaaaa.ballsports.core;
 
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleState;
+import net.minecraft.text.Text;
+import net.minecraft.text.TranslatableTextContent;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -83,5 +86,64 @@ class MaidVoiceSubtitleRouterTest {
         assertEquals("Sakuya", state.speaker());
         assertEquals("volley.ballsports.voice_line.volley_spike_1", state.translationKey());
         assertTrue(state.active(130L));
+    }
+
+    @Test
+    void sportsRouteDirectlyToChatWithoutUiSubtitleOrDuplicates() {
+        UUID nearParticipant = UUID.randomUUID();
+        UUID farParticipant = UUID.randomUUID();
+        UUID nearbySpectator = UUID.randomUUID();
+        UUID farSpectator = UUID.randomUUID();
+
+        Map<UUID, Double> distSq = new HashMap<UUID, Double>();
+        distSq.put(nearParticipant, Double.valueOf(9.0));
+        distSq.put(farParticipant, Double.valueOf(900.0));
+        distSq.put(nearbySpectator, Double.valueOf(100.0));
+        distSq.put(farSpectator, Double.valueOf(2500.0));
+
+        Set<UUID> participants = new HashSet<UUID>(Arrays.asList(nearParticipant, farParticipant));
+        MaidVoiceSubtitleRouter.RouteResult result =
+                MaidVoiceSubtitleRouter.route(distSq, participants, 20.0, false, true);
+
+        assertTrue(result.uiRecipients.isEmpty());
+        assertEquals(3, result.chatRecipients.size());
+        assertTrue(result.chatRecipients.contains(nearParticipant));
+        assertTrue(result.chatRecipients.contains(farParticipant));
+        assertTrue(result.chatRecipients.contains(nearbySpectator));
+        assertFalse(result.chatRecipients.contains(farSpectator));
+
+        MaidVoiceSubtitleRouter.RouteResult silent =
+                MaidVoiceSubtitleRouter.route(distSq, participants, 20.0, true, true);
+        assertTrue(silent.uiRecipients.isEmpty());
+        assertTrue(silent.chatRecipients.isEmpty());
+    }
+
+    @Test
+    void gameCategoryClassificationAndChatFormattingMatchSpec() {
+        assertTrue(MaidVoiceSubtitleRouter.isSportGame(MaidVoiceRules.Game.PINGPONG));
+        assertTrue(MaidVoiceSubtitleRouter.isSportGame(MaidVoiceRules.Game.BADMINTON));
+        assertTrue(MaidVoiceSubtitleRouter.isSportGame(MaidVoiceRules.Game.BILLIARDS));
+        assertTrue(MaidVoiceSubtitleRouter.isSportGame(MaidVoiceRules.Game.BASEBALL));
+        assertFalse(MaidVoiceSubtitleRouter.isSportGame(MaidVoiceRules.Game.MAHJONG));
+        assertFalse(MaidVoiceSubtitleRouter.isSportGame(MaidVoiceRules.Game.CARDS));
+        assertFalse(MaidVoiceSubtitleRouter.isSportGame(null));
+
+        assertTrue(MaidVoiceSubtitleRouter.isSportVoiceGroup("volley"));
+        assertFalse(MaidVoiceSubtitleRouter.isSportVoiceGroup("air"));
+        assertFalse(MaidVoiceSubtitleRouter.isSportVoiceGroup("mono"));
+        assertFalse(MaidVoiceSubtitleRouter.isSportVoiceGroup("party"));
+        assertFalse(MaidVoiceSubtitleRouter.isSportVoiceGroup("spirit"));
+
+        Text direct = MaidVoiceSubtitleRouter.directChat("Reimu", "voice.ballsports.maid_normal_win_happy_1");
+        assertTrue(direct.getContent() instanceof TranslatableTextContent);
+        assertEquals("voice.ballsports.subtitle_format", ((TranslatableTextContent) direct.getContent()).getKey());
+        assertTrue(direct.getSiblings().isEmpty());
+
+        Text spectator = MaidVoiceSubtitleRouter.spectatorChat("Reimu", "air.ballsports.voice_line.air_win");
+        assertTrue(spectator.getContent() instanceof TranslatableTextContent);
+        assertEquals("voice.ballsports.spectator_prefix", ((TranslatableTextContent) spectator.getContent()).getKey());
+        assertEquals(1, spectator.getSiblings().size());
+        assertEquals("voice.ballsports.subtitle_format",
+                ((TranslatableTextContent) spectator.getSiblings().get(0).getContent()).getKey());
     }
 }

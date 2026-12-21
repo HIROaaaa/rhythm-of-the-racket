@@ -80,8 +80,10 @@ final class VolleyballAI {
         double h = ball.getY()-c.center.y;
         boolean attack = Math.abs(c.u(m.getPos()))<=c.rule.approachDistance()
                 && (block || ai.attacks(ball.getId(),ball.lastHit,m.getId()));
-        if (attack && h>c.rule.top && h<5 && m.getPos().subtract(intercept).horizontalLength()<1.3) jump(m);
-        if (m.getEyePos().squaredDistanceTo(ball.getPos())>4.9 || ball.getVelocity().y>.04 && !block
+        if (attack && h>c.rule.top && h<5 && m.getPos().subtract(intercept).horizontalLength()<1.15) jump(m);
+        boolean spikeReach = attack && !m.isOnGround() && VolleyballMatchLogic.maidSpike(true, h - c.rule.top);
+        if (!VolleyballMatchLogic.inHitRange(ball.getX() - m.getX(), ball.getY() - m.getEyeY(), ball.getZ() - m.getZ(), spikeReach)
+                || ball.getVelocity().y>.04 && !block
                 || !block && c.u(ball.getPos())*side<0 || attack && m.isOnGround() && h>c.rule.top) return;
         int hits = ball.rally.side==side ? ball.touches() : 0;
         boolean pass = mate!=null && hits<2 && !block && m.getRandom().nextDouble()<ai.combination;
