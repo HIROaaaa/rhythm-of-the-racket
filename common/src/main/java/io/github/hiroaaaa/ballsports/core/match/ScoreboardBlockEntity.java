@@ -2450,21 +2450,38 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		awardPointBySideSign(ballUuid, winnerTableSideSign, reasonKey, false);
 	}
 
+	public List<UUID> collectParticipantUuids() {
+		List<UUID> ids = new ArrayList<UUID>();
+		if (isNoRulesMode()) {
+			for (UUID id : noRulesTeamA) if (id != null) ids.add(id);
+			for (UUID id : noRulesTeamB) if (id != null) ids.add(id);
+		} else {
+			if (participantA != null) ids.add(participantA);
+			if (participantB != null) ids.add(participantB);
+			if (doublesMode && participantA2 != null) ids.add(participantA2);
+			if (doublesMode && participantB2 != null) ids.add(participantB2);
+		}
+		return ids;
+	}
+
 	private void emitVolleyResultVoice(ServerWorld serverWorld, List<UUID> winners, List<UUID> losers, boolean finale) {
 		Entity winMaid = findVolleyMaid(serverWorld, winners);
 		Entity loseMaid = findVolleyMaid(serverWorld, losers);
+		List<UUID> participants = new ArrayList<UUID>();
+		if (winners != null) participants.addAll(winners);
+		if (losers != null) participants.addAll(losers);
 		if (finale) {
 			if (winMaid != null) {
-				MaidNewVoice.emit(serverWorld, winMaid, MaidNewVoice.VOLLEY_WIN, volley.voiceTracker, false, true);
+				MaidNewVoice.emit(serverWorld, winMaid, MaidNewVoice.VOLLEY_WIN, volley.voiceTracker, false, true, participants);
 			} else if (loseMaid != null) {
-				MaidNewVoice.emit(serverWorld, loseMaid, MaidNewVoice.VOLLEY_LOSE, volley.voiceTracker, false, true);
+				MaidNewVoice.emit(serverWorld, loseMaid, MaidNewVoice.VOLLEY_LOSE, volley.voiceTracker, false, true, participants);
 			}
 			return;
 		}
 		if (winMaid != null && serverWorld.random.nextDouble() < 0.65) {
-			MaidNewVoice.emit(serverWorld, winMaid, MaidNewVoice.VOLLEY_POINT, volley.voiceTracker, false, true);
+			MaidNewVoice.emit(serverWorld, winMaid, MaidNewVoice.VOLLEY_POINT, volley.voiceTracker, false, true, participants);
 		} else if (loseMaid != null && serverWorld.random.nextDouble() < 0.50) {
-			MaidNewVoice.emit(serverWorld, loseMaid, MaidNewVoice.VOLLEY_MISS, volley.voiceTracker, false, true);
+			MaidNewVoice.emit(serverWorld, loseMaid, MaidNewVoice.VOLLEY_MISS, volley.voiceTracker, false, true, participants);
 		}
 	}
 
@@ -2543,8 +2560,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			if (isVolley()) {
 				emitVolleyResultVoice(serverWorld, pointToA ? sideA : sideB, pointToA ? sideB : sideA, finalPoint);
 			} else {
+				List<UUID> allMatchParticipants = new ArrayList<UUID>();
+				allMatchParticipants.addAll(sideA);
+				allMatchParticipants.addAll(sideB);
 				MaidSpeech.result(serverWorld, this.pos, isBadmintonMode() ? MaidVoiceRules.Game.BADMINTON : MaidVoiceRules.Game.PINGPONG,
-						pointToA ? sideA : sideB, pointToA ? sideB : sideA, finalPoint);
+						pointToA ? sideA : sideB, pointToA ? sideB : sideA, finalPoint, allMatchParticipants);
 			}
 		} catch (Throwable err) {
 			io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("[judge] 忽略女仆语音回调异常: {}", err.toString());

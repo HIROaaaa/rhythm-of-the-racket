@@ -127,6 +127,8 @@ public final class BallSportsClient {
 		clientHelper.registerBlockCutout(() -> ModBlocks.BADMINTON_NET);
 
 		ModClientNetworking.register();
+		MaidVoiceSubtitleOverlay.register();
+		BuilderPreviewClient.register();
 		BattingClient.register();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongClientNetworking.register();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientNetworking.register();
@@ -167,32 +169,46 @@ public final class BallSportsClient {
 		}
 
 		clientHelper.registerEndClientTick(BallSportsClient::onEndClientTick);
-		clientHelper.registerClientJoin(BallSportsClientSettings::syncToServerIfConnected);
-		clientHelper.registerClientDisconnect(() -> {
-			BallSportsClientState.reset();
-			PaddlePoseCache.clear();
-			EntityAnimCache.clear();
-			io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.resetDive();
-			BallSportsModelPose.clear();
-			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.clearClient();
-			io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.reloadFromDisk();
-			io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.clearClientGiantTables();
-			io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
-			io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.reset();
-			io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.reset();
-			io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.reset();
-			io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.reset();
-			TableTopDownCamera.reset();
-			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
-			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
-			attackKeyWasDown = false;
-			useKeyWasDown = false;
-			swingCooldown = 0;
-			twiddleCooldownTicks = 0;
-			outOfSyncTicks = 0;
-			prevTrackedYaw = Float.NaN;
-			recentYawSwipeDeg = 0.0F;
+		clientHelper.registerWorldRenderAfterTranslucent(BuilderPreviewClient::renderWorld);
+		clientHelper.registerClientJoin(() -> {
+			resetClientSessionState();
+			BallSportsClientSettings.syncToServerIfConnected();
 		});
+		clientHelper.registerClientDisconnect(BallSportsClient::resetClientSessionState);
+	}
+
+	private static net.minecraft.world.World lastClientWorld;
+
+	private static void resetClientSessionState() {
+		BallSportsClientState.reset();
+		PaddlePoseCache.clear();
+		EntityAnimCache.clear();
+		io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.resetDive();
+		BallSportsModelPose.clear();
+		io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.clearClient();
+		io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.reloadFromDisk();
+		io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.clearClientGiantTables();
+		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
+		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.reset();
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.reset();
+		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.reset();
+		io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.reset();
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiVfxPlayer.reset();
+		io.github.hiroaaaa.ballsports.card.client.AirClient.reset();
+		io.github.hiroaaaa.ballsports.card.client.RoundScreen.resetClientState();
+		MaidVoiceSubtitleOverlay.reset();
+		BuilderPreviewClient.reset();
+		TableTopDownCamera.reset();
+		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
+		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
+		lastClientWorld = null;
+		attackKeyWasDown = false;
+		useKeyWasDown = false;
+		swingCooldown = 0;
+		twiddleCooldownTicks = 0;
+		outOfSyncTicks = 0;
+		prevTrackedYaw = Float.NaN;
+		recentYawSwipeDeg = 0.0F;
 	}
 
 	private static void registerKeyBindings(ClientPlatformHelper clientHelper) {
@@ -299,6 +315,16 @@ public final class BallSportsClient {
 	}
 
 	private static void onEndClientTick(MinecraftClient client) {
+		if (client.world != lastClientWorld) {
+			TableTopDownCamera.reset();
+			io.github.hiroaaaa.ballsports.card.client.AirClient.reset();
+			io.github.hiroaaaa.ballsports.card.client.RoundScreen.resetClientState();
+			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
+			BuilderPreviewClient.reset();
+			MaidVoiceSubtitleOverlay.reset();
+			lastClientWorld = client.world;
+		}
+		BuilderPreviewClient.tick(client);
 		BallSportsClientState.tick(client);
 		PaddlePoseCache.tick();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);

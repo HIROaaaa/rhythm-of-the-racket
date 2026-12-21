@@ -100,12 +100,17 @@ public final class VolleyCourt {
     }
 
     public static void place(World world, BlockPos origin, boolean x, VolleyballRuleConfig rule) {
-        each(origin,x,rule,(p,s) -> world.setBlockState(p,s,Block.NOTIFY_LISTENERS));
+        each(origin,x,rule,(p,s) -> io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper
+                .setBlockIfBreakable(world,p,s,Block.NOTIFY_LISTENERS));
         if (rule == BEACH) {
             BlockPos p = board(origin,x);
-            world.setBlockState(p,ModBlocks.SCOREBOARD.getDefaultState().with(
-                    io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock.FACING,x ? Direction.NORTH : Direction.WEST));
-            ((io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity)world.getBlockEntity(p)).configureForVolleyball();
+            io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+                    world,p,ModBlocks.SCOREBOARD.getDefaultState().with(
+                            io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock.FACING,x ? Direction.NORTH : Direction.WEST),
+                    Block.NOTIFY_ALL);
+            if (world.getBlockEntity(p) instanceof io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity) {
+                ((io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity)world.getBlockEntity(p)).configureForVolleyball();
+            }
         }
     }
 

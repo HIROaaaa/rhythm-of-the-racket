@@ -102,8 +102,7 @@ public class HeldItemRendererMixin {
 										   VertexConsumerProvider vertexConsumers, int light,
 										   CallbackInfo ci) {
 		boolean isPingPong = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item);
-		boolean isBadminton = item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
-				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
+		boolean isBadminton = item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 		boolean isCue = item.getItem() instanceof BilliardsCueItem;
 		if (isCue) {
 			if (BilliardsClientAnimator.shouldHideHeldCue(entity, mode)) {

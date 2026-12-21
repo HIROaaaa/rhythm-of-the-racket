@@ -170,7 +170,10 @@ public final class BaseballEntity extends Entity {
 			counted = true;
 			if (machine != null) machine.score(session, false);
 			if (!sweet && !(hitter instanceof PlayerEntity) && hit.kind == BaseballHitResult.Kind.LINE_DRIVE) {
-				MaidSpeech.say((ServerWorld) getWorld(), hitter.getBlockPos(), Game.BASEBALL, hitter, Line.HAPPY, false);
+				java.util.List<UUID> participants = pitcher == null
+						? java.util.Collections.emptyList()
+						: java.util.Collections.singletonList(pitcher);
+				MaidSpeech.say((ServerWorld) getWorld(), hitter.getBlockPos(), Game.BASEBALL, hitter, Line.HAPPY, false, null, participants);
 			}
 		}
 		origin = getPos();
@@ -292,11 +295,14 @@ public final class BaseballEntity extends Entity {
 		}
 		world.spawnParticles(ParticleTypes.FIREWORK, getX(), getY(), getZ(), 52, 0.6, 0.6, 0.6, 0.18);
 		world.playSound(null, origin.x, origin.y, origin.z, SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 0.68F, 1.08F);
+		java.util.List<UUID> baseballParticipants = new java.util.ArrayList<UUID>();
+		if (batter != null) baseballParticipants.add(batter);
+		if (pitcher != null) baseballParticipants.add(pitcher);
 		Entity hitter = world.getEntity(batter);
 		if (hitter != null && !(hitter instanceof PlayerEntity))
-			MaidSpeech.say(world, BlockPos.ofFloored(origin), Game.BASEBALL, hitter, Line.HAPPY, true);
+			MaidSpeech.say(world, BlockPos.ofFloored(origin), Game.BASEBALL, hitter, Line.HAPPY, true, null, baseballParticipants);
 		Entity thrower = pitcher == null ? null : world.getEntity(pitcher);
-		if (thrower != null) MaidSpeech.say(world, BlockPos.ofFloored(origin), Game.BASEBALL, thrower, Line.LOSE, true);
+		if (thrower != null) MaidSpeech.say(world, BlockPos.ofFloored(origin), Game.BASEBALL, thrower, Line.LOSE, true, null, baseballParticipants);
 		for (PlayerEntity player : world.getPlayers()) {
 			if (player.getUuid().equals(batter) || player.squaredDistanceTo(origin) < 4096) {
 				player.sendMessage(Text.translatable("baseball.ballsports.home_run", distance).formatted(net.minecraft.util.Formatting.GOLD), true);

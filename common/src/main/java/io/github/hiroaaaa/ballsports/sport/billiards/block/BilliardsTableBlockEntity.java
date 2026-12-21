@@ -1344,9 +1344,16 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		if (outcome.winner() != null || outcome.isFoul() || outcome.turnContinues()) {
 			PlayerSeat favored = outcome.winner() != null ? outcome.winner() : this.matchEngine.currentTeam();
 			int first = favored == PlayerSeat.PLAYER_ONE ? 0 : 1;
+			java.util.List<UUID> humanPlayers = new java.util.ArrayList<UUID>();
+			for (int i = 0; i < seatUuids.length; i++) {
+				if (seatKinds[i] == BilliardsMaidStateLogic.SeatKind.PLAYER && seatUuids[i] != null) {
+					humanPlayers.add(seatUuids[i]);
+				}
+			}
 			MaidSpeech.result(sw, pos, MaidVoiceRules.Game.BILLIARDS,
 					java.util.Arrays.asList(seatUuids[first], seatUuids[first + 2]),
-					java.util.Arrays.asList(seatUuids[1 - first], seatUuids[3 - first]), outcome.winner() != null);
+					java.util.Arrays.asList(seatUuids[1 - first], seatUuids[3 - first]), outcome.winner() != null,
+					humanPlayers);
 		}
 		Text notice;
 		if (outcome.winner() != null) {

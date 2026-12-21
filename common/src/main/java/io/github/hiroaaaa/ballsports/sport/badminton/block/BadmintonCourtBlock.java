@@ -139,17 +139,20 @@ public class BadmintonCourtBlock extends Block {
 				Block target = (u == CENTER_U && v == CENTER_V)
 						? ModBlocks.BADMINTON_CORE
 						: ModBlocks.BADMINTON_COURT;
-				world.setBlockState(p, target.getDefaultState()
+				io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+						world, p, target.getDefaultState()
 						.with(ALONG_X, alongX)
 						.with(U_BAND, ub)
 						.with(V_BAND, vb), setFlags);
 				if (u == CENTER_U) {
 					int post = v == 0 ? 1 : (v == WIDTH - 1 ? 2 : 0);
-					world.setBlockState(p.up(), ModBlocks.BADMINTON_NET.getDefaultState()
+					io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+							world, p.up(), ModBlocks.BADMINTON_NET.getDefaultState()
 							.with(BadmintonNetBlock.ALONG_X, alongX)
 							.with(BadmintonNetBlock.POST, post)
 							.with(BadmintonNetBlock.UPPER, false), setFlags);
-					world.setBlockState(p.up(2), ModBlocks.BADMINTON_NET.getDefaultState()
+					io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+							world, p.up(2), ModBlocks.BADMINTON_NET.getDefaultState()
 							.with(BadmintonNetBlock.ALONG_X, alongX)
 							.with(BadmintonNetBlock.POST, post)
 							.with(BadmintonNetBlock.UPPER, true), setFlags);

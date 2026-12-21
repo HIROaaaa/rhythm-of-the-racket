@@ -1271,7 +1271,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             return;
         }
         XiangqiVoiceRouter.Selection sel = XiangqiVoiceRouter.route(ev, isMaidSeat(0), isMaidSeat(1));
-        if (sel == null) {
+        if (sel == null || isVirtualAiSeat(sel.seat)) {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
@@ -1286,7 +1286,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
         String speaker = maidNames[sel.seat] != null && !maidNames[sel.seat].isEmpty()
                 ? maidNames[sel.seat]
-                : maidEnt.getDisplayName().getString();
+                : io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.maidDisplayName(maidEnt);
         XiangqiVoice.playNative(sw, maidEnt, sel.voice, XiangqiVoice.HEARING_RADIUS);
 
         final int seq = ++voiceSeq;

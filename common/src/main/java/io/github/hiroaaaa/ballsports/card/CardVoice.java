@@ -196,8 +196,9 @@ public enum CardVoice {
     public static Text spectatorChat(String maidName, CardVoice voice) {
         String safeName = maidName == null ? "" : maidName;
         return Text.translatable("card.ballsports.voice_chat_prefix").formatted(Formatting.GOLD)
-                .append(Text.literal("[" + safeName + "] ").formatted(Formatting.LIGHT_PURPLE))
-                .append(Text.translatable(voice.translationKey()).formatted(Formatting.WHITE));
+                .append(Text.translatable("voice.ballsports.subtitle_format",
+                        Text.literal(safeName).formatted(Formatting.LIGHT_PURPLE),
+                        Text.translatable(voice.translationKey()).formatted(Formatting.WHITE)).formatted(Formatting.LIGHT_PURPLE));
     }
 
     public static final class Tracker {

@@ -437,6 +437,24 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void registerServerWorldUnload(Consumer<ServerWorld> handler) {
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.level.LevelEvent.Unload event) -> {
+			if (event.getLevel() instanceof ServerWorld) {
+				handler.accept((ServerWorld) event.getLevel());
+			}
+		});
+	}
+
+	@Override
+	public void registerServerStopping(Consumer<MinecraftServer> handler) {
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.server.ServerStoppingEvent event) -> {
+			if (event.getServer() != null) {
+				handler.accept(event.getServer());
+			}
+		});
+	}
+
+	@Override
 	public void registerPlayerBlockBreakBefore(BlockBreakGuard guard) {
 		MinecraftForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
 			if (event.getLevel() instanceof World) {

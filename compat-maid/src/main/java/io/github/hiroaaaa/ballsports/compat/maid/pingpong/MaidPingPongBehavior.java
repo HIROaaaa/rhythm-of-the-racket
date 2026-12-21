@@ -975,8 +975,12 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 						>= activeMatch.getTargetPoints() - 1;
 				dynamicMiss = MaidVoiceRules.missChance(ball.hadSmashThisShot(), sharpServe, keyPoint);
 				if (maid.getRandom().nextDouble() < (receiving ? 0.24 : 0.075)) {
+					java.util.List<UUID> participants = activeMatch != null
+							? activeMatch.collectParticipantUuids()
+							: java.util.Collections.singletonList(currentHitter);
 					MaidSpeech.say(world, activeMatch == null ? BlockPos.ofFloored(tableCenter) : activeMatch.getPos(),
-							MaidVoiceRules.Game.PINGPONG, maid, receiving ? MaidVoiceRules.Line.SERVE : MaidVoiceRules.Line.RALLY, false);
+							MaidVoiceRules.Game.PINGPONG, maid, receiving ? MaidVoiceRules.Line.SERVE : MaidVoiceRules.Line.RALLY,
+							false, null, participants);
 				}
 			}
 			ErrorKind hitError = ErrorKind.NONE;
@@ -1474,7 +1478,8 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				: ball.hitWithSolvedMotion(maid, solvedVelocity, spin, forward, power));
 		if (hitOk) {
 			if (incomingSmash != null) {
-				MaidSpeech.returnedSmash(world, BlockPos.ofFloored(tableCenter), MaidVoiceRules.Game.PINGPONG, maid, incomingSmash);
+				MaidSpeech.returnedSmash(world, BlockPos.ofFloored(tableCenter), MaidVoiceRules.Game.PINGPONG, maid, incomingSmash,
+						java.util.Collections.singletonList(incomingSmash));
 			}
 			triggerVisibleMaidSwing(maid);
 			this.hitCooldownTicks = diff == MaidPingPongDifficulty.GODLIKE ? 4 : 6;

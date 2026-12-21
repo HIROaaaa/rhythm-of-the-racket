@@ -171,7 +171,8 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 				() -> BaseballEntity.fire(world,start,goal,type,Practice.pitchSpeed(tier),maid),
 				slot -> consume(maid,slot))) return;
 		if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && world.random.nextFloat() < 0.28F)
-			MaidSpeech.say(world,maid.getBlockPos(),Game.BASEBALL,maid,Line.SERVE,false);
+			MaidSpeech.say(world,maid.getBlockPos(),Game.BASEBALL,maid,Line.SERVE,false,null,
+					java.util.Collections.singletonList(target.getUuid()));
 	}
 
 	private void track(ServerWorld world, EntityMaid maid, int tier) {

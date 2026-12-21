@@ -28,7 +28,6 @@ import io.github.hiroaaaa.ballsports.compat.maid.pingpong.ArenaBallPredictionCac
 import io.github.hiroaaaa.ballsports.compat.maid.pingpong.MaidPingPongBehavior;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
-import io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
@@ -926,7 +925,7 @@ public final class MaidPingPongCompat {
 				maid.setOwner(actor);
 				maid.setInSittingPose(false);
 				maid.setSchedule(MaidSchedule.ALL);
-				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.MAID_BADMINTON_RACKET));
+				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.BADMINTON_RACKET));
 				if (board == null) {
 					maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.SHUTTLECOCK, 1));
 				}
@@ -980,7 +979,7 @@ public final class MaidPingPongCompat {
 			List<EntityMaid> nearby = world.getEntitiesByClass(
 					EntityMaid.class, Box.of(center, 72.0, 24.0, 72.0),
 					m -> m != null && m.isAlive() && (m.getCommandTags().contains(ARENA_MAID_TAG)
-							|| m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem));
+							|| m.getMainHandStack().getItem() instanceof BadmintonRacketItem));
 			for (int i = 0; i < nearby.size(); i++) {
 				EntityMaid m = nearby.get(i);
 				if ("all".equals(teamKey)) {
@@ -1018,7 +1017,7 @@ public final class MaidPingPongCompat {
 			if (m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid())) {
 				taskBad++;
 			}
-			if (m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem) {
+			if (m.getMainHandStack().getItem() instanceof BadmintonRacketItem) {
 				racket++;
 			}
 			if (hasShuttlecock(m)) {

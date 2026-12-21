@@ -58,7 +58,6 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	private static final ModelIdentifier PADDLE_MODEL = new ModelIdentifier("ballsports", "pingpong_paddle", "inventory");
 	private static final ModelIdentifier CUSTOM_PADDLE_MODEL = new ModelIdentifier("ballsports", "custom_pingpong_paddle", "inventory");
 	private static final ModelIdentifier BADMINTON_RACKET_MODEL = new ModelIdentifier("ballsports", "badminton_racket", "inventory");
-	private static final ModelIdentifier MAID_BADMINTON_RACKET_MODEL = new ModelIdentifier("ballsports", "maid_badminton_racket", "inventory");
 
 	private static final List<Supplier<Block>> CUTOUT_BLOCKS = new ArrayList<Supplier<Block>>();
 	private static final List<KeyBinding> KEY_BINDINGS = new ArrayList<KeyBinding>();
@@ -151,11 +150,6 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		if (badmintonRacket != null) {
 			models.put(BADMINTON_RACKET_MODEL, new BadmintonRacketBakedModel(badmintonRacket, true));
 			BallSportsMod.LOGGER.info("[ballsports] Forge 羽毛球拍模型已替换为 3D 烘焙模型（badminton_racket）");
-		}
-		BakedModel maidBadmintonRacket = models.get(MAID_BADMINTON_RACKET_MODEL);
-		if (maidBadmintonRacket != null) {
-			models.put(MAID_BADMINTON_RACKET_MODEL, new BadmintonRacketBakedModel(maidBadmintonRacket, false));
-			BallSportsMod.LOGGER.info("[ballsports] Forge 女仆羽毛球拍模型已替换为 3D 烘焙模型（maid_badminton_racket）");
 		}
 	}
 
@@ -261,6 +255,16 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	@Override
 	public void registerClientDisconnect(Runnable handler) {
 		MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> handler.run());
+	}
+
+	@Override
+	public void registerWorldRenderAfterTranslucent(
+			BiConsumer<net.minecraft.client.util.math.MatrixStack, net.minecraft.util.math.Vec3d> handler) {
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.client.event.RenderLevelStageEvent event) -> {
+			if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+				handler.accept(event.getPoseStack(), event.getCamera().getPos());
+			}
+		});
 	}
 
 	@Override

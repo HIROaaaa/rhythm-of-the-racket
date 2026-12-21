@@ -29,7 +29,6 @@ import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
-import io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics;
 import net.minecraft.entity.Entity;
@@ -201,7 +200,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	private boolean isValidState(ServerWorld world, EntityMaid maid) {
 		return !MaidSportsMovement.atCards(maid) && !MaidSportsMovement.atXiangqi(maid)
 				&& MaidSportsMovement.hasSportsTask(maid) && maid.canBrainMoving()
-				&& maid.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
+				&& maid.getMainHandStack().getItem() instanceof BadmintonRacketItem
 				&& findPlayableCourt(world, maid) != null;
 	}
 
@@ -295,7 +294,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		ShuttlecockEntity shuttle = findActiveShuttle(world, court);
 		boolean readyOpponent = opponent != null && (isHoldingBadmintonRacket(opponent)
 				|| (opponent instanceof EntityMaid
-				&& ((EntityMaid) opponent).getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
+				&& ((EntityMaid) opponent).getMainHandStack().getItem() instanceof BadmintonRacketItem
 				&& MaidSportsMovement.hasSportsTask((EntityMaid) opponent)));
 		if (!playState.update(activeMatch != null, activeMatch != null && activeMatch.isParticipant(maid.getUuid()),
 				shuttle != null && !shuttle.isMatchBall(), readyOpponent)) {
@@ -1289,7 +1288,8 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		boolean hitOk = shuttle.hitByRacket(maid, solvedVelocity, basePower, useSmash, jumpSmash);
 		if (hitOk) {
 			if (incomingSmash != null) {
-				MaidSpeech.returnedSmash(world, BlockPos.ofFloored(court.center), MaidVoiceRules.Game.BADMINTON, maid, incomingSmash);
+				MaidSpeech.returnedSmash(world, BlockPos.ofFloored(court.center), MaidVoiceRules.Game.BADMINTON, maid, incomingSmash,
+						java.util.Collections.singletonList(incomingSmash));
 			}
 			this.hitCooldownTicks = diff == MaidPingPongDifficulty.GODLIKE ? 4 : 6;
 			if (staminaActive) {
@@ -1404,7 +1404,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		}
 		List<EntityMaid> sameSideMaids = world.getEntitiesByClass(EntityMaid.class, box,
 				other -> other != maid && other.isAlive()
-						&& other.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem);
+						&& other.getMainHandStack().getItem() instanceof BadmintonRacketItem);
 		for (int i = 0; i < sameSideMaids.size(); i++) {
 			EntityMaid other = sameSideMaids.get(i);
 			int oSide = (activeMatch != null && activeMatch.assignedSideSign(other.getUuid()) != 0)
@@ -1434,10 +1434,9 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			return false;
 		}
 		if (entity instanceof PlayerEntity) {
-			return BadmintonRacketItem.isHoldingPlayerRacket((PlayerEntity) entity)
-					|| entity.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem;
+			return BadmintonRacketItem.isHoldingPlayerRacket((PlayerEntity) entity);
 		}
-		return entity.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem;
+		return entity.getMainHandStack().getItem() instanceof BadmintonRacketItem;
 	}
 
 	private static LivingEntity findOpponent(ServerWorld world, EntityMaid maid,
@@ -1469,7 +1468,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		double myU = maid.getPos().subtract(court.center).dotProduct(uAxis);
 		List<EntityMaid> others = world.getEntitiesByClass(EntityMaid.class, box,
 				o -> o != maid && o.isAlive()
-						&& o.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
+						&& o.getMainHandStack().getItem() instanceof BadmintonRacketItem
 						&& MaidSportsMovement.hasSportsTask(o)
 						&& o.canBrainMoving()
 						&& !MaidSportsMovement.atCards(o)

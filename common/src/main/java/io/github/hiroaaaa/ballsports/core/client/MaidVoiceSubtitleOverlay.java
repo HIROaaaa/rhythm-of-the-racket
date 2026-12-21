@@ -1,0 +1,128 @@
+package io.github.hiroaaaa.ballsports.core.client;
+
+import io.github.hiroaaaa.ballsports.card.client.AirClient;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleState;
+import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
+import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.text.OrderedText;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+
+import java.util.List;
+
+/**
+ * Renders the unified in-game maid voice subtitle bar for active match/table participants.
+ * Spectators never receive this S2C packet; they receive spectator chat instead.
+ */
+public final class MaidVoiceSubtitleOverlay {
+    private static final MaidVoiceSubtitleState STATE = new MaidVoiceSubtitleState();
+    private static int seq;
+
+    private static final int SUB_BG = 0x101820;
+    private static final int BORDER_GOLD = 0xDAA952;
+    private static final int ACCENT_GOLD = 0xFFD86B;
+
+    private MaidVoiceSubtitleOverlay() {
+    }
+
+    public static void register() {
+        BallSportsServices.client().registerS2C(MaidVoiceSubtitleRouter.CHANNEL, buf -> {
+            final String speaker = buf.readString(128);
+            final String key = buf.readString(256);
+            final MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (mc.world != null) {
+                    STATE.push(++seq, speaker, key, mc.world.getTime());
+                }
+            });
+        });
+    }
+
+    public static void reset() {
+        STATE.clear();
+    }
+
+    public static void render(DrawContext ctx, MinecraftClient mc, float tickDelta,
+                              boolean billiardsInStance, boolean holdingSportsControl,
+                              boolean volleyActive, int volleyPowerTop) {
+        if (ctx == null || mc == null || mc.world == null || mc.player == null || mc.options.hudHidden) {
+            return;
+        }
+        long now = mc.world.getTime();
+        float alpha = STATE.alpha(now, tickDelta);
+        int a = Math.round(alpha * 255f);
+        if (a < 8 || STATE.translationKey().isEmpty()) {
+            return;
+        }
+        TextRenderer tr = mc.textRenderer;
+        int sw = mc.getWindow().getScaledWidth();
+        int sh = mc.getWindow().getScaledHeight();
+
+        Text speakerText = Text.literal(STATE.speaker()).formatted(Formatting.GOLD);
+        Text lineText = Text.translatable(STATE.translationKey()).formatted(Formatting.WHITE);
+        Text full = Text.translatable("voice.ballsports.subtitle_format", speakerText, lineText)
+                .formatted(Formatting.GOLD);
+
+        int maxW = Math.min(320, Math.max(120, sw - 48));
+        List<OrderedText> wrapped = tr.wrapLines(full, maxW - 18);
+        if (wrapped.isEmpty()) {
+            return;
+        }
+        int lineCount = Math.min(2, wrapped.size());
+        int longest = 0;
+        for (int i = 0; i < lineCount; i++) {
+            longest = Math.max(longest, tr.getWidth(wrapped.get(i)));
+        }
+        int boxW = Math.min(maxW, Math.max(108, longest + 18));
+        int boxH = 8 + lineCount * 11;
+        int bx = (sw - boxW) / 2;
+        int by = resolveTopY(mc, sh, boxH, billiardsInStance, holdingSportsControl, volleyActive, volleyPowerTop);
+
+        int bg = (Math.min(255, Math.round(a * 0.80f)) << 24) | SUB_BG;
+        int border = (Math.min(255, Math.round(a * 0.90f)) << 24) | BORDER_GOLD;
+        int accent = (a << 24) | ACCENT_GOLD;
+        int textColor = (a << 24) | 0xFFF6E7;
+
+        ctx.fill(bx - 1, by - 1, bx + boxW + 1, by + boxH + 1, border);
+        ctx.fill(bx, by, bx + boxW, by + boxH, bg);
+        ctx.fill(bx, by, bx + 2, by + boxH, accent);
+        for (int i = 0; i < lineCount; i++) {
+            ctx.drawCenteredTextWithShadow(tr, wrapped.get(i), sw / 2 + 1, by + 4 + i * 11, textColor);
+        }
+    }
+
+    private static int resolveTopY(MinecraftClient mc, int sh, int boxH,
+                                   boolean billiardsInStance, boolean holdingSportsControl,
+                                   boolean volleyActive, int volleyPowerTop) {
+        if (AirClient.seated(mc) != null) {
+            return Math.max(54, sh - 46 - boxH);
+        }
+        if (volleyActive) {
+            return Math.max(42, volleyPowerTop - 12 - boxH);
+        }
+        if (mc.player.getVehicle() instanceof MahjongSeatEntity) {
+            return Math.max(54, sh - 54 - boxH);
+        }
+        if (mc.player.getVehicle() instanceof XiangqiSeatEntity) {
+            return Math.max(44, sh - 46 - boxH);
+        }
+        if (billiardsInStance) {
+            int baseBottom = Math.max(100, sh - 89);
+            return Math.max(44, baseBottom - 66 - boxH);
+        }
+        if (holdingSportsControl) {
+            boolean hasArmor = mc.player.getArmor() > 0;
+            int bottomAnchor = sh - (hasArmor ? 54 : 44);
+            if (BallSportsClientSettings.isShowStaminaHud() && BallSportsClientState.isMatchStaminaActive()) {
+                bottomAnchor -= 13;
+            }
+            return Math.max(42, bottomAnchor - 92 - boxH);
+        }
+        return Math.max(44, sh - 56 - boxH);
+    }
+}

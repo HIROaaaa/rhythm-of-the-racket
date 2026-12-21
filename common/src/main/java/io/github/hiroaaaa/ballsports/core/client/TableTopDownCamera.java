@@ -95,6 +95,8 @@ public final class TableTopDownCamera {
     public static void reset() {
         STATE.reset();
         resetZoom();
+        worldFov = 70.0D;
+        perspective = null;
         lastTargetPose = null;
         lastActiveCamPos = null;
         lastActiveCamDir = null;

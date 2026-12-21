@@ -2,7 +2,7 @@
 	"parent": "ballsports:root",
 	"display": {
 		"icon": {
-			"item": "ballsports:maid_badminton_racket"
+			"item": "ballsports:badminton_racket"
 		},
 		"title": {
 			"translate": "advancement.pingpong.maid_sparring.title"

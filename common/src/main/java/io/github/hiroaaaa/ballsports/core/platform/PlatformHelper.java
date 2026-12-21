@@ -20,6 +20,7 @@ import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
@@ -147,6 +148,12 @@ public interface PlatformHelper {
 	void registerServerPlayerJoin(Consumer<ServerPlayerEntity> handler);
 
 	void registerServerPlayerDisconnect(BiConsumer<MinecraftServer, ServerPlayerEntity> handler);
+
+	default void registerServerWorldUnload(Consumer<ServerWorld> handler) {
+	}
+
+	default void registerServerStopping(Consumer<MinecraftServer> handler) {
+	}
 
 	void registerPlayerBlockBreakBefore(BlockBreakGuard guard);
 

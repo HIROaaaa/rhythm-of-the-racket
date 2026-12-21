@@ -55,9 +55,8 @@ public final class BaseballCageBuilderItem extends Item {
 				Text.translatable("message.ballsports.hall_out_of_bounds"),
 				Text.translatable("message.ballsports.card_parlor_blocked"),
 				Text.translatable("baseball.ballsports.built"),
-				true, "message.ballsports.hall_obstacle",
-				(serverWorld, p, state, d, w, y) ->
-						state.isReplaceable() && state.getFluidState().isEmpty(),
+				false, null,
+				null,
 				(serverWorld, user, base, f, r) -> {
 					BlockPos home = base.up().offset(f, 1 - Practice.BACK);
 					for (int z = Practice.BACK; z <= Practice.WALL; z++) {
@@ -65,8 +64,12 @@ public final class BaseballCageBuilderItem extends Item {
 							BlockPos floor = home.offset(f, z).offset(r, x);
 							for (int y = 0; y <= Practice.ROOF; y++) {
 								BlockState block = part(x, y, z, f);
-								if (block != null) serverWorld.setBlockState(floor.up(y), block, Block.NOTIFY_ALL);
-								else if (!serverWorld.isAir(floor.up(y))) serverWorld.setBlockState(floor.up(y), Blocks.AIR.getDefaultState());
+								BlockPos targetPos = floor.up(y);
+								if (block != null) {
+									StructureBuilderHelper.setBlockIfBreakable(serverWorld, targetPos, block, Block.NOTIFY_ALL);
+								} else if (!serverWorld.isAir(targetPos)) {
+									StructureBuilderHelper.setBlockIfBreakable(serverWorld, targetPos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+								}
 							}
 						}
 					}
@@ -78,7 +81,9 @@ public final class BaseballCageBuilderItem extends Item {
 							sign(serverWorld, home.offset(f, z).offset(r, side * 4).up(2), side > 0 ? r : r.getOpposite(), "— " + z + " m —", "◆");
 					}
 					BlockPos machine = home.offset(f, Practice.MACHINE).up();
-					((BaseballPitchingMachineBlockEntity) serverWorld.getBlockEntity(machine)).arm(true);
+					if (serverWorld.getBlockEntity(machine) instanceof BaseballPitchingMachineBlockEntity) {
+						((BaseballPitchingMachineBlockEntity) serverWorld.getBlockEntity(machine)).arm(true);
+					}
 					return true;
 				},
 				null);

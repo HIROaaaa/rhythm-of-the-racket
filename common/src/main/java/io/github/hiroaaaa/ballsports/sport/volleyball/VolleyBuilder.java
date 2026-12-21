@@ -57,13 +57,8 @@ public final class VolleyBuilder extends Item {
                 Text.translatable("message.ballsports.hall_out_of_bounds"),
                 Text.translatable("message.ballsports.card_parlor_blocked"),
                 Text.translatable(hall ? "volley.hall_built" : "volley.placed"),
-                true, "volley.obstructed",
-                (serverWorld, p, s, d, w, y) ->
-                        s.getFluidState().isEmpty()
-                                && (s.isAir() || s.isReplaceable()
-                                || beach && y == -1 && (s.isOf(Blocks.SAND) || s.isOf(Blocks.GRAVEL))
-                                || (hall && y == 0 || beach && y == -1) && (s.isOf(Blocks.GRASS_BLOCK)
-                                || s.isOf(Blocks.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SANDSTONE))),
+                false, null,
+                null,
                 (serverWorld, user, base, forward, right) -> {
                     BlockPos center = base.offset(forward, halfDepth + 1);
                     return place(serverWorld, user, center, forward, hall, beach);
@@ -82,18 +77,28 @@ public final class VolleyBuilder extends Item {
         int depth = hall ? VolleyHall.DEPTH : beach ? VolleyCourt.BEACH.halfDeckLength() : RULE.halfDeckLength();
         int width = hall ? VolleyHall.WIDTH : beach ? VolleyCourt.BEACH.halfDeckWidth() : RULE.halfDeckWidth();
         int height = hall ? VolleyHall.HEIGHT : 4;
+        int minY = beach ? -1 : 0;
         for (int u = -depth; u <= depth; u++) for (int w = -width; w <= width; w++) {
             BlockPos floor = center.offset(f,u).offset(r,w);
-            for (int y = beach ? -1 : 0; y <= height; y++) {
+            for (int y = minY; y <= height; y++) {
                 BlockPos p = floor.up(y);
-                BlockState s = world.getBlockState(p);
-                if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || player != null && !world.canPlayerModifyAt(player,p) || s.hasBlockEntity()
-                        || !(s.isAir() || s.isReplaceable() || beach && y == -1 && (s.isOf(Blocks.SAND) || s.isOf(Blocks.GRAVEL))
-                        || (hall && y == 0 || beach && y == -1) && (s.isOf(Blocks.GRASS_BLOCK)
-                        || s.isOf(Blocks.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SANDSTONE)))
-                        || s.getHardness(world,p) < 0 || !s.getFluidState().isEmpty()) {
-                    if (player != null) player.sendMessage(Text.translatable("volley.obstructed",p.toShortString()),true);
+                if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p)) {
+                    if (player != null) player.sendMessage(Text.translatable("message.ballsports.hall_out_of_bounds"), true);
                     return false;
+                }
+                if (player != null && !world.canPlayerModifyAt(player, p)) {
+                    player.sendMessage(Text.translatable("message.ballsports.builder_no_permission"), true);
+                    return false;
+                }
+            }
+        }
+        BlockState air = Blocks.AIR.getDefaultState();
+        for (int u = -depth; u <= depth; u++) for (int w = -width; w <= width; w++) {
+            BlockPos floor = center.offset(f, u).offset(r, w);
+            for (int y = minY; y <= height; y++) {
+                BlockPos p = floor.up(y);
+                if (!world.isAir(p)) {
+                    StructureBuilderHelper.setBlockIfBreakable(world, p, air, Block.NOTIFY_LISTENERS);
                 }
             }
         }
@@ -108,15 +113,15 @@ public final class VolleyBuilder extends Item {
             int u = Math.abs(i), w = Math.abs(j);
             BlockPos p = center.offset(f,i).offset(r,j);
             if (u > RULE.halfDeckLength() || w > RULE.halfDeckWidth())
-                world.setBlockState(p,ModBlocks.VOLLEY_WOOD.getDefaultState());
+                StructureBuilderHelper.setBlockIfBreakable(world,p,ModBlocks.VOLLEY_WOOD.getDefaultState(),Block.NOTIFY_LISTENERS);
         }
         VolleyHall.build((u,w,y,part) -> {
             Direction outward = w<0 ? r.getOpposite() : r;
             BlockState state = material(part,outward);
-            world.setBlockState(center.offset(f,u).offset(r,w).up(y),state);
+            StructureBuilderHelper.setBlockIfBreakable(world,center.offset(f,u).offset(r,w).up(y),state,Block.NOTIFY_LISTENERS);
         });
         BlockPos board = center.offset(r,8).up(2);
-        world.setBlockState(board,ModBlocks.SCOREBOARD.getDefaultState().with(ScoreboardBlock.FACING,r.getOpposite()));
+        StructureBuilderHelper.setBlockIfBreakable(world,board,ModBlocks.SCOREBOARD.getDefaultState().with(ScoreboardBlock.FACING,r.getOpposite()),Block.NOTIFY_ALL);
         if (world.getBlockEntity(board) instanceof ScoreboardBlockEntity)
             ((ScoreboardBlockEntity)world.getBlockEntity(board)).configureForVolleyball();
         return true;

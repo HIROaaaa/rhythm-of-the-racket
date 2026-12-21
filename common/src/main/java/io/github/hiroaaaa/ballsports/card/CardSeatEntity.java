@@ -94,10 +94,14 @@ public final class CardSeatEntity extends Entity {
     }
 
     /** Internal release: drop the rider without reporting it as a player-initiated dismount. */
+    public void suppressDismountCallback() {
+        this.suppressingDismountCallback = true;
+    }
+
     static void release(Entity rider) {
         if (rider==null) return;
         if (rider.getVehicle() instanceof CardSeatEntity) {
-            ((CardSeatEntity)rider.getVehicle()).suppressingDismountCallback=true;
+            ((CardSeatEntity)rider.getVehicle()).suppressDismountCallback();
         }
         rider.stopRiding();
     }
