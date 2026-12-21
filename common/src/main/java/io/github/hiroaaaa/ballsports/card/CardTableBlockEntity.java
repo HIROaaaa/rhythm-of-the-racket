@@ -279,7 +279,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (party.phase==StarlightParty.WON && party.age<20) {
             party.age++;
             if (party.age==7) cue(BoardCue.CHAMPION);
-            world.updateListeners(pos,getCachedState(),getCachedState(),2);
+            io.github.hiroaaaa.ballsports.core.BlockEntitySync.send(this);
         }
         if (!party.active()) {
             if (virtualAiMask!=0 && party.phase==StarlightParty.WON) { virtualAiMask=0; sync(); }
@@ -296,7 +296,7 @@ public class CardTableBlockEntity extends BlockEntity {
             if (before!=party.phase) grantPartyAdvancements();
             sync();
         } else if (party.phase==StarlightParty.PLAY || party.age<=110)
-            world.updateListeners(pos,getCachedState(),getCachedState(),2);
+            io.github.hiroaaaa.ballsports.core.BlockEntitySync.send(this);
     }
 
     private static SoundEvent sample(BoardCue.Tone tone) {
@@ -1048,6 +1048,9 @@ public class CardTableBlockEntity extends BlockEntity {
 
     private void reconcileMaidSeats(ServerWorld server) {
         if (server==null || progress(0)<1) return;
+        boolean occupied = false;
+        for (int i=0; i<rules.seats(); i++) occupied |= maids[i]!=null;
+        if (!occupied) return;
         Vec3d center=Vec3d.ofCenter(pos);
         for (int i=0;i<rules.seats();i++) {
             UUID maidId=maids[i];
@@ -1451,7 +1454,7 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         if (action==9 && playing && s>=0 && mounted(player) && world.getTime()-gestureTick>=(throwing?9:5)) {
             gesture(s,false);
-            world.updateListeners(pos,getCachedState(),getCachedState(),2);
+            io.github.hiroaaaa.ballsports.core.BlockEntitySync.send(this);
             return;
         }
         if (action==27 && s>=0 && !playing && !ready(s)) {
@@ -2158,7 +2161,7 @@ public class CardTableBlockEntity extends BlockEntity {
             for (int i=0;i<rules.seats();i++) sendView(i);
         }
         markDirty();
-        world.updateListeners(pos, getCachedState(), getCachedState(), 3);
+        io.github.hiroaaaa.ballsports.core.BlockEntitySync.send(this);
     }
 
     private NbtCompound view() {

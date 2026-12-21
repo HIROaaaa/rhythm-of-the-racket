@@ -52,7 +52,36 @@ public final class VolleyballEntity extends Entity {
     private double wind() {
         return (dataTracker.get(STATUS) & 256) != 0 ? VolleyCourt.BEACH.windAccel : RULE.windAccel;
     }
-    public Shot shot() { return Shot.values()[dataTracker.get(STATUS) & 7]; }
+    private static final Shot[] SHOTS = Shot.values();
+    private Vec3d projectedFrom, projectedVelocity, reception;
+    private double projectedHeight, projectedWind;
+
+    // All defenders share this projection, including after a mid-tick deflection.
+    Vec3d receptionPoint(VolleyCourt area) {
+        Vec3d start = getPos(), velocity = getVelocity();
+        double height = area.center.y + 1.65, wind = area.rule.windAccel;
+        if (start.equals(projectedFrom) && velocity.equals(projectedVelocity)
+                && height == projectedHeight && wind == projectedWind) return reception;
+        projectedFrom = start;
+        projectedVelocity = velocity;
+        projectedHeight = height;
+        projectedWind = wind;
+        double x = start.x, y = start.y, z = start.z;
+        double vx = velocity.x, vy = velocity.y, vz = velocity.z;
+        for (int t = 0; t < 50; t++) {
+            x += vx;
+            y += vy;
+            z += vz;
+            if (vy < 0 && y < height) break;
+            vx = vx * DRAG + wind;
+            vy = vy * DRAG - GRAVITY;
+            vz *= DRAG;
+        }
+        reception = new Vec3d(x, y, z);
+        return reception;
+    }
+
+    public Shot shot() { return SHOTS[dataTracker.get(STATUS) & 7]; }
     public int touches() { return dataTracker.get(STATUS) >> 3 & 7; }
     public boolean dead() { return dataTracker.get(STATUS) < 0 || isRemoved(); }
 

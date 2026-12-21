@@ -72,7 +72,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
 
     @Override
     public boolean rendersOutsideBoundingBox(MahjongTableBlockEntity blockEntity) {
-        return true;
+        return false;
     }
 
     @Override
@@ -223,6 +223,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
 
         matrices.pop();
 
+        if (io.github.hiroaaaa.ballsports.core.client.RenderDetail.distant(tablePos)) return;
         if (view == null || view.getPhase() == GamePhase.INIT) {
             renderCenterLabel(matrices, vertexConsumers, light, tablePos, view,
                 "点击中央按骰开局 · 点击座椅入座", 0xFFF3E2A2, FELT_Y + 0.088F);
@@ -556,7 +557,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
 
             // 1. 四只短粗胡桃木底座脚配黄铜脚套（[0.000..0.140]，Z ∈ [1.04..1.84]）
-            for (float sx : new float[]{-1.0F, 1.0F}) {
+            for (float sx = -1.0F; sx <= 1.0F; sx += 2.0F) {
                 float lx = sx * 0.410F;
                 drawSolidBox(matrices, vc, light, lx, 0.000F, 1.080F, 0.086F, 0.032F, 0.086F, brass, brass, 242, 230, 210);
                 drawSolidBox(matrices, vc, light, lx, 0.032F, 1.080F, 0.094F, 0.108F, 0.094F, wood, wood, 224, 218, 212);
@@ -575,7 +576,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             drawSolidBox(matrices, vc, light, 0.0F, 0.475F, 0.995F, 0.702F, 0.160F, 0.014F, leather, leather, 246, 238, 236);
 
             // 4. 左右宽厚软包扶手 [0.220..0.825]（Z ∈ [1.020..1.860]，完全避让 0.980F 桌沿零穿模，带外侧胡桃木护板）
-            for (float sx : new float[]{-1.0F, 1.0F}) {
+            for (float sx = -1.0F; sx <= 1.0F; sx += 2.0F) {
                 float armX = sx * 0.430F;
                 drawSolidBox(matrices, vc, light, armX, 0.220F, 1.440F, 0.160F, 0.525F, 0.840F, leather, leather, 238, 230, 228);
                 drawSolidBox(matrices, vc, light, armX, 0.745F, 1.440F, 0.174F, 0.080F, 0.855F, leather, leather, 255, 248, 246);
@@ -591,7 +592,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             drawSolidBox(matrices, vc, light, 0.0F, 0.000F, -0.025F, 0.710F, 0.255F, 0.165F, leather, leather, 255, 248, 246);
             drawSolidBox(matrices, vc, light, 0.0F, 0.255F, 0.005F, 0.770F, 0.390F, 0.155F, leather, leather, 250, 244, 242);
             drawSolidBox(matrices, vc, light, 0.0F, 0.645F, -0.005F, 0.720F, 0.195F, 0.180F, leather, leather, 255, 250, 248);
-            for (float sx : new float[]{-1.0F, 1.0F}) {
+            for (float sx = -1.0F; sx <= 1.0F; sx += 2.0F) {
                 drawSolidBox(matrices, vc, light, sx * 0.410F, 0.160F, 0.005F, 0.075F, 0.540F, 0.160F, leather, leather, 242, 236, 234);
             }
             drawSolidBox(matrices, vc, light, 0.0F, -0.020F, 0.115F, 0.920F, 0.850F, 0.036F, wood, wood, 238, 230, 222);

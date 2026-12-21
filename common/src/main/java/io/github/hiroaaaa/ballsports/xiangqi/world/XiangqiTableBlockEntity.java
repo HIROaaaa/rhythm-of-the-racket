@@ -1396,6 +1396,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             table.abortAndRefund();
             return;
         }
+        if (XiangqiIdle.canSleep(table.playing, table.maids, table.owners)) return;
         // Keep bound maids mounted cleanly onto their seat
         if (sw.getTime() % 5 == 0) {
             boolean dirty = false;
@@ -1480,7 +1481,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         revision++;
         markDirty();
         if (world != null) {
-            world.updateListeners(pos, getCachedState(), getCachedState(), 3);
+            io.github.hiroaaaa.ballsports.core.BlockEntitySync.send(this);
         }
     }
 
@@ -1625,8 +1626,8 @@ public class XiangqiTableBlockEntity extends BlockEntity {
     /** Forge 1.20.1 IForgeBlockEntity#getRenderBoundingBox：覆盖 3x3 象棋桌与双人座椅。 */
     public Box getRenderBoundingBox() {
         BlockPos p = this.getPos();
-        return new Box(p.getX() - 2.6D, p.getY() - 0.1D, p.getZ() - 2.6D,
-                p.getX() + 3.6D, p.getY() + 2.6D, p.getZ() + 3.6D);
+        return new Box(p.getX() - 1.8D, p.getY() - 0.1D, p.getZ() - 1.8D,
+                p.getX() + 2.8D, p.getY() + 2.6D, p.getZ() + 2.8D);
     }
 
     @Override

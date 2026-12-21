@@ -77,6 +77,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	private BilliardsMatchFormat matchFormat = BilliardsMatchFormat.SINGLES;
 	private BilliardsMatchEngine matchEngine;
 	private final List<BallId> pocketedTrayOrder = new ArrayList<BallId>();
+	private final List<BallId> trayView = Collections.unmodifiableList(pocketedTrayOrder);
 
 	private boolean shotInProgress;
 	private BlockPos seriesBoard;
@@ -272,7 +273,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		if (world.getTime() % 20 == 0) {
 			BilliardsTableBlock.syncPartFacings(world, pos, state);
 		}
-		be.indexBoundMaids();
+		if (be.bindingAuditCooldown == 0) be.indexBoundMaids();
 		if (be.seriesSession != null) {
 			be.indexSeriesMaids();
 			if (!world.isChunkLoaded(be.seriesBoard)) {
@@ -1216,7 +1217,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	}
 
 	public List<BallId> getPocketedTrayOrder() {
-		return Collections.unmodifiableList(this.pocketedTrayOrder);
+		return trayView;
 	}
 
 	public int activeBallCount() {
@@ -1516,8 +1517,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	public void markDirtyAndSync() {
 		markDirty();
 		if (this.world != null && !this.world.isClient) {
-			BlockState state = getCachedState();
-			this.world.updateListeners(this.pos, state, state, Block.NOTIFY_LISTENERS);
+			io.github.hiroaaaa.ballsports.core.BlockEntitySync.send(this);
 		}
 	}
 
