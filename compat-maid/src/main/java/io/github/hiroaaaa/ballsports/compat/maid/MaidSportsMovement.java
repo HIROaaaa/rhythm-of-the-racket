@@ -40,6 +40,10 @@ public final class MaidSportsMovement {
 				&& XiangqiBindings.find((ServerWorld) maid.getWorld(), maid.getUuid()) != null;
 	}
 
+	public static boolean atWhacAMole(EntityMaid maid) {
+		return maid != null && io.github.hiroaaaa.ballsports.whacamole.WhacAMoleServer.isMaidBoundToAnyMachine(maid.getUuid());
+	}
+
 	public static boolean atVolley(EntityMaid maid) {
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity b =
 				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchForParticipant(maid.getWorld(),maid.getUuid());
@@ -51,7 +55,7 @@ public final class MaidSportsMovement {
 		if (maid.getWorld().isClient) {
 			return false;
 		}
-		if (atVolley(maid)) return true;
+		if (atVolley(maid) || atWhacAMole(maid)) return true;
 		if (maid.getVehicle() instanceof CardSeatEntity
 				|| maid.getVehicle() instanceof MahjongSeatEntity
 				|| maid.getVehicle() instanceof XiangqiSeatEntity

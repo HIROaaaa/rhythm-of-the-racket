@@ -14,5 +14,13 @@ public final class BallSportsNeoForge {
 	public BallSportsNeoForge(IEventBus modBus, ModContainer modContainer) {
 		NeoForgePlatformHelper.initModBus(modBus);
 		BallSportsMod.init();
+		net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+				net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class,
+				event -> {
+					if (io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(
+							event.getEntity().getMainHandStack())) {
+						event.setCanceled(true);
+					}
+				});
 	}
 }

@@ -130,6 +130,7 @@ public final class BallSportsClient {
 		MaidVoiceSubtitleOverlay.register();
 		BuilderPreviewClient.register();
 		BattingClient.register();
+		io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient.register();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongClientNetworking.register();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientNetworking.register();
 		io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity.setClientVfxPredicates(
@@ -198,6 +199,7 @@ public final class BallSportsClient {
 		io.github.hiroaaaa.ballsports.card.client.RoundScreen.resetClientState();
 		MaidVoiceSubtitleOverlay.reset();
 		BuilderPreviewClient.reset();
+		io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient.reset();
 		TableTopDownCamera.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
@@ -321,10 +323,12 @@ public final class BallSportsClient {
 			io.github.hiroaaaa.ballsports.card.client.RoundScreen.resetClientState();
 			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
 			BuilderPreviewClient.reset();
+			io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient.reset();
 			MaidVoiceSubtitleOverlay.reset();
 			lastClientWorld = client.world;
 		}
 		BuilderPreviewClient.tick(client);
+		io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient.tick(client);
 		BallSportsClientState.tick(client);
 		PaddlePoseCache.tick();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);

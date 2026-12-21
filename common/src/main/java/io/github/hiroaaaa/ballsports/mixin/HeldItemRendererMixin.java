@@ -65,6 +65,7 @@ public class HeldItemRendererMixin {
 		}
 		this.ballsports$isPaddleInFirstPerson = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
 				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
+				|| io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(item)
 				|| (item.getItem() instanceof BilliardsCueItem
 				&& (BilliardsAimController.isInStance() || BilliardsAimController.isStrokeAnimating()));
 		this.ballsports$firstPersonTickDelta = tickDelta;
@@ -104,6 +105,16 @@ public class HeldItemRendererMixin {
 		boolean isPingPong = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item);
 		boolean isBadminton = item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 		boolean isCue = item.getItem() instanceof BilliardsCueItem;
+		boolean isToyHammer = io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(item);
+		if (isToyHammer && entity instanceof AbstractClientPlayerEntity
+				&& (mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
+				|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND)) {
+			matrices.push();
+			this.ballsports$pushedInRenderItem = true;
+			io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.applyFirstPersonHammer(
+					matrices, (AbstractClientPlayerEntity) entity, leftHanded);
+			return;
+		}
 		if (isCue) {
 			if (BilliardsClientAnimator.shouldHideHeldCue(entity, mode)) {
 				ci.cancel();
