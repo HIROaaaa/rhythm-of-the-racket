@@ -65,11 +65,16 @@ public final class AirGame {
         if (p<0) r.add(0);
         else {
             for (int i=1;i<=roll;i++) r.add(56-Math.abs(56-p-i));
-            if (r.end<=46 && r.end%4==2 && r.end!=18) r.add(r.end+4);
+            boolean jumped=false;
+            if (r.end<=46 && r.end%4==2 && r.end!=18) {
+                r.add(r.end+4);
+                jumped=true;
+            }
             if (r.end==18) {
                 r.fly=true;
                 r.add(30);
-                if ((options&CHAIN)!=0) r.add(34);
+                // Allow at most one same-color hop per turn (either into or out of the shortcut).
+                if (!jumped && (options&CHAIN)!=0) r.add(34);
             }
         }
         for (int j=0;j<16;j++) {
