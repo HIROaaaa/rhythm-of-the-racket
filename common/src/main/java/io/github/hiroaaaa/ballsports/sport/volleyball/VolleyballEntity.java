@@ -193,8 +193,8 @@ public final class VolleyballEntity extends Entity {
 
     void hit(LivingEntity actor, double power, Shot requested, Vec3d target, VolleyballMatchLogic.Flight planned) {
         boolean save = requested==Shot.DIVE_LEFT || requested==Shot.DIVE_RIGHT;
-        if (dead()
-                || !save && actor.getEyePos().squaredDistanceTo(getPos()) > (requested==Shot.SPIKE ? 9 : 2.4*2.4)) return;
+        if (dead() || !save && !VolleyballMatchLogic.inHitRange(
+                getX() - actor.getX(), getY() - actor.getEyeY(), getZ() - actor.getZ(), requested == Shot.SPIKE)) return;
         ScoreboardBlockEntity b = board();
         UUID uid = actor.getUuid();
         int team = b != null ? b.assignedSideSign(uid) : court == null ? -rally.side : court.u(actor.getPos()) < 0 ? -1 : 1;

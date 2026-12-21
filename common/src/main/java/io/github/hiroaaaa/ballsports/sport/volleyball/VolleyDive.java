@@ -69,8 +69,7 @@ public final class VolleyDive {
             if (d.cancelled || d.saved || p.age-d.start >= VolleyballMatchLogic.DIVE || p.getWorld()!=ball.getWorld()
                     || p.hasVehicle() || !ball.active(p)) continue;
             Vec3d delta = ball.getPos().subtract(p.getPos());
-            if (delta.y<0 || delta.y>2 || delta.dotProduct(d.direction)<-.25
-                    || delta.subtract(d.direction.multiply(1.25)).horizontalLength()>1.65) continue;
+            if (!VolleyballMatchLogic.inDiveSaveRange(delta.x, delta.y, delta.z, d.direction.x, d.direction.z)) continue;
             if (!p.canSee(ball)) continue;
             ball.hit(p,.85,d.shot,null);
             if (ball.dead() || ball.lastHit==ball.age) { d.saved = true; return; }
