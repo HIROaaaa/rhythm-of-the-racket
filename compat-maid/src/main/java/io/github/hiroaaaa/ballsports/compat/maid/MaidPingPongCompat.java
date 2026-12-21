@@ -5,7 +5,10 @@ import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPlaySoundEvent;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.network.message.PlayMaidSoundPackage;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
+import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.IChatBubbleData;
+import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.implement.TextChatBubbleData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
 import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
@@ -197,7 +200,7 @@ public final class MaidPingPongCompat {
 		bridge = loaderBridge;
 	}
 
-	private static MaidPingPongData safePingPongData(EntityMaid maid) {
+	public static MaidPingPongData safePingPongData(EntityMaid maid) {
 		if (maid == null || MaidPingPongExtension.PINGPONG_DATA == null) {
 			return MaidPingPongData.DEFAULT;
 		}
@@ -253,6 +256,36 @@ public final class MaidPingPongCompat {
 		return false;
 	}
 
+	private static boolean playNewVoiceWithBubble(ServerWorld world, Entity entity, SoundEvent sound,
+												  String bubbleKey, int bubbleTicks, boolean type2,
+												  int priority, int radius) {
+		if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive()) {
+			return false;
+		}
+		boolean allowMahjongSilent = entity.getVehicle() instanceof MahjongSeatEntity
+				&& MaidNewVoice.isWhitelistedSound(sound.getId())
+				&& sound.getId().getPath().startsWith("spirit.");
+		if (entity.isSilent() && !allowMahjongSilent) {
+			return false;
+		}
+		EntityMaid maid = (EntityMaid) entity;
+		net.minecraft.entity.mob.MobEntity mob = maid;
+		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
+		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(sound.getId(), "", maid.getId());
+		NetworkHandler.sendToNearby(maid, packet, radius);
+		if (bubbleKey != null && !bubbleKey.isEmpty()) {
+			try {
+				int ticks = Math.max(MaidNewVoice.MIN_BUBBLE_TICKS, Math.min(MaidNewVoice.MAX_BUBBLE_TICKS, bubbleTicks));
+				net.minecraft.text.Text msg = net.minecraft.text.Text.translatable(bubbleKey);
+				Identifier bg = type2 ? IChatBubbleData.TYPE_2 : IChatBubbleData.TYPE_1;
+				maid.getChatBubbleManager().addChatBubble(TextChatBubbleData.create(ticks, msg, bg, priority));
+			} catch (Throwable err) {
+				BallSportsMod.LOGGER.warn("[MaidNewVoice] 气泡发送异常，已跳过 {}: {}", bubbleKey, err.toString());
+			}
+		}
+		return true;
+	}
+
 	private static boolean playCardVoice(ServerWorld world, Entity entity, SoundEvent sound, int radius) {
 		if (!(entity instanceof EntityMaid) || sound == null || !entity.isAlive() || entity.isSilent()) {
 			return false;
@@ -294,6 +327,7 @@ public final class MaidPingPongCompat {
 		MaidCardBehavior.register();
 		CardVoice.registerBridge(MaidPingPongCompat::playCardVoice);
 		XiangqiVoice.registerBridge(MaidPingPongCompat::playCardVoice);
+		MaidNewVoice.registerBridge(MaidPingPongCompat::playNewVoiceWithBubble);
 		registerXiangqiBridge();
 		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
 			if (isMaidInActiveCardRound(event.getMaid()) || isMaidInActiveXiangqiRound(event.getMaid())) {

@@ -32,6 +32,14 @@ public final class VolleySession {
     private int a, b, missing;
     public UUID live;
     public long pauseUntil;
+    public final io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker voiceTracker =
+            new io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker();
+    private static final java.util.Map<ServerWorld, io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker> PRACTICE_TRACKERS =
+            new java.util.WeakHashMap<ServerWorld, io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker>();
+
+    public static io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker practiceTracker(ServerWorld world) {
+        return PRACTICE_TRACKERS.computeIfAbsent(world, w -> new io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker());
+    }
     private UUID owner;
     private ItemStack original = ItemStack.EMPTY;
 
@@ -148,6 +156,7 @@ public final class VolleySession {
         court = null;
         a = b = missing = 0;
         pauseUntil = 0;
+        voiceTracker.reset();
         if (maids != null) for (UUID id : roster()) {
             if (id != null && world.getEntity(id) instanceof LivingEntity)
                 maids.release((LivingEntity)world.getEntity(id));

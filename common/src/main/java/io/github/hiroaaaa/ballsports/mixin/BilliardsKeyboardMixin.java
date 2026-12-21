@@ -29,7 +29,8 @@ public class BilliardsKeyboardMixin {
 			return;
 		}
 		if (action != GLFW.GLFW_RELEASE && window == client.getWindow().getHandle()
-				&& (BilliardsAimController.onPowerKey(client, key)
+				&& (BilliardsAimController.onMissDecisionKey(client, key)
+					|| BilliardsAimController.onPowerKey(client, key)
 					|| BilliardsAimController.onPlacementArrow(client, key, action == GLFW.GLFW_PRESS))) {
 			KeyBinding.setKeyPressed(InputUtil.fromKeyCode(key, scancode), false);
 			ci.cancel();

@@ -166,6 +166,9 @@ class SnookerRegressionTest {
 						BilliardsGameMode.SNOOKER, BilliardsMatchFormat.SINGLES, SNOOKER);
 				framesStarted++;
 			}
+			if (match.isSnookerMissDecisionPending()) {
+				match.resolveSnookerMissDecision(false);
+			}
 			if (match.phase() == MatchPhase.BALL_IN_HAND) {
 				double[] spot = BilliardsAiSolver.chooseFreeBallPlacementForMode(
 						SNOOKER, match.balls(), match.legalTargetBalls(), false, match.isFreeBallInD());

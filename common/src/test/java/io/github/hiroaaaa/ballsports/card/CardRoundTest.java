@@ -20,6 +20,7 @@ class CardRoundTest {
             g.color=0;
             g.board.set(0,1);
             Collections.fill(g.hands.get(seat),15);
+            if (price==0) g.deck.set(g.deck.size()-1,15);
             if (maid) {
                 CardAi.Move move=new CardAi(rules,g.view(seat),new Random(0)).decide();
                 assertEquals(DRAW,move.action);

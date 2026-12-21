@@ -222,6 +222,44 @@ public final class VolleyballEntity extends Entity {
         setVelocity(dir.multiply(speed).add(0,lift,0));
         syncMotion();
         animate(actor,type);
+        if (!player && VolleySession.isMaid(actor) && getWorld() instanceof ServerWorld) {
+            ServerWorld sw = (ServerWorld) getWorld();
+            io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker tracker =
+                    b != null ? b.volley.voiceTracker : VolleySession.practiceTracker(sw);
+            io.github.hiroaaaa.ballsports.core.match.MaidNewVoice voice = null;
+            double chance = 0.0;
+            if (type == Shot.SERVE) {
+                if (court != null && court.rule == VolleyCourt.BEACH) {
+                    voice = io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.VOLLEY_BEACH_SERVE;
+                    chance = 0.70;
+                } else {
+                    voice = sw.random.nextBoolean()
+                            ? io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.VOLLEY_SERVE_1
+                            : io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.VOLLEY_SERVE_2;
+                    chance = 0.45;
+                }
+            } else if (type == Shot.BUMP) {
+                voice = io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.VOLLEY_RECEIVE;
+                chance = 0.30;
+            } else if (type == Shot.SET) {
+                voice = io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.VOLLEY_SET;
+                chance = 0.30;
+            } else if (type == Shot.SPIKE) {
+                voice = sw.random.nextBoolean()
+                        ? io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.VOLLEY_SPIKE_1
+                        : io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.VOLLEY_SPIKE_2;
+                chance = 0.55;
+            } else if (type == Shot.BLOCK) {
+                voice = io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.VOLLEY_BLOCK;
+                chance = 0.80;
+            } else if (type == Shot.DIVE_LEFT || type == Shot.DIVE_RIGHT) {
+                voice = io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.VOLLEY_DIVE;
+                chance = 0.80;
+            }
+            if (voice != null && sw.random.nextDouble() < chance) {
+                io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.emit(sw, actor, voice, tracker, false, true);
+            }
+        }
         if (actor instanceof net.minecraft.server.network.ServerPlayerEntity && (type == Shot.SERVE || type == Shot.SPIKE)) {
             io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(
                     (net.minecraft.server.network.ServerPlayerEntity) actor, "volleyball_first_action");

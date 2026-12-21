@@ -8,7 +8,7 @@ import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 public abstract class CardRound {
     public enum Action {
         BID, PASS, PLAY, REVEAL, DRAW, SHOUT, CATCH, BET, HIT, STAND, DOUBLE_DOWN, SPLIT,
-        INSURE, DECLINE, CHECK, CALL, RAISE, FOLD, ALL_IN, LOOK, COMPARE
+        INSURE, DECLINE, CHECK, CALL, RAISE, FOLD, ALL_IN, LOOK, COMPARE, CHALLENGE, JUMP
     }
     public enum Phase { AUCTION, TRICK, DISCARD, WAGER, COVER, PLAYER, BANK, PREFLOP, FLOP, TURN, RIVER, DUEL, RESULT }
     public interface Funding {
@@ -187,6 +187,7 @@ public abstract class CardRound {
         public int lastSeat=-1;
         public Action lastAction;
         public int leader=-1,direction=1,toCall,splitOffset,lap=1,vulnerable=-1;
+        public int challengeFrom=-1,challengeTarget=-1,challengeColor=-1;
         public Phase phase;
         public int turn,button,price,color,remaining,mask,min,max,points=-1;
         public int[][] hands;

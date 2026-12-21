@@ -194,7 +194,7 @@ public final class RoundScreen extends Screen {
         } else if (v!=null) {
             for (Action a:Action.values()) if (v.allows(a)) {
                 button(label(a),()->choose(a));
-                if (a==PLAY || a==BID || a==RAISE || a==ALL_IN || a==SHOUT || a==HIT || a==BET || a==CALL)
+                if (a==PLAY || a==JUMP || a==CHALLENGE || a==BID || a==RAISE || a==ALL_IN || a==SHOUT || a==HIT || a==BET || a==CALL)
                     primary.add(buttons.get(buttons.size()-1));
             }
             if (v.allows(BET) || v.allows(RAISE) || v.allows(BID)) {
@@ -473,6 +473,7 @@ public final class RoundScreen extends Screen {
         int h=hover(mx,my);
         if (button==0 && popup==null && h>=0 && v.allows(PLAY)) {
             int i=order.get(h+fan.offset);
+            if (table.rules.game()==UNO && v.allows(PASS) && v.hint.length==1 && i!=v.hint[0]) return true;
             boolean was=picked.get(i);
             if (table.rules.game()==UNO) picked.clear();
             picked.set(i,!was);
@@ -685,6 +686,12 @@ public final class RoundScreen extends Screen {
             int top=cards.length==0?-1:cards[0];
             action=label(CardFaces.COLORS[pub.color]).getString()+" · "+label(pub.direction>0?"cw":"ccw").getString()
                     +" · "+(top==53?"+4 ":top%13==12?"+2 ":"")+action;
+            if (pub.challengeTarget>=0 && pub.challengeColor>=0 && pub.challengeColor<4)
+                action+=" · "+label("uno_challenge_hint",pub.challengeFrom+1,label(CardFaces.COLORS[pub.challengeColor])).getString();
+            else if (v!=null && v.allows(PASS) && v.hint.length==1)
+                action+=" · "+label("uno_draw_play_hint").getString();
+            else if (v!=null && v.allows(JUMP))
+                action+=" · "+label("uno_jump_hint").getString();
         }
         int limit=result?width-5:width-rail()-5;
         int y=result?layout.recentY:34;

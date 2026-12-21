@@ -195,7 +195,7 @@ public final class CardVoiceRouter {
             if (action == Action.DRAW) {
                 return new Candidate(seat, CardVoice.CARD_PASS, 20);
             }
-            if (action == Action.PLAY && !round.board.isEmpty()) {
+            if ((action == Action.PLAY || action == Action.JUMP) && !round.board.isEmpty()) {
                 int card = round.board.get(0);
                 if (card == 53) {
                     return new Candidate(seat, CardVoice.UNO_DRAW4, 65);

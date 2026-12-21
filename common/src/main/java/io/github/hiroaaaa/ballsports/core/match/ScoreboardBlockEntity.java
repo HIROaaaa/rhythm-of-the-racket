@@ -2449,6 +2449,35 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		awardPointBySideSign(ballUuid, winnerTableSideSign, reasonKey, false);
 	}
 
+	private void emitVolleyResultVoice(ServerWorld serverWorld, List<UUID> winners, List<UUID> losers, boolean finale) {
+		Entity winMaid = findVolleyMaid(serverWorld, winners);
+		Entity loseMaid = findVolleyMaid(serverWorld, losers);
+		if (finale) {
+			if (winMaid != null) {
+				MaidNewVoice.emit(serverWorld, winMaid, MaidNewVoice.VOLLEY_WIN, volley.voiceTracker, false, true);
+			} else if (loseMaid != null) {
+				MaidNewVoice.emit(serverWorld, loseMaid, MaidNewVoice.VOLLEY_LOSE, volley.voiceTracker, false, true);
+			}
+			return;
+		}
+		if (winMaid != null && serverWorld.random.nextDouble() < 0.65) {
+			MaidNewVoice.emit(serverWorld, winMaid, MaidNewVoice.VOLLEY_POINT, volley.voiceTracker, false, true);
+		} else if (loseMaid != null && serverWorld.random.nextDouble() < 0.50) {
+			MaidNewVoice.emit(serverWorld, loseMaid, MaidNewVoice.VOLLEY_MISS, volley.voiceTracker, false, true);
+		}
+	}
+
+	private static Entity findVolleyMaid(ServerWorld serverWorld, List<UUID> ids) {
+		for (UUID id : ids) {
+			if (id == null) continue;
+			Entity e = serverWorld.getEntity(id);
+			if (e instanceof LivingEntity && io.github.hiroaaaa.ballsports.sport.volleyball.VolleySession.isMaid((LivingEntity) e)) {
+				return e;
+			}
+		}
+		return null;
+	}
+
 	/** 由球裁判触发：本回合无异议分出胜负（可记录是否必杀得分并触发战报/成就/特效）。 */
 	public void awardPointBySideSign(UUID ballUuid, int winnerTableSideSign, String reasonKey, boolean fromSmash) {
 		if (isBilliardsMode()) {
@@ -2510,8 +2539,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		List<UUID> sideA = isNoRulesMode() ? noRulesTeamA : java.util.Arrays.asList(participantA, doublesMode ? participantA2 : null);
 		List<UUID> sideB = isNoRulesMode() ? noRulesTeamB : java.util.Arrays.asList(participantB, doublesMode ? participantB2 : null);
 		try {
-			MaidSpeech.result(serverWorld, this.pos, isBadmintonMode() ? MaidVoiceRules.Game.BADMINTON : MaidVoiceRules.Game.PINGPONG,
-					pointToA ? sideA : sideB, pointToA ? sideB : sideA, finalPoint);
+			if (isVolley()) {
+				emitVolleyResultVoice(serverWorld, pointToA ? sideA : sideB, pointToA ? sideB : sideA, finalPoint);
+			} else {
+				MaidSpeech.result(serverWorld, this.pos, isBadmintonMode() ? MaidVoiceRules.Game.BADMINTON : MaidVoiceRules.Game.PINGPONG,
+						pointToA ? sideA : sideB, pointToA ? sideB : sideA, finalPoint);
+			}
 		} catch (Throwable err) {
 			io.github.hiroaaaa.ballsports.BallSportsMod.LOGGER.warn("[judge] 忽略女仆语音回调异常: {}", err.toString());
 		}

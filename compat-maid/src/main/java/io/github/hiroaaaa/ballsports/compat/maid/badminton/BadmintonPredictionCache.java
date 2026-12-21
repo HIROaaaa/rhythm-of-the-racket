@@ -185,8 +185,10 @@ public final class BadmintonPredictionCache {
 				&& !shuttle.isAwaitingServe() && (now - existing.createdTick) < 3L) {
 			if (existing.designatedStrikerUuid != null) {
 				Entity strikerEntity = world.getEntity(existing.designatedStrikerUuid);
-				if (strikerEntity instanceof EntityMaid && strikerEntity.isAlive()
-						&& ((EntityMaid) strikerEntity).getMainHandStack().getItem() instanceof MaidBadmintonRacketItem) {
+				boolean officialMatch = activeMatch != null && !activeMatch.isNoRulesMode();
+				boolean eligible = strikerEntity instanceof EntityMaid
+						&& isCandidateEligible((EntityMaid) strikerEntity, activeMatch, officialMatch);
+				if (eligible) {
 					return existing;
 				}
 				UUID[] repaired = findBestAssignees(world, court, sideSign, existing, activeMatch);
@@ -398,10 +400,9 @@ public final class BadmintonPredictionCache {
 		}
 
 		Box box = Box.of(court.center, 56.0, 32.0, 56.0);
+		boolean officialMatch = activeMatch != null && !activeMatch.isNoRulesMode();
 		List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box,
-				m -> m != null && m.isAlive()
-						&& m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
-						&& m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid()));
+				m -> isCandidateEligible(m, activeMatch, officialMatch));
 		for (int i = 0; i < maids.size(); i++) {
 			EntityMaid m = maids.get(i);
 			int assigned = activeMatch != null ? activeMatch.assignedSideSign(m.getUuid()) : 0;
@@ -421,6 +422,23 @@ public final class BadmintonPredictionCache {
 			}
 		}
 		return new UUID[]{first, second};
+	}
+
+	private static boolean isCandidateEligible(EntityMaid m, ScoreboardBlockEntity activeMatch, boolean officialMatch) {
+		if (m == null) {
+			return false;
+		}
+		boolean busy = io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement.atCards(m)
+				|| io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement.atXiangqi(m)
+				|| io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement.atVolley(m);
+		return io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy.isStrikerEligible(
+				m.isAlive(),
+				m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem,
+				m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid()),
+				m.canBrainMoving(),
+				busy,
+				officialMatch,
+				activeMatch != null && activeMatch.isParticipant(m.getUuid()));
 	}
 
 	private static double scoreStrikerCandidate(EntityMaid m, BadmintonCourtGeometry.CourtSpec court,

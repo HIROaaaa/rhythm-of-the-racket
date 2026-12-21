@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.compat.maid.mixin;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
+import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import net.minecraft.entity.Entity;
@@ -26,7 +27,9 @@ public abstract class MaidVoiceMixin {
 			return;
 		}
 		if (MaidPingPongCompat.isMaidInActiveCardRound(maid)) {
-			if (sound == null || sound.getId() == null || !CardVoice.isWhitelistedSound(sound.getId())) {
+			if (sound == null || sound.getId() == null
+					|| (!CardVoice.isWhitelistedSound(sound.getId())
+					&& !MaidNewVoice.isWhitelistedSound(sound.getId()))) {
 				ci.cancel();
 			}
 			return;
