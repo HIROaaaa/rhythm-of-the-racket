@@ -28,7 +28,8 @@ public final class VolleySession {
 
     private final ScoreboardBlockEntity board;
     private VolleyCourt court;
-    private int a, b, missing;
+    private int a, b;
+    private final VolleySessionHealth health = new VolleySessionHealth();
     public UUID live;
     public long pauseUntil;
     public final io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker voiceTracker =
@@ -66,6 +67,7 @@ public final class VolleySession {
     }
 
     public UUID open(ServerWorld world, boolean red) {
+        health.reset();
         a = preferred(world,board.getParticipantA(),board.getParticipantA2());
         b = preferred(world,board.getParticipantB(),board.getParticipantB2());
         return server(red,false);
@@ -128,22 +130,40 @@ public final class VolleySession {
     }
 
     public boolean tick(ServerWorld world) {
-        if (court(world) == null || !court.intact(world)) return false;
+        VolleyCourt c = court(world);
+        boolean loaded = c != null && c.isLoaded(world);
+        if (!health.tickCourt(c != null, loaded, loaded && c.intact(world))) return false;
+        if (!loaded) return true;
+
         Entity ball = live == null ? null : world.getEntity(live);
-        if (ball != null && !(ball instanceof VolleyballEntity)) return false;
-        if (live != null && ball == null) {
-            if (++missing > 60) return false;
-            return true;
+        boolean wrongType = ball != null && !(ball instanceof VolleyballEntity);
+        boolean deadBall = ball instanceof VolleyballEntity && ((VolleyballEntity) ball).dead();
+        if (health.shouldRecoverBall(live != null, ball != null, wrongType, deadBall)) {
+            live = null;
+            pauseUntil = world.getTime() + 16;
+            ball = null;
         }
-        missing = 0;
-        for (UUID id : roster()) {
+        VolleyballEntity liveBall = health.isWaitingForBallRecovery() || wrongType || deadBall
+                ? null : (VolleyballEntity) ball;
+
+        UUID[] seats = roster();
+        boolean[] maidSeats = {board.isAIsMaid(), board.isBIsMaid(), board.isA2IsMaid(), board.isB2IsMaid()};
+        for (int i = 0; i < seats.length; i++) {
             if (!board.isMatchActiveOrIntermission()) break;
-            if (id == null) continue;
+            UUID id = seats[i];
+            if (id == null) {
+                health.tickSeat(i, false, false, true);
+                continue;
+            }
             Entity e = world.getEntity(id);
-            if (e instanceof PlayerEntity && e.isAlive()) continue;
-            if (!(e instanceof LivingEntity) || !isMaid((LivingEntity)e)) return false;
-            LivingEntity maid = (LivingEntity)e;
-            VolleyballAI.play(world, board, court, maid, maids.takeControl(maid), (VolleyballEntity)ball);
+            boolean playerPresent = e instanceof PlayerEntity && e.isAlive();
+            boolean maidPresent = !playerPresent && e instanceof LivingEntity && e.isAlive() && isMaid((LivingEntity) e);
+            boolean maidSeat = maidSeats[i] || (!playerPresent && maidPresent);
+            if (!health.tickSeat(i, true, maidSeat, playerPresent || maidPresent)) return false;
+            if (maidPresent && !health.isWaitingForBallRecovery()) {
+                LivingEntity maid = (LivingEntity) e;
+                VolleyballAI.play(world, board, c, maid, maids.takeControl(maid), liveBall);
+            }
         }
         return true;
     }
@@ -153,7 +173,8 @@ public final class VolleySession {
         if (live != null && world.getEntity(live) instanceof VolleyballEntity) world.getEntity(live).discard();
         live = null;
         court = null;
-        a = b = missing = 0;
+        a = b = 0;
+        health.reset();
         pauseUntil = 0;
         voiceTracker.reset();
         if (maids != null) for (UUID id : roster()) {
