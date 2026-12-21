@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class StarlightPartyMinigameTest {
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(ints={1,2,3,4,5,6,7,8,9,10})
+    @org.junit.jupiter.params.provider.ValueSource(ints={1,2,3,4,5,6,7,8,9,10,11,12,13})
     void simulation(int round) {
         for (int mask:new int[]{5,11,15}) {
             PartyArena a=new PartyArena();
@@ -15,15 +15,15 @@ class StarlightPartyMinigameTest {
             Random r=new Random(round);
             int red=0;
             for (int i=0;i<4;i++) if (a.has(i) && a.team[i]==0) red++;
-            if (mask!=15) assertTrue(PartyArena.isFfa(a.game));
-            if (!PartyArena.isFfa(a.game)) assertEquals(PartyArena.isBoss(a.game)?1:2,red);
+            if (mask!=15) assertTrue(a.ffa());
+            if (!a.ffa()) assertEquals(PartyArena.isBoss(a.game)?1:2,red);
             while (!a.tick(r,mask,3)) assertTrue(a.time<a.duration());
             assertTrue(a.time<=a.duration());
             int winners=0;
             for (int i=0;i<4;i++) if (a.has(i)) {
                 if (a.place(i)==0) winners++;
                 int[] award={10,6,3,1};
-                int expected=PartyArena.isFfa(a.game)?award[a.place(i)]+(a.game==0?a.score[i]:0):
+                int expected=a.ffa()?award[a.place(i)]+(a.game==0?a.score[i]:0):
                         a.place(i)>0?0:PartyArena.isBoss(a.game)?(i==a.boss?12:8):10;
                 assertEquals(expected,a.reward[i]);
                 assertTrue(Math.abs(a.x[i])<=470 && Math.abs(a.z[i])<=470);

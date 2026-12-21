@@ -126,7 +126,7 @@ class StarlightPartyCameraAndAiTest {
     }
 
     @Test void stuckDetectorAndAllMinigames() {
-        int[] rot={1,2,3,4,5,6,7,8,9,10};
+        int[] rot={1,2,3,4,5,6,7,8,9,10,11,12,13};
         for (int round:rot) for (int mask:new int[]{5,11,15}) for (int tier=0;tier<5;tier++) {
             PartyArena a=new PartyArena();
             a.start(mask,round);
