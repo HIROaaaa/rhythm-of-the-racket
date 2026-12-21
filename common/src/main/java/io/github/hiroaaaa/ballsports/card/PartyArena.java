@@ -27,9 +27,12 @@ public final class PartyArena {
     public final int[] x=new int[4],z=new int[4],team=new int[4],input=new int[4],score=new int[4],
             reward=new int[4],cool=new int[4],jump=new int[4],stun=new int[4],out=new int[4],
             hp=new int[4],carry=new int[4],boost=new int[4],memSeen=new int[4],jumpBuf=new int[4],extra=new int[4],
+            lastX=new int[4],lastZ=new int[4],stuck=new int[4],escape=new int[4],escapeKey=new int[4],
             grid=new int[64],ox=new int[24],oz=new int[24],vx=new int[24],vz=new int[24],kind=new int[24],oaux=new int[24];
     private final int[][] rows={x,z,team,input,score,reward,cool,jump,stun,out,hp,carry,boost,memSeen,jumpBuf,extra,
-            grid,ox,oz,vx,vz,kind,oaux};
+            lastX,lastZ,stuck,escape,escapeKey,grid,ox,oz,vx,vz,kind,oaux};
+    private static final int STUCK_THRESHOLD=10,ESCAPE_TICKS=8;
+    private static final int[] MISS_DIRS={1,2,4,8,5,6,9,10};
     // Interleave FFA / 2v2 / 1v3 so consecutive rounds never repeat the same mode or game.
     private static final int[] ROTATION={0,3,6,5,1,8,2,9,7,4};
     private static final int[] SOLO_ROTATION={0,1,2,6,7};
@@ -99,6 +102,8 @@ public final class PartyArena {
             spawn(1,0,-300,0,0);
             spawn(1,0,300,0,0);
         }
+        System.arraycopy(x,0,lastX,0,4);
+        System.arraycopy(z,0,lastZ,0,4);
     }
 
     private void shuffleMemory(Random r) {
@@ -561,7 +566,7 @@ public final class PartyArena {
             if (kind[k]<0) audio.accept(BoardCue.IMPACT);
             ox[k]+=vx[k]; oz[k]+=vz[k];
             if (game==ORB) {
-                if (abs(oz[k])>470) { vz[k]*=-1; oz[k]=bound(oz[k]); }
+                if (abs(oz[k])>470) { vz[k]=-vz[k]; if (vz[k]==0) vz[k]=oz[k]>0?-4:4; oz[k]=bound(oz[k]); }
                 if (abs(ox[k])>=480) {
                     if (abs(oz[k])<185) {
                         audio.accept(BoardCue.GOAL);
@@ -569,7 +574,11 @@ public final class PartyArena {
                         kind[k]=0;
                         continue;
                     }
-                    vx[k]*=-1; ox[k]=bound(ox[k]);
+                    vx[k]=-vx[k]; if (vx[k]==0) vx[k]=ox[k]>0?-4:4; ox[k]=bound(ox[k]);
+                }
+                if (abs(ox[k])>=465 && abs(oz[k])>=465 && vx[k]==0 && vz[k]==0) {
+                    vx[k]=ox[k]>0?-4:4;
+                    vz[k]=oz[k]>0?-4:4;
                 }
             } else if (max(abs(ox[k]),abs(oz[k]))>510) { kind[k]=0; continue; }
             for (int i=0;i<4 && kind[k]!=0;i++) if (has(i) && out[i]==0) {
@@ -579,8 +588,24 @@ public final class PartyArena {
                 if (game==ORB) {
                     audio.accept(BoardCue.KICK);
                     int force=jump[i]>0?29:14;
-                    vx[k]=(int)round(force*dx/max(1,dist));
-                    vz[k]=(int)round(force*dz/max(1,dist));
+                    double kx=dx,kz=dz;
+                    if (dist<1) {
+                        int ix=axis(input[i],1,0),iz=axis(input[i],3,2);
+                        if (ix!=0 || iz!=0) { kx=ix; kz=iz; }
+                        else {
+                            kx=team[i]==0?1:-1;
+                            kz=oz[k]>0?-0.4:oz[k]<0?0.4:(i%2==0?-0.2:0.2);
+                        }
+                        dist=hypot(kx,kz);
+                    }
+                    vx[k]=(int)round(force*kx/max(1e-6,dist));
+                    vz[k]=(int)round(force*kz/max(1e-6,dist));
+                    if (abs(ox[k])>=465 && abs(oz[k])>=465) {
+                        if (ox[k]>0 && vx[k]>=0) vx[k]=-force;
+                        else if (ox[k]<0 && vx[k]<=0) vx[k]=force;
+                        if (oz[k]>0 && vz[k]>=0) vz[k]=-max(6,force/2);
+                        else if (oz[k]<0 && vz[k]<=0) vz[k]=max(6,force/2);
+                    }
                 } else if (game==BOSS) {
                     if (i==boss || jump[i]>0) continue;
                     audio.accept(BoardCue.HIT);
@@ -613,17 +638,50 @@ public final class PartyArena {
         wave(r);
         if (game==MEMORY && prevSub==0 && subPhase==1) memorySnapshot(tier,r);
         for (int i=0;i<4;i++) if (has(i) && out[i]==0) {
-            if ((bots>>i&1)!=0) {
-                if (game==REDLIGHT || game==MEMORY) input[i]=plan(i,tier,r);
-                else if (game==HAMMER) {
-                    if ((time-1)%2==0) input[i]=plan(i,tier,r);
-                } else if (game==RELAY) {
-                    if ((time-1)%max(2,9-tier*2)==0) input[i]=plan(i,tier,r);
-                } else if ((time-1)%(game==BOSS && i!=boss?DASH_TICKS/2:13-tier*3)==0) {
-                    input[i]=plan(i,tier,r);
+            boolean bot=(bots>>i&1)!=0;
+            boolean exempt=!bot || isStuckExempt(i);
+            if (bot) {
+                if (exempt) {
+                    stuck[i]=escape[i]=0;
+                    if (game==REDLIGHT || game==MEMORY) input[i]=plan(i,tier,r);
+                    else if (game==HAMMER) {
+                        if ((time-1)%2==0) input[i]=plan(i,tier,r);
+                    } else if (game==RELAY) {
+                        if ((time-1)%max(2,9-tier*2)==0) input[i]=plan(i,tier,r);
+                    } else if ((time-1)%(game==BOSS && i!=boss?DASH_TICKS/2:13-tier*3)==0) {
+                        input[i]=plan(i,tier,r);
+                    }
+                } else if (escape[i]>0) {
+                    input[i]=escapeKey[i];
+                    if (--escape[i]==0) input[i]=plan(i,tier,r);
+                } else {
+                    boolean replan;
+                    if (game==REDLIGHT || game==MEMORY) replan=true;
+                    else if (game==HAMMER) replan=(time-1)%2==0;
+                    else if (game==RELAY) replan=(time-1)%max(2,9-tier*2)==0 || (input[i]&15)==0;
+                    else replan=(time-1)%(game==BOSS && i!=boss?DASH_TICKS/2:13-tier*3)==0
+                            || (input[i]&15)==0 && (game==ORB || game==PAINT || game==METEOR);
+                    if (replan) input[i]=plan(i,tier,r);
                 }
             }
+            int px=x[i],pz=z[i];
             move(i,r);
+            if (bot) {
+                if (exempt) {
+                    stuck[i]=escape[i]=0;
+                } else if (escape[i]==0) {
+                    int moved=abs(x[i]-px)+abs(z[i]-pz);
+                    if (moved<=2) {
+                        if (++stuck[i]>=STUCK_THRESHOLD) {
+                            stuck[i]=0;
+                            escape[i]=ESCAPE_TICKS;
+                            escapeKey[i]=escapeDirection(i,r);
+                            input[i]=escapeKey[i];
+                        }
+                    } else stuck[i]=0;
+                }
+                lastX[i]=x[i]; lastZ[i]=z[i];
+            }
         }
         objects();
         int alive=0;
@@ -651,6 +709,85 @@ public final class PartyArena {
 
     private static int steer(double a,double b) {
         return (a<-6?1:a>6?2:0)|(b<-6?4:b>6?8:0);
+    }
+
+    private static int validMissKey(Random r) {
+        return MISS_DIRS[r.nextInt(MISS_DIRS.length)]|(r.nextInt(3)==0?16:0);
+    }
+
+    private boolean isStuckExempt(int i) {
+        if (stun[i]>0 || game==RACE) return true;
+        if (game==BOSS && i==boss) return true;
+        if (game==REDLIGHT && subPhase!=0) return true;
+        if (game==MEMORY) {
+            if (subPhase!=1) return true;
+            int myTile=cell(x[i],z[i],4);
+            boolean safeKnown=(memSeen[i]>>myTile&1)!=0 && grid[myTile]==target;
+            if (safeKnown || extra[i]==myTile) return true;
+        }
+        if (game==ICE && grid[cell(x[i],z[i],6)]==0) return true;
+        return game==HAMMER && i==boss && charge>0;
+    }
+
+    private int escapeDirection(int i,Random r) {
+        int gx=x[i]>=440?-1:x[i]<=-440?1:0;
+        int gz=z[i]>=440?-1:z[i]<=-440?1:0;
+        double ex,ez;
+        if (gx!=0 || gz!=0) {
+            if (gx!=0 && gz!=0) {
+                ex=r.nextBoolean()?gx:gx*0.4;
+                ez=r.nextBoolean()?gz:gz*0.4;
+                if (abs(ex)<0.5 && abs(ez)<0.5) { ex=gx; ez=gz; }
+            } else if (gx!=0) {
+                ex=gx;
+                ez=r.nextBoolean()?1:-1;
+            } else {
+                ex=r.nextBoolean()?1:-1;
+                ez=gz;
+            }
+        } else if (game==RELAY && (hypot(x[i]+RELAY_PILLAR_OFF,z[i]-RELAY_PILLAR_OFF)<RELAY_PILLAR_R+50
+                || hypot(x[i]-RELAY_PILLAR_OFF,z[i]+RELAY_PILLAR_OFF)<RELAY_PILLAR_R+50)) {
+            int pSign=hypot(x[i]+RELAY_PILLAR_OFF,z[i]-RELAY_PILLAR_OFF)<hypot(x[i]-RELAY_PILLAR_OFF,z[i]+RELAY_PILLAR_OFF)?-1:1;
+            double rx=x[i]-pSign*RELAY_PILLAR_OFF,rz=z[i]+pSign*RELAY_PILLAR_OFF;
+            double flip=r.nextBoolean()?1:-1;
+            ex=-rz*flip+rx*0.35;
+            ez=rx*flip+rz*0.35;
+        } else {
+            int cx=axis(input[i],1,0),cz=axis(input[i],3,2);
+            if (cx!=0 || cz!=0) {
+                double flip=r.nextBoolean()?1:-1;
+                ex=-cz*flip;
+                ez=cx*flip;
+            } else if (hypot(x[i],z[i])>35) {
+                ex=-x[i]; ez=-z[i];
+            } else {
+                int dir=MISS_DIRS[r.nextInt(MISS_DIRS.length)];
+                return dir|(game==ORB && cool[i]==0?16:0);
+            }
+        }
+        int keys=steer(ex*40,ez*40);
+        if ((keys&15)==0) keys=MISS_DIRS[r.nextInt(MISS_DIRS.length)];
+        if (game==ORB && cool[i]==0) keys|=16;
+        return keys;
+    }
+
+    private int[] avoidRelayPillar(int i,double dx,double dz) {
+        int[][] pillars={{-RELAY_PILLAR_OFF,RELAY_PILLAR_OFF},{RELAY_PILLAR_OFF,-RELAY_PILLAR_OFF}};
+        double len=hypot(dx,dz);
+        if (len<1) return new int[]{0,0};
+        for (int[] p:pillars) {
+            double rx=p[0]-x[i],rz=p[1]-z[i];
+            double proj=(rx*dx+rz*dz)/len;
+            if (proj>0 && proj<len) {
+                double perp=abs(rx*dz-rz*dx)/len;
+                if (perp<RELAY_PILLAR_R+34) {
+                    double cross=rx*dz-rz*dx;
+                    double s=cross>=0?1:-1;
+                    return new int[]{(int)round(dx*0.35-dz*s),(int)round(dz*0.35+dx*s)};
+                }
+            }
+        }
+        return null;
     }
 
     int plan(int i,int tier,Random r) {
@@ -738,7 +875,13 @@ public final class PartyArena {
                 double cost=d/weight;
                 if (cost<bestCost) { bestCost=cost; a=ox[k]-x[i]; b=oz[k]-z[i]; intercept=false; }
             }
-            if (bestCost>1e8) return steer(-x[i],-z[i]);
+            if (bestCost>1e8) {
+                double ang=time*0.09+i*1.57;
+                double tx=180*cos(ang),tz=180*sin(ang);
+                return steer(tx-x[i],tz-z[i]);
+            }
+            int[] detour=avoidRelayPillar(i,a,b);
+            if (detour!=null) { a=detour[0]; b=detour[1]; }
             int keys=steer(a,b);
             if (cool[i]==0 && (intercept && hypot(a,b)<170 || !intercept && hypot(a,b)>160 && tier>=1)) keys|=16;
             return keys;
@@ -781,10 +924,12 @@ public final class PartyArena {
             }
             return keys;
         }
-        // Existing 6 minigames: keep behavior identical.
+        // Existing 6 minigames: keep behavior identical except eliminating self-canceling/stuck outputs.
         boolean challenger=game==BOSS && i!=boss;
         int misses=challenger?max(2,4-tier):4-tier;
-        if (r.nextInt(12)<misses || challenger && r.nextInt(15)==0) return r.nextInt(32);
+        if (r.nextInt(12)<misses || challenger && r.nextInt(15)==0) {
+            return game==RACE?4:game==BOSS?r.nextInt(32):validMissKey(r);
+        }
         if (game==RACE) {
             for (int j=0;j<5;j++) {
                 int d=hurdle(j)-x[i];
@@ -814,8 +959,8 @@ public final class PartyArena {
             return steer(a,b);
         }
         if (game==ICE || game==PAINT) {
-            int n=game==ICE?6:8;
-            for (int j=0;j<n*n;j++) if (game==ICE?grid[j]==0:grid[j]!=team[i]+1) {
+            int n=game==ICE?6:8,myTile=cell(x[i],z[i],n);
+            for (int j=0;j<n*n;j++) if (game==ICE?grid[j]==0:grid[j]!=team[i]+1 && j!=myTile) {
                 int dx=center(j%n,n)-x[i],dz=center(j/n,n)-z[i];
                 double cost=hypot(dx,dz);
                 if (game==PAINT) {
@@ -824,24 +969,87 @@ public final class PartyArena {
                 }
                 if (cost<best) { a=dx; b=dz; best=cost; }
             }
-            if (game==ICE) return steer(a,b)|(grid[cell(x[i],z[i],6)]!=0 && best>85?16:0);
+            if (game==ICE) {
+                if (best>=1e5) {
+                    int bestLife=0;
+                    for (int j=0;j<36;j++) if (grid[j]>bestLife) {
+                        bestLife=grid[j];
+                        a=center(j%6,6)-x[i];
+                        b=center(j/6,6)-z[i];
+                        best=hypot(a,b);
+                    }
+                    if (best>=1e5) { a=-x[i]; b=-z[i]; best=hypot(a,b); }
+                }
+                return steer(a,b)|(grid[myTile]!=0 && (best>85 || grid[myTile]<0)?16:0);
+            }
         }
+        boolean foundObj=false;
         for (int k=0;k<kind.length;k++) if (kind[k]!=0) {
             double dx=ox[k]-x[i],dz=oz[k]-z[i];
             if (kind[k]<0) {
-                if (hypot(dx,dz)<130 && -kind[k]<6+tier*4) return steer(-dx+9,-dz+9)|16;
+                if (hypot(dx,dz)<130 && -kind[k]<6+tier*4) {
+                    double ex=abs(x[i])>=420?-x[i]:-dx+9;
+                    double ez=abs(z[i])>=420?-z[i]:-dz+9;
+                    return steer(ex,ez)|16;
+                }
                 continue;
             }
             double cost=hypot(dx,dz)/kind[k];
-            if (game==PAINT) cost*=.2;
+            if (game==PAINT) {
+                if (hypot(dx,dz)<=10) continue;
+                cost*=.2;
+            }
             if (game==ORB) {
                 int sign=team[i]==0?1:-1;
                 if ((i%2==0)!=(oz[k]<0)) cost+=tier*35;
-                if (dx*sign<40 || abs(dz)>35) { dx-=sign*86; dz+=oz[k]*.17; }
+                double tx=ox[k],tz=oz[k];
+                boolean aligned=dx*sign>=32 && abs(dz)<=42;
+                if (!aligned) {
+                    tx=max(-430,min(430,ox[k]-sign*80));
+                    tz=max(-430,min(430,oz[k]+oz[k]*.16));
+                    if (hypot(tx-x[i],tz-z[i])<45) {
+                        // Ball is pinned near wall/corner: drive through the ball toward the open field.
+                        tx=ox[k];
+                        tz=oz[k];
+                        if (hypot(tx-x[i],tz-z[i])<=8) {
+                            tx=sign*480;
+                            tz=0;
+                        }
+                    }
+                }
+                dx=tx-x[i]; dz=tz-z[i];
             }
-            if (cost<best) { best=cost; a=dx; b=dz; }
+            if (cost<best) { best=cost; a=dx; b=dz; foundObj=true; }
         }
-        return steer(a,b)|(best>120 && best<1000 || game==ORB && best<70?16:0);
+        if (best>=1e5 && (game==ORB || game==PAINT || game==METEOR)) {
+            if (game==ORB) {
+                int sign=team[i]==0?1:-1;
+                double tx=-sign*160,tz=(i%2==0?-120:120)+60*sin(time*0.09+i);
+                a=tx-x[i]; b=tz-z[i];
+            } else if (game==PAINT) {
+                double oppD=1e9;
+                for (int j=0;j<4;j++) if (has(j) && team[j]!=team[i]) {
+                    double dx=x[j]-x[i],dz=z[j]-z[i],d=hypot(dx,dz);
+                    if (d>70 && d<oppD) { oppD=d; a=dx; b=dz; }
+                }
+                if (oppD>=1e8) {
+                    double ang=time*0.1+i*1.57;
+                    a=200*cos(ang)-x[i]; b=200*sin(ang)-z[i];
+                }
+            } else {
+                double ang=time*0.08+i*1.57;
+                a=160*cos(ang)-x[i]; b=160*sin(ang)-z[i];
+            }
+            return steer(a,b);
+        }
+        int keys=steer(a,b);
+        if ((keys&15)==0 && (game==ORB || game==PAINT)) {
+            double ang=time*0.15+i*1.57;
+            keys=steer(cos(ang)*30,sin(ang)*30);
+        }
+        boolean dash=(foundObj && game==ORB && hypot(a,b)<70)
+                || (game!=ORB && best>120 && best<1000);
+        return keys|(dash?16:0);
     }
 
     int size() {

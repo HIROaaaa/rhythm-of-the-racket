@@ -253,6 +253,10 @@ public class CardTableBlockEntity extends BlockEntity {
                 feed.add(lastPhase==Monopoly.DICE && lastDoubles==2?Event.TRIPLE:Event.JAIL,seat,0,now);
                 mood(seat,false);
             }
+            int curMult=mono.rentMultiplier(),prevMult=lastRound>0?Monopoly.rentMultiplier(lastRound):1;
+            if (mono.round!=lastRound && curMult>prevMult && mono.active())
+                feed.add(Event.SPRINT,seat,curMult,now);
+            lastRound=mono.round;
             lastDoubles=mono.doubles;
         } else if (changed && phase==AirGame.FLIGHT) {
             AirGame.Route route=air.replay();
@@ -461,7 +465,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (mono.mask!=(mono.mask&activeBoardSeats()) || !airMounted()) { stopTable(); return; }
         long now=world.getTime();
         boolean fastTurn=quick(mono.turn);
-        int prevTurn=mono.turn,prevJail=mono.jail[prevTurn];
+        int prevTurn=mono.turn,prevJail=mono.jail[prevTurn],prevMult=mono.rentMultiplier();
         if (mono.phase==Monopoly.MOVE) {
             int step=Math.min(mono.steps,Math.max(0,(int)((now-mono.since)/Math.max(1,BoardHud.delay(5,fastTurn)))));
             if (step>lastMonoStep && step>0 && step<=mono.steps) {
@@ -527,6 +531,16 @@ public class CardTableBlockEntity extends BlockEntity {
             if (prevJail>0 && mono.jail[prevTurn]==0 && mono.phase!=Monopoly.JAIL) {
                 playMonoAudio(MonopolyAudio.Event.UNJAIL,fastTurn);
                 emitBoardVoice(prevTurn,MaidNewVoice.MONO_UNJAIL,1.0);
+            }
+            if (mono.active() && mono.rentMultiplier()>prevMult) {
+                int mult=mono.rentMultiplier();
+                if (rules.soundRadius(3)>0)
+                    broadcast(sample(BoardCue.Tone.BELL),0.50F,1.25F,rules.soundRadius(3));
+                Text alert=Text.translatable("mono.ballsports.inflation_notice",mono.round,mult);
+                for (int s=0;s<4;s++) if (occupant(s)!=null && !virtualAiSeat(s) && !maidSeat(s)) {
+                    ServerPlayerEntity p=world.getServer().getPlayerManager().getPlayer(occupant(s));
+                    if (p!=null) p.sendMessage(alert,true);
+                }
             }
             sync();
         } else if (mono.duration()==0 && aiSeat(mono.turn) && now-Math.max(mono.changed,mono.since)>=BoardHud.delay(18,fast))
@@ -674,7 +688,7 @@ public class CardTableBlockEntity extends BlockEntity {
             } else if (mono!=null && value>=1 && value<=3) {
                 if (value==1) mono.initial=mono.initial==2500?1500:mono.initial+500;
                 if (value==2) mono.salary=mono.salary==300?100:mono.salary+100;
-                if (value==3) mono.limit=mono.limit==0?30:mono.limit==30?50:0;
+                if (value==3) mono.limit=mono.limit==30?40:mono.limit==40?50:mono.limit==50?0:30;
             } else if (air!=null && value>=1 && value<=4) air.options^=1<<(value-1);
             else if (value==200) fast=!fast;
             else if (value==5) rules.selectMaidDifficulty((rules.maidTier()+1)%5);
