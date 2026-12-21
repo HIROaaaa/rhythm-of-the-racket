@@ -15,10 +15,11 @@ public final class StarlightParty {
     // The two inner paths bypass opposite corners of the perimeter.
     public static final String TILES="BLSBRDBCBLBRBSLBDBRSLBCBRBLDBSBR"+"LSDB";
     public int mask,turn,phase,age,round,limit=10,initial=10,star,from,steps,d1,d2,used,event,oldStar,starsSold;
+    private int gameBagSize,gameBagPos,lastGame=-1,bossHistoryMask,lastBoss=-1;
     public final int[] pos=new int[4],coins=new int[4],stars=new int[4],wins=new int[4],earned=new int[4],
-            shield=new int[4],bag=new int[12],bonus=new int[4];
+            shield=new int[4],bag=new int[12],bonus=new int[4],gameBag=new int[PartyArena.GAME_COUNT];
     public final PartyArena arena=new PartyArena();
-    private final int[][] rows={pos,coins,stars,wins,earned,shield,bag,bonus};
+    private final int[][] rows={pos,coins,stars,wins,earned,shield,bag,bonus,gameBag};
 
     public static int next(int p,boolean alt) {
         if (alt && (p==1 || p==17)) return p==1?32:34;
@@ -50,6 +51,7 @@ public final class StarlightParty {
     public void clear() {
         pending=0; stolen=-1; purchase=false;
         mask=phase=age=turn=round=star=from=steps=d1=d2=used=event=oldStar=starsSold=0;
+        gameBagSize=gameBagPos=bossHistoryMask=0; lastGame=lastBoss=-1;
         for (int[] row:rows) Arrays.fill(row,0);
     }
     public void start(int seats,Random r) {
@@ -59,7 +61,34 @@ public final class StarlightParty {
         turn=Integer.numberOfTrailingZeros(mask);
         round=1;
         Arrays.fill(coins,initial);
+        refillGameBag(mask,r);
         relocate(r);
+    }
+    public int lastGame() { return lastGame; }
+    public int lastBoss() { return lastBoss; }
+    public int[] currentBagCopy() { return Arrays.copyOf(gameBag,gameBagSize); }
+    private void refillGameBag(int seats,Random r) {
+        int[] pool=PartyArena.eligibleGames(seats);
+        gameBagSize=pool.length;
+        Arrays.fill(gameBag,0);
+        for (int i=0;i<pool.length;i++) gameBag[i]=pool[i];
+        // Fisher-Yates shuffle with an independent match RNG.
+        for (int i=gameBagSize-1;i>0;i--) {
+            int j=r.nextInt(i+1);
+            int tmp=gameBag[i]; gameBag[i]=gameBag[j]; gameBag[j]=tmp;
+        }
+        // Prevent consecutive repeats across reshuffle boundaries.
+        if (lastGame>=0 && gameBagSize>1 && gameBag[0]==lastGame) {
+            int swap=1+r.nextInt(gameBagSize-1);
+            int tmp=gameBag[0]; gameBag[0]=gameBag[swap]; gameBag[swap]=tmp;
+        }
+        gameBagPos=0;
+    }
+    int drawNextGame(Random r) {
+        if (gameBagSize<=0 || gameBagPos>=gameBagSize) refillGameBag(mask,r);
+        int g=gameBag[gameBagPos++];
+        lastGame=g;
+        return g;
     }
     private void relocate(Random r) {
         if (round>0 && star!=0) audio.accept(BoardCue.RELOCATE);
@@ -296,7 +325,13 @@ public final class StarlightParty {
                 used=0;
                 if (event!=3) do { turn=(turn+1)%4; } while (!has(turn));
                 if (event!=3 && turn==Integer.numberOfTrailingZeros(mask)) {
-                    arena.start(mask,round);
+                    int nextGame=drawNextGame(r);
+                    arena.startGame(mask,round,nextGame,r,bossHistoryMask,lastBoss);
+                    if (PartyArena.isBoss(nextGame)) {
+                        lastBoss=arena.boss;
+                        bossHistoryMask|=1<<arena.boss;
+                        if ((bossHistoryMask&mask)==mask) bossHistoryMask=0;
+                    }
                     enter(INTRO);
                 } else enter(ROLL);
                 break;
@@ -323,8 +358,10 @@ public final class StarlightParty {
         }
     }
     public int[] snapshot() {
-        int[] head={mask,turn,phase,age,round,limit,initial,star,from,steps,d1,d2,used,event,oldStar,starsSold};
-        int[] data=Arrays.copyOf(head,head.length+40+(phase>=INTRO && phase<=RETURN?arena.size():0));
+        int[] head={mask,turn,phase,age,round,limit,initial,star,from,steps,d1,d2,used,event,oldStar,starsSold,
+                gameBagSize,gameBagPos,lastGame,bossHistoryMask,lastBoss};
+        int rowLen=40+gameBag.length;
+        int[] data=Arrays.copyOf(head,head.length+rowLen+(phase>=INTRO && phase<=RETURN?arena.size():0));
         int at=head.length;
         for (int[] row:rows) { System.arraycopy(row,0,data,at,row.length); at+=row.length; }
         if (at<data.length) arena.write(data,at);
@@ -339,8 +376,19 @@ public final class StarlightParty {
         mask=a[0]; turn=a[1]; phase=a[2]; age=a[3]; round=a[4]; limit=a[5]; initial=a[6];
         star=a[7]; from=a[8]; steps=a[9]; d1=a[10]; d2=a[11]; used=a[12]; event=a[13]; oldStar=a[14];
         starsSold=Math.max(0,a[15]);
-        int at=16;
-        for (int[] row:rows) { System.arraycopy(a,at,row,0,row.length); at+=row.length; }
+        int headLen=16,rowCount=8;
+        if (a.length>=21+40+gameBag.length) {
+            gameBagSize=a[16]; gameBagPos=a[17]; lastGame=a[18]; bossHistoryMask=a[19]; lastBoss=a[20];
+            headLen=21; rowCount=rows.length;
+        } else {
+            gameBagSize=gameBagPos=bossHistoryMask=0; lastGame=lastBoss=-1; Arrays.fill(gameBag,0);
+        }
+        int at=headLen;
+        for (int r=0;r<rowCount;r++) {
+            int[] row=rows[r];
+            System.arraycopy(a,at,row,0,row.length);
+            at+=row.length;
+        }
         purchase=phase==REPLACE && a.length>at && a[at]<0;
         pending=phase==REPLACE && a.length>at?Math.abs(a[at]):0;
         if (a.length==at+arena.size()) arena.read(a,at);

@@ -156,14 +156,19 @@ final class TableHud {
             c.fill(x+210,y+6,x+308,y+10,0xff36405a);
             c.fill(x+210,y+6,x+210+98*Math.max(0,a.duration()-a.time)/a.duration(),y+10,0xff66edbe);
             for (int i=0;i<4;i++) if (p.has(i)) {
-                boolean ffa=PartyArena.isFfa(a.game),bossGame=PartyArena.isBoss(a.game);
+                boolean ffa=a.ffa(),bossGame=PartyArena.isBoss(a.game);
                 String team=ffa?"":msg((bossGame?"role":"team")+a.team[i]);
                 String extraTag=a.game==PartyArena.HAMMER && i!=a.boss && a.out[i]==0?"♥"+a.hp[i]+" ":
-                        a.game==PartyArena.RELAY && a.carry[i]>0?"★":"";
+                        (a.game==PartyArena.RELAY && a.carry[i]>0 || a.game==PartyArena.CROWN && a.beamTarget==i)?"★":"";
                 String score=p.phase==PRIZE?"#"+(1+a.place(i))+" +"+a.reward[i]:(a.out[i]!=0?"× ":extraTag)+a.score[i];
                 badge(ffa?token(i):a.team[i]==0?RED:BLUE,"#"+(i+1)+" "+team+" "+score,x+78*i,y+19,76,PartyRenderer.COLORS[i]);
             }
-            keys=msg("hint"+a.game)+(me>=0?"  "+msg("cool",a.cool[me]):"");
+            if (p.phase==INTRO) introBanner(a);
+            int scheme=me>=0?a.controlScheme(me):0;
+            String moveKey=msg("move"+scheme);
+            String actKey=msg("act"+a.game+(a.game==PartyArena.BOSS && me==a.boss?"b":a.game==PartyArena.HAMMER && me==a.boss?"b":""));
+            String coolText=me>=0?(a.cool[me]>0?msg("cool_short",a.cool[me]):msg("ready")):"";
+            keys=me>=0?msg("keys_bar",moveKey,actKey,coolText):msg("hint"+a.game);
         } else {
             String game=Text.translatable("guide.ballsports."+(p!=null?"party":m!=null?"mono":"air")+".title").getString();
             int round=p!=null?p.round:m!=null?m.round:air.round,limit=p!=null?p.limit:m!=null?m.limit:0;
@@ -207,7 +212,57 @@ final class TableHud {
             else line(state,x,y+23,308,WHITE);
         }
         Rect k=layout.keys;
-        line(keys,k.x+(k.w-Math.min(k.w-8,mc.textRenderer.getWidth(keys)))/2,k.y+5,k.w-8,WHITE);
+        if (mini() && me>=0) {
+            int barW=48,gap=6;
+            int textW=Math.min(k.w-barW-gap-8,mc.textRenderer.getWidth(keys));
+            int startX=k.x+(k.w-(textW+gap+barW))/2;
+            line(keys,startX,k.y+5,k.w-barW-gap-8,WHITE);
+            int bx=startX+textW+gap,by=k.y+7;
+            int maxC=Math.max(1,p.arena.maxCooldown(me)),cur=Math.max(0,p.arena.cool[me]);
+            int fill=(barW-2)*(maxC-Math.min(maxC,cur))/maxC;
+            c.fill(bx,by,bx+barW,by+6,0xd0182438);
+            c.fill(bx+1,by+1,bx+barW-1,by+5,0xff0a101d);
+            c.fill(bx+1,by+1,bx+1+fill,by+5,cur==0?0xff53e8ab:0xff66c8ff);
+        } else {
+            line(keys,k.x+(k.w-Math.min(k.w-8,mc.textRenderer.getWidth(keys)))/2,k.y+5,k.w-8,WHITE);
+        }
+    }
+    private void introBanner(PartyArena a) {
+        Rect b=layout.board;
+        int bw=Math.min(312,b.w-8),bh=a.ffa()?46:60;
+        int bx=b.x+(b.w-bw)/2,by=b.y+6;
+        c.fill(bx,by,bx+bw,by+bh,0xe6101b2e);
+        c.fill(bx,by,bx+bw,by+2,GOLD);
+        c.fill(bx,by+bh-2,bx+bw,by+bh,GOLD);
+        String mode=msg(a.ffa()?"mode_ffa":PartyArena.isBoss(a.game)?"mode_boss":"mode_team");
+        String title=msg("game"+a.game)+" · "+mode;
+        int tw=Math.min(bw-12,mc.textRenderer.getWidth(title));
+        line(title,bx+(bw-tw)/2,by+7,bw-12,GOLD);
+        int textY=by+21;
+        if (!a.ffa()) {
+            String lineInfo;
+            int col=WHITE;
+            if (me>=0 && p.has(me)) {
+                if (PartyArena.isBoss(a.game)) {
+                    lineInfo=msg("your_role",msg("role"+a.team[me]));
+                    col=a.team[me]==0?GOLD:0x65bcff;
+                } else {
+                    int mate=-1;
+                    for (int j=0;j<4;j++) if (j!=me && p.has(j) && a.team[j]==a.team[me]) mate=j;
+                    String mateStr=mate>=0?" #"+(mate+1):"";
+                    lineInfo=msg("your_team",msg("team"+a.team[me]),mateStr);
+                    col=PartyRenderer.COLORS[a.team[me]];
+                }
+            } else {
+                lineInfo=msg(PartyArena.isBoss(a.game)?"mode_boss":"mode_team");
+            }
+            int iw=Math.min(bw-12,mc.textRenderer.getWidth(lineInfo));
+            line(lineInfo,bx+(bw-iw)/2,textY,bw-12,col);
+            textY+=14;
+        }
+        String hint=msg("hint"+a.game);
+        int hw=Math.min(bw-12,mc.textRenderer.getWidth(hint));
+        line(hint,bx+(bw-hw)/2,textY,bw-12,WHITE);
     }
     private void items() {
         Rect r=layout.actions;
