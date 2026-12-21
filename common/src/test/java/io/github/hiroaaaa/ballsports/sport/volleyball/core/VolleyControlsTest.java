@@ -152,4 +152,43 @@ class VolleyControlsTest {
                 assertTrue(ui.stamina.bottom<height-80);
             }
     }
+
+    @Test void tightenedHitAndDiveRangesAcceptCloseContactsAndRejectFarAirHits() {
+        // Normal standing bump/set/serve/block cylinder (h <= 1.55, dy in [-1.65, +1.45]).
+        assertTrue(inHitRange(0, 0, 0, false));
+        assertTrue(inHitRange(NORMAL_HIT_HORIZ_RADIUS, 0, 0, false));
+        assertTrue(inHitRange(1.0, -1.49, 1.0, false)); // floor ball near player feet
+        assertTrue(inHitRange(0, NORMAL_HIT_MIN_DY, 0, false));
+        assertTrue(inHitRange(0, NORMAL_HIT_MAX_DY, 0, false));
+        assertFalse(inHitRange(NORMAL_HIT_HORIZ_RADIUS + 0.01, 0, 0, false));
+        assertFalse(inHitRange(1.2, 0, 1.2, false)); // diagonal 1.697 > 1.55
+        assertFalse(inHitRange(2.4, 0, 0, false)); // former spherical boundary
+        assertFalse(inHitRange(0, NORMAL_HIT_MIN_DY - 0.01, 0, false));
+        assertFalse(inHitRange(0, NORMAL_HIT_MAX_DY + 0.01, 0, false));
+
+        // Spike cylinder (h <= 1.80, dy in [-1.20, +1.65]).
+        assertTrue(inHitRange(SPIKE_HIT_HORIZ_RADIUS, 0, 0, true));
+        assertTrue(inHitRange(0, SPIKE_HIT_MIN_DY, 0, true));
+        assertTrue(inHitRange(0, SPIKE_HIT_MAX_DY, 0, true));
+        assertFalse(inHitRange(SPIKE_HIT_HORIZ_RADIUS + 0.01, 0, 0, true));
+        assertFalse(inHitRange(3.0, 0, 0, true)); // former spherical boundary
+        assertFalse(inHitRange(0, SPIKE_HIT_MIN_DY - 0.01, 0, true));
+        assertFalse(inHitRange(0, SPIKE_HIT_MAX_DY + 0.01, 0, true));
+
+        // Dive save envelope: forward reach 0.80 + 1.05 = 1.85, lateral 1.05, height [0.0, 1.45].
+        assertTrue(inDiveSaveRange(DIVE_CENTER_OFFSET, 0.5, 0, 1, 0));
+        assertTrue(inDiveSaveRange(DIVE_CENTER_OFFSET + DIVE_SAVE_RADIUS, 0.3, 0, 1, 0));
+        assertTrue(inDiveSaveRange(DIVE_CENTER_OFFSET, 0.5, DIVE_SAVE_RADIUS, 1, 0));
+        assertTrue(inDiveSaveRange(DIVE_MIN_DOT, 0.5, 0, 1, 0));
+        assertTrue(inDiveSaveRange(DIVE_CENTER_OFFSET, DIVE_MIN_Y, 0, 1, 0));
+        assertTrue(inDiveSaveRange(DIVE_CENTER_OFFSET, DIVE_MAX_Y, 0, 1, 0));
+        assertFalse(inDiveSaveRange(DIVE_CENTER_OFFSET + DIVE_SAVE_RADIUS + 0.01, 0.5, 0, 1, 0));
+        assertFalse(inDiveSaveRange(2.90, 0.5, 0, 1, 0)); // former max forward reach
+        assertFalse(inDiveSaveRange(DIVE_CENTER_OFFSET, 0.5, DIVE_SAVE_RADIUS + 0.01, 1, 0));
+        assertFalse(inDiveSaveRange(DIVE_CENTER_OFFSET, 0.5, 1.65, 1, 0)); // former lateral reach
+        assertFalse(inDiveSaveRange(DIVE_MIN_DOT - 0.01, 0.5, 0, 1, 0));
+        assertFalse(inDiveSaveRange(DIVE_CENTER_OFFSET, -0.01, 0, 1, 0));
+        assertFalse(inDiveSaveRange(DIVE_CENTER_OFFSET, DIVE_MAX_Y + 0.01, 0, 1, 0));
+        assertFalse(inDiveSaveRange(DIVE_CENTER_OFFSET, 2.0, 0, 1, 0)); // former max height
+    }
 }

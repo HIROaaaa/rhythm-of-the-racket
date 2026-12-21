@@ -205,17 +205,20 @@ public final class MaidSpeech {
 			byUuid.put(player.getUuid(), player);
 		}
 		if (send == null || distMap.isEmpty()) return;
+		boolean directChatOnly = MaidVoiceSubtitleRouter.isSportGame(game);
 		MaidVoiceSubtitleRouter.RouteResult route =
-				MaidVoiceSubtitleRouter.route(distMap, participants, game.radius, false);
+				MaidVoiceSubtitleRouter.route(distMap, participants, game.radius, false, directChatOnly);
 		for (UUID uiId : route.uiRecipients) {
 			MaidVoiceSubtitleRouter.sendToParticipant(byUuid.get(uiId), speaker, captionKey);
 		}
 		if (!route.chatRecipients.isEmpty()) {
-			Text spectatorText = MaidVoiceSubtitleRouter.spectatorChat(speaker, captionKey);
+			Text chatText = directChatOnly
+					? MaidVoiceSubtitleRouter.directChat(speaker, captionKey)
+					: MaidVoiceSubtitleRouter.spectatorChat(speaker, captionKey);
 			for (UUID chatId : route.chatRecipients) {
 				ServerPlayerEntity sp = byUuid.get(chatId);
 				if (sp != null && !sp.isDisconnected()) {
-					sp.sendMessage(spectatorText, false);
+					sp.sendMessage(chatText, false);
 				}
 			}
 		}

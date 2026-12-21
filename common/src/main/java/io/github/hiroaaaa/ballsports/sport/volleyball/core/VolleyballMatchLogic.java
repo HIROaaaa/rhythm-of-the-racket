@@ -8,6 +8,41 @@ public final class VolleyballMatchLogic {
     public static final int CANCEL_DIVE = 4;
     public static final int DIVE = 12, RECOVERY = 22;
 
+    // Tightened cylindrical hit envelopes relative to actor center (X/Z) and eye Y.
+    public static final double NORMAL_HIT_HORIZ_RADIUS = 1.55;
+    public static final double NORMAL_HIT_MIN_DY = -1.65;
+    public static final double NORMAL_HIT_MAX_DY = 1.45;
+    public static final double SPIKE_HIT_HORIZ_RADIUS = 1.80;
+    public static final double SPIKE_HIT_MIN_DY = -1.20;
+    public static final double SPIKE_HIT_MAX_DY = 1.65;
+
+    // Tightened dive-save envelope relative to player feet Y along horizontal dive direction.
+    public static final double DIVE_CENTER_OFFSET = 0.80;
+    public static final double DIVE_SAVE_RADIUS = 1.05;
+    public static final double DIVE_MIN_Y = 0.0;
+    public static final double DIVE_MAX_Y = 1.45;
+    public static final double DIVE_MIN_DOT = -0.10;
+
+    public static boolean inHitRange(double dx, double dyFromEye, double dz, boolean spike) {
+        double maxH = spike ? SPIKE_HIT_HORIZ_RADIUS : NORMAL_HIT_HORIZ_RADIUS;
+        double minY = spike ? SPIKE_HIT_MIN_DY : NORMAL_HIT_MIN_DY;
+        double maxY = spike ? SPIKE_HIT_MAX_DY : NORMAL_HIT_MAX_DY;
+        return dx * dx + dz * dz <= maxH * maxH + 1e-9 && dyFromEye >= minY - 1e-9 && dyFromEye <= maxY + 1e-9;
+    }
+
+    public static boolean inDiveSaveRange(double dx, double dyFromFeet, double dz, double dirX, double dirZ) {
+        if (dyFromFeet < DIVE_MIN_Y - 1e-9 || dyFromFeet > DIVE_MAX_Y + 1e-9) {
+            return false;
+        }
+        double dot = dx * dirX + dz * dirZ;
+        if (dot < DIVE_MIN_DOT - 1e-9) {
+            return false;
+        }
+        double ox = dx - dirX * DIVE_CENTER_OFFSET;
+        double oz = dz - dirZ * DIVE_CENTER_OFFSET;
+        return ox * ox + oz * oz <= DIVE_SAVE_RADIUS * DIVE_SAVE_RADIUS + 1e-9;
+    }
+
     public static float diveYaw(int side, int forward) {
         return (float)(-.58*Math.toDegrees(Math.atan2(side,.35*Integer.signum(forward))));
     }
