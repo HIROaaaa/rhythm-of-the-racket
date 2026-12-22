@@ -162,7 +162,7 @@ public final class TableTopDownCamera {
     private static void resetControls() {
         partyBlend=0;
         AIR.reset();
-        right=false; airX=airY=0;
+        right=false; dragged=false; travel=0.0D; airX=airY=0;
         ZOOM.reset();
         DRAG.reset();
         spectatorOrbit = thirdPersonOrbit = false;
@@ -240,6 +240,10 @@ public final class TableTopDownCamera {
     }
 
     public static double applyZoomToFov(double baseFovDeg) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.world == null || mc.player == null) {
+            return baseFovDeg;
+        }
         long now = System.nanoTime();
         if (lastZoomFrameNanos == 0L) {
             lastZoomFrameNanos = now;
@@ -496,7 +500,7 @@ public final class TableTopDownCamera {
         lastFrameNanos = now;
 
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || focusedEntity != mc.player) return null;
+        if (mc == null || mc.world == null || mc.player == null || focusedEntity != mc.player) return null;
         route(mc);
         partyBlend=0;
         CardTableBlockEntity air=AirClient.seated(mc);
@@ -532,7 +536,7 @@ public final class TableTopDownCamera {
         }
         DRAG.step(dt);
         STATE.stepBlend(dt, thirdPersonOrbit || spectatorOrbit);
-        if (STATE.blend() <= 1.0e-4F || zoomTablePos == null) {
+        if (STATE.blend() <= 1.0e-4F || zoomTablePos == null || !mc.world.isChunkLoaded(zoomTablePos)) {
             lastTargetPose = null;
             lastActiveCamPos = lastActiveCamDir = null;
             return null;
@@ -591,7 +595,8 @@ public final class TableTopDownCamera {
             }
         } else if (vehicle instanceof CardSeatEntity) {
             CardSeatEntity seatEnt = (CardSeatEntity) vehicle;
-            CardTableBlockEntity table = seatEnt.table();
+            BlockPos seatCenter = seatEnt.center();
+            CardTableBlockEntity table = (seatCenter != null && mc.world.isChunkLoaded(seatCenter)) ? seatEnt.table() : null;
             if (table != null && !table.isRemoved()) {
                 int seatIdx = table.seat(mc.player.getUuid());
                 if (seatIdx >= 0) {

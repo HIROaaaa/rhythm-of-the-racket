@@ -82,9 +82,12 @@ public final class RoundScreen extends Screen {
     public static void register() {
         CardScreen.registerRoster();
         BallSportsServices.client().registerEndClientTick(mc->{
-            if (mc.player==null || mc.currentScreen!=null || System.currentTimeMillis()<leavingUntil) return;
+            if (mc.player==null || mc.world==null || mc.currentScreen!=null || System.currentTimeMillis()<leavingUntil) return;
             if (!(mc.player.getVehicle() instanceof CardSeatEntity)) return;
-            CardTableBlockEntity t=((CardSeatEntity)mc.player.getVehicle()).table();
+            CardSeatEntity seatEnt=(CardSeatEntity)mc.player.getVehicle();
+            BlockPos seatCenter=seatEnt.center();
+            if (seatCenter==null || !mc.world.isChunkLoaded(seatCenter)) return;
+            CardTableBlockEntity t=seatEnt.table();
             if (t!=null && !t.board() && t.playing() && t.seat(mc.player.getUuid())>=0) mc.setScreen(new RoundScreen(t));
         });
         CardTableBlockEntity.openGame=t -> MinecraftClient.getInstance().setScreen(new RoundScreen(t));

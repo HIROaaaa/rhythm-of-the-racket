@@ -226,4 +226,29 @@ class TableTopDownMathTest {
         assertFalse(zoom.isZoomed());
         assertEquals(70.0D, zoom.applyToFov(70.0D), 1.0e-9D);
     }
+
+    @Test
+    void resetClearsTableCoordinatesSoFirstFrameAfterRejoinStartsInFirstPerson() {
+        TableTopDownMath.State state = new TableTopDownMath.State();
+        state.updateSession(true, 1, 10, 64, 20, 0);
+        assertTrue(state.toggle());
+        state.stepBlend(0.2D);
+        state.applyFocusDelta(0.25D, -0.15D);
+        assertTrue(state.isEnabled());
+        assertTrue(state.blend() > 0.0F);
+
+        state.reset();
+        assertFalse(state.isSeated());
+        assertFalse(state.isEnabled());
+        assertEquals(0.0F, state.blend(), 1.0e-6F);
+        assertEquals(0.0F, state.smoothBlend(), 1.0e-6F);
+        assertEquals(0.0D, state.focusX(), 1.0e-9D);
+        assertEquals(0.0D, state.focusZ(), 1.0e-9D);
+
+        // Re-entering the exact same table and seat starts cleanly in first-person
+        state.updateSession(true, 1, 10, 64, 20, 0);
+        assertTrue(state.isSeated());
+        assertFalse(state.isEnabled());
+        assertEquals(0.0F, state.blend(), 1.0e-6F);
+    }
 }

@@ -87,7 +87,10 @@ public final class BallSportsMod {
 		BallSportsServices.PLATFORM.registerMatchBallAntiDupeHooks();
 
 		BallSportsServices.PLATFORM.registerServerPlayerJoin(joined -> {
-			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(joined, true);
+			if (io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldRunLoginSafetyDismount(
+					io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.isModSeatEntity(joined.getVehicle()))) {
+				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(joined, true, true);
+			}
 			ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls(joined);
 			ModNetworking.sendMatchConfigToPlayer(joined);
 			for (ServerPlayerEntity other : BallSportsServices.PLATFORM.trackingPlayers(joined)) {
@@ -98,7 +101,7 @@ public final class BallSportsMod {
 		});
 
 		BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {
-			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(player, true);
+			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(player, true, false);
 			io.github.hiroaaaa.ballsports.core.util.BuilderPreviewState.clearPlayer(player.getUuid());
 			PaddlePoseTracker.forget(player.getUuid());
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.notifyPlayerDisconnect(server, player);

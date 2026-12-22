@@ -87,6 +87,13 @@ public class MahjongSeatEntity extends Entity {
 
     // Never serialize seat anchor into chunk NBT; serialize only non-player riders as root entities.
     @Override
+    public boolean shouldSave() {
+        Entity rider = getFirstPassenger();
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
+                rider, rider instanceof net.minecraft.entity.player.PlayerEntity);
+    }
+
+    @Override
     public boolean saveNbt(NbtCompound tag) {
         return saveSelfNbt(tag);
     }
@@ -132,6 +139,9 @@ public class MahjongSeatEntity extends Entity {
         super.tick();
         if (!this.getWorld().isClient) {
             BlockPos tablePos = getTablePos();
+            if (tablePos == null || !this.getWorld().isChunkLoaded(tablePos)) {
+                return;
+            }
             BlockEntity be = this.getWorld().getBlockEntity(tablePos);
             if (!(be instanceof MahjongTableBlockEntity)) {
                 this.discard();
@@ -173,7 +183,10 @@ public class MahjongSeatEntity extends Entity {
         super.removePassenger(passenger);
         if (!this.getWorld().isClient) {
             if (!this.suppressingDismountCallback) {
-                BlockEntity be = this.getWorld().getBlockEntity(getTablePos());
+                BlockPos tablePos = getTablePos();
+                BlockEntity be = (tablePos != null && this.getWorld().isChunkLoaded(tablePos))
+                        ? this.getWorld().getBlockEntity(tablePos)
+                        : null;
                 if (be instanceof MahjongTableBlockEntity) {
                     ((MahjongTableBlockEntity) be).onOccupantDismounted(getSeatIndex(), passenger.getUuid());
                 }
