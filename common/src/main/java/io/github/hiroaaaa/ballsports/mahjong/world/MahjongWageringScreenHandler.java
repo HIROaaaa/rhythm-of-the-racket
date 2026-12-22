@@ -139,7 +139,7 @@ public class MahjongWageringScreenHandler extends ScreenHandler {
         if (player == null || player.getWorld() == null) {
             return false;
         }
-        if (!player.getWorld().getBlockState(this.tablePos).isOf(ModBlocks.MAHJONG_TABLE)) {
+        if (!player.getWorld().isChunkLoaded(this.tablePos) || !player.getWorld().getBlockState(this.tablePos).isOf(ModBlocks.MAHJONG_TABLE)) {
             return false;
         }
         BlockEntity be = player.getWorld().getBlockEntity(this.tablePos);

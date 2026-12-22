@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.card.CardTableBlock;
 import io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
@@ -54,7 +55,7 @@ import org.junit.jupiter.api.Test;
  */
 class BlockLightThreadSafetyTest {
 
-    private static final BlockPos ORIGIN = new BlockPos(8, 64, 8);
+    private static final BlockPos ORIGIN = new BlockPos(15, 64, 15);
     private static final ShapeContext CONTEXT;
 
     static {
@@ -91,6 +92,10 @@ class BlockLightThreadSafetyTest {
                 new MahjongTableBlock(settings()),
                 new MahjongTablePartBlock(settings()),
                 new ScoreboardBlock(settings()),
+                new io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongCoreBlock(settings()),
+                new io.github.hiroaaaa.ballsports.sport.pingpong.block.RacketWorkbenchBlock(settings()),
+                new io.github.hiroaaaa.ballsports.sport.baseball.BaseballPitchingMachineBlock(settings()),
+                new io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlock(settings()),
                 new BaseballHomeRunBoardBlock(settings()));
 
         int probed = 0;
@@ -199,6 +204,15 @@ class BlockLightThreadSafetyTest {
         }
     }
 
+    @Test
+    void unloadedBoundaryNeverFetchesState() {
+        BlockState own = new BilliardsTablePartBlock(settings()).getDefaultState();
+        BlockView world = poisonedWorld(own);
+        assertEquals(own, LoadedBlocks.stateIfLoaded(world, ORIGIN, true));
+        org.junit.jupiter.api.Assertions.assertNull(LoadedBlocks.stateIfLoaded(world, ORIGIN.east(), false));
+        org.junit.jupiter.api.Assertions.assertNull(LoadedBlocks.stateIfLoaded(world, ORIGIN.south(), false));
+    }
+
     private static VoxelShape shapeOf(BlockState state) {
         return state.getOutlineShape(poisonedWorld(state), ORIGIN, CONTEXT);
     }
@@ -208,7 +222,7 @@ class BlockLightThreadSafetyTest {
     }
 
     private static void probe(BlockState state) {
-        probe(state, poisonedWorld(state));
+        probe(state, poisonedWorld(null));
     }
 
     private static void probe(BlockState state, BlockView view) {
@@ -216,6 +230,9 @@ class BlockLightThreadSafetyTest {
             state.getOutlineShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN);
+            state.getCameraCollisionShape(view, ORIGIN, CONTEXT);
+            state.getRaycastShape(view, ORIGIN);
+            state.emitsRedstonePower();
             state.getCullingShape(view, ORIGIN);
             state.getCullingFace(view, ORIGIN, Direction.UP);
             state.getOpacity(view, ORIGIN);

@@ -72,6 +72,7 @@ public class CardTableBlock extends BlockWithEntity {
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 BlockPos p = center.add(dx, 0, dz);
+                if (!world.isChunkLoaded(p)) return null;
                 if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.getBlockState(p).isAir()) {
                     return null;
                 }
@@ -157,7 +158,7 @@ public class CardTableBlock extends BlockWithEntity {
 
     static ActionResult interact(World world, BlockPos pos, PlayerEntity player,BlockHitResult hit) {
         if (!player.isSneaking()) {
-            BlockEntity be=world.getBlockEntity(pos);
+            BlockEntity be=world.isChunkLoaded(pos) ? world.getBlockEntity(pos) : null;
             if (be instanceof CardTableBlockEntity) {
                 CardTableBlockEntity table=(CardTableBlockEntity)be;
                 boolean seated=table.seat(player.getUuid())>=0;
@@ -207,7 +208,7 @@ public class CardTableBlock extends BlockWithEntity {
     }
 
     static void clearEntireTableFromPart(World world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
-        if (world.isClient || isClearing() || !(world.getBlockState(centerPos).getBlock() instanceof CardTableBlock)) {
+        if (world.isClient || isClearing() || !world.isChunkLoaded(centerPos) || !(world.getBlockState(centerPos).getBlock() instanceof CardTableBlock)) {
             return;
         }
         CLEARING.set(Boolean.TRUE);
@@ -223,6 +224,7 @@ public class CardTableBlock extends BlockWithEntity {
             for (int dx = -2; dx <= 2; dx++) {
                 for (int dz = -2; dz <= 2; dz++) {
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     if (p.equals(brokenPartPos)) {
                         continue;
                     }
@@ -249,6 +251,7 @@ public class CardTableBlock extends BlockWithEntity {
                         continue;
                     }
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     BlockState part = world.getBlockState(p);
                     if (part.getBlock() instanceof CardTablePartBlock && CardTablePartBlock.centerPosOf(p, part).equals(centerPos)) {
                         world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);

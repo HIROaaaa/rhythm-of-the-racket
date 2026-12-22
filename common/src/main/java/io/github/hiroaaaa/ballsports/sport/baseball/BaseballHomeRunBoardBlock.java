@@ -21,6 +21,7 @@ public final class BaseballHomeRunBoardBlock extends Block {
 
 	public static void flash(ServerWorld world, BlockPos pos) {
 		for (BlockPos p : BlockPos.iterate(pos.add(-2,-1,-2), pos.add(2,1,2))) {
+			if (!world.isChunkLoaded(p)) continue;
 			BlockState state = world.getBlockState(p);
 			if (!state.isOf(Baseball.BOARD)) continue;
 			world.setBlockState(p, state.with(Properties.LIT, true), Block.NOTIFY_LISTENERS);

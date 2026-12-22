@@ -244,6 +244,7 @@ public final class TableGeometry {
 		if (world == null || anchor == null) {
 			return true;
 		}
+		if (!world.isChunkLoaded(anchor)) return true;
 		BlockState state = world.getBlockState(anchor);
 		if (state.isOf(ModBlocks.PINGPONG_TABLE)) {
 			return state.get(PingPongTableBlock.ALONG_X);
@@ -488,6 +489,7 @@ public final class TableGeometry {
 		double bestDistance = Double.MAX_VALUE;
 
 		for (BlockPos pos : BlockPos.iterateOutwards(origin, 10, 3, 10)) {
+			if (!world.isChunkLoaded(pos)) continue;
 			BlockState state = world.getBlockState(pos);
 			if (!state.isOf(ModBlocks.PINGPONG_TABLE)) {
 				continue;
@@ -507,6 +509,7 @@ public final class TableGeometry {
 		if (world == null || blockPos == null) {
 			return Vec3d.ZERO;
 		}
+		if (!world.isChunkLoaded(blockPos)) return Vec3d.ofCenter(blockPos);
 		BlockState state = world.getBlockState(blockPos);
 		if (state.isOf(ModBlocks.PINGPONG_TABLE)) {
 			return PingPongTableBlock.tableCenter(blockPos, state);

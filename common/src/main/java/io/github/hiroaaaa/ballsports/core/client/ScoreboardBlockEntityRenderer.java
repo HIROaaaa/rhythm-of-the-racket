@@ -26,10 +26,24 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 	private final TextRenderer textRenderer;
 	private final java.util.Map<ScoreboardBlockEntity, AxisSample> axes = new java.util.WeakHashMap<>();
 
-	private static final class AxisSample {
+	static final class AxisSample {
 		long tick;
+		int delay;
 		boolean badminton;
 		Vec3d axis;
+
+		boolean due(long now, boolean mode, BlockPos pos) {
+			boolean first = delay == 0;
+			if (first) {
+				delay = 1 + (pos.hashCode() & 7);
+			} else {
+				if (badminton == mode && now >= tick && now - tick < delay) return false;
+				delay = 20;
+			}
+			tick = now;
+			badminton = mode;
+			return !first;
+		}
 	}
 
 	public ScoreboardBlockEntityRenderer(BlockEntityRendererFactory.Context ctx) {
@@ -139,14 +153,12 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		}
 		long tick = entity.getWorld().getTime();
 		AxisSample sample = axes.get(entity);
-		// Negative lookups are expensive too. Refresh geometry independently from score and side changes.
-		if (sample == null || sample.badminton != entity.isBadmintonMode() || tick < sample.tick || tick - sample.tick >= 20) {
-			if (sample == null) {
-				sample = new AxisSample();
-				axes.put(entity, sample);
-			}
-			sample.tick = tick;
-			sample.badminton = entity.isBadmintonMode();
+		// Spread the first neighbourhood scans across ticks while chunk meshes are uploading.
+		if (sample == null) {
+			sample = new AxisSample();
+			axes.put(entity, sample);
+		}
+		if (sample.due(tick, entity.isBadmintonMode(), entity.getPos())) {
 			sample.axis = findAxis(entity);
 		}
 		Vec3d uAxis = sample.axis;

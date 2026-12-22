@@ -467,7 +467,7 @@ public final class ScoreboardMatchRegistry {
 	 */
 	private static ScoreboardBlockEntity findJudgeBoard(PingPongBallEntity ball, Vec3d ref) {
 		// ① 击球时记下的那块记分牌（最可靠：与球最后飞到哪里无关）
-		if (ball.getMatchBoardPos() != null && ball.getWorld() instanceof net.minecraft.server.world.ServerWorld) {
+		if (ball.getMatchBoardPos() != null && ball.getWorld().isChunkLoaded(ball.getMatchBoardPos()) && ball.getWorld() instanceof net.minecraft.server.world.ServerWorld) {
 			net.minecraft.block.entity.BlockEntity be =
 					ball.getWorld().getBlockEntity(ball.getMatchBoardPos());
 			if (be instanceof ScoreboardBlockEntity
@@ -597,7 +597,7 @@ public final class ScoreboardMatchRegistry {
 			}
 		} else if (board.isDoublesMode()) {
 			BlockPos tablePos = TableGeometry.findTable(player.getWorld(), player.getPos());
-			if (tablePos != null) {
+			if (tablePos != null && player.getWorld().isChunkLoaded(tablePos)) {
 				net.minecraft.block.BlockState st = player.getWorld().getBlockState(tablePos);
 				boolean alongX = !st.isOf(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.PINGPONG_TABLE)
 						|| st.get(io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock.ALONG_X);
@@ -649,7 +649,7 @@ public final class ScoreboardMatchRegistry {
 		if (boardPos == null) {
 			return null;
 		}
-		net.minecraft.block.entity.BlockEntity be = ball.getWorld().getBlockEntity(boardPos);
+		net.minecraft.block.entity.BlockEntity be = ball.getWorld().isChunkLoaded(boardPos) ? ball.getWorld().getBlockEntity(boardPos) : null;
 		if (!(be instanceof ScoreboardBlockEntity)) {
 			return null;
 		}
@@ -665,6 +665,7 @@ public final class ScoreboardMatchRegistry {
 		if (world == null || world.isClient || tablePos == null || ballUuid == null) {
 			return;
 		}
+		if (!world.isChunkLoaded(tablePos)) return;
 		net.minecraft.block.BlockState state = world.getBlockState(tablePos);
 		BlockPos origin = state.isOf(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.PINGPONG_TABLE)
 				? io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock.originOf(tablePos, state)
@@ -698,6 +699,7 @@ public final class ScoreboardMatchRegistry {
 		if (world == null || tablePos == null) {
 			return 0;
 		}
+		if (!world.isChunkLoaded(tablePos)) return 0;
 		net.minecraft.block.BlockState state = world.getBlockState(tablePos);
 		BlockPos origin = state.isOf(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.PINGPONG_TABLE)
 				? io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock.originOf(tablePos, state)
@@ -796,7 +798,7 @@ public final class ScoreboardMatchRegistry {
 		if (shuttle == null || shuttle.getWorld() == null) {
 			return null;
 		}
-		if (shuttle.getMatchBoardPos() != null) {
+		if (shuttle.getMatchBoardPos() != null && shuttle.getWorld().isChunkLoaded(shuttle.getMatchBoardPos())) {
 			net.minecraft.block.entity.BlockEntity be = shuttle.getWorld().getBlockEntity(shuttle.getMatchBoardPos());
 			if (be instanceof ScoreboardBlockEntity) {
 				ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
@@ -818,7 +820,7 @@ public final class ScoreboardMatchRegistry {
 		if (shuttle == null || shuttle.getWorld().isClient) {
 			return null;
 		}
-		if (shuttle.getMatchBoardPos() != null) {
+		if (shuttle.getMatchBoardPos() != null && shuttle.getWorld().isChunkLoaded(shuttle.getMatchBoardPos())) {
 			net.minecraft.block.entity.BlockEntity be = shuttle.getWorld().getBlockEntity(shuttle.getMatchBoardPos());
 			if (be instanceof ScoreboardBlockEntity
 					&& ((ScoreboardBlockEntity) be).getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {

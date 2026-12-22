@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.entity;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
@@ -172,7 +173,7 @@ public class ShuttlecockEntity extends Entity {
 		int matchSide = 0;
 		if (!world.isClient) {
 			ScoreboardBlockEntity matchBoard = resolvedBoardPos != null
-					&& world.getBlockEntity(resolvedBoardPos) instanceof ScoreboardBlockEntity
+					&& world.isChunkLoaded(resolvedBoardPos) && world.getBlockEntity(resolvedBoardPos) instanceof ScoreboardBlockEntity
 					? (ScoreboardBlockEntity) world.getBlockEntity(resolvedBoardPos)
 					: ScoreboardMatchRegistry.findActiveMatchNear(world, pos);
 			if (matchBoard != null) {
@@ -871,7 +872,7 @@ public class ShuttlecockEntity extends Entity {
 			for (int y = minY; y <= maxY; y++) {
 				for (int z = minZ; z <= maxZ; z++) {
 					BlockPos p = new BlockPos(x, y, z);
-					BlockState st = this.getWorld().getBlockState(p);
+					BlockState st = LoadedBlocks.stateOrAir(this.getWorld(), p);
 					if (st.isOf(ModBlocks.BADMINTON_NET)) {
 						VoxelShape shape = st.getCollisionShape(this.getWorld(), p);
 						if (!shape.isEmpty()) {
@@ -955,7 +956,7 @@ public class ShuttlecockEntity extends Entity {
 	private BadmintonPhysics.Surface surfaceFor(Vec3d normal) {
 		Vec3d probe = this.getPos().add(normal.multiply(-0.05));
 		BlockPos p = BlockPos.ofFloored(probe.x, probe.y, probe.z);
-		BlockState st = this.getWorld().getBlockState(p);
+		BlockState st = LoadedBlocks.stateOrAir(this.getWorld(), p);
 		if (st.isOf(ModBlocks.BADMINTON_NET) && (shotCourt == null
                 || getY() > shotCourt.floorY + 0.01 || normal.y < 0.5)) {
             return BadmintonPhysics.Surface.NET;

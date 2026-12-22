@@ -260,9 +260,8 @@ public final class BadmintonCourtGeometry {
 					it.remove();
 					continue;
 				}
-				if (io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy.shouldEvictCourtEntry(
-						world.isChunkLoaded(spec.anchor),
-						world.getBlockState(spec.anchor).isOf(ModBlocks.BADMINTON_CORE))) {
+				if (!world.isChunkLoaded(spec.anchor)) continue;
+				if (!world.getBlockState(spec.anchor).isOf(ModBlocks.BADMINTON_CORE)) {
 					it.remove();
 					continue;
 				}
@@ -280,11 +279,9 @@ public final class BadmintonCourtGeometry {
 		BlockPos centerBlock = BlockPos.ofFloored(pos);
 		for (int dx = -18; dx <= 18; dx++) {
 			for (int dz = -18; dz <= 18; dz++) {
+				if (!world.isChunkLoaded(centerBlock.add(dx, 0, dz))) continue;
 				for (int dy = -4; dy <= 2; dy++) {
 					BlockPos p = centerBlock.add(dx, dy, dz);
-					if (!world.isChunkLoaded(p)) {
-						continue;
-					}
 					BlockState st = world.getBlockState(p);
 					if (st.isOf(ModBlocks.BADMINTON_CORE)) {
 						boolean alongX = st.get(BadmintonCourtBlock.ALONG_X);
