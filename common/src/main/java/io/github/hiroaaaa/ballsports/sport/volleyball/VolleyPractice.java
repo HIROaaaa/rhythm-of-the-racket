@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyPracticeRules;
@@ -64,7 +65,7 @@ public final class VolleyPractice {
             // A maid with real stock can initiate practice even before a player has tossed.
             for (PlayerEntity p : world.getPlayers()) {
                 if (!ready(world,p)) continue;
-                for (MobEntity maid : world.getEntitiesByClass(MobEntity.class,p.getBoundingBox().expand(RULE.length+4,4,RULE.length+4), e -> !controls(e) && VolleySession.maids.available(e,false))) {
+                for (MobEntity maid : LoadedArea.entities(world, MobEntity.class,p.getBoundingBox().expand(RULE.length+4,4,RULE.length+4), e -> !controls(e) && VolleySession.maids.available(e,false))) {
                     if (stock(maid).isEmpty()) continue;
                     VolleyCourt court = VolleyCourt.find(world,p.getPos());
                     if (court == null || !court.near(p.getPos()) || !court.near(maid.getPos())
@@ -110,7 +111,7 @@ public final class VolleyPractice {
         }
         if (ball != null && team.size()<2 && (ball.age<=1 || ball.age%5==0)) {
             double span = court.rule.length+10;
-            List<MobEntity> candidates = world.getEntitiesByClass(MobEntity.class, Box.of(court.center,span,10,span),
+            List<MobEntity> candidates = LoadedArea.entities(world, MobEntity.class, Box.of(court.center,span,10,span),
                     e -> !withdrawn.contains(e.getUuid()) && !controls(e) && court.near(e.getPos())
                             && side*court.u(e.getPos())>.4 && VolleySession.maids.available(e,false));
             candidates.sort(Comparator.comparingDouble(e -> e.squaredDistanceTo(court.at(side*court.rule.length*.25,0,0))));

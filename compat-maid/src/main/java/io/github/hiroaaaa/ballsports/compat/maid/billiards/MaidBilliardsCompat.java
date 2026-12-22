@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.billiards;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
@@ -128,7 +129,7 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 			Box box = new Box(
 					center.x - radius, center.y - 8.0, center.z - radius,
 					center.x + radius, center.y + 8.0, center.z + radius);
-			List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box, maid -> {
+			List<EntityMaid> maids = LoadedArea.entities(world, EntityMaid.class, box, maid -> {
 				if (maid == null || !maid.isAlive() || !maid.isTamed()) {
 					return false;
 				}

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
@@ -27,7 +28,7 @@ public final class XiangqiClientAnimator {
         if (tablePos == null || player.getWorld() == null) {
             return false;
         }
-        BlockEntity be = player.getWorld().getBlockEntity(tablePos);
+        BlockEntity be = LoadedBlocks.entity(player.getWorld(), tablePos);
         if (!(be instanceof XiangqiTableBlockEntity)) {
             return false;
         }
@@ -59,7 +60,7 @@ public final class XiangqiClientAnimator {
         if (tablePos == null) {
             return null;
         }
-        BlockEntity be = entity.getWorld().getBlockEntity(tablePos);
+        BlockEntity be = LoadedBlocks.entity(entity.getWorld(), tablePos);
         if (!(be instanceof XiangqiTableBlockEntity)) {
             return null;
         }

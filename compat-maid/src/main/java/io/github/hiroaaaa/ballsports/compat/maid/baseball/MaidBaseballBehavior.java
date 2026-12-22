@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.baseball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRateTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
@@ -104,7 +105,7 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 			}
 		}
 		double distance = 25*25;
-		for (LivingEntity e : world.getEntitiesByClass(LivingEntity.class, maid.getBoundingBox().expand(25),
+		for (LivingEntity e : LoadedArea.entities(world, LivingEntity.class, maid.getBoundingBox().expand(25),
 				v -> v.getMainHandStack().isOf(Baseball.BALL))) {
 			if (maid.squaredDistanceTo(e) >= distance || !maid.canSee(e)) continue;
 			Vec3d toward = e.getPos().subtract(maid.getPos());
@@ -178,7 +179,7 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 	private void track(ServerWorld world, EntityMaid maid, int tier) {
 		BaseballEntity next = null;
 		Practice.Crossing cross = null;
-		for (BaseballEntity ball : world.getEntitiesByClass(BaseballEntity.class, maid.getBoundingBox().expand(26),
+		for (BaseballEntity ball : LoadedArea.entities(world, BaseballEntity.class, maid.getBoundingBox().expand(26),
 				b -> b.flight().velocity.length() > 7)) {
 			double distance = ball.getPos().subtract(maid.getPos()).dotProduct(forward)-0.54;
 			if (distance <= 0 || !maid.canSee(ball)) continue;

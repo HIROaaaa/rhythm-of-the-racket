@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.card.*;
 import io.github.hiroaaaa.ballsports.card.CardRound.Action;
@@ -97,8 +98,8 @@ public final class RoundScreen extends Screen {
             int[] data=buf.readIntArray(1024);
             MinecraftClient mc=MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.player!=null && mc.world!=null && mc.world.getBlockEntity(pos) instanceof CardTableBlockEntity)
-                    ((CardTableBlockEntity)mc.world.getBlockEntity(pos)).receive(mc.player.getUuid(),revision,data);
+                if (mc.player!=null && mc.world!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity)
+                    ((CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos)).receive(mc.player.getUuid(),revision,data);
             });
         });
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VOICE,buf -> {
@@ -109,8 +110,8 @@ public final class RoundScreen extends Screen {
             CardVoice voice=CardVoice.byOrdinal(buf.readUnsignedByte());
             MinecraftClient mc=MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.world!=null && voice!=null && mc.world.getBlockEntity(pos) instanceof CardTableBlockEntity)
-                    ((CardTableBlockEntity)mc.world.getBlockEntity(pos)).receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime());
+                if (mc.world!=null && voice!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity)
+                    ((CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos)).receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime());
             });
         });
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VFX,buf -> {

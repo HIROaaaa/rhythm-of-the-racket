@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.match.*;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
@@ -118,7 +119,7 @@ public final class VolleyballEntity extends Entity {
         if (b != null && !token) return false;
         if (b == null && !(actor instanceof PlayerEntity) && (c == null || !VolleyPractice.controls(actor))) return false;
         final VolleyCourt area = c;
-        if (!world.getEntitiesByClass(VolleyballEntity.class,actor.getBoundingBox().expand(32),
+        if (!LoadedArea.entities(world, VolleyballEntity.class,actor.getBoundingBox().expand(32),
                 e -> !e.dead() && (uid.equals(e.owner) || e.belongsTo(area))).isEmpty()) return false;
         VolleyballEntity ball = new VolleyballEntity(ModEntities.VOLLEYBALL,world);
         ball.owner = uid;
@@ -133,7 +134,7 @@ public final class VolleyballEntity extends Entity {
         Vec3d dir = Vec3d.fromPolar(0,actor.getYaw());
         ball.setPosition(actor.getPos().add(0,1.45,0).add(dir.multiply(.52)));
         ball.setVelocity(0,.46,0);
-        if (!world.spawnEntity(ball)) return false;
+        if (!LoadedArea.loaded(world, ball.getBoundingBox()) || !world.spawnEntity(ball)) return false;
         if (b == null) ball.original = stack.split(1);
         else {
             ScoreboardMatchRegistry.reclaimEntityMatchBalls(actor,b.getPos(),b.getMatchSession(),false,0);
@@ -166,7 +167,7 @@ public final class VolleyballEntity extends Entity {
 
     public static VolleyballEntity nearby(PlayerEntity player) {
         VolleyballEntity best = null;
-        for (VolleyballEntity ball : player.getWorld().getEntitiesByClass(VolleyballEntity.class,
+        for (VolleyballEntity ball : LoadedArea.entities(player.getWorld(), VolleyballEntity.class,
                 player.getBoundingBox().expand(30), e -> e.active(player))) {
             if (best == null || ball.squaredDistanceTo(player) < best.squaredDistanceTo(player)) best = ball;
         }
@@ -341,6 +342,7 @@ public final class VolleyballEntity extends Entity {
 
     @Override
     public void tick() {
+        if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
         super.tick();
         if (getWorld().isClient) {
             prediction.tick(getPos(),getVelocity(),shot(),dead(),hold>0,wind());

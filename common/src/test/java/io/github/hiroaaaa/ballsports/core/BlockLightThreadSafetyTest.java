@@ -233,7 +233,10 @@ class BlockLightThreadSafetyTest {
             state.getRaycastShape(view, ORIGIN);
             state.emitsRedstonePower();
             state.getCullingShape(view, ORIGIN);
-            state.getCullingFace(view, ORIGIN, Direction.UP);
+            for (Direction side : Direction.values()) {
+                state.getCullingFace(view, ORIGIN, side);
+                state.isSideInvisible(state, side);
+            }
             state.getOpacity(view, ORIGIN);
             state.isOpaqueFullCube(view, ORIGIN);
             state.isTransparent(view, ORIGIN);
@@ -241,7 +244,6 @@ class BlockLightThreadSafetyTest {
             state.getLuminance();
             state.hasSidedTransparency();
             state.isOpaque();
-            state.isSideInvisible(state, Direction.NORTH);
         } catch (AssertionError failure) {
             throw new AssertionError("shape/light query read the world for " + state, failure);
         }

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.item;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
@@ -318,9 +319,9 @@ public class BadmintonHallBuilderItem extends Item {
 		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH - 3, 11, 1);
 		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
 		BlockPos boardPos = boardStand.up();
-		world.setBlockState(boardPos, ModBlocks.SCOREBOARD.getDefaultState()
+		LoadedBlocks.set(world, boardPos, ModBlocks.SCOREBOARD.getDefaultState()
 				.with(ScoreboardBlock.FACING, right.getOpposite()), Block.NOTIFY_ALL);
-		BlockEntity boardBe = world.getBlockEntity(boardPos);
+		BlockEntity boardBe = LoadedBlocks.entity(world, boardPos);
 		if (boardBe instanceof ScoreboardBlockEntity) {
 			((ScoreboardBlockEntity) boardBe).configureForBadminton();
 		}
@@ -354,7 +355,7 @@ public class BadmintonHallBuilderItem extends Item {
 					world, cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward), Block.NOTIFY_ALL)) {
 				continue;
 			}
-			BlockEntity be = world.getBlockEntity(cp);
+			BlockEntity be = LoadedBlocks.entity(world, cp);
 			if (be instanceof ChestBlockEntity) {
 				ChestBlockEntity chest = (ChestBlockEntity) be;
 				chest.setStack(0, new ItemStack(ModItems.BADMINTON_RACKET, 2));
@@ -374,7 +375,7 @@ public class BadmintonHallBuilderItem extends Item {
 							.with(ChestBlock.FACING, wSide < 0 ? right : right.getOpposite()), Block.NOTIFY_ALL)) {
 				continue;
 			}
-			BlockEntity be = world.getBlockEntity(benchChest);
+			BlockEntity be = LoadedBlocks.entity(world, benchChest);
 			if (be instanceof ChestBlockEntity) {
 				ChestBlockEntity chest = (ChestBlockEntity) be;
 				chest.setStack(0, new ItemStack(Items.WHITE_WOOL, 4));

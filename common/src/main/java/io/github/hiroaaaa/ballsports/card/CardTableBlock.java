@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
@@ -91,6 +92,7 @@ public class CardTableBlock extends BlockWithEntity {
     }
 
     static void placeParts(World world, BlockPos pos) {
+        if (!world.isChunkLoaded(pos)) return;
         BlockState center = world.getBlockState(pos);
         if (!(center.getBlock() instanceof CardTableBlock)) {
             return;
@@ -104,6 +106,7 @@ public class CardTableBlock extends BlockWithEntity {
      * here on the main thread instead of being probed from chunk workers.
      */
     static void syncShapeState(World world, BlockPos pos, CardTableBlockEntity table) {
+        if (!world.isChunkLoaded(pos)) return;
         BlockState center = world.getBlockState(pos);
         if (!(center.getBlock() instanceof CardTableBlock)) {
             return;
@@ -112,7 +115,7 @@ public class CardTableBlock extends BlockWithEntity {
         int seats = table.rules.seats();
         BlockState synced = center.with(LAYOUT, layout).with(SEATS, seats);
         if (synced != center) {
-            world.setBlockState(pos, synced, Block.NOTIFY_ALL);
+            world.setBlockState(pos, synced, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
         }
         applyParts(world, pos, center.get(FACING), layout, seats);
     }
@@ -136,7 +139,7 @@ public class CardTableBlock extends BlockWithEntity {
                         .with(CardTablePartBlock.FACING, front)
                         .with(CardTablePartBlock.LAYOUT, layout)
                         .with(CardTablePartBlock.SEATS, seats);
-                    if (repaired != existing) world.setBlockState(p, repaired, Block.NOTIFY_ALL);
+                    if (repaired != existing) world.setBlockState(p, repaired, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
                     continue;
                 }
                 if (!existing.isAir()) continue;
@@ -146,7 +149,7 @@ public class CardTableBlock extends BlockWithEntity {
                     .with(CardTablePartBlock.FACING, front)
                     .with(CardTablePartBlock.LAYOUT, layout)
                     .with(CardTablePartBlock.SEATS, seats);
-                world.setBlockState(p, partState, Block.NOTIFY_ALL);
+                world.setBlockState(p, partState, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
             }
         }
     }
@@ -158,7 +161,7 @@ public class CardTableBlock extends BlockWithEntity {
 
     static ActionResult interact(World world, BlockPos pos, PlayerEntity player,BlockHitResult hit) {
         if (!player.isSneaking()) {
-            BlockEntity be=world.isChunkLoaded(pos) ? world.getBlockEntity(pos) : null;
+            BlockEntity be=LoadedBlocks.entity(world, pos);
             if (be instanceof CardTableBlockEntity) {
                 CardTableBlockEntity table=(CardTableBlockEntity)be;
                 boolean seated=table.seat(player.getUuid())>=0;
@@ -184,7 +187,7 @@ public class CardTableBlock extends BlockWithEntity {
         }
         if (!player.getMainHandStack().isEmpty()) return ActionResult.PASS;
         if (world.isClient && CardTableBlockEntity.openSettings != null) {
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = LoadedBlocks.entity(world, pos);
             if (be instanceof CardTableBlockEntity) CardTableBlockEntity.openSettings.accept((CardTableBlockEntity) be);
         }
         return ActionResult.SUCCESS;
@@ -193,7 +196,7 @@ public class CardTableBlock extends BlockWithEntity {
     @Override
     public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
         if (!world.isClient && !state.isOf(newState.getBlock())) {
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = LoadedBlocks.entity(world, pos);
             if (be instanceof CardTableBlockEntity) {
                 CardTableBlockEntity table = (CardTableBlockEntity) be;
                 table.broken();

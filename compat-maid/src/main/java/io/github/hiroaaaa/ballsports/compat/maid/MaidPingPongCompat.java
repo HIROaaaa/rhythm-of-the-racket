@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.volleyball.VolleySession;
 
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPlaySoundEvent;
@@ -163,7 +164,7 @@ public final class MaidPingPongCompat {
 				Vec3d center = Vec3d.ofCenter(tablePos);
 				Box box = new Box(center.x - 16.0D, center.y - 8.0D, center.z - 16.0D,
 						center.x + 16.0D, center.y + 8.0D, center.z + 16.0D);
-				List<EntityMaid> found = world.getEntitiesByClass(EntityMaid.class, box, maid ->
+				List<EntityMaid> found = LoadedArea.entities(world, EntityMaid.class, box, maid ->
 						maid != null && maid.isAlive() && maid.isTamed() && !maid.hasVehicle()
 								&& MaidSportsMovement.hasSportsTask(maid)
 								&& (requester == null || requester.isCreative()
@@ -514,7 +515,7 @@ public final class MaidPingPongCompat {
 				if (world == null || venueBox == null) {
 					return;
 				}
-				List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, venueBox, m -> m != null && m.isAlive());
+				List<EntityMaid> maids = LoadedArea.entities(world, EntityMaid.class, venueBox, m -> m != null && m.isAlive());
 				for (int i = 0; i < maids.size(); i++) {
 					EntityMaid m = maids.get(i);
 					int keep = (exemptUuid != null && exemptUuid.equals(m.getUuid()) && !removeOnlyInvalid) ? 1 : 0;
@@ -527,7 +528,7 @@ public final class MaidPingPongCompat {
 				return;
 			}
 			Box box = new Box(BlockPos.ofFloored(venueCenter)).expand(radius + 8.0, 8.0, radius + 8.0);
-			List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box, m -> m != null && m.isAlive());
+			List<EntityMaid> maids = LoadedArea.entities(world, EntityMaid.class, box, m -> m != null && m.isAlive());
 			for (int i = 0; i < maids.size(); i++) {
 				EntityMaid maid = maids.get(i);
 				if (MaidSportsMovement.release(maid)) {
@@ -662,7 +663,7 @@ public final class MaidPingPongCompat {
 		discardArenaMaids(world, table);
 		ArenaBallPredictionCache.clear();
 		double radius = table.isGiant ? 64.0 : 20.0;
-		List<PingPongBallEntity> staleBalls = world.getEntitiesByClass(
+		List<PingPongBallEntity> staleBalls = LoadedArea.entities(world,
 				PingPongBallEntity.class,
 				Box.of(table.center, radius * 2.0, 24.0, radius * 2.0),
 				b -> true);
@@ -682,6 +683,7 @@ public final class MaidPingPongCompat {
 			for (int idx = 0; idx < teamSize; idx++) {
 				Vec3d spawnPos = ArenaBallPredictionCache.computeArenaGridSpot(table, sideSign, idx, teamSize);
 				BlockPos spawnBlock = BlockPos.ofFloored(spawnPos);
+				if (!LoadedArea.loaded(world, new net.minecraft.util.math.Box(spawnPos, spawnPos).expand(0.5))) continue;
 				Vec3d toCenter = table.center.subtract(spawnPos);
 				float yaw = (float) (MathHelper.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
 				EntityMaid maid = new EntityMaid(world);
@@ -762,7 +764,7 @@ public final class MaidPingPongCompat {
 			double radius = (table != null && table.isGiant) ? 72.0 : 28.0;
 			Vec3d uAxis = (table == null || table.alongX) ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
 			int sideA = board != null ? board.getSideSignA() : -1;
-			List<EntityMaid> nearby = world.getEntitiesByClass(
+			List<EntityMaid> nearby = LoadedArea.entities(world,
 					EntityMaid.class,
 					Box.of(center, radius * 2.0, 24.0, radius * 2.0),
 					m -> m != null && m.isAlive() && (m.getCommandTags().contains(ARENA_MAID_TAG) || isHoldingMaidPaddle(m)));
@@ -805,7 +807,7 @@ public final class MaidPingPongCompat {
 	private static String buildArenaDiagnostics(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board) {
 		Vec3d center = table != null ? table.center : (board != null ? Vec3d.ofCenter(board.getPos()) : Vec3d.ZERO);
 		double radius = (table != null && table.isGiant) ? 72.0 : 28.0;
-		List<EntityMaid> maids = world.getEntitiesByClass(
+		List<EntityMaid> maids = LoadedArea.entities(world,
 				EntityMaid.class,
 				Box.of(center, radius * 2.0, 24.0, radius * 2.0),
 				m -> m != null && m.isAlive());
@@ -853,7 +855,7 @@ public final class MaidPingPongCompat {
 						m.getSchedulePos().getWorkPos().toShortString());
 			}
 		}
-		List<PingPongBallEntity> balls = world.getEntitiesByClass(
+		List<PingPongBallEntity> balls = LoadedArea.entities(world,
 				PingPongBallEntity.class,
 				Box.of(center, radius * 2.0, 24.0, radius * 2.0),
 				b -> !b.isRemoved());
@@ -871,7 +873,7 @@ public final class MaidPingPongCompat {
 		ArenaBallPredictionCache.clear();
 		Vec3d center = table != null ? table.center : Vec3d.ZERO;
 		double radius = (table != null && table.isGiant) ? 72.0 : 28.0;
-		List<EntityMaid> maids = world.getEntitiesByClass(
+		List<EntityMaid> maids = LoadedArea.entities(world,
 				EntityMaid.class,
 				Box.of(center, radius * 2.0, 24.0, radius * 2.0),
 				m -> m != null && m.getCommandTags().contains(ARENA_MAID_TAG));
@@ -895,7 +897,7 @@ public final class MaidPingPongCompat {
 		}
 		discardBadmintonMaids(world, court);
 		BadmintonPredictionCache.clear();
-		List<ShuttlecockEntity> stale = world.getEntitiesByClass(
+		List<ShuttlecockEntity> stale = LoadedArea.entities(world,
 				ShuttlecockEntity.class, Box.of(court.center, 72.0, 256.0, 72.0), s -> true);
 		for (int i = 0; i < stale.size(); i++) {
 			stale.get(i).discard();
@@ -913,6 +915,7 @@ public final class MaidPingPongCompat {
 			for (int idx = 0; idx < teamSize; idx++) {
 				Vec3d spawnPos = BadmintonPredictionCache.computeCourtGridSpot(court, sideSign, idx, teamSize);
 				BlockPos spawnBlock = BlockPos.ofFloored(spawnPos);
+				if (!LoadedArea.loaded(world, new net.minecraft.util.math.Box(spawnPos, spawnPos).expand(0.5))) continue;
 				Vec3d toCenter = court.center.subtract(spawnPos);
 				float yaw = (float) (MathHelper.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
 				EntityMaid maid = new EntityMaid(world);
@@ -954,7 +957,7 @@ public final class MaidPingPongCompat {
 	private static int discardBadmintonMaids(ServerWorld world, BadmintonCourtGeometry.CourtSpec court) {
 		BadmintonPredictionCache.clear();
 		Vec3d center = court != null ? court.center : Vec3d.ZERO;
-		List<EntityMaid> maids = world.getEntitiesByClass(
+		List<EntityMaid> maids = LoadedArea.entities(world,
 				EntityMaid.class,
 				Box.of(center, 72.0, 24.0, 72.0),
 				m -> m != null && m.getCommandTags().contains(ARENA_MAID_TAG));
@@ -976,7 +979,7 @@ public final class MaidPingPongCompat {
 		if (center != null) {
 			Vec3d uAxis = court != null ? court.uAxis() : new Vec3d(1.0, 0.0, 0.0);
 			int sideA = board != null ? board.getSideSignA() : -1;
-			List<EntityMaid> nearby = world.getEntitiesByClass(
+			List<EntityMaid> nearby = LoadedArea.entities(world,
 					EntityMaid.class, Box.of(center, 72.0, 24.0, 72.0),
 					m -> m != null && m.isAlive() && (m.getCommandTags().contains(ARENA_MAID_TAG)
 							|| m.getMainHandStack().getItem() instanceof BadmintonRacketItem));
@@ -1007,7 +1010,7 @@ public final class MaidPingPongCompat {
 	private static String buildBadmintonDiagnostics(ServerWorld world, BadmintonCourtGeometry.CourtSpec court,
 													ScoreboardBlockEntity board) {
 		Vec3d center = court != null ? court.center : (board != null ? Vec3d.ofCenter(board.getPos()) : Vec3d.ZERO);
-		List<EntityMaid> maids = world.getEntitiesByClass(
+		List<EntityMaid> maids = LoadedArea.entities(world,
 				EntityMaid.class, Box.of(center, 72.0, 24.0, 72.0), m -> m != null && m.isAlive());
 		int taskBad = 0;
 		int racket = 0;
@@ -1024,7 +1027,7 @@ public final class MaidPingPongCompat {
 				shuttle++;
 			}
 		}
-		List<ShuttlecockEntity> shuttles = world.getEntitiesByClass(
+		List<ShuttlecockEntity> shuttles = LoadedArea.entities(world,
 				ShuttlecockEntity.class, Box.of(center, 72.0, 256.0, 72.0), s -> !s.isRemoved());
 		String sInfo = shuttles.isEmpty() ? "none"
 				: String.format(Locale.ROOT, "pos=(%.1f,%.1f,%.1f),await=%s,age=%d",

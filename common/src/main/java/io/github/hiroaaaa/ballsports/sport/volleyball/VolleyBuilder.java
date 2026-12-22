@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.match.*;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
@@ -105,7 +106,7 @@ public final class VolleyBuilder extends Item {
         VolleyCourt.place(world,center,x,beach ? VolleyCourt.BEACH : RULE);
         if (!hall) {
             if (player != null && player.getBlockY() == center.getY()
-                    && world.getBlockState(player.getBlockPos()).isOf(beach ? ModBlocks.BEACH_BASE : ModBlocks.VOLLEY_FLOOR))
+                    && LoadedBlocks.stateOrAir(world, player.getBlockPos()).isOf(beach ? ModBlocks.BEACH_BASE : ModBlocks.VOLLEY_FLOOR))
                 player.requestTeleport(player.getX(),center.getY()+1.02,player.getZ());
             return true;
         }
@@ -122,8 +123,8 @@ public final class VolleyBuilder extends Item {
         });
         BlockPos board = center.offset(r,8).up(2);
         StructureBuilderHelper.setBlockIfBreakable(world,board,ModBlocks.SCOREBOARD.getDefaultState().with(ScoreboardBlock.FACING,r.getOpposite()),Block.NOTIFY_ALL);
-        if (world.getBlockEntity(board) instanceof ScoreboardBlockEntity)
-            ((ScoreboardBlockEntity)world.getBlockEntity(board)).configureForVolleyball();
+        if (LoadedBlocks.entity(world, board) instanceof ScoreboardBlockEntity)
+            ((ScoreboardBlockEntity)LoadedBlocks.entity(world, board)).configureForVolleyball();
         return true;
     }
 

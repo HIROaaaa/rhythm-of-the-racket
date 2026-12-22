@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.net;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -876,8 +877,7 @@ public final class ModNetworking {
 		double targetCoreLimit = CORE_HIT_DISTANCE * radiusMul;
 		double targetReachLimit = HIT_REACH * radiusMul;
 		TableGeometry.TableSpec nearSpec = TableGeometry.findTableSpec(player.getWorld(), player.getPos());
-		for (PingPongBallEntity ball : player.getWorld()
-				.getEntitiesByClass(PingPongBallEntity.class, searchBox,
+		for (PingPongBallEntity ball : LoadedArea.entities(player.getWorld(), PingPongBallEntity.class, searchBox,
 						ball -> !ball.isRemoved() && !ball.isReturning() && !ball.isPointEnded() && !ball.isResolvedDeadBall())) {
 			Vec3d ballCenter = ball.getBoundingBox().getCenter();
 			Vec3d prevBallCenter = ballCenter.subtract(ball.getPhysicsVelocity());
@@ -990,6 +990,7 @@ public final class ModNetworking {
 	 * 避免把球台上方的空气误判为球台方块碰撞箱）。
 	 */
 	private static boolean hasLineOfSight(ServerPlayerEntity player, Vec3d ballCenter) {
+		if (!LoadedArea.loaded(player.getWorld(), new net.minecraft.util.math.Box(player.getEyePos(), ballCenter).expand(1.0E-6))) return false;
 		net.minecraft.util.hit.BlockHitResult hit = player.getWorld().raycast(
 				new net.minecraft.world.RaycastContext(
 						player.getEyePos(), ballCenter,
@@ -1041,7 +1042,7 @@ public final class ModNetworking {
 
 		ShuttlecockEntity target = null;
 		double bestDist = Double.MAX_VALUE;
-		for (ShuttlecockEntity shuttle : player.getWorld().getEntitiesByClass(
+		for (ShuttlecockEntity shuttle : LoadedArea.entities(player.getWorld(),
 				ShuttlecockEntity.class, searchBox, ShuttlecockEntity::canBeHitNow)) {
 			Vec3d prev = new Vec3d(shuttle.prevX, shuttle.prevY, shuttle.prevZ).add(0.0, 0.12, 0.0);
 			Vec3d cur = shuttle.getPos().add(0.0, 0.12, 0.0);

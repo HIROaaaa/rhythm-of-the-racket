@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
@@ -94,6 +95,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
         if (partBlock == null) {
             return;
         }
+        if (!world.isChunkLoaded(pos)) return;
         BlockState centerState = world.getBlockState(pos);
         Direction facing = centerState.contains(Properties.HORIZONTAL_FACING)
                 ? centerState.get(Properties.HORIZONTAL_FACING) : Direction.SOUTH;
@@ -110,7 +112,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
                         .with(XiangqiTablePartBlock.DX, dx + 1)
                         .with(XiangqiTablePartBlock.DZ, dz + 1)
                         .with(XiangqiTablePartBlock.FACING, facing);
-                world.setBlockState(p, partState, Block.NOTIFY_ALL);
+                world.setBlockState(p, partState, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
             }
         }
     }
@@ -141,7 +143,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
                 if (part.get(XiangqiTablePartBlock.FACING) == facing) {
                     continue;
                 }
-                world.setBlockState(p, part.with(XiangqiTablePartBlock.FACING, facing), Block.NOTIFY_ALL);
+                world.setBlockState(p, part.with(XiangqiTablePartBlock.FACING, facing), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
             }
         }
     }
@@ -189,7 +191,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
     @Override
     public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
         if (!world.isClient && !state.isOf(newState.getBlock())) {
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = LoadedBlocks.entity(world, pos);
             if (be instanceof XiangqiTableBlockEntity) {
                 ((XiangqiTableBlockEntity) be).broken();
             }

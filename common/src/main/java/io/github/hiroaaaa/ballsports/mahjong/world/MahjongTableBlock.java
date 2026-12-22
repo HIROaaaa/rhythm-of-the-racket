@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.util.TableSeatPicker;
 import net.minecraft.block.Block;
@@ -222,7 +223,7 @@ public class MahjongTableBlock extends BlockWithEntity {
     @Override
     public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
         if (!world.isClient && !state.isOf(newState.getBlock())) {
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = LoadedBlocks.entity(world, pos);
             if (be instanceof MahjongTableBlockEntity) {
                 MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
                 table.dropWageringPotOnBreak();

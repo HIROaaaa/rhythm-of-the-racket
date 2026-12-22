@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.item;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
@@ -285,7 +286,7 @@ public class BilliardsHallBuilderItem extends Item {
 		BlockPos boardPos = boardStand.up();
 		placement.set(boardPos, ModBlocks.SCOREBOARD.getDefaultState()
 				.with(ScoreboardBlock.FACING, right.getOpposite()));
-		BlockEntity board = world.getBlockEntity(boardPos);
+		BlockEntity board = LoadedBlocks.entity(world, boardPos);
 		if (board instanceof ScoreboardBlockEntity) {
 			((ScoreboardBlockEntity) board).configureForBilliards();
 		}

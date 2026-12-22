@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.forge;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -461,7 +462,7 @@ public final class ForgePlatformHelper implements PlatformHelper {
 				World world = (World) event.getLevel();
 				BlockPos pos = event.getPos();
 				boolean allow = guard.allowBreak(world, event.getPlayer(), pos,
-						event.getState(), world.getBlockEntity(pos));
+						event.getState(), LoadedBlocks.entity(world, pos));
 				if (!allow) {
 					event.setCanceled(true);
 				}

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.BattingServer;
@@ -166,7 +167,7 @@ public final class BattingClient {
 			else {
 				clampLook();
 				if (!mc.options.hudHidden) {
-					self.nearby = mc.world.getEntitiesByClass(BaseballEntity.class,
+					self.nearby = LoadedArea.entities(mc.world, BaseballEntity.class,
 							mc.player.getBoundingBox().expand(24), ball -> true);
 					for (BaseballEntity ball : self.nearby) PitchGuide.prepare(ball, mc);
 				} else {
