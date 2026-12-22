@@ -67,7 +67,8 @@ public class RecipeCoverageTest {
             "volleyball_net",
             "volleyball_post",
             "volleyball_wood",
-            "xiangqi_table_part"
+            "xiangqi_table_part",
+            "mole_roulette_part"
     ));
 
     /** Newly covered recipes that must each ship with a matching unlock advancement. */
@@ -337,6 +338,9 @@ public class RecipeCoverageTest {
         if (items.contains("whac_a_mole_machine")) {
             requiredUnlocks.addAll(Arrays.asList(
                     "whac_a_mole_machine", "toy_hammer_red", "toy_hammer_gold", "whac_stall_builder"));
+        }
+        if (items.contains("mole_roulette_machine")) {
+            requiredUnlocks.add("mole_roulette_machine");
         }
         for (String name : requiredUnlocks) {
             Path advFile = unlockAdvDir.resolve(name + ".json");

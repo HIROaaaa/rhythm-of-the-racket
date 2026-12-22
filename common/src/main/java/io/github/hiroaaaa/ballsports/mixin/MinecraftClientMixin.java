@@ -54,7 +54,8 @@ public class MinecraftClientMixin {
 			return;
 		}
 		ItemStack stack = client.player.getMainHandStack();
-		if (io.github.hiroaaaa.ballsports.card.client.AirClient.attack(client) || VolleyClient.attack() || BattingClient.attack(client) || BilliardsAimController.tryConsumeLeftClick(client)) {
+		if (io.github.hiroaaaa.ballsports.card.client.AirClient.attack(client) || VolleyClient.attack() || BattingClient.attack(client) || BilliardsAimController.tryConsumeLeftClick(client)
+				|| io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.tryConsumeAttack(client)) {
 			cir.setReturnValue(false);
 			cir.cancel();
 			return;
@@ -86,7 +87,8 @@ public class MinecraftClientMixin {
 		MinecraftClient client = (MinecraftClient) (Object) this;
 		if (io.github.hiroaaaa.ballsports.card.client.AirClient.menu(client) || VolleyClient.use(client) || BattingClient.use(client) || BilliardsAimController.tryConsumeRightClick(client)
 				|| io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.tryConsumeRightClick(client)
-				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.tryConsumeRightClick(client)) {
+				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.tryConsumeRightClick(client)
+				|| io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.tryConsumeUse(client)) {
 			ci.cancel();
 		}
 	}
@@ -108,7 +110,8 @@ public class MinecraftClientMixin {
 
 	@Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
 	private void ballsports$blockBreaking(boolean breaking, CallbackInfo ci) {
-		if (breaking && (io.github.hiroaaaa.ballsports.card.client.AirClient.seated((MinecraftClient)(Object)this)!=null || VolleyClient.active() || BattingClient.active())) {
+		if (breaking && (io.github.hiroaaaa.ballsports.card.client.AirClient.seated((MinecraftClient)(Object)this)!=null || VolleyClient.active() || BattingClient.active()
+				|| io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.isInActiveMatch((MinecraftClient)(Object)this))) {
 			ci.cancel();
 			return;
 		}

@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "ballsports:block/mole_roulette_top",
+    "bottom": "ballsports:block/mole_roulette_side",
+    "side": "ballsports:block/mole_roulette_side",
+    "particle": "ballsports:block/mole_roulette_side"
+  }
+}

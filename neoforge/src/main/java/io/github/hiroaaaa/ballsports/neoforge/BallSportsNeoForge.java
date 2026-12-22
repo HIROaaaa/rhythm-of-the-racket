@@ -22,5 +22,13 @@ public final class BallSportsNeoForge {
 						event.setCanceled(true);
 					}
 				});
+		net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+				net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent.class,
+				event -> {
+					if (io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isProtected(
+							event.getEntity().getUuid())) {
+						event.setCanceled(true);
+					}
+				});
 	}
 }
