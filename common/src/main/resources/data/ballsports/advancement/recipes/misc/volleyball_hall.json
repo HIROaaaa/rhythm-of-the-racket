@@ -1,0 +1,34 @@
+{
+	"parent": "minecraft:recipes/root",
+	"criteria": {
+		"has_volleyball_court": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": [
+							"ballsports:volleyball_court"
+						]
+					}
+				]
+			}
+		},
+		"has_the_recipe": {
+			"trigger": "minecraft:recipe_unlocked",
+			"conditions": {
+				"recipe": "ballsports:volleyball_hall"
+			}
+		}
+	},
+	"requirements": [
+		[
+			"has_the_recipe",
+			"has_volleyball_court"
+		]
+	],
+	"rewards": {
+		"recipes": [
+			"ballsports:volleyball_hall"
+		]
+	}
+}

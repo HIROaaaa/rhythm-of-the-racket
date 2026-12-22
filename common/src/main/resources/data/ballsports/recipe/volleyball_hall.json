@@ -1,0 +1,33 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"QLQ",
+		"SCR",
+		"QDQ"
+	],
+	"key": {
+		"Q": {
+			"item": "minecraft:smooth_quartz"
+		},
+		"L": {
+			"item": "minecraft:lantern"
+		},
+		"S": {
+			"item": "ballsports:scoreboard"
+		},
+		"C": {
+			"item": "ballsports:volleyball_court"
+		},
+		"R": {
+			"item": "ballsports:volleyball"
+		},
+		"D": {
+			"item": "minecraft:diamond_block"
+		}
+	},
+	"result": {
+		"id": "ballsports:volleyball_hall",
+		"count": 1
+	}
+}

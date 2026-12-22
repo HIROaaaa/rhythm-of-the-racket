@@ -1,0 +1,27 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"SBS",
+		"NNN",
+		"DDD"
+	],
+	"key": {
+		"S": {
+			"item": "minecraft:sand"
+		},
+		"B": {
+			"item": "minecraft:blue_wool"
+		},
+		"N": {
+			"item": "minecraft:string"
+		},
+		"D": {
+			"item": "minecraft:sandstone"
+		}
+	},
+	"result": {
+		"id": "ballsports:beach_volleyball_court",
+		"count": 1
+	}
+}

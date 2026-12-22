@@ -1,0 +1,34 @@
+{
+	"parent": "minecraft:recipes/root",
+	"criteria": {
+		"has_pitching_machine": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": [
+							"ballsports:pitching_machine"
+						]
+					}
+				]
+			}
+		},
+		"has_the_recipe": {
+			"trigger": "minecraft:recipe_unlocked",
+			"conditions": {
+				"recipe": "ballsports:baseball_cage"
+			}
+		}
+	},
+	"requirements": [
+		[
+			"has_the_recipe",
+			"has_pitching_machine"
+		]
+	],
+	"rewards": {
+		"recipes": [
+			"ballsports:baseball_cage"
+		]
+	}
+}
