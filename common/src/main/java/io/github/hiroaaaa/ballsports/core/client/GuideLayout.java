@@ -29,7 +29,7 @@ final class GuideLayout {
     }
 
     final List<List<Row>> pages = new ArrayList<>();
-    final int[] starts = new int[22];
+    final int[] starts = new int[23];
     private final Function<String,String> translate;
     private final ToIntFunction<String> width;
     private final int line;
@@ -48,7 +48,7 @@ final class GuideLayout {
         group("badminton",5,6);
         group("billiards",12);
         group("mahjong",8,20,9,13);
-        group("general",7,14,15,16,19,21);
+        group("general",7,14,15,16,19,21,22);
         body("toc.hint");
         header("preface.h1");
         body("preface.b1");
@@ -164,6 +164,8 @@ final class GuideLayout {
         recipe("recipe.scoreboard");
         recipe("recipe.hall_builder");
         body("ch4.hall_note");
+        recipe("recipe.giant_pingpong_table");
+        recipe("recipe.giant_pingpong_hall");
         title("ch4.right.title");
         recipe("recipe.court_floor");
         header("ch4.floor.h");
@@ -254,6 +256,8 @@ final class GuideLayout {
         body("cards.b5");
         header("cards.h6");
         body("cards.b6");
+        recipe("recipe.card_table");
+        recipe("recipe.card_parlor");
 
         chapter(16);
         title("xiangqi.left");
@@ -297,6 +301,13 @@ final class GuideLayout {
         body("baseball.b3");
         header("baseball.h4");
         body("baseball.b4");
+        title("baseball.recipes");
+        recipe("recipe.baseball");
+        recipe("recipe.baseball_bat");
+        recipe("recipe.baseball_glove");
+        recipe("recipe.pitching_machine");
+        recipe("recipe.home_run_board");
+        recipe("recipe.baseball_cage");
 
         chapter(13);
         title("ch_mahjong_wager.left.title");
@@ -341,6 +352,9 @@ final class GuideLayout {
         title("ch_billiards.left.title");
         recipe("recipe.billiards_table");
         recipe("recipe.billiards_cue");
+        recipe("recipe.snooker_table");
+        recipe("recipe.billiards_rest_cue");
+        recipe("recipe.billiards_hall");
         items("cues");
         body("ch_billiards.items_note");
         title("ch_billiards.right.title");
@@ -360,11 +374,28 @@ final class GuideLayout {
             header("volley.h"+i);
             body("volley.b"+i);
         }
+        recipe("recipe.volleyball");
+        recipe("recipe.volleyball_court");
+        recipe("recipe.volleyball_hall");
         chapter(18);
         title("beach.left");
         for (int i = 1; i <= 3; i++) {
             header("beach.h"+i);
             body("beach.b"+i);
         }
+        recipe("recipe.beach_volleyball_court");
+        chapter(22);
+        title("whac.left");
+        header("whac.h1");
+        body("whac.b1");
+        header("whac.h2");
+        body("whac.b2");
+        header("whac.h3");
+        body("whac.b3");
+        title("whac.recipes");
+        recipe("recipe.toy_hammer_red");
+        recipe("recipe.toy_hammer_gold");
+        recipe("recipe.whac_a_mole_machine");
+        recipe("recipe.whac_stall_builder");
     }
 }

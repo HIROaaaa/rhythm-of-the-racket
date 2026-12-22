@@ -2,7 +2,9 @@ package io.github.hiroaaaa.ballsports.core.client;
 
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
+import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
+import io.github.hiroaaaa.ballsports.whacamole.WhacAMole;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -367,6 +369,111 @@ public class BallSportsGuidebookScreen extends Screen {
 				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
 				new ItemStack(Items.DARK_OAK_PLANKS), ItemStack.EMPTY, ItemStack.EMPTY,
 				new ItemStack(ModItems.BILLIARDS_CUE)};
+			case "recipe.giant_pingpong_table": return new ItemStack[]{
+				new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()), new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()), new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()),
+				new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()), new ItemStack(Items.DIAMOND), new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()),
+				new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()), new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()), new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()),
+				new ItemStack(ModBlocks.GIANT_PINGPONG_TABLE_ITEM)};
+			case "recipe.giant_pingpong_hall": return new ItemStack[]{
+				new ItemStack(Items.QUARTZ_BLOCK), new ItemStack(Items.SEA_LANTERN), new ItemStack(Items.QUARTZ_BLOCK),
+				new ItemStack(ModBlocks.GIANT_PINGPONG_TABLE_ITEM), new ItemStack(ModItems.PINGPONG_HALL_BUILDER), new ItemStack(ModBlocks.SCOREBOARD_ITEM),
+				new ItemStack(Items.QUARTZ_BLOCK), new ItemStack(Items.DIAMOND_BLOCK), new ItemStack(Items.QUARTZ_BLOCK),
+				new ItemStack(ModItems.GIANT_PINGPONG_HALL_BUILDER)};
+			case "recipe.snooker_table": return new ItemStack[]{
+				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(Items.DARK_OAK_LOG), ItemStack.EMPTY, new ItemStack(Items.DARK_OAK_LOG),
+				new ItemStack(ModBlocks.SNOOKER_TABLE_ITEM)};
+			case "recipe.billiards_rest_cue": return new ItemStack[]{
+				ItemStack.EMPTY, new ItemStack(Items.GOLD_INGOT), ItemStack.EMPTY,
+				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.STICK), new ItemStack(Items.GOLD_INGOT),
+				new ItemStack(Items.DARK_OAK_PLANKS), ItemStack.EMPTY, ItemStack.EMPTY,
+				new ItemStack(ModItems.BILLIARDS_REST_CUE)};
+			case "recipe.billiards_hall": return new ItemStack[]{
+				new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.LANTERN), new ItemStack(Items.DARK_OAK_PLANKS),
+				new ItemStack(Items.STONE_BRICKS), new ItemStack(ModBlocks.BILLIARDS_TABLE_ITEM), new ItemStack(Items.STONE_BRICKS),
+				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(ModItems.BILLIARDS_HALL_BUILDER)};
+			case "recipe.baseball": return new ItemStack[]{
+				new ItemStack(Items.LEATHER), new ItemStack(Items.STRING), new ItemStack(Items.WHITE_DYE),
+				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
+				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
+				new ItemStack(Baseball.BALL, 2)};
+			case "recipe.baseball_bat": return new ItemStack[]{
+				ItemStack.EMPTY, ItemStack.EMPTY, new ItemStack(Items.OAK_LOG),
+				ItemStack.EMPTY, new ItemStack(Items.OAK_PLANKS), ItemStack.EMPTY,
+				new ItemStack(Items.STICK), ItemStack.EMPTY, ItemStack.EMPTY,
+				new ItemStack(Baseball.BAT)};
+			case "recipe.baseball_glove": return new ItemStack[]{
+				new ItemStack(Items.LEATHER), ItemStack.EMPTY, new ItemStack(Items.LEATHER),
+				new ItemStack(Items.LEATHER), new ItemStack(Items.STRING), new ItemStack(Items.LEATHER),
+				ItemStack.EMPTY, new ItemStack(Items.LEATHER), ItemStack.EMPTY,
+				new ItemStack(Baseball.GLOVE)};
+			case "recipe.pitching_machine": return new ItemStack[]{
+				new ItemStack(Items.IRON_INGOT), new ItemStack(Items.REDSTONE), new ItemStack(Items.IRON_INGOT),
+				new ItemStack(Items.IRON_INGOT), new ItemStack(Items.DISPENSER), new ItemStack(Items.IRON_INGOT),
+				new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT),
+				new ItemStack(Baseball.MACHINE_ITEM)};
+			case "recipe.home_run_board": return new ItemStack[]{
+				new ItemStack(Items.RED_WOOL), new ItemStack(Items.GLOWSTONE_DUST), new ItemStack(Items.RED_WOOL),
+				new ItemStack(Items.GLOWSTONE_DUST), new ItemStack(Items.TARGET), new ItemStack(Items.GLOWSTONE_DUST),
+				new ItemStack(Items.IRON_INGOT), new ItemStack(Items.RED_WOOL), new ItemStack(Items.IRON_INGOT),
+				new ItemStack(Baseball.BOARD_ITEM)};
+			case "recipe.baseball_cage": return new ItemStack[]{
+				new ItemStack(Items.IRON_BARS), new ItemStack(Items.GLOWSTONE), new ItemStack(Items.IRON_BARS),
+				new ItemStack(Baseball.MACHINE_ITEM), new ItemStack(Baseball.BALL), new ItemStack(Baseball.BOARD_ITEM),
+				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.DIAMOND), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(Baseball.CAGE)};
+			case "recipe.volleyball": return new ItemStack[]{
+				ItemStack.EMPTY, new ItemStack(Items.WHITE_WOOL), ItemStack.EMPTY,
+				new ItemStack(Items.BLUE_DYE), new ItemStack(Items.LEATHER), new ItemStack(Items.YELLOW_DYE),
+				ItemStack.EMPTY, new ItemStack(Items.WHITE_WOOL), ItemStack.EMPTY,
+				new ItemStack(ModItems.VOLLEYBALL)};
+			case "recipe.volleyball_court": return new ItemStack[]{
+				new ItemStack(ModBlocks.BLUE_COURT_FLOOR), new ItemStack(ModBlocks.WHITE_COURT_FLOOR), new ItemStack(ModBlocks.BLUE_COURT_FLOOR),
+				new ItemStack(Items.STRING), new ItemStack(Items.STRING), new ItemStack(Items.STRING),
+				new ItemStack(ModBlocks.ORANGE_COURT_FLOOR), new ItemStack(ModBlocks.WHITE_COURT_FLOOR), new ItemStack(ModBlocks.ORANGE_COURT_FLOOR),
+				new ItemStack(ModItems.VOLLEY_COURT)};
+			case "recipe.beach_volleyball_court": return new ItemStack[]{
+				new ItemStack(Items.SAND), new ItemStack(Items.BLUE_WOOL), new ItemStack(Items.SAND),
+				new ItemStack(Items.STRING), new ItemStack(Items.STRING), new ItemStack(Items.STRING),
+				new ItemStack(Items.SANDSTONE), new ItemStack(Items.SANDSTONE), new ItemStack(Items.SANDSTONE),
+				new ItemStack(ModItems.BEACH_COURT)};
+			case "recipe.volleyball_hall": return new ItemStack[]{
+				new ItemStack(Items.SMOOTH_QUARTZ), new ItemStack(Items.LANTERN), new ItemStack(Items.SMOOTH_QUARTZ),
+				new ItemStack(ModBlocks.SCOREBOARD_ITEM), new ItemStack(ModItems.VOLLEY_COURT), new ItemStack(ModItems.VOLLEYBALL),
+				new ItemStack(Items.SMOOTH_QUARTZ), new ItemStack(Items.DIAMOND_BLOCK), new ItemStack(Items.SMOOTH_QUARTZ),
+				new ItemStack(ModItems.VOLLEY_HALL)};
+			case "recipe.card_table": return new ItemStack[]{
+				new ItemStack(Items.CYAN_WOOL), new ItemStack(Items.CYAN_WOOL), new ItemStack(Items.CYAN_WOOL),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.PAPER), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(Items.OAK_PLANKS), ItemStack.EMPTY, new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(ModBlocks.CARD_TABLE_ITEM)};
+			case "recipe.card_parlor": return new ItemStack[]{
+				new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.LANTERN), new ItemStack(Items.DARK_OAK_PLANKS),
+				new ItemStack(Items.PAPER), new ItemStack(ModBlocks.CARD_TABLE_ITEM), new ItemStack(Items.PAPER),
+				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.RED_WOOL), new ItemStack(Items.GOLD_INGOT),
+				new ItemStack(ModItems.CARD_PARLOR)};
+			case "recipe.toy_hammer_red": return new ItemStack[]{
+				new ItemStack(Items.RED_WOOL), new ItemStack(Items.YELLOW_WOOL), new ItemStack(Items.RED_WOOL),
+				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
+				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
+				new ItemStack(WhacAMole.HAMMER_RED)};
+			case "recipe.toy_hammer_gold": return new ItemStack[]{
+				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.GOLD_INGOT),
+				new ItemStack(Items.GOLD_INGOT), new ItemStack(WhacAMole.HAMMER_RED), new ItemStack(Items.GOLD_INGOT),
+				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.GOLD_INGOT),
+				new ItemStack(WhacAMole.HAMMER_GOLD)};
+			case "recipe.whac_a_mole_machine": return new ItemStack[]{
+				new ItemStack(Items.REDSTONE), new ItemStack(Items.GLOWSTONE_DUST), new ItemStack(Items.REDSTONE),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.RED_WOOL), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(WhacAMole.MACHINE_ITEM)};
+			case "recipe.whac_stall_builder": return new ItemStack[]{
+				new ItemStack(Items.RED_WOOL), new ItemStack(Items.WHITE_WOOL), new ItemStack(Items.RED_WOOL),
+				new ItemStack(WhacAMole.MACHINE_ITEM), new ItemStack(Items.LANTERN), new ItemStack(WhacAMole.MACHINE_ITEM),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(WhacAMole.STALL_BUILDER)};
 			case "cues": return new ItemStack[]{
 				new ItemStack(ModBlocks.SNOOKER_TABLE_ITEM), new ItemStack(ModItems.BILLIARDS_REST_CUE), new ItemStack(ModItems.BILLIARDS_HALL_BUILDER)};
 			default: throw new IllegalArgumentException(key);

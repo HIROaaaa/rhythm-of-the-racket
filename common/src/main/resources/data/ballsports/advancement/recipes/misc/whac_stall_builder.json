@@ -1,0 +1,34 @@
+{
+	"parent": "minecraft:recipes/root",
+	"criteria": {
+		"has_whac_a_mole_machine": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": [
+							"ballsports:whac_a_mole_machine"
+						]
+					}
+				]
+			}
+		},
+		"has_the_recipe": {
+			"trigger": "minecraft:recipe_unlocked",
+			"conditions": {
+				"recipe": "ballsports:whac_stall_builder"
+			}
+		}
+	},
+	"requirements": [
+		[
+			"has_the_recipe",
+			"has_whac_a_mole_machine"
+		]
+	],
+	"rewards": {
+		"recipes": [
+			"ballsports:whac_stall_builder"
+		]
+	}
+}
