@@ -95,9 +95,9 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		// A quartz plate with a yellow batter marker also works away from machines.
 		BlockPos feet = maid.getBlockPos();
 		for (BlockPos p : BlockPos.iterate(feet.add(-5,-2,-5),feet.add(5,0,5))) {
-			if (!world.getBlockState(p).isOf(Blocks.QUARTZ_BLOCK)) continue;
+			if (!world.isChunkLoaded(p) || !world.getBlockState(p).isOf(Blocks.QUARTZ_BLOCK)) continue;
 			for (Direction d : Direction.Type.HORIZONTAL) {
-				if (!world.getBlockState(p.offset(d)).isOf(Blocks.YELLOW_CONCRETE)) continue;
+				if (!world.isChunkLoaded(p.offset(d)) || !world.getBlockState(p.offset(d)).isOf(Blocks.YELLOW_CONCRETE)) continue;
 				forward = Vec3d.of(d.rotateYClockwise().getVector());
 				stand = Vec3d.ofBottomCenter(p.up()).subtract(right().multiply(0.72));
 				return true;

@@ -136,6 +136,7 @@ public class BadmintonCourtBlock extends Block {
 			for (int v = 0; v < WIDTH; v++) {
 				int vb = vBandFor(v);
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) continue;
 				Block target = (u == CENTER_U && v == CENTER_V)
 						? ModBlocks.BADMINTON_CORE
 						: ModBlocks.BADMINTON_COURT;
@@ -174,6 +175,7 @@ public class BadmintonCourtBlock extends Block {
 		for (int u = 0; u < LENGTH; u++) {
 			for (int v = 0; v < WIDTH; v++) {
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) return null;
 				BlockState st = world.getBlockState(p);
 				if (!world.isInBuildLimit(p) || !st.isReplaceable() || !st.getFluidState().isEmpty()) {
 					return null;
@@ -242,6 +244,7 @@ public class BadmintonCourtBlock extends Block {
 			for (int u = 0; u < LENGTH; u++) {
 				for (int v = 0; v < WIDTH; v++) {
 					BlockPos p = posFor(origin, alongX, u, v);
+					if (!world.isChunkLoaded(p)) continue;
 					if (isCourtPart(world.getBlockState(p))) {
 						world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
 					}
@@ -268,7 +271,7 @@ public class BadmintonCourtBlock extends Block {
 		for (int dx = -(LENGTH - 1); dx <= LENGTH - 1; dx++) {
 			for (int dz = -(LENGTH - 1); dz <= LENGTH - 1; dz++) {
 				BlockPos cand = floorPos.add(dx, 0, dz);
-				if (world.getBlockState(cand).isOf(ModBlocks.BADMINTON_CORE)) {
+				if (world.isChunkLoaded(cand) && world.getBlockState(cand).isOf(ModBlocks.BADMINTON_CORE)) {
 					return cand;
 				}
 			}

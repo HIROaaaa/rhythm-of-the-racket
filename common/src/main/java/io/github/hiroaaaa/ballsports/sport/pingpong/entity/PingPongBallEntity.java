@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.entity;
 
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -1721,7 +1722,7 @@ public class PingPongBallEntity extends Entity {
 	private PingPongPhysics.Surface surfaceFor(Vec3d normal) {
 		Vec3d probe = this.getPos().add(normal.multiply(-0.05));
 		BlockPos surfacePos = BlockPos.ofFloored(probe.x, probe.y, probe.z);
-		BlockState state = this.getWorld().getBlockState(surfacePos);
+		BlockState state = LoadedBlocks.stateOrAir(this.getWorld(), surfacePos);
 
 		if (state.isOf(ModBlocks.GIANT_PINGPONG_NET)) {
 			return PingPongPhysics.Surface.NET;
@@ -1739,7 +1740,7 @@ public class PingPongBallEntity extends Entity {
 				BlockPos edgeTable = findTableInFootprint(probe);
 				if (edgeTable != null) {
 					surfacePos = edgeTable;
-					state = this.getWorld().getBlockState(surfacePos);
+					state = LoadedBlocks.stateOrAir(this.getWorld(), surfacePos);
 					if (state.isOf(ModBlocks.GIANT_PINGPONG_NET)) {
 						return PingPongPhysics.Surface.NET;
 					}
@@ -1773,7 +1774,7 @@ public class PingPongBallEntity extends Entity {
 		for (double ox : offsets) {
 			for (double oz : offsets) {
 				BlockPos p = BlockPos.ofFloored(probe.x + ox, probe.y, probe.z + oz);
-				BlockState st = this.getWorld().getBlockState(p);
+				BlockState st = LoadedBlocks.stateOrAir(this.getWorld(), p);
 				if (st.isOf(ModBlocks.PINGPONG_TABLE)
 						|| GiantPingPongTableBlock.isGiantTablePart(st)
 						|| st.isOf(ModBlocks.GIANT_PINGPONG_NET)) {
@@ -1790,7 +1791,7 @@ public class PingPongBallEntity extends Entity {
 	 */
 	private boolean isOnTable() {
 		BlockPos below = BlockPos.ofFloored(this.getX(), this.getY() - 0.08, this.getZ());
-		BlockState st = this.getWorld().getBlockState(below);
+		BlockState st = LoadedBlocks.stateOrAir(this.getWorld(), below);
 		return st.isOf(ModBlocks.PINGPONG_TABLE) || GiantPingPongTableBlock.isGiantTablePart(st);
 	}
 

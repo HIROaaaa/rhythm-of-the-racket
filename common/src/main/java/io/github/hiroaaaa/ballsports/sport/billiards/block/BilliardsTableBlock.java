@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.block;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
@@ -131,6 +132,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 		for (int dx = -hx; dx <= hx; dx++) {
 			for (int dz = -hz; dz <= hz; dz++) {
 				BlockPos p = center.add(dx, 0, dz);
+				if (!world.isChunkLoaded(p)) return null;
 				if (!world.isInBuildLimit(p) || !world.getBlockState(p).isReplaceable()) {
 					return null;
 				}
@@ -164,6 +166,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 					continue;
 				}
 				BlockPos p = centerPos.add(dx, 0, dz);
+				if (!world.isChunkLoaded(p)) continue;
 				BlockState partState = tableBlock.createPartState(facing, dx, dz);
 				if (partState != null) {
 					world.setBlockState(p, partState, Block.NOTIFY_ALL);
@@ -190,7 +193,8 @@ public class BilliardsTableBlock extends BlockWithEntity {
 					continue;
 				}
 				BlockPos p = centerPos.add(dx, 0, dz);
-				BlockState part = world.getBlockState(p);
+				BlockState part = LoadedBlocks.stateIfLoaded(world, p);
+				if (part == null) continue;
 				BlockState synced = withPartFacing(part, facing);
 				if (synced != part) {
 					world.setBlockState(p, synced, Block.NOTIFY_ALL);
@@ -234,7 +238,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 				return ActionResult.PASS;
 			}
 			ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
-			BlockEntity be = world.getBlockEntity(centerPos);
+			BlockEntity be = world.isChunkLoaded(centerPos) ? world.getBlockEntity(centerPos) : null;
 			if (!(be instanceof BilliardsTableBlockEntity)) {
 				return ActionResult.PASS;
 			}
@@ -262,7 +266,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 			return ActionResult.PASS;
 		}
 		ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
-		BlockEntity be = world.getBlockEntity(centerPos);
+		BlockEntity be = world.isChunkLoaded(centerPos) ? world.getBlockEntity(centerPos) : null;
 		if (!(be instanceof BilliardsTableBlockEntity)) {
 			return ActionResult.PASS;
 		}
@@ -308,7 +312,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 										 Block centerBlock,
 										 Block partBlock,
 										 Item dropItemTarget) {
-		if (world.isClient || isClearing() || !world.getBlockState(centerPos).isOf(centerBlock)) {
+		if (world.isClient || isClearing() || !world.isChunkLoaded(centerPos) || !world.getBlockState(centerPos).isOf(centerBlock)) {
 			return;
 		}
 		CLEARING.set(Boolean.TRUE);
@@ -323,6 +327,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 			for (int dx = -maxRadius; dx <= maxRadius; dx++) {
 				for (int dz = -maxRadius; dz <= maxRadius; dz++) {
 					BlockPos p = centerPos.add(dx, 0, dz);
+					if (!world.isChunkLoaded(p)) continue;
 					if (p.equals(brokenPartPos)) {
 						continue;
 					}
@@ -361,6 +366,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 						continue;
 					}
 					BlockPos p = centerPos.add(dx, 0, dz);
+					if (!world.isChunkLoaded(p)) continue;
 					if (belongsToTable(p, world.getBlockState(p), centerPos, partBlock)) {
 						world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
 					}

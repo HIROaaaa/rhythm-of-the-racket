@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.match.*;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.core.registry.*;
@@ -396,7 +397,7 @@ public final class VolleyballEntity extends Entity {
                 }
             }
             BlockPos block = BlockPos.ofFloored(q.add(0,-.13,0));
-            net.minecraft.block.BlockState s = getWorld().getBlockState(block);
+            net.minecraft.block.BlockState s = LoadedBlocks.stateOrAir(getWorld(), block);
             if (!s.isOf(ModBlocks.VOLLEY_NET) && !s.getCollisionShape(getWorld(),block).isEmpty()) {
                 boolean floor = court != null && block.getY() == court.center.y-1 && velocity.y < 0;
                 double t = floor ? MathHelper.clamp((court.center.y+.13-p.y)/(q.y-p.y),0,1) : 1;
@@ -430,7 +431,7 @@ public final class VolleyballEntity extends Entity {
         if (!ground) { discard(); return; }
         playSound(SoundEvents.BLOCK_SLIME_BLOCK_FALL,.55F,1.25F);
         if (shot()==Shot.SPIKE || court != null && court.rule == VolleyCourt.BEACH) {
-            net.minecraft.block.BlockState surface = getWorld().getBlockState(getBlockPos().down());
+            net.minecraft.block.BlockState surface = LoadedBlocks.stateOrAir(getWorld(), getBlockPos().down());
             world.spawnParticles(new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,surface),
                     getX(),getY(),getZ(),12,.3,.04,.3,.04);
         }

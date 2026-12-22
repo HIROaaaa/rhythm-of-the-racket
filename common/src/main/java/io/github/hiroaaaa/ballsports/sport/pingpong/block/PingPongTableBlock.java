@@ -123,6 +123,7 @@ public class PingPongTableBlock extends Block {
 		for (int u = 0; u < LENGTH; u++) {
 			for (int v = 0; v < WIDTH; v++) {
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) return null;
 				if (!world.isInBuildLimit(p) || !world.getBlockState(p).isReplaceable()) {
 					return null;
 				}
@@ -151,6 +152,7 @@ public class PingPongTableBlock extends Block {
 					continue;
 				}
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) continue;
 				world.setBlockState(p, state.with(U, u).with(V, v), Block.NOTIFY_ALL);
 			}
 		}
@@ -187,6 +189,7 @@ public class PingPongTableBlock extends Block {
 			for (int u = 0; u < LENGTH; u++) {
 				for (int v = 0; v < WIDTH; v++) {
 					BlockPos p = posFor(origin, alongX, u, v);
+					if (!world.isChunkLoaded(p)) continue;
 					if (p.equals(pos)) {
 						continue;
 					}

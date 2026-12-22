@@ -139,6 +139,7 @@ public class XiangqiTablePartBlock extends Block {
     public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, Hand hand, BlockHitResult hit) {
         BlockPos center = centerPosOf(pos, state);
         Direction facing = Direction.SOUTH;
+        if (!world.isChunkLoaded(center)) return ActionResult.PASS;
         BlockState centerState = world.getBlockState(center);
         if (centerState.contains(Properties.HORIZONTAL_FACING)) {
             facing = centerState.get(Properties.HORIZONTAL_FACING);

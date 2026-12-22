@@ -41,6 +41,7 @@ public class ScoreboardScreenHandler extends ScreenHandler {
 		if (player == null || player.getWorld() == null) {
 			return null;
 		}
+		if (!player.getWorld().isChunkLoaded(this.boardPos)) return null;
 		BlockEntity be = player.getWorld().getBlockEntity(this.boardPos);
 		return be instanceof ScoreboardBlockEntity ? (ScoreboardBlockEntity) be : null;
 	}
