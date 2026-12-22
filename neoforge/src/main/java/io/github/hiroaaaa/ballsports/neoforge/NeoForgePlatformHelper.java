@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.neoforge;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -455,7 +456,7 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 			if (event.getLevel() instanceof World world) {
 				BlockPos pos = event.getPos();
 				boolean allow = guard.allowBreak(world, event.getPlayer(), pos,
-						event.getState(), world.getBlockEntity(pos));
+						event.getState(), LoadedBlocks.entity(world, pos));
 				if (!allow) {
 					event.setCanceled(true);
 				}

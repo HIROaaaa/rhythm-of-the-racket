@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.entity;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
@@ -163,6 +164,9 @@ public class ShuttlecockEntity extends Entity {
 				server.getX() + flat.x * fwdOffset + rightFlat.x * sideOffset,
 				spawnY,
 				server.getZ() + flat.z * fwdOffset + rightFlat.z * sideOffset);
+		if (!LoadedArea.loaded(world, shuttle.getBoundingBox().offset(pos.subtract(shuttle.getPos())))) {
+			pos = Vec3d.ofBottomCenter(server.getBlockPos()).add(0, pos.y - server.getBlockPos().getY(), 0);
+		}
 		shuttle.refreshPositionAndAngles(pos.x, pos.y, pos.z, server.getYaw(), -25.0F);
 		shuttle.ownerUuid = server.getUuid();
 		shuttle.serveOwnerUuid = server.getUuid();
@@ -202,7 +206,7 @@ public class ShuttlecockEntity extends Entity {
 
 		if (!world.isClient) {
 			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
-			for (ShuttlecockEntity old : world.getEntitiesByClass(ShuttlecockEntity.class,
+			for (ShuttlecockEntity old : LoadedArea.entities(world, ShuttlecockEntity.class,
 					server.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
 				if (!old.isMatchBall()) {
 					old.refundItemBeforeDiscard();
@@ -237,7 +241,7 @@ public class ShuttlecockEntity extends Entity {
 		boolean placed = false;
 		for (int i = 0; i <= 4; i++) {
 			Vec3d cand = base.add(0.0, 0.15 * i, 0.0);
-			if (world.isSpaceEmpty(shuttle, shuttle.getBoundingBox().offset(cand.subtract(shuttle.getPos())))) {
+			if (LoadedArea.space(world, shuttle, shuttle.getBoundingBox().offset(cand.subtract(shuttle.getPos())))) {
 				pos = cand;
 				placed = true;
 				break;
@@ -247,6 +251,9 @@ public class ShuttlecockEntity extends Entity {
 			pos = new Vec3d(thrower.getX(), thrower.getEyePos().y + 0.30, thrower.getZ());
 		}
 
+		if (!LoadedArea.loaded(world, shuttle.getBoundingBox().offset(pos.subtract(shuttle.getPos())))) {
+			pos = Vec3d.ofBottomCenter(thrower.getBlockPos()).add(0, pos.y - thrower.getBlockPos().getY(), 0);
+		}
 		shuttle.refreshPositionAndAngles(pos.x, pos.y, pos.z, thrower.getYaw(), -85.0F);
 		shuttle.ownerUuid = thrower.getUuid();
 		shuttle.serveOwnerUuid = thrower.getUuid();
@@ -274,7 +281,7 @@ public class ShuttlecockEntity extends Entity {
 
 		if (!world.isClient) {
 			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
-			for (ShuttlecockEntity old : world.getEntitiesByClass(ShuttlecockEntity.class,
+			for (ShuttlecockEntity old : LoadedArea.entities(world, ShuttlecockEntity.class,
 					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
 				if (!old.isMatchBall()) {
 					old.refundItemBeforeDiscard();
@@ -534,6 +541,7 @@ public class ShuttlecockEntity extends Entity {
 
 	@Override
 	public void tick() {
+		if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
 		super.tick();
 		if (this.getWorld().isClient) {
 			tickClient();

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.card.CardSeatMenu;
 import io.github.hiroaaaa.ballsports.card.CardSettingsMenu;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
@@ -86,8 +87,8 @@ public final class XiangqiRoundScreen extends Screen {
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
                 if (mc.world != null && voice != null
-                        && mc.world.getBlockEntity(pos) instanceof XiangqiTableBlockEntity) {
-                    ((XiangqiTableBlockEntity) mc.world.getBlockEntity(pos))
+                        && LoadedBlocks.entity(mc.world, pos) instanceof XiangqiTableBlockEntity) {
+                    ((XiangqiTableBlockEntity) LoadedBlocks.entity(mc.world, pos))
                             .receiveVoiceSubtitle(seq, seatIdx, speaker, voice, mc.world.getTime());
                 }
             });

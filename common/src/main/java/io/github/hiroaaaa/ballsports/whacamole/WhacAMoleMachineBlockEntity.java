@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.whacamole;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.whacamole.core.MaidActionState;
@@ -296,7 +297,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
     }
 
     public static void tickServer(World world, BlockPos pos, BlockState state, WhacAMoleMachineBlockEntity be) {
-        if (!(world instanceof ServerWorld)) {
+        if (!(world instanceof ServerWorld) || !world.isChunkLoaded(pos)) {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
@@ -369,6 +370,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
             return;
         }
         Vec3d standSpot = findSafeStandPos(sw);
+        if (standSpot != null && !LoadedArea.seat(sw, maid, standSpot)) return;
         Vec3d fallbackFront = idealFrontStandPos();
         double distSq = standSpot != null ? maid.squaredDistanceTo(standSpot) : maid.squaredDistanceTo(fallbackFront);
         boolean atStation = distSq <= 1.35 * 1.35;

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRateTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
@@ -99,7 +100,7 @@ public final class MaidCardBehavior extends MaidCheckRateTask {
             BlockPos floor=BlockPos.ofFloored(goal).down();
             if (world.isChunkLoaded(floor) && world.getBlockState(floor).isSolidBlock(world,floor)
                     && world.getWorldBorder().contains(floor) && world.getFluidState(floor.up()).isEmpty()
-                    && world.isSpaceEmpty(maid,maid.getBoundingBox().offset(goal.subtract(maid.getPos())))) {
+                    && LoadedArea.space(world, maid,maid.getBoundingBox().offset(goal.subtract(maid.getPos())))) {
                 maid.getNavigation().stop();
                 maid.requestTeleport(goal.x,goal.y,goal.z);
             }

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.whacamole.item;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.whacamole.WhacAMole;
 import net.minecraft.block.Block;
@@ -133,8 +134,8 @@ public class WhacAMoleStallBuilderItem extends Item {
 
         // Fill supply barrel with 2 red hammers + 1 gold hammer so players can jump right in!
         BlockPos barrelPos = StructureBuilderHelper.offset(base, f, r, 4, 0, 1);
-        if (world.getBlockEntity(barrelPos) instanceof BarrelBlockEntity) {
-            BarrelBlockEntity barrel = (BarrelBlockEntity) world.getBlockEntity(barrelPos);
+        if (LoadedBlocks.entity(world, barrelPos) instanceof BarrelBlockEntity) {
+            BarrelBlockEntity barrel = (BarrelBlockEntity) LoadedBlocks.entity(world, barrelPos);
             barrel.setStack(0, new ItemStack(WhacAMole.HAMMER_RED));
             barrel.setStack(1, new ItemStack(WhacAMole.HAMMER_RED));
             barrel.setStack(2, new ItemStack(WhacAMole.HAMMER_GOLD));
@@ -148,13 +149,13 @@ public class WhacAMoleStallBuilderItem extends Item {
         StructureBuilderHelper.setBlockIfBreakable(world, signPos,
                 Blocks.DARK_OAK_WALL_SIGN.getDefaultState().with(Properties.HORIZONTAL_FACING, frontFace),
                 Block.NOTIFY_ALL);
-        if (world.getBlockEntity(signPos) instanceof SignBlockEntity) {
+        if (LoadedBlocks.entity(world, signPos) instanceof SignBlockEntity) {
             SignText text = new SignText()
                     .withColor(DyeColor.YELLOW)
                     .withGlowing(true)
                     .withMessage(1, Text.literal("★ WHAC-A-MOLE ★"))
                     .withMessage(2, Text.literal("1P · 2P · PK"));
-            ((SignBlockEntity) world.getBlockEntity(signPos)).setText(text, true);
+            ((SignBlockEntity) LoadedBlocks.entity(world, signPos)).setText(text, true);
         }
         return true;
     }

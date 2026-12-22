@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlock;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
@@ -93,11 +94,11 @@ public final class XiangqiVfxPlayer {
             BlockPos pos = entry.getKey();
             if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ
                     || !world.isChunkLoaded(pos)
-                    || !(world.getBlockState(pos).getBlock() instanceof XiangqiTableBlock)) {
+                    || !(LoadedBlocks.stateOrAir(world, pos).getBlock() instanceof XiangqiTableBlock)) {
                 it.remove();
                 continue;
             }
-            if (!(world.getBlockEntity(pos) instanceof XiangqiTableBlockEntity)) {
+            if (!(LoadedBlocks.entity(world, pos) instanceof XiangqiTableBlockEntity)) {
                 it.remove();
                 continue;
             }
@@ -120,7 +121,7 @@ public final class XiangqiVfxPlayer {
     private static void tickTimeline(ClientWorld world, BlockPos pos, Timeline tl) {
         XiangqiVfx.Event ev = tl.event;
         int t = tl.elapsed;
-        BlockState state = world.getBlockState(pos);
+        BlockState state = LoadedBlocks.stateOrAir(world, pos);
         Direction facing = state.contains(Properties.HORIZONTAL_FACING) ? state.get(Properties.HORIZONTAL_FACING) : Direction.SOUTH;
 
         double[] dst = XiangqiVfx.boardCellWorldPos(pos.getX(), pos.getY(), pos.getZ(), facing,

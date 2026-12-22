@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
@@ -449,8 +450,7 @@ public final class ScoreboardMatchRegistry {
 		}
 		if ("doubles_serve_court".equals(reasonKey) && ball.getWorld() instanceof net.minecraft.server.world.ServerWorld) {
 			net.minecraft.util.math.Box msgBox = net.minecraft.util.math.Box.of(ref, 28.0, 14.0, 28.0);
-			for (PlayerEntity p : ((net.minecraft.server.world.ServerWorld) ball.getWorld())
-					.getEntitiesByClass(PlayerEntity.class, msgBox, e -> !e.isSpectator())) {
+			for (PlayerEntity p : LoadedArea.entities(((net.minecraft.server.world.ServerWorld) ball.getWorld()), PlayerEntity.class, msgBox, e -> !e.isSpectator())) {
 				p.sendMessage(net.minecraft.text.Text.translatable("message.ballsports.scoreboard.doubles_serve_court")
 						.formatted(net.minecraft.util.Formatting.RED), false);
 			}
@@ -678,13 +678,13 @@ public final class ScoreboardMatchRegistry {
 		st.points++;
 		if (world instanceof net.minecraft.server.world.ServerWorld && findActiveMatchNear(world, Vec3d.ofCenter(origin)) == null) {
 			net.minecraft.util.math.Box nearBox = net.minecraft.util.math.Box.of(Vec3d.ofCenter(origin), 16.0, 8.0, 16.0);
-			int paddleHolders = world.getEntitiesByClass(net.minecraft.entity.LivingEntity.class, nearBox,
+			int paddleHolders = LoadedArea.entities(world, net.minecraft.entity.LivingEntity.class, nearBox,
 					e -> e.isAlive() && io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(e.getMainHandStack())).size();
 			if (paddleHolders >= 3 && (st.points & 1) == 0) {
 				int turn = (st.points / 2) & 3;
 				String sideKey = (turn == 0 || turn == 2) ? "gui.ballsports.scoreboard.team_red" : "gui.ballsports.scoreboard.team_blue";
 				int playerNum = (turn / 2) + 1;
-				for (PlayerEntity p : world.getEntitiesByClass(PlayerEntity.class, nearBox, e -> !e.isSpectator())) {
+				for (PlayerEntity p : LoadedArea.entities(world, PlayerEntity.class, nearBox, e -> !e.isSpectator())) {
 					p.sendMessage(net.minecraft.text.Text.translatable(
 							"message.ballsports.freeplay.doubles_serve_turn",
 							net.minecraft.text.Text.translatable(sideKey), playerNum)
@@ -775,11 +775,11 @@ public final class ScoreboardMatchRegistry {
 		net.minecraft.util.math.Box box = giant != null
 				? net.minecraft.util.math.Box.of(giant.center, 96.0, 18.0, 96.0)
 				: net.minecraft.util.math.Box.of(center, 24.0, 10.0, 24.0);
-		for (net.minecraft.server.network.ServerPlayerEntity player : serverWorld.getEntitiesByClass(
+		for (net.minecraft.server.network.ServerPlayerEntity player : LoadedArea.entities(serverWorld,
 				net.minecraft.server.network.ServerPlayerEntity.class, box, p -> !p.isSpectator())) {
 			clearParticipantSmash(serverWorld, player.getUuid());
 		}
-		for (net.minecraft.entity.mob.MobEntity mob : serverWorld.getEntitiesByClass(
+		for (net.minecraft.entity.mob.MobEntity mob : LoadedArea.entities(serverWorld,
 				net.minecraft.entity.mob.MobEntity.class, box, net.minecraft.entity.Entity::isAlive)) {
 			PENDING_MAID_SMASH_RESET.add(mob.getUuid());
 		}
@@ -872,8 +872,7 @@ public final class ScoreboardMatchRegistry {
 				|| "badminton_serve_wrong_court".equals(reasonKey)) {
 			if (shuttle.getWorld() instanceof ServerWorld) {
 				net.minecraft.util.math.Box msgBox = net.minecraft.util.math.Box.of(ref, 32.0, 16.0, 32.0);
-				for (PlayerEntity p : ((ServerWorld) shuttle.getWorld())
-						.getEntitiesByClass(PlayerEntity.class, msgBox, e -> !e.isSpectator())) {
+				for (PlayerEntity p : LoadedArea.entities(((ServerWorld) shuttle.getWorld()), PlayerEntity.class, msgBox, e -> !e.isSpectator())) {
 					p.sendMessage(net.minecraft.text.Text.translatable("message.ballsports.scoreboard." + reasonKey)
 							.formatted(net.minecraft.util.Formatting.RED), false);
 				}

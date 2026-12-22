@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic.Shot;
@@ -52,11 +54,11 @@ public final class VolleyDive {
         if (ball == null) return;
         // Vanilla player movement resolves the swept collision box against walls and the net.
         Vec3d step = dive.direction.multiply(.62*Math.pow(.86,t));
-        if (!p.getWorld().isSpaceEmpty(p,p.getBoundingBox().stretch(step))) step = Vec3d.ZERO;
+        if (!LoadedArea.space(p.getWorld(), p,p.getBoundingBox().stretch(step))) step = Vec3d.ZERO;
         p.setVelocity(step.x,t <= 1 ? .12 : Math.max(-.24,.2-.08*t),step.z);
         p.velocityModified = true;
         if (t%3==0) ((ServerWorld)p.getWorld()).spawnParticles(
-                p.getWorld().getBlockState(p.getBlockPos().down()).isOf(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.BEACH_SAND)
+                LoadedBlocks.stateOrAir(p.getWorld(), p.getBlockPos().down()).isOf(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.BEACH_SAND)
                         ? new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,net.minecraft.block.Blocks.SAND.getDefaultState())
                         : ParticleTypes.POOF,p.getX(),p.getY()+.08,p.getZ(),2,.15,.03,.15,.01);
     }

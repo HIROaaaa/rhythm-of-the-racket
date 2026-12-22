@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.whacamole.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.whacamole.WhacAMole;
 import io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlock;
@@ -67,7 +68,7 @@ public final class WhacAMoleClient {
                 if (mc.world == null) {
                     return;
                 }
-                BlockEntity be = mc.world.getBlockEntity(pos);
+                BlockEntity be = LoadedBlocks.entity(mc.world, pos);
                 if (be instanceof WhacAMoleMachineBlockEntity) {
                     ((WhacAMoleMachineBlockEntity) be).applyClientSync(
                             running, modeId, phaseId, remTicks, scoreA, scoreB,
@@ -105,7 +106,7 @@ public final class WhacAMoleClient {
                 }
                 if (mc.player != null && attackerId == mc.player.getId()
                         && outcomeOrd != WhacAMoleEngine.HitOutcome.MISS.ordinal()) {
-                    BlockEntity be = mc.world.getBlockEntity(pos);
+                    BlockEntity be = LoadedBlocks.entity(mc.world, pos);
                     if (be instanceof WhacAMoleMachineBlockEntity && hole >= 0 && hole < 9) {
                         WhacAMoleMachineBlockEntity m = (WhacAMoleMachineBlockEntity) be;
                         double[] off = WhacAMoleGeometry.localToWorldOffset(
@@ -150,10 +151,10 @@ public final class WhacAMoleClient {
         }
         BlockHitResult bhr = (BlockHitResult) hit;
         BlockPos bp = bhr.getBlockPos();
-        if (!mc.world.getBlockState(bp).isOf(WhacAMole.MACHINE)) {
+        if (!LoadedBlocks.stateOrAir(mc.world, bp).isOf(WhacAMole.MACHINE)) {
             return;
         }
-        BlockEntity be = mc.world.getBlockEntity(bp);
+        BlockEntity be = LoadedBlocks.entity(mc.world, bp);
         if (!(be instanceof WhacAMoleMachineBlockEntity)) {
             return;
         }
@@ -162,7 +163,7 @@ public final class WhacAMoleClient {
             return;
         }
         int yawDeg = WhacAMoleMachineBlock.facingToYawDegrees(
-                mc.world.getBlockState(bp).get(Properties.HORIZONTAL_FACING));
+                LoadedBlocks.stateOrAir(mc.world, bp).get(Properties.HORIZONTAL_FACING));
         Vec3d hp = bhr.getPos();
         double[] local = WhacAMoleGeometry.worldOffsetToLocal(hp.x - bp.getX(), hp.z - bp.getZ(), yawDeg);
         int hole = WhacAMoleGeometry.pickHoleFromLocal(local[0], local[1]);

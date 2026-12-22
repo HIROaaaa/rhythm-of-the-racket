@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
@@ -87,7 +88,7 @@ public class ScoreboardBlock extends BlockWithEntity {
 	@Override
 	public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
 		if (!state.isOf(newState.getBlock()) && world instanceof net.minecraft.server.world.ServerWorld) {
-			BlockEntity be = world.getBlockEntity(pos);
+			BlockEntity be = LoadedBlocks.entity(world, pos);
 			if (be instanceof ScoreboardBlockEntity) {
 				((ScoreboardBlockEntity) be).onBoardBroken((net.minecraft.server.world.ServerWorld) world);
 			}
@@ -99,7 +100,7 @@ public class ScoreboardBlock extends BlockWithEntity {
 	protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
 								 BlockHitResult hit) {
 		if (!world.isClient && player instanceof net.minecraft.server.network.ServerPlayerEntity) {
-			BlockEntity be = world.getBlockEntity(pos);
+			BlockEntity be = LoadedBlocks.entity(world, pos);
 			if (be instanceof ScoreboardBlockEntity) {
 				ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
 				io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.openExtendedScreen(

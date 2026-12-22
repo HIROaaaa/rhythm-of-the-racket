@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.whacamole;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import com.mojang.serialization.MapCodec;
 import io.github.hiroaaaa.ballsports.whacamole.core.WhacAMoleGeometry;
 import io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem;
@@ -93,7 +94,7 @@ public class WhacAMoleMachineBlock extends BlockWithEntity {
         if (world.isClient) {
             return ActionResult.SUCCESS;
         }
-        BlockEntity be = world.getBlockEntity(pos);
+        BlockEntity be = LoadedBlocks.entity(world, pos);
         if (!(be instanceof WhacAMoleMachineBlockEntity) || !(player instanceof ServerPlayerEntity)) {
             return ActionResult.PASS;
         }
@@ -126,7 +127,7 @@ public class WhacAMoleMachineBlock extends BlockWithEntity {
     @Override
     protected void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
         if (!state.isOf(newState.getBlock())) {
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = LoadedBlocks.entity(world, pos);
             if (be instanceof WhacAMoleMachineBlockEntity) {
                 ((WhacAMoleMachineBlockEntity) be).onMachineDestroyed();
             }

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.client.AirClient;
 import io.github.hiroaaaa.ballsports.card.MinigameCameraPreset;
@@ -579,7 +580,7 @@ public final class TableTopDownCamera {
             MahjongSeatEntity seatEnt = (MahjongSeatEntity) vehicle;
             BlockPos pos = seatEnt.getTablePos();
             if (pos != null && mc.world.isChunkLoaded(pos)) {
-                BlockEntity be = mc.world.getBlockEntity(pos);
+                BlockEntity be = LoadedBlocks.entity(mc.world, pos);
                 if (be instanceof MahjongTableBlockEntity && !be.isRemoved()) {
                     int seatIdx = seatEnt.getSeatIndex();
                     STATE.updateSession(true, KIND_MAHJONG, pos.getX(), pos.getY(), pos.getZ(), seatIdx);
@@ -616,7 +617,7 @@ public final class TableTopDownCamera {
             XiangqiSeatEntity seatEnt = (XiangqiSeatEntity) vehicle;
             BlockPos pos = seatEnt.getTablePos();
             if (pos != null && mc.world.isChunkLoaded(pos)) {
-                BlockEntity be = mc.world.getBlockEntity(pos);
+                BlockEntity be = LoadedBlocks.entity(mc.world, pos);
                 if (be instanceof XiangqiTableBlockEntity && !be.isRemoved()) {
                     STATE.updateSession(true, KIND_XIANGQI, pos.getX(), pos.getY(), pos.getZ(), seatEnt.getSeatIndex());
                     if (!prevSeated || prevKind != KIND_XIANGQI || prevSeat != seatEnt.getSeatIndex()
@@ -675,7 +676,7 @@ public final class TableTopDownCamera {
         if (hitPos == null || !mc.world.isChunkLoaded(hitPos)) {
             return null;
         }
-        BlockState st = mc.world.getBlockState(hitPos);
+        BlockState st = LoadedBlocks.stateOrAir(mc.world, hitPos);
         BlockPos center = null;
         int kind = KIND_NONE;
         if (st.getBlock() instanceof XiangqiTableBlock) {
@@ -707,7 +708,7 @@ public final class TableTopDownCamera {
         if (center == null || mc.world == null || !mc.world.isChunkLoaded(center)) {
             return false;
         }
-        BlockEntity be = mc.world.getBlockEntity(center);
+        BlockEntity be = LoadedBlocks.entity(mc.world, center);
         if (be == null || be.isRemoved()) {
             return false;
         }
@@ -818,7 +819,7 @@ public final class TableTopDownCamera {
             feltY = pos.getY() + XiangqiVfx.BOARD_TOP_Y;
             centerZ = pos.getZ() + 0.5D;
             Direction facing = Direction.SOUTH;
-            if (area != null && area.getBlockState(pos).contains(Properties.HORIZONTAL_FACING)) {
+            if (area instanceof net.minecraft.world.World && ((net.minecraft.world.World) area).isChunkLoaded(pos) && area.getBlockState(pos).contains(Properties.HORIZONTAL_FACING)) {
                 facing = area.getBlockState(pos).get(Properties.HORIZONTAL_FACING);
             }
             seatFacingYaw = TableTopDownMath.xiangqiSeatFacingYaw(

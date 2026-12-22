@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.core.match;
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.volleyball.*;
 import io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRuleConfig;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic;
@@ -1641,19 +1642,19 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		double rx = venue != null ? venue.halfAlong + 28.0 : 28.0;
 		double rz = venue != null ? venue.halfAcross + 24.0 : 24.0;
 		Box clearBox = Box.of(center, rx * 2.0, 96.0, rz * 2.0);
-		List<ShuttlecockEntity> shuttles = serverWorld.getEntitiesByClass(ShuttlecockEntity.class, clearBox, s -> true);
+		List<ShuttlecockEntity> shuttles = LoadedArea.entities(serverWorld, ShuttlecockEntity.class, clearBox, s -> true);
 		for (int i = 0; i < shuttles.size(); i++) {
 			shuttles.get(i).discardFromMatchCleanup();
 		}
-		List<PingPongBallEntity> balls = serverWorld.getEntitiesByClass(PingPongBallEntity.class, clearBox, b -> true);
+		List<PingPongBallEntity> balls = LoadedArea.entities(serverWorld, PingPongBallEntity.class, clearBox, b -> true);
 		for (int i = 0; i < balls.size(); i++) {
 			balls.get(i).discardFromMatchCleanup();
 		}
-		List<ItemEntity> drops = serverWorld.getEntitiesByClass(ItemEntity.class, clearBox, d -> MatchBallHelper.isMatchBall(d.getStack()));
+		List<ItemEntity> drops = LoadedArea.entities(serverWorld, ItemEntity.class, clearBox, d -> MatchBallHelper.isMatchBall(d.getStack()));
 		for (int i = 0; i < drops.size(); i++) {
 			MatchBallHelper.discardIfMatchBallItemEntity(drops.get(i));
 		}
-		List<ServerPlayerEntity> players = serverWorld.getEntitiesByClass(ServerPlayerEntity.class, clearBox, p -> !p.isSpectator());
+		List<ServerPlayerEntity> players = LoadedArea.entities(serverWorld, ServerPlayerEntity.class, clearBox, p -> !p.isSpectator());
 		for (int i = 0; i < players.size(); i++) {
 			io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker.get(players.get(i)).pendingBadmintonServeTicks = 0;
 		}
@@ -1933,7 +1934,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		double rz = venue != null ? (venue.halfAcross + 16.0) * 2.0 : 36.0;
 		Box search = Box.of(venue != null ? venue.center : Vec3d.ofCenter(this.pos), rx, 12.0, rz);
 		UUID targetCur = isA ? (slotOne ? this.participantA : this.participantA2) : (slotOne ? this.participantB : this.participantB2);
-		List<MobEntity> candidates = world.getEntitiesByClass(MobEntity.class, search,
+		List<MobEntity> candidates = LoadedArea.entities(world, MobEntity.class, search,
 				e -> e.isAlive() && (isBilliardsMode() ? isBilliardsMaid(world, e) : isVolley() ? VolleySession.isMaid(e) : isMobHoldingPaddle(e))
 						&& (!isParticipant(e.getUuid()) || e.getUuid().equals(targetCur)));
 		if (candidates.isEmpty()) {
@@ -2021,7 +2022,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		}
 
 		Box search = Box.of(center, (halfAlong + 34.0) * 2.0, 12.0, (halfAcross + 26.0) * 2.0);
-		List<LivingEntity> all = world.getEntitiesByClass(LivingEntity.class, search,
+		List<LivingEntity> all = LoadedArea.entities(world, LivingEntity.class, search,
 				e -> e.isAlive() && !e.isSpectator() && isEntityHoldingAnyPaddle(e));
 		int added = 0;
 		for (int i = 0; i < all.size(); i++) {
@@ -2835,7 +2836,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return;
 		}
 		Box box = Box.of(Vec3d.ofCenter(this.pos), 28.0, 14.0, 28.0);
-		for (PlayerEntity p : ((ServerWorld) this.world).getEntitiesByClass(PlayerEntity.class, box, e -> !e.isSpectator())) {
+		for (PlayerEntity p : LoadedArea.entities(((ServerWorld) this.world), PlayerEntity.class, box, e -> !e.isSpectator())) {
 			p.sendMessage(message, false);
 		}
 	}
@@ -2880,7 +2881,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return;
 		}
 		Box box = Box.of(Vec3d.ofCenter(this.pos), 28.0, 14.0, 28.0);
-		for (PlayerEntity p : ((ServerWorld) this.world).getEntitiesByClass(PlayerEntity.class, box, e -> !e.isSpectator())) {
+		for (PlayerEntity p : LoadedArea.entities(((ServerWorld) this.world), PlayerEntity.class, box, e -> !e.isSpectator())) {
 			p.sendMessage(message, true);
 		}
 	}
@@ -3026,11 +3027,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		ScoreboardMatchRegistry.reclaimNearbyMaidsInBox(
 				serverWorld, venueBox, this.pos, this.matchSession, false, null);
 		if (isVolley()) {
-			for (ItemEntity drop : serverWorld.getEntitiesByClass(ItemEntity.class, venueBox,
+			for (ItemEntity drop : LoadedArea.entities(serverWorld, ItemEntity.class, venueBox,
 					d -> MatchBallHelper.matchesSession(d.getStack(), pos, matchSession))) drop.discard();
 			return;
 		}
-		List<ShuttlecockEntity> shuttles = serverWorld.getEntitiesByClass(
+		List<ShuttlecockEntity> shuttles = LoadedArea.entities(serverWorld,
 				ShuttlecockEntity.class, venueBox,
 				s -> s != null && !s.isRemoved() && (s.isMatchBall() || this.pos.equals(s.getMatchBoardPos())));
 		for (int i = 0; i < shuttles.size(); i++) {
@@ -3039,7 +3040,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				s.discard();
 			}
 		}
-		List<PingPongBallEntity> balls = serverWorld.getEntitiesByClass(
+		List<PingPongBallEntity> balls = LoadedArea.entities(serverWorld,
 				PingPongBallEntity.class, venueBox,
 				b -> b != null && !b.isRemoved() && (b.isMatchBall() || this.pos.equals(b.getMatchBoardPos())));
 		for (int i = 0; i < balls.size(); i++) {
@@ -3048,7 +3049,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				b.discard();
 			}
 		}
-		List<ItemEntity> drops = serverWorld.getEntitiesByClass(
+		List<ItemEntity> drops = LoadedArea.entities(serverWorld,
 				ItemEntity.class, venueBox, d -> MatchBallHelper.isMatchBall(d.getStack()));
 		for (int i = 0; i < drops.size(); i++) {
 			MatchBallHelper.discardIfMatchBallItemEntity(drops.get(i));
@@ -3110,14 +3111,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private boolean hasLiveMatchProjectile(ServerWorld serverWorld, Box venueBox) {
-		List<ShuttlecockEntity> shuttles = serverWorld.getEntitiesByClass(
+		List<ShuttlecockEntity> shuttles = LoadedArea.entities(serverWorld,
 				ShuttlecockEntity.class, venueBox,
 				s -> s != null && !s.isRemoved()
 						&& (s.isMatchBall() || (!s.isPointEnded() && !s.isReturning())));
 		if (!shuttles.isEmpty()) {
 			return true;
 		}
-		List<PingPongBallEntity> balls = serverWorld.getEntitiesByClass(
+		List<PingPongBallEntity> balls = LoadedArea.entities(serverWorld,
 				PingPongBallEntity.class, venueBox,
 				b -> b != null && !b.isRemoved()
 						&& (b.isMatchBall() || (!b.isPointEnded() && !b.isReturning())));
