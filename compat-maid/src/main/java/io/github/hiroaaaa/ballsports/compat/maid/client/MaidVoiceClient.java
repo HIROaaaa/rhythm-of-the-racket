@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import com.github.tartaricacid.touhoulittlemaid.client.sound.data.MaidAISoundInstance;
 import com.github.tartaricacid.touhoulittlemaid.client.sound.data.MaidSoundInstance;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -67,8 +68,8 @@ final class MaidVoiceClient {
 		boolean inXiangqiRound = false;
 		if (maid.getVehicle() instanceof XiangqiSeatEntity) {
 			XiangqiSeatEntity xqSeat = (XiangqiSeatEntity) maid.getVehicle();
-			if (maid.getWorld() != null && maid.getWorld().getBlockEntity(xqSeat.getTablePos()) instanceof XiangqiTableBlockEntity) {
-				XiangqiTableBlockEntity xqTable = (XiangqiTableBlockEntity) maid.getWorld().getBlockEntity(xqSeat.getTablePos());
+			if (maid.getWorld() != null && LoadedBlocks.entity(maid.getWorld(), xqSeat.getTablePos()) instanceof XiangqiTableBlockEntity) {
+				XiangqiTableBlockEntity xqTable = (XiangqiTableBlockEntity) LoadedBlocks.entity(maid.getWorld(), xqSeat.getTablePos());
 				inXiangqiRound = xqTable.playing();
 			}
 		}

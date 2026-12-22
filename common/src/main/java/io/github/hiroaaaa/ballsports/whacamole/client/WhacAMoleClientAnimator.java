@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.whacamole.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlock;
 import io.github.hiroaaaa.ballsports.whacamole.core.MaidActionState;
@@ -328,7 +329,7 @@ public final class WhacAMoleClientAnimator {
         if (e.machinePos == null || e.targetHole < 0 || e.targetHole >= 9 || maid.getWorld() == null) {
             return;
         }
-        BlockState st = maid.getWorld().getBlockState(e.machinePos);
+        BlockState st = LoadedBlocks.stateOrAir(maid.getWorld(), e.machinePos);
         if (!st.contains(Properties.HORIZONTAL_FACING)) {
             return;
         }

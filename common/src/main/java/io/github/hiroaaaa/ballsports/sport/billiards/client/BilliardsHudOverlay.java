@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
@@ -65,8 +66,8 @@ public final class BilliardsHudOverlay {
 		context.drawCenteredTextWithShadow(client.textRenderer, status, cx, 29, 0xFFFFFFFF);
 
 		if (!table.isPractice() && table.getSeriesBoard() != null
-				&& client.world.getBlockEntity(table.getSeriesBoard()) instanceof ScoreboardBlockEntity) {
-			ScoreboardBlockEntity board = (ScoreboardBlockEntity) client.world.getBlockEntity(table.getSeriesBoard());
+				&& LoadedBlocks.entity(client.world, table.getSeriesBoard()) instanceof ScoreboardBlockEntity) {
+			ScoreboardBlockEntity board = (ScoreboardBlockEntity) LoadedBlocks.entity(client.world, table.getSeriesBoard());
 			Text rackScore = Text.translatable("hud.ballsports.billiards.series", board.getGamesA(), board.getGamesB(),
 					(board.getBestOf() + 1) / 2);
 			context.drawCenteredTextWithShadow(client.textRenderer, rackScore, cx, 15, 0xFFFFD278);

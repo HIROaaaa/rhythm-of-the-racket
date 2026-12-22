@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.aeroplane.*;
 import io.github.hiroaaaa.ballsports.card.*;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
@@ -126,10 +127,10 @@ public final class AirClient {
         CardTableBlockEntity t=seated(mc);
         if (t!=null || mc.world==null || !(mc.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult)) return t;
         BlockPos pos=((net.minecraft.util.hit.BlockHitResult)mc.crosshairTarget).getBlockPos();
-        net.minecraft.block.BlockState state=mc.world.getBlockState(pos);
+        net.minecraft.block.BlockState state=LoadedBlocks.stateOrAir(mc.world, pos);
         if (state.getBlock() instanceof CardTablePartBlock) pos=CardTablePartBlock.centerPosOf(pos,state);
         else if (!(state.getBlock() instanceof CardTableBlock)) return null;
-        net.minecraft.block.entity.BlockEntity be=mc.world.getBlockEntity(pos);
+        net.minecraft.block.entity.BlockEntity be=LoadedBlocks.entity(mc.world, pos);
         if (!(be instanceof CardTableBlockEntity)) return null;
         t=(CardTableBlockEntity)be;
         return t.board()?t:null;

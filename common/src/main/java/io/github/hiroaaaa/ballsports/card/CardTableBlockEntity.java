@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.aeroplane.AirGame;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
@@ -1078,6 +1079,7 @@ public class CardTableBlockEntity extends BlockEntity {
             UUID maidId=maids[i];
             if (maidId==null || owners[i]!=null) continue;
             Entity maid=server.getEntity(maidId);
+            if (!LoadedArea.seat(server,maid,chair(i,0))) continue;
             boolean alive=maid!=null && maid.isAlive() && !maid.isRemoved();
             double distSq=alive?maid.squaredDistanceTo(center):Double.MAX_VALUE;
             if (!alive || distSq > SEAT_REACH*SEAT_REACH) {
@@ -1107,6 +1109,7 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private boolean canMoveMaid(int from,int to) {
+        if (owners[from]!=null) return LoadedArea.seat(world,((ServerWorld)world).getEntity(owners[from]),chair(to,0));
         if (maids[from]==null) return true;
         Entity maid=((ServerWorld)world).getEntity(maids[from]);
         return maid!=null && SeatSpace.clear(maid,pos,chair(to,0));
@@ -1482,7 +1485,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (action==27 && s>=0 && !playing && !ready(s)) {
             for (int j=1;j<rules.seats();j++) {
                 int target=(s+j)%rules.seats();
-                if (occupant(target)!=null) continue;
+                if (occupant(target)!=null || !LoadedArea.seat(world,player,chair(target,0))) continue;
                 owners[target]=owners[s];
                 owners[s]=null;
                 CardSeatEntity.relocate(this,target,player);
@@ -2085,11 +2088,9 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     public static void serverTick(World world, BlockPos pos, BlockState state, CardTableBlockEntity table) {
+        if (!(world instanceof ServerWorld) || !world.isChunkLoaded(pos)) return;
         if ((table.firstTick || world.getTime()%10==0) && table.refreshSeats()) table.sync();
-        if (table.firstTick) {
-            CardTableBlock.placeParts(world,pos);
-            table.syncShapeState();
-        }
+        if (table.firstTick || (table.pendingParts && world.getTime()%10==0)) table.syncShapeState();
         table.firstTick=false;
         if (!table.board() && world.getTime()%10==0) table.updateWatchers(false);
         if (world.getTime()%10==0) table.reconcileMaidSeats((ServerWorld)world);
@@ -2166,9 +2167,12 @@ public class CardTableBlockEntity extends BlockEntity {
         }
     }
 
+    private boolean pendingParts;
+
     private void syncShapeState() {
         if (world != null && !world.isClient) {
-            CardTableBlock.syncShapeState(world, pos, this);
+            pendingParts = !LoadedArea.loaded(world, new net.minecraft.util.math.Box(pos).expand(2,0,2));
+            if (!pendingParts) CardTableBlock.syncShapeState(world, pos, this);
         }
     }
 

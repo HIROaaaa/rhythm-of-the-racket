@@ -198,7 +198,7 @@ public final class SeatSafetyHelper {
                             && world.getBlockState(floor).isSolidBlock(world, floor)
                             && world.getFluidState(floor.up()).isEmpty()
                             && world.getFluidState(floor.up(2)).isEmpty()
-                            && world.isSpaceEmpty(rider, rider.getDimensions(EntityPose.STANDING).getBoxAt(p))) {
+                            && LoadedArea.space(world, rider, rider.getDimensions(EntityPose.STANDING).getBoxAt(p))) {
                         return p;
                     }
                 }
@@ -206,7 +206,8 @@ public final class SeatSafetyHelper {
         }
         double[] fb = fallbackStandCoords(origin.x, originPos.getY(), origin.z,
                 seatPos.x, seatPos.z, FALLBACK_EXIT_RADIUS);
-        return new Vec3d(fb[0], fb[1], fb[2]);
+        Vec3d fallback = new Vec3d(fb[0], fb[1], fb[2]);
+        return LoadedArea.seat(world, rider, fallback) ? fallback : rider.getPos();
     }
 
     public static boolean dismountEntitySafely(Entity rider, boolean suppressCallback) {

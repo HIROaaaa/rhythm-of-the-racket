@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
@@ -1062,6 +1063,8 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         for (int i = 0; i < 2; i++) {
             if (maids[i] == null || owners[i] != null) continue;
             Entity ent = sw.getEntity(maids[i]);
+            if (!LoadedArea.seat(sw, ent, XiangqiSeatEntity.seatWorldPos(pos,
+                    getCachedState().get(net.minecraft.state.property.Properties.HORIZONTAL_FACING), i))) continue;
             boolean missing = ent == null || !ent.isAlive() || ent.isRemoved();
             if (missing && ++missingMaidChecks[i] < 20) continue;
             missingMaidChecks[i] = 0;
@@ -1383,7 +1386,8 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
-        if (table.firstTick) {
+        if (!world.isChunkLoaded(pos)) return;
+        if (table.firstTick && LoadedArea.loaded(world, new net.minecraft.util.math.Box(pos).expand(1,0,1))) {
             XiangqiTableBlock.placeParts(world, pos);
             XiangqiTableBlock.syncPartFacings(world, pos, state);
             table.firstTick = false;

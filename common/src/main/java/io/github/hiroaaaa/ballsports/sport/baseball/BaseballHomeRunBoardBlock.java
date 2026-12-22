@@ -31,6 +31,6 @@ public final class BaseballHomeRunBoardBlock extends Block {
 
 	@Override
 	public void scheduledTick(BlockState state, ServerWorld world, BlockPos pos, Random random) {
-		world.setBlockState(pos, state.with(Properties.LIT, false), Block.NOTIFY_LISTENERS);
+		if (world.isChunkLoaded(pos)) world.setBlockState(pos, state.with(Properties.LIT, false), Block.NOTIFY_LISTENERS);
 	}
 }

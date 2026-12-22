@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.match.*;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.*;
@@ -61,7 +62,7 @@ public final class VolleySession {
             if (id != null && ScoreboardMatchRegistry.findActiveMatchForParticipant(world,id) != null) return false;
         }
         VolleyPractice.stop(world,court);
-        for (VolleyballEntity ball : world.getEntitiesByClass(VolleyballEntity.class,net.minecraft.util.math.Box.of(
+        for (VolleyballEntity ball : LoadedArea.entities(world, VolleyballEntity.class,net.minecraft.util.math.Box.of(
                 court.center,48,48,48), e -> !e.dead() && e.belongsTo(court))) ball.finishPractice();
         return true;
     }

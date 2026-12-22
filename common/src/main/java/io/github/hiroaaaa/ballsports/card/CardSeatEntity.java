@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
 import io.github.hiroaaaa.ballsports.core.util.TableMaidLook;
@@ -61,6 +62,7 @@ public final class CardSeatEntity extends Entity {
 
     static boolean mount(CardTableBlockEntity table,int index,Entity rider) {
         if (rider==null || table==null || table.getWorld()==null) return false;
+        if (!table.getWorld().isChunkLoaded(table.getPos()) || !LoadedArea.seat(table.getWorld(),rider,table.chair(index,0))) return false;
         if (!(rider instanceof PlayerEntity) && !SeatSpace.clear(rider, table.getPos(), table.chair(index,0))) return false;
         if (rider.getVehicle() instanceof CardSeatEntity) {
             CardSeatEntity current=(CardSeatEntity)rider.getVehicle();
@@ -117,6 +119,7 @@ public final class CardSeatEntity extends Entity {
 
     private void follow(CardTableBlockEntity table,int index,Entity rider,boolean first) {
         Vec3d p=table.chair(index,0);
+        if (!LoadedArea.seat(getWorld(),rider,p)) return;
         Vec3d dir=p.subtract(Vec3d.ofBottomCenter(center()));
         float yaw=(float)Math.toDegrees(Math.atan2(dir.x,-dir.z));
         boolean moved=first || squaredDistanceTo(p)>1e-8;
@@ -140,10 +143,13 @@ public final class CardSeatEntity extends Entity {
     }
 
     @Override public void tick() {
+        if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
         super.tick();
         if (getWorld().isClient) return;
-        CardTableBlockEntity table=table();
         Entity rider=getFirstPassenger();
+        // An unloaded anchor is not evidence that the table was broken.
+        if (rider!=null && rider.isAlive() && !getWorld().isChunkLoaded(center())) return;
+        CardTableBlockEntity table=table();
         if (table!=null && rider!=null && rider.isAlive()) {
             int seat=table.seatOf(rider.getUuid());
             if (seat>=0) {
@@ -197,8 +203,8 @@ public final class CardSeatEntity extends Entity {
             if (w.isChunkLoaded(floor) && w.getWorldBorder().contains(floor)
                     && w.getBlockState(floor).isSolidBlock(w,floor) && w.getFluidState(floor.up()).isEmpty()
                     && w.getFluidState(floor.up(2)).isEmpty()
-                    && w.isSpaceEmpty(rider,rider.getDimensions(net.minecraft.entity.EntityPose.STANDING).getBoxAt(p))) return p;
+                    && LoadedArea.space(w, rider,rider.getDimensions(net.minecraft.entity.EntityPose.STANDING).getBoxAt(p))) return p;
         }
-        return super.updatePassengerForDismount(rider);
+        return getPos();
     }
 }

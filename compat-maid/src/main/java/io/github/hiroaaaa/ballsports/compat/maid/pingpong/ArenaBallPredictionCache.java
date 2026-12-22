@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.pingpong;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidBallSportsTask;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -271,7 +272,7 @@ public final class ArenaBallPredictionCache {
 		} else {
 			UUID lastTeamHitter = ball.getLastTeamHitterUuid(targetSideSign);
 			double boxSpan = table.isGiant ? 136.0 : 28.0;
-			List<EntityMaid> nearby = world.getEntitiesByClass(
+			List<EntityMaid> nearby = LoadedArea.entities(world,
 					EntityMaid.class,
 					Box.of(table.center, boxSpan, 18.0, boxSpan),
 					m -> m.isAlive()

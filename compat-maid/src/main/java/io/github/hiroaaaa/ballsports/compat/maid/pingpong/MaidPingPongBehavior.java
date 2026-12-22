@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.pingpong;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
@@ -2634,7 +2635,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			}
 		}
 		Box search = Box.of(tableCenter, 16.0, 6.0, 16.0);
-		for (EntityMaid other : world.getEntitiesByClass(EntityMaid.class, search,
+		for (EntityMaid other : LoadedArea.entities(world, EntityMaid.class, search,
 				e -> e != maid && e.isAlive()
 						&& PingPongPaddleItem.isPingPongPaddle(e.getMainHandStack())
 						&& MaidSportsMovement.hasSportsTask(e))) {
@@ -2643,7 +2644,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 				return other;
 			}
 		}
-		for (PlayerEntity p : world.getEntitiesByClass(PlayerEntity.class, search,
+		for (PlayerEntity p : LoadedArea.entities(world, PlayerEntity.class, search,
 				pl -> !pl.isSpectator() && pl.isAlive() && MaidPingPongCompat.isPlayerHoldingAnyPaddle(pl))) {
 			double pU = p.getPos().subtract(tableCenter).dotProduct(uAxis);
 			if ((sideSign >= 0 && pU > TableGeometry.TABLE_HALF_ALONG - 0.10)
@@ -2691,7 +2692,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 
 		double span = table.isGiant ? 136.0 : 22.0;
 		Box search = Box.of(tableCenter, span, 14.0, span);
-		List<EntityMaid> otherMaids = world.getEntitiesByClass(EntityMaid.class, search,
+		List<EntityMaid> otherMaids = LoadedArea.entities(world, EntityMaid.class, search,
 				other -> other != maid && other.isAlive()
 						&& PingPongPaddleItem.isPingPongPaddle(other.getMainHandStack())
 						&& MaidSportsMovement.hasSportsTask(other));
@@ -2705,7 +2706,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			}
 		}
 
-		List<PlayerEntity> players = world.getEntitiesByClass(PlayerEntity.class, search,
+		List<PlayerEntity> players = LoadedArea.entities(world, PlayerEntity.class, search,
 				p -> !p.isSpectator() && p.isAlive());
 		PlayerEntity bestPlayer = null;
 		double bestPlayerDist = Double.MAX_VALUE;
@@ -2740,7 +2741,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	private PingPongBallEntity findActiveBall(ServerWorld world, TableGeometry.TableSpec table) {
 		double span = table.isGiant ? 136.0 : 24.0;
 		Box search = Box.of(table.center, span, table.isGiant ? 96.0 : 48.0, span);
-		List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, search, b -> !b.isRemoved());
+		List<PingPongBallEntity> balls = LoadedArea.entities(world, PingPongBallEntity.class, search, b -> !b.isRemoved());
 		PingPongBallEntity best = null;
 		double bestDist = Double.MAX_VALUE;
 		for (PingPongBallEntity b : balls) {

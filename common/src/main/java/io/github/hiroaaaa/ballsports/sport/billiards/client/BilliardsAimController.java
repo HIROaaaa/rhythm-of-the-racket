@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
@@ -905,21 +906,21 @@ public final class BilliardsAimController {
 	private static BilliardsTableBlockEntity lookedAtTable(MinecraftClient client) {
 		if (client.crosshairTarget instanceof BlockHitResult && client.crosshairTarget.getType() == HitResult.Type.BLOCK) {
 			BlockPos hitPos = ((BlockHitResult) client.crosshairTarget).getBlockPos();
-			BlockState st = client.world.getBlockState(hitPos);
+			BlockState st = LoadedBlocks.stateOrAir(client.world, hitPos);
 			if (st.getBlock() instanceof BilliardsTableBlock) {
-				BlockEntity be = client.world.getBlockEntity(hitPos);
+				BlockEntity be = LoadedBlocks.entity(client.world, hitPos);
 				if (be instanceof BilliardsTableBlockEntity) {
 					return (BilliardsTableBlockEntity) be;
 				}
 			} else if (st.getBlock() instanceof BilliardsTablePartBlock) {
 				BlockPos center = BilliardsTablePartBlock.centerPosOf(hitPos, st);
-				BlockEntity be = client.world.getBlockEntity(center);
+				BlockEntity be = LoadedBlocks.entity(client.world, center);
 				if (be instanceof BilliardsTableBlockEntity) {
 					return (BilliardsTableBlockEntity) be;
 				}
 			} else if (st.getBlock() instanceof SnookerTablePartBlock) {
 				BlockPos center = SnookerTablePartBlock.centerPosOf(hitPos, st);
-				BlockEntity be = client.world.getBlockEntity(center);
+				BlockEntity be = LoadedBlocks.entity(client.world, center);
 				if (be instanceof BilliardsTableBlockEntity) {
 					return (BilliardsTableBlockEntity) be;
 				}
@@ -932,7 +933,7 @@ public final class BilliardsAimController {
 		if (client == null || client.world == null || pos == null || !client.world.isChunkLoaded(pos)) {
 			return null;
 		}
-		BlockEntity be = client.world.getBlockEntity(pos);
+		BlockEntity be = LoadedBlocks.entity(client.world, pos);
 		return be instanceof BilliardsTableBlockEntity ? (BilliardsTableBlockEntity) be : null;
 	}
 }

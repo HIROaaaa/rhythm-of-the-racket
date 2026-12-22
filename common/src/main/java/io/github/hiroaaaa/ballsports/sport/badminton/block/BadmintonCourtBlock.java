@@ -265,7 +265,7 @@ public class BadmintonCourtBlock extends Block {
 	}
 
 	private static BlockPos findCoreNear(World world, BlockPos floorPos) {
-		if (world.getBlockState(floorPos).isOf(ModBlocks.BADMINTON_CORE)) {
+		if (world.isChunkLoaded(floorPos) && world.getBlockState(floorPos).isOf(ModBlocks.BADMINTON_CORE)) {
 			return floorPos;
 		}
 		for (int dx = -(LENGTH - 1); dx <= LENGTH - 1; dx++) {

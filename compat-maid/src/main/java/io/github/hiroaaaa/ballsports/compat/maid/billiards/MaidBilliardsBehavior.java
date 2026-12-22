@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.billiards;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRateTask;
@@ -543,7 +544,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		BallState cue = table.getMatchEngine().findBall(BallId.CUE_BALL);
 		if (cue == null || cue.isPocketed() || !isWalkableStandPos(world, pos)
 				|| Math.abs(pos.y - table.getPos().getY()) > 0.5
-				|| !world.isSpaceEmpty(maid, maid.getBoundingBox().offset(pos.subtract(maid.getPos())).stretch(0, Math.max(0, 2 - maid.getHeight()), 0))) {
+				|| !LoadedArea.space(world, maid, maid.getBoundingBox().offset(pos.subtract(maid.getPos())).stretch(0, Math.max(0, 2 - maid.getHeight()), 0))) {
 			return false;
 		}
 		double[] local = BilliardsTableCoords.worldToLocal(table.getPos(), table.getFacing(), pos.x, pos.z);

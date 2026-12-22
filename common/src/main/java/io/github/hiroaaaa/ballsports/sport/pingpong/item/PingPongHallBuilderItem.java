@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
@@ -303,7 +304,7 @@ public class PingPongHallBuilderItem extends Item {
 	}
 
 	private static void fillEquipmentChest(ServerWorld world, BlockPos pos, boolean includeMaidGear) {
-		BlockEntity be = world.getBlockEntity(pos);
+		BlockEntity be = LoadedBlocks.entity(world, pos);
 		if (!(be instanceof ChestBlockEntity)) {
 			return;
 		}

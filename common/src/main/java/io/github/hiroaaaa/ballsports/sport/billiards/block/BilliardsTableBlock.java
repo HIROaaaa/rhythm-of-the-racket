@@ -197,7 +197,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 				if (part == null) continue;
 				BlockState synced = withPartFacing(part, facing);
 				if (synced != part) {
-					world.setBlockState(p, synced, Block.NOTIFY_ALL);
+					world.setBlockState(p, synced, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
 				}
 			}
 		}
@@ -286,7 +286,7 @@ public class BilliardsTableBlock extends BlockWithEntity {
 	@Override
 	public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
 		if (!state.isOf(newState.getBlock()) && !world.isClient) {
-			BlockEntity be = world.getBlockEntity(pos);
+			BlockEntity be = LoadedBlocks.entity(world, pos);
 			if (be instanceof BilliardsTableBlockEntity) {
 				((BilliardsTableBlockEntity) be).onTableBroken();
 			}

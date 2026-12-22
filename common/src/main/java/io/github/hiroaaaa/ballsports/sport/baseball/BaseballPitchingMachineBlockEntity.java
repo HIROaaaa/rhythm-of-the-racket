@@ -153,6 +153,7 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 	}
 
 	static void tick(World world, BlockPos pos, BlockState state, BaseballPitchingMachineBlockEntity machine) {
+		if (!world.isChunkLoaded(pos)) return;
 		LOADED.add(machine);
 		if (machine.round != null) machine.advance((ServerWorld) world);
 		boolean lit = machine.light > 0;
