@@ -452,6 +452,7 @@ public final class MaidPingPongCompat {
 		MaidNewVoice.registerBridge(MaidPingPongCompat::playNewVoiceWithBubble);
 		registerXiangqiBridge();
 		registerWhacAMoleBridge();
+		io.github.hiroaaaa.ballsports.compat.maid.moleroulette.MaidMoleRouletteCompat.register();
 		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
 			if (isMaidInActiveCardRound(event.getMaid()) || isMaidInActiveXiangqiRound(event.getMaid())) {
 				event.setCanceled(true);

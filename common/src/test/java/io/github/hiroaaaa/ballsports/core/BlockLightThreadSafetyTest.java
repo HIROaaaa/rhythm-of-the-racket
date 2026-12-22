@@ -96,6 +96,8 @@ class BlockLightThreadSafetyTest {
                 new io.github.hiroaaaa.ballsports.sport.pingpong.block.RacketWorkbenchBlock(settings()),
                 new io.github.hiroaaaa.ballsports.sport.baseball.BaseballPitchingMachineBlock(settings()),
                 new io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlock(settings()),
+                new io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlock(settings()),
+                new io.github.hiroaaaa.ballsports.moleroulette.MoleRoulettePartBlock(settings()),
                 new BaseballHomeRunBoardBlock(settings()));
 
         int probed = 0;

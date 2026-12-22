@@ -29,7 +29,7 @@ final class GuideLayout {
     }
 
     final List<List<Row>> pages = new ArrayList<>();
-    final int[] starts = new int[23];
+    final int[] starts = new int[24];
     private final Function<String,String> translate;
     private final ToIntFunction<String> width;
     private final int line;
@@ -48,7 +48,7 @@ final class GuideLayout {
         group("badminton",5,6);
         group("billiards",12);
         group("mahjong",8,20,9,13);
-        group("general",7,14,15,16,19,21,22);
+        group("general",7,14,15,16,19,21,22,23);
         body("toc.hint");
         header("preface.h1");
         body("preface.b1");
@@ -397,5 +397,17 @@ final class GuideLayout {
         recipe("recipe.toy_hammer_gold");
         recipe("recipe.whac_a_mole_machine");
         recipe("recipe.whac_stall_builder");
+        chapter(23);
+        title("mole_roulette.left");
+        header("mole_roulette.h1");
+        body("mole_roulette.b1");
+        header("mole_roulette.h2");
+        body("mole_roulette.b2");
+        header("mole_roulette.h3");
+        body("mole_roulette.b3");
+        header("mole_roulette.h4");
+        body("mole_roulette.b4");
+        title("mole_roulette.recipes");
+        recipe("recipe.mole_roulette_machine");
     }
 }

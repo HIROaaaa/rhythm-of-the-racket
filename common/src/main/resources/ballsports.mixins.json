@@ -20,7 +20,8 @@
 		"KeyboardInputMixin",
 		"BilliardsKeyboardMixin",
 		"CameraMixin",
-		"GameRendererMixin"
+		"GameRendererMixin",
+		"EntityRenderDispatcherMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

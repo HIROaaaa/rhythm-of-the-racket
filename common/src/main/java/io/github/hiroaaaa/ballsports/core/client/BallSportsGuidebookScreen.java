@@ -470,6 +470,11 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(WhacAMole.MACHINE_ITEM), new ItemStack(Items.LANTERN), new ItemStack(WhacAMole.MACHINE_ITEM),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(WhacAMole.STALL_BUILDER)};
+			case "recipe.mole_roulette_machine": return new ItemStack[]{
+				new ItemStack(Items.REDSTONE), new ItemStack(Items.BELL), new ItemStack(Items.REDSTONE),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.GREEN_CARPET), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.ORANGE_WOOL), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.MACHINE_ITEM)};
 			case "cues": return new ItemStack[]{
 				new ItemStack(ModBlocks.SNOOKER_TABLE_ITEM), new ItemStack(ModItems.BILLIARDS_REST_CUE), new ItemStack(ModItems.BILLIARDS_HALL_BUILDER)};
 			default: throw new IllegalArgumentException(key);

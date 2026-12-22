@@ -22,6 +22,13 @@ public final class BallSportsForge {
 						event.setCanceled(true);
 					}
 				});
+		net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+				(net.minecraftforge.event.entity.living.LivingAttackEvent event) -> {
+					if (io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isProtected(
+							event.getEntity().getUuid())) {
+						event.setCanceled(true);
+					}
+				});
 		DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> BallSportsForgeClient.init(modBus));
 	}
 }

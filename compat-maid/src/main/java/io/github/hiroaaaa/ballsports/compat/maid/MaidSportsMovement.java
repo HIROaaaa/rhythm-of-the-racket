@@ -44,6 +44,10 @@ public final class MaidSportsMovement {
 		return maid != null && io.github.hiroaaaa.ballsports.whacamole.WhacAMoleServer.isMaidBoundToAnyMachine(maid.getUuid());
 	}
 
+	public static boolean atMoleRoulette(EntityMaid maid) {
+		return maid != null && io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid());
+	}
+
 	public static boolean atVolley(EntityMaid maid) {
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity b =
 				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchForParticipant(maid.getWorld(),maid.getUuid());
@@ -55,7 +59,7 @@ public final class MaidSportsMovement {
 		if (maid.getWorld().isClient) {
 			return false;
 		}
-		if (atVolley(maid) || atWhacAMole(maid)) return true;
+		if (atVolley(maid) || atWhacAMole(maid) || atMoleRoulette(maid)) return true;
 		if (maid.getVehicle() instanceof MahjongSeatEntity
 				|| maid.getVehicle() instanceof CardSeatEntity
 				|| maid.getVehicle() instanceof XiangqiSeatEntity
