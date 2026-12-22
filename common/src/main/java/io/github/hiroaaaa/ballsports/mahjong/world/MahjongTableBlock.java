@@ -73,6 +73,7 @@ public class MahjongTableBlock extends BlockWithEntity {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 BlockPos p = center.add(dx, 0, dz);
+                if (!world.isChunkLoaded(p)) return null;
                 if (!world.isInBuildLimit(p) || !world.getBlockState(p).isReplaceable()) {
                     return null;
                 }
@@ -97,6 +98,7 @@ public class MahjongTableBlock extends BlockWithEntity {
                     continue;
                 }
                 BlockPos p = pos.add(dx, 0, dz);
+                if (!world.isChunkLoaded(p)) continue;
                 BlockState partState = partBlock.getDefaultState()
                     .with(MahjongTablePartBlock.DX, dx + 1)
                     .with(MahjongTablePartBlock.DZ, dz + 1);
@@ -131,7 +133,7 @@ public class MahjongTableBlock extends BlockWithEntity {
             return ActionResult.PASS;
         }
         ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
-        BlockEntity be = world.getBlockEntity(centerPos);
+        BlockEntity be = world.isChunkLoaded(centerPos) ? world.getBlockEntity(centerPos) : null;
         if (!(be instanceof MahjongTableBlockEntity)) {
             return ActionResult.PASS;
         }
@@ -242,7 +244,7 @@ public class MahjongTableBlock extends BlockWithEntity {
     }
 
     static void clearEntireTableFromPart(World world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
-        if (world.isClient || isClearing() || !world.getBlockState(centerPos).isOf(ModBlocks.MAHJONG_TABLE)) {
+        if (world.isClient || isClearing() || !world.isChunkLoaded(centerPos) || !world.getBlockState(centerPos).isOf(ModBlocks.MAHJONG_TABLE)) {
             return;
         }
         CLEARING.set(Boolean.TRUE);
@@ -257,6 +259,7 @@ public class MahjongTableBlock extends BlockWithEntity {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     if (p.equals(brokenPartPos)) {
                         continue;
                     }
@@ -283,6 +286,7 @@ public class MahjongTableBlock extends BlockWithEntity {
                         continue;
                     }
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     if (world.getBlockState(p).isOf(ModBlocks.MAHJONG_TABLE_PART)) {
                         world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
                     }

@@ -53,7 +53,7 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 			if (!valid(options)) return;
 			server.execute(() -> {
 				if (player.isSpectator() || !player.canModifyBlocks() || player.squaredDistanceTo(Vec3d.ofCenter(pos)) > 36
-						|| !player.getWorld().canPlayerModifyAt(player, pos)) return;
+						|| !player.getWorld().isChunkLoaded(pos) || !player.getWorld().canPlayerModifyAt(player, pos)) return;
 				BlockEntity be = player.getWorld().getBlockEntity(pos);
 				if (be instanceof BaseballPitchingMachineBlockEntity) {
 					BaseballPitchingMachineBlockEntity machine = (BaseballPitchingMachineBlockEntity) be;

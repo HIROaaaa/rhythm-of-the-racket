@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.card.CardTableBlock;
 import io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
@@ -91,6 +92,10 @@ class BlockLightThreadSafetyTest {
                 new MahjongTableBlock(settings()),
                 new MahjongTablePartBlock(settings()),
                 new ScoreboardBlock(settings()),
+                new io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongCoreBlock(settings()),
+                new io.github.hiroaaaa.ballsports.sport.pingpong.block.RacketWorkbenchBlock(settings()),
+                new io.github.hiroaaaa.ballsports.sport.baseball.BaseballPitchingMachineBlock(settings()),
+                new io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlock(settings()),
                 new BaseballHomeRunBoardBlock(settings()));
 
         int probed = 0;
@@ -199,6 +204,22 @@ class BlockLightThreadSafetyTest {
         }
     }
 
+    @Test
+    void unloadedBoundaryNeverFetchesState() {
+        BlockPos edge = new BlockPos(15, 64, 15);
+        BlockState own = new BilliardsTablePartBlock(settings()).getDefaultState();
+        net.minecraft.world.WorldView world = (net.minecraft.world.WorldView) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{net.minecraft.world.WorldView.class},
+                (proxy, method, args) -> {
+                    if ("isChunkLoaded".equals(method.getName())) return edge.equals(args[0]);
+                    if ("getBlockState".equals(method.getName()) && edge.equals(args[0])) return own;
+                    throw new AssertionError(method.getName());
+                });
+        assertEquals(own, LoadedBlocks.stateIfLoaded(world, edge));
+        org.junit.jupiter.api.Assertions.assertNull(LoadedBlocks.stateIfLoaded(world, edge.east()));
+        org.junit.jupiter.api.Assertions.assertNull(LoadedBlocks.stateIfLoaded(world, edge.south()));
+    }
+
     private static VoxelShape shapeOf(BlockState state) {
         return state.getOutlineShape(poisonedWorld(state), ORIGIN, CONTEXT);
     }
@@ -208,7 +229,7 @@ class BlockLightThreadSafetyTest {
     }
 
     private static void probe(BlockState state) {
-        probe(state, poisonedWorld(state));
+        probe(state, poisonedWorld(null));
     }
 
     private static void probe(BlockState state, BlockView view) {
@@ -216,6 +237,9 @@ class BlockLightThreadSafetyTest {
             state.getOutlineShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN);
+            state.getCameraCollisionShape(view, ORIGIN, CONTEXT);
+            state.getRaycastShape(view, ORIGIN);
+            state.emitsRedstonePower();
             state.getCullingShape(view, ORIGIN);
             state.getCullingFace(view, ORIGIN, Direction.UP);
             state.getOpacity(view, ORIGIN);

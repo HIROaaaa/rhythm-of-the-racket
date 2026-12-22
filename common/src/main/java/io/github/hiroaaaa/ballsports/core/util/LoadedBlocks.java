@@ -1,0 +1,20 @@
+package io.github.hiroaaaa.ballsports.core.util;
+
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.WorldView;
+
+/** For optional probes only. Placement and structural validation must fail closed. */
+public final class LoadedBlocks {
+    private LoadedBlocks() {}
+
+    public static BlockState stateOrAir(WorldView world, BlockPos pos) {
+        BlockState state = stateIfLoaded(world, pos);
+        return state != null ? state : Blocks.AIR.getDefaultState();
+    }
+
+    public static BlockState stateIfLoaded(WorldView world, BlockPos pos) {
+        return world.isChunkLoaded(pos) ? world.getBlockState(pos) : null;
+    }
+}

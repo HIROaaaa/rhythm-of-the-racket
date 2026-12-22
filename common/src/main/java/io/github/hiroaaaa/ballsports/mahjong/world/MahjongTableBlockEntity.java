@@ -816,7 +816,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
             };
             for (int i = 0; i < candidates.length; i++) {
                 BlockPos c = candidates[i];
-                if (!this.world.getBlockState(c.down()).getCollisionShape(this.world, c.down()).isEmpty()
+                if (this.world.isChunkLoaded(c) && !this.world.getBlockState(c.down()).getCollisionShape(this.world, c.down()).isEmpty()
                     && this.world.getBlockState(c).getCollisionShape(this.world, c).isEmpty()
                     && this.world.getBlockState(c.up()).getCollisionShape(this.world, c.up()).isEmpty()) {
                     return new Vec3d(c.getX() + 0.5D, c.getY() + 0.05D, c.getZ() + 0.5D);

@@ -668,7 +668,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
     }
 
     private WhacAMoleMachineBlockEntity getPartner(ServerWorld sw) {
-        if (partnerPos == null) {
+        if (partnerPos == null || !sw.isChunkLoaded(partnerPos)) {
             return null;
         }
         BlockEntity be = sw.getBlockEntity(partnerPos);
