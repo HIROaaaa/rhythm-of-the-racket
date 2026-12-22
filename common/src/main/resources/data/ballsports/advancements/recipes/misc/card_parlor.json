@@ -1,0 +1,34 @@
+{
+	"parent": "minecraft:recipes/root",
+	"criteria": {
+		"has_card_table": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": [
+							"ballsports:card_table"
+						]
+					}
+				]
+			}
+		},
+		"has_the_recipe": {
+			"trigger": "minecraft:recipe_unlocked",
+			"conditions": {
+				"recipe": "ballsports:card_parlor"
+			}
+		}
+	},
+	"requirements": [
+		[
+			"has_the_recipe",
+			"has_card_table"
+		]
+	],
+	"rewards": {
+		"recipes": [
+			"ballsports:card_parlor"
+		]
+	}
+}

@@ -1,0 +1,27 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		" W ",
+		"BLY",
+		" W "
+	],
+	"key": {
+		"W": {
+			"item": "minecraft:white_wool"
+		},
+		"B": {
+			"item": "minecraft:blue_dye"
+		},
+		"L": {
+			"item": "minecraft:leather"
+		},
+		"Y": {
+			"item": "minecraft:yellow_dye"
+		}
+	},
+	"result": {
+		"item": "ballsports:volleyball",
+		"count": 1
+	}
+}

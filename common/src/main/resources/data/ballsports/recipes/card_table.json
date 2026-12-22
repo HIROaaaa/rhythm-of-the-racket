@@ -2,19 +2,19 @@
 	"type": "minecraft:crafting_shaped",
 	"category": "misc",
 	"pattern": [
-		"GGG",
-		"DLD",
-		"D D"
+		"CCC",
+		"PAP",
+		"P P"
 	],
 	"key": {
-		"G": {
-			"item": "minecraft:green_wool"
+		"C": {
+			"item": "minecraft:cyan_wool"
 		},
-		"D": {
-			"item": "minecraft:dark_oak_planks"
+		"P": {
+			"tag": "minecraft:planks"
 		},
-		"L": {
-			"item": "minecraft:gold_ingot"
+		"A": {
+			"item": "minecraft:paper"
 		}
 	},
 	"result": {
