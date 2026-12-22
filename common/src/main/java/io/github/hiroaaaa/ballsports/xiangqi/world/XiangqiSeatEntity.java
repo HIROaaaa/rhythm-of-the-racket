@@ -142,6 +142,13 @@ public final class XiangqiSeatEntity extends Entity {
 
     // Never serialize seat anchor into chunk NBT; serialize only non-player riders as root entities.
     @Override
+    public boolean shouldSave() {
+        Entity rider = getFirstPassenger();
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
+                rider, rider instanceof PlayerEntity);
+    }
+
+    @Override
     public boolean saveNbt(NbtCompound tag) {
         return saveSelfNbt(tag);
     }
@@ -190,7 +197,11 @@ public final class XiangqiSeatEntity extends Entity {
     public void tick() {
         super.tick();
         if (!this.getWorld().isClient) {
-            BlockEntity be = this.getWorld().getBlockEntity(getTablePos());
+            BlockPos tablePos = getTablePos();
+            if (tablePos == null || !this.getWorld().isChunkLoaded(tablePos)) {
+                return;
+            }
+            BlockEntity be = this.getWorld().getBlockEntity(tablePos);
             if (!(be instanceof XiangqiTableBlockEntity)) {
                 this.discard();
                 return;
@@ -221,7 +232,10 @@ public final class XiangqiSeatEntity extends Entity {
         super.removePassenger(passenger);
         if (!this.getWorld().isClient) {
             if (!suppressingDismountCallback) {
-                BlockEntity be = this.getWorld().getBlockEntity(getTablePos());
+                BlockPos tablePos = getTablePos();
+                BlockEntity be = (tablePos != null && this.getWorld().isChunkLoaded(tablePos))
+                        ? this.getWorld().getBlockEntity(tablePos)
+                        : null;
                 if (be instanceof XiangqiTableBlockEntity && passenger != null) {
                     ((XiangqiTableBlockEntity) be).onOccupantDismounted(getSeatIndex(), passenger.getUuid());
                 }

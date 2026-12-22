@@ -32,17 +32,26 @@ public final class CardSeatEntity extends Entity {
     @Override protected void readCustomDataFromNbt(NbtCompound tag) {}
 
     // A mounted mob is skipped by chunk storage. Serialize the rider as the root, never the anchor.
+    @Override public boolean shouldSave() {
+        Entity rider=getFirstPassenger();
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
+                rider, rider instanceof PlayerEntity);
+    }
+
     @Override public boolean saveNbt(NbtCompound tag) { return saveSelfNbt(tag); }
 
     @Override public boolean saveSelfNbt(NbtCompound tag) {
         Entity rider=getFirstPassenger();
-        return rider!=null && !(rider instanceof PlayerEntity) && rider.saveSelfNbt(tag);
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
+                rider, rider instanceof PlayerEntity) && rider.saveSelfNbt(tag);
     }
 
     public BlockPos center() { return dataTracker.get(CENTER); }
 
     public CardTableBlockEntity table() {
-        Object be=getWorld().getBlockEntity(center());
+        BlockPos pos=center();
+        if (pos==null || !getWorld().isChunkLoaded(pos)) return null;
+        Object be=getWorld().getBlockEntity(pos);
         return be instanceof CardTableBlockEntity?(CardTableBlockEntity)be:null;
     }
 
