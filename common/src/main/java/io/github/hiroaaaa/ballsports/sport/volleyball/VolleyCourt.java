@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRuleConfig;
 import net.minecraft.util.math.*;
@@ -108,8 +109,8 @@ public final class VolleyCourt {
                     world,p,ModBlocks.SCOREBOARD.getDefaultState().with(
                             io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock.FACING,x ? Direction.NORTH : Direction.WEST),
                     Block.NOTIFY_ALL);
-            if (world.getBlockEntity(p) instanceof io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity) {
-                ((io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity)world.getBlockEntity(p)).configureForVolleyball();
+            if (LoadedBlocks.entity(world, p) instanceof io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity) {
+                ((io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity)LoadedBlocks.entity(world, p)).configureForVolleyball();
             }
         }
     }
@@ -121,6 +122,7 @@ public final class VolleyCourt {
         BlockPos floor = state.isOf(ModBlocks.VOLLEY_NET) ? pos.down(VolleySurface.Net.upper(index) ? 3 : 2)
                 : state.isOf(ModBlocks.VOLLEY_POST) ? pos.down(index%3+1)
                 : state.isOf(ModBlocks.BEACH_BASE) && index == 0 ? pos.up() : pos;
+        if (!world.isChunkLoaded(floor)) return null;
         BlockState surface = floor.equals(pos) ? state : world.getBlockState(floor);
         VolleyballRuleConfig rule = surface.isOf(ModBlocks.BEACH_SAND) || surface.isOf(ModBlocks.BEACH_BASE) ? BEACH : RULE;
         BlockState anchor = part(rule == BEACH ? ModBlocks.BEACH_SAND : ModBlocks.VOLLEY_FLOOR,x,6);

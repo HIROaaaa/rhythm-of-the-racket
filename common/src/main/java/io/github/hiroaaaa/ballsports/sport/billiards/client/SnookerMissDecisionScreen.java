@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
 import net.minecraft.client.gui.DrawContext;
@@ -64,11 +65,11 @@ public class SnookerMissDecisionScreen extends Screen {
 		if (this.client == null || this.client.world == null || this.client.player == null) {
 			return;
 		}
-		if (!(this.client.world.getBlockEntity(this.tablePos) instanceof BilliardsTableBlockEntity)) {
+		if (!(LoadedBlocks.entity(this.client.world, this.tablePos) instanceof BilliardsTableBlockEntity)) {
 			this.client.setScreen(null);
 			return;
 		}
-		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) this.client.world.getBlockEntity(this.tablePos);
+		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) LoadedBlocks.entity(this.client.world, this.tablePos);
 		if (!table.getMatchEngine().isSnookerMissDecisionPending()
 				|| table.getShotSequence() != this.expectedShotSequence
 				|| !table.canHumanPlay(this.client.player.getUuid())) {

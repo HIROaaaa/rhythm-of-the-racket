@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.BaseballPitchingMachineBlockEntity;
@@ -46,7 +47,7 @@ public final class PitchingScreen extends Screen {
 		cancelRequest();
 		if (!(mc.crosshairTarget instanceof BlockHitResult) || mc.crosshairTarget.getType() != HitResult.Type.BLOCK) return false;
 		BlockPos target = ((BlockHitResult) mc.crosshairTarget).getBlockPos();
-		if (!mc.world.getBlockState(target).isOf(Baseball.MACHINE)) return false;
+		if (!LoadedBlocks.stateOrAir(mc.world, target).isOf(Baseball.MACHINE)) return false;
 		REQUEST.begin(target.asLong(), mc.world.getTime());
 		return true;
 	}
@@ -62,7 +63,7 @@ public final class PitchingScreen extends Screen {
 			mc.execute(() -> {
 				if (mc.player == null || mc.world == null) return;
 				if (REQUEST.accept(screen.pos.asLong(), mc.world.getTime(), mc.currentScreen != null || BattingClient.active())
-						&& mc.world.getBlockState(screen.pos).isOf(Baseball.MACHINE)
+						&& LoadedBlocks.stateOrAir(mc.world, screen.pos).isOf(Baseball.MACHINE)
 						&& mc.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(screen.pos)) <= 36) mc.setScreen(screen);
 			});
 		});

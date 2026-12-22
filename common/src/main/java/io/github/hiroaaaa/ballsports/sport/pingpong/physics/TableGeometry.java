@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.physics;
 
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
@@ -228,7 +229,7 @@ public final class TableGeometry {
 		}
 		TableSpec giant = findGiantTableNear(world, from, 42.0);
 		BlockPos stdAnchor = findStandardTable(world, from);
-		if (stdAnchor == null) {
+		if (stdAnchor == null || !world.isChunkLoaded(stdAnchor)) {
 			return giant;
 		}
 		BlockState stdState = world.getBlockState(stdAnchor);
@@ -440,7 +441,7 @@ public final class TableGeometry {
 			return null;
 		}
 		Box search = player.getBoundingBox().expand(giantArena ? 36.0 : 9.5);
-		List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, search, b -> true);
+		List<PingPongBallEntity> balls = LoadedArea.entities(world, PingPongBallEntity.class, search, b -> true);
 		PingPongBallEntity best = null;
 		double bestScore = Double.MAX_VALUE;
 		Vec3d eye = player.getEyePos();

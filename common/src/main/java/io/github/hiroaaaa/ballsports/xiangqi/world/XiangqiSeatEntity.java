@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
 import net.minecraft.block.entity.BlockEntity;
@@ -72,6 +73,8 @@ public final class XiangqiSeatEntity extends Entity {
         if (rider == null || table == null || table.getWorld() == null) {
             return false;
         }
+        if (!table.getWorld().isChunkLoaded(table.getPos()) || !LoadedArea.seat(table.getWorld(), rider,
+                seatWorldPos(table.getPos(), table.getCachedState().get(Properties.HORIZONTAL_FACING), seatIndex))) return false;
         if (!(rider instanceof PlayerEntity) && !SeatSpace.clear(rider, table.getPos(), seatWorldPos(table.getPos(), table.getCachedState().get(Properties.HORIZONTAL_FACING), seatIndex))) return false;
         if (rider.getVehicle() instanceof XiangqiSeatEntity) {
             XiangqiSeatEntity current = (XiangqiSeatEntity) rider.getVehicle();
@@ -127,6 +130,7 @@ public final class XiangqiSeatEntity extends Entity {
                         ? table.getCachedState().get(Properties.HORIZONTAL_FACING)
                         : Direction.SOUTH;
                 Vec3d p = seatWorldPos(table.getPos(), facing, seatIndex);
+                if (!LoadedArea.seat(table.getWorld(), rider, p)) return;
                 float yaw = seatFacingYaw(facing, seatIndex);
                 seat.refreshPositionAndAngles(p.x, p.y, p.z, yaw, INITIAL_LOOK_PITCH);
                 rider.setYaw(yaw);
@@ -195,6 +199,7 @@ public final class XiangqiSeatEntity extends Entity {
 
     @Override
     public void tick() {
+        if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
         super.tick();
         if (!this.getWorld().isClient) {
             BlockPos tablePos = getTablePos();

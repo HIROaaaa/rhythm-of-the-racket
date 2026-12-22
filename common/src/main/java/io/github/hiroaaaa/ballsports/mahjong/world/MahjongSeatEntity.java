@@ -136,6 +136,7 @@ public class MahjongSeatEntity extends Entity {
 
     @Override
     public void tick() {
+        if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
         super.tick();
         if (!this.getWorld().isClient) {
             BlockPos tablePos = getTablePos();

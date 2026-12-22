@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.entity;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.BattingServer;
@@ -150,7 +151,7 @@ public final class BaseballEntity extends Entity {
 		ball.machine = machine;
 		ball.session = session;
 		ball.syncMotion();
-		if (!world.spawnEntity(ball)) return null;
+		if (!LoadedArea.loaded(world, ball.getBoundingBox()) || !world.spawnEntity(ball)) return null;
 		ball.playSound(Baseball.THROW, 1.5F, 1);
 		return ball;
 	}
@@ -185,6 +186,7 @@ public final class BaseballEntity extends Entity {
 
 	@Override
 	public void tick() {
+		if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
 		super.tick();
 		if (getWorld().isClient) {
 			phase += spin().length() / 20;

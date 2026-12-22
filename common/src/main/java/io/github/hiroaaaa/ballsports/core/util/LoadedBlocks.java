@@ -9,6 +9,14 @@ import net.minecraft.world.WorldView;
 public final class LoadedBlocks {
     private LoadedBlocks() {}
 
+    public static void set(net.minecraft.world.World world, BlockPos pos, BlockState state, int flags) {
+        if (world.isChunkLoaded(pos)) world.setBlockState(pos, state, flags);
+    }
+
+    public static net.minecraft.block.entity.BlockEntity entity(net.minecraft.world.World world, BlockPos pos) {
+        return world != null && pos != null && world.isChunkLoaded(pos) ? world.getBlockEntity(pos) : null;
+    }
+
     public static BlockState stateOrAir(WorldView world, BlockPos pos) {
         BlockState state = stateIfLoaded(world, pos);
         return state != null ? state : Blocks.AIR.getDefaultState();

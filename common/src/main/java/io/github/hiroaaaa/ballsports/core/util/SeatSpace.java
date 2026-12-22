@@ -41,14 +41,14 @@ public final class SeatSpace {
                 player.sendMessage(Text.translatable(BLOCKED), true);
         });
         com.mojang.logging.LogUtils.getLogger().warn("Maid seat unavailable at {}", center);
-        if (rider == null || rider.hasVehicle() || world.isSpaceEmpty(rider, rider.getBoundingBox())) return;
+        if (rider == null || rider.hasVehicle() || LoadedArea.space(world, rider, rider.getBoundingBox())) return;
         Vec3d best = null;
         double distance = Double.MAX_VALUE;
         for (BlockPos at : BlockPos.iterateOutwards(rider.getBlockPos(), 3, 2, 3)) {
             if (!world.isChunkLoaded(at) || !world.getWorldBorder().contains(at)
                     || !world.getBlockState(at.down()).isSolidBlock(world, at.down()) || !world.getFluidState(at).isEmpty()) continue;
             Vec3d dest = Vec3d.ofBottomCenter(at);
-            if (rider.squaredDistanceTo(dest) < distance && world.isSpaceEmpty(rider,
+            if (rider.squaredDistanceTo(dest) < distance && LoadedArea.space(world, rider,
                     rider.getBoundingBox().offset(dest.subtract(rider.getPos())))) {
                 best = dest;
                 distance = rider.squaredDistanceTo(dest);

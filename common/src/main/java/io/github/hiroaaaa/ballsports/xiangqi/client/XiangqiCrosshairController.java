@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoardPicking;
@@ -44,7 +45,7 @@ public final class XiangqiCrosshairController {
         if (pos == null || !mc.world.isChunkLoaded(pos)) {
             return null;
         }
-        BlockEntity be = mc.world.getBlockEntity(pos);
+        BlockEntity be = LoadedBlocks.entity(mc.world, pos);
         return (be instanceof XiangqiTableBlockEntity && !be.isRemoved())
                 ? (XiangqiTableBlockEntity) be
                 : null;

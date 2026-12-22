@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.badminton;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
@@ -1391,7 +1392,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 			return null;
 		}
 		Box box = Box.of(court.center, 44.0, 20.0, 44.0);
-		List<PlayerEntity> sameSidePlayers = world.getEntitiesByClass(PlayerEntity.class, box,
+		List<PlayerEntity> sameSidePlayers = LoadedArea.entities(world, PlayerEntity.class, box,
 				p -> !p.isSpectator() && p.isAlive() && BadmintonRacketItem.isHoldingPlayerRacket(p));
 		for (int i = 0; i < sameSidePlayers.size(); i++) {
 			PlayerEntity p = sameSidePlayers.get(i);
@@ -1402,7 +1403,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				return p;
 			}
 		}
-		List<EntityMaid> sameSideMaids = world.getEntitiesByClass(EntityMaid.class, box,
+		List<EntityMaid> sameSideMaids = LoadedArea.entities(world, EntityMaid.class, box,
 				other -> other != maid && other.isAlive()
 						&& other.getMainHandStack().getItem() instanceof BadmintonRacketItem);
 		for (int i = 0; i < sameSideMaids.size(); i++) {
@@ -1466,7 +1467,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 		}
 		Box box = Box.of(court.center, 56.0, 32.0, 56.0);
 		double myU = maid.getPos().subtract(court.center).dotProduct(uAxis);
-		List<EntityMaid> others = world.getEntitiesByClass(EntityMaid.class, box,
+		List<EntityMaid> others = LoadedArea.entities(world, EntityMaid.class, box,
 				o -> o != maid && o.isAlive()
 						&& o.getMainHandStack().getItem() instanceof BadmintonRacketItem
 						&& MaidSportsMovement.hasSportsTask(o)
@@ -1486,7 +1487,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				bestMaid = o;
 			}
 		}
-		List<PlayerEntity> players = world.getEntitiesByClass(PlayerEntity.class, box,
+		List<PlayerEntity> players = LoadedArea.entities(world, PlayerEntity.class, box,
 				p -> !p.isSpectator() && p.isAlive() && isHoldingBadmintonRacket(p));
 		PlayerEntity courtPlayer = null;
 		double bestPlayerDist = Double.MAX_VALUE;
@@ -1511,7 +1512,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 
 	private static ShuttlecockEntity findActiveShuttle(ServerWorld world, BadmintonCourtGeometry.CourtSpec court) {
 		Box box = Box.of(court.center, 64.0, 256.0, 64.0);
-		List<ShuttlecockEntity> list = world.getEntitiesByClass(ShuttlecockEntity.class, box, s -> !s.isRemoved());
+		List<ShuttlecockEntity> list = LoadedArea.entities(world, ShuttlecockEntity.class, box, s -> !s.isRemoved());
 		ShuttlecockEntity best = null;
 		boolean bestLive = false;
 		double bestDist = Double.MAX_VALUE;

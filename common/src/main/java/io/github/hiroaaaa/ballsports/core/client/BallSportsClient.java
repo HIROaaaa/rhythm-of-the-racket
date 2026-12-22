@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.client.BaseballRenderer;
@@ -643,7 +644,7 @@ public final class BallSportsClient {
 			return false;
 		}
 		net.minecraft.util.math.Box search = client.player.getBoundingBox().expand(4.2);
-		for (io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity ball : client.world.getEntitiesByClass(
+		for (io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity ball : LoadedArea.entities(client.world,
 				io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity.class, search,
 				b -> !b.isRemoved() && !b.isReturning() && !b.isPointEnded())) {
 			return true;

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
@@ -546,6 +547,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         int existing = findSeatOf(entity.getUuid());
         if (existing >= 0) {
+            if (!LoadedArea.seat(world, entity, MahjongSeatEntity.seatWorldPos(pos, existing))) return -1;
             if (!(entity instanceof PlayerEntity) && !SeatSpace.clear(entity, pos, MahjongSeatEntity.seatWorldPos(pos, existing))) {
                 leaveSeat(entity);
                 return -1;
@@ -570,6 +572,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         int existing = findSeatOf(entity.getUuid());
         if (existing >= 0) {
+            if (!LoadedArea.seat(world, entity, MahjongSeatEntity.seatWorldPos(pos, existing))) return -1;
             if (!(entity instanceof PlayerEntity) && !SeatSpace.clear(entity, pos, MahjongSeatEntity.seatWorldPos(pos, existing))) {
                 leaveSeat(entity);
                 return -1;
@@ -588,6 +591,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
 
     private int bindEntityToSeat(LivingEntity entity, int seat) {
         if (game.getPhase() == GamePhase.SKILL_SELECT) return -1;
+        if (!LoadedArea.seat(world, entity, MahjongSeatEntity.seatWorldPos(pos, seat))) return -1;
         if (!(entity instanceof PlayerEntity) && !SeatSpace.clear(entity, pos, MahjongSeatEntity.seatWorldPos(pos, seat))) return -1;
         seatOccupants[seat] = entity.getUuid();
         seatIsHuman[seat] = (entity instanceof PlayerEntity);
@@ -641,6 +645,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         if (!(this.world instanceof ServerWorld) || ModEntities.MAHJONG_SEAT == null) {
             return;
         }
+        if (!LoadedArea.seat(world, entity, MahjongSeatEntity.seatWorldPos(pos, seat))) return;
         if (isMountedOnSeatEntity(entity, seat)) {
             MahjongSeatEntity cur = (MahjongSeatEntity) entity.getVehicle();
             seatEntityIds[seat] = cur.getId();
@@ -929,7 +934,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         }
         ServerWorld sw = (ServerWorld) this.world;
         Box area = new Box(this.pos).expand(12.0D);
-        List<LivingEntity> candidates = sw.getEntitiesByClass(
+        List<LivingEntity> candidates = LoadedArea.entities(sw,
             LivingEntity.class, area, e -> MahjongMaidBridge.tryCanInvite(e, requester));
         final double tx = this.pos.getX() + 0.5D;
         final double ty = this.pos.getY();
@@ -1779,7 +1784,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         if (!(world instanceof ServerWorld)) {
             return;
         }
-        be.tickServer((ServerWorld) world);
+        if (world.isChunkLoaded(pos)) be.tickServer((ServerWorld) world);
     }
 
     private void tickServer(ServerWorld serverWorld) {
@@ -1791,7 +1796,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         if (postLoadMaidGraceTicks > 0 || seatReconcileTicker >= 20) {
             seatReconcileTicker = 0;
             Box tableSeatBox = new Box(this.pos).expand(2.5D, 1.5D, 2.5D);
-            List<MahjongSeatEntity> nearbySeats = serverWorld.getEntitiesByClass(
+            List<MahjongSeatEntity> nearbySeats = LoadedArea.entities(serverWorld,
                 MahjongSeatEntity.class, tableSeatBox, se -> se != null && se.isAlive() && this.pos.equals(se.getTablePos()));
             for (int i = 0; i < nearbySeats.size(); i++) {
                 MahjongSeatEntity se = nearbySeats.get(i);
@@ -1838,6 +1843,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 }
             } else {
                 Entity maid = serverWorld.getEntity(seatOccupants[s]);
+                if (!LoadedArea.seat(serverWorld, maid, MahjongSeatEntity.seatWorldPos(pos, s))) continue;
                 if (maid instanceof LivingEntity && maid.isAlive()) {
                     boolean clear = SeatSpace.clear(maid, pos, MahjongSeatEntity.seatWorldPos(pos, s));
                     boolean wasMounted = isMountedOnSeatEntity(maid, s);

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.badminton;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidBallSportsTask;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
@@ -400,7 +401,7 @@ public final class BadmintonPredictionCache {
 
 		Box box = Box.of(court.center, 56.0, 32.0, 56.0);
 		boolean officialMatch = activeMatch != null && !activeMatch.isNoRulesMode();
-		List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box,
+		List<EntityMaid> maids = LoadedArea.entities(world, EntityMaid.class, box,
 				m -> isCandidateEligible(m, activeMatch, officialMatch));
 		for (int i = 0; i < maids.size(); i++) {
 			EntityMaid m = maids.get(i);
@@ -564,7 +565,7 @@ public final class BadmintonPredictionCache {
 	private static EntityMaid findNearestTeammate(ServerWorld world, EntityMaid self,
 													BadmintonCourtGeometry.CourtSpec court, int sideSign) {
 		Vec3d uAxis = court.uAxis();
-		List<EntityMaid> nearby = world.getEntitiesByClass(EntityMaid.class,
+		List<EntityMaid> nearby = LoadedArea.entities(world, EntityMaid.class,
 				Box.of(court.center, 44.0, 20.0, 44.0),
 				other -> other != self && other.isAlive()
 						&& other.getMainHandStack().getItem() instanceof BadmintonRacketItem);
@@ -603,7 +604,7 @@ public final class BadmintonPredictionCache {
 				pushZ += (dz / dist) * factor;
 			}
 		}
-		List<EntityMaid> nearby = world.getEntitiesByClass(EntityMaid.class,
+		List<EntityMaid> nearby = LoadedArea.entities(world, EntityMaid.class,
 				self.getBoundingBox().expand(3.2, 2.0, 3.2),
 				other -> other != self && other.isAlive()
 						&& other.getMainHandStack().getItem() instanceof BadmintonRacketItem);
@@ -621,7 +622,7 @@ public final class BadmintonPredictionCache {
 				pushZ += (dz / dist) * factor;
 			}
 		}
-		List<PlayerEntity> nearbyPlayers = world.getEntitiesByClass(PlayerEntity.class,
+		List<PlayerEntity> nearbyPlayers = LoadedArea.entities(world, PlayerEntity.class,
 				self.getBoundingBox().expand(3.2, 2.0, 3.2),
 				p -> !p.isSpectator() && p.isAlive() && BadmintonRacketItem.isHoldingPlayerRacket(p));
 		for (int i = 0; i < nearbyPlayers.size(); i++) {

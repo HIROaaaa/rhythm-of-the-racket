@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.item;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.BaseballPitchingMachineBlockEntity;
@@ -81,8 +82,8 @@ public final class BaseballCageBuilderItem extends Item {
 							sign(serverWorld, home.offset(f, z).offset(r, side * 4).up(2), side > 0 ? r : r.getOpposite(), "— " + z + " m —", "◆");
 					}
 					BlockPos machine = home.offset(f, Practice.MACHINE).up();
-					if (serverWorld.getBlockEntity(machine) instanceof BaseballPitchingMachineBlockEntity) {
-						((BaseballPitchingMachineBlockEntity) serverWorld.getBlockEntity(machine)).arm(true);
+					if (LoadedBlocks.entity(serverWorld, machine) instanceof BaseballPitchingMachineBlockEntity) {
+						((BaseballPitchingMachineBlockEntity) LoadedBlocks.entity(serverWorld, machine)).arm(true);
 					}
 					return true;
 				},
@@ -90,11 +91,11 @@ public final class BaseballCageBuilderItem extends Item {
 	}
 
 	private static void sign(World world, BlockPos pos, Direction wall, String top, String bottom) {
-		world.setBlockState(pos, Blocks.DARK_OAK_WALL_SIGN.getDefaultState().with(Properties.HORIZONTAL_FACING,wall.getOpposite()));
-		if (world.getBlockEntity(pos) instanceof SignBlockEntity) {
+		if (world.isChunkLoaded(pos)) world.setBlockState(pos, Blocks.DARK_OAK_WALL_SIGN.getDefaultState().with(Properties.HORIZONTAL_FACING,wall.getOpposite()));
+		if (LoadedBlocks.entity(world, pos) instanceof SignBlockEntity) {
 			SignText text = new SignText().withColor(DyeColor.YELLOW).withGlowing(true)
 					.withMessage(1, Text.literal(top)).withMessage(2, Text.literal(bottom));
-			((SignBlockEntity) world.getBlockEntity(pos)).setText(text,true);
+			((SignBlockEntity) LoadedBlocks.entity(world, pos)).setText(text,true);
 		}
 	}
 

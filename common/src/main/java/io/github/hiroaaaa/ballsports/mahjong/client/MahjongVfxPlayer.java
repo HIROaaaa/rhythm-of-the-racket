@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
@@ -240,7 +241,7 @@ public final class MahjongVfxPlayer {
             TableTracker tracker = entry.getValue();
             if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_EFFECT_DISTANCE_SQ
                 || !world.isChunkLoaded(pos)
-                || !(world.getBlockState(pos).getBlock() instanceof MahjongTableBlock)) {
+                || !(LoadedBlocks.stateOrAir(world, pos).getBlock() instanceof MahjongTableBlock)) {
                 tracker.voiceQueue.clear();
                 tracker.timelines.clear();
                 it.remove();

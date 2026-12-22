@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.entity;
 
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
@@ -407,7 +408,7 @@ public class PingPongBallEntity extends Entity {
 		boolean placed = false;
 		for (int i = 0; i <= TOSS_RETRY_MAX; i++) {
 			Vec3d candidate = base.add(0.0, 0.15 * i, 0.0);
-			if (world.isSpaceEmpty(ball, ball.getBoundingBox().offset(candidate.subtract(ball.getPos())))) {
+			if (LoadedArea.space(world, ball, ball.getBoundingBox().offset(candidate.subtract(ball.getPos())))) {
 				pos = candidate;
 				placed = true;
 				break;
@@ -417,6 +418,9 @@ public class PingPongBallEntity extends Entity {
 			pos = new Vec3d(thrower.getX(), thrower.getEyePos().y + 0.30, thrower.getZ());
 		}
 
+		if (!LoadedArea.loaded(world, ball.getBoundingBox().offset(pos.subtract(ball.getPos())))) {
+			pos = Vec3d.ofBottomCenter(thrower.getBlockPos()).add(0, pos.y - thrower.getBlockPos().getY(), 0);
+		}
 		ball.refreshPositionAndAngles(pos.x, pos.y, pos.z, thrower.getYaw(), thrower.getPitch());
 		ball.setOwner(thrower);
 		ball.serveOwnerUuid = thrower.getUuid();
@@ -442,7 +446,7 @@ public class PingPongBallEntity extends Entity {
 		// 单次练习发球时清理周边非比赛旧球，防止跟球逻辑误跟踪遗留球体。
 		if (!world.isClient) {
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
-			for (PingPongBallEntity old : world.getEntitiesByClass(PingPongBallEntity.class,
+			for (PingPongBallEntity old : LoadedArea.entities(world, PingPongBallEntity.class,
 					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS), b -> b != ball)) {
 				if (!old.isMatchBall()) {
 					old.refundItemBeforeDiscard();
@@ -1240,6 +1244,7 @@ public class PingPongBallEntity extends Entity {
 
 	@Override
 	public void tick() {
+		if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
 		super.tick();
 
 		if (this.getWorld().isClient) {
