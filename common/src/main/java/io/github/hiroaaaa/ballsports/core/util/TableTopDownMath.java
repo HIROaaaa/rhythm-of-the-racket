@@ -215,6 +215,9 @@ public final class TableTopDownMath {
             blend = 0.0F;
             seated = false;
             tableKind = 0;
+            tableX = 0;
+            tableY = 0;
+            tableZ = 0;
             seatIndex = -1;
             focusX = 0.0D;
             focusZ = 0.0D;
