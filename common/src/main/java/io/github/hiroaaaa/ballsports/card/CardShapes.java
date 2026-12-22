@@ -1,19 +1,15 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.block.BlockState;
+import net.minecraft.util.function.BooleanBiFunction;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.util.shape.VoxelShapes;
 
 final class CardShapes {
-    private static final VoxelShape[][][][] CACHE=new VoxelShape[4][7][4][25];
-    static {
-        for (CardLayout layout:CardLayout.values()) for (int seats=2;seats<=8;seats++)
-            for (Direction front:Direction.Type.HORIZONTAL)
-                for (int x=-2;x<=2;x++) for (int z=-2;z<=2;z++)
-                    CACHE[layout.ordinal()][seats-2][front.ordinal()-2][5*x+z+12]=
-                            build(layout,seats,layout,seats,front,x,z,1);
-    }
+    private static final AtomicReferenceArray<VoxelShape> CACHE =
+            new AtomicReferenceArray<>(CardLayout.values().length * 7 * 4 * 25);
 
     /**
      * Pure state lookup used by every shape/light query. Chunk light and render workers run
@@ -24,14 +20,23 @@ final class CardShapes {
         Direction front = state.get(CardTableBlock.FACING);
         CardLayout layout = state.get(CardTableBlock.LAYOUT);
         int count = state.get(CardTableBlock.SEATS);
-        return CACHE[layout.ordinal()][count-2][front.ordinal()-2][5*dx+dz+12];
+        return slice(layout, count, front, dx, dz);
+    }
+
+    static VoxelShape slice(CardLayout layout, int count, Direction front, int dx, int dz) {
+        int index = ((layout.ordinal() * 7 + count - 2) * 4 + front.ordinal() - 2) * 25 + 5 * dx + dz + 12;
+        VoxelShape cached = CACHE.get(index);
+        if (cached != null) return cached;
+        // Concurrent light and mesh workers may compute the same slice, but never wait on each other.
+        VoxelShape shape = build(layout, count, layout, count, front, dx, dz, 1);
+        return CACHE.compareAndSet(index, null, shape) ? shape : CACHE.get(index);
     }
 
     static VoxelShape build(CardLayout from,int before,CardLayout layout,int count,Direction front,int dx,int dz,double t) {
         double turn = Math.atan2(front.getOffsetX(), -front.getOffsetZ());
-        VoxelShape shape = VoxelShapes.empty();
+        java.util.List<VoxelShape> parts = new java.util.ArrayList<>();
         if (dx == 0 && dz == 0) {
-            shape = VoxelShapes.union(VoxelShapes.cuboid(.08, 0, .08, .92, .13, .92),
+            java.util.Collections.addAll(parts, VoxelShapes.cuboid(.08, 0, .08, .92, .13, .92),
                     VoxelShapes.cuboid(.12, .13, .12, .88, .17, .88),
                     VoxelShapes.cuboid(.17, .17, .17, .83, .67, .83),
                     VoxelShapes.cuboid(.08, .67, .08, .92, .77, .92),
@@ -44,7 +49,7 @@ final class CardShapes {
             double z=.5+.52*right.getOffsetZ()+.22*front.getOffsetZ()-dz;
             double w=front.getOffsetX()==0?.145:.18,h=.325-w;
             if (x+w>0 && x-w<1 && z+h>0 && z-h<1)
-                shape=VoxelShapes.union(shape,VoxelShapes.cuboid(Math.max(0,x-w),.96,Math.max(0,z-h),
+                parts.add(VoxelShapes.cuboid(Math.max(0,x-w),.96,Math.max(0,z-h),
                         Math.min(1,x+w),.961+.19*shoe,Math.min(1,z+h)));
         }
         // Sample the convex surface at one model pixel per row.
@@ -57,10 +62,8 @@ final class CardShapes {
                     last = x;
                 }
             }
-            if (last >= first) shape = VoxelShapes.union(shape,
-                    VoxelShapes.cuboid(first/16., .77, z/16., (last+1)/16., 1, (z+1)/16.));
+            if (last >= first) parts.add(VoxelShapes.cuboid(first/16., .77, z/16., (last+1)/16., 1, (z+1)/16.));
         }
-        java.util.List<VoxelShape> parts=new java.util.ArrayList<>();
         for (int i=0;i<Math.max(before,count);i++) {
             double angle=from.seatAngle(layout,i,before,count,t);
             double r=from.seatRadius(layout,angle,t);
@@ -93,6 +96,13 @@ final class CardShapes {
                 }
             });
         }
-        return parts.isEmpty()?shape:VoxelShapes.union(shape,parts.toArray(new VoxelShape[0]));
+        // Merge similarly sized grids. Repeatedly simplifying a growing chair is quadratic.
+        if (parts.isEmpty()) return VoxelShapes.empty();
+        for (int step = 1; step < parts.size(); step *= 2) {
+            for (int i = 0; i + step < parts.size(); i += 2 * step) {
+                parts.set(i, VoxelShapes.combine(parts.get(i), parts.get(i + step), BooleanBiFunction.OR));
+            }
+        }
+        return parts.get(0);
     }
 }
