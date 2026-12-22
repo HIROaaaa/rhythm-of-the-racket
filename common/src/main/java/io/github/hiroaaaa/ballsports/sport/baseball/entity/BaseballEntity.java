@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.entity;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.BattingServer;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballHitResult;
@@ -230,7 +231,7 @@ public final class BaseballEntity extends Entity {
 	private void bounce(V normal) {
 		dataTracker.set(GUIDE, -1);
 		BlockPos pos = BlockPos.ofFloored(getPos().add(0, 0.09, 0).subtract(vec(normal).multiply(0.091)));
-		BlockState block = getWorld().getBlockState(pos);
+		BlockState block = LoadedBlocks.stateOrAir(getWorld(), pos);
 		if (batter != null) {
 			boolean board = block.isOf(Baseball.BOARD);
 			if (board) BaseballHomeRunBoardBlock.flash((ServerWorld) getWorld(), pos);

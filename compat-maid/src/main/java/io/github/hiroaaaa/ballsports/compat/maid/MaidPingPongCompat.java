@@ -243,7 +243,7 @@ public final class MaidPingPongCompat {
 		if (!(entity instanceof EntityMaid)) return false;
 		if (entity.getVehicle() instanceof XiangqiSeatEntity) {
 			XiangqiSeatEntity seat = (XiangqiSeatEntity) entity.getVehicle();
-			net.minecraft.block.entity.BlockEntity be = entity.getWorld().getBlockEntity(seat.getTablePos());
+			net.minecraft.block.entity.BlockEntity be = seat.getTablePos() != null && entity.getWorld().isChunkLoaded(seat.getTablePos()) ? entity.getWorld().getBlockEntity(seat.getTablePos()) : null;
 			if (be instanceof XiangqiTableBlockEntity && ((XiangqiTableBlockEntity) be).playing()) {
 				return true;
 			}

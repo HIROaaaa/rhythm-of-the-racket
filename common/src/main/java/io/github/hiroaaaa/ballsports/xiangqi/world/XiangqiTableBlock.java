@@ -78,6 +78,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 BlockPos p = center.add(dx, 0, dz);
+                if (!world.isChunkLoaded(p)) return null;
                 if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.getBlockState(p).isReplaceable()) {
                     return null;
                 }
@@ -168,7 +169,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
         if (world == null || player == null) {
             return ActionResult.PASS;
         }
-        BlockEntity be = world.getBlockEntity(centerPos);
+        BlockEntity be = world.isChunkLoaded(centerPos) ? world.getBlockEntity(centerPos) : null;
         if (!(be instanceof XiangqiTableBlockEntity)) {
             return ActionResult.PASS;
         }
@@ -208,7 +209,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
     }
 
     static void clearEntireTableFromPart(World world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
-        if (world.isClient || isClearing() || !world.getBlockState(centerPos).isOf(ModBlocks.XIANGQI_TABLE)) {
+        if (world.isClient || isClearing() || !world.isChunkLoaded(centerPos) || !world.getBlockState(centerPos).isOf(ModBlocks.XIANGQI_TABLE)) {
             return;
         }
         CLEARING.set(Boolean.TRUE);
@@ -222,6 +223,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     if (p.equals(brokenPartPos)) {
                         continue;
                     }
@@ -249,6 +251,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
                         continue;
                     }
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     BlockState part = world.getBlockState(p);
                     if (part.isOf(ModBlocks.XIANGQI_TABLE_PART)
                             && XiangqiTablePartBlock.centerPosOf(p, part).equals(centerPos)) {

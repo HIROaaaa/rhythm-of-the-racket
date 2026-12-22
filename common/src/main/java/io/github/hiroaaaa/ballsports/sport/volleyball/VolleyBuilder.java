@@ -82,7 +82,7 @@ public final class VolleyBuilder extends Item {
             BlockPos floor = center.offset(f,u).offset(r,w);
             for (int y = minY; y <= height; y++) {
                 BlockPos p = floor.up(y);
-                if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p)) {
+                if (!world.isChunkLoaded(p) || !world.isInBuildLimit(p) || !world.getWorldBorder().contains(p)) {
                     if (player != null) player.sendMessage(Text.translatable("message.ballsports.hall_out_of_bounds"), true);
                     return false;
                 }

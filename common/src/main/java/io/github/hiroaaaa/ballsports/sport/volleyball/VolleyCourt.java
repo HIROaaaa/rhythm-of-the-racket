@@ -141,10 +141,10 @@ public final class VolleyCourt {
             ScoreboardMatchRegistry.closeVolleyCourt(world,court.center);
             if (world instanceof net.minecraft.server.world.ServerWorld)
                 VolleyPractice.stop((net.minecraft.server.world.ServerWorld)world,court);
-            if (rule == BEACH && world.getBlockState(board(core,x)).isOf(ModBlocks.SCOREBOARD))
+            if (rule == BEACH && world.isChunkLoaded(board(core,x)) && world.getBlockState(board(core,x)).isOf(ModBlocks.SCOREBOARD))
                 world.removeBlock(board(core,x),false);
             each(core,x,rule,(p,s) -> {
-                if (!p.equals(pos) && world.getBlockState(p) == s)
+                if (!p.equals(pos) && world.isChunkLoaded(p) && world.getBlockState(p) == s)
                     world.setBlockState(p,Blocks.AIR.getDefaultState(),Block.NOTIFY_LISTENERS);
             });
         } finally {
@@ -163,6 +163,7 @@ public final class VolleyCourt {
     }
 
     public boolean intact(World world) {
+        if (!isLoaded(world)) return false;
         for (int i = -rule.width / 2; i <= rule.width / 2; i++) {
             BlockPos p = BlockPos.ofFloored(at(0, 1, i));
             if (!world.getBlockState(p).isOf(ModBlocks.VOLLEY_NET)
@@ -179,6 +180,7 @@ public final class VolleyCourt {
         VolleyCourt best = null;
         double distance = Double.MAX_VALUE;
         for (BlockPos q : BlockPos.iterate(p.add(-14,-3,-14), p.add(14,2,14))) {
+            if (!world.isChunkLoaded(q)) continue;
             net.minecraft.block.BlockState state = world.getBlockState(q);
             if (!state.isOf(ModBlocks.VOLLEY_NET) || state.get(VolleySurface.PART) != 2) continue;
             VolleyCourt c = new VolleyCourt(Vec3d.ofBottomCenter(q.down()), state.get(VolleySurface.X),

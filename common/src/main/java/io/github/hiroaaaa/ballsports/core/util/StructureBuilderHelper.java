@@ -137,7 +137,7 @@ public final class StructureBuilderHelper {
     }
 
     public static boolean setBlockIfBreakable(World world, BlockPos pos, BlockState nextState, int flags) {
-        if (world == null || pos == null || nextState == null) {
+        if (world == null || pos == null || nextState == null || !world.isChunkLoaded(pos)) {
             return false;
         }
         if (isUnbreakable(world.getBlockState(pos).getHardness(world, pos))) {
@@ -227,6 +227,10 @@ public final class StructureBuilderHelper {
             for (int w = -spec.halfWidth; w <= spec.halfWidth; w++) {
                 for (int y = spec.minY; y <= spec.maxY; y++) {
                     BlockPos p = offset(base, forward, right, d, w, y);
+                    if (!serverWorld.isChunkLoaded(p)) {
+                        user.sendMessage(outOfBoundsMsg.copy().formatted(Formatting.RED), true);
+                        return TypedActionResult.fail(stack);
+                    }
                     BlockState state = serverWorld.getBlockState(p);
                     Status status = checkOverwriteFlags(
                             serverWorld.isInBuildLimit(p),

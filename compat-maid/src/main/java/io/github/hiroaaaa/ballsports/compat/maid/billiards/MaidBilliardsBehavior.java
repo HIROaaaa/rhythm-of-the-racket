@@ -651,6 +651,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	}
 
 	private static boolean isTableBlock(ServerWorld world, BlockPos pos) {
+		if (!world.isChunkLoaded(pos)) return false;
 		Block blk = world.getBlockState(pos).getBlock();
 		return blk instanceof BilliardsTableBlock
 				|| blk instanceof BilliardsTablePartBlock
@@ -661,7 +662,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		BlockPos footPos = BlockPos.ofFloored(pos.x, pos.y + 0.1, pos.z);
 		BlockPos headPos = footPos.up();
 		BlockPos floorPos = footPos.down();
-		if (isTableBlock(world, footPos) || isTableBlock(world, headPos) || isTableBlock(world, floorPos)) {
+		if (!world.isChunkLoaded(footPos) || isTableBlock(world, footPos) || isTableBlock(world, headPos) || isTableBlock(world, floorPos)) {
 			return false;
 		}
 		BlockState footState = world.getBlockState(footPos);
