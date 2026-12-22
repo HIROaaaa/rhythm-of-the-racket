@@ -7,9 +7,14 @@ import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityPose;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtDouble;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtList;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
@@ -17,11 +22,14 @@ import java.util.List;
 
 /**
  * Ensures tabletop/mahjong/xiangqi seat entities never persist players in a riding state across
- * logout, world unload, or server stop, preventing spawn/chunk-load stalls on rejoin while leaving
- * match/table state intact so players can sit right back down.
+ * pause saves, autosaves, logout, world unload, or server stop, preventing spawn/chunk-load stalls
+ * and extra teleports on rejoin while leaving match/table state intact so players can sit back down.
  */
 public final class SeatSafetyHelper {
     public static final double FALLBACK_EXIT_RADIUS = 1.8D;
+    public static final String CARD_SEAT_ID = "ballsports:card_seat";
+    public static final String MAHJONG_SEAT_ID = "ballsports:mahjong_seat";
+    public static final String XIANGQI_SEAT_ID = "ballsports:xiangqi_seat";
 
     private SeatSafetyHelper() {
     }
@@ -30,6 +38,85 @@ public final class SeatSafetyHelper {
         return entity instanceof CardSeatEntity
                 || entity instanceof MahjongSeatEntity
                 || entity instanceof XiangqiSeatEntity;
+    }
+
+    public static boolean isModSeatEntityId(String entityId) {
+        return CARD_SEAT_ID.equals(entityId)
+                || MAHJONG_SEAT_ID.equals(entityId)
+                || XIANGQI_SEAT_ID.equals(entityId);
+    }
+
+    public static boolean shouldStripRootVehicleNbt(boolean emptyEntityTag, String entityId) {
+        return emptyEntityTag || isModSeatEntityId(entityId);
+    }
+
+    public static boolean shouldSendDismountTeleport(boolean playerDisconnected, boolean disconnectingOrStopping) {
+        return !playerDisconnected && !disconnectingOrStopping;
+    }
+
+    public static boolean shouldRunLoginSafetyDismount(boolean ridingModSeat) {
+        return ridingModSeat;
+    }
+
+    public static NbtList toNbtDoubleList(double x, double y, double z) {
+        NbtList list = new NbtList();
+        list.add(NbtDouble.of(x));
+        list.add(NbtDouble.of(y));
+        list.add(NbtDouble.of(z));
+        return list;
+    }
+
+    /**
+     * Rewrites serialized player NBT so a player saved while seated on a mod chair persists as
+     * unmounted with zero RootVehicle, standing beside the table with zero motion/fall distance.
+     */
+    public static boolean applySavedStandState(NbtCompound playerTag, double x, double y, double z) {
+        if (playerTag == null) {
+            return false;
+        }
+        playerTag.remove("RootVehicle");
+        playerTag.put("Pos", toNbtDoubleList(x, y, z));
+        playerTag.put("Motion", toNbtDoubleList(0.0D, 0.0D, 0.0D));
+        playerTag.putFloat("FallDistance", 0.0F);
+        return true;
+    }
+
+    /**
+     * Strips empty or mod-seat RootVehicle tags from legacy player saves before login reattachment,
+     * preventing EntityType load errors and unnecessary login-time dismount teleports.
+     */
+    public static boolean stripLegacySeatRootVehicle(NbtCompound playerTag) {
+        if (playerTag == null || !playerTag.contains("RootVehicle", NbtElement.COMPOUND_TYPE)) {
+            return false;
+        }
+        NbtCompound rootVehicle = playerTag.getCompound("RootVehicle");
+        NbtCompound entityTag = rootVehicle.contains("Entity", NbtElement.COMPOUND_TYPE)
+                ? rootVehicle.getCompound("Entity")
+                : null;
+        boolean emptyEntity = entityTag == null || entityTag.isEmpty();
+        String id = entityTag != null && entityTag.contains("id", NbtElement.STRING_TYPE)
+                ? entityTag.getString("id")
+                : "";
+        if (!shouldStripRootVehicleNbt(emptyEntity, id)) {
+            return false;
+        }
+        playerTag.remove("RootVehicle");
+        return true;
+    }
+
+    /**
+     * Computes a safe standing position for player NBT serialization without mutating the live
+     * riding state, or returns null when the player is not seated on a mod seat entity.
+     */
+    public static Vec3d resolveSafePosForSerializedSeatedPlayer(Entity rider) {
+        if (rider == null) {
+            return null;
+        }
+        Entity vehicle = rider.getVehicle();
+        if (!isModSeatEntity(vehicle)) {
+            return null;
+        }
+        return findSafeStandPos(rider.getWorld(), seatTablePos(vehicle), vehicle.getPos(), rider);
     }
 
     public static BlockPos seatTablePos(Entity seat) {
@@ -123,6 +210,10 @@ public final class SeatSafetyHelper {
     }
 
     public static boolean dismountEntitySafely(Entity rider, boolean suppressCallback) {
+        return dismountEntitySafely(rider, suppressCallback, true);
+    }
+
+    public static boolean dismountEntitySafely(Entity rider, boolean suppressCallback, boolean sendTeleport) {
         if (rider == null) {
             return false;
         }
@@ -132,20 +223,32 @@ public final class SeatSafetyHelper {
         }
         BlockPos tablePos = seatTablePos(vehicle);
         Vec3d seatPos = vehicle.getPos();
+        Vec3d oldPos = rider.getPos();
         Vec3d safePos = findSafeStandPos(rider.getWorld(), tablePos, seatPos, rider);
         if (suppressCallback) {
             suppressDismountCallback(vehicle);
         }
-        rider.stopRiding();
         if (!vehicle.isRemoved()) {
             vehicle.discard();
         }
+        rider.stopRiding();
         rider.setPosition(safePos.x, safePos.y, safePos.z);
+        rider.prevX = safePos.x;
+        rider.prevY = safePos.y;
+        rider.prevZ = safePos.z;
+        rider.lastRenderX = safePos.x;
+        rider.lastRenderY = safePos.y;
+        rider.lastRenderZ = safePos.z;
         rider.setVelocity(Vec3d.ZERO);
         rider.fallDistance = 0.0F;
         if (rider instanceof ServerPlayerEntity) {
             ServerPlayerEntity sp = (ServerPlayerEntity) rider;
-            if (!sp.isDisconnected() && sp.networkHandler != null) {
+            if (shouldSendDismountTeleport(sp.isDisconnected(), !sendTeleport) && sp.networkHandler != null) {
+                ChunkPos oldChunk = new ChunkPos(BlockPos.ofFloored(oldPos));
+                ChunkPos newChunk = new ChunkPos(BlockPos.ofFloored(safePos));
+                if (!oldChunk.equals(newChunk) && sp.getWorld() instanceof ServerWorld) {
+                    ((ServerWorld) sp.getWorld()).getChunkManager().threadedAnvilChunkStorage.updatePosition(sp);
+                }
                 sp.networkHandler.requestTeleport(safePos.x, safePos.y, safePos.z, sp.getYaw(), sp.getPitch());
             }
         }
@@ -160,7 +263,7 @@ public final class SeatSafetyHelper {
         List<ServerPlayerEntity> players = world.getPlayers();
         for (int i = 0; i < players.size(); i++) {
             ServerPlayerEntity player = players.get(i);
-            if (dismountEntitySafely(player, true)) {
+            if (dismountEntitySafely(player, true, false)) {
                 count++;
             }
         }

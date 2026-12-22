@@ -130,6 +130,9 @@ public class XiangqiTableBlock extends BlockWithEntity {
                     continue;
                 }
                 BlockPos p = pos.add(dx, 0, dz);
+                if (!world.isChunkLoaded(p)) {
+                    continue;
+                }
                 BlockState part = world.getBlockState(p);
                 if (!(part.getBlock() instanceof XiangqiTablePartBlock)) {
                     continue;
