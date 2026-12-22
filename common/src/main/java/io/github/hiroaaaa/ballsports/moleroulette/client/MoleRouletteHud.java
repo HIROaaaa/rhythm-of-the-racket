@@ -85,13 +85,11 @@ public final class MoleRouletteHud {
             context.drawCenteredTextWithShadow(mc.textRenderer, label, bx + 31, stripY + 7, 0xFFFFFFFF);
         }
 
-        String keyName = MoleRouletteClient.keyOpenMenu != null
-                ? MoleRouletteClient.keyOpenMenu.getBoundKeyLocalizedText().getString() : "H";
         if (view.viewerSide >= 0 && view.phase == MolePhase.ATTACK_PHASE && view.viewerRole == MoleRole.ATTACKER) {
-            Text hint = Text.translatable("hud.ballsports.mole_roulette.hint_attack", keyName).formatted(Formatting.AQUA);
+            Text hint = Text.translatable("hud.ballsports.mole_roulette.hint_attack").formatted(Formatting.AQUA);
             context.drawCenteredTextWithShadow(mc.textRenderer, hint, cx, stripY - 11, 0xFFFFFF);
         } else if (view.viewerSide >= 0 && view.phase == MolePhase.HIDE_PHASE && view.viewerRole == MoleRole.HIDER) {
-            Text hint = Text.translatable("hud.ballsports.mole_roulette.hint_hide", keyName).formatted(Formatting.GREEN);
+            Text hint = Text.translatable("hud.ballsports.mole_roulette.hint_hide").formatted(Formatting.GREEN);
             context.drawCenteredTextWithShadow(mc.textRenderer, hint, cx, stripY - 11, 0xFFFFFF);
         } else if (view.phase.isResolve()) {
             Text resText = view.lastSubstituteTriggered
@@ -144,8 +142,19 @@ public final class MoleRouletteHud {
             context.fill(sx, sy, sx + 26, sy + 14, 0xAA1E293B);
             if (slot < inv.length) {
                 MoleItemType item = inv[slot];
+                if (view.viewerSide == side && view.phase.isHiderConcealed()) {
+                    String title = Text.translatable(item.getTranslationKey()).getString();
+                    int end = title.indexOf('（');
+                    if (end < 0) end = title.indexOf(" (");
+                    if (end > 0) title = title.substring(0, end);
+                    int row = y + cardH + 2 + slot * 12;
+                    int color = item.isUsableIn(view.phase, view.viewerRole) ? item.getBadgeColor() : 0xFF959BA6;
+                    String label = "ZXCV".charAt(slot) + "  " + mc.textRenderer.trimToWidth(title, 92);
+                    context.fill(x, row, x + mc.textRenderer.getWidth(label) + 8, row + 11, 0x9910141D);
+                    context.drawTextWithShadow(mc.textRenderer, label, x + 4, row + 1, color);
+                }
                 context.drawBorder(sx, sy, 26, 14, item.getBadgeColor());
-                context.drawCenteredTextWithShadow(mc.textRenderer, item.getBadgeCode(), sx + 13, sy + 3, item.getBadgeColor());
+                context.drawCenteredTextWithShadow(mc.textRenderer, (view.viewerSide == side ? "ZXCV".charAt(slot) + " " : "") + item.getBadgeCode(), sx + 13, sy + 3, item.getBadgeColor());
             } else {
                 context.drawBorder(sx, sy, 26, 14, 0x44334155);
             }

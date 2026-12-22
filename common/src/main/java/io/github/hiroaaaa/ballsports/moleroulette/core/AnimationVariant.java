@@ -1,9 +1,5 @@
 package io.github.hiroaaaa.ballsports.moleroulette.core;
 
-/**
- * Resolve animation variant selector. Phase 1 uses STANDARD / DOLL_SWAP / MAID_BONK;
- * Wine Fox variants are reserved for Phase 2 skeletal choreography hooks.
- */
 public enum AnimationVariant {
     STANDARD(0, false),
     MAID_BONK(1, false),

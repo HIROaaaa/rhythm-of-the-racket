@@ -177,6 +177,12 @@ public final class MoleRouletteServer {
         return id != null && PROTECTED_ENTITIES.contains(id);
     }
 
+    public static java.util.function.Predicate<Entity> clientHidden = entity -> false;
+
+    public static boolean concealed(Entity entity) {
+        return entity.getWorld().isClient ? clientHidden.test(entity) : isHidden(entity.getUuid());
+    }
+
     public static boolean isHidden(UUID id) {
         return id != null && HIDDEN_ENTITIES.contains(id);
     }
@@ -271,11 +277,11 @@ public final class MoleRouletteServer {
             setHidden(pid, false);
             applySilent(player, false);
             synchronized (ACTIVE) {
-                Iterator<MoleRouletteBlockEntity> it = ACTIVE.iterator();
+                Iterator<MoleRouletteBlockEntity> it = new java.util.ArrayList<>(ACTIVE).iterator();
                 while (it.hasNext()) {
                     MoleRouletteBlockEntity be = it.next();
                     if (be == null || be.isRemoved()) {
-                        it.remove();
+                        ACTIVE.remove(be);
                         continue;
                     }
                     if (be.hasParticipantOrWaiting(pid)) {
@@ -287,16 +293,16 @@ public final class MoleRouletteServer {
 
         BallSportsServices.PLATFORM.registerServerWorldUnload(world -> {
             synchronized (ACTIVE) {
-                Iterator<MoleRouletteBlockEntity> it = ACTIVE.iterator();
+                Iterator<MoleRouletteBlockEntity> it = new java.util.ArrayList<>(ACTIVE).iterator();
                 while (it.hasNext()) {
                     MoleRouletteBlockEntity be = it.next();
                     if (be == null || be.isRemoved()) {
-                        it.remove();
+                        ACTIVE.remove(be);
                         continue;
                     }
                     if (be.getWorld() == world) {
                         be.abortMatch("message.ballsports.mole_roulette.aborted");
-                        it.remove();
+                        ACTIVE.remove(be);
                     }
                 }
             }
@@ -307,7 +313,7 @@ public final class MoleRouletteServer {
 
         BallSportsServices.PLATFORM.registerServerStopping(server -> {
             synchronized (ACTIVE) {
-                for (MoleRouletteBlockEntity be : ACTIVE) {
+                for (MoleRouletteBlockEntity be : new java.util.ArrayList<>(ACTIVE)) {
                     if (be != null && !be.isRemoved()) {
                         be.abortMatch("message.ballsports.mole_roulette.aborted");
                     }

@@ -1,0 +1,23 @@
+package io.github.hiroaaaa.ballsports.mixin;
+
+import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(LivingEntity.class)
+public abstract class MoleCollisionMixin {
+    @Inject(method = {"canHit", "isPushable", "isInsideWall"}, at = @At("HEAD"), cancellable = true)
+    private void ballsports$conceal(CallbackInfoReturnable<Boolean> ci) {
+        if (MoleRouletteServer.concealed((Entity)(Object)this)) ci.setReturnValue(false);
+    }
+
+    @Inject(method = {"pushAway", "pushAwayFrom"}, at = @At("HEAD"), cancellable = true)
+    private void ballsports$skipPush(Entity other, CallbackInfo ci) {
+        if (MoleRouletteServer.concealed((Entity)(Object)this) || MoleRouletteServer.concealed(other)) ci.cancel();
+    }
+}

@@ -1,9 +1,75 @@
 {
-  "parent": "minecraft:block/cube_bottom_top",
   "textures": {
     "top": "ballsports:block/mole_roulette_top",
     "bottom": "ballsports:block/mole_roulette_side",
     "side": "ballsports:block/mole_roulette_side",
     "particle": "ballsports:block/mole_roulette_side"
-  }
+  },
+  "elements": [
+    {
+      "name": "cabinet",
+      "to": [16, 4, 16],
+      "faces": {
+        "up": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "down": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "north": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "south": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "east": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "west": {"texture": "#side", "uv": [0, 0, 16, 16]}
+      },
+      "from": [0, 0, 0]
+    },
+    {
+      "name": "deck",
+      "to": [16, 5, 16],
+      "faces": {
+        "up": {"texture": "#top", "uv": [0, 0, 16, 16]},
+        "down": {"texture": "#top", "uv": [0, 0, 16, 16]},
+        "north": {"texture": "#top", "uv": [0, 0, 16, 16]},
+        "south": {"texture": "#top", "uv": [0, 0, 16, 16]},
+        "east": {"texture": "#top", "uv": [0, 0, 16, 16]},
+        "west": {"texture": "#top", "uv": [0, 0, 16, 16]}
+      },
+      "from": [0, 4, 0]
+    },
+    {
+      "name": "podium",
+      "to": [10.4, 6, 10.4],
+      "faces": {
+        "up": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "down": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "north": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "south": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "east": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "west": {"texture": "#side", "uv": [0, 0, 16, 16]}
+      },
+      "from": [5.6, 5, 5.6]
+    },
+    {
+      "name": "lights",
+      "to": [4, 9, 4],
+      "faces": {
+        "up": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "down": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "north": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "south": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "east": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "west": {"texture": "#side", "uv": [0, 0, 16, 16]}
+      },
+      "from": [1, 5, 1]
+    },
+    {
+      "name": "lights",
+      "to": [15, 9, 4],
+      "faces": {
+        "up": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "down": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "north": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "south": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "east": {"texture": "#side", "uv": [0, 0, 16, 16]},
+        "west": {"texture": "#side", "uv": [0, 0, 16, 16]}
+      },
+      "from": [12, 5, 1]
+    }
+  ]
 }

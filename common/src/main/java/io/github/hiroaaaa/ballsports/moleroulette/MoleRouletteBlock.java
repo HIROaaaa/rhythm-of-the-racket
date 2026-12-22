@@ -172,8 +172,7 @@ public class MoleRouletteBlock extends BlockWithEntity {
                     return ActionResult.SUCCESS;
                 }
             }
-            // Otherwise request client to open action / item panel (server-safe ping via sync packet flag).
-            machine.requestActionScreen(sp);
+            machine.sendSyncToPlayer(sp);
             return ActionResult.SUCCESS;
         }
 

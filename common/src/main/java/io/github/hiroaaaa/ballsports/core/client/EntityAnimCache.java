@@ -57,6 +57,7 @@ public final class EntityAnimCache {
 		public float leftForeArmRotX;
 
 		// 上半身/躯干微幅转体与俯仰
+		public float kick, tailSweep;
 		public float bodyRotX;
 		public float bodyRotY;
 		public float bodyRotZ;

@@ -15,9 +15,22 @@ public final class BallSportsNeoForge {
 		NeoForgePlatformHelper.initModBus(modBus);
 		BallSportsMod.init();
 		net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+				net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract.class, event -> {
+					if (io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.concealed(event.getTarget())) {
+						event.setCanceled(true);
+					}
+				});
+		net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+				net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteractSpecific.class, event -> {
+					if (io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.concealed(event.getTarget())) {
+						event.setCanceled(true);
+					}
+				});
+		net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
 				net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class,
 				event -> {
-					if (io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(
+					if (io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.concealed(event.getTarget())
+							|| io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(
 							event.getEntity().getMainHandStack())) {
 						event.setCanceled(true);
 					}

@@ -52,6 +52,10 @@ public final class MaidMoleRouletteCompat {
         });
 
         NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.EntityInteract.class, event -> {
+            if (MoleRouletteServer.concealed(event.getTarget())) {
+                event.setCanceled(true);
+                return;
+            }
             if (event.getLevel().isClient() || !(event.getEntity() instanceof ServerPlayerEntity)) {
                 return;
             }
@@ -156,7 +160,7 @@ public final class MaidMoleRouletteCompat {
             @Override
             public AnimationVariant resolveAnimationVariant(Entity maid, boolean isHit, boolean substituteTriggered) {
                 String modelId = (maid instanceof EntityMaid) ? ((EntityMaid) maid).getModelId() : "";
-                return MoleMaidAnimHook.selectVariant(modelId, isHit, substituteTriggered, false);
+                return MoleMaidAnimHook.selectVariant(modelId, isHit, substituteTriggered, true);
             }
 
             @Override

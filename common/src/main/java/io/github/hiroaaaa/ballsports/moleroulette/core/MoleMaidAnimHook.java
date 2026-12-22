@@ -3,11 +3,6 @@ package io.github.hiroaaaa.ballsports.moleroulette.core;
 import java.util.Collection;
 import java.util.Locale;
 
-/**
- * Phase 2 extension hook for detecting Wine Fox maid models and tail bones.
- * In Phase 1, resolves to STANDARD / DOLL_SWAP / DODGE_TAUNT while keeping the
- * bone/skin inspection contract stable for seamless Phase 2 choreography integration.
- */
 public final class MoleMaidAnimHook {
     private static final String[] TAIL_BONE_KEYS = {"tail", "mtail", "foxtail", "tail1", "tail_root"};
 

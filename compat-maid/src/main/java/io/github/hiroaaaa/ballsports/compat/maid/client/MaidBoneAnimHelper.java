@@ -55,6 +55,12 @@ public final class MaidBoneAnimHelper {
 		BedrockPart rightArm = model.getRightArm();
 		BedrockPart leftArm = model.getLeftArm();
 		HashMap<String, BedrockPart> map = model.getModelMap();
+		if (pose.kick != 0 || pose.tailSweep != 0) {
+			BedrockPart foot = firstBedrock(map, "RightLeg", "legRight", "rightLeg");
+			BedrockPart tail = firstBedrock(map, "MTail", "Tail", "tail", "tail_root");
+			if (foot != null) foot.xRot = foot.getInitRotX() - pose.kick;
+			if (tail != null) tail.yRot = tail.getInitRotY() + pose.tailSweep;
+		}
 		float lift = MaidBaseballAnimation.leg(entity);
 		if (lift > 0) {
 			BedrockPart leg = firstBedrock(map, "legLeft", "leftLeg", "LeftLeg");
@@ -162,6 +168,12 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 		Map<String, AnimatedGeoBone> bones = model.bones();
+		if (pose.kick != 0 || pose.tailSweep != 0) {
+			AnimatedGeoBone foot = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "RightThigh");
+			AnimatedGeoBone tail = firstGeo(bones, "MTail", "Tail", "tail", "tail_root");
+			if (foot != null) foot.addRotation(pose.kick, 0, 0);
+			if (tail != null) tail.addRotation(0, pose.tailSweep, 0);
+		}
 		AnimatedGeoBone rightArm = firstGeo(bones, "RightArm", "armRight");
 		if (rightArm == null) {
 			rightArm = model.rightArm();

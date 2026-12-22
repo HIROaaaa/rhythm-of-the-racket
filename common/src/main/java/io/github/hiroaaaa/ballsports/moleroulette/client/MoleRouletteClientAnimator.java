@@ -11,10 +11,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Client-side animation state tracker for Mole Roulette resolve sequences.
- * Carries {@link AnimationVariant} so Phase 2 can add Wine Fox skeletal hooks cleanly.
+ * Both actors share one clock, including the impact hold.
  */
 public final class MoleRouletteClientAnimator {
-    public static final long RESOLVE_DURATION_NANOS = 1_900_000_000L;
+    public static final long RESOLVE_DURATION_NANOS = 2_000_000_000L;
 
     public static final class ResolveAnim {
         public final BlockPos pos;
@@ -55,12 +55,13 @@ public final class MoleRouletteClientAnimator {
     private MoleRouletteClientAnimator() {
     }
 
-    public static void triggerResolve(BlockPos pos, int entityId, int hole, boolean isHit,
+    public static void triggerResolve(BlockPos pos, int partnerId, int entityId, int hole, boolean isHit,
                                       boolean substituteTriggered, AnimationVariant variant) {
         ResolveAnim anim = new ResolveAnim(pos, entityId, hole, isHit, substituteTriggered, variant, System.nanoTime());
         if (pos != null) {
             MACHINE_ANIMS.put(pos, anim);
         }
+        if (partnerId >= 0) ENTITY_ANIMS.put(partnerId, anim);
         if (entityId >= 0) {
             ENTITY_ANIMS.put(Integer.valueOf(entityId), anim);
         }
@@ -78,10 +79,6 @@ public final class MoleRouletteClientAnimator {
         return anim;
     }
 
-    /**
-     * Phase 1 maid skeletal pose hook (called from MaidBoneAnimHelper).
-     * Phase 2 can branch on {@code anim.variant} for Wine Fox tail whip / fly kick.
-     */
     public static EntityAnimCache.BonePose sampleMaid(LivingEntity entity) {
         if (entity == null) {
             return null;
@@ -95,33 +92,43 @@ public final class MoleRouletteClientAnimator {
             return null;
         }
         float p = anim.progress();
-        float deg = (float) (Math.PI / 180.0);
+        boolean victim = anim.entityId == entity.getId();
+        boolean fox = anim.variant.isWineFoxSpecial();
+        float strike = MathHelper.clamp((p - .06F) / .18F, 0, 1);
+        float release = MathHelper.clamp((p - .32F) / .26F, 0, 1);
+        float swing = (1 - release) * (2.75F - 1.6F * strike * strike);
+        float arc = (float)Math.sin(Math.PI * MathHelper.clamp((p-.2F)/.46F, 0, 1));
+        float recoil = (float)Math.sin(Math.PI * MathHelper.clamp((p-(anim.isHit?.32F:.48F))/.42F, 0, 1));
         EntityAnimCache.BonePose out = new EntityAnimCache.BonePose();
         out.swingActive = true;
-
-        if (anim.isHit && !anim.substituteTriggered) {
-            // Brief recoil crouch after being bonked.
-            float env = (float) Math.sin(Math.min(1.0F, p * 1.4F) * Math.PI);
-            out.bodyRotX = 24.0F * env * deg;
-            out.rightArmRotX = -110.0F * env * deg;
-            out.leftArmRotX = -110.0F * env * deg;
-            out.rightArmRotZ = -20.0F * env * deg;
-            out.leftArmRotZ = 20.0F * env * deg;
-        } else if (!anim.isHit) {
-            // Proud counterattack hop / taunt pose.
-            float wave = (float) Math.sin(p * Math.PI * 3.0);
-            out.celebrateActive = true;
-            out.rightArmRotX = (-145.0F + 14.0F * wave) * deg;
-            out.leftArmRotX = (-145.0F - 14.0F * wave) * deg;
-            out.bodyRotY = 18.0F * wave * deg;
+        if (victim != anim.isHit) {
+            out.rightArmRotX = out.leftArmRotX = -swing - recoil;
+            out.rightArmRotY = -.38F * (1-release);
+            out.leftArmRotY = -out.rightArmRotY;
+            out.bodyRotX = fox && anim.isHit ? .55F * (1-strike) - .65F * arc : .38F * strike * (1-release) - recoil;
+        } else if (anim.isHit) {
+            out.bodyRotX = anim.substituteTriggered ? 0 : .65F * recoil;
+            out.rightArmRotX = out.leftArmRotX = -1.8F * recoil;
+            out.rightArmRotZ = -recoil;
+            out.leftArmRotZ = recoil;
+        } else if (anim.variant == AnimationVariant.MAID_BONK) {
+            float blow = MathHelper.clamp((p-.36F)/.16F, 0, 1);
+            out.rightArmRotX = out.leftArmRotX = -(2.9F-1.7F*blow)*arc;
+            out.bodyRotX = .6F*arc;
         } else {
-            // Substitute doll pop surprise pose.
-            float env = 1.0F - p;
-            out.rightArmRotX = -65.0F * env * deg;
-            out.leftArmRotX = -65.0F * env * deg;
-            out.bodyRotX = -10.0F * env * deg;
+            out.bodyRotX = -.48F*arc;
+            out.rightArmRotZ = -1.3F*arc;
+            out.leftArmRotZ = 1.3F*arc;
+            if (fox) out.tailSweep = 1.55F*(float)Math.sin(14*p)*arc;
+            else out.kick = 1.65F*arc;
         }
         return out;
+    }
+
+    public static float inversion(int id) {
+        ResolveAnim a = ENTITY_ANIMS.get(id);
+        if (a == null || a.expired() || !a.isHit || !a.variant.isWineFoxSpecial() || a.entityId != id) return 0;
+        return 180F * (1 - MathHelper.clamp((a.progress() - .43F) / .25F, 0, 1));
     }
 
     public static void clear() {

@@ -62,6 +62,25 @@ public class PlayerEntityModelMixin {
 
 		BallSportsModelPose.PoseState st = BallSportsModelPose.stateFor(player.getUuid());
 		PlayerEntityModel<?> model = (PlayerEntityModel<?>) (Object) this;
+		io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose pose =
+				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
+		if (pose != null) {
+			model.body.pitch = pose.bodyRotX;
+			model.rightArm.pitch = pose.rightArmRotX;
+			model.leftArm.pitch = pose.leftArmRotX;
+			model.rightArm.yaw = pose.rightArmRotY;
+			model.leftArm.yaw = pose.leftArmRotY;
+			model.rightArm.roll = pose.rightArmRotZ;
+			model.leftArm.roll = pose.leftArmRotZ;
+			model.rightLeg.pitch = -pose.kick;
+			model.leftLeg.pitch = pose.kick * .4F;
+			model.rightSleeve.copyTransform(model.rightArm);
+			model.leftSleeve.copyTransform(model.leftArm);
+			model.jacket.copyTransform(model.body);
+			model.rightPants.copyTransform(model.rightLeg);
+			model.leftPants.copyTransform(model.leftLeg);
+			return;
+		}
 		float tickDelta = MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
 		if (VolleyClient.apply(player,model) || io.github.hiroaaaa.ballsports.card.client.RoundScreen.pose(player,model,tickDelta)
 				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientAnimator.posePlayer(player, model, tickDelta)

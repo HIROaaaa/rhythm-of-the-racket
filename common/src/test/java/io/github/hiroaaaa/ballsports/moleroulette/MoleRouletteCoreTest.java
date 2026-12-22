@@ -362,4 +362,23 @@ public class MoleRouletteCoreTest {
         advancePhase(e);
         assertEquals(MolePhase.WAITING, e.getPhase());
     }
+
+    @Test
+    void revealPreservesOriginalActorsAndPrivateHole() {
+        for (int strike = 0; strike < 3; strike++) {
+            MoleRouletteEngine e = new MoleRouletteEngine(new Random(31));
+            e.startMatch(MoleGameMode.PVM, 0);
+            e.setWineFoxSide(1);
+            advancePhase(e);
+            e.confirmHide(1, 1);
+            assertEquals(-1, e.createView(0).hiddenHole);
+            assertEquals(-1, e.createView(-1).hiddenHole);
+            e.attackHole(0, strike);
+            assertEquals(0, e.resolvingAttacker());
+            assertEquals(strike, e.strikeHole());
+            assertEquals(1, e.createView(-1).hiddenHole);
+            assertEquals(strike == 1 ? AnimationVariant.WINE_FOX_TAIL_WHIP
+                    : AnimationVariant.WINE_FOX_FLY_KICK, e.getResolveVariant());
+        }
+    }
 }

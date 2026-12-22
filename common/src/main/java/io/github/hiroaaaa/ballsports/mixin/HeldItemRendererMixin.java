@@ -57,7 +57,8 @@ public class HeldItemRendererMixin {
 											 float equipProgress, MatrixStack matrices,
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
-		if (TableTopDownCamera.isTopDownOrBlending()
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()
+				|| TableTopDownCamera.isTopDownOrBlending()
 				|| VolleyClient.first(player,hand,matrices,vertexConsumers,light)
 				|| BattingRenderer.first(player, hand, tickDelta, matrices, vertexConsumers, light)) {
 			ci.cancel();

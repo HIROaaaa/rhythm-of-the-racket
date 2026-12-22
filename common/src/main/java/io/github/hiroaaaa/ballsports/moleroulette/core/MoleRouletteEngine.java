@@ -127,6 +127,19 @@ public final class MoleRouletteEngine {
 
     private int lastDamage = 0;
     private int lastDamagedSide = -1;
+    private int foxSide = -1;
+
+    public void setWineFoxSide(int side) {
+        foxSide = side;
+    }
+
+    public int resolvingAttacker() {
+        return phase == MolePhase.RESOLVE_MISS ? lastDamagedSide : attackerSide;
+    }
+
+    public int strikeHole() {
+        return attackHole;
+    }
     private boolean lastSubstituteTriggered = false;
     private boolean lastHelmetTriggered = false;
     private int winnerSide = -1;
@@ -273,6 +286,7 @@ public final class MoleRouletteEngine {
     }
 
     private void resetState() {
+        foxSide = -1;
         phase = MolePhase.WAITING;
         attackerSide = 0;
         roundNumber = 0;
@@ -756,7 +770,8 @@ public final class MoleRouletteEngine {
         lastDamagedSide = hider;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = usedHelmet;
-        resolveVariant = (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
+        resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_TAIL_WHIP
+                : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
                 ? variantOverride : AnimationVariant.STANDARD;
         events.addLast(new EventRecord(EventKind.RESOLVE_HIT, hider, hiddenHole, actual,
                 resolveVariant, false, usedHelmet));
@@ -786,8 +801,9 @@ public final class MoleRouletteEngine {
         lastDamagedSide = attacker;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = usedHelmet;
-        resolveVariant = (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
-                ? variantOverride : AnimationVariant.DODGE_TAUNT;
+        resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_FLY_KICK
+                : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
+                ? variantOverride : (roundNumber % 2 == 0 ? AnimationVariant.MAID_BONK : AnimationVariant.DODGE_TAUNT);
 
         events.addLast(new EventRecord(EventKind.RESOLVE_MISS, attacker, hiddenHole, actual,
                 resolveVariant, false, usedHelmet));
