@@ -330,7 +330,25 @@ public class MoleRouletteCoreTest {
     }
 
     @Test
+    void serverChoosesBothCountersAndTimesEachReveal() {
+        Set<AnimationVariant> seen = EnumSet.noneOf(AnimationVariant.class);
+        for (int seed = 0; seed < 64; seed++) {
+            MoleRouletteEngine e = new MoleRouletteEngine(new Random(seed));
+            e.startMatch(MoleGameMode.PVP, 0);
+            advancePhase(e);
+            e.confirmHide(1, 1);
+            e.attackHole(0, seed % 2);
+            seen.add(e.getResolveVariant());
+            assertEquals(seed%2 == 0 ? 70 : 60, e.getRemainingTicks());
+        }
+        assertEquals(EnumSet.of(AnimationVariant.STANDARD, AnimationVariant.MAID_BONK, AnimationVariant.DODGE_TAUNT), seen);
+    }
+
+    @Test
     void testGeometryReversibleAndTriangleLayout() {
+        assertEquals(3.0, MoleRouletteGeometry.PODIUM_Y);
+        assertTrue(MoleRouletteGeometry.CEILING_Y - MoleRouletteGeometry.FLOOR_Y >= 2);
+        assertEquals(.1, MoleRouletteGeometry.FLOOR_Y);
         for (int yaw : new int[]{0, 90, 180, 270}) {
             for (int h = 0; h < 3; h++) {
                 double lx = MoleRouletteGeometry.holeLocalX(h);
@@ -355,6 +373,7 @@ public class MoleRouletteCoreTest {
         e.confirmHide(1, 0);
         e.attackHole(0, 1); // miss -> 1 counter dmg kills side 0
         assertEquals(0, e.getHp(0));
+        assertEquals(80, e.getRemainingTicks());
         assertEquals(0, e.getAttackerSide());
         advancePhase(e);
         assertEquals(MolePhase.MATCH_END, e.getPhase());
@@ -374,6 +393,7 @@ public class MoleRouletteCoreTest {
             assertEquals(-1, e.createView(0).hiddenHole);
             assertEquals(-1, e.createView(-1).hiddenHole);
             e.attackHole(0, strike);
+            assertEquals(76, e.getRemainingTicks());
             assertEquals(0, e.resolvingAttacker());
             assertEquals(strike, e.strikeHole());
             assertEquals(1, e.createView(-1).hiddenHole);

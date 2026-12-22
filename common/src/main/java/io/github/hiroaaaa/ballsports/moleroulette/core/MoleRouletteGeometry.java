@@ -14,8 +14,10 @@ package io.github.hiroaaaa.ballsports.moleroulette.core;
 public final class MoleRouletteGeometry {
     public static final int HOLE_COUNT = 3;
 
-    public static final double DECK_Y = 6.0 / 16.0;
-    public static final double PODIUM_Y = 8.0 / 16.0;
+    public static final double FLOOR_Y = 0.1;
+    public static final double CEILING_Y = 2.125;
+    public static final double DECK_Y = 2.875;
+    public static final double PODIUM_Y = 3.0;
     public static final double PODIUM_RADIUS = 0.52;
     public static final double ARENA_HALF_EXTENT = 1.46;
 

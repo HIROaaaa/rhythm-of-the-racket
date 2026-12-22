@@ -41,6 +41,7 @@ public final class MaidBoneAnimHelper {
 			}
 			return;
 		}
+		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.observeTail(entity, model.getModelMap().keySet());
 		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
 		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.sampleMaid(entity);
@@ -57,7 +58,11 @@ public final class MaidBoneAnimHelper {
 		HashMap<String, BedrockPart> map = model.getModelMap();
 		if (pose.kick != 0 || pose.tailSweep != 0) {
 			BedrockPart foot = firstBedrock(map, "RightLeg", "legRight", "rightLeg");
-			BedrockPart tail = firstBedrock(map, "MTail", "Tail", "tail", "tail_root");
+			BedrockPart tail = firstBedrock(map, "MTail", "Tail", "tail", "tail_root", "FoxTail", "tail1");
+			if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())) {
+				BedrockPart left = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg");
+				if (left != null) left.xRot = left.getInitRotX() - pose.kick;
+			}
 			if (foot != null) foot.xRot = foot.getInitRotX() - pose.kick;
 			if (tail != null) tail.yRot = tail.getInitRotY() + pose.tailSweep;
 		}
@@ -156,6 +161,7 @@ public final class MaidBoneAnimHelper {
 					arm.getInitialSnapshot().rotationValueY-held.rightYaw,arm.getInitialSnapshot().rotationValueZ);
 			return;
 		}
+		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.observeTail(entity, model.bones().keySet());
 		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
 		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.sampleMaid(entity);
@@ -170,7 +176,11 @@ public final class MaidBoneAnimHelper {
 		Map<String, AnimatedGeoBone> bones = model.bones();
 		if (pose.kick != 0 || pose.tailSweep != 0) {
 			AnimatedGeoBone foot = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "RightThigh");
-			AnimatedGeoBone tail = firstGeo(bones, "MTail", "Tail", "tail", "tail_root");
+			AnimatedGeoBone tail = firstGeo(bones, "MTail", "Tail", "tail", "tail_root", "FoxTail", "tail1");
+			if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())) {
+				AnimatedGeoBone left = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "LeftThigh");
+				if (left != null) left.addRotation(pose.kick, 0, 0);
+			}
 			if (foot != null) foot.addRotation(pose.kick, 0, 0);
 			if (tail != null) tail.addRotation(0, pose.tailSweep, 0);
 		}

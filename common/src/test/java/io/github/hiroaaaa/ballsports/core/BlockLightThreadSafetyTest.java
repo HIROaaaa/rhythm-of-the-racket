@@ -25,6 +25,9 @@ import io.github.hiroaaaa.ballsports.core.registry.CourtFinish;
 import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCourtBlock;
 import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCoreBlock;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonHallBuilderItem;
+import io.github.hiroaaaa.ballsports.moleroulette.MoleRoulettePartBlock;
+import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlock;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
 import net.minecraft.block.MapColor;
 import net.minecraft.sound.BlockSoundGroup;
 import java.lang.reflect.Field;
@@ -108,6 +111,33 @@ class BlockLightThreadSafetyTest {
             }
         }
         assertTrue(probed > 500, "expected a broad sweep of legal table states, probed " + probed);
+    }
+
+    @Test
+    void moleCabinetOffsetsAndLightAreStateOnly() {
+        BlockView poison = poisonedWorld(null);
+        Block part = new MoleRoulettePartBlock(settings());
+        assertEquals(108, part.getStateManager().getStates().size());
+        for (BlockState state : part.getStateManager().getStates()) {
+            probe(state, poison);
+            int dx = state.get(MoleRoulettePartBlock.DX)-1;
+            int dz = state.get(MoleRoulettePartBlock.DZ)-1;
+            int dy = state.get(MoleRoulettePartBlock.DY);
+            assertEquals(ORIGIN, MoleRoulettePartBlock.centerPosOf(ORIGIN.add(dx, dy, dz), state));
+            VoxelShape collision = state.getCollisionShape(poison, ORIGIN, CONTEXT);
+            if (dx == 0 && dz == 0 && dy == 1) assertTrue(collision.isEmpty());
+            if (dy != 2) continue;
+            int yaw = MoleRouletteBlock.facingToYawDegrees(state.get(MoleRoulettePartBlock.FACING));
+            for (int hole = 0; hole < 3; hole++) {
+                double[] offset = MoleRouletteGeometry.localToWorldCenterOffset(
+                        MoleRouletteGeometry.holeLocalX(hole), MoleRouletteGeometry.holeLocalZ(hole), yaw);
+                double x = offset[0]+.5-dx, z = offset[1]+.5-dz;
+                net.minecraft.util.math.Box shaft = new net.minecraft.util.math.Box(x-.3, 0, z-.3, x+.3, 1, z+.3);
+                for (net.minecraft.util.math.Box box : collision.getBoundingBoxes()) {
+                    assertTrue(!box.intersects(shaft), "player shaft obstructed at " + state);
+                }
+            }
+        }
     }
 
     @Test

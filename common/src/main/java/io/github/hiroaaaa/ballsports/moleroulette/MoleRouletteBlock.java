@@ -31,16 +31,13 @@ import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
 
 /**
- * 3x3 multi-block Mole Roulette machine center block (raised attacker podium).
+ * 3x3 multi-block Mole Roulette machine floor anchor.
  * All shape and light queries resolve strictly from block state without reading neighbors or BEs.
  */
 public class MoleRouletteBlock extends BlockWithEntity {
     public static final MapCodec<MoleRouletteBlock> CODEC = createCodec(MoleRouletteBlock::new);
 
-    public static final VoxelShape CENTER_SHAPE = VoxelShapes.union(
-            VoxelShapes.cuboid(0.0, 0.0, 0.0, 1.0, MoleRouletteGeometry.DECK_Y, 1.0),
-            VoxelShapes.cuboid(0.08, MoleRouletteGeometry.DECK_Y, 0.08, 0.92, MoleRouletteGeometry.PODIUM_Y, 0.92)
-    );
+    public static final VoxelShape CENTER_SHAPE = VoxelShapes.cuboid(0, 0, 0, 1, MoleRouletteGeometry.FLOOR_Y, 1);
 
     private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
@@ -78,9 +75,9 @@ public class MoleRouletteBlock extends BlockWithEntity {
     public BlockState getPlacementState(ItemPlacementContext ctx) {
         World world = ctx.getWorld();
         BlockPos center = ctx.getBlockPos();
-        for (int dx = -1; dx <= 1; dx++) {
+        for (int dy = 0; dy < 3; dy++) for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                BlockPos p = center.add(dx, 0, dz);
+                BlockPos p = center.add(dx, dy, dz);
                 if (!world.isChunkLoaded(p)) {
                     return null;
                 }
@@ -89,6 +86,8 @@ public class MoleRouletteBlock extends BlockWithEntity {
                 }
             }
         }
+        if (!world.getOtherEntities(null, new net.minecraft.util.math.Box(center).expand(1, 0, 1).stretch(0, 2, 0),
+                e -> e instanceof LivingEntity && !e.isSpectator()).isEmpty()) return null;
         return getDefaultState().with(Properties.HORIZONTAL_FACING, ctx.getHorizontalPlayerFacing().getOpposite());
     }
 
@@ -106,17 +105,18 @@ public class MoleRouletteBlock extends BlockWithEntity {
         }
         Direction facing = centerState.contains(Properties.HORIZONTAL_FACING)
                 ? centerState.get(Properties.HORIZONTAL_FACING) : Direction.NORTH;
-        for (int dx = -1; dx <= 1; dx++) {
+        for (int dy = 0; dy < 3; dy++) for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                if (dx == 0 && dz == 0) {
+                if (dy == 0 && dx == 0 && dz == 0) {
                     continue;
                 }
-                BlockPos p = centerPos.add(dx, 0, dz);
+                BlockPos p = centerPos.add(dx, dy, dz);
                 if (!world.isChunkLoaded(p) || !world.getBlockState(p).isReplaceable()) {
                     continue;
                 }
                 BlockState partState = MoleRoulette.MACHINE_PART.getDefaultState()
                         .with(MoleRoulettePartBlock.DX, dx + 1)
+                        .with(MoleRoulettePartBlock.DY, dy)
                         .with(MoleRoulettePartBlock.DZ, dz + 1)
                         .with(MoleRoulettePartBlock.FACING, facing);
                 world.setBlockState(p, partState, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
@@ -216,9 +216,9 @@ public class MoleRouletteBlock extends BlockWithEntity {
             if (dropItem && MoleRoulette.MACHINE_ITEM != null) {
                 Block.dropStack(world, centerPos, new ItemStack(MoleRoulette.MACHINE_ITEM));
             }
-            for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = 0; dy < 3; dy++) for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    BlockPos p = centerPos.add(dx, 0, dz);
+                    BlockPos p = centerPos.add(dx, dy, dz);
                     if (p.equals(brokenPartPos) || !world.isChunkLoaded(p)) {
                         continue;
                     }
@@ -240,12 +240,12 @@ public class MoleRouletteBlock extends BlockWithEntity {
         }
         CLEARING.set(Boolean.TRUE);
         try {
-            for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = 0; dy < 3; dy++) for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    if (dx == 0 && dz == 0) {
+                    if (dy == 0 && dx == 0 && dz == 0) {
                         continue;
                     }
-                    BlockPos p = centerPos.add(dx, 0, dz);
+                    BlockPos p = centerPos.add(dx, dy, dz);
                     if (!world.isChunkLoaded(p)) {
                         continue;
                     }

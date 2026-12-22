@@ -36,7 +36,13 @@ public final class MoleRouletteEngine {
     public static final int SUPPLY_TICKS = 20;     // 1.0s
     public static final int HIDE_TICKS = 300;      // 15.0s
     public static final int ATTACK_TICKS = 300;    // 15.0s
-    public static final int RESOLVE_TICKS = 40;    // 2.0s (within 1.5s ~ 2.5s)
+    public static int duration(boolean hit, AnimationVariant variant, boolean terminal) {
+        return terminal ? 80 : variant.isWineFoxSpecial() ? 76 : hit ? 60 : 70;
+    }
+
+    public int resolveTicks() {
+        return duration(phase == MolePhase.RESOLVE_HIT, resolveVariant, hp[0] == 0 || hp[1] == 0);
+    }
     public static final int MATCH_END_TICKS = 100; // 5.0s
 
     public enum EventKind {
@@ -735,7 +741,6 @@ public final class MoleRouletteEngine {
 
     private void resolveHit(int attacker, int hider, AnimationVariant variantOverride) {
         phase = MolePhase.RESOLVE_HIT;
-        phaseTicksRemaining = RESOLVE_TICKS;
         lastSide0Delta = 0;
         lastSide1Delta = 0;
 
@@ -747,6 +752,7 @@ public final class MoleRouletteEngine {
             lastDamage = 0;
             lastDamagedSide = hider;
             resolveVariant = AnimationVariant.DOLL_SWAP;
+            phaseTicksRemaining = resolveTicks();
             events.addLast(new EventRecord(EventKind.RESOLVE_HIT, hider, hiddenHole, 0,
                     resolveVariant, true, false));
             return;
@@ -773,13 +779,13 @@ public final class MoleRouletteEngine {
         resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_TAIL_WHIP
                 : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
                 ? variantOverride : AnimationVariant.STANDARD;
+        phaseTicksRemaining = resolveTicks();
         events.addLast(new EventRecord(EventKind.RESOLVE_HIT, hider, hiddenHole, actual,
                 resolveVariant, false, usedHelmet));
     }
 
     private void resolveMiss(int attacker, int hider, AnimationVariant variantOverride) {
         phase = MolePhase.RESOLVE_MISS;
-        phaseTicksRemaining = RESOLVE_TICKS;
         lastSide0Delta = 0;
         lastSide1Delta = 0;
 
@@ -803,8 +809,9 @@ public final class MoleRouletteEngine {
         lastHelmetTriggered = usedHelmet;
         resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_FLY_KICK
                 : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
-                ? variantOverride : (roundNumber % 2 == 0 ? AnimationVariant.MAID_BONK : AnimationVariant.DODGE_TAUNT);
+                ? variantOverride : (rng.nextBoolean() ? AnimationVariant.MAID_BONK : AnimationVariant.DODGE_TAUNT);
 
+        phaseTicksRemaining = resolveTicks();
         events.addLast(new EventRecord(EventKind.RESOLVE_MISS, attacker, hiddenHole, actual,
                 resolveVariant, false, usedHelmet));
 

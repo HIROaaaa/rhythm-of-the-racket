@@ -54,15 +54,26 @@ public abstract class CameraMixin {
 		if (machine != null && focusedEntity == mc.player) {
 			boolean show = machine.getClientView().phase.isResolve();
 			if (show || machine.getClientHiderEntityId() == focusedEntity.getId()) {
-				this.thirdPerson = true;
+				this.thirdPerson = show;
 				Vec3d center = Vec3d.ofCenter(machine.getPos());
-				float t = show ? 1 : MoleRouletteClient.lift();
 				float yaw = machine.facing().asRotation();
-				Vec3d start = center.add(0, 1.85, 0).subtract(Vec3d.fromPolar(0, yaw).multiply(2.6));
-				Vec3d eye = show ? start.add(0, 1.2, 0).subtract(Vec3d.fromPolar(0, yaw).multiply(1.4))
-						: start.lerp(center.add(0, 4.4, 0), t);
-				setPos(eye.x, eye.y, eye.z);
-				setRotation(yaw, show ? 28 : 32 + 58 * t);
+				Vec3d eye = center.add(0, 5.7, 0).subtract(Vec3d.fromPolar(0, yaw).multiply(5));
+				Vec3d overhead = center.add(0, 7, 0);
+				if (show && mc.world.isSpaceEmpty(new net.minecraft.util.math.Box(eye, eye).expand(.2))
+						&& mc.world.raycast(new net.minecraft.world.RaycastContext(center.add(0, 3.4, 0), eye,
+								net.minecraft.world.RaycastContext.ShapeType.COLLIDER, net.minecraft.world.RaycastContext.FluidHandling.NONE,
+								focusedEntity)).getType() == net.minecraft.util.hit.HitResult.Type.MISS) {
+					setPos(eye.x, eye.y, eye.z);
+					setRotation(yaw, 31);
+				} else if (show && mc.world.isSpaceEmpty(new net.minecraft.util.math.Box(overhead, overhead).expand(.2))) {
+					setPos(center.x, center.y+7, center.z);
+					setRotation(yaw, 90);
+				} else {
+					this.thirdPerson = false;
+					Vec3d head = focusedEntity.getEyePos();
+					setPos(head.x, show ? head.y : Math.min(center.y+1.45, Math.max(center.y+.45, head.y)), head.z);
+					setRotation(focusedEntity.getYaw(tickDelta), focusedEntity.getPitch(tickDelta));
+				}
 				return;
 			}
 		}

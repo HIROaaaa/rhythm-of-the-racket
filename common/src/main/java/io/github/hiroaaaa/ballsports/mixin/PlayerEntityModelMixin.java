@@ -73,7 +73,8 @@ public class PlayerEntityModelMixin {
 			model.rightArm.roll = pose.rightArmRotZ;
 			model.leftArm.roll = pose.leftArmRotZ;
 			model.rightLeg.pitch = -pose.kick;
-			model.leftLeg.pitch = pose.kick * .4F;
+			model.leftLeg.pitch = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())
+					? -pose.kick : pose.kick * .4F;
 			model.rightSleeve.copyTransform(model.rightArm);
 			model.leftSleeve.copyTransform(model.leftArm);
 			model.jacket.copyTransform(model.body);

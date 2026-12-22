@@ -36,6 +36,9 @@ public abstract class EntityRenderDispatcherMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/entity/EntityRenderer;render(Lnet/minecraft/entity/Entity;FFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V"))
     private void ballsports$tailPull(Entity entity, double x, double y, double z, float yaw, float delta,
                                     MatrixStack matrices, VertexConsumerProvider buffers, int light, CallbackInfo ci) {
+        if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())) {
+            matrices.translate(0, -entity.getHeight()*.39, 0);
+        }
         float angle = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.inversion(entity.getId());
         if (angle > 0) {
             matrices.translate(0, entity.getHeight()/2, 0);

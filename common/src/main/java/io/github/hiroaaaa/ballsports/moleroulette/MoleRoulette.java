@@ -29,7 +29,6 @@ public final class MoleRoulette {
                         .strength(2.5F)
                         .sounds(BlockSoundGroup.WOOD)
                         .nonOpaque()
-                        .dynamicBounds()
                         .luminance(s -> 5)), v -> MACHINE = v);
         Registrar.block("mole_roulette_part", () -> new MoleRoulettePartBlock(
                 AbstractBlock.Settings.create()
@@ -37,8 +36,7 @@ public final class MoleRoulette {
                         .strength(2.5F)
                         .sounds(BlockSoundGroup.WOOD)
                         .nonOpaque()
-                        .dynamicBounds()
-                        .luminance(s -> 4)), v -> MACHINE_PART = v);
+                        .luminance(s -> s.get(MoleRoulettePartBlock.DY) == 2 ? 10 : 4)), v -> MACHINE_PART = v);
         Registrar.item("mole_roulette_machine", () -> new BlockItem(MACHINE, new Item.Settings()), v -> MACHINE_ITEM = v);
         Registrar.blockEntityType("mole_roulette_machine", () -> BallSportsServices.PLATFORM.createBlockEntityType(
                 MoleRouletteBlockEntity::new, MACHINE), v -> MACHINE_TYPE = v);

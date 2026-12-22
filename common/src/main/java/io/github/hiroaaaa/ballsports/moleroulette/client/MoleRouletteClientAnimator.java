@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Both actors share one clock, including the impact hold.
  */
 public final class MoleRouletteClientAnimator {
-    public static final long RESOLVE_DURATION_NANOS = 2_000_000_000L;
+    private static final long TICK = 50_000_000L;
 
     public static final class ResolveAnim {
         public final BlockPos pos;
@@ -24,28 +24,32 @@ public final class MoleRouletteClientAnimator {
         public final boolean substituteTriggered;
         public final AnimationVariant variant;
         public final long startNanos;
+        public final int duration;
+        public final boolean terminal;
 
         ResolveAnim(BlockPos pos, int entityId, int hole, boolean isHit,
-                    boolean substituteTriggered, AnimationVariant variant, long startNanos) {
+                    boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining) {
             this.pos = pos;
             this.entityId = entityId;
             this.hole = hole;
             this.isHit = isHit;
             this.substituteTriggered = substituteTriggered;
             this.variant = variant == null ? AnimationVariant.STANDARD : variant;
-            this.startNanos = startNanos;
+            this.terminal = terminal;
+            duration = io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine.duration(isHit, variant, terminal);
+            startNanos = System.nanoTime() - (duration-remaining)*TICK;
+        }
+
+        public float tick() {
+            return MathHelper.clamp((System.nanoTime()-startNanos)/(float)TICK, 0, duration);
         }
 
         public float progress() {
-            long elapsed = System.nanoTime() - startNanos;
-            if (elapsed <= 0L) {
-                return 0.0F;
-            }
-            return MathHelper.clamp((float) elapsed / (float) RESOLVE_DURATION_NANOS, 0.0F, 1.0F);
+            return tick()/duration;
         }
 
         public boolean expired() {
-            return System.nanoTime() - startNanos > RESOLVE_DURATION_NANOS;
+            return tick() >= duration;
         }
     }
 
@@ -56,8 +60,8 @@ public final class MoleRouletteClientAnimator {
     }
 
     public static void triggerResolve(BlockPos pos, int partnerId, int entityId, int hole, boolean isHit,
-                                      boolean substituteTriggered, AnimationVariant variant) {
-        ResolveAnim anim = new ResolveAnim(pos, entityId, hole, isHit, substituteTriggered, variant, System.nanoTime());
+                                      boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining) {
+        ResolveAnim anim = new ResolveAnim(pos, entityId, hole, isHit, substituteTriggered, variant, terminal, remaining);
         if (pos != null) {
             MACHINE_ANIMS.put(pos, anim);
         }
@@ -65,6 +69,10 @@ public final class MoleRouletteClientAnimator {
         if (entityId >= 0) {
             ENTITY_ANIMS.put(Integer.valueOf(entityId), anim);
         }
+    }
+
+    public static void stop(BlockPos pos) {
+        if (MACHINE_ANIMS.remove(pos) != null) ENTITY_ANIMS.values().removeIf(a -> a.pos.equals(pos));
     }
 
     public static ResolveAnim getMachineAnim(BlockPos pos) {
@@ -91,44 +99,62 @@ public final class MoleRouletteClientAnimator {
             ENTITY_ANIMS.remove(Integer.valueOf(entity.getId()));
             return null;
         }
-        float p = anim.progress();
+        float t = anim.tick();
         boolean victim = anim.entityId == entity.getId();
         boolean fox = anim.variant.isWineFoxSpecial();
-        float strike = MathHelper.clamp((p - .06F) / .18F, 0, 1);
-        float release = MathHelper.clamp((p - .32F) / .26F, 0, 1);
-        float swing = (1 - release) * (2.75F - 1.6F * strike * strike);
-        float arc = (float)Math.sin(Math.PI * MathHelper.clamp((p-.2F)/.46F, 0, 1));
-        float recoil = (float)Math.sin(Math.PI * MathHelper.clamp((p-(anim.isHit?.32F:.48F))/.42F, 0, 1));
+        float raise = ramp(t, 0, anim.isHit ? 14 : 7);
+        float strike = ramp(t, anim.isHit ? 14 : 7, anim.isHit ? 8 : 5);
+        float hold = 1-ramp(t, anim.isHit ? (fox ? 34 : 26) : 25, 10);
+        float arc = ramp(t, 16, 19)*(1-ramp(t, 42, 16));
+        float recoil = ramp(t, anim.isHit ? 26 : 42, 5)*(1-ramp(t, anim.isHit ? 49 : 55, 10));
         EntityAnimCache.BonePose out = new EntityAnimCache.BonePose();
         out.swingActive = true;
-        if (victim != anim.isHit) {
-            out.rightArmRotX = out.leftArmRotX = -swing - recoil;
-            out.rightArmRotY = -.38F * (1-release);
+        if (anim.terminal && t >= 65) {
+            out.bodyRotX = victim ? .64F : -.15F;
+            out.leftArmRotX = victim ? -2.4F : .24F;
+            out.rightArmRotX = victim ? -2.4F : -2.65F;
+            out.leftArmRotZ = victim ? -.45F : -.7F;
+            out.rightArmRotZ = victim ? .45F : .85F + .38F*(float)Math.sin(t);
+            out.kick = victim ? 1.45F : 0;
+        } else if (victim != anim.isHit) {
+            float pull = fox && anim.isHit ? ramp(t, 23, 10) : 0;
+            out.rightArmRotX = out.leftArmRotX = -(2.9F*raise - 1.8F*strike*strike + pull)*hold - recoil;
+            out.rightArmRotY = -.38F*hold;
             out.leftArmRotY = -out.rightArmRotY;
-            out.bodyRotX = fox && anim.isHit ? .55F * (1-strike) - .65F * arc : .38F * strike * (1-release) - recoil;
-        } else if (anim.isHit) {
-            out.bodyRotX = anim.substituteTriggered ? 0 : .65F * recoil;
-            out.rightArmRotX = out.leftArmRotX = -1.8F * recoil;
-            out.rightArmRotZ = -recoil;
-            out.leftArmRotZ = recoil;
-        } else if (anim.variant == AnimationVariant.MAID_BONK) {
-            float blow = MathHelper.clamp((p-.36F)/.16F, 0, 1);
+            out.bodyRotX = (.48F*strike - 1.15F*pull)*hold - recoil;
+        } else if (anim.isHit && !anim.substituteTriggered) {
+            out.bodyRotX = .65F*recoil;
+            out.rightArmRotX = out.leftArmRotX = -2.35F*recoil;
+            out.rightArmRotZ = .65F*recoil;
+            out.leftArmRotZ = -.65F*recoil;
+            if (fox) out.tailSweep = .65F*(float)Math.sin((t >= 22 && t < 26 ? 22 : t)*.6);
+        } else if (!anim.isHit && anim.variant == AnimationVariant.MAID_BONK) {
+            float blow = ramp(t, 32, 6);
             out.rightArmRotX = out.leftArmRotX = -(2.9F-1.7F*blow)*arc;
-            out.bodyRotX = .6F*arc;
-        } else {
+            out.bodyRotX = .6F*arc*blow;
+        } else if (!anim.isHit) {
             out.bodyRotX = -.48F*arc;
             out.rightArmRotZ = -1.3F*arc;
             out.leftArmRotZ = 1.3F*arc;
-            if (fox) out.tailSweep = 1.55F*(float)Math.sin(14*p)*arc;
+            if (fox) out.tailSweep = (3.4F*ramp(t, 30, 8)-1.7F)*arc;
             else out.kick = 1.65F*arc;
         }
         return out;
     }
 
+    private static float ramp(float t, int start, int duration) {
+        return MathHelper.clamp((t-start)/duration, 0, 1);
+    }
+
+    public static boolean seated(int id) {
+        ResolveAnim a = ENTITY_ANIMS.get(id);
+        return a != null && a.terminal && a.entityId == id && !a.expired() && a.tick() >= 65;
+    }
+
     public static float inversion(int id) {
         ResolveAnim a = ENTITY_ANIMS.get(id);
         if (a == null || a.expired() || !a.isHit || !a.variant.isWineFoxSpecial() || a.entityId != id) return 0;
-        return 180F * (1 - MathHelper.clamp((a.progress() - .43F) / .25F, 0, 1));
+        return 180F * (1 - ramp(a.tick(), 40, 16));
     }
 
     public static void clear() {
