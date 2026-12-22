@@ -808,7 +808,25 @@ public class CardTableBlockEntity extends BlockEntity {
         }
     }
 
+    // Resolve the table's data classes during registration, before any chunk needs a seat or snapshot.
+    // Keep this independent of the world, item registries, random deals and optional maid bridges.
+    private static void prepareTableData() {
+        new CardRules().layout();
+        new CardSeats();
+        new CardVault();
+        new PokerReads();
+        new CardSnapshot.Cache();
+        new CardSnapshot.Spectators();
+        new CardVoice.Tracker();
+        new MaidNewVoice.Tracker();
+        new CardVoiceSubtitle();
+        new BoardHud.Feed();
+        new PartyArena();
+        BoardCue.values();
+    }
+
     public static void register() {
+        prepareTableData();
         BallSportsServices.PLATFORM.registerC2S(ACTION, (server, player, buf) -> {
             BlockPos pos = buf.readBlockPos();
             int version = buf.readInt();
