@@ -1,0 +1,27 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"BWB",
+		"SSS",
+		"OWO"
+	],
+	"key": {
+		"B": {
+			"item": "ballsports:blue_court_floor"
+		},
+		"W": {
+			"item": "ballsports:white_court_floor"
+		},
+		"O": {
+			"item": "ballsports:orange_court_floor"
+		},
+		"S": {
+			"item": "minecraft:string"
+		}
+	},
+	"result": {
+		"item": "ballsports:volleyball_court",
+		"count": 1
+	}
+}
