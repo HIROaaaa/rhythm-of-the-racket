@@ -263,8 +263,7 @@ public final class MoleRouletteClientAnimator {
             yaw = anim.initialYaw + MathHelper.wrapDegrees(target-anim.initialYaw)*progress(t,0,WINDUP);
             if (anim.flight != null) yaw += MathHelper.wrapDegrees(anim.flight.yaw()-yaw)*progress(t,launchAt,anim.flight.impact);
         } else if (whip) {
-            yaw += (float)Math.toDegrees(Math.atan2(.42, 1.04)) * progress(t, IMPACT, WHIP_WINDUP)
-                    * (1 - progress(t, WHIP_LAUNCH, WHIP_LAND)) + whipBodyYaw(t);
+            yaw = MoleRouletteGeometry.whipYaw(anim.resolveRealHole, anim.facing, t);
         } else if (!anim.isHit && anim.variant == AnimationVariant.MAID_BONK) {
             yaw += MathHelper.wrapDegrees(target-yaw)*progress(t,EMERGE,COUNTER);
         }
@@ -408,12 +407,19 @@ public final class MoleRouletteClientAnimator {
             }
             return new Vec3d[]{focus, eyeA.add(jitter), eyeB.add(jitter)};
         }
-        if (a.isTailWhip() && t >= WHIP_EMERGE && t < WHIP_LAUNCH) {
+        if (a.isTailWhip() && t >= WHIP_EMERGE && t < (a.flight == null ? WHIP_LAUNCH : a.flight.impact)) {
             double[][] raw = MoleRouletteGeometry.whipCameraCandidates(a.resolveRealHole, a.facing);
             float punch = cameraPunch(t, WHIP_CONTACT, false);
             Vec3d focus = center.add(vector(raw[0]));
             Vec3d eyeA = center.add(vector(raw[1]));
             Vec3d eyeB = center.add(vector(raw[2]));
+            if (a.flight != null && t >= WHIP_LAUNCH) {
+                Vec3d chase = center.add(vector(a.flight.at(t))).add(0, .94, 0);
+                Vec3d shift = chase.subtract(focus).multiply(ease(t, WHIP_LAUNCH, 3));
+                focus = focus.add(shift);
+                eyeA = eyeA.add(shift);
+                eyeB = eyeB.add(shift);
+            }
             double shake = t >= WHIP_CONTACT && t < WHIP_CONTACT + 5 ? 0.08 * (1 - ramp(t, WHIP_CONTACT, 5)) : 0.0;
             Vec3d jitter = new Vec3d(shake * Math.cos(7.2 * t), shake * Math.sin(6.4 * t), 0.0);
             if (punch > 0) {

@@ -124,14 +124,8 @@ public abstract class CameraMixin {
 						(float)Math.toDegrees(Math.atan2(viewRay.y, viewRay.horizontalLength())));
 				return;
 			}
-			if (machine.getClientHiderEntityId() == focusedEntity.getId()) {
-				this.thirdPerson = false;
-				Vec3d center = Vec3d.ofCenter(machine.getPos());
-				Vec3d head = focusedEntity.getEyePos();
-				setPos(head.x, Math.min(center.y+1.45, Math.max(center.y+.45, head.y)), head.z);
-				setRotation(focusedEntity.getYaw(tickDelta), focusedEntity.getPitch(tickDelta));
-				return;
-			}
+			// Vanilla already interpolated the eye and view for this frame. Keep both untouched.
+			if (machine.getClientView() != null && machine.getClientView().phase.isHiderConcealed()) return;
 		}
 		if (!thirdPerson && focusedEntity == net.minecraft.client.MinecraftClient.getInstance().player) {
 			float dip = VolleyClient.dip(tickDelta);

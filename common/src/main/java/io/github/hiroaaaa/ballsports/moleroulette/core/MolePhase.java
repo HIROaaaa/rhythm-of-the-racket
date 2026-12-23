@@ -34,6 +34,10 @@ public enum MolePhase {
         return this == DISCARD_OVERFLOW || this == SUPPLY || this == HIDE_PHASE || this == ATTACK_PHASE;
     }
 
+    public boolean usesCinematicCamera() {
+        return isResolve() || this == MATCH_END;
+    }
+
     public boolean isResolve() {
         return this == RESOLVE_HIT || this == RESOLVE_MISS;
     }

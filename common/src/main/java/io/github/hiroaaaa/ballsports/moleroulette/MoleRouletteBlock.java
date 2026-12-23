@@ -41,8 +41,15 @@ public class MoleRouletteBlock extends BlockWithEntity {
 
     private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
+    static Settings hollowCabinet(Settings settings) {
+        // LocalPlayer tests the entire column for suffocation before applying horizontal push-out.
+        return settings.nonOpaque().suffocates((state, world, pos) -> false)
+                .blockVision((state, world, pos) -> false)
+                .velocityMultiplier(1F).jumpVelocityMultiplier(1F).slipperiness(.6F);
+    }
+
     public MoleRouletteBlock(Settings settings) {
-        super(settings);
+        super(hollowCabinet(settings));
         setDefaultState(getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH));
     }
 

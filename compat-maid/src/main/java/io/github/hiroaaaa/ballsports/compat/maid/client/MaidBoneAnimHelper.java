@@ -249,8 +249,8 @@ public final class MaidBoneAnimHelper {
 			float ix = part.getInitRotX(), iy = part.getInitRotY(), iz = part.getInitRotZ();
 			if (joints.tailWhipActive > 0.5F) {
 				float whip = MoleAnimationTimeline.tailWhipLocalYaw(depth, joints.tailWhipTime);
-				part.xRot = MoleMaidAnimHook.whipPitch(depth, joints.tailWhipTime);
-				part.yRot = whip;
+				part.xRot = MolePose.axis(0, MoleMaidAnimHook.whipPitch(depth, joints.tailWhipTime), false, false);
+				part.yRot = MolePose.axis(0, whip, false, false);
 				part.zRot = 0;
 				continue;
 			}
@@ -290,7 +290,8 @@ public final class MaidBoneAnimHelper {
 			float iz = bone.getInitialSnapshot().rotationValueZ;
 			if (joints.tailWhipActive > 0.5F) {
 				float whip = MoleAnimationTimeline.tailWhipLocalYaw(depth, joints.tailWhipTime);
-				bone.setRotation(-MoleMaidAnimHook.whipPitch(depth, joints.tailWhipTime), -whip, 0);
+				bone.setRotation(MolePose.axis(0, MoleMaidAnimHook.whipPitch(depth, joints.tailWhipTime), true, false),
+						MolePose.axis(0, whip, true, false), 0);
 				continue;
 			}
 			float wave = (float)Math.sin(t * 0.42F - depth * 0.55F);

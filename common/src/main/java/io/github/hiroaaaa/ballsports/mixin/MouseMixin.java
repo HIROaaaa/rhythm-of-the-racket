@@ -47,6 +47,7 @@ public class MouseMixin {
 		if (!this.cursorLocked || client.currentScreen != null) {
 			return;
 		}
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.freeMovement(client)) return;
 		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()) {
 			cursorDeltaX = cursorDeltaY = 0;
 			ci.cancel();

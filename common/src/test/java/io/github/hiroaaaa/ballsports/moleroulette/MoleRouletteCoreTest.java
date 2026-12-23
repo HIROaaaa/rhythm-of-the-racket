@@ -1177,7 +1177,8 @@ public class MoleRouletteCoreTest {
             }
         }
         assertFalse(outsideBasement(1.22,0,-1.22));
-        assertTrue(outsideBasement(1.26,0,0));
+        assertFalse(outsideBasement(1.26,0,0));
+        assertTrue(outsideBasement(1.29,0,0));
     }
 
     @Test
@@ -1199,5 +1200,46 @@ public class MoleRouletteCoreTest {
         String hud = new String(java.nio.file.Files.readAllBytes(folder.resolve("MoleRouletteHud.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(hud.contains("currentScreen instanceof MoleRouletteSettingsScreen"));
+    }
+
+    @Test
+    void concealedMovementNeverTriggersCorrectionOrCinematicInput() {
+        for (MolePhase phase : MolePhase.values()) {
+            if (!phase.isHiderConcealed()) continue;
+            assertFalse(phase.usesCinematicCamera());
+            for (int x=-107;x<=107;x+=2) for (int z=-107;z<=107;z+=2) {
+                for (int y=10;y<=140;y+=5) assertFalse(outsideBasement(x/100.,y/100.-FLOOR_Y,z/100.));
+            }
+        }
+        assertFalse(outsideBasement(1.28,-.15,-1.28));
+        assertFalse(outsideBasement(-1.28,2.05,1.28));
+        assertTrue(outsideBasement(0,2.06,0));
+    }
+
+    private static String source(String file) throws Exception {
+        java.nio.file.Path path = java.nio.file.Paths.get("src/main/java/io/github/hiroaaaa/ballsports/"+file+".java");
+        if (!java.nio.file.Files.exists(path)) path = java.nio.file.Paths.get("common").resolve(path);
+        return new String(java.nio.file.Files.readAllBytes(path), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void countdownUsesPacketsAndKeepsInterpolatedCamera() throws Exception {
+        String be = source("moleroulette/MoleRouletteBlockEntity");
+        String tick = be.substring(be.indexOf("public static void tickServer"),be.indexOf("private void onPhaseChanged"));
+        String sync = be.substring(be.indexOf("public void broadcastSync"),be.indexOf("private void sendEventPacket"));
+        assertTrue(tick.contains("be.broadcastSync()") && sync.contains("S2C_SYNC"));
+        for (String call : Arrays.asList("updateListeners(", "sendBlockUpdated(", "setBlockState(", "markDirty("))
+            assertFalse((tick+sync).contains(call));
+        String anchor = be.substring(be.indexOf("private void anchorPlayers"),be.indexOf("private static double ramp"));
+        assertTrue(anchor.indexOf("outsideBasement(") >= 0 && anchor.indexOf("outsideBasement(") < anchor.indexOf("safeTeleport("));
+        assertFalse(anchor.contains("setVelocity") || anchor.contains("velocityModified"));
+        String camera = source("mixin/CameraMixin");
+        assertFalse(camera.contains("focusedEntity.getEyePos()") || camera.contains("getClientHiderEntityId()"));
+        String keyboard = source("mixin/KeyboardInputMixin");
+        assertTrue(keyboard.contains("freeMovement(") && keyboard.indexOf("freeMovement(") < keyboard.indexOf("movementForward ="));
+        String client = source("moleroulette/client/MoleRouletteClient");
+        String packet = client.substring(client.indexOf("MoleRouletteNet.S2C_SYNC"),client.indexOf("MoleRouletteNet.S2C_EVENT"));
+        for (String call : Arrays.asList("setPosition(", "setVelocity(", "setScreen(", "clearAndInit(", "movementForward"))
+            assertFalse(packet.contains(call));
     }
 }

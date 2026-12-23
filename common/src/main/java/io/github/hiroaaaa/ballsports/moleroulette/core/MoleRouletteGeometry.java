@@ -70,10 +70,10 @@ public final class MoleRouletteGeometry {
 
     public static final double FLOOR_Y = 0.1;
     public static final double CEILING_Y = 2.1875;
-    public static final double RETURN_LIMIT = 1.25;
+    public static final double RETURN_LIMIT = 1.28;
 
     public static boolean outsideBasement(double x, double y, double z) {
-        return Math.abs(x) > RETURN_LIMIT || Math.abs(z) > RETURN_LIMIT || y < -.1 || y > 1.35;
+        return Math.abs(x) > RETURN_LIMIT || Math.abs(z) > RETURN_LIMIT || y < -.15 || y > 2.05;
     }
 
     public static final double DECK_Y = 2.875;
@@ -191,12 +191,54 @@ public final class MoleRouletteGeometry {
         return new double[]{h[0],doll ? FLOOR_Y : y,h[1]};
     }
 
-    /** Horizontal unit tangent matching the Wine Fox tail whip sweep direction (coiled -> strike side). */
+    private static final double WHIP_REACH = 1.04, WHIP_SIDE = .42;
+
+    public static float whipYaw(int hole, int facing, double t) {
+        return yawToFaceHole(hole, facing) + 180
+                + (float)Math.toDegrees(Math.atan2(WHIP_SIDE, WHIP_REACH)) * progress(t, IMPACT, WHIP_WINDUP)
+                * (1 - progress(t, WHIP_LAUNCH, WHIP_LAND)) + whipBodyYaw(t);
+    }
+
+    // Winefox pivot deltas in model pixels, MTail through Tail7. The last point is the
+    // center of the distal cube face after its -14.5 degree Gecko X rotation.
+    private static final double[][] TAIL_LINKS = {
+            {0,0}, {-2.02479,4.75917}, {-3.575,.175}, {-11.225,5.775},
+            {-.5,1.5}, {0,3}, {.49998,2.75004},
+            {.50002 + .11851*Math.cos(Math.toRadians(14.5)) - .81952*Math.sin(Math.toRadians(14.5)),
+             2.24996 - .11851*Math.sin(Math.toRadians(14.5)) - .81952*Math.cos(Math.toRadians(14.5))}
+    };
+
+    /** World-axis tip offset from the planted fox's feet. Fold child transforms into parents. */
+    public static double[] whipTip(int hole, int facing, float tick) {
+        double x = 0, y = 0, z = 0;
+        for (int i = TAIL_LINKS.length - 1; i >= 0; i--) {
+            y += TAIL_LINKS[i][0];
+            z += TAIL_LINKS[i][1];
+            double pitch = -MoleMaidAnimHook.whipPitch(i, tick);
+            double yaw = -tailWhipLocalYaw(i, tick);
+            double forward = y*Math.sin(pitch) + z*Math.cos(pitch);
+            y = y*Math.cos(pitch) - z*Math.sin(pitch);
+            z = forward*Math.cos(yaw) - x*Math.sin(yaw);
+            x = x*Math.cos(yaw) + forward*Math.sin(yaw);
+        }
+        double angle = Math.toRadians(180 - whipYaw(hole, facing, tick));
+        double scale = .65 / 16;
+        z += 1.63069;
+        return new double[]{scale*(x*Math.cos(angle) + z*Math.sin(angle)), scale*(y+21.93221),
+                scale*(z*Math.cos(angle) - x*Math.sin(angle))};
+    }
+
     public static double[] whipTangent(int hole, int facing) {
-        double[] v = direction(hole, facing);
-        // Fox faces toward center (-v[0], -v[1]); right-hand clear outer side is (v[1], -v[0]);
-        // horizontal sweep carries attacker along opposite tangent (-v[1], v[0]).
-        return new double[]{-v[1], v[0]};
+        double[] before = whipTip(hole, facing, WHIP_CONTACT-1);
+        double[] contact = whipTip(hole, facing, WHIP_CONTACT);
+        double dx = contact[0]-before[0], dz = contact[2]-before[2];
+        double length = Math.hypot(dx, dz);
+        return new double[]{dx/length, dz/length};
+    }
+
+    public static double[] whipTrail(int hole, int facing, float tick, float fraction) {
+        float past = Math.max(WHIP_SNAP, Math.min(WHIP_CONTACT, tick) - .65F - 1.45F*fraction);
+        return whipTip(hole, facing, past);
     }
 
     /**
@@ -257,17 +299,15 @@ public final class MoleRouletteGeometry {
     /** Elevated oblique side medium-close-up camera for WINE_FOX_TAIL_WHIP kept on the clear tail side. */
     public static double[][] whipCameraCandidates(int realHole, int facing) {
         double[] h = holeOffset(realHole, facing);
-        double len = Math.max(1e-6, Math.hypot(h[0], h[1]));
-        double dx = -h[0] / len;
-        double dz = -h[1] / len;
-        // Look from the outer tail-unfolding side slightly forward toward center so skirt/body never occlude tail.
-        double sx = dz, sz = -dx;
+        // Keep the launch across the screen even if the primary view is obstructed.
+        double[] along = whipTangent(realHole, facing);
+        double dx = along[0], dz = along[1], sx = -dz, sz = dx;
         double fx = h[0] * 0.36;
         double fy = DECK_Y + 0.96;
         double fz = h[1] * 0.36;
         double camY = DECK_Y + 1.88;
         double sideDist = 3.55;
-        double fwdDist = 1.45;
+        double fwdDist = .85;
         return new double[][]{
                 {fx, fy, fz},
                 {fx + sx * sideDist + dx * fwdDist, camY, fz + sz * sideDist + dz * fwdDist},
@@ -285,8 +325,8 @@ public final class MoleRouletteGeometry {
             double ease = u * u * (3.0 - 2.0 * u);
             double land = progress(tick, WHIP_LAUNCH, WHIP_LAND);
             double landEase = land * land * (3.0 - 2.0 * land);
-            double sideShift = 0.42 * (1.0 - landEase);
-            double reach = 1.04;
+            double sideShift = WHIP_SIDE * (1.0 - landEase);
+            double reach = WHIP_REACH;
             double x = h[0] * (1.0 - ease) + (reach * v[0] - v[1] * sideShift) * ease;
             double z = h[1] * (1.0 - ease) + (reach * v[1] + v[0] * sideShift) * ease;
             double y = FLOOR_Y + (PODIUM - FLOOR_Y) * ease + 1.65 * u * (1.0 - u);

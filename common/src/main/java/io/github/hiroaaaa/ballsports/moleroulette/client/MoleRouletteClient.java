@@ -347,12 +347,9 @@ public final class MoleRouletteClient {
                 selection = hole;
                 sendSelectHide(m.getPos(), hole);
             }
-            return true;
         }
-        if (hide && key == GLFW.GLFW_KEY_SPACE) {
-            if (press && selection >= 0) sendConfirmHide(m.getPos(), selection);
-            return true;
-        }
+        // Observe shortcuts without swallowing vanilla jump or remapped movement keys.
+        if (hide && key == GLFW.GLFW_KEY_SPACE && press && selection >= 0) sendConfirmHide(m.getPos(), selection);
         return false;
     }
 
@@ -367,10 +364,15 @@ public final class MoleRouletteClient {
         return null;
     }
 
+    public static boolean freeMovement(MinecraftClient mc) {
+        MoleRouletteBlockEntity active = getActiveMachine(mc);
+        return active != null && active.getClientView() != null && active.getClientView().phase.isHiderConcealed();
+    }
+
     public static boolean externalCamera() {
         MoleRouletteBlockEntity m = getCameraMachine(MinecraftClient.getInstance());
         return m != null && m.getClientView() != null
-                && (m.getClientView().phase.isResolve() || m.getClientView().phase == MolePhase.MATCH_END)
+                && m.getClientView().phase.usesCinematicCamera()
                 && MoleRouletteClientAnimator.getMachineAnim(m.getPos()) != null;
     }
 

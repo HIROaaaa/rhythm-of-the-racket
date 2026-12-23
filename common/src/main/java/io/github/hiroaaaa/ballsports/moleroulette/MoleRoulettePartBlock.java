@@ -33,7 +33,7 @@ public class MoleRoulettePartBlock extends Block {
     public static final IntProperty DY = IntProperty.of("dy", 0, 2);
 
     public MoleRoulettePartBlock(Settings settings) {
-        super(settings);
+        super(MoleRouletteBlock.hollowCabinet(settings));
         setDefaultState(getDefaultState().with(DY, 0).with(DX, 0).with(DZ, 0).with(FACING, Direction.NORTH));
     }
 

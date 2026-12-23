@@ -1392,15 +1392,12 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             dest = origin.add(path[0], path[1], path[2]);
             if (bonk) turn = facingYawTowardCenter(dest);
             if (whip) {
-                turn = facingYawTowardCenter(dest) + whipBodyYaw(t);
+                turn = MoleRouletteGeometry.whipYaw(resolveRealHole, facingYaw, t);
                 if (t >= WHIP_SNAP && t <= WHIP_CONTACT) {
-                    // Subtle sparse gold-orange spark trail strictly at outer tail-tip radius so the tail stays sharp.
-                    double yawRad = Math.toRadians(turn) + Math.PI + tailWhipSegmentAngle(7, t);
-                    double tx = dest.x - Math.sin(yawRad) * 1.18;
-                    double tz = dest.z + Math.cos(yawRad) * 1.18;
+                    double[] trail = MoleRouletteGeometry.whipTrail(resolveRealHole, facingYaw, t, 0);
                     spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
                             new org.joml.Vector3f(1.0F, 0.72F, 0.22F), 0.62F),
-                            tx, dest.y + 0.88, tz, 2, .04, .03, .04);
+                            dest.x + trail[0], dest.y + trail[1], dest.z + trail[2], 2, .04, .03, .04);
                 }
             } else if (!bonk && t >= KICK_SNAP && t <= KICK_CONTACT) {
                 // Crisp pale-cyan/white speedlines trailing behind the flying kick foot.

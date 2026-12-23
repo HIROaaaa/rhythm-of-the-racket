@@ -375,10 +375,12 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             } else {
                 // Subtle low-opacity trailing wind ribbon strictly BEHIND the real fox tail's sweeping edge.
                 float alpha = tailWhipArcAlpha(tick);
-                m.translate(path[0], path[1] + 0.88, path[2]);
-                m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
+                // Keep the afterimage at the contact position as the fox steps away.
+                double[] planted = MoleRouletteGeometry.counterPosition(anim.resolveRealHole, anim.resolveTargetHole,
+                        anim.facing, anim.variant, WHIP_CONTACT);
+                m.translate(planted[0], planted[1], planted[2]);
                 VertexConsumer trans = buffers.getBuffer(RenderLayer.getEntityTranslucent(ATLAS));
-                drawTailWhipArc(m.peek(), trans, alpha, tick);
+                drawTailWhipArc(m.peek(), trans, alpha, tick, anim.resolveRealHole, anim.facing);
             }
         }
         m.pop();
@@ -587,16 +589,16 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         }
     }
 
-    private static void drawTailWhipArc(MatrixStack.Entry e, VertexConsumer vc, float alpha, float tick) {
+    private static void drawTailWhipArc(MatrixStack.Entry e, VertexConsumer vc, float alpha, float tick,
+                                        int hole, int facing) {
         if (alpha <= 0.01F) return;
-        // Thin trailing wind-pressure ribbon lagging ~18 deg behind the real tail so the tail model leads cleanly.
-        float sweepSpan = (float)Math.toRadians(92.0);
-        float tailCurrent = (float)Math.PI - tailWhipSegmentAngle(7, tick);
-        float trailHead = tailCurrent + (float)Math.toRadians(18.0);
+        // Sample the swept world path, including the earlier body yaw, once for both ribbons.
         int segs = 12;
+        double[][] points = new double[segs+1][];
+        for (int i = 0; i <= segs; i++) points[i] = whipTrail(hole, facing, tick, i/(float)segs);
         float[][] layers = {
-                {0.0F, 1.04F, 1.34F, 1.0F, 0.88F, 0.56F, 0.90F},
-                {0.04F, 1.24F, 1.48F, 1.0F, 0.64F, 0.18F, 0.55F}
+                {0.0F, 0.88F, 1.02F, 1.0F, 0.88F, 0.56F, 0.90F},
+                {0.04F, 0.98F, 1.08F, 1.0F, 0.64F, 0.18F, 0.55F}
         };
         for (float[] l : layers) {
             float y = l[0], rIn = l[1], rOut = l[2];
@@ -604,27 +606,26 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             for (int i = 0; i < segs; i++) {
                 float u0 = i / (float)segs;
                 float u1 = (i + 1) / (float)segs;
-                float a0 = trailHead + sweepSpan * u0;
-                float a1 = trailHead + sweepSpan * u1;
+                float y0 = y + (float)points[i][1], y1 = y + (float)points[i+1][1];
                 float w0 = Math.max(0.0F, 1.0F - u0) * layerA;
                 float w1 = Math.max(0.0F, 1.0F - u1) * layerA;
-                float c0 = (float)Math.cos(a0), s0 = (float)Math.sin(a0);
-                float c1 = (float)Math.cos(a1), s1 = (float)Math.sin(a1);
-                vc.vertex(e, s0 * rIn, y, c0 * rIn).color(cr, cg, cb, w0 * 0.35F).texture(0.558F, 0.12F)
+                float s0 = (float)points[i][0], c0 = (float)points[i][2];
+                float s1 = (float)points[i+1][0], c1 = (float)points[i+1][2];
+                vc.vertex(e, s0 * rIn, y0, c0 * rIn).color(cr, cg, cb, w0 * 0.35F).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, 1, 0);
-                vc.vertex(e, s0 * rOut, y, c0 * rOut).color(cr, cg, cb, w0).texture(0.558F, 0.12F)
+                vc.vertex(e, s0 * rOut, y0, c0 * rOut).color(cr, cg, cb, w0).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, 1, 0);
-                vc.vertex(e, s1 * rOut, y, c1 * rOut).color(cr, cg, cb, w1).texture(0.558F, 0.12F)
+                vc.vertex(e, s1 * rOut, y1, c1 * rOut).color(cr, cg, cb, w1).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, 1, 0);
-                vc.vertex(e, s1 * rIn, y, c1 * rIn).color(cr, cg, cb, w1 * 0.35F).texture(0.558F, 0.12F)
+                vc.vertex(e, s1 * rIn, y1, c1 * rIn).color(cr, cg, cb, w1 * 0.35F).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, 1, 0);
-                vc.vertex(e, s1 * rIn, y, c1 * rIn).color(cr, cg, cb, w1 * 0.35F).texture(0.558F, 0.12F)
+                vc.vertex(e, s1 * rIn, y1, c1 * rIn).color(cr, cg, cb, w1 * 0.35F).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, -1, 0);
-                vc.vertex(e, s1 * rOut, y, c1 * rOut).color(cr, cg, cb, w1).texture(0.558F, 0.12F)
+                vc.vertex(e, s1 * rOut, y1, c1 * rOut).color(cr, cg, cb, w1).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, -1, 0);
-                vc.vertex(e, s0 * rOut, y, c0 * rOut).color(cr, cg, cb, w0).texture(0.558F, 0.12F)
+                vc.vertex(e, s0 * rOut, y0, c0 * rOut).color(cr, cg, cb, w0).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, -1, 0);
-                vc.vertex(e, s0 * rIn, y, c0 * rIn).color(cr, cg, cb, w0 * 0.35F).texture(0.558F, 0.12F)
+                vc.vertex(e, s0 * rIn, y0, c0 * rIn).color(cr, cg, cb, w0 * 0.35F).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, -1, 0);
             }
         }

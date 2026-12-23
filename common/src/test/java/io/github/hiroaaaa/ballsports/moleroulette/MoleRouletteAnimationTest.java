@@ -671,4 +671,73 @@ public class MoleRouletteAnimationTest {
             assertEquals(1.04,MoleRouletteGeometry.FOX_MODEL_HIPS_Y+tip[1]*.65/16,.08);
         }
     }
+
+    private static double[] worldTip(int hole, int facing, float tick, boolean gecko) {
+        // Start at the distal face of Tail7's rotated cube, then apply each pivot in reverse order.
+        double[] tip = rotateZYX(0,.11851,-.81952,Math.toRadians(-14.5),0,0);
+        tip[1] += .50002;
+        tip[2] += 2.24996;
+        double[][] pivots = {{21.93221,1.63069},{21.93221,1.63069},{19.90742,6.38986},
+                {16.33242,6.56486},{5.10742,12.33986},{4.60742,13.83986},
+                {4.60742,16.83986},{5.1074,19.5899}};
+        if (!gecko) tip[1] *= -1;
+        for (int i=7; i>=0; i--) {
+            double pitch = MolePose.axis(0,MoleMaidAnimHook.whipPitch(i,tick),gecko,false);
+            double yaw = MolePose.axis(0,tailWhipLocalYaw(i,tick),gecko,false);
+            tip = rotateZYX(tip[0],tip[1],tip[2],pitch,yaw,0);
+            tip[1] += (gecko ? 1 : -1)*(pivots[i][0] - (i == 0 ? 0 : pivots[i-1][0]));
+            tip[2] += pivots[i][1] - (i == 0 ? 0 : pivots[i-1][1]);
+        }
+        // Vanilla Bedrock applies scale(-1,-1,1) before the entity yaw rotation.
+        double scale = .65/16;
+        double[] rotated = rotateZYX(tip[0]*scale*(gecko ? 1 : -1), tip[1]*scale*(gecko ? 1 : -1),
+                tip[2]*scale,0,Math.toRadians(180-MoleRouletteGeometry.whipYaw(hole,facing,tick)),0);
+        double[] feet = MoleRouletteGeometry.counterPosition(hole,(hole+1)%3,facing,AnimationVariant.WINE_FOX_TAIL_WHIP,tick);
+        for (int i=0; i<3; i++) rotated[i] += feet[i];
+        return rotated;
+    }
+
+    private static double dotXZ(double x, double z, double dx, double dz) {
+        return (x*dx + z*dz)/(Math.hypot(x,z)*Math.hypot(dx,dz));
+    }
+
+    @Test
+    void whipWorldTipBodyTrailAndActualFlightAgree() {
+        for (boolean gecko : new boolean[]{true,false}) {
+            double min = 1, oldMax = -1, minBody = 1, minArc = 1;
+            for (int facing=0; facing<360; facing+=90) for (int hole=0; hole<3; hole++) {
+                double[] a = worldTip(hole,facing,WHIP_CONTACT-1,gecko);
+                double[] b = worldTip(hole,facing,WHIP_CONTACT,gecko);
+                double vx = b[0]-a[0], vz = b[2]-a[2];
+                double[] dir = MoleRouletteGeometry.whipTangent(hole,facing);
+                double[] h = MoleRouletteGeometry.holeOffset(hole,facing);
+                oldMax = Math.max(oldMax,dotXZ(vx,vz,-h[1],h[0]));
+                assertTrue(dotXZ(vx,vz,dir[0],dir[1]) > .75);
+                MoleFlight flight = MoleFlight.planFromDirection(dir[0],dir[1],.325,WHIP_END,
+                        WHIP_LAUNCH,WHIP_LAND,0,3.01,0,new MoleFlight.Terrain() {
+                    public MoleFlight.Cell cell(int x,int y,int z) {
+                        return y < 0 ? MoleFlight.Cell.SOLID : MoleFlight.Cell.PASSABLE;
+                    }
+                    public boolean clear(double x,double y,double z) { return true; }
+                });
+                double[] step = flight.at(WHIP_LAUNCH+1);
+                min = Math.min(min,dotXZ(vx,vz,step[0],step[2]));
+                double[] feet = MoleRouletteGeometry.counterPosition(hole,(hole+1)%3,facing,
+                        AnimationVariant.WINE_FOX_TAIL_WHIP,WHIP_CONTACT);
+                minBody = Math.min(minBody,dotXZ(vx,vz,feet[2]-b[2],b[0]-feet[0]));
+                double[] head = MoleRouletteGeometry.whipTrail(hole,facing,WHIP_CONTACT,0);
+                double[] prev = MoleRouletteGeometry.whipTrail(hole,facing,WHIP_CONTACT-1,0);
+                minArc = Math.min(minArc,dotXZ(vx,vz,head[0]-prev[0],head[2]-prev[2]));
+                for (int i=0; i<=12; i++) {
+                    double[] trail = MoleRouletteGeometry.whipTrail(hole,facing,WHIP_CONTACT,i/12F);
+                    assertTrue((trail[0]+feet[0]-b[0])*vx+(trail[2]+feet[2]-b[2])*vz < 0);
+                }
+                double[][] cam = MoleRouletteGeometry.whipCameraCandidates(hole,facing);
+                for (int i=1;i<=2;i++) assertTrue(Math.abs(dotXZ(vx,vz,
+                        cam[i][0]-cam[0][0],cam[i][2]-cam[0][2])) < .3);
+            }
+            System.out.println("WHIP gecko="+gecko+" minFlight="+min+" oldMax="+oldMax+" body="+minBody+" arc="+minArc);
+            assertTrue(min > .75 && minBody > .75 && minArc > .75 && oldMax < 0);
+        }
+    }
 }

@@ -351,4 +351,41 @@ class BlockLightThreadSafetyTest {
             }
         };
     }
+
+    @Test
+    void rouletteColumnsAreNeverSuffocatingOrViewBlocking() {
+        BlockView poison = poisonedWorld(null);
+        Block anchor = new MoleRouletteBlock(settings()), part = new MoleRoulettePartBlock(settings());
+        int count = 0;
+        for (BlockState state : part.getStateManager().getStates()) {
+            int x = state.get(MoleRoulettePartBlock.DX)-1;
+            int z = state.get(MoleRoulettePartBlock.DZ)-1;
+            int y = state.get(MoleRoulettePartBlock.DY);
+            if (x == 0 && y == 0 && z == 0) state = anchor.getDefaultState()
+                    .with(MoleRoulettePartBlock.FACING,state.get(MoleRoulettePartBlock.FACING));
+            assertTrue(!state.shouldSuffocate(poison,ORIGIN) && !state.shouldBlockVision(poison,ORIGIN));
+            assertTrue(!state.isFullCube(poison,ORIGIN) && !state.isOpaqueFullCube(poison,ORIGIN));
+            assertTrue(!state.hasSidedTransparency());
+            assertEquals(.6F,state.getBlock().getSlipperiness());
+            assertEquals(1F,state.getBlock().getVelocityMultiplier());
+            assertEquals(1F,state.getBlock().getJumpVelocityMultiplier());
+            for (VoxelShape shape : Arrays.asList(state.getCollisionShape(poison,ORIGIN,CONTEXT),
+                    state.getOutlineShape(poison,ORIGIN,CONTEXT))) {
+                for (net.minecraft.util.math.Box box : shape.getBoundingBoxes()) {
+                    assertTrue(!box.offset(x-.5,y,z-.5).intersects(new net.minecraft.util.math.Box(
+                            -1.37499,.100001,-1.37499,1.37499,2.18749,1.37499)));
+                }
+                if (y == 0) for (double u : new double[]{.00001,.5,.99999}) {
+                    for (double v : new double[]{.00001,.5,.99999}) {
+                        if (Math.abs(x+u-.5) >= 1.375 || Math.abs(z+v-.5) >= 1.375) continue;
+                        assertEquals(.1,shape.getBoundingBoxes().stream()
+                                .filter(box -> box.minX<=u && box.maxX>=u && box.minZ<=v && box.maxZ>=v)
+                                .mapToDouble(box -> box.maxY).max().orElse(-1),1e-8);
+                    }
+                }
+            }
+            count++;
+        }
+        assertEquals(27*4,count);
+    }
 }
