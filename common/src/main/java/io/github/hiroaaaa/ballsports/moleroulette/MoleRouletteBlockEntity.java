@@ -410,6 +410,13 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         int maidSide = 1;
         MolePhase p = engine.getPhase();
+        if (p == MolePhase.DISCARD_OVERFLOW) {
+            if (engine.tickMaidDiscard(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality.fromUuid(maidId))) {
+                if (engine.getPhase() != p) onPhaseChanged(sw, p, engine.getPhase());
+                broadcastSync();
+            }
+            return;
+        }
         if (p == MolePhase.HIDE_PHASE && engine.getHiderSide() != maidSide) {
             return;
         }
@@ -516,7 +523,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
     }
 
-    public void handleUseItem(ServerPlayerEntity player, int slot, int targetHole) {
+    public void handleUseItem(ServerPlayerEntity player, int slot, int targetHole, boolean discard) {
         if (!(world instanceof ServerWorld)) {
             return;
         }
@@ -525,9 +532,13 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         if (side < 0) {
             return;
         }
-        MoleRouletteEngine.ActionResult res = engine.useItem(side, slot, targetHole);
-        if (res == MoleRouletteEngine.ActionResult.OK) MoleHotbar.sync(player, engine.getItems(side));
+        MolePhase prev = engine.getPhase();
+        int index = MoleHotbar.heldIndex(player, slot, engine.getItems(side));
+        MoleRouletteEngine.ActionResult res = discard ? engine.discard(side, index) : engine.useItem(side, index, targetHole);
         if (res == MoleRouletteEngine.ActionResult.OK) {
+            MoleHotbar.consume(player, slot);
+            if (discard) playSoundAt(sw, player.getPos(), SoundEvents.ENTITY_ITEM_PICKUP, .35F, 1.3F);
+            if (engine.getPhase() != prev) onPhaseChanged(sw, prev, engine.getPhase());
             drainAndDispatchEvents(sw);
             broadcastSync();
         } else {
@@ -672,7 +683,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         Entity atkEnt = findEntity(sw, atk == 0 ? side0Uuid : side1Uuid);
         Entity hideEnt = findEntity(sw, hide == 0 ? side0Uuid : side1Uuid);
 
-        if (p == MolePhase.SUPPLY) {
+        if (p == MolePhase.SUPPLY || p == MolePhase.DISCARD_OVERFLOW) {
             MoleHotbar.sync(findPlayer(sw, side0Uuid), engine.getItems(0));
             MoleHotbar.sync(findPlayer(sw, side1Uuid), engine.getItems(1));
         }
@@ -725,12 +736,14 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         Entity h = findEntity(sw, side == 0 ? side1Uuid : side0Uuid);
         if (a == null || h == null) return;
         Vec3d center = centerPodiumPos();
-        Vec3d hole = holePopPos(engine.getHiddenHoleServerOnly());
-        Vec3d strike = holePopPos(engine.strikeHole());
+        int resolveTargetHole = engine.strikeHole();
+        int resolveRealHole = engine.getHiddenHoleServerOnly();
+        Vec3d strike = holePopPos(resolveTargetHole);
+        Vec3d hole = engine.getPhase() == MolePhase.RESOLVE_HIT ? strike : holePopPos(resolveRealHole);
         double depth = hole.y - centerAnchorPos().y;
         Vec3d dest = hole;
         Vec3d attackerPos = center;
-        float yaw = MoleRouletteGeometry.yawToFaceHole(engine.strikeHole(), MoleRouletteBlock.facingToYawDegrees(facing()));
+        float yaw = MoleRouletteGeometry.yawToFaceHole(resolveTargetHole, MoleRouletteBlock.facingToYawDegrees(facing()));
         float turn = facingYawTowardCenter(hole);
         AnimationVariant variant = engine.getResolveVariant();
         boolean fox = variant.isWineFoxSpecial();
@@ -739,15 +752,15 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             hideOrigin = h.getPos();
             windupYaw = a.getYaw();
         }
-        yaw = windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw-windupYaw) * (float)ramp(t, 0, hit ? 14 : 8);
+        yaw = windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw-windupYaw) * (float)ramp(t, 0, MoleRouletteGeometry.TURN);
         boolean terminal = engine.resolveTicks() == 80;
-        int impactTick = hit ? 22 : 38;
-        if (t == 12 && !hit) {
+        int impactTick = hit ? MoleRouletteGeometry.IMPACT : 38;
+        if (t == MoleRouletteGeometry.IMPACT && !hit) {
             playSoundAt(sw, strike, SoundEvents.BLOCK_NOTE_BLOCK_BASS.value(), .5F, .72F);
             spawnParticles(sw, ParticleTypes.POOF, strike.x, strike.y, strike.z, 12, .24, .08, .24);
         }
         if (t == impactTick) {
-            Vec3d impact = (hit ? hole : center).add(0, 1.1, 0);
+            Vec3d impact = hit ? strike : center.add(0, 1.1, 0);
             if (variant == AnimationVariant.DOLL_SWAP) {
                 playSoundAt(sw, impact, SoundEvents.ENTITY_ITEM_BREAK, .55F, 1.15F);
                 spawnParticles(sw, new net.minecraft.particle.ItemStackParticleEffect(ParticleTypes.ITEM,
@@ -761,10 +774,10 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         if (hit) {
             boolean doll = variant == AnimationVariant.DOLL_SWAP;
-            double rise = ramp(t, fox ? 31 : 14, fox ? 9 : 8);
-            double bounce = ramp(t, fox ? 40 : 26, fox ? 18 : 16);
+            double rise = ramp(t, fox ? 31 : 6, fox ? 9 : 6);
+            double bounce = ramp(t, fox ? 40 : MoleRouletteGeometry.RELEASE, fox ? 18 : 16);
             double sink = terminal ? 0 : ramp(t, fox ? 60 : 44, 15);
-            double lift = fox ? rise : .69 * rise + .31 * ramp(t, 26, 5);
+            double lift = fox ? rise : .69 * rise + .31 * ramp(t, MoleRouletteGeometry.RELEASE, 5);
             if (doll) lift = 0;
             dest = hole.add(0, -depth * (1 - lift * (1-sink)) + (doll ? 0 : fox ? 6 : 3) * bounce * (1-bounce), 0);
             if (fox) {
@@ -777,7 +790,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 if (t == 34) playSoundAt(sw, hole, SoundEvents.ENTITY_ITEM_PICKUP, .55F, 1.55F);
             }
             if (helmetImpact) attackerPos = attackerPos.lerp(center.subtract(hole.subtract(center).multiply(.4)),
-                    Math.sin(Math.PI*ramp(t, 26, 14)));
+                    Math.sin(Math.PI*ramp(t, MoleRouletteGeometry.RELEASE, 14)));
             if (terminal && t >= 50) {
                 double fly = ramp(t, 50, 16);
                 dest = dest.lerp(landing(sw, h, 1-side), fly).add(0, 13*fly*(1-fly), 0);
@@ -812,7 +825,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 spawnParticles(sw, ParticleTypes.CLOUD, dest.x, dest.y+.24, dest.z, 5, .34, .06, .34);
             }
         }
-        if (t < 12) dest = hideOrigin.lerp(dest, ramp(t, 0, 12));
+        if (t < 6) dest = hideOrigin.lerp(dest, ramp(t, 0, 6));
         if (terminal && t == 65) playSoundAt(sw, center, SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), .55F, 1.45F);
         safeTeleport(sw, a, attackerPos, yaw);
         safeTeleport(sw, h, dest, turn);
@@ -942,6 +955,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             case NO_EXCLUDABLE_HOLE: key = "message.ballsports.mole_roulette.err.no_excludable"; break;
             case FULL_HP: key = "message.ballsports.mole_roulette.err.full_hp"; break;
             case ALREADY_ACTIVE: key = "message.ballsports.mole_roulette.err.already_active"; break;
+            case INVALID_HOLE:
             case NO_HOLE_SELECTED: key = "message.ballsports.mole_roulette.err.pick_hole"; break;
             default: key = "message.ballsports.mole_roulette.err.cannot_use"; break;
         }
@@ -1065,10 +1079,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     }
 
     private Vec3d holeWorldPos(int holeIndex) {
-        double[] off = MoleRouletteGeometry.localToWorldCenterOffset(
-                MoleRouletteGeometry.holeLocalX(holeIndex),
-                MoleRouletteGeometry.holeLocalZ(holeIndex),
-                MoleRouletteBlock.facingToYawDegrees(facing()));
+        double[] off = MoleRouletteGeometry.holeOffset(holeIndex, MoleRouletteBlock.facingToYawDegrees(facing()));
         return new Vec3d(pos.getX() + 0.5 + off[0], pos.getY() + MoleRouletteGeometry.DECK_Y, pos.getZ() + 0.5 + off[1]);
     }
 

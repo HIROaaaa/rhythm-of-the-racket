@@ -25,6 +25,7 @@ public final class MoleRouletteEngine {
     public static final int MAX_HP = 6;
     public static final int MAX_ITEMS = 4;
     public static final int SUPPLY_COUNT = 2;
+    public static final int HOTBAR_SIZE = MAX_ITEMS + SUPPLY_COUNT;
     public static final int SUPPLY_INTERVAL_ROUNDS = 2;
     public static final int HOLE_COUNT = MoleRouletteGeometry.HOLE_COUNT;
 
@@ -389,7 +390,7 @@ public final class MoleRouletteEngine {
     private void enterSupplyPhase() {
         for (int s = 0; s < 2; s++) {
             int granted = 0;
-            for (int i = 0; i < SUPPLY_COUNT && items[s].size() < MAX_ITEMS; i++) {
+            for (int i = 0; i < SUPPLY_COUNT; i++) {
                 items[s].add(MoleItemType.drawRandom(rng));
                 granted++;
             }
@@ -398,8 +399,41 @@ public final class MoleRouletteEngine {
                         AnimationVariant.STANDARD, false, false));
             }
         }
-        phase = MolePhase.SUPPLY;
-        phaseTicksRemaining = SUPPLY_TICKS;
+        if (needDiscard(0) + needDiscard(1) > 0) {
+            phase = MolePhase.DISCARD_OVERFLOW;
+            phaseTicksRemaining = 0;
+            maidDelay = 20;
+        } else {
+            phase = MolePhase.SUPPLY;
+            phaseTicksRemaining = SUPPLY_TICKS;
+        }
+    }
+
+    private int maidDelay;
+
+    public int needDiscard(int side) {
+        return Math.max(0, items[side].size() - MAX_ITEMS);
+    }
+
+    public ActionResult discard(int side, int slot) {
+        if (phase != MolePhase.DISCARD_OVERFLOW) return ActionResult.INVALID_PHASE;
+        if (side < 0 || side > 1) return ActionResult.INVALID_ROLE;
+        if (needDiscard(side) == 0 || slot < 0 || slot >= items[side].size()) return ActionResult.INVALID_SLOT;
+        items[side].remove(slot);
+        if (needDiscard(0) + needDiscard(1) == 0) enterHidePhase();
+        return ActionResult.OK;
+    }
+
+    public boolean tickMaidDiscard(MoleMaidPersonality personality) {
+        if (phase != MolePhase.DISCARD_OVERFLOW || needDiscard(1) == 0 || --maidDelay > 0) return false;
+        while (needDiscard(1) > 0) {
+            int lowest = 0;
+            for (int i = 1; i < items[1].size(); i++) {
+                if (personality.value(items[1].get(i)) < personality.value(items[1].get(lowest))) lowest = i;
+            }
+            discard(1, lowest);
+        }
+        return true;
     }
 
     private void enterHidePhase() {
@@ -659,7 +693,7 @@ public final class MoleRouletteEngine {
                     return ActionResult.HOLE_BLOCKED;
                 }
                 if (pendingHideHole >= 0 && chosen == pendingHideHole) {
-                    return ActionResult.HOLE_IS_DECOY;
+                    pendingHideHole = -1;
                 }
                 decoyHole = chosen;
                 // Wait until ATTACK_PHASE to make suspiciousMask public so timing matches the bell reveal.

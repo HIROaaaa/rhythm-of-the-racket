@@ -126,11 +126,10 @@ public class MoleRouletteBlock extends BlockWithEntity {
 
     @Override
     protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
-        return handleInteraction(world, pos, player, hit.getPos(), true);
+        return handleInteraction(world, pos, player);
     }
 
-    public static ActionResult handleInteraction(World world, BlockPos centerPos, PlayerEntity player,
-                                                 Vec3d hitPos, boolean isCenterClick) {
+    public static ActionResult handleInteraction(World world, BlockPos centerPos, PlayerEntity player) {
         if (world == null || player == null) {
             return ActionResult.PASS;
         }
@@ -154,21 +153,11 @@ public class MoleRouletteBlock extends BlockWithEntity {
         }
 
         if (machine.isParticipant(sp.getUuid())) {
-            int yawDeg = facingToYawDegrees(machine.facing());
-            double[] local = MoleRouletteGeometry.worldCenterOffsetToLocal(
-                    hitPos.x - (centerPos.getX() + 0.5),
-                    hitPos.z - (centerPos.getZ() + 0.5),
-                    yawDeg);
-            int pickedHole = MoleRouletteGeometry.pickHoleFromLocal(local[0], local[1]);
+            if (MoleHotbar.marked(sp.getMainHandStack())) return ActionResult.SUCCESS;
             if (machine.isAttacker(sp.getUuid()) && machine.isAttackPhase()) {
-                if (!isCenterClick && pickedHole >= 0) {
+                int pickedHole = aimedHole(sp, machine, false);
+                if (pickedHole >= 0) {
                     machine.handleAttackHole(sp, pickedHole);
-                    sp.swingHand(Hand.MAIN_HAND, true);
-                    return ActionResult.SUCCESS;
-                }
-                if (isCenterClick && !MoleRouletteGeometry.isOnCenterPodium(local[0], local[1]) && pickedHole >= 0) {
-                    machine.handleAttackHole(sp, pickedHole);
-                    sp.swingHand(Hand.MAIN_HAND, true);
                     return ActionResult.SUCCESS;
                 }
             }
@@ -269,6 +258,13 @@ public class MoleRouletteBlock extends BlockWithEntity {
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(World world, BlockState state, BlockEntityType<T> type) {
         return world.isClient ? null : validateTicker(type, MoleRoulette.MACHINE_TYPE, MoleRouletteBlockEntity::tickServer);
+    }
+
+    public static int aimedHole(PlayerEntity player, MoleRouletteBlockEntity machine, boolean below) {
+        Vec3d eye = player.getEyePos().subtract(Vec3d.ofBottomCenter(machine.getPos()));
+        Vec3d d = player.getRotationVec(1);
+        return MoleRouletteGeometry.pickRay(eye.x, eye.y, eye.z, d.x, d.y, d.z,
+                facingToYawDegrees(machine.facing()), below);
     }
 
     public static int facingToYawDegrees(Direction facing) {

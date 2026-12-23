@@ -85,10 +85,10 @@ public class MinecraftClientMixin {
 	@Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onMahjongItemUse(CallbackInfo ci) {
 		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (io.github.hiroaaaa.ballsports.card.client.AirClient.menu(client) || VolleyClient.use(client) || BattingClient.use(client) || BilliardsAimController.tryConsumeRightClick(client)
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.tryConsumeUse(client)
+				|| io.github.hiroaaaa.ballsports.card.client.AirClient.menu(client) || VolleyClient.use(client) || BattingClient.use(client) || BilliardsAimController.tryConsumeRightClick(client)
 				|| io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.tryConsumeRightClick(client)
-				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.tryConsumeRightClick(client)
-				|| io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.tryConsumeUse(client)) {
+				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.tryConsumeRightClick(client)) {
 			ci.cancel();
 		}
 	}

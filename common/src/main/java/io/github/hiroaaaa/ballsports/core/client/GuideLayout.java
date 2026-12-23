@@ -403,6 +403,7 @@ final class GuideLayout {
         body("mole_roulette.b1");
         header("mole_roulette.h2");
         body("mole_roulette.b2");
+        body("mole_roulette.hotbar");
         header("mole_roulette.h3");
         body("mole_roulette.b3");
         header("mole_roulette.h4");

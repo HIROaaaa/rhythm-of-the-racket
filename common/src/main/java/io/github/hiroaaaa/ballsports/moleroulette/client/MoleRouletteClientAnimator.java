@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.moleroulette.client;
 
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.util.math.MatrixStack;
@@ -25,7 +26,8 @@ public final class MoleRouletteClientAnimator {
     public static final class ResolveAnim {
         public final BlockPos pos;
         public final int entityId;
-        public final int hole;
+        public final int resolveTargetHole, resolveRealHole, facing, round;
+        private float initialYaw = Float.NaN;
         public final boolean isHit;
         public final boolean substituteTriggered;
         public final AnimationVariant variant;
@@ -33,11 +35,14 @@ public final class MoleRouletteClientAnimator {
         public final int duration;
         public final boolean terminal;
 
-        ResolveAnim(BlockPos pos, int entityId, int hole, boolean isHit,
+        ResolveAnim(BlockPos pos, int entityId, int target, int real, int facing, int round, boolean isHit,
                     boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining) {
             this.pos = pos;
             this.entityId = entityId;
-            this.hole = hole;
+            resolveTargetHole = target;
+            resolveRealHole = isHit ? target : real;
+            this.facing = facing;
+            this.round = round;
             this.isHit = isHit;
             this.substituteTriggered = substituteTriggered;
             this.variant = variant == null ? AnimationVariant.STANDARD : variant;
@@ -76,14 +81,14 @@ public final class MoleRouletteClientAnimator {
     private MoleRouletteClientAnimator() {
     }
 
-    public static void triggerResolve(BlockPos pos, int partnerId, int entityId, int hole, boolean isHit,
+    public static void triggerResolve(BlockPos pos, int partnerId, int entityId, int target, int real, int facing, int round, boolean isHit,
                                       boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining) {
         ResolveAnim previous = getMachineAnim(pos);
         if (previous != null && previous.entityId == entityId && previous.variant == variant
                 && previous.isHit == isHit && ENTITY_ANIMS.get(partnerId) == previous
-                && Math.abs(previous.duration - previous.tick() - remaining) < 2) return;
+                && previous.round == round && previous.resolveTargetHole == target) return;
         stop(pos);
-        ResolveAnim anim = new ResolveAnim(pos, entityId, hole, isHit, substituteTriggered, variant, terminal, remaining);
+        ResolveAnim anim = new ResolveAnim(pos, entityId, target, real, facing, round, isHit, substituteTriggered, variant, terminal, remaining);
         if (pos != null) {
             MACHINE_ANIMS.put(pos, anim);
         }
@@ -125,11 +130,11 @@ public final class MoleRouletteClientAnimator {
         float t = anim.tick();
         boolean victim = anim.entityId == entity.getId();
         boolean fox = anim.variant.isWineFoxSpecial();
-        float raise = ramp(t, 0, anim.isHit ? 14 : 7);
-        float strike = ramp(t, anim.isHit ? 14 : 7, anim.isHit ? 8 : 5);
+        float raise = ramp(t, 0, MoleRouletteGeometry.TURN);
+        float strike = ramp(t, MoleRouletteGeometry.TURN, MoleRouletteGeometry.IMPACT - MoleRouletteGeometry.TURN);
         float hold = 1-ramp(t, anim.isHit ? (fox ? 34 : 26) : 25, 10);
         float arc = ramp(t, 16, 19)*(1-ramp(t, 42, 16));
-        float recoil = ramp(t, anim.isHit ? 26 : 42, 5)*(1-ramp(t, anim.isHit ? 49 : 55, 10));
+        float recoil = ramp(t, anim.isHit ? MoleRouletteGeometry.RELEASE : 42, 5)*(1-ramp(t, anim.isHit ? 49 : 55, 10));
         EntityAnimCache.BonePose out = new EntityAnimCache.BonePose();
         out.swingActive = true;
         if (anim.terminal && t >= 65) {
@@ -159,7 +164,7 @@ public final class MoleRouletteClientAnimator {
             out.rightArmRotX = out.leftArmRotX = -2.35F*recoil;
             out.rightArmRotZ = .65F*recoil;
             out.leftArmRotZ = -.65F*recoil;
-            if (fox) out.tailSweep = .65F*(float)Math.sin((t >= 22 && t < 26 ? 22 : t)*.6);
+            if (fox) out.tailSweep = .65F*(float)Math.sin((t >= 12 && t < 16 ? 12 : t)*.6);
         } else if (!anim.isHit && anim.variant == AnimationVariant.MAID_BONK) {
             float blow = ramp(t, 32, 6);
             out.rightArmRotX = out.leftArmRotX = -(2.9F-1.7F*blow)*arc;
@@ -182,7 +187,14 @@ public final class MoleRouletteClientAnimator {
         ResolveAnim anim = ENTITY_ANIMS.get(actor.getId());
         float yaw = MathHelper.lerpAngleDegrees(delta, actor.prevBodyYaw, actor.bodyYaw);
         float t = anim.tick();
-        MoleRouletteRenderer.actorProps(actor, matrices, buffers, light, yaw, anim, pose);
+        boolean attacker = (anim.entityId == actor.getId()) != anim.isHit;
+        float body = yaw;
+        if (attacker) {
+            if (Float.isNaN(anim.initialYaw)) anim.initialYaw = yaw;
+            float target = MoleRouletteGeometry.yawToFaceHole(anim.resolveTargetHole, anim.facing);
+            yaw = anim.initialYaw + MathHelper.wrapDegrees(target - anim.initialYaw) * ramp(t, 0, MoleRouletteGeometry.TURN);
+        }
+        MoleRouletteRenderer.actorProps(actor, matrices, buffers, light, yaw, anim, pose, delta);
         float bank = 0;
         if (!anim.isHit) {
             if (anim.entityId == actor.getId()) bank = 78*ramp(t, 38, 8)*(1-ramp(t, 56, 9));
@@ -192,7 +204,7 @@ public final class MoleRouletteClientAnimator {
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
         matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(bank));
         matrices.multiply(RotationAxis.POSITIVE_X.rotation(.81F*pose.bodyRotX));
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(body));
         matrices.translate(0, -actor.getHeight()*.51, 0);
     }
 

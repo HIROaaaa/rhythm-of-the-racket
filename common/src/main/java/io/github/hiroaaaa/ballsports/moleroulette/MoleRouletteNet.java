@@ -17,6 +17,7 @@ public final class MoleRouletteNet {
     public static final byte ACTION_SELECT_HIDE = 3;
     public static final byte ACTION_CONFIRM_HIDE = 4;
     public static final byte ACTION_ATTACK_HOLE = 5;
+    public static final byte ACTION_DISCARD = 8;
     public static final byte ACTION_TAIL = 7;
     public static final byte ACTION_USE_ITEM = 6;
 

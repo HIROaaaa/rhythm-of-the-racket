@@ -7,6 +7,7 @@ public enum MolePhase {
     ATTACK_PHASE(3, "hud.ballsports.mole_roulette.phase.attack"),
     RESOLVE_HIT(4, "hud.ballsports.mole_roulette.phase.resolve_hit"),
     RESOLVE_MISS(5, "hud.ballsports.mole_roulette.phase.resolve_miss"),
+    DISCARD_OVERFLOW(7, "hud.ballsports.mole_roulette.phase.discard"),
     MATCH_END(6, "hud.ballsports.mole_roulette.phase.match_end");
 
     private final int id;
@@ -30,7 +31,7 @@ public enum MolePhase {
     }
 
     public boolean isHiderConcealed() {
-        return this == SUPPLY || this == HIDE_PHASE || this == ATTACK_PHASE;
+        return this == DISCARD_OVERFLOW || this == SUPPLY || this == HIDE_PHASE || this == ATTACK_PHASE;
     }
 
     public boolean isResolve() {

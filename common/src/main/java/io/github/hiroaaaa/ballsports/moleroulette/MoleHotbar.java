@@ -40,10 +40,25 @@ public final class MoleHotbar {
     }
 
     // Keep borrowed originals out of vanilla death drops, including when keepInventory is false.
-    public static int beforeDeath(ServerPlayerEntity player) {
+    static int heldIndex(ServerPlayerEntity player, int slot, List<MoleItemType> items) {
         HotbarOverlay<ItemStack> overlay = ACTIVE.get(player);
-        if (overlay == null) return 0;
-        return overlay.suspendForDrops(player.getInventory().main, ItemStack.EMPTY);
+        if (overlay == null || slot != player.getInventory().selectedSlot) return -1;
+        int index = overlay.index(slot);
+        ItemStack held = player.getMainHandStack();
+        NbtComponent data = held.get(DataComponentTypes.CUSTOM_DATA);
+        if (index < 0 || index >= items.size() || !held.isOf(MoleRoulette.PROPS[items.get(index).getId()])
+                || data == null || !data.copyNbt().containsUuid(MARK)
+                || !player.getUuid().equals(data.copyNbt().getUuid(MARK))) return -1;
+        return index;
+    }
+
+    static void consume(ServerPlayerEntity player, int slot) {
+        ACTIVE.get(player).consume(player.getInventory().main, slot);
+        player.playerScreenHandler.syncState();
+    }
+
+    public static boolean active(ServerPlayerEntity player) {
+        return ACTIVE.containsKey(player);
     }
 
     public static void restore(ServerPlayerEntity player) {

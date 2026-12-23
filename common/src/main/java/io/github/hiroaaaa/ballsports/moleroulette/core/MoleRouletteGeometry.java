@@ -12,6 +12,20 @@ package io.github.hiroaaaa.ballsports.moleroulette.core;
  * Corner display pillars sit at (-1.00, -1.00) and (+1.00, -1.00) for sides A and B.
  */
 public final class MoleRouletteGeometry {
+    public static final int TURN = 7;
+    public static final int IMPACT = 12;
+    public static final int RELEASE = 16;
+
+    public static float hammerReach(float tick) {
+        float down = Math.max(0, Math.min(1, (tick - TURN) / (IMPACT - TURN)));
+        float release = Math.min(1, Math.max(0, (tick - RELEASE) / 6));
+        return down * down * (1 - release);
+    }
+
+    public static double[] holeOffset(int hole, int yaw) {
+        return localToWorldCenterOffset(holeLocalX(hole), holeLocalZ(hole), yaw);
+    }
+
     public static final int HOLE_COUNT = 3;
 
     public static final double FLOOR_Y = 0.1;
@@ -36,13 +50,13 @@ public final class MoleRouletteGeometry {
                                            int tick, boolean takingPodium) {
         boolean fox = variant.isWineFoxSpecial();
         boolean bonk = variant == AnimationVariant.MAID_BONK;
-        double[] h = localToWorldCenterOffset(holeLocalX(hole), holeLocalZ(hole), yaw);
+        double[] h = holeOffset(hole, yaw);
         double podium = PODIUM_Y + .01;
         if (!takingPodium) {
             double fly = ramp(tick, 42, fox ? 25 : 21);
             return new double[]{-.94*h[0]*fly, podium + 5*fly*(1-fly), -.94*h[1]*fly};
         }
-        double[] aim = localToWorldCenterOffset(holeLocalX(strike), holeLocalZ(strike), yaw);
+        double[] aim = holeOffset(strike, yaw);
         double u = ramp(tick, 23, bonk ? 10 : 15);
         double land = ramp(tick, 42, fox ? 21 : 16);
         double arc = bonk ? .55*Math.sin(Math.PI*u) : 0;
@@ -112,6 +126,14 @@ public final class MoleRouletteGeometry {
     /**
      * Picks a hole index (0..2) within {@link #HOLE_PICK_RADIUS} of local coords, or -1 if outside.
      */
+    public static int pickRay(double x, double y, double z, double dx, double dy, double dz, int yaw, boolean below) {
+        if (below ? dy <= 0 : dy >= 0) return -1;
+        double distance = ((below ? CEILING_Y : DECK_Y) - y) / dy;
+        if (distance < 0 || distance > 6) return -1;
+        double[] local = worldCenterOffsetToLocal(x + dx * distance, z + dz * distance, yaw);
+        return pickHoleFromLocal(local[0], local[1]);
+    }
+
     public static int pickHoleFromLocal(double lx, double lz) {
         int best = -1;
         double bestDistSq = HOLE_PICK_RADIUS * HOLE_PICK_RADIUS;
@@ -159,7 +181,7 @@ public final class MoleRouletteGeometry {
      * Facing yaw angle (degrees) for a player standing at the center looking toward holeIndex.
      */
     public static float yawToFaceHole(int holeIndex, int arenaYawDegrees) {
-        double[] w = localToWorldCenterOffset(holeLocalX(holeIndex), holeLocalZ(holeIndex), arenaYawDegrees);
+        double[] w = holeOffset(holeIndex, arenaYawDegrees);
         return (float) (Math.atan2(-w[0], w[1]) * (180.0 / Math.PI));
     }
 }

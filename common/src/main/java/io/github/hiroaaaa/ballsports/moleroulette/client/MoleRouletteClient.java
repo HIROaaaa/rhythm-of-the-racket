@@ -76,7 +76,7 @@ public final class MoleRouletteClient {
             final int[] hp = new int[]{buf.readByte(), buf.readByte()};
             final MoleItemType[][] items = new MoleItemType[2][];
             for (int s = 0; s < 2; s++) {
-                int len = Math.max(0, Math.min(MoleRouletteEngine.MAX_ITEMS, buf.readByte()));
+                int len = Math.max(0, Math.min(MoleRouletteEngine.HOTBAR_SIZE, buf.readByte()));
                 items[s] = new MoleItemType[len];
                 for (int i = 0; i < len; i++) {
                     MoleItemType t = MoleItemType.byId(buf.readByte());
@@ -132,7 +132,8 @@ public final class MoleRouletteClient {
                     if (phase.isResolve()) {
                         boolean victim0 = lastDamagedSide == 0;
                         MoleRouletteClientAnimator.triggerResolve(pos, victim0 ? entId1 : entId0, victim0 ? entId0 : entId1,
-                                hiddenHole, phase == MolePhase.RESOLVE_HIT, lastSubTrig, animVariant,
+                                attackHole, hiddenHole, MoleRouletteBlock.facingToYawDegrees(m.facing()), roundNumber,
+                                phase == MolePhase.RESOLVE_HIT, lastSubTrig, animVariant,
                                 hp[0] == 0 || hp[1] == 0, remainingTicks);
                     } else {
                         MoleRouletteClientAnimator.stop(pos);
@@ -195,6 +196,7 @@ public final class MoleRouletteClient {
     }
 
     private static void updateTurn(MoleViewSnapshot v) {
+        if (selection >= 0 && v.isHoleSuspicious(selection)) selection = -1;
         if (v.phase == lastPlayerPhase && v.viewerRole == lastPlayerRole && v.roundNumber == lastRoundSeen) return;
         reportedTail = false;
         lastPlayerPhase = v.phase;
@@ -212,7 +214,7 @@ public final class MoleRouletteClient {
         if (mc.currentScreen != null || m == null) return false;
         MoleViewSnapshot v = m.getClientView();
         boolean press = action == GLFW.GLFW_PRESS;
-        if (key == GLFW.GLFW_KEY_H) {
+        if (key == GLFW.GLFW_KEY_ENTER && mc.options.sneakKey.isPressed()) {
             if (press) sendLeave(m.getPos());
             return true;
         }
@@ -230,23 +232,7 @@ public final class MoleRouletteClient {
             if (press && selection >= 0) sendConfirmHide(m.getPos(), selection);
             return true;
         }
-        int slot = "ZXCV".indexOf(key);
-        if (slot < 0) return false;
-        if (press && slot < v.items[v.viewerSide].length) {
-            MoleItemType item = v.items[v.viewerSide][slot];
-            int target = hide ? selection : getAimedHoleFor(m.getPos());
-            if (item == MoleItemType.DECOY_BELL) {
-                for (int i = 1; i <= 3; i++) {
-                    int candidate = (selection + i) % 3;
-                    if (!v.isHoleBlocked(candidate) && candidate != selection) {
-                        target = candidate;
-                        break;
-                    }
-                }
-            }
-            sendUseItem(m.getPos(), slot, item.needsTargetHole() ? target : -1);
-        }
-        return true;
+        return false;
     }
 
     public static boolean externalCamera() {
@@ -286,6 +272,13 @@ public final class MoleRouletteClient {
             }
             return;
         }
+        if (active != null) {
+            if (active.getClientView().phase == MolePhase.ATTACK_PHASE) {
+                aimedPos = active.getPos();
+                aimedHole = MoleRouletteBlock.aimedHole(mc.player, active, false);
+            }
+            return;
+        }
         // Crosshair hole picking against center OR outer-ring part block.
         HitResult hit = mc.crosshairTarget;
         if (!(hit instanceof BlockHitResult)) {
@@ -308,13 +301,7 @@ public final class MoleRouletteClient {
             return;
         }
         MoleRouletteBlockEntity m = (MoleRouletteBlockEntity) be;
-        int yawDeg = MoleRouletteBlock.facingToYawDegrees(m.facing());
-        Vec3d hp = bhr.getPos();
-        double[] local = MoleRouletteGeometry.worldCenterOffsetToLocal(
-                hp.x - (centerPos.getX() + 0.5),
-                hp.z - (centerPos.getZ() + 0.5),
-                yawDeg);
-        int hole = MoleRouletteGeometry.pickHoleFromLocal(local[0], local[1]);
+        int hole = MoleRouletteBlock.aimedHole(mc.player, m, false);
         if (hole >= 0) {
             aimedPos = centerPos;
             aimedHole = hole;
@@ -386,9 +373,25 @@ public final class MoleRouletteClient {
         if (isInActiveMatch(mc) && mc.currentScreen == null) {
             if (useHeld) return true;
             useHeld = true;
-            int slot = mc.player.getInventory().selectedSlot - io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay.FIRST;
-            if (slot >= 0 && slot < 4 && io.github.hiroaaaa.ballsports.moleroulette.MoleHotbar.marked(mc.player.getMainHandStack())) {
-                onKey(mc, "ZXCV".charAt(slot), GLFW.GLFW_PRESS);
+            if (io.github.hiroaaaa.ballsports.moleroulette.MoleHotbar.marked(mc.player.getMainHandStack())) {
+                MoleRouletteBlockEntity active = getActiveMachine(mc);
+                MoleViewSnapshot v = active.getClientView();
+                int slot = mc.player.getInventory().selectedSlot;
+                // doItemUse is cancelled before vanilla synchronizes a just-scrolled slot.
+                mc.player.networkHandler.getConnection().send(new net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket(slot));
+                if (v.phase == MolePhase.DISCARD_OVERFLOW) {
+                    sendAction(active.getPos(), MoleRouletteNet.ACTION_DISCARD, slot, -1);
+                } else {
+                    boolean below = v.viewerRole == MoleRole.HIDER;
+                    int target = MoleRouletteBlock.aimedHole(mc.player, active, below);
+                    if (below && target < 0) {
+                        Vec3d offset = mc.player.getPos().subtract(Vec3d.ofCenter(active.getPos()));
+                        double[] local = MoleRouletteGeometry.worldCenterOffsetToLocal(offset.x, offset.z,
+                                MoleRouletteBlock.facingToYawDegrees(active.facing()));
+                        target = MoleRouletteGeometry.pickHoleFromLocal(local[0], local[1]);
+                    }
+                    sendUseItem(active.getPos(), slot, target);
+                }
                 return true;
             }
         }

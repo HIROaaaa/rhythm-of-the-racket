@@ -366,8 +366,9 @@ public final class MoleRouletteServer {
             case MoleRouletteNet.ACTION_TAIL:
                 machine.reportTail(player);
                 break;
+            case MoleRouletteNet.ACTION_DISCARD:
             case MoleRouletteNet.ACTION_USE_ITEM:
-                machine.handleUseItem(player, arg0, arg1);
+                machine.handleUseItem(player, arg0, arg1, action == MoleRouletteNet.ACTION_DISCARD);
                 break;
             default:
                 break;

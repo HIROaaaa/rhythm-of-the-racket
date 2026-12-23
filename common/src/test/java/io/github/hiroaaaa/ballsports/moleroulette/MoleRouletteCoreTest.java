@@ -52,8 +52,10 @@ public class MoleRouletteCoreTest {
                 MolePhase phase = engine.getPhase();
                 attackerWrites.add(MoleRouletteGeometry.roleHeight(phase, engine.getAttackerSide(), next));
                 hiderWrites.add(MoleRouletteGeometry.roleHeight(phase, engine.getAttackerSide(), 1-next));
-                if (phase != MolePhase.SUPPLY) break;
-                advancePhase(engine);
+                if (phase == MolePhase.DISCARD_OVERFLOW) {
+                    for (int s = 0; s < 2; s++) while (engine.needDiscard(s) > 0) engine.discard(s, 0);
+                } else if (phase == MolePhase.SUPPLY) advancePhase(engine);
+                else break;
             } while (true);
             assertEquals(round%2+1, attackerWrites.size());
             assertEquals(java.util.Collections.singleton(3.0), new java.util.HashSet<>(attackerWrites));
@@ -70,22 +72,22 @@ public class MoleRouletteCoreTest {
                     new io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<>();
             for (MoleItemType type : MoleItemType.values()) {
                 overlay.sync(inventory, Arrays.asList(type.name(), "bell"));
-                assertEquals(type.name(), inventory.get(5));
+                assertEquals(type.name(), inventory.get(0));
                 overlay.sync(inventory, Arrays.asList("bell", type.name(), "board", "helmet"));
                 java.util.List<String> saved = new java.util.ArrayList<>(inventory);
                 overlay.writeOriginals(saved::set);
                 assertEquals(original, saved, reason);
                 overlay.sync(inventory, Arrays.asList(type.name()));
-                assertEquals(original.subList(6, 9), inventory.subList(6, 9));
+                assertEquals(original.subList(1, 9), inventory.subList(1, 9));
             }
             if ("death".equals(reason)) {
-                int mask = overlay.suspendForDrops(inventory, "");
-                assertEquals("", inventory.get(5));
                 overlay.sync(inventory, java.util.Collections.emptyList());
+                assertEquals(original, inventory);
+                int mask = (1 << 9) - 1;
                 java.util.List<String> fresh = new java.util.ArrayList<>(inventory);
-                fresh.set(5, "");
+                fresh.set(0, "");
                 io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay.respawn(mask, inventory, fresh, "");
-                assertEquals("", inventory.get(5));
+                assertEquals("", inventory.get(0));
                 inventory = fresh;
             } else if ("disconnect".equals(reason) || "stop".equals(reason)) {
                 java.util.List<String> disk = new java.util.ArrayList<>(inventory);
@@ -155,7 +157,7 @@ public class MoleRouletteCoreTest {
     }
 
     @Test
-    void testSupplyTimingEveryTwoRoundsAndCapFour() {
+    void testSupplyTimingEveryTwoRoundsAndOverflow() {
         MoleRouletteEngine e = new MoleRouletteEngine(new Random(99L));
         e.startMatch(MoleGameMode.PVP, 0);
         assertEquals(MolePhase.SUPPLY, e.getPhase());
@@ -187,11 +189,134 @@ public class MoleRouletteCoreTest {
         assertEquals(MolePhase.HIDE_PHASE, e.getPhase());
         e.confirmHide(0, 0);
         e.attackHole(1, 1); // miss -> side 1 hp 1, swap to side 0
-        advancePhase(e); // Round 5 -> SUPPLY still capped at 4
-        assertEquals(5, e.getRoundNumber());
-        assertEquals(MolePhase.SUPPLY, e.getPhase());
-        assertEquals(4, e.getItems(0).size());
-        assertEquals(4, e.getItems(1).size());
+        advancePhase(e);
+        assertEquals(MolePhase.DISCARD_OVERFLOW, e.getPhase());
+        for (int side = 0; side < 2; side++) {
+            assertEquals(6, e.getItems(side).size());
+            assertEquals(2, e.needDiscard(side));
+            e.discard(side, 5);
+            e.discard(side, 4);
+        }
+        assertEquals(MolePhase.HIDE_PHASE, e.getPhase());
+    }
+
+    @Test
+    void overflowLocksBothUntilMaidDiscards() {
+        for (MoleMaidPersonality p : MoleMaidPersonality.values()) {
+            MoleRouletteEngine e = new MoleRouletteEngine(new Random(8));
+            e.startMatch(MoleGameMode.PVM, 0);
+            e.grantItemForTest(0, MoleItemType.SAFETY_HELMET);
+            e.grantItemForTest(1, MoleItemType.DECOY_BELL);
+            e.grantItemForTest(1, MoleItemType.HEAVY_MALLET);
+            advancePhase(e);
+            for (int i = 0; i < 2; i++) {
+                e.confirmHide(1-i, 0);
+                e.attackHole(i, 1);
+                advancePhase(e);
+            }
+            assertEquals(5, e.createView(0).items[0].length);
+            assertEquals(1, e.needDiscard(0));
+            assertEquals(2, e.needDiscard(1));
+            for (int i = 0; i < 400; i++) e.tick();
+            assertEquals(MoleRouletteEngine.ActionResult.INVALID_PHASE, e.useItem(0, 2, -1));
+            assertEquals(MoleRouletteEngine.ActionResult.INVALID_PHASE, e.confirmHide(1, 0));
+            assertEquals(MoleRouletteEngine.ActionResult.INVALID_PHASE, e.selectHideHole(1, 0));
+            assertEquals(MoleRouletteEngine.ActionResult.INVALID_PHASE, e.attackHole(0, 0));
+            java.util.List<MoleItemType> expected = e.getItems(0);
+            expected.remove(2);
+            assertEquals(MoleRouletteEngine.ActionResult.OK, e.discard(0, 2));
+            assertFalse(e.isHelmetActive(0));
+            assertEquals(expected, e.getItems(0));
+            assertEquals(MoleRouletteEngine.ActionResult.INVALID_SLOT, e.discard(0, 0));
+            for (int i = 0; i < 19; i++) assertFalse(e.tickMaidDiscard(p));
+            assertEquals(MolePhase.DISCARD_OVERFLOW, e.getPhase());
+            assertTrue(e.tickMaidDiscard(p));
+            assertEquals(4, e.getItems(1).size());
+            assertEquals(MolePhase.HIDE_PHASE, e.getPhase());
+        }
+    }
+
+    @Test
+    void heldSlotConsumptionKeepsOtherSlotsStable() {
+        for (MoleItemType type : MoleItemType.values()) {
+            MoleRouletteEngine e = new MoleRouletteEngine(new Random(7));
+            e.startMatch(MoleGameMode.PVP, 0);
+            int side = type.getRequiredRole() == MoleRole.ATTACKER ? 0 : 1;
+            e.grantItemForTest(side, type);
+            e.grantItemForTest(side, type);
+            advancePhase(e);
+            e.setHpForTest(side, 4);
+            if (side == 0) e.confirmHide(1, 0);
+            else if (type == MoleItemType.DECOY_BELL) e.selectHideHole(1, 1);
+            io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<String> bar =
+                    new io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<>();
+            java.util.List<String> original = Arrays.asList("a","b","c","d","e","f","g","h","i");
+            java.util.List<String> slots = new java.util.ArrayList<>(original);
+            bar.sync(slots, Arrays.asList("p","q",type.name(),type.name()));
+            if (type.needsTargetHole()) {
+                assertEquals(MoleRouletteEngine.ActionResult.INVALID_HOLE, e.useItem(side, bar.index(2), -1));
+                assertEquals(4, e.getItems(side).size());
+            }
+            assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(side, bar.index(2), 1));
+            bar.consume(slots, 2);
+            assertEquals(-1, bar.index(2));
+            assertEquals(2, bar.index(3));
+            assertEquals("c", slots.get(2));
+            assertEquals(type.name(), slots.get(3));
+            bar.sync(slots, Arrays.asList("1","2","3","4","5","6"));
+            bar.consume(slots, 1);
+            assertEquals(4, bar.index(5));
+            bar.sync(slots, java.util.Collections.emptyList());
+            assertEquals(original, slots);
+        }
+    }
+
+    @Test
+    void noLocalPropBarOrLegacyItemKeys() throws Exception {
+        java.nio.file.Path client = java.nio.file.Paths.get("src/main/java/io/github/hiroaaaa/ballsports/moleroulette/client");
+        if (!java.nio.file.Files.exists(client)) client = java.nio.file.Paths.get("common").resolve(client);
+        String keys = new String(java.nio.file.Files.readAllBytes(client.resolve("MoleRouletteClient.java")), java.nio.charset.StandardCharsets.UTF_8);
+        String hud = new String(java.nio.file.Files.readAllBytes(client.resolve("MoleRouletteHud.java")), java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(keys.contains("ZXCV") || keys.contains("GLFW_KEY_H") || hud.contains("ZXCV"));
+        assertTrue(keys.contains("MoleHotbar.marked") && keys.contains("ACTION_DISCARD"));
+        assertTrue(hud.contains("if (view.viewerSide == side) return;") && hud.contains("DISCARD_OVERFLOW"));
+    }
+
+    @Test
+    void raysAndRevealAgreeForEveryFacing() {
+        assertEquals(0, MoleRouletteGeometry.hammerReach(7));
+        for (float tick = 12; tick <= 16; tick += .25F) assertEquals(1, MoleRouletteGeometry.hammerReach(tick));
+        double[][] fronts = {{0,-1},{1,0},{0,1},{-1,0}};
+        for (int yaw = 0; yaw < 360; yaw += 90) {
+            assertArrayEquals(fronts[yaw/90], MoleRouletteGeometry.holeOffset(0, yaw), 0);
+            for (int target = 0; target < 3; target++) for (int real = 0; real < 3; real++) {
+                double[] hit = MoleRouletteGeometry.holeOffset(target, yaw);
+                int pick = MoleRouletteGeometry.pickRay(0, 4.875, 0, hit[0], -2, hit[1], yaw, false);
+                assertEquals(target, pick);
+                assertEquals(target, MoleRouletteGeometry.pickRay(0, 1.125, 0, hit[0], 1, hit[1], yaw, true));
+                double angle = Math.toRadians(MoleRouletteGeometry.yawToFaceHole(target, yaw));
+                double r = Math.hypot(hit[0], hit[1]);
+                assertArrayEquals(hit, new double[]{-r*Math.sin(angle),r*Math.cos(angle)}, 1e-6);
+                MoleRouletteEngine e = new MoleRouletteEngine(new Random(4));
+                e.startMatch(MoleGameMode.PVP, 0);
+                advancePhase(e);
+                e.confirmHide(1, real);
+                e.attackHole(0, pick);
+                for (int s = 0; s < 2; s++) {
+                    MoleViewSnapshot v = e.createView(s);
+                    assertEquals(e.resolveTicks(), v.remainingTicks);
+                    assertEquals(target == real ? MolePhase.RESOLVE_HIT : MolePhase.RESOLVE_MISS, v.phase);
+                    assertArrayEquals(hit, MoleRouletteGeometry.holeOffset(v.attackHole, yaw), 0);
+                    double[] pop = MoleRouletteGeometry.holeOffset(v.hiddenHole, yaw);
+                    if (target == real) assertArrayEquals(hit, pop, 0);
+                    else {
+                        double[] path = MoleRouletteGeometry.counterPosition(real, target, yaw, v.animationVariant, 23, true);
+                        assertArrayEquals(pop, new double[]{path[0],path[2]}, 0);
+                        assertFalse(Arrays.equals(hit, pop));
+                    }
+                }
+            }
+        }
     }
 
     @Test

@@ -186,20 +186,20 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         }
 
         vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
-        if (view != null && view.phase.isResolve() && resolveAnim != null && resolveAnim.hole >= 0 && resolveAnim.hole < MoleRouletteGeometry.HOLE_COUNT) {
+        if (view != null && view.phase.isResolve() && resolveAnim != null && resolveAnim.resolveRealHole >= 0 && resolveAnim.resolveRealHole < MoleRouletteGeometry.HOLE_COUNT) {
             float p = resolveAnim.progress();
             float tick = resolveAnim.tick();
-            float hx = (float) MoleRouletteGeometry.holeLocalX(resolveAnim.hole);
-            float hz = (float) MoleRouletteGeometry.holeLocalZ(resolveAnim.hole);
-            if (resolveAnim.substituteTriggered && tick >= 12 && tick < 22) {
-                float lift = (float) Math.sin(Math.min(1.0F, (tick-12)*.05F) * Math.PI) * 0.55F;
+            float hx = (float) MoleRouletteGeometry.holeLocalX(resolveAnim.resolveRealHole);
+            float hz = (float) MoleRouletteGeometry.holeLocalZ(resolveAnim.resolveRealHole);
+            if (resolveAnim.substituteTriggered && tick >= 6 && tick < 12) {
+                float lift = (float) Math.sin(Math.min(1.0F, (tick-6)/12F) * Math.PI) * 0.55F;
                 drawBox(matrices.peek(), vc, hx-.34F, deckY+.31F+lift, hz-.05F, hx+.34F, deckY+.4F+lift, hz+.05F,
                         .5F, 0, 1, .25F, 1, 1, 1, light);
                 drawBox(matrices.peek(), vc, hx - 0.15F, deckY + 0.08F + lift, hz - 0.15F,
                         hx + 0.15F, deckY + 0.56F + lift, hz + 0.15F,
                         0.5F, 0.75F, 0.75F, 1.0F, 1.0F, 1.0F, 1.0F, 0xF000F0);
             }
-            if (resolveAnim.isHit && !resolveAnim.substituteTriggered && tick >= (resolveAnim.variant.isWineFoxSpecial() ? 55 : 26) && tick < (resolveAnim.variant.isWineFoxSpecial() ? 68 : 49)) {
+            if (resolveAnim.isHit && !resolveAnim.substituteTriggered && tick >= (resolveAnim.variant.isWineFoxSpecial() ? 55 : 16) && tick < (resolveAnim.variant.isWineFoxSpecial() ? 68 : 49)) {
                 net.minecraft.entity.Entity victim = entity.getWorld().getEntityById(resolveAnim.entityId);
                 float head = victim == null ? deckY + 2 : (float)(victim.getLerpedPos(tickDelta).y
                         - entity.getPos().getY()) + victim.getHeight() + .2F;
@@ -230,18 +230,42 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
 
     static void actorProps(net.minecraft.entity.LivingEntity actor, MatrixStack m, VertexConsumerProvider buffers,
                            int light, float yaw, MoleRouletteClientAnimator.ResolveAnim anim,
-                           io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose pose) {
+                           io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose pose, float delta) {
         float tick = anim.tick();
         boolean victim = anim.entityId == actor.getId();
         boolean fox = anim.variant.isWineFoxSpecial();
         boolean counter = !anim.isHit && !victim && anim.variant ==
                 io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant.MAID_BONK && tick >= 26 && tick < 45;
-        boolean swing = victim != anim.isHit && tick < (anim.isHit ? (fox ? 14 : 31) : 22);
+        boolean swing = victim != anim.isHit && tick < (anim.isHit && fox ? MoleRouletteGeometry.RELEASE : 22);
         boolean cheer = anim.terminal && !victim && tick >= 65;
         m.push();
+        if (swing) {
+            double[] target = MoleRouletteGeometry.holeOffset(anim.resolveTargetHole, anim.facing);
+            net.minecraft.util.math.Vec3d origin = net.minecraft.util.math.Vec3d.ofBottomCenter(anim.pos)
+                    .subtract(actor.getLerpedPos(delta));
+            float raise = Math.min(1, tick / MoleRouletteGeometry.TURN);
+            float release = Math.min(1, Math.max(0, (tick - MoleRouletteGeometry.RELEASE) / 6));
+            float reach = MoleRouletteGeometry.hammerReach(tick);
+            double lift = (1 - reach) * (1.1 + 1.35 * raise - .9 * release);
+            m.translate(origin.x + target[0] * reach, origin.y + MoleRouletteGeometry.DECK_Y + .05 + lift,
+                    origin.z + target[1] * reach);
+            m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
+            m.translate(0, 0, (1 - reach) * (.75 - .95 * raise));
+            m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90 * reach - 20 * raise * (1 - reach)));
+            m.scale(1.44F, 1.44F, 1.44F);
+            // Pin the striking face (8, 12.75, 14.4) in the 16-unit toy hammer model.
+            m.translate(0, -4.75 / 16, -.4);
+            net.minecraft.block.entity.BlockEntity be = io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.entity(actor.getWorld(), anim.pos);
+            MoleViewSnapshot view = be instanceof MoleRouletteBlockEntity ? ((MoleRouletteBlockEntity)be).getClientView() : null;
+            MinecraftClient.getInstance().getItemRenderer().renderItem(new ItemStack(view != null && view.heavyMalletActive
+                    ? WhacAMole.HAMMER_GOLD : WhacAMole.HAMMER_RED), ModelTransformationMode.NONE, light,
+                    OverlayTexture.DEFAULT_UV, m, buffers, actor.getWorld(), 0);
+            m.pop();
+            return;
+        }
         m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
         float height = actor.getHeight();
-        if (swing || counter || cheer) {
+        if (counter || cheer) {
             m.translate(0, height*.51, 0);
             m.multiply(RotationAxis.POSITIVE_X.rotation(.81F*pose.bodyRotX));
             m.translate(0, height*.29, 0);
@@ -361,6 +385,7 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             }
             drawFloatingLabel(matrices, consumers, pips.toString(), px, 3.38F, pz,
                     side == 0 ? 0xFFFF8888 : 0xFF7DD3FC, 0.015F);
+            if (side == view.viewerSide) return;
             StringBuilder inv = new StringBuilder();
             for (int i = 0; i < view.items[side].length; i++) {
                 if (i > 0) inv.append(' ');

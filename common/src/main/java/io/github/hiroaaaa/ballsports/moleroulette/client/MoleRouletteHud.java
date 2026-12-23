@@ -42,14 +42,27 @@ public final class MoleRouletteHud {
                         : (view.viewerRole == MoleRole.HIDER ? Formatting.GREEN : Formatting.GRAY));
         Text top = Text.translatable("hud.ballsports.mole_roulette.header",
                 view.roundNumber, phaseText, roleText, sec);
+        if (view.phase == MolePhase.DISCARD_OVERFLOW) top = phaseText;
         int topW = Math.max(180, mc.textRenderer.getWidth(top) + 16);
         context.fill(cx - topW / 2, 4, cx + topW / 2, 18, 0xD810141D);
         context.drawBorder(cx - topW / 2, 4, topW, 14, 0xAAF59E0B);
         context.drawCenteredTextWithShadow(mc.textRenderer, top, cx, 7, 0xFFFFFF);
 
-        // Left & Right player cards (HP + buffs + public 4-slot items)
         drawSideCard(context, mc, 6, 24, view, 0, machine.getClientSide0Name());
         drawSideCard(context, mc, w - 134, 24, view, 1, machine.getClientSide1Name());
+
+        if (view.phase == MolePhase.DISCARD_OVERFLOW && view.viewerSide >= 0) {
+            int count = view.items[view.viewerSide].length;
+            int need = Math.max(0, count - MoleRouletteEngine.MAX_ITEMS);
+            Text instruction = Text.translatable("hud.ballsports.mole_roulette." + (need > 0 ? "discard" : "waiting"));
+            Text progress = Text.translatable("hud.ballsports.mole_roulette.remaining", need, count);
+            int half = Math.max(mc.textRenderer.getWidth(instruction), mc.textRenderer.getWidth(progress)) / 2 + 9;
+            int y = Math.max(70, h / 4);
+            context.fill(cx-half, y, cx+half, y+(need > 0 ? 28 : 16), 0xE010141D);
+            context.drawCenteredTextWithShadow(mc.textRenderer, instruction, cx, y+4, 0xFFFFCE64);
+            if (need > 0) context.drawCenteredTextWithShadow(mc.textRenderer, progress, cx, y+16, 0xFFFFFFFF);
+            return true;
+        }
 
         // Bottom-center 3 hole clue chips + key hint
         int stripW = 216;
@@ -105,7 +118,7 @@ public final class MoleRouletteHud {
     private static void drawSideCard(DrawContext context, MinecraftClient mc, int x, int y,
                                      MoleViewSnapshot view, int side, String rawName) {
         int cardW = 128;
-        int cardH = 44;
+        int cardH = view.viewerSide == side ? 26 : 44;
         boolean isAtk = view.attackerSide == side;
         int border = isAtk ? 0xFFEF4444 : 0xFF22C55E;
         context.fill(x, y, x + cardW, y + cardH, 0xCC10141D);
@@ -134,32 +147,12 @@ public final class MoleRouletteHud {
             context.drawTextWithShadow(mc.textRenderer, "DOLL", x + 98, y + 14, 0xFFC084FC);
         }
 
-        // Public 4-slot item bar
+
+        if (view.viewerSide == side) return;
         MoleItemType[] inv = view.items[side];
-        for (int slot = 0; slot < MoleRouletteEngine.MAX_ITEMS; slot++) {
-            int sx = x + 5 + slot * 30;
-            int sy = y + 25;
-            context.fill(sx, sy, sx + 26, sy + 14, 0xAA1E293B);
-            if (slot < inv.length) {
-                MoleItemType item = inv[slot];
-                if (view.viewerSide == side && view.phase.isHiderConcealed()) {
-                    String title = Text.translatable(item.getTranslationKey()).getString();
-                    int end = title.indexOf('（');
-                    if (end < 0) end = title.indexOf(" (");
-                    if (end > 0) title = title.substring(0, end);
-                    int row = y + cardH + 2 + slot * 12;
-                    int color = item.isUsableIn(view.phase, view.viewerRole) ? item.getBadgeColor() : 0xFF959BA6;
-                    String label = "ZXCV".charAt(slot) + "  " + mc.textRenderer.trimToWidth(title, 92);
-                    context.fill(x, row, x + mc.textRenderer.getWidth(label) + 8, row + 11, 0x9910141D);
-                    context.drawTextWithShadow(mc.textRenderer, label, x + 4, row + 1, color);
-                }
-                context.drawBorder(sx, sy, 26, 14, item.getBadgeColor());
-                context.drawItem(io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.PROPS[item.getId()].getDefaultStack(), sx + 1, sy - 1);
-                if (view.viewerSide == side) context.drawTextWithShadow(mc.textRenderer,
-                        "ZXCV".substring(slot, slot + 1), sx + 18, sy + 3, item.getBadgeColor());
-            } else {
-                context.drawBorder(sx, sy, 26, 14, 0x44334155);
-            }
+        for (int i = 0; i < inv.length; i++) {
+            context.drawItem(io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.PROPS[inv[i].getId()].getDefaultStack(),
+                    x + 5 + i * 20, y + 25);
         }
     }
 }

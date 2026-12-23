@@ -65,8 +65,7 @@ public class MoleRoulettePartBlock extends Block {
         shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, .125, 0, 1, .875, 1));
         int yaw = MoleRouletteBlock.facingToYawDegrees(state.get(FACING));
         for (int i = 0; i < 3; i++) {
-            double[] offset = MoleRouletteGeometry.localToWorldCenterOffset(
-                    MoleRouletteGeometry.holeLocalX(i), MoleRouletteGeometry.holeLocalZ(i), yaw);
+            double[] offset = MoleRouletteGeometry.holeOffset(i, yaw);
             double x = .5 + offset[0] - ox, z = .5 + offset[1] - oz;
             double r = MoleRouletteGeometry.HOLE_RADIUS;
             shape = VoxelShapes.combineAndSimplify(shape, VoxelShapes.cuboid(x-r, 0, z-r, x+r, 1, z+r),
@@ -103,7 +102,7 @@ public class MoleRoulettePartBlock extends Block {
         if (!world.isChunkLoaded(center)) {
             return ActionResult.PASS;
         }
-        return MoleRouletteBlock.handleInteraction(world, center, player, hit.getPos(), false);
+        return MoleRouletteBlock.handleInteraction(world, center, player);
     }
 
     @Override

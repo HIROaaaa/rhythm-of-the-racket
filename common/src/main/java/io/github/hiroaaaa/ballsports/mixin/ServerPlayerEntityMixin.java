@@ -20,14 +20,25 @@ public abstract class ServerPlayerEntityMixin {
     @org.spongepowered.asm.mixin.Unique
     private int ballsports$borrowed;
 
+    @org.spongepowered.asm.mixin.Unique
+    private net.minecraft.entity.player.PlayerInventory ballsports$deathInventory;
+
     @Inject(method = "onDeath", at = @At("HEAD"))
     private void ballsports$clearBeforeDrops(CallbackInfo ci) {
-        ballsports$borrowed = MoleHotbar.beforeDeath((ServerPlayerEntity)(Object)this);
+        ServerPlayerEntity self = (ServerPlayerEntity)(Object)this;
+        if (!MoleHotbar.active(self)) return;
+        MoleHotbar.restore(self);
+        ballsports$deathInventory = new net.minecraft.entity.player.PlayerInventory(self);
+        ballsports$deathInventory.clone(self.getInventory());
+        self.getInventory().clear();
+        ballsports$borrowed = -1;
     }
 
     @Inject(method = "onDeath", at = @At("RETURN"))
     private void ballsports$restoreAfterDrops(CallbackInfo ci) {
-        MoleHotbar.restore((ServerPlayerEntity)(Object)this);
+        if (ballsports$deathInventory == null) return;
+        ((ServerPlayerEntity)(Object)this).getInventory().clone(ballsports$deathInventory);
+        ballsports$deathInventory = null;
     }
 
     @Inject(method = "readCustomDataFromNbt", at = @At("TAIL"))
@@ -39,6 +50,11 @@ public abstract class ServerPlayerEntityMixin {
     private void ballsports$returnOnRespawn(ServerPlayerEntity old, boolean alive, CallbackInfo ci) {
         ServerPlayerEntity self = (ServerPlayerEntity)(Object)this;
         int mask = ((ServerPlayerEntityMixin)(Object)old).ballsports$borrowed;
+        if (mask == -1) {
+            self.getInventory().clone(old.getInventory());
+            old.getInventory().clear();
+            return;
+        }
         io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay.respawn(mask,
                 old.getInventory().main, self.getInventory().main, net.minecraft.item.ItemStack.EMPTY);
     }
