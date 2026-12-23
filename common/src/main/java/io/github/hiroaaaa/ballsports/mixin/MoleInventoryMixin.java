@@ -14,6 +14,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ServerPlayNetworkHandler.class)
 public abstract class MoleInventoryMixin {
     @Shadow public ServerPlayerEntity player;
+    @Shadow private int floatingTicks;
+    @Shadow private boolean floating;
+
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void ballsports$resetFlight(CallbackInfo ci) {
+        if (MoleRouletteServer.isProtected(player.getUuid())) {
+            floating = false;
+            floatingTicks = 0;
+            player.fallDistance = 0;
+        }
+    }
 
     @Inject(method = {"onClickSlot", "onPlayerAction", "onPickFromInventory", "onCraftRequest",
             "onPlayerInteractEntity", "onPlayerInteractBlock", "onPlayerInteractItem"},

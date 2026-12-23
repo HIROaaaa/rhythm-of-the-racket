@@ -22,5 +22,11 @@ public class KeyboardInputMixin {
 		BattingClient.keyboard((Input) (Object) this);
 		BilliardsAimController.onKeyboardInput((Input) (Object) this);
 		io.github.hiroaaaa.ballsports.card.client.AirClient.keyboard((Input)(Object)this);
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()) {
+			Input input = (Input)(Object)this;
+			input.movementForward = input.movementSideways = 0;
+			input.pressingForward = input.pressingBack = input.pressingLeft = input.pressingRight = false;
+			input.jumping = input.sneaking = false;
+		}
 	}
 }

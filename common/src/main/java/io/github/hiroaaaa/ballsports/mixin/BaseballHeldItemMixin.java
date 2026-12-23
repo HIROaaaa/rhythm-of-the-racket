@@ -18,6 +18,7 @@ public class BaseballHeldItemMixin {
 	@Inject(method = "renderItem", at = @At("HEAD"), cancellable = true)
 	private void ballsports$bat(LivingEntity player, ItemStack stack, ModelTransformationMode mode,
 			Arm arm, MatrixStack matrices, VertexConsumerProvider buffers, int light, CallbackInfo ci) {
-		if (BattingRenderer.third(player, stack, arm, matrices, buffers, light)) ci.cancel();
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.performing(player.getId())
+				|| BattingRenderer.third(player, stack, arm, matrices, buffers, light)) ci.cancel();
 	}
 }

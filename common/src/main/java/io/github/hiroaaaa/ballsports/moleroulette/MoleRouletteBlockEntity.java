@@ -4,6 +4,8 @@ import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
+import net.minecraft.block.Blocks;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
@@ -332,6 +334,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             be.onPhaseChanged(sw, prevPhase, nextPhase);
         } else if (nextPhase.isHiderConcealed()) {
             be.anchorPlayers(sw);
+        } else if (nextPhase == MolePhase.MATCH_END) {
+            be.positionEntitiesForPhase(sw);
         } else if (nextPhase.isResolve()) {
             be.animateResolve(sw);
         }
@@ -524,6 +528,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     }
 
     public void handleUseItem(ServerPlayerEntity player, int slot, int targetHole, boolean discard) {
+        if (engine.getPhase().isResolve() || engine.getPhase() == MolePhase.MATCH_END) return;
         if (!(world instanceof ServerWorld)) {
             return;
         }
@@ -702,8 +707,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         } else if (p == MolePhase.MATCH_END) {
             setConcealed(atkEnt, false);
             setConcealed(hideEnt, false);
-            standBeside(sw, 0);
-            standBeside(sw, 1);
+            Entity winner = engine.getWinnerSide() == atk ? atkEnt : hideEnt;
+            safeTeleport(sw, winner, centerPodiumPos(), facing().asRotation());
+            standBeside(sw, 1-engine.getWinnerSide());
         }
     }
 
@@ -728,6 +734,36 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     private Vec3d hideOrigin;
     private float windupYaw;
+    private MoleFlight flight;
+
+    private MoleFlight planFlight(ServerWorld sw, Entity actor, int hole) {
+        Vec3d center = Vec3d.ofBottomCenter(pos);
+        return MoleFlight.plan(hole, MoleRouletteBlock.facingToYawDegrees(facing()), actor.getWidth()/2+.025, engine.resolveTicks(),
+                new MoleFlight.Terrain() {
+            public MoleFlight.Cell cell(int x, int y, int z) {
+                BlockPos p = pos.add(x,y,z);
+                net.minecraft.block.BlockState state = io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.stateIfLoaded(sw,p);
+                if (state == null || !state.getFluidState().isEmpty() || state.isOf(Blocks.CACTUS)
+                        || state.isOf(Blocks.MAGMA_BLOCK) || state.isOf(Blocks.CAMPFIRE)
+                        || state.isOf(Blocks.SOUL_CAMPFIRE) || state.isOf(Blocks.FIRE)
+                        || state.isOf(Blocks.SOUL_FIRE) || state.isOf(Blocks.POWDER_SNOW)
+                        || state.isOf(Blocks.SWEET_BERRY_BUSH)) return MoleFlight.Cell.UNSAFE;
+                return state.isFullCube(sw,p) ? MoleFlight.Cell.SOLID : MoleFlight.Cell.PASSABLE;
+            }
+
+            public boolean clear(double x, double y, double z) {
+                Vec3d target = center.add(x,y,z);
+                net.minecraft.util.math.Box body = actor.getBoundingBox().offset(target.subtract(actor.getPos()));
+                if (target.y <= sw.getBottomY() || !sw.getWorldBorder().contains(body)
+                        || !LoadedArea.loaded(sw,body.expand(1)) || sw.getBlockCollisions(actor,body).iterator().hasNext()) return false;
+                for (BlockPos p : BlockPos.iterate(BlockPos.ofFloored(body.minX,body.minY,body.minZ),
+                        BlockPos.ofFloored(body.maxX,body.maxY,body.maxZ))) {
+                    if (cell(p.getX()-pos.getX(),p.getY()-pos.getY(),p.getZ()-pos.getZ()) == MoleFlight.Cell.UNSAFE) return false;
+                }
+                return true;
+            }
+        });
+    }
 
     private void animateResolve(ServerWorld sw) {
         int t = engine.resolveTicks() - engine.getRemainingTicks();
@@ -751,6 +787,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         if (t == 0 || hideOrigin == null) {
             hideOrigin = h.getPos();
             windupYaw = a.getYaw();
+            flight = hit ? null : planFlight(sw, a, resolveRealHole);
         }
         yaw = windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw-windupYaw) * (float)ramp(t, 0, MoleRouletteGeometry.TURN);
         boolean terminal = engine.resolveTicks() == 80;
@@ -800,7 +837,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             double u = ramp(t, 23, bonk ? 10 : 15);
             int facingYaw = MoleRouletteBlock.facingToYawDegrees(facing());
             int hidden = engine.getHiddenHoleServerOnly();
-            double[] path = MoleRouletteGeometry.counterPosition(hidden, engine.strikeHole(), facingYaw, variant, t, true);
+            double[] path = MoleRouletteGeometry.counterPosition(hidden, engine.strikeHole(), facingYaw, variant, t);
             dest = Vec3d.ofBottomCenter(pos).add(path[0], path[1], path[2]);
             if (bonk) turn = facingYawTowardCenter(dest);
             if (fox) {
@@ -814,12 +851,17 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                     }
                 }
             }
-            if (terminal) {
-                double fly = ramp(t, 42, fox ? 25 : 21);
-                attackerPos = center.lerp(landing(sw, a, side), fly).add(0, 13*fly*(1-fly), 0);
-            } else {
-                double[] victim = MoleRouletteGeometry.counterPosition(hidden, engine.strikeHole(), facingYaw, variant, t, false);
-                attackerPos = Vec3d.ofBottomCenter(pos).add(victim[0], victim[1], victim[2]);
+            double[] victim = flight.at(t);
+            attackerPos = Vec3d.ofBottomCenter(pos).add(victim[0], victim[1], victim[2]);
+            if (t >= 42) yaw = flight.yaw();
+            if (t == flight.impact) {
+                Vec3d contact = attackerPos.add(0, flight.wall() ? .9 : .1, 0);
+                playSoundAt(sw, contact, flight.wall() ? SoundEvents.BLOCK_ANVIL_LAND
+                        : SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), .58F, flight.wall() ? .55F : 1.6F);
+                spawnParticles(sw, ParticleTypes.POOF, contact.x, contact.y, contact.z, 22, .45, .32, .45);
+                spawnParticles(sw, new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
+                        (flight.wall() ? Blocks.STONE : Blocks.DIRT).getDefaultState()),
+                        contact.x, contact.y, contact.z, 36, .44, .34, .44);
             }
             if (!bonk && t >= 31 && t <= 39) {
                 spawnParticles(sw, ParticleTypes.CLOUD, dest.x, dest.y+.24, dest.z, 5, .34, .06, .34);
@@ -855,6 +897,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             return;
         }
         if (target.y < sw.getBottomY() || target.y + ent.getHeight() > sw.getBottomY() + sw.getHeight()) return;
+        if (engine.getPhase().isResolve() || engine.getPhase() == MolePhase.MATCH_END) {
+            if (ent instanceof ServerPlayerEntity) yaw = ent.getYaw();
+            ent.setVelocity(Vec3d.ZERO);
+            ent.fallDistance = 0;
+        }
         if (engine.getPhase().isResolve() && sw.getBlockCollisions(ent,
                 ent.getBoundingBox().offset(target.subtract(ent.getPos())).contract(.001)).iterator().hasNext()) return;
         if (engine.getPhase().isResolve() && ent instanceof net.minecraft.entity.LivingEntity) {
@@ -950,7 +997,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         String key;
         switch (res) {
             case HOLE_BLOCKED: key = "message.ballsports.mole_roulette.err.blocked"; break;
-            case HOLE_IS_DECOY: key = "message.ballsports.mole_roulette.err.decoy_conflict"; break;
             case BOARD_STACK_LIMIT: key = "message.ballsports.mole_roulette.err.board_limit"; break;
             case NO_EXCLUDABLE_HOLE: key = "message.ballsports.mole_roulette.err.no_excludable"; break;
             case FULL_HP: key = "message.ballsports.mole_roulette.err.full_hp"; break;
@@ -1036,6 +1082,17 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             buf.writeInt(hiderEntId);
             buf.writeString(name0Out, 64);
             buf.writeString(name1Out, 64);
+            buf.writeFloat(snap.phase.isResolve() ? windupYaw : 0);
+            if (snap.phase == MolePhase.RESOLVE_MISS) {
+                buf.writeDouble(flight.x);
+                buf.writeDouble(flight.y);
+                buf.writeDouble(flight.z);
+                buf.writeByte(flight.nx);
+                buf.writeByte(flight.nz);
+                buf.writeDouble(flight.slide);
+                buf.writeByte(flight.duration);
+                buf.writeDouble(flight.arc);
+            }
         });
     }
 

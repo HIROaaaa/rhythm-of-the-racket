@@ -92,7 +92,6 @@ public final class MoleRouletteEngine {
         INVALID_ROLE,
         INVALID_HOLE,
         HOLE_BLOCKED,
-        HOLE_IS_DECOY,
         INVALID_SLOT,
         ALREADY_ACTIVE,
         BOARD_STACK_LIMIT,
@@ -539,7 +538,7 @@ public final class MoleRouletteEngine {
     }
 
     public boolean isValidHideHole(int hole) {
-        return hole >= 0 && hole < HOLE_COUNT && hole != blockedHole && hole != decoyHole;
+        return hole >= 0 && hole < HOLE_COUNT && hole != blockedHole;
     }
 
     public boolean isValidAttackHole(int hole) {
@@ -572,9 +571,6 @@ public final class MoleRouletteEngine {
         if (hole == blockedHole) {
             return ActionResult.HOLE_BLOCKED;
         }
-        if (hole == decoyHole) {
-            return ActionResult.HOLE_IS_DECOY;
-        }
         pendingHideHole = hole;
         return ActionResult.OK;
     }
@@ -598,9 +594,6 @@ public final class MoleRouletteEngine {
         }
         if (target == blockedHole) {
             return ActionResult.HOLE_BLOCKED;
-        }
-        if (target == decoyHole) {
-            return ActionResult.HOLE_IS_DECOY;
         }
         pendingHideHole = target;
         hiddenHole = target;
@@ -691,9 +684,6 @@ public final class MoleRouletteEngine {
                 }
                 if (chosen == blockedHole) {
                     return ActionResult.HOLE_BLOCKED;
-                }
-                if (pendingHideHole >= 0 && chosen == pendingHideHole) {
-                    pendingHideHole = -1;
                 }
                 decoyHole = chosen;
                 // Wait until ATTACK_PHASE to make suspiciousMask public so timing matches the bell reveal.

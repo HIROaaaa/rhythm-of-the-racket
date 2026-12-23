@@ -12,6 +12,8 @@ public final class NeoForgeMoleRouletteRenderer extends MoleRouletteRenderer {
 
     @Override
     public Box getRenderBoundingBox(MoleRouletteBlockEntity machine) {
+        if (machine.getClientView() != null && machine.getClientView().phase.isResolve())
+            return new Box(machine.getPos()).expand(8, 4, 8).stretch(0, 4, 0);
         return new Box(machine.getPos()).expand(1.1, 0, 1.1).stretch(0, 6, 0);
     }
 }

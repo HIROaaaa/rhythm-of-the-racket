@@ -8,6 +8,7 @@ import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteNet;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRoulettePartBlock;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
@@ -107,6 +108,10 @@ public final class MoleRouletteClient {
             final int hiderEntId = buf.readInt();
             final String name0 = buf.readString(64);
             final String name1 = buf.readString(64);
+            final float windup = buf.readFloat();
+            final MoleFlight flight = phase == MolePhase.RESOLVE_MISS ? new MoleFlight(buf.readDouble(),
+                    buf.readDouble(), buf.readDouble(), buf.readByte(), buf.readByte(), buf.readDouble(),
+                    buf.readUnsignedByte(), buf.readDouble()) : null;
 
             final MoleViewSnapshot snap = new MoleViewSnapshot(
                     mode, phase, viewerSide, viewerRole, attackerSide, roundNumber, remainingTicks,
@@ -129,12 +134,13 @@ public final class MoleRouletteClient {
                 if (be instanceof MoleRouletteBlockEntity) {
                     MoleRouletteBlockEntity m = (MoleRouletteBlockEntity) be;
                     m.applyClientSync(snap, name0, name1, entId0, entId1, hiderEntId);
-                    if (phase.isResolve()) {
+                    if (phase.isResolve() || phase == MolePhase.MATCH_END) {
                         boolean victim0 = lastDamagedSide == 0;
                         MoleRouletteClientAnimator.triggerResolve(pos, victim0 ? entId1 : entId0, victim0 ? entId0 : entId1,
                                 attackHole, hiddenHole, MoleRouletteBlock.facingToYawDegrees(m.facing()), roundNumber,
-                                phase == MolePhase.RESOLVE_HIT, lastSubTrig, animVariant,
-                                hp[0] == 0 || hp[1] == 0, remainingTicks);
+                                attackHole == hiddenHole, lastSubTrig, animVariant,
+                                hp[0] == 0 || hp[1] == 0, remainingTicks, flight, windup, heavyMallet,
+                                phase == MolePhase.MATCH_END);
                     } else {
                         MoleRouletteClientAnimator.stop(pos);
                     }
@@ -196,7 +202,6 @@ public final class MoleRouletteClient {
     }
 
     private static void updateTurn(MoleViewSnapshot v) {
-        if (selection >= 0 && v.isHoleSuspicious(selection)) selection = -1;
         if (v.phase == lastPlayerPhase && v.viewerRole == lastPlayerRole && v.roundNumber == lastRoundSeen) return;
         reportedTail = false;
         lastPlayerPhase = v.phase;
@@ -222,7 +227,7 @@ public final class MoleRouletteClient {
         if (!hide && !(v.viewerRole == MoleRole.ATTACKER && v.phase == MolePhase.ATTACK_PHASE)) return false;
         int hole = key - GLFW.GLFW_KEY_1;
         if (hide && hole >= 0 && hole < 3) {
-            if (press && !v.isHoleBlocked(hole) && !v.isHoleSuspicious(hole)) {
+            if (press && !v.isHoleBlocked(hole)) {
                 selection = hole;
                 sendSelectHide(m.getPos(), hole);
             }
@@ -237,7 +242,8 @@ public final class MoleRouletteClient {
 
     public static boolean externalCamera() {
         MoleRouletteBlockEntity m = getActiveMachine(MinecraftClient.getInstance());
-        return m != null && m.getClientView().phase.isResolve();
+        return m != null && (m.getClientView().phase.isResolve() || m.getClientView().phase == MolePhase.MATCH_END)
+                && MoleRouletteClientAnimator.getMachineAnim(m.getPos()) != null;
     }
 
     public static void tick(MinecraftClient mc) {
@@ -248,8 +254,13 @@ public final class MoleRouletteClient {
         }
         if (!mc.options.useKey.isPressed()) useHeld = false;
         // Clean stale entries
-        TRACKED.entrySet().removeIf(e -> e.getValue() == null || e.getValue().isRemoved()
-                || e.getValue().getWorld() != mc.world || !e.getValue().isRunning());
+        TRACKED.entrySet().removeIf(e -> {
+            MoleRouletteBlockEntity machine = e.getValue();
+            if (!machine.isRemoved() && machine.getWorld() == mc.world && machine.isRunning()) return false;
+            MoleRouletteClientAnimator.stop(e.getKey());
+            if (e.getKey().equals(activePos)) activePos = null;
+            return true;
+        });
 
         MoleRouletteBlockEntity active = getActiveMachine(mc);
         if (active != null && !reportedTail && active.getClientView().phase == MolePhase.SUPPLY
@@ -264,7 +275,7 @@ public final class MoleRouletteClient {
                 double[] local = MoleRouletteGeometry.worldCenterOffsetToLocal(offset.x, offset.z,
                         MoleRouletteBlock.facingToYawDegrees(active.facing()));
                 int h = MoleRouletteGeometry.pickHoleFromLocal(local[0], local[1]);
-                if (h != walkedHole && h >= 0 && !v.isHoleBlocked(h) && !v.isHoleSuspicious(h)) {
+                if (h != walkedHole && h >= 0 && !v.isHoleBlocked(h)) {
                     selection = h;
                     sendSelectHide(active.getPos(), h);
                 }
@@ -326,11 +337,11 @@ public final class MoleRouletteClient {
     }
 
     public static MoleRouletteBlockEntity getActiveMachine(MinecraftClient mc) {
-        if (mc == null || mc.world == null || activePos == null) {
+        if (mc == null || mc.world == null || mc.player == null || activePos == null) {
             return null;
         }
         BlockEntity be = LoadedBlocks.entity(mc.world, activePos);
-        if (be instanceof MoleRouletteBlockEntity && ((MoleRouletteBlockEntity) be).isRunning()) {
+        if (be instanceof MoleRouletteBlockEntity && !be.isRemoved() && ((MoleRouletteBlockEntity) be).isRunning()) {
             return (MoleRouletteBlockEntity) be;
         }
         return null;
@@ -370,6 +381,7 @@ public final class MoleRouletteClient {
     }
 
     public static boolean tryConsumeUse(MinecraftClient mc) {
+        if (externalCamera()) return true;
         if (isInActiveMatch(mc) && mc.currentScreen == null) {
             if (useHeld) return true;
             useHeld = true;
@@ -441,6 +453,8 @@ public final class MoleRouletteClient {
     }
 
     public static void sendLeave(BlockPos pos) {
+        if (pos.equals(activePos)) activePos = null;
+        MoleRouletteClientAnimator.stop(pos);
         sendAction(pos, MoleRouletteNet.ACTION_LEAVE, -1, -1);
     }
 

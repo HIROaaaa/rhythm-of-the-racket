@@ -65,6 +65,18 @@ public class PlayerEntityModelMixin {
 		io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose pose =
 				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
 		if (pose != null) {
+			for (net.minecraft.client.model.ModelPart part : new net.minecraft.client.model.ModelPart[]{
+					model.head, model.hat, model.body, model.jacket, model.rightArm, model.rightSleeve,
+					model.leftArm, model.leftSleeve, model.rightLeg, model.leftLeg, model.rightPants, model.leftPants}) {
+				net.minecraft.client.model.ModelTransform original = part.getTransform();
+				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.afterRender(
+						entity.getId(), () -> part.setTransform(original));
+			}
+			model.head.setAngles(pose.headWorldRotX, pose.headWorldRotY, 0);
+			model.hat.copyTransform(model.head);
+			float spread = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.spread(entity.getId());
+			model.rightLeg.roll = spread;
+			model.leftLeg.roll = -spread;
 			model.body.pitch = .19F * pose.bodyRotX;
 			model.rightArm.pitch = pose.rightArmRotX;
 			model.leftArm.pitch = pose.leftArmRotX;

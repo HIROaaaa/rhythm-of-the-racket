@@ -32,6 +32,11 @@ public final class MoleRouletteHud {
 
         int w = mc.getWindow().getScaledWidth();
         int h = mc.getWindow().getScaledHeight();
+        MoleRouletteGeometry.HudLayout layout = new MoleRouletteGeometry.HudLayout(w, h);
+        if (layout.scale <= 0) return false;
+        context.getMatrices().push();
+        context.getMatrices().scale(layout.scale, layout.scale, 1);
+        w = layout.width;
         int cx = w / 2;
 
         // Top compact banner: Phase / Round / Role / Timer
@@ -43,76 +48,73 @@ public final class MoleRouletteHud {
         Text top = Text.translatable("hud.ballsports.mole_roulette.header",
                 view.roundNumber, phaseText, roleText, sec);
         if (view.phase == MolePhase.DISCARD_OVERFLOW) top = phaseText;
-        int topW = Math.max(180, mc.textRenderer.getWidth(top) + 16);
+        int topW = 228;
         context.fill(cx - topW / 2, 4, cx + topW / 2, 18, 0xD810141D);
         context.drawBorder(cx - topW / 2, 4, topW, 14, 0xAAF59E0B);
-        context.drawCenteredTextWithShadow(mc.textRenderer, top, cx, 7, 0xFFFFFF);
+        fit(context, mc, top, cx, 7, 218);
 
         drawSideCard(context, mc, 6, 24, view, 0, machine.getClientSide0Name());
         drawSideCard(context, mc, w - 134, 24, view, 1, machine.getClientSide1Name());
 
+        int stripY = layout.stripY;
+        if (view.phase.isHiderConcealed()) {
+            int aimed = MoleRouletteClient.getAimedHoleFor(machine.getPos());
+            for (int i = 0; i < 3; i++) {
+                int bx = cx - 114 + i * 77;
+                int border = view.isHoleBlocked(i) || view.isHoleExcluded(i) ? 0xFFEF4444
+                        : i == aimed ? 0xFF38BDF8 : view.isHoleSuspicious(i) ? 0xFFFACC15 : 0x99475569;
+                context.fill(bx, stripY, bx+74, stripY+20, 0xDD10141D);
+                context.drawBorder(bx, stripY, 74, 20, border);
+                fit(context, mc, Text.literal(label(view, i)), bx+37, stripY+6, 68);
+            }
+        }
         if (view.phase == MolePhase.DISCARD_OVERFLOW && view.viewerSide >= 0) {
             int count = view.items[view.viewerSide].length;
             int need = Math.max(0, count - MoleRouletteEngine.MAX_ITEMS);
-            Text instruction = Text.translatable("hud.ballsports.mole_roulette." + (need > 0 ? "discard" : "waiting"));
-            Text progress = Text.translatable("hud.ballsports.mole_roulette.remaining", need, count);
-            int half = Math.max(mc.textRenderer.getWidth(instruction), mc.textRenderer.getWidth(progress)) / 2 + 9;
-            int y = Math.max(70, h / 4);
-            context.fill(cx-half, y, cx+half, y+(need > 0 ? 28 : 16), 0xE010141D);
-            context.drawCenteredTextWithShadow(mc.textRenderer, instruction, cx, y+4, 0xFFFFCE64);
-            if (need > 0) context.drawCenteredTextWithShadow(mc.textRenderer, progress, cx, y+16, 0xFFFFFFFF);
-            return true;
+            int y = layout.discardY;
+            context.fill(cx-114, y, cx+114, y+28, 0xE010141D);
+            fit(context, mc, Text.translatable("hud.ballsports.mole_roulette." + (need > 0 ? "discard" : "waiting"))
+                    .formatted(Formatting.GOLD), cx, y+4, 218);
+            if (need > 0) fit(context, mc, Text.translatable("hud.ballsports.mole_roulette.remaining", need, count),
+                    cx, y+16, 218);
         }
-
-        // Bottom-center 3 hole clue chips + key hint
-        int stripW = 216;
-        int stripY = h - 54;
-        context.fill(cx - stripW / 2, stripY, cx + stripW / 2, stripY + 22, 0xCC0E131D);
-        context.drawBorder(cx - stripW / 2, stripY, stripW, 22, 0x8838BDF8);
-        int aimed = MoleRouletteClient.getAimedHoleFor(machine.getPos());
-        for (int i = 0; i < MoleRouletteGeometry.HOLE_COUNT; i++) {
-            int bx = cx - 99 + i * 68;
-            int bg = 0xCC1E293B;
-            int border = i == aimed ? 0xFF38BDF8 : 0x66475569;
-            String tag = "";
-            if (view.isHoleBlocked(i)) {
-                bg = 0xCC451A03;
-                border = 0xFFF59E0B;
-                tag = Text.translatable("hud.ballsports.mole_roulette.clue.blocked").getString();
-            } else if (view.isHoleExcluded(i)) {
-                bg = 0xCC450A0A;
-                border = 0xFFEF4444;
-                tag = Text.translatable("hud.ballsports.mole_roulette.clue.excluded").getString();
-            } else if (view.isHoleSuspicious(i)) {
-                bg = 0xCC422006;
-                border = 0xFFFACC15;
-                tag = Text.translatable("hud.ballsports.mole_roulette.clue.suspicious").getString();
-            } else if (view.phase.isHiderConcealed() && view.hiddenHole == i) {
-                bg = 0xCC052E16;
-                border = 0xFF22C55E;
-                tag = Text.translatable("hud.ballsports.mole_roulette.clue.hidden_here").getString();
-            }
-            context.fill(bx, stripY + 3, bx + 62, stripY + 19, bg);
-            context.drawBorder(bx, stripY + 3, 62, 16, border);
-            String label = (i + 1) + (tag.isEmpty() ? "" : " " + tag);
-            context.drawCenteredTextWithShadow(mc.textRenderer, label, bx + 31, stripY + 7, 0xFFFFFFFF);
-        }
-
         if (view.viewerSide >= 0 && view.phase == MolePhase.ATTACK_PHASE && view.viewerRole == MoleRole.ATTACKER) {
             Text hint = Text.translatable("hud.ballsports.mole_roulette.hint_attack").formatted(Formatting.AQUA);
-            context.drawCenteredTextWithShadow(mc.textRenderer, hint, cx, stripY - 11, 0xFFFFFF);
+            fit(context, mc, hint, cx, layout.discardY, 220);
         } else if (view.viewerSide >= 0 && view.phase == MolePhase.HIDE_PHASE && view.viewerRole == MoleRole.HIDER) {
             Text hint = Text.translatable("hud.ballsports.mole_roulette.hint_hide").formatted(Formatting.GREEN);
-            context.drawCenteredTextWithShadow(mc.textRenderer, hint, cx, stripY - 11, 0xFFFFFF);
+            fit(context, mc, hint, cx, layout.discardY, 220);
         } else if (view.phase.isResolve()) {
             Text resText = view.lastSubstituteTriggered
                     ? Text.translatable("hud.ballsports.mole_roulette.resolve_doll").formatted(Formatting.LIGHT_PURPLE, Formatting.BOLD)
                     : (view.phase == MolePhase.RESOLVE_HIT
                     ? Text.translatable("hud.ballsports.mole_roulette.resolve_hit", view.lastDamage).formatted(Formatting.RED, Formatting.BOLD)
                     : Text.translatable("hud.ballsports.mole_roulette.resolve_miss", view.lastDamage).formatted(Formatting.YELLOW, Formatting.BOLD));
-            context.drawCenteredTextWithShadow(mc.textRenderer, resText, cx, stripY - 11, 0xFFFFFF);
+            fit(context, mc, resText, cx, stripY, 220);
         }
+        context.getMatrices().pop();
         return true;
+    }
+
+    static String label(MoleViewSnapshot view, int hole) {
+        String result = Integer.toString(hole+1);
+        if (view == null) return result;
+        String prefix = "hud.ballsports.mole_roulette.clue.";
+        if (view.isHoleBlocked(hole)) result += " " + Text.translatable(prefix+"blocked").getString();
+        if (view.isHoleExcluded(hole)) result += " " + Text.translatable(prefix+"excluded").getString();
+        if (view.phase.isHiderConcealed() && view.hiddenHole == hole)
+            result += " §a" + Text.translatable(prefix+"hidden_here").getString();
+        if (view.isHoleSuspicious(hole)) result += " §e" + Text.translatable(prefix+"suspicious").getString();
+        return result;
+    }
+
+    private static void fit(DrawContext ctx, MinecraftClient mc, Text text, int x, int y, int width) {
+        float scale = Math.min(1F, width / (float)Math.max(1, mc.textRenderer.getWidth(text)));
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(x, y, 0);
+        ctx.getMatrices().scale(scale, scale, 1);
+        ctx.drawCenteredTextWithShadow(mc.textRenderer, text, 0, 0, 0xFFFFFF);
+        ctx.getMatrices().pop();
     }
 
     private static void drawSideCard(DrawContext context, MinecraftClient mc, int x, int y,

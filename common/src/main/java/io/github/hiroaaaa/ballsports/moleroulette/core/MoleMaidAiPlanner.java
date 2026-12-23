@@ -245,6 +245,9 @@ public final class MoleMaidAiPlanner {
     private int pickHideHole(MoleViewSnapshot view, int opp) {
         List<Integer> valid = new ArrayList<Integer>(MoleRouletteGeometry.HOLE_COUNT);
         int avoidDecoy = (decoyPlacedRound == view.roundNumber) ? decoyHoleChosen : -1;
+        if (avoidDecoy >= 0 && !view.isHoleBlocked(avoidDecoy)
+                && (personality == MoleMaidPersonality.CUNNING || personality == MoleMaidPersonality.CLEVER)
+                && rng.nextDouble() < .3) return avoidDecoy;
         for (int h = 0; h < MoleRouletteGeometry.HOLE_COUNT; h++) {
             if (!view.isHoleBlocked(h) && h != avoidDecoy && !view.isHoleSuspicious(h)) {
                 valid.add(Integer.valueOf(h));
@@ -300,7 +303,7 @@ public final class MoleMaidAiPlanner {
         if (candidates.isEmpty()) {
             return 0;
         }
-        if (candidates.size() == 1 || personality == MoleMaidPersonality.AIRHEAD) {
+        if (candidates.size() == 1) {
             return candidates.get(rng.nextInt(candidates.size())).intValue();
         }
         double[] weights = new double[candidates.size()];
@@ -312,16 +315,19 @@ public final class MoleMaidAiPlanner {
             boolean susp = view.isHoleSuspicious(h);
             switch (personality) {
                 case CLEVER:
-                    w = susp ? 0.10 : (1.5 + freq * 0.85);
+                    w = susp ? .65 + freq * .5 : (1.5 + freq * 0.85);
                     break;
                 case CUNNING:
-                    w = susp ? 0.15 : (1.2 + freq * 0.95);
+                    w = susp ? .85 + freq * .6 : (1.2 + freq * 0.95);
                     break;
                 case CAUTIOUS:
                     w = susp ? 0.25 : (1.6 + freq * 0.45);
                     break;
                 case RECKLESS:
-                    w = susp ? 1.8 : (1.2 + (h == view.lastRevealedHideHole ? 1.0 : 0.0));
+                    w = susp ? 3.2 : (1.2 + (h == view.lastRevealedHideHole ? 1.0 : 0.0));
+                    break;
+                case AIRHEAD:
+                    w = susp ? 5 : 1;
                     break;
                 default:
                     break;

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.client;
 
+import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator;
 import com.github.tartaricacid.simplebedrockmodel.client.bedrock.model.BedrockPart;
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoBone;
@@ -57,6 +58,35 @@ public final class MaidBoneAnimHelper {
 		BedrockPart rightArm = model.getRightArm();
 		BedrockPart leftArm = model.getLeftArm();
 		HashMap<String, BedrockPart> map = model.getModelMap();
+		if (roulette != null) {
+			BedrockPart right = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
+			BedrockPart left = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
+			for (BedrockPart part : new BedrockPart[]{right, left,
+					model.getHead(), rightArm, leftArm,
+					firstBedrock(map, "head", "Head"),
+					firstBedrock(map, "body", "upperBody", "waist", "torso"),
+					firstBedrock(map, "RightArm", "armRight", "rightArm", "right_arm"),
+					firstBedrock(map, "LeftArm", "armLeft", "leftArm", "left_arm")}) {
+				if (part == null) continue;
+				float x = part.xRot, y = part.yRot, z = part.zRot;
+				MoleRouletteClientAnimator.afterRender(entity.getId(), () -> {
+					part.xRot = x;
+					part.yRot = y;
+					part.zRot = z;
+				});
+			}
+			float spread = MoleRouletteClientAnimator.spread(entity.getId());
+			if (right != null) {
+				right.xRot = right.getInitRotX();
+				right.yRot = right.getInitRotY();
+				right.zRot = right.getInitRotZ() + spread;
+			}
+			if (left != null) {
+				left.xRot = left.getInitRotX();
+				left.yRot = left.getInitRotY();
+				left.zRot = left.getInitRotZ() - spread;
+			}
+		}
 		if (pose.kick != 0 || pose.tailSweep != 0) {
 			BedrockPart foot = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right");
 			BedrockPart tail = firstBedrock(map, "MTail", "Tail", "tail", "tail_root", "FoxTail", "tail1");
@@ -98,6 +128,7 @@ public final class MaidBoneAnimHelper {
 			if (body != null) {
 				body.xRot = body.getInitRotX();
 				body.yRot = body.getInitRotY();
+				if (roulette != null) body.zRot = body.getInitRotZ();
 			}
 		}
 
@@ -140,6 +171,7 @@ public final class MaidBoneAnimHelper {
 			boolean headChildOfBody = isBedrockDescendant(head, body);
 			float rx = headChildOfBody ? (pose.headWorldRotX - pose.bodyRotX) : pose.headWorldRotX;
 			float ry = headChildOfBody ? (pose.headWorldRotY - pose.bodyRotY) : pose.headWorldRotY;
+			if (roulette != null) head.zRot = head.getInitRotZ();
 			head.xRot = head.getInitRotX() + rx;
 			head.yRot = head.getInitRotY() + ry;
 		}
@@ -197,6 +229,27 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 		Map<String, AnimatedGeoBone> bones = model.bones();
+		if (roulette != null) {
+			AnimatedGeoBone right = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
+			AnimatedGeoBone left = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
+			for (AnimatedGeoBone part : new AnimatedGeoBone[]{right, left,
+					model.head(), model.rightArm(), model.leftArm(),
+					firstGeo(bones, "Head", "head"),
+					firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body"),
+					firstGeo(bones, "RightForeArm", "armRightFore", "RightHand"),
+					firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand"),
+					firstGeo(bones, "RightArm", "armRight", "rightArm", "right_arm"),
+					firstGeo(bones, "LeftArm", "armLeft", "leftArm", "left_arm")}) {
+				if (part == null) continue;
+				float x = part.getRotationX(), y = part.getRotationY(), z = part.getRotationZ();
+				MoleRouletteClientAnimator.afterRender(entity.getId(), () -> part.setRotation(x,y,z));
+			}
+			float spread = MoleRouletteClientAnimator.spread(entity.getId());
+			if (right != null) right.setRotation(right.getInitialSnapshot().rotationValueX,
+					right.getInitialSnapshot().rotationValueY, right.getInitialSnapshot().rotationValueZ + spread);
+			if (left != null) left.setRotation(left.getInitialSnapshot().rotationValueX,
+					left.getInitialSnapshot().rotationValueY, left.getInitialSnapshot().rotationValueZ - spread);
+		}
 		if (pose.kick != 0 || pose.tailSweep != 0) {
 			AnimatedGeoBone foot = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
 			AnimatedGeoBone tail = firstGeo(bones, "MTail", "Tail", "tail", "tail_root", "FoxTail", "tail1");
@@ -283,7 +336,8 @@ public final class MaidBoneAnimHelper {
 			boolean headChildOfBody = isGeoDescendant(body, head);
 			float rx = headChildOfBody ? (pose.headWorldRotX - pose.bodyRotX) : pose.headWorldRotX;
 			float ry = headChildOfBody ? (pose.headWorldRotY - pose.bodyRotY) : pose.headWorldRotY;
-			head.setRotationX(head.getInitialSnapshot().rotationValueX - rx);
+			head.setRotation(head.getInitialSnapshot().rotationValueX - rx, head.getRotationY(),
+					roulette == null ? head.getRotationZ() : head.getInitialSnapshot().rotationValueZ);
 			head.setRotationY(head.getInitialSnapshot().rotationValueY - ry);
 		}
 	}

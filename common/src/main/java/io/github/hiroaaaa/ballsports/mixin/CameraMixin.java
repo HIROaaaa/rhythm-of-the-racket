@@ -6,6 +6,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimControll
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity;
 import net.minecraft.client.render.Camera;
+import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.BlockView;
@@ -52,28 +53,33 @@ public abstract class CameraMixin {
 		net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
 		MoleRouletteBlockEntity machine = MoleRouletteClient.getActiveMachine(mc);
 		if (machine != null && focusedEntity == mc.player) {
-			boolean show = machine.getClientView().phase.isResolve();
-			if (show || machine.getClientHiderEntityId() == focusedEntity.getId()) {
-				this.thirdPerson = show;
-				Vec3d center = Vec3d.ofCenter(machine.getPos());
-				float yaw = machine.facing().asRotation();
-				Vec3d eye = center.add(0, 5.7, 0).subtract(Vec3d.fromPolar(0, yaw).multiply(5));
-				Vec3d overhead = center.add(0, 7, 0);
-				if (show && mc.world.isSpaceEmpty(new net.minecraft.util.math.Box(eye, eye).expand(.2))
-						&& mc.world.raycast(new net.minecraft.world.RaycastContext(center.add(0, 3.4, 0), eye,
-								net.minecraft.world.RaycastContext.ShapeType.COLLIDER, net.minecraft.world.RaycastContext.FluidHandling.NONE,
-								focusedEntity)).getType() == net.minecraft.util.hit.HitResult.Type.MISS) {
-					setPos(eye.x, eye.y, eye.z);
-					setRotation(yaw, 31);
-				} else if (show && mc.world.isSpaceEmpty(new net.minecraft.util.math.Box(overhead, overhead).expand(.2))) {
-					setPos(center.x, center.y+7, center.z);
-					setRotation(yaw, 90);
-				} else {
-					this.thirdPerson = false;
-					Vec3d head = focusedEntity.getEyePos();
-					setPos(head.x, show ? head.y : Math.min(center.y+1.45, Math.max(center.y+.45, head.y)), head.z);
-					setRotation(focusedEntity.getYaw(tickDelta), focusedEntity.getPitch(tickDelta));
+			if (MoleRouletteClient.externalCamera()) {
+				MoleRouletteClientAnimator.ResolveAnim anim = MoleRouletteClientAnimator.getMachineAnim(machine.getPos());
+				if (anim == null) return;
+				this.thirdPerson = true;
+				Vec3d[] shot = MoleRouletteClientAnimator.camera(anim);
+				Vec3d focus = shot[0];
+				Vec3d ray = shot[1].subtract(focus);
+				Vec3d eye = focus;
+				int steps = (int)Math.ceil(ray.length() / .1);
+				for (int i = 1; i <= steps; i++) {
+					Vec3d point = focus.add(ray.multiply(i/(double)steps));
+					net.minecraft.util.math.Box lens = new net.minecraft.util.math.Box(point, point).expand(.16);
+					if (!io.github.hiroaaaa.ballsports.core.util.LoadedArea.loaded(mc.world, lens)
+							|| mc.world.getBlockCollisions(focusedEntity, lens).iterator().hasNext()) break;
+					eye = point;
 				}
+				setPos(eye.x, eye.y, eye.z);
+				setRotation((float)Math.toDegrees(Math.atan2(ray.x, -ray.z)),
+						(float)Math.toDegrees(Math.atan2(ray.y, ray.horizontalLength())));
+				return;
+			}
+			if (machine.getClientHiderEntityId() == focusedEntity.getId()) {
+				this.thirdPerson = false;
+				Vec3d center = Vec3d.ofCenter(machine.getPos());
+				Vec3d head = focusedEntity.getEyePos();
+				setPos(head.x, Math.min(center.y+1.45, Math.max(center.y+.45, head.y)), head.z);
+				setRotation(focusedEntity.getYaw(tickDelta), focusedEntity.getPitch(tickDelta));
 				return;
 			}
 		}

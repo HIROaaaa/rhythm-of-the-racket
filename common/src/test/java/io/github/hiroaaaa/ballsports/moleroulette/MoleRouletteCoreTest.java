@@ -11,6 +11,7 @@ import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRole;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -39,13 +40,12 @@ public class MoleRouletteCoreTest {
                 assertEquals(next, engine.getAttackerSide());
                 assertEquals(1-next, engine.resolvingAttacker());
                 int tick = engine.resolveTicks() - engine.getRemainingTicks();
-                for (boolean taking : new boolean[]{true, false}) {
-                    double[] point = MoleRouletteGeometry.counterPosition(hole, (hole+1)%3, round*90,
-                            engine.getResolveVariant(), tick, taking);
-                    assertTrue(Math.hypot(point[0], point[2]) < 1.5, "offstage write at " + tick);
-                    if (!taking || tick >= 23) assertTrue(point[1] >= 2.87, "basement jump at " + tick);
-                    if (taking && tick >= 63) assertArrayEquals(new double[]{0, 3.01, 0}, point, 1e-6);
-                }
+                double[] point = MoleRouletteGeometry.counterPosition(hole, (hole+1)%3, round*90,
+                        engine.getResolveVariant(), tick);
+                if (tick >= 23) assertTrue(point[1] >= 2.87);
+                if (tick >= 63) assertArrayEquals(new double[]{0, 3.01, 0}, point, 1e-6);
+                double[] victim = new MoleFlight(0,.01,6,0,0,0,engine.resolveTicks(),8).at(tick);
+                if (tick >= engine.resolveTicks()-18) assertArrayEquals(new double[]{0,.01,6},victim,1e-6);
                 engine.tick();
             }
             do {
@@ -310,7 +310,7 @@ public class MoleRouletteCoreTest {
                     double[] pop = MoleRouletteGeometry.holeOffset(v.hiddenHole, yaw);
                     if (target == real) assertArrayEquals(hit, pop, 0);
                     else {
-                        double[] path = MoleRouletteGeometry.counterPosition(real, target, yaw, v.animationVariant, 23, true);
+                        double[] path = MoleRouletteGeometry.counterPosition(real, target, yaw, v.animationVariant, 23);
                         assertArrayEquals(pop, new double[]{path[0],path[2]}, 0);
                         assertFalse(Arrays.equals(hit, pop));
                     }
@@ -432,7 +432,7 @@ public class MoleRouletteCoreTest {
     }
 
     @Test
-    void testDecoyBellPrivacyAndConflictRules() {
+    void testDecoyBellPrivacyAndReselection() {
         MoleRouletteEngine e = new MoleRouletteEngine(new Random(55L));
         e.startMatch(MoleGameMode.PVP, 0);
         clearItemsForDeterministicTest(e);
@@ -440,7 +440,7 @@ public class MoleRouletteCoreTest {
         int bellSlot = e.getItems(1).size() - 1;
 
         assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(1, bellSlot, 1));
-        assertEquals(MoleRouletteEngine.ActionResult.HOLE_IS_DECOY, e.confirmHide(1, 1));
+        assertEquals(MoleRouletteEngine.ActionResult.OK, e.selectHideHole(1, 1));
         // During HIDE_PHASE attacker MUST NOT see decoy cue or hidden hole.
         assertEquals(0, e.createView(0).suspiciousMask);
         assertEquals(-1, e.createView(0).hiddenHole);
@@ -599,6 +599,136 @@ public class MoleRouletteCoreTest {
             assertEquals(1, e.createView(-1).hiddenHole);
             assertEquals(strike == 1 ? AnimationVariant.WINE_FOX_TAIL_WHIP
                     : AnimationVariant.WINE_FOX_FLY_KICK, e.getResolveVariant());
+        }
+    }
+
+    @Test
+    void bellAndHideInEitherOrderSurviveMagnification() {
+        for (int h = 0; h < 3; h++) for (boolean first : new boolean[]{false,true}) {
+            MoleRouletteEngine e = new MoleRouletteEngine(new Random(55));
+            e.startMatch(MoleGameMode.PVP, 0);
+            advancePhase(e);
+            e.grantItemForTest(1,MoleItemType.DECOY_BELL);
+            if (first) e.selectHideHole(1,h);
+            assertEquals(MoleRouletteEngine.ActionResult.OK,e.useItem(1,2,h));
+            if (!first) e.selectHideHole(1,h);
+            assertEquals(h,e.createView(1).pendingHideHole);
+            e.selectHideHole(1,(h+1)%3);
+            assertTrue(e.createView(1).isHoleSuspicious(h));
+            e.confirmHide(1,h);
+            for (int i=0;i<2;i++) {
+                e.grantItemForTest(0,MoleItemType.MAGNIFYING_GLASS);
+                assertEquals(MoleRouletteEngine.ActionResult.OK,e.useItem(0,2,-1));
+            }
+            assertEquals(7 ^ (1<<h),e.createView(0).excludedMask);
+        }
+    }
+
+    @Test
+    void bellBluffDependsOnPersonality() {
+        MoleRouletteEngine e = new MoleRouletteEngine(new Random(55));
+        e.startMatch(MoleGameMode.PVP,0);
+        advancePhase(e);
+        MoleViewSnapshot hide = e.createView(1);
+        hide.items[1] = new MoleItemType[]{MoleItemType.DECOY_BELL};
+        e.grantItemForTest(1,MoleItemType.DECOY_BELL);
+        e.useItem(1,2,0);
+        e.confirmHide(1,0);
+        MoleViewSnapshot attack = e.createView(0);
+        attack.items[0] = new MoleItemType[0];
+        for (MoleMaidPersonality p : MoleMaidPersonality.values()) {
+            Random random = new Random(92);
+            int guesses = 0, bluffs = 0;
+            for (int i=0;i<500;i++) {
+                MoleMaidAiPlanner ai = new MoleMaidAiPlanner(p,random);
+                ai.plan(hide,0,"");
+                MoleMaidAiPlanner.PlanAction bell = ai.plan(hide,60,"");
+                if (bell.kind == MoleMaidAiPlanner.ActionKind.USE_ITEM
+                        && ai.plan(hide,100,"").targetHole == bell.targetHole) bluffs++;
+                ai.plan(attack,120,"");
+                if (ai.plan(attack,180,"").targetHole == 0) guesses++;
+            }
+            if (p == MoleMaidPersonality.CUNNING || p == MoleMaidPersonality.CLEVER) {
+                assertTrue(bluffs > 60 && bluffs < 200);
+                assertTrue(guesses > 30 && guesses < 160);
+            }
+            if (p == MoleMaidPersonality.AIRHEAD || p == MoleMaidPersonality.RECKLESS) assertTrue(guesses > 230);
+        }
+    }
+
+    private MoleFlight terrain(int yaw, int wall, int danger) {
+        return MoleFlight.plan(0,yaw,.33,70,new MoleFlight.Terrain() {
+            public MoleFlight.Cell cell(int x,int y,int z) {
+                int d = Math.max(Math.abs(x),Math.abs(z));
+                if (y>=2 && d==wall) return MoleFlight.Cell.SOLID;
+                if (y==3 && d==2) return MoleFlight.Cell.UNSAFE;
+                if (y==-1 && danger>=0) return d>=danger ? MoleFlight.Cell.UNSAFE : MoleFlight.Cell.SOLID;
+                return MoleFlight.Cell.PASSABLE;
+            }
+            public boolean clear(double x,double y,double z) { return true; }
+        });
+    }
+
+    @Test
+    void wallDistanceNormalAndSlide() {
+        for (int yaw=0;yaw<360;yaw+=90) {
+            MoleFlight near = terrain(yaw,3,9), far = terrain(yaw,6,9);
+            assertTrue(near.wall() && far.wall() && near.impact < far.impact);
+            assertTrue(near.x*near.nx+near.z*near.nz < 0);
+            assertEquals(0,near.push(42));
+            assertEquals(1,near.push(near.impact));
+            assertEquals(1,far.push(far.impact));
+            double[] eye = near.closeUp();
+            assertTrue(eye[0]*near.nx+eye[2]*near.nz > 0);
+            assertEquals(near.y,near.at(near.impact+14)[1],1e-6);
+            assertTrue(near.at(near.impact+22)[1] < near.y);
+        }
+    }
+
+    @Test
+    void groundShortensBeforeLavaOrFallsBackAboveVoid() {
+        assertEquals(MoleFlight.Kind.GROUND_FACEPLANT, terrain(0,9,9).kind);
+        assertEquals(6,terrain(0,9,9).z);
+        assertTrue(terrain(0,9,5).z < 4.5);
+        assertEquals(3.01,terrain(0,9,-1).y);
+        assertEquals(3.01,terrain(0,9,0).y);
+    }
+
+    @Test
+    void heroAnglesAndHeadLock() {
+        Set<String> shots = new java.util.HashSet<>();
+        for (int yaw=0;yaw<360;yaw+=90) for (int h=0;h<3;h++)
+            assertTrue(shots.add(Arrays.toString(MoleRouletteGeometry.hero(h,yaw))));
+        assertTrue(MoleRouletteGeometry.headPitch(true,false,false,12)>0);
+        assertTrue(MoleRouletteGeometry.headPitch(false,true,false,34)<0);
+        assertEquals(0,MoleRouletteGeometry.headPitch(true,false,true,52));
+    }
+
+    @Test
+    void hudReservesVanillaAndSideCards() {
+        for (int w : new int[]{1280,1366,1920,2560}) for (int scale=1;scale<=4;scale++) {
+            int h = w*9/16/scale;
+            MoleRouletteGeometry.HudLayout layout = new MoleRouletteGeometry.HudLayout(w/scale,h);
+            assertTrue(layout.stripY>18 && layout.stripY+20<layout.discardY);
+            assertTrue(layout.bottom*layout.scale<=h-84);
+            assertTrue(layout.width/2-114>134 && layout.width/2+114<layout.width-134);
+        }
+    }
+
+    @Test
+    void lowCeilingFlattensArcAndGroundHoldLastsEighteenTicks() {
+        for (int hole=0;hole<3;hole++) for (int yaw=0;yaw<360;yaw+=90) {
+            MoleFlight flight = MoleFlight.plan(hole,yaw,.33,76,new MoleFlight.Terrain() {
+                public MoleFlight.Cell cell(int x,int y,int z) {
+                    return y == -1 ? MoleFlight.Cell.SOLID : MoleFlight.Cell.PASSABLE;
+                }
+                public boolean clear(double x,double y,double z) { return y < 3.1; }
+            });
+            assertEquals(0,flight.arc);
+            assertEquals(18,flight.duration-flight.impact);
+            assertEquals(6,Math.hypot(flight.x,flight.z),1e-6);
+            double[] holePos = MoleRouletteGeometry.holeOffset(hole,yaw);
+            assertTrue(holePos[0]*flight.x+holePos[1]*flight.z < 0);
         }
     }
 }

@@ -129,7 +129,12 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             rim(matrices, vc, hx, hz, .365F, 1.97F, deckY+.05F, light);
             drawFlatRing(matrices.peek(), vc, hx, 1.935F, hz, .47F, .13F,
                     h == aimedHole ? 0x63FF98 : hue, 0xF000F0);
-            drawFloatingLabel(matrices, consumers, String.valueOf(h+1), hx, 1.91F, hz, 0xFF000000 | hue, .034F);
+            boolean here = view != null && view.phase.isHiderConcealed() && view.hiddenHole == h;
+            boolean bell = view != null && view.isHoleSuspicious(h);
+            if (here) drawFlatRing(matrices.peek(), vc, hx, 1.93F, hz, .32F, .045F, 0x22FF88, 0xF000F0);
+            if (bell) drawFlatRing(matrices.peek(), vc, hx, 1.92F, hz, .52F, .04F, 0xFACC15, 0xF000F0);
+            drawFloatingLabel(matrices, consumers, MoleRouletteHud.label(view, h), hx, 1.91F, hz,
+                    here ? 0xFF62FF98 : 0xFF000000 | hue, here || bell ? .014F : .034F);
             vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
 
             // Hole state overlays strictly offset in Y to avoid Z-fighting
@@ -211,6 +216,18 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 }
                 vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
             }
+            if (resolveAnim.flight != null && !resolveAnim.flight.wall() && tick >= resolveAnim.flight.impact) {
+                double[] local = MoleRouletteGeometry.worldCenterOffsetToLocal(resolveAnim.flight.x,
+                        resolveAnim.flight.z, resolveAnim.facing);
+                double length = Math.hypot(local[0], local[1]);
+                for (int i = 0; i < 3; i++) {
+                    double angle = tick*.36+i*2.094;
+                    drawFloatingLabel(matrices, consumers, "★", (float)(local[0]*(1+.63/length)+.42*Math.sin(angle)),
+                            (float)(resolveAnim.flight.y+.84+.08*Math.cos(angle*3)),
+                            (float)(local[1]*(1+.63/length)+.42*Math.cos(angle)), 0xFFFFD349, .04F);
+                }
+                vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
+            }
             boolean pull = resolveAnim.variant.isWineFoxSpecial() && resolveAnim.isHit;
             if (pull && tick < 35) {
                 matrices.push();
@@ -234,10 +251,10 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         float tick = anim.tick();
         boolean victim = anim.entityId == actor.getId();
         boolean fox = anim.variant.isWineFoxSpecial();
-        boolean counter = !anim.isHit && !victim && anim.variant ==
+        boolean counter = !anim.finale && !anim.isHit && !victim && anim.variant ==
                 io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant.MAID_BONK && tick >= 26 && tick < 45;
-        boolean swing = victim != anim.isHit && tick < (anim.isHit && fox ? MoleRouletteGeometry.RELEASE : 22);
-        boolean cheer = anim.terminal && !victim && tick >= 65;
+        boolean swing = !anim.finale && victim != anim.isHit && tick < (anim.isHit && fox ? MoleRouletteGeometry.RELEASE : 22);
+        boolean cheer = anim.terminal && !victim && (anim.finale || tick >= 65);
         m.push();
         if (swing) {
             double[] target = MoleRouletteGeometry.holeOffset(anim.resolveTargetHole, anim.facing);
@@ -252,12 +269,11 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
             m.translate(0, 0, (1 - reach) * (.75 - .95 * raise));
             m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90 * reach - 20 * raise * (1 - reach)));
-            m.scale(1.44F, 1.44F, 1.44F);
+            float size = anim.heavy ? 1.85F : 1.44F;
+            m.scale(size, size, size);
             // Pin the striking face (8, 12.75, 14.4) in the 16-unit toy hammer model.
             m.translate(0, -4.75 / 16, -.4);
-            net.minecraft.block.entity.BlockEntity be = io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.entity(actor.getWorld(), anim.pos);
-            MoleViewSnapshot view = be instanceof MoleRouletteBlockEntity ? ((MoleRouletteBlockEntity)be).getClientView() : null;
-            MinecraftClient.getInstance().getItemRenderer().renderItem(new ItemStack(view != null && view.heavyMalletActive
+            MinecraftClient.getInstance().getItemRenderer().renderItem(new ItemStack(anim.heavy
                     ? WhacAMole.HAMMER_GOLD : WhacAMole.HAMMER_RED), ModelTransformationMode.NONE, light,
                     OverlayTexture.DEFAULT_UV, m, buffers, actor.getWorld(), 0);
             m.pop();
@@ -277,10 +293,9 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 trim(m, vc, -.055F, -.47F, -.055F, .055F, .36F, .055F, 0xA45A2B, light);
                 trim(m, vc, -.39F, .14F, -.18F, .39F, .5F, .18F, 0xDE9143, light);
             } else {
-                net.minecraft.block.entity.BlockEntity be = io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.entity(actor.getWorld(), anim.pos);
-                MoleViewSnapshot view = be instanceof MoleRouletteBlockEntity ? ((MoleRouletteBlockEntity)be).getClientView() : null;
-                m.scale(1.44F, 1.44F, 1.44F);
-                MinecraftClient.getInstance().getItemRenderer().renderItem(new ItemStack(view != null && view.heavyMalletActive
+                float size = anim.heavy ? 1.85F : 1.44F;
+                m.scale(size, size, size);
+                MinecraftClient.getInstance().getItemRenderer().renderItem(new ItemStack(anim.heavy
                         ? WhacAMole.HAMMER_GOLD : WhacAMole.HAMMER_RED), ModelTransformationMode.NONE, light,
                         OverlayTexture.DEFAULT_UV, m, buffers, actor.getWorld(), 0);
             }
