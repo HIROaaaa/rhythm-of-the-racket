@@ -52,7 +52,7 @@ public class MoleRoulettePartBlock extends Block {
         int oz = state.get(DZ) - 1;
         int y = state.get(DY);
         VoxelShape shape = y == 0 ? MoleRouletteBlock.CENTER_SHAPE : VoxelShapes.empty();
-        double wall = y == 2 ? .125 : 1;
+        double wall = y == 2 ? MoleRouletteGeometry.CEILING_Y - 2 : 1;
         if (ox != 0) {
             double x = ox < 0 ? 0 : .875;
             shape = VoxelShapes.union(shape, VoxelShapes.cuboid(x, 0, 0, x+.125, wall, 1));
@@ -62,7 +62,7 @@ public class MoleRoulettePartBlock extends Block {
             shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, 0, z, 1, wall, z+.125));
         }
         if (y < 2) return shape;
-        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, .125, 0, 1, .875, 1));
+        shape = VoxelShapes.union(shape, VoxelShapes.cuboid(0, wall, 0, 1, .875, 1));
         int yaw = MoleRouletteBlock.facingToYawDegrees(state.get(FACING));
         for (int i = 0; i < 3; i++) {
             double[] offset = MoleRouletteGeometry.holeOffset(i, yaw);
@@ -79,7 +79,7 @@ public class MoleRoulettePartBlock extends Block {
 
     @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return state.get(DY) == 2 ? VoxelShapes.cuboid(0, .125, 0, 1, 1, 1) : shapeForState(state);
+        return state.get(DY) == 2 ? VoxelShapes.cuboid(0, MoleRouletteGeometry.CEILING_Y - 2, 0, 1, 1, 1) : shapeForState(state);
     }
 
     @Override

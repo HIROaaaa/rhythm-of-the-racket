@@ -125,6 +125,16 @@ class BlockLightThreadSafetyTest {
             int dy = state.get(MoleRoulettePartBlock.DY);
             assertEquals(ORIGIN, MoleRoulettePartBlock.centerPosOf(ORIGIN.add(dx, dy, dz), state));
             VoxelShape collision = state.getCollisionShape(poison, ORIGIN, CONTEXT);
+            double floor = MoleRouletteGeometry.FLOOR_Y;
+            if (dy == 0) assertEquals(floor, collision.getBoundingBoxes().stream()
+                    .filter(box -> box.minX < .5 && box.maxX > .5 && box.minZ < .5 && box.maxZ > .5)
+                    .mapToDouble(box -> box.maxY).max().orElse(-1), 1e-8);
+            for (net.minecraft.util.math.Box box : collision.getBoundingBoxes()) {
+                if (box.offset(dx-.5, dy, dz-.5).intersects(new net.minecraft.util.math.Box(
+                        -1.37499, floor+1e-6, -1.37499, 1.37499, floor+2.05, 1.37499))) {
+                    throw new AssertionError("intrusion into basement " + state + " " + box);
+                }
+            }
             if (dx == 0 && dz == 0 && dy == 1) assertTrue(collision.isEmpty());
             if (dy != 2) continue;
             int yaw = MoleRouletteBlock.facingToYawDegrees(state.get(MoleRoulettePartBlock.FACING));

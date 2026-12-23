@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry.*;
 
 public class MoleRouletteCoreTest {
 
@@ -69,7 +70,7 @@ public class MoleRouletteCoreTest {
             java.util.List<String> original = Arrays.asList("0", "1", "2", "3", "4", "enchanted", "", "custom", "64");
             java.util.List<String> inventory = new java.util.ArrayList<>(original);
             io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<String> overlay =
-                    new io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<>();
+                    new io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<>("", value -> value);
             for (MoleItemType type : MoleItemType.values()) {
                 overlay.sync(inventory, Arrays.asList(type.name(), "bell"));
                 assertEquals(type.name(), inventory.get(0));
@@ -78,10 +79,11 @@ public class MoleRouletteCoreTest {
                 overlay.writeOriginals(saved::set);
                 assertEquals(original, saved, reason);
                 overlay.sync(inventory, Arrays.asList(type.name()));
-                assertEquals(original.subList(1, 9), inventory.subList(1, 9));
+                assertEquals(java.util.Collections.nCopies(5, ""), inventory.subList(1, 6));
+                assertEquals(original.subList(6, 9), inventory.subList(6, 9));
             }
             if ("death".equals(reason)) {
-                overlay.sync(inventory, java.util.Collections.emptyList());
+                overlay.restore(inventory);
                 assertEquals(original, inventory);
                 int mask = (1 << 9) - 1;
                 java.util.List<String> fresh = new java.util.ArrayList<>(inventory);
@@ -94,8 +96,8 @@ public class MoleRouletteCoreTest {
                 overlay.writeOriginals(disk::set);
                 assertEquals(original, disk, reason);
             }
-            overlay.sync(inventory, java.util.Collections.emptyList());
-            overlay.sync(inventory, java.util.Collections.emptyList());
+            overlay.restore(inventory);
+            overlay.restore(inventory);
             assertEquals(original, inventory, reason);
         }
     }
@@ -249,7 +251,7 @@ public class MoleRouletteCoreTest {
             if (side == 0) e.confirmHide(1, 0);
             else if (type == MoleItemType.DECOY_BELL) e.selectHideHole(1, 1);
             io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<String> bar =
-                    new io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<>();
+                    new io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<>("", value -> value);
             java.util.List<String> original = Arrays.asList("a","b","c","d","e","f","g","h","i");
             java.util.List<String> slots = new java.util.ArrayList<>(original);
             bar.sync(slots, Arrays.asList("p","q",type.name(),type.name()));
@@ -261,12 +263,12 @@ public class MoleRouletteCoreTest {
             bar.consume(slots, 2);
             assertEquals(-1, bar.index(2));
             assertEquals(2, bar.index(3));
-            assertEquals("c", slots.get(2));
+            assertEquals("", slots.get(2));
             assertEquals(type.name(), slots.get(3));
             bar.sync(slots, Arrays.asList("1","2","3","4","5","6"));
             bar.consume(slots, 1);
             assertEquals(4, bar.index(5));
-            bar.sync(slots, java.util.Collections.emptyList());
+            bar.restore(slots);
             assertEquals(original, slots);
         }
     }
@@ -1120,5 +1122,82 @@ public class MoleRouletteCoreTest {
         assertTrue(clientSrc.indexOf("ACTION_REQUEST_SETTINGS") < clientSrc.indexOf("MoleHotbar.marked"),
                 "Shift+right-click settings check must run BEFORE prop use/discard");
         assertTrue(clientSrc.contains("spectatorCinematic = false"), "Spectator cinematic camera must default OFF");
+    }
+
+    @Test
+    void allSixSlotsStayReservedAndOriginalsAreIndependentCopies() {
+        java.util.List<StringBuilder> bag = new java.util.ArrayList<>();
+        for (int i=0; i<36; i++) bag.add(new StringBuilder("item"+i));
+        StringBuilder first = bag.get(0), empty = new StringBuilder();
+        io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<StringBuilder> bar =
+                new io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<>(empty, StringBuilder::new);
+        bar.sync(bag, java.util.Collections.nCopies(6, new StringBuilder("prop")));
+        first.append("changed");
+        for (int i : new int[]{5,1,3,2,4,0}) {
+            bar.consume(bag,i);
+            assertSame(empty, bag.get(i));
+            assertTrue(bar.reserved(i));
+        }
+        bar.sync(bag, java.util.Collections.emptyList());
+        for (int i=6; i<36; i++) assertFalse(bar.reserved(i));
+        java.util.Collections.swap(bag,9,35);
+        for (int i=0; i<6; i++) assertSame(empty,bag.get(i));
+        bar.restore(bag);
+        for (int i=0; i<6; i++) {
+            assertFalse(bar.reserved(i));
+            assertEquals("item"+i,bag.get(i).toString());
+        }
+        assertEquals("item35", bag.get(9).toString());
+    }
+
+    @Test
+    void cabinetClearancesAndOverlayOrder() {
+        assertTrue(BASE >= .002 && OUTER <= 1.496 && FRAME < OUTER);
+        assertTrue(1.36 < WALL && 1 + .366 < WALL);
+        assertTrue(Math.hypot(BOARD,.1) < RIM && RIM < HALO);
+        for (int i=0; i<3; i++) {
+            double x = holeLocalX(i), z = holeLocalZ(i);
+            assertTrue(Math.hypot(x,z)-HALO-PODIUM_RADIUS >= .04);
+            assertTrue(FRAME-Math.max(Math.abs(x),Math.abs(z))-HALO >= .04);
+            for (double tray : new double[]{PILLAR_A_X,PILLAR_B_X}) {
+                double dx = Math.max(0,Math.abs(x-tray)-TRAY);
+                double dz = Math.max(0,Math.abs(z-PILLAR_A_Z)-TRAY);
+                assertTrue(Math.hypot(dx,dz)-HALO >= .04);
+                assertTrue(FRAME-Math.abs(tray)-TRAY >= .04);
+            }
+        }
+        assertTrue(AIM_Y-DECK_Y >= .006 && RIM_Y-AIM_Y >= .006 && CROSS_Y-RIM_Y-.008 >= .006);
+        assertTrue(BOARD_Y-CROSS_Y-.060 >= .006 && PREVIEW_Y-BOARD_Y-.122 >= .006);
+        assertTrue(BELL_Y-Math.hypot(.24,.13)-PREVIEW_Y-.098 >= .006);
+        assertTrue(CEILING_Y-FLOOR_Y-1.8 >= .25);
+        for (double x : new double[]{-1.075,0,1.075}) {
+            for (double z : new double[]{-1.075,0,1.075}) {
+                assertFalse(outsideBasement(x,0,z));
+                assertFalse(outsideBasement(x,1.24,z));
+            }
+        }
+        assertFalse(outsideBasement(1.22,0,-1.22));
+        assertTrue(outsideBasement(1.26,0,0));
+    }
+
+    @Test
+    void singleBackgroundPassPrecedesWidgetsAndText() throws Exception {
+        for (int scale = 1; scale <= 4; scale++) {
+            int width = 1280 / scale, height = 720 / scale;
+            float fit = settingsScale(width, height, 356, 248);
+            assertTrue(356 * fit <= width - 3 && 248 * fit <= height - 3 && 16 * fit >= 11);
+        }
+        java.nio.file.Path folder = java.nio.file.Paths.get("src/main/java/io/github/hiroaaaa/ballsports/moleroulette/client");
+        if (!java.nio.file.Files.exists(folder)) folder = java.nio.file.Paths.get("common").resolve(folder);
+        String src = new String(java.nio.file.Files.readAllBytes(folder.resolve("MoleRouletteSettingsScreen.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        int blur = src.indexOf("super.renderBackground("), render = src.indexOf("super.render(");
+        assertTrue(blur > 0 && blur < src.indexOf("context.fill(") && src.indexOf("context.drawBorder(") < render);
+        assertEquals(blur,src.lastIndexOf("super.renderBackground("));
+        assertEquals(render,src.lastIndexOf("super.render("));
+        assertTrue(render < src.indexOf("context.drawTextWithShadow("));
+        String hud = new String(java.nio.file.Files.readAllBytes(folder.resolve("MoleRouletteHud.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(hud.contains("currentScreen instanceof MoleRouletteSettingsScreen"));
     }
 }

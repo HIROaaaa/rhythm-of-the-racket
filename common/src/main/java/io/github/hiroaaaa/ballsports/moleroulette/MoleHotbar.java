@@ -11,7 +11,6 @@ import net.minecraft.nbt.NbtList;
 import net.minecraft.server.network.ServerPlayerEntity;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -35,11 +34,21 @@ public final class MoleHotbar {
             NbtComponent.set(DataComponentTypes.CUSTOM_DATA, stack, tag -> tag.putUuid(MARK, player.getUuid()));
             props.add(stack);
         }
-        ACTIVE.computeIfAbsent(player, p -> new HotbarOverlay<>()).sync(player.getInventory().main, props);
-        player.playerScreenHandler.syncState();
+        ACTIVE.computeIfAbsent(player, p -> new HotbarOverlay<>(ItemStack.EMPTY, ItemStack::copy)).sync(player.getInventory().main, props);
+        refresh(player);
     }
 
-    // Keep borrowed originals out of vanilla death drops, including when keepInventory is false.
+    public static boolean reserved(ServerPlayerEntity player, int slot) {
+        HotbarOverlay<ItemStack> overlay = ACTIVE.get(player);
+        return overlay != null && overlay.reserved(slot);
+    }
+
+    private static void refresh(ServerPlayerEntity player) {
+        player.getInventory().markDirty();
+        player.playerScreenHandler.syncState();
+        if (player.currentScreenHandler != player.playerScreenHandler) player.currentScreenHandler.syncState();
+    }
+
     static int heldIndex(ServerPlayerEntity player, int slot, List<MoleItemType> items) {
         HotbarOverlay<ItemStack> overlay = ACTIVE.get(player);
         if (overlay == null || slot != player.getInventory().selectedSlot) return -1;
@@ -54,7 +63,7 @@ public final class MoleHotbar {
 
     static void consume(ServerPlayerEntity player, int slot) {
         ACTIVE.get(player).consume(player.getInventory().main, slot);
-        player.playerScreenHandler.syncState();
+        refresh(player);
     }
 
     public static boolean active(ServerPlayerEntity player) {
@@ -64,8 +73,8 @@ public final class MoleHotbar {
     public static void restore(ServerPlayerEntity player) {
         HotbarOverlay<ItemStack> overlay = ACTIVE.remove(player);
         if (overlay == null) return;
-        overlay.sync(player.getInventory().main, Collections.emptyList());
-        player.playerScreenHandler.syncState();
+        overlay.restore(player.getInventory().main);
+        refresh(player);
     }
 
     // Persist the original inventory directly, even if shutdown saves before disconnect.

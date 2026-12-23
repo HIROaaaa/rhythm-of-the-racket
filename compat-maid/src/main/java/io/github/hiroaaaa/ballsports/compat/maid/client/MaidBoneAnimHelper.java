@@ -2,6 +2,8 @@ package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline;
 import com.github.tartaricacid.simplebedrockmodel.client.bedrock.model.BedrockPart;
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoBone;
@@ -237,13 +239,7 @@ public final class MaidBoneAnimHelper {
 			}
 		}
 		for (BedrockPart part : names.keySet()) {
-			int depth = 0;
-			BedrockPart cur = part.getParent();
-			int guard = 0;
-			while (cur != null && guard++ < 16) {
-				if (names.containsKey(cur)) depth++;
-				cur = cur.getParent();
-			}
+			int depth = MoleMaidAnimHook.tailDepth(part, names.keySet(), BedrockPart::getParent);
 			float ox = part.xRot, oy = part.yRot, oz = part.zRot;
 			MoleRouletteClientAnimator.afterRender(entityId, () -> {
 				part.xRot = ox;
@@ -252,13 +248,10 @@ public final class MaidBoneAnimHelper {
 			});
 			float ix = part.getInitRotX(), iy = part.getInitRotY(), iz = part.getInitRotZ();
 			if (joints.tailWhipActive > 0.5F) {
-				// Fully straightened horizontal showcase + slight upward lift + phase-lagged whip-crack cascade.
-				float whip = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline
-						.tailWhipSegmentAngle(depth, joints.tailWhipTime);
-				float lift = depth == 0 ? 0.34F : 0.08F;
-				part.xRot = ix * 0.12F + lift;
-				part.yRot = iy + whip;
-				part.zRot = iz + whip * 0.18F;
+				float whip = MoleAnimationTimeline.tailWhipLocalYaw(depth, joints.tailWhipTime);
+				part.xRot = MoleMaidAnimHook.whipPitch(depth, joints.tailWhipTime);
+				part.yRot = whip;
+				part.zRot = 0;
 				continue;
 			}
 			float wave = (float)Math.sin(t * 0.42F - depth * 0.55F);
@@ -289,25 +282,15 @@ public final class MaidBoneAnimHelper {
 			}
 		}
 		for (AnimatedGeoBone bone : tailSet) {
-			int depth = 0;
-			AnimatedGeoBone cur = parents.get(bone);
-			int guard = 0;
-			while (cur != null && guard++ < 16) {
-				if (tailSet.contains(cur)) depth++;
-				cur = parents.get(cur);
-			}
+			int depth = MoleMaidAnimHook.tailDepth(bone, tailSet, parents::get);
 			float ox = bone.getRotationX(), oy = bone.getRotationY(), oz = bone.getRotationZ();
 			MoleRouletteClientAnimator.afterRender(entityId, () -> bone.setRotation(ox, oy, oz));
 			float ix = bone.getInitialSnapshot().rotationValueX;
 			float iy = bone.getInitialSnapshot().rotationValueY;
 			float iz = bone.getInitialSnapshot().rotationValueZ;
 			if (joints.tailWhipActive > 0.5F) {
-				// Fully straightened horizontal showcase + slight upward lift + phase-lagged whip-crack cascade
-				// (GeckoLib negates X/Y relative to Bedrock/Blockbench while keeping Z sign).
-				float whip = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline
-						.tailWhipSegmentAngle(depth, joints.tailWhipTime);
-				float lift = depth == 0 ? 0.34F : 0.08F;
-				bone.setRotation(ix * 0.12F - lift, iy - whip, iz + whip * 0.18F);
+				float whip = MoleAnimationTimeline.tailWhipLocalYaw(depth, joints.tailWhipTime);
+				bone.setRotation(-MoleMaidAnimHook.whipPitch(depth, joints.tailWhipTime), -whip, 0);
 				continue;
 			}
 			float wave = (float)Math.sin(t * 0.42F - depth * 0.55F);

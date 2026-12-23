@@ -15,6 +15,7 @@ public final class MoleMaidAnimHook {
             return false;
         }
         String norm = modelId.toLowerCase(Locale.ROOT);
+        if (norm.contains("winefox_astronaut")) return false;
         return norm.contains("winefox") || norm.contains("wine_fox") || norm.contains("snowfox");
     }
 
@@ -35,6 +36,24 @@ public final class MoleMaidAnimHook {
             }
         }
         return false;
+    }
+
+    public static <B> int tailDepth(B bone, java.util.Set<B> chain, java.util.function.Function<B, B> parent) {
+        int depth = 0;
+        B cursor = parent.apply(bone);
+        for (int i = 0; cursor != null && i < 32; i++, cursor = parent.apply(cursor)) {
+            if (chain.contains(cursor)) depth++;
+        }
+        return depth;
+    }
+
+    /** Local pitch corrections follow the sloping pivot-to-pivot vectors of the winefox rig. */
+    private static final float[] PITCH = {.18F, .38F, 1.12F, -.42F, -.78F, -.32F, -.18F, .03F};
+
+    public static float whipPitch(int depth, float t) {
+        float lift = MoleAnimationTimeline.progress(t, MoleAnimationTimeline.WHIP_EMERGE, MoleAnimationTimeline.WHIP_WINDUP)
+                * (1 - MoleAnimationTimeline.progress(t, MoleAnimationTimeline.WHIP_LAUNCH, MoleAnimationTimeline.WHIP_LAND));
+        return depth < PITCH.length ? PITCH[depth] * lift : 0;
     }
 
     public static boolean hasTailBone(Collection<String> boneNames) {

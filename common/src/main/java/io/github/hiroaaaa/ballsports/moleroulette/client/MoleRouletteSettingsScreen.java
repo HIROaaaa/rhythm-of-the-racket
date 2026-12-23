@@ -112,6 +112,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
     private static final int BLUE = 0xFF38BDF8;
 
     private SettingsSnapshot snap;
+    private float scale;
     private int x0;
     private int y0;
     private int pickingSide = -1; // -1 = main view, 0 = red maid picker, 1 = blue maid picker
@@ -147,9 +148,10 @@ public final class MoleRouletteSettingsScreen extends Screen {
 
     private ButtonWidget addBtn(int rx, int ry, int w, int h, Text label, boolean active, Runnable action) {
         ButtonWidget btn = ButtonWidget.builder(
-                Text.literal(textRenderer.trimToWidth(label.getString(), Math.max(12, w - 6))),
+                Text.literal(textRenderer.trimToWidth(label.getString(), Math.max(12, (int)(w * scale) - 6))),
                 b -> action.run())
-                .dimensions(x0 + rx, y0 + ry, w, h)
+                .dimensions(Math.round((x0 + rx) * scale), Math.round((y0 + ry) * scale),
+                        (int)(w * scale), (int)(h * scale))
                 .build();
         btn.active = active;
         return addDrawableChild(btn);
@@ -157,8 +159,9 @@ public final class MoleRouletteSettingsScreen extends Screen {
 
     @Override
     protected void init() {
-        x0 = (width - WIN_W) / 2;
-        y0 = (height - WIN_H) / 2;
+        scale = io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry.settingsScale(width, height, WIN_W, WIN_H);
+        x0 = ((int)(width / scale) - WIN_W) / 2;
+        y0 = ((int)(height / scale) - WIN_H) / 2;
 
         if (pickingSide >= 0) {
             initMaidPicker();
@@ -348,8 +351,30 @@ public final class MoleRouletteSettingsScreen extends Screen {
     }
 
     @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        super.renderBackground(context, mouseX, mouseY, delta);
+        panel(context);
+        context.fill(x0, y0, x0 + WIN_W, y0 + WIN_H, BG_DARK);
+        context.drawBorder(x0, y0, WIN_W, WIN_H, GOLD);
+        context.fill(x0 + 2, y0 + 2, x0 + WIN_W - 2, y0 + 24, PANEL_BG);
+
+        if (pickingSide < 0) {
+            // Overview box (Phase / Round / Mode + Red vs Blue names/HP)
+            context.fill(x0 + 10, y0 + 28, x0 + WIN_W - 10, y0 + 62, PANEL_BG);
+            context.drawBorder(x0 + 10, y0 + 28, WIN_W - 20, 34, BORDER);
+        }
+        context.getMatrices().pop();
+    }
+
+    private void panel(DrawContext context) {
+        context.getMatrices().push();
+        context.getMatrices().scale(scale, scale, 1);
+    }
+
+    @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        renderBackground(context, mouseX, mouseY, delta);
+        super.render(context, mouseX, mouseY, delta);
+        panel(context);
         // Live mirror HP/phase updates if client sync ticks while panel stays open
         MoleViewSnapshot live = null;
         if (client != null && client.world != null) {
@@ -363,10 +388,6 @@ public final class MoleRouletteSettingsScreen extends Screen {
         int round = live != null ? live.roundNumber : snap.roundNumber;
         int hp0 = live != null ? live.hp[0] : snap.hp0;
         int hp1 = live != null ? live.hp[1] : snap.hp1;
-
-        context.fill(x0, y0, x0 + WIN_W, y0 + WIN_H, BG_DARK);
-        context.drawBorder(x0, y0, WIN_W, WIN_H, GOLD);
-        context.fill(x0 + 2, y0 + 2, x0 + WIN_W - 2, y0 + 24, PANEL_BG);
 
         if (pickingSide >= 0) {
             String sideKey = pickingSide == 0 ? "gui.ballsports.mole_roulette.settings.side_red"
@@ -383,20 +404,17 @@ public final class MoleRouletteSettingsScreen extends Screen {
             context.drawCenteredTextWithShadow(textRenderer,
                     Text.literal((maidPage + 1) + " / " + totalPages),
                     x0 + WIN_W / 2, y0 + WIN_H - 25, 0xFFE2E8F0);
-            super.render(context, mouseX, mouseY, delta);
+            context.getMatrices().pop();
             return;
         }
 
         context.drawTextWithShadow(textRenderer, title, x0 + 12, y0 + 9, GOLD);
 
-        // Overview box (Phase / Round / Mode + Red vs Blue names/HP)
-        context.fill(x0 + 10, y0 + 28, x0 + WIN_W - 10, y0 + 62, PANEL_BG);
-        context.drawBorder(x0 + 10, y0 + 28, WIN_W - 20, 34, BORDER);
         Text status = Text.translatable("gui.ballsports.mole_roulette.settings.overview",
                 Text.translatable(snap.mode.getTranslationKey()),
                 Text.translatable(phase.getTranslationKey()),
                 round);
-        context.drawCenteredTextWithShadow(textRenderer, status, x0 + WIN_W / 2, y0 + 32, 0xFFFDE68A);
+        context.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(status.getString(), WIN_W - 28), x0 + WIN_W / 2, y0 + 32, 0xFFFDE68A);
 
         String name0 = snap.side0Name.isEmpty() ? formatKind(snap.side0Kind) : snap.side0Name + " (" + formatKind(snap.side0Kind) + ")";
         String name1 = snap.side1Name.isEmpty() ? formatKind(snap.side1Kind) : snap.side1Name + " (" + formatKind(snap.side1Kind) + ")";
@@ -426,10 +444,10 @@ public final class MoleRouletteSettingsScreen extends Screen {
                 Text.translatable("gui.ballsports.mole_roulette.settings.roster_label", snap.nearbyMaids.size()),
                 x0 + 12, y0 + 135, 0xFFCBD5E1);
         context.drawCenteredTextWithShadow(textRenderer,
-                Text.translatable("gui.ballsports.mole_roulette.settings.hint"),
+                textRenderer.trimToWidth(Text.translatable("gui.ballsports.mole_roulette.settings.hint").getString(), WIN_W - 16),
                 x0 + WIN_W / 2, y0 + 228, 0xFF94A3B8);
 
-        super.render(context, mouseX, mouseY, delta);
+        context.getMatrices().pop();
     }
 
     private void drawSideSummary(DrawContext context, int x, int y, String label, int hp, int color) {

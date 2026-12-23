@@ -30,7 +30,7 @@ public final class MoleRouletteClientAnimator {
 
     public static final class ResolveAnim {
         public final BlockPos pos;
-        public final int entityId;
+        public final int entityId, partnerId;
         public final int resolveTargetHole, resolveRealHole, facing, round;
         final float initialYaw;
         public final MoleFlight flight;
@@ -55,10 +55,11 @@ public final class MoleRouletteClientAnimator {
             return !finale && !isHit && variant == AnimationVariant.DODGE_TAUNT;
         }
 
-        ResolveAnim(BlockPos pos, int entityId, int target, int real, int facing, int round, boolean isHit,
+        ResolveAnim(BlockPos pos, int partnerId, int entityId, int target, int real, int facing, int round, boolean isHit,
                     boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining, MoleFlight flight, float windup, boolean heavy, boolean finale, boolean helmet) {
             this.pos = pos;
             this.entityId = entityId;
+            this.partnerId = partnerId;
             resolveTargetHole = target;
             resolveRealHole = isHit ? target : real;
             this.facing = facing;
@@ -138,7 +139,7 @@ public final class MoleRouletteClientAnimator {
                 && previous.isHit == isHit && ENTITY_ANIMS.get(partnerId) == previous
                 && previous.finale == finale && previous.round == round && previous.resolveTargetHole == target) return;
         stop(pos);
-        ResolveAnim anim = new ResolveAnim(pos, entityId, target, real, facing, round, isHit, substituteTriggered, variant, terminal, remaining, flight, windup, heavy, finale, helmet);
+        ResolveAnim anim = new ResolveAnim(pos, partnerId, entityId, target, real, facing, round, isHit, substituteTriggered, variant, terminal, remaining, flight, windup, heavy, finale, helmet);
         if (pos != null) {
             MACHINE_ANIMS.put(pos, anim);
         }
@@ -202,7 +203,8 @@ public final class MoleRouletteClientAnimator {
             out.headWorldRotX = p.head;
             out.bodyRotX = p.torso;
         }
-        out.bodyRotY = p.torsoYaw;
+        out.bodyRotY = anim.isTailWhip() && anim.partnerId == entity.getId() ? 0 : p.torsoYaw;
+        out.rightForeArmRotX = out.leftForeArmRotX = p.elbow;
         out.bodyRotZ = p.sway;
         out.leftArmRotX = p.left;
         out.rightArmRotX = p.right;
@@ -260,6 +262,9 @@ public final class MoleRouletteClientAnimator {
         } else if (attacker) {
             yaw = anim.initialYaw + MathHelper.wrapDegrees(target-anim.initialYaw)*progress(t,0,WINDUP);
             if (anim.flight != null) yaw += MathHelper.wrapDegrees(anim.flight.yaw()-yaw)*progress(t,launchAt,anim.flight.impact);
+        } else if (whip) {
+            yaw += (float)Math.toDegrees(Math.atan2(.42, 1.04)) * progress(t, IMPACT, WHIP_WINDUP)
+                    * (1 - progress(t, WHIP_LAUNCH, WHIP_LAND)) + whipBodyYaw(t);
         } else if (!anim.isHit && anim.variant == AnimationVariant.MAID_BONK) {
             yaw += MathHelper.wrapDegrees(target-yaw)*progress(t,EMERGE,COUNTER);
         }
@@ -535,8 +540,12 @@ public final class MoleRouletteClientAnimator {
     public static boolean needsTailPose(int id) {
         ResolveAnim a = ENTITY_ANIMS.get(id);
         if (a == null || a.expired() || a.finale) return false;
-        if (a.isTailPull()) return a.entityId == id;
-        return a.isTailWhip() && a.entityId != id;
+        return needsTailPose(id, a.variant, a.isHit, a.entityId, a.partnerId);
+    }
+
+    public static boolean needsTailPose(int id, AnimationVariant variant, boolean hit, int victim, int partner) {
+        return id >= 0 && (hit ? variant == AnimationVariant.WINE_FOX_TAIL_PULL && id == victim
+                : variant == AnimationVariant.WINE_FOX_TAIL_WHIP && id == partner && id != victim);
     }
 
     public static boolean seated(int id) {

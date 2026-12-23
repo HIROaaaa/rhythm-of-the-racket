@@ -106,7 +106,14 @@ public final class MoleRouletteClient {
     public static void register() {
         io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.clientHidden = MoleRouletteClient::isEntityHidden;
         io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.clientPerforming =
-                entity -> MoleRouletteClientAnimator.performing(entity.getId());
+                entity -> {
+                    int id = entity.getId();
+                    for (MoleRouletteBlockEntity machine : TRACKED.values()) {
+                        if (!machine.isRemoved() && machine.getWorld() == entity.getWorld() && machine.isRunning()
+                                && (machine.getClientSide0EntityId() == id || machine.getClientSide1EntityId() == id)) return true;
+                    }
+                    return false;
+                };
         BallSportsServices.client().registerBlockEntityRenderer(
                 () -> MoleRoulette.MACHINE_TYPE, MoleRouletteRenderer::new);
 
@@ -191,11 +198,11 @@ public final class MoleRouletteClient {
                         boolean victim0 = phase == MolePhase.MATCH_END ? winnerSide == 1 : lastDamagedSide == 0;
                         MoleRouletteClientAnimator.triggerResolve(pos, victim0 ? entId1 : entId0, victim0 ? entId0 : entId1,
                                 attackHole, hiddenHole, MoleRouletteBlock.facingToYawDegrees(m.facing()), roundNumber,
-                                attackHole == hiddenHole, lastSubTrig, animVariant,
+                                phase == MolePhase.RESOLVE_HIT, lastSubTrig, animVariant,
                                 hp[0] == 0 || hp[1] == 0, remainingTicks, flight, windup, heavyMallet,
                                 phase == MolePhase.MATCH_END, lastHelmTrig);
                     } else {
-                        MoleRouletteClientAnimator.stop(pos);
+                        if (MoleRouletteClientAnimator.getMachineAnim(pos) != null) MoleRouletteClientAnimator.stop(pos);
                     }
                     if (phase.isRunning()) {
                         TRACKED.put(pos, m);
@@ -482,7 +489,7 @@ public final class MoleRouletteClient {
         }
         int id = entity.getId();
         for (MoleRouletteBlockEntity m : TRACKED.values()) {
-            if (m != null && !m.isRemoved() && m.isClientHiderConcealed() && m.getClientHiderEntityId() == id) {
+            if (m != null && !m.isRemoved() && m.getWorld() == entity.getWorld() && m.isClientHiderConcealed() && m.getClientHiderEntityId() == id) {
                 return true;
             }
         }

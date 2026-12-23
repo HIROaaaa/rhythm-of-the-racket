@@ -8,7 +8,7 @@ public final class MolePose {
     /** Real multi-segment tail controls: straighten rest curvature, pitch tail root, wave wag, taut tremble. */
     public float tailFlatten, tailRootPitch, tailWag, tailTension;
     /** Real multi-segment whip-crack controls (WINE_FOX_TAIL_WHIP only; fake {@code tail} stays 0). */
-    public float tailWhipActive, tailWhipTime;
+    public float tailWhipActive, tailWhipTime, elbow;
 
     public static float arm(float value) { return Math.max(-2.94F,Math.min(0,value)); }
     public static float leg(float value) { return Math.max(-1.58F,Math.min(0,value)); }
@@ -237,52 +237,16 @@ public final class MolePose {
                 p.tailWhipActive = (t >= WHIP_EMERGE && t <= WHIP_LAUNCH + 16) ? 1.0F : 0.0F;
                 p.tailWhipTime = t;
                 p.tailFlatten = (t >= WHIP_EMERGE && t <= WHIP_LAUNCH + 16) ? 1.0F : 0.0F;
-                if (t < WHIP_WINDUP) {
-                    float e = progress(t, WHIP_EMERGE, WHIP_WINDUP);
-                    float ee = e * e * (3.0F - 2.0F * e);
-                    p.torsoYaw = -1.28F * ee;
-                    p.torso = 0.24F * ee;
-                    p.rightLeg = -0.22F * ee;
-                    p.leftLeg = -0.16F * ee;
-                    p.right = -0.82F * ee;
-                    p.left = -0.52F * ee;
-                    p.roll = 0.44F * ee;
-                } else if (t < WHIP_HOLD) {
-                    float sway = (float)Math.sin((t - WHIP_WINDUP) * 0.50) * 0.08F;
-                    p.torsoYaw = -1.28F + sway;
-                    p.torso = 0.26F;
-                    p.rightLeg = -0.26F;
-                    p.leftLeg = -0.20F;
-                    p.right = -0.90F;
-                    p.left = -0.56F;
-                    p.roll = 0.48F;
-                } else if (t < WHIP_CONTACT) {
-                    float curve = tailWhipSweepProgress(t);
-                    p.torsoYaw = -1.28F + 3.24F * curve; // ~186 deg readable horizontal whip rotation
-                    p.torso = 0.26F - 0.48F * curve;
-                    p.roll = 0.48F + 0.78F * curve;
-                    p.right = -0.90F - 0.48F * curve;
-                    p.left = -0.56F - 0.30F * curve;
-                    p.rightLeg = -0.28F * curve;
-                } else if (t < WHIP_LAUNCH) {
-                    // Hitstop hold: full tail silhouette pressed against attacker side.
-                    p.torsoYaw = 1.96F;
-                    p.torso = -0.22F;
-                    p.roll = 1.24F;
-                    p.right = -1.36F;
-                    p.left = -0.84F;
-                    p.rightLeg = -0.28F;
-                    p.leftLeg = -0.12F;
-                } else {
-                    float relax = 1.0F - progress(t, WHIP_LAUNCH, WHIP_LAND);
-                    p.torsoYaw = 1.96F * relax;
-                    p.torso = -0.22F * relax;
-                    p.roll = 1.24F * relax;
-                    p.right = -1.36F * relax;
-                    p.left = -0.84F * relax;
-                    p.rightLeg = -0.24F * relax;
-                    p.leftLeg = -0.10F * relax;
-                }
+                float stance = progress(t, WHIP_EMERGE, WHIP_WINDUP) * hold;
+                float snap = tailWhipSweepProgress(t);
+                p.torsoYaw = (float)Math.toRadians(whipBodyYaw(t));
+                p.torso = (.18F - .27F * snap) * stance;
+                p.rightLeg = -.26F * stance;
+                p.leftLeg = -.18F * stance;
+                p.right = (-.38F + .24F * snap) * stance;
+                p.left = (-.29F + .48F * snap) * stance;
+                p.roll = (.12F + .86F * snap) * stance;
+                p.elbow = (-.85F + .51F * snap) * stance;
                 p.tail = 0.0F; // Real tail chain driven by MaidBoneAnimHelper, never fake single-bone tail.
             } else {
                 // DODGE_TAUNT Rider Kick:

@@ -26,6 +26,9 @@ import java.util.Random;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.*;
+import static io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteRenderer.FINALE_MALLET_SCALE;
+import static io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteRenderer.PALM;
 
 public class MoleRouletteAnimationTest {
 
@@ -586,5 +589,86 @@ public class MoleRouletteAnimationTest {
             assertTrue(src.contains(call), "Missing outer-layer sync: " + call);
         }
         assertTrue(src.contains("model.body.setAngles(pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);"));
+    }
+
+    @Test
+    void counterTargetsOriginalHiderAndDrivesActualChain() {
+        for (int mask : new int[]{2, 3}) {
+            for (int attacker = 0; attacker < (mask == 2 ? 1 : 2); attacker++) {
+                MoleRouletteEngine engine = new MoleRouletteEngine(new Random(51));
+                engine.startMatch(mask == 2 ? MoleGameMode.PVM : MoleGameMode.MVM, attacker);
+                engine.setWineFoxMask(mask);
+                while (engine.getPhase() == MolePhase.SUPPLY) engine.tick();
+                engine.confirmHide(1-attacker, 0);
+                engine.attackHole(attacker, 1);
+                assertEquals(MolePhase.RESOLVE_MISS, engine.getPhase());
+                AnimationVariant variant = engine.getResolveVariant();
+                assertEquals(AnimationVariant.WINE_FOX_TAIL_WHIP, variant);
+                int victim = 80 + attacker, fox = 81 - attacker;
+                assertTrue(MoleRouletteClientAnimator.needsTailPose(fox, variant, false, victim, fox));
+                assertFalse(MoleRouletteClientAnimator.needsTailPose(victim, variant, false, victim, fox));
+                assertFalse(MoleRouletteClientAnimator.needsTailPose(82, variant, false, victim, fox));
+            }
+        }
+        java.util.Map<String, String> parents = new java.util.LinkedHashMap<>();
+        String parent = "AllBody";
+        for (String name : Arrays.asList("MTail","Tail","Tail2","Tail3","Tail4","Tail5","Tail6","Tail7")) {
+            parents.put(name, parent);
+            parent = name;
+        }
+        for (boolean gecko : new boolean[]{false,true}) {
+            double[] prev = new double[8];
+            for (int tick : new int[]{WHIP_HOLD, WHIP_SNAP, WHIP_SNAP+4, WHIP_CONTACT}) {
+                MolePose pose = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_WHIP,false,false,false,null,tick);
+                assertTrue(Math.abs(pose.right) < .6 && Math.abs(pose.left) < .6 && pose.elbow < -.3);
+                double angle = 0;
+                int index = 0;
+                for (String name : parents.keySet()) {
+                    assertTrue(MoleMaidAnimHook.isTailBoneName(name));
+                    int depth = MoleMaidAnimHook.tailDepth(name, parents.keySet(), parents::get);
+                    assertEquals(index++, depth);
+                    float local = MolePose.axis(0,tailWhipLocalYaw(depth,pose.tailWhipTime),gecko,false);
+                    assertNotEquals(0F, local);
+                    angle += local;
+                    if (tick == WHIP_HOLD) prev[depth] = angle;
+                    if (tick == WHIP_SNAP+4 && depth > 0) assertTrue(Math.abs(local) > .05);
+                    if (tick == WHIP_CONTACT) assertTrue(Math.abs(angle-prev[depth]) > Math.toRadians(160));
+                }
+            }
+        }
+        assertEquals(-75, whipBodyYaw(WHIP_HOLD), .001);
+        assertTrue(whipBodyYaw(WHIP_CONTACT)-whipBodyYaw(WHIP_SNAP) > 180);
+    }
+
+    @Test
+    void winnerGripAndHeadStayOutsideSkullAcrossEntireCheer() {
+        for (float tick = 0; tick <= FINALE; tick += .25F) {
+            MolePose pose = MolePose.sample(AnimationVariant.STANDARD,false,false,true,null,tick);
+            for (double distance : new double[]{PALM, PALM + FINALE_MALLET_SCALE * 10.125 / 16}) {
+                double[] offset = rotateZYX(0,distance,0,pose.right,pose.yaw,pose.roll);
+                assertTrue(-5.0/16 + offset[0] < -.55, "head half-width .25 plus mallet radius");
+                assertTrue(offset[1] < 0 && offset[2] < 0);
+            }
+        }
+    }
+
+    @Test
+    void winefoxTailSevenPivotMeetsChestDuringHitstop() {
+        // Local Y/Z deltas from MTail to Tail7 at the winefox model's 0.65 scale.
+        double[][] offsets = {{0,0},{-2.02479,4.75917},{-3.575,.175},{-11.225,5.775},
+                {-.5,1.5},{0,3},{.49998,2.75004}};
+        for (float tick = WHIP_CONTACT; tick < WHIP_LAUNCH; tick += .25F) {
+            double[] tip = {0,0,0};
+            for (int i = offsets.length-1; i >= 0; i--) {
+                tip = rotateZYX(tip[0],tip[1]+offsets[i][0],tip[2]+offsets[i][1],
+                        -MoleMaidAnimHook.whipPitch(i,tick), -tailWhipLocalYaw(i,tick), 0);
+            }
+            double toCenter = Math.hypot(1.04,.42);
+            double angle = Math.toRadians(180 - whipBodyYaw(tick));
+            double dx = tip[0]*.65/16 + toCenter*Math.sin(angle);
+            double dz = (tip[2]+1.63069)*.65/16 - toCenter*Math.cos(angle);
+            assertTrue(Math.hypot(dx,dz) < .16);
+            assertEquals(1.04,MoleRouletteGeometry.FOX_MODEL_HIPS_Y+tip[1]*.65/16,.08);
+        }
     }
 }

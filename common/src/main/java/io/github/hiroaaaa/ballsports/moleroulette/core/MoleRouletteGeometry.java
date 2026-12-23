@@ -14,6 +14,10 @@ import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimel
  * Corner display pillars sit at (-1.00, -1.00) and (+1.00, -1.00) for sides A and B.
  */
 public final class MoleRouletteGeometry {
+    public static float settingsScale(int width, int height, int panelWidth, int panelHeight) {
+        return Math.min(1F, Math.min((width - 4F) / panelWidth, (height - 4F) / panelHeight));
+    }
+
     public static final class HudLayout {
         public final float scale;
         public final int width, stripY, discardY, bottom;
@@ -65,10 +69,20 @@ public final class MoleRouletteGeometry {
     public static final int HOLE_COUNT = 3;
 
     public static final double FLOOR_Y = 0.1;
-    public static final double CEILING_Y = 2.125;
+    public static final double CEILING_Y = 2.1875;
+    public static final double RETURN_LIMIT = 1.25;
+
+    public static boolean outsideBasement(double x, double y, double z) {
+        return Math.abs(x) > RETURN_LIMIT || Math.abs(z) > RETURN_LIMIT || y < -.1 || y > 1.35;
+    }
+
     public static final double DECK_Y = 2.875;
     public static final double PODIUM_Y = 3.0;
-    public static final double PODIUM_RADIUS = 0.52;
+    public static final double PODIUM_RADIUS = 0.49;
+    public static final float BASE = .003F, OUTER = 1.495F, WALL = 1.375F, FRAME = 1.46F;
+    public static final float RIM = .389F, HALO = .414F, BOARD = .35F, TRAY = .22F;
+    public static final float AIM_Y = 2.883F, RIM_Y = 2.912F, CROSS_Y = 2.928F;
+    public static final float BOARD_Y = 3.001F, PREVIEW_Y = 3.154F, BELL_Y = 3.565F;
     public static final double ARENA_HALF_EXTENT = 1.46;
 
     public static final double[] HOLE_LOCAL_X = {0.0, -0.88, 0.88};

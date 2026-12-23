@@ -37,7 +37,7 @@ import net.minecraft.world.World;
 public class MoleRouletteBlock extends BlockWithEntity {
     public static final MapCodec<MoleRouletteBlock> CODEC = createCodec(MoleRouletteBlock::new);
 
-    public static final VoxelShape CENTER_SHAPE = VoxelShapes.cuboid(0, 0, 0, 1, MoleRouletteGeometry.FLOOR_Y, 1);
+    public static final VoxelShape CENTER_SHAPE = VoxelShapes.cuboid(0, .002, 0, 1, MoleRouletteGeometry.FLOOR_Y, 1);
 
     private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 

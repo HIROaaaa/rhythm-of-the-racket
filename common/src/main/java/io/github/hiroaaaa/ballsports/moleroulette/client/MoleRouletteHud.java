@@ -22,6 +22,7 @@ public final class MoleRouletteHud {
     }
 
     public static boolean render(DrawContext context, MinecraftClient mc) {
+        if (mc.currentScreen instanceof MoleRouletteSettingsScreen) return false;
         MoleRouletteBlockEntity machine = MoleRouletteClient.getHudMachine(mc);
         if (machine == null || machine.getClientView() == null) {
             return false;

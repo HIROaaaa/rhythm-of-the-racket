@@ -23,6 +23,8 @@ public abstract class MoleCollisionMixin {
 
     @Inject(method = {"pushAway", "pushAwayFrom"}, at = @At("HEAD"), cancellable = true)
     private void ballsports$skipPush(Entity other, CallbackInfo ci) {
-        if (MoleRouletteServer.concealed((Entity)(Object)this) || MoleRouletteServer.concealed(other)) ci.cancel();
+        Entity self = (Entity)(Object)this;
+        // Only suppress actor contact. Both logical sides still resolve the same static block shapes.
+        if (MoleRouletteServer.concealed(self) || MoleRouletteServer.concealed(other)) ci.cancel();
     }
 }

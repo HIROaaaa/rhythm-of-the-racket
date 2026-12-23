@@ -363,6 +363,7 @@ public final class MoleRouletteServer {
         });
 
         BallSportsServices.PLATFORM.registerServerStopping(server -> {
+            server.getPlayerManager().getPlayerList().forEach(MoleHotbar::restore);
             synchronized (ACTIVE) {
                 for (MoleRouletteBlockEntity be : new java.util.ArrayList<>(ACTIVE)) {
                     if (be != null && !be.isRemoved()) {

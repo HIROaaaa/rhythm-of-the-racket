@@ -7,6 +7,8 @@
 		"MoleCollisionMixin",
 		"MolePickupMixin",
 		"MoleInventoryMixin",
+		"MoleSlotMixin",
+		"MolePlayerInventoryMixin",
 		"ServerPlayerEntityMixin",
 		"PlayerManagerMixin"
 	],

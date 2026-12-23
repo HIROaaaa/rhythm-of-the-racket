@@ -82,48 +82,35 @@ public final class MoleAnimationTimeline {
      * 3) [WHIP_CONTACT..WHIP_LAUNCH] (8t): frozen pressed against attacker torso with high-frequency micro-tremor.
      */
     public static float tailWhipSegmentAngle(int depth, double t) {
-        double lag = depth * 1.1;
-        double td = t - lag;
-        if (t < WHIP_EMERGE) return 0.0F;
-        if (td < WHIP_WINDUP) {
-            float u = progress(t, WHIP_EMERGE, WHIP_WINDUP);
-            float ease = u * u * (3.0F - 2.0F * u);
-            float coil = depth == 0 ? -1.16F : -0.16F;
-            return coil * ease;
+        // Absolute yaw relative to hips. Each child receives only the difference to its parent.
+        float lift = progress(t, WHIP_EMERGE, WHIP_WINDUP);
+        float coil = -1.83F - .045F * depth;
+        float contact = (float)Math.toRadians(63) + .004F * depth;
+        if (t < WHIP_SNAP) {
+            float sway = .085F * (float)Math.sin((t - WHIP_SNAP) * .52 - depth * .35);
+            return (coil + sway * (1 - progress(t, WHIP_HOLD - 3, WHIP_HOLD))) * lift;
         }
-        float coil = depth == 0 ? -1.16F : -0.16F;
-        float crack = depth == 0 ? 1.72F : 0.14F;
-        if (td < WHIP_HOLD) {
-            float sway = (float)Math.sin((td - WHIP_WINDUP) * 0.52 - depth * 0.35) * (depth == 0 ? 0.10F : 0.06F);
-            return coil + sway;
+        if (t < WHIP_CONTACT) {
+            float u = progress(t, WHIP_SNAP, WHIP_CONTACT);
+            u = Math.max(0, u - depth * .035F * 4 * u * (1 - u));
+            return coil + (contact - coil) * u * u * (3 - 2 * u);
         }
-        if (td < WHIP_CONTACT) {
-            float u = progress(td, WHIP_SNAP, WHIP_CONTACT);
-            // Smooth slow-in / explosive mid / clean contact so viewers track every frame of the sweep.
-            float curve = u < 0.45F
-                    ? 2.2F * u * u
-                    : 1.0F - (float)Math.pow(1.0F - u, 2.2) * 1.45F;
-            curve = Math.max(0.0F, Math.min(1.0F, curve));
-            return coil + (crack - coil) * curve;
-        }
-        if (t < WHIP_LAUNCH) {
-            // Hitstop freeze pressed right against attacker side with subtle taut vibration.
-            float tremble = (float)Math.sin(t * 6.8 - depth * 0.4) * (depth == 0 ? 0.045F : 0.032F);
-            return crack + tremble;
-        }
-        float relax = 1.0F - progress(t, WHIP_LAUNCH, WHIP_LAUNCH + 16);
-        return crack * relax * relax;
+        float relax = 1 - progress(t, WHIP_LAUNCH, WHIP_LAUNCH + 16);
+        return (contact + .023F * (float)Math.sin((t - WHIP_CONTACT) * 5.2 - depth * .12)) * relax;
     }
 
-    /** Normalized [0..1] sweep angle progress of the real fox tail for aligning the trailing VFX behind the tail. */
+    public static float tailWhipLocalYaw(int depth, double t) {
+        return tailWhipSegmentAngle(depth, t) - (depth == 0 ? 0 : tailWhipSegmentAngle(depth - 1, t));
+    }
+
     public static float tailWhipSweepProgress(double t) {
-        if (t <= WHIP_SNAP) return 0.0F;
-        if (t >= WHIP_CONTACT) return 1.0F;
         float u = progress(t, WHIP_SNAP, WHIP_CONTACT);
-        float curve = u < 0.45F
-                ? 2.2F * u * u
-                : 1.0F - (float)Math.pow(1.0F - u, 2.2) * 1.45F;
-        return Math.max(0.0F, Math.min(1.0F, curve));
+        return u * u * (3 - 2 * u);
+    }
+
+    public static float whipBodyYaw(double t) {
+        return (-75 + 192 * tailWhipSweepProgress(t)) * progress(t, WHIP_EMERGE, WHIP_WINDUP)
+                * (1 - progress(t, WHIP_LAUNCH, WHIP_LAND));
     }
 
     public static int duration(boolean hit, AnimationVariant variant) {

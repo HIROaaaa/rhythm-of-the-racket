@@ -53,6 +53,7 @@ public abstract class ServerPlayerEntityMixin {
         if (mask == -1) {
             self.getInventory().clone(old.getInventory());
             old.getInventory().clear();
+            self.playerScreenHandler.syncState();
             return;
         }
         io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay.respawn(mask,

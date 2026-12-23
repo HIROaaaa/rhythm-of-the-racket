@@ -722,8 +722,14 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         decoyRevealPending = false;
         pendingDecoyRevealHole = -1;
         MoleRouletteServer.track(this);
-        // Wait for client model observation to confirm actual tail bones (excludes tailless skins like winefox_astronaut).
+        // A concealed first-round hider may never have rendered on the observing client.
         engine.setWineFoxMask(0);
+        for (int side = 0; side < 2; side++) {
+            if (!isSideMaid(side)) continue;
+            Entity maid = findEntity(sw, side == 0 ? side0Uuid : side1Uuid);
+            engine.setWineFoxForSide(side, maid != null && MoleRouletteServer.maidBridge
+                    .resolveAnimationVariant(maid, false, false) == AnimationVariant.WINE_FOX_TAIL_WHIP);
+        }
         if (side0Uuid != null) MoleRouletteServer.setProtected(side0Uuid, true);
         if (side1Uuid != null) MoleRouletteServer.setProtected(side1Uuid, true);
         positionEntitiesForPhase(sw);
@@ -808,7 +814,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                         AnimationVariant.STANDARD, false, false);
             }
         }
-        positionEntitiesForPhase(sw);
+        // A supply/discard transition leaves both seats unchanged. Preserve walking and camera yaw.
+        if (!(prev.isHiderConcealed() && next.isHiderConcealed())) positionEntitiesForPhase(sw);
         if (next == MolePhase.MATCH_END) {
             int winner = engine.getWinnerSide();
             lastWinnerSide = winner;
@@ -1176,7 +1183,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         Entity attacker = findEntity(sw, hide == 0 ? side1Uuid : side0Uuid);
         if (hider != null) {
             Vec3d offset = hider.getPos().subtract(centerAnchorPos());
-            if (Math.abs(offset.x) > 1.12 || Math.abs(offset.z) > 1.12 || offset.y < -.05 || offset.y > .5) {
+            if (MoleRouletteGeometry.outsideBasement(offset.x, offset.y, offset.z)) {
                 safeTeleport(sw, hider, centerAnchorPos(), hider.getYaw());
             }
         }
@@ -1385,11 +1392,10 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             dest = origin.add(path[0], path[1], path[2]);
             if (bonk) turn = facingYawTowardCenter(dest);
             if (whip) {
-                turn = facingYawTowardCenter(dest);
+                turn = facingYawTowardCenter(dest) + whipBodyYaw(t);
                 if (t >= WHIP_SNAP && t <= WHIP_CONTACT) {
                     // Subtle sparse gold-orange spark trail strictly at outer tail-tip radius so the tail stays sharp.
-                    float sp = tailWhipSweepProgress(t);
-                    double yawRad = Math.toRadians(turn) - 1.16 + 2.88 * sp;
+                    double yawRad = Math.toRadians(turn) + Math.PI + tailWhipSegmentAngle(7, t);
                     double tx = dest.x - Math.sin(yawRad) * 1.18;
                     double tz = dest.z + Math.cos(yawRad) * 1.18;
                     spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
