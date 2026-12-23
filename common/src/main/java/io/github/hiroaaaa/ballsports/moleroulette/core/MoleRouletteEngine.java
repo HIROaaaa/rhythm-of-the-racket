@@ -38,13 +38,13 @@ public final class MoleRouletteEngine {
     public static final int HIDE_TICKS = 300;      // 15.0s
     public static final int ATTACK_TICKS = 300;    // 15.0s
     public static int duration(boolean hit, AnimationVariant variant, boolean terminal) {
-        return terminal ? 80 : variant.isWineFoxSpecial() ? 76 : hit ? 60 : 70;
+        return MoleAnimationTimeline.duration(hit, variant);
     }
 
     public int resolveTicks() {
         return duration(phase == MolePhase.RESOLVE_HIT, resolveVariant, hp[0] == 0 || hp[1] == 0);
     }
-    public static final int MATCH_END_TICKS = 100; // 5.0s
+    public static final int MATCH_END_TICKS = MoleAnimationTimeline.FINALE;
 
     public enum EventKind {
         MATCH_START,
@@ -506,6 +506,8 @@ public final class MoleRouletteEngine {
     private void advanceAfterResolve() {
         if (hp[0] <= 0 || hp[1] <= 0) {
             winnerSide = hp[0] <= 0 ? 1 : 0;
+            heavyMalletActive = false;
+            substituteActive = false;
             phase = MolePhase.MATCH_END;
             phaseTicksRemaining = MATCH_END_TICKS;
             events.addLast(new EventRecord(EventKind.MATCH_END, winnerSide, -1, 0,
@@ -800,7 +802,7 @@ public final class MoleRouletteEngine {
         lastDamagedSide = hider;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = usedHelmet;
-        resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_TAIL_WHIP
+        resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_TAIL_PULL
                 : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
                 ? variantOverride : AnimationVariant.STANDARD;
         phaseTicksRemaining = resolveTicks();
@@ -831,7 +833,7 @@ public final class MoleRouletteEngine {
         lastDamagedSide = attacker;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = usedHelmet;
-        resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_FLY_KICK
+        resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_TAIL_WHIP
                 : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
                 ? variantOverride : (rng.nextBoolean() ? AnimationVariant.MAID_BONK : AnimationVariant.DODGE_TAUNT);
 

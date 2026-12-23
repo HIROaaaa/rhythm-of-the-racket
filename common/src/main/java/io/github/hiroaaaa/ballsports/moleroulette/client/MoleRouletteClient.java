@@ -59,8 +59,44 @@ public final class MoleRouletteClient {
     private MoleRouletteClient() {
     }
 
+    public interface Voice {
+        boolean play(Entity actor, net.minecraft.sound.SoundEvent sound, float volume);
+    }
+
+    public static Voice voice = (actor,sound,volume) -> false;
+    private static final java.util.List<java.util.function.BooleanSupplier> itemSounds = new java.util.ArrayList<>();
+
+    private static void play(MinecraftClient mc, Vec3d at, int actor, MoleRouletteSfx.Cue cue) {
+        net.minecraft.util.Identifier key = net.minecraft.util.Identifier.tryParse(cue.sound);
+        if (key == null) return;
+        if ("touhou_little_maid".equals(key.getNamespace())) {
+            Entity entity = actor >= 0 ? mc.world.getEntityById(actor) : null;
+            if (entity != null && entity.isSilent()) return;
+            net.minecraft.sound.SoundEvent sound = net.minecraft.registry.Registries.SOUND_EVENT.containsId(key)
+                    ? net.minecraft.registry.Registries.SOUND_EVENT.get(key) : null;
+            if (sound != null && voice.play(entity, sound, cue.volume)) return;
+            // Quiet comedy fallback when TLM is absent or cannot supply a voice pack entry.
+            float pitch = key.getPath().endsWith("hurt") ? 1.25F : 1.48F;
+            mc.world.playSound(at.x, at.y, at.z, net.minecraft.sound.SoundEvents.ENTITY_RABBIT_HURT,
+                    net.minecraft.sound.SoundCategory.BLOCKS, Math.min(0.28F, cue.volume * 0.5F), pitch, false);
+            return;
+        }
+        if (!net.minecraft.registry.Registries.SOUND_EVENT.containsId(key)) return;
+        net.minecraft.sound.SoundEvent sound = net.minecraft.registry.Registries.SOUND_EVENT.get(key);
+        if (sound == null) return;
+        mc.world.playSound(at.x, at.y, at.z, sound, net.minecraft.sound.SoundCategory.BLOCKS,
+                cue.volume, cue.pitch, false);
+    }
+
+    private static Vec3d cuePosition(BlockPos pos, int hole, int facing) {
+        double[] h = hole < 0 ? new double[2] : MoleRouletteGeometry.holeOffset(hole,facing);
+        return Vec3d.ofBottomCenter(pos).add(h[0],3.25,h[1]);
+    }
+
     public static void register() {
         io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.clientHidden = MoleRouletteClient::isEntityHidden;
+        io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.clientPerforming =
+                entity -> MoleRouletteClientAnimator.performing(entity.getId());
         BallSportsServices.client().registerBlockEntityRenderer(
                 () -> MoleRoulette.MACHINE_TYPE, MoleRouletteRenderer::new);
 
@@ -135,12 +171,12 @@ public final class MoleRouletteClient {
                     MoleRouletteBlockEntity m = (MoleRouletteBlockEntity) be;
                     m.applyClientSync(snap, name0, name1, entId0, entId1, hiderEntId);
                     if (phase.isResolve() || phase == MolePhase.MATCH_END) {
-                        boolean victim0 = lastDamagedSide == 0;
+                        boolean victim0 = phase == MolePhase.MATCH_END ? winnerSide == 1 : lastDamagedSide == 0;
                         MoleRouletteClientAnimator.triggerResolve(pos, victim0 ? entId1 : entId0, victim0 ? entId0 : entId1,
                                 attackHole, hiddenHole, MoleRouletteBlock.facingToYawDegrees(m.facing()), roundNumber,
                                 attackHole == hiddenHole, lastSubTrig, animVariant,
                                 hp[0] == 0 || hp[1] == 0, remainingTicks, flight, windup, heavyMallet,
-                                phase == MolePhase.MATCH_END);
+                                phase == MolePhase.MATCH_END, lastHelmTrig);
                     } else {
                         MoleRouletteClientAnimator.stop(pos);
                     }
@@ -185,6 +221,11 @@ public final class MoleRouletteClient {
                 }
                 MoleRouletteBlockEntity m = (MoleRouletteBlockEntity) be;
                 int yawDeg = MoleRouletteBlock.facingToYawDegrees(m.facing());
+                MoleRouletteSfx item = new MoleRouletteSfx(kind);
+                long started = mc.world.getTime();
+                Vec3d source = cuePosition(pos,hole,yawDeg);
+                itemSounds.add(() -> m.isRemoved() || m.getWorld() != mc.world
+                        || item.advance((int)(mc.world.getTime()-started),cue -> play(mc,source,-1,cue)));
                 if (kind == MoleRouletteEngine.EventKind.ITEM_DECOY_BELL && hole >= 0) {
                     double[] off = MoleRouletteGeometry.localToWorldCenterOffset(
                             MoleRouletteGeometry.holeLocalX(hole),
@@ -262,6 +303,20 @@ public final class MoleRouletteClient {
             return true;
         });
 
+        itemSounds.removeIf(java.util.function.BooleanSupplier::getAsBoolean);
+        for (BlockPos pos : TRACKED.keySet()) {
+            MoleRouletteClientAnimator.ResolveAnim anim = MoleRouletteClientAnimator.getMachineAnim(pos);
+            if (anim == null) continue;
+            anim.sfx.advance((int)anim.tick(),cue -> {
+                Vec3d at = cuePosition(pos,anim.finale ? -1 : anim.resolveTargetHole,anim.facing);
+                if (anim.flight != null && cue.tick >= anim.flight.impact) {
+                    double[] p = anim.flight.at(cue.tick);
+                    at = Vec3d.ofBottomCenter(pos).add(p[0],p[1]+.5,p[2]);
+                } else if (anim.flight != null && cue.tick >= io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.EMERGE)
+                    at = cuePosition(pos,anim.resolveRealHole,anim.facing);
+                play(mc,at,anim.entityId,cue);
+            });
+        }
         MoleRouletteBlockEntity active = getActiveMachine(mc);
         if (active != null && !reportedTail && active.getClientView().phase == MolePhase.SUPPLY
                 && Boolean.TRUE.equals(TAILS.get(mc.world.getEntityById(active.getClientSide1EntityId())))) {
@@ -470,6 +525,7 @@ public final class MoleRouletteClient {
     public static void reset() {
         selection = -1;
         useHeld = false;
+        itemSounds.clear();
         TRACKED.clear();
         TAILS.clear();
         activePos = null;

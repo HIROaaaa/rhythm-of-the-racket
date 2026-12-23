@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
 import com.github.tartaricacid.simplebedrockmodel.client.bedrock.model.BedrockPart;
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoBone;
@@ -33,7 +34,6 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 		EntityAnimCache.BonePose roulette = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
-		if (roulette != null) roulette.bodyRotX *= .19F;
 		MaidBatPose held = roulette == null ? MaidBatRenderer.pose(entity) : null;
 		if (held != null && held.carrying) {
 			BedrockPart arm = model.getRightArm();
@@ -64,7 +64,7 @@ public final class MaidBoneAnimHelper {
 			for (BedrockPart part : new BedrockPart[]{right, left,
 					model.getHead(), rightArm, leftArm,
 					firstBedrock(map, "head", "Head"),
-					firstBedrock(map, "body", "upperBody", "waist", "torso"),
+					firstBedrock(map, "upperBody", "torso", "waist", "body"),
 					firstBedrock(map, "RightArm", "armRight", "rightArm", "right_arm"),
 					firstBedrock(map, "LeftArm", "armLeft", "leftArm", "left_arm")}) {
 				if (part == null) continue;
@@ -75,28 +75,25 @@ public final class MaidBoneAnimHelper {
 					part.zRot = z;
 				});
 			}
+			MolePose joints = MoleRouletteClientAnimator.joints(entity.getId());
 			float spread = MoleRouletteClientAnimator.spread(entity.getId());
 			if (right != null) {
-				right.xRot = right.getInitRotX();
+				right.xRot = MolePose.axis(right.getInitRotX(),joints.rightLeg,false,false);
 				right.yRot = right.getInitRotY();
 				right.zRot = right.getInitRotZ() + spread;
 			}
 			if (left != null) {
-				left.xRot = left.getInitRotX();
+				left.xRot = MolePose.axis(left.getInitRotX(),joints.leftLeg,false,false);
 				left.yRot = left.getInitRotY();
 				left.zRot = left.getInitRotZ() - spread;
 			}
 		}
-		if (pose.kick != 0 || pose.tailSweep != 0) {
+		if (pose.kick != 0 || pose.tailSweep != 0 || MoleRouletteClientAnimator.inversion(entity.getId()) > 0) {
 			BedrockPart foot = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right");
 			BedrockPart tail = firstBedrock(map, "MTail", "Tail", "tail", "tail_root", "FoxTail", "tail1");
-			if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())) {
-				BedrockPart left = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg");
-				if (left != null) left.xRot = left.getInitRotX() - pose.kick;
-			}
-			if (foot != null) foot.xRot = foot.getInitRotX() - pose.kick;
+			if (roulette == null && foot != null) foot.xRot = foot.getInitRotX() - pose.kick;
 			if (tail == null) tail = tailRoot(map);
-			if (tail != null && pose.tailSweep != 0) {
+			if (tail != null && (pose.tailSweep != 0 || MoleRouletteClientAnimator.inversion(entity.getId()) > 0)) {
 				BedrockPart part = tail;
 				float x = part.xScale, y = part.yScale, z = part.zScale, rot = part.yRot;
 				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.afterRender(entity.getId(), () -> {
@@ -106,15 +103,16 @@ public final class MaidBoneAnimHelper {
 					part.yRot = rot;
 				});
 				tail.yRot = tail.getInitRotY() + pose.tailSweep;
-				tail.xScale = tail.yScale = tail.zScale = 1.65F;
+				tail.xScale = tail.yScale = 1.1F;
+				tail.zScale = 1.65F;
 			}
 		}
-		float lift = MaidBaseballAnimation.leg(entity);
+		float lift = roulette == null ? MaidBaseballAnimation.leg(entity) : 0;
 		if (lift > 0) {
 			BedrockPart leg = firstBedrock(map, "legLeft", "leftLeg", "LeftLeg");
 			if (leg != null) leg.xRot = leg.getInitRotX() - lift;
 		}
-		BedrockPart body = firstBedrock(map, "body", "upperBody", "waist", "torso");
+		BedrockPart body = firstBedrock(map, "upperBody", "torso", "waist", "body");
 		BedrockPart head = model.getHead();
 		if (head == null) {
 			head = firstBedrock(map, "head", "Head");
@@ -125,6 +123,12 @@ public final class MaidBoneAnimHelper {
 			if (leftArm == null) leftArm = firstBedrock(map, "armLeft", "LeftArm", "leftArm", "left_arm");
 			if (isBedrockDescendant(rightArm, body)) pose.rightArmRotY -= pose.bodyRotY;
 			if (isBedrockDescendant(leftArm, body)) pose.leftArmRotY -= pose.bodyRotY;
+			if (roulette != null && body != null) {
+				BedrockPart rightLeg = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
+				BedrockPart leftLeg = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
+				if (isBedrockDescendant(rightLeg, body)) rightLeg.xRot -= pose.bodyRotX;
+				if (isBedrockDescendant(leftLeg, body)) leftLeg.xRot -= pose.bodyRotX;
+			}
 			if (body != null) {
 				body.xRot = body.getInitRotX();
 				body.yRot = body.getInitRotY();
@@ -209,7 +213,6 @@ public final class MaidBoneAnimHelper {
 		}
 		seatMiniFox(model, entity);
 		EntityAnimCache.BonePose roulette = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
-		if (roulette != null) roulette.bodyRotX *= .19F;
 		MaidBatPose held = roulette == null ? MaidBatRenderer.pose(entity) : null;
 		if (held != null && held.carrying) {
 			AnimatedGeoBone arm = model.rightArm();
@@ -235,7 +238,7 @@ public final class MaidBoneAnimHelper {
 			for (AnimatedGeoBone part : new AnimatedGeoBone[]{right, left,
 					model.head(), model.rightArm(), model.leftArm(),
 					firstGeo(bones, "Head", "head"),
-					firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body"),
+					firstGeo(bones, "UpperBody", "UpBody", "body", "Body", "AllBody"),
 					firstGeo(bones, "RightForeArm", "armRightFore", "RightHand"),
 					firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand"),
 					firstGeo(bones, "RightArm", "armRight", "rightArm", "right_arm"),
@@ -244,22 +247,19 @@ public final class MaidBoneAnimHelper {
 				float x = part.getRotationX(), y = part.getRotationY(), z = part.getRotationZ();
 				MoleRouletteClientAnimator.afterRender(entity.getId(), () -> part.setRotation(x,y,z));
 			}
+			MolePose joints = MoleRouletteClientAnimator.joints(entity.getId());
 			float spread = MoleRouletteClientAnimator.spread(entity.getId());
-			if (right != null) right.setRotation(right.getInitialSnapshot().rotationValueX,
+			if (right != null) right.setRotation(MolePose.axis(right.getInitialSnapshot().rotationValueX,joints.rightLeg,true,false),
 					right.getInitialSnapshot().rotationValueY, right.getInitialSnapshot().rotationValueZ + spread);
-			if (left != null) left.setRotation(left.getInitialSnapshot().rotationValueX,
+			if (left != null) left.setRotation(MolePose.axis(left.getInitialSnapshot().rotationValueX,joints.leftLeg,true,false),
 					left.getInitialSnapshot().rotationValueY, left.getInitialSnapshot().rotationValueZ - spread);
 		}
-		if (pose.kick != 0 || pose.tailSweep != 0) {
+		if (pose.kick != 0 || pose.tailSweep != 0 || MoleRouletteClientAnimator.inversion(entity.getId()) > 0) {
 			AnimatedGeoBone foot = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
 			AnimatedGeoBone tail = firstGeo(bones, "MTail", "Tail", "tail", "tail_root", "FoxTail", "tail1");
-			if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())) {
-				AnimatedGeoBone left = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "LeftThigh");
-				if (left != null) left.addRotation(pose.kick, 0, 0);
-			}
-			if (foot != null) foot.setRotationX(foot.getInitialSnapshot().rotationValueX + pose.kick);
+			if (roulette == null && foot != null) foot.setRotationX(foot.getInitialSnapshot().rotationValueX + pose.kick);
 			if (tail == null) tail = tailRoot(bones);
-			if (tail != null && pose.tailSweep != 0) {
+			if (tail != null && (pose.tailSweep != 0 || MoleRouletteClientAnimator.inversion(entity.getId()) > 0)) {
 				AnimatedGeoBone part = tail;
 				float x = part.getScaleX(), y = part.getScaleY(), z = part.getScaleZ(), rot = part.getRotationY();
 				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.afterRender(entity.getId(), () -> {
@@ -267,7 +267,7 @@ public final class MaidBoneAnimHelper {
 					part.setRotationY(rot);
 				});
 				tail.setRotationY(tail.getInitialSnapshot().rotationValueY + pose.tailSweep);
-				tail.setScale(1.65F, 1.65F, 1.65F);
+				tail.setScale(1.1F, 1.1F, 1.65F);
 			}
 		}
 		AnimatedGeoBone rightArm = firstGeo(bones, "RightArm", "armRight", "rightArm", "right_arm");
@@ -280,18 +280,24 @@ public final class MaidBoneAnimHelper {
 			leftArm = model.leftArm();
 		}
 		AnimatedGeoBone leftFore = firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand");
-		float lift = MaidBaseballAnimation.leg(entity);
+		float lift = roulette == null ? MaidBaseballAnimation.leg(entity) : 0;
 		if (lift > 0) {
 			AnimatedGeoBone leg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "LeftThigh");
 			if (leg != null) leg.setRotationX(leg.getInitialSnapshot().rotationValueX + lift);
 		}
-		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body");
+		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "body", "Body", "AllBody");
 		if (batting || roulette != null) {
 			// TLM's held-item layers traverse these exact arm chains.
 			if (model.rightArm() != null) rightArm = model.rightArm();
 			if (model.leftArm() != null) leftArm = model.leftArm();
 			if (isGeoDescendant(body, rightArm)) pose.rightArmRotY -= pose.bodyRotY;
 			if (isGeoDescendant(body, leftArm)) pose.leftArmRotY -= pose.bodyRotY;
+			if (roulette != null && body != null) {
+				AnimatedGeoBone rightLeg = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
+				AnimatedGeoBone leftLeg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
+				if (isGeoDescendant(body, rightLeg)) rightLeg.setRotationX(rightLeg.getRotationX() + pose.bodyRotX);
+				if (isGeoDescendant(body, leftLeg)) leftLeg.setRotationX(leftLeg.getRotationX() + pose.bodyRotX);
+			}
 			if (body != null) body.setRotation(body.getInitialSnapshot().rotationValueX,
 					body.getInitialSnapshot().rotationValueY, body.getInitialSnapshot().rotationValueZ);
 		}

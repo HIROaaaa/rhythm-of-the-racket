@@ -1,9 +1,12 @@
 package io.github.hiroaaaa.ballsports.moleroulette.client;
 
+import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.*;
+
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
 import net.minecraft.entity.LivingEntity;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
 import net.minecraft.util.math.Vec3d;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
 import net.minecraft.client.MinecraftClient;
@@ -38,9 +41,10 @@ public final class MoleRouletteClientAnimator {
         public final double startTick;
         public final int duration;
         public final boolean terminal;
+        final MoleRouletteSfx sfx;
 
         ResolveAnim(BlockPos pos, int entityId, int target, int real, int facing, int round, boolean isHit,
-                    boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining, MoleFlight flight, float windup, boolean heavy, boolean finale) {
+                    boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining, MoleFlight flight, float windup, boolean heavy, boolean finale, boolean helmet) {
             this.pos = pos;
             this.entityId = entityId;
             resolveTargetHole = target;
@@ -55,7 +59,8 @@ public final class MoleRouletteClientAnimator {
             initialYaw = windup;
             this.heavy = heavy;
             this.finale = finale;
-            duration = finale ? 100 : io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine.duration(isHit, variant, terminal);
+            this.sfx = new MoleRouletteSfx(isHit,this.variant,heavy,helmet,finale,flight);
+            duration = finale ? FINALE : io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine.duration(isHit, variant, terminal);
             startTick = clock() - (duration-remaining);
         }
 
@@ -91,13 +96,13 @@ public final class MoleRouletteClientAnimator {
     }
 
     public static void triggerResolve(BlockPos pos, int partnerId, int entityId, int target, int real, int facing, int round, boolean isHit,
-                                      boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining, MoleFlight flight, float windup, boolean heavy, boolean finale) {
+                                      boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining, MoleFlight flight, float windup, boolean heavy, boolean finale, boolean helmet) {
         ResolveAnim previous = getMachineAnim(pos);
         if (previous != null && previous.entityId == entityId && previous.variant == variant
                 && previous.isHit == isHit && ENTITY_ANIMS.get(partnerId) == previous
                 && previous.finale == finale && previous.round == round && previous.resolveTargetHole == target) return;
         stop(pos);
-        ResolveAnim anim = new ResolveAnim(pos, entityId, target, real, facing, round, isHit, substituteTriggered, variant, terminal, remaining, flight, windup, heavy, finale);
+        ResolveAnim anim = new ResolveAnim(pos, entityId, target, real, facing, round, isHit, substituteTriggered, variant, terminal, remaining, flight, windup, heavy, finale, helmet);
         if (pos != null) {
             MACHINE_ANIMS.put(pos, anim);
         }
@@ -136,65 +141,28 @@ public final class MoleRouletteClientAnimator {
             ENTITY_ANIMS.remove(Integer.valueOf(entity.getId()));
             return null;
         }
-        float t = anim.tick();
-        boolean victim = anim.entityId == entity.getId();
-        boolean fox = anim.variant.isWineFoxSpecial();
-        float raise = ramp(t, 0, MoleRouletteGeometry.TURN);
-        float strike = ramp(t, MoleRouletteGeometry.TURN, MoleRouletteGeometry.IMPACT - MoleRouletteGeometry.TURN);
-        float hold = 1-ramp(t, anim.isHit ? (fox ? 34 : 26) : 25, 10);
-        float arc = ramp(t, 16, 19)*(1-ramp(t, 42, 16));
-        float recoil = ramp(t, anim.isHit ? MoleRouletteGeometry.RELEASE : 42, 5)*(1-ramp(t, anim.isHit ? 49 : 55, 10));
+        MolePose p = joints(anim,entity.getId());
         EntityAnimCache.BonePose out = new EntityAnimCache.BonePose();
-        out.swingActive = true;
-        boolean landed = victim && anim.flight != null && t >= anim.flight.impact;
-        out.hasHeadOverride = true;
-        out.headWorldRotX = MoleRouletteGeometry.headPitch(victim != anim.isHit, fox && anim.isHit, landed, t);
-        if (landed) {
-            float bounce = (float)Math.sin(Math.PI*ramp(t, anim.flight.impact, 5));
-            out.rightArmRotZ = (anim.flight.wall() ? 2.12F : 1.9F) + .22F*bounce;
-            out.leftArmRotZ = -out.rightArmRotZ;
-        } else if (anim.finale || anim.terminal && t >= 65) {
-            out.headWorldRotX = victim ? .35F : -.3F;
-            out.bodyRotX = victim ? .64F : -.15F;
-            out.leftArmRotX = victim ? -2.4F : .24F;
-            out.rightArmRotX = victim ? -2.4F : -2.65F;
-            out.leftArmRotZ = victim ? -.45F : -.7F;
-            out.rightArmRotZ = victim ? .45F : .85F + .38F*(float)Math.sin(t);
-            out.kick = victim ? 1.45F : 0;
-        } else if (victim != anim.isHit) {
-            float pull = fox && anim.isHit ? ramp(t, 14, 6) : 0;
-            out.rightArmRotX = out.leftArmRotX = -(3.18F*raise - 1.85F*strike*strike)*hold - recoil;
-            out.rightArmRotY = -.38F*hold;
-            out.leftArmRotY = -out.rightArmRotY;
-            out.bodyRotX = (.95F*strike - .23F*raise)*hold - 1.18F*recoil;
-            if (pull > 0) {
-                float tug = .5F + .5F*(float)Math.cos((t-23)*.93);
-                out.bodyRotX = (.62F - 1.65F*tug)*pull*hold;
-                out.rightArmRotX = out.leftArmRotX = -(1.67F-.55F*tug)*hold;
-            }
-            if (!anim.isHit && t >= 38) {
-                out.leftArmRotZ = -1.5F*recoil;
-                out.rightArmRotZ = 1.5F*recoil;
-            }
-        } else if (anim.isHit && !anim.substituteTriggered) {
-            out.bodyRotX = -.98F*recoil;
-            out.rightArmRotX = out.leftArmRotX = -2.35F*recoil;
-            out.rightArmRotZ = .65F*recoil;
-            out.leftArmRotZ = -.65F*recoil;
-            if (fox) out.tailSweep = .65F*(float)Math.sin((t >= 12 && t < 16 ? 12 : t)*.6);
-        } else if (!anim.isHit && anim.variant == AnimationVariant.MAID_BONK) {
-            float blow = ramp(t, 32, 6);
-            out.rightArmRotX = out.leftArmRotX = -(2.9F-1.7F*blow)*arc;
-            out.bodyRotX = (.83F*(1-ramp(t, 28, 4)) + .84F*blow)*arc;
-            out.kick = .86F*(float)Math.sin(t*1.35)*arc*(1-ramp(t, 30, 3));
-        } else if (!anim.isHit) {
-            out.bodyRotX = -.87F*arc;
-            out.rightArmRotZ = -1.3F*arc;
-            out.leftArmRotZ = 1.3F*arc;
-            if (fox) out.tailSweep = (3.4F*ramp(t, 30, 8)-1.7F)*arc;
-            else out.kick = 1.48F*arc;
-        }
+        out.swingActive = out.hasHeadOverride = true;
+        out.headWorldRotX = p.head;
+        out.bodyRotX = p.torso;
+        out.bodyRotZ = p.sway;
+        out.leftArmRotX = p.left;
+        out.rightArmRotX = p.right;
+        out.rightArmRotY = p.yaw;
+        out.leftArmRotY = -p.yaw;
+        out.rightArmRotZ = p.roll;
+        out.leftArmRotZ = -p.roll;
+        out.tailSweep = p.tail;
         return out;
+    }
+
+    private static MolePose joints(ResolveAnim a, int id) {
+        return MolePose.sample(a.variant,a.isHit,a.entityId == id,a.finale,a.flight,a.tick());
+    }
+
+    public static MolePose joints(int id) {
+        return joints(ENTITY_ANIMS.get(id),id);
     }
 
     // Apply in body-local space, outside model setup so even a custom rig follows the stunt.
@@ -209,11 +177,11 @@ public final class MoleRouletteClientAnimator {
         float yaw = MoleRouletteGeometry.yawToFaceHole(anim.resolveRealHole, anim.facing)+180;
         if (anim.finale) yaw = anim.facing+180;
         else if (attacker) {
-            yaw = anim.initialYaw + MathHelper.wrapDegrees(target-anim.initialYaw)*ramp(t,0,7);
-            if (anim.flight != null) yaw += MathHelper.wrapDegrees(anim.flight.yaw()-yaw)*ramp(t,42,anim.flight.impact-42);
+            yaw = anim.initialYaw + MathHelper.wrapDegrees(target-anim.initialYaw)*progress(t,0,WINDUP);
+            if (anim.flight != null) yaw += MathHelper.wrapDegrees(anim.flight.yaw()-yaw)*progress(t,LAUNCH,anim.flight.impact);
         } else if (!anim.isHit && anim.variant == AnimationVariant.MAID_BONK) {
-            yaw += MathHelper.wrapDegrees(target-yaw)*ramp(t,23,10);
-        } else if (!anim.isHit && anim.variant.isWineFoxSpecial()) yaw += 360*ramp(t,23,15);
+            yaw += MathHelper.wrapDegrees(target-yaw)*progress(t,EMERGE,COUNTER);
+        } else if (!anim.isHit && anim.variant.isWineFoxSpecial()) yaw += 180*progress(t,EMERGE,COUNTER);
         float body = actor.bodyYaw, oldBody = actor.prevBodyYaw, head = actor.headYaw, oldHead = actor.prevHeadYaw;
         float pitch = actor.getPitch(), oldPitch = actor.prevPitch;
         afterRender(actor.getId(), () -> {
@@ -227,18 +195,25 @@ public final class MoleRouletteClientAnimator {
         actor.prevBodyYaw = actor.bodyYaw = actor.prevHeadYaw = actor.headYaw = yaw;
         actor.setPitch(actor.prevPitch = (float)Math.toDegrees(pose.headWorldRotX));
         MoleRouletteRenderer.actorProps(actor, matrices, buffers, light, yaw, anim, pose, delta);
-        float bank = 0;
-        if (!anim.isHit && !anim.finale) {
-            if (anim.entityId == actor.getId()) bank = 78*ramp(t, 42, 4)*(1-ramp(t, 56, 9));
-            else if (anim.variant.isWineFoxSpecial()) bank = -72*ramp(t, 23, 8)*(1-ramp(t, 41, 13));
-        }
         MoleFlight f = victim ? anim.flight : null;
         float land = f == null ? 0 : ramp(t, f.impact-2, 2);
+        float bank = f == null ? 0 : 78*ramp(t,LAUNCH,4);
         double pivot = actor.getHeight()*.51;
-        if (f != null && t >= 42) {
-            Vec3d path = Vec3d.ofBottomCenter(anim.pos).add(vector(f.at(t)));
-            Vec3d correction = path.subtract(actor.getLerpedPos(delta));
-            matrices.translate(correction.x, correction.y, correction.z);
+        if (anim.finale) {
+            matrices.translate(0,joints(anim,actor.getId()).hop,0);
+        } else {
+            double[] point = null;
+            if (f != null && t >= LAUNCH) point = f.at(t);
+            else if (attacker) point = MoleRouletteGeometry.step(anim.resolveTargetHole,anim.facing,
+                    anim.isHit && anim.variant.isWineFoxSpecial(),t);
+            else if (!anim.isHit && t >= IMPACT) point = MoleRouletteGeometry.counterPosition(anim.resolveRealHole,
+                    anim.resolveTargetHole,anim.facing,anim.variant,t);
+            else if (anim.isHit && t >= 6) point = MoleRouletteGeometry.peek(anim.resolveRealHole,anim.facing,
+                    actor.getHeight(),anim.variant.isWineFoxSpecial(),anim.substituteTriggered,t);
+            if (point != null) {
+                Vec3d correction = Vec3d.ofBottomCenter(anim.pos).add(vector(point)).subtract(actor.getLerpedPos(delta));
+                matrices.translate(correction.x, correction.y, correction.z);
+            }
         }
         if (f != null && land > 0) {
             double lift = f.wall() ? 0 : (.25 + .08*Math.sin(Math.PI*ramp(t,f.impact,5)) - pivot);
@@ -250,7 +225,7 @@ public final class MoleRouletteClientAnimator {
         if (f != null && f.wall()) matrices.scale(1,1,1-.66F*land);
         float pitchAngle = f != null && !f.wall() ? 90*land : 0;
         matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pitchAngle));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotation(.81F*pose.bodyRotX*(1-land)));
+
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
         matrices.translate(0, -pivot, 0);
     }
@@ -286,20 +261,25 @@ public final class MoleRouletteClientAnimator {
         }
         double[] target = MoleRouletteGeometry.holeOffset(a.resolveTargetHole,a.facing);
         double[] real = MoleRouletteGeometry.holeOffset(a.resolveRealHole,a.facing);
-        float pan = a.isHit ? 0 : ease(t,15,10);
+        float pan = a.isHit ? 0 : ease(t,IMPACT,EMERGE-IMPACT);
         focus = focus.add(.48*(target[0]*(1-pan)+real[0]*pan),-.17,.48*(target[1]*(1-pan)+real[1]*pan));
         Vec3d hero = vector(MoleRouletteGeometry.hero(a.resolveTargetHole,a.facing));
         Vec3d other = vector(MoleRouletteGeometry.hero(a.resolveRealHole,a.facing));
         double angle = Math.atan2(hero.x,hero.z);
         angle += MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(other.x,other.z)-angle))*Math.PI/180*pan;
-        int beat = a.isHit ? (a.variant.isWineFoxSpecial() ? 34 : 12) : 38;
-        double zoom = 1-.31*ease(t,3,9)+.32*ease(t,beat,10);
+        int beat = a.isHit ? (a.variant.isWineFoxSpecial() ? POP : IMPACT) : COUNTER;
+        double zoom = 1-.31*ease(t,4,WINDUP)+.32*ease(t,beat,10);
         Vec3d offset = new Vec3d(Math.sin(angle)*3.9,1.85,Math.cos(angle)*3.9).multiply(zoom);
         double shake = (1-ramp(t,beat,4))*(t>=beat ? .09 : 0);
-        if (a.flight != null && t >= 42) {
+        if (a.isHit) {
+            double lift = a.variant.isWineFoxSpecial() ? ease(t,POP,HANG-POP)*(1-ease(t,DROP,FOX_SINK-DROP)) : 0;
+            focus = focus.add(0,-.24+1.37*lift,0);
+            offset = offset.multiply(1+.18*lift);
+        }
+        if (a.flight != null && t >= LAUNCH) {
             MoleFlight f = a.flight;
             Vec3d chase = center.add(vector(f.at(t))).add(0, f.wall() ? .96 : .94-.55*ease(t,f.impact-3,3),0);
-            focus = focus.lerp(chase,ease(t,42,2));
+            focus = focus.lerp(chase,ease(t,LAUNCH,2));
             Vec3d close = vector(f.closeUp());
             double push = f.push(t);
             double turn = MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(close.x,close.z)-angle));
@@ -317,13 +297,13 @@ public final class MoleRouletteClientAnimator {
 
     public static boolean seated(int id) {
         ResolveAnim a = ENTITY_ANIMS.get(id);
-        return a != null && a.terminal && a.flight == null && a.entityId == id && !a.expired() && (a.finale || a.tick() >= 65);
+        return a != null && a.finale && a.entityId == id && !a.expired();
     }
 
     public static float inversion(int id) {
         ResolveAnim a = ENTITY_ANIMS.get(id);
         if (a == null || a.expired() || a.finale || !a.isHit || !a.variant.isWineFoxSpecial() || a.entityId != id) return 0;
-        return 180F * (1 - ramp(a.tick(), 40, 16));
+        return io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.inversion(a.tick());
     }
 
     public static void clear() {

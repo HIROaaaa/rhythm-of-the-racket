@@ -42,10 +42,10 @@ public class MoleRouletteCoreTest {
                 int tick = engine.resolveTicks() - engine.getRemainingTicks();
                 double[] point = MoleRouletteGeometry.counterPosition(hole, (hole+1)%3, round*90,
                         engine.getResolveVariant(), tick);
-                if (tick >= 23) assertTrue(point[1] >= 2.87);
-                if (tick >= 63) assertArrayEquals(new double[]{0, 3.01, 0}, point, 1e-6);
+                if (tick >= 30) assertTrue(point[1] >= 2.87);
+                if (tick >= 68) assertArrayEquals(new double[]{0, 3.01, 0}, point, 1e-6);
                 double[] victim = new MoleFlight(0,.01,6,0,0,0,engine.resolveTicks(),8).at(tick);
-                if (tick >= engine.resolveTicks()-18) assertArrayEquals(new double[]{0,.01,6},victim,1e-6);
+                if (tick >= 68) assertArrayEquals(new double[]{0,.01,6},victim,1e-6);
                 engine.tick();
             }
             do {
@@ -285,7 +285,7 @@ public class MoleRouletteCoreTest {
     @Test
     void raysAndRevealAgreeForEveryFacing() {
         assertEquals(0, MoleRouletteGeometry.hammerReach(7));
-        for (float tick = 12; tick <= 16; tick += .25F) assertEquals(1, MoleRouletteGeometry.hammerReach(tick));
+        for (float tick = 22; tick <= 28; tick += .25F) assertEquals(1, MoleRouletteGeometry.hammerReach(tick));
         double[][] fronts = {{0,-1},{1,0},{0,1},{-1,0}};
         for (int yaw = 0; yaw < 360; yaw += 90) {
             assertArrayEquals(fronts[yaw/90], MoleRouletteGeometry.holeOffset(0, yaw), 0);
@@ -521,7 +521,7 @@ public class MoleRouletteCoreTest {
         assertTrue(MoleMaidAnimHook.isWineFoxModel("geckolib:winefox_blue"));
         assertFalse(MoleMaidAnimHook.isWineFoxModel("touhou_little_maid:hakurei_reimu"));
         assertTrue(MoleMaidAnimHook.hasTailBone(Arrays.asList("Head", "UpperBody", "MTail")));
-        assertEquals(AnimationVariant.WINE_FOX_TAIL_WHIP,
+        assertEquals(AnimationVariant.WINE_FOX_TAIL_PULL,
                 MoleMaidAnimHook.selectVariant("geckolib:winefox", true, false, true));
         assertEquals(AnimationVariant.STANDARD,
                 MoleMaidAnimHook.selectVariant("geckolib:winefox", true, false, false));
@@ -539,7 +539,7 @@ public class MoleRouletteCoreTest {
             e.confirmHide(1, 1);
             e.attackHole(0, seed % 2);
             seen.add(e.getResolveVariant());
-            assertEquals(seed%2 == 0 ? 70 : 60, e.getRemainingTicks());
+            assertEquals(seed%2 == 0 ? 110 : 90, e.getRemainingTicks());
         }
         assertEquals(EnumSet.of(AnimationVariant.STANDARD, AnimationVariant.MAID_BONK, AnimationVariant.DODGE_TAUNT), seen);
     }
@@ -573,7 +573,7 @@ public class MoleRouletteCoreTest {
         e.confirmHide(1, 0);
         e.attackHole(0, 1); // miss -> 1 counter dmg kills side 0
         assertEquals(0, e.getHp(0));
-        assertEquals(80, e.getRemainingTicks());
+        assertEquals(110, e.getRemainingTicks());
         assertEquals(0, e.getAttackerSide());
         advancePhase(e);
         assertEquals(MolePhase.MATCH_END, e.getPhase());
@@ -593,12 +593,12 @@ public class MoleRouletteCoreTest {
             assertEquals(-1, e.createView(0).hiddenHole);
             assertEquals(-1, e.createView(-1).hiddenHole);
             e.attackHole(0, strike);
-            assertEquals(76, e.getRemainingTicks());
+            assertEquals(strike == 1 ? 112 : 110, e.getRemainingTicks());
             assertEquals(0, e.resolvingAttacker());
             assertEquals(strike, e.strikeHole());
             assertEquals(1, e.createView(-1).hiddenHole);
-            assertEquals(strike == 1 ? AnimationVariant.WINE_FOX_TAIL_WHIP
-                    : AnimationVariant.WINE_FOX_FLY_KICK, e.getResolveVariant());
+            assertEquals(strike == 1 ? AnimationVariant.WINE_FOX_TAIL_PULL
+                    : AnimationVariant.WINE_FOX_TAIL_WHIP, e.getResolveVariant());
         }
     }
 
@@ -657,7 +657,7 @@ public class MoleRouletteCoreTest {
     }
 
     private MoleFlight terrain(int yaw, int wall, int danger) {
-        return MoleFlight.plan(0,yaw,.33,70,new MoleFlight.Terrain() {
+        return MoleFlight.plan(0,yaw,.33,110,new MoleFlight.Terrain() {
             public MoleFlight.Cell cell(int x,int y,int z) {
                 int d = Math.max(Math.abs(x),Math.abs(z));
                 if (y>=2 && d==wall) return MoleFlight.Cell.SOLID;
@@ -716,16 +716,16 @@ public class MoleRouletteCoreTest {
     }
 
     @Test
-    void lowCeilingFlattensArcAndGroundHoldLastsEighteenTicks() {
+    void lowCeilingFlattensArcAndGroundHoldLastsFortyTwoTicks() {
         for (int hole=0;hole<3;hole++) for (int yaw=0;yaw<360;yaw+=90) {
-            MoleFlight flight = MoleFlight.plan(hole,yaw,.33,76,new MoleFlight.Terrain() {
+            MoleFlight flight = MoleFlight.plan(hole,yaw,.33,110,new MoleFlight.Terrain() {
                 public MoleFlight.Cell cell(int x,int y,int z) {
                     return y == -1 ? MoleFlight.Cell.SOLID : MoleFlight.Cell.PASSABLE;
                 }
                 public boolean clear(double x,double y,double z) { return y < 3.1; }
             });
             assertEquals(0,flight.arc);
-            assertEquals(18,flight.duration-flight.impact);
+            assertEquals(42,flight.duration-flight.impact);
             assertEquals(6,Math.hypot(flight.x,flight.z),1e-6);
             double[] holePos = MoleRouletteGeometry.holeOffset(hole,yaw);
             assertTrue(holePos[0]*flight.x+holePos[1]*flight.z < 0);

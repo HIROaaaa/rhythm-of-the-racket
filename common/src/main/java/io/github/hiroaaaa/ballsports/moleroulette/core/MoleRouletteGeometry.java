@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.moleroulette.core;
 
+import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.*;
+
 /**
  * Shared 3x3 Mole Roulette geometry in north-facing local coordinates centered at the anchor block center (0.5, 0.5).
  *
@@ -27,10 +29,6 @@ public final class MoleRouletteGeometry {
         }
     }
 
-    public static final int TURN = 7;
-    public static final int IMPACT = 12;
-    public static final int RELEASE = 16;
-
     public static double[] hero(int hole, int facing) {
         double[] h = holeOffset(hole, facing);
         double side = hole == 1 ? -1 : 1;
@@ -39,12 +37,12 @@ public final class MoleRouletteGeometry {
 
     public static float headPitch(boolean attacker, boolean foxHit, boolean landed, float t) {
         if (landed) return 0;
-        if (attacker) return t < 30 ? .77F : -.12F;
+        if (attacker) return t < EMERGE ? .77F : -.12F;
         return foxHit ? -.65F + .18F*(float)Math.sin(t) : -.18F;
     }
 
     public static float hammerReach(float tick) {
-        float down = Math.max(0, Math.min(1, (tick - TURN) / (IMPACT - TURN)));
+        float down = Math.max(0, Math.min(1, (tick - WINDUP) / (IMPACT - WINDUP)));
         float release = Math.min(1, Math.max(0, (tick - RELEASE) / 6));
         return down * down * (1 - release);
     }
@@ -72,26 +70,68 @@ public final class MoleRouletteGeometry {
     public static final double PILLAR_B_X = 1.02;
     public static final double PILLAR_B_Z = -1.02;
 
-    /** Counterattacker path to the podium. Coordinates are relative to the cabinet floor. */
-    public static double[] counterPosition(int hole, int strike, int yaw, AnimationVariant variant,
-                                           int tick) {
-        boolean fox = variant.isWineFoxSpecial();
-        boolean bonk = variant == AnimationVariant.MAID_BONK;
-        double[] h = holeOffset(hole, yaw);
-        double podium = PODIUM_Y + .01;
-        double[] aim = holeOffset(strike, yaw);
-        double u = ramp(tick, 23, bonk ? 10 : 15);
-        double land = ramp(tick, 42, fox ? 21 : 16);
-        double arc = bonk ? .55*Math.sin(Math.PI*u) : 0;
-        double x = h[0]*(1-u) + (bonk ? -.8*aim[0] : .65*h[0])*u - aim[1]*arc;
-        double z = h[1]*(1-u) + (bonk ? -.8*aim[1] : .65*h[1])*u + aim[0]*arc;
-        double rise = FLOOR_Y + (DECK_Y+.05-FLOOR_Y)*ramp(tick, 16, 7);
-        double y = rise + (podium-DECK_Y-.05)*u + (bonk ? u*(1-u) : 6*u*(1-u)+.65*u);
-        return new double[]{x*(1-land), y*(1-land)+podium*land, z*(1-land)};
+    public static final double PODIUM = PODIUM_Y+.01, HEAD = DECK_Y+.59, CHEST = PODIUM+1.04, FOX_HOLD_Y = 4.92;
+
+    private static double[] direction(int hole, int facing) {
+        double[] h = holeOffset(hole,facing);
+        double len = Math.hypot(h[0],h[1]);
+        return new double[]{h[0]/len,h[1]/len};
     }
 
-    private static double ramp(int tick, int start, int duration) {
-        return Math.max(0, Math.min(1, (tick-start)/(double)duration));
+    public static double[] step(int target, int facing, boolean pull, double t) {
+        double[] v = direction(target,facing);
+        double reach = .46*progress(t,4,WINDUP)*(1-progress(t,pull ? DROP : RELEASE,pull ? FOX_SINK : COUNTER));
+        if (pull) reach += .06*progress(t,WINDUP,GRAB)*(1-progress(t,POP,HANG))-.14*tug(t);
+        return new double[]{reach*v[0],PODIUM,reach*v[1]};
+    }
+
+    /** Strike face travels from the right shoulder to the shaft center or its near wooden rim. */
+    public static double[] hammer(int target, int facing, boolean hit, boolean doll, float t) {
+        double[] v = direction(target,facing), h = holeOffset(target,facing);
+        double[] foot = step(target,facing,false,t);
+        double u = hammerReach(t), side = .29*(1-u), rim = hit ? 0 : .38;
+        double up = 1.15*progress(t,0,WINDUP)*(1-progress(t,RELEASE,RELEASE+6));
+        double forward = .59-.51*progress(t,0,WINDUP);
+        double y = hit ? (doll ? DECK_Y+.56 : HEAD) : DECK_Y+.05;
+        return new double[]{(foot[0]+forward*v[0])*(1-u)-v[1]*side+(h[0]-rim*v[0])*u,
+                (PODIUM+1.26+up)*(1-u)+y*u,
+                (foot[2]+forward*v[1])*(1-u)+v[0]*side+(h[1]-rim*v[1])*u};
+    }
+
+    public static double[] peek(int hole, int facing, double height, boolean pull, boolean doll, double t) {
+        double[] h = holeOffset(hole,facing);
+        double rise = progress(t,6,WINDUP), sink = progress(t,SINK,HIT_END);
+        double flinch = .17*Math.sin(Math.PI*progress(t,RELEASE,RELEASE+9));
+        double y = FLOOR_Y+(HEAD-height-FLOOR_Y)*rise*(1-sink)-flinch;
+        if (pull) {
+            double lift = progress(t,POP,HANG), fall = progress(t,DROP,FOX_SINK);
+            // Pivot at the hips so the tail root meets the attacker's raised hands while keeping the inverted crown clear of the deck.
+            double high = Math.max(FOX_HOLD_Y-height*.51,DECK_Y+.34);
+            y = FLOOR_Y+(high-FLOOR_Y)*lift*(1-fall)
+                    +(HEAD-height-FLOOR_Y)*fall*(1-progress(t,FOX_SINK,PULL_END));
+        }
+        return new double[]{h[0],doll ? FLOOR_Y : y,h[1]};
+    }
+
+    public static double[] counterPosition(int hole, int strike, int yaw, AnimationVariant variant, double tick) {
+        boolean fox = variant.isWineFoxSpecial(), bonk = variant == AnimationVariant.MAID_BONK;
+        double[] h = holeOffset(hole,yaw), v = direction(bonk ? strike : hole,yaw);
+        double u = progress(tick,EMERGE,COUNTER), land = progress(tick,LAUNCH,LAND);
+        double arc = (bonk ? .84 : .18)*Math.sin(Math.PI*u);
+        double reach = bonk ? -.65 : fox ? 1.02 : .75;
+        double x = h[0]*(1-u)+reach*v[0]*u-v[1]*arc;
+        double z = h[1]*(1-u)+reach*v[1]*u+v[0]*arc;
+        double y = FLOOR_Y+(PODIUM-FLOOR_Y)*progress(tick,IMPACT,EMERGE)
+                + (bonk ? .13 : fox ? .25 : .29)*u+(bonk ? 1.2 : 3.8)*u*(1-u);
+        return new double[]{x*(1-land),y*(1-land)+PODIUM*land,z*(1-land)};
+    }
+
+    public static double[] counterContact(int hole, int strike, int yaw, AnimationVariant variant, double tick) {
+        boolean bonk = variant == AnimationVariant.MAID_BONK;
+        double[] p = counterPosition(hole,strike,yaw,variant,tick), v = direction(bonk ? strike : hole,yaw);
+        double distance = bonk ? .51 : variant.isWineFoxSpecial() ? -1.02 : -.75;
+        return new double[]{p[0]+v[0]*distance,p[1]+(bonk ? 1.43 : variant.isWineFoxSpecial() ? .79 : .75),
+                p[2]+v[1]*distance};
     }
 
     public static double roleHeight(MolePhase phase, int attacker, int side) {

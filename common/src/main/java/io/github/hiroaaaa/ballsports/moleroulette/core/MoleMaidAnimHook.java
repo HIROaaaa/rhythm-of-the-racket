@@ -41,7 +41,7 @@ public final class MoleMaidAnimHook {
             return AnimationVariant.DOLL_SWAP;
         }
         if (enableWineFoxSpecials && isWineFoxModel(modelId)) {
-            return isHit ? AnimationVariant.WINE_FOX_TAIL_WHIP : AnimationVariant.WINE_FOX_FLY_KICK;
+            return isHit ? AnimationVariant.WINE_FOX_TAIL_PULL : AnimationVariant.WINE_FOX_TAIL_WHIP;
         }
         return isHit ? AnimationVariant.STANDARD : AnimationVariant.DODGE_TAUNT;
     }

@@ -11,9 +11,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntity.class)
 public abstract class MoleCollisionMixin {
-    @Inject(method = {"canHit", "isPushable", "isInsideWall"}, at = @At("HEAD"), cancellable = true)
+    @Inject(method = {"canHit", "isPushable"}, at = @At("HEAD"), cancellable = true)
     private void ballsports$conceal(CallbackInfoReturnable<Boolean> ci) {
         if (MoleRouletteServer.concealed((Entity)(Object)this)) ci.setReturnValue(false);
+    }
+
+    @Inject(method = "isInsideWall", at = @At("HEAD"), cancellable = true)
+    private void ballsports$skipSuffocation(CallbackInfoReturnable<Boolean> ci) {
+        if (MoleRouletteServer.noSuffocation((Entity)(Object)this)) ci.setReturnValue(false);
     }
 
     @Inject(method = {"pushAway", "pushAwayFrom"}, at = @At("HEAD"), cancellable = true)

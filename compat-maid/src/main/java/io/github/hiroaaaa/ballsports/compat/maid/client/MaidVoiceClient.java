@@ -1,8 +1,11 @@
 package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
+import com.github.tartaricacid.touhoulittlemaid.api.client.sound.ICustomSoundBuffer;
+import com.github.tartaricacid.touhoulittlemaid.client.sound.CustomSoundLoader;
 import com.github.tartaricacid.touhoulittlemaid.client.sound.data.MaidAISoundInstance;
 import com.github.tartaricacid.touhoulittlemaid.client.sound.data.MaidSoundInstance;
+import com.github.tartaricacid.touhoulittlemaid.client.sound.data.SoundCache;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
@@ -16,9 +19,13 @@ import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.sound.MovingSoundInstance;
+import net.minecraft.client.sound.OggAudioStream;
 import net.minecraft.client.sound.SoundInstance;
 import net.minecraft.client.sound.SoundManager;
+import net.minecraft.client.sound.StaticSound;
 import net.minecraft.entity.Entity;
+import net.minecraft.sound.SoundCategory;
 import net.minecraft.util.Identifier;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.client.event.sound.PlaySoundEvent;
@@ -27,20 +34,128 @@ import net.neoforged.neoforge.client.event.sound.PlayStreamingSourceEvent;
 import net.neoforged.neoforge.client.event.sound.SoundEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 final class MaidVoiceClient {
 	private static final MaidVoiceRules.Channels<Entity, SoundInstance> VOICES = new MaidVoiceRules.Channels<>();
+	private static final Identifier TLM_HURT_ID = Identifier.of("touhou_little_maid", "maid.ai.hurt");
+	private static final String DEFAULT_PACK_ID = "touhou_little_maid";
+	private static final long CRY_COOLDOWN_NANOS = 600_000_000L;
+	private static final Map<String, Long> LAST_CRY_NANOS = new ConcurrentHashMap<>();
 
 	static void register() {
+		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.voice = (actor, sound, volume) -> {
+			if (!(actor instanceof EntityMaid) || actor.isSilent() || actor.isRemoved() || sound == null) {
+				return false;
+			}
+			String path = sound.getId() != null ? sound.getId().getPath() : "maid.ai.hurt";
+			String dedupKey = actor.getId() + ":" + path;
+			long now = System.nanoTime();
+			if (LAST_CRY_NANOS.size() > 128) {
+				LAST_CRY_NANOS.entrySet().removeIf(e -> now - e.getValue() > 10_000_000_000L);
+			}
+			Long prev = LAST_CRY_NANOS.put(dedupKey, now);
+			if (prev != null && now - prev < CRY_COOLDOWN_NANOS) {
+				return true;
+			}
+			MinecraftClient.getInstance().getSoundManager().play(new RouletteCry(sound, (EntityMaid) actor, volume));
+			return true;
+		};
 		// Run after TLM applies its per-maid and global frequency settings.
 		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, PlaySoundEvent.class, MaidVoiceClient::onPlay);
 		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, PlaySoundSourceEvent.class, MaidVoiceClient::onSource);
 		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, PlayStreamingSourceEvent.class, MaidVoiceClient::onSource);
 	}
 
+	// TLM registers empty event placeholders and supplies real audio via ICustomSoundBuffer.
+	// Extend MovingSoundInstance directly to avoid Yarn SoundInstance.getId() clashing with
+	// TLM's MaidSoundInstance.getId() (String sound pack id).
+	private static final class RouletteCry extends MovingSoundInstance implements ICustomSoundBuffer {
+		private final EntityMaid maid;
+		private final Identifier eventId;
+		private final String take;
+
+		RouletteCry(net.minecraft.sound.SoundEvent sound, EntityMaid maid, float gain) {
+			super(sound, SoundCategory.NEUTRAL, SoundInstance.createRandom());
+			this.maid = maid;
+			this.eventId = sound.getId() != null ? sound.getId() : TLM_HURT_ID;
+			this.volume = Math.min(0.65F, gain);
+			this.x = maid.getX();
+			this.y = maid.getY();
+			this.z = maid.getZ();
+			// Pick short original Japanese takes ("itai" / "yamete-iya") instead of sampling
+			// the entire hurt_player pool (which includes long sobs and unrelated lines).
+			this.take = "maid.ai.hurt".equals(this.eventId.getPath()) ? "hurt3" : "hurt_player6";
+		}
+
+		@Override
+		public boolean canPlay() {
+			return !maid.isSilent();
+		}
+
+		@Override
+		public void tick() {
+			if (maid.isRemoved()) {
+				setDone();
+				return;
+			}
+			this.x = maid.getX();
+			this.y = maid.getY();
+			this.z = maid.getZ();
+		}
+
+		@Override
+		public StaticSound getSoundBuffer() {
+			String packId = maid.getSoundPackId();
+			boolean defaultPack = packId == null || packId.isEmpty() || DEFAULT_PACK_ID.equals(packId);
+			if (!defaultPack) {
+				StaticSound custom = bufferFromPack(packId, eventId);
+				if (custom != null) {
+					return custom;
+				}
+				custom = bufferFromPack(packId, TLM_HURT_ID);
+				if (custom != null) {
+					return custom;
+				}
+			}
+			StaticSound builtin = loadBuiltinTake(take);
+			if (builtin != null) {
+				return builtin;
+			}
+			StaticSound packFallback = bufferFromPack(DEFAULT_PACK_ID, eventId);
+			return packFallback != null ? packFallback : bufferFromPack(DEFAULT_PACK_ID, TLM_HURT_ID);
+		}
+
+		private static StaticSound bufferFromPack(String packId, Identifier soundId) {
+			SoundCache cache = CustomSoundLoader.getSoundCache(packId);
+			return cache != null ? cache.getBuffer(soundId) : null;
+		}
+
+		private static StaticSound loadBuiltinTake(String name) {
+			String path = "/assets/touhou_little_maid/tlm_custom_pack/touhou_little_maid-1.0.0/"
+					+ "assets/touhou_little_maid/sounds/maid/ai/" + name + ".ogg";
+			try (InputStream in = EntityMaid.class.getResourceAsStream(path)) {
+				if (in != null) {
+					try (OggAudioStream stream = new OggAudioStream(in)) {
+						return new StaticSound(stream.readAll(), stream.getFormat());
+					}
+				}
+			} catch (IOException ignored) {
+				// Other TLM versions may supply a different built-in sound pack layout.
+			}
+			return null;
+		}
+	}
+
 	private static void onPlay(PlaySoundEvent event) {
 		SoundInstance sound = event.getSound();
 		Entity maid;
-		if (sound instanceof MaidSoundInstance) {
+		if (sound instanceof RouletteCry) {
+			maid = ((RouletteCry) sound).maid;
+		} else if (sound instanceof MaidSoundInstance) {
 			maid = ((MaidSoundInstance) sound).getMaid();
 		} else if (sound instanceof MaidAISoundInstance && sound instanceof MaidVoiceEntityAccessor) {
 			maid = ((MaidVoiceEntityAccessor) sound).ballsports$voiceEntity();
@@ -84,7 +199,7 @@ final class MaidVoiceClient {
 			event.setSound(null);
 			return;
 		}
-		boolean sports = cardVoice || xiangqiVoice || newVoice
+		boolean sports = sound instanceof RouletteCry || cardVoice || xiangqiVoice || newVoice
 				|| ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
 		boolean inModActivity = inCardRound
 				|| inXiangqiRound

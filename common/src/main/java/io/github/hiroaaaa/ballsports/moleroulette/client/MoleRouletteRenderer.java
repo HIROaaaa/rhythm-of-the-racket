@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.moleroulette.client;
 
+import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.*;
+
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlock;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity;
@@ -196,23 +198,23 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             float tick = resolveAnim.tick();
             float hx = (float) MoleRouletteGeometry.holeLocalX(resolveAnim.resolveRealHole);
             float hz = (float) MoleRouletteGeometry.holeLocalZ(resolveAnim.resolveRealHole);
-            if (resolveAnim.substituteTriggered && tick >= 6 && tick < 12) {
-                float lift = (float) Math.sin(Math.min(1.0F, (tick-6)/12F) * Math.PI) * 0.55F;
+            if (resolveAnim.substituteTriggered && tick >= 6 && tick < IMPACT) {
+                float lift = (float) Math.sin(Math.min(1.0F, (tick-6)/(IMPACT-6)) * Math.PI) * 0.55F;
                 drawBox(matrices.peek(), vc, hx-.34F, deckY+.31F+lift, hz-.05F, hx+.34F, deckY+.4F+lift, hz+.05F,
                         .5F, 0, 1, .25F, 1, 1, 1, light);
                 drawBox(matrices.peek(), vc, hx - 0.15F, deckY + 0.08F + lift, hz - 0.15F,
                         hx + 0.15F, deckY + 0.56F + lift, hz + 0.15F,
                         0.5F, 0.75F, 0.75F, 1.0F, 1.0F, 1.0F, 1.0F, 0xF000F0);
             }
-            if (resolveAnim.isHit && !resolveAnim.substituteTriggered && tick >= (resolveAnim.variant.isWineFoxSpecial() ? 55 : 16) && tick < (resolveAnim.variant.isWineFoxSpecial() ? 68 : 49)) {
+            if (resolveAnim.isHit && !resolveAnim.substituteTriggered && tick >= (resolveAnim.variant.isWineFoxSpecial() ? DROP+6 : RELEASE) && tick < (resolveAnim.variant.isWineFoxSpecial() ? PULL_END-3 : SINK)) {
                 net.minecraft.entity.Entity victim = entity.getWorld().getEntityById(resolveAnim.entityId);
                 float head = victim == null ? deckY + 2 : (float)(victim.getLerpedPos(tickDelta).y
                         - entity.getPos().getY()) + victim.getHeight() + .2F;
                 for (int i = 0; i < 3; i++) {
-                    double theta = p * 16 + i * 2.094;
+                    double theta = p * 35 + i * 2.094;
                     drawFloatingLabel(matrices, consumers, "★", hx + .54F*(float)Math.sin(theta),
                             head + .08F*(float)Math.cos(3*theta), hz + .54F*(float)Math.cos(theta),
-                            0xFFFFD349, .045F);
+                            0xFFFFD349, .066F);
                 }
                 vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
             }
@@ -229,14 +231,17 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
             }
             boolean pull = resolveAnim.variant.isWineFoxSpecial() && resolveAnim.isHit;
-            if (pull && tick < 35) {
+            if (pull && tick < DROP) {
                 matrices.push();
-                matrices.translate(hx, deckY - .72F*Math.max(0, 1-tick/10), hz);
+                float lift = progress(tick,POP,HANG);
+                float grip = progress(tick,GRAB-4,GRAB);
+                float root = deckY-.72F*(1-progress(tick,0,GRAB-4))+.39F*tug(tick);
+                matrices.translate(hx,root+((float)MoleRouletteGeometry.FOX_HOLD_Y-root)*lift,hz);
                 for (int i = 0; i < 5; i++) {
-                    matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(19*(float)Math.sin(.53*tick+i*.49)));
-                    float w = i == 4 ? .12F : .21F;
+                    matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((18-16*grip)*(float)Math.sin(.53*tick+i*.49)));
+                    float w = i == 4 ? .10F : .17F;
                     trim(matrices, vc, -w, 0, -w, w, .27F, w, i >= 3 ? 0xFFF4CC : 0xFF7919, 0xF000F0);
-                    matrices.translate(0, .245, 0);
+                    matrices.translate(0, .235-.16*lift, 0);
                 }
                 matrices.pop();
             }
@@ -251,62 +256,79 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         float tick = anim.tick();
         boolean victim = anim.entityId == actor.getId();
         boolean fox = anim.variant.isWineFoxSpecial();
-        boolean counter = !anim.finale && !anim.isHit && !victim && anim.variant ==
-                io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant.MAID_BONK && tick >= 26 && tick < 45;
-        boolean swing = !anim.finale && victim != anim.isHit && tick < (anim.isHit && fox ? MoleRouletteGeometry.RELEASE : 22);
-        boolean cheer = anim.terminal && !victim && (anim.finale || tick >= 65);
-        m.push();
-        if (swing) {
-            double[] target = MoleRouletteGeometry.holeOffset(anim.resolveTargetHole, anim.facing);
-            net.minecraft.util.math.Vec3d origin = net.minecraft.util.math.Vec3d.ofBottomCenter(anim.pos)
-                    .subtract(actor.getLerpedPos(delta));
-            float raise = Math.min(1, tick / MoleRouletteGeometry.TURN);
-            float release = Math.min(1, Math.max(0, (tick - MoleRouletteGeometry.RELEASE) / 6));
-            float reach = MoleRouletteGeometry.hammerReach(tick);
-            double lift = (1 - reach) * (1.1 + 1.35 * raise - .9 * release);
-            m.translate(origin.x + target[0] * reach, origin.y + MoleRouletteGeometry.DECK_Y + .05 + lift,
-                    origin.z + target[1] * reach);
+        if (anim.finale) {
+            if (victim) return;
+            // Normal handheld-scale toy hammer waving naturally with the winner's raised right arm.
+            io.github.hiroaaaa.ballsports.moleroulette.core.MolePose joints =
+                    MoleRouletteClientAnimator.joints(actor.getId());
+            m.push();
+            m.translate(0, joints.hop, 0);
             m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
-            m.translate(0, 0, (1 - reach) * (.75 - .95 * raise));
-            m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90 * reach - 20 * raise * (1 - reach)));
-            float size = anim.heavy ? 1.85F : 1.44F;
+            m.translate(0.0, actor.getHeight() * 0.78, 0.0);
+            m.multiply(RotationAxis.POSITIVE_Z.rotation(-pose.bodyRotZ));
+            m.translate(-0.31, 0.0, 0.0);
+            m.multiply(RotationAxis.POSITIVE_Z.rotation(-pose.rightArmRotZ));
+            m.multiply(RotationAxis.POSITIVE_Y.rotation(-pose.rightArmRotY));
+            m.multiply(RotationAxis.POSITIVE_X.rotation(pose.rightArmRotX));
+            m.translate(0.0, -0.56, 0.0);
+            m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(155.0F));
+            float size = 0.78F;
             m.scale(size, size, size);
-            // Pin the striking face (8, 12.75, 14.4) in the 16-unit toy hammer model.
-            m.translate(0, -4.75 / 16, -.4);
-            MinecraftClient.getInstance().getItemRenderer().renderItem(new ItemStack(anim.heavy
-                    ? WhacAMole.HAMMER_GOLD : WhacAMole.HAMMER_RED), ModelTransformationMode.NONE, light,
-                    OverlayTexture.DEFAULT_UV, m, buffers, actor.getWorld(), 0);
+            // Align handle grip (y=2.625 in 16-unit model centered at y=8) with the hand.
+            m.translate(0.0, 5.375 / 16.0, 0.0);
+            MinecraftClient.getInstance().getItemRenderer().renderItem(
+                    new ItemStack(anim.heavy ? WhacAMole.HAMMER_GOLD : WhacAMole.HAMMER_RED),
+                    ModelTransformationMode.NONE, light, OverlayTexture.DEFAULT_UV, m, buffers, actor.getWorld(), 0);
             m.pop();
             return;
         }
-        m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
-        float height = actor.getHeight();
-        if (counter || cheer) {
-            m.translate(0, height*.51, 0);
-            m.multiply(RotationAxis.POSITIVE_X.rotation(.81F*pose.bodyRotX));
-            m.translate(0, height*.29, 0);
-            m.multiply(RotationAxis.POSITIVE_X.rotation(pose.rightArmRotX));
-            m.translate(0, -.76, 0);
-            m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(180));
-            if (counter) {
-                VertexConsumer vc = buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
-                trim(m, vc, -.055F, -.47F, -.055F, .055F, .36F, .055F, 0xA45A2B, light);
-                trim(m, vc, -.39F, .14F, -.18F, .39F, .5F, .18F, 0xDE9143, light);
-            } else {
-                float size = anim.heavy ? 1.85F : 1.44F;
-                m.scale(size, size, size);
-                MinecraftClient.getInstance().getItemRenderer().renderItem(new ItemStack(anim.heavy
-                        ? WhacAMole.HAMMER_GOLD : WhacAMole.HAMMER_RED), ModelTransformationMode.NONE, light,
-                        OverlayTexture.DEFAULT_UV, m, buffers, actor.getWorld(), 0);
-            }
-        } else if (fox && !anim.isHit && !victim && tick >= 22 && tick < 53) {
+        boolean counter = !anim.isHit && !victim && anim.variant ==
+                io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant.MAID_BONK
+                && tick >= EMERGE && tick < LAUNCH+5;
+        boolean swing = victim != anim.isHit && tick < (anim.isHit && fox ? GRAB-4 : RELEASE+6);
+        boolean sweep = fox && !anim.isHit && !victim && tick >= EMERGE && tick < LAUNCH+7;
+        if (!counter && !swing && !sweep) return;
+        net.minecraft.util.math.Vec3d origin = net.minecraft.util.math.Vec3d.ofBottomCenter(anim.pos)
+                .subtract(actor.getLerpedPos(delta));
+        m.push();
+        m.translate(origin.x,origin.y,origin.z);
+        if (swing) {
+            double[] face = MoleRouletteGeometry.hammer(anim.resolveTargetHole,anim.facing,anim.isHit,
+                    anim.substituteTriggered,tick);
+            float reach = MoleRouletteGeometry.hammerReach(tick);
+            m.translate(face[0],face[1],face[2]);
+            m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
+            m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90*reach-20*progress(tick,0,WINDUP)*(1-reach)));
+            float size = anim.heavy ? 1.58F : 1.22F;
+            m.scale(size,size,size);
+            // Pin the striking face (8, 12.75, 14.4) in the 16-unit toy hammer model.
+            m.translate(0,-4.75/16,-.4);
+            MinecraftClient.getInstance().getItemRenderer().renderItem(new ItemStack(anim.heavy
+                    ? WhacAMole.HAMMER_GOLD : WhacAMole.HAMMER_RED), ModelTransformationMode.NONE, light,
+                    OverlayTexture.DEFAULT_UV,m,buffers,actor.getWorld(),0);
+        } else {
             VertexConsumer vc = buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
-            m.translate(0, height*.5, 0);
-            m.multiply(RotationAxis.POSITIVE_Y.rotation(pose.tailSweep));
-            for (int i = 0; i < 6; i++) {
-                float w = i == 5 ? .105F : .15F + .025F*i;
-                trim(m, vc, -w, -w, -.31F, w, w, 0, i >= 4 ? 0xFFF4CC : 0xFF801E, 0xF000F0);
-                m.translate(0, .038, -.245);
+            double[] path = MoleRouletteGeometry.counterPosition(anim.resolveRealHole,anim.resolveTargetHole,
+                    anim.facing,anim.variant,tick);
+            if (counter) {
+                double[] face = MoleRouletteGeometry.counterContact(anim.resolveRealHole,anim.resolveTargetHole,
+                        anim.facing,anim.variant,tick);
+                float lift = 1-progress(tick,COUNTER-6,COUNTER)+progress(tick,LAUNCH,LAUNCH+5);
+                m.translate(face[0],face[1]+lift*.79,face[2]);
+                m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
+                m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(75-72*lift));
+                m.translate(0,-.34,-.17);
+                trim(m,vc,-.045F,-.46F,-.045F,.045F,.36F,.045F,0xA45A2B,light);
+                trim(m,vc,-.28F,.18F,-.17F,.28F,.5F,.17F,0xDE9143,light);
+            } else {
+                m.translate(path[0],path[1]+.79,path[2]);
+                m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
+                m.multiply(RotationAxis.POSITIVE_Y.rotation(pose.tailSweep));
+                for (int i=0;i<6;i++) {
+                    float w = i==5 ? .10F : .12F+.017F*i;
+                    trim(m,vc,-w,-w,-.2F,w,w,0,i>=4 ? 0xFFF4CC : 0xFF801E,0xF000F0);
+                    m.translate(0,0,-.17);
+                }
             }
         }
         m.pop();

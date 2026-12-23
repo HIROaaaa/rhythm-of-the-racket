@@ -178,9 +178,15 @@ public final class MoleRouletteServer {
     }
 
     public static java.util.function.Predicate<Entity> clientHidden = entity -> false;
+    public static java.util.function.Predicate<Entity> clientPerforming = entity -> false;
 
     public static boolean concealed(Entity entity) {
         return entity.getWorld().isClient ? clientHidden.test(entity) : isHidden(entity.getUuid());
+    }
+
+    public static boolean noSuffocation(Entity entity) {
+        return concealed(entity) || (entity.getWorld().isClient
+                ? clientPerforming.test(entity) : isProtected(entity.getUuid()));
     }
 
     public static boolean isHidden(UUID id) {

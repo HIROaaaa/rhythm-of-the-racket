@@ -5,8 +5,8 @@ public enum AnimationVariant {
     MAID_BONK(1, false),
     DOLL_SWAP(2, false),
     DODGE_TAUNT(3, false),
-    WINE_FOX_TAIL_WHIP(4, true),
-    WINE_FOX_FLY_KICK(5, true);
+    WINE_FOX_TAIL_PULL(4, true),
+    WINE_FOX_TAIL_WHIP(5, true);
 
     private final int id;
     private final boolean wineFoxSpecial;

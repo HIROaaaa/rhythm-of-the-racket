@@ -75,18 +75,17 @@ public class PlayerEntityModelMixin {
 			model.head.setAngles(pose.headWorldRotX, pose.headWorldRotY, 0);
 			model.hat.copyTransform(model.head);
 			float spread = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.spread(entity.getId());
-			model.rightLeg.roll = spread;
-			model.leftLeg.roll = -spread;
-			model.body.pitch = .19F * pose.bodyRotX;
+			model.body.setAngles(pose.bodyRotX,0,pose.bodyRotZ);
 			model.rightArm.pitch = pose.rightArmRotX;
 			model.leftArm.pitch = pose.leftArmRotX;
 			model.rightArm.yaw = pose.rightArmRotY;
 			model.leftArm.yaw = pose.leftArmRotY;
 			model.rightArm.roll = pose.rightArmRotZ;
 			model.leftArm.roll = pose.leftArmRotZ;
-			model.rightLeg.pitch = -pose.kick;
-			model.leftLeg.pitch = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())
-					? -pose.kick : pose.kick * .4F;
+			io.github.hiroaaaa.ballsports.moleroulette.core.MolePose joints =
+					io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.joints(entity.getId());
+			model.rightLeg.setAngles(joints.rightLeg,0,spread);
+			model.leftLeg.setAngles(joints.leftLeg,0,-spread);
 			model.rightSleeve.copyTransform(model.rightArm);
 			model.leftSleeve.copyTransform(model.leftArm);
 			model.jacket.copyTransform(model.body);

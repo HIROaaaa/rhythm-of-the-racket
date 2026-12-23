@@ -1,0 +1,172 @@
+package io.github.hiroaaaa.ballsports.moleroulette.client;
+
+import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine.EventKind;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.*;
+
+/** One instance per machine and phase. Rendering never initiates playback. */
+public final class MoleRouletteSfx {
+    public static final class Cue {
+        public final int tick;
+        public final String sound;
+        public final float volume, pitch;
+
+        Cue(int tick, String sound, float volume, float pitch) {
+            this.tick = tick;
+            this.sound = sound;
+            this.volume = Math.min(.65F,volume);
+            this.pitch = pitch;
+        }
+    }
+
+    private final List<Cue> cues = new ArrayList<>();
+    private long fired;
+
+    public List<Cue> getCues() {
+        return java.util.Collections.unmodifiableList(cues);
+    }
+
+    private void add(int tick, String id, float volume, float pitch) {
+        if (cues.size() >= Long.SIZE) throw new IllegalStateException("Too many cues");
+        cues.add(new Cue(tick,id,volume,pitch));
+    }
+
+    public boolean advance(int tick, Consumer<Cue> output) {
+        boolean done = true;
+        for (int i=0;i<cues.size();i++) {
+            long bit = 1L<<i;
+            if ((fired & bit) != 0) continue;
+            Cue cue = cues.get(i);
+            if (tick < cue.tick) {
+                done = false;
+                continue;
+            }
+            fired |= bit;
+            // A late spectator must not hear a backlog of hits.
+            if (tick-cue.tick <= 5) output.accept(cue);
+        }
+        return done;
+    }
+
+    private void stars(int start) {
+        for (int i=0;i<4;i++) add(start+7*i,"block.note_block.chime",.19F-i*.025F,i%2==0 ? 1.55F : 1.22F);
+    }
+
+    public MoleRouletteSfx(boolean hit, AnimationVariant variant, boolean heavy, boolean helmet,
+                           boolean finale, MoleFlight flight) {
+        if (finale) {
+            for (int i=0;i<3;i++) {
+                add(3+i*4,"block.note_block.chime",.32F,1+i*.25F);
+                add(4+i*4,"block.note_block.harp",.23F,.75F+i*.18F);
+                add(20+i*5,"block.note_block.flute",.21F,1.19F-i*.23F);
+            }
+            return;
+        }
+        boolean fox = variant.isWineFoxSpecial();
+        int beat = hit ? (fox ? POP : IMPACT) : COUNTER;
+        if (helmet) {
+            add(beat,"item.shield.block",.44F,1.24F);
+            add(beat+1,"block.anvil.land",.17F,1.86F);
+        }
+        if (hit && fox) {
+            add(GRAB,"entity.leash_knot.place",.37F,.9F);
+            add(TUG_ONE,"entity.slime.squish_small",.36F,.83F);
+            add(TUG_ONE,"touhou_little_maid:maid.ai.hurt",.58F,1);
+            add(TUG_TWO,"entity.leash_knot.place",.28F,1.33F);
+            add(TUG_TWO+1,"entity.slime.squish_small",.32F,1.27F);
+            add(POP,"block.bubble_column.bubble_pop",.6F,1.56F);
+            add(POP+1,"entity.fishing_bobber.retrieve",.31F,1.48F);
+            add(POP,"touhou_little_maid:maid.ai.hurt_player",.6F,1);
+            add(FOX_SINK,"block.note_block.chime",.2F,1.45F);
+            return;
+        }
+        add(WINDUP+2,"entity.player.attack.sweep",.34F,1.45F);
+        if (hit) {
+            if (variant == AnimationVariant.DOLL_SWAP) {
+                add(IMPACT,"block.wood.break",.49F,1.34F);
+                add(IMPACT+2,"block.grass.break",.32F,1.2F);
+                return;
+            }
+            if (heavy) {
+                add(IMPACT,"block.anvil.place",.43F,.66F);
+                add(IMPACT+1,"entity.player.attack.strong",.38F,.85F);
+                add(IMPACT+3,"entity.zombie.break_wooden_door",.13F,.68F);
+            } else {
+                add(IMPACT,"block.bamboo_wood.hit",.53F,1.19F);
+                add(IMPACT+1,"block.note_block.bass",.43F,.84F);
+                add(IMPACT+2,"entity.player.attack.crit",.29F,1.24F);
+            }
+            stars(RELEASE+4);
+            return;
+        }
+        add(IMPACT,"block.wooden_trapdoor.close",.48F,.92F);
+        add(IMPACT+2,"block.note_block.flute",.26F,1.07F);
+        add(IMPACT+6,"block.note_block.flute",.25F,.68F);
+        if (variant == AnimationVariant.MAID_BONK) {
+            add(EMERGE,"block.wood.step",.33F,1.48F);
+            add(EMERGE+4,"block.wood.step",.29F,1.72F);
+            add(COUNTER,"block.wood.hit",.57F,.87F);
+            add(COUNTER+1,"block.note_block.basedrum",.46F,.78F);
+            add(COUNTER+2,"entity.player.attack.crit",.29F,1.2F);
+        } else {
+            if (fox) {
+                add(COUNTER-6,"entity.player.attack.sweep",.39F,1.7F);
+                add(COUNTER-3,"block.amethyst_block.chime",.39F,1.37F);
+            } else add(EMERGE,"entity.firework_rocket.launch",.12F,1.68F);
+            add(COUNTER,"entity.player.attack.knockback",.52F,.88F);
+            add(COUNTER+1,"entity.generic.explode",.09F,.7F);
+        }
+        if (flight == null) return;
+        int at = flight.impact;
+        if (flight.wall()) {
+            add(at,"entity.player.big_fall",.48F,.78F);
+            add(at+1,"block.stone.break",.36F,.91F);
+            add(at+SPLAT_HOLD,"block.sand.step",.38F,.55F);
+            add(at+SPLAT_HOLD+9,"block.sand.step",.29F,.51F);
+        } else {
+            add(at,"block.mud.fall",.57F,.88F);
+            add(at+1,"entity.player.small_fall",.42F,1.12F);
+            add(at+2,"entity.slime.squish_small",.32F,1.24F);
+            stars(at+6);
+        }
+    }
+
+    public MoleRouletteSfx(EventKind kind) {
+        switch (kind) {
+            case ITEM_MAGNIFY:
+                add(0,"block.amethyst_cluster.hit",.45F,1.47F);
+                break;
+            case ITEM_DECOY_BELL:
+                add(0,"block.bell.use",.23F,1.67F);
+                add(2,"block.note_block.bell",.31F,1.49F);
+                break;
+            case ITEM_BOARD:
+                add(0,"block.wood.place",.4F,.94F);
+                add(3,"block.wood.place",.36F,1.21F);
+                break;
+            case ITEM_CARROT:
+                add(0,"entity.generic.eat",.4F,1.23F);
+                add(4,"entity.experience_orb.pickup",.27F,1.35F);
+                break;
+            case ITEM_MALLET:
+                add(0,"block.anvil.place",.3F,1.25F);
+                add(2,"entity.player.attack.strong",.18F,.92F);
+                break;
+            case ITEM_HELMET:
+                add(0,"item.armor.equip_iron",.45F,1.15F);
+                add(2,"item.shield.block",.18F,1.38F);
+                break;
+            case ITEM_SUBSTITUTE:
+                add(0,"block.wool.place",.34F,1.35F);
+                add(2,"block.note_block.harp",.18F,1.45F);
+                break;
+            default:
+                break;
+        }
+    }
+}

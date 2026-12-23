@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.moleroulette;
 
+import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.*;
+
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
@@ -218,7 +220,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             side0Name = player.getName().getString();
             MoleRouletteServer.track(this);
             player.sendMessage(Text.translatable("message.ballsports.mole_roulette.waiting_p2").formatted(Formatting.AQUA), true);
-            playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), 0.45F, 1.2F);
             broadcastSync();
             return;
         }
@@ -368,7 +369,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             pendingDecoyRevealHole = -1;
             if (hole >= 0 && hole < MoleRouletteGeometry.HOLE_COUNT) {
                 Vec3d hp = holeWorldPos(hole);
-                playSoundAt(sw, hp, SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 0.55F, 1.55F);
                 spawnParticles(sw, ParticleTypes.NOTE, hp.x, hp.y + 0.55, hp.z, 8, 0.22, 0.18, 0.22);
                 spawnParticles(sw, ParticleTypes.CLOUD, hp.x, hp.y + 0.30, hp.z, 6, 0.18, 0.12, 0.18);
                 sendEventPacket(sw, MoleRouletteEngine.EventKind.ITEM_DECOY_BELL, -1, hole, 0,
@@ -376,24 +376,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             }
         }
         positionEntitiesForPhase(sw);
-        if (next == MolePhase.RESOLVE_HIT || next == MolePhase.RESOLVE_MISS) {
-            if (maidId != null) {
-                Entity maid = sw.getEntity(maidId);
-                if (maid != null) {
-                    boolean maidHit = (next == MolePhase.RESOLVE_HIT && engine.getHiderSide() == 1);
-                    String voiceKey = next == MolePhase.RESOLVE_HIT
-                            ? (maidHit ? "voice.ballsports.mole_roulette.hit_taken" : "voice.ballsports.mole_roulette.hit_landed")
-                            : (engine.getAttackerSide() == 1 ? "voice.ballsports.mole_roulette.counter" : "voice.ballsports.mole_roulette.miss");
-                    MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, voiceKey,
-                            collectHumans(), SUBTITLE_RADIUS, false, true);
-                }
-            }
-        } else if (next == MolePhase.MATCH_END) {
+        if (next == MolePhase.MATCH_END) {
             int winner = engine.getWinnerSide();
             lastWinnerSide = winner;
             String winName = winner == 0 ? side0Name : side1Name;
             notifyHumans(sw, "message.ballsports.mole_roulette.match_end", Formatting.GOLD, winName);
-            playSoftSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 0.60F, 1.25F);
             spawnParticles(sw, ParticleTypes.HAPPY_VILLAGER, pos.getX() + 0.5, pos.getY() + 1.35, pos.getZ() + 0.5,
                     18, 0.85, 0.35, 0.85);
             if (maidId != null) {
@@ -771,14 +758,13 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         Entity a = findEntity(sw, side == 0 ? side0Uuid : side1Uuid);
         Entity h = findEntity(sw, side == 0 ? side1Uuid : side0Uuid);
         if (a == null || h == null) return;
-        Vec3d center = centerPodiumPos();
         int resolveTargetHole = engine.strikeHole();
         int resolveRealHole = engine.getHiddenHoleServerOnly();
         Vec3d strike = holePopPos(resolveTargetHole);
         Vec3d hole = engine.getPhase() == MolePhase.RESOLVE_HIT ? strike : holePopPos(resolveRealHole);
-        double depth = hole.y - centerAnchorPos().y;
-        Vec3d dest = hole;
-        Vec3d attackerPos = center;
+        Vec3d origin = Vec3d.ofBottomCenter(pos);
+        int facingYaw = MoleRouletteBlock.facingToYawDegrees(facing());
+        Vec3d dest;
         float yaw = MoleRouletteGeometry.yawToFaceHole(resolveTargetHole, MoleRouletteBlock.facingToYawDegrees(facing()));
         float turn = facingYawTowardCenter(hole);
         AnimationVariant variant = engine.getResolveVariant();
@@ -789,60 +775,54 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             windupYaw = a.getYaw();
             flight = hit ? null : planFlight(sw, a, resolveRealHole);
         }
-        yaw = windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw-windupYaw) * (float)ramp(t, 0, MoleRouletteGeometry.TURN);
-        boolean terminal = engine.resolveTicks() == 80;
-        int impactTick = hit ? MoleRouletteGeometry.IMPACT : 38;
-        if (t == MoleRouletteGeometry.IMPACT && !hit) {
-            playSoundAt(sw, strike, SoundEvents.BLOCK_NOTE_BLOCK_BASS.value(), .5F, .72F);
-            spawnParticles(sw, ParticleTypes.POOF, strike.x, strike.y, strike.z, 12, .24, .08, .24);
+        yaw = windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw-windupYaw)*progress(t,0,WINDUP);
+        double[] step = MoleRouletteGeometry.step(resolveTargetHole,facingYaw,hit && fox,t);
+        Vec3d attackerPos = origin.add(step[0],step[1],step[2]);
+        int impactTick = hit ? (fox ? POP : IMPACT) : COUNTER;
+        if (t == IMPACT && !hit) {
+            double[] face = MoleRouletteGeometry.hammer(resolveTargetHole,facingYaw,false,false,t);
+            Vec3d rim = origin.add(face[0],face[1],face[2]);
+            spawnParticles(sw, ParticleTypes.POOF, rim.x, rim.y, rim.z, 12, .19, .08, .19);
         }
         if (t == impactTick) {
-            Vec3d impact = hit ? strike : center.add(0, 1.1, 0);
+            if (maidId != null) {
+                Entity maid = sw.getEntity(maidId);
+                if (maid != null) {
+                    String line = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.reaction(hit,side,1);
+                    MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.mole_roulette."+line,
+                            collectHumans(), SUBTITLE_RADIUS, false, true);
+                }
+            }
+            double[] point = hit ? MoleRouletteGeometry.hammer(resolveTargetHole,facingYaw,true,
+                    variant == AnimationVariant.DOLL_SWAP,IMPACT)
+                    : MoleRouletteGeometry.counterContact(resolveRealHole,resolveTargetHole,facingYaw,variant,t);
+            Vec3d impact = origin.add(point[0],point[1],point[2]);
             if (variant == AnimationVariant.DOLL_SWAP) {
-                playSoundAt(sw, impact, SoundEvents.ENTITY_ITEM_BREAK, .55F, 1.15F);
                 spawnParticles(sw, new net.minecraft.particle.ItemStackParticleEffect(ParticleTypes.ITEM,
                         net.minecraft.item.Items.WHEAT.getDefaultStack()), impact.x, impact.y, impact.z, 20, .2, .25, .2);
             } else {
-                playSoundAt(sw, impact, helmetImpact ? SoundEvents.BLOCK_ANVIL_LAND : SoundEvents.BLOCK_WOOD_HIT,
-                        helmetImpact ? .28F : .55F, helmetImpact ? 1.75F : .9F);
                 spawnParticles(sw, helmetImpact ? ParticleTypes.ELECTRIC_SPARK : ParticleTypes.CRIT,
                         impact.x, impact.y, impact.z, 16, .2, .2, .2);
             }
         }
         if (hit) {
-            boolean doll = variant == AnimationVariant.DOLL_SWAP;
-            double rise = ramp(t, fox ? 31 : 6, fox ? 9 : 6);
-            double bounce = ramp(t, fox ? 40 : MoleRouletteGeometry.RELEASE, fox ? 18 : 16);
-            double sink = terminal ? 0 : ramp(t, fox ? 60 : 44, 15);
-            double lift = fox ? rise : .69 * rise + .31 * ramp(t, MoleRouletteGeometry.RELEASE, 5);
-            if (doll) lift = 0;
-            dest = hole.add(0, -depth * (1 - lift * (1-sink)) + (doll ? 0 : fox ? 6 : 3) * bounce * (1-bounce), 0);
-            if (fox) {
-                attackerPos = center.lerp(hole, .34 * ramp(t, 12, 8) * (1-ramp(t, 26, 8)));
-                if (t >= 22 && t < 34 && t%2 == 0) {
-                    spawnParticles(sw, new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
-                            net.minecraft.block.Blocks.DIRT.getDefaultState()), hole.x, hole.y, hole.z, 8, .15, .1, .15);
-                    spawnParticles(sw, ParticleTypes.SPLASH, hole.x, hole.y+.6, hole.z, 6, .15, .2, .15);
-                }
-                if (t == 34) playSoundAt(sw, hole, SoundEvents.ENTITY_ITEM_PICKUP, .55F, 1.55F);
-            }
-            if (helmetImpact) attackerPos = attackerPos.lerp(center.subtract(hole.subtract(center).multiply(.4)),
-                    Math.sin(Math.PI*ramp(t, MoleRouletteGeometry.RELEASE, 14)));
-            if (terminal && t >= 50) {
-                double fly = ramp(t, 50, 16);
-                dest = dest.lerp(landing(sw, h, 1-side), fly).add(0, 13*fly*(1-fly), 0);
+            double[] peek = MoleRouletteGeometry.peek(resolveRealHole,facingYaw,h.getHeight(),fox,
+                    variant == AnimationVariant.DOLL_SWAP,t);
+            dest = origin.add(peek[0],peek[1],peek[2]);
+            if (fox && (Math.abs(t-TUG_ONE) <= 3 || Math.abs(t-TUG_TWO) <= 3) && t%2 == 0) {
+                spawnParticles(sw, new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
+                        Blocks.DIRT.getDefaultState()), hole.x,hole.y+.2,hole.z,9,.18,.14,.18);
+                spawnParticles(sw, ParticleTypes.SPLASH, hole.x,hole.y+.6,hole.z,6,.15,.2,.15);
             }
         } else {
             boolean bonk = variant == AnimationVariant.MAID_BONK;
-            double u = ramp(t, 23, bonk ? 10 : 15);
-            int facingYaw = MoleRouletteBlock.facingToYawDegrees(facing());
-            int hidden = engine.getHiddenHoleServerOnly();
-            double[] path = MoleRouletteGeometry.counterPosition(hidden, engine.strikeHole(), facingYaw, variant, t);
-            dest = Vec3d.ofBottomCenter(pos).add(path[0], path[1], path[2]);
+            double u = progress(t,EMERGE,COUNTER);
+            double[] path = MoleRouletteGeometry.counterPosition(resolveRealHole,resolveTargetHole,facingYaw,variant,t);
+            dest = origin.add(path[0],path[1],path[2]);
             if (bonk) turn = facingYawTowardCenter(dest);
             if (fox) {
-                turn += 360 * u;
-                if (t >= 26 && t <= 38) {
+                turn += 180*u;
+                if (t >= EMERGE && t <= COUNTER) {
                     for (int j = 0; j < 4; j++) {
                         double angle = (u - j/60.0)*Math.PI*2;
                         spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
@@ -852,23 +832,22 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 }
             }
             double[] victim = flight.at(t);
-            attackerPos = Vec3d.ofBottomCenter(pos).add(victim[0], victim[1], victim[2]);
-            if (t >= 42) yaw = flight.yaw();
+            if (t >= LAUNCH) {
+                attackerPos = origin.add(victim[0],victim[1],victim[2]);
+                yaw = flight.yaw();
+            }
             if (t == flight.impact) {
                 Vec3d contact = attackerPos.add(0, flight.wall() ? .9 : .1, 0);
-                playSoundAt(sw, contact, flight.wall() ? SoundEvents.BLOCK_ANVIL_LAND
-                        : SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), .58F, flight.wall() ? .55F : 1.6F);
                 spawnParticles(sw, ParticleTypes.POOF, contact.x, contact.y, contact.z, 22, .45, .32, .45);
                 spawnParticles(sw, new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
                         (flight.wall() ? Blocks.STONE : Blocks.DIRT).getDefaultState()),
                         contact.x, contact.y, contact.z, 36, .44, .34, .44);
             }
-            if (!bonk && t >= 31 && t <= 39) {
+            if (!bonk && t >= COUNTER-6 && t <= COUNTER) {
                 spawnParticles(sw, ParticleTypes.CLOUD, dest.x, dest.y+.24, dest.z, 5, .34, .06, .34);
             }
         }
         if (t < 6) dest = hideOrigin.lerp(dest, ramp(t, 0, 6));
-        if (terminal && t == 65) playSoundAt(sw, center, SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), .55F, 1.45F);
         safeTeleport(sw, a, attackerPos, yaw);
         safeTeleport(sw, h, dest, turn);
     }
@@ -933,7 +912,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 case ITEM_MAGNIFY: {
                     if (ev.hole >= 0) {
                         Vec3d hp = holeWorldPos(ev.hole);
-                        playSoundAt(sw, hp, SoundEvents.ITEM_SPYGLASS_USE, 0.50F, 1.20F);
                         spawnParticles(sw, ParticleTypes.END_ROD, hp.x, hp.y + 0.40, hp.z, 8, 0.16, 0.18, 0.16);
                     }
                     sendEventPacket(sw, ev.kind, ev.side, ev.hole, ev.amount, ev.variant, false, false);
@@ -942,14 +920,12 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 case ITEM_BOARD: {
                     if (ev.hole >= 0) {
                         Vec3d hp = holeWorldPos(ev.hole);
-                        playSoundAt(sw, hp, SoundEvents.BLOCK_WOOD_PLACE, 0.50F, 0.85F);
                         spawnParticles(sw, ParticleTypes.CLOUD, hp.x, hp.y + 0.25, hp.z, 5, 0.18, 0.08, 0.18);
                     }
                     sendEventPacket(sw, ev.kind, ev.side, ev.hole, ev.amount, ev.variant, false, false);
                     break;
                 }
                 case ITEM_MALLET:
-                    playSoftSound(SoundEvents.BLOCK_ANVIL_PLACE, 0.30F, 1.25F);
                     sendEventPacket(sw, ev.kind, ev.side, -1, ev.amount, ev.variant, false, false);
                     break;
                 case ITEM_DECOY_BELL:
@@ -962,15 +938,14 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                     ServerPlayerEntity hider = findPlayer(sw, ev.side == 0 ? side0Uuid : side1Uuid);
                     if (hider != null) {
                         hider.sendMessage(Text.translatable("message.ballsports.mole_roulette.doll_ready").formatted(Formatting.LIGHT_PURPLE), true);
+                        sendEventToPlayer(hider, ev.kind, ev.side, -1, ev.amount, ev.variant, false, false);
                     }
                     break;
                 }
                 case ITEM_HELMET:
-                    playSoftSound(SoundEvents.ITEM_ARMOR_EQUIP_IRON.value(), 0.45F, 1.15F);
                     sendEventPacket(sw, ev.kind, ev.side, -1, ev.amount, ev.variant, false, false);
                     break;
                 case ITEM_CARROT:
-                    playSoftSound(SoundEvents.ENTITY_GENERIC_EAT, 0.45F, 1.15F);
                     sendEventPacket(sw, ev.kind, ev.side, -1, ev.amount, ev.variant, false, false);
                     break;
                 case RESOLVE_HIT: {
@@ -985,7 +960,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                     break;
                 }
                 case ROLE_SWAPPED:
-                    playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), 0.45F, 1.45F);
                     break;
                 default:
                     break;
@@ -1103,17 +1077,22 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             if (player.isDisconnected() || player.squaredDistanceTo(center) > SYNC_RADIUS_SQ) {
                 continue;
             }
-            BallSportsServices.PLATFORM.sendToPlayer(player, MoleRouletteNet.S2C_EVENT, buf -> {
-                buf.writeBlockPos(pos);
-                buf.writeByte(kind.ordinal());
-                buf.writeByte(side);
-                buf.writeByte(hole);
-                buf.writeByte(amount);
-                buf.writeByte(variant.getId());
-                buf.writeBoolean(subTrig);
-                buf.writeBoolean(helmTrig);
-            });
+            sendEventToPlayer(player, kind, side, hole, amount, variant, subTrig, helmTrig);
         }
+    }
+
+    private void sendEventToPlayer(ServerPlayerEntity player, MoleRouletteEngine.EventKind kind, int side, int hole,
+                                   int amount, AnimationVariant variant, boolean subTrig, boolean helmTrig) {
+        BallSportsServices.PLATFORM.sendToPlayer(player, MoleRouletteNet.S2C_EVENT, buf -> {
+            buf.writeBlockPos(pos);
+            buf.writeByte(kind.ordinal());
+            buf.writeByte(side);
+            buf.writeByte(hole);
+            buf.writeByte(amount);
+            buf.writeByte(variant.getId());
+            buf.writeBoolean(subTrig);
+            buf.writeBoolean(helmTrig);
+        });
     }
 
     public void applyClientSync(MoleViewSnapshot snap, String name0, String name1,

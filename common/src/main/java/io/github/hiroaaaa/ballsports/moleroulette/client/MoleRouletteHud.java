@@ -139,13 +139,13 @@ public final class MoleRouletteHud {
             int col = i < hp ? (hp <= 2 ? 0xFFEF4444 : (side == 0 ? 0xFFF97316 : 0xFF38BDF8)) : 0xFF1F2937;
             context.fill(px, y + 15, px + 9, y + 21, col);
         }
-        if (view.helmetActive[side]) {
+        if (view.phase != MolePhase.MATCH_END && view.helmetActive[side]) {
             context.drawTextWithShadow(mc.textRenderer, "🛡", x + 76, y + 14, 0xFF4ADE80);
         }
-        if (isAtk && view.heavyMalletActive) {
+        if (view.phase != MolePhase.MATCH_END && isAtk && view.heavyMalletActive) {
             context.drawTextWithShadow(mc.textRenderer, "+1", x + 90, y + 14, 0xFFF87171);
         }
-        if (!isAtk && view.substituteVisibleToViewer && view.viewerSide == side) {
+        if (view.phase != MolePhase.MATCH_END && !isAtk && view.substituteVisibleToViewer && view.viewerSide == side) {
             context.drawTextWithShadow(mc.textRenderer, "DOLL", x + 98, y + 14, 0xFFC084FC);
         }
 
