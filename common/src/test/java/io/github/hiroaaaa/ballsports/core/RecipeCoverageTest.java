@@ -319,7 +319,22 @@ public class RecipeCoverageTest {
 
         // Verify every survival-obtainable registered item has a recipe.
         List<String> missingItems = new ArrayList<String>();
+        // Match-issued props have no survival crafting recipe.
+        Set<String> props = new HashSet<String>(Arrays.asList(
+                "magnifying_glass", "hole_board", "heavy_mallet", "decoy_bell",
+                "substitute_doll", "safety_helmet", "healing_carrot"));
+        Path assets = resolveModulePath("common/src/main/resources/assets/ballsports");
+        for (String prop : props) {
+            assertTrue(items.contains(prop), prop);
+            java.awt.image.BufferedImage icon = javax.imageio.ImageIO.read(assets.resolve("textures/item/" + prop + ".png").toFile());
+            assertEquals(16, icon.getWidth());
+            assertEquals(16, icon.getHeight());
+            String model = new String(Files.readAllBytes(assets.resolve("models/item/" + prop + ".json")), StandardCharsets.UTF_8);
+            assertEquals("ballsports:item/" + prop, com.google.gson.JsonParser.parseString(model).getAsJsonObject()
+                    .getAsJsonObject("textures").get("layer0").getAsString());
+        }
         for (String itemId : items) {
+            if (props.contains(itemId)) continue;
             if (SPECIAL_RECIPE_ITEMS.contains(itemId)) {
                 continue;
             }

@@ -65,7 +65,7 @@ public class PlayerEntityModelMixin {
 		io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose pose =
 				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
 		if (pose != null) {
-			model.body.pitch = pose.bodyRotX;
+			model.body.pitch = .19F * pose.bodyRotX;
 			model.rightArm.pitch = pose.rightArmRotX;
 			model.leftArm.pitch = pose.leftArmRotX;
 			model.rightArm.yaw = pose.rightArmRotY;

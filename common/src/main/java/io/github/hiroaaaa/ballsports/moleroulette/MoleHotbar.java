@@ -1,0 +1,71 @@
+package io.github.hiroaaaa.ballsports.moleroulette;
+
+import io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.NbtComponent;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtList;
+import net.minecraft.server.network.ServerPlayerEntity;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+public final class MoleHotbar {
+    private static final String MARK = "ballsports:roulette";
+    private static final Map<ServerPlayerEntity, HotbarOverlay<ItemStack>> ACTIVE = new WeakHashMap<>();
+
+    private MoleHotbar() {}
+
+    public static boolean marked(ItemStack stack) {
+        NbtComponent data = stack.get(DataComponentTypes.CUSTOM_DATA);
+        return data != null && data.copyNbt().contains(MARK);
+    }
+
+    static void sync(ServerPlayerEntity player, List<MoleItemType> items) {
+        if (player == null || !player.isAlive()) return;
+        List<ItemStack> props = new ArrayList<>();
+        for (MoleItemType item : items) {
+            ItemStack stack = MoleRoulette.PROPS[item.getId()].getDefaultStack();
+            NbtComponent.set(DataComponentTypes.CUSTOM_DATA, stack, tag -> tag.putUuid(MARK, player.getUuid()));
+            props.add(stack);
+        }
+        ACTIVE.computeIfAbsent(player, p -> new HotbarOverlay<>()).sync(player.getInventory().main, props);
+        player.playerScreenHandler.syncState();
+    }
+
+    // Keep borrowed originals out of vanilla death drops, including when keepInventory is false.
+    public static int beforeDeath(ServerPlayerEntity player) {
+        HotbarOverlay<ItemStack> overlay = ACTIVE.get(player);
+        if (overlay == null) return 0;
+        return overlay.suspendForDrops(player.getInventory().main, ItemStack.EMPTY);
+    }
+
+    public static void restore(ServerPlayerEntity player) {
+        HotbarOverlay<ItemStack> overlay = ACTIVE.remove(player);
+        if (overlay == null) return;
+        overlay.sync(player.getInventory().main, Collections.emptyList());
+        player.playerScreenHandler.syncState();
+    }
+
+    // Persist the original inventory directly, even if shutdown saves before disconnect.
+    public static void save(ServerPlayerEntity player, NbtCompound tag) {
+        HotbarOverlay<ItemStack> overlay = ACTIVE.get(player);
+        if (overlay == null) return;
+        NbtList inventory = tag.getList("Inventory", NbtElement.COMPOUND_TYPE);
+        overlay.writeOriginals((slot, stack) -> {
+            inventory.removeIf(entry -> ((NbtCompound)entry).getByte("Slot") == slot);
+            if (!stack.isEmpty()) {
+                NbtCompound entry = (NbtCompound)stack.encode(player.getRegistryManager());
+                entry.putByte("Slot", slot.byteValue());
+                inventory.add(entry);
+            }
+        });
+        tag.put("Inventory", inventory);
+    }
+}

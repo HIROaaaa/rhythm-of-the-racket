@@ -3,6 +3,9 @@ package io.github.hiroaaaa.ballsports.moleroulette.client;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 
@@ -14,7 +17,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * Both actors share one clock, including the impact hold.
  */
 public final class MoleRouletteClientAnimator {
-    private static final long TICK = 50_000_000L;
+    private static double clock() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return mc.world == null ? 0 : mc.world.getTime() + (double)mc.getRenderTickCounter().getTickDelta(false);
+    }
 
     public static final class ResolveAnim {
         public final BlockPos pos;
@@ -23,7 +29,7 @@ public final class MoleRouletteClientAnimator {
         public final boolean isHit;
         public final boolean substituteTriggered;
         public final AnimationVariant variant;
-        public final long startNanos;
+        public final double startTick;
         public final int duration;
         public final boolean terminal;
 
@@ -37,11 +43,11 @@ public final class MoleRouletteClientAnimator {
             this.variant = variant == null ? AnimationVariant.STANDARD : variant;
             this.terminal = terminal;
             duration = io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine.duration(isHit, variant, terminal);
-            startNanos = System.nanoTime() - (duration-remaining)*TICK;
+            startTick = clock() - (duration-remaining);
         }
 
         public float tick() {
-            return MathHelper.clamp((System.nanoTime()-startNanos)/(float)TICK, 0, duration);
+            return MathHelper.clamp((float)(clock()-startTick), 0, duration);
         }
 
         public float progress() {
@@ -56,11 +62,27 @@ public final class MoleRouletteClientAnimator {
     private static final Map<BlockPos, ResolveAnim> MACHINE_ANIMS = new ConcurrentHashMap<BlockPos, ResolveAnim>();
     private static final Map<Integer, ResolveAnim> ENTITY_ANIMS = new ConcurrentHashMap<Integer, ResolveAnim>();
 
+    private static final Map<Integer, Runnable> RESTORE = new java.util.HashMap<>();
+
+    public static void afterRender(int id, Runnable restore) {
+        RESTORE.putIfAbsent(id, restore);
+    }
+
+    public static void finishRender(int id) {
+        Runnable restore = RESTORE.remove(id);
+        if (restore != null) restore.run();
+    }
+
     private MoleRouletteClientAnimator() {
     }
 
     public static void triggerResolve(BlockPos pos, int partnerId, int entityId, int hole, boolean isHit,
                                       boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining) {
+        ResolveAnim previous = getMachineAnim(pos);
+        if (previous != null && previous.entityId == entityId && previous.variant == variant
+                && previous.isHit == isHit && ENTITY_ANIMS.get(partnerId) == previous
+                && Math.abs(previous.duration - previous.tick() - remaining) < 2) return;
+        stop(pos);
         ResolveAnim anim = new ResolveAnim(pos, entityId, hole, isHit, substituteTriggered, variant, terminal, remaining);
         if (pos != null) {
             MACHINE_ANIMS.put(pos, anim);
@@ -72,7 +94,8 @@ public final class MoleRouletteClientAnimator {
     }
 
     public static void stop(BlockPos pos) {
-        if (MACHINE_ANIMS.remove(pos) != null) ENTITY_ANIMS.values().removeIf(a -> a.pos.equals(pos));
+        MACHINE_ANIMS.remove(pos);
+        ENTITY_ANIMS.values().removeIf(a -> a.pos.equals(pos));
     }
 
     public static ResolveAnim getMachineAnim(BlockPos pos) {
@@ -117,13 +140,22 @@ public final class MoleRouletteClientAnimator {
             out.rightArmRotZ = victim ? .45F : .85F + .38F*(float)Math.sin(t);
             out.kick = victim ? 1.45F : 0;
         } else if (victim != anim.isHit) {
-            float pull = fox && anim.isHit ? ramp(t, 23, 10) : 0;
-            out.rightArmRotX = out.leftArmRotX = -(2.9F*raise - 1.8F*strike*strike + pull)*hold - recoil;
+            float pull = fox && anim.isHit ? ramp(t, 14, 6) : 0;
+            out.rightArmRotX = out.leftArmRotX = -(3.18F*raise - 1.85F*strike*strike)*hold - recoil;
             out.rightArmRotY = -.38F*hold;
             out.leftArmRotY = -out.rightArmRotY;
-            out.bodyRotX = (.48F*strike - 1.15F*pull)*hold - recoil;
+            out.bodyRotX = (.95F*strike - .23F*raise)*hold - 1.18F*recoil;
+            if (pull > 0) {
+                float tug = .5F + .5F*(float)Math.cos((t-23)*.93);
+                out.bodyRotX = (.62F - 1.65F*tug)*pull*hold;
+                out.rightArmRotX = out.leftArmRotX = -(1.67F-.55F*tug)*hold;
+            }
+            if (!anim.isHit && t >= 38) {
+                out.leftArmRotZ = -1.5F*recoil;
+                out.rightArmRotZ = 1.5F*recoil;
+            }
         } else if (anim.isHit && !anim.substituteTriggered) {
-            out.bodyRotX = .65F*recoil;
+            out.bodyRotX = -.98F*recoil;
             out.rightArmRotX = out.leftArmRotX = -2.35F*recoil;
             out.rightArmRotZ = .65F*recoil;
             out.leftArmRotZ = -.65F*recoil;
@@ -131,15 +163,37 @@ public final class MoleRouletteClientAnimator {
         } else if (!anim.isHit && anim.variant == AnimationVariant.MAID_BONK) {
             float blow = ramp(t, 32, 6);
             out.rightArmRotX = out.leftArmRotX = -(2.9F-1.7F*blow)*arc;
-            out.bodyRotX = .6F*arc*blow;
+            out.bodyRotX = (.83F*(1-ramp(t, 28, 4)) + .84F*blow)*arc;
+            out.kick = .86F*(float)Math.sin(t*1.35)*arc*(1-ramp(t, 30, 3));
         } else if (!anim.isHit) {
-            out.bodyRotX = -.48F*arc;
+            out.bodyRotX = -.87F*arc;
             out.rightArmRotZ = -1.3F*arc;
             out.leftArmRotZ = 1.3F*arc;
             if (fox) out.tailSweep = (3.4F*ramp(t, 30, 8)-1.7F)*arc;
-            else out.kick = 1.65F*arc;
+            else out.kick = 1.48F*arc;
         }
         return out;
+    }
+
+    // Apply in body-local space, outside model setup so even a custom rig follows the stunt.
+    public static void transform(LivingEntity actor, MatrixStack matrices, float delta, net.minecraft.client.render.VertexConsumerProvider buffers, int light) {
+        EntityAnimCache.BonePose pose = sampleMaid(actor);
+        if (pose == null) return;
+        ResolveAnim anim = ENTITY_ANIMS.get(actor.getId());
+        float yaw = MathHelper.lerpAngleDegrees(delta, actor.prevBodyYaw, actor.bodyYaw);
+        float t = anim.tick();
+        MoleRouletteRenderer.actorProps(actor, matrices, buffers, light, yaw, anim, pose);
+        float bank = 0;
+        if (!anim.isHit) {
+            if (anim.entityId == actor.getId()) bank = 78*ramp(t, 38, 8)*(1-ramp(t, 56, 9));
+            else if (anim.variant.isWineFoxSpecial()) bank = -72*ramp(t, 23, 8)*(1-ramp(t, 41, 13));
+        }
+        matrices.translate(0, actor.getHeight()*.51, 0);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
+        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(bank));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotation(.81F*pose.bodyRotX));
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
+        matrices.translate(0, -actor.getHeight()*.51, 0);
     }
 
     private static float ramp(float t, int start, int duration) {
@@ -158,6 +212,8 @@ public final class MoleRouletteClientAnimator {
     }
 
     public static void clear() {
+        RESTORE.values().forEach(Runnable::run);
+        RESTORE.clear();
         MACHINE_ANIMS.clear();
         ENTITY_ANIMS.clear();
     }

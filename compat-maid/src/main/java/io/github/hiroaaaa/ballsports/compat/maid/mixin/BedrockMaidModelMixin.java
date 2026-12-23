@@ -9,12 +9,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 注入 TLM 默认 BedrockModel#setupAnim 末尾，把女仆挥拍与胜利庆祝写入左右臂及躯干骨骼。
+ * The Mob path returns immediately after playMaidAnimation, before the final chair return.
  */
 @Mixin(BedrockModel.class)
 public abstract class BedrockMaidModelMixin {
 
-	@Inject(method = "setupAnim(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+	@Inject(method = "setupAnim(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("RETURN"))
 	private void ballsports$applyBedrockMaidAnim(LivingEntity entity, float limbSwing, float limbSwingAmount,
 												 float ageInTicks, float netHeadYaw, float headPitch,
 												 CallbackInfo ci) {

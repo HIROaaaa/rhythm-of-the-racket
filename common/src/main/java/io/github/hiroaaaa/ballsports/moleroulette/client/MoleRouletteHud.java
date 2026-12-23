@@ -154,7 +154,9 @@ public final class MoleRouletteHud {
                     context.drawTextWithShadow(mc.textRenderer, label, x + 4, row + 1, color);
                 }
                 context.drawBorder(sx, sy, 26, 14, item.getBadgeColor());
-                context.drawCenteredTextWithShadow(mc.textRenderer, (view.viewerSide == side ? "ZXCV".charAt(slot) + " " : "") + item.getBadgeCode(), sx + 13, sy + 3, item.getBadgeColor());
+                context.drawItem(io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.PROPS[item.getId()].getDefaultStack(), sx + 1, sy - 1);
+                if (view.viewerSide == side) context.drawTextWithShadow(mc.textRenderer,
+                        "ZXCV".substring(slot, slot + 1), sx + 18, sy + 3, item.getBadgeColor());
             } else {
                 context.drawBorder(sx, sy, 26, 14, 0x44334155);
             }

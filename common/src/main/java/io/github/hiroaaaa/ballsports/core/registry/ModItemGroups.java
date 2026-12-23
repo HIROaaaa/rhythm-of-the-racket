@@ -106,6 +106,7 @@ public final class ModItemGroups {
 							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.HAMMER_GOLD);
 							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.STALL_BUILDER);
 							entries.add(io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.MACHINE_ITEM);
+							for (net.minecraft.item.Item prop : io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.PROPS) entries.add(prop);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),

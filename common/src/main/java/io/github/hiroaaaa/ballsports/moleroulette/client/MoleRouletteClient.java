@@ -40,14 +40,11 @@ public final class MoleRouletteClient {
     private static boolean useHeld;
     private static boolean reportedTail;
 
+    // The maid may already be concealed by the time the first supply packet arrives.
+    private static final Map<Entity, Boolean> TAILS = new java.util.WeakHashMap<>();
+
     public static void observeTail(Entity entity, java.util.Collection<String> bones) {
-        if (reportedTail || activePos == null) return;
-        MoleRouletteBlockEntity m = TRACKED.get(activePos);
-        if (m != null && m.getClientView().phase == MolePhase.SUPPLY && m.getClientSide1EntityId() == entity.getId()
-                && io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook.hasTailBone(bones)) {
-            reportedTail = true;
-            sendAction(activePos, MoleRouletteNet.ACTION_TAIL, 0, 0);
-        }
+        TAILS.put(entity, io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook.hasTailBone(bones));
     }
 
     private static final Map<BlockPos, MoleRouletteBlockEntity> TRACKED = new ConcurrentHashMap<BlockPos, MoleRouletteBlockEntity>();
@@ -269,6 +266,11 @@ public final class MoleRouletteClient {
                 || e.getValue().getWorld() != mc.world || !e.getValue().isRunning());
 
         MoleRouletteBlockEntity active = getActiveMachine(mc);
+        if (active != null && !reportedTail && active.getClientView().phase == MolePhase.SUPPLY
+                && Boolean.TRUE.equals(TAILS.get(mc.world.getEntityById(active.getClientSide1EntityId())))) {
+            reportedTail = true;
+            sendAction(activePos, MoleRouletteNet.ACTION_TAIL, 0, 0);
+        }
         if (active != null && active.getClientView().viewerRole == MoleRole.HIDER) {
             MoleViewSnapshot v = active.getClientView();
             if (v.phase == MolePhase.HIDE_PHASE) {
@@ -384,6 +386,11 @@ public final class MoleRouletteClient {
         if (isInActiveMatch(mc) && mc.currentScreen == null) {
             if (useHeld) return true;
             useHeld = true;
+            int slot = mc.player.getInventory().selectedSlot - io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay.FIRST;
+            if (slot >= 0 && slot < 4 && io.github.hiroaaaa.ballsports.moleroulette.MoleHotbar.marked(mc.player.getMainHandStack())) {
+                onKey(mc, "ZXCV".charAt(slot), GLFW.GLFW_PRESS);
+                return true;
+            }
         }
         MoleRouletteBlockEntity m = getActiveMachine(mc);
         if (m != null && mc.currentScreen == null && m.getClientView().viewerRole == MoleRole.HIDER) {
@@ -447,6 +454,7 @@ public final class MoleRouletteClient {
         selection = -1;
         useHeld = false;
         TRACKED.clear();
+        TAILS.clear();
         activePos = null;
         aimedPos = null;
         aimedHole = -1;

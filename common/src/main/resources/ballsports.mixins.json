@@ -6,6 +6,7 @@
 	"mixins": [
 		"MoleCollisionMixin",
 		"MolePickupMixin",
+		"MoleInventoryMixin",
 		"ServerPlayerEntityMixin",
 		"PlayerManagerMixin"
 	],

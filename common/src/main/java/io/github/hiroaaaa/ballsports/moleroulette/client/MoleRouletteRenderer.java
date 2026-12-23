@@ -59,8 +59,17 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         // Leave square apertures in the deck. Segmented timber liners close the corners.
         drawBox(matrices.peek(), vc, -1.49F, 0, -1.49F, 1.49F, .1F, 1.49F,
                 .5F, 0, 1, .25F, 1, 1, 1, light);
+        for (int i = -3; i <= 3; i++) {
+            for (int j = -3; j <= 3; j++) {
+                float x = i*.39F, z = j*.39F;
+                trim(matrices, vc, x-.193F, .1F, z-.193F, x+.193F, .108F, z+.193F,
+                        (i+j)%2 == 0 ? 0x633440 : 0x96452D, light);
+            }
+        }
+        drawFlatRing(matrices.peek(), vc, 0, .114F, 0, .25F, .06F, 0xFFDA74, 0xF000F0);
         matrices.push();
         for (int face = 0; face < 4; face++) {
+            cabinetFace(matrices, vc, view, face, light);
             for (int board = 0; board < 6; board++) {
                 float x = -1.5F + board * .5F;
                 drawBox(matrices.peek(), vc, x, .1F, 1.375F, x+.5F, 2.13F, 1.5F,
@@ -86,6 +95,7 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             drawBox(matrices.peek(), vc, -width, deckY, i*.09F-.045F, width, podiumY, i*.09F+.045F,
                     .76F, .52F, .99F, .73F, 1, 1, 1, light);
         }
+        rim(matrices, vc, 0, 0, .55F, deckY, deckY+.055F, light);
         rim(matrices, vc, 0, 0, .49F, deckY, podiumY, light);
         if (view != null && view.phase.isRunning()) {
             int ringColor = view.phase == MolePhase.ATTACK_PHASE ? 0xEF4444 : 0x38BDF8;
@@ -106,10 +116,20 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             float r = (float) MoleRouletteGeometry.HOLE_RADIUS;
 
             vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
-            rim(matrices, vc, hx, hz, .365F, 2.125F, deckY+.05F, light);
-            drawFlatRing(matrices.peek(), vc, hx, 2.12F, hz, .38F, .05F,
-                    h == aimedHole ? 0x63FF98 : 0xFFCE69, 0xF000F0);
-            drawFloatingLabel(matrices, consumers, String.valueOf(h+1), hx, 2.04F, hz, 0xFFFFDF80, .024F);
+            int hue = h == 0 ? 0x52E4FF : h == 1 ? 0xFF7350 : 0xA2FF62;
+            matrices.push();
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.atan2(hx, hz)));
+            for (int j = 0; j < 5; j++) {
+                float d = .29F+j*.14F;
+                trim(matrices, vc, -.04F, .11F, d, .04F, .115F, d+.09F, hue, 0xF000F0);
+            }
+            matrices.pop();
+            rim(matrices, vc, hx, hz, .425F, 1.94F, 2.015F, light);
+            rim(matrices, vc, hx, hz, .418F, deckY, deckY+.035F, light);
+            rim(matrices, vc, hx, hz, .365F, 1.97F, deckY+.05F, light);
+            drawFlatRing(matrices.peek(), vc, hx, 1.935F, hz, .47F, .13F,
+                    h == aimedHole ? 0x63FF98 : hue, 0xF000F0);
+            drawFloatingLabel(matrices, consumers, String.valueOf(h+1), hx, 1.91F, hz, 0xFF000000 | hue, .034F);
             vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
 
             // Hole state overlays strictly offset in Y to avoid Z-fighting
@@ -165,7 +185,6 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             drawFloatingLabel(matrices, consumers, String.valueOf(h + 1), hx, deckY + 0.24F, hz, 0xFFFFFFFF, 0.016F);
         }
 
-        MinecraftClient mc = MinecraftClient.getInstance();
         vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
         if (view != null && view.phase.isResolve() && resolveAnim != null && resolveAnim.hole >= 0 && resolveAnim.hole < MoleRouletteGeometry.HOLE_COUNT) {
             float p = resolveAnim.progress();
@@ -186,9 +205,9 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                         - entity.getPos().getY()) + victim.getHeight() + .2F;
                 for (int i = 0; i < 3; i++) {
                     double theta = p * 16 + i * 2.094;
-                    drawFloatingLabel(matrices, consumers, "★", hx + .36F*(float)Math.sin(theta),
-                            head + .08F*(float)Math.cos(3*theta), hz + .36F*(float)Math.cos(theta),
-                            0xFFFFD349, .018F);
+                    drawFloatingLabel(matrices, consumers, "★", hx + .54F*(float)Math.sin(theta),
+                            head + .08F*(float)Math.cos(3*theta), hz + .54F*(float)Math.cos(theta),
+                            0xFFFFD349, .045F);
                 }
                 vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
             }
@@ -197,35 +216,112 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 matrices.push();
                 matrices.translate(hx, deckY - .72F*Math.max(0, 1-tick/10), hz);
                 for (int i = 0; i < 5; i++) {
-                    matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(9*(float)Math.sin(.3*tick+i*.6)));
-                    float w = i == 4 ? .07F : .12F;
-                    drawBox(matrices.peek(), vc, -w, 0, -w, w, .155F, w,
-                            i == 4 ? .54F : .76F, i == 4 ? .01F : .53F, i == 4 ? .6F : .84F,
-                            i == 4 ? .02F : .56F, 1, 1, 1, light);
-                    matrices.translate(0, .15, 0);
+                    matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(19*(float)Math.sin(.53*tick+i*.49)));
+                    float w = i == 4 ? .12F : .21F;
+                    trim(matrices, vc, -w, 0, -w, w, .27F, w, i >= 3 ? 0xFFF4CC : 0xFF7919, 0xF000F0);
+                    matrices.translate(0, .245, 0);
                 }
-                matrices.pop();
-            }
-            boolean counter = !resolveAnim.isHit && resolveAnim.variant == io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant.MAID_BONK && tick >= 26;
-            boolean cheer = resolveAnim.terminal && tick >= 65;
-            if (view.attackHole >= 0 && (cheer || tick < (pull ? 14 : resolveAnim.isHit ? 30 : 22) || counter && tick < 45)) {
-                float start = counter ? 32 : resolveAnim.isHit ? 14 : 7;
-                float slam = Math.min(1, Math.max(0, (tick-start)/(counter ? 6 : resolveAnim.isHit ? 8 : 5)));
-                double dx = MoleRouletteGeometry.holeLocalX(view.attackHole);
-                double dz = MoleRouletteGeometry.holeLocalZ(view.attackHole);
-                matrices.push();
-                double reach = cheer ? .42 : counter ? -.55 : .44;
-                matrices.translate(dx*reach, deckY + (cheer ? 2.1 : 1.35), dz*reach);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.atan2(dx, dz)));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(cheer ? (tick-65)*36 : 10 + 92*slam*slam));
-                matrices.scale(1.25F, 1.25F, 1.25F);
-                mc.getItemRenderer().renderItem(new ItemStack(view.heavyMalletActive ? WhacAMole.HAMMER_GOLD : WhacAMole.HAMMER_RED),
-                        ModelTransformationMode.NONE, light, OverlayTexture.DEFAULT_UV, matrices, consumers, entity.getWorld(), 0);
                 matrices.pop();
             }
         }
 
         matrices.pop();
+    }
+
+    static void actorProps(net.minecraft.entity.LivingEntity actor, MatrixStack m, VertexConsumerProvider buffers,
+                           int light, float yaw, MoleRouletteClientAnimator.ResolveAnim anim,
+                           io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose pose) {
+        float tick = anim.tick();
+        boolean victim = anim.entityId == actor.getId();
+        boolean fox = anim.variant.isWineFoxSpecial();
+        boolean counter = !anim.isHit && !victim && anim.variant ==
+                io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant.MAID_BONK && tick >= 26 && tick < 45;
+        boolean swing = victim != anim.isHit && tick < (anim.isHit ? (fox ? 14 : 31) : 22);
+        boolean cheer = anim.terminal && !victim && tick >= 65;
+        m.push();
+        m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
+        float height = actor.getHeight();
+        if (swing || counter || cheer) {
+            m.translate(0, height*.51, 0);
+            m.multiply(RotationAxis.POSITIVE_X.rotation(.81F*pose.bodyRotX));
+            m.translate(0, height*.29, 0);
+            m.multiply(RotationAxis.POSITIVE_X.rotation(pose.rightArmRotX));
+            m.translate(0, -.76, 0);
+            m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(180));
+            if (counter) {
+                VertexConsumer vc = buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
+                trim(m, vc, -.055F, -.47F, -.055F, .055F, .36F, .055F, 0xA45A2B, light);
+                trim(m, vc, -.39F, .14F, -.18F, .39F, .5F, .18F, 0xDE9143, light);
+            } else {
+                net.minecraft.block.entity.BlockEntity be = io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.entity(actor.getWorld(), anim.pos);
+                MoleViewSnapshot view = be instanceof MoleRouletteBlockEntity ? ((MoleRouletteBlockEntity)be).getClientView() : null;
+                m.scale(1.44F, 1.44F, 1.44F);
+                MinecraftClient.getInstance().getItemRenderer().renderItem(new ItemStack(view != null && view.heavyMalletActive
+                        ? WhacAMole.HAMMER_GOLD : WhacAMole.HAMMER_RED), ModelTransformationMode.NONE, light,
+                        OverlayTexture.DEFAULT_UV, m, buffers, actor.getWorld(), 0);
+            }
+        } else if (fox && !anim.isHit && !victim && tick >= 22 && tick < 53) {
+            VertexConsumer vc = buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
+            m.translate(0, height*.5, 0);
+            m.multiply(RotationAxis.POSITIVE_Y.rotation(pose.tailSweep));
+            for (int i = 0; i < 6; i++) {
+                float w = i == 5 ? .105F : .15F + .025F*i;
+                trim(m, vc, -w, -w, -.31F, w, w, 0, i >= 4 ? 0xFFF4CC : 0xFF801E, 0xF000F0);
+                m.translate(0, .038, -.245);
+            }
+        }
+        m.pop();
+    }
+
+    private static void cabinetFace(MatrixStack m, VertexConsumer vc, MoleViewSnapshot view, int face, int light) {
+        int brass = 0xFFC05B, copper = 0xC56538, oak = 0x632F29, dark = 0x301F2D;
+        trim(m, vc, -1.53F, 0, 1.49F, 1.53F, .22F, 1.56F, dark, light);
+        trim(m, vc, -1.52F, .22F, 1.49F, 1.52F, .27F, 1.54F, copper, light);
+        trim(m, vc, -1.36F, .31F, 1.5F, 1.36F, 1.96F, 1.515F, oak, light);
+        for (int side : new int[]{-1, 1}) {
+            float x = side*1.39F;
+            trim(m, vc, x-.13F, .14F, 1.45F, x+.13F, 2.1F, 1.55F, dark, light);
+            trim(m, vc, x-.07F, .2F, 1.55F, x+.07F, 2, 1.57F, copper, light);
+            for (float y : new float[]{.19F, 1, 1.86F}) {
+                trim(m, vc, x-.135F, y, 1.48F, x+.135F, y+.16F, 1.58F, copper, light);
+                trim(m, vc, x-.035F, y+.045F, 1.58F, x+.035F, y+.115F, 1.6F, brass, light);
+            }
+            x = side*.87F;
+            trim(m, vc, x-.35F, .38F, 1.515F, x+.35F, 1.87F, 1.54F, copper, light);
+            trim(m, vc, x-.3F, .43F, 1.54F, x+.3F, 1.82F, 1.545F, dark, light);
+            for (int slat = 0; slat < 8; slat++) {
+                float y = .51F + .16F*slat;
+                trim(m, vc, x-.29F, y, 1.545F, x+.29F, y+.076F, 1.58F, 0x99452B, light);
+            }
+        }
+        trim(m, vc, -.46F, .7F, 1.515F, .46F, 1.49F, 1.55F, brass, light);
+        trim(m, vc, -.42F, .75F, 1.55F, .42F, 1.44F, 1.56F, dark, light);
+        int hue = view == null || !view.phase.isRunning() ? 0x83CDAF : view.phase.isHiderConcealed()
+                ? (view.phase == MolePhase.ATTACK_PHASE ? 0xFF4731 : 0x45DFFF) : brass;
+        for (int i = -2; i <= 2; i++) {
+            float x = i*.145F;
+            trim(m, vc, x-.055F, .84F, 1.56F, x+.055F, .95F, 1.59F, hue, 0xF000F0);
+        }
+        if (face%2 == 0) {
+            for (float x : new float[]{-.26F, .26F}) {
+                trim(m, vc, x-.03F, 1.08F, 1.56F, x+.03F, 1.35F, 1.585F, brass, light);
+            }
+        }
+        if (face%2 == 1) trim(m, vc, -.065F, 1.39F, 1.51F, .065F, 1.74F, 1.69F, copper, light);
+        trim(m, vc, -.16F, 1.06F, 1.56F, .16F, 1.32F, 1.65F, brass, 0xF000F0);
+        trim(m, vc, -.21F, 1.32F, 1.56F, .21F, 1.38F, 1.68F, copper, light);
+        trim(m, vc, -1.36F, 1.955F, 1.27F, 1.36F, 2.12F, 1.37F, oak, light);
+        trim(m, vc, 1.16F, .11F, 1.16F, 1.36F, 2.1F, 1.36F, oak, light);
+        trim(m, vc, .95F, 1.48F, 1.22F, 1.15F, 1.78F, 1.37F, 0xFFCB79, 0xF000F0);
+        for (float y : new float[]{1.43F, 1.78F}) {
+            trim(m, vc, .91F, y, 1.18F, 1.18F, y+.06F, 1.37F, copper, light);
+        }
+    }
+
+    private static void trim(MatrixStack m, VertexConsumer vc, float x, float y, float z, float endX,
+                             float endY, float endZ, int color, int light) {
+        drawBox(m.peek(), vc, x, y, z, endX, endY, endZ, .558F, .12F, .558F, .12F,
+                (color >> 16 & 255)/255F, (color >> 8 & 255)/255F, (color & 255)/255F, light);
     }
 
     private static void deck(MatrixStack m, VertexConsumer vc, float x, float z, float right, float back, int light) {
@@ -326,26 +422,26 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                                 float x0, float y0, float z0, float x1, float y1, float z1,
                                 float u0, float v0, float u1, float v1,
                                 float r, float g, float b, int light) {
-        face(e, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, u0, v0, u1, v1, 0, 0, -1, 0.92F, light);
-        face(e, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, u0, v0, u1, v1, 0, 0, 1, 0.85F, light);
-        face(e, vc, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, u0, v0, u1, v1, -1, 0, 0, 0.88F, light);
-        face(e, vc, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, u0, v0, u1, v1, 1, 0, 0, 0.88F, light);
-        face(e, vc, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, u0, v0, u1, v1, 0, 1, 0, 1.00F, light);
-        face(e, vc, x0, y0, z1, x0, y0, z0, x1, y0, z0, x1, y0, z1, u0, v0, u1, v1, 0, -1, 0, 0.65F, light);
+        face(e, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, u0, v0, u1, v1, 0, 0, -1, 0.92F, r, g, b, light);
+        face(e, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, u0, v0, u1, v1, 0, 0, 1, 0.85F, r, g, b, light);
+        face(e, vc, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, u0, v0, u1, v1, -1, 0, 0, 0.88F, r, g, b, light);
+        face(e, vc, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, u0, v0, u1, v1, 1, 0, 0, 0.88F, r, g, b, light);
+        face(e, vc, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, u0, v0, u1, v1, 0, 1, 0, 1.00F, r, g, b, light);
+        face(e, vc, x0, y0, z1, x0, y0, z0, x1, y0, z0, x1, y0, z1, u0, v0, u1, v1, 0, -1, 0, 0.65F, r, g, b, light);
     }
 
     private static void face(MatrixStack.Entry e, VertexConsumer vc,
                              float ax, float ay, float az, float bx, float by, float bz,
                              float cx, float cy, float cz, float dx, float dy, float dz,
                              float u0, float v0, float u1, float v1,
-                             float nx, float ny, float nz, float shade, int light) {
-        vc.vertex(e, ax, ay, az).color(shade, shade, shade, 1.0F).texture(u0, v1)
+                             float nx, float ny, float nz, float shade, float r, float g, float b, int light) {
+        vc.vertex(e, ax, ay, az).color(r*shade, g*shade, b*shade, 1.0F).texture(u0, v1)
                 .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, nx, ny, nz);
-        vc.vertex(e, bx, by, bz).color(shade, shade, shade, 1.0F).texture(u1, v1)
+        vc.vertex(e, bx, by, bz).color(r*shade, g*shade, b*shade, 1.0F).texture(u1, v1)
                 .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, nx, ny, nz);
-        vc.vertex(e, cx, cy, cz).color(shade, shade, shade, 1.0F).texture(u1, v0)
+        vc.vertex(e, cx, cy, cz).color(r*shade, g*shade, b*shade, 1.0F).texture(u1, v0)
                 .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, nx, ny, nz);
-        vc.vertex(e, dx, dy, dz).color(shade, shade, shade, 1.0F).texture(u0, v0)
+        vc.vertex(e, dx, dy, dz).color(r*shade, g*shade, b*shade, 1.0F).texture(u0, v0)
                 .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, nx, ny, nz);
     }
 }

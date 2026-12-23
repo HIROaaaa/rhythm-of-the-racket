@@ -198,6 +198,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             }
             return;
         }
+        if (MoleRouletteServer.isProtected(player.getUuid())) return;
         if (selectedMode == MoleGameMode.PVM) {
             Entity maid = MoleRouletteServer.maidBridge.findAvailableMaid(sw, pos, player);
             if (maid == null) {
@@ -229,6 +230,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             return;
         }
         ServerPlayerEntity p0 = sw.getServer().getPlayerManager().getPlayer(side0Uuid);
+        if (MoleRouletteServer.isProtected(side0Uuid)) return;
         if (p0 == null || p0.isDisconnected() || p0.getWorld() != sw) {
             side0Uuid = player.getUuid();
             side0Name = player.getName().getString();
@@ -248,7 +250,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
      * Starts a PvM match directly against a challenged Touhou Little Maid entity.
      */
     public boolean startWithMaid(ServerPlayerEntity player, Entity maid) {
-        if (!(world instanceof ServerWorld) || engine.isRunning() || player == null || maid == null) {
+        if (!(world instanceof ServerWorld) || engine.isRunning() || player == null || maid == null || MoleRouletteServer.isProtected(player.getUuid())) {
             return false;
         }
         ServerWorld sw = (ServerWorld) world;
@@ -524,6 +526,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             return;
         }
         MoleRouletteEngine.ActionResult res = engine.useItem(side, slot, targetHole);
+        if (res == MoleRouletteEngine.ActionResult.OK) MoleHotbar.sync(player, engine.getItems(side));
         if (res == MoleRouletteEngine.ActionResult.OK) {
             drainAndDispatchEvents(sw);
             broadcastSync();
@@ -571,7 +574,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 notifyHumans(sw, messageKey, Formatting.YELLOW);
             }
             engine.resetMatch();
-            releaseAllParticipants(sw, true);
+            if (side1Uuid != null) releaseAllParticipants(sw, true);
+            else {
+                side0Uuid = null;
+                side0Name = "";
+            }
             broadcastSync();
         } else {
             engine.resetMatch();
@@ -622,6 +629,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         MoleRouletteServer.setHidden(uuid, false);
         Entity ent = findEntity(sw, uuid);
         if (ent != null) {
+            if (ent instanceof ServerPlayerEntity) MoleHotbar.restore((ServerPlayerEntity)ent);
             MoleRouletteServer.applySilent(ent, false);
             if (returnPos != null) {
                 if (!LoadedArea.space(sw, ent, ent.getBoundingBox().offset(returnPos.subtract(ent.getPos())))) {
@@ -665,15 +673,17 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         Entity hideEnt = findEntity(sw, hide == 0 ? side0Uuid : side1Uuid);
 
         if (p == MolePhase.SUPPLY) {
-            setConcealed(atkEnt, false);
-            setConcealed(hideEnt, false);
-            standBeside(sw, 0);
-            standBeside(sw, 1);
-        } else if (p == MolePhase.HIDE_PHASE || p == MolePhase.ATTACK_PHASE) {
+            MoleHotbar.sync(findPlayer(sw, side0Uuid), engine.getItems(0));
+            MoleHotbar.sync(findPlayer(sw, side1Uuid), engine.getItems(1));
+        }
+        if (p.isHiderConcealed()) {
             setConcealed(atkEnt, false);
             setConcealed(hideEnt, true);
-            safeTeleport(sw, atkEnt, centerPodiumPos(), atkEnt != null ? atkEnt.getYaw() : facing().asRotation());
-            if (p == MolePhase.HIDE_PHASE) safeTeleport(sw, hideEnt, centerAnchorPos(), facing().asRotation());
+            Vec3d origin = Vec3d.ofBottomCenter(pos);
+            safeTeleport(sw, atkEnt, origin.add(0, MoleRouletteGeometry.roleHeight(p, atk, atk)+.01, 0),
+                    atkEnt != null ? atkEnt.getYaw() : facing().asRotation());
+            if (p != MolePhase.ATTACK_PHASE) safeTeleport(sw, hideEnt,
+                    origin.add(0, MoleRouletteGeometry.roleHeight(p, atk, hide), 0), facing().asRotation());
         } else if (p == MolePhase.RESOLVE_HIT || p == MolePhase.RESOLVE_MISS) {
             setConcealed(atkEnt, false);
             setConcealed(hideEnt, false);
@@ -775,19 +785,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         } else {
             boolean bonk = variant == AnimationVariant.MAID_BONK;
             double u = ramp(t, 23, bonk ? 10 : 15);
-            double fly = ramp(t, 42, fox ? 25 : 21);
-            Vec3d behind = center.add(center.subtract(strike).multiply(.8, 0, .8));
-            Vec3d target = bonk ? behind : center.lerp(hole, .46);
-            double land = ramp(t, 42, fox ? 21 : 16);
-            dest = hole.lerp(target, u).add(0, -depth*(1-ramp(t, 16, 7))
-                    + (bonk ? 1 : 4)*u*(1-u) + (bonk ? 0 : .65)*u, 0);
-            if (bonk) {
-                Vec3d delta = strike.subtract(center);
-                double arc = .68*Math.sin(Math.PI*u);
-                dest = dest.add(-delta.z*arc, 0, delta.x*arc);
-                turn = facingYawTowardCenter(dest);
-            }
-            dest = dest.lerp(center, land);
+            int facingYaw = MoleRouletteBlock.facingToYawDegrees(facing());
+            int hidden = engine.getHiddenHoleServerOnly();
+            double[] path = MoleRouletteGeometry.counterPosition(hidden, engine.strikeHole(), facingYaw, variant, t, true);
+            dest = Vec3d.ofBottomCenter(pos).add(path[0], path[1], path[2]);
+            if (bonk) turn = facingYawTowardCenter(dest);
             if (fox) {
                 turn += 360 * u;
                 if (t >= 26 && t <= 38) {
@@ -799,7 +801,16 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                     }
                 }
             }
-            attackerPos = center.lerp(landing(sw, a, side), fly).add(0, 13*fly*(1-fly), 0);
+            if (terminal) {
+                double fly = ramp(t, 42, fox ? 25 : 21);
+                attackerPos = center.lerp(landing(sw, a, side), fly).add(0, 13*fly*(1-fly), 0);
+            } else {
+                double[] victim = MoleRouletteGeometry.counterPosition(hidden, engine.strikeHole(), facingYaw, variant, t, false);
+                attackerPos = Vec3d.ofBottomCenter(pos).add(victim[0], victim[1], victim[2]);
+            }
+            if (!bonk && t >= 31 && t <= 39) {
+                spawnParticles(sw, ParticleTypes.CLOUD, dest.x, dest.y+.24, dest.z, 5, .34, .06, .34);
+            }
         }
         if (t < 12) dest = hideOrigin.lerp(dest, ramp(t, 0, 12));
         if (terminal && t == 65) playSoundAt(sw, center, SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), .55F, 1.45F);
@@ -833,6 +844,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         if (target.y < sw.getBottomY() || target.y + ent.getHeight() > sw.getBottomY() + sw.getHeight()) return;
         if (engine.getPhase().isResolve() && sw.getBlockCollisions(ent,
                 ent.getBoundingBox().offset(target.subtract(ent.getPos())).contract(.001)).iterator().hasNext()) return;
+        if (engine.getPhase().isResolve() && ent instanceof net.minecraft.entity.LivingEntity) {
+            ((net.minecraft.entity.LivingEntity)ent).setBodyYaw(yaw);
+        }
         ent.fallDistance = 0;
         if (ent.squaredDistanceTo(target) > 0.0001 || Math.abs(ent.getYaw() - yaw) > 1) {
             if (ent instanceof ServerPlayerEntity) {

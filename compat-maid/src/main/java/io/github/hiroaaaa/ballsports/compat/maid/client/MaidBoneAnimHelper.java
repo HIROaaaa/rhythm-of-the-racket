@@ -31,7 +31,9 @@ public final class MaidBoneAnimHelper {
 		if (model == null || entity == null) {
 			return;
 		}
-		MaidBatPose held = MaidBatRenderer.pose(entity);
+		EntityAnimCache.BonePose roulette = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
+		if (roulette != null) roulette.bodyRotX *= .19F;
+		MaidBatPose held = roulette == null ? MaidBatRenderer.pose(entity) : null;
 		if (held != null && held.carrying) {
 			BedrockPart arm = model.getRightArm();
 			if (arm != null) {
@@ -42,10 +44,9 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.observeTail(entity, model.getModelMap().keySet());
-		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
+		EntityAnimCache.BonePose pose = roulette != null ? roulette : MaidBaseballAnimation.sample(entity);
 		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.sampleMaid(entity);
-		if (pose == null) pose = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = io.github.hiroaaaa.ballsports.card.client.AirClient.pose(entity);
 		if (pose == null) pose = XiangqiClientAnimator.sampleMaid(entity);
@@ -57,14 +58,26 @@ public final class MaidBoneAnimHelper {
 		BedrockPart leftArm = model.getLeftArm();
 		HashMap<String, BedrockPart> map = model.getModelMap();
 		if (pose.kick != 0 || pose.tailSweep != 0) {
-			BedrockPart foot = firstBedrock(map, "RightLeg", "legRight", "rightLeg");
+			BedrockPart foot = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right");
 			BedrockPart tail = firstBedrock(map, "MTail", "Tail", "tail", "tail_root", "FoxTail", "tail1");
 			if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())) {
 				BedrockPart left = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg");
 				if (left != null) left.xRot = left.getInitRotX() - pose.kick;
 			}
 			if (foot != null) foot.xRot = foot.getInitRotX() - pose.kick;
-			if (tail != null) tail.yRot = tail.getInitRotY() + pose.tailSweep;
+			if (tail == null) tail = tailRoot(map);
+			if (tail != null && pose.tailSweep != 0) {
+				BedrockPart part = tail;
+				float x = part.xScale, y = part.yScale, z = part.zScale, rot = part.yRot;
+				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.afterRender(entity.getId(), () -> {
+					part.xScale = x;
+					part.yScale = y;
+					part.zScale = z;
+					part.yRot = rot;
+				});
+				tail.yRot = tail.getInitRotY() + pose.tailSweep;
+				tail.xScale = tail.yScale = tail.zScale = 1.65F;
+			}
 		}
 		float lift = MaidBaseballAnimation.leg(entity);
 		if (lift > 0) {
@@ -77,9 +90,9 @@ public final class MaidBoneAnimHelper {
 			head = firstBedrock(map, "head", "Head");
 		}
 
-		if (batting) {
-			if (rightArm == null) rightArm = firstBedrock(map, "armRight", "RightArm", "rightArm");
-			if (leftArm == null) leftArm = firstBedrock(map, "armLeft", "LeftArm", "leftArm");
+		if (batting || roulette != null) {
+			if (rightArm == null) rightArm = firstBedrock(map, "armRight", "RightArm", "rightArm", "right_arm");
+			if (leftArm == null) leftArm = firstBedrock(map, "armLeft", "LeftArm", "leftArm", "left_arm");
 			if (isBedrockDescendant(rightArm, body)) pose.rightArmRotY -= pose.bodyRotY;
 			if (isBedrockDescendant(leftArm, body)) pose.leftArmRotY -= pose.bodyRotY;
 			if (body != null) {
@@ -149,12 +162,23 @@ public final class MaidBoneAnimHelper {
         if (tail != null) tail.setRotationX(-0.85F);
     }
 
+	private static <T> T tailRoot(Map<String, T> bones) {
+		String best = null;
+		for (String key : bones.keySet()) {
+			if (key.toLowerCase(java.util.Locale.ROOT).contains("tail")
+					&& (best == null || key.length() < best.length())) best = key;
+		}
+		return best == null ? null : bones.get(best);
+	}
+
     public static void applyToGecko(AnimatedGeoModel model, LivingEntity entity) {
 		if (model == null || entity == null) {
 			return;
 		}
 		seatMiniFox(model, entity);
-		MaidBatPose held = MaidBatRenderer.pose(entity);
+		EntityAnimCache.BonePose roulette = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
+		if (roulette != null) roulette.bodyRotX *= .19F;
+		MaidBatPose held = roulette == null ? MaidBatRenderer.pose(entity) : null;
 		if (held != null && held.carrying) {
 			AnimatedGeoBone arm = model.rightArm();
 			if (arm != null) arm.setRotation(arm.getInitialSnapshot().rotationValueX-held.pitch,
@@ -162,10 +186,9 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.observeTail(entity, model.bones().keySet());
-		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
+		EntityAnimCache.BonePose pose = roulette != null ? roulette : MaidBaseballAnimation.sample(entity);
 		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.sampleMaid(entity);
-		if (pose == null) pose = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = io.github.hiroaaaa.ballsports.card.client.AirClient.pose(entity);
 		if (pose == null) pose = XiangqiClientAnimator.sampleMaid(entity);
@@ -175,21 +198,31 @@ public final class MaidBoneAnimHelper {
 		}
 		Map<String, AnimatedGeoBone> bones = model.bones();
 		if (pose.kick != 0 || pose.tailSweep != 0) {
-			AnimatedGeoBone foot = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "RightThigh");
+			AnimatedGeoBone foot = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
 			AnimatedGeoBone tail = firstGeo(bones, "MTail", "Tail", "tail", "tail_root", "FoxTail", "tail1");
 			if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())) {
 				AnimatedGeoBone left = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "LeftThigh");
 				if (left != null) left.addRotation(pose.kick, 0, 0);
 			}
-			if (foot != null) foot.addRotation(pose.kick, 0, 0);
-			if (tail != null) tail.addRotation(0, pose.tailSweep, 0);
+			if (foot != null) foot.setRotationX(foot.getInitialSnapshot().rotationValueX + pose.kick);
+			if (tail == null) tail = tailRoot(bones);
+			if (tail != null && pose.tailSweep != 0) {
+				AnimatedGeoBone part = tail;
+				float x = part.getScaleX(), y = part.getScaleY(), z = part.getScaleZ(), rot = part.getRotationY();
+				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.afterRender(entity.getId(), () -> {
+					part.setScale(x, y, z);
+					part.setRotationY(rot);
+				});
+				tail.setRotationY(tail.getInitialSnapshot().rotationValueY + pose.tailSweep);
+				tail.setScale(1.65F, 1.65F, 1.65F);
+			}
 		}
-		AnimatedGeoBone rightArm = firstGeo(bones, "RightArm", "armRight");
+		AnimatedGeoBone rightArm = firstGeo(bones, "RightArm", "armRight", "rightArm", "right_arm");
 		if (rightArm == null) {
 			rightArm = model.rightArm();
 		}
 		AnimatedGeoBone rightFore = firstGeo(bones, "RightForeArm", "armRightFore", "RightHand");
-		AnimatedGeoBone leftArm = firstGeo(bones, "LeftArm", "armLeft");
+		AnimatedGeoBone leftArm = firstGeo(bones, "LeftArm", "armLeft", "leftArm", "left_arm");
 		if (leftArm == null) {
 			leftArm = model.leftArm();
 		}
@@ -200,7 +233,7 @@ public final class MaidBoneAnimHelper {
 			if (leg != null) leg.setRotationX(leg.getInitialSnapshot().rotationValueX + lift);
 		}
 		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body");
-		if (batting) {
+		if (batting || roulette != null) {
 			// TLM's held-item layers traverse these exact arm chains.
 			if (model.rightArm() != null) rightArm = model.rightArm();
 			if (model.leftArm() != null) leftArm = model.leftArm();

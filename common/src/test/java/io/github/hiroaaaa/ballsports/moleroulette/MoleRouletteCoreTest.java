@@ -23,6 +23,81 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class MoleRouletteCoreTest {
 
+    @Test
+    void swapGoesStraightToRoleAnchorsIncludingSupply() {
+        MoleRouletteEngine engine = new MoleRouletteEngine(new Random(19));
+        engine.startMatch(MoleGameMode.PVP, 0);
+        advancePhase(engine);
+        for (int round = 0; round < 4; round++) {
+            int next = engine.getHiderSide();
+            int hole = round % 3;
+            engine.confirmHide(next, hole);
+            engine.attackHole(1-next, (hole+1)%3);
+            java.util.List<Double> attackerWrites = new java.util.ArrayList<>();
+            java.util.List<Double> hiderWrites = new java.util.ArrayList<>();
+            while (engine.getPhase() == MolePhase.RESOLVE_MISS) {
+                assertEquals(next, engine.getAttackerSide());
+                assertEquals(1-next, engine.resolvingAttacker());
+                int tick = engine.resolveTicks() - engine.getRemainingTicks();
+                for (boolean taking : new boolean[]{true, false}) {
+                    double[] point = MoleRouletteGeometry.counterPosition(hole, (hole+1)%3, round*90,
+                            engine.getResolveVariant(), tick, taking);
+                    assertTrue(Math.hypot(point[0], point[2]) < 1.5, "offstage write at " + tick);
+                    if (!taking || tick >= 23) assertTrue(point[1] >= 2.87, "basement jump at " + tick);
+                    if (taking && tick >= 63) assertArrayEquals(new double[]{0, 3.01, 0}, point, 1e-6);
+                }
+                engine.tick();
+            }
+            do {
+                MolePhase phase = engine.getPhase();
+                attackerWrites.add(MoleRouletteGeometry.roleHeight(phase, engine.getAttackerSide(), next));
+                hiderWrites.add(MoleRouletteGeometry.roleHeight(phase, engine.getAttackerSide(), 1-next));
+                if (phase != MolePhase.SUPPLY) break;
+                advancePhase(engine);
+            } while (true);
+            assertEquals(round%2+1, attackerWrites.size());
+            assertEquals(java.util.Collections.singleton(3.0), new java.util.HashSet<>(attackerWrites));
+            assertEquals(java.util.Collections.singleton(.1), new java.util.HashSet<>(hiderWrites));
+        }
+    }
+
+    @Test
+    void borrowedSlotsSurviveRefillSaveAndRepeatedCleanup() {
+        for (String reason : Arrays.asList("end", "leave", "disconnect", "death", "stop", "break")) {
+            java.util.List<String> original = Arrays.asList("0", "1", "2", "3", "4", "enchanted", "", "custom", "64");
+            java.util.List<String> inventory = new java.util.ArrayList<>(original);
+            io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<String> overlay =
+                    new io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<>();
+            for (MoleItemType type : MoleItemType.values()) {
+                overlay.sync(inventory, Arrays.asList(type.name(), "bell"));
+                assertEquals(type.name(), inventory.get(5));
+                overlay.sync(inventory, Arrays.asList("bell", type.name(), "board", "helmet"));
+                java.util.List<String> saved = new java.util.ArrayList<>(inventory);
+                overlay.writeOriginals(saved::set);
+                assertEquals(original, saved, reason);
+                overlay.sync(inventory, Arrays.asList(type.name()));
+                assertEquals(original.subList(6, 9), inventory.subList(6, 9));
+            }
+            if ("death".equals(reason)) {
+                int mask = overlay.suspendForDrops(inventory, "");
+                assertEquals("", inventory.get(5));
+                overlay.sync(inventory, java.util.Collections.emptyList());
+                java.util.List<String> fresh = new java.util.ArrayList<>(inventory);
+                fresh.set(5, "");
+                io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay.respawn(mask, inventory, fresh, "");
+                assertEquals("", inventory.get(5));
+                inventory = fresh;
+            } else if ("disconnect".equals(reason) || "stop".equals(reason)) {
+                java.util.List<String> disk = new java.util.ArrayList<>(inventory);
+                overlay.writeOriginals(disk::set);
+                assertEquals(original, disk, reason);
+            }
+            overlay.sync(inventory, java.util.Collections.emptyList());
+            overlay.sync(inventory, java.util.Collections.emptyList());
+            assertEquals(original, inventory, reason);
+        }
+    }
+
     private static void advancePhase(MoleRouletteEngine engine) {
         int guard = 1000;
         MolePhase start = engine.getPhase();

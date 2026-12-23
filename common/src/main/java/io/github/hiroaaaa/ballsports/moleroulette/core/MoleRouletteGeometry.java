@@ -31,6 +31,37 @@ public final class MoleRouletteGeometry {
     public static final double PILLAR_B_X = 1.02;
     public static final double PILLAR_B_Z = -1.02;
 
+    /** Local XYZ writes for a nonterminal miss. Coordinates are relative to the cabinet floor. */
+    public static double[] counterPosition(int hole, int strike, int yaw, AnimationVariant variant,
+                                           int tick, boolean takingPodium) {
+        boolean fox = variant.isWineFoxSpecial();
+        boolean bonk = variant == AnimationVariant.MAID_BONK;
+        double[] h = localToWorldCenterOffset(holeLocalX(hole), holeLocalZ(hole), yaw);
+        double podium = PODIUM_Y + .01;
+        if (!takingPodium) {
+            double fly = ramp(tick, 42, fox ? 25 : 21);
+            return new double[]{-.94*h[0]*fly, podium + 5*fly*(1-fly), -.94*h[1]*fly};
+        }
+        double[] aim = localToWorldCenterOffset(holeLocalX(strike), holeLocalZ(strike), yaw);
+        double u = ramp(tick, 23, bonk ? 10 : 15);
+        double land = ramp(tick, 42, fox ? 21 : 16);
+        double arc = bonk ? .55*Math.sin(Math.PI*u) : 0;
+        double x = h[0]*(1-u) + (bonk ? -.8*aim[0] : .65*h[0])*u - aim[1]*arc;
+        double z = h[1]*(1-u) + (bonk ? -.8*aim[1] : .65*h[1])*u + aim[0]*arc;
+        double rise = FLOOR_Y + (DECK_Y+.05-FLOOR_Y)*ramp(tick, 16, 7);
+        double y = rise + (podium-DECK_Y-.05)*u + (bonk ? u*(1-u) : 6*u*(1-u)+.65*u);
+        return new double[]{x*(1-land), y*(1-land)+podium*land, z*(1-land)};
+    }
+
+    private static double ramp(int tick, int start, int duration) {
+        return Math.max(0, Math.min(1, (tick-start)/(double)duration));
+    }
+
+    public static double roleHeight(MolePhase phase, int attacker, int side) {
+        if (!phase.isHiderConcealed()) throw new IllegalArgumentException();
+        return attacker == side ? PODIUM_Y : FLOOR_Y;
+    }
+
     private MoleRouletteGeometry() {
     }
 

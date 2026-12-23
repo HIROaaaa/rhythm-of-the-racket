@@ -39,11 +39,22 @@ public abstract class EntityRenderDispatcherMixin {
         if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.seated(entity.getId())) {
             matrices.translate(0, -entity.getHeight()*.39, 0);
         }
+        if (entity instanceof net.minecraft.entity.LivingEntity) {
+            io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.transform(
+                    (net.minecraft.entity.LivingEntity)entity, matrices, delta, buffers, light);
+        }
         float angle = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.inversion(entity.getId());
         if (angle > 0) {
             matrices.translate(0, entity.getHeight()/2, 0);
             matrices.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotationDegrees(angle));
             matrices.translate(0, -entity.getHeight()/2, 0);
         }
+    }
+
+    @Inject(method = "render(Lnet/minecraft/entity/Entity;DDDFFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/entity/EntityRenderer;render(Lnet/minecraft/entity/Entity;FFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V", shift = At.Shift.AFTER))
+    private void ballsports$restoreTail(Entity entity, double x, double y, double z, float yaw, float delta,
+                                    MatrixStack matrices, VertexConsumerProvider buffers, int light, CallbackInfo ci) {
+        io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.finishRender(entity.getId());
     }
 }

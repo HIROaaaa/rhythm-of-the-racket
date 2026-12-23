@@ -30,7 +30,7 @@ public enum MolePhase {
     }
 
     public boolean isHiderConcealed() {
-        return this == HIDE_PHASE || this == ATTACK_PHASE;
+        return this == SUPPLY || this == HIDE_PHASE || this == ATTACK_PHASE;
     }
 
     public boolean isResolve() {

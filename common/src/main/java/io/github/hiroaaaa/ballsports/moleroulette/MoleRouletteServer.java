@@ -272,6 +272,7 @@ public final class MoleRouletteServer {
         BallSportsServices.PLATFORM.registerServerPlayerJoin(MoleRouletteServer::cleanPlayerOnJoin);
 
         BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {
+            MoleHotbar.restore(player);
             UUID pid = player.getUuid();
             setProtected(pid, false);
             setHidden(pid, false);
