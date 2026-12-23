@@ -387,4 +387,126 @@ public class MoleRouletteAnimationTest {
         assertTrue(late.advance(100, lateFired::add));
         assertTrue(lateFired.isEmpty());
     }
+
+    @Test
+    void powerCurvesAnticipationSnapHitstopAndHeavyMalletDiff() {
+        // Normal vs heavy mallet anticipation hold, 3-tick snap, and +2 tick heavy hitstop.
+        assertEquals(0.0F, MoleRouletteGeometry.hammerReach(MoleAnimationTimeline.HIT_SNAP, false), 1e-5F);
+        assertEquals(0.0F, MoleRouletteGeometry.hammerReach(MoleAnimationTimeline.HIT_SNAP, true), 1e-5F);
+        assertTrue(MoleRouletteGeometry.hammerReach(MoleAnimationTimeline.HIT_SNAP + 1.5F, false) > 0.0F);
+        assertEquals(1.0F, MoleRouletteGeometry.hammerReach(MoleAnimationTimeline.IMPACT, false), 1e-5F);
+        assertEquals(1.0F, MoleRouletteGeometry.hammerReach(MoleAnimationTimeline.RELEASE, false), 1e-5F);
+        assertEquals(1.0F, MoleRouletteGeometry.hammerReach(MoleAnimationTimeline.RELEASE_HEAVY, true), 1e-5F);
+        assertEquals(MoleAnimationTimeline.RELEASE + 2, MoleAnimationTimeline.RELEASE_HEAVY);
+        assertTrue(MoleRouletteGeometry.hammerReach(MoleAnimationTimeline.RELEASE_HEAVY, false) < 1.0F);
+
+        MolePose normalWind = MolePose.sample(AnimationVariant.STANDARD, true, false, false, null, MoleAnimationTimeline.HIT_HOLD, false);
+        MolePose heavyWind = MolePose.sample(AnimationVariant.STANDARD, true, false, false, null, MoleAnimationTimeline.HIT_HOLD, true);
+        assertTrue(heavyWind.torso < normalWind.torso, "heavy mallet should wind torso further back");
+        MolePose normalHit = MolePose.sample(AnimationVariant.STANDARD, true, false, false, null, MoleAnimationTimeline.IMPACT, false);
+        MolePose heavyHit = MolePose.sample(AnimationVariant.STANDARD, true, false, false, null, MoleAnimationTimeline.IMPACT, true);
+        assertTrue(heavyHit.torso > normalHit.torso, "heavy mallet should drive torso deeper into slam");
+
+        // Hitstop micro-vibration stays bounded <= 0.06 blocks and vanishes outside hold window.
+        float[] zeroJit = MoleAnimationTimeline.hitstopJitter(5, MoleAnimationTimeline.IMPACT, 6, true);
+        assertEquals(0.0F, zeroJit[0]);
+        assertEquals(0.0F, zeroJit[1]);
+        assertEquals(0.0F, zeroJit[2]);
+        float maxNorm = 0.0F, maxHeavy = 0.0F;
+        for (double t = MoleAnimationTimeline.IMPACT; t < MoleAnimationTimeline.RELEASE_HEAVY; t += 0.25) {
+            float[] jn = MoleAnimationTimeline.hitstopJitter(t, MoleAnimationTimeline.IMPACT, 6, false);
+            float[] jh = MoleAnimationTimeline.hitstopJitter(t, MoleAnimationTimeline.IMPACT, 8, true);
+            for (int k = 0; k < 3; k++) {
+                maxNorm = Math.max(maxNorm, Math.abs(jn[k]));
+                maxHeavy = Math.max(maxHeavy, Math.abs(jh[k]));
+            }
+        }
+        assertTrue(maxNorm > 0.02F && maxNorm <= 0.06F);
+        assertTrue(maxHeavy > maxNorm && maxHeavy <= 0.06F);
+
+        // WINE_FOX_TAIL_WHIP: 65..80 deg reverse coil -> 180+ deg torso snap -> phase-lagged tail chain -> 3D arc.
+        MolePose whipHold = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, null, MoleAnimationTimeline.WHIP_HOLD);
+        MolePose whipSnapEnd = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, null, MoleAnimationTimeline.COUNTER);
+        assertTrue(whipHold.torsoYaw <= -1.13F && whipHold.torsoYaw >= -1.40F, "whip coil yaw=" + whipHold.torsoYaw);
+        assertTrue(whipSnapEnd.torsoYaw - whipHold.torsoYaw > Math.PI, "whip torso snap must exceed 180 deg");
+        assertEquals(1.0F, whipSnapEnd.tailWhipActive, 1e-4F);
+        assertEquals(0.0F, whipSnapEnd.tail, 1e-5F, "real tail chain must be used, never fake tail bone");
+        float seg0Early = Math.abs(MoleAnimationTimeline.tailWhipSegmentAngle(0, MoleAnimationTimeline.WHIP_SNAP + 1.5));
+        float seg3Early = Math.abs(MoleAnimationTimeline.tailWhipSegmentAngle(3, MoleAnimationTimeline.WHIP_SNAP + 1.5));
+        assertTrue(seg0Early > seg3Early, "root tail segment must whip ahead of distal segment");
+        float seg0Peak = MoleAnimationTimeline.tailWhipSegmentAngle(0, MoleAnimationTimeline.COUNTER + 2.0);
+        assertTrue(seg0Peak > 1.7F, "tail whip sweep should exceed ~100 deg root (+ distal cascade >150 deg)");
+        assertEquals(0.0F, MoleAnimationTimeline.tailWhipArcAlpha(MoleAnimationTimeline.COUNTER - 5), 1e-5F);
+        assertTrue(MoleAnimationTimeline.tailWhipArcAlpha(MoleAnimationTimeline.COUNTER) > 0.8F);
+        assertEquals(0.0F, MoleAnimationTimeline.tailWhipArcAlpha(MoleAnimationTimeline.WHIP_ARC_END + 1), 1e-5F);
+
+        // DODGE_TAUNT crouch -> snap kick with -50..-60 deg torso lean-back.
+        MolePose crouch = MolePose.sample(AnimationVariant.DODGE_TAUNT, false, false, false, null, MoleAnimationTimeline.KICK_CROUCH_END);
+        assertTrue(crouch.rightLeg <= -0.6F && crouch.leftLeg <= -0.6F);
+        MolePose kick = MolePose.sample(AnimationVariant.DODGE_TAUNT, false, false, false, null, MoleAnimationTimeline.COUNTER);
+        assertTrue(kick.torso <= -0.87F && kick.torso >= -1.05F, "kick torso lean=" + kick.torso);
+
+        // MAID_BONK victim knee-buckle stagger across [COUNTER, BONK_STAGGER_END).
+        MolePose stagger = MolePose.sample(AnimationVariant.MAID_BONK, false, true, false, null, MoleAnimationTimeline.COUNTER + 1.5F);
+        assertTrue(stagger.rightLeg < -0.5F && stagger.leftLeg < -0.5F);
+
+        // Ease-Out high initial flight velocity and secondary impact bounce.
+        MoleFlight flight = new MoleFlight(0, 0.01, -6.0, 0, 0, 0.0, 110, 8.0);
+        double midZ = Math.abs(flight.at((flight.launchTick + flight.impact) * 0.5)[2]);
+        assertTrue(midZ > 3.5, "ease-out flight must cover >50% distance in first half, midZ=" + midZ);
+        assertEquals(0.0, flight.impactBounce(flight.impact - 1), 1e-6);
+        assertTrue(Math.abs(flight.impactBounce(flight.impact + 1.5)) > 0.1);
+        assertEquals(0.0, flight.impactBounce(flight.impact + 8), 1e-6);
+
+        // Directional camera punch lasts 4..6 ticks and decays cleanly.
+        assertEquals(0.0F, MoleAnimationTimeline.cameraPunch(MoleAnimationTimeline.IMPACT - 1, MoleAnimationTimeline.IMPACT, false));
+        assertTrue(MoleAnimationTimeline.cameraPunch(MoleAnimationTimeline.IMPACT + 1, MoleAnimationTimeline.IMPACT, true) > 0.4F);
+        assertEquals(0.0F, MoleAnimationTimeline.cameraPunch(MoleAnimationTimeline.IMPACT + 6, MoleAnimationTimeline.IMPACT, true));
+    }
+
+    private static double[] rotateZYX(double x, double y, double z, double rx, double ry, double rz) {
+        double cx = Math.cos(rx), sx = Math.sin(rx);
+        double cy = Math.cos(ry), sy = Math.sin(ry);
+        double cz = Math.cos(rz), sz = Math.sin(rz);
+        double x1 = x, y1 = cx * y - sx * z, z1 = sx * y + cx * z;
+        double x2 = cy * x1 + sy * z1, y2 = y1, z2 = -sy * x1 + cy * z1;
+        return new double[]{cz * x2 - sz * y2, sz * x2 + cz * y2, z2};
+    }
+
+    @Test
+    void victoryPoseThreeModelRigMatrixSignsMalletScaleAndFinisherDialogueGuard() throws Exception {
+        // Verify Vanilla / Bedrock (+Y down, right arm -X) and Gecko (+Y up, right arm +X) V-cheer & straight legs.
+        for (int t = 0; t <= MoleAnimationTimeline.FINALE; t += 2) {
+            MolePose w = MolePose.sample(AnimationVariant.STANDARD, true, false, true, null, t);
+            assertTrue(w.hop >= 0.0F && w.hop <= 0.16F);
+            assertTrue(w.rightLeg >= -0.15F && w.rightLeg <= 0.0F, "winner rightLeg must stay straight, got " + w.rightLeg);
+            assertTrue(w.leftLeg >= -0.15F && w.leftLeg <= 0.0F, "winner leftLeg must stay straight, got " + w.leftLeg);
+
+            // Bedrock/Vanilla (+Y down, right arm pivot on -X, left on +X).
+            double[] brRightArm = rotateZYX(0, 1, 0, w.right, 0, w.roll);
+            double[] brLeftArm = rotateZYX(0, 1, 0, w.left, 0, -w.roll);
+            assertTrue(brRightArm[1] < -0.45 && brRightArm[0] < -0.35, "Bedrock right arm must open UP and OUTWARD (-X): " + Arrays.toString(brRightArm));
+            assertTrue(brLeftArm[1] < -0.45 && brLeftArm[0] > 0.35, "Bedrock left arm must open UP and OUTWARD (+X): " + Arrays.toString(brLeftArm));
+            double[] brRightLeg = rotateZYX(0, 1, 0, MolePose.axis(0, w.rightLeg, false, false), 0, 0);
+            assertTrue(brRightLeg[1] > 0.98, "Bedrock winner leg must stay nearly vertical down (no kneel)");
+
+            // GeckoLib (+Y up, GeoBuilder negates pivot.x -> right arm pivot on +X, left on -X).
+            double[] geoRightArm = rotateZYX(0, -1, 0, -w.right, 0, w.roll);
+            double[] geoLeftArm = rotateZYX(0, -1, 0, -w.left, 0, -w.roll);
+            assertTrue(geoRightArm[1] > 0.45 && geoRightArm[0] > 0.35, "Gecko right arm must open UP and OUTWARD (+X): " + Arrays.toString(geoRightArm));
+            assertTrue(geoLeftArm[1] > 0.45 && geoLeftArm[0] < -0.35, "Gecko left arm must open UP and OUTWARD (-X): " + Arrays.toString(geoLeftArm));
+            double[] geoRightLeg = rotateZYX(0, -1, 0, MolePose.axis(0, w.rightLeg, true, false), 0, 0);
+            assertTrue(geoRightLeg[1] < -0.98, "Gecko winner leg must stay nearly vertical down (no kneel)");
+        }
+        // Proportional handheld mallet scale.
+        assertTrue(io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteRenderer.FINALE_MALLET_SCALE >= 0.38F
+                && io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteRenderer.FINALE_MALLET_SCALE <= 0.46F);
+
+        // Verify ALL regular round lines are skipped on KO blows in MoleRouletteBlockEntity.
+        Path be = Paths.get("src/main/java/io/github/hiroaaaa/ballsports/moleroulette/MoleRouletteBlockEntity.java");
+        if (!Files.exists(be)) be = Paths.get("common").resolve(be);
+        String beSrc = new String(Files.readAllBytes(be), StandardCharsets.UTF_8);
+        assertTrue(beSrc.contains("if (!isKo)"), "KO blow must suppress ALL regular round lines");
+        assertFalse(beSrc.contains("if (!(isKo && \"hit_landed\".equals(line)))"), "old partial KO guard must be gone");
+    }
 }

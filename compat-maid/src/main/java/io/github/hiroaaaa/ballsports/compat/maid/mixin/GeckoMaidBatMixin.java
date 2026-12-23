@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.compat.maid.mixin;
 import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.geckolayer.GeckoLayerMaidHeld;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.ILocationModel;
 import io.github.hiroaaaa.ballsports.compat.maid.client.MaidBatRenderer;
+import io.github.hiroaaaa.ballsports.compat.maid.client.MaidMoleMalletHelper;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.model.json.ModelTransformationMode;
 import net.minecraft.client.util.math.MatrixStack;
@@ -22,5 +23,13 @@ public abstract class GeckoMaidBatMixin {
 		if (!MaidBatRenderer.applies(entity,arm,stack)) return;
 		MaidBatRenderer.gecko(entity,model,matrices,buffers,light);
 		ci.cancel();
+	}
+
+	@Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;ILnet/minecraft/entity/mob/MobEntity;FFFFFF)V",
+			at = @At("RETURN"), remap = false)
+	private void ballsports$moleWinnerMallet(MatrixStack matrices, VertexConsumerProvider buffers, int light,
+			MobEntity entity, float limbSwing, float limbSwingAmount, float partialTicks,
+			float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo ci) {
+		MaidMoleMalletHelper.gecko(entity, matrices, buffers, light);
 	}
 }

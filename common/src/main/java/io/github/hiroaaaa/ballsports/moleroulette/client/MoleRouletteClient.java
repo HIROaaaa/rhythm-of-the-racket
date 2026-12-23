@@ -8,6 +8,7 @@ import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteNet;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRoulettePartBlock;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
@@ -145,6 +146,7 @@ public final class MoleRouletteClient {
             final String name0 = buf.readString(64);
             final String name1 = buf.readString(64);
             final float windup = buf.readFloat();
+            final MoleAiDifficulty aiDifficulty = MoleAiDifficulty.byId(buf.readByte());
             final boolean hasFlight = buf.readBoolean();
             final MoleFlight flight = hasFlight ? new MoleFlight(
                     buf.readDouble(), buf.readDouble(), buf.readDouble(),
@@ -162,7 +164,7 @@ public final class MoleRouletteClient {
                     winnerSide, animVariant, hiderHidden,
                     new int[2][MoleRouletteGeometry.HOLE_COUNT],
                     new int[2][MoleRouletteGeometry.HOLE_COUNT],
-                    -1, 0, 0
+                    -1, 0, 0, aiDifficulty
             );
 
             final MinecraftClient mc = MinecraftClient.getInstance();

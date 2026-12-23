@@ -58,10 +58,18 @@ public final class MaidBoneAnimHelper {
 		BedrockPart rightArm = model.getRightArm();
 		BedrockPart leftArm = model.getLeftArm();
 		HashMap<String, BedrockPart> map = model.getModelMap();
+		boolean rouletteFinale = roulette != null && MoleRouletteClientAnimator.isFinale(entity.getId());
 		if (roulette != null) {
+			MoleRouletteClientAnimator.markBoneMallet(entity.getId());
 			BedrockPart right = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
 			BedrockPart left = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
-			for (BedrockPart part : new BedrockPart[]{right, left,
+			BedrockPart rightLower = firstBedrock(map, "RightLowerLeg", "legRightDown", "rightLowerLeg", "shinRight", "calfRight", "RightShin");
+			BedrockPart leftLower = firstBedrock(map, "LeftLowerLeg", "legLeftDown", "leftLowerLeg", "shinLeft", "calfLeft", "LeftShin");
+			BedrockPart rightFoot = firstBedrock(map, "RightFoot", "footRight", "rightFoot", "right_foot");
+			BedrockPart leftFoot = firstBedrock(map, "LeftFoot", "footLeft", "leftFoot", "left_foot");
+			BedrockPart rightFore = firstBedrock(map, "RightForeArm", "armRightFore", "forearmRight");
+			BedrockPart leftFore = firstBedrock(map, "LeftForeArm", "armLeftFore", "forearmLeft");
+			for (BedrockPart part : new BedrockPart[]{right, left, rightLower, leftLower, rightFoot, leftFoot, rightFore, leftFore,
 					model.getHead(), rightArm, leftArm,
 					firstBedrock(map, "head", "Head"),
 					firstBedrock(map, "upperBody", "torso", "waist", "body"),
@@ -74,6 +82,21 @@ public final class MaidBoneAnimHelper {
 					part.yRot = y;
 					part.zRot = z;
 				});
+			}
+			// Reset lower-leg/calf/foot bones to rest pose so sit/walk keyframes never fold calves backward.
+			for (BedrockPart limb : new BedrockPart[]{rightLower, leftLower, rightFoot, leftFoot}) {
+				if (limb == null) continue;
+				limb.xRot = limb.getInitRotX();
+				limb.yRot = limb.getInitRotY();
+				limb.zRot = limb.getInitRotZ();
+			}
+			if (rouletteFinale) {
+				for (BedrockPart fore : new BedrockPart[]{rightFore, leftFore}) {
+					if (fore == null) continue;
+					fore.xRot = fore.getInitRotX();
+					fore.yRot = fore.getInitRotY();
+					fore.zRot = fore.getInitRotZ();
+				}
 			}
 			MolePose joints = MoleRouletteClientAnimator.joints(entity.getId());
 			float spread = MoleRouletteClientAnimator.spread(entity.getId());
@@ -122,7 +145,7 @@ public final class MaidBoneAnimHelper {
 			if (leftArm == null) leftArm = firstBedrock(map, "armLeft", "LeftArm", "leftArm", "left_arm");
 			if (isBedrockDescendant(rightArm, body)) pose.rightArmRotY -= pose.bodyRotY;
 			if (isBedrockDescendant(leftArm, body)) pose.leftArmRotY -= pose.bodyRotY;
-			if (roulette != null && body != null) {
+			if (roulette != null && body != null && Math.abs(pose.bodyRotX) > 1e-4F) {
 				BedrockPart rightLeg = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
 				BedrockPart leftLeg = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
 				if (isBedrockDescendant(rightLeg, body)) rightLeg.xRot -= pose.bodyRotX;
@@ -158,12 +181,12 @@ public final class MaidBoneAnimHelper {
 		if (rightArm != null) {
 			rightArm.xRot = rightArm.getInitRotX() + pose.rightArmRotX + 0.45F * pose.rightForeArmRotX;
 			rightArm.yRot = rightArm.getInitRotY() + pose.rightArmRotY;
-			rightArm.zRot = rightArm.getInitRotZ() + pose.rightArmRotZ;
+			rightArm.zRot = (rouletteFinale ? 0.0F : rightArm.getInitRotZ()) + pose.rightArmRotZ;
 		}
 		if (leftArm != null) {
 			leftArm.xRot = leftArm.getInitRotX() + pose.leftArmRotX + 0.35F * pose.leftForeArmRotX;
 			leftArm.yRot = leftArm.getInitRotY() + pose.leftArmRotY;
-			leftArm.zRot = leftArm.getInitRotZ() + pose.leftArmRotZ;
+			leftArm.zRot = (rouletteFinale ? 0.0F : leftArm.getInitRotZ()) + pose.leftArmRotZ;
 		}
 		if (body != null) {
 			body.xRot += pose.bodyRotX;
@@ -228,6 +251,15 @@ public final class MaidBoneAnimHelper {
 				part.zRot = oz;
 			});
 			float ix = part.getInitRotX(), iy = part.getInitRotY(), iz = part.getInitRotZ();
+			if (joints.tailWhipActive > 0.5F) {
+				// Phase-lagged whip-crack cascade along the real multi-segment tail chain.
+				float whip = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline
+						.tailWhipSegmentAngle(depth, joints.tailWhipTime);
+				part.xRot = ix * 0.25F;
+				part.yRot = iy + whip;
+				part.zRot = iz + whip * 0.24F;
+				continue;
+			}
 			float wave = (float)Math.sin(t * 0.42F - depth * 0.55F);
 			float tremble = (float)Math.sin(t * 2.1F - depth * 0.4F) * joints.tailTension;
 			if (depth == 0) {
@@ -268,6 +300,13 @@ public final class MaidBoneAnimHelper {
 			float ix = bone.getInitialSnapshot().rotationValueX;
 			float iy = bone.getInitialSnapshot().rotationValueY;
 			float iz = bone.getInitialSnapshot().rotationValueZ;
+			if (joints.tailWhipActive > 0.5F) {
+				// Phase-lagged whip-crack cascade (GeckoLib negates X/Y relative to Bedrock/Blockbench).
+				float whip = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline
+						.tailWhipSegmentAngle(depth, joints.tailWhipTime);
+				bone.setRotation(ix * 0.25F, iy - whip, iz + whip * 0.24F);
+				continue;
+			}
 			float wave = (float)Math.sin(t * 0.42F - depth * 0.55F);
 			float tremble = (float)Math.sin(t * 2.1F - depth * 0.4F) * joints.tailTension;
 			if (depth == 0) {
@@ -310,20 +349,47 @@ public final class MaidBoneAnimHelper {
 			return;
 		}
 		Map<String, AnimatedGeoBone> bones = model.bones();
+		boolean rouletteFinale = roulette != null && MoleRouletteClientAnimator.isFinale(entity.getId());
+		if (rouletteFinale) {
+			MaidMoleMalletHelper.rememberGeckoModel(entity.getId(), model);
+			MoleRouletteClientAnimator.afterRender(entity.getId(), () -> MaidMoleMalletHelper.forgetGeckoModel(entity.getId()));
+		}
 		if (roulette != null) {
+			MoleRouletteClientAnimator.markBoneMallet(entity.getId());
 			AnimatedGeoBone right = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
 			AnimatedGeoBone left = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
-			for (AnimatedGeoBone part : new AnimatedGeoBone[]{right, left,
+			AnimatedGeoBone rightLower = firstGeo(bones, "RightLowerLeg", "legRightDown", "rightLowerLeg", "shinRight", "calfRight", "RightShin");
+			AnimatedGeoBone leftLower = firstGeo(bones, "LeftLowerLeg", "legLeftDown", "leftLowerLeg", "shinLeft", "calfLeft", "LeftShin");
+			AnimatedGeoBone rightFoot = firstGeo(bones, "RightFoot", "footRight", "rightFoot", "right_foot");
+			AnimatedGeoBone leftFoot = firstGeo(bones, "LeftFoot", "footLeft", "leftFoot", "left_foot");
+			AnimatedGeoBone legsGroup = firstGeo(bones, "Legs", "DownBody");
+			AnimatedGeoBone rFore = firstGeo(bones, "RightForeArm", "armRightFore", "RightHand");
+			AnimatedGeoBone lFore = firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand");
+			for (AnimatedGeoBone part : new AnimatedGeoBone[]{right, left, rightLower, leftLower, rightFoot, leftFoot, legsGroup,
 					model.head(), model.rightArm(), model.leftArm(),
 					firstGeo(bones, "Head", "head"),
 					firstGeo(bones, "UpperBody", "UpBody", "body", "Body", "AllBody"),
-					firstGeo(bones, "RightForeArm", "armRightFore", "RightHand"),
-					firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand"),
+					rFore, lFore,
 					firstGeo(bones, "RightArm", "armRight", "rightArm", "right_arm"),
 					firstGeo(bones, "LeftArm", "armLeft", "leftArm", "left_arm")}) {
 				if (part == null) continue;
 				float x = part.getRotationX(), y = part.getRotationY(), z = part.getRotationZ();
 				MoleRouletteClientAnimator.afterRender(entity.getId(), () -> part.setRotation(x,y,z));
+			}
+			// Clear sit/walk calf & foot keyframes so winners/jumpers never fold knees backward into a midair kneel.
+			for (AnimatedGeoBone limb : new AnimatedGeoBone[]{rightLower, leftLower, rightFoot, leftFoot, legsGroup}) {
+				if (limb == null) continue;
+				limb.setRotation(limb.getInitialSnapshot().rotationValueX,
+						limb.getInitialSnapshot().rotationValueY,
+						limb.getInitialSnapshot().rotationValueZ);
+			}
+			if (rouletteFinale) {
+				for (AnimatedGeoBone fore : new AnimatedGeoBone[]{rFore, lFore}) {
+					if (fore == null) continue;
+					fore.setRotation(fore.getInitialSnapshot().rotationValueX,
+							fore.getInitialSnapshot().rotationValueY,
+							fore.getInitialSnapshot().rotationValueZ);
+				}
 			}
 			MolePose joints = MoleRouletteClientAnimator.joints(entity.getId());
 			float spread = MoleRouletteClientAnimator.spread(entity.getId());
@@ -372,7 +438,7 @@ public final class MaidBoneAnimHelper {
 			if (model.leftArm() != null) leftArm = model.leftArm();
 			if (isGeoDescendant(body, rightArm)) pose.rightArmRotY -= pose.bodyRotY;
 			if (isGeoDescendant(body, leftArm)) pose.leftArmRotY -= pose.bodyRotY;
-			if (roulette != null && body != null) {
+			if (roulette != null && body != null && Math.abs(pose.bodyRotX) > 1e-4F) {
 				AnimatedGeoBone rightLeg = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
 				AnimatedGeoBone leftLeg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
 				if (isGeoDescendant(body, rightLeg)) rightLeg.setRotationX(rightLeg.getRotationX() + pose.bodyRotX);
@@ -397,9 +463,9 @@ public final class MaidBoneAnimHelper {
 			rightArm.setRotation(
 					initX - (pose.rightArmRotX + extraPitch),
 					initY - pose.rightArmRotY,
-					initZ + pose.rightArmRotZ);
+					(rouletteFinale ? 0.0F : initZ) + pose.rightArmRotZ);
 		}
-		if (rightFore != null) {
+		if (rightFore != null && !rouletteFinale) {
 			rightFore.setRotationX(rightFore.getInitialSnapshot().rotationValueX - pose.rightForeArmRotX);
 		}
 		if (leftArm != null) {
@@ -410,9 +476,9 @@ public final class MaidBoneAnimHelper {
 			leftArm.setRotation(
 					initX - (pose.leftArmRotX + extraLeft),
 					initY - pose.leftArmRotY,
-					initZ + pose.leftArmRotZ);
+					(rouletteFinale ? 0.0F : initZ) + pose.leftArmRotZ);
 		}
-		if (leftFore != null) {
+		if (leftFore != null && !rouletteFinale) {
 			leftFore.setRotationX(leftFore.getInitialSnapshot().rotationValueX - pose.leftForeArmRotX);
 		}
 		if (body != null) {

@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.moleroulette.client;
 
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRole;
@@ -47,11 +48,15 @@ public final class MoleRouletteHud {
                         : (view.viewerRole == MoleRole.HIDER ? Formatting.GREEN : Formatting.GRAY));
         Text top = Text.translatable("hud.ballsports.mole_roulette.header",
                 view.roundNumber, phaseText, roleText, sec);
+        if (view.mode == MoleGameMode.PVM && view.phase != MolePhase.DISCARD_OVERFLOW) {
+            top = top.copy().append(Text.literal(" · "))
+                    .append(Text.translatable(view.aiDifficulty.getTranslationKey()).formatted(Formatting.AQUA));
+        }
         if (view.phase == MolePhase.DISCARD_OVERFLOW) top = phaseText;
-        int topW = 228;
+        int topW = 262;
         context.fill(cx - topW / 2, 4, cx + topW / 2, 18, 0xD810141D);
         context.drawBorder(cx - topW / 2, 4, topW, 14, 0xAAF59E0B);
-        fit(context, mc, top, cx, 7, 218);
+        fit(context, mc, top, cx, 7, 252);
 
         drawSideCard(context, mc, 6, 24, view, 0, machine.getClientSide0Name());
         drawSideCard(context, mc, w - 134, 24, view, 1, machine.getClientSide1Name());
@@ -62,6 +67,7 @@ public final class MoleRouletteHud {
             for (int i = 0; i < 3; i++) {
                 int bx = cx - 114 + i * 77;
                 int border = view.isHoleBlocked(i) || view.isHoleExcluded(i) ? 0xFFEF4444
+                        : view.isHolePendingBlocked(i) ? 0xFFF59E0B
                         : i == aimed ? 0xFF38BDF8 : view.isHoleSuspicious(i) ? 0xFFFACC15 : 0x99475569;
                 context.fill(bx, stripY, bx+74, stripY+20, 0xDD10141D);
                 context.drawBorder(bx, stripY, 74, 20, border);
@@ -101,6 +107,7 @@ public final class MoleRouletteHud {
         if (view == null) return result;
         String prefix = "hud.ballsports.mole_roulette.clue.";
         if (view.isHoleBlocked(hole)) result += " " + Text.translatable(prefix+"blocked").getString();
+        if (view.isHolePendingBlocked(hole)) result += " §6" + Text.translatable(prefix+"pending_blocked").getString();
         if (view.isHoleExcluded(hole)) result += " " + Text.translatable(prefix+"excluded").getString();
         if (view.phase.isHiderConcealed() && view.hiddenHole == hole)
             result += " §a" + Text.translatable(prefix+"hidden_here").getString();

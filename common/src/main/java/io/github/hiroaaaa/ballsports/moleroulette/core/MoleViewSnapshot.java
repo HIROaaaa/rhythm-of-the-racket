@@ -47,6 +47,7 @@ public final class MoleViewSnapshot {
     public final int lastRevealedHideHole;
     public final int lastResolvedSide0HpDelta;
     public final int lastResolvedSide1HpDelta;
+    public final MoleAiDifficulty aiDifficulty;
 
     public MoleViewSnapshot(MoleGameMode mode,
                             MolePhase phase,
@@ -81,6 +82,50 @@ public final class MoleViewSnapshot {
                             int lastRevealedHideHole,
                             int lastResolvedSide0HpDelta,
                             int lastResolvedSide1HpDelta) {
+        this(mode, phase, viewerSide, viewerRole, attackerSide, roundNumber, remainingTicks,
+                hp, items, helmetActive, heavyMalletActive, substituteVisibleToViewer, substituteActivePublic,
+                blockedHole, pendingBlockedHole, excludedMask, suspiciousMask,
+                hiddenHole, pendingHideHole, attackHole, decoyRevealedHole,
+                lastDamage, lastDamagedSide, lastSubstituteTriggered, lastHelmetTriggered,
+                winnerSide, animationVariant, hiderEntityHidden,
+                publicHideHistory, publicAttackHistory, lastRevealedHideHole,
+                lastResolvedSide0HpDelta, lastResolvedSide1HpDelta, MoleAiDifficulty.NORMAL);
+    }
+
+    public MoleViewSnapshot(MoleGameMode mode,
+                            MolePhase phase,
+                            int viewerSide,
+                            MoleRole viewerRole,
+                            int attackerSide,
+                            int roundNumber,
+                            int remainingTicks,
+                            int[] hp,
+                            MoleItemType[][] items,
+                            boolean[] helmetActive,
+                            boolean heavyMalletActive,
+                            boolean substituteVisibleToViewer,
+                            boolean substituteActivePublic,
+                            int blockedHole,
+                            int pendingBlockedHole,
+                            int excludedMask,
+                            int suspiciousMask,
+                            int hiddenHole,
+                            int pendingHideHole,
+                            int attackHole,
+                            int decoyRevealedHole,
+                            int lastDamage,
+                            int lastDamagedSide,
+                            boolean lastSubstituteTriggered,
+                            boolean lastHelmetTriggered,
+                            int winnerSide,
+                            AnimationVariant animationVariant,
+                            boolean hiderEntityHidden,
+                            int[][] publicHideHistory,
+                            int[][] publicAttackHistory,
+                            int lastRevealedHideHole,
+                            int lastResolvedSide0HpDelta,
+                            int lastResolvedSide1HpDelta,
+                            MoleAiDifficulty aiDifficulty) {
         this.mode = mode;
         this.phase = phase;
         this.viewerSide = viewerSide;
@@ -120,6 +165,7 @@ public final class MoleViewSnapshot {
         this.lastRevealedHideHole = lastRevealedHideHole;
         this.lastResolvedSide0HpDelta = lastResolvedSide0HpDelta;
         this.lastResolvedSide1HpDelta = lastResolvedSide1HpDelta;
+        this.aiDifficulty = aiDifficulty != null ? aiDifficulty : MoleAiDifficulty.NORMAL;
     }
 
     public int hiderSide() {
@@ -136,6 +182,10 @@ public final class MoleViewSnapshot {
 
     public boolean isHoleBlocked(int hole) {
         return hole >= 0 && hole == blockedHole;
+    }
+
+    public boolean isHolePendingBlocked(int hole) {
+        return hole >= 0 && hole == pendingBlockedHole;
     }
 
     public boolean hasItem(int side, MoleItemType type) {

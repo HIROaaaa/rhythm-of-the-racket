@@ -42,9 +42,20 @@ public final class MoleRouletteGeometry {
     }
 
     public static float hammerReach(float tick) {
-        float down = Math.max(0, Math.min(1, (tick - WINDUP) / (IMPACT - WINDUP)));
-        float release = Math.min(1, Math.max(0, (tick - RELEASE) / 6));
-        return down * down * (1 - release);
+        return hammerReach(tick, false);
+    }
+
+    /** Anticipation hold [HIT_HIT..HIT_SNAP], 3-tick snap slam [HIT_SNAP..IMPACT], hitstop lock, crisp rebound. */
+    public static float hammerReach(float tick, boolean heavy) {
+        if (tick <= HIT_SNAP) return 0.0F;
+        if (tick < IMPACT) {
+            float u = (tick - HIT_SNAP) / (IMPACT - HIT_SNAP);
+            return u * u * u;
+        }
+        int end = hitstopEnd(heavy);
+        if (tick <= end) return 1.0F;
+        float release = Math.min(1.0F, Math.max(0.0F, (tick - end) / 6.0F));
+        return 1.0F - release * release;
     }
 
     public static double[] holeOffset(int hole, int yaw) {
@@ -137,11 +148,18 @@ public final class MoleRouletteGeometry {
 
     /** Strike face travels from the right shoulder to the shaft center or its near wooden rim. */
     public static double[] hammer(int target, int facing, boolean hit, boolean doll, float t) {
+        return hammer(target, facing, hit, doll, false, t);
+    }
+
+    public static double[] hammer(int target, int facing, boolean hit, boolean doll, boolean heavy, float t) {
         double[] v = direction(target,facing), h = holeOffset(target,facing);
         double[] foot = step(target,facing,false,t);
-        double u = hammerReach(t), side = .29*(1-u), rim = hit ? 0 : .38;
-        double up = 1.15*progress(t,0,WINDUP)*(1-progress(t,RELEASE,RELEASE+6));
-        double forward = .59-.51*progress(t,0,WINDUP);
+        double u = hammerReach(t, heavy), side = .29*(1-u), rim = hit ? 0 : .38;
+        int end = hitstopEnd(heavy);
+        double raise = progress(t, 0, HIT_HOLD);
+        double liftAmp = heavy ? 1.42 : 1.18;
+        double up = liftAmp * raise * (1 - progress(t, end, end + 6));
+        double forward = .59 - (heavy ? .66 : .52) * raise;
         double y = hit ? (doll ? DECK_Y+.56 : HEAD) : DECK_Y+.05;
         return new double[]{(foot[0]+forward*v[0])*(1-u)-v[1]*side+(h[0]-rim*v[0])*u,
                 (PODIUM+1.26+up)*(1-u)+y*u,

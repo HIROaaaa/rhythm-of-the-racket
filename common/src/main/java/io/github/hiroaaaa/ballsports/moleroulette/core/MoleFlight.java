@@ -44,11 +44,20 @@ public final class MoleFlight {
 
     public double[] at(double tick) {
         double u = Math.max(0, Math.min(1, (tick - launchTick) / Math.max(1, impact - launchTick)));
+        // High initial launch velocity (ease-out) so knockback explodes off impact instead of drifting linearly.
+        double horiz = 1.0 - Math.pow(1.0 - u, 2.25);
         double fall = Math.max(0, Math.min(1, (tick - impact - SPLAT_HOLD) / Math.max(1, duration - impact - SPLAT_HOLD - 1)));
         double edge = Math.min(.85, 1.9 / Math.max(0.01, Math.max(Math.abs(x), Math.abs(z))));
         double descent = y < 3 ? Math.max(0, (u - edge) / (1 - edge)) : u;
         double height = startY + (y - startY) * descent * descent + arc * u * (1 - u);
-        return new double[]{startX + (x - startX) * u, height - slide * fall * fall, startZ + (z - startZ) * u};
+        return new double[]{startX + (x - startX) * horiz, height - slide * fall * fall, startZ + (z - startZ) * horiz};
+    }
+
+    /** Short elastic squash/rebound pulse in [0, 1] after wall splat or ground faceplant impact. */
+    public double impactBounce(double tick) {
+        if (tick < impact || tick >= impact + 7) return 0.0;
+        double u = (tick - impact) / 7.0;
+        return Math.sin(Math.PI * 2.0 * u) * Math.exp(-3.4 * u);
     }
 
     public float yaw() {

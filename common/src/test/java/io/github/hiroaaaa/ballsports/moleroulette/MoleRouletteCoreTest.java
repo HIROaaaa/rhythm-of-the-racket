@@ -731,4 +731,264 @@ public class MoleRouletteCoreTest {
             assertTrue(holePos[0]*flight.x+holePos[1]*flight.z < 0);
         }
     }
+
+    @Test
+    void holeBoardFullPathsCoexistenceAndZeroSilentConsumptionForAllSevenItems() {
+        // Path A: single Hole Board survives into round 2 and blocks hide/attack.
+        MoleRouletteEngine a = new MoleRouletteEngine(new Random(1));
+        a.startMatch(MoleGameMode.PVP, 0);
+        clearItemsForDeterministicTest(a);
+        a.grantItemForTest(0, MoleItemType.HOLE_BOARD);
+        int slotA = a.getItems(0).size() - 1;
+        a.confirmHide(1, 2);
+        assertEquals(MoleRouletteEngine.ActionResult.OK, a.useItem(0, slotA, 1));
+        assertEquals(1, a.createView(0).pendingBlockedHole);
+        assertEquals(1, a.createView(1).pendingBlockedHole);
+        a.attackHole(0, 2);
+        advancePhase(a);
+        assertEquals(1, a.getBlockedHole());
+        assertEquals(MoleRouletteEngine.ActionResult.HOLE_BLOCKED, a.confirmHide(1, 1));
+        a.confirmHide(1, 0);
+        assertEquals(MoleRouletteEngine.ActionResult.HOLE_BLOCKED, a.attackHole(0, 1));
+
+        // Path B/C/D: Decoy Bell + Magnifying Glass + Hole Board ALL targeting/active on same round,
+        // crossing SUPPLY + DISCARD_OVERFLOW into next round!
+        MoleRouletteEngine d = new MoleRouletteEngine(new Random(2));
+        d.startMatch(MoleGameMode.PVP, 0);
+        clearItemsForDeterministicTest(d);
+        // Round 1 -> advance to Round 2 -> use Bell + Glass + Board -> advance to Round 3 (SUPPLY + DISCARD_OVERFLOW)
+        d.confirmHide(1, 0);
+        d.attackHole(0, 0);
+        advancePhase(d); // Round 2 HIDE_PHASE
+        assertEquals(2, d.getRoundNumber());
+        d.grantItemForTest(1, MoleItemType.DECOY_BELL);
+        int bellSlot = d.getItems(1).size() - 1;
+        assertEquals(MoleRouletteEngine.ActionResult.OK, d.useItem(1, bellSlot, 1));
+        assertEquals(MoleRouletteEngine.ActionResult.OK, d.confirmHide(1, 0));
+        assertTrue(d.createView(0).isHoleSuspicious(1));
+
+        d.grantItemForTest(0, MoleItemType.MAGNIFYING_GLASS);
+        int magSlot = d.getItems(0).size() - 1;
+        assertEquals(MoleRouletteEngine.ActionResult.OK, d.useItem(0, magSlot, -1));
+        assertTrue(d.getExcludedMask() != 0);
+
+        d.grantItemForTest(0, MoleItemType.HOLE_BOARD);
+        int boardSlot = d.getItems(0).size() - 1;
+        assertEquals(MoleRouletteEngine.ActionResult.OK, d.useItem(0, boardSlot, 1)); // SAME hole as decoy bell!
+        assertEquals(1, d.getPendingBlockedHole());
+        assertTrue(d.createView(0).isHoleSuspicious(1));
+        assertTrue(d.createView(0).isHolePendingBlocked(1));
+
+        // Force overflow in Round 3 supply by filling attacker/hider to cap first.
+        while (d.getItems(0).size() < MoleRouletteEngine.MAX_ITEMS) d.grantItemForTest(0, MoleItemType.SAFETY_HELMET);
+        while (d.getItems(1).size() < MoleRouletteEngine.MAX_ITEMS) d.grantItemForTest(1, MoleItemType.SAFETY_HELMET);
+        d.attackHole(0, 0);
+        advancePhase(d); // Round 3 -> DISCARD_OVERFLOW
+        assertEquals(MolePhase.DISCARD_OVERFLOW, d.getPhase());
+        assertEquals(1, d.getBlockedHole(), "pendingBlockedHole must promote before SUPPLY/DISCARD_OVERFLOW");
+        for (int s = 0; s < 2; s++) while (d.needDiscard(s) > 0) d.discard(s, 0);
+        assertEquals(MolePhase.HIDE_PHASE, d.getPhase());
+        assertEquals(1, d.getBlockedHole(), "blockedHole must survive DISCARD_OVERFLOW");
+
+        // Zero silent consumption across ALL 7 items on every invalid invocation.
+        for (MoleItemType item : MoleItemType.values()) {
+            MoleRouletteEngine e = new MoleRouletteEngine(new Random(999L + item.getId()));
+            e.startMatch(MoleGameMode.PVP, 0);
+            // Illegal phase: SUPPLY
+            e.grantItemForTest(0, item);
+            int beforeSupply = e.getItems(0).size();
+            if (beforeSupply > 0) {
+                assertNotEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(0, beforeSupply - 1, 0));
+                assertEquals(beforeSupply, e.getItems(0).size(), item + " consumed during SUPPLY");
+            }
+            advancePhase(e);
+            int side = item.getRequiredRole() == MoleRole.ATTACKER ? 0 : 1;
+            int slot = e.getItems(side).size();
+            if (slot >= MoleRouletteEngine.MAX_ITEMS) continue;
+            assertTrue(e.grantItemForTest(side, item));
+            if (side == 0) e.confirmHide(1, 0);
+            int before = e.getItems(side).size();
+            if (item.needsTargetHole()) {
+                assertEquals(MoleRouletteEngine.ActionResult.INVALID_HOLE, e.useItem(side, slot, -1));
+                assertEquals(before, e.getItems(side).size(), item + " consumed on target=-1");
+                assertEquals(MoleRouletteEngine.ActionResult.INVALID_HOLE, e.useItem(side, slot, 3));
+                assertEquals(before, e.getItems(side).size(), item + " consumed on target=3");
+            }
+            if (item == MoleItemType.HEALING_CARROT) {
+                e.setHpForTest(side, MoleRouletteEngine.MAX_HP);
+                assertEquals(MoleRouletteEngine.ActionResult.FULL_HP, e.useItem(side, slot, -1));
+                assertEquals(before, e.getItems(side).size(), "CARROT consumed at full HP");
+            }
+            if (item == MoleItemType.MAGNIFYING_GLASS) {
+                // Exclude both empty holes so only hidden hole 0 remains -> next glass must refuse & keep!
+                e.grantItemForTest(side, MoleItemType.MAGNIFYING_GLASS);
+                if (e.getItems(side).size() >= slot + 2) {
+                    assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(side, slot, -1));
+                    assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(side, slot, -1));
+                    assertTrue(e.grantItemForTest(side, MoleItemType.MAGNIFYING_GLASS));
+                    int last = e.getItems(side).size() - 1;
+                    assertEquals(MoleRouletteEngine.ActionResult.NO_EXCLUDABLE_HOLE, e.useItem(side, last, -1));
+                    assertEquals(last + 1, e.getItems(side).size(), "GLASS consumed when no excludable hole");
+                }
+            }
+            if (item == MoleItemType.HOLE_BOARD || item == MoleItemType.HEAVY_MALLET
+                    || item == MoleItemType.DECOY_BELL || item == MoleItemType.SUBSTITUTE_DOLL
+                    || item == MoleItemType.SAFETY_HELMET) {
+                int target = item.needsTargetHole() ? 1 : -1;
+                assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(side, slot, target));
+                assertTrue(e.grantItemForTest(side, item));
+                int dupSlot = e.getItems(side).size() - 1;
+                MoleRouletteEngine.ActionResult expectedErr = item == MoleItemType.HOLE_BOARD
+                        ? MoleRouletteEngine.ActionResult.BOARD_STACK_LIMIT
+                        : MoleRouletteEngine.ActionResult.ALREADY_ACTIVE;
+                assertEquals(expectedErr, e.useItem(side, dupSlot, item.needsTargetHole() ? 2 : -1));
+                assertEquals(dupSlot + 1, e.getItems(side).size(), item + " consumed on duplicate activation");
+            }
+        }
+    }
+
+    @Test
+    void monteCarloTenThousandRoundsFairnessAndHardBeatsEasyVsHabitualPlayer() {
+        final int rounds = 10000;
+        for (io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty diff
+                : io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.values()) {
+            Random simRng = new Random(2026L + diff.getId() * 97L);
+            int atkHits = 0;
+            int hiderDodges = 0;
+            MoleMaidAiPlanner ai = new MoleMaidAiPlanner(MoleMaidPersonality.CLEVER, diff, new Random(1337L + diff.getId()));
+            int[][] pubHide = new int[2][3];
+            int[][] pubAtk = new int[2][3];
+            int lastHide = -1;
+            for (int r = 1; r <= rounds; r++) {
+                // Maid attacking a uniform random player with NO items on 3 open holes.
+                int playerHide = simRng.nextInt(3);
+                MoleViewSnapshot atkView = new MoleViewSnapshot(
+                        MoleGameMode.PVM, MolePhase.ATTACK_PHASE, 1, MoleRole.ATTACKER, 1,
+                        r, 300, new int[]{6, 6}, new MoleItemType[][]{new MoleItemType[0], new MoleItemType[0]},
+                        new boolean[]{false, false}, false, false, false,
+                        -1, -1, 0, 0, -1, -1, -1, -1, 0, -1, false, false, -1,
+                        AnimationVariant.STANDARD, true, pubHide, pubAtk, lastHide, 0, 0, diff);
+                ai.reset();
+                ai.plan(atkView, diff, r * 100L, "");
+                MoleMaidAiPlanner.PlanAction atk = ai.plan(atkView, diff, r * 100L + 60L, "");
+                assertEquals(MoleMaidAiPlanner.ActionKind.ATTACK_HOLE, atk.kind);
+                if (atk.targetHole == playerHide) atkHits++;
+                pubHide[0][playerHide]++;
+                pubAtk[1][atk.targetHole]++;
+                lastHide = playerHide;
+
+                // Maid hiding against a uniform random player with NO items on 3 open holes.
+                MoleViewSnapshot hideView = new MoleViewSnapshot(
+                        MoleGameMode.PVM, MolePhase.HIDE_PHASE, 1, MoleRole.HIDER, 0,
+                        r, 300, new int[]{6, 6}, new MoleItemType[][]{new MoleItemType[0], new MoleItemType[0]},
+                        new boolean[]{false, false}, false, false, false,
+                        -1, -1, 0, 0, -1, -1, -1, -1, 0, -1, false, false, -1,
+                        AnimationVariant.STANDARD, true, pubHide, pubAtk, lastHide, 0, 0, diff);
+                ai.reset();
+                ai.plan(hideView, diff, r * 100L + 100L, "");
+                MoleMaidAiPlanner.PlanAction hide = ai.plan(hideView, diff, r * 100L + 160L, "");
+                assertEquals(MoleMaidAiPlanner.ActionKind.CONFIRM_HIDE, hide.kind);
+                int playerAtk = simRng.nextInt(3);
+                if (playerAtk != hide.targetHole) hiderDodges++;
+                pubHide[1][hide.targetHole]++;
+                pubAtk[0][playerAtk]++;
+                lastHide = hide.targetHole;
+            }
+            double hitRate = atkHits / (double) rounds;
+            double dodgeRate = hiderDodges / (double) rounds;
+            System.out.println("MONTE_CARLO diff=" + diff + " atkHitRate=" + hitRate + " hiderDodgeRate=" + dodgeRate);
+            assertTrue(hitRate >= 0.303 && hitRate <= 0.363, diff + " hitRate out of fair bounds: " + hitRate);
+            assertTrue(dodgeRate >= 0.637 && dodgeRate <= 0.697, diff + " dodgeRate out of fair bounds: " + dodgeRate);
+        }
+
+        // Fixed-habit player test ("always hides in hole 0"): HARD must crush EASY via public history only.
+        double[] habitHitRates = new double[3];
+        for (io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty diff
+                : io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.values()) {
+            MoleMaidAiPlanner ai = new MoleMaidAiPlanner(MoleMaidPersonality.CLEVER, diff, new Random(555L + diff.getId()));
+            int[][] pubHide = new int[2][3];
+            int[][] pubAtk = new int[2][3];
+            int hits = 0;
+            for (int r = 1; r <= 300; r++) {
+                MoleViewSnapshot view = new MoleViewSnapshot(
+                        MoleGameMode.PVM, MolePhase.ATTACK_PHASE, 1, MoleRole.ATTACKER, 1,
+                        r, 300, new int[]{6, 6}, new MoleItemType[][]{new MoleItemType[0], new MoleItemType[0]},
+                        new boolean[]{false, false}, false, false, false,
+                        -1, -1, 0, 0, -1, -1, -1, -1, 0, -1, false, false, -1,
+                        AnimationVariant.STANDARD, true, pubHide, pubAtk, 0, 0, 0, diff);
+                ai.reset();
+                ai.plan(view, diff, r * 100L, "");
+                int target = ai.plan(view, diff, r * 100L + 60L, "").targetHole;
+                if (target == 0) hits++;
+                pubHide[0][0]++;
+                pubAtk[1][target]++;
+            }
+            habitHitRates[diff.getId()] = hits / 300.0;
+        }
+        System.out.println("HABIT_PLAYER hitRates EASY=" + habitHitRates[0]
+                + " NORMAL=" + habitHitRates[1] + " HARD=" + habitHitRates[2]);
+        assertTrue(habitHitRates[2] > 0.70, "HARD should exploit fixed hole 0 strongly: " + habitHitRates[2]);
+        assertTrue(habitHitRates[0] < 0.42, "EASY must not learn player habits: " + habitHitRates[0]);
+        assertTrue(habitHitRates[2] - habitHitRates[0] > 0.30);
+
+        // Zero-cheat determinism across ALL 3 difficulties x ALL 5 personalities.
+        for (io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty diff
+                : io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.values()) {
+            for (MoleMaidPersonality pers : MoleMaidPersonality.values()) {
+                int[] picks = new int[3];
+                for (int secret = 0; secret < 3; secret++) {
+                    MoleRouletteEngine e = new MoleRouletteEngine(new Random(701L));
+                    e.setAiDifficulty(diff);
+                    e.startMatch(MoleGameMode.PVM, 1);
+                    clearItemsForDeterministicTest(e);
+                    e.confirmHide(0, secret);
+                    MoleViewSnapshot view = e.createView(1);
+                    assertEquals(-1, view.hiddenHole);
+                    assertEquals(-1, view.pendingHideHole);
+                    MoleMaidAiPlanner ai = new MoleMaidAiPlanner(pers, diff, new Random(802L));
+                    ai.plan(view, diff, 100L, "geckolib:winefox");
+                    MoleMaidAiPlanner.PlanAction act = ai.plan(view, diff, 200L, "geckolib:winefox");
+                    picks[secret] = act.kind == MoleMaidAiPlanner.ActionKind.ATTACK_HOLE
+                            ? act.targetHole : (10 + act.slot);
+                }
+                assertEquals(picks[0], picks[1], diff + "/" + pers + " leaked secret 0 vs 1");
+                assertEquals(picks[1], picks[2], diff + "/" + pers + " leaked secret 1 vs 2");
+            }
+        }
+    }
+
+    @Test
+    void maidEmotionMappingAndNoTlmDegradation() {
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.VICTORY,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.STANDARD, true, false, false, true, true));
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.DEFEAT,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.STANDARD, true, false, false, true, false));
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.TAIL_PULLED,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.WINE_FOX_TAIL_PULL, false, false, false, false, false));
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.TAIL_WHIP_FIERCE,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, false, false));
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.HIT_TAKEN,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.STANDARD, false, false, false, false, false));
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.MISS_FLUSTERED,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.DODGE_TAUNT, true, false, false, false, false));
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.COUNTER_SMUG,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.MAID_BONK, false, false, false, false, false));
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.TRICKED_PLAYER,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.DOLL_SWAP, false, true, false, false, false));
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.TRICKED_PLAYER,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.DODGE_TAUNT, false, false, true, false, false));
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.HIT_LANDED,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.STANDARD, true, false, false, false, false));
+        for (io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion emo
+                : io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.values()) {
+            assertTrue(emo.durationTicks > 0);
+            assertTrue(emo.priority > 0);
+            assertTrue(emo.kaomojiPool().length > 0);
+            assertFalse(emo.pickKaomoji(new Random(7)).isEmpty());
+        }
+        // Default bridge without TLM must silently no-op.
+        assertDoesNotThrow(() -> MoleRouletteServer.maidBridge.onMaidEmotion(null,
+                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.VICTORY));
+        assertDoesNotThrow(() -> MoleRouletteServer.maidBridge.onMaidClearEmotion(null));
+    }
 }

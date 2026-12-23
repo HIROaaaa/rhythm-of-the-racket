@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.layer.Lay
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
 import net.minecraft.client.render.entity.feature.FeatureRenderer;
 import io.github.hiroaaaa.ballsports.compat.maid.client.MaidBatRenderer;
+import io.github.hiroaaaa.ballsports.compat.maid.client.MaidMoleMalletHelper;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.model.json.ModelTransformationMode;
 import net.minecraft.client.util.math.MatrixStack;
@@ -24,5 +25,14 @@ public abstract class BedrockMaidBatMixin {
 		BedrockModel<?> model = (BedrockModel<?>) ((FeatureRenderer<?,?>)(Object)this).getContextModel();
 		MaidBatRenderer.bedrock(entity,model,matrices,buffers,light);
 		ci.cancel();
+	}
+
+	@Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;ILnet/minecraft/entity/mob/MobEntity;FFFFFF)V",
+			at = @At("RETURN"))
+	private void ballsports$moleWinnerMallet(MatrixStack matrices, VertexConsumerProvider buffers, int light,
+			MobEntity entity, float limbSwing, float limbSwingAmount, float partialTicks,
+			float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo ci) {
+		BedrockModel<?> model = (BedrockModel<?>) ((FeatureRenderer<?,?>)(Object)this).getContextModel();
+		MaidMoleMalletHelper.bedrock(entity, model, matrices, buffers, light);
 	}
 }

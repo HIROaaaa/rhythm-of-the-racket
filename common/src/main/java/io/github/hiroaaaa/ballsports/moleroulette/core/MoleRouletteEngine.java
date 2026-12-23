@@ -113,6 +113,7 @@ public final class MoleRouletteEngine {
     private final Deque<EventRecord> events = new ArrayDeque<EventRecord>();
 
     private MoleGameMode mode = MoleGameMode.PVP;
+    private MoleAiDifficulty aiDifficulty = MoleAiDifficulty.NORMAL;
     private MolePhase phase = MolePhase.WAITING;
     private int attackerSide = 0;
     private int roundNumber = 0;
@@ -165,6 +166,16 @@ public final class MoleRouletteEngine {
     public void setMode(MoleGameMode mode) {
         if (phase == MolePhase.WAITING && mode != null) {
             this.mode = mode;
+        }
+    }
+
+    public MoleAiDifficulty getAiDifficulty() {
+        return aiDifficulty;
+    }
+
+    public void setAiDifficulty(MoleAiDifficulty aiDifficulty) {
+        if (phase == MolePhase.WAITING && aiDifficulty != null) {
+            this.aiDifficulty = aiDifficulty;
         }
     }
 
@@ -424,15 +435,55 @@ public final class MoleRouletteEngine {
     }
 
     public boolean tickMaidDiscard(MoleMaidPersonality personality) {
+        return tickMaidDiscard(personality, aiDifficulty);
+    }
+
+    public boolean tickMaidDiscard(MoleMaidPersonality personality, MoleAiDifficulty difficulty) {
         if (phase != MolePhase.DISCARD_OVERFLOW || needDiscard(1) == 0 || --maidDelay > 0) return false;
         while (needDiscard(1) > 0) {
             int lowest = 0;
+            double lowestScore = discardValue(items[1].get(0), personality, difficulty, hp[1]);
             for (int i = 1; i < items[1].size(); i++) {
-                if (personality.value(items[1].get(i)) < personality.value(items[1].get(lowest))) lowest = i;
+                double sc = discardValue(items[1].get(i), personality, difficulty, hp[1]);
+                if (sc < lowestScore) {
+                    lowestScore = sc;
+                    lowest = i;
+                }
             }
             discard(1, lowest);
         }
         return true;
+    }
+
+    private double discardValue(MoleItemType item, MoleMaidPersonality personality, MoleAiDifficulty difficulty, int myHp) {
+        if (difficulty == MoleAiDifficulty.EASY) {
+            return rng.nextDouble();
+        }
+        if (difficulty == MoleAiDifficulty.HARD) {
+            if (myHp <= 3) {
+                switch (item) {
+                    case HEALING_CARROT: return 3.2;
+                    case SUBSTITUTE_DOLL: return 3.0;
+                    case SAFETY_HELMET: return 2.6;
+                    case MAGNIFYING_GLASS: return 2.4;
+                    case HEAVY_MALLET: return 2.0;
+                    case HOLE_BOARD: return 1.8;
+                    case DECOY_BELL: return 1.1;
+                    default: return 1.0;
+                }
+            }
+            switch (item) {
+                case MAGNIFYING_GLASS: return 3.0;
+                case HEAVY_MALLET: return 2.8;
+                case SUBSTITUTE_DOLL: return 2.5;
+                case HOLE_BOARD: return 2.1;
+                case SAFETY_HELMET: return 1.8;
+                case DECOY_BELL: return 1.4;
+                case HEALING_CARROT: return 1.2;
+                default: return 1.0;
+            }
+        }
+        return personality.value(item);
     }
 
     private void enterHidePhase() {
@@ -911,7 +962,8 @@ public final class MoleRouletteEngine {
                 publicAttackHistory,
                 lastRevealedHideHole,
                 lastSide0Delta,
-                lastSide1Delta
+                lastSide1Delta,
+                aiDifficulty
         );
     }
 }

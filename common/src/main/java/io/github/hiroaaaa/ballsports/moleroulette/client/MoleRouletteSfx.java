@@ -101,9 +101,10 @@ public final class MoleRouletteSfx {
                 return;
             }
             if (heavy) {
-                add(IMPACT,"block.anvil.place",.43F,.66F);
-                add(IMPACT+1,"entity.player.attack.strong",.38F,.85F);
-                add(IMPACT+3,"entity.zombie.break_wooden_door",.13F,.68F);
+                add(IMPACT,"block.anvil.place",.52F,.56F);
+                add(IMPACT,"block.note_block.basedrum",.55F,.55F);
+                add(IMPACT+1,"entity.player.attack.strong",.44F,.78F);
+                add(IMPACT+3,"entity.zombie.break_wooden_door",.22F,.62F);
             } else {
                 add(IMPACT,"block.bamboo_wood.hit",.53F,1.19F);
                 add(IMPACT+1,"block.note_block.bass",.43F,.84F);
@@ -123,11 +124,12 @@ public final class MoleRouletteSfx {
             add(COUNTER+2,"entity.player.attack.crit",.29F,1.2F);
         } else {
             if (fox) {
-                add(COUNTER-6,"entity.player.attack.sweep",.39F,1.7F);
-                add(COUNTER-3,"block.amethyst_block.chime",.39F,1.37F);
-            } else add(EMERGE,"entity.firework_rocket.launch",.12F,1.68F);
-            add(COUNTER,"entity.player.attack.knockback",.52F,.88F);
-            add(COUNTER+1,"entity.generic.explode",.09F,.7F);
+                add(COUNTER-6,"entity.player.attack.sweep",.44F,1.55F);
+                add(COUNTER-2,"entity.player.attack.sweep",.52F,1.90F);
+                add(COUNTER-1,"block.amethyst_block.chime",.42F,1.42F);
+            } else add(EMERGE,"entity.firework_rocket.launch",.16F,1.68F);
+            add(COUNTER,"entity.player.attack.knockback",.56F,.84F);
+            add(COUNTER+1,"entity.generic.explode",.12F,.68F);
         }
         addFlightSfx(flight);
     }

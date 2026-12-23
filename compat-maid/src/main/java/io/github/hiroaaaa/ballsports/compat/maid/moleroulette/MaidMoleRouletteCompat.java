@@ -7,8 +7,10 @@ import io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAiPlanner;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
 import net.minecraft.entity.Entity;
@@ -139,12 +141,18 @@ public final class MaidMoleRouletteCompat {
 
             @Override
             public MoleRouletteServer.MaidDecision planNextMove(Entity maid, MoleViewSnapshot maidView, long worldTime) {
+                return planNextMove(maid, maidView, maidView != null ? maidView.aiDifficulty : MoleAiDifficulty.NORMAL, worldTime);
+            }
+
+            @Override
+            public MoleRouletteServer.MaidDecision planNextMove(Entity maid, MoleViewSnapshot maidView,
+                                                                MoleAiDifficulty difficulty, long worldTime) {
                 if (!(maid instanceof EntityMaid)) {
                     return MoleRouletteServer.MaidDecision.waitNow();
                 }
                 EntityMaid m = (EntityMaid) maid;
                 MoleMaidAiPlanner planner = plannerFor(m.getUuid());
-                MoleMaidAiPlanner.PlanAction act = planner.plan(maidView, worldTime, m.getModelId());
+                MoleMaidAiPlanner.PlanAction act = planner.plan(maidView, difficulty, worldTime, m.getModelId());
                 switch (act.kind) {
                     case USE_ITEM:
                         return MoleRouletteServer.MaidDecision.useItem(act.slot, act.targetHole);
@@ -154,6 +162,20 @@ public final class MaidMoleRouletteCompat {
                         return MoleRouletteServer.MaidDecision.attack(act.targetHole, act.variant);
                     default:
                         return MoleRouletteServer.MaidDecision.waitNow();
+                }
+            }
+
+            @Override
+            public void onMaidEmotion(Entity maid, MoleMaidEmotion emotion) {
+                if (maid instanceof EntityMaid) {
+                    MaidMoleEmotionController.show((EntityMaid) maid, emotion);
+                }
+            }
+
+            @Override
+            public void onMaidClearEmotion(Entity maid) {
+                if (maid instanceof EntityMaid) {
+                    MaidMoleEmotionController.clear((EntityMaid) maid);
                 }
             }
 
@@ -174,6 +196,7 @@ public final class MaidMoleRouletteCompat {
             @Override
             public void onMaidReset(UUID maidId) {
                 if (maidId != null) {
+                    MaidMoleEmotionController.clearId(maidId);
                     MoleMaidAiPlanner p = PLANNERS.get(maidId);
                     if (p != null) {
                         p.reset();

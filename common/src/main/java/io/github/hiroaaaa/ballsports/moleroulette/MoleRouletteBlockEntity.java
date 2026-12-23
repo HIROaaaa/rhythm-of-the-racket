@@ -6,7 +6,9 @@ import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import net.minecraft.block.Blocks;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
@@ -60,6 +62,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     private final MoleRouletteEngine engine = new MoleRouletteEngine(new Random());
 
     private MoleGameMode selectedMode = MoleGameMode.PVM;
+    private MoleAiDifficulty aiDifficulty = MoleAiDifficulty.NORMAL;
     private UUID side0Uuid;
     private UUID side1Uuid;
     private UUID maidId;
@@ -109,6 +112,10 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     public MoleGameMode getSelectedMode() {
         return world != null && world.isClient && clientView != null ? clientView.mode : selectedMode;
+    }
+
+    public MoleAiDifficulty getAiDifficulty() {
+        return world != null && world.isClient && clientView != null ? clientView.aiDifficulty : aiDifficulty;
     }
 
     public UUID getMaidId() {
@@ -170,12 +177,29 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             player.sendMessage(Text.translatable("message.ballsports.mole_roulette.busy").formatted(Formatting.YELLOW), true);
             return;
         }
-        selectedMode = selectedMode.next();
+        // Single-gesture 4-state cycle: PvM Easy -> PvM Normal -> PvM Hard -> PvP -> PvM Easy.
+        if (selectedMode == MoleGameMode.PVM) {
+            if (aiDifficulty == MoleAiDifficulty.HARD) {
+                selectedMode = MoleGameMode.PVP;
+                aiDifficulty = MoleAiDifficulty.NORMAL;
+            } else {
+                aiDifficulty = aiDifficulty.next();
+            }
+        } else {
+            selectedMode = MoleGameMode.PVM;
+            aiDifficulty = MoleAiDifficulty.EASY;
+        }
         engine.setMode(selectedMode);
+        engine.setAiDifficulty(aiDifficulty);
         markDirty();
         broadcastSync();
-        player.sendMessage(Text.translatable("message.ballsports.mole_roulette.mode_switched",
-                Text.translatable(selectedMode.getTranslationKey())).formatted(Formatting.AQUA), true);
+        if (selectedMode == MoleGameMode.PVM) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.mode_pvm_switched",
+                    Text.translatable(aiDifficulty.getTranslationKey())).formatted(Formatting.AQUA), true);
+        } else {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.mode_switched",
+                    Text.translatable(selectedMode.getTranslationKey())).formatted(Formatting.AQUA), true);
+        }
         playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_HAT.value(), 0.40F, 1.35F);
     }
 
@@ -269,11 +293,15 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         captureReturnStates(sw);
         MoleRouletteServer.maidBridge.onMaidReset(maidId);
         MoleRouletteServer.maidBridge.onMaidPrepare(maid, centerPodiumPos());
+        engine.setAiDifficulty(aiDifficulty);
         engine.startMatch(MoleGameMode.PVM);
         onMatchStarted(sw);
         String persKey = MoleRouletteServer.maidBridge.getPersonalityKey(maid);
         player.sendMessage(Text.translatable("message.ballsports.mole_roulette.pvm_started",
                 side1Name, Text.translatable(persKey)).formatted(Formatting.LIGHT_PURPLE), false);
+        player.sendMessage(Text.translatable("message.ballsports.mole_roulette.difficulty_active",
+                Text.translatable(aiDifficulty.getTranslationKey())).formatted(Formatting.AQUA), true);
+        MoleRouletteServer.maidBridge.onMaidEmotion(maid, MoleMaidEmotion.MATCH_START);
         MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.mole_roulette.start",
                 collectHumans(), SUBTITLE_RADIUS, false, true);
         return true;
@@ -389,6 +417,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             if (maidId != null) {
                 Entity maid = sw.getEntity(maidId);
                 if (maid != null) {
+                    MoleRouletteServer.maidBridge.onMaidEmotion(maid,
+                            winner == 1 ? MoleMaidEmotion.VICTORY : MoleMaidEmotion.DEFEAT);
                     MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid,
                             winner == 1 ? "voice.ballsports.mole_roulette.win" : "voice.ballsports.mole_roulette.lose",
                             collectHumans(), SUBTITLE_RADIUS, false, true);
@@ -405,7 +435,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         int maidSide = 1;
         MolePhase p = engine.getPhase();
         if (p == MolePhase.DISCARD_OVERFLOW) {
-            if (engine.tickMaidDiscard(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality.fromUuid(maidId))) {
+            if (engine.tickMaidDiscard(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality.fromUuid(maidId), aiDifficulty)) {
                 if (engine.getPhase() != p) onPhaseChanged(sw, p, engine.getPhase());
                 broadcastSync();
             }
@@ -422,7 +452,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         // Strictly pass ONLY the role-scoped view (never the engine or opponent secret hole).
         MoleViewSnapshot view = engine.createView(maidSide);
-        MoleRouletteServer.MaidDecision decision = MoleRouletteServer.maidBridge.planNextMove(maid, view, sw.getTime());
+        MoleRouletteServer.MaidDecision decision = MoleRouletteServer.maidBridge.planNextMove(maid, view, aiDifficulty, sw.getTime());
         if (decision == null || decision.kind == MoleRouletteServer.MaidDecision.Kind.WAIT) {
             return;
         }
@@ -518,8 +548,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     }
 
     public void handleUseItem(ServerPlayerEntity player, int slot, int targetHole, boolean discard) {
-        if (engine.getPhase().isResolve() || engine.getPhase() == MolePhase.MATCH_END) return;
         if (!(world instanceof ServerWorld)) {
+            return;
+        }
+        if (engine.getPhase().isResolve() || engine.getPhase() == MolePhase.MATCH_END) {
+            notifyActionError(player, MoleRouletteEngine.ActionResult.INVALID_PHASE);
             return;
         }
         ServerWorld sw = (ServerWorld) world;
@@ -529,7 +562,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         MolePhase prev = engine.getPhase();
         int index = MoleHotbar.heldIndex(player, slot, engine.getItems(side));
-        MoleRouletteEngine.ActionResult res = discard ? engine.discard(side, index) : engine.useItem(side, index, targetHole);
+        MoleRouletteEngine.ActionResult res = index < 0 ? MoleRouletteEngine.ActionResult.INVALID_SLOT
+                : (discard ? engine.discard(side, index) : engine.useItem(side, index, targetHole));
         if (res == MoleRouletteEngine.ActionResult.OK) {
             MoleHotbar.consume(player, slot);
             if (discard) playSoundAt(sw, player.getPos(), SoundEvents.ENTITY_ITEM_PICKUP, .35F, 1.3F);
@@ -614,6 +648,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         if (maidId != null) {
             Entity maid = sw.getEntity(maidId);
             if (maid != null) {
+                MoleRouletteServer.maidBridge.onMaidClearEmotion(maid);
                 MoleRouletteServer.maidBridge.onMaidRelease(maid);
             }
             MoleRouletteServer.maidBridge.onMaidReset(maidId);
@@ -816,9 +851,15 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             if (maidId != null) {
                 Entity maid = sw.getEntity(maidId);
                 if (maid != null) {
-                    String line = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.reaction(hit, side, 1);
-                    // On a KO blow, suppress "next round I keep attacking" so MATCH_END win/lose plays cleanly.
-                    if (!(isKo && "hit_landed".equals(line))) {
+                    boolean trickedByBell = !hit && resolveTargetHole >= 0
+                            && resolveTargetHole == engine.getDecoyHoleServerOnly();
+                    boolean subTrig = engine.createView(side).lastSubstituteTriggered;
+                    // On any KO blow, suppress ALL regular round lines so MATCH_END win/lose plays cleanly.
+                    if (!isKo) {
+                        MoleMaidEmotion emo = MoleMaidEmotion.forResolve(hit, variant, side == 1,
+                                subTrig, trickedByBell, false, false);
+                        MoleRouletteServer.maidBridge.onMaidEmotion(maid, emo);
+                        String line = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.reaction(hit, side, 1);
                         MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.mole_roulette." + line,
                                 collectHumans(), SUBTITLE_RADIUS, false, true);
                     }
@@ -826,15 +867,25 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             }
             if (!pull) {
                 double[] point = hit ? MoleRouletteGeometry.hammer(resolveTargetHole, facingYaw, true,
-                        variant == AnimationVariant.DOLL_SWAP, IMPACT)
+                        variant == AnimationVariant.DOLL_SWAP, engine.isHeavyMalletActive(), IMPACT)
                         : MoleRouletteGeometry.counterContact(resolveRealHole, resolveTargetHole, facingYaw, variant, t);
                 Vec3d impact = origin.add(point[0], point[1], point[2]);
                 if (variant == AnimationVariant.DOLL_SWAP) {
                     spawnParticles(sw, new net.minecraft.particle.ItemStackParticleEffect(ParticleTypes.ITEM,
-                            net.minecraft.item.Items.WHEAT.getDefaultStack()), impact.x, impact.y, impact.z, 20, .2, .25, .2);
+                            net.minecraft.item.Items.WHEAT.getDefaultStack()), impact.x, impact.y, impact.z, 22, .22, .25, .22);
+                } else if (hit && engine.isHeavyMalletActive()) {
+                    spawnParticles(sw, ParticleTypes.ELECTRIC_SPARK, impact.x, impact.y, impact.z, 24, .32, .26, .32);
+                    spawnParticles(sw, ParticleTypes.CRIT, impact.x, impact.y, impact.z, 20, .30, .22, .30);
+                    spawnRing(sw, ParticleTypes.CLOUD, impact.x, origin.y + MoleRouletteGeometry.DECK_Y + 0.14, impact.z, 0.78, 16);
+                } else if (!hit && fox) {
+                    // Shockwave burst ring for WINE_FOX_TAIL_WHIP impact.
+                    spawnRing(sw, new net.minecraft.particle.DustParticleEffect(
+                            new org.joml.Vector3f(1.0F, 0.62F, 0.14F), 1.45F), impact.x, impact.y, impact.z, 1.15, 18);
+                    spawnParticles(sw, ParticleTypes.CRIT, impact.x, impact.y, impact.z, 22, .36, .28, .36);
+                    spawnParticles(sw, ParticleTypes.POOF, impact.x, impact.y, impact.z, 12, .28, .18, .28);
                 } else {
                     spawnParticles(sw, helmetImpact ? ParticleTypes.ELECTRIC_SPARK : ParticleTypes.CRIT,
-                            impact.x, impact.y, impact.z, 16, .2, .2, .2);
+                            impact.x, impact.y, impact.z, 18, .24, .22, .24);
                 }
             }
         }
@@ -986,7 +1037,14 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 case ITEM_BOARD: {
                     if (ev.hole >= 0) {
                         Vec3d hp = holeWorldPos(ev.hole);
-                        spawnParticles(sw, ParticleTypes.CLOUD, hp.x, hp.y + 0.25, hp.z, 5, 0.18, 0.08, 0.18);
+                        spawnParticles(sw, ParticleTypes.CLOUD, hp.x, hp.y + 0.25, hp.z, 10, 0.24, 0.10, 0.24);
+                        spawnRing(sw, new net.minecraft.particle.DustParticleEffect(
+                                new org.joml.Vector3f(0.96F, 0.62F, 0.04F), 1.15F), hp.x, hp.y + 0.16, hp.z, 0.44, 12);
+                        ServerPlayerEntity actor = findPlayer(sw, ev.side == 0 ? side0Uuid : side1Uuid);
+                        if (actor != null) {
+                            actor.sendMessage(Text.translatable("message.ballsports.mole_roulette.board_scheduled",
+                                    ev.hole + 1).formatted(Formatting.GOLD), true);
+                        }
                     }
                     sendEventPacket(sw, ev.kind, ev.side, ev.hole, ev.amount, ev.variant, false, false);
                     break;
@@ -1123,6 +1181,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             buf.writeString(name0Out, 64);
             buf.writeString(name1Out, 64);
             buf.writeFloat(snap.phase.isResolve() ? windupYaw : 0);
+            buf.writeByte(snap.aiDifficulty.getId());
             boolean hasFlight = snap.phase.isResolve() && flight != null;
             buf.writeBoolean(hasFlight);
             if (hasFlight) {
@@ -1259,10 +1318,20 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         sw.spawnParticles(effect, x, y, z, count, ox, oy, oz, 0.02);
     }
 
+    private void spawnRing(ServerWorld sw, net.minecraft.particle.ParticleEffect effect,
+                           double cx, double cy, double cz, double radius, int points) {
+        for (int i = 0; i < points; i++) {
+            double a = (Math.PI * 2.0 * i) / points;
+            sw.spawnParticles(effect, cx + Math.cos(a) * radius, cy, cz + Math.sin(a) * radius,
+                    1, 0.02, 0.02, 0.02, 0.02);
+        }
+    }
+
     @Override
     protected void writeNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup registryLookup) {
         super.writeNbt(nbt, registryLookup);
         nbt.putInt("SelectedMode", selectedMode.getId());
+        nbt.putInt("AiDifficulty", aiDifficulty.getId());
         nbt.putInt("LastWinner", lastWinnerSide);
     }
 
@@ -1270,7 +1339,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     protected void readNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup registryLookup) {
         super.readNbt(nbt, registryLookup);
         selectedMode = MoleGameMode.byId(nbt.getInt("SelectedMode"));
+        aiDifficulty = nbt.contains("AiDifficulty") ? MoleAiDifficulty.byId(nbt.getInt("AiDifficulty")) : MoleAiDifficulty.NORMAL;
         engine.setMode(selectedMode);
+        engine.setAiDifficulty(aiDifficulty);
         lastWinnerSide = nbt.contains("LastWinner") ? nbt.getInt("LastWinner") : -1;
     }
 
