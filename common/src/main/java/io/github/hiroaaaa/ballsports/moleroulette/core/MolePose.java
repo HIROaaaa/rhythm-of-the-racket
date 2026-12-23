@@ -51,6 +51,11 @@ public final class MolePose {
         } else if (landed) {
             float bounce = (float)flight.impactBounce(t);
             p.roll = (flight.wall() ? 2.12F : 1.9F)+.19F*(float)Math.sin(Math.PI*progress(t,flight.impact,flight.impact+5)) + .16F * bounce;
+            if (flight.wall()) {
+                p.head = 0;
+                p.roll += .30F * flight.slideProgress(t);
+                p.leftLeg = p.rightLeg = -.09F * flight.slideProgress(t);
+            }
             if (pull) {
                 p.tailFlatten = 0.0F;
                 p.tailRootPitch = 0.0F;

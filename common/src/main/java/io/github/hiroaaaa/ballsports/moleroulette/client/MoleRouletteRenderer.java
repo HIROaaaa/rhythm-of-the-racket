@@ -34,7 +34,39 @@ import net.minecraft.util.math.RotationAxis;
 public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlockEntity> {
     public static final float FINALE_MALLET_SCALE = 0.42F;
     private static final Identifier ATLAS = BallSportsMod.id("textures/entity/mole_roulette_atlas.png");
+    private static final float[] CORNERS = {-0.26F, 0.26F};
+    private static final float[] TRIMS = {2.02F, 2.74F};
+    private static final float[] STUDS = {.34F, 1, 1.8F};
+    private static final float[] STRIPS = {1.43F, 1.78F};
+    private static final float[] STILL = {0, 0, 0};
+    private static final double[][] TRAIL = new double[13][3];
+    private static final float[][] TRAIL_LAYERS = {
+                {0.0F, 0.88F, 1.02F, 1.0F, 0.88F, 0.56F, 0.90F},
+                {0.04F, 0.98F, 1.08F, 1.0F, 0.64F, 0.18F, 0.55F}
+        };
+
+    private static final String[] PIPS = new String[MoleRouletteEngine.MAX_HP+1];
+    static {
+        for (int hp = 0; hp < PIPS.length; hp++) {
+            StringBuilder line = new StringBuilder();
+            for (int i = 0; i < MoleRouletteEngine.MAX_HP; i++) line.append(i < hp ? "♥" : "·");
+            PIPS[hp] = line.toString();
+        }
+    }
+
+    private final String[] labels = new String[32];
+    private final float[][] positions = new float[32][4];
+    private final int[] colors = new int[32];
+    private int labelCount;
     private int labelYaw;
+    private final java.util.Map<MoleViewSnapshot,String[]> inventories = new java.util.WeakHashMap<>();
+    private final String[] badges = new String[256];
+    private net.minecraft.util.Language language;
+    private String pending;
+
+    @Override
+    public int getRenderDistance() { return 48; }
+
     private final TextRenderer textRenderer;
 
     public MoleRouletteRenderer(BlockEntityRendererFactory.Context ctx) {
@@ -46,6 +78,12 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                        VertexConsumerProvider consumers, int light, int overlay) {
         int yawDeg = MoleRouletteBlock.facingToYawDegrees(entity.facing());
         labelYaw = yawDeg;
+        labelCount = 0;
+        if (language != net.minecraft.util.Language.getInstance()) {
+            language = net.minecraft.util.Language.getInstance();
+            java.util.Arrays.fill(badges, null);
+            pending = net.minecraft.text.Text.translatable("hud.ballsports.mole_roulette.clue.pending_blocked").getString();
+        }
         MoleViewSnapshot view = entity.getClientView();
         long time = entity.getWorld() != null ? entity.getWorld().getTime() : 0L;
         float animTime = time + tickDelta;
@@ -100,27 +138,28 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             drawFlatRing(matrices.peek(), vc, 0.0F, podiumY + 0.008F, 0.0F, 0.43F, 0.045F, ringColor, 0xF000F0);
         } else {
             io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode m = entity.getSelectedMode();
-            String badge;
+            int key = m.ordinal()*64 + entity.getSideDifficulty(0).ordinal()*8 + entity.getSideDifficulty(1).ordinal();
+            if (m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.PVM) key = m.ordinal()*64 + entity.getAiDifficulty().ordinal();
+            String badge = badges[key];
             int badgeCol;
             if (m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.MVM) {
-                badge = "MvM · " + net.minecraft.text.Text.translatable(entity.getSideDifficulty(0).getTranslationKey()).getString()
+                if (badge == null) badge = "MvM · " + net.minecraft.text.Text.translatable(entity.getSideDifficulty(0).getTranslationKey()).getString()
                         + "/" + net.minecraft.text.Text.translatable(entity.getSideDifficulty(1).getTranslationKey()).getString();
                 badgeCol = 0xFFE879F9;
             } else if (m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.PVM) {
-                badge = "PvM · " + net.minecraft.text.Text.translatable(entity.getAiDifficulty().getTranslationKey()).getString();
+                if (badge == null) badge = "PvM · " + net.minecraft.text.Text.translatable(entity.getAiDifficulty().getTranslationKey()).getString();
                 badgeCol = 0xFF7DD3FC;
             } else {
-                badge = "PvP";
+                if (badge == null) badge = "PvP";
                 badgeCol = 0xFFFDE68A;
             }
+            badges[key] = badge;
             drawFloatingLabel(matrices, consumers, badge, 0.0F, podiumY + 0.52F, 0.0F, badgeCol, 0.015F);
-            vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
         }
 
         // 3. Corner status/item display pedestals (Side 0 left-back, Side 1 right-back)
         renderCornerPedestal(matrices, consumers, vc, (float) MoleRouletteGeometry.PILLAR_A_X,
                 (float) MoleRouletteGeometry.PILLAR_A_Z, deckY, view, 0, entity.getClientSide0Name(), light);
-        vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
         renderCornerPedestal(matrices, consumers, vc, (float) MoleRouletteGeometry.PILLAR_B_X,
                 (float) MoleRouletteGeometry.PILLAR_B_Z, deckY, view, 1, entity.getClientSide1Name(), light);
 
@@ -130,7 +169,6 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             float hz = (float) MoleRouletteGeometry.holeLocalZ(h);
             float r = (float) MoleRouletteGeometry.HOLE_RADIUS;
 
-            vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
             int hue = h == 0 ? 0x52E4FF : h == 1 ? 0xFF7350 : 0xA2FF62;
             matrices.push();
             matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.atan2(hx, hz)));
@@ -154,7 +192,6 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             float labelScale = Math.min(.022F, .60F / Math.max(1, textRenderer.getWidth(label)));
             drawFloatingLabel(matrices, consumers, label, hx, 2.052F, hz,
                     here ? 0xFF62FF98 : 0xFF000000 | hue, labelScale);
-            vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
 
             // Hole state overlays rendered as independent Y-layered markers so board/magnifier/bell coexist cleanly.
             if (view != null) {
@@ -169,16 +206,15 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                     drawBox(matrices.peek(), vc, hx - 0.09F, BOARD_Y+.058F, hz - BOARD,
                             hx + 0.09F, BOARD_Y+.108F, hz + BOARD,
                             0.75F, 0.5F, 1.0F, 0.75F, 0.92F, 0.80F, 0.65F, light);
-                    for (float sx : new float[]{-0.26F, 0.26F}) {
+                    for (float sx : CORNERS) {
                         trim(matrices, vc, hx + sx - 0.03F, BOARD_Y+.05F, hz - 0.03F,
                                 hx + sx + 0.03F, BOARD_Y+.064F, hz + 0.03F, 0x334155, light);
                     }
-                    for (float sz : new float[]{-0.26F, 0.26F}) {
+                    for (float sz : CORNERS) {
                         trim(matrices, vc, hx - 0.03F, BOARD_Y+.108F, hz + sz - 0.03F,
                                 hx + 0.03F, BOARD_Y+.122F, hz + sz + 0.03F, 0x334155, light);
                     }
                     drawFloatingLabel(matrices, consumers, "✕", hx, BELL_Y+.18F, hz, 0xFFFF6B6B, 0.022F);
-                    vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
                 }
                 if (view.isHoleExcluded(h)) {
                     // Magnifying glass eliminated marker
@@ -220,7 +256,7 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                             hx + 0.10F, previewY + 0.098F, hz + BOARD,
                             0.75F, 0.5F, 1.0F, 0.75F, 1.0F, 0.78F, 0.34F, pulse, 0xF000F0);
                     drawFloatingLabel(matrices, consumers,
-                            net.minecraft.text.Text.translatable("hud.ballsports.mole_roulette.clue.pending_blocked").getString(),
+                            pending,
                             hx, BELL_Y+.32F, hz, 0xFFFBBF24, 0.014F);
                     vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
                 }
@@ -238,10 +274,9 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             }
 
             // Small hole index label (1 / 2 / 3)
-            drawFloatingLabel(matrices, consumers, String.valueOf(h + 1), hx, bell ? BELL_Y+.48F : BELL_Y+.04F, hz, 0xFFFFFFFF, 0.016F);
+            drawFloatingLabel(matrices, consumers, MoleRouletteHud.label(null, h), hx, bell ? BELL_Y+.48F : BELL_Y+.04F, hz, 0xFFFFFFFF, 0.016F);
         }
 
-        vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
         if (view != null && view.phase.isResolve() && resolveAnim != null && resolveAnim.resolveRealHole >= 0 && resolveAnim.resolveRealHole < MoleRouletteGeometry.HOLE_COUNT) {
             float p = resolveAnim.progress();
             float tick = resolveAnim.tick();
@@ -266,7 +301,6 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                             head + .08F*(float)Math.cos(3*theta), hz + .54F*(float)Math.cos(theta),
                             0xFFFFD349, .066F);
                 }
-                vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
             }
             if (resolveAnim.flight != null && !resolveAnim.flight.wall() && tick >= resolveAnim.flight.impact) {
                 double[] local = MoleRouletteGeometry.worldCenterOffsetToLocal(resolveAnim.flight.x,
@@ -278,10 +312,10 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                             (float)(resolveAnim.flight.y+.84+.08*Math.cos(angle*3)),
                             (float)(local[1]*(1+.63/length)+.42*Math.cos(angle)), 0xFFFFD349, .04F);
                 }
-                vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
             }
         }
 
+        for (int i = 0; i < labelCount; i++) flushLabel(matrices, consumers, i);
         matrices.pop();
     }
 
@@ -326,7 +360,7 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             float reach = MoleRouletteGeometry.hammerReach(tick, anim.heavy);
             float[] jit = (anim.isHit && anim.variant != io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant.DOLL_SWAP)
                     ? hitstopJitter(tick, IMPACT, hitstopEnd(anim.heavy) - IMPACT, anim.heavy)
-                    : new float[]{0, 0, 0};
+                    : STILL;
             m.translate(face[0] + jit[0], face[1] + jit[1], face[2] + jit[2]);
             m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
             float windAngle = (anim.heavy ? 32.0F : 22.0F) * progress(tick, 0, HIT_HOLD) * (1 - reach);
@@ -392,14 +426,14 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         trim(m, vc, -span, BASE, 1.42F, span, .22F, 1.444F, dark, light);
         trim(m, vc, -span, .22F, 1.42F, span, .27F, 1.444F, copper, light);
         trim(m, vc, -1.38F, .31F, 1.42F, 1.38F, 1.96F, 1.429F, oak, light);
-        for (float y : new float[]{2.02F, 2.74F}) {
+        for (float y : TRIMS) {
             trim(m, vc, -1.41F, y, y < 2.1F ? 1.42F : 1.48F, 1.41F, y+.1F, OUTER, copper, light);
         }
-        for (int side : new int[]{-1, 1}) {
+        for (int side = -1; side <= 1; side += 2) {
             float x = side*1.31F;
             trim(m, vc, x-.07F, .28F, 1.429F, x+.07F, 2F, 1.452F, dark, light);
             trim(m, vc, x-.05F, .3F, 1.452F, x+.05F, 1.98F, 1.462F, copper, light);
-            for (float y : new float[]{.34F, 1, 1.8F}) {
+            for (float y : STUDS) {
                 trim(m, vc, x-.065F, y, 1.462F, x+.065F, y+.14F, 1.477F, copper, light);
                 trim(m, vc, x-.035F, y+.035F, 1.477F, x+.035F, y+.105F, OUTER, brass, light);
             }
@@ -420,7 +454,7 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             trim(m, vc, x-.055F, .84F, 1.45F, x+.055F, .95F, 1.47F, hue, 0xF000F0);
         }
         if (face%2 == 0) {
-            for (float x : new float[]{-.26F, .26F}) {
+            for (float x : CORNERS) {
                 trim(m, vc, x-.03F, 1.08F, 1.45F, x+.03F, 1.35F, 1.47F, brass, light);
             }
         }
@@ -430,7 +464,7 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         trim(m, vc, -1.19F, 1.955F, 1.27F, 1.19F, 2.12F, 1.36F, oak, light);
         trim(m, vc, 1.19F, .11F, 1.19F, 1.36F, 2.12F, 1.36F, oak, light);
         trim(m, vc, .95F, 1.49F, 1.22F, 1.15F, 1.78F, 1.36F, 0xFFCB79, 0xF000F0);
-        for (float y : new float[]{1.43F, 1.78F}) {
+        for (float y : STRIPS) {
             trim(m, vc, .91F, y, 1.18F, 1.18F, y+.06F, 1.36F, copper, light);
         }
     }
@@ -446,25 +480,22 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 (x+1.48F)/6, (z+1.48F)/6, (right+1.48F)/6, (back+1.48F)/6, 1, 1, 1, light);
     }
 
-    private static final int SEGMENTS = 32;
 
     private static void cylinder(MatrixStack m, VertexConsumer vc, float x, float z, float radius,
                                  float bottom, float top, int light) {
         for (int i = 0; i < SEGMENTS; i++) {
-            double a = i * Math.PI * 2 / SEGMENTS, b = (i + 1) * Math.PI * 2 / SEGMENTS;
-            float ax = x + radius*(float)Math.cos(a), az = z + radius*(float)Math.sin(a);
-            float bx = x + radius*(float)Math.cos(b), bz = z + radius*(float)Math.sin(b);
+            float ax = x + radius*circleX(i), az = z + radius*circleZ(i);
+            float bx = x + radius*circleX(i+1), bz = z + radius*circleZ(i+1);
             face(m.peek(), vc, ax,bottom,az, bx,bottom,bz, bx,top,bz, ax,top,az,
-                    .76F,.51F,.99F,.74F, (float)Math.cos(a),0,(float)Math.sin(a), .9F,1,1,1,light);
+                    .76F,.51F,.99F,.74F, circleX(i),0,circleZ(i), .9F,1,1,1,light);
         }
     }
 
     // Each sector connects a circular edge to the square deck cutout without spanning the opening.
     private static void aperture(MatrixStack m, VertexConsumer vc, float x, float z, float r, int light) {
         for (int i = 0; i < SEGMENTS; i++) {
-            double a = i * Math.PI * 2 / SEGMENTS, b = (i + 1) * Math.PI * 2 / SEGMENTS;
-            float u = (float)Math.cos(a), v = (float)Math.sin(a), w = (float)Math.cos(b), q = (float)Math.sin(b);
-            float ra = r / Math.max(Math.abs(u), Math.abs(v)), rb = r / Math.max(Math.abs(w), Math.abs(q));
+            float u = circleX(i), v = circleZ(i), w = circleX(i+1), q = circleZ(i+1);
+            float ra = r*squareScale(i), rb = r*squareScale(i+1);
             for (int side = 0; side < 2; side++) {
                 float y = (float)(side == 0 ? DECK_Y : CEILING_Y);
                 face(m.peek(), vc, x+r*u,y,z+r*v, x+ra*u,y,z+ra*v, x+rb*w,y,z+rb*q, x+r*w,y,z+r*q,
@@ -483,23 +514,29 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
 
         if (view != null && view.phase.isRunning()) {
             int hp = view.hp[side];
-            StringBuilder pips = new StringBuilder();
             for (int i = 0; i < MoleRouletteEngine.MAX_HP; i++) {
                 float x = px - .18F + i*.065F;
                 drawBox(matrices.peek(), vc, x, 2.956F, pz-.025F, x+.05F, 2.996F, pz+.025F,
                         .51F, .005F, .55F, .024F, 1, 1, 1, i < hp ? 0xF000F0 : 0);
-                pips.append(i < hp ? "♥" : "·");
             }
-            drawFloatingLabel(matrices, consumers, pips.toString(), px, 3.38F, pz,
+            drawFloatingLabel(matrices, consumers, PIPS[hp], px, 3.38F, pz,
                     side == 0 ? 0xFFFF8888 : 0xFF7DD3FC, 0.015F);
             if (side == view.viewerSide) return;
-            StringBuilder inv = new StringBuilder();
-            for (int i = 0; i < view.items[side].length; i++) {
-                if (i > 0) inv.append(' ');
-                inv.append('[').append(view.items[side][i].getBadgeCode()).append(']');
+            String[] lines = inventories.get(view);
+            if (lines == null) {
+                lines = new String[2];
+                for (int team = 0; team < 2; team++) {
+                    StringBuilder inv = new StringBuilder();
+                    for (int i = 0; i < view.items[team].length; i++) {
+                        if (i > 0) inv.append(' ');
+                        inv.append('[').append(view.items[team][i].getBadgeCode()).append(']');
+                    }
+                    lines[team] = inv.toString();
+                }
+                inventories.put(view, lines);
             }
-            if (inv.length() > 0) {
-                drawFloatingLabel(matrices, consumers, inv.toString(), px, 3.20F, pz, 0xFFFDE68A, 0.012F);
+            if (!lines[side].isEmpty()) {
+                drawFloatingLabel(matrices, consumers, lines[side], px, 3.20F, pz, 0xFFFDE68A, 0.012F);
             }
         } else {
             drawFloatingLabel(matrices, consumers, side == 0 ? "P1" : "P2", px, 3.24F, pz,
@@ -509,8 +546,23 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
 
     private void drawFloatingLabel(MatrixStack matrices, VertexConsumerProvider consumers,
                                    String text, float x, float y, float z, int color, float scale) {
+        int index = labelCount++;
+        labels[index] = text;
+        colors[index] = color;
+        float[] p = positions[index];
+        p[0] = x;
+        p[1] = y;
+        p[2] = z;
+        p[3] = scale;
+    }
+
+    private void flushLabel(MatrixStack matrices, VertexConsumerProvider consumers, int i) {
+        String text = labels[i];
+        float[] p = positions[i];
+        float scale = p[3];
+        int color = colors[i];
         matrices.push();
-        matrices.translate(x, y, z);
+        matrices.translate(p[0], p[1], p[2]);
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(labelYaw));
         matrices.multiply(MinecraftClient.getInstance().getEntityRenderDispatcher().getRotation());
         matrices.scale(-scale, -scale, scale);
@@ -529,16 +581,14 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         int segs = SEGMENTS;
         float inner = Math.max(0F, radius - thickness);
         for (int i = 0; i < segs; i++) {
-            double a0 = (Math.PI * 2.0 * i) / segs;
-            double a1 = (Math.PI * 2.0 * (i + 1)) / segs;
-            float x0i = cx + (float) Math.cos(a0) * inner;
-            float z0i = cz + (float) Math.sin(a0) * inner;
-            float x0o = cx + (float) Math.cos(a0) * radius;
-            float z0o = cz + (float) Math.sin(a0) * radius;
-            float x1i = cx + (float) Math.cos(a1) * inner;
-            float z1i = cz + (float) Math.sin(a1) * inner;
-            float x1o = cx + (float) Math.cos(a1) * radius;
-            float z1o = cz + (float) Math.sin(a1) * radius;
+            float x0i = cx + circleX(i) * inner;
+            float z0i = cz + circleZ(i) * inner;
+            float x0o = cx + circleX(i) * radius;
+            float z0o = cz + circleZ(i) * radius;
+            float x1i = cx + circleX(i+1) * inner;
+            float z1i = cz + circleZ(i+1) * inner;
+            float x1o = cx + circleX(i+1) * radius;
+            float z1o = cz + circleZ(i+1) * radius;
             vc.vertex(e, x0i, y, z0i).color(cr, cg, cb, 0.95F).texture(0.558F, 0.12F)
                     .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, 1, 0);
             vc.vertex(e, x0o, y, z0o).color(cr, cg, cb, 0.95F).texture(0.558F, 0.12F)
@@ -557,19 +607,17 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         float cr = ((rgb >> 16) & 255) / 255.0F;
         float cg = ((rgb >> 8) & 255) / 255.0F;
         float cb = (rgb & 255) / 255.0F;
-        int segs = 20;
+        int segs = SEGMENTS;
         float inner = Math.max(0F, radius - thickness);
         for (int i = 0; i < segs; i++) {
-            double a0 = (Math.PI * 2.0 * i) / segs;
-            double a1 = (Math.PI * 2.0 * (i + 1)) / segs;
-            float x0i = cx + (float) Math.cos(a0) * inner;
-            float z0i = cz + (float) Math.sin(a0) * inner;
-            float x0o = cx + (float) Math.cos(a0) * radius;
-            float z0o = cz + (float) Math.sin(a0) * radius;
-            float x1i = cx + (float) Math.cos(a1) * inner;
-            float z1i = cz + (float) Math.sin(a1) * inner;
-            float x1o = cx + (float) Math.cos(a1) * radius;
-            float z1o = cz + (float) Math.sin(a1) * radius;
+            float x0i = cx + circleX(i) * inner;
+            float z0i = cz + circleZ(i) * inner;
+            float x0o = cx + circleX(i) * radius;
+            float z0o = cz + circleZ(i) * radius;
+            float x1i = cx + circleX(i+1) * inner;
+            float z1i = cz + circleZ(i+1) * inner;
+            float x1o = cx + circleX(i+1) * radius;
+            float z1o = cz + circleZ(i+1) * radius;
             vc.vertex(e, x0i, y, z0i).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
                     .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, 1, 0);
             vc.vertex(e, x0o, y, z0o).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
@@ -594,13 +642,9 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         if (alpha <= 0.01F) return;
         // Sample the swept world path, including the earlier body yaw, once for both ribbons.
         int segs = 12;
-        double[][] points = new double[segs+1][];
-        for (int i = 0; i <= segs; i++) points[i] = whipTrail(hole, facing, tick, i/(float)segs);
-        float[][] layers = {
-                {0.0F, 0.88F, 1.02F, 1.0F, 0.88F, 0.56F, 0.90F},
-                {0.04F, 0.98F, 1.08F, 1.0F, 0.64F, 0.18F, 0.55F}
-        };
-        for (float[] l : layers) {
+        double[][] points = TRAIL;
+        for (int i = 0; i <= segs; i++) whipTrail(hole, facing, tick, i/(float)segs, points[i]);
+        for (float[] l : TRAIL_LAYERS) {
             float y = l[0], rIn = l[1], rOut = l[2];
             float cr = l[3], cg = l[4], cb = l[5], layerA = l[6] * alpha;
             for (int i = 0; i < segs; i++) {

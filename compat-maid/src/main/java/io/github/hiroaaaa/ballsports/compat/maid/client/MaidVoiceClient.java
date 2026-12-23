@@ -36,6 +36,7 @@ import net.neoforged.neoforge.common.NeoForge;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.CompletableFuture;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -47,6 +48,7 @@ final class MaidVoiceClient {
 	private static final Map<String, Long> LAST_CRY_NANOS = new ConcurrentHashMap<>();
 
 	static void register() {
+		RouletteCry.preload();
 		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.voice = (actor, sound, volume) -> {
 			if (!(actor instanceof EntityMaid) || actor.isSilent() || actor.isRemoved() || sound == null) {
 				return false;
@@ -76,7 +78,24 @@ final class MaidVoiceClient {
 	private static final class RouletteCry extends MovingSoundInstance implements ICustomSoundBuffer {
 		private final EntityMaid maid;
 		private final Identifier eventId;
-		private final String take;
+		// StaticSound owns a context-local OpenAL handle. Share decoded PCM across device reloads.
+		private static final class Take {
+			final java.nio.ByteBuffer samples;
+			final javax.sound.sampled.AudioFormat format;
+
+			Take(OggAudioStream stream) throws IOException {
+				samples = stream.readAll();
+				format = stream.getFormat();
+			}
+		}
+
+		private static final CompletableFuture<Take> HURT = CompletableFuture.supplyAsync(() -> loadBuiltinTake("hurt3"));
+		private static final CompletableFuture<Take> PLAYER = CompletableFuture.supplyAsync(() -> loadBuiltinTake("hurt_player6"));
+		private final CompletableFuture<Take> take;
+
+		static void preload() {
+			// Class initialization dispatches both decoders without waiting for them.
+		}
 
 		RouletteCry(net.minecraft.sound.SoundEvent sound, EntityMaid maid, float gain) {
 			super(sound, SoundCategory.NEUTRAL, SoundInstance.createRandom());
@@ -88,7 +107,7 @@ final class MaidVoiceClient {
 			this.z = maid.getZ();
 			// Pick short original Japanese takes ("itai" / "yamete-iya") instead of sampling
 			// the entire hurt_player pool (which includes long sobs and unrelated lines).
-			this.take = "maid.ai.hurt".equals(this.eventId.getPath()) ? "hurt3" : "hurt_player6";
+			this.take = "maid.ai.hurt".equals(this.eventId.getPath()) ? HURT : PLAYER;
 		}
 
 		@Override
@@ -121,9 +140,9 @@ final class MaidVoiceClient {
 					return custom;
 				}
 			}
-			StaticSound builtin = loadBuiltinTake(take);
+			Take builtin = take.getNow(null);
 			if (builtin != null) {
-				return builtin;
+				return new StaticSound(builtin.samples.duplicate(), builtin.format);
 			}
 			StaticSound packFallback = bufferFromPack(DEFAULT_PACK_ID, eventId);
 			return packFallback != null ? packFallback : bufferFromPack(DEFAULT_PACK_ID, TLM_HURT_ID);
@@ -134,16 +153,16 @@ final class MaidVoiceClient {
 			return cache != null ? cache.getBuffer(soundId) : null;
 		}
 
-		private static StaticSound loadBuiltinTake(String name) {
+		private static Take loadBuiltinTake(String name) {
 			String path = "/assets/touhou_little_maid/tlm_custom_pack/touhou_little_maid-1.0.0/"
 					+ "assets/touhou_little_maid/sounds/maid/ai/" + name + ".ogg";
 			try (InputStream in = EntityMaid.class.getResourceAsStream(path)) {
 				if (in != null) {
 					try (OggAudioStream stream = new OggAudioStream(in)) {
-						return new StaticSound(stream.readAll(), stream.getFormat());
+						return new Take(stream);
 					}
 				}
-			} catch (IOException ignored) {
+			} catch (IOException | RuntimeException ignored) {
 				// Other TLM versions may supply a different built-in sound pack layout.
 			}
 			return null;

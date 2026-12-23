@@ -21,6 +21,12 @@ import java.util.UUID;
  * Every authoritative mutation travels via C2S packets and is validated strictly on the server.
  */
 public final class MoleRouletteSettingsScreen extends Screen {
+    private static final java.util.Map<String, Text> LABELS = new java.util.HashMap<>();
+
+    private static Text fixed(String key) {
+        return LABELS.computeIfAbsent(key, Text::translatable);
+    }
+
     public static final class MaidOption {
         public final UUID id;
         public final String name;
@@ -112,6 +118,12 @@ public final class MoleRouletteSettingsScreen extends Screen {
     private static final int BLUE = 0xFF38BDF8;
 
     private SettingsSnapshot snap;
+    private SettingsSnapshot displayed;
+    private int displayedRound;
+    private MolePhase displayedPhase;
+    private Text status, roster;
+    private String name0, name1;
+    private net.minecraft.util.Language language;
     private float scale;
     private int x0;
     private int y0;
@@ -119,7 +131,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
     private int maidPage = 0;
 
     public MoleRouletteSettingsScreen(SettingsSnapshot snapshot) {
-        super(Text.translatable("gui.ballsports.mole_roulette.settings.title"));
+        super(fixed("gui.ballsports.mole_roulette.settings.title"));
         this.snap = snapshot;
     }
 
@@ -169,9 +181,9 @@ public final class MoleRouletteSettingsScreen extends Screen {
         }
 
         // Top right quick controls
-        addBtn(WIN_W - 104, 6, 48, 16, Text.translatable("gui.ballsports.mole_roulette.settings.refresh"), true,
+        addBtn(WIN_W - 104, 6, 48, 16, fixed("gui.ballsports.mole_roulette.settings.refresh"), true,
                 () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_REFRESH, 0, 0, null));
-        addBtn(WIN_W - 52, 6, 44, 16, Text.translatable("gui.ballsports.mole_roulette.settings.close"), true,
+        addBtn(WIN_W - 52, 6, 44, 16, fixed("gui.ballsports.mole_roulette.settings.close"), true,
                 this::close);
 
         // Mode row (PvM / PvP / MvM) - editable while waiting
@@ -220,7 +232,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
         boolean canPickRed = snap.canManageSeats && snap.mode == MoleGameMode.MVM;
         boolean canPickBlue = snap.canManageSeats && (snap.mode == MoleGameMode.MVM || snap.mode == MoleGameMode.PVM);
         addBtn(12, 146, 162, 18,
-                Text.translatable("gui.ballsports.mole_roulette.settings.pick_red"),
+                fixed("gui.ballsports.mole_roulette.settings.pick_red"),
                 canPickRed,
                 () -> {
                     pickingSide = 0;
@@ -228,7 +240,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
                     clearAndInit();
                 });
         addBtn(182, 146, 162, 18,
-                Text.translatable("gui.ballsports.mole_roulette.settings.pick_blue"),
+                fixed("gui.ballsports.mole_roulette.settings.pick_blue"),
                 canPickBlue,
                 () -> {
                     pickingSide = 1;
@@ -238,15 +250,15 @@ public final class MoleRouletteSettingsScreen extends Screen {
 
         // Quick roster & match control row
         addBtn(12, 170, 110, 18,
-                Text.translatable("gui.ballsports.mole_roulette.settings.auto_maids"),
+                fixed("gui.ballsports.mole_roulette.settings.auto_maids"),
                 snap.canManageSeats,
                 () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_AUTO_SELECT_MAIDS, 0, 0, null));
         addBtn(126, 170, 104, 18,
-                Text.translatable("gui.ballsports.mole_roulette.settings.clear_seats"),
+                fixed("gui.ballsports.mole_roulette.settings.clear_seats"),
                 snap.canManageSeats,
                 () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_CLEAR_SEATS, 0, 0, null));
         addBtn(234, 170, 110, 18,
-                Text.translatable("gui.ballsports.mole_roulette.settings.start"),
+                fixed("gui.ballsports.mole_roulette.settings.start"),
                 snap.canStart,
                 () -> {
                     MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_START_MATCH, 0, 0, null);
@@ -255,7 +267,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
 
         // Bottom row: Force End (in-match) & Spectator Cinematic Camera (client-side toggle, default OFF)
         addBtn(12, 200, 162, 20,
-                Text.translatable("gui.ballsports.mole_roulette.settings.force_end"),
+                fixed("gui.ballsports.mole_roulette.settings.force_end"),
                 snap.canForceEnd,
                 () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_FORCE_END, 0, 0, null));
         boolean specOn = MoleRouletteClient.isSpectatorCinematic();
@@ -274,7 +286,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
         UUID currentUuid = pickingSide == 0 ? snap.side0Uuid : snap.side1Uuid;
         String sideKey = pickingSide == 0 ? "gui.ballsports.mole_roulette.settings.side_red"
                 : "gui.ballsports.mole_roulette.settings.side_blue";
-        addBtn(WIN_W - 60, 6, 52, 16, Text.translatable("gui.ballsports.mole_roulette.settings.back"), true, () -> {
+        addBtn(WIN_W - 60, 6, 52, 16, fixed("gui.ballsports.mole_roulette.settings.back"), true, () -> {
             pickingSide = -1;
             clearAndInit();
         });
@@ -296,7 +308,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
             boolean selectedHere = currentUuid != null && opt.id.equals(currentUuid);
             String prefix = selectedHere ? "★ " : (opt.wineFox ? "🦊 " : "");
             String suffix = takenByOther
-                    ? " [" + Text.translatable("gui.ballsports.mole_roulette.settings.occupied_other").getString() + "]"
+                    ? " [" + fixed("gui.ballsports.mole_roulette.settings.occupied_other").getString() + "]"
                     : "";
             Text label = Text.literal(prefix + opt.name + suffix);
             addBtn(16, rowY, WIN_W - 32, 20, label, snap.canManageSeats && !takenByOther, () -> {
@@ -308,12 +320,12 @@ public final class MoleRouletteSettingsScreen extends Screen {
         }
 
         int totalPages = Math.max(1, (snap.nearbyMaids.size() + ROSTER_PAGE_SIZE - 1) / ROSTER_PAGE_SIZE);
-        addBtn(16, WIN_H - 30, 80, 18, Text.translatable("gui.ballsports.mole_roulette.settings.prev"),
+        addBtn(16, WIN_H - 30, 80, 18, fixed("gui.ballsports.mole_roulette.settings.prev"),
                 maidPage > 0, () -> {
                     maidPage--;
                     clearAndInit();
                 });
-        addBtn(WIN_W - 96, WIN_H - 30, 80, 18, Text.translatable("gui.ballsports.mole_roulette.settings.next"),
+        addBtn(WIN_W - 96, WIN_H - 30, 80, 18, fixed("gui.ballsports.mole_roulette.settings.next"),
                 maidPage + 1 < totalPages, () -> {
                     maidPage++;
                     clearAndInit();
@@ -397,7 +409,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
                     x0 + 12, y0 + 9, GOLD);
             if (snap.nearbyMaids.isEmpty()) {
                 context.drawCenteredTextWithShadow(textRenderer,
-                        Text.translatable("gui.ballsports.mole_roulette.settings.no_maids_nearby"),
+                        fixed("gui.ballsports.mole_roulette.settings.no_maids_nearby"),
                         x0 + WIN_W / 2, y0 + 116, 0xFF94A3B8);
             }
             int totalPages = Math.max(1, (snap.nearbyMaids.size() + ROSTER_PAGE_SIZE - 1) / ROSTER_PAGE_SIZE);
@@ -410,41 +422,50 @@ public final class MoleRouletteSettingsScreen extends Screen {
 
         context.drawTextWithShadow(textRenderer, title, x0 + 12, y0 + 9, GOLD);
 
-        Text status = Text.translatable("gui.ballsports.mole_roulette.settings.overview",
-                Text.translatable(snap.mode.getTranslationKey()),
-                Text.translatable(phase.getTranslationKey()),
-                round);
+        if (displayed != snap || displayedRound != round || displayedPhase != phase
+                || language != net.minecraft.util.Language.getInstance()) {
+            displayed = snap;
+            displayedRound = round;
+            displayedPhase = phase;
+            language = net.minecraft.util.Language.getInstance();
+            roster = Text.translatable("gui.ballsports.mole_roulette.settings.roster_label", snap.nearbyMaids.size());
+            status = Text.translatable("gui.ballsports.mole_roulette.settings.overview",
+                    fixed(snap.mode.getTranslationKey()),
+                    fixed(phase.getTranslationKey()),
+                    round);
+            name0 = snap.side0Name.isEmpty() ? formatKind(snap.side0Kind) : snap.side0Name + " (" + formatKind(snap.side0Kind) + ")";
+            name1 = snap.side1Name.isEmpty() ? formatKind(snap.side1Kind) : snap.side1Name + " (" + formatKind(snap.side1Kind) + ")";
+        }
         context.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(status.getString(), WIN_W - 28), x0 + WIN_W / 2, y0 + 32, 0xFFFDE68A);
 
-        String name0 = snap.side0Name.isEmpty() ? formatKind(snap.side0Kind) : snap.side0Name + " (" + formatKind(snap.side0Kind) + ")";
-        String name1 = snap.side1Name.isEmpty() ? formatKind(snap.side1Kind) : snap.side1Name + " (" + formatKind(snap.side1Kind) + ")";
+
         drawSideSummary(context, x0 + 16, y0 + 44, name0, hp0, RED);
         drawSideSummary(context, x0 + WIN_W / 2 + 6, y0 + 44, name1, hp1, BLUE);
 
         // Section labels
         context.drawTextWithShadow(textRenderer,
-                Text.translatable("gui.ballsports.mole_roulette.settings.mode_label"),
+                fixed("gui.ballsports.mole_roulette.settings.mode_label"),
                 x0 + 12, y0 + 64, 0xFFCBD5E1);
         if (snap.mode == MoleGameMode.MVM) {
             context.drawTextWithShadow(textRenderer,
-                    Text.translatable("gui.ballsports.mole_roulette.settings.side_red"),
+                    fixed("gui.ballsports.mole_roulette.settings.side_red"),
                     x0 + 12, y0 + 112, RED);
             context.drawTextWithShadow(textRenderer,
-                    Text.translatable("gui.ballsports.mole_roulette.settings.side_blue"),
+                    fixed("gui.ballsports.mole_roulette.settings.side_blue"),
                     x0 + 188, y0 + 112, BLUE);
             context.drawTextWithShadow(textRenderer,
-                    Text.translatable("gui.ballsports.mole_roulette.settings.diff_label_mvm"),
+                    fixed("gui.ballsports.mole_roulette.settings.diff_label_mvm"),
                     x0 + 12, y0 + 96, 0xFFCBD5E1);
         } else {
             context.drawTextWithShadow(textRenderer,
-                    Text.translatable("gui.ballsports.mole_roulette.settings.diff_label"),
+                    fixed("gui.ballsports.mole_roulette.settings.diff_label"),
                     x0 + 12, y0 + 111, 0xFFCBD5E1);
         }
         context.drawTextWithShadow(textRenderer,
-                Text.translatable("gui.ballsports.mole_roulette.settings.roster_label", snap.nearbyMaids.size()),
+                roster,
                 x0 + 12, y0 + 135, 0xFFCBD5E1);
         context.drawCenteredTextWithShadow(textRenderer,
-                textRenderer.trimToWidth(Text.translatable("gui.ballsports.mole_roulette.settings.hint").getString(), WIN_W - 16),
+                textRenderer.trimToWidth(fixed("gui.ballsports.mole_roulette.settings.hint").getString(), WIN_W - 16),
                 x0 + WIN_W / 2, y0 + 228, 0xFF94A3B8);
 
         context.getMatrices().pop();

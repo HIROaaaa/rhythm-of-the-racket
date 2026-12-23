@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator;
+import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline;
@@ -46,7 +47,7 @@ public final class MaidBoneAnimHelper {
 			}
 			return;
 		}
-		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.observeTail(entity, model.getModelMap().keySet());
+		if (MoleRouletteClient.needsTailObservation(entity, model)) MoleRouletteClient.observeTail(entity, model, model.getModelMap().keySet());
 		EntityAnimCache.BonePose pose = roulette != null ? roulette : MaidBaseballAnimation.sample(entity);
 		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.sampleMaid(entity);
@@ -231,21 +232,75 @@ public final class MaidBoneAnimHelper {
 		return best == null ? null : bones.get(best);
 	}
 
-	private static void driveBedrockTailChain(HashMap<String, BedrockPart> map, int entityId, MolePose joints, float t) {
-		Map<BedrockPart, String> names = new HashMap<>();
-		for (Map.Entry<String, BedrockPart> e : map.entrySet()) {
-			if (io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook.isTailBoneName(e.getKey())) {
-				names.put(e.getValue(), e.getKey());
+	// Render-thread only. Bound retained model references across resource pack reloads.
+	private static final Map<Object, TailRig<BedrockPart>> BEDROCK = new java.util.IdentityHashMap<>();
+	private static final Map<Object, TailRig<AnimatedGeoBone>> GECKO = new java.util.IdentityHashMap<>();
+
+	private static final class TailRig<B> implements Runnable {
+		final float[] saved;
+		boolean pending;
+
+		void save(int entityId) {
+			if (pending) return;
+			pending = true;
+			for (int i = 0; i < parts.size(); i++) {
+				B part = parts.get(i);
+				if (part instanceof BedrockPart) {
+					BedrockPart b = (BedrockPart) part;
+					saved[i*3] = b.xRot;
+					saved[i*3+1] = b.yRot;
+					saved[i*3+2] = b.zRot;
+				} else {
+					AnimatedGeoBone b = (AnimatedGeoBone) part;
+					saved[i*3] = b.getRotationX();
+					saved[i*3+1] = b.getRotationY();
+					saved[i*3+2] = b.getRotationZ();
+				}
 			}
+			MoleRouletteClientAnimator.afterRender(entityId, this);
 		}
-		for (BedrockPart part : names.keySet()) {
-			int depth = MoleMaidAnimHook.tailDepth(part, names.keySet(), BedrockPart::getParent);
-			float ox = part.xRot, oy = part.yRot, oz = part.zRot;
-			MoleRouletteClientAnimator.afterRender(entityId, () -> {
-				part.xRot = ox;
-				part.yRot = oy;
-				part.zRot = oz;
-			});
+
+		@Override
+		public void run() {
+			for (int i = 0; i < parts.size(); i++) {
+				B part = parts.get(i);
+				if (part instanceof BedrockPart) {
+					BedrockPart b = (BedrockPart) part;
+					b.xRot = saved[i*3];
+					b.yRot = saved[i*3+1];
+					b.zRot = saved[i*3+2];
+				} else {
+					((AnimatedGeoBone) part).setRotation(saved[i*3], saved[i*3+1], saved[i*3+2]);
+				}
+			}
+			pending = false;
+		}
+
+		final java.util.List<B> parts;
+		final int[] depth;
+
+		TailRig(Map<String,B> bones, java.util.function.Function<B,B> parent) {
+			java.util.Set<B> tail = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+			for (Map.Entry<String,B> e : bones.entrySet()) {
+				if (MoleMaidAnimHook.isTailBoneName(e.getKey())) tail.add(e.getValue());
+			}
+			parts = new java.util.ArrayList<>(tail);
+			saved = new float[parts.size()*3];
+			depth = new int[parts.size()];
+			for (int i = 0; i < depth.length; i++) depth[i] = MoleMaidAnimHook.tailDepth(parts.get(i), tail, parent);
+		}
+	}
+
+	private static void driveBedrockTailChain(HashMap<String, BedrockPart> map, int entityId, MolePose joints, float t) {
+		TailRig<BedrockPart> rig = BEDROCK.get(map);
+		if (rig == null) {
+			if (BEDROCK.size() >= 32) BEDROCK.clear();
+			BEDROCK.put(map, rig = new TailRig<>(map, BedrockPart::getParent));
+		}
+		rig.save(entityId);
+		for (int i = 0; i < rig.parts.size(); i++) {
+			BedrockPart part = rig.parts.get(i);
+			int depth = rig.depth[i];
 			float ix = part.getInitRotX(), iy = part.getInitRotY(), iz = part.getInitRotZ();
 			if (joints.tailWhipActive > 0.5F) {
 				float whip = MoleAnimationTimeline.tailWhipLocalYaw(depth, joints.tailWhipTime);
@@ -269,22 +324,19 @@ public final class MaidBoneAnimHelper {
 	}
 
 	private static void driveGeckoTailChain(Map<String, AnimatedGeoBone> bones, int entityId, MolePose joints, float t) {
-		java.util.Set<AnimatedGeoBone> tailSet = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-		for (Map.Entry<String, AnimatedGeoBone> e : bones.entrySet()) {
-			if (io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook.isTailBoneName(e.getKey())) {
-				tailSet.add(e.getValue());
+		TailRig<AnimatedGeoBone> rig = GECKO.get(bones);
+		if (rig == null) {
+			if (GECKO.size() >= 32) GECKO.clear();
+			Map<AnimatedGeoBone, AnimatedGeoBone> parents = new java.util.IdentityHashMap<>();
+			for (AnimatedGeoBone b : bones.values()) {
+				for (AnimatedGeoBone child : b.children()) parents.put(child, b);
 			}
+			GECKO.put(bones, rig = new TailRig<>(bones, parents::get));
 		}
-		Map<AnimatedGeoBone, AnimatedGeoBone> parents = new java.util.IdentityHashMap<>();
-		for (AnimatedGeoBone b : bones.values()) {
-			for (AnimatedGeoBone child : b.children()) {
-				parents.put(child, b);
-			}
-		}
-		for (AnimatedGeoBone bone : tailSet) {
-			int depth = MoleMaidAnimHook.tailDepth(bone, tailSet, parents::get);
-			float ox = bone.getRotationX(), oy = bone.getRotationY(), oz = bone.getRotationZ();
-			MoleRouletteClientAnimator.afterRender(entityId, () -> bone.setRotation(ox, oy, oz));
+		rig.save(entityId);
+		for (int i = 0; i < rig.parts.size(); i++) {
+			AnimatedGeoBone bone = rig.parts.get(i);
+			int depth = rig.depth[i];
 			float ix = bone.getInitialSnapshot().rotationValueX;
 			float iy = bone.getInitialSnapshot().rotationValueY;
 			float iz = bone.getInitialSnapshot().rotationValueZ;
@@ -324,7 +376,7 @@ public final class MaidBoneAnimHelper {
 					arm.getInitialSnapshot().rotationValueY-held.rightYaw,arm.getInitialSnapshot().rotationValueZ);
 			return;
 		}
-		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.observeTail(entity, model.bones().keySet());
+		if (MoleRouletteClient.needsTailObservation(entity, model)) MoleRouletteClient.observeTail(entity, model, model.bones().keySet());
 		EntityAnimCache.BonePose pose = roulette != null ? roulette : MaidBaseballAnimation.sample(entity);
 		boolean batting = pose != null && pose.hasHeadOverride;
 		if (pose == null) pose = io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.sampleMaid(entity);
@@ -496,7 +548,24 @@ public final class MaidBoneAnimHelper {
 		return false;
 	}
 
+	private static final Map<AnimatedGeoBone, Map<AnimatedGeoBone, Boolean>> DESCENDANTS = new java.util.IdentityHashMap<>();
+
 	private static boolean isGeoDescendant(AnimatedGeoBone parent, AnimatedGeoBone target) {
+		if (parent == null || target == null) return false;
+		Map<AnimatedGeoBone, Boolean> known = DESCENDANTS.get(parent);
+		if (known == null) {
+			if (DESCENDANTS.size() >= 32) DESCENDANTS.clear();
+			DESCENDANTS.put(parent, known = new java.util.IdentityHashMap<>());
+		}
+		Boolean found = known.get(target);
+		if (found == null) {
+			found = findDescendant(parent, target);
+			known.put(target, found);
+		}
+		return found;
+	}
+
+	private static boolean findDescendant(AnimatedGeoBone parent, AnimatedGeoBone target) {
 		if (parent == null || target == null) {
 			return false;
 		}
@@ -504,7 +573,7 @@ public final class MaidBoneAnimHelper {
 			return true;
 		}
 		for (AnimatedGeoBone child : parent.children()) {
-			if (child == target || isGeoDescendant(child, target)) {
+			if (child == target || findDescendant(child, target)) {
 				return true;
 			}
 		}

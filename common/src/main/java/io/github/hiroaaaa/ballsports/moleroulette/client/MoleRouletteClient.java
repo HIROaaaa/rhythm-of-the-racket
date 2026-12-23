@@ -51,10 +51,18 @@ public final class MoleRouletteClient {
         spectatorCinematic = enabled;
     }
 
-    // The maid may already be concealed by the time the first supply packet arrives.
+    // Invalidate observations when a pack reload or costume change replaces the model.
     private static final Map<Entity, Boolean> TAILS = new java.util.WeakHashMap<>();
+    private static final Map<Entity, java.lang.ref.WeakReference<Object>> MODELS = new java.util.WeakHashMap<>();
 
-    public static void observeTail(Entity entity, java.util.Collection<String> bones) {
+    public static boolean needsTailObservation(Entity entity, Object model) {
+        if (participant(entity) == null) return false;
+        java.lang.ref.WeakReference<Object> previous = MODELS.get(entity);
+        return previous == null || previous.get() != model;
+    }
+
+    public static void observeTail(Entity entity, Object model, java.util.Collection<String> bones) {
+        MODELS.put(entity, new java.lang.ref.WeakReference<>(model));
         TAILS.put(entity, io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook.hasTailBone(bones));
     }
 
@@ -106,20 +114,13 @@ public final class MoleRouletteClient {
     public static void register() {
         io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.clientHidden = MoleRouletteClient::isEntityHidden;
         io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.clientPerforming =
-                entity -> {
-                    int id = entity.getId();
-                    for (MoleRouletteBlockEntity machine : TRACKED.values()) {
-                        if (!machine.isRemoved() && machine.getWorld() == entity.getWorld() && machine.isRunning()
-                                && (machine.getClientSide0EntityId() == id || machine.getClientSide1EntityId() == id)) return true;
-                    }
-                    return false;
-                };
+                entity -> participant(entity) != null;
         BallSportsServices.client().registerBlockEntityRenderer(
                 () -> MoleRoulette.MACHINE_TYPE, MoleRouletteRenderer::new);
 
         BallSportsServices.client().registerS2C(MoleRouletteNet.S2C_SYNC, buf -> {
             final BlockPos pos = buf.readBlockPos();
-            buf.readBoolean(); // Reserved for wire compatibility
+            final boolean faceIntoWall = buf.readBoolean();
             final MoleGameMode mode = MoleGameMode.byId(buf.readByte());
             final MolePhase phase = MolePhase.byId(buf.readByte());
             final int viewerSide = buf.readByte();
@@ -163,13 +164,7 @@ public final class MoleRouletteClient {
             final String name1 = buf.readString(64);
             final float windup = buf.readFloat();
             final MoleAiDifficulty aiDifficulty = MoleAiDifficulty.byId(buf.readByte());
-            final boolean hasFlight = buf.readBoolean();
-            final MoleFlight flight = hasFlight ? new MoleFlight(
-                    buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                    buf.readByte(), buf.readByte(), buf.readDouble(),
-                    buf.readUnsignedByte(), buf.readDouble(),
-                    buf.readUnsignedByte(), buf.readUnsignedByte(),
-                    buf.readDouble(), buf.readDouble(), buf.readDouble()) : null;
+            final MoleFlight flight = MoleRouletteNet.readFlight(buf, faceIntoWall);
             final MoleAiDifficulty diff0 = buf.readableBytes() >= 2 ? MoleAiDifficulty.byId(buf.readByte()) : aiDifficulty;
             final MoleAiDifficulty diff1 = buf.readableBytes() >= 1 ? MoleAiDifficulty.byId(buf.readByte()) : aiDifficulty;
 
@@ -182,7 +177,7 @@ public final class MoleRouletteClient {
                     winnerSide, animVariant, hiderHidden,
                     new int[2][MoleRouletteGeometry.HOLE_COUNT],
                     new int[2][MoleRouletteGeometry.HOLE_COUNT],
-                    -1, 0, 0, aiDifficulty
+                    -1, 0, 0, aiDifficulty, faceIntoWall
             );
 
             final MinecraftClient mc = MinecraftClient.getInstance();
@@ -193,6 +188,8 @@ public final class MoleRouletteClient {
                 BlockEntity be = LoadedBlocks.entity(mc.world, pos);
                 if (be instanceof MoleRouletteBlockEntity) {
                     MoleRouletteBlockEntity m = (MoleRouletteBlockEntity) be;
+                    MoleRouletteBlockEntity old = TRACKED.get(pos);
+                    if (old != null) unindex(old);
                     m.applyClientSync(snap, name0, name1, entId0, entId1, hiderEntId, diff0, diff1);
                     if (phase.isResolve() || phase == MolePhase.MATCH_END) {
                         boolean victim0 = phase == MolePhase.MATCH_END ? winnerSide == 1 : lastDamagedSide == 0;
@@ -206,6 +203,8 @@ public final class MoleRouletteClient {
                     }
                     if (phase.isRunning()) {
                         TRACKED.put(pos, m);
+                        if (entId0 >= 0) PLAYERS.put(entId0, m);
+                        if (entId1 >= 0) PLAYERS.put(entId1, m);
                         if (phase == MolePhase.SUPPLY) {
                             REPORTED_TAILS.remove(pos);
                         }
@@ -370,6 +369,7 @@ public final class MoleRouletteClient {
     }
 
     public static boolean externalCamera() {
+        if (!MoleRouletteClientAnimator.hasActiveMatch()) return false;
         MoleRouletteBlockEntity m = getCameraMachine(MinecraftClient.getInstance());
         return m != null && m.getClientView() != null
                 && m.getClientView().phase.usesCinematicCamera()
@@ -387,6 +387,7 @@ public final class MoleRouletteClient {
         TRACKED.entrySet().removeIf(e -> {
             MoleRouletteBlockEntity machine = e.getValue();
             if (!machine.isRemoved() && machine.getWorld() == mc.world && machine.isRunning()) return false;
+            unindex(machine);
             MoleRouletteClientAnimator.stop(e.getKey());
             if (e.getKey().equals(activePos)) activePos = null;
             return true;
@@ -420,11 +421,11 @@ public final class MoleRouletteClient {
                 continue;
             }
             int mask = REPORTED_TAILS.getOrDefault(mPos, 0);
-            int[] entIds = new int[]{machine.getClientSide0EntityId(), machine.getClientSide1EntityId()};
             for (int side = 0; side <= 1; side++) {
                 int bit = 1 << side;
-                if ((mask & bit) != 0 || entIds[side] < 0) continue;
-                Entity ent = mc.world.getEntityById(entIds[side]);
+                int entityId = side == 0 ? machine.getClientSide0EntityId() : machine.getClientSide1EntityId();
+                if ((mask & bit) != 0 || entityId < 0) continue;
+                Entity ent = mc.world.getEntityById(entityId);
                 Boolean hasTail = ent != null ? TAILS.get(ent) : null;
                 if (hasTail != null) {
                     mask |= bit;
@@ -485,17 +486,23 @@ public final class MoleRouletteClient {
         }
     }
 
+    private static final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<MoleRouletteBlockEntity> PLAYERS =
+            new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>();
+
+    private static MoleRouletteBlockEntity participant(Entity entity) {
+        if (PLAYERS.isEmpty() || entity == null) return null;
+        MoleRouletteBlockEntity m = PLAYERS.get(entity.getId());
+        return m != null && !m.isRemoved() && m.getWorld() == entity.getWorld() && m.isRunning() ? m : null;
+    }
+
+    private static void unindex(MoleRouletteBlockEntity m) {
+        PLAYERS.remove(m.getClientSide0EntityId(), m);
+        PLAYERS.remove(m.getClientSide1EntityId(), m);
+    }
+
     public static boolean isEntityHidden(Entity entity) {
-        if (entity == null) {
-            return false;
-        }
-        int id = entity.getId();
-        for (MoleRouletteBlockEntity m : TRACKED.values()) {
-            if (m != null && !m.isRemoved() && m.getWorld() == entity.getWorld() && m.isClientHiderConcealed() && m.getClientHiderEntityId() == id) {
-                return true;
-            }
-        }
-        return false;
+        MoleRouletteBlockEntity m = participant(entity);
+        return m != null && m.isClientHiderConcealed() && m.getClientHiderEntityId() == entity.getId();
     }
 
     public static boolean isInActiveMatch(MinecraftClient mc) {
@@ -684,8 +691,10 @@ public final class MoleRouletteClient {
         useHeld = false;
         itemSounds.clear();
         TRACKED.clear();
+        PLAYERS.clear();
         REPORTED_TAILS.clear();
         TAILS.clear();
+        MODELS.clear();
         activePos = null;
         aimedPos = null;
         aimedHole = -1;

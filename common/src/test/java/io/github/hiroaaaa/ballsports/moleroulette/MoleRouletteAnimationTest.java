@@ -567,10 +567,10 @@ public class MoleRouletteAnimationTest {
                 assertTrue(dotB < 0.25, "flipped sideB not perpendicular: dot=" + dotB);
                 assertTrue((dxA * dxB + dzA * dzB) < 0.0, "sideB must be on opposite side of strike axis");
 
-                // Wine Fox tail whip camera must be elevated (+1.6..+2.1 above deck) on oblique clear side.
+                // Wine Fox tail whip camera must be elevated (+2.35..+2.75 above deck) on oblique clear side.
                 double[][] wc = MoleRouletteGeometry.whipCameraCandidates(hole, yaw);
                 double wLift = wc[1][1] - MoleRouletteGeometry.DECK_Y;
-                assertTrue(wLift >= 1.6 && wLift <= 2.1, "whip camera height above deck=" + wLift);
+                assertTrue(wLift >= 2.35 && wLift <= 2.75, "whip camera height above deck=" + wLift);
             }
         }
         System.out.println("KICK_SIDE_CAM maxAbsDot=" + maxAbsDot);
@@ -738,6 +738,73 @@ public class MoleRouletteAnimationTest {
             }
             System.out.println("WHIP gecko="+gecko+" minFlight="+min+" oldMax="+oldMax+" body="+minBody+" arc="+minArc);
             assertTrue(min > .75 && minBody > .75 && minArc > .75 && oldMax < 0);
+        }
+    }
+
+    @Test
+    void whipPanoramaCoversBothActorsAndSweptTipEvenAfterFlipping() {
+        double maxAngle = 0;
+        for (int hole=0; hole<3; hole++) for (int yaw=0; yaw<360; yaw+=90) {
+            double[][] shots = MoleRouletteGeometry.whipCameraCandidates(hole,yaw);
+            assertTrue(shots.length >= 5);
+            // A three-sided enclosure may leave only a single quadrant open.
+            for (int quadrant=0; quadrant<4; quadrant++) {
+                final double axis = Math.PI*quadrant/2;
+                assertTrue(MoleRouletteGeometry.clearWhipCamera(shots, i ->
+                        (shots[i][0]-shots[0][0])*Math.cos(axis)
+                        + (shots[i][2]-shots[0][2])*Math.sin(axis) > 4.45*Math.cos(Math.PI/4)) > 0);
+            }
+            assertEquals(2, MoleRouletteGeometry.clearWhipCamera(shots, i -> i != 1));
+            assertEquals(-1, MoleRouletteGeometry.clearWhipCamera(shots, i -> false));
+            double[] focus = shots[0];
+            assertEquals(MoleRouletteGeometry.DECK_Y + 1.05, focus[1], 1e-6);
+            for (int i=1; i<shots.length; i++) {
+                double[] eye = shots[i];
+                double dx=focus[0]-eye[0], dy=focus[1]-eye[1], dz=focus[2]-eye[2];
+                assertTrue(Math.hypot(dx,dz)>=4.3 && Math.hypot(dx,dz)<=5);
+                assertTrue(eye[1] > MoleRouletteGeometry.DECK_Y+2);
+                for (float tick=EMERGE; tick<=WHIP_LAUNCH; tick+=.5F) {
+                    double[] fox = MoleRouletteGeometry.counterPosition(hole,hole,yaw,AnimationVariant.WINE_FOX_TAIL_WHIP,tick);
+                    double[] tip = MoleRouletteGeometry.whipTip(hole,yaw,tick);
+                    for (double[] point : new double[][]{{0,4,0}, {fox[0],fox[1]+1,fox[2]},
+                            {fox[0]+tip[0],fox[1]+tip[1],fox[2]+tip[2]}}) {
+                        double x=point[0]-eye[0], y=point[1]-eye[1], z=point[2]-eye[2];
+                        double dot=(x*dx+y*dy+z*dz)/Math.sqrt((x*x+y*y+z*z)*(dx*dx+dy*dy+dz*dz));
+                        maxAngle=Math.max(maxAngle,Math.toDegrees(Math.acos(Math.min(1,dot))));
+                        assertTrue(dot > Math.cos(Math.toRadians(35)), "tick="+tick+" angle="+maxAngle);
+                    }
+                }
+            }
+        }
+        System.out.println("WHIP_PANORAMA maxAngle="+maxAngle);
+    }
+
+    @Test
+    void pullUnwindsBeforeVerticalWallHoldAndSlide() {
+        MoleFlight f = new MoleFlight(5,3.5,0,-1,0,3.5,124,1,FLING,FOX_LAND,0,3,0)
+                .oriented(AnimationVariant.WINE_FOX_TAIL_PULL,0);
+        assertEquals(f.impact, f.landTick);
+        assertEquals(82, f.wallPitch(FLING), .001);
+        for (float t=FLING; t<f.impact; t+=.25F) assertTrue(f.wallPitch(t)>=f.wallPitch(t+.25F));
+        for (float t=f.impact; t<=f.duration; t+=.25F) {
+            MolePose pose=MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL,true,true,false,f,t);
+            assertEquals(0,f.wallPitch(t),.001);
+            assertEquals(0,pose.torso,.001);
+            assertEquals(0,pose.head,.001);
+            assertTrue(pose.roll>2 && pose.roll<2.7);
+            assertTrue(f.wallOffset(t)>=.18 && f.wallOffset(t)<=.22);
+        }
+    }
+
+    @Test
+    void idleRenderHooksAndClosedUnitCircle() {
+        assertFalse(MoleRouletteClientAnimator.hasActiveMatch());
+        assertFalse(MoleRouletteClientAnimator.tracked(8000));
+        assertEquals(123,MoleRouletteClientAnimator.overrideLight(null,123));
+        assertEquals(32,MoleRouletteGeometry.SEGMENTS);
+        for (int i=0; i<=32; i++) {
+            assertEquals(Math.cos(i*Math.PI/16),MoleRouletteGeometry.circleX(i),1e-6);
+            assertEquals(Math.sin(i*Math.PI/16),MoleRouletteGeometry.circleZ(i),1e-6);
         }
     }
 }

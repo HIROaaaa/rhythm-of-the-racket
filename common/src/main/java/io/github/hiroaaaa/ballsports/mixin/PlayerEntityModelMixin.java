@@ -60,7 +60,6 @@ public class PlayerEntityModelMixin {
 		// 计数：这是「Mixin 到底有没有跑」的唯一直接证据（日志里看不出来，/ballsports diag 里能看）
 		BallSportsModelPose.noteMixinHit();
 
-		BallSportsModelPose.PoseState st = BallSportsModelPose.stateFor(player.getUuid());
 		PlayerEntityModel<?> model = (PlayerEntityModel<?>) (Object) this;
 		io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose pose =
 				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
@@ -88,6 +87,7 @@ public class PlayerEntityModelMixin {
 			ballsports$syncOuterLayers(model);
 			return;
 		}
+		BallSportsModelPose.PoseState st = BallSportsModelPose.stateFor(player.getUuid());
 		float tickDelta = MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
 		if (VolleyClient.apply(player,model) || io.github.hiroaaaa.ballsports.card.client.RoundScreen.pose(player,model,tickDelta)
 				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientAnimator.posePlayer(player, model, tickDelta)

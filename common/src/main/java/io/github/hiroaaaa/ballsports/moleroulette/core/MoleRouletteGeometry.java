@@ -14,6 +14,23 @@ import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimel
  * Corner display pillars sit at (-1.00, -1.00) and (+1.00, -1.00) for sides A and B.
  */
 public final class MoleRouletteGeometry {
+    public static final int SEGMENTS = 32;
+    private static final float[] CIRCLE_X = new float[SEGMENTS+1];
+    private static final float[] CIRCLE_Z = new float[SEGMENTS+1];
+    private static final float[] SQUARE_SCALE = new float[SEGMENTS+1];
+    static {
+        for (int i = 0; i <= SEGMENTS; i++) {
+            double angle = (i % SEGMENTS)*2*Math.PI/SEGMENTS;
+            CIRCLE_X[i] = (float)Math.cos(angle);
+            CIRCLE_Z[i] = (float)Math.sin(angle);
+            SQUARE_SCALE[i] = 1 / Math.max(Math.abs(CIRCLE_X[i]), Math.abs(CIRCLE_Z[i]));
+        }
+    }
+
+    public static float circleX(int i) { return CIRCLE_X[i]; }
+    public static float circleZ(int i) { return CIRCLE_Z[i]; }
+    public static float squareScale(int i) { return SQUARE_SCALE[i]; }
+
     public static float settingsScale(int width, int height, int panelWidth, int panelHeight) {
         return Math.min(1F, Math.min((width - 4F) / panelWidth, (height - 4F) / panelHeight));
     }
@@ -210,6 +227,12 @@ public final class MoleRouletteGeometry {
 
     /** World-axis tip offset from the planted fox's feet. Fold child transforms into parents. */
     public static double[] whipTip(int hole, int facing, float tick) {
+        double[] result = new double[3];
+        whipTip(hole, facing, tick, result);
+        return result;
+    }
+
+    private static void whipTip(int hole, int facing, float tick, double[] result) {
         double x = 0, y = 0, z = 0;
         for (int i = TAIL_LINKS.length - 1; i >= 0; i--) {
             y += TAIL_LINKS[i][0];
@@ -224,8 +247,9 @@ public final class MoleRouletteGeometry {
         double angle = Math.toRadians(180 - whipYaw(hole, facing, tick));
         double scale = .65 / 16;
         z += 1.63069;
-        return new double[]{scale*(x*Math.cos(angle) + z*Math.sin(angle)), scale*(y+21.93221),
-                scale*(z*Math.cos(angle) - x*Math.sin(angle))};
+        result[0] = scale*(x*Math.cos(angle) + z*Math.sin(angle));
+        result[1] = scale*(y+21.93221);
+        result[2] = scale*(z*Math.cos(angle) - x*Math.sin(angle));
     }
 
     public static double[] whipTangent(int hole, int facing) {
@@ -237,8 +261,14 @@ public final class MoleRouletteGeometry {
     }
 
     public static double[] whipTrail(int hole, int facing, float tick, float fraction) {
+        double[] result = new double[3];
+        whipTrail(hole, facing, tick, fraction, result);
+        return result;
+    }
+
+    public static void whipTrail(int hole, int facing, float tick, float fraction, double[] result) {
         float past = Math.max(WHIP_SNAP, Math.min(WHIP_CONTACT, tick) - .65F - 1.45F*fraction);
-        return whipTip(hole, facing, past);
+        whipTip(hole, facing, past, result);
     }
 
     /**
@@ -296,23 +326,34 @@ public final class MoleRouletteGeometry {
         return chosen;
     }
 
-    /** Elevated oblique side medium-close-up camera for WINE_FOX_TAIL_WHIP kept on the clear tail side. */
+    private static final int[] WHIP_ANGLES = {80, 125, 35, 165};
+
+    /** Focus followed by paired, mirrored viewpoints. Prefer a silhouette across the launch vector. */
     public static double[][] whipCameraCandidates(int realHole, int facing) {
-        double[] h = holeOffset(realHole, facing);
-        // Keep the launch across the screen even if the primary view is obstructed.
+        double[] fox = counterPosition(realHole, realHole, facing, AnimationVariant.WINE_FOX_TAIL_WHIP, WHIP_HOLD);
         double[] along = whipTangent(realHole, facing);
-        double dx = along[0], dz = along[1], sx = -dz, sz = dx;
-        double fx = h[0] * 0.36;
-        double fy = DECK_Y + 0.96;
-        double fz = h[1] * 0.36;
-        double camY = DECK_Y + 1.88;
-        double sideDist = 3.55;
-        double fwdDist = .85;
-        return new double[][]{
-                {fx, fy, fz},
-                {fx + sx * sideDist + dx * fwdDist, camY, fz + sz * sideDist + dz * fwdDist},
-                {fx - sx * sideDist + dx * fwdDist, camY, fz - sz * sideDist + dz * fwdDist}
-        };
+        double[] fan = whipTip(realHole, facing, (WHIP_SNAP + WHIP_CONTACT) * .5F);
+        double fx = .55*fox[0] + .14*fan[0], fz = .55*fox[2] + .14*fan[2];
+        // Choose the side facing the exposed fan first, so the hips cannot mask the unfurling tip.
+        double[] hold = whipTip(realHole, facing, WHIP_HOLD);
+        double open = Math.copySign(1, along[0]*(hold[2]+fan[2]) - along[1]*(hold[0]+fan[0]));
+        double[][] shots = new double[9][3];
+        shots[0] = new double[]{fx, DECK_Y + 1.05, fz};
+        for (int i = 0; i < 8; i++) {
+            double angle = Math.toRadians(open * (i%2 == 0 ? 1 : -1) * WHIP_ANGLES[i/2]);
+            double side = Math.sin(angle)*4.45, forward = Math.cos(angle)*4.45;
+            shots[i+1][0] = fx + along[0]*forward - along[1]*side;
+            shots[i+1][1] = DECK_Y + 2.75 - .1*(i/2);
+            shots[i+1][2] = fz + along[1]*forward + along[0]*side;
+        }
+        return shots;
+    }
+
+    public static int clearWhipCamera(double[][] shots, java.util.function.IntPredicate clear) {
+        for (int i = 1; i < shots.length; i++) {
+            if (Math.hypot(shots[i][0]-shots[0][0], shots[i][2]-shots[0][2]) > 2.2 && clear.test(i)) return i;
+        }
+        return -1;
     }
 
     public static double[] counterPosition(int hole, int strike, int yaw, AnimationVariant variant, double tick) {

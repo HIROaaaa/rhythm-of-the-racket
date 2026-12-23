@@ -50,30 +50,27 @@ public abstract class CameraMixin {
 	@org.spongepowered.asm.mixin.Unique
 	private static boolean ballsports$sightlineClear(net.minecraft.client.MinecraftClient mc,
 													 Entity focusedEntity, Vec3d focus, Vec3d eye) {
-		Vec3d ray = eye.subtract(focus);
-		int steps = Math.max(1, (int)Math.ceil(ray.length() / 0.12));
-		for (int i = 1; i <= steps; i++) {
-			double frac = i / (double)steps;
-			Vec3d point = focus.add(ray.multiply(frac));
-			net.minecraft.util.math.Box lens = new net.minecraft.util.math.Box(point, point).expand(0.16);
-			if (!io.github.hiroaaaa.ballsports.core.util.LoadedArea.loaded(mc.world, lens)
-					|| mc.world.getBlockCollisions(focusedEntity, lens).iterator().hasNext()) {
-				return false;
-			}
-		}
-		return true;
+		net.minecraft.util.math.Box lens = new net.minecraft.util.math.Box(eye, eye).expand(.16);
+		if (!io.github.hiroaaaa.ballsports.core.util.LoadedArea.loaded(mc.world,
+				new net.minecraft.util.math.Box(focus, eye).expand(.16))
+				|| mc.world.getBlockCollisions(focusedEntity, lens).iterator().hasNext()) return false;
+		return mc.world.raycast(new net.minecraft.world.RaycastContext(focus, eye,
+				net.minecraft.world.RaycastContext.ShapeType.COLLIDER,
+				net.minecraft.world.RaycastContext.FluidHandling.NONE, focusedEntity)).getType()
+				== net.minecraft.util.hit.HitResult.Type.MISS;
 	}
 
 	@Inject(method = "update", at = @At("TAIL"))
 	private void ballsports$onCameraUpdate(BlockView area, Entity focusedEntity, boolean thirdPerson,
 										   boolean inverseView, float tickDelta, CallbackInfo ci) {
 		net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
-		MoleRouletteBlockEntity machine = MoleRouletteClient.getCameraMachine(mc);
+		MoleRouletteBlockEntity machine = MoleRouletteClientAnimator.hasActiveMatch() ? MoleRouletteClient.getCameraMachine(mc) : null;
 		if (machine != null && focusedEntity == mc.player) {
-			if (MoleRouletteClient.externalCamera()) {
+			if (machine.getClientView() != null && machine.getClientView().phase.usesCinematicCamera()) {
 				MoleRouletteClientAnimator.ResolveAnim anim = MoleRouletteClientAnimator.getMachineAnim(machine.getPos());
 				if (anim == null) return;
-				this.thirdPerson = true;
+				Vec3d[] whip = MoleRouletteClientAnimator.whipCamera(anim,
+						(from, to) -> ballsports$sightlineClear(mc, focusedEntity, from, to));
 				Vec3d[] sideCands = MoleRouletteClientAnimator.sideCameraCandidates(anim);
 				Vec3d focus;
 				Vec3d eye;
@@ -90,34 +87,29 @@ public abstract class CameraMixin {
 							rel, pt -> ballsports$sightlineClear(mc, focusedEntity, fRef, new Vec3d(pt[0], pt[1], pt[2])));
 					eye = new Vec3d(picked[0], picked[1], picked[2]);
 				} else {
-					Vec3d[] shot = MoleRouletteClientAnimator.camera(anim);
+					if (whip != null && whip.length == 0) return;
+					Vec3d[] shot = whip != null ? whip : MoleRouletteClientAnimator.camera(anim);
 					focus = shot[0];
-					Vec3d ray = shot[1].subtract(focus);
-					eye = focus;
-					double bestClear = -1.0;
-					for (double lift : new double[]{0.0, 0.75, 1.5, 2.25}) {
-						Vec3d candidate = ray.add(0.0, lift, 0.0);
-						double clearFrac = 1.0;
-						Vec3d lastClear = focus;
-						int steps = Math.max(1, (int)Math.ceil(candidate.length() / 0.1));
-						for (int i = 1; i <= steps; i++) {
-							double frac = i / (double)steps;
-							Vec3d point = focus.add(candidate.multiply(frac));
-							net.minecraft.util.math.Box lens = new net.minecraft.util.math.Box(point, point).expand(0.16);
-							if (!io.github.hiroaaaa.ballsports.core.util.LoadedArea.loaded(mc.world, lens)
-									|| mc.world.getBlockCollisions(focusedEntity, lens).iterator().hasNext()) {
-								clearFrac = (i - 1) / (double)steps;
-								break;
+					eye = shot[1];
+					if (whip == null || anim.tick() > io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.WHIP_LAUNCH) {
+						boolean wall = anim.flight != null && anim.flight.wall() && anim.tick() >= anim.flight.impact;
+						Vec3d ray = eye.subtract(focus);
+						eye = null;
+						for (int i = 0; i < 8 && eye == null; i++) {
+							Vec3d offset = ray;
+							if (wall && i%2 != 0) {
+								offset = new Vec3d(anim.flight.nx == 0 ? -ray.x : ray.x, ray.y,
+										anim.flight.nz == 0 ? -ray.z : ray.z);
+							} else if (!wall && i >= 4) {
+								offset = ray.rotateY((i%2 == 0 ? 1 : -1)*(i < 6 ? 1.05F : 2.1F));
 							}
-							lastClear = point;
+							Vec3d candidate = focus.add(offset).add(0, (wall ? i/2 : i%4)*.75, 0);
+							if (ballsports$sightlineClear(mc, focusedEntity, focus, candidate)) eye = candidate;
 						}
-						if (clearFrac > bestClear) {
-							bestClear = clearFrac;
-							eye = lastClear;
-						}
-						if (clearFrac >= 0.99) break;
+						if (eye == null) return;
 					}
 				}
+				this.thirdPerson = true;
 				Vec3d viewRay = eye.subtract(focus);
 				setPos(eye.x, eye.y, eye.z);
 				setRotation((float)Math.toDegrees(Math.atan2(viewRay.x, -viewRay.z)),

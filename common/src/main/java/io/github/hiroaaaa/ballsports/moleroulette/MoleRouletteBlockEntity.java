@@ -56,7 +56,6 @@ import java.util.UUID;
  */
 public class MoleRouletteBlockEntity extends BlockEntity {
     public static final double SYNC_RADIUS_SQ = 36.0 * 36.0;
-    public static final int SYNC_INTERVAL_TICKS = 4;
     public static final double SUBTITLE_RADIUS = 16.0;
 
     private final MoleRouletteEngine engine = new MoleRouletteEngine(new Random());
@@ -79,7 +78,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     private float side0ReturnYaw;
     private float side1ReturnYaw;
     private boolean helmetImpact;
-    private int lastSyncedTick = -1;
+    private long lastSyncedTick = -1;
+    private long particleTick = -1;
+    private int particleBudget;
     private int lastWinnerSide = -1;
     private boolean decoyRevealPending = false;
     private int pendingDecoyRevealHole = -1;
@@ -767,6 +768,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
 
         MolePhase prevPhase = be.engine.getPhase();
+        long lastSync = be.lastSyncedTick;
+        int previousTicks = be.engine.getRemainingTicks();
         be.engine.tick();
         MolePhase nextPhase = be.engine.getPhase();
 
@@ -787,8 +790,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         be.drainAndDispatchEvents(sw);
 
         long now = sw.getTime();
-        if (prevPhase != nextPhase || now - be.lastSyncedTick >= SYNC_INTERVAL_TICKS) {
-            be.lastSyncedTick = (int) now;
+        if (be.lastSyncedTick == lastSync && (prevPhase != be.engine.getPhase()
+                || nextPhase.shouldSyncTimer(previousTicks, be.engine.getRemainingTicks(), now - be.lastSyncedTick))) {
             be.broadcastSync();
         }
     }
@@ -850,6 +853,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     private void tickMaidTurn(ServerWorld sw) {
         MolePhase p = engine.getPhase();
+        if (p != MolePhase.DISCARD_OVERFLOW && p != MolePhase.HIDE_PHASE && p != MolePhase.ATTACK_PHASE) return;
         for (int maidSide = 0; maidSide <= 1; maidSide++) {
             if (!isSideMaid(maidSide)) continue;
             UUID mUuid = maidSide == 0 ? side0Uuid : side1Uuid;
@@ -870,7 +874,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             }
             if (p == MolePhase.HIDE_PHASE && engine.getHiderSide() != maidSide) continue;
             if (p == MolePhase.ATTACK_PHASE && engine.getAttackerSide() != maidSide) continue;
-            if (p != MolePhase.HIDE_PHASE && p != MolePhase.ATTACK_PHASE) continue;
             // Strictly pass ONLY the role-scoped view (never the engine or opponent secret hole).
             MoleViewSnapshot view = engine.createView(maidSide);
             MoleRouletteServer.MaidDecision decision =
@@ -1280,6 +1283,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             } else {
                 flight = null;
             }
+            if (flight != null) flight = flight.oriented(variant, yaw);
         }
         if (pull) {
             yaw = t < POP ? windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw - windupYaw) * progress(t, 0, GRAB)
@@ -1447,6 +1451,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             return;
         }
         if (target.y < sw.getBottomY() || target.y + ent.getHeight() > sw.getBottomY() + sw.getHeight()) return;
+        float bodyYaw = yaw;
         if (engine.getPhase().isResolve() || engine.getPhase() == MolePhase.MATCH_END) {
             if (ent instanceof ServerPlayerEntity) yaw = ent.getYaw();
             ent.setVelocity(Vec3d.ZERO);
@@ -1455,7 +1460,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         if (engine.getPhase().isResolve() && sw.getBlockCollisions(ent,
                 ent.getBoundingBox().offset(target.subtract(ent.getPos())).contract(.001)).iterator().hasNext()) return;
         if (engine.getPhase().isResolve() && ent instanceof net.minecraft.entity.LivingEntity) {
-            ((net.minecraft.entity.LivingEntity)ent).setBodyYaw(yaw);
+            ((net.minecraft.entity.LivingEntity)ent).setBodyYaw(bodyYaw);
         }
         ent.fallDistance = 0;
         if (ent.squaredDistanceTo(target) > 0.0001 || Math.abs(ent.getYaw() - yaw) > 1) {
@@ -1566,6 +1571,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         ServerWorld sw = (ServerWorld) world;
         Vec3d center = Vec3d.ofCenter(pos);
+        lastSyncedTick = sw.getTime();
         for (ServerPlayerEntity player : sw.getPlayers()) {
             if (player.isDisconnected() || player.squaredDistanceTo(center) > SYNC_RADIUS_SQ) {
                 continue;
@@ -1580,7 +1586,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         ServerWorld sw = (ServerWorld) world;
         int viewerSide = sideOf(player.getUuid());
-        final MoleViewSnapshot snap = engine.createView(viewerSide);
+        final MoleViewSnapshot snap = engine.createView(viewerSide, flight != null && flight.faceIntoWall);
         final Entity e0 = findEntity(sw, side0Uuid);
         final Entity e1 = findEntity(sw, side1Uuid);
         final int entId0 = e0 != null ? e0.getId() : -1;
@@ -1592,7 +1598,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
         BallSportsServices.PLATFORM.sendToPlayer(player, MoleRouletteNet.S2C_SYNC, buf -> {
             buf.writeBlockPos(pos);
-            buf.writeBoolean(false); // Reserved wire field
+            buf.writeBoolean(snap.faceIntoWall);
             buf.writeByte(snap.mode.getId());
             buf.writeByte(snap.phase.getId());
             buf.writeByte(snap.viewerSide);
@@ -1636,23 +1642,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             buf.writeString(name1Out, 64);
             buf.writeFloat(snap.phase.isResolve() ? windupYaw : 0);
             buf.writeByte(snap.aiDifficulty.getId());
-            boolean hasFlight = snap.phase.isResolve() && flight != null;
-            buf.writeBoolean(hasFlight);
-            if (hasFlight) {
-                buf.writeDouble(flight.x);
-                buf.writeDouble(flight.y);
-                buf.writeDouble(flight.z);
-                buf.writeByte(flight.nx);
-                buf.writeByte(flight.nz);
-                buf.writeDouble(flight.slide);
-                buf.writeByte(flight.duration);
-                buf.writeDouble(flight.arc);
-                buf.writeByte(flight.launchTick);
-                buf.writeByte(flight.landTick);
-                buf.writeDouble(flight.startX);
-                buf.writeDouble(flight.startY);
-                buf.writeDouble(flight.startZ);
-            }
+            MoleRouletteNet.writeFlight(buf, snap.phase.isResolve() ? flight : null);
             buf.writeByte(diff0.getId());
             buf.writeByte(diff1.getId());
         });
@@ -1781,6 +1771,13 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     private void spawnParticles(ServerWorld sw, net.minecraft.particle.ParticleEffect effect,
                                 double x, double y, double z, int count,
                                 double ox, double oy, double oz) {
+        if (particleTick != sw.getTime()) {
+            particleTick = sw.getTime();
+            particleBudget = 64;
+        }
+        count = Math.min(count, particleBudget);
+        if (count <= 0) return;
+        particleBudget -= count;
         sw.spawnParticles(effect, x, y, z, count, ox, oy, oz, 0.02);
     }
 
@@ -1788,8 +1785,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                            double cx, double cy, double cz, double radius, int points) {
         for (int i = 0; i < points; i++) {
             double a = (Math.PI * 2.0 * i) / points;
-            sw.spawnParticles(effect, cx + Math.cos(a) * radius, cy, cz + Math.sin(a) * radius,
-                    1, 0.02, 0.02, 0.02, 0.02);
+            spawnParticles(sw, effect, cx + Math.cos(a) * radius, cy, cz + Math.sin(a) * radius,
+                    1, 0.02, 0.02, 0.02);
         }
     }
 

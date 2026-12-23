@@ -2,6 +2,8 @@ package io.github.hiroaaaa.ballsports.moleroulette;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import net.minecraft.util.Identifier;
+import net.minecraft.network.PacketByteBuf;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
 
 /**
  * Network channel IDs and action constants for Mole Roulette.
@@ -9,6 +11,7 @@ import net.minecraft.util.Identifier;
 public final class MoleRouletteNet {
     public static final Identifier C2S_ACTION = BallSportsMod.id("mole_roulette_action");
     public static final Identifier C2S_SETTINGS = BallSportsMod.id("mole_roulette_settings_action");
+    // The boolean immediately following the machine position carries the authoritative wall orientation.
     public static final Identifier S2C_SYNC = BallSportsMod.id("mole_roulette_sync");
     public static final Identifier S2C_EVENT = BallSportsMod.id("mole_roulette_event");
     public static final Identifier S2C_SETTINGS = BallSportsMod.id("mole_roulette_settings");
@@ -38,5 +41,35 @@ public final class MoleRouletteNet {
     public static final byte PARTICIPANT_MAID = 2;
 
     private MoleRouletteNet() {
+    }
+
+    static void writeFlight(PacketByteBuf buf, MoleFlight flight) {
+        boolean hasFlight = flight != null;
+        buf.writeBoolean(hasFlight);
+        if (hasFlight) {
+            buf.writeDouble(flight.x);
+            buf.writeDouble(flight.y);
+            buf.writeDouble(flight.z);
+            buf.writeByte(flight.nx);
+            buf.writeByte(flight.nz);
+            buf.writeDouble(flight.slide);
+            buf.writeByte(flight.duration);
+            buf.writeDouble(flight.arc);
+            buf.writeByte(flight.launchTick);
+            buf.writeByte(flight.landTick);
+            buf.writeDouble(flight.startX);
+            buf.writeDouble(flight.startY);
+            buf.writeDouble(flight.startZ);
+        }
+    }
+
+    public static MoleFlight readFlight(PacketByteBuf buf, boolean faceIntoWall) {
+        if (!buf.readBoolean()) return null;
+        return new MoleFlight(
+                    buf.readDouble(), buf.readDouble(), buf.readDouble(),
+                    buf.readByte(), buf.readByte(), buf.readDouble(),
+                    buf.readUnsignedByte(), buf.readDouble(),
+                    buf.readUnsignedByte(), buf.readUnsignedByte(),
+                    buf.readDouble(), buf.readDouble(), buf.readDouble(), faceIntoWall);
     }
 }

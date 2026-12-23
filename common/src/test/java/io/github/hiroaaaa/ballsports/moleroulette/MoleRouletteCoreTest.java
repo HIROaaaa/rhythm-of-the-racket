@@ -1242,4 +1242,89 @@ public class MoleRouletteCoreTest {
         for (String call : Arrays.asList("setPosition(", "setVelocity(", "setScreen(", "clearAndInit(", "movementForward"))
             assertFalse(packet.contains(call));
     }
+
+    @Test
+    void wallFacingAndGroundClearanceFollowImpact() {
+        for (int yaw=0; yaw<360; yaw+=90) {
+            MoleFlight f = terrain(yaw,4,9);
+            assertTrue(f.oriented(AnimationVariant.WINE_FOX_TAIL_PULL,0).faceIntoWall);
+            assertTrue(f.oriented(AnimationVariant.MAID_BONK,0).faceIntoWall);
+            assertFalse(f.oriented(AnimationVariant.DODGE_TAUNT,0).faceIntoWall);
+            float forward=(float)Math.toDegrees(Math.atan2(-f.x,f.z));
+            for (boolean face : new boolean[]{true,false}) {
+                MoleFlight hit=f.oriented(AnimationVariant.WINE_FOX_TAIL_WHIP,forward+(face ? 0 : 180));
+                assertEquals(face,hit.faceIntoWall);
+                double a=Math.toRadians(hit.yaw());
+                assertTrue((-Math.sin(a)*hit.nx+Math.cos(a)*hit.nz)*(face ? -1 : 1)>.99);
+            }
+        }
+        MoleFlight flight=MoleFlight.plan(0,0,.32,124,new MoleFlight.Terrain() {
+            public MoleFlight.Cell cell(int x,int y,int z) {
+                return Math.max(Math.abs(x),Math.abs(z))==4 ? MoleFlight.Cell.SOLID : MoleFlight.Cell.PASSABLE;
+            }
+            public boolean clear(double x,double y,double z) { return y>=.5; }
+        });
+        assertTrue(flight.wall());
+        assertEquals(flight.y, flight.at(flight.impact+14)[1],1e-6);
+        double foot=flight.at(flight.duration)[1];
+        assertTrue(foot>=.5 && foot<.502);
+        System.out.println("SPLAT y="+flight.y+" foot="+foot+" slide="+flight.slide);
+    }
+
+    @Test
+    void normalCountdownSyncsOnlyOnSecondBoundaries() throws Exception {
+        int sends=0;
+        for (int remaining=200; remaining>0; remaining--) {
+            if (MolePhase.HIDE_PHASE.shouldSyncTimer(remaining,remaining-1,100)) sends++;
+        }
+        assertEquals(10,sends);
+        String source = source("moleroulette/MoleRouletteBlockEntity");
+        String tick=source.substring(source.indexOf("public static void tickServer"),source.indexOf("private void onPhaseChanged"));
+        assertFalse(tick.contains("getEntitiesByClass"));
+        assertFalse(tick.contains("listAvailableMaids"));
+        String turn=source.substring(source.indexOf("private void tickMaidTurn"),source.indexOf("private void anchorPlayers"));
+        assertFalse(turn.contains("listAvailableMaids"));
+        assertTrue(turn.contains("sw.getEntity(mUuid)"));
+        assertTrue(tick.contains("shouldSyncTimer"));
+    }
+
+    @Test
+    void actualWhipMissPairsProduceBothFacings() {
+        int faceCount=0, backCount=0;
+        for (int yaw=0; yaw<360; yaw+=90) for (int hole=0; hole<3; hole++) {
+            double[] v=MoleRouletteGeometry.whipTangent(hole,yaw);
+            MoleFlight f=new MoleFlight(v[0]*4,3,v[1]*4,1,0,1,124,1);
+            for (int strike=0; strike<3; strike++) if (strike!=hole) {
+                float body=MoleRouletteGeometry.yawToFaceHole(strike,yaw);
+                double[] target=MoleRouletteGeometry.holeOffset(strike,yaw);
+                boolean face=f.oriented(AnimationVariant.WINE_FOX_TAIL_WHIP,body).faceIntoWall;
+                assertEquals(target[0]*v[0]+target[1]*v[1]>=0,face);
+                if (face) faceCount++;
+                else backCount++;
+            }
+        }
+        System.out.println("WHIP_FACING face="+faceCount+" back="+backCount);
+        assertTrue(faceCount>0 && backCount>0);
+    }
+
+    @Test
+    void rendererAndCryPlaybackKeepColdWorkOffFramePath() throws Exception {
+        String renderer = source("moleroulette/client/MoleRouletteRenderer");
+        for (String method : Arrays.asList("cylinder", "aperture", "drawFlatRing", "drawFlatRingAlpha")) {
+            int start = renderer.indexOf("private static void " + method + "(");
+            assertTrue(start >= 0, method);
+            String loop = renderer.substring(start,renderer.indexOf("\n    }",start));
+            assertFalse(loop.contains("Math.sin(") || loop.contains("Math.cos("));
+            assertTrue(loop.contains("circleX(") && loop.contains("circleZ("));
+        }
+        String animator = source("moleroulette/client/MoleRouletteClientAnimator");
+        assertFalse(animator.contains("Integer.valueOf("));
+        assertTrue(animator.contains("Int2ObjectOpenHashMap"));
+        java.nio.file.Path compat = java.nio.file.Paths.get("compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/client/MaidVoiceClient.java");
+        if (!java.nio.file.Files.exists(compat)) compat = java.nio.file.Paths.get("..").resolve(compat);
+        String voice = new String(java.nio.file.Files.readAllBytes(compat), java.nio.charset.StandardCharsets.UTF_8);
+        String play = voice.substring(voice.indexOf("public StaticSound getSoundBuffer()"),voice.indexOf("private static StaticSound bufferFromPack"));
+        assertTrue(play.contains("getNow(null)"));
+        assertFalse(play.contains("loadBuiltinTake(") || play.contains(".join(") || play.contains("readAll("));
+    }
 }

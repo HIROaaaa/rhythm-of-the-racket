@@ -40,6 +40,7 @@ public final class MoleViewSnapshot {
     public final int winnerSide; // -1 if ongoing
     public final AnimationVariant animationVariant;
     public final boolean hiderEntityHidden;
+    public final boolean faceIntoWall;
     /** Public historical counts of revealed hide spots [side][hole] (updated ONLY on resolve!). */
     public final int[][] publicHideHistory;
     /** Public historical counts of attacks [side][hole] (updated ONLY on resolve!). */
@@ -126,6 +127,51 @@ public final class MoleViewSnapshot {
                             int lastResolvedSide0HpDelta,
                             int lastResolvedSide1HpDelta,
                             MoleAiDifficulty aiDifficulty) {
+        this(mode, phase, viewerSide, viewerRole, attackerSide, roundNumber, remainingTicks,
+                hp, items, helmetActive, heavyMalletActive, substituteVisibleToViewer, substituteActivePublic,
+                blockedHole, pendingBlockedHole, excludedMask, suspiciousMask,
+                hiddenHole, pendingHideHole, attackHole, decoyRevealedHole,
+                lastDamage, lastDamagedSide, lastSubstituteTriggered, lastHelmetTriggered,
+                winnerSide, animationVariant, hiderEntityHidden,
+                publicHideHistory, publicAttackHistory, lastRevealedHideHole,
+                lastResolvedSide0HpDelta, lastResolvedSide1HpDelta, aiDifficulty, false);
+    }
+
+    public MoleViewSnapshot(MoleGameMode mode,
+                            MolePhase phase,
+                            int viewerSide,
+                            MoleRole viewerRole,
+                            int attackerSide,
+                            int roundNumber,
+                            int remainingTicks,
+                            int[] hp,
+                            MoleItemType[][] items,
+                            boolean[] helmetActive,
+                            boolean heavyMalletActive,
+                            boolean substituteVisibleToViewer,
+                            boolean substituteActivePublic,
+                            int blockedHole,
+                            int pendingBlockedHole,
+                            int excludedMask,
+                            int suspiciousMask,
+                            int hiddenHole,
+                            int pendingHideHole,
+                            int attackHole,
+                            int decoyRevealedHole,
+                            int lastDamage,
+                            int lastDamagedSide,
+                            boolean lastSubstituteTriggered,
+                            boolean lastHelmetTriggered,
+                            int winnerSide,
+                            AnimationVariant animationVariant,
+                            boolean hiderEntityHidden,
+                            int[][] publicHideHistory,
+                            int[][] publicAttackHistory,
+                            int lastRevealedHideHole,
+                            int lastResolvedSide0HpDelta,
+                            int lastResolvedSide1HpDelta,
+                            MoleAiDifficulty aiDifficulty, boolean faceIntoWall) {
+        this.faceIntoWall = faceIntoWall;
         this.mode = mode;
         this.phase = phase;
         this.viewerSide = viewerSide;

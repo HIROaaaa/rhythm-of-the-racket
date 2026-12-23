@@ -12,6 +12,7 @@ public final class MoleFlight {
     }
 
     public final Kind kind;
+    public final boolean faceIntoWall;
     public final double x, y, z, slide, arc;
     public final double startX, startY, startZ;
     public final int nx, nz, launchTick, landTick, impact, duration;
@@ -22,6 +23,12 @@ public final class MoleFlight {
 
     public MoleFlight(double x, double y, double z, int nx, int nz, double slide, int duration, double arc,
                       int launchTick, int landTick, double startX, double startY, double startZ) {
+        this(x,y,z,nx,nz,slide,duration,arc,launchTick,landTick,startX,startY,startZ,false);
+    }
+
+    public MoleFlight(double x, double y, double z, int nx, int nz, double slide, int duration, double arc,
+                      int launchTick, int landTick, double startX, double startY, double startZ, boolean faceIntoWall) {
+        this.faceIntoWall = faceIntoWall;
         this.duration = duration;
         this.arc = arc;
         this.x = x;
@@ -34,10 +41,31 @@ public final class MoleFlight {
         this.nz = nz;
         this.slide = slide;
         this.launchTick = launchTick;
-        this.landTick = landTick;
         kind = nx != 0 || nz != 0 ? Kind.WALL_SPLAT : Kind.GROUND_FACEPLANT;
         double span = Math.hypot(x - startX, z - startZ);
         impact = wall() ? launchTick + Math.max(2, (int)Math.ceil(span * 1.5)) : landTick;
+        this.landTick = impact;
+    }
+
+    public MoleFlight oriented(AnimationVariant variant, float victimYaw) {
+        double yaw = Math.toRadians(victimYaw);
+        boolean face = variant == AnimationVariant.WINE_FOX_TAIL_PULL || variant == AnimationVariant.MAID_BONK
+                || (variant == AnimationVariant.WINE_FOX_TAIL_WHIP
+                && -Math.sin(yaw)*(x-startX) + Math.cos(yaw)*(z-startZ) >= 0);
+        return new MoleFlight(x,y,z,nx,nz,slide,duration,arc,launchTick,landTick,startX,startY,startZ,face);
+    }
+
+    public float wallPitch(float tick) {
+        float u = progress(tick, launchTick, impact);
+        return foxPitch(launchTick) * (1 - u*u*(3-2*u));
+    }
+
+    public double wallOffset(double tick) {
+        return .20 + .02 * impactBounce(tick);
+    }
+
+    public float slideProgress(float tick) {
+        return progress(tick, impact + SPLAT_HOLD, duration - 1);
     }
 
     public boolean wall() { return kind == Kind.WALL_SPLAT; }
@@ -62,7 +90,8 @@ public final class MoleFlight {
 
     public float yaw() {
         double dx = x - startX, dz = z - startZ;
-        return (float)Math.toDegrees(Math.atan2(wall() ? -nx : -dx, wall() ? nz : dz));
+        return (float)Math.toDegrees(Math.atan2(wall() ? (faceIntoWall ? nx : -nx) : -dx,
+                wall() ? (faceIntoWall ? -nz : nz) : dz));
     }
 
     public double push(double tick) {
@@ -123,7 +152,11 @@ public final class MoleFlight {
                     if (limit < 2.4) y = Math.max(3.01, y);
                     if (!terrain.clear(x, y, z)) break outer;
                     double slide = 0;
-                    while (slide < 1.4 && terrain.clear(x, y - slide - .1, z)) slide += .1;
+                    // Bound probes to the landing search depth and refine the last safe foot height.
+                    while (slide < y + 4 && terrain.clear(x, y - slide - .125, z)) slide += .125;
+                    for (double refine = .0625; refine >= .001; refine *= .5) {
+                        if (terrain.clear(x, y - slide - refine, z)) slide += refine;
+                    }
                     MoleFlight hit = new MoleFlight(x, y, z, nx, nz, slide, duration, 1,
                             launchTick, landTick, startX, startY, startZ).clearPath(terrain);
                     if (hit != null) return hit;

@@ -16,6 +16,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 
 import java.util.Map;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -42,6 +44,8 @@ public final class MoleRouletteClientAnimator {
         public final int duration;
         public final boolean terminal;
         final MoleRouletteSfx sfx;
+        private Vec3d shotCenter, closeOffset;
+        private Vec3d[] lockedShot;
 
         public boolean isTailPull() {
             return !finale && isHit && variant.isWineFoxSpecial();
@@ -92,17 +96,17 @@ public final class MoleRouletteClientAnimator {
     }
 
     private static final Map<BlockPos, ResolveAnim> MACHINE_ANIMS = new ConcurrentHashMap<BlockPos, ResolveAnim>();
-    private static final Map<Integer, ResolveAnim> ENTITY_ANIMS = new ConcurrentHashMap<Integer, ResolveAnim>();
+    private static final Int2ObjectOpenHashMap<ResolveAnim> ENTITY_ANIMS = new Int2ObjectOpenHashMap<>();
 
-    private static final Map<Integer, Runnable> RESTORE = new java.util.HashMap<>();
-    private static final java.util.Set<Integer> BONE_MALLET = ConcurrentHashMap.newKeySet();
+    private static final Int2ObjectOpenHashMap<Runnable> RESTORE = new Int2ObjectOpenHashMap<>();
+    private static final IntOpenHashSet BONE_MALLET = new IntOpenHashSet();
 
     public static void markBoneMallet(int id) {
         BONE_MALLET.add(id);
     }
 
     public static boolean hasBoneMallet(int id) {
-        return BONE_MALLET.contains(Integer.valueOf(id));
+        return BONE_MALLET.contains(id);
     }
 
     public static boolean isFinale(int id) {
@@ -136,7 +140,7 @@ public final class MoleRouletteClientAnimator {
                                       boolean substituteTriggered, AnimationVariant variant, boolean terminal, int remaining, MoleFlight flight, float windup, boolean heavy, boolean finale, boolean helmet) {
         ResolveAnim previous = getMachineAnim(pos);
         if (previous != null && previous.entityId == entityId && previous.variant == variant
-                && previous.isHit == isHit && ENTITY_ANIMS.get(partnerId) == previous
+                && previous.isHit == isHit && (previous.flight != null || flight == null) && ENTITY_ANIMS.get(partnerId) == previous
                 && previous.finale == finale && previous.round == round && previous.resolveTargetHole == target) return;
         stop(pos);
         ResolveAnim anim = new ResolveAnim(pos, partnerId, entityId, target, real, facing, round, isHit, substituteTriggered, variant, terminal, remaining, flight, windup, heavy, finale, helmet);
@@ -145,7 +149,7 @@ public final class MoleRouletteClientAnimator {
         }
         if (partnerId >= 0) ENTITY_ANIMS.put(partnerId, anim);
         if (entityId >= 0) {
-            ENTITY_ANIMS.put(Integer.valueOf(entityId), anim);
+            ENTITY_ANIMS.put(entityId, anim);
         }
     }
 
@@ -179,15 +183,14 @@ public final class MoleRouletteClientAnimator {
     }
 
     public static EntityAnimCache.BonePose sampleMaid(LivingEntity entity) {
-        if (entity == null) {
+        if (!hasActiveMatch() || entity == null) {
             return null;
         }
-        ResolveAnim anim = ENTITY_ANIMS.get(Integer.valueOf(entity.getId()));
+        ResolveAnim anim = ENTITY_ANIMS.get(entity.getId());
         if (anim == null) {
             return null;
         }
         if (anim.expired()) {
-            ENTITY_ANIMS.remove(Integer.valueOf(entity.getId()));
             return null;
         }
         MolePose p = MolePose.sample(anim.variant, anim.isHit, anim.entityId == entity.getId(),
@@ -282,7 +285,7 @@ public final class MoleRouletteClientAnimator {
         MoleRouletteRenderer.actorProps(actor, matrices, buffers, light, yaw, anim, pose, delta);
         MoleFlight f = victim ? anim.flight : null;
         float land = f == null ? 0 : ramp(t, f.impact-2, 2);
-        float bank = f == null ? 0 : (pull ? 0 : 78*ramp(t,launchAt,4));
+        float bank = f == null || f.wall() ? 0 : (pull ? 0 : 78*ramp(t,launchAt,4));
         double pivot = pull && victim ? actor.getHeight() * (MoleRouletteGeometry.FOX_MODEL_HIPS_Y / 1.5) : actor.getHeight()*.51;
         if (anim.finale) {
             matrices.translate(0,joints(anim,actor.getId()).hop,0);
@@ -302,7 +305,7 @@ public final class MoleRouletteClientAnimator {
         if (f != null && land > 0) {
             double bounce = f.impactBounce(t);
             double lift = f.wall() ? 0 : (.25 + .08*Math.sin(Math.PI*ramp(t,f.impact,5)) + .14*bounce - pivot);
-            matrices.translate((.17 + .08*bounce)*f.nx*land, lift*land, (.17 + .08*bounce)*f.nz*land);
+            matrices.translate(f.wallOffset(t)*f.nx*land, lift*land, f.wallOffset(t)*f.nz*land);
         }
         // High-frequency hitstop micro-vibration on impact (victim & secondary wall/ground landing).
         if (!anim.finale && victim) {
@@ -324,7 +327,7 @@ public final class MoleRouletteClientAnimator {
             }
             if (f != null && t >= f.impact && t < f.impact + 5) {
                 float[] landJit = hitstopJitter(t, f.impact, 5, true);
-                matrices.translate(landJit[0], landJit[1], landJit[2]);
+                matrices.translate(landJit[0]*(1-Math.abs(f.nx)), landJit[1], landJit[2]*(1-Math.abs(f.nz)));
             } else if (jit != null && (jit[0] != 0 || jit[1] != 0 || jit[2] != 0)) {
                 matrices.translate(jit[0], jit[1], jit[2]);
             }
@@ -333,11 +336,11 @@ public final class MoleRouletteClientAnimator {
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
         float kickTilt = riderKickTilt(anim, actor.getId());
         if (pull && victim) {
-            float pullPitch = foxPitch(t);
+            float pullPitch = f != null && f.wall() && t >= launchAt ? f.wallPitch(t) : foxPitch(t);
             if (f != null && f.wall() && land > 0) {
                 float squash = (float)(.66F * land + .09F * Math.max(0.0, f.impactBounce(t)));
                 matrices.scale(1 + .10F * Math.max(0.0F, (float)f.impactBounce(t)), 1, 1 - squash);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pullPitch * (1 - land)));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pullPitch));
             } else {
                 matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pullPitch));
             }
@@ -363,8 +366,15 @@ public final class MoleRouletteClientAnimator {
     public static float spread(int id) {
         ResolveAnim a = ENTITY_ANIMS.get(id);
         if (a == null || a.entityId != id || a.flight == null || a.expired()) return 0;
-        return .63F*ramp(a.tick(), a.flight.impact-2, 2);
+        float t = a.tick();
+        float angle = a.flight.wall() ? .42F - .28F*a.flight.slideProgress(t) : .63F;
+        return angle*ramp(t, a.flight.impact-2, 2);
     }
+
+    public static boolean hasActiveMatch() { return !ENTITY_ANIMS.isEmpty(); }
+
+    // Membership stays stable across the dispatcher push/pop, even on the last fractional frame.
+    public static boolean tracked(int id) { return hasActiveMatch() && ENTITY_ANIMS.containsKey(id); }
 
     public static boolean performing(int id) {
         ResolveAnim a = ENTITY_ANIMS.get(id);
@@ -382,16 +392,16 @@ public final class MoleRouletteClientAnimator {
 
     /**
      * Returns {focus, eyePrimary, eyeFlip} for moves requiring strict side-silhouette framing
-     * (DODGE_TAUNT 90-deg side view and WINE_FOX_TAIL_WHIP elevated clear-tail oblique view).
+     * (DODGE_TAUNT 90-degree side view).
      * Returns null when the standard cinematic/chase camera should run instead.
      */
     public static Vec3d[] sideCameraCandidates(ResolveAnim a) {
-        if (a == null || a.finale || a.isHit) {
+        if (a == null || !a.isFlyingKick()) {
             return null;
         }
         Vec3d center = Vec3d.ofBottomCenter(a.pos);
         float t = a.tick();
-        if (a.isFlyingKick() && t >= KICK_CROUCH_END - 2 && t < KICK_LAUNCH) {
+        if (t >= KICK_CROUCH_END - 2 && t < KICK_LAUNCH) {
             double[] kickerPos = MoleRouletteGeometry.counterPosition(
                     a.resolveRealHole, a.resolveTargetHole, a.facing, a.variant, t);
             double[][] raw = MoleRouletteGeometry.kickSideCamera(a.resolveRealHole, a.facing, kickerPos, 4.0);
@@ -407,28 +417,42 @@ public final class MoleRouletteClientAnimator {
             }
             return new Vec3d[]{focus, eyeA.add(jitter), eyeB.add(jitter)};
         }
-        if (a.isTailWhip() && t >= WHIP_EMERGE && t < (a.flight == null ? WHIP_LAUNCH : a.flight.impact)) {
-            double[][] raw = MoleRouletteGeometry.whipCameraCandidates(a.resolveRealHole, a.facing);
-            float punch = cameraPunch(t, WHIP_CONTACT, false);
-            Vec3d focus = center.add(vector(raw[0]));
-            Vec3d eyeA = center.add(vector(raw[1]));
-            Vec3d eyeB = center.add(vector(raw[2]));
-            if (a.flight != null && t >= WHIP_LAUNCH) {
-                Vec3d chase = center.add(vector(a.flight.at(t))).add(0, .94, 0);
-                Vec3d shift = chase.subtract(focus).multiply(ease(t, WHIP_LAUNCH, 3));
-                focus = focus.add(shift);
-                eyeA = eyeA.add(shift);
-                eyeB = eyeB.add(shift);
-            }
-            double shake = t >= WHIP_CONTACT && t < WHIP_CONTACT + 5 ? 0.08 * (1 - ramp(t, WHIP_CONTACT, 5)) : 0.0;
-            Vec3d jitter = new Vec3d(shake * Math.cos(7.2 * t), shake * Math.sin(6.4 * t), 0.0);
-            if (punch > 0) {
-                eyeA = eyeA.add(focus.subtract(eyeA).normalize().multiply(0.16 * punch));
-                eyeB = eyeB.add(focus.subtract(eyeB).normalize().multiply(0.16 * punch));
-            }
-            return new Vec3d[]{focus, eyeA.add(jitter), eyeB.add(jitter)};
-        }
         return null;
+    }
+
+    public static Vec3d[] whipCamera(ResolveAnim a, java.util.function.BiPredicate<Vec3d, Vec3d> clear) {
+        if (!a.isTailWhip() || a.tick() < WHIP_EMERGE) return null;
+        if (a.lockedShot == null) {
+            Vec3d center = Vec3d.ofBottomCenter(a.pos);
+            a.shotCenter = center;
+            if (a.flight != null) a.closeOffset = vector(a.flight.closeUp());
+            double[][] raw = MoleRouletteGeometry.whipCameraCandidates(a.resolveRealHole, a.facing);
+            Vec3d[] shots = new Vec3d[raw.length];
+            for (int i = 0; i < raw.length; i++) shots[i] = center.add(vector(raw[i]));
+            Vec3d fox = center.add(vector(MoleRouletteGeometry.counterPosition(a.resolveRealHole,
+                    a.resolveTargetHole, a.facing, a.variant, WHIP_HOLD)));
+            Vec3d tail = fox.add(vector(MoleRouletteGeometry.whipTip(a.resolveRealHole, a.facing, WHIP_HOLD)));
+            Vec3d sweep = fox.add(vector(MoleRouletteGeometry.whipTip(a.resolveRealHole, a.facing,
+                    (WHIP_SNAP + WHIP_CONTACT)*.5F)));
+            Vec3d chest = center.add(0,4,0), body = fox.add(0,1,0);
+            int selected = MoleRouletteGeometry.clearWhipCamera(raw, i -> clear.test(shots[0], shots[i])
+                    && clear.test(chest, shots[i]) && clear.test(body, shots[i])
+                    && clear.test(tail, shots[i]) && clear.test(sweep, shots[i]));
+            a.lockedShot = selected < 0 ? new Vec3d[0] : new Vec3d[]{shots[0], shots[selected]};
+        }
+        if (a.lockedShot.length == 0) return a.tick() <= WHIP_LAUNCH ? a.lockedShot : null;
+        Vec3d focus = a.lockedShot[0], eye = a.lockedShot[1];
+        float t = a.tick();
+        MoleFlight f = a.flight;
+        if (f == null || t <= WHIP_LAUNCH) return a.lockedShot;
+        Vec3d chase = a.shotCenter.add(vector(f.at(t))).add(0, f.wall() ? .96 : .94-.55*ease(t,f.impact-3,3),0);
+        focus = focus.lerp(chase, ease(t, WHIP_LAUNCH, Math.min(4, f.impact-WHIP_LAUNCH)));
+        Vec3d from = eye.subtract(a.lockedShot[0]), close = a.closeOffset;
+        double u = ease(t, WHIP_LAUNCH, f.impact-WHIP_LAUNCH);
+        double angle = Math.atan2(from.x,from.z);
+        angle += Math.toRadians(MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(close.x,close.z)-angle))) * u;
+        double radius = from.horizontalLength()*(1-u) + close.horizontalLength()*u;
+        return new Vec3d[]{focus, focus.add(Math.sin(angle)*radius, from.y*(1-u)+close.y*u, Math.cos(angle)*radius)};
     }
 
     public static Vec3d[] camera(ResolveAnim a) {
@@ -535,10 +559,10 @@ public final class MoleRouletteClientAnimator {
     }
 
     public static int overrideLight(net.minecraft.entity.Entity entity, int original) {
-        if (entity == null || entity.getWorld() == null) return original;
+        if (!hasActiveMatch() || entity == null || !tracked(entity.getId())) return original;
         ResolveAnim a = ENTITY_ANIMS.get(entity.getId());
         double[] sample = openAirLightSample(a, entity.getId());
-        if (sample == null) return original;
+        if (sample == null || entity.getWorld() == null) return original;
         return net.minecraft.client.render.WorldRenderer.getLightmapCoordinates(
                 entity.getWorld(), BlockPos.ofFloored(sample[0], sample[1], sample[2]));
     }

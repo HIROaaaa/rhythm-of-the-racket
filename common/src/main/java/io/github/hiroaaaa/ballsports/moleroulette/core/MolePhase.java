@@ -51,4 +51,8 @@ public enum MolePhase {
         }
         return WAITING;
     }
+
+    public boolean shouldSyncTimer(int before, int after, long elapsed) {
+        return usesCinematicCamera() ? elapsed >= 4 : (before + 19) / 20 != (after + 19) / 20;
+    }
 }

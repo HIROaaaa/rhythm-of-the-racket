@@ -951,6 +951,10 @@ public final class MoleRouletteEngine {
      * Never exposes {@code hiddenHole}, {@code pendingHideHole}, or unrevealed {@code substituteActive} to the opponent.
      */
     public MoleViewSnapshot createView(int viewerSide) {
+        return createView(viewerSide, false);
+    }
+
+    public MoleViewSnapshot createView(int viewerSide, boolean faceIntoWall) {
         boolean isHider = (phase.isRunning() && viewerSide == getHiderSide());
         boolean isReveal = phase.isResolve() || phase == MolePhase.MATCH_END;
 
@@ -1009,7 +1013,7 @@ public final class MoleRouletteEngine {
                 lastRevealedHideHole,
                 lastSide0Delta,
                 lastSide1Delta,
-                aiDifficulty
+                aiDifficulty, phase.isResolve() && faceIntoWall
         );
     }
 }
