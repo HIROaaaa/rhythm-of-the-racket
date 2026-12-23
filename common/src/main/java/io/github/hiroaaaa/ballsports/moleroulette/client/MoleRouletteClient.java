@@ -145,9 +145,13 @@ public final class MoleRouletteClient {
             final String name0 = buf.readString(64);
             final String name1 = buf.readString(64);
             final float windup = buf.readFloat();
-            final MoleFlight flight = phase == MolePhase.RESOLVE_MISS ? new MoleFlight(buf.readDouble(),
-                    buf.readDouble(), buf.readDouble(), buf.readByte(), buf.readByte(), buf.readDouble(),
-                    buf.readUnsignedByte(), buf.readDouble()) : null;
+            final boolean hasFlight = buf.readBoolean();
+            final MoleFlight flight = hasFlight ? new MoleFlight(
+                    buf.readDouble(), buf.readDouble(), buf.readDouble(),
+                    buf.readByte(), buf.readByte(), buf.readDouble(),
+                    buf.readUnsignedByte(), buf.readDouble(),
+                    buf.readUnsignedByte(), buf.readUnsignedByte(),
+                    buf.readDouble(), buf.readDouble(), buf.readDouble()) : null;
 
             final MoleViewSnapshot snap = new MoleViewSnapshot(
                     mode, phase, viewerSide, viewerRole, attackerSide, roundNumber, remainingTicks,
@@ -312,16 +316,21 @@ public final class MoleRouletteClient {
                 if (anim.flight != null && cue.tick >= anim.flight.impact) {
                     double[] p = anim.flight.at(cue.tick);
                     at = Vec3d.ofBottomCenter(pos).add(p[0],p[1]+.5,p[2]);
-                } else if (anim.flight != null && cue.tick >= io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.EMERGE)
+                } else if (anim.isTailPull() && cue.tick >= io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.SPIN) {
+                    double[] p = MoleRouletteGeometry.foxPullPos(anim.resolveTargetHole, anim.facing, cue.tick);
+                    at = Vec3d.ofBottomCenter(pos).add(p[0], p[1] + .5, p[2]);
+                } else if (anim.flight != null && !anim.isHit && cue.tick >= io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.EMERGE)
                     at = cuePosition(pos,anim.resolveRealHole,anim.facing);
                 play(mc,at,anim.entityId,cue);
             });
         }
         MoleRouletteBlockEntity active = getActiveMachine(mc);
-        if (active != null && !reportedTail && active.getClientView().phase == MolePhase.SUPPLY
-                && Boolean.TRUE.equals(TAILS.get(mc.world.getEntityById(active.getClientSide1EntityId())))) {
-            reportedTail = true;
-            sendAction(activePos, MoleRouletteNet.ACTION_TAIL, 0, 0);
+        if (active != null && !reportedTail && active.getClientView().phase.isHiderConcealed()) {
+            Boolean hasTail = TAILS.get(mc.world.getEntityById(active.getClientSide1EntityId()));
+            if (hasTail != null) {
+                reportedTail = true;
+                sendAction(activePos, MoleRouletteNet.ACTION_TAIL, hasTail ? 1 : 0, 0);
+            }
         }
         if (active != null && active.getClientView().viewerRole == MoleRole.HIDER) {
             MoleViewSnapshot v = active.getClientView();

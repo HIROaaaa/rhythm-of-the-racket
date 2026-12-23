@@ -1,18 +1,25 @@
 package io.github.hiroaaaa.ballsports.moleroulette;
 
+import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator;
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteSfx;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
@@ -25,7 +32,14 @@ public class MoleRouletteAnimationTest {
     @Test
     void unifiedTimelineMatchesEngineConstants() {
         assertEquals(90, MoleAnimationTimeline.HIT_END);
-        assertEquals(112, MoleAnimationTimeline.PULL_END);
+        assertEquals(126, MoleAnimationTimeline.PULL_END);
+        assertEquals(16, MoleAnimationTimeline.GRAB);
+        assertEquals(24, MoleAnimationTimeline.TUG_ONE);
+        assertEquals(38, MoleAnimationTimeline.TUG_TWO);
+        assertEquals(44, MoleAnimationTimeline.POP);
+        assertEquals(50, MoleAnimationTimeline.SPIN);
+        assertEquals(78, MoleAnimationTimeline.FLING);
+        assertEquals(96, MoleAnimationTimeline.FOX_LAND);
         assertEquals(110, MoleAnimationTimeline.MISS_END);
         assertEquals(115, MoleAnimationTimeline.FINALE);
         assertEquals(MoleAnimationTimeline.FINALE, MoleRouletteEngine.MATCH_END_TICKS);
@@ -38,25 +52,46 @@ public class MoleRouletteAnimationTest {
             }
         }
         assertEquals(90, MoleAnimationTimeline.duration(true, AnimationVariant.STANDARD));
-        assertEquals(112, MoleAnimationTimeline.duration(true, AnimationVariant.WINE_FOX_TAIL_PULL));
+        assertEquals(126, MoleAnimationTimeline.duration(true, AnimationVariant.WINE_FOX_TAIL_PULL));
         assertEquals(110, MoleAnimationTimeline.duration(false, AnimationVariant.DODGE_TAUNT));
         assertEquals(110, MoleAnimationTimeline.duration(false, AnimationVariant.MAID_BONK));
         assertEquals(110, MoleAnimationTimeline.duration(false, AnimationVariant.WINE_FOX_TAIL_WHIP));
     }
 
     @Test
+    void fakeProceduralTailRemovedAndRealTailFilterExcludesHair() throws Exception {
+        Path renderer = Paths.get("src/main/java/io/github/hiroaaaa/ballsports/moleroulette/client/MoleRouletteRenderer.java");
+        if (!Files.exists(renderer)) renderer = Paths.get("common").resolve(renderer);
+        String src = new String(Files.readAllBytes(renderer), StandardCharsets.UTF_8);
+        assertFalse(src.contains("0xFF7919"), "Procedural fake fox tail cube must be removed");
+        assertFalse(src.contains("FOX_HOLD_Y"), "Old vertical lift constant must be gone");
+
+        assertTrue(MoleMaidAnimHook.hasTailBone(Arrays.asList("Head", "UpBody", "MTail", "Tail", "Tail2")));
+        assertTrue(MoleMaidAnimHook.hasTailBone(Arrays.asList("Tail", "FoxTailA", "Body_Tail2")));
+        assertTrue(MoleMaidAnimHook.hasTailBone(Arrays.asList("WeiBa", "MTail1", "Tail")));
+        assertFalse(MoleMaidAnimHook.hasTailBone(Arrays.asList("Head", "UpBody", "Ponytail", "Pigtail", "Twintail", "Sidetail", "HairTail")));
+        assertFalse(MoleMaidAnimHook.hasTailBone(Arrays.asList("Head", "UpBody", "RightArm", "LeftArm")));
+    }
+
+    @Test
     void allVariantsRespectAnatomicalJointLimitsAndFinalePosture() {
         MoleFlight wall = new MoleFlight(0, 2.0, -3.0, 0, 1, 0.8, 110, 1.0);
         MoleFlight ground = new MoleFlight(0, 0.01, -5.0, 0, 0, 0.0, 110, 8.0);
+        MoleFlight foxWall = new MoleFlight(0, 2.0, -3.5, 0, 1, 0.9, 126, 1.0,
+                MoleAnimationTimeline.FLING, MoleAnimationTimeline.FOX_LAND, 1.32, MoleRouletteGeometry.FOX_SPIN_ENTITY_Y, 0.0);
+        MoleFlight foxGround = new MoleFlight(0, 0.01, -5.0, 0, 0, 0.0, 126, 8.0,
+                MoleAnimationTimeline.FLING, MoleAnimationTimeline.FOX_LAND, 1.32, MoleRouletteGeometry.FOX_SPIN_ENTITY_Y, 0.0);
         for (AnimationVariant variant : AnimationVariant.values()) {
             for (boolean hit : new boolean[]{false, true}) {
                 int end = MoleAnimationTimeline.duration(hit, variant);
+                boolean pull = hit && variant.isWineFoxSpecial();
                 for (boolean victim : new boolean[]{false, true}) {
                     for (int t = 0; t <= end; t++) {
-                        MolePose p = MolePose.sample(variant, hit, victim, false, hit ? null : ground, t);
+                        MoleFlight f = pull ? foxGround : (hit ? null : ground);
+                        MolePose p = MolePose.sample(variant, hit, victim, false, f, t);
                         assertJointBounds(p, variant + " hit=" + hit + " victim=" + victim + " t=" + t);
-                        if (!hit && wall != null) {
-                            MolePose pw = MolePose.sample(variant, false, victim, false, wall, t);
+                        if (!hit || pull) {
+                            MolePose pw = MolePose.sample(variant, hit, victim, false, pull ? foxWall : wall, t);
                             assertJointBounds(pw, variant + " wall victim=" + victim + " t=" + t);
                         }
                     }
@@ -84,28 +119,105 @@ public class MoleRouletteAnimationTest {
     }
 
     @Test
-    void tailPullInvertsUpsideDownClearOfDeckAcrossHeights() {
-        for (double height : new double[]{1.5, 1.8}) {
-            for (int t = MoleAnimationTimeline.HANG; t <= MoleAnimationTimeline.DROP; t++) {
-                float deg = MoleAnimationTimeline.inversion(t);
-                assertTrue(deg >= 150.0F && deg <= 175.0F, "angle=" + deg + " t=" + t);
-                double[] pos = MoleRouletteGeometry.peek(0, 0, height, true, false, t);
-                double pivotY = pos[1] + height * 0.51;
-                double rad = Math.toRadians(deg);
-                double crownY = pivotY + (height * 0.49) * Math.cos(rad);
-                double hipsY = pivotY + (-height * 0.06) * Math.cos(rad);
-                assertTrue(crownY > MoleRouletteGeometry.DECK_Y + 0.5,
-                        "inverted head clipped deck: h=" + height + " t=" + t + " crownY=" + crownY);
-                assertTrue(hipsY > crownY, "hips must stay above head during tail pull");
+    void tailPullPeekTugsWindmillSpinAndFlingStayClearAndConnected() {
+        // Peek phase: fox body stays submerged below deck, tail stands straight up and wags.
+        for (int yaw : new int[]{0, 90, 180, 270}) {
+            for (int hole = 0; hole < 3; hole++) {
+                double[] h = MoleRouletteGeometry.holeOffset(hole, yaw);
+                double[] p0 = MoleRouletteGeometry.foxPullPos(hole, yaw, 0);
+                assertEquals(h[0], p0[0], 1e-6);
+                assertEquals(h[1], p0[2], 1e-6);
+                // Skirt (~y+1.03) and head (~y+0.47) stay strictly below DECK_Y (2.875).
+                assertTrue(p0[1] + 1.03 < MoleRouletteGeometry.DECK_Y, "skirt clipped deck at t=0: " + (p0[1] + 1.03));
+                assertTrue(p0[1] + 0.47 < MoleRouletteGeometry.DECK_Y, "head clipped deck at t=0");
+                assertEquals(125.0F, MoleAnimationTimeline.foxPitch(0), 1e-4F);
+
+                // Tug lift raises fox by 0.15..0.25 blocks at TUG_ONE and TUG_TWO.
+                double lift1 = MoleAnimationTimeline.tugLift(MoleAnimationTimeline.TUG_ONE);
+                double lift2 = MoleAnimationTimeline.tugLift(MoleAnimationTimeline.TUG_TWO);
+                assertTrue(lift1 >= 0.15 && lift1 <= 0.25, "tug1 lift=" + lift1);
+                assertTrue(lift2 >= 0.15 && lift2 <= 0.25, "tug2 lift=" + lift2);
+
+                // Windmill spin: ease-in 450 deg, attacker stays on center podium, fox orbits at radius 1.32.
+                assertEquals(0.0F, MoleAnimationTimeline.spinAngle(MoleAnimationTimeline.SPIN), 1e-4F);
+                assertEquals(450.0F, MoleAnimationTimeline.spinAngle(MoleAnimationTimeline.FLING), 1e-4F);
+                float mid = MoleAnimationTimeline.spinAngle((MoleAnimationTimeline.SPIN + MoleAnimationTimeline.FLING) * 0.5);
+                assertTrue(mid < 225.0F, "spin must ease-in (accelerate), mid=" + mid);
+
+                for (int t = MoleAnimationTimeline.SPIN; t <= MoleAnimationTimeline.FLING; t++) {
+                    double[] aStep = MoleRouletteGeometry.step(hole, yaw, true, t);
+                    assertEquals(0.0, Math.hypot(aStep[0], aStep[2]), 1e-6);
+                    double[] fp = MoleRouletteGeometry.foxPullPos(hole, yaw, t);
+                    double r = Math.hypot(fp[0], fp[2]);
+                    assertEquals(MoleRouletteGeometry.FOX_SPIN_RADIUS, r, 1e-5);
+                    assertTrue(r >= 1.15 && r <= 1.35, "orbit radius out of bounds: " + r);
+                    double hipsY = fp[1] + MoleRouletteGeometry.FOX_MODEL_HIPS_Y;
+                    assertTrue(hipsY >= MoleRouletteGeometry.DECK_Y + 1.05 && hipsY <= MoleRouletteGeometry.DECK_Y + 1.25,
+                            "hipsY=" + hipsY);
+                    assertEquals(82.0F, MoleAnimationTimeline.foxPitch(t), 1e-4F);
+                }
+
+                // Tangent fling launches away from the hole into wall or ground cleanly.
+                double[] tan = MoleRouletteGeometry.spinTangent(hole, yaw);
+                double[] launch = MoleRouletteGeometry.foxPullPos(hole, yaw, MoleAnimationTimeline.FLING);
+                assertEquals(1.0, Math.hypot(tan[0], tan[1]), 1e-6);
+                MoleFlight wall = MoleFlight.planFromDirection(tan[0], tan[1], 0.33, 126,
+                        MoleAnimationTimeline.FLING, MoleAnimationTimeline.FOX_LAND,
+                        launch[0], launch[1], launch[2], new MoleFlight.Terrain() {
+                            public MoleFlight.Cell cell(int x, int y, int z) {
+                                return y >= 2 && Math.max(Math.abs(x), Math.abs(z)) == 4
+                                        ? MoleFlight.Cell.SOLID : MoleFlight.Cell.PASSABLE;
+                            }
+                            public boolean clear(double x, double y, double z) { return true; }
+                        });
+                assertTrue(wall.wall());
+                assertEquals(MoleAnimationTimeline.FLING, wall.launchTick);
+                assertArrayEquals(launch, wall.at(MoleAnimationTimeline.FLING), 1e-6);
+                double[] wallEye = wall.closeUp();
+                assertTrue(wallEye[0] * wall.nx + wallEye[2] * wall.nz > 0, "wall close-up must be on clear side");
+
+                MoleFlight unsafe = MoleFlight.planFromDirection(tan[0], tan[1], 0.33, 126,
+                        MoleAnimationTimeline.FLING, MoleAnimationTimeline.FOX_LAND,
+                        launch[0], launch[1], launch[2], new MoleFlight.Terrain() {
+                            public MoleFlight.Cell cell(int x, int y, int z) {
+                                return y == -1 ? MoleFlight.Cell.UNSAFE : MoleFlight.Cell.PASSABLE;
+                            }
+                            public boolean clear(double x, double y, double z) { return true; }
+                        });
+                assertFalse(unsafe.wall());
+                assertTrue(unsafe.y >= 3.01, "unsafe void must fall back safely above deck");
             }
-            // Mid-lift clearance check: head must stay above deck once halfway lifted.
-            int mid = (MoleAnimationTimeline.POP + MoleAnimationTimeline.HANG) / 2;
-            double[] midPos = MoleRouletteGeometry.peek(0, 0, height, true, false, mid);
-            double midPivot = midPos[1] + height * 0.51;
-            double midCrown = midPivot + (height * 0.49) * Math.cos(Math.toRadians(MoleAnimationTimeline.inversion(mid)));
-            assertTrue(midCrown > MoleRouletteGeometry.DECK_Y,
-                    "mid-lift crown dipped into deck: h=" + height + " midCrown=" + midCrown);
         }
+
+        // Real tail pose checks: wagging wave during peek, taut tremble during tugs, straight back during spin.
+        MolePose peekPose = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL, true, true, false, null, 8);
+        assertEquals(1.0F, peekPose.tailFlatten, 1e-4F);
+        assertTrue(peekPose.tailWag > 0.3F);
+        MolePose tugPose = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL, true, true, false, null, MoleAnimationTimeline.TUG_ONE);
+        assertEquals(1.0F, tugPose.tailTension, 1e-4F);
+        MolePose spinPose = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL, true, true, false, null, 64);
+        assertEquals(1.0F, spinPose.tailFlatten, 1e-4F);
+        assertTrue(spinPose.tailRootPitch < -0.5F);
+        // Open-air light sample returns null when no animation is active.
+        assertNull(MoleRouletteClientAnimator.openAirLightSample(null, 0));
+    }
+
+    @Test
+    void tailPullHitKeepsAttackerOnPodiumAndReturnsFoxStraightToBasement() {
+        MoleRouletteEngine e = new MoleRouletteEngine(new Random(31L));
+        e.startMatch(MoleGameMode.PVM, 0);
+        e.setWineFoxSide(1);
+        while (e.getPhase() == MolePhase.SUPPLY) e.tick();
+        e.confirmHide(1, 1);
+        e.attackHole(0, 1);
+        assertEquals(MolePhase.RESOLVE_HIT, e.getPhase());
+        assertEquals(AnimationVariant.WINE_FOX_TAIL_PULL, e.getResolveVariant());
+        assertEquals(126, e.getRemainingTicks());
+        while (e.getPhase() == MolePhase.RESOLVE_HIT) e.tick();
+        assertEquals(MolePhase.HIDE_PHASE, e.getPhase());
+        assertEquals(0, e.getAttackerSide());
+        assertEquals(MoleRouletteGeometry.PODIUM_Y, MoleRouletteGeometry.roleHeight(e.getPhase(), e.getAttackerSide(), 0), 1e-6);
+        assertEquals(MoleRouletteGeometry.FLOOR_Y, MoleRouletteGeometry.roleHeight(e.getPhase(), e.getAttackerSide(), 1), 1e-6);
     }
 
     @Test
@@ -197,14 +309,19 @@ public class MoleRouletteAnimationTest {
     }
 
     @Test
-    void sfxBitmaskDeduplicatesCapsVolumeBansForbiddenAndCoversAllItems() {
+    void sfxBitmaskDeduplicatesCapsVolumeBansForbiddenAndCoversAllItemsAndFling() {
         MoleFlight wall = new MoleFlight(0, 2.0, -3.0, 0, 1, 0.8, 110, 1.0);
         MoleFlight ground = new MoleFlight(0, 0.01, -5.0, 0, 0, 0.0, 110, 8.0);
+        MoleFlight foxWall = new MoleFlight(0, 2.0, -3.5, 0, 1, 0.9, 126, 1.0,
+                MoleAnimationTimeline.FLING, MoleAnimationTimeline.FOX_LAND, 1.32, MoleRouletteGeometry.FOX_SPIN_ENTITY_Y, 0.0);
+        MoleFlight foxGround = new MoleFlight(0, 0.01, -5.0, 0, 0, 0.0, 126, 8.0,
+                MoleAnimationTimeline.FLING, MoleAnimationTimeline.FOX_LAND, 1.32, MoleRouletteGeometry.FOX_SPIN_ENTITY_Y, 0.0);
         List<MoleRouletteSfx> sequences = new ArrayList<>();
         sequences.add(new MoleRouletteSfx(true, AnimationVariant.STANDARD, false, false, false, null));
         sequences.add(new MoleRouletteSfx(true, AnimationVariant.STANDARD, true, true, false, null));
         sequences.add(new MoleRouletteSfx(true, AnimationVariant.DOLL_SWAP, false, false, false, null));
-        sequences.add(new MoleRouletteSfx(true, AnimationVariant.WINE_FOX_TAIL_PULL, false, false, false, null));
+        sequences.add(new MoleRouletteSfx(true, AnimationVariant.WINE_FOX_TAIL_PULL, false, false, false, foxWall));
+        sequences.add(new MoleRouletteSfx(true, AnimationVariant.WINE_FOX_TAIL_PULL, false, false, false, foxGround));
         sequences.add(new MoleRouletteSfx(false, AnimationVariant.DODGE_TAUNT, false, false, false, ground));
         sequences.add(new MoleRouletteSfx(false, AnimationVariant.MAID_BONK, false, true, false, wall));
         sequences.add(new MoleRouletteSfx(false, AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, ground));
@@ -225,12 +342,30 @@ public class MoleRouletteAnimationTest {
             sequences.add(item);
         }
 
-        // Verify Wine Fox tail pull triggers both TLM pain voice cues.
-        MoleRouletteSfx pull = new MoleRouletteSfx(true, AnimationVariant.WINE_FOX_TAIL_PULL, false, false, false, null);
+        // Verify Wine Fox tail pull includes ascending sweeps, FLING whoosh, both TLM cries, and landing SFX.
+        MoleRouletteSfx pullGround = new MoleRouletteSfx(true, AnimationVariant.WINE_FOX_TAIL_PULL, false, false, false, foxGround);
         Set<String> pullIds = new HashSet<>();
-        for (MoleRouletteSfx.Cue c : pull.getCues()) pullIds.add(c.sound);
+        int sweepCount = 0;
+        float lastSweepPitch = 0.0F;
+        for (MoleRouletteSfx.Cue c : pullGround.getCues()) {
+            pullIds.add(c.sound);
+            if ("entity.player.attack.sweep".equals(c.sound)) {
+                sweepCount++;
+                assertTrue(c.pitch > lastSweepPitch, "spin sweep pitch must ascend");
+                lastSweepPitch = c.pitch;
+            }
+        }
+        assertTrue(sweepCount >= 4, "expected ascending windmill sweeps");
         assertTrue(pullIds.contains("touhou_little_maid:maid.ai.hurt"));
         assertTrue(pullIds.contains("touhou_little_maid:maid.ai.hurt_player"));
+        assertTrue(pullIds.contains("entity.firework_rocket.launch"));
+        assertTrue(pullIds.contains("block.mud.fall"));
+
+        MoleRouletteSfx pullWall = new MoleRouletteSfx(true, AnimationVariant.WINE_FOX_TAIL_PULL, false, false, false, foxWall);
+        Set<String> wallIds = new HashSet<>();
+        for (MoleRouletteSfx.Cue c : pullWall.getCues()) wallIds.add(c.sound);
+        assertTrue(wallIds.contains("block.stone.break"));
+        assertTrue(wallIds.contains("block.sand.step"));
 
         for (MoleRouletteSfx sfx : sequences) {
             int total = sfx.getCues().size();
@@ -239,16 +374,14 @@ public class MoleRouletteAnimationTest {
                 assertFalse(cue.sound.contains("challenge_complete"), "forbidden sound: " + cue.sound);
                 assertFalse(cue.sound.isEmpty());
             }
-            // Repeatedly calling advance on the same tick must fire each cue strictly once.
             List<MoleRouletteSfx.Cue> fired = new ArrayList<>();
-            for (int t = 0; t <= 120; t++) {
+            for (int t = 0; t <= 135; t++) {
                 sfx.advance(t, fired::add);
                 sfx.advance(t, fired::add);
             }
             assertEquals(total, fired.size());
         }
 
-        // Late spectator jumping far ahead must not hear a backlog (>5 ticks stale).
         MoleRouletteSfx late = new MoleRouletteSfx(true, AnimationVariant.STANDARD, false, false, false, null);
         List<MoleRouletteSfx.Cue> lateFired = new ArrayList<>();
         assertTrue(late.advance(100, lateFired::add));

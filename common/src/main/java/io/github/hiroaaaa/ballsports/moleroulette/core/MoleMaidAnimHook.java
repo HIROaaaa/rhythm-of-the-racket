@@ -4,7 +4,8 @@ import java.util.Collection;
 import java.util.Locale;
 
 public final class MoleMaidAnimHook {
-    private static final String[] TAIL_BONE_KEYS = {"tail", "mtail", "foxtail", "tail1", "tail_root"};
+    private static final String[] TAIL_BONE_KEYS = {"tail", "mtail", "foxtail", "tail1", "tail_root", "weiba"};
+    private static final String[] HAIR_EXCLUSIONS = {"pigtail", "ponytail", "twintail", "sidetail", "hair", "braid"};
 
     private MoleMaidAnimHook() {
     }
@@ -17,19 +18,32 @@ public final class MoleMaidAnimHook {
         return norm.contains("winefox") || norm.contains("wine_fox") || norm.contains("snowfox");
     }
 
+    /** True only for actual tail bones, excluding hairstyle bones like pigtail/ponytail/twintail. */
+    public static boolean isTailBoneName(String name) {
+        if (name == null || name.isEmpty()) {
+            return false;
+        }
+        String lower = name.toLowerCase(Locale.ROOT).replace("-", "_");
+        for (int i = 0; i < HAIR_EXCLUSIONS.length; i++) {
+            if (lower.contains(HAIR_EXCLUSIONS[i])) {
+                return false;
+            }
+        }
+        for (int i = 0; i < TAIL_BONE_KEYS.length; i++) {
+            if (lower.contains(TAIL_BONE_KEYS[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean hasTailBone(Collection<String> boneNames) {
         if (boneNames == null || boneNames.isEmpty()) {
             return false;
         }
         for (String name : boneNames) {
-            if (name == null) {
-                continue;
-            }
-            String lower = name.toLowerCase(Locale.ROOT);
-            for (int i = 0; i < TAIL_BONE_KEYS.length; i++) {
-                if (lower.contains(TAIL_BONE_KEYS[i])) {
-                    return true;
-                }
+            if (isTailBoneName(name)) {
+                return true;
             }
         }
         return false;

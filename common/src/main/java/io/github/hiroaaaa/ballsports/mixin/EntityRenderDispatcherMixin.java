@@ -32,6 +32,30 @@ public abstract class EntityRenderDispatcherMixin {
         }
     }
 
+    @Inject(
+            method = "shouldRender(Lnet/minecraft/entity/Entity;Lnet/minecraft/client/render/Frustum;DDD)Z",
+            at = @At("HEAD"),
+            cancellable = true
+    )
+    private <E extends Entity> void ballsports$keepAnimatingEntityVisible(E entity,
+                                                                           net.minecraft.client.render.Frustum frustum,
+                                                                           double x, double y, double z,
+                                                                           org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir) {
+        if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.performing(entity.getId())) {
+            cir.setReturnValue(true);
+        }
+    }
+
+    @org.spongepowered.asm.mixin.injection.ModifyVariable(
+            method = "render(Lnet/minecraft/entity/Entity;DDDFFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
+            at = @At("HEAD"),
+            argsOnly = true,
+            ordinal = 0
+    )
+    private int ballsports$holeOpenAirLight(int light, Entity entity) {
+        return io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.overrideLight(entity, light);
+    }
+
     @Inject(method = "render(Lnet/minecraft/entity/Entity;DDDFFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/entity/EntityRenderer;render(Lnet/minecraft/entity/Entity;FFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V"))
     private void ballsports$tailPull(Entity entity, double x, double y, double z, float yaw, float delta,
@@ -43,12 +67,6 @@ public abstract class EntityRenderDispatcherMixin {
         if (entity instanceof net.minecraft.entity.LivingEntity) {
             io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.transform(
                     (net.minecraft.entity.LivingEntity)entity, matrices, delta, buffers, light);
-        }
-        float angle = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.inversion(entity.getId());
-        if (angle > 0) {
-            matrices.translate(0, entity.getHeight()*.51, 0);
-            matrices.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotationDegrees(angle));
-            matrices.translate(0, -entity.getHeight()*.51, 0);
         }
     }
 

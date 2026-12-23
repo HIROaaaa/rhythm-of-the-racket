@@ -593,7 +593,7 @@ public class MoleRouletteCoreTest {
             assertEquals(-1, e.createView(0).hiddenHole);
             assertEquals(-1, e.createView(-1).hiddenHole);
             e.attackHole(0, strike);
-            assertEquals(strike == 1 ? 112 : 110, e.getRemainingTicks());
+            assertEquals(strike == 1 ? 126 : 110, e.getRemainingTicks());
             assertEquals(0, e.resolvingAttacker());
             assertEquals(strike, e.strikeHole());
             assertEquals(1, e.createView(-1).hiddenHole);

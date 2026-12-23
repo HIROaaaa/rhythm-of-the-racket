@@ -206,7 +206,8 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                         hx + 0.15F, deckY + 0.56F + lift, hz + 0.15F,
                         0.5F, 0.75F, 0.75F, 1.0F, 1.0F, 1.0F, 1.0F, 0xF000F0);
             }
-            if (resolveAnim.isHit && !resolveAnim.substituteTriggered && tick >= (resolveAnim.variant.isWineFoxSpecial() ? DROP+6 : RELEASE) && tick < (resolveAnim.variant.isWineFoxSpecial() ? PULL_END-3 : SINK)) {
+            if (resolveAnim.isHit && !resolveAnim.substituteTriggered && !resolveAnim.variant.isWineFoxSpecial()
+                    && tick >= RELEASE && tick < SINK) {
                 net.minecraft.entity.Entity victim = entity.getWorld().getEntityById(resolveAnim.entityId);
                 float head = victim == null ? deckY + 2 : (float)(victim.getLerpedPos(tickDelta).y
                         - entity.getPos().getY()) + victim.getHeight() + .2F;
@@ -229,21 +230,6 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                             (float)(local[1]*(1+.63/length)+.42*Math.cos(angle)), 0xFFFFD349, .04F);
                 }
                 vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
-            }
-            boolean pull = resolveAnim.variant.isWineFoxSpecial() && resolveAnim.isHit;
-            if (pull && tick < DROP) {
-                matrices.push();
-                float lift = progress(tick,POP,HANG);
-                float grip = progress(tick,GRAB-4,GRAB);
-                float root = deckY-.72F*(1-progress(tick,0,GRAB-4))+.39F*tug(tick);
-                matrices.translate(hx,root+((float)MoleRouletteGeometry.FOX_HOLD_Y-root)*lift,hz);
-                for (int i = 0; i < 5; i++) {
-                    matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((18-16*grip)*(float)Math.sin(.53*tick+i*.49)));
-                    float w = i == 4 ? .10F : .17F;
-                    trim(matrices, vc, -w, 0, -w, w, .27F, w, i >= 3 ? 0xFFF4CC : 0xFF7919, 0xF000F0);
-                    matrices.translate(0, .235-.16*lift, 0);
-                }
-                matrices.pop();
             }
         }
 
@@ -285,7 +271,7 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         boolean counter = !anim.isHit && !victim && anim.variant ==
                 io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant.MAID_BONK
                 && tick >= EMERGE && tick < LAUNCH+5;
-        boolean swing = victim != anim.isHit && tick < (anim.isHit && fox ? GRAB-4 : RELEASE+6);
+        boolean swing = victim != anim.isHit && !(anim.isHit && fox) && tick < RELEASE+6;
         boolean sweep = fox && !anim.isHit && !victim && tick >= EMERGE && tick < LAUNCH+7;
         if (!counter && !swing && !sweep) return;
         net.minecraft.util.math.Vec3d origin = net.minecraft.util.math.Vec3d.ofBottomCenter(anim.pos)

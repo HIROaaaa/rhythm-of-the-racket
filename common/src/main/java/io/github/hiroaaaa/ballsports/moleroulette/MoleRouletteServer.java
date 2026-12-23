@@ -370,7 +370,7 @@ public final class MoleRouletteServer {
                 machine.handleAttackHole(player, arg0);
                 break;
             case MoleRouletteNet.ACTION_TAIL:
-                machine.reportTail(player);
+                machine.reportTail(player, arg0);
                 break;
             case MoleRouletteNet.ACTION_DISCARD:
             case MoleRouletteNet.ACTION_USE_ITEM:

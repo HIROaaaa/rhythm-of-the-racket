@@ -279,9 +279,12 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         return true;
     }
 
-    void reportTail(ServerPlayerEntity player) {
-        if (maidId != null && player.getUuid().equals(side0Uuid) && engine.getPhase() == MolePhase.SUPPLY) {
-            engine.setWineFoxSide(1);
+    void reportTail(ServerPlayerEntity player, int hasTail) {
+        if (maidId != null && player.getUuid().equals(side0Uuid)
+                && (engine.getPhase() == MolePhase.SUPPLY
+                || engine.getPhase() == MolePhase.HIDE_PHASE
+                || engine.getPhase() == MolePhase.ATTACK_PHASE)) {
+            engine.setWineFoxSide(hasTail == 1 ? 1 : -1);
         }
     }
 
@@ -289,8 +292,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         decoyRevealPending = false;
         pendingDecoyRevealHole = -1;
         MoleRouletteServer.track(this);
-        engine.setWineFoxSide(maidId != null && MoleRouletteServer.maidBridge
-                .resolveAnimationVariant(sw.getEntity(maidId), true, false).isWineFoxSpecial() ? 1 : -1);
+        // Wait for client model observation to confirm actual tail bones (excludes tailless skins like winefox_astronaut).
+        engine.setWineFoxSide(-1);
         if (side0Uuid != null) MoleRouletteServer.setProtected(side0Uuid, true);
         if (side1Uuid != null) MoleRouletteServer.setProtected(side1Uuid, true);
         positionEntitiesForPhase(sw);
@@ -724,8 +727,17 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     private MoleFlight flight;
 
     private MoleFlight planFlight(ServerWorld sw, Entity actor, int hole) {
+        double[] h = MoleRouletteGeometry.holeOffset(hole, MoleRouletteBlock.facingToYawDegrees(facing()));
+        double d = Math.hypot(h[0], h[1]);
+        return planFlightDir(sw, actor, -h[0] / d, -h[1] / d, LAUNCH, LAND, 0.0, 3.01, 0.0);
+    }
+
+    private MoleFlight planFlightDir(ServerWorld sw, Entity actor, double dx, double dz,
+                                     int launchTick, int landTick,
+                                     double startX, double startY, double startZ) {
         Vec3d center = Vec3d.ofBottomCenter(pos);
-        return MoleFlight.plan(hole, MoleRouletteBlock.facingToYawDegrees(facing()), actor.getWidth()/2+.025, engine.resolveTicks(),
+        return MoleFlight.planFromDirection(dx, dz, actor.getWidth() / 2 + .025, engine.resolveTicks(),
+                launchTick, landTick, startX, startY, startZ,
                 new MoleFlight.Terrain() {
             public MoleFlight.Cell cell(int x, int y, int z) {
                 BlockPos p = pos.add(x,y,z);
@@ -765,75 +777,129 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         Vec3d origin = Vec3d.ofBottomCenter(pos);
         int facingYaw = MoleRouletteBlock.facingToYawDegrees(facing());
         Vec3d dest;
-        float yaw = MoleRouletteGeometry.yawToFaceHole(resolveTargetHole, MoleRouletteBlock.facingToYawDegrees(facing()));
+        float yaw = MoleRouletteGeometry.yawToFaceHole(resolveTargetHole, facingYaw);
         float turn = facingYawTowardCenter(hole);
         AnimationVariant variant = engine.getResolveVariant();
         boolean fox = variant.isWineFoxSpecial();
         boolean hit = engine.getPhase() == MolePhase.RESOLVE_HIT;
-        if (t == 0 || hideOrigin == null) {
+        boolean pull = hit && fox;
+        boolean isKo = engine.getHp(0) <= 0 || engine.getHp(1) <= 0;
+        if (t == 0 || hideOrigin == null || ((!hit || pull) && flight == null)) {
             hideOrigin = h.getPos();
             windupYaw = a.getYaw();
-            flight = hit ? null : planFlight(sw, a, resolveRealHole);
+            if (!hit) {
+                flight = planFlight(sw, a, resolveRealHole);
+            } else if (pull) {
+                double[] tan = MoleRouletteGeometry.spinTangent(resolveTargetHole, facingYaw);
+                double[] launchPos = MoleRouletteGeometry.foxPullPos(resolveTargetHole, facingYaw, FLING);
+                flight = planFlightDir(sw, h, tan[0], tan[1], FLING, FOX_LAND,
+                        launchPos[0], launchPos[1], launchPos[2]);
+            } else {
+                flight = null;
+            }
         }
-        yaw = windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw-windupYaw)*progress(t,0,WINDUP);
-        double[] step = MoleRouletteGeometry.step(resolveTargetHole,facingYaw,hit && fox,t);
-        Vec3d attackerPos = origin.add(step[0],step[1],step[2]);
-        int impactTick = hit ? (fox ? POP : IMPACT) : COUNTER;
+        if (pull) {
+            yaw = t < POP ? windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw - windupYaw) * progress(t, 0, GRAB)
+                    : MoleRouletteGeometry.spinYaw(resolveTargetHole, facingYaw, t);
+        } else {
+            yaw = windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw - windupYaw) * progress(t, 0, WINDUP);
+        }
+        double[] step = MoleRouletteGeometry.step(resolveTargetHole, facingYaw, pull, t);
+        Vec3d attackerPos = origin.add(step[0], step[1], step[2]);
+        int impactTick = hit ? (pull ? TUG_ONE : IMPACT) : COUNTER;
         if (t == IMPACT && !hit) {
-            double[] face = MoleRouletteGeometry.hammer(resolveTargetHole,facingYaw,false,false,t);
-            Vec3d rim = origin.add(face[0],face[1],face[2]);
+            double[] face = MoleRouletteGeometry.hammer(resolveTargetHole, facingYaw, false, false, t);
+            Vec3d rim = origin.add(face[0], face[1], face[2]);
             spawnParticles(sw, ParticleTypes.POOF, rim.x, rim.y, rim.z, 12, .19, .08, .19);
         }
         if (t == impactTick) {
             if (maidId != null) {
                 Entity maid = sw.getEntity(maidId);
                 if (maid != null) {
-                    String line = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.reaction(hit,side,1);
-                    MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.mole_roulette."+line,
-                            collectHumans(), SUBTITLE_RADIUS, false, true);
+                    String line = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.reaction(hit, side, 1);
+                    // On a KO blow, suppress "next round I keep attacking" so MATCH_END win/lose plays cleanly.
+                    if (!(isKo && "hit_landed".equals(line))) {
+                        MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.mole_roulette." + line,
+                                collectHumans(), SUBTITLE_RADIUS, false, true);
+                    }
                 }
             }
-            double[] point = hit ? MoleRouletteGeometry.hammer(resolveTargetHole,facingYaw,true,
-                    variant == AnimationVariant.DOLL_SWAP,IMPACT)
-                    : MoleRouletteGeometry.counterContact(resolveRealHole,resolveTargetHole,facingYaw,variant,t);
-            Vec3d impact = origin.add(point[0],point[1],point[2]);
-            if (variant == AnimationVariant.DOLL_SWAP) {
-                spawnParticles(sw, new net.minecraft.particle.ItemStackParticleEffect(ParticleTypes.ITEM,
-                        net.minecraft.item.Items.WHEAT.getDefaultStack()), impact.x, impact.y, impact.z, 20, .2, .25, .2);
-            } else {
-                spawnParticles(sw, helmetImpact ? ParticleTypes.ELECTRIC_SPARK : ParticleTypes.CRIT,
-                        impact.x, impact.y, impact.z, 16, .2, .2, .2);
+            if (!pull) {
+                double[] point = hit ? MoleRouletteGeometry.hammer(resolveTargetHole, facingYaw, true,
+                        variant == AnimationVariant.DOLL_SWAP, IMPACT)
+                        : MoleRouletteGeometry.counterContact(resolveRealHole, resolveTargetHole, facingYaw, variant, t);
+                Vec3d impact = origin.add(point[0], point[1], point[2]);
+                if (variant == AnimationVariant.DOLL_SWAP) {
+                    spawnParticles(sw, new net.minecraft.particle.ItemStackParticleEffect(ParticleTypes.ITEM,
+                            net.minecraft.item.Items.WHEAT.getDefaultStack()), impact.x, impact.y, impact.z, 20, .2, .25, .2);
+                } else {
+                    spawnParticles(sw, helmetImpact ? ParticleTypes.ELECTRIC_SPARK : ParticleTypes.CRIT,
+                            impact.x, impact.y, impact.z, 16, .2, .2, .2);
+                }
             }
         }
-        if (hit) {
-            double[] peek = MoleRouletteGeometry.peek(resolveRealHole,facingYaw,h.getHeight(),fox,
-                    variant == AnimationVariant.DOLL_SWAP,t);
-            dest = origin.add(peek[0],peek[1],peek[2]);
-            if (fox && (Math.abs(t-TUG_ONE) <= 3 || Math.abs(t-TUG_TWO) <= 3) && t%2 == 0) {
-                spawnParticles(sw, new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
-                        Blocks.DIRT.getDefaultState()), hole.x,hole.y+.2,hole.z,9,.18,.14,.18);
-                spawnParticles(sw, ParticleTypes.SPLASH, hole.x,hole.y+.6,hole.z,6,.15,.2,.15);
+        if (pull) {
+            if (t >= FLING && flight != null) {
+                double[] flung = flight.at(t);
+                dest = origin.add(flung[0], flung[1], flung[2]);
+                turn = flight.yaw();
+                if (t == flight.impact) {
+                    Vec3d contact = dest.add(0, flight.wall() ? .9 : .1, 0);
+                    spawnParticles(sw, ParticleTypes.POOF, contact.x, contact.y, contact.z, 22, .45, .32, .45);
+                    spawnParticles(sw, new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
+                            (flight.wall() ? Blocks.STONE : Blocks.DIRT).getDefaultState()),
+                            contact.x, contact.y, contact.z, 36, .44, .34, .44);
+                }
+            } else {
+                double[] foxPos = MoleRouletteGeometry.foxPullPos(resolveTargetHole, facingYaw, t);
+                dest = origin.add(foxPos[0], foxPos[1], foxPos[2]);
+                turn = t < SPIN ? facingYawTowardCenter(hole)
+                        : MoleRouletteGeometry.spinYaw(resolveTargetHole, facingYaw, t);
+                if ((Math.abs(t - TUG_ONE) <= 3 || Math.abs(t - TUG_TWO) <= 3) && t % 2 == 0) {
+                    spawnParticles(sw, new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
+                            Blocks.DIRT.getDefaultState()), hole.x, hole.y + .2, hole.z, 9, .18, .14, .18);
+                    spawnParticles(sw, ParticleTypes.SPLASH, hole.x, hole.y + .6, hole.z, 6, .15, .2, .15);
+                }
+                if (t == POP) {
+                    spawnParticles(sw, ParticleTypes.POOF, hole.x, hole.y + .4, hole.z, 14, .22, .18, .22);
+                }
+                if (t >= SPIN) {
+                    double baseY = dest.y + MoleRouletteGeometry.FOX_MODEL_HIPS_Y;
+                    for (int j = 0; j < 3; j++) {
+                        double trailAngle = Math.toRadians(MoleRouletteGeometry.spinYaw(resolveTargetHole, facingYaw, t - j * 0.9));
+                        double tx = origin.x - MoleRouletteGeometry.FOX_SPIN_RADIUS * Math.sin(trailAngle);
+                        double tz = origin.z + MoleRouletteGeometry.FOX_SPIN_RADIUS * Math.cos(trailAngle);
+                        spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
+                                new org.joml.Vector3f(1F, .45F + .12F * j, .10F), 1.15F),
+                                tx, baseY, tz, 2, .05, .05, .05);
+                    }
+                }
             }
+        } else if (hit) {
+            double[] peek = MoleRouletteGeometry.peek(resolveRealHole, facingYaw, h.getHeight(), false,
+                    variant == AnimationVariant.DOLL_SWAP, t);
+            dest = origin.add(peek[0], peek[1], peek[2]);
+            if (t < 6) dest = hideOrigin.lerp(dest, ramp(t, 0, 6));
         } else {
             boolean bonk = variant == AnimationVariant.MAID_BONK;
-            double u = progress(t,EMERGE,COUNTER);
-            double[] path = MoleRouletteGeometry.counterPosition(resolveRealHole,resolveTargetHole,facingYaw,variant,t);
-            dest = origin.add(path[0],path[1],path[2]);
+            double u = progress(t, EMERGE, COUNTER);
+            double[] path = MoleRouletteGeometry.counterPosition(resolveRealHole, resolveTargetHole, facingYaw, variant, t);
+            dest = origin.add(path[0], path[1], path[2]);
             if (bonk) turn = facingYawTowardCenter(dest);
             if (fox) {
-                turn += 180*u;
+                turn += 180 * u;
                 if (t >= EMERGE && t <= COUNTER) {
                     for (int j = 0; j < 4; j++) {
-                        double angle = (u - j/60.0)*Math.PI*2;
+                        double angle = (u - j / 60.0) * Math.PI * 2;
                         spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
-                                new org.joml.Vector3f(1F, .42F+.1F*j, .08F), 1F),
-                                dest.x + Math.sin(angle), dest.y+.55, dest.z+Math.cos(angle), 2, .03, .04, .03);
+                                new org.joml.Vector3f(1F, .42F + .1F * j, .08F), 1F),
+                                dest.x + Math.sin(angle), dest.y + .55, dest.z + Math.cos(angle), 2, .03, .04, .03);
                     }
                 }
             }
             double[] victim = flight.at(t);
             if (t >= LAUNCH) {
-                attackerPos = origin.add(victim[0],victim[1],victim[2]);
+                attackerPos = origin.add(victim[0], victim[1], victim[2]);
                 yaw = flight.yaw();
             }
             if (t == flight.impact) {
@@ -843,11 +909,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                         (flight.wall() ? Blocks.STONE : Blocks.DIRT).getDefaultState()),
                         contact.x, contact.y, contact.z, 36, .44, .34, .44);
             }
-            if (!bonk && t >= COUNTER-6 && t <= COUNTER) {
-                spawnParticles(sw, ParticleTypes.CLOUD, dest.x, dest.y+.24, dest.z, 5, .34, .06, .34);
+            if (!bonk && t >= COUNTER - 6 && t <= COUNTER) {
+                spawnParticles(sw, ParticleTypes.CLOUD, dest.x, dest.y + .24, dest.z, 5, .34, .06, .34);
             }
+            if (t < 6) dest = hideOrigin.lerp(dest, ramp(t, 0, 6));
         }
-        if (t < 6) dest = hideOrigin.lerp(dest, ramp(t, 0, 6));
         safeTeleport(sw, a, attackerPos, yaw);
         safeTeleport(sw, h, dest, turn);
     }
@@ -1057,7 +1123,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             buf.writeString(name0Out, 64);
             buf.writeString(name1Out, 64);
             buf.writeFloat(snap.phase.isResolve() ? windupYaw : 0);
-            if (snap.phase == MolePhase.RESOLVE_MISS) {
+            boolean hasFlight = snap.phase.isResolve() && flight != null;
+            buf.writeBoolean(hasFlight);
+            if (hasFlight) {
                 buf.writeDouble(flight.x);
                 buf.writeDouble(flight.y);
                 buf.writeDouble(flight.z);
@@ -1066,6 +1134,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 buf.writeDouble(flight.slide);
                 buf.writeByte(flight.duration);
                 buf.writeDouble(flight.arc);
+                buf.writeByte(flight.launchTick);
+                buf.writeByte(flight.landTick);
+                buf.writeDouble(flight.startX);
+                buf.writeDouble(flight.startY);
+                buf.writeDouble(flight.startZ);
             }
         });
     }

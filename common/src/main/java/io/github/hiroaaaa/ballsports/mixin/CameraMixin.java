@@ -60,18 +60,36 @@ public abstract class CameraMixin {
 				Vec3d[] shot = MoleRouletteClientAnimator.camera(anim);
 				Vec3d focus = shot[0];
 				Vec3d ray = shot[1].subtract(focus);
+				// Multi-point sightline avoidance: if low walls block the primary ray, probe higher sightlines.
+				Vec3d chosenRay = ray;
 				Vec3d eye = focus;
-				int steps = (int)Math.ceil(ray.length() / .1);
-				for (int i = 1; i <= steps; i++) {
-					Vec3d point = focus.add(ray.multiply(i/(double)steps));
-					net.minecraft.util.math.Box lens = new net.minecraft.util.math.Box(point, point).expand(.16);
-					if (!io.github.hiroaaaa.ballsports.core.util.LoadedArea.loaded(mc.world, lens)
-							|| mc.world.getBlockCollisions(focusedEntity, lens).iterator().hasNext()) break;
-					eye = point;
+				double bestClear = -1.0;
+				for (double lift : new double[]{0.0, 0.75, 1.5, 2.25}) {
+					Vec3d candidate = ray.add(0.0, lift, 0.0);
+					double clearFrac = 1.0;
+					Vec3d lastClear = focus;
+					int steps = Math.max(1, (int)Math.ceil(candidate.length() / 0.1));
+					for (int i = 1; i <= steps; i++) {
+						double frac = i / (double)steps;
+						Vec3d point = focus.add(candidate.multiply(frac));
+						net.minecraft.util.math.Box lens = new net.minecraft.util.math.Box(point, point).expand(0.16);
+						if (!io.github.hiroaaaa.ballsports.core.util.LoadedArea.loaded(mc.world, lens)
+								|| mc.world.getBlockCollisions(focusedEntity, lens).iterator().hasNext()) {
+							clearFrac = (i - 1) / (double)steps;
+							break;
+						}
+						lastClear = point;
+					}
+					if (clearFrac > bestClear) {
+						bestClear = clearFrac;
+						chosenRay = candidate;
+						eye = lastClear;
+					}
+					if (clearFrac >= 0.99) break;
 				}
 				setPos(eye.x, eye.y, eye.z);
-				setRotation((float)Math.toDegrees(Math.atan2(ray.x, -ray.z)),
-						(float)Math.toDegrees(Math.atan2(ray.y, ray.horizontalLength())));
+				setRotation((float)Math.toDegrees(Math.atan2(chosenRay.x, -chosenRay.z)),
+						(float)Math.toDegrees(Math.atan2(chosenRay.y, chosenRay.horizontalLength())));
 				return;
 			}
 			if (machine.getClientHiderEntityId() == focusedEntity.getId()) {

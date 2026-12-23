@@ -70,7 +70,13 @@ public final class MoleRouletteGeometry {
     public static final double PILLAR_B_X = 1.02;
     public static final double PILLAR_B_Z = -1.02;
 
-    public static final double PODIUM = PODIUM_Y+.01, HEAD = DECK_Y+.59, CHEST = PODIUM+1.04, FOX_HOLD_Y = 4.92;
+    public static final double PODIUM = PODIUM_Y+.01, HEAD = DECK_Y+.59, CHEST = PODIUM+1.04;
+    /** Real Wine Fox tail-pull calibration (geckolib:winefox scale=0.65, MTail pivot=0.89 blocks above feet). */
+    public static final double FOX_MODEL_HIPS_Y = 0.89;
+    public static final double FOX_PEEK_Y = DECK_Y - 1.12;
+    public static final double FOX_SPIN_RADIUS = 1.32;
+    public static final double FOX_SPIN_HIPS_Y = DECK_Y + 1.14;
+    public static final double FOX_SPIN_ENTITY_Y = FOX_SPIN_HIPS_Y - FOX_MODEL_HIPS_Y;
 
     private static double[] direction(int hole, int facing) {
         double[] h = holeOffset(hole,facing);
@@ -78,10 +84,54 @@ public final class MoleRouletteGeometry {
         return new double[]{h[0]/len,h[1]/len};
     }
 
+    /** Attacker facing yaw (deg) during the real-tail windmill spin (starts facing hole, accelerates 450 deg). */
+    public static float spinYaw(int hole, int facing, double t) {
+        return yawToFaceHole(hole, facing) + spinAngle(t);
+    }
+
+    /** Unit tangential velocity direction when the fox is flung at FLING (450 deg = +90 deg past start). */
+    public static double[] spinTangent(int hole, int facing) {
+        double theta = Math.toRadians(spinYaw(hole, facing, FLING));
+        // Orbit position is (-sin(theta), cos(theta)); derivative w.r.t. theta is (-cos(theta), -sin(theta)).
+        return new double[]{-Math.cos(theta), -Math.sin(theta)};
+    }
+
+    /** Fox entity position during tail peek, tugs, pull-out, and windmill orbit (t in [0, FLING]). */
+    public static double[] foxPullPos(int hole, int facing, double t) {
+        double[] h = holeOffset(hole, facing);
+        if (t < POP) {
+            return new double[]{h[0], FOX_PEEK_Y + tugLift(t), h[1]};
+        }
+        double startTheta = Math.toRadians(yawToFaceHole(hole, facing));
+        double startOrbitX = -FOX_SPIN_RADIUS * Math.sin(startTheta);
+        double startOrbitZ = FOX_SPIN_RADIUS * Math.cos(startTheta);
+        if (t < SPIN) {
+            float u = progress(t, POP, SPIN);
+            float e = u * u * (3.0F - 2.0F * u);
+            double fromY = FOX_PEEK_Y + 0.18;
+            return new double[]{
+                    h[0] + (startOrbitX - h[0]) * e,
+                    fromY + (FOX_SPIN_ENTITY_Y - fromY) * e + 0.35 * Math.sin(Math.PI * u),
+                    h[1] + (startOrbitZ - h[1]) * e
+            };
+        }
+        double theta = Math.toRadians(spinYaw(hole, facing, Math.min(t, FLING)));
+        return new double[]{
+                -FOX_SPIN_RADIUS * Math.sin(theta),
+                FOX_SPIN_ENTITY_Y,
+                FOX_SPIN_RADIUS * Math.cos(theta)
+        };
+    }
+
     public static double[] step(int target, int facing, boolean pull, double t) {
         double[] v = direction(target,facing);
-        double reach = .46*progress(t,4,WINDUP)*(1-progress(t,pull ? DROP : RELEASE,pull ? FOX_SINK : COUNTER));
-        if (pull) reach += .06*progress(t,WINDUP,GRAB)*(1-progress(t,POP,HANG))-.14*tug(t);
+        if (pull) {
+            double forward = 0.48 * progress(t, 4, GRAB) * (1.0 - progress(t, POP, SPIN));
+            double recoil = -0.14 * tug(t) * (1.0 - progress(t, POP, SPIN));
+            double reach = Math.max(0.0, forward + recoil);
+            return new double[]{reach * v[0], PODIUM, reach * v[1]};
+        }
+        double reach = .46*progress(t,4,WINDUP)*(1-progress(t,RELEASE,COUNTER));
         return new double[]{reach*v[0],PODIUM,reach*v[1]};
     }
 
@@ -99,17 +149,13 @@ public final class MoleRouletteGeometry {
     }
 
     public static double[] peek(int hole, int facing, double height, boolean pull, boolean doll, double t) {
+        if (pull) {
+            return foxPullPos(hole, facing, t);
+        }
         double[] h = holeOffset(hole,facing);
         double rise = progress(t,6,WINDUP), sink = progress(t,SINK,HIT_END);
         double flinch = .17*Math.sin(Math.PI*progress(t,RELEASE,RELEASE+9));
         double y = FLOOR_Y+(HEAD-height-FLOOR_Y)*rise*(1-sink)-flinch;
-        if (pull) {
-            double lift = progress(t,POP,HANG), fall = progress(t,DROP,FOX_SINK);
-            // Pivot at the hips so the tail root meets the attacker's raised hands while keeping the inverted crown clear of the deck.
-            double high = Math.max(FOX_HOLD_Y-height*.51,DECK_Y+.34);
-            y = FLOOR_Y+(high-FLOOR_Y)*lift*(1-fall)
-                    +(HEAD-height-FLOOR_Y)*fall*(1-progress(t,FOX_SINK,PULL_END));
-        }
         return new double[]{h[0],doll ? FLOOR_Y : y,h[1]};
     }
 
