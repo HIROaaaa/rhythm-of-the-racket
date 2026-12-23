@@ -41,6 +41,8 @@ public class MoleRouletteAnimationTest {
         assertEquals(78, MoleAnimationTimeline.FLING);
         assertEquals(96, MoleAnimationTimeline.FOX_LAND);
         assertEquals(110, MoleAnimationTimeline.MISS_END);
+        assertEquals(124, MoleAnimationTimeline.WHIP_END);
+        assertEquals(115, MoleAnimationTimeline.KICK_END);
         assertEquals(115, MoleAnimationTimeline.FINALE);
         assertEquals(MoleAnimationTimeline.FINALE, MoleRouletteEngine.MATCH_END_TICKS);
         for (AnimationVariant v : AnimationVariant.values()) {
@@ -53,9 +55,9 @@ public class MoleRouletteAnimationTest {
         }
         assertEquals(90, MoleAnimationTimeline.duration(true, AnimationVariant.STANDARD));
         assertEquals(126, MoleAnimationTimeline.duration(true, AnimationVariant.WINE_FOX_TAIL_PULL));
-        assertEquals(110, MoleAnimationTimeline.duration(false, AnimationVariant.DODGE_TAUNT));
+        assertEquals(115, MoleAnimationTimeline.duration(false, AnimationVariant.DODGE_TAUNT));
         assertEquals(110, MoleAnimationTimeline.duration(false, AnimationVariant.MAID_BONK));
-        assertEquals(110, MoleAnimationTimeline.duration(false, AnimationVariant.WINE_FOX_TAIL_WHIP));
+        assertEquals(124, MoleAnimationTimeline.duration(false, AnimationVariant.WINE_FOX_TAIL_WHIP));
     }
 
     @Test
@@ -242,14 +244,16 @@ public class MoleRouletteAnimationTest {
                 assertEquals(0.38, rimDist, 1e-6);
                 assertEquals(MoleRouletteGeometry.DECK_Y + 0.05, missFace[1], 1e-6);
 
-                // Flying kick (DODGE_TAUNT) reaches attacker chest within 0.35 blocks with forward leg.
+                // Flying kick (DODGE_TAUNT) reaches attacker chest within 0.35 blocks with forward leg & >65 deg scissor gap.
                 double[] kick = MoleRouletteGeometry.counterContact(hole, (hole + 1) % 3, yaw,
-                        AnimationVariant.DODGE_TAUNT, MoleAnimationTimeline.COUNTER);
+                        AnimationVariant.DODGE_TAUNT, MoleAnimationTimeline.KICK_CONTACT);
                 assertTrue(Math.hypot(kick[0], kick[2]) <= 0.35);
                 assertEquals(MoleRouletteGeometry.CHEST, kick[1], 1e-6);
                 MolePose kickPose = MolePose.sample(AnimationVariant.DODGE_TAUNT, false, false, false, null,
-                        MoleAnimationTimeline.COUNTER);
+                        MoleAnimationTimeline.KICK_CONTACT);
                 assertTrue(kickPose.rightLeg < -1.5F, "kicking leg must extend forward");
+                assertTrue(Math.abs(kickPose.rightLeg - kickPose.leftLeg) > Math.toRadians(65.0),
+                        "flying kick scissor split must exceed 65 deg");
 
                 // Behind bonk (MAID_BONK) stands ~0.65 behind attacker opposite strike direction.
                 int strike = (hole + 1) % 3;
@@ -260,13 +264,13 @@ public class MoleRouletteAnimationTest {
                 assertEquals(-0.65 * sv[0] / slen, bonkPos[0], 1e-6);
                 assertEquals(-0.65 * sv[1] / slen, bonkPos[2], 1e-6);
 
-                // Wine fox tail whip sweeps across attacker torso height at contact.
+                // Wine fox tail whip sweeps across attacker torso height at WHIP_CONTACT.
                 double[] whip = MoleRouletteGeometry.counterContact(hole, strike, yaw,
-                        AnimationVariant.WINE_FOX_TAIL_WHIP, MoleAnimationTimeline.COUNTER);
+                        AnimationVariant.WINE_FOX_TAIL_WHIP, MoleAnimationTimeline.WHIP_CONTACT);
                 assertTrue(Math.hypot(whip[0], whip[2]) <= 0.35);
                 assertEquals(MoleRouletteGeometry.CHEST, whip[1], 1e-6);
                 MolePose whipPose = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, null,
-                        MoleAnimationTimeline.COUNTER);
+                        MoleAnimationTimeline.WHIP_CONTACT);
                 assertEquals(0.0F, whipPose.tail, 1e-5F);
             }
         }
@@ -424,27 +428,45 @@ public class MoleRouletteAnimationTest {
         assertTrue(maxNorm > 0.02F && maxNorm <= 0.06F);
         assertTrue(maxHeavy > maxNorm && maxHeavy <= 0.06F);
 
-        // WINE_FOX_TAIL_WHIP: 65..80 deg reverse coil -> 180+ deg torso snap -> phase-lagged tail chain -> 3D arc.
-        MolePose whipHold = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, null, MoleAnimationTimeline.WHIP_HOLD);
-        MolePose whipSnapEnd = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, null, MoleAnimationTimeline.COUNTER);
-        assertTrue(whipHold.torsoYaw <= -1.13F && whipHold.torsoYaw >= -1.40F, "whip coil yaw=" + whipHold.torsoYaw);
+        // WINE_FOX_TAIL_WHIP: 13t full-tail showcase -> 9t readable >155 deg sweep -> 8t hitstop -> subtle trailing arc.
+        assertTrue(MoleAnimationTimeline.WHIP_HOLD - MoleAnimationTimeline.WHIP_WINDUP >= 12);
+        assertTrue(MoleAnimationTimeline.WHIP_CONTACT - MoleAnimationTimeline.WHIP_SNAP >= 8);
+        assertTrue(MoleAnimationTimeline.WHIP_LAUNCH - MoleAnimationTimeline.WHIP_CONTACT >= 7);
+        MolePose whipHold = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, null, MoleAnimationTimeline.WHIP_HOLD - 1);
+        MolePose whipSnapEnd = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, null, MoleAnimationTimeline.WHIP_CONTACT);
+        assertTrue(whipHold.torsoYaw <= -1.15F && whipHold.torsoYaw >= -1.42F, "whip coil yaw=" + whipHold.torsoYaw);
         assertTrue(whipSnapEnd.torsoYaw - whipHold.torsoYaw > Math.PI, "whip torso snap must exceed 180 deg");
         assertEquals(1.0F, whipSnapEnd.tailWhipActive, 1e-4F);
+        assertEquals(1.0F, whipHold.tailFlatten, 1e-4F, "tail must be straightened horizontally during showcase");
         assertEquals(0.0F, whipSnapEnd.tail, 1e-5F, "real tail chain must be used, never fake tail bone");
-        float seg0Early = Math.abs(MoleAnimationTimeline.tailWhipSegmentAngle(0, MoleAnimationTimeline.WHIP_SNAP + 1.5));
-        float seg3Early = Math.abs(MoleAnimationTimeline.tailWhipSegmentAngle(3, MoleAnimationTimeline.WHIP_SNAP + 1.5));
+        float seg0Early = Math.abs(MoleAnimationTimeline.tailWhipSegmentAngle(0, MoleAnimationTimeline.WHIP_SNAP + 3.0)
+                - MoleAnimationTimeline.tailWhipSegmentAngle(0, MoleAnimationTimeline.WHIP_SNAP));
+        float seg3Early = Math.abs(MoleAnimationTimeline.tailWhipSegmentAngle(3, MoleAnimationTimeline.WHIP_SNAP + 3.0)
+                - MoleAnimationTimeline.tailWhipSegmentAngle(3, MoleAnimationTimeline.WHIP_SNAP));
         assertTrue(seg0Early > seg3Early, "root tail segment must whip ahead of distal segment");
-        float seg0Peak = MoleAnimationTimeline.tailWhipSegmentAngle(0, MoleAnimationTimeline.COUNTER + 2.0);
-        assertTrue(seg0Peak > 1.7F, "tail whip sweep should exceed ~100 deg root (+ distal cascade >150 deg)");
-        assertEquals(0.0F, MoleAnimationTimeline.tailWhipArcAlpha(MoleAnimationTimeline.COUNTER - 5), 1e-5F);
-        assertTrue(MoleAnimationTimeline.tailWhipArcAlpha(MoleAnimationTimeline.COUNTER) > 0.8F);
+        float seg0Sweep = MoleAnimationTimeline.tailWhipSegmentAngle(0, MoleAnimationTimeline.WHIP_CONTACT)
+                - MoleAnimationTimeline.tailWhipSegmentAngle(0, MoleAnimationTimeline.WHIP_SNAP);
+        assertTrue(Math.toDegrees(seg0Sweep) > 155.0, "tail whip sweep must exceed 155 deg, got " + Math.toDegrees(seg0Sweep));
+        assertEquals(0.0F, MoleAnimationTimeline.tailWhipArcAlpha(MoleAnimationTimeline.WHIP_SNAP - 2), 1e-5F);
+        assertTrue(MoleAnimationTimeline.tailWhipArcAlpha(MoleAnimationTimeline.WHIP_CONTACT) > 0.25F
+                && MoleAnimationTimeline.tailWhipArcAlpha(MoleAnimationTimeline.WHIP_CONTACT) <= 0.45F,
+                "trailing arc must stay subtle & translucent so real tail remains protagonist");
         assertEquals(0.0F, MoleAnimationTimeline.tailWhipArcAlpha(MoleAnimationTimeline.WHIP_ARC_END + 1), 1e-5F);
 
-        // DODGE_TAUNT crouch -> snap kick with -50..-60 deg torso lean-back.
-        MolePose crouch = MolePose.sample(AnimationVariant.DODGE_TAUNT, false, false, false, null, MoleAnimationTimeline.KICK_CROUCH_END);
-        assertTrue(crouch.rightLeg <= -0.6F && crouch.leftLeg <= -0.6F);
-        MolePose kick = MolePose.sample(AnimationVariant.DODGE_TAUNT, false, false, false, null, MoleAnimationTimeline.COUNTER);
-        assertTrue(kick.torso <= -0.87F && kick.torso >= -1.05F, "kick torso lean=" + kick.torso);
+        // DODGE_TAUNT Rider Kick: 7t crouch/leap -> 10t flying kick dash -> 8t chest hitstop -> -58..-66 deg lean-back.
+        assertTrue(MoleAnimationTimeline.KICK_CROUCH_END - MoleAnimationTimeline.EMERGE >= 6);
+        assertTrue(MoleAnimationTimeline.KICK_CONTACT - MoleAnimationTimeline.KICK_SNAP >= 9);
+        assertTrue(MoleAnimationTimeline.KICK_LAUNCH - MoleAnimationTimeline.KICK_CONTACT >= 7);
+        MolePose crouch = MolePose.sample(AnimationVariant.DODGE_TAUNT, false, false, false, null, MoleAnimationTimeline.KICK_CROUCH_END - 1);
+        assertTrue(crouch.rightLeg <= -0.55F && crouch.leftLeg <= -0.55F);
+        MolePose kick = MolePose.sample(AnimationVariant.DODGE_TAUNT, false, false, false, null, MoleAnimationTimeline.KICK_CONTACT);
+        double leanDeg = Math.toDegrees(kick.torso);
+        assertTrue(leanDeg <= -58.0 && leanDeg >= -66.0, "kick torso lean deg=" + leanDeg);
+        assertTrue(Math.abs(kick.rightLeg - (-1.55F)) <= 0.05F, "kick rightLeg=" + kick.rightLeg);
+        assertTrue(Math.toDegrees(Math.abs(kick.rightLeg - kick.leftLeg)) > 65.0,
+                "scissor gap must exceed 65 deg, got " + Math.toDegrees(Math.abs(kick.rightLeg - kick.leftLeg)));
+        MolePose kickVictim = MolePose.sample(AnimationVariant.DODGE_TAUNT, false, true, false, null, MoleAnimationTimeline.KICK_CONTACT + 2);
+        assertTrue(kickVictim.torso < -0.4F, "victim torso must fold back during chest-kick hitstop");
 
         // MAID_BONK victim knee-buckle stagger across [COUNTER, BONK_STAGGER_END).
         MolePose stagger = MolePose.sample(AnimationVariant.MAID_BONK, false, true, false, null, MoleAnimationTimeline.COUNTER + 1.5F);
@@ -508,5 +530,61 @@ public class MoleRouletteAnimationTest {
         String beSrc = new String(Files.readAllBytes(be), StandardCharsets.UTF_8);
         assertTrue(beSrc.contains("if (!isKo)"), "KO blow must suppress ALL regular round lines");
         assertFalse(beSrc.contains("if (!(isKo && \"hit_landed\".equals(line)))"), "old partial KO guard must be gone");
+    }
+
+    @Test
+    void flyingKickSideCameraPerpendicularWallFlipAndOuterSkinSync() throws Exception {
+        double maxAbsDot = 0.0;
+        for (int yaw : new int[]{0, 90, 180, 270}) {
+            for (int hole = 0; hole < 3; hole++) {
+                double[] h = MoleRouletteGeometry.holeOffset(hole, yaw);
+                double hLen = Math.hypot(h[0], h[1]);
+                double sdx = -h[0] / hLen, sdz = -h[1] / hLen;
+                double[] kickerPos = MoleRouletteGeometry.counterPosition(hole, (hole + 1) % 3, yaw,
+                        AnimationVariant.DODGE_TAUNT, MoleAnimationTimeline.KICK_CONTACT);
+                double[][] cands = MoleRouletteGeometry.kickSideCamera(hole, yaw, kickerPos, 4.0);
+                double[] focus = cands[0], eyeA = cands[1], eyeB = cands[2];
+                // Primary sideA strictly perpendicular to strike line.
+                double dxA = eyeA[0] - focus[0], dzA = eyeA[2] - focus[2];
+                double lenA = Math.hypot(dxA, dzA);
+                double dotA = Math.abs((dxA / lenA) * sdx + (dzA / lenA) * sdz);
+                maxAbsDot = Math.max(maxAbsDot, dotA);
+                assertTrue(dotA < 0.25, "sideA not perpendicular: dot=" + dotA);
+                assertTrue(lenA >= 3.6 && lenA <= 4.4, "sideA dist out of 3.6..4.4: " + lenA);
+                assertTrue(eyeA[1] >= MoleRouletteGeometry.DECK_Y + 1.25 && eyeA[1] <= MoleRouletteGeometry.DECK_Y + 1.50);
+
+                // When sideA is blocked by a wall, chooseSideCamera MUST flip directly to opposite 90-deg sideB!
+                double[] flipped = MoleRouletteGeometry.chooseSideCamera(cands, pt ->
+                        Math.hypot(pt[0] - eyeA[0], pt[2] - eyeA[2]) > 0.5);
+                assertArrayEquals(eyeB, flipped, 1e-6);
+                double dxB = flipped[0] - focus[0], dzB = flipped[2] - focus[2];
+                double lenB = Math.hypot(dxB, dzB);
+                double dotB = Math.abs((dxB / lenB) * sdx + (dzB / lenB) * sdz);
+                maxAbsDot = Math.max(maxAbsDot, dotB);
+                assertTrue(dotB < 0.25, "flipped sideB not perpendicular: dot=" + dotB);
+                assertTrue((dxA * dxB + dzA * dzB) < 0.0, "sideB must be on opposite side of strike axis");
+
+                // Wine Fox tail whip camera must be elevated (+1.6..+2.1 above deck) on oblique clear side.
+                double[][] wc = MoleRouletteGeometry.whipCameraCandidates(hole, yaw);
+                double wLift = wc[1][1] - MoleRouletteGeometry.DECK_Y;
+                assertTrue(wLift >= 1.6 && wLift <= 2.1, "whip camera height above deck=" + wLift);
+            }
+        }
+        System.out.println("KICK_SIDE_CAM maxAbsDot=" + maxAbsDot);
+
+        // Verify PlayerEntityModelMixin syncs ALL 6 outer skin layers immediately after modifying inner bones.
+        Path mixin = Paths.get("src/main/java/io/github/hiroaaaa/ballsports/mixin/PlayerEntityModelMixin.java");
+        if (!Files.exists(mixin)) mixin = Paths.get("common").resolve(mixin);
+        String src = new String(Files.readAllBytes(mixin), StandardCharsets.UTF_8);
+        for (String call : new String[]{
+                "model.hat.copyTransform(model.head);",
+                "model.jacket.copyTransform(model.body);",
+                "model.rightSleeve.copyTransform(model.rightArm);",
+                "model.leftSleeve.copyTransform(model.leftArm);",
+                "model.rightPants.copyTransform(model.rightLeg);",
+                "model.leftPants.copyTransform(model.leftLeg);"}) {
+            assertTrue(src.contains(call), "Missing outer-layer sync: " + call);
+        }
+        assertTrue(src.contains("model.body.setAngles(pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);"));
     }
 }

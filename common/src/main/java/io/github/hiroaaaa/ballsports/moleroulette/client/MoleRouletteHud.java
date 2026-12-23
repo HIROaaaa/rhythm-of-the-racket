@@ -51,6 +51,11 @@ public final class MoleRouletteHud {
         if (view.mode == MoleGameMode.PVM && view.phase != MolePhase.DISCARD_OVERFLOW) {
             top = top.copy().append(Text.literal(" · "))
                     .append(Text.translatable(view.aiDifficulty.getTranslationKey()).formatted(Formatting.AQUA));
+        } else if (view.mode == MoleGameMode.MVM && view.phase != MolePhase.DISCARD_OVERFLOW) {
+            top = top.copy().append(Text.literal(" · MvM "))
+                    .append(Text.translatable(machine.getSideDifficulty(0).getTranslationKey()).formatted(Formatting.RED))
+                    .append(Text.literal("/"))
+                    .append(Text.translatable(machine.getSideDifficulty(1).getTranslationKey()).formatted(Formatting.AQUA));
         }
         if (view.phase == MolePhase.DISCARD_OVERFLOW) top = phaseText;
         int topW = 262;

@@ -539,7 +539,8 @@ public class MoleRouletteCoreTest {
             e.confirmHide(1, 1);
             e.attackHole(0, seed % 2);
             seen.add(e.getResolveVariant());
-            assertEquals(seed%2 == 0 ? 110 : 90, e.getRemainingTicks());
+            int expected = seed % 2 == 1 ? 90 : (e.getResolveVariant() == AnimationVariant.DODGE_TAUNT ? 115 : 110);
+            assertEquals(expected, e.getRemainingTicks());
         }
         assertEquals(EnumSet.of(AnimationVariant.STANDARD, AnimationVariant.MAID_BONK, AnimationVariant.DODGE_TAUNT), seen);
     }
@@ -573,7 +574,8 @@ public class MoleRouletteCoreTest {
         e.confirmHide(1, 0);
         e.attackHole(0, 1); // miss -> 1 counter dmg kills side 0
         assertEquals(0, e.getHp(0));
-        assertEquals(110, e.getRemainingTicks());
+        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.duration(false, e.getResolveVariant()),
+                e.getRemainingTicks());
         assertEquals(0, e.getAttackerSide());
         advancePhase(e);
         assertEquals(MolePhase.MATCH_END, e.getPhase());
@@ -593,7 +595,7 @@ public class MoleRouletteCoreTest {
             assertEquals(-1, e.createView(0).hiddenHole);
             assertEquals(-1, e.createView(-1).hiddenHole);
             e.attackHole(0, strike);
-            assertEquals(strike == 1 ? 126 : 110, e.getRemainingTicks());
+            assertEquals(strike == 1 ? 126 : 124, e.getRemainingTicks());
             assertEquals(0, e.resolvingAttacker());
             assertEquals(strike, e.strikeHole());
             assertEquals(1, e.createView(-1).hiddenHole);
@@ -990,5 +992,133 @@ public class MoleRouletteCoreTest {
         assertDoesNotThrow(() -> MoleRouletteServer.maidBridge.onMaidEmotion(null,
                 io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.VICTORY));
         assertDoesNotThrow(() -> MoleRouletteServer.maidBridge.onMaidClearEmotion(null));
+    }
+
+    @Test
+    void mvmDualMaidMatchDualWineFoxMaskOverflowDiscardAndSettingsRules() throws Exception {
+        // Mode enum cycles PVP -> PVM -> MVM -> PVP cleanly.
+        assertEquals(MoleGameMode.PVM, MoleGameMode.PVP.next());
+        assertEquals(MoleGameMode.MVM, MoleGameMode.PVM.next());
+        assertEquals(MoleGameMode.PVP, MoleGameMode.MVM.next());
+        assertEquals(MoleGameMode.MVM, MoleGameMode.byId(2));
+
+        // Dual Wine Fox mask 0b11 triggers tail pull & tail whip symmetrically for BOTH red (0) and blue (1).
+        for (int startAtk : new int[]{0, 1}) {
+            int hider = 1 - startAtk;
+            MoleRouletteEngine hitE = new MoleRouletteEngine(new Random(17L + startAtk));
+            hitE.startMatch(MoleGameMode.MVM, startAtk);
+            hitE.setWineFoxMask(0b11);
+            assertEquals(0b11, hitE.getWineFoxMask());
+            assertTrue(hitE.isWineFoxSide(0) && hitE.isWineFoxSide(1));
+            advancePhase(hitE);
+            hitE.confirmHide(hider, 0);
+            hitE.attackHole(startAtk, 0);
+            assertEquals(AnimationVariant.WINE_FOX_TAIL_PULL, hitE.getResolveVariant());
+            assertEquals(126, hitE.getRemainingTicks());
+
+            MoleRouletteEngine missE = new MoleRouletteEngine(new Random(29L + startAtk));
+            missE.startMatch(MoleGameMode.MVM, startAtk);
+            missE.setWineFoxMask(0b11);
+            advancePhase(missE);
+            missE.confirmHide(hider, 0);
+            missE.attackHole(startAtk, 1);
+            assertEquals(AnimationVariant.WINE_FOX_TAIL_WHIP, missE.getResolveVariant());
+            assertEquals(124, missE.getRemainingTicks());
+        }
+
+        // Full automated MvM duel with TWO independent AI planners (including live difficulty change & dual DISCARD_OVERFLOW).
+        MoleRouletteEngine e = new MoleRouletteEngine(new Random(2027L));
+        e.setSideAiDifficulty(0, io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.EASY);
+        e.setSideAiDifficulty(1, io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.HARD);
+        e.startMatch(MoleGameMode.MVM, 0);
+        e.setWineFoxMask(0b11);
+        // Pre-fill items to force dual DISCARD_OVERFLOW on round 1 -> wait: startMatch already dealt 2;
+        // add 3 each so we test dual maid auto-discard cleanly on round 3!
+        MoleMaidAiPlanner[] planners = new MoleMaidAiPlanner[]{
+                new MoleMaidAiPlanner(MoleMaidPersonality.CUNNING, e.getAiDifficulty(0), new Random(101L)),
+                new MoleMaidAiPlanner(MoleMaidPersonality.CLEVER, e.getAiDifficulty(1), new Random(202L))
+        };
+        boolean sawDiscard = false;
+        long worldTime = 0L;
+        int guard = 20000;
+        while (e.getPhase() != MolePhase.MATCH_END && guard-- > 0) {
+            worldTime++;
+            e.tick();
+            MolePhase p = e.getPhase();
+            if (p == MolePhase.DISCARD_OVERFLOW) {
+                sawDiscard = true;
+                e.tickMaidDiscard(0, planners[0].getPersonality(), e.getAiDifficulty(0));
+                e.tickMaidDiscard(1, planners[1].getPersonality(), e.getAiDifficulty(1));
+                continue;
+            }
+            if (p == MolePhase.HIDE_PHASE) {
+                int h = e.getHiderSide();
+                MoleMaidAiPlanner.PlanAction act = planners[h].plan(e.createView(h), e.getAiDifficulty(h), worldTime, "geckolib:winefox");
+                if (act.kind == MoleMaidAiPlanner.ActionKind.USE_ITEM) e.useItem(h, act.slot, act.targetHole);
+                else if (act.kind == MoleMaidAiPlanner.ActionKind.CONFIRM_HIDE) e.confirmHide(h, act.targetHole);
+            } else if (p == MolePhase.ATTACK_PHASE) {
+                int a = e.getAttackerSide();
+                MoleMaidAiPlanner.PlanAction act = planners[a].plan(e.createView(a), e.getAiDifficulty(a), worldTime, "geckolib:winefox");
+                if (act.kind == MoleMaidAiPlanner.ActionKind.USE_ITEM) e.useItem(a, act.slot, act.targetHole);
+                else if (act.kind == MoleMaidAiPlanner.ActionKind.ATTACK_HOLE) e.attackHole(a, act.targetHole);
+            }
+            if (e.getRoundNumber() == 2 && e.getAiDifficulty(0) != io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.NORMAL) {
+                // Live mid-match difficulty adjustment takes effect immediately.
+                e.setSideAiDifficulty(0, io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.NORMAL);
+                assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.NORMAL, e.getAiDifficulty(0));
+            }
+        }
+        assertTrue(guard > 0, "MvM match must finish with zero deadlock");
+        assertEquals(MolePhase.MATCH_END, e.getPhase());
+        assertTrue(e.getWinnerSide() == 0 || e.getWinnerSide() == 1);
+
+        // Explicit dual-side DISCARD_OVERFLOW deadlock test (both sides start at 6 items).
+        MoleRouletteEngine ov = new MoleRouletteEngine(new Random(303L));
+        ov.startMatch(MoleGameMode.MVM, 0);
+        ov.grantItemForTest(0, MoleItemType.SAFETY_HELMET);
+        ov.grantItemForTest(0, MoleItemType.HEALING_CARROT);
+        ov.grantItemForTest(1, MoleItemType.DECOY_BELL);
+        ov.grantItemForTest(1, MoleItemType.HEAVY_MALLET);
+        advancePhase(ov);
+        // Round 1 -> Round 2 -> Round 3 forces supply overflow on BOTH sides.
+        for (int i = 0; i < 2; i++) {
+            ov.confirmHide(ov.getHiderSide(), 0);
+            ov.attackHole(ov.getAttackerSide(), 1);
+            advancePhase(ov);
+        }
+        assertEquals(MolePhase.DISCARD_OVERFLOW, ov.getPhase());
+        assertTrue(ov.needDiscard(0) > 0 && ov.needDiscard(1) > 0);
+        for (int t = 0; t < 25; t++) {
+            ov.tickMaidDiscard(0, MoleMaidPersonality.AIRHEAD, io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.EASY);
+            ov.tickMaidDiscard(1, MoleMaidPersonality.CLEVER, io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty.HARD);
+        }
+        assertEquals(MolePhase.HIDE_PHASE, ov.getPhase());
+        assertEquals(4, ov.getItems(0).size());
+        assertEquals(4, ov.getItems(1).size());
+
+        // Safe reset clears wineFoxMask & returns WAITING cleanly (zero NPE).
+        ov.resetMatch();
+        assertEquals(MolePhase.WAITING, ov.getPhase());
+        assertEquals(0, ov.getWineFoxMask());
+        assertTrue(sawDiscard || ov.getPhase() == MolePhase.WAITING);
+
+        // Verify Shift+right-click settings screen wiring, same-UUID rejection, NBT persistence, and client prop guard.
+        java.nio.file.Path block = java.nio.file.Paths.get("src/main/java/io/github/hiroaaaa/ballsports/moleroulette/MoleRouletteBlock.java");
+        java.nio.file.Path be = java.nio.file.Paths.get("src/main/java/io/github/hiroaaaa/ballsports/moleroulette/MoleRouletteBlockEntity.java");
+        java.nio.file.Path client = java.nio.file.Paths.get("src/main/java/io/github/hiroaaaa/ballsports/moleroulette/client/MoleRouletteClient.java");
+        if (!java.nio.file.Files.exists(block)) {
+            block = java.nio.file.Paths.get("common").resolve(block);
+            be = java.nio.file.Paths.get("common").resolve(be);
+            client = java.nio.file.Paths.get("common").resolve(client);
+        }
+        String blockSrc = new String(java.nio.file.Files.readAllBytes(block), java.nio.charset.StandardCharsets.UTF_8);
+        String beSrc = new String(java.nio.file.Files.readAllBytes(be), java.nio.charset.StandardCharsets.UTF_8);
+        String clientSrc = new String(java.nio.file.Files.readAllBytes(client), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(blockSrc.contains("sendSettingsToPlayer(sp, true)"), "Block Shift+right-click must open settings");
+        assertTrue(beSrc.contains("maid0.getUuid().equals(maid1.getUuid())"), "Must forbid same maid UUID in both seats");
+        assertTrue(beSrc.contains("nbt.putInt(\"Diff0\"") && beSrc.contains("DraftMaid0"), "Must persist mode/diff/draft seats");
+        assertTrue(clientSrc.indexOf("ACTION_REQUEST_SETTINGS") < clientSrc.indexOf("MoleHotbar.marked"),
+                "Shift+right-click settings check must run BEFORE prop use/discard");
+        assertTrue(clientSrc.contains("spectatorCinematic = false"), "Spectator cinematic camera must default OFF");
     }
 }

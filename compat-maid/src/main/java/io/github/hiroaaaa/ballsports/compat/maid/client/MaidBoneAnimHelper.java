@@ -252,12 +252,13 @@ public final class MaidBoneAnimHelper {
 			});
 			float ix = part.getInitRotX(), iy = part.getInitRotY(), iz = part.getInitRotZ();
 			if (joints.tailWhipActive > 0.5F) {
-				// Phase-lagged whip-crack cascade along the real multi-segment tail chain.
+				// Fully straightened horizontal showcase + slight upward lift + phase-lagged whip-crack cascade.
 				float whip = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline
 						.tailWhipSegmentAngle(depth, joints.tailWhipTime);
-				part.xRot = ix * 0.25F;
+				float lift = depth == 0 ? 0.34F : 0.08F;
+				part.xRot = ix * 0.12F + lift;
 				part.yRot = iy + whip;
-				part.zRot = iz + whip * 0.24F;
+				part.zRot = iz + whip * 0.18F;
 				continue;
 			}
 			float wave = (float)Math.sin(t * 0.42F - depth * 0.55F);
@@ -301,10 +302,12 @@ public final class MaidBoneAnimHelper {
 			float iy = bone.getInitialSnapshot().rotationValueY;
 			float iz = bone.getInitialSnapshot().rotationValueZ;
 			if (joints.tailWhipActive > 0.5F) {
-				// Phase-lagged whip-crack cascade (GeckoLib negates X/Y relative to Bedrock/Blockbench).
+				// Fully straightened horizontal showcase + slight upward lift + phase-lagged whip-crack cascade
+				// (GeckoLib negates X/Y relative to Bedrock/Blockbench while keeping Z sign).
 				float whip = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline
 						.tailWhipSegmentAngle(depth, joints.tailWhipTime);
-				bone.setRotation(ix * 0.25F, iy - whip, iz + whip * 0.24F);
+				float lift = depth == 0 ? 0.34F : 0.08F;
+				bone.setRotation(ix * 0.12F - lift, iy - whip, iz + whip * 0.18F);
 				continue;
 			}
 			float wave = (float)Math.sin(t * 0.42F - depth * 0.55F);

@@ -73,9 +73,8 @@ public class PlayerEntityModelMixin {
 						entity.getId(), () -> part.setTransform(original));
 			}
 			model.head.setAngles(pose.headWorldRotX, pose.headWorldRotY, 0);
-			model.hat.copyTransform(model.head);
 			float spread = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.spread(entity.getId());
-			model.body.setAngles(pose.bodyRotX,0,pose.bodyRotZ);
+			model.body.setAngles(pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);
 			model.rightArm.pitch = pose.rightArmRotX;
 			model.leftArm.pitch = pose.leftArmRotX;
 			model.rightArm.yaw = pose.rightArmRotY;
@@ -84,13 +83,9 @@ public class PlayerEntityModelMixin {
 			model.leftArm.roll = pose.leftArmRotZ;
 			io.github.hiroaaaa.ballsports.moleroulette.core.MolePose joints =
 					io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.joints(entity.getId());
-			model.rightLeg.setAngles(joints.rightLeg,0,spread);
-			model.leftLeg.setAngles(joints.leftLeg,0,-spread);
-			model.rightSleeve.copyTransform(model.rightArm);
-			model.leftSleeve.copyTransform(model.leftArm);
-			model.jacket.copyTransform(model.body);
-			model.rightPants.copyTransform(model.rightLeg);
-			model.leftPants.copyTransform(model.leftLeg);
+			model.rightLeg.setAngles(joints.rightLeg, 0, spread);
+			model.leftLeg.setAngles(joints.leftLeg, 0, -spread);
+			ballsports$syncOuterLayers(model);
 			return;
 		}
 		float tickDelta = MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
@@ -101,23 +96,14 @@ public class PlayerEntityModelMixin {
 			this.ballsports$billiardsPivotsDirty = true;
 			BallSportsModelPose.clearModelBendsIfNeeded(st,
 					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg);
-			model.rightSleeve.copyTransform(model.rightArm);
-			model.leftSleeve.copyTransform(model.leftArm);
-			model.jacket.copyTransform(model.body);
-			model.rightPants.copyTransform(model.rightLeg);
-			model.leftPants.copyTransform(model.leftLeg);
-			model.hat.copyTransform(model.head);
+			ballsports$syncOuterLayers(model);
 			return;
 		}
 		BallSportsModelPose.updateAndStep(st, player, tickDelta);
 		if (st.isRest()) {
 			if (BallSportsModelPose.clearModelBendsIfNeeded(st,
 					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg)) {
-				model.rightSleeve.copyTransform(model.rightArm);
-				model.leftSleeve.copyTransform(model.leftArm);
-				model.jacket.copyTransform(model.body);
-				model.rightPants.copyTransform(model.rightLeg);
-				model.leftPants.copyTransform(model.leftLeg);
+				ballsports$syncOuterLayers(model);
 			}
 			return;   // 完全回到原版姿态后就不再碰模型（空手走路保持原样，并让 Sodium 重新走快速通道）
 		}
@@ -128,11 +114,17 @@ public class PlayerEntityModelMixin {
 				model.rightLeg, model.leftLeg, leftMain);
 
 		// 【第二层皮肤】原版 setAngles 末尾只复制了一次外层，而我们在那之后又改了内层，
-		// 不补这一下袖子/外套/裤腿就会和内层肢体错位
+		// 不补这一下袖子/外套/裤腿/帽子就会和内层肢体错位
 		// （bendy 已 hook copyTransform，弯曲状态也会一起拷过去）。
+		ballsports$syncOuterLayers(model);
+	}
+
+	@Unique
+	private static void ballsports$syncOuterLayers(PlayerEntityModel<?> model) {
+		model.hat.copyTransform(model.head);
+		model.jacket.copyTransform(model.body);
 		model.rightSleeve.copyTransform(model.rightArm);
 		model.leftSleeve.copyTransform(model.leftArm);
-		model.jacket.copyTransform(model.body);
 		model.rightPants.copyTransform(model.rightLeg);
 		model.leftPants.copyTransform(model.leftLeg);
 	}

@@ -114,6 +114,7 @@ public final class MoleRouletteEngine {
 
     private MoleGameMode mode = MoleGameMode.PVP;
     private MoleAiDifficulty aiDifficulty = MoleAiDifficulty.NORMAL;
+    private final MoleAiDifficulty[] sideDifficulty = new MoleAiDifficulty[]{MoleAiDifficulty.NORMAL, MoleAiDifficulty.NORMAL};
     private MolePhase phase = MolePhase.WAITING;
     private int attackerSide = 0;
     private int roundNumber = 0;
@@ -134,10 +135,29 @@ public final class MoleRouletteEngine {
 
     private int lastDamage = 0;
     private int lastDamagedSide = -1;
-    private int foxSide = -1;
+    private int wineFoxMask = 0;
+
+    public int getWineFoxMask() {
+        return wineFoxMask;
+    }
+
+    public void setWineFoxMask(int mask) {
+        this.wineFoxMask = mask & 0b11;
+    }
+
+    public void setWineFoxForSide(int side, boolean hasTail) {
+        if (side == 0 || side == 1) {
+            if (hasTail) wineFoxMask |= (1 << side);
+            else wineFoxMask &= ~(1 << side);
+        }
+    }
+
+    public boolean isWineFoxSide(int side) {
+        return (side == 0 || side == 1) && ((wineFoxMask & (1 << side)) != 0);
+    }
 
     public void setWineFoxSide(int side) {
-        foxSide = side;
+        this.wineFoxMask = (side == 0 || side == 1) ? (1 << side) : 0;
     }
 
     public int resolvingAttacker() {
@@ -173,9 +193,27 @@ public final class MoleRouletteEngine {
         return aiDifficulty;
     }
 
+    public MoleAiDifficulty getAiDifficulty(int side) {
+        if (side == 0 || side == 1) {
+            return sideDifficulty[side];
+        }
+        return aiDifficulty;
+    }
+
     public void setAiDifficulty(MoleAiDifficulty aiDifficulty) {
-        if (phase == MolePhase.WAITING && aiDifficulty != null) {
+        if (aiDifficulty != null) {
             this.aiDifficulty = aiDifficulty;
+            this.sideDifficulty[0] = aiDifficulty;
+            this.sideDifficulty[1] = aiDifficulty;
+        }
+    }
+
+    public void setSideAiDifficulty(int side, MoleAiDifficulty diff) {
+        if ((side == 0 || side == 1) && diff != null) {
+            this.sideDifficulty[side] = diff;
+            if (side == 1) {
+                this.aiDifficulty = diff;
+            }
         }
     }
 
@@ -303,7 +341,7 @@ public final class MoleRouletteEngine {
     }
 
     private void resetState() {
-        foxSide = -1;
+        wineFoxMask = 0;
         phase = MolePhase.WAITING;
         attackerSide = 0;
         roundNumber = 0;
@@ -412,14 +450,15 @@ public final class MoleRouletteEngine {
         if (needDiscard(0) + needDiscard(1) > 0) {
             phase = MolePhase.DISCARD_OVERFLOW;
             phaseTicksRemaining = 0;
-            maidDelay = 20;
+            maidDiscardDelay[0] = 20;
+            maidDiscardDelay[1] = 20;
         } else {
             phase = MolePhase.SUPPLY;
             phaseTicksRemaining = SUPPLY_TICKS;
         }
     }
 
-    private int maidDelay;
+    private final int[] maidDiscardDelay = new int[]{20, 20};
 
     public int needDiscard(int side) {
         return Math.max(0, items[side].size() - MAX_ITEMS);
@@ -435,22 +474,29 @@ public final class MoleRouletteEngine {
     }
 
     public boolean tickMaidDiscard(MoleMaidPersonality personality) {
-        return tickMaidDiscard(personality, aiDifficulty);
+        return tickMaidDiscard(1, personality, sideDifficulty[1]);
     }
 
     public boolean tickMaidDiscard(MoleMaidPersonality personality, MoleAiDifficulty difficulty) {
-        if (phase != MolePhase.DISCARD_OVERFLOW || needDiscard(1) == 0 || --maidDelay > 0) return false;
-        while (needDiscard(1) > 0) {
+        return tickMaidDiscard(1, personality, difficulty);
+    }
+
+    public boolean tickMaidDiscard(int side, MoleMaidPersonality personality, MoleAiDifficulty difficulty) {
+        if (phase != MolePhase.DISCARD_OVERFLOW || (side != 0 && side != 1)) return false;
+        if (needDiscard(side) == 0 || --maidDiscardDelay[side] > 0) return false;
+        MoleMaidPersonality pers = personality != null ? personality : MoleMaidPersonality.CLEVER;
+        MoleAiDifficulty diff = difficulty != null ? difficulty : sideDifficulty[side];
+        while (needDiscard(side) > 0) {
             int lowest = 0;
-            double lowestScore = discardValue(items[1].get(0), personality, difficulty, hp[1]);
-            for (int i = 1; i < items[1].size(); i++) {
-                double sc = discardValue(items[1].get(i), personality, difficulty, hp[1]);
+            double lowestScore = discardValue(items[side].get(0), pers, diff, hp[side]);
+            for (int i = 1; i < items[side].size(); i++) {
+                double sc = discardValue(items[side].get(i), pers, diff, hp[side]);
                 if (sc < lowestScore) {
                     lowestScore = sc;
                     lowest = i;
                 }
             }
-            discard(1, lowest);
+            discard(side, lowest);
         }
         return true;
     }
@@ -853,7 +899,7 @@ public final class MoleRouletteEngine {
         lastDamagedSide = hider;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = usedHelmet;
-        resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_TAIL_PULL
+        resolveVariant = isWineFoxSide(hider) ? AnimationVariant.WINE_FOX_TAIL_PULL
                 : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
                 ? variantOverride : AnimationVariant.STANDARD;
         phaseTicksRemaining = resolveTicks();
@@ -884,7 +930,7 @@ public final class MoleRouletteEngine {
         lastDamagedSide = attacker;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = usedHelmet;
-        resolveVariant = hider == foxSide ? AnimationVariant.WINE_FOX_TAIL_WHIP
+        resolveVariant = isWineFoxSide(hider) ? AnimationVariant.WINE_FOX_TAIL_WHIP
                 : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
                 ? variantOverride : (rng.nextBoolean() ? AnimationVariant.MAID_BONK : AnimationVariant.DODGE_TAUNT);
 

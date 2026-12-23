@@ -82,16 +82,26 @@ public final class MaidMoleRouletteCompat {
         MoleRouletteServer.maidBridge = new MoleRouletteServer.MaidBridge() {
             @Override
             public Entity findAvailableMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
-                Vec3d center = Vec3d.ofCenter(machinePos);
-                Box box = new Box(center.x - 16.0, center.y - 8.0, center.z - 16.0,
-                        center.x + 16.0, center.y + 8.0, center.z + 16.0);
-                List<EntityMaid> found = LoadedArea.entities(world, EntityMaid.class, box,
-                        m -> isEligibleMaid(m, requester));
-                if (found.isEmpty()) {
-                    return null;
+                List<EntityMaid> found = findEligibleMaids(world, machinePos, requester);
+                return found.isEmpty() ? null : found.get(0);
+            }
+
+            @Override
+            public List<MoleRouletteServer.NearbyMaidEntry> listAvailableMaids(ServerWorld world, BlockPos machinePos,
+                                                                                ServerPlayerEntity requester) {
+                List<EntityMaid> found = findEligibleMaids(world, machinePos, requester);
+                List<MoleRouletteServer.NearbyMaidEntry> out = new java.util.ArrayList<MoleRouletteServer.NearbyMaidEntry>(found.size());
+                for (EntityMaid m : found) {
+                    if (out.size() >= 64) {
+                        break;
+                    }
+                    String modelId = m.getModelId();
+                    out.add(new MoleRouletteServer.NearbyMaidEntry(
+                            m.getUuid(),
+                            m.getDisplayName().getString(),
+                            MoleMaidAnimHook.isWineFoxModel(modelId)));
                 }
-                found.sort((a, b) -> Double.compare(a.squaredDistanceTo(center), b.squaredDistanceTo(center)));
-                return found.get(0);
+                return out;
             }
 
             @Override
@@ -101,7 +111,7 @@ public final class MaidMoleRouletteCompat {
 
             @Override
             public boolean isMaidValidForGame(Entity maid) {
-                return maid instanceof EntityMaid && maid.isAlive() && !maid.hasVehicle()
+                return maid instanceof EntityMaid && !maid.isRemoved() && maid.isAlive() && !maid.hasVehicle()
                         && MaidSportsMovement.hasSportsTask((EntityMaid) maid);
             }
 
@@ -211,8 +221,19 @@ public final class MaidMoleRouletteCompat {
                 id -> new MoleMaidAiPlanner(MoleMaidPersonality.fromUuid(id), new Random()));
     }
 
+    private static List<EntityMaid> findEligibleMaids(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+        Vec3d center = Vec3d.ofCenter(machinePos);
+        Box box = new Box(center.x - 16.0, center.y - 8.0, center.z - 16.0,
+                center.x + 16.0, center.y + 8.0, center.z + 16.0);
+        List<EntityMaid> found = LoadedArea.entities(world, EntityMaid.class, box,
+                m -> isEligibleMaid(m, requester));
+        found.sort((a, b) -> Double.compare(a.squaredDistanceTo(center), b.squaredDistanceTo(center)));
+        return found;
+    }
+
     private static boolean isEligibleMaid(EntityMaid maid, ServerPlayerEntity requester) {
-        return maid != null && maid.isAlive() && maid.isTamed() && !maid.hasVehicle()
+        return maid != null && !maid.isRemoved() && maid.isAlive() && maid.isTamed()
+                && !maid.isMaidInSittingPose() && !maid.hasVehicle()
                 && !MaidSportsMovement.atCards(maid)
                 && !MaidSportsMovement.atXiangqi(maid)
                 && !MaidSportsMovement.atVolley(maid)

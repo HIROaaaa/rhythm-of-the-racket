@@ -47,49 +47,81 @@ public abstract class CameraMixin {
 	@Shadow
 	protected abstract void setRotation(float yaw, float pitch);
 
+	@org.spongepowered.asm.mixin.Unique
+	private static boolean ballsports$sightlineClear(net.minecraft.client.MinecraftClient mc,
+													 Entity focusedEntity, Vec3d focus, Vec3d eye) {
+		Vec3d ray = eye.subtract(focus);
+		int steps = Math.max(1, (int)Math.ceil(ray.length() / 0.12));
+		for (int i = 1; i <= steps; i++) {
+			double frac = i / (double)steps;
+			Vec3d point = focus.add(ray.multiply(frac));
+			net.minecraft.util.math.Box lens = new net.minecraft.util.math.Box(point, point).expand(0.16);
+			if (!io.github.hiroaaaa.ballsports.core.util.LoadedArea.loaded(mc.world, lens)
+					|| mc.world.getBlockCollisions(focusedEntity, lens).iterator().hasNext()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	@Inject(method = "update", at = @At("TAIL"))
 	private void ballsports$onCameraUpdate(BlockView area, Entity focusedEntity, boolean thirdPerson,
 										   boolean inverseView, float tickDelta, CallbackInfo ci) {
 		net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
-		MoleRouletteBlockEntity machine = MoleRouletteClient.getActiveMachine(mc);
+		MoleRouletteBlockEntity machine = MoleRouletteClient.getCameraMachine(mc);
 		if (machine != null && focusedEntity == mc.player) {
 			if (MoleRouletteClient.externalCamera()) {
 				MoleRouletteClientAnimator.ResolveAnim anim = MoleRouletteClientAnimator.getMachineAnim(machine.getPos());
 				if (anim == null) return;
 				this.thirdPerson = true;
-				Vec3d[] shot = MoleRouletteClientAnimator.camera(anim);
-				Vec3d focus = shot[0];
-				Vec3d ray = shot[1].subtract(focus);
-				// Multi-point sightline avoidance: if low walls block the primary ray, probe higher sightlines.
-				Vec3d chosenRay = ray;
-				Vec3d eye = focus;
-				double bestClear = -1.0;
-				for (double lift : new double[]{0.0, 0.75, 1.5, 2.25}) {
-					Vec3d candidate = ray.add(0.0, lift, 0.0);
-					double clearFrac = 1.0;
-					Vec3d lastClear = focus;
-					int steps = Math.max(1, (int)Math.ceil(candidate.length() / 0.1));
-					for (int i = 1; i <= steps; i++) {
-						double frac = i / (double)steps;
-						Vec3d point = focus.add(candidate.multiply(frac));
-						net.minecraft.util.math.Box lens = new net.minecraft.util.math.Box(point, point).expand(0.16);
-						if (!io.github.hiroaaaa.ballsports.core.util.LoadedArea.loaded(mc.world, lens)
-								|| mc.world.getBlockCollisions(focusedEntity, lens).iterator().hasNext()) {
-							clearFrac = (i - 1) / (double)steps;
-							break;
+				Vec3d[] sideCands = MoleRouletteClientAnimator.sideCameraCandidates(anim);
+				Vec3d focus;
+				Vec3d eye;
+				if (sideCands != null) {
+					// Smart wall flip: try primary 90-deg side, then flip to opposite 90-deg side BEFORE lifting/zooming.
+					focus = sideCands[0];
+					final Vec3d fRef = focus;
+					double[][] rel = new double[][]{
+							{focus.x, focus.y, focus.z},
+							{sideCands[1].x, sideCands[1].y, sideCands[1].z},
+							{sideCands[2].x, sideCands[2].y, sideCands[2].z}
+					};
+					double[] picked = io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry.chooseSideCamera(
+							rel, pt -> ballsports$sightlineClear(mc, focusedEntity, fRef, new Vec3d(pt[0], pt[1], pt[2])));
+					eye = new Vec3d(picked[0], picked[1], picked[2]);
+				} else {
+					Vec3d[] shot = MoleRouletteClientAnimator.camera(anim);
+					focus = shot[0];
+					Vec3d ray = shot[1].subtract(focus);
+					eye = focus;
+					double bestClear = -1.0;
+					for (double lift : new double[]{0.0, 0.75, 1.5, 2.25}) {
+						Vec3d candidate = ray.add(0.0, lift, 0.0);
+						double clearFrac = 1.0;
+						Vec3d lastClear = focus;
+						int steps = Math.max(1, (int)Math.ceil(candidate.length() / 0.1));
+						for (int i = 1; i <= steps; i++) {
+							double frac = i / (double)steps;
+							Vec3d point = focus.add(candidate.multiply(frac));
+							net.minecraft.util.math.Box lens = new net.minecraft.util.math.Box(point, point).expand(0.16);
+							if (!io.github.hiroaaaa.ballsports.core.util.LoadedArea.loaded(mc.world, lens)
+									|| mc.world.getBlockCollisions(focusedEntity, lens).iterator().hasNext()) {
+								clearFrac = (i - 1) / (double)steps;
+								break;
+							}
+							lastClear = point;
 						}
-						lastClear = point;
+						if (clearFrac > bestClear) {
+							bestClear = clearFrac;
+							eye = lastClear;
+						}
+						if (clearFrac >= 0.99) break;
 					}
-					if (clearFrac > bestClear) {
-						bestClear = clearFrac;
-						chosenRay = candidate;
-						eye = lastClear;
-					}
-					if (clearFrac >= 0.99) break;
 				}
+				Vec3d viewRay = eye.subtract(focus);
 				setPos(eye.x, eye.y, eye.z);
-				setRotation((float)Math.toDegrees(Math.atan2(chosenRay.x, -chosenRay.z)),
-						(float)Math.toDegrees(Math.atan2(chosenRay.y, chosenRay.horizontalLength())));
+				setRotation((float)Math.toDegrees(Math.atan2(viewRay.x, -viewRay.z)),
+						(float)Math.toDegrees(Math.atan2(viewRay.y, viewRay.horizontalLength())));
 				return;
 			}
 			if (machine.getClientHiderEntityId() == focusedEntity.getId()) {

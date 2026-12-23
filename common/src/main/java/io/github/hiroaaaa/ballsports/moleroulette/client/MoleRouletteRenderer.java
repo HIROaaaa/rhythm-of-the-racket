@@ -105,11 +105,20 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             drawFlatRing(matrices.peek(), vc, 0.0F, podiumY + 0.008F, 0.0F, 0.43F, 0.045F, ringColor, 0xF000F0);
         } else {
             io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode m = entity.getSelectedMode();
-            String badge = m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.PVM
-                    ? "PvM · " + net.minecraft.text.Text.translatable(entity.getAiDifficulty().getTranslationKey()).getString()
-                    : "PvP";
-            drawFloatingLabel(matrices, consumers, badge, 0.0F, podiumY + 0.52F, 0.0F,
-                    m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.PVM ? 0xFF7DD3FC : 0xFFFDE68A, 0.015F);
+            String badge;
+            int badgeCol;
+            if (m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.MVM) {
+                badge = "MvM · " + net.minecraft.text.Text.translatable(entity.getSideDifficulty(0).getTranslationKey()).getString()
+                        + "/" + net.minecraft.text.Text.translatable(entity.getSideDifficulty(1).getTranslationKey()).getString();
+                badgeCol = 0xFFE879F9;
+            } else if (m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.PVM) {
+                badge = "PvM · " + net.minecraft.text.Text.translatable(entity.getAiDifficulty().getTranslationKey()).getString();
+                badgeCol = 0xFF7DD3FC;
+            } else {
+                badge = "PvP";
+                badgeCol = 0xFFFDE68A;
+            }
+            drawFloatingLabel(matrices, consumers, badge, 0.0F, podiumY + 0.52F, 0.0F, badgeCol, 0.015F);
             vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(ATLAS));
         }
 
@@ -315,7 +324,8 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 && tick >= EMERGE && tick < LAUNCH+5;
         boolean swing = victim != anim.isHit && !(anim.isHit && fox) && tick < hitstopEnd(anim.heavy)+6;
         boolean sweep = fox && !anim.isHit && !victim && tailWhipArcAlpha(tick) > 0.01F;
-        if (!counter && !swing && !sweep) return;
+        boolean kickRing = anim.isFlyingKick() && !victim && tick >= KICK_SNAP + 1 && tick < KICK_LAUNCH + 4;
+        if (!counter && !swing && !sweep && !kickRing) return;
         net.minecraft.util.math.Vec3d origin = net.minecraft.util.math.Vec3d.ofBottomCenter(anim.pos)
                 .subtract(actor.getLerpedPos(delta));
         m.push();
@@ -355,8 +365,25 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 m.translate(0, -.34, -.17);
                 trim(m, vc, -.045F, -.46F, -.045F, .045F, .36F, .045F, 0xA45A2B, light);
                 trim(m, vc, -.28F, .18F, -.17F, .28F, .5F, .17F, 0xDE9143, light);
+            } else if (kickRing) {
+                // Crisp translucent white/pale-cyan wind-pressure ring right at the kicking foot sole.
+                float alpha = tick <= KICK_CONTACT
+                        ? 0.55F + 0.35F * progress(tick, KICK_SNAP, KICK_CONTACT)
+                        : 0.90F * (1.0F - progress(tick, KICK_CONTACT, KICK_LAUNCH + 4));
+                double[] contact = MoleRouletteGeometry.counterContact(
+                        anim.resolveRealHole, anim.resolveTargetHole, anim.facing, anim.variant, tick);
+                double px = path[0] * 0.25 + contact[0] * 0.75;
+                double pz = path[2] * 0.25 + contact[2] * 0.75;
+                double py = Math.max(MoleRouletteGeometry.DECK_Y + 0.55, contact[1]);
+                m.translate(px, py, pz);
+                m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
+                m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90.0F));
+                float r = 0.28F + 0.24F * progress(tick, KICK_CONTACT, KICK_LAUNCH + 4);
+                VertexConsumer trans = buffers.getBuffer(RenderLayer.getEntityTranslucent(ATLAS));
+                drawFlatRingAlpha(m.peek(), trans, 0.0F, 0.0F, 0.0F, r, 0.065F, 0xD8F6FF, alpha, 0xF000F0);
+                drawFlatRingAlpha(m.peek(), trans, 0.0F, 0.03F, 0.0F, r * 0.72F, 0.045F, 0xFFFFFF, alpha * 0.85F, 0xF000F0);
             } else {
-                // Bold translucent golden-orange 3D fan slash arc + decaying afterimage ribbons.
+                // Subtle low-opacity trailing wind ribbon strictly BEHIND the real fox tail's sweeping edge.
                 float alpha = tailWhipArcAlpha(tick);
                 m.translate(path[0], path[1] + 0.88, path[2]);
                 m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
@@ -513,16 +540,56 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         }
     }
 
+    private static void drawFlatRingAlpha(MatrixStack.Entry e, VertexConsumer vc,
+                                          float cx, float y, float cz, float radius, float thickness,
+                                          int rgb, float alpha, int light) {
+        if (alpha <= 0.01F) return;
+        float cr = ((rgb >> 16) & 255) / 255.0F;
+        float cg = ((rgb >> 8) & 255) / 255.0F;
+        float cb = (rgb & 255) / 255.0F;
+        int segs = 20;
+        float inner = Math.max(0.02F, radius - thickness);
+        for (int i = 0; i < segs; i++) {
+            double a0 = (Math.PI * 2.0 * i) / segs;
+            double a1 = (Math.PI * 2.0 * (i + 1)) / segs;
+            float x0i = cx + (float) Math.cos(a0) * inner;
+            float z0i = cz + (float) Math.sin(a0) * inner;
+            float x0o = cx + (float) Math.cos(a0) * radius;
+            float z0o = cz + (float) Math.sin(a0) * radius;
+            float x1i = cx + (float) Math.cos(a1) * inner;
+            float z1i = cz + (float) Math.sin(a1) * inner;
+            float x1o = cx + (float) Math.cos(a1) * radius;
+            float z1o = cz + (float) Math.sin(a1) * radius;
+            vc.vertex(e, x0i, y, z0i).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
+                    .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, 1, 0);
+            vc.vertex(e, x0o, y, z0o).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
+                    .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, 1, 0);
+            vc.vertex(e, x1o, y, z1o).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
+                    .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, 1, 0);
+            vc.vertex(e, x1i, y, z1i).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
+                    .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, 1, 0);
+            vc.vertex(e, x1i, y, z1i).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
+                    .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, -1, 0);
+            vc.vertex(e, x1o, y, z1o).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
+                    .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, -1, 0);
+            vc.vertex(e, x0o, y, z0o).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
+                    .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, -1, 0);
+            vc.vertex(e, x0i, y, z0i).color(cr, cg, cb, alpha).texture(0.558F, 0.12F)
+                    .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, 0, -1, 0);
+        }
+    }
+
     private static void drawTailWhipArc(MatrixStack.Entry e, VertexConsumer vc, float alpha, float tick) {
         if (alpha <= 0.01F) return;
-        float sweepSpan = (float)Math.toRadians(172.0);
-        float headAngle = (float)Math.toRadians(115.0) - progress(tick, COUNTER - 2, COUNTER + 2) * sweepSpan * 0.25F;
-        int segs = 16;
-        // Three stacked ribbons: bright white-gold core + two decaying golden-orange afterimages.
+        // Thin trailing wind-pressure ribbon lagging ~18 deg behind the real tail so the tail model leads cleanly.
+        float sweepSpan = (float)Math.toRadians(92.0);
+        float sp = tailWhipSweepProgress(tick);
+        float tailCurrent = -1.16F + 2.88F * sp;
+        float trailHead = tailCurrent - (float)Math.toRadians(18.0);
+        int segs = 12;
         float[][] layers = {
-                {0.0F, 0.72F, 1.58F, 1.0F, 0.94F, 0.62F, 0.85F},
-                {0.10F, 0.56F, 1.82F, 1.0F, 0.60F, 0.14F, 0.60F},
-                {-0.08F, 0.88F, 1.44F, 0.98F, 0.42F, 0.08F, 0.40F}
+                {0.0F, 1.04F, 1.34F, 1.0F, 0.88F, 0.56F, 0.90F},
+                {0.04F, 1.24F, 1.48F, 1.0F, 0.64F, 0.18F, 0.55F}
         };
         for (float[] l : layers) {
             float y = l[0], rIn = l[1], rOut = l[2];
@@ -530,28 +597,27 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             for (int i = 0; i < segs; i++) {
                 float u0 = i / (float)segs;
                 float u1 = (i + 1) / (float)segs;
-                float a0 = headAngle - sweepSpan * u0;
-                float a1 = headAngle - sweepSpan * u1;
+                float a0 = trailHead - sweepSpan * u0;
+                float a1 = trailHead - sweepSpan * u1;
                 float w0 = Math.max(0.0F, 1.0F - u0) * layerA;
                 float w1 = Math.max(0.0F, 1.0F - u1) * layerA;
                 float c0 = (float)Math.cos(a0), s0 = (float)Math.sin(a0);
                 float c1 = (float)Math.cos(a1), s1 = (float)Math.sin(a1);
-                vc.vertex(e, s0 * rIn, y, c0 * rIn).color(cr, cg, cb, w0 * 0.55F).texture(0.558F, 0.12F)
+                vc.vertex(e, s0 * rIn, y, c0 * rIn).color(cr, cg, cb, w0 * 0.35F).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, 1, 0);
                 vc.vertex(e, s0 * rOut, y, c0 * rOut).color(cr, cg, cb, w0).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, 1, 0);
                 vc.vertex(e, s1 * rOut, y, c1 * rOut).color(cr, cg, cb, w1).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, 1, 0);
-                vc.vertex(e, s1 * rIn, y, c1 * rIn).color(cr, cg, cb, w1 * 0.55F).texture(0.558F, 0.12F)
+                vc.vertex(e, s1 * rIn, y, c1 * rIn).color(cr, cg, cb, w1 * 0.35F).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, 1, 0);
-                // Double-sided underside so camera angles from below also see the slash arc.
-                vc.vertex(e, s1 * rIn, y, c1 * rIn).color(cr, cg, cb, w1 * 0.55F).texture(0.558F, 0.12F)
+                vc.vertex(e, s1 * rIn, y, c1 * rIn).color(cr, cg, cb, w1 * 0.35F).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, -1, 0);
                 vc.vertex(e, s1 * rOut, y, c1 * rOut).color(cr, cg, cb, w1).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, -1, 0);
                 vc.vertex(e, s0 * rOut, y, c0 * rOut).color(cr, cg, cb, w0).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, -1, 0);
-                vc.vertex(e, s0 * rIn, y, c0 * rIn).color(cr, cg, cb, w0 * 0.55F).texture(0.558F, 0.12F)
+                vc.vertex(e, s0 * rIn, y, c0 * rIn).color(cr, cg, cb, w0 * 0.35F).texture(0.558F, 0.12F)
                         .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, -1, 0);
             }
         }

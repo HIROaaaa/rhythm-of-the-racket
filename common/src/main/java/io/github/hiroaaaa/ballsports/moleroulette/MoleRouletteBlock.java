@@ -143,12 +143,14 @@ public class MoleRouletteBlock extends BlockWithEntity {
         MoleRouletteBlockEntity machine = (MoleRouletteBlockEntity) be;
         ServerPlayerEntity sp = (ServerPlayerEntity) player;
 
+        // Shift + right-click on any of the 27 machine blocks opens the settings screen (idle or active).
+        if (sp.isSneaking()) {
+            machine.sendSettingsToPlayer(sp, true);
+            return ActionResult.SUCCESS;
+        }
+
         if (!machine.isRunning()) {
-            if (sp.isSneaking()) {
-                machine.cycleMode(sp);
-            } else {
-                machine.tryJoinOrStart(sp);
-            }
+            machine.tryJoinOrStart(sp);
             return ActionResult.SUCCESS;
         }
 

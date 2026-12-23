@@ -177,25 +177,168 @@ public final class MoleRouletteGeometry {
         return new double[]{h[0],doll ? FLOOR_Y : y,h[1]};
     }
 
+    /** Horizontal unit tangent matching the Wine Fox tail whip sweep direction (coiled -> strike side). */
+    public static double[] whipTangent(int hole, int facing) {
+        double[] v = direction(hole, facing);
+        // Fox faces toward center (-v[0], -v[1]); right-hand clear outer side is (v[1], -v[0]);
+        // horizontal sweep carries attacker along opposite tangent (-v[1], v[0]).
+        return new double[]{-v[1], v[0]};
+    }
+
+    /**
+     * Pure geometric camera candidates for the DODGE_TAUNT 90-degree side-scrolling fighting view:
+     * returns {focus[3], eyeSideA[3], eyeSideB[3]} relative to cabinet bottom center.
+     */
+    public static double[][] kickSideCamera(int realHole, int facing, double[] kickerLocalPos, double distance) {
+        double[] h = holeOffset(realHole, facing);
+        double len = Math.max(1e-6, Math.hypot(h[0], h[1]));
+        // Horizontal strike axis from hider's real hole toward central attacker podium.
+        double dx = -h[0] / len;
+        double dz = -h[1] / len;
+        // Exact perpendicular 90-degree side normals.
+        double ax = -dz, az = dx;
+        double bx = dz, bz = -dx;
+        double kx = kickerLocalPos != null ? kickerLocalPos[0] : h[0] * 0.55;
+        double kz = kickerLocalPos != null ? kickerLocalPos[2] : h[1] * 0.55;
+        double fx = kx * 0.50;
+        double fy = DECK_Y + 1.04;
+        double fz = kz * 0.50;
+        double camY = DECK_Y + 1.38;
+        return new double[][]{
+                {fx, fy, fz},
+                {fx + ax * distance, camY, fz + az * distance},
+                {fx + bx * distance, camY, fz + bz * distance}
+        };
+    }
+
+    /**
+     * Picks the clear 90-degree side camera: prefers sideA, flips cleanly to sideB when sideA is blocked,
+     * and only falls back to elevated/closer clearance if both sides are obstructed.
+     */
+    public static double[] chooseSideCamera(double[][] candidates, java.util.function.Predicate<double[]> isClear) {
+        double[] focus = candidates[0];
+        double[] sideA = candidates[1];
+        double[] sideB = candidates[2];
+        if (isClear == null || isClear.test(sideA)) return sideA;
+        if (isClear.test(sideB)) return sideB;
+        double[] chosen = sideA;
+        double[] best = sideA;
+        for (double[] side : new double[][]{sideA, sideB}) {
+            double rx = side[0] - focus[0], ry = side[1] - focus[1], rz = side[2] - focus[2];
+            for (double lift : new double[]{0.65, 1.30}) {
+                double[] lifted = new double[]{focus[0] + rx, focus[1] + ry + lift, focus[2] + rz};
+                if (isClear.test(lifted)) return lifted;
+            }
+            for (double scale : new double[]{0.75, 0.55}) {
+                double[] closer = new double[]{focus[0] + rx * scale, focus[1] + ry + 0.35, focus[2] + rz * scale};
+                if (isClear.test(closer)) {
+                    best = closer;
+                    return best;
+                }
+            }
+        }
+        return chosen;
+    }
+
+    /** Elevated oblique side medium-close-up camera for WINE_FOX_TAIL_WHIP kept on the clear tail side. */
+    public static double[][] whipCameraCandidates(int realHole, int facing) {
+        double[] h = holeOffset(realHole, facing);
+        double len = Math.max(1e-6, Math.hypot(h[0], h[1]));
+        double dx = -h[0] / len;
+        double dz = -h[1] / len;
+        // Look from the outer tail-unfolding side slightly forward toward center so skirt/body never occlude tail.
+        double sx = dz, sz = -dx;
+        double fx = h[0] * 0.36;
+        double fy = DECK_Y + 0.96;
+        double fz = h[1] * 0.36;
+        double camY = DECK_Y + 1.88;
+        double sideDist = 3.55;
+        double fwdDist = 1.45;
+        return new double[][]{
+                {fx, fy, fz},
+                {fx + sx * sideDist + dx * fwdDist, camY, fz + sz * sideDist + dz * fwdDist},
+                {fx - sx * sideDist + dx * fwdDist, camY, fz - sz * sideDist + dz * fwdDist}
+        };
+    }
+
     public static double[] counterPosition(int hole, int strike, int yaw, AnimationVariant variant, double tick) {
         boolean fox = variant.isWineFoxSpecial(), bonk = variant == AnimationVariant.MAID_BONK;
         double[] h = holeOffset(hole,yaw), v = direction(bonk ? strike : hole,yaw);
+        if (fox) {
+            // Stage 1-3: quick leap out beside attacker, hold planted for clear showcase -> sweep -> hitstop,
+            // then ease smoothly back to central podium after attacker launches.
+            double u = progress(tick, IMPACT, WHIP_WINDUP);
+            double ease = u * u * (3.0 - 2.0 * u);
+            double land = progress(tick, WHIP_LAUNCH, WHIP_LAND);
+            double landEase = land * land * (3.0 - 2.0 * land);
+            double sideShift = 0.42 * (1.0 - landEase);
+            double reach = 1.04;
+            double x = h[0] * (1.0 - ease) + (reach * v[0] - v[1] * sideShift) * ease;
+            double z = h[1] * (1.0 - ease) + (reach * v[1] + v[0] * sideShift) * ease;
+            double y = FLOOR_Y + (PODIUM - FLOOR_Y) * ease + 1.65 * u * (1.0 - u);
+            return new double[]{x * (1.0 - landEase), y * (1.0 - landEase) + PODIUM * landEase, z * (1.0 - landEase)};
+        }
+        if (!bonk) {
+            // DODGE_TAUNT Rider Kick:
+            // [IMPACT..KICK_CROUCH_END]: crouch & leap high up to attacker chest height.
+            // [KICK_SNAP..KICK_CONTACT]: clear 10-tick horizontal flying kick dash toward attacker chest.
+            // [KICK_CONTACT..KICK_LAUNCH]: hold foot planted flush against attacker chest (8-tick hitstop).
+            // [KICK_LAUNCH..KICK_LAND]: stylish rebound back onto central podium.
+            double rise = progress(tick, IMPACT, KICK_CROUCH_END);
+            double dash = progress(tick, KICK_SNAP, KICK_CONTACT);
+            double dashEase = 1.0 - Math.pow(1.0 - dash, 2.1);
+            double land = progress(tick, KICK_LAUNCH, KICK_LAND);
+            double landEase = land * land * (3.0 - 2.0 * land);
+            double holdDist = 0.90; // hip 0.90 from center -> straight right leg (~0.72) touches chest flush
+            double leapX = h[0] * (1.0 - 0.12 * rise);
+            double leapZ = h[1] * (1.0 - 0.12 * rise);
+            double kickX = leapX * (1.0 - dashEase) + (holdDist * v[0]) * dashEase;
+            double kickZ = leapZ * (1.0 - dashEase) + (holdDist * v[1]) * dashEase;
+            double kickY;
+            if (tick < KICK_CROUCH_END) {
+                double emergeU = progress(tick, IMPACT, EMERGE);
+                double leapU = progress(tick, EMERGE, KICK_CROUCH_END);
+                kickY = FLOOR_Y + (DECK_Y - 0.25 - FLOOR_Y) * emergeU
+                        + (PODIUM + 0.30 - (DECK_Y - 0.25)) * (leapU * leapU * (3.0 - 2.0 * leapU));
+            } else {
+                kickY = PODIUM + 0.30 + 0.18 * Math.sin(Math.PI * dash);
+            }
+            if (land > 0) {
+                double backHop = 0.72 * Math.sin(Math.PI * land);
+                double arc = 0.45 * Math.sin(Math.PI * land);
+                double rx = kickX * (1.0 - landEase) + (backHop * v[0]) * (1.0 - landEase * 0.3);
+                double rz = kickZ * (1.0 - landEase) + (backHop * v[1]) * (1.0 - landEase * 0.3);
+                // Smoothly finish cleanly at podium center.
+                return new double[]{
+                        rx * (1.0 - landEase),
+                        kickY * (1.0 - landEase) + PODIUM * landEase + arc,
+                        rz * (1.0 - landEase)
+                };
+            }
+            return new double[]{kickX, Math.max(FLOOR_Y, kickY), kickZ};
+        }
         double u = progress(tick,EMERGE,COUNTER), land = progress(tick,LAUNCH,LAND);
-        double arc = (bonk ? .84 : .18)*Math.sin(Math.PI*u);
-        double reach = bonk ? -.65 : fox ? 1.02 : .75;
+        double arc = .84*Math.sin(Math.PI*u);
+        double reach = -.65;
         double x = h[0]*(1-u)+reach*v[0]*u-v[1]*arc;
         double z = h[1]*(1-u)+reach*v[1]*u+v[0]*arc;
         double y = FLOOR_Y+(PODIUM-FLOOR_Y)*progress(tick,IMPACT,EMERGE)
-                + (bonk ? .13 : fox ? .25 : .29)*u+(bonk ? 1.2 : 3.8)*u*(1-u);
+                + .13*u+1.2*u*(1-u);
         return new double[]{x*(1-land),y*(1-land)+PODIUM*land,z*(1-land)};
     }
 
     public static double[] counterContact(int hole, int strike, int yaw, AnimationVariant variant, double tick) {
         boolean bonk = variant == AnimationVariant.MAID_BONK;
+        boolean fox = variant.isWineFoxSpecial();
         double[] p = counterPosition(hole,strike,yaw,variant,tick), v = direction(bonk ? strike : hole,yaw);
-        double distance = bonk ? .51 : variant.isWineFoxSpecial() ? -1.02 : -.75;
-        return new double[]{p[0]+v[0]*distance,p[1]+(bonk ? 1.43 : variant.isWineFoxSpecial() ? .79 : .75),
-                p[2]+v[1]*distance};
+        if (bonk) {
+            return new double[]{p[0]+v[0]*.51, p[1]+1.43, p[2]+v[1]*.51};
+        }
+        if (fox) {
+            return new double[]{0.0, CHEST, 0.0};
+        }
+        // Flying kick contact is right at the central attacker's chest center.
+        return new double[]{v[0] * 0.16, CHEST, v[1] * 0.16};
     }
 
     public static double roleHeight(MolePhase phase, int attacker, int side) {

@@ -63,9 +63,15 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     private MoleGameMode selectedMode = MoleGameMode.PVM;
     private MoleAiDifficulty aiDifficulty = MoleAiDifficulty.NORMAL;
+    private MoleAiDifficulty diff0 = MoleAiDifficulty.NORMAL;
+    private MoleAiDifficulty diff1 = MoleAiDifficulty.NORMAL;
     private UUID side0Uuid;
     private UUID side1Uuid;
-    private UUID maidId;
+    private boolean side0IsMaid;
+    private boolean side1IsMaid;
+    private UUID starterUuid;
+    private UUID draftMaid0Uuid;
+    private UUID draftMaid1Uuid;
     private String side0Name = "";
     private String side1Name = "";
     private Vec3d side0ReturnPos;
@@ -80,6 +86,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     // Client mirror snapshot (safe role-scoped view from S2C_SYNC)
     private MoleViewSnapshot clientView;
+    private MoleAiDifficulty clientDiff0 = MoleAiDifficulty.NORMAL;
+    private MoleAiDifficulty clientDiff1 = MoleAiDifficulty.NORMAL;
     private String clientSide0Name = "";
     private String clientSide1Name = "";
     private int clientSide0EntityId = -1;
@@ -118,8 +126,32 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         return world != null && world.isClient && clientView != null ? clientView.aiDifficulty : aiDifficulty;
     }
 
+    public MoleAiDifficulty getSideDifficulty(int side) {
+        if (world != null && world.isClient) {
+            return side == 0 ? clientDiff0 : clientDiff1;
+        }
+        return side == 0 ? diff0 : diff1;
+    }
+
     public UUID getMaidId() {
-        return maidId;
+        if (side1IsMaid && side1Uuid != null) return side1Uuid;
+        if (side0IsMaid && side0Uuid != null) return side0Uuid;
+        return null;
+    }
+
+    public boolean isSideMaid(int side) {
+        return side == 0 ? (side0IsMaid && side0Uuid != null) : (side == 1 && side1IsMaid && side1Uuid != null);
+    }
+
+    public boolean hasAnyMaid() {
+        return isSideMaid(0) || isSideMaid(1);
+    }
+
+    public boolean isMaidBound(UUID maidId) {
+        if (maidId == null) {
+            return false;
+        }
+        return (side0IsMaid && maidId.equals(side0Uuid)) || (side1IsMaid && maidId.equals(side1Uuid));
     }
 
     public boolean isParticipant(UUID id) {
@@ -177,30 +209,334 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             player.sendMessage(Text.translatable("message.ballsports.mole_roulette.busy").formatted(Formatting.YELLOW), true);
             return;
         }
-        // Single-gesture 4-state cycle: PvM Easy -> PvM Normal -> PvM Hard -> PvP -> PvM Easy.
-        if (selectedMode == MoleGameMode.PVM) {
-            if (aiDifficulty == MoleAiDifficulty.HARD) {
-                selectedMode = MoleGameMode.PVP;
-                aiDifficulty = MoleAiDifficulty.NORMAL;
-            } else {
-                aiDifficulty = aiDifficulty.next();
-            }
-        } else {
-            selectedMode = MoleGameMode.PVM;
-            aiDifficulty = MoleAiDifficulty.EASY;
+        selectedMode = selectedMode.next();
+        if (selectedMode == MoleGameMode.PVP) {
+            draftMaid0Uuid = null;
+            draftMaid1Uuid = null;
+        } else if (selectedMode == MoleGameMode.PVM) {
+            draftMaid0Uuid = null;
         }
         engine.setMode(selectedMode);
         engine.setAiDifficulty(aiDifficulty);
         markDirty();
         broadcastSync();
-        if (selectedMode == MoleGameMode.PVM) {
-            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.mode_pvm_switched",
-                    Text.translatable(aiDifficulty.getTranslationKey())).formatted(Formatting.AQUA), true);
-        } else {
-            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.mode_switched",
-                    Text.translatable(selectedMode.getTranslationKey())).formatted(Formatting.AQUA), true);
-        }
+        sendSettingsToPlayer(player, false);
         playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_HAT.value(), 0.40F, 1.35F);
+    }
+
+    private boolean canManageDifficulty(ServerPlayerEntity player) {
+        if (!engine.isRunning()) return true;
+        if (player == null) return false;
+        return isParticipant(player.getUuid())
+                || player.getUuid().equals(starterUuid)
+                || player.hasPermissionLevel(2)
+                || (side0IsMaid && side1IsMaid);
+    }
+
+    private boolean canForceEnd(ServerPlayerEntity player) {
+        if (!engine.isRunning() || player == null) return false;
+        return isParticipant(player.getUuid())
+                || player.getUuid().equals(starterUuid)
+                || player.hasPermissionLevel(2);
+    }
+
+    public void setModeFromSettings(ServerPlayerEntity player, MoleGameMode mode) {
+        if (!(world instanceof ServerWorld) || player == null || mode == null) return;
+        if (engine.isRunning()) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.busy").formatted(Formatting.YELLOW), true);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        if (side0Uuid != null && !side0IsMaid && mode != MoleGameMode.PVP) {
+            side0Uuid = null;
+            side0Name = "";
+            MoleRouletteServer.untrack(this);
+        }
+        selectedMode = mode;
+        if (mode == MoleGameMode.PVP) {
+            draftMaid0Uuid = null;
+            draftMaid1Uuid = null;
+        } else if (mode == MoleGameMode.PVM) {
+            draftMaid0Uuid = null;
+        }
+        engine.setMode(selectedMode);
+        markDirty();
+        broadcastSync();
+        sendSettingsToPlayer(player, false);
+        playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_HAT.value(), 0.35F, 1.30F);
+    }
+
+    public void setDifficultyFromSettings(ServerPlayerEntity player, int side, MoleAiDifficulty diff) {
+        if (!(world instanceof ServerWorld) || player == null || diff == null) return;
+        if (!canManageDifficulty(player)) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.no_permission").formatted(Formatting.RED), true);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        if (side == 0) {
+            diff0 = diff;
+            engine.setSideAiDifficulty(0, diff);
+        } else if (side == 1) {
+            diff1 = diff;
+            aiDifficulty = diff;
+            engine.setSideAiDifficulty(1, diff);
+        } else {
+            aiDifficulty = diff;
+            diff0 = diff;
+            diff1 = diff;
+            engine.setAiDifficulty(diff);
+        }
+        markDirty();
+        broadcastSync();
+        sendSettingsToPlayer(player, false);
+        playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_HAT.value(), 0.32F, 1.45F);
+    }
+
+    public void selectMaidFromSettings(ServerPlayerEntity player, int side, UUID maidUuid) {
+        if (!(world instanceof ServerWorld) || player == null || (side != 0 && side != 1)) return;
+        if (engine.isRunning()) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.busy").formatted(Formatting.YELLOW), true);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        if (maidUuid == null) {
+            if (side == 0) draftMaid0Uuid = null;
+            else draftMaid1Uuid = null;
+            markDirty();
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        UUID other = side == 0 ? draftMaid1Uuid : draftMaid0Uuid;
+        if (maidUuid.equals(other)) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.duplicate_maid").formatted(Formatting.RED), true);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        ServerWorld sw = (ServerWorld) world;
+        Entity ent = sw.getEntity(maidUuid);
+        if (ent == null || !MoleRouletteServer.maidBridge.isMaidValidForGame(ent)
+                || MoleRouletteServer.isMaidBoundToOtherMachine(maidUuid, pos)) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.maid_unavailable").formatted(Formatting.YELLOW), true);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        if (side == 0) {
+            draftMaid0Uuid = maidUuid;
+            if (selectedMode != MoleGameMode.MVM) {
+                selectedMode = MoleGameMode.MVM;
+                engine.setMode(selectedMode);
+            }
+        } else {
+            draftMaid1Uuid = maidUuid;
+            if (selectedMode == MoleGameMode.PVP) {
+                selectedMode = MoleGameMode.PVM;
+                engine.setMode(selectedMode);
+            }
+        }
+        markDirty();
+        broadcastSync();
+        sendSettingsToPlayer(player, false);
+        playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.30F, 1.35F);
+    }
+
+    public void autoSelectMaidsFromSettings(ServerPlayerEntity player) {
+        if (!(world instanceof ServerWorld) || player == null) return;
+        if (engine.isRunning()) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.busy").formatted(Formatting.YELLOW), true);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        ServerWorld sw = (ServerWorld) world;
+        List<MoleRouletteServer.NearbyMaidEntry> list = MoleRouletteServer.maidBridge.listAvailableMaids(sw, pos, player);
+        if (list.size() < 2) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.need_two_maids").formatted(Formatting.YELLOW), true);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        selectedMode = MoleGameMode.MVM;
+        engine.setMode(selectedMode);
+        draftMaid0Uuid = list.get(0).id;
+        draftMaid1Uuid = list.get(1).id;
+        side0Uuid = null;
+        side0Name = "";
+        markDirty();
+        broadcastSync();
+        sendSettingsToPlayer(player, false);
+        playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.35F, 1.45F);
+    }
+
+    public void clearSeatsFromSettings(ServerPlayerEntity player) {
+        if (!(world instanceof ServerWorld) || player == null) return;
+        if (engine.isRunning()) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.busy").formatted(Formatting.YELLOW), true);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        draftMaid0Uuid = null;
+        draftMaid1Uuid = null;
+        side0Uuid = null;
+        side0Name = "";
+        side0IsMaid = false;
+        side1Uuid = null;
+        side1Name = "";
+        side1IsMaid = false;
+        MoleRouletteServer.untrack(this);
+        markDirty();
+        broadcastSync();
+        sendSettingsToPlayer(player, false);
+    }
+
+    public void startFromSettings(ServerPlayerEntity player) {
+        if (!(world instanceof ServerWorld) || player == null) return;
+        if (engine.isRunning()) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.busy").formatted(Formatting.YELLOW), true);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        ServerWorld sw = (ServerWorld) world;
+        if (selectedMode == MoleGameMode.MVM) {
+            Entity m0 = draftMaid0Uuid != null ? sw.getEntity(draftMaid0Uuid) : null;
+            Entity m1 = draftMaid1Uuid != null ? sw.getEntity(draftMaid1Uuid) : null;
+            if (m0 == null || m1 == null) {
+                List<MoleRouletteServer.NearbyMaidEntry> list = MoleRouletteServer.maidBridge.listAvailableMaids(sw, pos, player);
+                if (m0 == null && list.size() >= 1) {
+                    draftMaid0Uuid = list.get(0).id;
+                    m0 = sw.getEntity(draftMaid0Uuid);
+                }
+                if (m1 == null) {
+                    for (MoleRouletteServer.NearbyMaidEntry e : list) {
+                        if (!e.id.equals(draftMaid0Uuid)) {
+                            draftMaid1Uuid = e.id;
+                            m1 = sw.getEntity(draftMaid1Uuid);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!startMvmMatch(player, m0, m1)) {
+                player.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.need_two_maids").formatted(Formatting.YELLOW), true);
+            }
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        if (selectedMode == MoleGameMode.PVM) {
+            Entity maid = draftMaid1Uuid != null ? sw.getEntity(draftMaid1Uuid) : null;
+            if (maid == null || !MoleRouletteServer.maidBridge.isMaidValidForGame(maid)
+                    || MoleRouletteServer.isMaidBoundToOtherMachine(maid.getUuid(), pos)) {
+                maid = MoleRouletteServer.maidBridge.findAvailableMaid(sw, pos, player);
+            }
+            if (maid == null) {
+                player.sendMessage(Text.translatable("message.ballsports.mole_roulette.no_maid").formatted(Formatting.YELLOW), true);
+                sendSettingsToPlayer(player, false);
+                return;
+            }
+            startWithMaid(player, maid);
+            sendSettingsToPlayer(player, false);
+            return;
+        }
+        tryJoinOrStart(player);
+        sendSettingsToPlayer(player, false);
+    }
+
+    public boolean forceEndBy(ServerPlayerEntity player) {
+        if (!(world instanceof ServerWorld) || player == null || !engine.isRunning()) {
+            return false;
+        }
+        if (!canForceEnd(player)) {
+            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.no_permission").formatted(Formatting.RED), true);
+            sendSettingsToPlayer(player, false);
+            return false;
+        }
+        abortMatch("message.ballsports.mole_roulette.aborted_force");
+        sendSettingsToPlayer(player, false);
+        return true;
+    }
+
+    public void sendSettingsToPlayer(ServerPlayerEntity player, boolean openScreen) {
+        if (!(world instanceof ServerWorld) || player == null || player.isDisconnected()) {
+            return;
+        }
+        ServerWorld sw = (ServerWorld) world;
+        final List<MoleRouletteServer.NearbyMaidEntry> nearby =
+                MoleRouletteServer.maidBridge.listAvailableMaids(sw, pos, player);
+        final boolean running = engine.isRunning();
+        final UUID s0Uuid;
+        final UUID s1Uuid;
+        final String s0Name;
+        final String s1Name;
+        final byte s0Kind;
+        final byte s1Kind;
+        if (running) {
+            s0Uuid = side0Uuid;
+            s1Uuid = side1Uuid;
+            s0Name = side0Name == null ? "" : side0Name;
+            s1Name = side1Name == null ? "" : side1Name;
+            s0Kind = side0Uuid == null ? MoleRouletteNet.PARTICIPANT_EMPTY
+                    : (side0IsMaid ? MoleRouletteNet.PARTICIPANT_MAID : MoleRouletteNet.PARTICIPANT_PLAYER);
+            s1Kind = side1Uuid == null ? MoleRouletteNet.PARTICIPANT_EMPTY
+                    : (side1IsMaid ? MoleRouletteNet.PARTICIPANT_MAID : MoleRouletteNet.PARTICIPANT_PLAYER);
+        } else if (selectedMode == MoleGameMode.MVM) {
+            Entity m0 = draftMaid0Uuid != null ? sw.getEntity(draftMaid0Uuid) : null;
+            Entity m1 = draftMaid1Uuid != null ? sw.getEntity(draftMaid1Uuid) : null;
+            s0Uuid = m0 != null ? m0.getUuid() : null;
+            s1Uuid = m1 != null ? m1.getUuid() : null;
+            s0Name = m0 != null ? m0.getDisplayName().getString() : "";
+            s1Name = m1 != null ? m1.getDisplayName().getString() : "";
+            s0Kind = m0 != null ? MoleRouletteNet.PARTICIPANT_MAID : MoleRouletteNet.PARTICIPANT_EMPTY;
+            s1Kind = m1 != null ? MoleRouletteNet.PARTICIPANT_MAID : MoleRouletteNet.PARTICIPANT_EMPTY;
+        } else if (selectedMode == MoleGameMode.PVM) {
+            Entity m1 = draftMaid1Uuid != null ? sw.getEntity(draftMaid1Uuid) : null;
+            s0Uuid = player.getUuid();
+            s0Name = player.getName().getString();
+            s0Kind = MoleRouletteNet.PARTICIPANT_PLAYER;
+            s1Uuid = m1 != null ? m1.getUuid() : null;
+            s1Name = m1 != null ? m1.getDisplayName().getString() : "";
+            s1Kind = m1 != null ? MoleRouletteNet.PARTICIPANT_MAID : MoleRouletteNet.PARTICIPANT_EMPTY;
+        } else {
+            s0Uuid = side0Uuid;
+            s0Name = side0Name == null ? "" : side0Name;
+            s0Kind = side0Uuid != null ? MoleRouletteNet.PARTICIPANT_PLAYER : MoleRouletteNet.PARTICIPANT_EMPTY;
+            s1Uuid = null;
+            s1Name = "";
+            s1Kind = MoleRouletteNet.PARTICIPANT_EMPTY;
+        }
+        final boolean forceOk = canForceEnd(player);
+        final boolean modeOk = !running;
+        final boolean diffOk = canManageDifficulty(player);
+        final boolean seatOk = !running;
+        final boolean startOk = !running && (selectedMode != MoleGameMode.MVM
+                || (s0Uuid != null && s1Uuid != null && !s0Uuid.equals(s1Uuid)));
+
+        BallSportsServices.PLATFORM.sendToPlayer(player, MoleRouletteNet.S2C_SETTINGS, buf -> {
+            buf.writeBlockPos(pos);
+            buf.writeBoolean(openScreen);
+            buf.writeByte(selectedMode.getId());
+            buf.writeByte(engine.getPhase().getId());
+            buf.writeVarInt(engine.getRoundNumber());
+            buf.writeByte(engine.getHp(0));
+            buf.writeByte(engine.getHp(1));
+            buf.writeByte(diff0.getId());
+            buf.writeByte(diff1.getId());
+            buf.writeString(s0Name, 64);
+            buf.writeString(s1Name, 64);
+            buf.writeByte(s0Kind);
+            buf.writeByte(s1Kind);
+            buf.writeBoolean(s0Uuid != null);
+            if (s0Uuid != null) buf.writeUuid(s0Uuid);
+            buf.writeBoolean(s1Uuid != null);
+            if (s1Uuid != null) buf.writeUuid(s1Uuid);
+            buf.writeBoolean(forceOk);
+            buf.writeBoolean(modeOk);
+            buf.writeBoolean(diffOk);
+            buf.writeBoolean(seatOk);
+            buf.writeBoolean(startOk);
+            buf.writeVarInt(nearby.size());
+            for (MoleRouletteServer.NearbyMaidEntry entry : nearby) {
+                buf.writeUuid(entry.id);
+                buf.writeString(entry.name, 64);
+                buf.writeBoolean(entry.wineFox);
+            }
+        });
     }
 
     private boolean stageReady(ServerWorld sw, ServerPlayerEntity player) {
@@ -227,8 +563,16 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             return;
         }
         if (MoleRouletteServer.isProtected(player.getUuid())) return;
+        if (selectedMode == MoleGameMode.MVM) {
+            startFromSettings(player);
+            return;
+        }
         if (selectedMode == MoleGameMode.PVM) {
-            Entity maid = MoleRouletteServer.maidBridge.findAvailableMaid(sw, pos, player);
+            Entity maid = draftMaid1Uuid != null ? sw.getEntity(draftMaid1Uuid) : null;
+            if (maid == null || !MoleRouletteServer.maidBridge.isMaidValidForGame(maid)
+                    || MoleRouletteServer.isMaidBoundToOtherMachine(maid.getUuid(), pos)) {
+                maid = MoleRouletteServer.maidBridge.findAvailableMaid(sw, pos, player);
+            }
             if (maid == null) {
                 player.sendMessage(Text.translatable("message.ballsports.mole_roulette.no_maid").formatted(Formatting.YELLOW), true);
                 return;
@@ -267,7 +611,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         side1Uuid = player.getUuid();
         side1Name = player.getName().getString();
-        maidId = null;
+        side0IsMaid = false;
+        side1IsMaid = false;
+        starterUuid = side0Uuid;
         captureReturnStates(sw);
         engine.startMatch(MoleGameMode.PVP);
         onMatchStarted(sw);
@@ -281,38 +627,94 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             return false;
         }
         ServerWorld sw = (ServerWorld) world;
-        if (!stageReady(sw, player) || !MoleRouletteServer.maidBridge.isMaidValidForGame(maid)) {
+        if (!stageReady(sw, player) || !MoleRouletteServer.maidBridge.isMaidValidForGame(maid)
+                || MoleRouletteServer.isMaidBoundToOtherMachine(maid.getUuid(), pos)) {
             return false;
         }
         selectedMode = MoleGameMode.PVM;
         side0Uuid = player.getUuid();
         side0Name = player.getName().getString();
+        side0IsMaid = false;
         side1Uuid = maid.getUuid();
         side1Name = maid.getDisplayName().getString();
-        maidId = maid.getUuid();
+        side1IsMaid = true;
+        starterUuid = player.getUuid();
         captureReturnStates(sw);
-        MoleRouletteServer.maidBridge.onMaidReset(maidId);
+        MoleRouletteServer.maidBridge.onMaidReset(side1Uuid);
         MoleRouletteServer.maidBridge.onMaidPrepare(maid, centerPodiumPos());
-        engine.setAiDifficulty(aiDifficulty);
+        engine.setSideAiDifficulty(0, diff0);
+        engine.setSideAiDifficulty(1, diff1);
         engine.startMatch(MoleGameMode.PVM);
         onMatchStarted(sw);
         String persKey = MoleRouletteServer.maidBridge.getPersonalityKey(maid);
         player.sendMessage(Text.translatable("message.ballsports.mole_roulette.pvm_started",
                 side1Name, Text.translatable(persKey)).formatted(Formatting.LIGHT_PURPLE), false);
         player.sendMessage(Text.translatable("message.ballsports.mole_roulette.difficulty_active",
-                Text.translatable(aiDifficulty.getTranslationKey())).formatted(Formatting.AQUA), true);
+                Text.translatable(diff1.getTranslationKey())).formatted(Formatting.AQUA), true);
         MoleRouletteServer.maidBridge.onMaidEmotion(maid, MoleMaidEmotion.MATCH_START);
         MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.mole_roulette.start",
                 collectHumans(), SUBTITLE_RADIUS, false, true);
         return true;
     }
 
-    void reportTail(ServerPlayerEntity player, int hasTail) {
-        if (maidId != null && player.getUuid().equals(side0Uuid)
-                && (engine.getPhase() == MolePhase.SUPPLY
-                || engine.getPhase() == MolePhase.HIDE_PHASE
-                || engine.getPhase() == MolePhase.ATTACK_PHASE)) {
-            engine.setWineFoxSide(hasTail == 1 ? 1 : -1);
+    /**
+     * Starts an authoritative MvM (Maid vs Maid) match with zero human participants.
+     * Strictly forbids binding the same maid UUID to both seats.
+     */
+    public boolean startMvmMatch(ServerPlayerEntity initiator, Entity maid0, Entity maid1) {
+        if (!(world instanceof ServerWorld) || engine.isRunning() || initiator == null
+                || maid0 == null || maid1 == null) {
+            return false;
+        }
+        if (maid0.getUuid().equals(maid1.getUuid())) {
+            initiator.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.duplicate_maid").formatted(Formatting.RED), true);
+            return false;
+        }
+        ServerWorld sw = (ServerWorld) world;
+        if (!stageReady(sw, initiator)) {
+            return false;
+        }
+        if (!MoleRouletteServer.maidBridge.isMaidValidForGame(maid0)
+                || !MoleRouletteServer.maidBridge.isMaidValidForGame(maid1)
+                || MoleRouletteServer.isMaidBoundToOtherMachine(maid0.getUuid(), pos)
+                || MoleRouletteServer.isMaidBoundToOtherMachine(maid1.getUuid(), pos)
+                || MoleRouletteServer.isProtected(maid0.getUuid())
+                || MoleRouletteServer.isProtected(maid1.getUuid())) {
+            return false;
+        }
+        selectedMode = MoleGameMode.MVM;
+        side0Uuid = maid0.getUuid();
+        side1Uuid = maid1.getUuid();
+        side0IsMaid = true;
+        side1IsMaid = true;
+        side0Name = maid0.getDisplayName().getString();
+        side1Name = maid1.getDisplayName().getString();
+        starterUuid = initiator.getUuid();
+        captureReturnStates(sw);
+        MoleRouletteServer.maidBridge.onMaidReset(side0Uuid);
+        MoleRouletteServer.maidBridge.onMaidReset(side1Uuid);
+        MoleRouletteServer.maidBridge.onMaidPrepare(maid0, centerPodiumPos());
+        MoleRouletteServer.maidBridge.onMaidPrepare(maid1, sideStandPos(1));
+        engine.setSideAiDifficulty(0, diff0);
+        engine.setSideAiDifficulty(1, diff1);
+        engine.startMatch(MoleGameMode.MVM);
+        onMatchStarted(sw);
+        initiator.sendMessage(Text.translatable("message.ballsports.mole_roulette.mvm_started",
+                side0Name, side1Name).formatted(Formatting.LIGHT_PURPLE), false);
+        MoleRouletteServer.maidBridge.onMaidEmotion(maid0, MoleMaidEmotion.MATCH_START);
+        MoleRouletteServer.maidBridge.onMaidEmotion(maid1, MoleMaidEmotion.MATCH_START);
+        MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid0, "voice.ballsports.mole_roulette.start",
+                collectHumans(), SUBTITLE_RADIUS, false, true);
+        return true;
+    }
+
+    void reportTail(ServerPlayerEntity player, int side, int hasTail) {
+        if (player == null || (side != 0 && side != 1)) return;
+        if (!isSideMaid(side)) return;
+        MolePhase p = engine.getPhase();
+        if (p == MolePhase.SUPPLY || p == MolePhase.HIDE_PHASE
+                || p == MolePhase.ATTACK_PHASE || p == MolePhase.DISCARD_OVERFLOW) {
+            engine.setWineFoxForSide(side, hasTail == 1);
         }
     }
 
@@ -321,7 +723,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         pendingDecoyRevealHole = -1;
         MoleRouletteServer.track(this);
         // Wait for client model observation to confirm actual tail bones (excludes tailless skins like winefox_astronaut).
-        engine.setWineFoxSide(-1);
+        engine.setWineFoxMask(0);
         if (side0Uuid != null) MoleRouletteServer.setProtected(side0Uuid, true);
         if (side1Uuid != null) MoleRouletteServer.setProtected(side1Uuid, true);
         positionEntitiesForPhase(sw);
@@ -372,7 +774,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             be.animateResolve(sw);
         }
 
-        if (be.engine.isRunning() && be.maidId != null) {
+        if (be.engine.isRunning() && be.hasAnyMaid()) {
             be.tickMaidTurn(sw);
         }
 
@@ -414,78 +816,94 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             notifyHumans(sw, "message.ballsports.mole_roulette.match_end", Formatting.GOLD, winName);
             spawnParticles(sw, ParticleTypes.HAPPY_VILLAGER, pos.getX() + 0.5, pos.getY() + 1.35, pos.getZ() + 0.5,
                     18, 0.85, 0.35, 0.85);
-            if (maidId != null) {
-                Entity maid = sw.getEntity(maidId);
+            if (side0IsMaid && side1IsMaid && starterUuid != null) {
+                ServerPlayerEntity starter = findPlayer(sw, starterUuid);
+                if (starter != null && !starter.isDisconnected()
+                        && starter.squaredDistanceTo(Vec3d.ofCenter(pos)) <= SYNC_RADIUS_SQ) {
+                    starter.sendMessage(Text.translatable("message.ballsports.mole_roulette.match_end", winName)
+                            .formatted(Formatting.GOLD), false);
+                }
+            }
+            for (int ms = 0; ms <= 1; ms++) {
+                if (!isSideMaid(ms)) continue;
+                UUID mUuid = ms == 0 ? side0Uuid : side1Uuid;
+                Entity maid = sw.getEntity(mUuid);
                 if (maid != null) {
-                    MoleRouletteServer.maidBridge.onMaidEmotion(maid,
-                            winner == 1 ? MoleMaidEmotion.VICTORY : MoleMaidEmotion.DEFEAT);
-                    MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid,
-                            winner == 1 ? "voice.ballsports.mole_roulette.win" : "voice.ballsports.mole_roulette.lose",
-                            collectHumans(), SUBTITLE_RADIUS, false, true);
+                    boolean won = winner == ms;
+                    MoleRouletteServer.maidBridge.onMaidEmotion(maid, won ? MoleMaidEmotion.VICTORY : MoleMaidEmotion.DEFEAT);
+                    if (won || !(side0IsMaid && side1IsMaid)) {
+                        MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid,
+                                won ? "voice.ballsports.mole_roulette.win" : "voice.ballsports.mole_roulette.lose",
+                                collectHumans(), SUBTITLE_RADIUS, false, true);
+                    }
                 }
             }
         }
     }
 
     private void tickMaidTurn(ServerWorld sw) {
-        Entity maid = sw.getEntity(maidId);
-        if (maid == null || !maid.isAlive()) {
-            return;
-        }
-        int maidSide = 1;
         MolePhase p = engine.getPhase();
-        if (p == MolePhase.DISCARD_OVERFLOW) {
-            if (engine.tickMaidDiscard(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality.fromUuid(maidId), aiDifficulty)) {
-                if (engine.getPhase() != p) onPhaseChanged(sw, p, engine.getPhase());
-                broadcastSync();
-            }
-            return;
-        }
-        if (p == MolePhase.HIDE_PHASE && engine.getHiderSide() != maidSide) {
-            return;
-        }
-        if (p == MolePhase.ATTACK_PHASE && engine.getAttackerSide() != maidSide) {
-            return;
-        }
-        if (p != MolePhase.HIDE_PHASE && p != MolePhase.ATTACK_PHASE) {
-            return;
-        }
-        // Strictly pass ONLY the role-scoped view (never the engine or opponent secret hole).
-        MoleViewSnapshot view = engine.createView(maidSide);
-        MoleRouletteServer.MaidDecision decision = MoleRouletteServer.maidBridge.planNextMove(maid, view, aiDifficulty, sw.getTime());
-        if (decision == null || decision.kind == MoleRouletteServer.MaidDecision.Kind.WAIT) {
-            return;
-        }
-        switch (decision.kind) {
-            case USE_ITEM: {
-                MoleRouletteEngine.ActionResult res = engine.useItem(maidSide, decision.slot, decision.targetHole);
-                if (res == MoleRouletteEngine.ActionResult.OK) {
-                    drainAndDispatchEvents(sw);
+        for (int maidSide = 0; maidSide <= 1; maidSide++) {
+            if (!isSideMaid(maidSide)) continue;
+            UUID mUuid = maidSide == 0 ? side0Uuid : side1Uuid;
+            Entity maid = sw.getEntity(mUuid);
+            if (maid == null || !maid.isAlive()) continue;
+            MoleAiDifficulty sideDiff = engine.getAiDifficulty(maidSide);
+            if (p == MolePhase.DISCARD_OVERFLOW) {
+                if (engine.tickMaidDiscard(maidSide,
+                        io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality.fromUuid(mUuid), sideDiff)) {
+                    if (engine.getPhase() != p) {
+                        onPhaseChanged(sw, p, engine.getPhase());
+                        broadcastSync();
+                        break;
+                    }
                     broadcastSync();
                 }
-                break;
+                continue;
             }
-            case CONFIRM_HIDE: {
-                MoleRouletteEngine.ActionResult res = engine.confirmHide(maidSide, decision.targetHole);
-                if (res == MoleRouletteEngine.ActionResult.OK) {
-                    onPhaseChanged(sw, MolePhase.HIDE_PHASE, engine.getPhase());
-                    drainAndDispatchEvents(sw);
-                    broadcastSync();
+            if (p == MolePhase.HIDE_PHASE && engine.getHiderSide() != maidSide) continue;
+            if (p == MolePhase.ATTACK_PHASE && engine.getAttackerSide() != maidSide) continue;
+            if (p != MolePhase.HIDE_PHASE && p != MolePhase.ATTACK_PHASE) continue;
+            // Strictly pass ONLY the role-scoped view (never the engine or opponent secret hole).
+            MoleViewSnapshot view = engine.createView(maidSide);
+            MoleRouletteServer.MaidDecision decision =
+                    MoleRouletteServer.maidBridge.planNextMove(maid, view, sideDiff, sw.getTime());
+            if (decision == null || decision.kind == MoleRouletteServer.MaidDecision.Kind.WAIT) {
+                continue;
+            }
+            switch (decision.kind) {
+                case USE_ITEM: {
+                    MoleRouletteEngine.ActionResult res = engine.useItem(maidSide, decision.slot, decision.targetHole);
+                    if (res == MoleRouletteEngine.ActionResult.OK) {
+                        drainAndDispatchEvents(sw);
+                        broadcastSync();
+                    }
+                    break;
                 }
-                break;
-            }
-            case ATTACK_HOLE: {
-                MoleRouletteEngine.ActionResult res = engine.attackHole(maidSide, decision.targetHole);
-                if (res == MoleRouletteEngine.ActionResult.OK) {
-                    MoleRouletteServer.maidBridge.onMaidSwingArm(maid);
-                    onPhaseChanged(sw, MolePhase.ATTACK_PHASE, engine.getPhase());
-                    drainAndDispatchEvents(sw);
-                    broadcastSync();
+                case CONFIRM_HIDE: {
+                    MoleRouletteEngine.ActionResult res = engine.confirmHide(maidSide, decision.targetHole);
+                    if (res == MoleRouletteEngine.ActionResult.OK) {
+                        onPhaseChanged(sw, MolePhase.HIDE_PHASE, engine.getPhase());
+                        drainAndDispatchEvents(sw);
+                        broadcastSync();
+                        return;
+                    }
+                    break;
                 }
-                break;
+                case ATTACK_HOLE: {
+                    MoleRouletteEngine.ActionResult res = engine.attackHole(maidSide, decision.targetHole);
+                    if (res == MoleRouletteEngine.ActionResult.OK) {
+                        MoleRouletteServer.maidBridge.onMaidSwingArm(maid);
+                        onPhaseChanged(sw, MolePhase.ATTACK_PHASE, engine.getPhase());
+                        drainAndDispatchEvents(sw);
+                        broadcastSync();
+                        return;
+                    }
+                    break;
+                }
+                default:
+                    break;
             }
-            default:
-                break;
         }
     }
 
@@ -645,17 +1063,28 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         pendingDecoyRevealHole = -1;
         releaseSide(sw, side0Uuid, restorePos ? side0ReturnPos : null, side0ReturnYaw);
         releaseSide(sw, side1Uuid, restorePos ? side1ReturnPos : null, side1ReturnYaw);
-        if (maidId != null) {
-            Entity maid = sw.getEntity(maidId);
+        if (side0IsMaid && side0Uuid != null) {
+            Entity maid = sw.getEntity(side0Uuid);
             if (maid != null) {
                 MoleRouletteServer.maidBridge.onMaidClearEmotion(maid);
                 MoleRouletteServer.maidBridge.onMaidRelease(maid);
             }
-            MoleRouletteServer.maidBridge.onMaidReset(maidId);
+            MoleRouletteServer.maidBridge.onMaidReset(side0Uuid);
         }
+        if (side1IsMaid && side1Uuid != null) {
+            Entity maid = sw.getEntity(side1Uuid);
+            if (maid != null) {
+                MoleRouletteServer.maidBridge.onMaidClearEmotion(maid);
+                MoleRouletteServer.maidBridge.onMaidRelease(maid);
+            }
+            MoleRouletteServer.maidBridge.onMaidReset(side1Uuid);
+        }
+        engine.setWineFoxMask(0);
         side0Uuid = null;
         side1Uuid = null;
-        maidId = null;
+        side0IsMaid = false;
+        side1IsMaid = false;
+        starterUuid = null;
         side0Name = "";
         side1Name = "";
         side0ReturnPos = null;
@@ -686,13 +1115,16 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     private boolean checkParticipantsAlive(ServerWorld sw) {
         Entity e0 = findEntity(sw, side0Uuid);
         Entity e1 = findEntity(sw, side1Uuid);
-        if (e0 == null || !e0.isAlive() || e0.getWorld() != sw) {
+        if (e0 == null || e0.isRemoved() || !e0.isAlive() || e0.getWorld() != sw) {
             return false;
         }
-        if (e1 == null || !e1.isAlive() || e1.getWorld() != sw) {
+        if (e1 == null || e1.isRemoved() || !e1.isAlive() || e1.getWorld() != sw) {
             return false;
         }
-        if (maidId != null && !MoleRouletteServer.maidBridge.isMaidValidForGame(e1)) {
+        if (side0IsMaid && (!sw.isChunkLoaded(e0.getBlockPos()) || !MoleRouletteServer.maidBridge.isMaidValidForGame(e0))) {
+            return false;
+        }
+        if (side1IsMaid && (!sw.isChunkLoaded(e1.getBlockPos()) || !MoleRouletteServer.maidBridge.isMaidValidForGame(e1))) {
             return false;
         }
         return true;
@@ -818,12 +1250,21 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         boolean fox = variant.isWineFoxSpecial();
         boolean hit = engine.getPhase() == MolePhase.RESOLVE_HIT;
         boolean pull = hit && fox;
+        boolean whip = !hit && fox;
         boolean isKo = engine.getHp(0) <= 0 || engine.getHp(1) <= 0;
+        int beatTick = hit ? (pull ? TUG_ONE : IMPACT) : counterBeat(variant);
+        int launchAt = launchTick(variant);
+        int landAt = landTick(variant);
         if (t == 0 || hideOrigin == null || ((!hit || pull) && flight == null)) {
             hideOrigin = h.getPos();
             windupYaw = a.getYaw();
-            if (!hit) {
-                flight = planFlight(sw, a, resolveRealHole);
+            if (whip) {
+                double[] wt = MoleRouletteGeometry.whipTangent(resolveRealHole, facingYaw);
+                flight = planFlightDir(sw, a, wt[0], wt[1], WHIP_LAUNCH, WHIP_LAND, 0.0, 3.01, 0.0);
+            } else if (!hit) {
+                double[] hp = MoleRouletteGeometry.holeOffset(resolveRealHole, facingYaw);
+                double d = Math.max(1e-6, Math.hypot(hp[0], hp[1]));
+                flight = planFlightDir(sw, a, -hp[0] / d, -hp[1] / d, launchAt, landAt, 0.0, 3.01, 0.0);
             } else if (pull) {
                 double[] tan = MoleRouletteGeometry.spinTangent(resolveTargetHole, facingYaw);
                 double[] launchPos = MoleRouletteGeometry.foxPullPos(resolveTargetHole, facingYaw, FLING);
@@ -841,27 +1282,29 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         double[] step = MoleRouletteGeometry.step(resolveTargetHole, facingYaw, pull, t);
         Vec3d attackerPos = origin.add(step[0], step[1], step[2]);
-        int impactTick = hit ? (pull ? TUG_ONE : IMPACT) : COUNTER;
         if (t == IMPACT && !hit) {
             double[] face = MoleRouletteGeometry.hammer(resolveTargetHole, facingYaw, false, false, t);
             Vec3d rim = origin.add(face[0], face[1], face[2]);
             spawnParticles(sw, ParticleTypes.POOF, rim.x, rim.y, rim.z, 12, .19, .08, .19);
         }
-        if (t == impactTick) {
-            if (maidId != null) {
-                Entity maid = sw.getEntity(maidId);
-                if (maid != null) {
-                    boolean trickedByBell = !hit && resolveTargetHole >= 0
-                            && resolveTargetHole == engine.getDecoyHoleServerOnly();
-                    boolean subTrig = engine.createView(side).lastSubstituteTriggered;
-                    // On any KO blow, suppress ALL regular round lines so MATCH_END win/lose plays cleanly.
-                    if (!isKo) {
-                        MoleMaidEmotion emo = MoleMaidEmotion.forResolve(hit, variant, side == 1,
-                                subTrig, trickedByBell, false, false);
-                        MoleRouletteServer.maidBridge.onMaidEmotion(maid, emo);
-                        String line = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.reaction(hit, side, 1);
+        if (t == beatTick) {
+            boolean trickedByBell = !hit && resolveTargetHole >= 0
+                    && resolveTargetHole == engine.getDecoyHoleServerOnly();
+            boolean subTrig = engine.createView(side).lastSubstituteTriggered;
+            if (!isKo) {
+                boolean voiced = false;
+                for (int ms = 0; ms <= 1; ms++) {
+                    if (!isSideMaid(ms)) continue;
+                    Entity maid = sw.getEntity(ms == 0 ? side0Uuid : side1Uuid);
+                    if (maid == null) continue;
+                    MoleMaidEmotion emo = MoleMaidEmotion.forResolve(hit, variant, side == ms,
+                            subTrig, trickedByBell, false, false);
+                    MoleRouletteServer.maidBridge.onMaidEmotion(maid, emo);
+                    if (!voiced || !(side0IsMaid && side1IsMaid)) {
+                        String line = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.reaction(hit, side, ms);
                         MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.mole_roulette." + line,
                                 collectHumans(), SUBTITLE_RADIUS, false, true);
+                        voiced = true;
                     }
                 }
             }
@@ -877,12 +1320,17 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                     spawnParticles(sw, ParticleTypes.ELECTRIC_SPARK, impact.x, impact.y, impact.z, 24, .32, .26, .32);
                     spawnParticles(sw, ParticleTypes.CRIT, impact.x, impact.y, impact.z, 20, .30, .22, .30);
                     spawnRing(sw, ParticleTypes.CLOUD, impact.x, origin.y + MoleRouletteGeometry.DECK_Y + 0.14, impact.z, 0.78, 16);
-                } else if (!hit && fox) {
-                    // Shockwave burst ring for WINE_FOX_TAIL_WHIP impact.
+                } else if (whip) {
+                    // Sparse clear gold-orange sparks on contact without cloud/smoke obscuring the real tail.
                     spawnRing(sw, new net.minecraft.particle.DustParticleEffect(
-                            new org.joml.Vector3f(1.0F, 0.62F, 0.14F), 1.45F), impact.x, impact.y, impact.z, 1.15, 18);
-                    spawnParticles(sw, ParticleTypes.CRIT, impact.x, impact.y, impact.z, 22, .36, .28, .36);
-                    spawnParticles(sw, ParticleTypes.POOF, impact.x, impact.y, impact.z, 12, .28, .18, .28);
+                            new org.joml.Vector3f(1.0F, 0.72F, 0.24F), 0.78F), impact.x, impact.y, impact.z, 0.92, 12);
+                    spawnParticles(sw, ParticleTypes.CRIT, impact.x, impact.y, impact.z, 10, .22, .16, .22);
+                } else if (!hit && variant == AnimationVariant.DODGE_TAUNT) {
+                    // Crisp white/pale-cyan shockwave ring right where the flying kick strikes chest center.
+                    spawnRing(sw, new net.minecraft.particle.DustParticleEffect(
+                            new org.joml.Vector3f(0.76F, 0.96F, 1.0F), 1.15F), impact.x, impact.y, impact.z, 0.85, 16);
+                    spawnParticles(sw, ParticleTypes.END_ROD, impact.x, impact.y, impact.z, 14, .24, .20, .24);
+                    spawnParticles(sw, ParticleTypes.CRIT, impact.x, impact.y, impact.z, 16, .26, .20, .26);
                 } else {
                     spawnParticles(sw, helmetImpact ? ParticleTypes.ELECTRIC_SPARK : ParticleTypes.CRIT,
                             impact.x, impact.y, impact.z, 18, .24, .22, .24);
@@ -933,23 +1381,29 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             if (t < 6) dest = hideOrigin.lerp(dest, ramp(t, 0, 6));
         } else {
             boolean bonk = variant == AnimationVariant.MAID_BONK;
-            double u = progress(t, EMERGE, COUNTER);
             double[] path = MoleRouletteGeometry.counterPosition(resolveRealHole, resolveTargetHole, facingYaw, variant, t);
             dest = origin.add(path[0], path[1], path[2]);
             if (bonk) turn = facingYawTowardCenter(dest);
-            if (fox) {
-                turn += 180 * u;
-                if (t >= EMERGE && t <= COUNTER) {
-                    for (int j = 0; j < 4; j++) {
-                        double angle = (u - j / 60.0) * Math.PI * 2;
-                        spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
-                                new org.joml.Vector3f(1F, .42F + .1F * j, .08F), 1F),
-                                dest.x + Math.sin(angle), dest.y + .55, dest.z + Math.cos(angle), 2, .03, .04, .03);
-                    }
+            if (whip) {
+                turn = facingYawTowardCenter(dest);
+                if (t >= WHIP_SNAP && t <= WHIP_CONTACT) {
+                    // Subtle sparse gold-orange spark trail strictly at outer tail-tip radius so the tail stays sharp.
+                    float sp = tailWhipSweepProgress(t);
+                    double yawRad = Math.toRadians(turn) - 1.16 + 2.88 * sp;
+                    double tx = dest.x - Math.sin(yawRad) * 1.18;
+                    double tz = dest.z + Math.cos(yawRad) * 1.18;
+                    spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
+                            new org.joml.Vector3f(1.0F, 0.72F, 0.22F), 0.62F),
+                            tx, dest.y + 0.88, tz, 2, .04, .03, .04);
                 }
+            } else if (!bonk && t >= KICK_SNAP && t <= KICK_CONTACT) {
+                // Crisp pale-cyan/white speedlines trailing behind the flying kick foot.
+                spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
+                        new org.joml.Vector3f(0.80F, 0.96F, 1.0F), 0.75F),
+                        dest.x, dest.y + 0.72, dest.z, 3, .14, .10, .14);
             }
             double[] victim = flight.at(t);
-            if (t >= LAUNCH) {
+            if (t >= launchAt) {
                 attackerPos = origin.add(victim[0], victim[1], victim[2]);
                 yaw = flight.yaw();
             }
@@ -959,9 +1413,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 spawnParticles(sw, new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
                         (flight.wall() ? Blocks.STONE : Blocks.DIRT).getDefaultState()),
                         contact.x, contact.y, contact.z, 36, .44, .34, .44);
-            }
-            if (!bonk && t >= COUNTER - 6 && t <= COUNTER) {
-                spawnParticles(sw, ParticleTypes.CLOUD, dest.x, dest.y + .24, dest.z, 5, .34, .06, .34);
             }
             if (t < 6) dest = hideOrigin.lerp(dest, ramp(t, 0, 6));
         }
@@ -1199,6 +1650,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 buf.writeDouble(flight.startY);
                 buf.writeDouble(flight.startZ);
             }
+            buf.writeByte(diff0.getId());
+            buf.writeByte(diff1.getId());
         });
     }
 
@@ -1229,6 +1682,14 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     public void applyClientSync(MoleViewSnapshot snap, String name0, String name1,
                                 int entId0, int entId1, int hiderEntId) {
+        applyClientSync(snap, name0, name1, entId0, entId1, hiderEntId,
+                snap != null ? snap.aiDifficulty : MoleAiDifficulty.NORMAL,
+                snap != null ? snap.aiDifficulty : MoleAiDifficulty.NORMAL);
+    }
+
+    public void applyClientSync(MoleViewSnapshot snap, String name0, String name1,
+                                int entId0, int entId1, int hiderEntId,
+                                MoleAiDifficulty d0, MoleAiDifficulty d1) {
         this.clientView = snap;
         this.clientSide0Name = name0 == null ? "" : name0;
         this.clientSide1Name = name1 == null ? "" : name1;
@@ -1236,6 +1697,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         this.clientSide1EntityId = entId1;
         this.clientHiderConcealed = snap != null && snap.hiderEntityHidden;
         this.clientHiderEntityId = hiderEntId;
+        this.clientDiff0 = d0 != null ? d0 : MoleAiDifficulty.NORMAL;
+        this.clientDiff1 = d1 != null ? d1 : MoleAiDifficulty.NORMAL;
     }
 
     private Vec3d centerPodiumPos() {
@@ -1286,8 +1749,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     private List<UUID> collectHumans() {
         List<UUID> humans = new ArrayList<UUID>(2);
-        if (side0Uuid != null && !side0Uuid.equals(maidId)) humans.add(side0Uuid);
-        if (side1Uuid != null && !side1Uuid.equals(maidId)) humans.add(side1Uuid);
+        if (side0Uuid != null && !side0IsMaid) humans.add(side0Uuid);
+        if (side1Uuid != null && !side1IsMaid) humans.add(side1Uuid);
         return humans;
     }
 
@@ -1332,7 +1795,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         super.writeNbt(nbt, registryLookup);
         nbt.putInt("SelectedMode", selectedMode.getId());
         nbt.putInt("AiDifficulty", aiDifficulty.getId());
+        nbt.putInt("Diff0", diff0.getId());
+        nbt.putInt("Diff1", diff1.getId());
         nbt.putInt("LastWinner", lastWinnerSide);
+        if (draftMaid0Uuid != null) nbt.putUuid("DraftMaid0", draftMaid0Uuid);
+        if (draftMaid1Uuid != null) nbt.putUuid("DraftMaid1", draftMaid1Uuid);
     }
 
     @Override
@@ -1340,8 +1807,17 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         super.readNbt(nbt, registryLookup);
         selectedMode = MoleGameMode.byId(nbt.getInt("SelectedMode"));
         aiDifficulty = nbt.contains("AiDifficulty") ? MoleAiDifficulty.byId(nbt.getInt("AiDifficulty")) : MoleAiDifficulty.NORMAL;
+        diff0 = nbt.contains("Diff0") ? MoleAiDifficulty.byId(nbt.getInt("Diff0")) : aiDifficulty;
+        diff1 = nbt.contains("Diff1") ? MoleAiDifficulty.byId(nbt.getInt("Diff1")) : aiDifficulty;
+        draftMaid0Uuid = nbt.containsUuid("DraftMaid0") ? nbt.getUuid("DraftMaid0") : null;
+        draftMaid1Uuid = nbt.containsUuid("DraftMaid1") ? nbt.getUuid("DraftMaid1") : null;
+        if (draftMaid0Uuid != null && draftMaid0Uuid.equals(draftMaid1Uuid)) {
+            draftMaid1Uuid = null;
+        }
         engine.setMode(selectedMode);
         engine.setAiDifficulty(aiDifficulty);
+        engine.setSideAiDifficulty(0, diff0);
+        engine.setSideAiDifficulty(1, diff1);
         lastWinnerSide = nbt.contains("LastWinner") ? nbt.getInt("LastWinner") : -1;
     }
 

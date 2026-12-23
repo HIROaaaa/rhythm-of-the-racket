@@ -2,7 +2,8 @@ package io.github.hiroaaaa.ballsports.moleroulette.core;
 
 public enum MoleGameMode {
     PVP(0, "gui.ballsports.mole_roulette.mode.pvp"),
-    PVM(1, "gui.ballsports.mole_roulette.mode.pvm");
+    PVM(1, "gui.ballsports.mole_roulette.mode.pvm"),
+    MVM(2, "gui.ballsports.mole_roulette.mode.mvm");
 
     private final int id;
     private final String translationKey;
@@ -21,10 +22,13 @@ public enum MoleGameMode {
     }
 
     public MoleGameMode next() {
-        return this == PVP ? PVM : PVP;
+        MoleGameMode[] values = values();
+        return values[(id + 1) % values.length];
     }
 
     public static MoleGameMode byId(int id) {
-        return id == 1 ? PVM : PVP;
+        if (id == 1) return PVM;
+        if (id == 2) return MVM;
+        return PVP;
     }
 }

@@ -68,7 +68,7 @@ public final class MoleRouletteSfx {
             return;
         }
         boolean fox = variant.isWineFoxSpecial();
-        int beat = hit ? (fox ? POP : IMPACT) : COUNTER;
+        int beat = hit ? (fox ? POP : IMPACT) : counterBeat(variant);
         if (helmet) {
             add(beat,"item.shield.block",.44F,1.24F);
             add(beat+1,"block.anvil.land",.17F,1.86F);
@@ -122,14 +122,18 @@ public final class MoleRouletteSfx {
             add(COUNTER,"block.wood.hit",.57F,.87F);
             add(COUNTER+1,"block.note_block.basedrum",.46F,.78F);
             add(COUNTER+2,"entity.player.attack.crit",.29F,1.2F);
+        } else if (fox) {
+            add(WHIP_WINDUP,"entity.player.attack.sweep",.20F,1.15F);
+            add(WHIP_SNAP+1,"entity.player.attack.sweep",.34F,1.48F);
+            add(WHIP_CONTACT-2,"entity.player.attack.sweep",.44F,1.82F);
+            add(WHIP_CONTACT-1,"block.amethyst_block.chime",.36F,1.42F);
+            add(WHIP_CONTACT,"entity.player.attack.knockback",.56F,.86F);
+            add(WHIP_CONTACT+1,"entity.generic.explode",.12F,.70F);
         } else {
-            if (fox) {
-                add(COUNTER-6,"entity.player.attack.sweep",.44F,1.55F);
-                add(COUNTER-2,"entity.player.attack.sweep",.52F,1.90F);
-                add(COUNTER-1,"block.amethyst_block.chime",.42F,1.42F);
-            } else add(EMERGE,"entity.firework_rocket.launch",.16F,1.68F);
-            add(COUNTER,"entity.player.attack.knockback",.56F,.84F);
-            add(COUNTER+1,"entity.generic.explode",.12F,.68F);
+            add(EMERGE,"entity.firework_rocket.launch",.18F,1.68F);
+            add(KICK_SNAP+2,"entity.player.attack.sweep",.30F,1.52F);
+            add(KICK_CONTACT,"entity.player.attack.knockback",.56F,.84F);
+            add(KICK_CONTACT+1,"entity.generic.explode",.12F,.68F);
         }
         addFlightSfx(flight);
     }

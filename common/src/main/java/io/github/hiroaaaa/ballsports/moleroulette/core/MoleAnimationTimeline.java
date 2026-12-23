@@ -10,10 +10,29 @@ public final class MoleAnimationTimeline {
             FLING = 78, FOX_LAND = 96, PULL_END = 126;
     public static final int EMERGE = 30, COUNTER = 44, LAUNCH = 50, LAND = 68, SPLAT_HOLD = 14,
             MISS_END = 110, FINALE = 115;
-    public static final int KICK_CROUCH_END = EMERGE + 3, KICK_SNAP = COUNTER - 3;
+    public static final int KICK_CROUCH_END = 37, KICK_SNAP = 37, KICK_CONTACT = 47,
+            KICK_LAUNCH = 55, KICK_LAND = 73, KICK_END = 115;
     public static final int BONK_HOLD = COUNTER - 6, BONK_SNAP = COUNTER - 3, BONK_STAGGER_END = COUNTER + 3;
-    public static final int WHIP_WINDUP = EMERGE, WHIP_HOLD = COUNTER - 7, WHIP_SNAP = COUNTER - 4,
-            WHIP_ARC_END = COUNTER + 12;
+    public static final int WHIP_EMERGE = 28, WHIP_WINDUP = 34, WHIP_HOLD = 47, WHIP_SNAP = 47,
+            WHIP_CONTACT = 56, WHIP_LAUNCH = 64, WHIP_LAND = 82, WHIP_ARC_END = 66, WHIP_END = 124;
+
+    public static int counterBeat(AnimationVariant variant) {
+        if (variant == AnimationVariant.WINE_FOX_TAIL_WHIP) return WHIP_CONTACT;
+        if (variant == AnimationVariant.DODGE_TAUNT) return KICK_CONTACT;
+        return COUNTER;
+    }
+
+    public static int launchTick(AnimationVariant variant) {
+        if (variant == AnimationVariant.WINE_FOX_TAIL_WHIP) return WHIP_LAUNCH;
+        if (variant == AnimationVariant.DODGE_TAUNT) return KICK_LAUNCH;
+        return LAUNCH;
+    }
+
+    public static int landTick(AnimationVariant variant) {
+        if (variant == AnimationVariant.WINE_FOX_TAIL_WHIP) return WHIP_LAND;
+        if (variant == AnimationVariant.DODGE_TAUNT) return KICK_LAND;
+        return LAND;
+    }
 
     /** Total clockwise turns during the accelerated windmill spin (1.25 turns = 450 deg). */
     public static final float SPIN_TOTAL_DEGREES = 450.0F;
@@ -45,51 +64,73 @@ public final class MoleAnimationTimeline {
         return (float)(Math.sin(Math.min(1.0, u * 3.5) * Math.PI * 0.5) * Math.exp(-3.2 * u));
     }
 
-    /** Translucent 3D slash arc opacity for WINE_FOX_TAIL_WHIP during [COUNTER - 2, WHIP_ARC_END]. */
+    /** Subtle translucent trailing wind-ribbon opacity behind the real fox tail (peaks <= 0.45). */
     public static float tailWhipArcAlpha(double t) {
-        int start = COUNTER - 2;
+        int start = WHIP_SNAP + 1;
         if (t < start || t > WHIP_ARC_END) return 0.0F;
-        if (t <= COUNTER) {
-            return progress(t, start, COUNTER);
+        if (t <= WHIP_CONTACT) {
+            return 0.44F * progress(t, start, WHIP_CONTACT);
         }
-        float u = progress(t, COUNTER, WHIP_ARC_END);
-        return (1.0F - u) * (1.0F - u);
+        float u = progress(t, WHIP_CONTACT, WHIP_ARC_END);
+        return 0.44F * (1.0F - u) * (1.0F - u);
     }
 
     /**
-     * Per-segment delayed whip yaw angle (radians) for the real multi-segment tail chain.
-     * Negative values coil back opposite the strike; positive values crack across >160 deg.
+     * Per-segment delayed whip yaw angle (radians) for the real multi-segment tail chain:
+     * 1) [WHIP_WINDUP..WHIP_HOLD] (13t): fully extended horizontal showcase coiled to the clear side with slow sway.
+     * 2) [WHIP_SNAP..WHIP_CONTACT] (9t): readable slow-in-fast-out >160 deg sweep with whip-lag cascade.
+     * 3) [WHIP_CONTACT..WHIP_LAUNCH] (8t): frozen pressed against attacker torso with high-frequency micro-tremor.
      */
     public static float tailWhipSegmentAngle(int depth, double t) {
-        double lag = depth * 1.4;
+        double lag = depth * 1.1;
         double td = t - lag;
-        if (td < WHIP_WINDUP) return 0.0F;
-        float coil = depth == 0 ? -1.18F : -0.34F;
-        float crack = depth == 0 ? 1.82F : 0.42F;
-        if (td < WHIP_HOLD) {
-            float u = progress(td, WHIP_WINDUP, WHIP_HOLD);
+        if (t < WHIP_EMERGE) return 0.0F;
+        if (td < WHIP_WINDUP) {
+            float u = progress(t, WHIP_EMERGE, WHIP_WINDUP);
             float ease = u * u * (3.0F - 2.0F * u);
+            float coil = depth == 0 ? -1.16F : -0.16F;
             return coil * ease;
         }
-        if (td < WHIP_SNAP) {
-            return coil;
+        float coil = depth == 0 ? -1.16F : -0.16F;
+        float crack = depth == 0 ? 1.72F : 0.14F;
+        if (td < WHIP_HOLD) {
+            float sway = (float)Math.sin((td - WHIP_WINDUP) * 0.52 - depth * 0.35) * (depth == 0 ? 0.10F : 0.06F);
+            return coil + sway;
         }
-        if (td < COUNTER) {
-            float u = progress(td, WHIP_SNAP, COUNTER);
-            float snap = 1.0F - (float)Math.pow(1.0F - u, 3.0);
-            return coil + (crack - coil) * snap;
+        if (td < WHIP_CONTACT) {
+            float u = progress(td, WHIP_SNAP, WHIP_CONTACT);
+            // Smooth slow-in / explosive mid / clean contact so viewers track every frame of the sweep.
+            float curve = u < 0.45F
+                    ? 2.2F * u * u
+                    : 1.0F - (float)Math.pow(1.0F - u, 2.2) * 1.45F;
+            curve = Math.max(0.0F, Math.min(1.0F, curve));
+            return coil + (crack - coil) * curve;
         }
-        if (td < COUNTER + 4) {
-            float u = progress(td, COUNTER, COUNTER + 4);
-            float overshoot = depth == 0 ? 0.28F : 0.09F;
-            return crack + overshoot * (float)Math.sin(Math.PI * u);
+        if (t < WHIP_LAUNCH) {
+            // Hitstop freeze pressed right against attacker side with subtle taut vibration.
+            float tremble = (float)Math.sin(t * 6.8 - depth * 0.4) * (depth == 0 ? 0.045F : 0.032F);
+            return crack + tremble;
         }
-        float relax = 1.0F - progress(td, COUNTER + 4, LAUNCH + 12);
+        float relax = 1.0F - progress(t, WHIP_LAUNCH, WHIP_LAUNCH + 16);
         return crack * relax * relax;
     }
 
+    /** Normalized [0..1] sweep angle progress of the real fox tail for aligning the trailing VFX behind the tail. */
+    public static float tailWhipSweepProgress(double t) {
+        if (t <= WHIP_SNAP) return 0.0F;
+        if (t >= WHIP_CONTACT) return 1.0F;
+        float u = progress(t, WHIP_SNAP, WHIP_CONTACT);
+        float curve = u < 0.45F
+                ? 2.2F * u * u
+                : 1.0F - (float)Math.pow(1.0F - u, 2.2) * 1.45F;
+        return Math.max(0.0F, Math.min(1.0F, curve));
+    }
+
     public static int duration(boolean hit, AnimationVariant variant) {
-        return !hit ? MISS_END : variant.isWineFoxSpecial() ? PULL_END : HIT_END;
+        if (hit) return variant.isWineFoxSpecial() ? PULL_END : HIT_END;
+        if (variant == AnimationVariant.WINE_FOX_TAIL_WHIP) return WHIP_END;
+        if (variant == AnimationVariant.DODGE_TAUNT) return KICK_END;
+        return MISS_END;
     }
 
     public static float progress(double t, int from, int to) {

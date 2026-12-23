@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.moleroulette;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
 import net.minecraft.block.entity.BlockEntity;
@@ -14,6 +15,7 @@ import net.minecraft.util.math.Vec3d;
 
 import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -66,8 +68,23 @@ public final class MoleRouletteServer {
         }
     }
 
+    public static final class NearbyMaidEntry {
+        public final UUID id;
+        public final String name;
+        public final boolean wineFox;
+
+        public NearbyMaidEntry(UUID id, String name, boolean wineFox) {
+            this.id = id;
+            this.name = name == null ? "" : name;
+            this.wineFox = wineFox;
+        }
+    }
+
     public interface MaidBridge {
         Entity findAvailableMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester);
+        default List<NearbyMaidEntry> listAvailableMaids(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+            return Collections.emptyList();
+        }
         boolean isMaidEntity(Entity entity);
         boolean isMaidValidForGame(Entity maid);
         void onMaidPrepare(Entity maid, Vec3d standPos);
@@ -201,12 +218,22 @@ public final class MoleRouletteServer {
     }
 
     public static boolean isMaidBoundToAnyMachine(UUID maidId) {
+        return isMaidBoundToOtherMachine(maidId, null);
+    }
+
+    public static boolean isMaidBoundToOtherMachine(UUID maidId, BlockPos excludePos) {
         if (maidId == null) {
             return false;
         }
         synchronized (ACTIVE) {
             for (MoleRouletteBlockEntity be : ACTIVE) {
-                if (be != null && !be.isRemoved() && be.isRunning() && maidId.equals(be.getMaidId())) {
+                if (be == null || be.isRemoved() || !be.isRunning()) {
+                    continue;
+                }
+                if (excludePos != null && excludePos.equals(be.getPos())) {
+                    continue;
+                }
+                if (be.isMaidBound(maidId)) {
                     return true;
                 }
             }
@@ -277,9 +304,19 @@ public final class MoleRouletteServer {
         BallSportsServices.PLATFORM.registerC2S(MoleRouletteNet.C2S_ACTION, (server, player, buf) -> {
             final BlockPos pos = buf.readBlockPos();
             final byte action = buf.readByte();
-            final int arg0 = buf.readByte(); // hole or slot
-            final int arg1 = buf.readByte(); // targetHole for item use
+            final int arg0 = buf.readByte(); // hole or slot or tail side
+            final int arg1 = buf.readByte(); // targetHole for item use or tail flag
             server.execute(() -> handleAction(player, pos, action, arg0, arg1));
+        });
+
+        BallSportsServices.PLATFORM.registerC2S(MoleRouletteNet.C2S_SETTINGS, (server, player, buf) -> {
+            final BlockPos pos = buf.readBlockPos();
+            final byte op = buf.readByte();
+            final int arg0 = buf.readByte();
+            final int arg1 = buf.readByte();
+            final boolean hasUuid = buf.readBoolean();
+            final UUID targetUuid = hasUuid ? buf.readUuid() : null;
+            server.execute(() -> handleSettingsAction(player, pos, op, arg0, arg1, targetUuid));
         });
 
         BallSportsServices.PLATFORM.registerServerPlayerJoin(MoleRouletteServer::cleanPlayerOnJoin);
@@ -377,11 +414,60 @@ public final class MoleRouletteServer {
                 machine.handleAttackHole(player, arg0);
                 break;
             case MoleRouletteNet.ACTION_TAIL:
-                machine.reportTail(player, arg0);
+                machine.reportTail(player, arg0, arg1);
+                break;
+            case MoleRouletteNet.ACTION_REQUEST_SETTINGS:
+                machine.sendSettingsToPlayer(player, true);
                 break;
             case MoleRouletteNet.ACTION_DISCARD:
             case MoleRouletteNet.ACTION_USE_ITEM:
                 machine.handleUseItem(player, arg0, arg1, action == MoleRouletteNet.ACTION_DISCARD);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private static void handleSettingsAction(ServerPlayerEntity player, BlockPos pos, byte op,
+                                             int arg0, int arg1, UUID targetUuid) {
+        if (player == null || player.isSpectator() || player.isRemoved()) {
+            return;
+        }
+        if (player.getWorld() == null || !player.getWorld().isChunkLoaded(pos)) {
+            return;
+        }
+        if (player.squaredDistanceTo(Vec3d.ofCenter(pos)) > 64.0) {
+            return;
+        }
+        BlockEntity be = player.getWorld().getBlockEntity(pos);
+        if (!(be instanceof MoleRouletteBlockEntity)) {
+            return;
+        }
+        MoleRouletteBlockEntity machine = (MoleRouletteBlockEntity) be;
+        switch (op) {
+            case MoleRouletteNet.SETTINGS_SET_MODE:
+                machine.setModeFromSettings(player, MoleGameMode.byId(arg0));
+                break;
+            case MoleRouletteNet.SETTINGS_SET_DIFFICULTY:
+                machine.setDifficultyFromSettings(player, arg0, MoleAiDifficulty.byId(arg1));
+                break;
+            case MoleRouletteNet.SETTINGS_SELECT_MAID:
+                machine.selectMaidFromSettings(player, arg0, targetUuid);
+                break;
+            case MoleRouletteNet.SETTINGS_AUTO_SELECT_MAIDS:
+                machine.autoSelectMaidsFromSettings(player);
+                break;
+            case MoleRouletteNet.SETTINGS_CLEAR_SEATS:
+                machine.clearSeatsFromSettings(player);
+                break;
+            case MoleRouletteNet.SETTINGS_START_MATCH:
+                machine.startFromSettings(player);
+                break;
+            case MoleRouletteNet.SETTINGS_FORCE_END:
+                machine.forceEndBy(player);
+                break;
+            case MoleRouletteNet.SETTINGS_REFRESH:
+                machine.sendSettingsToPlayer(player, false);
                 break;
             default:
                 break;

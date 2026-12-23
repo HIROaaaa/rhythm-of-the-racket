@@ -40,7 +40,16 @@ public final class MoleRouletteClient {
     private static int selection = -1;
     private static int walkedHole = -1;
     private static boolean useHeld;
-    private static boolean reportedTail;
+    private static boolean spectatorCinematic = false;
+    private static final Map<BlockPos, Integer> REPORTED_TAILS = new ConcurrentHashMap<BlockPos, Integer>();
+
+    public static boolean isSpectatorCinematic() {
+        return spectatorCinematic;
+    }
+
+    public static void setSpectatorCinematic(boolean enabled) {
+        spectatorCinematic = enabled;
+    }
 
     // The maid may already be concealed by the time the first supply packet arrives.
     private static final Map<Entity, Boolean> TAILS = new java.util.WeakHashMap<>();
@@ -154,6 +163,8 @@ public final class MoleRouletteClient {
                     buf.readUnsignedByte(), buf.readDouble(),
                     buf.readUnsignedByte(), buf.readUnsignedByte(),
                     buf.readDouble(), buf.readDouble(), buf.readDouble()) : null;
+            final MoleAiDifficulty diff0 = buf.readableBytes() >= 2 ? MoleAiDifficulty.byId(buf.readByte()) : aiDifficulty;
+            final MoleAiDifficulty diff1 = buf.readableBytes() >= 1 ? MoleAiDifficulty.byId(buf.readByte()) : aiDifficulty;
 
             final MoleViewSnapshot snap = new MoleViewSnapshot(
                     mode, phase, viewerSide, viewerRole, attackerSide, roundNumber, remainingTicks,
@@ -175,7 +186,7 @@ public final class MoleRouletteClient {
                 BlockEntity be = LoadedBlocks.entity(mc.world, pos);
                 if (be instanceof MoleRouletteBlockEntity) {
                     MoleRouletteBlockEntity m = (MoleRouletteBlockEntity) be;
-                    m.applyClientSync(snap, name0, name1, entId0, entId1, hiderEntId);
+                    m.applyClientSync(snap, name0, name1, entId0, entId1, hiderEntId, diff0, diff1);
                     if (phase.isResolve() || phase == MolePhase.MATCH_END) {
                         boolean victim0 = phase == MolePhase.MATCH_END ? winnerSide == 1 : lastDamagedSide == 0;
                         MoleRouletteClientAnimator.triggerResolve(pos, victim0 ? entId1 : entId0, victim0 ? entId0 : entId1,
@@ -188,8 +199,12 @@ public final class MoleRouletteClient {
                     }
                     if (phase.isRunning()) {
                         TRACKED.put(pos, m);
+                        if (phase == MolePhase.SUPPLY) {
+                            REPORTED_TAILS.remove(pos);
+                        }
                     } else {
                         TRACKED.remove(pos);
+                        REPORTED_TAILS.remove(pos);
                     }
                     if (viewerSide >= 0 && phase.isRunning()) {
                         activePos = pos;
@@ -246,11 +261,58 @@ public final class MoleRouletteClient {
                 }
             });
         });
+
+        BallSportsServices.client().registerS2C(MoleRouletteNet.S2C_SETTINGS, buf -> {
+            final BlockPos pos = buf.readBlockPos();
+            final boolean openScreen = buf.readBoolean();
+            final MoleGameMode mode = MoleGameMode.byId(buf.readByte());
+            final MolePhase phase = MolePhase.byId(buf.readByte());
+            final int roundNumber = buf.readVarInt();
+            final int hp0 = buf.readByte();
+            final int hp1 = buf.readByte();
+            final MoleAiDifficulty diff0 = MoleAiDifficulty.byId(buf.readByte());
+            final MoleAiDifficulty diff1 = MoleAiDifficulty.byId(buf.readByte());
+            final String s0Name = buf.readString(64);
+            final String s1Name = buf.readString(64);
+            final byte s0Kind = buf.readByte();
+            final byte s1Kind = buf.readByte();
+            final java.util.UUID s0Uuid = buf.readBoolean() ? buf.readUuid() : null;
+            final java.util.UUID s1Uuid = buf.readBoolean() ? buf.readUuid() : null;
+            final boolean canForceEnd = buf.readBoolean();
+            final boolean canEditMode = buf.readBoolean();
+            final boolean canEditDifficulty = buf.readBoolean();
+            final boolean canManageSeats = buf.readBoolean();
+            final boolean canStart = buf.readBoolean();
+            final int count = Math.max(0, Math.min(64, buf.readVarInt()));
+            final java.util.List<MoleRouletteSettingsScreen.MaidOption> maids =
+                    new java.util.ArrayList<MoleRouletteSettingsScreen.MaidOption>(count);
+            for (int i = 0; i < count; i++) {
+                maids.add(new MoleRouletteSettingsScreen.MaidOption(
+                        buf.readUuid(), buf.readString(64), buf.readBoolean()));
+            }
+            final MoleRouletteSettingsScreen.SettingsSnapshot snap =
+                    new MoleRouletteSettingsScreen.SettingsSnapshot(
+                            pos, mode, phase, roundNumber, hp0, hp1, diff0, diff1,
+                            s0Name, s1Name, s0Kind, s1Kind, s0Uuid, s1Uuid,
+                            canForceEnd, canEditMode, canEditDifficulty, canManageSeats, canStart, maids);
+            final MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (mc.currentScreen instanceof MoleRouletteSettingsScreen) {
+                    MoleRouletteSettingsScreen sc = (MoleRouletteSettingsScreen) mc.currentScreen;
+                    if (sc.matchesPos(pos)) {
+                        sc.applySnapshot(snap);
+                        return;
+                    }
+                }
+                if (openScreen) {
+                    mc.setScreen(new MoleRouletteSettingsScreen(snap));
+                }
+            });
+        });
     }
 
     private static void updateTurn(MoleViewSnapshot v) {
         if (v.phase == lastPlayerPhase && v.viewerRole == lastPlayerRole && v.roundNumber == lastRoundSeen) return;
-        reportedTail = false;
         lastPlayerPhase = v.phase;
         lastPlayerRole = v.viewerRole;
         lastRoundSeen = v.roundNumber;
@@ -287,9 +349,21 @@ public final class MoleRouletteClient {
         return false;
     }
 
+    public static MoleRouletteBlockEntity getCameraMachine(MinecraftClient mc) {
+        MoleRouletteBlockEntity active = getActiveMachine(mc);
+        if (active != null) {
+            return active;
+        }
+        if (spectatorCinematic) {
+            return getHudMachine(mc);
+        }
+        return null;
+    }
+
     public static boolean externalCamera() {
-        MoleRouletteBlockEntity m = getActiveMachine(MinecraftClient.getInstance());
-        return m != null && (m.getClientView().phase.isResolve() || m.getClientView().phase == MolePhase.MATCH_END)
+        MoleRouletteBlockEntity m = getCameraMachine(MinecraftClient.getInstance());
+        return m != null && m.getClientView() != null
+                && (m.getClientView().phase.isResolve() || m.getClientView().phase == MolePhase.MATCH_END)
                 && MoleRouletteClientAnimator.getMachineAnim(m.getPos()) != null;
     }
 
@@ -326,14 +400,31 @@ public final class MoleRouletteClient {
                 play(mc,at,anim.entityId,cue);
             });
         }
-        MoleRouletteBlockEntity active = getActiveMachine(mc);
-        if (active != null && !reportedTail && active.getClientView().phase.isHiderConcealed()) {
-            Boolean hasTail = TAILS.get(mc.world.getEntityById(active.getClientSide1EntityId()));
-            if (hasTail != null) {
-                reportedTail = true;
-                sendAction(activePos, MoleRouletteNet.ACTION_TAIL, hasTail ? 1 : 0, 0);
+        // Report real tail-bone presence independently for BOTH sides (supports PvM and dual-Wine-Fox MvM!).
+        for (Map.Entry<BlockPos, MoleRouletteBlockEntity> entry : TRACKED.entrySet()) {
+            BlockPos mPos = entry.getKey();
+            MoleRouletteBlockEntity machine = entry.getValue();
+            if (machine == null || machine.getClientView() == null || !machine.getClientView().phase.isHiderConcealed()) {
+                continue;
+            }
+            if (mc.player.squaredDistanceTo(Vec3d.ofCenter(mPos)) > 64.0) {
+                continue;
+            }
+            int mask = REPORTED_TAILS.getOrDefault(mPos, 0);
+            int[] entIds = new int[]{machine.getClientSide0EntityId(), machine.getClientSide1EntityId()};
+            for (int side = 0; side <= 1; side++) {
+                int bit = 1 << side;
+                if ((mask & bit) != 0 || entIds[side] < 0) continue;
+                Entity ent = mc.world.getEntityById(entIds[side]);
+                Boolean hasTail = ent != null ? TAILS.get(ent) : null;
+                if (hasTail != null) {
+                    mask |= bit;
+                    REPORTED_TAILS.put(mPos, mask);
+                    sendAction(mPos, MoleRouletteNet.ACTION_TAIL, side, hasTail ? 1 : 0);
+                }
             }
         }
+        MoleRouletteBlockEntity active = getActiveMachine(mc);
         if (active != null && active.getClientView().viewerRole == MoleRole.HIDER) {
             MoleViewSnapshot v = active.getClientView();
             if (v.phase == MolePhase.HIDE_PHASE) {
@@ -446,7 +537,40 @@ public final class MoleRouletteClient {
         return tryConsumeHoleStrike(mc);
     }
 
+    private static BlockPos aimedMachineCenter(MinecraftClient mc) {
+        if (mc == null || mc.world == null || !(mc.crosshairTarget instanceof BlockHitResult)) {
+            return null;
+        }
+        BlockPos bp = ((BlockHitResult) mc.crosshairTarget).getBlockPos();
+        BlockState st = LoadedBlocks.stateOrAir(mc.world, bp);
+        if (st.isOf(MoleRoulette.MACHINE)) {
+            return bp;
+        }
+        if (st.isOf(MoleRoulette.MACHINE_PART)) {
+            return MoleRoulettePartBlock.centerPosOf(bp, st);
+        }
+        return null;
+    }
+
     public static boolean tryConsumeUse(MinecraftClient mc) {
+        // Priority 1: Shift + right-click on any of the 27 machine blocks (or active cinematic view)
+        // ALWAYS opens the settings screen and NEVER uses or discards a held roulette prop!
+        if (mc != null && mc.player != null && mc.currentScreen == null && mc.player.isSneaking()) {
+            BlockPos hitMachine = aimedMachineCenter(mc);
+            if (hitMachine == null && externalCamera()) {
+                MoleRouletteBlockEntity camMachine = getCameraMachine(mc);
+                if (camMachine != null) {
+                    hitMachine = camMachine.getPos();
+                }
+            }
+            if (hitMachine != null) {
+                if (!useHeld) {
+                    useHeld = true;
+                    sendAction(hitMachine, MoleRouletteNet.ACTION_REQUEST_SETTINGS, 0, 0);
+                }
+                return true;
+            }
+        }
         if (externalCamera()) return true;
         if (isInActiveMatch(mc) && mc.currentScreen == null) {
             if (useHeld) return true;
@@ -524,6 +648,19 @@ public final class MoleRouletteClient {
         sendAction(pos, MoleRouletteNet.ACTION_LEAVE, -1, -1);
     }
 
+    public static void sendSettingsAction(BlockPos pos, byte op, int arg0, int arg1, java.util.UUID targetUuid) {
+        BallSportsServices.PLATFORM.sendToServer(MoleRouletteNet.C2S_SETTINGS, buf -> {
+            buf.writeBlockPos(pos);
+            buf.writeByte(op);
+            buf.writeByte(arg0);
+            buf.writeByte(arg1);
+            buf.writeBoolean(targetUuid != null);
+            if (targetUuid != null) {
+                buf.writeUuid(targetUuid);
+            }
+        });
+    }
+
     private static void sendAction(BlockPos pos, byte action, int arg0, int arg1) {
         BallSportsServices.PLATFORM.sendToServer(MoleRouletteNet.C2S_ACTION, buf -> {
             buf.writeBlockPos(pos);
@@ -538,6 +675,7 @@ public final class MoleRouletteClient {
         useHeld = false;
         itemSounds.clear();
         TRACKED.clear();
+        REPORTED_TAILS.clear();
         TAILS.clear();
         activePos = null;
         aimedPos = null;

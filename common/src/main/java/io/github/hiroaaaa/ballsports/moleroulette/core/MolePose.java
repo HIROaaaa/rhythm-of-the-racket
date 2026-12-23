@@ -134,7 +134,9 @@ public final class MolePose {
             }
         } else if (victim != hit) {
             int end = hitstopEnd(heavy);
-            float hold = 1.0F - progress(t, end, COUNTER);
+            int beat = hit ? IMPACT : counterBeat(variant);
+            int launchAt = launchTick(variant);
+            float hold = 1.0F - progress(t, end, hit ? COUNTER : beat);
             float down = MoleRouletteGeometry.hammerReach(t, heavy);
             float raise = progress(t, 0, HIT_HOLD);
             float windArm = heavy ? -2.92F : -2.85F;
@@ -152,23 +154,42 @@ public final class MolePose {
             float brace = (heavy ? -0.34F : -0.22F) * down * hold;
             p.leftLeg = Math.min(brace, -0.26F * (float)Math.sin(Math.PI * progress(t, 4, HIT_HOLD)));
             p.rightLeg = brace * 0.85F;
-            if (!hit && t >= COUNTER) {
-                if (variant == AnimationVariant.MAID_BONK && t < LAUNCH) {
+            if (!hit && t >= beat) {
+                if (variant == AnimationVariant.MAID_BONK && t < launchAt) {
                     // 3-tick knee-buckle stagger before launching forward.
-                    float stagger = (float)Math.sin(Math.PI * progress(t, COUNTER, BONK_STAGGER_END));
-                    if (t >= COUNTER && t < BONK_STAGGER_END) {
+                    float stagger = (float)Math.sin(Math.PI * progress(t, beat, BONK_STAGGER_END));
+                    if (t >= beat && t < BONK_STAGGER_END) {
                         p.rightLeg = p.leftLeg = -0.62F * stagger;
                         p.torso = 0.38F * stagger;
                         p.head = 0.52F * stagger;
                         p.left = p.right = -0.75F;
                     } else {
-                        float pre = progress(t, BONK_STAGGER_END, LAUNCH);
+                        float pre = progress(t, BONK_STAGGER_END, launchAt);
                         p.roll = 1.36F * pre;
                         p.left = p.right = -0.55F;
                         p.rightLeg = p.leftLeg = -0.28F * (1.0F - pre);
                     }
+                } else if (variant == AnimationVariant.DODGE_TAUNT && t < launchAt) {
+                    // Chest-kick hitstop fold: victim snaps torso backward right under the planted foot!
+                    float u = progress(t, beat, launchAt);
+                    float fold = Math.min(1.0F, u * 3.0F);
+                    p.torso = -0.64F * fold;
+                    p.head = -0.38F * fold;
+                    p.left = p.right = -1.45F * fold;
+                    p.roll = 0.82F * fold;
+                    p.rightLeg = p.leftLeg = -0.28F * fold;
+                } else if (fox && t < launchAt) {
+                    // Tail-whip hitstop freeze: victim twists sideways against the tail pressed on torso.
+                    float u = progress(t, beat, launchAt);
+                    float twist = Math.min(1.0F, u * 3.0F);
+                    p.torsoYaw = 0.72F * twist;
+                    p.sway = 0.24F * twist;
+                    p.torso = -0.26F * twist;
+                    p.left = p.right = -1.30F * twist;
+                    p.roll = 0.76F * twist;
+                    p.rightLeg = p.leftLeg = -0.22F * twist;
                 } else {
-                    p.roll = 1.36F * progress(t, COUNTER, LAUNCH);
+                    p.roll = 1.36F * progress(t, beat, launchAt);
                     p.left = p.right = -0.55F;
                 }
             }
@@ -191,7 +212,9 @@ public final class MolePose {
                 p.head = -.25F;
             }
         } else if (!hit) {
-            float u = progress(t, EMERGE, COUNTER), hold = 1 - progress(t, LAUNCH, LAND);
+            int launchAt = launchTick(variant);
+            int landAt = landTick(variant);
+            float hold = 1 - progress(t, launchAt, landAt);
             if (variant == AnimationVariant.MAID_BONK) {
                 // Low-center sprint -> 3-tick overhead leap freeze -> 3-tick vertical smash -> follow-through.
                 float run = 1.0F - progress(t, EMERGE, BONK_HOLD);
@@ -207,78 +230,101 @@ public final class MolePose {
                 p.torso = (0.42F * run + windTorso + (0.56F + overshoot) * snapDown) * hold;
                 p.head = -0.18F * raise * hold;
             } else if (fox) {
-                // WINE_FOX_TAIL_WHIP: coil back 72 deg (hold 3t) -> snap 195 deg+ -> real tail whip-crack!
-                p.tailWhipActive = (t >= WHIP_WINDUP && t <= LAUNCH + 12) ? 1.0F : 0.0F;
+                // WINE_FOX_TAIL_WHIP 3-stage showcase:
+                // 1) [WHIP_WINDUP..WHIP_HOLD] (13t): coiled stance, real tail straightened & raised to outer side.
+                // 2) [WHIP_SNAP..WHIP_CONTACT] (9t): readable >180 deg torso rotation + delayed tail-chain sweep.
+                // 3) [WHIP_CONTACT..WHIP_LAUNCH] (8t): hitstop freeze with tail pressed against attacker's torso.
+                p.tailWhipActive = (t >= WHIP_EMERGE && t <= WHIP_LAUNCH + 16) ? 1.0F : 0.0F;
                 p.tailWhipTime = t;
-                if (t < WHIP_HOLD) {
-                    float c = progress(t, WHIP_WINDUP, WHIP_HOLD);
-                    float ce = c * c * (3.0F - 2.0F * c);
-                    p.torsoYaw = -1.26F * ce;
-                    p.torso = 0.26F * ce;
-                    p.rightLeg = -0.24F * ce;
-                    p.leftLeg = -0.18F * ce;
-                    p.right = -0.85F * ce;
-                    p.left = -0.55F * ce;
-                    p.roll = 0.42F * ce;
-                } else if (t < WHIP_SNAP) {
-                    // Taut anticipation pause right before the whip crack.
-                    p.torsoYaw = -1.26F;
-                    p.torso = 0.28F;
-                    p.rightLeg = p.leftLeg = -0.26F;
-                    p.right = -0.92F;
-                    p.left = -0.58F;
-                    p.roll = 0.45F;
-                } else if (t < COUNTER) {
-                    float s = progress(t, WHIP_SNAP, COUNTER);
-                    float snap = 1.0F - (float)Math.pow(1.0F - s, 3.0);
-                    p.torsoYaw = -1.26F + 3.40F * snap; // 195 deg explosive torso rotation
-                    p.torso = 0.28F - 0.56F * snap;
-                    p.roll = 0.45F + 0.85F * snap;
-                    p.right = -0.92F - 0.55F * snap;
-                    p.left = -0.58F - 0.35F * snap;
-                    p.rightLeg = -0.30F * snap;
+                p.tailFlatten = (t >= WHIP_EMERGE && t <= WHIP_LAUNCH + 16) ? 1.0F : 0.0F;
+                if (t < WHIP_WINDUP) {
+                    float e = progress(t, WHIP_EMERGE, WHIP_WINDUP);
+                    float ee = e * e * (3.0F - 2.0F * e);
+                    p.torsoYaw = -1.28F * ee;
+                    p.torso = 0.24F * ee;
+                    p.rightLeg = -0.22F * ee;
+                    p.leftLeg = -0.16F * ee;
+                    p.right = -0.82F * ee;
+                    p.left = -0.52F * ee;
+                    p.roll = 0.44F * ee;
+                } else if (t < WHIP_HOLD) {
+                    float sway = (float)Math.sin((t - WHIP_WINDUP) * 0.50) * 0.08F;
+                    p.torsoYaw = -1.28F + sway;
+                    p.torso = 0.26F;
+                    p.rightLeg = -0.26F;
+                    p.leftLeg = -0.20F;
+                    p.right = -0.90F;
+                    p.left = -0.56F;
+                    p.roll = 0.48F;
+                } else if (t < WHIP_CONTACT) {
+                    float curve = tailWhipSweepProgress(t);
+                    p.torsoYaw = -1.28F + 3.24F * curve; // ~186 deg readable horizontal whip rotation
+                    p.torso = 0.26F - 0.48F * curve;
+                    p.roll = 0.48F + 0.78F * curve;
+                    p.right = -0.90F - 0.48F * curve;
+                    p.left = -0.56F - 0.30F * curve;
+                    p.rightLeg = -0.28F * curve;
+                } else if (t < WHIP_LAUNCH) {
+                    // Hitstop hold: full tail silhouette pressed against attacker side.
+                    p.torsoYaw = 1.96F;
+                    p.torso = -0.22F;
+                    p.roll = 1.24F;
+                    p.right = -1.36F;
+                    p.left = -0.84F;
+                    p.rightLeg = -0.28F;
+                    p.leftLeg = -0.12F;
                 } else {
-                    float ov = progress(t, COUNTER, COUNTER + 5);
-                    float relax = 1.0F - progress(t, COUNTER + 3, LAND);
-                    p.torsoYaw = (2.14F + 0.24F * (float)Math.sin(Math.PI * ov)) * relax;
+                    float relax = 1.0F - progress(t, WHIP_LAUNCH, WHIP_LAND);
+                    p.torsoYaw = 1.96F * relax;
                     p.torso = -0.22F * relax;
                     p.roll = 1.24F * relax;
-                    p.right = -1.28F * relax;
-                    p.left = -0.82F * relax;
-                    p.rightLeg = -0.20F * relax;
+                    p.right = -1.36F * relax;
+                    p.left = -0.84F * relax;
+                    p.rightLeg = -0.24F * relax;
+                    p.leftLeg = -0.10F * relax;
                 }
                 p.tail = 0.0F; // Real tail chain driven by MaidBoneAnimHelper, never fake single-bone tail.
             } else {
-                // DODGE_TAUNT flying kick: 3-tick crouch -> dash -> 3-tick snap kick with -55 deg torso lean-back.
+                // DODGE_TAUNT Rider Kick:
+                // 1) [EMERGE..KICK_CROUCH_END] (7t): crouch & spring high into midair.
+                // 2) [KICK_SNAP..KICK_CONTACT] (10t): clear flying kick dash (-62 deg full-body lean-back,
+                //    rightLeg straight forward -1.55 rad, leftLeg tucked -0.20 rad -> 77 deg scissor gap).
+                // 3) [KICK_CONTACT..KICK_LAUNCH] (8t): foot planted flush on attacker's chest (hitstop).
+                // 4) [KICK_LAUNCH..KICK_LAND]: stylish rebound settling upright on central podium.
                 if (t < KICK_CROUCH_END) {
                     float crouch = progress(t, EMERGE, KICK_CROUCH_END);
                     float ce = crouch * crouch * (3.0F - 2.0F * crouch);
                     p.rightLeg = p.leftLeg = -0.68F * ce;
-                    p.torso = 0.34F * ce;
+                    p.torso = 0.34F * ce * (1.0F - crouch * 0.65F);
                     p.right = p.left = -0.78F * ce;
-                } else if (t < KICK_SNAP) {
-                    float dash = progress(t, KICK_CROUCH_END, KICK_SNAP);
-                    p.rightLeg = -0.68F + 0.18F * dash;
-                    p.leftLeg = -0.68F + 0.42F * dash;
-                    p.torso = 0.34F - 0.52F * dash;
-                    p.right = p.left = -0.78F - 0.42F * dash;
-                    p.roll = 0.25F * dash;
-                } else if (t < COUNTER) {
-                    float s = progress(t, KICK_SNAP, COUNTER);
-                    float snap = 1.0F - (float)Math.pow(1.0F - s, 3.0);
-                    p.rightLeg = -0.50F - 1.07F * snap; // snaps to -1.57F forward kick
-                    p.leftLeg = -0.26F;
-                    p.torso = -0.18F - 0.78F * snap;    // -0.96 rad (~-55 deg lean-back)
-                    p.roll = 0.25F + 0.47F * snap;
-                    p.right = p.left = -1.20F - 0.36F * snap;
+                    p.roll = 0.25F * ce;
+                } else if (t < KICK_CONTACT) {
+                    float u = progress(t, KICK_SNAP, KICK_CONTACT);
+                    float snap = Math.min(1.0F, u * 1.45F);
+                    float se = 1.0F - (float)Math.pow(1.0F - snap, 2.4);
+                    p.rightLeg = -0.68F + (-1.55F - (-0.68F)) * se; // snaps straight forward to -1.55 rad
+                    p.leftLeg = -0.68F + (-0.20F - (-0.68F)) * se;  // opens back/down to -0.20 rad (77 deg split!)
+                    p.torso = 0.12F + (-1.08F - 0.12F) * se;        // -1.08 rad (-61.9 deg Rider Kick lean-back)
+                    p.roll = 0.25F + 0.80F * se;                    // wide flared balance arms
+                    p.right = p.left = -0.78F + (-0.28F - (-0.78F)) * se;
+                    p.head = -0.10F;
+                } else if (t < KICK_LAUNCH) {
+                    // Hitstop hold: crystal-clear silhouette with straight kicking leg pinned to attacker chest.
+                    p.rightLeg = -1.55F;
+                    p.leftLeg = -0.20F;
+                    p.torso = -1.08F;
+                    p.roll = 1.08F;
+                    p.right = p.left = -0.26F;
+                    p.head = -0.10F;
                 } else {
-                    float bounce = (t < COUNTER + 5)
-                            ? 0.14F * (float)Math.sin(Math.PI * progress(t, COUNTER, COUNTER + 5)) : 0.0F;
-                    p.rightLeg = (-(float)Math.PI * 0.5F + bounce) * hold;
-                    p.leftLeg = -0.24F * hold;
-                    p.torso = (-0.96F + bounce) * hold;
-                    p.roll = (0.72F + 0.51F * progress(t, COUNTER, COUNTER + 4)) * hold;
-                    p.right = p.left = -1.10F * hold;
+                    float back = progress(t, KICK_LAUNCH, KICK_LAND);
+                    float relax = 1.0F - back * back;
+                    p.rightLeg = -1.55F * relax;
+                    p.leftLeg = -0.20F * relax;
+                    p.torso = -1.08F * relax;
+                    p.roll = 1.08F * relax;
+                    p.right = p.left = -0.26F * relax;
+                    p.head = -0.10F * relax;
                 }
             }
         }
