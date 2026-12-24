@@ -95,6 +95,16 @@ public abstract class CameraMixin {
 						boolean wall = anim.flight != null && anim.flight.wall() && anim.tick() >= anim.flight.impact;
 						Vec3d ray = eye.subtract(focus);
 						eye = null;
+                        if (wall && anim.isTailPull()) {
+                            final Vec3d target = focus;
+                            double[] shotOffset = anim.flight.pullCamera(ray.x, ray.y, ray.z, d -> {
+                                Vec3d to = target.add(d[0],d[1],d[2]);
+                                return ballsports$sightlineClear(mc,focusedEntity,target,to)
+                                        && ballsports$sightlineClear(mc,focusedEntity,target.add(0,-.78,0),to)
+                                        && ballsports$sightlineClear(mc,focusedEntity,target.add(0,.5,0),to);
+                            });
+                            if (shotOffset != null) eye = target.add(shotOffset[0],shotOffset[1],shotOffset[2]);
+                        }
 						for (int i = 0; i < 8 && eye == null; i++) {
 							Vec3d offset = ray;
 							if (wall && i%2 != 0) {

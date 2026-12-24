@@ -142,11 +142,7 @@ public final class MoleAnimationTimeline {
     /** Vertical lift (blocks) while the fox is tugged upward out of the hole before POP. */
     public static float tugLift(double t) {
         if (t < GRAB || t >= POP) return 0.0F;
-        float baseline = 0.08F * progress(t, GRAB, TUG_ONE);
-        if (t >= TUG_ONE + 6 && t < POP) {
-            baseline = 0.08F;
-        }
-        return Math.min(0.24F, baseline + 0.16F * tug(t));
+        return .025F * progress(t, GRAB, TUG_ONE) + .055F * tug(t);
     }
 
     public static float spinProgress(double t) {
@@ -161,14 +157,14 @@ public final class MoleAnimationTimeline {
 
     /**
      * Entity pitch around hip pivot (+X in entity-facing frame: +90 tilts head forward/outward horizontal,
-     * +125 tilts head down into the shaft so only the real tail stands straight up through the hole).
+     * +116 tilts head down into the shaft so only the real tail stands straight up through the hole).
      */
     public static float foxPitch(double t) {
-        if (t < POP) return 125.0F;
+        if (t < POP) return 116.0F;
         if (t < SPIN) {
             float u = progress(t, POP, SPIN);
             float ease = u * u * (3.0F - 2.0F * u);
-            return 125.0F + (82.0F - 125.0F) * ease;
+            return 116.0F + (82.0F - 116.0F) * ease;
         }
         if (t < FLING) return 82.0F;
         return 82.0F + 8.0F * progress(t, FLING, FLING + 6);

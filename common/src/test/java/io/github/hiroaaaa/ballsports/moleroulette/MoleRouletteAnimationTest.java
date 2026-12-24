@@ -13,6 +13,12 @@ import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
 import org.junit.jupiter.api.Test;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry.FoxRig;
+import java.util.zip.ZipFile;
+import java.util.Map;
+import java.util.HashMap;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -135,13 +141,13 @@ public class MoleRouletteAnimationTest {
                 // Skirt (~y+1.03) and head (~y+0.47) stay strictly below DECK_Y (2.875).
                 assertTrue(p0[1] + 1.03 < MoleRouletteGeometry.DECK_Y, "skirt clipped deck at t=0: " + (p0[1] + 1.03));
                 assertTrue(p0[1] + 0.47 < MoleRouletteGeometry.DECK_Y, "head clipped deck at t=0");
-                assertEquals(125.0F, MoleAnimationTimeline.foxPitch(0), 1e-4F);
+                assertEquals(116.0F, MoleAnimationTimeline.foxPitch(0), 1e-4F);
 
-                // Tug lift raises fox by 0.15..0.25 blocks at TUG_ONE and TUG_TWO.
+                // Keep clearance for the skirt and vertical jitter at TUG_ONE and TUG_TWO.
                 double lift1 = MoleAnimationTimeline.tugLift(MoleAnimationTimeline.TUG_ONE);
                 double lift2 = MoleAnimationTimeline.tugLift(MoleAnimationTimeline.TUG_TWO);
-                assertTrue(lift1 >= 0.15 && lift1 <= 0.25, "tug1 lift=" + lift1);
-                assertTrue(lift2 >= 0.15 && lift2 <= 0.25, "tug2 lift=" + lift2);
+                assertTrue(lift1 >= .079 && lift1 <= .081, "tug1 lift=" + lift1);
+                assertTrue(lift2 >= .079 && lift2 <= .081, "tug2 lift=" + lift2);
 
                 // Windmill spin: ease-in 450 deg, attacker stays on center podium, fox orbits at radius 1.32.
                 assertEquals(0.0F, MoleAnimationTimeline.spinAngle(MoleAnimationTimeline.SPIN), 1e-4F);
@@ -780,20 +786,165 @@ public class MoleRouletteAnimationTest {
     }
 
     @Test
-    void pullUnwindsBeforeVerticalWallHoldAndSlide() {
-        MoleFlight f = new MoleFlight(5,3.5,0,-1,0,3.5,124,1,FLING,FOX_LAND,0,3,0)
+    void pullOnlyPinsFaceDuringHoldAndSlide() {
+        MoleFlight f = new MoleFlight(5.12,3.5,0,-1,0,3.5,PULL_END,1,FLING,FOX_LAND,0,3,0)
                 .oriented(AnimationVariant.WINE_FOX_TAIL_PULL,0);
+        assertTrue(f.faceIntoWall);
         assertEquals(f.impact, f.landTick);
         assertEquals(82, f.wallPitch(FLING), .001);
         for (float t=FLING; t<f.impact; t+=.25F) assertTrue(f.wallPitch(t)>=f.wallPitch(t+.25F));
-        for (float t=f.impact; t<=f.duration; t+=.25F) {
-            MolePose pose=MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL,true,true,false,f,t);
-            assertEquals(0,f.wallPitch(t),.001);
-            assertEquals(0,pose.torso,.001);
-            assertEquals(0,pose.head,.001);
-            assertTrue(pose.roll>2 && pose.roll<2.7);
-            assertTrue(f.wallOffset(t)>=.18 && f.wallOffset(t)<=.22);
+        double[] eye = f.closeUp();
+        double angle = Math.toDegrees(Math.atan2(Math.abs(eye[2]),-eye[0]));
+        assertTrue(angle>=48 && angle<=58);
+        double[] other = {eye[0],eye[1],-eye[2]};
+        assertArrayEquals(other,f.pullCamera(eye[0],eye[1],eye[2],v -> v[2]>0),1e-6);
+        for (FoxRig rig : FoxRig.values()) {
+            double pixel = (rig==FoxRig.WINE ? .65 : rig==FoxRig.FOX ? .7 : 1)/16;
+            for (float t=f.impact; t<=f.duration; t+=.25F) {
+                MolePose pose=MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL,true,true,false,f,t);
+                double pitch = f.wallPitch(t), r = Math.toRadians(pitch);
+                if (t<=f.impact+14) assertTrue(pitch>=45 && pitch<=68);
+                assertEquals(0,pose.torso,.001);
+                assertEquals(0,pose.head+r,.001);
+                double hip = 5.5-f.x+f.faceOffset(t,rig,pixel);
+                double face = hip - ((rig.neck-rig.hip)*Math.sin(r)+rig.face)*pixel*f.compression(t);
+                double toe = hip + (rig.hip*Math.sin(r)-rig.toe*Math.cos(r))*pixel*f.compression(t);
+                assertTrue(face>=.04 && face<=.12 && hip-face>=.25 && toe-face>=.45);
+                double feet = f.at(t)[1]+rig.hip*pixel+f.slideLift(t,rig,pixel)-rig.footDrop(pitch,pixel);
+                assertTrue(feet>=-1e-6);
+                if (t==PULL_END) assertEquals(0,feet,1e-6);
+                if (t==f.impact || t==PULL_END) System.out.printf("%s t=%.0f face %.5f hip %.5f toe %.5f%n",rig,t,face,hip,toe);
+            }
         }
+    }
+
+    @Test
+    void spinFlailsAndKicksInOppositionOnBothRigs() {
+        for (boolean geo : new boolean[]{true,false}) {
+            double min=0,max=-3,prev=0,direction=0;
+            int turns=0;
+            for (int t=SPIN;t<=FLING;t++) {
+                MolePose p=MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL,true,true,false,null,t);
+                double sign=geo ? -1 : 1;
+                double arm=sign*MolePose.axis(0,p.right,geo,false);
+                double leg=sign*MolePose.axis(0,p.rightLeg,geo,false);
+                assertEquals(-3.4,arm+sign*MolePose.axis(0,p.left,geo,false),1e-5);
+                assertEquals(-1.3,leg+sign*MolePose.axis(0,p.leftLeg,geo,false),1e-5);
+                assertTrue(arm>=-2.85 && arm<=-.55 && leg>=-1.25 && leg<=-.05);
+                assertTrue(p.elbow<0 && p.roll>.25 && Math.abs(p.headYaw)<=.321);
+                if (t>SPIN) {
+                    if ((arm-prev)*direction<0) turns++;
+                    direction=arm-prev;
+                }
+                prev=arm;
+                min=Math.min(min,arm);
+                max=Math.max(max,arm);
+            }
+            assertTrue(max-min>=1.8 && turns>=7);
+            System.out.printf("geo=%s arms %.5f %.5f turns %d%n",geo,min,max,turns);
+        }
+    }
+
+    private static double[] xyz(JsonObject obj,String field) {
+        double[] v=new double[3];
+        if (obj.has(field)) for (int i=0;i<3;i++) v[i]=obj.getAsJsonArray(field).get(i).getAsDouble();
+        return v;
+    }
+
+    private static double[] around(double[] v, JsonObject part, double pitch, double yaw, double scale) {
+        double[] pivot=xyz(part,"pivot"), rot=xyz(part,"rotation");
+        double[] out=rotateZYX(v[0]-pivot[0],v[1]-pivot[1],v[2]-pivot[2],
+                -Math.toRadians(rot[0])-pitch,-Math.toRadians(rot[1])-yaw,-Math.toRadians(rot[2]));
+        for (int i=0;i<3;i++) out[i]=pivot[i]+scale*out[i];
+        return out;
+    }
+
+    @Test
+    void concealedCubesStayInsideCabinetAndRealTailWags() throws Exception {
+        try (ZipFile jar=new ZipFile("../build/libs-external/touhoulittlemaid-1.5.4-neoforge+mc1.21.1.jar")) {
+            checkCubes(jar,"winefox",FoxRig.WINE,.65);
+            checkCubes(jar,"foxmaid",FoxRig.FOX,.7);
+            checkCubes(jar,"foxmaid",FoxRig.FOX,1);
+            checkCubes(jar,"wine_fox_maid",FoxRig.BEDROCK,1);
+        }
+    }
+
+    private void checkCubes(ZipFile jar,String model,FoxRig rig,double scale) throws Exception {
+        String suffix="/models/entity/"+model+".json";
+        JsonObject json=JsonParser.parseReader(new java.io.InputStreamReader(jar.getInputStream(
+                jar.stream().filter(e->e.getName().endsWith(suffix)).findFirst().get()),StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject geometry=rig==FoxRig.BEDROCK ? json.getAsJsonObject("geometry.model")
+                : json.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
+        Map<String,JsonObject> bones=new HashMap<>();
+        geometry.getAsJsonArray("bones").forEach(e->bones.put(e.getAsJsonObject().get("name").getAsString(),e.getAsJsonObject()));
+        double pixel=scale/16*rig.concealScale(scale/16,1);
+        double[] maxima=new double[5];
+        double minTip=10,left=0,right=0,edge=0;
+        for (int t=0;t<POP;t++) {
+            MolePose pose=MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL,true,true,false,null,t);
+            double r=Math.toRadians(foxPitch(t)),tip=0,tipX=0;
+            float[] jitter=hitstopJitter(t,t<TUG_TWO-1 ? TUG_ONE-1 : TUG_TWO-1,4,false);
+            double hipY=MoleRouletteGeometry.foxPullPos(0,0,t)[1]+MoleRouletteGeometry.FOX_MODEL_HIPS_Y+jitter[1];
+            for (JsonObject bone:bones.values()) {
+                if (!bone.has("cubes")) continue;
+                List<JsonObject> chain=new ArrayList<>();
+                int group=0,depth=-1;
+                for (JsonObject b=bone;b!=null;b=b.has("parent") ? bones.get(b.get("parent").getAsString()) : null) {
+                    String key=b.get("name").getAsString();
+                    if (key.equals("FOX")) { group=-1; break; } // alternate quadruped mesh
+                    if (MoleMaidAnimHook.isTailBoneName(key)) { group=4; depth++; }
+                    if (key.equalsIgnoreCase("head")) group=1;
+                    if (key.equals("clothe") || key.startsWith("skirt") || key.startsWith("Trousers")) group=2;
+                    if (key.matches("RightLeg|LeftLeg|legRight|legLeft") && group==0) group=3;
+                    chain.add(b);
+                }
+                if (group<0) continue;
+                for (com.google.gson.JsonElement element:bone.getAsJsonArray("cubes")) {
+                    JsonObject cube=element.getAsJsonObject();
+                    double[] size=xyz(cube,"size");
+                    double inflate=cube.has("inflate") ? cube.get("inflate").getAsDouble() : 0;
+                    for (int corner=0;corner<8;corner++) {
+                        double[] v=xyz(cube,"origin");
+                        for (int i=0;i<3;i++) v[i]+=((corner>>i)&1)==0 ? -inflate : size[i]+inflate;
+                        if (cube.has("rotation")) v=around(v,cube,0,0,1);
+                        int d=depth;
+                        for (JsonObject part:chain) {
+                            String key=part.get("name").getAsString();
+                            if (MoleMaidAnimHook.isTailBoneName(key)) {
+                                JsonObject pivot=new JsonObject();
+                                pivot.add("pivot",part.get("pivot"));
+                                v=around(v,pivot,rig.tailPitch(d),pose.peekYaw(d),d==0 ? rig.tailScale : 1);
+                                d--;
+                            } else {
+                                double x=0;
+                                if (key.equals("RightLeg") || key.equals("legRight")) x=pose.rightLeg;
+                                if (key.equals("LeftLeg") || key.equals("legLeft")) x=pose.leftLeg;
+                                if (key.equals("RightArm") || key.equals("armRight")) x=pose.right;
+                                if (key.equals("LeftArm") || key.equals("armLeft")) x=pose.left;
+                                if (key.equalsIgnoreCase("head")) x=pose.head;
+                                if (x!=0 || part.has("rotation")) v=around(v,part,x,0,1);
+                            }
+                        }
+                        double y=hipY+pixel*((v[1]-rig.hip)*Math.cos(r)+v[2]*Math.sin(r));
+                        maxima[group]=Math.max(y,maxima[group]);
+                        if (group==4) {
+                            if (rig==FoxRig.WINE && !bone.get("name").getAsString().equals("Tail7")) continue;
+                            if (rig==FoxRig.FOX && !bone.get("name").getAsString().equals("Body_Tail6")) continue;
+                            if (y>tip) { tip=y; tipX=v[0]*pixel; }
+                        } else {
+                            double forward=pixel*((v[1]-rig.hip)*Math.sin(r)-v[2]*Math.cos(r));
+                            double radial=Math.max(Math.abs(1-forward),Math.abs(Math.hypot(.88,.56)-forward));
+                            edge=Math.max(edge,Math.hypot(radial,v[0]*pixel)+.04);
+                        }
+                    }
+                }
+            }
+            minTip=Math.min(minTip,tip);
+            if (t<GRAB) { left=Math.min(left,tipX); right=Math.max(right,tipX); }
+        }
+        System.out.println(model+" "+scale+" body/head/skirt/legs/tail "+Arrays.toString(maxima)+" edge "+edge+" tipMin "+minTip+" wag "+left+" "+right);
+        for (int i=0;i<4;i++) assertTrue(maxima[i]>0 && maxima[i]<MoleRouletteGeometry.DECK_Y-.05);
+        assertTrue(edge<1.5 && maxima[4]<3.725 && minTip>MoleRouletteGeometry.DECK_Y+.45 && left<-.08 && right>.08);
     }
 
     @Test

@@ -16,7 +16,7 @@ public final class MoleMaidAnimHook {
         }
         String norm = modelId.toLowerCase(Locale.ROOT);
         if (norm.contains("winefox_astronaut")) return false;
-        return norm.contains("winefox") || norm.contains("wine_fox") || norm.contains("snowfox");
+        return norm.equals("geckolib:foxmaid") || norm.contains("winefox") || norm.contains("wine_fox") || norm.contains("snowfox");
     }
 
     /** True only for actual tail bones, excluding hairstyle bones like pigtail/ponytail/twintail. */

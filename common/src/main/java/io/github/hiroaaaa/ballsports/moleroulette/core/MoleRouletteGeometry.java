@@ -115,7 +115,48 @@ public final class MoleRouletteGeometry {
     public static final double PODIUM = PODIUM_Y+.01, HEAD = DECK_Y+.59, CHEST = PODIUM+1.04;
     /** Real Wine Fox tail-pull calibration (geckolib:winefox scale=0.65, MTail pivot=0.89 blocks above feet). */
     public static final double FOX_MODEL_HIPS_Y = 0.89;
-    public static final double FOX_PEEK_Y = DECK_Y - 1.12;
+    public static final double FOX_PEEK_Y = DECK_Y - FOX_MODEL_HIPS_Y - .47;
+    /** Rest pivots, face depth and lowest toe in model pixels. Compact the concealed rig
+     * about the tail attachment, restoring its natural scale as it clears the shaft. */
+    public enum FoxRig {
+        WINE(21.93221, 31.7, 3.5, .1, 4.2, .021, 1.80, new double[]{0, -.402, -1.522, -1.096, -.322, 0, .18, .27}),
+        FOX(22.725, 29.4, 3.5, -.4, 2.9, .021, 1.46, new double[]{-.335, -.915, -1.175, -.477, .189, 1.01, 1.8}),
+        BEDROCK(10, 18, 4.2, 0, 1.5, .032, 3.08, new double[]{-Math.PI/6});
+
+        public final double hip, neck, face, sole, toe, hiddenPixel, tailScale;
+        private final double[] slopes;
+
+        FoxRig(double hip, double neck, double face, double sole, double toe, double pixel, double scale, double[] slopes) {
+            this.hip = hip;
+            this.neck = neck;
+            this.face = face;
+            this.sole = sole;
+            this.toe = toe;
+            hiddenPixel = pixel;
+            tailScale = scale;
+            this.slopes = slopes;
+        }
+
+        // Align each sloping link with world up after the dispatcher hip rotation.
+        public float tailPitch(int depth) {
+            if (depth >= slopes.length) return 0;
+            return (float)((depth == 0 ? Math.toRadians(90 - foxPitch(0)) : slopes[depth-1]) - slopes[depth]);
+        }
+
+        public double concealScale(double pixel, double amount) {
+            return 1 + (hiddenPixel/pixel-1)*amount;
+        }
+
+        public double reach(double pitch, double pixel) {
+            return pixel * (face + (neck - hip) * Math.sin(Math.toRadians(pitch)));
+        }
+
+        public double footDrop(double pitch, double pixel) {
+            double r = Math.toRadians(pitch);
+            return pixel * ((hip - sole)*Math.cos(r) + toe*Math.sin(r));
+        }
+    }
+
     public static final double FOX_SPIN_RADIUS = 1.32;
     public static final double FOX_SPIN_HIPS_Y = DECK_Y + 1.14;
     public static final double FOX_SPIN_ENTITY_Y = FOX_SPIN_HIPS_Y - FOX_MODEL_HIPS_Y;
@@ -150,7 +191,7 @@ public final class MoleRouletteGeometry {
         if (t < SPIN) {
             float u = progress(t, POP, SPIN);
             float e = u * u * (3.0F - 2.0F * u);
-            double fromY = FOX_PEEK_Y + 0.18;
+            double fromY = FOX_PEEK_Y + .025;
             return new double[]{
                     h[0] + (startOrbitX - h[0]) * e,
                     fromY + (FOX_SPIN_ENTITY_Y - fromY) * e + 0.35 * Math.sin(Math.PI * u),

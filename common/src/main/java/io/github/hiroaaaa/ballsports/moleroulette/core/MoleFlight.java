@@ -57,7 +57,30 @@ public final class MoleFlight {
 
     public float wallPitch(float tick) {
         float u = progress(tick, launchTick, impact);
+        if (launchTick == FLING) {
+            float fall = slideProgress(tick);
+            return 82 - 26*u*u*(3-2*u) - 26*fall*fall;
+        }
         return foxPitch(launchTick) * (1 - u*u*(3-2*u));
+    }
+
+    // Planner endpoints already include the swept collision radius. Recover the block plane.
+    public double planeGap() {
+        double normal = x*nx + z*nz;
+        return normal - Math.floor(normal - .5) - .5;
+    }
+
+    public double compression(double tick) {
+        return 1 - .09*Math.max(0,impactBounce(tick));
+    }
+
+    public double faceOffset(float tick, MoleRouletteGeometry.FoxRig rig, double pixel) {
+        return rig.reach(wallPitch(tick),pixel)*compression(tick) + .08 - planeGap();
+    }
+
+    public double slideLift(float tick, MoleRouletteGeometry.FoxRig rig, double pixel) {
+        double fall = slideProgress(tick);
+        return (rig.footDrop(30,pixel)-rig.hip*pixel)*fall*fall;
     }
 
     public double wallOffset(double tick) {
@@ -104,8 +127,19 @@ public final class MoleFlight {
     public double[] closeUp() {
         double dx = x - startX, dz = z - startZ;
         double d = Math.max(.01, Math.hypot(dx, dz));
+        if (wall() && launchTick == FLING) return new double[]{nx*1.85 - nz*2.55, .48, nz*1.85 + nx*2.55};
         return wall() ? new double[]{nx * 2.8 - nz * 1.35, .65, nz * 2.8 + nx * 1.35}
                 : new double[]{(dx * 1.6 - dz * 2.4) / d, 1.05, (dz * 1.6 + dx * 2.4) / d};
+    }
+
+    public double[] pullCamera(double x, double y, double z, java.util.function.Predicate<double[]> clear) {
+        for (double length : new double[]{1, .85, .7, .55}) {
+            for (int side : new int[]{1,-1}) {
+                double[] offset = {length*x*(nx == 0 ? side : 1),length*y,length*z*(nz == 0 ? side : 1)};
+                if (clear.test(offset)) return offset;
+            }
+        }
+        return null;
     }
 
     private static int index(double v) { return (int)Math.floor(v + .5); }

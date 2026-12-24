@@ -7,6 +7,7 @@ import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
 import net.minecraft.entity.LivingEntity;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry.FoxRig;
 import net.minecraft.util.math.Vec3d;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
 import net.minecraft.client.MinecraftClient;
@@ -25,6 +26,14 @@ import java.util.concurrent.ConcurrentHashMap;
  * Both actors share one clock, including the impact hold.
  */
 public final class MoleRouletteClientAnimator {
+    public static java.util.function.Function<LivingEntity,String> modelId = entity -> "";
+    public static java.util.function.ToDoubleFunction<String> modelScale = id -> .65;
+
+    public static boolean pullVictim(int id) {
+        ResolveAnim anim = ENTITY_ANIMS.get(id);
+        return anim != null && anim.isTailPull() && anim.entityId == id;
+    }
+
     private static double clock() {
         MinecraftClient mc = MinecraftClient.getInstance();
         return mc.world == null ? 0 : mc.world.getTime() + (double)mc.getRenderTickCounter().getTickDelta(false);
@@ -206,6 +215,7 @@ public final class MoleRouletteClientAnimator {
             out.headWorldRotX = p.head;
             out.bodyRotX = p.torso;
         }
+        out.headWorldRotY = p.headYaw;
         out.bodyRotY = anim.isTailWhip() && anim.partnerId == entity.getId() ? 0 : p.torsoYaw;
         out.rightForeArmRotX = out.leftForeArmRotX = p.elbow;
         out.bodyRotZ = p.sway;
@@ -285,8 +295,12 @@ public final class MoleRouletteClientAnimator {
         MoleRouletteRenderer.actorProps(actor, matrices, buffers, light, yaw, anim, pose, delta);
         MoleFlight f = victim ? anim.flight : null;
         float land = f == null ? 0 : ramp(t, f.impact-2, 2);
+        if (pull && f != null && f.wall()) land = ease(t,launchAt,Math.max(1,f.impact-launchAt-1));
         float bank = f == null || f.wall() ? 0 : (pull ? 0 : 78*ramp(t,launchAt,4));
-        double pivot = pull && victim ? actor.getHeight() * (MoleRouletteGeometry.FOX_MODEL_HIPS_Y / 1.5) : actor.getHeight()*.51;
+        String id = pull && victim ? modelId.apply(actor) : "";
+        FoxRig rig = id.endsWith(":foxmaid") ? FoxRig.FOX : id.startsWith("geckolib:") ? FoxRig.WINE : FoxRig.BEDROCK;
+        double pixel = pull && victim ? Math.max(.01,modelScale.applyAsDouble(id))/16 : 0;
+        double pivot = pull && victim ? rig.hip*pixel : actor.getHeight()*.51;
         if (anim.finale) {
             matrices.translate(0,joints(anim,actor.getId()).hop,0);
         } else {
@@ -305,7 +319,12 @@ public final class MoleRouletteClientAnimator {
         if (f != null && land > 0) {
             double bounce = f.impactBounce(t);
             double lift = f.wall() ? 0 : (.25 + .08*Math.sin(Math.PI*ramp(t,f.impact,5)) + .14*bounce - pivot);
-            matrices.translate(f.wallOffset(t)*f.nx*land, lift*land, f.wallOffset(t)*f.nz*land);
+            double offset = f.wallOffset(t);
+            if (pull && f.wall()) {
+                offset = f.faceOffset(t,rig,pixel);
+                lift = f.slideLift(t,rig,pixel);
+            }
+            matrices.translate(offset*f.nx*land, lift*land, offset*f.nz*land);
         }
         // High-frequency hitstop micro-vibration on impact (victim & secondary wall/ground landing).
         if (!anim.finale && victim) {
@@ -332,18 +351,21 @@ public final class MoleRouletteClientAnimator {
                 matrices.translate(jit[0], jit[1], jit[2]);
             }
         }
-        matrices.translate(0, pivot, 0);
+        double conceal = pull && victim ? 1-ease(t,POP,SPIN-POP) : 0;
+        matrices.translate(0, pivot + conceal*(MoleRouletteGeometry.FOX_MODEL_HIPS_Y-pivot), 0);
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
         float kickTilt = riderKickTilt(anim, actor.getId());
         if (pull && victim) {
             float pullPitch = f != null && f.wall() && t >= launchAt ? f.wallPitch(t) : foxPitch(t);
-            if (f != null && f.wall() && land > 0) {
-                float squash = (float)(.66F * land + .09F * Math.max(0.0, f.impactBounce(t)));
-                matrices.scale(1 + .10F * Math.max(0.0F, (float)f.impactBounce(t)), 1, 1 - squash);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pullPitch));
-            } else {
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pullPitch));
+            if (conceal > 0) {
+                float scale = (float)rig.concealScale(pixel,conceal);
+                matrices.scale(scale,scale,scale);
             }
+            if (f != null && f.wall() && land > 0) {
+                float compression = (float)f.compression(t);
+                matrices.scale(2-compression, 1, compression);
+            }
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pullPitch));
         } else if (kickTilt < -0.02F) {
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float)Math.toDegrees(kickTilt)));
         } else {
@@ -367,6 +389,7 @@ public final class MoleRouletteClientAnimator {
         ResolveAnim a = ENTITY_ANIMS.get(id);
         if (a == null || a.entityId != id || a.flight == null || a.expired()) return 0;
         float t = a.tick();
+        if (a.isTailPull() && a.flight.wall()) return 0;
         float angle = a.flight.wall() ? .42F - .28F*a.flight.slideProgress(t) : .63F;
         return angle*ramp(t, a.flight.impact-2, 2);
     }
@@ -479,16 +502,16 @@ public final class MoleRouletteClientAnimator {
             Vec3d hero = vector(MoleRouletteGeometry.hero(a.resolveRealHole, a.facing));
             double angle = Math.atan2(hero.x, hero.z);
             double peekRadius = 3.2;
-            double spinRadius = 4.65;
+            double spinRadius = 4.35;
             double radius = peekRadius + (spinRadius - peekRadius) * toSpin;
-            double camY = 1.65 + (3.35 - 1.65) * toSpin;
+            double camY = 1.65 + (3.15 - 1.65) * toSpin;
             Vec3d offset = new Vec3d(Math.sin(angle) * radius, camY, Math.cos(angle) * radius);
             double shake = t >= POP && t < POP + 5 ? .11 * (1 - ramp(t, POP, 5)) : 0;
             float punch = cameraPunch(t, POP, false);
             if (a.flight != null && t >= FLING) {
                 MoleFlight f = a.flight;
                 Vec3d chase = center.add(vector(f.at(t))).add(0, f.wall() ? .96 : .94 - .55 * ease(t, f.impact - 3, 3), 0);
-                focus = focus.lerp(chase, ease(t, FLING, 3));
+                focus = focus.lerp(chase, ease(t, FLING, Math.min(3, f.impact-FLING)));
                 Vec3d close = vector(f.closeUp());
                 double push = f.push(t);
                 double turn = MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(close.x, close.z) - angle));

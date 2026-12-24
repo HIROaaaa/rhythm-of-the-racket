@@ -4,11 +4,17 @@ import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimel
 
 /** Local angles in ModelPart radians, relative to the rig rest pose. */
 public final class MolePose {
+    public float headYaw, peek, tailTime;
     public float right, left, yaw, roll, rightLeg, leftLeg, torso, torsoYaw, sway, head, tail, hop;
     /** Real multi-segment tail controls: straighten rest curvature, pitch tail root, wave wag, taut tremble. */
     public float tailFlatten, tailRootPitch, tailWag, tailTension;
     /** Real multi-segment whip-crack controls (WINE_FOX_TAIL_WHIP only; fake {@code tail} stays 0). */
     public float tailWhipActive, tailWhipTime, elbow;
+
+    public float peekYaw(int depth) {
+        return (tailWag*.53F*(float)Math.sin(tailTime*.43F-depth*.55F)
+                + tailTension*.026F*(float)Math.sin(tailTime*2.1F-depth*.4F)) * (depth == 0 ? 1 : .18F);
+    }
 
     public static float arm(float value) { return Math.max(-2.94F,Math.min(0,value)); }
     public static float leg(float value) { return Math.max(-1.58F,Math.min(0,value)); }
@@ -56,10 +62,17 @@ public final class MolePose {
                 p.roll += .30F * flight.slideProgress(t);
                 p.leftLeg = p.rightLeg = -.09F * flight.slideProgress(t);
             }
-            if (pull) {
-                p.tailFlatten = 0.0F;
-                p.tailRootPitch = 0.0F;
-                p.tailTension = 0.0F;
+            if (pull && flight.wall()) {
+                float slide = flight.slideProgress(t);
+                float shake = (1-slide)*.045F*(float)Math.sin(2.4*(t-flight.impact));
+                p.head = -(float)Math.toRadians(flight.wallPitch(t));
+                p.roll = .24F + 1.55F * slide + shake;
+                p.right = -.15F + shake;
+                p.left = -.15F - shake;
+                p.rightLeg = -.055F*(1-slide) + shake;
+                p.leftLeg = -.055F*(1-slide) - shake;
+                p.tailFlatten = 1;
+                p.tailRootPitch = -.48F + .30F*slide + shake;
             }
         } else if (pull) {
             if (!victim) {
@@ -99,32 +112,25 @@ public final class MolePose {
                 }
             } else {
                 // Fox victim: real tail sticks out & wags -> taut tugs -> straight horizontal windmill -> flung limp.
-                if (t < GRAB) {
-                    p.tailFlatten = 1.0F;
-                    p.tailRootPitch = 0.0F;
-                    p.tailWag = 0.48F;
-                    p.tailTension = 0.0F;
-                } else if (t < POP) {
-                    p.tailFlatten = 1.0F;
-                    p.tailRootPitch = 0.0F;
-                    p.tailWag = 0.0F;
-                    p.tailTension = 1.0F;
-                    float panic = tug(t);
-                    p.right = (-0.45F - 0.45F * panic);
-                    p.left = (-0.45F + 0.30F * panic);
-                    p.rightLeg = -0.25F * panic;
-                    p.leftLeg = -0.15F * panic;
-                } else if (t < FLING) {
-                    float toSpin = progress(t, POP, SPIN);
-                    float kick = 0.45F + 0.55F * toSpin;
-                    p.tailFlatten = 1.0F;
-                    p.tailRootPitch = -0.61F * toSpin;
-                    p.tailTension = 0.85F;
-                    p.rightLeg = (-0.68F + 0.51F * wave) * kick;
-                    p.leftLeg = (-0.68F - 0.51F * wave) * kick;
-                    p.right = (-1.36F + 0.86F * wave) * kick;
-                    p.left = (-1.36F - 0.86F * wave) * kick;
-                    p.head = -0.28F * toSpin;
+                if (t <= FLING) {
+                    float u = progress(t, POP, SPIN);
+                    u *= u*(3-2*u);
+                    float flail = (float)Math.sin((t-SPIN)*Math.PI/3.75);
+                    float kick = (float)Math.sin((t-SPIN)*1.06 + 1.2);
+                    p.peek = 1-u;
+                    p.tailTime = t;
+                    p.tailFlatten = 1;
+                    p.tailRootPitch = -.61F*u;
+                    p.tailWag = .48F*(1-progress(t,GRAB-2,GRAB));
+                    p.tailTension = progress(t,GRAB-2,GRAB)*(1-.15F*u);
+                    p.rightLeg = -1.53F*p.peek + (-.65F + .57F*kick)*u;
+                    p.leftLeg = -1.53F*p.peek + (-.65F - .57F*kick)*u;
+                    p.right = -.52F*p.peek + (-1.70F + 1.12F*flail)*u;
+                    p.left = -.52F*p.peek + (-1.70F - 1.12F*flail)*u;
+                    p.roll = (.32F + .08F*flail*flail)*u;
+                    p.elbow = (-.19F + .12F*(float)Math.cos((t-SPIN)*Math.PI/3.75))*u;
+                    p.headYaw = .32F*(float)Math.sin((t-SPIN)*1.18)*u;
+                    p.head = (-.34F + .07F*kick)*u;
                 } else {
                     float relax = 1.0F - progress(t, FLING, FLING + 12);
                     p.tailFlatten = relax;
@@ -135,6 +141,16 @@ public final class MolePose {
                     p.right = -1.25F + 0.72F * wave;
                     p.left = -1.25F - 0.72F * wave;
                     p.roll = 0.85F * progress(t, FLING, FLING + 8);
+                    if (flight != null && flight.wall()) {
+                        float approach = progress(t, FLING, flight.impact);
+                        p.head = -.34F - approach*((float)Math.toRadians(flight.wallPitch(t))-.34F);
+                        float release = (float)Math.sin((FLING-SPIN)*Math.PI/3.75);
+                        p.right = (-1.70F + 1.12F*release)*(1-approach) - .15F*approach;
+                        p.left = (-1.70F - 1.12F*release)*(1-approach) - .15F*approach;
+                        p.rightLeg += (-.055F-p.rightLeg)*approach;
+                        p.leftLeg += (-.055F-p.leftLeg)*approach;
+                        p.roll = .32F-.08F*approach;
+                    }
                 }
             }
         } else if (victim != hit) {
