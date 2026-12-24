@@ -66,6 +66,10 @@ public final class MoleMaidAiPlanner {
             case HEAVY_MALLET: return 32;
             case HOLE_BOARD: return 30;
             case DECOY_BELL: return 30;
+            case STEAL_GLOVE: return 28;
+            case TREMOR_DRUM: return 30;
+            case THORN_VEST: return 32;
+            case FORTUNE_DICE: return 32;
             case SAFETY_HELMET: return 16;
             case SUBSTITUTE_DOLL: return 14;
             default: return 22;
@@ -132,6 +136,15 @@ public final class MoleMaidAiPlanner {
         if (view.phase == MolePhase.HIDE_PHASE && view.viewerRole == MoleRole.HIDER) {
             return planHideTurn(view, diff, worldTime);
         }
+        if (view.phase == MolePhase.HIDE_PHASE && view.viewerRole == MoleRole.ATTACKER) {
+            int boardSlot = view.findItemSlot(view.viewerSide, MoleItemType.HOLE_BOARD);
+            if (boardSlot >= 0 && view.blockedHole < 0 && diff != MoleAiDifficulty.EASY && rng.nextDouble() < 0.35) {
+                int target = pickMostFrequentHideHole(view, 1 - view.viewerSide, -1);
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.HOLE_BOARD);
+                return PlanAction.useItem(boardSlot, target);
+            }
+            return PlanAction.waitNow();
+        }
         if (view.phase == MolePhase.ATTACK_PHASE && view.viewerRole == MoleRole.ATTACKER) {
             return planAttackTurn(view, diff, worldTime, modelId);
         }
@@ -159,22 +172,42 @@ public final class MoleMaidAiPlanner {
         int me = view.viewerSide;
         int opp = 1 - me;
         int myHp = view.hp[me];
+        int maxHp = Math.max(1, view.maxHp);
+        double myHpRatio = (double) myHp / maxHp;
         boolean oppHasMallet = view.hasItem(opp, MoleItemType.HEAVY_MALLET);
 
         int carrotSlot = view.findItemSlot(me, MoleItemType.HEALING_CARROT);
-        if (carrotSlot >= 0 && myHp < MoleRouletteEngine.MAX_HP) {
+        if (carrotSlot >= 0 && myHp < maxHp) {
             boolean wantHeal;
             if (diff == MoleAiDifficulty.EASY) {
-                wantHeal = myHp <= 3 && rng.nextDouble() < 0.55;
+                wantHeal = myHpRatio <= 0.50 && rng.nextDouble() < 0.55;
             } else if (diff == MoleAiDifficulty.HARD) {
-                wantHeal = myHp <= 4 || (myHp <= 5 && oppHasMallet);
+                wantHeal = myHpRatio <= 0.67 || (myHpRatio <= 0.85 && oppHasMallet);
             } else {
                 wantHeal = personality == MoleMaidPersonality.AIRHEAD
-                        || (personality == MoleMaidPersonality.RECKLESS ? myHp <= 3 : myHp <= 4);
+                        || (personality == MoleMaidPersonality.RECKLESS ? myHpRatio <= 0.50 : myHpRatio <= 0.67);
             }
             if (wantHeal) {
                 nextActionTime = worldTime + itemPostDelay(MoleItemType.HEALING_CARROT);
                 return PlanAction.useItem(carrotSlot, -1);
+            }
+        }
+
+        int stealSlot = view.findItemSlot(me, MoleItemType.STEAL_GLOVE);
+        if (stealSlot >= 0 && view.items[opp].length > 0) {
+            double stealChance = diff == MoleAiDifficulty.EASY ? 0.40 : (diff == MoleAiDifficulty.HARD ? 0.90 : 0.70);
+            if (rng.nextDouble() < stealChance) {
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.STEAL_GLOVE);
+                return PlanAction.useItem(stealSlot, -1);
+            }
+        }
+
+        int diceSlot = view.findItemSlot(me, MoleItemType.FORTUNE_DICE);
+        if (diceSlot >= 0 && (diff == MoleAiDifficulty.EASY || myHpRatio <= 0.75 || view.items[me].length <= 2)) {
+            double diceChance = diff == MoleAiDifficulty.EASY ? 0.50 : (diff == MoleAiDifficulty.HARD ? 0.55 : 0.60);
+            if (rng.nextDouble() < diceChance) {
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.FORTUNE_DICE);
+                return PlanAction.useItem(diceSlot, -1);
             }
         }
 
@@ -184,9 +217,9 @@ public final class MoleMaidAiPlanner {
             if (diff == MoleAiDifficulty.EASY) {
                 useDoll = rng.nextDouble() < 0.35;
             } else if (diff == MoleAiDifficulty.HARD) {
-                useDoll = myHp <= 3 || oppHasMallet || (myHp <= 4 && rng.nextDouble() < 0.70);
+                useDoll = myHpRatio <= 0.50 || oppHasMallet || (myHpRatio <= 0.67 && rng.nextDouble() < 0.70);
             } else {
-                boolean highThreat = myHp <= 3 || oppHasMallet;
+                boolean highThreat = myHpRatio <= 0.50 || oppHasMallet;
                 useDoll = highThreat || rng.nextDouble() < personality.defenseBias;
             }
             if (useDoll) {
@@ -195,16 +228,27 @@ public final class MoleMaidAiPlanner {
             }
         }
 
+        int thornSlot = view.findItemSlot(me, MoleItemType.THORN_VEST);
+        if (thornSlot >= 0 && !view.thornVestVisibleToViewer && !view.helmetActive[me]) {
+            boolean useThorn = diff == MoleAiDifficulty.EASY ? rng.nextDouble() < 0.45
+                    : (diff == MoleAiDifficulty.HARD ? (view.hp[opp] <= 2 || myHpRatio <= 0.67 || !view.substituteVisibleToViewer)
+                    : (myHpRatio <= 0.67 || rng.nextDouble() < personality.defenseBias * 0.85));
+            if (useThorn) {
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.THORN_VEST);
+                return PlanAction.useItem(thornSlot, -1);
+            }
+        }
+
         int helmetSlot = view.findItemSlot(me, MoleItemType.SAFETY_HELMET);
-        if (helmetSlot >= 0 && !view.helmetActive[me]) {
+        if (helmetSlot >= 0 && !view.helmetActive[me] && !view.thornVestVisibleToViewer) {
             boolean useHelm;
             if (diff == MoleAiDifficulty.EASY) {
                 useHelm = rng.nextDouble() < 0.35;
             } else if (diff == MoleAiDifficulty.HARD) {
-                useHelm = myHp <= 4 || oppHasMallet || !view.substituteVisibleToViewer;
+                useHelm = myHpRatio <= 0.67 || oppHasMallet || !view.substituteVisibleToViewer;
             } else {
                 useHelm = personality == MoleMaidPersonality.CAUTIOUS || personality == MoleMaidPersonality.CLEVER
-                        || myHp <= 4 || rng.nextDouble() < personality.defenseBias * 0.75;
+                        || myHpRatio <= 0.67 || rng.nextDouble() < personality.defenseBias * 0.75;
             }
             if (useHelm) {
                 nextActionTime = worldTime + itemPostDelay(MoleItemType.SAFETY_HELMET);
@@ -237,19 +281,48 @@ public final class MoleMaidAiPlanner {
         int me = view.viewerSide;
         int opp = 1 - me;
         int myHp = view.hp[me];
+        int maxHp = Math.max(1, view.maxHp);
+        double myHpRatio = (double) myHp / maxHp;
         int oppHp = view.hp[opp];
         int openCandidates = countOpenUnexcluded(view);
 
         int carrotSlot = view.findItemSlot(me, MoleItemType.HEALING_CARROT);
-        if (carrotSlot >= 0 && myHp < MoleRouletteEngine.MAX_HP) {
+        if (carrotSlot >= 0 && myHp < maxHp) {
             boolean wantHeal = diff == MoleAiDifficulty.EASY
-                    ? (myHp <= 2 && rng.nextDouble() < 0.50)
+                    ? (myHpRatio <= 0.34 && rng.nextDouble() < 0.50)
                     : diff == MoleAiDifficulty.HARD
-                    ? (myHp <= 3 || (!view.helmetActive[me] && myHp <= 4))
-                    : (myHp <= 2 || (personality != MoleMaidPersonality.RECKLESS && myHp <= 4));
+                    ? (myHpRatio <= 0.50 || (!view.helmetActive[me] && myHpRatio <= 0.67))
+                    : (myHpRatio <= 0.34 || (personality != MoleMaidPersonality.RECKLESS && myHpRatio <= 0.67));
             if (wantHeal) {
                 nextActionTime = worldTime + itemPostDelay(MoleItemType.HEALING_CARROT);
                 return PlanAction.useItem(carrotSlot, -1);
+            }
+        }
+
+        int stealSlot = view.findItemSlot(me, MoleItemType.STEAL_GLOVE);
+        if (stealSlot >= 0 && view.items[opp].length > 0) {
+            double stealChance = diff == MoleAiDifficulty.EASY ? 0.45 : (diff == MoleAiDifficulty.HARD ? 0.92 : 0.75);
+            if (rng.nextDouble() < stealChance) {
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.STEAL_GLOVE);
+                return PlanAction.useItem(stealSlot, -1);
+            }
+        }
+
+        int drumSlot = view.findItemSlot(me, MoleItemType.TREMOR_DRUM);
+        if (drumSlot >= 0 && (view.helmetActive[opp] || view.suspiciousMask != 0 || openCandidates == 1)) {
+            double drumChance = diff == MoleAiDifficulty.EASY ? 0.50 : 0.85;
+            if (rng.nextDouble() < drumChance) {
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.TREMOR_DRUM);
+                return PlanAction.useItem(drumSlot, -1);
+            }
+        }
+
+        int diceSlot = view.findItemSlot(me, MoleItemType.FORTUNE_DICE);
+        if (diceSlot >= 0 && (diff == MoleAiDifficulty.EASY || myHpRatio <= 0.80 || !view.attackerDiceBonus)) {
+            double diceChance = diff == MoleAiDifficulty.EASY ? 0.50 : (diff == MoleAiDifficulty.HARD ? 0.60 : 0.58);
+            if (rng.nextDouble() < diceChance) {
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.FORTUNE_DICE);
+                return PlanAction.useItem(diceSlot, -1);
             }
         }
 
@@ -265,7 +338,7 @@ public final class MoleMaidAiPlanner {
         }
 
         int boardSlot = view.findItemSlot(me, MoleItemType.HOLE_BOARD);
-        if (boardSlot >= 0 && view.pendingBlockedHole < 0) {
+        if (boardSlot >= 0 && view.blockedHole < 0) {
             boolean useBoard = diff != MoleAiDifficulty.EASY || rng.nextDouble() < 0.55;
             if (useBoard) {
                 int boardTarget = (diff == MoleAiDifficulty.EASY || (diff == MoleAiDifficulty.NORMAL && personality == MoleMaidPersonality.AIRHEAD))
@@ -281,8 +354,8 @@ public final class MoleMaidAiPlanner {
             boolean useHelm = diff == MoleAiDifficulty.EASY
                     ? rng.nextDouble() < 0.30
                     : diff == MoleAiDifficulty.HARD
-                    ? (myHp <= 2 || (myHp <= 3 && openCandidates >= 2))
-                    : (myHp <= 2 || (personality == MoleMaidPersonality.CAUTIOUS && openCandidates >= 2));
+                    ? (myHpRatio <= 0.34 || (myHpRatio <= 0.50 && openCandidates >= 2))
+                    : (myHpRatio <= 0.34 || (personality == MoleMaidPersonality.CAUTIOUS && openCandidates >= 2));
             if (useHelm) {
                 nextActionTime = worldTime + itemPostDelay(MoleItemType.SAFETY_HELMET);
                 return PlanAction.useItem(helmetSlot, -1);

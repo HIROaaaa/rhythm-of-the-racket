@@ -80,12 +80,12 @@ public enum MoleMaidEmotion {
             if (substituteTriggered) {
                 return TRICKED_PLAYER;
             }
-            return v.isWineFoxSpecial() ? TAIL_PULLED : HIT_TAKEN;
+            return v.isTailPull() ? TAIL_PULLED : HIT_TAKEN;
         }
         if (maidIsAttacker) {
             return MISS_FLUSTERED;
         }
-        if (v.isWineFoxSpecial()) {
+        if (v.isTailWhip()) {
             return TAIL_WHIP_FIERCE;
         }
         return trickedByBell ? TRICKED_PLAYER : COUNTER_SMUG;

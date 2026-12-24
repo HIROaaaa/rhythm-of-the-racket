@@ -19,7 +19,7 @@ public final class MoleRoulette {
     public static Item MACHINE_ITEM;
     public static BlockEntityType<MoleRouletteBlockEntity> MACHINE_TYPE;
 
-    public static final Item[] PROPS = new Item[7];
+    public static final Item[] PROPS = new Item[11];
 
     private MoleRoulette() {
     }
@@ -48,6 +48,10 @@ public final class MoleRoulette {
         Registrar.item("substitute_doll", () -> new MoleProp("substitute_doll"), v -> PROPS[4] = v);
         Registrar.item("safety_helmet", () -> new MoleProp("safety_helmet"), v -> PROPS[5] = v);
         Registrar.item("healing_carrot", () -> new MoleProp("healing_carrot"), v -> PROPS[6] = v);
+        Registrar.item("steal_glove", () -> new MoleProp("steal_glove"), v -> PROPS[7] = v);
+        Registrar.item("tremor_drum", () -> new MoleProp("tremor_drum"), v -> PROPS[8] = v);
+        Registrar.item("thorn_vest", () -> new MoleProp("thorn_vest"), v -> PROPS[9] = v);
+        Registrar.item("fortune_dice", () -> new MoleProp("fortune_dice"), v -> PROPS[10] = v);
         MoleRouletteServer.register();
     }
 }

@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.moleroulette;
 
 import io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.NbtComponent;
 import net.minecraft.item.ItemStack;
@@ -28,8 +29,10 @@ public final class MoleHotbar {
 
     static void sync(ServerPlayerEntity player, List<MoleItemType> items) {
         if (player == null || !player.isAlive()) return;
-        List<ItemStack> props = new ArrayList<>();
-        for (MoleItemType item : items) {
+        int count = Math.min(items.size(), MoleRouletteEngine.HOTBAR_SIZE);
+        List<ItemStack> props = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            MoleItemType item = items.get(i);
             ItemStack stack = MoleRoulette.PROPS[item.getId()].getDefaultStack();
             NbtComponent.set(DataComponentTypes.CUSTOM_DATA, stack, tag -> tag.putUuid(MARK, player.getUuid()));
             props.add(stack);

@@ -49,6 +49,19 @@ public final class MoleViewSnapshot {
     public final int lastResolvedSide0HpDelta;
     public final int lastResolvedSide1HpDelta;
     public final MoleAiDifficulty aiDifficulty;
+    public final int[] preResolveHp; // length 2: HP before current resolve animation reveals
+    public final int hpRevealTick; // tick at which hp[] and outcome banner reveal
+    public final int maxHp;
+    public final int supplyItemCount;
+    public final boolean isSpectator;
+    public final int attackerAimHole; // populated ONLY for spectators during ATTACK_PHASE
+    public final boolean hiderLocked; // populated for spectators
+    public final int decoyHoleVisible; // populated for hider in HIDE, spectators, or reveal
+    public final boolean thornVestVisibleToViewer; // hidden from attacker until hit
+    public final boolean lastThornTriggered; // public on reveal
+    public final boolean attackerDiceBonus; // FORTUNE_DICE 5-6 bonus +1 damage for attacker
+    public final boolean attackerTailSlam; // wine fox attacker uses WINE_FOX_TAIL_SLAM (no spoiler)
+    public final int resolveElapsedTicks;
 
     public MoleViewSnapshot(MoleGameMode mode,
                             MolePhase phase,
@@ -171,7 +184,81 @@ public final class MoleViewSnapshot {
                             int lastResolvedSide0HpDelta,
                             int lastResolvedSide1HpDelta,
                             MoleAiDifficulty aiDifficulty, boolean faceIntoWall) {
+        this(mode, phase, viewerSide, viewerRole, attackerSide, roundNumber, remainingTicks,
+                hp, items, helmetActive, heavyMalletActive, substituteVisibleToViewer, substituteActivePublic,
+                blockedHole, pendingBlockedHole, excludedMask, suspiciousMask,
+                hiddenHole, pendingHideHole, attackHole, decoyRevealedHole,
+                lastDamage, lastDamagedSide, lastSubstituteTriggered, lastHelmetTriggered,
+                winnerSide, animationVariant, hiderEntityHidden,
+                publicHideHistory, publicAttackHistory, lastRevealedHideHole,
+                lastResolvedSide0HpDelta, lastResolvedSide1HpDelta, aiDifficulty, faceIntoWall,
+                hp, 0, MoleRouletteEngine.DEFAULT_MAX_HP, MoleRouletteEngine.DEFAULT_SUPPLY_COUNT,
+                false, -1, false, decoyRevealedHole, false, false, false, false, 0);
+    }
+
+    public MoleViewSnapshot(MoleGameMode mode,
+                            MolePhase phase,
+                            int viewerSide,
+                            MoleRole viewerRole,
+                            int attackerSide,
+                            int roundNumber,
+                            int remainingTicks,
+                            int[] hp,
+                            MoleItemType[][] items,
+                            boolean[] helmetActive,
+                            boolean heavyMalletActive,
+                            boolean substituteVisibleToViewer,
+                            boolean substituteActivePublic,
+                            int blockedHole,
+                            int pendingBlockedHole,
+                            int excludedMask,
+                            int suspiciousMask,
+                            int hiddenHole,
+                            int pendingHideHole,
+                            int attackHole,
+                            int decoyRevealedHole,
+                            int lastDamage,
+                            int lastDamagedSide,
+                            boolean lastSubstituteTriggered,
+                            boolean lastHelmetTriggered,
+                            int winnerSide,
+                            AnimationVariant animationVariant,
+                            boolean hiderEntityHidden,
+                            int[][] publicHideHistory,
+                            int[][] publicAttackHistory,
+                            int lastRevealedHideHole,
+                            int lastResolvedSide0HpDelta,
+                            int lastResolvedSide1HpDelta,
+                            MoleAiDifficulty aiDifficulty,
+                            boolean faceIntoWall,
+                            int[] preResolveHp,
+                            int hpRevealTick,
+                            int maxHp,
+                            int supplyItemCount,
+                            boolean isSpectator,
+                            int attackerAimHole,
+                            boolean hiderLocked,
+                            int decoyHoleVisible,
+                            boolean thornVestVisibleToViewer,
+                            boolean lastThornTriggered,
+                            boolean attackerDiceBonus,
+                            boolean attackerTailSlam,
+                            int resolveElapsedTicks) {
         this.faceIntoWall = faceIntoWall;
+        this.preResolveHp = preResolveHp != null && preResolveHp.length == 2
+                ? Arrays.copyOf(preResolveHp, 2) : Arrays.copyOf(hp, 2);
+        this.hpRevealTick = Math.max(0, hpRevealTick);
+        this.maxHp = MoleRouletteEngine.clampMaxHp(maxHp);
+        this.supplyItemCount = MoleRouletteEngine.clampSupplyItemCount(supplyItemCount);
+        this.isSpectator = isSpectator;
+        this.attackerAimHole = attackerAimHole;
+        this.hiderLocked = hiderLocked;
+        this.decoyHoleVisible = decoyHoleVisible;
+        this.thornVestVisibleToViewer = thornVestVisibleToViewer;
+        this.lastThornTriggered = lastThornTriggered;
+        this.attackerDiceBonus = attackerDiceBonus;
+        this.attackerTailSlam = attackerTailSlam;
+        this.resolveElapsedTicks = Math.max(0, resolveElapsedTicks);
         this.mode = mode;
         this.phase = phase;
         this.viewerSide = viewerSide;
@@ -216,6 +303,17 @@ public final class MoleViewSnapshot {
 
     public int hiderSide() {
         return 1 - attackerSide;
+    }
+
+    public boolean isResultRevealed(double animTick) {
+        return !phase.isResolve() || animTick >= hpRevealTick;
+    }
+
+    public int displayedHp(int side, double animTick) {
+        if (side < 0 || side > 1) {
+            return 0;
+        }
+        return isResultRevealed(animTick) ? hp[side] : preResolveHp[side];
     }
 
     public boolean isHoleExcluded(int hole) {

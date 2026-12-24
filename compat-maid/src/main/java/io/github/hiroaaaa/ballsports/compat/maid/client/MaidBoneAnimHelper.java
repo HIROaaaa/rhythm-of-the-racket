@@ -193,7 +193,7 @@ public final class MaidBoneAnimHelper {
 			// A rigid sleeve has no elbow pivot. Keep its palm beside the hip.
 			if (rightFore == null) pose.rightArmRotZ -= .67F * reaction.proud;
 			if (leftFore == null) pose.leftArmRotZ += .67F * reaction.proud;
-			if (rouletteCheer || pull || reaction.tailWhipActive > 0 || (reaction.torso < -0.5F && reaction.rightLeg < -0.4F)) {
+			if (rouletteCheer || pull || reaction.tailWhipActive > 0 || reaction.tailSlamActive > 0 || (reaction.torso < -0.5F && reaction.rightLeg < -0.4F)) {
 				for (BedrockPart fore : new BedrockPart[]{rightFore, leftFore}) {
 					if (fore == null) continue;
 					fore.xRot = fore.getInitRotX() + reaction.elbow;
@@ -409,6 +409,19 @@ public final class MaidBoneAnimHelper {
 				part.zRot = 0;
 				continue;
 			}
+			if (joints.tailSlamActive > 0.5F) {
+				float slamPitch = MoleAnimationTimeline.tailSlamLocalPitch(depth, joints.tailSlamTime);
+				part.xRot = MolePose.axis(0, slamPitch, false, false);
+				part.yRot = 0;
+				part.zRot = 0;
+				if (depth == 0) {
+					float sx = part.xScale, sy = part.yScale, sz = part.zScale;
+					MoleRouletteClientAnimator.afterRender(entityId, () -> { part.xScale = sx; part.yScale = sy; part.zScale = sz; });
+					float sc = joints.tailSlamScale;
+					part.xScale = part.yScale = part.zScale = sc;
+				}
+				continue;
+			}
 			if (joints.peek > 0) {
                 FoxRig profile = FoxRig.BEDROCK;
                 part.xRot = profile.tailPitch(depth)*joints.peek + (depth == 0 ? joints.tailRootPitch : 0);
@@ -456,6 +469,17 @@ public final class MaidBoneAnimHelper {
 				float whip = MoleAnimationTimeline.tailWhipLocalYaw(depth, joints.tailWhipTime);
 				bone.setRotation(MolePose.axis(0, MoleMaidAnimHook.whipPitch(depth, joints.tailWhipTime), true, false),
 						MolePose.axis(0, whip, true, false), 0);
+				continue;
+			}
+			if (joints.tailSlamActive > 0.5F) {
+				float slamPitch = MoleAnimationTimeline.tailSlamLocalPitch(depth, joints.tailSlamTime);
+				bone.setRotation(MolePose.axis(0, slamPitch, true, false), 0, 0);
+				if (depth == 0) {
+					float sx = bone.getScaleX(), sy = bone.getScaleY(), sz = bone.getScaleZ();
+					MoleRouletteClientAnimator.afterRender(entityId, () -> bone.setScale(sx, sy, sz));
+					float sc = joints.tailSlamScale;
+					bone.setScale(sc, sc, sc);
+				}
 				continue;
 			}
             if (joints.peek > 0) {

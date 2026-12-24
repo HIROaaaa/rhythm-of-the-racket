@@ -537,11 +537,11 @@ public class MoleRouletteAnimationTest {
         assertTrue(io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteRenderer.FINALE_MALLET_SCALE >= 0.38F
                 && io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteRenderer.FINALE_MALLET_SCALE <= 0.46F);
 
-        // Verify ALL regular round lines are skipped on KO blows in MoleRouletteBlockEntity.
+        // Verify KO blows no longer suppress resolve voices while VICTORY/DEFEAT stay CRITICAL.
         Path be = Paths.get("src/main/java/io/github/hiroaaaa/ballsports/moleroulette/MoleRouletteBlockEntity.java");
         if (!Files.exists(be)) be = Paths.get("common").resolve(be);
         String beSrc = new String(Files.readAllBytes(be), StandardCharsets.UTF_8);
-        assertTrue(beSrc.contains("if (!isKo)"), "KO blow must suppress ALL regular round lines");
+        assertFalse(beSrc.contains("if (!isKo)"), "KO blow must allow resolve hit/tail voices");
         assertFalse(beSrc.contains("if (!(isKo && \"hit_landed\".equals(line)))"), "old partial KO guard must be gone");
     }
 

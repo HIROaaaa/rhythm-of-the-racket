@@ -26,6 +26,8 @@ public final class MoleRouletteNet {
     public static final byte ACTION_TAIL = 7;
     public static final byte ACTION_USE_ITEM = 6;
     public static final byte ACTION_REQUEST_SETTINGS = 9;
+    public static final byte ACTION_LEAVE_SPECTATE = 10;
+    public static final byte ACTION_AIM_HOLE = 11;
 
     public static final byte SETTINGS_SET_MODE = 1;
     public static final byte SETTINGS_SET_DIFFICULTY = 2;
@@ -35,6 +37,8 @@ public final class MoleRouletteNet {
     public static final byte SETTINGS_START_MATCH = 6;
     public static final byte SETTINGS_FORCE_END = 7;
     public static final byte SETTINGS_REFRESH = 8;
+    public static final byte SETTINGS_SET_MAX_HP = 9;
+    public static final byte SETTINGS_SET_SUPPLY_COUNT = 10;
 
     public static final byte PARTICIPANT_EMPTY = 0;
     public static final byte PARTICIPANT_PLAYER = 1;

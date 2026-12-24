@@ -19,6 +19,8 @@ public final class MoleAnimationTimeline {
             WHIP_HOLD = WHIP_WINDUP + 13, WHIP_SNAP = WHIP_HOLD, WHIP_CONTACT = WHIP_SNAP + 9,
             WHIP_LAUNCH = WHIP_CONTACT + 8, WHIP_LAND = WHIP_LAUNCH + 18,
             WHIP_ARC_END = WHIP_LAUNCH + 2, WHIP_END = WHIP_LAND + 42;
+    public static final int SLAM_RISE_END = 16, SLAM_APEX_END = 18, SLAM_RELEASE = 27,
+            SLAM_RELEASE_HEAVY = 28, SLAM_ARC_END = 29;
 
     public static float pride(double t) {
         return progress(t, WHIP_PLANT, WHIP_PROUD) * (1 - progress(t, WHIP_COIL, WHIP_WINDUP));
@@ -130,8 +132,70 @@ public final class MoleAnimationTimeline {
                 * (1 - progress(t, WHIP_LAUNCH, WHIP_LAND));
     }
 
+    /** Vertical slash arc progress in [0, 1] across [SLAM_APEX_END..IMPACT] for WINE_FOX_TAIL_SLAM. */
+    public static float tailSlamSweepProgress(double t) {
+        if (t <= SLAM_APEX_END) return 0.0F;
+        if (t >= IMPACT) return 1.0F;
+        float u = progress(t, SLAM_APEX_END, IMPACT);
+        return u * u * (2.6F - 1.6F * u);
+    }
+
+    /** Translucent golden-orange vertical motion ribbon alpha for WINE_FOX_TAIL_SLAM. */
+    public static float tailSlamArcAlpha(double t) {
+        if (t < SLAM_APEX_END || t > SLAM_ARC_END) return 0.0F;
+        if (t <= IMPACT) {
+            return 0.62F * progress(t, SLAM_APEX_END, IMPACT);
+        }
+        float u = progress(t, IMPACT, SLAM_ARC_END);
+        return 0.62F * (1.0F - u) * (1.0F - u);
+    }
+
+    /**
+     * Per-segment pitch angle (radians) for the real multi-segment tail chain during WINE_FOX_TAIL_SLAM:
+     * 1) [0..16t]: coils high overhead (>100 deg backward hammer arc).
+     * 2) [16..18t]: taut apex hang-time freeze.
+     * 3) [18..22t]: explosive >160 deg vertical overhead chop down onto the target hole.
+     * 4) [22..28t]: compressed impact tremor.
+     * 5) [28..44t]: springy rebound back to rest.
+     */
+    public static float tailSlamSegmentPitch(int depth, double t) {
+        float coil = -1.65F - 0.10F * depth;
+        float smash = 1.25F + 0.06F * depth;
+        if (t < SLAM_RISE_END) {
+            float u = progress(t, 0, SLAM_RISE_END);
+            float ease = u * u * (3.0F - 2.0F * u);
+            float lag = Math.max(0.0F, ease - depth * 0.03F * (1.0F - ease));
+            return coil * lag;
+        }
+        if (t < SLAM_APEX_END) {
+            float tremble = 0.035F * (float) Math.sin((t - SLAM_RISE_END) * 4.2 - depth * 0.25);
+            return coil + tremble;
+        }
+        if (t < IMPACT) {
+            float u = tailSlamSweepProgress(t);
+            float delayed = Math.max(0.0F, u - depth * 0.025F * 4.0F * u * (1.0F - u));
+            return coil + (smash - coil) * delayed;
+        }
+        if (t < SLAM_RELEASE_HEAVY) {
+            float vib = 0.03F * (float) Math.sin((t - IMPACT) * 6.5 - depth * 0.18);
+            return smash + vib;
+        }
+        float relax = 1.0F - progress(t, SLAM_RELEASE_HEAVY, SLAM_RELEASE_HEAVY + 16);
+        float bounce = (float) Math.sin(Math.PI * Math.min(1.0F, progress(t, SLAM_RELEASE_HEAVY, SLAM_RELEASE_HEAVY + 8))) * 0.22F;
+        return (smash - bounce) * relax;
+    }
+
+    public static float tailSlamLocalPitch(int depth, double t) {
+        return tailSlamSegmentPitch(depth, t) - (depth == 0 ? 0.0F : tailSlamSegmentPitch(depth - 1, t));
+    }
+
+    /** End tick of slam impact hitstop hold. */
+    public static int slamHitstopEnd(boolean heavy) {
+        return heavy ? SLAM_RELEASE_HEAVY : SLAM_RELEASE;
+    }
+
     public static int duration(boolean hit, AnimationVariant variant) {
-        if (hit) return variant.isWineFoxSpecial() ? PULL_END : HIT_END;
+        if (hit) return variant.isTailPull() ? PULL_END : HIT_END;
         if (variant == AnimationVariant.WINE_FOX_TAIL_WHIP) return WHIP_END;
         if (variant == AnimationVariant.DODGE_TAUNT) return KICK_END;
         return MISS_END;

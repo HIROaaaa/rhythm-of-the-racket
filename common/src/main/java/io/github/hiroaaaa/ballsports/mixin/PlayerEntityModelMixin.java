@@ -74,6 +74,25 @@ public class PlayerEntityModelMixin {
 			model.head.setAngles(pose.headWorldRotX, pose.headWorldRotY, 0);
 			float spread = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.spread(entity.getId());
 			model.body.setAngles(pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);
+			// Weld torso, head, and arms around the fixed HumanoidModel hip anchor (0, 12, 0) so waist/legs never detach.
+			if (Math.abs(pose.bodyRotX) > 1e-4F || Math.abs(pose.bodyRotY) > 1e-4F || Math.abs(pose.bodyRotZ) > 1e-4F) {
+				float[] bp = io.github.hiroaaaa.ballsports.moleroulette.core.MolePose.hipLockedPivot(
+						model.body.pivotX, model.body.pivotY, model.body.pivotZ,
+						pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);
+				model.body.setPivot(bp[0], bp[1], bp[2]);
+				float[] hp = io.github.hiroaaaa.ballsports.moleroulette.core.MolePose.hipLockedPivot(
+						model.head.pivotX, model.head.pivotY, model.head.pivotZ,
+						pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);
+				model.head.setPivot(hp[0], hp[1], hp[2]);
+				float[] rp = io.github.hiroaaaa.ballsports.moleroulette.core.MolePose.hipLockedPivot(
+						model.rightArm.pivotX, model.rightArm.pivotY, model.rightArm.pivotZ,
+						pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);
+				model.rightArm.setPivot(rp[0], rp[1], rp[2]);
+				float[] lp = io.github.hiroaaaa.ballsports.moleroulette.core.MolePose.hipLockedPivot(
+						model.leftArm.pivotX, model.leftArm.pivotY, model.leftArm.pivotZ,
+						pose.bodyRotX, pose.bodyRotY, pose.bodyRotZ);
+				model.leftArm.setPivot(lp[0], lp[1], lp[2]);
+			}
 			model.rightArm.pitch = pose.rightArmRotX;
 			model.leftArm.pitch = pose.leftArmRotX;
 			model.rightArm.yaw = pose.rightArmRotY;

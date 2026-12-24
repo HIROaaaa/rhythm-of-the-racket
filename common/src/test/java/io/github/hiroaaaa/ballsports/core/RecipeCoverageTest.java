@@ -322,7 +322,8 @@ public class RecipeCoverageTest {
         // Match-issued props have no survival crafting recipe.
         Set<String> props = new HashSet<String>(Arrays.asList(
                 "magnifying_glass", "hole_board", "heavy_mallet", "decoy_bell",
-                "substitute_doll", "safety_helmet", "healing_carrot"));
+                "substitute_doll", "safety_helmet", "healing_carrot",
+                "steal_glove", "tremor_drum", "thorn_vest", "fortune_dice"));
         Path assets = resolveModulePath("common/src/main/resources/assets/ballsports");
         for (String prop : props) {
             assertTrue(items.contains(prop), prop);

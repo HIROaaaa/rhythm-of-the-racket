@@ -29,6 +29,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class MinecraftClientMixin {
 	@Inject(method = "hasOutline", at = @At("HEAD"), cancellable = true)
 	private void ballsports$volleyOutline(net.minecraft.entity.Entity entity, CallbackInfoReturnable<Boolean> cir) {
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.shouldShowSpectatorGlow(entity)) {
+			cir.setReturnValue(true);
+			return;
+		}
 		if (entity instanceof io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity)
 			cir.setReturnValue(io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.volleyballGlow());
 	}

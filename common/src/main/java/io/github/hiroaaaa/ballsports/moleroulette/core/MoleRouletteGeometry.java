@@ -206,6 +206,100 @@ public final class MoleRouletteGeometry {
         };
     }
 
+    /**
+     * Attacker leaping body offset (relative to cabinet bottom center) for WINE_FOX_TAIL_SLAM:
+     * 0..16t leap & rear-arch rise (+0.56 / heavy +0.64), 16..18t apex hang, 18..22t explosive dive,
+     * 22..28t grounded impact hold, 28..38t settle back on podium.
+     */
+    public static double[] tailSlamPos(int targetHole, int facing, boolean heavy, double t) {
+        double[] v = direction(targetHole, facing);
+        double peak = heavy ? 0.64 : 0.56;
+        double reach;
+        double y;
+        if (t < SLAM_RISE_END) {
+            float u = progress(t, 0, SLAM_RISE_END);
+            float e = (float) Math.sin(u * Math.PI * 0.5);
+            reach = 0.24 * e;
+            y = PODIUM + peak * e;
+        } else if (t < SLAM_APEX_END) {
+            reach = 0.24;
+            y = PODIUM + peak;
+        } else if (t < IMPACT) {
+            float u = tailSlamSweepProgress(t);
+            reach = 0.24 + 0.30 * u;
+            y = PODIUM + peak * (1.0 - u);
+        } else if (t < slamHitstopEnd(heavy)) {
+            reach = 0.54;
+            y = PODIUM + 0.02;
+        } else {
+            float back = progress(t, slamHitstopEnd(heavy), SLAM_RELEASE_HEAVY + 12);
+            float e = back * back * (3.0F - 2.0F * back);
+            reach = 0.54 * (1.0 - e);
+            y = PODIUM;
+        }
+        return new double[]{reach * v[0], y, reach * v[1]};
+    }
+
+    /**
+     * Low 3/4 side power-angle camera candidates for WINE_FOX_TAIL_SLAM (0..28t):
+     * height DECK_Y + 1.25..1.55, flipping across perpendicular sides to avoid walls for all 12 hole×facing pairs.
+     */
+    public static double[][] slamCameraCandidates(int targetHole, int facing) {
+        double[] v = direction(targetHole, facing);
+        double perpX = -v[1], perpZ = v[0];
+        double side = targetHole == 1 ? -1.0 : 1.0;
+        double fx = v[0] * 0.45;
+        double fy = DECK_Y + 1.12;
+        double fz = v[1] * 0.45;
+        double[][] specs = {
+                {12, 3.85, DECK_Y + 1.42},
+                {-15, 3.85, DECK_Y + 1.40},
+                {28, 3.70, DECK_Y + 1.50},
+                {0, 3.30, DECK_Y + 1.30}
+        };
+        double[][] out = new double[1 + specs.length * 2][3];
+        out[0] = new double[]{fx, fy, fz};
+        int idx = 1;
+        for (double[] sp : specs) {
+            double rad = Math.toRadians(sp[0]);
+            double c = Math.cos(rad), sn = Math.sin(rad);
+            double dist = sp[1], camY = sp[2];
+            for (int flip = 0; flip < 2; flip++) {
+                double sgn = side * (flip == 0 ? 1.0 : -1.0);
+                double vx = perpX * c * sgn + v[0] * sn;
+                double vz = perpZ * c * sgn + v[1] * sn;
+                out[idx++] = new double[]{fx + vx * dist, camY, fz + vz * dist};
+            }
+        }
+        return out;
+    }
+
+    /**
+     * High oblique god-view camera candidates for Spectator Mode:
+     * distance 5.8..6.8 blocks diagonally above cabinet center, pitch 42..52 deg, honoring orbit yaw.
+     */
+    public static double[][] spectatorGodCameraCandidates(double orbitYawDeg, int facingYawDeg) {
+        double fx = 0.0;
+        double fy = DECK_Y - 0.15;
+        double fz = 0.0;
+        double baseAngle = facingYawDeg + 35.0 + orbitYawDeg;
+        double[] offsets = {0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0};
+        double[] dists = {6.3, 6.0, 5.85};
+        double pitchRad = Math.toRadians(46.0);
+        double[][] out = new double[1 + offsets.length * dists.length][3];
+        out[0] = new double[]{fx, fy, fz};
+        int idx = 1;
+        for (double d : dists) {
+            double horiz = d * Math.cos(pitchRad);
+            double vert = d * Math.sin(pitchRad);
+            for (double off : offsets) {
+                double rad = Math.toRadians(baseAngle + off);
+                out[idx++] = new double[]{fx - Math.sin(rad) * horiz, fy + vert, fz + Math.cos(rad) * horiz};
+            }
+        }
+        return out;
+    }
+
     public static double[] step(int target, int facing, boolean pull, double t) {
         double[] v = direction(target,facing);
         if (pull) {
@@ -540,7 +634,7 @@ public final class MoleRouletteGeometry {
     }
 
     public static double[] counterPosition(int hole, int strike, int yaw, AnimationVariant variant, double tick) {
-        boolean fox = variant.isWineFoxSpecial(), bonk = variant == AnimationVariant.MAID_BONK;
+        boolean fox = variant.isTailWhip(), bonk = variant == AnimationVariant.MAID_BONK;
         double[] h = holeOffset(hole,yaw), v = direction(bonk ? strike : hole,yaw);
         if (fox) {
             // Clear the rim before stepping sideways, then plant through the pose and sweep.
@@ -607,7 +701,7 @@ public final class MoleRouletteGeometry {
 
     public static double[] counterContact(int hole, int strike, int yaw, AnimationVariant variant, double tick) {
         boolean bonk = variant == AnimationVariant.MAID_BONK;
-        boolean fox = variant.isWineFoxSpecial();
+        boolean fox = variant.isTailWhip();
         double[] p = counterPosition(hole,strike,yaw,variant,tick), v = direction(bonk ? strike : hole,yaw);
         if (bonk) {
             return new double[]{p[0]+v[0]*.51, p[1]+1.43, p[2]+v[1]*.51};

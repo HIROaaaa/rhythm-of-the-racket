@@ -79,8 +79,10 @@ public class MoleRouletteCoreTest {
                 overlay.writeOriginals(saved::set);
                 assertEquals(original, saved, reason);
                 overlay.sync(inventory, Arrays.asList(type.name()));
-                assertEquals(java.util.Collections.nCopies(5, ""), inventory.subList(1, 6));
-                assertEquals(original.subList(6, 9), inventory.subList(6, 9));
+                assertEquals(java.util.Collections.nCopies(MoleRouletteEngine.HOTBAR_SIZE - 1, ""),
+                        inventory.subList(1, MoleRouletteEngine.HOTBAR_SIZE));
+                assertEquals(original.subList(MoleRouletteEngine.HOTBAR_SIZE, 9),
+                        inventory.subList(MoleRouletteEngine.HOTBAR_SIZE, 9));
             }
             if ("death".equals(reason)) {
                 overlay.restore(inventory);
@@ -248,8 +250,15 @@ public class MoleRouletteCoreTest {
             e.grantItemForTest(side, type);
             advancePhase(e);
             e.setHpForTest(side, 4);
-            if (side == 0) e.confirmHide(1, 0);
-            else if (type == MoleItemType.DECOY_BELL) e.selectHideHole(1, 1);
+            if (side == 0) {
+                if (type == MoleItemType.TREMOR_DRUM) {
+                    assertTrue(e.grantItemForTest(1, MoleItemType.SUBSTITUTE_DOLL));
+                    assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(1, e.getItems(1).size() - 1, -1));
+                }
+                e.confirmHide(1, 0);
+            } else if (type == MoleItemType.DECOY_BELL) {
+                e.selectHideHole(1, 1);
+            }
             io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<String> bar =
                     new io.github.hiroaaaa.ballsports.moleroulette.core.HotbarOverlay<>("", value -> value);
             java.util.List<String> original = Arrays.asList("a","b","c","d","e","f","g","h","i");
@@ -405,14 +414,9 @@ public class MoleRouletteCoreTest {
         e.confirmHide(1, 2);
         assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(0, slotA, 0));
         assertEquals(MoleRouletteEngine.ActionResult.BOARD_STACK_LIMIT, e.useItem(0, slotA, 1));
-        assertEquals(0, e.getPendingBlockedHole());
-
-        // Resolve round 1 -> round 2 blocks hole 0 (2 holes remain selectable: 1 and 2).
-        e.attackHole(0, 2);
-        advancePhase(e);
         assertEquals(0, e.getBlockedHole());
+        assertEquals(-1, e.getPendingBlockedHole());
         assertEquals(2, e.countSelectableHoles());
-        assertEquals(MoleRouletteEngine.ActionResult.HOLE_BLOCKED, e.confirmHide(1, 0));
 
         // Grant two magnifying glasses; first excludes empty hole 1, second fails cleanly without consuming.
         e.grantItemForTest(0, MoleItemType.MAGNIFYING_GLASS);
@@ -425,12 +429,18 @@ public class MoleRouletteCoreTest {
                 break;
             }
         }
-        e.confirmHide(1, 2);
         if (mSlot >= 0) {
             assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(0, mSlot, -1));
             assertEquals(1 << 1, e.getExcludedMask());
             assertEquals(0, e.getExcludedMask() & (1 << 2));
         }
+
+        // Resolve round 1 -> round 2 resets board cleanly.
+        e.attackHole(0, 2);
+        advancePhase(e);
+        assertEquals(-1, e.getBlockedHole());
+        assertEquals(3, e.countSelectableHoles());
+        assertEquals(MoleRouletteEngine.ActionResult.OK, e.confirmHide(1, 0));
     }
 
     @Test
@@ -597,12 +607,18 @@ public class MoleRouletteCoreTest {
             assertEquals(-1, e.createView(0).hiddenHole);
             assertEquals(-1, e.createView(-1).hiddenHole);
             e.attackHole(0, strike);
-            assertEquals(strike == 1 ? 328 : 180, e.getRemainingTicks());
+            if (strike == 1) {
+                assertEquals(AnimationVariant.WINE_FOX_TAIL_PULL, e.getResolveVariant());
+                assertEquals(328, e.getRemainingTicks());
+            } else {
+                assertTrue(e.getResolveVariant() == AnimationVariant.WINE_FOX_TAIL_WHIP
+                        || e.getResolveVariant() == AnimationVariant.DODGE_TAUNT);
+                assertEquals(e.getResolveVariant() == AnimationVariant.WINE_FOX_TAIL_WHIP ? 180 : 140,
+                        e.getRemainingTicks());
+            }
             assertEquals(0, e.resolvingAttacker());
             assertEquals(strike, e.strikeHole());
             assertEquals(1, e.createView(-1).hiddenHole);
-            assertEquals(strike == 1 ? AnimationVariant.WINE_FOX_TAIL_PULL
-                    : AnimationVariant.WINE_FOX_TAIL_WHIP, e.getResolveVariant());
         }
     }
 
@@ -738,7 +754,7 @@ public class MoleRouletteCoreTest {
 
     @Test
     void holeBoardFullPathsCoexistenceAndZeroSilentConsumptionForAllSevenItems() {
-        // Path A: single Hole Board survives into round 2 and blocks hide/attack.
+        // Path A: single Hole Board immediately seals hole 1 in the current round.
         MoleRouletteEngine a = new MoleRouletteEngine(new Random(1));
         a.startMatch(MoleGameMode.PVP, 0);
         clearItemsForDeterministicTest(a);
@@ -746,21 +762,19 @@ public class MoleRouletteCoreTest {
         int slotA = a.getItems(0).size() - 1;
         a.confirmHide(1, 2);
         assertEquals(MoleRouletteEngine.ActionResult.OK, a.useItem(0, slotA, 1));
-        assertEquals(1, a.createView(0).pendingBlockedHole);
-        assertEquals(1, a.createView(1).pendingBlockedHole);
+        assertEquals(1, a.createView(0).blockedHole);
+        assertEquals(1, a.createView(1).blockedHole);
+        assertEquals(-1, a.createView(0).pendingBlockedHole);
+        assertEquals(MoleRouletteEngine.ActionResult.HOLE_BLOCKED, a.attackHole(0, 1));
         a.attackHole(0, 2);
         advancePhase(a);
-        assertEquals(1, a.getBlockedHole());
-        assertEquals(MoleRouletteEngine.ActionResult.HOLE_BLOCKED, a.confirmHide(1, 1));
-        a.confirmHide(1, 0);
-        assertEquals(MoleRouletteEngine.ActionResult.HOLE_BLOCKED, a.attackHole(0, 1));
+        assertEquals(-1, a.getBlockedHole());
 
         // Path B/C/D: Decoy Bell + Magnifying Glass + Hole Board ALL targeting/active on same round,
-        // crossing SUPPLY + DISCARD_OVERFLOW into next round!
+        // boarding the bell hole immediately crushes it, and crossing SUPPLY + DISCARD_OVERFLOW cleanly resets!
         MoleRouletteEngine d = new MoleRouletteEngine(new Random(2));
         d.startMatch(MoleGameMode.PVP, 0);
         clearItemsForDeterministicTest(d);
-        // Round 1 -> advance to Round 2 -> use Bell + Glass + Board -> advance to Round 3 (SUPPLY + DISCARD_OVERFLOW)
         d.confirmHide(1, 0);
         d.attackHole(0, 0);
         advancePhase(d); // Round 2 HIDE_PHASE
@@ -779,9 +793,9 @@ public class MoleRouletteCoreTest {
         d.grantItemForTest(0, MoleItemType.HOLE_BOARD);
         int boardSlot = d.getItems(0).size() - 1;
         assertEquals(MoleRouletteEngine.ActionResult.OK, d.useItem(0, boardSlot, 1)); // SAME hole as decoy bell!
-        assertEquals(1, d.getPendingBlockedHole());
-        assertTrue(d.createView(0).isHoleSuspicious(1));
-        assertTrue(d.createView(0).isHolePendingBlocked(1));
+        assertEquals(1, d.getBlockedHole());
+        assertFalse(d.createView(0).isHoleSuspicious(1), "Bell must be crushed immediately by Hole Board");
+        assertTrue(d.createView(0).isHoleBlocked(1));
 
         // Force overflow in Round 3 supply by filling attacker/hider to cap first.
         while (d.getItems(0).size() < MoleRouletteEngine.MAX_ITEMS) d.grantItemForTest(0, MoleItemType.SAFETY_HELMET);
@@ -789,10 +803,10 @@ public class MoleRouletteCoreTest {
         d.attackHole(0, 0);
         advancePhase(d); // Round 3 -> DISCARD_OVERFLOW
         assertEquals(MolePhase.DISCARD_OVERFLOW, d.getPhase());
-        assertEquals(1, d.getBlockedHole(), "pendingBlockedHole must promote before SUPPLY/DISCARD_OVERFLOW");
+        assertEquals(-1, d.getBlockedHole(), "Immediate board must clear on next round");
         for (int s = 0; s < 2; s++) while (d.needDiscard(s) > 0) d.discard(s, 0);
         assertEquals(MolePhase.HIDE_PHASE, d.getPhase());
-        assertEquals(1, d.getBlockedHole(), "blockedHole must survive DISCARD_OVERFLOW");
+        assertEquals(-1, d.getBlockedHole());
 
         // Zero silent consumption across ALL 7 items on every invalid invocation.
         for (MoleItemType item : MoleItemType.values()) {
@@ -1024,8 +1038,10 @@ public class MoleRouletteCoreTest {
             advancePhase(missE);
             missE.confirmHide(hider, 0);
             missE.attackHole(startAtk, 1);
-            assertEquals(AnimationVariant.WINE_FOX_TAIL_WHIP, missE.getResolveVariant());
-            assertEquals(180, missE.getRemainingTicks());
+            assertTrue(missE.getResolveVariant() == AnimationVariant.WINE_FOX_TAIL_WHIP
+                    || missE.getResolveVariant() == AnimationVariant.DODGE_TAUNT);
+            assertEquals(missE.getResolveVariant() == AnimationVariant.WINE_FOX_TAIL_WHIP ? 180 : 140,
+                    missE.getRemainingTicks());
         }
 
         // Full automated MvM duel with TWO independent AI planners (including live difficulty change & dual DISCARD_OVERFLOW).
@@ -1139,11 +1155,11 @@ public class MoleRouletteCoreTest {
             assertTrue(bar.reserved(i));
         }
         bar.sync(bag, java.util.Collections.emptyList());
-        for (int i=6; i<36; i++) assertFalse(bar.reserved(i));
+        for (int i = MoleRouletteEngine.HOTBAR_SIZE; i < 36; i++) assertFalse(bar.reserved(i));
         java.util.Collections.swap(bag,9,35);
-        for (int i=0; i<6; i++) assertSame(empty,bag.get(i));
+        for (int i=0; i<MoleRouletteEngine.HOTBAR_SIZE; i++) assertSame(empty,bag.get(i));
         bar.restore(bag);
-        for (int i=0; i<6; i++) {
+        for (int i=0; i<MoleRouletteEngine.HOTBAR_SIZE; i++) {
             assertFalse(bar.reserved(i));
             assertEquals("item"+i,bag.get(i).toString());
         }

@@ -59,6 +59,11 @@ public final class MoleRouletteSfx {
 
     public MoleRouletteSfx(boolean hit, AnimationVariant variant, boolean heavy, boolean helmet,
                            boolean finale, MoleFlight flight) {
+        this(hit, variant, heavy, helmet, finale, flight, variant != null && variant.isTailSlam());
+    }
+
+    public MoleRouletteSfx(boolean hit, AnimationVariant variant, boolean heavy, boolean helmet,
+                           boolean finale, MoleFlight flight, boolean attackerTailSlam) {
         if (finale) {
             for (int i=0;i<3;i++) {
                 add(3+i*4,"block.note_block.chime",.32F,1+i*.25F);
@@ -67,13 +72,14 @@ public final class MoleRouletteSfx {
             }
             return;
         }
-        boolean fox = variant.isWineFoxSpecial();
-        int beat = hit ? (fox ? POP : IMPACT) : counterBeat(variant);
+        boolean pull = hit && variant.isTailPull();
+        boolean whip = !hit && variant.isTailWhip();
+        int beat = hit ? (pull ? POP : IMPACT) : counterBeat(variant);
         if (helmet) {
             add(beat,"item.shield.block",.44F,1.24F);
             add(beat+1,"block.anvil.land",.17F,1.86F);
         }
-        if (hit && fox) {
+        if (pull) {
             add(GRAB,"entity.leash_knot.place",.37F,.9F);
             add(TUG_ONE,"entity.slime.squish_small",.36F,.85F);
             add(TUG_TWO,"entity.leash_knot.place",.28F,1.3F);
@@ -101,14 +107,25 @@ public final class MoleRouletteSfx {
             addFlightSfx(flight);
             return;
         }
-        add(WINDUP+2,"entity.player.attack.sweep",.34F,1.45F);
+        if (attackerTailSlam) {
+            add(2, "entity.player.attack.sweep", .26F, .78F);
+            add(SLAM_RISE_END, "entity.player.attack.sweep", .36F, 1.38F);
+            add(SLAM_APEX_END + 1, "entity.player.attack.sweep", .48F, 1.72F);
+        } else {
+            add(WINDUP+2,"entity.player.attack.sweep",.34F,1.45F);
+        }
         if (hit) {
             if (variant == AnimationVariant.DOLL_SWAP) {
                 add(IMPACT,"block.wood.break",.49F,1.34F);
                 add(IMPACT+2,"block.grass.break",.32F,1.2F);
                 return;
             }
-            if (heavy) {
+            if (attackerTailSlam) {
+                add(IMPACT,"block.anvil.land", heavy ? .58F : .46F, heavy ? .52F : .66F);
+                add(IMPACT,"block.note_block.basedrum",.60F, heavy ? .48F : .58F);
+                add(IMPACT+1,"entity.player.attack.strong", heavy ? .52F : .42F, .72F);
+                add(IMPACT+2,"entity.generic.explode", heavy ? .18F : .12F, .65F);
+            } else if (heavy) {
                 add(IMPACT,"block.anvil.place",.52F,.56F);
                 add(IMPACT,"block.note_block.basedrum",.55F,.55F);
                 add(IMPACT+1,"entity.player.attack.strong",.44F,.78F);
@@ -121,7 +138,12 @@ public final class MoleRouletteSfx {
             stars(RELEASE+4);
             return;
         }
-        add(IMPACT,"block.wooden_trapdoor.close",.48F,.92F);
+        if (attackerTailSlam) {
+            add(IMPACT,"block.note_block.basedrum",.48F,.62F);
+            add(IMPACT,"block.wooden_trapdoor.close",.46F,.82F);
+        } else {
+            add(IMPACT,"block.wooden_trapdoor.close",.48F,.92F);
+        }
         add(IMPACT+2,"block.note_block.flute",.26F,1.07F);
         add(IMPACT+6,"block.note_block.flute",.25F,.68F);
         if (variant == AnimationVariant.MAID_BONK) {
@@ -130,7 +152,7 @@ public final class MoleRouletteSfx {
             add(COUNTER,"block.wood.hit",.57F,.87F);
             add(COUNTER+1,"block.note_block.basedrum",.46F,.78F);
             add(COUNTER+2,"entity.player.attack.crit",.29F,1.2F);
-        } else if (fox) {
+        } else if (whip) {
             add(WHIP_PROUD,"entity.fox.ambient",.46F,1.36F);
             add(WHIP_PROUD+2,"block.amethyst_block.chime",.36F,1.68F);
             add(WHIP_WINDUP,"entity.player.attack.sweep",.20F,1.15F);
@@ -193,6 +215,23 @@ public final class MoleRouletteSfx {
             case ITEM_SUBSTITUTE:
                 add(0,"block.wool.place",.34F,1.35F);
                 add(2,"block.note_block.harp",.18F,1.45F);
+                break;
+            case ITEM_STEAL:
+                add(0,"entity.player.attack.sweep",.38F,1.55F);
+                add(3,"entity.item.pickup",.42F,1.32F);
+                break;
+            case ITEM_DRUM:
+                add(0,"block.note_block.basedrum",.62F,.52F);
+                add(2,"block.glass.break",.44F,1.20F);
+                break;
+            case ITEM_THORN_USE:
+                add(0,"item.armor.equip_chain",.42F,.88F);
+                add(2,"enchant.thorns.hit",.24F,1.35F);
+                break;
+            case ITEM_DICE:
+                add(0,"block.wood.hit",.32F,1.55F);
+                add(2,"block.wood.hit",.28F,1.82F);
+                add(5,"block.note_block.chime",.30F,1.38F);
                 break;
             default:
                 break;

@@ -337,6 +337,8 @@ public final class MoleRouletteServer {
                     }
                     if (be.hasParticipantOrWaiting(pid)) {
                         be.handleParticipantDisconnect(pid);
+                    } else {
+                        be.removeSpectator(pid, false);
                     }
                 }
             }
@@ -420,6 +422,12 @@ public final class MoleRouletteServer {
             case MoleRouletteNet.ACTION_REQUEST_SETTINGS:
                 machine.sendSettingsToPlayer(player, true);
                 break;
+            case MoleRouletteNet.ACTION_LEAVE_SPECTATE:
+                machine.removeSpectator(player.getUuid(), true);
+                break;
+            case MoleRouletteNet.ACTION_AIM_HOLE:
+                machine.handleAttackerAimHole(player, arg0);
+                break;
             case MoleRouletteNet.ACTION_DISCARD:
             case MoleRouletteNet.ACTION_USE_ITEM:
                 machine.handleUseItem(player, arg0, arg1, action == MoleRouletteNet.ACTION_DISCARD);
@@ -469,6 +477,12 @@ public final class MoleRouletteServer {
                 break;
             case MoleRouletteNet.SETTINGS_REFRESH:
                 machine.sendSettingsToPlayer(player, false);
+                break;
+            case MoleRouletteNet.SETTINGS_SET_MAX_HP:
+                machine.setMaxHpFromSettings(player, arg0);
+                break;
+            case MoleRouletteNet.SETTINGS_SET_SUPPLY_COUNT:
+                machine.setSupplyCountFromSettings(player, arg0);
                 break;
             default:
                 break;

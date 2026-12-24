@@ -17,7 +17,7 @@ import java.util.Random;
 import java.util.UUID;
 
 /**
- * Fifty-nine Japanese maid voice lines for Mole Roulette registered under
+ * Seventy-five Japanese maid voice lines for Mole Roulette registered under
  * {@code ballsports:custom.voice.mole_*}, with measured durations (20 TPS ticks),
  * priority preemption levels, and zero-orphan event pools.
  */
@@ -54,26 +54,31 @@ public enum MoleVoice {
     MOLE_COUNTER_BONK_1("mole_counter_bonk_1", Pool.COUNTER_BONK, MoleVoice.HIGH, 84),
     MOLE_COUNTER_BONK_2("mole_counter_bonk_2", Pool.COUNTER_BONK, MoleVoice.HIGH, 72),
 
-    // Wine Fox segmented special animations (10) — HIGH so only terminal lines (VICTORY/DEFEAT/FORCE_END) hold CRITICAL.
+    // Wine Fox segmented special animations (15) — HIGH so only terminal lines (VICTORY/DEFEAT/FORCE_END) hold CRITICAL.
     MOLE_FOX_TUG_1("mole_fox_tug_1", Pool.FOX_TUG, MoleVoice.HIGH, 68),
     MOLE_FOX_TUG_2("mole_fox_tug_2", Pool.FOX_TUG, MoleVoice.HIGH, 77),
     MOLE_FOX_SPIN_1("mole_fox_spin_1", Pool.FOX_SPIN, MoleVoice.HIGH, 80),
     MOLE_FOX_SPIN_2("mole_fox_spin_2", Pool.FOX_SPIN, MoleVoice.HIGH, 96),
     MOLE_FOX_WALL_1("mole_fox_wall_1", Pool.FOX_WALL, MoleVoice.HIGH, 100),
     MOLE_FOX_WALL_2("mole_fox_wall_2", Pool.FOX_WALL, MoleVoice.HIGH, 120),
+    MOLE_FOX_GROUND_1("mole_fox_ground_1", Pool.FOX_GROUND, MoleVoice.HIGH, 86),
+    MOLE_FOX_GROUND_2("mole_fox_ground_2", Pool.FOX_GROUND, MoleVoice.HIGH, 106),
+    MOLE_FOX_SLAM_1("mole_fox_slam_1", Pool.FOX_SLAM, MoleVoice.HIGH, 84),
+    MOLE_FOX_SLAM_2("mole_fox_slam_2", Pool.FOX_SLAM, MoleVoice.HIGH, 94),
+    MOLE_FOX_SLAM_3("mole_fox_slam_3", Pool.FOX_SLAM, MoleVoice.HIGH, 76),
     MOLE_FOX_WHIP_SMUG_1("mole_fox_whip_smug_1", Pool.FOX_WHIP_SMUG, MoleVoice.HIGH, 61),
     MOLE_FOX_WHIP_SMUG_2("mole_fox_whip_smug_2", Pool.FOX_WHIP_SMUG, MoleVoice.HIGH, 59),
     MOLE_FOX_WHIP_STRIKE_1("mole_fox_whip_strike_1", Pool.FOX_WHIP_STRIKE, MoleVoice.HIGH, 58),
     MOLE_FOX_WHIP_STRIKE_2("mole_fox_whip_strike_2", Pool.FOX_WHIP_STRIKE, MoleVoice.HIGH, 59),
 
-    // Seven Mole Roulette props (15)
+    // Eleven Mole Roulette props (26)
     MOLE_ITEM_MAGNIFIER_1("mole_item_magnifier_1", Pool.ITEM_MAGNIFIER, MoleVoice.MEDIUM, 106),
     MOLE_ITEM_MAGNIFIER_2("mole_item_magnifier_2", Pool.ITEM_MAGNIFIER, MoleVoice.MEDIUM, 73),
     MOLE_ITEM_BELL_USE_1("mole_item_bell_use_1", Pool.ITEM_BELL_USE, MoleVoice.MEDIUM, 75),
     MOLE_ITEM_BELL_TRICK_1("mole_item_bell_trick_1", Pool.ITEM_BELL_TRICK, MoleVoice.HIGH, 76),
     MOLE_ITEM_BELL_TRICK_2("mole_item_bell_trick_2", Pool.ITEM_BELL_TRICK, MoleVoice.HIGH, 90),
     MOLE_ITEM_BOARD_1("mole_item_board_1", Pool.ITEM_BOARD, MoleVoice.MEDIUM, 84),
-    MOLE_ITEM_BOARD_2("mole_item_board_2", Pool.ITEM_BOARD, MoleVoice.MEDIUM, 53),
+    MOLE_ITEM_BOARD_2("mole_item_board_2", Pool.ITEM_BOARD, MoleVoice.MEDIUM, 76),
     MOLE_ITEM_HEAVY_1("mole_item_heavy_1", Pool.ITEM_HEAVY, MoleVoice.MEDIUM, 78),
     MOLE_ITEM_HEAVY_2("mole_item_heavy_2", Pool.ITEM_HEAVY, MoleVoice.MEDIUM, 88),
     MOLE_ITEM_SHIELD_1("mole_item_shield_1", Pool.ITEM_SHIELD, MoleVoice.HIGH, 71),
@@ -82,6 +87,17 @@ public enum MoleVoice {
     MOLE_ITEM_CARROT_2("mole_item_carrot_2", Pool.ITEM_CARROT, MoleVoice.MEDIUM, 90),
     MOLE_ITEM_DECOY_1("mole_item_decoy_1", Pool.ITEM_DECOY, MoleVoice.HIGH, 68),
     MOLE_ITEM_DECOY_2("mole_item_decoy_2", Pool.ITEM_DECOY, MoleVoice.HIGH, 76),
+    MOLE_ITEM_STEAL_1("mole_item_steal_1", Pool.ITEM_STEAL, MoleVoice.MEDIUM, 77),
+    MOLE_ITEM_STEAL_2("mole_item_steal_2", Pool.ITEM_STEAL, MoleVoice.MEDIUM, 76),
+    MOLE_ITEM_DRUM_1("mole_item_drum_1", Pool.ITEM_DRUM, MoleVoice.MEDIUM, 77),
+    MOLE_ITEM_DRUM_2("mole_item_drum_2", Pool.ITEM_DRUM, MoleVoice.MEDIUM, 90),
+    MOLE_ITEM_THORN_USE_1("mole_item_thorn_use_1", Pool.ITEM_THORN_USE, MoleVoice.MEDIUM, 96),
+    MOLE_ITEM_THORN_HIT_1("mole_item_thorn_hit_1", Pool.ITEM_THORN_HIT, MoleVoice.HIGH, 94),
+    MOLE_ITEM_THORN_HIT_2("mole_item_thorn_hit_2", Pool.ITEM_THORN_HIT, MoleVoice.HIGH, 88),
+    MOLE_ITEM_DICE_GOOD_1("mole_item_dice_good_1", Pool.ITEM_DICE_GOOD, MoleVoice.MEDIUM, 92),
+    MOLE_ITEM_DICE_GOOD_2("mole_item_dice_good_2", Pool.ITEM_DICE_GOOD, MoleVoice.MEDIUM, 77),
+    MOLE_ITEM_DICE_BAD_1("mole_item_dice_bad_1", Pool.ITEM_DICE_BAD, MoleVoice.MEDIUM, 80),
+    MOLE_ITEM_DICE_BAD_2("mole_item_dice_bad_2", Pool.ITEM_DICE_BAD, MoleVoice.MEDIUM, 98),
 
     // Match outcomes (6)
     MOLE_VICTORY_1("mole_victory_1", Pool.VICTORY, MoleVoice.CRITICAL, 69),
@@ -115,6 +131,8 @@ public enum MoleVoice {
         FOX_TUG,
         FOX_SPIN,
         FOX_WALL,
+        FOX_GROUND,
+        FOX_SLAM,
         FOX_WHIP_SMUG,
         FOX_WHIP_STRIKE,
         ITEM_MAGNIFIER,
@@ -125,6 +143,12 @@ public enum MoleVoice {
         ITEM_SHIELD,
         ITEM_CARROT,
         ITEM_DECOY,
+        ITEM_STEAL,
+        ITEM_DRUM,
+        ITEM_THORN_USE,
+        ITEM_THORN_HIT,
+        ITEM_DICE_GOOD,
+        ITEM_DICE_BAD,
         VICTORY,
         DEFEAT;
 
@@ -301,6 +325,9 @@ public enum MoleVoice {
             case HOLE_BOARD: return Pool.ITEM_BOARD;
             case HEAVY_MALLET: return Pool.ITEM_HEAVY;
             case HEALING_CARROT: return Pool.ITEM_CARROT;
+            case STEAL_GLOVE: return Pool.ITEM_STEAL;
+            case TREMOR_DRUM: return Pool.ITEM_DRUM;
+            case THORN_VEST: return Pool.ITEM_THORN_USE;
             default: return null;
         }
     }

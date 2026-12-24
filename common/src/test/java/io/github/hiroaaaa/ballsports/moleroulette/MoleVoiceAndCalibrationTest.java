@@ -61,9 +61,9 @@ public class MoleVoiceAndCalibrationTest {
     }
 
     @Test
-    void allFiftyNineVoicesRegisteredMonoBilingualAndZeroOrphan() throws Exception {
+    void allSeventyFiveVoicesRegisteredMonoBilingualAndZeroOrphan() throws Exception {
         MoleVoice[] all = MoleVoice.values();
-        assertEquals(59, all.length, "Expected exactly 59 Mole Roulette voices");
+        assertEquals(75, all.length, "Expected exactly 75 Mole Roulette voices");
 
         for (MoleVoice.Pool pool : MoleVoice.Pool.values()) {
             assertTrue(pool.entries().length > 0, "Empty MoleVoice.Pool: " + pool);
@@ -120,7 +120,10 @@ public class MoleVoiceAndCalibrationTest {
             assertTrue(beSrc.contains("MoleVoice.Pool." + pool.name()),
                     "Orphan MoleVoice.Pool not wired in MoleRouletteBlockEntity: " + pool.name());
         }
-        assertTrue(beSrc.contains("if (!isKo)"), "KO exclusivity guard missing in MoleRouletteBlockEntity");
+        assertFalse(beSrc.contains("if (!isKo)"), "KO voices must no longer be suppressed in MoleRouletteBlockEntity");
+        assertTrue(beSrc.contains("flight.wall() ? MoleVoice.Pool.FOX_WALL : MoleVoice.Pool.FOX_GROUND"),
+                "GROUND_SPLAT must route to FOX_GROUND rather than FOX_WALL");
+        assertEquals(76, MoleVoice.MOLE_ITEM_BOARD_2.durationTicks(), "Calibrated mole_item_board_2 duration");
     }
 
     @Test
@@ -132,6 +135,12 @@ public class MoleVoiceAndCalibrationTest {
                 >= MoleVoice.maxDurationTicks(MoleVoice.Pool.FOX_SPIN), "SPIN window too short");
         assertTrue(MoleAnimationTimeline.PULL_END - MoleAnimationTimeline.FOX_LAND
                 >= MoleVoice.maxDurationTicks(MoleVoice.Pool.FOX_WALL), "WALL window too short");
+        assertTrue(MoleAnimationTimeline.PULL_END - MoleAnimationTimeline.FOX_LAND
+                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.FOX_GROUND), "GROUND window too short");
+        assertTrue(MoleAnimationTimeline.HIT_END >= MoleVoice.maxDurationTicks(MoleVoice.Pool.FOX_SLAM),
+                "FOX_SLAM window too short");
+        assertTrue(MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT
+                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.ITEM_THORN_HIT), "ITEM_THORN_HIT window too short");
 
         // Wine Fox tail whip smug -> coil -> strike
         assertTrue(MoleAnimationTimeline.WHIP_COIL - MoleAnimationTimeline.WHIP_EMERGE

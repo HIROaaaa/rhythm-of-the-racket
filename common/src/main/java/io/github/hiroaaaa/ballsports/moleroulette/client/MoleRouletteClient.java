@@ -41,6 +41,9 @@ public final class MoleRouletteClient {
     private static int walkedHole = -1;
     private static boolean useHeld;
     private static boolean spectatorCinematic = false;
+    private static BlockPos spectatingPos = null;
+    private static double spectatorOrbitYaw = 0.0;
+    private static int lastReportedAimHole = -1;
     private static final Map<BlockPos, Integer> REPORTED_TAILS = new ConcurrentHashMap<BlockPos, Integer>();
 
     public static boolean isSpectatorCinematic() {
@@ -49,6 +52,47 @@ public final class MoleRouletteClient {
 
     public static void setSpectatorCinematic(boolean enabled) {
         spectatorCinematic = enabled;
+    }
+
+    public static boolean isSpectating() {
+        return spectatingPos != null;
+    }
+
+    public static boolean isSpectatingMachine(BlockPos pos) {
+        return pos != null && pos.equals(spectatingPos);
+    }
+
+    public static double getSpectatorOrbitYaw() {
+        return spectatorOrbitYaw;
+    }
+
+    public static void onSpectatorOrbitKeys(boolean left, boolean right) {
+        if (left && !right) {
+            spectatorOrbitYaw -= 2.2;
+        } else if (right && !left) {
+            spectatorOrbitYaw += 2.2;
+        }
+    }
+
+    public static void onSpectatorMouseDelta(double deltaX) {
+        spectatorOrbitYaw += deltaX * 0.28;
+    }
+
+    public static boolean isSpectatingMachineOf(Entity entity) {
+        if (spectatingPos == null || entity == null) return false;
+        MoleRouletteBlockEntity m = participant(entity);
+        return m != null && spectatingPos.equals(m.getPos())
+                && m.getClientView() != null && m.getClientView().isSpectator;
+    }
+
+    /** Pure client-only glowing outline for concealed basement hider, strictly visible to spectators only. */
+    public static boolean shouldShowSpectatorGlow(Entity entity) {
+        if (spectatingPos == null || entity == null) return false;
+        MoleRouletteBlockEntity m = participant(entity);
+        if (m == null || !spectatingPos.equals(m.getPos())) return false;
+        MoleViewSnapshot v = m.getClientView();
+        return v != null && v.isSpectator && v.viewerSide < 0
+                && m.isClientHiderConcealed() && m.getClientHiderEntityId() == entity.getId();
     }
 
     // Invalidate observations when a pack reload or costume change replaces the model.
@@ -131,7 +175,7 @@ public final class MoleRouletteClient {
             final int[] hp = new int[]{buf.readByte(), buf.readByte()};
             final MoleItemType[][] items = new MoleItemType[2][];
             for (int s = 0; s < 2; s++) {
-                int len = Math.max(0, Math.min(MoleRouletteEngine.HOTBAR_SIZE, buf.readByte()));
+                int len = Math.max(0, Math.min(MoleRouletteEngine.MAX_HELD_ITEMS, buf.readByte()));
                 items[s] = new MoleItemType[len];
                 for (int i = 0; i < len; i++) {
                     MoleItemType t = MoleItemType.byId(buf.readByte());
@@ -167,6 +211,19 @@ public final class MoleRouletteClient {
             final MoleFlight flight = MoleRouletteNet.readFlight(buf, faceIntoWall);
             final MoleAiDifficulty diff0 = buf.readableBytes() >= 2 ? MoleAiDifficulty.byId(buf.readByte()) : aiDifficulty;
             final MoleAiDifficulty diff1 = buf.readableBytes() >= 1 ? MoleAiDifficulty.byId(buf.readByte()) : aiDifficulty;
+            final int[] preHp = buf.readableBytes() >= 2 ? new int[]{buf.readByte(), buf.readByte()} : new int[]{hp[0], hp[1]};
+            final int hpRevealTick = buf.readableBytes() >= 1 ? buf.readVarInt() : 0;
+            final int maxHp = buf.readableBytes() >= 1 ? buf.readByte() : MoleRouletteEngine.DEFAULT_MAX_HP;
+            final int supplyCount = buf.readableBytes() >= 1 ? buf.readByte() : MoleRouletteEngine.DEFAULT_SUPPLY_COUNT;
+            final boolean isSpec = buf.readableBytes() >= 1 && buf.readBoolean();
+            final int attackerAimHole = buf.readableBytes() >= 1 ? buf.readByte() : -1;
+            final boolean hiderLocked = buf.readableBytes() >= 1 && buf.readBoolean();
+            final int decoyHoleVisible = buf.readableBytes() >= 1 ? buf.readByte() : decoyRevealedHole;
+            final boolean thornVisible = buf.readableBytes() >= 1 && buf.readBoolean();
+            final boolean lastThornTrig = buf.readableBytes() >= 1 && buf.readBoolean();
+            final boolean attackerDiceBonus = buf.readableBytes() >= 1 && buf.readBoolean();
+            final boolean attackerTailSlam = buf.readableBytes() >= 1 && buf.readBoolean();
+            final int resolveElapsed = buf.readableBytes() >= 1 ? buf.readVarInt() : 0;
 
             final MoleViewSnapshot snap = new MoleViewSnapshot(
                     mode, phase, viewerSide, viewerRole, attackerSide, roundNumber, remainingTicks,
@@ -177,7 +234,10 @@ public final class MoleRouletteClient {
                     winnerSide, animVariant, hiderHidden,
                     new int[2][MoleRouletteGeometry.HOLE_COUNT],
                     new int[2][MoleRouletteGeometry.HOLE_COUNT],
-                    -1, 0, 0, aiDifficulty, faceIntoWall
+                    -1, 0, 0, aiDifficulty, faceIntoWall,
+                    preHp, hpRevealTick, maxHp, supplyCount,
+                    isSpec, attackerAimHole, hiderLocked, decoyHoleVisible,
+                    thornVisible, lastThornTrig, attackerDiceBonus, attackerTailSlam, resolveElapsed
             );
 
             final MinecraftClient mc = MinecraftClient.getInstance();
@@ -197,7 +257,7 @@ public final class MoleRouletteClient {
                                 attackHole, hiddenHole, MoleRouletteBlock.facingToYawDegrees(m.facing()), roundNumber,
                                 phase == MolePhase.RESOLVE_HIT, lastSubTrig, animVariant,
                                 hp[0] == 0 || hp[1] == 0, remainingTicks, flight, windup, heavyMallet,
-                                phase == MolePhase.MATCH_END, lastHelmTrig);
+                                phase == MolePhase.MATCH_END, lastHelmTrig, attackerTailSlam);
                     } else {
                         if (MoleRouletteClientAnimator.getMachineAnim(pos) != null) MoleRouletteClientAnimator.stop(pos);
                     }
@@ -214,10 +274,31 @@ public final class MoleRouletteClient {
                     }
                     if (viewerSide >= 0 && phase.isRunning()) {
                         activePos = pos;
+                        if (pos.equals(spectatingPos)) spectatingPos = null;
                     } else if (pos.equals(activePos) && (!phase.isRunning() || viewerSide < 0)) {
                         activePos = null;
                     }
-                    if (viewerSide >= 0) updateTurn(snap);
+                    if (isSpec && viewerSide < 0 && phase.isRunning()) {
+                        if (!pos.equals(spectatingPos)) {
+                            spectatorOrbitYaw = 0.0;
+                        }
+                        spectatingPos = pos;
+                    } else if (pos.equals(spectatingPos) && (!isSpec || !phase.isRunning())) {
+                        spectatingPos = null;
+                    }
+                    if (viewerSide >= 0) {
+                        updateTurn(snap);
+                        if (phase == MolePhase.HIDE_PHASE && selection >= 0 && snap.isHoleBlocked(selection)) {
+                            for (int step = 1; step < MoleRouletteGeometry.HOLE_COUNT; step++) {
+                                int alt = (selection + step) % MoleRouletteGeometry.HOLE_COUNT;
+                                if (!snap.isHoleBlocked(alt)) {
+                                    selection = alt;
+                                    sendSelectHide(pos, alt);
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
             });
         });
@@ -296,11 +377,14 @@ public final class MoleRouletteClient {
                 maids.add(new MoleRouletteSettingsScreen.MaidOption(
                         buf.readUuid(), buf.readString(64), buf.readBoolean()));
             }
+            final int maxHp = buf.readableBytes() >= 1 ? buf.readByte() : MoleRouletteEngine.DEFAULT_MAX_HP;
+            final int supplyCount = buf.readableBytes() >= 1 ? buf.readByte() : MoleRouletteEngine.DEFAULT_SUPPLY_COUNT;
             final MoleRouletteSettingsScreen.SettingsSnapshot snap =
                     new MoleRouletteSettingsScreen.SettingsSnapshot(
                             pos, mode, phase, roundNumber, hp0, hp1, diff0, diff1,
                             s0Name, s1Name, s0Kind, s1Kind, s0Uuid, s1Uuid,
-                            canForceEnd, canEditMode, canEditDifficulty, canManageSeats, canStart, maids);
+                            canForceEnd, canEditMode, canEditDifficulty, canManageSeats, canStart, maids,
+                            maxHp, supplyCount);
             final MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
                 if (mc.currentScreen instanceof MoleRouletteSettingsScreen) {
@@ -357,6 +441,13 @@ public final class MoleRouletteClient {
         if (active != null) {
             return active;
         }
+        if (spectatingPos != null && mc != null && mc.world != null) {
+            BlockEntity be = LoadedBlocks.entity(mc.world, spectatingPos);
+            if (be instanceof MoleRouletteBlockEntity && !be.isRemoved() && ((MoleRouletteBlockEntity) be).isRunning()) {
+                return (MoleRouletteBlockEntity) be;
+            }
+            spectatingPos = null;
+        }
         if (spectatorCinematic) {
             return getHudMachine(mc);
         }
@@ -369,6 +460,9 @@ public final class MoleRouletteClient {
     }
 
     public static boolean externalCamera() {
+        if (spectatingPos != null) {
+            return true;
+        }
         if (!MoleRouletteClientAnimator.hasActiveMatch()) return false;
         MoleRouletteBlockEntity m = getCameraMachine(MinecraftClient.getInstance());
         return m != null && m.getClientView() != null
@@ -383,6 +477,18 @@ public final class MoleRouletteClient {
             return;
         }
         if (!mc.options.useKey.isPressed()) useHeld = false;
+        // Shift exits Spectator Mode cleanly (checked directly on sneakKey since KeyboardInput zeroes input.sneaking).
+        if (spectatingPos != null) {
+            BlockEntity sbe = LoadedBlocks.entity(mc.world, spectatingPos);
+            boolean valid = sbe instanceof MoleRouletteBlockEntity && !sbe.isRemoved()
+                    && ((MoleRouletteBlockEntity) sbe).isRunning()
+                    && mc.player.squaredDistanceTo(Vec3d.ofCenter(spectatingPos)) <= MoleRouletteBlockEntity.SPECTATOR_MAX_DIST_SQ;
+            if (!valid || (mc.currentScreen == null && mc.options.sneakKey.isPressed())) {
+                BlockPos leave = spectatingPos;
+                spectatingPos = null;
+                sendAction(leave, MoleRouletteNet.ACTION_LEAVE_SPECTATE, 0, 0);
+            }
+        }
         // Clean stale entries
         TRACKED.entrySet().removeIf(e -> {
             MoleRouletteBlockEntity machine = e.getValue();
@@ -390,6 +496,7 @@ public final class MoleRouletteClient {
             unindex(machine);
             MoleRouletteClientAnimator.stop(e.getKey());
             if (e.getKey().equals(activePos)) activePos = null;
+            if (e.getKey().equals(spectatingPos)) spectatingPos = null;
             return true;
         });
 
@@ -454,9 +561,16 @@ public final class MoleRouletteClient {
             if (active.getClientView().phase == MolePhase.ATTACK_PHASE) {
                 aimedPos = active.getPos();
                 aimedHole = MoleRouletteBlock.aimedHole(mc.player, active, false);
+                if (aimedHole != lastReportedAimHole) {
+                    lastReportedAimHole = aimedHole;
+                    sendAction(active.getPos(), MoleRouletteNet.ACTION_AIM_HOLE, aimedHole, 0);
+                }
+            } else {
+                lastReportedAimHole = -1;
             }
             return;
         }
+        lastReportedAimHole = -1;
         // Crosshair hole picking against center OR outer-ring part block.
         HitResult hit = mc.crosshairTarget;
         if (!(hit instanceof BlockHitResult)) {
@@ -700,6 +814,9 @@ public final class MoleRouletteClient {
         TAILS.clear();
         MODELS.clear();
         activePos = null;
+        spectatingPos = null;
+        spectatorOrbitYaw = 0.0;
+        lastReportedAimHole = -1;
         aimedPos = null;
         aimedHole = -1;
         lastPlayerPhase = MolePhase.WAITING;

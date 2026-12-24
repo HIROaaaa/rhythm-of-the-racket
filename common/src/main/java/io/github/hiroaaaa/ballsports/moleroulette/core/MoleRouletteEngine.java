@@ -22,17 +22,39 @@ import java.util.Random;
  * </ul>
  */
 public final class MoleRouletteEngine {
-    public static final int MAX_HP = 6;
+    public static final int DEFAULT_MAX_HP = 6;
+    public static final int MIN_MAX_HP = 2;
+    public static final int MAX_MAX_HP = 12;
+    public static final int MAX_HP = DEFAULT_MAX_HP;
     public static final int MAX_ITEMS = 4;
-    public static final int SUPPLY_COUNT = 2;
-    public static final int HOTBAR_SIZE = MAX_ITEMS + SUPPLY_COUNT;
+    public static final int DEFAULT_SUPPLY_COUNT = 2;
+    public static final int MIN_SUPPLY_COUNT = 0;
+    public static final int MAX_SUPPLY_COUNT = 6;
+    public static final int SUPPLY_COUNT = DEFAULT_SUPPLY_COUNT;
+    /** Physical Minecraft hotbar width (slots 0..8) reserved at maximum supply overflow. */
+    public static final int HOTBAR_SIZE = 9;
+    public static final int MAX_HELD_ITEMS = MAX_ITEMS + MAX_SUPPLY_COUNT;
     public static final int SUPPLY_INTERVAL_ROUNDS = 2;
     public static final int HOLE_COUNT = MoleRouletteGeometry.HOLE_COUNT;
 
+    public static final double WINE_FOX_WHIP_WEIGHT = 0.65;
+    public static final double WINE_FOX_SLAM_WEIGHT = 0.60;
+    public static final double WINE_FOX_SLAM_HEAVY_WEIGHT = 0.78;
+
     public static final int BASE_HIT_DAMAGE = 2;
     public static final int MALLET_BONUS_DAMAGE = 1;
+    public static final int DICE_BONUS_DAMAGE = 1;
+    public static final int THORN_REFLECT_DAMAGE = 1;
     public static final int MISS_COUNTER_DAMAGE = 1;
     public static final int CARROT_HEAL = 1;
+
+    public static int clampMaxHp(int value) {
+        return Math.max(MIN_MAX_HP, Math.min(MAX_MAX_HP, value));
+    }
+
+    public static int clampSupplyItemCount(int value) {
+        return Math.max(MIN_SUPPLY_COUNT, Math.min(MAX_SUPPLY_COUNT, value));
+    }
 
     public static final int SUPPLY_TICKS = 20;     // 1.0s
     public static final int HIDE_TICKS = 300;      // 15.0s
@@ -56,6 +78,10 @@ public final class MoleRouletteEngine {
         ITEM_SUBSTITUTE,
         ITEM_HELMET,
         ITEM_CARROT,
+        ITEM_STEAL,
+        ITEM_DRUM,
+        ITEM_THORN_USE,
+        ITEM_DICE,
         HIDE_LOCKED,
         ATTACK_LAUNCHED,
         RESOLVE_HIT,
@@ -97,11 +123,17 @@ public final class MoleRouletteEngine {
         BOARD_STACK_LIMIT,
         NO_EXCLUDABLE_HOLE,
         FULL_HP,
-        NO_HOLE_SELECTED
+        NO_HOLE_SELECTED,
+        NO_TARGET_ITEM,
+        NO_DEFENSE_ACTIVE
     }
 
     private final Random rng;
-    private final int[] hp = new int[]{MAX_HP, MAX_HP};
+    private int maxHp = DEFAULT_MAX_HP;
+    private int supplyItemCount = DEFAULT_SUPPLY_COUNT;
+    private final int[] hp = new int[]{DEFAULT_MAX_HP, DEFAULT_MAX_HP};
+    private final int[] preResolveHp = new int[]{DEFAULT_MAX_HP, DEFAULT_MAX_HP};
+    private int hpRevealTick = 0;
     @SuppressWarnings("unchecked")
     private final List<MoleItemType>[] items = new List[]{
             new ArrayList<MoleItemType>(MAX_ITEMS),
@@ -131,7 +163,19 @@ public final class MoleRouletteEngine {
     private int attackHole = -1;
 
     private boolean heavyMalletActive = false;
+    private boolean attackerDiceBonus = false;
     private boolean substituteActive = false;
+    private boolean thornVestActive = false;
+    private boolean lastThornTriggered = false;
+    private boolean attackerTailSlam = false;
+    private boolean lastBoardDisplacedHider = false;
+    private boolean lastBoardCrushedDecoy = false;
+    private int lastDiceRoll = 0;
+    private int lastDiceOutcome = -1; // 0=bad dmg, 1=bad drop, 2=bad stars, 3=good draw2, 4=great atk, 5=great def
+    private MoleItemType lastDiceDroppedItem = null;
+    private MoleItemType lastStolenItem = null;
+    private MoleItemType lastDrumBrokenItem = null;
+    private int attackerAimHole = -1;
 
     private int lastDamage = 0;
     private int lastDamagedSide = -1;
@@ -237,6 +281,105 @@ public final class MoleRouletteEngine {
         return phaseTicksRemaining;
     }
 
+    public int getMaxHp() {
+        return maxHp;
+    }
+
+    public void setMaxHp(int maxHp) {
+        if (phase == MolePhase.WAITING) {
+            this.maxHp = clampMaxHp(maxHp);
+            this.hp[0] = this.maxHp;
+            this.hp[1] = this.maxHp;
+            this.preResolveHp[0] = this.maxHp;
+            this.preResolveHp[1] = this.maxHp;
+        }
+    }
+
+    public int getSupplyItemCount() {
+        return supplyItemCount;
+    }
+
+    public void setSupplyItemCount(int supplyItemCount) {
+        if (phase == MolePhase.WAITING) {
+            this.supplyItemCount = clampSupplyItemCount(supplyItemCount);
+        }
+    }
+
+    public int getHpRevealTick() {
+        return hpRevealTick;
+    }
+
+    public int getPreResolveHp(int side) {
+        return side >= 0 && side <= 1 ? preResolveHp[side] : 0;
+    }
+
+    public int resolveElapsedTicks() {
+        if (!phase.isResolve()) {
+            return 0;
+        }
+        return Math.max(0, resolveTicks() - phaseTicksRemaining);
+    }
+
+    public boolean isAttackerTailSlam() {
+        return attackerTailSlam;
+    }
+
+    public boolean isThornVestActive() {
+        return thornVestActive;
+    }
+
+    public boolean isLastThornTriggered() {
+        return lastThornTriggered;
+    }
+
+    public boolean isAttackerDiceBonus() {
+        return attackerDiceBonus;
+    }
+
+    public boolean consumeLastBoardDisplacedHider() {
+        boolean v = lastBoardDisplacedHider;
+        lastBoardDisplacedHider = false;
+        return v;
+    }
+
+    public boolean consumeLastBoardCrushedDecoy() {
+        boolean v = lastBoardCrushedDecoy;
+        lastBoardCrushedDecoy = false;
+        return v;
+    }
+
+    public int getLastDiceRoll() {
+        return lastDiceRoll;
+    }
+
+    public int getLastDiceOutcome() {
+        return lastDiceOutcome;
+    }
+
+    public MoleItemType getLastDiceDroppedItem() {
+        return lastDiceDroppedItem;
+    }
+
+    public MoleItemType getLastStolenItem() {
+        return lastStolenItem;
+    }
+
+    public MoleItemType getLastDrumBrokenItem() {
+        return lastDrumBrokenItem;
+    }
+
+    public void setAttackerAimHole(int hole) {
+        if (phase == MolePhase.ATTACK_PHASE && hole >= -1 && hole < HOLE_COUNT) {
+            this.attackerAimHole = hole;
+        } else if (phase != MolePhase.ATTACK_PHASE) {
+            this.attackerAimHole = -1;
+        }
+    }
+
+    public int getAttackerAimHole() {
+        return attackerAimHole;
+    }
+
     public int getHp(int side) {
         return side >= 0 && side <= 1 ? hp[side] : 0;
     }
@@ -329,10 +472,17 @@ public final class MoleRouletteEngine {
         this.mode = gameMode != null ? gameMode : MoleGameMode.PVP;
         this.attackerSide = initialAttackerSide == 1 ? 1 : 0;
         this.roundNumber = 1;
-        this.hp[0] = MAX_HP;
-        this.hp[1] = MAX_HP;
+        this.hp[0] = maxHp;
+        this.hp[1] = maxHp;
+        this.preResolveHp[0] = maxHp;
+        this.preResolveHp[1] = maxHp;
+        this.hpRevealTick = 0;
         events.addLast(new EventRecord(EventKind.MATCH_START, attackerSide, -1, 0, AnimationVariant.STANDARD, false, false));
-        enterSupplyPhase();
+        if (supplyItemCount <= 0) {
+            enterHidePhase();
+        } else {
+            enterSupplyPhase();
+        }
     }
 
     public void resetMatch() {
@@ -346,8 +496,11 @@ public final class MoleRouletteEngine {
         attackerSide = 0;
         roundNumber = 0;
         phaseTicksRemaining = 0;
-        hp[0] = MAX_HP;
-        hp[1] = MAX_HP;
+        hp[0] = maxHp;
+        hp[1] = maxHp;
+        preResolveHp[0] = maxHp;
+        preResolveHp[1] = maxHp;
+        hpRevealTick = 0;
         items[0].clear();
         items[1].clear();
         helmetActive[0] = false;
@@ -360,8 +513,20 @@ public final class MoleRouletteEngine {
         pendingHideHole = -1;
         hiddenHole = -1;
         attackHole = -1;
+        attackerAimHole = -1;
         heavyMalletActive = false;
+        attackerDiceBonus = false;
         substituteActive = false;
+        thornVestActive = false;
+        lastThornTriggered = false;
+        attackerTailSlam = false;
+        lastBoardDisplacedHider = false;
+        lastBoardCrushedDecoy = false;
+        lastDiceRoll = 0;
+        lastDiceOutcome = -1;
+        lastDiceDroppedItem = null;
+        lastStolenItem = null;
+        lastDrumBrokenItem = null;
         lastDamage = 0;
         lastDamagedSide = -1;
         lastSubstituteTriggered = false;
@@ -392,11 +557,13 @@ public final class MoleRouletteEngine {
     }
 
     /**
-     * Test/tooling helper to set HP directly within 1..MAX_HP.
+     * Test/tooling helper to set HP directly within 0..maxHp.
      */
     public void setHpForTest(int side, int value) {
         if (side == 0 || side == 1) {
-            hp[side] = Math.max(0, Math.min(MAX_HP, value));
+            int clamped = Math.max(0, Math.min(maxHp, value));
+            hp[side] = clamped;
+            preResolveHp[side] = clamped;
         }
     }
 
@@ -436,9 +603,16 @@ public final class MoleRouletteEngine {
     }
 
     private void enterSupplyPhase() {
+        if (supplyItemCount <= 0) {
+            enterHidePhase();
+            return;
+        }
         for (int s = 0; s < 2; s++) {
             int granted = 0;
-            for (int i = 0; i < SUPPLY_COUNT; i++) {
+            for (int i = 0; i < supplyItemCount; i++) {
+                if (items[s].size() >= MAX_HELD_ITEMS) {
+                    break;
+                }
                 items[s].add(MoleItemType.drawRandom(rng));
                 granted++;
             }
@@ -506,14 +680,19 @@ public final class MoleRouletteEngine {
             return rng.nextDouble();
         }
         if (difficulty == MoleAiDifficulty.HARD) {
-            if (myHp <= 3) {
+            double ratio = (double) myHp / Math.max(1, maxHp);
+            if (ratio <= 0.5) {
                 switch (item) {
                     case HEALING_CARROT: return 3.2;
                     case SUBSTITUTE_DOLL: return 3.0;
+                    case THORN_VEST: return 2.85;
                     case SAFETY_HELMET: return 2.6;
                     case MAGNIFYING_GLASS: return 2.4;
+                    case STEAL_GLOVE: return 2.25;
                     case HEAVY_MALLET: return 2.0;
+                    case TREMOR_DRUM: return 1.9;
                     case HOLE_BOARD: return 1.8;
+                    case FORTUNE_DICE: return 1.5;
                     case DECOY_BELL: return 1.1;
                     default: return 1.0;
                 }
@@ -521,8 +700,12 @@ public final class MoleRouletteEngine {
             switch (item) {
                 case MAGNIFYING_GLASS: return 3.0;
                 case HEAVY_MALLET: return 2.8;
+                case STEAL_GLOVE: return 2.65;
                 case SUBSTITUTE_DOLL: return 2.5;
+                case TREMOR_DRUM: return 2.3;
+                case THORN_VEST: return 2.2;
                 case HOLE_BOARD: return 2.1;
+                case FORTUNE_DICE: return 1.9;
                 case SAFETY_HELMET: return 1.8;
                 case DECOY_BELL: return 1.4;
                 case HEALING_CARROT: return 1.2;
@@ -538,17 +721,25 @@ public final class MoleRouletteEngine {
         pendingHideHole = -1;
         hiddenHole = -1;
         attackHole = -1;
+        attackerAimHole = -1;
         excludedMask = 0;
         suspiciousMask = 0;
         decoyHole = -1;
         heavyMalletActive = false;
+        attackerDiceBonus = false;
         substituteActive = false;
+        thornVestActive = false;
+        lastThornTriggered = false;
+        attackerTailSlam = false;
         lastDamage = 0;
         lastDamagedSide = -1;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = false;
         lastSide0Delta = 0;
         lastSide1Delta = 0;
+        preResolveHp[0] = hp[0];
+        preResolveHp[1] = hp[1];
+        hpRevealTick = 0;
     }
 
     private void enterAttackPhase() {
@@ -612,25 +803,37 @@ public final class MoleRouletteEngine {
             return;
         }
         roundNumber++;
-        blockedHole = pendingBlockedHole;
+        blockedHole = -1;
         pendingBlockedHole = -1;
         excludedMask = 0;
         suspiciousMask = 0;
         decoyHole = -1;
         heavyMalletActive = false;
+        attackerDiceBonus = false;
         substituteActive = false;
+        thornVestActive = false;
+        lastThornTriggered = false;
+        attackerTailSlam = false;
         pendingHideHole = -1;
         hiddenHole = -1;
         attackHole = -1;
+        attackerAimHole = -1;
         lastDamage = 0;
         lastDamagedSide = -1;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = false;
         lastSide0Delta = 0;
         lastSide1Delta = 0;
-        // Round 1 got initial supply; thereafter supply every 2 rounds (round 3, 5, 7...).
-        if ((roundNumber - 1) % SUPPLY_INTERVAL_ROUNDS == 0) {
+        preResolveHp[0] = hp[0];
+        preResolveHp[1] = hp[1];
+        hpRevealTick = 0;
+        if (supplyItemCount > 0 && (roundNumber - 1) % SUPPLY_INTERVAL_ROUNDS == 0) {
             enterSupplyPhase();
+        } else if (needDiscard(0) + needDiscard(1) > 0) {
+            phase = MolePhase.DISCARD_OVERFLOW;
+            phaseTicksRemaining = 0;
+            maidDiscardDelay[0] = 20;
+            maidDiscardDelay[1] = 20;
         } else {
             enterHidePhase();
         }
@@ -704,6 +907,15 @@ public final class MoleRouletteEngine {
      * Validates and applies an item from a player's inventory slot.
      */
     public ActionResult useItem(int side, int slot, int targetHole) {
+        return useItemInternal(side, slot, targetHole, -1);
+    }
+
+    /** Deterministic test hook for FORTUNE_DICE (roll in 1..6; <=0 uses RNG). */
+    public ActionResult useItemWithDiceRollForTest(int side, int slot, int targetHole, int forcedRoll) {
+        return useItemInternal(side, slot, targetHole, forcedRoll);
+    }
+
+    private ActionResult useItemInternal(int side, int slot, int targetHole, int forcedRoll) {
         if (side != 0 && side != 1) {
             return ActionResult.INVALID_ROLE;
         }
@@ -711,26 +923,27 @@ public final class MoleRouletteEngine {
         if (phase != MolePhase.HIDE_PHASE && phase != MolePhase.ATTACK_PHASE) {
             return ActionResult.INVALID_PHASE;
         }
-        if (role == MoleRole.NONE || (phase == MolePhase.HIDE_PHASE && role != MoleRole.HIDER)
-                || (phase == MolePhase.ATTACK_PHASE && role != MoleRole.ATTACKER)) {
-            return ActionResult.INVALID_ROLE;
-        }
         if (slot < 0 || slot >= items[side].size()) {
             return ActionResult.INVALID_SLOT;
         }
         MoleItemType item = items[side].get(slot);
         if (!item.isUsableIn(phase, role)) {
-            return ActionResult.INVALID_PHASE;
+            return role == MoleRole.NONE
+                    || (phase == MolePhase.HIDE_PHASE && role != MoleRole.HIDER && item != MoleItemType.HOLE_BOARD)
+                    || (phase == MolePhase.ATTACK_PHASE && role != MoleRole.ATTACKER)
+                    ? ActionResult.INVALID_ROLE : ActionResult.INVALID_PHASE;
         }
 
-        ActionResult res = applyItemEffect(side, item, targetHole);
-        if (res == ActionResult.OK) {
-            items[side].remove(slot);
+        // Remove the consumed item first for FORTUNE_DICE / STEAL_GLOVE safety; restore if effect fails.
+        MoleItemType removed = items[side].remove(slot);
+        ActionResult res = applyItemEffect(side, item, targetHole, forcedRoll);
+        if (res != ActionResult.OK) {
+            items[side].add(slot, removed);
         }
         return res;
     }
 
-    private ActionResult applyItemEffect(int side, MoleItemType item, int targetHole) {
+    private ActionResult applyItemEffect(int side, MoleItemType item, int targetHole, int forcedRoll) {
         switch (item) {
             case MAGNIFYING_GLASS: {
                 List<Integer> excludable = new ArrayList<Integer>(HOLE_COUNT);
@@ -750,13 +963,51 @@ public final class MoleRouletteEngine {
             }
             case HOLE_BOARD: {
                 // Only 1 hole may ever be blocked per round so at least 2 holes remain open.
-                if (pendingBlockedHole >= 0) {
+                if (blockedHole >= 0) {
                     return ActionResult.BOARD_STACK_LIMIT;
                 }
                 if (targetHole < 0 || targetHole >= HOLE_COUNT) {
                     return ActionResult.INVALID_HOLE;
                 }
-                pendingBlockedHole = targetHole;
+                blockedHole = targetHole;
+                pendingBlockedHole = -1;
+                lastBoardCrushedDecoy = false;
+                lastBoardDisplacedHider = false;
+                // Crush any decoy bell sitting in the newly sealed hole.
+                if (decoyHole == targetHole) {
+                    decoyHole = -1;
+                    suspiciousMask &= ~(1 << targetHole);
+                    lastBoardCrushedDecoy = true;
+                }
+                excludedMask &= ~(1 << targetHole);
+                if (phase == MolePhase.HIDE_PHASE && pendingHideHole == targetHole) {
+                    for (int step = 1; step < HOLE_COUNT; step++) {
+                        int alt = (targetHole + step) % HOLE_COUNT;
+                        if (alt != blockedHole) {
+                            pendingHideHole = alt;
+                            break;
+                        }
+                    }
+                } else if (phase == MolePhase.ATTACK_PHASE && hiddenHole == targetHole) {
+                    // Safely relocate hider to an open hole not excluded by MAGNIFYING_GLASS so red X remains 100% true.
+                    List<Integer> openUnexcluded = new ArrayList<Integer>(HOLE_COUNT);
+                    for (int h = 0; h < HOLE_COUNT; h++) {
+                        if (h != blockedHole && ((excludedMask & (1 << h)) == 0)) {
+                            openUnexcluded.add(Integer.valueOf(h));
+                        }
+                    }
+                    if (openUnexcluded.isEmpty()) {
+                        for (int h = 0; h < HOLE_COUNT; h++) {
+                            if (h != blockedHole) {
+                                openUnexcluded.add(Integer.valueOf(h));
+                            }
+                        }
+                    }
+                    int relocated = openUnexcluded.get(rng.nextInt(openUnexcluded.size())).intValue();
+                    hiddenHole = relocated;
+                    pendingHideHole = relocated;
+                    lastBoardDisplacedHider = true;
+                }
                 events.addLast(new EventRecord(EventKind.ITEM_BOARD, side, targetHole, 0,
                         AnimationVariant.STANDARD, false, false));
                 return ActionResult.OK;
@@ -775,10 +1026,7 @@ public final class MoleRouletteEngine {
                     return ActionResult.ALREADY_ACTIVE;
                 }
                 int chosen = targetHole;
-                if (chosen < 0) {
-                    return ActionResult.INVALID_HOLE;
-                }
-                if (chosen >= HOLE_COUNT) {
+                if (chosen < 0 || chosen >= HOLE_COUNT) {
                     return ActionResult.INVALID_HOLE;
                 }
                 if (chosen == blockedHole) {
@@ -800,7 +1048,7 @@ public final class MoleRouletteEngine {
                 return ActionResult.OK;
             }
             case SAFETY_HELMET: {
-                if (helmetActive[side]) {
+                if (helmetActive[side] || (side == getHiderSide() && thornVestActive)) {
                     return ActionResult.ALREADY_ACTIVE;
                 }
                 helmetActive[side] = true;
@@ -809,12 +1057,108 @@ public final class MoleRouletteEngine {
                 return ActionResult.OK;
             }
             case HEALING_CARROT: {
-                if (hp[side] >= MAX_HP) {
+                if (hp[side] >= maxHp) {
                     return ActionResult.FULL_HP;
                 }
                 int before = hp[side];
-                hp[side] = Math.min(MAX_HP, hp[side] + CARROT_HEAL);
+                hp[side] = Math.min(maxHp, hp[side] + CARROT_HEAL);
                 events.addLast(new EventRecord(EventKind.ITEM_CARROT, side, -1, hp[side] - before,
+                        AnimationVariant.STANDARD, false, false));
+                return ActionResult.OK;
+            }
+            case STEAL_GLOVE: {
+                int opp = 1 - side;
+                if (items[opp].isEmpty()) {
+                    return ActionResult.NO_TARGET_ITEM;
+                }
+                int pickIdx = rng.nextInt(items[opp].size());
+                MoleItemType stolen = items[opp].remove(pickIdx);
+                items[side].add(stolen);
+                lastStolenItem = stolen;
+                events.addLast(new EventRecord(EventKind.ITEM_STEAL, side, -1, stolen.getId(),
+                        AnimationVariant.STANDARD, false, false));
+                return ActionResult.OK;
+            }
+            case TREMOR_DRUM: {
+                int hider = getHiderSide();
+                MoleItemType broken = null;
+                int hole = -1;
+                if (substituteActive) {
+                    substituteActive = false;
+                    broken = MoleItemType.SUBSTITUTE_DOLL;
+                } else if (thornVestActive) {
+                    thornVestActive = false;
+                    broken = MoleItemType.THORN_VEST;
+                } else if (helmetActive[hider]) {
+                    helmetActive[hider] = false;
+                    broken = MoleItemType.SAFETY_HELMET;
+                } else if (decoyHole >= 0) {
+                    hole = decoyHole;
+                    suspiciousMask &= ~(1 << decoyHole);
+                    decoyHole = -1;
+                    broken = MoleItemType.DECOY_BELL;
+                } else {
+                    return ActionResult.NO_DEFENSE_ACTIVE;
+                }
+                lastDrumBrokenItem = broken;
+                events.addLast(new EventRecord(EventKind.ITEM_DRUM, side, hole, broken.getId(),
+                        AnimationVariant.STANDARD, false, false));
+                return ActionResult.OK;
+            }
+            case THORN_VEST: {
+                if (thornVestActive || helmetActive[side]) {
+                    return ActionResult.ALREADY_ACTIVE;
+                }
+                thornVestActive = true;
+                events.addLast(new EventRecord(EventKind.ITEM_THORN_USE, side, -1, 1,
+                        AnimationVariant.STANDARD, false, false));
+                return ActionResult.OK;
+            }
+            case FORTUNE_DICE: {
+                int roll = (forcedRoll >= 1 && forcedRoll <= 6) ? forcedRoll : (1 + rng.nextInt(6));
+                lastDiceRoll = roll;
+                lastDiceDroppedItem = null;
+                int outcome;
+                if (roll <= 2) {
+                    if (hp[side] > 1) {
+                        hp[side] -= 1;
+                        outcome = 0;
+                    } else if (!items[side].isEmpty()) {
+                        lastDiceDroppedItem = items[side].remove(rng.nextInt(items[side].size()));
+                        outcome = 1;
+                    } else {
+                        outcome = 2;
+                    }
+                } else if (roll <= 4) {
+                    int drawn = 0;
+                    for (int i = 0; i < 2; i++) {
+                        if (items[side].size() < HOTBAR_SIZE) {
+                            items[side].add(MoleItemType.drawRandom(rng));
+                            drawn++;
+                        }
+                    }
+                    outcome = 3;
+                    lastDiceRoll = roll;
+                    lastDiceOutcome = outcome;
+                    events.addLast(new EventRecord(EventKind.ITEM_DICE, side, roll, outcome * 16 + drawn,
+                            AnimationVariant.STANDARD, false, false));
+                    return ActionResult.OK;
+                } else {
+                    hp[side] = Math.min(maxHp, hp[side] + 1);
+                    if (side == attackerSide) {
+                        attackerDiceBonus = true;
+                        outcome = 4;
+                    } else {
+                        if (!helmetActive[side] && !thornVestActive) {
+                            helmetActive[side] = true;
+                        } else if (items[side].size() < HOTBAR_SIZE) {
+                            items[side].add(MoleItemType.drawRandom(rng));
+                        }
+                        outcome = 5;
+                    }
+                }
+                lastDiceOutcome = outcome;
+                events.addLast(new EventRecord(EventKind.ITEM_DICE, side, roll, outcome * 16,
                         AnimationVariant.STANDARD, false, false));
                 return ActionResult.OK;
             }
@@ -864,24 +1208,35 @@ public final class MoleRouletteEngine {
 
     private void resolveHit(int attacker, int hider, AnimationVariant variantOverride) {
         phase = MolePhase.RESOLVE_HIT;
+        preResolveHp[0] = hp[0];
+        preResolveHp[1] = hp[1];
         lastSide0Delta = 0;
         lastSide1Delta = 0;
+        lastThornTriggered = false;
+        attackerAimHole = -1;
+
+        boolean rollSlam = isWineFoxSide(attacker)
+                && rng.nextDouble() < (heavyMalletActive ? WINE_FOX_SLAM_HEAVY_WEIGHT : WINE_FOX_SLAM_WEIGHT);
 
         if (substituteActive) {
-            // Substitute doll completely absorbs the strike; helmet stays untouched and attacker keeps turn.
+            // Substitute doll completely absorbs the strike; helmet & thorn stay untouched and attacker keeps turn.
             substituteActive = false;
             lastSubstituteTriggered = true;
             lastHelmetTriggered = false;
             lastDamage = 0;
             lastDamagedSide = hider;
+            attackerTailSlam = rollSlam && variantOverride != AnimationVariant.STANDARD ? false : rollSlam;
             resolveVariant = AnimationVariant.DOLL_SWAP;
+            hpRevealTick = MoleAnimationTimeline.IMPACT;
             phaseTicksRemaining = resolveTicks();
             events.addLast(new EventRecord(EventKind.RESOLVE_HIT, hider, hiddenHole, 0,
                     resolveVariant, true, false));
             return;
         }
 
-        int rawDamage = BASE_HIT_DAMAGE + (heavyMalletActive ? MALLET_BONUS_DAMAGE : 0);
+        int rawDamage = BASE_HIT_DAMAGE
+                + (heavyMalletActive ? MALLET_BONUS_DAMAGE : 0)
+                + (attackerDiceBonus ? DICE_BONUS_DAMAGE : 0);
         boolean usedHelmet = false;
         if (helmetActive[hider]) {
             helmetActive[hider] = false;
@@ -895,22 +1250,64 @@ public final class MoleRouletteEngine {
         } else {
             lastSide1Delta = -actual;
         }
+
+        boolean usedThorn = false;
+        if (thornVestActive) {
+            thornVestActive = false;
+            usedThorn = true;
+            lastThornTriggered = true;
+            int reflect = Math.min(hp[attacker], THORN_REFLECT_DAMAGE);
+            hp[attacker] -= reflect;
+            if (attacker == 0) {
+                lastSide0Delta = -reflect;
+            } else {
+                lastSide1Delta = -reflect;
+            }
+        }
+
         lastDamage = actual;
         lastDamagedSide = hider;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = usedHelmet;
-        resolveVariant = isWineFoxSide(hider) ? AnimationVariant.WINE_FOX_TAIL_PULL
-                : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
-                ? variantOverride : AnimationVariant.STANDARD;
+        if (isWineFoxSide(hider)) {
+            resolveVariant = AnimationVariant.WINE_FOX_TAIL_PULL;
+            attackerTailSlam = false;
+            hpRevealTick = MoleAnimationTimeline.FOX_LAND;
+        } else if (variantOverride != null && variantOverride != AnimationVariant.STANDARD) {
+            resolveVariant = variantOverride;
+            attackerTailSlam = (variantOverride == AnimationVariant.WINE_FOX_TAIL_SLAM);
+            hpRevealTick = MoleAnimationTimeline.IMPACT;
+        } else if (rollSlam) {
+            resolveVariant = AnimationVariant.WINE_FOX_TAIL_SLAM;
+            attackerTailSlam = true;
+            hpRevealTick = MoleAnimationTimeline.IMPACT;
+        } else {
+            resolveVariant = AnimationVariant.STANDARD;
+            attackerTailSlam = false;
+            hpRevealTick = MoleAnimationTimeline.IMPACT;
+        }
         phaseTicksRemaining = resolveTicks();
         events.addLast(new EventRecord(EventKind.RESOLVE_HIT, hider, hiddenHole, actual,
                 resolveVariant, false, usedHelmet));
+
+        if (usedThorn && hp[attacker] > 0 && hp[hider] > 0) {
+            attackerSide = hider;
+            events.addLast(new EventRecord(EventKind.ROLE_SWAPPED, attackerSide, -1, 0,
+                    AnimationVariant.STANDARD, false, false));
+        }
     }
 
     private void resolveMiss(int attacker, int hider, AnimationVariant variantOverride) {
         phase = MolePhase.RESOLVE_MISS;
+        preResolveHp[0] = hp[0];
+        preResolveHp[1] = hp[1];
         lastSide0Delta = 0;
         lastSide1Delta = 0;
+        lastThornTriggered = false;
+        attackerAimHole = -1;
+
+        attackerTailSlam = isWineFoxSide(attacker)
+                && rng.nextDouble() < (heavyMalletActive ? WINE_FOX_SLAM_HEAVY_WEIGHT : WINE_FOX_SLAM_WEIGHT);
 
         int rawDamage = MISS_COUNTER_DAMAGE;
         boolean usedHelmet = false;
@@ -930,9 +1327,15 @@ public final class MoleRouletteEngine {
         lastDamagedSide = attacker;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = usedHelmet;
-        resolveVariant = isWineFoxSide(hider) ? AnimationVariant.WINE_FOX_TAIL_WHIP
-                : (variantOverride != null && variantOverride != AnimationVariant.STANDARD)
-                ? variantOverride : (rng.nextBoolean() ? AnimationVariant.MAID_BONK : AnimationVariant.DODGE_TAUNT);
+        if (variantOverride != null && variantOverride != AnimationVariant.STANDARD) {
+            resolveVariant = variantOverride;
+        } else if (isWineFoxSide(hider)) {
+            resolveVariant = rng.nextDouble() < WINE_FOX_WHIP_WEIGHT
+                    ? AnimationVariant.WINE_FOX_TAIL_WHIP : AnimationVariant.DODGE_TAUNT;
+        } else {
+            resolveVariant = rng.nextBoolean() ? AnimationVariant.MAID_BONK : AnimationVariant.DODGE_TAUNT;
+        }
+        hpRevealTick = actual > 0 ? MoleAnimationTimeline.counterBeat(resolveVariant) : MoleAnimationTimeline.IMPACT;
 
         phaseTicksRemaining = resolveTicks();
         events.addLast(new EventRecord(EventKind.RESOLVE_MISS, attacker, hiddenHole, actual,
@@ -948,33 +1351,45 @@ public final class MoleRouletteEngine {
 
     /**
      * Produces a strictly privacy-safe view for the given recipient ({@code 0}, {@code 1}, or {@code -1} spectator).
-     * Never exposes {@code hiddenHole}, {@code pendingHideHole}, or unrevealed {@code substituteActive} to the opponent.
+     * Non-spectating bystanders and attackers NEVER see {@code hiddenHole}, {@code pendingHideHole},
+     * unrevealed {@code substituteActive}, {@code thornVestActive}, or {@code attackerAimHole}.
      */
     public MoleViewSnapshot createView(int viewerSide) {
-        return createView(viewerSide, false);
+        return createView(viewerSide, false, false, hpRevealTick);
     }
 
     public MoleViewSnapshot createView(int viewerSide, boolean faceIntoWall) {
+        return createView(viewerSide, faceIntoWall, false, hpRevealTick);
+    }
+
+    public MoleViewSnapshot createView(int viewerSide, boolean faceIntoWall, boolean spectator, int effectiveRevealTick) {
+        boolean isSpec = spectator && viewerSide < 0;
         boolean isHider = (phase.isRunning() && viewerSide == getHiderSide());
         boolean isReveal = phase.isResolve() || phase == MolePhase.MATCH_END;
 
         int visibleHiddenHole = -1;
         if (isReveal) {
             visibleHiddenHole = hiddenHole;
-        } else if (isHider && phase.isHiderConcealed()) {
+        } else if ((isHider || isSpec) && phase.isHiderConcealed()) {
             visibleHiddenHole = hiddenHole >= 0 ? hiddenHole : pendingHideHole;
         }
 
-        int visiblePendingHide = (phase == MolePhase.HIDE_PHASE && isHider) ? pendingHideHole : -1;
+        int visiblePendingHide = (phase == MolePhase.HIDE_PHASE && (isHider || isSpec)) ? pendingHideHole : -1;
         int visibleAttack = isReveal ? attackHole : -1;
         int visibleDecoyRevealed = isReveal ? decoyHole : -1;
-        boolean visibleSub = isHider ? substituteActive : (isReveal && lastSubstituteTriggered);
+        int visibleDecoyHole = (isReveal || isSpec || (phase == MolePhase.HIDE_PHASE && isHider)) ? decoyHole : -1;
+        boolean visibleSub = (isHider || isSpec) ? substituteActive : (isReveal && lastSubstituteTriggered);
+        boolean visibleThorn = (isHider || isSpec) ? thornVestActive : (isReveal && lastThornTriggered);
+        int visibleAimHole = (isSpec && phase == MolePhase.ATTACK_PHASE) ? attackerAimHole : -1;
+        boolean hiderLocked = isSpec && (phase == MolePhase.ATTACK_PHASE || (phase == MolePhase.HIDE_PHASE && hiddenHole >= 0));
 
-        // During HIDE_PHASE only the hider sees their own decoy warning; once ATTACK_PHASE begins it is public.
+        // During HIDE_PHASE only the hider/spectator sees decoy warning; once ATTACK_PHASE begins it is public.
         int visibleSuspicious = suspiciousMask;
-        if (phase == MolePhase.HIDE_PHASE && isHider && decoyHole >= 0) {
+        if (phase == MolePhase.HIDE_PHASE && (isHider || isSpec) && decoyHole >= 0) {
             visibleSuspicious |= (1 << decoyHole);
         }
+
+        int revealTickOut = phase.isResolve() ? Math.max(0, effectiveRevealTick) : 0;
 
         return new MoleViewSnapshot(
                 mode,
@@ -994,7 +1409,7 @@ public final class MoleRouletteEngine {
                 visibleSub,
                 isReveal && lastSubstituteTriggered,
                 blockedHole,
-                pendingBlockedHole,
+                -1,
                 excludedMask,
                 visibleSuspicious,
                 visibleHiddenHole,
@@ -1013,7 +1428,21 @@ public final class MoleRouletteEngine {
                 lastRevealedHideHole,
                 lastSide0Delta,
                 lastSide1Delta,
-                aiDifficulty, phase.isResolve() && faceIntoWall
+                aiDifficulty,
+                phase.isResolve() && faceIntoWall,
+                preResolveHp,
+                revealTickOut,
+                maxHp,
+                supplyItemCount,
+                isSpec,
+                visibleAimHole,
+                hiderLocked,
+                visibleDecoyHole,
+                visibleThorn,
+                isReveal && lastThornTriggered,
+                attackerDiceBonus,
+                phase.isResolve() && attackerTailSlam,
+                resolveElapsedTicks()
         );
     }
 }

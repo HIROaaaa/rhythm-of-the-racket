@@ -174,7 +174,8 @@ public class MoleRouletteBlock extends BlockWithEntity {
             return ActionResult.SUCCESS;
         }
 
-        machine.tryJoinOrStart(sp);
+        // Non-participant ordinary right-click during an active match enters Spectator Mode!
+        machine.toggleOrJoinSpectator(sp);
         return ActionResult.SUCCESS;
     }
 

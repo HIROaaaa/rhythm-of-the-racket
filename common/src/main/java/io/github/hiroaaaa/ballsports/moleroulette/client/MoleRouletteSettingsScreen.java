@@ -60,6 +60,8 @@ public final class MoleRouletteSettingsScreen extends Screen {
         public final boolean canManageSeats;
         public final boolean canStart;
         public final List<MaidOption> nearbyMaids;
+        public final int maxHp;
+        public final int supplyItemCount;
 
         public SettingsSnapshot(BlockPos pos,
                                 MoleGameMode mode,
@@ -81,6 +83,36 @@ public final class MoleRouletteSettingsScreen extends Screen {
                                 boolean canManageSeats,
                                 boolean canStart,
                                 List<MaidOption> nearbyMaids) {
+            this(pos, mode, phase, roundNumber, hp0, hp1, diff0, diff1, side0Name, side1Name,
+                    side0Kind, side1Kind, side0Uuid, side1Uuid, canForceEnd, canEditMode,
+                    canEditDifficulty, canManageSeats, canStart, nearbyMaids,
+                    MoleRouletteEngine.DEFAULT_MAX_HP, MoleRouletteEngine.DEFAULT_SUPPLY_COUNT);
+        }
+
+        public SettingsSnapshot(BlockPos pos,
+                                MoleGameMode mode,
+                                MolePhase phase,
+                                int roundNumber,
+                                int hp0,
+                                int hp1,
+                                MoleAiDifficulty diff0,
+                                MoleAiDifficulty diff1,
+                                String side0Name,
+                                String side1Name,
+                                byte side0Kind,
+                                byte side1Kind,
+                                UUID side0Uuid,
+                                UUID side1Uuid,
+                                boolean canForceEnd,
+                                boolean canEditMode,
+                                boolean canEditDifficulty,
+                                boolean canManageSeats,
+                                boolean canStart,
+                                List<MaidOption> nearbyMaids,
+                                int maxHp,
+                                int supplyItemCount) {
+            this.maxHp = MoleRouletteEngine.clampMaxHp(maxHp);
+            this.supplyItemCount = MoleRouletteEngine.clampSupplyItemCount(supplyItemCount);
             this.pos = pos;
             this.mode = mode != null ? mode : MoleGameMode.PVM;
             this.phase = phase != null ? phase : MolePhase.WAITING;
@@ -107,7 +139,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
     }
 
     private static final int WIN_W = 356;
-    private static final int WIN_H = 248;
+    private static final int WIN_H = 278;
     private static final int ROSTER_PAGE_SIZE = 6;
 
     private static final int BG_DARK = 0xF010141D;
@@ -228,10 +260,21 @@ public final class MoleRouletteSettingsScreen extends Screen {
             }
         }
 
+        // Rules row: custom max HP (2..12) & supply count (0..6, 0 = no items) — editable while idle
+        boolean canEditRules = snap.canEditMode;
+        addBtn(12, 138, 22, 16, Text.literal("-"), canEditRules && snap.maxHp > MoleRouletteEngine.MIN_MAX_HP,
+                () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_SET_MAX_HP, snap.maxHp - 1, 0, null));
+        addBtn(152, 138, 22, 16, Text.literal("+"), canEditRules && snap.maxHp < MoleRouletteEngine.MAX_MAX_HP,
+                () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_SET_MAX_HP, snap.maxHp + 1, 0, null));
+        addBtn(182, 138, 22, 16, Text.literal("-"), canEditRules && snap.supplyItemCount > MoleRouletteEngine.MIN_SUPPLY_COUNT,
+                () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_SET_SUPPLY_COUNT, snap.supplyItemCount - 1, 0, null));
+        addBtn(322, 138, 22, 16, Text.literal("+"), canEditRules && snap.supplyItemCount < MoleRouletteEngine.MAX_SUPPLY_COUNT,
+                () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_SET_SUPPLY_COUNT, snap.supplyItemCount + 1, 0, null));
+
         // Participant / Dual-maid selection buttons
         boolean canPickRed = snap.canManageSeats && snap.mode == MoleGameMode.MVM;
         boolean canPickBlue = snap.canManageSeats && (snap.mode == MoleGameMode.MVM || snap.mode == MoleGameMode.PVM);
-        addBtn(12, 146, 162, 18,
+        addBtn(12, 174, 162, 18,
                 fixed("gui.ballsports.mole_roulette.settings.pick_red"),
                 canPickRed,
                 () -> {
@@ -239,7 +282,7 @@ public final class MoleRouletteSettingsScreen extends Screen {
                     maidPage = 0;
                     clearAndInit();
                 });
-        addBtn(182, 146, 162, 18,
+        addBtn(182, 174, 162, 18,
                 fixed("gui.ballsports.mole_roulette.settings.pick_blue"),
                 canPickBlue,
                 () -> {
@@ -249,15 +292,15 @@ public final class MoleRouletteSettingsScreen extends Screen {
                 });
 
         // Quick roster & match control row
-        addBtn(12, 170, 110, 18,
+        addBtn(12, 198, 110, 18,
                 fixed("gui.ballsports.mole_roulette.settings.auto_maids"),
                 snap.canManageSeats,
                 () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_AUTO_SELECT_MAIDS, 0, 0, null));
-        addBtn(126, 170, 104, 18,
+        addBtn(126, 198, 104, 18,
                 fixed("gui.ballsports.mole_roulette.settings.clear_seats"),
                 snap.canManageSeats,
                 () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_CLEAR_SEATS, 0, 0, null));
-        addBtn(234, 170, 110, 18,
+        addBtn(234, 198, 110, 18,
                 fixed("gui.ballsports.mole_roulette.settings.start"),
                 snap.canStart,
                 () -> {
@@ -266,12 +309,12 @@ public final class MoleRouletteSettingsScreen extends Screen {
                 });
 
         // Bottom row: Force End (in-match) & Spectator Cinematic Camera (client-side toggle, default OFF)
-        addBtn(12, 200, 162, 20,
+        addBtn(12, 228, 162, 20,
                 fixed("gui.ballsports.mole_roulette.settings.force_end"),
                 snap.canForceEnd,
                 () -> MoleRouletteClient.sendSettingsAction(snap.pos, MoleRouletteNet.SETTINGS_FORCE_END, 0, 0, null));
         boolean specOn = MoleRouletteClient.isSpectatorCinematic();
-        addBtn(182, 200, 162, 20,
+        addBtn(182, 228, 162, 20,
                 Text.translatable("gui.ballsports.mole_roulette.settings.spectator_cam",
                         Text.translatable(specOn ? "gui.ballsports.mole_roulette.settings.on" : "gui.ballsports.mole_roulette.settings.off")),
                 true,
@@ -398,8 +441,11 @@ public final class MoleRouletteSettingsScreen extends Screen {
         }
         MolePhase phase = live != null ? live.phase : snap.phase;
         int round = live != null ? live.roundNumber : snap.roundNumber;
-        int hp0 = live != null ? live.hp[0] : snap.hp0;
-        int hp1 = live != null ? live.hp[1] : snap.hp1;
+        MoleRouletteClientAnimator.ResolveAnim anim = MoleRouletteClientAnimator.getMachineAnim(snap.pos);
+        double animTick = anim != null ? anim.tick() : (live != null ? live.resolveElapsedTicks : 0.0);
+        int maxHp = live != null ? live.maxHp : snap.maxHp;
+        int hp0 = live != null ? live.displayedHp(0, animTick) : snap.hp0;
+        int hp1 = live != null ? live.displayedHp(1, animTick) : snap.hp1;
 
         if (pickingSide >= 0) {
             String sideKey = pickingSide == 0 ? "gui.ballsports.mole_roulette.settings.side_red"
@@ -439,8 +485,8 @@ public final class MoleRouletteSettingsScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(status.getString(), WIN_W - 28), x0 + WIN_W / 2, y0 + 32, 0xFFFDE68A);
 
 
-        drawSideSummary(context, x0 + 16, y0 + 44, name0, hp0, RED);
-        drawSideSummary(context, x0 + WIN_W / 2 + 6, y0 + 44, name1, hp1, BLUE);
+        drawSideSummary(context, x0 + 16, y0 + 44, name0, hp0, maxHp, RED);
+        drawSideSummary(context, x0 + WIN_W / 2 + 6, y0 + 44, name1, hp1, maxHp, BLUE);
 
         // Section labels
         context.drawTextWithShadow(textRenderer,
@@ -462,22 +508,46 @@ public final class MoleRouletteSettingsScreen extends Screen {
                     x0 + 12, y0 + 111, 0xFFCBD5E1);
         }
         context.drawTextWithShadow(textRenderer,
+                fixed("gui.ballsports.mole_roulette.settings.rules_label"),
+                x0 + 12, y0 + 127, 0xFFCBD5E1);
+        Text hpRuleText = Text.translatable("gui.ballsports.mole_roulette.settings.max_hp", snap.maxHp);
+        Text supRuleText = snap.supplyItemCount <= 0
+                ? fixed("gui.ballsports.mole_roulette.settings.supply_none")
+                : Text.translatable("gui.ballsports.mole_roulette.settings.supply_count", snap.supplyItemCount);
+        context.fill(x0 + 36, y0 + 138, x0 + 150, y0 + 154, PANEL_BG);
+        context.drawBorder(x0 + 36, y0 + 138, 114, 16, BORDER);
+        context.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(hpRuleText.getString(), 108),
+                x0 + 93, y0 + 142, 0xFFFDE68A);
+        context.fill(x0 + 206, y0 + 138, x0 + 320, y0 + 154, PANEL_BG);
+        context.drawBorder(x0 + 206, y0 + 138, 114, 16, BORDER);
+        context.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(supRuleText.getString(), 108),
+                x0 + 263, y0 + 142, snap.supplyItemCount <= 0 ? 0xFFFCA5A5 : 0xFF7DD3FC);
+
+        context.drawTextWithShadow(textRenderer,
                 roster,
-                x0 + 12, y0 + 135, 0xFFCBD5E1);
+                x0 + 12, y0 + 162, 0xFFCBD5E1);
         context.drawCenteredTextWithShadow(textRenderer,
                 textRenderer.trimToWidth(fixed("gui.ballsports.mole_roulette.settings.hint").getString(), WIN_W - 16),
-                x0 + WIN_W / 2, y0 + 228, 0xFF94A3B8);
+                x0 + WIN_W / 2, y0 + 256, 0xFF94A3B8);
 
         context.getMatrices().pop();
     }
 
-    private void drawSideSummary(DrawContext context, int x, int y, String label, int hp, int color) {
-        String trimmed = textRenderer.trimToWidth(label, 112);
+    private void drawSideSummary(DrawContext context, int x, int y, String label, int hp, int maxHp, int color) {
+        int safeMax = Math.max(1, maxHp);
+        String trimmed = textRenderer.trimToWidth(label, 88);
         context.drawTextWithShadow(textRenderer, trimmed, x, y, color);
-        int barX = x + 116;
-        for (int i = 0; i < MoleRouletteEngine.MAX_HP; i++) {
+        int barX = x + 91;
+        int totalW = 40;
+        int gap = safeMax > 8 ? 1 : 2;
+        int segW = Math.max(1, (totalW - gap * (safeMax - 1)) / safeMax);
+        for (int i = 0; i < safeMax; i++) {
             int col = i < hp ? color : 0xFF1F2937;
-            context.fill(barX + i * 7, y + 1, barX + i * 7 + 5, y + 8, col);
+            int px = barX + i * (segW + gap);
+            context.fill(px, y + 1, px + segW, y + 8, col);
+        }
+        if (safeMax > 6) {
+            context.drawTextWithShadow(textRenderer, hp + "/" + safeMax, barX + totalW + 2, y, 0xFFE2E8F0);
         }
     }
 }

@@ -28,7 +28,8 @@ public abstract class EntityRenderDispatcherMixin {
                                                                      MatrixStack matrices,
                                                                      VertexConsumerProvider vertexConsumers,
                                                                      int light, CallbackInfo ci) {
-        if (MoleRouletteClient.isEntityHidden(entity)) {
+        if (MoleRouletteClient.isEntityHidden(entity)
+                && !MoleRouletteClient.isSpectatingMachineOf(entity)) {
             ci.cancel();
         }
     }

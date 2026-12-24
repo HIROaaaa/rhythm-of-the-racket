@@ -64,7 +64,7 @@ public abstract class CameraMixin {
 	private void ballsports$onCameraUpdate(BlockView area, Entity focusedEntity, boolean thirdPerson,
 										   boolean inverseView, float tickDelta, CallbackInfo ci) {
 		net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
-		MoleRouletteBlockEntity machine = MoleRouletteClientAnimator.hasActiveMatch() ? MoleRouletteClient.getCameraMachine(mc) : null;
+		MoleRouletteBlockEntity machine = MoleRouletteClient.getCameraMachine(mc);
 		if (machine != null && focusedEntity == mc.player) {
 			if (machine.getClientView() != null && machine.getClientView().phase.usesCinematicCamera()) {
 				MoleRouletteClientAnimator.ResolveAnim anim = MoleRouletteClientAnimator.getMachineAnim(machine.getPos());
@@ -137,6 +137,32 @@ public abstract class CameraMixin {
 				setPos(eye.x, eye.y, eye.z);
 				setRotation((float)Math.toDegrees(Math.atan2(viewRay.x, -viewRay.z)),
 						(float)Math.toDegrees(Math.atan2(viewRay.y, viewRay.horizontalLength())));
+				return;
+			}
+			// Spectator god-view during HIDE_PHASE / ATTACK_PHASE / SUPPLY / DISCARD_OVERFLOW.
+			if (MoleRouletteClient.isSpectatingMachine(machine.getPos())
+					&& machine.getClientView() != null && machine.getClientView().phase.isRunning()) {
+				Vec3d center = Vec3d.ofBottomCenter(machine.getPos());
+				double[][] raw = io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry
+						.spectatorGodCameraCandidates(MoleRouletteClient.getSpectatorOrbitYaw(),
+								io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlock.facingToYawDegrees(machine.facing()));
+				Vec3d focus = center.add(raw[0][0], raw[0][1], raw[0][2]);
+				Vec3d eye = null;
+				for (int i = 1; i < raw.length; i++) {
+					Vec3d cand = center.add(raw[i][0], raw[i][1], raw[i][2]);
+					if (ballsports$sightlineClear(mc, focusedEntity, focus, cand)) {
+						eye = cand;
+						break;
+					}
+				}
+				if (eye == null) {
+					eye = center.add(raw[1][0], raw[1][1], raw[1][2]);
+				}
+				this.thirdPerson = true;
+				Vec3d viewRay = eye.subtract(focus);
+				setPos(eye.x, eye.y, eye.z);
+				setRotation((float) Math.toDegrees(Math.atan2(viewRay.x, -viewRay.z)),
+						(float) Math.toDegrees(Math.atan2(viewRay.y, viewRay.horizontalLength())));
 				return;
 			}
 			// Vanilla already interpolated the eye and view for this frame. Keep both untouched.
