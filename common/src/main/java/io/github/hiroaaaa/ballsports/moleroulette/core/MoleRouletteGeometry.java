@@ -167,12 +167,12 @@ public final class MoleRouletteGeometry {
         return new double[]{h[0]/len,h[1]/len};
     }
 
-    /** Attacker facing yaw (deg) during the real-tail windmill spin (starts facing hole, accelerates 810 deg). */
+    /** Attacker facing yaw (deg) during the real-tail windmill spin (starts facing hole, accelerates 2250 deg). */
     public static float spinYaw(int hole, int facing, double t) {
         return yawToFaceHole(hole, facing) + spinAngle(t);
     }
 
-    /** Unit tangential velocity direction when the fox is flung at FLING (810 deg = +90 deg past start). */
+    /** Unit tangential velocity direction when the fox is flung at FLING (2250 deg ≡ +90 deg past start). */
     public static double[] spinTangent(int hole, int facing) {
         double theta = Math.toRadians(spinYaw(hole, facing, FLING));
         // Orbit position is (-sin(theta), cos(theta)); derivative w.r.t. theta is (-cos(theta), -sin(theta)).

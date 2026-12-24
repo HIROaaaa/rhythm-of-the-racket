@@ -38,9 +38,12 @@ public abstract class MaidSoundInstanceMixin {
 			return;
 		}
 		Entity maid = self.getMaid();
-		if (MoleVoice.isWhitelistedSound(soundId) && maid != null && !maid.isRemoved()
-				&& MoleRouletteClient.isTrackedParticipant(maid)) {
+		if (MoleVoice.isWhitelistedSound(soundId) && maid != null && !maid.isRemoved()) {
 			cir.setReturnValue(true);
+			return;
+		}
+		if (maid != null && MoleRouletteClient.isTrackedParticipant(maid)) {
+			cir.setReturnValue(false);
 			return;
 		}
 		boolean mahjongEventVoice = ModSounds.isMahjongVoiceSound(soundId);

@@ -278,7 +278,7 @@ public final class MoleRouletteClientAnimator {
                 yaw = t < POP ? anim.initialYaw + MathHelper.wrapDegrees(target-anim.initialYaw)*progress(t,0,GRAB)
                         : MoleRouletteGeometry.spinYaw(anim.resolveTargetHole, anim.facing, t);
             } else if (t < SPIN) {
-                yaw = MoleRouletteGeometry.yawToFaceHole(anim.resolveRealHole, anim.facing)+180;
+                yaw = MoleRouletteGeometry.yawToFaceHole(anim.resolveRealHole, anim.facing);
             } else if (anim.flight != null && t >= FLING) {
                 yaw = MoleRouletteGeometry.spinYaw(anim.resolveTargetHole, anim.facing, FLING);
                 yaw += MathHelper.wrapDegrees(anim.flight.yaw()-yaw)*progress(t, FLING, anim.flight.impact);
@@ -389,7 +389,7 @@ public final class MoleRouletteClientAnimator {
             }
             if (f != null && f.wall() && land > 0) {
                 float compression = (float)f.compression(t);
-                matrices.scale(2-compression, 1, compression);
+                matrices.scale(2-compression, compression, 1);
             }
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pullPitch));
         } else if (kickTilt < -0.02F) {

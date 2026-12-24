@@ -150,11 +150,11 @@ public class MoleRouletteAnimationTest {
                 assertTrue(lift1 >= .079 && lift1 <= .081, "tug1 lift=" + lift1);
                 assertTrue(lift2 >= .079 && lift2 <= .081, "tug2 lift=" + lift2);
 
-                // Windmill spin: ease-in 810 deg (2.25 turns), attacker stays on center podium, fox orbits at radius 1.32.
+                // Windmill spin: accelerated 2250 deg (6.25 turns), attacker stays on center podium, fox orbits at radius 1.32.
                 assertEquals(0.0F, MoleAnimationTimeline.spinAngle(MoleAnimationTimeline.SPIN), 1e-4F);
-                assertEquals(810.0F, MoleAnimationTimeline.spinAngle(MoleAnimationTimeline.FLING), 1e-4F);
+                assertEquals(2250.0F, MoleAnimationTimeline.spinAngle(MoleAnimationTimeline.FLING), 1e-4F);
                 float mid = MoleAnimationTimeline.spinAngle((MoleAnimationTimeline.SPIN + MoleAnimationTimeline.FLING) * 0.5);
-                assertTrue(mid < 405.0F, "spin must ease-in (accelerate), mid=" + mid);
+                assertTrue(mid < 1125.0F, "spin must accelerate steeply, mid=" + mid);
 
                 for (int t = MoleAnimationTimeline.SPIN; t <= MoleAnimationTimeline.FLING; t++) {
                     double[] aStep = MoleRouletteGeometry.step(hole, yaw, true, t);
@@ -356,22 +356,25 @@ public class MoleRouletteAnimationTest {
             sequences.add(item);
         }
 
-        // Verify Wine Fox tail pull includes ascending sweeps, FLING whoosh, both TLM cries, and landing SFX.
+        // Verify Wine Fox tail pull includes 12 accelerating sweeps, FLING whoosh, landing SFX, and ZERO vanilla TLM cries.
         MoleRouletteSfx pullGround = new MoleRouletteSfx(true, AnimationVariant.WINE_FOX_TAIL_PULL, false, false, false, foxGround);
         Set<String> pullIds = new HashSet<>();
-        int sweepCount = 0;
+        List<Integer> sweepTicks = new ArrayList<>();
         float lastSweepPitch = 0.0F;
         for (MoleRouletteSfx.Cue c : pullGround.getCues()) {
             pullIds.add(c.sound);
+            assertFalse(c.sound.startsWith("touhou_little_maid:"), "vanilla TLM cry must not leak into MoleRouletteSfx: " + c.sound);
             if ("entity.player.attack.sweep".equals(c.sound)) {
-                sweepCount++;
+                sweepTicks.add(c.tick);
+                assertTrue(c.volume <= 0.50F, "spin sweep volume must stay <= 0.50F: " + c.volume);
                 assertTrue(c.pitch > lastSweepPitch, "spin sweep pitch must ascend");
                 lastSweepPitch = c.pitch;
             }
         }
-        assertTrue(sweepCount >= 8, "expected ascending windmill sweeps for 2.25-turn spin");
-        assertTrue(pullIds.contains("touhou_little_maid:maid.ai.hurt"));
-        assertTrue(pullIds.contains("touhou_little_maid:maid.ai.hurt_player"));
+        assertEquals(12, sweepTicks.size(), "expected 12 accelerating half-turn sweeps for 6.25-turn spin");
+        int firstGap = sweepTicks.get(1) - sweepTicks.get(0);
+        int lastGap = sweepTicks.get(sweepTicks.size() - 1) - sweepTicks.get(sweepTicks.size() - 2);
+        assertTrue(lastGap < firstGap, "sweep SFX spacing must tighten as spin accelerates: firstGap=" + firstGap + " lastGap=" + lastGap);
         assertTrue(pullIds.contains("entity.firework_rocket.launch"));
         assertTrue(pullIds.contains("block.mud.fall"));
 
@@ -987,7 +990,8 @@ public class MoleRouletteAnimationTest {
         assertTrue(f.faceIntoWall);
         assertEquals(f.impact, f.landTick);
         assertEquals(82, f.wallPitch(FLING), .001);
-        for (float t=FLING; t<f.impact; t+=.25F) assertTrue(f.wallPitch(t)>=f.wallPitch(t+.25F));
+        for (float t=FLING; t<f.impact; t+=.25F) assertTrue(f.wallPitch(t)<=f.wallPitch(t+.25F));
+        assertEquals(90.0F, f.wallPitch(f.impact), .001F);
         double[] eye = f.closeUp();
         double angle = Math.toDegrees(Math.atan2(Math.abs(eye[2]),-eye[0]));
         assertTrue(angle>=48 && angle<=58);
@@ -998,17 +1002,20 @@ public class MoleRouletteAnimationTest {
             for (float t=f.impact; t<=f.duration; t+=.25F) {
                 MolePose pose=MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL,true,true,false,f,t);
                 double pitch = f.wallPitch(t), r = Math.toRadians(pitch);
-                if (t<=f.impact+14) assertTrue(pitch>=45 && pitch<=68);
+                assertTrue(Math.abs(pitch - 90.0) <= 0.001, "wallPitch must stay strictly 90 deg perpendicular to wall, got " + pitch);
                 assertEquals(0,pose.torso,.001);
                 assertEquals(0,pose.head+r,.001);
                 double hip = 5.5-f.x+f.faceOffset(t,rig,pixel);
                 double face = hip - ((rig.neck-rig.hip)*Math.sin(r)+rig.face)*pixel*f.compression(t);
                 double toe = hip + (rig.hip*Math.sin(r)-rig.toe*Math.cos(r))*pixel*f.compression(t);
-                assertTrue(face>=.04 && face<=.12 && hip-face>=.25 && toe-face>=.45);
+                assertTrue(face>=.04 && face<=.14 && hip-face>=.25 && toe-face>=.45);
                 double feet = f.at(t)[1]+rig.hip*pixel+f.slideLift(t,rig,pixel)-rig.footDrop(pitch,pixel);
-                assertTrue(feet>=-1e-6);
+                assertTrue(feet>=-1e-6, "feet sank below ground: " + feet);
                 if (t==PULL_END) assertEquals(0,feet,1e-6);
-                if (t==f.impact || t==PULL_END) System.out.printf("%s t=%.0f face %.5f hip %.5f toe %.5f%n",rig,t,face,hip,toe);
+                if (t==f.impact || t==f.impact+FOX_SPLAT_HOLD || t==PULL_END) {
+                    System.out.printf("%s t=%.0f pitch=%.2f face=%.5f hip=%.5f toe=%.5f feet=%.5f%n",
+                            rig,t,pitch,face,hip,toe,feet);
+                }
             }
         }
     }
@@ -1148,6 +1155,207 @@ public class MoleRouletteAnimationTest {
         System.out.println(model+" "+scale+" body/head/skirt/legs/tail "+Arrays.toString(maxima)+" edge "+edge+" tipMin "+minTip+" wag "+left+" "+right);
         for (int i=0;i<4;i++) assertTrue(maxima[i]>0 && maxima[i]<MoleRouletteGeometry.DECK_Y-.05);
         assertTrue(edge<1.5 && maxima[4]<3.725 && minTip>MoleRouletteGeometry.DECK_Y+.45 && left<-.08 && right>.08);
+    }
+
+    @Test
+    void tailPullWallSplatZeroTeleportGroundedAndFloatingWall() {
+        // Real terrain probe for a grounded wall (by=0..4 at x=4) and a floating wall (by=3..5 at x=4, air at by=0..2, ground at by=-1).
+        MoleFlight groundedRaw = MoleFlight.planFromDirection(1, 0, 0.33, PULL_END,
+                FLING, FOX_LAND, 1.32, MoleRouletteGeometry.FOX_SPIN_ENTITY_Y, 0.0, new MoleFlight.Terrain() {
+                    public MoleFlight.Cell cell(int x, int y, int z) {
+                        if (x == 4 && y >= 0 && y <= 4 && Math.abs(z) <= 2) return MoleFlight.Cell.SOLID;
+                        return y < 0 ? MoleFlight.Cell.SOLID : MoleFlight.Cell.PASSABLE;
+                    }
+                    public boolean clear(double x, double y, double z) {
+                        if (y < 0.0) return false;
+                        return !(x >= 3.17 && x <= 4.83 && y < 5.0 && Math.abs(z) <= 2.33);
+                    }
+                }).oriented(AnimationVariant.WINE_FOX_TAIL_PULL, 0);
+        MoleFlight floatingRaw = MoleFlight.planFromDirection(1, 0, 0.33, PULL_END,
+                FLING, FOX_LAND, 1.32, MoleRouletteGeometry.FOX_SPIN_ENTITY_Y, 0.0, new MoleFlight.Terrain() {
+                    public MoleFlight.Cell cell(int x, int y, int z) {
+                        if (x == 4 && y >= 3 && y <= 5 && Math.abs(z) <= 2) return MoleFlight.Cell.SOLID;
+                        return y < 0 ? MoleFlight.Cell.SOLID : MoleFlight.Cell.PASSABLE;
+                    }
+                    public boolean clear(double x, double y, double z) {
+                        if (y < 0.0) return false;
+                        return !(x >= 3.17 && x <= 4.83 && y >= 3.0 && y < 6.0 && Math.abs(z) <= 2.33);
+                    }
+                }).oriented(AnimationVariant.WINE_FOX_TAIL_PULL, 0);
+        // Also test a wall whose impact lands right at FOX_LAND=208.
+        MoleFlight standardLandRaw = new MoleFlight(5.12, 3.55, 0, -1, 0, 3.55, PULL_END, 1.0,
+                FLING, FOX_LAND, -6.5, MoleRouletteGeometry.FOX_SPIN_ENTITY_Y, 0.0)
+                .oriented(AnimationVariant.WINE_FOX_TAIL_PULL, 0);
+        assertEquals(FOX_LAND, standardLandRaw.impact);
+
+        FoxRig wine = FoxRig.WINE;
+        double pixel = 0.65 / 16.0;
+        Object[][] cases = {
+                {"grounded", groundedRaw},
+                {"floating", floatingRaw},
+                {"fox_land_208", standardLandRaw}
+        };
+        for (Object[] c : cases) {
+            String label = (String)c[0];
+            MoleFlight raw = (MoleFlight)c[1];
+            assertTrue(raw.wall(), label + " must detect wall");
+            // Verify MoleRouletteNet round-trip preserves duration=328 (previously overflowed unsigned byte to 72!).
+            net.minecraft.network.PacketByteBuf buf = new net.minecraft.network.PacketByteBuf(io.netty.buffer.Unpooled.buffer());
+            MoleRouletteNet.writeFlight(buf, raw);
+            MoleFlight f = MoleRouletteNet.readFlight(buf, raw.faceIntoWall);
+            assertNotNull(f);
+            assertEquals(PULL_END, f.duration, label + " duration must survive round-trip without byte overflow");
+            assertEquals(FLING, f.launchTick);
+            assertEquals(raw.impact, f.impact);
+            assertEquals(raw.impact, f.landTick);
+
+            double maxFlightStep = 0.0;
+            double maxSlideStep = 0.0;
+            double[] prev = f.at(FLING);
+            double prevHipY = prev[1] + wine.hip * pixel + f.slideLift(FLING, wine, pixel);
+            for (int t = FLING + 1; t <= PULL_END; t++) {
+                double[] cur = f.at(t);
+                double curHipY = cur[1] + wine.hip * pixel + f.slideLift(t, wine, pixel);
+                double dx = cur[0] - prev[0], dy = cur[1] - prev[1], dz = cur[2] - prev[2];
+                double stepDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                double hipDy = Math.abs(curHipY - prevHipY);
+                if (t <= f.impact) {
+                    maxFlightStep = Math.max(maxFlightStep, stepDist);
+                } else {
+                    maxSlideStep = Math.max(maxSlideStep, Math.max(stepDist, hipDy));
+                    assertTrue(stepDist <= 0.14 && hipDy <= 0.14,
+                            label + " teleport detected at t=" + t + " stepDist=" + stepDist + " hipDy=" + hipDy);
+                }
+                if (t >= f.impact) {
+                    double pitch = f.wallPitch(t);
+                    assertTrue(Math.abs(pitch - 90.0) <= 3.0,
+                            label + " pitch not perpendicular at t=" + t + ": " + pitch);
+                    double wallPlane = f.x - f.nx * f.planeGap();
+                    double hipFromWall = (wallPlane - f.x) * (-f.nx) + f.faceOffset(t, wine, pixel);
+                    double r = Math.toRadians(pitch);
+                    double faceFromWall = hipFromWall - ((wine.neck - wine.hip) * Math.sin(r) + wine.face) * pixel * f.compression(t);
+                    assertTrue(faceFromWall >= 0.04 && faceFromWall <= 0.14,
+                            label + " face gap out of [0.04, 0.14] at t=" + t + ": " + faceFromWall);
+                    double footY = curHipY - wine.footDrop(pitch, pixel);
+                    assertTrue(footY >= -1e-6, label + " sank below ground at t=" + t + ": " + footY);
+                    if (t <= f.impact + FOX_SPLAT_HOLD) {
+                        assertEquals(f.y, cur[1], 1e-6, label + " dropped early during splat hold at t=" + t);
+                    }
+                    if (t >= f.slideEnd()) {
+                        assertTrue(footY >= -1e-6 && footY <= 0.003,
+                                label + " not resting flush at ground t=" + t + ": " + footY);
+                    }
+                    if (t == f.impact || t == f.impact + FOX_SPLAT_HOLD || t == f.impact + FOX_SPLAT_HOLD + 30
+                            || t == f.slideEnd() || t == PULL_END) {
+                        System.out.printf("WALL_CHECK %s t=%d y=%.4f hipY=%.4f footY=%.4f pitch=%.2f face=%.4f step=%.4f%n",
+                                label, t, cur[1], curHipY, footY, pitch, faceFromWall, stepDist);
+                    }
+                }
+                prev = cur;
+                prevHipY = curHipY;
+            }
+            assertTrue(maxSlideStep <= 0.14, label + " maxSlideStep=" + maxSlideStep);
+            System.out.printf("WALL_SUMMARY %s duration=%d impact=%d hold=%d slideEnd=%d slide=%.3f maxFlightStep=%.4f maxSlideStep=%.4f%n",
+                    label, f.duration, f.impact, f.splatHold(), f.slideEnd(), f.slide, maxFlightStep, maxSlideStep);
+        }
+    }
+
+    @Test
+    void acceleratedSixQuarterTurnSpinCurveAndTangentInvariant() {
+        assertEquals(2250.0F, SPIN_TOTAL_DEGREES, 1e-4F);
+        assertEquals(90.0F, SPIN_TOTAL_DEGREES % 360.0F, 1e-4F);
+        assertEquals(0.0F, spinAngle(SPIN), 1e-4F);
+        assertEquals(2250.0F, spinAngle(FLING), 1e-4F);
+        double prevSpeed = -1.0;
+        for (int t = SPIN; t <= FLING; t++) {
+            double speed = spinAngularSpeedTurnsPerSec(t);
+            assertTrue(speed > prevSpeed, "angular speed must strictly increase at t=" + t + ": " + speed + " <= " + prevSpeed);
+            prevSpeed = speed;
+        }
+        double earlyDegPer10t = spinAngle(SPIN + 10) - spinAngle(SPIN);
+        double midTurnsPerSec = spinAngularSpeedTurnsPerSec((SPIN + FLING) * 0.5);
+        double lateDegPer10t = spinAngle(FLING) - spinAngle(FLING - 10);
+        double earlyTurnsPerSec = (earlyDegPer10t / 360.0) / 0.5;
+        double lateTurnsPerSec = (lateDegPer10t / 360.0) / 0.5;
+        double peakTurnsPerSec = spinAngularSpeedTurnsPerSec(FLING);
+        assertTrue(lateDegPer10t >= 4.0 * earlyDegPer10t,
+                "last 10t speed must be >= 4x first 10t speed: late=" + lateDegPer10t + " early=" + earlyDegPer10t);
+        assertTrue(peakTurnsPerSec >= 2.55 && peakTurnsPerSec <= 3.05,
+                "peak rev/s out of 2.6..3.0 range: " + peakTurnsPerSec);
+        for (int yaw : new int[]{0, 90, 180, 270}) {
+            for (int hole = 0; hole < 3; hole++) {
+                double oldTheta = Math.toRadians(MoleRouletteGeometry.yawToFaceHole(hole, yaw) + 810.0F);
+                double[] oldTan = {-Math.cos(oldTheta), -Math.sin(oldTheta)};
+                double[] newTan = MoleRouletteGeometry.spinTangent(hole, yaw);
+                assertEquals(oldTan[0], newTan[0], 1e-5);
+                assertEquals(oldTan[1], newTan[1], 1e-5);
+            }
+        }
+        System.out.printf("SPIN_CURVE early10t=%.3f rev/s mid=%.3f rev/s late10t=%.3f rev/s peak=%.3f rev/s ratio=%.2fx%n",
+                earlyTurnsPerSec, midTurnsPerSec, lateTurnsPerSec, peakTurnsPerSec, lateDegPer10t / earlyDegPer10t);
+    }
+
+    @Test
+    void tailPullFacesTailTowardPlayerAndHeadOutwardAllTwelveCombos() {
+        double worstDot = 1.0;
+        double worstMargin = Double.MAX_VALUE;
+        double maxYawJump = 0.0;
+        FoxRig rig = FoxRig.WINE;
+        for (int facing : new int[]{0, 90, 180, 270}) {
+            for (int hole = 0; hole < 3; hole++) {
+                float prevYaw = Float.NaN;
+                for (int t = POP; t <= FLING; t++) {
+                    double[] hipPos = MoleRouletteGeometry.foxPullPos(hole, facing, t);
+                    float yaw = t < SPIN
+                            ? MoleRouletteGeometry.yawToFaceHole(hole, facing)
+                            : MoleRouletteGeometry.spinYaw(hole, facing, t);
+                    if (!Float.isNaN(prevYaw)) {
+                        double diff = Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(yaw - prevYaw));
+                        if (t <= SPIN + 1) {
+                            maxYawJump = Math.max(maxYawJump, diff);
+                            assertTrue(diff < 5.0, "abrupt yaw flip at t=" + t + " diff=" + diff);
+                        }
+                    }
+                    prevYaw = yaw;
+                    double radYaw = Math.toRadians(yaw);
+                    double frontX = -Math.sin(radYaw);
+                    double frontZ = Math.cos(radYaw);
+                    double rLen = Math.hypot(hipPos[0], hipPos[2]);
+                    double outX = hipPos[0] / rLen;
+                    double outZ = hipPos[2] / rLen;
+                    double dot = frontX * outX + frontZ * outZ;
+                    worstDot = Math.min(worstDot, dot);
+                    assertTrue(dot > 0.70, "fox head must face outward away from player, hole=" + hole
+                            + " facing=" + facing + " t=" + t + " dot=" + dot);
+
+                    // Real winefox bone offsets: MTail back offset z=+1.63069px (entity local -Z), Head y=+(neck-hip)px (+Y).
+                    double u = progress(t, POP, SPIN);
+                    double conceal = 1.0 - u * u * (3.0 - 2.0 * u);
+                    double basePixel = 0.65 / 16.0;
+                    double pixel = basePixel * rig.concealScale(basePixel, conceal);
+                    double pRad = Math.toRadians(foxPitch(t));
+                    // Local POSITIVE_X(+pitch): (0, y, z) -> (0, y*cos - z*sin, y*sin + z*cos).
+                    double headFwd = (rig.neck - rig.hip) * Math.sin(pRad) * pixel;
+                    double tailFwd = (-1.63069) * Math.cos(pRad) * pixel;
+                    double headY = hipPos[1] + rig.hip * pixel + (rig.neck - rig.hip) * Math.cos(pRad) * pixel;
+                    double tailY = hipPos[1] + rig.hip * pixel + 1.63069 * Math.sin(pRad) * pixel;
+                    double headX = hipPos[0] + frontX * headFwd;
+                    double headZ = hipPos[2] + frontZ * headFwd;
+                    double tailX = hipPos[0] + frontX * tailFwd;
+                    double tailZ = hipPos[2] + frontZ * tailFwd;
+                    // Attacker hands sit at center podium (0, DECK_Y + 1.14, 0).
+                    double handsY = MoleRouletteGeometry.FOX_SPIN_HIPS_Y;
+                    double dHead = Math.sqrt(headX * headX + (headY - handsY) * (headY - handsY) + headZ * headZ);
+                    double dTail = Math.sqrt(tailX * tailX + (tailY - handsY) * (tailY - handsY) + tailZ * tailZ);
+                    double margin = dHead - dTail;
+                    worstMargin = Math.min(worstMargin, margin);
+                    assertTrue(dTail < dHead, "tailBase must be closer to player than head! hole=" + hole
+                            + " facing=" + facing + " t=" + t + " dTail=" + dTail + " dHead=" + dHead);
+                }
+            }
+        }
+        System.out.printf("PULL_FACING combos=12 worstDot=%.4f worstMargin(dHead-dTail)=%.4f maxTransitionYawJump=%.4f%n",
+                worstDot, worstMargin, maxYawJump);
     }
 
     @Test

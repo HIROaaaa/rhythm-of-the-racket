@@ -1483,7 +1483,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             } else {
                 double[] foxPos = MoleRouletteGeometry.foxPullPos(resolveTargetHole, facingYaw, t);
                 dest = origin.add(foxPos[0], foxPos[1], foxPos[2]);
-                turn = t < SPIN ? facingYawTowardCenter(hole)
+                turn = t < SPIN ? MoleRouletteGeometry.yawToFaceHole(resolveTargetHole, facingYaw)
                         : MoleRouletteGeometry.spinYaw(resolveTargetHole, facingYaw, t);
                 if ((Math.abs(t - TUG_ONE) <= 3 || Math.abs(t - TUG_TWO) <= 3) && t % 2 == 0) {
                     spawnParticles(sw, new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK,
@@ -1495,12 +1495,15 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 }
                 if (t >= SPIN) {
                     double baseY = dest.y + MoleRouletteGeometry.FOX_MODEL_HIPS_Y;
-                    for (int j = 0; j < 3; j++) {
-                        double trailAngle = Math.toRadians(MoleRouletteGeometry.spinYaw(resolveTargetHole, facingYaw, t - j * 0.9));
+                    float speedTurns = spinAngularSpeedTurnsPerSec(t);
+                    int trailSamples = Math.max(2, Math.min(5, 2 + (int)(speedTurns * 1.15F)));
+                    double lagStep = 0.55 + 0.16 * speedTurns;
+                    for (int j = 0; j < trailSamples; j++) {
+                        double trailAngle = Math.toRadians(MoleRouletteGeometry.spinYaw(resolveTargetHole, facingYaw, Math.max(SPIN, t - j * lagStep)));
                         double tx = origin.x - MoleRouletteGeometry.FOX_SPIN_RADIUS * Math.sin(trailAngle);
                         double tz = origin.z + MoleRouletteGeometry.FOX_SPIN_RADIUS * Math.cos(trailAngle);
                         spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
-                                new org.joml.Vector3f(1F, .45F + .12F * j, .10F), 1.15F),
+                                new org.joml.Vector3f(1F, Math.min(.95F, .42F + .10F * j), .10F), 1.15F),
                                 tx, baseY, tz, 2, .05, .05, .05);
                     }
                 }

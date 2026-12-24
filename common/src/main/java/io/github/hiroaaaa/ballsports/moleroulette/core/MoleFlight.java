@@ -55,11 +55,19 @@ public final class MoleFlight {
         return new MoleFlight(x,y,z,nx,nz,slide,duration,arc,launchTick,landTick,startX,startY,startZ,face);
     }
 
+    public int splatHold() {
+        return launchTick == FLING ? FOX_SPLAT_HOLD : SPLAT_HOLD;
+    }
+
+    public int slideEnd() {
+        int end = launchTick == FLING ? duration - 10 : duration - 1;
+        return Math.max(impact + splatHold() + 1, end);
+    }
+
     public float wallPitch(float tick) {
         float u = progress(tick, launchTick, impact);
         if (launchTick == FLING) {
-            float fall = slideProgress(tick);
-            return 82 - 26*u*u*(3-2*u) - 26*fall*fall;
+            return 82.0F + 8.0F * u * u * (3.0F - 2.0F * u);
         }
         return foxPitch(launchTick) * (1 - u*u*(3-2*u));
     }
@@ -80,7 +88,8 @@ public final class MoleFlight {
 
     public double slideLift(float tick, MoleRouletteGeometry.FoxRig rig, double pixel) {
         double fall = slideProgress(tick);
-        return (rig.footDrop(30,pixel)-rig.hip*pixel)*fall*fall;
+        double targetPitch = launchTick == FLING ? 90.0 : 30.0;
+        return (rig.footDrop(targetPitch, pixel) - rig.hip * pixel) * fall * fall;
     }
 
     public double wallOffset(double tick) {
@@ -88,7 +97,7 @@ public final class MoleFlight {
     }
 
     public float slideProgress(float tick) {
-        return progress(tick, impact + SPLAT_HOLD, duration - 1);
+        return progress(tick, impact + splatHold(), slideEnd());
     }
 
     public boolean wall() { return kind == Kind.WALL_SPLAT; }
@@ -97,7 +106,7 @@ public final class MoleFlight {
         double u = Math.max(0, Math.min(1, (tick - launchTick) / Math.max(1, impact - launchTick)));
         // High initial launch velocity (ease-out) so knockback explodes off impact instead of drifting linearly.
         double horiz = 1.0 - Math.pow(1.0 - u, 2.25);
-        double fall = Math.max(0, Math.min(1, (tick - impact - SPLAT_HOLD) / Math.max(1, duration - impact - SPLAT_HOLD - 1)));
+        double fall = slideProgress((float)tick);
         double edge = Math.min(.85, 1.9 / Math.max(0.01, Math.max(Math.abs(x), Math.abs(z))));
         double descent = y < 3 ? Math.max(0, (u - edge) / (1 - edge)) : u;
         double height = startY + (y - startY) * descent * descent + arc * u * (1 - u);

@@ -197,7 +197,7 @@ final class MaidVoiceClient {
 		boolean allowMahjongSilent = maid instanceof EntityMaid
 				&& maid.getVehicle() instanceof MahjongSeatEntity
 				&& (mahjongVoice || isSpiritVoice);
-		boolean allowMoleSilent = moleVoice && maid != null && MoleRouletteClient.isTrackedParticipant(maid);
+		boolean allowMoleSilent = moleVoice && maid instanceof EntityMaid && !maid.isRemoved();
 		if (!(maid instanceof EntityMaid) || maid.isRemoved()
 				|| (maid.isSilent() && !allowMahjongSilent && !allowMoleSilent)) {
 			event.setSound(null);
@@ -207,7 +207,7 @@ final class MaidVoiceClient {
 			return;
 		}
 		boolean inMoleRound = MoleRouletteClient.isTrackedParticipant(maid);
-		if (inMoleRound && !moleVoice && !(sound instanceof RouletteCry)) {
+		if (inMoleRound && !moleVoice) {
 			event.setSound(null);
 			return;
 		}
@@ -245,9 +245,17 @@ final class MaidVoiceClient {
 			return;
 		}
 		SoundManager manager = MinecraftClient.getInstance().getSoundManager();
+		if (moleVoice) {
+			MoleVoice mv = MoleVoice.bySoundPath(id.getPath());
+			if (mv != null && mv.pool() == MoleVoice.Pool.START) {
+				VOICES.clear(maid, manager::stop);
+			}
+		}
 		int priority = resolvePriority(sound, id, moleVoice, mahjongVoice, cardVoice, xiangqiVoice, newVoice, sports);
+		long maxDurationMs = moleVoice ? MoleVoice.maxDurationMsOfSound(id) : MaidVoiceRules.Channels.DEFAULT_MAX_DURATION_MS;
+		long nowMs = System.nanoTime() / 1_000_000L;
 		boolean accepted = (moleVoice || mahjongVoice || sound instanceof RouletteCry || inMoleRound)
-				? VOICES.startPriority(maid, sound, priority, manager::isPlaying, manager::stop)
+				? VOICES.startPriority(maid, sound, priority, nowMs, maxDurationMs, manager::isPlaying, manager::stop)
 				: VOICES.start(maid, sound, sports, manager::isPlaying, manager::stop);
 		if (!accepted) {
 			event.setSound(null);

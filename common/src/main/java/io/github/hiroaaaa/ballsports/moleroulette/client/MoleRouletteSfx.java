@@ -76,20 +76,25 @@ public final class MoleRouletteSfx {
         if (hit && fox) {
             add(GRAB,"entity.leash_knot.place",.37F,.9F);
             add(TUG_ONE,"entity.slime.squish_small",.36F,.85F);
-            add(TUG_ONE,"touhou_little_maid:maid.ai.hurt",.58F,1);
             add(TUG_TWO,"entity.leash_knot.place",.28F,1.3F);
             add(TUG_TWO+1,"entity.slime.squish_small",.32F,1.25F);
             add(POP,"block.bubble_column.bubble_pop",.6F,1.56F);
             add(POP+1,"entity.fishing_bobber.retrieve",.31F,1.48F);
-            // Ascending wind-whistle every quarter-turn across the 2.25-turn ease-in windmill spin.
+            // Accelerating wind-whistle every half-turn across the 6.25-turn (2250 deg) windmill spin.
             int spinSpan = FLING - SPIN;
-            for (int k = 1; k <= 8; k++) {
-                int tick = SPIN + (int)Math.round(spinSpan * Math.sqrt(k / 9.0));
-                float vol = Math.min(0.46F, 0.26F + k * 0.025F);
-                float pitch = 1.00F + k * 0.12F;
+            int totalSweeps = 12;
+            int prevTick = SPIN;
+            for (int k = 1; k <= totalSweeps; k++) {
+                float u = spinCurveInverse(k / 12.5F);
+                int tick = SPIN + (int)Math.round(spinSpan * u);
+                if (tick <= prevTick && prevTick < FLING - 1) {
+                    tick = prevTick + 1;
+                }
+                prevTick = tick;
+                float vol = Math.min(0.46F, 0.22F + k * 0.02F);
+                float pitch = Math.min(1.90F, 0.88F + k * 0.085F);
                 add(tick, "entity.player.attack.sweep", vol, pitch);
             }
-            add(SPIN + 18, "touhou_little_maid:maid.ai.hurt_player", .6F, 1);
             // Crisp release whoosh as the fox is flung tangentially out of the cabinet.
             add(FLING,"entity.firework_rocket.launch",.24F,1.65F);
             add(FLING+1,"entity.player.attack.knockback",.42F,1.05F);
@@ -147,10 +152,11 @@ public final class MoleRouletteSfx {
         if (flight == null) return;
         int at = flight.impact;
         if (flight.wall()) {
+            int hold = flight.splatHold();
             add(at,"entity.player.big_fall",.48F,.78F);
             add(at+1,"block.stone.break",.36F,.91F);
-            add(at+SPLAT_HOLD,"block.sand.step",.38F,.55F);
-            add(at+SPLAT_HOLD+9,"block.sand.step",.29F,.51F);
+            add(at+hold,"block.sand.step",.38F,.55F);
+            add(at+hold+9,"block.sand.step",.29F,.51F);
         } else {
             add(at,"block.mud.fall",.57F,.88F);
             add(at+1,"entity.player.small_fall",.42F,1.12F);

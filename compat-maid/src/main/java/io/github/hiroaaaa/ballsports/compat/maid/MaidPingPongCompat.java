@@ -410,7 +410,8 @@ public final class MaidPingPongCompat {
 	private static Consumer<ServerPlayerEntity> prepareVoice(Entity entity, SoundEvent line) {
 		if (!(entity instanceof EntityMaid) || line == null || line.getId() == null || !entity.isAlive()) return null;
 		if (!isMaidEligibleForModVoice(entity)) return null;
-		if (isMaidInActiveCardRound(entity) || isMaidInActiveXiangqiRound(entity)) return null;
+		if (isMaidInActiveCardRound(entity) || isMaidInActiveXiangqiRound(entity)
+				|| io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(entity.getUuid())) return null;
 		EntityMaid maid = (EntityMaid) entity;
 		MaidPlaySoundEvent event = NeoForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
 		float soundFreq = maid.getConfigManager() != null ? maid.getConfigManager().getSoundFreq() : 0.0F;
@@ -441,7 +442,9 @@ public final class MaidPingPongCompat {
 		registerWhacAMoleBridge();
 		io.github.hiroaaaa.ballsports.compat.maid.moleroulette.MaidMoleRouletteCompat.register();
 		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
-			if (isMaidInActiveCardRound(event.getMaid()) || isMaidInActiveXiangqiRound(event.getMaid())) {
+			EntityMaid maid = event.getMaid();
+			if (isMaidInActiveCardRound(maid) || isMaidInActiveXiangqiRound(maid)
+					|| (maid != null && io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid()))) {
 				event.setCanceled(true);
 			}
 		});

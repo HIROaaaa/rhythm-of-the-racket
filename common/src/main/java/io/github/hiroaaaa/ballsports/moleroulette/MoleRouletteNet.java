@@ -53,10 +53,10 @@ public final class MoleRouletteNet {
             buf.writeByte(flight.nx);
             buf.writeByte(flight.nz);
             buf.writeDouble(flight.slide);
-            buf.writeByte(flight.duration);
+            buf.writeVarInt(flight.duration);
             buf.writeDouble(flight.arc);
-            buf.writeByte(flight.launchTick);
-            buf.writeByte(flight.landTick);
+            buf.writeVarInt(flight.launchTick);
+            buf.writeVarInt(flight.landTick);
             buf.writeDouble(flight.startX);
             buf.writeDouble(flight.startY);
             buf.writeDouble(flight.startZ);
@@ -68,8 +68,8 @@ public final class MoleRouletteNet {
         return new MoleFlight(
                     buf.readDouble(), buf.readDouble(), buf.readDouble(),
                     buf.readByte(), buf.readByte(), buf.readDouble(),
-                    buf.readUnsignedByte(), buf.readDouble(),
-                    buf.readUnsignedByte(), buf.readUnsignedByte(),
+                    buf.readVarInt(), buf.readDouble(),
+                    buf.readVarInt(), buf.readVarInt(),
                     buf.readDouble(), buf.readDouble(), buf.readDouble(), faceIntoWall);
     }
 }

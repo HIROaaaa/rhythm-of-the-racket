@@ -87,7 +87,7 @@ public final class MolePose {
                 p.rightLeg = -.055F*(1-slide) + shake;
                 p.leftLeg = -.055F*(1-slide) - shake;
                 p.tailFlatten = 1;
-                p.tailRootPitch = -.48F + .30F*slide + shake;
+                p.tailRootPitch = -.61F + .08F*slide + shake;
             }
         } else if (pull) {
             if (!victim) {
@@ -130,8 +130,9 @@ public final class MolePose {
                 if (t <= FLING) {
                     float u = progress(t, POP, SPIN);
                     u *= u*(3-2*u);
-                    float flail = (float)Math.sin((t-SPIN)*Math.PI/4.8);
-                    float kick = (float)Math.sin((t-SPIN)*0.68 + 1.2);
+                    float sArg = spinStrugglePhase(t);
+                    float flail = (float)Math.sin(sArg);
+                    float kick = (float)Math.sin(sArg * 0.58F + 1.2F);
                     p.peek = 1-u;
                     p.tailTime = t;
                     p.tailFlatten = 1;
@@ -143,8 +144,8 @@ public final class MolePose {
                     p.right = -.52F*p.peek + (-1.70F + 1.12F*flail)*u;
                     p.left = -.52F*p.peek + (-1.70F - 1.12F*flail)*u;
                     p.roll = (.32F + .08F*flail*flail)*u;
-                    p.elbow = (-.19F + .12F*(float)Math.cos((t-SPIN)*Math.PI/4.8))*u;
-                    p.headYaw = .32F*(float)Math.sin((t-SPIN)*0.72)*u;
+                    p.elbow = (-.19F + .12F*(float)Math.cos(sArg))*u;
+                    p.headYaw = .32F*(float)Math.sin(sArg * 0.62F)*u;
                     p.head = (-.34F + .07F*kick)*u;
                 } else {
                     float relax = 1.0F - progress(t, FLING, FLING + 12);
@@ -158,8 +159,10 @@ public final class MolePose {
                     p.roll = 0.85F * progress(t, FLING, FLING + 8);
                     if (flight != null && flight.wall()) {
                         float approach = progress(t, FLING, flight.impact);
+                        p.tailFlatten = 1.0F;
+                        p.tailRootPitch = -0.61F;
                         p.head = -.34F - approach*((float)Math.toRadians(flight.wallPitch(t))-.34F);
-                        float release = (float)Math.sin((FLING-SPIN)*Math.PI/4.8);
+                        float release = (float)Math.sin(spinStrugglePhase(FLING));
                         p.right = (-1.70F + 1.12F*release)*(1-approach) - .15F*approach;
                         p.left = (-1.70F - 1.12F*release)*(1-approach) - .15F*approach;
                         p.rightLeg += (-.055F-p.rightLeg)*approach;

@@ -54,17 +54,17 @@ public enum MoleVoice {
     MOLE_COUNTER_BONK_1("mole_counter_bonk_1", Pool.COUNTER_BONK, MoleVoice.HIGH, 84),
     MOLE_COUNTER_BONK_2("mole_counter_bonk_2", Pool.COUNTER_BONK, MoleVoice.HIGH, 72),
 
-    // Wine Fox segmented special animations (10)
+    // Wine Fox segmented special animations (10) — HIGH so only terminal lines (VICTORY/DEFEAT/FORCE_END) hold CRITICAL.
     MOLE_FOX_TUG_1("mole_fox_tug_1", Pool.FOX_TUG, MoleVoice.HIGH, 68),
     MOLE_FOX_TUG_2("mole_fox_tug_2", Pool.FOX_TUG, MoleVoice.HIGH, 77),
-    MOLE_FOX_SPIN_1("mole_fox_spin_1", Pool.FOX_SPIN, MoleVoice.CRITICAL, 80),
-    MOLE_FOX_SPIN_2("mole_fox_spin_2", Pool.FOX_SPIN, MoleVoice.CRITICAL, 96),
-    MOLE_FOX_WALL_1("mole_fox_wall_1", Pool.FOX_WALL, MoleVoice.CRITICAL, 100),
-    MOLE_FOX_WALL_2("mole_fox_wall_2", Pool.FOX_WALL, MoleVoice.CRITICAL, 120),
+    MOLE_FOX_SPIN_1("mole_fox_spin_1", Pool.FOX_SPIN, MoleVoice.HIGH, 80),
+    MOLE_FOX_SPIN_2("mole_fox_spin_2", Pool.FOX_SPIN, MoleVoice.HIGH, 96),
+    MOLE_FOX_WALL_1("mole_fox_wall_1", Pool.FOX_WALL, MoleVoice.HIGH, 100),
+    MOLE_FOX_WALL_2("mole_fox_wall_2", Pool.FOX_WALL, MoleVoice.HIGH, 120),
     MOLE_FOX_WHIP_SMUG_1("mole_fox_whip_smug_1", Pool.FOX_WHIP_SMUG, MoleVoice.HIGH, 61),
     MOLE_FOX_WHIP_SMUG_2("mole_fox_whip_smug_2", Pool.FOX_WHIP_SMUG, MoleVoice.HIGH, 59),
-    MOLE_FOX_WHIP_STRIKE_1("mole_fox_whip_strike_1", Pool.FOX_WHIP_STRIKE, MoleVoice.CRITICAL, 58),
-    MOLE_FOX_WHIP_STRIKE_2("mole_fox_whip_strike_2", Pool.FOX_WHIP_STRIKE, MoleVoice.CRITICAL, 59),
+    MOLE_FOX_WHIP_STRIKE_1("mole_fox_whip_strike_1", Pool.FOX_WHIP_STRIKE, MoleVoice.HIGH, 58),
+    MOLE_FOX_WHIP_STRIKE_2("mole_fox_whip_strike_2", Pool.FOX_WHIP_STRIKE, MoleVoice.HIGH, 59),
 
     // Seven Mole Roulette props (15)
     MOLE_ITEM_MAGNIFIER_1("mole_item_magnifier_1", Pool.ITEM_MAGNIFIER, MoleVoice.MEDIUM, 106),
@@ -229,6 +229,12 @@ public enum MoleVoice {
     public static int priorityOfSound(Identifier id) {
         MoleVoice v = (id != null && "ballsports".equals(id.getNamespace())) ? bySoundPath(id.getPath()) : null;
         return v == null ? 0 : v.priority;
+    }
+
+    /** Measured clip length (20 TPS -> ms) plus a short decode/render guard so stale handles self-expire. */
+    public static long maxDurationMsOfSound(Identifier id) {
+        MoleVoice v = (id != null && "ballsports".equals(id.getNamespace())) ? bySoundPath(id.getPath()) : null;
+        return v == null ? 5000L : (v.durationTicks * 50L + 300L);
     }
 
     public static int maxDurationTicks(Pool pool) {

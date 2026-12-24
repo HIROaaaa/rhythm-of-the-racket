@@ -10,7 +10,7 @@ public final class MoleAnimationTimeline {
     public static final int GRAB = 16, TUG_ONE = 30, TUG_TWO = 62, POP = 78, SPIN = 94,
             FLING = 190, FOX_LAND = 208, PULL_END = 328;
     public static final int EMERGE = 30, COUNTER = 44, LAUNCH = 50, LAND = 68, SPLAT_HOLD = 14,
-            MISS_END = 140, FINALE = 126;
+            FOX_SPLAT_HOLD = 20, MISS_END = 140, FINALE = 126;
     public static final int KICK_CROUCH_END = 37, KICK_SNAP = 37, KICK_CONTACT = 47,
             KICK_LAUNCH = 55, KICK_LAND = 73, KICK_END = 140;
     public static final int BONK_HOLD = COUNTER - 6, BONK_SNAP = COUNTER - 3, BONK_STAGGER_END = COUNTER + 3;
@@ -42,8 +42,11 @@ public final class MoleAnimationTimeline {
         return LAND;
     }
 
-    /** Total clockwise turns during the accelerated windmill spin (2.25 turns = 810 deg). */
-    public static final float SPIN_TOTAL_DEGREES = 810.0F;
+    /** Total clockwise turns during the accelerated windmill spin (6.25 turns = 2250 deg, congruent to 90 deg mod 360). */
+    public static final float SPIN_TOTAL_DEGREES = 2250.0F;
+    private static final float SPIN_LINEAR_WEIGHT = 0.08F;
+    private static final float SPIN_POWER_WEIGHT = 0.92F;
+    private static final double SPIN_POWER_EXP = 2.15;
 
     /** Hold end tick for hammer impact (heavy mallet freezes 2 ticks longer). */
     public static int hitstopEnd(boolean heavy) {
@@ -163,10 +166,50 @@ public final class MoleAnimationTimeline {
         return progress(t, SPIN, FLING);
     }
 
-    /** Ease-In cumulative spin angle in degrees across [SPIN, FLING], holding at 810 deg after release. */
-    public static float spinAngle(double t) {
+    /** Strongly accelerating progress curve in [0, 1] for the 6.25-turn tail-pull windmill spin. */
+    public static float spinCurve(float u) {
+        float c = Math.max(0.0F, Math.min(1.0F, u));
+        return SPIN_LINEAR_WEIGHT * c + SPIN_POWER_WEIGHT * (float)Math.pow(c, SPIN_POWER_EXP);
+    }
+
+    /** Derivative d(spinCurve)/du at normalized spin progress u in [0, 1]. */
+    public static float spinCurveSlope(float u) {
+        float c = Math.max(0.0F, Math.min(1.0F, u));
+        return SPIN_LINEAR_WEIGHT + (float)(SPIN_POWER_WEIGHT * SPIN_POWER_EXP * Math.pow(c, SPIN_POWER_EXP - 1.0));
+    }
+
+    /** Inverse of {@link #spinCurve(float)} in [0, 1] via monotone bisection. */
+    public static float spinCurveInverse(float fraction) {
+        if (fraction <= 0.0F) return 0.0F;
+        if (fraction >= 1.0F) return 1.0F;
+        float lo = 0.0F, hi = 1.0F;
+        for (int i = 0; i < 20; i++) {
+            float mid = (lo + hi) * 0.5F;
+            if (spinCurve(mid) < fraction) lo = mid;
+            else hi = mid;
+        }
+        return (lo + hi) * 0.5F;
+    }
+
+    /** Instantaneous windmill spin speed in revolutions per second at tick t in [SPIN, FLING]. */
+    public static float spinAngularSpeedTurnsPerSec(double t) {
         float u = spinProgress(t);
-        return SPIN_TOTAL_DEGREES * u * u;
+        float turns = SPIN_TOTAL_DEGREES / 360.0F;
+        float seconds = (FLING - SPIN) / 20.0F;
+        return (turns / seconds) * spinCurveSlope(u);
+    }
+
+    /** Monotonically accelerating limb-flail phase (radians) synchronized with the windmill spin. */
+    public static float spinStrugglePhase(double t) {
+        if (t <= SPIN) return 0.0F;
+        float clamped = (float)Math.min(t, FLING);
+        float u = spinProgress(clamped);
+        return 0.35F * (clamped - SPIN) + (float)(14.0 * Math.PI) * spinCurve(u);
+    }
+
+    /** Accelerated cumulative spin angle in degrees across [SPIN, FLING], holding at 2250 deg after release. */
+    public static float spinAngle(double t) {
+        return SPIN_TOTAL_DEGREES * spinCurve(spinProgress(t));
     }
 
     /**

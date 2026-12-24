@@ -27,13 +27,13 @@ public abstract class MaidVoiceMixin {
 		if (!(maid.getWorld() instanceof ServerWorld)) {
 			return;
 		}
-		if (!MaidPingPongCompat.isMaidEligibleForModVoice(maid)) {
-			return;
-		}
 		if (MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid())) {
 			if (sound == null || sound.getId() == null || !MoleVoice.isWhitelistedSound(sound.getId())) {
 				ci.cancel();
 			}
+			return;
+		}
+		if (!MaidPingPongCompat.isMaidEligibleForModVoice(maid)) {
 			return;
 		}
 		if (MaidPingPongCompat.isMaidInActiveCardRound(maid)) {

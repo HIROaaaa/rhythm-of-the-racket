@@ -163,13 +163,13 @@ public class MoleVoiceAndCalibrationTest {
         assertTrue(MoleAnimationTimeline.FINALE >= MoleVoice.maxDurationTicks(MoleVoice.Pool.DEFEAT));
         assertTrue(MoleAnimationTimeline.FINALE >= MoleVoice.maxDurationTicks(MoleVoice.Pool.VICTORY));
 
-        // 810 deg (2.25 turns) equals 450 deg mod 360 so tangent launch direction is invariant
-        assertEquals(810.0F, MoleAnimationTimeline.SPIN_TOTAL_DEGREES, 1e-4F);
+        // 2250 deg (6.25 turns) equals 90 deg mod 360 so tangent launch direction is invariant
+        assertEquals(2250.0F, MoleAnimationTimeline.SPIN_TOTAL_DEGREES, 1e-4F);
         assertEquals(90.0F, MoleAnimationTimeline.SPIN_TOTAL_DEGREES % 360.0F, 1e-4F);
         for (int yaw : new int[]{0, 90, 180, 270}) {
             for (int hole = 0; hole < 3; hole++) {
                 float endYaw = MoleRouletteGeometry.spinYaw(hole, yaw, MoleAnimationTimeline.FLING);
-                float expected = MoleRouletteGeometry.yawToFaceHole(hole, yaw) + 810.0F;
+                float expected = MoleRouletteGeometry.yawToFaceHole(hole, yaw) + 2250.0F;
                 assertEquals(expected, endYaw, 1e-3F);
                 double[] tan = MoleRouletteGeometry.spinTangent(hole, yaw);
                 assertEquals(1.0, Math.hypot(tan[0], tan[1]), 1e-6);
@@ -223,6 +223,83 @@ public class MoleVoiceAndCalibrationTest {
         assertTrue(ch.startPriority("maidA", "victory", MoleVoice.CRITICAL, s -> true, stopped::add));
         assertTrue(stopped.contains("kick") && ch.retired("kick"));
         assertFalse(ch.retired("start"));
+    }
+
+    @Test
+    void moleVoiceSequentialEventsNeverLockUpAndVanillaTlmBlocked() throws Exception {
+        // Verify only terminal events hold CRITICAL (4); mid-match fox animations use HIGH (3).
+        for (MoleVoice v : MoleVoice.values()) {
+            boolean terminal = v.pool() == MoleVoice.Pool.VICTORY
+                    || v.pool() == MoleVoice.Pool.DEFEAT
+                    || v.pool() == MoleVoice.Pool.FORCE_END;
+            if (terminal) {
+                assertEquals(MoleVoice.CRITICAL, v.priority(), v.id() + " must be CRITICAL");
+            } else {
+                assertTrue(v.priority() < MoleVoice.CRITICAL, v.id() + " must not lock out events at CRITICAL");
+            }
+            assertTrue(MoleVoice.maxDurationMsOfSound(net.minecraft.util.Identifier.of("ballsports", v.soundPath()))
+                    >= v.durationTicks() * 50L);
+        }
+
+        // Simulate worst-case stuck SoundSystem.isPlaying (always returns true) across a full match sequence.
+        MaidVoiceRules.Channels<String, String> ch = new MaidVoiceRules.Channels<>();
+        Set<String> stopped = new HashSet<>();
+        long t = 10_000L;
+        // Vanilla TLM voice never enters channel during active Mole Roulette; even if one leaked prior to match start (priority 0):
+        assertTrue(ch.start("maidA", "vanilla_idle_before_match", false, s -> true, stopped::add));
+        assertTrue(ch.startPriority("maidA", "mole_start", MoleVoice.MEDIUM, t, 4800L, s -> true, stopped::add));
+        assertTrue(stopped.contains("vanilla_idle_before_match"));
+        // After clip expires, even lower-priority HIDE plays despite stuck playing predicate.
+        t += 4800L;
+        assertTrue(ch.startPriority("maidA", "mole_hide", MoleVoice.LOW, t, 4700L, s -> true, stopped::add));
+        // Equal or higher priority preempts immediately even mid-clip.
+        t += 500L;
+        assertTrue(ch.startPriority("maidA", "mole_item_magnifier", MoleVoice.MEDIUM, t, 5600L, s -> true, stopped::add));
+        t += 500L;
+        assertTrue(ch.startPriority("maidA", "mole_item_board", MoleVoice.MEDIUM, t, 4500L, s -> true, stopped::add));
+        t += 500L;
+        assertTrue(ch.startPriority("maidA", "mole_hit_landed", MoleVoice.HIGH, t, 3800L, s -> true, stopped::add));
+        t += 500L;
+        assertTrue(ch.startPriority("maidA", "mole_fox_tug", MoleVoice.HIGH, t, 4150L, s -> true, stopped::add));
+        t += 500L;
+        assertTrue(ch.startPriority("maidA", "mole_fox_spin", MoleVoice.HIGH, t, 5100L, s -> true, stopped::add));
+        t += 500L;
+        assertTrue(ch.startPriority("maidA", "mole_fox_wall", MoleVoice.HIGH, t, 6300L, s -> true, stopped::add));
+        // Next round after FOX_WALL duration expires -> LOW/MEDIUM voice plays cleanly!
+        t += 6300L;
+        assertTrue(ch.startPriority("maidA", "mole_attack", MoleVoice.LOW, t, 4300L, s -> true, stopped::add));
+        // Terminal VICTORY preempts and blocks stale LOW residue while genuinely playing.
+        t += 500L;
+        assertTrue(ch.startPriority("maidA", "mole_victory", MoleVoice.CRITICAL, t, 5000L, s -> true, stopped::add));
+        assertFalse(ch.startPriority("maidA", "stale_hide", MoleVoice.LOW, t + 1000L, 4000L, s -> true, stopped::add));
+        // Rematch clear immediately releases the slot.
+        ch.clear("maidA", stopped::add);
+        assertTrue(ch.startPriority("maidA", "mole_start_rematch", MoleVoice.MEDIUM, t + 1200L, 4800L, s -> true, stopped::add));
+
+        // Verify source-level dual server+client guards block vanilla TLM voices during Mole Roulette.
+        String compatSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/MaidPingPongCompat.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(compatSrc.contains("isMaidBoundToAnyMachine"), "MaidPlaySoundEvent/prepareVoice must block Mole Roulette maids");
+
+        String mixinSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/mixin/MaidVoiceMixin.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(mixinSrc.indexOf("isMaidBoundToAnyMachine") < mixinSrc.indexOf("isMaidEligibleForModVoice"),
+                "MaidVoiceMixin must block Mole Roulette maids before eligibility shortcut");
+
+        String soundMixinSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/mixin/MaidSoundInstanceMixin.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(soundMixinSrc.contains("MoleRouletteClient.isTrackedParticipant(maid)"));
+        assertTrue(soundMixinSrc.contains("cir.setReturnValue(false);"));
+
+        String clientSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/client/MaidVoiceClient.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(clientSrc.contains("if (inMoleRound && !moleVoice)"));
+        assertFalse(clientSrc.contains("if (inMoleRound && !moleVoice && !(sound instanceof RouletteCry))"));
+        assertTrue(clientSrc.contains("MoleVoice.maxDurationMsOfSound(id)"));
     }
 
     @Test
