@@ -87,7 +87,10 @@ public final class MolePose {
                 + tailTension*.026F*(float)Math.sin(tailTime*2.1F-depth*.4F)) * (depth == 0 ? 1 : .18F);
     }
 
-    public static float arm(float value) { return Math.max(-2.94F,Math.min(0,value)); }
+    public static float arm(float value) { return arm(value, false); }
+    public static float arm(float value, boolean overheadCheer) {
+        return Math.max(overheadCheer ? -3.20F : -2.94F, Math.min(0, value));
+    }
     public static float leg(float value) { return Math.max(-1.58F,Math.min(0,value)); }
 
     public static float axis(float rest, float delta, boolean geo, boolean z) {
@@ -126,16 +129,20 @@ public final class MolePose {
                 p.rightLeg = p.leftLeg = -1.43F;
                 p.head = .61F + .04F*(float)Math.sin(t*1.7);
             } else {
-                // Straight-legged joyful hop with wide outward V-cheer arms so face is never occluded.
+                // Straight-legged joyful hop with pure vertical, slightly splayed V-cheer arms (zero forward lean).
                 float jump = Math.max(0.0F, wave);
                 p.hop = 0.12F * jump;
                 p.rightLeg = -0.04F - 0.04F * jump;
                 p.leftLeg = -0.04F - 0.03F * jump;
-                p.right = -2.36F + 0.12F * wave;
-                p.left = -2.36F - 0.12F * wave;
-                p.roll = -0.72F;
+                p.right = -3.13F + 0.04F * wave;
+                p.left = -3.13F - 0.04F * wave;
+                p.yaw = 0.0F;
+                p.roll = -0.29F - 0.025F * (float)Math.cos(t * 0.42);
+                p.elbow = 0.0F;
+                p.foreRoll = 0.0F;
+                p.shoulderBack = 0.0F;
                 p.sway = 0.06F * wave;
-                p.head = -0.14F;
+                p.head = -0.10F;
                 p.torso = 0.0F;
                 p.torsoYaw = 0.0F;
             }
@@ -472,21 +479,23 @@ public final class MolePose {
             p.hitCelebrating = c > 0.01F;
             p.happy = c;
             p.hop = 0.12F * hopWave * c;
-            // Straight overhead cheer with slight forward tilt (-2.76..-2.92 rad) and tight outward clearance (0.20..0.26 rad).
-            float cheerRight = -2.85F + 0.065F * beatWave;
-            float cheerLeft = -2.84F - 0.065F * beatWave;
-            float cheerRoll = -0.23F - 0.03F * (float)Math.cos(phase);
+            // Pure vertical overhead V-cheer (-3.17..-3.09 rad) with zero forearm bend and gentle outward splay (0.265..0.315 rad).
+            float cheerRight = -3.13F + 0.04F * beatWave;
+            float cheerLeft = -3.13F - 0.04F * beatWave;
+            float cheerRoll = -0.29F - 0.025F * (float)Math.cos(phase);
             p.right = p.right * (1.0F - c) + cheerRight * c;
             p.left = p.left * (1.0F - c) + cheerLeft * c;
             p.yaw = p.yaw * (1.0F - c);
             p.roll = p.roll * (1.0F - c) + cheerRoll * c;
-            p.elbow = p.elbow * (1.0F - c) + (-0.04F * c);
+            p.elbow = p.elbow * (1.0F - c);
+            p.foreRoll = p.foreRoll * (1.0F - c);
+            p.shoulderBack = p.shoulderBack * (1.0F - c);
             p.rightLeg = p.rightLeg * (1.0F - c) + (-0.04F - 0.04F * hopWave) * c;
             p.leftLeg = p.leftLeg * (1.0F - c) + (-0.04F - 0.03F * hopWave) * c;
-            p.torso = p.torso * (1.0F - c) + (-0.04F * hopWave) * c;
+            p.torso = p.torso * (1.0F - c);
             p.torsoYaw = 0.0F;
-            p.sway = 0.075F * swayWave * c;
-            p.head = p.head * (1.0F - c) + (-0.14F - 0.04F * hopWave) * c;
+            p.sway = 0.06F * swayWave * c;
+            p.head = p.head * (1.0F - c) + (-0.10F - 0.03F * hopWave) * c;
             p.headYaw = 0.08F * swayWave * c;
             // Happy Wine Fox ears (perky & gently quivering) and big wagging real tail chain.
             p.tailWag = 0.72F * c;
@@ -500,8 +509,9 @@ public final class MolePose {
         } else if (!p.hitCelebrating) {
             p.earDrop = -.20F * (finale ? 1 : p.proud);
         }
-        p.right = arm(p.right);
-        p.left = arm(p.left);
+        boolean overheadCheer = (finale && !victim) || p.hitCelebrating;
+        p.right = arm(p.right, overheadCheer);
+        p.left = arm(p.left, overheadCheer);
         p.rightLeg = leg(p.rightLeg);
         p.leftLeg = leg(p.leftLeg);
         return p;

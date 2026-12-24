@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.core;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleState;
@@ -7,6 +9,10 @@ import net.minecraft.text.Text;
 import net.minecraft.text.TranslatableTextContent;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -67,6 +73,78 @@ class MaidVoiceSubtitleRouterTest {
         assertEquals("Reimu", MaidVoiceSubtitleRouter.resolveMaidDisplayName("Reimu", "Little Maid"));
         assertEquals("Little Maid", MaidVoiceSubtitleRouter.resolveMaidDisplayName(null, "Little Maid"));
         assertEquals("Little Maid", MaidVoiceSubtitleRouter.resolveMaidDisplayName("   ", "Little Maid"));
+
+        assertEquals("MyFox", MaidVoiceSubtitleRouter.resolveMaidDisplayName("MyFox", "酒尾狐", "小女仆", "Maid"));
+        assertEquals("酒尾狐", MaidVoiceSubtitleRouter.resolveMaidDisplayName(null, "酒尾狐", "小女仆", "Maid"));
+        assertEquals("大正女仆酒狐", MaidVoiceSubtitleRouter.resolveMaidDisplayName("  ", "大正女仆酒狐", "小女仆", "Maid"));
+        assertEquals("小女仆", MaidVoiceSubtitleRouter.resolveMaidDisplayName("", "  ", "小女仆", "Maid"));
+        assertEquals("Maid", MaidVoiceSubtitleRouter.resolveMaidDisplayName(null, null, null, "Maid"));
+    }
+
+    @Test
+    void mvmDualMaidSubtitlesDistinguishSpeakersAndFallbackWhenUnresolved() {
+        Text foxA = MaidVoiceSubtitleRouter.directChat("酒尾狐", "custom.ballsports.voice_line.mole_hit_landed_1");
+        Text foxB = MaidVoiceSubtitleRouter.directChat("大正女仆酒狐", "custom.ballsports.voice_line.mole_hit_taken_1");
+        TranslatableTextContent tcA = (TranslatableTextContent) foxA.getContent();
+        TranslatableTextContent tcB = (TranslatableTextContent) foxB.getContent();
+        assertEquals("voice.ballsports.subtitle_format", tcA.getKey());
+        assertEquals("voice.ballsports.subtitle_format", tcB.getKey());
+        assertEquals("酒尾狐", ((Text) tcA.getArgs()[0]).getString());
+        assertEquals("大正女仆酒狐", ((Text) tcB.getArgs()[0]).getString());
+        assertNotEquals(((Text) tcA.getArgs()[0]).getString(), ((Text) tcB.getArgs()[0]).getString());
+
+        Text fallback = MaidVoiceSubtitleRouter.directChat("", "custom.ballsports.voice_line.mole_start_1");
+        TranslatableTextContent fallbackTc = (TranslatableTextContent) fallback.getContent();
+        Text fallbackSpeaker = (Text) fallbackTc.getArgs()[0];
+        assertTrue(fallbackSpeaker.getContent() instanceof TranslatableTextContent);
+        assertEquals(MaidVoiceSubtitleRouter.DEFAULT_SPEAKER_KEY,
+                ((TranslatableTextContent) fallbackSpeaker.getContent()).getKey());
+
+        Text specFallback = MaidVoiceSubtitleRouter.spectatorChat((String) null, "air.ballsports.voice_line.air_win");
+        TranslatableTextContent specInner = (TranslatableTextContent) specFallback.getSiblings().get(0).getContent();
+        assertEquals(MaidVoiceSubtitleRouter.DEFAULT_SPEAKER_KEY,
+                ((TranslatableTextContent) ((Text) specInner.getArgs()[0]).getContent()).getKey());
+
+        MaidVoiceSubtitleState state = new MaidVoiceSubtitleState();
+        assertTrue(state.push(1, "酒尾狐", 101, "custom.ballsports.voice_line.mole_start_1", 10L));
+        assertEquals("酒尾狐", state.speaker());
+        assertEquals(101, state.speakerEntityId());
+        assertTrue(state.push(2, "大正女仆酒狐", 202, "custom.ballsports.voice_line.mole_hit_landed_1", 20L));
+        assertEquals("大正女仆酒狐", state.speaker());
+        assertEquals(202, state.speakerEntityId());
+        state.clear();
+        assertEquals(-1, state.speakerEntityId());
+    }
+
+    @Test
+    void noMaidPromptsRemoveStaleBallSportsWordingAndKeepLangParity() throws Exception {
+        Path zhPath = Paths.get("src/main/resources/assets/ballsports/lang/zh_cn.json");
+        Path enPath = Paths.get("src/main/resources/assets/ballsports/lang/en_us.json");
+        if (!Files.exists(zhPath)) {
+            zhPath = Paths.get("common").resolve(zhPath);
+            enPath = Paths.get("common").resolve(enPath);
+        }
+        JsonObject zh = JsonParser.parseString(new String(Files.readAllBytes(zhPath), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject en = JsonParser.parseString(new String(Files.readAllBytes(enPath), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(zh.keySet(), en.keySet(), "zh_cn.json and en_us.json must have 100% key parity");
+        assertEquals("小女仆", zh.get(MaidVoiceSubtitleRouter.DEFAULT_SPEAKER_KEY).getAsString());
+        assertEquals("Maid", en.get(MaidVoiceSubtitleRouter.DEFAULT_SPEAKER_KEY).getAsString());
+
+        String[] updatedKeys = {
+                "message.ballsports.whac.no_maid",
+                "gui.ballsports.mole_roulette.settings.no_maids_nearby",
+                "message.ballsports.mole_roulette.no_maid",
+                "card.ballsports.empty_scan"
+        };
+        for (String key : updatedKeys) {
+            String z = zh.get(key).getAsString();
+            String e = en.get(key).getAsString();
+            assertFalse(z.contains("球类运动"), key + " zh still contains stale 球类运动: " + z);
+            assertFalse(e.toLowerCase().contains("ball sports"), key + " en still contains stale Ball Sports: " + e);
+            assertFalse(e.toLowerCase().contains("sports maid"), key + " en still contains stale sports maid: " + e);
+            assertTrue(z.contains("可参与对局的女仆"), key + " zh missing generic match wording: " + z);
+            assertTrue(e.toLowerCase().contains("join the match"), key + " en missing generic match wording: " + e);
+        }
     }
 
     @Test

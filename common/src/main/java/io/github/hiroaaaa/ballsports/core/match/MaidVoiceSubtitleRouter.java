@@ -26,6 +26,7 @@ import java.util.UUID;
  */
 public final class MaidVoiceSubtitleRouter {
     public static final Identifier CHANNEL = BallSportsMod.id("maid_voice_subtitle");
+    public static final String DEFAULT_SPEAKER_KEY = "voice.ballsports.default_speaker";
 
     public static final class RouteResult {
         public final List<UUID> uiRecipients;
@@ -111,10 +112,21 @@ public final class MaidVoiceSubtitleRouter {
     }
 
     public static String resolveMaidDisplayName(String customName, String defaultName) {
+        return resolveMaidDisplayName(customName, null, defaultName, "");
+    }
+
+    public static String resolveMaidDisplayName(String customName, String displayName,
+                                                String defaultName, String fallbackName) {
         if (customName != null && !customName.trim().isEmpty()) {
             return customName;
         }
-        return defaultName == null ? "" : defaultName;
+        if (displayName != null && !displayName.trim().isEmpty()) {
+            return displayName;
+        }
+        if (defaultName != null && !defaultName.trim().isEmpty()) {
+            return defaultName;
+        }
+        return fallbackName == null ? "" : fallbackName;
     }
 
     public static String maidDisplayName(Entity maid) {
@@ -123,25 +135,78 @@ public final class MaidVoiceSubtitleRouter {
         }
         Text custom = maid.getCustomName();
         String customStr = custom == null ? null : custom.getString();
-        String defaultStr = maid.getType() != null && maid.getType().getName() != null
+        Text display = maid.getDisplayName();
+        String displayStr = display == null ? null : display.getString();
+        Text name = maid.getName();
+        String nameStr = name == null ? null : name.getString();
+        String typeStr = maid.getType() != null && maid.getType().getName() != null
                 ? maid.getType().getName().getString()
-                : maid.getName().getString();
-        return resolveMaidDisplayName(customStr, defaultStr);
+                : "";
+        return resolveMaidDisplayName(customStr, displayStr, nameStr, typeStr);
+    }
+
+    public static Text maidDisplayNameText(Entity maid) {
+        if (maid == null) {
+            return Text.translatable(DEFAULT_SPEAKER_KEY);
+        }
+        Text custom = maid.getCustomName();
+        if (custom != null && !custom.getString().trim().isEmpty()) {
+            return custom.copy();
+        }
+        Text display = maid.getDisplayName();
+        if (display != null && !display.getString().trim().isEmpty()) {
+            return display.copy();
+        }
+        Text name = maid.getName();
+        if (name != null && !name.getString().trim().isEmpty()) {
+            return name.copy();
+        }
+        if (maid.getType() != null && maid.getType().getName() != null
+                && !maid.getType().getName().getString().trim().isEmpty()) {
+            return maid.getType().getName().copy();
+        }
+        return Text.translatable(DEFAULT_SPEAKER_KEY);
+    }
+
+    public static Text speakerText(String maidName) {
+        if (maidName != null && !maidName.trim().isEmpty()) {
+            return Text.literal(maidName);
+        }
+        return Text.translatable(DEFAULT_SPEAKER_KEY);
+    }
+
+    public static Text speakerText(Text speaker) {
+        if (speaker != null && !speaker.getString().trim().isEmpty()) {
+            return speaker.copy();
+        }
+        return Text.translatable(DEFAULT_SPEAKER_KEY);
     }
 
     public static Text directChat(String maidName, String translationKey) {
-        String safeName = maidName == null ? "" : maidName;
+        return directChat(speakerText(maidName), translationKey);
+    }
+
+    public static Text directChat(Text speaker, String translationKey) {
         return Text.translatable("voice.ballsports.subtitle_format",
-                Text.literal(safeName).formatted(Formatting.LIGHT_PURPLE),
+                speakerText(speaker).copy().formatted(Formatting.LIGHT_PURPLE),
                 Text.translatable(translationKey).formatted(Formatting.WHITE)).formatted(Formatting.LIGHT_PURPLE);
     }
 
     public static Text spectatorChat(String maidName, String translationKey) {
+        return spectatorChat(speakerText(maidName), translationKey);
+    }
+
+    public static Text spectatorChat(Text speaker, String translationKey) {
         return Text.translatable("voice.ballsports.spectator_prefix").formatted(Formatting.GOLD)
-                .append(directChat(maidName, translationKey));
+                .append(directChat(speaker, translationKey));
     }
 
     public static void sendToParticipant(ServerPlayerEntity player, String speaker, String translationKey) {
+        sendToParticipant(player, speaker, translationKey, -1);
+    }
+
+    public static void sendToParticipant(ServerPlayerEntity player, String speaker, String translationKey,
+                                         int speakerEntityId) {
         if (player == null || player.isDisconnected() || translationKey == null || translationKey.isEmpty()) {
             return;
         }
@@ -150,6 +215,7 @@ public final class MaidVoiceSubtitleRouter {
         BallSportsServices.PLATFORM.sendToPlayer(player, CHANNEL, buf -> {
             buf.writeString(safeSpeaker, 128);
             buf.writeString(safeKey, 256);
+            buf.writeInt(speakerEntityId);
         });
     }
 
@@ -165,6 +231,8 @@ public final class MaidVoiceSubtitleRouter {
             return;
         }
         String speaker = maidDisplayName(maid);
+        Text speakerComponent = maidDisplayNameText(maid);
+        int speakerEntityId = maid.getId();
         Map<UUID, Double> distMap = new HashMap<UUID, Double>();
         Map<UUID, ServerPlayerEntity> byUuid = new HashMap<UUID, ServerPlayerEntity>();
         for (ServerPlayerEntity p : world.getPlayers()) {
@@ -177,12 +245,12 @@ public final class MaidVoiceSubtitleRouter {
         Set<UUID> participantSet = toParticipantSet(participants);
         RouteResult result = route(distMap, participantSet, radius, false, directChatOnly);
         for (UUID uiId : result.uiRecipients) {
-            sendToParticipant(byUuid.get(uiId), speaker, translationKey);
+            sendToParticipant(byUuid.get(uiId), speaker, translationKey, speakerEntityId);
         }
         if (!result.chatRecipients.isEmpty()) {
             Text chat = directChatOnly
-                    ? directChat(speaker, translationKey)
-                    : spectatorChat(speaker, translationKey);
+                    ? directChat(speakerComponent, translationKey)
+                    : spectatorChat(speakerComponent, translationKey);
             for (UUID chatId : result.chatRecipients) {
                 ServerPlayerEntity sp = byUuid.get(chatId);
                 if (sp != null && !sp.isDisconnected()) {

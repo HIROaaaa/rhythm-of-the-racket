@@ -196,9 +196,10 @@ public final class MaidBoneAnimHelper {
 			if (rouletteCheer || pull || reaction.tailWhipActive > 0 || reaction.tailSlamActive > 0 || (reaction.torso < -0.5F && reaction.rightLeg < -0.4F)) {
 				for (BedrockPart fore : new BedrockPart[]{rightFore, leftFore}) {
 					if (fore == null) continue;
-					fore.xRot = fore.getInitRotX() + reaction.elbow;
-					fore.yRot = fore.getInitRotY();
-					fore.zRot = fore.getInitRotZ() + (fore == rightFore ? reaction.foreRoll : -reaction.foreRoll);
+					// Zero forearm rest rotations during cheers so elbow bends never tilt arms forward.
+					fore.xRot = rouletteCheer ? reaction.elbow : (fore.getInitRotX() + reaction.elbow);
+					fore.yRot = rouletteCheer ? 0.0F : fore.getInitRotY();
+					fore.zRot = rouletteCheer ? 0.0F : (fore.getInitRotZ() + (fore == rightFore ? reaction.foreRoll : -reaction.foreRoll));
 				}
 			}
 			MolePose joints = reaction;
@@ -281,14 +282,16 @@ public final class MaidBoneAnimHelper {
 		}
 
 		// 挥拍/发球期间同样基于初始静态角权威覆盖，彻底屏蔽原版 walk/attackTime 摆臂冲突
+		// 胜利/命中欢呼期间清零全部默认初始角，保证双臂绝对垂直向上且仅保留微小外展
+		float bedrockArmInitWeight = rouletteCheer ? 0.0F : 1.0F;
 		if (rightArm != null) {
-			rightArm.xRot = rightArm.getInitRotX() + pose.rightArmRotX + (pull || (reaction != null && reaction.tailWhipActive > 0) ? 0 : 0.45F * pose.rightForeArmRotX);
-			rightArm.yRot = rightArm.getInitRotY() + pose.rightArmRotY;
+			rightArm.xRot = (bedrockArmInitWeight * rightArm.getInitRotX()) + pose.rightArmRotX + (pull || rouletteCheer || (reaction != null && reaction.tailWhipActive > 0) ? 0 : 0.45F * pose.rightForeArmRotX);
+			rightArm.yRot = (bedrockArmInitWeight * rightArm.getInitRotY()) + pose.rightArmRotY;
 			rightArm.zRot = (restWeight * rightArm.getInitRotZ()) + pose.rightArmRotZ;
 		}
 		if (leftArm != null) {
-			leftArm.xRot = leftArm.getInitRotX() + pose.leftArmRotX + (pull || (reaction != null && reaction.tailWhipActive > 0) ? 0 : 0.35F * pose.leftForeArmRotX);
-			leftArm.yRot = leftArm.getInitRotY() + pose.leftArmRotY;
+			leftArm.xRot = (bedrockArmInitWeight * leftArm.getInitRotX()) + pose.leftArmRotX + (pull || rouletteCheer || (reaction != null && reaction.tailWhipActive > 0) ? 0 : 0.35F * pose.leftForeArmRotX);
+			leftArm.yRot = (bedrockArmInitWeight * leftArm.getInitRotY()) + pose.leftArmRotY;
 			leftArm.zRot = (restWeight * leftArm.getInitRotZ()) + pose.leftArmRotZ;
 		}
 		if (body != null) {
@@ -561,6 +564,16 @@ public final class MaidBoneAnimHelper {
 		if (rouletteCheer) {
 			MaidMoleMalletHelper.rememberGeckoModel(entity.getId(), model);
 			MoleRouletteClientAnimator.afterRender(entity.getId(), () -> MaidMoleMalletHelper.forgetGeckoModel(entity.getId()));
+			// Reset ancestor body/arm keyframes (idle/walk/run/sit/game_lost) so parents cannot pitch cheering arms forward.
+			for (String name : new String[]{"AllBody", "MAllbody", "UpBody", "MUpBody", "UpperBody", "MUpperBody", "Arm", "Arms"}) {
+				AnimatedGeoBone parent = bones.get(name);
+				if (parent == null) continue;
+				float x = parent.getRotationX(), y = parent.getRotationY(), z = parent.getRotationZ();
+				MoleRouletteClientAnimator.afterRender(entity.getId(), () -> parent.setRotation(x, y, z));
+				parent.setRotation(parent.getInitialSnapshot().rotationValueX,
+						parent.getInitialSnapshot().rotationValueY,
+						parent.getInitialSnapshot().rotationValueZ);
+			}
 		}
 		if (roulette != null) {
 			MoleRouletteClientAnimator.markBoneMallet(entity.getId());
@@ -594,9 +607,15 @@ public final class MaidBoneAnimHelper {
 			if (rouletteCheer) {
 				for (AnimatedGeoBone fore : new AnimatedGeoBone[]{rFore, lFore}) {
 					if (fore == null) continue;
-					fore.setRotation(fore.getInitialSnapshot().rotationValueX - reaction.elbow,
-							fore.getInitialSnapshot().rotationValueY,
-							fore.getInitialSnapshot().rotationValueZ);
+					boolean isForeArm = fore == bones.get("RightForeArm") || fore == bones.get("armRightFore")
+							|| fore == bones.get("LeftForeArm") || fore == bones.get("armLeftFore");
+					if (isForeArm) {
+						fore.setRotation(-reaction.elbow, 0.0F, 0.0F);
+					} else {
+						fore.setRotation(fore.getInitialSnapshot().rotationValueX - reaction.elbow,
+								fore.getInitialSnapshot().rotationValueY,
+								fore.getInitialSnapshot().rotationValueZ);
+					}
 				}
 			}
 			MolePose joints = reaction;
@@ -668,14 +687,15 @@ public final class MaidBoneAnimHelper {
 		// 权威写入 initialSnapshot + pose，彻底不被 GeckoLib idle / swing_hand 动画控制器覆盖或抵消
 		// 注意：TLM GeckoLib 的 RawBoneKeyFrame 与 GeoBuilder 对 X/Y 轴旋转取反、Z 轴保持不变（对应 LivingEntityRenderer scale(-1,-1,1)），
 		// 因此将 Bedrock 规范角（-X 前抬，+Y 右转，+Z 右臂外展）映射至 GeoBone 须对 pose.rotX 与 pose.rotY 取反、pose.rotZ 保持正号。
+		float geoArmInitWeight = rouletteCheer ? 0.0F : 1.0F;
 		if (rightArm != null) {
 			float initX = rightArm.getInitialSnapshot().rotationValueX;
 			float initY = rightArm.getInitialSnapshot().rotationValueY;
 			float initZ = rightArm.getInitialSnapshot().rotationValueZ;
-			float extraPitch = (!pull && !pose.celebrateActive && rightFore == null) ? (0.45F * pose.rightForeArmRotX) : 0.0F;
+			float extraPitch = (!pull && !pose.celebrateActive && !rouletteCheer && rightFore == null) ? (0.45F * pose.rightForeArmRotX) : 0.0F;
 			rightArm.setRotation(
-					initX - (pose.rightArmRotX + extraPitch),
-					initY - pose.rightArmRotY,
+					(geoArmInitWeight * initX) - (pose.rightArmRotX + extraPitch),
+					(geoArmInitWeight * initY) - pose.rightArmRotY,
 					(restWeight * initZ) + pose.rightArmRotZ);
 		}
 		if (rightFore != null && !rouletteCheer) {
@@ -685,10 +705,10 @@ public final class MaidBoneAnimHelper {
 			float initX = leftArm.getInitialSnapshot().rotationValueX;
 			float initY = leftArm.getInitialSnapshot().rotationValueY;
 			float initZ = leftArm.getInitialSnapshot().rotationValueZ;
-			float extraLeft = (!pull && !pose.celebrateActive && leftFore == null) ? (0.35F * pose.leftForeArmRotX) : 0.0F;
+			float extraLeft = (!pull && !pose.celebrateActive && !rouletteCheer && leftFore == null) ? (0.35F * pose.leftForeArmRotX) : 0.0F;
 			leftArm.setRotation(
-					initX - (pose.leftArmRotX + extraLeft),
-					initY - pose.leftArmRotY,
+					(geoArmInitWeight * initX) - (pose.leftArmRotX + extraLeft),
+					(geoArmInitWeight * initY) - pose.leftArmRotY,
 					(restWeight * initZ) + pose.leftArmRotZ);
 		}
 		if (leftFore != null && !rouletteCheer) {

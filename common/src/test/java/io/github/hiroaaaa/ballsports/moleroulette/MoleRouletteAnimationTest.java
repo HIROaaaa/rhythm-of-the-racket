@@ -118,18 +118,27 @@ public class MoleRouletteAnimationTest {
         for (int t = 0; t <= MoleAnimationTimeline.FINALE; t++) {
             MolePose winner = MolePose.sample(AnimationVariant.STANDARD, true, false, true, null, t);
             MolePose loser = MolePose.sample(AnimationVariant.STANDARD, true, true, true, null, t);
-            assertJointBounds(winner, "finale winner t=" + t);
-            assertJointBounds(loser, "finale loser t=" + t);
+            assertJointBounds(winner, "finale winner t=" + t, true);
+            assertJointBounds(loser, "finale loser t=" + t, false);
             assertTrue(winner.hop >= 0.0F && winner.hop <= 0.16F);
-            assertTrue(winner.right <= -2.2F && winner.left <= -2.2F);
+            assertTrue(winner.right >= -3.18F && winner.right <= -3.08F, "winner right=" + winner.right);
+            assertTrue(winner.left >= -3.18F && winner.left <= -3.08F, "winner left=" + winner.left);
+            assertTrue(Math.abs(winner.roll) >= 0.26F && Math.abs(winner.roll) <= 0.38F, "winner roll=" + winner.roll);
+            assertEquals(0.0F, winner.elbow, 1e-5F);
+            assertEquals(0.0F, winner.torso, 1e-5F);
             assertTrue(loser.rightLeg <= -1.4F && loser.leftLeg <= -1.4F);
             assertTrue(loser.right <= -2.2F && loser.left <= -2.2F);
         }
     }
 
     private static void assertJointBounds(MolePose p, String label) {
-        assertTrue(p.right >= -2.94F && p.right <= 0.0F, label + " right=" + p.right);
-        assertTrue(p.left >= -2.94F && p.left <= 0.0F, label + " left=" + p.left);
+        assertJointBounds(p, label, p.hitCelebrating);
+    }
+
+    private static void assertJointBounds(MolePose p, String label, boolean overheadCheer) {
+        float minArm = overheadCheer ? -3.20F : -2.94F;
+        assertTrue(p.right >= minArm && p.right <= 0.0F, label + " right=" + p.right);
+        assertTrue(p.left >= minArm && p.left <= 0.0F, label + " left=" + p.left);
         assertTrue(p.rightLeg >= -1.58F && p.rightLeg <= 0.0F, label + " rightLeg=" + p.rightLeg);
         assertTrue(p.leftLeg >= -1.58F && p.leftLeg <= 0.0F, label + " leftLeg=" + p.leftLeg);
     }
@@ -522,18 +531,22 @@ public class MoleRouletteAnimationTest {
             assertTrue(w.leftLeg >= -0.15F && w.leftLeg <= 0.0F, "winner leftLeg must stay straight, got " + w.leftLeg);
 
             // Bedrock/Vanilla (+Y down, right arm pivot on -X, left on +X).
-            double[] brRightArm = rotateZYX(0, 1, 0, w.right, 0, w.roll);
-            double[] brLeftArm = rotateZYX(0, 1, 0, w.left, 0, -w.roll);
-            assertTrue(brRightArm[1] < -0.45 && brRightArm[0] < -0.35, "Bedrock right arm must open UP and OUTWARD (-X): " + Arrays.toString(brRightArm));
-            assertTrue(brLeftArm[1] < -0.45 && brLeftArm[0] > 0.35, "Bedrock left arm must open UP and OUTWARD (+X): " + Arrays.toString(brLeftArm));
+            double[] brRightArm = rotateZYX(0, 1, 0, w.right, w.yaw, w.roll);
+            double[] brLeftArm = rotateZYX(0, 1, 0, w.left, -w.yaw, -w.roll);
+            assertTrue(brRightArm[1] < -0.90 && brRightArm[0] < -0.25 && Math.abs(brRightArm[2]) < 0.08,
+                    "Bedrock right arm must point straight UP and slightly OUTWARD (-X): " + Arrays.toString(brRightArm));
+            assertTrue(brLeftArm[1] < -0.90 && brLeftArm[0] > 0.25 && Math.abs(brLeftArm[2]) < 0.08,
+                    "Bedrock left arm must point straight UP and slightly OUTWARD (+X): " + Arrays.toString(brLeftArm));
             double[] brRightLeg = rotateZYX(0, 1, 0, MolePose.axis(0, w.rightLeg, false, false), 0, 0);
             assertTrue(brRightLeg[1] > 0.98, "Bedrock winner leg must stay nearly vertical down (no kneel)");
 
             // GeckoLib (+Y up, GeoBuilder negates pivot.x -> right arm pivot on +X, left on -X).
-            double[] geoRightArm = rotateZYX(0, -1, 0, -w.right, 0, w.roll);
-            double[] geoLeftArm = rotateZYX(0, -1, 0, -w.left, 0, -w.roll);
-            assertTrue(geoRightArm[1] > 0.45 && geoRightArm[0] > 0.35, "Gecko right arm must open UP and OUTWARD (+X): " + Arrays.toString(geoRightArm));
-            assertTrue(geoLeftArm[1] > 0.45 && geoLeftArm[0] < -0.35, "Gecko left arm must open UP and OUTWARD (-X): " + Arrays.toString(geoLeftArm));
+            double[] geoRightArm = rotateZYX(0, -1, 0, -w.right, -w.yaw, w.roll);
+            double[] geoLeftArm = rotateZYX(0, -1, 0, -w.left, w.yaw, -w.roll);
+            assertTrue(geoRightArm[1] > 0.90 && geoRightArm[0] > 0.25 && Math.abs(geoRightArm[2]) < 0.08,
+                    "Gecko right arm must point straight UP and slightly OUTWARD (+X): " + Arrays.toString(geoRightArm));
+            assertTrue(geoLeftArm[1] > 0.90 && geoLeftArm[0] < -0.25 && Math.abs(geoLeftArm[2]) < 0.08,
+                    "Gecko left arm must point straight UP and slightly OUTWARD (-X): " + Arrays.toString(geoLeftArm));
             double[] geoRightLeg = rotateZYX(0, -1, 0, MolePose.axis(0, w.rightLeg, true, false), 0, 0);
             assertTrue(geoRightLeg[1] < -0.98, "Gecko winner leg must stay nearly vertical down (no kneel)");
         }
@@ -670,8 +683,11 @@ public class MoleRouletteAnimationTest {
             MolePose pose = MolePose.sample(AnimationVariant.STANDARD,false,false,true,null,tick);
             for (double distance : new double[]{PALM, PALM + FINALE_MALLET_SCALE * 10.125 / 16}) {
                 double[] offset = rotateZYX(0,distance,0,pose.right,pose.yaw,pose.roll);
-                assertTrue(-5.0/16 + offset[0] < -.55, "head half-width .25 plus mallet radius");
-                assertTrue(offset[1] < 0 && offset[2] < 0);
+                double worldX = -5.0/16 + offset[0];
+                double worldY = 2.0/16 + offset[1];
+                assertTrue(worldX < -0.40, "grip/mallet must clear skull half-width 0.25: x=" + worldX);
+                assertTrue(worldY < -0.20, "arm must point sharply upward: y=" + worldY);
+                assertTrue(Math.abs(offset[2]) < 0.06, "arm must stay pure vertical with no forward lean: z=" + offset[2]);
             }
         }
     }
@@ -879,13 +895,14 @@ public class MoleRouletteAnimationTest {
                 MolePose vic = MolePose.sample(AnimationVariant.STANDARD, true, true, false, null, t, heavy, false);
                 assertTrue(atk.hitCelebrating, "attacker must celebrate at t=" + t + " heavy=" + heavy);
                 assertTrue(atk.happy > 0.9F, "happy flag must be active at t=" + t);
-                assertJointBounds(atk, "hitCel atk t=" + t);
-                // Arms raised nearly straight up with slight forward tilt (-2.92..-2.76 target, -3.05..-2.65 hard bound).
-                assertTrue(atk.right <= -2.65F && atk.right >= -3.05F, "right arm overhead pitch out of range: " + atk.right);
-                assertTrue(atk.left <= -2.65F && atk.left >= -3.05F, "left arm overhead pitch out of range: " + atk.left);
-                assertTrue(Math.abs(atk.roll) >= 0.18F && Math.abs(atk.roll) <= 0.28F,
-                        "celebration roll out of [0.18, 0.28]: " + atk.roll);
-                assertTrue(atk.elbow >= -0.08F && atk.elbow <= 0.0F, "forearm must remain straight: " + atk.elbow);
+                assertJointBounds(atk, "hitCel atk t=" + t, true);
+                // Pure vertical overhead V-cheer (-3.18..-3.08 rad) with gentle outward splay (0.26..0.38 rad) and straight elbows.
+                assertTrue(atk.right >= -3.18F && atk.right <= -3.08F, "right arm overhead pitch out of range: " + atk.right);
+                assertTrue(atk.left >= -3.18F && atk.left <= -3.08F, "left arm overhead pitch out of range: " + atk.left);
+                assertTrue(Math.abs(atk.roll) >= 0.26F && Math.abs(atk.roll) <= 0.38F,
+                        "celebration roll out of [0.26, 0.38]: " + atk.roll);
+                assertEquals(0.0F, atk.elbow, 1e-4F, "forearm must remain completely straight: " + atk.elbow);
+                assertEquals(0.0F, atk.torso, 1e-4F, "torso must remain upright: " + atk.torso);
                 assertTrue(atk.rightLeg >= -0.12F && atk.leftLeg >= -0.12F, "legs must remain straight (no midair kneel)");
                 minPitch = Math.min(minPitch, Math.min(atk.right, atk.left));
                 maxPitch = Math.max(maxPitch, Math.max(atk.right, atk.left));
@@ -899,12 +916,13 @@ public class MoleRouletteAnimationTest {
 
                 // Mallet grip & head must remain strictly outside skull AABB (neck-origin: X in [-0.25, 0.25], top Y = -0.50).
                 double[] grip = rotateZYX(0, PALM, 0, atk.right, atk.yaw, atk.roll);
-                assertTrue(-5.0 / 16 + grip[0] < -0.35,
+                assertTrue(-5.0 / 16 + grip[0] < -0.40,
                         "mallet grip must stay clear outside skull X at t=" + t + " x=" + (-5.0 / 16 + grip[0]));
                 double[] malletHead = rotateZYX(0, PALM + FINALE_MALLET_SCALE * 10.125 / 16, 0, atk.right, atk.yaw, atk.roll);
-                assertTrue(2.0 / 16 + malletHead[1] < -0.60,
-                        "mallet head must be well above skull top (-0.50) at t=" + t + " y=" + (2.0 / 16 + malletHead[1]));
-                assertTrue(malletHead[2] < -0.15, "mallet must tilt slightly forward ahead of shoulder");
+                assertTrue(2.0 / 16 + malletHead[1] < -0.50,
+                        "mallet head must be above skull top (-0.50) at t=" + t + " y=" + (2.0 / 16 + malletHead[1]));
+                assertTrue(Math.abs(malletHead[2]) <= 0.06,
+                        "mallet must point straight up with zero forward reach at t=" + t + " z=" + malletHead[2]);
 
                 // Victim still holds head in pain with drooping ears for comic contrast.
                 assertEquals(1.0F, vic.pain, 1e-4F);
@@ -925,9 +943,24 @@ public class MoleRouletteAnimationTest {
                     heavy, start, end, minPitch, maxPitch, minRollAbs, maxRollAbs, minElbow, maxElbow, maxHop);
         }
 
-        // Verify real TLM GeckoLib (winefox, foxmaid) & Bedrock (wine_fox_maid) wrist/elbow/mallet heights against skull.
+        // Verify BOTH MATCH_END and RESOLVE_HIT on all 3 real TLM rigs (winefox, foxmaid, wine_fox_maid):
+        // pure vertical (|wristZ - shoulderZ| <= 1.2 px), gentle V-splay (|wristX| > |shoulderX| + 1.5 px),
+        // wristY > headTop (or straight-up limit on foxmaid), and mallet far outside/above skull.
+        Path helperPath = Paths.get("compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/client/MaidBoneAnimHelper.java");
+        if (!Files.exists(helperPath)) helperPath = Paths.get("..").resolve(helperPath);
+        String helperSrc = new String(Files.readAllBytes(helperPath), StandardCharsets.UTF_8);
+        assertTrue(helperSrc.contains("float geoArmInitWeight = rouletteCheer ? 0.0F : 1.0F;"),
+                "GeckoLib cheer must zero arm initial X/Y rotations");
+        assertTrue(helperSrc.contains("float bedrockArmInitWeight = rouletteCheer ? 0.0F : 1.0F;"),
+                "Bedrock cheer must zero arm initial X/Y rotations");
+        assertTrue(helperSrc.contains("\"AllBody\", \"MAllbody\", \"UpBody\", \"MUpBody\", \"UpperBody\", \"MUpperBody\", \"Arm\", \"Arms\""),
+                "GeckoLib cheer must reset ancestor body/arm keyframes");
+
         try (ZipFile jar = new ZipFile("../build/libs-external/touhoulittlemaid-1.5.4-neoforge+mc1.21.1.jar")) {
-            MolePose mid = MolePose.sample(AnimationVariant.STANDARD, true, false, false, null, 50.0F, false, false);
+            Object[][] poses = new Object[][]{
+                    {"MATCH_END", Boolean.TRUE, 0.0F, (float) FINALE, 2.0F},
+                    {"RESOLVE_HIT", Boolean.FALSE, (float) (HIT_CELEBRATE_START + 4), (float) (HIT_CELEBRATE_END - 5), 1.0F}
+            };
             for (Object[] cfg : new Object[][]{
                     {"winefox.json", Boolean.TRUE, 0.65},
                     {"foxmaid.json", Boolean.TRUE, 0.70},
@@ -946,6 +979,7 @@ public class MoleRouletteAnimationTest {
                 JsonObject head = bones.get(geo ? "Head" : "head");
                 JsonObject rArm = bones.get(geo ? "RightArm" : "armRight");
                 JsonObject rFore = bones.get("RightForeArm");
+                JsonObject rHand = bones.get("RightHand");
                 double headTop = -1e9, headHalfW = 0.0;
                 for (com.google.gson.JsonElement ce : head.getAsJsonArray("cubes")) {
                     JsonObject c = ce.getAsJsonObject();
@@ -954,44 +988,98 @@ public class MoleRouletteAnimationTest {
                     headHalfW = Math.max(headHalfW, Math.max(Math.abs(o[0]), Math.abs(o[0] + s[0])));
                 }
                 double[] sp = xyz(rArm, "pivot");
-                double[] gPiv = geo ? new double[]{-sp[0], sp[1], sp[2]} : sp;
-                double rx = geo ? -mid.right : mid.right;
-                double rz = mid.roll;
-                double[] wristOffset;
-                double[] elbowOffset;
-                if (rFore != null) {
-                    double[] fp = xyz(rFore, "pivot");
-                    double[] gFore = geo ? new double[]{-fp[0], fp[1], fp[2]} : fp;
-                    double ymin = 1e9;
-                    for (com.google.gson.JsonElement ce : rFore.getAsJsonArray("cubes")) {
-                        ymin = Math.min(ymin, xyz(ce.getAsJsonObject(), "origin")[1]);
+                for (Object[] pc : poses) {
+                    String poseLabel = (String) pc[0];
+                    boolean isFinale = (Boolean) pc[1];
+                    float tStart = (Float) pc[2], tEnd = (Float) pc[3], tStep = (Float) pc[4];
+                    double maxAbsDZ = 0.0, minDX = 1e9, maxDX = 0.0, minWrY = 1e9, maxWrY = -1e9, minMalY = 1e9, minElY = 1e9;
+                    for (float t = tStart; t <= tEnd; t += tStep) {
+                        MolePose mp = isFinale
+                                ? MolePose.sample(AnimationVariant.STANDARD, true, false, true, null, t)
+                                : MolePose.sample(AnimationVariant.STANDARD, true, false, false, null, t, false, false);
+                        double[] shPos;
+                        double[] elbowPos;
+                        double[] wristPos;
+                        double handTipY;
+                        double straightMaxY;
+                        if (geo) {
+                            // GeckoLib (+Y up, GeoBuilder negates pivot.x and rot.x/rot.y, keeps rot.z).
+                            shPos = new double[]{-sp[0], sp[1], sp[2]};
+                            double rx = -mp.right, ry = -mp.yaw, rz = mp.roll;
+                            double[] fp = xyz(rFore, "pivot");
+                            double[] gFore = {-fp[0], fp[1], fp[2]};
+                            double[] hp = rHand != null ? xyz(rHand, "pivot") : new double[]{fp[0], sp[1], fp[2]};
+                            double[] gHand = {-hp[0], hp[1], hp[2]};
+                            double ymin = 1e9;
+                            for (com.google.gson.JsonElement ce : rFore.getAsJsonArray("cubes")) {
+                                ymin = Math.min(ymin, xyz(ce.getAsJsonObject(), "origin")[1]);
+                            }
+                            if (rHand != null) {
+                                for (com.google.gson.JsonElement ce : rHand.getAsJsonArray("cubes")) {
+                                    ymin = Math.min(ymin, xyz(ce.getAsJsonObject(), "origin")[1]);
+                                }
+                            }
+                            double[] eLoc = {gFore[0] - shPos[0], gFore[1] - shPos[1], gFore[2] - shPos[2]};
+                            double[] wRelFore = {gHand[0] - gFore[0], gHand[1] - gFore[1], gHand[2] - gFore[2]};
+                            double[] wRotFore = rotateZYX(wRelFore[0], wRelFore[1], wRelFore[2], -mp.elbow, 0, 0);
+                            double[] eOff = rotateZYX(eLoc[0], eLoc[1], eLoc[2], rx, ry, rz);
+                            double[] wOff = rotateZYX(eLoc[0] + wRotFore[0], eLoc[1] + wRotFore[1], eLoc[2] + wRotFore[2], rx, ry, rz);
+                            double[] tipOff = rotateZYX(0, ymin - sp[1], 0, rx, ry, rz);
+                            elbowPos = new double[]{shPos[0] + eOff[0], shPos[1] + eOff[1], shPos[2] + eOff[2]};
+                            wristPos = new double[]{shPos[0] + wOff[0], shPos[1] + wOff[1], shPos[2] + wOff[2]};
+                            handTipY = shPos[1] + tipOff[1];
+                            straightMaxY = shPos[1] + (sp[1] - hp[1]) * Math.cos(Math.abs(mp.roll));
+                        } else {
+                            // Bedrock (+Y down in MC entity model space; JSON is +Y up -> y_down = 24 - y_up).
+                            shPos = sp;
+                            double bPivY = 24.0 - sp[1];
+                            double ymin = 1e9;
+                            for (com.google.gson.JsonElement ce : rArm.getAsJsonArray("cubes")) {
+                                ymin = Math.min(ymin, xyz(ce.getAsJsonObject(), "origin")[1]);
+                            }
+                            double armLen = sp[1] - ymin;
+                            double[] eOff = rotateZYX(0, armLen * 0.5, 0, mp.right, mp.yaw, mp.roll);
+                            double[] wOff = rotateZYX(0, armLen, 0, mp.right, mp.yaw, mp.roll);
+                            elbowPos = new double[]{shPos[0] + eOff[0], 24.0 - (bPivY + eOff[1]), shPos[2] + eOff[2]};
+                            wristPos = new double[]{shPos[0] + wOff[0], 24.0 - (bPivY + wOff[1]), shPos[2] + wOff[2]};
+                            handTipY = wristPos[1];
+                            straightMaxY = shPos[1] + armLen * Math.cos(Math.abs(mp.roll));
+                        }
+                        double dX = Math.abs(wristPos[0]) - Math.abs(shPos[0]);
+                        double dZ = wristPos[2] - shPos[2];
+                        double eDZ = elbowPos[2] - shPos[2];
+                        double dirX = wristPos[0] - elbowPos[0], dirY = wristPos[1] - elbowPos[1], dirZ = wristPos[2] - elbowPos[2];
+                        double dl = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
+                        double malletExtPx = 10.125 * FINALE_MALLET_SCALE / scale;
+                        double malletY = wristPos[1] + dirY / dl * malletExtPx;
+                        double malletX = Math.abs(wristPos[0] + dirX / dl * malletExtPx);
+
+                        String tag = modelFile + " " + poseLabel + " t=" + t;
+                        assertTrue(Math.abs(dZ) <= 1.2, tag + " wrist forward/back Z drift > 1.2 px: dZ=" + dZ);
+                        assertTrue(Math.abs(eDZ) <= 1.2, tag + " elbow forward/back Z drift > 1.2 px: eDZ=" + eDZ);
+                        assertTrue(dX > 1.5, tag + " wrist must splay outward > +1.5 px from shoulder: dX=" + dX);
+                        assertTrue(Math.abs(wristPos[0]) > headHalfW, tag + " wrist must clear skull width: |wX|=" + Math.abs(wristPos[0]) + " headHalfW=" + headHalfW);
+                        assertTrue(elbowPos[1] > shPos[1] + 3.0, tag + " elbow must rise sharply above shoulder: elY=" + elbowPos[1]);
+                        if ("foxmaid.json".equals(modelFile)) {
+                            assertTrue(Math.abs(wristPos[1] - straightMaxY) <= 0.25 && handTipY > headTop,
+                                    tag + " foxmaid must reach straight-up limit with handTip above headTop: wrY=" + wristPos[1]
+                                            + " limit=" + straightMaxY + " tipY=" + handTipY + " headTop=" + headTop);
+                        } else {
+                            assertTrue(wristPos[1] > headTop, tag + " wristY must exceed headTop: wrY=" + wristPos[1] + " headTop=" + headTop);
+                        }
+                        assertTrue(malletY > headTop + 2.0 && malletX > headHalfW,
+                                tag + " mallet must stay far above/outside skull: malY=" + malletY + " malX=" + malletX + " headTop=" + headTop);
+                        maxAbsDZ = Math.max(maxAbsDZ, Math.abs(dZ));
+                        minDX = Math.min(minDX, dX);
+                        maxDX = Math.max(maxDX, dX);
+                        minWrY = Math.min(minWrY, wristPos[1]);
+                        maxWrY = Math.max(maxWrY, wristPos[1]);
+                        minMalY = Math.min(minMalY, malletY);
+                        minElY = Math.min(minElY, elbowPos[1]);
                     }
-                    double[] eLoc = {gFore[0] - gPiv[0], gFore[1] - gPiv[1], gFore[2] - gPiv[2]};
-                    double[] hLoc = {0, ymin - fp[1], 0};
-                    double[] hRot = rotateZYX(hLoc[0], hLoc[1], hLoc[2], geo ? -mid.elbow : mid.elbow, 0, 0);
-                    elbowOffset = rotateZYX(eLoc[0], eLoc[1], eLoc[2], rx, 0, rz);
-                    wristOffset = rotateZYX(eLoc[0] + hRot[0], eLoc[1] + hRot[1], eLoc[2] + hRot[2], rx, 0, rz);
-                } else {
-                    double ymin = 1e9;
-                    for (com.google.gson.JsonElement ce : rArm.getAsJsonArray("cubes")) {
-                        ymin = Math.min(ymin, xyz(ce.getAsJsonObject(), "origin")[1]);
-                    }
-                    double len = sp[1] - ymin;
-                    elbowOffset = rotateZYX(0, -len * 0.5, 0, geo ? -mid.right : -mid.right, 0, geo ? rz : -rz);
-                    wristOffset = rotateZYX(0, -len, 0, geo ? -mid.right : -mid.right, 0, geo ? rz : -rz);
+                    System.out.printf("RIG_CHEER %s %s shY=%.2f headTop=%.2f headHalfW=%.2f elY>=%.2f wrY=[%.2f..%.2f] dX=[+%.2f..+%.2f] max|dZ|=%.3f malY>=%.2f%n",
+                            modelFile, poseLabel, sp[1], headTop, headHalfW, minElY, minWrY, maxWrY, minDX, maxDX, maxAbsDZ, minMalY);
                 }
-                double elbowY = gPiv[1] + elbowOffset[1];
-                double wristY = gPiv[1] + wristOffset[1];
-                double wristX = Math.abs(gPiv[0] + wristOffset[0]);
-                double dirX = wristOffset[0] - elbowOffset[0], dirY = wristOffset[1] - elbowOffset[1], dirZ = wristOffset[2] - elbowOffset[2];
-                double dl = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
-                double malletExtPx = 10.125 * FINALE_MALLET_SCALE / scale;
-                double malletY = wristY + dirY / dl * malletExtPx;
-                assertTrue(wristX > headHalfW, modelFile + " wrist must clear skull width: wristX=" + wristX + " skull=" + headHalfW);
-                assertTrue(malletY > headTop + 2.0, modelFile + " mallet must rise well above head top: malletY=" + malletY + " headTop=" + headTop);
-                assertTrue(elbowY > gPiv[1] + 3.0, modelFile + " elbow must point sharply upward: elbowY=" + elbowY + " shoulderY=" + gPiv[1]);
-                System.out.printf("RIG_CHEER %s shoulderY=%.2f elbowY=%.2f wristY=%.2f headTop=%.2f wristX=%.2f (headHalfW=%.2f) malletY=%.2f%n",
-                        modelFile, gPiv[1], elbowY, wristY, headTop, wristX, headHalfW, malletY);
             }
         }
     }
