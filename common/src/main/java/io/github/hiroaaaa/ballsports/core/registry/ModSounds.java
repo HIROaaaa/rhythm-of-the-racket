@@ -194,4 +194,37 @@ public final class ModSounds {
 	public static Map<String, SoundEvent> getRegisteredVoiceSlots() {
 		return Collections.unmodifiableMap(VOICE_BY_SLOT);
 	}
+
+	public static boolean isMahjongVoiceSound(net.minecraft.util.Identifier id) {
+		if (id == null || !"ballsports".equals(id.getNamespace())) {
+			return false;
+		}
+		String path = id.getPath();
+		if (path == null || !path.startsWith("mahjong.voice.")) {
+			return false;
+		}
+		return forMahjongVoiceSlot(path.substring("mahjong.voice.".length())) != null;
+	}
+
+	public static int mahjongVoicePriority(net.minecraft.util.Identifier id) {
+		if (id == null || !"ballsports".equals(id.getNamespace())) {
+			return 0;
+		}
+		String path = id.getPath();
+		if (path == null || !path.startsWith("mahjong.voice.")) {
+			return 0;
+		}
+		String slot = path.substring("mahjong.voice.".length());
+		if ("tsumo".equals(slot) || "ron".equals(slot) || "mangan".equals(slot)
+			|| "haneman".equals(slot) || "baiman".equals(slot)
+			|| "sanbaiman".equals(slot) || "yakuman".equals(slot)) {
+			return 3;
+		}
+		if ("riichi".equals(slot) || "double_riichi".equals(slot) || "kan".equals(slot)
+			|| "rinshan".equals(slot) || "chankan".equals(slot)
+			|| "haitei".equals(slot) || "tenpai".equals(slot)) {
+			return 2;
+		}
+		return 1;
+	}
 }

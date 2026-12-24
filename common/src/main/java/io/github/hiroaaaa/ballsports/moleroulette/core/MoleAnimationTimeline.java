@@ -6,6 +6,7 @@ public final class MoleAnimationTimeline {
 
     public static final int WINDUP = 16, IMPACT = 22, RELEASE = 28, SINK = 124, HIT_END = 140;
     public static final int HIT_HOLD = WINDUP - 1, HIT_SNAP = IMPACT - 3, RELEASE_HEAVY = RELEASE + 2;
+    public static final int HIT_CELEBRATE_START = RELEASE + 6, HIT_CELEBRATE_END = HIT_END - 8;
     public static final int GRAB = 16, TUG_ONE = 30, TUG_TWO = 62, POP = 78, SPIN = 94,
             FLING = 190, FOX_LAND = 208, PULL_END = 328;
     public static final int EMERGE = 30, COUNTER = 44, LAUNCH = 50, LAND = 68, SPLAT_HOLD = 14,
@@ -47,6 +48,11 @@ public final class MoleAnimationTimeline {
     /** Hold end tick for hammer impact (heavy mallet freezes 2 ticks longer). */
     public static int hitstopEnd(boolean heavy) {
         return heavy ? RELEASE_HEAVY : RELEASE;
+    }
+
+    /** First tick where the attacker transitions from follow-through into the held-mallet hit celebration. */
+    public static int hitCelebrateStart(boolean heavy) {
+        return hitstopEnd(heavy) + 6;
     }
 
     /** Crisp high-frequency hitstop micro-vibration bounded within +/-0.055 blocks. */

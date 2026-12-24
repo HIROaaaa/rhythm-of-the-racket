@@ -1889,6 +1889,7 @@
   "button.ballsports.mahjong.auto_discard_active": "Auto-Discarding (Click to Cancel)",
   "message.ballsports.mahjong.auto_discard_on": "Auto-discard enabled: auto tsumogiri & pass calls, auto-win on Hu",
   "message.ballsports.mahjong.auto_discard_off": "Auto-discard cancelled; manual control restored",
+  "message.ballsports.mahjong.auto_discard_paused": "Auto-discard paused (Hu/Kong or deal-in warning); manual control restored",
   "hud.ballsports.mahjong.auto_discard_badge": "[%s/Center] Auto Discard",
   "hud.ballsports.mahjong.auto_discard_active_badge": "Auto-Discarding ([%s] or RClick Center to cancel)",
   "hud.ballsports.mahjong.auto_discard_sub_idle": "Tsumogiri & auto-pass · Auto Hu",

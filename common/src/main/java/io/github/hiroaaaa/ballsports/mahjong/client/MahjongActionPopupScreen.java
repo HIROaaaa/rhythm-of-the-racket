@@ -430,6 +430,9 @@ public class MahjongActionPopupScreen extends Screen {
                 if (skill == MahjongSkill.ORBIT_SHIFT || skill == MahjongSkill.SPIRIT_SAFEGUARD
                     || skill == MahjongSkill.CELESTIAL_GLIMPSE) sendSkill(-1, -1, -1);
                 else {
+                    if (view.isViewerAutoDiscard()) {
+                        MahjongNetwork.sendToServer(C2SMahjongActionPacket.toggleAutoDiscard(tablePos));
+                    }
                     selectingSkill = true;
                     skillSlot = -1;
                     cutPage = 0;

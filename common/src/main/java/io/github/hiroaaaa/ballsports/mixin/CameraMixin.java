@@ -71,21 +71,27 @@ public abstract class CameraMixin {
 				if (anim == null) return;
 				Vec3d[] whip = MoleRouletteClientAnimator.whipCamera(anim,
 						(from, to) -> ballsports$sightlineClear(mc, focusedEntity, from, to));
-				Vec3d[] sideCands = MoleRouletteClientAnimator.sideCameraCandidates(anim);
+				Vec3d[] bonk = whip == null ? MoleRouletteClientAnimator.bonkCamera(anim,
+						(from, to) -> ballsports$sightlineClear(mc, focusedEntity, from, to)) : null;
+				Vec3d[] sideCands = (whip == null && bonk == null) ? MoleRouletteClientAnimator.sideCameraCandidates(anim) : null;
 				Vec3d focus;
 				Vec3d eye;
 				if (sideCands != null) {
-					// Smart wall flip: try primary 90-deg side, then flip to opposite 90-deg side BEFORE lifting/zooming.
+					// Smart wall flip: try preferred low-pitch side/front, flip to opposite side/angled low shots, never overhead.
 					focus = sideCands[0];
 					final Vec3d fRef = focus;
-					double[][] rel = new double[][]{
-							{focus.x, focus.y, focus.z},
-							{sideCands[1].x, sideCands[1].y, sideCands[1].z},
-							{sideCands[2].x, sideCands[2].y, sideCands[2].z}
-					};
+					double[][] rel = new double[sideCands.length][3];
+					for (int i = 0; i < sideCands.length; i++) {
+						rel[i][0] = sideCands[i].x;
+						rel[i][1] = sideCands[i].y;
+						rel[i][2] = sideCands[i].z;
+					}
 					double[] picked = io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry.chooseSideCamera(
 							rel, pt -> ballsports$sightlineClear(mc, focusedEntity, fRef, new Vec3d(pt[0], pt[1], pt[2])));
 					eye = new Vec3d(picked[0], picked[1], picked[2]);
+				} else if (bonk != null) {
+					focus = bonk[0];
+					eye = bonk[1];
 				} else {
 					if (whip != null && whip.length == 0) return;
 					Vec3d[] shot = whip != null ? whip : MoleRouletteClientAnimator.camera(anim);
@@ -107,13 +113,20 @@ public abstract class CameraMixin {
                         }
 						for (int i = 0; i < 8 && eye == null; i++) {
 							Vec3d offset = ray;
-							if (wall && i%2 != 0) {
-								offset = new Vec3d(anim.flight.nx == 0 ? -ray.x : ray.x, ray.y,
-										anim.flight.nz == 0 ? -ray.z : ray.z);
-							} else if (!wall && i >= 4) {
-								offset = ray.rotateY((i%2 == 0 ? 1 : -1)*(i < 6 ? 1.05F : 2.1F));
+							double lift = 0.0;
+							if (wall) {
+								if (i%2 != 0) {
+									offset = new Vec3d(anim.flight.nx == 0 ? -ray.x : ray.x, ray.y,
+											anim.flight.nz == 0 ? -ray.z : ray.z);
+								}
+								lift = (i / 2) * 0.45;
+							} else {
+								// Prefer horizontal flips & azimuth turns at the same low elevation before any slight lift.
+								if (i == 1) offset = ray.rotateY((float)Math.PI);
+								else if (i >= 2 && i < 6) offset = ray.rotateY((i%2 == 0 ? 1 : -1) * (i < 4 ? 0.70F : 1.40F));
+								else if (i >= 6) lift = (i - 5) * 0.25;
 							}
-							Vec3d candidate = focus.add(offset).add(0, (wall ? i/2 : i%4)*.75, 0);
+							Vec3d candidate = focus.add(offset).add(0, lift, 0);
 							if (ballsports$sightlineClear(mc, focusedEntity, focus, candidate)) eye = candidate;
 						}
 						if (eye == null) return;

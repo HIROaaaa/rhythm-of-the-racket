@@ -574,10 +574,20 @@ public class MoleRouletteAnimationTest {
                 assertTrue(dotB < 0.25, "flipped sideB not perpendicular: dot=" + dotB);
                 assertTrue((dxA * dxB + dzA * dzB) < 0.0, "sideB must be on opposite side of strike axis");
 
-                // Wine Fox tail whip camera must be elevated (+2.35..+2.75 above deck) on oblique clear side.
+                // When ALL side candidates are obstructed, chooseSideCamera must stay low (never overhead God view).
+                double[][] extKick = MoleRouletteGeometry.kickCameraCandidates(hole, yaw, kickerPos);
+                double[] fallback = MoleRouletteGeometry.chooseSideCamera(extKick, pt -> false);
+                assertTrue(fallback[1] <= MoleRouletteGeometry.DECK_Y + 1.50,
+                        "kick fallback must never escalate overhead: " + (fallback[1] - MoleRouletteGeometry.DECK_Y));
+
+                // Wine Fox tail whip sweep camera must stay low (DECK_Y + 1.55..1.85, pitch 12..18 deg).
                 double[][] wc = MoleRouletteGeometry.whipCameraCandidates(hole, yaw);
                 double wLift = wc[1][1] - MoleRouletteGeometry.DECK_Y;
-                assertTrue(wLift >= 2.35 && wLift <= 2.75, "whip camera height above deck=" + wLift);
+                assertTrue(wLift >= 1.55 && wLift <= 1.85, "whip camera height above deck=" + wLift);
+                double wDist = Math.hypot(wc[1][0] - wc[0][0], wc[1][2] - wc[0][2]);
+                assertTrue(wDist >= 3.8 && wDist <= 4.3, "whip camera dist=" + wDist);
+                double wPitch = Math.toDegrees(Math.atan2(wc[1][1] - wc[0][1], wDist));
+                assertTrue(wPitch >= 12.0 && wPitch <= 18.0, "whip sweep pitch deg=" + wPitch);
             }
         }
         System.out.println("KICK_SIDE_CAM maxAbsDot=" + maxAbsDot);
@@ -809,17 +819,21 @@ public class MoleRouletteAnimationTest {
                 final double axis = Math.PI*quadrant/2;
                 assertTrue(MoleRouletteGeometry.clearWhipCamera(shots, i ->
                         (shots[i][0]-shots[0][0])*Math.cos(axis)
-                        + (shots[i][2]-shots[0][2])*Math.sin(axis) > 4.45*Math.cos(Math.PI/4)) > 0);
+                        + (shots[i][2]-shots[0][2])*Math.sin(axis) > 3.8*Math.cos(Math.PI/3)) > 0);
             }
             assertEquals(2, MoleRouletteGeometry.clearWhipCamera(shots, i -> i != 1));
             assertEquals(-1, MoleRouletteGeometry.clearWhipCamera(shots, i -> false));
             double[] focus = shots[0];
-            assertEquals(MoleRouletteGeometry.DECK_Y + 1.05, focus[1], 1e-6);
+            assertEquals(MoleRouletteGeometry.DECK_Y + 0.85, focus[1], 1e-6);
             for (int i=1; i<shots.length; i++) {
                 double[] eye = shots[i];
                 double dx=focus[0]-eye[0], dy=focus[1]-eye[1], dz=focus[2]-eye[2];
-                assertTrue(Math.hypot(dx,dz)>=4.3 && Math.hypot(dx,dz)<=5);
-                assertTrue(eye[1] > MoleRouletteGeometry.DECK_Y+2);
+                double horiz = Math.hypot(dx,dz);
+                assertTrue(horiz>=3.8 && horiz<=4.3, "horiz=" + horiz);
+                double height = eye[1] - MoleRouletteGeometry.DECK_Y;
+                assertTrue(height >= 1.55 && height <= 1.85, "height=" + height);
+                double pitch = Math.toDegrees(Math.atan2(eye[1] - focus[1], horiz));
+                assertTrue(pitch >= 10.5 && pitch <= 18.0, "pitch=" + pitch);
                 for (float tick=WHIP_EMERGE; tick<=WHIP_LAUNCH; tick+=.5F) {
                     double[] fox = MoleRouletteGeometry.counterPosition(hole,hole,yaw,AnimationVariant.WINE_FOX_TAIL_WHIP,tick);
                     double[] tip = MoleRouletteGeometry.whipTip(hole,yaw,tick);
@@ -830,12 +844,140 @@ public class MoleRouletteAnimationTest {
                         double x=point[0]-eye[0], y=visibleY-eye[1], z=point[2]-eye[2];
                         double dot=(x*dx+y*dy+z*dz)/Math.sqrt((x*x+y*y+z*z)*(dx*dx+dy*dy+dz*dz));
                         maxAngle=Math.max(maxAngle,Math.toDegrees(Math.acos(Math.min(1,dot))));
-                        assertTrue(dot > Math.cos(Math.toRadians(35)), "tick="+tick+" angle="+maxAngle);
+                        assertTrue(dot > Math.cos(Math.toRadians(36)), "tick="+tick+" angle="+maxAngle);
                     }
                 }
             }
         }
         System.out.println("WHIP_PANORAMA maxAngle="+maxAngle);
+    }
+
+    @Test
+    void hitCelebrationPoseSkullClearanceWineFoxDetailsAndKoGuard() {
+        for (boolean heavy : new boolean[]{false, true}) {
+            int start = hitCelebrateStart(heavy);
+            int end = HIT_CELEBRATE_END;
+            float maxHop = 0.0F;
+            float maxTailWag = 0.0F;
+            float minEarDrop = 0.0F;
+            for (float t = start + 6; t <= end - 8; t += 0.5F) {
+                MolePose atk = MolePose.sample(AnimationVariant.STANDARD, true, false, false, null, t, heavy, false);
+                MolePose vic = MolePose.sample(AnimationVariant.STANDARD, true, true, false, null, t, heavy, false);
+                assertTrue(atk.hitCelebrating, "attacker must celebrate at t=" + t + " heavy=" + heavy);
+                assertTrue(atk.happy > 0.9F, "happy flag must be active at t=" + t);
+                assertJointBounds(atk, "hitCel atk t=" + t);
+                assertTrue(atk.right <= -2.15F, "right arm holding mallet must be raised high: " + atk.right);
+                assertTrue(atk.left <= -1.75F, "left arm must wave high: " + atk.left);
+                assertTrue(atk.rightLeg >= -0.12F && atk.leftLeg >= -0.12F, "legs must remain straight (no midair kneel)");
+                maxHop = Math.max(maxHop, atk.hop);
+                maxTailWag = Math.max(maxTailWag, atk.tailWag);
+                minEarDrop = Math.min(minEarDrop, atk.earDrop);
+
+                // Mallet grip & head must remain strictly outside skull bounding box across the whole celebration.
+                for (double dist : new double[]{PALM, PALM + FINALE_MALLET_SCALE * 10.125 / 16}) {
+                    double[] offset = rotateZYX(0, dist, 0, atk.right, atk.yaw, atk.roll);
+                    assertTrue(-5.0 / 16 + offset[0] < -0.55,
+                            "mallet must clear skull at t=" + t + " x=" + (-5.0 / 16 + offset[0]));
+                    assertTrue(offset[1] < 0 && offset[2] < 0, "mallet must be raised above and ahead of shoulder");
+                }
+
+                // Victim still holds head in pain with drooping ears for comic contrast.
+                assertEquals(1.0F, vic.pain, 1e-4F);
+                assertTrue(vic.earDrop > 0.95F);
+                assertFalse(vic.hitCelebrating);
+
+                // KO blow (terminal=true) must NOT trigger hit celebration so it transitions directly to MATCH_END.
+                MolePose koAtk = MolePose.sample(AnimationVariant.STANDARD, true, false, false, null, t, heavy, true);
+                assertFalse(koAtk.hitCelebrating);
+                assertEquals(0.0F, koAtk.happy, 1e-5F);
+                assertEquals(0.0F, koAtk.hop, 1e-5F);
+                assertEquals(0.0F, koAtk.tailWag, 1e-5F);
+            }
+            assertTrue(maxHop >= 0.10F, "attacker must visibly hop during celebration, maxHop=" + maxHop);
+            assertTrue(maxTailWag >= 0.65F, "Wine Fox tail must wag cheerfully, maxTailWag=" + maxTailWag);
+            assertTrue(minEarDrop <= -0.25F, "Wine Fox ears must perk upright, minEarDrop=" + minEarDrop);
+            System.out.printf("HIT_CEL heavy=%s window=[%d..%d] maxHop=%.3f maxTailWag=%.3f minEarDrop=%.3f%n",
+                    heavy, start, end, maxHop, maxTailWag, minEarDrop);
+        }
+    }
+
+    @Test
+    void allTwelveCounterOrientationsHaveDistinctLowPitchCameras() {
+        Set<String> kickAz = new HashSet<>(), bonkAz = new HashSet<>(),
+                whipFrontAz = new HashSet<>(), whipSweepAz = new HashSet<>(),
+                hitCelAz = new HashSet<>();
+        double kickMinP = 99, kickMaxP = -99, bonkMinP = 99, bonkMaxP = -99,
+                wfMinP = 99, wfMaxP = -99, wsMinP = 99, wsMaxP = -99, hcMinP = 99, hcMaxP = -99;
+        for (int yaw : new int[]{0, 90, 180, 270}) {
+            for (int hole = 0; hole < 3; hole++) {
+                int strike = (hole + 1) % 3;
+                // DODGE_TAUNT
+                double[] kp = MoleRouletteGeometry.counterPosition(hole, strike, yaw,
+                        AnimationVariant.DODGE_TAUNT, KICK_CONTACT);
+                double[][] kc = MoleRouletteGeometry.kickCameraCandidates(hole, yaw, kp);
+                double kDist = Math.hypot(kc[1][0] - kc[0][0], kc[1][2] - kc[0][2]);
+                double kPitch = Math.toDegrees(Math.atan2(kc[1][1] - kc[0][1], kDist));
+                double kHeight = kc[1][1] - MoleRouletteGeometry.DECK_Y;
+                assertTrue(kDist >= 3.4 && kDist <= 3.9, "kick dist=" + kDist);
+                assertTrue(kHeight >= 1.15 && kHeight <= 1.38, "kick h=" + kHeight);
+                assertTrue(kPitch >= 6.0 && kPitch <= 18.0, "kick pitch=" + kPitch);
+                kickMinP = Math.min(kickMinP, kPitch); kickMaxP = Math.max(kickMaxP, kPitch);
+                kickAz.add(Math.round(Math.toDegrees(Math.atan2(kc[1][0] - kc[0][0], kc[1][2] - kc[0][2]))) + "");
+
+                // MAID_BONK
+                double[][] bc = MoleRouletteGeometry.bonkCameraCandidates(hole, strike, yaw);
+                double bDist = Math.hypot(bc[1][0] - bc[0][0], bc[1][2] - bc[0][2]);
+                double bPitch = Math.toDegrees(Math.atan2(bc[1][1] - bc[0][1], bDist));
+                double bHeight = bc[1][1] - MoleRouletteGeometry.DECK_Y;
+                assertTrue(bDist >= 3.2 && bDist <= 3.8, "bonk dist=" + bDist);
+                assertTrue(bHeight >= 1.30 && bHeight <= 1.58, "bonk h=" + bHeight);
+                assertTrue(bPitch >= 6.0 && bPitch <= 18.0, "bonk pitch=" + bPitch);
+                // Confirm anti-wall flips to opposite side of attacker rear axis without lifting overhead.
+                double[] bFlip = MoleRouletteGeometry.chooseSideCamera(bc, pt ->
+                        Math.hypot(pt[0] - bc[1][0], pt[2] - bc[1][2]) > 0.5);
+                assertArrayEquals(bc[2], bFlip, 1e-6);
+                bonkMinP = Math.min(bonkMinP, bPitch); bonkMaxP = Math.max(bonkMaxP, bPitch);
+                bonkAz.add(Math.round(Math.toDegrees(Math.atan2(bc[1][0] - bc[0][0], bc[1][2] - bc[0][2]))) + "");
+
+                // WINE_FOX_TAIL_WHIP Stage 1 (front 3/4 smug portrait)
+                double[][] wfc = MoleRouletteGeometry.whipFrontCameraCandidates(hole, yaw);
+                double wfDist = Math.hypot(wfc[1][0] - wfc[0][0], wfc[1][2] - wfc[0][2]);
+                double wfPitch = Math.toDegrees(Math.atan2(wfc[1][1] - wfc[0][1], wfDist));
+                double wfHeight = wfc[1][1] - MoleRouletteGeometry.DECK_Y;
+                assertTrue(wfDist >= 2.8 && wfDist <= 3.4, "whipFront dist=" + wfDist);
+                assertTrue(wfHeight >= 1.15 && wfHeight <= 1.45, "whipFront h=" + wfHeight);
+                assertTrue(wfPitch >= 6.0 && wfPitch <= 18.0, "whipFront pitch=" + wfPitch);
+                wfMinP = Math.min(wfMinP, wfPitch); wfMaxP = Math.max(wfMaxP, wfPitch);
+                whipFrontAz.add(Math.round(Math.toDegrees(Math.atan2(wfc[1][0] - wfc[0][0], wfc[1][2] - wfc[0][2]))) + "");
+
+                // WINE_FOX_TAIL_WHIP Stage 2 (sweep side)
+                double[][] wsc = MoleRouletteGeometry.whipCameraCandidates(hole, yaw);
+                double wsDist = Math.hypot(wsc[1][0] - wsc[0][0], wsc[1][2] - wsc[0][2]);
+                double wsPitch = Math.toDegrees(Math.atan2(wsc[1][1] - wsc[0][1], wsDist));
+                double wsHeight = wsc[1][1] - MoleRouletteGeometry.DECK_Y;
+                assertTrue(wsDist >= 3.8 && wsDist <= 4.3, "whipSweep dist=" + wsDist);
+                assertTrue(wsHeight >= 1.55 && wsHeight <= 1.85, "whipSweep h=" + wsHeight);
+                assertTrue(wsPitch >= 12.0 && wsPitch <= 18.0, "whipSweep pitch=" + wsPitch);
+                wsMinP = Math.min(wsMinP, wsPitch); wsMaxP = Math.max(wsMaxP, wsPitch);
+                whipSweepAz.add(Math.round(Math.toDegrees(Math.atan2(wsc[1][0] - wsc[0][0], wsc[1][2] - wsc[0][2]))) + "");
+
+                // RESOLVE_HIT celebrate camera
+                double[][] hc = MoleRouletteGeometry.hitCelebrateCamera(hole, yaw);
+                double hcDist = Math.hypot(hc[1][0] - hc[0][0], hc[1][2] - hc[0][2]);
+                double hcPitch = Math.toDegrees(Math.atan2(hc[1][1] - hc[0][1], hcDist));
+                hcMinP = Math.min(hcMinP, hcPitch); hcMaxP = Math.max(hcMaxP, hcPitch);
+                hitCelAz.add(Math.round(Math.toDegrees(Math.atan2(hc[1][0] - hc[0][0], hc[1][2] - hc[0][2]))) + "");
+            }
+        }
+        // Every move must rotate across distinct world azimuths across 3 holes x 4 facings.
+        assertEquals(12, kickAz.size(), "DODGE_TAUNT must have 12 distinct world azimuths");
+        assertEquals(12, bonkAz.size(), "MAID_BONK must have 12 distinct world azimuths");
+        assertEquals(12, whipFrontAz.size(), "WHIP front must have 12 distinct world azimuths");
+        assertEquals(12, whipSweepAz.size(), "WHIP sweep must have 12 distinct world azimuths");
+        assertEquals(12, hitCelAz.size(), "HIT celebrate must have 12 distinct world azimuths");
+        System.out.printf("CAM_PITCH kick=[%.2f..%.2f] bonk=[%.2f..%.2f] whipFront=[%.2f..%.2f] whipSweep=[%.2f..%.2f] hitCel=[%.2f..%.2f] az=%d/%d/%d/%d/%d%n",
+                kickMinP, kickMaxP, bonkMinP, bonkMaxP, wfMinP, wfMaxP, wsMinP, wsMaxP, hcMinP, hcMaxP,
+                kickAz.size(), bonkAz.size(), whipFrontAz.size(), whipSweepAz.size(), hitCelAz.size());
     }
 
     @Test

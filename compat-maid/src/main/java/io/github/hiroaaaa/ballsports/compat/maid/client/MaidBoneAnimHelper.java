@@ -39,13 +39,30 @@ public final class MaidBoneAnimHelper {
 	}
 
 	private static void expression(Map<String, ?> bones, int id, MolePose p) {
-		if (p.earDrop == 0) return;
+		if (p.earDrop == 0 && p.pain == 0 && p.happy == 0) return;
 		Object left = joint(bones, "Left_ear", "EarL", "FoxEarL", "LeftEar", "earLeft", "ear2");
 		Object right = joint(bones, "Right_ear", "EarR", "FoxEarR", "RightEar", "earRight", "ear");
-		faceJoint(id, left, .48F*p.earDrop, -.73F*p.earDrop, .70F*p.earDrop, 1);
-		faceJoint(id, right, .48F*p.earDrop, .73F*p.earDrop, -.70F*p.earDrop, 1);
-		if (left == null && right == null) faceJoint(id, joint(bones,"Ear","FoxEar","FoxEarA"), p.earDrop,0,0,1);
-		if (p.pain == 0) return;
+		if (p.earDrop != 0) {
+			faceJoint(id, left, .48F*p.earDrop, -.73F*p.earDrop, .70F*p.earDrop, 1);
+			faceJoint(id, right, .48F*p.earDrop, .73F*p.earDrop, -.70F*p.earDrop, 1);
+			if (left == null && right == null) faceJoint(id, joint(bones,"Ear","FoxEar","FoxEarA"), p.earDrop,0,0,1);
+		}
+		if (p.pain == 0) {
+			if (p.happy > 0.01F && (bones.containsKey("xiao") || bones.containsKey("weixiao"))) {
+				String chosen = bones.containsKey("xiao") ? "xiao" : "weixiao";
+				for (String name : new String[]{"kongju","weixiao","jingya","xiao"}) {
+					Object part = bones.get(name);
+					if (!(part instanceof AnimatedGeoBone)) continue;
+					AnimatedGeoBone mouth = (AnimatedGeoBone)part;
+					float z = mouth.getPositionZ();
+					MoleRouletteClientAnimator.afterRender(id, () -> mouth.setPositionZ(z));
+					boolean show = chosen.equals(name);
+					mouth.setPositionZ(show ? -1 : 0);
+					faceJoint(id, mouth,0,0,0,show ? 1 : 0);
+				}
+			}
+			return;
+		}
 		Object eyelids = joint(bones,"blink","Blink");
 		if (eyelids instanceof BedrockPart) {
 			BedrockPart blink = (BedrockPart)eyelids;
@@ -136,8 +153,10 @@ public final class MaidBoneAnimHelper {
 		HashMap<String, BedrockPart> map = model.getModelMap();
 		boolean pull = roulette != null && MoleRouletteClientAnimator.pullVictim(entity.getId());
 		boolean rouletteFinale = roulette != null && MoleRouletteClientAnimator.isFinale(entity.getId());
+		boolean rouletteHitCheer = roulette != null && MoleRouletteClientAnimator.isHitCelebrating(entity.getId());
+		boolean rouletteCheer = rouletteFinale || rouletteHitCheer;
 		MolePose reaction = roulette == null ? null : MoleRouletteClientAnimator.joints(entity.getId());
-		float restWeight = rouletteFinale ? 0 : reaction == null ? 1 : 1-reaction.proud;
+		float restWeight = rouletteCheer ? 0 : reaction == null ? 1 : 1-Math.max(reaction.proud, reaction.happy);
 		if (roulette != null) {
 			MoleRouletteClientAnimator.markBoneMallet(entity.getId());
 			BedrockPart right = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
@@ -174,7 +193,7 @@ public final class MaidBoneAnimHelper {
 			// A rigid sleeve has no elbow pivot. Keep its palm beside the hip.
 			if (rightFore == null) pose.rightArmRotZ -= .67F * reaction.proud;
 			if (leftFore == null) pose.leftArmRotZ += .67F * reaction.proud;
-			if (rouletteFinale || pull || reaction.tailWhipActive > 0 || (reaction.torso < -0.5F && reaction.rightLeg < -0.4F)) {
+			if (rouletteCheer || pull || reaction.tailWhipActive > 0 || (reaction.torso < -0.5F && reaction.rightLeg < -0.4F)) {
 				for (BedrockPart fore : new BedrockPart[]{rightFore, leftFore}) {
 					if (fore == null) continue;
 					fore.xRot = fore.getInitRotX() + reaction.elbow;
@@ -495,8 +514,10 @@ public final class MaidBoneAnimHelper {
 		Map<String, AnimatedGeoBone> bones = model.bones();
 		boolean pull = roulette != null && MoleRouletteClientAnimator.pullVictim(entity.getId());
 		boolean rouletteFinale = roulette != null && MoleRouletteClientAnimator.isFinale(entity.getId());
+		boolean rouletteHitCheer = roulette != null && MoleRouletteClientAnimator.isHitCelebrating(entity.getId());
+		boolean rouletteCheer = rouletteFinale || rouletteHitCheer;
 		MolePose reaction = roulette == null ? null : MoleRouletteClientAnimator.joints(entity.getId());
-		float restWeight = rouletteFinale ? 0 : reaction == null ? 1 : 1-reaction.proud;
+		float restWeight = rouletteCheer ? 0 : reaction == null ? 1 : 1-Math.max(reaction.proud, reaction.happy);
         if (pull) {
             // Parent idle transforms would otherwise move both the face and tail attachment.
             for (String name : new String[]{"Root","AllBody","UpBody","MHead","AllHead","Arm","Arms","clothe"}) {
@@ -513,7 +534,7 @@ public final class MaidBoneAnimHelper {
                 parent.setPosition(0,0,0);
             }
         }
-		if (rouletteFinale) {
+		if (rouletteCheer) {
 			MaidMoleMalletHelper.rememberGeckoModel(entity.getId(), model);
 			MoleRouletteClientAnimator.afterRender(entity.getId(), () -> MaidMoleMalletHelper.forgetGeckoModel(entity.getId()));
 		}
@@ -546,7 +567,7 @@ public final class MaidBoneAnimHelper {
 						limb.getInitialSnapshot().rotationValueY,
 						limb.getInitialSnapshot().rotationValueZ);
 			}
-			if (rouletteFinale) {
+			if (rouletteCheer) {
 				for (AnimatedGeoBone fore : new AnimatedGeoBone[]{rFore, lFore}) {
 					if (fore == null) continue;
 					fore.setRotation(fore.getInitialSnapshot().rotationValueX,
@@ -633,7 +654,7 @@ public final class MaidBoneAnimHelper {
 					initY - pose.rightArmRotY,
 					(restWeight * initZ) + pose.rightArmRotZ);
 		}
-		if (rightFore != null && !rouletteFinale) {
+		if (rightFore != null && !rouletteCheer) {
 			rightFore.setRotationX(rightFore.getInitialSnapshot().rotationValueX - pose.rightForeArmRotX);
 		}
 		if (leftArm != null) {
@@ -646,7 +667,7 @@ public final class MaidBoneAnimHelper {
 					initY - pose.leftArmRotY,
 					(restWeight * initZ) + pose.leftArmRotZ);
 		}
-		if (leftFore != null && !rouletteFinale) {
+		if (leftFore != null && !rouletteCheer) {
 			leftFore.setRotationX(leftFore.getInitialSnapshot().rotationValueX - pose.leftForeArmRotX);
 		}
 		if (body != null) {

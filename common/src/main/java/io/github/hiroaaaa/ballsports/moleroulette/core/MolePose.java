@@ -4,13 +4,22 @@ import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimel
 
 /** Local angles in ModelPart radians, relative to the rig rest pose. */
 public final class MolePose {
-    public float proud, shoulderBack, foreRoll, pain, earDrop, browTilt;
+    public float proud, happy, shoulderBack, foreRoll, pain, earDrop, browTilt;
     public float headYaw, peek, tailTime;
     public float right, left, yaw, roll, rightLeg, leftLeg, torso, torsoYaw, sway, head, tail, hop;
+    public boolean hitCelebrating;
     /** Real multi-segment tail controls: straighten rest curvature, pitch tail root, wave wag, taut tremble. */
     public float tailFlatten, tailRootPitch, tailWag, tailTension;
     /** Real multi-segment whip-crack controls (WINE_FOX_TAIL_WHIP only; fake {@code tail} stays 0). */
     public float tailWhipActive, tailWhipTime, elbow;
+
+    public static boolean isHitCelebrating(AnimationVariant variant, boolean hit, boolean victim,
+                                           boolean finale, boolean terminal, boolean heavy, float t) {
+        if (finale || terminal || !hit || victim || variant != AnimationVariant.STANDARD) {
+            return false;
+        }
+        return t >= hitCelebrateStart(heavy) && t <= HIT_CELEBRATE_END;
+    }
 
     public float peekYaw(int depth) {
         return (tailWag*.53F*(float)Math.sin(tailTime*.43F-depth*.55F)
@@ -26,11 +35,16 @@ public final class MolePose {
 
     public static MolePose sample(AnimationVariant variant, boolean hit, boolean victim, boolean finale,
                                   MoleFlight flight, float t) {
-        return sample(variant, hit, victim, finale, flight, t, false);
+        return sample(variant, hit, victim, finale, flight, t, false, false);
     }
 
     public static MolePose sample(AnimationVariant variant, boolean hit, boolean victim, boolean finale,
                                   MoleFlight flight, float t, boolean heavy) {
+        return sample(variant, hit, victim, finale, flight, t, heavy, false);
+    }
+
+    public static MolePose sample(AnimationVariant variant, boolean hit, boolean victim, boolean finale,
+                                  MoleFlight flight, float t, boolean heavy, boolean terminal) {
         MolePose p = new MolePose();
         boolean fox = variant.isWineFoxSpecial(), pull = hit && fox;
         boolean landed = victim && flight != null && t >= flight.impact;
@@ -321,11 +335,43 @@ public final class MolePose {
                 }
             }
         }
+        if (isHitCelebrating(variant, hit, victim, finale, terminal, heavy, t)) {
+            int celStart = hitCelebrateStart(heavy);
+            float cIn = progress(t, celStart, celStart + 6);
+            float cOut = 1.0F - progress(t, HIT_CELEBRATE_END - 8, HIT_CELEBRATE_END);
+            float c = cIn * cOut;
+            float phase = (t - celStart) * 0.42F;
+            float beatWave = (float)Math.sin(phase);
+            float hopWave = Math.max(0.0F, beatWave);
+            float swayWave = (float)Math.sin(phase * 0.5F);
+            p.hitCelebrating = c > 0.01F;
+            p.happy = c;
+            p.hop = 0.12F * hopWave * c;
+            // Right arm hoists mallet high & outward clear of skull; left arm waves playfully.
+            float cheerRight = -2.36F + 0.12F * beatWave;
+            float cheerLeft = -2.06F - 0.24F * beatWave;
+            float cheerRoll = -0.68F - 0.05F * (float)Math.cos(phase);
+            p.right = p.right * (1.0F - c) + cheerRight * c;
+            p.left = p.left * (1.0F - c) + cheerLeft * c;
+            p.yaw = p.yaw * (1.0F - c);
+            p.roll = p.roll * (1.0F - c) + cheerRoll * c;
+            p.rightLeg = p.rightLeg * (1.0F - c) + (-0.04F - 0.04F * hopWave) * c;
+            p.leftLeg = p.leftLeg * (1.0F - c) + (-0.04F - 0.03F * hopWave) * c;
+            p.torso = p.torso * (1.0F - c) + (-0.04F * hopWave) * c;
+            p.torsoYaw = 0.0F;
+            p.sway = 0.075F * swayWave * c;
+            p.head = p.head * (1.0F - c) + (-0.14F - 0.04F * hopWave) * c;
+            p.headYaw = 0.08F * swayWave * c;
+            // Happy Wine Fox ears (perky & gently quivering) and big wagging real tail chain.
+            p.tailWag = 0.72F * c;
+            p.tailTime = t;
+            p.earDrop = (-0.28F - 0.08F * Math.abs((float)Math.sin(t * 0.72F))) * c;
+        }
         if (hurting(variant, hit, victim, finale, t)) {
             p.pain = finale ? .82F : 1;
             p.earDrop = p.pain * (1.02F + .05F*wave);
             p.browTilt = .32F*p.pain;
-        } else {
+        } else if (!p.hitCelebrating) {
             p.earDrop = -.20F * (finale ? 1 : p.proud);
         }
         p.right = arm(p.right);

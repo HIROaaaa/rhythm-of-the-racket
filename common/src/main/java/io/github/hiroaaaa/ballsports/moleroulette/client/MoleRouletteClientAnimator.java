@@ -54,7 +54,7 @@ public final class MoleRouletteClientAnimator {
         public final boolean terminal;
         final MoleRouletteSfx sfx;
         private Vec3d shotCenter, closeOffset;
-        private Vec3d[] lockedShot;
+        private Vec3d[] lockedShot, lockedWhipFront, lockedBonkShot;
 
         public boolean isTailPull() {
             return !finale && isHit && variant.isWineFoxSpecial();
@@ -66,6 +66,10 @@ public final class MoleRouletteClientAnimator {
 
         public boolean isFlyingKick() {
             return !finale && !isHit && variant == AnimationVariant.DODGE_TAUNT;
+        }
+
+        public boolean isMaidBonk() {
+            return !finale && !isHit && variant == AnimationVariant.MAID_BONK;
         }
 
         ResolveAnim(BlockPos pos, int partnerId, int entityId, int target, int real, int facing, int round, boolean isHit,
@@ -125,7 +129,16 @@ public final class MoleRouletteClientAnimator {
 
     public static boolean shouldDrawWinnerMallet(int id) {
         ResolveAnim a = ENTITY_ANIMS.get(id);
-        return a != null && !a.expired() && a.finale && a.entityId != id;
+        if (a == null || a.expired() || a.entityId == id) return false;
+        if (a.finale) return true;
+        return !a.terminal && a.isHit && a.variant == AnimationVariant.STANDARD
+                && a.tick() >= hitCelebrateStart(a.heavy) && a.tick() <= HIT_END - 2;
+    }
+
+    public static boolean isHitCelebrating(int id) {
+        ResolveAnim a = ENTITY_ANIMS.get(id);
+        return a != null && !a.expired() && a.entityId != id
+                && MolePose.isHitCelebrating(a.variant, a.isHit, false, a.finale, a.terminal, a.heavy, a.tick());
     }
 
     public static boolean isWinnerHeavyMallet(int id) {
@@ -187,7 +200,7 @@ public final class MoleRouletteClientAnimator {
         if (anim == null || anim.expired() || !anim.isFlyingKick() || anim.entityId == entityId) {
             return 0.0F;
         }
-        MolePose raw = MolePose.sample(anim.variant, anim.isHit, false, anim.finale, anim.flight, anim.tick(), anim.heavy);
+        MolePose raw = MolePose.sample(anim.variant, anim.isHit, false, anim.finale, anim.flight, anim.tick(), anim.heavy, anim.terminal);
         return raw.torso < -0.02F ? raw.torso : 0.0F;
     }
 
@@ -203,7 +216,7 @@ public final class MoleRouletteClientAnimator {
             return null;
         }
         MolePose p = MolePose.sample(anim.variant, anim.isHit, anim.entityId == entity.getId(),
-                anim.finale, anim.flight, anim.tick(), anim.heavy);
+                anim.finale, anim.flight, anim.tick(), anim.heavy, anim.terminal);
         float kickTilt = riderKickTilt(anim, entity.getId());
         EntityAnimCache.BonePose out = new EntityAnimCache.BonePose();
         out.swingActive = out.hasHeadOverride = true;
@@ -230,7 +243,7 @@ public final class MoleRouletteClientAnimator {
     }
 
     private static MolePose joints(ResolveAnim a, int id) {
-        MolePose p = MolePose.sample(a.variant, a.isHit, a.entityId == id, a.finale, a.flight, a.tick(), a.heavy);
+        MolePose p = MolePose.sample(a.variant, a.isHit, a.entityId == id, a.finale, a.flight, a.tick(), a.heavy, a.terminal);
         float kickTilt = riderKickTilt(a, id);
         if (kickTilt < -0.02F) {
             // Express legs relative to the tilted entity matrix so rendered world angles stay exact:
@@ -314,6 +327,9 @@ public final class MoleRouletteClientAnimator {
             if (point != null) {
                 Vec3d correction = Vec3d.ofBottomCenter(anim.pos).add(vector(point)).subtract(actor.getLerpedPos(delta));
                 matrices.translate(correction.x, correction.y, correction.z);
+            }
+            if (isHitCelebrating(actor.getId())) {
+                matrices.translate(0, joints(anim, actor.getId()).hop, 0);
             }
         }
         if (f != null && land > 0) {
@@ -426,33 +442,95 @@ public final class MoleRouletteClientAnimator {
     }
 
     /**
-     * Returns {focus, eyePrimary, eyeFlip} for moves requiring strict side-silhouette framing
-     * (DODGE_TAUNT 90-degree side view).
-     * Returns null when the standard cinematic/chase camera should run instead.
+     * Returns {focus, eye0, eye1, ...} for low-pitch camera moves that select the clearest side/angle:
+     * - DODGE_TAUNT: 90-degree side-scrolling fighting camera (EMERGE .. KICK_LAUNCH)
+     * - RESOLVE_HIT (non-KO STANDARD): slightly low front-side celebration two-shot
+     * Returns null when bonk/whip/generic cameras handle the shot.
      */
     public static Vec3d[] sideCameraCandidates(ResolveAnim a) {
-        if (a == null || !a.isFlyingKick()) {
+        if (a == null) {
             return null;
         }
         Vec3d center = Vec3d.ofBottomCenter(a.pos);
         float t = a.tick();
-        if (t >= KICK_CROUCH_END - 2 && t < KICK_LAUNCH) {
+        if (a.isFlyingKick() && t >= EMERGE && t < KICK_LAUNCH) {
             double[] kickerPos = MoleRouletteGeometry.counterPosition(
                     a.resolveRealHole, a.resolveTargetHole, a.facing, a.variant, t);
-            double[][] raw = MoleRouletteGeometry.kickSideCamera(a.resolveRealHole, a.facing, kickerPos, 4.0);
+            double[][] raw = MoleRouletteGeometry.kickCameraCandidates(a.resolveRealHole, a.facing, kickerPos);
             float punch = cameraPunch(t, KICK_CONTACT, false);
+            double shake = t >= KICK_CONTACT && t < KICK_CONTACT + 5 ? 0.09 * (1 - ramp(t, KICK_CONTACT, 5)) : 0.0;
+            Vec3d jitter = new Vec3d(shake * Math.cos(7.2 * t), shake * Math.sin(6.4 * t), 0.0);
+            Vec3d focus = center.add(vector(raw[0]));
+            Vec3d[] out = new Vec3d[raw.length];
+            out[0] = focus;
+            for (int i = 1; i < raw.length; i++) {
+                Vec3d eye = center.add(vector(raw[i]));
+                if (punch > 0) {
+                    eye = eye.add(focus.subtract(eye).normalize().multiply(0.18 * punch));
+                }
+                out[i] = eye.add(jitter);
+            }
+            return out;
+        }
+        if (!a.finale && !a.terminal && a.isHit && a.variant == AnimationVariant.STANDARD
+                && t >= hitstopEnd(a.heavy) + 2 && t < HIT_END - 4) {
+            double[][] raw = MoleRouletteGeometry.hitCelebrateCamera(a.resolveTargetHole, a.facing);
             Vec3d focus = center.add(vector(raw[0]));
             Vec3d eyeA = center.add(vector(raw[1]));
             Vec3d eyeB = center.add(vector(raw[2]));
-            double shake = t >= KICK_CONTACT && t < KICK_CONTACT + 5 ? 0.09 * (1 - ramp(t, KICK_CONTACT, 5)) : 0.0;
-            Vec3d jitter = new Vec3d(shake * Math.cos(7.2 * t), shake * Math.sin(6.4 * t), 0.0);
-            if (punch > 0) {
-                eyeA = eyeA.add(focus.subtract(eyeA).normalize().multiply(0.18 * punch));
-                eyeB = eyeB.add(focus.subtract(eyeB).normalize().multiply(0.18 * punch));
-            }
-            return new Vec3d[]{focus, eyeA.add(jitter), eyeB.add(jitter)};
+            return new Vec3d[]{focus, eyeA, eyeB};
         }
         return null;
+    }
+
+    /**
+     * Low rear-side oblique camera for MAID_BONK (EMERGE .. end), flipping sides around walls
+     * before ever touching height, then smoothly chasing flight after LAUNCH.
+     */
+    public static Vec3d[] bonkCamera(ResolveAnim a, java.util.function.BiPredicate<Vec3d, Vec3d> clear) {
+        if (a == null || !a.isMaidBonk() || a.tick() < EMERGE) return null;
+        if (a.lockedBonkShot == null) {
+            Vec3d center = Vec3d.ofBottomCenter(a.pos);
+            a.shotCenter = center;
+            if (a.flight != null) a.closeOffset = vector(a.flight.closeUp());
+            double[][] raw = MoleRouletteGeometry.bonkCameraCandidates(a.resolveRealHole, a.resolveTargetHole, a.facing);
+            Vec3d focus = center.add(vector(raw[0]));
+            Vec3d chosen = null;
+            for (int i = 1; i < raw.length; i++) {
+                Vec3d cand = center.add(vector(raw[i]));
+                if (clear == null || clear.test(focus, cand)) {
+                    chosen = cand;
+                    break;
+                }
+            }
+            if (chosen == null) chosen = center.add(vector(raw[1]));
+            a.lockedBonkShot = new Vec3d[]{focus, chosen};
+        }
+        float t = a.tick();
+        Vec3d focus = a.lockedBonkShot[0];
+        Vec3d eye = a.lockedBonkShot[1];
+        double shake = t >= COUNTER && t < COUNTER + 5 ? 0.11 * (1 - ramp(t, COUNTER, 5)) : 0.0;
+        float punch = cameraPunch(t, COUNTER, false);
+        MoleFlight f = a.flight;
+        if (f != null && t >= LAUNCH) {
+            Vec3d chase = a.shotCenter.add(vector(f.at(t))).add(0, f.wall() ? .96 : .94 - .55 * ease(t, f.impact - 3, 3), 0);
+            focus = focus.lerp(chase, ease(t, LAUNCH, Math.min(4, Math.max(1, f.impact - LAUNCH))));
+            Vec3d from = eye.subtract(a.lockedBonkShot[0]);
+            Vec3d close = a.closeOffset;
+            double u = ease(t, LAUNCH, Math.max(1, f.impact - LAUNCH));
+            double angle = Math.atan2(from.x, from.z);
+            angle += Math.toRadians(MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(close.x, close.z) - angle))) * u;
+            double radius = from.horizontalLength() * (1 - u) + close.horizontalLength() * u;
+            eye = focus.add(Math.sin(angle) * radius, from.y * (1 - u) + close.y * u, Math.cos(angle) * radius);
+            if (t >= f.impact) {
+                shake = Math.max(shake, 0.14 * (1 - ramp(t, f.impact, 6)));
+                punch = Math.max(punch, cameraPunch(t, f.impact, true));
+            }
+        }
+        if (punch > 0 && eye.subtract(focus).lengthSquared() > 1e-6) {
+            eye = eye.add(focus.subtract(eye).normalize().multiply(0.18 * punch));
+        }
+        return new Vec3d[]{focus, eye.add(shake * Math.cos(7.2 * t), shake * Math.sin(6.4 * t), 0)};
     }
 
     public static Vec3d[] whipCamera(ResolveAnim a, java.util.function.BiPredicate<Vec3d, Vec3d> clear) {
@@ -461,6 +539,18 @@ public final class MoleRouletteClientAnimator {
             Vec3d center = Vec3d.ofBottomCenter(a.pos);
             a.shotCenter = center;
             if (a.flight != null) a.closeOffset = vector(a.flight.closeUp());
+            // Stage 1: eye-level 3/4 front portrait of proud Wine Fox (WHIP_EMERGE .. WHIP_COIL).
+            double[][] frontRaw = MoleRouletteGeometry.whipFrontCameraCandidates(a.resolveRealHole, a.facing);
+            Vec3d frontFocus = center.add(vector(frontRaw[0]));
+            Vec3d frontEye = null;
+            for (int i = 1; i < frontRaw.length; i++) {
+                Vec3d cand = center.add(vector(frontRaw[i]));
+                if (clear == null || clear.test(frontFocus, cand)) {
+                    frontEye = cand;
+                    break;
+                }
+            }
+            // Stage 2: low micro-pitch 3/4 open-side sweep shot (WHIP_COIL .. WHIP_LAUNCH).
             double[][] raw = MoleRouletteGeometry.whipCameraCandidates(a.resolveRealHole, a.facing);
             Vec3d[] shots = new Vec3d[raw.length];
             for (int i = 0; i < raw.length; i++) shots[i] = center.add(vector(raw[i]));
@@ -472,20 +562,39 @@ public final class MoleRouletteClientAnimator {
             double[] hole = MoleRouletteGeometry.holeOffset(a.resolveRealHole,a.facing);
             Vec3d rim = center.add(hole[0],MoleRouletteGeometry.DECK_Y+.2,hole[1]);
             Vec3d chest = center.add(0,4,0), body = fox.add(0,1,0);
-            int selected = MoleRouletteGeometry.clearWhipCamera(raw, i -> clear.test(shots[0], shots[i])
+            int selected = clear == null ? 1 : MoleRouletteGeometry.clearWhipCamera(raw, i -> clear.test(shots[0], shots[i])
                     && clear.test(chest, shots[i]) && clear.test(body, shots[i]) && clear.test(rim, shots[i])
                     && clear.test(tail, shots[i]) && clear.test(sweep, shots[i]));
-            a.lockedShot = selected < 0 ? new Vec3d[0] : new Vec3d[]{shots[0], shots[selected]};
+            if (selected < 0 && clear != null) {
+                // Relax secondary rim/tip rays before giving up so we stay on a low side angle.
+                selected = MoleRouletteGeometry.clearWhipCamera(raw, i -> clear.test(shots[0], shots[i])
+                        && clear.test(body, shots[i]));
+            }
+            a.lockedShot = selected < 0 ? new Vec3d[]{shots[0], shots[1]} : new Vec3d[]{shots[0], shots[selected]};
+            a.lockedWhipFront = frontEye != null ? new Vec3d[]{frontFocus, frontEye} : a.lockedShot;
         }
-        if (a.lockedShot.length == 0) return a.tick() <= WHIP_LAUNCH ? a.lockedShot : null;
-        Vec3d focus = a.lockedShot[0], eye = a.lockedShot[1];
         float t = a.tick();
+        if (t < WHIP_COIL) {
+            return a.lockedWhipFront;
+        }
+        Vec3d focus = a.lockedShot[0], eye = a.lockedShot[1];
+        if (t < WHIP_WINDUP + 2) {
+            float b = ease(t, WHIP_COIL, Math.max(1, WHIP_WINDUP + 2 - WHIP_COIL));
+            Vec3d f0 = a.lockedWhipFront[0], e0 = a.lockedWhipFront[1];
+            focus = f0.lerp(focus, b);
+            Vec3d r0 = e0.subtract(f0), r1 = eye.subtract(a.lockedShot[0]);
+            double a0 = Math.atan2(r0.x, r0.z), a1 = Math.atan2(r1.x, r1.z);
+            double ang = a0 + Math.toRadians(MathHelper.wrapDegrees(Math.toDegrees(a1 - a0))) * b;
+            double rad = r0.horizontalLength() * (1 - b) + r1.horizontalLength() * b;
+            eye = focus.add(Math.sin(ang) * rad, r0.y * (1 - b) + r1.y * b, Math.cos(ang) * rad);
+            return new Vec3d[]{focus, eye};
+        }
         MoleFlight f = a.flight;
         if (f == null || t <= WHIP_LAUNCH) return a.lockedShot;
         Vec3d chase = a.shotCenter.add(vector(f.at(t))).add(0, f.wall() ? .96 : .94-.55*ease(t,f.impact-3,3),0);
-        focus = focus.lerp(chase, ease(t, WHIP_LAUNCH, Math.min(4, f.impact-WHIP_LAUNCH)));
+        focus = focus.lerp(chase, ease(t, WHIP_LAUNCH, Math.min(4, Math.max(1, f.impact-WHIP_LAUNCH))));
         Vec3d from = eye.subtract(a.lockedShot[0]), close = a.closeOffset;
-        double u = ease(t, WHIP_LAUNCH, f.impact-WHIP_LAUNCH);
+        double u = ease(t, WHIP_LAUNCH, Math.max(1, f.impact-WHIP_LAUNCH));
         double angle = Math.atan2(from.x,from.z);
         angle += Math.toRadians(MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(close.x,close.z)-angle))) * u;
         double radius = from.horizontalLength()*(1-u) + close.horizontalLength()*u;
@@ -504,6 +613,14 @@ public final class MoleRouletteClientAnimator {
         Vec3d[] sideCands = sideCameraCandidates(a);
         if (sideCands != null) {
             return new Vec3d[]{sideCands[0], sideCands[1]};
+        }
+        Vec3d[] bonkShot = bonkCamera(a, null);
+        if (bonkShot != null) {
+            return bonkShot;
+        }
+        Vec3d[] whipShot = whipCamera(a, null);
+        if (whipShot != null) {
+            return whipShot;
         }
         double[] target = MoleRouletteGeometry.holeOffset(a.resolveTargetHole,a.facing);
         double[] real = MoleRouletteGeometry.holeOffset(a.resolveRealHole,a.facing);
@@ -551,7 +668,8 @@ public final class MoleRouletteClientAnimator {
         int beat = a.isHit ? IMPACT : counterBeat(a.variant);
         boolean bigBeat = a.isHit && a.heavy;
         double zoom = 1-.31*ease(t,4,WINDUP)+.32*ease(t,beat,10);
-        Vec3d offset = new Vec3d(Math.sin(angle)*3.9,1.85,Math.cos(angle)*3.9).multiply(zoom);
+        double baseCamY = a.isHit ? 1.45 : 1.05;
+        Vec3d offset = new Vec3d(Math.sin(angle)*3.9, baseCamY, Math.cos(angle)*3.9).multiply(zoom);
         double shake = (1-ramp(t,beat,bigBeat ? 6 : 5))*(t>=beat ? (bigBeat ? .16 : .11) : 0);
         float punch = cameraPunch(t, beat, bigBeat);
         if (a.isHit) {
@@ -607,6 +725,7 @@ public final class MoleRouletteClientAnimator {
     public static boolean needsTailPose(int id) {
         ResolveAnim a = ENTITY_ANIMS.get(id);
         if (a == null || a.expired() || a.finale) return false;
+        if (isHitCelebrating(id)) return true;
         return needsTailPose(id, a.variant, a.isHit, a.entityId, a.partnerId);
     }
 

@@ -718,9 +718,12 @@ public final class MahjongGame {
             riichiFlags[rs] = true;
             tenpaiLocked[rs] = true;
             ippatsuFlags[rs] = true;
+            if (skills != null) {
+                autoDiscardAfterTenpai[rs] = true;
+                skills.onRiichiDeclared(rs);
+            }
             boolean doubleRiichi = firstTurnUninterrupted && rivers[rs].size() <= 1 && turnCount <= 4;
             doubleRiichiFlags[rs] = doubleRiichi;
-            if (skills != null) skills.onRiichiDeclared(rs);
             emitVfx(
                 doubleRiichi ? MahjongVfxCatalog.VfxType.DOUBLE_RIICHI : MahjongVfxCatalog.VfxType.RIICHI,
                 rs, -1, MahjongVfxCatalog.seatBit(rs), MahjongVfxCatalog.WinTier.NORMAL, doubleRiichi
@@ -2236,9 +2239,11 @@ public final class MahjongGame {
 
     /**
      * 为开启「听牌/立直后自动出牌」的座位决策下一步自动动作：
-     * 1) 存在合法和牌（自摸/荣和/抢杠）时优先执行 HU（绝不盲目开杠）；
-     * 2) WAIT_ACTION 阶段无荣和时自动 PASS 放弃吃/碰/明杠；
-     * 3) DISCARD 阶段摸入非和牌张时自动摸切刚摸入的牌，保持原听牌状态。
+     * - 常规四模式：存在合法和牌（自摸/荣和/抢杠）时优先执行 HU；WAIT_ACTION 无荣和时 PASS；DISCARD 阶段摸切。
+     * - 灵韵立直（{@code skills != null}）安全打断：
+     *   1) 灵犀避铳触发放铳预警（{@code dangerMask != 0}）时立即返回 null 交还操作权；
+     *   2) 摸到可自摸（Tsumo）、他人打出可荣和（Ron）、或可暗杠/加杠时立即返回 null 暂停自动出牌并交还玩家；
+     *   3) 其余情形安全摸切刚摸入的牌 / WAIT_ACTION 自动 PASS，维持 136 张牌与立直/振听状态严格守恒。
      */
     public PlayerAction decideAutoDiscardAction(int seat) {
         if (!isAutoDiscard(seat) || wonFlags[seat] || isRoundOver()) {
@@ -2248,10 +2253,26 @@ public final class MahjongGame {
         if (legal.isEmpty()) {
             return null;
         }
-        for (int i = 0; i < legal.size(); i++) {
-            PlayerAction act = legal.get(i);
-            if (act.getType() == ActionType.HU) {
-                return act;
+        if (skills != null) {
+            if (phase == GamePhase.DISCARD && currentSeat == seat && skills.dangerMask(seat) != 0L) {
+                return null;
+            }
+            for (int i = 0; i < legal.size(); i++) {
+                ActionType t = legal.get(i).getType();
+                if (t == ActionType.HU) {
+                    return null;
+                }
+                if (phase == GamePhase.DISCARD && currentSeat == seat
+                    && (t == ActionType.AN_GANG || t == ActionType.JIA_GANG)) {
+                    return null;
+                }
+            }
+        } else {
+            for (int i = 0; i < legal.size(); i++) {
+                PlayerAction act = legal.get(i);
+                if (act.getType() == ActionType.HU) {
+                    return act;
+                }
             }
         }
         if (phase == GamePhase.WAIT_ACTION) {

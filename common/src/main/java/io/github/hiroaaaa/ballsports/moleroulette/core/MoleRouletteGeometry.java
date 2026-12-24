@@ -313,24 +313,52 @@ public final class MoleRouletteGeometry {
     }
 
     /**
-     * Pure geometric camera candidates for the DODGE_TAUNT 90-degree side-scrolling fighting view:
-     * returns {focus[3], eyeSideA[3], eyeSideB[3]} relative to cabinet bottom center.
+     * Unit horizontal strike vector pointing from {@code realHole} toward the central podium (0, 0).
      */
-    public static double[][] kickSideCamera(int realHole, int facing, double[] kickerLocalPos, double distance) {
+    public static double[] strikeAxis(int realHole, int facing) {
         double[] h = holeOffset(realHole, facing);
         double len = Math.max(1e-6, Math.hypot(h[0], h[1]));
-        // Horizontal strike axis from hider's real hole toward central attacker podium.
-        double dx = -h[0] / len;
-        double dz = -h[1] / len;
-        // Exact perpendicular 90-degree side normals.
-        double ax = -dz, az = dx;
-        double bx = dz, bz = -dx;
-        double kx = kickerLocalPos != null ? kickerLocalPos[0] : h[0] * 0.55;
-        double kz = kickerLocalPos != null ? kickerLocalPos[2] : h[1] * 0.55;
+        return new double[]{-h[0] / len, -h[1] / len};
+    }
+
+    /**
+     * Slightly low front-side two-shot framing the celebrating attacker on the podium
+     * with the star-spinning victim visible in the foreground hole: {focus, eyeA, eyeB}.
+     */
+    public static double[][] hitCelebrateCamera(int targetHole, int facing) {
+        double[] h = holeOffset(targetHole, facing);
+        double len = Math.max(1e-6, Math.hypot(h[0], h[1]));
+        double hx = h[0] / len, hz = h[1] / len;
+        double px = -hz, pz = hx;
+        double side = targetHole == 1 ? -1.0 : 1.0;
+        double fx = hx * 0.25;
+        double fy = DECK_Y + 1.08;
+        double fz = hz * 0.25;
+        double camY = DECK_Y + 1.48;
+        double fwd = 2.05;
+        double off = 2.60;
+        return new double[][]{
+                {fx, fy, fz},
+                {hx * fwd + px * off * side, camY, hz * fwd + pz * off * side},
+                {hx * fwd - px * off * side, camY, hz * fwd - pz * off * side}
+        };
+    }
+
+    /**
+     * Pure geometric camera candidates for the DODGE_TAUNT 90-degree side-scrolling fighting view:
+     * returns {focus[3], eyeSideA[3], eyeSideB[3]} relative to cabinet bottom center.
+     * Height is kept low (DECK_Y + 1.34) for a crisp 6..12 deg eye-level side silhouette.
+     */
+    public static double[][] kickSideCamera(int realHole, int facing, double[] kickerLocalPos, double distance) {
+        double[] s = strikeAxis(realHole, facing);
+        double ax = -s[1], az = s[0];
+        double bx = s[1], bz = -s[0];
+        double kx = kickerLocalPos != null ? kickerLocalPos[0] : -s[0] * 0.55;
+        double kz = kickerLocalPos != null ? kickerLocalPos[2] : -s[1] * 0.55;
         double fx = kx * 0.50;
-        double fy = DECK_Y + 1.04;
+        double fy = DECK_Y + 0.90;
         double fz = kz * 0.50;
-        double camY = DECK_Y + 1.38;
+        double camY = DECK_Y + 1.34;
         return new double[][]{
                 {fx, fy, fz},
                 {fx + ax * distance, camY, fz + az * distance},
@@ -339,52 +367,166 @@ public final class MoleRouletteGeometry {
     }
 
     /**
-     * Picks the clear 90-degree side camera: prefers sideA, flips cleanly to sideB when sideA is blocked,
-     * and only falls back to elevated/closer clearance if both sides are obstructed.
+     * Extended low-pitch side-view candidate list for DODGE_TAUNT (strictly horizontal flips &
+     * modest azimuth/distance tweaks; never escalates into an overhead God view).
+     */
+    public static double[][] kickCameraCandidates(int realHole, int facing, double[] kickerLocalPos) {
+        double[] s = strikeAxis(realHole, facing);
+        double kx = kickerLocalPos != null ? kickerLocalPos[0] : -s[0] * 0.55;
+        double kz = kickerLocalPos != null ? kickerLocalPos[2] : -s[1] * 0.55;
+        double fx = kx * 0.50;
+        double fy = DECK_Y + 0.90;
+        double fz = kz * 0.50;
+        double[] perpR = {-s[1], s[0]};
+        double[] angles = {0, 15, -15};
+        double[][] out = new double[1 + angles.length * 2 + 2][3];
+        out[0] = new double[]{fx, fy, fz};
+        int idx = 1;
+        for (int i = 0; i < angles.length; i++) {
+            double dist = i == 0 ? 3.65 : 3.55;
+            double camY = i == 0 ? DECK_Y + 1.34 : DECK_Y + 1.36;
+            double rad = Math.toRadians(angles[i]);
+            double c = Math.cos(rad), sn = Math.sin(rad);
+            // Primary perpendicular side, then mirrored opposite side.
+            double rdx = perpR[0] * c + s[0] * sn;
+            double rdz = perpR[1] * c + s[1] * sn;
+            double ldx = -perpR[0] * c + s[0] * sn;
+            double ldz = -perpR[1] * c + s[1] * sn;
+            out[idx++] = new double[]{fx + rdx * dist, camY, fz + rdz * dist};
+            out[idx++] = new double[]{fx + ldx * dist, camY, fz + ldz * dist};
+        }
+        out[idx++] = new double[]{fx + perpR[0] * 3.05, DECK_Y + 1.28, fz + perpR[1] * 3.05};
+        out[idx++] = new double[]{fx - perpR[0] * 3.05, DECK_Y + 1.28, fz - perpR[1] * 3.05};
+        return out;
+    }
+
+    /**
+     * Low oblique rear-side camera candidates for MAID_BONK: framed 35..55 deg off the attacker's
+     * back so the maid sneaking behind and slamming the mallet vertically is unmistakably clear.
+     */
+    public static double[][] bonkCameraCandidates(int realHole, int strikeHole, int facing) {
+        double[] hAtk = holeOffset(strikeHole, facing);
+        double aLen = Math.max(1e-6, Math.hypot(hAtk[0], hAtk[1]));
+        double atkFwdX = hAtk[0] / aLen, atkFwdZ = hAtk[1] / aLen;
+        double rearX = -atkFwdX, rearZ = -atkFwdZ;
+        double sideR_X = -atkFwdZ, sideR_Z = atkFwdX;
+        double side = realHole == 1 ? -1.0 : 1.0;
+        double fx = rearX * 0.28;
+        double fy = DECK_Y + 0.96;
+        double fz = rearZ * 0.28;
+        double[][] specs = {
+                {45, 3.50, DECK_Y + 1.50},
+                {35, 3.40, DECK_Y + 1.48},
+                {55, 3.40, DECK_Y + 1.54},
+                {45, 2.85, DECK_Y + 1.42}
+        };
+        double[][] out = new double[1 + specs.length * 2][3];
+        out[0] = new double[]{fx, fy, fz};
+        int idx = 1;
+        for (double[] sp : specs) {
+            double rad = Math.toRadians(sp[0]);
+            double c = Math.cos(rad), sn = Math.sin(rad);
+            double dist = sp[1], camY = sp[2];
+            for (int flip = 0; flip < 2; flip++) {
+                double sgn = side * (flip == 0 ? 1.0 : -1.0);
+                double vx = rearX * c + sideR_X * sn * sgn;
+                double vz = rearZ * c + sideR_Z * sn * sgn;
+                out[idx++] = new double[]{fx + vx * dist, camY, fz + vz * dist};
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Picks the clearest low-pitch eye-level camera from {@code candidates[1..n]} around {@code candidates[0]}.
+     * Always tries mirrored opposite sides and angled low candidates first; never escalates to an overhead view.
      */
     public static double[] chooseSideCamera(double[][] candidates, java.util.function.Predicate<double[]> isClear) {
+        if (candidates == null || candidates.length < 2) {
+            return new double[]{0, DECK_Y + 1.4, 3.6};
+        }
+        if (isClear == null) {
+            return candidates[1];
+        }
+        for (int i = 1; i < candidates.length; i++) {
+            if (isClear.test(candidates[i])) {
+                return candidates[i];
+            }
+        }
         double[] focus = candidates[0];
         double[] sideA = candidates[1];
-        double[] sideB = candidates[2];
-        if (isClear == null || isClear.test(sideA)) return sideA;
-        if (isClear.test(sideB)) return sideB;
-        double[] chosen = sideA;
-        double[] best = sideA;
+        double[] sideB = candidates.length > 2 ? candidates[2] : sideA;
         for (double[] side : new double[][]{sideA, sideB}) {
             double rx = side[0] - focus[0], ry = side[1] - focus[1], rz = side[2] - focus[2];
-            for (double lift : new double[]{0.65, 1.30}) {
-                double[] lifted = new double[]{focus[0] + rx, focus[1] + ry + lift, focus[2] + rz};
-                if (isClear.test(lifted)) return lifted;
-            }
-            for (double scale : new double[]{0.75, 0.55}) {
-                double[] closer = new double[]{focus[0] + rx * scale, focus[1] + ry + 0.35, focus[2] + rz * scale};
+            for (double scale : new double[]{0.78, 0.62}) {
+                double[] closer = new double[]{focus[0] + rx * scale, focus[1] + ry * 0.90, focus[2] + rz * scale};
                 if (isClear.test(closer)) {
-                    best = closer;
-                    return best;
+                    return closer;
                 }
             }
         }
-        return chosen;
+        return sideA;
     }
 
-    private static final int[] WHIP_ANGLES = {80, 125, 35, 165};
+    /**
+     * Stage 1 WINE_FOX_TAIL_WHIP front 3/4 eye-level portrait candidates (WHIP_EMERGE .. WHIP_COIL):
+     * framed cleanly in front of the smug fox showing hands-on-hips, chest out, and perked tail.
+     */
+    public static double[][] whipFrontCameraCandidates(int realHole, int facing) {
+        double[] fox = counterPosition(realHole, realHole, facing, AnimationVariant.WINE_FOX_TAIL_WHIP, WHIP_PLANT);
+        double yawRad = Math.toRadians(whipYaw(realHole, facing, WHIP_PROUD));
+        double fwdX = -Math.sin(yawRad), fwdZ = Math.cos(yawRad);
+        double rightX = -fwdZ, rightZ = fwdX;
+        double fx = fox[0] * 0.92;
+        double fy = DECK_Y + 0.92;
+        double fz = fox[2] * 0.92;
+        // Prefer the front oblique side away from the central attacker so nothing obscures the fox.
+        double cross = fwdX * (-fox[2]) - fwdZ * (-fox[0]);
+        double open = cross >= 0 ? -1.0 : 1.0;
+        double[][] specs = {
+                {28, 3.10, DECK_Y + 1.32},
+                {42, 3.15, DECK_Y + 1.34},
+                {14, 3.00, DECK_Y + 1.30},
+                {32, 2.80, DECK_Y + 1.26}
+        };
+        double[][] shots = new double[1 + specs.length * 2][3];
+        shots[0] = new double[]{fx, fy, fz};
+        int idx = 1;
+        for (double[] sp : specs) {
+            double rad = Math.toRadians(sp[0]);
+            double c = Math.cos(rad), sn = Math.sin(rad);
+            double dist = sp[1], camY = sp[2];
+            for (int flip = 0; flip < 2; flip++) {
+                double sgn = open * (flip == 0 ? 1.0 : -1.0);
+                double vx = fwdX * c + rightX * sn * sgn;
+                double vz = fwdZ * c + rightZ * sn * sgn;
+                shots[idx++] = new double[]{fx + vx * dist, camY, fz + vz * dist};
+            }
+        }
+        return shots;
+    }
 
-    /** Focus followed by paired, mirrored viewpoints. Prefer a silhouette across the launch vector. */
+    private static final int[] WHIP_ANGLES = {80, 115, 50, 145};
+
+    /**
+     * Stage 2 WINE_FOX_TAIL_WHIP sweep candidates (WHIP_COIL .. WHIP_LAUNCH):
+     * low 3/4 side view (dist 4.05, height DECK_Y + 1.80, ~13.2 deg pitch) framing the full tail arc & victim.
+     */
     public static double[][] whipCameraCandidates(int realHole, int facing) {
         double[] fox = counterPosition(realHole, realHole, facing, AnimationVariant.WINE_FOX_TAIL_WHIP, WHIP_HOLD);
         double[] along = whipTangent(realHole, facing);
         double[] fan = whipTip(realHole, facing, (WHIP_SNAP + WHIP_CONTACT) * .5F);
-        double fx = .55*fox[0] + .14*fan[0], fz = .55*fox[2] + .14*fan[2];
-        // Choose the side facing the exposed fan first, so the hips cannot mask the unfurling tip.
+        double fx = .48*fox[0] + .14*fan[0], fz = .48*fox[2] + .14*fan[2];
         double[] hold = whipTip(realHole, facing, WHIP_HOLD);
         double open = Math.copySign(1, along[0]*(hold[2]+fan[2]) - along[1]*(hold[0]+fan[0]));
         double[][] shots = new double[9][3];
-        shots[0] = new double[]{fx, DECK_Y + 1.05, fz};
+        shots[0] = new double[]{fx, DECK_Y + 0.85, fz};
         for (int i = 0; i < 8; i++) {
             double angle = Math.toRadians(open * (i%2 == 0 ? 1 : -1) * WHIP_ANGLES[i/2]);
-            double side = Math.sin(angle)*4.45, forward = Math.cos(angle)*4.45;
+            double dist = 4.05 - 0.05 * (i / 2);
+            double side = Math.sin(angle) * dist, forward = Math.cos(angle) * dist;
             shots[i+1][0] = fx + along[0]*forward - along[1]*side;
-            shots[i+1][1] = DECK_Y + 2.75 - .1*(i/2);
+            shots[i+1][1] = DECK_Y + 1.80 - 0.04 * (i / 2);
             shots[i+1][2] = fz + along[1]*forward + along[0]*side;
         }
         return shots;

@@ -366,17 +366,22 @@ public final class MaidPingPongCompat {
 		if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive()) {
 			return false;
 		}
-		boolean allowMahjongSilent = entity.getVehicle() instanceof MahjongSeatEntity
+		boolean isMahjongSpirit = entity.getVehicle() instanceof MahjongSeatEntity
 				&& MaidNewVoice.isWhitelistedSound(sound.getId())
 				&& sound.getId().getPath().startsWith("spirit.");
-		if (entity.isSilent() && !allowMahjongSilent) {
+		if (entity.isSilent() && !isMahjongSpirit) {
 			return false;
 		}
 		EntityMaid maid = (EntityMaid) entity;
+		if (isMahjongSpirit && maid.getConfigManager() != null && maid.getConfigManager().getSoundFreq() <= 0.0F) {
+			return false;
+		}
 		net.minecraft.entity.mob.MobEntity mob = maid;
 		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
-		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(sound.getId(), "", maid.getId());
-		NetworkHandler.sendToNearby(maid, packet, radius);
+		String packId = isMahjongSpirit && maid.getSoundPackId() != null ? maid.getSoundPackId() : "";
+		int effectiveRadius = isMahjongSpirit ? Math.min(16, Math.max(1, radius)) : radius;
+		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(sound.getId(), packId, maid.getId());
+		NetworkHandler.sendToNearby(maid, packet, effectiveRadius);
 		if (bubbleKey != null && !bubbleKey.isEmpty()) {
 			try {
 				int ticks = Math.max(MaidNewVoice.MIN_BUBBLE_TICKS, Math.min(MaidNewVoice.MAX_BUBBLE_TICKS, bubbleTicks));

@@ -2,7 +2,9 @@ package io.github.hiroaaaa.ballsports.compat.maid.mixin;
 
 import com.github.tartaricacid.touhoulittlemaid.client.sound.data.MaidSoundInstance;
 import io.github.hiroaaaa.ballsports.card.CardVoice;
+import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
+import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
@@ -22,6 +24,7 @@ public abstract class MaidSoundInstanceMixin {
 		if (instance.getId() != null && (CardVoice.isWhitelistedSound(instance.getId())
 				|| XiangqiVoice.isWhitelistedSound(instance.getId())
 				|| MaidNewVoice.isWhitelistedSound(instance.getId())
+				|| ModSounds.isMahjongVoiceSound(instance.getId())
 				|| MoleVoice.isWhitelistedSound(instance.getId()))) {
 			cir.setReturnValue(true);
 		}
@@ -40,7 +43,13 @@ public abstract class MaidSoundInstanceMixin {
 			cir.setReturnValue(true);
 			return;
 		}
-		if (!MaidNewVoice.isWhitelistedSound(soundId) || !soundId.getPath().startsWith("spirit.")) {
+		boolean mahjongEventVoice = ModSounds.isMahjongVoiceSound(soundId);
+		boolean spiritVoice = MaidNewVoice.isWhitelistedSound(soundId) && soundId.getPath().startsWith("spirit.");
+		if (!mahjongEventVoice && !spiritVoice) {
+			return;
+		}
+		if (!BallSportsClientSettings.isMahjongVoiceEnabled()) {
+			cir.setReturnValue(false);
 			return;
 		}
 		if (maid != null && !maid.isRemoved() && maid.getVehicle() instanceof MahjongSeatEntity) {

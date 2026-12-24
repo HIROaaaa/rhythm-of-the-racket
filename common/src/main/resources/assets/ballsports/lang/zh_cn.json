@@ -1889,6 +1889,7 @@
   "button.ballsports.mahjong.auto_discard_active": "自动出牌中（点击取消）",
   "message.ballsports.mahjong.auto_discard_on": "已开启听牌自动出牌：自动摸切与过鸣牌，有胡必胡",
   "message.ballsports.mahjong.auto_discard_off": "已取消自动出牌，恢复手动操作",
+  "message.ballsports.mahjong.auto_discard_paused": "检测到可和/杠或放铳预警，已暂停自动出牌并交还操作权",
   "hud.ballsports.mahjong.auto_discard_badge": "[%s/桌心] 自动出牌",
   "hud.ballsports.mahjong.auto_discard_active_badge": "自动出牌中（按 %s 或右键桌心取消）",
   "hud.ballsports.mahjong.auto_discard_sub_idle": "摸切等待和牌 · 有胡必胡",
