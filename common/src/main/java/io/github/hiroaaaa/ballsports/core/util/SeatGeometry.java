@@ -3,9 +3,17 @@ package io.github.hiroaaaa.ballsports.core.util;
 public final class SeatGeometry {
     private SeatGeometry() {}
 
+    // YSM player-format rigs bypass TLM Bedrock/GeckoLib chair offsets and expect MC Player's 0.60 riding anchor.
+    public static final double YSM_SEAT_DROP = 0.60D;
+
     // The rider origin sits below the hip by the scaled TLM riding distance.
     public static double origin(double cushion, double scale) {
-        return cushion - 0.125 * Math.min(1.0, Math.max(0.0, scale));
+        return origin(cushion, scale, false);
+    }
+
+    public static double origin(double cushion, double scale, boolean ysmModel) {
+        double clamped = Math.min(1.0, Math.max(0.0, scale));
+        return cushion - (ysmModel ? YSM_SEAT_DROP : 0.125) * clamped;
     }
 
     // Winefox mini has no chair clip. With horizontal thighs the lower hip pivot

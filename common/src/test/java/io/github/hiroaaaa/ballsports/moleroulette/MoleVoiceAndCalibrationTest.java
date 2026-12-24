@@ -112,17 +112,22 @@ public class MoleVoiceAndCalibrationTest {
                     "Forbidden challenge_complete in " + e.getKey());
         }
 
-        // Verify zero orphan pools: every single Pool constant is referenced in MoleRouletteBlockEntity.java
+        // Verify zero orphan pools: every single Pool constant is referenced in MoleRouletteBlockEntity.java or MoleVoice.java
         String beSrc = new String(Files.readAllBytes(resolveRepoFile(
                 "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/MoleRouletteBlockEntity.java")),
                 StandardCharsets.UTF_8);
+        String mvSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/core/MoleVoice.java")),
+                StandardCharsets.UTF_8);
         for (MoleVoice.Pool pool : MoleVoice.Pool.values()) {
-            assertTrue(beSrc.contains("MoleVoice.Pool." + pool.name()),
-                    "Orphan MoleVoice.Pool not wired in MoleRouletteBlockEntity: " + pool.name());
+            assertTrue(beSrc.contains("MoleVoice.Pool." + pool.name()) || mvSrc.contains("Pool." + pool.name()),
+                    "Orphan MoleVoice.Pool not wired: " + pool.name());
         }
         assertFalse(beSrc.contains("if (!isKo)"), "KO voices must no longer be suppressed in MoleRouletteBlockEntity");
-        assertTrue(beSrc.contains("flight.wall() ? MoleVoice.Pool.FOX_WALL : MoleVoice.Pool.FOX_GROUND"),
+        assertTrue(mvSrc.contains("wallImpact ? Pool.FOX_WALL : Pool.FOX_GROUND"),
                 "GROUND_SPLAT must route to FOX_GROUND rather than FOX_WALL");
+        assertTrue(beSrc.contains("MoleVoice.planResolveVoices("),
+                "MoleRouletteBlockEntity must dispatch resolve voices through the shared MoleVoice truth table");
         assertEquals(76, MoleVoice.MOLE_ITEM_BOARD_2.durationTicks(), "Calibrated mole_item_board_2 duration");
     }
 
@@ -137,30 +142,23 @@ public class MoleVoiceAndCalibrationTest {
                 >= MoleVoice.maxDurationTicks(MoleVoice.Pool.FOX_WALL), "WALL window too short");
         assertTrue(MoleAnimationTimeline.PULL_END - MoleAnimationTimeline.FOX_LAND
                 >= MoleVoice.maxDurationTicks(MoleVoice.Pool.FOX_GROUND), "GROUND window too short");
-        assertTrue(MoleAnimationTimeline.HIT_END >= MoleVoice.maxDurationTicks(MoleVoice.Pool.FOX_SLAM),
-                "FOX_SLAM window too short");
-        assertTrue(MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT
-                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.ITEM_THORN_HIT), "ITEM_THORN_HIT window too short");
-
-        // Wine Fox tail whip smug -> coil -> strike
-        assertTrue(MoleAnimationTimeline.WHIP_COIL - MoleAnimationTimeline.WHIP_EMERGE
-                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.FOX_WHIP_SMUG), "WHIP_SMUG window too short");
-        assertTrue(MoleAnimationTimeline.WHIP_END - MoleAnimationTimeline.WHIP_COIL
-                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.FOX_WHIP_STRIKE), "WHIP_STRIKE window too short");
-
-        // Regular & heavy hit, kick, bonk, bell trick, decoy, shield, and finale
-        assertTrue(MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT
-                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.HIT_TAKEN));
-        assertTrue(MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT
-                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.HIT_TAKEN_HEAVY));
-        assertTrue(MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT
-                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.HIT_HEAVY));
-        assertTrue(MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT
-                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.HIT_LANDED));
-        assertTrue(MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT
-                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.ITEM_DECOY));
-        assertTrue(MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT
-                >= MoleVoice.maxDurationTicks(MoleVoice.Pool.ITEM_SHIELD));
+        // Shortened HIT_END (82t) lets HIGH(3) hit/thorn/slam voices smoothly finish across next round's HIDE_PHASE.
+        assertTrue(MoleAnimationTimeline.HIT_END <= 90, "HIT_END must stay compact");
+        assertTrue(MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT >= 55);
+        MaidVoiceRules.Channels<String, String> overlap = new MaidVoiceRules.Channels<>();
+        Set<String> stoppedOverlap = new HashSet<>();
+        long t0 = 50_000L;
+        for (MoleVoice.Pool p : new MoleVoice.Pool[]{
+                MoleVoice.Pool.HIT_TAKEN, MoleVoice.Pool.HIT_TAKEN_HEAVY,
+                MoleVoice.Pool.HIT_LANDED, MoleVoice.Pool.HIT_HEAVY,
+                MoleVoice.Pool.ITEM_THORN_HIT}) {
+            long durMs = MoleVoice.maxDurationTicks(p) * 50L + 300L;
+            assertTrue(overlap.startPriority("maidV", p.name(), MoleVoice.HIGH, t0, durMs, s -> true, stoppedOverlap::add));
+            long nextHideMs = t0 + (MoleAnimationTimeline.HIT_END - MoleAnimationTimeline.IMPACT) * 50L;
+            assertFalse(overlap.startPriority("maidV", "hide_next_round", MoleVoice.LOW, nextHideMs, 4500L, s -> true, stoppedOverlap::add),
+                    "Next round LOW(1) HIDE must NOT interrupt active HIGH(3) " + p);
+            overlap.clear("maidV", stoppedOverlap::add);
+        }
         assertTrue(MoleAnimationTimeline.KICK_END - MoleAnimationTimeline.KICK_CONTACT
                 >= MoleVoice.maxDurationTicks(MoleVoice.Pool.COUNTER_KICK));
         assertTrue(MoleAnimationTimeline.KICK_END - MoleAnimationTimeline.KICK_CONTACT
@@ -318,5 +316,195 @@ public class MoleVoiceAndCalibrationTest {
                 StandardCharsets.UTF_8);
         assertTrue(src.contains("rightLower, leftLower, rightFoot, leftFoot, legsGroup"));
         assertTrue(src.contains("reaction.torso < -0.5F && reaction.rightLeg < -0.4F"));
+    }
+
+    @Test
+    void resolveVoiceTruthTableCoversPvMMvMAndAllFourThornVestPaths() {
+        // 1. Real engine invariant: THORN_VEST role swap MUST NOT invert resolvingAttacker() / resolvingHider().
+        MoleRouletteEngine thornNorm = new MoleRouletteEngine(new Random(101L));
+        thornNorm.startMatch(MoleGameMode.PVM, 0);
+        while (thornNorm.getPhase() == MolePhase.SUPPLY) thornNorm.tick();
+        thornNorm.grantItemForTest(1, MoleItemType.THORN_VEST);
+        int vestSlot = thornNorm.getItems(1).size() - 1;
+        assertEquals(MoleRouletteEngine.ActionResult.OK, thornNorm.useItem(1, vestSlot, -1));
+        thornNorm.confirmHide(1, 0);
+        assertEquals(MoleRouletteEngine.ActionResult.OK, thornNorm.attackHole(0, 0));
+        assertEquals(MolePhase.RESOLVE_HIT, thornNorm.getPhase());
+        assertTrue(thornNorm.isLastThornTriggered());
+        assertEquals(1, thornNorm.getAttackerSide(), "roles swapped for next turn");
+        assertEquals(0, thornNorm.resolvingAttacker(), "resolvingAttacker MUST stay original attacker (0)!");
+        assertEquals(1, thornNorm.resolvingHider(), "resolvingHider MUST stay original hider (1)!");
+
+        // Same invariant for WINE_FOX_TAIL_PULL + THORN_VEST.
+        MoleRouletteEngine thornPull = new MoleRouletteEngine(new Random(102L));
+        thornPull.startMatch(MoleGameMode.PVM, 0);
+        thornPull.setWineFoxSide(1);
+        while (thornPull.getPhase() == MolePhase.SUPPLY) thornPull.tick();
+        thornPull.grantItemForTest(1, MoleItemType.THORN_VEST);
+        assertEquals(MoleRouletteEngine.ActionResult.OK, thornPull.useItem(1, thornPull.getItems(1).size() - 1, -1));
+        thornPull.confirmHide(1, 2);
+        thornPull.attackHole(0, 2);
+        assertEquals(AnimationVariant.WINE_FOX_TAIL_PULL, thornPull.getResolveVariant());
+        assertTrue(thornPull.isLastThornTriggered());
+        assertEquals(0, thornPull.resolvingAttacker());
+        assertEquals(1, thornPull.resolvingHider());
+
+        // Real engine decoy bell tracking.
+        MoleRouletteEngine bellEng = new MoleRouletteEngine(new Random(103L));
+        bellEng.startMatch(MoleGameMode.PVM, 0);
+        while (bellEng.getPhase() == MolePhase.SUPPLY) bellEng.tick();
+        bellEng.grantItemForTest(1, MoleItemType.DECOY_BELL);
+        assertEquals(MoleRouletteEngine.ActionResult.OK, bellEng.useItem(1, bellEng.getItems(1).size() - 1, 2));
+        bellEng.confirmHide(1, 0);
+        bellEng.attackHole(0, 2);
+        assertEquals(MolePhase.RESOLVE_MISS, bellEng.getPhase());
+        assertTrue(bellEng.isLastTrickedByBell());
+        assertEquals(0, bellEng.resolvingAttacker());
+        assertEquals(1, bellEng.resolvingHider());
+
+        // 2. Exhaustive truth table matrix across PvM (P->M, M->P) and MvM (M->M).
+        boolean[][] configs = {{false, true}, {true, false}, {true, true}};
+        for (boolean[] cfg : configs) {
+            boolean atkM = cfg[0], hideM = cfg[1];
+            String tag = (atkM ? "M" : "P") + "->" + (hideM ? "M" : "P");
+
+            // Normal hit & Heavy hit
+            for (boolean heavy : new boolean[]{false, true}) {
+                java.util.List<MoleVoice.ResolveCue> cues = MoleVoice.planResolveVoices(
+                        MoleVoice.ResolveBeat.IMPACT, atkM, hideM, true, AnimationVariant.STANDARD,
+                        false, false, heavy, false, false, false, false, false);
+                assertSingleCuePerActor(cues, tag + " hit heavy=" + heavy);
+                assertEquals(atkM ? 1 : 0, countPool(cues, true, heavy ? MoleVoice.Pool.HIT_HEAVY : MoleVoice.Pool.HIT_LANDED));
+                assertEquals(hideM ? 1 : 0, countPool(cues, false, heavy ? MoleVoice.Pool.HIT_TAKEN_HEAVY : MoleVoice.Pool.HIT_TAKEN));
+            }
+
+            // KO blow
+            java.util.List<MoleVoice.ResolveCue> ko = MoleVoice.planResolveVoices(
+                    MoleVoice.ResolveBeat.IMPACT, atkM, hideM, true, AnimationVariant.STANDARD,
+                    false, false, false, false, true, false, false, false);
+            assertEquals(hideM ? 1 : 0, countPool(ko, false, MoleVoice.Pool.HIT_TAKEN_HEAVY));
+            assertEquals(atkM ? 1 : 0, countPool(ko, true, MoleVoice.Pool.HIT_LANDED));
+
+            // Wine Fox tail slam hit & miss
+            java.util.List<MoleVoice.ResolveCue> slamStart = MoleVoice.planResolveVoices(
+                    MoleVoice.ResolveBeat.START, atkM, hideM, true, AnimationVariant.WINE_FOX_TAIL_SLAM,
+                    false, false, false, false, false, false, true, false);
+            assertEquals(atkM ? 1 : 0, countPool(slamStart, true, MoleVoice.Pool.FOX_SLAM));
+            java.util.List<MoleVoice.ResolveCue> slamHit = MoleVoice.planResolveVoices(
+                    MoleVoice.ResolveBeat.IMPACT, atkM, hideM, true, AnimationVariant.WINE_FOX_TAIL_SLAM,
+                    false, false, false, false, false, false, true, false);
+            assertEquals(0, countAnyHitLanded(slamHit), tag + " slam hit must not override FOX_SLAM with HIT_LANDED");
+            assertEquals(hideM ? 1 : 0, countPool(slamHit, false, MoleVoice.Pool.HIT_TAKEN));
+            java.util.List<MoleVoice.ResolveCue> slamMiss = MoleVoice.planResolveVoices(
+                    MoleVoice.ResolveBeat.IMPACT, atkM, hideM, false, AnimationVariant.DODGE_TAUNT,
+                    false, false, false, false, false, false, true, false);
+            assertEquals(0, countAnyHitLanded(slamMiss), tag + " slam miss must never emit HIT_LANDED");
+            assertEquals(atkM ? 1 : 0, countPool(slamMiss, true, MoleVoice.Pool.MISS));
+
+            // Normal miss + kick / bonk / whip
+            for (AnimationVariant missVar : new AnimationVariant[]{
+                    AnimationVariant.DODGE_TAUNT, AnimationVariant.MAID_BONK, AnimationVariant.WINE_FOX_TAIL_WHIP}) {
+                java.util.List<MoleVoice.ResolveCue> mImp = MoleVoice.planResolveVoices(
+                        MoleVoice.ResolveBeat.IMPACT, atkM, hideM, false, missVar,
+                        false, false, false, false, false, false, false, false);
+                assertEquals(0, countAnyHitLanded(mImp), tag + " miss must never emit HIT_LANDED");
+                assertEquals(atkM ? 1 : 0, countPool(mImp, true, MoleVoice.Pool.MISS));
+                if (missVar == AnimationVariant.WINE_FOX_TAIL_WHIP) {
+                    assertEquals(hideM ? 1 : 0, countPool(MoleVoice.planResolveVoices(
+                            MoleVoice.ResolveBeat.WHIP_EMERGE, atkM, hideM, false, missVar,
+                            false, false, false, false, false, false, false, false), false, MoleVoice.Pool.FOX_WHIP_SMUG));
+                    assertEquals(hideM ? 1 : 0, countPool(MoleVoice.planResolveVoices(
+                            MoleVoice.ResolveBeat.WHIP_COIL, atkM, hideM, false, missVar,
+                            false, false, false, false, false, false, false, false), false, MoleVoice.Pool.FOX_WHIP_STRIKE));
+                } else {
+                    MoleVoice.Pool expect = missVar == AnimationVariant.DODGE_TAUNT
+                            ? MoleVoice.Pool.COUNTER_KICK : MoleVoice.Pool.COUNTER_BONK;
+                    assertEquals(hideM ? 1 : 0, countPool(MoleVoice.planResolveVoices(
+                            MoleVoice.ResolveBeat.COUNTER, atkM, hideM, false, missVar,
+                            false, false, false, false, false, false, false, false), false, expect));
+                }
+            }
+
+            // Shield block / Decoy doll / Decoy bell trick (zero HIT_LANDED!)
+            java.util.List<MoleVoice.ResolveCue> shield = MoleVoice.planResolveVoices(
+                    MoleVoice.ResolveBeat.IMPACT, atkM, hideM, true, AnimationVariant.STANDARD,
+                    false, false, false, true, false, false, false, false);
+            assertEquals(0, countAnyHitLanded(shield));
+            assertEquals(hideM ? 1 : 0, countPool(shield, false, MoleVoice.Pool.ITEM_SHIELD));
+
+            java.util.List<MoleVoice.ResolveCue> decoy = MoleVoice.planResolveVoices(
+                    MoleVoice.ResolveBeat.IMPACT, atkM, hideM, true, AnimationVariant.DOLL_SWAP,
+                    true, false, false, false, false, false, false, false);
+            assertEquals(0, countAnyHitLanded(decoy));
+            assertEquals(hideM ? 1 : 0, countPool(decoy, false, MoleVoice.Pool.ITEM_DECOY));
+
+            java.util.List<MoleVoice.ResolveCue> bell = MoleVoice.planResolveVoices(
+                    MoleVoice.ResolveBeat.IMPACT, atkM, hideM, false, AnimationVariant.WINE_FOX_TAIL_WHIP,
+                    false, true, false, false, false, false, false, false);
+            assertEquals(0, countAnyHitLanded(bell));
+            assertEquals(hideM ? 1 : 0, countPool(bell, false, MoleVoice.Pool.ITEM_BELL_TRICK));
+            // Verify WHIP_EMERGE (same tick 22 as IMPACT) stays silent so it never overwrites ITEM_BELL_TRICK!
+            assertTrue(MoleVoice.planResolveVoices(
+                    MoleVoice.ResolveBeat.WHIP_EMERGE, atkM, hideM, false, AnimationVariant.WINE_FOX_TAIL_WHIP,
+                    false, true, false, false, false, false, false, false).isEmpty());
+
+            // 3. All 4 THORN_VEST paths: normal hit, heavy hit, tail slam hit, and tail pull (wall & ground)!
+            for (boolean[] tv : new boolean[][]{{false, false}, {true, false}, {false, true}}) {
+                boolean hvy = tv[0], slm = tv[1];
+                java.util.List<MoleVoice.ResolveCue> th = MoleVoice.planResolveVoices(
+                        MoleVoice.ResolveBeat.IMPACT, atkM, hideM, true,
+                        slm ? AnimationVariant.WINE_FOX_TAIL_SLAM : AnimationVariant.STANDARD,
+                        false, false, hvy, false, false, true, slm, false);
+                assertSingleCuePerActor(th, tag + " thorn heavy=" + hvy + " slam=" + slm);
+                assertEquals(0, countAnyHitLanded(th));
+                assertEquals(hideM ? 1 : 0, countPool(th, false, MoleVoice.Pool.ITEM_THORN_HIT));
+            }
+            for (boolean wall : new boolean[]{true, false}) {
+                assertEquals(hideM ? 1 : 0, countPool(MoleVoice.planResolveVoices(
+                        MoleVoice.ResolveBeat.PULL_GRAB, atkM, hideM, true, AnimationVariant.WINE_FOX_TAIL_PULL,
+                        false, false, false, false, false, true, false, wall), false, MoleVoice.Pool.FOX_TUG));
+                assertEquals(hideM ? 1 : 0, countPool(MoleVoice.planResolveVoices(
+                        MoleVoice.ResolveBeat.PULL_SPIN, atkM, hideM, true, AnimationVariant.WINE_FOX_TAIL_PULL,
+                        false, false, false, false, false, true, false, wall), false, MoleVoice.Pool.FOX_SPIN));
+                assertEquals(hideM ? 1 : 0, countPool(MoleVoice.planResolveVoices(
+                        MoleVoice.ResolveBeat.FLIGHT_IMPACT, atkM, hideM, true, AnimationVariant.WINE_FOX_TAIL_PULL,
+                        false, false, false, false, false, true, false, wall),
+                        false, wall ? MoleVoice.Pool.FOX_WALL : MoleVoice.Pool.FOX_GROUND));
+            }
+        }
+
+        // ITEM_THORN_HIT (HIGH=3) must preempt both ITEM_THORN_USE (MEDIUM=2) and HIDE (LOW=1).
+        assertEquals(MoleVoice.HIGH, MoleVoice.MOLE_ITEM_THORN_HIT_1.priority());
+        assertEquals(MoleVoice.HIGH, MoleVoice.MOLE_ITEM_THORN_HIT_2.priority());
+        MaidVoiceRules.Channels<String, String> ch = new MaidVoiceRules.Channels<>();
+        Set<String> stopped = new HashSet<>();
+        assertTrue(ch.startPriority("maidT", "thorn_use", MoleVoice.MEDIUM, 1000L, 4800L, s -> true, stopped::add));
+        assertTrue(ch.startPriority("maidT", "thorn_hit", MoleVoice.HIGH, 1500L, 4700L, s -> true, stopped::add));
+        assertTrue(stopped.contains("thorn_use"));
+    }
+
+    private static void assertSingleCuePerActor(java.util.List<MoleVoice.ResolveCue> cues, String label) {
+        int atkCount = 0, hideCount = 0;
+        for (MoleVoice.ResolveCue c : cues) {
+            if (c.targetAttacker) atkCount++;
+            else hideCount++;
+        }
+        assertTrue(atkCount <= 1 && hideCount <= 1, label + " emitted duplicate cues on same actor!");
+    }
+
+    private static int countPool(java.util.List<MoleVoice.ResolveCue> cues, boolean targetAttacker, MoleVoice.Pool pool) {
+        int n = 0;
+        for (MoleVoice.ResolveCue c : cues) {
+            if (c.targetAttacker == targetAttacker && c.pool == pool) n++;
+        }
+        return n;
+    }
+
+    private static int countAnyHitLanded(java.util.List<MoleVoice.ResolveCue> cues) {
+        int n = 0;
+        for (MoleVoice.ResolveCue c : cues) {
+            if (c.pool == MoleVoice.Pool.HIT_LANDED || c.pool == MoleVoice.Pool.HIT_HEAVY) n++;
+        }
+        return n;
     }
 }

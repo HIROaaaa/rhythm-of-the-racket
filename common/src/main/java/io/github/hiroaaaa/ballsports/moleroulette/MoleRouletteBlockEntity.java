@@ -63,6 +63,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     private final MoleRouletteEngine engine = new MoleRouletteEngine(new Random());
     private final Random voiceRng = new Random();
     private final boolean[] lowHpVoiced = new boolean[2];
+    private final long[] lastVoiceTick = new long[]{-1L, -1L};
+    private final int[] lastVoicePriority = new int[]{0, 0};
+    private final long[] voiceBusyUntilTick = new long[]{0L, 0L};
     private final java.util.Set<UUID> spectators = new java.util.LinkedHashSet<UUID>();
 
     private MoleGameMode selectedMode = MoleGameMode.PVM;
@@ -84,7 +87,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     private Vec3d side1ReturnPos;
     private float side0ReturnYaw;
     private float side1ReturnYaw;
-    private boolean helmetImpact;
     private long lastSyncedTick = -1;
     private long particleTick = -1;
     private int particleBudget;
@@ -859,6 +861,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         pendingDecoyRevealHole = -1;
         lowHpVoiced[0] = false;
         lowHpVoiced[1] = false;
+        for (int s = 0; s < 2; s++) {
+            lastVoiceTick[s] = -1L;
+            lastVoicePriority[s] = 0;
+            voiceBusyUntilTick[s] = 0L;
+        }
         MoleRouletteServer.track(this);
         // A concealed first-round hider may never have rendered on the observing client.
         engine.setWineFoxMask(0);
@@ -1000,8 +1007,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     private boolean checkAndEmitLowHpVoice(ServerWorld sw) {
         int threshold = Math.max(1, (int) Math.ceil(engine.getMaxHp() / 3.0));
+        long now = sw.getTime();
         for (int ms = 0; ms <= 1; ms++) {
             if (!isSideMaid(ms) || lowHpVoiced[ms]) continue;
+            // Defer LOW_HP if a HIGH/CRITICAL line from the shortened resolve window is still playing.
+            if (lastVoicePriority[ms] >= MoleVoice.HIGH && now < voiceBusyUntilTick[ms]) continue;
             int hp = engine.getHp(ms);
             if (hp > 0 && hp <= threshold) {
                 UUID mUuid = ms == 0 ? side0Uuid : side1Uuid;
@@ -1024,70 +1034,43 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
     }
 
-    private void emitResolveVoice(ServerWorld sw, Entity attacker, Entity hider, int attackerSide,
-                                  boolean hit, AnimationVariant variant, boolean subTrig,
-                                  boolean trickedByBell, boolean heavy, boolean helmetBlocked,
-                                  boolean isKo, boolean thornTrig, boolean slam) {
-        int hiderSide = 1 - attackerSide;
+    private void emitResolveBeat(ServerWorld sw, MoleVoice.ResolveBeat beat, Entity attacker, Entity hider,
+                                 int attackerSide, int hiderSide, boolean hit, AnimationVariant variant,
+                                 boolean subTrig, boolean trickedByBell, boolean heavy, boolean helmetBlocked,
+                                 boolean isKo, boolean thornTrig, boolean slam, boolean wallImpact) {
         boolean atkMaid = isSideMaid(attackerSide) && attacker != null && attacker.isAlive();
         boolean hideMaid = isSideMaid(hiderSide) && hider != null && hider.isAlive();
-        if (!atkMaid && !hideMaid) {
-            return;
-        }
-        if (hit) {
-            if (subTrig) {
-                if (hideMaid) emitMoleVoice(sw, hider, MoleVoice.Pool.ITEM_DECOY);
-                else if (!slam) emitMoleVoice(sw, attacker, MoleVoice.Pool.MISS);
-                return;
-            }
-            if (thornTrig) {
-                if (hideMaid) emitMoleVoice(sw, hider, MoleVoice.Pool.ITEM_THORN_HIT);
-                else if (!slam) emitMoleVoice(sw, attacker, MoleVoice.Pool.ITEM_THORN_HIT);
-                return;
-            }
-            if (helmetBlocked && hideMaid) {
-                emitMoleVoice(sw, hider, MoleVoice.Pool.ITEM_SHIELD);
-                return;
-            }
-            if (isKo && hideMaid) {
-                emitMoleVoice(sw, hider, MoleVoice.Pool.HIT_TAKEN_HEAVY);
-                if (atkMaid && !slam) {
-                    emitMoleVoice(sw, attacker, heavy ? MoleVoice.Pool.HIT_HEAVY : MoleVoice.Pool.HIT_LANDED);
-                }
-                return;
-            }
-            if (slam) {
-                if (hideMaid) {
-                    emitMoleVoice(sw, hider, (heavy || isKo) ? MoleVoice.Pool.HIT_TAKEN_HEAVY : MoleVoice.Pool.HIT_TAKEN);
-                }
-                return;
-            }
-            boolean speakAttacker = atkMaid && (!hideMaid || voiceRng.nextBoolean());
-            if (speakAttacker) {
-                emitMoleVoice(sw, attacker, heavy ? MoleVoice.Pool.HIT_HEAVY : MoleVoice.Pool.HIT_LANDED);
-            } else {
-                emitMoleVoice(sw, hider, heavy ? MoleVoice.Pool.HIT_TAKEN_HEAVY : MoleVoice.Pool.HIT_TAKEN);
-            }
-            return;
-        }
-        if (trickedByBell && hideMaid) {
-            emitMoleVoice(sw, hider, MoleVoice.Pool.ITEM_BELL_TRICK);
-            return;
-        }
-        if (helmetBlocked && atkMaid) {
-            emitMoleVoice(sw, attacker, MoleVoice.Pool.ITEM_SHIELD);
-            return;
-        }
-        if (atkMaid && !slam) {
-            emitMoleVoice(sw, attacker, MoleVoice.Pool.MISS);
+        List<MoleVoice.ResolveCue> cues = MoleVoice.planResolveVoices(
+                beat, atkMaid, hideMaid, hit, variant, subTrig, trickedByBell,
+                heavy, helmetBlocked, isKo, thornTrig, slam, wallImpact);
+        for (int i = 0; i < cues.size(); i++) {
+            MoleVoice.ResolveCue cue = cues.get(i);
+            emitMoleVoice(sw, cue.targetAttacker ? attacker : hider, cue.pool);
         }
     }
 
     private void emitMoleVoice(ServerWorld sw, Entity maid, MoleVoice.Pool pool) {
         if (sw == null || maid == null || pool == null) return;
+        MoleVoice chosen = pool.pick(voiceRng);
+        if (chosen == null) return;
+        long now = sw.getTime();
+        int side = sideOf(maid.getUuid());
+        if (side == 0 || side == 1) {
+            // Same-tick per-maid dedup prevents two cues dispatched in one tick from canceling each other.
+            if (lastVoiceTick[side] == now && chosen.priority() <= lastVoicePriority[side]) {
+                return;
+            }
+            if (lastVoiceTick[side] != now && chosen.priority() < lastVoicePriority[side]
+                    && now < voiceBusyUntilTick[side]) {
+                return;
+            }
+            lastVoiceTick[side] = now;
+            lastVoicePriority[side] = chosen.priority();
+            voiceBusyUntilTick[side] = now + chosen.durationTicks();
+        }
         boolean concealedByMachine = maid.getCommandTags().contains(MoleRouletteServer.SILENT_TAG)
                 || MoleRouletteServer.isHidden(maid.getUuid());
-        MoleVoice.emitPool(sw, maid, pool, voiceRng, collectHumans(), concealedByMachine);
+        MoleVoice.emit(sw, maid, chosen, collectHumans(), concealedByMachine);
     }
 
     private void tickMaidTurn(ServerWorld sw) {
@@ -1331,6 +1314,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         pendingDecoyRevealHole = -1;
         lowHpVoiced[0] = false;
         lowHpVoiced[1] = false;
+        for (int s = 0; s < 2; s++) {
+            lastVoiceTick[s] = -1L;
+            lastVoicePriority[s] = 0;
+            voiceBusyUntilTick[s] = 0L;
+        }
         releaseSide(sw, side0Uuid, restorePos ? side0ReturnPos : null, side0ReturnYaw);
         releaseSide(sw, side1Uuid, restorePos ? side1ReturnPos : null, side1ReturnYaw);
         if (side0IsMaid && side0Uuid != null) {
@@ -1504,8 +1492,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     private void animateResolve(ServerWorld sw) {
         int t = engine.resolveTicks() - engine.getRemainingTicks();
         int side = engine.resolvingAttacker();
+        int hiderSide = engine.resolvingHider();
         Entity a = findEntity(sw, side == 0 ? side0Uuid : side1Uuid);
-        Entity h = findEntity(sw, side == 0 ? side1Uuid : side0Uuid);
+        Entity h = findEntity(sw, hiderSide == 0 ? side0Uuid : side1Uuid);
         if (a == null || h == null) return;
         int resolveTargetHole = engine.strikeHole();
         int resolveRealHole = engine.getHiddenHoleServerOnly();
@@ -1522,6 +1511,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         boolean whip = !hit && variant.isTailWhip();
         boolean slam = engine.isAttackerTailSlam();
         boolean thornTrig = engine.isLastThornTriggered();
+        boolean helmetBlocked = engine.isLastHelmetTriggered();
+        boolean subTrig = engine.isLastSubstituteTriggered();
+        boolean trickedByBell = !hit && engine.isLastTrickedByBell();
         boolean isKo = engine.getHp(0) <= 0 || engine.getHp(1) <= 0;
         int beatTick = hit ? (pull ? TUG_ONE : IMPACT) : counterBeat(variant);
         int launchAt = launchTick(variant);
@@ -1546,8 +1538,9 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             }
             if (flight != null) flight = flight.oriented(variant, yaw);
         }
-        if (slam && t == 0 && isSideMaid(side)) {
-            emitMoleVoice(sw, a, MoleVoice.Pool.FOX_SLAM);
+        if (t == 0) {
+            emitResolveBeat(sw, MoleVoice.ResolveBeat.START, a, h, side, hiderSide, hit, variant,
+                    subTrig, trickedByBell, engine.isHeavyMalletActive(), helmetBlocked, isKo, thornTrig, slam, false);
         }
         if (pull) {
             yaw = t < POP ? windupYaw + net.minecraft.util.math.MathHelper.wrapDegrees(yaw - windupYaw) * progress(t, 0, GRAB)
@@ -1577,46 +1570,53 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                         rim.x, origin.y + MoleRouletteGeometry.DECK_Y + 0.12, rim.z,
                         engine.isHeavyMalletActive() ? 0.92 : 0.72, 16);
             }
-            boolean trickedByBell = resolveTargetHole >= 0 && resolveTargetHole == engine.getDecoyHoleServerOnly();
-            emitResolveVoice(sw, a, h, side, false, variant, false, trickedByBell,
-                    engine.isHeavyMalletActive(), helmetImpact, isKo, false, slam);
+            emitResolveBeat(sw, MoleVoice.ResolveBeat.IMPACT, a, h, side, hiderSide, false, variant,
+                    false, trickedByBell, engine.isHeavyMalletActive(), helmetBlocked, isKo, false, slam, false);
         }
-        if (whip && t == WHIP_EMERGE && isSideMaid(1 - side)) {
-            emitMoleVoice(sw, h, MoleVoice.Pool.FOX_WHIP_SMUG);
+        if (whip && t == WHIP_EMERGE) {
+            emitResolveBeat(sw, MoleVoice.ResolveBeat.WHIP_EMERGE, a, h, side, hiderSide, false, variant,
+                    false, trickedByBell, engine.isHeavyMalletActive(), helmetBlocked, isKo, false, slam, false);
         }
-        if (whip && t == WHIP_PROUD && isSideMaid(1 - side)) {
+        if (whip && t == WHIP_PROUD && isSideMaid(hiderSide)) {
             MoleRouletteServer.maidBridge.onMaidEmotion(h, MoleMaidEmotion.COUNTER_SMUG);
         }
-        if (whip && t == WHIP_COIL && isSideMaid(1 - side)) {
-            emitMoleVoice(sw, h, MoleVoice.Pool.FOX_WHIP_STRIKE);
+        if (whip && t == WHIP_COIL) {
+            emitResolveBeat(sw, MoleVoice.ResolveBeat.WHIP_COIL, a, h, side, hiderSide, false, variant,
+                    false, trickedByBell, engine.isHeavyMalletActive(), helmetBlocked, isKo, false, slam, false);
         }
-        if (pull && t == GRAB && isSideMaid(1 - side)) {
-            MoleRouletteServer.maidBridge.onMaidEmotion(h, MoleMaidEmotion.TAIL_PULLED);
-            emitMoleVoice(sw, h, MoleVoice.Pool.FOX_TUG);
+        if (pull && t == GRAB) {
+            if (isSideMaid(hiderSide)) {
+                MoleRouletteServer.maidBridge.onMaidEmotion(h, MoleMaidEmotion.TAIL_PULLED);
+            }
+            emitResolveBeat(sw, MoleVoice.ResolveBeat.PULL_GRAB, a, h, side, hiderSide, true, variant,
+                    false, false, engine.isHeavyMalletActive(), helmetBlocked, isKo, thornTrig, false, false);
+            if (thornTrig) {
+                spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
+                        new org.joml.Vector3f(0.92F, 0.24F, 0.62F), 1.05F),
+                        attackerPos.x, attackerPos.y + 1.0, attackerPos.z, 14, 0.24, 0.24, 0.24);
+                playSoundAt(sw, attackerPos, SoundEvents.ENCHANT_THORNS_HIT, 0.50F, 1.08F);
+            }
         }
-        if (pull && t == SPIN && isSideMaid(1 - side)) {
-            emitMoleVoice(sw, h, MoleVoice.Pool.FOX_SPIN);
+        if (pull && t == SPIN) {
+            emitResolveBeat(sw, MoleVoice.ResolveBeat.PULL_SPIN, a, h, side, hiderSide, true, variant,
+                    false, false, engine.isHeavyMalletActive(), helmetBlocked, isKo, thornTrig, false, false);
         }
-        if (flight != null && t == flight.impact && (pull || !hit) && isSideMaid(pull ? 1 - side : side)) {
-            MoleRouletteServer.maidBridge.onMaidEmotion(pull ? h : a, MoleMaidEmotion.HIT_TAKEN);
+        if (flight != null && t == flight.impact && (pull || !hit)) {
+            if (isSideMaid(pull ? hiderSide : side)) {
+                MoleRouletteServer.maidBridge.onMaidEmotion(pull ? h : a, MoleMaidEmotion.HIT_TAKEN);
+            }
             if (pull) {
+                emitResolveBeat(sw, MoleVoice.ResolveBeat.FLIGHT_IMPACT, a, h, side, hiderSide, true, variant,
+                        false, false, engine.isHeavyMalletActive(), helmetBlocked, isKo, thornTrig, false, flight.wall());
                 if (thornTrig) {
-                    emitMoleVoice(sw, h, MoleVoice.Pool.ITEM_THORN_HIT);
                     spawnParticles(sw, new net.minecraft.particle.DustParticleEffect(
                             new org.joml.Vector3f(0.92F, 0.24F, 0.62F), 1.15F),
                             attackerPos.x, attackerPos.y + 1.0, attackerPos.z, 18, 0.28, 0.28, 0.28);
                     playSoundAt(sw, attackerPos, SoundEvents.ENCHANT_THORNS_HIT, 0.55F, 1.0F);
-                } else {
-                    emitMoleVoice(sw, h, flight.wall() ? MoleVoice.Pool.FOX_WALL : MoleVoice.Pool.FOX_GROUND);
                 }
             }
-        } else if (pull && thornTrig && flight != null && t == flight.impact && isSideMaid(side)) {
-            emitMoleVoice(sw, a, MoleVoice.Pool.ITEM_THORN_HIT);
         }
         if (t == beatTick) {
-            boolean trickedByBell = !hit && resolveTargetHole >= 0
-                    && resolveTargetHole == engine.getDecoyHoleServerOnly();
-            boolean subTrig = engine.createView(side).lastSubstituteTriggered;
             for (int ms = 0; ms <= 1; ms++) {
                 if (!isSideMaid(ms)) continue;
                 Entity maid = sw.getEntity(ms == 0 ? side0Uuid : side1Uuid);
@@ -1626,13 +1626,12 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 if (emo != MoleMaidEmotion.TAIL_PULLED) MoleRouletteServer.maidBridge.onMaidEmotion(maid, emo);
             }
             if (hit && !pull) {
-                emitResolveVoice(sw, a, h, side, true, variant, subTrig, false,
-                        engine.isHeavyMalletActive(), helmetImpact, isKo, thornTrig, slam);
-            } else if (!hit && !whip && isSideMaid(1 - side) && !trickedByBell) {
-                MoleVoice.Pool counterPool = variant == AnimationVariant.DODGE_TAUNT
-                        ? MoleVoice.Pool.COUNTER_KICK
-                        : MoleVoice.Pool.COUNTER_BONK;
-                emitMoleVoice(sw, h, counterPool);
+                emitResolveBeat(sw, MoleVoice.ResolveBeat.IMPACT, a, h, side, hiderSide, true, variant,
+                        subTrig, false, engine.isHeavyMalletActive(), helmetBlocked, isKo, thornTrig, slam, false);
+            } else if (!hit) {
+                emitResolveBeat(sw, whip ? MoleVoice.ResolveBeat.WHIP_CONTACT : MoleVoice.ResolveBeat.COUNTER,
+                        a, h, side, hiderSide, false, variant,
+                        false, trickedByBell, engine.isHeavyMalletActive(), helmetBlocked, isKo, false, slam, false);
             }
             if (!pull) {
                 double[] point = hit ? MoleRouletteGeometry.hammer(resolveTargetHole, facingYaw, true,
@@ -1663,7 +1662,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                     spawnParticles(sw, ParticleTypes.END_ROD, impact.x, impact.y, impact.z, 14, .24, .20, .24);
                     spawnParticles(sw, ParticleTypes.CRIT, impact.x, impact.y, impact.z, 16, .26, .20, .26);
                 } else {
-                    spawnParticles(sw, helmetImpact ? ParticleTypes.ELECTRIC_SPARK : ParticleTypes.CRIT,
+                    spawnParticles(sw, helmetBlocked ? ParticleTypes.ELECTRIC_SPARK : ParticleTypes.CRIT,
                             impact.x, impact.y, impact.z, 18, .24, .22, .24);
                 }
                 if (hit && thornTrig) {
@@ -1950,13 +1949,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                     break;
                 }
                 case RESOLVE_HIT: {
-                    helmetImpact = ev.helmetTriggered;
                     sendEventPacket(sw, ev.kind, ev.side, ev.hole, ev.amount, ev.variant,
                             ev.substituteTriggered, ev.helmetTriggered);
                     break;
                 }
                 case RESOLVE_MISS: {
-                    helmetImpact = ev.helmetTriggered;
                     sendEventPacket(sw, ev.kind, ev.side, ev.hole, ev.amount, ev.variant, false, ev.helmetTriggered);
                     break;
                 }

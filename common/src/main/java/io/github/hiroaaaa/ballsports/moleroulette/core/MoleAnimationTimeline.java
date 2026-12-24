@@ -4,9 +4,9 @@ package io.github.hiroaaaa.ballsports.moleroulette.core;
 public final class MoleAnimationTimeline {
     private MoleAnimationTimeline() {}
 
-    public static final int WINDUP = 16, IMPACT = 22, RELEASE = 28, SINK = 124, HIT_END = 140;
+    public static final int WINDUP = 16, IMPACT = 22, RELEASE = 28, SINK = 68, HIT_END = 82;
     public static final int HIT_HOLD = WINDUP - 1, HIT_SNAP = IMPACT - 3, RELEASE_HEAVY = RELEASE + 2;
-    public static final int HIT_CELEBRATE_START = RELEASE + 6, HIT_CELEBRATE_END = HIT_END - 8;
+    public static final int HIT_CELEBRATE_START = RELEASE + 4, HIT_CELEBRATE_END = HIT_END - 8;
     public static final int GRAB = 16, TUG_ONE = 30, TUG_TWO = 62, POP = 78, SPIN = 94,
             FLING = 190, FOX_LAND = 208, PULL_END = 328;
     public static final int EMERGE = 30, COUNTER = 44, LAUNCH = 50, LAND = 68, SPLAT_HOLD = 14,
@@ -57,7 +57,7 @@ public final class MoleAnimationTimeline {
 
     /** First tick where the attacker transitions from follow-through into the held-mallet hit celebration. */
     public static int hitCelebrateStart(boolean heavy) {
-        return hitstopEnd(heavy) + 6;
+        return hitstopEnd(heavy) + 4;
     }
 
     /** Crisp high-frequency hitstop micro-vibration bounded within +/-0.055 blocks. */

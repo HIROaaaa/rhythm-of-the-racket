@@ -311,6 +311,144 @@ public enum MoleVoice {
         return played;
     }
 
+    public enum ResolveBeat {
+        START,
+        IMPACT,
+        WHIP_EMERGE,
+        WHIP_COIL,
+        WHIP_CONTACT,
+        COUNTER,
+        PULL_GRAB,
+        PULL_SPIN,
+        FLIGHT_IMPACT
+    }
+
+    public static final class ResolveCue {
+        public final boolean targetAttacker;
+        public final Pool pool;
+
+        public ResolveCue(boolean targetAttacker, Pool pool) {
+            this.targetAttacker = targetAttacker;
+            this.pool = pool;
+        }
+    }
+
+    /**
+     * Pure-Java truth table mapping each resolve beat and outcome to at most one voice per actor.
+     * Shared verbatim by {@code MoleRouletteBlockEntity} and unit tests so event-line parity cannot drift.
+     */
+    public static java.util.List<ResolveCue> planResolveVoices(
+            ResolveBeat beat, boolean atkMaid, boolean hideMaid,
+            boolean hit, AnimationVariant variant, boolean subTrig,
+            boolean trickedByBell, boolean heavy, boolean helmetBlocked,
+            boolean isKo, boolean thornTrig, boolean slam, boolean wallImpact) {
+        java.util.List<ResolveCue> out = new java.util.ArrayList<ResolveCue>(2);
+        if (beat == null || (!atkMaid && !hideMaid)) {
+            return out;
+        }
+        AnimationVariant v = variant == null ? AnimationVariant.STANDARD : variant;
+        boolean pull = hit && v.isTailPull();
+        boolean whip = !hit && v.isTailWhip();
+        switch (beat) {
+            case START:
+                if (slam && atkMaid) {
+                    out.add(new ResolveCue(true, Pool.FOX_SLAM));
+                }
+                break;
+            case IMPACT:
+                if (hit) {
+                    if (pull) {
+                        break;
+                    }
+                    if (subTrig) {
+                        if (hideMaid) {
+                            out.add(new ResolveCue(false, Pool.ITEM_DECOY));
+                        } else if (atkMaid && !slam) {
+                            out.add(new ResolveCue(true, Pool.MISS));
+                        }
+                        break;
+                    }
+                    if (thornTrig) {
+                        if (hideMaid) {
+                            out.add(new ResolveCue(false, Pool.ITEM_THORN_HIT));
+                        }
+                        if (atkMaid && !slam) {
+                            out.add(new ResolveCue(true, Pool.HIT_TAKEN));
+                        }
+                        break;
+                    }
+                    if (helmetBlocked) {
+                        if (hideMaid) {
+                            out.add(new ResolveCue(false, Pool.ITEM_SHIELD));
+                        }
+                        break;
+                    }
+                    if (atkMaid && !slam) {
+                        out.add(new ResolveCue(true, heavy ? Pool.HIT_HEAVY : Pool.HIT_LANDED));
+                    }
+                    if (hideMaid) {
+                        out.add(new ResolveCue(false, (heavy || isKo) ? Pool.HIT_TAKEN_HEAVY : Pool.HIT_TAKEN));
+                    }
+                } else {
+                    if (trickedByBell && hideMaid) {
+                        out.add(new ResolveCue(false, Pool.ITEM_BELL_TRICK));
+                    } else if (atkMaid) {
+                        out.add(new ResolveCue(true, Pool.MISS));
+                    }
+                }
+                break;
+            case WHIP_EMERGE:
+                if (whip && !trickedByBell && hideMaid) {
+                    out.add(new ResolveCue(false, Pool.FOX_WHIP_SMUG));
+                }
+                break;
+            case WHIP_COIL:
+                if (whip && hideMaid) {
+                    out.add(new ResolveCue(false, Pool.FOX_WHIP_STRIKE));
+                }
+                break;
+            case WHIP_CONTACT:
+                if (whip && helmetBlocked && atkMaid) {
+                    out.add(new ResolveCue(true, Pool.ITEM_SHIELD));
+                }
+                break;
+            case COUNTER:
+                if (!hit && !whip) {
+                    if (!trickedByBell && hideMaid) {
+                        out.add(new ResolveCue(false, v == AnimationVariant.DODGE_TAUNT
+                                ? Pool.COUNTER_KICK : Pool.COUNTER_BONK));
+                    }
+                    if (helmetBlocked && atkMaid) {
+                        out.add(new ResolveCue(true, Pool.ITEM_SHIELD));
+                    }
+                }
+                break;
+            case PULL_GRAB:
+                if (pull && hideMaid) {
+                    out.add(new ResolveCue(false, Pool.FOX_TUG));
+                }
+                break;
+            case PULL_SPIN:
+                if (pull && hideMaid) {
+                    out.add(new ResolveCue(false, Pool.FOX_SPIN));
+                }
+                break;
+            case FLIGHT_IMPACT:
+                if (pull) {
+                    if (hideMaid) {
+                        out.add(new ResolveCue(false, wallImpact ? Pool.FOX_WALL : Pool.FOX_GROUND));
+                    }
+                    if (thornTrig && atkMaid) {
+                        out.add(new ResolveCue(true, Pool.HIT_TAKEN));
+                    }
+                }
+                break;
+            default:
+                break;
+        }
+        return out;
+    }
+
     /**
      * Maps a Mole Roulette item type to its use-time voice pool, or {@code null} when the item
      * intentionally stays silent (Substitute Doll anti-leak; Safety Helmet speaks on successful block).

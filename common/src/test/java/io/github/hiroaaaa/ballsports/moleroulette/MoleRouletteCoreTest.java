@@ -551,7 +551,9 @@ public class MoleRouletteCoreTest {
             e.confirmHide(1, 1);
             e.attackHole(0, seed % 2);
             seen.add(e.getResolveVariant());
-            int expected = seed % 2 == 1 ? 140 : (e.getResolveVariant() == AnimationVariant.DODGE_TAUNT ? 140 : 140);
+            int expected = seed % 2 == 1
+                    ? io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.HIT_END
+                    : io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.MISS_END;
             assertEquals(expected, e.getRemainingTicks());
         }
         assertEquals(EnumSet.of(AnimationVariant.STANDARD, AnimationVariant.MAID_BONK, AnimationVariant.DODGE_TAUNT), seen);

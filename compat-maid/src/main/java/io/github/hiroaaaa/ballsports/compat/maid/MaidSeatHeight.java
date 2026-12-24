@@ -11,7 +11,12 @@ public final class MaidSeatHeight {
 
     public static double offset(Entity rider, double cushionAboveAnchor) {
         EntityMaid maid = (EntityMaid) rider;
-        return SeatGeometry.origin(cushionAboveAnchor, scale(maid));
+        if (maid.isYsmModel()) {
+            // Ignore hidden TLM fallback modelId scale; YSM renders player-format rigs at entity scale.
+            double entityScale = maid.getHeight() / maid.getType().getHeight();
+            return SeatGeometry.origin(cushionAboveAnchor, entityScale, true);
+        }
+        return SeatGeometry.origin(cushionAboveAnchor, scale(maid), false);
     }
 
     public static boolean atTable(EntityMaid maid) {

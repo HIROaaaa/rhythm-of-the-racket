@@ -594,7 +594,7 @@ public final class MaidBoneAnimHelper {
 			if (rouletteCheer) {
 				for (AnimatedGeoBone fore : new AnimatedGeoBone[]{rFore, lFore}) {
 					if (fore == null) continue;
-					fore.setRotation(fore.getInitialSnapshot().rotationValueX,
+					fore.setRotation(fore.getInitialSnapshot().rotationValueX - reaction.elbow,
 							fore.getInitialSnapshot().rotationValueY,
 							fore.getInitialSnapshot().rotationValueZ);
 				}

@@ -462,8 +462,8 @@ public final class MolePose {
         }
         if (isHitCelebrating(variant, hit, victim, finale, terminal, heavy, t)) {
             int celStart = hitCelebrateStart(heavy);
-            float cIn = progress(t, celStart, celStart + 6);
-            float cOut = 1.0F - progress(t, HIT_CELEBRATE_END - 8, HIT_CELEBRATE_END);
+            float cIn = progress(t, celStart, celStart + 4);
+            float cOut = 1.0F - progress(t, HIT_CELEBRATE_END - 5, HIT_CELEBRATE_END);
             float c = cIn * cOut;
             float phase = (t - celStart) * 0.42F;
             float beatWave = (float)Math.sin(phase);
@@ -472,14 +472,15 @@ public final class MolePose {
             p.hitCelebrating = c > 0.01F;
             p.happy = c;
             p.hop = 0.12F * hopWave * c;
-            // Right arm hoists mallet high & outward clear of skull; left arm waves playfully.
-            float cheerRight = -2.36F + 0.12F * beatWave;
-            float cheerLeft = -2.06F - 0.24F * beatWave;
-            float cheerRoll = -0.68F - 0.05F * (float)Math.cos(phase);
+            // Straight overhead cheer with slight forward tilt (-2.76..-2.92 rad) and tight outward clearance (0.20..0.26 rad).
+            float cheerRight = -2.85F + 0.065F * beatWave;
+            float cheerLeft = -2.84F - 0.065F * beatWave;
+            float cheerRoll = -0.23F - 0.03F * (float)Math.cos(phase);
             p.right = p.right * (1.0F - c) + cheerRight * c;
             p.left = p.left * (1.0F - c) + cheerLeft * c;
             p.yaw = p.yaw * (1.0F - c);
             p.roll = p.roll * (1.0F - c) + cheerRoll * c;
+            p.elbow = p.elbow * (1.0F - c) + (-0.04F * c);
             p.rightLeg = p.rightLeg * (1.0F - c) + (-0.04F - 0.04F * hopWave) * c;
             p.leftLeg = p.leftLeg * (1.0F - c) + (-0.04F - 0.03F * hopWave) * c;
             p.torso = p.torso * (1.0F - c) + (-0.04F * hopWave) * c;

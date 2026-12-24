@@ -179,6 +179,9 @@ public final class MoleRouletteEngine {
 
     private int lastDamage = 0;
     private int lastDamagedSide = -1;
+    private int resolveAttackerSide = -1;
+    private int resolveHiderSide = -1;
+    private boolean resolveTrickedByBell = false;
     private int wineFoxMask = 0;
 
     public int getWineFoxMask() {
@@ -205,7 +208,29 @@ public final class MoleRouletteEngine {
     }
 
     public int resolvingAttacker() {
+        if (phase.isResolve() && resolveAttackerSide >= 0) {
+            return resolveAttackerSide;
+        }
         return phase == MolePhase.RESOLVE_MISS ? lastDamagedSide : attackerSide;
+    }
+
+    public int resolvingHider() {
+        if (phase.isResolve() && resolveHiderSide >= 0) {
+            return resolveHiderSide;
+        }
+        return 1 - resolvingAttacker();
+    }
+
+    public boolean isLastSubstituteTriggered() {
+        return lastSubstituteTriggered;
+    }
+
+    public boolean isLastHelmetTriggered() {
+        return lastHelmetTriggered;
+    }
+
+    public boolean isLastTrickedByBell() {
+        return resolveTrickedByBell;
     }
 
     public int strikeHole() {
@@ -529,6 +554,9 @@ public final class MoleRouletteEngine {
         lastDrumBrokenItem = null;
         lastDamage = 0;
         lastDamagedSide = -1;
+        resolveAttackerSide = -1;
+        resolveHiderSide = -1;
+        resolveTrickedByBell = false;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = false;
         winnerSide = -1;
@@ -733,6 +761,9 @@ public final class MoleRouletteEngine {
         attackerTailSlam = false;
         lastDamage = 0;
         lastDamagedSide = -1;
+        resolveAttackerSide = -1;
+        resolveHiderSide = -1;
+        resolveTrickedByBell = false;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = false;
         lastSide0Delta = 0;
@@ -820,6 +851,9 @@ public final class MoleRouletteEngine {
         attackerAimHole = -1;
         lastDamage = 0;
         lastDamagedSide = -1;
+        resolveAttackerSide = -1;
+        resolveHiderSide = -1;
+        resolveTrickedByBell = false;
         lastSubstituteTriggered = false;
         lastHelmetTriggered = false;
         lastSide0Delta = 0;
@@ -1208,6 +1242,10 @@ public final class MoleRouletteEngine {
 
     private void resolveHit(int attacker, int hider, AnimationVariant variantOverride) {
         phase = MolePhase.RESOLVE_HIT;
+        // Snapshot pre-swap actors so thorn-vest role swaps never invert resolve animations or voices.
+        resolveAttackerSide = attacker;
+        resolveHiderSide = hider;
+        resolveTrickedByBell = false;
         preResolveHp[0] = hp[0];
         preResolveHp[1] = hp[1];
         lastSide0Delta = 0;
@@ -1299,6 +1337,9 @@ public final class MoleRouletteEngine {
 
     private void resolveMiss(int attacker, int hider, AnimationVariant variantOverride) {
         phase = MolePhase.RESOLVE_MISS;
+        resolveAttackerSide = attacker;
+        resolveHiderSide = hider;
+        resolveTrickedByBell = attackHole >= 0 && attackHole == decoyHole;
         preResolveHp[0] = hp[0];
         preResolveHp[1] = hp[1];
         lastSide0Delta = 0;
