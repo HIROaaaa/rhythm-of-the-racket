@@ -44,6 +44,7 @@ public final class MahjongHudOverlay {
         MahjongSeatEntity seatEnt = (MahjongSeatEntity) mc.player.getVehicle();
         BlockPos tablePos = seatEnt.getTablePos();
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
+        if (view != null && io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.hud(ctx, view.waiting)) return;
         if (view == null || view.getPhase() == GamePhase.SKILL_SELECT) {
             return;
         }
@@ -84,9 +85,11 @@ public final class MahjongHudOverlay {
                 default:
                     if (view.cooldown() > 0) info += " " + net.minecraft.text.Text.translatable("skill.ballsports.mahjong.cooldown", view.cooldown()).getString();
                     else if (skill == MahjongSkill.EMBER_COMEBACK ? view.boost()
-                        : skill != MahjongSkill.LUNAR_NOCTURNE || view.getRemainingWallTiles() <= 24) info += " ✦";
+                        : skill != MahjongSkill.LUNAR_NOCTURNE || view.getRemainingWallTiles() <= MahjongSkillState.LUNAR_WALL) info += " ✦";
             }
-            renderPanelBox(ctx, 8, 60, Math.max(tr.getWidth(label), tr.getWidth(info)) + 12, 28, BG_DARK, BORDER_GOLD);
+            int panelWidth = Math.max(tr.getWidth(label), tr.getWidth(info)) + 12;
+            renderPanelBox(ctx, 8, 60, panelWidth, 28, BG_DARK, BORDER_GOLD);
+            SpiritFeedback.render(ctx, tr, view, panelWidth + 16, sw, 63);
             ctx.drawTextWithShadow(tr, label, 14, 65, 0xFFFFE588);
             ctx.drawTextWithShadow(tr, info, 14, 76, 0xFF9AD8B4);
             if (skill == MahjongSkill.SPIRIT_SAFEGUARD && view.dangerMask() != 0L) {

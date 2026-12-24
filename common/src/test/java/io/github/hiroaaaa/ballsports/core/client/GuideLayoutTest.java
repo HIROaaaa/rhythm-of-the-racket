@@ -22,6 +22,12 @@ class GuideLayoutTest {
     private void verify(String lang) {
         JsonObject src = JsonParser.parseReader(new InputStreamReader(getClass().getResourceAsStream(
                 "/assets/ballsports/lang/"+lang+".json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        String instructions = src.get("guide.ballsports.mole_roulette.hotbar").getAsString();
+        assertTrue(instructions.contains(lang.equals("zh_cn") ? "右键丢弃" : "right-click to discard"));
+        for (String key : src.keySet()) if (key.contains(".mole_roulette.")) {
+            String value = src.get(key).getAsString();
+            assertFalse(value.contains("Z/X/C/V") || value.contains("Z X C V") || value.contains("H leave") || value.contains("H 退出"));
+        }
         for (String chapter:new String[]{"air.b2","mono.b2","party.b3"}) {
             String content=src.get("guide.ballsports."+chapter).getAsString();
             for (String key:new String[]{"Q/E","R","1.0x","1.5x",lang.equals("zh_cn")?"右键":"right-drag"})

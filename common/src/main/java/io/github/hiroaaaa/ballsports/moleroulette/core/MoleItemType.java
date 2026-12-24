@@ -13,7 +13,11 @@ public enum MoleItemType {
     DECOY_BELL(3, MoleRole.HIDER, true, "item.ballsports.mole_roulette.decoy_bell", "D", 0xFFFACC15),
     SUBSTITUTE_DOLL(4, MoleRole.HIDER, false, "item.ballsports.mole_roulette.substitute_doll", "S", 0xFFA855F7),
     SAFETY_HELMET(5, MoleRole.NONE, false, "item.ballsports.mole_roulette.safety_helmet", "A", 0xFF22C55E),
-    HEALING_CARROT(6, MoleRole.NONE, false, "item.ballsports.mole_roulette.healing_carrot", "C", 0xFFFB923C);
+    HEALING_CARROT(6, MoleRole.NONE, false, "item.ballsports.mole_roulette.healing_carrot", "C", 0xFFFB923C),
+    STEAL_GLOVE(7, MoleRole.NONE, false, "item.ballsports.mole_roulette.steal_glove", "G", 0xFFF43F5E),
+    TREMOR_DRUM(8, MoleRole.ATTACKER, false, "item.ballsports.mole_roulette.tremor_drum", "T", 0xFF8B5CF6),
+    THORN_VEST(9, MoleRole.HIDER, false, "item.ballsports.mole_roulette.thorn_vest", "V", 0xFFEC4899),
+    FORTUNE_DICE(10, MoleRole.NONE, false, "item.ballsports.mole_roulette.fortune_dice", "F", 0xFF14B8A6);
 
     private final int id;
     /** NONE means universal (usable by whichever side currently holds the active turn). */
@@ -66,6 +70,9 @@ public enum MoleItemType {
             return false;
         }
         if (phase == MolePhase.HIDE_PHASE) {
+            if (this == HOLE_BOARD && role == MoleRole.ATTACKER) {
+                return true;
+            }
             if (role != MoleRole.HIDER) {
                 return false;
             }

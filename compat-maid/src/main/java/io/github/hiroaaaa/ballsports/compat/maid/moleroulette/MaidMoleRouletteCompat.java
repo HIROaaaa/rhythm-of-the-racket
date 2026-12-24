@@ -1,20 +1,33 @@
 package io.github.hiroaaaa.ballsports.compat.maid.moleroulette;
 
+import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.IChatBubbleData;
+import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.implement.TextChatBubbleData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
+import com.github.tartaricacid.touhoulittlemaid.network.message.PlayMaidSoundMessage;
+import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAiPlanner;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundEvent;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
@@ -29,7 +42,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Touhou Little Maid bridge for Mole Roulette (NeoForge 1.21.1).
+ * Touhou Little Maid bridge for Mole Roulette (Forge 1.20.1).
  * Soft-dependency safe: only loaded when touhou_little_maid is present.
  */
 public final class MaidMoleRouletteCompat {
@@ -44,6 +57,7 @@ public final class MaidMoleRouletteCompat {
             return;
         }
         registered = true;
+        MoleVoice.registerBridge(MaidMoleRouletteCompat::playMoleVoice);
 
         MinecraftForge.EVENT_BUS.addListener((LivingAttackEvent event) -> {
             if (MoleRouletteServer.isProtected(event.getEntity().getUuid())) {
@@ -52,6 +66,10 @@ public final class MaidMoleRouletteCompat {
         });
 
         MinecraftForge.EVENT_BUS.addListener((PlayerInteractEvent.EntityInteract event) -> {
+            if (MoleRouletteServer.concealed(event.getTarget())) {
+                event.setCanceled(true);
+                return;
+            }
             if (event.getLevel().isClient || !(event.getEntity() instanceof ServerPlayerEntity)) {
                 return;
             }
@@ -76,16 +94,26 @@ public final class MaidMoleRouletteCompat {
         MoleRouletteServer.maidBridge = new MoleRouletteServer.MaidBridge() {
             @Override
             public Entity findAvailableMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
-                Vec3d center = Vec3d.ofCenter(machinePos);
-                Box box = new Box(center.x - 16.0, center.y - 8.0, center.z - 16.0,
-                        center.x + 16.0, center.y + 8.0, center.z + 16.0);
-                List<EntityMaid> found = LoadedArea.entities(world, EntityMaid.class, box,
-                        m -> isEligibleMaid(m, requester));
-                if (found.isEmpty()) {
-                    return null;
+                List<EntityMaid> found = findEligibleMaids(world, machinePos, requester);
+                return found.isEmpty() ? null : found.get(0);
+            }
+
+            @Override
+            public List<MoleRouletteServer.NearbyMaidEntry> listAvailableMaids(ServerWorld world, BlockPos machinePos,
+                                                                                ServerPlayerEntity requester) {
+                List<EntityMaid> found = findEligibleMaids(world, machinePos, requester);
+                List<MoleRouletteServer.NearbyMaidEntry> out = new java.util.ArrayList<MoleRouletteServer.NearbyMaidEntry>(found.size());
+                for (EntityMaid m : found) {
+                    if (out.size() >= 64) {
+                        break;
+                    }
+                    String modelId = m.getModelId();
+                    out.add(new MoleRouletteServer.NearbyMaidEntry(
+                            m.getUuid(),
+                            m.getDisplayName().getString(),
+                            MoleMaidAnimHook.isWineFoxModel(modelId)));
                 }
-                found.sort((a, b) -> Double.compare(a.squaredDistanceTo(center), b.squaredDistanceTo(center)));
-                return found.get(0);
+                return out;
             }
 
             @Override
@@ -95,7 +123,7 @@ public final class MaidMoleRouletteCompat {
 
             @Override
             public boolean isMaidValidForGame(Entity maid) {
-                return maid instanceof EntityMaid && maid.isAlive() && !maid.hasVehicle()
+                return maid instanceof EntityMaid && !maid.isRemoved() && maid.isAlive() && !maid.hasVehicle()
                         && MaidSportsMovement.hasSportsTask((EntityMaid) maid);
             }
 
@@ -135,12 +163,18 @@ public final class MaidMoleRouletteCompat {
 
             @Override
             public MoleRouletteServer.MaidDecision planNextMove(Entity maid, MoleViewSnapshot maidView, long worldTime) {
+                return planNextMove(maid, maidView, maidView != null ? maidView.aiDifficulty : MoleAiDifficulty.NORMAL, worldTime);
+            }
+
+            @Override
+            public MoleRouletteServer.MaidDecision planNextMove(Entity maid, MoleViewSnapshot maidView,
+                                                                MoleAiDifficulty difficulty, long worldTime) {
                 if (!(maid instanceof EntityMaid)) {
                     return MoleRouletteServer.MaidDecision.waitNow();
                 }
                 EntityMaid m = (EntityMaid) maid;
                 MoleMaidAiPlanner planner = plannerFor(m.getUuid());
-                MoleMaidAiPlanner.PlanAction act = planner.plan(maidView, worldTime, m.getModelId());
+                MoleMaidAiPlanner.PlanAction act = planner.plan(maidView, difficulty, worldTime, m.getModelId());
                 switch (act.kind) {
                     case USE_ITEM:
                         return MoleRouletteServer.MaidDecision.useItem(act.slot, act.targetHole);
@@ -154,9 +188,23 @@ public final class MaidMoleRouletteCompat {
             }
 
             @Override
+            public void onMaidEmotion(Entity maid, MoleMaidEmotion emotion) {
+                if (maid instanceof EntityMaid) {
+                    MaidMoleEmotionController.show((EntityMaid) maid, emotion);
+                }
+            }
+
+            @Override
+            public void onMaidClearEmotion(Entity maid) {
+                if (maid instanceof EntityMaid) {
+                    MaidMoleEmotionController.clear((EntityMaid) maid);
+                }
+            }
+
+            @Override
             public AnimationVariant resolveAnimationVariant(Entity maid, boolean isHit, boolean substituteTriggered) {
                 String modelId = (maid instanceof EntityMaid) ? ((EntityMaid) maid).getModelId() : "";
-                return MoleMaidAnimHook.selectVariant(modelId, isHit, substituteTriggered, false);
+                return MoleMaidAnimHook.selectVariant(modelId, isHit, substituteTriggered, true);
             }
 
             @Override
@@ -170,6 +218,7 @@ public final class MaidMoleRouletteCompat {
             @Override
             public void onMaidReset(UUID maidId) {
                 if (maidId != null) {
+                    MaidMoleEmotionController.clearId(maidId);
                     MoleMaidAiPlanner p = PLANNERS.get(maidId);
                     if (p != null) {
                         p.reset();
@@ -179,13 +228,51 @@ public final class MaidMoleRouletteCompat {
         };
     }
 
+    private static boolean playMoleVoice(ServerWorld world, Entity entity, SoundEvent sound,
+                                         String bubbleKey, int durationTicks, int priority,
+                                         int radius, boolean allowConcealedSilent) {
+        if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive()) {
+            return false;
+        }
+        if (entity.isSilent() && !allowConcealedSilent) {
+            return false;
+        }
+        EntityMaid maid = (EntityMaid) entity;
+        MobEntity mob = maid;
+        mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
+        PlayMaidSoundMessage packet = new PlayMaidSoundMessage(sound.getId(), "", maid.getId());
+        NetworkHandler.sendToNearby(maid, packet, radius);
+        if (bubbleKey != null && !bubbleKey.isEmpty()) {
+            try {
+                int ticks = Math.max(50, Math.min(125, durationTicks));
+                Text msg = Text.translatable(bubbleKey);
+                Identifier bg = priority >= MoleVoice.HIGH ? IChatBubbleData.TYPE_2 : IChatBubbleData.TYPE_1;
+                maid.getChatBubbleManager().addChatBubble(TextChatBubbleData.create(ticks, msg, bg, priority));
+            } catch (Throwable err) {
+                BallSportsMod.LOGGER.warn("[MoleVoice] 气泡发送异常 {}: {}", bubbleKey, err.toString());
+            }
+        }
+        return true;
+    }
+
     private static MoleMaidAiPlanner plannerFor(UUID maidId) {
         return PLANNERS.computeIfAbsent(maidId,
                 id -> new MoleMaidAiPlanner(MoleMaidPersonality.fromUuid(id), new Random()));
     }
 
+    private static List<EntityMaid> findEligibleMaids(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+        Vec3d center = Vec3d.ofCenter(machinePos);
+        Box box = new Box(center.x - 16.0, center.y - 8.0, center.z - 16.0,
+                center.x + 16.0, center.y + 8.0, center.z + 16.0);
+        List<EntityMaid> found = LoadedArea.entities(world, EntityMaid.class, box,
+                m -> isEligibleMaid(m, requester));
+        found.sort((a, b) -> Double.compare(a.squaredDistanceTo(center), b.squaredDistanceTo(center)));
+        return found;
+    }
+
     private static boolean isEligibleMaid(EntityMaid maid, ServerPlayerEntity requester) {
-        return maid != null && maid.isAlive() && maid.isTamed() && !maid.hasVehicle()
+        return maid != null && !maid.isRemoved() && maid.isAlive() && maid.isTamed()
+                && !maid.isMaidInSittingPose() && !maid.hasVehicle()
                 && !MaidSportsMovement.atCards(maid)
                 && !MaidSportsMovement.atXiangqi(maid)
                 && !MaidSportsMovement.atVolley(maid)

@@ -5,6 +5,10 @@ import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
+import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
+import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.world.ServerWorld;
@@ -23,6 +27,12 @@ public abstract class MaidVoiceMixin {
 		if (!(maid.getWorld() instanceof ServerWorld)) {
 			return;
 		}
+		if (MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid())) {
+			if (sound == null || sound.getId() == null || !MoleVoice.isWhitelistedSound(sound.getId())) {
+				ci.cancel();
+			}
+			return;
+		}
 		if (!MaidPingPongCompat.isMaidEligibleForModVoice(maid)) {
 			return;
 		}
@@ -39,6 +49,13 @@ public abstract class MaidVoiceMixin {
 				ci.cancel();
 			}
 			return;
+		}
+		if (maid.getVehicle() instanceof MahjongSeatEntity) {
+			if (sound != null && sound.getId() != null
+					&& (ModSounds.isMahjongVoiceSound(sound.getId())
+					|| (MaidNewVoice.isWhitelistedSound(sound.getId()) && sound.getId().getPath().startsWith("spirit.")))) {
+				return;
+			}
 		}
 		if (sound != null && sound.getId() != null && sound.getId().getPath().startsWith("maid")
 				&& !MaidSpeech.allowNative((ServerWorld) maid.getWorld(), maid.getUuid())) {

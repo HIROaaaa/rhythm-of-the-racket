@@ -110,7 +110,7 @@ public class MahjongConfigScreen extends Screen {
     private String signatureOf(MahjongClientView view) {
         if (view == null) return "null";
         StringBuilder sb = new StringBuilder();
-        sb.append(view.getRuleId()).append('|')
+        sb.append(view.waiting).append('|').append(view.getRuleId()).append('|')
             .append(view.getHkMinFan()).append('|')
             .append(view.getAiDifficulty()).append('|')
             .append(view.getDealerRuleOrdinal()).append('|')
@@ -202,7 +202,7 @@ public class MahjongConfigScreen extends Screen {
         }
 
         boolean maidAvail = view.isMaidCompatAvailable();
-        boolean canEditRule = (view.getPhase() == GamePhase.INIT
+        boolean canEditRule = view.waiting.isEmpty() && (view.getPhase() == GamePhase.INIT
             || view.getPhase() == GamePhase.AGARI
             || view.getPhase() == GamePhase.RYUKYOKU);
         boolean canControl = (view.getSeatedHumanCount() == 0) || (view.getViewerSeat() >= 0);
@@ -627,7 +627,7 @@ public class MahjongConfigScreen extends Screen {
                 refreshForceEndLabel();
             }
         }).dimensions(midX3, footerRow2Y, btnW3, 20).build());
-        this.forceEndBtn.active = (view.getPhase() != GamePhase.INIT) && canControl;
+        this.forceEndBtn.active = (!view.waiting.isEmpty() || view.getPhase() != GamePhase.INIT) && (canControl || client.player.hasPermissionLevel(2));
         if (!this.forceEndBtn.active) {
             forceEndConfirm.reset();
         }

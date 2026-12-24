@@ -18,9 +18,9 @@ final class EstateRenderer {
                 "estate/zh/":"estate/en/";
     }
 
-    static void render(CardTableBlockEntity table,Mesh m,float delta,Monopoly g) {
+    static void render(CardTableBlockEntity table,Mesh m,float delta,Monopoly g,boolean showDetail,boolean showOverlay) {
         MatrixStack a=m.matrices;
-        double now=table.getWorld().getTime()+delta,age=(now-g.since)*(table.quick(g.turn)?1.5:1),elapsed=now-g.changed;
+        double now=table.pause.time(table.getWorld().getTime())+(table.pause.paused()?0:delta),age=(now-g.since)*(table.quick(g.turn)?1.5:1),elapsed=now-g.changed;
         String art=artPath(net.minecraft.client.MinecraftClient.getInstance().getLanguageManager().getLanguage());
         m.texture(art+"estate");
         m.top(0,.985,0,2,2,0xffffff);
@@ -28,11 +28,12 @@ final class EstateRenderer {
             m.texture("estate/pay"+g.salary);
             m.top(.888,.9855,.951,.175,.066,0xffffff);
         }
+        if (!showDetail) return;
         for (int i=0;i<2;i++) {
             a.push();
             a.translate(i==0?-.47:-.17,0,-.32);
             AirRenderer.dice(m,i==0?g.d1:g.d2,g.phase==DICE?min(1,max(0,(age-2*i)/(24-2*i))):1,g.turn*PI/2+i*.58);
-            if (g.d1==g.d2 && g.mask!=0 && g.phase!=DICE) {
+            if (showOverlay && g.d1==g.d2 && g.mask!=0 && g.phase!=DICE) {
                 a.translate(.32,.025,.32);
                 m.texture("grain");
                 for (int j=0;j<32;j++) m.arc(j*PI/16,(j+1)*PI/16,.115,.121+.003*sin(now*.3),0,GOLD);
@@ -58,17 +59,17 @@ final class EstateRenderer {
             }
         }
         m.texture("grain");
-        int hover=AirClient.property(table);
+        int hover=showOverlay?AirClient.property(table):-1;
         for (int i=0;i<32;i++) {
             a.push();
             a.translate(x(i),.987,z(i));
             a.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-90*(i/8)));
-            if (g.owner[i]>=0) {
+            if (showOverlay && g.owner[i]>=0) {
                 if (g.monopoly(i)) frame(m,.108,.001,.006,GOLD);
                 frame(m,.100,.003,.011,g.loan[i]==0?COLORS[g.owner[i]]:0x626274);
                 if (g.danger(i)) frame(m,.09,.006,.007+.004*sin(now*.09),0xff2636);
             }
-            if (i==hover) for (int sign:new int[]{-1,1}) {
+            if (showOverlay && i==hover) for (int sign:new int[]{-1,1}) {
                 m.box(.106*sign,0,0,.009,.004,.22,GOLD);
                 m.box(0,0,.106*sign,.22,.004,.009,GOLD);
             }

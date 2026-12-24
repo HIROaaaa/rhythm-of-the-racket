@@ -29,6 +29,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class MinecraftClientMixin {
 	@Inject(method = "hasOutline", at = @At("HEAD"), cancellable = true)
 	private void ballsports$volleyOutline(net.minecraft.entity.Entity entity, CallbackInfoReturnable<Boolean> cir) {
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.shouldShowSpectatorGlow(entity)) {
+			cir.setReturnValue(true);
+			return;
+		}
 		if (entity instanceof io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity)
 			cir.setReturnValue(io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.volleyballGlow());
 	}
@@ -85,10 +89,10 @@ public class MinecraftClientMixin {
 	@Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onMahjongItemUse(CallbackInfo ci) {
 		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (io.github.hiroaaaa.ballsports.card.client.AirClient.menu(client) || VolleyClient.use(client) || BattingClient.use(client) || BilliardsAimController.tryConsumeRightClick(client)
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.tryConsumeUse(client)
+				|| io.github.hiroaaaa.ballsports.card.client.AirClient.menu(client) || VolleyClient.use(client) || BattingClient.use(client) || BilliardsAimController.tryConsumeRightClick(client)
 				|| io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.tryConsumeRightClick(client)
-				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.tryConsumeRightClick(client)
-				|| io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.tryConsumeUse(client)) {
+				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.tryConsumeRightClick(client)) {
 			ci.cancel();
 		}
 	}

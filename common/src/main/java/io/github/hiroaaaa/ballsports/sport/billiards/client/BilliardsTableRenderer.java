@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
+import io.github.hiroaaaa.ballsports.core.client.TableRenderCulling;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableGeometry;
@@ -139,8 +140,15 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 					   int packedLight,
 					   int overlay) {
 		int light = resolveStableTableLight(entity, packedLight);
+		MinecraftClient mc = MinecraftClient.getInstance();
+		boolean participant = BilliardsAimController.isInStanceAt(entity.getPos())
+				|| (mc != null && mc.player != null && entity.isPlayerSeated(mc.player.getUuid()));
+		boolean showOverlay = TableRenderCulling.shouldRenderOverlay(
+				entity.getPos(), TableRenderCulling.TableKind.BILLIARDS, participant);
+		boolean showDetail = TableRenderCulling.shouldRenderDetail(
+				entity.getPos(), TableRenderCulling.TableKind.BILLIARDS, participant);
 		TableAnimationState tracker = ANIMATIONS.computeIfAbsent(entity, table -> new TableAnimationState());
-		tracker.distant = io.github.hiroaaaa.ballsports.core.client.RenderDetail.distant(entity.getPos());
+		tracker.distant = !showDetail;
 		long nowMs = System.currentTimeMillis();
 
 		int rackTicks = entity.getRackAnimTicks();
@@ -168,16 +176,21 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		float ballR = (float) (dims.ballRadius() * RENDER_SCALE);
 		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(SURFACE_TEXTURE));
 		renderTableBody(matrices, vc, light, dims, mode, ballR);
+		if (!showDetail) {
+			matrices.pop();
+			return;
+		}
 		renderRackFrame(matrices, vc, light, dims, mode, ballR, rackProgress, tracker);
 
-		if (rackProgress < 0.0F
+		if (showOverlay
+				&& rackProgress < 0.0F
 				&& BallSportsClientSettings.isBilliardsAimGuideEnabled()
 				&& BilliardsAimController.isInStanceAt(entity.getPos())) {
 			renderAimGuide(matrices, vc, LightmapTextureManager.pack(15, 15), dims, ballR);
 		}
 
 		if (rackProgress < 0.0F) {
-			renderActiveCues(matrices, vertexConsumers, light, entity);
+			renderActiveCues(matrices, vertexConsumers, light, entity, showOverlay);
 		}
 
 		List<BallState> balls = entity.getBalls();
@@ -1006,7 +1019,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 	private static void renderActiveCues(MatrixStack matrices,
 										 VertexConsumerProvider vertices,
 										 int light,
-										 BilliardsTableBlockEntity entity) {
+										 BilliardsTableBlockEntity entity,
+										 boolean showOverlay) {
 		List<BilliardsClientAnimator.TableCueVisual> visuals =
 				BilliardsClientAnimator.getActiveTableVisuals(entity.getPos());
 		if (visuals.isEmpty()) {
@@ -1018,7 +1032,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			if (pose == null) {
 				continue;
 			}
-			if (!v.stroking && v.stanceBlend > 0.25F) {
+			if (showOverlay && !v.stroking && v.stanceBlend > 0.25F) {
 				Vec3d contact = pose.point(0.003);
 				VertexConsumer mark = vertices.getBuffer(RenderLayer.getEntityCutoutNoCull(SURFACE_TEXTURE));
 				drawBox(matrices, mark, light, (float) contact.x, (float) contact.y - 0.004F, (float) contact.z,

@@ -165,6 +165,11 @@ public class CardTableBlock extends BlockWithEntity {
             if (be instanceof CardTableBlockEntity) {
                 CardTableBlockEntity table=(CardTableBlockEntity)be;
                 boolean seated=table.seat(player.getUuid())>=0;
+                if (seated && table.pause.paused() && !(player.getVehicle() instanceof CardSeatEntity)) {
+                    if (player instanceof net.minecraft.server.network.ServerPlayerEntity)
+                        table.join((net.minecraft.server.network.ServerPlayerEntity)player,hit.getPos());
+                    return ActionResult.SUCCESS;
+                }
                 if (table.board()) {
                     if (world.isClient && CardTableBlockEntity.openSettings!=null)
                         CardTableBlockEntity.openSettings.accept(table);

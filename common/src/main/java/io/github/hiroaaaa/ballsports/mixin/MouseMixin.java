@@ -47,6 +47,15 @@ public class MouseMixin {
 		if (!this.cursorLocked || client.currentScreen != null) {
 			return;
 		}
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.freeMovement(client)) return;
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()) {
+			if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.isSpectating()) {
+				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.onSpectatorMouseDelta(cursorDeltaX);
+			}
+			cursorDeltaX = cursorDeltaY = 0;
+			ci.cancel();
+			return;
+		}
 		boolean orbit = TableTopDownCamera.drag(client, cursorDeltaX, cursorDeltaY);
 		if (orbit || TableTopDownCamera.isOverheadAimActive(client)) {
 			double dx = this.cursorDeltaX;

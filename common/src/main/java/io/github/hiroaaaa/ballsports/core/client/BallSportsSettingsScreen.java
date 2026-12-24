@@ -55,6 +55,8 @@ public class BallSportsSettingsScreen extends Screen {
 	private ButtonWidget mahjongVfxToggleBtn;
 	private ButtonWidget mahjongVoiceToggleBtn;
 	private ButtonWidget disableMaidGuiToggleBtn;
+	private ButtonWidget tableCullingToggleBtn;
+	private ButtonWidget tableCullingScaleBtn;
 
 	private final List<SportRowButton> sportRows = new ArrayList<SportRowButton>();
 	private static volatile java.util.function.Function<Screen, Screen> billiardsSettingsOpener;
@@ -99,7 +101,7 @@ public class BallSportsSettingsScreen extends Screen {
 		this.sportRows.clear();
 
 		this.panelW = Math.min(316, Math.max(252, this.width - 16));
-		this.panelH = Math.min(268, Math.max(206, this.height - 10));
+		this.panelH = Math.min(286, Math.max(228, this.height - 10));
 		this.panelLeft = (this.width - this.panelW) / 2;
 		this.panelTop = Math.max(5, (this.height - this.panelH) / 2);
 
@@ -214,6 +216,16 @@ public class BallSportsSettingsScreen extends Screen {
 					true, 1);
 		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 111, 102, 18).build());
 
+		this.tableCullingToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+			BallSportsClientSettings.toggleTableCullingEnabled();
+			refreshLabels();
+		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 132, 50, 18).build());
+
+		this.tableCullingScaleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+			BallSportsClientSettings.cycleTableCullingMultiplier();
+			refreshLabels();
+		}).dimensions(this.panelLeft + this.panelW - 70, this.cardTop + 132, 50, 18).build());
+
 		this.scrollUpBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("▲"), b -> {
 			this.scrollOffset = Math.max(0, this.scrollOffset - 1);
 			refreshLabels();
@@ -272,6 +284,15 @@ public class BallSportsSettingsScreen extends Screen {
 		this.mahjongVoiceToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isMahjongVoiceEnabled()));
 		this.disableMaidGuiToggleBtn.visible = !showSports;
 		this.disableMaidGuiToggleBtn.setMessage(onOffBadge(BallSportsMatchConfig.isDisableMaidGuiDuringMatch()));
+		boolean cullingOn = BallSportsClientSettings.isTableCullingEnabled();
+		this.tableCullingToggleBtn.visible = !showSports;
+		this.tableCullingToggleBtn.setMessage(onOffBadge(cullingOn));
+		this.tableCullingScaleBtn.visible = !showSports;
+		this.tableCullingScaleBtn.active = cullingOn;
+		String multText = String.format(java.util.Locale.ROOT, "%.2f", BallSportsClientSettings.getTableCullingMultiplier())
+				.replaceAll("0+$", "").replaceAll("\\.$", "");
+		this.tableCullingScaleBtn.setMessage(Text.translatable("gui.ballsports.settings.table_culling_scale", multText)
+				.formatted(cullingOn ? Formatting.AQUA : Formatting.GRAY));
 	}
 
 	private static Text onOffBadge(boolean on) {
@@ -336,7 +357,8 @@ public class BallSportsSettingsScreen extends Screen {
 					this.cardTop + 48,
 					this.cardTop + 69,
 					this.cardTop + 90,
-					this.cardTop + 111
+					this.cardTop + 111,
+					this.cardTop + 132
 			};
 			for (int i = 0; i < rowYs.length; i++) {
 				int ry = rowYs[i];
@@ -384,7 +406,10 @@ public class BallSportsSettingsScreen extends Screen {
 			int ry6 = this.cardTop + 111;
 			context.drawTextWithShadow(this.textRenderer,
 					Text.translatable("gui.ballsports.settings.label.disable_maid_gui"), left + 22, ry6 + 5, 0xFFE6ECF5);
-			int noteY = this.cardTop + 134;
+			int ry7 = this.cardTop + 132;
+			context.drawTextWithShadow(this.textRenderer,
+					Text.translatable("gui.ballsports.settings.label.table_culling"), left + 22, ry7 + 5, 0xFFE6ECF5);
+			int noteY = this.cardTop + 155;
 			List<OrderedText> note1 = this.textRenderer.wrapLines(
 					Text.translatable("gui.ballsports.settings.note.general_isolation").formatted(Formatting.GRAY),
 					this.panelW - 38);
@@ -411,6 +436,7 @@ public class BallSportsSettingsScreen extends Screen {
 			int ry4 = this.cardTop + 69;
 			int ry5 = this.cardTop + 90;
 			int ry6 = this.cardTop + 111;
+			int ry7 = this.cardTop + 132;
 			String tipKey = null;
 			if (mouseY >= ry - 2 && mouseY <= ry + 18) {
 				tipKey = "gui.ballsports.settings.tip.stamina_hud";
@@ -424,6 +450,8 @@ public class BallSportsSettingsScreen extends Screen {
 				tipKey = "gui.ballsports.settings.tip.mahjong_voice";
 			} else if (mouseY >= ry6 - 2 && mouseY <= ry6 + 18) {
 				tipKey = "gui.ballsports.settings.tip.disable_maid_gui";
+			} else if (mouseY >= ry7 - 2 && mouseY <= ry7 + 18) {
+				tipKey = "gui.ballsports.settings.tip.table_culling";
 			}
 			if (tipKey != null) {
 				List<OrderedText> lines = this.textRenderer.wrapLines(Text.translatable(tipKey), 195);

@@ -79,19 +79,85 @@ public final class MaidVoiceRules {
 
 	/** The sound engine owns each instance. Do not retain an unloaded entity through its sound. */
 	public static final class Channels<K, S> {
-		private final Map<K, WeakReference<S>> current = new WeakHashMap<>();
+		public static final long DEFAULT_MAX_DURATION_MS = 8000L;
+
+		private static final class Slot<S> {
+			final WeakReference<S> sound;
+			final int priority;
+			final long expiresAtMs;
+
+			Slot(S sound, int priority, long expiresAtMs) {
+				this.sound = new WeakReference<>(sound);
+				this.priority = priority;
+				this.expiresAtMs = expiresAtMs;
+			}
+		}
+
+		private final Map<K, Slot<S>> slots = new WeakHashMap<>();
 		private final Map<S, Boolean> retired = new WeakHashMap<>();
 
+		private static long nowMillis() {
+			return System.nanoTime() / 1_000_000L;
+		}
+
 		public synchronized boolean start(K maid, S next, boolean sports, Predicate<S> playing, Consumer<S> stop) {
-			WeakReference<S> ref = current.get(maid);
-			S previous = ref == null ? null : ref.get();
-			if (previous != null) {
-				if (playing.test(previous) && !sports) return false;
-				retired.put(previous, Boolean.TRUE);
-				stop.accept(previous);
+			long now = nowMillis();
+			Slot<S> slot = slots.get(maid);
+			S previous = slot == null ? null : slot.sound.get();
+			if (previous != null && previous != next) {
+				boolean expired = slot.expiresAtMs > 0L && now >= slot.expiresAtMs;
+				boolean alive = !expired && playing.test(previous);
+				if (alive && !sports) return false;
+				if (alive || expired) {
+					retired.put(previous, Boolean.TRUE);
+					stop.accept(previous);
+				}
 			}
-			current.put(maid, new WeakReference<>(next));
+			slots.put(maid, new Slot<>(next, sports ? 2 : 0, now + DEFAULT_MAX_DURATION_MS));
 			return true;
+		}
+
+		/**
+		 * Priority-aware per-maid channel preemption with wall-clock expiration:
+		 * clears stopped/expired slots immediately, stops and replaces any active sound when
+		 * {@code priority >= activePriority}, and only blocks when a strictly higher-priority
+		 * voice (such as match-end VICTORY/DEFEAT) is genuinely still playing within its time cap.
+		 */
+		public synchronized boolean startPriority(K maid, S next, int priority, Predicate<S> playing, Consumer<S> stop) {
+			return startPriority(maid, next, priority, nowMillis(), DEFAULT_MAX_DURATION_MS, playing, stop);
+		}
+
+		public synchronized boolean startPriority(K maid, S next, int priority, long nowMs, long maxDurationMs,
+												  Predicate<S> playing, Consumer<S> stop) {
+			Slot<S> slot = slots.get(maid);
+			if (slot != null) {
+				S previous = slot.sound.get();
+				if (previous != null && previous != next) {
+					boolean expired = slot.expiresAtMs > 0L && nowMs >= slot.expiresAtMs;
+					boolean alive = !expired && playing.test(previous);
+					if (alive && priority < slot.priority) {
+						return false;
+					}
+					if (alive || expired) {
+						retired.put(previous, Boolean.TRUE);
+						stop.accept(previous);
+					}
+				}
+			}
+			long expires = maxDurationMs > 0L ? nowMs + maxDurationMs : 0L;
+			slots.put(maid, new Slot<>(next, priority, expires));
+			return true;
+		}
+
+		public synchronized void clear(K maid, Consumer<S> stop) {
+			Slot<S> slot = slots.remove(maid);
+			if (slot != null) {
+				S previous = slot.sound.get();
+				if (previous != null) {
+					retired.put(previous, Boolean.TRUE);
+					if (stop != null) stop.accept(previous);
+				}
+			}
 		}
 
 		public synchronized boolean retired(S sound) {

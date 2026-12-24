@@ -65,23 +65,20 @@ public class BilliardsPhase3Test {
 	}
 
 	@Test
-	void adOrbitYawSupportsBaseAndShiftFastModes() {
-		double leftYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, -1, false, 1.0);
-		double rightYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, 1, false, 1.0);
-		double fastYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, 1, true, 1.0);
-		double fastLeftYaw = BilliardsStanceLogic.applyOrbitYaw(0.0, -1, true, 1.0);
-
-		assertEquals(0.10, Math.toDegrees(BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK), 1.0e-6);
-		assertEquals(0.32, Math.toDegrees(BilliardsStanceLogic.FAST_AD_RAD_PER_TICK), 1.0e-6);
-		assertEquals(-BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK, leftYaw, 1.0e-9);
-		assertEquals(BilliardsStanceLogic.COARSE_AD_RAD_PER_TICK, rightYaw, 1.0e-9);
-		assertEquals(BilliardsStanceLogic.FAST_AD_RAD_PER_TICK, fastYaw, 1.0e-9);
-		assertEquals(-BilliardsStanceLogic.FAST_AD_RAD_PER_TICK, fastLeftYaw, 1.0e-9);
-		double ratio = fastYaw / rightYaw;
-		assertTrue(ratio >= 3.0 && ratio <= 3.5, "Shift fast orbit mode must be 3.0x..3.5x of base speed, got " + ratio);
-
+	void adOrbitYawScalesWithShiftAndCtrlAndPrioritizesShift() {
+		for (int direction : new int[]{-1, 1}) {
+			double normal = BilliardsStanceLogic.applyOrbitYaw(0.0, direction, false, false, 1.0);
+			double fine = BilliardsStanceLogic.applyOrbitYaw(0.0, direction, true, false, 1.0);
+			double fast = BilliardsStanceLogic.applyOrbitYaw(0.0, direction, false, true, 1.0);
+			double both = BilliardsStanceLogic.applyOrbitYaw(0.0, direction, true, true, 1.0);
+			assertEquals(direction * 0.10, Math.toDegrees(normal), 1.0e-9);
+			assertEquals(normal * 0.22, fine, 1.0e-9);
+			assertEquals(normal * 3.0, fast, 1.0e-9);
+			assertEquals(fine, both, 1.0e-9);
+		}
+		assertEquals(0.0, BilliardsStanceLogic.applyOrbitYaw(0.0, 0, false, true, 1.0), 1.0e-9);
 		double clampedFast = BilliardsStanceLogic.applyClampedOrbitYaw(
-				Math.toRadians(14.9), 0.0, 1, true, false, 1.0);
+				Math.toRadians(14.9), 0.0, 1, false, true, false, 1.0);
 		assertEquals(15.0, Math.toDegrees(clampedFast), 1.0e-6);
 	}
 

@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.mahjong.core.skill;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.*;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.*;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.*;
+import io.github.hiroaaaa.ballsports.mahjong.core.algo.ShantenHelper;
 import java.lang.reflect.Field;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -45,10 +46,10 @@ class MahjongSkillModeTest {
         pool.remove(RANDOM);
         Set<MahjongSkill> used = EnumSet.noneOf(MahjongSkill.class);
         int kans = 0;
-        for (int round = 0; round < 24; round++) {
+        for (int round = 0; round < 48; round++) {
             MahjongGame g = new MahjongGame(new RiichiRule(true));
             if (round % 7 == 0) Collections.shuffle(pool, random);
-            for (int s = 0; s < 4; s++) g.skills().select(s, pool.get((round * 4 + s) % 14));
+            for (int s = 0; s < 4; s++) g.skills().select(s, pool.get((round * 4 + s) % pool.size()));
             g.startRound(random.nextLong());
             conserved(g);
             for (int step = 0; !g.isRoundOver(); step++) {
@@ -62,10 +63,15 @@ class MahjongSkillModeTest {
                     assertTrue(s < 4);
                 }
                 if (state.available(s)) {
+                    int charges = state.charges(s);
                     for (int slot = 0; slot < 14; slot++) {
                         int other = (s + 3) % 4;
                         if (g.tryActivateSkill(s, slot, other, 0)) {
                             used.add(state.skill(s));
+                            assertEquals(charges - 1, state.charges(s));
+                            assertFalse(g.tryActivateSkill(s, slot, other, 0));
+                            assertFalse(g.getLegalActionsForSeat(s).isEmpty());
+                            assertNotEquals(0, state.feedback(s));
                             conserved(g);
                             assertFalse(state.available(s));
                             if (state.mustDiscard(s)) {
@@ -112,13 +118,14 @@ class MahjongSkillModeTest {
         g = deal(RANK_ASCEND);
         live = wall(g, "liveWall");
         int slot = 0;
-        while (g.skills().handTiles(0).get(slot) % 9 >= 6) slot++;
+        while (g.skills().handTiles(0).get(slot) >= 27 || g.skills().handTiles(0).get(slot) % 9 >= 6
+            || !live.contains(g.skills().handTiles(0).get(slot) + 3)) slot++;
         int tile = g.skills().handTiles(0).get(slot);
         int before = g.getHand(0).getTotalHeldCount(tile + 3);
         List<Integer> original = new ArrayList<Integer>(live);
         live.removeAll(Collections.singleton(tile + 3));
         assertFalse(g.tryActivateSkill(0, slot, -1, -1));
-        assertEquals(1, g.skills().charges(0));
+        assertEquals(4, g.skills().charges(0));
         live.clear();
         live.addAll(original);
         assertTrue(g.tryActivateSkill(0, slot, -1, -1));
@@ -127,7 +134,7 @@ class MahjongSkillModeTest {
         g = deal(RIVER_EXCHANGE);
         assertFalse(g.tryActivateSkill(0, 0, 1, 0));
         assertFalse(g.tryActivateSkill(0, 0, 0, 0));
-        assertEquals(1, g.skills().charges(0));
+        assertEquals(3, g.skills().charges(0));
     }
 
     @Test
@@ -137,16 +144,16 @@ class MahjongSkillModeTest {
         h.addMeld(new Meld(MeldType.AN_GANG, Arrays.asList(1,1,1,1), 0));
         assertFalse(g.tryActivateSkill(0, 0, -1, -1));
         h.addMeld(new Meld(MeldType.PENG, Arrays.asList(2,2,2), 1));
-        g.addScore(0, 999 - g.getScore(0));
+        g.addScore(0, 499 - g.getScore(0));
         assertFalse(g.tryActivateSkill(0, 1, -1, -1));
-        assertEquals(1, g.skills().charges(0));
+        assertEquals(2, g.skills().charges(0));
         g.addScore(0, 1);
         assertTrue(g.tryActivateSkill(0, 1, -1, -1));
         assertTrue(h.isMenzen());
-        assertEquals(1000, g.getPot());
+        assertEquals(500, g.getPot());
         assertEquals(0, g.getScore(0));
         g.startRound(123L);
-        assertEquals(0, g.skills().charges(0));
+        assertEquals(2, g.skills().charges(0));
     }
 
     @Test
@@ -161,12 +168,12 @@ class MahjongSkillModeTest {
         assertFalse(g.skills().pending(0));
         conserved(g);
         g.startRound(17L);
-        assertEquals(1, g.skills().charges(0));
+        assertEquals(4, g.skills().charges(0));
         g.applyAction(PlayerAction.draw(0));
         assertTrue(g.tryActivateSkill(0, -1, -1, -1));
         g.startRound(18L);
         assertFalse(g.skills().pending(0));
-        assertEquals(0, g.skills().charges(0));
+        assertEquals(4, g.skills().charges(0));
     }
 
     @Test
@@ -189,7 +196,7 @@ class MahjongSkillModeTest {
         assertEquals(3, w.lunar(0));
         assertEquals(0, w.lunar(1));
         assertTrue(w.weight(0, 2, c, true, true, false) > 10);
-        assertEquals(10, w.weight(1, 2, c, true, true, false));
+        assertEquals(35, w.weight(1, 2, c, true, true, false));
         w = deal(TWIN_PATROL).skills();
         assertTrue(w.parity(0));
         w.environment(MahjongSkillState.Weather.CLEAR, true, 1);
@@ -212,9 +219,9 @@ class MahjongSkillModeTest {
             MahjongGame g = deal(k);
             g.getHand(0).addMeld(new Meld(MeldType.PENG, Arrays.asList(31,31,31), 1));
             for (int j = 0; j < 5; j++) g.skills().onAfterMeld(0, 0);
-            assertEquals(k == ECHO_STEP ? 2 : 3, g.skills().stacks(0));
+            assertEquals(4, g.skills().stacks(0));
             g.skills().onBeforeDraw(0);
-            assertEquals(k == ECHO_STEP ? 1 : 3, g.skills().stacks(0));
+            assertEquals(k == ECHO_STEP ? 3 : 4, g.skills().stacks(0));
             g.startRound(56L);
             assertEquals(0, g.skills().stacks(0));
         }
@@ -222,7 +229,7 @@ class MahjongSkillModeTest {
         g.skills().onAfterDiscard(0, RiichiRule.indicatorToDora(g.getRevealedDoraIndicators().get(0)));
         for (int i = 2; i >= 0; i--) {
             g.startRound(100L + i);
-            assertEquals(i, g.skills().cooldown(0));
+            assertEquals(0, g.skills().cooldown(0));
         }
     }
 
@@ -277,5 +284,94 @@ class MahjongSkillModeTest {
             assertNull(game.skills());
             assertFalse(game.tryActivateSkill(0, 0, 1, 0));
         }
+    }
+
+    @Test
+    void strongestBoostsAndBoundaries() throws Exception {
+        int[] c = new int[34];
+        c[1] = 2;
+        MahjongSkillState state = deal(WEATHERCALLER).skills();
+        assertEquals(90, state.weight(0, 2, c, true, false, false));
+        state.environment(MahjongSkillState.Weather.RAIN, false, 0);
+        assertEquals(85, state.weight(0, 1, c, true, false, false));
+        state.environment(MahjongSkillState.Weather.THUNDER, false, 0);
+        assertEquals(52, state.weight(0, 27, c, true, false, false));
+        MahjongGame g = deal(EMBER_COMEBACK);
+        g.addScore(1, 1);
+        assertEquals(28, g.skills().weight(0, 1, c, true, false, false));
+        g.addScore(1, 20000);
+        assertEquals(570, g.skills().weight(0, 1, c, true, true, false));
+        state = deal(TWIN_PATROL).skills();
+        assertEquals(100, state.weight(0, 2, c, true, false, false));
+        assertEquals(10, state.weight(0, 1, c, true, false, false));
+        state = deal(RINSHAN_BLOOM).skills();
+        assertEquals(60, state.weight(0, 1, c, false, false, false));
+        assertEquals(300, state.weight(0, 1, c, true, false, true));
+        assertEquals(5000, state.weight(0, 1, c, true, true, true));
+        g = deal(LUNAR_NOCTURNE);
+        List<Integer> live = wall(g, "liveWall");
+        live.subList(45, live.size()).clear();
+        assertEquals(0, g.skills().lunar(0));
+        live.remove(0);
+        g.skills().environment(MahjongSkillState.Weather.CLEAR, true, 0);
+        assertEquals(85, g.skills().weight(0, 1, c, true, false, false));
+        assertEquals(430, g.skills().weight(0, 1, c, true, true, false));
+        assertEquals(35, g.skills().weight(1, 1, c, true, false, false));
+        g = deal(CLEAR_MIRROR);
+        assertTrue(g.canDiscardTile(0, g.skills().recommendation(0)));
+    }
+
+    @Test
+    void meldStacksAffectDrawsAndCueOnlyTheirOwner() {
+        int[] c = new int[34];
+        c[32] = 1;
+        for (MahjongSkill k : Arrays.asList(ECHO_STEP, SPIRIT_TALLY)) {
+            MahjongGame g = deal(k);
+            MahjongSkillState state = g.skills();
+            assertEquals(k == ECHO_STEP ? 10 : 65, state.weight(0, 32, c, true, false, false));
+            g.getHand(0).addMeld(new Meld(MeldType.AN_GANG, Arrays.asList(31,31,31,31), 0));
+            state.onAfterMeld(0, 0);
+            assertEquals(k == ECHO_STEP ? 80 : 120, state.weight(0, 32, c, true, false, false));
+            assertEquals(MahjongSkillState.STACK_GAIN, state.feedback(0) & 255);
+            assertEquals(0, state.feedback(1));
+        }
+    }
+
+    @Test
+    void reforgeChoosesLowestShantenAndPublishesActualIncomingTile() throws Exception {
+        MahjongGame g = deal(ANVIL_REFORGE);
+        List<Integer> live = wall(g, "liveWall");
+        int[] counts = g.getHand(0).getClosedWithDrawnCopy();
+        counts[g.getHand(0).getDrawnTile()]--;
+        int best = Integer.MAX_VALUE;
+        for (int tile : live.subList(0, live.size() / 2)) {
+            counts[tile]++;
+            best = Math.min(best, ShantenHelper.calculateShanten(counts, 0, true, true));
+            counts[tile]--;
+        }
+        assertTrue(g.tryActivateSkill(0, 13, -1, -1));
+        assertEquals(best, g.getStandardShanten(0));
+        assertEquals(g.getHand(0).getDrawnTile(), g.skills().effectTile(0));
+        assertEquals(2, g.skills().charges(0));
+        conserved(g);
+        g.startRound(55L);
+        assertEquals(3, g.skills().charges(0));
+        assertEquals(-1, g.skills().effectTile(0));
+    }
+
+    @Test
+    void orbitUsesActualDoraAndOnlyBoostsPendingDraws() throws Exception {
+        MahjongGame g = deal(ORBIT_SHIFT);
+        List<Integer> dead = wall(g, "deadWall");
+        int[] c = g.getHand(0).getClosedWithDrawnCopy();
+        int max = 0;
+        for (int i = 5; i <= 11; i += 2) max = Math.max(max, c[RiichiRule.indicatorToDora(dead.get(i))]);
+        assertTrue(g.tryActivateSkill(0, -1, -1, -1));
+        assertEquals(55, g.skills().weight(0, 1, c, true, false, false));
+        g.skills().onBeforeRevealDora(1);
+        assertEquals(max, c[RiichiRule.indicatorToDora(dead.get(11))]);
+        assertEquals(10, g.skills().weight(0, 1, c, true, false, false));
+        assertEquals(MahjongSkillState.ORBIT_REVEAL, g.skills().feedback(0) & 255);
+        conserved(g);
     }
 }

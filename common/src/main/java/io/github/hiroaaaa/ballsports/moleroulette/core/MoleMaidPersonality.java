@@ -30,6 +30,22 @@ public enum MoleMaidPersonality {
         this.historyWeight = historyWeight;
     }
 
+    double value(MoleItemType item) {
+        switch (item) {
+            case MAGNIFYING_GLASS: return 1 + infoDiscipline;
+            case HEAVY_MALLET: return 1 + blindMalletRate;
+            case DECOY_BELL: return historyWeight;
+            case HOLE_BOARD: return infoDiscipline;
+            case SAFETY_HELMET: return defenseBias;
+            case SUBSTITUTE_DOLL: return 1 + defenseBias;
+            case STEAL_GLOVE: return 0.9 + infoDiscipline * 0.6;
+            case TREMOR_DRUM: return 0.8 + blindMalletRate * 0.7;
+            case THORN_VEST: return 0.9 + defenseBias * 0.9;
+            case FORTUNE_DICE: return 0.8 + blindMalletRate * 0.5;
+            default: return 1;
+        }
+    }
+
     public int getId() {
         return id;
     }

@@ -34,6 +34,7 @@ import java.util.List;
  * 仅在当前观察者本人存在合法和牌动作时，附带其本人的胡牌张与预估番数/役种概览。
  */
 public final class MahjongClientView {
+    public String waiting = "";
 
     public static final int NOTICE_NONE = 0;
     public static final int NOTICE_RIICHI = 1;
@@ -1405,6 +1406,8 @@ public final class MahjongClientView {
             for (int s = 0; s < 4; s++) view.skills[s] = state.skill(s);
             view.environment = state.environment();
             if (viewerSeat >= 0 && viewerSeat < 4 && !view.isViewerFolded()) {
+                view.skillFeedback = state.feedback(viewerSeat);
+                view.effectTile = state.effectTile(viewerSeat);
                 view.redMask = state.redMask(viewerSeat);
                 for (int i = 0; i < 34; i++) if (game.hasEverDiscarded(viewerSeat, i)) view.discardHistory |= 1L << i;
                 view.charges = state.charges(viewerSeat);
@@ -1457,6 +1460,9 @@ public final class MahjongClientView {
     int charges, cooldown, stacks, environment;
     boolean available, pending, boost;
     int shanten = -2, recommendation = -1;
+    int skillFeedback, effectTile = -1;
+    public int skillFeedback() { return skillFeedback; }
+    public int effectTile() { return effectTile; }
     long dangerMask;
     boolean safeguardActive, riichiBanned;
     int safeguardWarningsLeft;

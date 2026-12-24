@@ -194,10 +194,10 @@ public enum CardVoice {
     }
 
     public static Text spectatorChat(String maidName, CardVoice voice) {
-        String safeName = maidName == null ? "" : maidName;
+        Text speaker = io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.speakerText(maidName);
         return Text.translatable("card.ballsports.voice_chat_prefix").formatted(Formatting.GOLD)
                 .append(Text.translatable("voice.ballsports.subtitle_format",
-                        Text.literal(safeName).formatted(Formatting.LIGHT_PURPLE),
+                        speaker.copy().formatted(Formatting.LIGHT_PURPLE),
                         Text.translatable(voice.translationKey()).formatted(Formatting.WHITE)).formatted(Formatting.LIGHT_PURPLE));
     }
 

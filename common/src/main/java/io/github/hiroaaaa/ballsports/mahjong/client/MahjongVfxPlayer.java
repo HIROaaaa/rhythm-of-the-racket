@@ -2,7 +2,6 @@ package io.github.hiroaaaa.ballsports.mahjong.client;
 
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
-import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
@@ -26,7 +25,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 
 /**
  * 麻将四规则通用客户端 3D 粒子编排器与层次感音效播放器（兼容 Sodium + Iris 光影）：
@@ -66,20 +64,6 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static final class QueuedVoice {
-        final String slot;
-        final int seat;
-        final long playAtTick;
-        final boolean lowPriority;
-
-        QueuedVoice(String slot, int seat, long playAtTick, boolean lowPriority) {
-            this.slot = slot;
-            this.seat = seat;
-            this.playAtTick = playAtTick;
-            this.lowPriority = lowPriority;
-        }
-    }
-
     private static final class TableTracker {
         long lastProcessedSeq = 0L;
         boolean hasInitializedSeq = false;
@@ -87,10 +71,7 @@ public final class MahjongVfxPlayer {
         MahjongVfxCatalog.VfxEvent deferredRoundStart = null;
         MahjongClientView latestView = null;
         long clientTicks = 0L;
-        long voiceBusyUntilTick = 0L;
-        long lastLowPriorityTick = -100L;
         final List<ActiveTimeline> timelines = new ArrayList<ActiveTimeline>();
-        final List<QueuedVoice> voiceQueue = new ArrayList<QueuedVoice>();
         final MahjongVfxCatalog.LocalTenpaiEdgeTracker localTenpaiTracker = new MahjongVfxCatalog.LocalTenpaiEdgeTracker();
         final int[] naturalTenpaiAuraTicks = new int[4];
     }
@@ -171,7 +152,6 @@ public final class MahjongVfxPlayer {
         GamePhase phase = view.getPhase();
         if (phase == GamePhase.INIT) {
             tracker.timelines.clear();
-            tracker.voiceQueue.clear();
             tracker.deferredRoundStart = null;
         }
         evaluateLocalNaturalTenpai(mc.world, pos, tracker, view, suppressedTenpaiMask);
@@ -206,17 +186,6 @@ public final class MahjongVfxPlayer {
             boolean triggered = tracker.localTenpaiTracker.stepSeat(s, nowTenpai, lockedOrRiichi);
             if (triggered) {
                 tracker.naturalTenpaiAuraTicks[s] = 14;
-                if (world != null && BallSportsClientSettings.isMahjongVoiceEnabled()) {
-                    Set<String> available = ModSounds.getRegisteredVoiceSlots().keySet();
-                    String slot = available.contains("tenpai") ? "tenpai" : null;
-                    if (slot != null && tracker.clientTicks >= tracker.voiceBusyUntilTick) {
-                        SoundEvent sound = ModSounds.forMahjongVoiceSlot(slot);
-                        if (sound != null) {
-                            playSeatVoice(world, pos, s, sound);
-                            tracker.voiceBusyUntilTick = tracker.clientTicks + 12L;
-                        }
-                    }
-                }
             }
         }
         tracker.localTenpaiTracker.finishBaselineSync();
@@ -232,7 +201,6 @@ public final class MahjongVfxPlayer {
 
         ClientWorld world = mc.world;
         boolean particlesEnabled = BallSportsClientSettings.isMahjongParticleEffectsEnabled();
-        boolean voicesEnabled = BallSportsClientSettings.isMahjongVoiceEnabled();
 
         Iterator<Map.Entry<BlockPos, TableTracker>> it = TABLES.entrySet().iterator();
         while (it.hasNext()) {
@@ -242,7 +210,6 @@ public final class MahjongVfxPlayer {
             if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_EFFECT_DISTANCE_SQ
                 || !world.isChunkLoaded(pos)
                 || !(LoadedBlocks.stateOrAir(world, pos).getBlock() instanceof MahjongTableBlock)) {
-                tracker.voiceQueue.clear();
                 tracker.timelines.clear();
                 it.remove();
                 continue;
@@ -272,12 +239,6 @@ public final class MahjongVfxPlayer {
                 }
             }
 
-            if (!voicesEnabled) {
-                tracker.voiceQueue.clear();
-            } else if (!tracker.voiceQueue.isEmpty()) {
-                tickQueuedVoices(world, pos, tracker);
-            }
-
             if (!tracker.timelines.isEmpty()) {
                 Iterator<ActiveTimeline> tlIt = tracker.timelines.iterator();
                 while (tlIt.hasNext()) {
@@ -298,141 +259,6 @@ public final class MahjongVfxPlayer {
             tracker.timelines.remove(0);
         }
         tracker.timelines.add(new ActiveTimeline(ev, dur));
-        if (BallSportsClientSettings.isMahjongVoiceEnabled()) {
-            scheduleVoicesForEvent(tracker, ev);
-        }
-    }
-
-    private static void scheduleVoicesForEvent(TableTracker tracker, MahjongVfxCatalog.VfxEvent ev) {
-        Set<String> available = ModSounds.getRegisteredVoiceSlots().keySet();
-        if (available.isEmpty()) {
-            return;
-        }
-        long now = tracker.clientTicks;
-        MahjongVfxCatalog.VfxType type = ev.getType();
-        if (type == MahjongVfxCatalog.VfxType.TSUMO || type == MahjongVfxCatalog.VfxType.RON) {
-            // 清理低优先级插队语音，保证和牌分段播报干脆不叠音
-            dropLowPriorityVoices(tracker);
-
-            List<Integer> winSeats = collectWinSeatsOrdered(ev);
-            String baseSlot = MahjongVfxCatalog.resolveEventVoiceSlot(type, available);
-            int count = winSeats.size();
-            long lastCallStart = now;
-            if (baseSlot != null) {
-                for (int i = 0; i < count; i++) {
-                    long startAt = now + i * 5L;
-                    tracker.voiceQueue.add(new QueuedVoice(baseSlot, winSeats.get(i), startAt, false));
-                    lastCallStart = startAt;
-                }
-            }
-
-            String specialSlot = MahjongVfxCatalog.resolveSpecialWinVoiceSlot(ev.getSpecialWinCallout(), available);
-            if (specialSlot != null) {
-                tracker.voiceQueue.add(new QueuedVoice(specialSlot, ev.getActorSeat(), lastCallStart + 13L, false));
-            }
-
-            String tierSlot = MahjongVfxCatalog.resolveTierVoiceSlot(ev.getWinVoiceTier(), available);
-            if (tierSlot != null) {
-                long offset;
-                if (specialSlot == null) {
-                    offset = 14L;
-                } else if (ev.getSpecialWinCallout() == MahjongVfxCatalog.SpecialWinCallout.RINSHAN) {
-                    offset = 44L;
-                } else {
-                    offset = 30L;
-                }
-                long tierAt = lastCallStart + offset;
-                tracker.voiceQueue.add(new QueuedVoice(tierSlot, ev.getActorSeat(), tierAt, false));
-                tracker.voiceBusyUntilTick = Math.max(tracker.voiceBusyUntilTick, tierAt + 20L);
-            } else {
-                tracker.voiceBusyUntilTick = Math.max(tracker.voiceBusyUntilTick, lastCallStart + (specialSlot != null ? 30L : 14L));
-            }
-            return;
-        }
-
-        String slot = MahjongVfxCatalog.resolveEventVoiceSlot(type, available);
-        if (slot == null) {
-            return;
-        }
-        boolean lowPriority = ("flower".equals(slot) || "dora".equals(slot));
-        if (lowPriority) {
-            // 短时间同类低优先级语音自动节流让位，避免连补多张花牌或大牌播报期间重叠吵杂
-            if (now - tracker.lastLowPriorityTick < 10L
-                || now < tracker.voiceBusyUntilTick
-                || hasPendingVoices(tracker)) {
-                return;
-            }
-            tracker.lastLowPriorityTick = now;
-            tracker.voiceQueue.add(new QueuedVoice(slot, ev.getActorSeat(), now, true));
-            tracker.voiceBusyUntilTick = now + 12L;
-        } else {
-            dropLowPriorityVoices(tracker);
-            long playAt = (now < tracker.voiceBusyUntilTick && (tracker.voiceBusyUntilTick - now) <= 8L)
-                ? tracker.voiceBusyUntilTick
-                : now;
-            if (tracker.voiceQueue.size() >= 8) {
-                tracker.voiceQueue.remove(0);
-            }
-            tracker.voiceQueue.add(new QueuedVoice(slot, ev.getActorSeat(), playAt, false));
-            tracker.voiceBusyUntilTick = playAt + ("round_start".equals(slot) || "draw".equals(slot) ? 20L : 10L);
-        }
-    }
-
-    private static List<Integer> collectWinSeatsOrdered(MahjongVfxCatalog.VfxEvent ev) {
-        List<Integer> seats = new ArrayList<Integer>(3);
-        if (ev.getType() == MahjongVfxCatalog.VfxType.RON && Integer.bitCount(ev.getActorMask()) > 1) {
-            int start = (ev.getSourceSeat() >= 0 && ev.getSourceSeat() < 4) ? (ev.getSourceSeat() + 1) & 3 : 0;
-            for (int off = 0; off < 4; off++) {
-                int s = (start + off) & 3;
-                if (ev.hasActorSeatInMask(s)) {
-                    seats.add(s);
-                }
-            }
-        }
-        if (seats.isEmpty()) {
-            seats.add(ev.getActorSeat());
-        }
-        return seats;
-    }
-
-    private static void dropLowPriorityVoices(TableTracker tracker) {
-        Iterator<QueuedVoice> it = tracker.voiceQueue.iterator();
-        while (it.hasNext()) {
-            if (it.next().lowPriority) {
-                it.remove();
-            }
-        }
-    }
-
-    private static boolean hasPendingVoices(TableTracker tracker) {
-        return !tracker.voiceQueue.isEmpty();
-    }
-
-    private static void tickQueuedVoices(ClientWorld world, BlockPos pos, TableTracker tracker) {
-        Iterator<QueuedVoice> it = tracker.voiceQueue.iterator();
-        while (it.hasNext()) {
-            QueuedVoice qv = it.next();
-            if (qv.playAtTick <= tracker.clientTicks) {
-                it.remove();
-                SoundEvent sound = ModSounds.forMahjongVoiceSlot(qv.slot);
-                if (sound != null) {
-                    playSeatVoice(world, pos, qv.seat, sound);
-                }
-            }
-        }
-    }
-
-    private static void playSeatVoice(ClientWorld world, BlockPos pos, int seat, SoundEvent sound) {
-        double wx = pos.getX() + 0.5D;
-        double wy = pos.getY() + MahjongTableLayout.TABLE_FELT_Y + 0.25D;
-        double wz = pos.getZ() + 0.5D;
-        if (seat >= 0 && seat < 4) {
-            float[] xz = new float[2];
-            MahjongTableLayout.seatLocalToWorldXZ(seat, 0.0F, 0.58F, xz);
-            wx += xz[0];
-            wz += xz[1];
-        }
-        world.playSound(wx, wy, wz, sound, SoundCategory.VOICE, 0.95F, 1.0F, false);
     }
 
     private static int durationFor(MahjongVfxCatalog.VfxEvent ev) {

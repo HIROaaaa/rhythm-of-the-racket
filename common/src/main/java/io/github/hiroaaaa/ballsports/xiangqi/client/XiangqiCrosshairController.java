@@ -74,7 +74,7 @@ public final class XiangqiCrosshairController {
         if (mc == null || mc.player == null || table == null) {
             return;
         }
-        if (mc.currentScreen != null || !table.playing() || !table.board().isOngoing()) {
+        if (mc.currentScreen != null || table.pause.paused() || !table.playing() || !table.board().isOngoing()) {
             XiangqiClientState.setHover(table.getPos(), -1, -1);
             return;
         }
@@ -113,7 +113,7 @@ public final class XiangqiCrosshairController {
         if (!RIGHT_CLICK_LATCH.tryConsumePress()) {
             return true;
         }
-        if (mc.player.isSneaking() && mc.player.getMainHandStack().isEmpty()) {
+        if (table.pause.paused() || mc.player.isSneaking() && mc.player.getMainHandStack().isEmpty()) {
             mc.setScreen(new XiangqiSettingsScreen(table));
             return true;
         }

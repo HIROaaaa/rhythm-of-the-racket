@@ -16,8 +16,21 @@ public final class BallSportsForge {
 		ForgePlatformHelper.initModBus(modBus);
 		BallSportsMod.init();
 		net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+				(net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract event) -> {
+					if (io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.concealed(event.getTarget())) {
+						event.setCanceled(true);
+					}
+				});
+		net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+				(net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteractSpecific event) -> {
+					if (io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.concealed(event.getTarget())) {
+						event.setCanceled(true);
+					}
+				});
+		net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
 				(net.minecraftforge.event.entity.player.AttackEntityEvent event) -> {
-					if (io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(
+					if (io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.concealed(event.getTarget())
+							|| io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(
 							event.getEntity().getMainHandStack())) {
 						event.setCanceled(true);
 					}

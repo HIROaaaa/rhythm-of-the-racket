@@ -1,7 +1,7 @@
 {
 	"parent": "minecraft:block/block",
 	"gui_light": "front",
-	"loader": "forge:obj",
+	"loader": "neoforge:obj",
 	"model": "ballsports:models/item/billiards_cue.obj",
 	"automatic_culling": false,
 	"emissive_ambient": false,

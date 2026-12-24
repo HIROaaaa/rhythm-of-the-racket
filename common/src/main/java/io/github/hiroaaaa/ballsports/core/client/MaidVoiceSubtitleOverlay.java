@@ -9,6 +9,7 @@ import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.entity.Entity;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -34,10 +35,11 @@ public final class MaidVoiceSubtitleOverlay {
         BallSportsServices.client().registerS2C(MaidVoiceSubtitleRouter.CHANNEL, buf -> {
             final String speaker = buf.readString(128);
             final String key = buf.readString(256);
+            final int speakerEntityId = buf.isReadable() ? buf.readInt() : -1;
             final MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
                 if (mc.world != null) {
-                    STATE.push(++seq, speaker, key, mc.world.getTime());
+                    STATE.push(++seq, speaker, speakerEntityId, key, mc.world.getTime());
                 }
             });
         });
@@ -63,7 +65,17 @@ public final class MaidVoiceSubtitleOverlay {
         int sw = mc.getWindow().getScaledWidth();
         int sh = mc.getWindow().getScaledHeight();
 
-        Text speakerText = Text.literal(STATE.speaker()).formatted(Formatting.GOLD);
+        Text speakerText = null;
+        if (STATE.speakerEntityId() >= 0) {
+            Entity speakerEntity = mc.world.getEntityById(STATE.speakerEntityId());
+            if (speakerEntity != null) {
+                speakerText = MaidVoiceSubtitleRouter.maidDisplayNameText(speakerEntity);
+            }
+        }
+        if (speakerText == null) {
+            speakerText = MaidVoiceSubtitleRouter.speakerText(STATE.speaker());
+        }
+        speakerText = speakerText.copy().formatted(Formatting.GOLD);
         Text lineText = Text.translatable(STATE.translationKey()).formatted(Formatting.WHITE);
         Text full = Text.translatable("voice.ballsports.subtitle_format", speakerText, lineText)
                 .formatted(Formatting.GOLD);

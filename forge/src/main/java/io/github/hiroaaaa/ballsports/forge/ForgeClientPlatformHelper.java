@@ -207,6 +207,24 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 						io.github.hiroaaaa.ballsports.forge.client.ForgeXiangqiTableRenderer::new);
 				return;
 			}
+			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.BILLIARDS_TABLE_BLOCK_ENTITY) {
+				event.registerBlockEntityRenderer(
+						(BlockEntityType<io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity>) resolved,
+						io.github.hiroaaaa.ballsports.forge.client.ForgeBilliardsTableRenderer::new);
+				return;
+			}
+			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY) {
+				event.registerBlockEntityRenderer(
+						(BlockEntityType<io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity>) resolved,
+						io.github.hiroaaaa.ballsports.forge.client.ForgeMahjongTableRenderer::new);
+				return;
+			}
+			if (resolved == io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.MACHINE_TYPE) {
+				event.registerBlockEntityRenderer(
+						(BlockEntityType<io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity>) resolved,
+						io.github.hiroaaaa.ballsports.forge.client.ForgeMoleRouletteRenderer::new);
+				return;
+			}
 			event.registerBlockEntityRenderer(resolved, factory);
 		});
 	}

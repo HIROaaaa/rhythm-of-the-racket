@@ -146,6 +146,7 @@ public class MahjongWageringScreenHandler extends ScreenHandler {
         if (!(be instanceof MahjongTableBlockEntity)) {
             return false;
         }
+        if (((MahjongTableBlockEntity) be).pause.paused()) return false;
         return player.squaredDistanceTo(
             this.tablePos.getX() + 0.5D,
             this.tablePos.getY() + 0.5D,

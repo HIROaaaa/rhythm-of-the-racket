@@ -165,8 +165,7 @@ public final class CardSeatEntity extends Entity {
         return getPassengerList().isEmpty();
     }
 
-    // Row occupancy is owned by the table: a rider leaving on its own must clear the seat at once,
-    // otherwise the chair keeps a stale occupant UUID and refuses the next right-click.
+    // The table releases lobby seats but reserves active seats until the original rider returns.
     @Override protected void removePassenger(Entity passenger) {
         super.removePassenger(passenger);
         if (getWorld().isClient) return;

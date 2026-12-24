@@ -2,15 +2,20 @@ package io.github.hiroaaaa.ballsports.compat.maid.mahjong;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.implement.TextChatBubbleData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
+import com.github.tartaricacid.touhoulittlemaid.network.message.PlayMaidSoundMessage;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongMaidBridge;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
@@ -135,6 +140,11 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
         if (isAvailable()) {
             handler.setVoiceMuted(entity, muted);
         }
+    }
+
+    @Override
+    public boolean playMaidVoice(Entity entity, SoundEvent sound, int radius) {
+        return isAvailable() && handler.playVoice(entity, sound, radius);
     }
 
     @Override
@@ -276,6 +286,32 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             maid.setVelocity(net.minecraft.util.math.Vec3d.ZERO);
             maid.fallDistance = 0.0F;
             onDismounted(maid);
+        }
+
+        boolean playVoice(Entity entity, SoundEvent sound, int radius) {
+            if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null
+                || !entity.isAlive() || entity.isRemoved()) {
+                return false;
+            }
+            EntityMaid maid = (EntityMaid) entity;
+            float soundFreq = maid.getConfigManager() != null ? maid.getConfigManager().getSoundFreq() : 1.0F;
+            if (soundFreq <= 0.0F) {
+                return false;
+            }
+            // Respect explicit silent flag on maids that were NOT muted only by our idle-chatter table toggle.
+            if (maid.isSilent() && !Boolean.TRUE.equals(mutedMaids.get(maid.getUuid()))) {
+                return false;
+            }
+            MobEntity mob = maid;
+            mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
+            String packId = maid.getSoundPackId();
+            if (packId == null) {
+                packId = "";
+            }
+            int clampedRadius = Math.min(MahjongMaidBridge.MAHJONG_VOICE_RADIUS, Math.max(1, radius));
+            PlayMaidSoundMessage packet = new PlayMaidSoundMessage(sound.getId(), packId, maid.getId());
+            NetworkHandler.sendToNearby(maid, packet, clampedRadius);
+            return true;
         }
 
         void triggerReaction(Entity entity, MahjongMaidEvent event, String detailKey) {

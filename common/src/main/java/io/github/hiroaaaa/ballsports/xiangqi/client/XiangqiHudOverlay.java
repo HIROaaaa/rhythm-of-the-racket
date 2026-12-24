@@ -37,6 +37,7 @@ public final class XiangqiHudOverlay {
         if (table == null) {
             return;
         }
+        if (io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.hud(ctx, table.pause.waiting())) return;
         XiangqiCrosshairController.refreshHover(mc, table, tickDelta);
 
         int sw = mc.getWindow().getScaledWidth();

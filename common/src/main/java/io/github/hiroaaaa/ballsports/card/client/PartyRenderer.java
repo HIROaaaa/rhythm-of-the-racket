@@ -33,7 +33,7 @@ final class PartyRenderer {
         m.current=null;
         m.texture("grain");
     }
-    static void render(CardTableBlockEntity t,Mesh m,float delta,StarlightParty g) {
+    static void render(CardTableBlockEntity t,Mesh m,float delta,StarlightParty g,boolean showDetail,boolean showOverlay) {
         double now=t.getWorld().getTime()+delta,age=g.age+delta;
         double blend=MinigameCameraPreset.blend(g,delta);
         MatrixStack a=m.matrices;
@@ -43,8 +43,8 @@ final class PartyRenderer {
         a.scale((float)scale,(float)scale,(float)scale);
         m.texture("grain");
         if (scale>.001) {
-            if (blend>.5) arena(t,m,g.arena,now,delta);
-            else board(m,g,now,age,t.quick(g.turn));
+            if (blend>.5) arena(t,m,g.arena,now,delta,showDetail,showOverlay);
+            else board(m,g,now,age,t.quick(g.turn),showDetail,showOverlay);
         }
         a.pop();
     }
@@ -120,7 +120,7 @@ final class PartyRenderer {
             if ((p==1 || p==17) && distance(q,star)!=left-1) q=next(p,true);
         }
     }
-    private static void board(Mesh m,StarlightParty g,double now,double age,boolean quick) {
+    private static void board(Mesh m,StarlightParty g,double now,double age,boolean quick,boolean showDetail,boolean showOverlay) {
         m.box(0,-.005,0,2,.008,2,INK);
         MatrixStack mat=m.matrices;
         mat.push();
@@ -151,11 +151,12 @@ final class PartyRenderer {
             m.texture("party/"+lang+id);
             m.top(x,.034,z,.207,.207,0xffffff);
             m.texture("grain");
-            landmark(m,i,type,now);
+            if (showDetail) landmark(m,i,type,now);
         }
-        if (g.phase!=WON) label(m,net.minecraft.text.Text.translatable("card.ballsports.starlight").getString(),0,.056,0,.69);
+        if (!showDetail) return;
+        if (showOverlay && g.phase!=WON) label(m,net.minecraft.text.Text.translatable("card.ballsports.starlight").getString(),0,.056,0,.69);
         star(m,px(g.star),.22+.026*sin(now*.15),pz(g.star),now);
-        if (g.phase==FORK) for (int i=0;i<2;i++) {
+        if (showOverlay && g.phase==FORK) for (int i=0;i<2;i++) {
             int p=g.pos[g.turn],q=next(p,i==1);
             path(m,p,q,g.star,i==0?GOLD:0x5afaff);
             MatrixStack a=m.matrices;
@@ -339,12 +340,16 @@ final class PartyRenderer {
         m.box(0,.06,.0,.022,.024,.022,WHITE);
         a.pop();
     }
-    private static void arena(CardTableBlockEntity t,Mesh m,PartyArena a,double now,float delta) {
+    private static void arena(CardTableBlockEntity t,Mesh m,PartyArena a,double now,float delta,boolean showDetail,boolean showOverlay) {
         int game=a.game;
         int me=MinecraftClient.getInstance().player!=null?t.seat(MinecraftClient.getInstance().player.getUuid()):-1;
         MatrixStack mat=m.matrices;
         Effects fx=EFFECTS.computeIfAbsent(t,key->new Effects());
         fx.update(a);
+        if (!showDetail) {
+            m.box(0,-.02,0,2,.024,2,game==4?0x217d81:game==PartyArena.RELAY?0x29354f:game==PartyArena.ZONE?0x1f2b42:game==PartyArena.CROWN?0x272042:INK);
+            return;
+        }
         if (game==0 || game==3 || game==4) for (int k=0;k<24;k++)
             spray(m,fx.x[k]*.002,fx.z[k]*.002,(a.time-fx.burst[k]+delta)/10,
                     game==0?0x91827c:game==3?0xff53aa:GOLD,false);

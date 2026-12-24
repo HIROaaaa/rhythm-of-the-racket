@@ -166,6 +166,12 @@ public final class RoundScreen extends Screen {
         } else send(32+a.ordinal(),a==PLAY?0:amount);
     }
     private void controls() {
+        if (seat>=0 && table.pause.paused()) {
+            popup=null;
+            button(label("settings"),()->client.setScreen(new CardScreen(table)));
+            button(label("leave"),()->leaveSeat());
+            return;
+        }
         if (popup!=null) {
             for (int i=0;i<(popup==PLAY?4:v.hands.length);i++) {
                 int k=i;
@@ -308,7 +314,7 @@ public final class RoundScreen extends Screen {
         exitGuard.observeRelease(sneakDown());
         BlockPos p=table.getPos();
         if (table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) close();
-        else if (seat>=0 && table.seat(client.player.getUuid())<0) close();
+        else if (seat>=0 && mountedSeat()<0) close();
         else {
             if (stopConfirm.expireIfNeeded(System.currentTimeMillis())) clearAndInit();
             if (seat!=mountedSeat() || version!=table.revision() || table.hand()!=v) clearAndInit();
@@ -352,7 +358,7 @@ public final class RoundScreen extends Screen {
     private boolean active() { return table.playing() && seat>=0; }
 
     private void pointer() {
-        if (!active()) { release(); return; }
+        if (!active() || mountedSeat()<0 || table.pause.paused()) { release(); return; }
         if (!captured) {
             captured=true;
             oldHud=client.options.hudHidden;
@@ -798,10 +804,11 @@ public final class RoundScreen extends Screen {
         String state=label(v==null?"lobby":v.phase).getString();
         if (v!=null && v.turn>=0) state+="  #"+(v.turn+1)+"   "+label("stake_now",v.price).getString();
         if (v!=null && table.rules.game()==ZHA_JIN_HUA) state=label("lap",v.lap).getString()+" · "+state;
+        if (table.pause.paused()) state=Text.translatable("table.ballsports.paused",table.pause.waiting()).getString();
         boolean compactPoints=result && layout.compact && table.rules.layout()==CardLayout.DEALER;
         line(c,label(table.rules.game()).getString()+" · "+state,6,5,compactPoints?width/2-10:width-35,GOLD);
         if (v!=null && v.color>=0 && v.color<4) c.fill(width-27,4,width-6,14,0xff000000|CardFaces.TINT[v.color]);
-        long ticks=Math.max(0,table.deadline()-client.world.getTime());
+        long ticks=Math.max(0,table.deadline()-table.pause.time(client.world.getTime()));
         c.fill(0,17,(int)(width*Math.min(600,ticks)/600),19,ticks<100?0xffee7559:0xff68debe);
         if (!table.playing()) for (int i=0;i<table.rules.seats();i++) {
             UUID id=table.occupant(i);

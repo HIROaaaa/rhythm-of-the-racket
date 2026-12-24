@@ -12,15 +12,21 @@ public final class MaidVoiceSubtitleState {
 
     private int seq;
     private String speaker = "";
+    private int speakerEntityId = -1;
     private String translationKey = "";
     private long startTick = -1000L;
 
     public boolean push(int nextSeq, String speakerName, String lineKey, long nowTick) {
+        return push(nextSeq, speakerName, -1, lineKey, nowTick);
+    }
+
+    public boolean push(int nextSeq, String speakerName, int entityId, String lineKey, long nowTick) {
         if (lineKey == null || lineKey.isEmpty() || nextSeq <= seq) {
             return false;
         }
         seq = nextSeq;
         speaker = speakerName == null ? "" : speakerName;
+        speakerEntityId = entityId;
         translationKey = lineKey;
         startTick = nowTick;
         return true;
@@ -28,6 +34,7 @@ public final class MaidVoiceSubtitleState {
 
     public void clear() {
         speaker = "";
+        speakerEntityId = -1;
         translationKey = "";
         startTick = -1000L;
     }
@@ -60,6 +67,10 @@ public final class MaidVoiceSubtitleState {
 
     public String speaker() {
         return speaker;
+    }
+
+    public int speakerEntityId() {
+        return speakerEntityId;
     }
 
     public String translationKey() {

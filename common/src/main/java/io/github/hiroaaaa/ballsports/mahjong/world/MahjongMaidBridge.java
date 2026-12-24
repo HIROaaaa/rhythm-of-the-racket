@@ -1,8 +1,15 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.math.BlockPos;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 
 /**
  * 麻将桌车万女仆软依赖抽象桥接接口：
@@ -45,7 +52,13 @@ public interface MahjongMaidBridge {
 
     void onMaidTableBrokenLeave(Entity entity, BlockPos safePos);
 
+    int MAHJONG_VOICE_RADIUS = 16;
+
     void setMaidVoiceMuted(Entity entity, boolean muted);
+
+    default boolean playMaidVoice(Entity entity, SoundEvent sound, int radius) {
+        return false;
+    }
 
     void triggerMaidReaction(Entity entity, MahjongMaidEvent event, String detailKey);
 
@@ -129,6 +142,60 @@ public interface MahjongMaidBridge {
         if (b != null && entity != null && b.isAvailable() && b.isMaidEntity(entity)) {
             b.setMaidVoiceMuted(entity, muted);
         }
+    }
+
+    static boolean shouldEmitSeatVoice(boolean isRealMaid, boolean isHuman, boolean isVirtualAi, int entityId) {
+        return isRealMaid && !isHuman && !isVirtualAi && entityId >= 0;
+    }
+
+    /**
+     * Resolves entity-bound mahjong voice slots for a VFX event.
+     * Table-wide unowned events (ROUND_START / EXHAUSTIVE_DRAW / DORA_REVEAL / SWAP_THREE / VOID_LOCKED)
+     * return empty so no non-maid global voice ever plays.
+     */
+    static List<String> resolveMaidVfxVoiceSlots(MahjongVfxCatalog.VfxEvent ev, Set<String> availableSlots) {
+        if (ev == null || availableSlots == null || availableSlots.isEmpty()) {
+            return Collections.emptyList();
+        }
+        int seat = ev.getActorSeat();
+        if (seat < 0 || seat >= 4) {
+            return Collections.emptyList();
+        }
+        MahjongVfxCatalog.VfxType type = ev.getType();
+        if (type == MahjongVfxCatalog.VfxType.ROUND_START
+            || type == MahjongVfxCatalog.VfxType.EXHAUSTIVE_DRAW
+            || type == MahjongVfxCatalog.VfxType.DORA_REVEAL
+            || type == MahjongVfxCatalog.VfxType.SICHUAN_SWAP_THREE
+            || type == MahjongVfxCatalog.VfxType.SICHUAN_VOID_LOCKED
+            || type == MahjongVfxCatalog.VfxType.SICHUAN_BLOOD_WIN
+            || type == MahjongVfxCatalog.VfxType.SICHUAN_END_SETTLE) {
+            return Collections.emptyList();
+        }
+        List<String> out = new ArrayList<String>(3);
+        String base = MahjongVfxCatalog.resolveEventVoiceSlot(type, availableSlots);
+        if (base != null) {
+            out.add(base);
+        }
+        if (type == MahjongVfxCatalog.VfxType.TSUMO || type == MahjongVfxCatalog.VfxType.RON) {
+            String special = MahjongVfxCatalog.resolveSpecialWinVoiceSlot(ev.getSpecialWinCallout(), availableSlots);
+            if (special != null) {
+                out.add(special);
+            }
+            String tier = MahjongVfxCatalog.resolveTierVoiceSlot(ev.getWinVoiceTier(), availableSlots);
+            if (tier != null) {
+                out.add(tier);
+            }
+        }
+        return out;
+    }
+
+    static boolean tryPlayMaidVoice(Entity entity, SoundEvent sound, int radius) {
+        MahjongMaidBridge b = Registry.bridge;
+        if (b == null || entity == null || sound == null || !b.isAvailable() || !b.isMaidEntity(entity)) {
+            return false;
+        }
+        int clamped = Math.min(MAHJONG_VOICE_RADIUS, Math.max(1, radius));
+        return b.playMaidVoice(entity, sound, clamped);
     }
 
     static void notifyReaction(Entity entity, MahjongMaidEvent event, String detailKey) {

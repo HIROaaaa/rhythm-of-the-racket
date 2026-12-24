@@ -1,4 +1,22 @@
 {
+  "baseball.throw": {
+    "subtitle": "subtitles.ballsports.baseball.throw",
+    "sounds": [
+      "ballsports:baseball/throw"
+    ]
+  },
+  "baseball.catch": {
+    "subtitle": "subtitles.ballsports.baseball.catch",
+    "sounds": [
+      "ballsports:baseball/catch"
+    ]
+  },
+  "baseball.crack": {
+    "subtitle": "subtitles.ballsports.baseball.crack",
+    "sounds": [
+      "ballsports:baseball/crack"
+    ]
+  },
   "mahjong.voice.round_start": {
     "category": "voice",
     "subtitle": "subtitles.ballsports.mahjong.voice.round_start",
@@ -400,24 +418,6 @@
         "name": "ballsports:maid/maid_normal_lose_5",
         "attenuation_distance": 48
       }
-    ]
-  },
-  "baseball.throw": {
-    "subtitle": "subtitles.ballsports.baseball.throw",
-    "sounds": [
-      "ballsports:baseball/throw"
-    ]
-  },
-  "baseball.catch": {
-    "subtitle": "subtitles.ballsports.baseball.catch",
-    "sounds": [
-      "ballsports:baseball/catch"
-    ]
-  },
-  "baseball.crack": {
-    "subtitle": "subtitles.ballsports.baseball.crack",
-    "sounds": [
-      "ballsports:baseball/crack"
     ]
   },
   "card.voice.card_start": {
@@ -1361,6 +1361,756 @@
     "sounds": [
       {
         "name": "ballsports:spirit/voice/spirit_win",
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_attack_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_attack_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_attack_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_attack_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_attack_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_attack_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_counter_bonk_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_counter_bonk_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_counter_bonk_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_counter_bonk_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_counter_bonk_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_counter_bonk_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_counter_kick_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_counter_kick_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_counter_kick_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_counter_kick_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_counter_kick_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_counter_kick_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_defeat_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_defeat_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_defeat_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_defeat_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_defeat_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_defeat_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_defeat_3": {
+    "subtitle": "custom.ballsports.voice_line.mole_defeat_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_defeat_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_force_end_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_force_end_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_force_end_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_force_end_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_force_end_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_force_end_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_spin_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_spin_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_spin_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_spin_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_spin_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_spin_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_tug_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_tug_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_tug_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_tug_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_tug_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_tug_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_wall_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_wall_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_wall_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_wall_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_wall_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_wall_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_whip_smug_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_whip_smug_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_whip_smug_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_whip_smug_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_whip_smug_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_whip_smug_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_whip_strike_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_whip_strike_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_whip_strike_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_whip_strike_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_whip_strike_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_whip_strike_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hide_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_hide_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hide_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hide_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_hide_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hide_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_heavy_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_heavy_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_heavy_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_heavy_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_heavy_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_heavy_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_landed_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_landed_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_landed_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_landed_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_landed_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_landed_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_landed_3": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_landed_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_landed_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_taken_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_taken_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_taken_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_taken_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_taken_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_taken_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_taken_3": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_taken_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_taken_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_taken_heavy_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_taken_heavy_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_taken_heavy_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_hit_taken_heavy_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_hit_taken_heavy_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_hit_taken_heavy_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_bell_trick_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_bell_trick_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_bell_trick_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_bell_trick_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_bell_trick_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_bell_trick_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_bell_use_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_bell_use_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_bell_use_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_board_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_board_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_board_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_board_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_board_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_board_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_carrot_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_carrot_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_carrot_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_carrot_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_carrot_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_carrot_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_decoy_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_decoy_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_decoy_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_decoy_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_decoy_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_decoy_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_heavy_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_heavy_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_heavy_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_heavy_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_heavy_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_heavy_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_magnifier_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_magnifier_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_magnifier_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_magnifier_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_magnifier_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_magnifier_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_shield_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_shield_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_shield_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_shield_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_shield_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_shield_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_low_hp_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_low_hp_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_low_hp_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_low_hp_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_low_hp_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_low_hp_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_miss_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_miss_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_miss_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_miss_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_miss_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_miss_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_miss_3": {
+    "subtitle": "custom.ballsports.voice_line.mole_miss_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_miss_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_start_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_start_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_start_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_start_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_start_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_start_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_start_3": {
+    "subtitle": "custom.ballsports.voice_line.mole_start_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_start_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_victory_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_victory_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_victory_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_victory_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_victory_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_victory_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_victory_3": {
+    "subtitle": "custom.ballsports.voice_line.mole_victory_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_victory_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_ground_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_ground_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_ground_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_ground_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_ground_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_ground_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_slam_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_slam_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_slam_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_slam_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_slam_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_slam_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_fox_slam_3": {
+    "subtitle": "custom.ballsports.voice_line.mole_fox_slam_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_fox_slam_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_steal_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_steal_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_steal_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_steal_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_steal_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_steal_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_drum_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_drum_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_drum_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_drum_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_drum_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_drum_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_thorn_use_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_thorn_use_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_thorn_use_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_thorn_hit_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_thorn_hit_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_thorn_hit_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_thorn_hit_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_thorn_hit_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_thorn_hit_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_dice_good_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_dice_good_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_dice_good_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_dice_good_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_dice_good_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_dice_good_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_dice_bad_1": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_dice_bad_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_dice_bad_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.mole_item_dice_bad_2": {
+    "subtitle": "custom.ballsports.voice_line.mole_item_dice_bad_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/mole_item_dice_bad_2",
+        "volume": 0.65,
         "stream": false
       }
     ]

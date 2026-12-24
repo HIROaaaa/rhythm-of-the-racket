@@ -18,9 +18,21 @@ public class KeyboardInputMixin {
 
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void ballsports$onKeyboardInputTick(boolean slowDown, float slowDownFactor, CallbackInfo ci) {
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.freeMovement(
+				net.minecraft.client.MinecraftClient.getInstance())) return;
 		io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.keyboard((Input)(Object)this);
 		BattingClient.keyboard((Input) (Object) this);
 		BilliardsAimController.onKeyboardInput((Input) (Object) this);
 		io.github.hiroaaaa.ballsports.card.client.AirClient.keyboard((Input)(Object)this);
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()) {
+			Input input = (Input)(Object)this;
+			if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.isSpectating()) {
+				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.onSpectatorOrbitKeys(
+						input.pressingLeft, input.pressingRight);
+			}
+			input.movementForward = input.movementSideways = 0;
+			input.pressingForward = input.pressingBack = input.pressingLeft = input.pressingRight = false;
+			input.jumping = input.sneaking = false;
+		}
 	}
 }

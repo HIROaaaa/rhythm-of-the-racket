@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.core.client.TableRenderCulling;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiMove;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
@@ -72,8 +73,22 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
     }
 
     @Override
+    public int getRenderDistance() {
+        return 96;
+    }
+
+    @Override
     public void render(XiangqiTableBlockEntity table, float delta, MatrixStack matrices,
                        VertexConsumerProvider buffers, int light, int overlay) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        int localSeat = mc != null && mc.player != null ? table.seatOf(mc.player.getUuid()) : -1;
+        boolean participant = localSeat >= 0;
+        BlockPos pos = table.getPos();
+        boolean showOverlay = TableRenderCulling.shouldRenderOverlay(pos, TableRenderCulling.TableKind.XIANGQI, participant);
+        boolean showDetail = TableRenderCulling.shouldRenderDetail(pos, TableRenderCulling.TableKind.XIANGQI, participant);
+        if (showOverlay) {
+            io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.draw(table.pause.waiting(), matrices, buffers);
+        }
         matrices.push();
         matrices.translate(0.5D, 0.0D, 0.5D);
         Direction front = Direction.SOUTH;
@@ -83,11 +98,13 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -Math.atan2(front.getOffsetX(), -front.getOffsetZ())));
 
         Mesh m = new Mesh(matrices, buffers, light);
-        m.distant = io.github.hiroaaaa.ballsports.core.client.RenderDetail.distant(table.getPos());
+        m.distant = !showDetail;
         for (int i = 0; i < STATIC_VERTICES.size(); i++) STATIC_VERTICES.get(i).accept(m);
 
-        long worldTime = table.getWorld() != null ? table.getWorld().getTime() : 0L;
-        renderBoardOverlaysAndPieces(m, table, worldTime, delta);
+        if (showDetail) {
+            long worldTime = table.getWorld() != null ? table.getWorld().getTime() : 0L;
+            renderBoardOverlaysAndPieces(m, table, localSeat, showOverlay, worldTime, delta);
+        }
         matrices.pop();
     }
 
@@ -209,7 +226,8 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         return (4.5D - row) * XiangqiVfx.CELL_STEP_Z;
     }
 
-    private static void renderBoardOverlaysAndPieces(Mesh m, XiangqiTableBlockEntity table, long worldTime, float delta) {
+    private static void renderBoardOverlaysAndPieces(Mesh m, XiangqiTableBlockEntity table, int localSeat,
+                                                     boolean showOverlay, long worldTime, float delta) {
         XiangqiBoard board = table.board();
         BlockPos pos = table.getPos();
         double stepX = XiangqiVfx.CELL_STEP_X;
@@ -226,13 +244,13 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
 
         // 1. Last move origin & destination rings
         m.use(TEX_GRAIN);
-        if (fromCol >= 0 && fromRow >= 0 && toCol >= 0 && toRow >= 0) {
+        if (showOverlay && fromCol >= 0 && fromRow >= 0 && toCol >= 0 && toRow >= 0) {
             m.ringFlat(cellX(fromCol), overlayY, cellZ(fromRow), r * 0.78D, r * 0.96D, BRASS, 16);
             m.ringFlat(cellX(toCol), overlayY, cellZ(toRow), r * 0.88D, r * 1.08D, SELECT_GOLD, 16);
         }
 
         // 2. Check warning pulse around threatened General
-        if (board.isOngoing() && board.isInCheck(board.turn())) {
+        if (showOverlay && board.isOngoing() && board.isInCheck(board.turn())) {
             int gIdx = board.generalIndex(board.turn());
             if (gIdx >= 0) {
                 int gc = XiangqiMove.colOf(gIdx);
@@ -245,8 +263,6 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         }
 
         // 3. Server-synced selection (all clients see lifted piece) & local hover pointer + legal markers
-        MinecraftClient mc = MinecraftClient.getInstance();
-        int localSeat = mc != null && mc.player != null ? table.seatOf(mc.player.getUuid()) : -1;
         int selSeat = table.selectedSeat();
         int selCol = table.selectedCol();
         int selRow = table.selectedRow();
@@ -257,15 +273,15 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         float rawLiftProg = hasSyncedSelection ? table.selectLiftProgress(worldTime, delta) : 0.0F;
         double smoothLift = rawLiftProg * rawLiftProg * (3.0D - 2.0D * rawLiftProg);
 
-        int hovCol = XiangqiClientState.hoveredCol(pos);
-        int hovRow = XiangqiClientState.hoveredRow(pos);
-        boolean showHover = localSeat >= 0 && table.playing() && board.isOngoing() && hovCol >= 0 && hovRow >= 0;
+        int hovCol = showOverlay ? XiangqiClientState.hoveredCol(pos) : -1;
+        int hovRow = showOverlay ? XiangqiClientState.hoveredRow(pos) : -1;
+        boolean showHover = showOverlay && localSeat >= 0 && table.playing() && board.isOngoing() && hovCol >= 0 && hovRow >= 0;
 
         if (showHover) {
             m.ringFlat(cellX(hovCol), overlayY + 0.0003D, cellZ(hovRow), r * 0.90D, r * 1.08D, HOVER_GLOW, 16);
         }
 
-        if (hasSyncedSelection) {
+        if (showOverlay && hasSyncedSelection) {
             m.ringFlat(cellX(selCol), overlayY + 0.0007D, cellZ(selRow), r * 0.92D, r * 1.15D, SELECT_GOLD, 20);
             if (selSeat == localSeat) {
                 XiangqiClientState.ensureLegalTargets(pos, board, selCol, selRow);

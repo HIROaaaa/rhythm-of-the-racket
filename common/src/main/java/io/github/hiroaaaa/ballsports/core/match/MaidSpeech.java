@@ -174,6 +174,8 @@ public final class MaidSpeech {
 		if (sound == null) return;
 		Consumer<ServerPlayerEntity> send = null;
 		String speaker = MaidVoiceSubtitleRouter.maidDisplayName(maid);
+		Text speakerComponent = MaidVoiceSubtitleRouter.maidDisplayNameText(maid);
+		int speakerEntityId = maid.getId();
 		String captionKey = "voice.ballsports.maid_" + (caption == null ? slot : caption);
 		Map<UUID, Double> distMap = new HashMap<UUID, Double>();
 		Map<UUID, ServerPlayerEntity> byUuid = new HashMap<UUID, ServerPlayerEntity>();
@@ -209,12 +211,12 @@ public final class MaidSpeech {
 		MaidVoiceSubtitleRouter.RouteResult route =
 				MaidVoiceSubtitleRouter.route(distMap, participants, game.radius, false, directChatOnly);
 		for (UUID uiId : route.uiRecipients) {
-			MaidVoiceSubtitleRouter.sendToParticipant(byUuid.get(uiId), speaker, captionKey);
+			MaidVoiceSubtitleRouter.sendToParticipant(byUuid.get(uiId), speaker, captionKey, speakerEntityId);
 		}
 		if (!route.chatRecipients.isEmpty()) {
 			Text chatText = directChatOnly
-					? MaidVoiceSubtitleRouter.directChat(speaker, captionKey)
-					: MaidVoiceSubtitleRouter.spectatorChat(speaker, captionKey);
+					? MaidVoiceSubtitleRouter.directChat(speakerComponent, captionKey)
+					: MaidVoiceSubtitleRouter.spectatorChat(speakerComponent, captionKey);
 			for (UUID chatId : route.chatRecipients) {
 				ServerPlayerEntity sp = byUuid.get(chatId);
 				if (sp != null && !sp.isDisconnected()) {

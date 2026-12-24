@@ -30,19 +30,23 @@ import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
 
 /**
- * 3x3 multi-block Mole Roulette machine center block (raised attacker podium).
+ * 3x3 multi-block Mole Roulette machine floor anchor.
  * All shape and light queries resolve strictly from block state without reading neighbors or BEs.
  */
 public class MoleRouletteBlock extends BlockWithEntity {
-    public static final VoxelShape CENTER_SHAPE = VoxelShapes.union(
-            VoxelShapes.cuboid(0.0, 0.0, 0.0, 1.0, MoleRouletteGeometry.DECK_Y, 1.0),
-            VoxelShapes.cuboid(0.08, MoleRouletteGeometry.DECK_Y, 0.08, 0.92, MoleRouletteGeometry.PODIUM_Y, 0.92)
-    );
+    public static final VoxelShape CENTER_SHAPE = VoxelShapes.cuboid(0, .002, 0, 1, MoleRouletteGeometry.FLOOR_Y, 1);
 
     private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
+    static Settings hollowCabinet(Settings settings) {
+        // LocalPlayer tests the entire column for suffocation before applying horizontal push-out.
+        return settings.nonOpaque().suffocates((state, world, pos) -> false)
+                .blockVision((state, world, pos) -> false)
+                .velocityMultiplier(1F).jumpVelocityMultiplier(1F).slipperiness(.6F);
+    }
+
     public MoleRouletteBlock(Settings settings) {
-        super(settings);
+        super(hollowCabinet(settings));
         setDefaultState(getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH));
     }
 
@@ -70,9 +74,9 @@ public class MoleRouletteBlock extends BlockWithEntity {
     public BlockState getPlacementState(ItemPlacementContext ctx) {
         World world = ctx.getWorld();
         BlockPos center = ctx.getBlockPos();
-        for (int dx = -1; dx <= 1; dx++) {
+        for (int dy = 0; dy < 3; dy++) for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                BlockPos p = center.add(dx, 0, dz);
+                BlockPos p = center.add(dx, dy, dz);
                 if (!world.isChunkLoaded(p)) {
                     return null;
                 }
@@ -81,6 +85,8 @@ public class MoleRouletteBlock extends BlockWithEntity {
                 }
             }
         }
+        if (!world.getOtherEntities(null, new net.minecraft.util.math.Box(center).expand(1, 0, 1).stretch(0, 2, 0),
+                e -> e instanceof LivingEntity && !e.isSpectator()).isEmpty()) return null;
         return getDefaultState().with(Properties.HORIZONTAL_FACING, ctx.getHorizontalPlayerFacing().getOpposite());
     }
 
@@ -98,17 +104,18 @@ public class MoleRouletteBlock extends BlockWithEntity {
         }
         Direction facing = centerState.contains(Properties.HORIZONTAL_FACING)
                 ? centerState.get(Properties.HORIZONTAL_FACING) : Direction.NORTH;
-        for (int dx = -1; dx <= 1; dx++) {
+        for (int dy = 0; dy < 3; dy++) for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                if (dx == 0 && dz == 0) {
+                if (dy == 0 && dx == 0 && dz == 0) {
                     continue;
                 }
-                BlockPos p = centerPos.add(dx, 0, dz);
+                BlockPos p = centerPos.add(dx, dy, dz);
                 if (!world.isChunkLoaded(p) || !world.getBlockState(p).isReplaceable()) {
                     continue;
                 }
                 BlockState partState = MoleRoulette.MACHINE_PART.getDefaultState()
                         .with(MoleRoulettePartBlock.DX, dx + 1)
+                        .with(MoleRoulettePartBlock.DY, dy)
                         .with(MoleRoulettePartBlock.DZ, dz + 1)
                         .with(MoleRoulettePartBlock.FACING, facing);
                 world.setBlockState(p, partState, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
@@ -118,11 +125,10 @@ public class MoleRouletteBlock extends BlockWithEntity {
 
     @Override
     public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, Hand hand, BlockHitResult hit) {
-        return handleInteraction(world, pos, player, hit.getPos(), true);
+        return handleInteraction(world, pos, player);
     }
 
-    public static ActionResult handleInteraction(World world, BlockPos centerPos, PlayerEntity player,
-                                                 Vec3d hitPos, boolean isCenterClick) {
+    public static ActionResult handleInteraction(World world, BlockPos centerPos, PlayerEntity player) {
         if (world == null || player == null) {
             return ActionResult.PASS;
         }
@@ -136,40 +142,32 @@ public class MoleRouletteBlock extends BlockWithEntity {
         MoleRouletteBlockEntity machine = (MoleRouletteBlockEntity) be;
         ServerPlayerEntity sp = (ServerPlayerEntity) player;
 
+        // Shift + right-click on any of the 27 machine blocks opens the settings screen (idle or active).
+        if (sp.isSneaking()) {
+            machine.sendSettingsToPlayer(sp, true);
+            return ActionResult.SUCCESS;
+        }
+
         if (!machine.isRunning()) {
-            if (sp.isSneaking()) {
-                machine.cycleMode(sp);
-            } else {
-                machine.tryJoinOrStart(sp);
-            }
+            machine.tryJoinOrStart(sp);
             return ActionResult.SUCCESS;
         }
 
         if (machine.isParticipant(sp.getUuid())) {
-            int yawDeg = facingToYawDegrees(machine.facing());
-            double[] local = MoleRouletteGeometry.worldCenterOffsetToLocal(
-                    hitPos.x - (centerPos.getX() + 0.5),
-                    hitPos.z - (centerPos.getZ() + 0.5),
-                    yawDeg);
-            int pickedHole = MoleRouletteGeometry.pickHoleFromLocal(local[0], local[1]);
+            if (MoleHotbar.marked(sp.getMainHandStack())) return ActionResult.SUCCESS;
             if (machine.isAttacker(sp.getUuid()) && machine.isAttackPhase()) {
-                if (!isCenterClick && pickedHole >= 0) {
+                int pickedHole = aimedHole(sp, machine, false);
+                if (pickedHole >= 0) {
                     machine.handleAttackHole(sp, pickedHole);
-                    sp.swingHand(Hand.MAIN_HAND, true);
-                    return ActionResult.SUCCESS;
-                }
-                if (isCenterClick && !MoleRouletteGeometry.isOnCenterPodium(local[0], local[1]) && pickedHole >= 0) {
-                    machine.handleAttackHole(sp, pickedHole);
-                    sp.swingHand(Hand.MAIN_HAND, true);
                     return ActionResult.SUCCESS;
                 }
             }
-            // Otherwise request client to open action / item panel (server-safe ping via sync packet flag).
-            machine.requestActionScreen(sp);
+            machine.sendSyncToPlayer(sp);
             return ActionResult.SUCCESS;
         }
 
-        machine.tryJoinOrStart(sp);
+        // Non-participant ordinary right-click during an active match enters Spectator Mode!
+        machine.toggleOrJoinSpectator(sp);
         return ActionResult.SUCCESS;
     }
 
@@ -209,9 +207,9 @@ public class MoleRouletteBlock extends BlockWithEntity {
             if (dropItem && MoleRoulette.MACHINE_ITEM != null) {
                 Block.dropStack(world, centerPos, new ItemStack(MoleRoulette.MACHINE_ITEM));
             }
-            for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = 0; dy < 3; dy++) for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    BlockPos p = centerPos.add(dx, 0, dz);
+                    BlockPos p = centerPos.add(dx, dy, dz);
                     if (p.equals(brokenPartPos) || !world.isChunkLoaded(p)) {
                         continue;
                     }
@@ -233,12 +231,12 @@ public class MoleRouletteBlock extends BlockWithEntity {
         }
         CLEARING.set(Boolean.TRUE);
         try {
-            for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = 0; dy < 3; dy++) for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    if (dx == 0 && dz == 0) {
+                    if (dy == 0 && dx == 0 && dz == 0) {
                         continue;
                     }
-                    BlockPos p = centerPos.add(dx, 0, dz);
+                    BlockPos p = centerPos.add(dx, dy, dz);
                     if (!world.isChunkLoaded(p)) {
                         continue;
                     }
@@ -262,6 +260,13 @@ public class MoleRouletteBlock extends BlockWithEntity {
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(World world, BlockState state, BlockEntityType<T> type) {
         return world.isClient ? null : checkType(type, MoleRoulette.MACHINE_TYPE, MoleRouletteBlockEntity::tickServer);
+    }
+
+    public static int aimedHole(PlayerEntity player, MoleRouletteBlockEntity machine, boolean below) {
+        Vec3d eye = player.getEyePos().subtract(Vec3d.ofBottomCenter(machine.getPos()));
+        Vec3d d = player.getRotationVec(1);
+        return MoleRouletteGeometry.pickRay(eye.x, eye.y, eye.z, d.x, d.y, d.z,
+                facingToYawDegrees(machine.facing()), below);
     }
 
     public static int facingToYawDegrees(Direction facing) {

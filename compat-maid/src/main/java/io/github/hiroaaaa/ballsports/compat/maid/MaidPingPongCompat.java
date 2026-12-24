@@ -381,17 +381,22 @@ public final class MaidPingPongCompat {
 		if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive()) {
 			return false;
 		}
-		boolean allowMahjongSilent = entity.getVehicle() instanceof MahjongSeatEntity
+		boolean isMahjongSpirit = entity.getVehicle() instanceof MahjongSeatEntity
 				&& MaidNewVoice.isWhitelistedSound(sound.getId())
 				&& sound.getId().getPath().startsWith("spirit.");
-		if (entity.isSilent() && !allowMahjongSilent) {
+		if (entity.isSilent() && !isMahjongSpirit) {
 			return false;
 		}
 		EntityMaid maid = (EntityMaid) entity;
+		if (isMahjongSpirit && maid.getConfigManager() != null && maid.getConfigManager().getSoundFreq() <= 0.0F) {
+			return false;
+		}
 		net.minecraft.entity.mob.MobEntity mob = maid;
 		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
-		PlayMaidSoundMessage packet = new PlayMaidSoundMessage(sound.getId(), "", maid.getId());
-		NetworkHandler.sendToNearby(maid, packet, radius);
+		String packId = isMahjongSpirit && maid.getSoundPackId() != null ? maid.getSoundPackId() : "";
+		int effectiveRadius = isMahjongSpirit ? Math.min(16, Math.max(1, radius)) : radius;
+		PlayMaidSoundMessage packet = new PlayMaidSoundMessage(sound.getId(), packId, maid.getId());
+		NetworkHandler.sendToNearby(maid, packet, effectiveRadius);
 		if (bubbleKey != null && !bubbleKey.isEmpty()) {
 			try {
 				int ticks = Math.max(MaidNewVoice.MIN_BUBBLE_TICKS, Math.min(MaidNewVoice.MAX_BUBBLE_TICKS, bubbleTicks));
@@ -420,7 +425,8 @@ public final class MaidPingPongCompat {
 	private static Consumer<ServerPlayerEntity> prepareVoice(Entity entity, SoundEvent line) {
 		if (!(entity instanceof EntityMaid) || line == null || line.getId() == null || !entity.isAlive()) return null;
 		if (!isMaidEligibleForModVoice(entity)) return null;
-		if (isMaidInActiveCardRound(entity) || isMaidInActiveXiangqiRound(entity)) return null;
+		if (isMaidInActiveCardRound(entity) || isMaidInActiveXiangqiRound(entity)
+				|| io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(entity.getUuid())) return null;
 		EntityMaid maid = (EntityMaid) entity;
 		boolean canceled = MinecraftForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
 		float soundFreq = maid.getConfigManager() != null ? maid.getConfigManager().getSoundFreq() : 0.0F;
@@ -454,7 +460,9 @@ public final class MaidPingPongCompat {
 		registerWhacAMoleBridge();
 		io.github.hiroaaaa.ballsports.compat.maid.moleroulette.MaidMoleRouletteCompat.register();
 		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
-			if (isMaidInActiveCardRound(event.getMaid()) || isMaidInActiveXiangqiRound(event.getMaid())) {
+			EntityMaid maid = event.getMaid();
+			if (isMaidInActiveCardRound(maid) || isMaidInActiveXiangqiRound(maid)
+					|| (maid != null && io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid()))) {
 				event.setCanceled(true);
 			}
 		});

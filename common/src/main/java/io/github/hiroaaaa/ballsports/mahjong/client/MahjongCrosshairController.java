@@ -336,6 +336,7 @@ public final class MahjongCrosshairController {
             hoveredTileId = -1;
             return;
         }
+        if (!view.waiting.isEmpty()) return;
         if (view.getPhase() != GamePhase.EXCHANGE && !SELECTED_EXCHANGE_SLOTS.isEmpty()) {
             SELECTED_EXCHANGE_SLOTS.clear();
         }
@@ -661,6 +662,10 @@ public final class MahjongCrosshairController {
         MahjongSeatEntity seatEnt = (MahjongSeatEntity) mc.player.getVehicle();
         BlockPos tablePos = seatEnt.getTablePos();
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
+        if (view != null && !view.waiting.isEmpty()) {
+            mc.setScreen(new MahjongConfigScreen(tablePos));
+            return true;
+        }
         if (view == null || view.getAnimState().isAnimatingStart()) {
             return true;
         }
@@ -777,7 +782,7 @@ public final class MahjongCrosshairController {
     }
 
     public static void maybeAutoOpenActionPopup(MinecraftClient mc, MahjongClientView view) {
-        if (mc == null || view == null || view.getAnimState().isAnimatingStart() || view.isWageringWindowActive()) {
+        if (mc == null || view == null || !view.waiting.isEmpty() || view.getAnimState().isAnimatingStart() || view.isWageringWindowActive()) {
             return;
         }
         if (view.getViewerSeat() < 0 && view.getPhase() != GamePhase.AGARI && view.getPhase() != GamePhase.RYUKYOKU) {
