@@ -253,7 +253,7 @@ public final class MoleRouletteGeometry {
 
     public static float whipYaw(int hole, int facing, double t) {
         return yawToFaceHole(hole, facing) + 180
-                + (float)Math.toDegrees(Math.atan2(WHIP_SIDE, WHIP_REACH)) * progress(t, IMPACT, WHIP_WINDUP)
+                + (float)Math.toDegrees(Math.atan2(WHIP_SIDE, WHIP_REACH)) * progress(t, WHIP_EMERGE, WHIP_PLANT)
                 * (1 - progress(t, WHIP_LAUNCH, WHIP_LAND)) + whipBodyYaw(t);
     }
 
@@ -401,17 +401,17 @@ public final class MoleRouletteGeometry {
         boolean fox = variant.isWineFoxSpecial(), bonk = variant == AnimationVariant.MAID_BONK;
         double[] h = holeOffset(hole,yaw), v = direction(bonk ? strike : hole,yaw);
         if (fox) {
-            // Stage 1-3: quick leap out beside attacker, hold planted for clear showcase -> sweep -> hitstop,
-            // then ease smoothly back to central podium after attacker launches.
-            double u = progress(tick, IMPACT, WHIP_WINDUP);
-            double ease = u * u * (3.0 - 2.0 * u);
+            // Clear the rim before stepping sideways, then plant through the pose and sweep.
+            double u = progress(tick, WHIP_EMERGE, WHIP_PLANT);
+            double stride = progress(tick, WHIP_EMERGE + 6, WHIP_PLANT);
+            double ease = stride * stride * (3.0 - 2.0 * stride);
             double land = progress(tick, WHIP_LAUNCH, WHIP_LAND);
             double landEase = land * land * (3.0 - 2.0 * land);
             double sideShift = WHIP_SIDE * (1.0 - landEase);
             double reach = WHIP_REACH;
             double x = h[0] * (1.0 - ease) + (reach * v[0] - v[1] * sideShift) * ease;
             double z = h[1] * (1.0 - ease) + (reach * v[1] + v[0] * sideShift) * ease;
-            double y = FLOOR_Y + (PODIUM - FLOOR_Y) * ease + 1.65 * u * (1.0 - u);
+            double y = FLOOR_Y + (PODIUM - FLOOR_Y) * u + 5.6 * u * (1.0 - u);
             return new double[]{x * (1.0 - landEase), y * (1.0 - landEase) + PODIUM * landEase, z * (1.0 - landEase)};
         }
         if (!bonk) {

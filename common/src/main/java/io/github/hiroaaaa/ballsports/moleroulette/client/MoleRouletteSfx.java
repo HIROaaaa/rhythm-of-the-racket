@@ -123,6 +123,8 @@ public final class MoleRouletteSfx {
             add(COUNTER+1,"block.note_block.basedrum",.46F,.78F);
             add(COUNTER+2,"entity.player.attack.crit",.29F,1.2F);
         } else if (fox) {
+            add(WHIP_PROUD,"entity.fox.ambient",.46F,1.36F);
+            add(WHIP_PROUD+2,"block.amethyst_block.chime",.36F,1.68F);
             add(WHIP_WINDUP,"entity.player.attack.sweep",.20F,1.15F);
             add(WHIP_SNAP+1,"entity.player.attack.sweep",.34F,1.48F);
             add(WHIP_CONTACT-2,"entity.player.attack.sweep",.44F,1.82F);

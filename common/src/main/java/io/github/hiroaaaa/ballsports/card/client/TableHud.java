@@ -35,7 +35,7 @@ final class TableHud {
         mask=p!=null?p.mask:m!=null?m.mask:air.mask;
         me=t.seat(mc.player.getUuid());
         layout=new Layout(mc.getWindow().getScaledWidth(),mc.getWindow().getScaledHeight());
-        now=mc.world.getTime()+mc.getRenderTickCounter().getTickDelta(false);
+        now=t.pause.time(mc.world.getTime())+(t.pause.paused()?0:mc.getRenderTickCounter().getTickDelta(false));
     }
     static void icon(DrawContext c,BoardIcon id,int x,int y) {
         c.drawTexture(BallSportsMod.id(id.path()),x,y,16,16,0,0,16,16,16,16);

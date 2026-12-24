@@ -68,7 +68,7 @@ final class EstateScreen extends Screen {
         }
     }
     @Override public void tick() {
-        if (AirClient.seated(client)!=table || table.mono!=g || !g.active() || g.duration()!=0) close();
+        if (table.pause.paused() || AirClient.seated(client)!=table || table.mono!=g || !g.active() || g.duration()!=0) close();
     }
     @Override public boolean shouldPause() { return false; }
     @Override public void renderBackground(DrawContext c,int x,int y,float delta) {}

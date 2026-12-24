@@ -13,8 +13,15 @@ public final class MoleAnimationTimeline {
     public static final int KICK_CROUCH_END = 37, KICK_SNAP = 37, KICK_CONTACT = 47,
             KICK_LAUNCH = 55, KICK_LAND = 73, KICK_END = 115;
     public static final int BONK_HOLD = COUNTER - 6, BONK_SNAP = COUNTER - 3, BONK_STAGGER_END = COUNTER + 3;
-    public static final int WHIP_EMERGE = 28, WHIP_WINDUP = 34, WHIP_HOLD = 47, WHIP_SNAP = 47,
-            WHIP_CONTACT = 56, WHIP_LAUNCH = 64, WHIP_LAND = 82, WHIP_ARC_END = 66, WHIP_END = 124;
+    public static final int WHIP_EMERGE = IMPACT, WHIP_PLANT = WHIP_EMERGE + 12,
+            WHIP_PROUD = WHIP_PLANT + 3, WHIP_COIL = WHIP_PLANT + 16, WHIP_WINDUP = WHIP_COIL + 6,
+            WHIP_HOLD = WHIP_WINDUP + 13, WHIP_SNAP = WHIP_HOLD, WHIP_CONTACT = WHIP_SNAP + 9,
+            WHIP_LAUNCH = WHIP_CONTACT + 8, WHIP_LAND = WHIP_LAUNCH + 18,
+            WHIP_ARC_END = WHIP_LAUNCH + 2, WHIP_END = WHIP_LAND + 42;
+
+    public static float pride(double t) {
+        return progress(t, WHIP_PLANT, WHIP_PROUD) * (1 - progress(t, WHIP_COIL, WHIP_WINDUP));
+    }
 
     public static int counterBeat(AnimationVariant variant) {
         if (variant == AnimationVariant.WINE_FOX_TAIL_WHIP) return WHIP_CONTACT;
@@ -83,12 +90,13 @@ public final class MoleAnimationTimeline {
      */
     public static float tailWhipSegmentAngle(int depth, double t) {
         // Absolute yaw relative to hips. Each child receives only the difference to its parent.
-        float lift = progress(t, WHIP_EMERGE, WHIP_WINDUP);
+        float lift = progress(t, WHIP_COIL, WHIP_WINDUP);
         float coil = -1.83F - .045F * depth;
         float contact = (float)Math.toRadians(63) + .004F * depth;
         if (t < WHIP_SNAP) {
             float sway = .085F * (float)Math.sin((t - WHIP_SNAP) * .52 - depth * .35);
-            return (coil + sway * (1 - progress(t, WHIP_HOLD - 3, WHIP_HOLD))) * lift;
+            return .22F * pride(t) * (float)Math.sin((t-WHIP_PLANT)*.48-depth*.25)
+                    + (coil + sway * (1 - progress(t, WHIP_HOLD - 3, WHIP_HOLD))) * lift;
         }
         if (t < WHIP_CONTACT) {
             float u = progress(t, WHIP_SNAP, WHIP_CONTACT);
@@ -109,7 +117,7 @@ public final class MoleAnimationTimeline {
     }
 
     public static float whipBodyYaw(double t) {
-        return (-75 + 192 * tailWhipSweepProgress(t)) * progress(t, WHIP_EMERGE, WHIP_WINDUP)
+        return (-75 + 192 * tailWhipSweepProgress(t)) * progress(t, WHIP_COIL, WHIP_WINDUP)
                 * (1 - progress(t, WHIP_LAUNCH, WHIP_LAND));
     }
 

@@ -257,7 +257,7 @@ public final class CardScreen extends Screen {
         if (client.player == null) return false;
         UUID id = client.player.getUuid();
         return table.canManageAsSpectator(id) || table.isHost(id)
-                || (table.seat(id) >= 0 && table.host() == null)
+                || (table.seat(id) >= 0 && (table.pause.paused() || table.host() == null))
                 || client.player.isCreative() || client.player.hasPermissionLevel(2);
     }
 

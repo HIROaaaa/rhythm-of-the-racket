@@ -198,6 +198,7 @@ public final class S2CMahjongTableSyncPacket {
     public void write(PacketByteBuf buf) {
         buf.writeBoolean(openScreen);
         buf.writeBlockPos(view.getTablePos());
+        buf.writeString(view.waiting, 256);
         buf.writeString(view.getRuleId(), 32);
         buf.writeVarInt(view.getHkMinFan());
         buf.writeString(view.getAiDifficulty(), 32);
@@ -403,12 +404,15 @@ public final class S2CMahjongTableSyncPacket {
             for (int t : view.glimpseHandTiles) buf.writeByte(t);
             buf.writeByte(view.glimpseWallTiles.size());
             for (int t : view.glimpseWallTiles) buf.writeByte(t);
+            buf.writeVarInt(view.skillFeedback);
+            buf.writeByte(view.effectTile);
         }
     }
 
     public static S2CMahjongTableSyncPacket read(PacketByteBuf buf) {
         boolean openScreen = buf.readBoolean();
         BlockPos tablePos = buf.readBlockPos();
+        String waiting = buf.readString(256);
         String ruleId = buf.readString(32);
         int hkMinFan = buf.readVarInt();
         String aiDiff = buf.readString(32);
@@ -688,8 +692,13 @@ public final class S2CMahjongTableSyncPacket {
                     for (int i = 0; i < gwLen; i++) gw.add((int) buf.readByte());
                     view.glimpseWallTiles = Collections.unmodifiableList(gw);
                 }
+                if (buf.isReadable()) {
+                    view.skillFeedback = buf.readVarInt();
+                    view.effectTile = buf.readByte();
+                }
             }
         }
+        view.waiting = waiting;
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
 }

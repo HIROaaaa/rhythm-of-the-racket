@@ -145,6 +145,11 @@ public class MahjongTableBlock extends BlockWithEntity {
             return ActionResult.SUCCESS;
         }
         int existingSeat = table.findSeatOf(player.getUuid());
+        if (table.pause.paused()) {
+            if (existingSeat >= 0) table.trySeatAtSpecificSeat(serverPlayer, existingSeat);
+            else table.openControlScreen(serverPlayer);
+            return ActionResult.SUCCESS;
+        }
         if (clickedCenter) {
             // 右键桌面中央 / 骰盅按键：绝不自动将未入座玩家坐上沙发；下注窗口期内可重开下注界面，其余按开局/下一局流转
             if (table.isWageringWindowActive() && existingSeat >= 0 && table.needsWagerConfirmation(existingSeat)) {

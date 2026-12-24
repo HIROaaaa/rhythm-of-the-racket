@@ -949,7 +949,7 @@ public final class MahjongGame {
         }
 
         if (!winners.isEmpty()) {
-            // 若放铳者开启了灵犀避铳，取消荣和、将该牌改为安全弃牌并罚扣1000点进供托、本局禁立直
+            // 若放铳者开启了灵犀避铳，取消荣和、将该牌改为安全弃牌并支付供托、本局禁立直
             if (skills != null && skills.tryInterceptRon(lastDiscardSeat)) {
                 pendingRiichiSeat = -1;
                 Arrays.fill(eligibleClaimants, false);
@@ -963,7 +963,7 @@ public final class MahjongGame {
             return;
         }
 
-        // 无人荣和：若开启了灵犀避铳则不扣分不惩罚，仅消耗本次能量；挂起的立直正式成立并扣 1000 点
+        // 无人荣和：若开启了灵犀避铳则不扣分不惩罚，仅消耗本次使用次数；挂起的立直正式成立并扣 1000 点
         if (skills != null) skills.clearSafeguardActive(lastDiscardSeat);
         boolean hadPendingRiichi = (pendingRiichiSeat >= 0);
         finalizePendingRiichi();

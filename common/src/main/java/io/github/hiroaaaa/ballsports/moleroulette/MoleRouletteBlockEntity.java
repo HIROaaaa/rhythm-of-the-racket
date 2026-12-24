@@ -1298,25 +1298,33 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             Vec3d rim = origin.add(face[0], face[1], face[2]);
             spawnParticles(sw, ParticleTypes.POOF, rim.x, rim.y, rim.z, 12, .19, .08, .19);
         }
+        if (whip && t == WHIP_PROUD && isSideMaid(1-side)) {
+            MoleRouletteServer.maidBridge.onMaidEmotion(h, MoleMaidEmotion.COUNTER_SMUG);
+        }
+        if (pull && t == GRAB && isSideMaid(1-side)) {
+            MoleRouletteServer.maidBridge.onMaidEmotion(h, MoleMaidEmotion.TAIL_PULLED);
+        }
+        if (flight != null && t == flight.impact && (pull || !hit) && isSideMaid(pull ? 1-side : side)) {
+            MoleRouletteServer.maidBridge.onMaidEmotion(pull ? h : a, MoleMaidEmotion.HIT_TAKEN);
+        }
         if (t == beatTick) {
             boolean trickedByBell = !hit && resolveTargetHole >= 0
                     && resolveTargetHole == engine.getDecoyHoleServerOnly();
             boolean subTrig = engine.createView(side).lastSubstituteTriggered;
-            if (!isKo) {
-                boolean voiced = false;
-                for (int ms = 0; ms <= 1; ms++) {
-                    if (!isSideMaid(ms)) continue;
-                    Entity maid = sw.getEntity(ms == 0 ? side0Uuid : side1Uuid);
-                    if (maid == null) continue;
-                    MoleMaidEmotion emo = MoleMaidEmotion.forResolve(hit, variant, side == ms,
-                            subTrig, trickedByBell, false, false);
-                    MoleRouletteServer.maidBridge.onMaidEmotion(maid, emo);
-                    if (!voiced || !(side0IsMaid && side1IsMaid)) {
-                        String line = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.reaction(hit, side, ms);
-                        MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.mole_roulette." + line,
-                                collectHumans(), SUBTITLE_RADIUS, false, true);
-                        voiced = true;
-                    }
+            boolean voiced = false;
+            for (int ms = 0; ms <= 1; ms++) {
+                if (!isSideMaid(ms)) continue;
+                Entity maid = sw.getEntity(ms == 0 ? side0Uuid : side1Uuid);
+                if (maid == null) continue;
+                MoleMaidEmotion emo = MoleMaidEmotion.forResolve(hit, variant, side == ms,
+                        subTrig, trickedByBell, false, false);
+                if (emo != MoleMaidEmotion.TAIL_PULLED) MoleRouletteServer.maidBridge.onMaidEmotion(maid, emo);
+                if (voiced && side0IsMaid && side1IsMaid) continue;
+                if (!isKo) {
+                    String line = io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.reaction(hit, side, ms);
+                    MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(sw, maid, "voice.ballsports.mole_roulette." + line,
+                            collectHumans(), SUBTITLE_RADIUS, false, true);
+                    voiced = true;
                 }
             }
             if (!pull) {
@@ -1422,6 +1430,15 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                         contact.x, contact.y, contact.z, 36, .44, .34, .44);
             }
             if (t < 6) dest = hideOrigin.lerp(dest, ramp(t, 0, 6));
+        }
+        if (t == beatTick || (flight != null && t == flight.impact)) {
+            Entity victim = hit ? h : a;
+            if (variant != AnimationVariant.DOLL_SWAP && isSideMaid(hit ? 1-side : side)) {
+                Vec3d face = (hit ? dest : attackerPos).add(0,victim.getHeight()*.85,0);
+                if (pull && t < POP) face = hole.add(0,.45,0);
+                if (flight != null && t == flight.impact && !flight.wall()) face = face.add(0,-.7,0);
+                spawnParticles(sw, ParticleTypes.SPLASH, face.x, face.y, face.z, 12,.24,.10,.24);
+            }
         }
         safeTeleport(sw, a, attackerPos, yaw);
         safeTeleport(sw, h, dest, turn);

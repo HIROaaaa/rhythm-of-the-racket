@@ -597,7 +597,7 @@ public class MoleRouletteCoreTest {
             assertEquals(-1, e.createView(0).hiddenHole);
             assertEquals(-1, e.createView(-1).hiddenHole);
             e.attackHole(0, strike);
-            assertEquals(strike == 1 ? 126 : 124, e.getRemainingTicks());
+            assertEquals(strike == 1 ? 126 : 146, e.getRemainingTicks());
             assertEquals(0, e.resolvingAttacker());
             assertEquals(strike, e.strikeHole());
             assertEquals(1, e.createView(-1).hiddenHole);
@@ -1025,7 +1025,7 @@ public class MoleRouletteCoreTest {
             missE.confirmHide(hider, 0);
             missE.attackHole(startAtk, 1);
             assertEquals(AnimationVariant.WINE_FOX_TAIL_WHIP, missE.getResolveVariant());
-            assertEquals(124, missE.getRemainingTicks());
+            assertEquals(146, missE.getRemainingTicks());
         }
 
         // Full automated MvM duel with TWO independent AI planners (including live difficulty change & dual DISCARD_OVERFLOW).

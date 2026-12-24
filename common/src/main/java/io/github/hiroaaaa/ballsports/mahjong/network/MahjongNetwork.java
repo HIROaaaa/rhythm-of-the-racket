@@ -62,7 +62,7 @@ public final class MahjongNetwork {
         if (clientSyncListener != null) {
             clientSyncListener.accept(view);
         }
-        if (openScreen && clientScreenOpener != null && (view.selectionTicks() == 0 || view.getViewerSeat() < 0)) {
+        if (openScreen && clientScreenOpener != null && (!view.waiting.isEmpty() || view.selectionTicks() == 0 || view.getViewerSeat() < 0)) {
             clientScreenOpener.accept(view);
         }
     }
@@ -93,7 +93,7 @@ public final class MahjongNetwork {
     }
 
     public static void sendSyncToPlayer(MahjongTableBlockEntity table, ServerPlayerEntity player, boolean openScreen) {
-        if (table == null || player == null) {
+        if (table == null || player == null || player.isDisconnected()) {
             return;
         }
         if (!BallSportsServices.PLATFORM.canSendToPlayer(player, MAHJONG_SYNC_CHANNEL)) {
@@ -142,7 +142,9 @@ public final class MahjongNetwork {
             viewerDebts,
             openScreen
         );
-        if (pkt.getView().selectionTicks() > 0) pkt.getView().selectionHost = table.canControlTable(player);
+        pkt.getView().waiting = table.pause.waiting();
+        if (pkt.getView().selectionTicks() > 0) pkt.getView().selectionHost = table.canControlTable(player)
+                || table.pause.paused() && viewerSeat >= 0;
         int sentVersion = table.getSyncStateVersion();
         BallSportsServices.PLATFORM.sendToPlayer(player, MAHJONG_SYNC_CHANNEL, pkt::write);
         table.markPlayerSynced(player.getUuid(), sentVersion);

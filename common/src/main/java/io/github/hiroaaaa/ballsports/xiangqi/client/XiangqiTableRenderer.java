@@ -74,6 +74,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
     @Override
     public void render(XiangqiTableBlockEntity table, float delta, MatrixStack matrices,
                        VertexConsumerProvider buffers, int light, int overlay) {
+        io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.draw(table.pause.waiting(), matrices, buffers);
         matrices.push();
         matrices.translate(0.5D, 0.0D, 0.5D);
         Direction front = Direction.SOUTH;

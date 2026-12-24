@@ -111,7 +111,8 @@ public class MahjongActionPopupScreen extends Screen {
     @Override
     public void tick() {
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
-        if (view == null) {
+        if (view == null || !view.waiting.isEmpty() || client.player == null
+                || !(client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity)) {
             close();
             return;
         }
@@ -661,6 +662,7 @@ public class MahjongActionPopupScreen extends Screen {
         if (view != null && (view.getPhase() == GamePhase.AGARI || view.getPhase() == GamePhase.RYUKYOKU)) {
             renderSettlementCard(context, view);
         } else if (view != null) {
+            SpiritFeedback.render(context, this.textRenderer, view, 0, width, 5);
             int cx = this.width / 2;
             String header;
             if (selectingSkill) {

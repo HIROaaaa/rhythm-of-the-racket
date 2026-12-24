@@ -10,6 +10,7 @@ import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
 import org.junit.jupiter.api.Test;
@@ -50,7 +51,7 @@ public class MoleRouletteAnimationTest {
         assertEquals(78, MoleAnimationTimeline.FLING);
         assertEquals(96, MoleAnimationTimeline.FOX_LAND);
         assertEquals(110, MoleAnimationTimeline.MISS_END);
-        assertEquals(124, MoleAnimationTimeline.WHIP_END);
+        assertEquals(146, MoleAnimationTimeline.WHIP_END);
         assertEquals(115, MoleAnimationTimeline.KICK_END);
         assertEquals(115, MoleAnimationTimeline.FINALE);
         assertEquals(MoleAnimationTimeline.FINALE, MoleRouletteEngine.MATCH_END_TICKS);
@@ -66,7 +67,7 @@ public class MoleRouletteAnimationTest {
         assertEquals(126, MoleAnimationTimeline.duration(true, AnimationVariant.WINE_FOX_TAIL_PULL));
         assertEquals(115, MoleAnimationTimeline.duration(false, AnimationVariant.DODGE_TAUNT));
         assertEquals(110, MoleAnimationTimeline.duration(false, AnimationVariant.MAID_BONK));
-        assertEquals(124, MoleAnimationTimeline.duration(false, AnimationVariant.WINE_FOX_TAIL_WHIP));
+        assertEquals(146, MoleAnimationTimeline.duration(false, AnimationVariant.WINE_FOX_TAIL_WHIP));
     }
 
     @Test
@@ -708,6 +709,56 @@ public class MoleRouletteAnimationTest {
     }
 
     @Test
+    void plantedPridePrecedesCoilAndKeepsHandsOutsideWaist() {
+        assertEquals(16,WHIP_COIL-WHIP_PLANT);
+        assertEquals(IMPACT,WHIP_EMERGE);
+        assertTrue(MoleRouletteGeometry.counterPosition(0,1,0,AnimationVariant.WINE_FOX_TAIL_WHIP,
+                WHIP_PLANT-3)[1] > MoleRouletteGeometry.PODIUM+.25);
+        assertTrue(new MoleRouletteSfx(false, AnimationVariant.WINE_FOX_TAIL_WHIP,false,false,false,null)
+                .getCues().stream().anyMatch(c -> c.tick == WHIP_PROUD && c.volume <= .65F));
+        for (float t=WHIP_PROUD;t<=WHIP_COIL;t+=.25F) {
+            MolePose p = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_WHIP,false,false,false,null,t);
+            assertTrue(Math.toDegrees(p.head) < -14 && Math.toDegrees(p.head) > -20);
+            assertTrue(Math.toDegrees(p.torso) < -10 && Math.toDegrees(p.torso) > -16);
+            assertTrue(p.roll > .6 && p.foreRoll < -p.roll && p.elbow < -.4 && p.shoulderBack > 0);
+            for (boolean geo : new boolean[]{true,false}) {
+                int down = geo ? -1 : 1;
+                double[] fore = rotateZYX(0,down*7.31,0,down*p.elbow,0,p.foreRoll);
+                double[] palm = rotateZYX(fore[0],fore[1]+down*5.51,fore[2],down*p.shoulderBack,0,p.roll);
+                double wrist = 3.25-down*palm[0];
+                assertTrue(wrist > 4.5 && wrist < 5.5);
+                assertTrue(down*palm[1] > 9 && down*palm[1] < 11);
+                assertTrue(Math.abs(palm[2]) < 2.2);
+            }
+            assertEquals(0,p.torsoYaw,.001);
+            assertTrue(p.earDrop < 0);
+            assertEquals(MoleRouletteGeometry.PODIUM,MoleRouletteGeometry.counterPosition(0,1,0,
+                    AnimationVariant.WINE_FOX_TAIL_WHIP,t)[1],.001);
+        }
+        assertEquals(0,pride(WHIP_WINDUP));
+    }
+
+    @Test
+    void painPersistsThroughPullImpactAndFinaleWithoutHiddenGate() {
+        for (AnimationVariant v : new AnimationVariant[]{AnimationVariant.STANDARD,AnimationVariant.WINE_FOX_TAIL_PULL}) {
+            int start = v.isWineFoxSpecial() ? GRAB : IMPACT;
+            assertFalse(MolePose.hurting(v,true,true,false,start-1));
+            for (int t=start;t<duration(true,v);t++) {
+                MolePose p = MolePose.sample(v,true,true,false,null,t,true);
+                assertTrue(p.earDrop > .9 && p.browTilt > .25 && p.pain == 1);
+                assertFalse(MolePose.hurting(v,true,false,false,t));
+            }
+        }
+        assertFalse(MolePose.hurting(AnimationVariant.DOLL_SWAP,true,true,false,IMPACT));
+        MolePose loser = MolePose.sample(AnimationVariant.STANDARD,false,true,true,null,30);
+        assertTrue(loser.head > .5 && loser.pain > .8 && loser.earDrop > .75);
+        for (MoleMaidEmotion e : MoleMaidEmotion.values()) {
+            assertEquals(e == MoleMaidEmotion.HIT_TAKEN || e == MoleMaidEmotion.TAIL_PULLED
+                    || e == MoleMaidEmotion.DEFEAT, e.visibleWhileHidden());
+        }
+    }
+
+    @Test
     void whipWorldTipBodyTrailAndActualFlightAgree() {
         for (boolean gecko : new boolean[]{true,false}) {
             double min = 1, oldMax = -1, minBody = 1, minArc = 1;
@@ -769,12 +820,14 @@ public class MoleRouletteAnimationTest {
                 double dx=focus[0]-eye[0], dy=focus[1]-eye[1], dz=focus[2]-eye[2];
                 assertTrue(Math.hypot(dx,dz)>=4.3 && Math.hypot(dx,dz)<=5);
                 assertTrue(eye[1] > MoleRouletteGeometry.DECK_Y+2);
-                for (float tick=EMERGE; tick<=WHIP_LAUNCH; tick+=.5F) {
+                for (float tick=WHIP_EMERGE; tick<=WHIP_LAUNCH; tick+=.5F) {
                     double[] fox = MoleRouletteGeometry.counterPosition(hole,hole,yaw,AnimationVariant.WINE_FOX_TAIL_WHIP,tick);
                     double[] tip = MoleRouletteGeometry.whipTip(hole,yaw,tick);
                     for (double[] point : new double[][]{{0,4,0}, {fox[0],fox[1]+1,fox[2]},
                             {fox[0]+tip[0],fox[1]+tip[1],fox[2]+tip[2]}}) {
-                        double x=point[0]-eye[0], y=point[1]-eye[1], z=point[2]-eye[2];
+                        // While the actor is still hidden, frame the aperture at the deck surface.
+                        double visibleY = tick < EMERGE ? Math.max(point[1],MoleRouletteGeometry.DECK_Y) : point[1];
+                        double x=point[0]-eye[0], y=visibleY-eye[1], z=point[2]-eye[2];
                         double dot=(x*dx+y*dy+z*dz)/Math.sqrt((x*x+y*y+z*z)*(dx*dx+dy*dy+dz*dz));
                         maxAngle=Math.max(maxAngle,Math.toDegrees(Math.acos(Math.min(1,dot))));
                         assertTrue(dot > Math.cos(Math.toRadians(35)), "tick="+tick+" angle="+maxAngle);
@@ -877,6 +930,14 @@ public class MoleRouletteAnimationTest {
                 : json.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
         Map<String,JsonObject> bones=new HashMap<>();
         geometry.getAsJsonArray("bones").forEach(e->bones.put(e.getAsJsonObject().get("name").getAsString(),e.getAsJsonObject()));
+        if (rig == FoxRig.WINE) {
+            assertTrue(bones.keySet().containsAll(Arrays.asList("Left_ear","Right_ear","LeftEyelid","RightEyelid",
+                    "LeftEyebrow","RightEyebrow","kongju","weixiao","LeftForeArm","RightForeArm")));
+        } else if (rig == FoxRig.BEDROCK) {
+            assertTrue(bones.keySet().containsAll(Arrays.asList("ear","ear2","blink")));
+        } else {
+            assertTrue(bones.keySet().containsAll(Arrays.asList("Left_ear","Right_ear","LeftEyeball","RightEyeball")));
+        }
         double pixel=scale/16*rig.concealScale(scale/16,1);
         double[] maxima=new double[5];
         double minTip=10,left=0,right=0,edge=0;

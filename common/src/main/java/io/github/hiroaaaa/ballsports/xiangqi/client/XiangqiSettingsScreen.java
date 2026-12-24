@@ -208,7 +208,7 @@ public final class XiangqiSettingsScreen extends Screen {
         boolean isAdmin = client != null && client.player != null
                 && (client.player.isCreative() || client.player.hasPermissionLevel(2));
         boolean hostNow = table.isHost(local);
-        boolean canStop = spectatorMgr || hostNow || (mySeat >= 0 && table.host() == null) || isAdmin;
+        boolean canStop = spectatorMgr || hostNow || (mySeat >= 0 && (table.pause.paused() || table.host() == null)) || isAdmin;
         if (table.playing() || table.locked() || table.virtualAiMask() != 0) {
             boolean armed = stopConfirm.isArmed(System.currentTimeMillis());
             addBtn(8, 180, 150, txt(armed ? "settings.confirm_stop" : "settings.stop"), canStop, () -> {

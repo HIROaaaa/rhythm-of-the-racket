@@ -55,7 +55,7 @@ final class MahjongSkillScreen extends Screen {
 
     private MahjongClientView current() {
         MahjongClientView v = MahjongNetwork.getClientView(pos);
-        if (v == null || v.getPhase() != GamePhase.SKILL_SELECT || v.getViewerSeat() < 0
+        if (v == null || !v.waiting.isEmpty() || v.getPhase() != GamePhase.SKILL_SELECT || v.getViewerSeat() < 0
                 || client.player == null || !(client.player.getVehicle() instanceof MahjongSeatEntity)) return null;
         MahjongSeatEntity seat = (MahjongSeatEntity) client.player.getVehicle();
         return pos.equals(seat.getTablePos()) && seat.getSeatIndex() == v.getViewerSeat() ? v : null;

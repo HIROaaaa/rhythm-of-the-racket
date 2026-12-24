@@ -391,6 +391,7 @@ public final class XiangqiRoundScreen extends Screen {
     }
 
     private void renderTopHudBar(DrawContext context) {
+        if (io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.hud(context, table.pause.waiting())) return;
         int barW = Math.min(430, width - 24);
         int bx = (width - barW) / 2;
         int by = 6;

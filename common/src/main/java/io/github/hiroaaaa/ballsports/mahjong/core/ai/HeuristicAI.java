@@ -183,16 +183,14 @@ public final class HeuristicAI implements MahjongAI {
     public static boolean trySkill(MahjongGame game, int seat) {
         MahjongSkillState state = game.skills();
         if (state == null || !state.available(seat)) return false;
-        boolean kan = false;
         for (PlayerAction a : game.getLegalActionsForSeat(seat)) {
             if (a.getType() == ActionType.HU) return false;
-            if (a.getType() == ActionType.AN_GANG || a.getType() == ActionType.JIA_GANG) kan = true;
         }
         PlayerHand hand = game.getHand(seat);
         int shanten = game.getStandardShanten(seat);
         MahjongSkill k = state.skill(seat);
         if (k == MahjongSkill.ORBIT_SHIFT) {
-            return (kan || shanten <= 1) && game.tryActivateSkill(seat, -1, -1, -1);
+            return game.tryActivateSkill(seat, -1, -1, -1);
         }
         if (k == MahjongSkill.SPIRIT_SAFEGUARD) {
             return game.anyOpponentRiichiOrTenpai(seat) && state.dangerMask(seat) != 0L && shanten >= 1
@@ -203,7 +201,7 @@ public final class HeuristicAI implements MahjongAI {
                 && game.tryActivateSkill(seat, -1, -1, -1);
         }
         if (k == MahjongSkill.SEAL_RECLAIM) {
-            if (game.getScore(seat) >= 5000 && shanten <= 1) {
+            if (game.getScore(seat) >= MahjongSkillState.OFFERING && shanten <= 2) {
                 for (int i = 0; i < hand.getMeldCount(); i++) {
                     if (!hand.getMelds().get(i).isGang()) return game.tryActivateSkill(seat, i, -1, -1);
                 }
@@ -212,12 +210,12 @@ public final class HeuristicAI implements MahjongAI {
         }
         if (shanten <= 0) return false;
         List<Integer> tiles = state.handTiles(seat);
+        int cut = k == MahjongSkill.ANVIL_REFORGE ? state.recommendation(seat) : -1;
         int[] counts = hand.getClosedWithDrawnCopy();
         for (int i = 0; i < tiles.size(); i++) {
             int t = tiles.get(i);
             if (counts[t] != 1 || state.dora(t) || state.spendsRed(seat, t)) continue;
-            if (k == MahjongSkill.ANVIL_REFORGE && t >= 27 && t <= 30
-                && t != game.getSeatWind(seat) && t != game.getPrevalentWind()) {
+            if (k == MahjongSkill.ANVIL_REFORGE && t == cut) {
                 return game.tryActivateSkill(seat, i, -1, -1);
             }
             counts[t]--;
@@ -225,7 +223,7 @@ public final class HeuristicAI implements MahjongAI {
                 counts[t+3]++;
                 int next = ShantenHelper.calculateShanten(counts, hand.getMeldCount(), true, true);
                 counts[t+3]--;
-                if (next < shanten) return game.tryActivateSkill(seat, i, -1, -1);
+                if (next < shanten && game.tryActivateSkill(seat, i, -1, -1)) return true;
             }
             if (k == MahjongSkill.RIVER_EXCHANGE) {
                 for (int s = 0; s < 4; s++) if (s != seat) {

@@ -30,8 +30,8 @@ final class MaidMoleEmotionController {
             return;
         }
         UUID id = maid.getUuid();
-        // Never emit a floating bubble while the maid is concealed inside a hole.
-        if (MoleRouletteServer.isHidden(id)) {
+        // Resolve reactions can precede the visibility update on a transition tick.
+        if (!emotion.visibleWhileHidden() && MoleRouletteServer.isHidden(id)) {
             return;
         }
         ChatBubbleManager manager = maid.getChatBubbleManager();

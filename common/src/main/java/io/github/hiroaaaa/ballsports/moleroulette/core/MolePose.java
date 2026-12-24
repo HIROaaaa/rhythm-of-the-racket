@@ -4,6 +4,7 @@ import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimel
 
 /** Local angles in ModelPart radians, relative to the rig rest pose. */
 public final class MolePose {
+    public float proud, shoulderBack, foreRoll, pain, earDrop, browTilt;
     public float headYaw, peek, tailTime;
     public float right, left, yaw, roll, rightLeg, leftLeg, torso, torsoYaw, sway, head, tail, hop;
     /** Real multi-segment tail controls: straighten rest curvature, pitch tail root, wave wag, taut tremble. */
@@ -39,7 +40,7 @@ public final class MolePose {
             if (victim) {
                 p.holdHead(wave);
                 p.rightLeg = p.leftLeg = -1.43F;
-                p.head = .55F;
+                p.head = .61F + .04F*(float)Math.sin(t*1.7);
             } else {
                 // Straight-legged joyful hop with wide outward V-cheer arms so face is never occluded.
                 float jump = Math.max(0.0F, wave);
@@ -258,16 +259,23 @@ public final class MolePose {
                 p.tailWhipActive = (t >= WHIP_EMERGE && t <= WHIP_LAUNCH + 16) ? 1.0F : 0.0F;
                 p.tailWhipTime = t;
                 p.tailFlatten = (t >= WHIP_EMERGE && t <= WHIP_LAUNCH + 16) ? 1.0F : 0.0F;
-                float stance = progress(t, WHIP_EMERGE, WHIP_WINDUP) * hold;
+                p.proud = pride(t);
+                float beat = (float)Math.sin((t-WHIP_PROUD)*.63);
+                float stance = progress(t, WHIP_COIL, WHIP_WINDUP) * hold;
+                p.head = p.head * (1-p.proud) - (.295F+.042F*beat)*p.proud;
+                p.headYaw = .10F*wave*p.proud;
+                p.sway = .045F*beat*p.proud;
+                p.shoulderBack = .22F*p.proud;
+                p.foreRoll = -1.21F*p.proud;
                 float snap = tailWhipSweepProgress(t);
                 p.torsoYaw = (float)Math.toRadians(whipBodyYaw(t));
-                p.torso = (.18F - .27F * snap) * stance;
+                p.torso = (.18F - .27F * snap) * stance - (.225F+.033F*beat)*p.proud;
                 p.rightLeg = -.26F * stance;
                 p.leftLeg = -.18F * stance;
                 p.right = (-.38F + .24F * snap) * stance;
                 p.left = (-.29F + .48F * snap) * stance;
-                p.roll = (.12F + .86F * snap) * stance;
-                p.elbow = (-.85F + .51F * snap) * stance;
+                p.roll = (.12F + .86F * snap) * stance + .79F*p.proud;
+                p.elbow = (-.85F + .51F * snap) * stance - .53F*p.proud;
                 p.tail = 0.0F; // Real tail chain driven by MaidBoneAnimHelper, never fake single-bone tail.
             } else {
                 // DODGE_TAUNT Rider Kick:
@@ -313,6 +321,13 @@ public final class MolePose {
                 }
             }
         }
+        if (hurting(variant, hit, victim, finale, t)) {
+            p.pain = finale ? .82F : 1;
+            p.earDrop = p.pain * (1.02F + .05F*wave);
+            p.browTilt = .32F*p.pain;
+        } else {
+            p.earDrop = -.20F * (finale ? 1 : p.proud);
+        }
         p.right = arm(p.right);
         p.left = arm(p.left);
         p.rightLeg = leg(p.rightLeg);
@@ -320,11 +335,18 @@ public final class MolePose {
         return p;
     }
 
+    public static boolean hurting(AnimationVariant variant, boolean hit, boolean victim, boolean finale, float tick) {
+        if (!victim) return false;
+        if (finale) return true;
+        if (!hit) return tick >= counterBeat(variant);
+        return variant != AnimationVariant.DOLL_SWAP && tick >= (variant.isWineFoxSpecial() ? GRAB : IMPACT);
+    }
+
     private void holdHead(float wave) {
         right = left = -2.32F;
         yaw = -.38F;
         roll = .23F;
-        head = .28F;
+        head = .49F + .045F*wave;
         sway = .09F*wave;
     }
 }

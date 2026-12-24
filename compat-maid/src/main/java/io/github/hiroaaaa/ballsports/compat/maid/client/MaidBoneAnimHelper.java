@@ -30,6 +30,78 @@ import java.util.Map;
  */
 public final class MaidBoneAnimHelper {
 
+	private static Object joint(Map<String, ?> bones, String... names) {
+		for (String name : names) {
+			Object part = bones.get(name);
+			if (part != null) return part;
+		}
+		return null;
+	}
+
+	private static void expression(Map<String, ?> bones, int id, MolePose p) {
+		if (p.earDrop == 0) return;
+		Object left = joint(bones, "Left_ear", "EarL", "FoxEarL", "LeftEar", "earLeft", "ear2");
+		Object right = joint(bones, "Right_ear", "EarR", "FoxEarR", "RightEar", "earRight", "ear");
+		faceJoint(id, left, .48F*p.earDrop, -.73F*p.earDrop, .70F*p.earDrop, 1);
+		faceJoint(id, right, .48F*p.earDrop, .73F*p.earDrop, -.70F*p.earDrop, 1);
+		if (left == null && right == null) faceJoint(id, joint(bones,"Ear","FoxEar","FoxEarA"), p.earDrop,0,0,1);
+		if (p.pain == 0) return;
+		Object eyelids = joint(bones,"blink","Blink");
+		if (eyelids instanceof BedrockPart) {
+			BedrockPart blink = (BedrockPart)eyelids;
+			boolean visible = blink.visible;
+			MoleRouletteClientAnimator.afterRender(id, () -> blink.visible = visible);
+			blink.visible = true;
+		}
+		faceJoint(id, joint(bones,"LeftEyebrow","LeftEyebrowA","BrowL"),0,0,p.browTilt,1);
+		faceJoint(id, joint(bones,"RightEyebrow","RightEyeEyebrowA","BrowR"),0,0,-p.browTilt,1);
+		// Wine Fox hides the complete eyelid subtree to reveal its painted closed eyes.
+		float open = bones.containsKey("kongju") ? 0 : .12F;
+		faceJoint(id, joint(bones,"LeftEyelid","LeftEyeball","EyeL"),0,0,0,open);
+		faceJoint(id, joint(bones,"RightEyelid","RightEyeball","EyeR"),0,0,0,open);
+		if (bones.containsKey("kongju")) {
+			for (String name : new String[]{"kongju","weixiao","jingya","xiao"}) {
+				Object part = bones.get(name);
+				if (!(part instanceof AnimatedGeoBone)) continue;
+				AnimatedGeoBone mouth = (AnimatedGeoBone)part;
+				float z = mouth.getPositionZ();
+				MoleRouletteClientAnimator.afterRender(id, () -> mouth.setPositionZ(z));
+				boolean show = "kongju".equals(name);
+				mouth.setPositionZ(show ? -1 : 0);
+				faceJoint(id, mouth,0,0,0,show ? 1 : 0);
+			}
+		}
+	}
+
+	private static void faceJoint(int id, Object part, float pitch, float yaw, float roll, float height) {
+		if (part instanceof AnimatedGeoBone) {
+			AnimatedGeoBone b = (AnimatedGeoBone)part;
+			float x = b.getRotationX(), y = b.getRotationY(), z = b.getRotationZ();
+			float sx = b.getScaleX(), sy = b.getScaleY(), sz = b.getScaleZ();
+			MoleRouletteClientAnimator.afterRender(id, () -> {
+				b.setRotation(x,y,z);
+				b.setScale(sx,sy,sz);
+			});
+			b.setRotation(b.getInitialSnapshot().rotationValueX-pitch,
+					b.getInitialSnapshot().rotationValueY-yaw,b.getInitialSnapshot().rotationValueZ+roll);
+			float width = height == 0 ? 0 : 1;
+			b.setScale(width,height,width);
+		} else if (part instanceof BedrockPart) {
+			BedrockPart b = (BedrockPart)part;
+			float x=b.xRot, y=b.yRot, z=b.zRot, sy=b.yScale;
+			MoleRouletteClientAnimator.afterRender(id, () -> {
+				b.xRot=x;
+				b.yRot=y;
+				b.zRot=z;
+				b.yScale=sy;
+			});
+			b.xRot=b.getInitRotX()+pitch;
+			b.yRot=b.getInitRotY()+yaw;
+			b.zRot=b.getInitRotZ()+roll;
+			b.yScale=height;
+		}
+	}
+
 	private MaidBoneAnimHelper() {
 	}
 
@@ -64,6 +136,8 @@ public final class MaidBoneAnimHelper {
 		HashMap<String, BedrockPart> map = model.getModelMap();
 		boolean pull = roulette != null && MoleRouletteClientAnimator.pullVictim(entity.getId());
 		boolean rouletteFinale = roulette != null && MoleRouletteClientAnimator.isFinale(entity.getId());
+		MolePose reaction = roulette == null ? null : MoleRouletteClientAnimator.joints(entity.getId());
+		float restWeight = rouletteFinale ? 0 : reaction == null ? 1 : 1-reaction.proud;
 		if (roulette != null) {
 			MoleRouletteClientAnimator.markBoneMallet(entity.getId());
 			BedrockPart right = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
@@ -95,15 +169,19 @@ public final class MaidBoneAnimHelper {
 				limb.yRot = limb.getInitRotY();
 				limb.zRot = limb.getInitRotZ();
 			}
-			if (rouletteFinale || pull) {
+			expression(map, entity.getId(), reaction);
+			// A rigid sleeve has no elbow pivot. Keep its palm beside the hip.
+			if (rightFore == null) pose.rightArmRotZ -= .67F * reaction.proud;
+			if (leftFore == null) pose.leftArmRotZ += .67F * reaction.proud;
+			if (rouletteFinale || pull || reaction.tailWhipActive > 0) {
 				for (BedrockPart fore : new BedrockPart[]{rightFore, leftFore}) {
 					if (fore == null) continue;
-					fore.xRot = fore.getInitRotX() + (pull ? pose.rightForeArmRotX : 0);
+					fore.xRot = fore.getInitRotX() + reaction.elbow;
 					fore.yRot = fore.getInitRotY();
-					fore.zRot = fore.getInitRotZ();
+					fore.zRot = fore.getInitRotZ() + (fore == rightFore ? reaction.foreRoll : -reaction.foreRoll);
 				}
 			}
-			MolePose joints = MoleRouletteClientAnimator.joints(entity.getId());
+			MolePose joints = reaction;
 			float spread = MoleRouletteClientAnimator.spread(entity.getId());
 			if (right != null) {
 				right.xRot = MolePose.axis(right.getInitRotX(),joints.rightLeg,false,false);
@@ -120,7 +198,7 @@ public final class MaidBoneAnimHelper {
 			BedrockPart foot = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right");
 			if (roulette == null && foot != null) foot.xRot = foot.getInitRotX() - pose.kick;
 			if (roulette != null && MoleRouletteClientAnimator.needsTailPose(entity.getId())) {
-				MolePose joints = MoleRouletteClientAnimator.joints(entity.getId());
+				MolePose joints = reaction;
 				float animTime = entity.age + net.minecraft.client.MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
 				driveBedrockTailChain(map, entity.getId(), joints, animTime);
 			} else if (pose.tailSweep != 0) {
@@ -184,14 +262,14 @@ public final class MaidBoneAnimHelper {
 
 		// 挥拍/发球期间同样基于初始静态角权威覆盖，彻底屏蔽原版 walk/attackTime 摆臂冲突
 		if (rightArm != null) {
-			rightArm.xRot = rightArm.getInitRotX() + pose.rightArmRotX + (pull ? 0 : 0.45F * pose.rightForeArmRotX);
+			rightArm.xRot = rightArm.getInitRotX() + pose.rightArmRotX + (pull || (reaction != null && reaction.tailWhipActive > 0) ? 0 : 0.45F * pose.rightForeArmRotX);
 			rightArm.yRot = rightArm.getInitRotY() + pose.rightArmRotY;
-			rightArm.zRot = (rouletteFinale ? 0.0F : rightArm.getInitRotZ()) + pose.rightArmRotZ;
+			rightArm.zRot = (restWeight * rightArm.getInitRotZ()) + pose.rightArmRotZ;
 		}
 		if (leftArm != null) {
-			leftArm.xRot = leftArm.getInitRotX() + pose.leftArmRotX + (pull ? 0 : 0.35F * pose.leftForeArmRotX);
+			leftArm.xRot = leftArm.getInitRotX() + pose.leftArmRotX + (pull || (reaction != null && reaction.tailWhipActive > 0) ? 0 : 0.35F * pose.leftForeArmRotX);
 			leftArm.yRot = leftArm.getInitRotY() + pose.leftArmRotY;
-			leftArm.zRot = (rouletteFinale ? 0.0F : leftArm.getInitRotZ()) + pose.leftArmRotZ;
+			leftArm.zRot = (restWeight * leftArm.getInitRotZ()) + pose.leftArmRotZ;
 		}
 		if (body != null) {
 			body.xRot += pose.bodyRotX;
@@ -416,6 +494,8 @@ public final class MaidBoneAnimHelper {
 		Map<String, AnimatedGeoBone> bones = model.bones();
 		boolean pull = roulette != null && MoleRouletteClientAnimator.pullVictim(entity.getId());
 		boolean rouletteFinale = roulette != null && MoleRouletteClientAnimator.isFinale(entity.getId());
+		MolePose reaction = roulette == null ? null : MoleRouletteClientAnimator.joints(entity.getId());
+		float restWeight = rouletteFinale ? 0 : reaction == null ? 1 : 1-reaction.proud;
         if (pull) {
             // Parent idle transforms would otherwise move both the face and tail attachment.
             for (String name : new String[]{"Root","AllBody","UpBody","MHead","AllHead","Arm","Arms","clothe"}) {
@@ -473,8 +553,13 @@ public final class MaidBoneAnimHelper {
 							fore.getInitialSnapshot().rotationValueZ);
 				}
 			}
-			MolePose joints = MoleRouletteClientAnimator.joints(entity.getId());
+			MolePose joints = reaction;
 			float spread = MoleRouletteClientAnimator.spread(entity.getId());
+			expression(bones, entity.getId(), joints);
+			if (joints.proud > 0) {
+				if (rFore != null) rFore.setRotation(0,0,joints.foreRoll);
+				if (lFore != null) lFore.setRotation(0,0,-joints.foreRoll);
+			}
 			if (right != null) right.setRotation(MolePose.axis(right.getInitialSnapshot().rotationValueX,joints.rightLeg,true,false),
 					right.getInitialSnapshot().rotationValueY, right.getInitialSnapshot().rotationValueZ + spread);
 			if (left != null) left.setRotation(MolePose.axis(left.getInitialSnapshot().rotationValueX,joints.leftLeg,true,false),
@@ -484,7 +569,7 @@ public final class MaidBoneAnimHelper {
 			AnimatedGeoBone foot = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
 			if (roulette == null && foot != null) foot.setRotationX(foot.getInitialSnapshot().rotationValueX + pose.kick);
 			if (roulette != null && MoleRouletteClientAnimator.needsTailPose(entity.getId())) {
-				MolePose joints = MoleRouletteClientAnimator.joints(entity.getId());
+				MolePose joints = reaction;
 				float animTime = entity.age + net.minecraft.client.MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
 				driveGeckoTailChain(bones, entity.getId(), joints, animTime);
 			} else if (pose.tailSweep != 0) {
@@ -545,7 +630,7 @@ public final class MaidBoneAnimHelper {
 			rightArm.setRotation(
 					initX - (pose.rightArmRotX + extraPitch),
 					initY - pose.rightArmRotY,
-					(rouletteFinale ? 0.0F : initZ) + pose.rightArmRotZ);
+					(restWeight * initZ) + pose.rightArmRotZ);
 		}
 		if (rightFore != null && !rouletteFinale) {
 			rightFore.setRotationX(rightFore.getInitialSnapshot().rotationValueX - pose.rightForeArmRotX);
@@ -558,7 +643,7 @@ public final class MaidBoneAnimHelper {
 			leftArm.setRotation(
 					initX - (pose.leftArmRotX + extraLeft),
 					initY - pose.leftArmRotY,
-					(rouletteFinale ? 0.0F : initZ) + pose.leftArmRotZ);
+					(restWeight * initZ) + pose.leftArmRotZ);
 		}
 		if (leftFore != null && !rouletteFinale) {
 			leftFore.setRotationX(leftFore.getInitialSnapshot().rotationValueX - pose.leftForeArmRotX);

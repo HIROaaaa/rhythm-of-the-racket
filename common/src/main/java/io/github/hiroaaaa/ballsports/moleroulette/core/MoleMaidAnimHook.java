@@ -51,9 +51,9 @@ public final class MoleMaidAnimHook {
     private static final float[] PITCH = {.18F, .38F, 1.12F, -.42F, -.78F, -.32F, -.18F, .03F};
 
     public static float whipPitch(int depth, float t) {
-        float lift = MoleAnimationTimeline.progress(t, MoleAnimationTimeline.WHIP_EMERGE, MoleAnimationTimeline.WHIP_WINDUP)
+        float lift = MoleAnimationTimeline.progress(t, MoleAnimationTimeline.WHIP_EMERGE, MoleAnimationTimeline.WHIP_PLANT)
                 * (1 - MoleAnimationTimeline.progress(t, MoleAnimationTimeline.WHIP_LAUNCH, MoleAnimationTimeline.WHIP_LAND));
-        return depth < PITCH.length ? PITCH[depth] * lift : 0;
+        return depth < PITCH.length ? PITCH[depth] * lift + (depth == 0 ? .19F * MoleAnimationTimeline.pride(t) : 0) : 0;
     }
 
     public static boolean hasTailBone(Collection<String> boneNames) {

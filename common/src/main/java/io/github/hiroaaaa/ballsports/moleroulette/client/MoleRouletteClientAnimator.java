@@ -219,8 +219,8 @@ public final class MoleRouletteClientAnimator {
         out.bodyRotY = anim.isTailWhip() && anim.partnerId == entity.getId() ? 0 : p.torsoYaw;
         out.rightForeArmRotX = out.leftForeArmRotX = p.elbow;
         out.bodyRotZ = p.sway;
-        out.leftArmRotX = p.left;
-        out.rightArmRotX = p.right;
+        out.leftArmRotX = p.left + p.shoulderBack;
+        out.rightArmRotX = p.right + p.shoulderBack;
         out.rightArmRotY = p.yaw;
         out.leftArmRotY = -p.yaw;
         out.rightArmRotZ = p.roll;
@@ -351,6 +351,16 @@ public final class MoleRouletteClientAnimator {
                 matrices.translate(jit[0], jit[1], jit[2]);
             }
         }
+        if (MolePose.hurting(anim.variant, anim.isHit, victim, anim.finale, t)) {
+            double height = actor.getHeight()+.12;
+            if (pull && t < SPIN) {
+                double feet = MoleRouletteGeometry.foxPullPos(anim.resolveTargetHole, anim.facing, t)[1];
+                height = Math.max(MoleRouletteGeometry.DECK_Y+.64-feet, pivot+.62);
+            } else if (f != null && t >= launchAt) {
+                height = pivot + (f.wall() ? .83 : .68);
+            } else if (anim.finale) height -= .24;
+            MoleRouletteRenderer.painMark(matrices, buffers, anim, t, height);
+        }
         double conceal = pull && victim ? 1-ease(t,POP,SPIN-POP) : 0;
         matrices.translate(0, pivot + conceal*(MoleRouletteGeometry.FOX_MODEL_HIPS_Y-pivot), 0);
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
@@ -387,7 +397,9 @@ public final class MoleRouletteClientAnimator {
 
     public static float spread(int id) {
         ResolveAnim a = ENTITY_ANIMS.get(id);
-        if (a == null || a.entityId != id || a.flight == null || a.expired()) return 0;
+        if (a == null || a.expired()) return 0;
+        if (a.isTailWhip() && a.partnerId == id) return .135F*pride(a.tick());
+        if (a.entityId != id || a.flight == null) return 0;
         float t = a.tick();
         if (a.isTailPull() && a.flight.wall()) return 0;
         float angle = a.flight.wall() ? .42F - .28F*a.flight.slideProgress(t) : .63F;
@@ -457,9 +469,11 @@ public final class MoleRouletteClientAnimator {
             Vec3d tail = fox.add(vector(MoleRouletteGeometry.whipTip(a.resolveRealHole, a.facing, WHIP_HOLD)));
             Vec3d sweep = fox.add(vector(MoleRouletteGeometry.whipTip(a.resolveRealHole, a.facing,
                     (WHIP_SNAP + WHIP_CONTACT)*.5F)));
+            double[] hole = MoleRouletteGeometry.holeOffset(a.resolveRealHole,a.facing);
+            Vec3d rim = center.add(hole[0],MoleRouletteGeometry.DECK_Y+.2,hole[1]);
             Vec3d chest = center.add(0,4,0), body = fox.add(0,1,0);
             int selected = MoleRouletteGeometry.clearWhipCamera(raw, i -> clear.test(shots[0], shots[i])
-                    && clear.test(chest, shots[i]) && clear.test(body, shots[i])
+                    && clear.test(chest, shots[i]) && clear.test(body, shots[i]) && clear.test(rim, shots[i])
                     && clear.test(tail, shots[i]) && clear.test(sweep, shots[i]));
             a.lockedShot = selected < 0 ? new Vec3d[0] : new Vec3d[]{shots[0], shots[selected]};
         }

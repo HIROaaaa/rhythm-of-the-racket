@@ -336,6 +336,31 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         m.pop();
     }
 
+    // Anchor after flight correction and before body rotations so the face stays readable during a spin.
+    static void painMark(MatrixStack m, VertexConsumerProvider buffers,
+                         MoleRouletteClientAnimator.ResolveAnim anim, float t, double height) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        TextRenderer font = mc.textRenderer;
+        int beat = anim.isTailPull() ? GRAB : anim.isHit ? IMPACT : counterBeat(anim.variant);
+        if (anim.flight != null && t >= anim.flight.impact) beat = anim.flight.impact;
+        boolean shock = !anim.finale && t < beat+10;
+        String face = shock ? ">_<" : "T_T";
+        m.push();
+        m.translate(0,height+.035*Math.sin(.52*t),0);
+        m.multiply(mc.getEntityRenderDispatcher().getRotation());
+        m.scale(-.029F,-.029F,.029F);
+        m.translate(-16,-4,0);
+        font.draw(face,-font.getWidth(face)*.5F,0,shock ? 0xFFFFDA83 : 0xFFADF0FF,true,
+                m.peek().getPositionMatrix(),buffers,TextRenderer.TextLayerType.NORMAL,0xBA252342,0xF000F0);
+        for (int i=0; i<2; i++) {
+            float u = (t+i*5)%10/10;
+            font.draw(shock ? "!" : "'",i==0 ? -10-u*4 : 8+u*4,shock ? -5-u*4 : 6+u*12,
+                    shock ? 0xFFFF9553 : 0xFF74DBFF,true,m.peek().getPositionMatrix(),buffers,
+                    TextRenderer.TextLayerType.NORMAL,0,0xF000F0);
+        }
+        m.pop();
+    }
+
     static void actorProps(net.minecraft.entity.LivingEntity actor, MatrixStack m, VertexConsumerProvider buffers,
                            int light, float yaw, MoleRouletteClientAnimator.ResolveAnim anim,
                            io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose pose, float delta) {

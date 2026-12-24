@@ -38,7 +38,7 @@ public final class AirClient {
 
     public static void keyboard(net.minecraft.client.input.Input input) {
         CardTableBlockEntity t=seated(MinecraftClient.getInstance());
-        if (t==null || t.party==null || t.party.phase!=StarlightParty.PLAY) return;
+        if (t==null || t.pause.paused() || t.party==null || t.party.phase!=StarlightParty.PLAY) return;
         input.movementSideways=input.movementForward=0;
         input.pressingLeft=input.pressingRight=input.pressingForward=input.pressingBack=false;
         input.jumping=false;
@@ -64,9 +64,10 @@ public final class AirClient {
             java.util.Arrays.fill(lift,0);
             held=false;
         }
-        PartyClient.tick(mc,t);
+        PartyClient.tick(mc,t != null && t.pause.paused() ? null : t);
         if (t==null || mc.currentScreen!=null) return;
         if (XiangqiCrosshairController.keyOpenMenu.wasPressed()) menu(mc);
+        if (t.pause.paused()) return;
         boolean key=net.minecraft.client.util.InputUtil.isKeyPressed(mc.getWindow().getHandle(),73);
         if (key && !inventory && t.mono!=null && myTurn(mc,t) && t.mono.duration()==0)
             mc.setScreen(new EstateScreen(t,property(t)));
@@ -92,7 +93,7 @@ public final class AirClient {
     }
 
     private static boolean myTurn(MinecraftClient mc,CardTableBlockEntity t) {
-        return mc.currentScreen==null && t.playing() && seated(mc)==t && t.seat(mc.player.getUuid())==(t.mono!=null?t.mono.turn:t.air.turn);
+        return mc.currentScreen==null && !t.pause.paused() && t.playing() && seated(mc)==t && t.seat(mc.player.getUuid())==(t.mono!=null?t.mono.turn:t.air.turn);
     }
 
     static void send(CardTableBlockEntity t,int value) {
@@ -156,6 +157,7 @@ public final class AirClient {
     public static boolean attack(MinecraftClient mc) {
         CardTableBlockEntity t=seated(mc);
         if (t==null) return false;
+        if (t.pause.paused()) return true;
         if (t.party!=null) { PartyClient.click(mc,t); return true; }
         if (t.mono!=null) {
             if (myTurn(mc,t) && t.mono.duration()==0) mc.setScreen(new EstateScreen(t,property(t)));
@@ -183,6 +185,7 @@ public final class AirClient {
     public static boolean hud(MinecraftClient mc,DrawContext c) {
         CardTableBlockEntity t=watching(mc);
         if (t==null || mc.currentScreen!=null) return false;
+        if (io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.hud(c, t.pause.waiting())) return true;
         int hover=-1;
         if (t.air!=null && t.air.mask!=0) {
             Camera cam=mc.gameRenderer.getCamera();

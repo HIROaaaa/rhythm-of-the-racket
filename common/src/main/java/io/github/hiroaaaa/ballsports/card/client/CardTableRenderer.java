@@ -42,6 +42,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
     @Override public void render(CardTableBlockEntity table, float delta, MatrixStack matrices,
                                  VertexConsumerProvider buffers, int light, int overlay) {
         matrices.push();
+        io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.draw(table.pause.waiting(), matrices, buffers);
         matrices.translate(.5, 0, .5);
         Direction front = table.getCachedState().get(Properties.HORIZONTAL_FACING);
         matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -Math.atan2(front.getOffsetX(), -front.getOffsetZ())));

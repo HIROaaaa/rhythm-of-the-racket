@@ -13,7 +13,7 @@ public enum MoleMaidEmotion {
     HIT_TAKEN(80, 3, new String[]{
             "(╥﹏╥)", "(>_<)", "(つ﹏<)･ﾟ｡", "(｡>﹏<｡)"
     }),
-    TAIL_PULLED(115, 4, new String[]{
+    TAIL_PULLED(MoleAnimationTimeline.PULL_END, 4, new String[]{
             "(つ﹏<)･ﾟ｡", "(｡>﹏<｡)", "(ノдヽ)", "(╥﹏╥)"
     }),
     MISS_FLUSTERED(75, 2, new String[]{
@@ -34,8 +34,8 @@ public enum MoleMaidEmotion {
     VICTORY(115, 5, new String[]{
             "٩(｡•́‿•̀｡)۶", "(☆ω☆)", "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧"
     }),
-    DEFEAT(115, 5, new String[]{
-            "(╥﹏╥)", "✖‿✖", "(ノдヽ)"
+    DEFEAT(MoleAnimationTimeline.FINALE, 5, new String[]{
+            "(╥﹏╥)", "T_T", "(ノдヽ)"
     });
 
     public final int durationTicks;
@@ -46,6 +46,10 @@ public enum MoleMaidEmotion {
         this.durationTicks = durationTicks;
         this.priority = priority;
         this.kaomoji = kaomoji;
+    }
+
+    public boolean visibleWhileHidden() {
+        return this == HIT_TAKEN || this == TAIL_PULLED || this == DEFEAT;
     }
 
     public String pickKaomoji(Random rng) {

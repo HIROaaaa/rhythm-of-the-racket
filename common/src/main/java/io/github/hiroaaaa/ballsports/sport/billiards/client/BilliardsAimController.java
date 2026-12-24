@@ -72,7 +72,6 @@ public final class BilliardsAimController {
 	private static boolean usingRestCue;
 	private static boolean orbitLeft;
 	private static boolean orbitRight;
-	private static boolean orbitFast;
 	private static int yawLimitHintCooldown;
 	private static Text actionNotice;
 	private static long actionNoticeUntil;
@@ -123,7 +122,6 @@ public final class BilliardsAimController {
 		anchorYaw = 0.0;
 		orbitLeft = false;
 		orbitRight = false;
-		orbitFast = false;
 		yawLimitHintCooldown = 0;
 		stanceProgress = 0.0;
 		actionNotice = null;
@@ -455,13 +453,13 @@ public final class BilliardsAimController {
 		elevationDirection = 0;
 		elevation = BilliardsCueGeometry.safeElevation(dims, table.getBalls(), cue, localYaw, 0.0, tipX, tipY);
 		inStance = true;
+		client.player.setSprinting(false);
 		updateGuide(table);
 		strokeStartNanos = 0L;
 		strokeTablePos = null;
 		hasStrikeOrigin = false;
 		orbitLeft = false;
 		orbitRight = false;
-		orbitFast = false;
 		yawLimitHintCooldown = 0;
 		camTablePos = tablePos;
 		camTableFacing = table.getFacing();
@@ -558,7 +556,6 @@ public final class BilliardsAimController {
 			activeTablePos = null;
 			orbitLeft = false;
 			orbitRight = false;
-			orbitFast = false;
 
 			BilliardsClientAnimator.updateLocalPose(
 					client.player.getUuid(),
@@ -634,12 +631,12 @@ public final class BilliardsAimController {
 		if (!inStance || input == null) {
 			orbitLeft = false;
 			orbitRight = false;
-			orbitFast = false;
 			return;
 		}
 		orbitLeft = input.pressingLeft;
 		orbitRight = input.pressingRight;
 		elevationDirection = (input.pressingForward ? 1 : 0) - (input.pressingBack ? 1 : 0);
+		input.pressingForward = input.pressingBack = input.pressingLeft = input.pressingRight = false;
 		input.movementSideways = 0.0F;
 		input.movementForward = 0.0F;
 		input.jumping = false;
@@ -693,12 +690,17 @@ public final class BilliardsAimController {
 				yawLimitHintCooldown--;
 			}
 
+			if (client.player.isSprinting()) {
+				client.player.setSprinting(false);
+			}
 			int ad = (orbitRight ? 1 : 0) - (orbitLeft ? 1 : 0);
-			orbitFast = Screen.hasShiftDown();
 			if (ad != 0) {
+				long window = client.getWindow().getHandle();
+				boolean ctrl = InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_LEFT_CONTROL)
+						|| InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_RIGHT_CONTROL);
 				boolean atLimit = BilliardsStanceLogic.isAtYawClampLimit(localYaw, anchorYaw, ad, usingRestCue);
 				localYaw = BilliardsStanceLogic.applyClampedOrbitYaw(
-						localYaw, anchorYaw, ad, orbitFast, usingRestCue, 1.0);
+						localYaw, anchorYaw, ad, Screen.hasShiftDown(), ctrl, usingRestCue, 1.0);
 				if (atLimit && yawLimitHintCooldown == 0) {
 					setActionNotice(client, table, Text.translatable("message.ballsports.billiards.yaw_limit_reached",
 							(int) Math.round(BilliardsStanceLogic.maxStanceYawOffsetDeg(usingRestCue))).formatted(Formatting.GOLD));
@@ -871,7 +873,6 @@ public final class BilliardsAimController {
 		activeTablePos = null;
 		orbitLeft = false;
 		orbitRight = false;
-		orbitFast = false;
 		if (client != null && client.player != null) {
 			BilliardsClientAnimator.updateLocalPose(
 					client.player.getUuid(),

@@ -64,7 +64,7 @@ class SpiritRiichiSkillSelectTest {
         assertTrue(skills.chooseSkill(0, READY));
         dealt();
         assertEquals(ORBIT_SHIFT, skills.skill(0));
-        assertEquals(2, skills.charges(0));
+        assertEquals(4, skills.charges(0));
     }
 
     @Test void timeoutKeepsUnconfirmedAndDefaultsOnlyMissingChoices() {

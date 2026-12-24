@@ -53,6 +53,11 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 public class CardTableBlockEntity extends BlockEntity {
+    private final io.github.hiroaaaa.ballsports.core.util.PausedTables.Slot parked =
+            new io.github.hiroaaaa.ballsports.core.util.PausedTables.Slot();
+    public final io.github.hiroaaaa.ballsports.core.util.TablePause pause =
+            new io.github.hiroaaaa.ballsports.core.util.TablePause();
+
     public static final Identifier ACTION = BallSportsMod.id("card_action");
     public static final Identifier ROSTER = BallSportsMod.id("card_roster");
     public static final Identifier VIEW = BallSportsMod.id("card_view");
@@ -645,20 +650,6 @@ public class CardTableBlockEntity extends BlockEntity {
         int seat=seat(player.getUuid());
         boolean seated=seat>=0 && mounted(player);
         if (action==24 && seated) { player.stopRiding(); return; }
-        if (action==19) {
-            boolean admin=player.isCreative() || player.hasPermissionLevel(2);
-            boolean hasActive=(party!=null?party.mask:mono!=null?mono.mask:air.mask)!=0 || playing || locked || virtualAiMask!=0;
-            if (!hasActive) return;
-            if (!seatState.canStop(player.getUuid(),seat,true,owners,rules.seats(),admin)) {
-                notice(player,"no_stop");
-                return;
-            }
-            stopTable();
-            for (ServerPlayerEntity nearby:((ServerWorld)world).getPlayers())
-                if (nearby.squaredDistanceTo(Vec3d.ofCenter(pos))<256)
-                    nearby.sendMessage(Text.translatable("card.ballsports.stopped",player.getName()),false);
-            return;
-        }
         if (!seated && host()!=null && !player.hasPermissionLevel(2)) return;
         if (action!=AIR_ACTION) return;
         long now=world.getTime();
@@ -955,24 +946,45 @@ public class CardTableBlockEntity extends BlockEntity {
         return CardSeats.seatOf(id,owners,maids,rules.seats());
     }
 
-    /**
-     * Seat-entity callback: the rider left the chair by its own action. Outside a round the
-     * binding is dropped immediately so the chair can be taken again; inside a round the seat
-     * stays bound and the table plays on for the absent player.
-     */
+    private final String[] playerNames = new String[8];
+
+    private boolean updatePause(boolean tick) {
+        if (!playing) return false;
+        long now = world.getTime();
+        int missing = io.github.hiroaaaa.ballsports.core.util.TablePause.missing(owners, rules.seats(), i -> true, i -> {
+            ServerPlayerEntity p = online(i);
+            return mounted(p) && !p.isRemoved() && !p.isDisconnected();
+        });
+        long elapsed = pause.update(missing, now, playerNames);
+        if (elapsed >= 0) {
+            if (elapsed > 0) {
+                if (deadline > 0) deadline += elapsed;
+                if (thinkAt > 0) thinkAt += elapsed;
+                if (catchAt > 0) catchAt += elapsed;
+                if (jumpAt > 0) jumpAt += elapsed;
+                if (gestureTick >= 0) gestureTick += elapsed;
+                if (pickupTick >= 0) pickupTick += elapsed;
+                if (air != null) air.since += elapsed;
+                if (mono != null) {
+                    mono.since += elapsed;
+                    mono.changed += elapsed;
+                    lastChange += elapsed;
+                }
+            }
+            if (!pause.paused()) reconcileMaidSeats((ServerWorld) world);
+            sync();
+        }
+        if (elapsed >= 0 || tick && pause.paused() && now % 40 == 0) {
+            for (int i = 0; i < rules.seats(); i++)
+                io.github.hiroaaaa.ballsports.core.util.TablePauseNotice.show(online(i), pause);
+        }
+        return pause.paused();
+    }
+
     void onOccupantDismounted(UUID id) {
         int seat=seatOf(id);
         if (seat<0 || !id.equals(owners[seat])) return;
-        if (playing && round!=null) {
-            absent|=1<<seat;
-            forfeited|=1<<seat;
-            ServerPlayerEntity p=world.getServer().getPlayerManager().getPlayer(id);
-            if (p!=null) notice(p,"seat_stand_play");
-            syncHost(true);
-            sync();
-            return;
-        }
-        if (board() && playing) { stopTable(); return; }
+        if (playing) { updatePause(false); return; }
         if (party!=null) party.clear();
         if (mono!=null) mono.clear();
         if (air!=null) air.clear();
@@ -983,15 +995,10 @@ public class CardTableBlockEntity extends BlockEntity {
         cancel();
     }
 
-    /**
-     * Clears seat bindings whose recorded player can no longer hold the chair: offline, dead,
-     * spectator, other dimension, out of reach, or standing outside a round. Inside a round only
-     * unreachable players are dropped; a merely standing player stays as the managed seat.
-     */
     private boolean sanitizeSeats() {
+        if (playing) return false;
         boolean changed=false;
         Vec3d center=Vec3d.ofCenter(pos);
-        boolean inRound=playing && round!=null;
         for (int i=0;i<rules.seats();i++) {
             UUID id=owners[i];
             if (id==null) continue;
@@ -999,11 +1006,7 @@ public class CardTableBlockEntity extends BlockEntity {
             boolean unreachable=p==null || p.isRemoved() || p.isDisconnected() || !p.isAlive()
                     || p.isSpectator() || p.getWorld()!=world;
             boolean detached=!mounted(p) || p.squaredDistanceTo(center)>SEAT_REACH*SEAT_REACH;
-            if (inRound ? !unreachable : !unreachable && !detached) continue;
-            if (inRound) {
-                absent|=1<<i;
-                forfeited|=1<<i;
-            }
+            if (!unreachable && !detached) continue;
             owners[i]=null;
             ready&=~(1<<i);
             itemNet[i]=0;
@@ -1018,6 +1021,7 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private void stopTable() {
+        pause.reset();
         if (party!=null) party.clear();
         if (mono!=null) mono.clear();
         if (air!=null) air.clear();
@@ -1180,6 +1184,7 @@ public class CardTableBlockEntity extends BlockEntity {
 
     private void manage(ServerPlayerEntity player,int action,int seat,UUID id) {
         ServerWorld server=(ServerWorld)world;
+        if (updatePause(false)) return;
         if (refreshSeats()) sync();
         if (action==28) {
             List<NearbyMaidInfo> nearby=new ArrayList<>(BilliardsMaidBridge.tryFindNearbyTamedMaids(server,pos,12,player));
@@ -1293,13 +1298,12 @@ public class CardTableBlockEntity extends BlockEntity {
     void join(ServerPlayerEntity player,Vec3d hit) {
         if (recover || player.isSpectator() || !player.isAlive() || progress(0)<1) return;
         boolean changed=sanitizeSeats();
-        if (refreshSeats() || changed) sync();
+        if (!playing && (refreshSeats() || changed)) sync();
         int s=seat(player.getUuid());
         if (s>=0) {
             if (!CardSeatEntity.mount(this,s,player)) { notice(player,"seat_blocked"); return; }
-            if (playing && (absent & 1<<s)!=0) {
-                absent &= ~(1<<s);
-                syncHost(true);
+            if (playing) {
+                updatePause(false);
                 sync();
             } else {
                 seatState.recordJoin(player.getUuid());
@@ -1370,22 +1374,32 @@ public class CardTableBlockEntity extends BlockEntity {
         }
     }
 
+    private void requestStop(ServerPlayerEntity player) {
+        boolean boardActive=board() && (party!=null?party.mask:mono!=null?mono.mask:air.mask)!=0;
+        if (recover || !(playing || boardActive || round!=null || locked || virtualAiMask!=0)) return;
+        UUID id=player.getUuid();
+        int seat=seat(id);
+        boolean admin=player.hasPermissionLevel(2);
+        boolean allowed=pause.paused() ? seat>=0 || isHost(id) || admin
+                : seatState.canStop(id,seat,true,owners,rules.seats(),player.isCreative() || admin);
+        if (!allowed) { notice(player,"no_stop"); return; }
+        stopTable();
+        for (ServerPlayerEntity nearby:((ServerWorld)world).getPlayers())
+            if (nearby.squaredDistanceTo(Vec3d.ofCenter(pos))<256)
+                nearby.sendMessage(Text.translatable("card.ballsports.stopped",player.getName()),false);
+    }
+
     private void act(ServerPlayerEntity player,int version,int action,int value,int[] indices) {
         // Joining, leaving, and force-stopping must never be dropped by mid-round revision bumps.
         if (action==23) { join(player); return; }
-        if (board() && (action==24 || action==19)) { airAction(player,action,value); return; }
-        if (!board() && action==19) {
-            if (recover || !(playing || round!=null || locked || virtualAiMask!=0)) return;
-            int stopSeat=seat(player.getUuid());
-            boolean admin=player.isCreative() || player.hasPermissionLevel(2);
-            boolean allowed=seatState.canStop(player.getUuid(),stopSeat,true,owners,rules.seats(),admin);
-            if (!allowed) { notice(player,"no_stop"); return; }
-            stopTable();
-            for (ServerPlayerEntity nearby:((ServerWorld)world).getPlayers())
-                if (nearby.squaredDistanceTo(Vec3d.ofCenter(pos))<256)
-                    nearby.sendMessage(Text.translatable("card.ballsports.stopped",player.getName()),false);
+        if (action==24 && playing) {
+            if (seat(player.getUuid())>=0 && mounted(player)) player.stopRiding();
             return;
         }
+        boolean paused=updatePause(false);
+        if (action==19) { requestStop(player); return; }
+        if (paused) return;
+        if (board() && action==24) { airAction(player,action,value); return; }
         if (revision!=version || recover || !playing && progress(0)<1) return;
         int s=seat(player.getUuid());
         if (!rules.canSwitch(playing,locked) && (action==ACTION_SET_GAME || action==ACTION_SET_SEATS)) { notice(player,"locked_change"); return; }
@@ -1485,16 +1499,6 @@ public class CardTableBlockEntity extends BlockEntity {
             sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.38f,.85f);
             return;
         }
-        if (action==19 && (playing || round!=null || locked)) {
-            boolean admin=player.isCreative() || player.hasPermissionLevel(2);
-            boolean allowed=seatState.canStop(player.getUuid(),s,true,owners,rules.seats(),admin);
-            if (!allowed) { notice(player,"no_stop"); return; }
-            stopTable();
-            for (ServerPlayerEntity nearby:((ServerWorld)world).getPlayers())
-                if (nearby.squaredDistanceTo(Vec3d.ofCenter(pos))<256)
-                    nearby.sendMessage(Text.translatable("card.ballsports.stopped",player.getName()),false);
-            return;
-        }
         if (action==9 && playing && s>=0 && mounted(player) && world.getTime()-gestureTick>=(throwing?9:5)) {
             gesture(s,false);
             io.github.hiroaaaa.ballsports.core.BlockEntitySync.send(this);
@@ -1516,16 +1520,9 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         if (action==24 && s>=0 && mounted(player)) {
             release(s);
-            if (playing) {
-                absent|=1<<s;
-                forfeited|=1<<s;
-                syncHost(true);
-                sync();
-            } else {
-                owners[s]=null;
-                syncHost(true);
-                cancel();
-            }
+            owners[s]=null;
+            syncHost(true);
+            cancel();
             return;
         }
         if (playing) {
@@ -2009,7 +2006,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private void sendView(int i) {
         if (round==null || owners[i]==null) return;
         ServerPlayerEntity player=online(i);
-        if (player==null) return;
+        if (player==null || player.isDisconnected()) return;
         sendPacket(player,CardSnapshot.encode(round.recipient(i)));
     }
 
@@ -2105,8 +2102,19 @@ public class CardTableBlockEntity extends BlockEntity {
         }
     }
 
+    @Override public void markRemoved() {
+        if (pause.paused()) parked.park(this);
+        watchers.clear();
+        super.markRemoved();
+    }
+
     public static void serverTick(World world, BlockPos pos, BlockState state, CardTableBlockEntity table) {
         if (!(world instanceof ServerWorld) || !world.isChunkLoaded(pos)) return;
+        if (table.parked.restore((ServerWorld) world, table)) return;
+        if (table.updatePause(true)) {
+            if (!table.board() && world.getTime()%10==0) table.updateWatchers(false);
+            return;
+        }
         if ((table.firstTick || world.getTime()%10==0) && table.refreshSeats()) table.sync();
         if (table.firstTick || (table.pendingParts && world.getTime()%10==0)) table.syncShapeState();
         table.firstTick=false;
@@ -2199,6 +2207,10 @@ public class CardTableBlockEntity extends BlockEntity {
         revision++;
         locked = vault.locked() || ready!=0;
         playing = party!=null?party.active():mono!=null?mono.active():air!=null?air.mask!=0 && air.phase!=AirGame.WON:vault.playing();
+        if (playing && !pause.paused()) for (int i=0;i<rules.seats();i++) {
+            ServerPlayerEntity p=online(i);
+            if (p!=null) playerNames[i]=p.getName().getString();
+        }
         publicView=round==null?null:round.view(-1);
         if (!board()) {
             updateWatchers(true);
@@ -2242,6 +2254,8 @@ public class CardTableBlockEntity extends BlockEntity {
 
     @Override public NbtCompound toInitialChunkDataNbt(RegistryWrapper.WrapperLookup lookup) {
         NbtCompound tag = view(lookup);
+        tag.putString("waiting", pause.waiting());
+        tag.putLong("pausedAt", pause.time(0));
         if (board() && world!=null) tag.putLongArray("boardFeed",feed.snapshot(world.getTime()));
         if (party!=null) tag.putIntArray("party",party.snapshot());
         if (mono!=null) tag.putIntArray("estate",mono.snapshot());
@@ -2286,6 +2300,7 @@ public class CardTableBlockEntity extends BlockEntity {
 
     @Override protected void writeNbt(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
         super.writeNbt(tag, lookup);
+        if (pause.paused()) parked.write(tag);
         tag.copyFrom(view(lookup));
         tag.putLong("vaultPos", pos.asLong());
         vault.write(tag);
@@ -2293,6 +2308,8 @@ public class CardTableBlockEntity extends BlockEntity {
 
     @Override protected void readNbt(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
         super.readNbt(tag, lookup);
+        parked.read(tag);
+        pause.receive(tag.getString("waiting"),tag.getLong("pausedAt"));
         CardRules.Game previous=rules.game();
         rules.read(tag);
         fast=tag.getBoolean("fastBoard");

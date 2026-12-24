@@ -101,6 +101,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                        int overlay) {
         BlockPos tablePos = entity.getPos();
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
+        if (view != null) io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.draw(view.waiting, matrices, vertexConsumers);
         int light = resolveStableTableLight(entity, packedLight);
 
         ClientAnimTracker tracker = trackerFor(tablePos);
@@ -897,6 +898,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 tintG = 148;
                 tintB = 140;
             }
+            if (isViewerSeat && !showdown && !view.viewerRed(tileId) && SpiritFeedback.highlight(view, tileId)) {
+                tintR = 128;
+                tintB = 214;
+            }
             if (isViewerSeat && !showdown && view.isDangerTile(tileId)) {
                 tintG = Math.min(tintG, 178);
                 tintB = Math.min(tintB, 172);
@@ -952,6 +957,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             if (isViewerSeat && view.viewerRed(drawn) && !closed.contains(drawn)) {
                 tintG = 148;
                 tintB = 140;
+            }
+            if (isViewerSeat && !showdown && !view.viewerRed(drawn) && SpiritFeedback.highlight(view, drawn)) {
+                tintR = 128;
+                tintB = 214;
             }
             if (isViewerSeat && !showdown && view.isDangerTile(drawn)) {
                 tintG = Math.min(tintG, 178);
