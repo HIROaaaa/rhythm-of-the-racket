@@ -4,17 +4,17 @@ package io.github.hiroaaaa.ballsports.moleroulette.core;
 public final class MoleAnimationTimeline {
     private MoleAnimationTimeline() {}
 
-    public static final int WINDUP = 16, IMPACT = 22, RELEASE = 28, SINK = 74, HIT_END = 90;
+    public static final int WINDUP = 16, IMPACT = 22, RELEASE = 28, SINK = 124, HIT_END = 140;
     public static final int HIT_HOLD = WINDUP - 1, HIT_SNAP = IMPACT - 3, RELEASE_HEAVY = RELEASE + 2;
-    public static final int GRAB = 16, TUG_ONE = 24, TUG_TWO = 38, POP = 44, SPIN = 50,
-            FLING = 78, FOX_LAND = 96, PULL_END = 126;
+    public static final int GRAB = 16, TUG_ONE = 30, TUG_TWO = 62, POP = 78, SPIN = 94,
+            FLING = 190, FOX_LAND = 208, PULL_END = 328;
     public static final int EMERGE = 30, COUNTER = 44, LAUNCH = 50, LAND = 68, SPLAT_HOLD = 14,
-            MISS_END = 110, FINALE = 115;
+            MISS_END = 140, FINALE = 126;
     public static final int KICK_CROUCH_END = 37, KICK_SNAP = 37, KICK_CONTACT = 47,
-            KICK_LAUNCH = 55, KICK_LAND = 73, KICK_END = 115;
+            KICK_LAUNCH = 55, KICK_LAND = 73, KICK_END = 140;
     public static final int BONK_HOLD = COUNTER - 6, BONK_SNAP = COUNTER - 3, BONK_STAGGER_END = COUNTER + 3;
     public static final int WHIP_EMERGE = IMPACT, WHIP_PLANT = WHIP_EMERGE + 12,
-            WHIP_PROUD = WHIP_PLANT + 3, WHIP_COIL = WHIP_PLANT + 16, WHIP_WINDUP = WHIP_COIL + 6,
+            WHIP_PROUD = WHIP_PLANT + 3, WHIP_COIL = WHIP_PLANT + 50, WHIP_WINDUP = WHIP_COIL + 6,
             WHIP_HOLD = WHIP_WINDUP + 13, WHIP_SNAP = WHIP_HOLD, WHIP_CONTACT = WHIP_SNAP + 9,
             WHIP_LAUNCH = WHIP_CONTACT + 8, WHIP_LAND = WHIP_LAUNCH + 18,
             WHIP_ARC_END = WHIP_LAUNCH + 2, WHIP_END = WHIP_LAND + 42;
@@ -41,8 +41,8 @@ public final class MoleAnimationTimeline {
         return LAND;
     }
 
-    /** Total clockwise turns during the accelerated windmill spin (1.25 turns = 450 deg). */
-    public static final float SPIN_TOTAL_DEGREES = 450.0F;
+    /** Total clockwise turns during the accelerated windmill spin (2.25 turns = 810 deg). */
+    public static final float SPIN_TOTAL_DEGREES = 810.0F;
 
     /** Hold end tick for hammer impact (heavy mallet freezes 2 ticks longer). */
     public static int hitstopEnd(boolean heavy) {
@@ -157,7 +157,7 @@ public final class MoleAnimationTimeline {
         return progress(t, SPIN, FLING);
     }
 
-    /** Ease-In cumulative spin angle in degrees across [SPIN, FLING], holding at 450 deg after release. */
+    /** Ease-In cumulative spin angle in degrees across [SPIN, FLING], holding at 810 deg after release. */
     public static float spinAngle(double t) {
         float u = spinProgress(t);
         return SPIN_TOTAL_DEGREES * u * u;

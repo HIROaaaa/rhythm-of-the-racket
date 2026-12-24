@@ -38,6 +38,8 @@ public final class BallSportsClientSettings {
 		public boolean mahjongVoiceEnabled = true;
 		public boolean billiardsAimGuideEnabled = false;
 		public int billiardsMaidDifficulty = 1;
+		public boolean tableRenderCullingEnabled = true;
+		public double tableRenderCullingMultiplier = 1.0D;
 
 		public void toggleGlow() {
 			enableVolleyballGlow = !enableVolleyballGlow;
@@ -281,6 +283,39 @@ public final class BallSportsClientSettings {
 
 	public static void setBilliardsMaidDifficulty(int difficulty) {
 		data.billiardsMaidDifficulty = Math.max(0, Math.min(4, difficulty));
+		save();
+	}
+
+	private static final double[] CULLING_PRESETS = {0.75D, 1.0D, 1.5D, 2.0D, 3.0D};
+
+	public static boolean isTableCullingEnabled() {
+		return data.tableRenderCullingEnabled;
+	}
+
+	public static void toggleTableCullingEnabled() {
+		data.tableRenderCullingEnabled = !data.tableRenderCullingEnabled;
+		save();
+	}
+
+	public static double getTableCullingMultiplier() {
+		return TableRenderCulling.sanitizeMultiplier(data.tableRenderCullingMultiplier);
+	}
+
+	public static void setTableCullingMultiplier(double multiplier) {
+		data.tableRenderCullingMultiplier = TableRenderCulling.sanitizeMultiplier(multiplier);
+		save();
+	}
+
+	public static void cycleTableCullingMultiplier() {
+		double current = getTableCullingMultiplier();
+		int nextIdx = 0;
+		for (int i = 0; i < CULLING_PRESETS.length; i++) {
+			if (current < CULLING_PRESETS[i] - 0.01D) {
+				nextIdx = i;
+				break;
+			}
+		}
+		data.tableRenderCullingMultiplier = CULLING_PRESETS[nextIdx];
 		save();
 	}
 }

@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.core.registry;
 import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import net.minecraft.sound.SoundEvent;
 
@@ -56,6 +57,8 @@ public final class ModSounds {
 	private static final Map<String, SoundEvent> XIANGQI_VOICE_BY_ID = new HashMap<String, SoundEvent>();
 	private static final Map<MaidNewVoice, SoundEvent> NEW_MAID_VOICES = new EnumMap<MaidNewVoice, SoundEvent>(MaidNewVoice.class);
 	private static final Map<String, SoundEvent> NEW_MAID_VOICE_BY_ID = new HashMap<String, SoundEvent>();
+	private static final Map<MoleVoice, SoundEvent> MOLE_VOICES = new EnumMap<MoleVoice, SoundEvent>(MoleVoice.class);
+	private static final Map<String, SoundEvent> MOLE_VOICE_BY_ID = new HashMap<String, SoundEvent>();
 
 	public static SoundEvent maidLine(String slot) {
 		return MAID_LINES.get(slot);
@@ -97,6 +100,18 @@ public final class ModSounds {
 		return Collections.unmodifiableMap(NEW_MAID_VOICE_BY_ID);
 	}
 
+	public static SoundEvent moleVoice(MoleVoice voice) {
+		return voice == null ? null : MOLE_VOICES.get(voice);
+	}
+
+	public static SoundEvent moleVoice(String id) {
+		return id == null ? null : MOLE_VOICE_BY_ID.get(id);
+	}
+
+	public static Map<String, SoundEvent> getRegisteredMoleVoices() {
+		return Collections.unmodifiableMap(MOLE_VOICE_BY_ID);
+	}
+
 	public static void register() {
 		for (MaidVoiceRules.Line line : MaidVoiceRules.Line.values()) {
 			for (int i = 0; i < line.count; i++) {
@@ -120,6 +135,12 @@ public final class ModSounds {
 			regSound(voice.soundPath(), sound -> {
 				NEW_MAID_VOICES.put(voice, sound);
 				NEW_MAID_VOICE_BY_ID.put(voice.id(), sound);
+			});
+		}
+		for (MoleVoice voice : MoleVoice.values()) {
+			regSound(voice.soundPath(), sound -> {
+				MOLE_VOICES.put(voice, sound);
+				MOLE_VOICE_BY_ID.put(voice.id(), sound);
 			});
 		}
 

@@ -50,7 +50,27 @@ public final class MoleMaidAiPlanner {
         }
     }
 
-    private static final int DEFAULT_THINK_TICKS = 18;
+    private static final int DEFAULT_THINK_TICKS = 26;
+
+    /**
+     * Post-item pacing pause (20 TPS ticks) matched to measured {@code mole_item_*} voice durations
+     * so follow-up actions never drown out the maid's item callout.
+     */
+    public static int itemPostDelay(MoleItemType item) {
+        if (item == null) {
+            return 16;
+        }
+        switch (item) {
+            case MAGNIFYING_GLASS: return 36;
+            case HEALING_CARROT: return 34;
+            case HEAVY_MALLET: return 32;
+            case HOLE_BOARD: return 30;
+            case DECOY_BELL: return 30;
+            case SAFETY_HELMET: return 16;
+            case SUBSTITUTE_DOLL: return 14;
+            default: return 22;
+        }
+    }
 
     private final MoleMaidPersonality personality;
     private MoleAiDifficulty difficulty;
@@ -120,16 +140,16 @@ public final class MoleMaidAiPlanner {
 
     private long thinkingDelay(MoleAiDifficulty diff) {
         if (diff == MoleAiDifficulty.EASY) {
-            return 28 + rng.nextInt(18);
+            return 30 + rng.nextInt(16);
         }
         if (diff == MoleAiDifficulty.HARD) {
-            return 10 + rng.nextInt(10);
+            return 22 + rng.nextInt(10);
         }
         switch (personality) {
-            case RECKLESS: return 10 + rng.nextInt(10);
-            case AIRHEAD: return 18 + rng.nextInt(16);
-            case CAUTIOUS: return 22 + rng.nextInt(14);
-            case CUNNING: return 16 + rng.nextInt(12);
+            case RECKLESS: return 20 + rng.nextInt(10);
+            case AIRHEAD: return 26 + rng.nextInt(14);
+            case CAUTIOUS: return 28 + rng.nextInt(12);
+            case CUNNING: return 24 + rng.nextInt(12);
             case CLEVER:
             default: return DEFAULT_THINK_TICKS + rng.nextInt(10);
         }
@@ -153,7 +173,7 @@ public final class MoleMaidAiPlanner {
                         || (personality == MoleMaidPersonality.RECKLESS ? myHp <= 3 : myHp <= 4);
             }
             if (wantHeal) {
-                nextActionTime = worldTime + 12;
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.HEALING_CARROT);
                 return PlanAction.useItem(carrotSlot, -1);
             }
         }
@@ -170,7 +190,7 @@ public final class MoleMaidAiPlanner {
                 useDoll = highThreat || rng.nextDouble() < personality.defenseBias;
             }
             if (useDoll) {
-                nextActionTime = worldTime + 12;
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.SUBSTITUTE_DOLL);
                 return PlanAction.useItem(dollSlot, -1);
             }
         }
@@ -187,7 +207,7 @@ public final class MoleMaidAiPlanner {
                         || myHp <= 4 || rng.nextDouble() < personality.defenseBias * 0.75;
             }
             if (useHelm) {
-                nextActionTime = worldTime + 12;
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.SAFETY_HELMET);
                 return PlanAction.useItem(helmetSlot, -1);
             }
         }
@@ -203,7 +223,7 @@ public final class MoleMaidAiPlanner {
                 if (decoyTarget >= 0) {
                     decoyPlacedRound = view.roundNumber;
                     decoyHoleChosen = decoyTarget;
-                    nextActionTime = worldTime + 12;
+                    nextActionTime = worldTime + itemPostDelay(MoleItemType.DECOY_BELL);
                     return PlanAction.useItem(bellSlot, decoyTarget);
                 }
             }
@@ -228,7 +248,7 @@ public final class MoleMaidAiPlanner {
                     ? (myHp <= 3 || (!view.helmetActive[me] && myHp <= 4))
                     : (myHp <= 2 || (personality != MoleMaidPersonality.RECKLESS && myHp <= 4));
             if (wantHeal) {
-                nextActionTime = worldTime + 12;
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.HEALING_CARROT);
                 return PlanAction.useItem(carrotSlot, -1);
             }
         }
@@ -239,7 +259,7 @@ public final class MoleMaidAiPlanner {
                     : diff == MoleAiDifficulty.HARD ? 1.0
                     : (personality.infoDiscipline + 0.05);
             if (rng.nextDouble() < magChance) {
-                nextActionTime = worldTime + 14;
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.MAGNIFYING_GLASS);
                 return PlanAction.useItem(magSlot, -1);
             }
         }
@@ -251,7 +271,7 @@ public final class MoleMaidAiPlanner {
                 int boardTarget = (diff == MoleAiDifficulty.EASY || (diff == MoleAiDifficulty.NORMAL && personality == MoleMaidPersonality.AIRHEAD))
                         ? rng.nextInt(MoleRouletteGeometry.HOLE_COUNT)
                         : pickMostFrequentHideHole(view, opp, -1);
-                nextActionTime = worldTime + 12;
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.HOLE_BOARD);
                 return PlanAction.useItem(boardSlot, boardTarget);
             }
         }
@@ -264,7 +284,7 @@ public final class MoleMaidAiPlanner {
                     ? (myHp <= 2 || (myHp <= 3 && openCandidates >= 2))
                     : (myHp <= 2 || (personality == MoleMaidPersonality.CAUTIOUS && openCandidates >= 2));
             if (useHelm) {
-                nextActionTime = worldTime + 12;
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.SAFETY_HELMET);
                 return PlanAction.useItem(helmetSlot, -1);
             }
         }
@@ -288,7 +308,7 @@ public final class MoleMaidAiPlanner {
             }
             if (fireMallet && !actedMalletThisTurn) {
                 actedMalletThisTurn = true;
-                nextActionTime = worldTime + 10;
+                nextActionTime = worldTime + itemPostDelay(MoleItemType.HEAVY_MALLET);
                 return PlanAction.useItem(malletSlot, -1);
             }
         }

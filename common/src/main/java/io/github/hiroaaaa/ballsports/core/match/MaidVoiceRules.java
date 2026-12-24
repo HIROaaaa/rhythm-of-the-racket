@@ -80,6 +80,7 @@ public final class MaidVoiceRules {
 	/** The sound engine owns each instance. Do not retain an unloaded entity through its sound. */
 	public static final class Channels<K, S> {
 		private final Map<K, WeakReference<S>> current = new WeakHashMap<>();
+		private final Map<K, Integer> currentPriority = new WeakHashMap<>();
 		private final Map<S, Boolean> retired = new WeakHashMap<>();
 
 		public synchronized boolean start(K maid, S next, boolean sports, Predicate<S> playing, Consumer<S> stop) {
@@ -91,6 +92,30 @@ public final class MaidVoiceRules {
 				stop.accept(previous);
 			}
 			current.put(maid, new WeakReference<>(next));
+			currentPriority.put(maid, Integer.valueOf(sports ? 2 : 0));
+			return true;
+		}
+
+		/**
+		 * Priority-aware per-maid channel preemption:
+		 * allows a new voice when nothing is playing or {@code priority >= activePriority},
+		 * gently retiring the superseded voice so two lines never overlap from the same maid.
+		 */
+		public synchronized boolean startPriority(K maid, S next, int priority, Predicate<S> playing, Consumer<S> stop) {
+			WeakReference<S> ref = current.get(maid);
+			S previous = ref == null ? null : ref.get();
+			if (previous != null) {
+				if (playing.test(previous)) {
+					int active = currentPriority.getOrDefault(maid, Integer.valueOf(0)).intValue();
+					if (priority < active) {
+						return false;
+					}
+					retired.put(previous, Boolean.TRUE);
+					stop.accept(previous);
+				}
+			}
+			current.put(maid, new WeakReference<>(next));
+			currentPriority.put(maid, Integer.valueOf(priority));
 			return true;
 		}
 

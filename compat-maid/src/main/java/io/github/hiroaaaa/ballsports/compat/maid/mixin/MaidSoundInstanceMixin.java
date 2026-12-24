@@ -4,6 +4,8 @@ import com.github.tartaricacid.touhoulittlemaid.client.sound.data.MaidSoundInsta
 import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
+import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import net.minecraft.client.sound.SoundInstance;
 import net.minecraft.entity.Entity;
@@ -19,7 +21,8 @@ public abstract class MaidSoundInstanceMixin {
 		SoundInstance instance = (SoundInstance) (Object) this;
 		if (instance.getId() != null && (CardVoice.isWhitelistedSound(instance.getId())
 				|| XiangqiVoice.isWhitelistedSound(instance.getId())
-				|| MaidNewVoice.isWhitelistedSound(instance.getId()))) {
+				|| MaidNewVoice.isWhitelistedSound(instance.getId())
+				|| MoleVoice.isWhitelistedSound(instance.getId()))) {
 			cir.setReturnValue(true);
 		}
 	}
@@ -28,11 +31,18 @@ public abstract class MaidSoundInstanceMixin {
 	private void ballsports$allowSpiritRiichiVoiceWhenIdleMuted(CallbackInfoReturnable<Boolean> cir) {
 		MaidSoundInstance self = (MaidSoundInstance) (Object) this;
 		net.minecraft.util.Identifier soundId = ((SoundInstance) (Object) this).getId();
-		if (soundId == null || !MaidNewVoice.isWhitelistedSound(soundId)
-				|| !soundId.getPath().startsWith("spirit.")) {
+		if (soundId == null) {
 			return;
 		}
 		Entity maid = self.getMaid();
+		if (MoleVoice.isWhitelistedSound(soundId) && maid != null && !maid.isRemoved()
+				&& MoleRouletteClient.isTrackedParticipant(maid)) {
+			cir.setReturnValue(true);
+			return;
+		}
+		if (!MaidNewVoice.isWhitelistedSound(soundId) || !soundId.getPath().startsWith("spirit.")) {
+			return;
+		}
 		if (maid != null && !maid.isRemoved() && maid.getVehicle() instanceof MahjongSeatEntity) {
 			cir.setReturnValue(true);
 		}

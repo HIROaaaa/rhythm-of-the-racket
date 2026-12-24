@@ -505,6 +505,10 @@ public final class MoleRouletteClient {
         return m != null && m.isClientHiderConcealed() && m.getClientHiderEntityId() == entity.getId();
     }
 
+    public static boolean isTrackedParticipant(Entity entity) {
+        return participant(entity) != null;
+    }
+
     public static boolean isInActiveMatch(MinecraftClient mc) {
         return getActiveMachine(mc) != null;
     }

@@ -14,7 +14,7 @@ final class AirRenderer {
     private static final int GOLD=0xefbd65, WOOD=0x743d25, WHITE=0xfff5dc;
     private AirRenderer() {}
 
-    static void render(CardTableBlockEntity table,Mesh m,float delta,AirGame a) {
+    static void render(CardTableBlockEntity table,Mesh m,float delta,AirGame a,boolean showDetail,boolean showOverlay) {
         MatrixStack mat=m.matrices;
         double time=table.pause.time(table.getWorld().getTime())+(table.pause.paused()?0:delta), age=max(0,(time-a.since)*(table.quick(a.turn)?1.5:1));
         m.texture("air");
@@ -22,10 +22,11 @@ final class AirRenderer {
         m.texture("grain");
         m.box(.32,TOP+.001,.32,.214,.005,.214,GOLD);
         m.box(.32,TOP+.006,.32,.194,.005,.194,0x235044);
+        if (!showDetail) return;
         die(m,a,age);
         m.texture("grain");
-        int hovered=a==table.air?AirClient.hover(table):-1;
-        if (hovered>=0) {
+        int hovered=showOverlay && a==table.air?AirClient.hover(table):-1;
+        if (showOverlay && hovered>=0) {
             AirGame.Route route=a.route(hovered,a.die);
             int prev=a.planes[hovered];
             for (int k=0;k<route.count;k++) {
@@ -41,7 +42,7 @@ final class AirRenderer {
         }
         AirGame.Route path=a.phase==AirGame.FLIGHT?a.replay():null;
         for (int i=0;i<16;i++) if (a.mask==0 || a.active(i/4))
-            piece(table,a,m,i,hovered,age,time,path);
+            piece(table,a,m,i,hovered,age,time,path,showOverlay);
     }
 
     private static void ring(Mesh m,double x,double z,double radius,int color) {
@@ -76,7 +77,7 @@ final class AirRenderer {
         mat.pop();
     }
 
-    private static void piece(CardTableBlockEntity table,AirGame a,Mesh m,int i,int hover,double age,double time,AirGame.Route path) {
+    private static void piece(CardTableBlockEntity table,AirGame a,Mesh m,int i,int hover,double age,double time,AirGame.Route path,boolean showOverlay) {
         double[] slot=slot(a.planes,i);
         double x=slot[0],y=slot[1],z=slot[2],yaw=-i/4*PI/2-PI/2,pitch=0;
         int progress=path!=null && i==a.moving?a.from:a.planes[i];
@@ -86,8 +87,8 @@ final class AirRenderer {
             yaw=atan2(at[0]-next[0],at[1]-next[1]);
         }
         double lift=AirClient.lift(table,i);
-        if (a.planes[i]==56 && (path==null || a.moving!=i)) ring(m,x,z,.046,GOLD);
-        if (hover==i) ring(m,x,z,.057,GOLD);
+        if (showOverlay && a.planes[i]==56 && (path==null || a.moving!=i)) ring(m,x,z,.046,GOLD);
+        if (showOverlay && hover==i) ring(m,x,z,.057,GOLD);
         y+=lift*(.1+.008*sin(time*.55));
         pitch+=lift*.18;
         boolean trail=false;

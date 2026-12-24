@@ -15,6 +15,8 @@ import io.github.hiroaaaa.ballsports.compat.maid.mixin.MaidVoiceEntityAccessor;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
+import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
@@ -182,16 +184,24 @@ final class MaidVoiceClient {
 			return;
 		}
 		Identifier id = sound.getId();
+		boolean moleVoice = id != null && MoleVoice.isWhitelistedSound(id);
 		boolean allowMahjongSilent = maid instanceof EntityMaid
 				&& maid.getVehicle() instanceof MahjongSeatEntity
 				&& id != null
 				&& MaidNewVoice.isWhitelistedSound(id)
 				&& id.getPath().startsWith("spirit.");
-		if (!(maid instanceof EntityMaid) || maid.isRemoved() || (maid.isSilent() && !allowMahjongSilent)) {
+		boolean allowMoleSilent = moleVoice && maid != null && MoleRouletteClient.isTrackedParticipant(maid);
+		if (!(maid instanceof EntityMaid) || maid.isRemoved()
+				|| (maid.isSilent() && !allowMahjongSilent && !allowMoleSilent)) {
 			event.setSound(null);
 			return;
 		}
 		if (id == null) {
+			return;
+		}
+		boolean inMoleRound = MoleRouletteClient.isTrackedParticipant(maid);
+		if (inMoleRound && !moleVoice && !(sound instanceof RouletteCry)) {
+			event.setSound(null);
 			return;
 		}
 		boolean inCardRound = false;
@@ -218,9 +228,10 @@ final class MaidVoiceClient {
 			event.setSound(null);
 			return;
 		}
-		boolean sports = sound instanceof RouletteCry || cardVoice || xiangqiVoice || newVoice
+		boolean sports = sound instanceof RouletteCry || cardVoice || xiangqiVoice || newVoice || moleVoice
 				|| ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
-		boolean inModActivity = inCardRound
+		boolean inModActivity = inMoleRound
+				|| inCardRound
 				|| inXiangqiRound
 				|| (maid.getVehicle() instanceof MahjongSeatEntity)
 				|| MaidSportsMovement.hasSportsTask((EntityMaid) maid);
@@ -228,9 +239,43 @@ final class MaidVoiceClient {
 			return;
 		}
 		SoundManager manager = MinecraftClient.getInstance().getSoundManager();
-		if (!VOICES.start(maid, sound, sports, manager::isPlaying, manager::stop)) {
+		int priority = resolvePriority(sound, id, moleVoice, cardVoice, xiangqiVoice, newVoice, sports);
+		boolean accepted = (moleVoice || sound instanceof RouletteCry || inMoleRound)
+				? VOICES.startPriority(maid, sound, priority, manager::isPlaying, manager::stop)
+				: VOICES.start(maid, sound, sports, manager::isPlaying, manager::stop);
+		if (!accepted) {
 			event.setSound(null);
 		}
+	}
+
+	private static int resolvePriority(SoundInstance sound, Identifier id, boolean moleVoice,
+									   boolean cardVoice, boolean xiangqiVoice, boolean newVoice,
+									   boolean sports) {
+		if (moleVoice) {
+			return MoleVoice.priorityOfSound(id);
+		}
+		if (sound instanceof RouletteCry) {
+			return MoleVoice.LOW;
+		}
+		if (newVoice && id != null) {
+			MaidNewVoice v = MaidNewVoice.bySoundPath(id.getPath());
+			if (v != null) {
+				return v.priority();
+			}
+		}
+		if (cardVoice && id != null) {
+			CardVoice v = CardVoice.bySoundPath(id.getPath());
+			if (v != null) {
+				return v.priority();
+			}
+		}
+		if (xiangqiVoice && id != null) {
+			XiangqiVoice v = XiangqiVoice.bySoundPath(id.getPath());
+			if (v != null) {
+				return v.priority();
+			}
+		}
+		return sports ? MoleVoice.MEDIUM : 0;
 	}
 
 	// A superseded Ogg or TTS stream may finish decoding after SoundManager.stop.

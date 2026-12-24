@@ -5,6 +5,8 @@ import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.world.ServerWorld;
@@ -24,6 +26,12 @@ public abstract class MaidVoiceMixin {
 			return;
 		}
 		if (!MaidPingPongCompat.isMaidEligibleForModVoice(maid)) {
+			return;
+		}
+		if (MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid())) {
+			if (sound == null || sound.getId() == null || !MoleVoice.isWhitelistedSound(sound.getId())) {
+				ci.cancel();
+			}
 			return;
 		}
 		if (MaidPingPongCompat.isMaidInActiveCardRound(maid)) {

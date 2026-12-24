@@ -41,19 +41,19 @@ public class MoleRouletteAnimationTest {
 
     @Test
     void unifiedTimelineMatchesEngineConstants() {
-        assertEquals(90, MoleAnimationTimeline.HIT_END);
-        assertEquals(126, MoleAnimationTimeline.PULL_END);
+        assertEquals(140, MoleAnimationTimeline.HIT_END);
+        assertEquals(328, MoleAnimationTimeline.PULL_END);
         assertEquals(16, MoleAnimationTimeline.GRAB);
-        assertEquals(24, MoleAnimationTimeline.TUG_ONE);
-        assertEquals(38, MoleAnimationTimeline.TUG_TWO);
-        assertEquals(44, MoleAnimationTimeline.POP);
-        assertEquals(50, MoleAnimationTimeline.SPIN);
-        assertEquals(78, MoleAnimationTimeline.FLING);
-        assertEquals(96, MoleAnimationTimeline.FOX_LAND);
-        assertEquals(110, MoleAnimationTimeline.MISS_END);
-        assertEquals(146, MoleAnimationTimeline.WHIP_END);
-        assertEquals(115, MoleAnimationTimeline.KICK_END);
-        assertEquals(115, MoleAnimationTimeline.FINALE);
+        assertEquals(30, MoleAnimationTimeline.TUG_ONE);
+        assertEquals(62, MoleAnimationTimeline.TUG_TWO);
+        assertEquals(78, MoleAnimationTimeline.POP);
+        assertEquals(94, MoleAnimationTimeline.SPIN);
+        assertEquals(190, MoleAnimationTimeline.FLING);
+        assertEquals(208, MoleAnimationTimeline.FOX_LAND);
+        assertEquals(140, MoleAnimationTimeline.MISS_END);
+        assertEquals(180, MoleAnimationTimeline.WHIP_END);
+        assertEquals(140, MoleAnimationTimeline.KICK_END);
+        assertEquals(126, MoleAnimationTimeline.FINALE);
         assertEquals(MoleAnimationTimeline.FINALE, MoleRouletteEngine.MATCH_END_TICKS);
         for (AnimationVariant v : AnimationVariant.values()) {
             for (boolean hit : new boolean[]{false, true}) {
@@ -63,11 +63,11 @@ public class MoleRouletteAnimationTest {
                         MoleRouletteEngine.duration(hit, v, true));
             }
         }
-        assertEquals(90, MoleAnimationTimeline.duration(true, AnimationVariant.STANDARD));
-        assertEquals(126, MoleAnimationTimeline.duration(true, AnimationVariant.WINE_FOX_TAIL_PULL));
-        assertEquals(115, MoleAnimationTimeline.duration(false, AnimationVariant.DODGE_TAUNT));
-        assertEquals(110, MoleAnimationTimeline.duration(false, AnimationVariant.MAID_BONK));
-        assertEquals(146, MoleAnimationTimeline.duration(false, AnimationVariant.WINE_FOX_TAIL_WHIP));
+        assertEquals(140, MoleAnimationTimeline.duration(true, AnimationVariant.STANDARD));
+        assertEquals(328, MoleAnimationTimeline.duration(true, AnimationVariant.WINE_FOX_TAIL_PULL));
+        assertEquals(140, MoleAnimationTimeline.duration(false, AnimationVariant.DODGE_TAUNT));
+        assertEquals(140, MoleAnimationTimeline.duration(false, AnimationVariant.MAID_BONK));
+        assertEquals(180, MoleAnimationTimeline.duration(false, AnimationVariant.WINE_FOX_TAIL_WHIP));
     }
 
     @Test
@@ -150,11 +150,11 @@ public class MoleRouletteAnimationTest {
                 assertTrue(lift1 >= .079 && lift1 <= .081, "tug1 lift=" + lift1);
                 assertTrue(lift2 >= .079 && lift2 <= .081, "tug2 lift=" + lift2);
 
-                // Windmill spin: ease-in 450 deg, attacker stays on center podium, fox orbits at radius 1.32.
+                // Windmill spin: ease-in 810 deg (2.25 turns), attacker stays on center podium, fox orbits at radius 1.32.
                 assertEquals(0.0F, MoleAnimationTimeline.spinAngle(MoleAnimationTimeline.SPIN), 1e-4F);
-                assertEquals(450.0F, MoleAnimationTimeline.spinAngle(MoleAnimationTimeline.FLING), 1e-4F);
+                assertEquals(810.0F, MoleAnimationTimeline.spinAngle(MoleAnimationTimeline.FLING), 1e-4F);
                 float mid = MoleAnimationTimeline.spinAngle((MoleAnimationTimeline.SPIN + MoleAnimationTimeline.FLING) * 0.5);
-                assertTrue(mid < 225.0F, "spin must ease-in (accelerate), mid=" + mid);
+                assertTrue(mid < 405.0F, "spin must ease-in (accelerate), mid=" + mid);
 
                 for (int t = MoleAnimationTimeline.SPIN; t <= MoleAnimationTimeline.FLING; t++) {
                     double[] aStep = MoleRouletteGeometry.step(hole, yaw, true, t);
@@ -207,7 +207,7 @@ public class MoleRouletteAnimationTest {
         assertTrue(peekPose.tailWag > 0.3F);
         MolePose tugPose = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL, true, true, false, null, MoleAnimationTimeline.TUG_ONE);
         assertEquals(1.0F, tugPose.tailTension, 1e-4F);
-        MolePose spinPose = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL, true, true, false, null, 64);
+        MolePose spinPose = MolePose.sample(AnimationVariant.WINE_FOX_TAIL_PULL, true, true, false, null, MoleAnimationTimeline.SPIN + 24);
         assertEquals(1.0F, spinPose.tailFlatten, 1e-4F);
         assertTrue(spinPose.tailRootPitch < -0.5F);
         // Open-air light sample returns null when no animation is active.
@@ -224,7 +224,7 @@ public class MoleRouletteAnimationTest {
         e.attackHole(0, 1);
         assertEquals(MolePhase.RESOLVE_HIT, e.getPhase());
         assertEquals(AnimationVariant.WINE_FOX_TAIL_PULL, e.getResolveVariant());
-        assertEquals(126, e.getRemainingTicks());
+        assertEquals(328, e.getRemainingTicks());
         while (e.getPhase() == MolePhase.RESOLVE_HIT) e.tick();
         assertEquals(MolePhase.HIDE_PHASE, e.getPhase());
         assertEquals(0, e.getAttackerSide());
@@ -369,7 +369,7 @@ public class MoleRouletteAnimationTest {
                 lastSweepPitch = c.pitch;
             }
         }
-        assertTrue(sweepCount >= 4, "expected ascending windmill sweeps");
+        assertTrue(sweepCount >= 8, "expected ascending windmill sweeps for 2.25-turn spin");
         assertTrue(pullIds.contains("touhou_little_maid:maid.ai.hurt"));
         assertTrue(pullIds.contains("touhou_little_maid:maid.ai.hurt_player"));
         assertTrue(pullIds.contains("entity.firework_rocket.launch"));
@@ -389,7 +389,7 @@ public class MoleRouletteAnimationTest {
                 assertFalse(cue.sound.isEmpty());
             }
             List<MoleRouletteSfx.Cue> fired = new ArrayList<>();
-            for (int t = 0; t <= 135; t++) {
+            for (int t = 0; t <= MoleAnimationTimeline.PULL_END + 10; t++) {
                 sfx.advance(t, fired::add);
                 sfx.advance(t, fired::add);
             }
@@ -710,7 +710,7 @@ public class MoleRouletteAnimationTest {
 
     @Test
     void plantedPridePrecedesCoilAndKeepsHandsOutsideWaist() {
-        assertEquals(16,WHIP_COIL-WHIP_PLANT);
+        assertEquals(50, WHIP_COIL - WHIP_PLANT);
         assertEquals(IMPACT,WHIP_EMERGE);
         assertTrue(MoleRouletteGeometry.counterPosition(0,1,0,AnimationVariant.WINE_FOX_TAIL_WHIP,
                 WHIP_PLANT-3)[1] > MoleRouletteGeometry.PODIUM+.25);

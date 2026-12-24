@@ -1,7 +1,13 @@
 package io.github.hiroaaaa.ballsports.compat.maid.moleroulette;
 
+import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.IChatBubbleData;
+import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.implement.TextChatBubbleData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
+import com.github.tartaricacid.touhoulittlemaid.network.message.PlayMaidSoundPackage;
+import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette;
 import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity;
@@ -13,10 +19,15 @@ import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundEvent;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
@@ -46,6 +57,7 @@ public final class MaidMoleRouletteCompat {
             return;
         }
         registered = true;
+        MoleVoice.registerBridge(MaidMoleRouletteCompat::playMoleVoice);
 
         NeoForge.EVENT_BUS.addListener(LivingIncomingDamageEvent.class, event -> {
             if (MoleRouletteServer.isProtected(event.getEntity().getUuid())) {
@@ -214,6 +226,33 @@ public final class MaidMoleRouletteCompat {
                 }
             }
         };
+    }
+
+    private static boolean playMoleVoice(ServerWorld world, Entity entity, SoundEvent sound,
+                                         String bubbleKey, int durationTicks, int priority,
+                                         int radius, boolean allowConcealedSilent) {
+        if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive()) {
+            return false;
+        }
+        if (entity.isSilent() && !allowConcealedSilent) {
+            return false;
+        }
+        EntityMaid maid = (EntityMaid) entity;
+        MobEntity mob = maid;
+        mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
+        PlayMaidSoundPackage packet = new PlayMaidSoundPackage(sound.getId(), "", maid.getId());
+        NetworkHandler.sendToNearby(maid, packet, radius);
+        if (bubbleKey != null && !bubbleKey.isEmpty()) {
+            try {
+                int ticks = Math.max(50, Math.min(125, durationTicks));
+                Text msg = Text.translatable(bubbleKey);
+                Identifier bg = priority >= MoleVoice.HIGH ? IChatBubbleData.TYPE_2 : IChatBubbleData.TYPE_1;
+                maid.getChatBubbleManager().addChatBubble(TextChatBubbleData.create(ticks, msg, bg, priority));
+            } catch (Throwable err) {
+                BallSportsMod.LOGGER.warn("[MoleVoice] 气泡发送异常 {}: {}", bubbleKey, err.toString());
+            }
+        }
+        return true;
     }
 
     private static MoleMaidAiPlanner plannerFor(UUID maidId) {

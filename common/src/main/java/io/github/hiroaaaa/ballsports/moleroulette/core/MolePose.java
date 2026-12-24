@@ -116,8 +116,8 @@ public final class MolePose {
                 if (t <= FLING) {
                     float u = progress(t, POP, SPIN);
                     u *= u*(3-2*u);
-                    float flail = (float)Math.sin((t-SPIN)*Math.PI/3.75);
-                    float kick = (float)Math.sin((t-SPIN)*1.06 + 1.2);
+                    float flail = (float)Math.sin((t-SPIN)*Math.PI/4.8);
+                    float kick = (float)Math.sin((t-SPIN)*0.68 + 1.2);
                     p.peek = 1-u;
                     p.tailTime = t;
                     p.tailFlatten = 1;
@@ -129,8 +129,8 @@ public final class MolePose {
                     p.right = -.52F*p.peek + (-1.70F + 1.12F*flail)*u;
                     p.left = -.52F*p.peek + (-1.70F - 1.12F*flail)*u;
                     p.roll = (.32F + .08F*flail*flail)*u;
-                    p.elbow = (-.19F + .12F*(float)Math.cos((t-SPIN)*Math.PI/3.75))*u;
-                    p.headYaw = .32F*(float)Math.sin((t-SPIN)*1.18)*u;
+                    p.elbow = (-.19F + .12F*(float)Math.cos((t-SPIN)*Math.PI/4.8))*u;
+                    p.headYaw = .32F*(float)Math.sin((t-SPIN)*0.72)*u;
                     p.head = (-.34F + .07F*kick)*u;
                 } else {
                     float relax = 1.0F - progress(t, FLING, FLING + 12);
@@ -145,7 +145,7 @@ public final class MolePose {
                     if (flight != null && flight.wall()) {
                         float approach = progress(t, FLING, flight.impact);
                         p.head = -.34F - approach*((float)Math.toRadians(flight.wallPitch(t))-.34F);
-                        float release = (float)Math.sin((FLING-SPIN)*Math.PI/3.75);
+                        float release = (float)Math.sin((FLING-SPIN)*Math.PI/4.8);
                         p.right = (-1.70F + 1.12F*release)*(1-approach) - .15F*approach;
                         p.left = (-1.70F - 1.12F*release)*(1-approach) - .15F*approach;
                         p.rightLeg += (-.055F-p.rightLeg)*approach;

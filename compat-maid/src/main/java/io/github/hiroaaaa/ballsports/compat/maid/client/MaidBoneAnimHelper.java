@@ -146,9 +146,10 @@ public final class MaidBoneAnimHelper {
 			BedrockPart leftLower = firstBedrock(map, "LeftLowerLeg", "legLeftDown", "leftLowerLeg", "shinLeft", "calfLeft", "LeftShin");
 			BedrockPart rightFoot = firstBedrock(map, "RightFoot", "footRight", "rightFoot", "right_foot");
 			BedrockPart leftFoot = firstBedrock(map, "LeftFoot", "footLeft", "leftFoot", "left_foot");
+			BedrockPart legsGroup = firstBedrock(map, "Legs", "DownBody");
 			BedrockPart rightFore = firstBedrock(map, "RightForeArm", "armRightFore", "forearmRight");
 			BedrockPart leftFore = firstBedrock(map, "LeftForeArm", "armLeftFore", "forearmLeft");
-			for (BedrockPart part : new BedrockPart[]{right, left, rightLower, leftLower, rightFoot, leftFoot, rightFore, leftFore,
+			for (BedrockPart part : new BedrockPart[]{right, left, rightLower, leftLower, rightFoot, leftFoot, legsGroup, rightFore, leftFore,
 					model.getHead(), rightArm, leftArm,
 					firstBedrock(map, "head", "Head"),
 					firstBedrock(map, "upperBody", "torso", "waist", "body"),
@@ -163,7 +164,7 @@ public final class MaidBoneAnimHelper {
 				});
 			}
 			// Reset lower-leg/calf/foot bones to rest pose so sit/walk keyframes never fold calves backward.
-			for (BedrockPart limb : new BedrockPart[]{rightLower, leftLower, rightFoot, leftFoot}) {
+			for (BedrockPart limb : new BedrockPart[]{rightLower, leftLower, rightFoot, leftFoot, legsGroup}) {
 				if (limb == null) continue;
 				limb.xRot = limb.getInitRotX();
 				limb.yRot = limb.getInitRotY();
@@ -173,7 +174,7 @@ public final class MaidBoneAnimHelper {
 			// A rigid sleeve has no elbow pivot. Keep its palm beside the hip.
 			if (rightFore == null) pose.rightArmRotZ -= .67F * reaction.proud;
 			if (leftFore == null) pose.leftArmRotZ += .67F * reaction.proud;
-			if (rouletteFinale || pull || reaction.tailWhipActive > 0) {
+			if (rouletteFinale || pull || reaction.tailWhipActive > 0 || (reaction.torso < -0.5F && reaction.rightLeg < -0.4F)) {
 				for (BedrockPart fore : new BedrockPart[]{rightFore, leftFore}) {
 					if (fore == null) continue;
 					fore.xRot = fore.getInitRotX() + reaction.elbow;

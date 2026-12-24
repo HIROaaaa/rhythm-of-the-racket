@@ -718,6 +718,18 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		releaseDynamicMaidSeat(maidUuid);
 	}
 
+	public boolean isPlayerSeated(UUID uuid) {
+		if (uuid == null) {
+			return false;
+		}
+		for (int i = 0; i < MAX_SEATS; i++) {
+			if (uuid.equals(this.seatUuids[i])) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public boolean isMaidSeated(UUID maidUuid) {
 		if (isPractice()) {
 			return false;

@@ -541,7 +541,7 @@ public class MoleRouletteCoreTest {
             e.confirmHide(1, 1);
             e.attackHole(0, seed % 2);
             seen.add(e.getResolveVariant());
-            int expected = seed % 2 == 1 ? 90 : (e.getResolveVariant() == AnimationVariant.DODGE_TAUNT ? 115 : 110);
+            int expected = seed % 2 == 1 ? 140 : (e.getResolveVariant() == AnimationVariant.DODGE_TAUNT ? 140 : 140);
             assertEquals(expected, e.getRemainingTicks());
         }
         assertEquals(EnumSet.of(AnimationVariant.STANDARD, AnimationVariant.MAID_BONK, AnimationVariant.DODGE_TAUNT), seen);
@@ -597,7 +597,7 @@ public class MoleRouletteCoreTest {
             assertEquals(-1, e.createView(0).hiddenHole);
             assertEquals(-1, e.createView(-1).hiddenHole);
             e.attackHole(0, strike);
-            assertEquals(strike == 1 ? 126 : 146, e.getRemainingTicks());
+            assertEquals(strike == 1 ? 328 : 180, e.getRemainingTicks());
             assertEquals(0, e.resolvingAttacker());
             assertEquals(strike, e.strikeHole());
             assertEquals(1, e.createView(-1).hiddenHole);
@@ -1016,7 +1016,7 @@ public class MoleRouletteCoreTest {
             hitE.confirmHide(hider, 0);
             hitE.attackHole(startAtk, 0);
             assertEquals(AnimationVariant.WINE_FOX_TAIL_PULL, hitE.getResolveVariant());
-            assertEquals(126, hitE.getRemainingTicks());
+            assertEquals(328, hitE.getRemainingTicks());
 
             MoleRouletteEngine missE = new MoleRouletteEngine(new Random(29L + startAtk));
             missE.startMatch(MoleGameMode.MVM, startAtk);
@@ -1025,7 +1025,7 @@ public class MoleRouletteCoreTest {
             missE.confirmHide(hider, 0);
             missE.attackHole(startAtk, 1);
             assertEquals(AnimationVariant.WINE_FOX_TAIL_WHIP, missE.getResolveVariant());
-            assertEquals(146, missE.getRemainingTicks());
+            assertEquals(180, missE.getRemainingTicks());
         }
 
         // Full automated MvM duel with TWO independent AI planners (including live difficulty change & dual DISCARD_OVERFLOW).

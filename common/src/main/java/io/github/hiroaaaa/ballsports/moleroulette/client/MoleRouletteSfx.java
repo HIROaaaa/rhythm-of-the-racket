@@ -81,12 +81,15 @@ public final class MoleRouletteSfx {
             add(TUG_TWO+1,"entity.slime.squish_small",.32F,1.25F);
             add(POP,"block.bubble_column.bubble_pop",.6F,1.56F);
             add(POP+1,"entity.fishing_bobber.retrieve",.31F,1.48F);
-            // Ascending wind-whistle every half turn during the accelerated windmill spin.
-            add(SPIN+2,"entity.player.attack.sweep",.3F,1.15F);
-            add(SPIN+12,"entity.player.attack.sweep",.35F,1.42F);
-            add(SPIN+18,"touhou_little_maid:maid.ai.hurt_player",.6F,1);
-            add(SPIN+20,"entity.player.attack.sweep",.39F,1.68F);
-            add(SPIN+26,"entity.player.attack.sweep",.42F,1.92F);
+            // Ascending wind-whistle every quarter-turn across the 2.25-turn ease-in windmill spin.
+            int spinSpan = FLING - SPIN;
+            for (int k = 1; k <= 8; k++) {
+                int tick = SPIN + (int)Math.round(spinSpan * Math.sqrt(k / 9.0));
+                float vol = Math.min(0.46F, 0.26F + k * 0.025F);
+                float pitch = 1.00F + k * 0.12F;
+                add(tick, "entity.player.attack.sweep", vol, pitch);
+            }
+            add(SPIN + 18, "touhou_little_maid:maid.ai.hurt_player", .6F, 1);
             // Crisp release whoosh as the fox is flung tangentially out of the cabinet.
             add(FLING,"entity.firework_rocket.launch",.24F,1.65F);
             add(FLING+1,"entity.player.attack.knockback",.42F,1.05F);
