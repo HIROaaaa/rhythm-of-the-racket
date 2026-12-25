@@ -10,7 +10,6 @@ import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
-import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteEngine;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
 import org.junit.jupiter.api.Test;
@@ -785,10 +784,6 @@ public class MoleRouletteAnimationTest {
         assertFalse(MolePose.hurting(AnimationVariant.DOLL_SWAP,true,true,false,IMPACT));
         MolePose loser = MolePose.sample(AnimationVariant.STANDARD,false,true,true,null,30);
         assertTrue(loser.head > .5 && loser.pain > .8 && loser.earDrop > .75);
-        for (MoleMaidEmotion e : MoleMaidEmotion.values()) {
-            assertEquals(e == MoleMaidEmotion.HIT_TAKEN || e == MoleMaidEmotion.TAIL_PULLED
-                    || e == MoleMaidEmotion.DEFEAT, e.visibleWhileHidden());
-        }
     }
 
     @Test

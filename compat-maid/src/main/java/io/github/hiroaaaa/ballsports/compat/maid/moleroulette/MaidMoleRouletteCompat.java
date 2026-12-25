@@ -16,7 +16,6 @@ import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAiPlanner;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
-import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
@@ -188,20 +187,6 @@ public final class MaidMoleRouletteCompat {
             }
 
             @Override
-            public void onMaidEmotion(Entity maid, MoleMaidEmotion emotion) {
-                if (maid instanceof EntityMaid) {
-                    MaidMoleEmotionController.show((EntityMaid) maid, emotion);
-                }
-            }
-
-            @Override
-            public void onMaidClearEmotion(Entity maid) {
-                if (maid instanceof EntityMaid) {
-                    MaidMoleEmotionController.clear((EntityMaid) maid);
-                }
-            }
-
-            @Override
             public AnimationVariant resolveAnimationVariant(Entity maid, boolean isHit, boolean substituteTriggered) {
                 String modelId = (maid instanceof EntityMaid) ? ((EntityMaid) maid).getModelId() : "";
                 return MoleMaidAnimHook.selectVariant(modelId, isHit, substituteTriggered, true);
@@ -218,7 +203,6 @@ public final class MaidMoleRouletteCompat {
             @Override
             public void onMaidReset(UUID maidId) {
                 if (maidId != null) {
-                    MaidMoleEmotionController.clearId(maidId);
                     MoleMaidAiPlanner p = PLANNERS.get(maidId);
                     if (p != null) {
                         p.reset();

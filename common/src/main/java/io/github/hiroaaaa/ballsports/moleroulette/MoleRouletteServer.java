@@ -4,7 +4,6 @@ import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
-import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.Entity;
@@ -98,8 +97,6 @@ public final class MoleRouletteServer {
         default MaidDecision planNextMove(Entity maid, MoleViewSnapshot maidView, MoleAiDifficulty difficulty, long worldTime) {
             return planNextMove(maid, maidView, worldTime);
         }
-        default void onMaidEmotion(Entity maid, MoleMaidEmotion emotion) {}
-        default void onMaidClearEmotion(Entity maid) {}
         /**
          * Phase 2 hook: selects the animation variant for resolve sequences (e.g., Wine Fox).
          */

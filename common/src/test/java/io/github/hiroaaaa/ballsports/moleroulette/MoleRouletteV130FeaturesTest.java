@@ -461,14 +461,50 @@ public class MoleRouletteV130FeaturesTest {
         assertFalse(renderer.contains("spectator.aim_marker"));
         assertFalse(renderer.contains("pending_blocked"));
         assertFalse(renderer.contains("TextRenderer textRenderer"));
+        assertFalse(renderer.contains("painMark"));
+        assertFalse(renderer.contains(">_<"));
+        assertFalse(renderer.contains("\"T_T\""));
+        assertFalse(renderer.contains("TextRenderer"));
 
         assertTrue(renderer.contains("BOARD_Y"));
         assertTrue(renderer.contains("isHoleExcluded") && renderer.contains("CROSS_Y"));
         assertTrue(renderer.contains("isHoleSuspicious") && renderer.contains("BELL_Y"));
         assertTrue(renderer.contains("displayedHp"));
         assertTrue(renderer.contains("isSpectator"));
-        assertTrue(renderer.contains("painMark"));
         assertTrue(renderer.contains("winnerMallet"));
+
+        String animator = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/client/MoleRouletteClientAnimator.java")),
+                StandardCharsets.UTF_8);
+        assertFalse(animator.contains("painMark"));
+
+        String beSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/MoleRouletteBlockEntity.java")),
+                StandardCharsets.UTF_8);
+        assertFalse(beSrc.contains("MoleMaidEmotion"));
+        assertFalse(beSrc.contains("onMaidEmotion"));
+        assertFalse(beSrc.contains("onMaidClearEmotion"));
+
+        String serverSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/MoleRouletteServer.java")),
+                StandardCharsets.UTF_8);
+        assertFalse(serverSrc.contains("MoleMaidEmotion"));
+        assertFalse(serverSrc.contains("onMaidEmotion"));
+        assertFalse(serverSrc.contains("onMaidClearEmotion"));
+
+        assertFalse(Files.exists(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/core/MoleMaidEmotion.java")));
+        assertFalse(Files.exists(resolveRepoFile(
+                "compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/moleroulette/MaidMoleEmotionController.java")));
+
+        String compatSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/moleroulette/MaidMoleRouletteCompat.java")),
+                StandardCharsets.UTF_8);
+        assertFalse(compatSrc.contains("MaidMoleEmotionController"));
+        assertFalse(compatSrc.contains("MoleMaidEmotion"));
+        assertFalse(compatSrc.contains("onMaidEmotion"));
+        assertFalse(compatSrc.contains("onMaidClearEmotion"));
+        assertTrue(compatSrc.contains("playMoleVoice"));
 
         String hud = new String(Files.readAllBytes(resolveRepoFile(
                 "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/client/MoleRouletteHud.java")),

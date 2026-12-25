@@ -978,41 +978,6 @@ public class MoleRouletteCoreTest {
     }
 
     @Test
-    void maidEmotionMappingAndNoTlmDegradation() {
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.VICTORY,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.STANDARD, true, false, false, true, true));
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.DEFEAT,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.STANDARD, true, false, false, true, false));
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.TAIL_PULLED,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.WINE_FOX_TAIL_PULL, false, false, false, false, false));
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.TAIL_WHIP_FIERCE,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.WINE_FOX_TAIL_WHIP, false, false, false, false, false));
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.HIT_TAKEN,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.STANDARD, false, false, false, false, false));
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.MISS_FLUSTERED,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.DODGE_TAUNT, true, false, false, false, false));
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.COUNTER_SMUG,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.MAID_BONK, false, false, false, false, false));
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.TRICKED_PLAYER,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.DOLL_SWAP, false, true, false, false, false));
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.TRICKED_PLAYER,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(false, AnimationVariant.DODGE_TAUNT, false, false, true, false, false));
-        assertEquals(io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.HIT_LANDED,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.forResolve(true, AnimationVariant.STANDARD, true, false, false, false, false));
-        for (io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion emo
-                : io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.values()) {
-            assertTrue(emo.durationTicks > 0);
-            assertTrue(emo.priority > 0);
-            assertTrue(emo.kaomojiPool().length > 0);
-            assertFalse(emo.pickKaomoji(new Random(7)).isEmpty());
-        }
-        // Default bridge without TLM must silently no-op.
-        assertDoesNotThrow(() -> MoleRouletteServer.maidBridge.onMaidEmotion(null,
-                io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion.VICTORY));
-        assertDoesNotThrow(() -> MoleRouletteServer.maidBridge.onMaidClearEmotion(null));
-    }
-
-    @Test
     void mvmDualMaidMatchDualWineFoxMaskOverflowDiscardAndSettingsRules() throws Exception {
         // Mode enum cycles PVP -> PVM -> MVM -> PVP cleanly.
         assertEquals(MoleGameMode.PVM, MoleGameMode.PVP.next());
