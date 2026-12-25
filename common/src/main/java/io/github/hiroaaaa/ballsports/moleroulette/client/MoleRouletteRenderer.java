@@ -28,8 +28,8 @@ import net.minecraft.util.math.RotationAxis;
 
 /**
  * Renders the 3x3 Mole Roulette cabinet, raised central attacker podium, 3 triangular holes,
- * clue overlays (blocked planks, magnifying glass X, suspicious decoy pulse), corner HP/item
- * pedestals, and resolve props (mallet slam / substitute doll pop).
+ * clue overlays (blocked planks, magnifying glass X, suspicious decoy pulse), corner HP
+ * pedestals, and resolve props (mallet slam / substitute doll pop / dizzy stars).
  */
 public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlockEntity> {
     public static final float FINALE_MALLET_SCALE = 0.42F;
@@ -45,45 +45,16 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 {0.04F, 0.98F, 1.08F, 1.0F, 0.64F, 0.18F, 0.55F}
         };
 
-    private static String hpPips(int hp, int maxHp) {
-        if (maxHp > 8) {
-            return hp + "/" + maxHp;
-        }
-        StringBuilder line = new StringBuilder(maxHp);
-        for (int i = 0; i < maxHp; i++) line.append(i < hp ? "♥" : "·");
-        return line.toString();
-    }
-
-    private final String[] labels = new String[32];
-    private final float[][] positions = new float[32][4];
-    private final int[] colors = new int[32];
-    private int labelCount;
-    private int labelYaw;
-    private final java.util.Map<MoleViewSnapshot,String[]> inventories = new java.util.WeakHashMap<>();
-    private final String[] badges = new String[256];
-    private net.minecraft.util.Language language;
-    private String pending;
-
     @Override
     public int getRenderDistance() { return 48; }
 
-    private final TextRenderer textRenderer;
-
     public MoleRouletteRenderer(BlockEntityRendererFactory.Context ctx) {
-        this.textRenderer = ctx.getTextRenderer();
     }
 
     @Override
     public void render(MoleRouletteBlockEntity entity, float tickDelta, MatrixStack matrices,
                        VertexConsumerProvider consumers, int light, int overlay) {
         int yawDeg = MoleRouletteBlock.facingToYawDegrees(entity.facing());
-        labelYaw = yawDeg;
-        labelCount = 0;
-        if (language != net.minecraft.util.Language.getInstance()) {
-            language = net.minecraft.util.Language.getInstance();
-            java.util.Arrays.fill(badges, null);
-            pending = net.minecraft.text.Text.translatable("hud.ballsports.mole_roulette.clue.pending_blocked").getString();
-        }
         MoleViewSnapshot view = entity.getClientView();
         long time = entity.getWorld() != null ? entity.getWorld().getTime() : 0L;
         float animTime = time + tickDelta;
@@ -136,33 +107,14 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         if (view != null && view.phase.isRunning()) {
             int ringColor = view.phase == MolePhase.ATTACK_PHASE ? 0xEF4444 : 0x38BDF8;
             drawFlatRing(matrices.peek(), vc, 0.0F, podiumY + 0.008F, 0.0F, 0.43F, 0.045F, ringColor, 0xF000F0);
-        } else {
-            io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode m = entity.getSelectedMode();
-            int key = m.ordinal()*64 + entity.getSideDifficulty(0).ordinal()*8 + entity.getSideDifficulty(1).ordinal();
-            if (m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.PVM) key = m.ordinal()*64 + entity.getAiDifficulty().ordinal();
-            String badge = badges[key];
-            int badgeCol;
-            if (m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.MVM) {
-                if (badge == null) badge = "MvM · " + net.minecraft.text.Text.translatable(entity.getSideDifficulty(0).getTranslationKey()).getString()
-                        + "/" + net.minecraft.text.Text.translatable(entity.getSideDifficulty(1).getTranslationKey()).getString();
-                badgeCol = 0xFFE879F9;
-            } else if (m == io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode.PVM) {
-                if (badge == null) badge = "PvM · " + net.minecraft.text.Text.translatable(entity.getAiDifficulty().getTranslationKey()).getString();
-                badgeCol = 0xFF7DD3FC;
-            } else {
-                if (badge == null) badge = "PvP";
-                badgeCol = 0xFFFDE68A;
-            }
-            badges[key] = badge;
-            drawFloatingLabel(matrices, consumers, badge, 0.0F, podiumY + 0.52F, 0.0F, badgeCol, 0.015F);
         }
 
-        // 3. Corner status/item display pedestals (Side 0 left-back, Side 1 right-back)
+        // 3. Corner status pedestals (Side 0 left-back, Side 1 right-back)
         float animTickNow = resolveAnim != null ? resolveAnim.tick() : 0.0F;
-        renderCornerPedestal(matrices, consumers, vc, (float) MoleRouletteGeometry.PILLAR_A_X,
-                (float) MoleRouletteGeometry.PILLAR_A_Z, deckY, view, 0, entity.getClientSide0Name(), animTickNow, light);
-        renderCornerPedestal(matrices, consumers, vc, (float) MoleRouletteGeometry.PILLAR_B_X,
-                (float) MoleRouletteGeometry.PILLAR_B_Z, deckY, view, 1, entity.getClientSide1Name(), animTickNow, light);
+        renderCornerPedestal(matrices, vc, (float) MoleRouletteGeometry.PILLAR_A_X,
+                (float) MoleRouletteGeometry.PILLAR_A_Z, deckY, view, 0, animTickNow, light);
+        renderCornerPedestal(matrices, vc, (float) MoleRouletteGeometry.PILLAR_B_X,
+                (float) MoleRouletteGeometry.PILLAR_B_Z, deckY, view, 1, animTickNow, light);
 
         // 4. Three triangular mole holes
         for (int h = 0; h < MoleRouletteGeometry.HOLE_COUNT; h++) {
@@ -189,10 +141,6 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
             boolean bell = view != null && view.isHoleSuspicious(h);
             if (here) drawFlatRing(matrices.peek(), vc, hx, 2.144F, hz, .32F, .045F, 0x22FF88, 0xF000F0);
             if (bell) drawFlatRing(matrices.peek(), vc, hx, 2.136F, hz, .366F, .04F, 0xFACC15, 0xF000F0);
-            String label = MoleRouletteHud.label(view, h);
-            float labelScale = Math.min(.022F, .60F / Math.max(1, textRenderer.getWidth(label)));
-            drawFloatingLabel(matrices, consumers, label, hx, 2.052F, hz,
-                    here ? 0xFF62FF98 : 0xFF000000 | hue, labelScale);
 
             // Hole state overlays rendered as independent Y-layered markers so board/magnifier/bell coexist cleanly.
             if (view != null) {
@@ -214,7 +162,6 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                         trim(matrices, vc, hx - 0.03F, BOARD_Y+.108F, hz + sz - 0.03F,
                                 hx + 0.03F, BOARD_Y+.122F, hz + sz + 0.03F, 0x334155, light);
                     }
-                    drawFloatingLabel(matrices, consumers, "✕", hx, BELL_Y+.18F, hz, 0xFFFF6B6B, 0.022F);
                 }
                 if (view.isHoleExcluded(h)) {
                     // Magnifying glass eliminated marker
@@ -244,21 +191,13 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                     matrices.pop();
                 }
 
-                // Hider's private hole indicator (or spectator-only marker)
+                // Hider's private hole indicator (also visible to spectators via glowing ring)
                 if (view.phase.isHiderConcealed() && view.hiddenHole == h) {
                     drawFlatRing(matrices.peek(), vc, hx, AIM_Y+.008F, hz, HALO, .024F, 0x22C55E, 0xF000F0);
-                    if (view.isSpectator && view.viewerSide < 0) {
-                        drawFloatingLabel(matrices, consumers,
-                                net.minecraft.text.Text.translatable("hud.ballsports.mole_roulette.spectator.real_marker").getString(),
-                                hx, BELL_Y + .36F, hz, 0xFF4ADE80, 0.022F);
-                    }
                 }
-                // Spectator-only live attacker crosshair marker above hole
+                // Spectator-only live attacker aim ring around targeted hole
                 if (view.isSpectator && view.viewerSide < 0 && view.phase == MolePhase.ATTACK_PHASE && view.attackerAimHole == h) {
                     drawFlatRing(matrices.peek(), vc, hx, AIM_Y + .016F, hz, HALO + .03F, .028F, 0xFF38BDF8, 0xF000F0);
-                    drawFloatingLabel(matrices, consumers,
-                            net.minecraft.text.Text.translatable("hud.ballsports.mole_roulette.spectator.aim_marker").getString(),
-                            hx, BELL_Y + .56F, hz, 0xFFFF7B7B, 0.024F);
                 }
             }
 
@@ -267,9 +206,6 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 int aimCol = (view != null && view.isHoleBlocked(h)) ? 0x64748B : 0x38BDF8;
                 drawFlatRing(matrices.peek(), vc, hx, AIM_Y, hz, HALO, .024F, aimCol, 0xF000F0);
             }
-
-            // Small hole index label (1 / 2 / 3)
-            drawFloatingLabel(matrices, consumers, MoleRouletteHud.label(null, h), hx, bell ? BELL_Y+.48F : BELL_Y+.04F, hz, 0xFFFFFFFF, 0.016F);
         }
 
         if (view != null && view.phase.isResolve() && resolveAnim != null && resolveAnim.resolveRealHole >= 0 && resolveAnim.resolveRealHole < MoleRouletteGeometry.HOLE_COUNT) {
@@ -292,9 +228,12 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                         - entity.getPos().getY()) + victim.getHeight() + .2F;
                 for (int i = 0; i < 3; i++) {
                     double theta = p * 35 + i * 2.094;
-                    drawFloatingLabel(matrices, consumers, "★", hx + .54F*(float)Math.sin(theta),
-                            head + .08F*(float)Math.cos(3*theta), hz + .54F*(float)Math.cos(theta),
-                            0xFFFFD349, .066F);
+                    float sx = hx + .54F*(float)Math.sin(theta);
+                    float sy = head + .08F*(float)Math.cos(3*theta);
+                    float sz = hz + .54F*(float)Math.cos(theta);
+                    drawBox(matrices.peek(), vc, sx - 0.045F, sy - 0.045F, sz - 0.045F,
+                            sx + 0.045F, sy + 0.045F, sz + 0.045F,
+                            0.558F, 0.12F, 0.558F, 0.12F, 1.0F, 0.83F, 0.29F, 0xF000F0);
                 }
             }
             if (resolveAnim.flight != null && !resolveAnim.flight.wall() && tick >= resolveAnim.flight.impact) {
@@ -303,14 +242,16 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 double length = Math.hypot(local[0], local[1]);
                 for (int i = 0; i < 3; i++) {
                     double angle = tick*.36+i*2.094;
-                    drawFloatingLabel(matrices, consumers, "★", (float)(local[0]*(1+.63/length)+.42*Math.sin(angle)),
-                            (float)(resolveAnim.flight.y+.84+.08*Math.cos(angle*3)),
-                            (float)(local[1]*(1+.63/length)+.42*Math.cos(angle)), 0xFFFFD349, .04F);
+                    float sx = (float)(local[0]*(1+.63/length)+.42*Math.sin(angle));
+                    float sy = (float)(resolveAnim.flight.y+.84+.08*Math.cos(angle*3));
+                    float sz = (float)(local[1]*(1+.63/length)+.42*Math.cos(angle));
+                    drawBox(matrices.peek(), vc, sx - 0.036F, sy - 0.036F, sz - 0.036F,
+                            sx + 0.036F, sy + 0.036F, sz + 0.036F,
+                            0.558F, 0.12F, 0.558F, 0.12F, 1.0F, 0.83F, 0.29F, 0xF000F0);
                 }
             }
         }
 
-        for (int i = 0; i < labelCount; i++) flushLabel(matrices, consumers, i);
         matrices.pop();
     }
 
@@ -537,9 +478,9 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
         }
     }
 
-    private void renderCornerPedestal(MatrixStack matrices, VertexConsumerProvider consumers, VertexConsumer vc,
+    private void renderCornerPedestal(MatrixStack matrices, VertexConsumer vc,
                                       float px, float pz, float deckY, MoleViewSnapshot view, int side,
-                                      String playerName, float animTick, int light) {
+                                      float animTick, int light) {
         int pillarCol = side == 0 ? 0xEF4444 : 0x38BDF8;
         drawBox(matrices.peek(), vc, px - TRAY, deckY, pz - TRAY, px + TRAY, 2.94F, pz + TRAY,
                 0.5F, 0.25F, 0.75F, 0.5F, 1.0F, 1.0F, 1.0F, light);
@@ -561,57 +502,7 @@ public class MoleRouletteRenderer implements BlockEntityRenderer<MoleRouletteBlo
                 drawBox(matrices.peek(), vc, x, 2.956F, pz - .025F, x + segW, 2.996F, pz + .025F,
                         .51F, .005F, .55F, .024F, r, g, b, i < hp ? 0xF000F0 : 0);
             }
-            drawFloatingLabel(matrices, consumers, hpPips(hp, maxHp), px, 3.38F, pz,
-                    flashing ? 0xFFFFFFFF : (side == 0 ? 0xFFFF8888 : 0xFF7DD3FC), 0.015F);
-            if (side == view.viewerSide) return;
-            String[] lines = inventories.get(view);
-            if (lines == null) {
-                lines = new String[2];
-                for (int team = 0; team < 2; team++) {
-                    StringBuilder inv = new StringBuilder();
-                    for (int i = 0; i < view.items[team].length; i++) {
-                        if (i > 0) inv.append(' ');
-                        inv.append('[').append(view.items[team][i].getBadgeCode()).append(']');
-                    }
-                    lines[team] = inv.toString();
-                }
-                inventories.put(view, lines);
-            }
-            if (!lines[side].isEmpty()) {
-                drawFloatingLabel(matrices, consumers, lines[side], px, 3.20F, pz, 0xFFFDE68A, 0.012F);
-            }
-        } else {
-            drawFloatingLabel(matrices, consumers, side == 0 ? "P1" : "P2", px, 3.24F, pz,
-                    side == 0 ? 0xFFFF8888 : 0xFF7DD3FC, 0.016F);
         }
-    }
-
-    private void drawFloatingLabel(MatrixStack matrices, VertexConsumerProvider consumers,
-                                   String text, float x, float y, float z, int color, float scale) {
-        int index = labelCount++;
-        labels[index] = text;
-        colors[index] = color;
-        float[] p = positions[index];
-        p[0] = x;
-        p[1] = y;
-        p[2] = z;
-        p[3] = scale;
-    }
-
-    private void flushLabel(MatrixStack matrices, VertexConsumerProvider consumers, int i) {
-        String text = labels[i];
-        float[] p = positions[i];
-        float scale = p[3];
-        int color = colors[i];
-        matrices.push();
-        matrices.translate(p[0], p[1], p[2]);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(labelYaw));
-        matrices.multiply(MinecraftClient.getInstance().getEntityRenderDispatcher().getRotation());
-        matrices.scale(-scale, -scale, scale);
-        int w = -textRenderer.getWidth(text) / 2;
-        textRenderer.draw(text, w, 0, color, false, matrices.peek().getPositionMatrix(),
-                consumers, TextRenderer.TextLayerType.NORMAL, 0x55000000, 0xF000F0);
-        matrices.pop();
     }
 
     private static void drawFlatRing(MatrixStack.Entry e, VertexConsumer vc,
