@@ -438,6 +438,7 @@ public final class MaidPingPongCompat {
 		CardVoice.registerBridge(MaidPingPongCompat::playCardVoice);
 		XiangqiVoice.registerBridge(MaidPingPongCompat::playCardVoice);
 		MaidNewVoice.registerBridge(MaidPingPongCompat::playNewVoiceWithBubble);
+		io.github.hiroaaaa.ballsports.core.util.YsmBridge.registerMaidDetector(MaidSeatHeight::inspectEntity);
 		registerXiangqiBridge();
 		registerWhacAMoleBridge();
 		io.github.hiroaaaa.ballsports.compat.maid.moleroulette.MaidMoleRouletteCompat.register();

@@ -329,10 +329,11 @@ public final class MoleRouletteClientAnimator {
         float land = f == null ? 0 : ramp(t, f.impact-2, 2);
         if (pull && f != null && f.wall()) land = ease(t,launchAt,Math.max(1,f.impact-launchAt-1));
         float bank = f == null || f.wall() ? 0 : (pull ? 0 : 78*ramp(t,launchAt,4));
-        String id = pull && victim ? modelId.apply(actor) : "";
+        boolean ysmActor = io.github.hiroaaaa.ballsports.core.util.YsmBridge.hasExplicitYsmModel(actor);
+        String id = pull && victim && !ysmActor ? modelId.apply(actor) : "";
         FoxRig rig = id.endsWith(":foxmaid") ? FoxRig.FOX : id.startsWith("geckolib:") ? FoxRig.WINE : FoxRig.BEDROCK;
-        double pixel = pull && victim ? Math.max(.01,modelScale.applyAsDouble(id))/16 : 0;
-        double pivot = pull && victim ? rig.hip*pixel : actor.getHeight()*.51;
+        double pixel = pull && victim && !ysmActor ? Math.max(.01,modelScale.applyAsDouble(id))/16 : 0;
+        double pivot = pull && victim && !ysmActor ? rig.hip*pixel : actor.getHeight()*.51;
         if (anim.finale) {
             matrices.translate(0,joints(anim,actor.getId()).hop,0);
         } else {

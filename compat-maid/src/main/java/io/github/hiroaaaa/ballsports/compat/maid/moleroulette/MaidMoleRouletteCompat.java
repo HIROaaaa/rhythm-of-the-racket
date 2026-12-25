@@ -106,11 +106,11 @@ public final class MaidMoleRouletteCompat {
                     if (out.size() >= 64) {
                         break;
                     }
-                    String modelId = m.getModelId();
+                    String modelId = effectiveModelId(m);
                     out.add(new MoleRouletteServer.NearbyMaidEntry(
                             m.getUuid(),
                             m.getDisplayName().getString(),
-                            MoleMaidAnimHook.isWineFoxModel(modelId)));
+                            !m.isYsmModel() && MoleMaidAnimHook.isWineFoxModel(modelId)));
                 }
                 return out;
             }
@@ -173,7 +173,7 @@ public final class MaidMoleRouletteCompat {
                 }
                 EntityMaid m = (EntityMaid) maid;
                 MoleMaidAiPlanner planner = plannerFor(m.getUuid());
-                MoleMaidAiPlanner.PlanAction act = planner.plan(maidView, difficulty, worldTime, m.getModelId());
+                MoleMaidAiPlanner.PlanAction act = planner.plan(maidView, difficulty, worldTime, effectiveModelId(m));
                 switch (act.kind) {
                     case USE_ITEM:
                         return MoleRouletteServer.MaidDecision.useItem(act.slot, act.targetHole);
@@ -188,8 +188,12 @@ public final class MaidMoleRouletteCompat {
 
             @Override
             public AnimationVariant resolveAnimationVariant(Entity maid, boolean isHit, boolean substituteTriggered) {
-                String modelId = (maid instanceof EntityMaid) ? ((EntityMaid) maid).getModelId() : "";
-                return MoleMaidAnimHook.selectVariant(modelId, isHit, substituteTriggered, true);
+                if (!(maid instanceof EntityMaid)) {
+                    return MoleMaidAnimHook.selectVariant("", isHit, substituteTriggered, false);
+                }
+                EntityMaid m = (EntityMaid) maid;
+                boolean ysm = m.isYsmModel();
+                return MoleMaidAnimHook.selectVariant(effectiveModelId(m), isHit, substituteTriggered, !ysm);
             }
 
             @Override
@@ -237,6 +241,17 @@ public final class MaidMoleRouletteCompat {
             }
         }
         return true;
+    }
+
+    private static String effectiveModelId(EntityMaid maid) {
+        if (maid == null) {
+            return "";
+        }
+        return maid.isYsmModel() ? safeStr(maid.getYsmModelId()) : safeStr(maid.getModelId());
+    }
+
+    private static String safeStr(String s) {
+        return s == null ? "" : s;
     }
 
     private static MoleMaidAiPlanner plannerFor(UUID maidId) {

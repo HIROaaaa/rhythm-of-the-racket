@@ -40,6 +40,7 @@ public final class BallSportsClientSettings {
 		public int billiardsMaidDifficulty = 1;
 		public boolean tableRenderCullingEnabled = true;
 		public double tableRenderCullingMultiplier = 1.0D;
+		public java.util.Map<String, Double> ysmSeatYOffsets = new java.util.LinkedHashMap<String, Double>();
 
 		public void toggleGlow() {
 			enableVolleyballGlow = !enableVolleyballGlow;
@@ -80,6 +81,7 @@ public final class BallSportsClientSettings {
 			try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
 				Data loaded = GSON.fromJson(reader, Data.class);
 				if (loaded != null) {
+					loaded.ysmSeatYOffsets = io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.sanitize(loaded.ysmSeatYOffsets);
 					data = loaded;
 				}
 			} catch (Exception e) {
@@ -88,6 +90,7 @@ public final class BallSportsClientSettings {
 		} else {
 			save();
 		}
+		io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.setOverrides(data.ysmSeatYOffsets);
 	}
 
 	public static void save() {
@@ -316,6 +319,26 @@ public final class BallSportsClientSettings {
 			}
 		}
 		data.tableRenderCullingMultiplier = CULLING_PRESETS[nextIdx];
+		save();
+	}
+
+	public static java.util.Map<String, Double> getYsmSeatYOffsets() {
+		return io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.snapshot();
+	}
+
+	public static void setYsmSeatYOffset(String modelId, Double offset) {
+		String key = io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.normalizeKey(modelId);
+		if (key.isEmpty()) {
+			return;
+		}
+		java.util.Map<String, Double> next = io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.sanitize(data.ysmSeatYOffsets);
+		if (offset == null || !Double.isFinite(offset.doubleValue())) {
+			next.remove(key);
+		} else {
+			next.put(key, Double.valueOf(io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.clampOffset(offset.doubleValue())));
+		}
+		data.ysmSeatYOffsets = next;
+		io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.setOverrides(next);
 		save();
 	}
 }

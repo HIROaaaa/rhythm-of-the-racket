@@ -43,12 +43,19 @@ public final class MaidPingPongClientCompat {
 	}
 
 	public static void registerClient() {
+        io.github.hiroaaaa.ballsports.core.util.YsmBridge.registerMaidDetector(
+                io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight::inspectEntity);
         io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.modelScale = id ->
             com.github.tartaricacid.touhoulittlemaid.client.resource.models.MaidModels.getInstance()
                 .getInfo(id).map(info -> info.getRenderEntityScale()).orElse(1.0F);
-        io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.modelId = entity ->
-                entity instanceof com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid
-                        ? ((com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid) entity).getModelId() : "";
+        io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.modelId = entity -> {
+            if (!(entity instanceof com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid)) {
+                return "";
+            }
+            com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid maid =
+                    (com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid) entity;
+            return maid.isYsmModel() ? "" : maid.getModelId();
+        };
         io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.modelScale =
                 io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.modelScale;
 		MaidVoiceClient.register();

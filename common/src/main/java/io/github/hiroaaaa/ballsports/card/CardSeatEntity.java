@@ -183,7 +183,7 @@ public final class CardSeatEntity extends Entity {
     @Override protected Vec3d getPassengerAttachmentPos(Entity passenger,EntityDimensions dimensions,float scale) {
         double yOffset=BilliardsMaidBridge.tryIsMaid(passenger)
                 ? BilliardsMaidBridge.tryGetMaidSeatYOffset(passenger)
-                : 0.0D;
+                : io.github.hiroaaaa.ballsports.core.util.YsmBridge.resolvePlayerSeatYOffset(this,passenger,scale);
         return new Vec3d(0.0D,yOffset*scale,0.0D);
     }
 

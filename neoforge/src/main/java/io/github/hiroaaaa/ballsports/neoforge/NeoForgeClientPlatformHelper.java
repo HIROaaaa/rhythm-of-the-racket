@@ -34,7 +34,11 @@ import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.util.Identifier;
+import com.mojang.blaze3d.systems.RenderSystem;
+import io.github.hiroaaaa.ballsports.core.client.HudPriority;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.ClientHooks;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
@@ -44,10 +48,11 @@ import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -94,8 +99,9 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterKeyMappings);
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterItemColors);
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterMenuScreens);
-		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterGuiLayers);
 		modBus.addListener(NeoForgeClientPlatformHelper::onModifyBakingResult);
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, RenderGuiEvent.Post.class,
+				NeoForgeClientPlatformHelper::onRenderGuiPost);
 	}
 
 	@SuppressWarnings("deprecation")
@@ -134,9 +140,26 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		}
 	}
 
-	private static void onRegisterGuiLayers(RegisterGuiLayersEvent event) {
-		event.registerAboveAll(BallSportsMod.id("ballsports_hud"), (graphics, deltaTracker) -> {
-			float tickDelta = deltaTracker.getTickDelta(false);
+	private static void onRenderGuiPost(RenderGuiEvent.Post event) {
+		if (HUD_CALLBACKS.isEmpty()) {
+			return;
+		}
+		final DrawContext graphics = event.getGuiGraphics();
+		final float tickDelta = event.getPartialTick().getTickDelta(false);
+		final float z = HudPriority.resolveTopmostZ(ClientHooks.getGuiFarPlane());
+		HudPriority.renderTopmost(z, new HudPriority.RenderStateOps() {
+			@Override public void flush() { graphics.draw(); }
+			@Override public void pushPose() { graphics.getMatrices().push(); }
+			@Override public void translateZ(float dz) { graphics.getMatrices().translate(0.0F, 0.0F, dz); }
+			@Override public boolean isDepthTestEnabled() { return GL11.glIsEnabled(GL11.GL_DEPTH_TEST); }
+			@Override public boolean isDepthMaskEnabled() { return GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK); }
+			@Override public void setDepthTest(boolean enabled) {
+				if (enabled) RenderSystem.enableDepthTest();
+				else RenderSystem.disableDepthTest();
+			}
+			@Override public void setDepthMask(boolean write) { RenderSystem.depthMask(write); }
+			@Override public void popPose() { graphics.getMatrices().pop(); }
+		}, () -> {
 			for (BiConsumer<DrawContext, Float> cb : HUD_CALLBACKS) {
 				cb.accept(graphics, tickDelta);
 			}

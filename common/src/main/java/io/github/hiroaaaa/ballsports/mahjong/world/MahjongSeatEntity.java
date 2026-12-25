@@ -163,9 +163,11 @@ public class MahjongSeatEntity extends Entity {
 
     @Override
     protected Vec3d getPassengerAttachmentPos(Entity passenger, EntityDimensions dimensions, float scaleFactor) {
-        double yOffset = 0.0D;
+        double yOffset;
         if (MahjongMaidBridge.tryIsMaid(passenger)) {
             yOffset = MahjongMaidBridge.tryGetMaidSeatYOffset(passenger);
+        } else {
+            yOffset = io.github.hiroaaaa.ballsports.core.util.YsmBridge.resolvePlayerSeatYOffset(this, passenger, scaleFactor);
         }
         return new Vec3d(0.0D, yOffset * scaleFactor, 0.0D);
     }
