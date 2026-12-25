@@ -8,6 +8,7 @@ import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
+import io.github.hiroaaaa.ballsports.core.util.BlockEntityRenderBounds;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BallId;
@@ -1545,15 +1546,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 
 	/** Forge 1.20.1 IForgeBlockEntity#getRenderBoundingBox：覆盖 5x3 与 7x5 斯诺克球台及全部球体。 */
 	public Box getRenderBoundingBox() {
-		BlockPos pos = this.getPos();
-		return new Box(
-				pos.getX() - 5.5D,
-				pos.getY() - 0.2D,
-				pos.getZ() - 5.5D,
-				pos.getX() + 6.5D,
-				pos.getY() + 2.8D,
-				pos.getZ() + 6.5D
-		);
+		return BlockEntityRenderBounds.billiardsTable(this.getPos());
 	}
 
 	public NbtCompound createSyncNbt() {

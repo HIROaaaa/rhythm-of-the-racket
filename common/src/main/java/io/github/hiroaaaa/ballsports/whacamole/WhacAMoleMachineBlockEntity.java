@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.whacamole;
 
+import io.github.hiroaaaa.ballsports.core.util.BlockEntityRenderBounds;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
@@ -27,6 +28,7 @@ import net.minecraft.state.property.Properties;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -940,6 +942,11 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         clientMode = selectedMode;
         clientScoreA = lastResultScoreA;
         clientScoreB = lastResultScoreB;
+    }
+
+    /** Overrides Forge 1.20.1 IForgeBlockEntity#getRenderBoundingBox to cover the rack, marquee, popped moles, and FX. */
+    public Box getRenderBoundingBox() {
+        return BlockEntityRenderBounds.whacAMoleMachine(this.getPos());
     }
 
     @Override

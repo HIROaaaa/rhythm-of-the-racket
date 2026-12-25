@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.core.match;
+import io.github.hiroaaaa.ballsports.core.util.BlockEntityRenderBounds;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.volleyball.*;
 import io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRuleConfig;
@@ -209,6 +210,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	@Override
 	public ScreenHandler createMenu(int syncId, PlayerInventory inv, PlayerEntity player) {
 		return new ScoreboardScreenHandler(syncId, inv, this.pos);
+	}
+
+	/** Overrides Forge 1.20.1 IForgeBlockEntity#getRenderBoundingBox to cover the board and front/back 3D text faces. */
+	public Box getRenderBoundingBox() {
+		return BlockEntityRenderBounds.scoreboard(this.getPos());
 	}
 
 	@Override

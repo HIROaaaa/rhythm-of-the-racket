@@ -4,6 +4,7 @@ import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimel
 
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.core.util.BlockEntityRenderBounds;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
@@ -2235,6 +2236,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         engine.setMaxHp(maxHp);
         engine.setSupplyItemCount(supplyItemCount);
         lastWinnerSide = nbt.contains("LastWinner") ? nbt.getInt("LastWinner") : -1;
+    }
+
+    /** Overrides Forge 1.20.1 IForgeBlockEntity#getRenderBoundingBox to cover the cabinet, basement, and resolve arcs. */
+    public Box getRenderBoundingBox() {
+        return BlockEntityRenderBounds.moleRoulette(this.getPos());
     }
 
     @Override

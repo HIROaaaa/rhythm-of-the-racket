@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.core.util.BlockEntityRenderBounds;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
@@ -2528,15 +2529,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
 
     /** Forge 1.20.1 IForgeBlockEntity#getRenderBoundingBox：覆盖 3x3 桌体与四向座椅，防止边缘转头视锥剔除。 */
     public Box getRenderBoundingBox() {
-        BlockPos pos = this.getPos();
-        return new Box(
-            pos.getX() - 2.6D,
-            pos.getY() - 0.1D,
-            pos.getZ() - 2.6D,
-            pos.getX() + 3.6D,
-            pos.getY() + 2.6D,
-            pos.getZ() + 3.6D
-        );
+        return BlockEntityRenderBounds.mahjongTable(this.getPos());
     }
 
     @Override

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.BlockEntityRenderBounds;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.aeroplane.AirGame;
@@ -2294,9 +2295,7 @@ public class CardTableBlockEntity extends BlockEntity {
 
     /** Forge 1.20.1 IForgeBlockEntity#getRenderBoundingBox：覆盖牌桌、座椅与悬空手牌扇。 */
     public Box getRenderBoundingBox() {
-        BlockPos p = this.getPos();
-        return new Box(p.getX() - 2.6D, p.getY() - 0.1D, p.getZ() - 2.6D,
-                p.getX() + 3.6D, p.getY() + 2.6D, p.getZ() + 3.6D);
+        return BlockEntityRenderBounds.cardTable(this.getPos());
     }
 
     @Override public Packet<ClientPlayPacketListener> toUpdatePacket() {
