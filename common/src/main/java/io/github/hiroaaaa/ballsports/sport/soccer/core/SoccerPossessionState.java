@@ -3,9 +3,9 @@ package io.github.hiroaaaa.ballsports.sport.soccer.core;
 import java.util.UUID;
 
 /**
- * Ball possession state machine with soft-impulse dribbling (pure Java 8, zero MC imports).
- * The ball is never welded to a player's feet; instead, periodic touch impulses guide it
- * ahead of the carrier according to SHIELD (sneak), NORMAL (walk), or SPRINT_KNOCK (sprint).
+ * Ball possession state machine with discrete foot-touch dribbling and sharp cutback inertia (pure Java 8).
+ * Between touches the ball rolls 100% freely on inertia without any magnetic per-tick lateral pull.
+ * Medium/sharp heading changes brake old momentum first, then apply a new-direction cutback impulse.
  */
 public final class SoccerPossessionState {
     public enum State {
@@ -21,27 +21,48 @@ public final class SoccerPossessionState {
         }
     }
 
+    public enum TouchResult {
+        NONE,
+        PUSH,
+        CUTBACK
+    }
+
     public enum DribbleMode {
-        NONE(0, 0.0, 0.0, 0.0, 0.0, 0),
-        SHIELD(1, 0.58, 0.72, 11.0, 4.5, 2),
-        NORMAL(2, 1.02, 0.48, 13.0, 7.2, 3),
-        SPRINT_KNOCK(3, 1.72, 0.25, 16.0, 11.0, 4);
+        NONE(0, 0.0, 0.0, 0.0, 0.0, 0, 0, 999.0, 1.0, 1.0, 0.0, 0.0),
+        SHIELD(1, 0.58, 0.78, 4.6, 1.8, 3, 2, 35.0, 0.20, 0.90, 0.55, 0.0),
+        NORMAL(2, 1.05, 0.52, 7.6, 3.2, 6, 3, 40.0, 0.38, 1.00, 1.30, 0.0),
+        SPRINT_KNOCK(3, 1.85, 0.24, 11.8, 5.4, 10, 5, 42.0, 0.62, 0.82, 2.35, 0.42);
 
         public final int id;
         public final double leadDist;
         public final double firstTouchAbsorb;
-        public final double guideGain;
         public final double maxPushSpeed;
+        public final double minPushSpeed;
         public final int touchIntervalTicks;
+        public final int minCutbackTicks;
+        public final double cutbackAngleDeg;
+        public final double cutbackBrakeKeep;
+        public final double cutbackPushScale;
+        public final double dragFeed;
+        public final double knockHopVy;
 
         DribbleMode(int id, double leadDist, double firstTouchAbsorb,
-                    double guideGain, double maxPushSpeed, int touchIntervalTicks) {
+                    double maxPushSpeed, double minPushSpeed,
+                    int touchIntervalTicks, int minCutbackTicks,
+                    double cutbackAngleDeg, double cutbackBrakeKeep,
+                    double cutbackPushScale, double dragFeed, double knockHopVy) {
             this.id = id;
             this.leadDist = leadDist;
             this.firstTouchAbsorb = firstTouchAbsorb;
-            this.guideGain = guideGain;
             this.maxPushSpeed = maxPushSpeed;
+            this.minPushSpeed = minPushSpeed;
             this.touchIntervalTicks = touchIntervalTicks;
+            this.minCutbackTicks = minCutbackTicks;
+            this.cutbackAngleDeg = cutbackAngleDeg;
+            this.cutbackBrakeKeep = cutbackBrakeKeep;
+            this.cutbackPushScale = cutbackPushScale;
+            this.dragFeed = dragFeed;
+            this.knockHopVy = knockHopVy;
         }
 
         public static DribbleMode fromInput(boolean sneaking, boolean sprinting) {
@@ -80,7 +101,8 @@ public final class SoccerPossessionState {
     public static final double ACQUIRE_RADIUS = 1.42;
     public static final double ACQUIRE_HEIGHT = 1.55;
     public static final double STEAL_RADIUS = 1.22;
-    public static final double CONTROL_BREAK_DIST = 2.75;
+    public static final double CUTBACK_REACH_DIST = 1.72;
+    public static final double CONTROL_BREAK_DIST = 2.95;
     public static final double CONTROL_BREAK_HEIGHT = 1.90;
     public static final int KICK_GRACE_TICKS = 6;
     public static final int STEAL_COOLDOWN_TICKS = 9;
@@ -106,6 +128,7 @@ public final class SoccerPossessionState {
     public UUID lastKickerId() { return lastKickerId; }
     public DribbleMode dribbleMode() { return dribbleMode; }
     public long stateSinceTick() { return stateSinceTick; }
+    public long lastTouchTick() { return lastTouchTick; }
 
     public byte packedSyncMode() {
         if (state == State.GOAL_LOCK) return 4;
@@ -210,17 +233,20 @@ public final class SoccerPossessionState {
     }
 
     /**
-     * Applies soft periodic push impulse while the ball remains inside the carrier's control envelope.
-     * Returns true when a physical foot touch impulse was delivered this tick (for subtle audio/particles).
+     * Discrete foot-touch dribble update with zero magnetic per-tick pull.
+     * Between touch intervals the ball rolls 100% freely on pure inertia.
+     * On forward small-angle touches, applies a discrete push impulse ahead of the carrier;
+     * on medium/sharp turns (>= mode.cutbackAngleDeg), brakes old momentum first and applies
+     * a cutback impulse along the new heading so each tier feels unmistakably distinct.
      */
-    public boolean applySoftDribble(SoccerPhysics.BallState ball,
-                                    double carrierU, double carrierW,
-                                    double carrierVu, double carrierVw,
-                                    double lookU, double lookW,
-                                    boolean sneaking, boolean sprinting,
-                                    long nowTick) {
+    public TouchResult applyDribbleTouch(SoccerPhysics.BallState ball,
+                                         double carrierU, double carrierW,
+                                         double carrierVu, double carrierVw,
+                                         double lookU, double lookW,
+                                         boolean sneaking, boolean sprinting,
+                                         long nowTick) {
         if (state != State.CONTROLLED || carrierId == null) {
-            return false;
+            return TouchResult.NONE;
         }
         double dist = Math.hypot(ball.u - carrierU, ball.w - carrierW);
         if (dist > CONTROL_BREAK_DIST || ball.y > CONTROL_BREAK_HEIGHT) {
@@ -228,49 +254,137 @@ public final class SoccerPossessionState {
             carrierId = null;
             dribbleMode = DribbleMode.NONE;
             stateSinceTick = nowTick;
-            return false;
+            return TouchResult.NONE;
         }
 
         DribbleMode mode = DribbleMode.fromInput(sneaking, sprinting);
         dribbleMode = mode;
 
+        long sinceTouch = nowTick - lastTouchTick;
+        if (sinceTouch < mode.minCutbackTicks) {
+            return TouchResult.NONE;
+        }
+
         double dirLen = Math.hypot(lookU, lookW);
         double fu = dirLen > 1.0e-5 ? lookU / dirLen : 1.0;
         double fw = dirLen > 1.0e-5 ? lookW / dirLen : 0.0;
 
-        // Target point floats smoothly ahead of the carrier along their look direction.
+        double bvu = ball.vu;
+        double bvw = ball.vw;
+        double bSpd = Math.hypot(bvu, bvw);
+
+        double turnAngleDeg = 0.0;
+        if (bSpd > 0.55) {
+            double cosA = clamp((bvu * fu + bvw * fw) / bSpd, -1.0, 1.0);
+            turnAngleDeg = Math.toDegrees(Math.acos(cosA));
+        }
+
+        boolean isCutback = bSpd > 0.55 && turnAngleDeg >= mode.cutbackAngleDeg;
+        if (isCutback) {
+            // Only cut back when the foot can realistically reach the rolling ball.
+            if (dist > CUTBACK_REACH_DIST) {
+                return TouchResult.NONE;
+            }
+            lastTouchTick = nowTick;
+
+            // Decompose old velocity relative to new heading (f).
+            double vPar = bvu * fu + bvw * fw;
+            double vPerpU = bvu - vPar * fu;
+            double vPerpW = bvw - vPar * fw;
+
+            // Brake old inertia first (SHIELD snaps tight; SPRINT_KNOCK visibly skids outward).
+            double keep = mode.cutbackBrakeKeep;
+            double keptPerpU = vPerpU * keep;
+            double keptPerpW = vPerpW * keep;
+            double keptPar = Math.max(0.0, vPar) * keep;
+
+            double carrierFwd = Math.max(0.0, carrierVu * fu + carrierVw * fw);
+            double targetU = carrierU + fu * mode.leadDist;
+            double targetW = carrierW + fw * mode.leadDist;
+            double errAlong = (targetU - ball.u) * fu + (targetW - ball.w) * fw;
+
+            double pushSpd = clamp((carrierFwd + Math.max(0.0, errAlong) * 2.0 + mode.dragFeed) * mode.cutbackPushScale,
+                    mode.minPushSpeed, mode.maxPushSpeed);
+            double newPar = Math.min(mode.maxPushSpeed, Math.max(keptPar + mode.minPushSpeed * 0.45, pushSpd));
+
+            ball.vu = fu * newPar + keptPerpU;
+            ball.vw = fw * newPar + keptPerpW;
+            // Clamp total speed cleanly inside tier envelope.
+            double resSpd = Math.hypot(ball.vu, ball.vw);
+            if (resSpd > mode.maxPushSpeed) {
+                double k = mode.maxPushSpeed / resSpd;
+                ball.vu *= k;
+                ball.vw *= k;
+            }
+            double r = SoccerFieldSpec.DEFAULT_BALL_RADIUS;
+            ball.wu = ball.vw / r;
+            ball.ww = -ball.vu / r;
+            ball.wy *= 0.45;
+            return TouchResult.CUTBACK;
+        }
+
+        // Between regular push beats, do NOT touch velocity at all (100% pure inertial roll).
+        if (sinceTouch < mode.touchIntervalTicks) {
+            return TouchResult.NONE;
+        }
+
         double targetU = carrierU + fu * mode.leadDist;
         double targetW = carrierW + fw * mode.leadDist;
         double errU = targetU - ball.u;
         double errW = targetW - ball.w;
         double errMag = Math.hypot(errU, errW);
+        double errAlong = errU * fu + errW * fw;
+        double carrierFwd = Math.max(0.0, carrierVu * fu + carrierVw * fw);
 
-        // Gentle per-tick nudge with rolling-drag feed-forward keeps lead zones distinct without welding setPos.
-        double dragComp = mode == DribbleMode.SPRINT_KNOCK ? 1.6 : (mode == DribbleMode.NORMAL ? 0.85 : 0.35);
-        double gentleBlend = Math.min(1.0, SoccerPhysics.TICK_DT * mode.guideGain * 0.58);
-        double desiredVu = carrierVu + errU * mode.guideGain * 0.72 + fu * dragComp;
-        double desiredVw = carrierVw + errW * mode.guideGain * 0.72 + fw * dragComp;
-        double desiredSpd = Math.hypot(desiredVu, desiredVw);
-        if (desiredSpd > mode.maxPushSpeed) {
-            double k = mode.maxPushSpeed / desiredSpd;
-            desiredVu *= k;
-            desiredVw *= k;
+        // Skip redundant tap if ball is already rolling cleanly ahead at target pace.
+        if (errMag <= 0.10 && bSpd >= carrierFwd * 0.85) {
+            return TouchResult.NONE;
         }
-        ball.vu += (desiredVu - ball.vu) * gentleBlend;
-        ball.vw += (desiredVw - ball.vw) * gentleBlend;
 
-        if (nowTick - lastTouchTick >= mode.touchIntervalTicks && errMag > 0.12) {
-            lastTouchTick = nowTick;
-            double burst = mode == DribbleMode.SPRINT_KNOCK ? 0.62 : (mode == DribbleMode.NORMAL ? 0.44 : 0.30);
-            ball.vu += (desiredVu - ball.vu) * burst;
-            ball.vw += (desiredVw - ball.vw) * burst;
-            if (ball.onGround && mode == DribbleMode.SPRINT_KNOCK) {
-                ball.vy = Math.max(ball.vy, 0.45);
-                ball.onGround = false;
+        lastTouchTick = nowTick;
+
+        // Forward small-angle rhythmic push aimed smoothly toward the lead point ahead of the foot.
+        double aimU = fu;
+        double aimW = fw;
+        if (errMag > 0.18 && errAlong > -0.25) {
+            double toTargetU = errU / errMag;
+            double toTargetW = errW / errMag;
+            double blend = mode == DribbleMode.SHIELD ? 0.50 : (mode == DribbleMode.NORMAL ? 0.38 : 0.25);
+            double mixU = fu * (1.0 - blend) + toTargetU * blend;
+            double mixW = fw * (1.0 - blend) + toTargetW * blend;
+            double mixLen = Math.hypot(mixU, mixW);
+            if (mixLen > 1.0e-5) {
+                aimU = mixU / mixLen;
+                aimW = mixW / mixLen;
             }
-            return true;
         }
-        return false;
+
+        double pushSpd = clamp(carrierFwd + Math.max(0.0, errAlong) * 2.4 + mode.dragFeed,
+                mode.minPushSpeed, mode.maxPushSpeed);
+        if (mode == DribbleMode.SPRINT_KNOCK) {
+            pushSpd = Math.min(mode.maxPushSpeed, Math.max(pushSpd, bSpd * 0.90 + 1.8));
+        }
+        ball.vu = aimU * pushSpd;
+        ball.vw = aimW * pushSpd;
+        if (ball.onGround && mode.knockHopVy > 0.0) {
+            ball.vy = Math.max(ball.vy, mode.knockHopVy);
+            ball.onGround = false;
+        }
+        double r = SoccerFieldSpec.DEFAULT_BALL_RADIUS;
+        ball.wu = ball.vw / r;
+        ball.ww = -ball.vu / r;
+        return TouchResult.PUSH;
+    }
+
+    /** Backwards-compatible wrapper returning true whenever a physical push or cutback touch occurred. */
+    public boolean applySoftDribble(SoccerPhysics.BallState ball,
+                                    double carrierU, double carrierW,
+                                    double carrierVu, double carrierVw,
+                                    double lookU, double lookW,
+                                    boolean sneaking, boolean sprinting,
+                                    long nowTick) {
+        return applyDribbleTouch(ball, carrierU, carrierW, carrierVu, carrierVw,
+                lookU, lookW, sneaking, sprinting, nowTick) != TouchResult.NONE;
     }
 
     /**

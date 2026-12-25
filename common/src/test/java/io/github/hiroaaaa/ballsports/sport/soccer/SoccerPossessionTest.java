@@ -124,4 +124,74 @@ public class SoccerPossessionTest {
         assertEquals(SoccerPossessionState.State.FREE, st.state());
         assertNull(st.carrierId());
     }
+
+    @Test
+    void betweenTouchesBallRollsOnPureInertiaWithZeroMagneticLateralPull() {
+        SoccerFieldSpec field = SoccerFieldSpec.localDefault();
+        UUID carrier = UUID.randomUUID();
+        SoccerPossessionState pos = new SoccerPossessionState();
+        SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+        ball.setPosition(0.5, field.ballRadius, 0.0);
+        ball.onGround = true;
+        assertTrue(pos.tryAcquire(carrier, 4.0, 0.0, false, false, 0.5, ball.y, ball, 0L));
+
+        // First forward push triggers immediately.
+        assertEquals(SoccerPossessionState.TouchResult.PUSH,
+                pos.applyDribbleTouch(ball, 0.0, 0.0, 4.0, 0.0, 1.0, 0.0, false, false, 0L));
+        // Now inject slight lateral velocity & look slightly sideways: between touch beats (ticks 1..2),
+        // velocity MUST stay 100% untouched (zero magnetic centering pull!).
+        ball.vu = 4.2;
+        ball.vw = 1.6;
+        for (int t = 1; t < SoccerPossessionState.DribbleMode.NORMAL.minCutbackTicks; t++) {
+            double vuBefore = ball.vu;
+            double vwBefore = ball.vw;
+            SoccerPossessionState.TouchResult r = pos.applyDribbleTouch(
+                    ball, 0.2, 0.0, 4.0, 0.0, 0.85, -0.52, false, false, t);
+            assertEquals(SoccerPossessionState.TouchResult.NONE, r);
+            assertEquals(vuBefore, ball.vu, 0.0, "Non-touch tick must not alter vu");
+            assertEquals(vwBefore, ball.vw, 0.0, "Non-touch tick must not alter vw (no magnet pull)");
+        }
+    }
+
+    @Test
+    void sharpCutbackBrakesOldMomentumAndStratifiesShieldNormalSprint() {
+        assertTrue(SoccerPossessionState.DribbleMode.SHIELD.touchIntervalTicks
+                < SoccerPossessionState.DribbleMode.NORMAL.touchIntervalTicks);
+        assertTrue(SoccerPossessionState.DribbleMode.NORMAL.touchIntervalTicks
+                < SoccerPossessionState.DribbleMode.SPRINT_KNOCK.touchIntervalTicks);
+        assertTrue(SoccerPossessionState.DribbleMode.SHIELD.cutbackBrakeKeep
+                < SoccerPossessionState.DribbleMode.NORMAL.cutbackBrakeKeep);
+        assertTrue(SoccerPossessionState.DribbleMode.NORMAL.cutbackBrakeKeep
+                < SoccerPossessionState.DribbleMode.SPRINT_KNOCK.cutbackBrakeKeep);
+
+        double shieldResidual = measureCutbackLateralSkid(true, false, 5.0);
+        double normalResidual = measureCutbackLateralSkid(false, false, 6.5);
+        double sprintResidual = measureCutbackLateralSkid(false, true, 9.5);
+
+        assertTrue(shieldResidual < normalResidual && normalResidual < sprintResidual,
+                "Expected SHIELD < NORMAL < SPRINT lateral skid on 90-deg cutback, got "
+                        + shieldResidual + ", " + normalResidual + ", " + sprintResidual);
+    }
+
+    private static double measureCutbackLateralSkid(boolean sneak, boolean sprint, double initialVu) {
+        UUID carrier = UUID.randomUUID();
+        SoccerPossessionState pos = new SoccerPossessionState();
+        SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+        ball.setPosition(0.6, SoccerFieldSpec.DEFAULT_BALL_RADIUS, 0.0);
+        ball.setVelocity(0.0, 0.0, 0.0);
+        ball.onGround = true;
+        assertTrue(pos.tryAcquire(carrier, 0.0, 0.0, sneak, sprint, 0.6, ball.y, ball, 0L));
+        // Push once so lastTouchTick is recorded at tick 0.
+        pos.applyDribbleTouch(ball, 0.0, 0.0, initialVu * 0.5, 0.0, 1.0, 0.0, sneak, sprint, 0L);
+        ball.vu = initialVu;
+        ball.vw = 0.0;
+        // Sharp 90-degree turn toward +W after minCutbackTicks.
+        SoccerPossessionState.DribbleMode mode = SoccerPossessionState.DribbleMode.fromInput(sneak, sprint);
+        SoccerPossessionState.TouchResult res = pos.applyDribbleTouch(
+                ball, 0.0, 0.0, 0.0, initialVu * 0.4, 0.0, 1.0, sneak, sprint, mode.minCutbackTicks);
+        assertEquals(SoccerPossessionState.TouchResult.CUTBACK, res);
+        assertTrue(ball.vw > 0.5, "Cutback must impulse ball toward new +W heading");
+        // Residual velocity along old +U axis measures momentum skid.
+        return Math.abs(ball.vu);
+    }
 }

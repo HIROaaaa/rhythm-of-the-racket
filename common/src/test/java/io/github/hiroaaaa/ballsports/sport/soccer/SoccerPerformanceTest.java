@@ -137,5 +137,10 @@ public class SoccerPerformanceTest {
                 StandardCharsets.UTF_8);
         assertTrue(builderSrc.contains("for (int side = -1; side <= 1; side += 2)"),
                 "Pitch builder must place exactly one anchor BlockEntity per goal");
+
+        assertTrue(hudSrc.contains("ball.isFieldBound()"),
+                "SoccerHud must hide sandbox score pill for unbound off-field balls");
+        assertTrue(entitySrc.contains("SoccerFreeBallCollision.stepTick("),
+                "Free balls must use tiny local AABB collision engine");
     }
 }

@@ -175,7 +175,7 @@ public final class SoccerClient {
         if (mc == null || mc.player == null || mc.currentScreen != null) {
             return false;
         }
-        // Let SoccerBallItem and SoccerPitchBuilderItem run their own right-click reset/build actions!
+        // Let SoccerBallItem and SoccerPitchBuilderItem run their own right-click reset/build/place actions!
         if (Soccer.isSoccerItem(mc.player)) {
             return false;
         }
@@ -183,16 +183,22 @@ public final class SoccerClient {
             return false;
         }
         SoccerBallEntity ball = kickTarget(mc);
-        if (ball == null) {
-            return false;
+        if (ball != null) {
+            if (!chargingPass) {
+                chargingPass = true;
+                chargingShoot = false;
+                chargeTicks = 0;
+                targetBallId = ball.getId();
+            }
+            return true;
         }
-        if (!chargingPass) {
-            chargingPass = true;
-            chargingShoot = false;
-            chargeTicks = 0;
-            targetBallId = ball.getId();
+        // Context-sensitive bare-handed RMB away from ball during an active 3v3 match: call for pass or press!
+        SoccerBallEntity hudBall = cachedHudBall(mc);
+        if (hudBall != null && hudBall.matchModeId() == 1) {
+            sendContextCall(mc, hudBall.getId());
+            return true;
         }
-        return true;
+        return false;
     }
 
     private static void tick(MinecraftClient mc) {
@@ -208,10 +214,16 @@ public final class SoccerClient {
 
         SoccerBallEntity nearby = Soccer.findNearbyBall(mc.player, 26.0);
         cachedHudBall = nearby;
-        cachedActive = nearby != null
-                && nearby.squaredDistanceTo(mc.player) <= 18.0 * 18.0
-                && nearby.fieldSpec().isInsidePitchOrGoals(
-                        mc.player.getX(), mc.player.getY(), mc.player.getZ(), 1.5);
+        if (nearby == null) {
+            cachedActive = false;
+        } else if (nearby.isFieldBound()) {
+            cachedActive = nearby.squaredDistanceTo(mc.player) <= 18.0 * 18.0
+                    && nearby.fieldSpec().isInsidePitchOrGoals(
+                            mc.player.getX(), mc.player.getY(), mc.player.getZ(), 1.5);
+        } else {
+            // Free ball off-field: protect ground blocks only when right beside the ball so mining stays natural.
+            cachedActive = nearby.squaredDistanceTo(mc.player) <= 4.5 * 4.5;
+        }
 
         // Track crosshair yaw swipe rate solely from mouse rotation (never from A/D strafe!).
         float curYaw = mc.player.getYaw();
@@ -268,6 +280,19 @@ public final class SoccerClient {
             buf.writeByte(action.id);
             buf.writeFloat(safeCharge);
             buf.writeFloat(swipe);
+            buf.writeFloat(pitch);
+            buf.writeFloat(yaw);
+        });
+    }
+
+    private static void sendContextCall(MinecraftClient mc, int ballId) {
+        final float pitch = mc.player.getPitch();
+        final float yaw = mc.player.getYaw();
+        BallSportsServices.PLATFORM.sendToServer(Soccer.ACTION_CHANNEL, buf -> {
+            buf.writeVarInt(ballId);
+            buf.writeByte(Soccer.ACTION_CONTEXT_CALL);
+            buf.writeFloat(0.0F);
+            buf.writeFloat(0.0F);
             buf.writeFloat(pitch);
             buf.writeFloat(yaw);
         });

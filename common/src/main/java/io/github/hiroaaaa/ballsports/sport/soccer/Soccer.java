@@ -15,10 +15,12 @@ import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.SpawnGroup;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
@@ -30,13 +32,35 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Self-contained registration bootstrap for Soccer Stage 1 (mirrors Baseball.java).
- * Zero new core -> sport dependencies; uses dedicated network channels and restrained vanilla sounds.
+ * Self-contained registration bootstrap for Soccer (Stage 1 + Stage 2).
+ * Zero new core -> sport dependencies; optional maid AI plugs in strictly via SoccerMaidBridge.
  */
 public final class Soccer {
     public static final Identifier ACTION_CHANNEL = BallSportsMod.id("soccer_action");
     public static final Identifier MOTION_CHANNEL = BallSportsMod.id("soccer_motion");
     public static final Identifier NET_HIT_CHANNEL = BallSportsMod.id("soccer_net_hit");
+
+    /** Action byte sent on ACTION_CHANNEL when bare-handed RMB requests a pass or pressing call. */
+    public static final byte ACTION_CONTEXT_CALL = 3;
+
+    /** Soft-dependency bridge implemented exclusively by {@code compat-maid/soccer/}. */
+    public interface SoccerMaidBridge {
+        List<LivingEntity> activeMatchActors(ServerWorld world, SoccerBallEntity ball);
+        int startMatch3v3(ServerWorld world, ServerPlayerEntity player, SoccerBallEntity ball,
+                          SoccerFieldSpec spec, int durationSec);
+        int startPenaltyShootout(ServerWorld world, ServerPlayerEntity player, SoccerBallEntity ball,
+                                 SoccerFieldSpec spec, int rounds);
+        void stopMatch(ServerWorld world, SoccerBallEntity ball);
+        void onMatchGoal(ServerWorld world, SoccerBallEntity ball, int scoringTeam);
+        void onMatchFinished(ServerWorld world, SoccerBallEntity ball, int winnerTeam);
+        void onPlayerPass(ServerWorld world, ServerPlayerEntity passer, SoccerBallEntity ball);
+        void onPlayerContextCall(ServerWorld world, ServerPlayerEntity player, SoccerBallEntity ball,
+                                 boolean requestPass);
+        void onBallRemoved(SoccerBallEntity ball);
+        void onServerStopping();
+        void tickMatch(ServerWorld world, SoccerBallEntity ball);
+        String diagnostics(SoccerBallEntity ball);
+    }
 
     public static Block GOAL_NET;
     public static BlockEntityType<SoccerGoalNetBlockEntity> GOAL_NET_TYPE;
@@ -44,12 +68,22 @@ public final class Soccer {
     public static Item PITCH_BUILDER;
     public static EntityType<SoccerBallEntity> BALL_ENTITY;
 
+    private static volatile SoccerMaidBridge maidBridge;
+
     private static final Set<SoccerGoalNetBlockEntity> SERVER_GOALS = ConcurrentHashMap.newKeySet();
     private static final Set<SoccerGoalNetBlockEntity> CLIENT_GOALS = ConcurrentHashMap.newKeySet();
 
     private static boolean registered;
 
     private Soccer() {
+    }
+
+    public static void registerMaidBridge(SoccerMaidBridge bridge) {
+        maidBridge = bridge;
+    }
+
+    public static SoccerMaidBridge maidBridge() {
+        return maidBridge;
     }
 
     public static void trackGoal(SoccerGoalNetBlockEntity goal) {
@@ -105,6 +139,7 @@ public final class Soccer {
                 v -> BALL_ENTITY = v);
 
         registerNetworkingAndEvents();
+        SoccerCommands.register();
     }
 
     public static boolean isSoccerItem(PlayerEntity player) {
@@ -152,12 +187,17 @@ public final class Soccer {
             if (isSoccerItem(player)) {
                 return false;
             }
-            // Protect turf/pitch blocks when an active player is playing bare-handed on a soccer pitch.
+            // Protect turf/ground blocks when playing bare-handed on a pitch or right next to a free ball.
             if (player.getMainHandStack().isEmpty()) {
                 SoccerBallEntity ball = findNearbyBall(player, 24.0);
-                if (ball != null && ball.fieldSpec().isInsidePitchOrGoals(
-                        player.getX(), player.getY(), player.getZ(), 1.5)) {
-                    return false;
+                if (ball != null) {
+                    if (ball.isFieldBound() && ball.fieldSpec().isInsidePitchOrGoals(
+                            player.getX(), player.getY(), player.getZ(), 1.5)) {
+                        return false;
+                    }
+                    if (!ball.isFieldBound() && ball.squaredDistanceTo(player) <= 4.5 * 4.5) {
+                        return false;
+                    }
                 }
             }
             return true;
@@ -170,6 +210,13 @@ public final class Soccer {
             SoccerBallEntity ball = findNearbyBall(player, 64.0);
             if (ball != null) {
                 ball.onPlayerDisconnect(player.getUuid());
+            }
+        });
+
+        BallSportsServices.PLATFORM.registerServerStopping(server -> {
+            SoccerMaidBridge bridge = maidBridge;
+            if (bridge != null) {
+                bridge.onServerStopping();
             }
         });
     }
@@ -186,8 +233,14 @@ public final class Soccer {
         net.minecraft.entity.Entity entity = entityId >= 0 ? player.getWorld().getEntityById(entityId) : null;
         SoccerBallEntity ball = entity instanceof SoccerBallEntity
                 ? (SoccerBallEntity) entity
-                : findNearbyBall(player, 5.0);
+                : findNearbyBall(player, actionId == ACTION_CONTEXT_CALL ? 36.0 : 5.0);
         if (ball == null || !ball.isAlive() || ball.getWorld() != player.getWorld()) {
+            return;
+        }
+        if (actionId == ACTION_CONTEXT_CALL) {
+            if (ball.squaredDistanceTo(player) <= 40.0 * 40.0) {
+                ball.handleContextCall(player);
+            }
             return;
         }
         double distSq = ball.squaredDistanceTo(player);

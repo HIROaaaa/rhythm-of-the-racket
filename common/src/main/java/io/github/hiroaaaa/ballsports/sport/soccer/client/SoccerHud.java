@@ -1,6 +1,8 @@
 package io.github.hiroaaaa.ballsports.sport.soccer.client;
 
 import io.github.hiroaaaa.ballsports.sport.soccer.Soccer;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.entity.SoccerBallEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -9,7 +11,8 @@ import net.minecraft.util.Formatting;
 
 /**
  * Compact soccer HUD invoked inside BallSportsHud.onHudRender (inherits HudPriority topmost Z).
- * Displays sandbox score, GOAL! banner, kick charge bar, dribble mode, and live ball speed (m/s).
+ * Strictly O(1) cached lookup, zero String.format allocations.
+ * Hides sandbox score pill for unbound off-field free balls while preserving charge, dribble mode, and speed.
  */
 public final class SoccerHud {
     private static final int BAR_W = 108;
@@ -27,17 +30,29 @@ public final class SoccerHud {
         if (ball == null && !holding) {
             return false;
         }
-        if (ball != null && !holding && !ball.fieldSpec().isInsidePitchOrGoals(
-                mc.player.getX(), mc.player.getY(), mc.player.getZ(), 4.0)) {
-            return false;
+        if (ball != null && !holding) {
+            if (ball.isFieldBound()) {
+                if (!ball.fieldSpec().isInsidePitchOrGoals(
+                        mc.player.getX(), mc.player.getY(), mc.player.getZ(), 4.0)) {
+                    return false;
+                }
+            } else if (ball.squaredDistanceTo(mc.player) > 20.0 * 20.0) {
+                return false;
+            }
         }
 
-        // Top compact sandbox score pill
-        if (ball != null) {
+        // Top score pill: shown ONLY for pitch-bound sandbox / 3v3 / penalty shootout balls.
+        if (ball != null && (ball.isFieldBound() || ball.matchModeId() != 0)) {
             int red = ball.scoreRed();
             int blue = ball.scoreBlue();
+            byte modeId = ball.matchModeId();
+            int meta = ball.matchHudMeta();
+            SoccerMatchMode.Phase phase = SoccerMatchMode.unpackPhase(meta);
+            int timerOrRound = SoccerMatchMode.unpackTimerOrRound(meta);
+            int winner = SoccerMatchMode.unpackWinnerTeam(meta);
+
             String scoreStr = red + "  :  " + blue;
-            int pillW = 108;
+            int pillW = modeId == SoccerMatchMode.Mode.SANDBOX.id ? 108 : 148;
             int topY = 6;
             int left = centerX - pillW / 2;
             ctx.fill(left - 1, topY - 1, left + pillW + 1, topY + 17, 0xE60B0E15);
@@ -47,13 +62,56 @@ public final class SoccerHud {
             ctx.fill(left + pillW - 26, topY, left + pillW, topY + 16, 0xD812243E);
             ctx.fill(left + pillW - 2, topY, left + pillW, topY + 16, 0xFF38BDF8);
             ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.translatable("hud.ballsports.soccer.red"), left + 14, topY + 4, 0xFFFFD6DC);
-            ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.literal(scoreStr).formatted(Formatting.BOLD), centerX, topY + 4, 0xFFFFFFFF);
+            ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.literal(scoreStr).formatted(Formatting.BOLD),
+                    modeId == SoccerMatchMode.Mode.SANDBOX.id ? centerX : centerX - 18, topY + 4, 0xFFFFFFFF);
             ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.translatable("hud.ballsports.soccer.blue"), left + pillW - 14, topY + 4, 0xFFBAE6FD);
 
-            if (ball.isGoalLocked()) {
+            if (modeId == SoccerMatchMode.Mode.MATCH_3V3.id) {
+                ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                        Text.literal(formatClock(timerOrRound)).formatted(Formatting.AQUA),
+                        centerX + 26, topY + 4, 0xFF7DD3FC);
+            } else if (modeId == SoccerMatchMode.Mode.PENALTY_SHOOTOUT.id) {
+                boolean sd = SoccerMatchMode.unpackSuddenDeath(meta);
+                Text tag = sd
+                        ? Text.translatable("hud.ballsports.soccer.pen_sd")
+                        : Text.literal("R" + timerOrRound);
+                ctx.drawCenteredTextWithShadow(mc.textRenderer, tag, centerX + 26, topY + 4, 0xFFFDE047);
+            }
+
+            if (phase == SoccerMatchMode.Phase.FINISHED && modeId != SoccerMatchMode.Mode.SANDBOX.id) {
+                String winKey = winner == SoccerFieldSpec.TEAM_RED
+                        ? "hud.ballsports.soccer.winner_red"
+                        : (winner == SoccerFieldSpec.TEAM_BLUE
+                        ? "hud.ballsports.soccer.winner_blue"
+                        : "hud.ballsports.soccer.winner_draw");
+                ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                        Text.translatable(winKey).formatted(Formatting.GOLD, Formatting.BOLD),
+                        centerX, topY + 22, 0xFFFFD86B);
+            } else if (ball.isGoalLocked()) {
                 ctx.drawCenteredTextWithShadow(mc.textRenderer,
                         Text.translatable("hud.ballsports.soccer.goal").formatted(Formatting.GOLD, Formatting.BOLD),
                         centerX, topY + 22, 0xFFFFD86B);
+            } else if (modeId == SoccerMatchMode.Mode.PENALTY_SHOOTOUT.id) {
+                boolean blueTurn = SoccerMatchMode.unpackBlueTurn(meta);
+                int outId = SoccerMatchMode.unpackPenaltyOutcome(meta);
+                String subKey;
+                int subColor = 0xFFE2E8F0;
+                if (phase == SoccerMatchMode.Phase.PENALTY_RESULT) {
+                    if (outId == SoccerMatchMode.PenaltyOutcome.GOAL.id) {
+                        subKey = "hud.ballsports.soccer.goal";
+                        subColor = 0xFFFFD86B;
+                    } else if (outId == SoccerMatchMode.PenaltyOutcome.SAVED.id) {
+                        subKey = "hud.ballsports.soccer.pen_saved";
+                        subColor = 0xFF38BDF8;
+                    } else {
+                        subKey = "hud.ballsports.soccer.pen_missed";
+                        subColor = 0xFFF87171;
+                    }
+                } else {
+                    subKey = blueTurn ? "hud.ballsports.soccer.pen_turn_blue" : "hud.ballsports.soccer.pen_turn_red";
+                    subColor = blueTurn ? 0xFF7DD3FC : 0xFFFCA5A5;
+                }
+                ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.translatable(subKey), centerX, topY + 22, subColor);
             }
         }
 
@@ -100,8 +158,16 @@ public final class SoccerHud {
             double speed = ball.getWorldVelocityMs().length();
             Text info = Text.translatable("hud.ballsports.soccer.status",
                     Text.translatable(modeKey), formatOneDecimal(speed));
-            ctx.drawCenteredTextWithShadow(mc.textRenderer, info, centerX,
-                    SoccerClient.isCharging() ? barY - 22 : barY - 2, modeColor);
+            int infoY = SoccerClient.isCharging() ? barY - 22 : barY - 2;
+            ctx.drawCenteredTextWithShadow(mc.textRenderer, info, centerX, infoY, modeColor);
+
+            if (!SoccerClient.isCharging() && ball.matchModeId() == SoccerMatchMode.Mode.MATCH_3V3.id
+                    && mc.player.getMainHandStack().isEmpty()
+                    && ball.squaredDistanceTo(mc.player) > 16.0) {
+                ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                        Text.translatable("hud.ballsports.soccer.context_hint"),
+                        centerX, infoY - 11, 0xFF94A3B8);
+            }
         }
         return true;
     }
@@ -109,5 +175,12 @@ public final class SoccerHud {
     private static String formatOneDecimal(double value) {
         int tenths = (int) Math.round(Math.max(0.0, value) * 10.0);
         return (tenths / 10) + "." + (tenths % 10);
+    }
+
+    private static String formatClock(int totalSec) {
+        int safe = Math.max(0, totalSec);
+        int min = safe / 60;
+        int sec = safe % 60;
+        return (min < 10 ? "0" : "") + min + ":" + (sec < 10 ? "0" : "") + sec;
     }
 }

@@ -18,6 +18,8 @@ configurations {
 	shadowCommon
 	compileClasspath.extendsFrom common
 	runtimeClasspath.extendsFrom common
+	testCompileClasspath.extendsFrom common
+	testRuntimeClasspath.extendsFrom common
 }
 
 sourceSets {
@@ -46,6 +48,15 @@ dependencies {
 	shadowCommon(project(path: ':common', configuration: 'transformProductionNeoForge')) { transitive = false }
 
 	modCompileOnly files(tlmNeoForgeJar)
+
+	testImplementation platform("org.junit:junit-bom:5.10.3")
+	testImplementation "org.junit.jupiter:junit-jupiter"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+	useJUnitPlatform()
+	systemProperty "file.encoding", "UTF-8"
 }
 
 processResources {

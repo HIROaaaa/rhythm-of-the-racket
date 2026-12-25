@@ -442,6 +442,7 @@ public final class MaidPingPongCompat {
 		registerXiangqiBridge();
 		registerWhacAMoleBridge();
 		io.github.hiroaaaa.ballsports.compat.maid.moleroulette.MaidMoleRouletteCompat.register();
+		io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerMaidCoordinator.register();
 		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
 			EntityMaid maid = event.getMaid();
 			if (isMaidInActiveCardRound(maid) || isMaidInActiveXiangqiRound(maid)

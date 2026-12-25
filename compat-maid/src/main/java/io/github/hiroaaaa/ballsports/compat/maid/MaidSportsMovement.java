@@ -59,7 +59,8 @@ public final class MaidSportsMovement {
 		if (maid.getWorld().isClient) {
 			return false;
 		}
-		if (atVolley(maid) || atWhacAMole(maid) || atMoleRoulette(maid)) return true;
+		if (atVolley(maid) || atWhacAMole(maid) || atMoleRoulette(maid)
+				|| io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerMaidCoordinator.controls(maid)) return true;
 		if (maid.getVehicle() instanceof CardSeatEntity
 				|| maid.getVehicle() instanceof MahjongSeatEntity
 				|| maid.getVehicle() instanceof XiangqiSeatEntity

@@ -1,0 +1,369 @@
+package io.github.hiroaaaa.ballsports.sport.soccer.core;
+
+/**
+ * Stage 2 soccer match state machine supporting:
+ * - SANDBOX (free scoring & resets)
+ * - MATCH_3V3 (timed match with configurable duration, goal lock, winner settlement)
+ * - PENALTY_SHOOTOUT (alternating rounds, early mathematical clinch, sudden death, cleanup)
+ * Pure Java 8 with zero Minecraft imports.
+ */
+public final class SoccerMatchMode {
+    public enum Mode {
+        SANDBOX(0),
+        MATCH_3V3(1),
+        PENALTY_SHOOTOUT(2);
+
+        public final byte id;
+
+        Mode(int id) {
+            this.id = (byte) id;
+        }
+
+        public static Mode byId(int id) {
+            if (id == MATCH_3V3.id) return MATCH_3V3;
+            if (id == PENALTY_SHOOTOUT.id) return PENALTY_SHOOTOUT;
+            return SANDBOX;
+        }
+    }
+
+    public enum Phase {
+        IDLE(0),
+        PLAYING(1),
+        GOAL_LOCK(2),
+        PENALTY_AIMING(3),
+        PENALTY_IN_FLIGHT(4),
+        PENALTY_RESULT(5),
+        FINISHED(6);
+
+        public final int id;
+
+        Phase(int id) {
+            this.id = id;
+        }
+
+        public static Phase byId(int id) {
+            for (Phase p : values()) {
+                if (p.id == id) return p;
+            }
+            return IDLE;
+        }
+    }
+
+    public enum PenaltyOutcome {
+        NONE(0),
+        GOAL(1),
+        SAVED(2),
+        MISSED(3),
+        TIMEOUT(4);
+
+        public final int id;
+
+        PenaltyOutcome(int id) {
+            this.id = id;
+        }
+    }
+
+    public enum TickEvent {
+        NONE,
+        KICKOFF_RESET,
+        MATCH_FINISHED,
+        NEXT_PENALTY_KICK,
+        PENALTY_TIMEOUT_MISS,
+        PENALTY_FLIGHT_MISS
+    }
+
+    public static final int DEFAULT_MATCH_DURATION_TICKS = 20 * 120;
+    public static final int DEFAULT_PENALTY_ROUNDS = 5;
+    public static final int PENALTY_AIM_TIMEOUT_TICKS = 20 * 12;
+    public static final int PENALTY_FLIGHT_TIMEOUT_TICKS = 75;
+    public static final int PENALTY_RESULT_PAUSE_TICKS = 36;
+    public static final int GOAL_LOCK_TICKS = SoccerMatchRules.GOAL_LOCK_TICKS;
+
+    private Mode mode = Mode.SANDBOX;
+    private Phase phase = Phase.IDLE;
+
+    // 3v3 state
+    private int scoreRed;
+    private int scoreBlue;
+    private int remainingTicks;
+    private int goalLockTicks;
+    private int lastScoringTeam = SoccerFieldSpec.TEAM_NONE;
+
+    // Penalty shootout state
+    private int regulationRounds = DEFAULT_PENALTY_ROUNDS;
+    private int penRedScored;
+    private int penBlueScored;
+    private int penRedAttempts;
+    private int penBlueAttempts;
+    private int currentTurnTeam = SoccerFieldSpec.TEAM_RED;
+    private int phaseTicks;
+    private boolean suddenDeath;
+    private PenaltyOutcome lastPenaltyOutcome = PenaltyOutcome.NONE;
+    private int winnerTeam = SoccerFieldSpec.TEAM_NONE;
+
+    public Mode mode() { return mode; }
+    public Phase phase() { return phase; }
+    public int scoreRed() { return mode == Mode.PENALTY_SHOOTOUT ? penRedScored : scoreRed; }
+    public int scoreBlue() { return mode == Mode.PENALTY_SHOOTOUT ? penBlueScored : scoreBlue; }
+    public int remainingTicks() { return remainingTicks; }
+    public int remainingSeconds() { return Math.max(0, (remainingTicks + 19) / 20); }
+    public int goalLockTicks() { return goalLockTicks; }
+    public int lastScoringTeam() { return lastScoringTeam; }
+    public int regulationRounds() { return regulationRounds; }
+    public int penRedScored() { return penRedScored; }
+    public int penBlueScored() { return penBlueScored; }
+    public int penRedAttempts() { return penRedAttempts; }
+    public int penBlueAttempts() { return penBlueAttempts; }
+    public int currentTurnTeam() { return currentTurnTeam; }
+    public boolean isSuddenDeath() { return suddenDeath; }
+    public PenaltyOutcome lastPenaltyOutcome() { return lastPenaltyOutcome; }
+    public int winnerTeam() { return winnerTeam; }
+
+    public int currentRound() {
+        return Math.max(1, Math.min(penRedAttempts, penBlueAttempts) + 1);
+    }
+
+    /** Defending goal side (+1 = BLUE goal attacked by RED, -1 = RED goal attacked by BLUE). */
+    public int currentPenaltyDefendingGoalSide() {
+        return currentTurnTeam == SoccerFieldSpec.TEAM_RED ? SoccerFieldSpec.TEAM_BLUE : SoccerFieldSpec.TEAM_RED;
+    }
+
+    public boolean isActive() {
+        return mode != Mode.SANDBOX && phase != Phase.IDLE && phase != Phase.FINISHED;
+    }
+
+    public void resetToSandbox() {
+        mode = Mode.SANDBOX;
+        phase = Phase.IDLE;
+        scoreRed = 0;
+        scoreBlue = 0;
+        remainingTicks = 0;
+        goalLockTicks = 0;
+        lastScoringTeam = SoccerFieldSpec.TEAM_NONE;
+        regulationRounds = DEFAULT_PENALTY_ROUNDS;
+        penRedScored = 0;
+        penBlueScored = 0;
+        penRedAttempts = 0;
+        penBlueAttempts = 0;
+        currentTurnTeam = SoccerFieldSpec.TEAM_RED;
+        phaseTicks = 0;
+        suddenDeath = false;
+        lastPenaltyOutcome = PenaltyOutcome.NONE;
+        winnerTeam = SoccerFieldSpec.TEAM_NONE;
+    }
+
+    public void startMatch3v3(int durationSeconds) {
+        resetToSandbox();
+        mode = Mode.MATCH_3V3;
+        phase = Phase.PLAYING;
+        int sec = Math.max(30, Math.min(600, durationSeconds));
+        remainingTicks = sec * 20;
+    }
+
+    public void startPenaltyShootout(int rounds) {
+        resetToSandbox();
+        mode = Mode.PENALTY_SHOOTOUT;
+        phase = Phase.PENALTY_AIMING;
+        regulationRounds = Math.max(1, Math.min(10, rounds));
+        currentTurnTeam = SoccerFieldSpec.TEAM_RED;
+        phaseTicks = PENALTY_AIM_TIMEOUT_TICKS;
+    }
+
+    public void loadSandboxScores(int red, int blue) {
+        if (mode == Mode.SANDBOX) {
+            scoreRed = Math.max(0, red);
+            scoreBlue = Math.max(0, blue);
+        }
+    }
+
+    /** Records a goal in 3v3 match mode. Returns true if accepted. */
+    public boolean recordMatchGoal(int scoringTeam) {
+        if (mode != Mode.MATCH_3V3 || phase != Phase.PLAYING) {
+            return false;
+        }
+        if (scoringTeam == SoccerFieldSpec.TEAM_RED) {
+            scoreRed++;
+        } else if (scoringTeam == SoccerFieldSpec.TEAM_BLUE) {
+            scoreBlue++;
+        } else {
+            return false;
+        }
+        lastScoringTeam = scoringTeam;
+        phase = Phase.GOAL_LOCK;
+        goalLockTicks = GOAL_LOCK_TICKS;
+        return true;
+    }
+
+    /** Marks that the current penalty taker struck the ball. */
+    public boolean markPenaltyKicked() {
+        if (mode != Mode.PENALTY_SHOOTOUT || phase != Phase.PENALTY_AIMING) {
+            return false;
+        }
+        phase = Phase.PENALTY_IN_FLIGHT;
+        phaseTicks = PENALTY_FLIGHT_TIMEOUT_TICKS;
+        lastPenaltyOutcome = PenaltyOutcome.NONE;
+        return true;
+    }
+
+    /** Records outcome of the active penalty attempt and checks early clinch / sudden death. */
+    public boolean resolvePenaltyAttempt(PenaltyOutcome outcome) {
+        if (mode != Mode.PENALTY_SHOOTOUT
+                || (phase != Phase.PENALTY_IN_FLIGHT && phase != Phase.PENALTY_AIMING)) {
+            return false;
+        }
+        boolean scored = (outcome == PenaltyOutcome.GOAL);
+        if (currentTurnTeam == SoccerFieldSpec.TEAM_RED) {
+            penRedAttempts++;
+            if (scored) {
+                penRedScored++;
+                lastScoringTeam = SoccerFieldSpec.TEAM_RED;
+            }
+        } else {
+            penBlueAttempts++;
+            if (scored) {
+                penBlueScored++;
+                lastScoringTeam = SoccerFieldSpec.TEAM_BLUE;
+            }
+        }
+        lastPenaltyOutcome = outcome == null ? PenaltyOutcome.MISSED : outcome;
+        phase = Phase.PENALTY_RESULT;
+        phaseTicks = PENALTY_RESULT_PAUSE_TICKS;
+
+        int winner = evaluatePenaltyWinner();
+        if (winner != SoccerFieldSpec.TEAM_NONE) {
+            winnerTeam = winner;
+        }
+        return true;
+    }
+
+    /** Evaluates early mathematical clinch in regulation rounds or sudden-death victory after equal kicks. */
+    public int evaluatePenaltyWinner() {
+        if (penRedAttempts <= regulationRounds && penBlueAttempts <= regulationRounds) {
+            int remRed = regulationRounds - penRedAttempts;
+            int remBlue = regulationRounds - penBlueAttempts;
+            if (penRedScored > penBlueScored + remBlue) {
+                return SoccerFieldSpec.TEAM_RED;
+            }
+            if (penBlueScored > penRedScored + remRed) {
+                return SoccerFieldSpec.TEAM_BLUE;
+            }
+            return SoccerFieldSpec.TEAM_NONE;
+        }
+        // Sudden death: only conclude once both teams have completed the round equally.
+        if (penRedAttempts == penBlueAttempts) {
+            if (penRedScored > penBlueScored) {
+                return SoccerFieldSpec.TEAM_RED;
+            }
+            if (penBlueScored > penRedScored) {
+                return SoccerFieldSpec.TEAM_BLUE;
+            }
+        }
+        return SoccerFieldSpec.TEAM_NONE;
+    }
+
+    public TickEvent tick() {
+        if (mode == Mode.MATCH_3V3) {
+            if (phase == Phase.GOAL_LOCK) {
+                goalLockTicks--;
+                if (goalLockTicks <= 0) {
+                    if (remainingTicks <= 0) {
+                        finishMatch3v3();
+                        return TickEvent.MATCH_FINISHED;
+                    }
+                    phase = Phase.PLAYING;
+                    return TickEvent.KICKOFF_RESET;
+                }
+                return TickEvent.NONE;
+            }
+            if (phase == Phase.PLAYING) {
+                remainingTicks = Math.max(0, remainingTicks - 1);
+                if (remainingTicks == 0) {
+                    finishMatch3v3();
+                    return TickEvent.MATCH_FINISHED;
+                }
+            }
+            return TickEvent.NONE;
+        }
+
+        if (mode == Mode.PENALTY_SHOOTOUT) {
+            if (phase == Phase.PENALTY_AIMING) {
+                phaseTicks--;
+                if (phaseTicks <= 0) {
+                    resolvePenaltyAttempt(PenaltyOutcome.TIMEOUT);
+                    return TickEvent.PENALTY_TIMEOUT_MISS;
+                }
+            } else if (phase == Phase.PENALTY_IN_FLIGHT) {
+                phaseTicks--;
+                if (phaseTicks <= 0) {
+                    resolvePenaltyAttempt(PenaltyOutcome.MISSED);
+                    return TickEvent.PENALTY_FLIGHT_MISS;
+                }
+            } else if (phase == Phase.PENALTY_RESULT) {
+                phaseTicks--;
+                if (phaseTicks <= 0) {
+                    if (winnerTeam != SoccerFieldSpec.TEAM_NONE) {
+                        phase = Phase.FINISHED;
+                        return TickEvent.MATCH_FINISHED;
+                    }
+                    currentTurnTeam = (currentTurnTeam == SoccerFieldSpec.TEAM_RED)
+                            ? SoccerFieldSpec.TEAM_BLUE
+                            : SoccerFieldSpec.TEAM_RED;
+                    if (penRedAttempts >= regulationRounds && penBlueAttempts >= regulationRounds) {
+                        suddenDeath = true;
+                    }
+                    phase = Phase.PENALTY_AIMING;
+                    phaseTicks = PENALTY_AIM_TIMEOUT_TICKS;
+                    return TickEvent.NEXT_PENALTY_KICK;
+                }
+            }
+        }
+        return TickEvent.NONE;
+    }
+
+    private void finishMatch3v3() {
+        phase = Phase.FINISHED;
+        if (scoreRed > scoreBlue) {
+            winnerTeam = SoccerFieldSpec.TEAM_RED;
+        } else if (scoreBlue > scoreRed) {
+            winnerTeam = SoccerFieldSpec.TEAM_BLUE;
+        } else {
+            winnerTeam = SoccerFieldSpec.TEAM_NONE;
+        }
+    }
+
+    /**
+     * Packs compact match metadata into a single 32-bit int for DataTracker HUD sync:
+     * bits 0..10  : timer seconds (3v3, 0..2047) OR round (penalty, 1..2047)
+     * bits 11..13 : phase id (0..7)
+     * bit  14     : turn team is BLUE (1) or RED (0)
+     * bit  15     : suddenDeath flag
+     * bits 16..17 : winner (0=none/draw, 1=RED, 2=BLUE)
+     * bits 18..20 : lastPenaltyOutcome (0..7)
+     */
+    public int packHudMeta() {
+        int val = mode == Mode.PENALTY_SHOOTOUT
+                ? Math.min(2047, currentRound())
+                : Math.min(2047, remainingSeconds());
+        val |= (phase.id & 0x7) << 11;
+        if (currentTurnTeam == SoccerFieldSpec.TEAM_BLUE) {
+            val |= (1 << 14);
+        }
+        if (suddenDeath) {
+            val |= (1 << 15);
+        }
+        int w = winnerTeam == SoccerFieldSpec.TEAM_RED ? 1 : (winnerTeam == SoccerFieldSpec.TEAM_BLUE ? 2 : 0);
+        val |= (w & 0x3) << 16;
+        val |= (lastPenaltyOutcome.id & 0x7) << 18;
+        return val;
+    }
+
+    public static int unpackTimerOrRound(int meta) { return meta & 0x7FF; }
+    public static Phase unpackPhase(int meta) { return Phase.byId((meta >>> 11) & 0x7); }
+    public static boolean unpackBlueTurn(int meta) { return ((meta >>> 14) & 1) != 0; }
+    public static boolean unpackSuddenDeath(int meta) { return ((meta >>> 15) & 1) != 0; }
+    public static int unpackWinnerTeam(int meta) {
+        int w = (meta >>> 16) & 0x3;
+        return w == 1 ? SoccerFieldSpec.TEAM_RED : (w == 2 ? SoccerFieldSpec.TEAM_BLUE : SoccerFieldSpec.TEAM_NONE);
+    }
+    public static int unpackPenaltyOutcome(int meta) { return (meta >>> 18) & 0x7; }
+}

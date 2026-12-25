@@ -5,23 +5,34 @@ import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.soccer.Soccer;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFreeBallCollision;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchRules;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.data.DataTracker;
 import net.minecraft.entity.data.TrackedData;
 import net.minecraft.entity.data.TrackedDataHandlerRegistry;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.particle.BlockStateParticleEffect;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.World;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -31,11 +42,15 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Server-authoritative soccer ball entity with dual-mode (ground roll / air flight)
- * client motion prediction, soft-impulse possession, swept-sphere CCD physics,
- * and quaternion rolling rotation (zero gimbal lock).
+ * Server-authoritative soccer ball entity supporting:
+ * - Pitch-bound swept-sphere CCD physics (sandbox, 3v3 match, penalty shootout)
+ * - Unbound off-field free ball local world-block collision (tiny swept AABB only)
+ * - Discrete foot-touch dribbling with inertial cutback feel & crisp client snap
+ * - Gimbal-lock-free quaternion rolling rotation
  */
 public final class SoccerBallEntity extends Entity {
+    private static final SoccerFieldSpec FREE_WORLD_FRAME = SoccerFieldSpec.standard(0.0, 0.0, 0.0, true);
+
     private static final TrackedData<Byte> SYNC_MODE =
             DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.BYTE);
     private static final TrackedData<Integer> CARRIER_ID =
@@ -48,20 +63,29 @@ public final class SoccerBallEntity extends Entity {
             DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.BLOCK_POS);
     private static final TrackedData<Boolean> FIELD_ALONG_X =
             DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+    private static final TrackedData<Boolean> FIELD_BOUND =
+            DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+    private static final TrackedData<Byte> MATCH_MODE =
+            DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.BYTE);
+    private static final TrackedData<Integer> MATCH_META =
+            DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private static final TrackedData<Vector3f> SPIN =
             DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.VECTOR3F);
 
-    private SoccerFieldSpec field = SoccerFieldSpec.standard(0.5, 0.0, 0.5, true);
+    private SoccerFieldSpec field = FREE_WORLD_FRAME;
     private boolean fieldBound;
+    private boolean simInitialized;
     private final SoccerPhysics.BallState sim = new SoccerPhysics.BallState();
     private final SoccerPossessionState possession = new SoccerPossessionState();
     private final SoccerMatchRules rules = new SoccerMatchRules();
+    private final SoccerMatchMode matchMode = new SoccerMatchMode();
 
     private int motionRevision = 1;
     private int clientMotionRevision;
     private int clientMotionGraceTicks;
     private Vec3d clientTrackedPos = Vec3d.ZERO;
     private boolean hasClientTrackedPos;
+    private boolean clientSnapPending;
     private boolean clientGrounded = true;
     private Vec3d clientVelMs = Vec3d.ZERO;
     private Vec3d clientSpinRad = Vec3d.ZERO;
@@ -72,8 +96,11 @@ public final class SoccerBallEntity extends Entity {
     private final SoccerPhysics.BallState scratchClientPred = new SoccerPhysics.BallState();
     private final SoccerPhysics.Scratch physicsScratch = new SoccerPhysics.Scratch();
     private final List<SoccerPhysics.Event> tickEvents = new ArrayList<SoccerPhysics.Event>(4);
+    private final List<SoccerFreeBallCollision.ObstacleBox> scratchBoxes = new ArrayList<SoccerFreeBallCollision.ObstacleBox>(16);
+    private final BlockPos.Mutable scratchBlockPos = new BlockPos.Mutable();
 
     private int ticksSinceSync;
+    private int penaltyFlightTicks;
 
     public SoccerBallEntity(EntityType<? extends SoccerBallEntity> type, World world) {
         super(type, world);
@@ -88,6 +115,9 @@ public final class SoccerBallEntity extends Entity {
         builder.add(SCORE_BLUE, 0);
         builder.add(FIELD_ORIGIN, BlockPos.ORIGIN);
         builder.add(FIELD_ALONG_X, Boolean.TRUE);
+        builder.add(FIELD_BOUND, Boolean.FALSE);
+        builder.add(MATCH_MODE, (byte) 0);
+        builder.add(MATCH_META, 0);
         builder.add(SPIN, new Vector3f());
     }
 
@@ -96,10 +126,46 @@ public final class SoccerBallEntity extends Entity {
         return squaredDistance < 144.0 * 144.0;
     }
 
+    public boolean isFieldBound() {
+        return getWorld().isClient ? dataTracker.get(FIELD_BOUND) : fieldBound;
+    }
+
+    public byte matchModeId() {
+        return getWorld().isClient ? dataTracker.get(MATCH_MODE) : matchMode.mode().id;
+    }
+
+    public int matchHudMeta() {
+        return getWorld().isClient ? dataTracker.get(MATCH_META) : matchMode.packHudMeta();
+    }
+
+    public SoccerMatchMode matchMode() {
+        return matchMode;
+    }
+
+    public SoccerPossessionState possession() {
+        return possession;
+    }
+
+    public double simU() { return sim.u; }
+    public double simY() { return sim.y; }
+    public double simW() { return sim.w; }
+    public double simVu() { return sim.vu; }
+    public double simVy() { return sim.vy; }
+    public double simVw() { return sim.vw; }
+    public boolean simOnGround() { return sim.onGround; }
+    public SoccerPossessionState.State possessionState() { return possession.state(); }
+    public UUID lastKickerUuid() { return possession.lastKickerId(); }
+
     public SoccerFieldSpec fieldSpec() {
-        if (getWorld().isClient && !fieldBound) {
+        if (getWorld().isClient) {
+            boolean bound = dataTracker.get(FIELD_BOUND);
+            if (!bound) {
+                field = FREE_WORLD_FRAME;
+                fieldBound = false;
+                return field;
+            }
             BlockPos bp = dataTracker.get(FIELD_ORIGIN);
-            if (!bp.equals(BlockPos.ORIGIN)) {
+            if (!fieldBound || !bp.equals(BlockPos.ofFloored(field.originX, field.originY, field.originZ))) {
                 field = SoccerFieldSpec.standard(bp.getX() + 0.5, bp.getY(), bp.getZ() + 0.5,
                         dataTracker.get(FIELD_ALONG_X));
                 fieldBound = true;
@@ -109,21 +175,82 @@ public final class SoccerBallEntity extends Entity {
     }
 
     public void bindField(SoccerFieldSpec spec) {
+        if (spec == null) {
+            bindFreeWorld();
+            return;
+        }
+        boolean wasFree = !this.fieldBound;
+        double wx = getX();
+        double wy = getY();
+        double wz = getZ();
+        double wvx = wasFree ? sim.vu : field.vecToWorldX(sim.vu, sim.vw);
+        double wvz = wasFree ? sim.vw : field.vecToWorldZ(sim.vu, sim.vw);
         this.field = spec;
         this.fieldBound = true;
+        if (wasFree) {
+            sim.setPosition(spec.toLocalU(wx, wz), Math.max(spec.ballRadius, spec.toLocalY(wy + spec.ballRadius)), spec.toLocalW(wx, wz));
+            sim.setVelocity(spec.vecToLocalU(wvx, wvz), sim.vy, spec.vecToLocalW(wvx, wvz));
+        }
         if (!getWorld().isClient) {
             BlockPos originPos = BlockPos.ofFloored(spec.originX, spec.originY, spec.originZ);
             dataTracker.set(FIELD_ORIGIN, originPos);
             dataTracker.set(FIELD_ALONG_X, spec.alongX);
+            dataTracker.set(FIELD_BOUND, Boolean.TRUE);
         }
     }
 
+    public void bindFreeWorld() {
+        this.field = FREE_WORLD_FRAME;
+        this.fieldBound = false;
+        this.matchMode.resetToSandbox();
+        if (!getWorld().isClient) {
+            dataTracker.set(FIELD_BOUND, Boolean.FALSE);
+            dataTracker.set(FIELD_ORIGIN, BlockPos.ORIGIN);
+            dataTracker.set(MATCH_MODE, (byte) 0);
+            dataTracker.set(MATCH_META, 0);
+        }
+    }
+
+    public void syncSimFromEntityPos() {
+        double r = field.ballRadius;
+        if (fieldBound) {
+            sim.setPosition(field.toLocalU(getX(), getZ()),
+                    Math.max(r, field.toLocalY(getY() + r)),
+                    field.toLocalW(getX(), getZ()));
+        } else {
+            sim.setPosition(getX(), getY() + r, getZ());
+        }
+        sim.setVelocity(0.0, 0.0, 0.0);
+        sim.setSpin(0.0, 0.0, 0.0);
+        sim.onGround = false;
+        sim.inNet = false;
+        sim.scoringTeam = SoccerFieldSpec.TEAM_NONE;
+        simInitialized = true;
+    }
+
     public byte packedMode() { return getWorld().isClient ? dataTracker.get(SYNC_MODE) : possession.packedSyncMode(); }
-    public int scoreRed() { return getWorld().isClient ? dataTracker.get(SCORE_RED) : rules.scoreRed(); }
-    public int scoreBlue() { return getWorld().isClient ? dataTracker.get(SCORE_BLUE) : rules.scoreBlue(); }
+    public int scoreRed() {
+        if (getWorld().isClient) {
+            return dataTracker.get(SCORE_RED);
+        }
+        return matchMode.mode() == SoccerMatchMode.Mode.SANDBOX ? rules.scoreRed() : matchMode.scoreRed();
+    }
+    public int scoreBlue() {
+        if (getWorld().isClient) {
+            return dataTracker.get(SCORE_BLUE);
+        }
+        return matchMode.mode() == SoccerMatchMode.Mode.SANDBOX ? rules.scoreBlue() : matchMode.scoreBlue();
+    }
     public int motionRevision() { return motionRevision; }
     public UUID carrierUuid() { return possession.carrierId(); }
-    public boolean isGoalLocked() { return rules.isGoalLocked() || packedMode() == 4; }
+    public boolean isGoalLocked() {
+        if (getWorld().isClient) {
+            return packedMode() == 4;
+        }
+        return rules.isGoalLocked()
+                || matchMode.phase() == SoccerMatchMode.Phase.GOAL_LOCK
+                || packedMode() == 4;
+    }
 
     public int carrierEntityId() {
         if (getWorld().isClient) {
@@ -139,6 +266,9 @@ public final class SoccerBallEntity extends Entity {
         if (getWorld().isClient) {
             return clientVelMs;
         }
+        if (!fieldBound) {
+            return new Vec3d(sim.vu, sim.vy, sim.vw);
+        }
         return new Vec3d(
                 field.vecToWorldX(sim.vu, sim.vw),
                 sim.vy,
@@ -148,6 +278,9 @@ public final class SoccerBallEntity extends Entity {
     public Vec3d getSpinRadPerSec() {
         if (getWorld().isClient) {
             return clientSpinRad;
+        }
+        if (!fieldBound) {
+            return new Vec3d(sim.wu, sim.wy, sim.ww);
         }
         return new Vec3d(
                 field.vecToWorldX(sim.wu, sim.ww),
@@ -163,6 +296,7 @@ public final class SoccerBallEntity extends Entity {
         rules.clearGoalLock();
         possession.reset(age);
         rules.placeAtCenter(sim, field);
+        simInitialized = true;
         syncEntityFromSim(true);
     }
 
@@ -173,29 +307,109 @@ public final class SoccerBallEntity extends Entity {
             rules.clearGoalLock();
         }
         possession.reset(age);
+        penaltyFlightTicks = 0;
         rules.placeAtPenaltySpot(sim, field, defendingGoalSide);
+        simInitialized = true;
         syncEntityFromSim(true);
+    }
+
+    public void startMatch3v3(int durationSeconds) {
+        if (!fieldBound) {
+            bindField(SoccerFieldSpec.standard(getX(), getY(), getZ(), true));
+        }
+        rules.resetScores();
+        matchMode.startMatch3v3(durationSeconds);
+        resetToCenter();
+    }
+
+    public void startPenaltyShootout(int rounds) {
+        if (!fieldBound) {
+            bindField(SoccerFieldSpec.standard(getX(), getY(), getZ(), true));
+        }
+        rules.resetScores();
+        matchMode.startPenaltyShootout(rounds);
+        resetToPenaltySpot(matchMode.currentPenaltyDefendingGoalSide(), false);
+    }
+
+    public void stopMatchMode() {
+        matchMode.resetToSandbox();
+        rules.resetScores();
+        penaltyFlightTicks = 0;
+        if (fieldBound) {
+            resetToCenter();
+        } else {
+            pushTrackedState(true);
+        }
     }
 
     public void onPlayerDisconnect(UUID uuid) {
         possession.releaseIfCarrier(uuid, age);
-        pushTrackedState();
+        pushTrackedState(false);
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (!getWorld().isClient) {
+            Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
+            if (bridge != null) {
+                bridge.onBallRemoved(this);
+            }
+        }
+        super.remove(reason);
+    }
+
+    public void handleContextCall(ServerPlayerEntity player) {
+        if (getWorld().isClient || player == null || matchMode.mode() != SoccerMatchMode.Mode.MATCH_3V3) {
+            return;
+        }
+        Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
+        if (bridge == null) {
+            return;
+        }
+        UUID carrierId = possession.carrierId();
+        boolean requestPass = carrierId != null && !carrierId.equals(player.getUuid());
+        if (requestPass) {
+            // Also hint visually with arm swing for raising hand to call for the ball.
+            player.swingHand(net.minecraft.util.Hand.MAIN_HAND, true);
+        }
+        bridge.onPlayerContextCall((ServerWorld) getWorld(), player, this, requestPass);
     }
 
     public void handleKickAction(PlayerEntity player, SoccerPossessionState.KickAction action,
                                  float charge, double lookWorldX, double lookWorldZ,
                                  double pitchDeg, float yawSwipeDegPerTick) {
-        if (getWorld().isClient || rules.isGoalLocked()) {
+        if (getWorld().isClient || isGoalLocked()) {
             return;
         }
-        double lookU = field.vecToLocalU(lookWorldX, lookWorldZ);
-        double lookW = field.vecToLocalW(lookWorldX, lookWorldZ);
-        boolean ok = possession.executeKick(player.getUuid(), action, charge,
+        boolean ok = tryActorKick(player, action, charge, lookWorldX, lookWorldZ, pitchDeg, yawSwipeDegPerTick);
+        if (ok && action == SoccerPossessionState.KickAction.PASS && player instanceof ServerPlayerEntity) {
+            Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
+            if (bridge != null) {
+                bridge.onPlayerPass((ServerWorld) getWorld(), (ServerPlayerEntity) player, this);
+            }
+        }
+    }
+
+    /** Unified kick interface reused by players and compat-maid/soccer tactical AI. */
+    public boolean tryActorKick(LivingEntity actor, SoccerPossessionState.KickAction action,
+                                float charge, double lookWorldX, double lookWorldZ,
+                                double pitchDeg, float yawSwipeDegPerTick) {
+        if (getWorld().isClient || actor == null || isGoalLocked()) {
+            return false;
+        }
+        double lookU = fieldBound ? field.vecToLocalU(lookWorldX, lookWorldZ) : lookWorldX;
+        double lookW = fieldBound ? field.vecToLocalW(lookWorldX, lookWorldZ) : lookWorldZ;
+        boolean ok = possession.executeKick(actor.getUuid(), action, charge,
                 lookU, lookW, pitchDeg, yawSwipeDegPerTick, sim, age);
         if (!ok) {
-            return;
+            return false;
         }
-        // Restrained crisp kick audio.
+        if (matchMode.mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT
+                && matchMode.phase() == SoccerMatchMode.Phase.PENALTY_AIMING
+                && action != SoccerPossessionState.KickAction.STOP) {
+            matchMode.markPenaltyKicked();
+            penaltyFlightTicks = 0;
+        }
         ServerWorld sw = (ServerWorld) getWorld();
         if (action == SoccerPossessionState.KickAction.PASS) {
             sw.playSound(null, getX(), getY(), getZ(),
@@ -213,6 +427,66 @@ public final class SoccerBallEntity extends Entity {
                     SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS, 0.30F, 0.65F);
         }
         syncEntityFromSim(true);
+        return true;
+    }
+
+    /** Unified reception/steal interface reused by players and compat-maid/soccer tactical AI. */
+    public boolean tryActorAcquireOrSteal(LivingEntity actor, boolean shield, boolean sprint) {
+        if (getWorld().isClient || actor == null || isGoalLocked()) {
+            return false;
+        }
+        double au = fieldBound ? field.toLocalU(actor.getX(), actor.getZ()) : actor.getX();
+        double aw = fieldBound ? field.toLocalW(actor.getX(), actor.getZ()) : actor.getZ();
+        Vec3d av = actor.getVelocity().multiply(20.0);
+        double avu = fieldBound ? field.vecToLocalU(av.x, av.z) : av.x;
+        double avw = fieldBound ? field.vecToLocalW(av.x, av.z) : av.z;
+        double dist = Math.hypot(sim.u - au, sim.w - aw);
+        double localY = fieldBound ? sim.y : (sim.y - actor.getY());
+        boolean ok = possession.tryAcquire(actor.getUuid(), avu, avw, shield, sprint, dist, localY, sim, age);
+        if (ok) {
+            ServerWorld sw = (ServerWorld) getWorld();
+            sw.playSound(null, getX(), getY(), getZ(),
+                    SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS,
+                    shield ? 0.24F : 0.32F, shield ? 0.68F : 0.82F);
+            syncEntityFromSim(true);
+        }
+        return ok;
+    }
+
+    /** Unified goalkeeper deflection/save interface (never guarantees 100% save). */
+    public boolean tryActorSave(LivingEntity gk, double reachRadius, double reachHeight, double deflectOutU) {
+        if (getWorld().isClient || gk == null || isGoalLocked() || !fieldBound) {
+            return false;
+        }
+        double gu = field.toLocalU(gk.getX(), gk.getZ());
+        double gw = field.toLocalW(gk.getX(), gk.getZ());
+        double dist = Math.hypot(sim.u - gu, sim.w - gw);
+        if (dist > reachRadius || sim.y > reachHeight) {
+            return false;
+        }
+        // Only deflect shots moving toward the defended goal line.
+        if (deflectOutU > 0.0 && sim.vu >= -1.0) {
+            return false;
+        }
+        if (deflectOutU < 0.0 && sim.vu <= 1.0) {
+            return false;
+        }
+        double sideSign = sim.w >= gw ? 1.0 : -1.0;
+        sim.vu = deflectOutU * (7.0 + Math.min(6.0, Math.abs(sim.vu) * 0.25));
+        sim.vw = sideSign * (4.5 + Math.min(3.5, Math.abs(sim.vw) * 0.4));
+        sim.vy = Math.max(1.8, sim.vy * 0.45);
+        sim.onGround = false;
+        possession.reset(age);
+        ServerWorld sw = (ServerWorld) getWorld();
+        sw.playSound(null, getX(), getY(), getZ(),
+                SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS, 0.48F, 1.05F);
+        sw.spawnParticles(ParticleTypes.CLOUD, getX(), getY() + 0.15, getZ(), 5, 0.15, 0.12, 0.15, 0.04);
+        if (matchMode.mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT
+                && matchMode.phase() == SoccerMatchMode.Phase.PENALTY_IN_FLIGHT) {
+            matchMode.resolvePenaltyAttempt(SoccerMatchMode.PenaltyOutcome.SAVED);
+        }
+        syncEntityFromSim(true);
+        return true;
     }
 
     public void acceptClientMotion(int revision, Vec3d pos, Vec3d velMs, Vec3d spinRad,
@@ -220,23 +494,44 @@ public final class SoccerBallEntity extends Entity {
         if (revision < clientMotionRevision) {
             return;
         }
+        double oldHx = clientVelMs.x;
+        double oldHz = clientVelMs.z;
+        double oldHSpd = Math.hypot(oldHx, oldHz);
+        double newHSpd = Math.hypot(velMs.x, velMs.z);
+        boolean sharpChange = false;
+        if (oldHSpd > 0.8 && newHSpd > 0.8) {
+            double cosA = (oldHx * velMs.x + oldHz * velMs.z) / (oldHSpd * newHSpd);
+            if (cosA < 0.80) {
+                sharpChange = true;
+            }
+        }
+        if (Math.abs(newHSpd - oldHSpd) > 2.2) {
+            sharpChange = true;
+        }
+
         clientMotionRevision = revision;
         clientMotionGraceTicks = 2;
         clientVelMs = velMs;
         clientSpinRad = spinRad;
-        clientGrounded = (pos.y <= fieldSpec().originY + 0.035) && Math.abs(velMs.y) < 0.85;
+        clientSnapPending = sharpChange;
+        if (isFieldBound()) {
+            clientGrounded = (pos.y <= fieldSpec().originY + 0.035) && Math.abs(velMs.y) < 0.85;
+        } else {
+            clientGrounded = Math.abs(velMs.y) < 0.35;
+        }
         dataTracker.set(SYNC_MODE, mode);
         dataTracker.set(CARRIER_ID, carrierId);
         dataTracker.set(SCORE_RED, red);
         dataTracker.set(SCORE_BLUE, blue);
         clientTrackedPos = pos;
         hasClientTrackedPos = true;
-        if (getPos().squaredDistanceTo(pos) > 4.5) {
+        if (getPos().squaredDistanceTo(pos) > 4.5 || (sharpChange && getPos().squaredDistanceTo(pos) > 1.2)) {
             setPosition(pos.x, pos.y, pos.z);
             prevX = pos.x;
             prevY = pos.y;
             prevZ = pos.z;
             hasClientTrackedPos = false;
+            clientSnapPending = false;
         }
     }
 
@@ -263,31 +558,75 @@ public final class SoccerBallEntity extends Entity {
             tickClient();
             return;
         }
-        if (!fieldBound) {
-            SoccerFieldSpec found = findNearestField(getWorld(), getPos(), 32.0);
-            if (found != null) {
-                bindField(found);
-            } else {
-                bindField(SoccerFieldSpec.standard(getX(), getY(), getZ(), true));
-            }
-            sim.setPosition(field.toLocalU(getX(), getZ()),
-                    Math.max(field.ballRadius, field.toLocalY(getY() + field.ballRadius)),
-                    field.toLocalW(getX(), getZ()));
-        }
 
         ServerWorld sw = (ServerWorld) getWorld();
-        if (rules.tick()) {
+        if (!simInitialized) {
+            syncSimFromEntityPos();
+        }
+        if (!fieldBound && age % 10 == 0) {
+            // Only bind if the free ball genuinely enters an existing built pitch (never fabricate an imaginary pitch).
+            SoccerFieldSpec found = findNearestField(sw, getPos(), 24.0);
+            if (found != null && found.isInsidePitchOrGoals(getX(), getY(), getZ(), 0.0)) {
+                bindField(found);
+            }
+        }
+
+        // Advance match state machine (3v3 / penalty shootout) or Stage 1 sandbox rules.
+        if (matchMode.mode() != SoccerMatchMode.Mode.SANDBOX) {
+            SoccerMatchMode.TickEvent mEvent = matchMode.tick();
+            if (mEvent == SoccerMatchMode.TickEvent.KICKOFF_RESET) {
+                resetToCenter();
+                return;
+            }
+            if (mEvent == SoccerMatchMode.TickEvent.NEXT_PENALTY_KICK) {
+                resetToPenaltySpot(matchMode.currentPenaltyDefendingGoalSide(), false);
+                return;
+            }
+            if (mEvent == SoccerMatchMode.TickEvent.MATCH_FINISHED) {
+                playVictoryChime(sw);
+                broadcastResultMessage(sw, matchMode.winnerTeam());
+                Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
+                if (bridge != null) {
+                    bridge.onMatchFinished(sw, this, matchMode.winnerTeam());
+                }
+                pushTrackedState(true);
+            } else if (mEvent == SoccerMatchMode.TickEvent.PENALTY_TIMEOUT_MISS
+                    || mEvent == SoccerMatchMode.TickEvent.PENALTY_FLIGHT_MISS) {
+                pushTrackedState(true);
+            }
+            Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
+            if (bridge != null) {
+                bridge.tickMatch(sw, this);
+            }
+        } else if (rules.tick()) {
             resetToCenter();
             return;
         }
 
         possession.tickClock(age);
-        if (!rules.isGoalLocked()) {
-            updatePossession(sw);
+        boolean forceSync = false;
+        if (!isGoalLocked()) {
+            forceSync = updatePossession(sw);
         }
 
-        SoccerPhysics.stepTick(sim, field, !rules.isGoalLocked(), tickEvents, physicsScratch);
-        boolean forceSync = false;
+        if (fieldBound) {
+            SoccerPhysics.stepTick(sim, field, !isGoalLocked(), tickEvents, physicsScratch);
+        } else {
+            // Unbound free ball: query strictly tiny local AABB of loaded world blocks.
+            double r = FREE_WORLD_FRAME.ballRadius;
+            SoccerFreeBallCollision.stepTick(sim, r,
+                    (minX, minY, minZ, maxX, maxY, maxZ, out) ->
+                            collectWorldBoxes(sw, minX, minY, minZ, maxX, maxY, maxZ, out),
+                    scratchBoxes, tickEvents);
+            // Stop void fall gracefully without ever destroying normal off-field balls.
+            if (sim.y < sw.getBottomY() - 16.0) {
+                sim.y = sw.getBottomY() - 16.0;
+                sim.vy = 0.0;
+                sim.vu = 0.0;
+                sim.vw = 0.0;
+            }
+        }
+
         for (SoccerPhysics.Event ev : tickEvents) {
             switch (ev.kind) {
                 case POST_HIT:
@@ -331,47 +670,120 @@ public final class SoccerBallEntity extends Entity {
                     break;
                 case GOAL_SCORED:
                     forceSync = true;
-                    rules.recordGoal(ev.scoringTeam);
-                    possession.enterGoalLock(age);
-                    sw.playSound(null, getX(), getY(), getZ(),
-                            SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), SoundCategory.PLAYERS, 0.58F, 1.0F);
-                    sw.playSound(null, getX(), getY(), getZ(),
-                            SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), SoundCategory.PLAYERS, 0.52F, 1.25F);
-                    sw.spawnParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 0.5, getZ(),
-                            18, 0.9, 0.5, 0.9, 0.06);
+                    onGoalScored(sw, ev.scoringTeam);
                     break;
                 default:
                     break;
             }
         }
 
-        // Recover if ball somehow cleared the low fence far away.
-        if (Math.abs(sim.u) > field.halfLength + field.goalDepth + 12.0
+        // Penalty in-flight miss detection (ball missed wide/over endline or stopped before goal line).
+        if (matchMode.mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT
+                && matchMode.phase() == SoccerMatchMode.Phase.PENALTY_IN_FLIGHT) {
+            penaltyFlightTicks++;
+            if (penaltyFlightTicks >= 8
+                    && ((Math.abs(sim.u) > field.halfLength + 0.4 && !sim.inNet)
+                    || (sim.speed() < 0.35 && sim.y <= field.ballRadius + 0.15))) {
+                matchMode.resolvePenaltyAttempt(SoccerMatchMode.PenaltyOutcome.MISSED);
+                forceSync = true;
+            }
+        }
+
+        // Recover ONLY pitch-bound balls if cleared low fence far away. Free balls stay free forever!
+        if (fieldBound && (Math.abs(sim.u) > field.halfLength + field.goalDepth + 12.0
                 || Math.abs(sim.w) > field.halfWidth + 12.0
-                || sim.y < -6.0) {
+                || sim.y < -6.0)) {
             resetToCenter();
             return;
         }
 
         ticksSinceSync++;
         double spd = sim.speed();
-        boolean controlled = possession.state() == SoccerPossessionState.State.CONTROLLED;
-        int interval = (spd > 6.0 || controlled) ? 1 : (spd > 0.05 ? 2 : 10);
+        int interval = spd > 6.0 ? 1 : (spd > 0.05 ? 2 : 10);
         syncEntityFromSim(forceSync || ticksSinceSync >= interval);
     }
 
-    private void updatePossession(ServerWorld sw) {
+    private void onGoalScored(ServerWorld sw, int scoringTeam) {
+        if (matchMode.mode() == SoccerMatchMode.Mode.MATCH_3V3) {
+            if (!matchMode.recordMatchGoal(scoringTeam)) {
+                return;
+            }
+        } else if (matchMode.mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT) {
+            if (matchMode.phase() == SoccerMatchMode.Phase.PENALTY_IN_FLIGHT) {
+                matchMode.resolvePenaltyAttempt(SoccerMatchMode.PenaltyOutcome.GOAL);
+            } else {
+                return;
+            }
+        } else {
+            rules.recordGoal(scoringTeam);
+        }
+        possession.enterGoalLock(age);
+        playGoalChime(sw);
+        Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
+        if (bridge != null) {
+            bridge.onMatchGoal(sw, this, scoringTeam);
+        }
+    }
+
+    private void playGoalChime(ServerWorld sw) {
+        sw.playSound(null, getX(), getY(), getZ(),
+                SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), SoundCategory.PLAYERS, 0.58F, 1.0F);
+        sw.playSound(null, getX(), getY(), getZ(),
+                SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), SoundCategory.PLAYERS, 0.52F, 1.25F);
+        sw.spawnParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 0.5, getZ(),
+                18, 0.9, 0.5, 0.9, 0.06);
+    }
+
+    private void playVictoryChime(ServerWorld sw) {
+        sw.playSound(null, getX(), getY(), getZ(),
+                SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), SoundCategory.PLAYERS, 0.62F, 1.2F);
+        sw.playSound(null, getX(), getY(), getZ(),
+                SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), SoundCategory.PLAYERS, 0.55F, 1.5F);
+    }
+
+    private void broadcastResultMessage(ServerWorld sw, int winnerTeam) {
+        String key = winnerTeam == SoccerFieldSpec.TEAM_RED
+                ? "hud.ballsports.soccer.winner_red"
+                : (winnerTeam == SoccerFieldSpec.TEAM_BLUE
+                ? "hud.ballsports.soccer.winner_blue"
+                : "hud.ballsports.soccer.winner_draw");
+        Text msg = Text.translatable(key).formatted(Formatting.GOLD, Formatting.BOLD);
+        for (ServerPlayerEntity p : sw.getPlayers()) {
+            if (p != null && p.squaredDistanceTo(this) <= 48.0 * 48.0) {
+                p.sendMessage(msg, false);
+            }
+        }
+    }
+
+    private boolean updatePossession(ServerWorld sw) {
+        boolean forceSync = false;
         Box box = getBoundingBox().expand(3.2, 2.0, 3.2);
-        List<PlayerEntity> nearby = LoadedArea.entities(sw, PlayerEntity.class, box,
+        List<PlayerEntity> nearbyPlayers = LoadedArea.entities(sw, PlayerEntity.class, box,
                 p -> p != null && p.isAlive() && !p.isSpectator());
 
+        // Merge player candidates with O(<=6) active match maids from compat-maid bridge (zero LivingEntity scan).
+        Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
+        List<LivingEntity> matchActors = bridge != null && matchMode.mode() != SoccerMatchMode.Mode.SANDBOX
+                ? bridge.activeMatchActors(sw, this)
+                : null;
+
         UUID carrierId = possession.carrierId();
-        PlayerEntity carrier = null;
+        LivingEntity carrier = null;
         if (carrierId != null) {
-            for (PlayerEntity p : nearby) {
+            for (PlayerEntity p : nearbyPlayers) {
                 if (p.getUuid().equals(carrierId)) {
                     carrier = p;
                     break;
+                }
+            }
+            if (carrier == null && matchActors != null) {
+                for (int i = 0; i < matchActors.size(); i++) {
+                    LivingEntity m = matchActors.get(i);
+                    if (m != null && m.isAlive() && m.getUuid().equals(carrierId)
+                            && m.squaredDistanceTo(this) <= 4.0 * 4.0) {
+                        carrier = m;
+                        break;
+                    }
                 }
             }
             if (carrier == null) {
@@ -379,30 +791,45 @@ public final class SoccerBallEntity extends Entity {
             }
         }
 
-        // Allow closest contesting player to acquire or steal according to cooldown rules.
-        PlayerEntity best = null;
+        // Allow closest contesting player (or match maid during 3v3) to acquire/steal.
+        LivingEntity best = null;
         double bestDist = Double.MAX_VALUE;
-        for (PlayerEntity p : nearby) {
-            double pu = field.toLocalU(p.getX(), p.getZ());
-            double pw = field.toLocalW(p.getX(), p.getZ());
+        for (PlayerEntity p : nearbyPlayers) {
+            double pu = fieldBound ? field.toLocalU(p.getX(), p.getZ()) : p.getX();
+            double pw = fieldBound ? field.toLocalW(p.getX(), p.getZ()) : p.getZ();
             double d = Math.hypot(sim.u - pu, sim.w - pw);
             if (d < bestDist && possession.canAcquire(p.getUuid(), age) && !p.getUuid().equals(possession.carrierId())) {
                 bestDist = d;
                 best = p;
             }
         }
+        if (matchActors != null && matchMode.mode() == SoccerMatchMode.Mode.MATCH_3V3) {
+            for (int i = 0; i < matchActors.size(); i++) {
+                LivingEntity m = matchActors.get(i);
+                if (m == null || !m.isAlive()) continue;
+                double mu = fieldBound ? field.toLocalU(m.getX(), m.getZ()) : m.getX();
+                double mw = fieldBound ? field.toLocalW(m.getX(), m.getZ()) : m.getZ();
+                double d = Math.hypot(sim.u - mu, sim.w - mw);
+                if (d < bestDist && possession.canAcquire(m.getUuid(), age) && !m.getUuid().equals(possession.carrierId())) {
+                    bestDist = d;
+                    best = m;
+                }
+            }
+        }
 
         if (best != null) {
-            double pu = field.toLocalU(best.getX(), best.getZ());
-            double pw = field.toLocalW(best.getX(), best.getZ());
+            double pu = fieldBound ? field.toLocalU(best.getX(), best.getZ()) : best.getX();
+            double pw = fieldBound ? field.toLocalW(best.getX(), best.getZ()) : best.getZ();
             Vec3d pv = best.getVelocity().multiply(20.0);
-            double pvu = field.vecToLocalU(pv.x, pv.z);
-            double pvw = field.vecToLocalW(pv.x, pv.z);
+            double pvu = fieldBound ? field.vecToLocalU(pv.x, pv.z) : pv.x;
+            double pvw = fieldBound ? field.vecToLocalW(pv.x, pv.z) : pv.z;
             double dist = Math.hypot(sim.u - pu, sim.w - pw);
+            double localY = fieldBound ? sim.y : (sim.y - best.getY());
             boolean acquired = possession.tryAcquire(best.getUuid(), pvu, pvw,
-                    best.isSneaking(), best.isSprinting(), dist, sim.y, sim, age);
+                    best.isSneaking(), best.isSprinting(), dist, localY, sim, age);
             if (acquired) {
                 carrier = best;
+                forceSync = true;
                 sw.playSound(null, getX(), getY(), getZ(),
                         SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS,
                         best.isSneaking() ? 0.24F : 0.32F, best.isSneaking() ? 0.68F : 0.82F);
@@ -410,28 +837,44 @@ public final class SoccerBallEntity extends Entity {
         }
 
         if (carrier != null && carrier.getUuid().equals(possession.carrierId())) {
-            double cu = field.toLocalU(carrier.getX(), carrier.getZ());
-            double cw = field.toLocalW(carrier.getX(), carrier.getZ());
+            double cu = fieldBound ? field.toLocalU(carrier.getX(), carrier.getZ()) : carrier.getX();
+            double cw = fieldBound ? field.toLocalW(carrier.getX(), carrier.getZ()) : carrier.getZ();
             Vec3d cv = carrier.getVelocity().multiply(20.0);
-            double cvu = field.vecToLocalU(cv.x, cv.z);
-            double cvw = field.vecToLocalW(cv.x, cv.z);
+            double cvu = fieldBound ? field.vecToLocalU(cv.x, cv.z) : cv.x;
+            double cvw = fieldBound ? field.vecToLocalW(cv.x, cv.z) : cv.z;
             Vec3d look = Vec3d.fromPolar(0.0F, carrier.getYaw());
-            double lu = field.vecToLocalU(look.x, look.z);
-            double lw = field.vecToLocalW(look.x, look.z);
-            boolean touched = possession.applySoftDribble(sim, cu, cw, cvu, cvw, lu, lw,
+            double lu = fieldBound ? field.vecToLocalU(look.x, look.z) : look.x;
+            double lw = fieldBound ? field.vecToLocalW(look.x, look.z) : look.z;
+            SoccerPossessionState.TouchResult touch = possession.applyDribbleTouch(
+                    sim, cu, cw, cvu, cvw, lu, lw,
                     carrier.isSneaking(), carrier.isSprinting(), age);
-            if (touched) {
+            if (touch == SoccerPossessionState.TouchResult.PUSH) {
+                forceSync = true;
                 sw.playSound(null, getX(), getY(), getZ(),
                         SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS, 0.22F,
-                        carrier.isSprinting() ? 0.92F : 0.76F);
+                        carrier.isSprinting() ? 0.92F : (carrier.isSneaking() ? 0.68F : 0.78F));
+            } else if (touch == SoccerPossessionState.TouchResult.CUTBACK) {
+                forceSync = true;
+                sw.playSound(null, getX(), getY(), getZ(),
+                        SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS, 0.30F, 1.12F);
+                sw.playSound(null, getX(), getY(), getZ(),
+                        SoundEvents.BLOCK_GRASS_STEP, SoundCategory.PLAYERS, 0.26F, 0.95F);
+                scratchBlockPos.set((int) Math.floor(getX()), (int) Math.floor(getY() - 0.12), (int) Math.floor(getZ()));
+                BlockState under = LoadedBlocks.stateIfLoaded(sw, scratchBlockPos);
+                BlockState chip = (under != null && !under.isAir()) ? under : Blocks.GRASS_BLOCK.getDefaultState();
+                int count = carrier.isSprinting() ? 7 : (carrier.isSneaking() ? 3 : 5);
+                sw.spawnParticles(new BlockStateParticleEffect(ParticleTypes.BLOCK, chip),
+                        getX(), getY() + 0.06, getZ(), count, 0.14, 0.04, 0.14, 0.05);
             }
         }
+        return forceSync;
     }
 
-    private void syncEntityFromSim(boolean broadcast) {
-        double wx = field.toWorldX(sim.u, sim.w);
-        double wy = field.toWorldY(sim.y - field.ballRadius);
-        double wz = field.toWorldZ(sim.u, sim.w);
+    public void syncEntityFromSim(boolean broadcast) {
+        double r = field.ballRadius;
+        double wx = fieldBound ? field.toWorldX(sim.u, sim.w) : sim.u;
+        double wy = fieldBound ? field.toWorldY(sim.y - r) : (sim.y - r);
+        double wz = fieldBound ? field.toWorldZ(sim.u, sim.w) : sim.w;
         setPosition(wx, wy, wz);
         Vec3d velBlockPerTick = getWorldVelocityMs().multiply(SoccerPhysics.TICK_DT);
         setVelocity(velBlockPerTick);
@@ -443,19 +886,21 @@ public final class SoccerBallEntity extends Entity {
         }
     }
 
-    private void pushTrackedState() {
-        pushTrackedState(true);
-    }
-
     private void pushTrackedState(boolean updateSpinTracker) {
         dataTracker.set(SYNC_MODE, possession.packedSyncMode());
         dataTracker.set(CARRIER_ID, carrierEntityId());
-        dataTracker.set(SCORE_RED, rules.scoreRed());
-        dataTracker.set(SCORE_BLUE, rules.scoreBlue());
+        dataTracker.set(SCORE_RED, scoreRed());
+        dataTracker.set(SCORE_BLUE, scoreBlue());
+        dataTracker.set(FIELD_BOUND, fieldBound);
+        dataTracker.set(MATCH_MODE, matchMode.mode().id);
+        int meta = matchMode.packHudMeta();
+        if (dataTracker.get(MATCH_META) != meta) {
+            dataTracker.set(MATCH_META, meta);
+        }
         if (updateSpinTracker) {
-            float sx = (float) field.vecToWorldX(sim.wu, sim.ww);
+            float sx = (float) (fieldBound ? field.vecToWorldX(sim.wu, sim.ww) : sim.wu);
             float sy = (float) sim.wy;
-            float sz = (float) field.vecToWorldZ(sim.wu, sim.ww);
+            float sz = (float) (fieldBound ? field.vecToWorldZ(sim.wu, sim.ww) : sim.ww);
             Vector3f prev = dataTracker.get(SPIN);
             float dx = sx - prev.x;
             float dy = sy - prev.y;
@@ -487,52 +932,149 @@ public final class SoccerBallEntity extends Entity {
             spinQuat.premul(scratchDeltaQuat).normalize();
         }
 
+        boolean bound = isFieldBound();
         SoccerFieldSpec spec = fieldSpec();
         SoccerPhysics.BallState pred = scratchClientPred;
         pred.scoringTeam = SoccerFieldSpec.TEAM_NONE;
         pred.inNet = false;
-        pred.setPosition(
-                spec.toLocalU(getX(), getZ()),
-                Math.max(spec.ballRadius, spec.toLocalY(getY() + spec.ballRadius)),
-                spec.toLocalW(getX(), getZ()));
-        pred.setVelocity(
-                spec.vecToLocalU(clientVelMs.x, clientVelMs.z),
-                clientVelMs.y,
-                spec.vecToLocalW(clientVelMs.x, clientVelMs.z));
-        pred.setSpin(
-                spec.vecToLocalU(clientSpinRad.x, clientSpinRad.z),
-                clientSpinRad.y,
-                spec.vecToLocalW(clientSpinRad.x, clientSpinRad.z));
-        pred.onGround = clientGrounded;
 
-        SoccerPhysics.stepClientPrediction(pred, spec, clientGrounded);
-        clientGrounded = pred.onGround;
-        clientVelMs = new Vec3d(
-                spec.vecToWorldX(pred.vu, pred.vw),
-                pred.vy,
-                spec.vecToWorldZ(pred.vu, pred.vw));
+        Vec3d predictedPos;
+        if (bound) {
+            pred.setPosition(
+                    spec.toLocalU(getX(), getZ()),
+                    Math.max(spec.ballRadius, spec.toLocalY(getY() + spec.ballRadius)),
+                    spec.toLocalW(getX(), getZ()));
+            pred.setVelocity(
+                    spec.vecToLocalU(clientVelMs.x, clientVelMs.z),
+                    clientVelMs.y,
+                    spec.vecToLocalW(clientVelMs.x, clientVelMs.z));
+            pred.setSpin(
+                    spec.vecToLocalU(clientSpinRad.x, clientSpinRad.z),
+                    clientSpinRad.y,
+                    spec.vecToLocalW(clientSpinRad.x, clientSpinRad.z));
+            pred.onGround = clientGrounded;
 
-        Vec3d predictedPos = new Vec3d(
-                spec.toWorldX(pred.u, pred.w),
-                spec.toWorldY(pred.y - spec.ballRadius),
-                spec.toWorldZ(pred.u, pred.w));
+            SoccerPhysics.stepClientPrediction(pred, spec, clientGrounded);
+            clientGrounded = pred.onGround;
+            clientVelMs = new Vec3d(
+                    spec.vecToWorldX(pred.vu, pred.vw),
+                    pred.vy,
+                    spec.vecToWorldZ(pred.vu, pred.vw));
+            predictedPos = new Vec3d(
+                    spec.toWorldX(pred.u, pred.w),
+                    spec.toWorldY(pred.y - spec.ballRadius),
+                    spec.toWorldZ(pred.u, pred.w));
+        } else {
+            double r = FREE_WORLD_FRAME.ballRadius;
+            pred.setPosition(getX(), getY() + r, getZ());
+            pred.setVelocity(clientVelMs.x, clientVelMs.y, clientVelMs.z);
+            pred.setSpin(clientSpinRad.x, clientSpinRad.y, clientSpinRad.z);
+            pred.onGround = clientGrounded;
+            World w = getWorld();
+            SoccerFreeBallCollision.stepClientTick(pred, r,
+                    (minX, minY, minZ, maxX, maxY, maxZ, out) ->
+                            collectWorldBoxes(w, minX, minY, minZ, maxX, maxY, maxZ, out),
+                    scratchBoxes);
+            clientGrounded = pred.onGround;
+            clientVelMs = new Vec3d(pred.vu, pred.vy, pred.vw);
+            predictedPos = new Vec3d(pred.u, pred.y - r, pred.w);
+        }
 
         if (hasClientTrackedPos) {
             double errSq = predictedPos.squaredDistanceTo(clientTrackedPos);
-            if (errSq > 6.0) {
+            if (errSq > 6.0 || (clientSnapPending && errSq > 0.45)) {
                 predictedPos = clientTrackedPos;
             } else {
-                double blend = packedMode() > 0 && packedMode() < 4 ? 0.50 : 0.35;
+                // Crisp snap on cutback/kick velocity discontinuities to eliminate reverse rubberbanding.
+                double blend = clientSnapPending ? 0.85 : (packedMode() > 0 && packedMode() < 4 ? 0.42 : 0.35);
                 predictedPos = predictedPos.lerp(clientTrackedPos, blend);
             }
             hasClientTrackedPos = false;
+            clientSnapPending = false;
         }
-        // Clamp rendered ball strictly above turf surface.
-        double minY = spec.originY;
-        if (predictedPos.y < minY && spec.isInsidePitchOrGoals(predictedPos.x, minY, predictedPos.z, 1.0)) {
-            predictedPos = new Vec3d(predictedPos.x, minY, predictedPos.z);
+        if (bound) {
+            double minY = spec.originY;
+            if (predictedPos.y < minY && spec.isInsidePitchOrGoals(predictedPos.x, minY, predictedPos.z, 1.0)) {
+                predictedPos = new Vec3d(predictedPos.x, minY, predictedPos.z);
+            }
         }
         setPosition(predictedPos.x, predictedPos.y, predictedPos.z);
+    }
+
+    private void collectWorldBoxes(World world, double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ,
+                                   List<SoccerFreeBallCollision.ObstacleBox> out) {
+        int x0 = (int) Math.floor(minX);
+        int y0 = (int) Math.floor(minY);
+        int z0 = (int) Math.floor(minZ);
+        int x1 = (int) Math.floor(maxX);
+        int y1 = (int) Math.floor(maxY);
+        int z1 = (int) Math.floor(maxZ);
+        BlockPos.Mutable m = scratchBlockPos;
+        for (int bx = x0; bx <= x1; bx++) {
+            for (int bz = z0; bz <= z1; bz++) {
+                if (!world.isChunkLoaded(m.set(bx, y0, bz))) {
+                    continue;
+                }
+                for (int by = y0; by <= y1; by++) {
+                    m.set(bx, by, bz);
+                    BlockState st = world.getBlockState(m);
+                    if (st.isAir()) {
+                        continue;
+                    }
+                    VoxelShape shape = st.getCollisionShape(world, m);
+                    if (shape.isEmpty()) {
+                        continue;
+                    }
+                    final double rest;
+                    final double rollDecel;
+                    final double slideFriction;
+                    if (st.isOf(Blocks.SAND) || st.isOf(Blocks.RED_SAND) || st.isOf(Blocks.GRAVEL)
+                            || st.isOf(Blocks.SOUL_SAND) || st.isOf(Blocks.MUD)) {
+                        rest = SoccerFreeBallCollision.RESTITUTION_SAND;
+                        rollDecel = SoccerFreeBallCollision.ROLL_DECEL_SAND;
+                        slideFriction = SoccerFreeBallCollision.SLIDE_FRICTION_SAND;
+                    } else if (st.isIn(BlockTags.PLANKS) || st.isIn(BlockTags.LOGS) || st.isIn(BlockTags.WOODEN_SLABS)
+                            || st.isIn(BlockTags.WOODEN_STAIRS) || st.isIn(BlockTags.WOODEN_FENCES)) {
+                        rest = SoccerFreeBallCollision.RESTITUTION_WOOD;
+                        rollDecel = SoccerFreeBallCollision.ROLL_DECEL_WOOD;
+                        slideFriction = SoccerFreeBallCollision.SLIDE_FRICTION_WOOD;
+                    } else if (st.isIn(BlockTags.BASE_STONE_OVERWORLD) || st.isIn(BlockTags.STONE_BRICKS)
+                            || st.isIn(BlockTags.WALLS) || st.isIn(BlockTags.TERRACOTTA)
+                            || st.isOf(Blocks.STONE_SLAB) || st.isOf(Blocks.SMOOTH_STONE_SLAB)
+                            || st.isOf(Blocks.COBBLESTONE_SLAB) || st.isOf(Blocks.LIME_CONCRETE)
+                            || st.isOf(Blocks.GREEN_CONCRETE) || st.isOf(Blocks.WHITE_CONCRETE)
+                            || st.isOf(Blocks.GRAY_CONCRETE) || st.isOf(Blocks.LIGHT_GRAY_CONCRETE)
+                            || st.isOf(Blocks.IRON_BARS)) {
+                        rest = SoccerFreeBallCollision.RESTITUTION_STONE;
+                        rollDecel = SoccerFreeBallCollision.ROLL_DECEL_STONE;
+                        slideFriction = SoccerFreeBallCollision.SLIDE_FRICTION_STONE;
+                    } else if (st.isOf(Blocks.DIRT) || st.isOf(Blocks.COARSE_DIRT) || st.isOf(Blocks.ROOTED_DIRT)
+                            || st.isOf(Blocks.PODZOL) || st.isOf(Blocks.FARMLAND)) {
+                        rest = SoccerFreeBallCollision.RESTITUTION_DIRT;
+                        rollDecel = SoccerFreeBallCollision.ROLL_DECEL_DIRT;
+                        slideFriction = SoccerFreeBallCollision.SLIDE_FRICTION_DIRT;
+                    } else {
+                        rest = SoccerFreeBallCollision.RESTITUTION_TURF;
+                        rollDecel = SoccerFreeBallCollision.ROLL_DECEL_TURF;
+                        slideFriction = SoccerFreeBallCollision.SLIDE_FRICTION_TURF;
+                    }
+                    final int fbx = bx, fby = by, fbz = bz;
+                    shape.forEachBox((sMinX, sMinY, sMinZ, sMaxX, sMaxY, sMaxZ) -> {
+                        double wx0 = fbx + sMinX;
+                        double wy0 = fby + sMinY;
+                        double wz0 = fbz + sMinZ;
+                        double wx1 = fbx + sMaxX;
+                        double wy1 = fby + sMaxY;
+                        double wz1 = fbz + sMaxZ;
+                        if (wx1 >= minX && wx0 <= maxX && wy1 >= minY && wy0 <= maxY && wz1 >= minZ && wz0 <= maxZ) {
+                            out.add(new SoccerFreeBallCollision.ObstacleBox(
+                                    wx0, wy0, wz0, wx1, wy1, wz1, rest, rollDecel, slideFriction));
+                        }
+                    });
+                }
+            }
+        }
     }
 
     public static SoccerFieldSpec findNearestField(World world, Vec3d near, double radius) {
@@ -580,8 +1122,11 @@ public final class SoccerBallEntity extends Entity {
                     nbt.getDouble("OriginY"),
                     nbt.getDouble("OriginZ"),
                     nbt.getBoolean("AlongX")));
+        } else {
+            bindFreeWorld();
         }
         rules.loadScores(nbt.getInt("ScoreRed"), nbt.getInt("ScoreBlue"));
-        pushTrackedState();
+        simInitialized = false;
+        pushTrackedState(true);
     }
 }

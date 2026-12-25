@@ -165,6 +165,17 @@ public final class SoccerPitchBuilderItem extends Item {
                 && field.isInsidePitchOrGoals(player.getX(), centerFloor.getY(), player.getZ(), 1.5)) {
             player.requestTeleport(player.getX(), turfTopY + 0.02, player.getZ());
         }
+        if (player != null && !world.isClient) {
+            net.minecraft.text.MutableText btn3v3 = Text.translatable("message.ballsports.soccer.btn_start_3v3")
+                    .formatted(Formatting.GREEN, Formatting.UNDERLINE)
+                    .styled(s -> s.withClickEvent(new net.minecraft.text.ClickEvent(
+                            net.minecraft.text.ClickEvent.Action.RUN_COMMAND, "/soccer match 3v3")));
+            net.minecraft.text.MutableText btnPen = Text.translatable("message.ballsports.soccer.btn_start_penalty")
+                    .formatted(Formatting.GOLD, Formatting.UNDERLINE)
+                    .styled(s -> s.withClickEvent(new net.minecraft.text.ClickEvent(
+                            net.minecraft.text.ClickEvent.Action.RUN_COMMAND, "/soccer penalty")));
+            player.sendMessage(btn3v3.append(Text.literal("   ")).append(btnPen), false);
+        }
         return true;
     }
 
