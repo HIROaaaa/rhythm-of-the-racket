@@ -445,4 +445,51 @@ public class MoleRouletteV130FeaturesTest {
         }
         assertEquals(10000, completed);
     }
+
+    @Test
+    void rendererAndHudRemoveRedundantFloatingLabelsWhileKeepingCoreVisuals() throws Exception {
+        String renderer = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/client/MoleRouletteRenderer.java")),
+                StandardCharsets.UTF_8);
+        assertFalse(renderer.contains("drawFloatingLabel"));
+        assertFalse(renderer.contains("flushLabel"));
+        assertFalse(renderer.contains("hpPips"));
+        assertFalse(renderer.contains("getBadgeCode"));
+        assertFalse(renderer.contains("\"P1\""));
+        assertFalse(renderer.contains("\"P2\""));
+        assertFalse(renderer.contains("spectator.real_marker"));
+        assertFalse(renderer.contains("spectator.aim_marker"));
+        assertFalse(renderer.contains("pending_blocked"));
+        assertFalse(renderer.contains("TextRenderer textRenderer"));
+
+        assertTrue(renderer.contains("BOARD_Y"));
+        assertTrue(renderer.contains("isHoleExcluded") && renderer.contains("CROSS_Y"));
+        assertTrue(renderer.contains("isHoleSuspicious") && renderer.contains("BELL_Y"));
+        assertTrue(renderer.contains("displayedHp"));
+        assertTrue(renderer.contains("isSpectator"));
+        assertTrue(renderer.contains("painMark"));
+        assertTrue(renderer.contains("winnerMallet"));
+
+        String hud = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/client/MoleRouletteHud.java")),
+                StandardCharsets.UTF_8);
+        assertFalse(hud.contains("NUMBERS"));
+        assertFalse(hud.contains("clues["));
+        assertFalse(hud.contains("static String label("));
+
+        assertTrue(hud.contains("renderSpectatorHud"));
+        assertTrue(hud.contains("drawSideCard"));
+        assertTrue(hud.contains("drawAdaptiveHpBar"));
+        assertTrue(hud.contains("DISCARD_OVERFLOW"));
+        assertTrue(hud.contains("resolveBanner"));
+
+        String client = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/moleroulette/client/MoleRouletteClient.java")),
+                StandardCharsets.UTF_8);
+        String mcMixin = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/mixin/MinecraftClientMixin.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(client.contains("shouldShowSpectatorGlow"));
+        assertTrue(mcMixin.contains("shouldShowSpectatorGlow"));
+    }
 }
