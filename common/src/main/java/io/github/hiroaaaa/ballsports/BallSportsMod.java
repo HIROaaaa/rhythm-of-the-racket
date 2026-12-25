@@ -56,6 +56,7 @@ public final class BallSportsMod {
 		initialized = true;
 
 		Baseball.register();
+		io.github.hiroaaaa.ballsports.sport.soccer.Soccer.register();
 		io.github.hiroaaaa.ballsports.whacamole.WhacAMole.register();
 		io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.register();
 		ModItems.register();

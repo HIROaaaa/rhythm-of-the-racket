@@ -80,6 +80,8 @@ public final class BallSportsClient {
 		ClientPlatformHelper clientHelper = BallSportsServices.client();
 
 		clientHelper.registerEntityRenderer(() -> Baseball.ENTITY, BaseballRenderer::new);
+		clientHelper.registerEntityRenderer(() -> io.github.hiroaaaa.ballsports.sport.soccer.Soccer.BALL_ENTITY,
+				io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerBallRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
 		BallSportsClientSettings.onDiveDisabled = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::cancelDive;
 		EntityAnimCache.volleyPose = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::animate;
@@ -104,6 +106,8 @@ public final class BallSportsClient {
 				io.github.hiroaaaa.ballsports.mahjong.client.MahjongTableRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.BILLIARDS_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsTableRenderer::new);
+		clientHelper.registerBlockEntityRenderer(() -> io.github.hiroaaaa.ballsports.sport.soccer.Soccer.GOAL_NET_TYPE,
+				io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerNetRenderer::new);
 		clientHelper.registerHandledScreen(() -> io.github.hiroaaaa.ballsports.core.match.ScoreboardScreenHandler.TYPE, ScoreboardScreen::new);
 		clientHelper.registerHandledScreen(
 				() -> io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RacketWorkbenchScreenHandler.TYPE,
@@ -132,6 +136,7 @@ public final class BallSportsClient {
 		MaidVoiceSubtitleOverlay.register();
 		BuilderPreviewClient.register();
 		BattingClient.register();
+		io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.register();
 		io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient.register();
 		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.register();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongClientNetworking.register();

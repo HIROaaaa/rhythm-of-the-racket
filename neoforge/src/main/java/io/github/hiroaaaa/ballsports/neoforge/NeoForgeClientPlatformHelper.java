@@ -259,6 +259,11 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 					BlockEntityRendererFactory<T> nf = (BlockEntityRendererFactory<T>) (BlockEntityRendererFactory<?>)
 						(BlockEntityRendererFactory<io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity>) NeoForgeXiangqiTableRenderer::new;
 					event.registerBlockEntityRenderer(resolved, nf);
+				} else if (resolved == io.github.hiroaaaa.ballsports.sport.soccer.Soccer.GOAL_NET_TYPE) {
+					@SuppressWarnings("unchecked")
+					BlockEntityRendererFactory<T> nf = (BlockEntityRendererFactory<T>) (BlockEntityRendererFactory<?>)
+						(BlockEntityRendererFactory<io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity>) io.github.hiroaaaa.ballsports.neoforge.client.NeoForgeSoccerGoalNetRenderer::new;
+					event.registerBlockEntityRenderer(resolved, nf);
 				} else {
 					event.registerBlockEntityRenderer(resolved, factory);
 				}

@@ -1,0 +1,210 @@
+package io.github.hiroaaaa.ballsports.sport.soccer;
+
+import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.core.registry.Registrar;
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
+import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlock;
+import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
+import io.github.hiroaaaa.ballsports.sport.soccer.entity.SoccerBallEntity;
+import io.github.hiroaaaa.ballsports.sport.soccer.item.SoccerBallItem;
+import io.github.hiroaaaa.ballsports.sport.soccer.item.SoccerPitchBuilderItem;
+import net.minecraft.block.AbstractBlock;
+import net.minecraft.block.Block;
+import net.minecraft.block.entity.BlockEntityType;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.SpawnGroup;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.Item;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
+
+import java.util.List;
+
+/**
+ * Self-contained registration bootstrap for Soccer Stage 1 (mirrors Baseball.java).
+ * Zero new core -> sport dependencies; uses dedicated network channels and restrained vanilla sounds.
+ */
+public final class Soccer {
+    public static final Identifier ACTION_CHANNEL = BallSportsMod.id("soccer_action");
+    public static final Identifier MOTION_CHANNEL = BallSportsMod.id("soccer_motion");
+    public static final Identifier NET_HIT_CHANNEL = BallSportsMod.id("soccer_net_hit");
+
+    public static Block GOAL_NET;
+    public static BlockEntityType<SoccerGoalNetBlockEntity> GOAL_NET_TYPE;
+    public static Item BALL_ITEM;
+    public static Item PITCH_BUILDER;
+    public static EntityType<SoccerBallEntity> BALL_ENTITY;
+
+    private static boolean registered;
+
+    private Soccer() {
+    }
+
+    public static void register() {
+        if (registered) {
+            return;
+        }
+        registered = true;
+
+        Registrar.block("soccer_goal_net",
+                () -> new SoccerGoalNetBlock(AbstractBlock.Settings.create()
+                        .strength(1.5F, 6.0F)
+                        .nonOpaque()
+                        .noCollision()),
+                v -> GOAL_NET = v);
+
+        Registrar.blockEntityType("soccer_goal_net",
+                () -> BallSportsServices.PLATFORM.createBlockEntityType(
+                        SoccerGoalNetBlockEntity::new, GOAL_NET),
+                v -> GOAL_NET_TYPE = v);
+
+        Registrar.item("soccer_ball", SoccerBallItem::new, v -> BALL_ITEM = v);
+        Registrar.item("soccer_pitch_builder", SoccerPitchBuilderItem::new, v -> PITCH_BUILDER = v);
+
+        Registrar.entityType("soccer_ball",
+                () -> BallSportsServices.PLATFORM.createEntityType(
+                        SoccerBallEntity::new, SpawnGroup.MISC, 0.38F, 0.38F, 128, 1),
+                v -> BALL_ENTITY = v);
+
+        registerNetworkingAndEvents();
+    }
+
+    public static boolean isSoccerItem(PlayerEntity player) {
+        if (player == null) {
+            return false;
+        }
+        return player.getMainHandStack().isOf(BALL_ITEM)
+                || player.getMainHandStack().isOf(PITCH_BUILDER);
+    }
+
+    public static SoccerBallEntity findNearbyBall(PlayerEntity player, double radius) {
+        if (player == null || player.getWorld() == null) {
+            return null;
+        }
+        Box box = player.getBoundingBox().expand(radius, 8.0, radius);
+        List<SoccerBallEntity> list = LoadedArea.entities(player.getWorld(), SoccerBallEntity.class, box,
+                b -> b != null && b.isAlive());
+        SoccerBallEntity best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (SoccerBallEntity b : list) {
+            double d = b.squaredDistanceTo(player);
+            if (d < bestDistSq) {
+                bestDistSq = d;
+                best = b;
+            }
+        }
+        return best;
+    }
+
+    private static void registerNetworkingAndEvents() {
+        BallSportsServices.PLATFORM.registerC2S(ACTION_CHANNEL, (server, player, buf) -> {
+            final int entityId = buf.readVarInt();
+            final byte actionId = buf.readByte();
+            final float charge = buf.readFloat();
+            final float yawSwipeDegPerTick = buf.readFloat();
+            final float pitchDeg = buf.readFloat();
+            final float yawDeg = buf.readFloat();
+            server.execute(() -> handleAction(player, entityId, actionId, charge, yawSwipeDegPerTick, pitchDeg, yawDeg));
+        });
+
+        BallSportsServices.PLATFORM.registerPlayerBlockBreakBefore((world, player, pos, state, blockEntity) -> {
+            if (player == null) {
+                return true;
+            }
+            if (isSoccerItem(player)) {
+                return false;
+            }
+            // Protect turf/pitch blocks when an active player is playing bare-handed on a soccer pitch.
+            if (player.getMainHandStack().isEmpty()) {
+                SoccerBallEntity ball = findNearbyBall(player, 24.0);
+                if (ball != null && ball.fieldSpec().isInsidePitchOrGoals(
+                        player.getX(), player.getY(), player.getZ(), 1.5)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+        BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {
+            if (player == null || player.getWorld() == null) {
+                return;
+            }
+            SoccerBallEntity ball = findNearbyBall(player, 64.0);
+            if (ball != null) {
+                ball.onPlayerDisconnect(player.getUuid());
+            }
+        });
+    }
+
+    private static void handleAction(ServerPlayerEntity player, int entityId, byte actionId,
+                                     float rawCharge, float rawYawSwipe, float rawPitchDeg, float rawYawDeg) {
+        if (player == null || player.isSpectator() || !player.isAlive()) {
+            return;
+        }
+        if (!Float.isFinite(rawCharge) || !Float.isFinite(rawYawSwipe)
+                || !Float.isFinite(rawPitchDeg) || !Float.isFinite(rawYawDeg)) {
+            return;
+        }
+        net.minecraft.entity.Entity entity = entityId >= 0 ? player.getWorld().getEntityById(entityId) : null;
+        SoccerBallEntity ball = entity instanceof SoccerBallEntity
+                ? (SoccerBallEntity) entity
+                : findNearbyBall(player, 5.0);
+        if (ball == null || !ball.isAlive() || ball.getWorld() != player.getWorld()) {
+            return;
+        }
+        double distSq = ball.squaredDistanceTo(player);
+        boolean isCarrier = player.getUuid().equals(ball.carrierUuid());
+        if (!isCarrier && distSq > 4.2 * 4.2) {
+            return;
+        }
+        float charge = Math.max(0.0F, Math.min(1.0F, rawCharge));
+        float swipe = Math.max(-30.0F, Math.min(30.0F, rawYawSwipe));
+        SoccerPossessionState.KickAction action = SoccerPossessionState.KickAction.byId(actionId);
+        Vec3d look = Vec3d.fromPolar(0.0F, rawYawDeg);
+        ball.handleKickAction(player, action, charge, look.x, look.z, rawPitchDeg, swipe);
+    }
+
+    public static void broadcastMotion(SoccerBallEntity ball) {
+        Vec3d pos = ball.getPos();
+        Vec3d vel = ball.getWorldVelocityMs();
+        Vec3d spin = ball.getSpinRadPerSec();
+        byte mode = ball.packedMode();
+        int carrierId = ball.carrierEntityId();
+        int revision = ball.motionRevision();
+        int scoreRed = ball.scoreRed();
+        int scoreBlue = ball.scoreBlue();
+        int ballId = ball.getId();
+        for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(ball)) {
+            BallSportsServices.PLATFORM.sendToPlayer(p, MOTION_CHANNEL, buf -> {
+                buf.writeVarInt(ballId);
+                buf.writeVarInt(revision);
+                buf.writeDouble(pos.x).writeDouble(pos.y).writeDouble(pos.z);
+                buf.writeFloat((float) vel.x).writeFloat((float) vel.y).writeFloat((float) vel.z);
+                buf.writeFloat((float) spin.x).writeFloat((float) spin.y).writeFloat((float) spin.z);
+                buf.writeByte(mode);
+                buf.writeVarInt(carrierId);
+                buf.writeVarInt(scoreRed);
+                buf.writeVarInt(scoreBlue);
+            });
+        }
+    }
+
+    public static void broadcastNetHit(SoccerBallEntity ball, BlockPos goalPos,
+                                       double localU, double localY, double localW, double impactSpeed) {
+        for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(ball)) {
+            BallSportsServices.PLATFORM.sendToPlayer(p, NET_HIT_CHANNEL, buf -> {
+                buf.writeBlockPos(goalPos);
+                buf.writeFloat((float) localU);
+                buf.writeFloat((float) localY);
+                buf.writeFloat((float) localW);
+                buf.writeFloat((float) impactSpeed);
+            });
+        }
+    }
+}
