@@ -388,16 +388,6 @@ public final class MoleRouletteClientAnimator {
                 matrices.translate(jit[0], jit[1], jit[2]);
             }
         }
-        if (MolePose.hurting(anim.variant, anim.isHit, victim, anim.finale, t)) {
-            double height = actor.getHeight()+.12;
-            if (pull && t < SPIN) {
-                double feet = MoleRouletteGeometry.foxPullPos(anim.resolveTargetHole, anim.facing, t)[1];
-                height = Math.max(MoleRouletteGeometry.DECK_Y+.64-feet, pivot+.62);
-            } else if (f != null && t >= launchAt) {
-                height = pivot + (f.wall() ? .83 : .68);
-            } else if (anim.finale) height -= .24;
-            MoleRouletteRenderer.painMark(matrices, buffers, anim, t, height);
-        }
         double conceal = pull && victim ? 1-ease(t,POP,SPIN-POP) : 0;
         matrices.translate(0, pivot + conceal*(MoleRouletteGeometry.FOX_MODEL_HIPS_Y-pivot), 0);
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));

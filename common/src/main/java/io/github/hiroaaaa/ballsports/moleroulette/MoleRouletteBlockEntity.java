@@ -8,7 +8,6 @@ import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleFlight;
-import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidEmotion;
 import net.minecraft.block.Blocks;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
@@ -788,7 +787,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 side1Name, Text.translatable(persKey)).formatted(Formatting.LIGHT_PURPLE), false);
         player.sendMessage(Text.translatable("message.ballsports.mole_roulette.difficulty_active",
                 Text.translatable(diff1.getTranslationKey())).formatted(Formatting.AQUA), true);
-        MoleRouletteServer.maidBridge.onMaidEmotion(maid, MoleMaidEmotion.MATCH_START);
         emitMoleVoice(sw, maid, MoleVoice.Pool.START);
         return true;
     }
@@ -839,8 +837,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         onMatchStarted(sw);
         initiator.sendMessage(Text.translatable("message.ballsports.mole_roulette.mvm_started",
                 side0Name, side1Name).formatted(Formatting.LIGHT_PURPLE), false);
-        MoleRouletteServer.maidBridge.onMaidEmotion(maid0, MoleMaidEmotion.MATCH_START);
-        MoleRouletteServer.maidBridge.onMaidEmotion(maid1, MoleMaidEmotion.MATCH_START);
         emitMoleVoice(sw, maid0, MoleVoice.Pool.START);
         return true;
     }
@@ -995,7 +991,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 Entity maid = sw.getEntity(mUuid);
                 if (maid != null) {
                     boolean won = winner == ms;
-                    MoleRouletteServer.maidBridge.onMaidEmotion(maid, won ? MoleMaidEmotion.VICTORY : MoleMaidEmotion.DEFEAT);
                     if (won || !(side0IsMaid && side1IsMaid)) {
                         emitMoleVoice(sw, maid, won ? MoleVoice.Pool.VICTORY : MoleVoice.Pool.DEFEAT);
                     }
@@ -1323,7 +1318,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         if (side0IsMaid && side0Uuid != null) {
             Entity maid = sw.getEntity(side0Uuid);
             if (maid != null) {
-                MoleRouletteServer.maidBridge.onMaidClearEmotion(maid);
                 MoleRouletteServer.maidBridge.onMaidRelease(maid);
             }
             MoleRouletteServer.maidBridge.onMaidReset(side0Uuid);
@@ -1331,7 +1325,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         if (side1IsMaid && side1Uuid != null) {
             Entity maid = sw.getEntity(side1Uuid);
             if (maid != null) {
-                MoleRouletteServer.maidBridge.onMaidClearEmotion(maid);
                 MoleRouletteServer.maidBridge.onMaidRelease(maid);
             }
             MoleRouletteServer.maidBridge.onMaidReset(side1Uuid);
@@ -1576,17 +1569,11 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             emitResolveBeat(sw, MoleVoice.ResolveBeat.WHIP_EMERGE, a, h, side, hiderSide, false, variant,
                     false, trickedByBell, engine.isHeavyMalletActive(), helmetBlocked, isKo, false, slam, false);
         }
-        if (whip && t == WHIP_PROUD && isSideMaid(hiderSide)) {
-            MoleRouletteServer.maidBridge.onMaidEmotion(h, MoleMaidEmotion.COUNTER_SMUG);
-        }
         if (whip && t == WHIP_COIL) {
             emitResolveBeat(sw, MoleVoice.ResolveBeat.WHIP_COIL, a, h, side, hiderSide, false, variant,
                     false, trickedByBell, engine.isHeavyMalletActive(), helmetBlocked, isKo, false, slam, false);
         }
         if (pull && t == GRAB) {
-            if (isSideMaid(hiderSide)) {
-                MoleRouletteServer.maidBridge.onMaidEmotion(h, MoleMaidEmotion.TAIL_PULLED);
-            }
             emitResolveBeat(sw, MoleVoice.ResolveBeat.PULL_GRAB, a, h, side, hiderSide, true, variant,
                     false, false, engine.isHeavyMalletActive(), helmetBlocked, isKo, thornTrig, false, false);
             if (thornTrig) {
@@ -1601,9 +1588,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                     false, false, engine.isHeavyMalletActive(), helmetBlocked, isKo, thornTrig, false, false);
         }
         if (flight != null && t == flight.impact && (pull || !hit)) {
-            if (isSideMaid(pull ? hiderSide : side)) {
-                MoleRouletteServer.maidBridge.onMaidEmotion(pull ? h : a, MoleMaidEmotion.HIT_TAKEN);
-            }
             if (pull) {
                 emitResolveBeat(sw, MoleVoice.ResolveBeat.FLIGHT_IMPACT, a, h, side, hiderSide, true, variant,
                         false, false, engine.isHeavyMalletActive(), helmetBlocked, isKo, thornTrig, false, flight.wall());
@@ -1616,14 +1600,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             }
         }
         if (t == beatTick) {
-            for (int ms = 0; ms <= 1; ms++) {
-                if (!isSideMaid(ms)) continue;
-                Entity maid = sw.getEntity(ms == 0 ? side0Uuid : side1Uuid);
-                if (maid == null) continue;
-                MoleMaidEmotion emo = MoleMaidEmotion.forResolve(hit, variant, side == ms,
-                        subTrig, trickedByBell, false, false);
-                if (emo != MoleMaidEmotion.TAIL_PULLED) MoleRouletteServer.maidBridge.onMaidEmotion(maid, emo);
-            }
             if (hit && !pull) {
                 emitResolveBeat(sw, MoleVoice.ResolveBeat.IMPACT, a, h, side, hiderSide, true, variant,
                         subTrig, false, engine.isHeavyMalletActive(), helmetBlocked, isKo, thornTrig, slam, false);
