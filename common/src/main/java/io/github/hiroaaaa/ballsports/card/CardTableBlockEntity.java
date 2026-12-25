@@ -1786,10 +1786,15 @@ public class CardTableBlockEntity extends BlockEntity {
             distMap.put(p.getUuid(),p.squaredDistanceTo(center));
             byUuid.put(p.getUuid(),p);
         }
-        Text chat=CardVoice.spectatorChat(speaker,event.voice);
+        int speakerEntityId=maid.getId();
         for (UUID spectatorId:CardVoice.selectSpectatorRecipients(distMap,owners,rules.seats(),CardVoice.HEARING_RADIUS)) {
             ServerPlayerEntity spectator=byUuid.get(spectatorId);
-            if (spectator!=null && !spectator.isDisconnected()) spectator.sendMessage(chat,false);
+            if (spectator!=null && !spectator.isDisconnected()) {
+                io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.sendToPlayer(
+                        spectator,speaker,event.voice.translationKey(),speakerEntityId,
+                        io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.KIND_SPECTATOR_CHAT,
+                        "card.ballsports.voice_chat_prefix");
+            }
         }
         int seq=++voiceSeq;
         String finalSpeaker=speaker;
@@ -1802,6 +1807,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 buf.writeByte(event.seat);
                 buf.writeString(finalSpeaker);
                 buf.writeByte(event.voice.ordinal());
+                buf.writeInt(speakerEntityId);
             });
         }
     }

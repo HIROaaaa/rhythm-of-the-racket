@@ -42,6 +42,7 @@ public final class BallSportsClientSettings {
 		public double tableRenderCullingMultiplier = 1.0D;
 		public boolean hideThirdPartyHudInGame = true;
 		public java.util.List<String> thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>();
+		public String maidDialogueDisplayMode = MaidDialogueDisplayMode.Mode.DEFAULT.name();
 		public java.util.Map<String, Double> ysmSeatYOffsets = new java.util.LinkedHashMap<String, Double>();
 
 		public void toggleGlow() {
@@ -88,6 +89,8 @@ public final class BallSportsClientSettings {
 					if (loaded.thirdPartyHudAllowNamespaces == null) {
 						loaded.thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>();
 					}
+					loaded.maidDialogueDisplayMode =
+							MaidDialogueDisplayMode.Mode.parseOrDefault(loaded.maidDialogueDisplayMode).name();
 					data = loaded;
 				}
 			} catch (Exception e) {
@@ -347,6 +350,20 @@ public final class BallSportsClientSettings {
 		data.thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>(normalized);
 		cachedHudAllowNamespaces = normalized;
 		save();
+	}
+
+	public static MaidDialogueDisplayMode.Mode getMaidDialogueDisplayMode() {
+		return MaidDialogueDisplayMode.Mode.parseOrDefault(data.maidDialogueDisplayMode);
+	}
+
+	public static void setMaidDialogueDisplayMode(MaidDialogueDisplayMode.Mode mode) {
+		MaidDialogueDisplayMode.Mode safe = mode == null ? MaidDialogueDisplayMode.Mode.DEFAULT : mode;
+		data.maidDialogueDisplayMode = safe.name();
+		save();
+	}
+
+	public static void cycleMaidDialogueDisplayMode() {
+		setMaidDialogueDisplayMode(getMaidDialogueDisplayMode().next());
 	}
 
 	public static java.util.Map<String, Double> getYsmSeatYOffsets() {

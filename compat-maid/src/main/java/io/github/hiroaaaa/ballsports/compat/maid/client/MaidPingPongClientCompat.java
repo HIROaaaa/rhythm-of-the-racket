@@ -59,6 +59,7 @@ public final class MaidPingPongClientCompat {
         io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.modelScale =
                 io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.modelScale;
 		MaidVoiceClient.register();
+		MaidChatBubbleBridge.register();
 		NeoForge.EVENT_BUS.addListener(MaidPingPongClientCompat::addSportsTab);
 		BallSportsServices.client().registerHandledScreen(MaidPingPongConfigContainer.TYPE, MaidPingPongConfigGui::new);
 	}

@@ -58,6 +58,7 @@ public class BallSportsSettingsScreen extends Screen {
 	private ButtonWidget tableCullingToggleBtn;
 	private ButtonWidget tableCullingScaleBtn;
 	private ButtonWidget hideThirdPartyHudToggleBtn;
+	private ButtonWidget maidDialogueModeBtn;
 
 	private final List<SportRowButton> sportRows = new ArrayList<SportRowButton>();
 	private static volatile java.util.function.Function<Screen, Screen> billiardsSettingsOpener;
@@ -227,6 +228,11 @@ public class BallSportsSettingsScreen extends Screen {
 			refreshLabels();
 		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 138, 102, 17).build());
 
+		this.maidDialogueModeBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+			BallSportsClientSettings.cycleMaidDialogueDisplayMode();
+			refreshLabels();
+		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 157, 102, 17).build());
+
 		this.scrollUpBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("▲"), b -> {
 			this.scrollOffset = Math.max(0, this.scrollOffset - 1);
 			refreshLabels();
@@ -296,6 +302,11 @@ public class BallSportsSettingsScreen extends Screen {
 				.formatted(cullingOn ? Formatting.AQUA : Formatting.GRAY));
 		this.hideThirdPartyHudToggleBtn.visible = !showSports;
 		this.hideThirdPartyHudToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isHideThirdPartyHudInGame()));
+		MaidDialogueDisplayMode.Mode dialogueMode = BallSportsClientSettings.getMaidDialogueDisplayMode();
+		this.maidDialogueModeBtn.visible = !showSports;
+		this.maidDialogueModeBtn.setMessage(Text.translatable(dialogueMode.translationKey())
+				.formatted(dialogueMode == MaidDialogueDisplayMode.Mode.MAID_BUBBLE
+						? Formatting.AQUA : Formatting.GREEN));
 	}
 
 	private static Text onOffBadge(boolean on) {
@@ -361,7 +372,8 @@ public class BallSportsSettingsScreen extends Screen {
 					this.cardTop + 81,
 					this.cardTop + 100,
 					this.cardTop + 119,
-					this.cardTop + 138
+					this.cardTop + 138,
+					this.cardTop + 157
 			};
 			for (int i = 0; i < rowYs.length; i++) {
 				int ry = rowYs[i];
@@ -421,7 +433,10 @@ public class BallSportsSettingsScreen extends Screen {
 			int ry8 = this.cardTop + 138;
 			context.drawTextWithShadow(this.textRenderer,
 					Text.translatable("gui.ballsports.settings.label.hide_third_party_hud"), left + 22, ry8 + 4, 0xFFE6ECF5);
-			int noteY = this.cardTop + 160;
+			int ry9 = this.cardTop + 157;
+			context.drawTextWithShadow(this.textRenderer,
+					Text.translatable("gui.ballsports.settings.label.maid_dialogue_mode"), left + 22, ry9 + 4, 0xFFE6ECF5);
+			int noteY = this.cardTop + 178;
 			List<OrderedText> note1 = this.textRenderer.wrapLines(
 					Text.translatable("gui.ballsports.settings.note.general_isolation").formatted(Formatting.GRAY),
 					this.panelW - 38);
@@ -450,6 +465,7 @@ public class BallSportsSettingsScreen extends Screen {
 			int ry6 = this.cardTop + 100;
 			int ry7 = this.cardTop + 119;
 			int ry8 = this.cardTop + 138;
+			int ry9 = this.cardTop + 157;
 			String tipKey = null;
 			if (mouseY >= ry - 1 && mouseY <= ry + 17) {
 				tipKey = "gui.ballsports.settings.tip.stamina_hud";
@@ -467,6 +483,8 @@ public class BallSportsSettingsScreen extends Screen {
 				tipKey = "gui.ballsports.settings.tip.table_culling";
 			} else if (mouseY >= ry8 - 1 && mouseY <= ry8 + 17) {
 				tipKey = "gui.ballsports.settings.tip.hide_third_party_hud";
+			} else if (mouseY >= ry9 - 1 && mouseY <= ry9 + 17) {
+				tipKey = "gui.ballsports.settings.tip.maid_dialogue_mode";
 			}
 			if (tipKey != null) {
 				List<OrderedText> lines = this.textRenderer.wrapLines(Text.translatable(tipKey), 195);

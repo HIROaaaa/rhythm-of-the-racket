@@ -84,12 +84,16 @@ public final class XiangqiRoundScreen extends Screen {
             int seatIdx = buf.readUnsignedByte();
             String speaker = buf.readString();
             XiangqiVoice voice = XiangqiVoice.byOrdinal(buf.readUnsignedByte());
+            int speakerEntityId = buf.isReadable() ? buf.readInt() : -1;
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
                 if (mc.world != null && voice != null
                         && LoadedBlocks.entity(mc.world, pos) instanceof XiangqiTableBlockEntity) {
-                    ((XiangqiTableBlockEntity) LoadedBlocks.entity(mc.world, pos))
-                            .receiveVoiceSubtitle(seq, seatIdx, speaker, voice, mc.world.getTime());
+                    XiangqiTableBlockEntity be = (XiangqiTableBlockEntity) LoadedBlocks.entity(mc.world, pos);
+                    io.github.hiroaaaa.ballsports.core.client.MaidDialogueDisplayMode.tryDispatchClient(
+                            speakerEntityId,
+                            voice.translationKey(),
+                            () -> be.receiveVoiceSubtitle(seq, seatIdx, speaker, voice, mc.world.getTime()));
                 }
             });
         });

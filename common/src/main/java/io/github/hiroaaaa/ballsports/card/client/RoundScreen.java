@@ -108,10 +108,16 @@ public final class RoundScreen extends Screen {
             int seat=buf.readUnsignedByte();
             String speaker=buf.readString();
             CardVoice voice=CardVoice.byOrdinal(buf.readUnsignedByte());
+            int speakerEntityId=buf.isReadable()?buf.readInt():-1;
             MinecraftClient mc=MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.world!=null && voice!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity)
-                    ((CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos)).receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime());
+                if (mc.world!=null && voice!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity) {
+                    CardTableBlockEntity be=(CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos);
+                    io.github.hiroaaaa.ballsports.core.client.MaidDialogueDisplayMode.tryDispatchClient(
+                            speakerEntityId,
+                            voice.translationKey(),
+                            () -> be.receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime()));
+                }
             });
         });
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VFX,buf -> {

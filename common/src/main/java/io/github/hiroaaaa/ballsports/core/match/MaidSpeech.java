@@ -214,13 +214,13 @@ public final class MaidSpeech {
 			MaidVoiceSubtitleRouter.sendToParticipant(byUuid.get(uiId), speaker, captionKey, speakerEntityId);
 		}
 		if (!route.chatRecipients.isEmpty()) {
-			Text chatText = directChatOnly
-					? MaidVoiceSubtitleRouter.directChat(speakerComponent, captionKey)
-					: MaidVoiceSubtitleRouter.spectatorChat(speakerComponent, captionKey);
+			byte chatKind = directChatOnly
+					? MaidVoiceSubtitleRouter.KIND_DIRECT_CHAT
+					: MaidVoiceSubtitleRouter.KIND_SPECTATOR_CHAT;
 			for (UUID chatId : route.chatRecipients) {
 				ServerPlayerEntity sp = byUuid.get(chatId);
 				if (sp != null && !sp.isDisconnected()) {
-					sp.sendMessage(chatText, false);
+					MaidVoiceSubtitleRouter.sendToPlayer(sp, speaker, captionKey, speakerEntityId, chatKind);
 				}
 			}
 		}

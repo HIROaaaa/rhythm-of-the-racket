@@ -1328,6 +1328,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         final int seq = ++voiceSeq;
         voiceSubtitle.push(seq, sel.seat, speaker, sel.voice, now);
 
+        final int speakerEntityId = maidEnt.getId();
         // Seated players see only the HUD subtitle strip; nearby non-seated spectators see formatted chat lines
         for (int i = 0; i < 2; i++) {
             ServerPlayerEntity seatedPlayer = online(i);
@@ -1338,6 +1339,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                     buf.writeByte(sel.seat);
                     buf.writeString(speaker);
                     buf.writeByte(sel.voice.ordinal());
+                    buf.writeInt(speakerEntityId);
                 });
             }
         }
@@ -1349,11 +1351,13 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
         List<UUID> spectators = XiangqiVoice.selectSpectatorRecipients(distMap, owners, XiangqiVoice.HEARING_RADIUS);
         if (!spectators.isEmpty()) {
-            Text chat = XiangqiVoice.spectatorChat(speaker, sel.voice);
             for (UUID sid : spectators) {
                 ServerPlayerEntity sp = sw.getServer().getPlayerManager().getPlayer(sid);
                 if (sp != null) {
-                    sp.sendMessage(chat, false);
+                    io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.sendToPlayer(
+                            sp, speaker, sel.voice.translationKey(), speakerEntityId,
+                            io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.KIND_SPECTATOR_CHAT,
+                            "xiangqi.ballsports.voice_chat_prefix");
                 }
             }
         }
