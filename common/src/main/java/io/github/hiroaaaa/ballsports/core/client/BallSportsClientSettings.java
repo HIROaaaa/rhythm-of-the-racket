@@ -40,6 +40,8 @@ public final class BallSportsClientSettings {
 		public int billiardsMaidDifficulty = 1;
 		public boolean tableRenderCullingEnabled = true;
 		public double tableRenderCullingMultiplier = 1.0D;
+		public boolean hideThirdPartyHudInGame = true;
+		public java.util.List<String> thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>();
 		public java.util.Map<String, Double> ysmSeatYOffsets = new java.util.LinkedHashMap<String, Double>();
 
 		public void toggleGlow() {
@@ -61,6 +63,7 @@ public final class BallSportsClientSettings {
 	}
 
 	private static Data data = new Data();
+	private static volatile java.util.Set<String> cachedHudAllowNamespaces = java.util.Collections.emptySet();
 	static Runnable onDiveDisabled = () -> {};
 
 	private BallSportsClientSettings() {
@@ -82,6 +85,9 @@ public final class BallSportsClientSettings {
 				Data loaded = GSON.fromJson(reader, Data.class);
 				if (loaded != null) {
 					loaded.ysmSeatYOffsets = io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.sanitize(loaded.ysmSeatYOffsets);
+					if (loaded.thirdPartyHudAllowNamespaces == null) {
+						loaded.thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>();
+					}
 					data = loaded;
 				}
 			} catch (Exception e) {
@@ -90,6 +96,7 @@ public final class BallSportsClientSettings {
 		} else {
 			save();
 		}
+		cachedHudAllowNamespaces = ThirdPartyHudSuppressor.normalizeAllowNamespaces(data.thirdPartyHudAllowNamespaces);
 		io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.setOverrides(data.ysmSeatYOffsets);
 	}
 
@@ -319,6 +326,26 @@ public final class BallSportsClientSettings {
 			}
 		}
 		data.tableRenderCullingMultiplier = CULLING_PRESETS[nextIdx];
+		save();
+	}
+
+	public static boolean isHideThirdPartyHudInGame() {
+		return data.hideThirdPartyHudInGame;
+	}
+
+	public static void toggleHideThirdPartyHudInGame() {
+		data.hideThirdPartyHudInGame = !data.hideThirdPartyHudInGame;
+		save();
+	}
+
+	public static java.util.Set<String> getThirdPartyHudAllowNamespaces() {
+		return cachedHudAllowNamespaces;
+	}
+
+	public static void setThirdPartyHudAllowNamespaces(java.util.Collection<String> namespaces) {
+		java.util.Set<String> normalized = ThirdPartyHudSuppressor.normalizeAllowNamespaces(namespaces);
+		data.thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>(normalized);
+		cachedHudAllowNamespaces = normalized;
 		save();
 	}
 

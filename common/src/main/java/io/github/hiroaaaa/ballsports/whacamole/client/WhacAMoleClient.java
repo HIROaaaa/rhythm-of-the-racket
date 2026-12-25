@@ -24,6 +24,8 @@ import net.minecraft.util.math.Vec3d;
  * and client-side particle/animation triggers.
  */
 public final class WhacAMoleClient {
+    private static final java.util.Set<BlockPos> TRACKED_RUNNING =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<BlockPos, Boolean>());
     private static BlockPos aimedPos;
     private static int aimedHole = -1;
 
@@ -67,6 +69,11 @@ public final class WhacAMoleClient {
             mc.execute(() -> {
                 if (mc.world == null) {
                     return;
+                }
+                if (running) {
+                    TRACKED_RUNNING.add(pos.toImmutable());
+                } else {
+                    TRACKED_RUNNING.remove(pos);
                 }
                 BlockEntity be = LoadedBlocks.entity(mc.world, pos);
                 if (be instanceof WhacAMoleMachineBlockEntity) {
@@ -183,7 +190,44 @@ public final class WhacAMoleClient {
         return -1;
     }
 
+    /** True while actively playing or holding a toy hammer next to a running Whac-A-Mole machine. */
+    public static boolean isPlaying(MinecraftClient mc) {
+        if (mc == null || mc.world == null || mc.player == null || TRACKED_RUNNING.isEmpty()) {
+            return false;
+        }
+        if (aimedPos != null && isRunningLoaded(mc, aimedPos)) {
+            return true;
+        }
+        boolean holdingHammer = ToyHammerItem.isToyHammer(mc.player.getMainHandStack())
+                || ToyHammerItem.isToyHammer(mc.player.getOffHandStack());
+        if (!holdingHammer) {
+            return false;
+        }
+        double maxDistSq = 6.5D * 6.5D;
+        Vec3d pp = mc.player.getPos();
+        for (BlockPos pos : TRACKED_RUNNING) {
+            if (!isRunningLoaded(mc, pos)) {
+                TRACKED_RUNNING.remove(pos);
+                continue;
+            }
+            if (Vec3d.ofCenter(pos).squaredDistanceTo(pp) <= maxDistSq) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isRunningLoaded(MinecraftClient mc, BlockPos pos) {
+        if (mc.world == null || !mc.world.isChunkLoaded(pos)) {
+            return false;
+        }
+        BlockEntity be = LoadedBlocks.entity(mc.world, pos);
+        return be instanceof WhacAMoleMachineBlockEntity && !be.isRemoved()
+                && ((WhacAMoleMachineBlockEntity) be).isRunning();
+    }
+
     public static void reset() {
+        TRACKED_RUNNING.clear();
         aimedPos = null;
         aimedHole = -1;
         WhacAMoleClientAnimator.clear();

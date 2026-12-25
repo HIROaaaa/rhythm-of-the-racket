@@ -2334,6 +2334,8 @@
   "gui.ballsports.settings.label.table_culling": "Table Detail Culling",
   "gui.ballsports.settings.tip.table_culling": "O(1) camera-distance culling for small pieces, cards, balls, and overlays across billiards, xiangqi, mahjong, card, and board games (table bodies and active participants are always kept). Toggle or scale distance.",
   "gui.ballsports.settings.table_culling_scale": "%sx",
+  "gui.ballsports.settings.label.hide_third_party_hud": "Hide 3rd-Party HUD In Game",
+  "gui.ballsports.settings.tip.hide_third_party_hud": "Hides Jade, minimaps, AppleSkin, and other third-party mod overlays during active play across all 14 games (when no screen is open), while keeping 100% of vanilla UI and this mod's HUDs.",
   "item.ballsports.mole_roulette.steal_glove": "Steal Glove (Snatch 1)",
   "item.ballsports.mole_roulette.tremor_drum": "Tremor Drum (Shatter Defense)",
   "item.ballsports.mole_roulette.thorn_vest": "Thorn Vest (Reflect 1 & Swap)",

@@ -2334,6 +2334,8 @@
   "gui.ballsports.settings.label.table_culling": "桌游物件距离剔除",
   "gui.ballsports.settings.tip.table_culling": "对台球、象棋、麻将、卡牌及桌游的小物件与浮标按相机距离做 O(1) 剔除（桌体与当前参与者始终保留）。可点击右侧按钮开关或调整距离倍率。",
   "gui.ballsports.settings.table_culling_scale": "%sx",
+  "gui.ballsports.settings.label.hide_third_party_hud": "对局内隐藏第三方 HUD",
+  "gui.ballsports.settings.tip.hide_third_party_hud": "在全部 14 个玩法对局/入座/场地交互或机台游玩且无界面打开时，隐藏 Jade、小地图、AppleSkin 等第三方 Mod 浮层，100% 保留原版 UI 与本模组 HUD。",
   "item.ballsports.mole_roulette.steal_glove": "窃取手套（偷1件道具）",
   "item.ballsports.mole_roulette.tremor_drum": "震地破防鼓（震碎1防御）",
   "item.ballsports.mole_roulette.thorn_vest": "荆棘反甲（反震1血+换边）",

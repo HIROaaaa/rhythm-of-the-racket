@@ -147,6 +147,7 @@ public final class BallSportsClient {
 		BallSportsSettingsScreen.setBilliardsSettingsOpener(
 				io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsSettingsScreen::new);
 		BallSportsHud.register();
+		registerThirdPartyHudDetectors();
 		BallSportsClientSettings.load();
 		io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.load();
 		registerKeyBindings(clientHelper);
@@ -212,6 +213,7 @@ public final class BallSportsClient {
 		TableTopDownCamera.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
+		ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
 		lastClientWorld = null;
 		attackKeyWasDown = false;
 		useKeyWasDown = false;
@@ -326,6 +328,7 @@ public final class BallSportsClient {
 	}
 
 	private static void onEndClientTick(MinecraftClient client) {
+		ThirdPartyHudSuppressor.forceRestore(client);
 		if (client.world != lastClientWorld) {
 			TableTopDownCamera.reset();
 			io.github.hiroaaaa.ballsports.card.client.AirClient.reset();
@@ -713,6 +716,69 @@ public final class BallSportsClient {
 		} else {
 			outOfSyncTicks++;
 		}
+	}
+
+	private static void registerThirdPartyHudDetectors() {
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_PINGPONG, mc ->
+				isParticipantInSport(mc, io.github.hiroaaaa.ballsports.core.match.SportType.PINGPONG)
+						|| PingPongPaddleItem.isHoldingAnyPaddle(mc.player)
+						|| (mc.player.isUsingItem() && mc.player.getActiveItem().isOf(ModItems.PINGPONG_BALL)));
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_BADMINTON, mc ->
+				isParticipantInSport(mc, io.github.hiroaaaa.ballsports.core.match.SportType.BADMINTON)
+						|| BadmintonRacketItem.isHoldingAnyRacket(mc.player)
+						|| (mc.player.isUsingItem() && mc.player.getActiveItem().isOf(ModItems.SHUTTLECOCK)));
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_VOLLEYBALL, mc ->
+				io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.active()
+						|| isParticipantInSport(mc, io.github.hiroaaaa.ballsports.core.match.SportType.VOLLEYBALL));
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_BASEBALL, mc ->
+				BattingClient.active());
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_BILLIARDS, mc ->
+				io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.isInStance()
+						|| io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsHudOverlay.target(mc) != null
+						|| isParticipantInSport(mc, io.github.hiroaaaa.ballsports.core.match.SportType.BILLIARDS));
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_SOCCER,
+				io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient::active);
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_MAHJONG, mc ->
+				mc.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity);
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_CARD, mc -> {
+			if (!(mc.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.card.CardSeatEntity)) {
+				return false;
+			}
+			io.github.hiroaaaa.ballsports.card.CardTableBlockEntity t =
+					((io.github.hiroaaaa.ballsports.card.CardSeatEntity) mc.player.getVehicle()).table();
+			return t != null && !t.isRemoved() && !t.board() && t.seat(mc.player.getUuid()) >= 0;
+		});
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_XIANGQI, mc ->
+				io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.seatedTable(mc) != null);
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_AEROPLANE, mc -> {
+			io.github.hiroaaaa.ballsports.card.CardTableBlockEntity t =
+					io.github.hiroaaaa.ballsports.card.client.AirClient.seated(mc);
+			return t != null && t.rules.game() == io.github.hiroaaaa.ballsports.card.CardRules.Game.AEROPLANE;
+		});
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_MONOPOLY, mc -> {
+			io.github.hiroaaaa.ballsports.card.CardTableBlockEntity t =
+					io.github.hiroaaaa.ballsports.card.client.AirClient.seated(mc);
+			return t != null && (t.rules.game() == io.github.hiroaaaa.ballsports.card.CardRules.Game.MONOPOLY || t.mono != null);
+		});
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_STARLIGHT, mc -> {
+			io.github.hiroaaaa.ballsports.card.CardTableBlockEntity t =
+					io.github.hiroaaaa.ballsports.card.client.AirClient.seated(mc);
+			return t != null && (t.rules.game() == io.github.hiroaaaa.ballsports.card.CardRules.Game.STARLIGHT || t.party != null);
+		});
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_WHACAMOLE,
+				io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient::isPlaying);
+		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_MOLEROULETTE,
+				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient::isInActiveMatch);
+	}
+
+	private static boolean isParticipantInSport(MinecraftClient mc, io.github.hiroaaaa.ballsports.core.match.SportType sport) {
+		if (mc == null || mc.world == null || mc.player == null || sport == null) {
+			return false;
+		}
+		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
+				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry
+						.findActiveMatchForParticipant(mc.world, mc.player.getUuid());
+		return board != null && board.getSportType() == sport;
 	}
 
 	private static void syncBadmintonPose(MinecraftClient client) {

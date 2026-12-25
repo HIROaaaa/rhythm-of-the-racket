@@ -36,6 +36,7 @@ import net.minecraft.server.command.CommandManager;
 import net.minecraft.util.Identifier;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.hiroaaaa.ballsports.core.client.HudPriority;
+import io.github.hiroaaaa.ballsports.core.client.ThirdPartyHudSuppressor;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.ClientHooks;
@@ -50,7 +51,9 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.opengl.GL11;
 
@@ -100,8 +103,22 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterItemColors);
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterMenuScreens);
 		modBus.addListener(NeoForgeClientPlatformHelper::onModifyBakingResult);
+		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiLayerEvent.Pre.class,
+				NeoForgeClientPlatformHelper::onRenderGuiLayerPre);
+		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiEvent.Pre.class,
+				NeoForgeClientPlatformHelper::onRenderGuiPreHighest);
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, RenderGuiEvent.Pre.class,
+				NeoForgeClientPlatformHelper::onRenderGuiPreLowest);
+		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiEvent.Post.class,
+				NeoForgeClientPlatformHelper::onRenderGuiPostHighest);
 		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, RenderGuiEvent.Post.class,
 				NeoForgeClientPlatformHelper::onRenderGuiPost);
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, RenderFrameEvent.Post.class,
+				event -> ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance()));
+		NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) ->
+				ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance()));
+		NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) ->
+				ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance()));
 	}
 
 	@SuppressWarnings("deprecation")
@@ -140,7 +157,28 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		}
 	}
 
+	private static void onRenderGuiLayerPre(RenderGuiLayerEvent.Pre event) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (ThirdPartyHudSuppressor.shouldCancelLayer(mc, event.getName().getNamespace())) {
+			event.setCanceled(true);
+		}
+	}
+
+	private static void onRenderGuiPreHighest(RenderGuiEvent.Pre event) {
+		ThirdPartyHudSuppressor.beginHideGuiBracket(MinecraftClient.getInstance());
+	}
+
+	private static void onRenderGuiPreLowest(RenderGuiEvent.Pre event) {
+		ThirdPartyHudSuppressor.endHideGuiBracket(MinecraftClient.getInstance());
+	}
+
+	private static void onRenderGuiPostHighest(RenderGuiEvent.Post event) {
+		ThirdPartyHudSuppressor.beginHideGuiBracket(MinecraftClient.getInstance());
+	}
+
 	private static void onRenderGuiPost(RenderGuiEvent.Post event) {
+		// Restore original F1 hideGui BEFORE our own topmost HUD renders.
+		ThirdPartyHudSuppressor.endHideGuiBracket(MinecraftClient.getInstance());
 		if (HUD_CALLBACKS.isEmpty()) {
 			return;
 		}
