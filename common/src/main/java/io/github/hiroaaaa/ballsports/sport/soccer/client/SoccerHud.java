@@ -22,7 +22,7 @@ public final class SoccerHud {
         if (ctx == null || mc == null || mc.player == null || mc.world == null) {
             return false;
         }
-        SoccerBallEntity ball = Soccer.findNearbyBall(mc.player, 26.0);
+        SoccerBallEntity ball = SoccerClient.cachedHudBall(mc);
         boolean holding = Soccer.isSoccerItem(mc.player);
         if (ball == null && !holding) {
             return false;
@@ -99,10 +99,15 @@ public final class SoccerHud {
             }
             double speed = ball.getWorldVelocityMs().length();
             Text info = Text.translatable("hud.ballsports.soccer.status",
-                    Text.translatable(modeKey), String.format("%.1f", speed));
+                    Text.translatable(modeKey), formatOneDecimal(speed));
             ctx.drawCenteredTextWithShadow(mc.textRenderer, info, centerX,
                     SoccerClient.isCharging() ? barY - 22 : barY - 2, modeColor);
         }
         return true;
+    }
+
+    private static String formatOneDecimal(double value) {
+        int tenths = (int) Math.round(Math.max(0.0, value) * 10.0);
+        return (tenths / 10) + "." + (tenths % 10);
     }
 }

@@ -13,6 +13,7 @@ import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
+import net.minecraft.world.World;
 
 /**
  * Holds field metadata and client-side spring-ripple deformation state for one full soccer goal.
@@ -33,9 +34,32 @@ public final class SoccerGoalNetBlockEntity extends BlockEntity {
     private double goalDepth = SoccerFieldSpec.DEFAULT_GOAL_DEPTH;
 
     private final SoccerNetDeform deform = new SoccerNetDeform();
+    private SoccerFieldSpec cachedSpec;
+    private Box cachedRenderBox;
+    private Direction cachedFallbackFacing;
 
     public SoccerGoalNetBlockEntity(BlockPos pos, BlockState state) {
         super(Soccer.GOAL_NET_TYPE, pos, state);
+    }
+
+    @Override
+    public void setWorld(World world) {
+        super.setWorld(world);
+        if (world != null) {
+            Soccer.trackGoal(this);
+        }
+    }
+
+    @Override
+    public void markRemoved() {
+        Soccer.untrackGoal(this);
+        super.markRemoved();
+    }
+
+    private void invalidateCache() {
+        cachedSpec = null;
+        cachedRenderBox = null;
+        cachedFallbackFacing = null;
     }
 
     public void configure(SoccerFieldSpec spec, int goalSide) {
@@ -50,9 +74,13 @@ public final class SoccerGoalNetBlockEntity extends BlockEntity {
         this.goalWidth = spec.goalWidth;
         this.goalHeight = spec.goalHeight;
         this.goalDepth = spec.goalDepth;
+        invalidateCache();
         markDirty();
-        if (world != null && !world.isClient) {
-            world.updateListeners(pos, getCachedState(), getCachedState(), Block.NOTIFY_LISTENERS);
+        if (world != null) {
+            Soccer.trackGoal(this);
+            if (!world.isClient) {
+                world.updateListeners(pos, getCachedState(), getCachedState(), Block.NOTIFY_LISTENERS);
+            }
         }
     }
 
@@ -66,35 +94,49 @@ public final class SoccerGoalNetBlockEntity extends BlockEntity {
 
     public SoccerFieldSpec fieldSpec() {
         if (configured) {
-            return new SoccerFieldSpec(
-                    originX, originY, originZ, alongX,
-                    pitchLength, pitchWidth,
-                    goalWidth, goalHeight, goalDepth,
-                    SoccerFieldSpec.DEFAULT_POST_RADIUS,
-                    SoccerFieldSpec.DEFAULT_BALL_RADIUS,
-                    SoccerFieldSpec.DEFAULT_WALL_HEIGHT,
-                    SoccerFieldSpec.DEFAULT_PENALTY_AREA_DEPTH,
-                    SoccerFieldSpec.DEFAULT_PENALTY_AREA_WIDTH,
-                    SoccerFieldSpec.DEFAULT_PENALTY_SPOT_DIST,
-                    SoccerFieldSpec.DEFAULT_CENTER_CIRCLE_RADIUS);
+            if (cachedSpec == null) {
+                cachedSpec = new SoccerFieldSpec(
+                        originX, originY, originZ, alongX,
+                        pitchLength, pitchWidth,
+                        goalWidth, goalHeight, goalDepth,
+                        SoccerFieldSpec.DEFAULT_POST_RADIUS,
+                        SoccerFieldSpec.DEFAULT_BALL_RADIUS,
+                        SoccerFieldSpec.DEFAULT_WALL_HEIGHT,
+                        SoccerFieldSpec.DEFAULT_PENALTY_AREA_DEPTH,
+                        SoccerFieldSpec.DEFAULT_PENALTY_AREA_WIDTH,
+                        SoccerFieldSpec.DEFAULT_PENALTY_SPOT_DIST,
+                        SoccerFieldSpec.DEFAULT_CENTER_CIRCLE_RADIUS);
+                cachedRenderBox = null;
+            }
+            return cachedSpec;
         }
         // Fallback for manually placed standalone anchor block (e.g. smoke tests).
         Direction facing = getCachedState().contains(Properties.HORIZONTAL_FACING)
                 ? getCachedState().get(Properties.HORIZONTAL_FACING)
                 : Direction.NORTH;
+        if (cachedSpec != null && facing == cachedFallbackFacing) {
+            return cachedSpec;
+        }
         boolean ax = facing.getAxis() == Direction.Axis.X;
         double dist = SoccerFieldSpec.DEFAULT_LENGTH * 0.5 + SoccerFieldSpec.DEFAULT_GOAL_DEPTH;
         double cx = pos.getX() + 0.5 + facing.getOffsetX() * dist;
         double cz = pos.getZ() + 0.5 + facing.getOffsetZ() * dist;
         int side = ax ? (facing.getOffsetX() > 0 ? -1 : 1) : (facing.getOffsetZ() > 0 ? -1 : 1);
         this.goalSide = side;
-        return SoccerFieldSpec.standard(cx, pos.getY(), cz, ax);
+        this.cachedFallbackFacing = facing;
+        this.cachedSpec = SoccerFieldSpec.standard(cx, pos.getY(), cz, ax);
+        this.cachedRenderBox = null;
+        return cachedSpec;
     }
 
     /** Wide world-space render bounding box covering the whole goal frame plus bulge margin. */
     public Box computeRenderBoundingBox() {
-        double[] b = fieldSpec().goalRenderBounds(goalSide, 1.5);
-        return new Box(b[0], b[1], b[2], b[3], b[4], b[5]);
+        SoccerFieldSpec spec = fieldSpec();
+        if (cachedRenderBox == null) {
+            double[] b = spec.goalRenderBounds(goalSide, 1.5);
+            cachedRenderBox = new Box(b[0], b[1], b[2], b[3], b[4], b[5]);
+        }
+        return cachedRenderBox;
     }
 
     @Override
@@ -128,6 +170,10 @@ public final class SoccerGoalNetBlockEntity extends BlockEntity {
             goalWidth = Math.max(1.5, nbt.getDouble("GoalWidth"));
             goalHeight = Math.max(1.5, nbt.getDouble("GoalHeight"));
             goalDepth = Math.max(1.0, nbt.getDouble("GoalDepth"));
+        }
+        invalidateCache();
+        if (world != null) {
+            Soccer.trackGoal(this);
         }
     }
 

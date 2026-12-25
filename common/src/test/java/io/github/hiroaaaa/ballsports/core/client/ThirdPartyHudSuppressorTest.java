@@ -128,9 +128,52 @@ class ThirdPartyHudSuppressorTest {
         assertTrue(nfSrc.contains("RenderFrameEvent.Post.class"));
         assertTrue(nfSrc.contains("ClientTickEvent.Post"));
         assertTrue(nfSrc.contains("ClientPlayerNetworkEvent.LoggingOut"));
-        int postRestoreIdx = nfSrc.indexOf("ThirdPartyHudSuppressor.endHideGuiBracket(MinecraftClient.getInstance());");
+        int postRestoreIdx = nfSrc.indexOf("ThirdPartyHudSuppressor.endHideGuiBracket(mc);");
         int topmostIdx = nfSrc.indexOf("HudPriority.renderTopmost(");
         assertTrue(postRestoreIdx > 0 && topmostIdx > postRestoreIdx,
                 "hideGui must be restored BEFORE HudPriority.renderTopmost renders mod HUDs");
+        assertTrue(nfSrc.contains("ThirdPartyHudSuppressor.beginFrame(mc);"),
+                "RenderGuiEvent.Pre(HIGHEST) must populate per-frame suppression cache once");
+        assertTrue(nfSrc.contains("BallSportsClient.hasVisibleModHud(mc)"),
+                "RenderGuiEvent.Post must skip topmost flush when no mod HUD can draw");
+    }
+
+    @Test
+    void frameCacheEvaluatesDetectorsExactlyOncePerFrameAcrossThirtyLayerQueries() {
+        ThirdPartyHudSuppressor.FrameCache cache = new ThirdPartyHudSuppressor.FrameCache();
+        final int[] calls = new int[1];
+
+        assertTrue(cache.begin(true, false, () -> {
+            calls[0]++;
+            return true;
+        }));
+        assertEquals(1, calls[0]);
+        assertTrue(cache.isValid());
+        assertTrue(cache.isAnyGameActive());
+
+        // Simulate 30 RenderGuiLayerEvent.Pre + Pre/Post queries in the same frame.
+        for (int i = 0; i < 32; i++) {
+            assertTrue(cache.isSuppressed(true, false));
+            assertFalse(cache.isSuppressed(false, false));
+            assertFalse(cache.isSuppressed(true, true));
+        }
+        assertEquals(1, calls[0], "Detectors must be evaluated only once per frame");
+
+        // Clearing cache at frame end resets state cleanly.
+        cache.clear();
+        assertFalse(cache.isValid());
+        assertFalse(cache.isAnyGameActive());
+        assertFalse(cache.isSuppressed(true, false));
+
+        // Disabled setting or open screen skips detector evaluation completely.
+        assertFalse(cache.begin(false, false, () -> {
+            calls[0]++;
+            return true;
+        }));
+        assertFalse(cache.begin(true, true, () -> {
+            calls[0]++;
+            return true;
+        }));
+        assertEquals(1, calls[0], "Disabled or screen-open frames must not evaluate detectors");
     }
 }

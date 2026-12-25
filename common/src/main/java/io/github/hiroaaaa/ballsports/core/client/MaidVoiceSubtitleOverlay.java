@@ -49,6 +49,13 @@ public final class MaidVoiceSubtitleOverlay {
         STATE.clear();
     }
 
+    public static boolean hasActiveSubtitle(MinecraftClient mc) {
+        if (mc == null || mc.world == null || STATE.translationKey().isEmpty()) {
+            return false;
+        }
+        return STATE.alpha(mc.world.getTime(), 0.0F) > 0.01F;
+    }
+
     public static void render(DrawContext ctx, MinecraftClient mc, float tickDelta,
                               boolean billiardsInStance, boolean holdingSportsControl,
                               boolean volleyActive, int volleyPowerTop) {

@@ -24,7 +24,10 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Self-contained registration bootstrap for Soccer Stage 1 (mirrors Baseball.java).
@@ -41,9 +44,38 @@ public final class Soccer {
     public static Item PITCH_BUILDER;
     public static EntityType<SoccerBallEntity> BALL_ENTITY;
 
+    private static final Set<SoccerGoalNetBlockEntity> SERVER_GOALS = ConcurrentHashMap.newKeySet();
+    private static final Set<SoccerGoalNetBlockEntity> CLIENT_GOALS = ConcurrentHashMap.newKeySet();
+
     private static boolean registered;
 
     private Soccer() {
+    }
+
+    public static void trackGoal(SoccerGoalNetBlockEntity goal) {
+        if (goal == null || goal.getWorld() == null) {
+            return;
+        }
+        (goal.getWorld().isClient ? CLIENT_GOALS : SERVER_GOALS).add(goal);
+    }
+
+    public static void untrackGoal(SoccerGoalNetBlockEntity goal) {
+        if (goal == null) {
+            return;
+        }
+        SERVER_GOALS.remove(goal);
+        CLIENT_GOALS.remove(goal);
+    }
+
+    public static void clearClientGoals() {
+        CLIENT_GOALS.clear();
+    }
+
+    public static Set<SoccerGoalNetBlockEntity> trackedGoals(net.minecraft.world.World world) {
+        if (world == null) {
+            return Collections.emptySet();
+        }
+        return world.isClient ? CLIENT_GOALS : SERVER_GOALS;
     }
 
     public static void register() {

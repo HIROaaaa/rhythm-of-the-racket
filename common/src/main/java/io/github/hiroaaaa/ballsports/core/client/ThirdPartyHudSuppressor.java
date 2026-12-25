@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 /**
@@ -61,8 +62,48 @@ public final class ThirdPartyHudSuppressor {
     private static final Map<String, Predicate<MinecraftClient>> DETECTORS =
             new LinkedHashMap<String, Predicate<MinecraftClient>>();
     private static final HideGuiBracket HIDE_GUI_BRACKET = new HideGuiBracket();
+    private static final FrameCache FRAME_CACHE = new FrameCache();
 
     private ThirdPartyHudSuppressor() {
+    }
+
+    /**
+     * Per-frame suppression cache so 15-30+ {@code RenderGuiLayerEvent.Pre} calls and both
+     * {@code RenderGuiEvent.Pre}/{@code Post} hooks evaluate the 14 game detectors at most once.
+     */
+    public static final class FrameCache {
+        private boolean valid;
+        private boolean anyGameActive;
+        private boolean suppressed;
+
+        public boolean begin(boolean settingEnabled, boolean hasScreen, BooleanSupplier activeEvaluator) {
+            boolean active = false;
+            if (settingEnabled && !hasScreen && activeEvaluator != null) {
+                active = activeEvaluator.getAsBoolean();
+            }
+            this.anyGameActive = active;
+            this.suppressed = shouldSuppress(settingEnabled, hasScreen, active);
+            this.valid = true;
+            return this.suppressed;
+        }
+
+        public boolean isValid() {
+            return valid;
+        }
+
+        public boolean isAnyGameActive() {
+            return valid && anyGameActive;
+        }
+
+        public boolean isSuppressed(boolean settingEnabled, boolean hasScreen) {
+            return valid && settingEnabled && !hasScreen && suppressed;
+        }
+
+        public void clear() {
+            this.valid = false;
+            this.anyGameActive = false;
+            this.suppressed = false;
+        }
     }
 
     /**
@@ -128,6 +169,7 @@ public final class ThirdPartyHudSuppressor {
     public static synchronized void clearDetectorsForTest() {
         DETECTORS.clear();
         HIDE_GUI_BRACKET.reset();
+        FRAME_CACHE.clear();
     }
 
     public static Set<String> normalizeAllowNamespaces(Collection<String> raw) {
@@ -176,13 +218,37 @@ public final class ThirdPartyHudSuppressor {
         return false;
     }
 
-    public static boolean isSuppressed(MinecraftClient mc) {
+    /** Evaluates all 14 game detectors once for the current render frame and caches the result. */
+    public static void beginFrame(MinecraftClient mc) {
         if (mc == null || mc.player == null || mc.world == null) {
+            FRAME_CACHE.begin(false, true, null);
+            return;
+        }
+        FRAME_CACHE.begin(
+                BallSportsClientSettings.isHideThirdPartyHudInGame(),
+                mc.currentScreen != null,
+                () -> isAnyGameActive(mc));
+    }
+
+    /** Invalidates the per-frame suppression cache at frame end / disconnect / reset. */
+    public static void endFrame() {
+        FRAME_CACHE.clear();
+    }
+
+    public static boolean isCachedFrameActive() {
+        return FRAME_CACHE.isAnyGameActive();
+    }
+
+    public static boolean isSuppressed(MinecraftClient mc) {
+        if (mc == null || mc.player == null || mc.world == null || mc.currentScreen != null) {
             return false;
+        }
+        if (FRAME_CACHE.isValid()) {
+            return FRAME_CACHE.isSuppressed(BallSportsClientSettings.isHideThirdPartyHudInGame(), false);
         }
         return shouldSuppress(
                 BallSportsClientSettings.isHideThirdPartyHudInGame(),
-                mc.currentScreen != null,
+                false,
                 isAnyGameActive(mc));
     }
 
@@ -222,6 +288,7 @@ public final class ThirdPartyHudSuppressor {
     /** Safety fallback invoked at end-of-frame, end-of-tick, world switch, and disconnect. */
     public static void forceRestore(MinecraftClient mc) {
         endHideGuiBracket(mc);
+        FRAME_CACHE.clear();
     }
 
     public static boolean isBracketActive() {

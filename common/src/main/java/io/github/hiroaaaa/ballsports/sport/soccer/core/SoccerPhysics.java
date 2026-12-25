@@ -11,7 +11,8 @@ import java.util.List;
  */
 public final class SoccerPhysics {
     public static final double TICK_DT = 0.05;
-    public static final int DEFAULT_SUBSTEPS = 10;
+    public static final int DEFAULT_SUBSTEPS = 8;
+    public static final int MAX_SUBSTEPS = 16;
     public static final double GRAVITY = 11.5;
     public static final double AIR_DRAG_QUADRATIC = 0.022;
     public static final double MAGNUS_COEFF = 0.026;
@@ -146,21 +147,63 @@ public final class SoccerPhysics {
         }
     }
 
+    /** Reusable zero-allocation scratch state for substep swept-sphere CCD queries. */
+    public static final class Scratch {
+        boolean hasHit;
+        double bestT;
+        double bestNu;
+        double bestNy;
+        double bestNw;
+        EventKind bestKind;
+        int bestGoalSide;
+
+        double segDistSq;
+        double segS;
+        double px;
+        double py;
+        double pz;
+
+        void resetHit() {
+            hasHit = false;
+            bestT = 2.0;
+        }
+
+        void consider(double t, double nu, double ny, double nw, EventKind kind, int goalSide) {
+            if (!hasHit || t < bestT) {
+                hasHit = true;
+                bestT = t;
+                bestNu = nu;
+                bestNy = ny;
+                bestNw = nw;
+                bestKind = kind;
+                bestGoalSide = goalSide;
+            }
+        }
+    }
+
     public static int computeSubsteps(double speed, double radius) {
         double safeR = Math.max(0.08, radius);
-        int dynamic = (int) Math.ceil((speed * TICK_DT) / (safeR * 0.45));
-        return Math.max(DEFAULT_SUBSTEPS, Math.min(32, dynamic));
+        // Swept-sphere CCD handles exact continuous intersection; substeps stay <= ~1 radius/step.
+        int dynamic = (int) Math.ceil((speed * TICK_DT) / (safeR * 0.90));
+        return Math.max(DEFAULT_SUBSTEPS, Math.min(MAX_SUBSTEPS, dynamic));
     }
 
     /** Advances the ball by one 50ms server tick using dynamic substepping and swept-sphere CCD. */
     public static List<Event> stepTick(BallState state, SoccerFieldSpec field, boolean detectGoals) {
         List<Event> events = new ArrayList<Event>();
+        stepTick(state, field, detectGoals, events, new Scratch());
+        return events;
+    }
+
+    /** Zero-allocation overload reusing caller-owned event list and CCD scratch buffer. */
+    public static void stepTick(BallState state, SoccerFieldSpec field, boolean detectGoals,
+                                List<Event> outEvents, Scratch scratch) {
+        outEvents.clear();
         int steps = computeSubsteps(state.speed(), field.ballRadius);
         double dt = TICK_DT / steps;
         for (int i = 0; i < steps; i++) {
-            stepSubstep(state, field, dt, detectGoals, events);
+            stepSubstep(state, field, dt, detectGoals, outEvents, scratch);
         }
-        return events;
     }
 
     /** Lightweight client-side prediction step sharing the same drag/gravity/rolling constants. */
@@ -194,7 +237,7 @@ public final class SoccerPhysics {
     }
 
     private static void stepSubstep(BallState s, SoccerFieldSpec field, double dt,
-                                    boolean detectGoals, List<Event> events) {
+                                    boolean detectGoals, List<Event> events, Scratch sc) {
         double r = field.ballRadius;
         s.clampSpeedAndSpin();
 
@@ -225,51 +268,59 @@ public final class SoccerPhysics {
         double y1 = y0 + s.vy * dt;
         double w1 = w0 + s.vw * dt;
 
-        // Sweep against the 6 goal-frame capsules (2 posts + 1 crossbar per goal).
-        Collision best = null;
-        for (int g = -1; g <= 1; g += 2) {
-            double gu = g * field.halfLength;
+        sc.resetHit();
+        double minU = Math.min(u0, u1) - r;
+        double maxU = Math.max(u0, u1) + r;
+        double goalBroadphase = field.halfLength - field.postRadius - 0.05;
+
+        // Broadphase: skip all 6 goal-frame capsule sweeps and net planes while mid-pitch.
+        boolean nearPlusGoal = maxU >= goalBroadphase;
+        boolean nearMinusGoal = minU <= -goalBroadphase;
+        if (nearPlusGoal || nearMinusGoal) {
             double gwL = -field.halfGoalWidth;
             double gwR = field.halfGoalWidth;
             double gh = field.goalHeight;
             double sumR = r + field.postRadius;
-            best = pickEarlier(best, sweepCapsule(u0, y0, w0, u1, y1, w1,
-                    gu, 0.0, gwL, gu, gh, gwL, sumR, EventKind.POST_HIT, g));
-            best = pickEarlier(best, sweepCapsule(u0, y0, w0, u1, y1, w1,
-                    gu, 0.0, gwR, gu, gh, gwR, sumR, EventKind.POST_HIT, g));
-            best = pickEarlier(best, sweepCapsule(u0, y0, w0, u1, y1, w1,
-                    gu, gh, gwL, gu, gh, gwR, sumR, EventKind.POST_HIT, g));
+            if (nearMinusGoal) {
+                double gu = -field.halfLength;
+                sweepCapsule(u0, y0, w0, u1, y1, w1, gu, 0.0, gwL, gu, gh, gwL, sumR, EventKind.POST_HIT, -1, sc);
+                sweepCapsule(u0, y0, w0, u1, y1, w1, gu, 0.0, gwR, gu, gh, gwR, sumR, EventKind.POST_HIT, -1, sc);
+                sweepCapsule(u0, y0, w0, u1, y1, w1, gu, gh, gwL, gu, gh, gwR, sumR, EventKind.POST_HIT, -1, sc);
+                sweepGoalNet(u0, y0, w0, u1, y1, w1, field, -1, sc);
+            }
+            if (nearPlusGoal) {
+                double gu = field.halfLength;
+                sweepCapsule(u0, y0, w0, u1, y1, w1, gu, 0.0, gwL, gu, gh, gwL, sumR, EventKind.POST_HIT, 1, sc);
+                sweepCapsule(u0, y0, w0, u1, y1, w1, gu, 0.0, gwR, gu, gh, gwR, sumR, EventKind.POST_HIT, 1, sc);
+                sweepCapsule(u0, y0, w0, u1, y1, w1, gu, gh, gwL, gu, gh, gwR, sumR, EventKind.POST_HIT, 1, sc);
+                sweepGoalNet(u0, y0, w0, u1, y1, w1, field, 1, sc);
+            }
         }
 
         // Sweep against pitch boundary fences (outside goal opening corridor).
-        best = pickEarlier(best, sweepPitchWalls(u0, y0, w0, u1, y1, w1, field));
-
-        // Sweep against goal net planes (back, left, right, top) inside each goal pocket.
-        for (int g = -1; g <= 1; g += 2) {
-            best = pickEarlier(best, sweepGoalNet(u0, y0, w0, u1, y1, w1, field, g));
-        }
+        sweepPitchWalls(u0, y0, w0, u1, y1, w1, field, sc);
 
         // Sweep against ground plane y = r.
         if (y1 < r && y0 >= r - 1.0e-5 && s.vy < 0.0) {
             double denom = y0 - y1;
             double t = denom > 1.0e-9 ? clamp01((y0 - r) / denom) : 0.0;
-            best = pickEarlier(best, new Collision(t, 0.0, 1.0, 0.0, EventKind.GROUND_BOUNCE, 0));
+            sc.consider(t, 0.0, 1.0, 0.0, EventKind.GROUND_BOUNCE, 0);
         }
 
-        if (best != null) {
-            double hitU = u0 + (u1 - u0) * best.t;
-            double hitY = y0 + (y1 - y0) * best.t;
-            double hitW = w0 + (w1 - w0) * best.t;
-            double vn = s.vu * best.nu + s.vy * best.ny + s.vw * best.nw;
+        if (sc.hasHit) {
+            double hitU = u0 + (u1 - u0) * sc.bestT;
+            double hitY = y0 + (y1 - y0) * sc.bestT;
+            double hitW = w0 + (w1 - w0) * sc.bestT;
+            double vn = s.vu * sc.bestNu + s.vy * sc.bestNy + s.vw * sc.bestNw;
             double impactSpeed = Math.max(0.0, -vn);
 
-            s.u = hitU + best.nu * 1.0e-4;
-            s.y = hitY + best.ny * 1.0e-4;
-            s.w = hitW + best.nw * 1.0e-4;
+            s.u = hitU + sc.bestNu * 1.0e-4;
+            s.y = hitY + sc.bestNy * 1.0e-4;
+            s.w = hitW + sc.bestNw * 1.0e-4;
 
-            resolveCollision(s, best, vn, r);
-            if (impactSpeed > 0.25 || best.kind == EventKind.NET_HIT || best.kind == EventKind.POST_HIT) {
-                events.add(new Event(best.kind, hitU, hitY, hitW, impactSpeed, best.goalSide, SoccerFieldSpec.TEAM_NONE));
+            resolveCollision(s, sc.bestKind, sc.bestNu, sc.bestNy, sc.bestNw, vn, r);
+            if (impactSpeed > 0.25 || sc.bestKind == EventKind.NET_HIT || sc.bestKind == EventKind.POST_HIT) {
+                events.add(new Event(sc.bestKind, hitU, hitY, hitW, impactSpeed, sc.bestGoalSide, SoccerFieldSpec.TEAM_NONE));
             }
         } else {
             s.u = u1;
@@ -357,15 +408,16 @@ public final class SoccerPhysics {
         s.wy *= Math.max(0.0, 1.0 - SPIN_DECAY_GROUND * dt);
     }
 
-    private static void resolveCollision(BallState s, Collision c, double vn, double r) {
+    private static void resolveCollision(BallState s, EventKind kind, double nu, double ny, double nw,
+                                         double vn, double r) {
         if (vn >= 0.0) {
             return;
         }
-        double tu = s.vu - vn * c.nu;
-        double ty = s.vy - vn * c.ny;
-        double tw = s.vw - vn * c.nw;
+        double tu = s.vu - vn * nu;
+        double ty = s.vy - vn * ny;
+        double tw = s.vw - vn * nw;
 
-        if (c.kind == EventKind.GROUND_BOUNCE) {
+        if (kind == EventKind.GROUND_BOUNCE) {
             double bounce = -vn > BOUNCE_SLEEP_SPEED ? GROUND_RESTITUTION : 0.0;
             double slipU = tu + s.ww * r;
             double slipW = tw - s.wu * r;
@@ -377,23 +429,23 @@ public final class SoccerPhysics {
             s.onGround = (bounce == 0.0);
             s.ww = s.ww * 0.72 + (-tu / r) * 0.28;
             s.wu = s.wu * 0.72 + (tw / r) * 0.28;
-        } else if (c.kind == EventKind.POST_HIT) {
-            s.vu = tu * POST_TANGENT_KEEP - vn * POST_RESTITUTION * c.nu;
-            s.vy = ty * POST_TANGENT_KEEP - vn * POST_RESTITUTION * c.ny;
-            s.vw = tw * POST_TANGENT_KEEP - vn * POST_RESTITUTION * c.nw;
+        } else if (kind == EventKind.POST_HIT) {
+            s.vu = tu * POST_TANGENT_KEEP - vn * POST_RESTITUTION * nu;
+            s.vy = ty * POST_TANGENT_KEEP - vn * POST_RESTITUTION * ny;
+            s.vw = tw * POST_TANGENT_KEEP - vn * POST_RESTITUTION * nw;
             s.onGround = false;
             s.wu *= 0.80;
             s.wy *= 0.80;
             s.ww *= 0.80;
-        } else if (c.kind == EventKind.WALL_HIT) {
-            s.vu = tu * WALL_TANGENT_KEEP - vn * WALL_RESTITUTION * c.nu;
-            s.vy = ty * WALL_TANGENT_KEEP - vn * WALL_RESTITUTION * c.ny;
-            s.vw = tw * WALL_TANGENT_KEEP - vn * WALL_RESTITUTION * c.nw;
+        } else if (kind == EventKind.WALL_HIT) {
+            s.vu = tu * WALL_TANGENT_KEEP - vn * WALL_RESTITUTION * nu;
+            s.vy = ty * WALL_TANGENT_KEEP - vn * WALL_RESTITUTION * ny;
+            s.vw = tw * WALL_TANGENT_KEEP - vn * WALL_RESTITUTION * nw;
             s.wy *= 0.85;
-        } else if (c.kind == EventKind.NET_HIT) {
-            s.vu = tu * NET_TANGENT_KEEP - vn * NET_RESTITUTION * c.nu;
-            s.vy = ty * NET_TANGENT_KEEP - vn * NET_RESTITUTION * c.ny;
-            s.vw = tw * NET_TANGENT_KEEP - vn * NET_RESTITUTION * c.nw;
+        } else if (kind == EventKind.NET_HIT) {
+            s.vu = tu * NET_TANGENT_KEEP - vn * NET_RESTITUTION * nu;
+            s.vy = ty * NET_TANGENT_KEEP - vn * NET_RESTITUTION * ny;
+            s.vw = tw * NET_TANGENT_KEEP - vn * NET_RESTITUTION * nw;
             s.inNet = true;
             s.wu *= 0.35;
             s.wy *= 0.35;
@@ -407,14 +459,13 @@ public final class SoccerPhysics {
                 && y <= field.goalHeight + field.ballRadius;
     }
 
-    private static Collision sweepPitchWalls(double u0, double y0, double w0,
-                                             double u1, double y1, double w1,
-                                             SoccerFieldSpec field) {
+    private static void sweepPitchWalls(double u0, double y0, double w0,
+                                        double u1, double y1, double w1,
+                                        SoccerFieldSpec field, Scratch sc) {
         double r = field.ballRadius;
         double limU = field.halfLength - r;
         double limW = field.halfWidth - r;
         double maxWallY = field.wallHeight + r;
-        Collision best = null;
 
         // Lateral sidelines (w = ±halfWidth)
         if (w1 > limW && w0 <= limW + 1.0e-5) {
@@ -422,7 +473,7 @@ public final class SoccerPhysics {
             double hy = y0 + (y1 - y0) * t;
             double hu = u0 + (u1 - u0) * t;
             if (hy <= maxWallY && Math.abs(hu) <= field.halfLength + 0.05) {
-                best = pickEarlier(best, new Collision(t, 0.0, 0.0, -1.0, EventKind.WALL_HIT, 0));
+                sc.consider(t, 0.0, 0.0, -1.0, EventKind.WALL_HIT, 0);
             }
         }
         if (w1 < -limW && w0 >= -limW - 1.0e-5) {
@@ -430,7 +481,7 @@ public final class SoccerPhysics {
             double hy = y0 + (y1 - y0) * t;
             double hu = u0 + (u1 - u0) * t;
             if (hy <= maxWallY && Math.abs(hu) <= field.halfLength + 0.05) {
-                best = pickEarlier(best, new Collision(t, 0.0, 0.0, 1.0, EventKind.WALL_HIT, 0));
+                sc.consider(t, 0.0, 0.0, 1.0, EventKind.WALL_HIT, 0);
             }
         }
 
@@ -440,7 +491,7 @@ public final class SoccerPhysics {
             double hy = y0 + (y1 - y0) * t;
             double hw = w0 + (w1 - w0) * t;
             if (hy <= maxWallY && !field.isInsideGoalOpening(hy, hw)) {
-                best = pickEarlier(best, new Collision(t, -1.0, 0.0, 0.0, EventKind.WALL_HIT, 0));
+                sc.consider(t, -1.0, 0.0, 0.0, EventKind.WALL_HIT, 0);
             }
         }
         if (u1 < -limU && u0 >= -limU - 1.0e-5) {
@@ -448,25 +499,23 @@ public final class SoccerPhysics {
             double hy = y0 + (y1 - y0) * t;
             double hw = w0 + (w1 - w0) * t;
             if (hy <= maxWallY && !field.isInsideGoalOpening(hy, hw)) {
-                best = pickEarlier(best, new Collision(t, 1.0, 0.0, 0.0, EventKind.WALL_HIT, 0));
+                sc.consider(t, 1.0, 0.0, 0.0, EventKind.WALL_HIT, 0);
             }
         }
-        return best;
     }
 
-    private static Collision sweepGoalNet(double u0, double y0, double w0,
-                                          double u1, double y1, double w1,
-                                          SoccerFieldSpec field, int g) {
+    private static void sweepGoalNet(double u0, double y0, double w0,
+                                     double u1, double y1, double w1,
+                                     SoccerFieldSpec field, int g, Scratch sc) {
         double r = field.ballRadius;
         double frontU = g * field.halfLength;
         double backInnerU = g * (field.halfLength + field.goalDepth - r);
         double sideLimit = field.halfGoalWidth - r;
         double topLimit = field.goalHeight - r;
-        Collision best = null;
 
         boolean couldEnter = (g > 0 ? Math.max(u0, u1) >= frontU - r : Math.min(u0, u1) <= frontU + r);
         if (!couldEnter) {
-            return null;
+            return;
         }
 
         // Back net plane
@@ -475,14 +524,14 @@ public final class SoccerPhysics {
             double hy = y0 + (y1 - y0) * t;
             double hw = w0 + (w1 - w0) * t;
             if (hy <= field.goalHeight + r && Math.abs(hw) <= field.halfGoalWidth + r) {
-                best = pickEarlier(best, new Collision(t, -1.0, 0.0, 0.0, EventKind.NET_HIT, g));
+                sc.consider(t, -1.0, 0.0, 0.0, EventKind.NET_HIT, g);
             }
         } else if (g < 0 && u1 < backInnerU && u0 >= backInnerU - 1.0e-5) {
             double t = (u0 - u1) > 1.0e-9 ? clamp01((u0 - backInnerU) / (u0 - u1)) : 0.0;
             double hy = y0 + (y1 - y0) * t;
             double hw = w0 + (w1 - w0) * t;
             if (hy <= field.goalHeight + r && Math.abs(hw) <= field.halfGoalWidth + r) {
-                best = pickEarlier(best, new Collision(t, 1.0, 0.0, 0.0, EventKind.NET_HIT, g));
+                sc.consider(t, 1.0, 0.0, 0.0, EventKind.NET_HIT, g);
             }
         }
 
@@ -493,7 +542,7 @@ public final class SoccerPhysics {
                 double hu = u0 + (u1 - u0) * t;
                 double hy = y0 + (y1 - y0) * t;
                 if (withinGoalDepth(hu, field, g) && hy <= field.goalHeight + r) {
-                    best = pickEarlier(best, new Collision(t, 0.0, 0.0, -1.0, EventKind.NET_HIT, g));
+                    sc.consider(t, 0.0, 0.0, -1.0, EventKind.NET_HIT, g);
                 }
             }
             if (w1 < -sideLimit && w0 >= -sideLimit - 1.0e-5) {
@@ -501,7 +550,7 @@ public final class SoccerPhysics {
                 double hu = u0 + (u1 - u0) * t;
                 double hy = y0 + (y1 - y0) * t;
                 if (withinGoalDepth(hu, field, g) && hy <= field.goalHeight + r) {
-                    best = pickEarlier(best, new Collision(t, 0.0, 0.0, 1.0, EventKind.NET_HIT, g));
+                    sc.consider(t, 0.0, 0.0, 1.0, EventKind.NET_HIT, g);
                 }
             }
             // Roof net
@@ -510,11 +559,10 @@ public final class SoccerPhysics {
                 double hu = u0 + (u1 - u0) * t;
                 double hw = w0 + (w1 - w0) * t;
                 if (withinGoalDepth(hu, field, g) && Math.abs(hw) <= field.halfGoalWidth + r) {
-                    best = pickEarlier(best, new Collision(t, 0.0, -1.0, 0.0, EventKind.NET_HIT, g));
+                    sc.consider(t, 0.0, -1.0, 0.0, EventKind.NET_HIT, g);
                 }
             }
         }
-        return best;
     }
 
     private static boolean withinGoalDepth(double u, SoccerFieldSpec field, int g) {
@@ -526,27 +574,25 @@ public final class SoccerPhysics {
 
     /**
      * Swept-sphere vs finite capsule segment test via high-precision bisection after segment-segment check.
-     * Guarantees zero tunneling even for 35+ m/s shots grazing or striking goalposts straight-on.
+     * Guarantees zero tunneling even for 35+ m/s shots grazing or striking goalposts straight-on,
+     * with zero heap allocations.
      */
-    private static Collision sweepCapsule(double p0u, double p0y, double p0w,
-                                          double p1u, double p1y, double p1w,
-                                          double au, double ay, double aw,
-                                          double bu, double by, double bw,
-                                          double sumR, EventKind kind, int goalSide) {
-        double[] closest = closestDistSqSegments(p0u, p0y, p0w, p1u, p1y, p1w, au, ay, aw, bu, by, bw);
-        double minDistSq = closest[0];
-        if (minDistSq >= sumR * sumR) {
-            return null;
+    private static void sweepCapsule(double p0u, double p0y, double p0w,
+                                     double p1u, double p1y, double p1w,
+                                     double au, double ay, double aw,
+                                     double bu, double by, double bw,
+                                     double sumR, EventKind kind, int goalSide, Scratch sc) {
+        double sumRSq = sumR * sumR;
+        closestDistSqSegments(p0u, p0y, p0w, p1u, p1y, p1w, au, ay, aw, bu, by, bw, sc);
+        if (sc.segDistSq >= sumRSq) {
+            return;
         }
-        // Binary search earliest t in [0, closestT] where dist(P(t), segAB) <= sumR.
-        double hi = clamp01(closest[1]);
+        double hi = clamp01(sc.segS);
         double lo = 0.0;
-        double startDistSq = distSqPointToSeg(p0u, p0y, p0w, au, ay, aw, bu, by, bw);
-        if (startDistSq <= sumR * sumR) {
-            double[] q = closestPointOnSeg(p0u, p0y, p0w, au, ay, aw, bu, by, bw);
-            double nx = p0u - q[0];
-            double ny = p0y - q[1];
-            double nz = p0w - q[2];
+        if (distSqPointToSeg(p0u, p0y, p0w, au, ay, aw, bu, by, bw, sc) <= sumRSq) {
+            double nx = p0u - sc.px;
+            double ny = p0y - sc.py;
+            double nz = p0w - sc.pz;
             double nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
             if (nl < 1.0e-7) {
                 nx = -(p1u - p0u);
@@ -554,14 +600,15 @@ public final class SoccerPhysics {
                 nz = -(p1w - p0w);
                 nl = Math.max(1.0e-7, Math.sqrt(nx * nx + ny * ny + nz * nz));
             }
-            return new Collision(0.0, nx / nl, ny / nl, nz / nl, kind, goalSide);
+            sc.consider(0.0, nx / nl, ny / nl, nz / nl, kind, goalSide);
+            return;
         }
         for (int it = 0; it < 14; it++) {
             double mid = (lo + hi) * 0.5;
             double mu = p0u + (p1u - p0u) * mid;
             double my = p0y + (p1y - p0y) * mid;
             double mw = p0w + (p1w - p0w) * mid;
-            if (distSqPointToSeg(mu, my, mw, au, ay, aw, bu, by, bw) <= sumR * sumR) {
+            if (distSqPointToSeg(mu, my, mw, au, ay, aw, bu, by, bw, sc) <= sumRSq) {
                 hi = mid;
             } else {
                 lo = mid;
@@ -570,46 +617,51 @@ public final class SoccerPhysics {
         double hu = p0u + (p1u - p0u) * hi;
         double hy = p0y + (p1y - p0y) * hi;
         double hw = p0w + (p1w - p0w) * hi;
-        double[] q = closestPointOnSeg(hu, hy, hw, au, ay, aw, bu, by, bw);
-        double nx = hu - q[0];
-        double ny = hy - q[1];
-        double nz = hw - q[2];
+        distSqPointToSeg(hu, hy, hw, au, ay, aw, bu, by, bw, sc);
+        double nx = hu - sc.px;
+        double ny = hy - sc.py;
+        double nz = hw - sc.pz;
         double nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
         if (nl < 1.0e-7) {
-            return null;
+            return;
         }
-        return new Collision(hi, nx / nl, ny / nl, nz / nl, kind, goalSide);
-    }
-
-    private static double[] closestPointOnSeg(double px, double py, double pz,
-                                              double ax, double ay, double az,
-                                              double bx, double by, double bz) {
-        double abx = bx - ax;
-        double aby = by - ay;
-        double abz = bz - az;
-        double abLenSq = abx * abx + aby * aby + abz * abz;
-        if (abLenSq < 1.0e-12) {
-            return new double[] { ax, ay, az };
-        }
-        double t = clamp01(((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / abLenSq);
-        return new double[] { ax + abx * t, ay + aby * t, az + abz * t };
+        sc.consider(hi, nx / nl, ny / nl, nz / nl, kind, goalSide);
     }
 
     private static double distSqPointToSeg(double px, double py, double pz,
                                            double ax, double ay, double az,
-                                           double bx, double by, double bz) {
-        double[] q = closestPointOnSeg(px, py, pz, ax, ay, az, bx, by, bz);
-        double dx = px - q[0];
-        double dy = py - q[1];
-        double dz = pz - q[2];
+                                           double bx, double by, double bz, Scratch sc) {
+        double abx = bx - ax;
+        double aby = by - ay;
+        double abz = bz - az;
+        double abLenSq = abx * abx + aby * aby + abz * abz;
+        double qx;
+        double qy;
+        double qz;
+        if (abLenSq < 1.0e-12) {
+            qx = ax;
+            qy = ay;
+            qz = az;
+        } else {
+            double t = clamp01(((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / abLenSq);
+            qx = ax + abx * t;
+            qy = ay + aby * t;
+            qz = az + abz * t;
+        }
+        sc.px = qx;
+        sc.py = qy;
+        sc.pz = qz;
+        double dx = px - qx;
+        double dy = py - qy;
+        double dz = pz - qz;
         return dx * dx + dy * dy + dz * dz;
     }
 
-    /** Returns { minDistSq, sOnFirstSegment }. */
-    private static double[] closestDistSqSegments(double p1x, double p1y, double p1z,
-                                                  double q1x, double q1y, double q1z,
-                                                  double p2x, double p2y, double p2z,
-                                                  double q2x, double q2y, double q2z) {
+    /** Writes closest squared distance and s on first segment into {@code sc}. */
+    private static void closestDistSqSegments(double p1x, double p1y, double p1z,
+                                              double q1x, double q1y, double q1z,
+                                              double p2x, double p2y, double p2z,
+                                              double q2x, double q2y, double q2z, Scratch sc) {
         double d1x = q1x - p1x, d1y = q1y - p1y, d1z = q1z - p1z;
         double d2x = q2x - p2x, d2y = q2y - p2y, d2z = q2z - p2z;
         double rx = p1x - p2x, ry = p1y - p2y, rz = p1z - p2z;
@@ -619,7 +671,9 @@ public final class SoccerPhysics {
         double s;
         double t;
         if (a <= 1.0e-12 && e <= 1.0e-12) {
-            return new double[] { rx * rx + ry * ry + rz * rz, 0.0 };
+            sc.segDistSq = rx * rx + ry * ry + rz * rz;
+            sc.segS = 0.0;
+            return;
         }
         if (a <= 1.0e-12) {
             s = 0.0;
@@ -646,34 +700,11 @@ public final class SoccerPhysics {
         double cx = p1x + d1x * s - (p2x + d2x * t);
         double cy = p1y + d1y * s - (p2y + d2y * t);
         double cz = p1z + d1z * s - (p2z + d2z * t);
-        return new double[] { cx * cx + cy * cy + cz * cz, s };
-    }
-
-    private static Collision pickEarlier(Collision cur, Collision next) {
-        if (next == null) return cur;
-        if (cur == null || next.t < cur.t) return next;
-        return cur;
+        sc.segDistSq = cx * cx + cy * cy + cz * cz;
+        sc.segS = s;
     }
 
     private static double clamp01(double v) {
         return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
-    }
-
-    private static final class Collision {
-        final double t;
-        final double nu;
-        final double ny;
-        final double nw;
-        final EventKind kind;
-        final int goalSide;
-
-        Collision(double t, double nu, double ny, double nw, EventKind kind, int goalSide) {
-            this.t = t;
-            this.nu = nu;
-            this.ny = ny;
-            this.nw = nw;
-            this.kind = kind;
-            this.goalSide = goalSide;
-        }
     }
 }

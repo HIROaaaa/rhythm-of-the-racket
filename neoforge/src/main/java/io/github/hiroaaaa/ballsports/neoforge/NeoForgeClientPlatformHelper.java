@@ -165,7 +165,9 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	}
 
 	private static void onRenderGuiPreHighest(RenderGuiEvent.Pre event) {
-		ThirdPartyHudSuppressor.beginHideGuiBracket(MinecraftClient.getInstance());
+		MinecraftClient mc = MinecraftClient.getInstance();
+		ThirdPartyHudSuppressor.beginFrame(mc);
+		ThirdPartyHudSuppressor.beginHideGuiBracket(mc);
 	}
 
 	private static void onRenderGuiPreLowest(RenderGuiEvent.Pre event) {
@@ -177,9 +179,10 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	}
 
 	private static void onRenderGuiPost(RenderGuiEvent.Post event) {
+		MinecraftClient mc = MinecraftClient.getInstance();
 		// Restore original F1 hideGui BEFORE our own topmost HUD renders.
-		ThirdPartyHudSuppressor.endHideGuiBracket(MinecraftClient.getInstance());
-		if (HUD_CALLBACKS.isEmpty()) {
+		ThirdPartyHudSuppressor.endHideGuiBracket(mc);
+		if (HUD_CALLBACKS.isEmpty() || !io.github.hiroaaaa.ballsports.core.client.BallSportsClient.hasVisibleModHud(mc)) {
 			return;
 		}
 		final DrawContext graphics = event.getGuiGraphics();

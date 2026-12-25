@@ -26,6 +26,7 @@ import net.minecraft.world.World;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -67,6 +68,10 @@ public final class SoccerBallEntity extends Entity {
 
     private final Quaternionf prevSpinQuat = new Quaternionf();
     private final Quaternionf spinQuat = new Quaternionf();
+    private final Quaternionf scratchDeltaQuat = new Quaternionf();
+    private final SoccerPhysics.BallState scratchClientPred = new SoccerPhysics.BallState();
+    private final SoccerPhysics.Scratch physicsScratch = new SoccerPhysics.Scratch();
+    private final List<SoccerPhysics.Event> tickEvents = new ArrayList<SoccerPhysics.Event>(4);
 
     private int ticksSinceSync;
 
@@ -224,7 +229,6 @@ public final class SoccerBallEntity extends Entity {
         dataTracker.set(CARRIER_ID, carrierId);
         dataTracker.set(SCORE_RED, red);
         dataTracker.set(SCORE_BLUE, blue);
-        dataTracker.set(SPIN, new Vector3f((float) spinRad.x, (float) spinRad.y, (float) spinRad.z));
         clientTrackedPos = pos;
         hasClientTrackedPos = true;
         if (getPos().squaredDistanceTo(pos) > 4.5) {
@@ -282,9 +286,9 @@ public final class SoccerBallEntity extends Entity {
             updatePossession(sw);
         }
 
-        List<SoccerPhysics.Event> events = SoccerPhysics.stepTick(sim, field, !rules.isGoalLocked());
+        SoccerPhysics.stepTick(sim, field, !rules.isGoalLocked(), tickEvents, physicsScratch);
         boolean forceSync = false;
-        for (SoccerPhysics.Event ev : events) {
+        for (SoccerPhysics.Event ev : tickEvents) {
             switch (ev.kind) {
                 case POST_HIT:
                     forceSync = true;
@@ -350,8 +354,10 @@ public final class SoccerBallEntity extends Entity {
         }
 
         ticksSinceSync++;
-        boolean moving = sim.speed() > 0.05 || possession.state() == SoccerPossessionState.State.CONTROLLED;
-        syncEntityFromSim(forceSync || (moving && ticksSinceSync >= 1) || ticksSinceSync >= 10);
+        double spd = sim.speed();
+        boolean controlled = possession.state() == SoccerPossessionState.State.CONTROLLED;
+        int interval = (spd > 6.0 || controlled) ? 1 : (spd > 0.05 ? 2 : 10);
+        syncEntityFromSim(forceSync || ticksSinceSync >= interval);
     }
 
     private void updatePossession(ServerWorld sw) {
@@ -429,7 +435,7 @@ public final class SoccerBallEntity extends Entity {
         setPosition(wx, wy, wz);
         Vec3d velBlockPerTick = getWorldVelocityMs().multiply(SoccerPhysics.TICK_DT);
         setVelocity(velBlockPerTick);
-        pushTrackedState();
+        pushTrackedState(broadcast);
         if (broadcast) {
             motionRevision++;
             ticksSinceSync = 0;
@@ -438,12 +444,26 @@ public final class SoccerBallEntity extends Entity {
     }
 
     private void pushTrackedState() {
+        pushTrackedState(true);
+    }
+
+    private void pushTrackedState(boolean updateSpinTracker) {
         dataTracker.set(SYNC_MODE, possession.packedSyncMode());
         dataTracker.set(CARRIER_ID, carrierEntityId());
         dataTracker.set(SCORE_RED, rules.scoreRed());
         dataTracker.set(SCORE_BLUE, rules.scoreBlue());
-        Vec3d sp = getSpinRadPerSec();
-        dataTracker.set(SPIN, new Vector3f((float) sp.x, (float) sp.y, (float) sp.z));
+        if (updateSpinTracker) {
+            float sx = (float) field.vecToWorldX(sim.wu, sim.ww);
+            float sy = (float) sim.wy;
+            float sz = (float) field.vecToWorldZ(sim.wu, sim.ww);
+            Vector3f prev = dataTracker.get(SPIN);
+            float dx = sx - prev.x;
+            float dy = sy - prev.y;
+            float dz = sz - prev.z;
+            if (dx * dx + dy * dy + dz * dz > 0.04F) {
+                dataTracker.set(SPIN, new Vector3f(sx, sy, sz));
+            }
+        }
     }
 
     private void tickClient() {
@@ -451,8 +471,10 @@ public final class SoccerBallEntity extends Entity {
             clientMotionGraceTicks--;
         }
         prevSpinQuat.set(spinQuat);
-        Vector3f trackedSpin = dataTracker.get(SPIN);
-        clientSpinRad = new Vec3d(trackedSpin.x, trackedSpin.y, trackedSpin.z);
+        if (clientMotionRevision == 0) {
+            Vector3f trackedSpin = dataTracker.get(SPIN);
+            clientSpinRad = new Vec3d(trackedSpin.x, trackedSpin.y, trackedSpin.z);
+        }
 
         // Advance quaternion roll from angular velocity (rad/s * 0.05s) without gimbal lock.
         float wx = (float) clientSpinRad.x;
@@ -461,12 +483,14 @@ public final class SoccerBallEntity extends Entity {
         float wMag = (float) Math.sqrt(wx * wx + wy * wy + wz * wz);
         if (wMag > 1.0e-3F) {
             float angle = wMag * (float) SoccerPhysics.TICK_DT;
-            Quaternionf delta = new Quaternionf().rotationAxis(angle, wx / wMag, wy / wMag, wz / wMag);
-            spinQuat.premul(delta).normalize();
+            scratchDeltaQuat.rotationAxis(angle, wx / wMag, wy / wMag, wz / wMag);
+            spinQuat.premul(scratchDeltaQuat).normalize();
         }
 
         SoccerFieldSpec spec = fieldSpec();
-        SoccerPhysics.BallState pred = new SoccerPhysics.BallState();
+        SoccerPhysics.BallState pred = scratchClientPred;
+        pred.scoringTeam = SoccerFieldSpec.TEAM_NONE;
+        pred.inNet = false;
         pred.setPosition(
                 spec.toLocalU(getX(), getZ()),
                 Math.max(spec.ballRadius, spec.toLocalY(getY() + spec.ballRadius)),
@@ -515,25 +539,22 @@ public final class SoccerBallEntity extends Entity {
         if (world == null || near == null) {
             return null;
         }
-        BlockPos center = BlockPos.ofFloored(near);
-        int r = Math.min(28, (int) Math.ceil(radius));
+        double maxDistSq = radius * radius;
         SoccerFieldSpec best = null;
         double bestDistSq = Double.MAX_VALUE;
-        for (int dx = -r; dx <= r; dx++) {
-            for (int dz = -r; dz <= r; dz++) {
-                for (int dy = -2; dy <= 2; dy++) {
-                    BlockPos p = center.add(dx, dy, dz);
-                    if (!world.isChunkLoaded(p)) continue;
-                    if (LoadedBlocks.stateOrAir(world, p).isOf(Soccer.GOAL_NET)
-                            && LoadedBlocks.entity(world, p) instanceof SoccerGoalNetBlockEntity) {
-                        SoccerFieldSpec spec = ((SoccerGoalNetBlockEntity) LoadedBlocks.entity(world, p)).fieldSpec();
-                        double d = near.squaredDistanceTo(spec.originX, spec.originY, spec.originZ);
-                        if (d < bestDistSq) {
-                            bestDistSq = d;
-                            best = spec;
-                        }
-                    }
-                }
+        for (SoccerGoalNetBlockEntity goal : Soccer.trackedGoals(world)) {
+            if (goal == null || goal.isRemoved() || goal.getWorld() != world) {
+                Soccer.untrackGoal(goal);
+                continue;
+            }
+            if (!world.isChunkLoaded(goal.getPos())) {
+                continue;
+            }
+            SoccerFieldSpec spec = goal.fieldSpec();
+            double d = near.squaredDistanceTo(spec.originX, spec.originY, spec.originZ);
+            if (d <= maxDistSq && d < bestDistSq) {
+                bestDistSq = d;
+                best = spec;
             }
         }
         return best;

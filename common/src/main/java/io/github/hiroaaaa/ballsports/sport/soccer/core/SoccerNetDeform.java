@@ -40,6 +40,61 @@ public final class SoccerNetDeform {
         }
     }
 
+    private static final double INV_TWO_SIGMA_SQ = 1.0 / (2.0 * SIGMA_SQ);
+
+    /** Precomputed per-frame ripple envelopes so rendering hoists exp/sin once per active ripple. */
+    public static final class RippleFrame {
+        final double[] hu = new double[MAX_RIPPLES];
+        final double[] hy = new double[MAX_RIPPLES];
+        final double[] hw = new double[MAX_RIPPLES];
+        final double[] coeff = new double[MAX_RIPPLES];
+        int count;
+
+        public boolean isActive() {
+            return count > 0;
+        }
+    }
+
+    public boolean prepareFrame(double nowTick, RippleFrame out) {
+        int c = 0;
+        for (int i = 0; i < MAX_RIPPLES; i++) {
+            if (!active[i]) {
+                continue;
+            }
+            double t = nowTick - startTick[i];
+            if (t < 0.0 || t >= DURATION_TICKS) {
+                active[i] = false;
+                continue;
+            }
+            double envelope = Math.exp(-DAMPING * t) * (1.0 - t / DURATION_TICKS);
+            double wave = Math.sin(OMEGA * t + 0.65);
+            out.hu[c] = hitU[i];
+            out.hy[c] = hitY[i];
+            out.hw[c] = hitW[i];
+            out.coeff[c] = amp[i] * envelope * wave;
+            c++;
+        }
+        out.count = c;
+        return c > 0;
+    }
+
+    public static double displacementFromFrame(double localU, double localY, double localW,
+                                               double edgePin, RippleFrame frame) {
+        if (edgePin <= 0.0 || frame.count == 0) {
+            return 0.0;
+        }
+        double total = 0.0;
+        for (int i = 0; i < frame.count; i++) {
+            double du = localU - frame.hu[i];
+            double dy = localY - frame.hy[i];
+            double dw = localW - frame.hw[i];
+            double distSq = du * du + dy * dy + dw * dw;
+            total += frame.coeff[i] * Math.exp(-distSq * INV_TWO_SIGMA_SQ);
+        }
+        double clamped = Math.max(-MAX_BULGE, Math.min(MAX_BULGE, total));
+        return clamped * Math.min(1.0, edgePin);
+    }
+
     public boolean hasActive(double nowTick) {
         for (int i = 0; i < MAX_RIPPLES; i++) {
             if (!active[i]) continue;

@@ -213,6 +213,7 @@ public final class BallSportsClient {
 		TableTopDownCamera.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
+		io.github.hiroaaaa.ballsports.sport.soccer.Soccer.clearClientGoals();
 		ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
 		lastClientWorld = null;
 		attackKeyWasDown = false;
@@ -769,6 +770,39 @@ public final class BallSportsClient {
 				io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient::isPlaying);
 		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_MOLEROULETTE,
 				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient::isInActiveMatch);
+	}
+
+	/**
+	 * Lightweight gate preventing unnecessary DrawContext flushes and GL depth-state toggles
+	 * on frames where no mod HUD, subtitle, scoreboard banner, or active game overlay can draw.
+	 */
+	public static boolean hasVisibleModHud(MinecraftClient mc) {
+		if (mc == null || mc.player == null || mc.world == null || mc.options.hudHidden) {
+			return false;
+		}
+		if (ThirdPartyHudSuppressor.isCachedFrameActive()
+				|| MaidVoiceSubtitleOverlay.hasActiveSubtitle(mc)
+				|| !io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.trackedClientBoards().isEmpty()
+				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.cachedHudBall(mc) != null
+				|| io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.getHudMachine(mc) != null
+				|| mc.player.getVehicle() != null
+				|| PingPongPaddleItem.isHoldingAnyPaddle(mc.player)
+				|| BadmintonRacketItem.isHoldingAnyRacket(mc.player)
+				|| io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem.isHoldingCue(mc.player)
+				|| io.github.hiroaaaa.ballsports.sport.soccer.Soccer.isSoccerItem(mc.player)
+				|| mc.player.isUsingItem()) {
+			return true;
+		}
+		if (!BallSportsClientSettings.isHideThirdPartyHudInGame() && ThirdPartyHudSuppressor.isAnyGameActive(mc)) {
+			return true;
+		}
+		if (mc.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult) {
+			net.minecraft.util.math.BlockPos hitPos = ((net.minecraft.util.hit.BlockHitResult) mc.crosshairTarget).getBlockPos();
+			net.minecraft.block.Block block = io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.stateOrAir(mc.world, hitPos).getBlock();
+			return block instanceof io.github.hiroaaaa.ballsports.card.CardTableBlock
+					|| block instanceof io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
+		}
+		return false;
 	}
 
 	private static boolean isParticipantInSport(MinecraftClient mc, io.github.hiroaaaa.ballsports.core.match.SportType sport) {

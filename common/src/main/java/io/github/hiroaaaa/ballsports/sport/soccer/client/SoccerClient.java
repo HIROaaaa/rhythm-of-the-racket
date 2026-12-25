@@ -29,6 +29,10 @@ public final class SoccerClient {
     private static final float[] YAW_DELTAS = new float[3];
     private static int yawCursor;
 
+    // Per-tick caches so rendering, HUD suppression, and block-break guards stay O(1) with zero per-frame entity scans.
+    private static SoccerBallEntity cachedHudBall;
+    private static boolean cachedActive;
+
     private SoccerClient() {
     }
 
@@ -86,6 +90,8 @@ public final class SoccerClient {
         chargingPass = false;
         chargeTicks = 0;
         targetBallId = -1;
+        cachedHudBall = null;
+        cachedActive = false;
         prevYaw = Float.NaN;
         for (int i = 0; i < YAW_DELTAS.length; i++) {
             YAW_DELTAS[i] = 0.0F;
@@ -110,7 +116,16 @@ public final class SoccerClient {
         return 0.0F;
     }
 
-    /** True when player is actively playing soccer (prevents accidental left-click turf breaking). */
+    /** O(1) cached lookup of the nearest soccer ball (within 26 blocks), refreshed once per client tick. */
+    public static SoccerBallEntity cachedHudBall(MinecraftClient mc) {
+        if (mc == null || mc.world == null || mc.player == null) {
+            return null;
+        }
+        SoccerBallEntity ball = cachedHudBall;
+        return (ball != null && ball.isAlive() && ball.getWorld() == mc.world) ? ball : null;
+    }
+
+    /** True when player is actively playing soccer (O(1) cached; prevents accidental left-click turf breaking). */
     public static boolean active(MinecraftClient mc) {
         if (mc == null || mc.player == null || mc.currentScreen != null) {
             return false;
@@ -121,23 +136,18 @@ public final class SoccerClient {
         if (Soccer.isSoccerItem(mc.player)) {
             return mc.player.getMainHandStack().isOf(Soccer.BALL_ITEM);
         }
-        if (!mc.player.getMainHandStack().isEmpty()) {
-            return false;
-        }
-        SoccerBallEntity ball = Soccer.findNearbyBall(mc.player, 18.0);
-        return ball != null && ball.fieldSpec().isInsidePitchOrGoals(
-                mc.player.getX(), mc.player.getY(), mc.player.getZ(), 1.5);
+        return mc.player.getMainHandStack().isEmpty() && cachedActive;
     }
 
     private static SoccerBallEntity kickTarget(MinecraftClient mc) {
         if (mc == null || mc.player == null) {
             return null;
         }
-        SoccerBallEntity ball = Soccer.findNearbyBall(mc.player, 4.0);
-        if (ball == null) {
-            return null;
+        SoccerBallEntity cached = cachedHudBall(mc);
+        if (cached != null && cached.squaredDistanceTo(mc.player) <= 16.0) {
+            return cached;
         }
-        return ball;
+        return Soccer.findNearbyBall(mc.player, 4.0);
     }
 
     public static boolean attack(MinecraftClient mc) {
@@ -190,9 +200,18 @@ public final class SoccerClient {
             chargingShoot = false;
             chargingPass = false;
             chargeTicks = 0;
+            cachedHudBall = null;
+            cachedActive = false;
             prevYaw = Float.NaN;
             return;
         }
+
+        SoccerBallEntity nearby = Soccer.findNearbyBall(mc.player, 26.0);
+        cachedHudBall = nearby;
+        cachedActive = nearby != null
+                && nearby.squaredDistanceTo(mc.player) <= 18.0 * 18.0
+                && nearby.fieldSpec().isInsidePitchOrGoals(
+                        mc.player.getX(), mc.player.getY(), mc.player.getZ(), 1.5);
 
         // Track crosshair yaw swipe rate solely from mouse rotation (never from A/D strafe!).
         float curYaw = mc.player.getYaw();

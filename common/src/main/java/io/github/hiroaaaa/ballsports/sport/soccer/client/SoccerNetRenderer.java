@@ -1,9 +1,11 @@
 package io.github.hiroaaaa.ballsports.sport.soccer.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.sport.soccer.Soccer;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerNetDeform;
+import java.util.Collection;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
@@ -29,6 +31,42 @@ public class SoccerNetRenderer implements BlockEntityRenderer<SoccerGoalNetBlock
     private static final int SIDE_COLS = 5;
     private static final int ROOF_ROWS = 5;
 
+    private static final SoccerNetDeform.RippleFrame RIPPLE_FRAME = new SoccerNetDeform.RippleFrame();
+    private static final float[] BACK_DISP = new float[(BACK_ROWS + 1) * (BACK_COLS + 1)];
+    private static final float[] SIDE_DISP = new float[(BACK_ROWS + 1) * (SIDE_COLS + 1)];
+    private static final float[] ROOF_DISP = new float[(ROOF_ROWS + 1) * (BACK_COLS + 1)];
+
+    /** Ensures only one anchor BlockEntity per (pitch, goalSide) renders a full goal cage. */
+    public static boolean isMasterAnchor(BlockPos selfPos, SoccerFieldSpec selfSpec, int selfGoalSide,
+                                         Collection<SoccerGoalNetBlockEntity> tracked) {
+        if (selfPos == null || selfSpec == null || tracked == null || tracked.size() <= 1) {
+            return true;
+        }
+        long selfKey = selfPos.asLong();
+        for (SoccerGoalNetBlockEntity other : tracked) {
+            if (other == null || other.isRemoved()) {
+                continue;
+            }
+            if (other.getPos().equals(selfPos)) {
+                continue;
+            }
+            if (other.goalSide() == selfGoalSide && selfSpec.samePitch(other.fieldSpec())) {
+                if (other.getPos().asLong() < selfKey) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Returns the number of net quads emitted (4 flat panels = 8 double-sided quads when idle). */
+    public static int netQuadCount(boolean deformActive) {
+        if (!deformActive) {
+            return 4;
+        }
+        return BACK_COLS * BACK_ROWS + 2 * SIDE_COLS * BACK_ROWS + BACK_COLS * ROOF_ROWS;
+    }
+
     public SoccerNetRenderer(BlockEntityRendererFactory.Context context) {
     }
 
@@ -48,10 +86,14 @@ public class SoccerNetRenderer implements BlockEntityRenderer<SoccerGoalNetBlock
             return;
         }
         SoccerFieldSpec spec = entity.fieldSpec();
-        SoccerNetDeform deform = entity.deform();
-        double nowTick = entity.getWorld().getTime() + tickDelta;
         int g = entity.goalSide();
         BlockPos anchor = entity.getPos();
+        if (!isMasterAnchor(anchor, spec, g, Soccer.trackedGoals(entity.getWorld()))) {
+            return;
+        }
+        SoccerNetDeform deform = entity.deform();
+        double nowTick = entity.getWorld().getTime() + tickDelta;
+        boolean hasRipple = deform.prepareFrame(nowTick, RIPPLE_FRAME);
 
         matrices.push();
         // Translate into world-centered pitch origin relative to the goal anchor block corner.
@@ -82,86 +124,138 @@ public class SoccerNetRenderer implements BlockEntityRenderer<SoccerGoalNetBlock
         drawPostBox(postVc, entry, spec, backU - sr, 0.0, hw - sr, backU + sr, gh + sr, hw + sr, light);
         drawPostBox(postVc, entry, spec, backU - sr, gh - sr, -hw - sr, backU + sr, gh + sr, hw + sr, light);
 
-        // 2. Subdivided deformable translucent mesh net.
+        // 2. Translucent mesh net: 4 flat panels when idle (zero exp/sin), subdivided grid only during ripple.
         VertexConsumer netVc = vertexConsumers.getBuffer(RenderLayer.getEntityTranslucent(NET_TEX));
-        // Back net (fixed u = backU, bulges outward along g)
-        for (int r = 0; r < BACK_ROWS; r++) {
-            float v0 = r / (float) BACK_ROWS;
-            float v1 = (r + 1) / (float) BACK_ROWS;
-            double y0 = gh * v0;
-            double y1 = gh * v1;
-            for (int c = 0; c < BACK_COLS; c++) {
-                float u0 = c / (float) BACK_COLS;
-                float u1 = (c + 1) / (float) BACK_COLS;
-                double w0 = -hw + (2.0 * hw) * u0;
-                double w1 = -hw + (2.0 * hw) * u1;
-
-                double d00 = deform.displacement(backU, y0, w0, edgePinBack(u0, v0), nowTick);
-                double d10 = deform.displacement(backU, y0, w1, edgePinBack(u1, v0), nowTick);
-                double d11 = deform.displacement(backU, y1, w1, edgePinBack(u1, v1), nowTick);
-                double d01 = deform.displacement(backU, y1, w0, edgePinBack(u0, v1), nowTick);
-
-                emitNetQuad(netVc, entry, spec,
-                        backU + g * d00, y0, w0, u0 * BACK_COLS * 0.5F, v0 * BACK_ROWS * 0.5F,
-                        backU + g * d10, y0, w1, u1 * BACK_COLS * 0.5F, v0 * BACK_ROWS * 0.5F,
-                        backU + g * d11, y1, w1, u1 * BACK_COLS * 0.5F, v1 * BACK_ROWS * 0.5F,
-                        backU + g * d01, y1, w0, u0 * BACK_COLS * 0.5F, v1 * BACK_ROWS * 0.5F,
-                        -g, 0.0F, 0.0F, light);
-            }
-        }
-
-        // Left & right side nets (fixed w = ±hw, bulge outward along sign)
-        for (int sideSign = -1; sideSign <= 1; sideSign += 2) {
-            double ws = sideSign * hw;
-            for (int r = 0; r < BACK_ROWS; r++) {
-                float tv0 = r / (float) BACK_ROWS;
-                float tv1 = (r + 1) / (float) BACK_ROWS;
-                double y0 = gh * tv0;
-                double y1 = gh * tv1;
-                for (int c = 0; c < SIDE_COLS; c++) {
-                    float tu0 = c / (float) SIDE_COLS;
-                    float tu1 = (c + 1) / (float) SIDE_COLS;
-                    double lu0 = gu + (backU - gu) * tu0;
-                    double lu1 = gu + (backU - gu) * tu1;
-
-                    double d00 = deform.displacement(lu0, y0, ws, edgePinSide(tu0, tv0), nowTick);
-                    double d10 = deform.displacement(lu1, y0, ws, edgePinSide(tu1, tv0), nowTick);
-                    double d11 = deform.displacement(lu1, y1, ws, edgePinSide(tu1, tv1), nowTick);
-                    double d01 = deform.displacement(lu0, y1, ws, edgePinSide(tu0, tv1), nowTick);
-
-                    emitNetQuad(netVc, entry, spec,
-                            lu0, y0, ws + sideSign * d00, tu0 * SIDE_COLS * 0.5F, tv0 * BACK_ROWS * 0.5F,
-                            lu1, y0, ws + sideSign * d10, tu1 * SIDE_COLS * 0.5F, tv0 * BACK_ROWS * 0.5F,
-                            lu1, y1, ws + sideSign * d11, tu1 * SIDE_COLS * 0.5F, tv1 * BACK_ROWS * 0.5F,
-                            lu0, y1, ws + sideSign * d01, tu0 * SIDE_COLS * 0.5F, tv1 * BACK_ROWS * 0.5F,
-                            0.0F, 0.0F, -sideSign, light);
+        if (!hasRipple) {
+            float backUMax = BACK_COLS * 0.5F;
+            float backVMax = BACK_ROWS * 0.5F;
+            float sideUMax = SIDE_COLS * 0.5F;
+            float roofVMax = ROOF_ROWS * 0.5F;
+            // Back panel
+            emitNetQuad(netVc, entry, spec,
+                    backU, 0.0, -hw, 0.0F, 0.0F,
+                    backU, 0.0, hw, backUMax, 0.0F,
+                    backU, gh, hw, backUMax, backVMax,
+                    backU, gh, -hw, 0.0F, backVMax,
+                    -g, 0.0F, 0.0F, light);
+            // Left & right side panels
+            emitNetQuad(netVc, entry, spec,
+                    gu, 0.0, -hw, 0.0F, 0.0F,
+                    backU, 0.0, -hw, sideUMax, 0.0F,
+                    backU, gh, -hw, sideUMax, backVMax,
+                    gu, gh, -hw, 0.0F, backVMax,
+                    0.0F, 0.0F, 1.0F, light);
+            emitNetQuad(netVc, entry, spec,
+                    gu, 0.0, hw, 0.0F, 0.0F,
+                    backU, 0.0, hw, sideUMax, 0.0F,
+                    backU, gh, hw, sideUMax, backVMax,
+                    gu, gh, hw, 0.0F, backVMax,
+                    0.0F, 0.0F, -1.0F, light);
+            // Top roof panel
+            emitNetQuad(netVc, entry, spec,
+                    gu, gh, -hw, 0.0F, 0.0F,
+                    gu, gh, hw, backUMax, 0.0F,
+                    backU, gh, hw, backUMax, roofVMax,
+                    backU, gh, -hw, 0.0F, roofVMax,
+                    0.0F, -1.0F, 0.0F, light);
+        } else {
+            // Precompute shared vertex grid displacements once per corner (4x fewer exp calls).
+            int backStride = BACK_COLS + 1;
+            for (int r = 0; r <= BACK_ROWS; r++) {
+                double v = r / (double) BACK_ROWS;
+                double y = gh * v;
+                for (int c = 0; c <= BACK_COLS; c++) {
+                    double u = c / (double) BACK_COLS;
+                    double w = -hw + (2.0 * hw) * u;
+                    BACK_DISP[r * backStride + c] = (float) SoccerNetDeform.displacementFromFrame(
+                            backU, y, w, edgePinBack(u, v), RIPPLE_FRAME);
                 }
             }
-        }
+            for (int r = 0; r < BACK_ROWS; r++) {
+                float v0 = r / (float) BACK_ROWS;
+                float v1 = (r + 1) / (float) BACK_ROWS;
+                double y0 = gh * v0;
+                double y1 = gh * v1;
+                int row0 = r * backStride;
+                int row1 = (r + 1) * backStride;
+                for (int c = 0; c < BACK_COLS; c++) {
+                    float u0 = c / (float) BACK_COLS;
+                    float u1 = (c + 1) / (float) BACK_COLS;
+                    double w0 = -hw + (2.0 * hw) * u0;
+                    double w1 = -hw + (2.0 * hw) * u1;
+                    emitNetQuad(netVc, entry, spec,
+                            backU + g * BACK_DISP[row0 + c], y0, w0, u0 * BACK_COLS * 0.5F, v0 * BACK_ROWS * 0.5F,
+                            backU + g * BACK_DISP[row0 + c + 1], y0, w1, u1 * BACK_COLS * 0.5F, v0 * BACK_ROWS * 0.5F,
+                            backU + g * BACK_DISP[row1 + c + 1], y1, w1, u1 * BACK_COLS * 0.5F, v1 * BACK_ROWS * 0.5F,
+                            backU + g * BACK_DISP[row1 + c], y1, w0, u0 * BACK_COLS * 0.5F, v1 * BACK_ROWS * 0.5F,
+                            -g, 0.0F, 0.0F, light);
+                }
+            }
 
-        // Top roof net (fixed y = gh, bulges upward)
-        for (int r = 0; r < ROOF_ROWS; r++) {
-            float tr0 = r / (float) ROOF_ROWS;
-            float tr1 = (r + 1) / (float) ROOF_ROWS;
-            double lu0 = gu + (backU - gu) * tr0;
-            double lu1 = gu + (backU - gu) * tr1;
-            for (int c = 0; c < BACK_COLS; c++) {
-                float tc0 = c / (float) BACK_COLS;
-                float tc1 = (c + 1) / (float) BACK_COLS;
-                double w0 = -hw + (2.0 * hw) * tc0;
-                double w1 = -hw + (2.0 * hw) * tc1;
+            int sideStride = SIDE_COLS + 1;
+            for (int sideSign = -1; sideSign <= 1; sideSign += 2) {
+                double ws = sideSign * hw;
+                for (int r = 0; r <= BACK_ROWS; r++) {
+                    double tv = r / (double) BACK_ROWS;
+                    double y = gh * tv;
+                    for (int c = 0; c <= SIDE_COLS; c++) {
+                        double tu = c / (double) SIDE_COLS;
+                        double lu = gu + (backU - gu) * tu;
+                        SIDE_DISP[r * sideStride + c] = (float) SoccerNetDeform.displacementFromFrame(
+                                lu, y, ws, edgePinSide(tu, tv), RIPPLE_FRAME);
+                    }
+                }
+                for (int r = 0; r < BACK_ROWS; r++) {
+                    float tv0 = r / (float) BACK_ROWS;
+                    float tv1 = (r + 1) / (float) BACK_ROWS;
+                    double y0 = gh * tv0;
+                    double y1 = gh * tv1;
+                    int row0 = r * sideStride;
+                    int row1 = (r + 1) * sideStride;
+                    for (int c = 0; c < SIDE_COLS; c++) {
+                        float tu0 = c / (float) SIDE_COLS;
+                        float tu1 = (c + 1) / (float) SIDE_COLS;
+                        double lu0 = gu + (backU - gu) * tu0;
+                        double lu1 = gu + (backU - gu) * tu1;
+                        emitNetQuad(netVc, entry, spec,
+                                lu0, y0, ws + sideSign * SIDE_DISP[row0 + c], tu0 * SIDE_COLS * 0.5F, tv0 * BACK_ROWS * 0.5F,
+                                lu1, y0, ws + sideSign * SIDE_DISP[row0 + c + 1], tu1 * SIDE_COLS * 0.5F, tv0 * BACK_ROWS * 0.5F,
+                                lu1, y1, ws + sideSign * SIDE_DISP[row1 + c + 1], tu1 * SIDE_COLS * 0.5F, tv1 * BACK_ROWS * 0.5F,
+                                lu0, y1, ws + sideSign * SIDE_DISP[row1 + c], tu0 * SIDE_COLS * 0.5F, tv1 * BACK_ROWS * 0.5F,
+                                0.0F, 0.0F, -sideSign, light);
+                    }
+                }
+            }
 
-                double d00 = deform.displacement(lu0, gh, w0, edgePinBack(tc0, tr0), nowTick);
-                double d10 = deform.displacement(lu0, gh, w1, edgePinBack(tc1, tr0), nowTick);
-                double d11 = deform.displacement(lu1, gh, w1, edgePinBack(tc1, tr1), nowTick);
-                double d01 = deform.displacement(lu1, gh, w0, edgePinBack(tc0, tr1), nowTick);
-
-                emitNetQuad(netVc, entry, spec,
-                        lu0, gh + d00, w0, tc0 * BACK_COLS * 0.5F, tr0 * ROOF_ROWS * 0.5F,
-                        lu0, gh + d10, w1, tc1 * BACK_COLS * 0.5F, tr0 * ROOF_ROWS * 0.5F,
-                        lu1, gh + d11, w1, tc1 * BACK_COLS * 0.5F, tr1 * ROOF_ROWS * 0.5F,
-                        lu1, gh + d01, w0, tc0 * BACK_COLS * 0.5F, tr1 * ROOF_ROWS * 0.5F,
-                        0.0F, -1.0F, 0.0F, light);
+            for (int r = 0; r <= ROOF_ROWS; r++) {
+                double tr = r / (double) ROOF_ROWS;
+                double lu = gu + (backU - gu) * tr;
+                for (int c = 0; c <= BACK_COLS; c++) {
+                    double tc = c / (double) BACK_COLS;
+                    double w = -hw + (2.0 * hw) * tc;
+                    ROOF_DISP[r * backStride + c] = (float) SoccerNetDeform.displacementFromFrame(
+                            lu, gh, w, edgePinBack(tc, tr), RIPPLE_FRAME);
+                }
+            }
+            for (int r = 0; r < ROOF_ROWS; r++) {
+                float tr0 = r / (float) ROOF_ROWS;
+                float tr1 = (r + 1) / (float) ROOF_ROWS;
+                double lu0 = gu + (backU - gu) * tr0;
+                double lu1 = gu + (backU - gu) * tr1;
+                int row0 = r * backStride;
+                int row1 = (r + 1) * backStride;
+                for (int c = 0; c < BACK_COLS; c++) {
+                    float tc0 = c / (float) BACK_COLS;
+                    float tc1 = (c + 1) / (float) BACK_COLS;
+                    double w0 = -hw + (2.0 * hw) * tc0;
+                    double w1 = -hw + (2.0 * hw) * tc1;
+                    emitNetQuad(netVc, entry, spec,
+                            lu0, gh + ROOF_DISP[row0 + c], w0, tc0 * BACK_COLS * 0.5F, tr0 * ROOF_ROWS * 0.5F,
+                            lu0, gh + ROOF_DISP[row0 + c + 1], w1, tc1 * BACK_COLS * 0.5F, tr0 * ROOF_ROWS * 0.5F,
+                            lu1, gh + ROOF_DISP[row1 + c + 1], w1, tc1 * BACK_COLS * 0.5F, tr1 * ROOF_ROWS * 0.5F,
+                            lu1, gh + ROOF_DISP[row1 + c], w0, tc0 * BACK_COLS * 0.5F, tr1 * ROOF_ROWS * 0.5F,
+                            0.0F, -1.0F, 0.0F, light);
+                }
             }
         }
 
