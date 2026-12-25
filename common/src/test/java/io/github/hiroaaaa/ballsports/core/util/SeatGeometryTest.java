@@ -51,7 +51,7 @@ class SeatGeometryTest {
         }
         String src = new String(java.nio.file.Files.readAllBytes(seatHelper), java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(src.contains("maid.isYsmModel()"), "MaidSeatHeight must branch on TLM public isYsmModel()");
-        assertTrue(src.contains("SeatGeometry.origin(cushionAboveAnchor, entityScale, true)"));
+        assertTrue(src.contains("SeatGeometry.ysmMaidOrigin(cushionAboveAnchor, entityScale, customOffset)"));
         assertFalse(src.contains("yes_steve_model"), "No hard dependency on YSM classes allowed");
     }
 }

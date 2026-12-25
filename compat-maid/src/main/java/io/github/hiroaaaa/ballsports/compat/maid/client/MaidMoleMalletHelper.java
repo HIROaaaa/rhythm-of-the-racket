@@ -42,7 +42,8 @@ public final class MaidMoleMalletHelper {
 
     public static void bedrock(MobEntity entity, BedrockModel<?> model, MatrixStack m,
                                VertexConsumerProvider buffers, int light) {
-        if (entity == null || model == null || !MoleRouletteClientAnimator.shouldDrawWinnerMallet(entity.getId())) {
+        if (entity == null || model == null || isYsmMaid(entity)
+                || !MoleRouletteClientAnimator.shouldDrawWinnerMallet(entity.getId())) {
             return;
         }
         BedrockPart rightArm = model.getRightArm();
@@ -71,7 +72,8 @@ public final class MaidMoleMalletHelper {
     }
 
     public static void gecko(MobEntity entity, MatrixStack m, VertexConsumerProvider buffers, int light) {
-        if (entity == null || !MoleRouletteClientAnimator.shouldDrawWinnerMallet(entity.getId())) {
+        if (entity == null || isYsmMaid(entity)
+                || !MoleRouletteClientAnimator.shouldDrawWinnerMallet(entity.getId())) {
             return;
         }
         ILocationModel model = GECKO_MODELS.remove(Integer.valueOf(entity.getId()));
@@ -94,6 +96,11 @@ public final class MaidMoleMalletHelper {
         } finally {
             m.pop();
         }
+    }
+
+    private static boolean isYsmMaid(MobEntity entity) {
+        return entity instanceof com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid
+                && ((com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid) entity).isYsmModel();
     }
 
     private static void renderMallet(MobEntity entity, MatrixStack m, VertexConsumerProvider buffers, int light) {

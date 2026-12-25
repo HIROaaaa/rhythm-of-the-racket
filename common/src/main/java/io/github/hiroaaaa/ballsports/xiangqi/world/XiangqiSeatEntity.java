@@ -235,7 +235,8 @@ public final class XiangqiSeatEntity extends Entity {
         if (!hasPassenger(passenger)) return;
         double dy = XiangqiTableBlockEntity.maidBridge != null && XiangqiTableBlockEntity.maidBridge.isMaidEntity(passenger)
                 ? XiangqiTableBlockEntity.maidBridge.getMaidSeatYOffset(passenger)
-                : getMountedHeightOffset() + passenger.getHeightOffset();
+                : getMountedHeightOffset() + passenger.getHeightOffset()
+                        + io.github.hiroaaaa.ballsports.core.util.YsmBridge.resolvePlayerSeatYOffset(getMountedHeightOffset(), passenger);
         update.accept(passenger, getX(), getY() + dy, getZ());
     }
 

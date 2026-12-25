@@ -185,7 +185,8 @@ public final class CardSeatEntity extends Entity {
         if (!hasPassenger(passenger)) return;
         double dy = BilliardsMaidBridge.tryIsMaid(passenger)
                 ? BilliardsMaidBridge.tryGetMaidSeatYOffset(passenger)
-                : getMountedHeightOffset() + passenger.getHeightOffset();
+                : getMountedHeightOffset() + passenger.getHeightOffset()
+                        + io.github.hiroaaaa.ballsports.core.util.YsmBridge.resolvePlayerSeatYOffset(getMountedHeightOffset(), passenger);
         update.accept(passenger, getX(), getY() + dy, getZ());
     }
 

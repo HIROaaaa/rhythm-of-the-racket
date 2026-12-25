@@ -30,19 +30,24 @@ import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.util.Identifier;
+import com.mojang.blaze3d.systems.RenderSystem;
+import io.github.hiroaaaa.ballsports.core.client.HudPriority;
+import net.minecraftforge.client.ForgeHooksClient;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
-import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.client.event.ViewportEvent;
 import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -86,8 +91,9 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterRenderers);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterKeyMappings);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterItemColors);
-		modBus.addListener(ForgeClientPlatformHelper::onRegisterGuiOverlays);
 		modBus.addListener(ForgeClientPlatformHelper::onModifyBakingResult);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, RenderGuiEvent.Post.class,
+				ForgeClientPlatformHelper::onRenderGuiPost);
 	}
 
 	@SuppressWarnings("deprecation")
@@ -120,8 +126,26 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		}
 	}
 
-	private static void onRegisterGuiOverlays(RegisterGuiOverlaysEvent event) {
-		event.registerAboveAll("ballsports_hud", (gui, graphics, partialTick, width, height) -> {
+	private static void onRenderGuiPost(RenderGuiEvent.Post event) {
+		if (HUD_CALLBACKS.isEmpty()) {
+			return;
+		}
+		final DrawContext graphics = event.getGuiGraphics();
+		final float partialTick = event.getPartialTick();
+		final float z = HudPriority.resolveTopmostZ(ForgeHooksClient.getGuiFarPlane());
+		HudPriority.renderTopmost(z, new HudPriority.RenderStateOps() {
+			@Override public void flush() { graphics.draw(); }
+			@Override public void pushPose() { graphics.getMatrices().push(); }
+			@Override public void translateZ(float dz) { graphics.getMatrices().translate(0.0F, 0.0F, dz); }
+			@Override public boolean isDepthTestEnabled() { return GL11.glIsEnabled(GL11.GL_DEPTH_TEST); }
+			@Override public boolean isDepthMaskEnabled() { return GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK); }
+			@Override public void setDepthTest(boolean enabled) {
+				if (enabled) RenderSystem.enableDepthTest();
+				else RenderSystem.disableDepthTest();
+			}
+			@Override public void setDepthMask(boolean write) { RenderSystem.depthMask(write); }
+			@Override public void popPose() { graphics.getMatrices().pop(); }
+		}, () -> {
 			for (int i = 0; i < HUD_CALLBACKS.size(); i++) {
 				HUD_CALLBACKS.get(i).accept(graphics, partialTick);
 			}

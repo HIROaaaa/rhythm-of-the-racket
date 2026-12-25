@@ -126,6 +126,9 @@ public final class MaidBoneAnimHelper {
 		if (model == null || entity == null) {
 			return;
 		}
+		if (entity instanceof EntityMaid && ((EntityMaid) entity).isYsmModel()) {
+			return;
+		}
 		EntityAnimCache.BonePose roulette = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
 		MaidBatPose held = roulette == null ? MaidBatRenderer.pose(entity) : null;
 		if (held != null && held.carrying) {
@@ -516,6 +519,9 @@ public final class MaidBoneAnimHelper {
 
     public static void applyToGecko(AnimatedGeoModel model, LivingEntity entity) {
 		if (model == null || entity == null) {
+			return;
+		}
+		if (entity instanceof EntityMaid && ((EntityMaid) entity).isYsmModel()) {
 			return;
 		}
 		seatMiniFox(model, entity);

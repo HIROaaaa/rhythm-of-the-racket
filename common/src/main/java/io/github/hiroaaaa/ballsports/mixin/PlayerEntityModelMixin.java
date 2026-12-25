@@ -57,6 +57,9 @@ public class PlayerEntityModelMixin {
 			return;
 		}
 		AbstractClientPlayerEntity player = (AbstractClientPlayerEntity) entity;
+		if (io.github.hiroaaaa.ballsports.core.util.YsmBridge.hasExplicitYsmModel(player)) {
+			return;
+		}
 		// 计数：这是「Mixin 到底有没有跑」的唯一直接证据（日志里看不出来，/ballsports diag 里能看）
 		BallSportsModelPose.noteMixinHit();
 

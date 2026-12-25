@@ -187,7 +187,8 @@ public class MahjongSeatEntity extends Entity {
         }
         double y = getY() + (MahjongMaidBridge.tryIsMaid(passenger)
                 ? MahjongMaidBridge.tryGetMaidSeatYOffset(passenger)
-                : getMountedHeightOffset() + passenger.getHeightOffset());
+                : getMountedHeightOffset() + passenger.getHeightOffset()
+                        + io.github.hiroaaaa.ballsports.core.util.YsmBridge.resolvePlayerSeatYOffset(getMountedHeightOffset(), passenger));
         positionUpdater.accept(passenger, this.getX(), y, this.getZ());
     }
 
