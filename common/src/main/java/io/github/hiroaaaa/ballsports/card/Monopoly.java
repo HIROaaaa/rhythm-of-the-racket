@@ -7,8 +7,10 @@ import java.util.Random;
 public final class Monopoly {
     public static final int ROLL=0,DICE=1,MOVE=2,BUY=3,DRAW=4,JAIL=5,DEBT=6,END=7,WON=8,OUT=9;
     public static final int THROW=6,PAY=7,PASS=8,CLAIM=9,SKIP=10,BUILD=32,SELL=64,LOAN=96,REDEEM=128;
-    public static final int DEFAULT_LIMIT=30,INFLATION_START=16,INFLATION_STEP=5,MAX_INFLATION_SHIFT=5;
-    public static final int[] HOUSE_RENT_MULT={0,6,18,45,70,95};
+    public static final int DEFAULT_LIMIT=30,INFLATION_START=16,INFLATION_STEP=5,MAX_INFLATION_MULT=5;
+    public static final int TAX_INCOME_MIN=100,TAX_LUXURY_MIN=150,TAX_INCOME_CAP=400,TAX_LUXURY_CAP=500,
+            TAX_CASH_DIVISOR=10,UNLIMITED_TAX_START=50,UNLIMITED_TAX_STEP=50,UNLIMITED_TAX_MAX_BONUS=2000;
+    public static final int[] HOUSE_RENT_MULT={0,5,14,32,52,72};
     public static final int[] GROUP={-1,0,-2,0,8,1,-3,1,-1,2,9,2,8,3,-4,3,
             -1,4,-2,4,8,5,9,5,-1,6,-3,6,8,7,-4,7};
     public final int[] cash=new int[4],pos=new int[4],jail=new int[4],passes=new int[4],
@@ -66,7 +68,7 @@ public final class Monopoly {
     }
     public static int rentMultiplier(int roundNumber) {
         if (roundNumber<INFLATION_START) return 1;
-        return 1<<Math.min(MAX_INFLATION_SHIFT,1+(roundNumber-INFLATION_START)/INFLATION_STEP);
+        return Math.min(MAX_INFLATION_MULT,2+(roundNumber-INFLATION_START)/INFLATION_STEP);
     }
     public int rentMultiplier() { return rentMultiplier(round); }
     public int rent(int i,int dice) {
@@ -130,7 +132,11 @@ public final class Monopoly {
     }
     // Split colour groups can leave an unlimited game with no construction and growing cash.
     public int tax(int i) {
-        return Math.max(i==14?100:150,cash[turn]/3)+(limit==0?Math.max(0,round-50)*10:0);
+        int min=i==14?TAX_INCOME_MIN:TAX_LUXURY_MIN;
+        int cap=i==14?TAX_INCOME_CAP:TAX_LUXURY_CAP;
+        int base=Math.min(cap,Math.max(min,cash[turn]/TAX_CASH_DIVISOR));
+        int extra=limit==0?Math.min(UNLIMITED_TAX_MAX_BONUS,Math.max(0,round-UNLIMITED_TAX_START)*UNLIMITED_TAX_STEP):0;
+        return base+extra;
     }
     private void land(Random rng,long now) {
         int i=pos[turn],g=GROUP[i];

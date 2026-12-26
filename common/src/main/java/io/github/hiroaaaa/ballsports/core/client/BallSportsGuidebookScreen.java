@@ -4,8 +4,9 @@ import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
-import io.github.hiroaaaa.ballsports.whacamole.WhacAMole;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
+import io.github.hiroaaaa.ballsports.sport.soccer.Soccer;
+import io.github.hiroaaaa.ballsports.whacamole.WhacAMole;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -31,6 +32,7 @@ public class BallSportsGuidebookScreen extends Screen {
 
 	private static final int COL_INK = 0xFF2B2118;
 	private static final int COL_SUB_INK = 0xFF5A4837;
+	private static final int COL_TAG_INK = 0xFF6B4E26;
 	private static final int COL_HEADING_BLUE = 0xFF1A4E8A;
 	private static final int COL_HEADING_RED = 0xFF9E2A2B;
 	private static final int COL_RULE = 0xFFC5B18B;
@@ -215,8 +217,8 @@ public class BallSportsGuidebookScreen extends Screen {
 
 		// 淡淡的横格装饰
 		for (int ly = y + 44; ly < y + BOOK_H - 28; ly += 14) {
-			context.fill(x + 20, ly, spineX - 10, ly + 1, 0x33CBB994);
-			context.fill(spineX + 10, ly, x + BOOK_W - 20, ly + 1, 0x33CBB994);
+			context.fill(x + 20, ly, spineX - 10, ly + 1, 0x1ECBB994);
+			context.fill(spineX + 10, ly, x + BOOK_W - 20, ly + 1, 0x1ECBB994);
 		}
 
 		// 中央书脊阴影
@@ -231,34 +233,47 @@ public class BallSportsGuidebookScreen extends Screen {
 		int color = COL_INK;
 		switch (row.kind) {
 			case TITLE:
-				ctx.fill(0,top+row.height-2,GuideLayout.WIDTH,top+row.height-1,COL_RULE);
+				if (row.underline) {
+					ctx.fill(0, top + row.height - 2, GuideLayout.WIDTH, top + row.height - 1, COL_RULE);
+				}
 				color = COL_HEADING_RED;
 				break;
+			case TAG:
+				ctx.fill(0, top - 1, GuideLayout.WIDTH, top + row.height - 2, 0x24B79B6B);
+				color = COL_TAG_INK;
+				break;
 			case HEADER:
+				ctx.fill(0, top + 1, 2, top + row.height - 4, COL_HEADING_BLUE);
 				color = COL_HEADING_BLUE;
 				break;
-			case LINK:
-				tocRegions.add(new TocRegion(book.starts[row.link]/2,x,y+(int)(top*SCALE),124,(int)(row.height*SCALE)));
-				boolean hover = mx >= 0 && mx < GuideLayout.WIDTH && my >= top && my < top+row.height;
-				ctx.fill(0,top-1,GuideLayout.WIDTH,top+row.height-1,hover ? 0x55D39A3F : 0x168A7350);
+			case LINK: {
+				int targetPage = book.starts[row.link];
+				tocRegions.add(new TocRegion(targetPage / 2, x, y + (int) Math.floor(top * SCALE),
+						(int) Math.ceil(GuideLayout.WIDTH * SCALE), (int) Math.ceil(row.height * SCALE)));
+				boolean hover = mx >= 0 && mx < GuideLayout.WIDTH && my >= top && my < top + row.height;
+				ctx.fill(0, top - 1, GuideLayout.WIDTH, top + row.height - 1, hover ? 0x55D39A3F : 0x148A7350);
 				color = hover ? COL_HEADING_RED : COL_INK;
+				String pg = String.valueOf(targetPage + 1);
+				ctx.drawText(textRenderer, pg, GuideLayout.WIDTH - textRenderer.getWidth(pg) - 2, top,
+						hover ? COL_HEADING_RED : COL_SUB_INK, false);
 				break;
+			}
 			case GRID:
 			case ITEMS:
-				ItemStack[] stacks = images.computeIfAbsent(row.key,this::illustrations);
+				ItemStack[] stacks = images.computeIfAbsent(row.key, this::illustrations);
 				boolean grid = row.kind == GuideLayout.Kind.GRID;
 				for (int i = 0; i < stacks.length; i++) {
-					int sx = grid ? (i == 9 ? 110 : 22 + i%3*17) : 8+i*22;
-					int sy = top + 1 + (grid ? (i == 9 ? 17 : i/3*17) : 0);
-					ctx.fill(sx,sy,sx+16,sy+16,i == 9 ? 0x88E3C685 : 0x44B7A07A);
-					drawTrackableItem(ctx,stacks[i],sx,sy,mx,my);
+					int sx = grid ? (i == 9 ? 110 : 22 + i % 3 * 17) : 8 + i * 22;
+					int sy = top + 1 + (grid ? (i == 9 ? 17 : i / 3 * 17) : 0);
+					ctx.fill(sx, sy, sx + 16, sy + 16, i == 9 ? 0x88E3C685 : 0x44B7A07A);
+					drawTrackableItem(ctx, stacks[i], sx, sy, mx, my);
 				}
-				if (grid) ctx.drawText(textRenderer,"→",84,top+21,COL_HEADING_RED,false);
+				if (grid) ctx.drawText(textRenderer, "→", 84, top + 21, COL_HEADING_RED, false);
 				return;
 			default:
-				if (row.text.contains("[") || row.text.contains("Space") || row.text.contains("Ctrl")) color = COL_HEADING_RED;
+				break;
 		}
-		ctx.drawText(textRenderer,row.text,row.x,top,color,false);
+		ctx.drawText(textRenderer, row.text, row.x, top, color, false);
 	}
 
 	private ItemStack[] illustrations(String key) {
@@ -479,6 +494,16 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.GREEN_CARPET), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.ORANGE_WOOL), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.MACHINE_ITEM)};
+			case "recipe.soccer_ball": return new ItemStack[]{
+				ItemStack.EMPTY, new ItemStack(Items.WHITE_WOOL), ItemStack.EMPTY,
+				new ItemStack(Items.BLACK_DYE), new ItemStack(Items.LEATHER), new ItemStack(Items.BLACK_DYE),
+				ItemStack.EMPTY, new ItemStack(Items.WHITE_WOOL), ItemStack.EMPTY,
+				new ItemStack(Soccer.BALL_ITEM)};
+			case "recipe.soccer_pitch_builder": return new ItemStack[]{
+				new ItemStack(Items.LIME_CONCRETE), new ItemStack(Items.GREEN_CONCRETE), new ItemStack(Items.LIME_CONCRETE),
+				new ItemStack(Items.WHITE_CONCRETE), new ItemStack(Items.STRING), new ItemStack(Items.WHITE_CONCRETE),
+				new ItemStack(Items.IRON_BARS), ItemStack.EMPTY, new ItemStack(Items.IRON_BARS),
+				new ItemStack(Soccer.PITCH_BUILDER)};
 			case "cues": return new ItemStack[]{
 				new ItemStack(ModBlocks.SNOOKER_TABLE_ITEM), new ItemStack(ModItems.BILLIARDS_REST_CUE), new ItemStack(ModItems.BILLIARDS_HALL_BUILDER)};
 			default: throw new IllegalArgumentException(key);
