@@ -164,9 +164,19 @@ public final class HeuristicAI implements MahjongAI {
             && shouldDeclareSelfKong(game, seat, hand, kongOpts.get(0), diff)) return kongOpts.get(0);
 
         if (!riichiOpts.isEmpty()) {
-            PlayerAction bestRiichi = pickBestDiscardAction(game, seat, hand, riichiOpts, visible, diff);
-            if (bestRiichi != null) {
-                return bestRiichi;
+            boolean skipLateBadRiichi = false;
+            if (diff == AIDifficulty.GODLIKE && hasDangerousOpponentRiichi(game, seat)
+                    && game.getRemainingLiveWallTiles() <= 14) {
+                int bestCopies = bestCandidateUkeire(hand, riichiOpts, visible, rule);
+                if (bestCopies <= 2) {
+                    skipLateBadRiichi = true;
+                }
+            }
+            if (!skipLateBadRiichi) {
+                PlayerAction bestRiichi = pickBestDiscardAction(game, seat, hand, riichiOpts, visible, diff);
+                if (bestRiichi != null) {
+                    return bestRiichi;
+                }
             }
         }
 
@@ -270,6 +280,31 @@ public final class HeuristicAI implements MahjongAI {
         return shantenAfter <= shantenBefore;
     }
 
+    private static int bestCandidateUkeire(PlayerHand hand,
+                                           List<PlayerAction> candidates,
+                                           int[] visible,
+                                           MahjongRule rule) {
+        int[] baseClosed = hand.getClosedWithDrawnCopy();
+        int meldCount = hand.getMeldCount();
+        int best = 0;
+        for (PlayerAction action : candidates) {
+            int t = action.getTile();
+            if (t < 0 || t >= baseClosed.length || baseClosed[t] <= 0) {
+                continue;
+            }
+            baseClosed[t]--;
+            UkeireHelper.UkeireResult uk = UkeireHelper.calculateUkeire(
+                baseClosed, meldCount, visible,
+                rule.allowsSevenPairs(), rule.allowsQuadSevenPairs(),
+                rule.allowsThirteenOrphans(), rule.includesHonors());
+            baseClosed[t]++;
+            if (uk.getShanten() == 0 && uk.getTotalRemainingCopies() > best) {
+                best = uk.getTotalRemainingCopies();
+            }
+        }
+        return best;
+    }
+
     private PlayerAction pickBestDiscardAction(MahjongGame game,
                                                int seat,
                                                PlayerHand hand,
@@ -282,8 +317,13 @@ public final class HeuristicAI implements MahjongAI {
         MahjongRule rule = game.getRule();
         int[] baseClosed = hand.getClosedWithDrawnCopy();
         int meldCount = hand.getMeldCount();
+        int shantenBefore = ShantenHelper.calculateShanten(
+            baseClosed, meldCount, rule.allowsSevenPairs(), rule.allowsQuadSevenPairs(), rule.allowsThirteenOrphans());
         boolean anyOppRiichi = hasDangerousOpponentRiichi(game, seat);
         List<Integer> doraTiles = computeDoraTargets(game);
+        double ukeireWeight = diff == AIDifficulty.CASUAL ? 55.0
+            : (diff == AIDifficulty.NORMAL ? 120.0
+            : (diff == AIDifficulty.HARD ? 145.0 : 165.0));
 
         PlayerAction bestAction = null;
         double bestScore = -1e18;
@@ -305,7 +345,7 @@ public final class HeuristicAI implements MahjongAI {
             );
             baseClosed[t]++;
 
-            double score = -10000.0 * uk.getShanten() + 120.0 * uk.getTotalRemainingCopies();
+            double score = -10000.0 * uk.getShanten() + ukeireWeight * uk.getTotalRemainingCopies();
 
             MahjongSkillState state = game.skills();
             if (state != null) {
@@ -338,9 +378,9 @@ public final class HeuristicAI implements MahjongAI {
                 score += evaluateRuleShapeBonus(game, seat, hand, t, doraTiles, diff);
             }
 
-            // 防守安全度加权（CASUAL 不防守）
+            // 防守安全度加权（CASUAL 不防守；HARD/GODLIKE 面对危险立直可果断 betaori 弃胡保现物）
             if (diff != AIDifficulty.CASUAL && anyOppRiichi) {
-                score += evaluateDefenseBonus(game, seat, t, visible, uk.getShanten(), diff);
+                score += evaluateDefenseBonus(game, seat, t, visible, shantenBefore, uk.getShanten(), diff);
             } else if (diff != AIDifficulty.CASUAL) {
                 // 日常轻度保留安牌与先打孤张字/边张
                 if (MahjongTile.isHonor(t)) {
@@ -546,6 +586,7 @@ public final class HeuristicAI implements MahjongAI {
                                         int seat,
                                         int tile,
                                         int[] visible,
+                                        int shantenBefore,
                                         int resultingShanten,
                                         AIDifficulty diff) {
         double safety = 0.0;
@@ -563,63 +604,142 @@ public final class HeuristicAI implements MahjongAI {
         }
 
         boolean allRiichiGenbutsu = (riichiOpponents > 0 && genbutsuCount == riichiOpponents);
-        double scale;
-        if (diff == AIDifficulty.NORMAL) {
-            scale = 1.0;
-        } else if (diff == AIDifficulty.HARD) {
-            scale = (resultingShanten >= 2) ? 4.0 : 2.0;
-        } else {
-            // GODLIKE：一向听以上面对立直积极兜牌弃胡
-            scale = (resultingShanten >= 1) ? 8.0 : 2.5;
+        int liveWall = game.getRemainingLiveWallTiles();
+        int sujiStatus = evaluateSujiStatus(game, seat, tile);
+        int vis = (tile >= 0 && tile < visible.length) ? visible[tile] : 0;
+
+        if (diff == AIDifficulty.GODLIKE) {
+            boolean foldMode = shantenBefore >= 2
+                || (shantenBefore >= 1 && (liveWall <= 42 || riichiOpponents >= 2));
+            if (foldMode) {
+                if (allRiichiGenbutsu) {
+                    safety += 14500.0;
+                } else if (genbutsuCount > 0) {
+                    safety += 3200.0;
+                }
+                if (MahjongTile.isHonor(tile)) {
+                    if (vis >= 3) {
+                        safety += 12200.0;
+                    } else if (vis == 2) {
+                        safety += 5200.0;
+                    } else {
+                        safety += 1200.0;
+                    }
+                } else {
+                    int rank = MahjongTile.rankOf(tile);
+                    if (sujiStatus == 2) {
+                        safety += 6800.0;
+                    } else if (sujiStatus == 1) {
+                        safety += 1800.0;
+                    }
+                    if (rank == 1 || rank == 9) {
+                        safety += 1800.0;
+                    } else if (rank >= 4 && rank <= 6 && !allRiichiGenbutsu && sujiStatus == 0 && vis <= 1) {
+                        safety -= 4200.0;
+                    }
+                }
+                return safety;
+            }
+            // Pushing tenpai or early 1-shanten: prefer safer tenpai/efficiency discards.
+            if (allRiichiGenbutsu) safety += 2800.0;
+            else if (genbutsuCount > 0) safety += 900.0;
+            if (MahjongTile.isHonor(tile) && vis >= 3) safety += 2100.0;
+            else if (sujiStatus == 2) safety += 1100.0;
+            else if (sujiStatus == 1) safety += 320.0;
+            else if (!MahjongTile.isHonor(tile) && MahjongTile.rankOf(tile) >= 4 && MahjongTile.rankOf(tile) <= 6 && !allRiichiGenbutsu) {
+                safety -= 900.0;
+            }
+            return safety;
         }
 
+        if (diff == AIDifficulty.HARD) {
+            boolean foldMode = shantenBefore >= 2 || (shantenBefore >= 1 && riichiOpponents >= 2);
+            if (foldMode) {
+                if (allRiichiGenbutsu) safety += 12200.0;
+                else if (genbutsuCount > 0) safety += 2400.0;
+                if (MahjongTile.isHonor(tile) && vis >= 3) safety += 10500.0;
+                else if (MahjongTile.isHonor(tile) && vis == 2) safety += 3800.0;
+                if (!MahjongTile.isHonor(tile)) {
+                    int rank = MahjongTile.rankOf(tile);
+                    if (sujiStatus == 2) safety += 4200.0;
+                    else if (sujiStatus == 1) safety += 1100.0;
+                    if (rank == 1 || rank == 9) safety += 1100.0;
+                    else if (rank >= 4 && rank <= 6 && !allRiichiGenbutsu && sujiStatus == 0 && vis <= 1) {
+                        safety -= 2400.0;
+                    }
+                }
+                return safety;
+            }
+            if (allRiichiGenbutsu) safety += 2000.0;
+            else if (genbutsuCount > 0) safety += 650.0;
+            if (MahjongTile.isHonor(tile) && vis >= 3) safety += 1400.0;
+            if (sujiStatus == 2) safety += 700.0;
+            else if (sujiStatus == 1) safety += 200.0;
+            return safety;
+        }
+
+        // NORMAL: mild safety preference among equal-shanten candidates (never full betaori).
         if (allRiichiGenbutsu) {
-            safety += 450.0 * scale;
+            safety += 1600.0;
         } else if (genbutsuCount > 0) {
-            safety += 160.0 * scale;
+            safety += 500.0;
         }
-
-        // 字牌枯张 / 见三张（极高安全度）
         if (MahjongTile.isHonor(tile)) {
-            int vis = visible[tile];
-            if (vis >= 3) {
-                safety += 350.0 * scale;
-            } else if (vis == 2) {
-                safety += 120.0 * scale;
-            }
+            if (vis >= 3) safety += 1100.0;
+            else if (vis == 2) safety += 350.0;
         } else {
-            // 筋牌与幺九相对较安全
             int rank = MahjongTile.rankOf(tile);
-            if (rank == 1 || rank == 9) {
-                safety += 45.0 * scale;
-            }
-            if (isSujiSafeAgainstRiichi(game, seat, tile)) {
-                safety += 95.0 * scale;
-            }
+            if (rank == 1 || rank == 9) safety += 180.0;
+            if (sujiStatus == 2) safety += 450.0;
+            else if (sujiStatus == 1) safety += 120.0;
         }
         return safety;
     }
 
-    private boolean isSujiSafeAgainstRiichi(MahjongGame game, int seat, int tile) {
-        if (tile >= 27) {
-            return false;
+    /**
+     * Evaluates suji safety against ALL currently Riichi opponents (strictly from public discards):
+     * <ul>
+     *   <li>{@code 2}: full suji safe against every Riichi opponent (1/2/3 via 4/5/6, 7/8/9 via 4/5/6,
+     *       and middle tiles 4/5/6 only when BOTH {@code rank-3} and {@code rank+3} are discarded);</li>
+     *   <li>{@code 1}: half-suji (for 4/5/6 when only one side is discarded against at least one Riichi opponent);</li>
+     *   <li>{@code 0}: non-suji / dangerous, or honor tile, or no opponent in Riichi.</li>
+     * </ul>
+     */
+    public static int evaluateSujiStatus(MahjongGame game, int seat, int tile) {
+        if (game == null || tile < 0 || tile >= 27) {
+            return 0;
         }
         int base = (tile / 9) * 9;
-        int idx = tile % 9; // 0..8
+        int idx = tile % 9; // 0..8 representing 1..9 within same suit
+        int worst = 2;
+        int riichiCount = 0;
         for (int s = 0; s < 4; s++) {
             if (s == seat || !game.isRiichi(s)) {
                 continue;
             }
-            if (idx >= 3 && game.hasEverDiscarded(s, base + idx - 3)) {
-                if (idx <= 5 || game.hasEverDiscarded(s, base + idx + 3)) {
-                    return true;
-                }
+            riichiCount++;
+            int status;
+            if (idx <= 2) {
+                status = game.hasEverDiscarded(s, base + idx + 3) ? 2 : 0;
+            } else if (idx >= 6) {
+                status = game.hasEverDiscarded(s, base + idx - 3) ? 2 : 0;
+            } else {
+                boolean low = game.hasEverDiscarded(s, base + idx - 3);
+                boolean high = game.hasEverDiscarded(s, base + idx + 3);
+                status = (low && high) ? 2 : ((low || high) ? 1 : 0);
             }
-            if (idx <= 5 && game.hasEverDiscarded(s, base + idx + 3) && idx < 3) {
-                return true;
+            if (status < worst) {
+                worst = status;
+            }
+            if (worst == 0) {
+                return 0;
             }
         }
-        return false;
+        return riichiCount > 0 ? worst : 0;
+    }
+
+    public static boolean isFullSujiSafe(MahjongGame game, int seat, int tile) {
+        return evaluateSujiStatus(game, seat, tile) == 2;
     }
 
     private PlayerAction decideWaitPhase(MahjongGame game, int seat, AIDifficulty diff) {
@@ -644,8 +764,26 @@ public final class HeuristicAI implements MahjongAI {
 
         // 若场上已有他家立直，高难度下谨慎副露破门清
         boolean oppRiichi = hasDangerousOpponentRiichi(game, seat);
-        if (oppRiichi && (diff == AIDifficulty.HARD || diff == AIDifficulty.GODLIKE) && shantenBefore >= 2) {
+        if (oppRiichi && (diff == AIDifficulty.HARD || diff == AIDifficulty.GODLIKE) && shantenBefore >= 1) {
             return PlayerAction.pass(seat);
+        }
+        boolean isRiichiMode = MahjongMode.isRiichi(rule.getRuleId());
+        if (diff == AIDifficulty.GODLIKE && isRiichiMode && meldCount == 0 && shantenBefore >= 2
+                && game.getRemainingLiveWallTiles() > 36) {
+            // GODLIKE keeps concealed Riichi potential early unless calling yakuhai/flush/tenpai.
+            boolean onlyCheapChi = true;
+            for (PlayerAction a : legal) {
+                if (a.getType() == ActionType.PENG || a.getType() == ActionType.GANG) {
+                    int t = a.getTile();
+                    if (t >= 31 || t == game.getSeatWind(seat) || t == game.getPrevalentWind()) {
+                        onlyCheapChi = false;
+                        break;
+                    }
+                }
+            }
+            if (onlyCheapChi) {
+                return PlayerAction.pass(seat);
+            }
         }
 
         PlayerAction bestCall = null;

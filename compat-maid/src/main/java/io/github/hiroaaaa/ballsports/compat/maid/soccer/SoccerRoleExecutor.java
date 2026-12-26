@@ -564,13 +564,19 @@ public final class SoccerRoleExecutor {
                 }
             }
 
-            // Priority 5: Shoot at far corner once in range.
-            double shootRange = field.is5v5() ? FW_5V5_SHOOT_RANGE : FW_SHOOT_RANGE;
+            // Priority 5: Shoot at far corner once in range (scaled by difficulty tier without changing speed caps).
+            int difficulty = difficultyFromSkill(skillFactor);
+            double baseRange = field.is5v5() ? FW_5V5_SHOOT_RANGE : FW_SHOOT_RANGE;
+            double rangeScale = difficulty == 0 ? 0.80 : (difficulty == 1 ? 0.88 : (difficulty == 2 ? 0.96 : (difficulty == 3 ? 1.0 : 1.05)));
+            double shootRange = baseRange * rangeScale;
             double distGoal = Math.hypot(oppGoalU - self.u, self.w);
             if (distGoal <= shootRange && Math.abs(self.w) <= field.halfWidth - 2.0) {
-                double cornerW = self.w >= 0.0 ? -field.halfGoalWidth * 0.72 : field.halfGoalWidth * 0.72;
-                float charge = (float) clamp(0.58 + (distGoal / 30.0) + (skillFactor - 0.6) * 0.25, 0.56, 0.94);
-                double pitch = distGoal > 9.5 ? -6.5 : -2.5;
+                double cornerFrac = difficulty == 0 ? 0.38 : (difficulty == 1 ? 0.54 : (difficulty == 2 ? 0.68 : (difficulty == 3 ? 0.78 : 0.84)));
+                double cornerW = self.w >= 0.0 ? -field.halfGoalWidth * cornerFrac : field.halfGoalWidth * cornerFrac;
+                float minCh = difficulty == 0 ? 0.48F : (difficulty == 1 ? 0.54F : 0.58F);
+                float maxCh = difficulty == 0 ? 0.78F : (difficulty == 1 ? 0.84F : (difficulty == 2 ? 0.90F : 0.95F));
+                float charge = (float) clamp(0.52 + (distGoal / 30.0) + (skillFactor - 0.55) * 0.30, minCh, maxCh);
+                double pitch = distGoal > 9.5 ? (difficulty >= 3 ? -7.2 : -5.5) : (difficulty >= 3 ? -3.0 : -1.8);
                 return makeOrder(oppGoalU, cornerW, CARRY_ADVANCE_SPEED_MS, false, false,
                         KickIntent.SHOOT, oppGoalU - self.u, cornerW - self.w, charge, pitch,
                         false, false, null, 0, 0);

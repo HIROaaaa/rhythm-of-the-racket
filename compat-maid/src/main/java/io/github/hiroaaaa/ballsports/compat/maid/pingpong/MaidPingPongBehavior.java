@@ -677,7 +677,11 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 			return;
 		}
 
-		if (incomingToMaid && (this.reactionDelayTicks <= 0 || (!ball.isHiddenServeStealth() && diff != MaidPingPongDifficulty.EASY))) {
+		boolean chaseReactionReady = this.reactionDelayTicks <= 0
+				|| (!ball.isHiddenServeStealth()
+				&& (diff == MaidPingPongDifficulty.GODLIKE
+				|| (diff == MaidPingPongDifficulty.LUNATIC && this.reactionDelayTicks <= 1)));
+		if (incomingToMaid && chaseReactionReady) {
 			this.yieldCooldownTicks = 0;
 			if (isNoRulesChaos) {
 				ArenaBallPredictionCache.Prediction pred = ArenaBallPredictionCache.getOrCompute(

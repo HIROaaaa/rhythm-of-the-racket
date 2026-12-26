@@ -195,7 +195,8 @@ public final class MoleMaidAiPlanner {
 
         int stealSlot = view.findItemSlot(me, MoleItemType.STEAL_GLOVE);
         if (stealSlot >= 0 && view.items[opp].length > 0) {
-            double stealChance = diff == MoleAiDifficulty.EASY ? 0.40 : (diff == MoleAiDifficulty.HARD ? 0.90 : 0.70);
+            double pScale = 0.85 + 0.15 * personality.value(MoleItemType.STEAL_GLOVE);
+            double stealChance = Math.min(0.96, (diff == MoleAiDifficulty.EASY ? 0.40 : (diff == MoleAiDifficulty.HARD ? 0.90 : 0.68)) * pScale);
             if (rng.nextDouble() < stealChance) {
                 nextActionTime = worldTime + itemPostDelay(MoleItemType.STEAL_GLOVE);
                 return PlanAction.useItem(stealSlot, -1);
@@ -369,7 +370,7 @@ public final class MoleMaidAiPlanner {
                 fireMallet = rng.nextDouble() < 0.35;
             } else if (diff == MoleAiDifficulty.HARD) {
                 boolean hasMoreMag = view.findItemSlot(me, MoleItemType.MAGNIFYING_GLASS) >= 0 && openCandidates >= 2;
-                boolean lethalSwing = oppHp <= 3;
+                boolean lethalSwing = oppHp <= 3 && openCandidates <= 2;
                 fireMallet = !hasMoreMag && (openCandidates == 1
                         || (openCandidates == 2 && !view.hasItem(opp, MoleItemType.SUBSTITUTE_DOLL))
                         || lethalSwing);
@@ -547,6 +548,10 @@ public final class MoleMaidAiPlanner {
                     double bellMult = (personality == MoleMaidPersonality.CLEVER || personality == MoleMaidPersonality.CUNNING)
                             ? 0.72 : (personality == MoleMaidPersonality.CAUTIOUS ? 0.55 : 0.90);
                     w *= bellMult;
+                }
+                if (h == view.lastRevealedHideHole && totalObs >= 2) {
+                    // Mild recency adjustment based solely on public lastRevealedHideHole.
+                    w *= (personality == MoleMaidPersonality.RECKLESS ? 1.12 : 0.88);
                 }
                 weights[i] = Math.max(0.05, w);
                 total += weights[i];

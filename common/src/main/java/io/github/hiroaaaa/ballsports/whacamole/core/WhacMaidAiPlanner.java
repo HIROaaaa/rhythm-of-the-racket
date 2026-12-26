@@ -22,6 +22,9 @@ public final class WhacMaidAiPlanner {
     private int decisionDelay = 0;
     private int stuckTicks = 0;
     private int swingCooldown = 0;
+    // Cache per-hole bomb identification once per spawn cycle so reaction ticks never re-roll BOMB_AVOID_RATE.
+    private final int[] decidedBombCycle = new int[WhacAMoleEngine.GRID_SIZE];
+    private final boolean[] decidedBombMistake = new boolean[WhacAMoleEngine.GRID_SIZE];
 
     public static int clampTier(int tier) {
         if (tier < 0) return 0;
@@ -49,6 +52,10 @@ public final class WhacMaidAiPlanner {
         decisionDelay = 0;
         stuckTicks = 0;
         swingCooldown = 0;
+        for (int i = 0; i < decidedBombCycle.length; i++) {
+            decidedBombCycle[i] = -1;
+            decidedBombMistake[i] = false;
+        }
     }
 
     public void triggerCheer(int durationTicks) {
@@ -180,11 +187,18 @@ public final class WhacMaidAiPlanner {
                 if (h.maidIgnoredBomb) {
                     continue;
                 }
-                if (random != null && random.nextDouble() < BOMB_AVOID_RATE[tier]) {
-                    h.maidIgnoredBomb = true;
+                if (decidedBombCycle[i] != h.cycleId) {
+                    decidedBombCycle[i] = h.cycleId;
+                    boolean avoided = random != null && random.nextDouble() < BOMB_AVOID_RATE[tier];
+                    decidedBombMistake[i] = !avoided;
+                    if (avoided) {
+                        h.maidIgnoredBomb = true;
+                    }
+                }
+                if (!decidedBombMistake[i]) {
                     continue;
                 }
-                // Misidentified bomb becomes an accidental target!
+                // Misidentified bomb stays an accidental target for this spawn cycle without per-tick re-rolls.
                 w = 1.4;
             } else if (h.type == MoleType.GOLDEN) {
                 w = GOLDEN_WEIGHT[tier];

@@ -57,8 +57,11 @@ public final class MaidTacticsSupport {
 		for (int i = 0; i < entities.size(); i++) {
 			LivingEntity opp = entities.get(i);
 			Vec3d cur = opp.getPos();
-			Vec3d prev = prevPosCache.put(opp.getUuid(), cur);
-			Vec3d delta = prev != null ? cur.subtract(prev) : opp.getVelocity();
+			if (prevPosCache != null) {
+				prevPosCache.put(opp.getUuid(), cur);
+			}
+			// True single-tick displacement from prevX/Y/Z rather than multi-second cross-hit delta.
+			Vec3d delta = new Vec3d(cur.x - opp.prevX, cur.y - opp.prevY, cur.z - opp.prevZ);
 			double dHoriz = Math.hypot(delta.x, delta.z);
 			if (dHoriz > 0.90) {
 				delta = opp.getVelocity();

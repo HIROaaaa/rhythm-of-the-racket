@@ -51,8 +51,16 @@ final class VolleyballAI {
         if (ball.shot()==Shot.TOSS) {
             if (!serving) move(m,c,home,ai.speed);
             if (serving && level.id>=3 && ball.age==10) jump(m);
-            if (serving && ball.age>=14+ai.reaction/2)
-                ball.hit(m,.95,Shot.SERVE,c.at(-side*end*.72,.2,-lane));
+            if (serving && ball.age>=14+ai.reaction/2) {
+                double serveDepth = level.id == 0 ? 0.62
+                        : (level.id == 1 ? 0.70
+                        : (level.id == 2 ? 0.78
+                        : (m.getRandom().nextDouble() < 0.25 ? 0.44 : 0.85)));
+                double serveW = level.id <= 1 ? (-lane * 0.55)
+                        : (level.id == 2 ? (-lane * 0.90)
+                        : ((m.getRandom().nextBoolean() ? 1.0 : -1.0) * edge * 0.78));
+                ball.hit(m, level.id >= 3 ? 0.97 : 0.92, Shot.SERVE, c.at(-side * end * serveDepth, .2, serveW));
+            }
             return;
         }
         if (elapsed<ai.reaction || (id.equals(ball.hitter) && ball.shot()!=Shot.BLOCK)) {
@@ -68,14 +76,20 @@ final class VolleyballAI {
         Vec3d reception = block ? ball.getPos() : predicted;
         boolean cover = mate != null && !VolleyPracticeRules.receives(m.squaredDistanceTo(reception),m.getId(),
                 mate.squaredDistanceTo(reception),mate.getId(),id.equals(ball.hitter),partner.equals(ball.hitter),ball.shot()==Shot.BLOCK);
-        if (cover || !block && (side*c.u(predicted)<0 || level.id>0 && (Math.abs(c.w(predicted))>edge+1.6
-                || Math.abs(c.u(predicted))>end+.7))) {
+        // Tier-scaled out-of-bounds leave judgment: EASY chases everything, NORMAL leaves only obvious wide outs,
+        // HARD..GODLIKE tighten line reading progressively.
+        double leaveSideMargin = level.id == 1 ? 2.5 : (level.id == 2 ? 1.9 : 1.45);
+        double leaveEndMargin = level.id == 1 ? 1.7 : (level.id == 2 ? 1.05 : 0.65);
+        if (cover || !block && (side*c.u(predicted)<0 || level.id>0 && (Math.abs(c.w(predicted))>edge+leaveSideMargin
+                || Math.abs(c.u(predicted))>end+leaveEndMargin))) {
             move(m,c,home,ai.speed);
             return;
         }
-        double bias = ai.error*Math.sin(ball.getId()*17+ball.lastHit+m.getId());
-        Vec3d intercept = c.at(side*(block ? .87 : MathHelper.clamp(side*c.u(predicted)+bias,.85,end+.4)),
-                0,MathHelper.clamp(c.w(predicted)+bias,-edge-.65,edge+.65));
+        double phaseAngle = ball.getId()*17 + ball.lastHit*13 + m.getId()*7;
+        double biasU = ai.error * Math.sin(phaseAngle);
+        double biasW = ai.error * Math.cos(phaseAngle * 1.37 + 0.9);
+        Vec3d intercept = c.at(side*(block ? .87 : MathHelper.clamp(side*c.u(predicted)+biasU,.85,end+.4)),
+                0,MathHelper.clamp(c.w(predicted)+biasW,-edge-.65,edge+.65));
         move(m,c,intercept,ai.speed);
         double h = ball.getY()-c.center.y;
         boolean attack = Math.abs(c.u(m.getPos()))<=c.rule.approachDistance()
@@ -92,9 +106,10 @@ final class VolleyballAI {
             if (opponentId!=null && b.assignedSideSign(opponentId)!=side && world.getEntity(opponentId)!=null)
                 free -= c.w(world.getEntity(opponentId).getPos());
         }
-        double depth = level.id>=3 && m.getRandom().nextDouble()<.12 ? .31 : .76;
+        double depth = level.id>=3 && m.getRandom().nextDouble()<.18 ? .31
+                : (level.id == 2 && m.getRandom().nextDouble() < 0.10 ? 0.36 : .76);
         Vec3d target = pass ? c.at(side*(hits==0 ? c.rule.approachDistance() : 1.6),1.9,c.w(mate.getPos()))
-                : c.at(-side*end*depth,.18,Math.copySign(edge*.81,free)+bias);
+                : c.at(-side*end*depth,.18,Math.copySign(edge*.81,free)+biasW);
         Shot plan = block ? Shot.BLOCK : pass ? (hits==1 ? Shot.SET : Shot.BUMP) :
                 attack && VolleyballMatchLogic.maidSpike(!m.isOnGround(),h-c.rule.top) ? Shot.SPIKE : Shot.BUMP;
         if (plan==Shot.SPIKE) {

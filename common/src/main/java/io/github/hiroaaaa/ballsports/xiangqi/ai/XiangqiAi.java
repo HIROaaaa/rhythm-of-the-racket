@@ -4,17 +4,22 @@ import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiMove;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
-import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSide;
 import java.util.Random;
 
 /**
- * 5-tier Chinese Chess Negamax + Alpha-Beta + Quiescence search engine with strict
- * node and wall-clock budgets so server ticks never stall.
+ * 5-tier Chinese Chess Negamax + Alpha-Beta + Quiescence + per-search Zobrist TT engine
+ * with distinct search depths, quiescence limits, check extensions, and bounded budgets
+ * so all 5 tiers are clearly differentiated without stalling server ticks.
  */
 public final class XiangqiAi {
 
     private static final int INF = 1_000_000;
     private static final int MATE_SCORE = 50_000;
+
+    private static final byte TT_NONE = 0;
+    private static final byte TT_EXACT = 1;
+    private static final byte TT_LOWER = 2;
+    private static final byte TT_UPPER = 3;
 
     public static final class SearchResult {
         public final int packedMove;
@@ -49,12 +54,19 @@ public final class XiangqiAi {
         final MaidPingPongDifficulty tier;
         final int maxNodes;
         final long deadlineNanos;
-        final boolean useQuiescence;
+        final int qDepthMax;
         final boolean useFullPst;
-        final int[][] killers = new int[16][2];
-        final int[][] movePool = new int[20][XiangqiBoard.MAX_LEGAL_MOVES];
-        final int[][] scorePool = new int[20][XiangqiBoard.MAX_LEGAL_MOVES];
-        final long[] pathHashes = new long[24];
+        final boolean useCheckExtension;
+        final int ttMask;
+        final long[] ttKey;
+        final int[] ttMove;
+        final int[] ttScore;
+        final byte[] ttDepth;
+        final byte[] ttFlag;
+        final int[][] killers = new int[20][2];
+        final int[][] movePool = new int[24][XiangqiBoard.MAX_LEGAL_MOVES];
+        final int[][] scorePool = new int[24][XiangqiBoard.MAX_LEGAL_MOVES];
+        final long[] pathHashes = new long[28];
         int nodes;
         boolean aborted;
 
@@ -62,14 +74,32 @@ public final class XiangqiAi {
                       MaidPingPongDifficulty tier,
                       int maxNodes,
                       long deadlineNanos,
-                      boolean useQuiescence,
-                      boolean useFullPst) {
+                      int qDepthMax,
+                      boolean useFullPst,
+                      boolean useCheckExtension,
+                      int ttSize) {
             this.board = board;
             this.tier = tier;
             this.maxNodes = maxNodes;
             this.deadlineNanos = deadlineNanos;
-            this.useQuiescence = useQuiescence;
+            this.qDepthMax = qDepthMax;
             this.useFullPst = useFullPst;
+            this.useCheckExtension = useCheckExtension;
+            if (ttSize > 0) {
+                this.ttMask = ttSize - 1;
+                this.ttKey = new long[ttSize];
+                this.ttMove = new int[ttSize];
+                this.ttScore = new int[ttSize];
+                this.ttDepth = new byte[ttSize];
+                this.ttFlag = new byte[ttSize];
+            } else {
+                this.ttMask = 0;
+                this.ttKey = null;
+                this.ttMove = null;
+                this.ttScore = null;
+                this.ttDepth = null;
+                this.ttFlag = null;
+            }
         }
 
         boolean shouldStop() {
@@ -103,12 +133,15 @@ public final class XiangqiAi {
         int maxDepth = maxDepthFor(tier);
         int maxNodes = maxNodesFor(tier);
         long budgetMs = maxMsFor(tier);
-        boolean useQuiescence = tier.id >= MaidPingPongDifficulty.HARD.id;
+        int qDepthMax = quiescenceDepthFor(tier);
         boolean useFullPst = tier.id >= MaidPingPongDifficulty.NORMAL.id;
+        boolean useCheckExt = usesCheckExtension(tier);
+        int ttSize = ttSizeFor(tier);
         long deadlineNanos = startNanos + budgetMs * 1_000_000L;
 
         int beforeEval = XiangqiEvaluator.evaluate(board, board.turn(), true);
-        SearchContext ctx = new SearchContext(board, tier, maxNodes, deadlineNanos, useQuiescence, useFullPst);
+        SearchContext ctx = new SearchContext(board, tier, maxNodes, deadlineNanos,
+                qDepthMax, useFullPst, useCheckExt, ttSize);
         ctx.pathHashes[0] = board.zobristHash();
 
         int bestMove = rootMoves[0];
@@ -120,7 +153,7 @@ public final class XiangqiAi {
         int[] iterScores = new int[rootCount];
         int[] sortScratch = new int[rootCount];
 
-        // Depth 1 always completes so we always have a valid fallback
+        // Depth 1 always completes so we always have a valid fallback.
         for (int depth = 1; depth <= maxDepth; depth++) {
             int iterBestMove = rootMoves[0];
             int iterBestScore = -INF;
@@ -129,10 +162,15 @@ public final class XiangqiAi {
             orderMoves(board, rootMoves, sortScratch, rootCount, 0, bestMove, ctx.killers[0]);
 
             boolean completedDepth = true;
+            // On EASY/NORMAL, keep root search window wide enough around bestScore so alternative moves
+            // receive exact scores instead of fail-low alpha-beta upper bounds before controlled selection.
+            int rootSlop = tier == MaidPingPongDifficulty.EASY ? INF
+                    : (tier == MaidPingPongDifficulty.NORMAL && depth == maxDepth ? 90 : 0);
             for (int i = 0; i < rootCount; i++) {
                 int m = rootMoves[i];
+                int searchAlpha = rootSlop >= INF ? -INF : Math.max(-INF, alpha - rootSlop);
                 board.makeMovePacked(m);
-                int score = -negamax(ctx, depth - 1, -beta, -alpha, 1);
+                int score = -negamax(ctx, depth - 1, -beta, -searchAlpha, 1);
                 board.unmakeMove();
 
                 if (ctx.aborted && depth > 1) {
@@ -157,7 +195,7 @@ public final class XiangqiAi {
             System.arraycopy(rootMoves, 0, completedMoves, 0, rootCount);
             System.arraycopy(iterScores, 0, completedScores, 0, rootCount);
 
-            // Mate found: no need to waste cycles deeper
+            // Mate found: stop deepening early once forced mate is proven.
             if (bestScore >= MATE_SCORE - 32) {
                 break;
             }
@@ -168,28 +206,29 @@ public final class XiangqiAi {
         rootMoves = completedMoves;
         rootScores = completedScores;
 
-        // Apply controlled randomness for EASY / NORMAL so lower tiers feel distinct and beatable
+        // Controlled human-like inaccuracy for EASY / NORMAL using exact root evaluations (never fail-low bounds).
         if (rng != null && rootCount > 1 && (tier == MaidPingPongDifficulty.EASY || tier == MaidPingPongDifficulty.NORMAL)) {
-            int noiseAmp = tier == MaidPingPongDifficulty.EASY ? 165 : 40;
-            int noisyBest = bestMove;
-            int noisyBestScore = -INF;
-            for (int i = 0; i < rootCount; i++) {
-                // Never skip an immediate checkmate on NORMAL
-                if (tier == MaidPingPongDifficulty.NORMAL && rootScores[i] >= MATE_SCORE - 32) {
-                    noisyBest = rootMoves[i];
-                    noisyBestScore = rootScores[i];
-                    break;
+            boolean skipNoise = tier == MaidPingPongDifficulty.NORMAL && bestScore >= MATE_SCORE - 32;
+            if (!skipNoise) {
+                int noiseAmp = tier == MaidPingPongDifficulty.EASY ? 145 : 32;
+                int noisyBest = bestMove;
+                int noisyBestScore = -INF;
+                for (int i = 0; i < rootCount; i++) {
+                    if (tier == MaidPingPongDifficulty.NORMAL && rootScores[i] < bestScore - 80) {
+                        continue;
+                    }
+                    int jittered = rootScores[i] + rng.nextInt(noiseAmp * 2 + 1) - noiseAmp;
+                    if (jittered > noisyBestScore) {
+                        noisyBestScore = jittered;
+                        noisyBest = rootMoves[i];
+                    }
                 }
-                int jittered = rootScores[i] + rng.nextInt(noiseAmp * 2 + 1) - noiseAmp;
-                if (jittered > noisyBestScore) {
-                    noisyBestScore = jittered;
-                    noisyBest = rootMoves[i];
+                if (tier == MaidPingPongDifficulty.EASY && rng.nextInt(100) < 20) {
+                    int pool = Math.min(rootCount, 6);
+                    noisyBest = rootMoves[rng.nextInt(pool)];
                 }
+                bestMove = noisyBest;
             }
-            if (tier == MaidPingPongDifficulty.EASY && rng.nextInt(100) < 30) {
-                noisyBest = rootMoves[rng.nextInt(rootCount)];
-            }
-            bestMove = noisyBest;
         }
 
         long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
@@ -199,26 +238,49 @@ public final class XiangqiAi {
 
     private static int negamax(SearchContext ctx, int depth, int alpha, int beta, int ply) {
         ctx.nodes++;
+        long hash = ctx.board.zobristHash();
         if (ply >= 2 && ctx.tier.id >= MaidPingPongDifficulty.LUNATIC.id) {
-            long h = ctx.board.zobristHash();
             for (int p = ply - 2; p >= 0; p -= 2) {
-                if (ctx.pathHashes[p] == h) {
+                if (ctx.pathHashes[p] == hash) {
                     int staticEval = XiangqiEvaluator.evaluate(ctx.board, ctx.board.turn(), ctx.useFullPst);
                     return staticEval > 40 ? -80 : (staticEval < -40 ? 40 : 0);
                 }
             }
         }
         if (ply < ctx.pathHashes.length) {
-            ctx.pathHashes[ply] = ctx.board.zobristHash();
+            ctx.pathHashes[ply] = hash;
         }
-        if (ply >= 15 || depth <= 0) {
-            if (ctx.tier.id >= MaidPingPongDifficulty.NORMAL.id
-                    && ctx.board.isInCheck(ctx.board.turn())
-                    && !ctx.board.hasAnyLegalMove()) {
+
+        int origAlpha = alpha;
+        int ttMove = 0;
+        if (ctx.ttKey != null) {
+            int slot = (int) (hash & ctx.ttMask);
+            if (ctx.ttKey[slot] == hash && ctx.ttFlag[slot] != TT_NONE) {
+                ttMove = ctx.ttMove[slot];
+                if (ctx.ttDepth[slot] >= depth) {
+                    int ttVal = ctx.ttScore[slot];
+                    if (Math.abs(ttVal) < MATE_SCORE - 128) {
+                        byte flag = ctx.ttFlag[slot];
+                        if (flag == TT_EXACT) return ttVal;
+                        if (flag == TT_LOWER && ttVal > alpha) alpha = ttVal;
+                        else if (flag == TT_UPPER && ttVal < beta) beta = ttVal;
+                        if (alpha >= beta) return ttVal;
+                    }
+                }
+            }
+        }
+
+        boolean inCheck = ctx.tier.id >= MaidPingPongDifficulty.NORMAL.id && ctx.board.isInCheck(ctx.board.turn());
+        if (ctx.useCheckExtension && inCheck && depth == 0 && ply < 10) {
+            depth = 1;
+        }
+
+        if (ply >= 18 || depth <= 0) {
+            if (inCheck && !ctx.board.hasAnyLegalMove()) {
                 return -(MATE_SCORE - ply);
             }
-            if (ctx.useQuiescence && ply < 15) {
-                return quiescence(ctx, alpha, beta, ply, 4);
+            if (ctx.qDepthMax > 0 && ply < 18) {
+                return quiescence(ctx, alpha, beta, ply, ctx.qDepthMax);
             }
             return XiangqiEvaluator.evaluate(ctx.board, ctx.board.turn(), ctx.useFullPst);
         }
@@ -229,14 +291,15 @@ public final class XiangqiAi {
         int[] moves = ctx.movePool[ply];
         int count = ctx.board.generateLegalMovesPacked(moves);
         if (count == 0) {
-            // In Chinese Chess both checkmate and stalemate are a loss for the side with no legal moves
+            // In Chinese Chess both checkmate and stalemate are a loss for the side with no legal moves.
             return -(MATE_SCORE - ply);
         }
 
         int[] scores = ctx.scorePool[ply];
-        orderMoves(ctx.board, moves, scores, count, ply, 0, ctx.killers[ply]);
+        orderMoves(ctx.board, moves, scores, count, ply, ttMove, ctx.killers[ply]);
 
         int best = -INF;
+        int bestLocalMove = moves[0];
         for (int i = 0; i < count; i++) {
             int m = moves[i];
             ctx.board.makeMovePacked(m);
@@ -248,6 +311,7 @@ public final class XiangqiAi {
             }
             if (score > best) {
                 best = score;
+                bestLocalMove = m;
             }
             if (score > alpha) {
                 alpha = score;
@@ -259,13 +323,24 @@ public final class XiangqiAi {
                 }
             }
         }
+
+        if (ctx.ttKey != null && !ctx.aborted) {
+            int slot = (int) (hash & ctx.ttMask);
+            if (ctx.ttFlag[slot] == TT_NONE || depth >= ctx.ttDepth[slot] || ctx.ttKey[slot] != hash) {
+                ctx.ttKey[slot] = hash;
+                ctx.ttMove[slot] = bestLocalMove;
+                ctx.ttScore[slot] = best;
+                ctx.ttDepth[slot] = (byte) Math.min(127, depth);
+                ctx.ttFlag[slot] = best <= origAlpha ? TT_UPPER : (best >= beta ? TT_LOWER : TT_EXACT);
+            }
+        }
         return best;
     }
 
     private static int quiescence(SearchContext ctx, int alpha, int beta, int ply, int qDepthLeft) {
         ctx.nodes++;
         int standPat = XiangqiEvaluator.evaluate(ctx.board, ctx.board.turn(), ctx.useFullPst);
-        if (standPat >= beta || qDepthLeft <= 0 || ply >= 19 || ctx.shouldStop()) {
+        if (standPat >= beta || qDepthLeft <= 0 || ply >= 23 || ctx.shouldStop()) {
             return standPat;
         }
         if (standPat > alpha) {
@@ -321,7 +396,6 @@ public final class XiangqiAi {
             }
             scores[i] = s;
         }
-        // Simple insertion sort (N <= ~60 moves)
         for (int i = 1; i < count; i++) {
             int m = moves[i];
             int s = scores[i];
@@ -343,36 +417,60 @@ public final class XiangqiAi {
         }
     }
 
-    private static int maxDepthFor(MaidPingPongDifficulty tier) {
+    public static int maxDepthFor(MaidPingPongDifficulty tier) {
+        if (tier == null) return 2;
         switch (tier) {
             case EASY: return 1;
             case NORMAL: return 2;
             case HARD: return 3;
             case LUNATIC: return 4;
-            case GODLIKE: return 4;
+            case GODLIKE: return 5;
             default: return 2;
         }
     }
 
-    private static int maxNodesFor(MaidPingPongDifficulty tier) {
+    public static int maxNodesFor(MaidPingPongDifficulty tier) {
+        if (tier == null) return 2800;
         switch (tier) {
-            case EASY: return 800;
-            case NORMAL: return 3500;
-            case HARD: return 12000;
-            case LUNATIC: return 26000;
-            case GODLIKE: return 45000;
-            default: return 3500;
+            case EASY: return 600;
+            case NORMAL: return 2800;
+            case HARD: return 10000;
+            case LUNATIC: return 22000;
+            case GODLIKE: return 55000;
+            default: return 2800;
         }
+    }
+
+    public static int quiescenceDepthFor(MaidPingPongDifficulty tier) {
+        if (tier == null) return 0;
+        switch (tier) {
+            case EASY:
+            case NORMAL: return 0;
+            case HARD: return 3;
+            case LUNATIC: return 4;
+            case GODLIKE: return 6;
+            default: return 0;
+        }
+    }
+
+    public static boolean usesCheckExtension(MaidPingPongDifficulty tier) {
+        return tier == MaidPingPongDifficulty.GODLIKE;
+    }
+
+    private static int ttSizeFor(MaidPingPongDifficulty tier) {
+        if (tier == MaidPingPongDifficulty.GODLIKE) return 8192;
+        if (tier == MaidPingPongDifficulty.LUNATIC) return 4096;
+        return 0;
     }
 
     private static long maxMsFor(MaidPingPongDifficulty tier) {
         switch (tier) {
-            case EASY: return 4L;
-            case NORMAL: return 8L;
-            case HARD: return 14L;
-            case LUNATIC: return 18L;
-            case GODLIKE: return 22L;
-            default: return 8L;
+            case EASY: return 3L;
+            case NORMAL: return 6L;
+            case HARD: return 11L;
+            case LUNATIC: return 15L;
+            case GODLIKE: return 26L;
+            default: return 6L;
         }
     }
 }

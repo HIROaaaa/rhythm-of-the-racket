@@ -1170,13 +1170,23 @@ public final class PartyArena {
                 return canDash?20:4;
             }
             if (subPhase==1) {
-                if (extra[i]<0) extra[i]=(4-tier)*3+r.nextInt(max(1,6-tier));
-                if (auxTimer<extra[i]) return 4;
-                // Tiny greedy slip scaled inversely by tier.
-                return r.nextInt(100)<(5-tier)*2?4:0;
+                // Yellow warning lasts RED_YELLOW_TICKS (13) ticks and movement is still legal:
+                // skilled tiers squeeze closer to the yellow->red boundary before braking,
+                // while low tiers brake unevenly/timidly on yellow yet still mistime red.
+                if (extra[i]<0) {
+                    int base = tier >= 4 ? 11 : tier == 3 ? 10 : tier == 2 ? 8 : tier == 1 ? 6 : 4;
+                    int jitter = tier >= 3 ? 2 : tier == 2 ? 3 : 4;
+                    extra[i] = base + r.nextInt(jitter);
+                }
+                if (auxTimer < extra[i]) return 4;
+                return 0;
             }
-            // RED: low tiers occasionally sneak a greedy step and get zapped.
-            return r.nextInt(100)<max(1,7-tier*2)?4:0;
+            // RED (zap activates at auxTimer >= 2): LUNATIC/GODLIKE hold full discipline;
+            // lower tiers only risk an early braking slip without compounding across all 40 red ticks.
+            if (tier >= 3) return 0;
+            if (tier == 2) return auxTimer == 2 && r.nextInt(100) < 4 ? 4 : 0;
+            if (tier == 1) return auxTimer >= 2 && auxTimer <= 6 && r.nextInt(100) < 4 ? 4 : 0;
+            return auxTimer >= 2 && auxTimer <= 10 && r.nextInt(100) < 6 ? 4 : 0;
         }
         if (game==MEMORY) {
             if (subPhase!=1) return 0;

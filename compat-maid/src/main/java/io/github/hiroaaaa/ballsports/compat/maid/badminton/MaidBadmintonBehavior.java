@@ -751,11 +751,14 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 					: (diff == MaidPingPongDifficulty.HARD ? 0.55
 					: (diff == MaidPingPongDifficulty.NORMAL ? 0.22 : 0.03)));
 			boolean staminaOk = !staminaActive || stamina >= (diff == MaidPingPongDifficulty.GODLIKE ? 12.0F : 25.0F);
+			// Single jump-smash roll per incoming shot (fixes NORMAL double-roll distortion & dead EASY jumpProb).
+			boolean jumpTrigger = diff == MaidPingPongDifficulty.GODLIKE
+					|| (highDiff && this.smashMeter >= 0.72F)
+					|| maid.getRandom().nextDouble() < jumpProb;
 			this.planJumpSmash = myTurnToHit && plan.hasJumpSmashWindow
-					&& (highDiff || (diff == MaidPingPongDifficulty.NORMAL && maid.getRandom().nextDouble() < jumpProb))
 					&& this.activeErrorKind == ErrorKind.NONE
 					&& this.jumpSmashLockTicks <= 0 && staminaOk
-					&& (diff == MaidPingPongDifficulty.GODLIKE || this.smashMeter >= 0.72F || maid.getRandom().nextDouble() < jumpProb);
+					&& jumpTrigger;
 		} else if (!myTurnToHit && this.jumpSmashState != JumpSmashState.AIRBORNE_RISING) {
 			this.planJumpSmash = false;
 			this.jumpSmashState = JumpSmashState.NONE;
@@ -1213,6 +1216,29 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 					: (diff == MaidPingPongDifficulty.NORMAL ? 0.55
 					: (diff == MaidPingPongDifficulty.HARD ? 0.30 : 0.15));
 
+			// Read opponent court position on NORMAL/HARD/LUNATIC so shot placement actively targets open space.
+			boolean hasOppPos = !isServe && opponent != null && opponent.isAlive() && diff.id >= MaidPingPongDifficulty.NORMAL.id;
+			double oppU = 0.0;
+			double oppW = 0.0;
+			if (hasOppPos) {
+				Vec3d oppRel = opponent.getPos().subtract(court.center);
+				oppU = oppRel.dotProduct(oppDir);
+				oppW = oppRel.dotProduct(rightAxis);
+				if (diff.id >= MaidPingPongDifficulty.HARD.id) {
+					if (oppU > 6.5) {
+						dropProb = Math.min(0.78, dropProb + (diff == MaidPingPongDifficulty.LUNATIC ? 0.30 : 0.20));
+					} else if (oppU < 3.6) {
+						dropProb *= (diff == MaidPingPongDifficulty.LUNATIC ? 0.20 : 0.45);
+					}
+				}
+			}
+			double openSideDiscipline = diff == MaidPingPongDifficulty.LUNATIC ? 0.90
+					: (diff == MaidPingPongDifficulty.HARD ? 0.76
+					: (diff == MaidPingPongDifficulty.NORMAL ? 0.55 : 0.0));
+			double chosenLatSign = (hasOppPos && Math.abs(oppW) > 0.45 && maid.getRandom().nextDouble() < openSideDiscipline)
+					? (oppW >= 0.0 ? -1.0 : 1.0)
+					: (maid.getRandom().nextBoolean() ? 1.0 : -1.0);
+
 			useSmash = !isServe && (jumpSmash || standingSmash || (this.smashMeter >= 0.999F
 					&& maid.getRandom().nextDouble() < smashTriggerProb));
 			isDrop = !isServe && !useSmash && myU <= 5.4
@@ -1229,24 +1255,29 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 				basePower = highServe ? 0.78 : 0.36;
 			} else if (useSmash) {
 				targetU = 6.0 + maid.getRandom().nextDouble() * 4.0;
-				double cornerBias = diff == MaidPingPongDifficulty.LUNATIC ? 0.85 : 0.55;
-				targetW = (maid.getRandom().nextBoolean() ? 1.0 : -1.0) * safeHalfW * cornerBias;
+				double cornerBias = diff == MaidPingPongDifficulty.LUNATIC ? 0.85 : (diff == MaidPingPongDifficulty.HARD ? 0.70 : 0.52);
+				targetW = chosenLatSign * safeHalfW * cornerBias;
 				degMin = jumpSmash ? -16.0 : -8.0;
 				degMax = 18.0;
 				preferDeg = jumpSmash ? -4.0 : 4.0;
 				basePower = 0.90;
 			} else if (isDrop) {
 				targetU = 2.05 + maid.getRandom().nextDouble() * 1.95;
-				targetW = (maid.getRandom().nextDouble() * 2.0 - 1.0) * (safeHalfW * 0.80);
+				double dropLatFrac = diff == MaidPingPongDifficulty.LUNATIC ? 0.82 : (diff == MaidPingPongDifficulty.HARD ? 0.72 : 0.55);
+				targetW = chosenLatSign * safeHalfW * (0.45 + maid.getRandom().nextDouble() * (dropLatFrac - 0.35));
 				degMin = 12.0;
 				degMax = 38.0;
 				preferDeg = 24.0;
 				basePower = 0.28 + maid.getRandom().nextDouble() * 0.12;
 			} else {
-				double clearFloor = diff == MaidPingPongDifficulty.EASY ? 5.8 : 8.4;
-				double clearSpan = diff == MaidPingPongDifficulty.EASY ? 2.6 : 2.5;
+				double clearFloor = diff == MaidPingPongDifficulty.EASY ? 5.8 : (hasOppPos && oppU < 4.0 ? 9.4 : 8.4);
+				double clearSpan = diff == MaidPingPongDifficulty.EASY ? 2.6 : 2.2;
 				targetU = clearFloor + maid.getRandom().nextDouble() * clearSpan;
-				targetW = (maid.getRandom().nextDouble() * 2.0 - 1.0) * (safeHalfW * (diff == MaidPingPongDifficulty.EASY ? 0.45 : 0.82));
+				double clearLatFrac = diff == MaidPingPongDifficulty.EASY ? 0.45
+						: (diff == MaidPingPongDifficulty.LUNATIC ? 0.85 : 0.72);
+				targetW = hasOppPos
+						? chosenLatSign * safeHalfW * (0.35 + maid.getRandom().nextDouble() * (clearLatFrac - 0.30))
+						: (maid.getRandom().nextDouble() * 2.0 - 1.0) * (safeHalfW * clearLatFrac);
 				degMin = 30.0;
 				degMax = 56.0;
 				preferDeg = 42.0;

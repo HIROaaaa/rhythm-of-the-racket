@@ -33,7 +33,7 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 	private Vec3d stand, forward;
 	private boolean pitching, placed;
 	private double swing = -100, vertical, horizontal, delay;
-	private int tracked = -1, recipient = -1;
+	private int tracked = -1, recipient = -1, lastPitchTypeOrdinal = -1;
 	private final Batting bat = new Batting();
 
 	public MaidBaseballBehavior() {
@@ -167,7 +167,16 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		Vec3d across = PracticeActors.forward(target).crossProduct(new Vec3d(0,1,0));
 		Vec3d goal = PracticeActors.zone(target).add(across.multiply(dx*Batting.WIDTH)).add(0,dy*Batting.HEIGHT,0);
 		Vec3d start = maid.getEyePos().add(0,0.18,0).add(right().multiply(0.28)).add(forward.multiply(0.44));
-		BaseballPitchType type = BaseballPitchType.values()[Practice.pitchType(tier,world.random.nextDouble())];
+		BaseballPitchType[] pitchValues = BaseballPitchType.values();
+		int chosenOrd = Practice.pitchType(tier, world.random.nextDouble());
+		if (tier >= 2 && chosenOrd == this.lastPitchTypeOrdinal) {
+			double mixProb = tier >= 4 ? 0.88 : (tier == 3 ? 0.78 : 0.62);
+			if (world.random.nextDouble() < mixProb) {
+				chosenOrd = Practice.pitchType(tier, world.random.nextDouble());
+			}
+		}
+		this.lastPitchTypeOrdinal = chosenOrd;
+		BaseballPitchType type = pitchValues[chosenOrd];
 		if (!Practice.release(heldBall(maid),
 				() -> BaseballEntity.fire(world,start,goal,type,Practice.pitchSpeed(tier),maid),
 				slot -> consume(maid,slot))) return;
@@ -185,10 +194,12 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 			if (distance <= 0 || !maid.canSee(ball)) continue;
 			Practice.Crossing c = Practice.predict(ball.flight(), new V(-forward.x,0,-forward.z),distance);
 			if (c == null || c.ticks > 30 || cross != null && c.ticks >= cross.ticks) continue;
-			if (tier == 4) {
+			if (tier >= 2) {
+				double padW = tier == 4 ? 0.25 : (tier == 3 ? 0.48 : 0.85);
+				double padH = tier == 4 ? 0.13 : (tier == 3 ? 0.30 : 0.60);
 				Vec3d at = ball.getPos().add(c.point.x,c.point.y+0.09,c.point.z).subtract(maid.getPos());
-				if (Math.abs(at.dotProduct(right())-0.72)>Batting.WIDTH+0.25
-						|| Math.abs(at.y-1.10)>Batting.HEIGHT+0.13) continue;
+				if (Math.abs(at.dotProduct(right())-0.72)>Batting.WIDTH+padW
+						|| Math.abs(at.y-1.10)>Batting.HEIGHT+padH) continue;
 			}
 			cross = c;
 			next = ball;
@@ -220,6 +231,7 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		stand = null;
 		swing = -100;
 		tracked = -1;
+		lastPitchTypeOrdinal = -1;
 		bat.aimX = bat.aimY = 0;
 	}
 }
