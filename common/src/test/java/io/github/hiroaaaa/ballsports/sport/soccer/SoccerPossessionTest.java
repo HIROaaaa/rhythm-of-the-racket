@@ -114,15 +114,41 @@ public class SoccerPossessionTest {
         assertTrue(st.tryAcquire(b, 0.0, 0.0, false, false, 0.5, 0.19, ball, 12L));
         assertEquals(b, st.carrierId());
 
-        // Steal cooldown blocks instant ping-pong back to A on the next tick.
+        // Steal cooldown / protection window blocks instant ping-pong back to A.
         assertFalse(st.tryAcquire(a, 0.0, 0.0, false, false, 0.4, 0.19, ball, 13L));
-        assertTrue(st.tryAcquire(a, 0.0, 0.0, false, false, 0.4, 0.19, ball, 25L));
+        assertFalse(st.tryAcquire(a, 0.0, 0.0, false, false, 0.4, 0.19, ball, 12L + SoccerPossessionState.STEAL_COOLDOWN_TICKS - 1));
+        assertTrue(st.tryAcquire(a, 0.0, 0.0, false, false, 0.4, 0.19, ball, 12L + SoccerPossessionState.STEAL_COOLDOWN_TICKS));
         assertEquals(a, st.carrierId());
 
+        // Human players receive a longer steal-protection window (22 ticks).
+        st.reset(100L);
+        assertTrue(st.tryAcquire(a, 0.0, 0.0, false, false, true, 0.4, 0.19, ball, 100L));
+        assertFalse(st.canStealNow(b, 100L + SoccerPossessionState.PLAYER_STEAL_PROTECTION_TICKS - 1));
+        assertTrue(st.canStealNow(b, 100L + SoccerPossessionState.PLAYER_STEAL_PROTECTION_TICKS));
+
         // Disconnect clears carrier cleanly.
-        st.releaseIfCarrier(a, 26L);
+        st.releaseIfCarrier(a, 130L);
         assertEquals(SoccerPossessionState.State.FREE, st.state());
         assertNull(st.carrierId());
+    }
+
+    @Test
+    void dribbleTouchUsesLocalYNotRawWorldY() {
+        UUID player = UUID.randomUUID();
+        SoccerPossessionState pos = new SoccerPossessionState();
+        SoccerPhysics.BallState freeBall = new SoccerPhysics.BallState();
+        freeBall.setPosition(10.0, 64.19, 10.0);
+        freeBall.onGround = true;
+
+        assertTrue(pos.tryAcquire(player, 4.0, 0.0, false, false, true, 0.5, 0.19, freeBall, 0L));
+        assertEquals(SoccerPossessionState.TouchResult.PUSH,
+                pos.applyDribbleTouch(freeBall, 0.19, 9.8, 10.0, 4.0, 0.0, 1.0, 0.0, false, false, 0L));
+        assertEquals(player, pos.carrierId(), "Must retain possession at world Y=64.19 when localY=0.19");
+
+        // Truly high overhead ball breaks possession cleanly.
+        assertEquals(SoccerPossessionState.TouchResult.NONE,
+                pos.applyDribbleTouch(freeBall, 2.4, 9.8, 10.0, 4.0, 0.0, 1.0, 0.0, false, false, 10L));
+        assertNull(pos.carrierId());
     }
 
     @Test

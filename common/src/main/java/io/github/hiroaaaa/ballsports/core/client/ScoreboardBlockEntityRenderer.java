@@ -94,7 +94,17 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 			matrices.pop();
 		}
 		String mainScore = entity.isBilliardsMode() ? leftGames + " : " + rightGames : leftScore + " : " + rightScore;
-		if (!distant && entity.isNoRulesMode() && (entity.getTeamACount() > 2 || entity.getTeamBCount() > 2)) {
+		if (!distant && entity.isSoccerMode()) {
+			String rosterLine = entity.getSoccerTeamCount(true) + "v" + entity.getSoccerTeamCount(false);
+			matrices.push();
+			matrices.translate(0.0F, -13.5F, 0.0F);
+			matrices.scale(0.74F, 0.74F, 1.0F);
+			int xRoster = -this.textRenderer.getWidth(rosterLine) / 2;
+			this.textRenderer.draw(rosterLine, xRoster, 0, 0xFFCCCCCC, false,
+					matrices.peek().getPositionMatrix(), vertexConsumers,
+					TextRenderer.TextLayerType.NORMAL, 0, light);
+			matrices.pop();
+		} else if (!distant && entity.isNoRulesMode() && (entity.getTeamACount() > 2 || entity.getTeamBCount() > 2)) {
 			int leftCount = aOnRight ? entity.getTeamBCount() : entity.getTeamACount();
 			int rightCount = aOnRight ? entity.getTeamACount() : entity.getTeamBCount();
 			String rosterLine = I18n.translate("gui.ballsports.scoreboard.roster_line", leftCount, rightCount);
@@ -118,7 +128,13 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 		}
 		String gameLine = entity.isBilliardsMode()
 				? I18n.translate("gui.ballsports.scoreboard.billiards_race", (entity.getBestOf() + 1) / 2)
-				: "(" + leftGames + " - " + rightGames + ")";
+				: (entity.isSoccerMode()
+				? I18n.translate(entity.getMatchMode() == 2
+						? "gui.ballsports.scoreboard.soccer_mode_penalty"
+						: (entity.getMatchMode() == 1
+								? "gui.ballsports.scoreboard.soccer_mode_5v5"
+								: "gui.ballsports.scoreboard.soccer_mode_3v3"))
+				: "(" + leftGames + " - " + rightGames + ")");
 		int xGame = -this.textRenderer.getWidth(gameLine) / 2;
 		this.textRenderer.draw(gameLine, xGame, 5, 0xFFD700, false,
 				matrices.peek().getPositionMatrix(), vertexConsumers,
@@ -132,23 +148,34 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 					matrices.peek().getPositionMatrix(), vertexConsumers,
 					TextRenderer.TextLayerType.NORMAL, 0, light);
 		} else if (entity.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
-			boolean serverIsA = (entity.getCurrentServerIndex() == 0);
-			boolean serverIsRight = (serverIsA == aOnRight);
-			String srv = entity.isBilliardsMode()
-					? I18n.translate("gui.ballsports.scoreboard.billiards_turn", entity.getBilliardsShooter().getString())
-					: I18n.translate(serverIsRight
-					? "gui.ballsports.scoreboard.serve_right"
-					: "gui.ballsports.scoreboard.serve_left");
-			int xSrv = -this.textRenderer.getWidth(srv) / 2;
-			this.textRenderer.draw(srv, xSrv, 14, 0x55FF55, false,
-					matrices.peek().getPositionMatrix(), vertexConsumers,
-					TextRenderer.TextLayerType.NORMAL, 0, light);
+			if (entity.isSoccerMode()) {
+				int sec = Math.max(0, entity.getSoccerClockSeconds());
+				String clk = entity.getMatchMode() == 2
+						? I18n.translate("gui.ballsports.scoreboard.soccer_rounds", entity.getSoccerPenaltyRounds())
+						: String.format("%02d:%02d", sec / 60, sec % 60);
+				int xClk = -this.textRenderer.getWidth(clk) / 2;
+				this.textRenderer.draw(clk, xClk, 14, 0x55FF55, false,
+						matrices.peek().getPositionMatrix(), vertexConsumers,
+						TextRenderer.TextLayerType.NORMAL, 0, light);
+			} else {
+				boolean serverIsA = (entity.getCurrentServerIndex() == 0);
+				boolean serverIsRight = (serverIsA == aOnRight);
+				String srv = entity.isBilliardsMode()
+						? I18n.translate("gui.ballsports.scoreboard.billiards_turn", entity.getBilliardsShooter().getString())
+						: I18n.translate(serverIsRight
+						? "gui.ballsports.scoreboard.serve_right"
+						: "gui.ballsports.scoreboard.serve_left");
+				int xSrv = -this.textRenderer.getWidth(srv) / 2;
+				this.textRenderer.draw(srv, xSrv, 14, 0x55FF55, false,
+						matrices.peek().getPositionMatrix(), vertexConsumers,
+						TextRenderer.TextLayerType.NORMAL, 0, light);
+			}
 		}
 		matrices.pop();
 	}
 
 	private boolean isParticipantAOnRight(ScoreboardBlockEntity entity, float yawDeg) {
-		if (entity.getWorld() == null || entity.isBilliardsMode()) {
+		if (entity.getWorld() == null || entity.isBilliardsMode() || entity.isSoccerMode()) {
 			return false;
 		}
 		long tick = entity.getWorld().getTime();

@@ -92,10 +92,74 @@ public class SoccerTacticalAiTest {
         ExecutionOrder oneTwoOrder = SoccerRoleExecutor.decide(fw, attackOrder, field, ballHeldByFw, agents, null, player, 0.6);
         assertEquals(KickIntent.THROUGH_PASS, oneTwoOrder.kickIntent);
 
-        // Without one-two target inside shooting range -> SHOOT at far corner!
-        ExecutionOrder shootOrder = SoccerRoleExecutor.decide(fw, attackOrder, field, ballHeldByFw, agents, null, null, 0.6);
+        // Without one-two target, after settling, human teammate open with clear lane gets priority link-up pass!
+        ExecutionOrder linkUpOrder = SoccerRoleExecutor.decide(fw, attackOrder, field, ballHeldByFw, agents, null, null, 0.6);
+        assertTrue(linkUpOrder.kickIntent == KickIntent.PASS || linkUpOrder.kickIntent == KickIntent.THROUGH_PASS,
+                "Expected maid to prioritize passing to open human teammate, got " + linkUpOrder.kickIntent);
+
+        // Solo FW without teammate inside shooting range -> SHOOT at far corner!
+        List<AgentSnapshot> soloAgents = Arrays.asList(fw, oppDf);
+        ExecutionOrder shootOrder = SoccerRoleExecutor.decide(fw, attackOrder, field, ballHeldByFw, soloAgents, null, null, 0.6);
         assertEquals(KickIntent.SHOOT, shootOrder.kickIntent);
         assertTrue(shootOrder.aimU > 0.0 && shootOrder.aimW < 0.0, "FW on +W side should aim toward far -W corner");
+    }
+
+    @Test
+    void jockeyDefenseCooldownsSettleHoldDeadlockClearAnd5v5FormationWork() {
+        // 5v5 dynamic roles and wide spacing >= 4.0 blocks.
+        Role[] r5 = SoccerTacticalController.assignFormationRoles(5, true);
+        assertArrayEquals(new Role[]{Role.LMF, Role.RMF, Role.LDF, Role.RDF, Role.GK}, r5);
+        assertTrue(SoccerTacticalController.MIN_TEAMMATE_SPACING >= 4.0);
+        assertTrue(SoccerRoleExecutor.tackleCooldownForDifficulty(0) >= 40
+                && SoccerRoleExecutor.tackleCooldownForDifficulty(0) <= 60);
+        assertTrue(SoccerRoleExecutor.tackleCooldownForDifficulty(4) >= 40
+                && SoccerRoleExecutor.tackleCooldownForDifficulty(4) <= 60);
+
+        // Sneak shielding and cutback protection sharply suppress tackle success.
+        assertTrue(SoccerRoleExecutor.evaluateTackleSuccess(1, false, false, 0.35));
+        assertFalse(SoccerRoleExecutor.evaluateTackleSuccess(1, true, false, 0.35));
+        assertFalse(SoccerRoleExecutor.evaluateTackleSuccess(1, false, true, 0.35));
+
+        SoccerFieldSpec field5 = SoccerFieldSpec.forPreset(SoccerFieldSpec.Preset.STANDARD_5V5, 0, 64, 0, true);
+        UUID player = UUID.randomUUID();
+        UUID blueDf = UUID.randomUUID();
+        UUID redMaid = UUID.randomUUID();
+        List<AgentSnapshot> agents = Arrays.asList(
+                new AgentSnapshot(player, SoccerFieldSpec.TEAM_RED, Role.LMF, 0.0, 0.0, 0, 0, true),
+                new AgentSnapshot(redMaid, SoccerFieldSpec.TEAM_RED, Role.RMF, 0.8, 0.6, 0, 0, false),
+                new AgentSnapshot(blueDf, SoccerFieldSpec.TEAM_BLUE, Role.DF, 1.5, 0.2, 0, 0, false)
+        );
+        BallSnapshot playerBall = new BallSnapshot(0.2, 0.19, 0.0, 0, 0, 0, player, SoccerFieldSpec.TEAM_RED);
+        TacticalOrder pressOrder = new TacticalOrder(blueDf, Role.DF, TeamPhase.DEFENDING, true, 6.0, 0.0);
+
+        // Jockey standoff: when tackle is on cooldown, defender holds ~1.8..2.4m goal-side instead of diving into carrier.
+        ExecutionOrder jockey = SoccerRoleExecutor.decide(agents.get(2), pressOrder, field5, playerBall, agents,
+                null, null, 0.6, 0, false, false);
+        assertFalse(jockey.attemptSteal, "Must never attempt steal while tackle is unavailable");
+        double standoff = Math.hypot(jockey.moveU - playerBall.u, jockey.moveW - playerBall.w);
+        assertTrue(standoff >= SoccerRoleExecutor.JOCKEY_MIN_DIST - 0.05
+                && standoff <= SoccerRoleExecutor.JOCKEY_MAX_DIST + 0.05,
+                "Jockey standoff must stay in 1.8..2.4m, got " + standoff);
+
+        // Settle-and-look-up hold: newly acquired ball (heldTicks = 2) must NOT kick immediately on tick 1.
+        BallSnapshot maidBall = new BallSnapshot(0.8, 0.19, 0.6, 0, 0, 0, redMaid, SoccerFieldSpec.TEAM_RED);
+        TacticalOrder holdOrder = new TacticalOrder(redMaid, Role.RMF, TeamPhase.ATTACKING, false, 8.0, 4.0);
+        ExecutionOrder settling = SoccerRoleExecutor.decide(agents.get(1), holdOrder, field5, maidBall, agents,
+                null, null, 0.6, 2, false, false);
+        assertEquals(KickIntent.NONE, settling.kickIntent, "Maid must settle and look up before kicking");
+
+        // Deadlock tracker: 2 AI maids stuck close around the ball for 30 ticks triggers decisive clearance.
+        SoccerTacticalController tc = new SoccerTacticalController();
+        boolean triggered = false;
+        for (int t = 0; t < SoccerTacticalController.DEADLOCK_TRIGGER_TICKS; t++) {
+            if (tc.tickDeadlockCheck(maidBall, agents)) {
+                triggered = true;
+            }
+        }
+        assertTrue(triggered, "Two AI maids stalled near the ball for 1.5s must trigger anti-deadlock clearance");
+        ExecutionOrder clear = SoccerRoleExecutor.decide(agents.get(1), holdOrder, field5, maidBall, agents,
+                null, null, 0.6, 2, true, false);
+        assertEquals(KickIntent.CLEAR, clear.kickIntent);
     }
 
     @Test

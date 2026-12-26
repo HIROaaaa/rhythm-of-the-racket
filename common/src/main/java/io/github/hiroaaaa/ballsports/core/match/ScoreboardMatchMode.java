@@ -5,6 +5,10 @@ final class ScoreboardMatchMode {
 	static final int DOUBLES = 1;
 	static final int NO_RULES = 2;
 
+	static final int SOCCER_3V3 = 0;
+	static final int SOCCER_5V5 = 1;
+	static final int SOCCER_PENALTY = 2;
+
 	private ScoreboardMatchMode() {
 	}
 
@@ -16,13 +20,18 @@ final class ScoreboardMatchMode {
 				return SportType.BILLIARDS;
 			case BILLIARDS:
 				return SportType.VOLLEYBALL;
+			case VOLLEYBALL:
+				return SportType.SOCCER;
 			default:
 				return SportType.PINGPONG;
 		}
 	}
 
 	static int onSportSwitch(SportType sport, int previousMode) {
-		return sport == SportType.PINGPONG ? normalize(sport, previousMode) : SINGLES;
+		if (sport == SportType.PINGPONG) {
+			return normalize(sport, previousMode);
+		}
+		return SINGLES;
 	}
 
 	static int normalize(SportType sport, int mode) {

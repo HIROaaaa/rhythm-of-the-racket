@@ -134,7 +134,7 @@ public final class ScoreboardMatchRegistry {
 		ServerWorld sw = (ServerWorld) world;
 		double maxSq = (radius + 14.0) * (radius + 14.0);
 		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
-			if (board.isRemoved() || board.isBilliardsMode() || board.getWorld() != sw || !board.isMatchActiveOrIntermission()) {
+			if (board.isRemoved() || board.isBilliardsMode() || board.isSoccerMode() || board.getWorld() != sw || !board.isMatchActiveOrIntermission()) {
 				continue;
 			}
 			if (Vec3d.ofCenter(board.getPos()).squaredDistanceTo(venueCenter) <= maxSq) {
@@ -338,7 +338,7 @@ public final class ScoreboardMatchRegistry {
 		double bestAnyDist = Double.MAX_VALUE;
 
 		for (ScoreboardBlockEntity board : set) {
-			if (board.isRemoved() || board.isBilliardsMode() || board.getWorld() != world) {
+			if (board.isRemoved() || board.isBilliardsMode() || board.isSoccerMode() || board.getWorld() != world) {
 				continue;
 			}
 			double dSq = Vec3d.ofCenter(board.getPos()).squaredDistanceTo(pos);
@@ -356,6 +356,28 @@ public final class ScoreboardMatchRegistry {
 			}
 		}
 		return bestPlaying != null ? bestPlaying : bestAny;
+	}
+
+	/** Finds the nearest soccer-configured ScoreboardBlockEntity within radius blocks. */
+	public static ScoreboardBlockEntity findSoccerBoardNear(World world, Vec3d pos, double radius) {
+		if (world == null || pos == null) {
+			return null;
+		}
+		Set<ScoreboardBlockEntity> set = world.isClient ? CLIENT_BOARDS : SERVER_BOARDS;
+		double maxSq = radius * radius;
+		ScoreboardBlockEntity best = null;
+		double bestDist = Double.MAX_VALUE;
+		for (ScoreboardBlockEntity board : set) {
+			if (board.isRemoved() || board.getWorld() != world || !board.isSoccerMode()) {
+				continue;
+			}
+			double dSq = Vec3d.ofCenter(board.getPos()).squaredDistanceTo(pos);
+			if (dSq <= maxSq && dSq < bestDist) {
+				bestDist = dSq;
+				best = board;
+			}
+		}
+		return best;
 	}
 
 	/** 寻找距离指定位置最近、正在进行比赛或处于换边间歇的记分牌（未开赛/已结束返回 null）。 */

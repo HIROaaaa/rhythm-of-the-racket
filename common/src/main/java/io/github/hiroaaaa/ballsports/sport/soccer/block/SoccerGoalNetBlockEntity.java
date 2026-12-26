@@ -95,6 +95,7 @@ public final class SoccerGoalNetBlockEntity extends BlockEntity {
     public SoccerFieldSpec fieldSpec() {
         if (configured) {
             if (cachedSpec == null) {
+                SoccerFieldSpec.Preset preset = SoccerFieldSpec.Preset.infer(pitchLength);
                 cachedSpec = new SoccerFieldSpec(
                         originX, originY, originZ, alongX,
                         pitchLength, pitchWidth,
@@ -102,10 +103,10 @@ public final class SoccerGoalNetBlockEntity extends BlockEntity {
                         SoccerFieldSpec.DEFAULT_POST_RADIUS,
                         SoccerFieldSpec.DEFAULT_BALL_RADIUS,
                         SoccerFieldSpec.DEFAULT_WALL_HEIGHT,
-                        SoccerFieldSpec.DEFAULT_PENALTY_AREA_DEPTH,
-                        SoccerFieldSpec.DEFAULT_PENALTY_AREA_WIDTH,
-                        SoccerFieldSpec.DEFAULT_PENALTY_SPOT_DIST,
-                        SoccerFieldSpec.DEFAULT_CENTER_CIRCLE_RADIUS);
+                        preset.penaltyAreaDepth,
+                        preset.penaltyAreaWidth,
+                        preset.penaltySpotDist,
+                        preset.centerCircleRadius);
                 cachedRenderBox = null;
             }
             return cachedSpec;

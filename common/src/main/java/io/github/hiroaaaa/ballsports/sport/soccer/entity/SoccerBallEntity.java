@@ -65,6 +65,8 @@ public final class SoccerBallEntity extends Entity {
             DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
     private static final TrackedData<Boolean> FIELD_BOUND =
             DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+    private static final TrackedData<Byte> FIELD_PRESET =
+            DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.BYTE);
     private static final TrackedData<Byte> MATCH_MODE =
             DataTracker.registerData(SoccerBallEntity.class, TrackedDataHandlerRegistry.BYTE);
     private static final TrackedData<Integer> MATCH_META =
@@ -74,6 +76,7 @@ public final class SoccerBallEntity extends Entity {
 
     private SoccerFieldSpec field = FREE_WORLD_FRAME;
     private boolean fieldBound;
+    private BlockPos scoreboardPos;
     private boolean simInitialized;
     private final SoccerPhysics.BallState sim = new SoccerPhysics.BallState();
     private final SoccerPossessionState possession = new SoccerPossessionState();
@@ -116,6 +119,7 @@ public final class SoccerBallEntity extends Entity {
         builder.add(FIELD_ORIGIN, BlockPos.ORIGIN);
         builder.add(FIELD_ALONG_X, Boolean.TRUE);
         builder.add(FIELD_BOUND, Boolean.FALSE);
+        builder.add(FIELD_PRESET, (byte) 0);
         builder.add(MATCH_MODE, (byte) 0);
         builder.add(MATCH_META, 0);
         builder.add(SPIN, new Vector3f());
@@ -124,6 +128,52 @@ public final class SoccerBallEntity extends Entity {
     @Override
     public boolean shouldRender(double squaredDistance) {
         return squaredDistance < 144.0 * 144.0;
+    }
+
+    @Override
+    public boolean canHit() {
+        return !isRemoved();
+    }
+
+    @Override
+    public net.minecraft.util.ActionResult interact(PlayerEntity player, net.minecraft.util.Hand hand) {
+        if (player == null || hand != net.minecraft.util.Hand.MAIN_HAND) {
+            return net.minecraft.util.ActionResult.PASS;
+        }
+        if (!player.isSneaking()) {
+            return net.minecraft.util.ActionResult.PASS;
+        }
+        if (getWorld().isClient) {
+            return net.minecraft.util.ActionResult.SUCCESS;
+        }
+        if (isMatchActive()) {
+            player.sendMessage(Text.translatable("message.ballsports.soccer.cannot_pickup_in_match")
+                    .formatted(Formatting.YELLOW), true);
+            return net.minecraft.util.ActionResult.CONSUME;
+        }
+        ServerWorld sw = (ServerWorld) getWorld();
+        sw.playSound(null, getX(), getY(), getZ(),
+                SoundEvents.ENTITY_ITEM_PICKUP, SoundCategory.PLAYERS, 0.45F, 1.15F);
+        Soccer.giveItemOrDrop(player, new net.minecraft.item.ItemStack(Soccer.BALL_ITEM, 1));
+        player.sendMessage(Text.translatable("message.ballsports.soccer.ball_picked_up")
+                .formatted(Formatting.GREEN), true);
+        discard();
+        return net.minecraft.util.ActionResult.CONSUME;
+    }
+
+    public boolean isMatchActive() {
+        if (getWorld().isClient) {
+            return matchModeId() != 0;
+        }
+        return matchMode.isActive();
+    }
+
+    public BlockPos scoreboardPos() {
+        return scoreboardPos;
+    }
+
+    public void bindScoreboard(BlockPos pos) {
+        this.scoreboardPos = pos != null ? pos.toImmutable() : null;
     }
 
     public boolean isFieldBound() {
@@ -165,9 +215,11 @@ public final class SoccerBallEntity extends Entity {
                 return field;
             }
             BlockPos bp = dataTracker.get(FIELD_ORIGIN);
-            if (!fieldBound || !bp.equals(BlockPos.ofFloored(field.originX, field.originY, field.originZ))) {
-                field = SoccerFieldSpec.standard(bp.getX() + 0.5, bp.getY(), bp.getZ() + 0.5,
-                        dataTracker.get(FIELD_ALONG_X));
+            SoccerFieldSpec.Preset preset = SoccerFieldSpec.Preset.byId(dataTracker.get(FIELD_PRESET));
+            boolean ax = dataTracker.get(FIELD_ALONG_X);
+            if (!fieldBound || field.alongX != ax || field.preset() != preset
+                    || !bp.equals(BlockPos.ofFloored(field.originX, field.originY, field.originZ))) {
+                field = SoccerFieldSpec.forPreset(preset, bp.getX() + 0.5, bp.getY(), bp.getZ() + 0.5, ax);
                 fieldBound = true;
             }
         }
@@ -196,16 +248,19 @@ public final class SoccerBallEntity extends Entity {
             dataTracker.set(FIELD_ORIGIN, originPos);
             dataTracker.set(FIELD_ALONG_X, spec.alongX);
             dataTracker.set(FIELD_BOUND, Boolean.TRUE);
+            dataTracker.set(FIELD_PRESET, (byte) spec.preset().id);
         }
     }
 
     public void bindFreeWorld() {
         this.field = FREE_WORLD_FRAME;
         this.fieldBound = false;
+        this.scoreboardPos = null;
         this.matchMode.resetToSandbox();
         if (!getWorld().isClient) {
             dataTracker.set(FIELD_BOUND, Boolean.FALSE);
             dataTracker.set(FIELD_ORIGIN, BlockPos.ORIGIN);
+            dataTracker.set(FIELD_PRESET, (byte) 0);
             dataTracker.set(MATCH_MODE, (byte) 0);
             dataTracker.set(MATCH_META, 0);
         }
@@ -322,6 +377,15 @@ public final class SoccerBallEntity extends Entity {
         resetToCenter();
     }
 
+    public void startMatch5v5(int durationSeconds) {
+        if (!fieldBound) {
+            bindField(SoccerFieldSpec.standard5v5(getX(), getY(), getZ(), true));
+        }
+        rules.resetScores();
+        matchMode.startMatch5v5(durationSeconds);
+        resetToCenter();
+    }
+
     public void startPenaltyShootout(int rounds) {
         if (!fieldBound) {
             bindField(SoccerFieldSpec.standard(getX(), getY(), getZ(), true));
@@ -359,7 +423,7 @@ public final class SoccerBallEntity extends Entity {
     }
 
     public void handleContextCall(ServerPlayerEntity player) {
-        if (getWorld().isClient || player == null || matchMode.mode() != SoccerMatchMode.Mode.MATCH_3V3) {
+        if (getWorld().isClient || player == null || !matchMode.mode().isTeamMatch()) {
             return;
         }
         Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
@@ -442,7 +506,8 @@ public final class SoccerBallEntity extends Entity {
         double avw = fieldBound ? field.vecToLocalW(av.x, av.z) : av.z;
         double dist = Math.hypot(sim.u - au, sim.w - aw);
         double localY = fieldBound ? sim.y : (sim.y - actor.getY());
-        boolean ok = possession.tryAcquire(actor.getUuid(), avu, avw, shield, sprint, dist, localY, sim, age);
+        boolean ok = possession.tryAcquire(actor.getUuid(), avu, avw, shield, sprint,
+                actor instanceof PlayerEntity, dist, localY, sim, age);
         if (ok) {
             ServerWorld sw = (ServerWorld) getWorld();
             sw.playSound(null, getX(), getY(), getZ(),
@@ -565,7 +630,7 @@ public final class SoccerBallEntity extends Entity {
         }
         if (!fieldBound && age % 10 == 0) {
             // Only bind if the free ball genuinely enters an existing built pitch (never fabricate an imaginary pitch).
-            SoccerFieldSpec found = findNearestField(sw, getPos(), 24.0);
+            SoccerFieldSpec found = findNearestField(sw, getPos(), 32.0);
             if (found != null && found.isInsidePitchOrGoals(getX(), getY(), getZ(), 0.0)) {
                 bindField(found);
             }
@@ -704,7 +769,7 @@ public final class SoccerBallEntity extends Entity {
     }
 
     private void onGoalScored(ServerWorld sw, int scoringTeam) {
-        if (matchMode.mode() == SoccerMatchMode.Mode.MATCH_3V3) {
+        if (matchMode.mode().isTeamMatch()) {
             if (!matchMode.recordMatchGoal(scoringTeam)) {
                 return;
             }
@@ -803,7 +868,10 @@ public final class SoccerBallEntity extends Entity {
                 best = p;
             }
         }
-        if (matchActors != null && matchMode.mode() == SoccerMatchMode.Mode.MATCH_3V3) {
+        // During team matches, AI maids do NOT auto-steal inside updatePossession — they only pick up FREE balls here,
+        // and contest a controlled carrier explicitly via SoccerMaidCoordinator after passing windup/cooldown/jockey checks.
+        if (matchActors != null && matchMode.mode().isTeamMatch()
+                && possession.state() != SoccerPossessionState.State.CONTROLLED) {
             for (int i = 0; i < matchActors.size(); i++) {
                 LivingEntity m = matchActors.get(i);
                 if (m == null || !m.isAlive()) continue;
@@ -826,7 +894,7 @@ public final class SoccerBallEntity extends Entity {
             double dist = Math.hypot(sim.u - pu, sim.w - pw);
             double localY = fieldBound ? sim.y : (sim.y - best.getY());
             boolean acquired = possession.tryAcquire(best.getUuid(), pvu, pvw,
-                    best.isSneaking(), best.isSprinting(), dist, localY, sim, age);
+                    best.isSneaking(), best.isSprinting(), best instanceof PlayerEntity, dist, localY, sim, age);
             if (acquired) {
                 carrier = best;
                 forceSync = true;
@@ -837,6 +905,9 @@ public final class SoccerBallEntity extends Entity {
         }
 
         if (carrier != null && carrier.getUuid().equals(possession.carrierId())) {
+            if (carrier instanceof ServerPlayerEntity) {
+                Soccer.markPlayerCarrying(carrier.getUuid());
+            }
             double cu = fieldBound ? field.toLocalU(carrier.getX(), carrier.getZ()) : carrier.getX();
             double cw = fieldBound ? field.toLocalW(carrier.getX(), carrier.getZ()) : carrier.getZ();
             Vec3d cv = carrier.getVelocity().multiply(20.0);
@@ -845,8 +916,9 @@ public final class SoccerBallEntity extends Entity {
             Vec3d look = Vec3d.fromPolar(0.0F, carrier.getYaw());
             double lu = fieldBound ? field.vecToLocalU(look.x, look.z) : look.x;
             double lw = fieldBound ? field.vecToLocalW(look.x, look.z) : look.z;
+            double carrierLocalY = fieldBound ? sim.y : (sim.y - carrier.getY());
             SoccerPossessionState.TouchResult touch = possession.applyDribbleTouch(
-                    sim, cu, cw, cvu, cvw, lu, lw,
+                    sim, carrierLocalY, cu, cw, cvu, cvw, lu, lw,
                     carrier.isSneaking(), carrier.isSprinting(), age);
             if (touch == SoccerPossessionState.TouchResult.PUSH) {
                 forceSync = true;
@@ -1109,15 +1181,23 @@ public final class SoccerBallEntity extends Entity {
         nbt.putDouble("OriginY", field.originY);
         nbt.putDouble("OriginZ", field.originZ);
         nbt.putBoolean("AlongX", field.alongX);
+        nbt.putInt("FieldPreset", field.preset().id);
         nbt.putInt("ScoreRed", rules.scoreRed());
         nbt.putInt("ScoreBlue", rules.scoreBlue());
+        if (scoreboardPos != null) {
+            nbt.putLong("ScoreboardPos", scoreboardPos.asLong());
+        }
     }
 
     @Override
     protected void readCustomDataFromNbt(NbtCompound nbt) {
         fieldBound = nbt.getBoolean("FieldBound");
         if (fieldBound) {
-            bindField(SoccerFieldSpec.standard(
+            SoccerFieldSpec.Preset preset = nbt.contains("FieldPreset")
+                    ? SoccerFieldSpec.Preset.byId(nbt.getInt("FieldPreset"))
+                    : SoccerFieldSpec.Preset.SMALL_3V3;
+            bindField(SoccerFieldSpec.forPreset(
+                    preset,
                     nbt.getDouble("OriginX"),
                     nbt.getDouble("OriginY"),
                     nbt.getDouble("OriginZ"),
@@ -1125,6 +1205,7 @@ public final class SoccerBallEntity extends Entity {
         } else {
             bindFreeWorld();
         }
+        scoreboardPos = nbt.contains("ScoreboardPos") ? BlockPos.fromLong(nbt.getLong("ScoreboardPos")) : null;
         rules.loadScores(nbt.getInt("ScoreRed"), nbt.getInt("ScoreBlue"));
         simInitialized = false;
         pushTrackedState(true);

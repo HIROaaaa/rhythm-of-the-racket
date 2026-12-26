@@ -66,7 +66,7 @@ public final class SoccerHud {
                     modeId == SoccerMatchMode.Mode.SANDBOX.id ? centerX : centerX - 18, topY + 4, 0xFFFFFFFF);
             ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.translatable("hud.ballsports.soccer.blue"), left + pillW - 14, topY + 4, 0xFFBAE6FD);
 
-            if (modeId == SoccerMatchMode.Mode.MATCH_3V3.id) {
+            if (modeId == SoccerMatchMode.Mode.MATCH_3V3.id || modeId == SoccerMatchMode.Mode.MATCH_5V5.id) {
                 ctx.drawCenteredTextWithShadow(mc.textRenderer,
                         Text.literal(formatClock(timerOrRound)).formatted(Formatting.AQUA),
                         centerX + 26, topY + 4, 0xFF7DD3FC);
@@ -161,7 +161,9 @@ public final class SoccerHud {
             int infoY = SoccerClient.isCharging() ? barY - 22 : barY - 2;
             ctx.drawCenteredTextWithShadow(mc.textRenderer, info, centerX, infoY, modeColor);
 
-            if (!SoccerClient.isCharging() && ball.matchModeId() == SoccerMatchMode.Mode.MATCH_3V3.id
+            if (!SoccerClient.isCharging()
+                    && (ball.matchModeId() == SoccerMatchMode.Mode.MATCH_3V3.id
+                    || ball.matchModeId() == SoccerMatchMode.Mode.MATCH_5V5.id)
                     && mc.player.getMainHandStack().isEmpty()
                     && ball.squaredDistanceTo(mc.player) > 16.0) {
                 ctx.drawCenteredTextWithShadow(mc.textRenderer,

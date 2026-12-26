@@ -13,7 +13,45 @@ public final class SoccerTacticalTypes {
     public enum Role {
         GK,
         DF,
-        FW
+        FW,
+        LDF,
+        RDF,
+        LMF,
+        RMF,
+        LFW,
+        RFW;
+
+        public boolean isGoalkeeper() {
+            return this == GK;
+        }
+
+        public boolean isDefender() {
+            return this == DF || this == LDF || this == RDF;
+        }
+
+        public boolean isMidfielder() {
+            return this == LMF || this == RMF;
+        }
+
+        public boolean isForward() {
+            return this == FW || this == LFW || this == RFW;
+        }
+
+        /** Preferred lateral channel sign: -1 left, +1 right, 0 center. */
+        public double lateralSign() {
+            switch (this) {
+                case LDF:
+                case LMF:
+                case LFW:
+                    return -1.0;
+                case RDF:
+                case RMF:
+                case RFW:
+                    return 1.0;
+                default:
+                    return 0.0;
+            }
+        }
     }
 
     public enum TeamPhase {
@@ -100,7 +138,7 @@ public final class SoccerTacticalTypes {
     public static final class ExecutionOrder {
         public final double moveU;
         public final double moveW;
-        public final double moveSpeed; // 0.85..1.25 navigation speed multiplier
+        public final double moveSpeed; // 0.80..1.25 navigation speed multiplier
         public final boolean sprint;
         public final boolean shield;
         public final KickIntent kickIntent;

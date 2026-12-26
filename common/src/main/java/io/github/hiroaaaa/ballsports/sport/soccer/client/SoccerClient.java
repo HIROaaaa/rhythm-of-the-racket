@@ -24,6 +24,7 @@ public final class SoccerClient {
     private static boolean chargingPass;
     private static int chargeTicks;
     private static int targetBallId = -1;
+    private static int togglePresetCooldown;
 
     private static float prevYaw = Float.NaN;
     private static final float[] YAW_DELTAS = new float[3];
@@ -90,6 +91,7 @@ public final class SoccerClient {
         chargingPass = false;
         chargeTicks = 0;
         targetBallId = -1;
+        togglePresetCooldown = 0;
         cachedHudBall = null;
         cachedActive = false;
         prevYaw = Float.NaN;
@@ -155,7 +157,20 @@ public final class SoccerClient {
             return false;
         }
         if (mc.player.getMainHandStack().isOf(Soccer.PITCH_BUILDER)) {
-            return false;
+            if (togglePresetCooldown <= 0) {
+                togglePresetCooldown = 6;
+                final float pitch = mc.player.getPitch();
+                final float yaw = mc.player.getYaw();
+                BallSportsServices.PLATFORM.sendToServer(Soccer.ACTION_CHANNEL, buf -> {
+                    buf.writeVarInt(-1);
+                    buf.writeByte(Soccer.ACTION_TOGGLE_PITCH_PRESET);
+                    buf.writeFloat(0.0F);
+                    buf.writeFloat(0.0F);
+                    buf.writeFloat(pitch);
+                    buf.writeFloat(yaw);
+                });
+            }
+            return true;
         }
         SoccerBallEntity ball = kickTarget(mc);
         if (ball == null) {
@@ -182,6 +197,12 @@ public final class SoccerClient {
         if (!mc.player.getMainHandStack().isEmpty()) {
             return false;
         }
+        // Sneak + right-click directly on a ball entity must reach SoccerBallEntity.interact() to pick up free balls.
+        if (mc.player.isSneaking()
+                && mc.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult
+                && ((net.minecraft.util.hit.EntityHitResult) mc.crosshairTarget).getEntity() instanceof SoccerBallEntity) {
+            return false;
+        }
         SoccerBallEntity ball = kickTarget(mc);
         if (ball != null) {
             if (!chargingPass) {
@@ -192,9 +213,9 @@ public final class SoccerClient {
             }
             return true;
         }
-        // Context-sensitive bare-handed RMB away from ball during an active 3v3 match: call for pass or press!
+        // Context-sensitive bare-handed RMB away from ball during an active 3v3/5v5 match: call for pass or press!
         SoccerBallEntity hudBall = cachedHudBall(mc);
-        if (hudBall != null && hudBall.matchModeId() == 1) {
+        if (hudBall != null && (hudBall.matchModeId() == 1 || hudBall.matchModeId() == 3)) {
             sendContextCall(mc, hudBall.getId());
             return true;
         }
@@ -202,6 +223,9 @@ public final class SoccerClient {
     }
 
     private static void tick(MinecraftClient mc) {
+        if (togglePresetCooldown > 0) {
+            togglePresetCooldown--;
+        }
         if (mc == null || mc.player == null || mc.world == null || mc.currentScreen != null) {
             chargingShoot = false;
             chargingPass = false;

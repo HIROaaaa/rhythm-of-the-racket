@@ -191,7 +191,7 @@ public final class SoccerFreeBallCollision {
                 continue;
             }
             double gap = ballBottom - b.maxY;
-            if (gap >= -0.06 && gap <= 0.025 && b.maxY > bestTop) {
+            if (gap >= -0.06 && gap <= 0.035 && b.maxY > bestTop) {
                 bestTop = b.maxY;
                 best = b;
             }
@@ -238,6 +238,9 @@ public final class SoccerFreeBallCollision {
             double maxX = b.maxX + r;
             double maxY = b.maxY + r;
             double maxZ = b.maxZ + r;
+            // Coplanar seam guard: a ball rolling flush along flat 1x1 adjacent blocks has y0 - r == b.maxY;
+            // its bottom is already at or above the neighbor's top face, so never treat that horizontal edge as a wall.
+            boolean bottomAtOrAboveTop = (y0 - r) >= b.maxY - 1.0e-4;
 
             // Check if already overlapping at start of substep -> push out along minimum penetration face.
             if (x0 >= minX && x0 <= maxX && y0 >= minY && y0 <= maxY && z0 >= minZ && z0 <= maxZ) {
@@ -254,6 +257,9 @@ public final class SoccerFreeBallCollision {
                 if (dMaxX < m) { m = dMaxX; nx = 1.0; ny = 0.0; nz = 0.0; }
                 if (dMinZ < m) { m = dMinZ; nx = 0.0; ny = 0.0; nz = -1.0; }
                 if (dMaxZ < m) { nx = 0.0; ny = 0.0; nz = 1.0; }
+                if (bottomAtOrAboveTop && Math.abs(ny) < 0.3) {
+                    continue;
+                }
                 // Only resolve overlap when moving into the box to avoid jitter when sliding past corners.
                 if (dx * nx + dy * ny + dz * nz < 0.0) {
                     if (best == null || 0.0 < best.t) {
@@ -285,6 +291,10 @@ public final class SoccerFreeBallCollision {
 
             if (!clipAxis(z0, dz, minZ, maxZ, 0.0, 0.0, 1.0, tEnter, tExit, slab, normal)) continue;
             if (slab[0] > tEnter) { tEnter = slab[0]; hitNx = normal[0]; hitNy = normal[1]; hitNz = normal[2]; }
+
+            if (bottomAtOrAboveTop && Math.abs(hitNy) < 0.3) {
+                continue;
+            }
 
             if (tEnter >= 0.0 && tEnter <= 1.0 && (hitNx != 0.0 || hitNy != 0.0 || hitNz != 0.0)) {
                 if (best == null || tEnter < best.t) {
@@ -367,6 +377,9 @@ public final class SoccerFreeBallCollision {
             s.vy = ty * keep - vn * wallRest * hit.ny;
             s.vw = tw * keep - vn * wallRest * hit.nz;
             s.wy *= 0.84;
+            // Re-align rolling spin gently toward post-rebound horizontal motion instead of spinning backwards.
+            s.ww = s.ww * 0.35 + (-s.vu / r) * 0.65;
+            s.wu = s.wu * 0.35 + (s.vw / r) * 0.65;
         }
     }
 

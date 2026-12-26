@@ -11,7 +11,8 @@ public final class SoccerMatchMode {
     public enum Mode {
         SANDBOX(0),
         MATCH_3V3(1),
-        PENALTY_SHOOTOUT(2);
+        PENALTY_SHOOTOUT(2),
+        MATCH_5V5(3);
 
         public final byte id;
 
@@ -19,8 +20,13 @@ public final class SoccerMatchMode {
             this.id = (byte) id;
         }
 
+        public boolean isTeamMatch() {
+            return this == MATCH_3V3 || this == MATCH_5V5;
+        }
+
         public static Mode byId(int id) {
             if (id == MATCH_3V3.id) return MATCH_3V3;
+            if (id == MATCH_5V5.id) return MATCH_5V5;
             if (id == PENALTY_SHOOTOUT.id) return PENALTY_SHOOTOUT;
             return SANDBOX;
         }
@@ -153,8 +159,16 @@ public final class SoccerMatchMode {
     }
 
     public void startMatch3v3(int durationSeconds) {
+        startTeamMatch(Mode.MATCH_3V3, durationSeconds);
+    }
+
+    public void startMatch5v5(int durationSeconds) {
+        startTeamMatch(Mode.MATCH_5V5, durationSeconds);
+    }
+
+    public void startTeamMatch(Mode teamMode, int durationSeconds) {
         resetToSandbox();
-        mode = Mode.MATCH_3V3;
+        mode = (teamMode == Mode.MATCH_5V5) ? Mode.MATCH_5V5 : Mode.MATCH_3V3;
         phase = Phase.PLAYING;
         int sec = Math.max(30, Math.min(600, durationSeconds));
         remainingTicks = sec * 20;
@@ -176,9 +190,9 @@ public final class SoccerMatchMode {
         }
     }
 
-    /** Records a goal in 3v3 match mode. Returns true if accepted. */
+    /** Records a goal in 3v3 / 5v5 match mode. Returns true if accepted. */
     public boolean recordMatchGoal(int scoringTeam) {
-        if (mode != Mode.MATCH_3V3 || phase != Phase.PLAYING) {
+        if (!mode.isTeamMatch() || phase != Phase.PLAYING) {
             return false;
         }
         if (scoringTeam == SoccerFieldSpec.TEAM_RED) {
@@ -262,7 +276,7 @@ public final class SoccerMatchMode {
     }
 
     public TickEvent tick() {
-        if (mode == Mode.MATCH_3V3) {
+        if (mode.isTeamMatch()) {
             if (phase == Phase.GOAL_LOCK) {
                 goalLockTicks--;
                 if (goalLockTicks <= 0) {

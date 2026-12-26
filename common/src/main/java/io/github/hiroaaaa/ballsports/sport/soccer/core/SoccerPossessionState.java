@@ -29,9 +29,9 @@ public final class SoccerPossessionState {
 
     public enum DribbleMode {
         NONE(0, 0.0, 0.0, 0.0, 0.0, 0, 0, 999.0, 1.0, 1.0, 0.0, 0.0),
-        SHIELD(1, 0.58, 0.78, 4.6, 1.8, 3, 2, 35.0, 0.20, 0.90, 0.55, 0.0),
-        NORMAL(2, 1.05, 0.52, 7.6, 3.2, 6, 3, 40.0, 0.38, 1.00, 1.30, 0.0),
-        SPRINT_KNOCK(3, 1.85, 0.24, 11.8, 5.4, 10, 5, 42.0, 0.62, 0.82, 2.35, 0.42);
+        SHIELD(1, 0.62, 0.82, 3.8, 1.6, 4, 2, 35.0, 0.20, 0.88, 0.50, 0.0),
+        NORMAL(2, 0.98, 0.58, 5.8, 2.6, 6, 3, 40.0, 0.38, 0.96, 0.95, 0.0),
+        SPRINT_KNOCK(3, 1.62, 0.30, 8.8, 4.2, 9, 5, 42.0, 0.62, 0.82, 1.65, 0.30);
 
         public final int id;
         public final double leadDist;
@@ -104,8 +104,14 @@ public final class SoccerPossessionState {
     public static final double CUTBACK_REACH_DIST = 1.72;
     public static final double CONTROL_BREAK_DIST = 2.95;
     public static final double CONTROL_BREAK_HEIGHT = 1.90;
+    public static final double CONTROL_BREAK_BELOW = -1.25;
     public static final int KICK_GRACE_TICKS = 6;
-    public static final int STEAL_COOLDOWN_TICKS = 9;
+    /** Minimum protection window after any fresh reception/steal so defenders cannot strip on contact. */
+    public static final int STEAL_COOLDOWN_TICKS = 18;
+    /** Slightly longer shielding grace for human players receiving or regaining possession. */
+    public static final int PLAYER_STEAL_PROTECTION_TICKS = 22;
+    /** Brief balance protection right after completing a sharp cutback turn past a defender. */
+    public static final int CUTBACK_DODGE_PROTECTION_TICKS = 10;
     public static final int RELEASE_GRACE_DURATION = 6;
 
     public static final double SHOOT_MIN_SPEED = 11.5;
@@ -116,19 +122,36 @@ public final class SoccerPossessionState {
 
     private State state = State.FREE;
     private UUID carrierId;
+    private boolean carrierIsPlayer;
     private UUID lastKickerId;
     private DribbleMode dribbleMode = DribbleMode.NONE;
     private long stateSinceTick;
     private long graceUntilTick;
     private long lastStealTick = -1000L;
+    private long protectedUntilTick = -1000L;
+    private long lastCutbackTick = -1000L;
     private long lastTouchTick = -1000L;
 
     public State state() { return state; }
     public UUID carrierId() { return carrierId; }
+    public boolean carrierIsPlayer() { return carrierIsPlayer; }
     public UUID lastKickerId() { return lastKickerId; }
     public DribbleMode dribbleMode() { return dribbleMode; }
     public long stateSinceTick() { return stateSinceTick; }
+    public long protectedUntilTick() { return protectedUntilTick; }
+    public long lastCutbackTick() { return lastCutbackTick; }
     public long lastTouchTick() { return lastTouchTick; }
+
+    public boolean isCutbackProtected(long nowTick) {
+        return nowTick - lastCutbackTick < CUTBACK_DODGE_PROTECTION_TICKS;
+    }
+
+    public boolean canStealNow(UUID actorId, long nowTick) {
+        if (actorId == null || state != State.CONTROLLED || actorId.equals(carrierId)) {
+            return false;
+        }
+        return nowTick >= protectedUntilTick;
+    }
 
     public byte packedSyncMode() {
         if (state == State.GOAL_LOCK) return 4;
@@ -139,27 +162,34 @@ public final class SoccerPossessionState {
     public void reset(long nowTick) {
         state = State.FREE;
         carrierId = null;
+        carrierIsPlayer = false;
         lastKickerId = null;
         dribbleMode = DribbleMode.NONE;
         stateSinceTick = nowTick;
         graceUntilTick = nowTick;
         lastStealTick = -1000L;
+        protectedUntilTick = -1000L;
+        lastCutbackTick = -1000L;
         lastTouchTick = -1000L;
     }
 
     public void enterGoalLock(long nowTick) {
         state = State.GOAL_LOCK;
         carrierId = null;
+        carrierIsPlayer = false;
         dribbleMode = DribbleMode.NONE;
         stateSinceTick = nowTick;
+        protectedUntilTick = -1000L;
     }
 
     public void releaseIfCarrier(UUID actorId, long nowTick) {
         if (actorId != null && actorId.equals(carrierId)) {
             state = State.FREE;
             carrierId = null;
+            carrierIsPlayer = false;
             dribbleMode = DribbleMode.NONE;
             stateSinceTick = nowTick;
+            protectedUntilTick = -1000L;
         }
     }
 
@@ -182,7 +212,7 @@ public final class SoccerPossessionState {
             if (actorId.equals(carrierId)) {
                 return true;
             }
-            return nowTick - lastStealTick >= STEAL_COOLDOWN_TICKS;
+            return nowTick >= protectedUntilTick && (nowTick - lastStealTick >= STEAL_COOLDOWN_TICKS);
         }
         return true;
     }
@@ -195,17 +225,25 @@ public final class SoccerPossessionState {
                               boolean sneaking, boolean sprinting,
                               double distHoriz, double ballLocalY,
                               SoccerPhysics.BallState ball, long nowTick) {
+        return tryAcquire(actorId, actorVx, actorVz, sneaking, sprinting, false, distHoriz, ballLocalY, ball, nowTick);
+    }
+
+    public boolean tryAcquire(UUID actorId, double actorVx, double actorVz,
+                              boolean sneaking, boolean sprinting, boolean actorIsPlayer,
+                              double distHoriz, double ballLocalY,
+                              SoccerPhysics.BallState ball, long nowTick) {
         if (!canAcquire(actorId, nowTick)) {
             return false;
         }
         boolean stealing = state == State.CONTROLLED && !actorId.equals(carrierId);
         double maxR = stealing ? STEAL_RADIUS : ACQUIRE_RADIUS;
-        if (distHoriz > maxR || ballLocalY > (stealing ? 1.15 : ACQUIRE_HEIGHT)) {
+        if (distHoriz > maxR || ballLocalY > (stealing ? 1.15 : ACQUIRE_HEIGHT) || ballLocalY < CONTROL_BREAK_BELOW) {
             return false;
         }
 
         if (state == State.CONTROLLED && actorId.equals(carrierId)) {
             dribbleMode = DribbleMode.fromInput(sneaking, sprinting);
+            carrierIsPlayer = carrierIsPlayer || actorIsPlayer;
             return false;
         }
 
@@ -224,22 +262,32 @@ public final class SoccerPossessionState {
 
         state = State.CONTROLLED;
         carrierId = actorId;
+        carrierIsPlayer = actorIsPlayer;
         dribbleMode = nextMode;
         stateSinceTick = nowTick;
         lastTouchTick = nowTick - nextMode.touchIntervalTicks;
-        // Start steal-protection window on every fresh reception or steal to prevent 1-tick ping-pong.
+        // Start steal-protection window on every fresh reception or steal to prevent instant stripping.
         lastStealTick = nowTick;
+        protectedUntilTick = nowTick + (actorIsPlayer ? PLAYER_STEAL_PROTECTION_TICKS : STEAL_COOLDOWN_TICKS);
         return true;
     }
 
     /**
-     * Discrete foot-touch dribble update with zero magnetic per-tick pull.
-     * Between touch intervals the ball rolls 100% freely on pure inertia.
-     * On forward small-angle touches, applies a discrete push impulse ahead of the carrier;
-     * on medium/sharp turns (>= mode.cutbackAngleDeg), brakes old momentum first and applies
-     * a cutback impulse along the new heading so each tier feels unmistakably distinct.
+     * Discrete foot-touch dribble update using local ball height above the carrier's feet.
+     * Unbound free balls store world Y in {@code ball.y}, so callers MUST pass {@code ballLocalY}.
      */
     public TouchResult applyDribbleTouch(SoccerPhysics.BallState ball,
+                                         double carrierU, double carrierW,
+                                         double carrierVu, double carrierVw,
+                                         double lookU, double lookW,
+                                         boolean sneaking, boolean sprinting,
+                                         long nowTick) {
+        return applyDribbleTouch(ball, ball.y, carrierU, carrierW, carrierVu, carrierVw,
+                lookU, lookW, sneaking, sprinting, nowTick);
+    }
+
+    public TouchResult applyDribbleTouch(SoccerPhysics.BallState ball,
+                                         double ballLocalY,
                                          double carrierU, double carrierW,
                                          double carrierVu, double carrierVw,
                                          double lookU, double lookW,
@@ -249,11 +297,13 @@ public final class SoccerPossessionState {
             return TouchResult.NONE;
         }
         double dist = Math.hypot(ball.u - carrierU, ball.w - carrierW);
-        if (dist > CONTROL_BREAK_DIST || ball.y > CONTROL_BREAK_HEIGHT) {
+        if (dist > CONTROL_BREAK_DIST || ballLocalY > CONTROL_BREAK_HEIGHT || ballLocalY < CONTROL_BREAK_BELOW) {
             state = State.FREE;
             carrierId = null;
+            carrierIsPlayer = false;
             dribbleMode = DribbleMode.NONE;
             stateSinceTick = nowTick;
+            protectedUntilTick = -1000L;
             return TouchResult.NONE;
         }
 
@@ -320,6 +370,8 @@ public final class SoccerPossessionState {
             ball.wu = ball.vw / r;
             ball.ww = -ball.vu / r;
             ball.wy *= 0.45;
+            lastCutbackTick = nowTick;
+            protectedUntilTick = Math.max(protectedUntilTick, nowTick + CUTBACK_DODGE_PROTECTION_TICKS);
             return TouchResult.CUTBACK;
         }
 
@@ -456,10 +508,12 @@ public final class SoccerPossessionState {
 
         lastKickerId = actorId;
         carrierId = null;
+        carrierIsPlayer = false;
         dribbleMode = DribbleMode.NONE;
         state = State.RELEASE_GRACE;
         stateSinceTick = nowTick;
         graceUntilTick = nowTick + RELEASE_GRACE_DURATION;
+        protectedUntilTick = -1000L;
         return true;
     }
 

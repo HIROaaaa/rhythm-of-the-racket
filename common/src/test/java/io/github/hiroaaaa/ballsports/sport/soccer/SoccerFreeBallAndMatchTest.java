@@ -4,14 +4,137 @@ import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFreeBallCollision;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class SoccerFreeBallAndMatchTest {
+
+    private static Path resolveRepoFile(String rel) {
+        Path p = Paths.get(rel);
+        return Files.exists(p) ? p : Paths.get("..").resolve(p);
+    }
+
+    @Test
+    void flatGridFreeBallDribbleMovesForwardAcrossBlockSeamsAtWorldY64AndMinus60() {
+        double[] heights = new double[]{64.0, -60.0};
+        for (double groundY : heights) {
+            double r = SoccerFieldSpec.DEFAULT_BALL_RADIUS;
+            // Realistic Minecraft 1x1x1 solid block grid (NOT one giant merged slab).
+            SoccerFreeBallCollision.BoxQuery blockGrid = (minX, minY, minZ, maxX, maxY, maxZ, out) -> {
+                int x0 = (int) Math.floor(minX);
+                int x1 = (int) Math.floor(maxX);
+                int z0 = (int) Math.floor(minZ);
+                int z1 = (int) Math.floor(maxZ);
+                int by = (int) Math.floor(groundY - 1.0);
+                if (minY <= groundY && maxY >= by) {
+                    for (int bx = x0; bx <= x1; bx++) {
+                        for (int bz = z0; bz <= z1; bz++) {
+                            out.add(new SoccerFreeBallCollision.ObstacleBox(
+                                    bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0,
+                                    SoccerFreeBallCollision.RESTITUTION_TURF,
+                                    SoccerFreeBallCollision.ROLL_DECEL_TURF,
+                                    SoccerFreeBallCollision.SLIDE_FRICTION_TURF));
+                        }
+                    }
+                }
+            };
+
+            SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+            ball.setPosition(0.5, groundY + r, 0.5);
+            ball.onGround = true;
+            SoccerPossessionState pos = new SoccerPossessionState();
+            UUID player = UUID.randomUUID();
+            List<SoccerFreeBallCollision.ObstacleBox> scratch = new ArrayList<SoccerFreeBallCollision.ObstacleBox>();
+            List<SoccerPhysics.Event> events = new ArrayList<SoccerPhysics.Event>();
+
+            double px = 0.0;
+            double pSpeed = 4.3;
+            for (int t = 0; t < 40; t++) {
+                px += pSpeed * SoccerPhysics.TICK_DT;
+                double localY = ball.y - groundY;
+                double dist = Math.hypot(ball.u - px, ball.w - 0.5);
+                if (pos.carrierId() == null) {
+                    pos.tryAcquire(player, pSpeed, 0.0, false, false, true, dist, localY, ball, t);
+                }
+                if (player.equals(pos.carrierId())) {
+                    pos.applyDribbleTouch(ball, localY, px, 0.5, pSpeed, 0.0, 1.0, 0.0, false, false, t);
+                }
+                SoccerFreeBallCollision.stepTick(ball, r, blockGrid, scratch, events);
+                for (SoccerPhysics.Event ev : events) {
+                    assertNotEquals(SoccerPhysics.EventKind.WALL_HIT, ev.kind,
+                            "Flat 1x1 block seam at groundY=" + groundY + " must never trigger WALL_HIT");
+                }
+            }
+            assertTrue(ball.u > 7.5, "Free ball at groundY=" + groundY + " must roll smoothly many blocks forward, got u=" + ball.u);
+            assertTrue(ball.vu >= 0.0, "Free ball velocity must stay forward, got vu=" + ball.vu);
+        }
+    }
+
+    @Test
+    void preset5v5AndMatch5v5StateMachineWorkCorrectly() {
+        SoccerFieldSpec p3 = SoccerFieldSpec.forPreset(SoccerFieldSpec.Preset.SMALL_3V3, 0, 64, 0, true);
+        SoccerFieldSpec p5 = SoccerFieldSpec.forPreset(SoccerFieldSpec.Preset.STANDARD_5V5, 0, 64, 0, true);
+        assertEquals(32.0, p3.length);
+        assertEquals(20.0, p3.width);
+        assertEquals(5.0, p3.goalWidth);
+        assertEquals(2.8, p3.goalHeight);
+
+        assertEquals(48.0, p5.length);
+        assertEquals(30.0, p5.width);
+        assertEquals(6.0, p5.goalWidth);
+        assertEquals(3.0, p5.goalHeight);
+        assertEquals(8.0, p5.penaltyAreaDepth);
+        assertEquals(16.0, p5.penaltyAreaWidth);
+        assertEquals(4.5, p5.centerCircleRadius);
+        assertTrue(p5.is5v5());
+        assertEquals(SoccerFieldSpec.Preset.STANDARD_5V5, SoccerFieldSpec.Preset.infer(48.0));
+
+        SoccerMatchMode m = new SoccerMatchMode();
+        m.startMatch5v5(180);
+        assertEquals(SoccerMatchMode.Mode.MATCH_5V5, m.mode());
+        assertTrue(m.mode().isTeamMatch());
+        assertEquals(180, m.remainingSeconds());
+        assertTrue(m.recordMatchGoal(SoccerFieldSpec.TEAM_BLUE));
+        assertEquals(1, m.scoreBlue());
+        assertEquals(SoccerMatchMode.Phase.GOAL_LOCK, m.phase());
+    }
+
+    @Test
+    void soccerContractsEnforceNoAutoSummonFreeBallPickupAndNoSlownessPotion() throws Exception {
+        String coord = new String(Files.readAllBytes(resolveRepoFile(
+                "compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/soccer/SoccerMaidCoordinator.java")),
+                StandardCharsets.UTF_8);
+        assertFalse(coord.contains("new EntityMaid"), "Must never auto-summon temporary maids");
+        assertFalse(coord.contains("SpawnReason"), "Must never spawn wild/temporary maids");
+        assertFalse(coord.contains("MODEL_WINE_FOX"), "Must never hardcode temporary red maid model");
+        assertFalse(coord.contains("MODEL_SNOW_FOX"), "Must never hardcode temporary blue maid model");
+        assertFalse(coord.contains(".discard()"), "Must never discard player-brought maids on match end/stop");
+        assertTrue(coord.contains("maid.isTamed()"), "Must strictly recruit tamed player-owned maids");
+
+        String ballSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/sport/soccer/entity/SoccerBallEntity.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(ballSrc.contains("public boolean canHit()"), "SoccerBallEntity must override canHit() for direct pickup");
+        assertTrue(ballSrc.contains("cannot_pickup_in_match"), "Active match balls must refuse casual sneak-pickup");
+        assertTrue(ballSrc.contains("carrierLocalY = fieldBound ? sim.y : (sim.y - carrier.getY())"),
+                "Free ball dribble must pass localY relative to carrier feet");
+
+        String soccerSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/sport/soccer/Soccer.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(soccerSrc.contains("DRIBBLE_PACE_MODIFIER_ID"), "Must use gentle attribute pace modifier when dribbling");
+        assertFalse(soccerSrc.contains("StatusEffects.SLOWNESS"), "Must never apply vanilla Slowness potion (FOV distortion)");
+    }
 
     @Test
     void freeBallSweepBoxStaysMinimalAndSurfaceMaterialsDifferentiateBounceAndRoll() {

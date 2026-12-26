@@ -30,6 +30,16 @@ class ScoreboardMatchModeTest {
 			assertEquals(SportType.VOLLEYBALL, sport);
 			assertEquals(0, ScoreboardMatchMode.nextMode(sport, 1));
 			sport = ScoreboardMatchMode.nextSport(sport);
+			assertEquals(SportType.SOCCER, sport);
+			mode = ScoreboardMatchMode.onSportSwitch(sport, mode);
+			assertEquals(ScoreboardMatchMode.SOCCER_3V3, mode);
+			mode = ScoreboardMatchMode.nextMode(sport, mode);
+			assertEquals(ScoreboardMatchMode.SOCCER_5V5, mode);
+			mode = ScoreboardMatchMode.nextMode(sport, mode);
+			assertEquals(ScoreboardMatchMode.SOCCER_PENALTY, mode);
+			mode = ScoreboardMatchMode.nextMode(sport, mode);
+			assertEquals(ScoreboardMatchMode.SOCCER_3V3, mode);
+			sport = ScoreboardMatchMode.nextSport(sport);
 			assertEquals(SportType.PINGPONG, sport);
 			mode = ScoreboardMatchMode.onSportSwitch(sport, mode);
 			assertEquals(0, mode);
@@ -47,5 +57,9 @@ class ScoreboardMatchModeTest {
 		assertEquals(2, ScoreboardMatchMode.normalize(SportType.PINGPONG, 2));
 		assertEquals(2, ScoreboardMatchMode.normalize(SportType.BADMINTON, 2));
 		assertEquals(0, ScoreboardMatchMode.nextMode(SportType.BILLIARDS, 2));
+		assertEquals(0, ScoreboardMatchMode.normalize(SportType.SOCCER, -1));
+		assertEquals(0, ScoreboardMatchMode.normalize(SportType.SOCCER, 9));
+		assertEquals(1, ScoreboardMatchMode.normalize(SportType.SOCCER, 1));
+		assertEquals(2, ScoreboardMatchMode.normalize(SportType.SOCCER, 2));
 	}
 }

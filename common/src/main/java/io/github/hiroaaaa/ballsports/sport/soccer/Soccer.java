@@ -1,12 +1,14 @@
 package io.github.hiroaaaa.ballsports.sport.soccer;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.registry.Registrar;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlock;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
 import io.github.hiroaaaa.ballsports.sport.soccer.entity.SoccerBallEntity;
 import io.github.hiroaaaa.ballsports.sport.soccer.item.SoccerBallItem;
@@ -17,10 +19,18 @@ import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.SpawnGroup;
+import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
+import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
@@ -28,7 +38,9 @@ import net.minecraft.util.math.Vec3d;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -42,14 +54,26 @@ public final class Soccer {
 
     /** Action byte sent on ACTION_CHANNEL when bare-handed RMB requests a pass or pressing call. */
     public static final byte ACTION_CONTEXT_CALL = 3;
+    /** Action byte sent on ACTION_CHANNEL to toggle SoccerPitchBuilderItem between 3v3 and 5v5 presets. */
+    public static final byte ACTION_TOGGLE_PITCH_PRESET = 4;
+
+    private static final Identifier DRIBBLE_PACE_MODIFIER_ID = BallSportsMod.id("soccer_dribble_pace");
+    /** Gentle movement modifier while carrying a soccer ball (avoids harsh Slowness potion FOV zoom). */
+    private static final double DRIBBLE_PACE_MODIFIER = -0.16;
+    private static final int DRIBBLE_PACE_GRACE_TICKS = 10;
 
     /** Soft-dependency bridge implemented exclusively by {@code compat-maid/soccer/}. */
     public interface SoccerMaidBridge {
         List<LivingEntity> activeMatchActors(ServerWorld world, SoccerBallEntity ball);
-        int startMatch3v3(ServerWorld world, ServerPlayerEntity player, SoccerBallEntity ball,
-                          SoccerFieldSpec spec, int durationSec);
-        int startPenaltyShootout(ServerWorld world, ServerPlayerEntity player, SoccerBallEntity ball,
-                                 SoccerFieldSpec spec, int rounds);
+        List<LivingEntity> findEligibleTamedMaids(ServerWorld world, Vec3d center,
+                                                  double halfX, double halfZ, Set<UUID> excluded);
+        boolean isTamedMaid(LivingEntity entity);
+        int startTeamMatch(ServerWorld world, SoccerBallEntity ball, SoccerFieldSpec spec,
+                           boolean is5v5, List<UUID> redIds, List<UUID> blueIds,
+                           int difficulty, int durationSec);
+        int startPenaltyWithRoster(ServerWorld world, SoccerBallEntity ball, SoccerFieldSpec spec,
+                                   List<UUID> redIds, List<UUID> blueIds,
+                                   int difficulty, int rounds);
         void stopMatch(ServerWorld world, SoccerBallEntity ball);
         void onMatchGoal(ServerWorld world, SoccerBallEntity ball, int scoringTeam);
         void onMatchFinished(ServerWorld world, SoccerBallEntity ball, int winnerTeam);
@@ -72,6 +96,7 @@ public final class Soccer {
 
     private static final Set<SoccerGoalNetBlockEntity> SERVER_GOALS = ConcurrentHashMap.newKeySet();
     private static final Set<SoccerGoalNetBlockEntity> CLIENT_GOALS = ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, Integer> DRIBBLE_PACE_GRACE = new ConcurrentHashMap<UUID, Integer>();
 
     private static boolean registered;
 
@@ -139,7 +164,266 @@ public final class Soccer {
                 v -> BALL_ENTITY = v);
 
         registerNetworkingAndEvents();
+        registerScoreboardBridge();
         SoccerCommands.register();
+    }
+
+    public static void markPlayerCarrying(UUID playerId) {
+        if (playerId != null) {
+            DRIBBLE_PACE_GRACE.put(playerId, Integer.valueOf(DRIBBLE_PACE_GRACE_TICKS));
+        }
+    }
+
+    public static double dribblePaceModifier() {
+        return DRIBBLE_PACE_MODIFIER;
+    }
+
+    private static void updatePlayerDribblePace(ServerPlayerEntity player) {
+        if (player == null) {
+            return;
+        }
+        UUID id = player.getUuid();
+        Integer left = DRIBBLE_PACE_GRACE.get(id);
+        boolean apply = false;
+        if (left != null) {
+            if (left.intValue() > 1) {
+                DRIBBLE_PACE_GRACE.put(id, Integer.valueOf(left.intValue() - 1));
+                apply = true;
+            } else {
+                DRIBBLE_PACE_GRACE.remove(id);
+            }
+        }
+        EntityAttributeInstance attr = player.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
+        if (attr == null) {
+            return;
+        }
+        EntityAttributeModifier existing = attr.getModifier(DRIBBLE_PACE_MODIFIER_ID);
+        if (!apply) {
+            if (existing != null) {
+                attr.removeModifier(DRIBBLE_PACE_MODIFIER_ID);
+            }
+            return;
+        }
+        if (existing == null || Math.abs(existing.value() - DRIBBLE_PACE_MODIFIER) > 1.0e-6) {
+            if (existing != null) {
+                attr.removeModifier(DRIBBLE_PACE_MODIFIER_ID);
+            }
+            attr.addTemporaryModifier(new EntityAttributeModifier(
+                    DRIBBLE_PACE_MODIFIER_ID,
+                    DRIBBLE_PACE_MODIFIER,
+                    EntityAttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+        }
+    }
+
+    public static void giveItemOrDrop(PlayerEntity player, ItemStack stack) {
+        if (player == null || stack == null || stack.isEmpty()) {
+            return;
+        }
+        player.getInventory().insertStack(stack);
+        if (!stack.isEmpty()) {
+            player.dropItem(stack, false);
+        }
+    }
+
+    public static List<SoccerBallEntity> findBallsInPitch(ServerWorld world, SoccerFieldSpec spec, double margin) {
+        if (world == null || spec == null) {
+            return Collections.emptyList();
+        }
+        double rx = (spec.alongX ? spec.halfLength + spec.goalDepth : spec.halfWidth) + margin;
+        double rz = (spec.alongX ? spec.halfWidth : spec.halfLength + spec.goalDepth) + margin;
+        Box box = new Box(
+                spec.originX - rx, spec.originY - 3.0, spec.originZ - rz,
+                spec.originX + rx, spec.originY + 8.0, spec.originZ + rz);
+        return LoadedArea.entities(world, SoccerBallEntity.class, box, b -> b != null && b.isAlive());
+    }
+
+    public static int recallBallsInPitch(ServerWorld world, SoccerFieldSpec spec, ServerPlayerEntity recipient) {
+        if (world == null || spec == null) {
+            return 0;
+        }
+        List<SoccerBallEntity> balls = findBallsInPitch(world, spec, 4.0);
+        int removed = 0;
+        SoccerMaidBridge bridge = maidBridge;
+        for (int i = 0; i < balls.size(); i++) {
+            SoccerBallEntity b = balls.get(i);
+            if (bridge != null) {
+                bridge.stopMatch(world, b);
+            }
+            b.discard();
+            removed++;
+        }
+        if (removed > 0 && recipient != null) {
+            giveItemOrDrop(recipient, new ItemStack(BALL_ITEM, 1));
+            world.playSound(null, recipient.getX(), recipient.getY(), recipient.getZ(),
+                    SoundEvents.ENTITY_ITEM_PICKUP, SoundCategory.PLAYERS, 0.45F, 1.15F);
+        }
+        return removed;
+    }
+
+    public static SoccerBallEntity ensurePitchBall(ServerWorld world, SoccerFieldSpec spec, BlockPos boardPos) {
+        if (world == null || spec == null) {
+            return null;
+        }
+        List<SoccerBallEntity> balls = findBallsInPitch(world, spec, 6.0);
+        SoccerBallEntity keeper = null;
+        for (int i = 0; i < balls.size(); i++) {
+            SoccerBallEntity b = balls.get(i);
+            if (keeper == null) {
+                keeper = b;
+            } else {
+                SoccerMaidBridge bridge = maidBridge;
+                if (bridge != null) {
+                    bridge.stopMatch(world, b);
+                }
+                b.discard();
+            }
+        }
+        if (keeper == null) {
+            Vec3d center = new Vec3d(spec.originX, spec.originY, spec.originZ);
+            if (!LoadedArea.loaded(world, new Box(center, center).expand(0.5))) {
+                return null;
+            }
+            keeper = new SoccerBallEntity(BALL_ENTITY, world);
+            keeper.bindField(spec);
+            keeper.setPosition(spec.originX, spec.originY, spec.originZ);
+            keeper.resetToCenter();
+            if (!world.spawnEntity(keeper)) {
+                return null;
+            }
+        } else {
+            keeper.bindField(spec);
+        }
+        if (boardPos != null) {
+            keeper.bindScoreboard(boardPos);
+        }
+        return keeper;
+    }
+
+    private static void registerScoreboardBridge() {
+        ScoreboardBlockEntity.setSoccerBoardBridge(new ScoreboardBlockEntity.SoccerBoardBridge() {
+            @Override
+            public boolean isEligibleTamedMaid(LivingEntity entity) {
+                SoccerMaidBridge b = maidBridge;
+                return b != null && b.isTamedMaid(entity);
+            }
+
+            @Override
+            public List<LivingEntity> scanEligibleTamedMaids(ServerWorld world, Vec3d center,
+                                                             double halfX, double halfZ, Set<UUID> excluded) {
+                SoccerMaidBridge b = maidBridge;
+                return b != null
+                        ? b.findEligibleTamedMaids(world, center, halfX, halfZ, excluded)
+                        : Collections.<LivingEntity>emptyList();
+            }
+
+            @Override
+            public boolean startMatch(ServerWorld world, ScoreboardBlockEntity board,
+                                      BlockPos pitchCenter, boolean alongX, int presetId,
+                                      int matchMode, List<UUID> redIds, List<UUID> blueIds,
+                                      int difficulty, int durationSec, int penaltyRounds) {
+                SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
+                if (spec == null) {
+                    return false;
+                }
+                SoccerBallEntity ball = ensurePitchBall(world, spec, board.getPos());
+                if (ball == null) {
+                    return false;
+                }
+                SoccerMaidBridge b = maidBridge;
+                if (b != null) {
+                    b.stopMatch(world, ball);
+                }
+                if (matchMode == 2) {
+                    ball.startPenaltyShootout(penaltyRounds);
+                    if (b != null) {
+                        b.startPenaltyWithRoster(world, ball, ball.fieldSpec(), redIds, blueIds, difficulty, penaltyRounds);
+                    }
+                } else {
+                    boolean is5v5 = (matchMode == 1);
+                    if (is5v5) {
+                        ball.startMatch5v5(durationSec);
+                    } else {
+                        ball.startMatch3v3(durationSec);
+                    }
+                    if (b != null) {
+                        b.startTeamMatch(world, ball, ball.fieldSpec(), is5v5, redIds, blueIds, difficulty, durationSec);
+                    }
+                }
+                return true;
+            }
+
+            @Override
+            public void stopMatch(ServerWorld world, ScoreboardBlockEntity board,
+                                  BlockPos pitchCenter, boolean alongX, int presetId) {
+                SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
+                if (spec == null) {
+                    return;
+                }
+                List<SoccerBallEntity> balls = findBallsInPitch(world, spec, 6.0);
+                SoccerMaidBridge b = maidBridge;
+                for (int i = 0; i < balls.size(); i++) {
+                    SoccerBallEntity ball = balls.get(i);
+                    if (b != null) {
+                        b.stopMatch(world, ball);
+                    }
+                    ball.stopMatchMode();
+                }
+            }
+
+            @Override
+            public int recallBall(ServerWorld world, ScoreboardBlockEntity board, ServerPlayerEntity actor,
+                                  BlockPos pitchCenter, boolean alongX, int presetId) {
+                SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
+                return spec != null ? recallBallsInPitch(world, spec, actor) : 0;
+            }
+
+            @Override
+            public boolean resetBall(ServerWorld world, ScoreboardBlockEntity board,
+                                     BlockPos pitchCenter, boolean alongX, int presetId) {
+                SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
+                if (spec == null) {
+                    return false;
+                }
+                SoccerBallEntity ball = ensurePitchBall(world, spec, board.getPos());
+                if (ball == null) {
+                    return false;
+                }
+                if (ball.matchMode().mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT) {
+                    ball.resetToPenaltySpot(ball.matchMode().currentPenaltyDefendingGoalSide(), false);
+                } else {
+                    ball.resetToCenter();
+                }
+                return true;
+            }
+
+            @Override
+            public void syncLiveStatus(ServerWorld world, ScoreboardBlockEntity board,
+                                       BlockPos pitchCenter, boolean alongX, int presetId) {
+                SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
+                if (spec == null) {
+                    return;
+                }
+                List<SoccerBallEntity> balls = findBallsInPitch(world, spec, 6.0);
+                if (balls.isEmpty()) {
+                    return;
+                }
+                SoccerBallEntity ball = balls.get(0);
+                SoccerMatchMode m = ball.matchMode();
+                board.updateSoccerLiveSnapshot(
+                        ball.scoreRed(), ball.scoreBlue(), m.remainingSeconds(),
+                        m.phase() == SoccerMatchMode.Phase.FINISHED, m.winnerTeam());
+            }
+
+            private SoccerFieldSpec resolvePitchSpec(ServerWorld world, BlockPos boardPos,
+                                                     BlockPos pitchCenter, boolean alongX, int presetId) {
+                if (pitchCenter != null) {
+                    return SoccerFieldSpec.forPreset(
+                            SoccerFieldSpec.Preset.byId(presetId),
+                            pitchCenter.getX() + 0.5, pitchCenter.getY(), pitchCenter.getZ() + 0.5, alongX);
+                }
+                return SoccerBallEntity.findNearestField(world, Vec3d.ofCenter(boardPos), 48.0);
+            }
+        });
     }
 
     public static boolean isSoccerItem(PlayerEntity player) {
@@ -203,9 +487,20 @@ public final class Soccer {
             return true;
         });
 
+        BallSportsServices.PLATFORM.registerEndServerTick(server -> {
+            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                updatePlayerDribblePace(p);
+            }
+        });
+
         BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {
             if (player == null || player.getWorld() == null) {
                 return;
+            }
+            DRIBBLE_PACE_GRACE.remove(player.getUuid());
+            EntityAttributeInstance attr = player.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
+            if (attr != null && attr.getModifier(DRIBBLE_PACE_MODIFIER_ID) != null) {
+                attr.removeModifier(DRIBBLE_PACE_MODIFIER_ID);
             }
             SoccerBallEntity ball = findNearbyBall(player, 64.0);
             if (ball != null) {
@@ -214,6 +509,7 @@ public final class Soccer {
         });
 
         BallSportsServices.PLATFORM.registerServerStopping(server -> {
+            DRIBBLE_PACE_GRACE.clear();
             SoccerMaidBridge bridge = maidBridge;
             if (bridge != null) {
                 bridge.onServerStopping();
@@ -224,6 +520,20 @@ public final class Soccer {
     private static void handleAction(ServerPlayerEntity player, int entityId, byte actionId,
                                      float rawCharge, float rawYawSwipe, float rawPitchDeg, float rawYawDeg) {
         if (player == null || player.isSpectator() || !player.isAlive()) {
+            return;
+        }
+        if (actionId == ACTION_TOGGLE_PITCH_PRESET) {
+            ItemStack main = player.getMainHandStack();
+            if (main.isOf(PITCH_BUILDER)) {
+                SoccerFieldSpec.Preset next = SoccerPitchBuilderItem.togglePreset(main, player);
+                player.sendMessage(Text.translatable(
+                        next == SoccerFieldSpec.Preset.STANDARD_5V5
+                                ? "message.ballsports.soccer.builder_mode_5v5"
+                                : "message.ballsports.soccer.builder_mode_3v3")
+                        .formatted(Formatting.AQUA), true);
+                player.getWorld().playSound(null, player.getX(), player.getY(), player.getZ(),
+                        SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON, SoundCategory.PLAYERS, 0.45F, 1.25F);
+            }
             return;
         }
         if (!Float.isFinite(rawCharge) || !Float.isFinite(rawYawSwipe)

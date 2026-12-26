@@ -44,6 +44,7 @@ public final class SoccerBallItem extends Item {
         tooltip.add(Text.translatable("item.ballsports.soccer_ball.tip1").formatted(Formatting.AQUA));
         tooltip.add(Text.translatable("item.ballsports.soccer_ball.tip2").formatted(Formatting.GRAY));
         tooltip.add(Text.translatable("item.ballsports.soccer_ball.tip3").formatted(Formatting.DARK_GRAY));
+        tooltip.add(Text.translatable("item.ballsports.soccer_ball.tip4").formatted(Formatting.DARK_GRAY));
     }
 
     @Override

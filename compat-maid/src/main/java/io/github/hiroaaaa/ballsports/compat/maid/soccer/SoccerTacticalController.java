@@ -14,18 +14,22 @@ import java.util.UUID;
 
 /**
  * Layer 1 Team Tactical Controller (pure Java 8, zero MC/TLM imports).
- * Runs at a throttled low cadence (default every 5 ticks) to keep TPS stable:
- * - Determines team phase (ATTACKING / DEFENDING / TRANSITION)
- * - Assigns strictly at most ONE primary presser per team with hysteresis to prevent dog-piling
- * - Maintains formation anchors with teammate spacing repulsion (anti-bunching)
- * - Supports temporary player call overrides (call-for-pass / call-press)
+ * - Low-frequency throttled updates (every 5 ticks)
+ * - Strictly at most ONE AI primary presser per team with hysteresis
+ * - Wide formation spacing (>= 4.2 blocks) supporting dynamic 1v1 .. 3v3 .. 5v5 rosters
+ * - Anti-deadlock tracker forcing decisive outlet clearances when >= 2 AI maids stall on the ball
  */
 public final class SoccerTacticalController {
     public static final int UPDATE_INTERVAL_TICKS = 5;
-    public static final double PRESS_HYSTERESIS_DIST = 1.65;
-    public static final double MIN_TEAMMATE_SPACING = 3.2;
+    public static final double PRESS_HYSTERESIS_DIST = 2.0;
+    public static final double MIN_TEAMMATE_SPACING = 4.2;
     public static final int CALL_PRESS_DURATION_TICKS = 40;
     public static final int CALL_PASS_DURATION_TICKS = 35;
+
+    /** Deadlock detector constants: if >= 2 AI maids crowd within 2.6m and ball stalls for 1.5s, clear wide. */
+    public static final double DEADLOCK_CROWD_RADIUS = 2.6;
+    public static final double DEADLOCK_BALL_DRIFT_MAX = 2.2;
+    public static final int DEADLOCK_TRIGGER_TICKS = 30;
 
     private long lastUpdateTick = -1000L;
     private final Map<Integer, UUID> primaryPresserByTeam = new HashMap<Integer, UUID>();
@@ -39,6 +43,12 @@ public final class SoccerTacticalController {
     private int pressCallTeam;
     private long pressCallUntilTick = -1L;
 
+    private double deadlockAnchorU;
+    private double deadlockAnchorW;
+    private boolean hasDeadlockAnchor;
+    private int deadlockTicks;
+    private int deadlockCooldownTicks;
+
     public void reset() {
         lastUpdateTick = -1000L;
         primaryPresserByTeam.clear();
@@ -49,6 +59,84 @@ public final class SoccerTacticalController {
         passRequestUntilTick = -1L;
         pressCallTeam = 0;
         pressCallUntilTick = -1L;
+        hasDeadlockAnchor = false;
+        deadlockTicks = 0;
+        deadlockCooldownTicks = 0;
+    }
+
+    /**
+     * Dynamically maps roster slot index (0..teamSize-1) to balanced roles across 1v1 .. 3v3 .. 5v5.
+     * Index 0 is assigned the leading attacking role when a human player occupies slot 0.
+     */
+    public static Role[] assignFormationRoles(int teamSize, boolean is5v5) {
+        int n = Math.max(1, Math.min(5, teamSize));
+        if (n == 1) {
+            return new Role[]{Role.FW};
+        }
+        if (n == 2) {
+            return new Role[]{Role.FW, Role.GK};
+        }
+        if (n == 3) {
+            return new Role[]{Role.FW, Role.DF, Role.GK};
+        }
+        if (n == 4) {
+            return is5v5
+                    ? new Role[]{Role.LFW, Role.RMF, Role.DF, Role.GK}
+                    : new Role[]{Role.FW, Role.LMF, Role.DF, Role.GK};
+        }
+        return new Role[]{Role.LMF, Role.RMF, Role.LDF, Role.RDF, Role.GK};
+    }
+
+    /**
+     * Advances the anti-deadlock detector once per server tick.
+     * Returns true when >= 2 AI maids have been stalled around the ball for >= 1.5s and a clearance must trigger.
+     */
+    public boolean tickDeadlockCheck(BallSnapshot ball, List<AgentSnapshot> agents) {
+        if (deadlockCooldownTicks > 0) {
+            deadlockCooldownTicks--;
+            deadlockTicks = 0;
+            hasDeadlockAnchor = false;
+            return false;
+        }
+        if (ball == null || agents == null || agents.size() < 2) {
+            deadlockTicks = 0;
+            hasDeadlockAnchor = false;
+            return false;
+        }
+        int nearMaids = 0;
+        for (int i = 0; i < agents.size(); i++) {
+            AgentSnapshot a = agents.get(i);
+            if (a.playerControlled) {
+                continue;
+            }
+            if (Math.hypot(a.u - ball.u, a.w - ball.w) <= DEADLOCK_CROWD_RADIUS) {
+                nearMaids++;
+            }
+        }
+        if (nearMaids < 2) {
+            deadlockTicks = 0;
+            hasDeadlockAnchor = false;
+            return false;
+        }
+        if (!hasDeadlockAnchor || Math.hypot(ball.u - deadlockAnchorU, ball.w - deadlockAnchorW) > DEADLOCK_BALL_DRIFT_MAX) {
+            deadlockAnchorU = ball.u;
+            deadlockAnchorW = ball.w;
+            hasDeadlockAnchor = true;
+            deadlockTicks = 1;
+            return false;
+        }
+        deadlockTicks++;
+        if (deadlockTicks >= DEADLOCK_TRIGGER_TICKS) {
+            deadlockTicks = 0;
+            hasDeadlockAnchor = false;
+            deadlockCooldownTicks = 24;
+            return true;
+        }
+        return false;
+    }
+
+    public int deadlockTicks() {
+        return deadlockTicks;
     }
 
     public void registerPassCall(UUID callerId, int team, long nowTick) {
@@ -92,7 +180,6 @@ public final class SoccerTacticalController {
 
     /**
      * Updates both teams' tactical plans ONLY if UPDATE_INTERVAL_TICKS have elapsed (or force == true).
-     * Returns true when a fresh tactical decision pass was performed.
      */
     public boolean updateIfDue(long nowTick, boolean force,
                                SoccerFieldSpec field, BallSnapshot ball,
@@ -114,7 +201,6 @@ public final class SoccerTacticalController {
 
     private void updateTeam(int team, SoccerFieldSpec field, BallSnapshot ball,
                             List<AgentSnapshot> allAgents, long nowTick) {
-        // Direction this team attacks: RED (-1) attacks +u; BLUE (+1) attacks -u.
         double attackDir = team == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
         double ownGoalU = -attackDir * field.halfLength;
 
@@ -143,20 +229,18 @@ public final class SoccerTacticalController {
             boolean forcePress = isPressCallActive(team, nowTick);
             for (int i = 0; i < allAgents.size(); i++) {
                 AgentSnapshot a = allAgents.get(i);
-                if (a.team != team || a.playerControlled || a.role == Role.GK) {
+                if (a.team != team || a.playerControlled || a.role.isGoalkeeper()) {
                     continue;
                 }
                 double d = Math.hypot(a.u - ball.u, a.w - ball.w);
                 double score = d;
-                // Keep previous presser unless another teammate is meaningfully closer.
                 if (a.id.equals(prevPresser)) {
                     score -= PRESS_HYSTERESIS_DIST;
                 }
-                // During defensive emergency near own box, favor DF slightly over FW.
-                if (a.role == Role.DF && Math.abs(ball.u - ownGoalU) < field.length * 0.42) {
+                if (a.role.isDefender() && Math.abs(ball.u - ownGoalU) < field.length * 0.42) {
                     score -= 0.75;
                 }
-                if (forcePress && a.role == Role.FW) {
+                if (forcePress && (a.role.isForward() || a.role.isMidfielder())) {
                     score -= 0.5;
                 }
                 if (score < bestScore) {
@@ -171,7 +255,7 @@ public final class SoccerTacticalController {
             primaryPresserByTeam.remove(Integer.valueOf(team));
         }
 
-        // Compute base formation anchors with spacing repulsion against teammates.
+        // Compute formation anchors with strong spacing repulsion (>= 4.2m) so teammates never cluster.
         for (int i = 0; i < allAgents.size(); i++) {
             AgentSnapshot a = allAgents.get(i);
             if (a.team != team) {
@@ -182,28 +266,27 @@ public final class SoccerTacticalController {
             double au = anchor[0];
             double aw = anchor[1];
 
-            // Soft anti-bunching repulsion from teammates (skip GK staying on goal line).
-            if (a.role != Role.GK && !isPresser) {
+            if (!a.role.isGoalkeeper() && !isPresser) {
                 for (int j = 0; j < allAgents.size(); j++) {
                     AgentSnapshot other = allAgents.get(j);
-                    if (other.team != team || other.id.equals(a.id) || other.role == Role.GK) {
+                    if (other.team != team || other.id.equals(a.id) || other.role.isGoalkeeper()) {
                         continue;
                     }
                     double du = au - other.u;
                     double dw = aw - other.w;
                     double d = Math.hypot(du, dw);
                     if (d < MIN_TEAMMATE_SPACING) {
-                        double push = (MIN_TEAMMATE_SPACING - d) * 0.65;
+                        double push = (MIN_TEAMMATE_SPACING - d) * 0.75;
                         if (d > 1.0e-4) {
                             au += (du / d) * push;
                             aw += (dw / d) * push;
                         } else {
-                            aw += (a.role == Role.FW ? 1.0 : -1.0) * push;
+                            aw += (a.role.lateralSign() != 0.0 ? a.role.lateralSign() : (a.role.isForward() ? 1.0 : -1.0)) * push;
                         }
                     }
                 }
-                au = clamp(au, -field.halfLength + 1.4, field.halfLength - 1.4);
-                aw = clamp(aw, -field.halfWidth + 1.2, field.halfWidth - 1.2);
+                au = clamp(au, -field.halfLength + 1.8, field.halfLength - 1.8);
+                aw = clamp(aw, -field.halfWidth + 1.5, field.halfWidth - 1.5);
             }
 
             orders.put(a.id, new TacticalOrder(a.id, a.role, phase, isPresser, au, aw));
@@ -214,40 +297,56 @@ public final class SoccerTacticalController {
                                                    double attackDir, double ownGoalU,
                                                    SoccerFieldSpec field, BallSnapshot ball,
                                                    List<AgentSnapshot> allAgents) {
-        double maxLat = field.halfWidth - 1.5;
-        if (a.role == Role.GK) {
-            // Goal arc: stay near own goal mouth, narrow angle toward ball laterally.
-            double depth = 1.0 + Math.min(1.5, Math.max(0.0, Math.abs(ball.u - ownGoalU) / field.length * 1.6));
+        double maxLat = field.halfWidth - 1.8;
+        if (a.role.isGoalkeeper()) {
+            double depth = 1.1 + Math.min(1.8, Math.max(0.0, Math.abs(ball.u - ownGoalU) / field.length * 1.6));
             double u = ownGoalU + attackDir * depth;
             double maxGkW = field.halfGoalWidth * 0.80;
             double w = clamp(ball.w * 0.55, -maxGkW, maxGkW);
             return new double[]{u, w};
         }
 
-        if (a.role == Role.DF) {
-            // Defensive triangle between ball and own goal; block passing lane to opposing FW.
+        if (a.role.isDefender()) {
             double backBias = phase == TeamPhase.ATTACKING ? 0.34 : 0.22;
-            double targetU = ownGoalU + attackDir * Math.max(4.5, field.length * backBias);
-            double ballMix = phase == TeamPhase.DEFENDING ? 0.45 : 0.25;
-            double u = targetU + (ball.u - targetU) * ballMix;
-            u = clamp(u, -field.halfLength + 3.2, field.halfLength - 3.2);
-            double w = clamp(ball.w * 0.42, -maxLat * 0.72, maxLat * 0.72);
-            // If defending against an opposing forward closer to own goal, shadow the lane.
+            double targetU = ownGoalU + attackDir * Math.max(5.0, field.length * backBias);
+            double ballMix = phase == TeamPhase.DEFENDING ? 0.40 : 0.22;
+            double u = clamp(targetU + (ball.u - targetU) * ballMix,
+                    -field.halfLength + 3.8, field.halfLength - 3.8);
+            double sideBias = a.role.lateralSign();
+            double w;
+            if (sideBias != 0.0) {
+                w = clamp(sideBias * Math.min(5.8, maxLat * 0.46) + ball.w * 0.22, -maxLat * 0.84, maxLat * 0.84);
+            } else {
+                w = clamp(ball.w * 0.38, -maxLat * 0.72, maxLat * 0.72);
+            }
             AgentSnapshot danger = findMostDangerousOpponent(a.team, ownGoalU, allAgents);
-            if (danger != null && phase == TeamPhase.DEFENDING) {
+            if (danger != null && phase == TeamPhase.DEFENDING && sideBias == 0.0) {
                 u = (u + (danger.u + ownGoalU) * 0.5) * 0.5;
-                w = clamp((w + danger.w * 0.75) * 0.5, -maxLat * 0.78, maxLat * 0.78);
+                w = clamp((w + danger.w * 0.72) * 0.5, -maxLat * 0.78, maxLat * 0.78);
             }
             return new double[]{u, w};
         }
 
-        // FW: stretch opposite wing channel when supporting, or stay high for counter-attacks.
-        double wingSign = ball.w >= 0.0 ? -1.0 : 1.0;
+        if (a.role.isMidfielder()) {
+            double sideBias = a.role.lateralSign();
+            double midBase = phase == TeamPhase.ATTACKING
+                    ? (ball.u + attackDir * Math.min(7.0, field.length * 0.16))
+                    : (phase == TeamPhase.TRANSITION ? ball.u : ownGoalU + attackDir * field.length * 0.45);
+            double u = clamp(midBase, -field.halfLength + 5.0, field.halfLength - 4.5);
+            double channel = sideBias != 0.0 ? sideBias : (ball.w >= 0.0 ? -1.0 : 1.0);
+            double w = clamp(channel * Math.min(8.2, maxLat * 0.68), -maxLat, maxLat);
+            return new double[]{u, w};
+        }
+
+        // FW / LFW / RFW: stretch wide attacking channels or stay high for counters.
+        double wingSign = a.role.lateralSign() != 0.0
+                ? a.role.lateralSign()
+                : (ball.w >= 0.0 ? -1.0 : 1.0);
         double baseU = phase == TeamPhase.ATTACKING
-                ? ball.u + attackDir * 5.2
-                : (phase == TeamPhase.TRANSITION ? ball.u + attackDir * 3.0 : ownGoalU + attackDir * (field.length * 0.52));
-        double u = clamp(baseU, -field.halfLength + 4.0, field.halfLength - 3.5);
-        double w = clamp(wingSign * Math.min(4.8, maxLat * 0.55), -maxLat, maxLat);
+                ? ball.u + attackDir * 5.8
+                : (phase == TeamPhase.TRANSITION ? ball.u + attackDir * 3.5 : ownGoalU + attackDir * (field.length * 0.56));
+        double u = clamp(baseU, -field.halfLength + 4.5, field.halfLength - 3.5);
+        double w = clamp(wingSign * Math.min(6.2, maxLat * 0.56), -maxLat, maxLat);
         return new double[]{u, w};
     }
 
@@ -257,7 +356,7 @@ public final class SoccerTacticalController {
         double bestDist = Double.MAX_VALUE;
         for (int i = 0; i < agents.size(); i++) {
             AgentSnapshot a = agents.get(i);
-            if (a.team == myTeam || a.role == Role.GK) {
+            if (a.team == myTeam || a.role.isGoalkeeper()) {
                 continue;
             }
             double d = Math.abs(a.u - ownGoalU);

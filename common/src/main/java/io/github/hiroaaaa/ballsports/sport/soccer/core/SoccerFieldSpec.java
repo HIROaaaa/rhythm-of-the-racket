@@ -12,6 +12,68 @@ public final class SoccerFieldSpec {
     public static final int TEAM_RED = -1;
     public static final int TEAM_BLUE = 1;
 
+    public enum Preset {
+        SMALL_3V3(0, 32.0, 20.0, 5.0, 2.8, 2.0, 5.5, 11.0, 4.2, 3.2),
+        STANDARD_5V5(1, 48.0, 30.0, 6.0, 3.0, 2.5, 8.0, 16.0, 6.0, 4.5);
+
+        public final int id;
+        public final double length;
+        public final double width;
+        public final double goalWidth;
+        public final double goalHeight;
+        public final double goalDepth;
+        public final double penaltyAreaDepth;
+        public final double penaltyAreaWidth;
+        public final double penaltySpotDist;
+        public final double centerCircleRadius;
+
+        Preset(int id, double length, double width, double goalWidth, double goalHeight, double goalDepth,
+               double penaltyAreaDepth, double penaltyAreaWidth, double penaltySpotDist, double centerCircleRadius) {
+            this.id = id;
+            this.length = length;
+            this.width = width;
+            this.goalWidth = goalWidth;
+            this.goalHeight = goalHeight;
+            this.goalDepth = goalDepth;
+            this.penaltyAreaDepth = penaltyAreaDepth;
+            this.penaltyAreaWidth = penaltyAreaWidth;
+            this.penaltySpotDist = penaltySpotDist;
+            this.centerCircleRadius = centerCircleRadius;
+        }
+
+        public Preset next() {
+            return this == SMALL_3V3 ? STANDARD_5V5 : SMALL_3V3;
+        }
+
+        public static Preset byId(int id) {
+            return id == STANDARD_5V5.id ? STANDARD_5V5 : SMALL_3V3;
+        }
+
+        public static Preset infer(double length) {
+            return length >= 42.0 ? STANDARD_5V5 : SMALL_3V3;
+        }
+
+        public int halfLengthBlocks() {
+            return (int) Math.round(length * 0.5);
+        }
+
+        public int halfWidthBlocks() {
+            return (int) Math.round(width * 0.5);
+        }
+
+        public int goalDepthBlocks() {
+            return (int) Math.ceil(goalDepth);
+        }
+
+        public int totalHalfDepthBlocks() {
+            return halfLengthBlocks() + goalDepthBlocks() + 1;
+        }
+
+        public int totalHalfWidthBlocks() {
+            return halfWidthBlocks() + 1;
+        }
+    }
+
     public static final double DEFAULT_LENGTH = 32.0;
     public static final double DEFAULT_WIDTH = 20.0;
     public static final double DEFAULT_GOAL_WIDTH = 5.0;
@@ -81,15 +143,32 @@ public final class SoccerFieldSpec {
         this.centerCircleRadius = centerCircleRadius;
     }
 
-    public static SoccerFieldSpec standard(double originX, double originY, double originZ, boolean alongX) {
+    public static SoccerFieldSpec forPreset(Preset preset, double originX, double originY, double originZ, boolean alongX) {
+        Preset p = preset != null ? preset : Preset.SMALL_3V3;
         return new SoccerFieldSpec(
                 originX, originY, originZ, alongX,
-                DEFAULT_LENGTH, DEFAULT_WIDTH,
-                DEFAULT_GOAL_WIDTH, DEFAULT_GOAL_HEIGHT, DEFAULT_GOAL_DEPTH,
+                p.length, p.width,
+                p.goalWidth, p.goalHeight, p.goalDepth,
                 DEFAULT_POST_RADIUS, DEFAULT_BALL_RADIUS, DEFAULT_WALL_HEIGHT,
-                DEFAULT_PENALTY_AREA_DEPTH, DEFAULT_PENALTY_AREA_WIDTH,
-                DEFAULT_PENALTY_SPOT_DIST, DEFAULT_CENTER_CIRCLE_RADIUS
+                p.penaltyAreaDepth, p.penaltyAreaWidth,
+                p.penaltySpotDist, p.centerCircleRadius
         );
+    }
+
+    public static SoccerFieldSpec standard(double originX, double originY, double originZ, boolean alongX) {
+        return forPreset(Preset.SMALL_3V3, originX, originY, originZ, alongX);
+    }
+
+    public static SoccerFieldSpec standard5v5(double originX, double originY, double originZ, boolean alongX) {
+        return forPreset(Preset.STANDARD_5V5, originX, originY, originZ, alongX);
+    }
+
+    public Preset preset() {
+        return Preset.infer(this.length);
+    }
+
+    public boolean is5v5() {
+        return preset() == Preset.STANDARD_5V5;
     }
 
     public static SoccerFieldSpec localDefault() {
