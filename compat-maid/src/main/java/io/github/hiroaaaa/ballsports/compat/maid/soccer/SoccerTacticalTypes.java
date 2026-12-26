@@ -52,6 +52,22 @@ public final class SoccerTacticalTypes {
                     return 0.0;
             }
         }
+
+        /** Maps scoreboard lineup slot keys (GK/DF/FW/LDF/RDF/LMF/RMF/PEN_KICKER) cleanly to AI Roles. */
+        public static Role fromLineupKey(String roleKey) {
+            if (roleKey == null) return null;
+            String k = roleKey.trim().toUpperCase(java.util.Locale.ROOT);
+            if ("GK".equals(k)) return GK;
+            if ("DF".equals(k)) return DF;
+            if ("FW".equals(k) || "PEN_KICKER".equals(k) || "KICKER".equals(k)) return FW;
+            if ("LDF".equals(k)) return LDF;
+            if ("RDF".equals(k)) return RDF;
+            if ("LMF".equals(k)) return LMF;
+            if ("RMF".equals(k)) return RMF;
+            if ("LFW".equals(k)) return LFW;
+            if ("RFW".equals(k)) return RFW;
+            return null;
+        }
     }
 
     public enum TeamPhase {
@@ -65,7 +81,9 @@ public final class SoccerTacticalTypes {
         PASS,
         THROUGH_PASS,
         SHOOT,
-        CLEAR
+        CLEAR,
+        GK_THROW,
+        GK_PUNT
     }
 
     /** Team-scoped pending pass reservation so the designated receiver meets the ball while others yield. */
@@ -128,10 +146,19 @@ public final class SoccerTacticalTypes {
         public final double vw;
         public final UUID carrierId;
         public final int carrierTeam; // 0 = loose, -1 = RED, +1 = BLUE
+        public final boolean gkHeld;
+        public final int gkHoldTeam;
 
         public BallSnapshot(double u, double y, double w,
                             double vu, double vy, double vw,
                             UUID carrierId, int carrierTeam) {
+            this(u, y, w, vu, vy, vw, carrierId, carrierTeam, false, 0);
+        }
+
+        public BallSnapshot(double u, double y, double w,
+                            double vu, double vy, double vw,
+                            UUID carrierId, int carrierTeam,
+                            boolean gkHeld, int gkHoldTeam) {
             this.u = u;
             this.y = y;
             this.w = w;
@@ -140,6 +167,8 @@ public final class SoccerTacticalTypes {
             this.vw = vw;
             this.carrierId = carrierId;
             this.carrierTeam = carrierTeam;
+            this.gkHeld = gkHeld;
+            this.gkHoldTeam = gkHoldTeam;
         }
     }
 
@@ -155,11 +184,13 @@ public final class SoccerTacticalTypes {
         public final boolean giveAndGoRunner;
         public final double pendingPassTargetU;
         public final double pendingPassTargetW;
+        public final boolean secondDefenderLaneCut;
+        public final boolean vacateBoxForGk;
 
         public TacticalOrder(UUID agentId, Role role, TeamPhase phase,
                              boolean primaryPresser, double anchorU, double anchorW) {
             this(agentId, role, phase, primaryPresser, anchorU, anchorW,
-                    false, false, false, anchorU, anchorW);
+                    false, false, false, anchorU, anchorW, false, false);
         }
 
         public TacticalOrder(UUID agentId, Role role, TeamPhase phase,
@@ -167,6 +198,17 @@ public final class SoccerTacticalTypes {
                              boolean isPendingPassReceiver, boolean yieldToPendingPass,
                              boolean giveAndGoRunner,
                              double pendingPassTargetU, double pendingPassTargetW) {
+            this(agentId, role, phase, primaryPresser, anchorU, anchorW,
+                    isPendingPassReceiver, yieldToPendingPass, giveAndGoRunner,
+                    pendingPassTargetU, pendingPassTargetW, false, false);
+        }
+
+        public TacticalOrder(UUID agentId, Role role, TeamPhase phase,
+                             boolean primaryPresser, double anchorU, double anchorW,
+                             boolean isPendingPassReceiver, boolean yieldToPendingPass,
+                             boolean giveAndGoRunner,
+                             double pendingPassTargetU, double pendingPassTargetW,
+                             boolean secondDefenderLaneCut, boolean vacateBoxForGk) {
             this.agentId = agentId;
             this.role = role;
             this.phase = phase;
@@ -178,6 +220,8 @@ public final class SoccerTacticalTypes {
             this.giveAndGoRunner = giveAndGoRunner;
             this.pendingPassTargetU = pendingPassTargetU;
             this.pendingPassTargetW = pendingPassTargetW;
+            this.secondDefenderLaneCut = secondDefenderLaneCut;
+            this.vacateBoxForGk = vacateBoxForGk;
         }
     }
 
@@ -198,6 +242,7 @@ public final class SoccerTacticalTypes {
         public final UUID passTargetId;
         public final double passTargetU;
         public final double passTargetW;
+        public final boolean attemptGkHold;
 
         public ExecutionOrder(double moveU, double moveW, double moveSpeed,
                               boolean sprint, boolean shield,
@@ -205,7 +250,7 @@ public final class SoccerTacticalTypes {
                               float kickCharge, double kickPitchDeg,
                               boolean attemptSteal, boolean attemptGkSave) {
             this(moveU, moveW, moveSpeed, 4.2, sprint, shield, kickIntent, aimU, aimW,
-                    kickCharge, kickPitchDeg, attemptSteal, attemptGkSave, null, aimU, aimW);
+                    kickCharge, kickPitchDeg, attemptSteal, attemptGkSave, null, aimU, aimW, false);
         }
 
         public ExecutionOrder(double moveU, double moveW, double moveSpeed, double maxSpeedMs,
@@ -214,6 +259,17 @@ public final class SoccerTacticalTypes {
                               float kickCharge, double kickPitchDeg,
                               boolean attemptSteal, boolean attemptGkSave,
                               UUID passTargetId, double passTargetU, double passTargetW) {
+            this(moveU, moveW, moveSpeed, maxSpeedMs, sprint, shield, kickIntent, aimU, aimW,
+                    kickCharge, kickPitchDeg, attemptSteal, attemptGkSave, passTargetId, passTargetU, passTargetW, false);
+        }
+
+        public ExecutionOrder(double moveU, double moveW, double moveSpeed, double maxSpeedMs,
+                              boolean sprint, boolean shield,
+                              KickIntent kickIntent, double aimU, double aimW,
+                              float kickCharge, double kickPitchDeg,
+                              boolean attemptSteal, boolean attemptGkSave,
+                              UUID passTargetId, double passTargetU, double passTargetW,
+                              boolean attemptGkHold) {
             this.moveU = moveU;
             this.moveW = moveW;
             this.moveSpeed = moveSpeed;
@@ -230,6 +286,7 @@ public final class SoccerTacticalTypes {
             this.passTargetId = passTargetId;
             this.passTargetU = passTargetU;
             this.passTargetW = passTargetW;
+            this.attemptGkHold = attemptGkHold;
         }
     }
 }

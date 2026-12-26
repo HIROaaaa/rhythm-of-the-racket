@@ -74,8 +74,8 @@ public class SoccerTacticalAiTest {
         assertTrue(SoccerRoleExecutor.evaluateGkSaveSuccess(0.2, 0.8, 12.0, 0.72, 0.50));
         assertFalse(SoccerRoleExecutor.evaluateGkSaveSuccess(1.9, 1.8, 30.0, 0.60, 0.40),
                 "Fast corner shot must be able to beat GK (non-100% saves)");
-        assertFalse(SoccerRoleExecutor.evaluateGkSaveSuccess(2.5, 0.5, 10.0, 0.84, 0.0),
-                "Shots well outside GK reach must not be saved");
+        assertFalse(SoccerRoleExecutor.evaluateGkSaveSuccess(3.5, 0.5, 10.0, 0.84, 0.0),
+                "Shots well outside max GK dive reach (3.10m) must not be saved");
 
         SoccerFieldSpec field = SoccerFieldSpec.localDefault();
         UUID fwId = UUID.randomUUID();
@@ -110,10 +110,11 @@ public class SoccerTacticalAiTest {
         Role[] r5 = SoccerTacticalController.assignFormationRoles(5, true);
         assertArrayEquals(new Role[]{Role.LMF, Role.RMF, Role.LDF, Role.RDF, Role.GK}, r5);
         assertTrue(SoccerTacticalController.MIN_TEAMMATE_SPACING >= 4.0);
-        assertTrue(SoccerRoleExecutor.tackleCooldownForDifficulty(0) >= 40
-                && SoccerRoleExecutor.tackleCooldownForDifficulty(0) <= 60);
-        assertTrue(SoccerRoleExecutor.tackleCooldownForDifficulty(4) >= 40
-                && SoccerRoleExecutor.tackleCooldownForDifficulty(4) <= 60);
+        assertEquals(65, SoccerRoleExecutor.tackleCooldownForDifficulty(0));
+        assertEquals(52, SoccerRoleExecutor.tackleCooldownForDifficulty(1));
+        assertEquals(40, SoccerRoleExecutor.tackleCooldownForDifficulty(2));
+        assertEquals(32, SoccerRoleExecutor.tackleCooldownForDifficulty(3));
+        assertEquals(26, SoccerRoleExecutor.tackleCooldownForDifficulty(4));
 
         // Sneak shielding and cutback protection sharply suppress tackle success.
         assertTrue(SoccerRoleExecutor.evaluateTackleSuccess(1, false, false, 0.35));
@@ -213,35 +214,140 @@ public class SoccerTacticalAiTest {
     }
 
     @Test
-    void maidSpeedHardCapsMatchSpeedIPlayerAndScaleAcrossFiveTiers() {
-        assertTrue(SoccerRoleExecutor.JOG_HOLD_SPEED_MS >= 4.4 && SoccerRoleExecutor.JOG_HOLD_SPEED_MS <= 5.1);
-        assertTrue(SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS >= 4.4 && SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS <= 5.1);
-        assertTrue(SoccerRoleExecutor.CARRY_SHIELD_SPEED_MS >= 5.0 && SoccerRoleExecutor.CARRY_SHIELD_SPEED_MS <= 5.5);
-        assertTrue(SoccerRoleExecutor.CARRY_ADVANCE_SPEED_MS >= 5.0 && SoccerRoleExecutor.CARRY_ADVANCE_SPEED_MS <= 5.5);
-        assertTrue(SoccerRoleExecutor.GK_POSITION_SPEED_MS >= 4.8 && SoccerRoleExecutor.GK_POSITION_SPEED_MS <= 5.8);
+    void maidSpeedHardCapsMatchSpeedIIPlayerAndScaleAcrossFiveTiersWithBehaviorStratification() {
+        double[] expectedSprint = new double[] { 5.40, 6.10, 6.80, 7.35, 7.85 };
+        double[] expectedJog = new double[] { 4.20, 4.70, 5.30, 5.80, 6.20 };
+        double[] expectedGk = new double[] { 4.40, 5.00, 5.60, 6.20, 6.70 };
+        double[] expectedDiveReach = new double[] { 2.00, 2.25, 2.55, 2.85, 3.10 };
+        int[] expectedGkReact = new int[] { 11, 8, 5, 3, 2 };
 
-        double[] expectedSprint = new double[] { 5.70, 6.00, 6.25, 6.50, 6.75 };
         double prevSprint = 0.0;
+        double prevJog = 0.0;
         double prevGk = 0.0;
+        double prevReach = 0.0;
+        int prevReact = 99;
+        int prevSettle = 99;
+        int prevWindup = 99;
         for (int diff = 0; diff <= 4; diff++) {
             double sprintCap = SoccerRoleExecutor.maxSprintSpeedMs(diff);
+            double jogCap = SoccerRoleExecutor.maxJogSpeedMs(diff);
             double gkCap = SoccerRoleExecutor.maxGkSpeedMs(diff);
-            assertEquals(expectedSprint[diff], sprintCap, 1.0e-6,
-                    "Sprint cap for difficulty " + diff + " must match Speed I tuned curve");
-            assertTrue(sprintCap > prevSprint, "Sprint cap must scale strictly with difficulty");
-            assertTrue(gkCap >= 4.8 && gkCap <= 5.8, "GK lateral cap must lie in [4.8..5.8] m/s, got " + gkCap);
-            assertTrue(gkCap > prevGk, "GK lateral cap must scale strictly with difficulty");
+            double diveReach = SoccerRoleExecutor.gkDiveReach(diff);
+            int gkReact = SoccerRoleExecutor.gkReactionTicks(diff);
+            int settle = SoccerRoleExecutor.settleTicksForDifficulty(diff, false);
+            int windup = SoccerRoleExecutor.tackleWindupForDifficulty(diff);
+
+            assertEquals(expectedSprint[diff], sprintCap, 1.0e-6);
+            assertEquals(expectedJog[diff], jogCap, 1.0e-6);
+            assertEquals(expectedGk[diff], gkCap, 1.0e-6);
+            assertEquals(expectedDiveReach[diff], diveReach, 1.0e-6);
+            assertEquals(expectedGkReact[diff], gkReact);
+
+            assertTrue(sprintCap > prevSprint && jogCap > prevJog && gkCap > prevGk && diveReach > prevReach);
+            assertTrue(gkReact < prevReact && settle < prevSettle && windup < prevWindup);
             prevSprint = sprintCap;
+            prevJog = jogCap;
             prevGk = gkCap;
+            prevReach = diveReach;
+            prevReact = gkReact;
+            prevSettle = settle;
+            prevWindup = windup;
         }
+        assertTrue(SoccerRoleExecutor.settleTicksForDifficulty(4, true) <= 4, "GODLIKE must play crisp one-touch!");
 
         // Velocity clamp math enforces hard cap strictly.
         double[] out = new double[2];
-        assertTrue(SoccerRoleExecutor.clampHorizontalVelocity(6.0, 8.0, 6.25, out));
-        assertEquals(6.25, Math.hypot(out[0], out[1]), 1.0e-6);
-        assertFalse(SoccerRoleExecutor.clampHorizontalVelocity(2.0, 2.0, 6.25, out));
+        assertTrue(SoccerRoleExecutor.clampHorizontalVelocity(7.0, 8.0, 7.85, out));
+        assertEquals(7.85, Math.hypot(out[0], out[1]), 1.0e-6);
+        assertFalse(SoccerRoleExecutor.clampHorizontalVelocity(2.0, 2.0, 7.85, out));
         assertEquals(2.0, out[0], 1.0e-6);
         assertEquals(2.0, out[1], 1.0e-6);
+    }
+
+    @Test
+    void antiOobAiNeverPassesToOutOfBoundsPlayerAndCombinesMaidToMaidWithGkClearoutAndLaneCutting() {
+        SoccerFieldSpec field = SoccerFieldSpec.localDefault(); // 44x28, halfLength=22, halfWidth=14
+        UUID carrierMaid = UUID.randomUUID();
+        UUID openInBoundsMaid = UUID.randomUUID();
+        UUID oobCallingPlayer = UUID.randomUUID();
+        UUID redGk = UUID.randomUUID();
+        UUID blueFw = UUID.randomUUID();
+        UUID blueDf = UUID.randomUUID();
+        UUID blueGk = UUID.randomUUID();
+
+        // 1. Player standing in the 4-block outer buffer (w = 15.8 > halfWidth=14) calls for pass ->
+        //    MUST be ignored and maid MUST pass to open in-bounds maid teammate instead!
+        AgentSnapshot carrier = new AgentSnapshot(carrierMaid, SoccerFieldSpec.TEAM_RED, Role.FW, 2.0, 4.0, 0, 0, false);
+        AgentSnapshot oobPlayer = new AgentSnapshot(oobCallingPlayer, SoccerFieldSpec.TEAM_RED, Role.LMF, 6.0, 15.8, 0, 0, true);
+        AgentSnapshot openMaid = new AgentSnapshot(openInBoundsMaid, SoccerFieldSpec.TEAM_RED, Role.RMF, 9.0, -4.5, 1.5, 0, false);
+        AgentSnapshot opp = new AgentSnapshot(blueDf, SoccerFieldSpec.TEAM_BLUE, Role.DF, 5.0, 6.0, 0, 0, false);
+        List<AgentSnapshot> agents = Arrays.asList(carrier, oobPlayer, openMaid, opp);
+        BallSnapshot held = new BallSnapshot(2.3, 0.19, 4.0, 0, 0, 0, carrierMaid, SoccerFieldSpec.TEAM_RED);
+        TacticalOrder order = new TacticalOrder(carrierMaid, Role.FW, TeamPhase.ATTACKING, false, 6.0, 4.0);
+
+        ExecutionOrder res = SoccerRoleExecutor.decide(carrier, order, field, held, agents,
+                oobCallingPlayer, null, 2, 0.72, 24, false, true);
+        assertTrue(res.kickIntent == KickIntent.PASS || res.kickIntent == KickIntent.THROUGH_PASS,
+                "Must pass to in-bounds maid when calling player is out-of-bounds, got " + res.kickIntent);
+        assertEquals(openInBoundsMaid, res.passTargetId, "Must NEVER pass to an out-of-bounds player even when calling");
+        assertTrue(field.isStrictlyInBounds(res.passTargetU, res.passTargetW, SoccerRoleExecutor.PASS_IN_BOUNDS_MARGIN));
+
+        // 2. Forced clearance near sideline MUST aim cleanly downfield into interior channel (|targetW| <= halfWidth - 2.6)!
+        AgentSnapshot nearSideCarrier = new AgentSnapshot(carrierMaid, SoccerFieldSpec.TEAM_RED, Role.FW, 0.0, 12.8, 0, 0, false);
+        ExecutionOrder clear = SoccerRoleExecutor.decide(nearSideCarrier, order, field, held, agents,
+                null, null, 2, 0.72, 24, true, true);
+        assertEquals(KickIntent.CLEAR, clear.kickIntent);
+        assertTrue(Math.abs(clear.moveW) <= field.halfWidth - SoccerRoleExecutor.CLEAR_CHANNEL_MARGIN + 0.05,
+                "Clearance must target safe interior channel, got moveW=" + clear.moveW);
+
+        // 3. HARD/LUNATIC/GODLIKE assigns 2nd defender to lane-cut while keeping strictly <= 1 primary presser!
+        SoccerTacticalController tc = new SoccerTacticalController();
+        List<AgentSnapshot> defScenario = Arrays.asList(
+                new AgentSnapshot(oobCallingPlayer, SoccerFieldSpec.TEAM_RED, Role.FW, 2.0, -2.0, 0, 0, true),
+                new AgentSnapshot(openInBoundsMaid, SoccerFieldSpec.TEAM_RED, Role.LMF, 7.0, 5.0, 0, 0, false),
+                new AgentSnapshot(blueFw, SoccerFieldSpec.TEAM_BLUE, Role.FW, 4.0, -1.5, 0, 0, false),
+                new AgentSnapshot(blueDf, SoccerFieldSpec.TEAM_BLUE, Role.DF, 8.0, 2.5, 0, 0, false),
+                new AgentSnapshot(blueGk, SoccerFieldSpec.TEAM_BLUE, Role.GK, 20.5, 0.0, 0, 0, false)
+        );
+        BallSnapshot redPoss = new BallSnapshot(2.2, 0.19, -2.0, 0, 0, 0, oobCallingPlayer, SoccerFieldSpec.TEAM_RED);
+        assertTrue(tc.updateIfDue(100L, true, field, redPoss, defScenario, 3));
+        assertTrue(tc.orderFor(blueFw).primaryPresser);
+        assertFalse(tc.orderFor(blueDf).primaryPresser, "Must keep strictly <= 1 primary presser");
+        assertTrue(tc.orderFor(blueDf).secondDefenderLaneCut, "LUNATIC 2nd defender must actively lane-cut");
+
+        // 4. GK_HOLD forces all outfield maids to vacate the box (anti-clump!) and GK throws cleanly in-bounds!
+        List<AgentSnapshot> gkHoldAgents = Arrays.asList(
+                new AgentSnapshot(redGk, SoccerFieldSpec.TEAM_RED, Role.GK, -20.5, 0.0, 0, 0, false),
+                new AgentSnapshot(carrierMaid, SoccerFieldSpec.TEAM_RED, Role.DF, -19.0, 2.0, 0, 0, false),
+                new AgentSnapshot(openInBoundsMaid, SoccerFieldSpec.TEAM_RED, Role.FW, -10.0, -6.0, 0, 0, false),
+                new AgentSnapshot(blueFw, SoccerFieldSpec.TEAM_BLUE, Role.FW, -18.5, -1.0, 0, 0, false)
+        );
+        BallSnapshot gkHeldBall = new BallSnapshot(-20.2, 1.0, 0.0, 0, 0, 0, redGk, SoccerFieldSpec.TEAM_RED,
+                true, SoccerFieldSpec.TEAM_RED);
+        assertTrue(tc.updateIfDue(120L, true, field, gkHeldBall, gkHoldAgents, 3));
+        TacticalOrder allyDfOrder = tc.orderFor(carrierMaid);
+        TacticalOrder oppFwOrder = tc.orderFor(blueFw);
+        assertTrue(allyDfOrder.vacateBoxForGk && oppFwOrder.vacateBoxForGk, "Outfield maids must vacate box on GK_HOLD");
+        assertFalse(field.isInsideOwnPenaltyBox(allyDfOrder.anchorU, allyDfOrder.anchorW, SoccerFieldSpec.TEAM_RED),
+                "Allied outfield maid must clear out of own box to receive GK outlet");
+        assertFalse(field.isInsideOwnPenaltyBox(oppFwOrder.anchorU, oppFwOrder.anchorW, SoccerFieldSpec.TEAM_RED),
+                "Opposing attacker must back out of penalty area during GK_HOLD");
+
+        ExecutionOrder gkThrow = SoccerRoleExecutor.decide(gkHoldAgents.get(0), tc.orderFor(redGk), field, gkHeldBall,
+                gkHoldAgents, null, null, 3, 0.82, 30, false, true);
+        assertTrue(gkThrow.kickIntent == KickIntent.GK_THROW || gkThrow.kickIntent == KickIntent.GK_PUNT,
+                "GK after hold observation must release via GK_THROW or GK_PUNT, got " + gkThrow.kickIntent);
+        assertTrue(field.isStrictlyInBounds(gkThrow.passTargetU, gkThrow.passTargetW, SoccerRoleExecutor.PASS_IN_BOUNDS_MARGIN));
+
+        // 5. Configured lineup role key mapping strictly honors GK/DF/FW/LDF/RDF/LMF/RMF/PEN_KICKER!
+        assertEquals(Role.GK, Role.fromLineupKey("GK"));
+        assertEquals(Role.DF, Role.fromLineupKey("DF"));
+        assertEquals(Role.FW, Role.fromLineupKey("FW"));
+        assertEquals(Role.LDF, Role.fromLineupKey("LDF"));
+        assertEquals(Role.RDF, Role.fromLineupKey("RDF"));
+        assertEquals(Role.LMF, Role.fromLineupKey("LMF"));
+        assertEquals(Role.RMF, Role.fromLineupKey("RMF"));
+        assertEquals(Role.FW, Role.fromLineupKey("PEN_KICKER"));
     }
 
     @Test

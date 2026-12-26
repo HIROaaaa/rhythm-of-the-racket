@@ -29,6 +29,16 @@ public final class SoccerPlayerAnimator {
         model.body.yaw += SCRATCH.bodyYaw;
         model.body.roll += SCRATCH.bodyRoll;
 
+        if (SCRATCH.hasPivotDrop) {
+            float drop = SCRATCH.bodyDropY;
+            model.head.pivotY += drop;
+            model.body.pivotY += drop;
+            model.rightArm.pivotY += drop;
+            model.leftArm.pivotY += drop;
+            model.rightLeg.pivotY += drop * 0.85F;
+            model.leftLeg.pivotY += drop * 0.85F;
+        }
+
         if (SCRATCH.hasHeadOverride) {
             model.head.pitch += SCRATCH.headPitch;
             model.head.yaw += SCRATCH.headYaw;

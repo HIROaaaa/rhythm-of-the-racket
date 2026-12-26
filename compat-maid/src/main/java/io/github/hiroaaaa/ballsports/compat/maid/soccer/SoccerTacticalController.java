@@ -287,6 +287,12 @@ public final class SoccerTacticalController {
     public boolean updateIfDue(long nowTick, boolean force,
                                SoccerFieldSpec field, BallSnapshot ball,
                                List<AgentSnapshot> agents) {
+        return updateIfDue(nowTick, force, field, ball, agents, 1);
+    }
+
+    public boolean updateIfDue(long nowTick, boolean force,
+                               SoccerFieldSpec field, BallSnapshot ball,
+                               List<AgentSnapshot> agents, int difficulty) {
         if (!force && nowTick - lastUpdateTick < UPDATE_INTERVAL_TICKS) {
             return false;
         }
@@ -297,21 +303,40 @@ public final class SoccerTacticalController {
             phaseByTeam.clear();
             return true;
         }
-        updateTeam(SoccerFieldSpec.TEAM_RED, field, ball, agents, nowTick);
-        updateTeam(SoccerFieldSpec.TEAM_BLUE, field, ball, agents, nowTick);
+        updateTeam(SoccerFieldSpec.TEAM_RED, field, ball, agents, nowTick, difficulty);
+        updateTeam(SoccerFieldSpec.TEAM_BLUE, field, ball, agents, nowTick, difficulty);
         return true;
     }
 
     private void updateTeam(int team, SoccerFieldSpec field, BallSnapshot ball,
-                            List<AgentSnapshot> allAgents, long nowTick) {
+                            List<AgentSnapshot> allAgents, long nowTick, int difficulty) {
         double attackDir = team == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
         double ownGoalU = -attackDir * field.halfLength;
         PendingPass pendingPass = activePendingPass(team, nowTick);
 
+        // Detect GK_HOLD or GK actively sweeping inside own small box (< 3.5m of loose ball) to force anti-clump box clearout!
+        boolean ownGkCollecting = false;
+        boolean oppGkCollecting = false;
+        if (ball.gkHeld && ball.gkHoldTeam != 0) {
+            ownGkCollecting = (ball.gkHoldTeam == team);
+            oppGkCollecting = (ball.gkHoldTeam == -team);
+        } else if (ball.carrierTeam == 0) {
+            for (int i = 0; i < allAgents.size(); i++) {
+                AgentSnapshot a = allAgents.get(i);
+                if (!a.role.isGoalkeeper()) continue;
+                if (field.isInsideOwnGoalBox(ball.u, ball.w, a.team)
+                        && Math.hypot(a.u - ball.u, a.w - ball.w) < 3.5) {
+                    if (a.team == team) ownGkCollecting = true;
+                    else oppGkCollecting = true;
+                }
+            }
+        }
+        boolean anyGkClearout = ownGkCollecting || oppGkCollecting;
+
         TeamPhase phase;
-        if (ball.carrierTeam == team || pendingPass != null) {
+        if (ownGkCollecting || ball.carrierTeam == team || pendingPass != null) {
             phase = TeamPhase.ATTACKING;
-        } else if (ball.carrierTeam == -team) {
+        } else if (oppGkCollecting || ball.carrierTeam == -team) {
             phase = TeamPhase.DEFENDING;
         } else {
             double ownGoalDist = Math.abs(ball.u - ownGoalU);
@@ -326,10 +351,10 @@ public final class SoccerTacticalController {
         phaseByTeam.put(Integer.valueOf(team), phase);
 
         // Select strictly at most ONE AI outfield primary presser per team (hysteresis stops flip-flopping).
-        // When a team-scoped PendingPass is active, suppress other pressers so teammates yield to receiver.
+        // Suppress pressing when GK is holding/collecting in small box or PendingPass is active!
         UUID prevPresser = primaryPresserByTeam.get(Integer.valueOf(team));
         UUID chosenPresser = null;
-        if (ball.carrierTeam != team && pendingPass == null) {
+        if (ball.carrierTeam != team && pendingPass == null && !anyGkClearout) {
             double bestScore = Double.MAX_VALUE;
             boolean forcePress = isPressCallActive(team, nowTick);
             for (int i = 0; i < allAgents.size(); i++) {
@@ -360,6 +385,47 @@ public final class SoccerTacticalController {
             primaryPresserByTeam.remove(Integer.valueOf(team));
         }
 
+        // On HARD/LUNATIC/GODLIKE, assign a 2nd defending maid to actively cut the opposing carrier's best passing lane.
+        UUID laneCutterId = null;
+        double laneCutU = 0.0;
+        double laneCutW = 0.0;
+        if (difficulty >= 2 && ball.carrierTeam == -team && !anyGkClearout && chosenPresser != null) {
+            AgentSnapshot oppCarrier = null;
+            AgentSnapshot bestOppTarget = null;
+            double bestOppThreat = -1.0e9;
+            for (int i = 0; i < allAgents.size(); i++) {
+                AgentSnapshot a = allAgents.get(i);
+                if (a.team != -team) continue;
+                if (a.id.equals(ball.carrierId)) {
+                    oppCarrier = a;
+                } else if (!a.role.isGoalkeeper()) {
+                    double threat = -Math.abs(a.u - ownGoalU) * 1.1 + (a.playerControlled ? 3.0 : 0.0);
+                    if (threat > bestOppThreat) {
+                        bestOppThreat = threat;
+                        bestOppTarget = a;
+                    }
+                }
+            }
+            if (oppCarrier != null && bestOppTarget != null) {
+                double cutU = oppCarrier.u * 0.42 + bestOppTarget.u * 0.58;
+                double cutW = oppCarrier.w * 0.42 + bestOppTarget.w * 0.58;
+                double bestCutterDist = Double.MAX_VALUE;
+                for (int i = 0; i < allAgents.size(); i++) {
+                    AgentSnapshot a = allAgents.get(i);
+                    if (a.team != team || a.playerControlled || a.role.isGoalkeeper() || a.id.equals(chosenPresser)) {
+                        continue;
+                    }
+                    double d = Math.hypot(a.u - cutU, a.w - cutW);
+                    if (d < bestCutterDist) {
+                        bestCutterDist = d;
+                        laneCutterId = a.id;
+                        laneCutU = clamp(cutU, -field.halfLength + 2.2, field.halfLength - 2.2);
+                        laneCutW = clamp(cutW, -field.halfWidth + 2.0, field.halfWidth - 2.0);
+                    }
+                }
+            }
+        }
+
         // Precompute dynamic passing-triangle anchors around the ball carrier when team is in possession.
         AgentSnapshot carrier = null;
         List<AgentSnapshot> offBallOutfield = new ArrayList<AgentSnapshot>(5);
@@ -387,6 +453,8 @@ public final class SoccerTacticalController {
                 continue;
             }
             boolean isPresser = a.id.equals(chosenPresser);
+            boolean isLaneCutter = a.id.equals(laneCutterId);
+            boolean vacateBox = anyGkClearout && !a.role.isGoalkeeper();
             boolean isPendingReceiver = pendingPass != null && a.id.equals(pendingPass.receiverId);
             boolean yieldToPass = pendingPass != null && !isPendingReceiver && !a.role.isGoalkeeper();
             boolean giveAndGo = isGiveAndGoRunner(a.id, team, nowTick) && !a.id.equals(ball.carrierId);
@@ -396,6 +464,27 @@ public final class SoccerTacticalController {
             if (isPendingReceiver) {
                 au = pendingPass.targetU;
                 aw = pendingPass.targetW;
+            } else if (vacateBox) {
+                // Anti-clump GK clearout: allied outfield maids sprint wide/midfield in-bounds for counter outlet;
+                // opposing attackers drop cleanly outside the defending penalty area!
+                if (ownGkCollecting) {
+                    double depth = a.role.isDefender()
+                            ? Math.max(field.penaltyAreaDepth + 4.5, field.length * 0.28)
+                            : Math.max(field.penaltyAreaDepth + 9.0, field.length * (difficulty >= 3 ? 0.56 : 0.46));
+                    au = ownGoalU + attackDir * depth;
+                    double wingSign = a.role.lateralSign() != 0.0
+                            ? a.role.lateralSign()
+                            : (a.w >= 0.0 ? 1.0 : -1.0);
+                    aw = wingSign * Math.min(field.halfWidth - 2.6, Math.max(5.5, field.halfWidth * 0.58));
+                } else {
+                    double oppGoalU = attackDir * field.halfLength;
+                    double safeOutsideBoxU = oppGoalU - attackDir * (field.penaltyAreaDepth + 3.2);
+                    au = (a.u - oppGoalU) * (-attackDir) < field.penaltyAreaDepth + 2.8 ? safeOutsideBoxU : a.u;
+                    aw = clamp(a.w, -field.halfWidth + 2.2, field.halfWidth - 2.2);
+                }
+            } else if (isLaneCutter) {
+                au = laneCutU;
+                aw = laneCutW;
             } else if (dynamicTriangles != null && dynamicTriangles.containsKey(a.id)) {
                 double[] tri = dynamicTriangles.get(a.id);
                 au = tri[0];
@@ -457,14 +546,18 @@ public final class SoccerTacticalController {
                         }
                     }
                 }
-                au = clamp(au, -field.halfLength + 2.0, field.halfLength - 2.0);
+                au = clamp(au, -field.halfLength + 1.8, field.halfLength - 1.8);
+                aw = clamp(aw, -field.halfWidth + 1.8, field.halfWidth - 1.8);
+            } else if (!a.role.isGoalkeeper()) {
+                // Hard anti-OOB invariant: off-ball outfield targets never wander onto or outside white lines.
+                au = clamp(au, -field.halfLength + 1.8, field.halfLength - 1.8);
                 aw = clamp(aw, -field.halfWidth + 1.8, field.halfWidth - 1.8);
             }
 
-            double ppU = isPendingReceiver ? pendingPass.targetU : au;
-            double ppW = isPendingReceiver ? pendingPass.targetW : aw;
+            double ppU = isPendingReceiver ? clamp(pendingPass.targetU, -field.halfLength + 1.5, field.halfLength - 1.5) : au;
+            double ppW = isPendingReceiver ? clamp(pendingPass.targetW, -field.halfWidth + 1.5, field.halfWidth - 1.5) : aw;
             orders.put(a.id, new TacticalOrder(a.id, a.role, phase, isPresser, au, aw,
-                    isPendingReceiver, yieldToPass, giveAndGo, ppU, ppW));
+                    isPendingReceiver, yieldToPass, giveAndGo, ppU, ppW, isLaneCutter, vacateBox));
         }
     }
 

@@ -180,6 +180,9 @@ public final class SoccerHud {
             } else if (mode == 4) {
                 modeKey = "hud.ballsports.soccer.goal";
                 modeColor = 0xFFFFD86B;
+            } else if (mode == 5) {
+                modeKey = "hud.ballsports.soccer.mode_gk_hold";
+                modeColor = 0xFF38BDF8;
             } else {
                 modeKey = "hud.ballsports.soccer.mode_free";
                 modeColor = 0xFFCBD5E1;
@@ -196,6 +199,12 @@ public final class SoccerHud {
                 if (SoccerClient.isTargetingScoreboard(mc)) {
                     hintKey = "hud.ballsports.soccer.hint_scoreboard";
                     hintColor = 0xFFFDE047;
+                } else if (SoccerClient.isGkHoldLocalPlayer(mc, ball)) {
+                    hintKey = "hud.ballsports.soccer.hint_gk_hold";
+                    hintColor = 0xFF38BDF8;
+                } else if (SoccerClient.isGkDiveCandidate(mc, ball)) {
+                    hintKey = "hud.ballsports.soccer.hint_gk_dive";
+                    hintColor = 0xFF7DD3FC;
                 } else if (SoccerClient.isTackleTarget(mc, ball)) {
                     hintKey = "hud.ballsports.soccer.hint_tackle";
                     hintColor = 0xFFFCA5A5;

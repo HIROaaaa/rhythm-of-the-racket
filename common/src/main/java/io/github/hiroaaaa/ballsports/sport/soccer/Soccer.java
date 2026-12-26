@@ -57,6 +57,7 @@ public final class Soccer {
     public static final Identifier ANIM_CHANNEL = BallSportsMod.id("soccer_anim");
     public static final Identifier CLOSEUP_CHANNEL = BallSportsMod.id("soccer_closeup");
     public static final Identifier ROSTER_CHANNEL = BallSportsMod.id("soccer_roster");
+    public static final Identifier LINEUP_CHANNEL = BallSportsMod.id("soccer_lineup");
 
     /** Action byte sent on ACTION_CHANNEL when bare-handed RMB requests a pass or pressing call. */
     public static final byte ACTION_CONTEXT_CALL = 3;
@@ -66,6 +67,12 @@ public final class Soccer {
     public static final byte ACTION_TACKLE = 7;
     /** Action byte sent on ACTION_CHANNEL for lightweight third-person charge windup sync. */
     public static final byte ACTION_CHARGE_SYNC = 8;
+    /** Action byte sent on ACTION_CHANNEL when a defending player inside own box dives as goalkeeper. */
+    public static final byte ACTION_GK_DIVE = 9;
+    /** Action byte sent on ACTION_CHANNEL when a GK_HOLD player throws the ball to an in-bounds teammate. */
+    public static final byte ACTION_GK_THROW = 10;
+    /** Action byte sent on ACTION_CHANNEL when a GK_HOLD player punts/drop-kicks the ball upfield. */
+    public static final byte ACTION_GK_PUNT = 11;
 
     /** Wire animation IDs mirroring SoccerAnimationState.Action without coupling common server to client classes. */
     public static final byte ANIM_DRIBBLE_TAP = 1;
@@ -81,8 +88,12 @@ public final class Soccer {
     public static final byte ANIM_CLOSEUP_VOLLEY = 11;
     public static final byte ANIM_CLOSEUP_HEADER = 12;
     public static final byte ANIM_CELEBRATE = 13;
+    public static final byte ANIM_GK_HOLD = 14;
+    public static final byte ANIM_GK_THROW = 15;
+    public static final byte ANIM_DRIBBLE_GOAL = 16;
 
     public static final int PLAYER_TACKLE_COOLDOWN_TICKS = 24;
+    public static final int PLAYER_GK_DIVE_COOLDOWN_TICKS = 32;
 
     /** Soft-dependency bridge implemented exclusively by {@code compat-maid/soccer/}. */
     public interface SoccerMaidBridge {
@@ -93,9 +104,21 @@ public final class Soccer {
         int startTeamMatch(ServerWorld world, SoccerBallEntity ball, SoccerFieldSpec spec,
                            boolean is5v5, List<UUID> redIds, List<UUID> blueIds,
                            int difficulty, int durationSec);
+        default int startTeamMatch(ServerWorld world, SoccerBallEntity ball, SoccerFieldSpec spec,
+                                   boolean is5v5, List<UUID> redIds, List<UUID> blueIds,
+                                   Map<String, UUID> redLineup, Map<String, UUID> blueLineup,
+                                   int difficulty, int durationSec) {
+            return startTeamMatch(world, ball, spec, is5v5, redIds, blueIds, difficulty, durationSec);
+        }
         int startPenaltyWithRoster(ServerWorld world, SoccerBallEntity ball, SoccerFieldSpec spec,
                                    List<UUID> redIds, List<UUID> blueIds,
                                    int difficulty, int rounds);
+        default int startPenaltyWithRoster(ServerWorld world, SoccerBallEntity ball, SoccerFieldSpec spec,
+                                           List<UUID> redIds, List<UUID> blueIds,
+                                           Map<String, UUID> redLineup, Map<String, UUID> blueLineup,
+                                           int difficulty, int rounds) {
+            return startPenaltyWithRoster(world, ball, spec, redIds, blueIds, difficulty, rounds);
+        }
         void stopMatch(ServerWorld world, SoccerBallEntity ball);
         void onMatchGoal(ServerWorld world, SoccerBallEntity ball, int scoringTeam);
         void onMatchFinished(ServerWorld world, SoccerBallEntity ball, int winnerTeam);
@@ -130,6 +153,9 @@ public final class Soccer {
         default void onCloseupShot(ServerWorld world, SoccerBallEntity ball, LivingEntity shooter, int attackingTeam) {
         }
         default void onActorSteal(ServerWorld world, SoccerBallEntity ball, LivingEntity stealer) {
+        }
+        default int matchDifficulty(ServerWorld world, SoccerBallEntity ball) {
+            return 1;
         }
         default boolean hasNearbyWrongTaskMaid(ServerWorld world, Vec3d center, double halfX, double halfZ) {
             return false;
@@ -427,6 +453,17 @@ public final class Soccer {
                                       BlockPos pitchCenter, boolean alongX, int presetId,
                                       int matchMode, List<UUID> redIds, List<UUID> blueIds,
                                       int difficulty, int durationSec, int penaltyRounds) {
+                return startMatch(world, board, pitchCenter, alongX, presetId, matchMode,
+                        redIds, blueIds, Collections.<String, UUID>emptyMap(), Collections.<String, UUID>emptyMap(),
+                        difficulty, durationSec, penaltyRounds);
+            }
+
+            @Override
+            public boolean startMatch(ServerWorld world, ScoreboardBlockEntity board,
+                                      BlockPos pitchCenter, boolean alongX, int presetId,
+                                      int matchMode, List<UUID> redIds, List<UUID> blueIds,
+                                      Map<String, UUID> redLineup, Map<String, UUID> blueLineup,
+                                      int difficulty, int durationSec, int penaltyRounds) {
                 SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
                 if (spec == null) {
                     return false;
@@ -443,7 +480,8 @@ public final class Soccer {
                 if (matchMode == 2) {
                     ball.startPenaltyShootout(penaltyRounds);
                     if (b != null) {
-                        b.startPenaltyWithRoster(world, ball, ball.fieldSpec(), redIds, blueIds, difficulty, penaltyRounds);
+                        b.startPenaltyWithRoster(world, ball, ball.fieldSpec(), redIds, blueIds,
+                                redLineup, blueLineup, difficulty, penaltyRounds);
                     } else {
                         ball.teleportFallbackPlayersToPenalty(world);
                     }
@@ -455,7 +493,8 @@ public final class Soccer {
                         ball.startMatch3v3(durationSec);
                     }
                     if (b != null) {
-                        b.startTeamMatch(world, ball, ball.fieldSpec(), is5v5, redIds, blueIds, difficulty, durationSec);
+                        b.startTeamMatch(world, ball, ball.fieldSpec(), is5v5, redIds, blueIds,
+                                redLineup, blueLineup, difficulty, durationSec);
                     } else {
                         ball.teleportFallbackPlayersToKickoff(world, ball.matchMode().kickoffTeam());
                     }
@@ -583,6 +622,37 @@ public final class Soccer {
             server.execute(() -> handleAction(player, entityId, actionId, charge, yawSwipeDegPerTick, pitchDeg, yawDeg));
         });
 
+        BallSportsServices.PLATFORM.registerC2S(LINEUP_CHANNEL, (server, player, buf) -> {
+            final BlockPos boardPos = buf.readBlockPos();
+            final byte op = buf.readByte();
+            final boolean isBlue = buf.readBoolean();
+            final String roleKey = buf.readString(24);
+            final boolean hasUuid = buf.readBoolean();
+            final UUID memberId = hasUuid ? buf.readUuid() : null;
+            server.execute(() -> {
+                if (player == null || player.isSpectator() || !player.isAlive()) {
+                    return;
+                }
+                if (!player.getWorld().isChunkLoaded(boardPos)
+                        || player.squaredDistanceTo(boardPos.getX() + 0.5, boardPos.getY() + 0.5, boardPos.getZ() + 0.5) > 144.0) {
+                    return;
+                }
+                net.minecraft.block.entity.BlockEntity be = player.getWorld().getBlockEntity(boardPos);
+                if (!(be instanceof ScoreboardBlockEntity)) {
+                    return;
+                }
+                ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
+                if (!board.isSoccerMode() || board.isMatchActiveOrIntermission()) {
+                    return;
+                }
+                if (op == 1) {
+                    board.autoFillSoccerLineup();
+                } else {
+                    board.setSoccerLineupSlot(isBlue, roleKey, memberId);
+                }
+            });
+        });
+
         BallSportsServices.PLATFORM.registerPlayerBlockBreakBefore((world, player, pos, state, blockEntity) -> {
             if (player == null) {
                 return true;
@@ -699,6 +769,24 @@ public final class Soccer {
             ball.handlePlayerTackle(player, look.x, look.z);
             return;
         }
+        if (actionId == ACTION_GK_DIVE) {
+            if (ball.squaredDistanceTo(player) > 36.0 * 36.0) {
+                return;
+            }
+            int sideHint = rawCharge > 0.25F ? 1 : (rawCharge < -0.25F ? -1 : 0);
+            ball.handlePlayerGkDive(player, sideHint);
+            return;
+        }
+        if (actionId == ACTION_GK_THROW || actionId == ACTION_GK_PUNT) {
+            Vec3d look = Vec3d.fromPolar(0.0F, rawYawDeg);
+            float charge = Math.max(0.0F, Math.min(1.0F, rawCharge));
+            if (actionId == ACTION_GK_THROW) {
+                ball.handlePlayerGkThrow(player, charge, look.x, look.z, rawPitchDeg);
+            } else {
+                ball.handlePlayerGkPunt(player, charge, look.x, look.z, rawPitchDeg);
+            }
+            return;
+        }
         double distSq = ball.squaredDistanceTo(player);
         boolean isCarrier = player.getUuid().equals(ball.carrierUuid());
         if (!isCarrier && distSq > 4.4 * 4.4) {
@@ -770,6 +858,15 @@ public final class Soccer {
                                         int predictedGoalTicks,
                                         double impactX, double impactY, double impactZ,
                                         double velX, double velY, double velZ) {
+        broadcastCloseup(shooter, ball, kickActionId, predictedGoalTicks,
+                impactX, impactY, impactZ, velX, velY, velZ, 34, 7, 0.24F);
+    }
+
+    public static void broadcastCloseup(Entity shooter, SoccerBallEntity ball, byte kickActionId,
+                                        int predictedGoalTicks,
+                                        double impactX, double impactY, double impactZ,
+                                        double velX, double velY, double velZ,
+                                        int slowMoCoreTicks, int slowMoRampTicks, float slowMoCoreScale) {
         if (shooter == null || ball == null || ball.getWorld() == null || ball.getWorld().isClient) {
             return;
         }
@@ -782,6 +879,9 @@ public final class Soccer {
             buf.writeVarInt(predictedGoalTicks);
             buf.writeDouble(impactX).writeDouble(impactY).writeDouble(impactZ);
             buf.writeFloat((float) velX).writeFloat((float) velY).writeFloat((float) velZ);
+            buf.writeVarInt(slowMoCoreTicks);
+            buf.writeVarInt(slowMoRampTicks);
+            buf.writeFloat(slowMoCoreScale);
         });
     }
 

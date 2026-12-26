@@ -84,15 +84,16 @@ public class SoccerCloseupCameraTest {
         assertEquals(0.0, st.sampleBlend(212.0), 1.0e-6);
         assertFalse(st.isActive(), "Early exit must finish cleanly and deactivate");
 
-        // Slow-motion lifecycle stretches duration [24..30], holds ~0.34x core scale, and ramps smoothly back to 1.0x.
+        // Synced true ball-only slow-motion lifecycle stretches duration [36..46] (34 core + 7 ramp),
+        // holds 0.24x core scale, and ramps smoothly back to 1.0x without touching ServerTickRateManager.
         st.trigger(10, 20, Soccer.ANIM_CLOSEUP_SHOOT, 8, 22.0, 1.5, 0.5, 24.0, 2.0, 0.0, 400.0, true);
         assertTrue(st.isActive());
         assertTrue(st.isSlowMoEnabled());
         assertTrue(st.durationTicks() >= SoccerCloseupCamera.SLOWMO_MIN_DURATION_TICKS
                 && st.durationTicks() <= SoccerCloseupCamera.SLOWMO_MAX_DURATION_TICKS);
-        double coreScale = st.sampleTimeScale(408.0);
+        double coreScale = st.sampleTimeScale(412.0);
         assertEquals(SoccerCloseupCamera.SLOWMO_CORE_TIME_SCALE, coreScale, 1.0e-6,
-                "Core slow-mo segment must hold ~0.34x speed");
+                "Core slow-mo segment must hold 0.24x speed");
         double rampScale = st.sampleTimeScale(400.0 + st.durationTicks() - 2.0);
         assertTrue(rampScale > coreScale && rampScale < 1.0,
                 "Exit ramp must smoothly accelerate back toward 1.0x, got " + rampScale);

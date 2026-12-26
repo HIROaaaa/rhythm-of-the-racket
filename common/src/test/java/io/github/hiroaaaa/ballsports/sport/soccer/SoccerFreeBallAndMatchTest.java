@@ -151,27 +151,29 @@ public class SoccerFreeBallAndMatchTest {
 
     @Test
     void speedIPolicyAppliesGentlyPreservesStrongerPotionsAndCleansUpOnExit() {
-        assertEquals(0, SoccerSpeedPolicy.SPEED_AMPLIFIER);
+        assertEquals(1, SoccerSpeedPolicy.SPEED_AMPLIFIER, "Soccer speed boost must be upgraded to Speed II");
         assertTrue(SoccerSpeedPolicy.SPEED_DURATION_TICKS >= 35 && SoccerSpeedPolicy.SPEED_DURATION_TICKS <= 45);
 
-        // Fresh active play -> grant Speed I.
+        // Fresh active play -> grant Speed II.
         assertTrue(SoccerSpeedPolicy.shouldApplySpeed(true, false, -1, 0));
-        // Managed Speed I getting low -> refresh.
-        assertTrue(SoccerSpeedPolicy.shouldApplySpeed(true, true, 0, 20));
-        // Managed Speed I still fresh -> skip redundant re-apply.
-        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 0, 35));
-        // Player has Speed II+ -> NEVER overwrite!
-        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 1, 10));
-        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 2, 500));
-        // Player has longer Speed I potion -> NEVER shorten!
-        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 0, 200));
+        // Lower-tier Speed I -> upgrade to Speed II.
+        assertTrue(SoccerSpeedPolicy.shouldApplySpeed(true, true, 0, 35));
+        // Managed Speed II getting low -> refresh.
+        assertTrue(SoccerSpeedPolicy.shouldApplySpeed(true, true, 1, 20));
+        // Managed Speed II still fresh -> skip redundant re-apply.
+        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 1, 35));
+        // Player has Speed III+ -> NEVER overwrite!
+        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 2, 10));
+        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 3, 500));
+        // Player has longer Speed II potion -> NEVER shorten!
+        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 1, 200));
 
-        // Leaving pitch / stopping match / disconnect -> clear ONLY managed short Speed I.
-        assertTrue(SoccerSpeedPolicy.shouldClearManagedSpeed(false, true, true, 0, 35));
-        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(false, true, true, 1, 35));
-        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(false, true, true, 0, 200));
-        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(false, false, true, 0, 35));
-        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(true, true, true, 0, 35));
+        // Leaving pitch / stopping match / disconnect -> clear ONLY managed short Speed II.
+        assertTrue(SoccerSpeedPolicy.shouldClearManagedSpeed(false, true, true, 1, 35));
+        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(false, true, true, 2, 35));
+        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(false, true, true, 1, 200));
+        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(false, false, true, 1, 35));
+        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(true, true, true, 1, 35));
     }
 
     @Test

@@ -33,12 +33,14 @@ final class SoccerCommands {
         int maxL = (int) SoccerFieldSpec.CUSTOM_MAX_LENGTH;
         int minW = (int) SoccerFieldSpec.CUSTOM_MIN_WIDTH;
         int maxW = (int) SoccerFieldSpec.CUSTOM_MAX_WIDTH;
+        int minDur = SoccerMatchMode.MIN_MATCH_DURATION_SECONDS;
+        int maxDur = SoccerMatchMode.MAX_MATCH_DURATION_SECONDS;
         dispatcher.register(CommandManager.literal("soccer")
                 .then(CommandManager.literal("match")
                         .requires(src -> src.hasPermissionLevel(2))
                         .then(CommandManager.literal("3v3")
                                 .executes(ctx -> startViaBoard(ctx.getSource(), 0, 120, 0, 0))
-                                .then(CommandManager.argument("seconds", IntegerArgumentType.integer(30, 600))
+                                .then(CommandManager.argument("seconds", IntegerArgumentType.integer(minDur, maxDur))
                                         .executes(ctx -> startViaBoard(ctx.getSource(), 0,
                                                 IntegerArgumentType.getInteger(ctx, "seconds"), 0, 0)))
                                 .then(CommandManager.literal("custom")
@@ -47,14 +49,14 @@ final class SoccerCommands {
                                                         .executes(ctx -> startViaBoard(ctx.getSource(), 0, 120,
                                                                 IntegerArgumentType.getInteger(ctx, "length"),
                                                                 IntegerArgumentType.getInteger(ctx, "width")))
-                                                        .then(CommandManager.argument("seconds", IntegerArgumentType.integer(30, 600))
+                                                        .then(CommandManager.argument("seconds", IntegerArgumentType.integer(minDur, maxDur))
                                                                 .executes(ctx -> startViaBoard(ctx.getSource(), 0,
                                                                         IntegerArgumentType.getInteger(ctx, "seconds"),
                                                                         IntegerArgumentType.getInteger(ctx, "length"),
                                                                         IntegerArgumentType.getInteger(ctx, "width"))))))))
                         .then(CommandManager.literal("5v5")
                                 .executes(ctx -> startViaBoard(ctx.getSource(), 1, 180, 0, 0))
-                                .then(CommandManager.argument("seconds", IntegerArgumentType.integer(30, 600))
+                                .then(CommandManager.argument("seconds", IntegerArgumentType.integer(minDur, maxDur))
                                         .executes(ctx -> startViaBoard(ctx.getSource(), 1,
                                                 IntegerArgumentType.getInteger(ctx, "seconds"), 0, 0)))
                                 .then(CommandManager.literal("custom")
@@ -63,7 +65,7 @@ final class SoccerCommands {
                                                         .executes(ctx -> startViaBoard(ctx.getSource(), 1, 180,
                                                                 IntegerArgumentType.getInteger(ctx, "length"),
                                                                 IntegerArgumentType.getInteger(ctx, "width")))
-                                                        .then(CommandManager.argument("seconds", IntegerArgumentType.integer(30, 600))
+                                                        .then(CommandManager.argument("seconds", IntegerArgumentType.integer(minDur, maxDur))
                                                                 .executes(ctx -> startViaBoard(ctx.getSource(), 1,
                                                                         IntegerArgumentType.getInteger(ctx, "seconds"),
                                                                         IntegerArgumentType.getInteger(ctx, "length"),

@@ -1,0 +1,297 @@
+package io.github.hiroaaaa.ballsports.sport.soccer;
+
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
+import io.github.hiroaaaa.ballsports.sport.soccer.entity.SoccerBallEntity;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.util.math.BlockPos;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class SoccerGkAndLineupTest {
+
+    private static Path resolveRepoFile(String rel) {
+        Path p = Paths.get(rel);
+        return Files.exists(p) ? p : Paths.get("..").resolve(p);
+    }
+
+    @Test
+    void customSoccerDurationClampsParsesPacks3600sWithoutTruncationAndCountsDownToZero() {
+        // Boundary clamping & non-digit rejection
+        assertEquals(30, ScoreboardBlockEntity.clampSoccerDurationSeconds(0));
+        assertEquals(30, ScoreboardBlockEntity.clampSoccerDurationSeconds(29));
+        assertEquals(30, ScoreboardBlockEntity.clampSoccerDurationSeconds(30));
+        assertEquals(900, ScoreboardBlockEntity.clampSoccerDurationSeconds(900));
+        assertEquals(3600, ScoreboardBlockEntity.clampSoccerDurationSeconds(3600));
+        assertEquals(3600, ScoreboardBlockEntity.clampSoccerDurationSeconds(9999));
+
+        assertEquals(30, ScoreboardBlockEntity.parseSoccerDurationSeconds("10", 120));
+        assertEquals(900, ScoreboardBlockEntity.parseSoccerDurationSeconds("900", 120));
+        assertEquals(3600, ScoreboardBlockEntity.parseSoccerDurationSeconds("3600", 120));
+        assertEquals(3600, ScoreboardBlockEntity.parseSoccerDurationSeconds("5000", 120));
+        assertEquals(120, ScoreboardBlockEntity.parseSoccerDurationSeconds("abc", 120));
+        assertEquals(120, ScoreboardBlockEntity.parseSoccerDurationSeconds("12a", 120));
+        assertEquals(120, ScoreboardBlockEntity.parseSoccerDurationSeconds("-50", 120));
+        assertEquals(120, ScoreboardBlockEntity.parseSoccerDurationSeconds("", 120));
+
+        assertEquals("00:30", ScoreboardBlockEntity.formatSoccerDurationClock(30));
+        assertEquals("15:00", ScoreboardBlockEntity.formatSoccerDurationClock(900));
+        assertEquals("60:00", ScoreboardBlockEntity.formatSoccerDurationClock(3600));
+
+        // SoccerMatchMode 3600s (72,000 ticks) pack/unpack without 11-bit (2047) truncation & full countdown to 0!
+        SoccerMatchMode m = new SoccerMatchMode();
+        m.startMatch5v5(3600);
+        assertEquals(3600, m.remainingSeconds());
+        assertEquals(72000, m.remainingTicks());
+        int packed3600 = m.packHudMeta();
+        assertEquals(3600, SoccerMatchMode.unpackTimerOrRound(packed3600),
+                "3600s must NOT truncate to 2047 in packHudMeta");
+        assertEquals(SoccerMatchMode.Phase.KICKOFF_HOLD, SoccerMatchMode.unpackPhase(packed3600));
+
+        m.releaseKickoffHold();
+        assertEquals(SoccerMatchMode.Phase.PLAYING, m.phase());
+        int packedMid = m.packHudMeta();
+        assertEquals(3600, SoccerMatchMode.unpackTimerOrRound(packedMid));
+
+        // Tick down all 72,000 ticks cleanly to FINISHED with 00:00 remaining!
+        SoccerMatchMode.TickEvent lastEv = SoccerMatchMode.TickEvent.NONE;
+        for (int t = 0; t < 72000; t++) {
+            lastEv = m.tick();
+            if (t == 54000) {
+                assertEquals(900, SoccerMatchMode.unpackTimerOrRound(m.packHudMeta()));
+            }
+        }
+        assertEquals(SoccerMatchMode.TickEvent.MATCH_FINISHED, lastEv);
+        assertEquals(SoccerMatchMode.Phase.FINISHED, m.phase());
+        assertEquals(0, m.remainingSeconds());
+        assertEquals(0, SoccerMatchMode.unpackTimerOrRound(m.packHudMeta()));
+    }
+
+    @Test
+    void gkHoldImmunityThrowPuntGradedDiveAndThreeDedicatedGkAnimationsWork() {
+        SoccerFieldSpec field = SoccerFieldSpec.localDefault();
+        SoccerPossessionState pos = new SoccerPossessionState();
+        SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+        ball.setPosition(-20.5, 0.5, 0.0);
+        ball.setVelocity(-15.0, 0.5, 1.0);
+
+        UUID gk = UUID.randomUUID();
+        UUID striker = UUID.randomUUID();
+
+        // Save grading: controllable shot <= 19 m/s catches cleanly; rocket > 19 m/s parries wide!
+        assertTrue(SoccerBallEntity.shouldCatchIntoGkHold(18.5));
+        assertTrue(SoccerBallEntity.shouldCatchIntoGkHold(19.0));
+        assertFalse(SoccerBallEntity.shouldCatchIntoGkHold(24.0));
+
+        double[] parry = new double[3];
+        SoccerBallEntity.computeSafeParryVelocity(1.2, 0.0, 1.0, -26.0, 3.0, parry);
+        assertTrue(parry[0] > 5.0, "Parry must clear away from RED goal line (+U)");
+        assertTrue(parry[1] > 6.0, "Parry must push wide toward sideline away from goal mouth");
+        assertTrue(parry[2] >= 2.4, "Parry must lift ball cleanly");
+
+        // Enter GK_HOLD: ball velocity zeros, packedMode == 5, 100% immune to steal/tackle/kick!
+        assertTrue(pos.enterGkHold(gk, SoccerFieldSpec.TEAM_RED, true, 80, ball, 100L));
+        assertTrue(pos.isGkHeld());
+        assertEquals((byte) 5, pos.packedSyncMode());
+        assertEquals(0.0, ball.speed(), 1.0e-9);
+        assertFalse(pos.canAcquire(striker, 120L));
+        assertFalse(pos.canStealNow(striker, 120L));
+        assertFalse(pos.tryAcquire(striker, 0, 0, false, false, true, 0.4, 0.5, ball, 120L));
+        assertFalse(pos.executeKick(striker, SoccerPossessionState.KickAction.SHOOT, 1.0F, 1, 0, 0, 0, ball, 120L));
+        assertEquals(SoccerPossessionState.TackleOutcome.OUT_OF_RANGE,
+                pos.tryPlayerTackle(striker, -20.0, 0.0, 0, 0, -1, 0, 0.5, false, ball, 120L));
+
+        // GK_THROW releases cleanly forward with low/mid counter arc.
+        assertTrue(pos.executeGkThrow(gk, 0.7F, 1.0, 0.1, -4.0, ball, 130L));
+        assertFalse(pos.isGkHeld());
+        assertTrue(ball.vu > 10.0 && ball.vy > 1.5 && ball.speed() <= SoccerPossessionState.MAX_KICK_SPEED);
+
+        // Re-enter GK_HOLD and test GK_PUNT soaring upfield drop-kick (strictly <= 34.5 m/s CCD limit).
+        assertTrue(pos.enterGkHold(gk, SoccerFieldSpec.TEAM_RED, true, 80, ball, 200L));
+        assertTrue(pos.executeGkPunt(gk, 1.0F, 1.0, 0.0, -10.0, ball, 220L));
+        assertTrue(ball.speed() >= 22.0 && ball.speed() <= SoccerPossessionState.MAX_KICK_SPEED);
+        assertTrue(ball.vy > 8.0);
+
+        // Verify all 3 dedicated GK animations + DRIBBLE_GOAL skeletal pose curves!
+        SoccerAnimationState.Tracker tracker = new SoccerAnimationState.Tracker();
+        SoccerAnimationState.Pose pose = new SoccerAnimationState.Pose();
+
+        // 1. GK_DIVE left vs right: dramatic ~80 deg horizontal roll (opposite signs) + pivot drop + overhead arms!
+        tracker.trigger(1, SoccerAnimationState.Action.GK_DIVE, 1.0F, 1, 10.0);
+        assertTrue(tracker.sample(1, 16.0, pose));
+        float rightRoll = pose.bodyRoll;
+        assertTrue(rightRoll > 1.25F && pose.hasPivotDrop && pose.bodyDropY > 6.0F);
+        assertTrue(pose.rightArmPitch < -2.3F && pose.leftArmPitch < -2.3F);
+
+        tracker.trigger(2, SoccerAnimationState.Action.GK_DIVE, 1.0F, -1, 10.0);
+        assertTrue(tracker.sample(2, 16.0, pose));
+        assertTrue(pose.bodyRoll < -1.25F && Math.signum(pose.bodyRoll) == -Math.signum(rightRoll));
+
+        // 2. GK_HOLD continuous cradling state + left/right scanning head, cleared cleanly on GK_THROW!
+        tracker.setGkHold(3, true, 100.0);
+        assertEquals(SoccerAnimationState.Action.GK_HOLD, tracker.currentAction(3, 120.0));
+        assertTrue(tracker.sample(3, 110.0, pose));
+        assertTrue(pose.rightArmPitch < -1.0F && pose.leftArmPitch < -1.0F);
+        assertTrue(pose.rightArmYaw < -0.3F && pose.leftArmYaw > 0.3F);
+        assertTrue(pose.hasHeadOverride);
+
+        // 3. GK_THROW two-phase: windup (progress ~0.30) coils back, release (progress ~0.70) whips forward!
+        tracker.trigger(3, SoccerAnimationState.Action.GK_THROW, 1.0F, 1, 130.0);
+        assertEquals(SoccerAnimationState.Action.GK_THROW, tracker.currentAction(3, 134.0));
+        assertTrue(tracker.sample(3, 134.0, pose));
+        float windupBodyYaw = pose.bodyYaw;
+        float windupArmPitch = pose.rightArmPitch;
+        assertTrue(windupBodyYaw > 0.35F && windupArmPitch < -1.8F, "Windup must coil torso & arm back");
+        assertTrue(tracker.sample(3, 140.0, pose));
+        assertTrue(pose.bodyYaw < 0.0F && pose.rightArmPitch > windupArmPitch + 1.5F,
+                "Release phase must Explosively whip torso & arm forward");
+
+        // 4. DRIBBLE_GOAL animation plays cleanly and expires!
+        tracker.trigger(4, SoccerAnimationState.Action.DRIBBLE_GOAL, 1.0F, 1, 200.0);
+        assertTrue(tracker.sample(4, 205.0, pose));
+        assertTrue(pose.rightLegPitch < -0.7F);
+        assertFalse(tracker.sample(4, 220.0, pose));
+    }
+
+    @Test
+    void ballOnlyTrueSlowMoScalesServerPhysicsWithoutTouchingServerTickRateManager() throws Exception {
+        SoccerFieldSpec field = SoccerFieldSpec.localDefault();
+        SoccerPhysics.BallState fastBall = new SoccerPhysics.BallState();
+        fastBall.setPosition(0.0, 0.35, 0.0);
+        fastBall.setVelocity(24.0, 2.0, 0.0);
+
+        SoccerPhysics.BallState slowBall = fastBall.copy();
+        List<SoccerPhysics.Event> evs = new ArrayList<SoccerPhysics.Event>();
+        SoccerPhysics.Scratch sc = new SoccerPhysics.Scratch();
+
+        SoccerPhysics.stepTickScaled(fastBall, field, true, true, 1.0, evs, sc);
+        SoccerPhysics.stepTickScaled(slowBall, field, true, true, 0.24, evs, sc);
+
+        assertTrue(slowBall.u < fastBall.u * 0.32 && slowBall.u > fastBall.u * 0.18,
+                "0.24x ball-only tick must advance ~24% of 1.0x distance, slow=" + slowBall.u + " fast=" + fastBall.u);
+
+        assertEquals(0.24, SoccerBallEntity.computeBallSlowMoScale(15, 34, 7, 0.24), 1.0e-6);
+        double ramp = SoccerBallEntity.computeBallSlowMoScale(37, 34, 7, 0.24);
+        assertTrue(ramp > 0.24 && ramp < 1.0);
+        assertEquals(1.0, SoccerBallEntity.computeBallSlowMoScale(41, 34, 7, 0.24), 1.0e-6);
+
+        // Hard architectural guardrail: NEVER touch ServerTickRateManager anywhere in soccer package!
+        String ballSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/sport/soccer/entity/SoccerBallEntity.java")),
+                StandardCharsets.UTF_8);
+        assertFalse(ballSrc.contains("ServerTickRateManager"), "Must NEVER modify ServerTickRateManager");
+        assertFalse(ballSrc.contains("setTickRate"), "Must NEVER alter global server tick rate");
+    }
+
+    @Test
+    void soccerLineupSlotLayoutSwapAutoFillPruningAndCustomDurationNbtRoundtripWork() {
+        // Verify slot layouts per mode (0=3v3, 1=5v5, 2=Penalty)
+        assertArrayEquals(new String[]{"GK", "DF", "FW"},
+                ScoreboardBlockEntity.soccerLineupSlotsForMode(0));
+        assertArrayEquals(new String[]{"GK", "LDF", "RDF", "LMF", "RMF"},
+                ScoreboardBlockEntity.soccerLineupSlotsForMode(1));
+        assertArrayEquals(new String[]{"GK", "PEN_KICKER"},
+                ScoreboardBlockEntity.soccerLineupSlotsForMode(2));
+
+        // Direct runtime execution of autoFill, atomic conflict swap, invalid-key rejection, NBT roundtrip, and pruning!
+        UUID player = UUID.randomUUID();
+        UUID maid1 = UUID.randomUUID();
+        UUID maid2 = UUID.randomUUID();
+        List<UUID> roster3 = new ArrayList<UUID>();
+        roster3.add(maid1);
+        roster3.add(player);
+        roster3.add(maid2);
+        java.util.Set<UUID> playerIds = new java.util.HashSet<UUID>();
+        playerIds.add(player);
+        java.util.Map<String, UUID> lineup = new java.util.LinkedHashMap<String, UUID>();
+
+        ScoreboardBlockEntity.autoFillSoccerTeamLineup(0, roster3, playerIds, lineup);
+        assertEquals(player, lineup.get("FW"), "Auto-fill must prioritize human player to FW");
+        assertEquals(maid1, lineup.get("DF"));
+        assertEquals(maid2, lineup.get("GK"), "Auto-fill must place maid in GK");
+
+        // Atomic swap: assigning maid2 (currently GK) to FW swaps player cleanly into GK with zero duplicates!
+        assertTrue(ScoreboardBlockEntity.applySoccerLineupSlot(0, roster3, lineup, "FW", maid2));
+        assertEquals(maid2, lineup.get("FW"));
+        assertEquals(player, lineup.get("GK"), "Conflict assignment must atomically swap previous holder");
+        assertEquals(maid1, lineup.get("DF"));
+        assertEquals(3, new java.util.HashSet<UUID>(lineup.values()).size());
+
+        // Reject invalid slot key or non-member UUID!
+        assertFalse(ScoreboardBlockEntity.applySoccerLineupSlot(0, roster3, lineup, "LDF", maid1));
+        assertFalse(ScoreboardBlockEntity.applySoccerLineupSlot(0, roster3, lineup, "DF", UUID.randomUUID()));
+
+        // NBT serialization roundtrip of lineup map & custom durations (900s & 3600s)!
+        NbtCompound nbt = new NbtCompound();
+        nbt.putInt("SoccerDuration", 900);
+        nbt.put("SoccerRedLineup", ScoreboardBlockEntity.writeLineupMap(lineup));
+        assertEquals(900, ScoreboardBlockEntity.clampSoccerDurationSeconds(nbt.getInt("SoccerDuration")));
+        java.util.Map<String, UUID> restored = new java.util.LinkedHashMap<String, UUID>();
+        ScoreboardBlockEntity.readLineupMap(nbt, "SoccerRedLineup", restored);
+        assertEquals(lineup, restored);
+
+        nbt.putInt("SoccerDuration", 3600);
+        assertEquals(3600, ScoreboardBlockEntity.clampSoccerDurationSeconds(nbt.getInt("SoccerDuration")));
+
+        // Pruning on member removal & mode change (3v3 -> 5v5 drops DF/FW while keeping GK!)
+        roster3.remove(maid1);
+        ScoreboardBlockEntity.pruneSoccerTeamLineup(0, roster3, restored);
+        assertFalse(restored.containsKey("DF"), "Removed member must be pruned from lineup");
+        assertEquals(player, restored.get("GK"));
+
+        ScoreboardBlockEntity.pruneSoccerTeamLineup(1, roster3, restored);
+        assertFalse(restored.containsKey("FW"), "Mode switch 3v3->5v5 must prune invalid FW slot");
+        assertEquals(player, restored.get("GK"), "Valid GK slot must survive mode switch");
+
+        // Verify field helper invariants for box / bounds checks
+        SoccerFieldSpec spec = SoccerFieldSpec.localDefault();
+        assertTrue(spec.isStrictlyInBounds(0.0, 0.0, 1.5));
+        assertFalse(spec.isStrictlyInBounds(0.0, spec.halfWidth + 0.5, 1.5));
+        assertFalse(spec.isStrictlyInBounds(0.0, spec.halfWidth - 0.8, 1.5));
+        assertTrue(spec.isInsideOwnPenaltyBox(-spec.halfLength + 2.0, 0.0, SoccerFieldSpec.TEAM_RED));
+        assertFalse(spec.isInsideOwnPenaltyBox(0.0, 0.0, SoccerFieldSpec.TEAM_RED));
+        assertTrue(spec.isInsideOwnGoalBox(spec.halfLength - 1.5, 0.0, SoccerFieldSpec.TEAM_BLUE));
+    }
+
+    @Test
+    void scoreboardDurationAndLineupNbtAndInputGuardContractsHold() throws Exception {
+        String boardSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/core/match/ScoreboardBlockEntity.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(boardSrc.contains("\"SoccerRedLineup\""), "Must persist SoccerRedLineup to NBT");
+        assertTrue(boardSrc.contains("\"SoccerBlueLineup\""), "Must persist SoccerBlueLineup to NBT");
+        assertTrue(boardSrc.contains("\"SoccerPlayerIds\""), "Must sync SoccerPlayerIds for [Player]/[Maid] badges");
+        assertTrue(boardSrc.contains("RULE_SOCCER_DURATION"), "Must handle custom soccer duration via C2S rule channel");
+        assertTrue(boardSrc.contains("clampSoccerDurationSeconds(nbt.getInt(\"SoccerDuration\"))"),
+                "Must read exact [30..3600] SoccerDuration from NBT without enum truncation");
+
+        String screenSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/core/client/ScoreboardScreen.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(screenSrc.contains("soccerDurationField"), "ScoreboardScreen must host numeric duration TextFieldWidget");
+        assertTrue(screenSrc.contains("soccerLineupOpener"), "ScoreboardScreen must stay decoupled via opener callback");
+        assertFalse(screenSrc.contains("sport.soccer"), "ScoreboardScreen in core/ must NEVER import sport.soccer.*");
+        assertTrue(screenSrc.contains("GLFW.GLFW_KEY_ENTER"), "Duration input must commit on Enter");
+        assertTrue(screenSrc.contains("isDigitsOnly"), "Duration input must reject non-digit characters");
+
+        // Verify NbtCompound roundtrip helper directly (pure MC NBT class works headless without registry bootstrap)
+        NbtCompound nbt = new NbtCompound();
+        nbt.putInt("SoccerDuration", 3600);
+        assertEquals(3600, ScoreboardBlockEntity.clampSoccerDurationSeconds(nbt.getInt("SoccerDuration")));
+        nbt.putInt("SoccerDuration", 900);
+        assertEquals(900, ScoreboardBlockEntity.clampSoccerDurationSeconds(nbt.getInt("SoccerDuration")));
+    }
+}

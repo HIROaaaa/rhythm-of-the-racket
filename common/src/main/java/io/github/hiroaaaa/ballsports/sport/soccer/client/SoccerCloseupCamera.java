@@ -25,18 +25,20 @@ import net.minecraft.world.RaycastContext;
 public final class SoccerCloseupCamera {
     public static final int MIN_PREFERRED_DURATION_TICKS = 16;
     public static final int MAX_DURATION_TICKS = 24;
-    public static final int SLOWMO_MIN_DURATION_TICKS = 24;
-    public static final int SLOWMO_MAX_DURATION_TICKS = 30;
-    public static final double SLOWMO_CORE_TIME_SCALE = 0.34;
+    public static final int SLOWMO_MIN_DURATION_TICKS = 36;
+    public static final int SLOWMO_MAX_DURATION_TICKS = 46;
+    public static final int DEFAULT_SLOWMO_CORE_TICKS = 34;
+    public static final int DEFAULT_SLOWMO_RAMP_TICKS = 7;
+    public static final double SLOWMO_CORE_TIME_SCALE = 0.24;
     public static final double SLOWMO_ENTRY_RAMP_TICKS = 1.5;
-    public static final double SLOWMO_EXIT_RAMP_TICKS = 6.5;
+    public static final double SLOWMO_EXIT_RAMP_TICKS = 7.0;
     public static final double MAX_VIEWER_RANGE = 48.0;
     public static final double DEVIATION_MIN_COS = 0.25;
     public static final double DEVIATION_MIN_SPEED_RATIO = 0.20;
     public static final double DEVIATION_GRACE_TICKS = 4.0;
     public static final double EARLY_EXIT_BLEND_TICKS = 5.0;
     public static final double MIN_HOLD_BEFORE_GOAL_EXIT = 10.0;
-    public static final double MIN_HOLD_BEFORE_GOAL_EXIT_SLOWMO = 19.0;
+    public static final double MIN_HOLD_BEFORE_GOAL_EXIT_SLOWMO = 28.0;
 
     /** Immutable evaluated camera override returned to CameraMixin. */
     public static final class CameraOverride {
@@ -68,6 +70,7 @@ public final class SoccerCloseupCamera {
         private int durationTicks;
         private int predictedGoalTicks;
         private double slowMoCoreEndTicks;
+        private double slowMoCoreScale = SLOWMO_CORE_TIME_SCALE;
         private double impactX;
         private double impactY;
         private double impactZ;
@@ -88,7 +91,8 @@ public final class SoccerCloseupCamera {
         public static int computeDurationTicks(int predictedGoalTicks, boolean slowMo) {
             int safePred = Math.max(1, predictedGoalTicks);
             if (slowMo) {
-                return Math.max(SLOWMO_MIN_DURATION_TICKS, Math.min(SLOWMO_MAX_DURATION_TICKS, safePred + 14));
+                return Math.max(SLOWMO_MIN_DURATION_TICKS, Math.min(SLOWMO_MAX_DURATION_TICKS,
+                        DEFAULT_SLOWMO_CORE_TICKS + DEFAULT_SLOWMO_RAMP_TICKS));
             }
             return Math.max(MIN_PREFERRED_DURATION_TICKS, Math.min(MAX_DURATION_TICKS, safePred + 4));
         }
@@ -129,6 +133,10 @@ public final class SoccerCloseupCamera {
             return slowMoCoreEndTicks;
         }
 
+        public double slowMoCoreScale() {
+            return slowMoCoreScale;
+        }
+
         public void trigger(int shooterEntityId, int ballEntityId, byte kickActionId,
                             int predictedGoalTicks,
                             double impactX, double impactY, double impactZ,
@@ -143,6 +151,17 @@ public final class SoccerCloseupCamera {
                             double impactX, double impactY, double impactZ,
                             double velX, double velY, double velZ,
                             double nowTick, boolean slowMo) {
+            trigger(shooterEntityId, ballEntityId, kickActionId, predictedGoalTicks,
+                    impactX, impactY, impactZ, velX, velY, velZ, nowTick, slowMo,
+                    DEFAULT_SLOWMO_CORE_TICKS, DEFAULT_SLOWMO_RAMP_TICKS, SLOWMO_CORE_TIME_SCALE);
+        }
+
+        public void trigger(int shooterEntityId, int ballEntityId, byte kickActionId,
+                            int predictedGoalTicks,
+                            double impactX, double impactY, double impactZ,
+                            double velX, double velY, double velZ,
+                            double nowTick, boolean slowMo,
+                            int slowMoCoreTicks, int slowMoRampTicks, double coreScale) {
             if (predictedGoalTicks <= 0) {
                 return;
             }
@@ -153,10 +172,17 @@ public final class SoccerCloseupCamera {
             this.kickActionId = kickActionId;
             this.startTick = nowTick;
             this.predictedGoalTicks = predictedGoalTicks;
-            this.durationTicks = computeDurationTicks(predictedGoalTicks, slowMo);
-            this.slowMoCoreEndTicks = slowMo
-                    ? Math.max(18.0, this.durationTicks - SLOWMO_EXIT_RAMP_TICKS)
-                    : 0.0;
+            if (slowMo) {
+                int core = Math.max(20, Math.min(40, slowMoCoreTicks));
+                int ramp = Math.max(5, Math.min(10, slowMoRampTicks));
+                this.durationTicks = core + ramp;
+                this.slowMoCoreEndTicks = core;
+                this.slowMoCoreScale = Math.max(0.18, Math.min(0.50, coreScale));
+            } else {
+                this.durationTicks = computeDurationTicks(predictedGoalTicks, false);
+                this.slowMoCoreEndTicks = 0.0;
+                this.slowMoCoreScale = 1.0;
+            }
             this.impactX = impactX;
             this.impactY = impactY;
             this.impactZ = impactZ;
@@ -198,9 +224,10 @@ public final class SoccerCloseupCamera {
             if (!active || !slowMoEnabled) {
                 return 1.0;
             }
+            double coreScale = this.slowMoCoreScale;
             if (earlyExiting) {
                 double t = clamp01((nowTick - earlyExitStartTick) / EARLY_EXIT_BLEND_TICKS);
-                return SLOWMO_CORE_TIME_SCALE + (1.0 - SLOWMO_CORE_TIME_SCALE) * smoothstep(t);
+                return coreScale + (1.0 - coreScale) * smoothstep(t);
             }
             double elapsed = nowTick - startTick;
             if (elapsed < 0.0 || elapsed >= durationTicks) {
@@ -208,14 +235,14 @@ public final class SoccerCloseupCamera {
             }
             if (elapsed < SLOWMO_ENTRY_RAMP_TICKS) {
                 double t = smoothstep(elapsed / SLOWMO_ENTRY_RAMP_TICKS);
-                return 1.0 - (1.0 - SLOWMO_CORE_TIME_SCALE) * t;
+                return 1.0 - (1.0 - coreScale) * t;
             }
             if (elapsed <= slowMoCoreEndTicks) {
-                return SLOWMO_CORE_TIME_SCALE;
+                return coreScale;
             }
             double exitSpan = Math.max(1.0, durationTicks - slowMoCoreEndTicks);
             double t = smoothstep((elapsed - slowMoCoreEndTicks) / exitSpan);
-            return SLOWMO_CORE_TIME_SCALE + (1.0 - SLOWMO_CORE_TIME_SCALE) * t;
+            return coreScale + (1.0 - coreScale) * t;
         }
 
         /**
@@ -375,6 +402,17 @@ public final class SoccerCloseupCamera {
                                        int predictedGoalTicks,
                                        double impactX, double impactY, double impactZ,
                                        double velX, double velY, double velZ) {
+        onServerCloseup(mc, shooterEntityId, ballEntityId, kickActionId, predictedGoalTicks,
+                impactX, impactY, impactZ, velX, velY, velZ,
+                DEFAULT_SLOWMO_CORE_TICKS, DEFAULT_SLOWMO_RAMP_TICKS, (float) SLOWMO_CORE_TIME_SCALE);
+    }
+
+    public static void onServerCloseup(MinecraftClient mc,
+                                       int shooterEntityId, int ballEntityId, byte kickActionId,
+                                       int predictedGoalTicks,
+                                       double impactX, double impactY, double impactZ,
+                                       double velX, double velY, double velZ,
+                                       int slowMoCoreTicks, int slowMoRampTicks, float slowMoCoreScale) {
         if (mc == null || mc.world == null || mc.player == null || mc.currentScreen != null) {
             return;
         }
@@ -393,11 +431,12 @@ public final class SoccerCloseupCamera {
         double nowTick = mc.world.getTime();
         boolean slowMo = BallSportsClientSettings.isSoccerGoalCloseupSlowMoEnabled();
         STATE.trigger(shooterEntityId, ballEntityId, kickActionId, predictedGoalTicks,
-                impactX, impactY, impactZ, velX, velY, velZ, nowTick, slowMo);
-        // Stretch shooter & diving GK skeletal playback synchronously when slow-mo is active.
+                impactX, impactY, impactZ, velX, velY, velZ, nowTick, slowMo,
+                slowMoCoreTicks, slowMoRampTicks, slowMoCoreScale);
+        // Stretch shooter & diving GK skeletal playback synchronously with the server's ball-only slow-mo window!
         if (slowMo) {
             SoccerAnimationState.setSlowMoWindow(nowTick, nowTick + STATE.slowMoCoreEndTicks(),
-                    nowTick + STATE.durationTicks(), (float) SLOWMO_CORE_TIME_SCALE);
+                    nowTick + STATE.durationTicks(), (float) STATE.slowMoCoreScale());
         } else {
             SoccerAnimationState.clearSlowMoWindow();
         }
@@ -408,10 +447,10 @@ public final class SoccerCloseupCamera {
         }
         if (ballEnt instanceof SoccerBallEntity) {
             SoccerBallEntity ball = (SoccerBallEntity) ballEnt;
-            ball.markClientCloseupShot(Math.max(STATE.durationTicks(), predictedGoalTicks + 6));
+            ball.markClientCloseupShot(Math.max(STATE.durationTicks(), predictedGoalTicks + 8));
             if (slowMo) {
                 ball.beginClientSlowMoReplay(new Vec3d(velX, velY, velZ),
-                        nowTick, STATE.slowMoCoreEndTicks(), STATE.durationTicks(), SLOWMO_CORE_TIME_SCALE);
+                        nowTick, STATE.slowMoCoreEndTicks(), STATE.durationTicks(), STATE.slowMoCoreScale());
             }
         }
     }

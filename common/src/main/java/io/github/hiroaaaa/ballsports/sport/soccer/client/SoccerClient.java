@@ -80,6 +80,8 @@ public final class SoccerClient {
     private static int targetBallId = -1;
     private static int togglePresetCooldown;
     private static int tackleCooldown;
+    private static int gkDiveCooldown;
+    private static int syncedGkHolderId = -1;
     private static boolean remoteChargeSent;
 
     private static float prevYaw = Float.NaN;
@@ -174,10 +176,14 @@ public final class SoccerClient {
             float velX = buf.readFloat();
             float velY = buf.readFloat();
             float velZ = buf.readFloat();
+            int slowMoCoreTicks = buf.isReadable() ? buf.readVarInt() : SoccerCloseupCamera.DEFAULT_SLOWMO_CORE_TICKS;
+            int slowMoRampTicks = buf.isReadable() ? buf.readVarInt() : SoccerCloseupCamera.DEFAULT_SLOWMO_RAMP_TICKS;
+            float slowMoCoreScale = buf.isReadable() ? buf.readFloat() : (float) SoccerCloseupCamera.SLOWMO_CORE_TIME_SCALE;
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> SoccerCloseupCamera.onServerCloseup(
                     mc, shooterId, ballId, kickActionId, predictedGoalTicks,
-                    impactX, impactY, impactZ, velX, velY, velZ));
+                    impactX, impactY, impactZ, velX, velY, velZ,
+                    slowMoCoreTicks, slowMoRampTicks, slowMoCoreScale));
         });
 
         BallSportsServices.client().registerS2C(Soccer.ROSTER_CHANNEL, buf -> {
@@ -207,6 +213,8 @@ public final class SoccerClient {
 
         BallSportsServices.client().registerEndClientTick(SoccerClient::tick);
         BallSportsServices.client().registerClientDisconnect(SoccerClient::reset);
+        io.github.hiroaaaa.ballsports.core.client.ScoreboardScreen.setSoccerLineupOpener(
+                (parent, board) -> new SoccerLineupScreen(parent, board));
     }
 
     public static void reset() {
@@ -217,6 +225,8 @@ public final class SoccerClient {
         targetBallId = -1;
         togglePresetCooldown = 0;
         tackleCooldown = 0;
+        gkDiveCooldown = 0;
+        syncedGkHolderId = -1;
         remoteChargeSent = false;
         cachedHudBall = null;
         cachedActive = false;
@@ -433,6 +443,53 @@ public final class SoccerClient {
         return mc.world.isChunkLoaded(pos) && mc.world.getBlockState(pos).getBlock() instanceof ScoreboardBlock;
     }
 
+    public static boolean isGkHoldLocalPlayer(MinecraftClient mc, SoccerBallEntity ball) {
+        return mc != null && mc.player != null && ball != null
+                && ball.packedMode() == 5
+                && ball.carrierEntityId() == mc.player.getId();
+    }
+
+    /** True when the local player is inside their own penalty box and a live ball threatens goal -> LMB/RMB dives! */
+    public static boolean isGkDiveCandidate(MinecraftClient mc, SoccerBallEntity ball) {
+        if (mc == null || mc.player == null || ball == null || !ball.isFieldBound()) {
+            return false;
+        }
+        if (ball.packedMode() == 4 || ball.packedMode() == 5 || ball.carrierEntityId() == mc.player.getId()) {
+            return false;
+        }
+        SoccerFieldSpec spec = ball.fieldSpec();
+        double pu = spec.toLocalU(mc.player.getX(), mc.player.getZ());
+        double pw = spec.toLocalW(mc.player.getX(), mc.player.getZ());
+        int team = teamOfClientEntity(mc.player.getId());
+        if (team == SoccerFieldSpec.TEAM_NONE) {
+            team = pu <= 0.0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+        }
+        if (!spec.isInsideOwnPenaltyBox(pu, pw, team)) {
+            return false;
+        }
+        double bu = spec.toLocalU(ball.getX(), ball.getZ());
+        double bw = spec.toLocalW(ball.getX(), ball.getZ());
+        Vec3d vel = ball.getWorldVelocityMs();
+        double bvu = spec.vecToLocalU(vel.x, vel.z);
+        double ownGoalU = team == SoccerFieldSpec.TEAM_RED ? -spec.halfLength : spec.halfLength;
+        double distToBall = Math.hypot(bu - pu, bw - pw);
+        boolean approachingOwnGoal = ((ownGoalU - bu) * bvu > 0.35)
+                && vel.horizontalLength() > 4.2
+                && Math.abs(bu - ownGoalU) <= spec.penaltyAreaDepth + 14.0;
+        boolean lowMidInBox = spec.isInsideOwnPenaltyBox(bu, bw, team)
+                && distToBall >= 1.25 && distToBall <= 9.5;
+        return approachingOwnGoal || lowMidInBox;
+    }
+
+    private static float resolveDiveSideHint(MinecraftClient mc) {
+        if (mc == null || mc.options == null) return 0.0F;
+        boolean left = mc.options.leftKey.isPressed();
+        boolean right = mc.options.rightKey.isPressed();
+        if (right && !left) return 1.0F;
+        if (left && !right) return -1.0F;
+        return 0.0F;
+    }
+
     public static boolean isTackleTarget(MinecraftClient mc, SoccerBallEntity ball) {
         if (mc == null || mc.player == null || ball == null) {
             return false;
@@ -507,6 +564,20 @@ public final class SoccerClient {
             }
             return true;
         }
+        SoccerBallEntity hudBall = cachedHudBall(mc);
+        // Local player holding ball in GK_HOLD: LMB executes high/long drop-kick punt upfield!
+        if (isGkHoldLocalPlayer(mc, hudBall)) {
+            sendRawAction(mc, hudBall.getId(), Soccer.ACTION_GK_PUNT, 0.78F, 0.0F);
+            return true;
+        }
+        // Defending inside own penalty box as goalkeeper: LMB triggers lateral diving save!
+        if (isGkDiveCandidate(mc, hudBall) && !isTackleTarget(mc, hudBall)) {
+            if (gkDiveCooldown <= 0) {
+                gkDiveCooldown = Soccer.PLAYER_GK_DIVE_COOLDOWN_TICKS;
+                sendRawAction(mc, hudBall.getId(), Soccer.ACTION_GK_DIVE, resolveDiveSideHint(mc), 0.0F);
+            }
+            return true;
+        }
         SoccerBallEntity ball = kickTarget(mc);
         if (ball == null) {
             // Still guard turf-breaking when inside pitch bare-handed or holding soccer ball.
@@ -569,6 +640,20 @@ public final class SoccerClient {
                 && ((net.minecraft.util.hit.EntityHitResult) mc.crosshairTarget).getEntity() instanceof SoccerBallEntity) {
             return false;
         }
+        SoccerBallEntity hudBall = cachedHudBall(mc);
+        // Local player holding ball in GK_HOLD: RMB executes directional hand throw to in-bounds teammate!
+        if (isGkHoldLocalPlayer(mc, hudBall)) {
+            sendRawAction(mc, hudBall.getId(), Soccer.ACTION_GK_THROW, 0.68F, 0.0F);
+            return true;
+        }
+        // Defending inside own penalty box as goalkeeper: RMB triggers lateral diving save!
+        if (isGkDiveCandidate(mc, hudBall)) {
+            if (gkDiveCooldown <= 0) {
+                gkDiveCooldown = Soccer.PLAYER_GK_DIVE_COOLDOWN_TICKS;
+                sendRawAction(mc, hudBall.getId(), Soccer.ACTION_GK_DIVE, resolveDiveSideHint(mc), 0.0F);
+            }
+            return true;
+        }
         SoccerBallEntity ball = kickTarget(mc);
         if (ball != null) {
             if (!chargingPass) {
@@ -581,7 +666,6 @@ public final class SoccerClient {
             return true;
         }
         // Context-sensitive bare-handed RMB away from ball ONLY during an actively playing 3v3/5v5 match.
-        SoccerBallEntity hudBall = cachedHudBall(mc);
         if (hudBall != null && shouldInterceptContextCall(hudBall.matchModeId(), hudBall.matchHudMeta(), false)) {
             sendContextCall(mc, hudBall.getId());
             return true;
@@ -595,6 +679,9 @@ public final class SoccerClient {
         }
         if (tackleCooldown > 0) {
             tackleCooldown--;
+        }
+        if (gkDiveCooldown > 0) {
+            gkDiveCooldown--;
         }
         if (mc == null || mc.player == null || mc.world == null || mc.currentScreen != null) {
             if (remoteChargeSent && mc != null && mc.player != null) {
@@ -617,6 +704,17 @@ public final class SoccerClient {
 
         SoccerBallEntity nearby = Soccer.findNearbyBall(mc.player, 76.0);
         cachedHudBall = nearby;
+        if (nearby != null && nearby.packedMode() == 5 && nearby.carrierEntityId() >= 0) {
+            int hid = nearby.carrierEntityId();
+            if (syncedGkHolderId >= 0 && syncedGkHolderId != hid) {
+                SoccerAnimationState.setGkHold(syncedGkHolderId, false, mc.world.getTime());
+            }
+            SoccerAnimationState.setGkHold(hid, true, mc.world.getTime());
+            syncedGkHolderId = hid;
+        } else if (syncedGkHolderId >= 0) {
+            SoccerAnimationState.setGkHold(syncedGkHolderId, false, mc.world.getTime());
+            syncedGkHolderId = -1;
+        }
         if (nearby == null) {
             cachedActive = false;
         } else if (nearby.isFieldBound()) {

@@ -208,9 +208,20 @@ public final class SoccerPhysics {
      */
     public static void stepTick(BallState state, SoccerFieldSpec field, boolean detectGoals,
                                 boolean allowOutOfBounds, List<Event> outEvents, Scratch scratch) {
+        stepTickScaled(state, field, detectGoals, allowOutOfBounds, 1.0, outEvents, scratch);
+    }
+
+    /**
+     * Time-scaled authoritative server tick supporting ball-only local slow-motion during
+     * guaranteed-goal closeups without modifying global server TPS / ServerTickRateManager.
+     */
+    public static void stepTickScaled(BallState state, SoccerFieldSpec field, boolean detectGoals,
+                                      boolean allowOutOfBounds, double timeScale,
+                                      List<Event> outEvents, Scratch scratch) {
         outEvents.clear();
-        int steps = computeSubsteps(state.speed(), field.ballRadius);
-        double dt = TICK_DT / steps;
+        double safeScale = Math.max(0.05, Math.min(2.0, timeScale));
+        int steps = Math.max(4, computeSubsteps(state.speed() * safeScale, field.ballRadius));
+        double dt = (TICK_DT * safeScale) / steps;
         for (int i = 0; i < steps; i++) {
             stepSubstep(state, field, dt, detectGoals, allowOutOfBounds, outEvents, scratch);
         }

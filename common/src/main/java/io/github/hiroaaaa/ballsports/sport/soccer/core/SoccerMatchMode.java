@@ -102,6 +102,8 @@ public final class SoccerMatchMode {
         SET_PIECE_RESET
     }
 
+    public static final int MIN_MATCH_DURATION_SECONDS = 30;
+    public static final int MAX_MATCH_DURATION_SECONDS = 3600;
     public static final int DEFAULT_MATCH_DURATION_TICKS = 20 * 120;
     public static final int DEFAULT_PENALTY_ROUNDS = 5;
     public static final int PENALTY_AIM_TIMEOUT_TICKS = 20 * 12;
@@ -236,7 +238,7 @@ public final class SoccerMatchMode {
         currentTurnTeam = kickoffTeam;
         phase = Phase.KICKOFF_HOLD;
         kickoffHoldTicks = KICKOFF_HOLD_TICKS;
-        int sec = Math.max(30, Math.min(600, durationSeconds));
+        int sec = Math.max(MIN_MATCH_DURATION_SECONDS, Math.min(MAX_MATCH_DURATION_SECONDS, durationSeconds));
         remainingTicks = sec * 20;
     }
 
@@ -489,7 +491,7 @@ public final class SoccerMatchMode {
 
     /**
      * Packs compact match metadata into a single 32-bit int for DataTracker HUD sync:
-     * bits 0..10  : timer seconds (3v3/5v5, 0..2047) OR round (penalty, 1..2047)
+     * bits 0..10  : timer seconds low 11 bits (or penalty round)
      * bits 11..13 : phase id low 3 bits
      * bit  14     : turn/kickoff/restart team is BLUE (1) or RED (0)
      * bit  15     : suddenDeath flag
@@ -497,11 +499,13 @@ public final class SoccerMatchMode {
      * bits 18..20 : lastPenaltyOutcome (0..7)
      * bit  21     : phase id bit 3 (supports phases 0..15)
      * bits 22..23 : restartType (0=NONE, 1=THROW_IN, 2=CORNER_KICK, 3=GOAL_KICK)
+     * bits 24..25 : timer seconds high 2 bits (13 bits total -> 0..8191s, safely covering 3600s / 60:00)
      */
     public int packHudMeta() {
-        int val = mode == Mode.PENALTY_SHOOTOUT
-                ? Math.min(2047, currentRound())
-                : Math.min(2047, remainingSeconds());
+        int timerVal = mode == Mode.PENALTY_SHOOTOUT
+                ? Math.max(0, Math.min(8191, currentRound()))
+                : Math.max(0, Math.min(8191, remainingSeconds()));
+        int val = (timerVal & 0x7FF) | (((timerVal >>> 11) & 0x3) << 24);
         val |= (phase.id & 0x7) << 11;
         if ((phase.id & 0x8) != 0) {
             val |= (1 << 21);
@@ -519,7 +523,9 @@ public final class SoccerMatchMode {
         return val;
     }
 
-    public static int unpackTimerOrRound(int meta) { return meta & 0x7FF; }
+    public static int unpackTimerOrRound(int meta) {
+        return (meta & 0x7FF) | (((meta >>> 24) & 0x3) << 11);
+    }
     public static Phase unpackPhase(int meta) {
         int id = ((meta >>> 11) & 0x7) | (((meta >>> 21) & 1) << 3);
         return Phase.byId(id);

@@ -18,24 +18,65 @@ public final class SoccerGoalPredictor {
     public static final double MIN_DIST_FROM_GOAL_SLOW_SHOT = 0.0;
     public static final double FAST_CLOSE_SHOT_SPEED_MS = 10.0;
 
-    /** Standard Speed I human player sprint speed (m/s). */
-    public static final double PLAYER_SPEED_I_SPRINT_MS = 6.70;
-    public static final double PLAYER_OUTFIELD_REACT_TICKS = 3.5;
-    public static final double PLAYER_GK_REACT_TICKS = 3.5;
+    /** Standard Speed II human player sprint speed (m/s). */
+    public static final double PLAYER_SPEED_II_SPRINT_MS = 7.86;
+    /** Alias preserved for legacy callers. */
+    public static final double PLAYER_SPEED_I_SPRINT_MS = PLAYER_SPEED_II_SPRINT_MS;
+    public static final double PLAYER_OUTFIELD_REACT_TICKS = 3.0;
+    public static final double PLAYER_GK_REACT_TICKS = 3.0;
     public static final double PLAYER_BLOCK_RADIUS = SoccerPossessionState.ACQUIRE_RADIUS + 0.06;
     public static final double PLAYER_BLOCK_HEIGHT = 2.15;
-    public static final double PLAYER_GK_LATERAL_SPEED_MS = 5.60;
-    public static final double PLAYER_GK_REACH_RADIUS = 1.85;
-    public static final double PLAYER_GK_MAX_HEIGHT = 2.40;
+    public static final double PLAYER_GK_LATERAL_SPEED_MS = 6.70;
+    public static final double PLAYER_GK_REACH_RADIUS = 2.65;
+    public static final double PLAYER_GK_MAX_HEIGHT = 2.45;
 
     public static final double MAID_BLOCK_RADIUS = SoccerPossessionState.ACQUIRE_RADIUS;
     public static final double MAID_BLOCK_HEIGHT = 1.95;
-    public static final double MAID_GK_REACH_RADIUS = 1.55;
-    public static final double MAID_GK_MAX_HEIGHT = 2.30;
-    private static final double MAID_OUTFIELD_PURSUIT_EFFICIENCY = 0.56;
-    private static final double PLAYER_OUTFIELD_PURSUIT_EFFICIENCY = 0.74;
-    private static final double MAID_GK_LATERAL_EFFICIENCY = 0.58;
-    private static final double PLAYER_GK_LATERAL_EFFICIENCY = 0.78;
+    public static final double MAID_GK_REACH_RADIUS = 2.25;
+    public static final double MAID_GK_MAX_HEIGHT = 2.45;
+    public static final double GK_HOLD_CATCH_RADIUS = 2.20;
+    public static final double GK_HOLD_CATCH_HEIGHT = 2.30;
+    public static final double GK_HOLD_MAX_CATCH_SPEED_MS = 19.0;
+    private static final double MAID_OUTFIELD_PURSUIT_EFFICIENCY = 0.85;
+    private static final double PLAYER_OUTFIELD_PURSUIT_EFFICIENCY = 0.90;
+    private static final double MAID_GK_LATERAL_EFFICIENCY = 0.94;
+    private static final double PLAYER_GK_LATERAL_EFFICIENCY = 0.96;
+
+    /** Authoritative 5-tier maid sprint speed caps (m/s), shared 1:1 with SoccerRoleExecutor. */
+    public static double maidOutfieldSprintSpeedMs(int difficulty) {
+        switch (difficulty) {
+            case 0: return 5.40; // EASY
+            case 1: return 6.10; // NORMAL
+            case 2: return 6.80; // HARD
+            case 3: return 7.35; // LUNATIC
+            case 4: return 7.85; // GODLIKE (matches Speed II player ~7.86 m/s)
+            default: return 6.10;
+        }
+    }
+
+    /** Authoritative 5-tier maid GK lateral movement caps (m/s), shared 1:1 with SoccerRoleExecutor. */
+    public static double maidGkSpeedMs(int difficulty) {
+        switch (difficulty) {
+            case 0: return 4.40; // EASY
+            case 1: return 5.00; // NORMAL
+            case 2: return 5.60; // HARD
+            case 3: return 6.20; // LUNATIC
+            case 4: return 6.70; // GODLIKE
+            default: return 5.00;
+        }
+    }
+
+    /** Authoritative 5-tier maid GK lateral dive reach (m), shared 1:1 with SoccerRoleExecutor & SoccerMaidCoordinator. */
+    public static double maidGkDiveReach(int difficulty) {
+        switch (difficulty) {
+            case 0: return 2.00; // EASY
+            case 1: return 2.25; // NORMAL
+            case 2: return 2.55; // HARD
+            case 3: return 2.85; // LUNATIC
+            case 4: return 3.10; // GODLIKE
+            default: return 2.25;
+        }
+    }
 
     private SoccerGoalPredictor() {
     }
@@ -89,7 +130,7 @@ public final class SoccerGoalPredictor {
                                                       double vu, double vw,
                                                       double facingU, double facingW) {
             return new DefenderSnapshot(u, y, w, vu, vw, facingU, facingW,
-                    false, true, PLAYER_SPEED_I_SPRINT_MS, PLAYER_OUTFIELD_REACT_TICKS,
+                    false, true, PLAYER_SPEED_II_SPRINT_MS, PLAYER_OUTFIELD_REACT_TICKS,
                     PLAYER_BLOCK_RADIUS, PLAYER_BLOCK_HEIGHT,
                     PLAYER_GK_LATERAL_SPEED_MS, PLAYER_GK_REACH_RADIUS, PLAYER_GK_MAX_HEIGHT);
         }
@@ -98,7 +139,7 @@ public final class SoccerGoalPredictor {
                                                 double vu, double vw,
                                                 double facingU, double facingW) {
             return new DefenderSnapshot(u, y, w, vu, vw, facingU, facingW,
-                    true, true, PLAYER_SPEED_I_SPRINT_MS, PLAYER_GK_REACT_TICKS,
+                    true, true, PLAYER_SPEED_II_SPRINT_MS, PLAYER_GK_REACT_TICKS,
                     PLAYER_BLOCK_RADIUS, PLAYER_BLOCK_HEIGHT,
                     PLAYER_GK_LATERAL_SPEED_MS, PLAYER_GK_REACH_RADIUS, PLAYER_GK_MAX_HEIGHT);
         }
@@ -111,7 +152,7 @@ public final class SoccerGoalPredictor {
             return new DefenderSnapshot(u, y, w, vu, vw, facingU, facingW,
                     false, false, maxSpeedMs, react,
                     MAID_BLOCK_RADIUS, MAID_BLOCK_HEIGHT,
-                    maxSpeedMs, MAID_GK_REACH_RADIUS, MAID_GK_MAX_HEIGHT);
+                    maxSpeedMs, maidGkDiveReach(difficulty), MAID_GK_MAX_HEIGHT);
         }
 
         public static DefenderSnapshot maidGk(double u, double y, double w,
@@ -119,29 +160,32 @@ public final class SoccerGoalPredictor {
                                               double facingU, double facingW,
                                               double gkLateralSpeedMs, int difficulty) {
             double react = maidGkReactionTicks(difficulty);
+            double diveReach = maidGkDiveReach(difficulty);
             return new DefenderSnapshot(u, y, w, vu, vw, facingU, facingW,
                     true, false, gkLateralSpeedMs, react,
                     MAID_BLOCK_RADIUS, MAID_BLOCK_HEIGHT,
-                    gkLateralSpeedMs, MAID_GK_REACH_RADIUS, MAID_GK_MAX_HEIGHT);
+                    gkLateralSpeedMs, diveReach, MAID_GK_MAX_HEIGHT);
         }
 
         public static double maidOutfieldReactionTicks(int difficulty) {
             switch (difficulty) {
                 case 0: return 5.5;
-                case 2: return 3.8;
-                case 3: return 3.2;
-                case 4: return 2.8;
+                case 2: return 3.6;
+                case 3: return 2.8;
+                case 4: return 2.2;
                 default: return 4.5;
             }
         }
 
+        /** Authoritative 5-tier maid GK dive reaction delay (ticks), shared 1:1 with runtime GK AI. */
         public static double maidGkReactionTicks(int difficulty) {
             switch (difficulty) {
-                case 0: return 6.0;
-                case 2: return 4.0;
-                case 3: return 3.5;
-                case 4: return 3.0;
-                default: return 5.0;
+                case 0: return 11.0; // EASY
+                case 1: return 8.0;  // NORMAL
+                case 2: return 5.0;  // HARD
+                case 3: return 3.0;  // LUNATIC
+                case 4: return 2.0;  // GODLIKE
+                default: return 8.0;
             }
         }
     }
@@ -383,56 +427,66 @@ public final class SoccerGoalPredictor {
         double maxGkY = gk.gkMaxHeight + field.ballRadius;
         double reactSec = Math.max(0.0, gk.reactionDelayTicks) * SoccerPhysics.TICK_DT;
         double lateralEfficiency = gk.isPlayer ? PLAYER_GK_LATERAL_EFFICIENCY : MAID_GK_LATERAL_EFFICIENCY;
+        int defTeam = targetGoalU >= 0.0 ? SoccerFieldSpec.TEAM_BLUE : SoccerFieldSpec.TEAM_RED;
 
-        // 1. Direct body/close-range intercept check only along the goalkeeper's immediate plane.
+        // 1. Direct body, small-box GK_HOLD catch, and close-range diving intercept along the ball path.
         for (int t = 1; t <= goalTick; t++) {
             double bu = sc.trajU[t];
             double by = sc.trajY[t];
             double bw = sc.trajW[t];
+            double bSpd = sc.trajSpeed[t];
             if (by > maxGkY) {
                 continue;
             }
-            if (Math.hypot(bu - gk.u, bw - gk.w) <= 0.72) {
-                return "BLOCKED_BY_GK_BODY";
+            if (Math.hypot(bu - gk.u, bw - gk.w) <= 0.88) {
+                return "BLOCKED_BY_GK";
             }
-            if (Math.abs(bu - gk.u) <= 2.4 && Math.abs(bu - targetGoalU) <= field.penaltyAreaDepth + 0.5) {
-                double elapsedSec = t * SoccerPhysics.TICK_DT;
-                double moveSec = Math.max(0.0, elapsedSec - reactSec);
-                double driftSec = Math.min(elapsedSec, reactSec) * 0.45;
-                double baseU = gk.u + gk.vu * driftSec;
-                double baseW = gk.w + gk.vw * driftSec;
-                double reach = gk.gkLateralSpeedMs * lateralEfficiency * moveSec + Math.min(0.88, gk.gkReachRadius * 0.55);
+            double elapsedSec = t * SoccerPhysics.TICK_DT;
+            double moveSec = Math.max(0.0, elapsedSec - reactSec);
+            double driftSec = Math.min(elapsedSec, reactSec) * 0.55;
+            double baseU = gk.u + gk.vu * driftSec;
+            double baseW = gk.w + gk.vw * driftSec;
+            double moveDist = gk.gkLateralSpeedMs * lateralEfficiency * moveSec;
+
+            // Small-box GK_HOLD catch check (1:1 with runtime GK_HOLD pickup envelope <= 2.2m, y <= 2.3m).
+            if (field.isInsideOwnGoalBox(bu, bw, defTeam)
+                    && by <= GK_HOLD_CATCH_HEIGHT + field.ballRadius
+                    && bSpd <= GK_HOLD_MAX_CATCH_SPEED_MS + 1.0) {
+                if (Math.hypot(bu - baseU, bw - baseW) <= moveDist + GK_HOLD_CATCH_RADIUS * 0.95) {
+                    return "BLOCKED_BY_GK";
+                }
+            }
+
+            if (Math.abs(bu - gk.u) <= 2.6 && Math.abs(bu - targetGoalU) <= field.penaltyAreaDepth + 0.8) {
+                double reach = moveDist + Math.min(1.25, gk.gkReachRadius * 0.55);
                 if (Math.hypot(bu - baseU, bw - baseW) <= reach) {
-                    return "INTERCEPTED_BY_GK";
+                    return "BLOCKED_BY_GK";
                 }
             }
         }
 
-        // 2. Goal-line dive & vertical save envelope check at goal crossing time.
+        // 2. Goal-line run + real lateral dive envelope check at goal crossing time (1:1 with runtime dive).
         if (Math.abs(gk.u - targetGoalU) > field.penaltyAreaDepth + 4.5) {
             return null;
         }
         double elapsedSec = goalTick * SoccerPhysics.TICK_DT;
         double moveSec = Math.max(0.0, elapsedSec - reactSec);
-        double driftSec = Math.min(elapsedSec, reactSec) * 0.45;
+        double driftSec = Math.min(elapsedSec, reactSec) * 0.55;
         double gkU = gk.u + gk.vu * driftSec;
         double gkW = gk.w + gk.vw * driftSec;
 
         double shiftDist = gk.gkLateralSpeedMs * lateralEfficiency * moveSec;
         double residualW = Math.max(0.0, Math.abs(impactW - gkW) - shiftDist);
-        double residualU = Math.max(0.0, Math.abs(targetGoalU - gkU) - (1.25 + shiftDist * 0.45));
+        double residualU = Math.max(0.0, Math.abs(targetGoalU - gkU) - (1.60 + shiftDist * 0.50));
 
-        double cornerRatio = Math.min(1.0, Math.abs(impactW) / Math.max(0.5, field.halfGoalWidth));
-        double speedExcess = Math.max(0.0, impactSpeed - 17.0);
-        double upperFactor = impactY > 1.45 ? Math.min(1.0, (impactY - 1.45) / 1.15) : 0.0;
-        double reachShrink = Math.min(0.65, speedExcess * 0.032 + upperFactor * cornerRatio * 0.40);
+        // 2D dive reach envelope combining horizontal lunge & upper-corner stretch height.
+        double vertStretch = Math.max(0.0, impactY - 1.25);
+        double diveDist = Math.hypot(residualW, vertStretch * 0.85);
+        double speedBonusMargin = impactSpeed > 26.0 ? Math.min(0.16, (impactSpeed - 26.0) * 0.02) : 0.0;
+        double effectiveDiveReach = Math.max(0.85, gk.gkReachRadius + 0.12 - speedBonusMargin);
 
-        double effReach = Math.max(0.55, gk.gkReachRadius - reachShrink);
-        double diveExtensionRatio = Math.min(1.0, residualW / Math.max(0.55, gk.gkReachRadius));
-        double effHeight = Math.max(1.70, gk.gkMaxHeight - diveExtensionRatio * 0.38);
-
-        if (residualU <= 1.25 && impactY <= effHeight + field.ballRadius && residualW <= effReach) {
-            return "SAVEABLE_BY_GK";
+        if (residualU <= 1.60 && impactY <= maxGkY && diveDist <= effectiveDiveReach) {
+            return "BLOCKED_BY_GK";
         }
         return null;
     }

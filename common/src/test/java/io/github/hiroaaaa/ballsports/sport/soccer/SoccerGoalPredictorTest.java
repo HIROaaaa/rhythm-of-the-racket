@@ -129,32 +129,42 @@ public class SoccerGoalPredictorTest {
                 routineShot, field, SoccerFieldSpec.TEAM_RED, Collections.singletonList(closeDef));
         assertFalse(blockedRes.willScore, "Interceptable defender on path must suppress closeup");
 
-        // Centered GK at u=20.8, w=0.0 easily saves routine center shot -> willScore = false!
-        DefenderSnapshot centeredGk = DefenderSnapshot.maidGk(20.8, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 4.0, 1);
+        // Centered GK at u=20.8, w=0.0 easily saves routine center shot AND reachable diving shots -> BLOCKED_BY_GK!
+        DefenderSnapshot centeredGk = DefenderSnapshot.maidGk(20.8, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 5.0, 1);
         PredictionResult savedRes = SoccerGoalPredictor.predict(
                 routineShot, field, SoccerFieldSpec.TEAM_RED, Collections.singletonList(centeredGk));
         assertFalse(savedRes.willScore, "Centered GK covering shot must suppress closeup");
+        assertEquals("BLOCKED_BY_GK", savedRes.reason);
+
+        // 1:1 Dive-reach alignment: reachable lateral shot (within maid dive reach 2.25m + lateral shift) MUST be rejected!
+        SoccerPhysics.BallState diveSaveable = new SoccerPhysics.BallState();
+        diveSaveable.setPosition(10.0, 0.35, 0.0);
+        diveSaveable.setVelocity(20.0, 2.2, 2.8);
+        PredictionResult diveBlocked = SoccerGoalPredictor.predict(
+                diveSaveable, field, SoccerFieldSpec.TEAM_RED, Collections.singletonList(centeredGk));
+        assertFalse(diveBlocked.willScore, "Shot inside real GK dive reach must NOT falsely play closeup");
+        assertEquals("BLOCKED_BY_GK", diveBlocked.reason);
 
         // Out-of-position GK at w=-2.2 vs 29 m/s thunderbolt into far top-right corner (+2.35, y~2.1) -> GUARANTEED GOAL!
         SoccerPhysics.BallState cornerRocket = new SoccerPhysics.BallState();
         cornerRocket.setPosition(10.0, 0.35, 0.2);
         cornerRocket.setVelocity(29.0, 5.4, 5.2);
-        DefenderSnapshot displacedGk = DefenderSnapshot.maidGk(20.8, 0.0, -2.2, 0.0, 0.0, -1.0, 0.0, 4.0, 1);
-        DefenderSnapshot trailingDef = DefenderSnapshot.maidOutfield(7.0, 0.0, -5.0, 0.0, 0.0, 1.0, 0.0, 4.9, 1);
+        DefenderSnapshot displacedGk = DefenderSnapshot.maidGk(20.8, 0.0, -2.2, 0.0, 0.0, -1.0, 0.0, 5.0, 1);
+        DefenderSnapshot trailingDef = DefenderSnapshot.maidOutfield(7.0, 0.0, -5.0, 0.0, 0.0, 1.0, 0.0, 6.1, 1);
         PredictionResult screamerRes = SoccerGoalPredictor.predict(
                 cornerRocket, field, SoccerFieldSpec.TEAM_RED, Arrays.asList(displacedGk, trailingDef));
         assertTrue(screamerRes.willScore,
                 "Far top-corner thunderbolt beyond displaced GK envelope must trigger closeup, got: " + screamerRes.reason);
         assertEquals("GUARANTEED_GOAL", screamerRes.reason);
 
-        // Crisp 25 m/s shot into the upper corner (+2.3m) against a centered maid GK must ALSO pass (not over-filtered!).
-        SoccerPhysics.BallState sharpCornerShot = new SoccerPhysics.BallState();
-        sharpCornerShot.setPosition(11.0, 0.35, 0.0);
-        sharpCornerShot.setVelocity(25.0, 4.6, 5.2);
+        // Unstoppable 33 m/s top-corner screamer from edge of box exceeding centered NORMAL GK's dive reach -> GUARANTEED GOAL!
+        SoccerPhysics.BallState topBinScream = new SoccerPhysics.BallState();
+        topBinScream.setPosition(14.5, 0.45, 0.2);
+        topBinScream.setVelocity(32.5, 8.8, 9.8);
         PredictionResult sharpRes = SoccerGoalPredictor.predict(
-                sharpCornerShot, field, SoccerFieldSpec.TEAM_RED, Collections.singletonList(centeredGk));
+                topBinScream, field, SoccerFieldSpec.TEAM_RED, Collections.singletonList(centeredGk));
         assertTrue(sharpRes.willScore,
-                "Blistering corner shot past centered maid GK must trigger closeup, got: " + sharpRes.reason);
+                "Unstoppable top-corner screamer beyond GK dive envelope must trigger closeup, got: " + sharpRes.reason);
     }
 
     @Test

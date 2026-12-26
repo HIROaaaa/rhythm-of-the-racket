@@ -22,11 +22,14 @@ public final class SoccerAnimationState {
         KICK_PASS(6, 9),
         TACKLE_LUNGE(7, 12),
         HEADER(8, 11),
-        GK_DIVE(9, 15),
+        GK_DIVE(9, 16),
         CLOSEUP_SHOOT(10, 14),
         CLOSEUP_VOLLEY(11, 14),
         CLOSEUP_HEADER(12, 13),
-        CELEBRATE_CHEER(13, 40);
+        CELEBRATE_CHEER(13, 40),
+        GK_HOLD(14, 0),
+        GK_THROW(15, 14),
+        DRIBBLE_GOAL(16, 16);
 
         public final byte id;
         public final int durationTicks;
@@ -66,6 +69,8 @@ public final class SoccerAnimationState {
         public float leftLegPitch;
         public float leftLegYaw;
         public float leftLegRoll;
+        public float bodyDropY;
+        public boolean hasPivotDrop;
         public float weight;
         public Action action = Action.NONE;
         public boolean rightFoot = true;
@@ -89,6 +94,8 @@ public final class SoccerAnimationState {
             leftLegPitch = 0.0F;
             leftLegYaw = 0.0F;
             leftLegRoll = 0.0F;
+            bodyDropY = 0.0F;
+            hasPivotDrop = false;
             weight = 0.0F;
             action = Action.NONE;
             rightFoot = true;
@@ -107,6 +114,10 @@ public final class SoccerAnimationState {
         float chargeRatio;
         boolean chargeRightFoot = true;
         double chargeExpireTick;
+
+        boolean gkHolding;
+        double gkHoldStartTick;
+        double gkHoldExpireTick;
     }
 
     /** Isolated per-instance tracker (used both by production singleton and unit tests). */
@@ -176,6 +187,10 @@ public final class SoccerAnimationState {
                 setCharge(entityId, intensity >= 0.0F, intensity, footFlag >= 0, nowTick);
                 return;
             }
+            if (action == Action.GK_HOLD) {
+                setGkHold(entityId, intensity >= 0.0F, nowTick);
+                return;
+            }
             boolean useRight;
             if (footFlag > 0) {
                 useRight = true;
@@ -190,14 +205,38 @@ public final class SoccerAnimationState {
             t.durationTicks = Math.max(1, action.durationTicks);
             t.intensity = clamp01(intensity <= 0.0F ? 0.6F : intensity);
             t.rightFoot = useRight;
+            if (action == Action.GK_THROW || action == Action.KICK_SHOOT || action == Action.KICK_LOB) {
+                t.gkHolding = false;
+            }
             if (action == Action.KICK_SHOOT || action == Action.KICK_LOB
                     || action == Action.KICK_PASS || action == Action.HEADER
-                    || action == Action.TACKLE_LUNGE
+                    || action == Action.TACKLE_LUNGE || action == Action.GK_THROW
+                    || action == Action.DRIBBLE_GOAL
                     || action == Action.CLOSEUP_SHOOT || action == Action.CLOSEUP_VOLLEY
                     || action == Action.CLOSEUP_HEADER) {
                 t.charging = false;
                 t.chargeRatio = 0.0F;
             }
+        }
+
+        public void setGkHold(int entityId, boolean active, double nowTick) {
+            if (!active) {
+                Track existing = tracks.get(Integer.valueOf(entityId));
+                if (existing != null) {
+                    existing.gkHolding = false;
+                }
+                return;
+            }
+            if (tracks.size() > MAX_TRACKED_ENTITIES) {
+                pruneExpired(nowTick);
+            }
+            Track t = tracks.computeIfAbsent(Integer.valueOf(entityId), k -> new Track());
+            if (!t.gkHolding) {
+                t.gkHoldStartTick = nowTick;
+            }
+            t.gkHolding = true;
+            t.gkHoldExpireTick = nowTick + 95.0;
+            t.charging = false;
         }
 
         public void setCharge(int entityId, boolean active, float ratio, boolean rightFoot, double nowTick) {
@@ -224,7 +263,7 @@ public final class SoccerAnimationState {
             if (t == null) {
                 return Action.NONE;
             }
-            if (t.action != Action.NONE && t.action != Action.CHARGE_WINDUP) {
+            if (t.action != Action.NONE && t.action != Action.CHARGE_WINDUP && t.action != Action.GK_HOLD) {
                 double elapsed = effectiveElapsed(t.startTick, nowTick, t.action);
                 if (elapsed >= 0.0 && elapsed < t.durationTicks) {
                     return t.action;
@@ -232,6 +271,12 @@ public final class SoccerAnimationState {
                 if (elapsed >= t.durationTicks || elapsed < -40.0) {
                     t.action = Action.NONE;
                 }
+            }
+            if (t.gkHolding && nowTick <= t.gkHoldExpireTick) {
+                return Action.GK_HOLD;
+            }
+            if (t.gkHolding && nowTick > t.gkHoldExpireTick) {
+                t.gkHolding = false;
             }
             if (t.charging && nowTick <= t.chargeExpireTick) {
                 return Action.CHARGE_WINDUP;
@@ -254,7 +299,7 @@ public final class SoccerAnimationState {
             if (t == null) {
                 return false;
             }
-            if (t.action != Action.NONE && t.action != Action.CHARGE_WINDUP) {
+            if (t.action != Action.NONE && t.action != Action.CHARGE_WINDUP && t.action != Action.GK_HOLD) {
                 double elapsed = effectiveElapsed(t.startTick, nowTick, t.action);
                 if (elapsed < -40.0 || elapsed >= t.durationTicks) {
                     t.action = Action.NONE;
@@ -263,6 +308,15 @@ public final class SoccerAnimationState {
                     evaluatePose(t.action, progress, t.intensity, t.rightFoot, out);
                     return out.weight > 1.0e-4F;
                 }
+            }
+            if (t.gkHolding) {
+                if (nowTick > t.gkHoldExpireTick) {
+                    t.gkHolding = false;
+                    return false;
+                }
+                float scanPhase = (float) ((Math.max(0.0, nowTick - t.gkHoldStartTick) % 40.0) / 40.0);
+                evaluatePose(Action.GK_HOLD, scanPhase, 1.0F, true, out);
+                return out.weight > 1.0e-4F;
             }
             if (t.charging) {
                 if (nowTick > t.chargeExpireTick) {
@@ -283,7 +337,8 @@ public final class SoccerAnimationState {
                 boolean activeAction = t.action != Action.NONE
                         && effectiveElapsed(t.startTick, nowTick, t.action) < t.durationTicks + 10.0;
                 boolean activeCharge = t.charging && nowTick <= t.chargeExpireTick;
-                if (!activeAction && !activeCharge) {
+                boolean activeHold = t.gkHolding && nowTick <= t.gkHoldExpireTick;
+                if (!activeAction && !activeCharge && !activeHold) {
                     it.remove();
                 }
             }
@@ -309,6 +364,10 @@ public final class SoccerAnimationState {
 
     public static void setCharge(int entityId, boolean active, float ratio, boolean rightFoot, double nowTick) {
         DEFAULT_TRACKER.setCharge(entityId, active, ratio, rightFoot, nowTick);
+    }
+
+    public static void setGkHold(int entityId, boolean active, double nowTick) {
+        DEFAULT_TRACKER.setGkHold(entityId, active, nowTick);
     }
 
     public static boolean sample(int entityId, double nowTick, Pose out) {
@@ -505,24 +564,113 @@ public final class SoccerAnimationState {
                 break;
             }
             case GK_DIVE: {
-                // Full-body horizontal aerial dive with both arms stretched skyward/sideways to tip the ball.
-                float env = (float) Math.sin(p * Math.PI);
-                float peak = (float) Math.sin(Math.pow(p, 0.68) * Math.PI);
-                out.bodyPitch = 0.26F * peak;
-                out.bodyRoll = side * 1.22F * peak;
-                out.bodyYaw = side * 0.32F * peak;
+                // VolleyDive-inspired full-body lateral horizontal stretch (~80 deg roll) + overhead twin-arm reach
+                // + trailing extended legs + cushioned landing recovery over final 28%.
+                float peak;
+                if (p < 0.16F) {
+                    peak = smoothstep(p / 0.16F);
+                } else if (p < 0.72F) {
+                    peak = 1.0F;
+                } else {
+                    peak = 1.0F - smoothstep((p - 0.72F) / 0.28F);
+                }
+                out.bodyPitch = 0.30F * peak;
+                out.bodyRoll = side * 1.40F * peak; // ~80 deg horizontal dive tilt!
+                out.bodyYaw = side * 0.26F * peak;
+                out.bodyDropY = 9.5F * peak;
+                out.hasPivotDrop = peak > 0.02F;
                 out.hasHeadOverride = true;
-                out.headYaw = side * 0.48F * peak;
-                out.headPitch = -0.24F * peak;
-                out.rightArmPitch = -2.35F * peak;
-                out.leftArmPitch = -2.28F * peak;
-                out.rightArmRoll = side * 0.55F * peak + 0.24F * peak;
-                out.leftArmRoll = side * 0.55F * peak - 0.24F * peak;
-                out.rightLegPitch = 0.44F * peak;
-                out.leftLegPitch = 0.34F * peak;
-                out.rightLegRoll = -side * 0.38F * peak;
-                out.leftLegRoll = -side * 0.38F * peak;
-                out.weight = Math.max(env, peak);
+                out.headYaw = side * 0.45F * peak;
+                out.headPitch = -0.32F * peak;
+                // Both arms fully extended overhead & slightly toward dive side protecting palms.
+                out.rightArmPitch = -2.72F * peak;
+                out.leftArmPitch = -2.66F * peak;
+                out.rightArmRoll = (side * 0.36F + 0.18F) * peak;
+                out.leftArmRoll = (side * 0.36F - 0.18F) * peak;
+                // Trailing legs extended cleanly in flight, tucking smoothly on cushion recovery.
+                out.rightLegPitch = (0.48F + (p > 0.72F ? 0.24F : 0.0F)) * peak;
+                out.leftLegPitch = (0.36F + (p > 0.72F ? 0.18F : 0.0F)) * peak;
+                out.rightLegRoll = -side * 0.42F * peak;
+                out.leftLegRoll = -side * 0.42F * peak;
+                out.weight = peak;
+                break;
+            }
+            case GK_HOLD: {
+                // Continuous chest-cradle hold: both arms tucked inward cradling the ball, sturdy lean, scanning head.
+                float scan = (float) Math.sin(p * Math.PI * 2.0);
+                out.bodyPitch = 0.12F;
+                out.bodyYaw = 0.06F * scan;
+                out.hasHeadOverride = true;
+                out.headYaw = 0.42F * scan;
+                out.headPitch = 0.06F;
+                out.rightArmPitch = -1.26F;
+                out.leftArmPitch = -1.26F;
+                out.rightArmYaw = -0.48F;
+                out.leftArmYaw = 0.48F;
+                out.rightArmRoll = -0.22F;
+                out.leftArmRoll = 0.22F;
+                out.rightLegPitch = 0.08F;
+                out.leftLegPitch = -0.08F;
+                out.rightLegRoll = 0.08F;
+                out.leftLegRoll = -0.08F;
+                out.weight = 0.96F;
+                break;
+            }
+            case GK_THROW: {
+                // Two-stage overhand fast counter throw:
+                // 0.00..0.42 coil back with throwing arm cocked high-back & off-arm pointing forward;
+                // 0.42..1.00 explosive forward whip release & natural arm follow-through!
+                float env = (float) Math.sin(p * Math.PI);
+                if (p < 0.42F) {
+                    float t = smoothstep(p / 0.42F);
+                    out.bodyPitch = -0.22F * t;
+                    out.bodyYaw = side * 0.62F * t;
+                    out.bodyRoll = -side * 0.18F * t;
+                    out.hasHeadOverride = true;
+                    out.headYaw = -side * 0.35F * t;
+                    assignArms(out, rightFoot,
+                            -2.68F * t, side * 0.25F * t, side * 0.48F * t,
+                            -1.22F * t, -side * 0.18F * t, -side * 0.28F * t);
+                    assignLegs(out, rightFoot,
+                            0.36F * t, 0.0F, side * 0.10F * t,
+                            -0.44F * t, 0.0F, -side * 0.08F * t);
+                    out.weight = Math.max(0.75F, t);
+                } else {
+                    float t = clamp01((p - 0.42F) / 0.58F);
+                    float whip = smoothstep(Math.min(1.0F, t * 1.55F));
+                    float decay = 1.0F - smoothstep(Math.max(0.0F, (t - 0.55F) / 0.45F));
+                    float throwPitch = (-2.68F + 3.12F * whip) * decay;
+                    float offPitch = (-1.22F + 2.05F * whip) * decay;
+                    out.bodyPitch = (-0.22F + 0.58F * whip) * decay;
+                    out.bodyYaw = (side * 0.62F - side * 1.24F * whip) * decay;
+                    out.bodyRoll = (-side * 0.18F + side * 0.40F * whip) * decay;
+                    out.hasHeadOverride = true;
+                    out.headYaw = side * 0.18F * whip * decay;
+                    assignArms(out, rightFoot,
+                            throwPitch, -side * 0.32F * whip * decay, side * 0.24F * decay,
+                            offPitch, 0.0F, -side * 0.36F * decay);
+                    assignLegs(out, rightFoot,
+                            (-0.48F * whip) * decay, 0.0F, 0.0F,
+                            (0.42F * whip) * decay, 0.0F, 0.0F);
+                    out.weight = Math.max(env, decay * 0.95F);
+                }
+                break;
+            }
+            case DRIBBLE_GOAL: {
+                // Crisp close-range dribble-in poke & celebratory lean across the goal line.
+                float env = (float) Math.sin(p * Math.PI);
+                float poke = p < 0.35F
+                        ? smoothstep(p / 0.35F)
+                        : 1.0F - smoothstep((p - 0.35F) / 0.65F);
+                assignLegs(out, rightFoot,
+                        -1.15F * power * poke, side * 0.32F * poke, side * 0.24F * poke,
+                        0.42F * env, 0.0F, -side * 0.10F * env);
+                out.bodyPitch = 0.38F * poke - 0.18F * (1.0F - poke) * env;
+                out.bodyYaw = -side * 0.42F * poke;
+                assignArms(out, rightFoot,
+                        -1.45F * env, 0.0F, side * 0.72F * env,
+                        -1.65F * env, 0.0F, -side * 0.72F * env);
+                out.weight = Math.max(env, poke);
                 break;
             }
             case CLOSEUP_SHOOT: {

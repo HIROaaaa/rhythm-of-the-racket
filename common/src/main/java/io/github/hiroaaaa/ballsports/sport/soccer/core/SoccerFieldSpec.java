@@ -305,6 +305,49 @@ public final class SoccerFieldSpec {
         return alongX ? vw : vu;
     }
 
+    /** Returns true if local (u, w) lies strictly inside the white boundary lines by at least {@code margin} meters. */
+    public boolean isStrictlyInBounds(double u, double w, double margin) {
+        double safeM = Math.max(0.0, margin);
+        double maxU = Math.max(0.5, halfLength - safeM);
+        double maxW = Math.max(0.5, halfWidth - safeM);
+        return Math.abs(u) <= maxU && Math.abs(w) <= maxW;
+    }
+
+    /** Clamps local (u, w) strictly inside the white boundary lines with at least {@code margin} meters of clearance. */
+    public void clampInBounds(double u, double w, double margin, double[] outUW) {
+        double safeM = Math.max(0.0, margin);
+        double maxU = Math.max(0.5, halfLength - safeM);
+        double maxW = Math.max(0.5, halfWidth - safeM);
+        outUW[0] = Math.max(-maxU, Math.min(maxU, u));
+        outUW[1] = Math.max(-maxW, Math.min(maxW, w));
+    }
+
+    /** Returns true if local (u, w) is inside {@code team}'s own penalty area (with slight line tolerance). */
+    public boolean isInsideOwnPenaltyBox(double u, double w, int team) {
+        if (team != TEAM_RED && team != TEAM_BLUE) {
+            return false;
+        }
+        double ownSign = team == TEAM_BLUE ? 1.0 : -1.0;
+        double signedU = u * ownSign;
+        return signedU >= (halfLength - penaltyAreaDepth - 0.5)
+                && signedU <= (halfLength + 0.6)
+                && Math.abs(w) <= (penaltyAreaWidth * 0.5 + 0.5);
+    }
+
+    /** Returns true if local (u, w) is inside {@code team}'s own small goal box (6-yard box). */
+    public boolean isInsideOwnGoalBox(double u, double w, int team) {
+        if (team != TEAM_RED && team != TEAM_BLUE) {
+            return false;
+        }
+        double ownSign = team == TEAM_BLUE ? 1.0 : -1.0;
+        double signedU = u * ownSign;
+        double boxDepth = Math.max(3.2, Math.min(penaltyAreaDepth * 0.60, preset().goalAreaDepth + 0.6));
+        double boxHalfW = Math.max(halfGoalWidth + 1.4, preset().goalAreaWidth * 0.5 + 0.4);
+        return signedU >= (halfLength - boxDepth)
+                && signedU <= (halfLength + 0.5)
+                && Math.abs(w) <= boxHalfW;
+    }
+
     /** Returns true if a world point lies inside the playable pitch + outer turf buffer + goal pockets. */
     public boolean isInsidePitchOrGoals(double worldX, double worldY, double worldZ, double margin) {
         double u = toLocalU(worldX, worldZ);

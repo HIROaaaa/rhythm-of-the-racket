@@ -174,6 +174,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 						   BlockPos pitchCenter, boolean alongX, int presetId,
 						   int matchMode, List<UUID> redIds, List<UUID> blueIds,
 						   int difficulty, int durationSec, int penaltyRounds);
+		default boolean startMatch(ServerWorld world, ScoreboardBlockEntity board,
+								   BlockPos pitchCenter, boolean alongX, int presetId,
+								   int matchMode, List<UUID> redIds, List<UUID> blueIds,
+								   Map<String, UUID> redLineup, Map<String, UUID> blueLineup,
+								   int difficulty, int durationSec, int penaltyRounds) {
+			return startMatch(world, board, pitchCenter, alongX, presetId, matchMode,
+					redIds, blueIds, difficulty, durationSec, penaltyRounds);
+		}
 		void stopMatch(ServerWorld world, ScoreboardBlockEntity board,
 					   BlockPos pitchCenter, boolean alongX, int presetId);
 		int recallBall(ServerWorld world, ScoreboardBlockEntity board, ServerPlayerEntity actor,
@@ -191,6 +199,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public static final int SOCCER_MAX_TEAM_SIZE = 5;
+	public static final int SOCCER_MIN_DURATION_SECONDS = 30;
+	public static final int SOCCER_MAX_DURATION_SECONDS = 3600;
+	public static final String RULE_SOCCER_DURATION = "soccer_duration";
 
 	private BlockPos soccerPitchCenter;
 	private boolean soccerPitchAlongX = true;
@@ -203,6 +214,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private final List<UUID> soccerBlueIds = new ArrayList<UUID>();
 	private final List<String> soccerRedNames = new ArrayList<String>();
 	private final List<String> soccerBlueNames = new ArrayList<String>();
+	private final Set<UUID> soccerPlayerIds = new HashSet<UUID>();
+	private final Map<String, UUID> soccerRedLineup = new java.util.LinkedHashMap<String, UUID>();
+	private final Map<String, UUID> soccerBlueLineup = new java.util.LinkedHashMap<String, UUID>();
 	private int soccerStatusSyncCooldown;
 
 	private UUID matchSession;
@@ -396,6 +410,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			nbt.put("SoccerBlueIds", writeUuidList(this.soccerBlueIds));
 			nbt.put("SoccerRedNames", writeFullStringList(this.soccerRedNames, SOCCER_MAX_TEAM_SIZE));
 			nbt.put("SoccerBlueNames", writeFullStringList(this.soccerBlueNames, SOCCER_MAX_TEAM_SIZE));
+			nbt.put("SoccerPlayerIds", writeUuidSet(this.soccerPlayerIds));
+			nbt.put("SoccerRedLineup", writeLineupMap(this.soccerRedLineup));
+			nbt.put("SoccerBlueLineup", writeLineupMap(this.soccerBlueLineup));
 		}
 		if (fullDiskSave) {
 			nbt.put("NoRulesTeamA", writeUuidList(this.noRulesTeamA));
@@ -409,6 +426,40 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			out.add(NbtString.of(list.get(i).toString()));
 		}
 		return out;
+	}
+
+	private static NbtList writeUuidSet(Set<UUID> set) {
+		NbtList out = new NbtList();
+		for (UUID id : set) {
+			if (id != null) {
+				out.add(NbtString.of(id.toString()));
+			}
+		}
+		return out;
+	}
+
+	public static NbtCompound writeLineupMap(Map<String, UUID> map) {
+		NbtCompound tag = new NbtCompound();
+		for (Map.Entry<String, UUID> e : map.entrySet()) {
+			if (e.getKey() != null && e.getValue() != null) {
+				tag.putString(e.getKey(), e.getValue().toString());
+			}
+		}
+		return tag;
+	}
+
+	public static void readLineupMap(NbtCompound nbt, String key, Map<String, UUID> out) {
+		out.clear();
+		if (!nbt.contains(key, NbtElement.COMPOUND_TYPE)) {
+			return;
+		}
+		NbtCompound tag = nbt.getCompound(key);
+		for (String k : tag.getKeys()) {
+			try {
+				out.put(k, UUID.fromString(tag.getString(k)));
+			} catch (IllegalArgumentException ignored) {
+			}
+		}
 	}
 
 	private static NbtList writeStringList(List<String> list) {
@@ -548,7 +599,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.soccerPitchCenter = nbt.contains("SoccerPitchCenter") ? BlockPos.fromLong(nbt.getLong("SoccerPitchCenter")) : null;
 		this.soccerPitchAlongX = !nbt.contains("SoccerAlongX") || nbt.getBoolean("SoccerAlongX");
 		this.soccerPitchPreset = nbt.getInt("SoccerPreset") == 1 ? 1 : 0;
-		this.soccerDurationSeconds = nbt.contains("SoccerDuration") ? Math.max(30, Math.min(600, nbt.getInt("SoccerDuration"))) : 120;
+		this.soccerDurationSeconds = nbt.contains("SoccerDuration")
+				? clampSoccerDurationSeconds(nbt.getInt("SoccerDuration")) : 120;
 		this.soccerPenaltyRounds = nbt.contains("SoccerPenRounds") ? Math.max(1, Math.min(10, nbt.getInt("SoccerPenRounds"))) : 5;
 		this.soccerDifficulty = Math.max(0, Math.min(4, nbt.getInt("SoccerDiff")));
 		this.soccerClockSeconds = nbt.contains("SoccerClock") ? Math.max(0, nbt.getInt("SoccerClock")) : this.soccerDurationSeconds;
@@ -556,6 +608,15 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		readUuidList(nbt, "SoccerBlueIds", this.soccerBlueIds);
 		readStringList(nbt, "SoccerRedNames", this.soccerRedNames);
 		readStringList(nbt, "SoccerBlueNames", this.soccerBlueNames);
+		this.soccerPlayerIds.clear();
+		if (nbt.contains("SoccerPlayerIds", NbtElement.LIST_TYPE)) {
+			List<UUID> tmpPlayers = new ArrayList<UUID>();
+			readUuidList(nbt, "SoccerPlayerIds", tmpPlayers);
+			this.soccerPlayerIds.addAll(tmpPlayers);
+		}
+		readLineupMap(nbt, "SoccerRedLineup", this.soccerRedLineup);
+		readLineupMap(nbt, "SoccerBlueLineup", this.soccerBlueLineup);
+		pruneSoccerLineups();
 		if (nbt.contains("NoRulesTeamA")) {
 			readUuidList(nbt, "NoRulesTeamA", this.noRulesTeamA);
 			readUuidList(nbt, "NoRulesTeamB", this.noRulesTeamB);
@@ -822,6 +883,253 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	public int getSoccerPitchPreset() { return this.soccerPitchPreset; }
 
 	public int getSoccerDurationSeconds() { return this.soccerDurationSeconds; }
+
+	public static int clampSoccerDurationSeconds(int rawSeconds) {
+		return Math.max(SOCCER_MIN_DURATION_SECONDS, Math.min(SOCCER_MAX_DURATION_SECONDS, rawSeconds));
+	}
+
+	/** Pure parser rejecting non-digits and clamping valid integer strings into [30, 3600] seconds. */
+	public static int parseSoccerDurationSeconds(String rawText, int fallback) {
+		if (rawText == null) {
+			return clampSoccerDurationSeconds(fallback);
+		}
+		String trimmed = rawText.trim();
+		if (trimmed.isEmpty() || trimmed.length() > 6) {
+			return clampSoccerDurationSeconds(fallback);
+		}
+		for (int i = 0; i < trimmed.length(); i++) {
+			char c = trimmed.charAt(i);
+			if (c < '0' || c > '9') {
+				return clampSoccerDurationSeconds(fallback);
+			}
+		}
+		try {
+			return clampSoccerDurationSeconds(Integer.parseInt(trimmed));
+		} catch (NumberFormatException ignored) {
+			return clampSoccerDurationSeconds(fallback);
+		}
+	}
+
+	/** Formats seconds as MM:SS without truncating values up to 3600s (60:00). */
+	public static String formatSoccerDurationClock(int seconds) {
+		int safe = Math.max(0, seconds);
+		int min = safe / 60;
+		int sec = safe % 60;
+		return (min < 10 ? "0" : "") + min + ":" + (sec < 10 ? "0" : "") + sec;
+	}
+
+	public boolean setSoccerDurationSeconds(int rawSeconds) {
+		if (!isSoccerMode() || isMatchActiveOrIntermission()) {
+			return false;
+		}
+		if (this.phase == PHASE_MATCH_OVER) {
+			resetMatchState();
+		}
+		int clamped = clampSoccerDurationSeconds(rawSeconds);
+		this.soccerDurationSeconds = clamped;
+		this.soccerClockSeconds = clamped;
+		sync();
+		return true;
+	}
+
+	/** Authoritative position slot keys for the active soccer match mode. */
+	public static String[] soccerLineupSlotsForMode(int matchMode) {
+		if (matchMode == ScoreboardMatchMode.SOCCER_5V5) {
+			return new String[]{"GK", "LDF", "RDF", "LMF", "RMF"};
+		}
+		if (matchMode == ScoreboardMatchMode.SOCCER_PENALTY) {
+			return new String[]{"GK", "PEN_KICKER"};
+		}
+		return new String[]{"GK", "DF", "FW"};
+	}
+
+	public List<UUID> getSoccerRosterIds(boolean red) {
+		return java.util.Collections.unmodifiableList(red ? this.soccerRedIds : this.soccerBlueIds);
+	}
+
+	public List<String> getSoccerRosterNames(boolean red) {
+		return java.util.Collections.unmodifiableList(red ? this.soccerRedNames : this.soccerBlueNames);
+	}
+
+	public boolean isSoccerMemberPlayer(UUID id) {
+		return id != null && this.soccerPlayerIds.contains(id);
+	}
+
+	public String getSoccerMemberName(boolean red, UUID id) {
+		if (id == null) return "";
+		List<UUID> ids = red ? this.soccerRedIds : this.soccerBlueIds;
+		List<String> names = red ? this.soccerRedNames : this.soccerBlueNames;
+		int idx = ids.indexOf(id);
+		if (idx >= 0 && idx < names.size()) {
+			return safeStr(names.get(idx));
+		}
+		return "";
+	}
+
+	public Map<String, UUID> getSoccerLineup(boolean red) {
+		return java.util.Collections.unmodifiableMap(red ? this.soccerRedLineup : this.soccerBlueLineup);
+	}
+
+	public UUID getSoccerLineupSlot(boolean isBlue, String roleKey) {
+		if (roleKey == null) return null;
+		return (isBlue ? this.soccerBlueLineup : this.soccerRedLineup).get(roleKey);
+	}
+
+	/** Pure atomic slot-assignment & conflict-swap helper used by ScoreboardBlockEntity and unit tests. */
+	public static boolean applySoccerLineupSlot(int matchMode, List<UUID> roster, Map<String, UUID> lineup,
+												String roleKey, UUID memberId) {
+		if (roster == null || lineup == null || roleKey == null) {
+			return false;
+		}
+		String[] validSlots = soccerLineupSlotsForMode(matchMode);
+		boolean validKey = false;
+		for (int i = 0; i < validSlots.length; i++) {
+			if (validSlots[i].equals(roleKey)) {
+				validKey = true;
+				break;
+			}
+		}
+		if (!validKey) {
+			return false;
+		}
+		if (memberId != null && !roster.contains(memberId)) {
+			return false;
+		}
+		UUID prevAtTarget = lineup.get(roleKey);
+		if (memberId == null) {
+			lineup.remove(roleKey);
+		} else {
+			String existingSlot = null;
+			for (Map.Entry<String, UUID> e : lineup.entrySet()) {
+				if (memberId.equals(e.getValue())) {
+					existingSlot = e.getKey();
+					break;
+				}
+			}
+			if (existingSlot != null && !existingSlot.equals(roleKey)) {
+				if (prevAtTarget != null) {
+					lineup.put(existingSlot, prevAtTarget);
+				} else {
+					lineup.remove(existingSlot);
+				}
+			}
+			lineup.put(roleKey, memberId);
+		}
+		return true;
+	}
+
+	/** Pure auto-fill helper assigning players forward/kicker and maids to DF/GK. */
+	public static void autoFillSoccerTeamLineup(int matchMode, List<UUID> roster,
+												Set<UUID> playerIds, Map<String, UUID> lineup) {
+		lineup.clear();
+		if (roster == null || roster.isEmpty()) {
+			return;
+		}
+		List<UUID> ordered = new ArrayList<UUID>(roster);
+		ordered.sort((a, b) -> {
+			boolean pa = playerIds != null && playerIds.contains(a);
+			boolean pb = playerIds != null && playerIds.contains(b);
+			if (pa == pb) return 0;
+			return pa ? -1 : 1;
+		});
+		if (matchMode == ScoreboardMatchMode.SOCCER_PENALTY) {
+			lineup.put("PEN_KICKER", ordered.get(0));
+			if (ordered.size() >= 2) {
+				lineup.put("GK", ordered.get(ordered.size() - 1));
+			}
+			return;
+		}
+		String[] assignOrder = matchMode == ScoreboardMatchMode.SOCCER_5V5
+				? new String[]{"LMF", "RMF", "LDF", "RDF", "GK"}
+				: new String[]{"FW", "DF", "GK"};
+		int n = ordered.size();
+		if (n == 1) {
+			lineup.put(assignOrder[0], ordered.get(0));
+			return;
+		}
+		lineup.put("GK", ordered.get(n - 1));
+		int slotIdx = 0;
+		for (int i = 0; i < n - 1 && slotIdx < assignOrder.length - 1; i++) {
+			lineup.put(assignOrder[slotIdx++], ordered.get(i));
+		}
+	}
+
+	/** Pure pruning helper removing invalid mode keys or departed member UUIDs. */
+	public static void pruneSoccerTeamLineup(int matchMode, List<UUID> roster, Map<String, UUID> lineup) {
+		if (lineup == null || lineup.isEmpty()) return;
+		String[] validSlots = soccerLineupSlotsForMode(matchMode);
+		Set<String> allowed = new HashSet<String>();
+		for (int i = 0; i < validSlots.length; i++) {
+			allowed.add(validSlots[i]);
+		}
+		java.util.Iterator<Map.Entry<String, UUID>> it = lineup.entrySet().iterator();
+		while (it.hasNext()) {
+			Map.Entry<String, UUID> e = it.next();
+			if (!allowed.contains(e.getKey()) || e.getValue() == null || roster == null || !roster.contains(e.getValue())) {
+				it.remove();
+			}
+		}
+	}
+
+	/**
+	 * Assigns {@code memberId} (or null for Auto) to {@code roleKey} on the chosen team.
+	 * If {@code memberId} already occupies another slot on the same team, swaps the two slots atomically.
+	 */
+	public boolean setSoccerLineupSlot(boolean isBlue, String roleKey, UUID memberId) {
+		if (!isSoccerMode() || isMatchActiveOrIntermission() || roleKey == null) {
+			return false;
+		}
+		List<UUID> roster = isBlue ? this.soccerBlueIds : this.soccerRedIds;
+		Map<String, UUID> lineup = isBlue ? this.soccerBlueLineup : this.soccerRedLineup;
+		if (this.phase == PHASE_MATCH_OVER) {
+			resetMatchState();
+		}
+		if (!applySoccerLineupSlot(this.matchMode, roster, lineup, roleKey, memberId)) {
+			return false;
+		}
+		this.readyA = false;
+		this.readyB = false;
+		sync();
+		return true;
+	}
+
+	/** Automatically populates Red & Blue lineup slots sensibly (human players to forward/kicker, maids to DF/GK). */
+	public void autoFillSoccerLineup() {
+		if (!isSoccerMode() || isMatchActiveOrIntermission()) {
+			return;
+		}
+		if (this.phase == PHASE_MATCH_OVER) {
+			resetMatchState();
+		}
+		autoFillSoccerTeamLineup(this.matchMode, this.soccerRedIds, this.soccerPlayerIds, this.soccerRedLineup);
+		autoFillSoccerTeamLineup(this.matchMode, this.soccerBlueIds, this.soccerPlayerIds, this.soccerBlueLineup);
+		this.readyA = false;
+		this.readyB = false;
+		sync();
+	}
+
+	private void pruneSoccerLineups() {
+		pruneSoccerTeamLineup(this.matchMode, this.soccerRedIds, this.soccerRedLineup);
+		pruneSoccerTeamLineup(this.matchMode, this.soccerBlueIds, this.soccerBlueLineup);
+	}
+
+	/** Test/headless helper registering a member directly into a soccer roster without requiring ServerWorld. */
+	public void addSoccerMemberForTest(boolean red, UUID id, String name, boolean isPlayer) {
+		if (id == null) return;
+		removeFromSoccerTeam(id);
+		List<UUID> ids = red ? this.soccerRedIds : this.soccerBlueIds;
+		List<String> names = red ? this.soccerRedNames : this.soccerBlueNames;
+		if (ids.size() < SOCCER_MAX_TEAM_SIZE) {
+			ids.add(id);
+			names.add(safeStr(name));
+			if (isPlayer) {
+				this.soccerPlayerIds.add(id);
+			} else {
+				this.soccerPlayerIds.remove(id);
+			}
+		}
+		pruneSoccerLineups();
+	}
 
 	public int getSoccerPenaltyRounds() { return this.soccerPenaltyRounds; }
 
@@ -1669,6 +1977,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	 * 通用声明式比赛规则项设置入口（由记分牌面板步进、指令或配置同步统一调用，单场实时生效）。
 	 */
 	public boolean applyRuleOptionInt(String ruleId, int rawValue) {
+		if (RULE_SOCCER_DURATION.equals(ruleId)) {
+			return setSoccerDurationSeconds(rawValue);
+		}
 		if (isBilliardsMode() && !MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.id.equals(ruleId)) {
 			return false;
 		}
@@ -2604,15 +2915,18 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			case 5: // Recruit 1 player-brought tamed maid to Blue
 				recruitOneSoccerMaid(serverWorld, actor, false);
 				break;
-			case 6: // Cycle duration (60/120/180/300s) or penalty rounds (3/5)
+			case 6: // Cycle duration presets (60/120/180/300/600/900s) or penalty rounds (3/5)
 				if (this.phase == PHASE_MATCH_OVER) resetMatch();
 				if (this.phase == PHASE_WAITING) {
 					if (this.matchMode == ScoreboardMatchMode.SOCCER_PENALTY) {
 						this.soccerPenaltyRounds = this.soccerPenaltyRounds == 5 ? 3 : 5;
 					} else {
-						this.soccerDurationSeconds = this.soccerDurationSeconds == 60 ? 120
-								: (this.soccerDurationSeconds == 120 ? 180
-								: (this.soccerDurationSeconds == 180 ? 300 : 60));
+						int cur = this.soccerDurationSeconds;
+						this.soccerDurationSeconds = cur < 120 ? 120
+								: (cur < 180 ? 180
+								: (cur < 300 ? 300
+								: (cur < 600 ? 600
+								: (cur < 900 ? 900 : 60))));
 						this.soccerClockSeconds = this.soccerDurationSeconds;
 					}
 					sync();
@@ -2628,6 +2942,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 					this.doublesMode = false;
 					this.readyA = false;
 					this.readyB = false;
+					pruneSoccerLineups();
 					sync();
 				}
 				break;
@@ -2720,7 +3035,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			removeFromSoccerTeam(uid);
 			targetIds.add(uid);
 			targetNames.add(player.getName().getString());
+			this.soccerPlayerIds.add(uid);
 		}
+		pruneSoccerLineups();
 		this.readyA = false;
 		this.readyB = false;
 		sync();
@@ -2786,6 +3103,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		}
 		targetIds.add(chosen.getUuid());
 		targetNames.add(chosen.getDisplayName().getString());
+		this.soccerPlayerIds.remove(chosen.getUuid());
+		pruneSoccerLineups();
 		if (red) this.readyA = false;
 		else this.readyB = false;
 		if (actor != null) {
@@ -2811,6 +3130,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				&& !this.soccerBlueIds.contains(actor.getUuid()) && targetIds.size() < cap) {
 			targetIds.add(actor.getUuid());
 			targetNames.add(actor.getName().getString());
+			this.soccerPlayerIds.add(actor.getUuid());
 			added++;
 		}
 		if (targetIds.size() < cap) {
@@ -2828,6 +3148,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 				targetIds.add(p.getUuid());
 				targetNames.add(p.getName().getString());
+				this.soccerPlayerIds.add(p.getUuid());
 				added++;
 			}
 		}
@@ -2841,9 +3162,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				LivingEntity m = maids.get(i);
 				targetIds.add(m.getUuid());
 				targetNames.add(m.getDisplayName().getString());
+				this.soccerPlayerIds.remove(m.getUuid());
 				added++;
 			}
 		}
+		pruneSoccerLineups();
 		if (red) this.readyA = false;
 		else this.readyB = false;
 		if (actor != null) {
@@ -2889,8 +3212,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			resetMatchState();
 		}
 		this.matchMode = ScoreboardMatchMode.normalize(SportType.SOCCER, soccerMode);
-		this.soccerDurationSeconds = Math.max(30, Math.min(600, durationSec));
+		this.soccerDurationSeconds = clampSoccerDurationSeconds(durationSec);
 		this.soccerPenaltyRounds = Math.max(1, Math.min(10, penaltyRounds));
+		pruneSoccerLineups();
 		this.readyA = true;
 		this.readyB = true;
 		boolean ok = tryStartSoccerMatch(world);
@@ -2910,9 +3234,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (bridge == null) {
 			return false;
 		}
+		pruneSoccerLineups();
 		boolean started = bridge.startMatch(world, this, this.soccerPitchCenter, this.soccerPitchAlongX,
 				this.soccerPitchPreset, this.matchMode,
 				new ArrayList<UUID>(this.soccerRedIds), new ArrayList<UUID>(this.soccerBlueIds),
+				new java.util.LinkedHashMap<String, UUID>(this.soccerRedLineup),
+				new java.util.LinkedHashMap<String, UUID>(this.soccerBlueLineup),
 				this.soccerDifficulty, this.soccerDurationSeconds, this.soccerPenaltyRounds);
 		if (!started) {
 			return false;
@@ -2942,6 +3269,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			this.soccerBlueIds.remove(idxB);
 			if (idxB < this.soccerBlueNames.size()) this.soccerBlueNames.remove(idxB);
 		}
+		this.soccerPlayerIds.remove(uid);
+		pruneSoccerLineups();
 	}
 
 	private void clearSoccerRosters() {
@@ -2949,6 +3278,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		this.soccerRedNames.clear();
 		this.soccerBlueIds.clear();
 		this.soccerBlueNames.clear();
+		this.soccerPlayerIds.clear();
+		this.soccerRedLineup.clear();
+		this.soccerBlueLineup.clear();
 		this.readyA = false;
 		this.readyB = false;
 	}

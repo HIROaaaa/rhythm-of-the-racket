@@ -12,7 +12,8 @@ public final class SoccerPossessionState {
         FREE(0),
         CONTROLLED(1),
         RELEASE_GRACE(2),
-        GOAL_LOCK(3);
+        GOAL_LOCK(3),
+        GK_HOLD(4);
 
         public final int id;
 
@@ -36,9 +37,9 @@ public final class SoccerPossessionState {
 
     public enum DribbleMode {
         NONE(0, 0.0, 0.0, 0.0, 0.0, 0, 0, 999.0, 1.0, 1.0, 0.0, 0.0),
-        SHIELD(1, 0.68, 0.82, 5.2, 2.4, 3, 2, 35.0, 0.20, 0.88, 0.70, 0.0),
-        NORMAL(2, 1.18, 0.58, 8.6, 4.2, 5, 3, 40.0, 0.38, 0.96, 1.35, 0.0),
-        SPRINT_KNOCK(3, 2.05, 0.30, 12.8, 6.6, 7, 4, 42.0, 0.62, 0.82, 2.25, 0.34);
+        SHIELD(1, 0.72, 0.84, 6.2, 2.8, 3, 2, 35.0, 0.20, 0.88, 0.80, 0.0),
+        NORMAL(2, 1.35, 0.56, 10.4, 5.2, 4, 3, 40.0, 0.38, 0.96, 1.55, 0.0),
+        SPRINT_KNOCK(3, 2.35, 0.28, 15.2, 8.0, 6, 4, 42.0, 0.62, 0.82, 2.55, 0.36);
 
         public final int id;
         public final double leadDist;
@@ -124,19 +125,39 @@ public final class SoccerPossessionState {
     public static final int CUTBACK_DODGE_PROTECTION_TICKS = 10;
     public static final int RELEASE_GRACE_DURATION = 6;
 
-    public static final double SHOOT_MIN_SPEED = 11.5;
-    public static final double SHOOT_MAX_SPEED = 32.5;
-    public static final double PASS_MIN_SPEED = 6.8;
-    public static final double PASS_MAX_SPEED = 17.5;
-    public static final double LOB_MIN_SPEED = 8.8;
-    public static final double LOB_MAX_SPEED = 18.2;
-    public static final double HEADER_MIN_SPEED = 11.5;
-    public static final double HEADER_MAX_SPEED = 20.5;
+    public static final double MAX_KICK_SPEED = 34.5;
+    public static final double SHOOT_MIN_SPEED = 13.0;
+    public static final double SHOOT_MAX_SPEED = 33.8;
+    public static final double PASS_MIN_SPEED = 7.8;
+    public static final double PASS_MAX_SPEED = 20.5;
+    public static final double LOB_MIN_SPEED = 9.5;
+    public static final double LOB_MAX_SPEED = 19.8;
+    public static final double HEADER_MIN_SPEED = 12.5;
+    public static final double HEADER_MAX_SPEED = 22.0;
+    public static final double GK_THROW_MIN_SPEED = 10.5;
+    public static final double GK_THROW_MAX_SPEED = 20.5;
+    public static final double GK_PUNT_MIN_SPEED = 19.5;
+    public static final double GK_PUNT_MAX_SPEED = 27.5;
+    public static final int PLAYER_GK_HOLD_MAX_TICKS = 80;
     public static final double MAX_SWIPE_SPIN = 28.0;
+
+    /** Difficulty-scaled steal-protection window (EASY 24 -> GODLIKE 12 ticks). */
+    public static int stealProtectionTicksForDifficulty(int difficulty) {
+        switch (difficulty) {
+            case 0: return 24;
+            case 1: return 20;
+            case 2: return 16;
+            case 3: return 14;
+            case 4: return 12;
+            default: return 20;
+        }
+    }
 
     private State state = State.FREE;
     private UUID carrierId;
     private boolean carrierIsPlayer;
+    private int gkHoldTeam = SoccerFieldSpec.TEAM_NONE;
+    private long gkHoldUntilTick = -1000L;
     private UUID lastKickerId;
     private DribbleMode dribbleMode = DribbleMode.NONE;
     private long stateSinceTick;
@@ -149,6 +170,9 @@ public final class SoccerPossessionState {
     public State state() { return state; }
     public UUID carrierId() { return carrierId; }
     public boolean carrierIsPlayer() { return carrierIsPlayer; }
+    public boolean isGkHeld() { return state == State.GK_HOLD && carrierId != null; }
+    public int gkHoldTeam() { return state == State.GK_HOLD ? gkHoldTeam : SoccerFieldSpec.TEAM_NONE; }
+    public long gkHoldUntilTick() { return gkHoldUntilTick; }
     public UUID lastKickerId() { return lastKickerId; }
     public DribbleMode dribbleMode() { return dribbleMode; }
     public long stateSinceTick() { return stateSinceTick; }
@@ -168,6 +192,7 @@ public final class SoccerPossessionState {
     }
 
     public byte packedSyncMode() {
+        if (state == State.GK_HOLD) return 5;
         if (state == State.GOAL_LOCK) return 4;
         if (state == State.CONTROLLED) return (byte) dribbleMode.id;
         return 0;
@@ -177,6 +202,8 @@ public final class SoccerPossessionState {
         state = State.FREE;
         carrierId = null;
         carrierIsPlayer = false;
+        gkHoldTeam = SoccerFieldSpec.TEAM_NONE;
+        gkHoldUntilTick = -1000L;
         lastKickerId = null;
         dribbleMode = DribbleMode.NONE;
         stateSinceTick = nowTick;
@@ -191,9 +218,35 @@ public final class SoccerPossessionState {
         state = State.GOAL_LOCK;
         carrierId = null;
         carrierIsPlayer = false;
+        gkHoldTeam = SoccerFieldSpec.TEAM_NONE;
+        gkHoldUntilTick = -1000L;
         dribbleMode = DribbleMode.NONE;
         stateSinceTick = nowTick;
         protectedUntilTick = -1000L;
+    }
+
+    /** Enters secure goalkeeper hand-hold inside the penalty area, 100% immune to all steals/tackles/kicks. */
+    public boolean enterGkHold(UUID gkId, int team, boolean gkIsPlayer, int maxHoldTicks,
+                               SoccerPhysics.BallState ball, long nowTick) {
+        if (gkId == null || state == State.GOAL_LOCK || ball == null) {
+            return false;
+        }
+        state = State.GK_HOLD;
+        carrierId = gkId;
+        carrierIsPlayer = gkIsPlayer;
+        gkHoldTeam = team;
+        gkHoldUntilTick = nowTick + Math.max(10, maxHoldTicks);
+        dribbleMode = DribbleMode.NONE;
+        stateSinceTick = nowTick;
+        protectedUntilTick = gkHoldUntilTick;
+        ball.vu = 0.0;
+        ball.vy = 0.0;
+        ball.vw = 0.0;
+        ball.wu = 0.0;
+        ball.wy = 0.0;
+        ball.ww = 0.0;
+        ball.onGround = false;
+        return true;
     }
 
     public void releaseIfCarrier(UUID actorId, long nowTick) {
@@ -201,6 +254,8 @@ public final class SoccerPossessionState {
             state = State.FREE;
             carrierId = null;
             carrierIsPlayer = false;
+            gkHoldTeam = SoccerFieldSpec.TEAM_NONE;
+            gkHoldUntilTick = -1000L;
             dribbleMode = DribbleMode.NONE;
             stateSinceTick = nowTick;
             protectedUntilTick = -1000L;
@@ -216,7 +271,7 @@ public final class SoccerPossessionState {
     }
 
     public boolean canAcquire(UUID actorId, long nowTick) {
-        if (actorId == null || state == State.GOAL_LOCK) {
+        if (actorId == null || state == State.GOAL_LOCK || state == State.GK_HOLD) {
             return false;
         }
         if (state == State.RELEASE_GRACE && nowTick < graceUntilTick && actorId.equals(lastKickerId)) {
@@ -244,6 +299,16 @@ public final class SoccerPossessionState {
 
     public boolean tryAcquire(UUID actorId, double actorVx, double actorVz,
                               boolean sneaking, boolean sprinting, boolean actorIsPlayer,
+                              double distHoriz, double ballLocalY,
+                              SoccerPhysics.BallState ball, long nowTick) {
+        return tryAcquire(actorId, actorVx, actorVz, sneaking, sprinting, actorIsPlayer,
+                actorIsPlayer ? PLAYER_STEAL_PROTECTION_TICKS : STEAL_COOLDOWN_TICKS,
+                distHoriz, ballLocalY, ball, nowTick);
+    }
+
+    public boolean tryAcquire(UUID actorId, double actorVx, double actorVz,
+                              boolean sneaking, boolean sprinting, boolean actorIsPlayer,
+                              int stealProtectionTicks,
                               double distHoriz, double ballLocalY,
                               SoccerPhysics.BallState ball, long nowTick) {
         if (!canAcquire(actorId, nowTick)) {
@@ -282,7 +347,7 @@ public final class SoccerPossessionState {
         lastTouchTick = nowTick - nextMode.touchIntervalTicks;
         // Start steal-protection window on every fresh reception or steal to prevent instant stripping.
         lastStealTick = nowTick;
-        protectedUntilTick = nowTick + (actorIsPlayer ? PLAYER_STEAL_PROTECTION_TICKS : STEAL_COOLDOWN_TICKS);
+        protectedUntilTick = nowTick + Math.max(8, stealProtectionTicks);
         return true;
     }
 
@@ -468,7 +533,7 @@ public final class SoccerPossessionState {
                                double lookU, double lookW, double lookPitchDeg,
                                float yawSwipeDegPerTick, SoccerPhysics.BallState ball,
                                long nowTick, boolean volleyBonus) {
-        if (actorId == null || state == State.GOAL_LOCK) {
+        if (actorId == null || state == State.GOAL_LOCK || state == State.GK_HOLD) {
             return false;
         }
         if (state == State.CONTROLLED && carrierId != null && !actorId.equals(carrierId)) {
@@ -521,8 +586,9 @@ public final class SoccerPossessionState {
         } else {
             speed = SHOOT_MIN_SPEED + (SHOOT_MAX_SPEED - SHOOT_MIN_SPEED) * charge;
             if (volleyBonus) {
-                speed = Math.min(SHOOT_MAX_SPEED + 2.0, speed * 1.12);
+                speed = Math.min(MAX_KICK_SPEED, speed * 1.10);
             }
+            speed = Math.min(MAX_KICK_SPEED, speed);
             // Minecraft pitch: negative = looking UP, positive = looking DOWN.
             if (lookPitchDeg >= 8.0) {
                 elevDeg = 2.0; // Driven grass-cutter low shot
@@ -553,6 +619,80 @@ public final class SoccerPossessionState {
         lastKickerId = actorId;
         carrierId = null;
         carrierIsPlayer = false;
+        gkHoldTeam = SoccerFieldSpec.TEAM_NONE;
+        gkHoldUntilTick = -1000L;
+        dribbleMode = DribbleMode.NONE;
+        state = State.RELEASE_GRACE;
+        stateSinceTick = nowTick;
+        graceUntilTick = nowTick + RELEASE_GRACE_DURATION;
+        protectedUntilTick = -1000L;
+        return true;
+    }
+
+    /** Releases a GK_HOLD ball with a crisp directional hand throw (low/mid fast counter-attack arc). */
+    public boolean executeGkThrow(UUID gkId, float rawCharge, double lookU, double lookW,
+                                  double lookPitchDeg, SoccerPhysics.BallState ball, long nowTick) {
+        if (gkId == null || state != State.GK_HOLD || !gkId.equals(carrierId) || ball == null) {
+            return false;
+        }
+        double dirLen = Math.hypot(lookU, lookW);
+        double fu = dirLen > 1.0e-5 ? lookU / dirLen : 1.0;
+        double fw = dirLen > 1.0e-5 ? lookW / dirLen : 0.0;
+        double charge = clamp01(rawCharge);
+        double speed = GK_THROW_MIN_SPEED + (GK_THROW_MAX_SPEED - GK_THROW_MIN_SPEED) * charge;
+        double elevDeg = clamp(10.0 + Math.max(0.0, -lookPitchDeg) * 0.25 + charge * 6.0, 8.0, 24.0);
+        double elevRad = Math.toRadians(elevDeg);
+        double horiz = speed * Math.cos(elevRad);
+
+        ball.vu = fu * horiz;
+        ball.vy = speed * Math.sin(elevRad);
+        ball.vw = fw * horiz;
+        ball.onGround = false;
+        ball.wy = 0.0;
+        ball.wu = fw * 3.5;
+        ball.ww = -fu * 3.5;
+
+        lastKickerId = gkId;
+        carrierId = null;
+        carrierIsPlayer = false;
+        gkHoldTeam = SoccerFieldSpec.TEAM_NONE;
+        gkHoldUntilTick = -1000L;
+        dribbleMode = DribbleMode.NONE;
+        state = State.RELEASE_GRACE;
+        stateSinceTick = nowTick;
+        graceUntilTick = nowTick + RELEASE_GRACE_DURATION;
+        protectedUntilTick = -1000L;
+        return true;
+    }
+
+    /** Releases a GK_HOLD ball with a long high-arc punt / drop-kick upfield. */
+    public boolean executeGkPunt(UUID gkId, float rawCharge, double lookU, double lookW,
+                                 double lookPitchDeg, SoccerPhysics.BallState ball, long nowTick) {
+        if (gkId == null || state != State.GK_HOLD || !gkId.equals(carrierId) || ball == null) {
+            return false;
+        }
+        double dirLen = Math.hypot(lookU, lookW);
+        double fu = dirLen > 1.0e-5 ? lookU / dirLen : 1.0;
+        double fw = dirLen > 1.0e-5 ? lookW / dirLen : 0.0;
+        double charge = clamp01(rawCharge);
+        double speed = Math.min(MAX_KICK_SPEED, GK_PUNT_MIN_SPEED + (GK_PUNT_MAX_SPEED - GK_PUNT_MIN_SPEED) * charge);
+        double elevDeg = clamp(28.0 + Math.max(0.0, -lookPitchDeg) * 0.28 + charge * 5.0, 24.0, 40.0);
+        double elevRad = Math.toRadians(elevDeg);
+        double horiz = speed * Math.cos(elevRad);
+
+        ball.vu = fu * horiz;
+        ball.vy = speed * Math.sin(elevRad);
+        ball.vw = fw * horiz;
+        ball.onGround = false;
+        ball.wy = 0.0;
+        ball.wu = -fw * 4.0;
+        ball.ww = fu * 4.0;
+
+        lastKickerId = gkId;
+        carrierId = null;
+        carrierIsPlayer = false;
+        gkHoldTeam = SoccerFieldSpec.TEAM_NONE;
+        gkHoldUntilTick = -1000L;
         dribbleMode = DribbleMode.NONE;
         state = State.RELEASE_GRACE;
         stateSinceTick = nowTick;
