@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports;
 
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
+import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
@@ -337,10 +338,10 @@ public final class BallSportsMod {
 		io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.CourtSpec spec =
 				io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.findCourtSpec(world, player.getPos());
 		net.minecraft.util.math.Vec3d ref = spec != null ? spec.center : player.getPos();
-		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref)) {
+		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref, SportType.BADMINTON)) {
 			return;
 		}
-		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findActiveMatchNear(world, ref);
+		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findActiveMatchNear(world, ref, SportType.BADMINTON);
 		if (board != null && io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem.hasActiveMatchShuttle(
 				world, spec, player.getPos())) {
 			return;

@@ -5,6 +5,7 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateL
 import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.core.BlockEntitySync;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableCoords;
@@ -26,9 +27,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -650,42 +649,28 @@ public final class BilliardsNetwork {
 		if (world == null || actorUuid == null || tablePos == null) {
 			return;
 		}
-		Set<ServerPlayerEntity> targets = new HashSet<ServerPlayerEntity>();
-		for (ServerPlayerEntity p : world.getPlayers()) {
-			if (excludeUuid != null && excludeUuid.equals(p.getUuid())) {
-				continue;
+		BallSportsServices.PLATFORM.sendToPlayers(BlockEntitySync.nearby(world, tablePos, 64.0 * 64.0, excludeUuid), S2C_POSE_CHANNEL, buf -> {
+			buf.writeUuid(actorUuid);
+			buf.writeVarInt(entityId);
+			buf.writeBlockPos(tablePos);
+			buf.writeBoolean(active);
+			buf.writeFloat(localYaw);
+			buf.writeFloat(power);
+			buf.writeBoolean(usingRestCue);
+			buf.writeBoolean(strokeTrigger);
+			buf.writeFloat(tipX);
+			buf.writeFloat(tipY);
+			buf.writeBoolean(hasOrigin);
+			buf.writeDouble(originX);
+			buf.writeDouble(originZ);
+			buf.writeFloat(anchorYaw);
+			buf.writeFloat(elevation);
+			if (phase != null) {
+				buf.writeByte(phase.ordinal());
+				buf.writeByte(phaseTick);
+				buf.writeFloat(feetX);
+				buf.writeFloat(feetZ);
 			}
-			if (p.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) <= 64.0 * 64.0) {
-				targets.add(p);
-			}
-		}
-		for (ServerPlayerEntity p : targets) {
-			if (!BallSportsServices.PLATFORM.canSendToPlayer(p, S2C_POSE_CHANNEL)) {
-				continue;
-			}
-			BallSportsServices.PLATFORM.sendToPlayer(p, S2C_POSE_CHANNEL, buf -> {
-				buf.writeUuid(actorUuid);
-				buf.writeVarInt(entityId);
-				buf.writeBlockPos(tablePos);
-				buf.writeBoolean(active);
-				buf.writeFloat(localYaw);
-				buf.writeFloat(power);
-				buf.writeBoolean(usingRestCue);
-				buf.writeBoolean(strokeTrigger);
-				buf.writeFloat(tipX);
-				buf.writeFloat(tipY);
-				buf.writeBoolean(hasOrigin);
-				buf.writeDouble(originX);
-				buf.writeDouble(originZ);
-				buf.writeFloat(anchorYaw);
-				buf.writeFloat(elevation);
-				if (phase != null) {
-					buf.writeByte(phase.ordinal());
-					buf.writeByte(phaseTick);
-					buf.writeFloat(feetX);
-					buf.writeFloat(feetZ);
-				}
-			});
-		}
+		});
 	}
 }

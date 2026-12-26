@@ -179,7 +179,7 @@ public class ShuttlecockEntity extends Entity {
 			ScoreboardBlockEntity matchBoard = resolvedBoardPos != null
 					&& world.isChunkLoaded(resolvedBoardPos) && world.getBlockEntity(resolvedBoardPos) instanceof ScoreboardBlockEntity
 					? (ScoreboardBlockEntity) world.getBlockEntity(resolvedBoardPos)
-					: ScoreboardMatchRegistry.findActiveMatchNear(world, pos);
+					: ScoreboardMatchRegistry.findActiveMatchNear(world, pos, SportType.BADMINTON);
 			if (matchBoard != null) {
 				resolvedBoardPos = matchBoard.getPos();
 				matchSide = matchBoard.assignedSideSign(server.getUuid());
@@ -204,22 +204,7 @@ public class ShuttlecockEntity extends Entity {
 		shuttle.bumpMotionRevision();
 		shuttle.bumpShotRevision();
 
-		if (!world.isClient) {
-			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
-			ScoreboardBlockEntity serverMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(world, server.getUuid());
-			for (ShuttlecockEntity old : LoadedArea.entities(world, ShuttlecockEntity.class,
-					server.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
-				if (old.isMatchBall()) {
-					if (serverMatch == null || old.matchBoardPos == null || !serverMatch.getPos().equals(old.matchBoardPos)) {
-						continue;
-					}
-				} else {
-					old.refundItemBeforeDiscard();
-				}
-				old.discard();
-			}
-		}
-
+		if (!world.isClient) clearPreviousServe(world, server, shuttle);
 		world.spawnEntity(shuttle);
 		if (!world.isClient) {
 			ScoreboardMatchRegistry.onBadmintonShuttleHit(shuttle, server, true);
@@ -266,8 +251,8 @@ public class ShuttlecockEntity extends Entity {
 		net.minecraft.util.math.BlockPos boardPos = null;
 		int resolvedSide = shuttle.courtHalfSide(thrower.getPos());
 		if (!world.isClient) {
-			ScoreboardBlockEntity tossBoard = ScoreboardMatchRegistry.findActiveMatchNear(world, pos);
-			if (tossBoard != null) {
+			ScoreboardBlockEntity tossBoard = ScoreboardMatchRegistry.findActiveMatchNear(world, pos, SportType.BADMINTON);
+			if (tossBoard != null && tossBoard.isParticipant(thrower.getUuid())) {
 				boardPos = tossBoard.getPos();
 				if (resolvedSide == 0) {
 					resolvedSide = tossBoard.assignedSideSign(thrower.getUuid());
@@ -284,22 +269,7 @@ public class ShuttlecockEntity extends Entity {
 		shuttle.bumpMotionRevision();
 		shuttle.bumpShotRevision();
 
-		if (!world.isClient) {
-			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
-			ScoreboardBlockEntity throwerMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(world, thrower.getUuid());
-			for (ShuttlecockEntity old : LoadedArea.entities(world, ShuttlecockEntity.class,
-					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
-				if (old.isMatchBall()) {
-					if (throwerMatch == null || old.matchBoardPos == null || !throwerMatch.getPos().equals(old.matchBoardPos)) {
-						continue;
-					}
-				} else {
-					old.refundItemBeforeDiscard();
-				}
-				old.discard();
-			}
-		}
-
+		if (!world.isClient) clearPreviousServe(world, thrower, shuttle);
 		world.spawnEntity(shuttle);
 		return shuttle;
 	}
@@ -328,6 +298,21 @@ public class ShuttlecockEntity extends Entity {
 
 	public boolean isReturning() {
 		return this.dataTracker.get(RETURNING);
+	}
+
+	private static void clearPreviousServe(World world, LivingEntity thrower, ShuttlecockEntity shuttle) {
+		ScoreboardMatchRegistry.clearRallySmashNear(world, shuttle.getPos());
+		ScoreboardBlockEntity match = ScoreboardMatchRegistry.findActiveMatchForParticipant(world, thrower.getUuid());
+		for (ShuttlecockEntity old : LoadedArea.entities(world, ShuttlecockEntity.class,
+				thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
+			if (old.isMatchBall()) {
+				if (match == null || !match.getPos().equals(old.matchBoardPos)) continue;
+			} else {
+				if (!thrower.getUuid().equals(old.serveOwnerUuid)) continue;
+				old.refundItemBeforeDiscard();
+			}
+			old.discard();
+		}
 	}
 
 	public boolean isAwaitingServe() {
@@ -404,6 +389,11 @@ public class ShuttlecockEntity extends Entity {
 
 	public void setMatchBoardPos(BlockPos boardPos) {
 		this.matchBoardPos = boardPos != null ? boardPos.toImmutable() : null;
+	}
+
+	public ScoreboardBlockEntity rallyBoard() {
+		return ScoreboardMatchRegistry.findRallyBoard(getWorld(), getPos(), SportType.BADMINTON,
+				this.matchBall, this.matchBoardPos, this.matchSessionUuid, this.serveOwnerUuid);
 	}
 
 	public boolean isMatchBall() {
@@ -990,11 +980,10 @@ public class ShuttlecockEntity extends Entity {
 		int preMatchSide = 0;
 		ScoreboardBlockEntity preMatchBoard = null;
 		if (!this.getWorld().isClient) {
-			preMatchBoard = ScoreboardMatchRegistry.findActiveMatchNear(this.getWorld(), this.getPos());
-			if (preMatchBoard != null && preMatchBoard.isMatchActiveOrIntermission()) {
-				if (!preMatchBoard.isParticipant(hitter.getUuid())) {
-					return false;
-				}
+			preMatchBoard = rallyBoard();
+			if (this.matchBall && preMatchBoard == null) return false;
+			if (preMatchBoard != null) {
+				if (!preMatchBoard.allowsRacketContact(hitter.getUuid(), this.serveOwnerUuid, wasServe)) return false;
 				preMatchSide = preMatchBoard.assignedSideSign(hitter.getUuid());
 			}
 			int preResolvedSide = io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy
@@ -1049,20 +1038,9 @@ public class ShuttlecockEntity extends Entity {
         this.shotCourt = BadmintonCourtGeometry.findCourtSpec(getWorld(), contact);
 		this.ceilingFaultedThisPoint = false;
 		this.lastHitterUuid = hitter.getUuid();
-		int physicalSide = courtHalfSide(hitter.getPos());
-		int matchSide = 0;
-		if (!this.getWorld().isClient) {
-			ScoreboardBlockEntity matchBoard = ScoreboardMatchRegistry.findActiveMatchNear(this.getWorld(), this.getPos());
-			if (matchBoard != null) {
-				if (this.matchBoardPos == null) {
-					this.matchBoardPos = matchBoard.getPos();
-				}
-				matchSide = matchBoard.assignedSideSign(hitter.getUuid());
-			}
-		}
-		int resolvedSide = io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy
-				.resolveHitterSide(0, matchSide, physicalSide);
-		this.lastHitterSide = resolvedSide;
+		if (preMatchBoard != null) this.matchBoardPos = preMatchBoard.getPos();
+		this.lastHitterSide = io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy
+				.resolveHitterSide(0, preMatchSide, prePhysicalSide);
 		this.setPointEnded(false);
 		this.setAwaitingServe(false);
 		this.pointHadSmash = actualSmash;
@@ -1324,6 +1302,11 @@ public class ShuttlecockEntity extends Entity {
 		nbt.putInt("LifeTicks", this.lifeTicks);
 		nbt.putBoolean("AwaitingServe", this.isAwaitingServe());
 		nbt.putBoolean("MaidOwned", this.maidOwnedShuttle);
+		if (this.serveOwnerUuid != null) nbt.putUuid("ServeOwner", this.serveOwnerUuid);
+		if (this.lastHitterUuid != null) nbt.putUuid("LastHitter", this.lastHitterUuid);
+		nbt.putInt("LastHitterSide", this.lastHitterSide);
+		nbt.putBoolean("CrossedNet", this.crossedOverNet);
+		nbt.putBoolean("HitByServe", this.hitByServe);
 		nbt.putBoolean("MatchBall", this.matchBall);
 		if (this.matchBoardPos != null) {
 			nbt.putLong("MatchBoardPos", this.matchBoardPos.asLong());
@@ -1351,5 +1334,11 @@ public class ShuttlecockEntity extends Entity {
 		if (nbt.containsUuid("Owner")) {
 			this.ownerUuid = nbt.getUuid("Owner");
 		}
+		this.serveOwnerUuid = nbt.containsUuid("ServeOwner") ? nbt.getUuid("ServeOwner") : this.ownerUuid;
+		this.lastHitterUuid = nbt.containsUuid("LastHitter") ? nbt.getUuid("LastHitter") : this.serveOwnerUuid;
+		this.lastHitterSide = Integer.signum(nbt.getInt("LastHitterSide"));
+		this.crossedOverNet = nbt.getBoolean("CrossedNet");
+		this.hitByServe = nbt.getBoolean("HitByServe");
+		this.physicsVelocity = this.getVelocity();
 	}
 }

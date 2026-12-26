@@ -68,6 +68,18 @@ class BilliardsAiAndSeriesTest {
 	}
 
 	@Test
+	void executionErrorCannotBeUndoneByLookingAheadToTheResult() {
+		List<BallState> balls = java.util.Arrays.asList(
+				new BallState(BallId.CUE_BALL, 0, 0.20), new BallState(BallId.BALL_1, 0, -0.25));
+		ShotInput plan = ShotInput.standard(-1.54660463, 0.22, 0, 0);
+		ShotInput actual = BilliardsAiSolver.applyExecutionError(DIMS, balls, plan, BilliardsDifficulty.EXTREME, 1, 0);
+		assertTrue(actual.yaw() > plan.yaw(), "A thin cut can miss even at the highest difficulty");
+		assertEquals(plan.power(), actual.power());
+		assertEquals(0.20, balls.get(0).z());
+		assertFalse(balls.get(1).isPocketed());
+	}
+
+	@Test
 	void consecutiveTurnsAndLiveReplansCannotExtendWatchdog() {
 		BilliardsMaidStateLogic.Turn turn = new BilliardsMaidStateLogic.Turn();
 		for (int sequence = 0; sequence < 5; sequence++) {

@@ -25,6 +25,49 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BilliardsMaidPathingTest {
 	@Test
+	void workerHonorsRejectedDirectionsAndCurrentStanceWithoutChangingTheLiveBoard() {
+		BilliardsMatchEngine game = new BilliardsMatchEngine(BilliardsGameMode.EIGHT_BALL, BilliardsMatchFormat.SINGLES, null);
+		assertEquals(BilliardsApproach.standSector(-Math.PI), BilliardsApproach.standSector(Math.PI));
+		assertTrue(game.expireTurn());
+		assertTrue(game.placeCueBall(-0.75, 0.0));
+		BilliardsMatchEngine copy = BilliardsAiSolver.trialMatch(game);
+		ShotInput first = BilliardsAiSolver.planMaidRecovery(copy, 0L, Double.NaN);
+		assertNotNull(first);
+		long blocked = BilliardsApproach.standSector(first.yaw());
+		ShotInput alternate = BilliardsAiSolver.planMaidRecovery(copy, blocked, Double.NaN);
+		assertNotNull(alternate);
+		assertNotEquals(blocked, BilliardsApproach.standSector(alternate.yaw()));
+		double anchor = first.yaw() + Math.PI / 2;
+		ShotInput inPlace = BilliardsAiSolver.planMaidRecovery(copy, 0L, anchor);
+		assertNotNull(inPlace);
+		assertTrue(BilliardsMaidStateLogic.isMaidAlignedWithShot(inPlace.yaw(), anchor, true));
+		assertNotSame(game.findBall(BallId.CUE_BALL), copy.findBall(BallId.CUE_BALL));
+		assertEquals(-0.75, game.findBall(BallId.CUE_BALL).x());
+		assertEquals(MatchPhase.IN_PROGRESS, game.phase());
+	}
+
+	@Test
+	void breakCannotBypassARejectedStand() {
+		for (BilliardsGameMode mode : new BilliardsGameMode[]{BilliardsGameMode.EIGHT_BALL, BilliardsGameMode.NINE_BALL, BilliardsGameMode.SNOOKER}) {
+			BilliardsMatchEngine game = new BilliardsMatchEngine(mode, BilliardsMatchFormat.SINGLES, null);
+			assertNull(BilliardsAiSolver.recoveryShot(game, yaw -> false), mode.name());
+		}
+	}
+
+	@Test
+	void cancelledEscapeSearchMustStopBeforeProbingAnyMoreStands() {
+		BilliardsMatchEngine game = new BilliardsMatchEngine(BilliardsGameMode.EIGHT_BALL, BilliardsMatchFormat.SINGLES, null);
+		assertTrue(game.expireTurn());
+		assertTrue(game.placeCueBall(-0.75, 0.0));
+		Thread.currentThread().interrupt();
+		try {
+			assertNull(BilliardsAiSolver.recoveryShot(game, yaw -> fail("Search was cancelled")));
+		} finally {
+			Thread.interrupted();
+		}
+	}
+
+	@Test
 	void shortestClearSideOrOppositeDetour() {
 		for (int side : new int[]{1, -1}) {
 			for (boolean blocked : new boolean[]{false, true}) {

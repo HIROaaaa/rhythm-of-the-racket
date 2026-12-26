@@ -4,9 +4,40 @@ import net.minecraft.util.math.Vec3d;
 import static io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic.*;
 
 public final class VolleyMotion {
-    public Vec3d previous, position, velocity;
+    public Vec3d previous, position, velocity, reception, landing;
     private Vec3d tracked;
     private float prevSpin, spin;
+
+    public void project(Vec3d start, Vec3d initialVelocity, double floor, double wind) {
+        double x = start.x, y = start.y, z = start.z;
+        double vx = initialVelocity.x, vy = initialVelocity.y, vz = initialVelocity.z;
+        double receiveY = floor + 1.65;
+        double landY = floor + 0.13;
+        Vec3d rec = null;
+        Vec3d land = null;
+        for (int t = 0; t < 80; t++) {
+            double nx = x + vx;
+            double ny = y + vy;
+            double nz = z + vz;
+            if (rec == null && vy < 0 && ny <= receiveY) {
+                double f = Math.max(0.0, Math.min(1.0, (receiveY - y) / vy));
+                rec = new Vec3d(x + vx * f, receiveY, z + vz * f);
+            }
+            if (vy < 0 && ny <= landY) {
+                double f = Math.max(0.0, Math.min(1.0, (landY - y) / vy));
+                land = new Vec3d(x + vx * f, landY, z + vz * f);
+                break;
+            }
+            x = nx;
+            y = ny;
+            z = nz;
+            vx = vx * DRAG + wind;
+            vy = vy * DRAG - GRAVITY;
+            vz *= DRAG;
+        }
+        this.reception = rec != null ? rec : new Vec3d(x, y, z);
+        this.landing = land != null ? land : new Vec3d(x, y, z);
+    }
 
     public void track(Vec3d target) {
         tracked = target;

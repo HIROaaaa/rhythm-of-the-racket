@@ -707,26 +707,12 @@ public final class Soccer {
             return;
         }
         int actorId = actor.getId();
-        boolean sentToSelf = false;
-        for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(actor)) {
-            if (p == actor) {
-                sentToSelf = true;
-            }
-            BallSportsServices.PLATFORM.sendToPlayer(p, ANIM_CHANNEL, buf -> {
-                buf.writeVarInt(actorId);
-                buf.writeByte(actionId);
-                buf.writeFloat(intensity);
-                buf.writeByte(footFlag);
-            });
-        }
-        if (!sentToSelf && actor instanceof ServerPlayerEntity) {
-            BallSportsServices.PLATFORM.sendToPlayer((ServerPlayerEntity) actor, ANIM_CHANNEL, buf -> {
-                buf.writeVarInt(actorId);
-                buf.writeByte(actionId);
-                buf.writeFloat(intensity);
-                buf.writeByte(footFlag);
-            });
-        }
+        BallSportsServices.PLATFORM.sendToTracking(actor, actor instanceof ServerPlayerEntity ? actor.getUuid() : null, ANIM_CHANNEL, buf -> {
+            buf.writeVarInt(actorId);
+            buf.writeByte(actionId);
+            buf.writeFloat(intensity);
+            buf.writeByte(footFlag);
+        });
     }
 
     public static void broadcastMotion(SoccerBallEntity ball) {
@@ -739,32 +725,28 @@ public final class Soccer {
         int scoreRed = ball.scoreRed();
         int scoreBlue = ball.scoreBlue();
         int ballId = ball.getId();
-        for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(ball)) {
-            BallSportsServices.PLATFORM.sendToPlayer(p, MOTION_CHANNEL, buf -> {
-                buf.writeVarInt(ballId);
-                buf.writeVarInt(revision);
-                buf.writeDouble(pos.x).writeDouble(pos.y).writeDouble(pos.z);
-                buf.writeFloat((float) vel.x).writeFloat((float) vel.y).writeFloat((float) vel.z);
-                buf.writeFloat((float) spin.x).writeFloat((float) spin.y).writeFloat((float) spin.z);
-                buf.writeByte(mode);
-                buf.writeVarInt(carrierId);
-                buf.writeVarInt(scoreRed);
-                buf.writeVarInt(scoreBlue);
-            });
-        }
+        BallSportsServices.PLATFORM.sendToTracking(ball, null, MOTION_CHANNEL, buf -> {
+            buf.writeVarInt(ballId);
+            buf.writeVarInt(revision);
+            buf.writeDouble(pos.x).writeDouble(pos.y).writeDouble(pos.z);
+            buf.writeFloat((float) vel.x).writeFloat((float) vel.y).writeFloat((float) vel.z);
+            buf.writeFloat((float) spin.x).writeFloat((float) spin.y).writeFloat((float) spin.z);
+            buf.writeByte(mode);
+            buf.writeVarInt(carrierId);
+            buf.writeVarInt(scoreRed);
+            buf.writeVarInt(scoreBlue);
+        });
     }
 
     public static void broadcastNetHit(SoccerBallEntity ball, BlockPos goalPos,
                                        double localU, double localY, double localW, double impactSpeed) {
-        for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(ball)) {
-            BallSportsServices.PLATFORM.sendToPlayer(p, NET_HIT_CHANNEL, buf -> {
-                buf.writeBlockPos(goalPos);
-                buf.writeFloat((float) localU);
-                buf.writeFloat((float) localY);
-                buf.writeFloat((float) localW);
-                buf.writeFloat((float) impactSpeed);
-            });
-        }
+        BallSportsServices.PLATFORM.sendToTracking(ball, null, NET_HIT_CHANNEL, buf -> {
+            buf.writeBlockPos(goalPos);
+            buf.writeFloat((float) localU);
+            buf.writeFloat((float) localY);
+            buf.writeFloat((float) localW);
+            buf.writeFloat((float) impactSpeed);
+        });
     }
 
     /** Lightweight S2C broadcast notifying nearby clients of a guaranteed-goal finisher closeup. */
@@ -777,29 +759,13 @@ public final class Soccer {
         }
         int shooterId = shooter.getId();
         int ballId = ball.getId();
-        boolean sentToShooter = false;
-        for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(ball)) {
-            if (p == shooter) {
-                sentToShooter = true;
-            }
-            BallSportsServices.PLATFORM.sendToPlayer(p, CLOSEUP_CHANNEL, buf -> {
-                buf.writeVarInt(shooterId);
-                buf.writeVarInt(ballId);
-                buf.writeByte(kickActionId);
-                buf.writeVarInt(predictedGoalTicks);
-                buf.writeDouble(impactX).writeDouble(impactY).writeDouble(impactZ);
-                buf.writeFloat((float) velX).writeFloat((float) velY).writeFloat((float) velZ);
-            });
-        }
-        if (!sentToShooter && shooter instanceof ServerPlayerEntity) {
-            BallSportsServices.PLATFORM.sendToPlayer((ServerPlayerEntity) shooter, CLOSEUP_CHANNEL, buf -> {
-                buf.writeVarInt(shooterId);
-                buf.writeVarInt(ballId);
-                buf.writeByte(kickActionId);
-                buf.writeVarInt(predictedGoalTicks);
-                buf.writeDouble(impactX).writeDouble(impactY).writeDouble(impactZ);
-                buf.writeFloat((float) velX).writeFloat((float) velY).writeFloat((float) velZ);
-            });
-        }
+        BallSportsServices.PLATFORM.sendToTracking(ball, shooter instanceof ServerPlayerEntity ? shooter.getUuid() : null, CLOSEUP_CHANNEL, buf -> {
+            buf.writeVarInt(shooterId);
+            buf.writeVarInt(ballId);
+            buf.writeByte(kickActionId);
+            buf.writeVarInt(predictedGoalTicks);
+            buf.writeDouble(impactX).writeDouble(impactY).writeDouble(impactZ);
+            buf.writeFloat((float) velX).writeFloat((float) velY).writeFloat((float) velZ);
+        });
     }
 }

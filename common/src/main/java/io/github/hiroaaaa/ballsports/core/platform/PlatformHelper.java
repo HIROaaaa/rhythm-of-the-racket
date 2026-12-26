@@ -29,7 +29,9 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -150,6 +152,23 @@ public interface PlatformHelper {
 	boolean canSendToPlayer(ServerPlayerEntity player, Identifier channel);
 
 	void sendToPlayer(ServerPlayerEntity player, Identifier channel, Consumer<PacketByteBuf> writer);
+
+	/** All recipients must have the same public view. Private seat data stays unicast. */
+	void sendToPlayers(Iterable<ServerPlayerEntity> players, Identifier channel, Consumer<PacketByteBuf> writer);
+
+	default void sendToTracking(Entity entity, UUID include, Identifier channel, Consumer<PacketByteBuf> writer) {
+		if (!(entity.getWorld() instanceof ServerWorld)) return;
+		Collection<ServerPlayerEntity> players = trackingPlayers(entity);
+		if (include != null) {
+			ServerWorld world = (ServerWorld) entity.getWorld();
+			ServerPlayerEntity extra = world.getServer().getPlayerManager().getPlayer(include);
+			if (extra != null && extra.getWorld() == world && !players.contains(extra)) {
+				players = new ArrayList<>(players);
+				players.add(extra);
+			}
+		}
+		sendToPlayers(players, channel, writer);
+	}
 
 	Collection<ServerPlayerEntity> trackingPlayers(Entity entity);
 

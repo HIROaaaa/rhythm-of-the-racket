@@ -1425,6 +1425,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return safeStr(getCurrentServerIndex() == 0 ? this.nameA : this.nameB);
 	}
 
+	/** Check before applying swing costs or judging a double hit. */
+	public boolean allowsRacketContact(UUID hitter, UUID thrower, boolean awaitingServe) {
+		if (this.phase != PHASE_PLAYING || !isParticipant(hitter)) return false;
+		if (!awaitingServe) return true;
+		if (!hitter.equals(thrower)) return false;
+		return isNoRulesMode() ? assignedSideSign(hitter) == sideSignOfServer() : hitter.equals(getCurrentServerUuid());
+	}
+
 	public boolean isParticipant(UUID uuid) {
 		if (uuid == null) {
 			return false;

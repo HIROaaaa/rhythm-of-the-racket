@@ -199,12 +199,13 @@ public final class VolleyballEntity extends Entity {
         boolean serve = shot() == Shot.TOSS;
         if (serve && !uid.equals(owner) || team == 0 || session != null && b == null) return;
         if (serve) team = rally.side;
+        else if (court != null && rally.isServeFlight() && team == rally.side) return;
         boolean player = actor instanceof PlayerEntity;
         double height = getY() - (court == null ? actor.getY() : court.center.y) - RULE.top;
         double actorSide = court == null ? 0 : team*court.u(actor.getPos());
         double ballSide = court == null ? 0 : team*court.u(getPos());
         Vec3d motion = getVelocity();
-        boolean block = court != null && VolleyballMatchLogic.canBlock(shot(),team != rally.side,
+        boolean block = court != null && !rally.isServeFlight() && VolleyballMatchLogic.canBlock(shot(),team != rally.side,
                 !actor.isOnGround() && actor.getY()>court.center.y,actorSide,ballSide,height,team*(court.x ? motion.x : motion.z),motion.y);
         Shot type = save ? requested : player
                 ? VolleyballMatchLogic.playerShot(requested==Shot.SPIKE,serve,block,getY()>actor.getEyeY()+.18)
@@ -214,7 +215,7 @@ public final class VolleyballEntity extends Entity {
         if (type != Shot.BLOCK && !VolleyballMatchLogic.ready(serve,age-lastHit)) return;
         if (!player && type == Shot.SPIKE && (planned==null || !VolleyballMatchLogic.maidSpike(!actor.isOnGround(),height)))
             type = Shot.BUMP;
-        String fault = rally.contact(uid,team,type);
+        String fault = rally.contact(uid,team,serve ? Shot.SERVE : type);
         if (fault != null && court != null) { end(-team,fault,false); return; }
         crossed = court != null && ballSide <= 0;
         lastHit = age;
@@ -233,7 +234,8 @@ public final class VolleyballEntity extends Entity {
             lift += .08;
         } else if (type == Shot.SPIKE) {
             if (player) dir = Vec3d.fromPolar(0,actor.getYaw());
-            VolleyballMatchLogic.Flight flight = player ? VolleyballMatchLogic.spike(power,actor.getPitch(),height) : planned;
+            VolleyballMatchLogic.Flight flight = serve ? VolleyballMatchLogic.spikeServe(power,actor.getPitch(),height)
+                    : player ? VolleyballMatchLogic.spike(power,actor.getPitch(),height) : planned;
             speed = flight.speed;
             lift = flight.lift;
             hold = 1;

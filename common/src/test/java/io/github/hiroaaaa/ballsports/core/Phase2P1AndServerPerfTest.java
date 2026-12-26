@@ -57,8 +57,11 @@ class Phase2P1AndServerPerfTest {
         String shuttle = readSrc("src/main/java/io/github/hiroaaaa/ballsports/sport/badminton/entity/ShuttlecockEntity.java");
         assertTrue(shuttle.contains("ScoreboardMatchRegistry.setStamina((ServerWorld) this.getWorld(), sp.getUuid(), st.stamina)"),
                 "P1-1: Badminton hit stamina drain must persist into ScoreboardMatchRegistry");
-        assertTrue(shuttle.contains("!preMatchBoard.isParticipant(hitter.getUuid())"),
-                "P1-5: Badminton hit must block non-participants during active match");
+        String board = readSrc("src/main/java/io/github/hiroaaaa/ballsports/core/match/ScoreboardBlockEntity.java");
+        assertTrue(shuttle.contains("!preMatchBoard.allowsRacketContact(hitter.getUuid(), this.serveOwnerUuid, wasServe)")
+                && board.contains("this.phase != PHASE_PLAYING || !isParticipant(hitter)")
+                && board.contains("if (!hitter.equals(thrower)) return false;"),
+                "P1-5: Badminton must check the participant, phase and server before contact");
         assertTrue(shuttle.contains("activeRuled || isTeamHitLocked(preResolvedSide"),
                 "P1-5: Badminton hit must block same-side pre-net double-hit");
 
@@ -70,7 +73,6 @@ class Phase2P1AndServerPerfTest {
                 && mod.contains("ServerAiStagger.reset()"),
                 "Phase 2 server caches must clean up on world unload / server stop");
 
-        String board = readSrc("src/main/java/io/github/hiroaaaa/ballsports/core/match/ScoreboardBlockEntity.java");
         assertTrue(board.contains("int cap = Math.max(1, getTargetPoints() - 1);")
                 && board.contains("int deuceTotal = 2 * Math.max(1, winPts - 1);"),
                 "P1-3: Deuce and doubles serve rotation must derive from target points");

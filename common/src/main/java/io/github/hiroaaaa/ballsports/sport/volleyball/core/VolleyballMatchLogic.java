@@ -85,6 +85,13 @@ public final class VolleyballMatchLogic {
         }
     }
 
+    /** Baseline contact needs lift to cross the tape. A downhill approach spike cannot reach it. */
+    public static Flight spikeServe(double power, double pitch, double aboveTape) {
+        double charge = Math.max(0,Math.min(1,power));
+        double lift = .40 - .22*charge - .08*Math.max(-.7, Math.min(2, aboveTape));
+        return new Flight(.48 + .51*charge, lift - .08*Math.max(-1,Math.min(1,pitch/60)));
+    }
+
     public static Flight spike(double power, double pitch, double aboveTape) {
         // The HUD represents tier one as 1/9 and tier nine as full power.
         double total = .305 + 1.935*Math.max(0, Math.min(1, power));
@@ -122,6 +129,9 @@ public final class VolleyballMatchLogic {
     }
     public int side, touches;
     private UUID last;
+    private boolean serving;
+
+    public boolean isServeFlight() { return serving; }
 
     public String contact(UUID hitter, int team, Shot shot) {
         if (team != side) {
@@ -136,6 +146,7 @@ public final class VolleyballMatchLogic {
             if (++touches > 3) return "four";
             last = hitter;
         }
+        serving = shot == Shot.SERVE;
         return null;
     }
 

@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.core.net;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
+import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
@@ -326,17 +327,15 @@ public final class ModNetworking {
 		final int entityId = actor.getId();
 		final byte hId = (byte) (hand != null ? hand.ordinal() : 0);
 		final byte sId = (byte) (stroke != null ? stroke.ordinal() : 0);
-		for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(actor)) {
-			BallSportsServices.PLATFORM.sendToPlayer(p, ENTITY_ANIM_CHANNEL, buf -> {
-				buf.writeVarInt(entityId);
-				buf.writeByte(sportType);
-				buf.writeByte(hId);
-				buf.writeByte(sId);
-				buf.writeFloat(power);
-				buf.writeVarInt(swingDurationTicks);
-				buf.writeVarInt(celebrationTicks);
-			});
-		}
+		BallSportsServices.PLATFORM.sendToTracking(actor, null, ENTITY_ANIM_CHANNEL, buf -> {
+			buf.writeVarInt(entityId);
+			buf.writeByte(sportType);
+			buf.writeByte(hId);
+			buf.writeByte(sId);
+			buf.writeFloat(power);
+			buf.writeVarInt(swingDurationTicks);
+			buf.writeVarInt(celebrationTicks);
+		});
 	}
 
 	// ==================================================================
@@ -569,50 +568,35 @@ public final class ModNetworking {
 	/** 服务端：把羽毛球的最新位置 / 速度 / 扣杀标记与修订号推给所有能看到它的玩家。 */
 	public static void broadcastVolleyMotion(Entity ball, boolean hold) {
 		Vec3d pos = ball.getPos(), velocity = ball.getVelocity();
-		for (ServerPlayerEntity player : BallSportsServices.PLATFORM.trackingPlayers(ball)) {
-			BallSportsServices.PLATFORM.sendToPlayer(player, VOLLEY_MOTION_CHANNEL, buf -> {
-				buf.writeVarInt(ball.getId());
-				buf.writeVec3d(pos);
-				buf.writeVec3d(velocity);
-				buf.writeBoolean(hold);
-			});
-		}
+		BallSportsServices.PLATFORM.sendToTracking(ball, null, VOLLEY_MOTION_CHANNEL, buf -> {
+			buf.writeVarInt(ball.getId());
+			buf.writeVec3d(pos);
+			buf.writeVec3d(velocity);
+			buf.writeBoolean(hold);
+		});
 	}
 
 	public static void broadcastShuttleMotion(ShuttlecockEntity shuttle) {
 		if (!(shuttle.getWorld() instanceof ServerWorld)) {
 			return;
 		}
-		final ServerWorld serverWorld = (ServerWorld) shuttle.getWorld();
 		final int shuttleId = shuttle.getId();
 		final Vec3d pos = shuttle.getPos();
 		final Vec3d vel = shuttle.getPhysicsVelocity();
 		final boolean smashShot = shuttle.isSmashShot();
 		final int revision = shuttle.getMotionRevision();
 
-		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
-				BallSportsServices.PLATFORM.trackingPlayers(shuttle));
-		UUID owner = shuttle.getOwnerUuid();
-		if (owner != null) {
-			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
-			if (ownerPlayer != null) {
-				receivers.add(ownerPlayer);
-			}
-		}
-
-		for (ServerPlayerEntity player : receivers) {
-			BallSportsServices.PLATFORM.sendToPlayer(player, SHUTTLE_MOTION_CHANNEL, buf -> {
-				buf.writeVarInt(shuttleId);
-				buf.writeDouble(pos.x);
-				buf.writeDouble(pos.y);
-				buf.writeDouble(pos.z);
-				buf.writeDouble(vel.x);
-				buf.writeDouble(vel.y);
-				buf.writeDouble(vel.z);
-				buf.writeBoolean(smashShot);
-				buf.writeVarInt(revision);
-			});
-		}
+		BallSportsServices.PLATFORM.sendToTracking(shuttle, shuttle.getOwnerUuid(), SHUTTLE_MOTION_CHANNEL, buf -> {
+			buf.writeVarInt(shuttleId);
+			buf.writeDouble(pos.x);
+			buf.writeDouble(pos.y);
+			buf.writeDouble(pos.z);
+			buf.writeDouble(vel.x);
+			buf.writeDouble(vel.y);
+			buf.writeDouble(vel.z);
+			buf.writeBoolean(smashShot);
+			buf.writeVarInt(revision);
+		});
 	}
 
 	public static void broadcastShuttleMotionIfPeriodic(ShuttlecockEntity shuttle) {
@@ -631,26 +615,14 @@ public final class ModNetworking {
 		if (ball == null || !(ball.getWorld() instanceof ServerWorld)) {
 			return;
 		}
-		final ServerWorld serverWorld = (ServerWorld) ball.getWorld();
-		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
-				BallSportsServices.PLATFORM.trackingPlayers(ball));
-		UUID owner = ball.getOwnerUuid();
-		if (owner != null) {
-			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
-			if (ownerPlayer != null && ownerPlayer.getWorld() == serverWorld) {
-				receivers.add(ownerPlayer);
-			}
-		}
-		for (ServerPlayerEntity player : receivers) {
-			BallSportsServices.PLATFORM.sendToPlayer(player, PINGPONG_HIT_VFX_CHANNEL, buf -> {
-				buf.writeDouble(px);
-				buf.writeDouble(py);
-				buf.writeDouble(pz);
-				buf.writeByte(vfxKind);
-				buf.writeFloat(hitPower);
-				buf.writeBoolean(hiddenServeCloud);
-			});
-		}
+		BallSportsServices.PLATFORM.sendToTracking(ball, ball.getOwnerUuid(), PINGPONG_HIT_VFX_CHANNEL, buf -> {
+			buf.writeDouble(px);
+			buf.writeDouble(py);
+			buf.writeDouble(pz);
+			buf.writeByte(vfxKind);
+			buf.writeFloat(hitPower);
+			buf.writeBoolean(hiddenServeCloud);
+		});
 	}
 
 	/** 服务端：把球的最新位置 / 速度 / 自旋 / 必杀标记与修订号原子推给所有能看到它的玩家。 */
@@ -658,7 +630,6 @@ public final class ModNetworking {
 		if (!(ball.getWorld() instanceof ServerWorld)) {
 			return;
 		}
-		final ServerWorld serverWorld = (ServerWorld) ball.getWorld();
 		final int ballId = ball.getId();
 		final Vec3d pos = ball.getPos();
 		final Vec3d velocity = ball.getVelocity();
@@ -672,37 +643,25 @@ public final class ModNetworking {
 		final float sinkBias = ball.getSinkBias();
 		final int flightAge = ball.getFlightAge();
 
-		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
-				BallSportsServices.PLATFORM.trackingPlayers(ball));
-		UUID owner = ball.getOwnerUuid();
-		if (owner != null && serverWorld.getServer() != null) {
-			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
-			if (ownerPlayer != null) {
-				receivers.add(ownerPlayer);
-			}
-		}
-
-		for (ServerPlayerEntity player : receivers) {
-			BallSportsServices.PLATFORM.sendToPlayer(player, MOTION_CHANNEL, buf -> {
-				buf.writeVarInt(ballId);
-				buf.writeDouble(pos.x);
-				buf.writeDouble(pos.y);
-				buf.writeDouble(pos.z);
-				buf.writeDouble(velocity.x);
-				buf.writeDouble(velocity.y);
-				buf.writeDouble(velocity.z);
-				buf.writeFloat((float) spin.x);
-				buf.writeFloat((float) spin.y);
-				buf.writeFloat((float) spin.z);
-				buf.writeBoolean(smashShot);
-				buf.writeVarInt(revision);
-				buf.writeFloat(topSpin);
-				buf.writeFloat(sideSpin);
-				buf.writeFloat(wobbleAmp);
-				buf.writeFloat(sinkBias);
-				buf.writeVarInt(flightAge);
-			});
-		}
+		BallSportsServices.PLATFORM.sendToTracking(ball, ball.getOwnerUuid(), MOTION_CHANNEL, buf -> {
+			buf.writeVarInt(ballId);
+			buf.writeDouble(pos.x);
+			buf.writeDouble(pos.y);
+			buf.writeDouble(pos.z);
+			buf.writeDouble(velocity.x);
+			buf.writeDouble(velocity.y);
+			buf.writeDouble(velocity.z);
+			buf.writeFloat((float) spin.x);
+			buf.writeFloat((float) spin.y);
+			buf.writeFloat((float) spin.z);
+			buf.writeBoolean(smashShot);
+			buf.writeVarInt(revision);
+			buf.writeFloat(topSpin);
+			buf.writeFloat(sideSpin);
+			buf.writeFloat(wobbleAmp);
+			buf.writeFloat(sinkBias);
+			buf.writeVarInt(flightAge);
+		});
 	}
 
 	/**
@@ -851,7 +810,7 @@ public final class ModNetworking {
 		LAST_SWING.put(player.getUuid(), now);
 
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity matchBoard =
-				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchNear(player.getWorld(), player.getPos());
+				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchNear(player.getWorld(), player.getPos(), SportType.PINGPONG);
 		boolean restricted = matchBoard != null && matchBoard.isParticipant(player.getUuid());
 		boolean effAutoHand = state.autoHand && state.prefAutoHand && (!restricted || matchBoard.isAllowAutoHand());
 		boolean effAutoTilt = state.autoHand && state.prefAutoTilt && (!restricted || matchBoard.isAllowAutoTilt());
@@ -1155,11 +1114,11 @@ public final class ModNetworking {
 		}
 		BadmintonCourtGeometry.CourtSpec spec = BadmintonCourtGeometry.findCourtSpec(player.getWorld(), player.getPos());
 		Vec3d ref = spec != null ? spec.center : player.getPos();
-		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref)) {
+		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref, SportType.BADMINTON)) {
 			return;
 		}
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
-				ScoreboardMatchRegistry.findActiveMatchNear(player.getWorld(), ref);
+				ScoreboardMatchRegistry.findActiveMatchNear(player.getWorld(), ref, SportType.BADMINTON);
 		if (board != null && io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem.hasActiveMatchShuttle(
 				player.getWorld(), spec, player.getPos())) {
 			return;

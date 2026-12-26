@@ -78,6 +78,8 @@ public class SnookerMissTest {
 		assertEquals(redBefore.x(), match.findBall(BallId.BALL_1).x(), 1.0e-9);
 		assertEquals(redBefore.z(), match.findBall(BallId.BALL_1).z(), 1.0e-9);
 		assertEquals(1, match.consecutiveSnookerMisses());
+		assertEquals(1, BilliardsAiSolver.trialMatch(match).consecutiveSnookerMisses(),
+				"A worker planning a forced replay needs the attempt count");
 	}
 
 	@Test

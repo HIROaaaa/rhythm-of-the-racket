@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.moleroulette;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
 import net.minecraft.block.entity.BlockEntity;
@@ -102,6 +103,9 @@ public final class MoleRouletteServer {
          * Plans the maid's next action using ONLY the role-scoped public+self snapshot.
          * Never receives the engine or opponent hidden state.
          */
+        default boolean needsView(UUID id, int round, MolePhase phase, long worldTime) {
+            return true;
+        }
         MaidDecision planNextMove(Entity maid, MoleViewSnapshot maidView, long worldTime);
         default MaidDecision planNextMove(Entity maid, MoleViewSnapshot maidView, MoleAiDifficulty difficulty, long worldTime) {
             return planNextMove(maid, maidView, worldTime);

@@ -396,6 +396,17 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void sendToPlayers(Iterable<ServerPlayerEntity> players, Identifier channel, Consumer<PacketByteBuf> writer) {
+		BallSportsRawPayload payload = null;
+		for (ServerPlayerEntity player : players) {
+			if (!canSendToPlayer(player, channel)) continue;
+			// The payload owns a byte array, independent of the temporary packet buffer.
+			if (payload == null) payload = new BallSportsRawPayload(channel, serialize(writer));
+			PacketDistributor.sendToPlayer(player, payload);
+		}
+	}
+
+	@Override
 	public Collection<ServerPlayerEntity> trackingPlayers(Entity entity) {
 		if (entity == null || !(entity.getWorld() instanceof ServerWorld world)) {
 			return Collections.emptyList();

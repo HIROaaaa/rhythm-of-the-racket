@@ -10,6 +10,39 @@ import io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic.
 import static io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRuleConfig.*;
 
 class VolleyballAiDifficultyTest {
+    @Test void playableReceptionCanStillLandOutBeyondTheLine() {
+        VolleyMotion projection = new VolleyMotion();
+        net.minecraft.util.math.Vec3d start = new net.minecraft.util.math.Vec3d(7.8,2,0);
+        net.minecraft.util.math.Vec3d velocity = new net.minecraft.util.math.Vec3d(1,-.5,0);
+        projection.project(start,velocity,0,0);
+        assertEquals(8.5,projection.reception.x,1e-8);
+        assertTrue(projection.landing.x>9);
+        assertEquals(.13,projection.landing.y,1e-8);
+        double withoutWind = projection.landing.x;
+        projection.project(start,velocity,0,BEACH.windAccel);
+        assertTrue(projection.landing.x>withoutWind);
+        projection.project(start,velocity.multiply(-1,1,1),0,0);
+        assertTrue(projection.landing.x<start.x);
+    }
+
+    @Test void coverageAccountsForBothDefendersAndStillVariesOnRepeatedPlays() {
+        int previous = -1;
+        for (MaidPingPongDifficulty level : MaidPingPongDifficulty.values()) {
+            VolleyballAiDifficulty ai = new VolleyballAiDifficulty(level);
+            int seam = 0;
+            for (int i=0;i<1000;i++) {
+                double pick = ai.lane(-3,3,3.5,(i+.5)/1000);
+                assertTrue(Math.abs(pick)<=3.5);
+                if (Math.abs(pick)<.5) seam++;
+            }
+            assertTrue(seam>previous && seam<1000);
+            previous=seam;
+        }
+        VolleyballAiDifficulty top = new VolleyballAiDifficulty(MaidPingPongDifficulty.GODLIKE);
+        assertTrue(top.lane(2,Double.NaN,3.5,.1)<0);
+        assertTrue(top.lane(-2,Double.NaN,3.5,.1)>0);
+    }
+
 
     @Test void repeatedTicksDoNotRerollAttackDecision() {
         for (MaidPingPongDifficulty level : MaidPingPongDifficulty.values()) {

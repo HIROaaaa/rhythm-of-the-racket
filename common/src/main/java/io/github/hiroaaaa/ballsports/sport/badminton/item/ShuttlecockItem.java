@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.badminton.item;
 
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
+import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
@@ -78,11 +79,11 @@ public class ShuttlecockItem extends Item {
 		if (!world.isClient) {
 			BadmintonCourtGeometry.CourtSpec spec = BadmintonCourtGeometry.findCourtSpec(world, user.getPos());
 			Vec3d ref = spec != null ? spec.center : user.getPos();
-			if (!ScoreboardMatchRegistry.checkServeAllowed(user, ref)) {
+			if (!ScoreboardMatchRegistry.checkServeAllowed(user, ref, SportType.BADMINTON)) {
 				return TypedActionResult.fail(stack);
 			}
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
-					ScoreboardMatchRegistry.findActiveMatchNear(world, ref);
+					ScoreboardMatchRegistry.findActiveMatchNear(world, ref, SportType.BADMINTON);
 			if (board != null && hasActiveMatchShuttle(world, spec, user.getPos())) {
 				return TypedActionResult.fail(stack);
 			}
@@ -110,12 +111,12 @@ public class ShuttlecockItem extends Item {
 		Vec3d ref = spec != null ? spec.center : user.getPos();
 		if (user instanceof PlayerEntity) {
 			PlayerEntity player = (PlayerEntity) user;
-			if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref)) {
+			if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref, SportType.BADMINTON)) {
 				return;
 			}
 		}
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
-				ScoreboardMatchRegistry.findActiveMatchNear(world, ref);
+				ScoreboardMatchRegistry.findActiveMatchNear(world, ref, SportType.BADMINTON);
 		if (board != null && hasActiveMatchShuttle(world, spec, user.getPos())) {
 			return;
 		}

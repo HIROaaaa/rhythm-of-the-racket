@@ -17,6 +17,7 @@ import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAiPlanner;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import net.minecraft.entity.Entity;
@@ -196,6 +197,11 @@ public final class MaidMoleRouletteCompat {
                 if (maid instanceof EntityMaid && maid.isAlive()) {
                     ((EntityMaid) maid).swingHand(Hand.MAIN_HAND);
                 }
+            }
+
+            @Override
+            public boolean needsView(UUID id, int round, MolePhase phase, long worldTime) {
+                return plannerFor(id).needsView(round, phase, worldTime);
             }
 
             @Override

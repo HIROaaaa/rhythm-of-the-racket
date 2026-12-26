@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.moleroulette;
 import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleAnimationTimeline.*;
 
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
+import io.github.hiroaaaa.ballsports.core.BlockEntitySync;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
@@ -743,10 +744,10 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             return;
         }
         ServerPlayerEntity p0 = sw.getServer().getPlayerManager().getPlayer(side0Uuid);
-        if (MoleRouletteServer.isProtected(side0Uuid)) return;
-        if (p0 == null || p0.isDisconnected() || p0.getWorld() != sw) {
+        if (!eligibleWaitingPlayer(sw, p0)) {
             side0Uuid = player.getUuid();
             side0Name = player.getName().getString();
+            MoleRouletteServer.track(this);
             player.sendMessage(Text.translatable("message.ballsports.mole_roulette.waiting_p2").formatted(Formatting.AQUA), true);
             broadcastSync();
             return;
@@ -853,6 +854,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     void reportTail(ServerPlayerEntity player, int side, int hasTail) {
         if (player == null || (side != 0 && side != 1)) return;
+        if (!player.getUuid().equals(starterUuid) || (hasTail != 0 && hasTail != 1)) return;
         if (!isSideMaid(side)) return;
         MolePhase p = engine.getPhase();
         if (p == MolePhase.SUPPLY || p == MolePhase.HIDE_PHASE
@@ -889,17 +891,28 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         markDirty();
     }
 
+    @Override
+    public void setWorld(World world) {
+        super.setWorld(world);
+        if (world instanceof ServerWorld) MoleRouletteServer.registerLoaded(this);
+    }
+
+    private boolean eligibleWaitingPlayer(ServerWorld sw, ServerPlayerEntity player) {
+        return player != null && player.isAlive() && !player.isSpectator() && !player.isDisconnected()
+                && player.getWorld() == sw && !MoleRouletteServer.isProtected(player.getUuid())
+                && player.squaredDistanceTo(Vec3d.ofCenter(pos)) <= 144.0;
+    }
+
     public static void tickServer(World world, BlockPos pos, BlockState state, MoleRouletteBlockEntity be) {
+        if (!be.engine.isRunning() && be.side0Uuid == null) return;
         if (!(world instanceof ServerWorld) || !world.isChunkLoaded(pos)) {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
-        MoleRouletteServer.registerLoaded(be);
         if (!be.engine.isRunning()) {
             if (be.side0Uuid != null) {
                 ServerPlayerEntity waiting = sw.getServer().getPlayerManager().getPlayer(be.side0Uuid);
-                if (waiting == null || waiting.isDisconnected() || waiting.getWorld() != sw
-                        || waiting.squaredDistanceTo(Vec3d.ofCenter(pos)) > 144.0) {
+                if (!be.eligibleWaitingPlayer(sw, waiting)) {
                     be.side0Uuid = null;
                     be.side0Name = "";
                     MoleRouletteServer.untrack(be);
@@ -908,7 +921,6 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             }
             return;
         }
-        MoleRouletteServer.track(be);
         be.pruneSpectators(sw);
 
         // Ensure participants remain valid and in same world.
@@ -949,8 +961,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
     private void onPhaseChanged(ServerWorld sw, MolePhase prev, MolePhase next) {
         if (next == MolePhase.WAITING) {
             // Natural end after MATCH_END timer elapsed.
-            lastWinnerSide = engine.getWinnerSide();
             releaseAllParticipants(sw, true);
+            MoleRouletteServer.untrack(this);
             markDirty();
             broadcastSync();
             return;
@@ -1101,6 +1113,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             if (p == MolePhase.HIDE_PHASE && engine.getHiderSide() != maidSide
                     && !engine.getItems(maidSide).contains(MoleItemType.HOLE_BOARD)) continue;
             if (p == MolePhase.ATTACK_PHASE && engine.getAttackerSide() != maidSide) continue;
+            if (!MoleRouletteServer.maidBridge.needsView(mUuid, engine.getRoundNumber(), p, sw.getTime())) continue;
             // Strictly pass ONLY the role-scoped view (never the engine or opponent secret hole).
             MoleViewSnapshot view = engine.createView(maidSide);
             MoleRouletteServer.MaidDecision decision =
@@ -1970,12 +1983,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
-        Vec3d center = Vec3d.ofCenter(pos);
         lastSyncedTick = sw.getTime();
-        for (ServerPlayerEntity player : sw.getPlayers()) {
-            if (player.isDisconnected() || player.squaredDistanceTo(center) > SYNC_RADIUS_SQ) {
-                continue;
-            }
+        for (ServerPlayerEntity player : BlockEntitySync.nearby(sw, pos, SYNC_RADIUS_SQ, null)) {
             sendSyncToPlayer(player);
         }
     }
@@ -2068,11 +2077,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
 
     private void sendEventPacket(ServerWorld sw, MoleRouletteEngine.EventKind kind, int side, int hole,
                                  int amount, AnimationVariant variant, boolean subTrig, boolean helmTrig) {
-        Vec3d center = Vec3d.ofCenter(pos);
-        for (ServerPlayerEntity player : sw.getPlayers()) {
-            if (player.isDisconnected() || player.squaredDistanceTo(center) > SYNC_RADIUS_SQ) {
-                continue;
-            }
+        for (ServerPlayerEntity player : BlockEntitySync.nearby(sw, pos, SYNC_RADIUS_SQ, null)) {
             sendEventToPlayer(player, kind, side, hole, amount, variant, subTrig, helmTrig);
         }
     }

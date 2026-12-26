@@ -129,7 +129,8 @@ public final class WhacMaidAiPlanner {
         }
 
         int t = clampTier(tier);
-        int chosenHole = pickBestTarget(engine, t, random);
+        int reaction = feverOrHot ? Math.max(2, REACTION_TICKS[t] - 1) : REACTION_TICKS[t];
+        int chosenHole = pickBestTarget(engine, t, reaction, random);
         if (chosenHole < 0) {
             targetHole = -1;
             lockedCycleId = -1;
@@ -144,11 +145,7 @@ public final class WhacMaidAiPlanner {
         if (chosenHole != targetHole || h.cycleId != lockedCycleId) {
             targetHole = chosenHole;
             lockedCycleId = h.cycleId;
-            int baseDelay = REACTION_TICKS[t];
-            if (feverOrHot) {
-                baseDelay = Math.max(2, baseDelay - 1);
-            }
-            decisionDelay = baseDelay;
+            decisionDelay = reaction;
             if (actionTicks <= 0) {
                 actionState = feverOrHot ? MaidActionState.FEVER_RUSH : MaidActionState.READY;
             }
@@ -174,13 +171,20 @@ public final class WhacMaidAiPlanner {
         return chosenHole;
     }
 
-    private int pickBestTarget(WhacAMoleEngine engine, int tier, Random random) {
+    private int pickBestTarget(WhacAMoleEngine engine, int tier, int reaction, Random random) {
         double bestWeight = -1.0;
         int bestHole = -1;
         for (int i = 0; i < WhacAMoleEngine.GRID_SIZE; i++) {
             WhacHoleState h = engine.getHole(i);
             if (!h.isHittable()) {
                 continue;
+            }
+            // Experienced players finish a viable swing instead of chasing a vanishing target.
+            if (tier >= 2 && h.stage != WhacHoleState.Stage.RISING) {
+                int delay = i == targetHole && h.cycleId == lockedCycleId ? decisionDelay : reaction;
+                int left = WhacHoleState.RETRACT_GRACE_TICKS - h.stateTicks;
+                if (h.stage == WhacHoleState.Stage.UP) left += h.stayDuration;
+                if (Math.max(swingCooldown, delay) >= left) continue;
             }
             double w;
             if (h.type == MoleType.BOMB) {

@@ -350,6 +350,10 @@ public final class ScoreboardMatchRegistry {
 
 	/** 查找绑定到指定世界坐标附近球台的一块记分牌（优先正在比赛或间歇中的记分牌）。 */
 	public static ScoreboardBlockEntity findBoardNear(World world, Vec3d pos) {
+		return findBoardNear(world, pos, null);
+	}
+
+	private static ScoreboardBlockEntity findBoardNear(World world, Vec3d pos, SportType sport) {
 		if (world == null || pos == null) {
 			return null;
 		}
@@ -364,10 +368,11 @@ public final class ScoreboardMatchRegistry {
 		double bestAnyDist = Double.MAX_VALUE;
 
 		for (ScoreboardBlockEntity board : set) {
-			if (board.isRemoved() || board.isBilliardsMode() || board.isSoccerMode() || board.getWorld() != world) {
+			if (board.isRemoved() || board.isBilliardsMode() || board.isSoccerMode() || board.getWorld() != world
+					|| (sport != null && board.getSportType() != sport)) {
 				continue;
 			}
-			double dSq = Vec3d.ofCenter(board.getPos()).squaredDistanceTo(pos);
+			double dSq = board.getPos().getSquaredDistance(pos);
 			double maxDistSq;
 			if (board.isBadmintonMode()) {
 				maxDistSq = 34.0 * 34.0;
@@ -410,7 +415,7 @@ public final class ScoreboardMatchRegistry {
 			if (board.isRemoved() || board.getWorld() != world || !board.isSoccerMode()) {
 				continue;
 			}
-			double dSq = Vec3d.ofCenter(board.getPos()).squaredDistanceTo(pos);
+			double dSq = board.getPos().getSquaredDistance(pos);
 			if (dSq <= maxSq && dSq < bestDist) {
 				bestDist = dSq;
 				best = board;
@@ -421,8 +426,22 @@ public final class ScoreboardMatchRegistry {
 
 	/** 寻找距离指定位置最近、正在进行比赛或处于换边间歇的记分牌（未开赛/已结束返回 null）。 */
 	public static ScoreboardBlockEntity findActiveMatchNear(World world, Vec3d pos) {
-		ScoreboardBlockEntity board = findBoardNear(world, pos);
+		return findActiveMatchNear(world, pos, null);
+	}
+
+	public static ScoreboardBlockEntity findActiveMatchNear(World world, Vec3d pos, SportType sport) {
+		ScoreboardBlockEntity board = findBoardNear(world, pos, sport);
 		return (board != null && board.isMatchActiveOrIntermission()) ? board : null;
+	}
+
+	/** A match ball must never fall back to a different board or a new match at the same position. */
+	public static ScoreboardBlockEntity findRallyBoard(World world, Vec3d pos, SportType sport,
+			boolean matchBall, BlockPos boardPos, UUID session, UUID thrower) {
+		ScoreboardBlockEntity board = getLoadedActiveBoard(world, boardPos, session);
+		if (board != null && board.getSportType() == sport) return board;
+		if (matchBall) return null;
+		board = findActiveMatchNear(world, pos, sport);
+		return board != null && board.isParticipant(thrower) ? board : null;
 	}
 
 	public static Set<ScoreboardBlockEntity> trackedClientBoards() {
@@ -527,26 +546,19 @@ public final class ScoreboardMatchRegistry {
 	 * 因此采用四级回退策略：击球时记录的记分牌 → 球台中心附近 → 球附近 → 同世界最近的、且参赛者与这颗球有关的进行中比赛。</p>
 	 */
 	private static ScoreboardBlockEntity findJudgeBoard(PingPongBallEntity ball, Vec3d ref) {
-		// ① 击球时记下的那块记分牌（最可靠：与球最后飞到哪里无关）
-		if (ball.getMatchBoardPos() != null && ball.getWorld().isChunkLoaded(ball.getMatchBoardPos()) && ball.getWorld() instanceof net.minecraft.server.world.ServerWorld) {
-			net.minecraft.block.entity.BlockEntity be =
-					ball.getWorld().getBlockEntity(ball.getMatchBoardPos());
-			if (be instanceof ScoreboardBlockEntity
-					&& ((ScoreboardBlockEntity) be).getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
-				return (ScoreboardBlockEntity) be;
-			}
-		}
+		ScoreboardBlockEntity bound = ball.rallyBoard();
+		if (ball.isMatchBall() || bound != null) return bound;
 		// ② 球台中心附近（常规情况）
-		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref);
+		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref, SportType.PINGPONG);
 		if (board == null) {
 			// ③ 球自己附近
-			board = findActiveMatchNear(ball.getWorld(), ball.getPos());
+			board = findActiveMatchNear(ball.getWorld(), ball.getPos(), SportType.PINGPONG);
 		}
 		if (board == null) {
 			double best = Double.MAX_VALUE;
 			for (ScoreboardBlockEntity candidate : SERVER_BOARDS) {
 				if (candidate.isRemoved() || candidate.getWorld() != ball.getWorld()
-						|| candidate.isBilliardsMode() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
+						|| !candidate.getSportType().isPingPong() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
 					continue;
 				}
 				if (!candidate.isParticipant(ball.getLastHitterUuid())
@@ -578,9 +590,7 @@ public final class ScoreboardMatchRegistry {
 		if (ball == null || ball.getWorld().isClient) {
 			return;
 		}
-		BlockPos tablePos = TableGeometry.findTable(ball.getWorld(), ball.getPos());
-		Vec3d ref = tablePos != null ? TableGeometry.centerOf(ball.getWorld(), tablePos) : ball.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref);
+		ScoreboardBlockEntity board = ball.rallyBoard();
 		if (board != null) {
 			board.reportLet(ball.getUuid());
 		}
@@ -591,17 +601,15 @@ public final class ScoreboardMatchRegistry {
 		if (ball == null || ball.getWorld().isClient) {
 			return false;
 		}
-		BlockPos tablePos = TableGeometry.findTable(ball.getWorld(), ball.getPos());
-		Vec3d ref = tablePos != null ? TableGeometry.centerOf(ball.getWorld(), tablePos) : ball.getPos();
-		return findActiveMatchNear(ball.getWorld(), ref) != null;
+		return ball.rallyBoard() != null;
 	}
 
 	/** 若记分赛处于换边间歇或发球人不是当前发球权拥有者，返回 false 并给出 ActionBar 提示。 */
-	public static boolean checkServeAllowed(PlayerEntity player, Vec3d tableRef) {
+	public static boolean checkServeAllowed(PlayerEntity player, Vec3d tableRef, SportType sport) {
 		if (player == null || player.getWorld().isClient) {
 			return true;
 		}
-		ScoreboardBlockEntity board = findActiveMatchNear(player.getWorld(), tableRef);
+		ScoreboardBlockEntity board = findActiveMatchNear(player.getWorld(), tableRef, sport);
 		if (board == null) {
 			return true;
 		}
@@ -688,7 +696,7 @@ public final class ScoreboardMatchRegistry {
 		}
 		BlockPos tablePos = TableGeometry.findTable(world, ballPos);
 		Vec3d ref = tablePos != null ? TableGeometry.centerOf(world, tablePos) : ballPos;
-		ScoreboardBlockEntity board = findActiveMatchNear(world, ref);
+		ScoreboardBlockEntity board = findActiveMatchNear(world, ref, SportType.PINGPONG);
 		if (board == null) {
 			return null;
 		}
@@ -737,7 +745,7 @@ public final class ScoreboardMatchRegistry {
 		}
 		st.lastScoredBallUuid = ballUuid;
 		st.points++;
-		if (world instanceof net.minecraft.server.world.ServerWorld && findActiveMatchNear(world, Vec3d.ofCenter(origin)) == null) {
+		if (world instanceof net.minecraft.server.world.ServerWorld && findActiveMatchNear(world, Vec3d.ofCenter(origin), SportType.PINGPONG) == null) {
 			net.minecraft.util.math.Box nearBox = net.minecraft.util.math.Box.of(Vec3d.ofCenter(origin), 16.0, 8.0, 16.0);
 			int paddleHolders = LoadedArea.entities(world, net.minecraft.entity.LivingEntity.class, nearBox,
 					e -> e.isAlive() && io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(e.getMainHandStack())).size();
@@ -774,9 +782,7 @@ public final class ScoreboardMatchRegistry {
 		if (ball == null || ball.getWorld().isClient) {
 			return false;
 		}
-		BlockPos tablePos = TableGeometry.findTable(ball.getWorld(), ball.getPos());
-		Vec3d ref = tablePos != null ? TableGeometry.centerOf(ball.getWorld(), tablePos) : ball.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref);
+		ScoreboardBlockEntity board = ball.rallyBoard();
 		return board != null && board.isDoublesMode();
 	}
 
@@ -785,20 +791,15 @@ public final class ScoreboardMatchRegistry {
 		if (ball == null || hitter == null || ball.getWorld().isClient) {
 			return true;
 		}
-		BlockPos tablePos = TableGeometry.findTable(ball.getWorld(), ball.getPos());
-		Vec3d ref = tablePos != null ? TableGeometry.centerOf(ball.getWorld(), tablePos) : ball.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref);
+		ScoreboardBlockEntity board = ball.rallyBoard();
 		if (board == null) {
 			return true;
 		}
-		// 【关键】击球瞬间球一定还在球台旁边，这时把裁判记分牌记到球上：
-		// 之后哪怕必杀把球打飞十几格，回合结束时也能凭这块记分牌判分，不再依赖落点附近有没有球台。
-		if (board.isParticipant(hitter.getUuid())) {
-			ball.setMatchBoardPos(board.getPos());
-		}
+		if (!board.isParticipant(hitter.getUuid())) return true;
+		ball.setMatchBoardPos(board.getPos());
 		double speedBps = ball.getPhysicsVelocity().length() * 20.0;
 		board.recordMatchHit(speedBps);
-		if (!board.isDoublesMode() || !board.isParticipant(hitter.getUuid())) {
+		if (!board.isDoublesMode()) {
 			return true;
 		}
 		return board.handleDoublesBallHit(ball, hitter.getUuid(), wasServe);
@@ -858,11 +859,11 @@ public final class ScoreboardMatchRegistry {
 				: net.minecraft.util.math.Box.of(center, 24.0, 10.0, 24.0);
 		for (net.minecraft.server.network.ServerPlayerEntity player : LoadedArea.entities(serverWorld,
 				net.minecraft.server.network.ServerPlayerEntity.class, box, p -> !p.isSpectator())) {
-			clearParticipantSmash(serverWorld, player.getUuid());
+			if (findActiveMatchForParticipant(world, player.getUuid()) == null) clearParticipantSmash(serverWorld, player.getUuid());
 		}
 		for (net.minecraft.entity.mob.MobEntity mob : LoadedArea.entities(serverWorld,
 				net.minecraft.entity.mob.MobEntity.class, box, ScoreboardMatchRegistry::isEligibleSmashResetMaid)) {
-			PENDING_MAID_SMASH_RESET.add(mob.getUuid());
+			if (findActiveMatchForParticipant(world, mob.getUuid()) == null) PENDING_MAID_SMASH_RESET.add(mob.getUuid());
 		}
 	}
 
@@ -879,44 +880,21 @@ public final class ScoreboardMatchRegistry {
 		if (shuttle == null || shuttle.getWorld() == null) {
 			return null;
 		}
-		if (shuttle.getMatchBoardPos() != null && shuttle.getWorld().isChunkLoaded(shuttle.getMatchBoardPos())) {
-			net.minecraft.block.entity.BlockEntity be = shuttle.getWorld().getBlockEntity(shuttle.getMatchBoardPos());
-			if (be instanceof ScoreboardBlockEntity) {
-				ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
-				if (!board.isBilliardsMode() && board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
-					return board;
-				}
-			}
-		}
-		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(shuttle.getWorld(), shuttle.getPos());
-		Vec3d ref = court != null ? court.center : shuttle.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(shuttle.getWorld(), ref);
-		if (board == null) {
-			board = findActiveMatchNear(shuttle.getWorld(), shuttle.getPos());
-		}
-		return board;
+		return shuttle.rallyBoard();
 	}
 
 	public static ScoreboardBlockEntity findJudgeBoardForBadminton(ShuttlecockEntity shuttle, Vec3d ref) {
 		if (shuttle == null || shuttle.getWorld().isClient) {
 			return null;
 		}
-		if (shuttle.getMatchBoardPos() != null && shuttle.getWorld().isChunkLoaded(shuttle.getMatchBoardPos())) {
-			net.minecraft.block.entity.BlockEntity be = shuttle.getWorld().getBlockEntity(shuttle.getMatchBoardPos());
-			if (be instanceof ScoreboardBlockEntity
-					&& ((ScoreboardBlockEntity) be).getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
-				return (ScoreboardBlockEntity) be;
-			}
-		}
-		ScoreboardBlockEntity board = findActiveMatchNear(shuttle.getWorld(), ref != null ? ref : shuttle.getPos());
-		if (board == null) {
-			board = findActiveMatchNear(shuttle.getWorld(), shuttle.getPos());
-		}
+		ScoreboardBlockEntity board = shuttle.rallyBoard();
+		if (shuttle.isMatchBall() || board != null) return board;
+		if (ref != null) board = findActiveMatchNear(shuttle.getWorld(), ref, SportType.BADMINTON);
 		if (board == null) {
 			double best = Double.MAX_VALUE;
 			for (ScoreboardBlockEntity candidate : SERVER_BOARDS) {
 				if (candidate.isRemoved() || candidate.getWorld() != shuttle.getWorld()
-						|| candidate.isBilliardsMode() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
+						|| !candidate.isBadmintonMode() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
 					continue;
 				}
 				if (!candidate.isParticipant(shuttle.getLastHitterUuid())
@@ -967,15 +945,9 @@ public final class ScoreboardMatchRegistry {
 		if (shuttle == null || hitter == null || shuttle.getWorld().isClient) {
 			return true;
 		}
-		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(shuttle.getWorld(), shuttle.getPos());
-		Vec3d ref = court != null ? court.center : shuttle.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(shuttle.getWorld(), ref);
-		if (board == null) {
-			return true;
-		}
-		if (board.isParticipant(hitter.getUuid())) {
-			shuttle.setMatchBoardPos(board.getPos());
-		}
+		ScoreboardBlockEntity board = shuttle.rallyBoard();
+		if (board == null || !board.isParticipant(hitter.getUuid())) return true;
+		shuttle.setMatchBoardPos(board.getPos());
 		double speedBps = shuttle.getPhysicsVelocity().length() * 20.0;
 		board.recordMatchHit(speedBps);
 		return true;

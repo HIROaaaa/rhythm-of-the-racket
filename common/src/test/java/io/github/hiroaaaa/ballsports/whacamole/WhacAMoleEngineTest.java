@@ -20,6 +20,56 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class WhacAMoleEngineTest {
 
     @Test
+    void waitingLaneCannotScoreOrUseUpTheOpponentsPlayTime() {
+        WhacAMoleEngine first = new WhacAMoleEngine(new Random(3));
+        WhacAMoleEngine second = new WhacAMoleEngine(new Random(4));
+        first.waitForOpponent();
+        for (int i = 0; i < 500; i++) assertFalse(first.tick(i));
+        assertEquals(0, first.activeHoleCount());
+        assertEquals(1200, first.getRemainingTicks());
+        assertEquals(WhacAMoleEngine.HitOutcome.IGNORED_NOT_RUNNING,
+                first.whack(new UUID(0, 1), 0, false, 499).outcome);
+        first.start(WhacGameMode.PK_PVP);
+        second.start(WhacGameMode.PK_PVP);
+        for (int i = 500; i < 1700; i++) {
+            assertEquals(i == 1699, second.tick(i));
+            assertEquals(i == 1699, first.tick(i));
+        }
+        first.waitForOpponent();
+        for (int i = 0; i < 1200; i++) first.tick(i);
+        assertFalse(first.isRunning());
+        assertFalse(first.isWaitingForOpponent());
+    }
+
+    @Test
+    void crackingHelmetDuringRetractAllowsTheSecondSwing() {
+        WhacAMoleEngine engine = new WhacAMoleEngine(new Random(5));
+        engine.start(WhacGameMode.SOLO);
+        UUID player = new UUID(0, 5);
+        engine.forceSpawn(0, MoleType.HELMET, 10, 0);
+        for (int i = 1; i <= 16; i++) engine.tick(i);
+        assertEquals(WhacAMoleEngine.HitOutcome.HIT_HELMET_CRACK, engine.whack(player, 0, false, 16).outcome);
+        for (int i = 17; i <= 20; i++) engine.tick(i);
+        assertEquals(WhacAMoleEngine.HitOutcome.HIT_HELMET_KO, engine.whack(player, 0, false, 20).outcome);
+    }
+
+    @Test
+    void skilledMaidKeepsReachableTargetWhenGoldIsAlreadyDisappearing() {
+        WhacAMoleEngine engine = new WhacAMoleEngine(new Random(9));
+        engine.start(WhacGameMode.PK_PVM);
+        engine.forceSpawn(0, MoleType.NORMAL, 30, 0);
+        WhacMaidAiPlanner ai = new WhacMaidAiPlanner();
+        Random random = new Random(8);
+        assertEquals(-1, ai.tickDecision(engine, 4, 0, random));
+        engine.forceSpawn(1, MoleType.GOLDEN, 10, 1);
+        engine.getHole(1).stage = WhacHoleState.Stage.RETRACTING;
+        engine.getHole(1).stateTicks = 2;
+        assertEquals(-1, ai.tickDecision(engine, 4, 1, random));
+        engine.tick(2);
+        assertEquals(0, ai.tickDecision(engine, 4, 2, random));
+    }
+
+    @Test
     public void testPhaseCurveAndNoWarmupBombs() {
         assertEquals(WhacPhase.WARMUP, WhacPhase.fromRemainingTicks(1200));
         assertEquals(WhacPhase.WARMUP, WhacPhase.fromRemainingTicks(801));
