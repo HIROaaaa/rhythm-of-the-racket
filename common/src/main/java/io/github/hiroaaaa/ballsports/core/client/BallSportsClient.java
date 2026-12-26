@@ -151,6 +151,7 @@ public final class BallSportsClient {
 		BallSportsClientSettings.load();
 		io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.load();
 		registerKeyBindings(clientHelper);
+		registerGameHotkeys();
 		clientHelper.registerItemColor(
 				(stack, tintIndex) -> tintIndex == 0 && stack.getItem() instanceof PingPongPaddleItem
 						? (0xFF000000 | ((PingPongPaddleItem) stack.getItem()).getColor(stack))
@@ -214,6 +215,7 @@ public final class BallSportsClient {
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
 		io.github.hiroaaaa.ballsports.sport.soccer.Soccer.clearClientGoals();
+		GameHotkeyIsolator.reset();
 		ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
 		lastClientWorld = null;
 		attackKeyWasDown = false;
@@ -398,54 +400,26 @@ public final class BallSportsClient {
 				|| client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK);
 
 		while (keySwitchHand.wasPressed()) {
-			if (!holdingPaddle) {
-				continue;
+			if (holdingPaddle) {
+				triggerSwitchHand(client);
 			}
-			PlayerHand hand = BallSportsClientState.switchHand();
-			ModNetworking.sendHandMode(false);
-			Text label = Text.translatable(hand.translationKey()).formatted(
-					hand == PlayerHand.FOREHAND ? Formatting.AQUA : Formatting.LIGHT_PURPLE);
-			client.inGameHud.setOverlayMessage(
-					Text.translatable("hud.ballsports.hand.switched", label), false);
 		}
 
 		while (keySwitchServeStyle.wasPressed()) {
 			if (holdingBadminton || holdingShuttle) {
-				BallSportsClientState.BadmintonServeStyle next = BallSportsClientState.toggleBadmintonServeStyle();
-				String key = next == BallSportsClientState.BadmintonServeStyle.BACKHAND
-						? "hud.ballsports.badminton.serve_switched_backhand"
-						: "hud.ballsports.badminton.serve_switched_forehand";
-				client.inGameHud.setOverlayMessage(
-						Text.translatable(key).formatted(
-								next == BallSportsClientState.BadmintonServeStyle.BACKHAND ? Formatting.AQUA : Formatting.GOLD),
-						true);
+				triggerSwitchServeStyle(client);
 			}
 		}
 
 		while (keyHandMode.wasPressed()) {
-			if (!holdingPaddle) {
-				continue;
+			if (holdingPaddle) {
+				triggerHandMode(client);
 			}
-			boolean autoEnabled = BallSportsClientState.toggleAutoHandMode();
-			ModNetworking.sendHandMode(autoEnabled);
-			client.inGameHud.setOverlayMessage(
-					Text.translatable(autoEnabled ? "hud.ballsports.autohand.on" : "hud.ballsports.autohand.off")
-							.formatted(autoEnabled ? Formatting.GREEN : Formatting.GOLD), false);
 		}
 
 		while (keySmashMode.wasPressed()) {
 			if (holdingPaddle || holdingBadminton) {
-				if (BallSportsClientState.smashMeter() >= 0.999F && !BallSportsClientState.isSmashActive()) {
-					ModNetworking.sendSmashActivate();
-					client.inGameHud.setOverlayMessage(
-							Text.translatable("message.ballsports.smash.activated").formatted(Formatting.RED, Formatting.BOLD),
-							false);
-				} else if (!BallSportsClientState.isSmashActive()) {
-					client.inGameHud.setOverlayMessage(
-							Text.translatable("message.ballsports.smash.not_ready",
-									Math.round(BallSportsClientState.smashMeter() * 100.0F)).formatted(Formatting.YELLOW),
-							false);
-				}
+				triggerSmashMode(client);
 			}
 		}
 
@@ -455,15 +429,14 @@ public final class BallSportsClient {
 		boolean holdingCustomPaddle = client.player.getMainHandStack()
 				.getItem() instanceof io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 		while (keyTwiddlePaddle != null && keyTwiddlePaddle.wasPressed()) {
-			if (holdingCustomPaddle && twiddleCooldownTicks <= 0) {
-				ModNetworking.sendTwiddlePaddle();
-				twiddleCooldownTicks = 6;
+			if (holdingCustomPaddle) {
+				triggerTwiddlePaddle(client);
 			}
 		}
 
 		while (keyHiddenServe != null && keyHiddenServe.wasPressed()) {
 			if (holdingPaddle && client.currentScreen == null) {
-				ModNetworking.sendHiddenServe();
+				triggerHiddenServe();
 			}
 		}
 
@@ -473,6 +446,264 @@ public final class BallSportsClient {
 				client.setScreen(new BallSportsSettingsScreen(null));
 			}
 		}
+	}
+
+	private static void triggerSwitchHand(MinecraftClient client) {
+		PlayerHand hand = BallSportsClientState.switchHand();
+		ModNetworking.sendHandMode(false);
+		Text label = Text.translatable(hand.translationKey()).formatted(
+				hand == PlayerHand.FOREHAND ? Formatting.AQUA : Formatting.LIGHT_PURPLE);
+		client.inGameHud.setOverlayMessage(
+				Text.translatable("hud.ballsports.hand.switched", label), false);
+	}
+
+	private static void triggerSwitchServeStyle(MinecraftClient client) {
+		BallSportsClientState.BadmintonServeStyle next = BallSportsClientState.toggleBadmintonServeStyle();
+		String key = next == BallSportsClientState.BadmintonServeStyle.BACKHAND
+				? "hud.ballsports.badminton.serve_switched_backhand"
+				: "hud.ballsports.badminton.serve_switched_forehand";
+		client.inGameHud.setOverlayMessage(
+				Text.translatable(key).formatted(
+						next == BallSportsClientState.BadmintonServeStyle.BACKHAND ? Formatting.AQUA : Formatting.GOLD),
+				true);
+	}
+
+	private static void triggerHandMode(MinecraftClient client) {
+		boolean autoEnabled = BallSportsClientState.toggleAutoHandMode();
+		ModNetworking.sendHandMode(autoEnabled);
+		client.inGameHud.setOverlayMessage(
+				Text.translatable(autoEnabled ? "hud.ballsports.autohand.on" : "hud.ballsports.autohand.off")
+						.formatted(autoEnabled ? Formatting.GREEN : Formatting.GOLD), false);
+	}
+
+	private static void triggerSmashMode(MinecraftClient client) {
+		if (BallSportsClientState.smashMeter() >= 0.999F && !BallSportsClientState.isSmashActive()) {
+			ModNetworking.sendSmashActivate();
+			client.inGameHud.setOverlayMessage(
+					Text.translatable("message.ballsports.smash.activated").formatted(Formatting.RED, Formatting.BOLD),
+					false);
+		} else if (!BallSportsClientState.isSmashActive()) {
+			client.inGameHud.setOverlayMessage(
+					Text.translatable("message.ballsports.smash.not_ready",
+							Math.round(BallSportsClientState.smashMeter() * 100.0F)).formatted(Formatting.YELLOW),
+					false);
+		}
+	}
+
+	private static void triggerTwiddlePaddle(MinecraftClient client) {
+		if (twiddleCooldownTicks <= 0) {
+			ModNetworking.sendTwiddlePaddle();
+			twiddleCooldownTicks = 6;
+		}
+	}
+
+	private static void triggerHiddenServe() {
+		ModNetworking.sendHiddenServe();
+	}
+
+	/** Registers all active mod hotkeys into GameHotkeyIsolator for zero cross-mod key leakage. */
+	private static void registerGameHotkeys() {
+		// 1. Overhead / top-down camera toggle (default U, dynamic remap): active whenever seated at any card/board/mahjong/xiangqi table.
+		GameHotkeyIsolator.registerRule("topdown_toggle", false, true,
+				(mc, key, scan, mods) -> GameHotkeyIsolator.matchesKeyBinding(TableTopDownCamera.keyToggleTopDown, key, scan)
+						&& (TableTopDownCamera.isSeated(mc)
+						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.RoundScreen
+						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.CardScreen
+						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongActionPopupScreen
+						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen),
+				(mc, key, scan, action, mods) -> TableTopDownCamera.toggle(mc));
+
+		// 2. Xiangqi / Board menu (default M, dynamic remap).
+		GameHotkeyIsolator.registerRule("table_menu", false, true,
+				(mc, key, scan, mods) -> GameHotkeyIsolator.matchesKeyBinding(
+						io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu, key, scan)
+						&& ((mc.currentScreen == null && (io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.seatedTable(mc) != null
+								|| io.github.hiroaaaa.ballsports.card.client.AirClient.seated(mc) != null))
+						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen),
+				(mc, key, scan, action, mods) -> {
+					if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen) {
+						mc.currentScreen.close();
+						return true;
+					}
+					io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity xq =
+							io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.seatedTable(mc);
+					if (xq != null) {
+						mc.setScreen(new io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen(xq));
+						return true;
+					}
+					return io.github.hiroaaaa.ballsports.card.client.AirClient.menu(mc);
+				});
+
+		// 3. Mahjong auto-discard toggle (default K, dynamic remap).
+		GameHotkeyIsolator.registerRule("mahjong_auto_discard", false, true,
+				(mc, key, scan, mods) -> {
+					if (!GameHotkeyIsolator.matchesKeyBinding(
+							io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.keyMahjongAutoDiscard, key, scan)) {
+						return false;
+					}
+					if (mc.currentScreen != null
+							&& !(mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongActionPopupScreen)) {
+						return false;
+					}
+					net.minecraft.util.math.BlockPos pos =
+							io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.getActiveTablePos();
+					if (pos == null) return false;
+					io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView view =
+							io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.getClientView(pos);
+					return io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.isAutoDiscardControlAvailable(view);
+				},
+				(mc, key, scan, action, mods) -> {
+					if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongActionPopupScreen) {
+						return mc.currentScreen.keyPressed(key, scan, mods);
+					}
+					net.minecraft.util.math.BlockPos pos =
+							io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.getActiveTablePos();
+					if (pos == null) return false;
+					mc.player.playSound(net.minecraft.sound.SoundEvents.UI_BUTTON_CLICK.value(), 0.65F, 1.15F);
+					io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.sendToServer(
+							io.github.hiroaaaa.ballsports.mahjong.network.C2SMahjongActionPacket.toggleAutoDiscard(pos));
+					return true;
+				});
+
+		// 4. Mahjong popup card quick-select keys 1-9.
+		GameHotkeyIsolator.registerRule("mahjong_popup_cards", false, true,
+				(mc, key, scan, mods) -> mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongActionPopupScreen
+						&& key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9,
+				(mc, key, scan, action, mods) -> mc.currentScreen != null && mc.currentScreen.keyPressed(key, scan, mods));
+
+		// 5. Guidebook page navigation keys (prevent JEI/EMI grabbing A/D/Backspace).
+		GameHotkeyIsolator.registerRule("guidebook_nav", true, true,
+				(mc, key, scan, mods) -> mc.currentScreen instanceof BallSportsGuidebookScreen
+						&& (key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_LEFT
+						|| key == GLFW.GLFW_KEY_A || key == GLFW.GLFW_KEY_D
+						|| key == GLFW.GLFW_KEY_HOME || key == GLFW.GLFW_KEY_BACKSPACE),
+				(mc, key, scan, action, mods) -> mc.currentScreen != null && mc.currentScreen.keyPressed(key, scan, mods));
+
+		// 6. Board game overhead rotation (Q/E/R).
+		GameHotkeyIsolator.registerRule("board_camera_keys", true, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null && TableTopDownCamera.boardView(mc)
+						&& (key == GLFW.GLFW_KEY_Q || key == GLFW.GLFW_KEY_E || key == GLFW.GLFW_KEY_R),
+				(mc, key, scan, action, mods) -> TableTopDownCamera.boardKey(mc, key, action));
+
+		// 7. Monopoly estate / Starlight Party item toggle (I).
+		GameHotkeyIsolator.registerRule("air_info_key", false, false,
+				(mc, key, scan, mods) -> key == GLFW.GLFW_KEY_I
+						&& io.github.hiroaaaa.ballsports.card.client.AirClient.isInfoKeyActive(mc),
+				(mc, key, scan, action, mods) -> io.github.hiroaaaa.ballsports.card.client.AirClient.triggerInfoKey(mc));
+
+		// 8. Mole Roulette leave combo (Shift+Enter).
+		GameHotkeyIsolator.registerRule("mole_roulette_leave", false, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null && key == GLFW.GLFW_KEY_ENTER
+						&& mc.options.sneakKey.isPressed()
+						&& io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.isInActiveMatch(mc),
+				(mc, key, scan, action, mods) -> io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.onKey(mc, key, action));
+
+		// 9. Billiards contextual keys (Y/N miss decision, [ / ] power, arrows cue-ball nudge).
+		GameHotkeyIsolator.registerRule("billiards_aim_keys", true, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null
+						&& (key == GLFW.GLFW_KEY_Y || key == GLFW.GLFW_KEY_N
+						|| key == GLFW.GLFW_KEY_LEFT_BRACKET || key == GLFW.GLFW_KEY_RIGHT_BRACKET
+						|| key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN
+						|| key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT),
+				(mc, key, scan, action, mods) ->
+						(action == GameHotkeyIsolator.ACTION_PRESS
+								&& io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.onMissDecisionKey(mc, key))
+						|| io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.onPowerKey(mc, key)
+						|| io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.onPlacementArrow(
+								mc, key, action == GameHotkeyIsolator.ACTION_PRESS));
+
+		// 10. Settings screen hotkey (default Ctrl+], dynamic remap).
+		GameHotkeyIsolator.registerRule("open_settings", false, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null
+						&& GameHotkeyIsolator.matchesKeyBinding(keyOpenSettings, key, scan)
+						&& SportSettingsRegistry.opensSettings(keyOpenSettings.isDefault(), Screen.hasControlDown()),
+				(mc, key, scan, action, mods) -> {
+					mc.setScreen(new BallSportsSettingsScreen(null));
+					return true;
+				});
+
+		// 11. Ping-pong / Badminton dynamic KeyBindings.
+		GameHotkeyIsolator.registerRule("pingpong_switch_hand", false, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null
+						&& mc.player.getMainHandStack().getItem() instanceof PingPongPaddleItem
+						&& GameHotkeyIsolator.matchesKeyBinding(keySwitchHand, key, scan),
+				(mc, key, scan, action, mods) -> {
+					triggerSwitchHand(mc);
+					return true;
+				});
+		GameHotkeyIsolator.registerRule("badminton_serve_style", false, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null
+						&& (mc.player.getMainHandStack().getItem() instanceof BadmintonRacketItem
+								|| mc.player.getMainHandStack().isOf(ModItems.SHUTTLECOCK)
+								|| mc.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK))
+						&& GameHotkeyIsolator.matchesKeyBinding(keySwitchServeStyle, key, scan),
+				(mc, key, scan, action, mods) -> {
+					triggerSwitchServeStyle(mc);
+					return true;
+				});
+		GameHotkeyIsolator.registerRule("pingpong_hand_mode", false, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null
+						&& mc.player.getMainHandStack().getItem() instanceof PingPongPaddleItem
+						&& GameHotkeyIsolator.matchesKeyBinding(keyHandMode, key, scan),
+				(mc, key, scan, action, mods) -> {
+					triggerHandMode(mc);
+					return true;
+				});
+		GameHotkeyIsolator.registerRule("racket_smash_mode", false, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null
+						&& (mc.player.getMainHandStack().getItem() instanceof PingPongPaddleItem
+								|| mc.player.getMainHandStack().getItem() instanceof BadmintonRacketItem)
+						&& GameHotkeyIsolator.matchesKeyBinding(keySmashMode, key, scan),
+				(mc, key, scan, action, mods) -> {
+					triggerSmashMode(mc);
+					return true;
+				});
+		GameHotkeyIsolator.registerRule("custom_paddle_twiddle", false, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null
+						&& mc.player.getMainHandStack().getItem() instanceof io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem
+						&& GameHotkeyIsolator.matchesKeyBinding(keyTwiddlePaddle, key, scan),
+				(mc, key, scan, action, mods) -> {
+					triggerTwiddlePaddle(mc);
+					return true;
+				});
+		GameHotkeyIsolator.registerRule("pingpong_hidden_serve", false, false,
+				(mc, key, scan, mods) -> mc.currentScreen == null
+						&& mc.player.getMainHandStack().getItem() instanceof PingPongPaddleItem
+						&& GameHotkeyIsolator.matchesKeyBinding(keyHiddenServe, key, scan),
+				(mc, key, scan, action, mods) -> {
+					triggerHiddenServe();
+					return true;
+				});
+
+		// 12. Badminton / Volleyball tier hotkeys (default 1-4, dynamic remap).
+		GameHotkeyIsolator.registerRule("racket_or_volley_tiers", false, false,
+				(mc, key, scan, mods) -> {
+					if (mc.currentScreen != null) return false;
+					boolean volley = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.active();
+					boolean badm = !mc.player.isSneaking()
+							&& mc.player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
+					if (!volley && !badm) return false;
+					for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
+						if (GameHotkeyIsolator.matchesKeyBinding(KEY_BADMINTON_TIERS[i], key, scan)) {
+							return true;
+						}
+					}
+					return false;
+				},
+				(mc, key, scan, action, mods) -> {
+					boolean volley = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.active();
+					for (int i = 0; i < KEY_BADMINTON_TIERS.length; i++) {
+						if (GameHotkeyIsolator.matchesKeyBinding(KEY_BADMINTON_TIERS[i], key, scan)) {
+							if (volley) {
+								io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient.selectTier(i + 1);
+							} else {
+								onBadmintonTierHotkey(mc, i);
+							}
+							return true;
+						}
+					}
+					return false;
+				});
 	}
 
 	private static void handleBadmintonSwing(MinecraftClient client) {

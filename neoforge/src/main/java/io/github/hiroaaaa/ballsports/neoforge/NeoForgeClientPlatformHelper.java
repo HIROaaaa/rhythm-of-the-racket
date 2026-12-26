@@ -36,6 +36,7 @@ import net.minecraft.server.command.CommandManager;
 import net.minecraft.util.Identifier;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.hiroaaaa.ballsports.core.client.HudPriority;
+import io.github.hiroaaaa.ballsports.core.client.GameHotkeyIsolator;
 import io.github.hiroaaaa.ballsports.core.client.ThirdPartyHudSuppressor;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
@@ -115,8 +116,26 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 				NeoForgeClientPlatformHelper::onRenderGuiPost);
 		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, RenderFrameEvent.Post.class,
 				event -> ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance()));
-		NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) ->
-				ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance()));
+		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,
+				net.neoforged.neoforge.client.event.ScreenEvent.KeyPressed.Pre.class, event -> {
+					MinecraftClient mc = MinecraftClient.getInstance();
+					if (GameHotkeyIsolator.onScreenKeyPressed(mc, event.getScreen(),
+							event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
+						event.setCanceled(true);
+					}
+				});
+		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,
+				net.neoforged.neoforge.client.event.ScreenEvent.KeyReleased.Pre.class, event -> {
+					MinecraftClient mc = MinecraftClient.getInstance();
+					if (GameHotkeyIsolator.onScreenKeyReleased(mc, event.getScreen(),
+							event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
+						event.setCanceled(true);
+					}
+				});
+		NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+			GameHotkeyIsolator.reset();
+			ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
+		});
 		NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) ->
 				ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance()));
 	}

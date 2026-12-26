@@ -22,6 +22,7 @@
 		"ModelPartAccessor",
 		"ModelPartBendCompatMixin",
 		"KeyboardInputMixin",
+		"KeyboardHandlerMixin",
 		"MoleHudMixin",
 		"BilliardsKeyboardMixin",
 		"CameraMixin",

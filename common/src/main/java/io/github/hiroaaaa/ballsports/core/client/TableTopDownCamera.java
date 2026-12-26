@@ -326,6 +326,14 @@ public final class TableTopDownCamera {
         return mc != null && mc.player != null ? mc.player.getRotationVec(tickDelta) : new Vec3d(0.0D, -1.0D, 0.0D);
     }
 
+    public static boolean isSeated(MinecraftClient mc) {
+        if (mc == null || mc.player == null || mc.world == null) {
+            return false;
+        }
+        syncSession(mc);
+        return STATE.isSeated();
+    }
+
     public static boolean toggle(MinecraftClient mc) {
         syncSession(mc);
         if (!STATE.isSeated()) {
