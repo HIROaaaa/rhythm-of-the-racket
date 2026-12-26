@@ -69,7 +69,8 @@ public class RecipeCoverageTest {
             "volleyball_wood",
             "xiangqi_table_part",
             "mole_roulette_part",
-            "soccer_goal_net"
+            "soccer_goal_net",
+            "soccer_goal_part"
     ));
 
     /** Newly covered recipes that must each ship with a matching unlock advancement. */

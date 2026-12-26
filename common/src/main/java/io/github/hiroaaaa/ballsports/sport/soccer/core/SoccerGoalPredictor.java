@@ -12,11 +12,11 @@ import java.util.List;
  */
 public final class SoccerGoalPredictor {
     public static final int MAX_SIM_TICKS = 70; // 3.5 seconds
-    public static final double MIN_OFFENSIVE_SPEED_MS = 9.5;
-    public static final int MIN_GOAL_TICK = 4;
-    public static final int MIN_FAST_CLOSE_GOAL_TICK = 2;
-    public static final double MIN_DIST_FROM_GOAL_SLOW_SHOT = 2.8;
-    public static final double FAST_CLOSE_SHOT_SPEED_MS = 15.0;
+    public static final double MIN_OFFENSIVE_SPEED_MS = 3.2;
+    public static final int MIN_GOAL_TICK = 1;
+    public static final int MIN_FAST_CLOSE_GOAL_TICK = 1;
+    public static final double MIN_DIST_FROM_GOAL_SLOW_SHOT = 0.0;
+    public static final double FAST_CLOSE_SHOT_SPEED_MS = 10.0;
 
     /** Standard Speed I human player sprint speed (m/s). */
     public static final double PLAYER_SPEED_I_SPRINT_MS = 6.70;
@@ -234,10 +234,6 @@ public final class SoccerGoalPredictor {
             return PredictionResult.rejected("BELOW_MIN_SHOT_SPEED");
         }
         double targetGoalU = attackingTeam == SoccerFieldSpec.TEAM_RED ? field.halfLength : -field.halfLength;
-        double startDistToGoal = Math.abs(targetGoalU - postKickState.u);
-        if (startDistToGoal < MIN_DIST_FROM_GOAL_SLOW_SHOT && initialSpeed < FAST_CLOSE_SHOT_SPEED_MS) {
-            return PredictionResult.rejected("POINT_BLANK_TAP_IN");
-        }
 
         sc.copyFrom(postKickState);
         sc.trajU[0] = sc.simCopy.u;
@@ -289,8 +285,7 @@ public final class SoccerGoalPredictor {
         if (scoredTeam != attackingTeam) {
             return PredictionResult.rejected("OWN_GOAL");
         }
-        int minAllowedGoalTick = initialSpeed >= FAST_CLOSE_SHOT_SPEED_MS ? MIN_FAST_CLOSE_GOAL_TICK : MIN_GOAL_TICK;
-        if (goalTick < minAllowedGoalTick) {
+        if (goalTick < MIN_GOAL_TICK) {
             return PredictionResult.rejected("TOO_CLOSE_TO_GOAL_LINE");
         }
 

@@ -35,9 +35,11 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleIte
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
+import io.github.hiroaaaa.ballsports.core.match.MaidVanillaVoiceGuard;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import java.util.function.Consumer;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
@@ -468,13 +470,22 @@ public final class MaidPingPongCompat {
 		return true;
 	}
 
+	private static final ThreadLocal<Boolean> INTERNAL_MOD_VOICE_DISPATCH =
+			ThreadLocal.withInitial(() -> Boolean.FALSE);
+
 	private static Consumer<ServerPlayerEntity> prepareVoice(Entity entity, SoundEvent line) {
 		if (!(entity instanceof EntityMaid) || line == null || line.getId() == null || !entity.isAlive()) return null;
 		if (!isMaidEligibleForModVoice(entity)) return null;
 		if (isMaidInActiveCardRound(entity) || isMaidInActiveXiangqiRound(entity)
 				|| io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(entity.getUuid())) return null;
 		EntityMaid maid = (EntityMaid) entity;
-		MaidPlaySoundEvent event = NeoForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
+		MaidPlaySoundEvent event;
+		INTERNAL_MOD_VOICE_DISPATCH.set(Boolean.TRUE);
+		try {
+			event = NeoForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
+		} finally {
+			INTERNAL_MOD_VOICE_DISPATCH.set(Boolean.FALSE);
+		}
 		float soundFreq = maid.getConfigManager() != null ? maid.getConfigManager().getSoundFreq() : 0.0F;
 		if (!MaidVoiceRules.canSpeak(entity.isSilent(), soundFreq, event.isCanceled())) {
 			return null;
@@ -542,8 +553,25 @@ public final class MaidPingPongCompat {
 		io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerMaidCoordinator.register();
 		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
 			EntityMaid maid = event.getMaid();
+			if (maid == null) {
+				return;
+			}
 			if (isMaidInActiveCardRound(maid) || isMaidInActiveXiangqiRound(maid)
-					|| (maid != null && io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid()))) {
+					|| io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid())
+					|| MaidVanillaVoiceGuard.shouldSuppressServerVoiceEvent(
+							MaidSportsMovement.isInActiveMatch(maid),
+							Boolean.TRUE.equals(INTERNAL_MOD_VOICE_DISPATCH.get()))) {
+				event.setCanceled(true);
+			}
+		});
+		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, PlayLevelSoundEvent.AtEntity.class, event -> {
+			Entity ent = event.getEntity();
+			if (!(ent instanceof EntityMaid) || event.getSound() == null || event.getSound().value() == null) {
+				return;
+			}
+			Identifier id = event.getSound().value().getId();
+			if (id != null && MaidVanillaVoiceGuard.shouldSuppressSoundId(
+					id.getNamespace(), MaidSportsMovement.isInActiveMatch((EntityMaid) ent), false)) {
 				event.setCanceled(true);
 			}
 		});

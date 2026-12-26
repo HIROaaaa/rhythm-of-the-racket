@@ -33,6 +33,10 @@ public class MinecraftClientMixin {
 			cir.setReturnValue(true);
 			return;
 		}
+		if (io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.shouldShowTeammateGlow(entity)) {
+			cir.setReturnValue(true);
+			return;
+		}
 		if (entity instanceof io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity)
 			cir.setReturnValue(io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.volleyballGlow());
 	}

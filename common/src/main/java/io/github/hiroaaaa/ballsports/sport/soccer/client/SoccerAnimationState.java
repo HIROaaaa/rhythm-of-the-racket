@@ -6,8 +6,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Pure Java 8 client-side soccer animation state machine & procedural pose evaluator.
- * Tracks per-entity discrete kick/dribble/cutback/tackle/header/GK-dive timelines plus
- * continuous charge-windup states with automatic left/right foot alternation and clean expiry.
+ * Tracks per-entity discrete kick/dribble/cutback/tackle/header/GK-dive/celebration timelines plus
+ * continuous charge-windup states and optional visual slow-motion time dilation during goal closeups.
  */
 public final class SoccerAnimationState {
     private static final int MAX_TRACKED_ENTITIES = 256;
@@ -15,17 +15,17 @@ public final class SoccerAnimationState {
     public enum Action {
         NONE(0, 0),
         DRIBBLE_TAP(1, 7),
-        CUTBACK(2, 9),
+        CUTBACK(2, 10),
         CHARGE_WINDUP(3, 0),
-        KICK_SHOOT(4, 11),
-        KICK_LOB(5, 11),
-        KICK_PASS(6, 8),
-        TACKLE_LUNGE(7, 10),
-        HEADER(8, 9),
-        GK_DIVE(9, 12),
-        CLOSEUP_SHOOT(10, 16),
-        CLOSEUP_VOLLEY(11, 16),
-        CLOSEUP_HEADER(12, 14),
+        KICK_SHOOT(4, 13),
+        KICK_LOB(5, 13),
+        KICK_PASS(6, 9),
+        TACKLE_LUNGE(7, 12),
+        HEADER(8, 11),
+        GK_DIVE(9, 15),
+        CLOSEUP_SHOOT(10, 14),
+        CLOSEUP_VOLLEY(11, 14),
+        CLOSEUP_HEADER(12, 13),
         CELEBRATE_CHEER(13, 40);
 
         public final byte id;
@@ -112,9 +112,52 @@ public final class SoccerAnimationState {
     /** Isolated per-instance tracker (used both by production singleton and unit tests). */
     public static final class Tracker {
         private final Map<Integer, Track> tracks = new ConcurrentHashMap<Integer, Track>();
+        private volatile boolean slowMoActive;
+        private volatile double slowMoStartTick;
+        private volatile double slowMoCoreEndTick;
+        private volatile double slowMoEndTick;
+        private volatile double slowMoCoreScale = 1.0;
 
         public void clear() {
             tracks.clear();
+            clearSlowMoWindow();
+        }
+
+        public void setSlowMoWindow(double startTick, double coreEndTick, double endTick, float coreScale) {
+            this.slowMoStartTick = startTick;
+            this.slowMoCoreEndTick = Math.max(startTick, coreEndTick);
+            this.slowMoEndTick = Math.max(this.slowMoCoreEndTick, endTick);
+            this.slowMoCoreScale = Math.max(0.15, Math.min(1.0, coreScale));
+            this.slowMoActive = true;
+        }
+
+        public void clearSlowMoWindow() {
+            this.slowMoActive = false;
+            this.slowMoCoreScale = 1.0;
+        }
+
+        /** Computes effective elapsed ticks between {@code startTick} and {@code nowTick} accounting for slow-mo dilation. */
+        public double effectiveElapsed(double startTick, double nowTick, Action action) {
+            double raw = nowTick - startTick;
+            if (!slowMoActive || raw <= 0.0 || action == Action.CELEBRATE_CHEER) {
+                return raw;
+            }
+            if (nowTick <= slowMoStartTick || startTick >= slowMoEndTick) {
+                return raw;
+            }
+            double s0 = Math.max(startTick, slowMoStartTick);
+            double s1 = Math.min(nowTick, slowMoEndTick);
+            if (s1 <= s0) {
+                return raw;
+            }
+            double normalOutside = raw - (s1 - s0);
+            // Core slow-mo segment runs at slowMoCoreScale; exit ramp averages (slowMoCoreScale + 1.0) / 2.
+            double coreEnd = Math.min(s1, slowMoCoreEndTick);
+            double coreLen = Math.max(0.0, coreEnd - s0);
+            double rampStart = Math.max(s0, slowMoCoreEndTick);
+            double rampLen = Math.max(0.0, s1 - rampStart);
+            double dilatedInside = coreLen * slowMoCoreScale + rampLen * (0.5 * (slowMoCoreScale + 1.0));
+            return normalOutside + dilatedInside;
         }
 
         public int size() {
@@ -182,7 +225,7 @@ public final class SoccerAnimationState {
                 return Action.NONE;
             }
             if (t.action != Action.NONE && t.action != Action.CHARGE_WINDUP) {
-                double elapsed = nowTick - t.startTick;
+                double elapsed = effectiveElapsed(t.startTick, nowTick, t.action);
                 if (elapsed >= 0.0 && elapsed < t.durationTicks) {
                     return t.action;
                 }
@@ -212,7 +255,7 @@ public final class SoccerAnimationState {
                 return false;
             }
             if (t.action != Action.NONE && t.action != Action.CHARGE_WINDUP) {
-                double elapsed = nowTick - t.startTick;
+                double elapsed = effectiveElapsed(t.startTick, nowTick, t.action);
                 if (elapsed < -40.0 || elapsed >= t.durationTicks) {
                     t.action = Action.NONE;
                 } else {
@@ -237,7 +280,8 @@ public final class SoccerAnimationState {
             Iterator<Map.Entry<Integer, Track>> it = tracks.entrySet().iterator();
             while (it.hasNext()) {
                 Track t = it.next().getValue();
-                boolean activeAction = t.action != Action.NONE && (nowTick - t.startTick) < t.durationTicks + 10.0;
+                boolean activeAction = t.action != Action.NONE
+                        && effectiveElapsed(t.startTick, nowTick, t.action) < t.durationTicks + 10.0;
                 boolean activeCharge = t.charging && nowTick <= t.chargeExpireTick;
                 if (!activeAction && !activeCharge) {
                     it.remove();
@@ -249,6 +293,14 @@ public final class SoccerAnimationState {
     private static final Tracker DEFAULT_TRACKER = new Tracker();
 
     private SoccerAnimationState() {
+    }
+
+    public static void setSlowMoWindow(double startTick, double coreEndTick, double endTick, float coreScale) {
+        DEFAULT_TRACKER.setSlowMoWindow(startTick, coreEndTick, endTick, coreScale);
+    }
+
+    public static void clearSlowMoWindow() {
+        DEFAULT_TRACKER.clearSlowMoWindow();
     }
 
     public static void trigger(int entityId, Action action, float intensity, int footFlag, double nowTick) {
@@ -279,6 +331,7 @@ public final class SoccerAnimationState {
      * Pure kinematic evaluator mapping (action, progress01, intensity, rightFoot) -> limb rotations (radians).
      * Convention: leg/arm pitch < 0 swings forward/upward; > 0 swings backward; body pitch > 0 leans forward;
      * right-side roll > 0 abducts outward, left-side roll < 0 abducts outward.
+     * Every soccer action is sculpted for unmistakable third-person visual distinction.
      */
     public static void evaluatePose(Action action, float rawProgress, float rawIntensity,
                                     boolean rightFoot, Pose out) {
@@ -287,212 +340,235 @@ public final class SoccerAnimationState {
             return;
         }
         float p = clamp01(rawProgress);
-        float power = 0.55F + 0.45F * clamp01(rawIntensity);
+        float power = 0.65F + 0.35F * clamp01(rawIntensity);
         float side = rightFoot ? 1.0F : -1.0F;
         out.action = action;
         out.rightFoot = rightFoot;
 
         switch (action) {
             case DRIBBLE_TAP: {
+                // Quick compact low-amplitude alternating tap + forward athletic crouch.
                 float env = (float) Math.sin(p * Math.PI);
-                float strike = p < 0.30F
-                        ? -smoothstep(p / 0.30F) * 0.35F
-                        : (float) Math.sin(((p - 0.30F) / 0.70F) * Math.PI);
-                float kickPitch = -0.68F * power * strike;
-                float kickRoll = -side * 0.14F * Math.max(0.0F, strike);
-                float plantPitch = 0.14F * env;
-                assignLegs(out, rightFoot, kickPitch, -side * 0.10F * env, kickRoll, plantPitch, 0.0F, 0.0F);
-                out.bodyPitch = 0.11F * env;
-                out.bodyYaw = -side * 0.10F * env;
-                assignArms(out, rightFoot, 0.24F * env, 0.0F, side * 0.18F * env,
-                        -0.28F * env, 0.0F, -side * 0.18F * env);
+                float strike = p < 0.28F
+                        ? -smoothstep(p / 0.28F) * 0.22F
+                        : (float) Math.sin(((p - 0.28F) / 0.72F) * Math.PI);
+                float kickPitch = -0.46F * power * strike;
+                float kickRoll = -side * 0.16F * Math.max(0.0F, strike);
+                float plantPitch = 0.22F * env;
+                assignLegs(out, rightFoot, kickPitch, -side * 0.14F * env, kickRoll, plantPitch, 0.0F, 0.0F);
+                out.bodyPitch = 0.26F * env;
+                out.bodyYaw = -side * 0.12F * env;
+                assignArms(out, rightFoot, 0.34F * env, 0.0F, side * 0.26F * env,
+                        -0.38F * env, 0.0F, -side * 0.26F * env);
                 out.weight = env;
                 break;
             }
             case CUTBACK: {
+                // Sharp lateral inside-hook sweep + strong counter-lean brake-turn torso roll/yaw.
                 float env = (float) Math.sin(p * Math.PI);
-                float peak = (float) Math.sin(Math.pow(p, 0.78) * Math.PI);
-                float kickPitch = -0.58F * power * peak;
-                float kickRoll = -side * 0.44F * peak;
-                float kickYaw = -side * 0.36F * peak;
-                float plantPitch = 0.22F * env;
-                float plantRoll = -side * 0.16F * env;
+                float peak = (float) Math.sin(Math.pow(p, 0.74) * Math.PI);
+                float kickPitch = -0.52F * power * peak;
+                float kickRoll = -side * 0.68F * peak;
+                float kickYaw = -side * 0.72F * peak;
+                float plantPitch = 0.36F * env;
+                float plantRoll = side * 0.26F * env;
                 assignLegs(out, rightFoot, kickPitch, kickYaw, kickRoll, plantPitch, 0.0F, plantRoll);
-                out.bodyPitch = 0.16F * env;
-                out.bodyYaw = side * 0.30F * peak;
-                out.bodyRoll = side * 0.22F * peak;
-                assignArms(out, rightFoot, -0.18F * env, 0.0F, side * 0.52F * peak,
-                        0.12F * env, 0.0F, -side * 0.48F * peak);
-                out.weight = env;
+                out.bodyPitch = 0.22F * env;
+                out.bodyYaw = side * 0.56F * peak;
+                out.bodyRoll = side * 0.44F * peak;
+                out.hasHeadOverride = true;
+                out.headYaw = -side * 0.32F * peak;
+                assignArms(out, rightFoot, -0.32F * peak, 0.0F, side * 0.88F * peak,
+                        0.28F * peak, 0.0F, -side * 0.82F * peak);
+                out.weight = Math.max(env, peak);
                 break;
             }
             case CHARGE_WINDUP: {
+                // Deep coiled back-swing preparing an explosive strike.
                 float c = clamp01(rawProgress);
-                float w = 0.35F + 0.65F * smoothstep(c);
-                float backLegPitch = 0.24F + 0.88F * c;
-                float backLegRoll = side * (0.06F + 0.10F * c);
-                float plantPitch = -0.14F * c;
+                float w = 0.42F + 0.58F * smoothstep(c);
+                float backLegPitch = 0.34F + 1.05F * c;
+                float backLegRoll = side * (0.08F + 0.16F * c);
+                float plantPitch = -0.22F * c;
                 assignLegs(out, rightFoot, backLegPitch, 0.0F, backLegRoll, plantPitch, 0.0F, 0.0F);
-                out.bodyPitch = 0.14F * c;
-                out.bodyYaw = side * (0.14F + 0.18F * c);
-                out.bodyRoll = -side * 0.08F * c;
-                assignArms(out, rightFoot, 0.22F + 0.26F * c, 0.0F, side * (0.34F + 0.36F * c),
-                        -0.28F - 0.24F * c, 0.0F, -side * (0.36F + 0.36F * c));
+                out.bodyPitch = 0.18F * c;
+                out.bodyYaw = side * (0.20F + 0.30F * c);
+                out.bodyRoll = -side * 0.14F * c;
+                assignArms(out, rightFoot, 0.32F + 0.42F * c, 0.0F, side * (0.42F + 0.44F * c),
+                        -0.42F - 0.44F * c, 0.0F, -side * (0.44F + 0.44F * c));
                 out.weight = w;
                 break;
             }
+            case KICK_PASS: {
+                // Crisp open-hip side-foot push: kicking hip visibly abducted outward with controlled short recovery.
+                float env = (float) Math.sin(p * Math.PI);
+                float swing = p < 0.24F
+                        ? 0.44F * (1.0F - smoothstep(p / 0.24F))
+                        : -0.78F * power * (float) Math.sin(((p - 0.24F) / 0.76F) * Math.PI);
+                float peak = (float) Math.sin(Math.pow(p, 0.82) * Math.PI);
+                assignLegs(out, rightFoot, swing, side * 0.85F * peak, side * 0.48F * peak,
+                        0.20F * env, 0.0F, -side * 0.08F * env);
+                out.bodyPitch = 0.08F * env;
+                out.bodyYaw = -side * 0.32F * peak;
+                out.bodyRoll = -side * 0.12F * peak;
+                assignArms(out, rightFoot, 0.26F * env, 0.0F, side * 0.46F * env,
+                        -0.44F * env, 0.0F, -side * 0.46F * env);
+                out.weight = Math.max(env, peak);
+                break;
+            }
             case KICK_SHOOT: {
+                // Two-stage power instep drive: deep back-coil -> violent high leg whip & opposing arm counterbalance.
                 float env = (float) Math.sin(p * Math.PI);
                 float swing;
-                if (p < 0.22F) {
-                    float t = p / 0.22F;
-                    swing = 0.72F * (1.0F - smoothstep(t)) - 0.30F * smoothstep(t);
-                } else if (p < 0.62F) {
-                    float t = (p - 0.22F) / 0.40F;
-                    swing = -0.30F - 0.98F * (float) Math.sin(t * Math.PI * 0.5);
+                if (p < 0.26F) {
+                    float t = p / 0.26F;
+                    swing = 1.25F * (1.0F - smoothstep(t)) - 0.48F * smoothstep(t);
+                } else if (p < 0.66F) {
+                    float t = (p - 0.26F) / 0.40F;
+                    swing = -0.48F - 1.30F * (float) Math.sin(t * Math.PI * 0.5);
                 } else {
-                    float t = (p - 0.62F) / 0.38F;
-                    swing = -1.28F * (1.0F - smoothstep(t));
+                    float t = (p - 0.66F) / 0.34F;
+                    swing = -1.78F * (1.0F - smoothstep(t));
                 }
-                float follow = p > 0.18F ? (float) Math.sin(clamp01((p - 0.18F) / 0.82F) * Math.PI) : 0.0F;
-                float kickPitch = swing * power;
-                float kickRoll = -side * 0.14F * follow;
-                float plantPitch = 0.20F * follow;
-                assignLegs(out, rightFoot, kickPitch, -side * 0.12F * follow, kickRoll, plantPitch, 0.0F, 0.0F);
-                out.bodyPitch = -0.20F * power * follow;
-                out.bodyYaw = -side * 0.34F * follow;
-                out.bodyRoll = -side * 0.18F * follow;
-                assignArms(out, rightFoot, 0.46F * follow, 0.0F, side * 0.44F * env,
-                        -0.78F * follow, 0.0F, -side * 0.42F * env);
-                out.weight = Math.max(env, p < 0.35F ? 0.95F : env);
+                float coil = p < 0.26F ? (1.0F - p / 0.26F) : 0.0F;
+                float follow = p > 0.20F ? (float) Math.sin(clamp01((p - 0.20F) / 0.80F) * Math.PI) : 0.0F;
+                assignLegs(out, rightFoot,
+                        swing * power, -side * 0.20F * follow, -side * 0.18F * follow,
+                        0.32F * follow - 0.22F * coil, 0.0F, side * 0.08F * follow);
+                out.bodyPitch = 0.18F * coil - 0.38F * power * follow;
+                out.bodyYaw = side * 0.42F * coil - side * 0.62F * follow;
+                out.bodyRoll = -side * 0.32F * follow;
+                assignArms(out, rightFoot,
+                        0.82F * follow, 0.0F, side * 0.62F * env,
+                        -1.26F * follow, -side * 0.24F * follow, -side * 0.58F * env);
+                out.weight = Math.max(env, p < 0.40F ? 0.98F : env);
                 break;
             }
             case KICK_LOB: {
+                // Low-entry scoop & skyward loft: dramatic back-arch + upward chin tilt watching the chip arc.
                 float env = (float) Math.sin(p * Math.PI);
-                float scoop = p < 0.25F
-                        ? 0.48F * (1.0F - smoothstep(p / 0.25F))
-                        : -1.12F * power * (float) Math.sin(((p - 0.25F) / 0.75F) * Math.PI);
-                float follow = p > 0.22F ? (float) Math.sin(clamp01((p - 0.22F) / 0.78F) * Math.PI) : 0.0F;
-                assignLegs(out, rightFoot, scoop, side * 0.14F * follow, side * 0.16F * follow,
-                        0.16F * env, 0.0F, 0.0F);
-                out.bodyPitch = -0.26F * power * follow;
-                out.bodyYaw = -side * 0.22F * follow;
-                out.bodyRoll = -side * 0.14F * follow;
-                assignArms(out, rightFoot, 0.28F * follow, 0.0F, side * 0.56F * env,
-                        -0.46F * follow, 0.0F, -side * 0.56F * env);
-                out.weight = Math.max(env, p < 0.32F ? 0.90F : env);
-                break;
-            }
-            case KICK_PASS: {
-                float env = (float) Math.sin(p * Math.PI);
-                float swing = p < 0.26F
-                        ? 0.36F * (1.0F - smoothstep(p / 0.26F))
-                        : -0.82F * power * (float) Math.sin(((p - 0.26F) / 0.74F) * Math.PI);
-                float peak = (float) Math.sin(Math.pow(p, 0.85) * Math.PI);
-                assignLegs(out, rightFoot, swing, side * 0.44F * peak, side * 0.24F * peak,
-                        0.15F * env, 0.0F, 0.0F);
-                out.bodyPitch = 0.12F * env;
-                out.bodyYaw = -side * 0.22F * peak;
-                assignArms(out, rightFoot, 0.22F * env, 0.0F, side * 0.32F * env,
-                        -0.36F * env, 0.0F, -side * 0.32F * env);
-                out.weight = env;
+                float scoop = p < 0.24F
+                        ? 0.58F * (1.0F - smoothstep(p / 0.24F))
+                        : -1.55F * power * (float) Math.sin(((p - 0.24F) / 0.76F) * Math.PI);
+                float follow = p > 0.20F ? (float) Math.sin(clamp01((p - 0.20F) / 0.80F) * Math.PI) : 0.0F;
+                assignLegs(out, rightFoot, scoop, side * 0.24F * follow, side * 0.28F * follow,
+                        0.26F * env, 0.0F, 0.0F);
+                out.bodyPitch = -0.46F * power * follow;
+                out.bodyYaw = -side * 0.26F * follow;
+                out.bodyRoll = -side * 0.20F * follow;
+                out.hasHeadOverride = true;
+                out.headPitch = -0.58F * follow;
+                assignArms(out, rightFoot, 0.38F * follow, 0.0F, side * 0.88F * env,
+                        -0.68F * follow, 0.0F, -side * 0.88F * env);
+                out.weight = Math.max(env, p < 0.36F ? 0.95F : env);
                 break;
             }
             case TACKLE_LUNGE: {
+                // Low-center aggressive sliding/lunging stretch: deep forward torso drop + full-split legs.
                 float env = (float) Math.sin(p * Math.PI);
-                float peak = (float) Math.sin(Math.pow(p, 0.70) * Math.PI);
-                assignLegs(out, rightFoot, -1.10F * power * peak, 0.0F, side * 0.10F * peak,
-                        0.66F * peak, 0.0F, -side * 0.12F * peak);
-                out.bodyPitch = 0.38F * peak;
-                out.bodyYaw = -side * 0.24F * peak;
-                out.bodyRoll = -side * 0.12F * peak;
-                assignArms(out, rightFoot, 0.32F * peak, 0.0F, side * 0.50F * peak,
-                        -0.44F * peak, 0.0F, -side * 0.48F * peak);
+                float peak = (float) Math.sin(Math.pow(p, 0.66) * Math.PI);
+                assignLegs(out, rightFoot,
+                        -1.48F * power * peak, 0.0F, side * 0.14F * peak,
+                        1.05F * peak, 0.0F, -side * 0.20F * peak);
+                out.bodyPitch = 0.62F * peak;
+                out.bodyYaw = -side * 0.34F * peak;
+                out.bodyRoll = -side * 0.24F * peak;
+                out.hasHeadOverride = true;
+                out.headPitch = -0.28F * peak;
+                assignArms(out, rightFoot, 0.56F * peak, 0.0F, side * 0.82F * peak,
+                        -0.66F * peak, 0.0F, -side * 0.78F * peak);
                 out.weight = Math.max(env, peak);
                 break;
             }
             case HEADER: {
+                // Pronounced back-arch -> snapping downward head whip + swept-back wing arms.
                 float env = (float) Math.sin(p * Math.PI);
                 float nod;
                 if (p < 0.26F) {
-                    nod = -0.34F * smoothstep(p / 0.26F);
+                    nod = -0.56F * smoothstep(p / 0.26F);
                 } else if (p < 0.62F) {
                     float t = (p - 0.26F) / 0.36F;
-                    nod = -0.34F + 0.94F * smoothstep(t);
+                    nod = -0.56F + 1.60F * smoothstep(t);
                 } else {
                     float t = (p - 0.62F) / 0.38F;
-                    nod = 0.60F * (1.0F - smoothstep(t));
+                    nod = 1.04F * (1.0F - smoothstep(t));
                 }
+                float peak = (float) Math.sin(Math.pow(p, 0.78) * Math.PI);
                 out.hasHeadOverride = true;
                 out.headPitch = nod * power;
-                out.bodyPitch = nod * 0.55F * power;
-                assignArms(out, rightFoot, 0.48F * env, 0.0F, side * 0.36F * env,
-                        0.48F * env, 0.0F, -side * 0.36F * env);
-                out.rightLegPitch = 0.18F * env;
-                out.leftLegPitch = -0.14F * env;
-                out.weight = Math.max(env, p < 0.35F ? 0.85F : env);
+                out.bodyPitch = nod * 0.64F * power;
+                assignArms(out, rightFoot, 1.12F * peak, 0.0F, side * 0.64F * peak,
+                        1.12F * peak, 0.0F, -side * 0.64F * peak);
+                out.rightLegPitch = 0.46F * peak;
+                out.leftLegPitch = -0.26F * peak;
+                out.weight = Math.max(env, p < 0.40F ? 0.96F : env);
                 break;
             }
             case GK_DIVE: {
+                // Full-body horizontal aerial dive with both arms stretched skyward/sideways to tip the ball.
                 float env = (float) Math.sin(p * Math.PI);
-                float peak = (float) Math.sin(Math.pow(p, 0.72) * Math.PI);
-                out.bodyPitch = 0.22F * peak;
-                out.bodyRoll = side * 0.72F * peak;
-                out.bodyYaw = side * 0.20F * peak;
-                out.rightArmPitch = -1.48F * peak;
-                out.leftArmPitch = -1.42F * peak;
-                out.rightArmRoll = side * 0.42F * peak + 0.22F * peak;
-                out.leftArmRoll = side * 0.42F * peak - 0.22F * peak;
-                out.rightLegPitch = 0.28F * peak;
-                out.leftLegPitch = 0.22F * peak;
-                out.rightLegRoll = -side * 0.24F * peak;
-                out.leftLegRoll = -side * 0.24F * peak;
+                float peak = (float) Math.sin(Math.pow(p, 0.68) * Math.PI);
+                out.bodyPitch = 0.26F * peak;
+                out.bodyRoll = side * 1.22F * peak;
+                out.bodyYaw = side * 0.32F * peak;
+                out.hasHeadOverride = true;
+                out.headYaw = side * 0.48F * peak;
+                out.headPitch = -0.24F * peak;
+                out.rightArmPitch = -2.35F * peak;
+                out.leftArmPitch = -2.28F * peak;
+                out.rightArmRoll = side * 0.55F * peak + 0.24F * peak;
+                out.leftArmRoll = side * 0.55F * peak - 0.24F * peak;
+                out.rightLegPitch = 0.44F * peak;
+                out.leftLegPitch = 0.34F * peak;
+                out.rightLegRoll = -side * 0.38F * peak;
+                out.leftLegRoll = -side * 0.38F * peak;
                 out.weight = Math.max(env, peak);
                 break;
             }
             case CLOSEUP_SHOOT: {
-                // Dramatic guaranteed-goal power strike: deep coil -> explosive high follow-through & torso torque.
+                // Dramatic cinematic finisher strike: deep windup coil -> explosive overhead-high whip & full torque.
                 float env = (float) Math.sin(p * Math.PI);
                 float swing;
-                if (p < 0.20F) {
-                    float t = p / 0.20F;
-                    swing = 1.05F * (1.0F - smoothstep(t)) - 0.42F * smoothstep(t);
-                } else if (p < 0.58F) {
-                    float t = (p - 0.20F) / 0.38F;
-                    swing = -0.42F - 1.14F * (float) Math.sin(t * Math.PI * 0.5);
+                if (p < 0.24F) {
+                    float t = p / 0.24F;
+                    swing = 1.42F * (1.0F - smoothstep(t)) - 0.52F * smoothstep(t);
+                } else if (p < 0.62F) {
+                    float t = (p - 0.24F) / 0.38F;
+                    swing = -0.52F - 1.43F * (float) Math.sin(t * Math.PI * 0.5);
                 } else {
-                    float t = (p - 0.58F) / 0.42F;
-                    swing = -1.56F * (1.0F - smoothstep(t));
+                    float t = (p - 0.62F) / 0.38F;
+                    swing = -1.95F * (1.0F - smoothstep(t));
                 }
-                float follow = p > 0.16F ? (float) Math.sin(clamp01((p - 0.16F) / 0.84F) * Math.PI) : 0.0F;
+                float coil = p < 0.24F ? (1.0F - p / 0.24F) : 0.0F;
+                float follow = p > 0.18F ? (float) Math.sin(clamp01((p - 0.18F) / 0.82F) * Math.PI) : 0.0F;
                 assignLegs(out, rightFoot,
-                        swing * power, -side * 0.22F * follow, -side * 0.20F * follow,
-                        0.32F * follow, 0.0F, side * 0.08F * follow);
-                out.bodyPitch = -0.34F * power * follow;
-                out.bodyYaw = -side * 0.52F * follow;
-                out.bodyRoll = -side * 0.30F * follow;
+                        swing * power, -side * 0.28F * follow, -side * 0.24F * follow,
+                        0.42F * follow - 0.26F * coil, 0.0F, side * 0.14F * follow);
+                out.bodyPitch = 0.22F * coil - 0.44F * power * follow;
+                out.bodyYaw = side * 0.48F * coil - side * 0.72F * follow;
+                out.bodyRoll = -side * 0.40F * follow;
                 assignArms(out, rightFoot,
-                        0.68F * follow, 0.0F, side * 0.64F * env,
-                        -1.08F * follow, -side * 0.22F * follow, -side * 0.58F * env);
-                out.weight = Math.max(env, p < 0.38F ? 1.0F : env);
+                        0.92F * follow, 0.0F, side * 0.78F * env,
+                        -1.42F * follow, -side * 0.28F * follow, -side * 0.72F * env);
+                out.weight = Math.max(env, p < 0.45F ? 1.0F : env);
                 break;
             }
             case CLOSEUP_VOLLEY: {
-                // Acrobatic side-scissor volley: sharp lateral torso lean + soaring sweeping strike leg.
+                // Acrobatic side-scissor volley: near-horizontal torso lean + soaring lateral sweeping leg.
                 float env = (float) Math.sin(p * Math.PI);
-                float peak = (float) Math.sin(Math.pow(p, 0.72) * Math.PI);
+                float peak = (float) Math.sin(Math.pow(p, 0.70) * Math.PI);
                 float kickPitch = p < 0.22F
-                        ? 0.82F * (1.0F - smoothstep(p / 0.22F)) - 0.45F * smoothstep(p / 0.22F)
-                        : -1.58F * power * (float) Math.sin(clamp01((p - 0.15F) / 0.85F) * Math.PI);
+                        ? 0.96F * (1.0F - smoothstep(p / 0.22F)) - 0.52F * smoothstep(p / 0.22F)
+                        : -1.75F * power * (float) Math.sin(clamp01((p - 0.14F) / 0.86F) * Math.PI);
                 assignLegs(out, rightFoot,
-                        kickPitch, -side * 0.40F * peak, side * 0.48F * peak,
-                        0.52F * peak, 0.0F, -side * 0.26F * peak);
-                out.bodyPitch = -0.32F * peak;
-                out.bodyYaw = -side * 0.48F * peak;
-                out.bodyRoll = -side * 0.58F * peak;
+                        kickPitch, -side * 0.52F * peak, side * 0.78F * peak,
+                        0.78F * peak, 0.0F, -side * 0.36F * peak);
+                out.bodyPitch = -0.38F * peak;
+                out.bodyYaw = -side * 0.64F * peak;
+                out.bodyRoll = -side * 0.92F * peak;
                 assignArms(out, rightFoot,
-                        -0.46F * peak, 0.0F, side * 0.86F * peak,
-                        -0.72F * peak, 0.0F, -side * 0.78F * peak);
+                        -0.68F * peak, 0.0F, side * 1.12F * peak,
+                        -0.96F * peak, 0.0F, -side * 1.02F * peak);
                 out.weight = Math.max(env, peak);
                 break;
             }
@@ -501,25 +577,25 @@ public final class SoccerAnimationState {
                 float env = (float) Math.sin(p * Math.PI);
                 float nod;
                 if (p < 0.22F) {
-                    nod = -0.52F * smoothstep(p / 0.22F);
+                    nod = -0.64F * smoothstep(p / 0.22F);
                 } else if (p < 0.58F) {
                     float t = (p - 0.22F) / 0.36F;
-                    nod = -0.52F + 1.38F * smoothstep(t);
+                    nod = -0.64F + 1.88F * smoothstep(t);
                 } else {
                     float t = (p - 0.58F) / 0.42F;
-                    nod = 0.86F * (1.0F - smoothstep(t));
+                    nod = 1.24F * (1.0F - smoothstep(t));
                 }
-                float peak = (float) Math.sin(Math.pow(p, 0.78) * Math.PI);
+                float peak = (float) Math.sin(Math.pow(p, 0.76) * Math.PI);
                 out.hasHeadOverride = true;
                 out.headPitch = nod * power;
-                out.bodyPitch = nod * 0.62F * power;
-                out.bodyRoll = side * 0.14F * peak;
+                out.bodyPitch = nod * 0.68F * power;
+                out.bodyRoll = side * 0.18F * peak;
                 assignArms(out, rightFoot,
-                        0.76F * peak, 0.0F, side * 0.56F * peak,
-                        0.76F * peak, 0.0F, -side * 0.56F * peak);
-                out.rightLegPitch = 0.42F * peak;
-                out.leftLegPitch = 0.26F * peak;
-                out.weight = Math.max(env, p < 0.40F ? 0.96F : env);
+                        1.24F * peak, 0.0F, side * 0.74F * peak,
+                        1.24F * peak, 0.0F, -side * 0.74F * peak);
+                out.rightLegPitch = 0.56F * peak;
+                out.leftLegPitch = 0.34F * peak;
+                out.weight = Math.max(env, p < 0.42F ? 0.98F : env);
                 break;
             }
             case CELEBRATE_CHEER: {
@@ -529,19 +605,19 @@ public final class SoccerAnimationState {
                         : (p > 0.82F ? 1.0F - smoothstep((p - 0.82F) / 0.18F) : 1.0F);
                 float pump = (float) Math.sin(p * Math.PI * 4.0);
                 float sway = (float) Math.sin(p * Math.PI * 2.0);
-                float armUp = -2.42F + 0.24F * pump;
+                float armUp = -2.55F + 0.32F * pump;
                 out.rightArmPitch = armUp * env;
                 out.leftArmPitch = armUp * env;
-                out.rightArmRoll = (0.48F + 0.12F * pump) * env;
-                out.leftArmRoll = (-0.48F - 0.12F * pump) * env;
-                out.bodyPitch = (-0.16F - 0.06F * Math.abs(pump)) * env;
-                out.bodyYaw = 0.12F * sway * env;
-                out.bodyRoll = 0.09F * sway * env;
+                out.rightArmRoll = (0.56F + 0.14F * pump) * env;
+                out.leftArmRoll = (-0.56F - 0.14F * pump) * env;
+                out.bodyPitch = (-0.20F - 0.08F * Math.abs(pump)) * env;
+                out.bodyYaw = 0.16F * sway * env;
+                out.bodyRoll = 0.12F * sway * env;
                 out.hasHeadOverride = true;
-                out.headPitch = (-0.18F + 0.07F * pump) * env;
-                out.headYaw = 0.10F * sway * env;
-                out.rightLegPitch = 0.16F * Math.max(0.0F, pump) * env;
-                out.leftLegPitch = 0.16F * Math.max(0.0F, -pump) * env;
+                out.headPitch = (-0.22F + 0.08F * pump) * env;
+                out.headYaw = 0.14F * sway * env;
+                out.rightLegPitch = 0.22F * Math.max(0.0F, pump) * env;
+                out.leftLegPitch = 0.22F * Math.max(0.0F, -pump) * env;
                 out.weight = env;
                 break;
             }

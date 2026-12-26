@@ -2397,5 +2397,16 @@
   "custom.ballsports.voice_line.soccer_penalty_kick": "深呼吸……瞄准角落踢进去！",
   "custom.ballsports.voice_line.soccer_penalty_save": "猜对方向啦，点球扑出！",
   "custom.ballsports.voice_line.soccer_win_1": "我们赢啦！大家辛苦了！",
-  "custom.ballsports.voice_line.soccer_lose_1": "输掉了一点点呢，下次再战！"
+  "custom.ballsports.voice_line.soccer_lose_1": "输掉了一点点呢，下次再战！",
+  "block.ballsports.soccer_goal_part": "足球门网结构",
+  "gui.ballsports.settings.label.soccer_goal_closeup_slowmo": "必进球特写慢放",
+  "gui.ballsports.settings.tip.soccer_goal_closeup_slowmo": "必进球特写期间启用本地视觉慢放与高速曳光尾迹（不影响全服 TPS）",
+  "gui.ballsports.settings.label.soccer_teammate_glow": "足球队友发光标识",
+  "gui.ballsports.settings.tip.soccer_teammate_glow": "足球比赛期间仅在本地客户端为己方队友（含己方女仆）显示队色发光轮廓",
+  "hud.ballsports.soccer.throw_in_red": "红方界外球",
+  "hud.ballsports.soccer.throw_in_blue": "蓝方界外球",
+  "hud.ballsports.soccer.corner_red": "红方角球",
+  "hud.ballsports.soccer.corner_blue": "蓝方角球",
+  "hud.ballsports.soccer.goal_kick_red": "红方球门球",
+  "hud.ballsports.soccer.goal_kick_blue": "蓝方球门球"
 }

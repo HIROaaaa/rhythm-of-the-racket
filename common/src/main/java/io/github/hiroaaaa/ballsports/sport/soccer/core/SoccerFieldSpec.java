@@ -14,6 +14,20 @@ public final class SoccerFieldSpec {
 
     /** Minimum extra clearance outside the center circle for the defending team during kickoff. */
     public static final double KICKOFF_DEFENDER_CLEARANCE = 0.6;
+    /** Lush grass buffer width (blocks) built around all four sides outside the white boundary lines. */
+    public static final int PITCH_BUFFER_BLOCKS = 4;
+    /** Minimum opponent standoff distance for throw-ins and corner kicks. */
+    public static final double THROW_IN_DEFENDER_CLEARANCE = 3.5;
+    public static final double CORNER_DEFENDER_CLEARANCE = 5.0;
+    /** Solid collision wall thickness (blocks) for goal side/back/top nets (non-ball entities only). */
+    public static final double GOAL_NET_WALL_THICKNESS = 0.22;
+
+    public enum OutOfBoundsKind {
+        NONE,
+        SIDELINE,
+        ENDLINE_RED_GOAL,
+        ENDLINE_BLUE_GOAL
+    }
 
     /** Role kind constants for pure Java 8 kickoff formation placement without coupling to AI packages. */
     public static final int ROLE_GK = 0;
@@ -100,11 +114,11 @@ public final class SoccerFieldSpec {
         }
 
         public int totalHalfDepthBlocks() {
-            return halfLengthBlocks() + goalDepthBlocks() + 1;
+            return halfLengthBlocks() + PITCH_BUFFER_BLOCKS + 1;
         }
 
         public int totalHalfWidthBlocks() {
-            return halfWidthBlocks() + 1;
+            return halfWidthBlocks() + PITCH_BUFFER_BLOCKS + 1;
         }
     }
 
@@ -234,11 +248,21 @@ public final class SoccerFieldSpec {
     }
 
     public int halfBuildLength() {
-        return (int) Math.ceil(halfLength + goalDepth) + 1;
+        return (int) Math.ceil(halfLength) + PITCH_BUFFER_BLOCKS + 1;
     }
 
     public int halfBuildWidth() {
-        return (int) Math.ceil(halfWidth) + 1;
+        return (int) Math.ceil(halfWidth) + PITCH_BUFFER_BLOCKS + 1;
+    }
+
+    /** Outer perimeter fence plane along U (outside the 4-block turf buffer). */
+    public double outerWallHalfLength() {
+        return halfLength + PITCH_BUFFER_BLOCKS + 0.5;
+    }
+
+    /** Outer perimeter fence plane along W (outside the 4-block turf buffer). */
+    public double outerWallHalfWidth() {
+        return halfWidth + PITCH_BUFFER_BLOCKS + 0.5;
     }
 
     public double toLocalU(double worldX, double worldZ) {
@@ -281,7 +305,7 @@ public final class SoccerFieldSpec {
         return alongX ? vw : vu;
     }
 
-    /** Returns true if a world point lies inside the playable pitch apron (including goal pockets). */
+    /** Returns true if a world point lies inside the playable pitch + outer turf buffer + goal pockets. */
     public boolean isInsidePitchOrGoals(double worldX, double worldY, double worldZ, double margin) {
         double u = toLocalU(worldX, worldZ);
         double w = toLocalW(worldX, worldZ);
@@ -289,8 +313,177 @@ public final class SoccerFieldSpec {
         if (y < -1.5 || y > 10.0) {
             return false;
         }
-        return Math.abs(u) <= halfLength + goalDepth + margin
-                && Math.abs(w) <= halfWidth + margin;
+        double uSpan = Math.max(goalDepth, PITCH_BUFFER_BLOCKS);
+        return Math.abs(u) <= halfLength + uSpan + margin
+                && Math.abs(w) <= halfWidth + PITCH_BUFFER_BLOCKS + margin;
+    }
+
+    /**
+     * Classifies whether the entire ball has crossed completely over a white touchline or goal line
+     * outside the goal cage (strictly returns NONE when inside the goal net or scoring a valid goal).
+     */
+    public OutOfBoundsKind checkOutOfBounds(double localU, double localY, double localW, boolean inNet) {
+        if (inNet || checkGoalScored(localU, localY, localW) != TEAM_NONE) {
+            return OutOfBoundsKind.NONE;
+        }
+        if (Math.abs(localW) > halfWidth + ballRadius) {
+            return OutOfBoundsKind.SIDELINE;
+        }
+        if (localU > halfLength + ballRadius) {
+            if (!isInsideGoalOpening(localY, localW)) {
+                return OutOfBoundsKind.ENDLINE_BLUE_GOAL;
+            }
+        }
+        if (localU < -halfLength - ballRadius) {
+            if (!isInsideGoalOpening(localY, localW)) {
+                return OutOfBoundsKind.ENDLINE_RED_GOAL;
+            }
+        }
+        return OutOfBoundsKind.NONE;
+    }
+
+    public void computeThrowInSpot(double outU, double outW, double[] outUW) {
+        double limU = Math.max(1.0, halfLength - 0.8);
+        outUW[0] = Math.max(-limU, Math.min(limU, outU));
+        outUW[1] = (outW >= 0.0 ? 1.0 : -1.0) * Math.max(1.0, halfWidth - 0.15);
+    }
+
+    public void computeCornerSpot(int defendingEndSide, double outW, double[] outUW) {
+        double signU = defendingEndSide >= 0 ? 1.0 : -1.0;
+        double signW = outW >= 0.0 ? 1.0 : -1.0;
+        outUW[0] = signU * Math.max(1.0, halfLength - 0.45);
+        outUW[1] = signW * Math.max(1.0, halfWidth - 0.45);
+    }
+
+    public void computeGoalKickSpot(int defendingEndSide, double outW, double[] outUW) {
+        double signU = defendingEndSide >= 0 ? 1.0 : -1.0;
+        double goalBoxDepth = Math.max(2.6, Math.min(penaltyAreaDepth * 0.45, preset().goalAreaDepth));
+        double goalBoxHalfW = Math.max(halfGoalWidth + 0.6, preset().goalAreaWidth * 0.35);
+        outUW[0] = signU * Math.max(2.0, halfLength - goalBoxDepth);
+        outUW[1] = Math.max(-goalBoxHalfW, Math.min(goalBoxHalfW, outW));
+    }
+
+    public FormationPoint computeSetPieceTakerSlot(int restartTypeId, double ballU, double ballW, int defendingEndSide) {
+        if (restartTypeId == 1) { // THROW_IN
+            double sideSign = ballW >= 0.0 ? 1.0 : -1.0;
+            return new FormationPoint(ballU, sideSign * (halfWidth + 0.85), ballU, 0.0);
+        }
+        if (restartTypeId == 2) { // CORNER_KICK
+            double endSign = defendingEndSide >= 0 ? 1.0 : -1.0;
+            double sideSign = ballW >= 0.0 ? 1.0 : -1.0;
+            return new FormationPoint(
+                    endSign * (halfLength + 0.65),
+                    sideSign * (halfWidth + 0.65),
+                    endSign * (halfLength - penaltySpotDist),
+                    0.0);
+        }
+        // GOAL_KICK
+        double endSign = defendingEndSide >= 0 ? 1.0 : -1.0;
+        double takerU = ballU + endSign * 1.15;
+        takerU = Math.max(-halfLength + 0.8, Math.min(halfLength - 0.8, takerU));
+        return new FormationPoint(takerU, ballW, -endSign * halfLength, 0.0);
+    }
+
+    public boolean isEncroachingSetPiece(double actorU, double actorW, int actorTeam, int restartTeam,
+                                         int restartTypeId, double ballU, double ballW, int defendingEndSide) {
+        if (actorTeam == TEAM_NONE || restartTeam == TEAM_NONE || actorTeam == restartTeam || restartTypeId <= 0) {
+            return false;
+        }
+        if (restartTypeId == 1) { // THROW_IN
+            return Math.hypot(actorU - ballU, actorW - ballW) < THROW_IN_DEFENDER_CLEARANCE;
+        }
+        if (restartTypeId == 2) { // CORNER_KICK
+            return Math.hypot(actorU - ballU, actorW - ballW) < CORNER_DEFENDER_CLEARANCE;
+        }
+        // GOAL_KICK: opponents must remain outside the defending penalty area.
+        double endSign = defendingEndSide >= 0 ? 1.0 : -1.0;
+        double boxEdgeU = halfLength - penaltyAreaDepth - 0.4;
+        double boxHalfW = penaltyAreaWidth * 0.5 + 0.4;
+        return (actorU * endSign) > boxEdgeU && Math.abs(actorW) < boxHalfW;
+    }
+
+    public void clampOutsideSetPiece(double actorU, double actorW, int restartTypeId,
+                                     double ballU, double ballW, int defendingEndSide, double[] outUW) {
+        double maxU = Math.max(2.0, halfLength - 1.0);
+        double maxW = Math.max(1.5, halfWidth - 1.0);
+        if (restartTypeId == 3) { // GOAL_KICK
+            double endSign = defendingEndSide >= 0 ? 1.0 : -1.0;
+            double safeU = endSign * Math.max(1.0, halfLength - penaltyAreaDepth - 1.0);
+            outUW[0] = Math.max(-maxU, Math.min(maxU, safeU));
+            outUW[1] = Math.max(-maxW, Math.min(maxW, actorW));
+            return;
+        }
+        double minDist = (restartTypeId == 2 ? CORNER_DEFENDER_CLEARANCE : THROW_IN_DEFENDER_CLEARANCE) + 0.35;
+        double du = actorU - ballU;
+        double dw = actorW - ballW;
+        double d = Math.hypot(du, dw);
+        if (d < 1.0e-4) {
+            du = -ballU;
+            dw = -ballW;
+            d = Math.max(1.0e-4, Math.hypot(du, dw));
+        }
+        double nu = ballU + (du / d) * minDist;
+        double nw = ballW + (dw / d) * minDist;
+        outUW[0] = Math.max(-maxU, Math.min(maxU, nu));
+        outUW[1] = Math.max(-maxW, Math.min(maxW, nw));
+    }
+
+    /**
+     * Returns the 7 exact world-space solid collision boxes {minX, minY, minZ, maxX, maxY, maxZ}
+     * for the goal on {@code defendingGoalSide} (-1 = RED goal, +1 = BLUE goal):
+     * left post, right post, crossbar, back net, left side net, right side net, top roof net.
+     * The front goalposts sit directly on the white goal line (u = ±halfLength, zero gap) while
+     * the front mouth and interior cavity remain completely open.
+     */
+    public double[][] goalSolidBoxesWorld(int defendingGoalSide) {
+        double g = defendingGoalSide >= 0 ? 1.0 : -1.0;
+        double frontU = g * halfLength;
+        double backU = g * (halfLength + goalDepth);
+        double uMin = Math.min(frontU, backU);
+        double uMax = Math.max(frontU, backU);
+        double pr = Math.max(0.10, postRadius + 0.02);
+        double ht = GOAL_NET_WALL_THICKNESS * 0.5;
+        double hw = halfGoalWidth;
+        double gh = goalHeight;
+        return new double[][] {
+                localBoxToWorld(frontU - pr, 0.0, -hw - pr, frontU + pr, gh + pr, -hw + pr),
+                localBoxToWorld(frontU - pr, 0.0, hw - pr, frontU + pr, gh + pr, hw + pr),
+                localBoxToWorld(frontU - pr, gh - pr, -hw - pr, frontU + pr, gh + pr, hw + pr),
+                localBoxToWorld(backU - ht, 0.0, -hw - ht, backU + ht, gh + ht, hw + ht),
+                localBoxToWorld(uMin, 0.0, -hw - ht, uMax, gh + ht, -hw + ht),
+                localBoxToWorld(uMin, 0.0, hw - ht, uMax, gh + ht, hw + ht),
+                localBoxToWorld(uMin, gh - ht, -hw - ht, uMax, gh + ht, hw + ht)
+        };
+    }
+
+    /** Clips this goal's 7 solid boxes to block cell (bx, by, bz) and returns block-local [0..1] sub-boxes. */
+    public java.util.List<double[]> clipGoalSolidBoxesToBlock(int defendingGoalSide, int bx, int by, int bz) {
+        double[][] boxes = goalSolidBoxesWorld(defendingGoalSide);
+        java.util.List<double[]> out = new java.util.ArrayList<double[]>(4);
+        for (int i = 0; i < boxes.length; i++) {
+            double[] b = boxes[i];
+            double x0 = Math.max(bx, b[0]) - bx;
+            double y0 = Math.max(by, b[1]) - by;
+            double z0 = Math.max(bz, b[2]) - bz;
+            double x1 = Math.min(bx + 1.0, b[3]) - bx;
+            double y1 = Math.min(by + 1.0, b[4]) - by;
+            double z1 = Math.min(bz + 1.0, b[5]) - bz;
+            if (x1 - x0 > 1.0e-3 && y1 - y0 > 1.0e-3 && z1 - z0 > 1.0e-3) {
+                out.add(new double[] { x0, y0, z0, x1, y1, z1 });
+            }
+        }
+        return out;
+    }
+
+    private double[] localBoxToWorld(double u0, double y0, double w0, double u1, double y1, double w1) {
+        double wx0 = toWorldX(u0, w0);
+        double wz0 = toWorldZ(u0, w0);
+        double wx1 = toWorldX(u1, w1);
+        double wz1 = toWorldZ(u1, w1);
+        return new double[] {
+                Math.min(wx0, wx1), originY + Math.min(y0, y1), Math.min(wz0, wz1),
+                Math.max(wx0, wx1), originY + Math.max(y0, y1), Math.max(wz0, wz1)
+        };
     }
 
     /** Returns true if a point (local coordinates) lies inside the rectangular opening between posts and crossbar. */

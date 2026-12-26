@@ -29,13 +29,13 @@ public final class SoccerRoleExecutor {
     public static final double GK_SAVE_REACH_MAX = 2.15;
     public static final double GK_BASE_SAVE_HEIGHT = 2.35;
 
-    /** Explicit horizontal speed caps (m/s), strictly below Speed I human sprint (~6.7 m/s). */
+    /** Explicit horizontal speed caps (m/s), tuned to match Speed I human players (~6.7 m/s). */
     public static final double SPEED_I_PLAYER_SPRINT_MS = 6.70;
-    public static final double JOG_HOLD_SPEED_MS = 3.50;
-    public static final double JOG_RECOVERY_SPEED_MS = 4.10;
-    public static final double CARRY_SHIELD_SPEED_MS = 3.60;
-    public static final double CARRY_ADVANCE_SPEED_MS = 4.35;
-    public static final double GK_POSITION_SPEED_MS = 3.55;
+    public static final double JOG_HOLD_SPEED_MS = 4.40;
+    public static final double JOG_RECOVERY_SPEED_MS = 5.10;
+    public static final double CARRY_SHIELD_SPEED_MS = 5.00;
+    public static final double CARRY_ADVANCE_SPEED_MS = 5.50;
+    public static final double GK_POSITION_SPEED_MS = 4.80;
 
     public static final double JOCKEY_MIN_DIST = 1.80;
     public static final double JOCKEY_TARGET_DIST = 2.10;
@@ -54,33 +54,33 @@ public final class SoccerRoleExecutor {
     private SoccerRoleExecutor() {
     }
 
-    /** Difficulty-tiered sprint hard cap in [4.6 .. 5.6] m/s (strictly below Speed I player sprint ~6.7 m/s). */
+    /** Difficulty-tiered sprint hard cap in [5.70 .. 6.75] m/s matching Speed I players (~6.7 m/s). */
     public static double maxSprintSpeedMs(int difficulty) {
         switch (difficulty) {
-            case 0: return 4.60; // EASY
-            case 1: return 4.90; // NORMAL
-            case 2: return 5.15; // HARD
-            case 3: return 5.40; // LUNATIC
-            case 4: return 5.60; // GODLIKE
-            default: return 4.90;
+            case 0: return 5.70; // EASY
+            case 1: return 6.00; // NORMAL
+            case 2: return 6.25; // HARD
+            case 3: return 6.50; // LUNATIC
+            case 4: return 6.75; // GODLIKE
+            default: return 6.00;
         }
     }
 
-    /** Difficulty-tiered GK lateral shift / save lunge hard cap in [3.6 .. 5.0] m/s. */
+    /** Difficulty-tiered GK lateral shift / save lunge hard cap in [4.80 .. 5.80] m/s. */
     public static double maxGkSpeedMs(int difficulty) {
         switch (difficulty) {
-            case 0: return 3.60;
-            case 1: return 4.00;
-            case 2: return 4.35;
-            case 3: return 4.70;
-            case 4: return 5.00;
-            default: return 4.00;
+            case 0: return 4.80;
+            case 1: return 5.05;
+            case 2: return 5.30;
+            case 3: return 5.55;
+            case 4: return 5.80;
+            default: return 5.05;
         }
     }
 
-    /** Converts a desired m/s speed cap to a conservative Minecraft PathNavigation speed multiplier. */
+    /** Converts a desired m/s speed cap to a Minecraft PathNavigation speed multiplier (capped by enforceSpeedCap). */
     public static double navSpeedMultiplierFor(double maxSpeedMs) {
-        return clamp(maxSpeedMs / 5.40, 0.62, 1.04);
+        return clamp(maxSpeedMs / 4.25, 0.90, 1.65);
     }
 
     /** Clamps a horizontal velocity (m/s) strictly within maxSpeedMs and stores into out[0..1]. */

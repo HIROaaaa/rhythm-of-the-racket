@@ -44,8 +44,9 @@ public final class SoccerPitchBuilderItem extends Item {
     public static final int HALF_LENGTH = 22;
     public static final int HALF_WIDTH = 14;
     public static final int GOAL_DEPTH = 3;
-    public static final int TOTAL_HALF_DEPTH = HALF_LENGTH + GOAL_DEPTH + 1;
-    public static final int TOTAL_HALF_WIDTH = HALF_WIDTH + 1;
+    public static final int BUFFER_BLOCKS = SoccerFieldSpec.PITCH_BUFFER_BLOCKS;
+    public static final int TOTAL_HALF_DEPTH = HALF_LENGTH + BUFFER_BLOCKS + 1;
+    public static final int TOTAL_HALF_WIDTH = HALF_WIDTH + BUFFER_BLOCKS + 1;
 
     public SoccerPitchBuilderItem() {
         super(new Settings().maxCount(1));
@@ -152,11 +153,11 @@ public final class SoccerPitchBuilderItem extends Item {
         int halfLen = safePreset.halfLengthBlocks();
         int halfWid = safePreset.halfWidthBlocks();
         int goalDepthBlocks = safePreset.goalDepthBlocks();
-        int halfGoalOpenBlocks = (int) Math.ceil(safePreset.goalWidth * 0.5);
+        int bufferBlocks = SoccerFieldSpec.PITCH_BUFFER_BLOCKS;
         int totalHalfDepth = safePreset.totalHalfDepthBlocks();
         int totalHalfWidth = safePreset.totalHalfWidthBlocks();
 
-        // Clear build volume safely.
+        // Clear build volume safely (includes 4-block outer turf buffer, perimeter curb, and scoreboard slot).
         BlockState air = Blocks.AIR.getDefaultState();
         for (int u = -totalHalfDepth; u <= totalHalfDepth; u++) {
             for (int w = -totalHalfWidth; w <= totalHalfWidth + 1; w++) {
@@ -172,6 +173,7 @@ public final class SoccerPitchBuilderItem extends Item {
 
         BlockState lightTurf = Blocks.LIME_CONCRETE.getDefaultState();
         BlockState darkTurf = Blocks.GREEN_CONCRETE.getDefaultState();
+        BlockState bufferBorder = Blocks.MOSS_BLOCK.getDefaultState();
         BlockState whiteLine = Blocks.WHITE_CONCRETE.getDefaultState();
         BlockState apron = Blocks.GRAY_CONCRETE.getDefaultState();
         BlockState fenceBase = Blocks.LIGHT_GRAY_CONCRETE.getDefaultState();
@@ -180,9 +182,10 @@ public final class SoccerPitchBuilderItem extends Item {
         for (int u = -totalHalfDepth; u <= totalHalfDepth; u++) {
             for (int w = -totalHalfWidth; w <= totalHalfWidth; w++) {
                 BlockPos floor = centerFloor.offset(forward, u).offset(right, w);
-                boolean insidePitch = Math.abs(u) <= halfLen && Math.abs(w) <= halfWid;
-                boolean insideGoalPocket = Math.abs(u) > halfLen && Math.abs(u) <= halfLen + goalDepthBlocks
-                        && Math.abs(w) <= halfGoalOpenBlocks;
+                int au = Math.abs(u);
+                int aw = Math.abs(w);
+                boolean insidePitch = au <= halfLen && aw <= halfWid;
+                boolean insideBuffer = !insidePitch && au <= halfLen + bufferBlocks && aw <= halfWid + bufferBlocks;
 
                 if (insidePitch) {
                     boolean stripe = ((u + halfLen) / 2) % 2 == 0;
@@ -191,17 +194,18 @@ public final class SoccerPitchBuilderItem extends Item {
                         tile = whiteLine;
                     }
                     StructureBuilderHelper.setBlockIfBreakable(world, floor, tile, Block.NOTIFY_LISTENERS);
-                } else if (insideGoalPocket) {
-                    StructureBuilderHelper.setBlockIfBreakable(world, floor, darkTurf, Block.NOTIFY_LISTENERS);
+                } else if (insideBuffer) {
+                    boolean outerEdge = (au == halfLen + bufferBlocks || aw == halfWid + bufferBlocks);
+                    StructureBuilderHelper.setBlockIfBreakable(world, floor,
+                            outerEdge ? bufferBorder : darkTurf, Block.NOTIFY_LISTENERS);
                 } else {
                     StructureBuilderHelper.setBlockIfBreakable(world, floor, apron, Block.NOTIFY_LISTENERS);
                 }
 
-                // Low rebound perimeter wall outside goal mouth openings.
-                boolean sideWall = Math.abs(w) == halfWid + 1 && Math.abs(u) <= halfLen + 1;
-                boolean endWall = Math.abs(u) == halfLen + 1 && Math.abs(w) <= halfWid + 1
-                        && Math.abs(w) > halfGoalOpenBlocks;
-                if (sideWall || endWall) {
+                // Continuous outer safety curb outside the 4-block turf buffer so balls never roll off cliffs.
+                boolean outerSideWall = aw == totalHalfWidth && au <= totalHalfDepth;
+                boolean outerEndWall = au == totalHalfDepth && aw <= totalHalfWidth;
+                if (outerSideWall || outerEndWall) {
                     StructureBuilderHelper.setBlockIfBreakable(world, floor.up(1), fenceBase, Block.NOTIFY_LISTENERS);
                     StructureBuilderHelper.setBlockIfBreakable(world, floor.up(2), fenceBar, Block.NOTIFY_LISTENERS);
                 }
@@ -214,7 +218,7 @@ public final class SoccerPitchBuilderItem extends Item {
         double originZ = centerFloor.getZ() + 0.5;
         SoccerFieldSpec field = SoccerFieldSpec.forPreset(safePreset, originX, turfTopY, originZ, alongX);
 
-        // Place one master SoccerGoalNetBlock at the back-center floor of each goal.
+        // Place master SoccerGoalNetBlock + solid entity-aware collision shell aligned flush with the white goal line.
         for (int side = -1; side <= 1; side += 2) {
             int goalBackU = side * (halfLen + goalDepthBlocks);
             BlockPos goalAnchor = centerFloor.offset(forward, goalBackU).up(1);
@@ -227,10 +231,12 @@ public final class SoccerPitchBuilderItem extends Item {
             if (LoadedBlocks.entity(world, goalAnchor) instanceof SoccerGoalNetBlockEntity) {
                 ((SoccerGoalNetBlockEntity) LoadedBlocks.entity(world, goalAnchor)).configure(field, worldGoalSide);
             }
+            io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlock.populateHelperParts(
+                    world, field, worldGoalSide, goalAnchor);
         }
 
-        // Place existing mod ScoreboardBlock right outside the halfway line and bind it to this pitch.
-        BlockPos boardFloor = centerFloor.offset(right, halfWid + 2);
+        // Place existing mod ScoreboardBlock outside the outer buffer edge on the halfway line.
+        BlockPos boardFloor = centerFloor.offset(right, totalHalfWidth + 1);
         StructureBuilderHelper.setBlockIfBreakable(world, boardFloor, apron, Block.NOTIFY_LISTENERS);
         BlockPos boardStand = boardFloor.up(1);
         StructureBuilderHelper.setBlockIfBreakable(world, boardStand, fenceBase, Block.NOTIFY_LISTENERS);

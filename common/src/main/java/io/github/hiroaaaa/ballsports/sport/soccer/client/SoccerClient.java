@@ -6,6 +6,8 @@ import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.soccer.Soccer;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlock;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalPartBlock;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
 import io.github.hiroaaaa.ballsports.sport.soccer.entity.SoccerBallEntity;
@@ -88,6 +90,16 @@ public final class SoccerClient {
     private static SoccerBallEntity cachedHudBall;
     private static boolean cachedActive;
 
+    // Client-side active soccer team roster for pure-client teammate glow & TLM vanilla voice muting (O(1) per frame).
+    public static final int TEAMMATE_GLOW_RED_RGB = 0xFF5555;
+    public static final int TEAMMATE_GLOW_BLUE_RGB = 0x38BDF8;
+    private static final int ROSTER_STALE_TICKS = 80;
+    private static int rosterBallId = -1;
+    private static boolean rosterActive;
+    private static long rosterExpireTick;
+    private static int[] redTeamEntityIds = new int[0];
+    private static int[] blueTeamEntityIds = new int[0];
+
     private SoccerClient() {
     }
 
@@ -168,6 +180,31 @@ public final class SoccerClient {
                     impactX, impactY, impactZ, velX, velY, velZ));
         });
 
+        BallSportsServices.client().registerS2C(Soccer.ROSTER_CHANNEL, buf -> {
+            int ballId = buf.readVarInt();
+            boolean active = buf.readBoolean();
+            int redCount = Math.max(0, Math.min(16, buf.readVarInt()));
+            int[] reds = new int[redCount];
+            for (int i = 0; i < redCount; i++) reds[i] = buf.readVarInt();
+            int blueCount = Math.max(0, Math.min(16, buf.readVarInt()));
+            int[] blues = new int[blueCount];
+            for (int i = 0; i < blueCount; i++) blues[i] = buf.readVarInt();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (!active || mc.world == null) {
+                    if (rosterBallId == ballId || !active) {
+                        clearRoster();
+                    }
+                    return;
+                }
+                rosterBallId = ballId;
+                rosterActive = true;
+                redTeamEntityIds = reds;
+                blueTeamEntityIds = blues;
+                rosterExpireTick = mc.world.getTime() + ROSTER_STALE_TICKS;
+            });
+        });
+
         BallSportsServices.client().registerEndClientTick(SoccerClient::tick);
         BallSportsServices.client().registerClientDisconnect(SoccerClient::reset);
     }
@@ -189,6 +226,73 @@ public final class SoccerClient {
         }
         SoccerAnimationState.clear();
         SoccerCloseupCamera.reset();
+        clearRoster();
+    }
+
+    private static void clearRoster() {
+        rosterBallId = -1;
+        rosterActive = false;
+        rosterExpireTick = 0L;
+        redTeamEntityIds = new int[0];
+        blueTeamEntityIds = new int[0];
+    }
+
+    /** Pure client-side query: returns TEAM_RED, TEAM_BLUE, or TEAM_NONE for an entity in the active synced match. */
+    public static int teamOfClientEntity(int entityId) {
+        if (!rosterActive) {
+            return SoccerFieldSpec.TEAM_NONE;
+        }
+        for (int i = 0; i < redTeamEntityIds.length; i++) {
+            if (redTeamEntityIds[i] == entityId) return SoccerFieldSpec.TEAM_RED;
+        }
+        for (int i = 0; i < blueTeamEntityIds.length; i++) {
+            if (blueTeamEntityIds[i] == entityId) return SoccerFieldSpec.TEAM_BLUE;
+        }
+        return SoccerFieldSpec.TEAM_NONE;
+    }
+
+    /** Returns true if an entity (player or maid) is currently participating in the active synced soccer match. */
+    public static boolean isMatchParticipantEntity(int entityId) {
+        return teamOfClientEntity(entityId) != SoccerFieldSpec.TEAM_NONE;
+    }
+
+    /** Pure logic predicate (unit-testable) deciding whether {@code targetId} gets client-only teammate glow. */
+    public static boolean shouldGlowTeammate(boolean settingEnabled, boolean matchActive,
+                                             int localPlayerId, int targetEntityId,
+                                             int localTeam, int targetTeam) {
+        if (!settingEnabled || !matchActive || localPlayerId == targetEntityId) {
+            return false;
+        }
+        return localTeam != SoccerFieldSpec.TEAM_NONE && localTeam == targetTeam;
+    }
+
+    /** Pure client-side teammate glow outline check invoked by MinecraftClientMixin.hasOutline. */
+    public static boolean shouldShowTeammateGlow(Entity entity) {
+        if (entity == null || !entity.isAlive() || !rosterActive) {
+            return false;
+        }
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.player == null || mc.world == null) {
+            return false;
+        }
+        if (mc.world.getTime() > rosterExpireTick) {
+            clearRoster();
+            return false;
+        }
+        int localTeam = teamOfClientEntity(mc.player.getId());
+        int targetTeam = teamOfClientEntity(entity.getId());
+        return shouldGlowTeammate(
+                io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isSoccerTeammateGlowEnabled(),
+                rosterActive, mc.player.getId(), entity.getId(), localTeam, targetTeam);
+    }
+
+    /** Returns RGB outline tint for a glowing soccer teammate, or -1 if vanilla color should be kept. */
+    public static int teammateGlowColorRgb(Entity entity) {
+        if (!shouldShowTeammateGlow(entity)) {
+            return -1;
+        }
+        int team = teamOfClientEntity(entity.getId());
+        return team == SoccerFieldSpec.TEAM_RED ? TEAMMATE_GLOW_RED_RGB : TEAMMATE_GLOW_BLUE_RGB;
     }
 
     public static boolean isCharging() {
@@ -228,7 +332,8 @@ public final class SoccerClient {
         if (ScoreboardBlock.class.isAssignableFrom(blockClass)) {
             return true;
         }
-        if (SoccerGoalNetBlock.class.isAssignableFrom(blockClass)) {
+        if (SoccerGoalNetBlock.class.isAssignableFrom(blockClass)
+                || SoccerGoalPartBlock.class.isAssignableFrom(blockClass)) {
             return false;
         }
         if (hasBlockEntity) {

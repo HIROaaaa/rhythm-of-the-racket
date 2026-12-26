@@ -142,6 +142,16 @@ public final class SportSettingsRegistry {
 				"gui.ballsports.settings.tip.soccer_goal_closeup",
 				() -> onOffBadge(BallSportsClientSettings.isSoccerGoalCloseupEnabled()),
 				BallSportsClientSettings::toggleSoccerGoalCloseupEnabled));
+		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
+				"gui.ballsports.settings.label.soccer_goal_closeup_slowmo",
+				"gui.ballsports.settings.tip.soccer_goal_closeup_slowmo",
+				() -> onOffBadge(BallSportsClientSettings.isSoccerGoalCloseupSlowMoEnabled()),
+				BallSportsClientSettings::toggleSoccerGoalCloseupSlowMoEnabled));
+		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
+				"gui.ballsports.settings.label.soccer_teammate_glow",
+				"gui.ballsports.settings.tip.soccer_teammate_glow",
+				() -> onOffBadge(BallSportsClientSettings.isSoccerTeammateGlowEnabled()),
+				BallSportsClientSettings::toggleSoccerTeammateGlowEnabled));
 
 		register(new SportSettingsEntry(
 				SportType.SOCCER,

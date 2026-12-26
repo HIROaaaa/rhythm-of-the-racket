@@ -14,11 +14,13 @@ import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import io.github.hiroaaaa.ballsports.compat.maid.mixin.MaidVoiceEntityAccessor;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
+import io.github.hiroaaaa.ballsports.core.match.MaidVanillaVoiceGuard;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
+import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
@@ -234,16 +236,20 @@ final class MaidVoiceClient {
 			event.setSound(null);
 			return;
 		}
+		boolean inSoccerMatch = SoccerClient.isMatchParticipantEntity(maid.getId());
+		boolean inMahjongSeat = maid.getVehicle() instanceof MahjongSeatEntity;
+		boolean inActiveModMatch = inSoccerMatch || inMahjongSeat || inCardRound || inXiangqiRound || inMoleRound;
+		if (MaidVanillaVoiceGuard.shouldSuppressSoundId(id.getNamespace(), inActiveModMatch, sound instanceof RouletteCry)) {
+			event.setSound(null);
+			return;
+		}
 		boolean sports = sound instanceof RouletteCry || cardVoice || xiangqiVoice || newVoice || moleVoice || mahjongVoice
 				|| ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
 		if (sports && BallSportsClientSettings.getMaidVoiceFrequency() <= 0) {
 			event.setSound(null);
 			return;
 		}
-		boolean inModActivity = inMoleRound
-				|| inCardRound
-				|| inXiangqiRound
-				|| (maid.getVehicle() instanceof MahjongSeatEntity)
+		boolean inModActivity = inActiveModMatch
 				|| MaidSportsMovement.hasSportsTask((EntityMaid) maid);
 		if (!inModActivity && !sports) {
 			return;

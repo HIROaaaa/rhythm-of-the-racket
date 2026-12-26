@@ -198,18 +198,35 @@ public final class SoccerPhysics {
     /** Zero-allocation overload reusing caller-owned event list and CCD scratch buffer. */
     public static void stepTick(BallState state, SoccerFieldSpec field, boolean detectGoals,
                                 List<Event> outEvents, Scratch scratch) {
+        stepTick(state, field, detectGoals, false, outEvents, scratch);
+    }
+
+    /**
+     * Advances the ball by one 50ms tick. When {@code allowOutOfBounds} is true, physical rebound
+     * walls sit at the outer perimeter fence beyond the 4-block turf buffer so balls naturally cross
+     * the white boundary lines for throw-in / corner / goal-kick adjudication.
+     */
+    public static void stepTick(BallState state, SoccerFieldSpec field, boolean detectGoals,
+                                boolean allowOutOfBounds, List<Event> outEvents, Scratch scratch) {
         outEvents.clear();
         int steps = computeSubsteps(state.speed(), field.ballRadius);
         double dt = TICK_DT / steps;
         for (int i = 0; i < steps; i++) {
-            stepSubstep(state, field, dt, detectGoals, outEvents, scratch);
+            stepSubstep(state, field, dt, detectGoals, allowOutOfBounds, outEvents, scratch);
         }
     }
 
     /** Lightweight client-side prediction step sharing the same drag/gravity/rolling constants. */
     public static void stepClientPrediction(BallState state, SoccerFieldSpec field, boolean groundedMode) {
-        int steps = Math.max(4, Math.min(12, computeSubsteps(state.speed(), field.ballRadius)));
-        double dt = TICK_DT / steps;
+        stepClientPrediction(state, field, groundedMode, 1.0);
+    }
+
+    /** Time-scaled client-side prediction step supporting visual slow-motion replay without server TPS changes. */
+    public static void stepClientPrediction(BallState state, SoccerFieldSpec field, boolean groundedMode,
+                                            double timeScale) {
+        double safeScale = Math.max(0.05, Math.min(2.0, timeScale));
+        int steps = Math.max(4, Math.min(12, computeSubsteps(state.speed() * safeScale, field.ballRadius)));
+        double dt = (TICK_DT * safeScale) / steps;
         double r = field.ballRadius;
         for (int i = 0; i < steps; i++) {
             if (groundedMode || state.onGround) {
@@ -237,7 +254,8 @@ public final class SoccerPhysics {
     }
 
     private static void stepSubstep(BallState s, SoccerFieldSpec field, double dt,
-                                    boolean detectGoals, List<Event> events, Scratch sc) {
+                                    boolean detectGoals, boolean allowOutOfBounds,
+                                    List<Event> events, Scratch sc) {
         double r = field.ballRadius;
         s.clampSpeedAndSpin();
 
@@ -297,8 +315,8 @@ public final class SoccerPhysics {
             }
         }
 
-        // Sweep against pitch boundary fences (outside goal opening corridor).
-        sweepPitchWalls(u0, y0, w0, u1, y1, w1, field, sc);
+        // Sweep against pitch boundary fences (either white-line sandbox wall or outer buffered perimeter fence).
+        sweepPitchWalls(u0, y0, w0, u1, y1, w1, field, allowOutOfBounds, sc);
 
         // Sweep against ground plane y = r.
         if (y1 < r && y0 >= r - 1.0e-5 && s.vy < 0.0) {
@@ -461,18 +479,20 @@ public final class SoccerPhysics {
 
     private static void sweepPitchWalls(double u0, double y0, double w0,
                                         double u1, double y1, double w1,
-                                        SoccerFieldSpec field, Scratch sc) {
+                                        SoccerFieldSpec field, boolean allowOutOfBounds, Scratch sc) {
         double r = field.ballRadius;
-        double limU = field.halfLength - r;
-        double limW = field.halfWidth - r;
+        double wallHalfU = allowOutOfBounds ? field.outerWallHalfLength() : field.halfLength;
+        double wallHalfW = allowOutOfBounds ? field.outerWallHalfWidth() : field.halfWidth;
+        double limU = wallHalfU - r;
+        double limW = wallHalfW - r;
         double maxWallY = field.wallHeight + r;
 
-        // Lateral sidelines (w = ±halfWidth)
+        // Lateral sidelines (w = ±wallHalfW)
         if (w1 > limW && w0 <= limW + 1.0e-5) {
             double t = (w1 - w0) > 1.0e-9 ? clamp01((limW - w0) / (w1 - w0)) : 0.0;
             double hy = y0 + (y1 - y0) * t;
             double hu = u0 + (u1 - u0) * t;
-            if (hy <= maxWallY && Math.abs(hu) <= field.halfLength + 0.05) {
+            if (hy <= maxWallY && Math.abs(hu) <= wallHalfU + 0.05) {
                 sc.consider(t, 0.0, 0.0, -1.0, EventKind.WALL_HIT, 0);
             }
         }
@@ -480,17 +500,17 @@ public final class SoccerPhysics {
             double t = (w0 - w1) > 1.0e-9 ? clamp01((w0 + limW) / (w0 - w1)) : 0.0;
             double hy = y0 + (y1 - y0) * t;
             double hu = u0 + (u1 - u0) * t;
-            if (hy <= maxWallY && Math.abs(hu) <= field.halfLength + 0.05) {
+            if (hy <= maxWallY && Math.abs(hu) <= wallHalfU + 0.05) {
                 sc.consider(t, 0.0, 0.0, 1.0, EventKind.WALL_HIT, 0);
             }
         }
 
-        // End lines outside goal opening (u = ±halfLength)
+        // End lines outside goal opening (u = ±wallHalfU)
         if (u1 > limU && u0 <= limU + 1.0e-5) {
             double t = (u1 - u0) > 1.0e-9 ? clamp01((limU - u0) / (u1 - u0)) : 0.0;
             double hy = y0 + (y1 - y0) * t;
             double hw = w0 + (w1 - w0) * t;
-            if (hy <= maxWallY && !field.isInsideGoalOpening(hy, hw)) {
+            if (hy <= maxWallY && (allowOutOfBounds || !field.isInsideGoalOpening(hy, hw))) {
                 sc.consider(t, -1.0, 0.0, 0.0, EventKind.WALL_HIT, 0);
             }
         }
@@ -498,7 +518,7 @@ public final class SoccerPhysics {
             double t = (u0 - u1) > 1.0e-9 ? clamp01((u0 + limU) / (u0 - u1)) : 0.0;
             double hy = y0 + (y1 - y0) * t;
             double hw = w0 + (w1 - w0) * t;
-            if (hy <= maxWallY && !field.isInsideGoalOpening(hy, hw)) {
+            if (hy <= maxWallY && (allowOutOfBounds || !field.isInsideGoalOpening(hy, hw))) {
                 sc.consider(t, 1.0, 0.0, 0.0, EventKind.WALL_HIT, 0);
             }
         }

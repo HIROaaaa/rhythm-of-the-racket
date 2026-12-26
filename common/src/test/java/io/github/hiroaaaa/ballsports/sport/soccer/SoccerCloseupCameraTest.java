@@ -20,22 +20,30 @@ public class SoccerCloseupCameraTest {
     }
 
     @Test
-    void clientSettingsDefaultAndLegacyJsonKeepCloseupEnabled() {
+    void clientSettingsDefaultAndLegacyJsonKeepCloseupSlowMoAndTeammateGlowEnabled() {
         BallSportsClientSettings.Data fresh = new BallSportsClientSettings.Data();
         assertTrue(fresh.soccerGoalCloseupEnabled, "Soccer goal closeup must default to enabled");
+        assertTrue(fresh.soccerGoalCloseupSlowMoEnabled, "Soccer closeup slow-mo must default to enabled");
+        assertTrue(fresh.soccerTeammateGlowEnabled, "Soccer teammate glow must default to enabled");
 
         Gson gson = new Gson();
-        // Legacy JSON missing the new field must default cleanly to true.
+        // Legacy JSON missing the new fields must default cleanly to true.
         BallSportsClientSettings.Data legacy = gson.fromJson("{\"serveMode\":false}", BallSportsClientSettings.Data.class);
         assertNotNull(legacy);
         assertFalse(legacy.serveMode);
         assertTrue(legacy.soccerGoalCloseupEnabled, "Legacy config without closeup field must default to true");
+        assertTrue(legacy.soccerGoalCloseupSlowMoEnabled, "Legacy config without slow-mo field must default to true");
+        assertTrue(legacy.soccerTeammateGlowEnabled, "Legacy config without teammate glow field must default to true");
 
         // Explicit false persists across JSON roundtrip.
         fresh.soccerGoalCloseupEnabled = false;
+        fresh.soccerGoalCloseupSlowMoEnabled = false;
+        fresh.soccerTeammateGlowEnabled = false;
         String serialized = gson.toJson(fresh);
         BallSportsClientSettings.Data reloaded = gson.fromJson(serialized, BallSportsClientSettings.Data.class);
         assertFalse(reloaded.soccerGoalCloseupEnabled);
+        assertFalse(reloaded.soccerGoalCloseupSlowMoEnabled);
+        assertFalse(reloaded.soccerTeammateGlowEnabled);
     }
 
     @Test
@@ -76,12 +84,27 @@ public class SoccerCloseupCameraTest {
         assertEquals(0.0, st.sampleBlend(212.0), 1.0e-6);
         assertFalse(st.isActive(), "Early exit must finish cleanly and deactivate");
 
+        // Slow-motion lifecycle stretches duration [24..30], holds ~0.34x core scale, and ramps smoothly back to 1.0x.
+        st.trigger(10, 20, Soccer.ANIM_CLOSEUP_SHOOT, 8, 22.0, 1.5, 0.5, 24.0, 2.0, 0.0, 400.0, true);
+        assertTrue(st.isActive());
+        assertTrue(st.isSlowMoEnabled());
+        assertTrue(st.durationTicks() >= SoccerCloseupCamera.SLOWMO_MIN_DURATION_TICKS
+                && st.durationTicks() <= SoccerCloseupCamera.SLOWMO_MAX_DURATION_TICKS);
+        double coreScale = st.sampleTimeScale(408.0);
+        assertEquals(SoccerCloseupCamera.SLOWMO_CORE_TIME_SCALE, coreScale, 1.0e-6,
+                "Core slow-mo segment must hold ~0.34x speed");
+        double rampScale = st.sampleTimeScale(400.0 + st.durationTicks() - 2.0);
+        assertTrue(rampScale > coreScale && rampScale < 1.0,
+                "Exit ramp must smoothly accelerate back toward 1.0x, got " + rampScale);
+        assertEquals(1.0, st.sampleTimeScale(400.0 + st.durationTicks() + 1.0), 1.0e-6);
+
         // Hard reset (ESC / open screen / disconnect / world change) clears immediately!
-        st.trigger(10, 20, Soccer.ANIM_CLOSEUP_HEADER, 18, 22.0, 1.5, 0.0, 22.0, 1.0, 0.0, 300.0);
+        st.trigger(10, 20, Soccer.ANIM_CLOSEUP_HEADER, 18, 22.0, 1.5, 0.0, 22.0, 1.0, 0.0, 300.0, true);
         assertTrue(st.isActive());
         st.reset();
         assertFalse(st.isActive());
         assertEquals(0.0, st.sampleBlend(305.0), 1.0e-6);
+        assertEquals(1.0, st.sampleTimeScale(305.0), 1.0e-6);
     }
 
     @Test

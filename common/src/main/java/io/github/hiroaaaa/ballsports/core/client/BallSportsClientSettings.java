@@ -39,6 +39,8 @@ public final class BallSportsClientSettings {
 		public boolean billiardsAimGuideEnabled = false;
 		public int billiardsMaidDifficulty = 1;
 		public boolean soccerGoalCloseupEnabled = true;
+		public boolean soccerGoalCloseupSlowMoEnabled = true;
+		public boolean soccerTeammateGlowEnabled = true;
 		public boolean tableRenderCullingEnabled = true;
 		public double tableRenderCullingMultiplier = 1.0D;
 		public boolean hideThirdPartyHudInGame = true;
@@ -319,6 +321,32 @@ public final class BallSportsClientSettings {
 
 	public static void toggleSoccerGoalCloseupEnabled() {
 		setSoccerGoalCloseupEnabled(!data.soccerGoalCloseupEnabled);
+	}
+
+	public static boolean isSoccerGoalCloseupSlowMoEnabled() {
+		return data.soccerGoalCloseupSlowMoEnabled;
+	}
+
+	public static void setSoccerGoalCloseupSlowMoEnabled(boolean enabled) {
+		data.soccerGoalCloseupSlowMoEnabled = enabled;
+		save();
+	}
+
+	public static void toggleSoccerGoalCloseupSlowMoEnabled() {
+		setSoccerGoalCloseupSlowMoEnabled(!data.soccerGoalCloseupSlowMoEnabled);
+	}
+
+	public static boolean isSoccerTeammateGlowEnabled() {
+		return data.soccerTeammateGlowEnabled;
+	}
+
+	public static void setSoccerTeammateGlowEnabled(boolean enabled) {
+		data.soccerTeammateGlowEnabled = enabled;
+		save();
+	}
+
+	public static void toggleSoccerTeammateGlowEnabled() {
+		setSoccerTeammateGlowEnabled(!data.soccerTeammateGlowEnabled);
 	}
 
 	private static final double[] CULLING_PRESETS = {0.75D, 1.0D, 1.5D, 2.0D, 3.0D};

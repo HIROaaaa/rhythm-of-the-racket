@@ -96,11 +96,13 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         final double[] holdClampScratch = new double[2];
         UUID lastSeenCarrierId;
         UUID kickoffTakerId;
+        UUID setPieceTakerId;
         long carrierAcquiredTick = -1000L;
         int teamTackleCooldownRed;
         int teamTackleCooldownBlue;
         int penaltyAimWaitTicks;
         int kickoffHoldElapsed;
+        int setPieceHoldElapsed;
         boolean goalCelebrationDone;
 
         MatchSession(UUID ballId, ServerWorld world, int difficulty) {
@@ -192,6 +194,46 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             out.add(found.get(i));
         }
         return out;
+    }
+
+    @Override
+    public void collectRosterEntityIds(ServerWorld world, SoccerBallEntity ball,
+                                       List<Integer> redOut, List<Integer> blueOut) {
+        if (ball == null || world == null) {
+            return;
+        }
+        MatchSession s = SESSIONS.get(ball.getUuid());
+        if (s == null || s.world != world) {
+            return;
+        }
+        for (int i = 0; i < s.playerSlots.size(); i++) {
+            ActorSlot ps = s.playerSlots.get(i);
+            Entity e = resolveEntity(world, ps.entityId);
+            if (e != null && e.isAlive()) {
+                (ps.team == SoccerFieldSpec.TEAM_RED ? redOut : blueOut).add(Integer.valueOf(e.getId()));
+            }
+        }
+        for (int i = 0; i < s.maidSlots.size(); i++) {
+            ActorSlot ms = s.maidSlots.get(i);
+            Entity e = world.getEntity(ms.entityId);
+            if (e != null && e.isAlive()) {
+                (ms.team == SoccerFieldSpec.TEAM_RED ? redOut : blueOut).add(Integer.valueOf(e.getId()));
+            }
+        }
+    }
+
+    @Override
+    public void onSetPieceReset(ServerWorld world, SoccerBallEntity ball,
+                                SoccerMatchMode.RestartType type, int restartTeam,
+                                double spotU, double spotW, int defendingEndSide) {
+        if (ball == null || world == null) {
+            return;
+        }
+        MatchSession s = SESSIONS.get(ball.getUuid());
+        if (s == null || s.world != world) {
+            return;
+        }
+        arrangeSetPieceFormation(s, world, ball.fieldSpec(), type, restartTeam, spotU, spotW, defendingEndSide);
     }
 
     @Override
@@ -712,6 +754,21 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         }
         s.kickoffHoldElapsed = 0;
 
+        if (mode.isOutWhistle()) {
+            for (int i = 0; i < s.maidSlots.size(); i++) {
+                Entity e = world.getEntity(s.maidSlots.get(i).entityId);
+                if (e instanceof EntityMaid) {
+                    ((EntityMaid) e).getNavigation().stop();
+                }
+            }
+            return;
+        }
+        if (mode.isSetPieceHold()) {
+            tickSetPieceHold(world, ball, s, mode);
+            return;
+        }
+        s.setPieceHoldElapsed = 0;
+
         if (s.teamTackleCooldownRed > 0) s.teamTackleCooldownRed--;
         if (s.teamTackleCooldownBlue > 0) s.teamTackleCooldownBlue--;
 
@@ -1062,6 +1119,217 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         s.voiceTracker.reset();
         s.kickoffTakerId = null;
         s.kickoffHoldElapsed = 0;
+        s.setPieceTakerId = null;
+        s.setPieceHoldElapsed = 0;
+    }
+
+    /** Arranges set-piece taker, corner/goal-kick support slots, and legal defender clearance on restart. */
+    private void arrangeSetPieceFormation(MatchSession s, ServerWorld world, SoccerFieldSpec spec,
+                                          SoccerMatchMode.RestartType type, int restartTeam,
+                                          double ballU, double ballW, int defendingEndSide) {
+        if (s == null || world == null || spec == null || type == null || type == SoccerMatchMode.RestartType.NONE) {
+            return;
+        }
+        s.tactics.reset();
+        s.oneTwo.clear();
+        s.setPieceHoldElapsed = 0;
+        s.lastSeenCarrierId = null;
+
+        // Designate 1 set-piece taker on restartTeam: human player first (or GK/DF maid for goal kicks when no human player).
+        UUID takerId = null;
+        for (int i = 0; i < s.playerSlots.size(); i++) {
+            ActorSlot ps = s.playerSlots.get(i);
+            if (ps.team == restartTeam) {
+                Entity ent = resolveEntity(world, ps.entityId);
+                if (ent instanceof ServerPlayerEntity && ent.isAlive() && !ent.isSpectator()) {
+                    takerId = ps.entityId;
+                    break;
+                }
+            }
+        }
+        if (takerId == null) {
+            ActorSlot best = null;
+            double bestScore = Double.MAX_VALUE;
+            for (int i = 0; i < s.maidSlots.size(); i++) {
+                ActorSlot ms = s.maidSlots.get(i);
+                if (ms.team != restartTeam) continue;
+                Entity ent = world.getEntity(ms.entityId);
+                if (!(ent instanceof EntityMaid) || !ent.isAlive()) continue;
+                if (type == SoccerMatchMode.RestartType.GOAL_KICK && ms.role.isGoalkeeper()) {
+                    best = ms;
+                    break;
+                }
+                if (type != SoccerMatchMode.RestartType.GOAL_KICK && ms.role.isGoalkeeper() && s.maidSlots.size() > 1) {
+                    continue;
+                }
+                double d = Math.hypot(spec.toLocalU(ent.getX(), ent.getZ()) - ballU,
+                        spec.toLocalW(ent.getX(), ent.getZ()) - ballW);
+                if (d < bestScore) {
+                    bestScore = d;
+                    best = ms;
+                }
+            }
+            if (best != null) {
+                takerId = best.entityId;
+            }
+        }
+        s.setPieceTakerId = takerId;
+
+        int rTypeId = type.id;
+        SoccerFieldSpec.FormationPoint takerSlot = spec.computeSetPieceTakerSlot(rTypeId, ballU, ballW, defendingEndSide);
+
+        // Reposition taker & clamp encroaching players cleanly.
+        for (int i = 0; i < s.playerSlots.size(); i++) {
+            ActorSlot ps = s.playerSlots.get(i);
+            Entity ent = resolveEntity(world, ps.entityId);
+            if (!(ent instanceof ServerPlayerEntity) || !ent.isAlive() || ent.isSpectator()) continue;
+            if (ps.entityId.equals(takerId)) {
+                safeTeleportActor(world, ent, ps, spec, takerSlot.u, takerSlot.w, takerSlot.lookU, takerSlot.lookW);
+            } else if (ps.team != restartTeam) {
+                double pu = spec.toLocalU(ent.getX(), ent.getZ());
+                double pw = spec.toLocalW(ent.getX(), ent.getZ());
+                if (spec.isEncroachingSetPiece(pu, pw, ps.team, restartTeam, rTypeId, ballU, ballW, defendingEndSide)) {
+                    spec.clampOutsideSetPiece(pu, pw, rTypeId, ballU, ballW, defendingEndSide, s.holdClampScratch);
+                    safeTeleportActor(world, ent, ps, spec, s.holdClampScratch[0], s.holdClampScratch[1], ballU, ballW);
+                }
+            }
+        }
+
+        int cornerAttackerIdx = 0;
+        int cornerDefenderIdx = 0;
+        for (int i = 0; i < s.maidSlots.size(); i++) {
+            ActorSlot ms = s.maidSlots.get(i);
+            Entity ent = world.getEntity(ms.entityId);
+            if (!(ent instanceof EntityMaid) || !ent.isAlive()) continue;
+            if (ms.entityId.equals(takerId)) {
+                safeTeleportActor(world, ent, ms, spec, takerSlot.u, takerSlot.w, takerSlot.lookU, takerSlot.lookW);
+                continue;
+            }
+            if (type == SoccerMatchMode.RestartType.CORNER_KICK && !ms.role.isGoalkeeper()) {
+                double endSign = defendingEndSide >= 0 ? 1.0 : -1.0;
+                double boxU = endSign * Math.max(2.0, spec.halfLength - spec.penaltySpotDist * 0.95);
+                if (ms.team == restartTeam) {
+                    double targetW = (cornerAttackerIdx % 2 == 0 ? -1.0 : 1.0) * (1.8 + (cornerAttackerIdx / 2) * 2.2);
+                    cornerAttackerIdx++;
+                    safeTeleportActor(world, ent, ms, spec, boxU, targetW, ballU, ballW);
+                } else {
+                    double targetW = (cornerDefenderIdx % 2 == 0 ? 1.0 : -1.0) * (1.6 + (cornerDefenderIdx / 2) * 2.1);
+                    cornerDefenderIdx++;
+                    double defU = endSign * Math.max(2.0, spec.halfLength - spec.penaltySpotDist * 0.72);
+                    safeTeleportActor(world, ent, ms, spec, defU, targetW, ballU, ballW);
+                }
+                continue;
+            }
+            if (ms.team != restartTeam) {
+                double mu = spec.toLocalU(ent.getX(), ent.getZ());
+                double mw = spec.toLocalW(ent.getX(), ent.getZ());
+                if (spec.isEncroachingSetPiece(mu, mw, ms.team, restartTeam, rTypeId, ballU, ballW, defendingEndSide)) {
+                    spec.clampOutsideSetPiece(mu, mw, rTypeId, ballU, ballW, defendingEndSide, s.holdClampScratch);
+                    safeTeleportActor(world, ent, ms, spec, s.holdClampScratch[0], s.holdClampScratch[1], ballU, ballW);
+                }
+            }
+        }
+    }
+
+    /** Enforces legal defender clearance during throw-in / corner / goal kick and lets maid taker deliver the ball cleanly. */
+    private void tickSetPieceHold(ServerWorld world, SoccerBallEntity ball, MatchSession s, SoccerMatchMode mode) {
+        SoccerFieldSpec spec = ball.fieldSpec();
+        int rTeam = mode.restartTeam();
+        int rTypeId = mode.restartType().id;
+        double ballU = mode.restartSpotU();
+        double ballW = mode.restartSpotW();
+        int endSide = mode.restartEndSide();
+        s.setPieceHoldElapsed++;
+
+        for (int i = 0; i < s.playerSlots.size(); i++) {
+            ActorSlot ps = s.playerSlots.get(i);
+            if (ps.team == rTeam) continue;
+            Entity ent = resolveEntity(world, ps.entityId);
+            if (!(ent instanceof ServerPlayerEntity) || !ent.isAlive() || ent.isSpectator()) continue;
+            double pu = spec.toLocalU(ent.getX(), ent.getZ());
+            double pw = spec.toLocalW(ent.getX(), ent.getZ());
+            if (spec.isEncroachingSetPiece(pu, pw, ps.team, rTeam, rTypeId, ballU, ballW, endSide)) {
+                spec.clampOutsideSetPiece(pu, pw, rTypeId, ballU, ballW, endSide, s.holdClampScratch);
+                safeTeleportActor(world, ent, ps, spec, s.holdClampScratch[0], s.holdClampScratch[1], ballU, ballW);
+            }
+        }
+
+        for (int i = 0; i < s.maidSlots.size(); i++) {
+            ActorSlot ms = s.maidSlots.get(i);
+            Entity ent = world.getEntity(ms.entityId);
+            if (!(ent instanceof EntityMaid) || !ent.isAlive()) continue;
+            EntityMaid maid = (EntityMaid) ent;
+            MaidSportsMovement.playing(maid);
+
+            if (ms.entityId.equals(s.setPieceTakerId) && ms.team == rTeam) {
+                faceWorldPoint(maid, spec.toWorldX(ballU, ballW), spec.toWorldZ(ballU, ballW));
+                if (s.setPieceHoldElapsed >= 14) {
+                    double dist = Math.hypot(
+                            spec.toLocalU(maid.getX(), maid.getZ()) - ball.simU(),
+                            spec.toLocalW(maid.getX(), maid.getZ()) - ball.simW());
+                    if (dist > 1.65) {
+                        maid.getNavigation().startMovingTo(spec.toWorldX(ballU, ballW), spec.originY,
+                                spec.toWorldZ(ballU, ballW),
+                                SoccerRoleExecutor.navSpeedMultiplierFor(SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS));
+                    } else {
+                        double aimU;
+                        double aimW;
+                        SoccerPossessionState.KickAction act;
+                        float charge;
+                        double pitchDeg;
+                        if (mode.restartType() == SoccerMatchMode.RestartType.CORNER_KICK) {
+                            double endSign = endSide >= 0 ? 1.0 : -1.0;
+                            aimU = endSign * Math.max(2.0, spec.halfLength - spec.penaltySpotDist * 0.90) - ball.simU();
+                            aimW = -ball.simW() * 0.90;
+                            act = SoccerPossessionState.KickAction.LOB;
+                            charge = 0.68F;
+                            pitchDeg = -18.0;
+                        } else if (mode.restartType() == SoccerMatchMode.RestartType.GOAL_KICK) {
+                            double endSign = endSide >= 0 ? 1.0 : -1.0;
+                            aimU = -endSign * (spec.halfLength * 0.55) - ball.simU();
+                            aimW = (s.rng.nextBoolean() ? 1.0 : -1.0) * (spec.halfWidth * 0.35) - ball.simW();
+                            act = SoccerPossessionState.KickAction.LOB;
+                            charge = 0.78F;
+                            pitchDeg = -14.0;
+                        } else {
+                            // Throw-in: crisp pass inward to midfield/teammate space.
+                            double attackSign = rTeam == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
+                            aimU = attackSign * 4.5;
+                            aimW = -Math.signum(ball.simW() == 0.0 ? 1.0 : ball.simW()) * 6.5;
+                            act = SoccerPossessionState.KickAction.PASS;
+                            charge = 0.55F;
+                            pitchDeg = -4.0;
+                        }
+                        double dirX = spec.vecToWorldX(aimU, aimW);
+                        double dirZ = spec.vecToWorldZ(aimU, aimW);
+                        if (ball.tryActorKick(maid, act, charge, dirX, dirZ, pitchDeg, 0.0F)) {
+                            ms.kickCooldown = 12;
+                            maid.swingHand(Hand.MAIN_HAND);
+                            speakSoccerVoice(s, world, ms,
+                                    mode.restartType() == SoccerMatchMode.RestartType.CORNER_KICK
+                                            ? MaidNewVoice.SOCCER_PASS_3 : MaidNewVoice.SOCCER_PASS_1,
+                                    ball.age, ball.age, SoccerDialogueGuard.DEFAULT_PER_MAID_COOLDOWN_TICKS);
+                        } else {
+                            ball.tryActorAcquireOrSteal(maid, false, false);
+                        }
+                    }
+                } else {
+                    maid.getNavigation().stop();
+                }
+                continue;
+            }
+            maid.getNavigation().stop();
+            maid.setVelocity(0.0, maid.getVelocity().y, 0.0);
+            maid.velocityModified = true;
+            double mu = spec.toLocalU(maid.getX(), maid.getZ());
+            double mw = spec.toLocalW(maid.getX(), maid.getZ());
+            if (ms.team != rTeam && spec.isEncroachingSetPiece(mu, mw, ms.team, rTeam, rTypeId, ballU, ballW, endSide)) {
+                spec.clampOutsideSetPiece(mu, mw, rTypeId, ballU, ballW, endSide, s.holdClampScratch);
+                safeTeleportActor(world, maid, ms, spec, s.holdClampScratch[0], s.holdClampScratch[1], ballU, ballW);
+            } else {
+                faceWorldPoint(maid, spec.toWorldX(ballU, ballW), spec.toWorldZ(ballU, ballW));
+            }
+        }
     }
 
     /** Teleports all bound players and maids onto their pitch formation slots for match start or post-goal kickoff. */

@@ -7,6 +7,7 @@ import io.github.hiroaaaa.ballsports.core.registry.Registrar;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlock;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalPartBlock;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerGoalPredictor;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
@@ -55,6 +56,7 @@ public final class Soccer {
     public static final Identifier NET_HIT_CHANNEL = BallSportsMod.id("soccer_net_hit");
     public static final Identifier ANIM_CHANNEL = BallSportsMod.id("soccer_anim");
     public static final Identifier CLOSEUP_CHANNEL = BallSportsMod.id("soccer_closeup");
+    public static final Identifier ROSTER_CHANNEL = BallSportsMod.id("soccer_roster");
 
     /** Action byte sent on ACTION_CHANNEL when bare-handed RMB requests a pass or pressing call. */
     public static final byte ACTION_CONTEXT_CALL = 3;
@@ -116,7 +118,14 @@ public final class Soccer {
         }
         default void onKickoffReset(ServerWorld world, SoccerBallEntity ball, int kickoffTeam) {
         }
+        default void onSetPieceReset(ServerWorld world, SoccerBallEntity ball,
+                                     SoccerMatchMode.RestartType type, int restartTeam,
+                                     double spotU, double spotW, int defendingEndSide) {
+        }
         default void onNextPenaltyKick(ServerWorld world, SoccerBallEntity ball) {
+        }
+        default void collectRosterEntityIds(ServerWorld world, SoccerBallEntity ball,
+                                            List<Integer> redOut, List<Integer> blueOut) {
         }
         default void onCloseupShot(ServerWorld world, SoccerBallEntity ball, LivingEntity shooter, int attackingTeam) {
         }
@@ -128,6 +137,7 @@ public final class Soccer {
     }
 
     public static Block GOAL_NET;
+    public static Block GOAL_PART;
     public static BlockEntityType<SoccerGoalNetBlockEntity> GOAL_NET_TYPE;
     public static Item BALL_ITEM;
     public static Item PITCH_BUILDER;
@@ -191,9 +201,14 @@ public final class Soccer {
         Registrar.block("soccer_goal_net",
                 () -> new SoccerGoalNetBlock(AbstractBlock.Settings.create()
                         .strength(1.5F, 6.0F)
-                        .nonOpaque()
-                        .noCollision()),
+                        .nonOpaque()),
                 v -> GOAL_NET = v);
+
+        Registrar.block("soccer_goal_part",
+                () -> new SoccerGoalPartBlock(AbstractBlock.Settings.create()
+                        .strength(1.5F, 6.0F)
+                        .nonOpaque()),
+                v -> GOAL_PART = v);
 
         Registrar.blockEntityType("soccer_goal_net",
                 () -> BallSportsServices.PLATFORM.createBlockEntityType(
@@ -445,6 +460,7 @@ public final class Soccer {
                         ball.teleportFallbackPlayersToKickoff(world, ball.matchMode().kickoffTeam());
                     }
                 }
+                ball.broadcastActiveRoster(true);
                 return true;
             }
 
@@ -766,6 +782,29 @@ public final class Soccer {
             buf.writeVarInt(predictedGoalTicks);
             buf.writeDouble(impactX).writeDouble(impactY).writeDouble(impactZ);
             buf.writeFloat((float) velX).writeFloat((float) velY).writeFloat((float) velZ);
+        });
+    }
+
+    /** Lightweight S2C broadcast syncing active soccer team entity IDs for pure client-side teammate glow & voice guards. */
+    public static void broadcastRoster(SoccerBallEntity ball, boolean active,
+                                       List<Integer> redEntityIds, List<Integer> blueEntityIds) {
+        if (ball == null || ball.getWorld() == null || ball.getWorld().isClient) {
+            return;
+        }
+        int ballId = ball.getId();
+        int redCount = active && redEntityIds != null ? Math.min(16, redEntityIds.size()) : 0;
+        int blueCount = active && blueEntityIds != null ? Math.min(16, blueEntityIds.size()) : 0;
+        int[] redArr = new int[redCount];
+        int[] blueArr = new int[blueCount];
+        for (int i = 0; i < redCount; i++) redArr[i] = redEntityIds.get(i).intValue();
+        for (int i = 0; i < blueCount; i++) blueArr[i] = blueEntityIds.get(i).intValue();
+        BallSportsServices.PLATFORM.sendToTracking(ball, null, ROSTER_CHANNEL, buf -> {
+            buf.writeVarInt(ballId);
+            buf.writeBoolean(active);
+            buf.writeVarInt(redArr.length);
+            for (int i = 0; i < redArr.length; i++) buf.writeVarInt(redArr[i]);
+            buf.writeVarInt(blueArr.length);
+            for (int i = 0; i < blueArr.length; i++) buf.writeVarInt(blueArr[i]);
         });
     }
 }

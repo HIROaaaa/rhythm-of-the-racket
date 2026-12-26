@@ -22,8 +22,8 @@ public final class SoccerPlayerAnimator {
             return false;
         }
         float w = SCRATCH.weight;
-        float legBlend = Math.min(1.0F, w * 1.15F);
-        float armBlend = Math.min(1.0F, w * 0.90F);
+        float legBlend = Math.min(1.0F, w * 1.35F);
+        float armBlend = Math.min(1.0F, w * 1.15F);
 
         model.body.pitch += SCRATCH.bodyPitch;
         model.body.yaw += SCRATCH.bodyYaw;

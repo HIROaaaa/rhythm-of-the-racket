@@ -27,7 +27,8 @@
 		"BilliardsKeyboardMixin",
 		"CameraMixin",
 		"GameRendererMixin",
-		"EntityRenderDispatcherMixin"
+		"EntityRenderDispatcherMixin",
+		"EntityOutlineColorMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

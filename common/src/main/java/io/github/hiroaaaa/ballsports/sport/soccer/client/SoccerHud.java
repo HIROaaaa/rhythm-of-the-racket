@@ -99,6 +99,22 @@ public final class SoccerHud {
                 ctx.drawCenteredTextWithShadow(mc.textRenderer,
                         Text.translatable(koKey).formatted(Formatting.BOLD),
                         centerX, topY + 22, koColor);
+            } else if ((phase == SoccerMatchMode.Phase.OUT_WHISTLE || phase == SoccerMatchMode.Phase.SET_PIECE_HOLD)
+                    && (modeId == SoccerMatchMode.Mode.MATCH_3V3.id || modeId == SoccerMatchMode.Mode.MATCH_5V5.id)) {
+                boolean blueTurn = SoccerMatchMode.unpackBlueTurn(meta);
+                SoccerMatchMode.RestartType rType = SoccerMatchMode.unpackRestartType(meta);
+                String spKey;
+                if (rType == SoccerMatchMode.RestartType.CORNER_KICK) {
+                    spKey = blueTurn ? "hud.ballsports.soccer.corner_blue" : "hud.ballsports.soccer.corner_red";
+                } else if (rType == SoccerMatchMode.RestartType.GOAL_KICK) {
+                    spKey = blueTurn ? "hud.ballsports.soccer.goal_kick_blue" : "hud.ballsports.soccer.goal_kick_red";
+                } else {
+                    spKey = blueTurn ? "hud.ballsports.soccer.throw_in_blue" : "hud.ballsports.soccer.throw_in_red";
+                }
+                int spColor = blueTurn ? 0xFF7DD3FC : 0xFFFCA5A5;
+                ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                        Text.translatable(spKey).formatted(Formatting.BOLD),
+                        centerX, topY + 22, spColor);
             } else if (modeId == SoccerMatchMode.Mode.PENALTY_SHOOTOUT.id) {
                 boolean blueTurn = SoccerMatchMode.unpackBlueTurn(meta);
                 int outId = SoccerMatchMode.unpackPenaltyOutcome(meta);

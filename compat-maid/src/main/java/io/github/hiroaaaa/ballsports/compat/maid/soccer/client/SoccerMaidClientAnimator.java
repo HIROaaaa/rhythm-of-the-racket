@@ -40,8 +40,8 @@ public final class SoccerMaidClientAnimator {
             return false;
         }
         float w = SCRATCH.weight;
-        float legBlend = Math.min(1.0F, w * 1.15F);
-        float armBlend = Math.min(1.0F, w * 0.90F);
+        float legBlend = Math.min(1.0F, w * 1.35F);
+        float armBlend = Math.min(1.0F, w * 1.15F);
         HashMap<String, BedrockPart> map = model.getModelMap();
 
         BedrockPart rightLeg = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
@@ -92,8 +92,8 @@ public final class SoccerMaidClientAnimator {
             return false;
         }
         float w = SCRATCH.weight;
-        float legBlend = Math.min(1.0F, w * 1.15F);
-        float armBlend = Math.min(1.0F, w * 0.90F);
+        float legBlend = Math.min(1.0F, w * 1.35F);
+        float armBlend = Math.min(1.0F, w * 1.15F);
         Map<String, AnimatedGeoBone> bones = model.bones();
 
         AnimatedGeoBone rightLeg = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");

@@ -92,12 +92,26 @@ public class SoccerGoalPredictorTest {
         assertFalse(ownRes.willScore, "Own-goals must NEVER trigger closeup");
         assertEquals("OWN_GOAL", ownRes.reason);
 
-        // 5. Slow tap-in below minimum shot speed threshold
+        // 5. Creeping roll below minimum offensive shot speed (< 3.2 m/s) is ignored
         SoccerPhysics.BallState slowRoll = new SoccerPhysics.BallState();
         slowRoll.setPosition(18.0, 0.19, 0.0);
-        slowRoll.setVelocity(7.5, 0.0, 0.0);
+        slowRoll.setVelocity(2.4, 0.0, 0.0);
         slowRoll.onGround = true;
         assertFalse(SoccerGoalPredictor.predict(slowRoll, field, SoccerFieldSpec.TEAM_RED, Collections.emptyList()).willScore);
+
+        // 6. Close-range 6-yard-box finish / point-blank tap-in / maid box strike MUST trigger closeup!
+        SoccerPhysics.BallState pointBlank = new SoccerPhysics.BallState();
+        pointBlank.setPosition(field.halfLength - 1.2, 0.25, 0.4);
+        pointBlank.setVelocity(8.5, 0.6, 0.0);
+        PredictionResult pbRes = SoccerGoalPredictor.predict(pointBlank, field, SoccerFieldSpec.TEAM_RED, Collections.emptyList());
+        assertTrue(pbRes.willScore, "Close-range box tap-in/finish must trigger closeup, got: " + pbRes.reason);
+        assertTrue(pbRes.goalTick >= 1 && pbRes.goalTick <= 4);
+
+        SoccerPhysics.BallState pointBlankBlast = new SoccerPhysics.BallState();
+        pointBlankBlast.setPosition(field.halfLength - 0.8, 0.5, 0.0);
+        pointBlankBlast.setVelocity(22.0, 0.4, 0.0);
+        PredictionResult pbBlast = SoccerGoalPredictor.predict(pointBlankBlast, field, SoccerFieldSpec.TEAM_RED, Collections.emptyList());
+        assertTrue(pbBlast.willScore, "Point-blank 1-tick smash inside 6-yard box must trigger closeup, got: " + pbBlast.reason);
     }
 
     @Test

@@ -2397,5 +2397,16 @@
   "custom.ballsports.voice_line.soccer_penalty_kick": "Deep breath... aiming for the corner!",
   "custom.ballsports.voice_line.soccer_penalty_save": "Read it perfectly—penalty saved!",
   "custom.ballsports.voice_line.soccer_win_1": "We won! Great job everyone!",
-  "custom.ballsports.voice_line.soccer_lose_1": "So close... let's play again next time!"
+  "custom.ballsports.voice_line.soccer_lose_1": "So close... let's play again next time!",
+  "block.ballsports.soccer_goal_part": "Soccer Goal Frame",
+  "gui.ballsports.settings.label.soccer_goal_closeup_slowmo": "Goal Closeup Slow-Mo",
+  "gui.ballsports.settings.tip.soccer_goal_closeup_slowmo": "Enable local client visual slow-motion and tracer trails during guaranteed-goal closeups (zero server TPS impact)",
+  "gui.ballsports.settings.label.soccer_teammate_glow": "Soccer Teammate Glow",
+  "gui.ballsports.settings.tip.soccer_teammate_glow": "Show a client-only team-colored glowing outline on allied players and maids during soccer matches",
+  "hud.ballsports.soccer.throw_in_red": "RED Throw-In",
+  "hud.ballsports.soccer.throw_in_blue": "BLUE Throw-In",
+  "hud.ballsports.soccer.corner_red": "RED Corner Kick",
+  "hud.ballsports.soccer.corner_blue": "BLUE Corner Kick",
+  "hud.ballsports.soccer.goal_kick_red": "RED Goal Kick",
+  "hud.ballsports.soccer.goal_kick_blue": "BLUE Goal Kick"
 }

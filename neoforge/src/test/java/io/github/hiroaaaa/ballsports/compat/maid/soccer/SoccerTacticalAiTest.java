@@ -213,28 +213,33 @@ public class SoccerTacticalAiTest {
     }
 
     @Test
-    void maidSpeedHardCapsStayStrictlyBelowSpeedIPlayerSprint() {
-        assertTrue(SoccerRoleExecutor.JOG_HOLD_SPEED_MS >= 3.4 && SoccerRoleExecutor.JOG_HOLD_SPEED_MS <= 4.2);
-        assertTrue(SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS >= 3.4 && SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS <= 4.2);
+    void maidSpeedHardCapsMatchSpeedIPlayerAndScaleAcrossFiveTiers() {
+        assertTrue(SoccerRoleExecutor.JOG_HOLD_SPEED_MS >= 4.4 && SoccerRoleExecutor.JOG_HOLD_SPEED_MS <= 5.1);
+        assertTrue(SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS >= 4.4 && SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS <= 5.1);
+        assertTrue(SoccerRoleExecutor.CARRY_SHIELD_SPEED_MS >= 5.0 && SoccerRoleExecutor.CARRY_SHIELD_SPEED_MS <= 5.5);
+        assertTrue(SoccerRoleExecutor.CARRY_ADVANCE_SPEED_MS >= 5.0 && SoccerRoleExecutor.CARRY_ADVANCE_SPEED_MS <= 5.5);
+        assertTrue(SoccerRoleExecutor.GK_POSITION_SPEED_MS >= 4.8 && SoccerRoleExecutor.GK_POSITION_SPEED_MS <= 5.8);
 
+        double[] expectedSprint = new double[] { 5.70, 6.00, 6.25, 6.50, 6.75 };
         double prevSprint = 0.0;
+        double prevGk = 0.0;
         for (int diff = 0; diff <= 4; diff++) {
             double sprintCap = SoccerRoleExecutor.maxSprintSpeedMs(diff);
             double gkCap = SoccerRoleExecutor.maxGkSpeedMs(diff);
-            assertTrue(sprintCap >= 4.6 && sprintCap <= 5.6,
-                    "Sprint cap for difficulty " + diff + " must lie in [4.6..5.6] m/s, got " + sprintCap);
-            assertTrue(sprintCap < SoccerRoleExecutor.SPEED_I_PLAYER_SPRINT_MS - 1.0,
-                    "Maid sprint cap must stay well below Speed I player sprint (~6.7 m/s)");
-            assertTrue(sprintCap > prevSprint, "Sprint cap should scale smoothly with difficulty");
-            assertTrue(gkCap >= 3.6 && gkCap <= 5.0, "GK lateral cap must stay realistic in [3.6..5.0] m/s");
+            assertEquals(expectedSprint[diff], sprintCap, 1.0e-6,
+                    "Sprint cap for difficulty " + diff + " must match Speed I tuned curve");
+            assertTrue(sprintCap > prevSprint, "Sprint cap must scale strictly with difficulty");
+            assertTrue(gkCap >= 4.8 && gkCap <= 5.8, "GK lateral cap must lie in [4.8..5.8] m/s, got " + gkCap);
+            assertTrue(gkCap > prevGk, "GK lateral cap must scale strictly with difficulty");
             prevSprint = sprintCap;
+            prevGk = gkCap;
         }
 
         // Velocity clamp math enforces hard cap strictly.
         double[] out = new double[2];
-        assertTrue(SoccerRoleExecutor.clampHorizontalVelocity(6.0, 8.0, 5.0, out));
-        assertEquals(5.0, Math.hypot(out[0], out[1]), 1.0e-6);
-        assertFalse(SoccerRoleExecutor.clampHorizontalVelocity(2.0, 2.0, 5.0, out));
+        assertTrue(SoccerRoleExecutor.clampHorizontalVelocity(6.0, 8.0, 6.25, out));
+        assertEquals(6.25, Math.hypot(out[0], out[1]), 1.0e-6);
+        assertFalse(SoccerRoleExecutor.clampHorizontalVelocity(2.0, 2.0, 6.25, out));
         assertEquals(2.0, out[0], 1.0e-6);
         assertEquals(2.0, out[1], 1.0e-6);
     }
