@@ -13,8 +13,8 @@ public final class SoccerFieldSpec {
     public static final int TEAM_BLUE = 1;
 
     public enum Preset {
-        SMALL_3V3(0, 32.0, 20.0, 5.0, 2.8, 2.0, 5.5, 11.0, 4.2, 3.2),
-        STANDARD_5V5(1, 48.0, 30.0, 6.0, 3.0, 2.5, 8.0, 16.0, 6.0, 4.5);
+        SMALL_3V3(0, 44.0, 28.0, 5.6, 2.9, 2.2, 7.5, 15.0, 5.5, 4.2, 3.0, 8.0),
+        STANDARD_5V5(1, 64.0, 40.0, 6.8, 3.2, 2.6, 10.5, 21.0, 7.8, 5.8, 4.0, 11.0);
 
         public final int id;
         public final double length;
@@ -26,9 +26,12 @@ public final class SoccerFieldSpec {
         public final double penaltyAreaWidth;
         public final double penaltySpotDist;
         public final double centerCircleRadius;
+        public final double goalAreaDepth;
+        public final double goalAreaWidth;
 
         Preset(int id, double length, double width, double goalWidth, double goalHeight, double goalDepth,
-               double penaltyAreaDepth, double penaltyAreaWidth, double penaltySpotDist, double centerCircleRadius) {
+               double penaltyAreaDepth, double penaltyAreaWidth, double penaltySpotDist, double centerCircleRadius,
+               double goalAreaDepth, double goalAreaWidth) {
             this.id = id;
             this.length = length;
             this.width = width;
@@ -39,6 +42,8 @@ public final class SoccerFieldSpec {
             this.penaltyAreaWidth = penaltyAreaWidth;
             this.penaltySpotDist = penaltySpotDist;
             this.centerCircleRadius = centerCircleRadius;
+            this.goalAreaDepth = goalAreaDepth;
+            this.goalAreaWidth = goalAreaWidth;
         }
 
         public Preset next() {
@@ -50,7 +55,7 @@ public final class SoccerFieldSpec {
         }
 
         public static Preset infer(double length) {
-            return length >= 42.0 ? STANDARD_5V5 : SMALL_3V3;
+            return length >= 54.0 ? STANDARD_5V5 : SMALL_3V3;
         }
 
         public int halfLengthBlocks() {
@@ -74,18 +79,23 @@ public final class SoccerFieldSpec {
         }
     }
 
-    public static final double DEFAULT_LENGTH = 32.0;
-    public static final double DEFAULT_WIDTH = 20.0;
-    public static final double DEFAULT_GOAL_WIDTH = 5.0;
-    public static final double DEFAULT_GOAL_HEIGHT = 2.8;
-    public static final double DEFAULT_GOAL_DEPTH = 2.0;
+    public static final double CUSTOM_MIN_LENGTH = 20.0;
+    public static final double CUSTOM_MAX_LENGTH = 80.0;
+    public static final double CUSTOM_MIN_WIDTH = 14.0;
+    public static final double CUSTOM_MAX_WIDTH = 52.0;
+
+    public static final double DEFAULT_LENGTH = 44.0;
+    public static final double DEFAULT_WIDTH = 28.0;
+    public static final double DEFAULT_GOAL_WIDTH = 5.6;
+    public static final double DEFAULT_GOAL_HEIGHT = 2.9;
+    public static final double DEFAULT_GOAL_DEPTH = 2.2;
     public static final double DEFAULT_POST_RADIUS = 0.08;
     public static final double DEFAULT_BALL_RADIUS = 0.19;
     public static final double DEFAULT_WALL_HEIGHT = 1.6;
-    public static final double DEFAULT_PENALTY_AREA_DEPTH = 5.5;
-    public static final double DEFAULT_PENALTY_AREA_WIDTH = 11.0;
-    public static final double DEFAULT_PENALTY_SPOT_DIST = 4.2;
-    public static final double DEFAULT_CENTER_CIRCLE_RADIUS = 3.2;
+    public static final double DEFAULT_PENALTY_AREA_DEPTH = 7.5;
+    public static final double DEFAULT_PENALTY_AREA_WIDTH = 15.0;
+    public static final double DEFAULT_PENALTY_SPOT_DIST = 5.5;
+    public static final double DEFAULT_CENTER_CIRCLE_RADIUS = 4.2;
 
     public final double originX;
     public final double originY;
@@ -161,6 +171,25 @@ public final class SoccerFieldSpec {
 
     public static SoccerFieldSpec standard5v5(double originX, double originY, double originZ, boolean alongX) {
         return forPreset(Preset.STANDARD_5V5, originX, originY, originZ, alongX);
+    }
+
+    /** Creates a proportionally scaled custom pitch within [20..80] x [14..52]. */
+    public static SoccerFieldSpec custom(double originX, double originY, double originZ, boolean alongX,
+                                         double rawLength, double rawWidth) {
+        double len = Math.max(CUSTOM_MIN_LENGTH, Math.min(CUSTOM_MAX_LENGTH, rawLength));
+        double wid = Math.max(CUSTOM_MIN_WIDTH, Math.min(CUSTOM_MAX_WIDTH, rawWidth));
+        double gWidth = Math.max(4.4, Math.min(Math.min(7.4, wid - 2.0), wid * 0.175));
+        double gHeight = Math.max(2.7, Math.min(3.4, 2.5 + wid * 0.017));
+        double gDepth = Math.max(2.0, Math.min(2.8, 1.8 + len * 0.012));
+        double penDepth = Math.max(4.5, Math.min(len * 0.24, len * 0.165));
+        double penWidth = Math.max(gWidth + 3.0, Math.min(wid - 2.0, wid * 0.525));
+        double penSpot = Math.max(3.5, Math.min(penDepth - 1.2, len * 0.122));
+        double centerR = Math.max(2.6, Math.min(wid * 0.24, len * 0.092));
+        return new SoccerFieldSpec(
+                originX, originY, originZ, alongX,
+                len, wid, gWidth, gHeight, gDepth,
+                DEFAULT_POST_RADIUS, DEFAULT_BALL_RADIUS, DEFAULT_WALL_HEIGHT,
+                penDepth, penWidth, penSpot, centerR);
     }
 
     public Preset preset() {

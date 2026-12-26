@@ -40,6 +40,9 @@ public class SoccerPossessionTest {
                 < SoccerPossessionState.DribbleMode.NORMAL.leadDist);
         assertTrue(SoccerPossessionState.DribbleMode.NORMAL.leadDist
                 < SoccerPossessionState.DribbleMode.SPRINT_KNOCK.leadDist);
+        assertTrue(SoccerPossessionState.DribbleMode.SHIELD.maxPushSpeed >= 5.0);
+        assertTrue(SoccerPossessionState.DribbleMode.NORMAL.maxPushSpeed >= 8.2);
+        assertTrue(SoccerPossessionState.DribbleMode.SPRINT_KNOCK.maxPushSpeed >= 12.0);
 
         SoccerFieldSpec field = SoccerFieldSpec.localDefault();
         double shieldU = simulateDribbleAheadDistance(field, true, false);
@@ -47,7 +50,7 @@ public class SoccerPossessionTest {
         double sprintU = simulateDribbleAheadDistance(field, false, true);
 
         assertTrue(shieldU < normalU && normalU < sprintU,
-                "Expected SHIELD < NORMAL < SPRINT lead distance, got "
+                "Expected SHIELD < NORMAL < SPRINT lead distance under Speed I pace, got "
                         + shieldU + ", " + normalU + ", " + sprintU);
     }
 
@@ -59,7 +62,8 @@ public class SoccerPossessionTest {
         ball.onGround = true;
         assertTrue(pos.tryAcquire(carrier, 0.0, 0.0, sneak, sprint, 0.3, ball.y, ball, 0L));
 
-        double carrierSpeed = sneak ? 1.8 : (sprint ? 5.8 : 4.1);
+        // Speed I player pace: sneak ~1.6 m/s, walk ~5.2 m/s, sprint ~6.7 m/s.
+        double carrierSpeed = sneak ? 1.6 : (sprint ? 6.7 : 5.2);
         double cu = 0.0;
         for (int t = 1; t <= 16; t++) {
             cu += carrierSpeed * SoccerPhysics.TICK_DT;
@@ -70,6 +74,59 @@ public class SoccerPossessionTest {
             SoccerPhysics.stepTick(ball, field, false);
         }
         return ball.u - cu;
+    }
+
+    @Test
+    void lobHeaderVolleyAndActiveTackleWorkCorrectly() {
+        UUID p1 = UUID.randomUUID();
+        UUID p2 = UUID.randomUUID();
+        SoccerPossessionState st = new SoccerPossessionState();
+
+        // Lob / chip produces lofted trajectory with gentle backspin.
+        SoccerPhysics.BallState lob = new SoccerPhysics.BallState();
+        lob.setPosition(0.0, 0.19, 0.0);
+        assertTrue(st.executeKick(p1, SoccerPossessionState.KickAction.LOB, 0.65F,
+                1.0, 0.0, -4.0, 0.0F, lob, 10L));
+        assertTrue(lob.vy > 5.0, "Lob must loft ball strongly upward, vy=" + lob.vy);
+        assertTrue(lob.ww > 0.0, "Lob must impart gentle backspin along +U, ww=" + lob.ww);
+
+        // Glancing downward header when looking down.
+        SoccerPhysics.BallState header = new SoccerPhysics.BallState();
+        header.setPosition(0.0, 1.5, 0.0);
+        assertTrue(st.executeKick(p1, SoccerPossessionState.KickAction.HEADER, 0.7F,
+                1.0, 0.0, 14.0, 0.0F, header, 20L));
+        assertTrue(header.speed() >= SoccerPossessionState.HEADER_MIN_SPEED
+                && header.speed() <= SoccerPossessionState.HEADER_MAX_SPEED + 0.1);
+        assertTrue(header.vy < 0.0, "Downward header should drive ball downward, vy=" + header.vy);
+
+        // Volley shot bonus increases velocity cleanly without exceeding CCD speed envelope.
+        SoccerPhysics.BallState normalShot = new SoccerPhysics.BallState();
+        SoccerPhysics.BallState volleyShot = new SoccerPhysics.BallState();
+        assertTrue(st.executeKick(p1, SoccerPossessionState.KickAction.SHOOT, 0.7F,
+                1.0, 0.0, 0.0, 0.0F, normalShot, 30L, false));
+        assertTrue(st.executeKick(p1, SoccerPossessionState.KickAction.SHOOT, 0.7F,
+                1.0, 0.0, 0.0, 0.0F, volleyShot, 40L, true));
+        assertTrue(volleyShot.speed() > normalShot.speed() && volleyShot.speed() <= 35.0);
+
+        // Active standing tackle: out-of-range -> protected -> poke loose (sneaking) -> clean steal (exposed).
+        SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+        ball.setPosition(0.0, 0.19, 0.0);
+        st.reset(100L);
+        assertTrue(st.tryAcquire(p1, 0.0, 0.0, false, false, true, 0.4, 0.19, ball, 100L));
+        assertEquals(SoccerPossessionState.TackleOutcome.OUT_OF_RANGE,
+                st.tryPlayerTackle(p2, 4.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.19, false, ball, 115L));
+        assertEquals(SoccerPossessionState.TackleOutcome.PROTECTED,
+                st.tryPlayerTackle(p2, 1.4, 0.0, 0.0, 0.0, -1.0, 0.0, 0.19, false, ball, 103L));
+        assertEquals(SoccerPossessionState.TackleOutcome.POKE_LOOSE,
+                st.tryPlayerTackle(p2, 1.4, 0.0, 0.0, 0.0, -1.0, 0.0, 0.19, true, ball, 115L));
+        assertNull(st.carrierId());
+
+        st.reset(200L);
+        ball.setPosition(0.0, 0.19, 0.0);
+        assertTrue(st.tryAcquire(p1, 0.0, 0.0, false, false, true, 0.4, 0.19, ball, 200L));
+        assertEquals(SoccerPossessionState.TackleOutcome.CLEAN_STEAL,
+                st.tryPlayerTackle(p2, 1.5, 0.0, -3.0, 0.0, -1.0, 0.0, 0.19, false, ball, 215L));
+        assertEquals(p2, st.carrierId());
     }
 
     @Test

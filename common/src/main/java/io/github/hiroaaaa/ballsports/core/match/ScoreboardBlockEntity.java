@@ -191,7 +191,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	private BlockPos soccerPitchCenter;
 	private boolean soccerPitchAlongX = true;
-	private int soccerPitchPreset = 0; // 0 = 3v3 (32x20), 1 = 5v5 (48x30)
+	private int soccerPitchPreset = 0; // 0 = 3v3 (44x28), 1 = 5v5 (64x40)
 	private int soccerDurationSeconds = 120;
 	private int soccerPenaltyRounds = 5;
 	private int soccerDifficulty = 1; // 0=EASY, 1=NORMAL, 2=HARD, 3=LUNATIC, 4=GODLIKE
@@ -2574,6 +2574,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				break;
 			case 20: // Clear soccer rosters
 				if (!isMatchActiveOrIntermission()) {
+					if (this.phase == PHASE_MATCH_OVER) {
+						resetMatchState();
+					}
 					clearSoccerRosters();
 					sync();
 				}
@@ -2584,13 +2587,16 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 				break;
 			case 27: // Cycle AI difficulty
+				if (this.phase == PHASE_MATCH_OVER) {
+					resetMatchState();
+				}
 				if (this.phase == PHASE_WAITING) {
 					this.soccerDifficulty = (this.soccerDifficulty + 1) % 5;
 					sync();
 				}
 				break;
 			case 28: { // Recall soccer ball to actor (safely stops match first)
-				if (isMatchActiveOrIntermission()) {
+				if (isMatchActiveOrIntermission() || this.phase == PHASE_MATCH_OVER) {
 					resetMatchState();
 				}
 				SoccerBoardBridge bridge = soccerBoardBridge;
@@ -2606,6 +2612,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				break;
 			}
 			case 29: { // Reset kickoff ball on pitch
+				if (this.phase == PHASE_MATCH_OVER) {
+					resetMatchState();
+				}
 				SoccerBoardBridge bridge = soccerBoardBridge;
 				boolean ok = bridge != null && bridge.resetBall(
 						serverWorld, this, this.soccerPitchCenter, this.soccerPitchAlongX, this.soccerPitchPreset);
@@ -2644,6 +2653,20 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		sync();
 	}
 
+	/**
+	 * Computes generous horizontal half-extents (halfX, halfZ) for scanning players and tamed maids
+	 * around a soccer pitch so even the farthest corner of a 64x40 pitch + goal pockets is never missed.
+	 */
+	public static double[] soccerScanHalfExtents(int presetId, boolean alongX, boolean hasPitchCenter) {
+		if (!hasPitchCenter) {
+			return new double[]{56.0, 56.0};
+		}
+		boolean is5v5 = (presetId == 1);
+		double halfAlong = is5v5 ? (32.0 + 2.6 + 16.0) : (22.0 + 2.2 + 14.0);
+		double halfAcross = is5v5 ? (20.0 + 16.0) : (14.0 + 14.0);
+		return alongX ? new double[]{halfAlong, halfAcross} : new double[]{halfAcross, halfAlong};
+	}
+
 	private void recruitOneSoccerMaid(ServerWorld world, ServerPlayerEntity actor, boolean red) {
 		if (isMatchActiveOrIntermission()) return;
 		if (this.phase == PHASE_MATCH_OVER) resetMatchState();
@@ -2666,8 +2689,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		Set<UUID> excluded = new HashSet<UUID>();
 		excluded.addAll(this.soccerRedIds);
 		excluded.addAll(this.soccerBlueIds);
-		Vec3d center = this.soccerPitchCenter != null ? Vec3d.ofCenter(this.soccerPitchCenter) : Vec3d.ofCenter(this.pos);
-		List<LivingEntity> maids = bridge.scanEligibleTamedMaids(world, center, 36.0, 36.0, excluded);
+		boolean hasCenter = this.soccerPitchCenter != null;
+		Vec3d center = hasCenter ? Vec3d.ofCenter(this.soccerPitchCenter) : Vec3d.ofCenter(this.pos);
+		double[] extents = soccerScanHalfExtents(this.soccerPitchPreset, this.soccerPitchAlongX, hasCenter);
+		List<LivingEntity> maids = bridge.scanEligibleTamedMaids(world, center, extents[0], extents[1], excluded);
 		if (maids.isEmpty()) {
 			if (actor != null) {
 				actor.sendMessage(Text.translatable("message.ballsports.soccer.no_tamed_maid").formatted(Formatting.YELLOW), true);
@@ -2702,19 +2727,40 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		int cap = getSoccerTeamCap();
 		int added = 0;
 
+		boolean hasCenter = this.soccerPitchCenter != null;
+		Vec3d center = hasCenter ? Vec3d.ofCenter(this.soccerPitchCenter) : Vec3d.ofCenter(this.pos);
+		double[] extents = soccerScanHalfExtents(this.soccerPitchPreset, this.soccerPitchAlongX, hasCenter);
+
 		if (red && actor != null && !this.soccerRedIds.contains(actor.getUuid())
 				&& !this.soccerBlueIds.contains(actor.getUuid()) && targetIds.size() < cap) {
 			targetIds.add(actor.getUuid());
 			targetNames.add(actor.getName().getString());
 			added++;
 		}
+		if (targetIds.size() < cap) {
+			Box playerBox = new Box(
+					center.x - extents[0], center.y - 8.0, center.z - extents[1],
+					center.x + extents[0], center.y + 10.0, center.z + extents[1]);
+			List<ServerPlayerEntity> nearbyPlayers = LoadedArea.entities(world, ServerPlayerEntity.class, playerBox,
+					p -> p != null && p.isAlive() && !p.isSpectator()
+							&& !this.soccerRedIds.contains(p.getUuid())
+							&& !this.soccerBlueIds.contains(p.getUuid()));
+			for (int i = 0; i < nearbyPlayers.size() && targetIds.size() < cap; i++) {
+				ServerPlayerEntity p = nearbyPlayers.get(i);
+				if (actor != null && !red && p.getUuid().equals(actor.getUuid())) {
+					continue;
+				}
+				targetIds.add(p.getUuid());
+				targetNames.add(p.getName().getString());
+				added++;
+			}
+		}
 		SoccerBoardBridge bridge = soccerBoardBridge;
 		if (bridge != null && targetIds.size() < cap) {
 			Set<UUID> excluded = new HashSet<UUID>();
 			excluded.addAll(this.soccerRedIds);
 			excluded.addAll(this.soccerBlueIds);
-			Vec3d center = this.soccerPitchCenter != null ? Vec3d.ofCenter(this.soccerPitchCenter) : Vec3d.ofCenter(this.pos);
-			List<LivingEntity> maids = bridge.scanEligibleTamedMaids(world, center, 36.0, 36.0, excluded);
+			List<LivingEntity> maids = bridge.scanEligibleTamedMaids(world, center, extents[0], extents[1], excluded);
 			for (int i = 0; i < maids.size() && targetIds.size() < cap; i++) {
 				LivingEntity m = maids.get(i);
 				targetIds.add(m.getUuid());

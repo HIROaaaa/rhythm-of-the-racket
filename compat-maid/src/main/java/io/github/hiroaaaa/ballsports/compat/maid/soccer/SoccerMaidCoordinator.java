@@ -43,7 +43,7 @@ import java.util.UUID;
  * <p>NEVER auto-summons temporary maids and NEVER discards/damages any player maid on cleanup.</p>
  */
 public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
-    private static final double DIALOGUE_RADIUS = 32.0;
+    private static final double DIALOGUE_RADIUS = 64.0;
 
     private static final class ActorSlot {
         final UUID entityId;
@@ -339,7 +339,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
 
     @Override
     public void onMatchFinished(ServerWorld world, SoccerBallEntity ball, int winnerTeam) {
-        MatchSession s = SESSIONS.get(ball.getUuid());
+        MatchSession s = ball != null ? SESSIONS.remove(ball.getUuid()) : null;
         if (s == null) {
             return;
         }
@@ -351,6 +351,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 ? "voice.ballsports.soccer.win_blue"
                 : "voice.ballsports.soccer.draw");
         speakLine(s, world, speaker, key, ball.age, ball.age, SoccerDialogueGuard.GOAL_PER_MAID_COOLDOWN_TICKS);
+        cleanupSession(s);
     }
 
     @Override
@@ -555,6 +556,9 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 if (saved && ball.tryActorSave(maid, SoccerRoleExecutor.GK_SAVE_REACH_MAX,
                         SoccerRoleExecutor.GK_BASE_SAVE_HEIGHT, outU)) {
                     slot.kickCooldown = 16;
+                    byte diveSide = (ball.simW() >= selfSnap.w ? 1 : -1) * (slot.team == SoccerFieldSpec.TEAM_RED ? 1 : -1) >= 0
+                            ? (byte) 1 : (byte) -1;
+                    Soccer.broadcastAnim(maid, Soccer.ANIM_GK_DIVE, 1.0F, diveSide);
                     maid.swingHand(Hand.MAIN_HAND);
                     speakLine(s, world, slot, "voice.ballsports.soccer.gk_save",
                             nowTick, nowTick, SoccerDialogueGuard.DEFAULT_PER_MAID_COOLDOWN_TICKS);
@@ -568,6 +572,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                     slot.tackleWindup = 0;
                     slot.tackleCooldown = tackleCdBase;
                     s.setTeamTackleCooldown(slot.team, SoccerRoleExecutor.TEAM_TACKLE_STAGGER_TICKS);
+                    Soccer.broadcastAnim(maid, Soccer.ANIM_TACKLE_LUNGE, 0.90F, (byte) 0);
                     boolean success = SoccerRoleExecutor.evaluateTackleSuccess(
                             s.difficulty, carrierSneaking, carrierCutbackProtected, s.rng.nextDouble());
                     if (success && ball.tryActorAcquireOrSteal(maid, false, false)) {
@@ -665,7 +670,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                             defSide * (spec.halfLength - 0.9), spec.halfGoalWidth * 0.92);
                     double moveW = Double.isNaN(predW) ? 0.0 : predW;
                     double gkU = defSide * (spec.halfLength - 1.1);
-                    gk.getNavigation().startMovingTo(spec.toWorldX(gkU, moveW), spec.originY, spec.toWorldZ(gkU, moveW), 1.24);
+                    gk.getNavigation().startMovingTo(spec.toWorldX(gkU, moveW), spec.originY, spec.toWorldZ(gkU, moveW), 1.34);
                     double lat = Math.abs(ball.simW() - spec.toLocalW(gk.getX(), gk.getZ()));
                     double incomingSpd = Math.hypot(ball.simVu(), ball.simVw());
                     if (defGk.kickCooldown <= 0
@@ -674,6 +679,9 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                         if (ball.tryActorSave(gk, SoccerRoleExecutor.GK_SAVE_REACH_MAX,
                                 SoccerRoleExecutor.GK_BASE_SAVE_HEIGHT, outU)) {
                             defGk.kickCooldown = 16;
+                            byte diveSide = (ball.simW() >= spec.toLocalW(gk.getX(), gk.getZ()) ? 1 : -1)
+                                    * (defSide > 0 ? -1 : 1) >= 0 ? (byte) 1 : (byte) -1;
+                            Soccer.broadcastAnim(gk, Soccer.ANIM_GK_DIVE, 1.0F, diveSide);
                             gk.swingHand(Hand.MAIN_HAND);
                             speakLine(s, world, defGk, "voice.ballsports.soccer.gk_save",
                                     ball.age, ball.age, SoccerDialogueGuard.GOAL_PER_MAID_COOLDOWN_TICKS);

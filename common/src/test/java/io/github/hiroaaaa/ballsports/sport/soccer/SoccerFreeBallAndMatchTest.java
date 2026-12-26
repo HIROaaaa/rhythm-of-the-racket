@@ -1,10 +1,19 @@
 package io.github.hiroaaaa.ballsports.sport.soccer;
 
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlock;
+import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFreeBallCollision;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerSpeedPolicy;
+import net.minecraft.block.Block;
+import net.minecraft.block.ChestBlock;
+import net.minecraft.block.CraftingTableBlock;
+import net.minecraft.block.DoorBlock;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -58,7 +67,7 @@ public class SoccerFreeBallAndMatchTest {
             List<SoccerPhysics.Event> events = new ArrayList<SoccerPhysics.Event>();
 
             double px = 0.0;
-            double pSpeed = 4.3;
+            double pSpeed = 5.2; // Speed I walking speed
             for (int t = 0; t < 40; t++) {
                 px += pSpeed * SoccerPhysics.TICK_DT;
                 double localY = ball.y - groundY;
@@ -75,29 +84,60 @@ public class SoccerFreeBallAndMatchTest {
                             "Flat 1x1 block seam at groundY=" + groundY + " must never trigger WALL_HIT");
                 }
             }
-            assertTrue(ball.u > 7.5, "Free ball at groundY=" + groundY + " must roll smoothly many blocks forward, got u=" + ball.u);
+            assertTrue(ball.u > 9.0, "Free ball at groundY=" + groundY + " must roll smoothly many blocks forward under Speed I, got u=" + ball.u);
             assertTrue(ball.vu >= 0.0, "Free ball velocity must stay forward, got vu=" + ball.vu);
         }
     }
 
     @Test
-    void preset5v5AndMatch5v5StateMachineWorkCorrectly() {
+    void expanded3v3And5v5PresetsCustomBoundsAndScoreboardScanRangesCoverAllCorners() {
         SoccerFieldSpec p3 = SoccerFieldSpec.forPreset(SoccerFieldSpec.Preset.SMALL_3V3, 0, 64, 0, true);
         SoccerFieldSpec p5 = SoccerFieldSpec.forPreset(SoccerFieldSpec.Preset.STANDARD_5V5, 0, 64, 0, true);
-        assertEquals(32.0, p3.length);
-        assertEquals(20.0, p3.width);
-        assertEquals(5.0, p3.goalWidth);
-        assertEquals(2.8, p3.goalHeight);
+        assertEquals(44.0, p3.length);
+        assertEquals(28.0, p3.width);
+        assertEquals(5.6, p3.goalWidth);
+        assertEquals(2.9, p3.goalHeight);
+        assertEquals(2.2, p3.goalDepth);
+        assertEquals(7.5, p3.penaltyAreaDepth);
+        assertEquals(15.0, p3.penaltyAreaWidth);
+        assertEquals(4.2, p3.centerCircleRadius);
+        assertFalse(p3.is5v5());
+        assertEquals(SoccerFieldSpec.Preset.SMALL_3V3, SoccerFieldSpec.Preset.infer(44.0));
 
-        assertEquals(48.0, p5.length);
-        assertEquals(30.0, p5.width);
-        assertEquals(6.0, p5.goalWidth);
-        assertEquals(3.0, p5.goalHeight);
-        assertEquals(8.0, p5.penaltyAreaDepth);
-        assertEquals(16.0, p5.penaltyAreaWidth);
-        assertEquals(4.5, p5.centerCircleRadius);
+        assertEquals(64.0, p5.length);
+        assertEquals(40.0, p5.width);
+        assertEquals(6.8, p5.goalWidth);
+        assertEquals(3.2, p5.goalHeight);
+        assertEquals(2.6, p5.goalDepth);
+        assertEquals(10.5, p5.penaltyAreaDepth);
+        assertEquals(21.0, p5.penaltyAreaWidth);
+        assertEquals(5.8, p5.centerCircleRadius);
         assertTrue(p5.is5v5());
-        assertEquals(SoccerFieldSpec.Preset.STANDARD_5V5, SoccerFieldSpec.Preset.infer(48.0));
+        assertEquals(SoccerFieldSpec.Preset.STANDARD_5V5, SoccerFieldSpec.Preset.infer(64.0));
+
+        // Custom field spec supports 20..80 x 14..52 cleanly.
+        SoccerFieldSpec bigCustom = SoccerFieldSpec.custom(0, 64, 0, true, 80.0, 52.0);
+        assertEquals(80.0, bigCustom.length);
+        assertEquals(52.0, bigCustom.width);
+        SoccerFieldSpec clampedCustom = SoccerFieldSpec.custom(0, 64, 0, false, 10.0, 99.0);
+        assertEquals(SoccerFieldSpec.CUSTOM_MIN_LENGTH, clampedCustom.length);
+        assertEquals(SoccerFieldSpec.CUSTOM_MAX_WIDTH, clampedCustom.width);
+
+        // Scoreboard scan extents cover every corner + goal pocket of 44x28 and 64x40 pitches.
+        double[] ext3X = ScoreboardBlockEntity.soccerScanHalfExtents(0, true, true);
+        assertTrue(ext3X[0] >= p3.halfLength + p3.goalDepth + 8.0);
+        assertTrue(ext3X[1] >= p3.halfWidth + 8.0);
+
+        double[] ext5X = ScoreboardBlockEntity.soccerScanHalfExtents(1, true, true);
+        assertTrue(ext5X[0] >= p5.halfLength + p5.goalDepth + 10.0);
+        assertTrue(ext5X[1] >= p5.halfWidth + 10.0);
+
+        double[] ext5Z = ScoreboardBlockEntity.soccerScanHalfExtents(1, false, true);
+        assertTrue(ext5Z[0] >= p5.halfWidth + 10.0);
+        assertTrue(ext5Z[1] >= p5.halfLength + p5.goalDepth + 10.0);
+
+        double[] fallbackExt = ScoreboardBlockEntity.soccerScanHalfExtents(1, true, false);
+        assertTrue(fallbackExt[0] >= 54.0 && fallbackExt[1] >= 54.0);
 
         SoccerMatchMode m = new SoccerMatchMode();
         m.startMatch5v5(180);
@@ -110,7 +150,71 @@ public class SoccerFreeBallAndMatchTest {
     }
 
     @Test
-    void soccerContractsEnforceNoAutoSummonFreeBallPickupAndNoSlownessPotion() throws Exception {
+    void speedIPolicyAppliesGentlyPreservesStrongerPotionsAndCleansUpOnExit() {
+        assertEquals(0, SoccerSpeedPolicy.SPEED_AMPLIFIER);
+        assertTrue(SoccerSpeedPolicy.SPEED_DURATION_TICKS >= 35 && SoccerSpeedPolicy.SPEED_DURATION_TICKS <= 45);
+
+        // Fresh active play -> grant Speed I.
+        assertTrue(SoccerSpeedPolicy.shouldApplySpeed(true, false, -1, 0));
+        // Managed Speed I getting low -> refresh.
+        assertTrue(SoccerSpeedPolicy.shouldApplySpeed(true, true, 0, 20));
+        // Managed Speed I still fresh -> skip redundant re-apply.
+        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 0, 35));
+        // Player has Speed II+ -> NEVER overwrite!
+        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 1, 10));
+        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 2, 500));
+        // Player has longer Speed I potion -> NEVER shorten!
+        assertFalse(SoccerSpeedPolicy.shouldApplySpeed(true, true, 0, 200));
+
+        // Leaving pitch / stopping match / disconnect -> clear ONLY managed short Speed I.
+        assertTrue(SoccerSpeedPolicy.shouldClearManagedSpeed(false, true, true, 0, 35));
+        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(false, true, true, 1, 35));
+        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(false, true, true, 0, 200));
+        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(false, false, true, 0, 35));
+        assertFalse(SoccerSpeedPolicy.shouldClearManagedSpeed(true, true, true, 0, 35));
+    }
+
+    @Test
+    void scoreboardAndInteractableBlocksAlwaysPassThroughBeforeDuringAndAfterMatch() {
+        assertTrue(SoccerClient.shouldPassThroughBlockClass(ScoreboardBlock.class, true));
+        assertTrue(SoccerClient.shouldPassThroughBlockClass(CraftingTableBlock.class, false));
+        assertTrue(SoccerClient.shouldPassThroughBlockClass(ChestBlock.class, true));
+        assertTrue(SoccerClient.shouldPassThroughBlockClass(DoorBlock.class, false));
+        assertFalse(SoccerClient.shouldPassThroughBlockClass(SoccerGoalNetBlock.class, true));
+        assertFalse(SoccerClient.shouldPassThroughBlockClass(Block.class, false));
+
+        // Active 3v3 & 5v5 match: off-ball context call works on turf, NEVER on scoreboard/interactable block.
+        SoccerMatchMode m3 = new SoccerMatchMode();
+        m3.startMatch3v3(30);
+        int playingMeta3 = m3.packHudMeta();
+        assertTrue(SoccerClient.shouldInterceptContextCall(m3.mode().id, playingMeta3, false));
+        assertFalse(SoccerClient.shouldInterceptContextCall(m3.mode().id, playingMeta3, true));
+
+        // After 3v3 match finishes (Phase.FINISHED): bare-hand RMB must NEVER intercept context calls!
+        int guard = 0;
+        while (m3.phase() != SoccerMatchMode.Phase.FINISHED && guard++ < 1000) {
+            m3.tick();
+        }
+        assertEquals(SoccerMatchMode.Phase.FINISHED, m3.phase());
+        int finishedMeta3 = m3.packHudMeta();
+        assertFalse(SoccerClient.shouldInterceptContextCall(m3.mode().id, finishedMeta3, false),
+                "Finished 3v3 match must not intercept bare-hand RMB");
+        assertFalse(SoccerClient.shouldInterceptContextCall(m3.mode().id, finishedMeta3, true));
+
+        // After 5v5 match finishes (Phase.FINISHED): same guarantee!
+        SoccerMatchMode m5 = new SoccerMatchMode();
+        m5.startMatch5v5(30);
+        guard = 0;
+        while (m5.phase() != SoccerMatchMode.Phase.FINISHED && guard++ < 1000) {
+            m5.tick();
+        }
+        assertEquals(SoccerMatchMode.Phase.FINISHED, m5.phase());
+        assertFalse(SoccerClient.shouldInterceptContextCall(m5.mode().id, m5.packHudMeta(), false),
+                "Finished 5v5 match must not intercept bare-hand RMB");
+    }
+
+    @Test
+    void soccerContractsEnforceNoAutoSummonFreeBallPickupAndSpeedIPolicy() throws Exception {
         String coord = new String(Files.readAllBytes(resolveRepoFile(
                 "compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/soccer/SoccerMaidCoordinator.java")),
                 StandardCharsets.UTF_8);
@@ -120,6 +224,7 @@ public class SoccerFreeBallAndMatchTest {
         assertFalse(coord.contains("MODEL_SNOW_FOX"), "Must never hardcode temporary blue maid model");
         assertFalse(coord.contains(".discard()"), "Must never discard player-brought maids on match end/stop");
         assertTrue(coord.contains("maid.isTamed()"), "Must strictly recruit tamed player-owned maids");
+        assertTrue(coord.contains("cleanupSession(s)"), "Match finish must cleanly release maids");
 
         String ballSrc = new String(Files.readAllBytes(resolveRepoFile(
                 "common/src/main/java/io/github/hiroaaaa/ballsports/sport/soccer/entity/SoccerBallEntity.java")),
@@ -128,11 +233,15 @@ public class SoccerFreeBallAndMatchTest {
         assertTrue(ballSrc.contains("cannot_pickup_in_match"), "Active match balls must refuse casual sneak-pickup");
         assertTrue(ballSrc.contains("carrierLocalY = fieldBound ? sim.y : (sim.y - carrier.getY())"),
                 "Free ball dribble must pass localY relative to carrier feet");
+        assertTrue(ballSrc.contains("SoccerMatchMode.unpackPhase(matchHudMeta())"),
+                "Client isMatchActive() must check Phase.FINISHED");
 
         String soccerSrc = new String(Files.readAllBytes(resolveRepoFile(
                 "common/src/main/java/io/github/hiroaaaa/ballsports/sport/soccer/Soccer.java")),
                 StandardCharsets.UTF_8);
-        assertTrue(soccerSrc.contains("DRIBBLE_PACE_MODIFIER_ID"), "Must use gentle attribute pace modifier when dribbling");
+        assertTrue(soccerSrc.contains("SoccerSpeedPolicy"), "Must grant mild Speed I via SoccerSpeedPolicy");
+        assertTrue(soccerSrc.contains("StatusEffects.SPEED"), "Must apply Speed I status effect");
+        assertFalse(soccerSrc.contains("soccer_dribble_pace"), "Legacy -0.16 dribble slowdown modifier must stay removed");
         assertFalse(soccerSrc.contains("StatusEffects.SLOWNESS"), "Must never apply vanilla Slowness potion (FOV distortion)");
     }
 

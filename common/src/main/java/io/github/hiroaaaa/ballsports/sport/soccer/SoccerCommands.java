@@ -29,18 +29,44 @@ final class SoccerCommands {
     }
 
     private static void registerToDispatcher(CommandDispatcher<ServerCommandSource> dispatcher) {
+        int minL = (int) SoccerFieldSpec.CUSTOM_MIN_LENGTH;
+        int maxL = (int) SoccerFieldSpec.CUSTOM_MAX_LENGTH;
+        int minW = (int) SoccerFieldSpec.CUSTOM_MIN_WIDTH;
+        int maxW = (int) SoccerFieldSpec.CUSTOM_MAX_WIDTH;
         dispatcher.register(CommandManager.literal("soccer")
                 .then(CommandManager.literal("match")
                         .then(CommandManager.literal("3v3")
-                                .executes(ctx -> startViaBoard(ctx.getSource(), 0, 120))
+                                .executes(ctx -> startViaBoard(ctx.getSource(), 0, 120, 0, 0))
                                 .then(CommandManager.argument("seconds", IntegerArgumentType.integer(30, 600))
                                         .executes(ctx -> startViaBoard(ctx.getSource(), 0,
-                                                IntegerArgumentType.getInteger(ctx, "seconds")))))
+                                                IntegerArgumentType.getInteger(ctx, "seconds"), 0, 0)))
+                                .then(CommandManager.literal("custom")
+                                        .then(CommandManager.argument("length", IntegerArgumentType.integer(minL, maxL))
+                                                .then(CommandManager.argument("width", IntegerArgumentType.integer(minW, maxW))
+                                                        .executes(ctx -> startViaBoard(ctx.getSource(), 0, 120,
+                                                                IntegerArgumentType.getInteger(ctx, "length"),
+                                                                IntegerArgumentType.getInteger(ctx, "width")))
+                                                        .then(CommandManager.argument("seconds", IntegerArgumentType.integer(30, 600))
+                                                                .executes(ctx -> startViaBoard(ctx.getSource(), 0,
+                                                                        IntegerArgumentType.getInteger(ctx, "seconds"),
+                                                                        IntegerArgumentType.getInteger(ctx, "length"),
+                                                                        IntegerArgumentType.getInteger(ctx, "width"))))))))
                         .then(CommandManager.literal("5v5")
-                                .executes(ctx -> startViaBoard(ctx.getSource(), 1, 180))
+                                .executes(ctx -> startViaBoard(ctx.getSource(), 1, 180, 0, 0))
                                 .then(CommandManager.argument("seconds", IntegerArgumentType.integer(30, 600))
                                         .executes(ctx -> startViaBoard(ctx.getSource(), 1,
-                                                IntegerArgumentType.getInteger(ctx, "seconds"))))))
+                                                IntegerArgumentType.getInteger(ctx, "seconds"), 0, 0)))
+                                .then(CommandManager.literal("custom")
+                                        .then(CommandManager.argument("length", IntegerArgumentType.integer(minL, maxL))
+                                                .then(CommandManager.argument("width", IntegerArgumentType.integer(minW, maxW))
+                                                        .executes(ctx -> startViaBoard(ctx.getSource(), 1, 180,
+                                                                IntegerArgumentType.getInteger(ctx, "length"),
+                                                                IntegerArgumentType.getInteger(ctx, "width")))
+                                                        .then(CommandManager.argument("seconds", IntegerArgumentType.integer(30, 600))
+                                                                .executes(ctx -> startViaBoard(ctx.getSource(), 1,
+                                                                        IntegerArgumentType.getInteger(ctx, "seconds"),
+                                                                        IntegerArgumentType.getInteger(ctx, "length"),
+                                                                        IntegerArgumentType.getInteger(ctx, "width")))))))))
                 .then(CommandManager.literal("penalty")
                         .executes(ctx -> startPenaltyViaBoard(ctx.getSource(), SoccerMatchMode.DEFAULT_PENALTY_ROUNDS))
                         .then(CommandManager.argument("rounds", IntegerArgumentType.integer(1, 10))
@@ -57,10 +83,11 @@ final class SoccerCommands {
     }
 
     private static ScoreboardBlockEntity findSoccerBoard(ServerPlayerEntity player) {
-        return ScoreboardMatchRegistry.findSoccerBoardNear(player.getWorld(), player.getPos(), 56.0);
+        return ScoreboardMatchRegistry.findSoccerBoardNear(player.getWorld(), player.getPos(), 84.0);
     }
 
-    private static int startViaBoard(ServerCommandSource src, int soccerMode, int seconds) {
+    private static int startViaBoard(ServerCommandSource src, int soccerMode, int seconds,
+                                     int customLength, int customWidth) {
         ServerPlayerEntity player = src.getPlayer();
         if (player == null) {
             src.sendError(Text.translatable("message.ballsports.soccer.player_only"));
@@ -78,6 +105,15 @@ final class SoccerCommands {
         if (!ok) {
             src.sendError(Text.translatable("message.ballsports.soccer.roster_empty"));
             return 0;
+        }
+        if (customLength >= SoccerFieldSpec.CUSTOM_MIN_LENGTH && customWidth >= SoccerFieldSpec.CUSTOM_MIN_WIDTH) {
+            SoccerBallEntity ball = Soccer.findNearbyBall(player, 96.0);
+            if (ball != null && ball.isFieldBound()) {
+                SoccerFieldSpec base = ball.fieldSpec();
+                ball.bindField(SoccerFieldSpec.custom(
+                        base.originX, base.originY, base.originZ, base.alongX, customLength, customWidth));
+                ball.resetToCenter();
+            }
         }
         final String modeLabel = soccerMode == 1 ? "5v5" : "3v3";
         src.sendFeedback(() -> Text.translatable("message.ballsports.soccer.scoreboard_match_started",
@@ -121,7 +157,7 @@ final class SoccerCommands {
                     .formatted(Formatting.GRAY), false);
             return 1;
         }
-        SoccerBallEntity ball = Soccer.findNearbyBall(player, 64.0);
+        SoccerBallEntity ball = Soccer.findNearbyBall(player, 96.0);
         if (ball != null) {
             Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
             if (bridge != null) {
@@ -149,7 +185,7 @@ final class SoccerCommands {
                     .formatted(Formatting.GREEN), false);
             return 1;
         }
-        SoccerBallEntity ball = Soccer.findNearbyBall(player, 64.0);
+        SoccerBallEntity ball = Soccer.findNearbyBall(player, 96.0);
         if (ball == null) {
             src.sendFeedback(() -> Text.translatable("message.ballsports.soccer.no_ball_nearby")
                     .formatted(Formatting.GRAY), false);
@@ -172,7 +208,7 @@ final class SoccerCommands {
             return 1;
         }
         ServerWorld sw = player.getServerWorld();
-        SoccerFieldSpec spec = SoccerBallEntity.findNearestField(sw, player.getPos(), 56.0);
+        SoccerFieldSpec spec = SoccerBallEntity.findNearestField(sw, player.getPos(), 84.0);
         if (spec == null) {
             src.sendFeedback(() -> Text.translatable("message.ballsports.soccer.no_scoreboard_nearby")
                     .formatted(Formatting.GRAY), false);
@@ -190,7 +226,7 @@ final class SoccerCommands {
         if (player == null) {
             return 0;
         }
-        SoccerBallEntity ball = Soccer.findNearbyBall(player, 64.0);
+        SoccerBallEntity ball = Soccer.findNearbyBall(player, 96.0);
         if (ball == null) {
             src.sendFeedback(() -> Text.translatable("message.ballsports.soccer.no_ball_nearby")
                     .formatted(Formatting.GRAY), false);

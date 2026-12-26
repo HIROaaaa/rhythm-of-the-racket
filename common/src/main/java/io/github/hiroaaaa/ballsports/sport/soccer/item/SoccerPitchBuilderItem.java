@@ -36,14 +36,14 @@ import java.util.List;
 
 /**
  * One-click configurable soccer pitch builder reusing StructureBuilderHelper + BuilderPreviewClient.
- * Supports toggling between 3v3 Small Pitch (32x20, goal 5.0x2.8) and 5v5 Standard Pitch (48x30, goal 6.0x3.0).
+ * Supports toggling between 3v3 Pitch (44x28, goal 5.6x2.9x2.2) and 5v5 Pitch (64x40, goal 6.8x3.2x2.6).
  * Places the mod's existing ScoreboardBlock right outside the halfway line and binds it automatically.
  */
 public final class SoccerPitchBuilderItem extends Item {
     private static final String PRESET_NBT_KEY = "PitchPreset";
-    public static final int HALF_LENGTH = 16;
-    public static final int HALF_WIDTH = 10;
-    public static final int GOAL_DEPTH = 2;
+    public static final int HALF_LENGTH = 22;
+    public static final int HALF_WIDTH = 14;
+    public static final int GOAL_DEPTH = 3;
     public static final int TOTAL_HALF_DEPTH = HALF_LENGTH + GOAL_DEPTH + 1;
     public static final int TOTAL_HALF_WIDTH = HALF_WIDTH + 1;
 
@@ -111,10 +111,10 @@ public final class SoccerPitchBuilderItem extends Item {
         int halfWidth = preset.totalHalfWidthBlocks() + 1; // +1 apron slot for the halfway-line scoreboard
         return new StructureBuilderHelper.Spec(
                 1, halfDepth * 2 + 1, halfWidth, 0, 5, halfDepth + 1, 2, 1,
-                preset == SoccerFieldSpec.Preset.STANDARD_5V5 ? 84 : 56,
-                preset == SoccerFieldSpec.Preset.STANDARD_5V5 ? 11.0 : 8.0,
+                preset == SoccerFieldSpec.Preset.STANDARD_5V5 ? 104 : 72,
+                preset == SoccerFieldSpec.Preset.STANDARD_5V5 ? 15.0 : 10.5,
                 1.5,
-                preset == SoccerFieldSpec.Preset.STANDARD_5V5 ? 8.0 : 6.0,
+                preset == SoccerFieldSpec.Preset.STANDARD_5V5 ? 10.5 : 7.5,
                 0.65F, 1.15F, 0.55F, 1.25F);
     }
 
@@ -281,6 +281,14 @@ public final class SoccerPitchBuilderItem extends Item {
             return true;
         }
         if (au == halfLen - penDepth && aw <= penHalfW) {
+            return true;
+        }
+        int goalAreaDepth = (int) Math.round(preset.goalAreaDepth);
+        int goalAreaHalfW = (int) Math.round(preset.goalAreaWidth * 0.5);
+        if (au >= halfLen - goalAreaDepth && au <= halfLen && aw == goalAreaHalfW) {
+            return true;
+        }
+        if (au == halfLen - goalAreaDepth && aw <= goalAreaHalfW) {
             return true;
         }
         if (au == halfLen - penSpot && aw == 0) {

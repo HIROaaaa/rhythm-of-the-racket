@@ -27,11 +27,18 @@ public final class SoccerPossessionState {
         CUTBACK
     }
 
+    public enum TackleOutcome {
+        OUT_OF_RANGE,
+        PROTECTED,
+        POKE_LOOSE,
+        CLEAN_STEAL
+    }
+
     public enum DribbleMode {
         NONE(0, 0.0, 0.0, 0.0, 0.0, 0, 0, 999.0, 1.0, 1.0, 0.0, 0.0),
-        SHIELD(1, 0.62, 0.82, 3.8, 1.6, 4, 2, 35.0, 0.20, 0.88, 0.50, 0.0),
-        NORMAL(2, 0.98, 0.58, 5.8, 2.6, 6, 3, 40.0, 0.38, 0.96, 0.95, 0.0),
-        SPRINT_KNOCK(3, 1.62, 0.30, 8.8, 4.2, 9, 5, 42.0, 0.62, 0.82, 1.65, 0.30);
+        SHIELD(1, 0.68, 0.82, 5.2, 2.4, 3, 2, 35.0, 0.20, 0.88, 0.70, 0.0),
+        NORMAL(2, 1.18, 0.58, 8.6, 4.2, 5, 3, 40.0, 0.38, 0.96, 1.35, 0.0),
+        SPRINT_KNOCK(3, 2.05, 0.30, 12.8, 6.6, 7, 4, 42.0, 0.62, 0.82, 2.25, 0.34);
 
         public final int id;
         public final double leadDist;
@@ -82,7 +89,9 @@ public final class SoccerPossessionState {
     public enum KickAction {
         SHOOT(0),
         PASS(1),
-        STOP(2);
+        STOP(2),
+        LOB(5),
+        HEADER(6);
 
         public final int id;
 
@@ -98,12 +107,13 @@ public final class SoccerPossessionState {
         }
     }
 
-    public static final double ACQUIRE_RADIUS = 1.42;
+    public static final double ACQUIRE_RADIUS = 1.48;
     public static final double ACQUIRE_HEIGHT = 1.55;
-    public static final double STEAL_RADIUS = 1.22;
-    public static final double CUTBACK_REACH_DIST = 1.72;
-    public static final double CONTROL_BREAK_DIST = 2.95;
-    public static final double CONTROL_BREAK_HEIGHT = 1.90;
+    public static final double STEAL_RADIUS = 1.25;
+    public static final double TACKLE_REACH_DIST = 2.35;
+    public static final double CUTBACK_REACH_DIST = 2.05;
+    public static final double CONTROL_BREAK_DIST = 3.55;
+    public static final double CONTROL_BREAK_HEIGHT = 1.95;
     public static final double CONTROL_BREAK_BELOW = -1.25;
     public static final int KICK_GRACE_TICKS = 6;
     /** Minimum protection window after any fresh reception/steal so defenders cannot strip on contact. */
@@ -117,7 +127,11 @@ public final class SoccerPossessionState {
     public static final double SHOOT_MIN_SPEED = 11.5;
     public static final double SHOOT_MAX_SPEED = 32.5;
     public static final double PASS_MIN_SPEED = 6.8;
-    public static final double PASS_MAX_SPEED = 16.5;
+    public static final double PASS_MAX_SPEED = 17.5;
+    public static final double LOB_MIN_SPEED = 8.8;
+    public static final double LOB_MAX_SPEED = 18.2;
+    public static final double HEADER_MIN_SPEED = 11.5;
+    public static final double HEADER_MAX_SPEED = 20.5;
     public static final double MAX_SWIPE_SPIN = 28.0;
 
     private State state = State.FREE;
@@ -446,6 +460,14 @@ public final class SoccerPossessionState {
     public boolean executeKick(UUID actorId, KickAction action, float rawCharge,
                                double lookU, double lookW, double lookPitchDeg,
                                float yawSwipeDegPerTick, SoccerPhysics.BallState ball, long nowTick) {
+        return executeKick(actorId, action, rawCharge, lookU, lookW, lookPitchDeg,
+                yawSwipeDegPerTick, ball, nowTick, false);
+    }
+
+    public boolean executeKick(UUID actorId, KickAction action, float rawCharge,
+                               double lookU, double lookW, double lookPitchDeg,
+                               float yawSwipeDegPerTick, SoccerPhysics.BallState ball,
+                               long nowTick, boolean volleyBonus) {
         if (actorId == null || state == State.GOAL_LOCK) {
             return false;
         }
@@ -470,12 +492,34 @@ public final class SoccerPossessionState {
 
         double speed;
         double elevDeg;
+        double topspin;
+        double swipeScale;
         if (action == KickAction.PASS) {
             speed = PASS_MIN_SPEED + (PASS_MAX_SPEED - PASS_MIN_SPEED) * charge;
             // Passes hug the ground cleanly, with slight lift only when looking sharply up.
             elevDeg = Math.max(1.5, Math.min(14.0, 2.0 + Math.max(0.0, -lookPitchDeg) * 0.22));
+            topspin = 4.0;
+            swipeScale = 0.35;
+        } else if (action == KickAction.LOB) {
+            speed = LOB_MIN_SPEED + (LOB_MAX_SPEED - LOB_MIN_SPEED) * charge;
+            // Lofted chip/lob arcs smoothly over defenders and checks gently with mild backspin.
+            elevDeg = clamp(28.0 + Math.max(0.0, -lookPitchDeg) * 0.35 + charge * 6.0, 26.0, 44.0);
+            topspin = -(5.0 + 7.0 * charge);
+            swipeScale = 0.45;
+        } else if (action == KickAction.HEADER) {
+            speed = HEADER_MIN_SPEED + (HEADER_MAX_SPEED - HEADER_MIN_SPEED) * charge;
+            if (lookPitchDeg >= 6.0) {
+                elevDeg = clamp(-lookPitchDeg * 0.35, -10.0, 2.0); // Downward glancing header
+            } else {
+                elevDeg = clamp((-lookPitchDeg + 4.0) * 0.55, 2.0, 30.0);
+            }
+            topspin = 4.0 + 6.0 * charge;
+            swipeScale = 0.25;
         } else {
             speed = SHOOT_MIN_SPEED + (SHOOT_MAX_SPEED - SHOOT_MIN_SPEED) * charge;
+            if (volleyBonus) {
+                speed = Math.min(SHOOT_MAX_SPEED + 2.0, speed * 1.12);
+            }
             // Minecraft pitch: negative = looking UP, positive = looking DOWN.
             if (lookPitchDeg >= 8.0) {
                 elevDeg = 2.0; // Driven grass-cutter low shot
@@ -483,6 +527,8 @@ public final class SoccerPossessionState {
                 double lift = (-lookPitchDeg + 6.0) * 0.52;
                 elevDeg = Math.max(3.5, Math.min(36.0, lift));
             }
+            topspin = 6.0 + 10.0 * charge;
+            swipeScale = 1.0;
         }
 
         double elevRad = Math.toRadians(elevDeg);
@@ -495,13 +541,8 @@ public final class SoccerPossessionState {
         ball.onGround = false;
 
         // Apply pure Magnus curve spin driven only by crosshair swipe rate at release.
-        double swipeSpin = clamp(yawSwipeDegPerTick * 1.45, -MAX_SWIPE_SPIN, MAX_SWIPE_SPIN);
-        if (action == KickAction.PASS) {
-            swipeSpin *= 0.35;
-        }
+        double swipeSpin = clamp(yawSwipeDegPerTick * 1.45, -MAX_SWIPE_SPIN, MAX_SWIPE_SPIN) * swipeScale;
         ball.wy = swipeSpin;
-        // Slight topspin on driven shots for dipping trajectories.
-        double topspin = action == KickAction.SHOOT ? (6.0 + 10.0 * charge) : 4.0;
         // Axis perpendicular to forward in horizontal plane: (fw, 0, -fu) rolls forward.
         ball.wu = fw * topspin;
         ball.ww = -fu * topspin;
@@ -515,6 +556,72 @@ public final class SoccerPossessionState {
         graceUntilTick = nowTick + RELEASE_GRACE_DURATION;
         protectedUntilTick = -1000L;
         return true;
+    }
+
+    /**
+     * Active off-ball standing tackle lunge by a defending player against an opposing carrier.
+     * Respects cutback dodge windows and differentiates sneak-shielded carriers (poke loose)
+     * from exposed carriers (clean steal).
+     */
+    public TackleOutcome tryPlayerTackle(UUID tacklerId,
+                                         double tacklerU, double tacklerW,
+                                         double tacklerVu, double tacklerVw,
+                                         double lookU, double lookW,
+                                         double ballLocalY,
+                                         boolean carrierSneaking,
+                                         SoccerPhysics.BallState ball,
+                                         long nowTick) {
+        if (tacklerId == null || state != State.CONTROLLED || carrierId == null
+                || tacklerId.equals(carrierId) || state == State.GOAL_LOCK) {
+            return TackleOutcome.OUT_OF_RANGE;
+        }
+        double dist = Math.hypot(ball.u - tacklerU, ball.w - tacklerW);
+        if (dist > TACKLE_REACH_DIST || ballLocalY > 1.45 || ballLocalY < CONTROL_BREAK_BELOW) {
+            return TackleOutcome.OUT_OF_RANGE;
+        }
+        if (isCutbackProtected(nowTick) || (nowTick - lastStealTick < 8)) {
+            return TackleOutcome.PROTECTED;
+        }
+
+        double dirLen = Math.hypot(lookU, lookW);
+        double fu = dirLen > 1.0e-5 ? lookU / dirLen : 1.0;
+        double fw = dirLen > 1.0e-5 ? lookW / dirLen : 0.0;
+
+        if (carrierSneaking) {
+            // Shielding resists a clean strip, turning the lunge into a loose-ball poke.
+            ball.vu = fu * 5.6;
+            ball.vw = fw * 5.6;
+            ball.vy = Math.max(ball.vy, 0.75);
+            ball.onGround = false;
+            lastKickerId = carrierId;
+            carrierId = null;
+            carrierIsPlayer = false;
+            dribbleMode = DribbleMode.NONE;
+            state = State.RELEASE_GRACE;
+            stateSinceTick = nowTick;
+            graceUntilTick = nowTick + 5;
+            lastStealTick = nowTick;
+            protectedUntilTick = -1000L;
+            return TackleOutcome.POKE_LOOSE;
+        }
+
+        ball.vu = tacklerVu * 0.65 + fu * 2.4;
+        ball.vw = tacklerVw * 0.65 + fw * 2.4;
+        if (ball.vy > 0.0) {
+            ball.vy *= 0.35;
+        }
+        double r = SoccerFieldSpec.DEFAULT_BALL_RADIUS;
+        ball.wu = ball.vw / r;
+        ball.ww = -ball.vu / r;
+        state = State.CONTROLLED;
+        carrierId = tacklerId;
+        carrierIsPlayer = true;
+        dribbleMode = DribbleMode.NORMAL;
+        stateSinceTick = nowTick;
+        lastTouchTick = nowTick - DribbleMode.NORMAL.touchIntervalTicks;
+        lastStealTick = nowTick;
+        protectedUntilTick = nowTick + PLAYER_STEAL_PROTECTION_TICKS;
+        return TackleOutcome.CLEAN_STEAL;
     }
 
     private static double clamp01(double v) {

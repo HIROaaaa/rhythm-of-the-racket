@@ -10,18 +10,19 @@ import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerSpeedPolicy;
 import io.github.hiroaaaa.ballsports.sport.soccer.entity.SoccerBallEntity;
 import io.github.hiroaaaa.ballsports.sport.soccer.item.SoccerBallItem;
 import io.github.hiroaaaa.ballsports.sport.soccer.item.SoccerPitchBuilderItem;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntityType;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.SpawnGroup;
-import net.minecraft.entity.attribute.EntityAttributeInstance;
-import net.minecraft.entity.attribute.EntityAttributeModifier;
-import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -51,16 +52,29 @@ public final class Soccer {
     public static final Identifier ACTION_CHANNEL = BallSportsMod.id("soccer_action");
     public static final Identifier MOTION_CHANNEL = BallSportsMod.id("soccer_motion");
     public static final Identifier NET_HIT_CHANNEL = BallSportsMod.id("soccer_net_hit");
+    public static final Identifier ANIM_CHANNEL = BallSportsMod.id("soccer_anim");
 
     /** Action byte sent on ACTION_CHANNEL when bare-handed RMB requests a pass or pressing call. */
     public static final byte ACTION_CONTEXT_CALL = 3;
     /** Action byte sent on ACTION_CHANNEL to toggle SoccerPitchBuilderItem between 3v3 and 5v5 presets. */
     public static final byte ACTION_TOGGLE_PITCH_PRESET = 4;
+    /** Action byte sent on ACTION_CHANNEL for an active off-ball standing tackle lunge. */
+    public static final byte ACTION_TACKLE = 7;
+    /** Action byte sent on ACTION_CHANNEL for lightweight third-person charge windup sync. */
+    public static final byte ACTION_CHARGE_SYNC = 8;
 
-    private static final Identifier DRIBBLE_PACE_MODIFIER_ID = BallSportsMod.id("soccer_dribble_pace");
-    /** Gentle movement modifier while carrying a soccer ball (avoids harsh Slowness potion FOV zoom). */
-    private static final double DRIBBLE_PACE_MODIFIER = -0.16;
-    private static final int DRIBBLE_PACE_GRACE_TICKS = 10;
+    /** Wire animation IDs mirroring SoccerAnimationState.Action without coupling common server to client classes. */
+    public static final byte ANIM_DRIBBLE_TAP = 1;
+    public static final byte ANIM_CUTBACK = 2;
+    public static final byte ANIM_CHARGE_WINDUP = 3;
+    public static final byte ANIM_KICK_SHOOT = 4;
+    public static final byte ANIM_KICK_LOB = 5;
+    public static final byte ANIM_KICK_PASS = 6;
+    public static final byte ANIM_TACKLE_LUNGE = 7;
+    public static final byte ANIM_HEADER = 8;
+    public static final byte ANIM_GK_DIVE = 9;
+
+    public static final int PLAYER_TACKLE_COOLDOWN_TICKS = 24;
 
     /** Soft-dependency bridge implemented exclusively by {@code compat-maid/soccer/}. */
     public interface SoccerMaidBridge {
@@ -96,7 +110,9 @@ public final class Soccer {
 
     private static final Set<SoccerGoalNetBlockEntity> SERVER_GOALS = ConcurrentHashMap.newKeySet();
     private static final Set<SoccerGoalNetBlockEntity> CLIENT_GOALS = ConcurrentHashMap.newKeySet();
-    private static final Map<UUID, Integer> DRIBBLE_PACE_GRACE = new ConcurrentHashMap<UUID, Integer>();
+    private static final Map<UUID, Integer> SOCCER_SPEED_GRACE = new ConcurrentHashMap<UUID, Integer>();
+    private static final Set<UUID> MANAGED_SPEED_PLAYERS = ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, Long> TACKLE_COOLDOWN_UNTIL = new ConcurrentHashMap<UUID, Long>();
 
     private static boolean registered;
 
@@ -169,49 +185,84 @@ public final class Soccer {
     }
 
     public static void markPlayerCarrying(UUID playerId) {
-        if (playerId != null) {
-            DRIBBLE_PACE_GRACE.put(playerId, Integer.valueOf(DRIBBLE_PACE_GRACE_TICKS));
+        markPlayerSoccerActive(playerId, SoccerSpeedPolicy.DRIBBLE_ACTIVE_GRACE_TICKS);
+    }
+
+    public static void markPlayerSoccerActive(UUID playerId, int graceTicks) {
+        if (playerId == null || graceTicks <= 0) {
+            return;
+        }
+        SOCCER_SPEED_GRACE.compute(playerId, (k, prev) ->
+                Integer.valueOf(prev == null ? graceTicks : Math.max(prev.intValue(), graceTicks)));
+    }
+
+    public static void revokeMatchSpeedInPitch(ServerWorld world, SoccerFieldSpec spec) {
+        if (world == null || spec == null) {
+            return;
+        }
+        for (ServerPlayerEntity p : world.getPlayers()) {
+            if (p != null && spec.isInsidePitchOrGoals(p.getX(), p.getY(), p.getZ(), 4.0)) {
+                SOCCER_SPEED_GRACE.remove(p.getUuid());
+                clearManagedSoccerSpeed(p);
+            }
         }
     }
 
-    public static double dribblePaceModifier() {
-        return DRIBBLE_PACE_MODIFIER;
-    }
-
-    private static void updatePlayerDribblePace(ServerPlayerEntity player) {
+    private static void clearManagedSoccerSpeed(ServerPlayerEntity player) {
         if (player == null) {
             return;
         }
         UUID id = player.getUuid();
-        Integer left = DRIBBLE_PACE_GRACE.get(id);
-        boolean apply = false;
+        boolean managed = MANAGED_SPEED_PLAYERS.contains(id);
+        StatusEffectInstance existing = player.getStatusEffect(StatusEffects.SPEED);
+        boolean hasSpeed = existing != null;
+        boolean playerPotionParticles = existing != null && existing.shouldShowParticles();
+        if (!playerPotionParticles && SoccerSpeedPolicy.shouldClearManagedSpeed(
+                false, managed, hasSpeed,
+                hasSpeed ? existing.getAmplifier() : -1,
+                hasSpeed ? existing.getDuration() : 0)) {
+            player.removeStatusEffect(StatusEffects.SPEED);
+        }
+        MANAGED_SPEED_PLAYERS.remove(id);
+    }
+
+    private static void updatePlayerSoccerSpeed(ServerPlayerEntity player) {
+        if (player == null || player.isSpectator() || !player.isAlive()) {
+            return;
+        }
+        UUID id = player.getUuid();
+        Integer left = SOCCER_SPEED_GRACE.get(id);
+        boolean active = false;
         if (left != null) {
             if (left.intValue() > 1) {
-                DRIBBLE_PACE_GRACE.put(id, Integer.valueOf(left.intValue() - 1));
-                apply = true;
+                SOCCER_SPEED_GRACE.put(id, Integer.valueOf(left.intValue() - 1));
+                active = true;
             } else {
-                DRIBBLE_PACE_GRACE.remove(id);
+                SOCCER_SPEED_GRACE.remove(id);
             }
         }
-        EntityAttributeInstance attr = player.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
-        if (attr == null) {
-            return;
-        }
-        EntityAttributeModifier existing = attr.getModifier(DRIBBLE_PACE_MODIFIER_ID);
-        if (!apply) {
-            if (existing != null) {
-                attr.removeModifier(DRIBBLE_PACE_MODIFIER_ID);
+        StatusEffectInstance existing = player.getStatusEffect(StatusEffects.SPEED);
+        boolean hasSpeed = existing != null;
+        int existingAmp = hasSpeed ? existing.getAmplifier() : -1;
+        int existingDur = hasSpeed ? existing.getDuration() : 0;
+        if (active) {
+            if (SoccerSpeedPolicy.shouldApplySpeed(true, hasSpeed, existingAmp, existingDur)) {
+                player.addStatusEffect(new StatusEffectInstance(
+                        StatusEffects.SPEED,
+                        SoccerSpeedPolicy.SPEED_DURATION_TICKS,
+                        SoccerSpeedPolicy.SPEED_AMPLIFIER,
+                        false,
+                        false,
+                        true));
+                MANAGED_SPEED_PLAYERS.add(id);
             }
-            return;
-        }
-        if (existing == null || Math.abs(existing.value() - DRIBBLE_PACE_MODIFIER) > 1.0e-6) {
-            if (existing != null) {
-                attr.removeModifier(DRIBBLE_PACE_MODIFIER_ID);
+        } else if (MANAGED_SPEED_PLAYERS.contains(id)) {
+            boolean playerPotionParticles = hasSpeed && existing.shouldShowParticles();
+            if (!playerPotionParticles && SoccerSpeedPolicy.shouldClearManagedSpeed(
+                    false, true, hasSpeed, existingAmp, existingDur)) {
+                player.removeStatusEffect(StatusEffects.SPEED);
             }
-            attr.addTemporaryModifier(new EntityAttributeModifier(
-                    DRIBBLE_PACE_MODIFIER_ID,
-                    DRIBBLE_PACE_MODIFIER,
-                    EntityAttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+            MANAGED_SPEED_PLAYERS.remove(id);
         }
     }
 
@@ -421,7 +472,7 @@ public final class Soccer {
                             SoccerFieldSpec.Preset.byId(presetId),
                             pitchCenter.getX() + 0.5, pitchCenter.getY(), pitchCenter.getZ() + 0.5, alongX);
                 }
-                return SoccerBallEntity.findNearestField(world, Vec3d.ofCenter(boardPos), 48.0);
+                return SoccerBallEntity.findNearestField(world, Vec3d.ofCenter(boardPos), 72.0);
             }
         });
     }
@@ -471,17 +522,19 @@ public final class Soccer {
             if (isSoccerItem(player)) {
                 return false;
             }
-            // Protect turf/ground blocks when playing bare-handed on a pitch or right next to a free ball.
+            // Protect turf/ground blocks when playing bare-handed on any bound pitch or right next to a free ball.
             if (player.getMainHandStack().isEmpty()) {
-                SoccerBallEntity ball = findNearbyBall(player, 24.0);
-                if (ball != null) {
-                    if (ball.isFieldBound() && ball.fieldSpec().isInsidePitchOrGoals(
-                            player.getX(), player.getY(), player.getZ(), 1.5)) {
+                for (SoccerGoalNetBlockEntity goal : trackedGoals(world)) {
+                    if (goal != null && !goal.isRemoved() && goal.getWorld() == world
+                            && world.isChunkLoaded(goal.getPos())
+                            && goal.fieldSpec().isInsidePitchOrGoals(
+                                    player.getX(), player.getY(), player.getZ(), 1.5)) {
                         return false;
                     }
-                    if (!ball.isFieldBound() && ball.squaredDistanceTo(player) <= 4.5 * 4.5) {
-                        return false;
-                    }
+                }
+                SoccerBallEntity ball = findNearbyBall(player, 5.0);
+                if (ball != null && !ball.isFieldBound() && ball.squaredDistanceTo(player) <= 4.5 * 4.5) {
+                    return false;
                 }
             }
             return true;
@@ -489,7 +542,7 @@ public final class Soccer {
 
         BallSportsServices.PLATFORM.registerEndServerTick(server -> {
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
-                updatePlayerDribblePace(p);
+                updatePlayerSoccerSpeed(p);
             }
         });
 
@@ -497,19 +550,19 @@ public final class Soccer {
             if (player == null || player.getWorld() == null) {
                 return;
             }
-            DRIBBLE_PACE_GRACE.remove(player.getUuid());
-            EntityAttributeInstance attr = player.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
-            if (attr != null && attr.getModifier(DRIBBLE_PACE_MODIFIER_ID) != null) {
-                attr.removeModifier(DRIBBLE_PACE_MODIFIER_ID);
-            }
-            SoccerBallEntity ball = findNearbyBall(player, 64.0);
+            SOCCER_SPEED_GRACE.remove(player.getUuid());
+            TACKLE_COOLDOWN_UNTIL.remove(player.getUuid());
+            clearManagedSoccerSpeed(player);
+            SoccerBallEntity ball = findNearbyBall(player, 96.0);
             if (ball != null) {
                 ball.onPlayerDisconnect(player.getUuid());
             }
         });
 
         BallSportsServices.PLATFORM.registerServerStopping(server -> {
-            DRIBBLE_PACE_GRACE.clear();
+            SOCCER_SPEED_GRACE.clear();
+            MANAGED_SPEED_PLAYERS.clear();
+            TACKLE_COOLDOWN_UNTIL.clear();
             SoccerMaidBridge bridge = maidBridge;
             if (bridge != null) {
                 bridge.onServerStopping();
@@ -540,22 +593,40 @@ public final class Soccer {
                 || !Float.isFinite(rawPitchDeg) || !Float.isFinite(rawYawDeg)) {
             return;
         }
-        net.minecraft.entity.Entity entity = entityId >= 0 ? player.getWorld().getEntityById(entityId) : null;
+        if (actionId == ACTION_CHARGE_SYNC) {
+            broadcastAnim(player, ANIM_CHARGE_WINDUP, rawCharge, (byte) 1);
+            return;
+        }
+        Entity entity = entityId >= 0 ? player.getWorld().getEntityById(entityId) : null;
         SoccerBallEntity ball = entity instanceof SoccerBallEntity
                 ? (SoccerBallEntity) entity
-                : findNearbyBall(player, actionId == ACTION_CONTEXT_CALL ? 36.0 : 5.0);
+                : findNearbyBall(player, actionId == ACTION_CONTEXT_CALL ? 80.0 : 5.0);
         if (ball == null || !ball.isAlive() || ball.getWorld() != player.getWorld()) {
             return;
         }
         if (actionId == ACTION_CONTEXT_CALL) {
-            if (ball.squaredDistanceTo(player) <= 40.0 * 40.0) {
+            if (ball.squaredDistanceTo(player) <= 84.0 * 84.0) {
                 ball.handleContextCall(player);
             }
             return;
         }
+        if (actionId == ACTION_TACKLE) {
+            long now = player.getWorld().getTime();
+            Long cdUntil = TACKLE_COOLDOWN_UNTIL.get(player.getUuid());
+            if (cdUntil != null && now < cdUntil.longValue()) {
+                return;
+            }
+            if (ball.squaredDistanceTo(player) > 4.2 * 4.2) {
+                return;
+            }
+            TACKLE_COOLDOWN_UNTIL.put(player.getUuid(), Long.valueOf(now + PLAYER_TACKLE_COOLDOWN_TICKS));
+            Vec3d look = Vec3d.fromPolar(0.0F, rawYawDeg);
+            ball.handlePlayerTackle(player, look.x, look.z);
+            return;
+        }
         double distSq = ball.squaredDistanceTo(player);
         boolean isCarrier = player.getUuid().equals(ball.carrierUuid());
-        if (!isCarrier && distSq > 4.2 * 4.2) {
+        if (!isCarrier && distSq > 4.4 * 4.4) {
             return;
         }
         float charge = Math.max(0.0F, Math.min(1.0F, rawCharge));
@@ -563,6 +634,34 @@ public final class Soccer {
         SoccerPossessionState.KickAction action = SoccerPossessionState.KickAction.byId(actionId);
         Vec3d look = Vec3d.fromPolar(0.0F, rawYawDeg);
         ball.handleKickAction(player, action, charge, look.x, look.z, rawPitchDeg, swipe);
+    }
+
+    /** Lightweight S2C broadcast of player/maid soccer skeleton animation events. */
+    public static void broadcastAnim(Entity actor, byte actionId, float intensity, byte footFlag) {
+        if (actor == null || actor.getWorld() == null || actor.getWorld().isClient) {
+            return;
+        }
+        int actorId = actor.getId();
+        boolean sentToSelf = false;
+        for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(actor)) {
+            if (p == actor) {
+                sentToSelf = true;
+            }
+            BallSportsServices.PLATFORM.sendToPlayer(p, ANIM_CHANNEL, buf -> {
+                buf.writeVarInt(actorId);
+                buf.writeByte(actionId);
+                buf.writeFloat(intensity);
+                buf.writeByte(footFlag);
+            });
+        }
+        if (!sentToSelf && actor instanceof ServerPlayerEntity) {
+            BallSportsServices.PLATFORM.sendToPlayer((ServerPlayerEntity) actor, ANIM_CHANNEL, buf -> {
+                buf.writeVarInt(actorId);
+                buf.writeByte(actionId);
+                buf.writeFloat(intensity);
+                buf.writeByte(footFlag);
+            });
+        }
     }
 
     public static void broadcastMotion(SoccerBallEntity ball) {

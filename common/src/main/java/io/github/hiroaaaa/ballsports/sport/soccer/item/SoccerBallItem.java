@@ -64,7 +64,7 @@ public final class SoccerBallItem extends Item {
         }
 
         ServerWorld sw = (ServerWorld) world;
-        SoccerFieldSpec nearPitch = SoccerBallEntity.findNearestField(sw, player.getPos(), 40.0);
+        SoccerFieldSpec nearPitch = SoccerBallEntity.findNearestField(sw, player.getPos(), 72.0);
         boolean playerOnPitch = nearPitch != null
                 && nearPitch.isInsidePitchOrGoals(player.getX(), player.getY(), player.getZ(), 4.0);
 
@@ -126,7 +126,7 @@ public final class SoccerBallItem extends Item {
             return TypedActionResult.success(stack);
         }
         ServerWorld sw = (ServerWorld) world;
-        SoccerFieldSpec nearPitch = SoccerBallEntity.findNearestField(sw, player.getPos(), 40.0);
+        SoccerFieldSpec nearPitch = SoccerBallEntity.findNearestField(sw, player.getPos(), 72.0);
         boolean playerOnPitch = nearPitch != null
                 && nearPitch.isInsidePitchOrGoals(player.getX(), player.getY(), player.getZ(), 4.0);
 
@@ -176,7 +176,7 @@ public final class SoccerBallItem extends Item {
     }
 
     private static SoccerBallEntity ensureBoundBall(ServerWorld sw, PlayerEntity player, SoccerFieldSpec spec) {
-        SoccerBallEntity ball = Soccer.findNearbyBall(player, 64.0);
+        SoccerBallEntity ball = Soccer.findNearbyBall(player, 96.0);
         if (ball == null) {
             Vec3d spawnPos = new Vec3d(spec.originX, spec.originY, spec.originZ);
             if (!LoadedArea.loaded(sw, new Box(spawnPos, spawnPos).expand(0.5))) {

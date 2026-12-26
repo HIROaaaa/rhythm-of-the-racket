@@ -124,14 +124,19 @@ public final class SoccerHud {
         if (SoccerClient.isCharging()) {
             float ratio = SoccerClient.chargeRatio();
             boolean pass = SoccerClient.isChargingPass();
+            boolean lob = SoccerClient.isChargingLob();
             int fillW = Math.round(BAR_W * ratio);
             int color = pass
                     ? 0xFF38E58D
-                    : (ratio < 0.5F ? 0xFF38BDF8 : (ratio < 0.85F ? 0xFFFFC83D : 0xFFFF5A4E));
+                    : (lob
+                    ? 0xFFC494FF
+                    : (ratio < 0.5F ? 0xFF38BDF8 : (ratio < 0.85F ? 0xFFFFC83D : 0xFFFF5A4E)));
             ctx.fill(barX - 1, barY - 1, barX + BAR_W + 1, barY + BAR_H + 1, 0xCC0B111B);
             ctx.fill(barX, barY, barX + fillW, barY + BAR_H, color);
-            Text label = Text.translatable(pass ? "hud.ballsports.soccer.pass_charge" : "hud.ballsports.soccer.shoot_charge",
-                    Math.round(ratio * 100.0F));
+            String chargeKey = pass
+                    ? "hud.ballsports.soccer.pass_charge"
+                    : (lob ? "hud.ballsports.soccer.lob_charge" : "hud.ballsports.soccer.shoot_charge");
+            Text label = Text.translatable(chargeKey, Math.round(ratio * 100.0F));
             ctx.drawCenteredTextWithShadow(mc.textRenderer, label, centerX, barY - 11, 0xFFFFFFFF);
         }
 
@@ -161,14 +166,33 @@ public final class SoccerHud {
             int infoY = SoccerClient.isCharging() ? barY - 22 : barY - 2;
             ctx.drawCenteredTextWithShadow(mc.textRenderer, info, centerX, infoY, modeColor);
 
-            if (!SoccerClient.isCharging()
-                    && (ball.matchModeId() == SoccerMatchMode.Mode.MATCH_3V3.id
-                    || ball.matchModeId() == SoccerMatchMode.Mode.MATCH_5V5.id)
-                    && mc.player.getMainHandStack().isEmpty()
-                    && ball.squaredDistanceTo(mc.player) > 16.0) {
-                ctx.drawCenteredTextWithShadow(mc.textRenderer,
-                        Text.translatable("hud.ballsports.soccer.context_hint"),
-                        centerX, infoY - 11, 0xFF94A3B8);
+            if (!SoccerClient.isCharging()) {
+                String hintKey = null;
+                int hintColor = 0xFF94A3B8;
+                if (SoccerClient.isTargetingScoreboard(mc)) {
+                    hintKey = "hud.ballsports.soccer.hint_scoreboard";
+                    hintColor = 0xFFFDE047;
+                } else if (SoccerClient.isTackleTarget(mc, ball)) {
+                    hintKey = "hud.ballsports.soccer.hint_tackle";
+                    hintColor = 0xFFFCA5A5;
+                } else if (SoccerClient.isAerialTarget(mc, ball)) {
+                    hintKey = "hud.ballsports.soccer.hint_aerial";
+                    hintColor = 0xFF7DD3FC;
+                } else if (ball.carrierEntityId() == mc.player.getId()
+                        || (ball.carrierEntityId() < 0 && ball.squaredDistanceTo(mc.player) <= 16.0)) {
+                    hintKey = "hud.ballsports.soccer.hint_carry";
+                    hintColor = 0xFFCBD5E1;
+                } else if (ball.isMatchActive()
+                        && (ball.matchModeId() == SoccerMatchMode.Mode.MATCH_3V3.id
+                        || ball.matchModeId() == SoccerMatchMode.Mode.MATCH_5V5.id)
+                        && mc.player.getMainHandStack().isEmpty()) {
+                    hintKey = "hud.ballsports.soccer.context_hint";
+                }
+                if (hintKey != null) {
+                    ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                            Text.translatable(hintKey),
+                            centerX, infoY - 11, hintColor);
+                }
             }
         }
         return true;

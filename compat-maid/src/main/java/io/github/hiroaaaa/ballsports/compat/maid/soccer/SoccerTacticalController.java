@@ -315,7 +315,7 @@ public final class SoccerTacticalController {
             double sideBias = a.role.lateralSign();
             double w;
             if (sideBias != 0.0) {
-                w = clamp(sideBias * Math.min(5.8, maxLat * 0.46) + ball.w * 0.22, -maxLat * 0.84, maxLat * 0.84);
+                w = clamp(sideBias * Math.min(8.5, maxLat * 0.48) + ball.w * 0.22, -maxLat * 0.84, maxLat * 0.84);
             } else {
                 w = clamp(ball.w * 0.38, -maxLat * 0.72, maxLat * 0.72);
             }
@@ -334,7 +334,7 @@ public final class SoccerTacticalController {
                     : (phase == TeamPhase.TRANSITION ? ball.u : ownGoalU + attackDir * field.length * 0.45);
             double u = clamp(midBase, -field.halfLength + 5.0, field.halfLength - 4.5);
             double channel = sideBias != 0.0 ? sideBias : (ball.w >= 0.0 ? -1.0 : 1.0);
-            double w = clamp(channel * Math.min(8.2, maxLat * 0.68), -maxLat, maxLat);
+            double w = clamp(channel * Math.min(12.0, maxLat * 0.68), -maxLat, maxLat);
             return new double[]{u, w};
         }
 
@@ -343,10 +343,10 @@ public final class SoccerTacticalController {
                 ? a.role.lateralSign()
                 : (ball.w >= 0.0 ? -1.0 : 1.0);
         double baseU = phase == TeamPhase.ATTACKING
-                ? ball.u + attackDir * 5.8
-                : (phase == TeamPhase.TRANSITION ? ball.u + attackDir * 3.5 : ownGoalU + attackDir * (field.length * 0.56));
+                ? ball.u + attackDir * Math.min(8.5, field.length * 0.16)
+                : (phase == TeamPhase.TRANSITION ? ball.u + attackDir * 4.5 : ownGoalU + attackDir * (field.length * 0.56));
         double u = clamp(baseU, -field.halfLength + 4.5, field.halfLength - 3.5);
-        double w = clamp(wingSign * Math.min(6.2, maxLat * 0.56), -maxLat, maxLat);
+        double w = clamp(wingSign * Math.min(9.5, maxLat * 0.56), -maxLat, maxLat);
         return new double[]{u, w};
     }
 

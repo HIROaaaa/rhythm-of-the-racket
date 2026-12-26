@@ -22,10 +22,10 @@ import java.util.UUID;
  * - Decisive anti-deadlock wing/downfield clearance when stuck in a clump
  */
 public final class SoccerRoleExecutor {
-    public static final double FW_SHOOT_RANGE = 12.0;
-    public static final double FW_5V5_SHOOT_RANGE = 14.5;
-    public static final double GK_SAVE_REACH_MAX = 2.05;
-    public static final double GK_BASE_SAVE_HEIGHT = 2.20;
+    public static final double FW_SHOOT_RANGE = 15.0;
+    public static final double FW_5V5_SHOOT_RANGE = 18.5;
+    public static final double GK_SAVE_REACH_MAX = 2.15;
+    public static final double GK_BASE_SAVE_HEIGHT = 2.35;
 
     public static final double JOCKEY_MIN_DIST = 1.80;
     public static final double JOCKEY_TARGET_DIST = 2.10;
@@ -165,7 +165,7 @@ public final class SoccerRoleExecutor {
         if (hasBall && forceClearance) {
             // Break close-range stalemate decisively toward the open sideline / downfield!
             double clearW = self.w >= 0.0 ? -0.65 : 0.65;
-            return new ExecutionOrder(self.u + attackDir * 2.5, self.w + clearW * 3.0, 0.95, false, false,
+            return new ExecutionOrder(self.u + attackDir * 2.5, self.w + clearW * 3.0, 1.05, false, false,
                     KickIntent.CLEAR, attackDir, clearW, 0.72F, -6.0, false, false);
         }
 
@@ -198,7 +198,7 @@ public final class SoccerRoleExecutor {
                 }
             }
         }
-        return new ExecutionOrder(self.u + avoidU, self.w + avoidW, 0.85, false, true,
+        return new ExecutionOrder(self.u + avoidU, self.w + avoidW, 0.94, false, true,
                 KickIntent.NONE, oppGoalU - self.u, -self.w * 0.25, 0.0F, 0.0, false, false);
     }
 
@@ -242,7 +242,7 @@ public final class SoccerRoleExecutor {
         boolean shotIncoming = ((ownGoalU - ball.u) * ball.vu > 0.0) && ballHorizSpd > 6.0
                 && Math.abs(ball.u - ownGoalU) < field.penaltyAreaDepth + 6.5;
         boolean attemptSave = shotIncoming && ballDist <= GK_SAVE_REACH_MAX + 0.5;
-        return new ExecutionOrder(anchorU, targetW, shotIncoming ? 1.22 : 0.92,
+        return new ExecutionOrder(anchorU, targetW, shotIncoming ? 1.34 : 1.02,
                 shotIncoming, false, KickIntent.NONE, ball.u - self.u, ball.w - self.w, 0.0F, 0.0, false, attemptSave);
     }
 
@@ -279,12 +279,12 @@ public final class SoccerRoleExecutor {
         }
 
         if (order != null && order.primaryPresser) {
-            return buildJockeyOrPressOrder(self, ball, ownGoalU, oppGoalU, 0.94, canTackleNow);
+            return buildJockeyOrPressOrder(self, ball, ownGoalU, oppGoalU, 1.08, canTackleNow);
         }
         double targetU = order != null ? order.anchorU : self.u;
         double targetW = order != null ? order.anchorW : self.w;
         double moveDist = Math.hypot(targetU - self.u, targetW - self.w);
-        return new ExecutionOrder(targetU, targetW, moveDist > 5.0 ? 0.98 : 0.86,
+        return new ExecutionOrder(targetU, targetW, moveDist > 6.0 ? 1.12 : 0.96,
                 false, false, KickIntent.NONE, ball.u - self.u, ball.w - self.w, 0.0F, 0.0, false, false);
     }
 
@@ -314,9 +314,9 @@ public final class SoccerRoleExecutor {
                     double leadU = caller.u + caller.vu * 0.38;
                     double leadW = caller.w + caller.vw * 0.38;
                     double dist = Math.hypot(leadU - self.u, leadW - self.w);
-                    if (dist >= 2.2 && dist <= 26.0) {
-                        float charge = (float) clamp((dist - 3.0) / 13.0, 0.25, 0.88);
-                        return new ExecutionOrder(leadU, leadW, 0.94, false, false,
+                    if (dist >= 2.2 && dist <= 38.0) {
+                        float charge = (float) clamp((dist - 3.0) / 16.0, 0.25, 0.92);
+                        return new ExecutionOrder(leadU, leadW, 1.06, false, false,
                                 KickIntent.PASS, leadU - self.u, leadW - self.w, charge, 2.0, false, false);
                     }
                 }
@@ -355,20 +355,20 @@ public final class SoccerRoleExecutor {
 
             // Priority 5: advance along wing channel toward opponent box.
             double laneW = self.role.lateralSign() != 0.0
-                    ? self.role.lateralSign() * Math.min(5.0, field.halfWidth * 0.4)
+                    ? self.role.lateralSign() * Math.min(8.5, field.halfWidth * 0.48)
                     : self.w * 0.55;
-            return new ExecutionOrder(oppGoalU - attackDir * 6.0, laneW, 0.98, false, false,
+            return new ExecutionOrder(oppGoalU - attackDir * 7.0, laneW, 1.14, false, false,
                     KickIntent.NONE, oppGoalU - self.u, laneW - self.w, 0.0F, 0.0, false, false);
         }
 
         if (order != null && order.primaryPresser) {
-            return buildJockeyOrPressOrder(self, ball, ownGoalU, oppGoalU, 0.98, canTackleNow);
+            return buildJockeyOrPressOrder(self, ball, ownGoalU, oppGoalU, 1.12, canTackleNow);
         }
 
-        double targetU = order != null ? order.anchorU : (ball.u + attackDir * 4.5);
+        double targetU = order != null ? order.anchorU : (ball.u + attackDir * 5.5);
         double targetW = order != null ? order.anchorW : self.w;
         boolean attacking = order != null && order.phase == TeamPhase.ATTACKING;
-        return new ExecutionOrder(targetU, targetW, attacking ? 0.98 : 0.88,
+        return new ExecutionOrder(targetU, targetW, attacking ? 1.12 : 1.00,
                 false, false, KickIntent.NONE, ball.u - self.u, ball.w - self.w, 0.0F, 0.0, false, false);
     }
 
@@ -424,7 +424,7 @@ public final class SoccerRoleExecutor {
                 continue;
             }
             double dist = Math.hypot(a.u - self.u, a.w - self.w);
-            if (dist < 2.2 || dist > 28.0) {
+            if (dist < 2.2 || dist > 38.0) {
                 continue;
             }
             double forwardGain = (a.u - self.u) * attackDir;

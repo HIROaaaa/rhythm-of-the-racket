@@ -134,7 +134,7 @@ public final class SoccerGoalNetBlockEntity extends BlockEntity {
     public Box computeRenderBoundingBox() {
         SoccerFieldSpec spec = fieldSpec();
         if (cachedRenderBox == null) {
-            double[] b = spec.goalRenderBounds(goalSide, 1.5);
+            double[] b = spec.goalRenderBounds(goalSide, 2.0);
             cachedRenderBox = new Box(b[0], b[1], b[2], b[3], b[4], b[5]);
         }
         return cachedRenderBox;

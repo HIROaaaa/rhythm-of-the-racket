@@ -620,12 +620,18 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 					Text.literal(board.getSoccerRosterPreview(true, emptyStr)), 78, 86, 0xFFDDDDDD);
 			context.drawCenteredTextWithShadow(this.textRenderer,
 					Text.literal(board.getSoccerRosterPreview(false, emptyStr)), 226, 86, 0xFFDDDDDD);
-			context.drawCenteredTextWithShadow(this.textRenderer,
-					Text.translatable(board.isReadyA() ? "gui.ballsports.scoreboard.ready_done" : "gui.ballsports.scoreboard.not_ready"),
-					78, 98, board.isReadyA() ? 0xFF55FF55 : 0xFFAAAAAA);
-			context.drawCenteredTextWithShadow(this.textRenderer,
-					Text.translatable(board.isReadyB() ? "gui.ballsports.scoreboard.ready_done" : "gui.ballsports.scoreboard.not_ready"),
-					226, 98, board.isReadyB() ? 0xFF55FF55 : 0xFFAAAAAA);
+			if (board.getPhase() == ScoreboardBlockEntity.PHASE_MATCH_OVER && !board.getWinnerName().isEmpty()) {
+				context.drawCenteredTextWithShadow(this.textRenderer,
+						Text.translatable("gui.ballsports.scoreboard.winner", board.getWinnerName()).formatted(Formatting.GOLD),
+						this.backgroundWidth / 2, 98, 0xFFFFFF);
+			} else {
+				context.drawCenteredTextWithShadow(this.textRenderer,
+						Text.translatable(board.isReadyA() ? "gui.ballsports.scoreboard.ready_done" : "gui.ballsports.scoreboard.not_ready"),
+						78, 98, board.isReadyA() ? 0xFF55FF55 : 0xFFAAAAAA);
+				context.drawCenteredTextWithShadow(this.textRenderer,
+						Text.translatable(board.isReadyB() ? "gui.ballsports.scoreboard.ready_done" : "gui.ballsports.scoreboard.not_ready"),
+						226, 98, board.isReadyB() ? 0xFF55FF55 : 0xFFAAAAAA);
+			}
 			return;
 		}
 		context.drawCenteredTextWithShadow(this.textRenderer,

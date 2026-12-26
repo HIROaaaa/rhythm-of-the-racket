@@ -1,30 +1,84 @@
 package io.github.hiroaaaa.ballsports.sport.soccer.client;
 
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.soccer.Soccer;
+import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlock;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
 import io.github.hiroaaaa.ballsports.sport.soccer.entity.SoccerBallEntity;
+import net.minecraft.block.AbstractChestBlock;
+import net.minecraft.block.AbstractFurnaceBlock;
+import net.minecraft.block.AbstractSignBlock;
+import net.minecraft.block.AnvilBlock;
+import net.minecraft.block.BarrelBlock;
+import net.minecraft.block.BeaconBlock;
+import net.minecraft.block.BedBlock;
+import net.minecraft.block.BellBlock;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.BrewingStandBlock;
+import net.minecraft.block.ButtonBlock;
+import net.minecraft.block.CakeBlock;
+import net.minecraft.block.CandleBlock;
+import net.minecraft.block.CartographyTableBlock;
+import net.minecraft.block.ChiseledBookshelfBlock;
+import net.minecraft.block.ComparatorBlock;
+import net.minecraft.block.ComposterBlock;
+import net.minecraft.block.CrafterBlock;
+import net.minecraft.block.CraftingTableBlock;
+import net.minecraft.block.DaylightDetectorBlock;
+import net.minecraft.block.DecoratedPotBlock;
+import net.minecraft.block.DispenserBlock;
+import net.minecraft.block.DoorBlock;
+import net.minecraft.block.DragonEggBlock;
+import net.minecraft.block.EnchantingTableBlock;
+import net.minecraft.block.EnderChestBlock;
+import net.minecraft.block.FenceGateBlock;
+import net.minecraft.block.FletchingTableBlock;
+import net.minecraft.block.FlowerPotBlock;
+import net.minecraft.block.GrindstoneBlock;
+import net.minecraft.block.HopperBlock;
+import net.minecraft.block.LecternBlock;
+import net.minecraft.block.LeverBlock;
+import net.minecraft.block.LoomBlock;
+import net.minecraft.block.NoteBlock;
+import net.minecraft.block.RepeaterBlock;
+import net.minecraft.block.RespawnAnchorBlock;
+import net.minecraft.block.ShulkerBoxBlock;
+import net.minecraft.block.SmithingTableBlock;
+import net.minecraft.block.StonecutterBlock;
+import net.minecraft.block.SweetBerryBushBlock;
+import net.minecraft.block.TrapdoorBlock;
+import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 /**
  * Client-side soccer input, zero-delay charge-release kick dispatch, yaw-swipe curl detection,
- * turf-break protection, and S2C motion/net-deform reception.
+ * lob/header/volley/tackle actions, interactable-block passthrough, turf-break protection,
+ * and S2C motion/net-deform/animation reception.
  */
 public final class SoccerClient {
     public static final int SHOOT_MAX_CHARGE_TICKS = 18;
     public static final int PASS_MAX_CHARGE_TICKS = 10;
+    public static final int LOB_MAX_CHARGE_TICKS = 14;
 
     private static boolean chargingShoot;
+    private static boolean chargingLob;
     private static boolean chargingPass;
     private static int chargeTicks;
     private static int targetBallId = -1;
     private static int togglePresetCooldown;
+    private static int tackleCooldown;
+    private static boolean remoteChargeSent;
 
     private static float prevYaw = Float.NaN;
     private static final float[] YAW_DELTAS = new float[3];
@@ -82,35 +136,65 @@ public final class SoccerClient {
             });
         });
 
+        BallSportsServices.client().registerS2C(Soccer.ANIM_CHANNEL, buf -> {
+            int entityId = buf.readVarInt();
+            byte actionId = buf.readByte();
+            float intensity = buf.readFloat();
+            byte footFlag = buf.readByte();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (mc.world == null) return;
+                SoccerAnimationState.Action act = SoccerAnimationState.Action.byId(actionId);
+                if (act != SoccerAnimationState.Action.NONE) {
+                    SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime());
+                }
+            });
+        });
+
         BallSportsServices.client().registerEndClientTick(SoccerClient::tick);
         BallSportsServices.client().registerClientDisconnect(SoccerClient::reset);
     }
 
     public static void reset() {
         chargingShoot = false;
+        chargingLob = false;
         chargingPass = false;
         chargeTicks = 0;
         targetBallId = -1;
         togglePresetCooldown = 0;
+        tackleCooldown = 0;
+        remoteChargeSent = false;
         cachedHudBall = null;
         cachedActive = false;
         prevYaw = Float.NaN;
         for (int i = 0; i < YAW_DELTAS.length; i++) {
             YAW_DELTAS[i] = 0.0F;
         }
+        SoccerAnimationState.clear();
     }
 
     public static boolean isCharging() {
-        return chargingShoot || chargingPass;
+        return chargingShoot || chargingLob || chargingPass;
     }
 
     public static boolean isChargingPass() {
         return chargingPass;
     }
 
+    public static boolean isChargingLob() {
+        return chargingLob;
+    }
+
+    public static int targetBallId() {
+        return targetBallId;
+    }
+
     public static float chargeRatio() {
         if (chargingShoot) {
             return Math.min(1.0F, chargeTicks / (float) SHOOT_MAX_CHARGE_TICKS);
+        }
+        if (chargingLob) {
+            return Math.min(1.0F, chargeTicks / (float) LOB_MAX_CHARGE_TICKS);
         }
         if (chargingPass) {
             return Math.min(1.0F, chargeTicks / (float) PASS_MAX_CHARGE_TICKS);
@@ -118,7 +202,135 @@ public final class SoccerClient {
         return 0.0F;
     }
 
-    /** O(1) cached lookup of the nearest soccer ball (within 26 blocks), refreshed once per client tick. */
+    /** Pure block-class predicate guaranteeing right-clicks on scoreboards and interactable blocks always pass through. */
+    public static boolean shouldPassThroughBlockClass(Class<?> blockClass, boolean hasBlockEntity) {
+        if (blockClass == null) {
+            return false;
+        }
+        if (ScoreboardBlock.class.isAssignableFrom(blockClass)) {
+            return true;
+        }
+        if (SoccerGoalNetBlock.class.isAssignableFrom(blockClass)) {
+            return false;
+        }
+        if (hasBlockEntity) {
+            return true;
+        }
+        return CraftingTableBlock.class.isAssignableFrom(blockClass)
+                || AnvilBlock.class.isAssignableFrom(blockClass)
+                || CartographyTableBlock.class.isAssignableFrom(blockClass)
+                || FletchingTableBlock.class.isAssignableFrom(blockClass)
+                || GrindstoneBlock.class.isAssignableFrom(blockClass)
+                || LoomBlock.class.isAssignableFrom(blockClass)
+                || SmithingTableBlock.class.isAssignableFrom(blockClass)
+                || StonecutterBlock.class.isAssignableFrom(blockClass)
+                || DoorBlock.class.isAssignableFrom(blockClass)
+                || TrapdoorBlock.class.isAssignableFrom(blockClass)
+                || FenceGateBlock.class.isAssignableFrom(blockClass)
+                || ButtonBlock.class.isAssignableFrom(blockClass)
+                || LeverBlock.class.isAssignableFrom(blockClass)
+                || NoteBlock.class.isAssignableFrom(blockClass)
+                || RepeaterBlock.class.isAssignableFrom(blockClass)
+                || ComparatorBlock.class.isAssignableFrom(blockClass)
+                || CakeBlock.class.isAssignableFrom(blockClass)
+                || BedBlock.class.isAssignableFrom(blockClass)
+                || ComposterBlock.class.isAssignableFrom(blockClass)
+                || RespawnAnchorBlock.class.isAssignableFrom(blockClass)
+                || BellBlock.class.isAssignableFrom(blockClass)
+                || SweetBerryBushBlock.class.isAssignableFrom(blockClass)
+                || CandleBlock.class.isAssignableFrom(blockClass)
+                || FlowerPotBlock.class.isAssignableFrom(blockClass)
+                || DaylightDetectorBlock.class.isAssignableFrom(blockClass)
+                || DragonEggBlock.class.isAssignableFrom(blockClass)
+                || AbstractSignBlock.class.isAssignableFrom(blockClass)
+                || AbstractChestBlock.class.isAssignableFrom(blockClass)
+                || AbstractFurnaceBlock.class.isAssignableFrom(blockClass)
+                || ShulkerBoxBlock.class.isAssignableFrom(blockClass)
+                || HopperBlock.class.isAssignableFrom(blockClass)
+                || DispenserBlock.class.isAssignableFrom(blockClass)
+                || EnchantingTableBlock.class.isAssignableFrom(blockClass)
+                || BrewingStandBlock.class.isAssignableFrom(blockClass)
+                || BeaconBlock.class.isAssignableFrom(blockClass)
+                || LecternBlock.class.isAssignableFrom(blockClass)
+                || EnderChestBlock.class.isAssignableFrom(blockClass)
+                || BarrelBlock.class.isAssignableFrom(blockClass)
+                || ChiseledBookshelfBlock.class.isAssignableFrom(blockClass)
+                || DecoratedPotBlock.class.isAssignableFrom(blockClass)
+                || CrafterBlock.class.isAssignableFrom(blockClass);
+    }
+
+    public static boolean shouldPassThroughBlockUse(BlockState state, BlockEntity blockEntity) {
+        if (state == null) {
+            return false;
+        }
+        Block block = state.getBlock();
+        return shouldPassThroughBlockClass(block != null ? block.getClass() : null, blockEntity != null);
+    }
+
+    /** Pure decision gate for bare-handed off-ball RMB context calls (never intercepts post-match or interactive blocks). */
+    public static boolean shouldInterceptContextCall(byte matchModeId, int matchHudMeta,
+                                                     boolean targetingInteractableBlock) {
+        if (targetingInteractableBlock) {
+            return false;
+        }
+        if (matchModeId != SoccerMatchMode.Mode.MATCH_3V3.id
+                && matchModeId != SoccerMatchMode.Mode.MATCH_5V5.id) {
+            return false;
+        }
+        SoccerMatchMode.Phase phase = SoccerMatchMode.unpackPhase(matchHudMeta);
+        return phase != SoccerMatchMode.Phase.IDLE && phase != SoccerMatchMode.Phase.FINISHED;
+    }
+
+    public static boolean isTargetingInteractableBlock(MinecraftClient mc) {
+        if (mc == null || mc.world == null || !(mc.crosshairTarget instanceof BlockHitResult)) {
+            return false;
+        }
+        BlockHitResult hit = (BlockHitResult) mc.crosshairTarget;
+        if (hit.getType() != HitResult.Type.BLOCK) {
+            return false;
+        }
+        BlockPos pos = hit.getBlockPos();
+        if (!mc.world.isChunkLoaded(pos)) {
+            return false;
+        }
+        BlockState state = mc.world.getBlockState(pos);
+        BlockEntity be = LoadedBlocks.entity(mc.world, pos);
+        return shouldPassThroughBlockUse(state, be);
+    }
+
+    public static boolean isTargetingScoreboard(MinecraftClient mc) {
+        if (mc == null || mc.world == null || !(mc.crosshairTarget instanceof BlockHitResult)) {
+            return false;
+        }
+        BlockHitResult hit = (BlockHitResult) mc.crosshairTarget;
+        if (hit.getType() != HitResult.Type.BLOCK) {
+            return false;
+        }
+        BlockPos pos = hit.getBlockPos();
+        return mc.world.isChunkLoaded(pos) && mc.world.getBlockState(pos).getBlock() instanceof ScoreboardBlock;
+    }
+
+    public static boolean isTackleTarget(MinecraftClient mc, SoccerBallEntity ball) {
+        if (mc == null || mc.player == null || ball == null) {
+            return false;
+        }
+        int cid = ball.carrierEntityId();
+        return cid >= 0 && cid != mc.player.getId()
+                && ball.squaredDistanceTo(mc.player) <= 2.85 * 2.85;
+    }
+
+    public static boolean isAerialTarget(MinecraftClient mc, SoccerBallEntity ball) {
+        if (mc == null || mc.player == null || ball == null) {
+            return false;
+        }
+        if (ball.squaredDistanceTo(mc.player) > 3.1 * 3.1) {
+            return false;
+        }
+        double localY = ball.getY() - mc.player.getY();
+        return localY >= 0.72 && localY <= 2.45;
+    }
+
+    /** O(1) cached lookup of the nearest soccer ball (within 76 blocks), refreshed once per client tick. */
     public static SoccerBallEntity cachedHudBall(MinecraftClient mc) {
         if (mc == null || mc.world == null || mc.player == null) {
             return null;
@@ -132,7 +344,7 @@ public final class SoccerClient {
         if (mc == null || mc.player == null || mc.currentScreen != null) {
             return false;
         }
-        if (chargingShoot || chargingPass) {
+        if (chargingShoot || chargingLob || chargingPass) {
             return true;
         }
         if (Soccer.isSoccerItem(mc.player)) {
@@ -146,10 +358,10 @@ public final class SoccerClient {
             return null;
         }
         SoccerBallEntity cached = cachedHudBall(mc);
-        if (cached != null && cached.squaredDistanceTo(mc.player) <= 16.0) {
+        if (cached != null && cached.squaredDistanceTo(mc.player) <= 17.5) {
             return cached;
         }
-        return Soccer.findNearbyBall(mc.player, 4.0);
+        return Soccer.findNearbyBall(mc.player, 4.2);
     }
 
     public static boolean attack(MinecraftClient mc) {
@@ -177,8 +389,35 @@ public final class SoccerClient {
             // Still guard turf-breaking when inside pitch bare-handed or holding soccer ball.
             return active(mc);
         }
-        if (!chargingShoot) {
-            chargingShoot = true;
+        // Defending close to an opposing carrier: active standing tackle lunge!
+        if (isTackleTarget(mc, ball)) {
+            if (tackleCooldown <= 0) {
+                tackleCooldown = Soccer.PLAYER_TACKLE_COOLDOWN_TICKS;
+                if (mc.world != null) {
+                    SoccerAnimationState.trigger(mc.player.getId(), SoccerAnimationState.Action.TACKLE_LUNGE,
+                            0.92F, 0, mc.world.getTime());
+                }
+                sendRawAction(mc, ball.getId(), Soccer.ACTION_TACKLE, 0.0F, 0.0F);
+            }
+            return true;
+        }
+        // Airborne ball near head height (or jumping mid-air): crisp instant header!
+        double relY = ball.getY() - mc.player.getY();
+        if ((relY >= 1.25 || (!mc.player.isOnGround() && relY >= 0.72)) && relY <= 2.45
+                && ball.squaredDistanceTo(mc.player) <= 3.1 * 3.1) {
+            if (mc.world != null) {
+                SoccerAnimationState.trigger(mc.player.getId(), SoccerAnimationState.Action.HEADER,
+                        0.85F, 1, mc.world.getTime());
+            }
+            targetBallId = ball.getId();
+            sendKick(mc, SoccerPossessionState.KickAction.HEADER, 0.65F);
+            targetBallId = -1;
+            return true;
+        }
+        if (!chargingShoot && !chargingLob) {
+            boolean lob = mc.player.isSneaking();
+            chargingLob = lob;
+            chargingShoot = !lob;
             chargingPass = false;
             chargeTicks = 0;
             targetBallId = ball.getId();
@@ -188,6 +427,10 @@ public final class SoccerClient {
 
     public static boolean use(MinecraftClient mc) {
         if (mc == null || mc.player == null || mc.currentScreen != null) {
+            return false;
+        }
+        // Unconditionally allow ScoreboardBlock and all vanilla/modded interactable blocks (free, in-match, or post-match).
+        if (isTargetingInteractableBlock(mc)) {
             return false;
         }
         // Let SoccerBallItem and SoccerPitchBuilderItem run their own right-click reset/build/place actions!
@@ -208,14 +451,15 @@ public final class SoccerClient {
             if (!chargingPass) {
                 chargingPass = true;
                 chargingShoot = false;
+                chargingLob = false;
                 chargeTicks = 0;
                 targetBallId = ball.getId();
             }
             return true;
         }
-        // Context-sensitive bare-handed RMB away from ball during an active 3v3/5v5 match: call for pass or press!
+        // Context-sensitive bare-handed RMB away from ball ONLY during an actively playing 3v3/5v5 match.
         SoccerBallEntity hudBall = cachedHudBall(mc);
-        if (hudBall != null && (hudBall.matchModeId() == 1 || hudBall.matchModeId() == 3)) {
+        if (hudBall != null && shouldInterceptContextCall(hudBall.matchModeId(), hudBall.matchHudMeta(), false)) {
             sendContextCall(mc, hudBall.getId());
             return true;
         }
@@ -226,8 +470,18 @@ public final class SoccerClient {
         if (togglePresetCooldown > 0) {
             togglePresetCooldown--;
         }
+        if (tackleCooldown > 0) {
+            tackleCooldown--;
+        }
         if (mc == null || mc.player == null || mc.world == null || mc.currentScreen != null) {
+            if (remoteChargeSent && mc != null && mc.player != null) {
+                SoccerAnimationState.setCharge(mc.player.getId(), false, 0.0F, true,
+                        mc.world != null ? mc.world.getTime() : 0L);
+                sendRawAction(mc, -1, Soccer.ACTION_CHARGE_SYNC, -1.0F, 0.0F);
+                remoteChargeSent = false;
+            }
             chargingShoot = false;
+            chargingLob = false;
             chargingPass = false;
             chargeTicks = 0;
             cachedHudBall = null;
@@ -236,14 +490,13 @@ public final class SoccerClient {
             return;
         }
 
-        SoccerBallEntity nearby = Soccer.findNearbyBall(mc.player, 26.0);
+        SoccerBallEntity nearby = Soccer.findNearbyBall(mc.player, 76.0);
         cachedHudBall = nearby;
         if (nearby == null) {
             cachedActive = false;
         } else if (nearby.isFieldBound()) {
-            cachedActive = nearby.squaredDistanceTo(mc.player) <= 18.0 * 18.0
-                    && nearby.fieldSpec().isInsidePitchOrGoals(
-                            mc.player.getX(), mc.player.getY(), mc.player.getZ(), 1.5);
+            cachedActive = nearby.fieldSpec().isInsidePitchOrGoals(
+                    mc.player.getX(), mc.player.getY(), mc.player.getZ(), 2.0);
         } else {
             // Free ball off-field: protect ground blocks only when right beside the ball so mining stays natural.
             cachedActive = nearby.squaredDistanceTo(mc.player) <= 4.5 * 4.5;
@@ -258,24 +511,57 @@ public final class SoccerClient {
         }
         prevYaw = curYaw;
 
-        if (chargingShoot) {
+        long nowTick = mc.world.getTime();
+        if (chargingShoot || chargingLob) {
+            int cap = chargingLob ? LOB_MAX_CHARGE_TICKS : SHOOT_MAX_CHARGE_TICKS;
             if (mc.options.attackKey.isPressed()) {
-                chargeTicks = Math.min(SHOOT_MAX_CHARGE_TICKS, chargeTicks + 1);
+                chargeTicks = Math.min(cap, chargeTicks + 1);
+                float ratio = chargeRatio();
+                SoccerAnimationState.setCharge(mc.player.getId(), true, ratio, true, nowTick);
+                if (!remoteChargeSent || (chargeTicks % 4 == 0)) {
+                    sendRawAction(mc, -1, Soccer.ACTION_CHARGE_SYNC, ratio, 0.0F);
+                    remoteChargeSent = true;
+                }
             } else {
-                sendKick(mc, SoccerPossessionState.KickAction.SHOOT, chargeRatio());
+                SoccerPossessionState.KickAction kick = chargingLob
+                        ? SoccerPossessionState.KickAction.LOB
+                        : SoccerPossessionState.KickAction.SHOOT;
+                float ratio = chargeRatio();
+                SoccerAnimationState.setCharge(mc.player.getId(), false, 0.0F, true, nowTick);
+                SoccerAnimationState.trigger(mc.player.getId(),
+                        chargingLob ? SoccerAnimationState.Action.KICK_LOB : SoccerAnimationState.Action.KICK_SHOOT,
+                        0.48F + 0.52F * ratio, 1, nowTick);
+                sendKick(mc, kick, ratio);
                 chargingShoot = false;
+                chargingLob = false;
                 chargeTicks = 0;
                 targetBallId = -1;
+                remoteChargeSent = false;
             }
         } else if (chargingPass) {
             if (mc.options.useKey.isPressed()) {
                 chargeTicks = Math.min(PASS_MAX_CHARGE_TICKS, chargeTicks + 1);
+                float ratio = chargeRatio();
+                SoccerAnimationState.setCharge(mc.player.getId(), true, ratio * 0.65F, true, nowTick);
+                if (!remoteChargeSent || (chargeTicks % 4 == 0)) {
+                    sendRawAction(mc, -1, Soccer.ACTION_CHARGE_SYNC, ratio * 0.65F, 0.0F);
+                    remoteChargeSent = true;
+                }
             } else {
-                sendKick(mc, SoccerPossessionState.KickAction.PASS, chargeRatio());
+                float ratio = chargeRatio();
+                SoccerAnimationState.setCharge(mc.player.getId(), false, 0.0F, true, nowTick);
+                SoccerAnimationState.trigger(mc.player.getId(), SoccerAnimationState.Action.KICK_PASS,
+                        0.45F + 0.55F * ratio, 1, nowTick);
+                sendKick(mc, SoccerPossessionState.KickAction.PASS, ratio);
                 chargingPass = false;
                 chargeTicks = 0;
                 targetBallId = -1;
+                remoteChargeSent = false;
             }
+        } else if (remoteChargeSent) {
+            SoccerAnimationState.setCharge(mc.player.getId(), false, 0.0F, true, nowTick);
+            sendRawAction(mc, -1, Soccer.ACTION_CHARGE_SYNC, -1.0F, 0.0F);
+            remoteChargeSent = false;
         }
     }
 
@@ -287,6 +573,19 @@ public final class SoccerClient {
         return sum / YAW_DELTAS.length;
     }
 
+    private static void sendRawAction(MinecraftClient mc, int ballId, byte actionId, float charge, float swipe) {
+        final float pitch = mc.player.getPitch();
+        final float yaw = mc.player.getYaw();
+        BallSportsServices.PLATFORM.sendToServer(Soccer.ACTION_CHANNEL, buf -> {
+            buf.writeVarInt(ballId);
+            buf.writeByte(actionId);
+            buf.writeFloat(charge);
+            buf.writeFloat(swipe);
+            buf.writeFloat(pitch);
+            buf.writeFloat(yaw);
+        });
+    }
+
     private static void sendKick(MinecraftClient mc, SoccerPossessionState.KickAction action, float charge) {
         int id = targetBallId;
         if (id < 0) {
@@ -294,31 +593,11 @@ public final class SoccerClient {
             if (near == null) return;
             id = near.getId();
         }
-        final int ballId = id;
         final float safeCharge = Math.max(0.0F, Math.min(1.0F, charge));
-        final float swipe = smoothedYawSwipe();
-        final float pitch = mc.player.getPitch();
-        final float yaw = mc.player.getYaw();
-        BallSportsServices.PLATFORM.sendToServer(Soccer.ACTION_CHANNEL, buf -> {
-            buf.writeVarInt(ballId);
-            buf.writeByte(action.id);
-            buf.writeFloat(safeCharge);
-            buf.writeFloat(swipe);
-            buf.writeFloat(pitch);
-            buf.writeFloat(yaw);
-        });
+        sendRawAction(mc, id, (byte) action.id, safeCharge, smoothedYawSwipe());
     }
 
     private static void sendContextCall(MinecraftClient mc, int ballId) {
-        final float pitch = mc.player.getPitch();
-        final float yaw = mc.player.getYaw();
-        BallSportsServices.PLATFORM.sendToServer(Soccer.ACTION_CHANNEL, buf -> {
-            buf.writeVarInt(ballId);
-            buf.writeByte(Soccer.ACTION_CONTEXT_CALL);
-            buf.writeFloat(0.0F);
-            buf.writeFloat(0.0F);
-            buf.writeFloat(pitch);
-            buf.writeFloat(yaw);
-        });
+        sendRawAction(mc, ballId, Soccer.ACTION_CONTEXT_CALL, 0.0F, 0.0F);
     }
 }
