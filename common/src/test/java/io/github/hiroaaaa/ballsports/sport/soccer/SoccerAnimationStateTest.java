@@ -31,7 +31,10 @@ public class SoccerAnimationStateTest {
                 SoccerAnimationState.Action.KICK_PASS,
                 SoccerAnimationState.Action.TACKLE_LUNGE,
                 SoccerAnimationState.Action.HEADER,
-                SoccerAnimationState.Action.GK_DIVE
+                SoccerAnimationState.Action.GK_DIVE,
+                SoccerAnimationState.Action.CLOSEUP_SHOOT,
+                SoccerAnimationState.Action.CLOSEUP_VOLLEY,
+                SoccerAnimationState.Action.CLOSEUP_HEADER
         };
 
         double t = 100.0;
@@ -59,6 +62,15 @@ public class SoccerAnimationStateTest {
             } else if (act == SoccerAnimationState.Action.GK_DIVE) {
                 assertTrue(pose.bodyRoll > 0.35F && pose.rightArmPitch < -0.8F,
                         "Right GK dive must roll body laterally and stretch arms out");
+            } else if (act == SoccerAnimationState.Action.CLOSEUP_SHOOT) {
+                assertTrue(pose.rightLegPitch < -0.95F && Math.abs(pose.bodyYaw) > 0.25F,
+                        "Closeup shoot must drive an exaggerated high kicking swing and torso twist");
+            } else if (act == SoccerAnimationState.Action.CLOSEUP_VOLLEY) {
+                assertTrue(pose.rightLegPitch < -0.95F && Math.abs(pose.bodyRoll) > 0.30F,
+                        "Closeup volley must drive acrobatic lateral tilt and sweeping leg swing");
+            } else if (act == SoccerAnimationState.Action.CLOSEUP_HEADER) {
+                assertTrue(pose.hasHeadOverride && pose.headPitch > 0.25F && pose.bodyPitch > 0.15F,
+                        "Closeup header must drive explosive forward head and upper-body snap");
             }
 
             // Auto-reset cleanly once durationTicks have elapsed.

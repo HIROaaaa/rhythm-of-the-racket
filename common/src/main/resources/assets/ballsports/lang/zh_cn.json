@@ -2360,5 +2360,7 @@
   "guide.ballsports.recipe.toy_hammer_gold": "黄金连击锤（8 金锭 + 红锤）",
   "guide.ballsports.recipe.whac_a_mole_machine": "打地鼠街机台",
   "guide.ballsports.recipe.whac_stall_builder": "打地鼠摊位卷轴（7×6×5）",
-  "guide.ballsports.recipe.mole_roulette_machine": "地鼠轮盘机台（3×3×3）"
+  "guide.ballsports.recipe.mole_roulette_machine": "地鼠轮盘机台（3×3×3）",
+  "gui.ballsports.settings.label.soccer_goal_closeup": "足球必进球特写镜头",
+  "gui.ballsports.settings.tip.soccer_goal_closeup": "开启后，经全局物理与拦截预判确认必进对方球门时，自动切换短促防穿墙特写镜头并播放绝杀踢球动作；关闭则保持原视角。"
 }

@@ -553,13 +553,22 @@ public final class SoccerPhysics {
                     sc.consider(t, 0.0, 0.0, 1.0, EventKind.NET_HIT, g);
                 }
             }
-            // Roof net
+            // Roof net (both inner underside and outer top surface so shots flying over the crossbar bounce off the roof)
             if (y1 > topLimit && y0 <= topLimit + 1.0e-5) {
                 double t = (y1 - y0) > 1.0e-9 ? clamp01((topLimit - y0) / (y1 - y0)) : 0.0;
                 double hu = u0 + (u1 - u0) * t;
                 double hw = w0 + (w1 - w0) * t;
                 if (withinGoalDepth(hu, field, g) && Math.abs(hw) <= field.halfGoalWidth + r) {
                     sc.consider(t, 0.0, -1.0, 0.0, EventKind.NET_HIT, g);
+                }
+            }
+            double topOuter = field.goalHeight + r;
+            if (y1 < topOuter && y0 >= topOuter - 1.0e-5) {
+                double t = (y0 - y1) > 1.0e-9 ? clamp01((y0 - topOuter) / (y0 - y1)) : 0.0;
+                double hu = u0 + (u1 - u0) * t;
+                double hw = w0 + (w1 - w0) * t;
+                if (withinGoalDepth(hu, field, g) && Math.abs(hw) <= field.halfGoalWidth + r) {
+                    sc.consider(t, 0.0, 1.0, 0.0, EventKind.NET_HIT, g);
                 }
             }
         }

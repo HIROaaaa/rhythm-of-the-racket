@@ -84,6 +84,7 @@ public final class BallSportsClient {
 				io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerBallRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
 		BallSportsClientSettings.onDiveDisabled = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::cancelDive;
+		BallSportsClientSettings.onSoccerCloseupDisabled = io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera::reset;
 		EntityAnimCache.volleyPose = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::animate;
 		clientHelper.registerEntityRenderer(() -> ModEntities.VOLLEYBALL, io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyballRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.SHUTTLECOCK, ShuttlecockRenderer::new);
@@ -215,6 +216,7 @@ public final class BallSportsClient {
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
 		io.github.hiroaaaa.ballsports.sport.soccer.Soccer.clearClientGoals();
+		io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera.reset();
 		GameHotkeyIsolator.reset();
 		ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
 		lastClientWorld = null;
@@ -334,6 +336,7 @@ public final class BallSportsClient {
 		ThirdPartyHudSuppressor.forceRestore(client);
 		if (client.world != lastClientWorld) {
 			TableTopDownCamera.reset();
+			io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera.reset();
 			io.github.hiroaaaa.ballsports.card.client.AirClient.reset();
 			io.github.hiroaaaa.ballsports.card.client.RoundScreen.resetClientState();
 			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();

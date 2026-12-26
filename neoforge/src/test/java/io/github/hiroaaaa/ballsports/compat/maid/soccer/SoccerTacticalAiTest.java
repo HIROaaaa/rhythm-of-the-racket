@@ -211,4 +211,140 @@ public class SoccerTacticalAiTest {
         // Same maid after cooldown passes allowed again.
         assertTrue(guard.tryAcquire(m1, "voice.ballsports.soccer.shoot", 200L, 200L));
     }
+
+    @Test
+    void maidSpeedHardCapsStayStrictlyBelowSpeedIPlayerSprint() {
+        assertTrue(SoccerRoleExecutor.JOG_HOLD_SPEED_MS >= 3.4 && SoccerRoleExecutor.JOG_HOLD_SPEED_MS <= 4.2);
+        assertTrue(SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS >= 3.4 && SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS <= 4.2);
+
+        double prevSprint = 0.0;
+        for (int diff = 0; diff <= 4; diff++) {
+            double sprintCap = SoccerRoleExecutor.maxSprintSpeedMs(diff);
+            double gkCap = SoccerRoleExecutor.maxGkSpeedMs(diff);
+            assertTrue(sprintCap >= 4.6 && sprintCap <= 5.6,
+                    "Sprint cap for difficulty " + diff + " must lie in [4.6..5.6] m/s, got " + sprintCap);
+            assertTrue(sprintCap < SoccerRoleExecutor.SPEED_I_PLAYER_SPRINT_MS - 1.0,
+                    "Maid sprint cap must stay well below Speed I player sprint (~6.7 m/s)");
+            assertTrue(sprintCap > prevSprint, "Sprint cap should scale smoothly with difficulty");
+            assertTrue(gkCap >= 3.6 && gkCap <= 5.0, "GK lateral cap must stay realistic in [3.6..5.0] m/s");
+            prevSprint = sprintCap;
+        }
+
+        // Velocity clamp math enforces hard cap strictly.
+        double[] out = new double[2];
+        assertTrue(SoccerRoleExecutor.clampHorizontalVelocity(6.0, 8.0, 5.0, out));
+        assertEquals(5.0, Math.hypot(out[0], out[1]), 1.0e-6);
+        assertFalse(SoccerRoleExecutor.clampHorizontalVelocity(2.0, 2.0, 5.0, out));
+        assertEquals(2.0, out[0], 1.0e-6);
+        assertEquals(2.0, out[1], 1.0e-6);
+    }
+
+    @Test
+    void pendingPassDrivesReceiverInterceptionWhileOtherTeammatesYield() {
+        SoccerFieldSpec field = SoccerFieldSpec.localDefault(); // 44x28
+        SoccerTacticalController tc = new SoccerTacticalController();
+
+        UUID passer = UUID.randomUUID();
+        UUID receiver = UUID.randomUUID();
+        UUID bystander = UUID.randomUUID();
+        UUID redGk = UUID.randomUUID();
+        UUID oppDf = UUID.randomUUID();
+
+        List<AgentSnapshot> agents = Arrays.asList(
+                new AgentSnapshot(passer, SoccerFieldSpec.TEAM_RED, Role.LMF, -2.0, -5.0, 0, 0, false),
+                new AgentSnapshot(receiver, SoccerFieldSpec.TEAM_RED, Role.RMF, 6.0, 5.0, 0, 0, false),
+                new AgentSnapshot(bystander, SoccerFieldSpec.TEAM_RED, Role.DF, 5.5, 4.5, 0, 0, false),
+                new AgentSnapshot(redGk, SoccerFieldSpec.TEAM_RED, Role.GK, -20.5, 0.0, 0, 0, false),
+                new AgentSnapshot(oppDf, SoccerFieldSpec.TEAM_BLUE, Role.DF, 12.0, 0.0, 0, 0, false)
+        );
+        BallSnapshot loosePassBall = new BallSnapshot(3.0, 0.19, 1.0, 11.0, 0.0, 6.0, null, 0);
+
+        tc.registerPendingPass(passer, receiver, SoccerFieldSpec.TEAM_RED, 8.5, 5.5, 100L, 40);
+        assertTrue(tc.updateIfDue(101L, false, field, loosePassBall, agents));
+
+        TacticalOrder recvOrder = tc.orderFor(receiver);
+        TacticalOrder byOrder = tc.orderFor(bystander);
+        assertNotNull(recvOrder);
+        assertNotNull(byOrder);
+        assertTrue(recvOrder.isPendingPassReceiver, "Designated receiver must be marked as PendingPass receiver");
+        assertFalse(recvOrder.yieldToPendingPass);
+        assertFalse(byOrder.isPendingPassReceiver);
+        assertTrue(byOrder.yieldToPendingPass, "Non-designated teammate must yield to PendingPass");
+        assertTrue(tc.shouldYieldBallAcquisition(bystander, SoccerFieldSpec.TEAM_RED, 102L),
+                "Non-designated teammate must not intercept/steal teammate pass");
+        assertFalse(tc.shouldYieldBallAcquisition(receiver, SoccerFieldSpec.TEAM_RED, 102L));
+
+        ExecutionOrder recvEx = SoccerRoleExecutor.decide(agents.get(1), recvOrder, field, loosePassBall, agents,
+                null, null, 1, 0.6, 0, false, true);
+        assertTrue(Math.hypot(recvEx.moveU - 8.5, recvEx.moveW - 5.5) < 0.5,
+                "Receiver maid must sprint to intercept predicted pass target");
+        assertTrue(recvEx.maxSpeedMs <= SoccerRoleExecutor.maxSprintSpeedMs(1) + 1.0e-6);
+
+        ExecutionOrder byEx = SoccerRoleExecutor.decide(agents.get(2), byOrder, field, loosePassBall, agents,
+                null, null, 1, 0.6, 0, false, true);
+        assertFalse(byEx.attemptSteal);
+        assertTrue(Math.hypot(byEx.moveU - 8.5, byEx.moveW - 5.5) >= SoccerTacticalController.MIN_TEAMMATE_SPACING - 0.5,
+                "Yielding teammate must stay cleanly clear of pass target");
+
+        // Reception completes and clears PendingPass cleanly.
+        tc.onPossessionChanged(receiver, SoccerFieldSpec.TEAM_RED, 112L);
+        assertNull(tc.activePendingPass(SoccerFieldSpec.TEAM_RED, 113L));
+    }
+
+    @Test
+    void maidToMaidPassingAntiSoloDribbleDynamicTrianglesAndPhysicsPassChargeWork() {
+        SoccerFieldSpec field = SoccerFieldSpec.standard5v5(0, 64, 0, true); // 64x40
+        assertTrue(SoccerTacticalController.MIN_TEAMMATE_SPACING >= 6.0);
+
+        // Physics-calibrated pass charge scales monotonically with distance and stays valid.
+        float shortCh = SoccerRoleExecutor.computePassCharge(6.0, 2.5);
+        float midCh = SoccerRoleExecutor.computePassCharge(14.0, 2.5);
+        float longCh = SoccerRoleExecutor.computePassCharge(24.0, 2.5);
+        assertTrue(shortCh >= 0.08F && shortCh < midCh && midCh < longCh && longCh <= 0.98F,
+                "Calibrated pass charge must scale smoothly with distance: " + shortCh + ", " + midCh + ", " + longCh);
+
+        UUID carrierMaid = UUID.randomUUID();
+        UUID supportMaid = UUID.randomUUID();
+        UUID backMaid = UUID.randomUUID();
+        UUID oppBlocker = UUID.randomUUID();
+
+        // 1. Maid-to-maid forward pass when another maid is open ahead with clear lane!
+        AgentSnapshot carrier = new AgentSnapshot(carrierMaid, SoccerFieldSpec.TEAM_RED, Role.LMF, 0.0, -6.0, 3.0, 0.0, false);
+        AgentSnapshot forwardMate = new AgentSnapshot(supportMaid, SoccerFieldSpec.TEAM_RED, Role.RMF, 10.0, 4.0, 3.5, 0.0, false);
+        AgentSnapshot pivotMate = new AgentSnapshot(backMaid, SoccerFieldSpec.TEAM_RED, Role.DF, -9.0, -2.0, 0.0, 0.0, false);
+        AgentSnapshot oppFar = new AgentSnapshot(oppBlocker, SoccerFieldSpec.TEAM_BLUE, Role.DF, 5.0, -8.5, 0.0, 0.0, false);
+        List<AgentSnapshot> agents = Arrays.asList(carrier, forwardMate, pivotMate, oppFar);
+        BallSnapshot held = new BallSnapshot(0.5, 0.19, -6.0, 0, 0, 0, carrierMaid, SoccerFieldSpec.TEAM_RED);
+
+        SoccerTacticalController tc = new SoccerTacticalController();
+        assertTrue(tc.updateIfDue(50L, true, field, held, agents));
+        TacticalOrder supOrder = tc.orderFor(supportMaid);
+        assertNotNull(supOrder);
+        assertTrue(Math.hypot(supOrder.anchorU - carrier.u, supOrder.anchorW - carrier.w)
+                >= SoccerTacticalController.MIN_TEAMMATE_SPACING - 0.1,
+                "Dynamic attacking triangle support must keep >= 6.0 block spacing from carrier");
+
+        // After settling, carrier maid links up with open maid teammate (maid <-> maid)!
+        ExecutionOrder m2m = SoccerRoleExecutor.decide(carrier, tc.orderFor(carrierMaid), field, held, agents,
+                null, null, 2, 0.70, SoccerRoleExecutor.MAX_SOLO_CARRY_TICKS, false, true);
+        assertTrue(m2m.kickIntent == KickIntent.PASS || m2m.kickIntent == KickIntent.THROUGH_PASS,
+                "Maid carrying >=2.4s must pass to open maid teammate, got " + m2m.kickIntent);
+        assertEquals(supportMaid, m2m.passTargetId);
+        assertTrue(m2m.maxSpeedMs <= SoccerRoleExecutor.maxSprintSpeedMs(2) + 1.0e-6);
+
+        // 2. When forward option is tightly blocked by an opponent in front, forced carry timeout recycles safely via back-pass!
+        AgentSnapshot oppInFront = new AgentSnapshot(oppBlocker, SoccerFieldSpec.TEAM_BLUE, Role.DF, 2.8, -5.8, 0.0, 0.0, false);
+        AgentSnapshot blockedForward = new AgentSnapshot(supportMaid, SoccerFieldSpec.TEAM_RED, Role.RMF, 9.0, -5.5, 0.0, 0.0, false);
+        List<AgentSnapshot> blockedAgents = Arrays.asList(carrier, blockedForward, pivotMate, oppInFront);
+        ExecutionOrder recycle = SoccerRoleExecutor.decide(carrier, tc.orderFor(carrierMaid), field, held, blockedAgents,
+                null, null, 2, 0.70, SoccerRoleExecutor.MAX_SOLO_CARRY_TICKS, false, true);
+        assertEquals(KickIntent.PASS, recycle.kickIntent, "Blocked carrier must recycle safely to open back-pass teammate");
+        assertEquals(backMaid, recycle.passTargetId);
+
+        // 3. Give-and-go runner registration drives forward sprint anchor.
+        tc.registerGiveAndGo(carrierMaid, SoccerFieldSpec.TEAM_RED, 60L);
+        assertTrue(tc.isGiveAndGoRunner(carrierMaid, SoccerFieldSpec.TEAM_RED, 75L));
+        assertFalse(tc.isGiveAndGoRunner(carrierMaid, SoccerFieldSpec.TEAM_RED,
+                60L + SoccerTacticalController.GIVE_AND_GO_DURATION_TICKS + 2L));
+    }
 }

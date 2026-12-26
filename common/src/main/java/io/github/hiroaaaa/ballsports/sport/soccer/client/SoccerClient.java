@@ -151,6 +151,23 @@ public final class SoccerClient {
             });
         });
 
+        BallSportsServices.client().registerS2C(Soccer.CLOSEUP_CHANNEL, buf -> {
+            int shooterId = buf.readVarInt();
+            int ballId = buf.readVarInt();
+            byte kickActionId = buf.readByte();
+            int predictedGoalTicks = buf.readVarInt();
+            double impactX = buf.readDouble();
+            double impactY = buf.readDouble();
+            double impactZ = buf.readDouble();
+            float velX = buf.readFloat();
+            float velY = buf.readFloat();
+            float velZ = buf.readFloat();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> SoccerCloseupCamera.onServerCloseup(
+                    mc, shooterId, ballId, kickActionId, predictedGoalTicks,
+                    impactX, impactY, impactZ, velX, velY, velZ));
+        });
+
         BallSportsServices.client().registerEndClientTick(SoccerClient::tick);
         BallSportsServices.client().registerClientDisconnect(SoccerClient::reset);
     }
@@ -171,6 +188,7 @@ public final class SoccerClient {
             YAW_DELTAS[i] = 0.0F;
         }
         SoccerAnimationState.clear();
+        SoccerCloseupCamera.reset();
     }
 
     public static boolean isCharging() {
@@ -487,8 +505,10 @@ public final class SoccerClient {
             cachedHudBall = null;
             cachedActive = false;
             prevYaw = Float.NaN;
+            SoccerCloseupCamera.reset();
             return;
         }
+        SoccerCloseupCamera.tick(mc);
 
         SoccerBallEntity nearby = Soccer.findNearbyBall(mc.player, 76.0);
         cachedHudBall = nearby;

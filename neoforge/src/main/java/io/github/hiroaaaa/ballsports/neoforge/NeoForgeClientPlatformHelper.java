@@ -89,9 +89,16 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 
 	public static void initModBus(IEventBus modBus) {
 		NeoForge.EVENT_BUS.addListener((ViewportEvent.ComputeCameraAngles event) -> {
-			if (!event.getCamera().isThirdPerson() && event.getCamera().getFocusedEntity() == MinecraftClient.getInstance().player) {
-				float dip = VolleyClient.dip((float)event.getPartialTick());
-				if (dip > 0) event.setRoll(event.getRoll()+Math.signum(VolleyClient.cameraYaw())*4*dip);
+			if (event.getCamera().getFocusedEntity() == MinecraftClient.getInstance().player) {
+				if (!event.getCamera().isThirdPerson()) {
+					float dip = VolleyClient.dip((float) event.getPartialTick());
+					if (dip > 0) event.setRoll(event.getRoll() + Math.signum(VolleyClient.cameraYaw()) * 4 * dip);
+				}
+				float soccerRoll = io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera
+						.subtleRollDeg((float) event.getPartialTick());
+				if (Math.abs(soccerRoll) > 1.0e-3F) {
+					event.setRoll(event.getRoll() + soccerRoll);
+				}
 			}
 		});
 		if (busInitialized) {

@@ -38,6 +38,7 @@ public final class BallSportsClientSettings {
 		public boolean mahjongVoiceEnabled = true;
 		public boolean billiardsAimGuideEnabled = false;
 		public int billiardsMaidDifficulty = 1;
+		public boolean soccerGoalCloseupEnabled = true;
 		public boolean tableRenderCullingEnabled = true;
 		public double tableRenderCullingMultiplier = 1.0D;
 		public boolean hideThirdPartyHudInGame = true;
@@ -66,6 +67,7 @@ public final class BallSportsClientSettings {
 	private static Data data = new Data();
 	private static volatile java.util.Set<String> cachedHudAllowNamespaces = java.util.Collections.emptySet();
 	static Runnable onDiveDisabled = () -> {};
+	static Runnable onSoccerCloseupDisabled = () -> {};
 
 	private BallSportsClientSettings() {
 	}
@@ -297,6 +299,22 @@ public final class BallSportsClientSettings {
 	public static void setBilliardsMaidDifficulty(int difficulty) {
 		data.billiardsMaidDifficulty = Math.max(0, Math.min(4, difficulty));
 		save();
+	}
+
+	public static boolean isSoccerGoalCloseupEnabled() {
+		return data.soccerGoalCloseupEnabled;
+	}
+
+	public static void setSoccerGoalCloseupEnabled(boolean enabled) {
+		data.soccerGoalCloseupEnabled = enabled;
+		if (!enabled) {
+			onSoccerCloseupDisabled.run();
+		}
+		save();
+	}
+
+	public static void toggleSoccerGoalCloseupEnabled() {
+		setSoccerGoalCloseupEnabled(!data.soccerGoalCloseupEnabled);
 	}
 
 	private static final double[] CULLING_PRESETS = {0.75D, 1.0D, 1.5D, 2.0D, 3.0D};

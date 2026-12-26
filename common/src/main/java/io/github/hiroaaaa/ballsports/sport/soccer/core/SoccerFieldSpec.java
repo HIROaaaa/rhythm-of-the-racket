@@ -272,8 +272,8 @@ public final class SoccerFieldSpec {
     }
 
     /**
-     * Strict goal-line crossing check: returns TEAM_RED when the entire ball crosses into BLUE's goal (+u),
-     * TEAM_BLUE when the entire ball crosses into RED's goal (-u), or TEAM_NONE otherwise.
+     * Strict goal-line crossing check: returns TEAM_RED when the entire ball crosses inside BLUE's goal cage (+u),
+     * TEAM_BLUE when the entire ball crosses inside RED's goal cage (-u), or TEAM_NONE otherwise.
      */
     public int checkGoalScored(double localU, double localY, double localW) {
         double clearW = halfGoalWidth - postRadius;
@@ -281,10 +281,11 @@ public final class SoccerFieldSpec {
         if (Math.abs(localW) >= clearW || localY < 0.0 || localY >= clearH) {
             return TEAM_NONE;
         }
-        if (localU >= halfLength + ballRadius) {
+        double maxCageU = halfLength + goalDepth;
+        if (localU >= halfLength + ballRadius && localU <= maxCageU) {
             return TEAM_RED;
         }
-        if (localU <= -halfLength - ballRadius) {
+        if (localU <= -halfLength - ballRadius && localU >= -maxCageU) {
             return TEAM_BLUE;
         }
         return TEAM_NONE;

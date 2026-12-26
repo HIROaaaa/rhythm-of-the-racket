@@ -8,6 +8,7 @@ import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlock;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerGoalPredictor;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerSpeedPolicy;
@@ -53,6 +54,7 @@ public final class Soccer {
     public static final Identifier MOTION_CHANNEL = BallSportsMod.id("soccer_motion");
     public static final Identifier NET_HIT_CHANNEL = BallSportsMod.id("soccer_net_hit");
     public static final Identifier ANIM_CHANNEL = BallSportsMod.id("soccer_anim");
+    public static final Identifier CLOSEUP_CHANNEL = BallSportsMod.id("soccer_closeup");
 
     /** Action byte sent on ACTION_CHANNEL when bare-handed RMB requests a pass or pressing call. */
     public static final byte ACTION_CONTEXT_CALL = 3;
@@ -73,6 +75,9 @@ public final class Soccer {
     public static final byte ANIM_TACKLE_LUNGE = 7;
     public static final byte ANIM_HEADER = 8;
     public static final byte ANIM_GK_DIVE = 9;
+    public static final byte ANIM_CLOSEUP_SHOOT = 10;
+    public static final byte ANIM_CLOSEUP_VOLLEY = 11;
+    public static final byte ANIM_CLOSEUP_HEADER = 12;
 
     public static final int PLAYER_TACKLE_COOLDOWN_TICKS = 24;
 
@@ -98,6 +103,16 @@ public final class Soccer {
         void onServerStopping();
         void tickMatch(ServerWorld world, SoccerBallEntity ball);
         String diagnostics(SoccerBallEntity ball);
+        default boolean shouldMaidYieldFreeBall(ServerWorld world, SoccerBallEntity ball, UUID maidId) {
+            return false;
+        }
+        default int teamOfActor(ServerWorld world, SoccerBallEntity ball, UUID actorId) {
+            return SoccerFieldSpec.TEAM_NONE;
+        }
+        default List<SoccerGoalPredictor.DefenderSnapshot> collectOpponentsForPrediction(
+                ServerWorld world, SoccerBallEntity ball, int attackingTeam) {
+            return Collections.emptyList();
+        }
     }
 
     public static Block GOAL_NET;
@@ -698,6 +713,42 @@ public final class Soccer {
                 buf.writeFloat((float) localY);
                 buf.writeFloat((float) localW);
                 buf.writeFloat((float) impactSpeed);
+            });
+        }
+    }
+
+    /** Lightweight S2C broadcast notifying nearby clients of a guaranteed-goal finisher closeup. */
+    public static void broadcastCloseup(Entity shooter, SoccerBallEntity ball, byte kickActionId,
+                                        int predictedGoalTicks,
+                                        double impactX, double impactY, double impactZ,
+                                        double velX, double velY, double velZ) {
+        if (shooter == null || ball == null || ball.getWorld() == null || ball.getWorld().isClient) {
+            return;
+        }
+        int shooterId = shooter.getId();
+        int ballId = ball.getId();
+        boolean sentToShooter = false;
+        for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(ball)) {
+            if (p == shooter) {
+                sentToShooter = true;
+            }
+            BallSportsServices.PLATFORM.sendToPlayer(p, CLOSEUP_CHANNEL, buf -> {
+                buf.writeVarInt(shooterId);
+                buf.writeVarInt(ballId);
+                buf.writeByte(kickActionId);
+                buf.writeVarInt(predictedGoalTicks);
+                buf.writeDouble(impactX).writeDouble(impactY).writeDouble(impactZ);
+                buf.writeFloat((float) velX).writeFloat((float) velY).writeFloat((float) velZ);
+            });
+        }
+        if (!sentToShooter && shooter instanceof ServerPlayerEntity) {
+            BallSportsServices.PLATFORM.sendToPlayer((ServerPlayerEntity) shooter, CLOSEUP_CHANNEL, buf -> {
+                buf.writeVarInt(shooterId);
+                buf.writeVarInt(ballId);
+                buf.writeByte(kickActionId);
+                buf.writeVarInt(predictedGoalTicks);
+                buf.writeDouble(impactX).writeDouble(impactY).writeDouble(impactZ);
+                buf.writeFloat((float) velX).writeFloat((float) velY).writeFloat((float) velZ);
             });
         }
     }

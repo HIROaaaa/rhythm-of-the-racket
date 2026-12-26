@@ -2360,5 +2360,7 @@
   "guide.ballsports.recipe.toy_hammer_gold": "Gold Combo Hammer (8 Gold + Red)",
   "guide.ballsports.recipe.whac_a_mole_machine": "Whac-A-Mole Cabinet",
   "guide.ballsports.recipe.whac_stall_builder": "Whac-A-Mole Stall Scroll (7×6×5)",
-  "guide.ballsports.recipe.mole_roulette_machine": "Mole Roulette Cabinet (3×3×3)"
+  "guide.ballsports.recipe.mole_roulette_machine": "Mole Roulette Cabinet (3×3×3)",
+  "gui.ballsports.settings.label.soccer_goal_closeup": "Soccer Goal Closeup Camera",
+  "gui.ballsports.settings.tip.soccer_goal_closeup": "When enabled, shots confirmed by full-field physics & interception prediction as guaranteed goals trigger a brief wall-clipped finisher closeup; disable to keep standard view."
 }
