@@ -54,13 +54,17 @@ public final class WhacAMoleServer {
 
     public static void track(WhacAMoleMachineBlockEntity be) {
         if (be != null && !be.isRemoved()) {
-            ACTIVE.add(be);
+            synchronized (ACTIVE) {
+                ACTIVE.add(be);
+            }
         }
     }
 
     public static void untrack(WhacAMoleMachineBlockEntity be) {
         if (be != null) {
-            ACTIVE.remove(be);
+            synchronized (ACTIVE) {
+                ACTIVE.remove(be);
+            }
         }
     }
 
@@ -109,17 +113,48 @@ public final class WhacAMoleServer {
 
         BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {
             UUID pid = player.getUuid();
+            java.util.List<WhacAMoleMachineBlockEntity> snapshot;
             synchronized (ACTIVE) {
-                Iterator<WhacAMoleMachineBlockEntity> it = ACTIVE.iterator();
-                while (it.hasNext()) {
-                    WhacAMoleMachineBlockEntity be = it.next();
-                    if (be == null || be.isRemoved()) {
-                        it.remove();
-                        continue;
+                snapshot = new java.util.ArrayList<WhacAMoleMachineBlockEntity>(ACTIVE);
+            }
+            for (int i = 0; i < snapshot.size(); i++) {
+                WhacAMoleMachineBlockEntity be = snapshot.get(i);
+                if (be == null || be.isRemoved()) {
+                    untrack(be);
+                    continue;
+                }
+                if (be.hasParticipant(pid)) {
+                    be.handleParticipantDisconnect(pid);
+                }
+            }
+        });
+
+        BallSportsServices.PLATFORM.registerServerWorldUnload(world -> {
+            java.util.List<WhacAMoleMachineBlockEntity> snapshot;
+            synchronized (ACTIVE) {
+                snapshot = new java.util.ArrayList<WhacAMoleMachineBlockEntity>(ACTIVE);
+            }
+            for (int i = 0; i < snapshot.size(); i++) {
+                WhacAMoleMachineBlockEntity be = snapshot.get(i);
+                if (be == null || be.isRemoved() || be.getWorld() == world) {
+                    if (be != null && be.getWorld() == world && be.isRunning()) {
+                        be.abortGame(null);
                     }
-                    if (be.hasParticipant(pid)) {
-                        be.handleParticipantDisconnect(pid);
-                    }
+                    untrack(be);
+                }
+            }
+        });
+
+        BallSportsServices.PLATFORM.registerServerStopping(server -> {
+            java.util.List<WhacAMoleMachineBlockEntity> snapshot;
+            synchronized (ACTIVE) {
+                snapshot = new java.util.ArrayList<WhacAMoleMachineBlockEntity>(ACTIVE);
+                ACTIVE.clear();
+            }
+            for (int i = 0; i < snapshot.size(); i++) {
+                WhacAMoleMachineBlockEntity be = snapshot.get(i);
+                if (be != null && !be.isRemoved() && be.isRunning()) {
+                    be.abortGame(null);
                 }
             }
         });

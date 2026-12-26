@@ -277,4 +277,33 @@ public class SoccerPossessionTest {
         // Residual velocity along old +U axis measures momentum skid.
         return Math.abs(ball.vu);
     }
+
+    @Test
+    void nonCarrierCannotKickOrStopControlledBallWhileStealStillWorks() {
+        UUID carrier = UUID.randomUUID();
+        UUID opponent = UUID.randomUUID();
+        SoccerPossessionState pos = new SoccerPossessionState();
+        SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+        ball.setPosition(0.5, SoccerFieldSpec.DEFAULT_BALL_RADIUS, 0.0);
+        ball.setVelocity(1.5, 0.0, 0.2);
+        ball.onGround = true;
+
+        assertTrue(pos.tryAcquire(carrier, 2.0, 0.0, false, false, true, 0.4, ball.y, ball, 10L));
+        assertEquals(carrier, pos.carrierId());
+        double vuBefore = ball.vu;
+        double vwBefore = ball.vw;
+
+        for (SoccerPossessionState.KickAction act : SoccerPossessionState.KickAction.values()) {
+            assertFalse(pos.executeKick(opponent, act, 1.0f, 1.0, 0.0, 10.0, 0.0f, ball, 12L),
+                    "Non-carrier must not be able to execute " + act + " on a controlled ball");
+        }
+        assertEquals(carrier, pos.carrierId());
+        assertEquals(vuBefore, ball.vu, 1e-9);
+        assertEquals(vwBefore, ball.vw, 1e-9);
+
+        // Legitimate tackle/steal after protection expires still works.
+        long afterProtect = 10L + SoccerPossessionState.PLAYER_STEAL_PROTECTION_TICKS;
+        assertTrue(pos.tryAcquire(opponent, 2.0, 0.0, false, false, true, 0.4, ball.y, ball, afterProtect));
+        assertEquals(opponent, pos.carrierId());
+    }
 }

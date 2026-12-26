@@ -92,6 +92,7 @@ public final class CardVault {
         for (int i=0;i<net.length;i++) if (owners[i]!=null) {
             humanNet+=net[i]*multiplier;
             capped[i]=Integer.signum(net[i])*exposure(Math.abs(net[i]),multiplier);
+            if ((absent & 1<<i)!=0 && capped[i]>0) capped[i]=0;
             wins+=Math.max(0,capped[i]);
             losses+=Math.max(0,-capped[i]);
             if (amount(owners[i])+capped[i]<0) throw new IllegalStateException("Unfunded card loss");

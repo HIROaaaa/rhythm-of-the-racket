@@ -35,6 +35,7 @@ final class SoccerCommands {
         int maxW = (int) SoccerFieldSpec.CUSTOM_MAX_WIDTH;
         dispatcher.register(CommandManager.literal("soccer")
                 .then(CommandManager.literal("match")
+                        .requires(src -> src.hasPermissionLevel(2))
                         .then(CommandManager.literal("3v3")
                                 .executes(ctx -> startViaBoard(ctx.getSource(), 0, 120, 0, 0))
                                 .then(CommandManager.argument("seconds", IntegerArgumentType.integer(30, 600))
@@ -68,15 +69,19 @@ final class SoccerCommands {
                                                                         IntegerArgumentType.getInteger(ctx, "length"),
                                                                         IntegerArgumentType.getInteger(ctx, "width")))))))))
                 .then(CommandManager.literal("penalty")
+                        .requires(src -> src.hasPermissionLevel(2))
                         .executes(ctx -> startPenaltyViaBoard(ctx.getSource(), SoccerMatchMode.DEFAULT_PENALTY_ROUNDS))
                         .then(CommandManager.argument("rounds", IntegerArgumentType.integer(1, 10))
                                 .executes(ctx -> startPenaltyViaBoard(ctx.getSource(),
                                         IntegerArgumentType.getInteger(ctx, "rounds")))))
                 .then(CommandManager.literal("stop")
+                        .requires(src -> src.hasPermissionLevel(2))
                         .executes(ctx -> stopMatch(ctx.getSource())))
                 .then(CommandManager.literal("reset")
+                        .requires(src -> src.hasPermissionLevel(2))
                         .executes(ctx -> resetBall(ctx.getSource())))
                 .then(CommandManager.literal("recall")
+                        .requires(src -> src.hasPermissionLevel(2))
                         .executes(ctx -> recallBall(ctx.getSource())))
                 .then(CommandManager.literal("status")
                         .executes(ctx -> status(ctx.getSource()))));

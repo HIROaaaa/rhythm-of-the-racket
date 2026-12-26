@@ -1504,7 +1504,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 				break;
 			case 7: // 重置比赛
-				if (!isBilliardsMode() || !isMatchActiveOrIntermission()
+				if (!isMatchActiveOrIntermission()
 						|| isParticipant(actor.getUuid()) || actor.hasPermissionLevel(2)) {
 					resetMatch();
 				}
@@ -1619,7 +1619,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 				break;
 			case 23: // 跳过当前换边间歇倒计时，立即继续比赛
-				skipIntermission(serverWorld);
+				if (!isMatchActiveOrIntermission()
+						|| isParticipant(actor.getUuid()) || actor.hasPermissionLevel(2)) {
+					skipIntermission(serverWorld);
+				}
 				break;
 			case 24:
 			case 25:
@@ -1643,6 +1646,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		}
 	}
 
+	private static boolean isLiveAdjustableIntermissionRule(MatchRuleOption opt) {
+		return opt == MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS
+				|| opt == MatchRuleRegistry.MID_GAME_SWITCH_SECONDS
+				|| opt == MatchRuleRegistry.MATCH_START_PREP_SECONDS;
+	}
+
 	/**
 	 * 通用声明式比赛规则项设置入口（由记分牌面板步进、指令或配置同步统一调用，单场实时生效）。
 	 */
@@ -1655,7 +1664,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (opt == null) {
 			return false;
 		}
-		if (opt.kind == MatchRuleOption.ValueKind.BOOLEAN && isMatchActiveOrIntermission()) {
+		if (isMatchActiveOrIntermission() && !isLiveAdjustableIntermissionRule(opt)) {
 			return false;
 		}
 		int prevInt = opt.getInt(this.ruleSettings);
@@ -1678,7 +1687,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (opt == null) {
 			return false;
 		}
-		if (opt.kind == MatchRuleOption.ValueKind.BOOLEAN && isMatchActiveOrIntermission()) {
+		if (isMatchActiveOrIntermission() && !isLiveAdjustableIntermissionRule(opt)) {
 			return false;
 		}
 		int prevInt = opt.getInt(this.ruleSettings);
@@ -2061,6 +2070,18 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (isBilliardsMode()) {
 			return loadedBilliardsVenue() == null ? null
 					: new VenueBounds(Vec3d.ofCenter(this.billiardsTablePos), true, 3.5, 2.5, false);
+		}
+		if (this.phase != PHASE_WAITING) {
+			if (this.isBadmintonMode()) {
+				BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, boardPos);
+				return court != null
+						? new VenueBounds(court.center, court.alongX, court.halfAlong, court.halfAcrossDoubles, false)
+						: null;
+			}
+			TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, boardPos);
+			return table != null
+					? new VenueBounds(table.center, table.alongX, table.halfAlong, table.halfAcross, table.isGiant)
+					: null;
 		}
 		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, boardPos);
 		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, boardPos);
@@ -2596,6 +2617,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 				break;
 			case 28: { // Recall soccer ball to actor (safely stops match first)
+				if (isMatchActiveOrIntermission()
+						&& !isParticipant(actor.getUuid()) && !actor.hasPermissionLevel(2)) {
+					break;
+				}
 				if (isMatchActiveOrIntermission() || this.phase == PHASE_MATCH_OVER) {
 					resetMatchState();
 				}
@@ -2612,6 +2637,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				break;
 			}
 			case 29: { // Reset kickoff ball on pitch
+				if (isMatchActiveOrIntermission()
+						&& !isParticipant(actor.getUuid()) && !actor.hasPermissionLevel(2)) {
+					break;
+				}
 				if (this.phase == PHASE_MATCH_OVER) {
 					resetMatchState();
 				}
@@ -3488,11 +3517,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 			}
 		}
-		if (serverWorld.getServer() != null) {
-			for (ServerPlayerEntity p : serverWorld.getServer().getPlayerManager().getPlayerList()) {
-				int maxKeep = (serverUuid != null && serverUuid.equals(p.getUuid())) ? serverKeepCap : 0;
-				MatchBallHelper.reclaimPlayerMatchBalls(p, this.pos, this.matchSession, false, maxKeep);
-			}
+		// Reclaim stray balls from nearby non-participant players in the venue box (non-participants
+		// outside the venue are already cleaned every 10 ticks by BallSportsMod's single server loop).
+		for (ServerPlayerEntity p : LoadedArea.entities(serverWorld, ServerPlayerEntity.class, venueBox,
+				pl -> pl != null && pl.isAlive() && !pl.isSpectator())) {
+			int maxKeep = (serverUuid != null && serverUuid.equals(p.getUuid())) ? serverKeepCap : 0;
+			MatchBallHelper.reclaimPlayerMatchBalls(p, this.pos, this.matchSession, false, maxKeep);
 		}
 		try {
 			ScoreboardMatchRegistry.reclaimNearbyMaidsInBox(

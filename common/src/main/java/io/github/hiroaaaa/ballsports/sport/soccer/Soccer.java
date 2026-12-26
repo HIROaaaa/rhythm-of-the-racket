@@ -128,6 +128,8 @@ public final class Soccer {
     private static final Map<UUID, Integer> SOCCER_SPEED_GRACE = new ConcurrentHashMap<UUID, Integer>();
     private static final Set<UUID> MANAGED_SPEED_PLAYERS = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Long> TACKLE_COOLDOWN_UNTIL = new ConcurrentHashMap<UUID, Long>();
+    private static final Map<UUID, Long> KICK_COOLDOWN_UNTIL = new ConcurrentHashMap<UUID, Long>();
+    public static final int PLAYER_KICK_COOLDOWN_TICKS = 4;
 
     private static boolean registered;
 
@@ -309,16 +311,20 @@ public final class Soccer {
         }
         List<SoccerBallEntity> balls = findBallsInPitch(world, spec, 4.0);
         int removed = 0;
+        boolean hadItemBacked = false;
         SoccerMaidBridge bridge = maidBridge;
         for (int i = 0; i < balls.size(); i++) {
             SoccerBallEntity b = balls.get(i);
+            if (b.isItemBacked()) {
+                hadItemBacked = true;
+            }
             if (bridge != null) {
                 bridge.stopMatch(world, b);
             }
             b.discard();
             removed++;
         }
-        if (removed > 0 && recipient != null) {
+        if (removed > 0 && hadItemBacked && recipient != null) {
             giveItemOrDrop(recipient, new ItemStack(BALL_ITEM, 1));
             world.playSound(null, recipient.getX(), recipient.getY(), recipient.getZ(),
                     SoundEvents.ENTITY_ITEM_PICKUP, SoundCategory.PLAYERS, 0.45F, 1.15F);
@@ -350,6 +356,7 @@ public final class Soccer {
                 return null;
             }
             keeper = new SoccerBallEntity(BALL_ENTITY, world);
+            keeper.setItemBacked(false);
             keeper.bindField(spec);
             keeper.setPosition(spec.originX, spec.originY, spec.originZ);
             keeper.resetToCenter();
@@ -567,6 +574,7 @@ public final class Soccer {
             }
             SOCCER_SPEED_GRACE.remove(player.getUuid());
             TACKLE_COOLDOWN_UNTIL.remove(player.getUuid());
+            KICK_COOLDOWN_UNTIL.remove(player.getUuid());
             clearManagedSoccerSpeed(player);
             SoccerBallEntity ball = findNearbyBall(player, 96.0);
             if (ball != null) {
@@ -574,10 +582,16 @@ public final class Soccer {
             }
         });
 
+        BallSportsServices.PLATFORM.registerServerWorldUnload(world -> {
+            SERVER_GOALS.removeIf(g -> g == null || g.isRemoved() || g.getWorld() == world);
+        });
+
         BallSportsServices.PLATFORM.registerServerStopping(server -> {
+            SERVER_GOALS.clear();
             SOCCER_SPEED_GRACE.clear();
             MANAGED_SPEED_PLAYERS.clear();
             TACKLE_COOLDOWN_UNTIL.clear();
+            KICK_COOLDOWN_UNTIL.clear();
             SoccerMaidBridge bridge = maidBridge;
             if (bridge != null) {
                 bridge.onServerStopping();
@@ -644,6 +658,12 @@ public final class Soccer {
         if (!isCarrier && distSq > 4.4 * 4.4) {
             return;
         }
+        long nowKick = player.getWorld().getTime();
+        Long kickCd = KICK_COOLDOWN_UNTIL.get(player.getUuid());
+        if (kickCd != null && nowKick >= kickCd.longValue() - PLAYER_KICK_COOLDOWN_TICKS && nowKick < kickCd.longValue()) {
+            return;
+        }
+        KICK_COOLDOWN_UNTIL.put(player.getUuid(), Long.valueOf(nowKick + PLAYER_KICK_COOLDOWN_TICKS));
         float charge = Math.max(0.0F, Math.min(1.0F, rawCharge));
         float swipe = Math.max(-30.0F, Math.min(30.0F, rawYawSwipe));
         SoccerPossessionState.KickAction action = SoccerPossessionState.KickAction.byId(actionId);

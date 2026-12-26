@@ -102,6 +102,19 @@ public final class ModNetworking {
 	private ModNetworking() {
 	}
 
+	public static void onPlayerDisconnect(UUID playerUuid) {
+		if (playerUuid == null) {
+			return;
+		}
+		LAST_SWING.remove(playerUuid);
+		LAST_TWIDDLE.remove(playerUuid);
+	}
+
+	public static void onServerStopping() {
+		LAST_SWING.clear();
+		LAST_TWIDDLE.clear();
+	}
+
 	// ==================================================================
 	// 注册
 	// ==================================================================
@@ -127,6 +140,9 @@ public final class ModNetworking {
 			BlockPos pos = buf.readBlockPos();
 			int action = buf.readVarInt();
 			server.execute(() -> {
+				if (player.isSpectator() || !player.isAlive()) {
+					return;
+				}
 				if (player.getWorld().isChunkLoaded(pos)
 						&& player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 144.0) {
 					net.minecraft.block.entity.BlockEntity be = player.getWorld().getBlockEntity(pos);
@@ -143,12 +159,20 @@ public final class ModNetworking {
 			boolean isStep = buf.readBoolean();
 			int valueOrDir = buf.readVarInt();
 			server.execute(() -> {
+				if (player.isSpectator() || !player.isAlive()) {
+					return;
+				}
 				if (player.getWorld().isChunkLoaded(pos)
 						&& player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 144.0) {
 					net.minecraft.block.entity.BlockEntity be = player.getWorld().getBlockEntity(pos);
 					if (be instanceof io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity) {
 						io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
 								(io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity) be;
+						if (board.isMatchActiveOrIntermission()
+								&& !board.isParticipant(player.getUuid())
+								&& !player.hasPermissionLevel(2)) {
+							return;
+						}
 						if (isStep) {
 							board.stepRuleOption(ruleId, valueOrDir);
 						} else {
@@ -295,14 +319,7 @@ public final class ModNetworking {
 		final int entityId = actor.getId();
 		final byte hId = (byte) (hand != null ? hand.ordinal() : 0);
 		final byte sId = (byte) (stroke != null ? stroke.ordinal() : 0);
-		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<ServerPlayerEntity>(
-				BallSportsServices.PLATFORM.trackingPlayers(actor));
-		for (ServerPlayerEntity p : world.getPlayers()) {
-			if (p.squaredDistanceTo(actor) <= 112.0 * 112.0) {
-				receivers.add(p);
-			}
-		}
-		for (ServerPlayerEntity p : receivers) {
+		for (ServerPlayerEntity p : BallSportsServices.PLATFORM.trackingPlayers(actor)) {
 			BallSportsServices.PLATFORM.sendToPlayer(p, ENTITY_ANIM_CHANNEL, buf -> {
 				buf.writeVarInt(entityId);
 				buf.writeByte(sportType);
@@ -606,11 +623,6 @@ public final class ModNetworking {
 				receivers.add(ownerPlayer);
 			}
 		}
-		for (ServerPlayerEntity player : serverWorld.getPlayers()) {
-			if (player.squaredDistanceTo(px, py, pz) <= 64.0 * 64.0) {
-				receivers.add(player);
-			}
-		}
 		for (ServerPlayerEntity player : receivers) {
 			BallSportsServices.PLATFORM.sendToPlayer(player, PINGPONG_HIT_VFX_CHANNEL, buf -> {
 				buf.writeDouble(px);
@@ -743,9 +755,10 @@ public final class ModNetworking {
 			case ACTION_BADMINTON_STATE:
 				boolean holdingBadminton = player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
 				byte nextHold = holdingBadminton ? (byte) Math.max(0, Math.min(4, handId)) : 0;
+				float safeHoldCharge = Float.isFinite(a) ? Math.max(0.0F, Math.min(1.0F, a)) : 0.0F;
 				state.badmintonHoldState = nextHold;
-				state.badmintonServeBackhand = b > 0.5F;
-				state.badmintonHoldCharge = nextHold == 0 ? 0.0F : Math.max(0.0F, Math.min(1.0F, a));
+				state.badmintonServeBackhand = Float.isFinite(b) && b > 0.5F;
+				state.badmintonHoldCharge = nextHold == 0 ? 0.0F : safeHoldCharge;
 				state.swingPower = 0.0F;
 				PaddlePoseTracker.broadcast(player.getServer(), player, false);
 				break;
@@ -777,7 +790,7 @@ public final class ModNetworking {
 		}
 		long now = player.getWorld().getTime();
 		Long last = LAST_TWIDDLE.get(player.getUuid());
-		if (last != null && now - last < TWIDDLE_COOLDOWN_TICKS) {
+		if (last != null && now >= last && now - last < TWIDDLE_COOLDOWN_TICKS) {
 			return;
 		}
 		LAST_TWIDDLE.put(player.getUuid(), now);
@@ -814,7 +827,7 @@ public final class ModNetworking {
 		long swingCd = Math.max(1L, Math.round(SWING_COOLDOWN_TICKS
 				* io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PaddleProfileResolver.cooldownMultiplier(player.getMainHandStack())));
 		Long last = LAST_SWING.get(player.getUuid());
-		if (last != null && now - last < swingCd) {
+		if (last != null && now >= last && now - last < swingCd) {
 			return;
 		}
 		LAST_SWING.put(player.getUuid(), now);
@@ -1013,13 +1026,13 @@ public final class ModNetworking {
 		}
 		long now = player.getWorld().getTime();
 		Long last = LAST_SWING.get(player.getUuid());
-		if (last != null && now - last < SWING_COOLDOWN_TICKS) {
+		if (last != null && now >= last && now - last < SWING_COOLDOWN_TICKS) {
 			return;
 		}
 		LAST_SWING.put(player.getUuid(), now);
 
 		PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
-		double power = Math.max(0.12, Math.min(1.0, Double.isNaN(charge) ? 0.55 : charge));
+		double power = Math.max(0.12, Math.min(1.0, Float.isFinite(charge) ? charge : 0.55));
 		boolean actualAirborne = airborne || !player.isOnGround();
 		StrokeType animStroke = rightButton
 				? StrokeType.PUSH_FOREHAND
@@ -1140,7 +1153,8 @@ public final class ModNetworking {
 		}
 		long now = player.getWorld().getTime();
 		int clampedTier = MathHelper.clamp(fallbackTier, 1, 9);
-		float clampedPower = MathHelper.clamp(chargePower, 0.05F, 1.0F);
+		float safeChargePower = Float.isFinite(chargePower) ? chargePower : 0.5F;
+		float clampedPower = MathHelper.clamp(safeChargePower, 0.05F, 1.0F);
 		double visualPwr = useChargePower
 				? clampedPower
 				: io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(clampedTier);

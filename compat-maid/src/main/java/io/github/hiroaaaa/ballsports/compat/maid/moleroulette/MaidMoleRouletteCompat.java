@@ -56,6 +56,7 @@ public final class MaidMoleRouletteCompat {
             return;
         }
         registered = true;
+        io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.registerServerStopping(server -> PLANNERS.clear());
         MoleVoice.registerBridge(MaidMoleRouletteCompat::playMoleVoice);
 
         NeoForge.EVENT_BUS.addListener(LivingIncomingDamageEvent.class, event -> {
@@ -124,6 +125,14 @@ public final class MaidMoleRouletteCompat {
             public boolean isMaidValidForGame(Entity maid) {
                 return maid instanceof EntityMaid && !maid.isRemoved() && maid.isAlive() && !maid.hasVehicle()
                         && MaidSportsMovement.hasSportsTask((EntityMaid) maid);
+            }
+
+            @Override
+            public boolean canSelectMaid(ServerWorld world, BlockPos machinePos, Entity maid, ServerPlayerEntity requester) {
+                return world != null && machinePos != null && maid instanceof EntityMaid
+                        && maid.getWorld() == world
+                        && maid.squaredDistanceTo(Vec3d.ofCenter(machinePos)) <= 256.0
+                        && isEligibleMaid((EntityMaid) maid, requester);
             }
 
             @Override
@@ -207,7 +216,7 @@ public final class MaidMoleRouletteCompat {
             @Override
             public void onMaidReset(UUID maidId) {
                 if (maidId != null) {
-                    MoleMaidAiPlanner p = PLANNERS.get(maidId);
+                    MoleMaidAiPlanner p = PLANNERS.remove(maidId);
                     if (p != null) {
                         p.reset();
                     }
@@ -278,7 +287,7 @@ public final class MaidMoleRouletteCompat {
                 && !MaidSportsMovement.atWhacAMole(maid)
                 && !MaidSportsMovement.atMoleRoulette(maid)
                 && MaidSportsMovement.hasSportsTask(maid)
-                && (requester == null || requester.isCreative()
+                && (requester == null || requester.isCreative() || requester.hasPermissionLevel(2)
                 || requester.getUuid().equals(maid.getOwnerUuid()));
     }
 }

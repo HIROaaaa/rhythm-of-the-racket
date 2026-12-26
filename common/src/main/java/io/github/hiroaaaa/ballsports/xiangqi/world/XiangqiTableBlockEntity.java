@@ -782,8 +782,21 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             return;
         }
         if (updatePause(false)) {
-            if (action == ACT_STOP && (seat >= 0 || isHost(player.getUuid()) || player.hasPermissionLevel(2))) {
-                abortAndRefund();
+            if (action == ACT_STOP) {
+                boolean admin = player.hasPermissionLevel(2);
+                boolean wagerActive = vault.locked();
+                int hostSeat = seatState.host() != null ? seatOf(seatState.host()) : -1;
+                boolean hostMounted = hostSeat >= 0 && seated(online(hostSeat), hostSeat);
+                boolean reqMounted = seat >= 0 && seated(player, seat);
+                boolean allowed = admin
+                        || (wagerActive
+                            ? (isHost(player.getUuid()) && reqMounted)
+                            : (isHost(player.getUuid()) || (!hostMounted && reqMounted)));
+                if (allowed) {
+                    abortAndRefund();
+                } else {
+                    player.sendMessage(Text.translatable("xiangqi.ballsports.host_only"), true);
+                }
             }
             return;
         }

@@ -471,6 +471,9 @@ public final class SoccerPossessionState {
         if (actorId == null || state == State.GOAL_LOCK) {
             return false;
         }
+        if (state == State.CONTROLLED && carrierId != null && !actorId.equals(carrierId)) {
+            return false;
+        }
         double charge = clamp01(rawCharge);
         if (action == KickAction.STOP) {
             ball.vu *= 0.15;

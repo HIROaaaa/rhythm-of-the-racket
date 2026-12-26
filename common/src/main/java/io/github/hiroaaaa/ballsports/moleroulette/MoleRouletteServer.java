@@ -86,6 +86,12 @@ public final class MoleRouletteServer {
         }
         boolean isMaidEntity(Entity entity);
         boolean isMaidValidForGame(Entity maid);
+        default boolean canSelectMaid(ServerWorld world, BlockPos machinePos, Entity maid, ServerPlayerEntity requester) {
+            return world != null && machinePos != null && maid != null
+                    && maid.getWorld() == world
+                    && isMaidValidForGame(maid)
+                    && maid.squaredDistanceTo(Vec3d.ofCenter(machinePos)) <= 256.0;
+        }
         void onMaidPrepare(Entity maid, Vec3d standPos);
         void onMaidRelease(Entity maid);
         void onMaidSwingArm(Entity maid);

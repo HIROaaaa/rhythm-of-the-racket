@@ -400,8 +400,14 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 		if (entity == null || !(entity.getWorld() instanceof ServerWorld world)) {
 			return Collections.emptyList();
 		}
-		List<ServerPlayerEntity> result = new ArrayList<>();
-		for (ServerPlayerEntity p : world.getPlayers()) {
+		List<ServerPlayerEntity> watching = world.getChunkManager().chunkLoadingManager
+				.getPlayersWatchingChunk(entity.getChunkPos());
+		if (watching.isEmpty()) {
+			return Collections.emptyList();
+		}
+		List<ServerPlayerEntity> result = new ArrayList<>(watching.size());
+		for (int i = 0; i < watching.size(); i++) {
+			ServerPlayerEntity p = watching.get(i);
 			if (p != entity && p.squaredDistanceTo(entity) <= 128.0 * 128.0) {
 				result.add(p);
 			}

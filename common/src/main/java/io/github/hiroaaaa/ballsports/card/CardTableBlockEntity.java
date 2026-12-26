@@ -1303,6 +1303,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (s>=0) {
             if (!CardSeatEntity.mount(this,s,player)) { notice(player,"seat_blocked"); return; }
             if (playing) {
+                absent &= ~(1 << s);
                 updatePause(false);
                 sync();
             } else {
@@ -1380,8 +1381,21 @@ public class CardTableBlockEntity extends BlockEntity {
         UUID id=player.getUuid();
         int seat=seat(id);
         boolean admin=player.hasPermissionLevel(2);
-        boolean allowed=pause.paused() ? seat>=0 || isHost(id) || admin
-                : seatState.canStop(id,seat,true,owners,rules.seats(),player.isCreative() || admin);
+        boolean wagerActive=rules.wagering() && vault.playing();
+        int hostSeat=seatState.host()!=null ? seat(seatState.host()) : -1;
+        boolean hostMounted=hostSeat>=0 && mounted(online(hostSeat));
+        boolean reqMounted=seat>=0 && mounted(player);
+        boolean allowed;
+        if (admin) {
+            allowed=true;
+        } else if (wagerActive) {
+            allowed=!pause.paused()
+                    ? seatState.canStop(id,seat,true,owners,rules.seats(),player.isCreative())
+                    : (isHost(id) && reqMounted);
+        } else {
+            allowed=seatState.canStop(id,seat,true,owners,rules.seats(),player.isCreative())
+                    || (pause.paused() && !hostMounted && reqMounted);
+        }
         if (!allowed) { notice(player,"no_stop"); return; }
         stopTable();
         for (ServerPlayerEntity nearby:((ServerWorld)world).getPlayers())

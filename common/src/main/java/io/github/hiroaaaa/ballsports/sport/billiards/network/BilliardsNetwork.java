@@ -115,7 +115,8 @@ public final class BilliardsNetwork {
 												  BlockPos tablePos,
 												  boolean replay,
 												  int shotSequence) {
-		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+		if (player == null || player.isSpectator() || !player.isAlive()
+				|| tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
 			return;
 		}
 		if (player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 11.0 * 11.0) {
@@ -135,7 +136,8 @@ public final class BilliardsNetwork {
 											boolean bind,
 											UUID maidUuid,
 											String maidName) {
-		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+		if (player == null || player.isSpectator() || !player.isAlive()
+				|| tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
 			return;
 		}
 		if (player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 11.0 * 11.0) {
@@ -146,6 +148,11 @@ public final class BilliardsNetwork {
 			return;
 		}
 		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
+		if (op != OP_REQUEST_SETTINGS && op != OP_GLOBAL_DIFFICULTY
+				&& !table.isParticipantOrVacant(player.getUuid()) && !player.hasPermissionLevel(2)) {
+			sendSettings(player, tablePos, table, false);
+			return;
+		}
 		if (op == OP_PRACTICE_RERACK) {
 			if (table.isPractice() && BilliardsCueItem.isHoldingCue(player)
 					&& player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) <= 7.4 * 7.4) {
@@ -154,7 +161,7 @@ public final class BilliardsNetwork {
 			return;
 		}
 		if (op == OP_DIFFICULTY) {
-			if (argA >= -1 && argA <= 4) {
+			if (!table.isSeriesLocked() && argA >= -1 && argA <= 4) {
 				table.setMaidDifficulty(argA);
 			}
 		} else if (op == OP_GLOBAL_DIFFICULTY) {
@@ -215,7 +222,12 @@ public final class BilliardsNetwork {
 								   boolean reqRestCue,
 								   double elevation,
 								   int shotSequence) {
-		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+		if (player == null || player.isSpectator() || !player.isAlive()
+				|| tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+			return;
+		}
+		if (!Double.isFinite(yaw) || !Double.isFinite(power)
+				|| !Double.isFinite(tipX) || !Double.isFinite(tipY) || !Double.isFinite(elevation)) {
 			return;
 		}
 		if (!BilliardsCueItem.isHoldingCue(player)) {
@@ -240,7 +252,7 @@ public final class BilliardsNetwork {
 		double horizDist = Math.hypot(player.getX() - cueWorld.x, player.getZ() - cueWorld.z);
 		double maxWorldDist = BilliardsStanceLogic.maxCueReachMeters(table.getDimensions(), effRest)
 				* BilliardsTableCoords.RENDER_SCALE + 1.15;
-		if (horizDist > maxWorldDist) {
+		if (horizDist > maxWorldDist || Math.abs(player.getY() - cueWorld.y) > 4.5) {
 			return;
 		}
 		double originX = cue.x();
@@ -278,7 +290,8 @@ public final class BilliardsNetwork {
 	}
 
 	private static void handlePlaceBall(ServerPlayerEntity player, BlockPos tablePos, double lx, double lz, boolean nudge) {
-		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+		if (player == null || player.isSpectator() || !player.isAlive()
+				|| tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
 			return;
 		}
 		if (!BilliardsCueItem.isHoldingCue(player)) {
@@ -318,10 +331,18 @@ public final class BilliardsNetwork {
 									 float tipY,
 									 float anchorYaw,
 									 float elevation) {
-		if (player == null || tablePos == null || !(player.getWorld() instanceof ServerWorld)) {
+		if (player == null || player.isSpectator() || !player.isAlive()
+				|| tablePos == null || !(player.getWorld() instanceof ServerWorld)) {
 			return;
 		}
 		if (!player.getWorld().isChunkLoaded(tablePos)) {
+			return;
+		}
+		if (player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 14.0 * 14.0) {
+			return;
+		}
+		BlockEntity entity = player.getWorld().getBlockEntity(tablePos);
+		if (!(entity instanceof BilliardsTableBlockEntity)) {
 			return;
 		}
 		if (active) {
@@ -332,15 +353,15 @@ public final class BilliardsNetwork {
 				return;
 			}
 		}
+		if (!Float.isFinite(localYaw) || !Float.isFinite(power) || !Float.isFinite(tipX)
+				|| !Float.isFinite(tipY) || !Float.isFinite(anchorYaw) || !Float.isFinite(elevation)) {
+			return;
+		}
 		boolean effRest = active && reqRestCue && BilliardsCueItem.isUsingRestCue(player);
 		float clampedPower = MathHelper.clamp(power, (float) BilliardsStanceLogic.MIN_POWER, 1.0F);
 		ShotInput clampedTip = new ShotInput(localYaw, clampedPower, tipX, tipY, effRest, elevation);
 		double pitch = clampedTip.elevation();
 		if (active) {
-			BlockEntity entity = player.getWorld().getBlockEntity(tablePos);
-			if (!(entity instanceof BilliardsTableBlockEntity)) {
-				return;
-			}
 			BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) entity;
 			if (!table.canHumanPlay(player.getUuid()) || table.isShotInProgress() || table.isRackingInProgress()) {
 				return;

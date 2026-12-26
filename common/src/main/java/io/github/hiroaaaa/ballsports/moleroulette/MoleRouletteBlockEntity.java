@@ -444,7 +444,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         ServerWorld sw = (ServerWorld) world;
         Entity ent = sw.getEntity(maidUuid);
-        if (ent == null || !MoleRouletteServer.maidBridge.isMaidValidForGame(ent)
+        if (ent == null || !MoleRouletteServer.maidBridge.canSelectMaid(sw, pos, ent, player)
                 || MoleRouletteServer.isMaidBoundToOtherMachine(maidUuid, pos)) {
             player.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.maid_unavailable").formatted(Formatting.YELLOW), true);
             sendSettingsToPlayer(player, false);
@@ -551,7 +551,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         if (selectedMode == MoleGameMode.PVM) {
             Entity maid = draftMaid1Uuid != null ? sw.getEntity(draftMaid1Uuid) : null;
-            if (maid == null || !MoleRouletteServer.maidBridge.isMaidValidForGame(maid)
+            if (maid == null || !MoleRouletteServer.maidBridge.canSelectMaid(sw, pos, maid, player)
                     || MoleRouletteServer.isMaidBoundToOtherMachine(maid.getUuid(), pos)) {
                 maid = MoleRouletteServer.maidBridge.findAvailableMaid(sw, pos, player);
             }
@@ -702,7 +702,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         }
         if (selectedMode == MoleGameMode.PVM) {
             Entity maid = draftMaid1Uuid != null ? sw.getEntity(draftMaid1Uuid) : null;
-            if (maid == null || !MoleRouletteServer.maidBridge.isMaidValidForGame(maid)
+            if (maid == null || !MoleRouletteServer.maidBridge.canSelectMaid(sw, pos, maid, player)
                     || MoleRouletteServer.isMaidBoundToOtherMachine(maid.getUuid(), pos)) {
                 maid = MoleRouletteServer.maidBridge.findAvailableMaid(sw, pos, player);
             }
@@ -762,7 +762,7 @@ public class MoleRouletteBlockEntity extends BlockEntity {
             return false;
         }
         ServerWorld sw = (ServerWorld) world;
-        if (!stageReady(sw, player) || !MoleRouletteServer.maidBridge.isMaidValidForGame(maid)
+        if (!stageReady(sw, player) || !MoleRouletteServer.maidBridge.canSelectMaid(sw, pos, maid, player)
                 || MoleRouletteServer.isMaidBoundToOtherMachine(maid.getUuid(), pos)) {
             return false;
         }
@@ -809,8 +809,8 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         if (!stageReady(sw, initiator)) {
             return false;
         }
-        if (!MoleRouletteServer.maidBridge.isMaidValidForGame(maid0)
-                || !MoleRouletteServer.maidBridge.isMaidValidForGame(maid1)
+        if (!MoleRouletteServer.maidBridge.canSelectMaid(sw, pos, maid0, initiator)
+                || !MoleRouletteServer.maidBridge.canSelectMaid(sw, pos, maid1, initiator)
                 || MoleRouletteServer.isMaidBoundToOtherMachine(maid0.getUuid(), pos)
                 || MoleRouletteServer.isMaidBoundToOtherMachine(maid1.getUuid(), pos)
                 || MoleRouletteServer.isProtected(maid0.getUuid())

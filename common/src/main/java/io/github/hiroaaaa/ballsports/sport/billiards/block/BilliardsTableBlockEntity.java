@@ -72,6 +72,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	private static final Map<UUID, BilliardsTableBlockEntity> BOUND_TABLES = new ConcurrentHashMap<UUID, BilliardsTableBlockEntity>();
 
 	private boolean snookerTable;
+	private boolean partFacingsSynced;
 	private TableDimensions dims;
 	private BilliardsGameMode gameMode;
 	private BilliardsMatchFormat matchFormat = BilliardsMatchFormat.SINGLES;
@@ -201,9 +202,27 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		return null;
 	}
 
+	public static void onWorldUnload(ServerWorld world) {
+		if (world == null) {
+			return;
+		}
+		SERIES_MAIDS.entrySet().removeIf(e -> e.getValue() == null || e.getValue().isRemoved() || e.getValue().world == world);
+		BOUND_TABLES.entrySet().removeIf(e -> e.getValue() == null || e.getValue().isRemoved() || e.getValue().world == world);
+		BilliardsTableCoords.clearWorld(world);
+	}
+
+	public static void onServerStopping() {
+		SERIES_MAIDS.clear();
+		BOUND_TABLES.clear();
+		BilliardsTableCoords.clearAll();
+	}
+
 	@Override
 	public void setWorld(World world) {
 		super.setWorld(world);
+		if (world != null && !isRemoved()) {
+			BilliardsTableCoords.registerTable(world, this);
+		}
 		if (world instanceof ServerWorld && !isRemoved()) {
 			indexBoundMaids();
 			if (this.seriesSession != null) {
@@ -257,6 +276,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	@Override
 	public void markRemoved() {
 		super.markRemoved();
+		BilliardsTableCoords.unregisterTable(this.world, this);
 		// Singleplayer shares static maps across client/server threads; never purge server indices from client unload.
 		if (this.world instanceof ServerWorld) {
 			unindexSeriesMaids();
@@ -269,9 +289,10 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 			return;
 		}
 		ServerWorld serverWorld = (ServerWorld) world;
-		// Parts carry the table facing on their own state; repair saves written before that.
-		if (world.getTime() % 20 == 0) {
+		// Parts carry the table facing on their own state; repair saves once after load.
+		if (!be.partFacingsSynced) {
 			BilliardsTableBlock.syncPartFacings(world, pos, state);
+			be.partFacingsSynced = true;
 		}
 		if (be.bindingAuditCooldown == 0) be.indexBoundMaids();
 		if (be.seriesSession != null) {
@@ -1073,7 +1094,7 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	}
 
 	public void setPractice(boolean enabled, PlayerEntity initiator) {
-		if (isSeriesLocked() || enabled == isPractice()) {
+		if (isSeriesLocked() || this.shotInProgress || enabled == isPractice()) {
 			return;
 		}
 		if (!enabled) {
@@ -1093,13 +1114,29 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 	}
 
 	public void setShotClockSeconds(int seconds) {
-		if (isPractice() || (seconds != 0 && seconds != 15 && seconds != 30 && seconds != 45 && seconds != 60)) {
+		if (isSeriesLocked() || isPractice() || (seconds != 0 && seconds != 15 && seconds != 30 && seconds != 45 && seconds != 60)) {
 			return;
 		}
 		this.shotClockSeconds = seconds;
 		this.shotDeadline = 0L;
 		this.maidClockSequence = -1;
 		markDirtyAndSync();
+	}
+
+	public boolean isParticipantOrVacant(UUID playerUuid) {
+		if (playerUuid == null) {
+			return false;
+		}
+		boolean anyHuman = false;
+		for (int i = 0; i < MAX_SEATS; i++) {
+			if (this.seatKinds[i] == BilliardsMaidStateLogic.SeatKind.PLAYER && this.seatUuids[i] != null) {
+				anyHuman = true;
+				if (playerUuid.equals(this.seatUuids[i])) {
+					return true;
+				}
+			}
+		}
+		return !anyHuman;
 	}
 
 	public void startStandaloneShotClock() {
@@ -1821,6 +1858,9 @@ public class BilliardsTableBlockEntity extends BlockEntity implements BilliardsM
 		this.seriesBoard = this.seriesSession != null ? BlockPos.fromLong(nbt.getLong("SeriesBoard")) : null;
 		this.matchEngine.setCueRepositionOpen(!this.shotInProgress && nbt.getBoolean("CueRepositionOpen"));
 
+		if (this.world instanceof ServerWorld) {
+			unindexBoundMaids();
+		}
 		BilliardsMaidStateLogic.SeatKind[] skValues = BilliardsMaidStateLogic.SeatKind.values();
 		for (int i = 0; i < MAX_SEATS; i++) {
 			this.seatKinds[i] = skValues[clampIdx(nbt.getInt("Seat" + i + "Kind"), skValues.length)];

@@ -305,6 +305,31 @@ public final class ScoreboardMatchRegistry {
 		CLIENT_BOARDS.clear();
 	}
 
+	public static void onPlayerDisconnect(UUID playerUuid) {
+		if (playerUuid == null) {
+			return;
+		}
+		PARTICIPANT_STAMINA.remove(playerUuid);
+		CELEBRATING_ENTITIES.remove(playerUuid);
+		PENDING_MAID_SMASH_RESET.remove(playerUuid);
+	}
+
+	public static void onWorldUnload(ServerWorld world) {
+		if (world == null) {
+			return;
+		}
+		SERVER_BOARDS.removeIf(b -> b == null || b.isRemoved() || b.getWorld() == world);
+		FREE_PLAY_DOUBLES.clear();
+	}
+
+	public static void onServerStopping() {
+		SERVER_BOARDS.clear();
+		PENDING_MAID_SMASH_RESET.clear();
+		PARTICIPANT_STAMINA.clear();
+		FREE_PLAY_DOUBLES.clear();
+		CELEBRATING_ENTITIES.clear();
+	}
+
 	public static void tickServer(net.minecraft.server.MinecraftServer server) {
 		if (server == null) {
 			return;
@@ -329,9 +354,10 @@ public final class ScoreboardMatchRegistry {
 			return null;
 		}
 		Set<ScoreboardBlockEntity> set = world.isClient ? CLIENT_BOARDS : SERVER_BOARDS;
-		boolean giantArea = TableGeometry.findGiantTableNear(world, pos, 32.0) != null;
-		boolean badmintonArea = !giantArea && BadmintonCourtGeometry.findCourtSpec(world, pos) != null;
-		double maxDistSq = giantArea ? GIANT_BIND_DISTANCE_SQ : (badmintonArea ? (34.0 * 34.0) : MAX_BIND_DISTANCE_SQ);
+		if (set.isEmpty()) {
+			return null;
+		}
+		Boolean giantAreaCached = null;
 		ScoreboardBlockEntity bestPlaying = null;
 		double bestPlayingDist = Double.MAX_VALUE;
 		ScoreboardBlockEntity bestAny = null;
@@ -342,6 +368,19 @@ public final class ScoreboardMatchRegistry {
 				continue;
 			}
 			double dSq = Vec3d.ofCenter(board.getPos()).squaredDistanceTo(pos);
+			double maxDistSq;
+			if (board.isBadmintonMode()) {
+				maxDistSq = 34.0 * 34.0;
+			} else if (dSq <= MAX_BIND_DISTANCE_SQ) {
+				maxDistSq = MAX_BIND_DISTANCE_SQ;
+			} else if (dSq <= GIANT_BIND_DISTANCE_SQ) {
+				if (giantAreaCached == null) {
+					giantAreaCached = Boolean.valueOf(TableGeometry.findGiantTableNear(world, pos, 32.0) != null);
+				}
+				maxDistSq = giantAreaCached.booleanValue() ? GIANT_BIND_DISTANCE_SQ : MAX_BIND_DISTANCE_SQ;
+			} else {
+				continue;
+			}
 			if (dSq > maxDistSq) {
 				continue;
 			}
@@ -782,9 +821,29 @@ public final class ScoreboardMatchRegistry {
 				live.smashMeter = 0.0F;
 				live.smashActive = false;
 				io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker.broadcast(world.getServer(), player, true);
+				return;
 			}
 		}
-		PENDING_MAID_SMASH_RESET.add(participantUuid);
+		// Only enqueue non-player sports maid UUIDs (never human players or ambient mobs).
+		if (world != null) {
+			net.minecraft.entity.Entity ent = world.getEntity(participantUuid);
+			if (ent instanceof net.minecraft.entity.mob.MobEntity && isEligibleSmashResetMaid((net.minecraft.entity.mob.MobEntity) ent)) {
+				PENDING_MAID_SMASH_RESET.add(participantUuid);
+			}
+		}
+	}
+
+	private static boolean isEligibleSmashResetMaid(net.minecraft.entity.mob.MobEntity mob) {
+		if (mob == null || !mob.isAlive()) {
+			return false;
+		}
+		Predicate<net.minecraft.entity.mob.MobEntity> pp = maidTaskChecker;
+		Predicate<net.minecraft.entity.mob.MobEntity> bd = maidBadmintonTaskChecker;
+		if ((pp != null && pp.test(mob)) || (bd != null && bd.test(mob))) {
+			return true;
+		}
+		Predicate<net.minecraft.entity.Entity> me = maidEntityChecker;
+		return me != null && me.test(mob);
 	}
 
 	/** 清空某位置附近全部玩家与女仆的必杀累计条（用于每一分/每一小局刷新）。 */
@@ -802,7 +861,7 @@ public final class ScoreboardMatchRegistry {
 			clearParticipantSmash(serverWorld, player.getUuid());
 		}
 		for (net.minecraft.entity.mob.MobEntity mob : LoadedArea.entities(serverWorld,
-				net.minecraft.entity.mob.MobEntity.class, box, net.minecraft.entity.Entity::isAlive)) {
+				net.minecraft.entity.mob.MobEntity.class, box, ScoreboardMatchRegistry::isEligibleSmashResetMaid)) {
 			PENDING_MAID_SMASH_RESET.add(mob.getUuid());
 		}
 	}
@@ -1091,9 +1150,9 @@ public final class ScoreboardMatchRegistry {
 			if (uid == null) {
 				continue;
 			}
-			CELEBRATING_ENTITIES.put(uid, new CelebrationState(boardPos, facePos, expireTime));
 			net.minecraft.entity.Entity e = world.getEntity(uid);
 			if (e instanceof net.minecraft.entity.mob.MobEntity && e.isAlive()) {
+				CELEBRATING_ENTITIES.put(uid, new CelebrationState(boardPos, facePos, expireTime));
 				io.github.hiroaaaa.ballsports.core.net.ModNetworking.broadcastEntityAnim(
 						world, e, sportType,
 						io.github.hiroaaaa.ballsports.core.util.PlayerHand.FOREHAND,

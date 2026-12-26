@@ -955,6 +955,9 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
 
     @Override
     public void markRemoved() {
+        if (world instanceof ServerWorld && isRunning()) {
+            abortGame(null);
+        }
         WhacAMoleServer.untrack(this);
         super.markRemoved();
     }

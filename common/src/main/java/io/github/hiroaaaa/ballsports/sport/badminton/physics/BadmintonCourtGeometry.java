@@ -217,7 +217,15 @@ public final class BadmintonCourtGeometry {
 	private static final Map<World, ConcurrentHashMap<BlockPos, CourtSpec>> COURTS =
 			Collections.synchronizedMap(new WeakHashMap<World, ConcurrentHashMap<BlockPos, CourtSpec>>());
 
+	private static final java.util.Map<World, ConcurrentHashMap<Long, Long>> NEGATIVE_SCAN_CACHE =
+			java.util.Collections.synchronizedMap(new java.util.WeakHashMap<World, ConcurrentHashMap<Long, Long>>());
+	private static final long NEGATIVE_SCAN_TTL_TICKS = 60L;
+
 	private BadmintonCourtGeometry() {
+	}
+
+	private static long chunkKey(BlockPos pos) {
+		return (((long) (pos.getX() >> 4)) << 32) ^ ((pos.getZ() >> 4) & 0xFFFFFFFFL);
 	}
 
 	public static void registerCourt(World world, CourtSpec spec) {
@@ -226,6 +234,10 @@ public final class BadmintonCourtGeometry {
 		}
 		COURTS.computeIfAbsent(world, w -> new ConcurrentHashMap<BlockPos, CourtSpec>())
 				.put(spec.anchor.toImmutable(), spec);
+		ConcurrentHashMap<Long, Long> neg = NEGATIVE_SCAN_CACHE.get(world);
+		if (neg != null) {
+			neg.clear();
+		}
 	}
 
 	public static void unregisterCourt(World world, BlockPos anchor) {
@@ -236,11 +248,26 @@ public final class BadmintonCourtGeometry {
 		if (map != null) {
 			map.remove(anchor);
 		}
+		ConcurrentHashMap<Long, Long> neg = NEGATIVE_SCAN_CACHE.get(world);
+		if (neg != null) {
+			neg.clear();
+		}
+	}
+
+	public static void clearWorld(World world) {
+		if (world == null) {
+			return;
+		}
+		COURTS.remove(world);
+		NEGATIVE_SCAN_CACHE.remove(world);
 	}
 
 	public static void clearClientCourts() {
 		synchronized (COURTS) {
 			COURTS.entrySet().removeIf(e -> e.getKey() != null && e.getKey().isClient);
+		}
+		synchronized (NEGATIVE_SCAN_CACHE) {
+			NEGATIVE_SCAN_CACHE.entrySet().removeIf(e -> e.getKey() != null && e.getKey().isClient);
 		}
 	}
 
@@ -277,15 +304,29 @@ public final class BadmintonCourtGeometry {
 		}
 
 		BlockPos centerBlock = BlockPos.ofFloored(pos);
+		long cKey = chunkKey(centerBlock);
+		long now = world.getTime();
+		ConcurrentHashMap<Long, Long> negMap = NEGATIVE_SCAN_CACHE.computeIfAbsent(
+				world, w -> new ConcurrentHashMap<Long, Long>());
+		Long negUntil = negMap.get(Long.valueOf(cKey));
+		if (negUntil != null && now >= negUntil.longValue() - NEGATIVE_SCAN_TTL_TICKS && now < negUntil.longValue()) {
+			return null;
+		}
+
+		BlockPos.Mutable probe = new BlockPos.Mutable();
 		for (int dx = -18; dx <= 18; dx++) {
+			int px = centerBlock.getX() + dx;
 			for (int dz = -18; dz <= 18; dz++) {
-				if (!world.isChunkLoaded(centerBlock.add(dx, 0, dz))) continue;
+				int pz = centerBlock.getZ() + dz;
+				probe.set(px, centerBlock.getY(), pz);
+				if (!world.isChunkLoaded(probe)) continue;
 				for (int dy = -4; dy <= 2; dy++) {
-					BlockPos p = centerBlock.add(dx, dy, dz);
-					BlockState st = world.getBlockState(p);
+					probe.set(px, centerBlock.getY() + dy, pz);
+					BlockState st = world.getBlockState(probe);
 					if (st.isOf(ModBlocks.BADMINTON_CORE)) {
+						BlockPos foundPos = probe.toImmutable();
 						boolean alongX = st.get(BadmintonCourtBlock.ALONG_X);
-						CourtSpec discovered = BadmintonCourtBlock.createSpec(p, alongX);
+						CourtSpec discovered = BadmintonCourtBlock.createSpec(foundPos, alongX);
 						registerCourt(world, discovered);
 						double d = discovered.center.squaredDistanceTo(pos);
 						if (d < bestDist) {
@@ -295,6 +336,12 @@ public final class BadmintonCourtGeometry {
 					}
 				}
 			}
+		}
+		if (best == null) {
+			if (negMap.size() > 512) {
+				negMap.clear();
+			}
+			negMap.put(Long.valueOf(cKey), Long.valueOf(now + NEGATIVE_SCAN_TTL_TICKS));
 		}
 		return best;
 	}

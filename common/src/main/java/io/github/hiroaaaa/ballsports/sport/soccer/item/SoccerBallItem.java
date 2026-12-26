@@ -69,8 +69,8 @@ public final class SoccerBallItem extends Item {
                 && nearPitch.isInsidePitchOrGoals(player.getX(), player.getY(), player.getZ(), 4.0);
 
         if (playerOnPitch && player.isSneaking()) {
-            SoccerBallEntity ball = ensureBoundBall(sw, player, nearPitch);
-            if (ball == null) {
+            SoccerBallEntity ball = ensureBoundBall(sw, player, nearPitch, context.getStack());
+            if (ball == null || ball.isMatchActive()) {
                 return ActionResult.FAIL;
             }
             int defendingSide = nearPitch.toLocalU(player.getX(), player.getZ()) >= 0.0 ? 1 : -1;
@@ -104,10 +104,14 @@ public final class SoccerBallItem extends Item {
         } else {
             ball.bindFreeWorld();
         }
+        ball.setItemBacked(true);
         ball.setPosition(sx, sy, sz);
         ball.syncSimFromEntityPos();
         if (!sw.spawnEntity(ball)) {
             return ActionResult.FAIL;
+        }
+        if (!player.getAbilities().creativeMode) {
+            context.getStack().decrement(1);
         }
         player.sendMessage(Text.translatable(spawnPitch != null
                         ? "message.ballsports.soccer.ball_placed_pitch"
@@ -131,8 +135,8 @@ public final class SoccerBallItem extends Item {
                 && nearPitch.isInsidePitchOrGoals(player.getX(), player.getY(), player.getZ(), 4.0);
 
         if (playerOnPitch) {
-            SoccerBallEntity ball = ensureBoundBall(sw, player, nearPitch);
-            if (ball == null) {
+            SoccerBallEntity ball = ensureBoundBall(sw, player, nearPitch, stack);
+            if (ball == null || ball.isMatchActive()) {
                 return TypedActionResult.fail(stack);
             }
             if (player.isSneaking()) {
@@ -161,11 +165,15 @@ public final class SoccerBallItem extends Item {
             return TypedActionResult.fail(stack);
         }
         SoccerBallEntity ball = new SoccerBallEntity(Soccer.BALL_ENTITY, sw);
+        ball.setItemBacked(true);
         ball.bindFreeWorld();
         ball.setPosition(sx, sy, sz);
         ball.syncSimFromEntityPos();
         if (!sw.spawnEntity(ball)) {
             return TypedActionResult.fail(stack);
+        }
+        if (!player.getAbilities().creativeMode) {
+            stack.decrement(1);
         }
         player.sendMessage(Text.translatable("message.ballsports.soccer.free_ball_placed")
                 .formatted(Formatting.GREEN), true);
@@ -175,7 +183,8 @@ public final class SoccerBallItem extends Item {
         return TypedActionResult.success(stack);
     }
 
-    private static SoccerBallEntity ensureBoundBall(ServerWorld sw, PlayerEntity player, SoccerFieldSpec spec) {
+    private static SoccerBallEntity ensureBoundBall(ServerWorld sw, PlayerEntity player,
+                                                    SoccerFieldSpec spec, ItemStack stack) {
         SoccerBallEntity ball = Soccer.findNearbyBall(player, 96.0);
         if (ball == null) {
             Vec3d spawnPos = new Vec3d(spec.originX, spec.originY, spec.originZ);
@@ -183,12 +192,16 @@ public final class SoccerBallItem extends Item {
                 return null;
             }
             ball = new SoccerBallEntity(Soccer.BALL_ENTITY, sw);
+            ball.setItemBacked(true);
             ball.bindField(spec);
             ball.setPosition(spec.originX, spec.originY, spec.originZ);
             if (!sw.spawnEntity(ball)) {
                 return null;
             }
-        } else {
+            if (!player.getAbilities().creativeMode && stack != null && !stack.isEmpty()) {
+                stack.decrement(1);
+            }
+        } else if (!ball.isMatchActive()) {
             ball.bindField(spec);
         }
         return ball;

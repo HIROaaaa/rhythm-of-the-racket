@@ -48,6 +48,10 @@ public final class MaidGuiGuardCompat {
 					PlayerInteractEvent.EntityInteractSpecific.class, event -> handleInteract(
 							event.getEntity(), event.getLevel(), event.getHand(), event.getTarget(),
 							event::setCanceled, event::setCancellationResult));
+			io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.registerServerPlayerDisconnect(
+					(server, player) -> LAST_NOTICE_MS.remove(player.getUuid()));
+			io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.registerServerStopping(
+					server -> LAST_NOTICE_MS.clear());
 		} catch (Throwable ignored) {
 		}
 	}
@@ -82,6 +86,9 @@ public final class MaidGuiGuardCompat {
 			long now = System.currentTimeMillis();
 			Long prev = LAST_NOTICE_MS.get(player.getUuid());
 			if (prev == null || (now - prev.longValue()) >= 1500L) {
+				if (LAST_NOTICE_MS.size() > 512) {
+					LAST_NOTICE_MS.clear();
+				}
 				LAST_NOTICE_MS.put(player.getUuid(), Long.valueOf(now));
 				player.sendMessage(
 						Text.translatable("message.ballsports.maid_gui_disabled_in_match").formatted(Formatting.YELLOW),

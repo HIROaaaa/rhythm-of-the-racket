@@ -42,6 +42,9 @@ public final class MahjongNetwork {
         BallSportsServices.PLATFORM.registerC2S(MAHJONG_ACTION_CHANNEL, (server, player, buf) -> {
             C2SMahjongActionPacket pkt = C2SMahjongActionPacket.read(buf);
             server.execute(() -> {
+                if (player == null || !player.isAlive() || player.isRemoved() || player.isSpectator()) {
+                    return;
+                }
                 BlockPos pos = pkt.getTablePos();
                 if (player.getWorld().isChunkLoaded(pos)
                     && player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {

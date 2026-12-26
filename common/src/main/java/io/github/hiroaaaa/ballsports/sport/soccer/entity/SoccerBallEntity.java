@@ -111,6 +111,7 @@ public final class SoccerBallEntity extends Entity {
     private static final int CLOSEUP_COOLDOWN_TICKS = 60;
     private long lastCloseupTick = -1000L;
     private int clientCloseupTrailTicks;
+    private boolean itemBacked = true;
     private int ticksSinceSync;
     private int penaltyFlightTicks;
 
@@ -164,11 +165,21 @@ public final class SoccerBallEntity extends Entity {
         ServerWorld sw = (ServerWorld) getWorld();
         sw.playSound(null, getX(), getY(), getZ(),
                 SoundEvents.ENTITY_ITEM_PICKUP, SoundCategory.PLAYERS, 0.45F, 1.15F);
-        Soccer.giveItemOrDrop(player, new net.minecraft.item.ItemStack(Soccer.BALL_ITEM, 1));
+        if (this.itemBacked) {
+            Soccer.giveItemOrDrop(player, new net.minecraft.item.ItemStack(Soccer.BALL_ITEM, 1));
+        }
         player.sendMessage(Text.translatable("message.ballsports.soccer.ball_picked_up")
                 .formatted(Formatting.GREEN), true);
         discard();
         return net.minecraft.util.ActionResult.CONSUME;
+    }
+
+    public boolean isItemBacked() {
+        return this.itemBacked;
+    }
+
+    public void setItemBacked(boolean itemBacked) {
+        this.itemBacked = itemBacked;
     }
 
     public boolean isMatchActive() {
@@ -555,7 +566,37 @@ public final class SoccerBallEntity extends Entity {
         if (getWorld().isClient || actor == null || isGoalLocked()) {
             return false;
         }
+        // In Penalty Shootout, only the active turn team may strike during PENALTY_AIMING.
+        if (matchMode.mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT) {
+            if (matchMode.phase() != SoccerMatchMode.Phase.PENALTY_AIMING) {
+                return false;
+            }
+            Soccer.SoccerMaidBridge penBridge = Soccer.maidBridge();
+            if (penBridge != null) {
+                int actorTeam = penBridge.teamOfActor((ServerWorld) getWorld(), this, actor.getUuid());
+                if (actorTeam != SoccerFieldSpec.TEAM_NONE && actorTeam != matchMode.currentTurnTeam()) {
+                    return false;
+                }
+            }
+        }
+        // Prevent remote STOP/kick steals while another actor holds CONTROLLED possession.
+        if (possession.state() == SoccerPossessionState.State.CONTROLLED
+                && possession.carrierId() != null
+                && !actor.getUuid().equals(possession.carrierId())) {
+            return false;
+        }
         double localY = fieldBound ? sim.y : (sim.y - actor.getY());
+        if (action == SoccerPossessionState.KickAction.STOP) {
+            double au = fieldBound ? field.toLocalU(actor.getX(), actor.getZ()) : actor.getX();
+            double aw = fieldBound ? field.toLocalW(actor.getX(), actor.getZ()) : actor.getZ();
+            double dist = Math.hypot(sim.u - au, sim.w - aw);
+            if (!possession.canAcquire(actor.getUuid(), age)
+                    || dist > SoccerPossessionState.ACQUIRE_RADIUS
+                    || localY > SoccerPossessionState.ACQUIRE_HEIGHT
+                    || localY < SoccerPossessionState.CONTROL_BREAK_BELOW) {
+                return false;
+            }
+        }
         SoccerPossessionState.KickAction resolved = action;
         boolean volleyBonus = false;
         if (action == SoccerPossessionState.KickAction.SHOOT && !sim.onGround) {
@@ -1468,6 +1509,7 @@ public final class SoccerBallEntity extends Entity {
         nbt.putInt("FieldPreset", field.preset().id);
         nbt.putInt("ScoreRed", rules.scoreRed());
         nbt.putInt("ScoreBlue", rules.scoreBlue());
+        nbt.putBoolean("ItemBacked", this.itemBacked);
         if (scoreboardPos != null) {
             nbt.putLong("ScoreboardPos", scoreboardPos.asLong());
         }
@@ -1490,6 +1532,7 @@ public final class SoccerBallEntity extends Entity {
             bindFreeWorld();
         }
         scoreboardPos = nbt.contains("ScoreboardPos") ? BlockPos.fromLong(nbt.getLong("ScoreboardPos")) : null;
+        this.itemBacked = !nbt.contains("ItemBacked") || nbt.getBoolean("ItemBacked");
         rules.loadScores(nbt.getInt("ScoreRed"), nbt.getInt("ScoreBlue"));
         simInitialized = false;
         pushTrackedState(true);

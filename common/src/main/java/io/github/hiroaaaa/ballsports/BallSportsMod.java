@@ -106,16 +106,30 @@ public final class BallSportsMod {
 			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(player, true, false);
 			io.github.hiroaaaa.ballsports.core.util.BuilderPreviewState.clearPlayer(player.getUuid());
 			PaddlePoseTracker.forget(player.getUuid());
+			io.github.hiroaaaa.ballsports.core.net.ModNetworking.onPlayerDisconnect(player.getUuid());
+			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.onPlayerDisconnect(player.getUuid());
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.notifyPlayerDisconnect(server, player);
 		});
 
-		BallSportsServices.PLATFORM.registerServerWorldUnload(
-				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper::dismountAllSeatedPlayersInWorld);
+		BallSportsServices.PLATFORM.registerServerWorldUnload(world -> {
+			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountAllSeatedPlayersInWorld(world);
+			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.onWorldUnload(world);
+			io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity.onWorldUnload(world);
+			io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity.onWorldUnload(world);
+			io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.clearWorld(world);
+			io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.invalidateStandardTableCache(world);
+		});
 
 		BallSportsServices.PLATFORM.registerServerStopping(server -> {
 			for (net.minecraft.server.world.ServerWorld world : server.getWorlds()) {
 				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountAllSeatedPlayersInWorld(world);
+				io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.clearWorld(world);
+				io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.invalidateStandardTableCache(world);
 			}
+			io.github.hiroaaaa.ballsports.core.net.ModNetworking.onServerStopping();
+			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.onServerStopping();
+			io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity.onServerStopping();
+			io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity.onServerStopping();
 		});
 
 		// 手持球拍时禁止破坏方块（服务端权威兜底）

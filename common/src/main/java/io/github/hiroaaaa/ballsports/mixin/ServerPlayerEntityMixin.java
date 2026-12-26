@@ -46,6 +46,13 @@ public abstract class ServerPlayerEntityMixin {
         ballsports$borrowed = nbt.getInt("BallSportsBorrowedSlots");
     }
 
+    @Inject(method = "copyFrom", at = @At("HEAD"))
+    private void ballsports$restoreMoleHotbarBeforeCopy(ServerPlayerEntity old, boolean alive, CallbackInfo ci) {
+        if (MoleHotbar.active(old)) {
+            MoleHotbar.restore(old);
+        }
+    }
+
     @Inject(method = "copyFrom", at = @At("RETURN"))
     private void ballsports$returnOnRespawn(ServerPlayerEntity old, boolean alive, CallbackInfo ci) {
         ServerPlayerEntity self = (ServerPlayerEntity)(Object)this;
