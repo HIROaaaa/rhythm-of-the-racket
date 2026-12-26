@@ -25,11 +25,12 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -43,13 +44,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class HeldItemRendererMixin {
 
 	@Unique
-	private boolean ballsports$isPaddleInFirstPerson;
+	private final Deque<Boolean> ballsports$firstPersonPaddleStack = new ArrayDeque<Boolean>();
 
 	@Unique
 	private float ballsports$firstPersonTickDelta;
 
 	@Unique
-	private boolean ballsports$pushedInRenderItem;
+	private final Deque<Boolean> ballsports$renderItemPushStack = new ArrayDeque<Boolean>();
 
 	@Inject(method = "renderFirstPersonItem", at = @At("HEAD"), cancellable = true)
 	private void ballsports$trackFirstPerson(AbstractClientPlayerEntity player, float tickDelta,
@@ -64,11 +65,12 @@ public class HeldItemRendererMixin {
 			ci.cancel();
 			return;
 		}
-		this.ballsports$isPaddleInFirstPerson = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
+		boolean paddleInFirstPerson = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
 				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
 				|| io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(item)
 				|| (item.getItem() instanceof BilliardsCueItem
 				&& (BilliardsAimController.isInStance() || BilliardsAimController.isStrokeAnimating()));
+		this.ballsports$firstPersonPaddleStack.push(Boolean.valueOf(paddleInFirstPerson));
 		this.ballsports$firstPersonTickDelta = tickDelta;
 	}
 
@@ -78,20 +80,23 @@ public class HeldItemRendererMixin {
 											 float equipProgress, MatrixStack matrices,
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
-		this.ballsports$isPaddleInFirstPerson = false;
+		if (!this.ballsports$firstPersonPaddleStack.isEmpty()) {
+			this.ballsports$firstPersonPaddleStack.pop();
+		}
 	}
 
-	/** 持拍时屏蔽原版的剑砍式 swingOffset，避免它和乒乓球挥拍动作打架。 */
-	@Redirect(
-			method = "renderFirstPersonItem",
-			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/item/HeldItemRenderer;applySwingOffset(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/util/Arm;F)V")
+	/** Cancel vanilla swing offset non-exclusively when holding a paddle/racket/hammer/active cue. */
+	@Inject(
+			method = "applySwingOffset(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/util/Arm;F)V",
+			at = @At("HEAD"),
+			cancellable = true
 	)
-	private void ballsports$suppressVanillaSwing(HeldItemRenderer instance, MatrixStack matrices,
-											   Arm arm, float swingProgress) {
-		if (this.ballsports$isPaddleInFirstPerson) {
-			return;
+	private void ballsports$suppressVanillaSwing(MatrixStack matrices, Arm arm, float swingProgress,
+											   CallbackInfo ci) {
+		if (!this.ballsports$firstPersonPaddleStack.isEmpty()
+				&& Boolean.TRUE.equals(this.ballsports$firstPersonPaddleStack.peek())) {
+			ci.cancel();
 		}
-		((HeldItemRendererInvoker) instance).ballsports$invokeApplySwingOffset(matrices, arm, swingProgress);
 	}
 
 	@Inject(method = "renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;"
@@ -111,7 +116,7 @@ public class HeldItemRendererMixin {
 				&& (mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
 				|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND)) {
 			matrices.push();
-			this.ballsports$pushedInRenderItem = true;
+			this.ballsports$renderItemPushStack.push(Boolean.TRUE);
 			io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.applyFirstPersonHammer(
 					matrices, (AbstractClientPlayerEntity) entity, leftHanded);
 			return;
@@ -122,7 +127,7 @@ public class HeldItemRendererMixin {
 				return;
 			}
 			matrices.push();
-			this.ballsports$pushedInRenderItem = true;
+			this.ballsports$renderItemPushStack.push(Boolean.TRUE);
 			BilliardsClientAnimator.applyCueItemTransform(entity, item, mode, leftHanded, matrices);
 			return;
 		}
@@ -141,11 +146,12 @@ public class HeldItemRendererMixin {
 				&& (mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND || mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND)
 				&& (servePressedOffhand || serveSwingingOffhand || serveReadyStance);
 		if (!isPingPong && !isBadminton && !isOffhandShuttle) {
+			this.ballsports$renderItemPushStack.push(Boolean.FALSE);
 			return;
 		}
 		if (isOffhandShuttle) {
 			matrices.push();
-			this.ballsports$pushedInRenderItem = true;
+			this.ballsports$renderItemPushStack.push(Boolean.TRUE);
 			BallSportsClientState.BadmintonMotionType sm = serveSwingingOffhand
 					? BallSportsClientState.badmintonMotionType()
 					: (BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
@@ -184,11 +190,12 @@ public class HeldItemRendererMixin {
 		boolean thirdPerson = mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND
 				|| mode == ModelTransformationMode.THIRD_PERSON_RIGHT_HAND;
 		if (!firstPerson && !thirdPerson) {
+			this.ballsports$renderItemPushStack.push(Boolean.FALSE);
 			return;
 		}
 
 		matrices.push();
-		this.ballsports$pushedInRenderItem = true;
+		this.ballsports$renderItemPushStack.push(Boolean.TRUE);
 
 		float tickDelta = firstPerson ? this.ballsports$firstPersonTickDelta : mc.getTickDelta();
 		ClientPlayerEntity self = mc.player;
@@ -283,9 +290,9 @@ public class HeldItemRendererMixin {
 										  boolean leftHanded, MatrixStack matrices,
 										  VertexConsumerProvider vertexConsumers, int light,
 										  CallbackInfo ci) {
-		if (this.ballsports$pushedInRenderItem) {
+		if (!this.ballsports$renderItemPushStack.isEmpty()
+				&& Boolean.TRUE.equals(this.ballsports$renderItemPushStack.pop())) {
 			matrices.pop();
-			this.ballsports$pushedInRenderItem = false;
 		}
 	}
 
