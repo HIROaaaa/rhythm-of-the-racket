@@ -261,7 +261,10 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         // PK_PVM (Player vs Maid)
         Entity maid = WhacAMoleServer.maidBridge.findAvailableMaid(sw, partner.pos, starter);
         if (maid == null) {
-            starter.sendMessage(Text.translatable("message.ballsports.whac.no_maid").formatted(Formatting.YELLOW), true);
+            boolean wrongTask = WhacAMoleServer.maidBridge.hasNearbyWrongTaskMaid(sw, partner.pos, starter);
+            starter.sendMessage(Text.translatable(wrongTask
+                    ? "message.ballsports.maid.wrong_task_hint"
+                    : "message.ballsports.whac.no_maid").formatted(Formatting.YELLOW), true);
             return;
         }
         int tier = WhacAMoleServer.maidBridge.getMaidDifficulty(maid);

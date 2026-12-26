@@ -39,7 +39,8 @@ public final class SoccerMatchMode {
         PENALTY_AIMING(3),
         PENALTY_IN_FLIGHT(4),
         PENALTY_RESULT(5),
-        FINISHED(6);
+        FINISHED(6),
+        KICKOFF_HOLD(7);
 
         public final int id;
 
@@ -83,16 +84,21 @@ public final class SoccerMatchMode {
     public static final int PENALTY_AIM_TIMEOUT_TICKS = 20 * 12;
     public static final int PENALTY_FLIGHT_TIMEOUT_TICKS = 75;
     public static final int PENALTY_RESULT_PAUSE_TICKS = 36;
-    public static final int GOAL_LOCK_TICKS = SoccerMatchRules.GOAL_LOCK_TICKS;
+    /** Post-goal celebration window (~2.5s) before resetting ball and players to center kickoff. */
+    public static final int GOAL_LOCK_TICKS = 50;
+    /** Max protection window (~3.0s) keeping scoring team outside center circle until conceding team touches ball. */
+    public static final int KICKOFF_HOLD_TICKS = 60;
 
     private Mode mode = Mode.SANDBOX;
     private Phase phase = Phase.IDLE;
 
-    // 3v3 state
+    // 3v3 / 5v5 state
     private int scoreRed;
     private int scoreBlue;
     private int remainingTicks;
     private int goalLockTicks;
+    private int kickoffHoldTicks;
+    private int kickoffTeam = SoccerFieldSpec.TEAM_RED;
     private int lastScoringTeam = SoccerFieldSpec.TEAM_NONE;
 
     // Penalty shootout state
@@ -114,6 +120,9 @@ public final class SoccerMatchMode {
     public int remainingTicks() { return remainingTicks; }
     public int remainingSeconds() { return Math.max(0, (remainingTicks + 19) / 20); }
     public int goalLockTicks() { return goalLockTicks; }
+    public int kickoffHoldTicks() { return kickoffHoldTicks; }
+    public int kickoffTeam() { return kickoffTeam; }
+    public boolean isKickoffHold() { return mode.isTeamMatch() && phase == Phase.KICKOFF_HOLD; }
     public int lastScoringTeam() { return lastScoringTeam; }
     public int regulationRounds() { return regulationRounds; }
     public int penRedScored() { return penRedScored; }
@@ -145,6 +154,8 @@ public final class SoccerMatchMode {
         scoreBlue = 0;
         remainingTicks = 0;
         goalLockTicks = 0;
+        kickoffHoldTicks = 0;
+        kickoffTeam = SoccerFieldSpec.TEAM_RED;
         lastScoringTeam = SoccerFieldSpec.TEAM_NONE;
         regulationRounds = DEFAULT_PENALTY_ROUNDS;
         penRedScored = 0;
@@ -169,9 +180,22 @@ public final class SoccerMatchMode {
     public void startTeamMatch(Mode teamMode, int durationSeconds) {
         resetToSandbox();
         mode = (teamMode == Mode.MATCH_5V5) ? Mode.MATCH_5V5 : Mode.MATCH_3V3;
-        phase = Phase.PLAYING;
+        kickoffTeam = SoccerFieldSpec.TEAM_RED;
+        currentTurnTeam = kickoffTeam;
+        phase = Phase.KICKOFF_HOLD;
+        kickoffHoldTicks = KICKOFF_HOLD_TICKS;
         int sec = Math.max(30, Math.min(600, durationSeconds));
         remainingTicks = sec * 20;
+    }
+
+    /** Releases kickoff protection immediately when the kickoff team first touches or kicks the ball. */
+    public boolean releaseKickoffHold() {
+        if (!mode.isTeamMatch() || phase != Phase.KICKOFF_HOLD) {
+            return false;
+        }
+        phase = Phase.PLAYING;
+        kickoffHoldTicks = 0;
+        return true;
     }
 
     public void startPenaltyShootout(int rounds) {
@@ -190,9 +214,9 @@ public final class SoccerMatchMode {
         }
     }
 
-    /** Records a goal in 3v3 / 5v5 match mode. Returns true if accepted. */
+    /** Records a goal in 3v3 / 5v5 match mode and assigns the subsequent center kickoff to the conceding team. */
     public boolean recordMatchGoal(int scoringTeam) {
-        if (!mode.isTeamMatch() || phase != Phase.PLAYING) {
+        if (!mode.isTeamMatch() || (phase != Phase.PLAYING && phase != Phase.KICKOFF_HOLD)) {
             return false;
         }
         if (scoringTeam == SoccerFieldSpec.TEAM_RED) {
@@ -203,6 +227,9 @@ public final class SoccerMatchMode {
             return false;
         }
         lastScoringTeam = scoringTeam;
+        kickoffTeam = -scoringTeam;
+        currentTurnTeam = kickoffTeam;
+        kickoffHoldTicks = 0;
         phase = Phase.GOAL_LOCK;
         goalLockTicks = GOAL_LOCK_TICKS;
         return true;
@@ -284,8 +311,17 @@ public final class SoccerMatchMode {
                         finishMatch3v3();
                         return TickEvent.MATCH_FINISHED;
                     }
-                    phase = Phase.PLAYING;
+                    phase = Phase.KICKOFF_HOLD;
+                    kickoffHoldTicks = KICKOFF_HOLD_TICKS;
+                    currentTurnTeam = kickoffTeam;
                     return TickEvent.KICKOFF_RESET;
+                }
+                return TickEvent.NONE;
+            }
+            if (phase == Phase.KICKOFF_HOLD) {
+                kickoffHoldTicks--;
+                if (kickoffHoldTicks <= 0) {
+                    phase = Phase.PLAYING;
                 }
                 return TickEvent.NONE;
             }

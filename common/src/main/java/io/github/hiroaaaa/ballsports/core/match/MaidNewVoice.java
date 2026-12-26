@@ -75,7 +75,31 @@ public enum MaidNewVoice {
     SPIRIT_WARN("spirit_warn", "spirit", MaidNewVoice.HIGH, 62, false, 20),
     SPIRIT_SAFEGUARD("spirit_safeguard", "spirit", MaidNewVoice.HIGH, 66, true, 20),
     SPIRIT_GLIMPSE("spirit_glimpse", "spirit", MaidNewVoice.MEDIUM, 62, false, 20),
-    SPIRIT_WIN("spirit_win", "spirit", MaidNewVoice.HIGH, 68, true, 20);
+    SPIRIT_WIN("spirit_win", "spirit", MaidNewVoice.HIGH, 68, true, 20),
+
+    // Soccer (22)
+    SOCCER_KICKOFF_1("soccer_kickoff_1", "custom", MaidNewVoice.MEDIUM, 56, false, 48),
+    SOCCER_KICKOFF_2("soccer_kickoff_2", "custom", MaidNewVoice.MEDIUM, 58, false, 48),
+    SOCCER_PASS_1("soccer_pass_1", "custom", MaidNewVoice.LOW, 52, false, 48),
+    SOCCER_PASS_2("soccer_pass_2", "custom", MaidNewVoice.LOW, 54, false, 48),
+    SOCCER_PASS_3("soccer_pass_3", "custom", MaidNewVoice.LOW, 54, false, 48),
+    SOCCER_CALL_1("soccer_call_1", "custom", MaidNewVoice.LOW, 52, false, 48),
+    SOCCER_ONETWO_1("soccer_onetwo_1", "custom", MaidNewVoice.MEDIUM, 56, false, 48),
+    SOCCER_TACKLE_1("soccer_tackle_1", "custom", MaidNewVoice.MEDIUM, 56, true, 48),
+    SOCCER_DEFEND_1("soccer_defend_1", "custom", MaidNewVoice.LOW, 54, false, 48),
+    SOCCER_SHOOT_1("soccer_shoot_1", "custom", MaidNewVoice.MEDIUM, 54, true, 48),
+    SOCCER_CLOSEUP_1("soccer_closeup_1", "custom", MaidNewVoice.HIGH, 62, true, 48),
+    SOCCER_CLOSEUP_2("soccer_closeup_2", "custom", MaidNewVoice.HIGH, 64, true, 48),
+    SOCCER_SAVE_1("soccer_save_1", "custom", MaidNewVoice.HIGH, 60, true, 48),
+    SOCCER_SAVE_2("soccer_save_2", "custom", MaidNewVoice.MEDIUM, 60, false, 48),
+    SOCCER_GOAL_1("soccer_goal_1", "custom", MaidNewVoice.HIGH, 66, true, 48),
+    SOCCER_GOAL_2("soccer_goal_2", "custom", MaidNewVoice.HIGH, 66, true, 48),
+    SOCCER_CONCEDE_1("soccer_concede_1", "custom", MaidNewVoice.HIGH, 62, false, 48),
+    SOCCER_CONCEDE_2("soccer_concede_2", "custom", MaidNewVoice.MEDIUM, 62, false, 48),
+    SOCCER_PENALTY_KICK("soccer_penalty_kick", "custom", MaidNewVoice.HIGH, 62, true, 48),
+    SOCCER_PENALTY_SAVE("soccer_penalty_save", "custom", MaidNewVoice.HIGH, 64, true, 48),
+    SOCCER_WIN_1("soccer_win_1", "custom", MaidNewVoice.HIGH, 70, true, 48),
+    SOCCER_LOSE_1("soccer_lose_1", "custom", MaidNewVoice.HIGH, 70, false, 48);
 
     public static final int LOW = 1;
     public static final int MEDIUM = 2;
@@ -88,6 +112,12 @@ public enum MaidNewVoice {
     public interface NativeBubbleVoiceBridge {
         boolean play(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
                      int bubbleTicks, boolean type2, int priority, int radius);
+
+        default boolean playForRecipients(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+                                          int bubbleTicks, boolean type2, int priority, int radius,
+                                          java.util.Set<UUID> allowedRecipients) {
+            return play(world, maid, sound, bubbleKey, bubbleTicks, type2, priority, radius);
+        }
     }
 
     private static volatile NativeBubbleVoiceBridge bridge = new NativeBubbleVoiceBridge() {
@@ -210,13 +240,20 @@ public enum MaidNewVoice {
         if (sound == null) {
             return false;
         }
+        int baseCd = voice.priority >= HIGH ? HIGH_COOLDOWN_TICKS : NORMAL_COOLDOWN_TICKS;
+        java.util.Set<UUID> allowed = MaidVoiceFrequency.selectRecipients(
+                world, maid, participants, voice.radius, voice.priority, baseCd);
+        if (allowed.isEmpty()) {
+            return false;
+        }
         try {
-            boolean played = bridge.play(world, maid, sound, voice.translationKey(),
-                    voice.bubbleTicks, voice.type2, voice.priority, voice.radius);
+            boolean played = bridge.playForRecipients(world, maid, sound, voice.translationKey(),
+                    voice.bubbleTicks, voice.type2, voice.priority, voice.radius, allowed);
             if (played) {
-                boolean directChatOnly = MaidVoiceSubtitleRouter.isSportVoiceGroup(voice.group);
-                MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(
-                        world, maid, voice.translationKey(), participants, voice.radius, false, directChatOnly);
+                boolean directChatOnly = MaidVoiceSubtitleRouter.isSportVoiceGroup(voice.group)
+                        || voice.id.startsWith("soccer_");
+                MaidVoiceSubtitleRouter.dispatchSubtitleAndChatToRecipients(
+                        world, maid, voice.translationKey(), participants, voice.radius, false, directChatOnly, allowed);
             }
             return played;
         } catch (Throwable err) {

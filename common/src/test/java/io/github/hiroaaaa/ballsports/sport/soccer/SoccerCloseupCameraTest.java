@@ -40,38 +40,40 @@ public class SoccerCloseupCameraTest {
 
     @Test
     void closeupStateLifecycleDurationCapSmoothBlendDeviationCancelAndHardReset() {
-        // Duration must never exceed predictedGoalTicks and must cap at MAX_DURATION_TICKS (22).
-        assertEquals(18, SoccerCloseupCamera.State.computeDurationTicks(18));
-        assertEquals(22, SoccerCloseupCamera.State.computeDurationTicks(35));
-        assertEquals(10, SoccerCloseupCamera.State.computeDurationTicks(10));
+        // Duration guarantees a readable [16..24] tick cinema clip (even on close fast shots) and caps at 24.
+        assertEquals(16, SoccerCloseupCamera.State.computeDurationTicks(6));
+        assertEquals(16, SoccerCloseupCamera.State.computeDurationTicks(10));
+        assertEquals(22, SoccerCloseupCamera.State.computeDurationTicks(18));
+        assertEquals(24, SoccerCloseupCamera.State.computeDurationTicks(35));
 
         SoccerCloseupCamera.State st = new SoccerCloseupCamera.State();
         assertFalse(st.isActive());
         st.trigger(10, 20, Soccer.ANIM_CLOSEUP_SHOOT, 26, 22.0, 1.5, 1.0, 24.0, 2.0, 0.5, 100.0);
         assertTrue(st.isActive());
-        assertEquals(22, st.durationTicks());
-        assertTrue(st.durationTicks() <= st.predictedGoalTicks());
+        assertEquals(24, st.durationTicks());
 
         // Smooth ease-in -> full hold -> ease-out -> automatic reset after duration.
         double bEarly = st.sampleBlend(102.0);
         double bMid = st.sampleBlend(110.0);
-        double bLate = st.sampleBlend(120.0);
+        double bLate = st.sampleBlend(122.0);
         assertTrue(bEarly > 0.0 && bEarly < 1.0, "Ease-in blend must ramp smoothly");
         assertEquals(1.0, bMid, 1.0e-6, "Mid-clip must hold full closeup framing");
         assertTrue(bLate > 0.0 && bLate < 1.0, "Ease-out blend must ramp smoothly back");
-        assertEquals(0.0, st.sampleBlend(123.0), 1.0e-6);
+        assertEquals(0.0, st.sampleBlend(125.0), 1.0e-6);
         assertFalse(st.isActive(), "State must auto-reset once duration expires");
 
-        // Mid-flight unexpected deflection (sharp velocity angle reversal) triggers smooth early cancel!
+        // Early packet-sync grace window (< 4 ticks) must NEVER falsely cancel on stale pre-kick velocity.
         st.trigger(10, 20, Soccer.ANIM_CLOSEUP_VOLLEY, 20, 22.0, 1.5, 1.0, 24.0, 2.0, 0.0, 200.0);
+        assertFalse(st.checkVelocityDeviation(0.0, 0.0, 0.0, 202.0),
+                "Early grace ticks must ignore pre-sync zero velocity");
         // Normal flight -> no cancel
-        assertFalse(st.checkVelocityDeviation(23.2, 1.5, 0.2, 204.0));
+        assertFalse(st.checkVelocityDeviation(23.2, 1.5, 0.2, 205.0));
         assertFalse(st.isEarlyExiting());
-        // Sudden block/deflection reversing direction -> triggers early exit!
-        assertTrue(st.checkVelocityDeviation(-8.0, 2.0, 5.0, 205.0));
+        // Sudden block/deflection reversing direction -> triggers smooth early exit!
+        assertTrue(st.checkVelocityDeviation(-8.0, 2.0, 5.0, 206.0));
         assertTrue(st.isEarlyExiting());
-        assertTrue(st.sampleBlend(206.5) > 0.0);
-        assertEquals(0.0, st.sampleBlend(210.0), 1.0e-6);
+        assertTrue(st.sampleBlend(207.5) > 0.0);
+        assertEquals(0.0, st.sampleBlend(212.0), 1.0e-6);
         assertFalse(st.isActive(), "Early exit must finish cleanly and deactivate");
 
         // Hard reset (ESC / open screen / disconnect / world change) clears immediately!
@@ -83,13 +85,41 @@ public class SoccerCloseupCameraTest {
     }
 
     @Test
-    void cameraMixinIntegratesCloseupWithoutRedirectOrOverwrite() throws Exception {
-        String src = new String(Files.readAllBytes(resolveRepoFile(
+    void cameraAndFirstPersonMixinsSupportCloseupAndGoalCelebrationAnim() throws Exception {
+        String camSrc = new String(Files.readAllBytes(resolveRepoFile(
                 "common/src/main/java/io/github/hiroaaaa/ballsports/mixin/CameraMixin.java")),
                 StandardCharsets.UTF_8);
-        assertTrue(src.contains("SoccerCloseupCamera.computeCameraOverride("),
+        assertTrue(camSrc.contains("SoccerCloseupCamera.computeCameraOverride("),
                 "CameraMixin must invoke SoccerCloseupCamera.computeCameraOverride inside @Inject");
-        assertFalse(src.contains("@Redirect"), "CameraMixin must never use @Redirect");
-        assertFalse(src.contains("@Overwrite"), "CameraMixin must never use @Overwrite");
+        assertFalse(camSrc.contains("@Redirect"), "CameraMixin must never use @Redirect");
+        assertFalse(camSrc.contains("@Overwrite"), "CameraMixin must never use @Overwrite");
+
+        String handSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/mixin/HeldItemRendererMixin.java")),
+                StandardCharsets.UTF_8);
+        assertTrue(handSrc.contains("SoccerCloseupCamera.isActive()"),
+                "HeldItemRendererMixin must suppress first-person hand during closeup");
+        assertFalse(handSrc.contains("@Redirect"), "HeldItemRendererMixin must never use @Redirect");
+        assertFalse(handSrc.contains("@Overwrite"), "HeldItemRendererMixin must never use @Overwrite");
+
+        String ballSrc = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/sport/soccer/entity/SoccerBallEntity.java")),
+                StandardCharsets.UTF_8);
+        int syncIdx = ballSrc.indexOf("syncEntityFromSim(true);");
+        int closeupIdx = ballSrc.indexOf("Soccer.broadcastCloseup(");
+        assertTrue(syncIdx > 0 && closeupIdx > syncIdx,
+                "SoccerBallEntity must sync post-kick velocity BEFORE broadcasting closeup");
+
+        // Goal celebration skeletal animation (CELEBRATE_CHEER) raises both arms visibly and expires cleanly.
+        io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState.Tracker tracker =
+                new io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState.Tracker();
+        io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState.Pose pose =
+                new io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState.Pose();
+        tracker.trigger(7, io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState.Action.CELEBRATE_CHEER,
+                1.0F, 1, 50.0);
+        assertTrue(tracker.sample(7, 65.0, pose));
+        assertTrue(pose.rightArmPitch < -1.8F && pose.leftArmPitch < -1.8F,
+                "Celebration cheer must raise both arms overhead, got R=" + pose.rightArmPitch + " L=" + pose.leftArmPitch);
+        assertFalse(tracker.sample(7, 95.0, pose), "Celebration cheer must expire cleanly after duration");
     }
 }

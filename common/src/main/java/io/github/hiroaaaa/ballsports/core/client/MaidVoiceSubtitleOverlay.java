@@ -40,7 +40,7 @@ public final class MaidVoiceSubtitleOverlay {
             final String chatPrefixKey = buf.isReadable() ? buf.readString(128) : "";
             final MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.world == null) {
+                if (mc.world == null || BallSportsClientSettings.getMaidVoiceFrequency() <= 0) {
                     return;
                 }
                 Runnable fallback = () -> {

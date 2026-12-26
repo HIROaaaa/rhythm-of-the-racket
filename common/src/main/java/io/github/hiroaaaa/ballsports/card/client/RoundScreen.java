@@ -111,6 +111,7 @@ public final class RoundScreen extends Screen {
             int speakerEntityId=buf.isReadable()?buf.readInt():-1;
             MinecraftClient mc=MinecraftClient.getInstance();
             mc.execute(() -> {
+                if (io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.getMaidVoiceFrequency() <= 0) return;
                 if (mc.world!=null && voice!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity) {
                     CardTableBlockEntity be=(CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos);
                     io.github.hiroaaaa.ballsports.core.client.MaidDialogueDisplayMode.tryDispatchClient(

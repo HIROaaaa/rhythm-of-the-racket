@@ -179,12 +179,23 @@ public final class MaidSpeech {
 		String captionKey = "voice.ballsports.maid_" + (caption == null ? slot : caption);
 		Map<UUID, Double> distMap = new HashMap<UUID, Double>();
 		Map<UUID, ServerPlayerEntity> byUuid = new HashMap<UUID, ServerPlayerEntity>();
+		int freqPriority = (line == Line.CONGRATS || line == Line.HAPPY || line == Line.LOSE)
+				? MaidVoiceFrequency.PRIORITY_HIGH
+				: (line == Line.RALLY || line == Line.SERVE
+				? MaidVoiceFrequency.PRIORITY_LOW
+				: MaidVoiceFrequency.PRIORITY_MEDIUM);
+		int baseCd = freqPriority >= MaidVoiceFrequency.PRIORITY_HIGH ? 40 : 120;
+		long now = world.getTime();
 		for (ServerPlayerEntity player : world.getPlayers()) {
 			if (player == null || player.isDisconnected()) continue;
 			double distSq = player.squaredDistanceTo(maid);
 			boolean inRange = game.volume(distSq) > 0;
 			boolean isParticipant = participants != null && participants.contains(player.getUuid());
 			if (!inRange && !isParticipant) continue;
+			if (!MaidVoiceFrequency.acceptForPlayer(player.getUuid(), speakerEntityId, freqPriority,
+					now, baseCd, world.random.nextDouble())) {
+				continue;
+			}
 			if (send == null) {
 				try {
 					send = voice.prepare(maid, sound);
@@ -193,7 +204,7 @@ public final class MaidSpeech {
 					return;
 				}
 				if (send == null) return;
-				rules.record(maid.getUuid(), venue, world.getTime());
+				rules.record(maid.getUuid(), venue, now);
 			}
 			if (inRange) {
 				try {

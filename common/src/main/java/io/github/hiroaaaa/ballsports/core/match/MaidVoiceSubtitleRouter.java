@@ -252,6 +252,28 @@ public final class MaidVoiceSubtitleRouter {
         if (world == null || maid == null || virtualAi || translationKey == null || translationKey.isEmpty()) {
             return;
         }
+        int priority = (translationKey.endsWith(".win") || translationKey.endsWith(".lose")
+                || translationKey.endsWith(".fever"))
+                ? MaidVoiceFrequency.PRIORITY_HIGH
+                : MaidVoiceFrequency.PRIORITY_MEDIUM;
+        Set<UUID> allowed = MaidVoiceFrequency.selectRecipients(world, maid, participants, radius, priority, 40);
+        if (allowed.isEmpty()) {
+            return;
+        }
+        dispatchSubtitleAndChatToRecipients(world, maid, translationKey, participants, radius,
+                false, directChatOnly, allowed);
+    }
+
+    public static void dispatchSubtitleAndChatToRecipients(ServerWorld world, Entity maid, String translationKey,
+                                                           Collection<UUID> participants, double radius,
+                                                           boolean virtualAi, boolean directChatOnly,
+                                                           Set<UUID> allowedRecipients) {
+        if (world == null || maid == null || virtualAi || translationKey == null || translationKey.isEmpty()) {
+            return;
+        }
+        if (allowedRecipients != null && allowedRecipients.isEmpty()) {
+            return;
+        }
         String speaker = maidDisplayName(maid);
         int speakerEntityId = maid.getId();
         Map<UUID, Double> distMap = new HashMap<UUID, Double>();
@@ -260,8 +282,14 @@ public final class MaidVoiceSubtitleRouter {
             if (p == null || p.isDisconnected()) {
                 continue;
             }
+            if (allowedRecipients != null && !allowedRecipients.contains(p.getUuid())) {
+                continue;
+            }
             distMap.put(p.getUuid(), Double.valueOf(p.squaredDistanceTo(maid)));
             byUuid.put(p.getUuid(), p);
+        }
+        if (distMap.isEmpty()) {
+            return;
         }
         Set<UUID> participantSet = toParticipantSet(participants);
         RouteResult result = route(distMap, participantSet, radius, false, directChatOnly);

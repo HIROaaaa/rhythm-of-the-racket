@@ -189,7 +189,7 @@ public class MaidPingPongBehavior extends MaidCheckRateTask {
 	}
 
 	private boolean isValidState(ServerWorld world, EntityMaid maid) {
-		return !MaidSportsMovement.atCards(maid) && MaidSportsMovement.hasSportsTask(maid) && maid.canBrainMoving()
+		return maid.isTamed() && !MaidSportsMovement.atCards(maid) && MaidSportsMovement.hasSportsTask(maid) && maid.canBrainMoving()
 				&& PingPongPaddleItem.isPingPongPaddle(maid.getMainHandStack())
 				&& findNearestTableSpec(world, maid) != null;
 	}

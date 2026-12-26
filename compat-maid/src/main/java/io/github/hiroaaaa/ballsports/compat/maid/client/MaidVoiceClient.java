@@ -236,6 +236,10 @@ final class MaidVoiceClient {
 		}
 		boolean sports = sound instanceof RouletteCry || cardVoice || xiangqiVoice || newVoice || moleVoice || mahjongVoice
 				|| ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
+		if (sports && BallSportsClientSettings.getMaidVoiceFrequency() <= 0) {
+			event.setSound(null);
+			return;
+		}
 		boolean inModActivity = inMoleRound
 				|| inCardRound
 				|| inXiangqiRound

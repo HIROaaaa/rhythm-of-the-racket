@@ -57,7 +57,21 @@ public final class MaidMoleRouletteCompat {
         }
         registered = true;
         io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.registerServerStopping(server -> PLANNERS.clear());
-        MoleVoice.registerBridge(MaidMoleRouletteCompat::playMoleVoice);
+        MoleVoice.registerBridge(new MoleVoice.NativeVoiceBridge() {
+            @Override
+            public boolean play(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+                                int durationTicks, int priority, int radius, boolean allowConcealedSilent) {
+                return playMoleVoice(world, maid, sound, bubbleKey, durationTicks, priority, radius, allowConcealedSilent, null);
+            }
+
+            @Override
+            public boolean playForRecipients(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+                                             int durationTicks, int priority, int radius,
+                                             boolean allowConcealedSilent, java.util.Set<UUID> allowedRecipients) {
+                return playMoleVoice(world, maid, sound, bubbleKey, durationTicks, priority, radius,
+                        allowConcealedSilent, allowedRecipients);
+            }
+        });
 
         NeoForge.EVENT_BUS.addListener(LivingIncomingDamageEvent.class, event -> {
             if (MoleRouletteServer.isProtected(event.getEntity().getUuid())) {
@@ -114,6 +128,21 @@ public final class MaidMoleRouletteCompat {
                             !m.isYsmModel() && MoleMaidAnimHook.isWineFoxModel(modelId)));
                 }
                 return out;
+            }
+
+            @Override
+            public boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+                if (world == null || machinePos == null) {
+                    return false;
+                }
+                Vec3d center = Vec3d.ofCenter(machinePos);
+                Box box = new Box(center.x - 16.0, center.y - 8.0, center.z - 16.0,
+                        center.x + 16.0, center.y + 8.0, center.z + 16.0);
+                return !LoadedArea.entities(world, EntityMaid.class, box, m ->
+                        m != null && !m.isRemoved() && m.isAlive() && m.isTamed()
+                                && !m.hasVehicle() && !MaidSportsMovement.hasSportsTask(m)
+                                && (requester == null || requester.isCreative() || requester.hasPermissionLevel(2)
+                                || requester.getUuid().equals(m.getOwnerUuid()))).isEmpty();
             }
 
             @Override
@@ -227,8 +256,12 @@ public final class MaidMoleRouletteCompat {
 
     private static boolean playMoleVoice(ServerWorld world, Entity entity, SoundEvent sound,
                                          String bubbleKey, int durationTicks, int priority,
-                                         int radius, boolean allowConcealedSilent) {
+                                         int radius, boolean allowConcealedSilent,
+                                         java.util.Set<UUID> allowedRecipients) {
         if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive()) {
+            return false;
+        }
+        if (allowedRecipients != null && allowedRecipients.isEmpty()) {
             return false;
         }
         if (entity.isSilent() && !allowConcealedSilent) {
@@ -238,7 +271,17 @@ public final class MaidMoleRouletteCompat {
         MobEntity mob = maid;
         mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
         PlayMaidSoundPackage packet = new PlayMaidSoundPackage(sound.getId(), "", maid.getId());
-        NetworkHandler.sendToNearby(maid, packet, radius);
+        if (allowedRecipients != null) {
+            double maxDistSq = (double) radius * (double) radius;
+            for (ServerPlayerEntity p : world.getPlayers()) {
+                if (p != null && !p.isDisconnected() && allowedRecipients.contains(p.getUuid())
+                        && p.squaredDistanceTo(maid) <= maxDistSq) {
+                    NetworkHandler.sendToClientPlayer(packet, p);
+                }
+            }
+        } else {
+            NetworkHandler.sendToNearby(maid, packet, radius);
+        }
         if (bubbleKey != null && !bubbleKey.isEmpty()) {
             try {
                 int ticks = Math.max(50, Math.min(125, durationTicks));

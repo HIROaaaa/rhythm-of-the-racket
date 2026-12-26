@@ -168,6 +168,10 @@ public class XiangqiTableBlockEntity extends BlockEntity {
 
         default void prepareMaidForSeat(ServerWorld world, UUID maidId) {
         }
+
+        default boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos tablePos, ServerPlayerEntity requester) {
+            return false;
+        }
     }
 
     public static MaidBridge maidBridge;
@@ -760,6 +764,9 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             List<MaidRosterEntry> list = maidBridge != null
                     ? maidBridge.scanNearbyMaids(sw, pos, player)
                     : Collections.<MaidRosterEntry>emptyList();
+            if (list.isEmpty() && maidBridge != null && maidBridge.hasNearbyWrongTaskMaid(sw, pos, player)) {
+                player.sendMessage(Text.translatable("message.ballsports.maid.wrong_task_hint"), true);
+            }
             BallSportsServices.PLATFORM.sendToPlayer(player, ROSTER, buf -> {
                 buf.writeBlockPos(pos);
                 int count = Math.min(list.size(), 64);
@@ -1355,10 +1362,21 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         if (!voiceTracker.tryAcquire(sel.voice, now)) {
             return;
         }
+        List<UUID> seatedIds = new ArrayList<UUID>(2);
+        for (int i = 0; i < 2; i++) {
+            if (owners[i] != null) seatedIds.add(owners[i]);
+        }
+        int baseCd = sel.voice.priority() >= XiangqiVoice.HIGH
+                ? XiangqiVoice.HIGH_COOLDOWN_TICKS : XiangqiVoice.NORMAL_COOLDOWN_TICKS;
+        java.util.Set<UUID> allowed = io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.selectRecipients(
+                sw, maidEnt, seatedIds, XiangqiVoice.HEARING_RADIUS, sel.voice.priority(), baseCd);
+        if (allowed.isEmpty()) {
+            return;
+        }
         String speaker = maidNames[sel.seat] != null && !maidNames[sel.seat].isEmpty()
                 ? maidNames[sel.seat]
                 : io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.maidDisplayName(maidEnt);
-        XiangqiVoice.playNative(sw, maidEnt, sel.voice, XiangqiVoice.HEARING_RADIUS);
+        XiangqiVoice.playNativeForRecipients(sw, maidEnt, sel.voice, XiangqiVoice.HEARING_RADIUS, allowed);
 
         final int seq = ++voiceSeq;
         voiceSubtitle.push(seq, sel.seat, speaker, sel.voice, now);
@@ -1367,7 +1385,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         // Seated players see only the HUD subtitle strip; nearby non-seated spectators see formatted chat lines
         for (int i = 0; i < 2; i++) {
             ServerPlayerEntity seatedPlayer = online(i);
-            if (seatedPlayer != null) {
+            if (seatedPlayer != null && allowed.contains(seatedPlayer.getUuid())) {
                 BallSportsServices.PLATFORM.sendToPlayer(seatedPlayer, VOICE, buf -> {
                     buf.writeBlockPos(pos);
                     buf.writeInt(seq);
@@ -1381,6 +1399,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
 
         Map<UUID, Double> distMap = new HashMap<UUID, Double>();
         for (ServerPlayerEntity p : sw.getPlayers()) {
+            if (!allowed.contains(p.getUuid())) continue;
             distMap.put(p.getUuid(), Double.valueOf(
                     p.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D)));
         }

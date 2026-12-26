@@ -499,7 +499,7 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 	}
 
 	static boolean isValidState(EntityMaid maid) {
-		if (maid == null || !maid.isAlive() || MaidSportsMovement.atCards(maid) || MaidSportsMovement.atXiangqi(maid)
+		if (maid == null || !maid.isAlive() || !maid.isTamed() || MaidSportsMovement.atCards(maid) || MaidSportsMovement.atXiangqi(maid)
 				|| maid.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity) {
 			return false;
 		}

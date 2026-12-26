@@ -199,6 +199,9 @@ public final class BilliardsNetwork {
 						errKey = "message.ballsports.billiards.bind_failed_series_locked";
 					} else if (bindResult == BilliardsMaidStateLogic.BindResult.OTHER_TABLE_SERIES_LOCKED) {
 						errKey = "message.ballsports.billiards.bind_failed_maid_in_series";
+					} else if (BilliardsMaidBridge.tryCheckMaidStatus(player.getServerWorld(), maidUuid)
+							== BilliardsMaidBridge.MaidBindStatus.WRONG_TASK) {
+						errKey = "message.ballsports.maid.wrong_task_hint";
 					} else {
 						errKey = "message.ballsports.billiards.bind_failed_maid_unavailable";
 					}

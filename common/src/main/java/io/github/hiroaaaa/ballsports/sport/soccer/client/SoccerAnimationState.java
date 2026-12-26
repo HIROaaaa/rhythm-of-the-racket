@@ -25,7 +25,8 @@ public final class SoccerAnimationState {
         GK_DIVE(9, 12),
         CLOSEUP_SHOOT(10, 16),
         CLOSEUP_VOLLEY(11, 16),
-        CLOSEUP_HEADER(12, 14);
+        CLOSEUP_HEADER(12, 14),
+        CELEBRATE_CHEER(13, 40);
 
         public final byte id;
         public final int durationTicks;
@@ -519,6 +520,29 @@ public final class SoccerAnimationState {
                 out.rightLegPitch = 0.42F * peak;
                 out.leftLegPitch = 0.26F * peak;
                 out.weight = Math.max(env, p < 0.40F ? 0.96F : env);
+                break;
+            }
+            case CELEBRATE_CHEER: {
+                // Joyful double-arm victory cheer with rhythmic fist-pump & celebratory chest lift.
+                float env = p < 0.12F
+                        ? smoothstep(p / 0.12F)
+                        : (p > 0.82F ? 1.0F - smoothstep((p - 0.82F) / 0.18F) : 1.0F);
+                float pump = (float) Math.sin(p * Math.PI * 4.0);
+                float sway = (float) Math.sin(p * Math.PI * 2.0);
+                float armUp = -2.42F + 0.24F * pump;
+                out.rightArmPitch = armUp * env;
+                out.leftArmPitch = armUp * env;
+                out.rightArmRoll = (0.48F + 0.12F * pump) * env;
+                out.leftArmRoll = (-0.48F - 0.12F * pump) * env;
+                out.bodyPitch = (-0.16F - 0.06F * Math.abs(pump)) * env;
+                out.bodyYaw = 0.12F * sway * env;
+                out.bodyRoll = 0.09F * sway * env;
+                out.hasHeadOverride = true;
+                out.headPitch = (-0.18F + 0.07F * pump) * env;
+                out.headYaw = 0.10F * sway * env;
+                out.rightLegPitch = 0.16F * Math.max(0.0F, pump) * env;
+                out.leftLegPitch = 0.16F * Math.max(0.0F, -pump) * env;
+                out.weight = env;
                 break;
             }
             default:

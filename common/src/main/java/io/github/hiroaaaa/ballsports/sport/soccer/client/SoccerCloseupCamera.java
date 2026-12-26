@@ -20,12 +20,14 @@ import net.minecraft.world.RaycastContext;
  * - Auto-cancels smoothly on unexpected mid-flight deflection and hard-resets instantly on ESC/screen/disconnect/world-change
  */
 public final class SoccerCloseupCamera {
-    public static final int MIN_PREFERRED_DURATION_TICKS = 15;
-    public static final int MAX_DURATION_TICKS = 22;
-    public static final double MAX_VIEWER_RANGE = 44.0;
-    public static final double DEVIATION_MIN_COS = 0.48;
-    public static final double DEVIATION_MIN_SPEED_RATIO = 0.32;
-    public static final double EARLY_EXIT_BLEND_TICKS = 4.0;
+    public static final int MIN_PREFERRED_DURATION_TICKS = 16;
+    public static final int MAX_DURATION_TICKS = 24;
+    public static final double MAX_VIEWER_RANGE = 48.0;
+    public static final double DEVIATION_MIN_COS = 0.25;
+    public static final double DEVIATION_MIN_SPEED_RATIO = 0.20;
+    public static final double DEVIATION_GRACE_TICKS = 4.0;
+    public static final double EARLY_EXIT_BLEND_TICKS = 5.0;
+    public static final double MIN_HOLD_BEFORE_GOAL_EXIT = 10.0;
 
     /** Immutable evaluated camera override returned to CameraMixin. */
     public static final class CameraOverride {
@@ -70,7 +72,7 @@ public final class SoccerCloseupCamera {
 
         public static int computeDurationTicks(int predictedGoalTicks) {
             int safePred = Math.max(1, predictedGoalTicks);
-            return Math.min(MAX_DURATION_TICKS, safePred);
+            return Math.max(MIN_PREFERRED_DURATION_TICKS, Math.min(MAX_DURATION_TICKS, safePred + 4));
         }
 
         public boolean isActive() {
@@ -155,7 +157,8 @@ public final class SoccerCloseupCamera {
                 return false;
             }
             double elapsed = nowTick - startTick;
-            if (elapsed < 2.0 || elapsed >= durationTicks - 2.0) {
+            // Skip early packet-sync ticks and post-goal net deceleration window.
+            if (elapsed < DEVIATION_GRACE_TICKS || elapsed >= predictedGoalTicks - 1.0 || elapsed >= durationTicks - 2.0) {
                 return false;
             }
             double curSpd = Math.sqrt(curVx * curVx + curVy * curVy + curVz * curVz);
@@ -173,6 +176,10 @@ public final class SoccerCloseupCamera {
                 }
             }
             return false;
+        }
+
+        public double elapsedTicks(double nowTick) {
+            return active ? Math.max(0.0, nowTick - startTick) : 0.0;
         }
 
         public void beginEarlyExit(double nowTick) {
@@ -291,8 +298,13 @@ public final class SoccerCloseupCamera {
         double nowTick = mc.world.getTime();
         STATE.trigger(shooterEntityId, ballEntityId, kickActionId, predictedGoalTicks,
                 impactX, impactY, impactZ, velX, velY, velZ, nowTick);
+        // Ensure the shooter's dramatic finisher pose immediately overrides any local basic kick pose.
+        SoccerAnimationState.Action finisher = SoccerAnimationState.Action.byId(kickActionId);
+        if (finisher != SoccerAnimationState.Action.NONE) {
+            SoccerAnimationState.trigger(shooterEntityId, finisher, 1.0F, 1, nowTick);
+        }
         if (ballEnt instanceof SoccerBallEntity) {
-            ((SoccerBallEntity) ballEnt).markClientCloseupShot(predictedGoalTicks + 6);
+            ((SoccerBallEntity) ballEnt).markClientCloseupShot(Math.max(STATE.durationTicks(), predictedGoalTicks + 6));
         }
     }
 
@@ -316,8 +328,10 @@ public final class SoccerCloseupCamera {
         }
         SoccerBallEntity ball = (SoccerBallEntity) ballEnt;
         if (ball.isGoalLocked()) {
-            // Ball already hit the net; gracefully ease back to player view.
-            STATE.beginEarlyExit(nowTick);
+            // Allow the finisher & goal-net impact pan to hold visibly before easing back cleanly.
+            if (STATE.elapsedTicks(nowTick) >= MIN_HOLD_BEFORE_GOAL_EXIT) {
+                STATE.beginEarlyExit(nowTick);
+            }
             return;
         }
         Vec3d vel = ball.getWorldVelocityMs();
@@ -420,7 +434,7 @@ public final class SoccerCloseupCamera {
         float outYaw = vanillaYaw + MathHelper.wrapDegrees(targetYaw - vanillaYaw) * (float) blend;
         float outPitch = vanillaPitch + (targetPitch - vanillaPitch) * (float) blend;
 
-        return new CameraOverride(outX, outY, outZ, outYaw, outPitch, blend > 0.08);
+        return new CameraOverride(outX, outY, outZ, outYaw, outPitch, blend > 0.005);
     }
 
     private static boolean isSightClear(BlockView area, Entity focusedEntity, Vec3d focus, Vec3d eye) {

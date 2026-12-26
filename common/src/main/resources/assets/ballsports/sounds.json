@@ -2114,5 +2114,225 @@
         "stream": false
       }
     ]
+  },
+  "custom.voice.soccer_kickoff_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_kickoff_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_kickoff_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_kickoff_2": {
+    "subtitle": "custom.ballsports.voice_line.soccer_kickoff_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_kickoff_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_pass_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_pass_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_pass_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_pass_2": {
+    "subtitle": "custom.ballsports.voice_line.soccer_pass_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_pass_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_pass_3": {
+    "subtitle": "custom.ballsports.voice_line.soccer_pass_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_pass_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_call_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_call_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_call_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_onetwo_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_onetwo_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_onetwo_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_tackle_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_tackle_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_tackle_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_defend_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_defend_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_defend_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_shoot_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_shoot_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_shoot_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_closeup_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_closeup_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_closeup_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_closeup_2": {
+    "subtitle": "custom.ballsports.voice_line.soccer_closeup_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_closeup_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_save_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_save_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_save_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_save_2": {
+    "subtitle": "custom.ballsports.voice_line.soccer_save_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_save_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_goal_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_goal_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_goal_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_goal_2": {
+    "subtitle": "custom.ballsports.voice_line.soccer_goal_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_goal_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_concede_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_concede_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_concede_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_concede_2": {
+    "subtitle": "custom.ballsports.voice_line.soccer_concede_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_concede_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_penalty_kick": {
+    "subtitle": "custom.ballsports.voice_line.soccer_penalty_kick",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_penalty_kick",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_penalty_save": {
+    "subtitle": "custom.ballsports.voice_line.soccer_penalty_save",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_penalty_save",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_win_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_win_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_win_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.soccer_lose_1": {
+    "subtitle": "custom.ballsports.voice_line.soccer_lose_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/soccer_lose_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
   }
 }

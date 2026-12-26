@@ -21,6 +21,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.item.ItemStack;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import org.lwjgl.glfw.GLFW;
@@ -147,6 +148,10 @@ public final class BallSportsClient {
 				BallSportsClientSettings::isPingPongHitParticlesEnabled);
 		BallSportsSettingsScreen.setBilliardsSettingsOpener(
 				io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsSettingsScreen::new);
+		SportSettingsRegistry.setSoccerIconSupplier(() ->
+				io.github.hiroaaaa.ballsports.sport.soccer.Soccer.BALL_ITEM != null
+						? new ItemStack(io.github.hiroaaaa.ballsports.sport.soccer.Soccer.BALL_ITEM)
+						: ItemStack.EMPTY);
 		BallSportsHud.register();
 		registerThirdPartyHudDetectors();
 		BallSportsClientSettings.load();

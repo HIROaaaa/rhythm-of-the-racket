@@ -78,6 +78,7 @@ public final class Soccer {
     public static final byte ANIM_CLOSEUP_SHOOT = 10;
     public static final byte ANIM_CLOSEUP_VOLLEY = 11;
     public static final byte ANIM_CLOSEUP_HEADER = 12;
+    public static final byte ANIM_CELEBRATE = 13;
 
     public static final int PLAYER_TACKLE_COOLDOWN_TICKS = 24;
 
@@ -112,6 +113,17 @@ public final class Soccer {
         default List<SoccerGoalPredictor.DefenderSnapshot> collectOpponentsForPrediction(
                 ServerWorld world, SoccerBallEntity ball, int attackingTeam) {
             return Collections.emptyList();
+        }
+        default void onKickoffReset(ServerWorld world, SoccerBallEntity ball, int kickoffTeam) {
+        }
+        default void onNextPenaltyKick(ServerWorld world, SoccerBallEntity ball) {
+        }
+        default void onCloseupShot(ServerWorld world, SoccerBallEntity ball, LivingEntity shooter, int attackingTeam) {
+        }
+        default void onActorSteal(ServerWorld world, SoccerBallEntity ball, LivingEntity stealer) {
+        }
+        default boolean hasNearbyWrongTaskMaid(ServerWorld world, Vec3d center, double halfX, double halfZ) {
+            return false;
         }
     }
 
@@ -390,6 +402,12 @@ public final class Soccer {
             }
 
             @Override
+            public boolean hasNearbyWrongTaskMaid(ServerWorld world, Vec3d center, double halfX, double halfZ) {
+                SoccerMaidBridge b = maidBridge;
+                return b != null && b.hasNearbyWrongTaskMaid(world, center, halfX, halfZ);
+            }
+
+            @Override
             public boolean startMatch(ServerWorld world, ScoreboardBlockEntity board,
                                       BlockPos pitchCenter, boolean alongX, int presetId,
                                       int matchMode, List<UUID> redIds, List<UUID> blueIds,
@@ -406,10 +424,13 @@ public final class Soccer {
                 if (b != null) {
                     b.stopMatch(world, ball);
                 }
+                ball.bindRosters(redIds, blueIds);
                 if (matchMode == 2) {
                     ball.startPenaltyShootout(penaltyRounds);
                     if (b != null) {
                         b.startPenaltyWithRoster(world, ball, ball.fieldSpec(), redIds, blueIds, difficulty, penaltyRounds);
+                    } else {
+                        ball.teleportFallbackPlayersToPenalty(world);
                     }
                 } else {
                     boolean is5v5 = (matchMode == 1);
@@ -420,6 +441,8 @@ public final class Soccer {
                     }
                     if (b != null) {
                         b.startTeamMatch(world, ball, ball.fieldSpec(), is5v5, redIds, blueIds, difficulty, durationSec);
+                    } else {
+                        ball.teleportFallbackPlayersToKickoff(world, ball.matchMode().kickoffTeam());
                     }
                 }
                 return true;

@@ -33,6 +33,9 @@ final class MaidChatBubbleBridge {
 	}
 
 	static boolean tryShow(int speakerEntityId, String translationKey) {
+		if (io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.getMaidVoiceFrequency() <= 0) {
+			return false;
+		}
 		MinecraftClient mc = MinecraftClient.getInstance();
 		if (mc == null || mc.world == null || mc.player == null || speakerEntityId < 0
 				|| translationKey == null || translationKey.isEmpty()) {

@@ -84,6 +84,9 @@ public final class MoleRouletteServer {
         default List<NearbyMaidEntry> listAvailableMaids(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
             return Collections.emptyList();
         }
+        default boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+            return false;
+        }
         boolean isMaidEntity(Entity entity);
         boolean isMaidValidForGame(Entity maid);
         default boolean canSelectMaid(ServerWorld world, BlockPos machinePos, Entity maid, ServerPlayerEntity requester) {

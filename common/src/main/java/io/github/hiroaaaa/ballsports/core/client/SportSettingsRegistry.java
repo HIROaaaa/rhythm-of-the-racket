@@ -27,11 +27,17 @@ public final class SportSettingsRegistry {
 
 	private static final List<SportSettingsEntry> ENTRIES = new ArrayList<SportSettingsEntry>();
 	private static final Map<SportType, SportSettingsEntry> BY_SPORT = new LinkedHashMap<SportType, SportSettingsEntry>();
+	private static volatile java.util.function.Supplier<ItemStack> soccerIconSupplier = () -> ItemStack.EMPTY;
 
 	static {
 		registerPingPong();
 		registerBadminton();
 		registerVolleyball();
+		registerSoccer();
+	}
+
+	public static void setSoccerIconSupplier(java.util.function.Supplier<ItemStack> supplier) {
+		soccerIconSupplier = supplier != null ? supplier : () -> ItemStack.EMPTY;
 	}
 
 	private SportSettingsRegistry() {
@@ -126,6 +132,24 @@ public final class SportSettingsRegistry {
 				"gui.ballsports.settings.sport_summary.badminton",
 				0xFF4ADE80,
 				() -> ModItems.BADMINTON_RACKET != null ? new ItemStack(ModItems.BADMINTON_RACKET) : ItemStack.EMPTY,
+				controls));
+	}
+
+	private static void registerSoccer() {
+		List<SportSettingsEntry.ControlDescriptor> controls = new ArrayList<SportSettingsEntry.ControlDescriptor>();
+		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
+				"gui.ballsports.settings.label.soccer_goal_closeup",
+				"gui.ballsports.settings.tip.soccer_goal_closeup",
+				() -> onOffBadge(BallSportsClientSettings.isSoccerGoalCloseupEnabled()),
+				BallSportsClientSettings::toggleSoccerGoalCloseupEnabled));
+
+		register(new SportSettingsEntry(
+				SportType.SOCCER,
+				"gui.ballsports.settings.sport_entry.soccer",
+				"gui.ballsports.settings.sport_title.soccer",
+				"gui.ballsports.settings.sport_summary.soccer",
+				0xFF22C55E,
+				() -> soccerIconSupplier.get(),
 				controls));
 	}
 

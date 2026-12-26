@@ -199,7 +199,7 @@ public class MaidBadmintonBehavior extends MaidCheckRateTask {
 	}
 
 	private boolean isValidState(ServerWorld world, EntityMaid maid) {
-		return !MaidSportsMovement.atCards(maid) && !MaidSportsMovement.atXiangqi(maid)
+		return maid.isTamed() && !MaidSportsMovement.atCards(maid) && !MaidSportsMovement.atXiangqi(maid)
 				&& MaidSportsMovement.hasSportsTask(maid) && maid.canBrainMoving()
 				&& maid.getMainHandStack().getItem() instanceof BadmintonRacketItem
 				&& findPlayableCourt(world, maid) != null;

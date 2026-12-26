@@ -91,6 +91,14 @@ public final class SoccerHud {
                 ctx.drawCenteredTextWithShadow(mc.textRenderer,
                         Text.translatable("hud.ballsports.soccer.goal").formatted(Formatting.GOLD, Formatting.BOLD),
                         centerX, topY + 22, 0xFFFFD86B);
+            } else if (phase == SoccerMatchMode.Phase.KICKOFF_HOLD
+                    && (modeId == SoccerMatchMode.Mode.MATCH_3V3.id || modeId == SoccerMatchMode.Mode.MATCH_5V5.id)) {
+                boolean blueKickoff = SoccerMatchMode.unpackBlueTurn(meta);
+                String koKey = blueKickoff ? "hud.ballsports.soccer.kickoff_blue" : "hud.ballsports.soccer.kickoff_red";
+                int koColor = blueKickoff ? 0xFF7DD3FC : 0xFFFCA5A5;
+                ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                        Text.translatable(koKey).formatted(Formatting.BOLD),
+                        centerX, topY + 22, koColor);
             } else if (modeId == SoccerMatchMode.Mode.PENALTY_SHOOTOUT.id) {
                 boolean blueTurn = SoccerMatchMode.unpackBlueTurn(meta);
                 int outId = SoccerMatchMode.unpackPenaltyOutcome(meta);

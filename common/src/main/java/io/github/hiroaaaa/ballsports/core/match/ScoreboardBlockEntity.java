@@ -167,6 +167,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		boolean isEligibleTamedMaid(LivingEntity entity);
 		List<LivingEntity> scanEligibleTamedMaids(ServerWorld world, Vec3d center,
 												  double halfX, double halfZ, Set<UUID> excluded);
+		default boolean hasNearbyWrongTaskMaid(ServerWorld world, Vec3d center, double halfX, double halfZ) {
+			return false;
+		}
 		boolean startMatch(ServerWorld world, ScoreboardBlockEntity board,
 						   BlockPos pitchCenter, boolean alongX, int presetId,
 						   int matchMode, List<UUID> redIds, List<UUID> blueIds,
@@ -2119,10 +2122,25 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		Box search = Box.of(venue != null ? venue.center : Vec3d.ofCenter(this.pos), rx, 12.0, rz);
 		UUID targetCur = isA ? (slotOne ? this.participantA : this.participantA2) : (slotOne ? this.participantB : this.participantB2);
 		List<MobEntity> candidates = LoadedArea.entities(world, MobEntity.class, search,
-				e -> e.isAlive() && (isBilliardsMode() ? isBilliardsMaid(world, e) : isVolley() ? VolleySession.isMaid(e) : isMobHoldingPaddle(e))
+				e -> e.isAlive()
+						&& (isBilliardsMode()
+						? isBilliardsMaid(world, e)
+						: (isVolley()
+						? VolleySession.isMaid(e)
+						: (isMobHoldingPaddle(e) && (!ScoreboardMatchRegistry.isMaidEntity(e)
+						|| (isBadmintonMode()
+						? ScoreboardMatchRegistry.isMaidInBadmintonTask(e)
+						: ScoreboardMatchRegistry.isMaidInPingPongTask(e))))))
 						&& (!isParticipant(e.getUuid()) || e.getUuid().equals(targetCur)));
 		if (candidates.isEmpty()) {
-			actor.sendMessage(Text.translatable("message.ballsports.scoreboard.no_maid").formatted(Formatting.YELLOW), true);
+			boolean hasWrongTaskMaid = !LoadedArea.entities(world, MobEntity.class, search,
+					e -> e.isAlive() && ScoreboardMatchRegistry.isMaidEntity(e)
+							&& !(isBadmintonMode()
+							? ScoreboardMatchRegistry.isMaidInBadmintonTask(e)
+							: ScoreboardMatchRegistry.isMaidInPingPongTask(e))).isEmpty();
+			actor.sendMessage(Text.translatable(hasWrongTaskMaid
+					? "message.ballsports.maid.wrong_task_hint"
+					: "message.ballsports.scoreboard.no_maid").formatted(Formatting.YELLOW), true);
 			return;
 		}
 		MobEntity best = candidates.get(0);
@@ -2209,11 +2227,22 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		List<LivingEntity> all = LoadedArea.entities(world, LivingEntity.class, search,
 				e -> e.isAlive() && !e.isSpectator() && isEntityHoldingAnyPaddle(e));
 		int added = 0;
+		boolean skippedWrongTaskMaid = false;
 		for (int i = 0; i < all.size(); i++) {
 			LivingEntity e = all.get(i);
 			double relU = e.getPos().subtract(center).dotProduct(uAxis);
 			if (relU * sideSign > 0.20) {
 				boolean isPlayer = e instanceof PlayerEntity;
+				if (!isPlayer && e instanceof MobEntity && ScoreboardMatchRegistry.isMaidEntity(e)) {
+					MobEntity mob = (MobEntity) e;
+					boolean rightTask = isBadmintonMode()
+							? ScoreboardMatchRegistry.isMaidInBadmintonTask(mob)
+							: ScoreboardMatchRegistry.isMaidInPingPongTask(mob);
+					if (!rightTask) {
+						skippedWrongTaskMaid = true;
+						continue;
+					}
+				}
 				addToNoRulesTeam(e.getUuid(), e.getDisplayName().getString(), isPlayer, isA);
 				added++;
 			}
@@ -2224,9 +2253,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			this.readyB = false;
 		}
 		if (actor != null) {
-			actor.sendMessage(Text.translatable(
-					isA ? "message.ballsports.scoreboard.batch_bound_red" : "message.ballsports.scoreboard.batch_bound_blue",
-					added).formatted(added > 0 ? Formatting.GREEN : Formatting.YELLOW), true);
+			if (added == 0 && skippedWrongTaskMaid) {
+				actor.sendMessage(Text.translatable("message.ballsports.maid.wrong_task_hint")
+						.formatted(Formatting.YELLOW), true);
+			} else {
+				actor.sendMessage(Text.translatable(
+						isA ? "message.ballsports.scoreboard.batch_bound_red" : "message.ballsports.scoreboard.batch_bound_blue",
+						added).formatted(added > 0 ? Formatting.GREEN : Formatting.YELLOW), true);
+			}
 		}
 		sync();
 		return added;
@@ -2726,7 +2760,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		List<LivingEntity> maids = bridge.scanEligibleTamedMaids(world, center, extents[0], extents[1], excluded);
 		if (maids.isEmpty()) {
 			if (actor != null) {
-				actor.sendMessage(Text.translatable("message.ballsports.soccer.no_tamed_maid").formatted(Formatting.YELLOW), true);
+				boolean wrongTask = bridge.hasNearbyWrongTaskMaid(world, center, extents[0], extents[1]);
+				actor.sendMessage(Text.translatable(wrongTask
+						? "message.ballsports.maid.wrong_task_hint"
+						: "message.ballsports.soccer.no_tamed_maid").formatted(Formatting.YELLOW), true);
 			}
 			return;
 		}
@@ -2802,9 +2839,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (red) this.readyA = false;
 		else this.readyB = false;
 		if (actor != null) {
-			actor.sendMessage(Text.translatable(
-					red ? "message.ballsports.scoreboard.batch_bound_red" : "message.ballsports.scoreboard.batch_bound_blue",
-					added).formatted(added > 0 ? Formatting.GREEN : Formatting.YELLOW), true);
+			if (added == 0 && bridge != null && bridge.hasNearbyWrongTaskMaid(world, center, extents[0], extents[1])) {
+				actor.sendMessage(Text.translatable("message.ballsports.maid.wrong_task_hint")
+						.formatted(Formatting.YELLOW), true);
+			} else {
+				actor.sendMessage(Text.translatable(
+						red ? "message.ballsports.scoreboard.batch_bound_red" : "message.ballsports.scoreboard.batch_bound_blue",
+						added).formatted(added > 0 ? Formatting.GREEN : Formatting.YELLOW), true);
+			}
 		}
 		sync();
 		return added;

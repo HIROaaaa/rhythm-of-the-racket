@@ -34,9 +34,9 @@ public class MaidNewGamesVoiceTest {
     }
 
     @Test
-    public void manifestMatchesFiftyOneCountsAndBubbleBounds() {
+    public void manifestMatchesSeventyThreeCountsAndBubbleBounds() {
         MaidNewVoice[] all = MaidNewVoice.values();
-        assertEquals(51, all.length, "Expected exactly 51 new maid voice events");
+        assertEquals(73, all.length, "Expected exactly 73 new maid voice events (51 + 22 soccer)");
 
         Map<String, Integer> counts = new HashMap<String, Integer>();
         for (MaidNewVoice v : all) {
@@ -52,6 +52,7 @@ public class MaidNewGamesVoiceTest {
         assertEquals(14, counts.get("mono"));
         assertEquals(10, counts.get("party"));
         assertEquals(6, counts.get("spirit"));
+        assertEquals(22, counts.get("custom"));
     }
 
     @Test
@@ -135,6 +136,10 @@ public class MaidNewGamesVoiceTest {
         assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "party.voice.party_star")));
         assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "mono.voice.mono_buy")));
         assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "air.voice.air_takeoff")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.soccer_kickoff_1")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.soccer_goal_1")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.soccer_closeup_2")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.soccer_penalty_save")));
         assertFalse(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "maid.win")));
     }
 }

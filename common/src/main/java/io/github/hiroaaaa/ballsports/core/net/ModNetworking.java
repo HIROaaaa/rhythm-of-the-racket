@@ -108,11 +108,13 @@ public final class ModNetworking {
 		}
 		LAST_SWING.remove(playerUuid);
 		LAST_TWIDDLE.remove(playerUuid);
+		io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.onPlayerDisconnect(playerUuid);
 	}
 
 	public static void onServerStopping() {
 		LAST_SWING.clear();
 		LAST_TWIDDLE.clear();
+		io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.clearServerState();
 	}
 
 	// ==================================================================
@@ -220,6 +222,9 @@ public final class ModNetworking {
 			int paddleSpeedLevel = Math.max(0, Math.min(4, buf.readVarInt()));
 			boolean showStaminaHud = !buf.isReadable() || buf.readBoolean();
 			int badmintonSpeedLevel = buf.isReadable() ? Math.max(0, Math.min(10, buf.readVarInt())) : 2;
+			int maidVoiceFrequency = buf.isReadable()
+					? io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(buf.readVarInt())
+					: io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.DEFAULT_PERCENT;
 			server.execute(() -> {
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
 				state.serveMode = serveMode;
@@ -230,6 +235,8 @@ public final class ModNetworking {
 				state.paddleSpeedLevel = paddleSpeedLevel;
 				state.showStaminaHud = showStaminaHud;
 				state.badmintonSpeedLevel = badmintonSpeedLevel;
+				io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.setPlayerFrequency(
+						player.getUuid(), maidVoiceFrequency);
 			});
 		});
 
@@ -466,8 +473,18 @@ public final class ModNetworking {
 	public static void sendPlayerSettings(boolean serveMode, boolean autoHand, boolean autoTilt,
 										  boolean autoSide, boolean autoPower, int paddleSpeedLevel,
 										  boolean showStaminaHud, int badmintonSpeedLevel) {
+		sendPlayerSettings(serveMode, autoHand, autoTilt, autoSide, autoPower, paddleSpeedLevel,
+				showStaminaHud, badmintonSpeedLevel,
+				io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.DEFAULT_PERCENT);
+	}
+
+	public static void sendPlayerSettings(boolean serveMode, boolean autoHand, boolean autoTilt,
+										  boolean autoSide, boolean autoPower, int paddleSpeedLevel,
+										  boolean showStaminaHud, int badmintonSpeedLevel,
+										  int maidVoiceFrequency) {
 		final int clampedSpeed = Math.max(0, Math.min(4, paddleSpeedLevel));
 		final int clampedBadmintonSpeed = Math.max(0, Math.min(10, badmintonSpeedLevel));
+		final int normalizedVoiceFreq = io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(maidVoiceFrequency);
 		BallSportsServices.PLATFORM.sendToServer(SETTINGS_CHANNEL, buf -> {
 			buf.writeBoolean(serveMode);
 			buf.writeBoolean(autoHand);
@@ -477,6 +494,7 @@ public final class ModNetworking {
 			buf.writeVarInt(clampedSpeed);
 			buf.writeBoolean(showStaminaHud);
 			buf.writeVarInt(clampedBadmintonSpeed);
+			buf.writeVarInt(normalizedVoiceFreq);
 		});
 	}
 

@@ -1057,7 +1057,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
         if (invited > 0) {
             requester.sendMessage(Text.translatable("message.ballsports.mahjong.maids_invited", invited).formatted(Formatting.GREEN), true);
         } else if (candidates.isEmpty()) {
-            requester.sendMessage(Text.translatable("message.ballsports.mahjong.no_nearby_maids").formatted(Formatting.YELLOW), true);
+            boolean wrongTask = MahjongMaidBridge.tryHasNearbyWrongTaskMaid(sw, this.pos, requester);
+            requester.sendMessage(Text.translatable(wrongTask
+                    ? "message.ballsports.maid.wrong_task_hint"
+                    : "message.ballsports.mahjong.no_nearby_maids").formatted(Formatting.YELLOW), true);
         } else {
             requester.sendMessage(Text.translatable("message.ballsports.mahjong.table_full").formatted(Formatting.RED), true);
         }

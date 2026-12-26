@@ -479,7 +479,10 @@ public class MoleRouletteBlockEntity extends BlockEntity {
         ServerWorld sw = (ServerWorld) world;
         List<MoleRouletteServer.NearbyMaidEntry> list = MoleRouletteServer.maidBridge.listAvailableMaids(sw, pos, player);
         if (list.size() < 2) {
-            player.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.need_two_maids").formatted(Formatting.YELLOW), true);
+            boolean wrongTask = MoleRouletteServer.maidBridge.hasNearbyWrongTaskMaid(sw, pos, player);
+            player.sendMessage(Text.translatable(wrongTask
+                    ? "message.ballsports.maid.wrong_task_hint"
+                    : "message.ballsports.mole_roulette.err.need_two_maids").formatted(Formatting.YELLOW), true);
             sendSettingsToPlayer(player, false);
             return;
         }
@@ -544,7 +547,10 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 }
             }
             if (!startMvmMatch(player, m0, m1)) {
-                player.sendMessage(Text.translatable("message.ballsports.mole_roulette.err.need_two_maids").formatted(Formatting.YELLOW), true);
+                boolean wrongTask = MoleRouletteServer.maidBridge.hasNearbyWrongTaskMaid(sw, pos, player);
+                player.sendMessage(Text.translatable(wrongTask
+                        ? "message.ballsports.maid.wrong_task_hint"
+                        : "message.ballsports.mole_roulette.err.need_two_maids").formatted(Formatting.YELLOW), true);
             }
             sendSettingsToPlayer(player, false);
             return;
@@ -556,7 +562,10 @@ public class MoleRouletteBlockEntity extends BlockEntity {
                 maid = MoleRouletteServer.maidBridge.findAvailableMaid(sw, pos, player);
             }
             if (maid == null) {
-                player.sendMessage(Text.translatable("message.ballsports.mole_roulette.no_maid").formatted(Formatting.YELLOW), true);
+                boolean wrongTask = MoleRouletteServer.maidBridge.hasNearbyWrongTaskMaid(sw, pos, player);
+                player.sendMessage(Text.translatable(wrongTask
+                        ? "message.ballsports.maid.wrong_task_hint"
+                        : "message.ballsports.mole_roulette.no_maid").formatted(Formatting.YELLOW), true);
                 sendSettingsToPlayer(player, false);
                 return;
             }

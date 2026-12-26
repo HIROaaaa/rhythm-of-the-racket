@@ -44,6 +44,7 @@ public final class BallSportsClientSettings {
 		public boolean hideThirdPartyHudInGame = true;
 		public java.util.List<String> thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>();
 		public String maidDialogueDisplayMode = MaidDialogueDisplayMode.Mode.DEFAULT.name();
+		public int maidVoiceFrequency = io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.DEFAULT_PERCENT;
 		public java.util.Map<String, Double> ysmSeatYOffsets = new java.util.LinkedHashMap<String, Double>();
 
 		public void toggleGlow() {
@@ -93,6 +94,8 @@ public final class BallSportsClientSettings {
 					}
 					loaded.maidDialogueDisplayMode =
 							MaidDialogueDisplayMode.Mode.parseOrDefault(loaded.maidDialogueDisplayMode).name();
+					loaded.maidVoiceFrequency =
+							io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(loaded.maidVoiceFrequency);
 					data = loaded;
 				}
 			} catch (Exception e) {
@@ -130,7 +133,8 @@ public final class BallSportsClientSettings {
 					data.autoPower,
 					data.paddleSpeedLevel,
 					data.showStaminaHud,
-					data.badmintonSpeedLevel);
+					data.badmintonSpeedLevel,
+					getMaidVoiceFrequency());
 		}
 	}
 
@@ -382,6 +386,20 @@ public final class BallSportsClientSettings {
 
 	public static void cycleMaidDialogueDisplayMode() {
 		setMaidDialogueDisplayMode(getMaidDialogueDisplayMode().next());
+	}
+
+	public static int getMaidVoiceFrequency() {
+		return io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(data.maidVoiceFrequency);
+	}
+
+	public static void setMaidVoiceFrequency(int percent) {
+		data.maidVoiceFrequency = io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(percent);
+		save();
+		syncToServerIfConnected();
+	}
+
+	public static void cycleMaidVoiceFrequency() {
+		setMaidVoiceFrequency(io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.next(getMaidVoiceFrequency()));
 	}
 
 	public static java.util.Map<String, Double> getYsmSeatYOffsets() {

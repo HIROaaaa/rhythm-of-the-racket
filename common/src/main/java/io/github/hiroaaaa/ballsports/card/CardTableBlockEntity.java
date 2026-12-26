@@ -31,6 +31,7 @@ import net.minecraft.world.World;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.Arrays;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge.MaidBindStatus;
@@ -1802,13 +1803,20 @@ public class CardTableBlockEntity extends BlockEntity {
         Entity maid=maidId==null?null:server.getEntity(maidId);
         if (maid==null || !maid.isAlive()) return;
         if (!voiceTracker.tryAcquire(event.voice,world.getTime())) return;
-        CardVoice.playNative(server,maid,event.voice,CardVoice.HEARING_RADIUS);
+        List<UUID> seatedIds=new ArrayList<UUID>(rules.seats());
+        for (int i=0;i<rules.seats();i++) if (owners[i]!=null) seatedIds.add(owners[i]);
+        int baseCd=event.voice.priority()>=CardVoice.HIGH?CardVoice.HIGH_COOLDOWN_TICKS:CardVoice.NORMAL_COOLDOWN_TICKS;
+        Set<UUID> allowed=io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.selectRecipients(
+                server,maid,seatedIds,CardVoice.HEARING_RADIUS,event.voice.priority(),baseCd);
+        if (allowed.isEmpty()) return;
+        CardVoice.playNativeForRecipients(server,maid,event.voice,CardVoice.HEARING_RADIUS,allowed);
         String speaker=maidName(event.seat);
         if (speaker.isEmpty()) speaker=io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.maidDisplayName(maid);
         Vec3d center=Vec3d.ofCenter(pos);
         Map<UUID,Double> distMap=new HashMap<UUID,Double>();
         Map<UUID,ServerPlayerEntity> byUuid=new HashMap<UUID,ServerPlayerEntity>();
         for (ServerPlayerEntity p:server.getPlayers()) {
+            if (!allowed.contains(p.getUuid())) continue;
             distMap.put(p.getUuid(),p.squaredDistanceTo(center));
             byUuid.put(p.getUuid(),p);
         }
@@ -1826,7 +1834,7 @@ public class CardTableBlockEntity extends BlockEntity {
         String finalSpeaker=speaker;
         for (int i=0;i<rules.seats();i++) {
             ServerPlayerEntity seated=online(i);
-            if (seated==null) continue;
+            if (seated==null || !allowed.contains(seated.getUuid())) continue;
             BallSportsServices.PLATFORM.sendToPlayer(seated,VOICE,buf -> {
                 buf.writeBlockPos(pos);
                 buf.writeInt(seq);

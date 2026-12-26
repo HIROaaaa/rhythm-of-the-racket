@@ -87,6 +87,9 @@ public final class XiangqiRoundScreen extends Screen {
             int speakerEntityId = buf.isReadable() ? buf.readInt() : -1;
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
+                if (io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.getMaidVoiceFrequency() <= 0) {
+                    return;
+                }
                 if (mc.world != null && voice != null
                         && LoadedBlocks.entity(mc.world, pos) instanceof XiangqiTableBlockEntity) {
                     XiangqiTableBlockEntity be = (XiangqiTableBlockEntity) LoadedBlocks.entity(mc.world, pos);

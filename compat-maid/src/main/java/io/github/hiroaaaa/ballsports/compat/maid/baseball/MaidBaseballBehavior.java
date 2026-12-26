@@ -61,7 +61,7 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 	}
 
 	private static boolean valid(EntityMaid maid) {
-		return !MaidSportsMovement.atCards(maid) && MaidSportsMovement.hasSportsTask(maid) && maid.isAlive() && !maid.isMaidInSittingPose()
+		return maid.isTamed() && !MaidSportsMovement.atCards(maid) && MaidSportsMovement.hasSportsTask(maid) && maid.isAlive() && !maid.isMaidInSittingPose()
 				&& !maid.hasVehicle() && (maid.getMainHandStack().isOf(Baseball.BAT) || pitcher(maid));
 	}
 

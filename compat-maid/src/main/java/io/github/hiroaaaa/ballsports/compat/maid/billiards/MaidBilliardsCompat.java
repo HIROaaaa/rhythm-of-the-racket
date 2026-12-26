@@ -120,6 +120,11 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 		this.scanner.prepareForSeat(world, maidUuid);
 	}
 
+	@Override
+	public boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos tablePos, double radius, PlayerEntity requester) {
+		return isAvailable() && this.scanner.hasWrongTask(world, tablePos, radius, requester);
+	}
+
 	private static final class TlmScanner {
 		List<NearbyMaidInfo> findNearby(ServerWorld world, BlockPos tablePos, double radius, PlayerEntity requester) {
 			if (world == null || tablePos == null || radius <= 0.0) {
@@ -130,7 +135,8 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 					center.x - radius, center.y - 8.0, center.z - radius,
 					center.x + radius, center.y + 8.0, center.z + radius);
 			List<EntityMaid> maids = LoadedArea.entities(world, EntityMaid.class, box, maid -> {
-				if (maid == null || !maid.isAlive() || !maid.isTamed()) {
+				if (maid == null || !maid.isAlive() || !maid.isTamed()
+						|| !MaidSportsMovement.hasSportsTask(maid)) {
 					return false;
 				}
 				if (requester == null || requester.isCreative()) {
@@ -162,12 +168,29 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 			}
 		}
 
+		boolean hasWrongTask(ServerWorld world, BlockPos tablePos, double radius, PlayerEntity requester) {
+			if (world == null || tablePos == null || radius <= 0.0) {
+				return false;
+			}
+			Vec3d center = Vec3d.ofCenter(tablePos);
+			Box box = new Box(
+					center.x - radius, center.y - 8.0, center.z - radius,
+					center.x + radius, center.y + 8.0, center.z + radius);
+			return !LoadedArea.entities(world, EntityMaid.class, box, maid ->
+					maid != null && maid.isAlive() && maid.isTamed() && !maid.hasVehicle()
+							&& !MaidSportsMovement.hasSportsTask(maid)
+							&& (requester == null || requester.isCreative()
+							|| requester.getUuid().equals(maid.getOwnerUuid()))).isEmpty();
+		}
+
 		String resolveName(ServerWorld world, UUID maidUuid) {
 			if (world == null || maidUuid == null) {
 				return "";
 			}
 			Entity ent = world.getEntity(maidUuid);
-			if (ent instanceof EntityMaid && ent.isAlive() && ((EntityMaid) ent).isTamed()) {
+			if (ent instanceof EntityMaid && ent.isAlive()
+					&& ((EntityMaid) ent).isTamed()
+					&& MaidSportsMovement.hasSportsTask((EntityMaid) ent)) {
 				return ent.getDisplayName().getString();
 			}
 			return "";
@@ -197,7 +220,8 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 				return null;
 			}
 			EntityMaid maid = (EntityMaid) ent;
-			if (!maid.isAlive() || maid.isRemoved() || !maid.isTamed()) {
+			if (!maid.isAlive() || maid.isRemoved() || !maid.isTamed()
+					|| !MaidSportsMovement.hasSportsTask(maid)) {
 				return null;
 			}
 			if (requester != null && !requester.isCreative() && !requester.getUuid().equals(maid.getOwnerUuid())) {

@@ -132,6 +132,15 @@ public class SoccerGoalPredictorTest {
         assertTrue(screamerRes.willScore,
                 "Far top-corner thunderbolt beyond displaced GK envelope must trigger closeup, got: " + screamerRes.reason);
         assertEquals("GUARANTEED_GOAL", screamerRes.reason);
+
+        // Crisp 25 m/s shot into the upper corner (+2.3m) against a centered maid GK must ALSO pass (not over-filtered!).
+        SoccerPhysics.BallState sharpCornerShot = new SoccerPhysics.BallState();
+        sharpCornerShot.setPosition(11.0, 0.35, 0.0);
+        sharpCornerShot.setVelocity(25.0, 4.6, 5.2);
+        PredictionResult sharpRes = SoccerGoalPredictor.predict(
+                sharpCornerShot, field, SoccerFieldSpec.TEAM_RED, Collections.singletonList(centeredGk));
+        assertTrue(sharpRes.willScore,
+                "Blistering corner shot past centered maid GK must trigger closeup, got: " + sharpRes.reason);
     }
 
     @Test

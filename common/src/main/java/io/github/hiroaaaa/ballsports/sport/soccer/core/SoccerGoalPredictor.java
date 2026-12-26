@@ -12,8 +12,9 @@ import java.util.List;
  */
 public final class SoccerGoalPredictor {
     public static final int MAX_SIM_TICKS = 70; // 3.5 seconds
-    public static final double MIN_OFFENSIVE_SPEED_MS = 11.0;
+    public static final double MIN_OFFENSIVE_SPEED_MS = 9.5;
     public static final int MIN_GOAL_TICK = 4;
+    public static final int MIN_FAST_CLOSE_GOAL_TICK = 2;
     public static final double MIN_DIST_FROM_GOAL_SLOW_SHOT = 2.8;
     public static final double FAST_CLOSE_SHOT_SPEED_MS = 15.0;
 
@@ -24,13 +25,17 @@ public final class SoccerGoalPredictor {
     public static final double PLAYER_BLOCK_RADIUS = SoccerPossessionState.ACQUIRE_RADIUS + 0.06;
     public static final double PLAYER_BLOCK_HEIGHT = 2.15;
     public static final double PLAYER_GK_LATERAL_SPEED_MS = 5.60;
-    public static final double PLAYER_GK_REACH_RADIUS = 2.20;
-    public static final double PLAYER_GK_MAX_HEIGHT = 2.45;
+    public static final double PLAYER_GK_REACH_RADIUS = 1.85;
+    public static final double PLAYER_GK_MAX_HEIGHT = 2.40;
 
     public static final double MAID_BLOCK_RADIUS = SoccerPossessionState.ACQUIRE_RADIUS;
     public static final double MAID_BLOCK_HEIGHT = 1.95;
-    public static final double MAID_GK_REACH_RADIUS = 2.15;
-    public static final double MAID_GK_MAX_HEIGHT = 2.35;
+    public static final double MAID_GK_REACH_RADIUS = 1.55;
+    public static final double MAID_GK_MAX_HEIGHT = 2.30;
+    private static final double MAID_OUTFIELD_PURSUIT_EFFICIENCY = 0.56;
+    private static final double PLAYER_OUTFIELD_PURSUIT_EFFICIENCY = 0.74;
+    private static final double MAID_GK_LATERAL_EFFICIENCY = 0.58;
+    private static final double PLAYER_GK_LATERAL_EFFICIENCY = 0.78;
 
     private SoccerGoalPredictor() {
     }
@@ -284,7 +289,8 @@ public final class SoccerGoalPredictor {
         if (scoredTeam != attackingTeam) {
             return PredictionResult.rejected("OWN_GOAL");
         }
-        if (goalTick < MIN_GOAL_TICK) {
+        int minAllowedGoalTick = initialSpeed >= FAST_CLOSE_SHOT_SPEED_MS ? MIN_FAST_CLOSE_GOAL_TICK : MIN_GOAL_TICK;
+        if (goalTick < minAllowedGoalTick) {
             return PredictionResult.rejected("TOO_CLOSE_TO_GOAL_LINE");
         }
 
@@ -360,14 +366,14 @@ public final class SoccerGoalPredictor {
             double dw = bw - baseW;
             double dist = Math.hypot(du, dw);
 
-            double speedFactor = 1.0;
+            double speedFactor = opp.isPlayer ? PLAYER_OUTFIELD_PURSUIT_EFFICIENCY : MAID_OUTFIELD_PURSUIT_EFFICIENCY;
             if (dist > 0.25 && (opp.facingU != 0.0 || opp.facingW != 0.0)) {
                 double align = (du * opp.facingU + dw * opp.facingW) / dist;
                 if (align < -0.20) {
-                    speedFactor = 0.88;
+                    speedFactor *= 0.85;
                 }
             }
-            double effBlockR = by <= SoccerPossessionState.ACQUIRE_HEIGHT ? opp.blockRadius : 0.95;
+            double effBlockR = by <= SoccerPossessionState.ACQUIRE_HEIGHT ? Math.min(1.18, opp.blockRadius) : 0.85;
             double reach = opp.maxSpeedMs * speedFactor * moveSec + effBlockR;
             if (dist <= reach) {
                 return "INTERCEPTED_BY_DEFENDER";
@@ -381,8 +387,9 @@ public final class SoccerGoalPredictor {
                                               double impactSpeed, int goalTick, Scratch sc) {
         double maxGkY = gk.gkMaxHeight + field.ballRadius;
         double reactSec = Math.max(0.0, gk.reactionDelayTicks) * SoccerPhysics.TICK_DT;
+        double lateralEfficiency = gk.isPlayer ? PLAYER_GK_LATERAL_EFFICIENCY : MAID_GK_LATERAL_EFFICIENCY;
 
-        // 1. Direct body/mid-flight intercept check inside penalty box.
+        // 1. Direct body/close-range intercept check only along the goalkeeper's immediate plane.
         for (int t = 1; t <= goalTick; t++) {
             double bu = sc.trajU[t];
             double by = sc.trajY[t];
@@ -393,13 +400,13 @@ public final class SoccerGoalPredictor {
             if (Math.hypot(bu - gk.u, bw - gk.w) <= 0.72) {
                 return "BLOCKED_BY_GK_BODY";
             }
-            if (Math.abs(bu - targetGoalU) <= field.penaltyAreaDepth + 1.0) {
+            if (Math.abs(bu - gk.u) <= 2.4 && Math.abs(bu - targetGoalU) <= field.penaltyAreaDepth + 0.5) {
                 double elapsedSec = t * SoccerPhysics.TICK_DT;
                 double moveSec = Math.max(0.0, elapsedSec - reactSec);
                 double driftSec = Math.min(elapsedSec, reactSec) * 0.45;
                 double baseU = gk.u + gk.vu * driftSec;
                 double baseW = gk.w + gk.vw * driftSec;
-                double reach = gk.gkLateralSpeedMs * moveSec + Math.min(1.15, gk.gkReachRadius * 0.55);
+                double reach = gk.gkLateralSpeedMs * lateralEfficiency * moveSec + Math.min(0.88, gk.gkReachRadius * 0.55);
                 if (Math.hypot(bu - baseU, bw - baseW) <= reach) {
                     return "INTERCEPTED_BY_GK";
                 }
@@ -416,18 +423,18 @@ public final class SoccerGoalPredictor {
         double gkU = gk.u + gk.vu * driftSec;
         double gkW = gk.w + gk.vw * driftSec;
 
-        double shiftDist = gk.gkLateralSpeedMs * moveSec;
+        double shiftDist = gk.gkLateralSpeedMs * lateralEfficiency * moveSec;
         double residualW = Math.max(0.0, Math.abs(impactW - gkW) - shiftDist);
         double residualU = Math.max(0.0, Math.abs(targetGoalU - gkU) - (1.25 + shiftDist * 0.45));
 
         double cornerRatio = Math.min(1.0, Math.abs(impactW) / Math.max(0.5, field.halfGoalWidth));
-        double speedExcess = Math.max(0.0, impactSpeed - 20.0);
-        double upperFactor = impactY > 1.55 ? Math.min(1.0, (impactY - 1.55) / 1.15) : 0.0;
-        double reachShrink = Math.min(0.55, speedExcess * 0.025 + upperFactor * cornerRatio * 0.35);
+        double speedExcess = Math.max(0.0, impactSpeed - 17.0);
+        double upperFactor = impactY > 1.45 ? Math.min(1.0, (impactY - 1.45) / 1.15) : 0.0;
+        double reachShrink = Math.min(0.65, speedExcess * 0.032 + upperFactor * cornerRatio * 0.40);
 
-        double effReach = Math.max(0.70, gk.gkReachRadius - reachShrink);
-        double diveExtensionRatio = Math.min(1.0, residualW / Math.max(0.70, gk.gkReachRadius));
-        double effHeight = Math.max(1.80, gk.gkMaxHeight - diveExtensionRatio * 0.35);
+        double effReach = Math.max(0.55, gk.gkReachRadius - reachShrink);
+        double diveExtensionRatio = Math.min(1.0, residualW / Math.max(0.55, gk.gkReachRadius));
+        double effHeight = Math.max(1.70, gk.gkMaxHeight - diveExtensionRatio * 0.38);
 
         if (residualU <= 1.25 && impactY <= effHeight + field.ballRadius && residualW <= effReach) {
             return "SAVEABLE_BY_GK";

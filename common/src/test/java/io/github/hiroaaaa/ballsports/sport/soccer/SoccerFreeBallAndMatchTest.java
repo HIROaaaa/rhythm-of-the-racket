@@ -415,6 +415,11 @@ public class SoccerFreeBallAndMatchTest {
             ev = m.tick();
         }
         assertEquals(SoccerMatchMode.TickEvent.KICKOFF_RESET, ev);
+        assertEquals(SoccerMatchMode.Phase.KICKOFF_HOLD, m.phase());
+        assertEquals(SoccerFieldSpec.TEAM_BLUE, m.kickoffTeam());
+        for (int i = 0; i < SoccerMatchMode.KICKOFF_HOLD_TICKS; i++) {
+            ev = m.tick();
+        }
         assertEquals(SoccerMatchMode.Phase.PLAYING, m.phase());
 
         // Advance full remaining match duration -> RED wins 1:0.

@@ -31,6 +31,9 @@ public final class WhacAMoleServer {
         void onMaidStopMove(Entity maid);
         void onMaidSwingArm(Entity maid);
         void onMaidRelease(Entity maid);
+        default boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+            return false;
+        }
     }
 
     public static MaidBridge maidBridge = new MaidBridge() {

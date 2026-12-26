@@ -12,6 +12,35 @@ public final class SoccerFieldSpec {
     public static final int TEAM_RED = -1;
     public static final int TEAM_BLUE = 1;
 
+    /** Minimum extra clearance outside the center circle for the defending team during kickoff. */
+    public static final double KICKOFF_DEFENDER_CLEARANCE = 0.6;
+
+    /** Role kind constants for pure Java 8 kickoff formation placement without coupling to AI packages. */
+    public static final int ROLE_GK = 0;
+    public static final int ROLE_DF = 1;
+    public static final int ROLE_LDF = 2;
+    public static final int ROLE_RDF = 3;
+    public static final int ROLE_MF = 4;
+    public static final int ROLE_LMF = 5;
+    public static final int ROLE_RMF = 6;
+    public static final int ROLE_FW = 7;
+    public static final int ROLE_LFW = 8;
+
+    /** Immutable local pitch placement coordinate and facing target for kickoff / penalty teleportation. */
+    public static final class FormationPoint {
+        public final double u;
+        public final double w;
+        public final double lookU;
+        public final double lookW;
+
+        public FormationPoint(double u, double w, double lookU, double lookW) {
+            this.u = u;
+            this.w = w;
+            this.lookU = lookU;
+            this.lookW = lookW;
+        }
+    }
+
     public enum Preset {
         SMALL_3V3(0, 44.0, 28.0, 5.6, 2.9, 2.2, 7.5, 15.0, 5.5, 4.2, 3.0, 8.0),
         STANDARD_5V5(1, 64.0, 40.0, 6.8, 3.2, 2.6, 10.5, 21.0, 7.8, 5.8, 4.0, 11.0);
@@ -294,6 +323,162 @@ public final class SoccerFieldSpec {
     /** Penalty spot local U coordinate for shooting at the specified defending side (-1 = RED goal, +1 = BLUE goal). */
     public double penaltySpotU(int defendingGoalSide) {
         return defendingGoalSide >= 0 ? (halfLength - penaltySpotDist) : (-halfLength + penaltySpotDist);
+    }
+
+    /**
+     * Computes a safe, pitch-scaled kickoff formation slot in local (u, w) coordinates.
+     * - RED occupies the -u half; BLUE occupies the +u half.
+     * - The designated kickoff taker stands beside the center spot on their own half facing the opposing goal.
+     * - Every non-taker (especially the entire defending team) is strictly placed in their own half at
+     *   radial distance >= centerCircleRadius + KICKOFF_DEFENDER_CLEARANCE from the center spot.
+     */
+    public FormationPoint computeKickoffSlot(int team, int roleKind, int slotIndexInTeam, boolean isKickoffTaker) {
+        double ownSign = (team == TEAM_BLUE) ? 1.0 : -1.0;
+        double maxU = Math.max(2.0, halfLength - 1.35);
+        double maxW = Math.max(1.5, halfWidth - 1.5);
+        double minCircleDist = centerCircleRadius + KICKOFF_DEFENDER_CLEARANCE + 0.25;
+
+        if (isKickoffTaker) {
+            double takerU = ownSign * Math.min(1.05, Math.max(0.75, maxU * 0.2));
+            return new FormationPoint(takerU, 0.0, -ownSign * halfLength, 0.0);
+        }
+
+        double u;
+        double w;
+        switch (roleKind) {
+            case ROLE_GK:
+                u = ownSign * Math.max(2.0, halfLength - 1.5);
+                w = 0.0;
+                break;
+            case ROLE_DF:
+                u = ownSign * Math.max(minCircleDist + 1.4, halfLength - penaltyAreaDepth - 1.4);
+                w = 0.0;
+                break;
+            case ROLE_LDF:
+                u = ownSign * Math.max(minCircleDist + 1.4, halfLength - penaltyAreaDepth - 1.4);
+                w = -Math.min(maxW, Math.max(2.6, penaltyAreaWidth * 0.34));
+                break;
+            case ROLE_RDF:
+                u = ownSign * Math.max(minCircleDist + 1.4, halfLength - penaltyAreaDepth - 1.4);
+                w = Math.min(maxW, Math.max(2.6, penaltyAreaWidth * 0.34));
+                break;
+            case ROLE_LMF:
+                u = ownSign * Math.max(minCircleDist + 0.6, halfLength * 0.36);
+                w = -Math.min(maxW, Math.max(3.2, width * 0.22));
+                break;
+            case ROLE_RMF:
+                u = ownSign * Math.max(minCircleDist + 0.6, halfLength * 0.36);
+                w = Math.min(maxW, Math.max(3.2, width * 0.22));
+                break;
+            case ROLE_MF:
+                u = ownSign * Math.max(minCircleDist + 0.6, halfLength * 0.36);
+                w = (slotIndexInTeam % 2 == 0 ? -1.0 : 1.0) * Math.min(maxW, Math.max(2.8, width * 0.18));
+                break;
+            case ROLE_LFW:
+                u = ownSign * Math.max(minCircleDist + 0.3, centerCircleRadius + 1.15);
+                w = -Math.min(maxW, Math.max(2.8, width * 0.18));
+                break;
+            case ROLE_FW:
+            default: {
+                double latSign = (slotIndexInTeam % 2 == 0) ? 1.0 : -1.0;
+                double latMag = slotIndexInTeam == 0
+                        ? Math.min(maxW, Math.max(2.4, width * 0.14))
+                        : Math.min(maxW, Math.max(3.0, width * 0.20));
+                u = ownSign * Math.max(minCircleDist + 0.3, centerCircleRadius + 1.15);
+                w = latSign * latMag;
+                break;
+            }
+        }
+
+        // Clamp strictly within own half and outside the kickoff exclusion arc.
+        w = Math.max(-maxW, Math.min(maxW, w));
+        double absU = Math.min(maxU, Math.max(1.2, Math.abs(u)));
+        double minDistReq = centerCircleRadius + KICKOFF_DEFENDER_CLEARANCE + 0.20;
+        if (Math.hypot(absU, w) < minDistReq) {
+            double neededU = Math.sqrt(Math.max(0.0, minDistReq * minDistReq - w * w));
+            absU = Math.min(maxU, Math.max(absU, neededU));
+            if (Math.hypot(absU, w) < minDistReq) {
+                double neededW = Math.sqrt(Math.max(0.0, minDistReq * minDistReq - absU * absU));
+                w = (w >= 0.0 ? 1.0 : -1.0) * Math.min(maxW, neededW);
+            }
+        }
+        return new FormationPoint(ownSign * absU, w, 0.0, 0.0);
+    }
+
+    /**
+     * Computes safe formation slots for Penalty Shootout:
+     * - Active kicker just behind the penalty spot facing goal
+     * - Defending GK on the goal line center facing the spot
+     * - Remaining participants arranged neatly along the sideline outside the penalty area
+     */
+    public FormationPoint computePenaltySlot(int defendingGoalSide, boolean isKicker, boolean isGoalkeeper,
+                                             int spectatorIndex) {
+        int defSign = defendingGoalSide >= 0 ? 1 : -1;
+        double spotU = penaltySpotU(defSign);
+        if (isKicker) {
+            double kickerU = spotU - defSign * 1.15;
+            kickerU = Math.max(-halfLength + 1.5, Math.min(halfLength - 1.5, kickerU));
+            return new FormationPoint(kickerU, 0.0, defSign * halfLength, 0.0);
+        }
+        if (isGoalkeeper) {
+            double gkU = defSign * Math.max(2.0, halfLength - 0.95);
+            return new FormationPoint(gkU, 0.0, spotU, 0.0);
+        }
+        // Arrange spectators in a tidy sideline row outside the penalty box watching the kick.
+        int idx = Math.max(0, spectatorIndex);
+        double sideSign = (idx % 2 == 0) ? 1.0 : -1.0;
+        int rank = idx / 2;
+        double boxEdgeAbs = Math.max(1.0, halfLength - penaltyAreaDepth - 2.0);
+        double specU = defSign * (boxEdgeAbs - rank * 2.0);
+        specU = Math.max(-halfLength + 2.0, Math.min(halfLength - 2.0, specU));
+        double specW = sideSign * Math.max(halfGoalWidth + 2.5, Math.min(halfWidth - 1.8, penaltyAreaWidth * 0.5 + 2.0));
+        return new FormationPoint(specU, specW, spotU, 0.0);
+    }
+
+    /**
+     * Returns true if an entity on the non-kickoff team has encroached inside the center circle
+     * or crossed the halfway line during KICKOFF_HOLD protection.
+     */
+    public boolean isEncroachingKickoffHold(double localU, double localW, int actorTeam, int kickoffTeam) {
+        if (actorTeam == TEAM_NONE || kickoffTeam == TEAM_NONE || actorTeam == kickoffTeam) {
+            return false;
+        }
+        double ownSign = (actorTeam == TEAM_BLUE) ? 1.0 : -1.0;
+        if (localU * ownSign < 0.35) {
+            return true;
+        }
+        double minDist = centerCircleRadius + KICKOFF_DEFENDER_CLEARANCE;
+        return Math.hypot(localU, localW) < minDist;
+    }
+
+    /**
+     * Projects an encroaching non-kickoff entity safely back onto their own half outside the
+     * center circle arc (radius = centerCircleRadius + KICKOFF_DEFENDER_CLEARANCE + 0.15).
+     */
+    public void clampOutsideKickoffHold(double localU, double localW, int actorTeam, double[] outUW) {
+        double ownSign = (actorTeam == TEAM_BLUE) ? 1.0 : -1.0;
+        double maxU = Math.max(2.0, halfLength - 1.2);
+        double maxW = Math.max(1.5, halfWidth - 1.2);
+        double minDist = centerCircleRadius + KICKOFF_DEFENDER_CLEARANCE + 0.15;
+
+        double u = (localU * ownSign < 0.5) ? ownSign * 0.5 : localU;
+        double w = Math.max(-maxW, Math.min(maxW, localW));
+        double dist = Math.hypot(u, w);
+        if (dist < minDist) {
+            if (dist < 1.0e-4) {
+                u = ownSign * minDist;
+                w = 0.0;
+            } else {
+                double scale = minDist / dist;
+                u = u * scale;
+                w = w * scale;
+                if (u * ownSign < 0.5) {
+                    u = ownSign * Math.min(maxU, Math.sqrt(Math.max(0.25, minDist * minDist - w * w)));
+                }
+            }
+        }
+        outUW[0] = Math.max(-maxU, Math.min(maxU, u));
+        outUW[1] = Math.max(-maxW, Math.min(maxW, w));
     }
 
     /** Wide render bounding box in world space for the goal anchored on defendingGoalSide (-1 or +1). */
