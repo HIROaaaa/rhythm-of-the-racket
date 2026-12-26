@@ -36,6 +36,33 @@ public final class VolleyCourt {
     }
 
     private static final ThreadLocal<Boolean> CLEARING = new ThreadLocal<>();
+    private static final long COURT_CACHE_TTL_TICKS = 60L;
+    private static final int COURT_CACHE_MAX_ENTRIES = 512;
+    private static final java.util.Map<World, java.util.Map<Long, CacheEntry>> COURT_CACHE =
+            new java.util.WeakHashMap<World, java.util.Map<Long, CacheEntry>>();
+
+    private static final class CacheEntry {
+        final VolleyCourt court;
+        final long expiresAtTick;
+
+        CacheEntry(VolleyCourt court, long expiresAtTick) {
+            this.court = court;
+            this.expiresAtTick = expiresAtTick;
+        }
+    }
+
+    public static void clearWorldCache(World world) {
+        if (world == null) return;
+        synchronized (COURT_CACHE) {
+            COURT_CACHE.remove(world);
+        }
+    }
+
+    public static void clearAllCaches() {
+        synchronized (COURT_CACHE) {
+            COURT_CACHE.clear();
+        }
+    }
 
     public static BlockPos tile(BlockPos origin, boolean x, int u, int w) {
         return x ? origin.add(-u,0,w) : origin.add(w,0,u);
@@ -113,6 +140,7 @@ public final class VolleyCourt {
                 ((io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity)LoadedBlocks.entity(world, p)).configureForVolleyball();
             }
         }
+        clearWorldCache(world);
     }
 
     static VolleyballRuleConfig remove(World world, BlockPos pos, BlockState state) {
@@ -151,6 +179,7 @@ public final class VolleyCourt {
             });
         } finally {
             CLEARING.remove();
+            clearWorldCache(world);
         }
         return rule;
     }
@@ -178,20 +207,57 @@ public final class VolleyCourt {
     }
 
     public static VolleyCourt find(World world, Vec3d pos) {
-        BlockPos p = BlockPos.ofFloored(pos);
+        if (world == null || pos == null) return null;
+        int bx = MathHelper.floor(pos.x);
+        int by = MathHelper.floor(pos.y);
+        int bz = MathHelper.floor(pos.z);
+        long key = (((long) (bx >> 3)) << 32) ^ (((long) (bz >> 3)) & 0xffffffffL);
+        long now = world.getTime();
+        synchronized (COURT_CACHE) {
+            java.util.Map<Long, CacheEntry> byRegion = COURT_CACHE.get(world);
+            if (byRegion != null) {
+                CacheEntry cached = byRegion.get(Long.valueOf(key));
+                if (cached != null && now <= cached.expiresAtTick) {
+                    if (cached.court == null) {
+                        return null;
+                    }
+                    if (cached.court.intact(world)) {
+                        return cached.court;
+                    }
+                    byRegion.remove(Long.valueOf(key));
+                }
+            }
+        }
         VolleyCourt best = null;
         double distance = Double.MAX_VALUE;
-        for (BlockPos q : BlockPos.iterate(p.add(-14,-3,-14), p.add(14,2,14))) {
-            if (!world.isChunkLoaded(q)) continue;
-            net.minecraft.block.BlockState state = world.getBlockState(q);
-            if (!state.isOf(ModBlocks.VOLLEY_NET) || state.get(VolleySurface.PART) != 2) continue;
-            VolleyCourt c = new VolleyCourt(Vec3d.ofBottomCenter(q.down()), state.get(VolleySurface.X),
-                    world.getBlockState(q.down(2)).isOf(ModBlocks.BEACH_SAND) ? BEACH : RULE);
-            double d = c.center.squaredDistanceTo(pos);
-            if (d < distance && c.intact(world)) {
-                best = c;
-                distance = d;
+        BlockPos.Mutable probe = new BlockPos.Mutable();
+        for (int dx = -14; dx <= 14; dx++) {
+            for (int dz = -14; dz <= 14; dz++) {
+                int tx = bx + dx;
+                int tz = bz + dz;
+                probe.set(tx, by, tz);
+                if (!world.isChunkLoaded(probe)) continue;
+                for (int dy = -3; dy <= 2; dy++) {
+                    probe.set(tx, by + dy, tz);
+                    net.minecraft.block.BlockState state = world.getBlockState(probe);
+                    if (!state.isOf(ModBlocks.VOLLEY_NET) || state.get(VolleySurface.PART) != 2) continue;
+                    VolleyCourt c = new VolleyCourt(Vec3d.ofBottomCenter(probe.down()), state.get(VolleySurface.X),
+                            world.getBlockState(probe.down(2)).isOf(ModBlocks.BEACH_SAND) ? BEACH : RULE);
+                    double d = c.center.squaredDistanceTo(pos);
+                    if (d < distance && c.intact(world)) {
+                        best = c;
+                        distance = d;
+                    }
+                }
             }
+        }
+        synchronized (COURT_CACHE) {
+            java.util.Map<Long, CacheEntry> byRegion = COURT_CACHE.computeIfAbsent(world,
+                    w -> new java.util.HashMap<Long, CacheEntry>());
+            if (byRegion.size() >= COURT_CACHE_MAX_ENTRIES) {
+                byRegion.clear();
+            }
+            byRegion.put(Long.valueOf(key), new CacheEntry(best, now + COURT_CACHE_TTL_TICKS));
         }
         return best;
     }

@@ -443,12 +443,19 @@ public class PingPongBallEntity extends Entity {
 		}
 		ball.bumpMotionRevision();
 
-		// 单次练习发球时清理周边非比赛旧球，防止跟球逻辑误跟踪遗留球体。
+		// 单次练习发球时清理周边非比赛旧球，防止跟球逻辑误跟踪遗留球体（绝不误删他桌进行中的比赛球）。
 		if (!world.isClient) {
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
+			io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity throwerMatch =
+					io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry
+							.findActiveMatchForParticipant(world, thrower.getUuid());
 			for (PingPongBallEntity old : LoadedArea.entities(world, PingPongBallEntity.class,
 					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS), b -> b != ball)) {
-				if (!old.isMatchBall()) {
+				if (old.isMatchBall()) {
+					if (throwerMatch == null || old.matchBoardPos == null || !throwerMatch.getPos().equals(old.matchBoardPos)) {
+						continue;
+					}
+				} else {
 					old.refundItemBeforeDiscard();
 				}
 				old.discard();
@@ -864,7 +871,7 @@ public class PingPongBallEntity extends Entity {
 		PingPongRallyRules.InFlightOutcome outcome = PingPongRallyRules.evaluateInFlightOutOfBounds(
 				this.isAwaitingServe(), this.pointResolved, this.lastHitterSide,
 				this.servePhase, this.receiverTableBounces,
-				relU, relW, this.getY(), velU, velW,
+				relU, relW, this.getY(), velU, this.physicsVelocity.y, velW,
 				tableTopY, halfAlong, halfAcross, this.hitboxHalf());
 		if (outcome == PingPongRallyRules.InFlightOutcome.STRIKER_OOB_FAULT) {
 			settleImmediatePointFault(-this.lastHitterSide, "out_in_flight");

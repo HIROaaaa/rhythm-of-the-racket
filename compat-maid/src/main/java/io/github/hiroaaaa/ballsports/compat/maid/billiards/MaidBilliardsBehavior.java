@@ -300,6 +300,9 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 			}
 			this.standPos = this.plannedShot == null ? null : standFor(world, maid, table, this.plannedShot);
 			if (this.standPos == null) {
+				if (!io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.tryAcquireHeavyAiSlot(time)) {
+					return;
+				}
 				this.plannedShot = recoveryShot(world, maid, table);
 				this.standPos = this.plannedShot == null ? null : standFor(world, maid, table, this.plannedShot);
 				if (this.standPos == null) {
@@ -371,6 +374,9 @@ public class MaidBilliardsBehavior extends MaidCheckRateTask {
 		BilliardsApproach.Action action = approach.update(time, maid.getX(), maid.getZ());
 		if (action == BilliardsApproach.Action.RECOVER) {
 			MaidMotionController.forceBrakeAndStopNav(maid, true);
+			if (!io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.tryAcquireHeavyAiSlot(time)) {
+				return;
+			}
 			Vec3d here = maid.getPos();
 			ShotInput shot = BilliardsAiSolver.recoveryShot(table.getMatchEngine(),
 					yaw -> canStrikeFrom(world, maid, table, here, yaw, true));

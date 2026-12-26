@@ -88,7 +88,8 @@ public final class MahjongNetwork {
         }
         ServerWorld sw = (ServerWorld) table.getWorld();
         BlockPos pos = table.getPos();
-        for (ServerPlayerEntity player : sw.getPlayers()) {
+        for (ServerPlayerEntity player : sw.getChunkManager().chunkLoadingManager.getPlayersWatchingChunk(
+                new net.minecraft.util.math.ChunkPos(pos))) {
             if (player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {
                 sendSyncToPlayer(table, player, false);
             }

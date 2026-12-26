@@ -1231,6 +1231,10 @@ public class CardTableBlockEntity extends BlockEntity {
             BilliardsMaidBridge.tryReleaseMaidMovement(server,current);
             ready=CardSeats.clearMaidSeatSlot(maids,tiers,names,itemNet,ready,seat);
         } else {
+            if (!canConfigureTable(player, seat(player.getUuid()))) {
+                notice(player, "no_stop");
+                return;
+            }
             Entity entity=server.getEntity(id);
             if (entity==null || entity.hasVehicle() || entity.squaredDistanceTo(Vec3d.ofCenter(pos))>144
                     || BilliardsMaidBridge.tryResolveBindableMaid(server,id,player)==null
@@ -1257,6 +1261,13 @@ public class CardTableBlockEntity extends BlockEntity {
     public double progress(float partial) {
         if (swapping && world!=null) return BoardMotion.swap(morphStartTick,world.getTime(),partial);
         return world == null ? 1 : CardLayout.progress(morphStartTick, world.getTime(), partial);
+    }
+
+    private boolean canConfigureTable(ServerPlayerEntity player, int seat) {
+        if (player == null) return false;
+        if (player.hasPermissionLevel(2) || player.isCreative()) return true;
+        if (seatedHumanCount() == 0) return true;
+        return seat >= 0 && (isHost(player.getUuid()) || host() == null);
     }
 
     private boolean syncHost(boolean notifyTransfer) {
@@ -1573,6 +1584,7 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         if (action==26 && s>=0 && ready(s) && (isHost(player.getUuid()) || host()==null)) { start(player); return; }
         if (locked) return;
+        if (!canConfigureTable(player, s)) return;
         if (action >= 10 && action <= 18) {
             ItemStack item = player.getInventory().getStack(action - 10);
             if (!safe(item)) { notice(player,"unsafe"); return; }
@@ -2128,18 +2140,42 @@ public class CardTableBlockEntity extends BlockEntity {
         super.markRemoved();
     }
 
+    private boolean hasNoOccupants() {
+        for (int i = 0; i < owners.length; i++) {
+            if (owners[i] != null || maids[i] != null) return false;
+        }
+        return true;
+    }
+
+    private boolean isFullyIdle() {
+        return !playing && !locked && !pendingParts && !recover
+                && party == null && mono == null && air == null && round == null
+                && morphStartTick < 0 && resultAt < 0 && cues.isEmpty() && hasNoOccupants();
+    }
+
     public static void serverTick(World world, BlockPos pos, BlockState state, CardTableBlockEntity table) {
         if (!(world instanceof ServerWorld) || !world.isChunkLoaded(pos)) return;
         if (table.parked.restore((ServerWorld) world, table)) return;
-        if (table.updatePause(true)) {
-            if (!table.board() && world.getTime()%10==0) table.updateWatchers(false);
+        long now = world.getTime();
+        if (!table.firstTick && table.isFullyIdle()) {
+            if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 40)
+                    && table.refreshSeats()) {
+                table.sync();
+            }
             return;
         }
-        if ((table.firstTick || world.getTime()%10==0) && table.refreshSeats()) table.sync();
-        if (table.firstTick || (table.pendingParts && world.getTime()%10==0)) table.syncShapeState();
+        if (table.updatePause(true)) {
+            if (!table.board() && io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 10)) {
+                table.updateWatchers(false);
+            }
+            return;
+        }
+        boolean phase10 = io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 10);
+        if ((table.firstTick || phase10) && table.refreshSeats()) table.sync();
+        if (table.firstTick || (table.pendingParts && phase10)) table.syncShapeState();
         table.firstTick=false;
-        if (!table.board() && world.getTime()%10==0) table.updateWatchers(false);
-        if (world.getTime()%10==0) table.reconcileMaidSeats((ServerWorld)world);
+        if (!table.board() && phase10) table.updateWatchers(false);
+        if (phase10) table.reconcileMaidSeats((ServerWorld)world);
         if (table.recover) {
             table.recover = false;
             table.abortRound();
@@ -2181,7 +2217,8 @@ public class CardTableBlockEntity extends BlockEntity {
                 table.jumper=-1;
                 table.protect(()->table.playMaid(seat,new CardAi.Move(CardRound.Action.JUMP,0)));
             } else if (table.aiSeat(actor)) {
-                if (world.getTime()>=table.thinkAt)
+                if (now >= table.thinkAt
+                        && io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.tryAcquireHeavyAiSlot(now))
                     table.protect(()->table.playMaid(actor,new CardAi(table.rules,table.round.view(actor),table.rules.maidTier(),RANDOM).decide()));
             } else if (world.getTime()>=table.deadline || world.getTime()%6==0
                     && ((table.absent & 1<<actor)!=0 || table.online(actor)==null)) {
@@ -2197,7 +2234,7 @@ public class CardTableBlockEntity extends BlockEntity {
                     else table.changed(true,ctx,vfxCtx);
                 });
             }
-        } else if (world.getTime()%5==0) {
+        } else if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 5)) {
             boolean removed=table.sanitizeSeats();
             for (int i=0;i<table.rules.seats();i++) if (table.owners[i]!=null
                     && table.ready!=0 && world.getTime()>=table.idle) {

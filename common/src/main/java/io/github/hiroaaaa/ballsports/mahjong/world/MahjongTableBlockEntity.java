@@ -961,15 +961,21 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 }
                 break;
             case C2SMahjongActionPacket.OP_START_GAME:
-                if (!guardStart(player)) {
+                if (!guardStart(player) || animState.isAnimatingStart() || wageringSession.isWindowActive()) {
                     break;
                 }
-                if (game.getPhase() == GamePhase.INIT || game.isRoundOver()) {
+                if (game.getPhase() == GamePhase.INIT) {
                     triggerDiceStart(findSeatOf(player.getUuid()));
+                } else if (game.isRoundOver()) {
+                    if (ruleSettings.isWageringEnabled() && wageringSession.isMatchActive()) {
+                        triggerNextRoundWithAnim(findSeatOf(player.getUuid()));
+                    } else {
+                        triggerDiceStart(findSeatOf(player.getUuid()));
+                    }
                 }
                 break;
             case C2SMahjongActionPacket.OP_RESTART_GAME:
-                if (!guardStart(player)) {
+                if (!guardStart(player) || animState.isAnimatingStart() || wageringSession.isWindowActive()) {
                     break;
                 }
                 if (game.isRoundOver()) {
@@ -2055,9 +2061,82 @@ public class MahjongTableBlockEntity extends BlockEntity {
             be.tickServer((ServerWorld) world);
     }
 
+    private boolean hasAnySeatedOccupant() {
+        for (int s = 0; s < 4; s++) {
+            if (seatOccupants[s] != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void syncCatchupWatchers(ServerWorld serverWorld) {
+        double maxSq = MahjongNetwork.SYNC_RANGE * MahjongNetwork.SYNC_RANGE;
+        double cx = this.pos.getX() + 0.5D;
+        double cz = this.pos.getZ() + 0.5D;
+        net.minecraft.util.math.ChunkPos cp = new net.minecraft.util.math.ChunkPos(this.pos);
+        for (ServerPlayerEntity sp : serverWorld.getChunkManager().chunkLoadingManager.getPlayersWatchingChunk(cp)) {
+            double dx = sp.getX() - cx;
+            double dz = sp.getZ() - cz;
+            if (dx * dx + dz * dz <= maxSq) {
+                Integer ver = syncedPlayerVersions.get(sp.getUuid());
+                if (ver == null || ver.intValue() != syncStateVersion) {
+                    MahjongNetwork.sendSyncToPlayer(this, sp, false);
+                }
+            }
+        }
+        if (syncedPlayerVersions.size() > 64) {
+            Iterator<Map.Entry<UUID, Integer>> it = syncedPlayerVersions.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<UUID, Integer> e = it.next();
+                ServerPlayerEntity sp = serverWorld.getServer().getPlayerManager().getPlayer(e.getKey());
+                if (sp == null || sp.getWorld() != serverWorld
+                        || sp.squaredDistanceTo(cx, this.pos.getY() + 0.5D, cz) > 56.0D * 56.0D) {
+                    it.remove();
+                }
+            }
+        }
+    }
+
     private void tickServer(ServerWorld serverWorld) {
         if (updatePause(true)) {
             if (serverWorld.getTime() % 40 == 0) MahjongNetwork.broadcastTableSync(this);
+            return;
+        }
+        long nowTick = serverWorld.getTime();
+        if (game.getPhase() == GamePhase.INIT && !wageringSession.isMatchActive()
+                && !animState.isAnimatingStart() && postLoadMaidGraceTicks <= 0
+                && !hasAnySeatedOccupant() && pendingMaidVoices.isEmpty()) {
+            animState = TableAnimState.IDLE;
+            if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(nowTick, this.pos, 40)) {
+                Box tableSeatBox = new Box(this.pos).expand(2.5D, 1.5D, 2.5D);
+                List<MahjongSeatEntity> nearbySeats = LoadedArea.entities(serverWorld,
+                    MahjongSeatEntity.class, tableSeatBox, se -> se != null && se.isAlive() && this.pos.equals(se.getTablePos()));
+                boolean rescued = false;
+                for (int i = 0; i < nearbySeats.size(); i++) {
+                    MahjongSeatEntity se = nearbySeats.get(i);
+                    int seatIdx = se.getSeatIndex();
+                    if (seatIdx >= 0 && seatIdx < 4 && se.hasPassengers()) {
+                        Entity rider = se.getFirstPassenger();
+                        if (rider instanceof LivingEntity && rider.isAlive()) {
+                            seatOccupants[seatIdx] = rider.getUuid();
+                            seatIsHuman[seatIdx] = (rider instanceof PlayerEntity);
+                            seatNames[seatIdx] = seatIsHuman[seatIdx]
+                                ? rider.getName().getString()
+                                : MahjongMaidBridge.tryGetDisplayName(rider);
+                            seatEntityIds[seatIdx] = se.getId();
+                            rescued = true;
+                        }
+                    }
+                }
+                if (rescued) {
+                    reconcileHost();
+                    markDirtyAndSync(false, null);
+                }
+            }
+            if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(nowTick, this.pos, 20)) {
+                syncCatchupWatchers(serverWorld);
+            }
             return;
         }
         tickPendingMaidVoices(serverWorld);
@@ -2156,32 +2235,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         catchupCheckTicks++;
         if (catchupCheckTicks >= 10) {
             catchupCheckTicks = 0;
-            double maxSq = MahjongNetwork.SYNC_RANGE * MahjongNetwork.SYNC_RANGE;
-            double pruneSq = 56.0D * 56.0D;
-            double cx = this.pos.getX() + 0.5D;
-            double cz = this.pos.getZ() + 0.5D;
-            for (ServerPlayerEntity sp : serverWorld.getPlayers()) {
-                double dx = sp.getX() - cx;
-                double dz = sp.getZ() - cz;
-                double dSq = dx * dx + dz * dz;
-                if (dSq <= maxSq) {
-                    Integer ver = syncedPlayerVersions.get(sp.getUuid());
-                    if (ver == null || ver.intValue() != syncStateVersion) {
-                        MahjongNetwork.sendSyncToPlayer(this, sp, false);
-                    }
-                } else if (dSq > pruneSq) {
-                    syncedPlayerVersions.remove(sp.getUuid());
-                }
-            }
-            if (syncedPlayerVersions.size() > 64) {
-                Iterator<Map.Entry<UUID, Integer>> it = syncedPlayerVersions.entrySet().iterator();
-                while (it.hasNext()) {
-                    Map.Entry<UUID, Integer> e = it.next();
-                    if (serverWorld.getServer().getPlayerManager().getPlayer(e.getKey()) == null) {
-                        it.remove();
-                    }
-                }
-            }
+            syncCatchupWatchers(serverWorld);
         }
 
         GamePhase phase = game.getPhase();
@@ -2227,6 +2281,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
         if (phase == GamePhase.EXCHANGE || phase == GamePhase.LACK_SELECTION) {
             if (aiThinkCooldown > 0) {
                 aiThinkCooldown--;
+                return;
+            }
+            if (!io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.tryAcquireHeavyAiSlot(nowTick)) {
                 return;
             }
             for (int s = 0; s < 4; s++) {
@@ -2282,6 +2339,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
                     aiThinkCooldown--;
                     return;
                 }
+                if (!io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.tryAcquireHeavyAiSlot(nowTick)) {
+                    return;
+                }
                 for (int s = 0; s < 4; s++) {
                     if (game.isWaitingForAction(s) && !isHumanControlled(s)) {
                         PlayerAction act = ai.decideAction(game, s, aiDifficulty);
@@ -2334,6 +2394,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 int preLiftTrigger = Math.min(6, Math.max(1, randomThinkDelay() - 1));
                 if (shouldTriggerAiPreLift(phase, aiThinkCooldown, preLiftTrigger,
                         preLiftTriggeredForTurn && plannedAiSeat == activeSeat)) {
+                    if (!io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.tryAcquireHeavyAiSlot(nowTick)) {
+                        return;
+                    }
                     // AI 出牌前先拟真抬起即将打出的牌槽位（绝不泄露牌面，基于布尔状态位+阈值在任意倍速下必触发一次）
                     preLiftTriggeredForTurn = true;
                     plannedAiSeat = activeSeat;
@@ -2349,6 +2412,10 @@ public class MahjongTableBlockEntity extends BlockEntity {
                     }
                 }
                 aiThinkCooldown--;
+                return;
+            }
+            boolean needsFreshAiDecision = (plannedAiSeat != activeSeat || plannedAiDiscard == null);
+            if (needsFreshAiDecision && !io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.tryAcquireHeavyAiSlot(nowTick)) {
                 return;
             }
             if (phase == GamePhase.DISCARD && HeuristicAI.trySkill(game, activeSeat)) {
@@ -2711,6 +2778,9 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private void beginWageringWindow() {
+        if (!wageringSession.isMatchActive() || wageringSession.isWindowActive()) {
+            return;
+        }
         wageringSession.openWageringWindowForDealtHand();
         wageringLastBroadcastSec = (wageringSession.getWindowTicksRemaining() + 19) / 20;
         markDirtyAndSync(false, null);
@@ -3204,22 +3274,50 @@ public class MahjongTableBlockEntity extends BlockEntity {
     private void abortWageringMatch() {
         closeAllWageringScreens();
         boolean[] activeHuman = new boolean[4];
+        int activeHumanCount = 0;
         @SuppressWarnings("unchecked")
         List<ItemStack>[] realCopy = new List[4];
         for (int s = 0; s < 4; s++) {
             activeHuman[s] = (wageringSession.getSeatRole(s) == WageringSeatRole.HUMAN_ACTIVE);
+            if (activeHuman[s]) {
+                activeHumanCount++;
+            }
             realCopy[s] = new ArrayList<ItemStack>(realSeatEscrow[s]);
             realSeatEscrow[s].clear();
         }
+        List<ItemStack> sharedCopy = new ArrayList<ItemStack>(realSharedPot);
         realSharedPot.clear();
         benchmarkDisplayStack = ItemStack.EMPTY;
         wageringSession.abortMatch();
+
+        List<ItemStack> sharedRemainder = new ArrayList<ItemStack>();
+        if (!sharedCopy.isEmpty()) {
+            List<StackBucket> mergedShared = mergeEquivalentStacks(sharedCopy);
+            for (int i = 0; i < mergedShared.size(); i++) {
+                StackBucket b = mergedShared.get(i);
+                int per = activeHumanCount > 0 ? (b.totalCount / activeHumanCount) : 0;
+                int rem = activeHumanCount > 0 ? (b.totalCount % activeHumanCount) : b.totalCount;
+                if (per > 0) {
+                    for (int s = 0; s < 4; s++) {
+                        if (activeHuman[s]) {
+                            appendSplitCount(realCopy[s], b.template, per);
+                        }
+                    }
+                }
+                if (rem > 0) {
+                    appendSplitCount(sharedRemainder, b.template, rem);
+                }
+            }
+        }
 
         for (int s = 0; s < 4; s++) {
             if (activeHuman[s] && !realCopy[s].isEmpty()) {
                 deliverItemsToSeat(s, realCopy[s]);
             }
             wageringSeatUuids[s] = null;
+        }
+        if (!sharedRemainder.isEmpty()) {
+            giveOrDropItems(this.world, null, sharedRemainder, this.pos);
         }
         lastWageringBanner = "对局已强制结束 · 已原样退还真实下注";
         broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_force_ended_refund").formatted(Formatting.YELLOW));

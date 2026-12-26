@@ -206,9 +206,14 @@ public class ShuttlecockEntity extends Entity {
 
 		if (!world.isClient) {
 			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
+			ScoreboardBlockEntity serverMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(world, server.getUuid());
 			for (ShuttlecockEntity old : LoadedArea.entities(world, ShuttlecockEntity.class,
 					server.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
-				if (!old.isMatchBall()) {
+				if (old.isMatchBall()) {
+					if (serverMatch == null || old.matchBoardPos == null || !serverMatch.getPos().equals(old.matchBoardPos)) {
+						continue;
+					}
+				} else {
 					old.refundItemBeforeDiscard();
 				}
 				old.discard();
@@ -281,9 +286,14 @@ public class ShuttlecockEntity extends Entity {
 
 		if (!world.isClient) {
 			ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
+			ScoreboardBlockEntity throwerMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(world, thrower.getUuid());
 			for (ShuttlecockEntity old : LoadedArea.entities(world, ShuttlecockEntity.class,
 					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS, 256.0, MAX_CLEANUP_RADIUS), e -> e != shuttle)) {
-				if (!old.isMatchBall()) {
+				if (old.isMatchBall()) {
+					if (throwerMatch == null || old.matchBoardPos == null || !throwerMatch.getPos().equals(old.matchBoardPos)) {
+						continue;
+					}
+				} else {
 					old.refundItemBeforeDiscard();
 				}
 				old.discard();
@@ -976,6 +986,27 @@ public class ShuttlecockEntity extends Entity {
 			return false;
 		}
 		boolean wasServe = this.isAwaitingServe();
+		int prePhysicalSide = courtHalfSide(hitter.getPos());
+		int preMatchSide = 0;
+		ScoreboardBlockEntity preMatchBoard = null;
+		if (!this.getWorld().isClient) {
+			preMatchBoard = ScoreboardMatchRegistry.findActiveMatchNear(this.getWorld(), this.getPos());
+			if (preMatchBoard != null && preMatchBoard.isMatchActiveOrIntermission()) {
+				if (!preMatchBoard.isParticipant(hitter.getUuid())) {
+					return false;
+				}
+				preMatchSide = preMatchBoard.assignedSideSign(hitter.getUuid());
+			}
+			int preResolvedSide = io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy
+					.resolveHitterSide(0, preMatchSide, prePhysicalSide);
+			if (!wasServe && !this.crossedOverNet && this.lastHitterSide != 0
+					&& preResolvedSide != 0 && preResolvedSide == this.lastHitterSide) {
+				boolean activeRuled = preMatchBoard != null && preMatchBoard.isMatchActiveOrIntermission() && !preMatchBoard.isNoRulesMode();
+				if (activeRuled || isTeamHitLocked(preResolvedSide, this.getWorld().getTime())) {
+					return false;
+				}
+			}
+		}
 		boolean actualSmash = smash && !wasServe;
 		boolean actualJumpSmash = jumpSmash && !wasServe;
 
@@ -992,6 +1023,10 @@ public class ShuttlecockEntity extends Entity {
 				float drainMul = ScoreboardMatchRegistry.getStaminaDrainMultiplier(this.getWorld(), sp.getUuid());
 				st.stamina = MatchStamina.drain(st.stamina,
 						MatchStamina.badmintonHitCost(hitPower, actualSmash, actualJumpSmash) * drainMul);
+				st.staminaRecoverDelayTicks = Math.max(st.staminaRecoverDelayTicks, MatchStamina.IDLE_RECOVER_DELAY_TICKS);
+				if (this.getWorld() instanceof ServerWorld) {
+					ScoreboardMatchRegistry.setStamina((ServerWorld) this.getWorld(), sp.getUuid(), st.stamina);
+				}
 			}
 		}
 

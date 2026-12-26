@@ -279,6 +279,16 @@ public enum MaidNewVoice {
                 return false;
             }
             if (maidId != null) {
+                if (lastByMaid.size() > 32) {
+                    long staleThreshold = Math.max(perMaidMinTicks, 1200);
+                    java.util.Iterator<Map.Entry<UUID, Long>> it = lastByMaid.entrySet().iterator();
+                    while (it.hasNext()) {
+                        long ts = it.next().getValue().longValue();
+                        if (nowTick < ts || nowTick - ts > staleThreshold) {
+                            it.remove();
+                        }
+                    }
+                }
                 lastByMaid.put(maidId, Long.valueOf(nowTick));
             }
             return true;

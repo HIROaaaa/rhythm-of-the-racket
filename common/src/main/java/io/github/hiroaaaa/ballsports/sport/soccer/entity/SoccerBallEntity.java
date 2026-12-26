@@ -1056,7 +1056,9 @@ public final class SoccerBallEntity extends Entity {
             }
         } else if (matchMode.mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT) {
             if (matchMode.phase() == SoccerMatchMode.Phase.PENALTY_IN_FLIGHT) {
-                matchMode.resolvePenaltyAttempt(SoccerMatchMode.PenaltyOutcome.GOAL);
+                matchMode.resolvePenaltyAttempt(scoringTeam == matchMode.currentTurnTeam()
+                        ? SoccerMatchMode.PenaltyOutcome.GOAL
+                        : SoccerMatchMode.PenaltyOutcome.MISSED);
             } else {
                 return;
             }

@@ -1277,11 +1277,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isDeuce() {
-		int cap = isVolley() ? getTargetPoints() - 1 : this.isBadmintonMode() ? 20 : 10;
+		int cap = Math.max(1, getTargetPoints() - 1);
 		return this.phase == PHASE_PLAYING && this.scoreA >= cap && this.scoreB >= cap;
 	}
 
-	/** 返回当前发球方队伍索引（0=A 红方，1=B 蓝方）。乒乓球 10 平前每 2 分轮换；羽毛球每球得分者发球。 */
+	/** 返回当前发球方队伍索引（0=A 红方，1=B 蓝方）。乒乓球赛点平分前每 2 分轮换；羽毛球每球得分者发球。 */
 	public int getCurrentServerIndex() {
 		if (this.doublesMode && this.doublesServerUuid != null) {
 			return (this.doublesServerUuid.equals(this.participantA) || this.doublesServerUuid.equals(this.participantA2)) ? 0 : 1;
@@ -1290,18 +1290,20 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return this.lastPointWinnerIndex >= 0 ? this.lastPointWinnerIndex : (this.gameInitialServer & 1);
 		}
 		int total = this.scoreA + this.scoreB;
-		if (this.scoreA >= 10 && this.scoreB >= 10) {
-			return (this.gameInitialServer + (total - 20)) & 1;
+		int deuceCap = Math.max(1, getTargetPoints() - 1);
+		if (this.scoreA >= deuceCap && this.scoreB >= deuceCap) {
+			return (this.gameInitialServer + (total - 2 * deuceCap)) & 1;
 		}
 		return (this.gameInitialServer + (total / 2)) & 1;
 	}
 
-	/** 当前发球权还剩几球（羽毛球固定 1，乒乓球常规 2 或 1、10 平后固定 1）。 */
+	/** 当前发球权还剩几球（羽毛球固定 1，乒乓球常规 2 或 1、平分后固定 1）。 */
 	public int getRemainingServes() {
 		if (isVolley() || this.isBadmintonMode()) {
 			return 1;
 		}
-		if (this.scoreA >= 10 && this.scoreB >= 10) {
+		int deuceCap = Math.max(1, getTargetPoints() - 1);
+		if (this.scoreA >= deuceCap && this.scoreB >= deuceCap) {
 			return 1;
 		}
 		return 2 - ((this.scoreA + this.scoreB) & 1);
@@ -3203,7 +3205,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 					resolveDoublesServeAndReceiveForBadminton(winnerSideIdx);
 				} else {
 					int total = this.scoreA + this.scoreB;
-					boolean serviceChanged = (total > 20) || (total % 2 == 0);
+					int deuceTotal = 2 * Math.max(1, winPts - 1);
+					boolean serviceChanged = (total > deuceTotal) || (total % 2 == 0);
 					if (serviceChanged) {
 						UUID oldServer = this.doublesServerUuid;
 						this.doublesServerUuid = this.doublesReceiverUuid;

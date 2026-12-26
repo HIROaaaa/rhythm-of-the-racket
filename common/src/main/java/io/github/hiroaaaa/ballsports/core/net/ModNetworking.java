@@ -1033,7 +1033,7 @@ public final class ModNetworking {
 
 		PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
 		double power = Math.max(0.12, Math.min(1.0, Float.isFinite(charge) ? charge : 0.55));
-		boolean actualAirborne = airborne || !player.isOnGround();
+		boolean actualAirborne = !player.isOnGround() || player.fallDistance > 0.05F;
 		StrokeType animStroke = rightButton
 				? StrokeType.PUSH_FOREHAND
 				: ((actualAirborne && power >= 0.55) || power >= 0.88

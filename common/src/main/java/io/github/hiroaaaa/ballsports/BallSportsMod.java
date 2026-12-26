@@ -118,6 +118,8 @@ public final class BallSportsMod {
 			io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity.onWorldUnload(world);
 			io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.clearWorld(world);
 			io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.invalidateStandardTableCache(world);
+			io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.clearWorldCache(world);
+			io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice.onWorldUnload(world);
 		});
 
 		BallSportsServices.PLATFORM.registerServerStopping(server -> {
@@ -126,6 +128,9 @@ public final class BallSportsMod {
 				io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.clearWorld(world);
 				io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.invalidateStandardTableCache(world);
 			}
+			io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.reset();
+			io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.clearAllCaches();
+			io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice.onServerStopping();
 			io.github.hiroaaaa.ballsports.core.net.ModNetworking.onServerStopping();
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.onServerStopping();
 			io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity.onServerStopping();
@@ -380,6 +385,10 @@ public final class BallSportsMod {
 					: ScoreboardMatchRegistry.getStaminaDrainMultiplier(world, player.getUuid());
 			state.stamina = MatchStamina.drain(state.stamina,
 					MatchStamina.badmintonHitCost(tierPwr, false, false) * 0.6F * drainMul);
+			state.staminaRecoverDelayTicks = Math.max(state.staminaRecoverDelayTicks, MatchStamina.IDLE_RECOVER_DELAY_TICKS);
+			if (world instanceof net.minecraft.server.world.ServerWorld) {
+				ScoreboardMatchRegistry.setStamina((net.minecraft.server.world.ServerWorld) world, player.getUuid(), state.stamina);
+			}
 		}
 	}
 }

@@ -7,7 +7,7 @@ import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 final class UnoRound extends CardRound {
     final List<Integer> discard=new ArrayList<>();
     int direction=1, vulnerable=-1, stalled;
-    boolean announced;
+    int announcedSeat=-1;
     int drawSeat=-1, drawCount;
     int drawnIndex=-1, drawnCard=-1;
     int challengeFrom=-1, challengeTarget=-1, challengeColor=-1;
@@ -98,7 +98,7 @@ final class UnoRound extends CardRound {
             if (s==turn) {
                 moves.add(PLAY);
                 moves.add(PASS);
-                if (hands.get(s).size()==2 && !announced) moves.add(SHOUT);
+                if (hands.get(s).size()==2 && announcedSeat!=s) moves.add(SHOUT);
             }
             return;
         }
@@ -107,14 +107,14 @@ final class UnoRound extends CardRound {
             return;
         }
         moves.add(DRAW);
-        if (hands.get(s).size()==2 && !announced) moves.add(SHOUT);
+        if (hands.get(s).size()==2 && announcedSeat!=s) moves.add(SHOUT);
         for (int card:hands.get(s)) if (playable(card)) { moves.add(PLAY); break; }
     }
     @Override boolean move(int s,Action a,int value,List<Integer> cards) {
         drawCount=0;
         if (a==SHOUT) {
             if (s==vulnerable) vulnerable=-1;
-            else announced=true;
+            else announcedSeat=s;
             return true;
         }
         if (a==CATCH) {
@@ -126,7 +126,7 @@ final class UnoRound extends CardRound {
             if (drawnIndex<0 || s!=turn) return false;
             drawnIndex=-1;
             drawnCard=-1;
-            announced=false;
+            announcedSeat=-1;
             turn=advance(s);
             return true;
         }
@@ -148,7 +148,7 @@ final class UnoRound extends CardRound {
                 if (hands.get(offender).isEmpty()) settle(offender);
                 else turn=advance(s);
             }
-            announced=false;
+            announcedSeat=-1;
             return true;
         }
         if (a==JUMP) {
@@ -156,7 +156,7 @@ final class UnoRound extends CardRound {
             int card=board.get(0);
             hands.get(s).remove(Integer.valueOf(card));
             stalled=0;
-            vulnerable=hands.get(s).size()==1 && !announced ? s : -1;
+            vulnerable=hands.get(s).size()==1 && announcedSeat!=s ? s : -1;
             discard.add(board.set(0,card));
             color=card/13;
             if (card%13==12) price+=2;
@@ -167,7 +167,7 @@ final class UnoRound extends CardRound {
                 if (price>0) take(turn,price);
                 settle(s);
             }
-            announced=false;
+            announcedSeat=-1;
             return true;
         }
         if (a==DRAW) {
@@ -181,7 +181,7 @@ final class UnoRound extends CardRound {
                 price=0;
                 if (hands.get(offender).isEmpty()) settle(offender);
                 else turn=advance(s);
-                announced=false;
+                announcedSeat=-1;
                 return true;
             }
             vulnerable=-1;
@@ -195,7 +195,7 @@ final class UnoRound extends CardRound {
                 if (playable(c,0,on(STACK),on(BLUFF_FOUR),color,board.get(0),hands.get(s))) {
                     drawnIndex=idx;
                     drawnCard=c;
-                    announced=false;
+                    announcedSeat=-1;
                     return true;
                 }
             }
@@ -217,7 +217,7 @@ final class UnoRound extends CardRound {
             int prevColor=color;
             int prevPrice=price;
             hands.get(s).remove(cards.get(0));
-            vulnerable=hands.get(s).size()==1 && !announced ? s : -1;
+            vulnerable=hands.get(s).size()==1 && announcedSeat!=s ? s : -1;
             discard.add(board.set(0,card));
             color=card>=52 ? value : card/13;
             if (card==53 && prevPrice==0 && on(BLUFF_FOUR)) {
@@ -229,7 +229,7 @@ final class UnoRound extends CardRound {
                 challengeBluffed=hasMatch;
                 price=4;
                 turn=challengeTarget;
-                announced=false;
+                announcedSeat=-1;
                 return true;
             }
             if (card==53) price+=4;
@@ -242,7 +242,7 @@ final class UnoRound extends CardRound {
                 settle(s);
             }
         }
-        announced=false;
+        announcedSeat=-1;
         return true;
     }
     private void settle(int winner) {

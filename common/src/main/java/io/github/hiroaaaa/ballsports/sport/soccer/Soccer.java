@@ -482,9 +482,16 @@ public final class Soccer {
                 }
                 SoccerBallEntity ball = balls.get(0);
                 SoccerMatchMode m = ball.matchMode();
+                boolean lostActiveMatchMode = board.isMatchActiveOrIntermission()
+                        && m.mode() == SoccerMatchMode.Mode.SANDBOX;
+                boolean finished = (m.phase() == SoccerMatchMode.Phase.FINISHED) || lostActiveMatchMode;
+                int winnerTeam = lostActiveMatchMode
+                        ? Integer.compare(ball.scoreRed(), ball.scoreBlue())
+                        : m.winnerTeam();
                 board.updateSoccerLiveSnapshot(
-                        ball.scoreRed(), ball.scoreBlue(), m.remainingSeconds(),
-                        m.phase() == SoccerMatchMode.Phase.FINISHED, m.winnerTeam());
+                        ball.scoreRed(), ball.scoreBlue(),
+                        lostActiveMatchMode ? 0 : m.remainingSeconds(),
+                        finished, winnerTeam);
             }
 
             private SoccerFieldSpec resolvePitchSpec(ServerWorld world, BlockPos boardPos,
