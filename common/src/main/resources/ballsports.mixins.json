@@ -18,7 +18,6 @@
 		"VolleyItemMixin",
 		"HeldItemRendererMixin",
 		"BaseballHeldItemMixin",
-		"HeldItemRendererInvoker",
 		"PlayerEntityModelMixin",
 		"ModelPartAccessor",
 		"ModelPartBendCompatMixin",

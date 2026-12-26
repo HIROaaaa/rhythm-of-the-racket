@@ -31,9 +31,16 @@ public class BaseballHeldItemMixin {
 		}
 	}
 
-	@Inject(method = "renderItem", at = @At("HEAD"), cancellable = true)
+	@Inject(
+			method = "renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;Lnet/minecraft/client/render/model/json/ModelTransformationMode;Lnet/minecraft/util/Arm;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
+			at = @At("HEAD"),
+			cancellable = true
+	)
 	private void ballsports$bat(LivingEntity player, ItemStack stack, ModelTransformationMode mode,
 			Arm arm, MatrixStack matrices, VertexConsumerProvider buffers, int light, CallbackInfo ci) {
+		if (player == null) {
+			return;
+		}
 		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.performing(player.getId())
 				|| BattingRenderer.third(player, stack, arm, matrices, buffers, light)) ci.cancel();
 	}
