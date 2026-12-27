@@ -17,6 +17,11 @@ public final class SoccerFieldSpec {
     public static final int TEAM_RED = -1;
     public static final int TEAM_BLUE = 1;
 
+    /** Team IDs identify the defended end. Progress is measured toward the opposite end. */
+    public static double attackSign(int team) {
+        return team == TEAM_RED ? 1.0 : team == TEAM_BLUE ? -1.0 : 0.0;
+    }
+
     /** Minimum extra clearance outside the center circle for the defending team during kickoff. */
     public static final double KICKOFF_DEFENDER_CLEARANCE = 0.6;
     /** Lush grass buffer width (blocks) built around all four sides outside the white boundary lines. */

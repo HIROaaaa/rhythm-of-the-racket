@@ -653,7 +653,7 @@ public final class SoccerClient {
         SoccerBallEntity hudBall = cachedHudBall(mc);
         // Local player holding ball in GK_HOLD: LMB executes high/long drop-kick punt upfield!
         if (isGkHoldLocalPlayer(mc, hudBall)) {
-            sendRawAction(mc, hudBall.getId(), Soccer.ACTION_GK_PUNT, 0.78F, 0.0F);
+            sendRawAction(mc, hudBall.getId(), Soccer.ACTION_GK_PUNT, mc.player.isSneaking() ? 0.0F : 1.0F, 0.0F);
             return true;
         }
         // Defending inside own penalty box as goalkeeper: LMB triggers lateral diving save!

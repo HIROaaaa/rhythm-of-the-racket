@@ -37,9 +37,9 @@ public final class SoccerPossessionState {
 
     public enum DribbleMode {
         NONE(0, 0.0, 0.0, 0.0, 0.0, 0, 0, 999.0, 1.0, 1.0, 0.0, 0.0),
-        SHIELD(1, 0.72, 0.84, 6.2, 2.8, 3, 2, 35.0, 0.20, 0.88, 0.80, 0.0),
-        NORMAL(2, 1.35, 0.56, 10.4, 5.2, 4, 3, 40.0, 0.38, 0.96, 1.55, 0.0),
-        SPRINT_KNOCK(3, 2.35, 0.28, 15.2, 8.0, 6, 4, 42.0, 0.62, 0.82, 2.55, 0.36);
+        SHIELD(1, 0.56, 0.88, 8.8, 0.4, 2, 1, 35.0, 0.12, 0.90, 1.0, 0.0),
+        NORMAL(2, 0.88, 0.68, 9.4, 0.6, 3, 2, 40.0, 0.24, 0.94, 1.5, 0.0),
+        SPRINT_KNOCK(3, 1.42, 0.48, 12.0, 0.8, 4, 2, 42.0, 0.42, 0.96, 2.5, 0.0);
 
         public final int id;
         public final double leadDist;
@@ -122,22 +122,23 @@ public final class SoccerPossessionState {
     /** Slightly longer shielding grace for human players receiving or regaining possession. */
     public static final int PLAYER_STEAL_PROTECTION_TICKS = 22;
     /** Brief balance protection right after completing a sharp cutback turn past a defender. */
-    public static final int CUTBACK_DODGE_PROTECTION_TICKS = 10;
+    public static final int CUTBACK_DODGE_PROTECTION_TICKS = 18;
     public static final int RELEASE_GRACE_DURATION = 6;
 
-    public static final double MAX_KICK_SPEED = 34.5;
-    public static final double SHOOT_MIN_SPEED = 13.0;
-    public static final double SHOOT_MAX_SPEED = 33.8;
-    public static final double PASS_MIN_SPEED = 7.8;
-    public static final double PASS_MAX_SPEED = 20.5;
+    public static final double MAX_KICK_SPEED = 46.0;
+    public static final double SHOOT_MIN_SPEED = 22.0;
+    public static final double SHOOT_MAX_SPEED = 41.5;
+    public static final double POWER_SHOT_SPEED = 45.0;
+    public static final double PASS_MIN_SPEED = 11.0;
+    public static final double PASS_MAX_SPEED = 25.0;
     public static final double LOB_MIN_SPEED = 9.5;
     public static final double LOB_MAX_SPEED = 19.8;
     public static final double HEADER_MIN_SPEED = 12.5;
     public static final double HEADER_MAX_SPEED = 22.0;
     public static final double GK_THROW_MIN_SPEED = 10.5;
     public static final double GK_THROW_MAX_SPEED = 20.5;
-    public static final double GK_PUNT_MIN_SPEED = 19.5;
-    public static final double GK_PUNT_MAX_SPEED = 27.5;
+    public static final double GK_PUNT_MIN_SPEED = 24.0;
+    public static final double GK_PUNT_MAX_SPEED = 33.0;
     public static final int PLAYER_GK_HOLD_MAX_TICKS = 80;
     /** Anti-rehold immunity window (~1.4s) preventing a GK from immediately re-catching their own throw/punt. */
     public static final int GK_REHOLD_IGNORE_TICKS = 28;
@@ -147,15 +148,14 @@ public final class SoccerPossessionState {
     public static final double GK_OUTWARD_FAST_SKIP_SPEED = 4.5;
     public static final double MAX_SWIPE_SPIN = 28.0;
 
-    /** Difficulty-scaled steal-protection window (EASY 24 -> GODLIKE 12 ticks). */
+    /** Difficulty-scaled steal-protection window (EASY 28 -> GODLIKE 18 ticks). */
     public static int stealProtectionTicksForDifficulty(int difficulty) {
         switch (difficulty) {
-            case 0: return 24;
-            case 1: return 20;
-            case 2: return 16;
-            case 3: return 14;
-            case 4: return 12;
-            default: return 20;
+            case 0: return 28;
+            case 2: return 22;
+            case 3: return 20;
+            case 4: return 18;
+            default: return 25;
         }
     }
 
@@ -170,6 +170,7 @@ public final class SoccerPossessionState {
     private long graceUntilTick;
     private long lastStealTick = -1000L;
     private long protectedUntilTick = -1000L;
+    private int protectionTicks = STEAL_COOLDOWN_TICKS;
     private long lastCutbackTick = -1000L;
     private long lastTouchTick = -1000L;
     private UUID lastGkReleaserId;
@@ -232,7 +233,7 @@ public final class SoccerPossessionState {
     }
 
     public boolean isCutbackProtected(long nowTick) {
-        return nowTick - lastCutbackTick < CUTBACK_DODGE_PROTECTION_TICKS;
+        return nowTick - lastCutbackTick < Math.max(protectionTicks, CUTBACK_DODGE_PROTECTION_TICKS);
     }
 
     public boolean canStealNow(UUID actorId, long nowTick) {
@@ -402,10 +403,15 @@ public final class SoccerPossessionState {
         dribbleMode = nextMode;
         stateSinceTick = nowTick;
         lastTouchTick = nowTick - nextMode.touchIntervalTicks;
-        // Start steal-protection window on every fresh reception or steal to prevent instant stripping.
-        lastStealTick = nowTick;
-        protectedUntilTick = nowTick + Math.max(8, stealProtectionTicks);
+        protectReception(nowTick, stealProtectionTicks);
         return true;
+    }
+
+    private void protectReception(long nowTick, int ticks) {
+        lastStealTick = nowTick;
+        protectionTicks = Math.max(STEAL_COOLDOWN_TICKS, ticks);
+        protectedUntilTick = nowTick + protectionTicks;
+        lastCutbackTick = -1000L;
     }
 
     /**
@@ -497,8 +503,9 @@ public final class SoccerPossessionState {
             ball.vw = fw * newPar + keptPerpW;
             // Clamp total speed cleanly inside tier envelope.
             double resSpd = Math.hypot(ball.vu, ball.vw);
-            if (resSpd > mode.maxPushSpeed) {
-                double k = mode.maxPushSpeed / resSpd;
+            double cutCap = Math.min(mode.maxPushSpeed, Math.hypot(carrierVu, carrierVw) + mode.dragFeed);
+            if (resSpd > cutCap) {
+                double k = cutCap / resSpd;
                 ball.vu *= k;
                 ball.vw *= k;
             }
@@ -507,7 +514,7 @@ public final class SoccerPossessionState {
             ball.ww = -ball.vu / r;
             ball.wy *= 0.45;
             lastCutbackTick = nowTick;
-            protectedUntilTick = Math.max(protectedUntilTick, nowTick + CUTBACK_DODGE_PROTECTION_TICKS);
+            protectedUntilTick = Math.max(protectedUntilTick, nowTick + Math.max(protectionTicks, CUTBACK_DODGE_PROTECTION_TICKS));
             return TouchResult.CUTBACK;
         }
 
@@ -524,8 +531,8 @@ public final class SoccerPossessionState {
         double errAlong = errU * fu + errW * fw;
         double carrierFwd = Math.max(0.0, carrierVu * fu + carrierVw * fw);
 
-        // Skip redundant tap if ball is already rolling cleanly ahead at target pace.
-        if (errMag <= 0.10 && bSpd >= carrierFwd * 0.85) {
+        // If the carrier stops, let a correctly placed ball settle instead of tapping it away.
+        if (carrierFwd < 0.10 && errAlong <= 0.04 && bSpd < 0.10) {
             return TouchResult.NONE;
         }
 
@@ -547,11 +554,15 @@ public final class SoccerPossessionState {
             }
         }
 
-        double pushSpd = clamp(carrierFwd + Math.max(0.0, errAlong) * 2.4 + mode.dragFeed,
-                mode.minPushSpeed, mode.maxPushSpeed);
-        if (mode == DribbleMode.SPRINT_KNOCK) {
-            pushSpd = Math.min(mode.maxPushSpeed, Math.max(pushSpd, bSpd * 0.90 + 1.8));
+        // Correct the signed lead error over one touch interval. A ball already ahead must slow down.
+        double interval = mode.touchIntervalTicks * SoccerPhysics.TICK_DT;
+        double rollLoss = SoccerPhysics.GROUND_ROLL_DECEL + SoccerPhysics.GROUND_ROLL_DRAG * carrierFwd;
+        if (carrierFwd > SoccerPhysics.MAX_SPIN * SoccerFieldSpec.DEFAULT_BALL_RADIUS) {
+            rollLoss += SoccerPhysics.GROUND_SLIDE_FRICTION;
         }
+        double feed = rollLoss * interval * 0.5;
+        double pushSpd = clamp(carrierFwd + feed + errAlong * 0.70 / interval, 0.0,
+                Math.min(mode.maxPushSpeed, carrierFwd + mode.dragFeed));
         ball.vu = aimU * pushSpd;
         ball.vw = aimW * pushSpd;
         if (ball.onGround && mode.knockHopVy > 0.0) {
@@ -573,6 +584,26 @@ public final class SoccerPossessionState {
                                     long nowTick) {
         return applyDribbleTouch(ball, carrierU, carrierW, carrierVu, carrierVw,
                 lookU, lookW, sneaking, sprinting, nowTick) != TouchResult.NONE;
+    }
+
+    /** Only the first trap is a reception. Repeated stops do not refresh protection. */
+    public boolean trapBall(UUID actorId, boolean player, int ticks, SoccerPhysics.BallState ball, long nowTick) {
+        if (!canAcquire(actorId, nowTick) || (carrierId != null && !carrierId.equals(actorId))) return false;
+        if (carrierId == null) {
+            protectReception(nowTick, ticks);
+            carrierId = actorId;
+            carrierIsPlayer = player;
+            stateSinceTick = nowTick;
+        }
+        ball.vu *= 0.15;
+        ball.vw *= 0.15;
+        ball.vy = Math.min(ball.vy, 0.1);
+        ball.wu *= 0.2;
+        ball.ww *= 0.2;
+        ball.wy *= 0.2;
+        state = State.CONTROLLED;
+        dribbleMode = DribbleMode.SHIELD;
+        return true;
     }
 
     /**
@@ -598,17 +629,7 @@ public final class SoccerPossessionState {
         }
         double charge = clamp01(rawCharge);
         if (action == KickAction.STOP) {
-            ball.vu *= 0.15;
-            ball.vw *= 0.15;
-            ball.vy = Math.min(ball.vy, 0.1);
-            ball.wu *= 0.2;
-            ball.ww *= 0.2;
-            ball.wy *= 0.2;
-            state = State.CONTROLLED;
-            carrierId = actorId;
-            dribbleMode = DribbleMode.SHIELD;
-            stateSinceTick = nowTick;
-            return true;
+            return trapBall(actorId, true, PLAYER_STEAL_PROTECTION_TICKS, ball, nowTick);
         }
 
         double dirLen = Math.hypot(lookU, lookW);
@@ -641,11 +662,10 @@ public final class SoccerPossessionState {
             topspin = 4.0 + 6.0 * charge;
             swipeScale = 0.25;
         } else {
-            speed = SHOOT_MIN_SPEED + (SHOOT_MAX_SPEED - SHOOT_MIN_SPEED) * charge;
-            if (volleyBonus) {
-                speed = Math.min(MAX_KICK_SPEED, speed * 1.10);
-            }
-            speed = Math.min(MAX_KICK_SPEED, speed);
+            speed = charge <= 0.90
+                    ? SHOOT_MIN_SPEED + (SHOOT_MAX_SPEED - SHOOT_MIN_SPEED) * charge / 0.90
+                    : SHOOT_MAX_SPEED + (POWER_SHOT_SPEED - SHOOT_MAX_SPEED) * (charge - 0.90) / 0.10;
+            speed = Math.min(POWER_SHOT_SPEED, volleyBonus ? speed * 1.10 : speed);
             // Minecraft pitch: negative = looking UP, positive = looking DOWN.
             if (lookPitchDeg >= 8.0) {
                 elevDeg = 2.0; // Driven grass-cutter low shot
@@ -815,7 +835,7 @@ public final class SoccerPossessionState {
         if (dist > TACKLE_REACH_DIST || ballLocalY > 1.45 || ballLocalY < CONTROL_BREAK_BELOW) {
             return TackleOutcome.OUT_OF_RANGE;
         }
-        if (isCutbackProtected(nowTick) || (nowTick - lastStealTick < 8)) {
+        if (!canStealNow(tacklerId, nowTick) || isCutbackProtected(nowTick)) {
             return TackleOutcome.PROTECTED;
         }
 
@@ -823,7 +843,8 @@ public final class SoccerPossessionState {
         double fu = dirLen > 1.0e-5 ? lookU / dirLen : 1.0;
         double fw = dirLen > 1.0e-5 ? lookW / dirLen : 0.0;
 
-        if (carrierSneaking) {
+        if (carrierSneaking || dribbleMode == DribbleMode.SHIELD) {
+            if (dist > 1.45) return TackleOutcome.PROTECTED;
             // Shielding resists a clean strip, turning the lunge into a loose-ball poke.
             ball.vu = fu * 5.6;
             ball.vw = fw * 5.6;
@@ -855,8 +876,8 @@ public final class SoccerPossessionState {
         dribbleMode = DribbleMode.NORMAL;
         stateSinceTick = nowTick;
         lastTouchTick = nowTick - DribbleMode.NORMAL.touchIntervalTicks;
-        lastStealTick = nowTick;
-        protectedUntilTick = nowTick + PLAYER_STEAL_PROTECTION_TICKS;
+        // The tackler inherits the same match difficulty as the previous carrier.
+        protectReception(nowTick, protectionTicks);
         return TackleOutcome.CLEAN_STEAL;
     }
 

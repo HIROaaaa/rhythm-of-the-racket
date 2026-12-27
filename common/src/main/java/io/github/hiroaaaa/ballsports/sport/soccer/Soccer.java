@@ -94,7 +94,7 @@ public final class Soccer {
     public static final byte ANIM_DRIBBLE_GOAL = 16;
 
     public static final int PLAYER_TACKLE_COOLDOWN_TICKS = 24;
-    public static final int PLAYER_GK_DIVE_COOLDOWN_TICKS = 32;
+    public static final int PLAYER_GK_DIVE_COOLDOWN_TICKS = 50;
 
     /** Soft-dependency bridge implemented exclusively by {@code compat-maid/soccer/}. */
     public interface SoccerMaidBridge {
@@ -139,6 +139,11 @@ public final class Soccer {
         default List<SoccerGoalPredictor.DefenderSnapshot> collectOpponentsForPrediction(
                 ServerWorld world, SoccerBallEntity ball, int attackingTeam) {
             return Collections.emptyList();
+        }
+        default SoccerGoalPredictor.MaidKeeper prepareKeeper(ServerWorld world, SoccerBallEntity ball) {
+            return null;
+        }
+        default void finishKeeper(ServerWorld world, SoccerBallEntity ball) {
         }
         default void onKickoffReset(ServerWorld world, SoccerBallEntity ball, int kickoffTeam) {
         }

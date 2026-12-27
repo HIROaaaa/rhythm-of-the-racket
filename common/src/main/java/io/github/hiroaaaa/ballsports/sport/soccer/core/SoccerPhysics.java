@@ -5,21 +5,21 @@ import java.util.List;
 
 /**
  * Authoritative server-side soccer physics engine (pure Java 8, zero MC imports).
- * Units: 1 block = 1 meter, seconds. Runs high-frequency substepping (default 10 substeps/tick)
+ * Units: 1 block = 1 meter, seconds. Runs high-frequency substepping (default 8 substeps/tick)
  * with continuous swept-sphere CCD against the ground, pitch walls, goalposts/crossbar capsules,
- * and damped goal nets so high-speed shots (>=35 m/s) cannot tunnel through geometry.
+ * and damped goal nets so high-speed shots (up to 50 m/s) cannot tunnel through geometry.
  */
 public final class SoccerPhysics {
     public static final double TICK_DT = 0.05;
     public static final int DEFAULT_SUBSTEPS = 8;
-    public static final int MAX_SUBSTEPS = 16;
+    public static final int MAX_SUBSTEPS = 24;
     public static final double GRAVITY = 11.5;
     public static final double AIR_DRAG_QUADRATIC = 0.022;
     public static final double MAGNUS_COEFF = 0.026;
     public static final double SPIN_DECAY_AIR = 0.35;
     public static final double SPIN_DECAY_GROUND = 2.6;
     public static final double MAX_SPIN = 36.0;
-    public static final double MAX_SPEED = 45.0;
+    public static final double MAX_SPEED = 50.0;
 
     public static final double GROUND_RESTITUTION = 0.56;
     public static final double GROUND_SLIDE_FRICTION = 5.6;
@@ -130,9 +130,17 @@ public final class SoccerPhysics {
         }
 
         public void clampSpeedAndSpin() {
+            clampSpeedAndSpin(MAX_SPEED);
+        }
+
+        public void clampKickSpeedAndSpin() {
+            clampSpeedAndSpin(SoccerPossessionState.MAX_KICK_SPEED);
+        }
+
+        private void clampSpeedAndSpin(double limit) {
             double sp = speed();
-            if (sp > MAX_SPEED) {
-                double k = MAX_SPEED / sp;
+            if (sp > limit) {
+                double k = limit / sp;
                 vu *= k;
                 vy *= k;
                 vw *= k;
@@ -218,12 +226,26 @@ public final class SoccerPhysics {
     public static void stepTickScaled(BallState state, SoccerFieldSpec field, boolean detectGoals,
                                       boolean allowOutOfBounds, double timeScale,
                                       List<Event> outEvents, Scratch scratch) {
+        stepTickScaled(state, field, detectGoals, allowOutOfBounds, timeScale, outEvents, scratch, null);
+    }
+
+    /** Test moving contacts on the same substeps as the posts, before a goal becomes irreversible. */
+    public interface Interceptor {
+        boolean intercept(BallState ball, double dt);
+    }
+
+    public static void stepTickScaled(BallState state, SoccerFieldSpec field, boolean detectGoals,
+                                      boolean allowOutOfBounds, double timeScale,
+                                      List<Event> outEvents, Scratch scratch, Interceptor interceptor) {
         outEvents.clear();
         double safeScale = Math.max(0.05, Math.min(2.0, timeScale));
         int steps = Math.max(4, computeSubsteps(state.speed() * safeScale, field.ballRadius));
         double dt = (TICK_DT * safeScale) / steps;
+        if (interceptor != null && interceptor.intercept(state, 0.0)) return;
         for (int i = 0; i < steps; i++) {
             stepSubstep(state, field, dt, detectGoals, allowOutOfBounds, outEvents, scratch);
+            if (interceptor != null && state.scoringTeam == SoccerFieldSpec.TEAM_NONE
+                    && interceptor.intercept(state, dt)) return;
         }
     }
 
@@ -281,7 +303,7 @@ public final class SoccerPhysics {
     public static void stepClientPrediction(BallState state, SoccerFieldSpec field, boolean groundedMode,
                                             double timeScale) {
         double safeScale = Math.max(0.05, Math.min(2.0, timeScale));
-        int steps = Math.max(4, Math.min(12, computeSubsteps(state.speed() * safeScale, field.ballRadius)));
+        int steps = computeSubsteps(state.speed() * safeScale, field.ballRadius);
         double dt = (TICK_DT * safeScale) / steps;
         double r = field.ballRadius;
         for (int i = 0; i < steps; i++) {
@@ -424,9 +446,11 @@ public final class SoccerPhysics {
         }
     }
 
-    private static void applyAirForces(BallState s, double dt) {
+    static void applyAirForces(BallState s, double dt) {
         double speed = s.speed();
-        double dragFactor = AIR_DRAG_QUADRATIC * speed;
+        // Preserve low-speed chips and let driven shots carry through the final third.
+        double highSpeed = clamp01((speed - 18.0) / 12.0);
+        double dragFactor = (AIR_DRAG_QUADRATIC - 0.009 * highSpeed) * speed;
         // Magnus acceleration: MAGNUS_COEFF * (omega x v)
         double mU = MAGNUS_COEFF * (s.wy * s.vw - s.ww * s.vy);
         double mY = MAGNUS_COEFF * (s.ww * s.vu - s.wu * s.vw);
@@ -585,8 +609,6 @@ public final class SoccerPhysics {
                                      SoccerFieldSpec field, int g, Scratch sc) {
         double r = field.ballRadius;
         double frontU = g * field.halfLength;
-        double backInnerU = g * (field.halfLength + field.goalDepth - r);
-        double sideLimit = field.halfGoalWidth - r;
         double topLimit = field.goalHeight - r;
 
         boolean couldEnter = (g > 0 ? Math.max(u0, u1) >= frontU - r : Math.min(u0, u1) <= frontU + r);
@@ -594,39 +616,27 @@ public final class SoccerPhysics {
             return;
         }
 
-        // Back net plane
-        if (g > 0 && u1 > backInnerU && u0 <= backInnerU + 1.0e-5) {
-            double t = (u1 - u0) > 1.0e-9 ? clamp01((backInnerU - u0) / (u1 - u0)) : 0.0;
-            double hy = y0 + (y1 - y0) * t;
-            double hw = w0 + (w1 - w0) * t;
-            if (hy <= field.goalHeight + r && Math.abs(hw) <= field.halfGoalWidth + r) {
-                sc.consider(t, -1.0, 0.0, 0.0, EventKind.NET_HIT, g);
-            }
-        } else if (g < 0 && u1 < backInnerU && u0 >= backInnerU - 1.0e-5) {
-            double t = (u0 - u1) > 1.0e-9 ? clamp01((u0 - backInnerU) / (u0 - u1)) : 0.0;
-            double hy = y0 + (y1 - y0) * t;
-            double hw = w0 + (w1 - w0) * t;
-            if (hy <= field.goalHeight + r && Math.abs(hw) <= field.halfGoalWidth + r) {
-                sc.consider(t, 1.0, 0.0, 0.0, EventKind.NET_HIT, g);
+        // Both faces are solid. A shot from behind the goal must not enter the scoring volume.
+        if (Math.abs(u1 - u0) > 1.0e-9) {
+            double normal = u1 > u0 ? -1.0 : 1.0;
+            double back = g * (field.halfLength + field.goalDepth) + normal * r;
+            double t = (back - u0) / (u1 - u0);
+            if (t >= 0.0 && t <= 1.0 && y0 + (y1 - y0) * t <= field.goalHeight + r
+                    && Math.abs(w0 + (w1 - w0) * t) <= field.halfGoalWidth + r) {
+                sc.consider(t, normal, 0.0, 0.0, EventKind.NET_HIT, g);
             }
         }
 
-        // Side nets (only active past goal line)
         if (g > 0 ? u0 > frontU - 0.02 || u1 > frontU : u0 < frontU + 0.02 || u1 < frontU) {
-            if (w1 > sideLimit && w0 <= sideLimit + 1.0e-5) {
-                double t = (w1 - w0) > 1.0e-9 ? clamp01((sideLimit - w0) / (w1 - w0)) : 0.0;
-                double hu = u0 + (u1 - u0) * t;
-                double hy = y0 + (y1 - y0) * t;
-                if (withinGoalDepth(hu, field, g) && hy <= field.goalHeight + r) {
-                    sc.consider(t, 0.0, 0.0, -1.0, EventKind.NET_HIT, g);
-                }
-            }
-            if (w1 < -sideLimit && w0 >= -sideLimit - 1.0e-5) {
-                double t = (w0 - w1) > 1.0e-9 ? clamp01((w0 + sideLimit) / (w0 - w1)) : 0.0;
-                double hu = u0 + (u1 - u0) * t;
-                double hy = y0 + (y1 - y0) * t;
-                if (withinGoalDepth(hu, field, g) && hy <= field.goalHeight + r) {
-                    sc.consider(t, 0.0, 0.0, 1.0, EventKind.NET_HIT, g);
+            if (Math.abs(w1 - w0) > 1.0e-9) {
+                double normal = w1 > w0 ? -1.0 : 1.0;
+                for (int side = -1; side <= 1; side += 2) {
+                    double limit = side * field.halfGoalWidth + normal * r;
+                    double t = (limit - w0) / (w1 - w0);
+                    if (t >= 0.0 && t <= 1.0 && withinGoalDepth(u0 + (u1 - u0) * t, field, g)
+                            && y0 + (y1 - y0) * t <= field.goalHeight + r) {
+                        sc.consider(t, 0.0, 0.0, normal, EventKind.NET_HIT, g);
+                    }
                 }
             }
             // Roof net (both inner underside and outer top surface so shots flying over the crossbar bounce off the roof)
@@ -659,7 +669,7 @@ public final class SoccerPhysics {
 
     /**
      * Swept-sphere vs finite capsule segment test via high-precision bisection after segment-segment check.
-     * Guarantees zero tunneling even for 35+ m/s shots grazing or striking goalposts straight-on,
+     * Guarantees zero tunneling even for 50 m/s shots grazing or striking goalposts straight-on,
      * with zero heap allocations.
      */
     private static void sweepCapsule(double p0u, double p0y, double p0w,

@@ -15,10 +15,10 @@ public class SoccerPhysicsTest {
         SoccerFieldSpec field = SoccerFieldSpec.localDefault();
         double postW = field.halfGoalWidth;
 
-        // 35 m/s straight into right post of BLUE goal (+u, +w)
+        // 50 m/s straight into right post of BLUE goal (+u, +w)
         SoccerPhysics.BallState ballRight = new SoccerPhysics.BallState();
         ballRight.setPosition(field.halfLength - 1.5, 1.2, postW);
-        ballRight.setVelocity(35.0, 0.0, 0.0);
+        ballRight.setVelocity(50.0, 0.0, 0.0);
         boolean postHit = false;
         double maxU = -999.0;
         for (int t = 0; t < 4; t++) {
@@ -28,34 +28,34 @@ public class SoccerPhysicsTest {
             }
             maxU = Math.max(maxU, ballRight.u);
         }
-        assertTrue(postHit, "35 m/s shot must collide with right goalpost");
+        assertTrue(postHit, "50 m/s shot must collide with right goalpost");
         assertTrue(maxU < field.halfLength, "Ball must reflect off post and never tunnel past goal line, maxU=" + maxU);
         assertTrue(ballRight.vu < 0.0, "Normal reflection must reverse u-velocity, vu=" + ballRight.vu);
 
-        // 35 m/s straight into left post (-w)
+        // 50 m/s straight into left post (-w)
         SoccerPhysics.BallState ballLeft = new SoccerPhysics.BallState();
         ballLeft.setPosition(field.halfLength - 1.5, 1.2, -postW);
-        ballLeft.setVelocity(35.0, 0.0, 0.0);
+        ballLeft.setVelocity(50.0, 0.0, 0.0);
         boolean leftHit = false;
         for (int t = 0; t < 4; t++) {
             for (SoccerPhysics.Event e : SoccerPhysics.stepTick(ballLeft, field, true)) {
                 if (e.kind == SoccerPhysics.EventKind.POST_HIT) leftHit = true;
             }
         }
-        assertTrue(leftHit, "35 m/s shot must collide with left goalpost");
+        assertTrue(leftHit, "50 m/s shot must collide with left goalpost");
         assertTrue(ballLeft.vu < 0.0, "Left post hit must rebound back into pitch");
 
-        // 35 m/s straight into crossbar
+        // 50 m/s straight into crossbar
         SoccerPhysics.BallState bar = new SoccerPhysics.BallState();
         bar.setPosition(field.halfLength - 1.5, field.goalHeight, 0.0);
-        bar.setVelocity(35.0, 0.0, 0.0);
+        bar.setVelocity(50.0, 0.0, 0.0);
         boolean barHit = false;
         for (int t = 0; t < 4; t++) {
             for (SoccerPhysics.Event e : SoccerPhysics.stepTick(bar, field, true)) {
                 if (e.kind == SoccerPhysics.EventKind.POST_HIT) barHit = true;
             }
         }
-        assertTrue(barHit, "35 m/s shot must collide with crossbar");
+        assertTrue(barHit, "50 m/s shot must collide with crossbar");
         assertTrue(bar.u < field.halfLength, "Crossbar hit must not tunnel into goal");
     }
 
@@ -64,7 +64,7 @@ public class SoccerPhysicsTest {
         SoccerFieldSpec field = SoccerFieldSpec.localDefault();
         SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
         ball.setPosition(field.halfLength - 1.2, 1.2, 0.0);
-        ball.setVelocity(35.0, 0.0, 0.0);
+        ball.setVelocity(50.0, 0.0, 0.0);
 
         boolean netHit = false;
         boolean goalScored = false;
@@ -76,11 +76,11 @@ public class SoccerPhysicsTest {
             }
             maxU = Math.max(maxU, ball.u);
         }
-        assertTrue(goalScored, "35 m/s center shot inside frame must register GOAL_SCORED");
+        assertTrue(goalScored, "50 m/s center shot inside frame must register GOAL_SCORED");
         assertTrue(netHit, "Shot must collide with back net");
         assertTrue(maxU <= field.halfLength + field.goalDepth + 0.01,
                 "Ball must not tunnel through back net, maxU=" + maxU);
-        assertTrue(ball.speed() < 5.0, "Goal net must heavily damp 35 m/s shot, remaining=" + ball.speed());
+        assertTrue(ball.speed() < 5.0, "Goal net must heavily damp 50 m/s shot, remaining=" + ball.speed());
     }
 
     @Test
@@ -88,7 +88,7 @@ public class SoccerPhysicsTest {
         SoccerFieldSpec field = SoccerFieldSpec.localDefault();
         SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
         ball.setPosition(0.0, 0.8, field.halfWidth - 1.5);
-        ball.setVelocity(0.0, 0.0, 35.0);
+        ball.setVelocity(0.0, 0.0, 50.0);
         boolean wallHit = false;
         double maxW = 0.0;
         for (int t = 0; t < 4; t++) {
@@ -97,7 +97,7 @@ public class SoccerPhysicsTest {
             }
             maxW = Math.max(maxW, ball.w);
         }
-        assertTrue(wallHit, "35 m/s shot must collide with side wall");
+        assertTrue(wallHit, "50 m/s shot must collide with side wall");
         assertTrue(maxW <= field.halfWidth + 0.01, "Ball must not tunnel past side wall, maxW=" + maxW);
         assertTrue(ball.vw < 0.0, "Ball must bounce back inward");
     }

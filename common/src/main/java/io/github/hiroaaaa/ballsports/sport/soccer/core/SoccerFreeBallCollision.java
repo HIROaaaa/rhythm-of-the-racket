@@ -129,7 +129,7 @@ public final class SoccerFreeBallCollision {
                 applySurfaceRolling(s, radius, dt, support.rollDecel, support.slideFriction);
             } else {
                 s.onGround = false;
-                applyAirForces(s, dt);
+                SoccerPhysics.applyAirForces(s, dt);
             }
 
             double x0 = s.u;
@@ -381,23 +381,6 @@ public final class SoccerFreeBallCollision {
             s.ww = s.ww * 0.35 + (-s.vu / r) * 0.65;
             s.wu = s.wu * 0.35 + (s.vw / r) * 0.65;
         }
-    }
-
-    private static void applyAirForces(SoccerPhysics.BallState s, double dt) {
-        double speed = s.speed();
-        double dragFactor = SoccerPhysics.AIR_DRAG_QUADRATIC * speed;
-        double mU = SoccerPhysics.MAGNUS_COEFF * (s.wy * s.vw - s.ww * s.vy);
-        double mY = SoccerPhysics.MAGNUS_COEFF * (s.ww * s.vu - s.wu * s.vw);
-        double mW = SoccerPhysics.MAGNUS_COEFF * (s.wu * s.vy - s.wy * s.vu);
-
-        s.vu += (-dragFactor * s.vu + mU) * dt;
-        s.vy += (-SoccerPhysics.GRAVITY - dragFactor * s.vy + mY) * dt;
-        s.vw += (-dragFactor * s.vw + mW) * dt;
-
-        double spinKeep = Math.max(0.0, 1.0 - SoccerPhysics.SPIN_DECAY_AIR * dt);
-        s.wu *= spinKeep;
-        s.wy *= spinKeep;
-        s.ww *= spinKeep;
     }
 
     private static void applySurfaceRolling(SoccerPhysics.BallState s, double r, double dt,

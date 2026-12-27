@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.soccer;
 
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerNetDeform;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFreeBallCollision;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics;
 import org.junit.jupiter.api.Test;
 
@@ -24,13 +25,20 @@ public class SoccerPerformanceTest {
     @Test
     void zeroAllocSubstepCcdMatchesReferenceAndStaysFastWithinSubstepCap() {
         SoccerFieldSpec field = SoccerFieldSpec.localDefault();
-        assertTrue(SoccerPhysics.computeSubsteps(35.0, field.ballRadius) <= SoccerPhysics.MAX_SUBSTEPS);
-        assertEquals(SoccerPhysics.MAX_SUBSTEPS, 16);
+        assertTrue(SoccerPhysics.computeSubsteps(50.0, field.ballRadius) <= SoccerPhysics.MAX_SUBSTEPS);
+        assertTrue(SoccerPhysics.MAX_SUBSTEPS <= 24);
+        assertTrue(2.5 / SoccerPhysics.computeSubsteps(50.0, field.ballRadius) <= field.ballRadius * 0.9);
+        SoccerPhysics.BallState launch = new SoccerPhysics.BallState();
+        launch.setVelocity(50, 0, 0);
+        launch.clampSpeedAndSpin();
+        assertEquals(50.0, launch.speed(), 1.0e-9, "CCD must actually simulate the test speed");
+        launch.clampKickSpeedAndSpin();
+        assertEquals(46.0, launch.speed(), 1.0e-9, "Gameplay cap must leave headroom for CCD");
         assertTrue(SoccerPhysics.computeSubsteps(0.0, field.ballRadius) == SoccerPhysics.DEFAULT_SUBSTEPS);
 
         SoccerPhysics.BallState ref = new SoccerPhysics.BallState();
         ref.setPosition(field.halfLength - 1.2, 1.2, field.halfGoalWidth);
-        ref.setVelocity(35.0, 0.0, 0.0);
+        ref.setVelocity(50.0, 0.0, 0.0);
 
         SoccerPhysics.BallState fast = ref.copy();
         List<SoccerPhysics.Event> out = new ArrayList<SoccerPhysics.Event>(4);
@@ -48,17 +56,17 @@ public class SoccerPerformanceTest {
             assertEquals(ref.w, fast.w, 1.0e-12);
             assertEquals(ref.vu, fast.vu, 1.0e-12);
         }
-        assertTrue(hitPost, "35 m/s shot must still collide cleanly with goalpost");
-        assertTrue(fast.u < field.halfLength, "35 m/s shot must never tunnel past goal line");
+        assertTrue(hitPost, "50 m/s shot must still collide cleanly with goalpost");
+        assertTrue(fast.u < field.halfLength, "50 m/s shot must never tunnel past goal line");
 
         // Mid-pitch high-speed rollout benchmark (broadphase skips all 6 capsule sweeps + both nets).
         SoccerPhysics.BallState mid = new SoccerPhysics.BallState();
         mid.setPosition(0.0, 0.6, 0.0);
-        mid.setVelocity(20.0, 2.0, 3.0);
+        mid.setVelocity(50.0, 0.0, 0.0);
         long startNs = System.nanoTime();
         for (int t = 0; t < 10000; t++) {
             mid.setPosition(0.0, 0.6, 0.0);
-            mid.setVelocity(20.0, 2.0, 3.0);
+            mid.setVelocity(50.0, 0.0, 0.0);
             SoccerPhysics.stepTick(mid, field, true, out, scratch);
         }
         long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
@@ -142,5 +150,79 @@ public class SoccerPerformanceTest {
                 "SoccerHud must hide sandbox score pill for unbound off-field balls");
         assertTrue(entitySrc.contains("SoccerFreeBallCollision.stepTick("),
                 "Free balls must use tiny local AABB collision engine");
+    }
+
+    @Test
+    void fiftyMetersPerSecondCannotEnterEitherGoalFromOutsideTheNet() {
+        for (SoccerFieldSpec.Preset preset : SoccerFieldSpec.Preset.values()) {
+            SoccerFieldSpec f = SoccerFieldSpec.forPreset(preset, 0, 0, 0, true);
+            for (int sign : new int[]{-1, 1}) {
+                double mid = sign * (f.halfLength + f.goalDepth * 0.5);
+                double back = f.halfLength + f.goalDepth;
+                SoccerPhysics.BallState side = fire(f, mid, 1, sign * (f.halfGoalWidth + 0.7),
+                        0, 0, -sign * 50, SoccerPhysics.EventKind.NET_HIT);
+                assertTrue(side.w * sign > f.halfGoalWidth);
+                SoccerPhysics.BallState rear = fire(f, sign * (back + 0.7), 1, 0,
+                        -sign * 50, 0, 0, SoccerPhysics.EventKind.NET_HIT);
+                assertTrue(rear.u * sign > back);
+                SoccerPhysics.BallState roof = fire(f, mid, f.goalHeight + 0.7, 0,
+                        0, -50, 0, SoccerPhysics.EventKind.NET_HIT);
+                assertTrue(roof.y > f.goalHeight);
+            }
+        }
+    }
+
+    @Test
+    void fiftyMetersPerSecondHitsBothFramesNetAndOuterWallsInMatchMode() {
+        for (SoccerFieldSpec.Preset preset : SoccerFieldSpec.Preset.values()) {
+            SoccerFieldSpec f = SoccerFieldSpec.forPreset(preset, 0, 0, 0, true);
+            for (int sign : new int[]{-1, 1}) {
+                double start = sign * (f.halfLength - 1.2);
+                for (int side : new int[]{-1, 1}) {
+                    assertTrue(sign * fire(f, start, 1, side * f.halfGoalWidth,
+                            sign * 50, 0, 0, SoccerPhysics.EventKind.POST_HIT).u < f.halfLength);
+                }
+                assertTrue(sign * fire(f, start, f.goalHeight, 0,
+                        sign * 50, 0, 0, SoccerPhysics.EventKind.POST_HIT).u < f.halfLength);
+                assertTrue(sign * fire(f, 0, 1, sign * (f.outerWallHalfWidth() - 1),
+                        0, 0, sign * 50, SoccerPhysics.EventKind.WALL_HIT).w < f.outerWallHalfWidth());
+                assertTrue(sign * fire(f, sign * (f.outerWallHalfLength() - 1), 1, f.halfGoalWidth + 2,
+                        sign * 50, 0, 0, SoccerPhysics.EventKind.WALL_HIT).u < f.outerWallHalfLength());
+                double mid = sign * (f.halfLength + f.goalDepth * 0.5);
+                assertTrue(sign * fire(f, mid, 1, 0, sign * 50, 0, 0, SoccerPhysics.EventKind.NET_HIT).u
+                        < f.halfLength + f.goalDepth);
+                assertTrue(sign * fire(f, mid, 1, sign * (f.halfGoalWidth - 1),
+                        0, 0, sign * 50, SoccerPhysics.EventKind.NET_HIT).w < f.halfGoalWidth);
+                assertTrue(fire(f, mid, f.goalHeight - 1, 0, 0, 50, 0, SoccerPhysics.EventKind.NET_HIT).y
+                        < f.goalHeight);
+            }
+        }
+    }
+
+    private static SoccerPhysics.BallState fire(SoccerFieldSpec f, double u, double y, double w,
+                                                double vu, double vy, double vw, SoccerPhysics.EventKind hit) {
+        SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+        ball.setPosition(u, y, w);
+        ball.setVelocity(vu, vy, vw);
+        List<SoccerPhysics.Event> events = new ArrayList<>();
+        SoccerPhysics.stepTick(ball, f, true, true, events, new SoccerPhysics.Scratch());
+        assertTrue(events.stream().anyMatch(ev -> ev.kind == hit), hit + " from " + u + ", " + y + ", " + w);
+        assertEquals(f.checkGoalScored(u, y, w), ball.scoringTeam);
+        return ball;
+    }
+
+    @Test
+    void freeAndFieldBoundPowerShotsUseTheSameDragAndSpin() {
+        SoccerFieldSpec f = SoccerFieldSpec.localDefault();
+        SoccerPhysics.BallState shot = new SoccerPhysics.BallState();
+        shot.setPosition(0, 1, 0);
+        shot.setVelocity(44, 4, 2);
+        shot.setSpin(1, -8, 3);
+        SoccerPhysics.BallState free = shot.copy();
+        SoccerPhysics.stepTick(shot, f, false);
+        SoccerFreeBallCollision.stepTick(free, f.ballRadius, null, new ArrayList<>(), new ArrayList<>());
+        assertEquals(shot.vu, free.vu, 1.0e-9);
+        assertEquals(shot.vy, free.vy, 1.0e-9);
+        assertEquals(shot.vw, free.vw, 1.0e-9);
     }
 }

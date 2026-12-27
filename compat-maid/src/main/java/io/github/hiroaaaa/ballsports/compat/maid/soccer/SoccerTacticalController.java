@@ -7,6 +7,7 @@ import io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerTacticalTypes.Role
 import io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerTacticalTypes.TacticalOrder;
 import io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerTacticalTypes.TeamPhase;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerGoalPredictor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -414,7 +415,7 @@ public final class SoccerTacticalController {
 
     private void updateTeam(int team, SoccerFieldSpec field, BallSnapshot ball,
                             List<AgentSnapshot> allAgents, long nowTick, int difficulty) {
-        double attackDir = team == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
+        double attackDir = SoccerFieldSpec.attackSign(team);
         double ownGoalU = -attackDir * field.halfLength;
         PendingPass pendingPass = activePendingPass(team, nowTick);
 
@@ -424,7 +425,8 @@ public final class SoccerTacticalController {
         if (ball.gkHeld && ball.gkHoldTeam != 0) {
             ownGkCollecting = (ball.gkHoldTeam == team);
             oppGkCollecting = (ball.gkHoldTeam == -team);
-        } else if (ball.carrierTeam == 0) {
+        } else if (ball.carrierTeam == 0 && Math.hypot(Math.hypot(ball.vu, ball.vw), ball.vy)
+                <= SoccerGoalPredictor.GK_HOLD_MAX_CATCH_SPEED_MS) {
             for (int i = 0; i < allAgents.size(); i++) {
                 AgentSnapshot a = allAgents.get(i);
                 if (!a.role.isGoalkeeper()) continue;

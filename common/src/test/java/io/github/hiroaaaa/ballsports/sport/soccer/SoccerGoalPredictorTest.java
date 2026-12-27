@@ -136,7 +136,7 @@ public class SoccerGoalPredictorTest {
         assertFalse(savedRes.willScore, "Centered GK covering shot must suppress closeup");
         assertEquals("BLOCKED_BY_GK", savedRes.reason);
 
-        // 1:1 Dive-reach alignment: reachable lateral shot (within maid dive reach 2.25m + lateral shift) MUST be rejected!
+        // 1:1 Dive-reach alignment: reachable lateral shot (within maid dive reach + lateral shift) MUST be rejected!
         SoccerPhysics.BallState diveSaveable = new SoccerPhysics.BallState();
         diveSaveable.setPosition(10.0, 0.35, 0.0);
         diveSaveable.setVelocity(20.0, 2.2, 2.8);
@@ -195,5 +195,79 @@ public class SoccerGoalPredictorTest {
         }
         long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
         assertTrue(elapsedMs < 600L, "500 full-variable predictions must stay fast (<=600ms), took " + elapsedMs + "ms");
+    }
+
+    @Test
+    void godlikeKeeperCanParryCentralRocketsButCannotReachBothCorners() {
+        for (SoccerFieldSpec.Preset preset : SoccerFieldSpec.Preset.values()) {
+            SoccerFieldSpec f = SoccerFieldSpec.forPreset(preset, 0, 0, 0, true);
+            for (int sign : new int[]{-1, 1}) {
+                int team = sign > 0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+                DefenderSnapshot keeper = DefenderSnapshot.maidGk(sign * (f.halfLength - 1.2), 0, 0,
+                        0, 0, -sign, 0, 5.2, 4);
+                for (double speed : new double[]{32, 37, 42}) {
+                    for (double distance : new double[]{5, f.penaltyAreaDepth + 1.0}) {
+                        for (int side : new int[]{0, -1, 1}) {
+                            double angle = Math.atan2(side * (f.halfGoalWidth - 0.40), distance);
+                            SoccerPhysics.BallState shot = new SoccerPhysics.BallState();
+                            shot.setPosition(sign * (f.halfLength - distance), 0.55, 0);
+                            double horizontal = Math.sqrt(speed * speed - 9);
+                            shot.setVelocity(sign * horizontal * Math.cos(angle), 3, horizontal * Math.sin(angle));
+                            PredictionResult result = SoccerGoalPredictor.predict(shot, f, team,
+                                    Collections.singletonList(keeper));
+                            assertEquals(side == 0 ? "BLOCKED_BY_GK" : "GUARANTEED_GOAL", result.reason,
+                                    preset + " speed " + speed + " distance " + distance + " side " + side);
+                            for (double scale : new double[]{1.0, 0.24}) {
+                                SoccerGoalPredictor.MaidKeeper live = new SoccerGoalPredictor.MaidKeeper();
+                                live.start(keeper, -team, f);
+                                SoccerPhysics.BallState b = shot.copy();
+                                SoccerPhysics.Scratch scratch = new SoccerPhysics.Scratch();
+                                List<SoccerPhysics.Event> events = new java.util.ArrayList<>();
+                                for (int t = 0; t < 60 && !live.saved() && b.scoringTeam == 0; t++) {
+                                    SoccerPhysics.stepTickScaled(b, f, true, true, scale, events, scratch, live);
+                                }
+                                assertEquals(result.willScore, b.scoringTeam == team);
+                                assertEquals(!result.willScore, live.saved());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void recoveringKeeperLeavesReboundOpenThenCanBlockButCannotDiveTwice() {
+        SoccerFieldSpec f = SoccerFieldSpec.localDefault();
+        SoccerPhysics.BallState shot = new SoccerPhysics.BallState();
+        shot.setPosition(f.halfLength - 11.0, 0.6, 0);
+        shot.setVelocity(32, 3, 0);
+        DefenderSnapshot down = DefenderSnapshot.maidGk(f.halfLength - 1.2, 0, 0, 0, 0, -1, 0, 4, 18, 45);
+        DefenderSnapshot up = DefenderSnapshot.maidGk(f.halfLength - 1.2, 0, 0, 0, 0, -1, 0, 4, 0, 20);
+        DefenderSnapshot fresh = DefenderSnapshot.maidGk(f.halfLength - 1.2, 0, 0, 0, 0, -1, 0, 4, 0, 0);
+        int red = SoccerFieldSpec.TEAM_RED;
+        assertTrue(SoccerGoalPredictor.predict(shot, f, red, Collections.singletonList(down)).willScore);
+        assertFalse(SoccerGoalPredictor.predict(shot, f, red, Collections.singletonList(up)).willScore);
+        shot.w = 1.6;
+        assertTrue(SoccerGoalPredictor.predict(shot, f, red, Collections.singletonList(up)).willScore);
+        assertFalse(SoccerGoalPredictor.predict(shot, f, red, Collections.singletonList(fresh)).willScore);
+    }
+
+    @Test
+    void nearMissStillCommitsTheKeeperToOneDive() {
+        SoccerFieldSpec f = SoccerFieldSpec.localDefault();
+        SoccerGoalPredictor.MaidKeeper live = new SoccerGoalPredictor.MaidKeeper();
+        DefenderSnapshot gk = DefenderSnapshot.maidGk(20.8, 0, 0, 0, 0, -1, 0, 4, 0, 0);
+        SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+        ball.setPosition(11.5, 0.6, 2.35);
+        ball.setVelocity(33, 3, 0);
+        live.start(gk, SoccerFieldSpec.TEAM_BLUE, f);
+        SoccerPhysics.Scratch sc = new SoccerPhysics.Scratch();
+        List<SoccerPhysics.Event> events = new java.util.ArrayList<>();
+        for (int t = 0; t < 10 && !live.saved() && ball.scoringTeam == 0; t++) {
+            SoccerPhysics.stepTickScaled(ball, f, true, true, 1.0, events, sc, live);
+        }
+        assertEquals(SoccerFieldSpec.TEAM_RED, ball.scoringTeam);
+        assertTrue(live.diving());
     }
 }

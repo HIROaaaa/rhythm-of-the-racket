@@ -86,6 +86,10 @@ public final class SoccerTrajectoryGuard {
         double safeM = Math.max(0.0, margin);
         double limU = Math.max(0.5, field.halfLength - safeM);
         double limW = Math.max(0.5, field.halfWidth - safeM);
+        // A ball already inside the end-line margin may travel parallel to it without retreating.
+        if (vu == 0.0 && wy == 0.0) {
+            limU = Math.max(limU, Math.min(field.halfLength, Math.abs(u0)));
+        }
         double attackDir = attackingTeam == SoccerFieldSpec.TEAM_RED ? 1.0
                 : (attackingTeam == SoccerFieldSpec.TEAM_BLUE ? -1.0 : 0.0);
         double oppGoalU = attackDir != 0.0 ? attackDir * field.halfLength : Double.NaN;
@@ -213,7 +217,7 @@ public final class SoccerTrajectoryGuard {
         }
 
         double origHoriz = Math.hypot(vu, vw);
-        double dirU = origHoriz > 1.0e-5 ? vu / origHoriz : (u0 <= 0.0 ? 1.0 : -1.0);
+        double dirU = origHoriz > 1.0e-5 ? vu / origHoriz : 0.0;
         double dirW = origHoriz > 1.0e-5 ? vw / origHoriz : (w0 <= 0.0 ? 1.0 : -1.0);
 
         // Phase 1: strip outward curve spin and test speed convergence along original direction.
@@ -236,24 +240,17 @@ public final class SoccerTrajectoryGuard {
             }
         }
 
-        // Phase 2: progressively deflect inward toward a safe interior channel + converge speed.
-        double safeTargetU = clamp(u0 + dirU * 9.0, -(field.halfLength - 3.6), field.halfLength - 3.6);
-        double safeTargetW = clamp(w0 + dirW * 9.0, -(field.halfWidth - 3.6), field.halfWidth - 3.6);
-        // Pull away from whichever boundary we are closest to so corner/sideline kicks always cut cleanly inside.
-        if (Math.abs(w0) > field.halfWidth - 3.2) {
-            safeTargetW = -Math.signum(w0) * Math.min(field.halfWidth - 4.0, Math.max(2.0, field.halfWidth * 0.25));
+        // Compress only the component approaching a boundary. Never reverse longitudinal progress.
+        double runway = Math.max(0.0, field.halfLength - safeM - Math.signum(dirU) * u0);
+        double inDu = Math.signum(dirU) * Math.min(Math.abs(dirU) * 9.0, runway * 0.6);
+        double inDw = clamp(w0 + dirW * 9.0, -field.halfWidth + safeM, field.halfWidth - safeM) - w0;
+        if (Math.abs(w0) > field.halfWidth - BOUNDARY_TOUCH_GUARD_DIST) {
+            inDw = -Math.signum(w0) * 5.0;
         }
-        if (Math.abs(u0) > field.halfLength - 3.2) {
-            safeTargetU = -Math.signum(u0) * Math.min(field.halfLength - 4.0, Math.max(3.0, field.halfLength * 0.20));
+        if (Math.abs(inDu) < 1.0 && Math.abs(inDw) < 2.0) {
+            inDw = w0 >= 0.0 ? -4.0 : 4.0;
         }
-        double inDu = safeTargetU - u0;
-        double inDw = safeTargetW - w0;
         double inLen = Math.hypot(inDu, inDw);
-        if (inLen < 1.0e-4) {
-            inDu = -u0;
-            inDw = -w0;
-            inLen = Math.max(1.0e-4, Math.hypot(inDu, inDw));
-        }
         double inU = inDu / inLen;
         double inW = inDw / inLen;
 
@@ -288,14 +285,9 @@ public final class SoccerTrajectoryGuard {
             }
         }
 
-        // Guaranteed interior-safe fallback directly toward pitch center.
-        double cu = -u0;
-        double cw = -w0;
-        double clen = Math.hypot(cu, cw);
-        double fu = clen > 1.0e-4 ? cu / clen : 0.0;
-        double fw = clen > 1.0e-4 ? cw / clen : 0.0;
-        double safeSpd = Math.min(9.0, Math.max(4.5, clen * 0.65));
-        sc.setOutput(fu * safeSpd, 0.35, fw * safeSpd, fw * 3.0, 0.0, -fu * 3.0);
+        // At a byline with no forward runway, play a short lateral ball into the pitch.
+        double lateral = w0 >= 0.0 ? -1.0 : 1.0;
+        sc.setOutput(0.0, 0.0, lateral * Math.min(5.0, origHoriz), 0.0, 0.0, 0.0);
         return true;
     }
 
@@ -348,7 +340,7 @@ public final class SoccerTrajectoryGuard {
 
         double desiredW = clamp(sc.reachedGoalLine ? sc.goalLineW : (w0 >= 0.0 ? -field.halfGoalWidth * 0.55 : field.halfGoalWidth * 0.55),
                 -Math.max(0.4, maxAbsW - 0.12), Math.max(0.4, maxAbsW - 0.12));
-        double totalHoriz = Math.max(14.0, Math.min(SoccerPossessionState.MAX_KICK_SPEED - 1.0, Math.hypot(vu, vw)));
+        double totalHoriz = Math.max(14.0, Math.min(SoccerPossessionState.POWER_SHOT_SPEED, Math.hypot(vu, vw)));
         double curAimW = desiredW;
         double curVy = Math.min(vy, Math.max(0.8, 1.4 + Math.abs(duGoal) * 0.16));
         double curWy = difficulty >= 3 ? clamp(wy, -10.0, 10.0) : wy * 0.5;
@@ -358,8 +350,10 @@ public final class SoccerTrajectoryGuard {
             double len = Math.max(1.0e-4, Math.hypot(duGoal, dw));
             double fu = duGoal / len;
             double fw = dw / len;
-            double cVu = fu * totalHoriz;
-            double cVw = fw * totalHoriz;
+            double maxShot = SoccerPossessionState.POWER_SHOT_SPEED;
+            double speed = Math.min(totalHoriz, Math.sqrt(maxShot * maxShot - curVy * curVy));
+            double cVu = fu * speed;
+            double cVw = fw * speed;
             double cWu = fw * 6.0;
             double cWw = -fu * 6.0;
 
@@ -372,7 +366,7 @@ public final class SoccerTrajectoryGuard {
                 return true;
             }
             if (!sc.reachedGoalLine) {
-                totalHoriz = Math.min(SoccerPossessionState.MAX_KICK_SPEED - 1.0, totalHoriz + 3.5);
+                totalHoriz = Math.min(SoccerPossessionState.POWER_SHOT_SPEED, totalHoriz + 3.5);
                 curVy = Math.min(4.8, curVy + 0.45);
                 curWy *= 0.5;
             } else {
@@ -454,14 +448,14 @@ public final class SoccerTrajectoryGuard {
         // Endlines (+U and -U): strictly forbid pushing outward across either endline outside goal mouth!
         if (distPlusU < BOUNDARY_TOUCH_GUARD_DIST && nVu > 0.0) {
             double inward = distPlusU < 1.6 ? 2.2 : 1.0;
-            nVu = -Math.max(inward, Math.min(3.5, Math.abs(nVu) * 0.45));
+            nVu = attackDir > 0.0 ? 0.0 : -Math.max(inward, Math.min(3.5, Math.abs(nVu) * 0.45));
             if (Math.abs(w0) > 1.0) {
                 nVw = -Math.signum(w0) * Math.max(Math.abs(nVw), 2.2);
             }
             modified = true;
         } else if (distMinusU < BOUNDARY_TOUCH_GUARD_DIST && nVu < 0.0) {
             double inward = distMinusU < 1.6 ? 2.2 : 1.0;
-            nVu = Math.max(inward, Math.min(3.5, Math.abs(nVu) * 0.45));
+            nVu = attackDir < 0.0 ? 0.0 : Math.max(inward, Math.min(3.5, Math.abs(nVu) * 0.45));
             if (Math.abs(w0) > 1.0) {
                 nVw = -Math.signum(w0) * Math.max(Math.abs(nVw), 2.2);
             }
@@ -469,7 +463,7 @@ public final class SoccerTrajectoryGuard {
         }
 
         // Preserve reasonable dribble energy envelope after normal redirection.
-        if (modified && origSpd > 0.5) {
+        if (modified) {
             double newSpd = Math.hypot(nVu, nVw);
             double cap = Math.min(origSpd, 8.8);
             if (newSpd > cap && newSpd > 1.0e-4) {
@@ -487,6 +481,12 @@ public final class SoccerTrajectoryGuard {
         // Run real-physics forward check so high-speed sprint knocks near boundaries also never roll out!
         boolean adjustedBySim = validateInBoundsKick(field, u0, y0, w0, nVu, nVy, nVw, nWu, nWy, nWw,
                 SAFE_INBOUNDS_MARGIN, sc);
+        // A boundary correction can turn or brake a touch, but cannot add energy to it.
+        double guarded = Math.hypot(sc.outVu, sc.outVw);
+        if (guarded > origSpd && guarded > 1.0e-6) {
+            double k = origSpd / guarded;
+            sc.setOutput(sc.outVu * k, sc.outVy, sc.outVw * k, sc.outWu * k, sc.outWy, sc.outWw * k);
+        }
         return modified || adjustedBySim;
     }
 

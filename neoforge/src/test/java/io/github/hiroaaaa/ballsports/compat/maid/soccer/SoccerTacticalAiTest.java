@@ -78,7 +78,7 @@ public class SoccerTacticalAiTest {
         assertFalse(SoccerRoleExecutor.evaluateGkSaveSuccess(1.9, 1.8, 30.0, 0.60, 0.40),
                 "Fast corner shot must be able to beat GK (non-100% saves)");
         assertFalse(SoccerRoleExecutor.evaluateGkSaveSuccess(3.5, 0.5, 10.0, 0.84, 0.0),
-                "Shots well outside max GK dive reach (3.10m) must not be saved");
+                "Shots well outside max GK dive reach (2.00m) must not be saved");
 
         SoccerFieldSpec field = SoccerFieldSpec.localDefault();
         UUID fwId = UUID.randomUUID();
@@ -113,11 +113,11 @@ public class SoccerTacticalAiTest {
         Role[] r5 = SoccerTacticalController.assignFormationRoles(5, true);
         assertArrayEquals(new Role[]{Role.LMF, Role.RMF, Role.LDF, Role.RDF, Role.GK}, r5);
         assertTrue(SoccerTacticalController.MIN_TEAMMATE_SPACING >= 4.0);
-        assertEquals(65, SoccerRoleExecutor.tackleCooldownForDifficulty(0));
-        assertEquals(52, SoccerRoleExecutor.tackleCooldownForDifficulty(1));
-        assertEquals(40, SoccerRoleExecutor.tackleCooldownForDifficulty(2));
-        assertEquals(32, SoccerRoleExecutor.tackleCooldownForDifficulty(3));
-        assertEquals(26, SoccerRoleExecutor.tackleCooldownForDifficulty(4));
+        assertEquals(82, SoccerRoleExecutor.tackleCooldownForDifficulty(0));
+        assertEquals(70, SoccerRoleExecutor.tackleCooldownForDifficulty(1));
+        assertEquals(58, SoccerRoleExecutor.tackleCooldownForDifficulty(2));
+        assertEquals(48, SoccerRoleExecutor.tackleCooldownForDifficulty(3));
+        assertEquals(40, SoccerRoleExecutor.tackleCooldownForDifficulty(4));
 
         // Sneak shielding and cutback protection sharply suppress tackle success.
         assertTrue(SoccerRoleExecutor.evaluateTackleSuccess(1, false, false, 0.35));
@@ -220,9 +220,9 @@ public class SoccerTacticalAiTest {
     void maidSpeedHardCapsMatchSpeedIIPlayerAndScaleAcrossFiveTiersWithBehaviorStratification() {
         double[] expectedSprint = new double[] { 5.40, 6.10, 6.80, 7.35, 7.85 };
         double[] expectedJog = new double[] { 4.20, 4.70, 5.30, 5.80, 6.20 };
-        double[] expectedGk = new double[] { 4.40, 5.00, 5.60, 6.20, 6.70 };
-        double[] expectedDiveReach = new double[] { 2.00, 2.25, 2.55, 2.85, 3.10 };
-        int[] expectedGkReact = new int[] { 11, 8, 5, 3, 2 };
+        double[] expectedGk = new double[] { 3.40, 3.85, 4.30, 4.75, 5.20 };
+        double[] expectedDiveReach = new double[] { 1.20, 1.40, 1.60, 1.80, 2.00 };
+        int[] expectedGkReact = new int[] { 13, 10, 8, 6, 5 };
 
         double prevSprint = 0.0;
         double prevJog = 0.0;
@@ -245,6 +245,9 @@ public class SoccerTacticalAiTest {
             assertEquals(expectedGk[diff], gkCap, 1.0e-6);
             assertEquals(expectedDiveReach[diff], diveReach, 1.0e-6);
             assertEquals(expectedGkReact[diff], gkReact);
+            assertEquals(new int[]{24, 22, 21, 19, 18}[diff], SoccerRoleExecutor.gkRecoveryTicks(diff));
+            assertEquals(new int[]{60, 56, 52, 49, 45}[diff], SoccerRoleExecutor.gkDiveCooldownTicks(diff));
+            assertEquals(new int[]{82, 70, 58, 48, 40}[diff], SoccerRoleExecutor.tackleCooldownForDifficulty(diff));
 
             assertTrue(sprintCap > prevSprint && jogCap > prevJog && gkCap > prevGk && diveReach > prevReach);
             assertTrue(gkReact < prevReact && settle < prevSettle && windup < prevWindup);
@@ -408,7 +411,7 @@ public class SoccerTacticalAiTest {
     @Test
     void groundPassOrdersReachTheReceiverUnderMatchPhysics() {
         SoccerFieldSpec field = SoccerFieldSpec.standard5v5(0, 64, 0, true);
-        for (double[] offset : new double[][] {{15, 0}, {20, 0}, {20.9, 0}, {0, 14}, {12, -10}}) {
+        for (double[] offset : new double[][] {{15, 0}, {20, 0}, {20.9, 0}, {24, 0}, {0, 14}, {12, -10}}) {
             AgentSnapshot fw = new AgentSnapshot(UUID.randomUUID(), SoccerFieldSpec.TEAM_RED, Role.FW,
                     -16.0, 0.0, 0, 0, false);
             AgentSnapshot mate = new AgentSnapshot(UUID.randomUUID(), fw.team, Role.LMF,
@@ -811,5 +814,184 @@ public class SoccerTacticalAiTest {
             }
         }
         return field.checkOutOfBounds(ball.u, ball.y, ball.w, ball.inNet) != SoccerFieldSpec.OutOfBoundsKind.NONE;
+    }
+
+    @Test
+    void bothTeamsPreferForwardMaidOrPlayerOverOpenPivotAndRejectOpponentCalls() {
+        SoccerFieldSpec field = SoccerFieldSpec.standard5v5(0, 64, 0, false);
+        for (int sign : new int[]{1, -1}) {
+            int team = sign > 0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+            for (boolean player : new boolean[]{false, true}) {
+                for (double u : new double[]{-13, 0, 16}) {
+                    AgentSnapshot self = new AgentSnapshot(UUID.randomUUID(), team, Role.DF, u * sign, 3, 0, 0, false);
+                    AgentSnapshot mate = new AgentSnapshot(UUID.randomUUID(), team, Role.LMF, (u + 3) * sign, 6, 0, 0, player);
+                    AgentSnapshot pivot = new AgentSnapshot(UUID.randomUUID(), team, Role.RDF, (u - 8) * sign, -5, 0, 0, !player);
+                    AgentSnapshot opp = new AgentSnapshot(UUID.randomUUID(), -team, Role.FW, (u + 5) * sign, 6, 0, 0, true);
+                    BallSnapshot ball = new BallSnapshot(self.u, field.ballRadius, self.w, 0, 0, 0, self.id, team);
+                    ExecutionOrder ex = SoccerRoleExecutor.decide(self, null, field, ball,
+                            Arrays.asList(self, mate, pivot, opp), opp.id, opp, 2, 0.72, 60, false, true);
+                    assertEquals(mate.id, ex.passTargetId, "Forward receiver at " + u + ", player " + player);
+                    assertTrue(ex.aimU * sign > 0);
+                    ExecutionOrder solo = SoccerRoleExecutor.decide(self, null, field, ball,
+                            Arrays.asList(self, pivot), null, null, 2, 0.72, 60, false, true);
+                    assertNull(solo.passTargetId, "No unpressured recycling after a timer expires");
+                    assertTrue(solo.aimU * sign >= 0);
+                }
+            }
+        }
+    }
+
+    @Test
+    void directRequestsAndVelocityLeadCannotAimAtOwnGoal() {
+        SoccerFieldSpec f = SoccerFieldSpec.localDefault();
+        for (int sign : new int[]{1, -1}) {
+            int team = sign > 0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+            AgentSnapshot self = new AgentSnapshot(UUID.randomUUID(), team, Role.FW, -6 * sign, 0, 0, 0, false);
+            AgentSnapshot pivot = new AgentSnapshot(UUID.randomUUID(), team, Role.DF, -13 * sign, 0, 0, 0, true);
+            AgentSnapshot retreating = new AgentSnapshot(UUID.randomUUID(), team, Role.RMF, -5 * sign, 5, -7 * sign, 0, true);
+            AgentSnapshot press = new AgentSnapshot(UUID.randomUUID(), -team, Role.DF, -3 * sign, 0, 0, 0, false);
+            BallSnapshot ball = new BallSnapshot(self.u, f.ballRadius, 0, 0, 0, 0, self.id, team);
+            for (AgentSnapshot target : Arrays.asList(pivot, retreating)) {
+                for (boolean oneTwo : new boolean[]{false, true}) {
+                    ExecutionOrder ex = SoccerRoleExecutor.decide(self, null, f, ball, Arrays.asList(self, target, press),
+                            oneTwo ? null : target.id, oneTwo ? target : null, 3, 0.82, 52, false, true);
+                    assertTrue(sign * ex.aimU >= 0, "Unsafe direct pass or backwards lead");
+                }
+            }
+        }
+    }
+
+    @Test
+    void bothTeamsKeepForwardKicksAndTouchesMovingUpfieldAtTheBoundary() {
+        SoccerTrajectoryGuard.Scratch sc = new SoccerTrajectoryGuard.Scratch();
+        for (SoccerFieldSpec.Preset preset : SoccerFieldSpec.Preset.values()) {
+            SoccerFieldSpec f = SoccerFieldSpec.forPreset(preset, 0, 64, 0, true);
+            for (int sign : new int[]{1, -1}) {
+                int team = sign > 0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+                for (double depth : new double[]{0, f.halfLength * 0.6, f.halfLength - 2, f.halfLength - 0.6}) {
+                    for (int wing : new int[]{-1, 1}) {
+                        double u = sign * depth;
+                        double w = wing * (f.halfWidth - 0.6);
+                        for (boolean touch : new boolean[]{false, true}) {
+                            if (touch) {
+                                SoccerTrajectoryGuard.guardBoundaryTouchVelocity(f, team, u, f.ballRadius, w,
+                                        sign * 7, 0, wing * 4, 0, 0, 0, sc);
+                            } else {
+                                SoccerTrajectoryGuard.validateInBoundsKick(f, u, f.ballRadius, w,
+                                        sign * 20, 2, wing * 12, 0, 0, 0, 1.4, sc);
+                            }
+                            assertTrue(sc.outVu * sign >= 0, "Reversed near " + u + ", " + w);
+                            assertTrue(sc.outVw * wing < 0);
+                            assertFalse(simulateRealPhysicsOob(f, u, f.ballRadius, w, sc.outVu, sc.outVy,
+                                    sc.outVw, sc.outWu, sc.outWy, sc.outWw, new SoccerPhysics.Scratch(),
+                                    new java.util.ArrayList<SoccerPhysics.Event>()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void frontalPressureForcesAShieldedSideTurnOrSafeEarlyPass() {
+        SoccerFieldSpec f = SoccerFieldSpec.localDefault();
+        for (int sign : new int[]{-1, 1}) {
+            int team = sign > 0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+            for (Role role : new Role[]{Role.DF, Role.FW}) {
+                AgentSnapshot self = new AgentSnapshot(UUID.randomUUID(), team, role, -9 * sign, 0, 6 * sign, 0, false);
+                AgentSnapshot marker = new AgentSnapshot(UUID.randomUUID(), -team, Role.DF, -5.1 * sign, 0, 0, 0, false);
+                AgentSnapshot mate = new AgentSnapshot(UUID.randomUUID(), team, Role.FW, -4 * sign, 7, 0, 0, true);
+                BallSnapshot held = new BallSnapshot(self.u, f.ballRadius, 0, 6 * sign, 0, 0, self.id, team);
+                for (int age : new int[]{1, 30}) {
+                    ExecutionOrder cut = SoccerRoleExecutor.decide(self, null, f, held, Arrays.asList(self, marker),
+                            null, null, 1, 0.6, age, false, true);
+                    assertEquals(KickIntent.NONE, cut.kickIntent);
+                    assertTrue(cut.shield && !cut.sprint && Math.abs(cut.aimW) > Math.abs(cut.aimU));
+                    assertTrue(sign * (cut.moveU - self.u) >= 0);
+                }
+                ExecutionOrder pass = SoccerRoleExecutor.decide(self, null, f, held, Arrays.asList(self, marker, mate),
+                        null, null, 1, 0.6, 3, false, true);
+                assertEquals(mate.id, pass.passTargetId);
+            }
+        }
+    }
+
+    @Test
+    void tackleWindupRequiresActualCloseContactAndKeeperCannotCollectPowerShots() {
+        SoccerFieldSpec f = SoccerFieldSpec.localDefault();
+        AgentSnapshot df = new AgentSnapshot(UUID.randomUUID(), SoccerFieldSpec.TEAM_BLUE, Role.DF, 1.46, 0, 0, 0, false);
+        TacticalOrder press = new TacticalOrder(df.id, Role.DF, TeamPhase.DEFENDING, true, 0, 0);
+        BallSnapshot held = new BallSnapshot(0, f.ballRadius, 0, 0, 0, 0, UUID.randomUUID(), SoccerFieldSpec.TEAM_RED);
+        assertTrue(SoccerRoleExecutor.facingTackle(1.45, 0, 1, 0));
+        assertFalse(SoccerRoleExecutor.facingTackle(1.46, 0, 1, 0));
+        assertFalse(SoccerRoleExecutor.facingTackle(1, 0, -1, 0));
+        assertFalse(SoccerRoleExecutor.facingTackle(1, 0, 0, 1));
+        assertFalse(SoccerRoleExecutor.decide(df, press, f, held, Arrays.asList(df), null, null, 0.9).attemptSteal);
+
+        AgentSnapshot gk = new AgentSnapshot(UUID.randomUUID(), df.team, Role.GK, 21, 0, 0, 0, false);
+        for (double[] incoming : new double[][]{{1.35, 13.5, 0}, {1.36, 10, 0}, {1, 14, 0}, {1, 13, 5}}) {
+            BallSnapshot free = new BallSnapshot(gk.u - incoming[0], 0.6, 0, incoming[1], incoming[2], 0, null, 0);
+            ExecutionOrder save = SoccerRoleExecutor.decide(gk, null, f, free, Arrays.asList(gk), null, null, 0.9);
+            assertEquals(incoming[0] <= 1.35 && Math.hypot(incoming[1], incoming[2]) <= 13.5, save.attemptGkHold);
+        }
+    }
+
+    @Test
+    void longOutletCannotIgnoreAnOpponentOneMeterAheadAndSprintNeedsOpenSpace() {
+        SoccerFieldSpec f = SoccerFieldSpec.standard5v5(0, 64, 0, true);
+        for (int sign : new int[]{-1, 1}) {
+            int team = sign > 0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+            AgentSnapshot fw = new AgentSnapshot(UUID.randomUUID(), team, Role.FW, -9 * sign, 0, 6 * sign, 0, false);
+            AgentSnapshot blocker = new AgentSnapshot(UUID.randomUUID(), -team, Role.DF, -8 * sign, 0, 0, 0, false);
+            assertFalse(SoccerRoleExecutor.hasClearPassLane(team, fw.u, 0, 12 * sign, 0, 1.35,
+                    Arrays.asList(fw, blocker)));
+            BallSnapshot held = new BallSnapshot(fw.u, f.ballRadius, 0, 6 * sign, 0, 0, fw.id, team);
+            ExecutionOrder open = SoccerRoleExecutor.decide(fw, null, f, held, Arrays.asList(fw),
+                    null, null, 3, 0.82, 30, false, true);
+            assertTrue(open.sprint && !open.shield);
+        }
+    }
+
+    @Test
+    void shieldingAtTouchlineCannotAccelerateASlowTouch() {
+        SoccerFieldSpec f = SoccerFieldSpec.localDefault();
+        SoccerTrajectoryGuard.Scratch sc = new SoccerTrajectoryGuard.Scratch();
+        for (int sign : new int[]{-1, 1}) {
+            int team = sign > 0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+            for (double pace : new double[]{0.2, 0.8, 1.5, 3.5}) {
+                SoccerTrajectoryGuard.guardBoundaryTouchVelocity(f, team, 0, f.ballRadius, f.halfWidth - 0.8,
+                        0, 0, pace, 0, 0, 0, sc);
+                assertTrue(sc.outVw <= 0 && sign * sc.outVu >= 0);
+                assertTrue(Math.hypot(sc.outVu, sc.outVw) <= pace + 1.0e-6);
+            }
+        }
+    }
+
+    @Test
+    void shotsClearancesAndBothKeeperReleasesStayForwardThroughTheFinalGuard() {
+        SoccerTrajectoryGuard.Scratch sc = new SoccerTrajectoryGuard.Scratch();
+        for (SoccerFieldSpec.Preset preset : SoccerFieldSpec.Preset.values()) {
+            SoccerFieldSpec f = SoccerFieldSpec.forPreset(preset, 0, 64, 0, true);
+            for (int sign : new int[]{-1, 1}) {
+                int team = sign > 0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+                for (KickIntent intent : Arrays.asList(KickIntent.SHOOT, KickIntent.CLEAR,
+                        KickIntent.GK_THROW, KickIntent.GK_PUNT)) {
+                    Role role = intent == KickIntent.SHOOT ? Role.FW : intent == KickIntent.CLEAR ? Role.DF : Role.GK;
+                    double u = sign * (role == Role.FW ? f.halfLength - 8 : -f.halfLength + 2);
+                    AgentSnapshot self = new AgentSnapshot(UUID.randomUUID(), team, role, u, 0, 0, 0, false);
+                    AgentSnapshot mate = new AgentSnapshot(UUID.randomUUID(), team, Role.FW, u + 10 * sign, 4, 0, 0, true);
+                    BallSnapshot held = new BallSnapshot(u, role == Role.GK ? 1.0 : f.ballRadius, 0,
+                            0, 0, 0, self.id, team, role == Role.GK, role == Role.GK ? team : 0);
+                    ExecutionOrder ex = SoccerRoleExecutor.decide(self, null, f, held,
+                            intent == KickIntent.GK_THROW ? Arrays.asList(self, mate) : Arrays.asList(self),
+                            null, null, 3, 0.82, 40, role == Role.DF, true);
+                    assertEquals(intent, ex.kickIntent);
+                    assertTrue(ex.aimU * sign > 0);
+                    assertTrue(SoccerRoleExecutor.computeValidatedMaidKick(
+                            f, self, ex, u, held.y, 0, 3, -0.5, sc));
+                    assertTrue(sc.outVu * sign > 0, intent + " failed for team " + team);
+                }
+            }
+        }
     }
 }

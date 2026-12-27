@@ -387,10 +387,22 @@ public final class SoccerLineupScreen extends Screen {
         // Suppress hover highlights on underlying widgets while modal picker is open.
         int bgMouseX = this.pickerOpen ? -1000 : mouseX;
         int bgMouseY = this.pickerOpen ? -1000 : mouseY;
+        if (this.pickerOpen && getFocused() != null) {
+            setFocused(null);
+        }
         super.render(context, bgMouseX, bgMouseY, delta);
 
         if (this.pickerOpen) {
-            renderPickerOverlay(context, mouseX, mouseY);
+            // Flush queued widget glyphs before drawing the entire modal above the base screen.
+            context.draw();
+            context.getMatrices().push();
+            try {
+                context.getMatrices().translate(0.0F, 0.0F, 400.0F);
+                renderPickerOverlay(context, mouseX, mouseY);
+                context.draw();
+            } finally {
+                context.getMatrices().pop();
+            }
         } else {
             renderSlotTooltips(context, mouseX, mouseY);
         }
@@ -421,7 +433,7 @@ public final class SoccerLineupScreen extends Screen {
 
         int borderCol = this.pickerIsBlue ? 0xFF4A90E2 : 0xFFD94A4A;
         int headerBg = this.pickerIsBlue ? 0xEE14233C : 0xEE35151E;
-        context.fill(this.pickerX, this.pickerY, this.pickerX + PICKER_W, this.pickerY + this.pickerH, 0xF5121620);
+        context.fill(this.pickerX, this.pickerY, this.pickerX + PICKER_W, this.pickerY + this.pickerH, 0xFF121620);
         context.drawBorder(this.pickerX, this.pickerY, PICKER_W, this.pickerH, borderCol);
         context.fill(this.pickerX + 1, this.pickerY + 1, this.pickerX + PICKER_W - 1, this.pickerY + 23, headerBg);
 

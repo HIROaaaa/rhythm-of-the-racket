@@ -20,6 +20,7 @@ import io.github.hiroaaaa.ballsports.sport.soccer.entity.SoccerBallEntity;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.MovementType;
 import net.minecraft.entity.ai.brain.MemoryModuleType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.particle.ParticleTypes;
@@ -66,13 +67,8 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         int tackleCooldown;
         int tackleWindup;
         int missPause;
-        int incomingShotTicks;
-        int gkDiveTicksLeft;
-        int gkDiveTotalTicks;
-        double gkDiveDirX;
-        double gkDiveDirZ;
-        boolean gkDiveSaved;
-        int gkRecoveryStun;
+        int gkRecoveryUntil;
+        int gkDiveReadyAt;
         int gkReholdIgnoreTicks;
         int gkThrowWindup;
         double pendingThrowAimU;
@@ -111,6 +107,10 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         final List<AgentSnapshot> snapshotCache = new ArrayList<AgentSnapshot>(12);
         final double[] velClampScratch = new double[2];
         final double[] holdClampScratch = new double[2];
+        final SoccerGoalPredictor.MaidKeeper keeper = new SoccerGoalPredictor.MaidKeeper();
+        ActorSlot trackingKeeper;
+        int lastFlightTick = -1;
+        UUID lastShooter;
         UUID lastSeenCarrierId;
         UUID kickoffTakerId;
         UUID setPieceTakerId;
@@ -407,7 +407,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         List<Entity> live = new ArrayList<Entity>(ids.size());
         for (int i = 0; i < ids.size(); i++) {
             UUID id = ids.get(i);
-            if (id == null) continue;
+            if (id == null || s.slotById.containsKey(id)) continue;
             Entity ent = resolveEntity(s.world, id);
             if (ent instanceof ServerPlayerEntity && ent.isAlive() && !ent.isSpectator()) {
                 live.add(ent);
@@ -457,6 +457,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             Entity ent = live.get(i);
             boolean isPlayer = ent instanceof PlayerEntity;
             Role role = resolvedRoles.get(ent.getUuid());
+            if (s.slotById.containsKey(ent.getUuid())) continue;
             if (role == null) {
                 role = Role.FW;
             }
@@ -688,8 +689,16 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         if (s == null || s.world != world) {
             return false;
         }
-        int team = teamOf(s, maidId);
-        return team != 0 && s.tactics.shouldYieldBallAcquisition(maidId, team, ball.age);
+        ActorSlot slot = s.slotById.get(maidId);
+        if (slot == null) return false;
+        // Generic foot traps must never bypass a graded save, landing stun or dive cooldown.
+        if (slot.role.isGoalkeeper() && (ball.age < slot.gkRecoveryUntil
+                || ball.simVu() * SoccerFieldSpec.attackSign(slot.team) < -0.6
+                || Math.hypot(Math.hypot(ball.simVu(), ball.simVw()), ball.simVy())
+                > SoccerGoalPredictor.GK_HOLD_MAX_CATCH_SPEED_MS)) {
+            return true;
+        }
+        return s.tactics.shouldYieldBallAcquisition(maidId, slot.team, ball.age);
     }
 
     @Override
@@ -718,11 +727,11 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         int defendingTeam = -attackingTeam;
         List<SoccerGoalPredictor.DefenderSnapshot> out = new ArrayList<SoccerGoalPredictor.DefenderSnapshot>(8);
         double maidSprintCap = SoccerRoleExecutor.maxSprintSpeedMs(s.difficulty);
-        double maidGkCap = SoccerRoleExecutor.maxGkSpeedMs(s.difficulty);
+        boolean penalty = ball.matchMode().mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT;
 
         for (int i = 0; i < s.playerSlots.size(); i++) {
             ActorSlot ps = s.playerSlots.get(i);
-            if (ps.team != defendingTeam) {
+            if (ps.team != defendingTeam || (penalty && !ball.matchMode().allowsPenaltySave(ps.entityId))) {
                 continue;
             }
             Entity ent = resolveEntity(world, ps.entityId);
@@ -764,8 +773,9 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             Vec3d look = Vec3d.fromPolar(0.0F, ent.getYaw());
             double fu = spec.vecToLocalU(look.x, look.z);
             double fw = spec.vecToLocalW(look.x, look.z);
-            if (ms.role.isGoalkeeper()) {
-                out.add(SoccerGoalPredictor.DefenderSnapshot.maidGk(u, y, w, vu, vw, fu, fw, maidGkCap, s.difficulty));
+            if (penalty && !ball.matchMode().allowsPenaltySave(ms.entityId)) continue;
+            if (ms.role.isGoalkeeper() || penalty) {
+                out.add(keeperSnapshot(s, ms, ball.age, u, w));
             } else {
                 out.add(SoccerGoalPredictor.DefenderSnapshot.maidOutfield(u, y, w, vu, vw, fu, fw, maidSprintCap, s.difficulty));
             }
@@ -949,10 +959,9 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         double baseSkill = SoccerRoleExecutor.skillForDifficulty(s.difficulty);
         int tackleCdBase = SoccerRoleExecutor.tackleCooldownForDifficulty(s.difficulty);
         int tackleWindupReq = SoccerRoleExecutor.tackleWindupForDifficulty(s.difficulty);
-        int gkReactReq = SoccerRoleExecutor.gkReactionTicks(s.difficulty);
-        double gkDiveReach = SoccerRoleExecutor.gkDiveReach(s.difficulty);
         Entity carrierEntity = carrierId != null ? resolveEntity(world, carrierId) : null;
-        boolean carrierSneaking = carrierEntity != null && carrierEntity.isSneaking();
+        boolean carrierSneaking = (carrierEntity != null && carrierEntity.isSneaking())
+                || ball.possession().dribbleMode() == SoccerPossessionState.DribbleMode.SHIELD;
         boolean carrierCutbackProtected = ball.possession().isCutbackProtected(nowTick);
 
         for (int i = 0; i < s.maidSlots.size(); i++) {
@@ -967,44 +976,12 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 continue;
             }
 
-            // Active Maid GK dive motion + contact save check + realistic landing recovery stun (12..16 ticks).
             if (slot.role.isGoalkeeper()) {
-                if (slot.gkDiveTicksLeft > 0) {
-                    int elapsed = slot.gkDiveTotalTicks - slot.gkDiveTicksLeft;
-                    double stepMag = 0.48 * Math.pow(0.84, elapsed);
-                    Vec3d step = new Vec3d(slot.gkDiveDirX * stepMag, 0.0, slot.gkDiveDirZ * stepMag);
-                    if (LoadedArea.space(world, maid, maid.getBoundingBox().offset(step))) {
-                        maid.setVelocity(step.x, Math.max(-0.35, maid.getVelocity().y), step.z);
-                        maid.velocityModified = true;
-                    }
-                    if ((elapsed & 1) == 0) {
-                        world.spawnParticles(ParticleTypes.POOF, maid.getX(), maid.getY() + 0.16, maid.getZ(),
-                                2, 0.14, 0.06, 0.14, 0.02);
-                    }
-                    if (!slot.gkDiveSaved && !ball.isGoalLocked() && !ball.possession().isGkHeld()) {
-                        double outU = slot.team == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
-                        int saveRes = ball.tryActorSaveGraded(maid, gkDiveReach * 0.85,
-                                SoccerRoleExecutor.GK_BASE_SAVE_HEIGHT, outU, true);
-                        if (saveRes != 0) {
-                            slot.gkDiveSaved = true;
-                            slot.kickCooldown = 14;
-                            maid.swingHand(Hand.MAIN_HAND);
-                            speakSoccerVoice(s, world, slot,
-                                    s.rng.nextBoolean() ? MaidNewVoice.SOCCER_SAVE_1 : MaidNewVoice.SOCCER_SAVE_2,
-                                    nowTick, nowTick, SoccerDialogueGuard.DEFAULT_PER_MAID_COOLDOWN_TICKS);
-                        }
-                    }
-                    slot.gkDiveTicksLeft--;
-                    if (slot.gkDiveTicksLeft <= 0) {
-                        slot.gkRecoveryStun = 12 + (4 - s.difficulty); // 12..16 tick realistic recovery!
-                    }
-                    faceWorldPoint(maid, spec.toWorldX(ball.simU(), ball.simW()), spec.toWorldZ(ball.simU(), ball.simW()));
-                    continue;
-                }
-                if (slot.gkRecoveryStun > 0) {
-                    slot.gkRecoveryStun--;
+                if (nowTick < slot.gkRecoveryUntil || (ball.carrierUuid() == null
+                        && ball.simVu() * SoccerFieldSpec.attackSign(slot.team) < -0.6)) {
+                    // Incoming shots use the substep interception clock, never a second navigation impulse.
                     maid.getNavigation().stop();
-                    enforceSpeedCap(maid, slot, 1.2, s.velClampScratch);
+                    maid.setVelocity(0.0, maid.getVelocity().y, 0.0);
                     faceWorldPoint(maid, spec.toWorldX(ball.simU(), ball.simW()), spec.toWorldZ(ball.simU(), ball.simW()));
                     continue;
                 }
@@ -1052,6 +1029,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             }
 
             int heldTicks = slot.entityId.equals(carrierId) ? (int) Math.max(0L, nowTick - s.carrierAcquiredTick) : 0;
+            Vec3d facing = Vec3d.fromPolar(0.0F, maid.getYaw());
             boolean canTackleNow = slot.tackleCooldown <= 0
                     && s.getTeamTackleCooldown(slot.team) <= 0
                     && ball.possession().canStealNow(slot.entityId, nowTick);
@@ -1072,31 +1050,6 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 }
             }
 
-            // Proactive Maid GK lateral dive solver (real velocity impulse + directional GK_DIVE animation!).
-            if (slot.role.isGoalkeeper() && !ball.possession().isGkHeld() && slot.kickCooldown <= 0) {
-                double ownGoalU = slot.team == SoccerFieldSpec.TEAM_RED ? -spec.halfLength : spec.halfLength;
-                double attackDir = slot.team == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
-                double duGoal = (ownGoalU + attackDir * 0.9) - ball.simU();
-                boolean headingToGoal = (duGoal * ball.simVu() > 0.25)
-                        && Math.hypot(ball.simVu(), ball.simVw()) > 5.5
-                        && Math.abs(ball.simU() - ownGoalU) < spec.penaltyAreaDepth + 18.0;
-                if (headingToGoal) {
-                    slot.incomingShotTicks++;
-                    double tHit = duGoal / ball.simVu();
-                    if (slot.incomingShotTicks >= gkReactReq && tHit > 0.0 && tHit <= 0.78) {
-                        double wHit = clamp(ball.simW() + ball.simVw() * tHit, -spec.halfGoalWidth, spec.halfGoalWidth);
-                        double latDelta = wHit - selfSnap.w;
-                        if (Math.abs(latDelta) > 0.95 && Math.abs(latDelta) <= gkDiveReach + 1.4
-                                && ball.simY() <= SoccerRoleExecutor.GK_BASE_SAVE_HEIGHT + 0.3) {
-                            launchMaidGkDive(world, maid, slot, spec, latDelta >= 0.0 ? 1.0 : -1.0);
-                            continue;
-                        }
-                    }
-                } else {
-                    slot.incomingShotTicks = 0;
-                }
-            }
-
             double wx = spec.toWorldX(ex.moveU, ex.moveW);
             double wz = spec.toWorldZ(ex.moveU, ex.moveW);
             double dxNav = Double.isNaN(slot.lastNavX) ? 99.0 : (wx - slot.lastNavX);
@@ -1108,36 +1061,19 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 maid.getNavigation().startMovingTo(wx, spec.originY, wz, ex.moveSpeed);
             }
             enforceSpeedCap(maid, slot, ex.maxSpeedMs, s.velClampScratch);
-            boolean carryingNearEdge = slot.entityId.equals(carrierId)
-                    && (Math.abs(selfSnap.w) > spec.halfWidth - 3.2 || Math.abs(selfSnap.u) > spec.halfLength - 3.2);
-            if (carryingNearEdge) {
-                // Face safe interior cut-in target near boundary so dribble push never aims across white line!
-                faceWorldPoint(maid, spec.toWorldX(ex.moveU, ex.moveW), spec.toWorldZ(ex.moveU, ex.moveW));
+            if (slot.entityId.equals(carrierId) && ex.kickIntent == KickIntent.NONE) {
+                // Looking back at a trailing ball would reverse the next dribble touch.
+                faceWorldPoint(maid, wx, wz);
+                ball.guideMaidDribble(slot.entityId, ex.aimU, ex.aimW, ex.shield, ex.sprint);
             } else {
                 faceWorldPoint(maid, spec.toWorldX(ball.simU(), ball.simW()), spec.toWorldZ(ball.simU(), ball.simW()));
             }
 
-            if (ex.attemptGkSave && slot.role.isGoalkeeper() && slot.kickCooldown <= 0
-                    && slot.gkReholdIgnoreTicks <= 0) {
-                double outU = slot.team == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
-                int saveRes = ball.tryActorSaveGraded(maid, gkDiveReach,
-                        SoccerRoleExecutor.GK_BASE_SAVE_HEIGHT, outU, true);
-                if (saveRes != 0) {
-                    slot.kickCooldown = 16;
-                    byte diveSide = (ball.simW() >= selfSnap.w ? 1 : -1) * (slot.team == SoccerFieldSpec.TEAM_RED ? 1 : -1) >= 0
-                            ? (byte) 1 : (byte) -1;
-                    if (saveRes == 1) {
-                        Soccer.broadcastAnim(maid, Soccer.ANIM_GK_DIVE, 1.0F, diveSide);
-                    }
-                    maid.swingHand(Hand.MAIN_HAND);
-                    speakSoccerVoice(s, world, slot,
-                            s.rng.nextBoolean() ? MaidNewVoice.SOCCER_SAVE_1 : MaidNewVoice.SOCCER_SAVE_2,
-                            nowTick, nowTick, SoccerDialogueGuard.DEFAULT_PER_MAID_COOLDOWN_TICKS);
-                }
-            }
-
             // Explicit windup + cooldown + difficulty/pose probability tackle (never strips on contact!).
-            if (ex.attemptSteal && canTackleNow && carrierTeam != 0 && carrierTeam != slot.team) {
+            if (ex.attemptSteal && canTackleNow && carrierTeam != 0 && carrierTeam != slot.team
+                    && carrierId.equals(ball.carrierUuid())
+                    && SoccerRoleExecutor.facingTackle(ball.simU() - selfSnap.u, ball.simW() - selfSnap.w,
+                            spec.vecToLocalU(facing.x, facing.z), spec.vecToLocalW(facing.x, facing.z))) {
                 slot.tackleWindup++;
                 if (slot.tackleWindup >= tackleWindupReq) {
                     slot.tackleWindup = 0;
@@ -1274,11 +1210,12 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                     EntityMaid gk = (EntityMaid) e;
                     MaidSportsMovement.playing(gk);
                     double gkU = defSide * (spec.halfLength - 1.15);
+                    double cap = SoccerRoleExecutor.maxGkSpeedMs(s.difficulty);
                     if (ball.age % 6 == 0) {
                         gk.getNavigation().startMovingTo(spec.toWorldX(gkU, 0.0), spec.originY, spec.toWorldZ(gkU, 0.0),
-                                SoccerRoleExecutor.navSpeedMultiplierFor(SoccerRoleExecutor.GK_POSITION_SPEED_MS));
+                                SoccerRoleExecutor.navSpeedMultiplierFor(cap));
                     }
-                    enforceSpeedCap(gk, defGk, SoccerRoleExecutor.GK_POSITION_SPEED_MS, s.velClampScratch);
+                    enforceSpeedCap(gk, defGk, cap, s.velClampScratch);
                     faceWorldPoint(gk, spec.toWorldX(ball.simU(), ball.simW()), spec.toWorldZ(ball.simU(), ball.simW()));
                 }
             }
@@ -1311,96 +1248,80 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                     }
                 }
             }
-        } else if (mode.phase() == SoccerMatchMode.Phase.PENALTY_IN_FLIGHT) {
-            s.penaltyAimWaitTicks = 0;
-            if (defGk != null) {
-                Entity e = world.getEntity(defGk.entityId);
-                if (e instanceof EntityMaid && e.isAlive()) {
-                    EntityMaid gk = (EntityMaid) e;
-                    MaidSportsMovement.playing(gk);
-                    double gkCap = SoccerRoleExecutor.maxGkSpeedMs(s.difficulty);
-                    double gkReach = SoccerRoleExecutor.gkDiveReach(s.difficulty);
-                    int gkReact = SoccerRoleExecutor.gkReactionTicks(s.difficulty);
-                    if (defGk.gkDiveTicksLeft > 0) {
-                        int el = defGk.gkDiveTotalTicks - defGk.gkDiveTicksLeft;
-                        double mag = 0.50 * Math.pow(0.84, el);
-                        Vec3d step = new Vec3d(defGk.gkDiveDirX * mag, 0.0, defGk.gkDiveDirZ * mag);
-                        if (LoadedArea.space(world, gk, gk.getBoundingBox().offset(step))) {
-                            gk.setVelocity(step.x, Math.max(-0.35, gk.getVelocity().y), step.z);
-                            gk.velocityModified = true;
-                        }
-                        if (!defGk.gkDiveSaved && defGk.kickCooldown <= 0) {
-                            double outU = defSide > 0 ? -1.0 : 1.0;
-                            if (ball.tryActorSaveGraded(gk, gkReach * 0.88,
-                                    SoccerRoleExecutor.GK_BASE_SAVE_HEIGHT, outU, false) != 0) {
-                                defGk.gkDiveSaved = true;
-                                defGk.kickCooldown = 16;
-                                gk.swingHand(Hand.MAIN_HAND);
-                                speakSoccerVoice(s, world, defGk, MaidNewVoice.SOCCER_PENALTY_SAVE,
-                                        ball.age, ball.age, SoccerDialogueGuard.GOAL_PER_MAID_COOLDOWN_TICKS);
-                            }
-                        }
-                        defGk.gkDiveTicksLeft--;
-                        return;
-                    }
-                    double predW = SoccerRoleExecutor.predictGoalLineW(
-                            new BallSnapshot(ball.simU(), ball.simY(), ball.simW(),
-                                    ball.simVu(), ball.simVy(), ball.simVw(), null, 0),
-                            defSide * (spec.halfLength - 0.9), spec.halfGoalWidth * 0.92);
-                    double moveW = Double.isNaN(predW) ? 0.0 : predW;
-                    double gkW = spec.toLocalW(gk.getX(), gk.getZ());
-                    defGk.incomingShotTicks++;
-                    if (defGk.incomingShotTicks >= gkReact && Math.abs(moveW - gkW) > 0.95) {
-                        launchMaidGkDive(world, gk, defGk, spec, moveW >= gkW ? 1.0 : -1.0);
-                        return;
-                    }
-                    double gkU = defSide * (spec.halfLength - 1.1);
-                    gk.getNavigation().startMovingTo(spec.toWorldX(gkU, moveW), spec.originY, spec.toWorldZ(gkU, moveW),
-                            SoccerRoleExecutor.navSpeedMultiplierFor(gkCap));
-                    enforceSpeedCap(gk, defGk, gkCap, s.velClampScratch);
-                    if (defGk.kickCooldown <= 0 && Math.abs(ball.simW() - gkW) <= gkReach * 0.65) {
-                        double outU = defSide > 0 ? -1.0 : 1.0;
-                        if (ball.tryActorSaveGraded(gk, gkReach * 0.85,
-                                SoccerRoleExecutor.GK_BASE_SAVE_HEIGHT, outU, false) != 0) {
-                            defGk.kickCooldown = 16;
-                            byte diveSide = (ball.simW() >= gkW ? 1 : -1) * (defSide > 0 ? -1 : 1) >= 0 ? (byte) 1 : (byte) -1;
-                            Soccer.broadcastAnim(gk, Soccer.ANIM_GK_DIVE, 1.0F, diveSide);
-                            gk.swingHand(Hand.MAIN_HAND);
-                            speakSoccerVoice(s, world, defGk, MaidNewVoice.SOCCER_PENALTY_SAVE,
-                                    ball.age, ball.age, SoccerDialogueGuard.GOAL_PER_MAID_COOLDOWN_TICKS);
-                        }
-                    }
-                }
-            }
         } else {
             s.penaltyAimWaitTicks = 0;
-            if (defGk != null) {
-                if (defGk.kickCooldown > 0) defGk.kickCooldown--;
-                defGk.incomingShotTicks = 0;
-                defGk.gkDiveTicksLeft = 0;
-            }
         }
     }
 
-    private static void launchMaidGkDive(ServerWorld world, EntityMaid maid, ActorSlot slot,
-                                         SoccerFieldSpec spec, double diveSignW) {
-        double dirX = spec.vecToWorldX(0.0, diveSignW);
-        double dirZ = spec.vecToWorldZ(0.0, diveSignW);
-        Vec3d look = Vec3d.fromPolar(0.0F, maid.getYaw());
-        double rightDot = (-look.z) * dirX + look.x * dirZ;
-        byte animSide = rightDot >= 0.0 ? (byte) 1 : (byte) -1;
+    private static SoccerGoalPredictor.DefenderSnapshot keeperSnapshot(MatchSession s, ActorSlot slot,
+                                                                         int age, double u, double w) {
+        return SoccerGoalPredictor.DefenderSnapshot.maidGk(u, 0.0, w, 0.0, 0.0,
+                SoccerFieldSpec.attackSign(slot.team), 0.0, s.difficulty,
+                Math.max(0, slot.gkRecoveryUntil - age), Math.max(0, slot.gkDiveReadyAt - age));
+    }
+
+    @Override
+    public SoccerGoalPredictor.MaidKeeper prepareKeeper(ServerWorld world, SoccerBallEntity ball) {
+        MatchSession s = SESSIONS.get(ball.getUuid());
+        if (s == null || s.world != world || Math.abs(ball.simVu()) <= 0.6) return null;
+        SoccerMatchMode mode = ball.matchMode();
+        int team = ball.simVu() > 0.0 ? SoccerFieldSpec.TEAM_BLUE : SoccerFieldSpec.TEAM_RED;
+        ActorSlot slot = mode.mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT
+                ? s.slotById.get(resolvePenaltyGkId(s, world, team)) : findMaidRoleSlot(s, team, Role.GK);
+        if (slot == null || slot.isPlayer || !mode.allowsPenaltySave(slot.entityId)
+                || ball.possession().isGkReholdIgnored(slot.entityId, ball.age)) return null;
+        Entity ent = world.getEntity(slot.entityId);
+        if (!(ent instanceof EntityMaid) || !ent.isAlive()) return null;
+        SoccerFieldSpec f = ball.fieldSpec();
+        if (s.trackingKeeper != slot || s.lastFlightTick != ball.age - 1
+                || !java.util.Objects.equals(s.lastShooter, ball.lastKickerUuid())) {
+            s.trackingKeeper = slot;
+            s.lastShooter = ball.lastKickerUuid();
+            s.keeper.start(keeperSnapshot(s, slot, ball.age, f.toLocalU(ent.getX(), ent.getZ()),
+                    f.toLocalW(ent.getX(), ent.getZ())), team, f);
+        }
+        s.lastFlightTick = ball.age;
+        return s.keeper;
+    }
+
+    @Override
+    public void finishKeeper(ServerWorld world, SoccerBallEntity ball) {
+        MatchSession s = SESSIONS.get(ball.getUuid());
+        if (s == null || s.trackingKeeper == null) return;
+        ActorSlot slot = s.trackingKeeper;
+        Entity ent = world.getEntity(slot.entityId);
+        if (!(ent instanceof EntityMaid) || !ent.isAlive()) return;
+        EntityMaid maid = (EntityMaid) ent;
+        SoccerFieldSpec f = ball.fieldSpec();
         maid.getNavigation().stop();
-        slot.gkDiveDirX = dirX;
-        slot.gkDiveDirZ = dirZ;
-        slot.gkDiveTotalTicks = 9;
-        slot.gkDiveTicksLeft = 9;
-        slot.gkDiveSaved = false;
-        slot.incomingShotTicks = 0;
-        maid.setVelocity(dirX * 0.64, 0.25, dirZ * 0.64);
-        maid.velocityModified = true;
-        Soccer.broadcastAnim(maid, Soccer.ANIM_GK_DIVE, 1.0F, animSide);
-        world.spawnParticles(ParticleTypes.POOF, maid.getX(), maid.getY() + 0.2, maid.getZ(),
-                5, 0.20, 0.08, 0.20, 0.03);
+        maid.setVelocity(0.0, maid.getVelocity().y, 0.0);
+        double step = SoccerRoleExecutor.maxGkSpeedMs(s.difficulty) * SoccerPhysics.TICK_DT;
+        double dw = clamp(s.keeper.positionW() - f.toLocalW(maid.getX(), maid.getZ()), -step, step);
+        Vec3d shift = new Vec3d(f.vecToWorldX(0, dw), 0.0, f.vecToWorldZ(0, dw));
+        if (Math.abs(dw) > 1.0e-6 && LoadedArea.space(world, maid, maid.getBoundingBox().offset(shift))) {
+            maid.move(MovementType.SELF, shift);
+        }
+        slot.prevWorldX = maid.getX();
+        slot.prevWorldZ = maid.getZ();
+        double outU = SoccerFieldSpec.attackSign(slot.team);
+        if (s.keeper.diving() && ball.age >= slot.gkDiveReadyAt) {
+            double side = ball.simW() - f.toLocalW(maid.getX(), maid.getZ());
+            slot.gkDiveReadyAt = ball.age + SoccerRoleExecutor.gkDiveCooldownTicks(s.difficulty);
+            slot.gkRecoveryUntil = ball.age + 9 + SoccerRoleExecutor.gkRecoveryTicks(s.difficulty);
+            Soccer.broadcastAnim(maid, Soccer.ANIM_GK_DIVE, 1.0F, (byte) (side * outU >= 0.0 ? 1 : -1));
+            world.spawnParticles(ParticleTypes.POOF, maid.getX(), maid.getY() + 0.2, maid.getZ(),
+                    5, 0.20, 0.08, 0.20, 0.03);
+        }
+        if (!s.keeper.saved()) return;
+        s.trackingKeeper = null;
+        int save = ball.tryActorSaveGraded(maid, s.keeper.reach() + 1.0e-6,
+                SoccerRoleExecutor.GK_BASE_SAVE_HEIGHT, outU, true);
+        if (save == 0) return;
+        if (save == 1) maid.swingHand(Hand.MAIN_HAND);
+        MaidNewVoice voice = ball.matchMode().mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT
+                ? MaidNewVoice.SOCCER_PENALTY_SAVE
+                : (s.rng.nextBoolean() ? MaidNewVoice.SOCCER_SAVE_1 : MaidNewVoice.SOCCER_SAVE_2);
+        speakSoccerVoice(s, world, slot, voice, ball.age, ball.age, SoccerDialogueGuard.DEFAULT_PER_MAID_COOLDOWN_TICKS);
     }
 
     @Override
@@ -1923,20 +1844,8 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                         maid.getNavigation().startMovingTo(spec.originX, spec.originY, spec.originZ,
                                 SoccerRoleExecutor.navSpeedMultiplierFor(SoccerRoleExecutor.JOG_RECOVERY_SPEED_MS));
                     } else {
-                        // Touch and lay off to a teammate in own half, immediately releasing KICKOFF_HOLD.
-                        double passU = kickoffTeam == SoccerFieldSpec.TEAM_RED ? -6.0 : 6.0;
-                        double passW = (s.rng.nextBoolean() ? 1.0 : -1.0) * 3.5;
-                        double dirX = spec.vecToWorldX(passU - ball.simU(), passW - ball.simW());
-                        double dirZ = spec.vecToWorldZ(passU - ball.simU(), passW - ball.simW());
-                        if (ball.tryActorKick(maid, SoccerPossessionState.KickAction.PASS, 0.42F,
-                                dirX, dirZ, 0.0, 0.0F, false, s.difficulty)) {
-                            ms.kickCooldown = 12;
-                            maid.swingHand(Hand.MAIN_HAND);
-                            speakSoccerVoice(s, world, ms, MaidNewVoice.SOCCER_PASS_1,
-                                    ball.age, ball.age, SoccerDialogueGuard.DEFAULT_PER_MAID_COOLDOWN_TICKS);
-                        } else {
-                            ball.tryActorAcquireOrSteal(maid, false, false);
-                        }
+                        // Everyone starts in their own half. Take control and let the normal attack choose a lane.
+                        ball.tryActorAcquireOrSteal(maid, true, false);
                     }
                 } else {
                     maid.getNavigation().stop();

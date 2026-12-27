@@ -23,6 +23,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class SoccerGkAndLineupTest {
 
+    @org.junit.jupiter.api.BeforeAll
+    static void initializeTrackedData() throws Exception {
+        // Entity tracked data reads the vanilla registries even in a headless soccer-only test run.
+        net.minecraft.SharedConstants.createGameVersion();
+        java.lang.reflect.Field initialized = net.minecraft.Bootstrap.class.getDeclaredField("initialized");
+        initialized.setAccessible(true);
+        initialized.setBoolean(null, true);
+    }
+
     private static Path resolveRepoFile(String rel) {
         Path p = Paths.get(rel);
         return Files.exists(p) ? p : Paths.get("..").resolve(p);
@@ -96,8 +105,8 @@ public class SoccerGkAndLineupTest {
         UUID striker = UUID.randomUUID();
 
         // Save grading: controllable shot <= 19 m/s catches cleanly; rocket > 19 m/s parries wide!
-        assertTrue(SoccerBallEntity.shouldCatchIntoGkHold(18.5));
-        assertTrue(SoccerBallEntity.shouldCatchIntoGkHold(19.0));
+        assertTrue(SoccerBallEntity.shouldCatchIntoGkHold(13.5));
+        assertFalse(SoccerBallEntity.shouldCatchIntoGkHold(13.51));
         assertFalse(SoccerBallEntity.shouldCatchIntoGkHold(24.0));
 
         double[] parry = new double[3];
@@ -420,5 +429,20 @@ public class SoccerGkAndLineupTest {
         assertEquals(3600, ScoreboardBlockEntity.clampSoccerDurationSeconds(nbt.getInt("SoccerDuration")));
         nbt.putInt("SoccerDuration", 900);
         assertEquals(900, ScoreboardBlockEntity.clampSoccerDurationSeconds(nbt.getInt("SoccerDuration")));
+    }
+
+    @Test
+    void pickerFlushesBackgroundThenDrawsTheEntireModalOnItsOwnLayer() throws Exception {
+        String src = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/sport/soccer/client/SoccerLineupScreen.java")),
+                StandardCharsets.UTF_8);
+        int last = src.indexOf("public void render(");
+        for (String draw : new String[]{"super.render(context, bgMouseX, bgMouseY", "context.draw();",
+                "getMatrices().push()", "translate(0.0F, 0.0F, 400.0F)", "renderPickerOverlay(context,",
+                "context.draw();", "getMatrices().pop()", "else", "renderSlotTooltips(context,"}) {
+            int next = src.indexOf(draw, last + 1);
+            assertTrue(next > last, "Missing or misordered modal rendering step " + draw);
+            last = next;
+        }
     }
 }
