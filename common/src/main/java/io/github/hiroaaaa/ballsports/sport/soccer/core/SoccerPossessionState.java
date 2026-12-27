@@ -139,6 +139,12 @@ public final class SoccerPossessionState {
     public static final double GK_PUNT_MIN_SPEED = 19.5;
     public static final double GK_PUNT_MAX_SPEED = 27.5;
     public static final int PLAYER_GK_HOLD_MAX_TICKS = 80;
+    /** Anti-rehold immunity window (~1.4s) preventing a GK from immediately re-catching their own throw/punt. */
+    public static final int GK_REHOLD_IGNORE_TICKS = 28;
+    /** Forward release offset (m) placing ball cleanly outside the GK body/chest anchor upon throw/punt. */
+    public static final double GK_RELEASE_FORWARD_OFFSET = 0.92;
+    /** Outward ball speed threshold (m/s) above which small-box active auto-pickup is skipped for own-team clearances. */
+    public static final double GK_OUTWARD_FAST_SKIP_SPEED = 4.5;
     public static final double MAX_SWIPE_SPIN = 28.0;
 
     /** Difficulty-scaled steal-protection window (EASY 24 -> GODLIKE 12 ticks). */
@@ -166,6 +172,9 @@ public final class SoccerPossessionState {
     private long protectedUntilTick = -1000L;
     private long lastCutbackTick = -1000L;
     private long lastTouchTick = -1000L;
+    private UUID lastGkReleaserId;
+    private int lastGkReleaserTeam = SoccerFieldSpec.TEAM_NONE;
+    private long gkReholdIgnoreUntilTick = -1000L;
 
     public State state() { return state; }
     public UUID carrierId() { return carrierId; }
@@ -179,6 +188,48 @@ public final class SoccerPossessionState {
     public long protectedUntilTick() { return protectedUntilTick; }
     public long lastCutbackTick() { return lastCutbackTick; }
     public long lastTouchTick() { return lastTouchTick; }
+    public UUID lastGkReleaserId() { return lastGkReleaserId; }
+    public long gkReholdIgnoreUntilTick() { return gkReholdIgnoreUntilTick; }
+
+    /** True while the releasing GK is within the 28-tick anti-rehold immunity window. */
+    public boolean isGkReholdIgnored(UUID actorId, long nowTick) {
+        return actorId != null
+                && actorId.equals(lastGkReleaserId)
+                && nowTick < gkReholdIgnoreUntilTick;
+    }
+
+    /** Records that {@code gkId} released the ball (throw / punt / timeout), opening the 28-tick anti-rehold window. */
+    public void markGkReleased(UUID gkId, int gkTeam, long nowTick) {
+        if (gkId == null) {
+            return;
+        }
+        this.lastGkReleaserId = gkId;
+        this.lastGkReleaserTeam = gkTeam;
+        this.gkReholdIgnoreUntilTick = nowTick + GK_REHOLD_IGNORE_TICKS;
+    }
+
+    /** Clears the GK anti-rehold immunity immediately when an opponent touches/deflects the ball so GK can save rebounds! */
+    public void clearGkReholdIgnoreOnOpponentTouch(int touchingTeam) {
+        if (touchingTeam != SoccerFieldSpec.TEAM_NONE
+                && lastGkReleaserTeam != SoccerFieldSpec.TEAM_NONE
+                && touchingTeam != lastGkReleaserTeam) {
+            this.lastGkReleaserId = null;
+            this.lastGkReleaserTeam = SoccerFieldSpec.TEAM_NONE;
+            this.gkReholdIgnoreUntilTick = -1000L;
+        }
+    }
+
+    /**
+     * Guard for small-box active low-speed pickup: skips auto-pickup when own team just sent the ball
+     * flying fast AWAY from own goal (> 4.5 m/s outward).
+     */
+    public static boolean shouldSkipGkBoxPickup(double ballVu, int gkTeam, int lastTouchTeam) {
+        if (gkTeam == SoccerFieldSpec.TEAM_NONE || lastTouchTeam != gkTeam) {
+            return false;
+        }
+        double outSign = gkTeam == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
+        return (ballVu * outSign) > GK_OUTWARD_FAST_SKIP_SPEED;
+    }
 
     public boolean isCutbackProtected(long nowTick) {
         return nowTick - lastCutbackTick < CUTBACK_DODGE_PROTECTION_TICKS;
@@ -212,6 +263,9 @@ public final class SoccerPossessionState {
         protectedUntilTick = -1000L;
         lastCutbackTick = -1000L;
         lastTouchTick = -1000L;
+        lastGkReleaserId = null;
+        lastGkReleaserTeam = SoccerFieldSpec.TEAM_NONE;
+        gkReholdIgnoreUntilTick = -1000L;
     }
 
     public void enterGoalLock(long nowTick) {
@@ -228,7 +282,7 @@ public final class SoccerPossessionState {
     /** Enters secure goalkeeper hand-hold inside the penalty area, 100% immune to all steals/tackles/kicks. */
     public boolean enterGkHold(UUID gkId, int team, boolean gkIsPlayer, int maxHoldTicks,
                                SoccerPhysics.BallState ball, long nowTick) {
-        if (gkId == null || state == State.GOAL_LOCK || ball == null) {
+        if (gkId == null || state == State.GOAL_LOCK || ball == null || isGkReholdIgnored(gkId, nowTick)) {
             return false;
         }
         state = State.GK_HOLD;
@@ -272,6 +326,9 @@ public final class SoccerPossessionState {
 
     public boolean canAcquire(UUID actorId, long nowTick) {
         if (actorId == null || state == State.GOAL_LOCK || state == State.GK_HOLD) {
+            return false;
+        }
+        if (isGkReholdIgnored(actorId, nowTick)) {
             return false;
         }
         if (state == State.RELEASE_GRACE && nowTick < graceUntilTick && actorId.equals(lastKickerId)) {
@@ -632,6 +689,12 @@ public final class SoccerPossessionState {
     /** Releases a GK_HOLD ball with a crisp directional hand throw (low/mid fast counter-attack arc). */
     public boolean executeGkThrow(UUID gkId, float rawCharge, double lookU, double lookW,
                                   double lookPitchDeg, SoccerPhysics.BallState ball, long nowTick) {
+        return executeGkThrow(gkId, rawCharge, lookU, lookW, lookPitchDeg, ball, nowTick, Double.NaN, Double.NaN);
+    }
+
+    public boolean executeGkThrow(UUID gkId, float rawCharge, double lookU, double lookW,
+                                  double lookPitchDeg, SoccerPhysics.BallState ball, long nowTick,
+                                  double gkLocalU, double gkLocalW) {
         if (gkId == null || state != State.GK_HOLD || !gkId.equals(carrierId) || ball == null) {
             return false;
         }
@@ -644,6 +707,16 @@ public final class SoccerPossessionState {
         double elevRad = Math.toRadians(elevDeg);
         double horiz = speed * Math.cos(elevRad);
 
+        // Push release origin 0.92m ahead of GK center along release direction so ball clears chest/body hitbox.
+        if (!Double.isNaN(gkLocalU) && !Double.isNaN(gkLocalW)) {
+            ball.u = gkLocalU + fu * GK_RELEASE_FORWARD_OFFSET;
+            ball.w = gkLocalW + fw * GK_RELEASE_FORWARD_OFFSET;
+        } else {
+            ball.u += fu * (GK_RELEASE_FORWARD_OFFSET * 0.55);
+            ball.w += fw * (GK_RELEASE_FORWARD_OFFSET * 0.55);
+        }
+        ball.y = Math.max(ball.y, 0.95);
+
         ball.vu = fu * horiz;
         ball.vy = speed * Math.sin(elevRad);
         ball.vw = fw * horiz;
@@ -652,6 +725,8 @@ public final class SoccerPossessionState {
         ball.wu = fw * 3.5;
         ball.ww = -fu * 3.5;
 
+        int releasedTeam = gkHoldTeam;
+        markGkReleased(gkId, releasedTeam, nowTick);
         lastKickerId = gkId;
         carrierId = null;
         carrierIsPlayer = false;
@@ -668,6 +743,12 @@ public final class SoccerPossessionState {
     /** Releases a GK_HOLD ball with a long high-arc punt / drop-kick upfield. */
     public boolean executeGkPunt(UUID gkId, float rawCharge, double lookU, double lookW,
                                  double lookPitchDeg, SoccerPhysics.BallState ball, long nowTick) {
+        return executeGkPunt(gkId, rawCharge, lookU, lookW, lookPitchDeg, ball, nowTick, Double.NaN, Double.NaN);
+    }
+
+    public boolean executeGkPunt(UUID gkId, float rawCharge, double lookU, double lookW,
+                                 double lookPitchDeg, SoccerPhysics.BallState ball, long nowTick,
+                                 double gkLocalU, double gkLocalW) {
         if (gkId == null || state != State.GK_HOLD || !gkId.equals(carrierId) || ball == null) {
             return false;
         }
@@ -680,6 +761,16 @@ public final class SoccerPossessionState {
         double elevRad = Math.toRadians(elevDeg);
         double horiz = speed * Math.cos(elevRad);
 
+        // Push release origin 0.92m ahead of GK center along punt direction.
+        if (!Double.isNaN(gkLocalU) && !Double.isNaN(gkLocalW)) {
+            ball.u = gkLocalU + fu * GK_RELEASE_FORWARD_OFFSET;
+            ball.w = gkLocalW + fw * GK_RELEASE_FORWARD_OFFSET;
+        } else {
+            ball.u += fu * (GK_RELEASE_FORWARD_OFFSET * 0.55);
+            ball.w += fw * (GK_RELEASE_FORWARD_OFFSET * 0.55);
+        }
+        ball.y = Math.max(ball.y, 0.85);
+
         ball.vu = fu * horiz;
         ball.vy = speed * Math.sin(elevRad);
         ball.vw = fw * horiz;
@@ -688,6 +779,8 @@ public final class SoccerPossessionState {
         ball.wu = -fw * 4.0;
         ball.ww = fu * 4.0;
 
+        int releasedTeam = gkHoldTeam;
+        markGkReleased(gkId, releasedTeam, nowTick);
         lastKickerId = gkId;
         carrierId = null;
         carrierIsPlayer = false;

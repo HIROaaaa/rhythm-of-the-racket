@@ -103,6 +103,9 @@ public class ScoreboardBlock extends BlockWithEntity {
 			BlockEntity be = LoadedBlocks.entity(world, pos);
 			if (be instanceof ScoreboardBlockEntity) {
 				ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
+				if (board.isSoccerMode()) {
+					board.syncSoccerState();
+				}
 				io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.openExtendedScreen(
 						(net.minecraft.server.network.ServerPlayerEntity) player,
 						board,

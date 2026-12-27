@@ -1,5 +1,10 @@
 package io.github.hiroaaaa.ballsports.sport.soccer.core;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 /**
  * Fully configurable soccer pitch and goal geometry specification (pure Java 8, zero MC imports).
  * Coordinates use a local frame centered on the turf surface:
@@ -39,6 +44,56 @@ public final class SoccerFieldSpec {
     public static final int ROLE_RMF = 6;
     public static final int ROLE_FW = 7;
     public static final int ROLE_LFW = 8;
+
+    /** Maps scoreboard lineup slot keys (GK/DF/FW/LDF/RDF/LMF/RMF/PEN_KICKER) to pure field role kind constants. */
+    public static int roleKindFromLineupKey(String roleKey) {
+        if (roleKey == null) return ROLE_FW;
+        String k = roleKey.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("GK".equals(k)) return ROLE_GK;
+        if ("DF".equals(k)) return ROLE_DF;
+        if ("LDF".equals(k)) return ROLE_LDF;
+        if ("RDF".equals(k)) return ROLE_RDF;
+        if ("LMF".equals(k)) return ROLE_LMF;
+        if ("RMF".equals(k)) return ROLE_RMF;
+        if ("LFW".equals(k)) return ROLE_LFW;
+        return ROLE_FW;
+    }
+
+    /** Reserve live manual assignments before filling the remaining player-only formation. */
+    public static Map<UUID, Integer> playerKickoffRoles(List<UUID> live, Map<String, UUID> lineup, boolean five) {
+        Map<UUID, Integer> roles = new LinkedHashMap<>();
+        for (Map.Entry<String, UUID> slot : lineup.entrySet()) {
+            if (live.contains(slot.getValue())) {
+                roles.putIfAbsent(slot.getValue(), roleKindFromLineupKey(slot.getKey()));
+            }
+        }
+        if (live.size() >= 2 && !roles.containsValue(ROLE_GK)) {
+            for (int i = live.size() - 1; i >= 0; i--) {
+                if (!roles.containsKey(live.get(i))) {
+                    roles.put(live.get(i), ROLE_GK);
+                    break;
+                }
+            }
+        }
+        int[] order = five ? new int[]{ROLE_LMF, ROLE_RMF, ROLE_LDF, ROLE_RDF} : new int[]{ROLE_FW, ROLE_DF};
+        int next = 0;
+        for (UUID id : live) {
+            if (roles.containsKey(id)) continue;
+            while (next < order.length && roles.containsValue(order[next])) next++;
+            roles.put(id, next < order.length ? order[next++] : ROLE_FW);
+        }
+        return roles;
+    }
+
+    public static UUID playerPenaltyRole(List<UUID> live, Map<String, UUID> lineup, boolean keeper) {
+        UUID preferred = lineup.get(keeper ? "GK" : "PEN_KICKER");
+        if (preferred != null && live.contains(preferred)) return preferred;
+        UUID reserved = lineup.get(keeper ? "PEN_KICKER" : "GK");
+        for (UUID id : live) {
+            if (!id.equals(reserved)) return id;
+        }
+        return live.isEmpty() ? null : live.get(0);
+    }
 
     /** Immutable local pitch placement coordinate and facing target for kickoff / penalty teleportation. */
     public static final class FormationPoint {
@@ -575,7 +630,9 @@ public final class SoccerFieldSpec {
         double minCircleDist = centerCircleRadius + KICKOFF_DEFENDER_CLEARANCE + 0.25;
 
         if (isKickoffTaker) {
-            double takerU = ownSign * Math.min(1.05, Math.max(0.75, maxU * 0.2));
+            // Stand safely 1.8..2.0 blocks behind the center spot in own half (strictly outside 1.48m acquire radius).
+            double takerDist = Math.min(2.0, Math.max(1.80, Math.min(maxU, 1.90)));
+            double takerU = ownSign * takerDist;
             return new FormationPoint(takerU, 0.0, -ownSign * halfLength, 0.0);
         }
 

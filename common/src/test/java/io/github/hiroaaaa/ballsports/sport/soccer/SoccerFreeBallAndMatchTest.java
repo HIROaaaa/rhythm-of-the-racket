@@ -27,6 +27,74 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class SoccerFreeBallAndMatchTest {
+    @Test
+    void playerOnlyKickoffReservesManualRolesAndUsesDistinctSlots() {
+        List<UUID> team = new ArrayList<>();
+        for (int i = 0; i < 5; i++) team.add(UUID.randomUUID());
+        java.util.Map<String, UUID> slots = new java.util.LinkedHashMap<>();
+        SoccerFieldSpec field = SoccerFieldSpec.forPreset(SoccerFieldSpec.Preset.STANDARD_5V5, 0, 64, 0, true);
+        java.util.Map<UUID, Integer> roles = SoccerFieldSpec.playerKickoffRoles(team, slots, true);
+        java.util.Set<String> points = new java.util.HashSet<>();
+        for (int i = 0; i < team.size(); i++) {
+            SoccerFieldSpec.FormationPoint fp = field.computeKickoffSlot(
+                    SoccerFieldSpec.TEAM_BLUE, roles.get(team.get(i)), i, false);
+            assertTrue(points.add(fp.u + "," + fp.w));
+        }
+        assertEquals(SoccerFieldSpec.ROLE_GK, roles.get(team.get(4)).intValue());
+        slots.put("GK", team.get(0));
+        slots.put("LDF", team.get(1));
+        slots.put("RMF", UUID.randomUUID());
+        roles = SoccerFieldSpec.playerKickoffRoles(team, slots, true);
+        assertEquals(SoccerFieldSpec.ROLE_GK, roles.get(team.get(0)).intValue());
+        assertEquals(SoccerFieldSpec.ROLE_LDF, roles.get(team.get(1)).intValue());
+        assertEquals(5, new java.util.HashSet<>(roles.values()).size());
+        slots.clear();
+        slots.put("FW", team.get(1));
+        roles = SoccerFieldSpec.playerKickoffRoles(team.subList(0, 3), slots, false);
+        assertEquals(SoccerFieldSpec.ROLE_DF, roles.get(team.get(0)).intValue());
+        assertEquals(SoccerFieldSpec.ROLE_FW, roles.get(team.get(1)).intValue());
+        assertEquals(SoccerFieldSpec.ROLE_GK, roles.get(team.get(2)).intValue());
+    }
+
+    @Test
+    void penaltySelectionOnlyUsesLivePlayersAndReservesTheOtherRole() {
+        UUID gk = UUID.randomUUID(), kicker = UUID.randomUUID();
+        List<UUID> team = java.util.Arrays.asList(gk, kicker);
+        java.util.Map<String, UUID> slots = new java.util.LinkedHashMap<>();
+        slots.put("GK", gk);
+        slots.put("PEN_KICKER", UUID.randomUUID());
+        assertEquals(kicker, SoccerFieldSpec.playerPenaltyRole(team, slots, false));
+        assertEquals(gk, SoccerFieldSpec.playerPenaltyRole(team, slots, true));
+        assertEquals(gk, SoccerFieldSpec.playerPenaltyRole(team.subList(0, 1), slots, false));
+        assertNull(SoccerFieldSpec.playerPenaltyRole(team.subList(0, 0), slots, true));
+    }
+
+    @Test
+    void rosteredMatchesRejectOutsideTouchesAndOnlyAllowTheCurrentPenaltyPair() {
+        SoccerMatchMode m = new SoccerMatchMode();
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+        int red = SoccerFieldSpec.TEAM_RED, blue = SoccerFieldSpec.TEAM_BLUE;
+        assertTrue(m.allowsBallContact(a, SoccerFieldSpec.TEAM_NONE, false));
+        m.startTeamMatch(SoccerMatchMode.Mode.MATCH_3V3, 120, red);
+        assertFalse(m.allowsBallContact(a, red, true));
+        for (int i = 0; i < SoccerMatchMode.INTRO_TOSS_TICKS + SoccerMatchMode.INTRO_COUNTDOWN_TICKS; i++) m.tick();
+        assertTrue(m.allowsBallContact(a, red, true));
+        assertFalse(m.allowsBallContact(b, blue, true));
+        assertFalse(m.allowsBallContact(b, SoccerFieldSpec.TEAM_NONE, true));
+        m.startPenaltyShootout(3);
+        m.setPenaltyParticipants(a, b);
+        assertTrue(m.allowsBallContact(a, red, true));
+        assertFalse(m.allowsBallContact(b, blue, true));
+        assertFalse(m.allowsBallContact(UUID.randomUUID(), red, true));
+        assertFalse(m.allowsPenaltySave(b));
+        assertTrue(m.markPenaltyKicked());
+        assertFalse(m.allowsBallContact(a, red, true));
+        assertTrue(m.allowsPenaltySave(b));
+        assertFalse(m.allowsPenaltySave(a));
+        m.startPenaltyShootout(1);
+        assertTrue(m.allowsBallContact(a, SoccerFieldSpec.TEAM_NONE, false));
+    }
+
 
     private static Path resolveRepoFile(String rel) {
         Path p = Paths.get(rel);
@@ -141,6 +209,9 @@ public class SoccerFreeBallAndMatchTest {
 
         SoccerMatchMode m = new SoccerMatchMode();
         m.startMatch5v5(180);
+        for (int t = 0; t < SoccerMatchMode.INTRO_TOSS_TICKS + SoccerMatchMode.INTRO_COUNTDOWN_TICKS; t++) {
+            m.tick();
+        }
         assertEquals(SoccerMatchMode.Mode.MATCH_5V5, m.mode());
         assertTrue(m.mode().isTeamMatch());
         assertEquals(180, m.remainingSeconds());
@@ -185,9 +256,14 @@ public class SoccerFreeBallAndMatchTest {
         assertFalse(SoccerClient.shouldPassThroughBlockClass(SoccerGoalNetBlock.class, true));
         assertFalse(SoccerClient.shouldPassThroughBlockClass(Block.class, false));
 
-        // Active 3v3 & 5v5 match: off-ball context call works on turf, NEVER on scoreboard/interactable block.
+        // Active 3v3 & 5v5 match: off-ball context call blocked during pre-match intro, works on turf once live, NEVER on scoreboard.
         SoccerMatchMode m3 = new SoccerMatchMode();
         m3.startMatch3v3(30);
+        assertFalse(SoccerClient.shouldInterceptContextCall(m3.mode().id, m3.packHudMeta(), false),
+                "Pre-match intro must not trigger off-ball context call");
+        for (int t = 0; t < SoccerMatchMode.INTRO_TOSS_TICKS + SoccerMatchMode.INTRO_COUNTDOWN_TICKS; t++) {
+            m3.tick();
+        }
         int playingMeta3 = m3.packHudMeta();
         assertTrue(SoccerClient.shouldInterceptContextCall(m3.mode().id, playingMeta3, false));
         assertFalse(SoccerClient.shouldInterceptContextCall(m3.mode().id, playingMeta3, true));
@@ -404,6 +480,9 @@ public class SoccerFreeBallAndMatchTest {
     void match3v3HandlesGoalLockKickoffResetAndTimerSettlement() {
         SoccerMatchMode m = new SoccerMatchMode();
         m.startMatch3v3(30);
+        for (int t = 0; t < SoccerMatchMode.INTRO_TOSS_TICKS + SoccerMatchMode.INTRO_COUNTDOWN_TICKS; t++) {
+            m.tick();
+        }
         assertEquals(SoccerMatchMode.Mode.MATCH_3V3, m.mode());
         assertEquals(30, m.remainingSeconds());
 

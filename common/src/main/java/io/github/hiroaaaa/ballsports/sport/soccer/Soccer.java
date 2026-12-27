@@ -58,6 +58,7 @@ public final class Soccer {
     public static final Identifier CLOSEUP_CHANNEL = BallSportsMod.id("soccer_closeup");
     public static final Identifier ROSTER_CHANNEL = BallSportsMod.id("soccer_roster");
     public static final Identifier LINEUP_CHANNEL = BallSportsMod.id("soccer_lineup");
+    public static final Identifier INTRO_CHANNEL = BallSportsMod.id("soccer_intro");
 
     /** Action byte sent on ACTION_CHANNEL when bare-handed RMB requests a pass or pressing call. */
     public static final byte ACTION_CONTEXT_CALL = 3;
@@ -476,7 +477,7 @@ public final class Soccer {
                 if (b != null) {
                     b.stopMatch(world, ball);
                 }
-                ball.bindRosters(redIds, blueIds);
+                ball.bindRosters(redIds, blueIds, redLineup, blueLineup);
                 if (matchMode == 2) {
                     ball.startPenaltyShootout(penaltyRounds);
                     if (b != null) {
@@ -485,6 +486,7 @@ public final class Soccer {
                     } else {
                         ball.teleportFallbackPlayersToPenalty(world);
                     }
+                    ball.broadcastActiveRoster(true);
                 } else {
                     boolean is5v5 = (matchMode == 1);
                     if (is5v5) {
@@ -498,8 +500,9 @@ public final class Soccer {
                     } else {
                         ball.teleportFallbackPlayersToKickoff(world, ball.matchMode().kickoffTeam());
                     }
+                    ball.broadcastActiveRoster(true);
+                    ball.broadcastIntroCeremony(true);
                 }
-                ball.broadcastActiveRoster(true);
                 return true;
             }
 
@@ -634,7 +637,7 @@ public final class Soccer {
                     return;
                 }
                 if (!player.getWorld().isChunkLoaded(boardPos)
-                        || player.squaredDistanceTo(boardPos.getX() + 0.5, boardPos.getY() + 0.5, boardPos.getZ() + 0.5) > 144.0) {
+                        || player.squaredDistanceTo(boardPos.getX() + 0.5, boardPos.getY() + 0.5, boardPos.getZ() + 0.5) > 256.0) {
                     return;
                 }
                 net.minecraft.block.entity.BlockEntity be = player.getWorld().getBlockEntity(boardPos);
@@ -905,6 +908,35 @@ public final class Soccer {
             for (int i = 0; i < redArr.length; i++) buf.writeVarInt(redArr[i]);
             buf.writeVarInt(blueArr.length);
             for (int i = 0; i < blueArr.length; i++) buf.writeVarInt(blueArr[i]);
+        });
+    }
+
+    /** S2C broadcast syncing pre-match coin toss + panoramic intro camera & countdown lock lifecycle. */
+    public static void broadcastIntroCeremony(SoccerBallEntity ball, boolean active,
+                                              SoccerFieldSpec spec, int kickoffTeam,
+                                              int tossTicks, int countdownTicks) {
+        if (ball == null || ball.getWorld() == null || ball.getWorld().isClient) {
+            return;
+        }
+        final int ballId = ball.getId();
+        final double ox = spec != null ? spec.originX : ball.getX();
+        final double oy = spec != null ? spec.originY : ball.getY();
+        final double oz = spec != null ? spec.originZ : ball.getZ();
+        final boolean alongX = spec == null || spec.alongX;
+        final float halfLen = spec != null ? (float) spec.halfLength : 22.0F;
+        final float halfWid = spec != null ? (float) spec.halfWidth : 14.0F;
+        final byte koTeam = (byte) kickoffTeam;
+        BallSportsServices.PLATFORM.sendToTracking(ball, null, INTRO_CHANNEL, buf -> {
+            buf.writeVarInt(ballId);
+            buf.writeBoolean(active);
+            if (active) {
+                buf.writeDouble(ox).writeDouble(oy).writeDouble(oz);
+                buf.writeBoolean(alongX);
+                buf.writeFloat(halfLen).writeFloat(halfWid);
+                buf.writeByte(koTeam);
+                buf.writeVarInt(tossTicks);
+                buf.writeVarInt(countdownTicks);
+            }
         });
     }
 }

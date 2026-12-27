@@ -227,6 +227,51 @@ public final class SoccerPhysics {
         }
     }
 
+    /**
+     * Zero-allocation fast forward step sharing exact air drag, Magnus curve, gravity, ground bounce,
+     * and rolling deceleration constants for AI trajectory OOB validation.
+     */
+    public static void stepFastForward(BallState s, SoccerFieldSpec field, double dt) {
+        double r = field.ballRadius;
+        s.clampSpeedAndSpin();
+        if (s.onGround && Math.abs(s.y - r) <= 1.0e-3 && s.vy <= 0.0) {
+            s.y = r;
+            s.vy = 0.0;
+            applyGroundRolling(s, r, dt);
+        } else {
+            s.onGround = false;
+            applyAirForces(s, dt);
+        }
+        double u1 = s.u + s.vu * dt;
+        double y1 = s.y + s.vy * dt;
+        double w1 = s.w + s.vw * dt;
+        s.u = u1;
+        s.w = w1;
+        if (y1 < r) {
+            s.y = r;
+            if (s.vy < -BOUNCE_SLEEP_SPEED) {
+                double vn = s.vy;
+                double tu = s.vu;
+                double tw = s.vw;
+                double slipU = tu + s.ww * r;
+                double slipW = tw - s.wu * r;
+                tu -= slipU * 0.16;
+                tw -= slipW * 0.16;
+                s.vu = tu;
+                s.vy = -vn * GROUND_RESTITUTION;
+                s.vw = tw;
+                s.onGround = false;
+                s.ww = s.ww * 0.72 + (-tu / r) * 0.28;
+                s.wu = s.wu * 0.72 + (tw / r) * 0.28;
+            } else {
+                s.vy = 0.0;
+                s.onGround = true;
+            }
+        } else {
+            s.y = y1;
+        }
+    }
+
     /** Lightweight client-side prediction step sharing the same drag/gravity/rolling constants. */
     public static void stepClientPrediction(BallState state, SoccerFieldSpec field, boolean groundedMode) {
         stepClientPrediction(state, field, groundedMode, 1.0);

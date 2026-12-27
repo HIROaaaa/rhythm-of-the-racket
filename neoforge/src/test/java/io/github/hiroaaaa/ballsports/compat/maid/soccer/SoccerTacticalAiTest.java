@@ -458,4 +458,283 @@ public class SoccerTacticalAiTest {
         assertFalse(tc.isGiveAndGoRunner(carrierMaid, SoccerFieldSpec.TEAM_RED,
                 60L + SoccerTacticalController.GIVE_AND_GO_DURATION_TICKS + 2L));
     }
+
+    @Test
+    void manualLineupRolesStrictlyEnforcedForPlayersAndMaidsWithoutDuplicateGkOrKickoffOverride() {
+        UUID human = UUID.randomUUID();
+        UUID maid1 = UUID.randomUUID();
+        UUID maid2 = UUID.randomUUID();
+        UUID maid3 = UUID.randomUUID();
+        UUID maid4 = UUID.randomUUID();
+        UUID offlineGhost = UUID.randomUUID();
+        java.util.Set<UUID> players = new java.util.HashSet<UUID>(Arrays.asList(human));
+
+        // 1. 3v3: Human manually assigned GK -> human gets GK, ZERO maids steal GK, FW maid takes kickoff!
+        java.util.Map<String, UUID> cfgRedGk = new java.util.LinkedHashMap<String, UUID>();
+        cfgRedGk.put("GK", human);
+        cfgRedGk.put("DF", maid1);
+        cfgRedGk.put("FW", maid2);
+        java.util.Map<UUID, Role> roles3 = SoccerTacticalController.resolveTeamRoles(
+                Arrays.asList(human, maid1, maid2), players, cfgRedGk, false, false);
+        assertEquals(Role.GK, roles3.get(human), "Human manually configured as GK must receive Role.GK");
+        assertEquals(Role.DF, roles3.get(maid1));
+        assertEquals(Role.FW, roles3.get(maid2));
+        assertFalse(roles3.get(maid1).isGoalkeeper(), "No maid may duplicate human GK");
+        assertFalse(roles3.get(maid2).isGoalkeeper(), "No maid may duplicate human GK");
+        // Kickoff taker priority: FW maid beats GK human so GK human teleports strictly to goal line!
+        assertTrue(SoccerTacticalController.kickoffTakerPriority(Role.FW, false)
+                < SoccerTacticalController.kickoffTakerPriority(Role.GK, true));
+        assertTrue(SoccerTacticalController.kickoffTakerPriority(Role.FW, false)
+                < SoccerTacticalController.kickoffTakerPriority(Role.DF, true));
+
+        // 2. 3v3 partial manual config (only human=GK configured, maids=Auto) -> maids auto-fill FW & DF, NEVER GK!
+        java.util.Map<String, UUID> cfgOnlyHumanGk = new java.util.LinkedHashMap<String, UUID>();
+        cfgOnlyHumanGk.put("GK", human);
+        java.util.Map<UUID, Role> rolesPartial = SoccerTacticalController.resolveTeamRoles(
+                Arrays.asList(human, maid1, maid2), players, cfgOnlyHumanGk, false, false);
+        assertEquals(Role.GK, rolesPartial.get(human));
+        assertFalse(rolesPartial.get(maid1).isGoalkeeper());
+        assertFalse(rolesPartial.get(maid2).isGoalkeeper());
+
+        // 3. 5v5 partial roster (3 live members) with human=LDF + ghost offline GK -> ghost ignored, 1 live maid gets GK!
+        java.util.Map<String, UUID> cfg5Partial = new java.util.LinkedHashMap<String, UUID>();
+        cfg5Partial.put("LDF", human);
+        cfg5Partial.put("GK", offlineGhost);
+        java.util.Map<UUID, Role> roles5p = SoccerTacticalController.resolveTeamRoles(
+                Arrays.asList(human, maid1, maid2), players, cfg5Partial, true, false);
+        assertEquals(Role.LDF, roles5p.get(human));
+        assertTrue(roles5p.get(maid1).isGoalkeeper() || roles5p.get(maid2).isGoalkeeper(),
+                "Offline ghost GK must not prevent a live maid from filling GK");
+        assertNotEquals(Role.LDF, roles5p.get(maid1));
+        assertNotEquals(Role.LDF, roles5p.get(maid2));
+
+        // 4. Full 5v5 custom assignment: all 5 slots honored 100% verbatim across tactical ticks!
+        java.util.Map<String, UUID> cfg5Full = new java.util.LinkedHashMap<String, UUID>();
+        cfg5Full.put("GK", human);
+        cfg5Full.put("LDF", maid1);
+        cfg5Full.put("RDF", maid2);
+        cfg5Full.put("LMF", maid3);
+        cfg5Full.put("RMF", maid4);
+        java.util.Map<UUID, Role> roles5 = SoccerTacticalController.resolveTeamRoles(
+                Arrays.asList(human, maid1, maid2, maid3, maid4), players, cfg5Full, true, false);
+        assertEquals(Role.GK, roles5.get(human));
+        assertEquals(Role.LDF, roles5.get(maid1));
+        assertEquals(Role.RDF, roles5.get(maid2));
+        assertEquals(Role.LMF, roles5.get(maid3));
+        assertEquals(Role.RMF, roles5.get(maid4));
+
+        // Tactical ticks MUST NEVER overwrite any configured role!
+        SoccerFieldSpec field5 = SoccerFieldSpec.standard5v5(0, 64, 0, true);
+        SoccerTacticalController tc = new SoccerTacticalController();
+        List<AgentSnapshot> snaps = Arrays.asList(
+                new AgentSnapshot(human, SoccerFieldSpec.TEAM_RED, roles5.get(human), -30.5, 0.0, 0, 0, true),
+                new AgentSnapshot(maid1, SoccerFieldSpec.TEAM_RED, roles5.get(maid1), -15.0, -7.0, 0, 0, false),
+                new AgentSnapshot(maid2, SoccerFieldSpec.TEAM_RED, roles5.get(maid2), -15.0, 7.0, 0, 0, false),
+                new AgentSnapshot(maid3, SoccerFieldSpec.TEAM_RED, roles5.get(maid3), 2.0, -8.0, 0, 0, false),
+                new AgentSnapshot(maid4, SoccerFieldSpec.TEAM_RED, roles5.get(maid4), 2.0, 8.0, 0, 0, false)
+        );
+        BallSnapshot ball = new BallSnapshot(0.0, 0.19, 0.0, 0, 0, 0, maid3, SoccerFieldSpec.TEAM_RED);
+        for (int t = 0; t < 50; t += 5) {
+            tc.updateIfDue(t, true, field5, ball, snaps, 4);
+            assertEquals(Role.GK, tc.orderFor(human).role);
+            assertEquals(Role.LDF, tc.orderFor(maid1).role);
+            assertEquals(Role.RDF, tc.orderFor(maid2).role);
+            assertEquals(Role.LMF, tc.orderFor(maid3).role);
+            assertEquals(Role.RMF, tc.orderFor(maid4).role);
+        }
+    }
+
+    @Test
+    void allMaidKicksAndSidelineTouchesPassRealPhysicsZeroOobStressTest() {
+        SoccerFieldSpec[] fields = new SoccerFieldSpec[] {
+                SoccerFieldSpec.standard(0.0, 64.0, 0.0, true),    // 3v3 44x28
+                SoccerFieldSpec.standard5v5(0.0, 64.0, 0.0, true)  // 5v5 64x40
+        };
+        io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerTrajectoryGuard.Scratch gScratch =
+                new io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerTrajectoryGuard.Scratch();
+        io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics.Scratch pScratch =
+                new io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics.Scratch();
+        java.util.List<io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics.Event> evs =
+                new java.util.ArrayList<io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics.Event>(4);
+
+        int nonShotCases = 0;
+        int nonShotOob = 0;
+
+        // 1. Stress test PASS, THROUGH_PASS, CLEAR, GK_THROW, GK_PUNT across sidelines (0.8..2.5m), corners, midfield & box!
+        for (SoccerFieldSpec field : fields) {
+            double[] edgeMargins = new double[] { 0.9, 1.5, 2.3 };
+            for (int diff = 0; diff <= 4; diff++) {
+                // a) Sideline & corner passes / clears / crosses
+                for (double em : edgeMargins) {
+                    double[][] spots = new double[][] {
+                            { 0.0, field.halfWidth - em },
+                            { 0.0, -(field.halfWidth - em) },
+                            { field.halfLength - em, field.halfWidth - em },
+                            { -(field.halfLength - em), -(field.halfWidth - em) },
+                            { field.halfLength * 0.45, field.halfWidth - em },
+                            { -field.halfLength * 0.45, -(field.halfWidth - em) }
+                    };
+                    for (double[] sp : spots) {
+                        UUID selfId = UUID.randomUUID();
+                        AgentSnapshot self = new AgentSnapshot(selfId, SoccerFieldSpec.TEAM_RED, Role.FW,
+                                sp[0], sp[1], 0, 0, false);
+                        // Deliberately adversarial outward-aimed PASS, CLEAR, and high-power cross!
+                        ExecutionOrder[] orders = new ExecutionOrder[] {
+                                new ExecutionOrder(sp[0], sp[1], 1.2, false, false,
+                                        KickIntent.PASS, 5.0, sp[1] >= 0 ? 12.0 : -12.0, 0.92F, -4.0, false, false),
+                                new ExecutionOrder(sp[0], sp[1], 1.2, false, false,
+                                        KickIntent.THROUGH_PASS, 18.0, sp[1] >= 0 ? 10.0 : -10.0, 0.96F, -2.0, false, false),
+                                new ExecutionOrder(sp[0], sp[1], 1.2, false, false,
+                                        KickIntent.CLEAR, 22.0, sp[1] >= 0 ? 14.0 : -14.0, 0.85F, -8.0, false, false)
+                        };
+                        for (ExecutionOrder ord : orders) {
+                            assertTrue(SoccerRoleExecutor.computeValidatedMaidKick(
+                                    field, self, ord, sp[0], field.ballRadius, sp[1], diff, 0.0, gScratch));
+                            nonShotCases++;
+                            if (simulateRealPhysicsOob(field, sp[0], field.ballRadius, sp[1],
+                                    gScratch.outVu, gScratch.outVy, gScratch.outVw,
+                                    gScratch.outWu, gScratch.outWy, gScratch.outWw, pScratch, evs)) {
+                                nonShotOob++;
+                            }
+                        }
+                    }
+                }
+
+                // b) GK_THROW & GK_PUNT from own box (including aggressive wide/long punts!)
+                UUID gkId = UUID.randomUUID();
+                double gkU = -field.halfLength + 1.8;
+                AgentSnapshot gk = new AgentSnapshot(gkId, SoccerFieldSpec.TEAM_RED, Role.GK, gkU, 0.0, 0, 0, false);
+                ExecutionOrder[] gkOrders = new ExecutionOrder[] {
+                        new ExecutionOrder(gkU, 0.0, 1.0, false, false,
+                                KickIntent.GK_THROW, 18.0, field.halfWidth + 4.0, 0.95F, -6.0, false, false),
+                        new ExecutionOrder(gkU, 0.0, 1.0, false, false,
+                                KickIntent.GK_PUNT, field.length + 10.0, field.halfWidth * 0.9, 1.00F, -14.0, false, false),
+                        new ExecutionOrder(gkU, 0.0, 1.0, false, false,
+                                KickIntent.GK_PUNT, field.length + 12.0, -field.halfWidth * 0.9, 0.92F, -12.0, false, false)
+                };
+                for (ExecutionOrder gkOrd : gkOrders) {
+                    assertTrue(SoccerRoleExecutor.computeValidatedMaidKick(
+                            field, gk, gkOrd, gkU + 0.45, 1.0, 0.0, diff, 0.0, gScratch));
+                    nonShotCases++;
+                    if (simulateRealPhysicsOob(field, gkU + 0.92, 1.0, 0.0,
+                            gScratch.outVu, gScratch.outVy, gScratch.outVw,
+                            gScratch.outWu, gScratch.outWy, gScratch.outWw, pScratch, evs)) {
+                        nonShotOob++;
+                    }
+                }
+
+                // c) Near-boundary dribble pushes (NORMAL / SPRINT_KNOCK), receptions & tackles (< 3.2m from line!)
+                double[][] touchCases = new double[][] {
+                        { 2.0, field.halfWidth - 0.9, 4.0, 12.5 },
+                        { -4.0, -(field.halfWidth - 1.1), 3.0, -14.0 },
+                        { field.halfLength - 1.2, field.halfGoalWidth + 3.0, 13.0, 5.0 },
+                        { -(field.halfLength - 1.0), 4.0, -11.0, 6.0 },
+                        { 6.0, field.halfWidth - 2.2, 6.0, 10.0 }
+                };
+                for (double[] tcCase : touchCases) {
+                    io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerTrajectoryGuard.guardBoundaryTouchVelocity(
+                            field, SoccerFieldSpec.TEAM_RED,
+                            tcCase[0], field.ballRadius, tcCase[1],
+                            tcCase[2], 0.35, tcCase[3], 0.0, 0.0, 0.0, gScratch);
+                    // Must strictly remove outward normal component!
+                    if (tcCase[1] > field.halfWidth - 3.2) {
+                        assertTrue(gScratch.outVw <= 0.0, "Near +W sideline must NEVER impart outward +vw");
+                    }
+                    if (tcCase[1] < -(field.halfWidth - 3.2)) {
+                        assertTrue(gScratch.outVw >= 0.0, "Near -W sideline must NEVER impart outward -vw");
+                    }
+                    nonShotCases++;
+                    if (simulateRealPhysicsOob(field, tcCase[0], field.ballRadius, tcCase[1],
+                            gScratch.outVu, gScratch.outVy, gScratch.outVw,
+                            gScratch.outWu, gScratch.outWy, gScratch.outWw, pScratch, evs)) {
+                        nonShotOob++;
+                    }
+                }
+            }
+        }
+        assertTrue(nonShotCases >= 200, "Must execute broad stress matrix, ran " + nonShotCases);
+        assertEquals(0, nonShotOob, "Non-shot maid kicks & boundary touches MUST have 0% unintended OOB rate");
+
+        // 2. Shot accuracy comparison: GODLIKE hits goal frame dramatically more than EASY with zero wild multi-meter misses!
+        SoccerFieldSpec f5 = fields[1];
+        int easyOnFrame = 0;
+        int godlikeOnFrame = 0;
+        int godlikeWildMisses = 0;
+        int shotTrials = 40;
+        double[] noises = new double[] { -1.0, -0.85, -0.65, -0.45, -0.25, 0.25, 0.45, 0.65, 0.85, 1.0 };
+        double[][] shotPos = new double[][] {
+                { f5.halfLength - 14.0, 0.0 },
+                { f5.halfLength - 12.0, 4.5 },
+                { f5.halfLength - 16.0, -5.0 },
+                { f5.halfLength - 9.0, 2.5 }
+        };
+        for (double[] sp : shotPos) {
+            for (double noise : noises) {
+                UUID fwId = UUID.randomUUID();
+                AgentSnapshot fw = new AgentSnapshot(fwId, SoccerFieldSpec.TEAM_RED, Role.FW, sp[0], sp[1], 0, 0, false);
+                double cornerW = sp[1] >= 0.0 ? -f5.halfGoalWidth * 0.80 : f5.halfGoalWidth * 0.80;
+                ExecutionOrder shotOrd = new ExecutionOrder(f5.halfLength, cornerW, 1.2, false, false,
+                        KickIntent.SHOOT, f5.halfLength - sp[0], cornerW - sp[1], 0.88F, -6.5, false, false);
+
+                // EASY
+                SoccerRoleExecutor.computeValidatedMaidKick(f5, fw, shotOrd, sp[0], f5.ballRadius, sp[1], 0, noise, gScratch);
+                io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerTrajectoryGuard.simulateForward(
+                        f5, sp[0], f5.ballRadius, sp[1],
+                        gScratch.outVu, gScratch.outVy, gScratch.outVw,
+                        gScratch.outWu, gScratch.outWy, gScratch.outWw,
+                        SoccerFieldSpec.TEAM_RED, 0.2, 64, gScratch);
+                if (gScratch.reachedGoalLine && Math.abs(gScratch.goalLineW) <= f5.halfGoalWidth
+                        && gScratch.goalLineY <= f5.goalHeight) {
+                    easyOnFrame++;
+                }
+
+                // GODLIKE
+                SoccerRoleExecutor.computeValidatedMaidKick(f5, fw, shotOrd, sp[0], f5.ballRadius, sp[1], 4, noise, gScratch);
+                io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerTrajectoryGuard.simulateForward(
+                        f5, sp[0], f5.ballRadius, sp[1],
+                        gScratch.outVu, gScratch.outVy, gScratch.outVw,
+                        gScratch.outWu, gScratch.outWy, gScratch.outWw,
+                        SoccerFieldSpec.TEAM_RED, 0.2, 64, gScratch);
+                if (gScratch.reachedGoalLine && Math.abs(gScratch.goalLineW) <= f5.halfGoalWidth
+                        && gScratch.goalLineY <= f5.goalHeight) {
+                    godlikeOnFrame++;
+                }
+                if (!gScratch.reachedGoalLine || Math.abs(gScratch.goalLineW) > f5.halfGoalWidth + 0.5
+                        || gScratch.goalLineY > f5.goalHeight + 0.3) {
+                    godlikeWildMisses++;
+                }
+            }
+        }
+        assertEquals(shotTrials, godlikeOnFrame, "GODLIKE validated shots must stay cleanly on goal frame");
+        assertEquals(0, godlikeWildMisses, "GODLIKE must NEVER blast absurd multi-meter wild misses");
+        assertTrue(godlikeOnFrame > easyOnFrame,
+                "GODLIKE on-frame ratio (" + godlikeOnFrame + ") must significantly exceed EASY (" + easyOnFrame + ")");
+    }
+
+    private static boolean simulateRealPhysicsOob(SoccerFieldSpec field,
+                                                  double u0, double y0, double w0,
+                                                  double vu, double vy, double vw,
+                                                  double wu, double wy, double ww,
+                                                  io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics.Scratch pScratch,
+                                                  java.util.List<io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics.Event> evs) {
+        io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics.BallState ball =
+                new io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics.BallState();
+        ball.setPosition(u0, y0, w0);
+        ball.setVelocity(vu, vy, vw);
+        ball.setSpin(wu, wy, ww);
+        ball.onGround = (y0 <= field.ballRadius + 1.0e-3 && vy <= 0.05);
+        for (int t = 0; t < 75; t++) {
+            io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics.stepTick(ball, field, true, true, evs, pScratch);
+            if (ball.scoringTeam != SoccerFieldSpec.TEAM_NONE) {
+                return false;
+            }
+            if (field.checkOutOfBounds(ball.u, ball.y, ball.w, ball.inNet) != SoccerFieldSpec.OutOfBoundsKind.NONE) {
+                return true;
+            }
+            if (ball.onGround && ball.horizontalSpeed() < 0.08) {
+                break;
+            }
+        }
+        return field.checkOutOfBounds(ball.u, ball.y, ball.w, ball.inNet) != SoccerFieldSpec.OutOfBoundsKind.NONE;
+    }
 }

@@ -10,6 +10,7 @@ import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerTrajectoryGuard;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -71,6 +72,9 @@ public class SoccerUpgradesRound2Test {
         // Match state machine: OUT_WHISTLE -> SET_PIECE_RESET -> SET_PIECE_HOLD -> releaseSetPieceHold -> PLAYING.
         SoccerMatchMode m = new SoccerMatchMode();
         m.startMatch3v3(120);
+        for (int t = 0; t < SoccerMatchMode.INTRO_TOSS_TICKS + SoccerMatchMode.INTRO_COUNTDOWN_TICKS; t++) {
+            m.tick();
+        }
         assertTrue(m.releaseKickoffHold());
         double[] spot = new double[2];
         f3.computeCornerSpot(SoccerFieldSpec.TEAM_BLUE, 5.0, spot);
@@ -104,6 +108,55 @@ public class SoccerUpgradesRound2Test {
         assertTrue(m.releaseSetPieceHold());
         assertEquals(SoccerMatchMode.Phase.PLAYING, m.phase());
         assertEquals(SoccerMatchMode.RestartType.NONE, m.restartType());
+    }
+
+    @Test
+    void shotGuardMatchesPostAndCrossbarRebounds() {
+        SoccerFieldSpec field = SoccerFieldSpec.standard(0.5, 64.0, 0.5, true);
+        assertAll(
+                () -> assertShotOutcome(field, 1.0, 1.0, field.halfGoalWidth - 0.12, 20.0, true, false, false),
+                () -> assertShotOutcome(field, -1.0, field.goalHeight - 0.12, 0.0, 20.0, true, false, false),
+                // A glancing deflection off the inside of the post can still score.
+                () -> assertShotOutcome(field, 1.0, 1.0, field.halfGoalWidth - 0.25, 20.0, true, true, true));
+    }
+
+    @Test
+    void shotGuardSeparatesCentreCrossingFromWholeBallScoring() {
+        SoccerFieldSpec field = SoccerFieldSpec.standard(0.5, 64.0, 0.5, true);
+        assertShotOutcome(field, 0.015, field.ballRadius, 0.0, 1.2, false, true, false);
+        assertShotOutcome(field, -0.015, field.ballRadius, 0.0, 4.0, false, true, true);
+    }
+
+    private static void assertShotOutcome(SoccerFieldSpec field, double signedDistance, double y, double w,
+                                          double speed, boolean hitsFrame, boolean reachesLine, boolean scores) {
+        double dir = Math.signum(signedDistance);
+        int team = dir > 0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+        double u = dir * field.halfLength - signedDistance;
+        SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+        ball.setPosition(u, y, w);
+        ball.setVelocity(dir * speed, 0.0, 0.0);
+        ball.onGround = y == field.ballRadius;
+        SoccerPhysics.Scratch physics = new SoccerPhysics.Scratch();
+        List<SoccerPhysics.Event> events = new java.util.ArrayList<SoccerPhysics.Event>();
+        boolean hit = false;
+        boolean reached = false;
+        for (int tick = 0; tick < SoccerTrajectoryGuard.DEFAULT_SIM_TICKS; tick++) {
+            SoccerPhysics.stepTick(ball, field, true, true, events, physics);
+            for (SoccerPhysics.Event event : events) {
+                if (event.kind == SoccerPhysics.EventKind.POST_HIT) hit = true;
+            }
+            reached |= dir * ball.u >= field.halfLength;
+            if (ball.scoringTeam != SoccerFieldSpec.TEAM_NONE) break;
+        }
+        assertEquals(hitsFrame, hit);
+        assertEquals(reachesLine, reached);
+        assertEquals(scores ? team : SoccerFieldSpec.TEAM_NONE, ball.scoringTeam);
+
+        SoccerTrajectoryGuard.Scratch guard = new SoccerTrajectoryGuard.Scratch();
+        SoccerTrajectoryGuard.simulateForward(field, u, y, w, dir * speed, 0.0, 0.0, 0.0, 0.0, 0.0,
+                team, 0.30, SoccerTrajectoryGuard.DEFAULT_SIM_TICKS, guard);
+        assertEquals(ball.scoringTeam == team, guard.scoredGoal);
+        assertEquals(reached, guard.reachedGoalLine);
     }
 
     @Test

@@ -9,6 +9,7 @@ import io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerTacticalTypes.Team
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerTrajectoryGuard;
 
 import java.util.List;
 import java.util.UUID;
@@ -150,6 +151,98 @@ public final class SoccerRoleExecutor {
             case 4: return 26; // GODLIKE
             default: return 52;
         }
+    }
+
+    /** Difficulty-tiered shot horizontal aim dispersion (radians) BEFORE final goal-frame validation. */
+    public static double shotDispersionRadForDifficulty(int difficulty) {
+        switch (difficulty) {
+            case 0: return 0.24;  // EASY (~13.7 deg)
+            case 1: return 0.12;  // NORMAL (~6.9 deg)
+            case 2: return 0.048; // HARD (~2.7 deg)
+            case 3: return 0.018; // LUNATIC (~1.0 deg)
+            case 4: return 0.008; // GODLIKE (~0.45 deg)
+            default: return 0.12;
+        }
+    }
+
+    /** Subtle difficulty-tiered shot curl swipe (deg/tick) validated afterwards by SoccerTrajectoryGuard. */
+    public static float shotCurlSwipeForDifficulty(int difficulty, double ballW, int attackingTeam) {
+        if (difficulty < 2) {
+            return 0.0F;
+        }
+        double dir = attackingTeam == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
+        double mag = difficulty == 2 ? 3.5 : (difficulty == 3 ? 5.5 : 7.0);
+        // Curve gently back toward the inside corner rather than bending wide away from goal.
+        return (float) ((ballW >= 0.0 ? -1.0 : 1.0) * dir * mag);
+    }
+
+    /**
+     * Pure deterministic pipeline computing a maid's final validated ball velocity/spin for any ExecutionOrder
+     * (PASS, THROUGH_PASS, CLEAR, SHOOT, GK_THROW, GK_PUNT), applying difficulty dispersion + curl AND
+     * passing through {@link SoccerTrajectoryGuard} before writing final velocity into {@code sc}.
+     */
+    public static boolean computeValidatedMaidKick(SoccerFieldSpec field,
+                                                   AgentSnapshot self,
+                                                   ExecutionOrder ex,
+                                                   double ballU, double ballY, double ballW,
+                                                   int difficulty,
+                                                   double signedNoiseMinus1To1,
+                                                   SoccerTrajectoryGuard.Scratch sc) {
+        if (field == null || self == null || ex == null || ex.kickIntent == KickIntent.NONE || sc == null) {
+            return false;
+        }
+        SoccerPhysics.BallState tmp = sc.sim;
+        tmp.setPosition(ballU, Math.max(field.ballRadius, ballY), ballW);
+        tmp.setVelocity(0.0, 0.0, 0.0);
+        tmp.setSpin(0.0, 0.0, 0.0);
+        SoccerPossessionState pos = new SoccerPossessionState();
+
+        double aimU = ex.aimU;
+        double aimW = ex.aimW;
+        boolean ok;
+        if (ex.kickIntent == KickIntent.GK_THROW || ex.kickIntent == KickIntent.GK_PUNT) {
+            pos.enterGkHold(self.id, self.team, false, 48, tmp, 10L);
+            ok = (ex.kickIntent == KickIntent.GK_PUNT)
+                    ? pos.executeGkPunt(self.id, ex.kickCharge, aimU, aimW, ex.kickPitchDeg, tmp, 10L, self.u, self.w)
+                    : pos.executeGkThrow(self.id, ex.kickCharge, aimU, aimW, ex.kickPitchDeg, tmp, 10L, self.u, self.w);
+        } else {
+            SoccerPossessionState.KickAction act = (ex.kickIntent == KickIntent.SHOOT || ex.kickIntent == KickIntent.CLEAR)
+                    ? SoccerPossessionState.KickAction.SHOOT
+                    : SoccerPossessionState.KickAction.PASS;
+            float swipe = 0.0F;
+            if (ex.kickIntent == KickIntent.SHOOT) {
+                double angOffset = clamp(signedNoiseMinus1To1, -1.0, 1.0) * shotDispersionRadForDifficulty(difficulty);
+                double c = Math.cos(angOffset);
+                double sn = Math.sin(angOffset);
+                double rotU = aimU * c - aimW * sn;
+                double rotW = aimU * sn + aimW * c;
+                aimU = rotU;
+                aimW = rotW;
+                swipe = shotCurlSwipeForDifficulty(difficulty, ballW, self.team);
+            }
+            ok = pos.executeKick(self.id, act, ex.kickCharge, aimU, aimW, ex.kickPitchDeg, swipe, tmp, 10L, false);
+        }
+        if (!ok) {
+            return false;
+        }
+        double lu = tmp.u;
+        double ly = tmp.y;
+        double lw = tmp.w;
+        double vu = tmp.vu;
+        double vy = tmp.vy;
+        double vw = tmp.vw;
+        double wu = tmp.wu;
+        double wy = tmp.wy;
+        double ww = tmp.ww;
+        if (ex.kickIntent == KickIntent.SHOOT) {
+            SoccerTrajectoryGuard.validateShotOnGoal(field, self.team, difficulty,
+                    lu, ly, lw, vu, vy, vw, wu, wy, ww, sc);
+        } else {
+            SoccerTrajectoryGuard.validateInBoundsKick(field,
+                    lu, ly, lw, vu, vy, vw, wu, wy, ww,
+                    SoccerTrajectoryGuard.SAFE_INBOUNDS_MARGIN, sc);
+        }
+        return true;
     }
 
     /** Difficulty skill factor used for shooting accuracy and GK diving saves. */
@@ -570,9 +663,12 @@ public final class SoccerRoleExecutor {
         boolean shotIncoming = ((ownGoalU - ball.u) * ball.vu > 0.0) && ballHorizSpd > 5.5
                 && Math.abs(ball.u - ownGoalU) < field.penaltyAreaDepth + 12.0;
 
-        // Loose or slow ball inside own small box: GK steps out cleanly and catches into GK_HOLD!
+        // Loose or slow ball inside own small box: GK steps out cleanly and catches into GK_HOLD,
+        // STRICTLY skipping fast own-team balls flying outward away from goal (> 4.5 m/s)!
         boolean ballInSmallBox = field.isInsideOwnGoalBox(ball.u, ball.w, self.team);
-        if (ballInSmallBox && ball.carrierTeam == 0 && ballHorizSpd < 16.5 && ball.y <= GK_HOLD_CATCH_HEIGHT) {
+        boolean outwardOwnClear = SoccerPossessionState.shouldSkipGkBoxPickup(ball.vu, self.team, ball.lastTouchTeam);
+        if (ballInSmallBox && !outwardOwnClear && ball.carrierTeam == 0
+                && ballHorizSpd < 16.5 && ball.y <= GK_HOLD_CATCH_HEIGHT) {
             boolean catchNow = ballDist <= GK_HOLD_CATCH_RADIUS;
             return makeOrder(ball.u, ball.w, gkCap, true, false,
                     KickIntent.NONE, ball.u - self.u, ball.w - self.w,

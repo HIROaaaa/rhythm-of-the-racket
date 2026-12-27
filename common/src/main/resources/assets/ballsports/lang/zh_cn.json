@@ -2420,7 +2420,11 @@
   "gui.ballsports.scoreboard.soccer_duration_apply": "应用",
   "gui.ballsports.soccer_lineup.title": "足球队员位置配置",
   "gui.ballsports.soccer_lineup.header": "位置配置 - %s",
-  "gui.ballsports.soccer_lineup.hint": "点击槽位轮换队员（同队冲突自动互换）",
+  "gui.ballsports.soccer_lineup.hint": "点击位置选择未分配队员，点右侧 × 清空回自动",
+  "gui.ballsports.soccer_lineup.picker_title": "选择队员 - %s %s",
+  "gui.ballsports.soccer_lineup.picker_empty": "暂无未分配队员",
+  "gui.ballsports.soccer_lineup.picker_close": "关闭",
+  "gui.ballsports.soccer_lineup.clear_tip": "清除该位置配置（恢复自动）",
   "gui.ballsports.soccer_lineup.auto_fill": "自动分配",
   "gui.ballsports.soccer_lineup.back": "返回记分牌",
   "gui.ballsports.soccer_lineup.tag_player": "[玩家]",
@@ -2433,5 +2437,10 @@
   "gui.ballsports.soccer_lineup.slot_rdf": "右后卫",
   "gui.ballsports.soccer_lineup.slot_lmf": "左前卫",
   "gui.ballsports.soccer_lineup.slot_rmf": "右前卫",
-  "gui.ballsports.soccer_lineup.slot_pen_kicker": "主罚手"
+  "gui.ballsports.soccer_lineup.slot_pen_kicker": "主罚手",
+  "hud.ballsports.soccer.intro_toss_flipping": "正在猜硬币决定开球权…",
+  "hud.ballsports.soccer.intro_toss_red": "红方赢得开球权！",
+  "hud.ballsports.soccer.intro_toss_blue": "蓝方赢得开球权！",
+  "hud.ballsports.soccer.intro_ready_hint": "全员就位，即将开球",
+  "hud.ballsports.soccer.intro_go": "开球！"
 }

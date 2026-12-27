@@ -397,6 +397,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			nbt.putUuid("NoRulesLockedSrv", this.noRulesLockedServerUuid);
 		}
 		if (isSoccerMode()) {
+			reconcileSoccerPlayerIds();
 			if (this.soccerPitchCenter != null) {
 				nbt.putLong("SoccerPitchCenter", this.soccerPitchCenter.asLong());
 			}
@@ -952,7 +953,65 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isSoccerMemberPlayer(UUID id) {
-		return id != null && this.soccerPlayerIds.contains(id);
+		if (id == null) {
+			return false;
+		}
+		if (this.soccerPlayerIds.contains(id)) {
+			return true;
+		}
+		if (this.world != null) {
+			if (this.world.getPlayerByUuid(id) != null) {
+				return true;
+			}
+			if (this.world instanceof ServerWorld) {
+				net.minecraft.server.MinecraftServer server = ((ServerWorld) this.world).getServer();
+				if (server != null && server.getPlayerManager().getPlayer(id) != null) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Repairs legacy/desynced soccerPlayerIds against live server players and entities before syncing or starting. */
+	public boolean reconcileSoccerPlayerIds() {
+		if (!(this.world instanceof ServerWorld)) {
+			return false;
+		}
+		ServerWorld sw = (ServerWorld) this.world;
+		net.minecraft.server.MinecraftServer server = sw.getServer();
+		boolean changed = false;
+		for (int t = 0; t < 2; t++) {
+			List<UUID> ids = (t == 0) ? this.soccerRedIds : this.soccerBlueIds;
+			for (int i = 0; i < ids.size(); i++) {
+				UUID uid = ids.get(i);
+				if (uid == null) continue;
+				boolean isLivePlayer = (server != null && server.getPlayerManager().getPlayer(uid) != null)
+						|| (sw.getPlayerByUuid(uid) != null);
+				if (isLivePlayer) {
+					if (this.soccerPlayerIds.add(uid)) {
+						changed = true;
+					}
+				} else {
+					Entity ent = sw.getEntity(uid);
+					if (ent != null && !(ent instanceof PlayerEntity)) {
+						if (this.soccerPlayerIds.remove(uid)) {
+							changed = true;
+						}
+					}
+				}
+			}
+		}
+		return changed;
+	}
+
+	public void syncSoccerState() {
+		if (!isSoccerMode() || !(this.world instanceof ServerWorld)) {
+			return;
+		}
+		reconcileSoccerPlayerIds();
+		pruneSoccerLineups();
+		sync();
 	}
 
 	public String getSoccerMemberName(boolean red, UUID id) {
@@ -1139,6 +1198,17 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	public int getSoccerTeamCap() {
 		return this.matchMode == ScoreboardMatchMode.SOCCER_5V5 ? 5 : 3;
+	}
+
+	/** Shootouts accept a full roster even though only two positions are assigned. */
+	public static boolean exceedsSoccerTeamLimit(int matchMode, int size) {
+		int limit = matchMode == ScoreboardMatchMode.SOCCER_PENALTY
+				? SOCCER_MAX_TEAM_SIZE : soccerLineupSlotsForMode(matchMode).length;
+		return size > limit;
+	}
+
+	public boolean isSoccerRosterOverCapacity() {
+		return exceedsSoccerTeamLimit(this.matchMode, Math.max(this.soccerRedIds.size(), this.soccerBlueIds.size()));
 	}
 
 	public int getSoccerTeamCount(boolean red) {
@@ -3028,7 +3098,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (targetIds.contains(uid)) {
 			removeFromSoccerTeam(uid);
 		} else {
-			if (targetIds.size() >= SOCCER_MAX_TEAM_SIZE) {
+			if (exceedsSoccerTeamLimit(this.matchMode, targetIds.size() + 1)) {
 				player.sendMessage(Text.translatable("message.ballsports.soccer.team_full").formatted(Formatting.YELLOW), true);
 				return;
 			}
@@ -3104,6 +3174,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		targetIds.add(chosen.getUuid());
 		targetNames.add(chosen.getDisplayName().getString());
 		this.soccerPlayerIds.remove(chosen.getUuid());
+		reconcileSoccerPlayerIds();
 		pruneSoccerLineups();
 		if (red) this.readyA = false;
 		else this.readyB = false;
@@ -3166,6 +3237,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				added++;
 			}
 		}
+		reconcileSoccerPlayerIds();
 		pruneSoccerLineups();
 		if (red) this.readyA = false;
 		else this.readyB = false;
@@ -3198,7 +3270,9 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				this.readyA = false;
 				this.readyB = false;
 				if (actor != null) {
-					actor.sendMessage(Text.translatable("message.ballsports.soccer.roster_empty").formatted(Formatting.YELLOW), true);
+					actor.sendMessage(Text.translatable(isSoccerRosterOverCapacity()
+							? "message.ballsports.soccer.team_full" : "message.ballsports.soccer.roster_empty")
+							.formatted(Formatting.YELLOW), true);
 				}
 			}
 		}
@@ -3227,13 +3301,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	private boolean tryStartSoccerMatch(ServerWorld world) {
-		if (this.soccerRedIds.isEmpty() && this.soccerBlueIds.isEmpty()) {
+		if (isSoccerRosterOverCapacity() || (this.soccerRedIds.isEmpty() && this.soccerBlueIds.isEmpty())) {
 			return false;
 		}
 		SoccerBoardBridge bridge = soccerBoardBridge;
 		if (bridge == null) {
 			return false;
 		}
+		reconcileSoccerPlayerIds();
 		pruneSoccerLineups();
 		boolean started = bridge.startMatch(world, this, this.soccerPitchCenter, this.soccerPitchAlongX,
 				this.soccerPitchPreset, this.matchMode,

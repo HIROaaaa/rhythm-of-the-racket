@@ -87,6 +87,20 @@ public final class SoccerHud {
                 ctx.drawCenteredTextWithShadow(mc.textRenderer,
                         Text.translatable(winKey).formatted(Formatting.GOLD, Formatting.BOLD),
                         centerX, topY + 22, 0xFFFFD86B);
+            } else if (phase == SoccerMatchMode.Phase.INTRO_TOSS
+                    && (modeId == SoccerMatchMode.Mode.MATCH_3V3.id || modeId == SoccerMatchMode.Mode.MATCH_5V5.id)) {
+                renderIntroTossBanner(ctx, mc, centerX, topY + 24,
+                        SoccerMatchMode.unpackIntroMeta(meta) != 0,
+                        SoccerMatchMode.unpackBlueTurn(meta));
+            } else if (phase == SoccerMatchMode.Phase.INTRO_COUNTDOWN
+                    && (modeId == SoccerMatchMode.Mode.MATCH_3V3.id || modeId == SoccerMatchMode.Mode.MATCH_5V5.id)) {
+                boolean blueKickoff = SoccerMatchMode.unpackBlueTurn(meta);
+                String koKey = blueKickoff ? "hud.ballsports.soccer.kickoff_blue" : "hud.ballsports.soccer.kickoff_red";
+                ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                        Text.translatable(koKey).formatted(Formatting.BOLD),
+                        centerX, topY + 22, blueKickoff ? 0xFF7DD3FC : 0xFFFCA5A5);
+                int countVal = Math.max(1, Math.min(3, SoccerMatchMode.unpackIntroMeta(meta)));
+                renderIntroCountdownCenter(ctx, mc, centerX, countVal);
             } else if (ball.isGoalLocked()) {
                 ctx.drawCenteredTextWithShadow(mc.textRenderer,
                         Text.translatable("hud.ballsports.soccer.goal").formatted(Formatting.GOLD, Formatting.BOLD),
@@ -136,6 +150,10 @@ public final class SoccerHud {
                     subColor = blueTurn ? 0xFF7DD3FC : 0xFFFCA5A5;
                 }
                 ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.translatable(subKey), centerX, topY + 22, subColor);
+            }
+            if (SoccerIntroCamera.goBannerTicks() > 0 && phase != SoccerMatchMode.Phase.INTRO_TOSS
+                    && phase != SoccerMatchMode.Phase.INTRO_COUNTDOWN) {
+                renderIntroGoBanner(ctx, mc, centerX);
             }
         }
 
@@ -193,7 +211,7 @@ public final class SoccerHud {
             int infoY = SoccerClient.isCharging() ? barY - 22 : barY - 2;
             ctx.drawCenteredTextWithShadow(mc.textRenderer, info, centerX, infoY, modeColor);
 
-            if (!SoccerClient.isCharging()) {
+            if (!SoccerClient.isCharging() && !SoccerClient.isPreMatchMovementLocked(mc)) {
                 String hintKey = null;
                 int hintColor = 0xFF94A3B8;
                 if (SoccerClient.isTargetingScoreboard(mc)) {
@@ -229,6 +247,62 @@ public final class SoccerHud {
             }
         }
         return true;
+    }
+
+    private static void renderIntroTossBanner(DrawContext ctx, MinecraftClient mc, int centerX, int y,
+                                              boolean revealed, boolean blueWinner) {
+        long tick = mc.world != null ? mc.world.getTime() : 0L;
+        int bannerW = 176;
+        int bannerH = 22;
+        int bx = centerX - bannerW / 2;
+        int borderColor = revealed ? (blueWinner ? 0xFF38BDF8 : 0xFFE5484D) : 0xFFFACC15;
+        ctx.fill(bx - 1, y - 1, bx + bannerW + 1, y + bannerH + 1, 0xEA0B0E15);
+        ctx.fill(bx, y, bx + bannerW, y + bannerH, 0xDF161C28);
+        ctx.drawBorder(bx, y, bannerW, bannerH, borderColor);
+
+        if (!revealed) {
+            int frame = (int) ((tick / 3L) & 3L);
+            String coinGlyph = frame == 0 ? "●" : (frame == 1 ? "◎" : (frame == 2 ? "○" : "◉"));
+            int coinCol = (frame & 1) == 0 ? 0xFFFDE047 : 0xFFE2E8F0;
+            Text msg = Text.literal(coinGlyph + " ")
+                    .formatted(Formatting.BOLD)
+                    .append(Text.translatable("hud.ballsports.soccer.intro_toss_flipping"));
+            ctx.drawCenteredTextWithShadow(mc.textRenderer, msg, centerX, y + 7, coinCol);
+        } else {
+            String winKey = blueWinner ? "hud.ballsports.soccer.intro_toss_blue" : "hud.ballsports.soccer.intro_toss_red";
+            int textCol = blueWinner ? 0xFF7DD3FC : 0xFFFCA5A5;
+            Text msg = Text.literal("● ")
+                    .formatted(Formatting.GOLD, Formatting.BOLD)
+                    .append(Text.translatable(winKey).formatted(Formatting.BOLD));
+            ctx.drawCenteredTextWithShadow(mc.textRenderer, msg, centerX, y + 7, textCol);
+        }
+    }
+
+    private static void renderIntroCountdownCenter(DrawContext ctx, MinecraftClient mc, int centerX, int number) {
+        int cy = Math.max(58, mc.getWindow().getScaledHeight() / 2 - 34);
+        int color = number >= 3 ? 0xFFFDE047 : (number == 2 ? 0xFFFB923C : 0xFFF87171);
+        float scale = 2.6F;
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(centerX, cy, 0.0F);
+        ctx.getMatrices().scale(scale, scale, 1.0F);
+        ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                Text.literal(String.valueOf(number)).formatted(Formatting.BOLD), 0, -4, color);
+        ctx.getMatrices().pop();
+        ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                Text.translatable("hud.ballsports.soccer.intro_ready_hint"),
+                centerX, cy + 20, 0xFFE2E8F0);
+    }
+
+    private static void renderIntroGoBanner(DrawContext ctx, MinecraftClient mc, int centerX) {
+        int cy = Math.max(58, mc.getWindow().getScaledHeight() / 2 - 34);
+        float scale = 2.2F;
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(centerX, cy, 0.0F);
+        ctx.getMatrices().scale(scale, scale, 1.0F);
+        ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                Text.translatable("hud.ballsports.soccer.intro_go").formatted(Formatting.BOLD),
+                0, -4, 0xFF4ADE80);
+        ctx.getMatrices().pop();
     }
 
     private static String formatOneDecimal(double value) {

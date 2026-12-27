@@ -106,6 +106,110 @@ public final class SoccerTacticalController {
         return new Role[]{Role.LMF, Role.RMF, Role.LDF, Role.RDF, Role.GK};
     }
 
+    /**
+     * Authoritative team role resolver honoring every configured manual slot (for BOTH human players and maids)
+     * strictly first, filtering out offline/missing UUIDs, and auto-filling only unassigned live members without
+     * ever duplicating GK or stealing a human player's configured position.
+     */
+    public static Map<UUID, Role> resolveTeamRoles(List<UUID> liveIds,
+                                                   java.util.Set<UUID> playerIds,
+                                                   Map<String, UUID> configuredLineup,
+                                                   boolean is5v5,
+                                                   boolean penaltyMode) {
+        Map<UUID, Role> result = new java.util.LinkedHashMap<UUID, Role>();
+        if (liveIds == null || liveIds.isEmpty()) {
+            return result;
+        }
+        java.util.Set<UUID> liveSet = new java.util.HashSet<UUID>(liveIds);
+        java.util.Set<Role> claimedRoles = new java.util.HashSet<Role>();
+
+        // Pass 1: Strictly apply every configured manual assignment for live members.
+        if (configuredLineup != null && !configuredLineup.isEmpty()) {
+            for (Map.Entry<String, UUID> entry : configuredLineup.entrySet()) {
+                String key = entry.getKey();
+                UUID memberId = entry.getValue();
+                if (key == null || memberId == null || !liveSet.contains(memberId)) {
+                    continue;
+                }
+                Role parsed = Role.fromLineupKey(key);
+                if (parsed != null && !result.containsKey(memberId)) {
+                    result.put(memberId, parsed);
+                    claimedRoles.add(parsed);
+                }
+            }
+        }
+
+        // Collect unassigned live members sorted with human players first (so auto players take attacking slots).
+        List<UUID> unassigned = new ArrayList<UUID>(liveIds.size());
+        for (int i = 0; i < liveIds.size(); i++) {
+            UUID id = liveIds.get(i);
+            if (id != null && !result.containsKey(id)) {
+                unassigned.add(id);
+            }
+        }
+        if (unassigned.isEmpty()) {
+            return result;
+        }
+        unassigned.sort((a, b) -> {
+            boolean pa = playerIds != null && playerIds.contains(a);
+            boolean pb = playerIds != null && playerIds.contains(b);
+            if (pa == pb) return 0;
+            return pa ? -1 : 1;
+        });
+
+        boolean hasGk = claimedRoles.contains(Role.GK);
+        // Reserve GK for the last unassigned member when team has >= 2 total live members and GK is not yet claimed.
+        UUID autoGkId = null;
+        if (!hasGk && liveIds.size() >= 2) {
+            autoGkId = unassigned.remove(unassigned.size() - 1);
+            result.put(autoGkId, Role.GK);
+            claimedRoles.add(Role.GK);
+        }
+
+        // Build ordered remaining outfield role pool aligned to the active match mode's slot schema.
+        Role[] modeOutfieldOrder;
+        if (is5v5) {
+            modeOutfieldOrder = new Role[]{Role.LMF, Role.RMF, Role.LDF, Role.RDF, Role.FW, Role.DF};
+        } else if (penaltyMode) {
+            modeOutfieldOrder = new Role[]{Role.FW, Role.DF, Role.LMF, Role.RMF};
+        } else {
+            modeOutfieldOrder = new Role[]{Role.FW, Role.DF, Role.LMF, Role.RMF};
+        }
+        List<Role> availableOutfield = new ArrayList<Role>(modeOutfieldOrder.length);
+        for (int i = 0; i < modeOutfieldOrder.length; i++) {
+            Role r = modeOutfieldOrder[i];
+            if (!claimedRoles.contains(r)) {
+                availableOutfield.add(r);
+            }
+        }
+        for (int i = 0; i < unassigned.size(); i++) {
+            UUID id = unassigned.get(i);
+            Role chosen = i < availableOutfield.size() ? availableOutfield.get(i) : Role.FW;
+            result.put(id, chosen);
+            claimedRoles.add(chosen);
+        }
+        return result;
+    }
+
+    /**
+     * Authoritative kickoff taker selector honoring configured positions:
+     * FW/LFW/RFW -> LMF/RMF -> DF/LDF/RDF -> GK (last resort for 1-person GK-only team).
+     * Within the same role tier, human players take precedence over maids.
+     */
+    public static int kickoffTakerPriority(Role role, boolean isPlayer) {
+        int tier;
+        if (role == null || role.isForward()) {
+            tier = 0;
+        } else if (role.isMidfielder()) {
+            tier = 1;
+        } else if (role.isDefender()) {
+            tier = 2;
+        } else {
+            tier = 3; // GK
+        }
+        return tier * 2 + (isPlayer ? 0 : 1);
+    }
+
     /** Registers a team-scoped pending pass reservation so the designated receiver meets the pass. */
     public void registerPendingPass(UUID passerId, UUID receiverId, int team,
                                     double targetU, double targetW,

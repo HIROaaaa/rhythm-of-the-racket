@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.soccer.core;
 
+import java.util.UUID;
+
 /**
  * Stage 2 soccer match state machine supporting:
  * - SANDBOX (free scoring & resets)
@@ -42,7 +44,9 @@ public final class SoccerMatchMode {
         FINISHED(6),
         KICKOFF_HOLD(7),
         OUT_WHISTLE(8),
-        SET_PIECE_HOLD(9);
+        SET_PIECE_HOLD(9),
+        INTRO_TOSS(10),
+        INTRO_COUNTDOWN(11);
 
         public final int id;
 
@@ -99,7 +103,9 @@ public final class SoccerMatchMode {
         NEXT_PENALTY_KICK,
         PENALTY_TIMEOUT_MISS,
         PENALTY_FLIGHT_MISS,
-        SET_PIECE_RESET
+        SET_PIECE_RESET,
+        INTRO_TOSS_TO_COUNTDOWN,
+        INTRO_KICKOFF_WHISTLE
     }
 
     public static final int MIN_MATCH_DURATION_SECONDS = 30;
@@ -113,6 +119,10 @@ public final class SoccerMatchMode {
     public static final int GOAL_LOCK_TICKS = 50;
     /** Max protection window (~3.0s) keeping scoring team outside center circle until conceding team touches ball. */
     public static final int KICKOFF_HOLD_TICKS = 60;
+    /** Pre-match coin-toss & panoramic intro orbit duration (~2.2s, match clock paused). */
+    public static final int INTRO_TOSS_TICKS = 44;
+    /** Pre-match 3-2-1 kickoff countdown duration (~3.0s, match clock paused, all actors locked). */
+    public static final int INTRO_COUNTDOWN_TICKS = 60;
     /** Brief whistle pause (~1.2s) after ball crosses touchline/endline before placing set piece. */
     public static final int OUT_WHISTLE_TICKS = 24;
     /** Max protection window (~3.5s) keeping opponents back during throw-in / corner / goal kick. */
@@ -127,6 +137,7 @@ public final class SoccerMatchMode {
     private int remainingTicks;
     private int goalLockTicks;
     private int kickoffHoldTicks;
+    private int introTicks;
     private int kickoffTeam = SoccerFieldSpec.TEAM_RED;
     private int lastScoringTeam = SoccerFieldSpec.TEAM_NONE;
 
@@ -146,6 +157,8 @@ public final class SoccerMatchMode {
     private int penRedAttempts;
     private int penBlueAttempts;
     private int currentTurnTeam = SoccerFieldSpec.TEAM_RED;
+    private UUID penaltyKicker;
+    private UUID penaltyKeeper;
     private int phaseTicks;
     private boolean suddenDeath;
     private PenaltyOutcome lastPenaltyOutcome = PenaltyOutcome.NONE;
@@ -159,7 +172,23 @@ public final class SoccerMatchMode {
     public int remainingSeconds() { return Math.max(0, (remainingTicks + 19) / 20); }
     public int goalLockTicks() { return goalLockTicks; }
     public int kickoffHoldTicks() { return kickoffHoldTicks; }
+    public int introTicksRemaining() { return introTicks; }
     public int kickoffTeam() { return kickoffTeam; }
+    public boolean isIntroToss() { return mode.isTeamMatch() && phase == Phase.INTRO_TOSS; }
+    public boolean isIntroCountdown() { return mode.isTeamMatch() && phase == Phase.INTRO_COUNTDOWN; }
+    public boolean isPreMatchIntro() {
+        return mode.isTeamMatch() && (phase == Phase.INTRO_TOSS || phase == Phase.INTRO_COUNTDOWN);
+    }
+    public boolean isMovementLocked() { return isPreMatchIntro(); }
+    public boolean introTossRevealed() { return phase == Phase.INTRO_TOSS && introTicks <= 18; }
+    public int introCountdownValue() {
+        if (phase != Phase.INTRO_COUNTDOWN || introTicks <= 0) {
+            return 0;
+        }
+        if (introTicks > 40) return 3;
+        if (introTicks > 20) return 2;
+        return 1;
+    }
     public boolean isKickoffHold() { return mode.isTeamMatch() && phase == Phase.KICKOFF_HOLD; }
     public boolean isOutWhistle() { return mode.isTeamMatch() && phase == Phase.OUT_WHISTLE; }
     public boolean isSetPieceHold() { return mode.isTeamMatch() && phase == Phase.SET_PIECE_HOLD; }
@@ -194,7 +223,33 @@ public final class SoccerMatchMode {
         return mode != Mode.SANDBOX && phase != Phase.IDLE && phase != Phase.FINISHED;
     }
 
+    public void setPenaltyParticipants(UUID kicker, UUID keeper) {
+        penaltyKicker = kicker;
+        penaltyKeeper = keeper;
+    }
+
+    /** Unrostered command matches and free play still accept walk-up players. */
+    public boolean allowsBallContact(UUID id, int team, boolean rostered) {
+        if (mode == Mode.SANDBOX) return true;
+        if (!isActive() || isPreMatchIntro() || isOutWhistle() || phase == Phase.GOAL_LOCK) return false;
+        boolean unknown = team == SoccerFieldSpec.TEAM_NONE;
+        if (unknown && rostered) return false;
+        if (mode == Mode.PENALTY_SHOOTOUT) {
+            return phase == Phase.PENALTY_AIMING && (unknown || team == currentTurnTeam)
+                    && (penaltyKicker == null || penaltyKicker.equals(id));
+        }
+        if (isKickoffHold()) return unknown || team == kickoffTeam;
+        if (isSetPieceHold()) return unknown || team == restartTeam;
+        return true;
+    }
+
+    public boolean allowsPenaltySave(UUID id) {
+        return mode != Mode.PENALTY_SHOOTOUT || (phase == Phase.PENALTY_IN_FLIGHT
+                && (penaltyKeeper == null || penaltyKeeper.equals(id)));
+    }
+
     public void resetToSandbox() {
+        setPenaltyParticipants(null, null);
         mode = Mode.SANDBOX;
         phase = Phase.IDLE;
         scoreRed = 0;
@@ -202,6 +257,7 @@ public final class SoccerMatchMode {
         remainingTicks = 0;
         goalLockTicks = 0;
         kickoffHoldTicks = 0;
+        introTicks = 0;
         kickoffTeam = SoccerFieldSpec.TEAM_RED;
         lastScoringTeam = SoccerFieldSpec.TEAM_NONE;
         restartType = RestartType.NONE;
@@ -232,12 +288,18 @@ public final class SoccerMatchMode {
     }
 
     public void startTeamMatch(Mode teamMode, int durationSeconds) {
+        startTeamMatch(teamMode, durationSeconds, SoccerFieldSpec.TEAM_RED);
+    }
+
+    public void startTeamMatch(Mode teamMode, int durationSeconds, int initialKickoffTeam) {
         resetToSandbox();
         mode = (teamMode == Mode.MATCH_5V5) ? Mode.MATCH_5V5 : Mode.MATCH_3V3;
-        kickoffTeam = SoccerFieldSpec.TEAM_RED;
+        kickoffTeam = (initialKickoffTeam == SoccerFieldSpec.TEAM_BLUE)
+                ? SoccerFieldSpec.TEAM_BLUE : SoccerFieldSpec.TEAM_RED;
         currentTurnTeam = kickoffTeam;
-        phase = Phase.KICKOFF_HOLD;
-        kickoffHoldTicks = KICKOFF_HOLD_TICKS;
+        phase = Phase.INTRO_TOSS;
+        introTicks = INTRO_TOSS_TICKS;
+        kickoffHoldTicks = 0;
         int sec = Math.max(MIN_MATCH_DURATION_SECONDS, Math.min(MAX_MATCH_DURATION_SECONDS, durationSeconds));
         remainingTicks = sec * 20;
     }
@@ -390,6 +452,26 @@ public final class SoccerMatchMode {
 
     public TickEvent tick() {
         if (mode.isTeamMatch()) {
+            if (phase == Phase.INTRO_TOSS) {
+                introTicks--;
+                if (introTicks <= 0) {
+                    phase = Phase.INTRO_COUNTDOWN;
+                    introTicks = INTRO_COUNTDOWN_TICKS;
+                    currentTurnTeam = kickoffTeam;
+                    return TickEvent.INTRO_TOSS_TO_COUNTDOWN;
+                }
+                return TickEvent.NONE;
+            }
+            if (phase == Phase.INTRO_COUNTDOWN) {
+                introTicks--;
+                if (introTicks <= 0) {
+                    phase = Phase.KICKOFF_HOLD;
+                    kickoffHoldTicks = KICKOFF_HOLD_TICKS;
+                    currentTurnTeam = kickoffTeam;
+                    return TickEvent.INTRO_KICKOFF_WHISTLE;
+                }
+                return TickEvent.NONE;
+            }
             if (phase == Phase.GOAL_LOCK) {
                 goalLockTicks--;
                 if (goalLockTicks <= 0) {
@@ -469,6 +551,7 @@ public final class SoccerMatchMode {
                     if (penRedAttempts >= regulationRounds && penBlueAttempts >= regulationRounds) {
                         suddenDeath = true;
                     }
+                    setPenaltyParticipants(null, null);
                     phase = Phase.PENALTY_AIMING;
                     phaseTicks = PENALTY_AIM_TIMEOUT_TICKS;
                     return TickEvent.NEXT_PENALTY_KICK;
@@ -500,6 +583,7 @@ public final class SoccerMatchMode {
      * bit  21     : phase id bit 3 (supports phases 0..15)
      * bits 22..23 : restartType (0=NONE, 1=THROW_IN, 2=CORNER_KICK, 3=GOAL_KICK)
      * bits 24..25 : timer seconds high 2 bits (13 bits total -> 0..8191s, safely covering 3600s / 60:00)
+     * bits 26..29 : intro ceremony value (INTRO_TOSS: 0=flipping, 1=revealed; INTRO_COUNTDOWN: 3/2/1)
      */
     public int packHudMeta() {
         int timerVal = mode == Mode.PENALTY_SHOOTOUT
@@ -520,6 +604,13 @@ public final class SoccerMatchMode {
         val |= (w & 0x3) << 16;
         val |= (lastPenaltyOutcome.id & 0x7) << 18;
         val |= (restartType.id & 0x3) << 22;
+        int introMeta = 0;
+        if (phase == Phase.INTRO_TOSS) {
+            introMeta = introTossRevealed() ? 1 : 0;
+        } else if (phase == Phase.INTRO_COUNTDOWN) {
+            introMeta = introCountdownValue();
+        }
+        val |= (introMeta & 0xF) << 26;
         return val;
     }
 
@@ -538,4 +629,5 @@ public final class SoccerMatchMode {
     }
     public static int unpackPenaltyOutcome(int meta) { return (meta >>> 18) & 0x7; }
     public static RestartType unpackRestartType(int meta) { return RestartType.byId((meta >>> 22) & 0x3); }
+    public static int unpackIntroMeta(int meta) { return (meta >>> 26) & 0xF; }
 }

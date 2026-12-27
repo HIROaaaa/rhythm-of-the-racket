@@ -198,9 +198,15 @@ public final class SoccerClient {
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
                 if (!active || mc.world == null) {
-                    if (rosterBallId == ballId || !active) {
+                    if (rosterBallId == ballId || mc.world == null) {
                         clearRoster();
                     }
+                    return;
+                }
+                // A nearby match also broadcasts to spectators. Keep the local player's own roster.
+                if (ballId != rosterBallId && mc.player != null
+                        && participantBallId(mc.player.getId(), mc.world.getTime()) >= 0
+                        && mc.world.getEntityById(rosterBallId) != null) {
                     return;
                 }
                 rosterBallId = ballId;
@@ -209,6 +215,23 @@ public final class SoccerClient {
                 blueTeamEntityIds = blues;
                 rosterExpireTick = mc.world.getTime() + ROSTER_STALE_TICKS;
             });
+        });
+
+        BallSportsServices.client().registerS2C(Soccer.INTRO_CHANNEL, buf -> {
+            int ballId = buf.readVarInt();
+            boolean active = buf.readBoolean();
+            double ox = active ? buf.readDouble() : 0.0;
+            double oy = active ? buf.readDouble() : 0.0;
+            double oz = active ? buf.readDouble() : 0.0;
+            boolean alongX = !active || buf.readBoolean();
+            float halfLen = active ? buf.readFloat() : 22.0F;
+            float halfWid = active ? buf.readFloat() : 14.0F;
+            byte koTeam = active ? buf.readByte() : (byte) SoccerFieldSpec.TEAM_RED;
+            int tossTicks = active ? buf.readVarInt() : SoccerMatchMode.INTRO_TOSS_TICKS;
+            int countdownTicks = active ? buf.readVarInt() : SoccerMatchMode.INTRO_COUNTDOWN_TICKS;
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> SoccerIntroCamera.onServerIntro(
+                    mc, ballId, active, ox, oy, oz, alongX, halfLen, halfWid, koTeam, tossTicks, countdownTicks));
         });
 
         BallSportsServices.client().registerEndClientTick(SoccerClient::tick);
@@ -236,6 +259,7 @@ public final class SoccerClient {
         }
         SoccerAnimationState.clear();
         SoccerCloseupCamera.reset();
+        SoccerIntroCamera.reset();
         clearRoster();
     }
 
@@ -264,6 +288,10 @@ public final class SoccerClient {
     /** Returns true if an entity (player or maid) is currently participating in the active synced soccer match. */
     public static boolean isMatchParticipantEntity(int entityId) {
         return teamOfClientEntity(entityId) != SoccerFieldSpec.TEAM_NONE;
+    }
+
+    static int participantBallId(int entityId, long nowTick) {
+        return nowTick <= rosterExpireTick && isMatchParticipantEntity(entityId) ? rosterBallId : -1;
     }
 
     /** Pure logic predicate (unit-testable) deciding whether {@code targetId} gets client-only teammate glow. */
@@ -400,6 +428,36 @@ public final class SoccerClient {
         return shouldPassThroughBlockClass(block != null ? block.getClass() : null, blockEntity != null);
     }
 
+    /** Pure decision gate deciding whether local player WASD/jump should be silently locked during pre-match intro. */
+    public static boolean shouldLockPreMatchMovement(byte matchModeId, int matchHudMeta, boolean isMatchParticipant) {
+        if (!isMatchParticipant) {
+            return false;
+        }
+        if (matchModeId != SoccerMatchMode.Mode.MATCH_3V3.id
+                && matchModeId != SoccerMatchMode.Mode.MATCH_5V5.id) {
+            return false;
+        }
+        SoccerMatchMode.Phase phase = SoccerMatchMode.unpackPhase(matchHudMeta);
+        return phase == SoccerMatchMode.Phase.INTRO_TOSS || phase == SoccerMatchMode.Phase.INTRO_COUNTDOWN;
+    }
+
+    /** Client check invoked by KeyboardInputMixin to silently suppress WASD/jump without affecting look or ESC. */
+    public static boolean isPreMatchMovementLocked(MinecraftClient mc) {
+        if (mc == null || mc.player == null || mc.world == null || mc.player.isSpectator()) {
+            return false;
+        }
+        int ballId = participantBallId(mc.player.getId(), mc.world.getTime());
+        if (ballId < 0) {
+            return false;
+        }
+        Entity entity = mc.world.getEntityById(ballId);
+        if (!(entity instanceof SoccerBallEntity) || !entity.isAlive()) {
+            return false;
+        }
+        SoccerBallEntity ball = (SoccerBallEntity) entity;
+        return shouldLockPreMatchMovement(ball.matchModeId(), ball.matchHudMeta(), true);
+    }
+
     /** Pure decision gate for bare-handed off-ball RMB context calls (never intercepts post-match or interactive blocks). */
     public static boolean shouldInterceptContextCall(byte matchModeId, int matchHudMeta,
                                                      boolean targetingInteractableBlock) {
@@ -411,7 +469,10 @@ public final class SoccerClient {
             return false;
         }
         SoccerMatchMode.Phase phase = SoccerMatchMode.unpackPhase(matchHudMeta);
-        return phase != SoccerMatchMode.Phase.IDLE && phase != SoccerMatchMode.Phase.FINISHED;
+        return phase != SoccerMatchMode.Phase.IDLE
+                && phase != SoccerMatchMode.Phase.FINISHED
+                && phase != SoccerMatchMode.Phase.INTRO_TOSS
+                && phase != SoccerMatchMode.Phase.INTRO_COUNTDOWN;
     }
 
     public static boolean isTargetingInteractableBlock(MinecraftClient mc) {
@@ -548,6 +609,9 @@ public final class SoccerClient {
         if (mc == null || mc.player == null || mc.currentScreen != null) {
             return false;
         }
+        if (isPreMatchMovementLocked(mc)) {
+            return true;
+        }
         if (mc.player.getMainHandStack().isOf(Soccer.PITCH_BUILDER)) {
             if (togglePresetCooldown <= 0) {
                 togglePresetCooldown = 6;
@@ -627,6 +691,9 @@ public final class SoccerClient {
         if (isTargetingInteractableBlock(mc)) {
             return false;
         }
+        if (isPreMatchMovementLocked(mc)) {
+            return true;
+        }
         // Let SoccerBallItem and SoccerPitchBuilderItem run their own right-click reset/build/place actions!
         if (Soccer.isSoccerItem(mc.player)) {
             return false;
@@ -684,23 +751,16 @@ public final class SoccerClient {
             gkDiveCooldown--;
         }
         if (mc == null || mc.player == null || mc.world == null || mc.currentScreen != null) {
-            if (remoteChargeSent && mc != null && mc.player != null) {
-                SoccerAnimationState.setCharge(mc.player.getId(), false, 0.0F, true,
-                        mc.world != null ? mc.world.getTime() : 0L);
-                sendRawAction(mc, -1, Soccer.ACTION_CHARGE_SYNC, -1.0F, 0.0F);
-                remoteChargeSent = false;
-            }
-            chargingShoot = false;
-            chargingLob = false;
-            chargingPass = false;
-            chargeTicks = 0;
+            tickCharge(mc, true);
             cachedHudBall = null;
             cachedActive = false;
             prevYaw = Float.NaN;
             SoccerCloseupCamera.reset();
+            SoccerIntroCamera.tick(mc);
             return;
         }
         SoccerCloseupCamera.tick(mc);
+        SoccerIntroCamera.tick(mc);
 
         SoccerBallEntity nearby = Soccer.findNearbyBall(mc.player, 76.0);
         cachedHudBall = nearby;
@@ -734,6 +794,27 @@ public final class SoccerClient {
         }
         prevYaw = curYaw;
 
+        tickCharge(mc, isPreMatchMovementLocked(mc));
+    }
+
+    private static void tickCharge(MinecraftClient mc, boolean blocked) {
+        if (blocked) {
+            if (remoteChargeSent && mc != null && mc.player != null) {
+                SoccerAnimationState.setCharge(mc.player.getId(), false, 0.0F, true,
+                        mc.world != null ? mc.world.getTime() : 0L);
+                sendRawAction(mc, -1, Soccer.ACTION_CHARGE_SYNC, -1.0F, 0.0F);
+            }
+            remoteChargeSent = false;
+            chargingShoot = false;
+            chargingLob = false;
+            chargingPass = false;
+            chargeTicks = 0;
+            targetBallId = -1;
+            return;
+        }
+        if (!isCharging() && !remoteChargeSent) {
+            return;
+        }
         long nowTick = mc.world.getTime();
         if (chargingShoot || chargingLob) {
             int cap = chargingLob ? LOB_MAX_CHARGE_TICKS : SHOOT_MAX_CHARGE_TICKS;

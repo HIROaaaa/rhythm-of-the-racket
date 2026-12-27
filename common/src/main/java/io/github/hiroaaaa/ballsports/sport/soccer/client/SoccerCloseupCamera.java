@@ -351,7 +351,7 @@ public final class SoccerCloseupCamera {
     }
 
     public static boolean isActive() {
-        return STATE.isActive();
+        return STATE.isActive() || SoccerIntroCamera.isCameraActive();
     }
 
     public static boolean isSlowMoActiveForBall(int ballEntityId) {
@@ -495,7 +495,8 @@ public final class SoccerCloseupCamera {
                                                        Vec3d vanillaPos, float vanillaYaw, float vanillaPitch,
                                                        float tickDelta) {
         if (!STATE.isActive()) {
-            return null;
+            return SoccerIntroCamera.computeCameraOverride(
+                    area, focusedEntity, vanillaPos, vanillaYaw, vanillaPitch, tickDelta);
         }
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.world == null || mc.player == null || mc.currentScreen != null

@@ -54,6 +54,10 @@ public class SoccerGkAndLineupTest {
         // SoccerMatchMode 3600s (72,000 ticks) pack/unpack without 11-bit (2047) truncation & full countdown to 0!
         SoccerMatchMode m = new SoccerMatchMode();
         m.startMatch5v5(3600);
+        assertEquals(SoccerMatchMode.Phase.INTRO_TOSS, m.phase());
+        for (int t = 0; t < SoccerMatchMode.INTRO_TOSS_TICKS + SoccerMatchMode.INTRO_COUNTDOWN_TICKS; t++) {
+            m.tick();
+        }
         assertEquals(3600, m.remainingSeconds());
         assertEquals(72000, m.remainingTicks());
         int packed3600 = m.packHudMeta();
@@ -119,7 +123,7 @@ public class SoccerGkAndLineupTest {
         assertFalse(pos.isGkHeld());
         assertTrue(ball.vu > 10.0 && ball.vy > 1.5 && ball.speed() <= SoccerPossessionState.MAX_KICK_SPEED);
 
-        // Re-enter GK_HOLD and test GK_PUNT soaring upfield drop-kick (strictly <= 34.5 m/s CCD limit).
+        // Re-enter GK_HOLD (advance past 28-tick anti-rehold window) and test GK_PUNT soaring upfield drop-kick!
         assertTrue(pos.enterGkHold(gk, SoccerFieldSpec.TEAM_RED, true, 80, ball, 200L));
         assertTrue(pos.executeGkPunt(gk, 1.0F, 1.0, 0.0, -10.0, ball, 220L));
         assertTrue(ball.speed() >= 22.0 && ball.speed() <= SoccerPossessionState.MAX_KICK_SPEED);
@@ -264,6 +268,129 @@ public class SoccerGkAndLineupTest {
         assertTrue(spec.isInsideOwnPenaltyBox(-spec.halfLength + 2.0, 0.0, SoccerFieldSpec.TEAM_RED));
         assertFalse(spec.isInsideOwnPenaltyBox(0.0, 0.0, SoccerFieldSpec.TEAM_RED));
         assertTrue(spec.isInsideOwnGoalBox(spec.halfLength - 1.5, 0.0, SoccerFieldSpec.TEAM_BLUE));
+
+        // Verify SoccerLineupScreen candidate-pool uniqueness filter, 'x' clear recovery, and Player/Maid tagging!
+        java.util.Map<String, UUID> uiLineup = new java.util.LinkedHashMap<String, UUID>();
+        List<UUID> fullRoster = java.util.Arrays.asList(player, maid1, maid2);
+        assertEquals(3, io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerLineupScreen
+                .availableCandidates(fullRoster, uiLineup).size());
+
+        // Assign player to GK -> player disappears immediately from candidate pool for all other slots!
+        assertTrue(ScoreboardBlockEntity.applySoccerLineupSlot(0, fullRoster, uiLineup, "GK", player));
+        List<UUID> afterGk = io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerLineupScreen
+                .availableCandidates(fullRoster, uiLineup);
+        assertEquals(2, afterGk.size());
+        assertFalse(afterGk.contains(player), "Assigned member must immediately vanish from candidate pool");
+        assertTrue(afterGk.contains(maid1) && afterGk.contains(maid2));
+
+        // Assign remaining two -> candidate pool becomes empty ("暂无未分配队员")!
+        assertTrue(ScoreboardBlockEntity.applySoccerLineupSlot(0, fullRoster, uiLineup, "DF", maid1));
+        assertTrue(ScoreboardBlockEntity.applySoccerLineupSlot(0, fullRoster, uiLineup, "FW", maid2));
+        assertTrue(io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerLineupScreen
+                .availableCandidates(fullRoster, uiLineup).isEmpty());
+
+        // Clear GK via 'x' (null) -> player immediately returns to candidate pool!
+        assertTrue(ScoreboardBlockEntity.applySoccerLineupSlot(0, fullRoster, uiLineup, "GK", null));
+        List<UUID> afterClear = io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerLineupScreen
+                .availableCandidates(fullRoster, uiLineup);
+        assertEquals(1, afterClear.size());
+        assertEquals(player, afterClear.get(0), "Cleared member must immediately return to candidate pool");
+
+        // Identity tagging helper: accurately identifies players even when board sync set is stale!
+        assertTrue(io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerLineupScreen.resolveIsPlayer(true, false));
+        assertTrue(io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerLineupScreen.resolveIsPlayer(false, true));
+        assertFalse(io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerLineupScreen.resolveIsPlayer(false, false));
+    }
+
+    @Test
+    void gkThrowAndPuntNeverReholdAcross20PhysicsTicksAndResetImmediatelyOnOpponentRebound() {
+        SoccerFieldSpec field = SoccerFieldSpec.localDefault();
+        UUID gk = UUID.randomUUID();
+        List<SoccerPhysics.Event> evs = new ArrayList<SoccerPhysics.Event>();
+        SoccerPhysics.Scratch sc = new SoccerPhysics.Scratch();
+
+        // 1. Test BOTH GK_THROW and GK_PUNT from GK_HOLD with real SoccerPhysics stepping 1..20 ticks!
+        for (boolean isPunt : new boolean[] { false, true }) {
+            SoccerPossessionState pos = new SoccerPossessionState();
+            SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+            double gkU = -field.halfLength + 1.5; // RED GK at -20.5
+            double gkW = 0.0;
+            ball.setPosition(gkU + 0.46, 1.0, gkW);
+            assertTrue(pos.enterGkHold(gk, SoccerFieldSpec.TEAM_RED, false, 48, ball, 100L));
+
+            boolean released = isPunt
+                    ? pos.executeGkPunt(gk, 0.80F, 1.0, 0.15, -10.0, ball, 110L, gkU, gkW)
+                    : pos.executeGkThrow(gk, 0.65F, 1.0, 0.12, -4.0, ball, 110L, gkU, gkW);
+            assertTrue(released);
+            assertFalse(pos.isGkHeld());
+            // Release point must be pushed cleanly forward 0.85..1.0m ahead of GK center!
+            double releaseDist = Math.hypot(ball.u - gkU, ball.w - gkW);
+            assertTrue(releaseDist >= 0.85 && releaseDist <= 1.05,
+                    "Ball must release 0.85..1.0m ahead of GK center, got " + releaseDist);
+            assertTrue(ball.vu > 8.0, "Ball must immediately receive outward velocity");
+            assertTrue(SoccerPossessionState.shouldSkipGkBoxPickup(ball.vu, SoccerFieldSpec.TEAM_RED, SoccerFieldSpec.TEAM_RED),
+                    "Fast outward own-team ball (> 4.5 m/s) must skip small-box active pickup");
+
+            double prevU = ball.u;
+            for (int t = 1; t <= 20; t++) {
+                long tick = 110L + t;
+                pos.tickClock(tick);
+                SoccerPhysics.stepTick(ball, field, true, true, evs, sc);
+                assertTrue(ball.u > prevU, "Ball must keep flying outward away from GK on tick " + t);
+                prevU = ball.u;
+                assertTrue(pos.isGkReholdIgnored(gk, tick), "GK must remain in 28-tick rehold ignore window on tick " + t);
+                assertFalse(pos.enterGkHold(gk, SoccerFieldSpec.TEAM_RED, false, 48, ball, tick),
+                        "GK MUST NEVER re-capture own throw/punt into GK_HOLD on tick " + t);
+                assertFalse(pos.canAcquire(gk, tick),
+                        "GK MUST NEVER re-acquire own throw/punt on tick " + t);
+            }
+
+            // 2. Opponent intercepts & shoots rebound back during ignore window -> clears immediately & GK catches!
+            pos.clearGkReholdIgnoreOnOpponentTouch(SoccerFieldSpec.TEAM_BLUE);
+            assertFalse(pos.isGkReholdIgnored(gk, 120L),
+                    "Opponent touch/deflection must immediately clear GK rehold ignore window");
+            ball.setPosition(gkU + 0.8, 0.7, 0.0);
+            ball.setVelocity(-12.0, 0.4, 0.0);
+            assertFalse(SoccerPossessionState.shouldSkipGkBoxPickup(ball.vu, SoccerFieldSpec.TEAM_RED, SoccerFieldSpec.TEAM_BLUE));
+            assertTrue(pos.enterGkHold(gk, SoccerFieldSpec.TEAM_RED, false, 48, ball, 121L),
+                    "GK must immediately be able to save & catch an opponent rebound!");
+        }
+    }
+
+    @Test
+    void soccerPlayerJoinsAndKickoffRespectTheSelectedTeamSize() throws Exception {
+        assertFalse(ScoreboardBlockEntity.exceedsSoccerTeamLimit(0, 3));
+        assertTrue(ScoreboardBlockEntity.exceedsSoccerTeamLimit(0, 4));
+        assertTrue(ScoreboardBlockEntity.exceedsSoccerTeamLimit(0, 5));
+        assertFalse(ScoreboardBlockEntity.exceedsSoccerTeamLimit(1, 5));
+        assertTrue(ScoreboardBlockEntity.exceedsSoccerTeamLimit(1, 6));
+        assertFalse(ScoreboardBlockEntity.exceedsSoccerTeamLimit(2, 5));
+        String board = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/core/match/ScoreboardBlockEntity.java")),
+                StandardCharsets.UTF_8);
+        String join = board.substring(board.indexOf("private void toggleSoccerPlayer("),
+                board.indexOf("public static double[] soccerScanHalfExtents("));
+        assertTrue(join.contains("exceedsSoccerTeamLimit(this.matchMode, targetIds.size() + 1)"),
+                "The 3v3 join path must reject a fourth member before transferring them");
+        String start = board.substring(board.indexOf("private boolean tryStartSoccerMatch("),
+                board.indexOf("private void removeFromSoccerTeam("));
+        assertTrue(start.contains("isSoccerRosterOverCapacity()"),
+                "Both ready buttons and commands must reject an oversized roster after changing mode");
+    }
+
+    @Test
+    void syncedModeChangeClosesPickerAndRebuildsTheLineup() throws Exception {
+        String screen = new String(Files.readAllBytes(resolveRepoFile(
+                "common/src/main/java/io/github/hiroaaaa/ballsports/sport/soccer/client/SoccerLineupScreen.java")),
+                StandardCharsets.UTF_8);
+        int changed = screen.indexOf("this.layoutMode != this.board.getMatchMode()");
+        assertTrue(changed >= 0, "Lineup rows must track mode changes while the screen is open");
+        int close = screen.indexOf("closePicker();", changed);
+        assertTrue(close > changed && screen.indexOf("soccerLineupSlotsForMode(", changed) > close,
+                "Dismiss the stale picker before rebuilding the mode-specific widgets");
+        assertTrue(screen.contains("clearAndInit();"));
+        assertTrue(screen.substring(screen.indexOf("public void render("),
+                screen.indexOf("private void renderSlotTooltips(")).contains("refreshLayoutIfChanged();"));
     }
 
     @Test

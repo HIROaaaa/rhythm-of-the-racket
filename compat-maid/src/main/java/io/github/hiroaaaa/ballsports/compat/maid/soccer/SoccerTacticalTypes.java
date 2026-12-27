@@ -148,17 +148,25 @@ public final class SoccerTacticalTypes {
         public final int carrierTeam; // 0 = loose, -1 = RED, +1 = BLUE
         public final boolean gkHeld;
         public final int gkHoldTeam;
+        public final int lastTouchTeam;
 
         public BallSnapshot(double u, double y, double w,
                             double vu, double vy, double vw,
                             UUID carrierId, int carrierTeam) {
-            this(u, y, w, vu, vy, vw, carrierId, carrierTeam, false, 0);
+            this(u, y, w, vu, vy, vw, carrierId, carrierTeam, false, 0, 0);
         }
 
         public BallSnapshot(double u, double y, double w,
                             double vu, double vy, double vw,
                             UUID carrierId, int carrierTeam,
                             boolean gkHeld, int gkHoldTeam) {
+            this(u, y, w, vu, vy, vw, carrierId, carrierTeam, gkHeld, gkHoldTeam, 0);
+        }
+
+        public BallSnapshot(double u, double y, double w,
+                            double vu, double vy, double vw,
+                            UUID carrierId, int carrierTeam,
+                            boolean gkHeld, int gkHoldTeam, int lastTouchTeam) {
             this.u = u;
             this.y = y;
             this.w = w;
@@ -169,6 +177,7 @@ public final class SoccerTacticalTypes {
             this.carrierTeam = carrierTeam;
             this.gkHeld = gkHeld;
             this.gkHoldTeam = gkHoldTeam;
+            this.lastTouchTeam = lastTouchTeam;
         }
     }
 

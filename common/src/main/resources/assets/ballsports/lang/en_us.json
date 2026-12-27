@@ -2420,7 +2420,11 @@
   "gui.ballsports.scoreboard.soccer_duration_apply": "Apply",
   "gui.ballsports.soccer_lineup.title": "Soccer Position Lineup",
   "gui.ballsports.soccer_lineup.header": "Lineup - %s",
-  "gui.ballsports.soccer_lineup.hint": "Click slot to assign member (auto-swaps conflicts)",
+  "gui.ballsports.soccer_lineup.hint": "Click a slot to pick an unassigned member; × clears to Auto",
+  "gui.ballsports.soccer_lineup.picker_title": "Select Member - %s %s",
+  "gui.ballsports.soccer_lineup.picker_empty": "No unassigned members",
+  "gui.ballsports.soccer_lineup.picker_close": "Close",
+  "gui.ballsports.soccer_lineup.clear_tip": "Clear slot (reset to Auto)",
   "gui.ballsports.soccer_lineup.auto_fill": "Auto Fill",
   "gui.ballsports.soccer_lineup.back": "Back",
   "gui.ballsports.soccer_lineup.tag_player": "[P]",
@@ -2433,5 +2437,10 @@
   "gui.ballsports.soccer_lineup.slot_rdf": "RDF",
   "gui.ballsports.soccer_lineup.slot_lmf": "LMF",
   "gui.ballsports.soccer_lineup.slot_rmf": "RMF",
-  "gui.ballsports.soccer_lineup.slot_pen_kicker": "Kicker"
+  "gui.ballsports.soccer_lineup.slot_pen_kicker": "Kicker",
+  "hud.ballsports.soccer.intro_toss_flipping": "Flipping coin for kickoff...",
+  "hud.ballsports.soccer.intro_toss_red": "Red wins kickoff!",
+  "hud.ballsports.soccer.intro_toss_blue": "Blue wins kickoff!",
+  "hud.ballsports.soccer.intro_ready_hint": "Players in position — get ready!",
+  "hud.ballsports.soccer.intro_go": "KICKOFF!"
 }
