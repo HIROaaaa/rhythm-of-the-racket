@@ -56,4 +56,19 @@ class AeroplaneChessAiTest {
         game.die=1;
         for (int i=0;i<30;i++) assertEquals(1,game.choose(MaidPingPongDifficulty.LUNATIC,random));
     }
+
+    @Test void opponentOnShortcutCrossingDoesNotIncreaseOwnLoss() {
+        game.start(15,0);
+        game.planes[0]=30;
+        game.planes[1]=32;
+        game.planes[4]=14;
+        game.roll(1,1);
+        assertTrue(game.advance(25));
+        assertEquals(0,game.choose(MaidPingPongDifficulty.GODLIKE,new Random(42)));
+        // The same reply hits our plane and a third colour's plane on the crossing.
+        game.planes[12]=52;
+        assertEquals(0,game.choose(MaidPingPongDifficulty.GODLIKE,new Random(42)));
+        game.move(0,26);
+        assertEquals((1<<0)|(1<<12),game.route(4,4).hits);
+    }
 }

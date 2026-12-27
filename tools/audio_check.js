@@ -13,14 +13,13 @@
  * Usage:
  *   node tools/audio_check.js [--dir <soundsDir>] [--sounds-json <path>] [--quiet]
  *
- * Note: discovers ffprobe from FFPROBE_PATH / FFPROBE_BIN / FFMPEG_DIR or system PATH.
+ * Parses a single Vorbis stream directly from the bytes already read for hashing.
  */
 'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { execFileSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_SOUNDS_DIR = path.join(ROOT, 'common', 'src', 'main', 'resources', 'assets', 'ballsports', 'sounds');
@@ -57,30 +56,6 @@ function parseArgs(argv) {
   return opts;
 }
 
-function canRun(bin) {
-  try {
-    execFileSync(bin, ['-version'], { stdio: 'ignore' });
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
-
-function resolveFfprobe() {
-  const exe = process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe';
-  for (const key of ['FFPROBE_PATH', 'FFPROBE_BIN']) {
-    const val = process.env[key];
-    if (val && fs.existsSync(val) && canRun(val)) return val;
-  }
-  if (process.env.FFMPEG_DIR) {
-    const cand = path.join(process.env.FFMPEG_DIR, exe);
-    if (fs.existsSync(cand) && canRun(cand)) return cand;
-  }
-  if (canRun('ffprobe')) return 'ffprobe';
-  console.error('ffprobe not found on PATH. Set FFPROBE_PATH or FFMPEG_DIR and retry.');
-  process.exit(1);
-}
-
 function walkOgg(dir, out) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, ent.name);
@@ -98,28 +73,67 @@ function isSfxPath(rel) {
   return SFX_DIRS.has(top);
 }
 
-function probe(ffprobe, filePath) {
-  const raw = execFileSync(ffprobe, [
-    '-v', 'error',
-    '-select_streams', 'a:0',
-    '-show_entries', 'stream=codec_name,sample_rate,channels:format=duration',
-    '-of', 'json',
-    filePath,
-  ], { encoding: 'utf8', maxBuffer: 1024 * 1024 });
-  const parsed = JSON.parse(raw);
-  const stream = parsed.streams && parsed.streams[0];
-  const fmt = parsed.format || {};
-  return {
-    codec: stream ? stream.codec_name : '',
-    sampleRate: stream ? Number(stream.sample_rate) : 0,
-    channels: stream ? Number(stream.channels) : 0,
-    duration: parseFloat(fmt.duration || '0') || 0,
-  };
+// Ogg uses the non-reflected CRC-32 polynomial, with the checksum field zeroed.
+const oggCrc = Uint32Array.from({ length: 256 }, (_, byte) => {
+  let crc = byte << 24;
+  for (let i = 0; i < 8; i++) crc = (crc << 1) ^ (crc < 0 ? 0x04c11db7 : 0);
+  return crc;
+});
+
+function probe(buf) {
+  let page = 0, sequence = 0, packets = 0, samples = 0;
+  let channels, sampleRate, serial, continued = false, eos = false;
+  while (page < buf.length) {
+    if (eos || page + 27 > buf.length || buf.readUInt32BE(page) !== 0x4f676753 || buf[page + 4] !== 0) {
+      throw new Error('Invalid or truncated Ogg page');
+    }
+    const flags = buf[page + 5];
+    const segments = buf[page + 26];
+    const body = page + 27 + segments;
+    if (!page) serial = buf.readUInt32LE(page + 14);
+    if (body > buf.length || (flags & ~7) || !!(flags & 2) !== (page === 0) ||
+        !!(flags & 1) !== continued || buf.readUInt32LE(page + 14) !== serial ||
+        buf.readUInt32LE(page + 18) !== sequence++) {
+      throw new Error('Invalid Ogg page sequence or stream');
+    }
+    let end = body;
+    for (let seg = page + 27; seg < body; seg++) {
+      const size = buf[seg];
+      if (!continued && packets < 3) {
+        if (size < 7 || buf[end] !== 1 + 2 * packets || buf.toString('latin1', end + 1, end + 7) !== 'vorbis') {
+          throw new Error('Missing Vorbis header packet');
+        }
+        if (packets === 0) {
+          if (size !== 30 || buf.readUInt32LE(end + 7) !== 0 || !(buf[end + 29] & 1)) {
+            throw new Error('Invalid Vorbis identification header');
+          }
+          channels = buf[end + 11];
+          sampleRate = buf.readUInt32LE(end + 12);
+        }
+      }
+      end += size;
+      continued = size === 255;
+      if (!continued) packets++;
+    }
+    if (end > buf.length) throw new Error('Truncated Ogg packet');
+    let crc = 0;
+    for (let i = page; i < end; i++) {
+      const byte = i >= page + 22 && i < page + 26 ? 0 : buf[i];
+      crc = (crc << 8) ^ oggCrc[(crc >>> 24) ^ byte];
+    }
+    if ((crc >>> 0) !== buf.readUInt32LE(page + 22)) throw new Error('Ogg CRC mismatch');
+    eos = !!(flags & 4);
+    if (eos) samples = Number(buf.readBigInt64LE(page + 6));
+    page = end;
+  }
+  if (!eos || continued || packets < 4 || !Number.isSafeInteger(samples) || samples <= 0 || !sampleRate) {
+    throw new Error('Incomplete Vorbis stream');
+  }
+  return { codec: 'vorbis', sampleRate, channels, duration: samples / sampleRate };
 }
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const ffprobe = resolveFfprobe();
 
   if (!fs.existsSync(opts.dir)) {
     console.error('Sounds directory not found: ' + opts.dir);
@@ -148,7 +162,7 @@ function main() {
 
     let meta;
     try {
-      meta = probe(ffprobe, filePath);
+      meta = probe(buf);
     } catch (err) {
       errors.push(`[probe-fail] ${rel}: ${err.message}`);
       continue;

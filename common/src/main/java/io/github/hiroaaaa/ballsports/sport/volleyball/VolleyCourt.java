@@ -16,6 +16,7 @@ public final class VolleyCourt {
     public final VolleyballRuleConfig rule;
     public final Vec3d center;
     public final boolean x;
+    private final BlockPos firstPost, lastPost;
 
     public VolleyCourt(Vec3d center, boolean x) {
         this(center,x,RULE);
@@ -25,6 +26,9 @@ public final class VolleyCourt {
         this.rule = rule;
         this.center = center;
         this.x = x;
+        int half = rule.width / 2 + 1;
+        this.firstPost = BlockPos.ofFloored(at(0,1,-half));
+        this.lastPost = BlockPos.ofFloored(at(0,1,half));
     }
 
     public double u(Vec3d p) { return x ? p.x - center.x : p.z - center.z; }
@@ -185,25 +189,24 @@ public final class VolleyCourt {
     }
 
     public boolean isLoaded(World world) {
-        int half = rule.width / 2 + 1;
-        for (int i = -half; i <= half; i++) {
-            BlockPos p = BlockPos.ofFloored(at(0, 1, i));
-            if (!world.isChunkLoaded(p)) return false;
-        }
-        return true;
+        // Both nets run along one axis and span ten blocks, so only the post chunks can be involved.
+        return world.isChunkLoaded(firstPost) && world.isChunkLoaded(lastPost);
     }
 
     public boolean intact(World world) {
-        if (!isLoaded(world)) return false;
-        for (int i = -rule.width / 2; i <= rule.width / 2; i++) {
-            BlockPos p = BlockPos.ofFloored(at(0, 1, i));
+        return isLoaded(world) && intactLoaded(world);
+    }
+
+    boolean intactLoaded(World world) {
+        BlockPos.Mutable p = new BlockPos.Mutable();
+        for (int i = 1; i <= rule.width / 2 * 2 + 1; i++) {
+            p.set(firstPost.getX() + (x ? 0 : i), firstPost.getY(), firstPost.getZ() + (x ? i : 0));
             if (!world.getBlockState(p).isOf(ModBlocks.VOLLEY_NET)
-                    || !world.getBlockState(p.up()).isOf(ModBlocks.VOLLEY_NET)
-                    || !world.getBlockState(p.down(2)).isOf(rule == BEACH ? ModBlocks.BEACH_SAND : ModBlocks.VOLLEY_FLOOR)) return false;
+                    || !world.getBlockState(p.move(Direction.UP)).isOf(ModBlocks.VOLLEY_NET)
+                    || !world.getBlockState(p.move(Direction.DOWN,3)).isOf(rule == BEACH ? ModBlocks.BEACH_SAND : ModBlocks.VOLLEY_FLOOR)) return false;
         }
-        int post = rule.width / 2 + 1;
-        return world.getBlockState(BlockPos.ofFloored(at(0,1,post))).isOf(ModBlocks.VOLLEY_POST)
-                && world.getBlockState(BlockPos.ofFloored(at(0,1,-post))).isOf(ModBlocks.VOLLEY_POST);
+        return world.getBlockState(firstPost).isOf(ModBlocks.VOLLEY_POST)
+                && world.getBlockState(lastPost).isOf(ModBlocks.VOLLEY_POST);
     }
 
     public static VolleyCourt find(World world, Vec3d pos) {

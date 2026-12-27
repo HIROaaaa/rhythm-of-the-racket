@@ -6,9 +6,18 @@ import static io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatc
 public final class VolleyMotion {
     public Vec3d previous, position, velocity, reception, landing;
     private Vec3d tracked;
+    private Vec3d projectedFrom, projectedVelocity;
+    private double projectedFloor, projectedWind;
     private float prevSpin, spin;
 
     public void project(Vec3d start, Vec3d initialVelocity, double floor, double wind) {
+        // Both defenders see the same flight unless it is deflected between their turns.
+        if (start.equals(projectedFrom) && initialVelocity.equals(projectedVelocity)
+                && floor == projectedFloor && wind == projectedWind) return;
+        projectedFrom = start;
+        projectedVelocity = initialVelocity;
+        projectedFloor = floor;
+        projectedWind = wind;
         double x = start.x, y = start.y, z = start.z;
         double vx = initialVelocity.x, vy = initialVelocity.y, vz = initialVelocity.z;
         double receiveY = floor + 1.65;

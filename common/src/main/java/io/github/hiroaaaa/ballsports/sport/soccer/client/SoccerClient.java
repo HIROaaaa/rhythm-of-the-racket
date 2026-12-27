@@ -510,6 +510,27 @@ public final class SoccerClient {
                 && ball.carrierEntityId() == mc.player.getId();
     }
 
+    /** The keeper cannot start a save on a stationary penalty, or the client spends the cooldown too soon. */
+    public static boolean allowsPenaltyInput(byte modeId, int meta, int team, boolean dive) {
+        if (modeId != SoccerMatchMode.Mode.PENALTY_SHOOTOUT.id) return true;
+        int attacking = SoccerMatchMode.unpackBlueTurn(meta) ? SoccerFieldSpec.TEAM_BLUE : SoccerFieldSpec.TEAM_RED;
+        SoccerMatchMode.Phase phase = SoccerMatchMode.unpackPhase(meta);
+        if (dive) return phase == SoccerMatchMode.Phase.PENALTY_IN_FLIGHT && team == -attacking;
+        return phase == SoccerMatchMode.Phase.PENALTY_AIMING
+                && (team == SoccerFieldSpec.TEAM_NONE || team == attacking);
+    }
+
+    private static int localBallTeam(MinecraftClient mc, SoccerBallEntity ball) {
+        return rosterBallId == ball.getId() && mc.world != null && mc.world.getTime() <= rosterExpireTick
+                ? teamOfClientEntity(mc.player.getId()) : SoccerFieldSpec.TEAM_NONE;
+    }
+
+    static boolean canKick(MinecraftClient mc, SoccerBallEntity ball) {
+        byte modeId = ball.matchModeId();
+        return modeId != SoccerMatchMode.Mode.PENALTY_SHOOTOUT.id
+                || allowsPenaltyInput(modeId, ball.matchHudMeta(), localBallTeam(mc, ball), false);
+    }
+
     /** True when the local player is inside their own penalty box and a live ball threatens goal -> LMB/RMB dives! */
     public static boolean isGkDiveCandidate(MinecraftClient mc, SoccerBallEntity ball) {
         if (mc == null || mc.player == null || ball == null || !ball.isFieldBound()) {
@@ -521,11 +542,12 @@ public final class SoccerClient {
         SoccerFieldSpec spec = ball.fieldSpec();
         double pu = spec.toLocalU(mc.player.getX(), mc.player.getZ());
         double pw = spec.toLocalW(mc.player.getX(), mc.player.getZ());
-        int team = teamOfClientEntity(mc.player.getId());
+        int team = localBallTeam(mc, ball);
         if (team == SoccerFieldSpec.TEAM_NONE) {
             team = pu <= 0.0 ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
         }
-        if (!spec.isInsideOwnPenaltyBox(pu, pw, team)) {
+        if (!allowsPenaltyInput(ball.matchModeId(), ball.matchHudMeta(), team, true)
+                || !spec.isInsideOwnPenaltyBox(pu, pw, team)) {
             return false;
         }
         double bu = spec.toLocalU(ball.getX(), ball.getZ());
@@ -647,6 +669,7 @@ public final class SoccerClient {
             // Still guard turf-breaking when inside pitch bare-handed or holding soccer ball.
             return active(mc);
         }
+        if (!canKick(mc, ball)) return true;
         // Defending close to an opposing carrier: active standing tackle lunge!
         if (isTackleTarget(mc, ball)) {
             if (tackleCooldown <= 0) {
@@ -723,6 +746,7 @@ public final class SoccerClient {
         }
         SoccerBallEntity ball = kickTarget(mc);
         if (ball != null) {
+            if (!canKick(mc, ball)) return true;
             if (!chargingPass) {
                 chargingPass = true;
                 chargingShoot = false;
@@ -794,7 +818,12 @@ public final class SoccerClient {
         }
         prevYaw = curYaw;
 
-        tickCharge(mc, isPreMatchMovementLocked(mc));
+        boolean blocked = isPreMatchMovementLocked(mc);
+        if (!blocked && isCharging()) {
+            Entity target = mc.world.getEntityById(targetBallId);
+            blocked = !(target instanceof SoccerBallEntity) || !canKick(mc, (SoccerBallEntity) target);
+        }
+        tickCharge(mc, blocked);
     }
 
     private static void tickCharge(MinecraftClient mc, boolean blocked) {

@@ -223,6 +223,8 @@ public final class SoccerHud {
                 } else if (SoccerClient.isGkDiveCandidate(mc, ball)) {
                     hintKey = "hud.ballsports.soccer.hint_gk_dive";
                     hintColor = 0xFF7DD3FC;
+                } else if (!SoccerClient.canKick(mc, ball)) {
+                    return true;
                 } else if (SoccerClient.isTackleTarget(mc, ball)) {
                     hintKey = "hud.ballsports.soccer.hint_tackle";
                     hintColor = 0xFFFCA5A5;

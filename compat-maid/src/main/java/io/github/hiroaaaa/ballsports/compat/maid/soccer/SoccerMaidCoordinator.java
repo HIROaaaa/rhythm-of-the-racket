@@ -226,7 +226,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         for (int i = 0; i < s.playerSlots.size(); i++) {
             ActorSlot ps = s.playerSlots.get(i);
             Entity e = resolveEntity(world, ps.entityId);
-            if (e != null && e.isAlive()) {
+            if (e != null && e.isAlive() && !e.isSpectator()) {
                 (ps.team == SoccerFieldSpec.TEAM_RED ? redOut : blueOut).add(Integer.valueOf(e.getId()));
             }
         }

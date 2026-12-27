@@ -355,8 +355,14 @@ public final class Soccer {
         double rz = (spec.alongX ? spec.halfWidth : spec.halfLength + spec.goalDepth) + margin;
         Box box = new Box(
                 spec.originX - rx, spec.originY - 3.0, spec.originZ - rz,
-                spec.originX + rx, spec.originY + 8.0, spec.originZ + rz);
-        return LoadedArea.entities(world, SoccerBallEntity.class, box, b -> b != null && b.isAlive());
+                spec.originX + rx, spec.originY + 24.0, spec.originZ + rz);
+        return LoadedArea.entities(world, SoccerBallEntity.class, box, b -> {
+            if (b == null || !b.isAlive()) return false;
+            if (!b.isFieldBound()) return spec.isInsidePitchOrGoals(b.getX(), b.getY(), b.getZ(), 0.0);
+            SoccerFieldSpec own = b.fieldSpec();
+            return Math.abs(own.originX - spec.originX) < 1.0
+                    && Math.abs(own.originZ - spec.originZ) < 1.0 && Math.abs(own.originY - spec.originY) < 1.0;
+        });
     }
 
     public static int recallBallsInPitch(ServerWorld world, SoccerFieldSpec spec, ServerPlayerEntity recipient) {
@@ -365,21 +371,20 @@ public final class Soccer {
         }
         List<SoccerBallEntity> balls = findBallsInPitch(world, spec, 4.0);
         int removed = 0;
-        boolean hadItemBacked = false;
+        int refunds = 0;
         SoccerMaidBridge bridge = maidBridge;
         for (int i = 0; i < balls.size(); i++) {
             SoccerBallEntity b = balls.get(i);
-            if (b.isItemBacked()) {
-                hadItemBacked = true;
-            }
+            if (b.isMatchActive()) continue;
+            if (b.isItemBacked()) refunds++;
             if (bridge != null) {
                 bridge.stopMatch(world, b);
             }
             b.discard();
             removed++;
         }
-        if (removed > 0 && hadItemBacked && recipient != null) {
-            giveItemOrDrop(recipient, new ItemStack(BALL_ITEM, 1));
+        if (refunds > 0 && recipient != null) {
+            for (int i = 0; i < refunds; i++) giveItemOrDrop(recipient, new ItemStack(BALL_ITEM, 1));
             world.playSound(null, recipient.getX(), recipient.getY(), recipient.getZ(),
                     SoundEvents.ENTITY_ITEM_PICKUP, SoundCategory.PLAYERS, 0.45F, 1.15F);
         }
@@ -392,8 +397,13 @@ public final class Soccer {
         }
         List<SoccerBallEntity> balls = findBallsInPitch(world, spec, 6.0);
         SoccerBallEntity keeper = null;
+        for (SoccerBallEntity ball : balls) {
+            if (ball.isMatchActive() && !java.util.Objects.equals(ball.scoreboardPos(), boardPos)) return null;
+            if (boardPos != null && boardPos.equals(ball.scoreboardPos())) keeper = ball;
+        }
         for (int i = 0; i < balls.size(); i++) {
             SoccerBallEntity b = balls.get(i);
+            if (b == keeper || (b.scoreboardPos() != null && !b.scoreboardPos().equals(boardPos))) continue;
             if (keeper == null) {
                 keeper = b;
             } else {
@@ -401,6 +411,7 @@ public final class Soccer {
                 if (bridge != null) {
                     bridge.stopMatch(world, b);
                 }
+                if (b.isItemBacked()) b.dropStack(new ItemStack(BALL_ITEM, 1));
                 b.discard();
             }
         }
@@ -424,6 +435,16 @@ public final class Soccer {
             keeper.bindScoreboard(boardPos);
         }
         return keeper;
+    }
+
+    /** Track the exact entity even while a punt is above the pitch or beyond the end line. */
+    private static SoccerBallEntity boardBall(ServerWorld world, ScoreboardBlockEntity board) {
+        UUID id = board.getSoccerBallId();
+        if (id == null) return null;
+        Entity entity = world.getEntity(id);
+        if (!(entity instanceof SoccerBallEntity) || !entity.isAlive()) return null;
+        SoccerBallEntity ball = (SoccerBallEntity) entity;
+        return board.getPos().equals(ball.scoreboardPos()) ? ball : null;
     }
 
     private static void registerScoreboardBridge() {
@@ -469,10 +490,15 @@ public final class Soccer {
                 if (spec == null) {
                     return false;
                 }
+                if (board.getSoccerCommandLength() > 0 && board.getSoccerCommandWidth() > 0) {
+                    spec = SoccerFieldSpec.custom(spec.originX, spec.originY, spec.originZ, spec.alongX,
+                            board.getSoccerCommandLength(), board.getSoccerCommandWidth());
+                }
                 SoccerBallEntity ball = ensurePitchBall(world, spec, board.getPos());
                 if (ball == null) {
                     return false;
                 }
+                board.bindSoccerBall(ball.getUuid());
                 SoccerMaidBridge b = maidBridge;
                 if (b != null) {
                     b.stopMatch(world, ball);
@@ -509,19 +535,11 @@ public final class Soccer {
             @Override
             public void stopMatch(ServerWorld world, ScoreboardBlockEntity board,
                                   BlockPos pitchCenter, boolean alongX, int presetId) {
-                SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
-                if (spec == null) {
-                    return;
-                }
-                List<SoccerBallEntity> balls = findBallsInPitch(world, spec, 6.0);
+                SoccerBallEntity ball = findBoardBall(world, board, pitchCenter, alongX, presetId);
+                if (ball == null) return;
                 SoccerMaidBridge b = maidBridge;
-                for (int i = 0; i < balls.size(); i++) {
-                    SoccerBallEntity ball = balls.get(i);
-                    if (b != null) {
-                        b.stopMatch(world, ball);
-                    }
-                    ball.stopMatchMode();
-                }
+                if (b != null) b.stopMatch(world, ball);
+                ball.stopMatchMode();
             }
 
             @Override
@@ -534,13 +552,14 @@ public final class Soccer {
             @Override
             public boolean resetBall(ServerWorld world, ScoreboardBlockEntity board,
                                      BlockPos pitchCenter, boolean alongX, int presetId) {
-                SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
-                if (spec == null) {
-                    return false;
-                }
-                SoccerBallEntity ball = ensurePitchBall(world, spec, board.getPos());
+                SoccerBallEntity ball = boardBall(world, board);
                 if (ball == null) {
-                    return false;
+                    if (board.getSoccerBallId() != null && board.isMatchActiveOrIntermission()) return false;
+                    SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
+                    if (spec == null) return false;
+                    ball = ensurePitchBall(world, spec, board.getPos());
+                    if (ball == null) return false;
+                    board.bindSoccerBall(ball.getUuid());
                 }
                 if (ball.matchMode().mode() == SoccerMatchMode.Mode.PENALTY_SHOOTOUT) {
                     ball.resetToPenaltySpot(ball.matchMode().currentPenaltyDefendingGoalSide(), false);
@@ -553,26 +572,34 @@ public final class Soccer {
             @Override
             public void syncLiveStatus(ServerWorld world, ScoreboardBlockEntity board,
                                        BlockPos pitchCenter, boolean alongX, int presetId) {
-                SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
-                if (spec == null) {
-                    return;
-                }
-                List<SoccerBallEntity> balls = findBallsInPitch(world, spec, 6.0);
-                if (balls.isEmpty()) {
-                    return;
-                }
-                SoccerBallEntity ball = balls.get(0);
+                SoccerBallEntity ball = findBoardBall(world, board, pitchCenter, alongX, presetId);
+                if (ball == null) return;
                 SoccerMatchMode m = ball.matchMode();
                 boolean lostActiveMatchMode = board.isMatchActiveOrIntermission()
                         && m.mode() == SoccerMatchMode.Mode.SANDBOX;
                 boolean finished = (m.phase() == SoccerMatchMode.Phase.FINISHED) || lostActiveMatchMode;
                 int winnerTeam = lostActiveMatchMode
-                        ? Integer.compare(ball.scoreRed(), ball.scoreBlue())
+                        ? SoccerMatchMode.winnerFromScore(ball.scoreRed(), ball.scoreBlue())
                         : m.winnerTeam();
                 board.updateSoccerLiveSnapshot(
                         ball.scoreRed(), ball.scoreBlue(),
                         lostActiveMatchMode ? 0 : m.remainingSeconds(),
                         finished, winnerTeam);
+            }
+
+            private SoccerBallEntity findBoardBall(ServerWorld world, ScoreboardBlockEntity board,
+                                                   BlockPos pitchCenter, boolean alongX, int presetId) {
+                if (board.getSoccerBallId() != null) return boardBall(world, board);
+                // Worlds saved without the UUID can recover the binding once from the ball's board position.
+                SoccerFieldSpec spec = resolvePitchSpec(world, board.getPos(), pitchCenter, alongX, presetId);
+                if (spec == null) return null;
+                for (SoccerBallEntity ball : findBallsInPitch(world, spec, 6.0)) {
+                    if (board.getPos().equals(ball.scoreboardPos())) {
+                        board.bindSoccerBall(ball.getUuid());
+                        return ball;
+                    }
+                }
+                return null;
             }
 
             private SoccerFieldSpec resolvePitchSpec(ServerWorld world, BlockPos boardPos,

@@ -1744,11 +1744,9 @@ public final class MahjongGame {
      * 在「禁止换听」模式下确认报听并打出指定切牌，成功后永久锁定该座位直至本局结束。
      */
     public ActionResult applyLockedTenpaiDiscard(int seat, int tile) {
-        if (phase != GamePhase.DISCARD || seat != currentSeat || wonFlags[seat]) {
+        if (seat < 0 || seat >= 4 || phase != GamePhase.DISCARD || seat != currentSeat || wonFlags[seat]
+                || rule.supportsRiichi() || ruleSettings.isAllowTenpaiChange() || tenpaiLocked[seat]) {
             return ActionResult.rejected("当前不可报听出牌");
-        }
-        if (riichiFlags[seat]) {
-            return ActionResult.rejected("已立直状态只能摸切");
         }
         if (!MahjongTile.isValidBasicId(tile) || hands[seat].getTotalHeldCount(tile) <= 0) {
             return ActionResult.rejected("手牌中没有该报听切牌");

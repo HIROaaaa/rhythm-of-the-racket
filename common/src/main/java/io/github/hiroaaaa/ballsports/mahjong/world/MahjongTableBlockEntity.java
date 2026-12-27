@@ -1869,7 +1869,7 @@ public class MahjongTableBlockEntity extends BlockEntity {
         } else {
             if (s < 0 || !isHumanControlled(s) || args.size() != 2) return;
             if (!game.tryActivateSkill(s, slot, args.get(0), args.get(1))) {
-                String key = game.skills().skill(s) == MahjongSkill.SEAL_RECLAIM && game.getScore(s) < 1000
+                String key = game.skills().skill(s) == MahjongSkill.SEAL_RECLAIM && game.getScore(s) < MahjongSkillState.OFFERING
                     ? "points" : "missing";
                 player.sendMessage(Text.translatable("skill.ballsports.mahjong." + key), true);
                 return;

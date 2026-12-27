@@ -279,42 +279,41 @@ public final class SoccerRoleExecutor {
         return ((v0 - vEnd) - (a / b) * Math.log((a + b * v0) / (a + b * vEnd))) / b;
     }
 
-    /**
-     * Solves pass charge [0.06..0.98] so a ground pass travels {@code distance} meters on turf and
-     * arrives at {@code arrivalSpeedMs} (e.g. 2.6 m/s to feet, 4.0 m/s for through-ball lead).
-     */
+    // Distances to rest from executeKick(PASS, pitch=2) and stepTick, including the hop,
+    // sliding friction and spin cap. Samples run from charge 0.08 to 0.98 in steps of 0.05.
+    private static final double[] PASS_STOP_METERS = {
+            8.455, 9.551, 10.055, 10.503, 11.046, 11.513, 12.095, 12.643, 13.232, 13.806,
+            14.427, 15.011, 15.702, 16.304, 17.010, 17.669, 18.359, 19.071, 19.771
+    };
+    // At charge 0.98 the ball covers 19.453 m within the 60-tick reception window.
+    private static final double MAX_GROUND_RECEPTION = 19.45 + SoccerPossessionState.ACQUIRE_RADIUS;
+
+    private static double desiredStopDistance(double distance, double arrivalSpeedMs) {
+        // Measured residual roll at 2.5 m/s and 3.8 m/s is 1.29 m and 2.86 m respectively.
+        double arrival = Math.max(0.0, arrivalSpeedMs);
+        return clamp(distance + 0.20 * arrival * arrival, PASS_STOP_METERS[0],
+                PASS_STOP_METERS[PASS_STOP_METERS.length - 1]);
+    }
+
+    /** Foot passes and through balls should still have some speed when they reach the receiver. */
     public static float computePassCharge(double distance, double arrivalSpeedMs) {
-        double targetDist = Math.max(0.5, distance);
-        double vMin = SoccerPossessionState.PASS_MIN_SPEED;
-        double vMax = SoccerPossessionState.PASS_MAX_SPEED;
-        // Account for slight initial airborne hop (~0.6m..1.6m) before rolling on turf.
-        double rollTarget = Math.max(0.0, targetDist - Math.min(1.6, targetDist * 0.08));
-        if (turfRollDistance(vMin, arrivalSpeedMs) >= rollTarget) {
-            return 0.08F;
-        }
-        if (turfRollDistance(vMax, arrivalSpeedMs) <= rollTarget) {
-            return 0.98F;
-        }
-        double lo = vMin;
-        double hi = vMax;
-        for (int it = 0; it < 10; it++) {
-            double mid = (lo + hi) * 0.5;
-            if (turfRollDistance(mid, arrivalSpeedMs) < rollTarget) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        double v0 = (lo + hi) * 0.5;
-        return (float) clamp((v0 - vMin) / (vMax - vMin), 0.08, 0.98);
+        double targetStop = desiredStopDistance(distance, arrivalSpeedMs);
+        int i = java.util.Arrays.binarySearch(PASS_STOP_METERS, targetStop);
+        if (i < 0) i = -i - 1;
+        if (i == 0) return 0.08F;
+        if (i >= PASS_STOP_METERS.length) return 0.98F;
+        double fraction = (targetStop - PASS_STOP_METERS[i - 1]) / (PASS_STOP_METERS[i] - PASS_STOP_METERS[i - 1]);
+        return (float) (0.08 + (i - 1 + fraction) * 0.05);
     }
 
     /** Estimates pass travel time in seconds for receiver velocity lead calculations. */
     public static double estimatePassTravelTimeSec(double distance, float charge, double arrivalSpeedMs) {
-        double v0 = SoccerPossessionState.PASS_MIN_SPEED
-                + (SoccerPossessionState.PASS_MAX_SPEED - SoccerPossessionState.PASS_MIN_SPEED) * clamp(charge, 0.0, 1.0);
-        double avgSpeed = Math.max(3.0, 0.5 * (v0 + Math.max(1.5, arrivalSpeedMs)));
-        return clamp(distance / avgSpeed, 0.12, 1.15);
+        // Ground friction removes much of the initial speed in the first few ticks.
+        // Measured time to 2.5 m/s ranges from 1.5 to 2.45 s; to 3.8 m/s it is 0.5 s shorter.
+        double calibratedTime = 1.50 + charge - 0.38 * (arrivalSpeedMs - 2.5);
+        double minimumRange = PASS_STOP_METERS[0] - 0.20 * arrivalSpeedMs * arrivalSpeedMs;
+        double time = calibratedTime * Math.min(1.0, distance / Math.max(1.0, minimumRange));
+        return clamp(time, 0.12, 3.0);
     }
 
     /** Realistic tackle success probability heavily reduced by sneak shielding or recent cutbacks. */
@@ -541,8 +540,8 @@ public final class SoccerRoleExecutor {
                 passTargetId, passTargetU, passTargetW, attemptGkHold);
     }
 
-    private static ExecutionOrder makePassOrder(AgentSnapshot self, PassCandidate cand, boolean throughOverride) {
-        KickIntent intent = (throughOverride || cand.throughBall) ? KickIntent.THROUGH_PASS : KickIntent.PASS;
+    private static ExecutionOrder makePassOrder(AgentSnapshot self, PassCandidate cand) {
+        KickIntent intent = cand.throughBall ? KickIntent.THROUGH_PASS : KickIntent.PASS;
         return makeOrder(self.u, self.w, CARRY_SHIELD_SPEED_MS, false, false,
                 intent, cand.leadU - self.u, cand.leadW - self.w, cand.charge, 2.0,
                 false, false, cand.target.id, cand.leadU, cand.leadW);
@@ -630,7 +629,7 @@ public final class SoccerRoleExecutor {
                 return makeOrder(self.u, self.w, Math.min(gkCap, 3.2), false, true,
                         KickIntent.NONE, attackDir, 0.0, 0.0F, 0.0, false, false, null, 0, 0);
             }
-            PassCandidate outlet = evaluateBestPass(self, field, agents, requestedPassCaller, attackDir, true, false);
+            PassCandidate outlet = evaluateBestPass(self, field, agents, requestedPassCaller, attackDir, ball.gkHeld, false);
             if (outlet != null) {
                 if (ball.gkHeld) {
                     double dist = Math.hypot(outlet.leadU - self.u, outlet.leadW - self.w);
@@ -641,7 +640,7 @@ public final class SoccerRoleExecutor {
                             throwCharge, gkDist == KickIntent.GK_PUNT ? -12.0 : -4.0,
                             false, false, outlet.target.id, outlet.leadU, outlet.leadW);
                 }
-                return makePassOrder(self, outlet, false);
+                return makePassOrder(self, outlet);
             }
             // Safe interior-channel clearance / punt (never kick out of touch!).
             double maxClearW = Math.max(1.5, field.halfWidth - CLEAR_CHANNEL_MARGIN);
@@ -691,16 +690,15 @@ public final class SoccerRoleExecutor {
                                            int difficulty, int heldTicks, boolean canTackleNow,
                                            double sprintCap, double jogCap) {
         if (hasBall) {
-            if (oneTwoTarget != null && field.isStrictlyInBounds(oneTwoTarget.u, oneTwoTarget.w, PASS_IN_BOUNDS_MARGIN)) {
-                PassCandidate cand = buildDirectPass(self, oneTwoTarget, field, attackDir, true);
-                return makePassOrder(self, cand, true);
+            if (canReceiveReturn(self, oneTwoTarget, field)) {
+                return makePassOrder(self, buildDirectPass(self, oneTwoTarget, field, attackDir, true));
             }
             if (needsSettleHold(self, agents, difficulty, heldTicks)) {
                 return settleCarryOrder(self, field, agents, attackDir, oppGoalU);
             }
-            PassCandidate outlet = evaluateBestPass(self, field, agents, requestedPassCaller, attackDir, true, true);
+            PassCandidate outlet = evaluateBestPass(self, field, agents, requestedPassCaller, attackDir, false, true);
             if (outlet != null) {
-                return makePassOrder(self, outlet, false);
+                return makePassOrder(self, outlet);
             }
             // Anti-OOB forward-channel clearance (never blindly cross the sideline).
             double maxClearW = Math.max(1.5, field.halfWidth - CLEAR_CHANNEL_MARGIN);
@@ -739,9 +737,8 @@ public final class SoccerRoleExecutor {
                                                           double sprintCap, double jogCap) {
         if (hasBall) {
             // Priority 1: execute one-two return through-ball immediately when passer breaks into in-bounds open space.
-            if (oneTwoTarget != null && field.isStrictlyInBounds(oneTwoTarget.u, oneTwoTarget.w, PASS_IN_BOUNDS_MARGIN)) {
-                PassCandidate cand = buildDirectPass(self, oneTwoTarget, field, attackDir, true);
-                return makePassOrder(self, cand, true);
+            if (canReceiveReturn(self, oneTwoTarget, field)) {
+                return makePassOrder(self, buildDirectPass(self, oneTwoTarget, field, attackDir, true));
             }
 
             // Priority 2: honor player's explicit call-for-pass ONLY when caller is strictly inside white lines + safe lane!
@@ -750,12 +747,12 @@ public final class SoccerRoleExecutor {
                 if (caller != null && caller.team == self.team && !caller.id.equals(self.id)
                         && field.isStrictlyInBounds(caller.u, caller.w, PASS_IN_BOUNDS_MARGIN)) {
                     double dist = Math.hypot(caller.u - self.u, caller.w - self.w);
-                    if (dist >= 2.2 && dist <= 40.0
+                    if (dist >= 2.2 && dist <= MAX_GROUND_RECEPTION
                             && hasClearPassLane(self.team, self.u, self.w, caller.u, caller.w, 1.15, agents)) {
                         boolean through = (caller.u - self.u) * attackDir > 2.5;
                         PassCandidate cand = buildDirectPass(self, caller, field, attackDir, through);
                         if (field.isStrictlyInBounds(cand.leadU, cand.leadW, PASS_IN_BOUNDS_MARGIN)) {
-                            return makePassOrder(self, cand, through);
+                            return makePassOrder(self, cand);
                         }
                     }
                 }
@@ -780,11 +777,11 @@ public final class SoccerRoleExecutor {
                     && (heldTicks >= soloCap
                     || (frontPressed && heldTicks >= pressedCap));
 
-            PassCandidate bestPass = evaluateBestPass(self, field, agents, null, attackDir, true, mustPass || frontPressed);
+            PassCandidate bestPass = evaluateBestPass(self, field, agents, null, attackDir, false, mustPass || frontPressed);
 
             // Priority 3: Wing / zero-angle byline cutback cross into the penalty box (never shoot blind from zero angle!).
             if (bestPass != null && (bestPass.boxCross || nearOppByline)) {
-                return makePassOrder(self, bestPass, false);
+                return makePassOrder(self, bestPass);
             }
 
             // Priority 4: Proactive team link-up (fluid maid<->maid AND maid<->player combinations!).
@@ -794,7 +791,7 @@ public final class SoccerRoleExecutor {
                 if (mustPass
                         || forwardGain > 2.4
                         || bestPass.score >= maidLinkThreshold) {
-                    return makePassOrder(self, bestPass, false);
+                    return makePassOrder(self, bestPass);
                 }
             }
 
@@ -819,7 +816,7 @@ public final class SoccerRoleExecutor {
 
             // Priority 6: Anti-solo-dribble forced recycle / safe back-pass if forward lanes are blocked.
             if (mustPass && bestPass != null) {
-                return makePassOrder(self, bestPass, false);
+                return makePassOrder(self, bestPass);
             }
 
             // Priority 7: Advance along interior channel toward opponent box; cut sharply inside if near boundary!
@@ -904,19 +901,33 @@ public final class SoccerRoleExecutor {
                 KickIntent.NONE, oppGoalU - self.u, -self.w * 0.2, 0.0F, 0.0, false, false, null, 0, 0);
     }
 
+    private static boolean canReceiveReturn(AgentSnapshot self, AgentSnapshot mate, SoccerFieldSpec field) {
+        return mate != null && mate.team == self.team && !mate.id.equals(self.id)
+                && Math.hypot(mate.u - self.u, mate.w - self.w) <= MAX_GROUND_RECEPTION
+                && field.isStrictlyInBounds(mate.u, mate.w, PASS_IN_BOUNDS_MARGIN);
+    }
+
     private static PassCandidate buildDirectPass(AgentSnapshot self, AgentSnapshot mate,
                                                  SoccerFieldSpec field, double attackDir,
                                                  boolean throughBall) {
         double rawDist = Math.hypot(mate.u - self.u, mate.w - self.w);
         double arrivalSpeed = throughBall ? 3.8 : 2.5;
         float initialCharge = computePassCharge(rawDist, arrivalSpeed);
-        double travelSec = estimatePassTravelTimeSec(rawDist, initialCharge, arrivalSpeed);
+        double travelSec = Math.min(1.15, estimatePassTravelTimeSec(rawDist, initialCharge, arrivalSpeed));
         double leadExtraU = throughBall ? attackDir * 1.5 : 0.0;
         double leadU = clamp(mate.u + mate.vu * travelSec + leadExtraU,
                 -field.halfLength + PASS_IN_BOUNDS_MARGIN, field.halfLength - PASS_IN_BOUNDS_MARGIN);
         double leadW = clamp(mate.w + mate.vw * travelSec,
                 -field.halfWidth + PASS_IN_BOUNDS_MARGIN, field.halfWidth - PASS_IN_BOUNDS_MARGIN);
         double finalDist = Math.hypot(leadU - self.u, leadW - self.w);
+        if (finalDist > MAX_GROUND_RECEPTION) {
+            // Leave the stationary receiver within trapping distance when the lead is out of range.
+            leadU = mate.u;
+            leadW = mate.w;
+            finalDist = rawDist;
+            throughBall = false;
+            arrivalSpeed = 2.5;
+        }
         float calibratedCharge = computePassCharge(finalDist, arrivalSpeed);
         return new PassCandidate(mate, leadU, leadW, 100.0, throughBall, false, false, calibratedCharge);
     }
@@ -930,7 +941,7 @@ public final class SoccerRoleExecutor {
     private static PassCandidate evaluateBestPass(AgentSnapshot self, SoccerFieldSpec field,
                                                   List<AgentSnapshot> agents,
                                                   UUID requestedCaller, double attackDir,
-                                                  boolean preferForward, boolean allowBackPass) {
+                                                  boolean keeperRelease, boolean allowBackPass) {
         double oppGoalU = attackDir * field.halfLength;
         double selfDistGoal = (oppGoalU - self.u) * attackDir;
         boolean selfOnFinalWing = Math.abs(self.w) >= field.halfWidth * 0.36
@@ -949,7 +960,7 @@ public final class SoccerRoleExecutor {
                 continue;
             }
             double rawDist = Math.hypot(a.u - self.u, a.w - self.w);
-            if (rawDist < 2.8 || rawDist > 38.0) {
+            if (rawDist < 2.8 || rawDist > (keeperRelease ? 38.0 : MAX_GROUND_RECEPTION)) {
                 continue;
             }
             double forwardGain = (a.u - self.u) * attackDir;
@@ -969,25 +980,22 @@ public final class SoccerRoleExecutor {
 
             double arrivalSpeed = throughBall ? 3.8 : 2.5;
             float estCharge = computePassCharge(rawDist, arrivalSpeed);
-            double leadSec = estimatePassTravelTimeSec(rawDist, estCharge, arrivalSpeed);
+            double leadSec = Math.min(1.15, estimatePassTravelTimeSec(rawDist, estCharge, arrivalSpeed));
             double extraU = throughBall ? attackDir * 1.4 : 0.0;
             double leadU = clamp(a.u + a.vu * leadSec + extraU,
                     -field.halfLength + PASS_IN_BOUNDS_MARGIN, field.halfLength - PASS_IN_BOUNDS_MARGIN);
             double leadW = clamp(a.w + a.vw * leadSec,
                     -field.halfWidth + PASS_IN_BOUNDS_MARGIN, field.halfWidth - PASS_IN_BOUNDS_MARGIN);
 
-            // Check friction-estimated stopping point also stays strictly inside white lines (prevents overhit OOB!).
+            // A hand throw or punt has its own release height and range, separate from foot passes.
             double passDist = Math.hypot(leadU - self.u, leadW - self.w);
-            if (passDist > 1.0e-3) {
-                float candCharge = computePassCharge(passDist, arrivalSpeed);
-                double v0 = SoccerPossessionState.PASS_MIN_SPEED
-                        + (SoccerPossessionState.PASS_MAX_SPEED - SoccerPossessionState.PASS_MIN_SPEED) * candCharge;
-                double stopRoll = turfRollDistance(v0, 0.35);
+            if (!keeperRelease && passDist > 1.0e-3) {
+                double stopRoll = desiredStopDistance(passDist, arrivalSpeed);
                 double dirU = (leadU - self.u) / passDist;
                 double dirW = (leadW - self.w) / passDist;
                 double stopU = self.u + dirU * stopRoll;
                 double stopW = self.w + dirW * stopRoll;
-                if (!field.isStrictlyInBounds(stopU, stopW, 0.85)) {
+                if (passDist > MAX_GROUND_RECEPTION || !field.isStrictlyInBounds(stopU, stopW, 0.85)) {
                     // Pull target gently inward / reduce lead speed so ball stops safely in-bounds.
                     leadU = clamp(a.u, -field.halfLength + PASS_IN_BOUNDS_MARGIN, field.halfLength - PASS_IN_BOUNDS_MARGIN);
                     leadW = clamp(a.w, -field.halfWidth + PASS_IN_BOUNDS_MARGIN, field.halfWidth - PASS_IN_BOUNDS_MARGIN);
@@ -1016,7 +1024,7 @@ public final class SoccerRoleExecutor {
             float charge = computePassCharge(finalDist, throughBall ? 3.8 : 2.5);
             double flankSwitchBonus = Math.abs(leadW - self.w) >= field.halfWidth * 0.55 && nearestOpp >= 4.0 ? 2.4 : 0.0;
 
-            double score = forwardGain * (preferForward ? 1.35 : 0.90)
+            double score = forwardGain * 1.35
                     + Math.min(8.5, nearestOpp) * 1.85
                     + flankSwitchBonus
                     - Math.abs(finalDist - 12.0) * 0.12

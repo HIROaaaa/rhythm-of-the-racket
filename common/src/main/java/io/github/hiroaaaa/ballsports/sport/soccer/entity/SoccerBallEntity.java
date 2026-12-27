@@ -536,6 +536,8 @@ public final class SoccerBallEntity extends Entity {
         }
         possession.reset(age);
         penaltyFlightTicks = 0;
+        kickoffBallLockTicks = 0;
+        preMatchPlayerAnchors.clear();
         rules.placeAtPenaltySpot(sim, field, defendingGoalSide);
         simInitialized = true;
         syncEntityFromSim(true);
@@ -777,12 +779,16 @@ public final class SoccerBallEntity extends Entity {
             for (int i = 0; i < fallbackRedIds.size(); i++) {
                 Entity e = sw.getServer().getPlayerManager().getPlayer(fallbackRedIds.get(i));
                 if (e == null) e = sw.getEntity(fallbackRedIds.get(i));
-                if (e != null && e.isAlive()) rosterRedScratch.add(Integer.valueOf(e.getId()));
+                if (e != null && e.getWorld() == sw && e.isAlive() && !e.isSpectator()) {
+                    rosterRedScratch.add(Integer.valueOf(e.getId()));
+                }
             }
             for (int i = 0; i < fallbackBlueIds.size(); i++) {
                 Entity e = sw.getServer().getPlayerManager().getPlayer(fallbackBlueIds.get(i));
                 if (e == null) e = sw.getEntity(fallbackBlueIds.get(i));
-                if (e != null && e.isAlive()) rosterBlueScratch.add(Integer.valueOf(e.getId()));
+                if (e != null && e.getWorld() == sw && e.isAlive() && !e.isSpectator()) {
+                    rosterBlueScratch.add(Integer.valueOf(e.getId()));
+                }
             }
         }
         Soccer.broadcastRoster(this, true, rosterRedScratch, rosterBlueScratch);
@@ -930,10 +936,10 @@ public final class SoccerBallEntity extends Entity {
         if (getWorld().isClient || isGoalLocked()) {
             return;
         }
-        if (player != null) {
+        boolean ok = tryActorKick(player, action, charge, lookWorldX, lookWorldZ, pitchDeg, yawSwipeDegPerTick);
+        if (ok) {
             Soccer.markPlayerSoccerActive(player.getUuid(), SoccerSpeedPolicy.DRIBBLE_ACTIVE_GRACE_TICKS);
         }
-        boolean ok = tryActorKick(player, action, charge, lookWorldX, lookWorldZ, pitchDeg, yawSwipeDegPerTick);
         if (ok && (action == SoccerPossessionState.KickAction.PASS || action == SoccerPossessionState.KickAction.LOB)
                 && player instanceof ServerPlayerEntity) {
             Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
@@ -1727,10 +1733,11 @@ public final class SoccerBallEntity extends Entity {
             }
         }
 
-        // Periodically keep Speed I active for players actively participating inside a match pitch.
+        // A rostered game should not grant speed to spectators walking across the pitch.
         if (fieldBound && matchMode.isActive() && age % 5 == 0) {
             for (ServerPlayerEntity p : sw.getPlayers()) {
                 if (p != null && p.isAlive() && !p.isSpectator()
+                        && (!hasRoster() || fallbackTeamOf(p.getUuid()) != SoccerFieldSpec.TEAM_NONE)
                         && field.isInsidePitchOrGoals(p.getX(), p.getY(), p.getZ(), 2.0)) {
                     Soccer.markPlayerSoccerActive(p.getUuid(), SoccerSpeedPolicy.MATCH_ACTIVE_GRACE_TICKS);
                 }
@@ -2817,8 +2824,12 @@ public final class SoccerBallEntity extends Entity {
         nbt.putDouble("OriginZ", field.originZ);
         nbt.putBoolean("AlongX", field.alongX);
         nbt.putInt("FieldPreset", field.preset().id);
-        nbt.putInt("ScoreRed", rules.scoreRed());
-        nbt.putInt("ScoreBlue", rules.scoreBlue());
+        nbt.putInt("ScoreRed", scoreRed());
+        nbt.putInt("ScoreBlue", scoreBlue());
+        if (fieldBound && (field.length != field.preset().length || field.width != field.preset().width)) {
+            nbt.putDouble("PitchLength", field.length);
+            nbt.putDouble("PitchWidth", field.width);
+        }
         nbt.putBoolean("ItemBacked", this.itemBacked);
         if (scoreboardPos != null) {
             nbt.putLong("ScoreboardPos", scoreboardPos.asLong());
@@ -2832,12 +2843,11 @@ public final class SoccerBallEntity extends Entity {
             SoccerFieldSpec.Preset preset = nbt.contains("FieldPreset")
                     ? SoccerFieldSpec.Preset.byId(nbt.getInt("FieldPreset"))
                     : SoccerFieldSpec.Preset.SMALL_3V3;
-            bindField(SoccerFieldSpec.forPreset(
-                    preset,
-                    nbt.getDouble("OriginX"),
-                    nbt.getDouble("OriginY"),
-                    nbt.getDouble("OriginZ"),
-                    nbt.getBoolean("AlongX")));
+            double x = nbt.getDouble("OriginX"), y = nbt.getDouble("OriginY"), z = nbt.getDouble("OriginZ");
+            boolean alongX = nbt.getBoolean("AlongX");
+            bindField(nbt.contains("PitchLength") && nbt.contains("PitchWidth")
+                    ? SoccerFieldSpec.custom(x, y, z, alongX, nbt.getDouble("PitchLength"), nbt.getDouble("PitchWidth"))
+                    : SoccerFieldSpec.forPreset(preset, x, y, z, alongX));
         } else {
             bindFreeWorld();
         }

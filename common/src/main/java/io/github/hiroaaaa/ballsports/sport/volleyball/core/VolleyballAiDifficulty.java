@@ -20,6 +20,7 @@ public final class VolleyballAiDifficulty {
 
     /** Compare distance to the nearest defender at each wing and down the seam. */
     public double lane(double first, double second, double edge, double roll) {
+        if (Double.isNaN(first)) first = second;
         double read = .21*level;
         double wing = edge*(.57+.09*level);
         if (roll >= read || Double.isNaN(first)) {

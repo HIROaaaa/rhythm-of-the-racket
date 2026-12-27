@@ -28,6 +28,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class SoccerFreeBallAndMatchTest {
     @Test
+    void restoredScoreUsesTheBoardsTeamSigns() {
+        assertEquals(SoccerFieldSpec.TEAM_RED, SoccerMatchMode.winnerFromScore(4, 2));
+        assertEquals(SoccerFieldSpec.TEAM_BLUE, SoccerMatchMode.winnerFromScore(0, 1));
+        assertEquals(SoccerFieldSpec.TEAM_NONE, SoccerMatchMode.winnerFromScore(3, 3));
+    }
+
+    @Test
     void playerOnlyKickoffReservesManualRolesAndUsesDistinctSlots() {
         List<UUID> team = new ArrayList<>();
         for (int i = 0; i < 5; i++) team.add(UUID.randomUUID());

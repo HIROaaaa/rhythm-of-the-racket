@@ -563,13 +563,12 @@ public final class SoccerMatchMode {
 
     private void finishMatch3v3() {
         phase = Phase.FINISHED;
-        if (scoreRed > scoreBlue) {
-            winnerTeam = SoccerFieldSpec.TEAM_RED;
-        } else if (scoreBlue > scoreRed) {
-            winnerTeam = SoccerFieldSpec.TEAM_BLUE;
-        } else {
-            winnerTeam = SoccerFieldSpec.TEAM_NONE;
-        }
+        winnerTeam = winnerFromScore(scoreRed, scoreBlue);
+    }
+
+    public static int winnerFromScore(int red, int blue) {
+        if (red == blue) return SoccerFieldSpec.TEAM_NONE;
+        return red > blue ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
     }
 
     /**

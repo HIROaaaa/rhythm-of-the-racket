@@ -51,32 +51,10 @@ public final class VolleyballEntity extends Entity {
     }
 
     private static final Shot[] SHOTS = Shot.values();
-    private Vec3d projectedFrom, projectedVelocity, reception;
-    private double projectedHeight, projectedWind;
 
-    // All defenders share this projection, including after a mid-tick deflection.
-    Vec3d receptionPoint(VolleyCourt area) {
-        Vec3d start = getPos(), velocity = getVelocity();
-        double height = area.center.y + 1.65, wind = area.rule.windAccel;
-        if (start.equals(projectedFrom) && velocity.equals(projectedVelocity)
-                && height == projectedHeight && wind == projectedWind) return reception;
-        projectedFrom = start;
-        projectedVelocity = velocity;
-        projectedHeight = height;
-        projectedWind = wind;
-        double x = start.x, y = start.y, z = start.z;
-        double vx = velocity.x, vy = velocity.y, vz = velocity.z;
-        for (int t = 0; t < 50; t++) {
-            x += vx;
-            y += vy;
-            z += vz;
-            if (vy < 0 && y < height) break;
-            vx = vx * DRAG + wind;
-            vy = vy * DRAG - GRAVITY;
-            vz *= DRAG;
-        }
-        reception = new Vec3d(x, y, z);
-        return reception;
+    VolleyMotion projection(VolleyCourt area) {
+        prediction.project(getPos(), getVelocity(), area.center.y, wind());
+        return prediction;
     }
 
     public Shot shot() { return SHOTS[dataTracker.get(STATUS) & 7]; }
@@ -361,12 +339,13 @@ public final class VolleyballEntity extends Entity {
         ScoreboardBlockEntity b = session == null ? null : board();
         if (session != null && (b == null || !getUuid().equals(b.volley.live))) { discard(); return; }
         if (hold > 0) { hold--; return; }
-        if (court != null && session != null && court.isLoaded(getWorld()) && !court.intact(getWorld())) {
+        boolean broken = court != null && court.isLoaded(getWorld()) && !court.intactLoaded(getWorld());
+        if (broken && session != null) {
             b.resetMatch();
             return;
         }
         if (VolleyballMatchLogic.rallyTimedOut(age, lastHit) || getY() < getWorld().getBottomY()+1
-                || session == null && court != null && court.isLoaded(getWorld()) && !court.intact(getWorld())) {
+                || broken) {
             end(-rally.side,"timeout",false);
             return;
         }

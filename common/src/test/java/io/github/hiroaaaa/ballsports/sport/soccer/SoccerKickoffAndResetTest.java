@@ -215,6 +215,39 @@ public class SoccerKickoffAndResetTest {
     }
 
     @Test
+    void penaltyKeeperCannotSpendDiveCooldownOrStartChargingBeforeTheShot() {
+        SoccerMatchMode mode = new SoccerMatchMode();
+        mode.startPenaltyShootout(3);
+        byte penalty = mode.mode().id;
+        for (int kicker : new int[] { SoccerFieldSpec.TEAM_RED, SoccerFieldSpec.TEAM_BLUE }) {
+            int keeper = -kicker;
+            int aim = mode.packHudMeta();
+            assertTrue(SoccerClient.allowsPenaltyInput(penalty, aim, kicker, false));
+            assertTrue(SoccerClient.allowsPenaltyInput(penalty, aim, SoccerFieldSpec.TEAM_NONE, false),
+                    "A late roster must not prevent the taker from shooting");
+            assertFalse(SoccerClient.allowsPenaltyInput(penalty, aim, kicker, true));
+            assertFalse(SoccerClient.allowsPenaltyInput(penalty, aim, keeper, true));
+            assertFalse(SoccerClient.allowsPenaltyInput(penalty, aim, keeper, false));
+
+            assertTrue(mode.markPenaltyKicked());
+            int flight = mode.packHudMeta();
+            assertTrue(SoccerClient.allowsPenaltyInput(penalty, flight, keeper, true));
+            assertFalse(SoccerClient.allowsPenaltyInput(penalty, flight, SoccerFieldSpec.TEAM_NONE, true));
+            assertFalse(SoccerClient.allowsPenaltyInput(penalty, flight, kicker, true));
+            assertFalse(SoccerClient.allowsPenaltyInput(penalty, flight, kicker, false));
+            assertFalse(SoccerClient.allowsPenaltyInput(penalty, flight, keeper, false));
+
+            assertTrue(mode.resolvePenaltyAttempt(SoccerMatchMode.PenaltyOutcome.SAVED));
+            int result = mode.packHudMeta();
+            assertFalse(SoccerClient.allowsPenaltyInput(penalty, result, keeper, true));
+            assertFalse(SoccerClient.allowsPenaltyInput(penalty, result, kicker, false));
+            for (int i = 0; i < SoccerMatchMode.PENALTY_RESULT_PAUSE_TICKS; i++) mode.tick();
+        }
+        assertTrue(SoccerClient.allowsPenaltyInput(SoccerMatchMode.Mode.SANDBOX.id, 0, 0, true));
+        assertTrue(SoccerClient.allowsPenaltyInput(SoccerMatchMode.Mode.MATCH_3V3.id, 0, 0, false));
+    }
+
+    @Test
     void introCancelsEveryPendingKickBeforeReadingHeldOrReleasedKeys() throws Exception {
         java.lang.reflect.Method tickCharge = SoccerClient.class.getDeclaredMethod(
                 "tickCharge", net.minecraft.client.MinecraftClient.class, boolean.class);

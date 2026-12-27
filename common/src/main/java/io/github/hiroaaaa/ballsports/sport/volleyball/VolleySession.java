@@ -134,7 +134,7 @@ public final class VolleySession {
     public boolean tick(ServerWorld world) {
         VolleyCourt c = court(world);
         boolean loaded = c != null && c.isLoaded(world);
-        if (!health.tickCourt(c != null, loaded, loaded && c.intact(world))) return false;
+        if (!health.tickCourt(c != null, loaded, loaded && c.intactLoaded(world))) return false;
         if (!loaded) return true;
 
         Entity ball = live == null ? null : world.getEntity(live);
@@ -148,11 +148,10 @@ public final class VolleySession {
         VolleyballEntity liveBall = health.isWaitingForBallRecovery() || wrongType || deadBall
                 ? null : (VolleyballEntity) ball;
 
-        UUID[] seats = roster();
-        boolean[] maidSeats = {board.isAIsMaid(), board.isBIsMaid(), board.isA2IsMaid(), board.isB2IsMaid()};
-        for (int i = 0; i < seats.length; i++) {
+        for (int i = 0; i < VolleySessionHealth.MAX_SEATS; i++) {
             if (!board.isMatchActiveOrIntermission()) break;
-            UUID id = seats[i];
+            UUID id = i == 0 ? board.getParticipantA() : i == 1 ? board.getParticipantB()
+                    : i == 2 ? board.getParticipantA2() : board.getParticipantB2();
             if (id == null) {
                 health.tickSeat(i, false, false, true);
                 continue;
@@ -160,7 +159,8 @@ public final class VolleySession {
             Entity e = world.getEntity(id);
             boolean playerPresent = e instanceof PlayerEntity && e.isAlive();
             boolean maidPresent = !playerPresent && e instanceof LivingEntity && e.isAlive() && isMaid((LivingEntity) e);
-            boolean maidSeat = maidSeats[i] || (!playerPresent && maidPresent);
+            boolean maidSeat = maidPresent || (i == 0 ? board.isAIsMaid() : i == 1 ? board.isBIsMaid()
+                    : i == 2 ? board.isA2IsMaid() : board.isB2IsMaid());
             if (!health.tickSeat(i, true, maidSeat, playerPresent || maidPresent)) return false;
             if (maidPresent && !health.isWaitingForBallRecovery()) {
                 LivingEntity maid = (LivingEntity) e;

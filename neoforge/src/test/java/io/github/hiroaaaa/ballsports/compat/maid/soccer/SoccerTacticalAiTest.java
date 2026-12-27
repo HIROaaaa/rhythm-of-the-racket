@@ -8,6 +8,9 @@ import io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerTacticalTypes.Role
 import io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerTacticalTypes.TacticalOrder;
 import io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerTacticalTypes.TeamPhase;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerTrajectoryGuard;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -400,6 +403,78 @@ public class SoccerTacticalAiTest {
         // Reception completes and clears PendingPass cleanly.
         tc.onPossessionChanged(receiver, SoccerFieldSpec.TEAM_RED, 112L);
         assertNull(tc.activePendingPass(SoccerFieldSpec.TEAM_RED, 113L));
+    }
+
+    @Test
+    void groundPassOrdersReachTheReceiverUnderMatchPhysics() {
+        SoccerFieldSpec field = SoccerFieldSpec.standard5v5(0, 64, 0, true);
+        for (double[] offset : new double[][] {{15, 0}, {20, 0}, {20.9, 0}, {0, 14}, {12, -10}}) {
+            AgentSnapshot fw = new AgentSnapshot(UUID.randomUUID(), SoccerFieldSpec.TEAM_RED, Role.FW,
+                    -16.0, 0.0, 0, 0, false);
+            AgentSnapshot mate = new AgentSnapshot(UUID.randomUUID(), fw.team, Role.LMF,
+                    fw.u + offset[0], fw.w + offset[1], 0, 0, true);
+            BallSnapshot held = new BallSnapshot(fw.u, field.ballRadius, fw.w, 0, 0, 0, fw.id, fw.team);
+            ExecutionOrder order = SoccerRoleExecutor.decide(fw, null, field, held, Arrays.asList(fw, mate),
+                    mate.id, null, 4, 0.9, 60, false, true);
+            assertEquals(mate.id, order.passTargetId);
+            SoccerTrajectoryGuard.Scratch kick = new SoccerTrajectoryGuard.Scratch();
+            assertTrue(SoccerRoleExecutor.computeValidatedMaidKick(field, fw, order, held.u, held.y, held.w,
+                    4, 0.0, kick));
+            SoccerPhysics.BallState ball = new SoccerPhysics.BallState();
+            ball.setPosition(held.u, held.y, held.w);
+            ball.setVelocity(kick.outVu, kick.outVy, kick.outVw);
+            ball.setSpin(kick.outWu, kick.outWy, kick.outWw);
+            SoccerPhysics.Scratch physics = new SoccerPhysics.Scratch();
+            List<SoccerPhysics.Event> events = new java.util.ArrayList<SoccerPhysics.Event>();
+            double closest = Double.MAX_VALUE;
+            double dist = Math.hypot(order.passTargetU - fw.u, order.passTargetW - fw.w);
+            double eta = SoccerRoleExecutor.estimatePassTravelTimeSec(dist, order.kickCharge,
+                    order.kickIntent == KickIntent.THROUGH_PASS ? 3.8 : 2.5);
+            int pendingTicks = Math.max(16, Math.min(60, (int) Math.ceil(eta * 20.0) + 14));
+            for (int tick = 0; tick < pendingTicks; tick++) {
+                SoccerPhysics.stepTick(ball, field, true, true, events, physics);
+                assertEquals(SoccerFieldSpec.OutOfBoundsKind.NONE, field.checkOutOfBounds(ball.u, ball.y, ball.w, ball.inNet));
+                if (ball.y <= SoccerPossessionState.ACQUIRE_HEIGHT) {
+                    closest = Math.min(closest, Math.hypot(ball.u - mate.u, ball.w - mate.w));
+                }
+            }
+            assertTrue(closest <= SoccerPossessionState.ACQUIRE_RADIUS,
+                    "Unopposed pass to " + Arrays.toString(offset) + " missed by " + closest);
+        }
+    }
+
+    @Test
+    void unreachablePassRequestsAndOneTwosYieldToAnOpenTeammate() {
+        SoccerFieldSpec field = SoccerFieldSpec.standard5v5(0, 64, 0, true);
+        AgentSnapshot fw = new AgentSnapshot(UUID.randomUUID(), SoccerFieldSpec.TEAM_BLUE, Role.FW, 16, 0, 0, 0, false);
+        AgentSnapshot far = new AgentSnapshot(UUID.randomUUID(), fw.team, Role.FW, -14, 0, 0, 0, true);
+        AgentSnapshot near = new AgentSnapshot(UUID.randomUUID(), fw.team, Role.LMF, 5, 4, 0, 0, false);
+        BallSnapshot held = new BallSnapshot(fw.u, field.ballRadius, fw.w, 0, 0, 0, fw.id, fw.team);
+        for (int tier = 0; tier <= 4; tier++) {
+            for (int mode = 0; mode < 3; mode++) {
+                ExecutionOrder order = SoccerRoleExecutor.decide(fw, null, field, held, Arrays.asList(fw, far, near),
+                        mode == 1 ? far.id : null, mode == 2 ? far : null, tier,
+                        SoccerRoleExecutor.skillForDifficulty(tier), 60, false, true);
+                assertEquals(near.id, order.passTargetId);
+            }
+        }
+    }
+
+    @Test
+    void keeperCanPuntBeyondFootPassRangeOnlyWhileHoldingTheBall() {
+        SoccerFieldSpec field = SoccerFieldSpec.standard5v5(0, 64, 0, true);
+        AgentSnapshot keeper = new AgentSnapshot(UUID.randomUUID(), SoccerFieldSpec.TEAM_RED, Role.GK,
+                -30, 0, 0, 0, false);
+        AgentSnapshot far = new AgentSnapshot(UUID.randomUUID(), keeper.team, Role.FW, 0, 0, 0, 0, false);
+        AgentSnapshot near = new AgentSnapshot(UUID.randomUUID(), keeper.team, Role.DF, -22, 4, 0, 0, false);
+        for (boolean inHands : new boolean[]{false, true}) {
+            BallSnapshot ball = new BallSnapshot(keeper.u, inHands ? 1.0 : field.ballRadius, keeper.w,
+                    0, 0, 0, keeper.id, keeper.team, inHands, inHands ? keeper.team : SoccerFieldSpec.TEAM_NONE);
+            ExecutionOrder order = SoccerRoleExecutor.decide(keeper, null, field, ball, Arrays.asList(keeper, far, near),
+                    far.id, null, 3, 0.82, 60, false, true);
+            assertEquals(inHands ? far.id : near.id, order.passTargetId);
+            assertEquals(inHands, order.kickIntent == KickIntent.GK_PUNT);
+        }
     }
 
     @Test

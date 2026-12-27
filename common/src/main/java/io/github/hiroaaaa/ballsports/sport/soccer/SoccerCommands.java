@@ -105,22 +105,11 @@ final class SoccerCommands {
             src.sendError(Text.translatable("message.ballsports.soccer.no_scoreboard_nearby"));
             return 0;
         }
-        if (board.getSoccerTeamCount(true) == 0 && board.getSoccerTeamCount(false) == 0) {
-            board.batchBindSoccerPlayersAndMaids(player.getServerWorld(), player, true);
-        }
-        boolean ok = board.startSoccerFromCommand(player.getServerWorld(), player, soccerMode, seconds, 5);
+        boolean ok = board.startSoccerFromCommand(player.getServerWorld(), player, soccerMode, seconds, 5, customLength, customWidth);
         if (!ok) {
-            src.sendError(Text.translatable("message.ballsports.soccer.roster_empty"));
+            src.sendError(Text.translatable(board.isSoccerRosterOverCapacity(soccerMode)
+                    ? "message.ballsports.soccer.team_full" : "message.ballsports.soccer.roster_empty"));
             return 0;
-        }
-        if (customLength >= SoccerFieldSpec.CUSTOM_MIN_LENGTH && customWidth >= SoccerFieldSpec.CUSTOM_MIN_WIDTH) {
-            SoccerBallEntity ball = Soccer.findNearbyBall(player, 96.0);
-            if (ball != null && ball.isFieldBound()) {
-                SoccerFieldSpec base = ball.fieldSpec();
-                ball.bindField(SoccerFieldSpec.custom(
-                        base.originX, base.originY, base.originZ, base.alongX, customLength, customWidth));
-                ball.resetToCenter();
-            }
         }
         final String modeLabel = soccerMode == 1 ? "5v5" : "3v3";
         src.sendFeedback(() -> Text.translatable("message.ballsports.soccer.scoreboard_match_started",
@@ -138,9 +127,6 @@ final class SoccerCommands {
         if (board == null) {
             src.sendError(Text.translatable("message.ballsports.soccer.no_scoreboard_nearby"));
             return 0;
-        }
-        if (board.getSoccerTeamCount(true) == 0 && board.getSoccerTeamCount(false) == 0) {
-            board.batchBindSoccerPlayersAndMaids(player.getServerWorld(), player, true);
         }
         boolean ok = board.startSoccerFromCommand(player.getServerWorld(), player, 2, 120, rounds);
         if (!ok) {
