@@ -130,10 +130,10 @@ public final class SoccerBallEntity extends Entity {
                                                 double incomingVu, double incomingVw, double[] outVuwY) {
         double sideSign = ballW >= gkW ? 1.0 : -1.0;
         double inSpd = Math.hypot(incomingVu, incomingVw);
-        // Deflect briskly out toward corner/sideline away from the goal mouth!
+        // Clear diagonally into the field, keeping the lateral component below the forward speed.
         outVuwY[0] = outU * (6.2 + Math.min(5.0, inSpd * 0.20));
-        outVuwY[1] = sideSign * (7.5 + Math.min(5.5, inSpd * 0.24));
-        outVuwY[2] = Math.max(2.4, Math.min(5.5, 2.2 + inSpd * 0.10));
+        outVuwY[1] = sideSign * (4.6 + Math.min(2.0, inSpd * 0.08));
+        outVuwY[2] = Math.max(2.4, Math.min(3.2, 2.2 + inSpd * 0.04));
     }
 
     /** Legacy visual clock. Authoritative physics always advances by one tick. */
@@ -1467,8 +1467,11 @@ public final class SoccerBallEntity extends Entity {
         sim.vu = parryScratch[0];
         sim.vw = parryScratch[1];
         sim.vy = parryScratch[2];
+        sim.setSpin(0, 0, 0);
+        SoccerTrajectoryGuard.keepKeeperOutletInPlay(field, sim, deflectOutU, trajectoryGuardScratch);
         sim.onGround = false;
         possession.reset(age);
+        possession.markGkReleased(gk.getUuid(), defTeam, age);
         recordActorTouch(sw, gk.getUuid());
         sw.playSound(null, getX(), getY(), getZ(),
                 SoundEvents.BLOCK_WOOL_HIT, SoundCategory.PLAYERS, 0.56F, 0.85F);
@@ -1495,7 +1498,7 @@ public final class SoccerBallEntity extends Entity {
         }
         double gu = field.toLocalU(gk.getX(), gk.getZ());
         double gw = field.toLocalW(gk.getX(), gk.getZ());
-        if (!field.isInsideOwnPenaltyBox(gu, gw, gkTeam)) {
+        if (!field.isInsideOwnPenaltyBox(gu, gw, gkTeam) || !field.isInsideOwnPenaltyBox(sim.u, sim.w, gkTeam)) {
             return false;
         }
         double dist = Math.hypot(sim.u - gu, sim.w - gw);
@@ -1528,16 +1531,16 @@ public final class SoccerBallEntity extends Entity {
         double lw = fieldBound ? field.vecToLocalW(worldDirX, worldDirZ) : worldDirZ;
         double gu = fieldBound ? field.toLocalU(gk.getX(), gk.getZ()) : gk.getX();
         double gw = fieldBound ? field.toLocalW(gk.getX(), gk.getZ()) : gk.getZ();
+        double outU = SoccerFieldSpec.attackSign(possession.gkHoldTeam());
+        if (!(gk instanceof PlayerEntity) && lu * outU < .35 * Math.hypot(lu, lw)) {
+            lu = outU;
+            lw = -gw / field.halfWidth;
+        }
         if (!possession.executeGkThrow(gk.getUuid(), charge, lu, lw, pitchDeg, sim, age, gu, gw)) {
             return false;
         }
         if (fieldBound && !(gk instanceof PlayerEntity)) {
-            SoccerTrajectoryGuard.validateInBoundsKick(field,
-                    sim.u, sim.y, sim.w, sim.vu, sim.vy, sim.vw, sim.wu, sim.wy, sim.ww,
-                    SoccerTrajectoryGuard.SAFE_INBOUNDS_MARGIN, trajectoryGuardScratch);
-            sim.setVelocity(trajectoryGuardScratch.outVu, trajectoryGuardScratch.outVy, trajectoryGuardScratch.outVw);
-            sim.setSpin(trajectoryGuardScratch.outWu, trajectoryGuardScratch.outWy, trajectoryGuardScratch.outWw);
-            sim.clampKickSpeedAndSpin();
+            SoccerTrajectoryGuard.keepKeeperOutletInPlay(field, sim, outU, trajectoryGuardScratch);
         }
         ServerWorld sw = (ServerWorld) getWorld();
         recordActorTouch(sw, gk.getUuid());
@@ -1563,16 +1566,16 @@ public final class SoccerBallEntity extends Entity {
         double lw = fieldBound ? field.vecToLocalW(worldDirX, worldDirZ) : worldDirZ;
         double gu = fieldBound ? field.toLocalU(gk.getX(), gk.getZ()) : gk.getX();
         double gw = fieldBound ? field.toLocalW(gk.getX(), gk.getZ()) : gk.getZ();
+        double outU = SoccerFieldSpec.attackSign(possession.gkHoldTeam());
+        if (!(gk instanceof PlayerEntity) && lu * outU < .35 * Math.hypot(lu, lw)) {
+            lu = outU;
+            lw = -gw / field.halfWidth;
+        }
         if (!possession.executeGkPunt(gk.getUuid(), charge, lu, lw, pitchDeg, sim, age, gu, gw)) {
             return false;
         }
         if (fieldBound && !(gk instanceof PlayerEntity)) {
-            SoccerTrajectoryGuard.validateInBoundsKick(field,
-                    sim.u, sim.y, sim.w, sim.vu, sim.vy, sim.vw, sim.wu, sim.wy, sim.ww,
-                    SoccerTrajectoryGuard.SAFE_INBOUNDS_MARGIN, trajectoryGuardScratch);
-            sim.setVelocity(trajectoryGuardScratch.outVu, trajectoryGuardScratch.outVy, trajectoryGuardScratch.outVw);
-            sim.setSpin(trajectoryGuardScratch.outWu, trajectoryGuardScratch.outWy, trajectoryGuardScratch.outWw);
-            sim.clampKickSpeedAndSpin();
+            SoccerTrajectoryGuard.keepKeeperOutletInPlay(field, sim, outU, trajectoryGuardScratch);
         }
         ServerWorld sw = (ServerWorld) getWorld();
         recordActorTouch(sw, gk.getUuid());
@@ -2009,6 +2012,7 @@ public final class SoccerBallEntity extends Entity {
         // Penalties are stationary until the shot. Only a save may intercept the flight.
         if (!isGoalLocked() && matchMode.mode() != SoccerMatchMode.Mode.PENALTY_SHOOTOUT) {
             forceSync = updatePossession(sw);
+            if (possession.isGkHeld()) return;
         }
 
         sim.clampKickSpeedAndSpin();
@@ -2345,6 +2349,16 @@ public final class SoccerBallEntity extends Entity {
         maidSprint = sprint;
     }
 
+    private boolean assignedKeeper(ServerWorld sw, Soccer.SoccerMaidBridge bridge, UUID id, int team) {
+        if (bridge != null && bridge.teamOfActor(sw, this, id) != SoccerFieldSpec.TEAM_NONE) {
+            return bridge.isKeeper(sw, this, id);
+        }
+        boolean red = team == SoccerFieldSpec.TEAM_RED;
+        return Integer.valueOf(SoccerFieldSpec.ROLE_GK).equals(SoccerFieldSpec.playerKickoffRoles(
+                red ? fallbackRedIds : fallbackBlueIds, red ? fallbackRedLineup : fallbackBlueLineup,
+                matchMode.mode() == SoccerMatchMode.Mode.MATCH_5V5).get(id));
+    }
+
     private boolean updatePossession(ServerWorld sw) {
         boolean forceSync = false;
         Box box = getBoundingBox().expand(3.8, 2.0, 3.8);
@@ -2392,6 +2406,15 @@ public final class SoccerBallEntity extends Entity {
             double pu = fieldBound ? field.toLocalU(p.getX(), p.getZ()) : p.getX();
             double pw = fieldBound ? field.toLocalW(p.getX(), p.getZ()) : p.getZ();
             double d = Math.hypot(sim.u - pu, sim.w - pw);
+            // A nearby keeper gets first use of hands before a generic foot trap consumes the ball.
+            if (fieldBound && matchMode.mode().isTeamMatch() && carrierId == null && d <= SoccerPossessionState.ACQUIRE_RADIUS) {
+                int team = teamOfActor(sw, p.getUuid());
+                if (team != SoccerFieldSpec.TEAM_NONE && field.isInsideOwnPenaltyBox(pu, pw, team)
+                        && field.isInsideOwnPenaltyBox(sim.u, sim.w, team) && assignedKeeper(sw, bridge, p.getUuid(), team)) {
+                    if (tryActorGkHold(p, team, SoccerPossessionState.PLAYER_GK_HOLD_MAX_TICKS)) return true;
+                    if (sim.speed() > SoccerGoalPredictor.GK_HOLD_MAX_CATCH_SPEED_MS) continue;
+                }
+            }
             if (d < bestDist && possession.canTrapFrom(sim.u - pu, sim.w - pw, sim.vu, sim.vw)
                     && possession.canAcquire(p.getUuid(), age) && !p.getUuid().equals(possession.carrierId())) {
                 bestDist = d;

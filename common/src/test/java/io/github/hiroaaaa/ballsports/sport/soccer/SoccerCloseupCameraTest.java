@@ -15,6 +15,26 @@ import static org.junit.jupiter.api.Assertions.*;
 public class SoccerCloseupCameraTest {
 
     @Test
+    void cameraWaitsForMatchingGoalEvenWhenPredictionIsActive() {
+        SoccerCloseupCamera.State state = new SoccerCloseupCamera.State();
+        for (boolean slow : new boolean[]{true,false}) {
+            state.trigger(10,20,Soccer.ANIM_CLOSEUP_SHOOT,26,22,1,0,24,2,0,100,slow);
+            assertFalse(state.cameraActive());
+            state.confirmGoal(11,20);
+            state.confirmGoal(10,21);
+            assertFalse(state.cameraActive());
+            state.beginEarlyExit(105);
+            state.confirmGoal(10,20);
+            assertFalse(state.cameraActive());
+            state.trigger(10,20,Soccer.ANIM_CLOSEUP_SHOOT,26,22,1,0,24,2,0,120,slow);
+            state.confirmGoal(10,20);
+            assertTrue(state.cameraActive());
+        }
+        state.reset();
+        assertFalse(state.cameraActive());
+    }
+
+    @Test
     void viewersCanLeaveSlowMotionIndependently() {
         SoccerCloseupCamera.State a = new SoccerCloseupCamera.State();
         SoccerCloseupCamera.State b = new SoccerCloseupCamera.State();

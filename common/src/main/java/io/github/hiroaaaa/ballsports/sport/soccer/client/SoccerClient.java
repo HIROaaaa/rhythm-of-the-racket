@@ -163,16 +163,13 @@ public final class SoccerClient {
                 if (mc.world == null) return;
                 SoccerAnimationState.Action act = SoccerAnimationState.Action.byId(actionId);
                 if (act.celebration() && goalBall >= 0) {
-                    SoccerCloseupCamera.onCelebration(entityId, () -> {
+                    SoccerCloseupCamera.onCelebration(entityId, goalBall, () -> {
                         if (mc.world == null) return;
                         SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime());
                         SoccerCloseupCamera.onScored(mc, entityId, goalBall);
                     });
                 } else if (act != SoccerAnimationState.Action.NONE) {
                     SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime());
-                    if (mc.player != null && entityId == mc.player.getId()) {
-                        SoccerCloseupCamera.onLocalStrike(mc, act);
-                    }
                 }
             });
         });
@@ -745,17 +742,17 @@ public final class SoccerClient {
         if (!mc.player.getMainHandStack().isEmpty()) {
             return false;
         }
-        // Sneak + right-click directly on a ball entity must reach SoccerBallEntity.interact() to pick up free balls.
-        if (mc.player.isSneaking()
-                && mc.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult
-                && ((net.minecraft.util.hit.EntityHitResult) mc.crosshairTarget).getEntity() instanceof SoccerBallEntity) {
-            return false;
-        }
         SoccerBallEntity hudBall = cachedHudBall(mc);
         // Local player holding ball in GK_HOLD: RMB executes directional hand throw to in-bounds teammate!
         if (isGkHoldLocalPlayer(mc, hudBall)) {
             sendRawAction(mc, hudBall.getId(), Soccer.ACTION_GK_THROW, 0.68F, 0.0F);
             return true;
+        }
+        // Sneak + right-click directly on a ball entity must reach SoccerBallEntity.interact() to pick up free balls.
+        if (mc.player.isSneaking()
+                && mc.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult
+                && ((net.minecraft.util.hit.EntityHitResult) mc.crosshairTarget).getEntity() instanceof SoccerBallEntity) {
+            return false;
         }
         // Defending inside own penalty box as goalkeeper: RMB triggers lateral diving save!
         if (isGkDiveCandidate(mc, hudBall)) {

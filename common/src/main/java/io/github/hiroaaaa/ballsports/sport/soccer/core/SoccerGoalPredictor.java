@@ -238,11 +238,14 @@ public final class SoccerGoalPredictor {
         private boolean saved;
         private boolean diving;
         private boolean lowDrive;
+        private double halfLength;
+        private double read;
         private double reach;
         private double spin;
 
         public void start(DefenderSnapshot snapshot, int defendingTeam, SoccerFieldSpec field) {
             halfGoalWidth = field.halfGoalWidth;
+            halfLength = field.halfLength;
             keeper = snapshot;
             direction = SoccerFieldSpec.attackSign(-defendingTeam);
             ticks = 0.0;
@@ -259,19 +262,26 @@ public final class SoccerGoalPredictor {
 
         @Override
         public boolean intercept(SoccerPhysics.BallState ball, double dt) {
-            if (ticks == 0) lowDrive = ball.y < 1.05;
+            if (ticks == 0) {
+                lowDrive = ball.y < 1.05;
+                // A long sight line allows early footwork. Ramp up across the midfield strip.
+                double distance = halfLength - direction * ball.u + Math.abs(ball.vu) * dt;
+                double depth = Math.min(1, Math.max(0, (distance - halfLength * .87) / (halfLength * .13)));
+                read = depth * (keeper.reflex ? 1 : .2)
+                        * Math.min(1, Math.max(0, (keeper.gkLateralSpeedMs - 3.4) / 1.8));
+            }
             spin = Math.max(spin, Math.abs(ball.wy));
             ticks += dt / SoccerPhysics.TICK_DT;
             if (ticks < keeper.recoveryTicks || ball.vu * direction <= 0.6) return false;
             double du = keeper.u - ball.u;
-            double activeTicks = ticks - Math.max(keeper.reactionDelayTicks, keeper.recoveryTicks);
+            double activeTicks = ticks - Math.max(keeper.reactionDelayTicks - read * 1.8, keeper.recoveryTicks);
             double timeToCross = du / ball.vu;
             if (activeTicks > 0.0 && timeToCross >= 0.0) {
                 double interceptW = ball.w + ball.vw * Math.max(0.0, du / ball.vu);
                 interceptW = Math.max(-halfGoalWidth, Math.min(halfGoalWidth, interceptW));
                 double step = keeper.gkLateralSpeedMs * Math.min(dt, activeTicks * SoccerPhysics.TICK_DT);
                 // Shuffle after the initial push. A long flight or a slow roller allows another full stride.
-                if (activeTicks > 2 && activeTicks < 8 && ball.speed() > GK_HOLD_MAX_CATCH_SPEED_MS) step *= .28;
+                if (activeTicks > 2 && activeTicks < 8 && ball.speed() > GK_HOLD_MAX_CATCH_SPEED_MS) step *= .28 + .72 * read;
                 double gap = Math.abs(interceptW - w);
                 if (ticks >= keeper.diveCooldownTicks && timeToCross <= 3.5 * SoccerPhysics.TICK_DT
                         && Math.abs(ball.w + ball.vw * timeToCross) <= halfGoalWidth + .3

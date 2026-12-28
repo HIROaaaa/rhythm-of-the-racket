@@ -513,11 +513,12 @@ public final class SoccerTacticalController {
                     }
                 }
             }
-            if (oppCarrier != null && bestOppTarget != null) {
+            boolean driving = SoccerRoleExecutor.drivingAtGoal(oppCarrier, difficulty);
+            if (oppCarrier != null && (driving || bestOppTarget != null)) {
                 double lead = .14 * (difficulty - 2);
                 double weight = .58 + .10 * (difficulty - 2);
-                double cutU = oppCarrier.u + (bestOppTarget.u + lead * bestOppTarget.vu - oppCarrier.u) * weight;
-                double cutW = oppCarrier.w + (bestOppTarget.w + lead * bestOppTarget.vw - oppCarrier.w) * weight;
+                double cutU = driving ? ball.u + oppCarrier.vu * .85 : oppCarrier.u + (bestOppTarget.u + lead * bestOppTarget.vu - oppCarrier.u) * weight;
+                double cutW = driving ? ball.w + oppCarrier.vw * .85 : oppCarrier.w + (bestOppTarget.w + lead * bestOppTarget.vw - oppCarrier.w) * weight;
                 double bestCutterDist = Double.MAX_VALUE;
                 for (int i = 0; i < allAgents.size(); i++) {
                     AgentSnapshot a = allAgents.get(i);
@@ -525,6 +526,7 @@ public final class SoccerTacticalController {
                         continue;
                     }
                     double d = Math.hypot(a.u - cutU, a.w - cutW);
+                    if (driving && (a.u - ball.u) * attackDir >= 0) d += 6;
                     if (d < bestCutterDist) {
                         bestCutterDist = d;
                         laneCutterId = a.id;

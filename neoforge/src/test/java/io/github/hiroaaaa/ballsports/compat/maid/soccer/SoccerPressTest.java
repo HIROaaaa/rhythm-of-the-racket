@@ -10,6 +10,25 @@ class SoccerPressTest {
     private final SoccerFieldSpec field = SoccerFieldSpec.localDefault();
     private final UUID human = new UUID(1,1), maid = new UUID(2,2);
 
+    @Test void recoveryRunMeetsASprinterFromTheGoalSideOnEitherHalf() {
+        for (int team : new int[]{-1,1}) {
+            AgentSnapshot runner = new AgentSnapshot(human,-team,Role.FW,0,0,team*9,2,true);
+            AgentSnapshot behind = new AgentSnapshot(maid,team,Role.FW,-team*2,1,0,0,false);
+            AgentSnapshot ahead = new AgentSnapshot(new UUID(3,3),team,Role.DF,team*12,0,0,0,false);
+            BallSnapshot ball = new BallSnapshot(team,.19,0,0,0,0,human,-team);
+            assertTrue(SoccerRoleExecutor.drivingAtGoal(runner,4));
+            assertFalse(SoccerRoleExecutor.drivingAtGoal(runner,1));
+            SoccerTacticalController tactics = new SoccerTacticalController();
+            tactics.updateIfDue(10,true,field,ball,Arrays.asList(runner,behind,ahead),4);
+            assertTrue(tactics.orderFor(ahead.id).secondDefenderLaneCut);
+            ExecutionOrder press = SoccerRoleExecutor.interceptRun(behind,runner,ball,field,4,false,12);
+            ExecutionOrder block = SoccerRoleExecutor.interceptRun(ahead,runner,ball,field,4,true,12);
+            assertTrue(press.maxSpeedMs > Math.hypot(runner.vu,runner.vw));
+            assertTrue(block.moveU*team > 7 && block.moveW > 1);
+            assertFalse(press.attemptSteal || block.attemptSteal);
+        }
+    }
+
     @Test void stationaryCarrierCannotStrandThePresserAtANavigationEndpoint() {
         for (int team : new int[]{1,-1}) for (Role role : new Role[]{Role.DF,Role.FW}) {
             AgentSnapshot carrier = new AgentSnapshot(human,-team,Role.FW,-team*.88,0,0,0,true);

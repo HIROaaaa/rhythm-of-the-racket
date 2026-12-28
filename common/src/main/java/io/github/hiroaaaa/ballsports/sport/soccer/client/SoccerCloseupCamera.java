@@ -54,6 +54,7 @@ public final class SoccerCloseupCamera {
     public static final class State {
         private boolean active;
         private boolean slowMoEnabled;
+        private boolean confirmed;
         private int shooterEntityId = -1;
         private int ballEntityId = -1;
         private byte kickActionId;
@@ -93,6 +94,15 @@ public final class SoccerCloseupCamera {
 
         public boolean isActive() {
             return active;
+        }
+
+        /** Prediction drives the visual track only. Camera ownership requires a matching scored goal. */
+        public void confirmGoal(int scorer, int ball) {
+            if (active && !earlyExiting && shooterEntityId == scorer && ballEntityId == ball) confirmed = true;
+        }
+
+        public boolean cameraActive() {
+            return active && confirmed && !earlyExiting;
         }
 
         public boolean isSlowMoEnabled() {
@@ -166,6 +176,7 @@ public final class SoccerCloseupCamera {
             this.points = null;
             this.ripple = null;
             this.celebration = null;
+            this.confirmed = false;
             this.active = true;
             this.slowMoEnabled = slowMo;
             this.shooterEntityId = shooterEntityId;
@@ -198,6 +209,7 @@ public final class SoccerCloseupCamera {
         }
 
         public void reset() {
+            this.confirmed = false;
             this.active = false;
             this.slowMoEnabled = false;
             points = null;
@@ -341,13 +353,15 @@ public final class SoccerCloseupCamera {
 
     private static long strikeStart;
     private static int strikeDuration;
-    private static int strikeActor, strikeBall;
+    private static int strikeActor;
     private static Vec3d goalPosition;
     private static Vec3d strikeDirection;
     private static int side;
 
     static void onScored(MinecraftClient mc, int scorerId, int ballId) {
         if (mc.player == null || mc.currentScreen != null || !BallSportsClientSettings.isSoccerGoalCloseupEnabled()) return;
+        int match = SoccerClient.participantBallId(mc.player.getId(), mc.world.getTime());
+        if (match >= 0 && match != ballId) return;
         Entity scorer = mc.world.getEntityById(scorerId);
         Entity ball = mc.world.getEntityById(ballId);
         if (scorer == null || !(ball instanceof SoccerBallEntity)
@@ -355,7 +369,6 @@ public final class SoccerCloseupCamera {
         SoccerFieldSpec field = ((SoccerBallEntity) ball).fieldSpec();
         if (field == null) return;
         strikeActor = scorerId;
-        strikeBall = ballId;
         goalPosition = ball.getPos();
         strikeDirection = Vec3d.fromPolar(0, scorer.getYaw());
         double attack = Math.signum(field.toLocalU(goalPosition.x, goalPosition.z));
@@ -365,26 +378,11 @@ public final class SoccerCloseupCamera {
         strikeDuration = 38;
     }
 
-    /** Normal-speed follow-through for a first-person shooter. Never starts a goal prediction or time window. */
-    static void onLocalStrike(MinecraftClient mc, SoccerAnimationState.Action action) {
-        if (action != SoccerAnimationState.Action.KICK_SHOOT && action != SoccerAnimationState.Action.VOLLEY
-                && action != SoccerAnimationState.Action.FLYING_KICK) return;
-        if (STATE.isActive() || SoccerIntroCamera.isCameraActive() || mc.currentScreen != null
-                || !mc.options.getPerspective().isFirstPerson() || !BallSportsClientSettings.isSoccerGoalCloseupEnabled()) return;
-        strikeStart = mc.world.getTime();
-        strikeDuration = action.durationTicks;
-        strikeActor = mc.player.getId();
-        strikeBall = SoccerClient.participantBallId(strikeActor, strikeStart);
-        goalPosition = null;
-        side = 1;
-        strikeDirection = Vec3d.fromPolar(0, mc.player.getYaw());
-    }
-
     private SoccerCloseupCamera() {
     }
 
     public static boolean isActive() {
-        return strikeDuration > 0 || STATE.isActive() || SoccerIntroCamera.isCameraActive();
+        return strikeDuration > 0 || STATE.cameraActive() || SoccerIntroCamera.isCameraActive();
     }
 
     public static boolean isSlowMoActiveForBall(int ballEntityId) {
@@ -419,7 +417,7 @@ public final class SoccerCloseupCamera {
 
     /** Gentle broadcast-style Dutch angle (<= 2.2 deg) for NeoForge ViewportEvent.ComputeCameraAngles. */
     public static float subtleRollDeg(float tickDelta) {
-        if (!STATE.isActive()) {
+        if (!STATE.cameraActive()) {
             return 0.0F;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -454,6 +452,8 @@ public final class SoccerCloseupCamera {
         if (!BallSportsClientSettings.isSoccerGoalCloseupEnabled()) {
             return;
         }
+        int match = SoccerClient.participantBallId(mc.player.getId(), mc.world.getTime());
+        if (match >= 0 && match != ballEntityId) return;
         Entity shooter = mc.world.getEntityById(shooterEntityId);
         Entity ballEnt = mc.world.getEntityById(ballEntityId);
         if (shooter == null && ballEnt == null) {
@@ -490,9 +490,13 @@ public final class SoccerCloseupCamera {
         }
     }
 
-    public static void onCelebration(int shooterId, Runnable action) {
-        if (STATE.isSlowMoEnabled() && STATE.shooterEntityId == shooterId && STATE.elapsedTicks(MinecraftClient.getInstance().world.getTime()) < STATE.slowMoCoreEndTicks) STATE.celebration = action;
-        else action.run();
+    public static void onCelebration(int shooterId, int ballId, Runnable action) {
+        STATE.confirmGoal(shooterId, ballId);
+        if (STATE.cameraActive() && STATE.isSlowMoEnabled() && STATE.ballEntityId == ballId
+                && STATE.shooterEntityId == shooterId
+                && STATE.elapsedTicks(MinecraftClient.getInstance().world.getTime()) < STATE.slowMoCoreEndTicks) {
+            STATE.celebration = action;
+        } else action.run();
     }
 
     public static void onRipple(int ballId, Runnable action) {
@@ -539,7 +543,6 @@ public final class SoccerCloseupCamera {
 
     public static void tick(MinecraftClient mc) {
         if (strikeDuration > 0 && (mc == null || mc.world == null || mc.currentScreen != null
-                || (goalPosition == null && !mc.options.getPerspective().isFirstPerson())
                 || !BallSportsClientSettings.isSoccerGoalCloseupEnabled()
                 || mc.world.getTime() - strikeStart >= strikeDuration)) strikeDuration = 0;
         if (!STATE.isActive()) {
@@ -585,7 +588,7 @@ public final class SoccerCloseupCamera {
     public static CameraOverride computeCameraOverride(BlockView area, Entity focusedEntity,
                                                        Vec3d vanillaPos, float vanillaYaw, float vanillaPitch,
                                                        float tickDelta) {
-        if (!STATE.isActive() || (strikeDuration > 0 && goalPosition != null)) {
+        if (!STATE.cameraActive() || strikeDuration > 0) {
             if (strikeDuration > 0) return sideView(area, focusedEntity, vanillaPos, vanillaYaw, vanillaPitch, tickDelta);
             return SoccerIntroCamera.computeCameraOverride(
                     area, focusedEntity, vanillaPos, vanillaYaw, vanillaPitch, tickDelta);
@@ -651,22 +654,18 @@ public final class SoccerCloseupCamera {
         MinecraftClient mc = MinecraftClient.getInstance();
         Entity actor = mc.world == null ? null : mc.world.getEntityById(strikeActor);
         if (actor == null || !actor.isAlive() || viewer != mc.player || mc.currentScreen != null
-                || (goalPosition == null && !mc.options.getPerspective().isFirstPerson())
                 || !BallSportsClientSettings.isSoccerGoalCloseupEnabled()) {
             strikeDuration = 0;
             return null;
         }
         double elapsed = mc.world.getTime() + delta - strikeStart;
         double blend = State.smoothstep((strikeDuration - elapsed) / 4);
-        if (goalPosition == null) blend *= State.smoothstep(elapsed / 2);
         Vec3d player = actor.getLerpedPos(delta).add(0, actor.getHeight() * .56, 0);
-        Entity ball = mc.world.getEntityById(strikeBall);
-        Vec3d target = goalPosition != null ? goalPosition : ball instanceof SoccerBallEntity
-                ? ball.getLerpedPos(delta) : player.add(strikeDirection.multiply(2));
+        Vec3d target = goalPosition;
         double dx = target.x - player.x, dz = target.z - player.z;
         double length = Math.hypot(dx, dz);
         Vec3d line = length > .5 ? new Vec3d(dx / length, 0, dz / length) : strikeDirection;
-        double follow = goalPosition == null ? 1 : 1 - State.smoothstep((elapsed - 5) / 20);
+        double follow = 1 - State.smoothstep((elapsed - 5) / 20);
         Vec3d focus = player.lerp(target, .48 * follow);
         double offset = side * (3.45 + length * .68 * follow);
         Vec3d eye = focus.add(-line.z * offset, 1.35 + follow * .9, line.x * offset);

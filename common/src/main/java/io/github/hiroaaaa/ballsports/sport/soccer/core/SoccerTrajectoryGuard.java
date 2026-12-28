@@ -25,6 +25,29 @@ public final class SoccerTrajectoryGuard {
     private SoccerTrajectoryGuard() {
     }
 
+    /** Rare keeper releases use the full live integrator through landing and roll-out. */
+    public static void keepKeeperOutletInPlay(SoccerFieldSpec field, SoccerPhysics.BallState ball,
+                                               double outU, Scratch scratch) {
+        for (int attempt = 0; attempt < 6; attempt++) {
+            SoccerPhysics.BallState trial = ball.copy();
+            boolean safe = true;
+            for (int tick = 0; tick < 200; tick++) {
+                SoccerPhysics.stepTick(trial, field, true, true, scratch.events, scratch.physics);
+                if (Math.abs(trial.u) >= field.halfLength - field.ballRadius
+                        || Math.abs(trial.w) >= field.halfWidth - field.ballRadius || trial.scoringTeam != 0) {
+                    safe = false;
+                    break;
+                }
+                if (trial.onGround && trial.horizontalSpeed() <= SoccerPhysics.STOP_SPEED_EPS) break;
+            }
+            if (safe) return;
+            ball.setVelocity(ball.vu * .82, ball.vy * .88, ball.vw * .68);
+            ball.setSpin(ball.wu * .75, ball.wy * .75, ball.ww * .75);
+        }
+        ball.setVelocity(outU * 7, 1.5, -ball.w * .25);
+        ball.setSpin(0,0,0);
+    }
+
     /** Caller-owned scratch buffer and validated velocity/spin output. */
     public static final class Scratch {
         public final SoccerPhysics.BallState sim = new SoccerPhysics.BallState();

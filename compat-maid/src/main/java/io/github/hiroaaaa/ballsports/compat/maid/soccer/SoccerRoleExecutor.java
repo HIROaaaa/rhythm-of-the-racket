@@ -130,6 +130,30 @@ public final class SoccerRoleExecutor {
         }
     }
 
+    /** Only a running ball carrier draws a recovery sprint. Open-play and carrying caps stay unchanged. */
+    public static boolean drivingAtGoal(AgentSnapshot runner, int difficulty) {
+        return difficulty >= 2 && runner != null && runner.playerControlled
+                && runner.vu * SoccerFieldSpec.attackSign(runner.team) > 3.2;
+    }
+
+    public static ExecutionOrder interceptRun(AgentSnapshot self, AgentSnapshot runner, BallSnapshot ball,
+                                               SoccerFieldSpec field, int difficulty, boolean cover, long protectedTicks) {
+        double speed = difficulty == 4 ? 10.8 : difficulty == 3 ? 9.55 : 8.35;
+        double du = ball.u - self.u, dw = ball.w - self.w;
+        double dist = Math.hypot(du, dw);
+        double direction = SoccerFieldSpec.attackSign(runner.team);
+        boolean ahead = du * direction < 0;
+        // Arrive beyond the ball when protection expires. A second defender guards the next stride.
+        double delay = Math.max(0, protectedTicks) * SoccerPhysics.TICK_DT;
+        double meet = dist / (speed + (ahead ? Math.abs(runner.vu) : 0));
+        double lead = Math.min(.92, Math.max(delay, meet));
+        double cushion = cover && ahead && dist > 3 ? 2.2 : ahead ? .70 : .25;
+        double u = clamp(ball.u + runner.vu * lead + direction * cushion, -field.halfLength+.6, field.halfLength-.6);
+        double w = clamp(ball.w + runner.vw * lead, -field.halfWidth+.6, field.halfWidth-.6);
+        return makeOrder(u,w,speed,true,false,KickIntent.NONE,du,dw,0,0,
+                dist <= SoccerPossessionState.STEAL_RADIUS && ball.y <= 1.15,false,null,0,0);
+    }
+
     /** Converts a desired m/s speed cap to a Minecraft PathNavigation speed multiplier (capped by enforceSpeedCap). */
     public static double navSpeedMultiplierFor(double maxSpeedMs) {
         return clamp(maxSpeedMs / 4.25, 0.92, 1.90);

@@ -153,6 +153,10 @@ public final class Soccer {
         default boolean shouldMaidYieldFreeBall(ServerWorld world, SoccerBallEntity ball, UUID maidId) {
             return false;
         }
+        default boolean isKeeper(ServerWorld world, SoccerBallEntity ball, UUID id) {
+            return false;
+        }
+
         default int teamOfActor(ServerWorld world, SoccerBallEntity ball, UUID actorId) {
             return SoccerFieldSpec.TEAM_NONE;
         }

@@ -63,6 +63,30 @@ class SoccerBalanceTest {
         }
     }
 
+    @Test void midfieldDrivesGiveKeeperTimeToReadTheLine() {
+        for (SoccerFieldSpec f : fields) {
+            Random rng = new Random(3107);
+            int onTarget = 0;
+            int[] saves = new int[5];
+            for (int i=0; i<1000; i++) {
+                double start = rng.nextDouble()*10-5;
+                double aim = (rng.nextDouble()*2-1)*(f.halfGoalWidth-.22);
+                double speed = 36+7*rng.nextDouble();
+                SoccerPhysics.BallState b = new SoccerPhysics.BallState();
+                b.setPosition(0,f.ballRadius,start);
+                b.setVelocity(speed,2+rng.nextDouble()*5,(aim-start)*speed/f.halfLength);
+                double pos = (rng.nextDouble()*2-1)*f.halfGoalWidth*.62;
+                if (result(f,b.copy(),null)!=2) continue;
+                onTarget++;
+                for (int tier=0;tier<5;tier++)
+                    if (result(f,b.copy(),keeper(f,tier,f.halfLength-1.3,pos))==1) saves[tier]++;
+            }
+            System.out.printf("MID %.1f %d %s%n",f.halfGoalWidth,onTarget,Arrays.toString(saves));
+            assertTrue(onTarget > 300);
+            assertTrue(saves[4] >= .93*onTarget);
+        }
+    }
+
     @Test void keeperMatrix() {
         // Longitudinal distance, initial forward m/s, target fraction range, shooter width, spin Y.
         double[][] cases = {{10,32,0,.68,2,0},{19,35,.25,.88,5,0},{12,41,.65,.90,4,0},

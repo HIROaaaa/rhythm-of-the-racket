@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.sport.soccer;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerTrajectoryGuard;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPhysics;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
@@ -35,6 +36,36 @@ public class SoccerGkAndLineupTest {
     private static Path resolveRepoFile(String rel) {
         Path p = Paths.get(rel);
         return Files.exists(p) ? p : Paths.get("..").resolve(p);
+    }
+
+    @Test
+    void parriesAndMaidOutletsStayInPlayThroughTheLastBounce() {
+        SoccerTrajectoryGuard.Scratch guard = new SoccerTrajectoryGuard.Scratch();
+        SoccerPhysics.Scratch scratch = new SoccerPhysics.Scratch();
+        List<SoccerPhysics.Event> events = new ArrayList<>();
+        for (SoccerFieldSpec f : new SoccerFieldSpec[]{SoccerFieldSpec.localDefault(),SoccerFieldSpec.standard5v5(0,0,0,false)})
+            for (int team : new int[]{-1,1}) for (int side : new int[]{-1,1}) for (int kind=0;kind<3;kind++) {
+                SoccerPhysics.BallState b = new SoccerPhysics.BallState();
+                b.setPosition(team*(f.halfLength-1),1.5,side*(kind==0 ? 2.4 : 6));
+                double out = SoccerFieldSpec.attackSign(team);
+                if (kind == 0) {
+                    double[] v = new double[3];
+                    SoccerBallEntity.computeSafeParryVelocity(b.w,0,out,42,3,v);
+                    b.setVelocity(v[0],v[2],v[1]);
+                } else {
+                    SoccerPossessionState pos = new SoccerPossessionState();
+                    UUID id = UUID.randomUUID();
+                    assertTrue(pos.enterGkHold(id,team,false,48,b,10));
+                    assertTrue(kind==1 ? pos.executeGkThrow(id,1,out*.42,side,-8,b,20,b.u,b.w)
+                            : pos.executeGkPunt(id,1,out*.42,side,-9,b,20,b.u,b.w));
+                }
+                SoccerTrajectoryGuard.keepKeeperOutletInPlay(f,b,out,guard);
+                assertTrue(b.vu*out>0);
+                for (int t=0;t<240;t++) {
+                    SoccerPhysics.stepTick(b,f,true,true,events,scratch);
+                    assertTrue(Math.abs(b.w)<f.halfWidth && Math.abs(b.u)<f.halfLength);
+                }
+            }
     }
 
     @Test

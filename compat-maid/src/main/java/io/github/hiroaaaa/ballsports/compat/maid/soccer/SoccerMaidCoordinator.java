@@ -62,6 +62,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         final boolean wasSitting;
         double lastNavX = Double.NaN;
         double lastNavZ = Double.NaN;
+        long strideTick = -1000;
         double prevWorldX = Double.NaN;
         double prevWorldZ = Double.NaN;
         int kickCooldown;
@@ -704,6 +705,13 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
     }
 
     @Override
+    public boolean isKeeper(ServerWorld world, SoccerBallEntity ball, UUID id) {
+        MatchSession session = SESSIONS.get(ball.getUuid());
+        ActorSlot slot = session != null && session.world == world ? session.slotById.get(id) : null;
+        return slot != null && slot.role.isGoalkeeper();
+    }
+
+    @Override
     public int teamOfActor(ServerWorld world, SoccerBallEntity ball, UUID actorId) {
         if (ball == null || actorId == null) {
             return SoccerFieldSpec.TEAM_NONE;
@@ -910,6 +918,14 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 continue;
             }
             Vec3d pv = ent.getVelocity().multiply(20.0);
+            // Server player velocity can be zero between movement packets. Measure the actual stride.
+            double dx = ent.getX() - ps.prevWorldX, dz = ent.getZ() - ps.prevWorldZ;
+            if (ps.strideTick == nowTick - 1 && Math.hypot(dx,dz) <= .75) {
+                pv = new Vec3d(dx / SoccerPhysics.TICK_DT, 0, dz / SoccerPhysics.TICK_DT);
+            }
+            ps.prevWorldX = ent.getX();
+            ps.prevWorldZ = ent.getZ();
+            ps.strideTick = nowTick;
             s.snapshotCache.add(new AgentSnapshot(
                     ent.getUuid(), ps.team, ps.role,
                     spec.toLocalU(ent.getX(), ent.getZ()),
@@ -1065,7 +1081,13 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             boolean pressReady = s.difficulty >= 2 ? canClose : canTackleNow;
             Vec3d facing = Vec3d.fromPolar(0.0F, maid.bodyYaw);
 
-            ExecutionOrder ex = SoccerRoleExecutor.decide(
+            boolean intercept = tOrder != null && (tOrder.primaryPresser || tOrder.secondDefenderLaneCut)
+                    && carrierTeam == -slot.team && !ballSnap.gkHeld && !slot.role.isGoalkeeper()
+                    && SoccerRoleExecutor.drivingAtGoal(holder, s.difficulty);
+            ExecutionOrder ex = intercept
+                    ? SoccerRoleExecutor.interceptRun(selfSnap, holder, ballSnap, spec, s.difficulty,
+                            tOrder.secondDefenderLaneCut, ball.possession().protectedUntilTick() - nowTick)
+                    : SoccerRoleExecutor.decide(
                     selfSnap, tOrder, spec, ballSnap, s.snapshotCache, passCaller, oneTwoTarget,
                     s.difficulty, baseSkill, heldTicks, forceClearance, pressReady);
 
@@ -1104,11 +1126,13 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             }
             double dxNav = Double.isNaN(slot.lastNavX) ? 99.0 : (wx - slot.lastNavX);
             double dzNav = Double.isNaN(slot.lastNavZ) ? 99.0 : (wz - slot.lastNavZ);
-            boolean pressing = tOrder != null && tOrder.primaryPresser && carrierTeam == -slot.team
+            boolean pressing = tOrder != null && (tOrder.primaryPresser || intercept) && carrierTeam == -slot.team
                     && !ballSnap.gkHeld && pressReady;
             boolean receiving = tOrder != null && tOrder.isPendingPassReceiver && carrierId == null;
             boolean shielding = slot.entityId.equals(carrierId) && ex.shield && ex.kickIntent == KickIntent.NONE;
-            if ((pressing || receiving || shielding) && Math.hypot(wx - maid.getX(), wz - maid.getZ()) <= 4) {
+            if (intercept) {
+                approachOnPitch(maid, wx, wz, ex.maxSpeedMs, .05);
+            } else if ((pressing || receiving || shielding) && Math.hypot(wx - maid.getX(), wz - maid.getZ()) <= 4) {
                 approachOnPitch(maid, wx, wz, ex.maxSpeedMs, pressing ? .72 : .30);
             } else if (((nowTick + slot.index) % 3 == 0) || maid.getNavigation().isIdle()
                     || dxNav * dxNav + dzNav * dzNav > 0.49) {
@@ -1126,7 +1150,12 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             }
 
             // Explicit windup + cooldown + difficulty/pose probability tackle (never strips on contact!).
-            if (ex.attemptSteal && pressing
+            // Wind up on the approach; the actual challenge still requires a facing, reachable ball.
+            boolean preparing = intercept && pressing && !ex.attemptSteal
+                    && Math.hypot(ballSnap.u - selfSnap.u, ballSnap.w - selfSnap.w) < 4.5;
+            if (preparing) {
+                slot.tackleWindup = Math.min(tackleWindupReq - 1, slot.tackleWindup + 1);
+            } else if (ex.attemptSteal && pressing
                     && carrierId.equals(ball.carrierUuid())
                     && SoccerRoleExecutor.facingTackle(ball.simU() - selfSnap.u, ball.simW() - selfSnap.w,
                             spec.vecToLocalU(facing.x, facing.z), spec.vecToLocalW(facing.x, facing.z))) {
@@ -1134,10 +1163,11 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 if (canTackleNow && slot.tackleWindup >= tackleWindupReq) {
                     slot.tackleWindup = 0;
                     slot.tackleCooldown = exposed ? tackleCdBase / 2 : tackleCdBase;
-                    s.setTeamTackleCooldown(slot.team, SoccerRoleExecutor.TEAM_TACKLE_STAGGER_TICKS);
+                    s.setTeamTackleCooldown(slot.team, intercept ? 6 : SoccerRoleExecutor.TEAM_TACKLE_STAGGER_TICKS);
                     Soccer.broadcastAnim(maid, Soccer.ANIM_TACKLE_LUNGE, 0.90F, (byte) 0);
                     boolean success = SoccerRoleExecutor.evaluateTackleSuccess(
-                            s.difficulty, carrierSneaking, carrierCutbackProtected, s.rng.nextDouble());
+                            s.difficulty, carrierSneaking, carrierCutbackProtected,
+                            s.rng.nextDouble() * (intercept && !carrierSneaking && !carrierCutbackProtected ? .84 : 1));
                     if (success && ball.tryActorAcquireOrSteal(maid, true, false)) {
                         slot.kickCooldown = s.difficulty >= 3 ? 2 : 10;
                         if (exposed && outletAfterSteal(s, slot, maid, ball, holder)) slot.kickCooldown = 8;
