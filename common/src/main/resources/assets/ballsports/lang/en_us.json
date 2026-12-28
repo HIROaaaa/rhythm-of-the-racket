@@ -2468,6 +2468,8 @@
   "message.ballsports.hockey.no_puck_nearby": "No hockey puck nearby.",
   "message.ballsports.hockey.stamina_on": "Hockey sprint stamina limit enabled.",
   "message.ballsports.hockey.stamina_off": "Hockey sprint stamina limit disabled (unlimited burst).",
+  "message.ballsports.hockey.anim_triggered": "Playing hockey animation %s (%s entity/entities).",
+  "message.ballsports.hockey.anim_cleared": "Cleared hockey animation for %s entity/entities.",
   "hud.ballsports.hockey.wrist_shot": "Wrist Shot",
   "hud.ballsports.hockey.slapshot": "Slapshot %s%%",
   "hud.ballsports.hockey.flat_pass": "Flat / Bank Pass",

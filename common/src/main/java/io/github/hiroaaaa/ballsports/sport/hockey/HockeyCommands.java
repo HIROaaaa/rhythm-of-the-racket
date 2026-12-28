@@ -5,6 +5,9 @@ import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyRinkSpec;
 import io.github.hiroaaaa.ballsports.sport.hockey.entity.HockeyPuckEntity;
+import io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.world.ServerWorld;
@@ -13,6 +16,7 @@ import net.minecraft.util.Formatting;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -42,8 +46,48 @@ final class HockeyCommands {
                                 .executes(ctx -> setStamina(ctx.getSource(), true)))
                         .then(CommandManager.literal("off")
                                 .executes(ctx -> setStamina(ctx.getSource(), false))))
+                .then(CommandManager.literal("anim")
+                        .requires(src -> src.hasPermissionLevel(2))
+                        .then(CommandManager.literal("wrist").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "wrist", Hockey.ANIM_WRIST_SHOT, 1.0F, false)))
+                        .then(CommandManager.literal("slap").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "slap", Hockey.ANIM_SLAP_DEMO, 1.0F, false)))
+                        .then(CommandManager.literal("pass").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "pass", Hockey.ANIM_PASS, 1.0F, false)))
+                        .then(CommandManager.literal("saucer").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "saucer", Hockey.ANIM_SAUCER_PASS, 1.0F, false)))
+                        .then(CommandManager.literal("deke_left").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "deke_left", Hockey.ANIM_DEKE_LEFT, 1.0F, false)))
+                        .then(CommandManager.literal("deke_right").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "deke_right", Hockey.ANIM_DEKE_RIGHT, 1.0F, false)))
+                        .then(CommandManager.literal("poke").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "poke", Hockey.ANIM_POKE_CHECK, 1.0F, false)))
+                        .then(CommandManager.literal("stop").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "stop", Hockey.ANIM_HOCKEY_STOP, 1.0F, true)))
+                        .then(CommandManager.literal("clear").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "clear", Hockey.ANIM_NONE, 0.0F, true))))
                 .then(CommandManager.literal("status")
                         .executes(ctx -> status(ctx.getSource()))));
+    }
+
+    private static int broadcastDemoAnim(ServerCommandSource src, String name, byte animId,
+                                         float intensity, boolean continuous) {
+        ServerWorld sw = src.getWorld();
+        Vec3d origin = src.getPosition();
+        Entity executor = src.getEntity();
+        List<LivingEntity> targets = new ArrayList<LivingEntity>();
+        if (executor instanceof LivingEntity) {
+            targets.add((LivingEntity) executor);
+        }
+        List<LivingEntity> nearbyHolders = LoadedArea.entities(sw, LivingEntity.class,
+                Box.of(origin, 32.0, 12.0, 32.0),
+                e -> e != null && e.isAlive() && e != executor
+                        && e.squaredDistanceTo(origin) <= 16.0 * 16.0
+                        && e.getMainHandStack().getItem() instanceof HockeyStickItem);
+        targets.addAll(nearbyHolders);
+        for (int i = 0; i < targets.size(); i++) {
+            Hockey.broadcastAnim(targets.get(i), animId, intensity, continuous);
+        }
+        final int count = targets.size();
+        if (animId == Hockey.ANIM_NONE) {
+            src.sendFeedback(() -> Text.translatable("message.ballsports.hockey.anim_cleared", count)
+                    .formatted(Formatting.GRAY), false);
+        } else {
+            src.sendFeedback(() -> Text.translatable("message.ballsports.hockey.anim_triggered", name, count)
+                    .formatted(Formatting.AQUA), false);
+        }
+        return count;
     }
 
     private static int setStamina(ServerCommandSource src, boolean on) {

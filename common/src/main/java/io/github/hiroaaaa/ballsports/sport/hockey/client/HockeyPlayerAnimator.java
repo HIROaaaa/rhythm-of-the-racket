@@ -1,171 +1,164 @@
 package io.github.hiroaaaa.ballsports.sport.hockey.client;
 
-import io.github.hiroaaaa.ballsports.sport.hockey.Hockey;
+import io.github.hiroaaaa.ballsports.sport.hockey.entity.HockeyPuckEntity;
 import io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.math.RotationAxis;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
- * Lightweight first-person and third-person hockey stick and arm animations:
- * slapshot wind-up, wrist/slap follow-through, lateral deke sweep, and poke-check lunge.
+ * First-person and third-person player hockey animation driver backed by {@link HockeyAnimationState}.
+ *
+ * <p>Combines continuous real-time puck tracking with all 9 hockey action animations and welds
+ * torso/neck/shoulder/hip sockets in ModelPart Z-Y-X order so limbs never separate during wind-ups
+ * or slapshot follow-throughs.
  */
 public final class HockeyPlayerAnimator {
-    private static final class AnimState {
-        byte animId;
-        float intensity;
-        long startTick;
-        int durationTicks;
-    }
-
-    private static final Map<Integer, AnimState> STATES = new HashMap<Integer, AnimState>();
+    private static final HockeyAnimationState.Pose CARRY_POSE = new HockeyAnimationState.Pose();
+    private static final HockeyAnimationState.Pose STRIKE_POSE = new HockeyAnimationState.Pose();
+    private static final HockeyAnimationState.Pose BLEND_POSE = new HockeyAnimationState.Pose();
+    private static final HockeyAnimationState.Joints JOINTS = new HockeyAnimationState.Joints();
+    private static final float[] PIVOTS = new float[18];
+    private static final double[] LOCAL_PUCK = new double[3];
 
     private HockeyPlayerAnimator() {
     }
 
     public static void trigger(int entityId, byte animId, float intensity, long nowTick) {
-        AnimState s = STATES.computeIfAbsent(Integer.valueOf(entityId), k -> new AnimState());
-        s.animId = animId;
-        s.intensity = Math.max(0.2F, Math.min(1.0F, intensity));
-        s.startTick = nowTick;
-        s.durationTicks = animId == Hockey.ANIM_SLAP_FOLLOW ? 11
-                : (animId == Hockey.ANIM_POKE_LUNGE ? 10 : 8);
+        if (animId == io.github.hiroaaaa.ballsports.sport.hockey.Hockey.ANIM_SLAP_DEMO) {
+            HockeyAnimationState.DEFAULT.triggerSlapDemo(entityId, nowTick);
+            return;
+        }
+        HockeyAnimationState.DEFAULT.trigger(
+                entityId, HockeyAnimationState.Action.byId(animId), intensity, nowTick);
     }
 
     public static void clear() {
-        STATES.clear();
+        HockeyAnimationState.DEFAULT.clearAll();
     }
 
-    private static float activeProgress(int entityId, long nowTick, float tickDelta, byte[] outAnim) {
-        AnimState s = STATES.get(Integer.valueOf(entityId));
-        if (s == null || s.animId == Hockey.ANIM_NONE) {
-            return -1.0F;
+    private static void sampleCombined(AbstractClientPlayerEntity player, float tickDelta,
+                                       boolean useLookYaw, HockeyAnimationState.Pose out) {
+        long worldTime = player.getWorld() != null ? player.getWorld().getTime() : 0L;
+        double nowTick = worldTime + tickDelta;
+        HockeyAnimationState.PuckTrackState track = HockeyAnimationState.DEFAULT.trackStateFor(player.getId());
+        double dtSec = Double.isNaN(track.lastSampleTick) || nowTick < track.lastSampleTick
+                ? 0.05 : Math.max(0.0, Math.min(0.25, (nowTick - track.lastSampleTick) * 0.05));
+        track.lastSampleTick = nowTick;
+
+        HockeyPuckEntity puck = HockeyClient.findTrackedPuckForEntity(player, tickDelta, useLookYaw, LOCAL_PUCK);
+        double vx = (player.getX() - player.prevX) * 20.0;
+        double vz = (player.getZ() - player.prevZ) * 20.0;
+        double moveSpeed = Math.hypot(vx, vz);
+        boolean braking = player.isSneaking() && moveSpeed > 0.6;
+        HockeyAnimationState.solvePuckTracking(
+                puck != null, LOCAL_PUCK[0], LOCAL_PUCK[1], LOCAL_PUCK[2],
+                moveSpeed, braking, dtSec, track);
+
+        HockeyAnimationState.evaluateCarryPose(track, false, CARRY_POSE);
+        boolean hasStrike = HockeyAnimationState.DEFAULT.sample(player.getId(), nowTick, STRIKE_POSE);
+        if (hasStrike) {
+            HockeyAnimationState.blendCarryAndStrike(CARRY_POSE, STRIKE_POSE, out);
+        } else {
+            HockeyAnimationState.blendCarryAndStrike(CARRY_POSE, null, out);
         }
-        float elapsed = (nowTick - s.startTick) + tickDelta;
-        if (elapsed < 0.0F || elapsed >= s.durationTicks) {
-            STATES.remove(Integer.valueOf(entityId));
-            return -1.0F;
-        }
-        outAnim[0] = s.animId;
-        return elapsed / s.durationTicks;
     }
 
     public static void applyFirstPersonStick(MatrixStack matrices, AbstractClientPlayerEntity player,
                                              boolean leftHanded, float tickDelta) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        if (player == null || matrices == null) {
+            return;
+        }
         float mirror = leftHanded ? -1.0F : 1.0F;
-        long now = mc.world != null ? mc.world.getTime() : 0L;
+        sampleCombined(player, tickDelta, true, BLEND_POSE);
 
-        // Slapshot wind-up when local player holds LMB
-        if (mc.player == player && HockeyClient.isChargingShot()) {
-            float r = HockeyClient.chargeRatio();
-            boolean slap = HockeyClient.isSlapshotWindup();
-            if (slap) {
-                matrices.translate(0.18F * mirror * r, 0.24F * r, 0.14F * r);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(48.0F * r));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-24.0F * mirror * r));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-22.0F * mirror * r));
-            } else {
-                matrices.translate(0.08F * mirror * r, -0.04F * r, 0.10F * r);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(16.0F * r));
-            }
-            return;
-        }
-
-        byte[] anim = new byte[1];
-        float p = activeProgress(player.getId(), now, tickDelta, anim);
-        if (p < 0.0F) {
-            return;
-        }
-        float snap = (float) Math.sin(p * Math.PI);
-        if (anim[0] == Hockey.ANIM_SLAP_FOLLOW) {
-            matrices.translate(-0.18F * mirror * snap, -0.08F * snap, -0.24F * snap);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-54.0F * snap));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(26.0F * mirror * snap));
-        } else if (anim[0] == Hockey.ANIM_WRIST_FOLLOW) {
-            matrices.translate(-0.10F * mirror * snap, 0.02F * snap, -0.18F * snap);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-28.0F * snap));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(16.0F * mirror * snap));
-        } else if (anim[0] == Hockey.ANIM_DEKE_LEFT || anim[0] == Hockey.ANIM_DEKE_RIGHT) {
-            float dir = anim[0] == Hockey.ANIM_DEKE_RIGHT ? 1.0F : -1.0F;
-            matrices.translate(0.24F * dir * snap, -0.04F * snap, -0.08F * snap);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-34.0F * dir * snap));
-        } else if (anim[0] == Hockey.ANIM_POKE_LUNGE) {
-            matrices.translate(0.0F, -0.06F * snap, -0.34F * snap);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-24.0F * snap));
-        }
+        matrices.translate(BLEND_POSE.fpTx * mirror, BLEND_POSE.fpTy, BLEND_POSE.fpTz);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(BLEND_POSE.fpRyDeg * mirror));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(BLEND_POSE.fpRxDeg));
+        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(BLEND_POSE.fpRzDeg * mirror));
     }
 
     public static void applyThirdPersonStick(MatrixStack matrices, AbstractClientPlayerEntity player,
                                              boolean leftHanded, float tickDelta) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        long now = mc.world != null ? mc.world.getTime() : 0L;
-        if (mc.player == player && HockeyClient.isSlapshotWindup()) {
-            float r = HockeyClient.chargeRatio();
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(35.0F * r));
+        if (player == null || matrices == null || player.getWorld() == null) {
             return;
         }
-        byte[] anim = new byte[1];
-        float p = activeProgress(player.getId(), now, tickDelta, anim);
-        if (p >= 0.0F) {
-            float snap = (float) Math.sin(p * Math.PI);
-            if (anim[0] == Hockey.ANIM_POKE_LUNGE) {
-                matrices.translate(0.0F, 0.0F, -0.22F * snap);
-            } else if (anim[0] == Hockey.ANIM_SLAP_FOLLOW) {
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-42.0F * snap));
-            }
+        double nowTick = player.getWorld().getTime() + tickDelta;
+        if (!HockeyAnimationState.DEFAULT.sample(player.getId(), nowTick, STRIKE_POSE)) {
+            return;
+        }
+        float mirror = leftHanded ? -1.0F : 1.0F;
+        if (Math.abs(STRIKE_POSE.tpTz) > 1.0e-4F) {
+            matrices.translate(0.0F, 0.0F, STRIKE_POSE.tpTz);
+        }
+        if (Math.abs(STRIKE_POSE.tpRxDeg) > 1.0e-3F) {
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(STRIKE_POSE.tpRxDeg));
+        }
+        if (Math.abs(STRIKE_POSE.tpRzDeg) > 1.0e-3F) {
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(STRIKE_POSE.tpRzDeg * mirror));
         }
     }
 
     public static boolean applyPlayerPose(AbstractClientPlayerEntity player, PlayerEntityModel<?> model, float tickDelta) {
-        if (player == null || !(player.getMainHandStack().getItem() instanceof HockeyStickItem)) {
+        if (player == null || model == null || !(player.getMainHandStack().getItem() instanceof HockeyStickItem)) {
             return false;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        long now = mc.world != null ? mc.world.getTime() : 0L;
-        byte[] anim = new byte[1];
-        float p = activeProgress(player.getId(), now, tickDelta, anim);
-        boolean chargingSlap = mc.player == player && HockeyClient.isSlapshotWindup();
-        if (p < 0.0F && !chargingSlap) {
-            // Subtle two-hand athletic carry posture
-            model.rightArm.pitch = -0.58F;
-            model.rightArm.yaw = -0.18F;
-            model.leftArm.pitch = -0.52F;
-            model.leftArm.yaw = 0.42F;
-            return true;
+        sampleCombined(player, tickDelta, false, BLEND_POSE);
+
+        // Apply athletic torso rotation
+        model.body.pitch += BLEND_POSE.bodyPitch;
+        model.body.yaw += BLEND_POSE.bodyYaw;
+        model.body.roll += BLEND_POSE.bodyRoll;
+
+        // Weld all 6 sibling sockets around the hip anchor so shoulders/neck/torso never separate.
+        float baseHipY = model.rightLeg.pivotY;
+        float baseHipZ = model.rightLeg.pivotZ;
+        float dropY = BLEND_POSE.hasPivotDrop ? BLEND_POSE.bodyDropY : 0.0F;
+        HockeyAnimationState.computeJointPivots(
+                model.body.pitch, model.body.yaw, model.body.roll,
+                dropY, baseHipY, baseHipZ, JOINTS, PIVOTS);
+        applySocket(model.body, 0);
+        applySocket(model.head, 3);
+        applySocket(model.rightArm, 6);
+        applySocket(model.leftArm, 9);
+        applySocket(model.rightLeg, 12);
+        applySocket(model.leftLeg, 15);
+
+        if (BLEND_POSE.hasHeadOverride) {
+            model.head.pitch += BLEND_POSE.headPitch;
+            model.head.yaw += BLEND_POSE.headYaw;
         }
-        if (chargingSlap) {
-            float r = HockeyClient.chargeRatio();
-            model.rightArm.pitch = -0.58F - 1.35F * r;
-            model.rightArm.yaw = -0.35F * r;
-            model.leftArm.pitch = -0.78F - 0.65F * r;
-            model.leftArm.yaw = 0.55F;
-            return true;
-        }
-        float snap = (float) Math.sin(p * Math.PI);
-        if (anim[0] == Hockey.ANIM_SLAP_FOLLOW) {
-            model.rightArm.pitch = -1.65F + 1.30F * p;
-            model.leftArm.pitch = -1.25F + 0.90F * p;
-            model.body.yaw = -0.38F * snap;
-        } else if (anim[0] == Hockey.ANIM_WRIST_FOLLOW) {
-            model.rightArm.pitch = -0.68F - 0.25F * snap;
-            model.leftArm.pitch = -0.62F - 0.18F * snap;
-            model.body.yaw = -0.22F * snap;
-        } else if (anim[0] == Hockey.ANIM_DEKE_LEFT || anim[0] == Hockey.ANIM_DEKE_RIGHT) {
-            float dir = anim[0] == Hockey.ANIM_DEKE_RIGHT ? 1.0F : -1.0F;
-            model.rightArm.yaw = -0.45F * dir * snap;
-            model.leftArm.yaw = 0.45F * (1.0F - dir * 0.5F) * snap;
-            model.body.yaw = 0.25F * dir * snap;
-        } else if (anim[0] == Hockey.ANIM_POKE_LUNGE) {
-            model.rightArm.pitch = -1.32F * snap - 0.25F;
-            model.leftArm.pitch = -0.25F;
-            model.body.pitch = 0.22F * snap;
-        }
+
+        // Two-hand stick grip tracking + strike keyframes
+        model.rightArm.pitch = BLEND_POSE.rightArmPitch;
+        model.rightArm.yaw = BLEND_POSE.rightArmYaw;
+        model.rightArm.roll = BLEND_POSE.rightArmRoll;
+
+        model.leftArm.pitch = BLEND_POSE.leftArmPitch;
+        model.leftArm.yaw = BLEND_POSE.leftArmYaw;
+        model.leftArm.roll = BLEND_POSE.leftArmRoll;
+
+        // Blend subtle athletic knee crouch/edge carve over vanilla leg stride
+        float legBlend = BLEND_POSE.action == HockeyAnimationState.Action.NONE ? 0.35F
+                : Math.min(0.85F, 0.35F + BLEND_POSE.weight * 0.50F);
+        model.rightLeg.pitch = lerp(model.rightLeg.pitch, BLEND_POSE.rightLegPitch, legBlend);
+        model.rightLeg.yaw = lerp(model.rightLeg.yaw, BLEND_POSE.rightLegYaw, legBlend);
+        model.rightLeg.roll = lerp(model.rightLeg.roll, BLEND_POSE.rightLegRoll, legBlend);
+
+        model.leftLeg.pitch = lerp(model.leftLeg.pitch, BLEND_POSE.leftLegPitch, legBlend);
+        model.leftLeg.yaw = lerp(model.leftLeg.yaw, BLEND_POSE.leftLegYaw, legBlend);
+        model.leftLeg.roll = lerp(model.leftLeg.roll, BLEND_POSE.leftLegRoll, legBlend);
         return true;
+    }
+
+    private static void applySocket(ModelPart part, int offset) {
+        part.setPivot(PIVOTS[offset], PIVOTS[offset + 1], PIVOTS[offset + 2]);
+    }
+
+    private static float lerp(float a, float b, float t) {
+        return a + (b - a) * t;
     }
 }

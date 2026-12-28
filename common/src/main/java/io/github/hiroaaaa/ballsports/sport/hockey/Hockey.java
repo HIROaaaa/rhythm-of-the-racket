@@ -54,6 +54,7 @@ public final class Hockey {
     public static final Identifier STOP_FX_CHANNEL = BallSportsMod.id("hockey_stop_fx");
     public static final Identifier SKATE_STATE_CHANNEL = BallSportsMod.id("hockey_skate_state");
     public static final Identifier STAMINA_CONFIG_CHANNEL = BallSportsMod.id("hockey_stamina_cfg");
+    public static final Identifier ANIM_STATE_CHANNEL = BallSportsMod.id("hockey_anim_state");
     private static final Identifier SKATE_SPEED_MOD_ID = BallSportsMod.id("hockey_skate_speed");
 
     public static final byte ACTION_WRIST_SHOT = 1;
@@ -63,13 +64,18 @@ public final class Hockey {
     public static final byte ACTION_DEKE = 5;
     public static final byte ACTION_POKE_CHECK = 6;
 
+    // Wire IDs aligned with HockeyAnimationState.Action (plus ANIM_SLAP_DEMO chained preview).
     public static final byte ANIM_NONE = 0;
-    public static final byte ANIM_WRIST_FOLLOW = 1;
-    public static final byte ANIM_SLAP_FOLLOW = 2;
-    public static final byte ANIM_DEKE_LEFT = 3;
-    public static final byte ANIM_DEKE_RIGHT = 4;
-    public static final byte ANIM_POKE_LUNGE = 5;
-    public static final byte ANIM_SLAP_WINDUP = 6;
+    public static final byte ANIM_WRIST_SHOT = 1;
+    public static final byte ANIM_SLAP_WINDUP = 2;
+    public static final byte ANIM_SLAP_STRIKE = 3;
+    public static final byte ANIM_PASS = 4;
+    public static final byte ANIM_SAUCER_PASS = 5;
+    public static final byte ANIM_DEKE_LEFT = 6;
+    public static final byte ANIM_DEKE_RIGHT = 7;
+    public static final byte ANIM_POKE_CHECK = 8;
+    public static final byte ANIM_HOCKEY_STOP = 9;
+    public static final byte ANIM_SLAP_DEMO = 10;
 
     public static Block ICE_BLOCK;
     public static Block BOARD_BLOCK;
@@ -190,16 +196,28 @@ public final class Hockey {
         return best;
     }
 
-    public static void broadcastAnim(ServerPlayerEntity actor, byte animId, float intensity) {
+    public static void broadcastAnim(Entity actor, byte animId, float intensity,
+                                     boolean continuous, boolean excludeSelfIfPlayer) {
         if (actor == null) {
             return;
         }
         final int entityId = actor.getId();
-        BallSportsServices.PLATFORM.sendToTracking(actor, actor.getUuid(), ANIM_CHANNEL, buf -> {
+        final float safeIntensity = Float.isFinite(intensity) ? Math.max(0.0F, Math.min(1.0F, intensity)) : 0.0F;
+        final UUID excludeSelf = (excludeSelfIfPlayer && actor instanceof ServerPlayerEntity) ? actor.getUuid() : null;
+        BallSportsServices.PLATFORM.sendToTracking(actor, excludeSelf, ANIM_CHANNEL, buf -> {
             buf.writeVarInt(entityId);
             buf.writeByte(animId);
-            buf.writeFloat(intensity);
+            buf.writeFloat(safeIntensity);
+            buf.writeBoolean(continuous);
         });
+    }
+
+    public static void broadcastAnim(Entity actor, byte animId, float intensity, boolean continuous) {
+        broadcastAnim(actor, animId, intensity, continuous, false);
+    }
+
+    public static void broadcastAnim(ServerPlayerEntity actor, byte animId, float intensity) {
+        broadcastAnim((Entity) actor, animId, intensity, false, false);
     }
 
     public static void register() {
@@ -266,11 +284,29 @@ public final class Hockey {
                 if (e instanceof HockeyPuckEntity) {
                     ((HockeyPuckEntity) e).handleStickAction(player, actionId, charge01, yawDeg, pitchDeg, strafeSign);
                 } else if (actionId == Hockey.ACTION_POKE_CHECK) {
-                    broadcastAnim(player, ANIM_POKE_LUNGE, 1.0F);
+                    broadcastAnim(player, ANIM_POKE_CHECK, 1.0F);
                     player.getWorld().playSound(null, player.getX(), player.getY() + 0.6, player.getZ(),
                             net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP,
                             SoundCategory.PLAYERS, 0.35F, 1.15F);
                 }
+            });
+        });
+
+        BallSportsServices.PLATFORM.registerC2S(ANIM_STATE_CHANNEL, (server, player, buf) -> {
+            final byte animId = buf.readByte();
+            final float rawIntensity = buf.readFloat();
+            server.execute(() -> {
+                if (player == null || !player.isAlive() || player.isSpectator()) {
+                    return;
+                }
+                if (!Float.isFinite(rawIntensity)) {
+                    return;
+                }
+                if (animId != ANIM_NONE && animId != ANIM_SLAP_WINDUP && animId != ANIM_HOCKEY_STOP) {
+                    return;
+                }
+                float clamped = Math.max(0.0F, Math.min(1.0F, rawIntensity));
+                broadcastAnim(player, animId, clamped, true, true);
             });
         });
 

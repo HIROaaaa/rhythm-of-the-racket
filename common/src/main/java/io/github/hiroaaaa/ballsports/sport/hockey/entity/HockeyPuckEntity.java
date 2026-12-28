@@ -251,7 +251,7 @@ public final class HockeyPuckEntity extends Entity {
                 if (slap && charge01 > 0.45F) {
                     sw.spawnParticles(ParticleTypes.SNOWFLAKE, getX(), getY() + 0.05, getZ(), 10, 0.12, 0.05, 0.12, 0.08);
                 }
-                Hockey.broadcastAnim(player, slap ? Hockey.ANIM_SLAP_FOLLOW : Hockey.ANIM_WRIST_FOLLOW, charge01);
+                Hockey.broadcastAnim(player, slap ? Hockey.ANIM_SLAP_STRIKE : Hockey.ANIM_WRIST_SHOT, charge01);
                 changed = true;
             }
         } else if (actionId == Hockey.ACTION_FLAT_PASS || actionId == Hockey.ACTION_SAUCER_PASS) {
@@ -259,7 +259,7 @@ public final class HockeyPuckEntity extends Entity {
             if (stick.executePass(player.getUuid(), saucer, charge01, fu, fw, lookPitchDeg, sim, now)) {
                 sw.playSound(null, getX(), getY(), getZ(),
                         Hockey.SOUND_STICK_WRIST, SoundCategory.PLAYERS, 0.48F, saucer ? 1.18F : 0.96F);
-                Hockey.broadcastAnim(player, Hockey.ANIM_WRIST_FOLLOW, 0.5F);
+                Hockey.broadcastAnim(player, saucer ? Hockey.ANIM_SAUCER_PASS : Hockey.ANIM_PASS, Math.max(0.5F, charge01));
                 changed = true;
             }
         } else if (actionId == Hockey.ACTION_DEKE) {
@@ -278,7 +278,7 @@ public final class HockeyPuckEntity extends Entity {
             }
         } else if (actionId == Hockey.ACTION_POKE_CHECK) {
             boolean hit = stick.executePokeCheck(player.getUuid(), sim.u - pu, sim.w - pw, localPuckY, fu, fw, sim, now);
-            Hockey.broadcastAnim(player, Hockey.ANIM_POKE_LUNGE, 1.0F);
+            Hockey.broadcastAnim(player, Hockey.ANIM_POKE_CHECK, 1.0F);
             sw.playSound(null, player.getX(), player.getY() + 0.6, player.getZ(),
                     hit ? Hockey.SOUND_STICK_WRIST : SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP,
                     SoundCategory.PLAYERS, 0.45F, hit ? 1.32F : 1.15F);
