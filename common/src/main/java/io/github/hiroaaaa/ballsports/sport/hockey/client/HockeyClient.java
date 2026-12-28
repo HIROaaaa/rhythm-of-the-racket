@@ -1,0 +1,364 @@
+package io.github.hiroaaaa.ballsports.sport.hockey.client;
+
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
+import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
+import io.github.hiroaaaa.ballsports.sport.hockey.Hockey;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyPhysics;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStickState;
+import io.github.hiroaaaa.ballsports.sport.hockey.entity.HockeyPuckEntity;
+import io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
+import net.minecraft.block.AnvilBlock;
+import net.minecraft.block.BedBlock;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.ButtonBlock;
+import net.minecraft.block.CraftingTableBlock;
+import net.minecraft.block.DoorBlock;
+import net.minecraft.block.FenceGateBlock;
+import net.minecraft.block.LeverBlock;
+import net.minecraft.block.TrapdoorBlock;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.Entity;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
+
+import java.util.List;
+
+/**
+ * Client-side ice hockey controller:
+ * - Zero-jitter native skating with sneaking Hockey Stop braking damping & ice spray FX.
+ * - LMB: off-puck Poke Check; carrying tap = Wrist Shot, hold = Slapshot charge.
+ * - RMB: Sneak+RMB = instant Deke/Toe-Drag; carrying tap = Flat Bank Pass, hold/look-up = Saucer Pass.
+ */
+public final class HockeyClient {
+    private static boolean chargingShot;
+    private static boolean chargingPass;
+    private static int chargeTicks;
+    private static int targetPuckId = -1;
+    private static int dekeCooldownClient;
+    private static int pokeCooldownClient;
+    private static int scrapeSoundCooldown;
+    private static int lastDekeSideClient = 1;
+    private static final double[] STOP_SCRATCH = new double[2];
+
+    private static HockeyPuckEntity cachedPuck;
+
+    private HockeyClient() {
+    }
+
+    public static void register() {
+        BallSportsServices.client().registerS2C(Hockey.MOTION_CHANNEL, buf -> {
+            int entityId = buf.readVarInt();
+            int rev = buf.readVarInt();
+            double px = buf.readDouble();
+            double py = buf.readDouble();
+            double pz = buf.readDouble();
+            float vx = buf.readFloat();
+            float vy = buf.readFloat();
+            float vz = buf.readFloat();
+            float yaw = buf.readFloat();
+            float spin = buf.readFloat();
+            boolean onIce = buf.readBoolean();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (mc.world == null) return;
+                Entity e = mc.world.getEntityById(entityId);
+                if (e instanceof HockeyPuckEntity) {
+                    ((HockeyPuckEntity) e).acceptClientMotion(
+                            rev, new Vec3d(px, py, pz), new Vec3d(vx, vy, vz), yaw, spin, onIce);
+                }
+            });
+        });
+
+        BallSportsServices.client().registerS2C(Hockey.ANIM_CHANNEL, buf -> {
+            int entityId = buf.readVarInt();
+            byte animId = buf.readByte();
+            float intensity = buf.readFloat();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (mc.world != null) {
+                    HockeyPlayerAnimator.trigger(entityId, animId, intensity, mc.world.getTime());
+                }
+            });
+        });
+
+        BallSportsServices.client().registerEndClientTick(HockeyClient::tick);
+        BallSportsServices.client().registerClientDisconnect(HockeyClient::reset);
+    }
+
+    public static void reset() {
+        chargingShot = false;
+        chargingPass = false;
+        chargeTicks = 0;
+        targetPuckId = -1;
+        dekeCooldownClient = 0;
+        pokeCooldownClient = 0;
+        scrapeSoundCooldown = 0;
+        cachedPuck = null;
+        HockeyPlayerAnimator.clear();
+        Hockey.clearClientGoals();
+    }
+
+    public static boolean isHoldingStick(MinecraftClient mc) {
+        return mc != null && mc.player != null
+                && mc.player.getMainHandStack().getItem() instanceof HockeyStickItem;
+    }
+
+    public static boolean isCharging() {
+        return chargingShot || chargingPass;
+    }
+
+    public static boolean isChargingShot() {
+        return chargingShot;
+    }
+
+    public static boolean isSlapshotWindup() {
+        return chargingShot && chargeTicks > HockeyStickState.WRIST_HOLD_MAX_TICKS;
+    }
+
+    public static boolean isSaucerCharge(MinecraftClient mc) {
+        if (!chargingPass) return false;
+        boolean lookUp = mc != null && mc.player != null
+                && mc.player.getPitch() <= HockeyStickState.SAUCER_PITCH_THRESHOLD_DEG;
+        return lookUp || chargeTicks > HockeyStickState.PASS_HOLD_MAX_TICKS;
+    }
+
+    public static float chargeRatio() {
+        if (chargingShot) {
+            if (chargeTicks <= HockeyStickState.WRIST_HOLD_MAX_TICKS) {
+                return Math.min(1.0F, chargeTicks / (float) HockeyStickState.WRIST_HOLD_MAX_TICKS);
+            }
+            return Math.min(1.0F,
+                    (chargeTicks - HockeyStickState.WRIST_HOLD_MAX_TICKS)
+                            / (float) (HockeyStickState.SLAP_MAX_CHARGE_TICKS - HockeyStickState.WRIST_HOLD_MAX_TICKS));
+        }
+        if (chargingPass) {
+            return Math.min(1.0F, chargeTicks / (float) HockeyStickState.SAUCER_MAX_CHARGE_TICKS);
+        }
+        return 0.0F;
+    }
+
+    public static HockeyPuckEntity cachedPuck(MinecraftClient mc) {
+        if (mc == null || mc.world == null || mc.player == null) return null;
+        return (cachedPuck != null && cachedPuck.isAlive() && cachedPuck.getWorld() == mc.world) ? cachedPuck : null;
+    }
+
+    public static boolean isLocalCarrying(MinecraftClient mc, HockeyPuckEntity puck) {
+        return mc != null && mc.player != null && puck != null && puck.carrierEntityId() == mc.player.getId();
+    }
+
+    public static boolean attack(MinecraftClient mc) {
+        if (!isHoldingStick(mc) || mc.currentScreen != null) {
+            return false;
+        }
+        HockeyPuckEntity puck = cachedPuck(mc);
+        if (isLocalCarrying(mc, puck)) {
+            if (!chargingShot) {
+                chargingShot = true;
+                chargingPass = false;
+                chargeTicks = 0;
+                targetPuckId = puck.getId();
+            }
+            return true;
+        }
+        // Off-puck left click -> Poke Check lunge
+        if (pokeCooldownClient <= 0) {
+            pokeCooldownClient = HockeyStickState.POKE_COOLDOWN_TICKS;
+            if (mc.world != null) {
+                HockeyPlayerAnimator.trigger(mc.player.getId(), Hockey.ANIM_POKE_LUNGE, 1.0F, mc.world.getTime());
+            }
+            sendAction(mc, puck != null ? puck.getId() : -1, Hockey.ACTION_POKE_CHECK, 1.0F, 0);
+        }
+        return true;
+    }
+
+    public static boolean use(MinecraftClient mc) {
+        if (!isHoldingStick(mc) || mc.currentScreen != null) {
+            return false;
+        }
+        if (isTargetingInteractableBlock(mc)) {
+            return false;
+        }
+        HockeyPuckEntity puck = cachedPuck(mc);
+        if (!isLocalCarrying(mc, puck)) {
+            return false;
+        }
+        // Sneak + RMB while carrying -> instant Deke / Toe-Drag with subtle client skate glide nudge
+        if (mc.player.isSneaking()) {
+            if (dekeCooldownClient <= 0) {
+                dekeCooldownClient = HockeyStickState.DEKE_COOLDOWN_TICKS;
+                int strafe = resolveStrafeSign(mc);
+                int side = strafe != 0 ? strafe : -lastDekeSideClient;
+                lastDekeSideClient = side;
+                sendAction(mc, puck.getId(), Hockey.ACTION_DEKE, 1.0F, strafe);
+                if (mc.world != null) {
+                    HockeyPlayerAnimator.trigger(mc.player.getId(),
+                            side > 0 ? Hockey.ANIM_DEKE_RIGHT : Hockey.ANIM_DEKE_LEFT, 1.0F, mc.world.getTime());
+                }
+                double yawRad = Math.toRadians(mc.player.getYaw());
+                double rx = -Math.cos(yawRad);
+                double rz = -Math.sin(yawRad);
+                Vec3d v = mc.player.getVelocity();
+                mc.player.setVelocity(v.x + rx * side * 0.22, v.y, v.z + rz * side * 0.22);
+            }
+            return true;
+        }
+        if (!chargingPass) {
+            chargingPass = true;
+            chargingShot = false;
+            chargeTicks = 0;
+            targetPuckId = puck.getId();
+        }
+        return true;
+    }
+
+    private static int resolveStrafeSign(MinecraftClient mc) {
+        boolean left = mc.options.leftKey.isPressed();
+        boolean right = mc.options.rightKey.isPressed();
+        if (right && !left) return 1;
+        if (left && !right) return -1;
+        return 0;
+    }
+
+    private static void tick(MinecraftClient mc) {
+        if (dekeCooldownClient > 0) dekeCooldownClient--;
+        if (pokeCooldownClient > 0) pokeCooldownClient--;
+        if (scrapeSoundCooldown > 0) scrapeSoundCooldown--;
+        if (mc == null || mc.player == null || mc.world == null) {
+            reset();
+            return;
+        }
+
+        // Refresh nearest puck once per tick (O(1) for HUD & input hooks)
+        List<HockeyPuckEntity> pucks = LoadedArea.entities(mc.world, HockeyPuckEntity.class,
+                mc.player.getBoundingBox().expand(28.0, 8.0, 28.0), p -> p != null && p.isAlive());
+        HockeyPuckEntity best = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (int i = 0; i < pucks.size(); i++) {
+            HockeyPuckEntity p = pucks.get(i);
+            double d = p.squaredDistanceTo(mc.player);
+            if (d < bestDistSq) {
+                bestDistSq = d;
+                best = p;
+            }
+        }
+        cachedPuck = best;
+
+        // Client-owned Hockey Stop braking damping on HockeyIceBlock (zero server rubber-banding)
+        tickHockeyStop(mc);
+
+        // Hold-and-release input polling for LMB shot & RMB pass
+        if (mc.currentScreen != null || !isHoldingStick(mc)) {
+            chargingShot = false;
+            chargingPass = false;
+            chargeTicks = 0;
+            targetPuckId = -1;
+            return;
+        }
+        if (chargingShot) {
+            if (mc.options.attackKey.isPressed()) {
+                chargeTicks = Math.min(HockeyStickState.SLAP_MAX_CHARGE_TICKS, chargeTicks + 1);
+            } else {
+                boolean slap = chargeTicks > HockeyStickState.WRIST_HOLD_MAX_TICKS;
+                float ratio = chargeRatio();
+                sendAction(mc, targetPuckId, slap ? Hockey.ACTION_SLAPSHOT : Hockey.ACTION_WRIST_SHOT, ratio, 0);
+                HockeyPlayerAnimator.trigger(mc.player.getId(),
+                        slap ? Hockey.ANIM_SLAP_FOLLOW : Hockey.ANIM_WRIST_FOLLOW, ratio, mc.world.getTime());
+                chargingShot = false;
+                chargeTicks = 0;
+                targetPuckId = -1;
+            }
+        } else if (chargingPass) {
+            if (mc.options.useKey.isPressed()) {
+                chargeTicks = Math.min(HockeyStickState.SAUCER_MAX_CHARGE_TICKS, chargeTicks + 1);
+            } else {
+                boolean saucer = isSaucerCharge(mc);
+                float ratio = chargeRatio();
+                sendAction(mc, targetPuckId, saucer ? Hockey.ACTION_SAUCER_PASS : Hockey.ACTION_FLAT_PASS, ratio, 0);
+                HockeyPlayerAnimator.trigger(mc.player.getId(), Hockey.ANIM_WRIST_FOLLOW, 0.5F, mc.world.getTime());
+                chargingPass = false;
+                chargeTicks = 0;
+                targetPuckId = -1;
+            }
+        }
+    }
+
+    private static void tickHockeyStop(MinecraftClient mc) {
+        if (!mc.player.isOnGround() || !mc.player.isSneaking()) {
+            return;
+        }
+        BlockPos under = BlockPos.ofFloored(mc.player.getX(), mc.player.getY() - 0.15, mc.player.getZ());
+        if (!mc.world.getBlockState(under).isOf(Hockey.ICE_BLOCK)) {
+            return;
+        }
+        Vec3d vel = mc.player.getVelocity();
+        double speed = Math.hypot(vel.x, vel.z);
+        if (speed <= 0.01) {
+            return;
+        }
+        HockeyPhysics.applyHockeyStopDamping(vel.x, vel.z, true, true, STOP_SCRATCH);
+        mc.player.setVelocity(STOP_SCRATCH[0], vel.y, STOP_SCRATCH[1]);
+        if (speed >= HockeyPhysics.HOCKEY_STOP_MIN_SPEED) {
+            for (int i = 0; i < 2; i++) {
+                double ox = (mc.world.random.nextDouble() - 0.5) * 0.45;
+                double oz = (mc.world.random.nextDouble() - 0.5) * 0.45;
+                mc.world.addParticle(ParticleTypes.SNOWFLAKE,
+                        mc.player.getX() + ox, mc.player.getY() + 0.05, mc.player.getZ() + oz,
+                        -vel.x * 0.45, 0.06 + mc.world.random.nextDouble() * 0.06, -vel.z * 0.45);
+            }
+            if (scrapeSoundCooldown <= 0) {
+                scrapeSoundCooldown = 12;
+                mc.player.playSound(Hockey.SOUND_ICE_SCRAPE, 0.36F, 0.96F + mc.world.random.nextFloat() * 0.18F);
+                BallSportsServices.PLATFORM.sendToServer(Hockey.STOP_FX_CHANNEL, buf -> buf.writeByte(0));
+            }
+        }
+    }
+
+    private static void sendAction(MinecraftClient mc, int puckId, byte actionId, float charge01, int strafeSign) {
+        final float yaw = mc.player.getYaw();
+        final float pitch = mc.player.getPitch();
+        BallSportsServices.PLATFORM.sendToServer(Hockey.ACTION_CHANNEL, buf -> {
+            buf.writeVarInt(puckId);
+            buf.writeByte(actionId);
+            buf.writeFloat(charge01);
+            buf.writeFloat(yaw);
+            buf.writeFloat(pitch);
+            buf.writeByte((byte) strafeSign);
+        });
+    }
+
+    private static boolean isTargetingInteractableBlock(MinecraftClient mc) {
+        if (mc.world == null || !(mc.crosshairTarget instanceof BlockHitResult)) {
+            return false;
+        }
+        BlockHitResult hit = (BlockHitResult) mc.crosshairTarget;
+        if (hit.getType() != HitResult.Type.BLOCK) {
+            return false;
+        }
+        BlockPos pos = hit.getBlockPos();
+        if (!mc.world.isChunkLoaded(pos)) {
+            return false;
+        }
+        BlockState state = mc.world.getBlockState(pos);
+        BlockEntity be = LoadedBlocks.entity(mc.world, pos);
+        if (be != null) {
+            return true;
+        }
+        Block b = state.getBlock();
+        return b instanceof ScoreboardBlock
+                || b instanceof DoorBlock
+                || b instanceof TrapdoorBlock
+                || b instanceof FenceGateBlock
+                || b instanceof ButtonBlock
+                || b instanceof LeverBlock
+                || b instanceof CraftingTableBlock
+                || b instanceof AnvilBlock
+                || b instanceof BedBlock;
+    }
+}

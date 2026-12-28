@@ -1,0 +1,33 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"BGB",
+		"IPI",
+		"RHR"
+	],
+	"key": {
+		"B": {
+			"item": "ballsports:hockey_board"
+		},
+		"G": {
+			"item": "minecraft:iron_bars"
+		},
+		"I": {
+			"item": "ballsports:hockey_ice"
+		},
+		"P": {
+			"item": "ballsports:hockey_puck"
+		},
+		"R": {
+			"item": "minecraft:red_concrete"
+		},
+		"H": {
+			"item": "ballsports:hockey_stick"
+		}
+	},
+	"result": {
+		"id": "ballsports:hockey_rink_builder",
+		"count": 1
+	}
+}

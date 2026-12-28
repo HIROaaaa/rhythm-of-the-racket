@@ -1,0 +1,27 @@
+{
+	"variants": {
+		"pattern=plain": {
+			"model": "ballsports:block/hockey_ice_plain"
+		},
+		"pattern=red_line": {
+			"model": "ballsports:block/hockey_ice_red_line"
+		},
+		"pattern=red_line_z": {
+			"model": "ballsports:block/hockey_ice_red_line",
+			"y": 90
+		},
+		"pattern=blue_line": {
+			"model": "ballsports:block/hockey_ice_blue_line"
+		},
+		"pattern=blue_line_z": {
+			"model": "ballsports:block/hockey_ice_blue_line",
+			"y": 90
+		},
+		"pattern=faceoff_red": {
+			"model": "ballsports:block/hockey_ice_faceoff_red"
+		},
+		"pattern=crease_blue": {
+			"model": "ballsports:block/hockey_ice_crease_blue"
+		}
+	}
+}

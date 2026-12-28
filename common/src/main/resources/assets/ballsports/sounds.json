@@ -2334,5 +2334,41 @@
         "stream": false
       }
     ]
+  },
+  "hockey.stick_wrist": {
+    "subtitle": "subtitles.ballsports.hockey.stick_wrist",
+    "sounds": [
+      "ballsports:sfx/hockey_stick_wrist"
+    ]
+  },
+  "hockey.stick_slap": {
+    "subtitle": "subtitles.ballsports.hockey.stick_slap",
+    "sounds": [
+      "ballsports:sfx/hockey_stick_slap"
+    ]
+  },
+  "hockey.board_hit": {
+    "subtitle": "subtitles.ballsports.hockey.board_hit",
+    "sounds": [
+      "ballsports:sfx/hockey_board_hit"
+    ]
+  },
+  "hockey.post_clang": {
+    "subtitle": "subtitles.ballsports.hockey.post_clang",
+    "sounds": [
+      "ballsports:sfx/hockey_post_clang"
+    ]
+  },
+  "hockey.ice_scrape": {
+    "subtitle": "subtitles.ballsports.hockey.ice_scrape",
+    "sounds": [
+      "ballsports:sfx/hockey_ice_scrape"
+    ]
+  },
+  "hockey.goal_horn": {
+    "subtitle": "subtitles.ballsports.hockey.goal_horn",
+    "sounds": [
+      "ballsports:sfx/hockey_goal_horn"
+    ]
   }
 }
