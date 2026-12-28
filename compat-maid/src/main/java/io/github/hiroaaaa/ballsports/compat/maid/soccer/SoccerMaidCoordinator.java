@@ -891,6 +891,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         UUID carrierId = ball.carrierUuid();
         if ((carrierId == null && s.lastSeenCarrierId != null)
                 || (carrierId != null && !carrierId.equals(s.lastSeenCarrierId))) {
+            for (ActorSlot defender : s.maidSlots) defender.tackleWindup = 0;
             s.lastSeenCarrierId = carrierId;
             s.carrierAcquiredTick = carrierId != null ? nowTick : -1000L;
             if (carrierId != null) {
@@ -1054,14 +1055,15 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             }
 
             int heldTicks = slot.entityId.equals(carrierId) ? (int) Math.max(0L, nowTick - s.carrierAcquiredTick) : 0;
-            Vec3d facing = Vec3d.fromPolar(0.0F, maid.getYaw());
-            boolean canTackleNow = slot.tackleCooldown <= 0
-                    && s.getTeamTackleCooldown(slot.team) <= 0
-                    && ball.possession().canStealNow(slot.entityId, nowTick);
+            // Close space during first-touch protection. Only the actual challenge needs permission.
+            boolean canClose = slot.tackleCooldown <= 0 && s.getTeamTackleCooldown(slot.team) <= 0;
+            boolean canTackleNow = canClose && ball.possession().canStealNow(slot.entityId, nowTick);
+            boolean pressReady = s.difficulty >= 2 ? canClose : canTackleNow;
+            Vec3d facing = Vec3d.fromPolar(0.0F, maid.bodyYaw);
 
             ExecutionOrder ex = SoccerRoleExecutor.decide(
                     selfSnap, tOrder, spec, ballSnap, s.snapshotCache, passCaller, oneTwoTarget,
-                    s.difficulty, baseSkill, heldTicks, forceClearance, canTackleNow);
+                    s.difficulty, baseSkill, heldTicks, forceClearance, pressReady);
 
             // Direct GK_HOLD pickup inside own small box (immediately stops box clumping!),
             // strictly blocked during 28-tick anti-rehold immunity window after throwing/punting!
@@ -1090,15 +1092,21 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                         double side = Math.hypot(du, dw) > 1.15 ? 0 : (du * fw > dw * fu ? -0.45 : 0.45);
                         double u = ball.simU() - (fu * 0.8 - fw * side) / len;
                         double w = ball.simW() - (fw * 0.8 + fu * side) / len;
-                        maid.getNavigation().startMovingTo(spec.toWorldX(u, w), spec.originY,
-                                spec.toWorldZ(u, w), ex.moveSpeed);
+                        approachOnPitch(maid, spec.toWorldX(u, w), spec.toWorldZ(u, w), ex.maxSpeedMs, 0);
+                        enforceSpeedCap(maid, slot, ex.maxSpeedMs, s.velClampScratch);
                     }
                     continue;
                 }
             }
             double dxNav = Double.isNaN(slot.lastNavX) ? 99.0 : (wx - slot.lastNavX);
             double dzNav = Double.isNaN(slot.lastNavZ) ? 99.0 : (wz - slot.lastNavZ);
-            if (((nowTick + slot.index) % 3 == 0) || maid.getNavigation().isIdle()
+            boolean pressing = tOrder != null && tOrder.primaryPresser && carrierTeam == -slot.team
+                    && !ballSnap.gkHeld && pressReady;
+            boolean receiving = tOrder != null && tOrder.isPendingPassReceiver && carrierId == null;
+            boolean shielding = slot.entityId.equals(carrierId) && ex.shield && ex.kickIntent == KickIntent.NONE;
+            if ((pressing || receiving || shielding) && Math.hypot(wx - maid.getX(), wz - maid.getZ()) <= 4) {
+                approachOnPitch(maid, wx, wz, ex.maxSpeedMs, pressing ? .72 : .30);
+            } else if (((nowTick + slot.index) % 3 == 0) || maid.getNavigation().isIdle()
                     || dxNav * dxNav + dzNav * dzNav > 0.49) {
                 slot.lastNavX = wx;
                 slot.lastNavZ = wz;
@@ -1114,20 +1122,20 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             }
 
             // Explicit windup + cooldown + difficulty/pose probability tackle (never strips on contact!).
-            if (ex.attemptSteal && canTackleNow && carrierTeam != 0 && carrierTeam != slot.team
+            if (ex.attemptSteal && pressing
                     && carrierId.equals(ball.carrierUuid())
                     && SoccerRoleExecutor.facingTackle(ball.simU() - selfSnap.u, ball.simW() - selfSnap.w,
                             spec.vecToLocalU(facing.x, facing.z), spec.vecToLocalW(facing.x, facing.z))) {
-                slot.tackleWindup++;
-                if (slot.tackleWindup >= tackleWindupReq) {
+                slot.tackleWindup = Math.min(tackleWindupReq, slot.tackleWindup + 1);
+                if (canTackleNow && slot.tackleWindup >= tackleWindupReq) {
                     slot.tackleWindup = 0;
                     slot.tackleCooldown = tackleCdBase;
                     s.setTeamTackleCooldown(slot.team, SoccerRoleExecutor.TEAM_TACKLE_STAGGER_TICKS);
                     Soccer.broadcastAnim(maid, Soccer.ANIM_TACKLE_LUNGE, 0.90F, (byte) 0);
                     boolean success = SoccerRoleExecutor.evaluateTackleSuccess(
                             s.difficulty, carrierSneaking, carrierCutbackProtected, s.rng.nextDouble());
-                    if (success && ball.tryActorAcquireOrSteal(maid, false, false)) {
-                        slot.kickCooldown = 10;
+                    if (success && ball.tryActorAcquireOrSteal(maid, true, false)) {
+                        slot.kickCooldown = s.difficulty >= 3 ? 2 : 10;
                         maid.swingHand(Hand.MAIN_HAND);
                     } else {
                         slot.missPause = SoccerRoleExecutor.TACKLE_MISS_PAUSE_TICKS;
@@ -2068,6 +2076,18 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
 
     private static double clamp(double v, double lo, double hi) {
         return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    // Block navigation may report arrival outside foot reach. Finish the approach with
+    // bounded horizontal movement, leaving vertical motion and collision to the entity.
+    private static void approachOnPitch(EntityMaid maid, double x, double z, double speedMs, double gap) {
+        maid.getNavigation().stop();
+        double dx = x - maid.getX(), dz = z - maid.getZ();
+        double distance = Math.hypot(dx, dz);
+        double step = Math.min(speedMs * SoccerPhysics.TICK_DT, Math.max(0, distance - gap));
+        double scale = step / Math.max(1.0e-5, distance);
+        maid.setVelocity(dx * scale, maid.getVelocity().y, dz * scale);
+        maid.velocityModified = true;
     }
 
     private static void faceWorldPoint(EntityMaid maid, double tx, double tz) {

@@ -110,7 +110,7 @@ public final class SoccerPossessionState {
 
     public static final double ACQUIRE_RADIUS = 1.48;
     public static final double ACQUIRE_HEIGHT = 1.55;
-    public static final double STEAL_RADIUS = 1.25;
+    public static final double STEAL_RADIUS = 1.45;
     public static final double TACKLE_REACH_DIST = 2.35;
     public static final double CUTBACK_REACH_DIST = 2.05;
     public static final double CONTROL_BREAK_DIST = 3.55;
@@ -864,8 +864,13 @@ public final class SoccerPossessionState {
         double fu = dirLen > 1.0e-5 ? lookU / dirLen : 1.0;
         double fw = dirLen > 1.0e-5 ? lookW / dirLen : 0.0;
 
+        // Challenging a maid requires a reachable ball in the forward cone. Keep PvP reach unchanged.
+        if (!carrierIsPlayer && (dist > 1.55 || dirLen < 1.0e-5
+                || (ball.u - tacklerU) * fu + (ball.w - tacklerW) * fw < dist * .65)) {
+            return TackleOutcome.OUT_OF_RANGE;
+        }
         if (carrierSneaking || dribbleMode == DribbleMode.SHIELD) {
-            if (dist > 1.45) return TackleOutcome.PROTECTED;
+            if (dist > STEAL_RADIUS) return TackleOutcome.PROTECTED;
             // Shielding resists a clean strip, turning the lunge into a loose-ball poke.
             ball.vu = fu * 5.6;
             ball.vw = fw * 5.6;

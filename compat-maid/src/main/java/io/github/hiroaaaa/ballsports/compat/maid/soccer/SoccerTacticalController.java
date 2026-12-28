@@ -251,6 +251,7 @@ public final class SoccerTacticalController {
         if (newCarrierId == null || newCarrierTeam == 0) {
             return;
         }
+        lastUpdateTick = nowTick - UPDATE_INTERVAL_TICKS;
         // Any reception by own team completes the pass; opponent turnover cancels our pass.
         PendingPass own = activePendingPass(newCarrierTeam, nowTick);
         if (own != null && !newCarrierId.equals(own.passerId)) {

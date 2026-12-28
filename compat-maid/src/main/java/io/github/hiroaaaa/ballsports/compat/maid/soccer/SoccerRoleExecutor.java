@@ -380,7 +380,7 @@ public final class SoccerRoleExecutor {
 
     public static boolean facingTackle(double du, double dw, double facingU, double facingW) {
         double dist = Math.hypot(du, dw);
-        return dist <= 1.45 && (dist < 1.0e-5 || du * facingU + dw * facingW >= dist * 0.65);
+        return dist <= SoccerPossessionState.STEAL_RADIUS && (dist < 1.0e-5 || du * facingU + dw * facingW >= dist * 0.65);
     }
 
     /** Realistic tackle success probability heavily reduced by sneak shielding or recent cutbacks. */
@@ -557,6 +557,14 @@ public final class SoccerRoleExecutor {
         // Designated PendingPass receiver sprints directly to intercept/trap the incoming pass!
         if (!hasBall && order != null && order.isPendingPassReceiver && !self.role.isGoalkeeper()) {
             double ballDist = Math.hypot(ball.u - self.u, ball.w - self.w);
+            if (difficulty >= 2 && ball.y < .55 && ball.vy < 1 && ballDist > 3.6) {
+                // Meet a rolling pass before its nominal endpoint, especially as it loses speed.
+                double lead = Math.min(.6, ballDist / (sprintCap + Math.hypot(ball.vu, ball.vw)));
+                double u = clamp(ball.u + ball.vu * lead, -field.halfLength + .6, field.halfLength - .6);
+                double w = clamp(ball.w + ball.vw * lead, -field.halfWidth + .6, field.halfWidth - .6);
+                return makeOrder(u, w, sprintCap, true, false, KickIntent.NONE,
+                        ball.u - self.u, ball.w - self.w, 0, 0, false, false, null, 0, 0);
+            }
             double destU = clamp(ballDist <= 3.6 ? (ball.u + ball.vu * 0.08) : order.pendingPassTargetU,
                     -field.halfLength + 1.4, field.halfLength - 1.4);
             double destW = clamp(ballDist <= 3.6 ? (ball.w + ball.vw * 0.08) : order.pendingPassTargetW,
@@ -572,16 +580,17 @@ public final class SoccerRoleExecutor {
                     KickIntent.NONE, ball.u - self.u, ball.w - self.w, 0.0F, 0.0, false, false, null, 0, 0);
         }
 
-        if (hasBall && !self.role.isGoalkeeper() && isFrontallyPressed(self, agents, attackDir)) {
+        if (hasBall && !self.role.isGoalkeeper() && (isFrontallyPressed(self, agents, attackDir)
+                || difficulty >= 2 && nearestOpponentDist(self.team, self.u, self.w, agents) < 1.6 + .30 * (difficulty - 2))) {
             // A controlled sidestep buys time when the lane closes before the normal settling beat.
             PassCandidate escape = evaluateBestPass(self, field, difficulty, agents, requestedPassCaller, attackDir, false,
-                    heldTicks >= (difficulty >= 3 ? 14 : PRESSED_PASS_CARRY_TICKS));
+                    heldTicks >= (difficulty == 4 ? 2 : difficulty == 3 ? 6 : PRESSED_PASS_CARRY_TICKS));
             if (escape != null && (difficulty > 0 || heldTicks >= 20)) {
                 return makePassOrder(self, escape);
             }
             if (self.role.isDefender() || needsSettleHold(self, agents, difficulty, heldTicks)
                     || (oppGoalU - self.u) * attackDir > field.penaltyAreaDepth + 2.0) {
-                return cutAroundPress(self, field, agents, attackDir);
+                return cutAroundPress(self, field, ball, agents, attackDir);
             }
         }
 
@@ -632,14 +641,15 @@ public final class SoccerRoleExecutor {
         return (target - current) * attackDir < 0.0 ? current : target;
     }
 
-    private static ExecutionOrder cutAroundPress(AgentSnapshot self, SoccerFieldSpec field,
+    private static ExecutionOrder cutAroundPress(AgentSnapshot self, SoccerFieldSpec field, BallSnapshot ball,
                                                   List<AgentSnapshot> agents, double attackDir) {
         double limitW = field.halfWidth - PASS_IN_BOUNDS_MARGIN;
-        double u = forwardTarget(self.u, clamp(self.u + attackDir * 0.65,
+        double u = forwardTarget(self.u, clamp(self.u + attackDir * 1.2,
                 -field.halfLength + 0.8, field.halfLength - 0.8), attackDir);
-        double right = Math.min(limitW, self.w + 3.2);
-        double left = Math.max(-limitW, self.w - 3.2);
-        double w = right - self.w < 2.0 ? left : self.w - left < 2.0 ? right
+        // Choose the exit relative to the ball. The feet cross the pressure line during a turn.
+        double right = Math.min(limitW, ball.w + 3.2);
+        double left = Math.max(-limitW, ball.w - 3.2);
+        double w = right - ball.w < 2.0 ? left : ball.w - left < 2.0 ? right
                 : nearestOpponentDist(self.team, u, right, agents) > nearestOpponentDist(self.team, u, left, agents)
                 ? right : left;
         return makeOrder(u, w, CARRY_SHIELD_SPEED_MS, false, true, KickIntent.NONE,
@@ -984,8 +994,8 @@ public final class SoccerRoleExecutor {
     }
 
     /**
-     * When opposing side holds possession, hold a jockey standoff (1.8..2.4m between ball and own goal)
-     * rather than diving blindly into the carrier. Only signal attemptSteal when tackle is ready and in range.
+     * Keep a goal-side cushion during cooldown only. A navigation node may finish over
+     * a block short of that cushion, so closing down must not depend on reaching it.
      */
     private static ExecutionOrder buildJockeyOrPressOrder(AgentSnapshot self, SoccerFieldSpec field,
                                                           BallSnapshot ball,
@@ -1001,10 +1011,13 @@ public final class SoccerRoleExecutor {
                     -field.halfLength + 1.4, field.halfLength - 1.4);
             double standoffW = clamp(ball.w + (len > 1.0e-4 ? (toGoalW / len) * JOCKEY_TARGET_DIST : 0.0),
                     -field.halfWidth + 1.4, field.halfWidth - 1.4);
-            boolean readyToLunge = canTackleNow && dist <= JOCKEY_MAX_DIST + 0.30;
-            if (readyToLunge) {
-                return makeOrder(ball.u, ball.w, sprintCap, true, false,
-                        KickIntent.NONE, ball.u - self.u, ball.w - self.w, 0.0F, 0.0, dist <= 1.45, false, null, 0, 0);
+            if (canTackleNow) {
+                double lead = Math.min(.20, Math.max(0, dist - 1) / sprintCap);
+                double u = clamp(ball.u + ball.vu * lead, -field.halfLength, field.halfLength);
+                double w = clamp(ball.w + ball.vw * lead, -field.halfWidth, field.halfWidth);
+                return makeOrder(u, w, sprintCap, true, false, KickIntent.NONE,
+                        ball.u - self.u, ball.w - self.w, 0.0F, 0.0,
+                        dist <= SoccerPossessionState.STEAL_RADIUS && ball.y <= 1.15, false, null, 0, 0);
             }
             double speedCap = dist > JOCKEY_MAX_DIST + 1.5 ? sprintCap : Math.min(sprintCap, jogCap + 0.5);
             return makeOrder(standoffU, standoffW, speedCap,
