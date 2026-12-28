@@ -83,6 +83,8 @@ public final class BallSportsClient {
 		clientHelper.registerEntityRenderer(() -> Baseball.ENTITY, BaseballRenderer::new);
 		clientHelper.registerEntityRenderer(() -> io.github.hiroaaaa.ballsports.sport.soccer.Soccer.BALL_ENTITY,
 				io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerBallRenderer::new);
+		clientHelper.registerEntityRenderer(() -> io.github.hiroaaaa.ballsports.sport.hockey.Hockey.PUCK_ENTITY,
+				io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPuckRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
 		BallSportsClientSettings.onDiveDisabled = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::cancelDive;
 		BallSportsClientSettings.onSoccerSlowMoDisabled = io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera::disableSlowMo;
@@ -111,6 +113,8 @@ public final class BallSportsClient {
 				io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsTableRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> io.github.hiroaaaa.ballsports.sport.soccer.Soccer.GOAL_NET_TYPE,
 				io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerNetRenderer::new);
+		clientHelper.registerBlockEntityRenderer(() -> io.github.hiroaaaa.ballsports.sport.hockey.Hockey.GOAL_BE_TYPE,
+				io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyGoalRenderer::new);
 		clientHelper.registerHandledScreen(() -> io.github.hiroaaaa.ballsports.core.match.ScoreboardScreenHandler.TYPE, ScoreboardScreen::new);
 		clientHelper.registerHandledScreen(
 				() -> io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RacketWorkbenchScreenHandler.TYPE,
@@ -140,6 +144,7 @@ public final class BallSportsClient {
 		BuilderPreviewClient.register();
 		BattingClient.register();
 		io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.register();
+		io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.register();
 		io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient.register();
 		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.register();
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongClientNetworking.register();
@@ -223,6 +228,7 @@ public final class BallSportsClient {
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
 		io.github.hiroaaaa.ballsports.sport.soccer.Soccer.clearClientGoals();
 		io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera.reset();
+		io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.reset();
 		GameHotkeyIsolator.reset();
 		ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
 		lastClientWorld = null;

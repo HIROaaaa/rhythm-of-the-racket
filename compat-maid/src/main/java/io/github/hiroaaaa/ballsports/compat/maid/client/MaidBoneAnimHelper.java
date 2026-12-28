@@ -149,7 +149,9 @@ public final class MaidBoneAnimHelper {
 		if (pose == null) pose = XiangqiClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
-			io.github.hiroaaaa.ballsports.compat.maid.soccer.client.SoccerMaidClientAnimator.applyToBedrock(model, entity);
+			if (!io.github.hiroaaaa.ballsports.compat.maid.soccer.client.SoccerMaidClientAnimator.applyToBedrock(model, entity)) {
+				io.github.hiroaaaa.ballsports.compat.maid.hockey.client.HockeyMaidClientAnimator.applyToBedrock(model, entity);
+			}
 			return;
 		}
 		BedrockPart rightArm = model.getRightArm();
@@ -543,7 +545,9 @@ public final class MaidBoneAnimHelper {
 		if (pose == null) pose = XiangqiClientAnimator.sampleMaid(entity);
 		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
-			io.github.hiroaaaa.ballsports.compat.maid.soccer.client.SoccerMaidClientAnimator.applyToGecko(model, entity);
+			if (!io.github.hiroaaaa.ballsports.compat.maid.soccer.client.SoccerMaidClientAnimator.applyToGecko(model, entity)) {
+				io.github.hiroaaaa.ballsports.compat.maid.hockey.client.HockeyMaidClientAnimator.applyToGecko(model, entity);
+			}
 			return;
 		}
 		Map<String, AnimatedGeoBone> bones = model.bones();

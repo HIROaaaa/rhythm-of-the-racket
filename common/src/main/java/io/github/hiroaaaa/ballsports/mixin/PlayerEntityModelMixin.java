@@ -115,7 +115,8 @@ public class PlayerEntityModelMixin {
 				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientAnimator.posePlayer(player, model, tickDelta)
 				|| io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.posePlayer(player, model, tickDelta)
 				|| BattingRenderer.apply(player, model, tickDelta) || BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)
-				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerPlayerAnimator.apply(player, model, tickDelta)) {
+				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerPlayerAnimator.apply(player, model, tickDelta)
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.applyPlayerPose(player, model, tickDelta)) {
 			this.ballsports$billiardsPivotsDirty = true;
 			BallSportsModelPose.clearModelBendsIfNeeded(st,
 					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg);

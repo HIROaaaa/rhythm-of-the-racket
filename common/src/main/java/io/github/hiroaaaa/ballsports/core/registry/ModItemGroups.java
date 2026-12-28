@@ -103,6 +103,11 @@ public final class ModItemGroups {
 							entries.add(Baseball.CAGE);
 							entries.add(io.github.hiroaaaa.ballsports.sport.soccer.Soccer.BALL_ITEM);
 							entries.add(io.github.hiroaaaa.ballsports.sport.soccer.Soccer.PITCH_BUILDER);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.STICK_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.PUCK_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.RINK_BUILDER_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.ICE_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.BOARD_ITEM);
 							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.MACHINE_ITEM);
 							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.HAMMER_RED);
 							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.HAMMER_GOLD);

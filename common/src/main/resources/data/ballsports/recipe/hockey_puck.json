@@ -1,0 +1,21 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		" K ",
+		"KCK",
+		" K "
+	],
+	"key": {
+		"K": {
+			"item": "minecraft:black_dye"
+		},
+		"C": {
+			"item": "minecraft:dried_kelp"
+		}
+	},
+	"result": {
+		"id": "ballsports:hockey_puck",
+		"count": 2
+	}
+}

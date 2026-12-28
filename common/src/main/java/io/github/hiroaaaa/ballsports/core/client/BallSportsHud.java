@@ -62,7 +62,8 @@ public final class BallSportsHud {
 		drawScoreboardBanner(context, client, centerX);
 		boolean volley = VolleyClient.hud(client, context, centerX);
 		drawMatchStaminaBar(context, client, centerX, volley);
-		if (volley || io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerHud.render(context, client, centerX)) {
+		if (volley || io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerHud.render(context, client, centerX)
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyHud.render(context, client, centerX)) {
 			return;
 		}
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);

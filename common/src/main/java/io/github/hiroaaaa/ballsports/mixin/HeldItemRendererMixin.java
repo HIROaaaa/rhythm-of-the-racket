@@ -68,6 +68,7 @@ public class HeldItemRendererMixin {
 		}
 		boolean paddleInFirstPerson = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
 				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
+				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem
 				|| io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(item)
 				|| (item.getItem() instanceof BilliardsCueItem
 				&& (BilliardsAimController.isInStance() || BilliardsAimController.isStrokeAnimating()));
@@ -117,6 +118,29 @@ public class HeldItemRendererMixin {
 		boolean isBadminton = item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 		boolean isCue = item.getItem() instanceof BilliardsCueItem;
 		boolean isToyHammer = io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(item);
+		boolean isHockeyStick = item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
+		if (isHockeyStick && entity instanceof AbstractClientPlayerEntity) {
+			boolean fp = mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
+					|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND;
+			boolean tp = mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND
+					|| mode == ModelTransformationMode.THIRD_PERSON_RIGHT_HAND;
+			if (fp || tp) {
+				matrices.push();
+				this.ballsports$renderItemPushStack.push(Boolean.TRUE);
+				float td = fp ? this.ballsports$firstPersonTickDelta
+						: MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
+				if (fp) {
+					io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator
+							.applyFirstPersonStick(matrices, (AbstractClientPlayerEntity) entity, leftHanded, td);
+				} else {
+					io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator
+							.applyThirdPersonStick(matrices, (AbstractClientPlayerEntity) entity, leftHanded, td);
+				}
+				return;
+			}
+			this.ballsports$renderItemPushStack.push(Boolean.FALSE);
+			return;
+		}
 		if (isToyHammer && entity instanceof AbstractClientPlayerEntity
 				&& (mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
 				|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND)) {

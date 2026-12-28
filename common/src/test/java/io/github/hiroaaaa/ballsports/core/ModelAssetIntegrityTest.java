@@ -133,4 +133,95 @@ class ModelAssetIntegrityTest {
         assertTrue(modelCount >= 100, "Expected >= 100 item/block models, found " + modelCount);
         assertEquals(0, errors.size(), "Model asset integrity errors:\n" + String.join("\n", errors));
     }
+
+    @Test
+    void hockeyModelsEnforceVanillaBoundsRotationsUvsAndTextures() throws IOException {
+        Path assetsRoot = resolveAssetsRoot();
+        String[] subdirs = new String[] {"models/item", "models/block"};
+        List<String> errors = new ArrayList<String>();
+        JsonParser parser = new JsonParser();
+        int hockeyModels = 0;
+
+        for (String sub : subdirs) {
+            Path dir = assetsRoot.resolve(sub);
+            List<Path> files = new ArrayList<Path>();
+            try (Stream<Path> stream = Files.walk(dir)) {
+                stream.filter(p -> Files.isRegularFile(p)
+                                && p.getFileName().toString().startsWith("hockey")
+                                && p.getFileName().toString().endsWith(".json"))
+                        .forEach(files::add);
+            }
+            for (Path modelFile : files) {
+                hockeyModels++;
+                String relLabel = assetsRoot.relativize(modelFile).toString().replace('\\', '/');
+                JsonObject root;
+                try (Reader reader = Files.newBufferedReader(modelFile, StandardCharsets.UTF_8)) {
+                    root = parser.parse(reader).getAsJsonObject();
+                }
+                JsonObject textures = root.has("textures") && root.get("textures").isJsonObject()
+                        ? root.getAsJsonObject("textures")
+                        : new JsonObject();
+                for (Map.Entry<String, JsonElement> entry : textures.entrySet()) {
+                    if (!entry.getValue().isJsonPrimitive()) continue;
+                    String val = entry.getValue().getAsString();
+                    if (val.startsWith(MOD_PREFIX)) {
+                        Path tex = assetsRoot.resolve("textures/" + val.substring(MOD_PREFIX.length()) + ".png");
+                        if (!Files.isRegularFile(tex)) {
+                            errors.add(relLabel + ": missing PNG for texture '" + entry.getKey() + "' -> " + val);
+                        }
+                    }
+                }
+                if (root.has("elements") && root.get("elements").isJsonArray()) {
+                    int idx = 0;
+                    for (JsonElement elRaw : root.getAsJsonArray("elements")) {
+                        JsonObject el = elRaw.getAsJsonObject();
+                        for (String boundKey : new String[]{"from", "to"}) {
+                            for (JsonElement cEl : el.getAsJsonArray(boundKey)) {
+                                double c = cEl.getAsDouble();
+                                if (c < -16.0 || c > 32.0) {
+                                    errors.add(relLabel + " el[" + idx + "]." + boundKey + " out of [-16,32]: " + c);
+                                }
+                            }
+                        }
+                        if (el.has("rotation") && el.get("rotation").isJsonObject()) {
+                            double angle = el.getAsJsonObject("rotation").get("angle").getAsDouble();
+                            boolean legal = Math.abs(angle - (-45.0)) < 1e-6
+                                    || Math.abs(angle - (-22.5)) < 1e-6
+                                    || Math.abs(angle) < 1e-6
+                                    || Math.abs(angle - 22.5) < 1e-6
+                                    || Math.abs(angle - 45.0) < 1e-6;
+                            if (!legal) {
+                                errors.add(relLabel + " el[" + idx + "] illegal rotation angle: " + angle);
+                            }
+                        }
+                        if (el.has("faces") && el.get("faces").isJsonObject()) {
+                            for (Map.Entry<String, JsonElement> fe : el.getAsJsonObject("faces").entrySet()) {
+                                JsonObject face = fe.getValue().getAsJsonObject();
+                                if (face.has("uv")) {
+                                    for (JsonElement uvEl : face.getAsJsonArray("uv")) {
+                                        double uv = uvEl.getAsDouble();
+                                        if (uv < 0.0 || uv > 16.0) {
+                                            errors.add(relLabel + " el[" + idx + "]." + fe.getKey() + " uv out of [0,16]: " + uv);
+                                        }
+                                    }
+                                }
+                                if (face.has("texture")) {
+                                    String ref = face.get("texture").getAsString();
+                                    if (ref.startsWith("#")) {
+                                        String key = ref.substring(1);
+                                        if (!textures.has(key)) {
+                                            errors.add(relLabel + " el[" + idx + "]." + fe.getKey() + " unresolved texture ref: " + ref);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        idx++;
+                    }
+                }
+            }
+        }
+        assertTrue(hockeyModels >= 12, "Expected >= 12 hockey model JSONs, found " + hockeyModels);
+        assertEquals(0, errors.size(), "Hockey model validation errors:\n" + String.join("\n", errors));
+    }
 }
