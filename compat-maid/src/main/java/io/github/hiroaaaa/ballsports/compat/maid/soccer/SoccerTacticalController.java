@@ -513,8 +513,10 @@ public final class SoccerTacticalController {
                 }
             }
             if (oppCarrier != null && bestOppTarget != null) {
-                double cutU = oppCarrier.u * 0.42 + bestOppTarget.u * 0.58;
-                double cutW = oppCarrier.w * 0.42 + bestOppTarget.w * 0.58;
+                double lead = .14 * (difficulty - 2);
+                double weight = .58 + .10 * (difficulty - 2);
+                double cutU = oppCarrier.u + (bestOppTarget.u + lead * bestOppTarget.vu - oppCarrier.u) * weight;
+                double cutW = oppCarrier.w + (bestOppTarget.w + lead * bestOppTarget.vw - oppCarrier.w) * weight;
                 double bestCutterDist = Double.MAX_VALUE;
                 for (int i = 0; i < allAgents.size(); i++) {
                     AgentSnapshot a = allAgents.get(i);
@@ -547,7 +549,7 @@ public final class SoccerTacticalController {
             }
         }
         Map<UUID, double[]> dynamicTriangles = null;
-        if (carrier != null && !offBallOutfield.isEmpty()) {
+        if (difficulty > 0 && carrier != null && !offBallOutfield.isEmpty()) {
             dynamicTriangles = computeAttackingTriangles(carrier, offBallOutfield, team, attackDir, ownGoalU,
                     field, allAgents, nowTick);
         }
@@ -595,6 +597,11 @@ public final class SoccerTacticalController {
                 double[] tri = dynamicTriangles.get(a.id);
                 au = tri[0];
                 aw = tri[1];
+                if (difficulty >= 2 && !a.role.isDefender()) {
+                    au += attackDir * (difficulty - 1) * 1.1;
+                    if (difficulty >= 3 && Math.abs(ball.u - ownGoalU) > field.length * .64) aw *= .72;
+                    else aw += Math.copySign(1.4, aw);
+                }
             } else {
                 double[] anchor = computeFormationAnchor(a, phase, attackDir, ownGoalU, field, ball, allAgents);
                 au = anchor[0];

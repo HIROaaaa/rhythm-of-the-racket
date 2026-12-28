@@ -220,7 +220,17 @@ public final class SoccerTrajectoryGuard {
         double dirU = origHoriz > 1.0e-5 ? vu / origHoriz : 0.0;
         double dirW = origHoriz > 1.0e-5 ? vw / origHoriz : (w0 <= 0.0 ? 1.0 : -1.0);
 
-        // Phase 1: strip outward curve spin and test speed convergence along original direction.
+        // Preserve the apex and spin when a small reduction in horizontal range suffices.
+        for (int percent = 98; percent >= 84; percent -= 2) {
+            double k = percent / 100.0;
+            simulateForward(field, u0, y0, w0, vu * k, vy, vw * k, wu, wy, ww,
+                    SoccerFieldSpec.TEAM_NONE, safeM, DEFAULT_SIM_TICKS, sc);
+            if (!sc.crossedOob) {
+                sc.setOutput(vu * k, vy, vw * k, wu, wy, ww);
+                return true;
+            }
+        }
+
         double[] speedScales = new double[] { 0.86, 0.72, 0.58, 0.45, 0.34 };
         for (int sIdx = 0; sIdx < speedScales.length; sIdx++) {
             double k = speedScales[sIdx];
@@ -341,9 +351,9 @@ public final class SoccerTrajectoryGuard {
         double desiredW = clamp(sc.reachedGoalLine ? sc.goalLineW : (w0 >= 0.0 ? -field.halfGoalWidth * 0.55 : field.halfGoalWidth * 0.55),
                 -Math.max(0.4, maxAbsW - 0.12), Math.max(0.4, maxAbsW - 0.12));
         double totalHoriz = Math.max(14.0, Math.min(SoccerPossessionState.POWER_SHOT_SPEED, Math.hypot(vu, vw)));
-        double curAimW = desiredW;
-        double curVy = Math.min(vy, Math.max(0.8, 1.4 + Math.abs(duGoal) * 0.16));
-        double curWy = difficulty >= 3 ? clamp(wy, -10.0, 10.0) : wy * 0.5;
+        double curAimW = desiredW + (Math.abs(vu) > 0.1 ? vw * duGoal / vu + w0 - (sc.reachedGoalLine ? sc.goalLineW : desiredW) : 0);
+        double curVy = vy;
+        double curWy = wy;
 
         for (int it = 0; it < 6; it++) {
             double dw = curAimW - w0;
@@ -354,8 +364,8 @@ public final class SoccerTrajectoryGuard {
             double speed = Math.min(totalHoriz, Math.sqrt(maxShot * maxShot - curVy * curVy));
             double cVu = fu * speed;
             double cVw = fw * speed;
-            double cWu = fw * 6.0;
-            double cWw = -fu * 6.0;
+            double cWu = fw * Math.hypot(wu, ww);
+            double cWw = -fu * Math.hypot(wu, ww);
 
             simulateForward(field, u0, y0, w0, cVu, curVy, cVw, cWu, curWy, cWw,
                     attackingTeam, 0.30, DEFAULT_SIM_TICKS, sc);

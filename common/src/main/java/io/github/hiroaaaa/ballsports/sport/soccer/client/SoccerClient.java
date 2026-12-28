@@ -55,6 +55,7 @@ import net.minecraft.block.StonecutterBlock;
 import net.minecraft.block.SweetBerryBushBlock;
 import net.minecraft.block.TrapdoorBlock;
 import net.minecraft.block.entity.BlockEntity;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerCloseupTrack;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.hit.BlockHitResult;
@@ -140,14 +141,15 @@ public final class SoccerClient {
             float y = buf.readFloat();
             float w = buf.readFloat();
             float intensity = buf.readFloat();
+            int ballId = buf.isReadable() ? buf.readVarInt() : -1;
             MinecraftClient mc = MinecraftClient.getInstance();
-            mc.execute(() -> {
+            mc.execute(() -> SoccerCloseupCamera.onRipple(ballId, () -> {
                 if (mc.world == null || !mc.world.isChunkLoaded(goalPos)) return;
                 if (LoadedBlocks.entity(mc.world, goalPos) instanceof SoccerGoalNetBlockEntity) {
                     ((SoccerGoalNetBlockEntity) LoadedBlocks.entity(mc.world, goalPos))
                             .deform().trigger(u, y, w, intensity, mc.world.getTime());
                 }
-            });
+            }));
         });
 
         BallSportsServices.client().registerS2C(Soccer.ANIM_CHANNEL, buf -> {
@@ -159,7 +161,10 @@ public final class SoccerClient {
             mc.execute(() -> {
                 if (mc.world == null) return;
                 SoccerAnimationState.Action act = SoccerAnimationState.Action.byId(actionId);
-                if (act != SoccerAnimationState.Action.NONE) {
+                if (act == SoccerAnimationState.Action.CELEBRATE_CHEER) {
+                    SoccerCloseupCamera.onCelebration(entityId, () ->
+                            SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime()));
+                } else if (act != SoccerAnimationState.Action.NONE) {
                     SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime());
                 }
             });
@@ -168,8 +173,13 @@ public final class SoccerClient {
         BallSportsServices.client().registerS2C(Soccer.CLOSEUP_CHANNEL, buf -> {
             int shooterId = buf.readVarInt();
             int ballId = buf.readVarInt();
+            if (shooterId == -1) {
+                MinecraftClient.getInstance().execute(() -> SoccerCloseupCamera.cancel(ballId));
+                return;
+            }
             byte kickActionId = buf.readByte();
             int predictedGoalTicks = buf.readVarInt();
+            if (predictedGoalTicks <= 0 || predictedGoalTicks > 70) return;
             double impactX = buf.readDouble();
             double impactY = buf.readDouble();
             double impactZ = buf.readDouble();
@@ -179,11 +189,15 @@ public final class SoccerClient {
             int slowMoCoreTicks = buf.isReadable() ? buf.readVarInt() : SoccerCloseupCamera.DEFAULT_SLOWMO_CORE_TICKS;
             int slowMoRampTicks = buf.isReadable() ? buf.readVarInt() : SoccerCloseupCamera.DEFAULT_SLOWMO_RAMP_TICKS;
             float slowMoCoreScale = buf.isReadable() ? buf.readFloat() : (float) SoccerCloseupCamera.SLOWMO_CORE_TIME_SCALE;
+            double kickerU = buf.isReadable() ? buf.readDouble() : Double.NaN;
+            double kickerW = buf.isReadable() ? buf.readDouble() : Double.NaN;
+            double[] points = new double[buf.isReadable() ? (predictedGoalTicks + SoccerCloseupTrack.TAIL + 1) * 3 : 0];
+            for (int i = 0; i < points.length; i++) points[i] = buf.readFloat();
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> SoccerCloseupCamera.onServerCloseup(
                     mc, shooterId, ballId, kickActionId, predictedGoalTicks,
                     impactX, impactY, impactZ, velX, velY, velZ,
-                    slowMoCoreTicks, slowMoRampTicks, slowMoCoreScale));
+                    slowMoCoreTicks, slowMoRampTicks, slowMoCoreScale, kickerU, kickerW, points));
         });
 
         BallSportsServices.client().registerS2C(Soccer.ROSTER_CHANNEL, buf -> {
@@ -682,9 +696,9 @@ public final class SoccerClient {
             }
             return true;
         }
-        // Airborne ball near head height (or jumping mid-air): crisp instant header!
-        double relY = ball.getY() - mc.player.getY();
-        if ((relY >= 1.25 || (!mc.player.isOnGround() && relY >= 0.72)) && relY <= 2.45
+        // Sneak at head height for an explicit header. Leave a normal press available for a charged strike.
+        double relY = ball.getY() + SoccerFieldSpec.DEFAULT_BALL_RADIUS - mc.player.getY();
+        if (mc.player.isSneaking() && relY >= 1.45 && relY <= 2.35
                 && ball.squaredDistanceTo(mc.player) <= 3.1 * 3.1) {
             if (mc.world != null) {
                 SoccerAnimationState.trigger(mc.player.getId(), SoccerAnimationState.Action.HEADER,

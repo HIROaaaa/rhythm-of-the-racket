@@ -29,7 +29,9 @@ public final class SoccerAnimationState {
         CELEBRATE_CHEER(13, 40),
         GK_HOLD(14, 0),
         GK_THROW(15, 14),
-        DRIBBLE_GOAL(16, 16);
+        DRIBBLE_GOAL(16, 16),
+        FLYING_KICK(17, 16),
+        VOLLEY(18, 11);
 
         public final byte id;
         public final int durationTicks;
@@ -138,7 +140,7 @@ public final class SoccerAnimationState {
             this.slowMoStartTick = startTick;
             this.slowMoCoreEndTick = Math.max(startTick, coreEndTick);
             this.slowMoEndTick = Math.max(this.slowMoCoreEndTick, endTick);
-            this.slowMoCoreScale = Math.max(0.15, Math.min(1.0, coreScale));
+            this.slowMoCoreScale = Math.max(0.01, Math.min(1.0, coreScale));
             this.slowMoActive = true;
         }
 
@@ -210,6 +212,7 @@ public final class SoccerAnimationState {
             }
             if (action == Action.KICK_SHOOT || action == Action.KICK_LOB
                     || action == Action.KICK_PASS || action == Action.HEADER
+                    || action == Action.FLYING_KICK || action == Action.VOLLEY
                     || action == Action.TACKLE_LUNGE || action == Action.GK_THROW
                     || action == Action.DRIBBLE_GOAL
                     || action == Action.CLOSEUP_SHOOT || action == Action.CLOSEUP_VOLLEY
@@ -699,6 +702,28 @@ public final class SoccerAnimationState {
                         0.92F * follow, 0.0F, side * 0.78F * env,
                         -1.42F * follow, -side * 0.28F * follow, -side * 0.72F * env);
                 out.weight = Math.max(env, p < 0.45F ? 1.0F : env);
+                break;
+            }
+            case FLYING_KICK: {
+                float air = smoothstep(clamp01(p * 5)) * smoothstep(clamp01((1 - p) * 2));
+                float strike = (float) Math.sin(Math.PI * clamp01(p / .63F));
+                assignLegs(out, rightFoot, .65F * air - 3.05F * strike, -.55F * side * air,
+                        .96F * side * strike, 1.18F * air, .28F * side * air, -.55F * side * air);
+                out.bodyRoll = -1.18F * side * air;
+                out.bodyPitch = -.52F * air;
+                out.bodyYaw = -.75F * side * strike;
+                out.hasHeadOverride = true;
+                out.headPitch = .32F * air;
+                assignArms(out, rightFoot, -.6F * air, 0, 1.48F * side * air,
+                        -.88F * air, 0, -1.38F * side * air);
+                out.weight = air;
+                break;
+            }
+            case VOLLEY: {
+                float sweep = (float) Math.sin(p * Math.PI);
+                assignLegs(out, rightFoot, -1.62F * sweep, 0, .18F * side * sweep, .12F * sweep, 0, 0);
+                out.bodyPitch = -.18F * sweep;
+                out.weight = sweep;
                 break;
             }
             case CLOSEUP_VOLLEY: {

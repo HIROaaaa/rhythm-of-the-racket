@@ -251,6 +251,7 @@ public final class SoccerPossessionState {
     }
 
     public void reset(long nowTick) {
+        lostControl = null;
         state = State.FREE;
         carrierId = null;
         carrierIsPlayer = false;
@@ -325,11 +326,31 @@ public final class SoccerPossessionState {
         }
     }
 
+    private UUID lostControl;
+    private long recoverAt;
+
+    public static boolean inFront(double du, double dw, double bodyU, double bodyW) {
+        double r = Math.hypot(du, dw);
+        if (r <= 1.0e-4) return true;
+        double length = Math.hypot(bodyU, bodyW);
+        return length > 1.0e-5 && (du * bodyU + dw * bodyW) / (r * length) >= Math.cos(Math.toRadians(75));
+    }
+
+    public boolean allowMaidTouch(double du, double dw, double bodyU, double bodyW, long tick) {
+        if (inFront(du, dw, bodyU, bodyW)) return true;
+        if (Math.hypot(du, dw) > 1.35 && carrierId != null) {
+            lostControl = carrierId;
+            recoverAt = tick + RELEASE_GRACE_DURATION;
+            releaseIfCarrier(carrierId, tick);
+        }
+        return false;
+    }
+
     public boolean canAcquire(UUID actorId, long nowTick) {
         if (actorId == null || state == State.GOAL_LOCK || state == State.GK_HOLD) {
             return false;
         }
-        if (isGkReholdIgnored(actorId, nowTick)) {
+        if ((actorId.equals(lostControl) && nowTick < recoverAt) || isGkReholdIgnored(actorId, nowTick)) {
             return false;
         }
         if (state == State.RELEASE_GRACE && nowTick < graceUntilTick && actorId.equals(lastKickerId)) {

@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.soccer.client;
 
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.sport.soccer.entity.SoccerBallEntity;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.hit.BlockHitResult;
@@ -11,20 +12,10 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.RaycastContext;
 
-/**
- * Guaranteed-goal cinematic closeup camera & client visual time-dilation controller.
- * - Activates when SoccerGoalPredictor confirmed a guaranteed goal (player OR maid shot, close or long range)
- *   and the client closeup toggle is enabled.
- * - Visual slow-motion (0.34x core segment for ~19 client ticks, smoothly ramping back to 1.0x) drives the
- *   camera pan, skeletal animations (player + maid + diving GK), and local visual ball trajectory/trail
- *   strictly client-side without touching ServerTickRateManager or affecting other players.
- * - Block raycast collision clipping + mirror-side fallback prevents turf/post/wall clipping.
- * - Auto-cancels smoothly on unexpected mid-flight deflection before goal lock and hard-resets instantly
- *   on ESC / screen open / setting disabled / disconnect / world change.
- */
+/** Per-viewer camera and render-only shot playback. No client entity position is changed. */
 public final class SoccerCloseupCamera {
     public static final int MIN_PREFERRED_DURATION_TICKS = 16;
-    public static final int MAX_DURATION_TICKS = 24;
+    public static final int MAX_DURATION_TICKS = 74;
     public static final int SLOWMO_MIN_DURATION_TICKS = 36;
     public static final int SLOWMO_MAX_DURATION_TICKS = 46;
     public static final int DEFAULT_SLOWMO_CORE_TICKS = 34;
@@ -67,6 +58,10 @@ public final class SoccerCloseupCamera {
         private int ballEntityId = -1;
         private byte kickActionId;
         private double startTick;
+        private double kickerU, kickerW;
+        private double[] points;
+        private Runnable ripple;
+        private Runnable celebration;
         private int durationTicks;
         private int predictedGoalTicks;
         private double slowMoCoreEndTicks;
@@ -79,7 +74,6 @@ public final class SoccerCloseupCamera {
         private double initVelZ;
         private double initSpeed;
         private int sideSign = 1;
-        private boolean sideLocked;
         private boolean earlyExiting;
         private double earlyExitStartTick;
         private double earlyExitBaseBlend;
@@ -107,6 +101,10 @@ public final class SoccerCloseupCamera {
 
         public boolean isEarlyExiting() {
             return active && earlyExiting;
+        }
+
+        public void disableSlowMo() {
+            slowMoEnabled = false;
         }
 
         public int shooterEntityId() {
@@ -165,6 +163,9 @@ public final class SoccerCloseupCamera {
             if (predictedGoalTicks <= 0) {
                 return;
             }
+            this.points = null;
+            this.ripple = null;
+            this.celebration = null;
             this.active = true;
             this.slowMoEnabled = slowMo;
             this.shooterEntityId = shooterEntityId;
@@ -173,11 +174,11 @@ public final class SoccerCloseupCamera {
             this.startTick = nowTick;
             this.predictedGoalTicks = predictedGoalTicks;
             if (slowMo) {
-                int core = Math.max(20, Math.min(40, slowMoCoreTicks));
+                int core = Math.max(predictedGoalTicks, slowMoCoreTicks);
                 int ramp = Math.max(5, Math.min(10, slowMoRampTicks));
                 this.durationTicks = core + ramp;
                 this.slowMoCoreEndTicks = core;
-                this.slowMoCoreScale = Math.max(0.18, Math.min(0.50, coreScale));
+                this.slowMoCoreScale = Math.max(.01, Math.min(1, coreScale));
             } else {
                 this.durationTicks = computeDurationTicks(predictedGoalTicks, false);
                 this.slowMoCoreEndTicks = 0.0;
@@ -191,7 +192,6 @@ public final class SoccerCloseupCamera {
             this.initVelZ = velZ;
             this.initSpeed = Math.sqrt(velX * velX + velY * velY + velZ * velZ);
             this.sideSign = 1;
-            this.sideLocked = false;
             this.earlyExiting = false;
             this.earlyExitStartTick = 0.0;
             this.earlyExitBaseBlend = 0.0;
@@ -200,6 +200,9 @@ public final class SoccerCloseupCamera {
         public void reset() {
             this.active = false;
             this.slowMoEnabled = false;
+            points = null;
+            ripple = null;
+            celebration = null;
             this.shooterEntityId = -1;
             this.ballEntityId = -1;
             this.kickActionId = 0;
@@ -209,17 +212,11 @@ public final class SoccerCloseupCamera {
             this.slowMoCoreEndTicks = 0.0;
             this.initSpeed = 0.0;
             this.sideSign = 1;
-            this.sideLocked = false;
             this.earlyExiting = false;
             this.earlyExitStartTick = 0.0;
             this.earlyExitBaseBlend = 0.0;
         }
 
-        /**
-         * Returns the instantaneous visual time-scale in [SLOWMO_CORE_TIME_SCALE .. 1.0].
-         * Smoothly enters 0.34x slow-motion, holds across the core strike & flight window (18..24 ticks),
-         * then smoothly accelerates back to 1.0x before handoff.
-         */
         public double sampleTimeScale(double nowTick) {
             if (!active || !slowMoEnabled) {
                 return 1.0;
@@ -232,10 +229,6 @@ public final class SoccerCloseupCamera {
             double elapsed = nowTick - startTick;
             if (elapsed < 0.0 || elapsed >= durationTicks) {
                 return 1.0;
-            }
-            if (elapsed < SLOWMO_ENTRY_RAMP_TICKS) {
-                double t = smoothstep(elapsed / SLOWMO_ENTRY_RAMP_TICKS);
-                return 1.0 - (1.0 - coreScale) * t;
             }
             if (elapsed <= slowMoCoreEndTicks) {
                 return coreScale;
@@ -317,10 +310,9 @@ public final class SoccerCloseupCamera {
             if (p < 0.20) {
                 return smoothstep(p / 0.20);
             }
-            if (p <= 0.74) {
-                return 1.0;
-            }
-            return 1.0 - smoothstep((p - 0.74) / 0.26);
+            double exit = Math.max(.74 * durationTicks, slowMoEnabled ? slowMoCoreEndTicks : predictedGoalTicks);
+            if (elapsed <= exit) return 1.0;
+            return 1.0 - smoothstep((elapsed - exit) / Math.max(1, durationTicks - exit));
         }
 
         public double samplePanProgress(double nowTick) {
@@ -378,7 +370,7 @@ public final class SoccerCloseupCamera {
         if (mc != null && mc.world != null && prevBallId >= 0) {
             Entity ent = mc.world.getEntityById(prevBallId);
             if (ent instanceof SoccerBallEntity) {
-                ((SoccerBallEntity) ent).clearClientSlowMoReplay();
+                ((SoccerBallEntity) ent).clearClientCloseupTrail();
             }
         }
     }
@@ -404,7 +396,7 @@ public final class SoccerCloseupCamera {
                                        double velX, double velY, double velZ) {
         onServerCloseup(mc, shooterEntityId, ballEntityId, kickActionId, predictedGoalTicks,
                 impactX, impactY, impactZ, velX, velY, velZ,
-                DEFAULT_SLOWMO_CORE_TICKS, DEFAULT_SLOWMO_RAMP_TICKS, (float) SLOWMO_CORE_TIME_SCALE);
+                DEFAULT_SLOWMO_CORE_TICKS, DEFAULT_SLOWMO_RAMP_TICKS, (float) SLOWMO_CORE_TIME_SCALE, Double.NaN, Double.NaN, null);
     }
 
     public static void onServerCloseup(MinecraftClient mc,
@@ -412,7 +404,8 @@ public final class SoccerCloseupCamera {
                                        int predictedGoalTicks,
                                        double impactX, double impactY, double impactZ,
                                        double velX, double velY, double velZ,
-                                       int slowMoCoreTicks, int slowMoRampTicks, float slowMoCoreScale) {
+                                       int slowMoCoreTicks, int slowMoRampTicks, float slowMoCoreScale,
+                                       double kickerU, double kickerW, double[] points) {
         if (mc == null || mc.world == null || mc.player == null || mc.currentScreen != null) {
             return;
         }
@@ -433,7 +426,9 @@ public final class SoccerCloseupCamera {
         STATE.trigger(shooterEntityId, ballEntityId, kickActionId, predictedGoalTicks,
                 impactX, impactY, impactZ, velX, velY, velZ, nowTick, slowMo,
                 slowMoCoreTicks, slowMoRampTicks, slowMoCoreScale);
-        // Stretch shooter & diving GK skeletal playback synchronously with the server's ball-only slow-mo window!
+        STATE.points = points;
+        STATE.kickerU = kickerU;
+        STATE.kickerW = kickerW;
         if (slowMo) {
             SoccerAnimationState.setSlowMoWindow(nowTick, nowTick + STATE.slowMoCoreEndTicks(),
                     nowTick + STATE.durationTicks(), (float) STATE.slowMoCoreScale());
@@ -442,17 +437,61 @@ public final class SoccerCloseupCamera {
         }
         // Ensure the shooter's (player OR maid!) dramatic finisher pose immediately overrides any local basic kick pose.
         SoccerAnimationState.Action finisher = SoccerAnimationState.Action.byId(kickActionId);
-        if (finisher != SoccerAnimationState.Action.NONE) {
+        if (finisher != SoccerAnimationState.Action.NONE && finisher != SoccerAnimationState.Action.FLYING_KICK) {
             SoccerAnimationState.trigger(shooterEntityId, finisher, 1.0F, 1, nowTick);
         }
         if (ballEnt instanceof SoccerBallEntity) {
             SoccerBallEntity ball = (SoccerBallEntity) ballEnt;
-            ball.markClientCloseupShot(Math.max(STATE.durationTicks(), predictedGoalTicks + 8));
-            if (slowMo) {
-                ball.beginClientSlowMoReplay(new Vec3d(velX, velY, velZ),
-                        nowTick, STATE.slowMoCoreEndTicks(), STATE.durationTicks(), STATE.slowMoCoreScale());
-            }
+            if (slowMo) ball.suppressLiveTrail(STATE.durationTicks());
+            else ball.markClientCloseupShot(Math.max(STATE.durationTicks(), predictedGoalTicks + 8));
         }
+    }
+
+    public static void onCelebration(int shooterId, Runnable action) {
+        if (STATE.isSlowMoEnabled() && STATE.shooterEntityId == shooterId) STATE.celebration = action;
+        else action.run();
+    }
+
+    public static void onRipple(int ballId, Runnable action) {
+        if (isSlowMoActiveForBall(ballId) && STATE.elapsedTicks(MinecraftClient.getInstance().world.getTime())
+                < STATE.slowMoCoreEndTicks) STATE.ripple = action;
+        else action.run();
+    }
+
+    public static void disableSlowMo() {
+        STATE.disableSlowMo();
+        SoccerAnimationState.clearSlowMoWindow();
+    }
+
+    public static void cancel(int ballId) {
+        if (!STATE.isActive() || STATE.ballEntityId != ballId) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.world == null) {
+            reset();
+            return;
+        }
+        STATE.beginEarlyExit(mc.world.getTime());
+        disableSlowMo();
+        STATE.ripple = null;
+        STATE.celebration = null;
+        Entity ball = mc.world.getEntityById(ballId);
+        if (ball instanceof SoccerBallEntity) ((SoccerBallEntity) ball).clearClientCloseupTrail();
+    }
+
+    public static Vec3d visualCenter(SoccerBallEntity ball, float delta) {
+        if (!isSlowMoActiveForBall(ball.getId()) || STATE.points == null || STATE.points.length < 6) return null;
+        double elapsed = STATE.elapsedTicks(ball.getWorld().getTime() + delta);
+        double tail = Math.max(0, elapsed - STATE.slowMoCoreEndTicks);
+        double sample = Math.min(elapsed, STATE.slowMoCoreEndTicks) * STATE.slowMoCoreScale
+                + tail * (.5 + .5 * STATE.slowMoCoreScale);
+        int i = Math.min((int) sample, STATE.points.length / 3 - 2) * 3;
+        double t = Math.min(1, sample - i / 3);
+        double[] p = STATE.points;
+        double u = p[i] + (p[i+3] - p[i]) * t;
+        double y = p[i+1] + (p[i+4] - p[i+1]) * t;
+        double w = p[i+2] + (p[i+5] - p[i+2]) * t;
+        SoccerFieldSpec field = ball.fieldSpec();
+        return new Vec3d(field.toWorldX(u,w), field.toWorldY(y), field.toWorldZ(u,w));
     }
 
     public static void tick(MinecraftClient mc) {
@@ -465,9 +504,21 @@ public final class SoccerCloseupCamera {
             return;
         }
         double nowTick = mc.world.getTime();
-        if (STATE.sampleBlend(nowTick) <= 0.0) {
+        STATE.sampleBlend(nowTick);
+        if (!STATE.isActive()) {
             SoccerAnimationState.clearSlowMoWindow();
             return;
+        }
+        if (STATE.slowMoEnabled && !BallSportsClientSettings.isSoccerGoalCloseupSlowMoEnabled()) {
+            disableSlowMo();
+        }
+        if (STATE.ripple != null && (!STATE.slowMoEnabled || STATE.elapsedTicks(nowTick) >= STATE.slowMoCoreEndTicks)) {
+            STATE.ripple.run();
+            STATE.ripple = null;
+        }
+        if (STATE.celebration != null && (!STATE.slowMoEnabled || STATE.elapsedTicks(nowTick) >= STATE.slowMoCoreEndTicks)) {
+            STATE.celebration.run();
+            STATE.celebration = null;
         }
         Entity ballEnt = mc.world.getEntityById(STATE.ballEntityId());
         if (!(ballEnt instanceof SoccerBallEntity) || !ballEnt.isAlive()) {
@@ -475,20 +526,13 @@ public final class SoccerCloseupCamera {
             return;
         }
         SoccerBallEntity ball = (SoccerBallEntity) ballEnt;
-        if (ball.isGoalLocked()) {
-            // In slow-motion mode, allow the visual ball flight & finisher windup to finish dramatically before easing back.
-            double minHold = STATE.isSlowMoEnabled() ? MIN_HOLD_BEFORE_GOAL_EXIT_SLOWMO : MIN_HOLD_BEFORE_GOAL_EXIT;
-            if (STATE.elapsedTicks(nowTick) >= minHold) {
-                STATE.beginEarlyExit(nowTick);
-            }
-            return;
+        Vec3d center = visualCenter(ball, 0);
+        if (center != null && STATE.elapsedTicks(nowTick) <= STATE.slowMoCoreEndTicks) {
+            mc.world.addParticle(net.minecraft.particle.ParticleTypes.END_ROD, center.x, center.y, center.z, 0, .004, 0);
         }
+        if (ball.isGoalLocked() || STATE.points != null && STATE.points.length > 0) return;
         Vec3d vel = ball.getAuthoritativeClientVelMs();
-        if (STATE.checkVelocityDeviation(vel.x, vel.y, vel.z, nowTick)) {
-            ball.clearClientCloseupTrail();
-            ball.clearClientSlowMoReplay();
-            SoccerAnimationState.clearSlowMoWindow();
-        }
+        if (STATE.checkVelocityDeviation(vel.x, vel.y, vel.z, nowTick)) cancel(ball.getId());
     }
 
     public static CameraOverride computeCameraOverride(BlockView area, Entity focusedEntity,
@@ -512,74 +556,33 @@ public final class SoccerCloseupCamera {
             return null;
         }
 
-        Entity shooter = mc.world.getEntityById(STATE.shooterEntityId());
         Entity ballEnt = mc.world.getEntityById(STATE.ballEntityId());
-        if (shooter == null && ballEnt == null) {
+        if (!(ballEnt instanceof SoccerBallEntity)) {
             reset();
             return null;
         }
-
-        Vec3d shooterPos = shooter != null ? shooter.getLerpedPos(tickDelta) : ballEnt.getLerpedPos(tickDelta);
-        // Scale framing subtly for shorter entities (e.g. Touhou Little Maid) so both players & maids stay centered.
-        double heightScale = shooter != null
-                ? MathHelper.clamp(shooter.getStandingEyeHeight() / 1.62, 0.72, 1.10)
-                : 1.0;
-
-        double dirX = STATE.impactX - shooterPos.x;
-        double dirZ = STATE.impactZ - shooterPos.z;
-        double dirLen = Math.hypot(dirX, dirZ);
-        if (dirLen < 1.0e-4) {
-            dirX = STATE.initVelX;
-            dirZ = STATE.initVelZ;
-            dirLen = Math.max(1.0e-4, Math.hypot(dirX, dirZ));
+        SoccerBallEntity ball = (SoccerBallEntity) ballEnt;
+        SoccerFieldSpec field = ball.fieldSpec();
+        Vec3d center = visualCenter(ball, tickDelta);
+        if (center == null) center = ball.getLerpedPos(tickDelta).add(0, field.ballRadius, 0);
+        if (!Double.isFinite(STATE.kickerU) || !Double.isFinite(STATE.kickerW)) {
+            Entity shooter = mc.world.getEntityById(STATE.shooterEntityId());
+            Vec3d origin = shooter == null ? center : shooter.getPos();
+            STATE.kickerU = field.toLocalU(origin.x, origin.z);
+            STATE.kickerW = field.toLocalW(origin.x, origin.z);
         }
-        double fx = dirX / dirLen;
-        double fz = dirZ / dirLen;
-        double rx = -fz;
-        double rz = fx;
-
-        double pan = STATE.samplePanProgress(nowTick);
-
-        // Focus eases from shooter's kicking leg & launch point toward the flying ball / target goal corner.
-        Vec3d kickFocus = new Vec3d(
-                shooterPos.x + fx * 0.62,
-                shooterPos.y + 0.86 * heightScale,
-                shooterPos.z + fz * 0.62);
-        Vec3d ballVisualPos = ballEnt != null ? ballEnt.getLerpedPos(tickDelta).add(0.0, 0.22, 0.0) : null;
-        Vec3d goalImpact = new Vec3d(STATE.impactX, STATE.impactY, STATE.impactZ);
-        Vec3d ballOrGoal = ballVisualPos != null
-                ? ballVisualPos.lerp(goalImpact, STATE.isSlowMoEnabled() ? 0.25 : 0.35)
-                : goalImpact;
-        Vec3d focus = kickFocus.lerp(ballOrGoal, pan * 0.62);
-
-        double forwardOff = 2.00 + pan * 0.50;
-        double sideOff = 1.50;
-        double eyeY = shooterPos.y + (0.94 + pan * 0.16) * heightScale;
-        double minEyeY = shooterPos.y + 0.34;
-
-        Vec3d candPlus = new Vec3d(
-                shooterPos.x + fx * forwardOff + rx * sideOff,
-                eyeY,
-                shooterPos.z + fz * forwardOff + rz * sideOff);
-        Vec3d candMinus = new Vec3d(
-                shooterPos.x + fx * forwardOff - rx * sideOff,
-                eyeY,
-                shooterPos.z + fz * forwardOff - rz * sideOff);
-
-        if (!STATE.sideLocked && area != null) {
-            boolean plusClear = isSightClear(area, focusedEntity, focus, candPlus);
-            boolean minusClear = isSightClear(area, focusedEntity, focus, candMinus);
-            if (!plusClear && minusClear) {
-                STATE.sideSign = -1;
-            } else {
-                STATE.sideSign = 1;
-            }
-            STATE.sideLocked = true;
-        }
-
-        Vec3d chosenEye = STATE.sideSign >= 0 ? candPlus : candMinus;
+        double goalU = field.toLocalU(STATE.impactX, STATE.impactZ);
+        SoccerBroadcastView view = new SoccerBroadcastView(STATE.kickerU, STATE.kickerW, goalU,
+                field.toLocalU(center.x, center.z), field.toLocalY(center.y), field.toLocalW(center.x, center.z),
+                STATE.samplePanProgress(nowTick), STATE.kickActionId == SoccerAnimationState.Action.FLYING_KICK.id);
+        STATE.sideSign = view.side;
+        Vec3d focus = new Vec3d(field.toWorldX(view.focusU, view.focusW),
+                field.toWorldY(view.focusY), field.toWorldZ(view.focusU, view.focusW));
+        Vec3d chosenEye = new Vec3d(field.toWorldX(view.u, view.w), field.toWorldY(view.y), field.toWorldZ(view.u, view.w));
         if (area != null) {
-            chosenEye = clipAgainstBlocks(area, focusedEntity, focus, chosenEye, minEyeY);
+            Vec3d below = new Vec3d(chosenEye.x, field.originY + .35, chosenEye.z);
+            chosenEye = clipAgainstBlocks(area, focusedEntity, below, chosenEye);
+            chosenEye = clipAgainstBlocks(area, focusedEntity, focus, chosenEye);
         }
 
         Vec3d viewRay = chosenEye.subtract(focus);
@@ -595,31 +598,11 @@ public final class SoccerCloseupCamera {
         return new CameraOverride(outX, outY, outZ, outYaw, outPitch, blend > 0.005);
     }
 
-    private static boolean isSightClear(BlockView area, Entity focusedEntity, Vec3d focus, Vec3d eye) {
+    private static Vec3d clipAgainstBlocks(BlockView area, Entity focusedEntity, Vec3d focus, Vec3d eye) {
         BlockHitResult hit = area.raycast(new RaycastContext(
                 focus, eye, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, focusedEntity));
-        return hit.getType() == HitResult.Type.MISS;
-    }
-
-    private static Vec3d clipAgainstBlocks(BlockView area, Entity focusedEntity,
-                                           Vec3d focus, Vec3d eye, double minY) {
-        BlockHitResult hit = area.raycast(new RaycastContext(
-                focus, eye, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, focusedEntity));
-        Vec3d result = eye;
-        if (hit.getType() == HitResult.Type.BLOCK) {
-            Vec3d hitPos = hit.getPos();
-            Vec3d fromFocus = hitPos.subtract(focus);
-            double dist = fromFocus.length();
-            if (dist > 0.30) {
-                double pulled = Math.max(0.55, dist - 0.24);
-                result = focus.add(fromFocus.multiply(pulled / dist));
-            } else {
-                result = focus.add(0.0, 0.45, 0.0);
-            }
-        }
-        if (result.y < minY) {
-            result = new Vec3d(result.x, minY, result.z);
-        }
-        return result;
+        if (hit.getType() != HitResult.Type.BLOCK) return eye;
+        Vec3d ray = hit.getPos().subtract(focus);
+        return focus.add(ray.normalize().multiply(SoccerBroadcastView.clearance(ray.length())));
     }
 }

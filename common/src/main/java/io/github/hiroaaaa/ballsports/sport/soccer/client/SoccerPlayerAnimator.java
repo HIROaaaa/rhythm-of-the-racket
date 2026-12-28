@@ -42,6 +42,7 @@ public final class SoccerPlayerAnimator {
         if (SCRATCH.hasHeadOverride) {
             model.head.pitch += SCRATCH.headPitch;
             model.head.yaw += SCRATCH.headYaw;
+            if (SCRATCH.action == SoccerAnimationState.Action.FLYING_KICK) model.head.roll += SCRATCH.bodyRoll * .6F;
         }
 
         model.rightLeg.pitch = lerp(model.rightLeg.pitch, SCRATCH.rightLegPitch, legBlend);

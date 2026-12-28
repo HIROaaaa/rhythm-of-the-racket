@@ -9,6 +9,7 @@ import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlock;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalPartBlock;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerCloseupTrack;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerGoalPredictor;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerPossessionState;
@@ -92,6 +93,8 @@ public final class Soccer {
     public static final byte ANIM_GK_HOLD = 14;
     public static final byte ANIM_GK_THROW = 15;
     public static final byte ANIM_DRIBBLE_GOAL = 16;
+    public static final byte ANIM_FLYING_KICK = 17;
+    public static final byte ANIM_VOLLEY = 18;
 
     public static final int PLAYER_TACKLE_COOLDOWN_TICKS = 24;
     public static final int PLAYER_GK_DIVE_COOLDOWN_TICKS = 50;
@@ -136,7 +139,7 @@ public final class Soccer {
         default int teamOfActor(ServerWorld world, SoccerBallEntity ball, UUID actorId) {
             return SoccerFieldSpec.TEAM_NONE;
         }
-        default List<SoccerGoalPredictor.DefenderSnapshot> collectOpponentsForPrediction(
+        default List<SoccerGoalPredictor.DefenderSnapshot> collectOpponentsForPrediction(UUID shooterId,
                 ServerWorld world, SoccerBallEntity ball, int attackingTeam) {
             return Collections.emptyList();
         }
@@ -885,38 +888,35 @@ public final class Soccer {
             buf.writeFloat((float) localY);
             buf.writeFloat((float) localW);
             buf.writeFloat((float) impactSpeed);
+            buf.writeVarInt(ball.getId());
         });
     }
 
-    /** Lightweight S2C broadcast notifying nearby clients of a guaranteed-goal finisher closeup. */
-    public static void broadcastCloseup(Entity shooter, SoccerBallEntity ball, byte kickActionId,
-                                        int predictedGoalTicks,
-                                        double impactX, double impactY, double impactZ,
-                                        double velX, double velY, double velZ) {
-        broadcastCloseup(shooter, ball, kickActionId, predictedGoalTicks,
-                impactX, impactY, impactZ, velX, velY, velZ, 34, 7, 0.24F);
+    public static void broadcastCloseupCancel(SoccerBallEntity ball) {
+        BallSportsServices.PLATFORM.sendToTracking(ball, null, CLOSEUP_CHANNEL, buf -> {
+            buf.writeVarInt(-1);
+            buf.writeVarInt(ball.getId());
+        });
     }
 
     public static void broadcastCloseup(Entity shooter, SoccerBallEntity ball, byte kickActionId,
-                                        int predictedGoalTicks,
-                                        double impactX, double impactY, double impactZ,
-                                        double velX, double velY, double velZ,
-                                        int slowMoCoreTicks, int slowMoRampTicks, float slowMoCoreScale) {
-        if (shooter == null || ball == null || ball.getWorld() == null || ball.getWorld().isClient) {
-            return;
-        }
-        int shooterId = shooter.getId();
-        int ballId = ball.getId();
+                                        int predictedGoalTicks, double impactX, double impactY, double impactZ,
+                                        double velX, double velY, double velZ, SoccerCloseupTrack track) {
+        SoccerFieldSpec field = ball.fieldSpec();
+        double kickerU = field.toLocalU(shooter.getX(), shooter.getZ());
+        double kickerW = field.toLocalW(shooter.getX(), shooter.getZ());
         BallSportsServices.PLATFORM.sendToTracking(ball, shooter instanceof ServerPlayerEntity ? shooter.getUuid() : null, CLOSEUP_CHANNEL, buf -> {
-            buf.writeVarInt(shooterId);
-            buf.writeVarInt(ballId);
+            buf.writeVarInt(shooter.getId());
+            buf.writeVarInt(ball.getId());
             buf.writeByte(kickActionId);
             buf.writeVarInt(predictedGoalTicks);
             buf.writeDouble(impactX).writeDouble(impactY).writeDouble(impactZ);
             buf.writeFloat((float) velX).writeFloat((float) velY).writeFloat((float) velZ);
-            buf.writeVarInt(slowMoCoreTicks);
-            buf.writeVarInt(slowMoRampTicks);
-            buf.writeFloat(slowMoCoreScale);
+            buf.writeVarInt(track.coreTicks);
+            buf.writeVarInt(SoccerCloseupTrack.TAIL);
+            buf.writeFloat((float) predictedGoalTicks / track.coreTicks);
+            buf.writeDouble(kickerU).writeDouble(kickerW);
+            for (double coordinate : track.points) buf.writeFloat((float) coordinate);
         });
     }
 

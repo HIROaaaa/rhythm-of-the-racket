@@ -119,7 +119,11 @@ public final class SoccerBallRenderer extends EntityRenderer<SoccerBallEntity> {
     public void render(SoccerBallEntity entity, float yaw, float tickDelta, MatrixStack matrices,
                        VertexConsumerProvider vertexConsumers, int light) {
         matrices.push();
-        matrices.translate(0.0, VISUAL_RADIUS, 0.0);
+        Vec3d visual = SoccerCloseupCamera.visualCenter(entity, tickDelta);
+        if (visual != null) {
+            Vec3d offset = visual.subtract(entity.getLerpedPos(tickDelta));
+            matrices.translate(offset.x, offset.y, offset.z);
+        } else matrices.translate(0.0, VISUAL_RADIUS, 0.0);
         matrices.multiply(entity.interpolatedSpin(tickDelta, rotScratch));
 
         MatrixStack.Entry entry = matrices.peek();
@@ -134,7 +138,7 @@ public final class SoccerBallRenderer extends EntityRenderer<SoccerBallEntity> {
                     .normal(entry, SPHERE_NX[i], SPHERE_NY[i], SPHERE_NZ[i]);
         }
         matrices.pop();
-        renderGroundIndicators(entity, tickDelta, matrices, vertexConsumers, light);
+        if (visual == null) renderGroundIndicators(entity, tickDelta, matrices, vertexConsumers, light);
         super.render(entity, yaw, tickDelta, matrices, vertexConsumers, light);
     }
 

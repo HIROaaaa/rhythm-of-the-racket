@@ -104,9 +104,10 @@ public class SoccerGkAndLineupTest {
         UUID gk = UUID.randomUUID();
         UUID striker = UUID.randomUUID();
 
-        // Save grading: controllable shot <= 19 m/s catches cleanly; rocket > 19 m/s parries wide!
+        // Save grading: controllable shot <= 17 m/s catches cleanly; rocket > 17 m/s parries wide!
         assertTrue(SoccerBallEntity.shouldCatchIntoGkHold(13.5));
-        assertFalse(SoccerBallEntity.shouldCatchIntoGkHold(13.51));
+        assertTrue(SoccerBallEntity.shouldCatchIntoGkHold(17.0));
+        assertFalse(SoccerBallEntity.shouldCatchIntoGkHold(17.01));
         assertFalse(SoccerBallEntity.shouldCatchIntoGkHold(24.0));
 
         double[] parry = new double[3];
@@ -196,6 +197,7 @@ public class SoccerGkAndLineupTest {
         assertTrue(slowBall.u < fastBall.u * 0.32 && slowBall.u > fastBall.u * 0.18,
                 "0.24x ball-only tick must advance ~24% of 1.0x distance, slow=" + slowBall.u + " fast=" + fastBall.u);
 
+        assertEquals(0.24, SoccerBallEntity.computeBallSlowMoScale(0, 34, 7, 0.24), 1.0e-6);
         assertEquals(0.24, SoccerBallEntity.computeBallSlowMoScale(15, 34, 7, 0.24), 1.0e-6);
         double ramp = SoccerBallEntity.computeBallSlowMoScale(37, 34, 7, 0.24);
         assertTrue(ramp > 0.24 && ramp < 1.0);

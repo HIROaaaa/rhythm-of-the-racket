@@ -11,6 +11,7 @@ import io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerTacticalTypes.Tact
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.soccer.Soccer;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerAerial;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerGoalPredictor;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerMatchMode;
@@ -64,6 +65,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         double prevWorldX = Double.NaN;
         double prevWorldZ = Double.NaN;
         int kickCooldown;
+        int aerialRetry;
         int tackleCooldown;
         int tackleWindup;
         int missPause;
@@ -378,7 +380,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             slot = firstMaidSlot(s, attackingTeam);
         }
         speakSoccerVoice(s, world, slot,
-                s.rng.nextBoolean() ? MaidNewVoice.SOCCER_CLOSEUP_1 : MaidNewVoice.SOCCER_CLOSEUP_2,
+                (ball.age & 1) == 0 ? MaidNewVoice.SOCCER_CLOSEUP_1 : MaidNewVoice.SOCCER_CLOSEUP_2,
                 ball.age, ball.age, SoccerDialogueGuard.GOAL_PER_MAID_COOLDOWN_TICKS);
     }
 
@@ -714,7 +716,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
     }
 
     @Override
-    public List<SoccerGoalPredictor.DefenderSnapshot> collectOpponentsForPrediction(
+    public List<SoccerGoalPredictor.DefenderSnapshot> collectOpponentsForPrediction(UUID shooterId,
             ServerWorld world, SoccerBallEntity ball, int attackingTeam) {
         if (world == null || ball == null || attackingTeam == SoccerFieldSpec.TEAM_NONE) {
             return Collections.emptyList();
@@ -731,7 +733,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
 
         for (int i = 0; i < s.playerSlots.size(); i++) {
             ActorSlot ps = s.playerSlots.get(i);
-            if (ps.team != defendingTeam || (penalty && !ball.matchMode().allowsPenaltySave(ps.entityId))) {
+            if (ps.entityId.equals(shooterId) || (penalty && !ball.matchMode().allowsPenaltySave(ps.entityId))) {
                 continue;
             }
             Entity ent = resolveEntity(world, ps.entityId);
@@ -757,7 +759,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
 
         for (int i = 0; i < s.maidSlots.size(); i++) {
             ActorSlot ms = s.maidSlots.get(i);
-            if (ms.team != defendingTeam) {
+            if (ms.entityId.equals(shooterId)) {
                 continue;
             }
             Entity ent = world.getEntity(ms.entityId);
@@ -774,7 +776,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             double fu = spec.vecToLocalU(look.x, look.z);
             double fw = spec.vecToLocalW(look.x, look.z);
             if (penalty && !ball.matchMode().allowsPenaltySave(ms.entityId)) continue;
-            if (ms.role.isGoalkeeper() || penalty) {
+            if (ms.team == defendingTeam && (ms.role.isGoalkeeper() || penalty)) {
                 out.add(keeperSnapshot(s, ms, ball.age, u, w));
             } else {
                 out.add(SoccerGoalPredictor.DefenderSnapshot.maidOutfield(u, y, w, vu, vw, fu, fw, maidSprintCap, s.difficulty));
@@ -976,6 +978,29 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 continue;
             }
 
+            if (ball.inFlight(slot.entityId)) {
+                maid.getNavigation().stop();
+                faceWorldPoint(maid, spec.toWorldX(ball.simU(), ball.simW()), spec.toWorldZ(ball.simU(), ball.simW()));
+                continue;
+            }
+            double goalU = SoccerFieldSpec.attackSign(slot.team) * spec.halfLength;
+            if (!slot.role.isGoalkeeper() && carrierId == null && maid.isOnGround()
+                    && slot.kickCooldown <= 0 && ball.age >= slot.aerialRetry
+                    && ball.simY() >= .95 && ball.simVy() < 2
+                    && Math.hypot(goalU - selfSnap.u, selfSnap.w) < 16
+                    && Math.hypot(ball.simU() - selfSnap.u, ball.simW() - selfSnap.w) < 6
+                    && ball.aerialArrival(selfSnap.u, selfSnap.w) > 0) {
+                slot.aerialRetry = ball.age + 14;
+                double du = goalU - ball.simU();
+                double dw = -Math.copySign(spec.halfGoalWidth * .68, ball.simW()) - ball.simW();
+                if (s.rng.nextDouble() < SoccerAerial.chance(s.difficulty)
+                        && ball.startFlight(maid, spec.vecToWorldX(du, dw), spec.vecToWorldZ(du, dw),
+                        0, .9F, 0, s.difficulty)) {
+                    maid.getNavigation().stop();
+                    slot.kickCooldown = 16;
+                    continue;
+                }
+            }
             if (slot.role.isGoalkeeper()) {
                 if (nowTick < slot.gkRecoveryUntil || (ball.carrierUuid() == null
                         && ball.simVu() * SoccerFieldSpec.attackSign(slot.team) < -0.6)) {
@@ -1052,6 +1077,25 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
 
             double wx = spec.toWorldX(ex.moveU, ex.moveW);
             double wz = spec.toWorldZ(ex.moveU, ex.moveW);
+            if (slot.entityId.equals(carrierId) && !ball.possession().isGkHeld()) {
+                double du = ball.simU() - selfSnap.u, dw = ball.simW() - selfSnap.w;
+                double fu = ex.kickIntent == KickIntent.NONE ? ex.moveU - selfSnap.u : ex.aimU;
+                double fw = ex.kickIntent == KickIntent.NONE ? ex.moveW - selfSnap.w : ex.aimW;
+                double len = Math.hypot(fu, fw);
+                if (len > 0.001 && !SoccerPossessionState.inFront(du, dw, fu, fw)) {
+                    faceWorldPoint(maid, spec.toWorldX(selfSnap.u + fu, selfSnap.w + fw),
+                            spec.toWorldZ(selfSnap.u + fu, selfSnap.w + fw));
+                    if (Math.hypot(du, dw) <= 1.35) {
+                        // Step around the ball, keeping the intended heading until the foot can reach it.
+                        double side = Math.hypot(du, dw) > 1.15 ? 0 : (du * fw > dw * fu ? -0.45 : 0.45);
+                        double u = ball.simU() - (fu * 0.8 - fw * side) / len;
+                        double w = ball.simW() - (fw * 0.8 + fu * side) / len;
+                        maid.getNavigation().startMovingTo(spec.toWorldX(u, w), spec.originY,
+                                spec.toWorldZ(u, w), ex.moveSpeed);
+                    }
+                    continue;
+                }
+            }
             double dxNav = Double.isNaN(slot.lastNavX) ? 99.0 : (wx - slot.lastNavX);
             double dzNav = Double.isNaN(slot.lastNavZ) ? 99.0 : (wz - slot.lastNavZ);
             if (((nowTick + slot.index) % 3 == 0) || maid.getNavigation().isIdle()
@@ -1064,7 +1108,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             if (slot.entityId.equals(carrierId) && ex.kickIntent == KickIntent.NONE) {
                 // Looking back at a trailing ball would reverse the next dribble touch.
                 faceWorldPoint(maid, wx, wz);
-                ball.guideMaidDribble(slot.entityId, ex.aimU, ex.aimW, ex.shield, ex.sprint);
+                ball.guideMaidDribble(slot.entityId, ex.shield, ex.sprint);
             } else {
                 faceWorldPoint(maid, spec.toWorldX(ball.simU(), ball.simW()), spec.toWorldZ(ball.simU(), ball.simW()));
             }
@@ -1120,35 +1164,20 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             }
 
             if (ex.kickIntent != KickIntent.NONE && slot.kickCooldown <= 0) {
-                double aimU = ex.aimU;
-                double aimW = ex.aimW;
-                boolean isShotOnGoal = (ex.kickIntent == KickIntent.SHOOT);
-                float swipeCurl = 0.0F;
-                if (isShotOnGoal) {
-                    double disp = (s.rng.nextDouble() * 2.0 - 1.0)
-                            * SoccerRoleExecutor.shotDispersionRadForDifficulty(s.difficulty);
-                    double c = Math.cos(disp);
-                    double sn = Math.sin(disp);
-                    double rU = aimU * c - aimW * sn;
-                    double rW = aimU * sn + aimW * c;
-                    aimU = rU;
-                    aimW = rW;
-                    swipeCurl = SoccerRoleExecutor.shotCurlSwipeForDifficulty(s.difficulty, ball.simW(), slot.team);
-                }
-                double worldDirX = spec.vecToWorldX(aimU, aimW);
-                double worldDirZ = spec.vecToWorldZ(aimU, aimW);
-                SoccerPossessionState.KickAction act = ex.kickIntent == KickIntent.SHOOT || ex.kickIntent == KickIntent.CLEAR
-                        ? SoccerPossessionState.KickAction.SHOOT
-                        : SoccerPossessionState.KickAction.PASS;
-                if (ball.tryActorKick(maid, act, ex.kickCharge, worldDirX, worldDirZ, ex.kickPitchDeg,
-                        swipeCurl, isShotOnGoal, s.difficulty)) {
+                SoccerRoleExecutor.Launch launch = SoccerRoleExecutor.planKick(spec, selfSnap, ex, s.snapshotCache,
+                        ball.simU(), ball.simY(), ball.simW(), s.difficulty, s.rng.nextDouble() * 2 - 1);
+                double worldDirX = spec.vecToWorldX(launch.u, launch.w);
+                double worldDirZ = spec.vecToWorldZ(launch.u, launch.w);
+                faceWorldPoint(maid, maid.getX() + worldDirX, maid.getZ() + worldDirZ);
+                if (ball.tryActorKick(maid, launch.action, launch.charge, worldDirX, worldDirZ, launch.pitch,
+                        launch.swipe, ex.kickIntent == KickIntent.SHOOT, s.difficulty)) {
                     slot.kickCooldown = ex.kickIntent == KickIntent.CLEAR ? 16 : (s.difficulty >= 3 ? 8 : 11);
                     maid.swingHand(Hand.MAIN_HAND);
                     if (ex.kickIntent == KickIntent.PASS || ex.kickIntent == KickIntent.THROUGH_PASS) {
                         if (ex.passTargetId != null) {
                             double passDist = Math.hypot(ex.passTargetU - selfSnap.u, ex.passTargetW - selfSnap.w);
                             double estSec = SoccerRoleExecutor.estimatePassTravelTimeSec(
-                                    passDist, ex.kickCharge, ex.kickIntent == KickIntent.THROUGH_PASS ? 3.8 : 2.5);
+                                    passDist, launch.charge, ex.kickIntent == KickIntent.THROUGH_PASS ? 3.8 : 2.5);
                             int pendingTicks = Math.max(16, Math.min(60, (int) Math.ceil(estSec * 20.0) + 14));
                             s.tactics.registerPendingPass(slot.entityId, ex.passTargetId, slot.team,
                                     ex.passTargetU, ex.passTargetW, nowTick, pendingTicks);
@@ -1156,8 +1185,12 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                         // Give-and-go: after passing to a player or teammate maid, burst into forward support space!
                         s.tactics.registerGiveAndGo(slot.entityId, slot.team, nowTick);
                     }
+                    if (s.difficulty == 4 && ex.passTargetId != null) {
+                        s.oneTwo.recordPass(slot.entityId, slot.team, SoccerFieldSpec.attackSign(slot.team),
+                                selfSnap.u, selfSnap.w, nowTick);
+                    }
                     if (ex.kickIntent == KickIntent.THROUGH_PASS) {
-                        s.oneTwo.clear();
+                        if (s.difficulty < 4) s.oneTwo.clear();
                         speakSoccerVoice(s, world, slot,
                                 oneTwoTarget != null ? MaidNewVoice.SOCCER_ONETWO_1 : MaidNewVoice.SOCCER_PASS_2,
                                 nowTick, nowTick, SoccerDialogueGuard.DEFAULT_PER_MAID_COOLDOWN_TICKS);

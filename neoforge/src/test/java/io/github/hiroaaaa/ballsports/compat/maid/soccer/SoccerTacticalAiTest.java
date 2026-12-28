@@ -221,8 +221,8 @@ public class SoccerTacticalAiTest {
         double[] expectedSprint = new double[] { 5.40, 6.10, 6.80, 7.35, 7.85 };
         double[] expectedJog = new double[] { 4.20, 4.70, 5.30, 5.80, 6.20 };
         double[] expectedGk = new double[] { 3.40, 3.85, 4.30, 4.75, 5.20 };
-        double[] expectedDiveReach = new double[] { 1.20, 1.40, 1.60, 1.80, 2.00 };
-        int[] expectedGkReact = new int[] { 13, 10, 8, 6, 5 };
+        double[] expectedDiveReach = new double[] { 1.40, 1.65, 1.90, 2.15, 2.30 };
+        int[] expectedGkReact = new int[] { 12, 9, 7, 6, 5 };
 
         double prevSprint = 0.0;
         double prevJog = 0.0;
@@ -929,10 +929,10 @@ public class SoccerTacticalAiTest {
         assertFalse(SoccerRoleExecutor.decide(df, press, f, held, Arrays.asList(df), null, null, 0.9).attemptSteal);
 
         AgentSnapshot gk = new AgentSnapshot(UUID.randomUUID(), df.team, Role.GK, 21, 0, 0, 0, false);
-        for (double[] incoming : new double[][]{{1.35, 13.5, 0}, {1.36, 10, 0}, {1, 14, 0}, {1, 13, 5}}) {
+        for (double[] incoming : new double[][]{{1.35, 13.5, 0}, {1.36, 10, 0}, {1, 14, 0}, {1, 13, 5}, {1, 17, 0}, {1, 17.01, 0}, {1, 16, 6}}) {
             BallSnapshot free = new BallSnapshot(gk.u - incoming[0], 0.6, 0, incoming[1], incoming[2], 0, null, 0);
             ExecutionOrder save = SoccerRoleExecutor.decide(gk, null, f, free, Arrays.asList(gk), null, null, 0.9);
-            assertEquals(incoming[0] <= 1.35 && Math.hypot(incoming[1], incoming[2]) <= 13.5, save.attemptGkHold);
+            assertEquals(incoming[0] <= 1.35 && Math.hypot(incoming[1], incoming[2]) <= 17.0, save.attemptGkHold);
         }
     }
 

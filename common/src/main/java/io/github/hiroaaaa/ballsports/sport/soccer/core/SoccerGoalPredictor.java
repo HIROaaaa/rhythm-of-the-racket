@@ -4,11 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Deterministic, zero-allocation guaranteed-goal predictor (pure Java 8, zero MC imports).
+ * Deterministic goal predictor with reusable simulation scratch storage.
  * Invoked ONCE at the moment of an offensive shot/volley/header/lob/penalty on a bound pitch.
  * Reuses the authoritative {@link SoccerPhysics#stepTick} engine over up to {@link #MAX_SIM_TICKS}
- * ticks (3.5s) and evaluates every opposing outfield player/maid and goalkeeper on the pitch
- * to guarantee zero false-positive closeup triggers.
+ * ticks (3.5s). Closeups also require clearance from the frame and all other participants.
  */
 public final class SoccerGoalPredictor {
     public static final int MAX_SIM_TICKS = 70; // 3.5 seconds
@@ -36,7 +35,7 @@ public final class SoccerGoalPredictor {
     public static final double MAID_GK_MAX_HEIGHT = 2.45;
     public static final double GK_HOLD_CATCH_RADIUS = 1.35;
     public static final double GK_HOLD_CATCH_HEIGHT = 2.30;
-    public static final double GK_HOLD_MAX_CATCH_SPEED_MS = 13.5;
+    public static final double GK_HOLD_MAX_CATCH_SPEED_MS = 17.0;
     private static final double MAID_OUTFIELD_PURSUIT_EFFICIENCY = 0.85;
     private static final double PLAYER_OUTFIELD_PURSUIT_EFFICIENCY = 0.90;
     private static final double PLAYER_GK_LATERAL_EFFICIENCY = 0.96;
@@ -65,11 +64,11 @@ public final class SoccerGoalPredictor {
 
     public static double maidGkDiveReach(int difficulty) {
         switch (difficulty) {
-            case 0: return 1.20;
-            case 2: return 1.60;
-            case 3: return 1.80;
-            case 4: return 2.00;
-            default: return MAID_GK_REACH_RADIUS;
+            case 0: return 1.40;
+            case 2: return 1.90;
+            case 3: return 2.15;
+            case 4: return 2.30;
+            default: return 1.65;
         }
     }
 
@@ -199,11 +198,11 @@ public final class SoccerGoalPredictor {
         /** Authoritative 5-tier maid GK dive reaction delay (ticks), shared 1:1 with runtime GK AI. */
         public static double maidGkReactionTicks(int difficulty) {
             switch (difficulty) {
-                case 0: return 13;
-                case 2: return 8;
+                case 0: return 12;
+                case 2: return 7;
                 case 3: return 6;
                 case 4: return 5;
-                default: return 10;
+                default: return 9;
             }
         }
     }
@@ -221,12 +220,14 @@ public final class SoccerGoalPredictor {
         private boolean saved;
         private boolean diving;
         private double reach;
+        private double spin;
 
         public void start(DefenderSnapshot snapshot, int defendingTeam, SoccerFieldSpec field) {
             halfGoalWidth = field.halfGoalWidth;
             keeper = snapshot;
             direction = SoccerFieldSpec.attackSign(-defendingTeam);
             ticks = 0.0;
+            spin = 0;
             w = snapshot.w;
             saved = false;
             diving = false;
@@ -239,11 +240,12 @@ public final class SoccerGoalPredictor {
 
         @Override
         public boolean intercept(SoccerPhysics.BallState ball, double dt) {
+            spin = Math.max(spin, Math.abs(ball.wy));
             ticks += dt / SoccerPhysics.TICK_DT;
             if (ticks < keeper.recoveryTicks || ball.vu * direction <= 0.6) return false;
             double du = keeper.u - ball.u;
             double activeTicks = ticks - Math.max(keeper.reactionDelayTicks, keeper.recoveryTicks);
-            if (activeTicks > 0.0) {
+            if (activeTicks > 0.0 && activeTicks <= 2.0) {
                 double interceptW = ball.w + ball.vw * Math.max(0.0, du / ball.vu);
                 interceptW = Math.max(-halfGoalWidth, Math.min(halfGoalWidth, interceptW));
                 double step = keeper.gkLateralSpeedMs * Math.min(dt, activeTicks * SoccerPhysics.TICK_DT);
@@ -253,7 +255,7 @@ public final class SoccerGoalPredictor {
             double distance = Math.hypot(du, ball.w - w);
             double speed = ball.speed();
             // The stationary body can block a point-blank strike before a conscious dive.
-            reach = ball.y <= MAID_BLOCK_HEIGHT ? 0.82 : 0.0;
+            reach = ball.y <= MAID_BLOCK_HEIGHT ? 0.50 : 0.0;
             if (canHold(distance, ball.y, speed)) {
                 reach = GK_HOLD_CATCH_RADIUS + 1.0e-9;
                 saved = true;
@@ -261,8 +263,12 @@ public final class SoccerGoalPredictor {
             } else if (activeTicks >= 0.0 && ticks >= keeper.diveCooldownTicks) {
                 double paceLoss = Math.min(0.50, Math.max(0.0, speed - 18.0) * 0.025);
                 double stretch = Math.max(0.0, ball.y - 1.35) * 0.85;
-                double radius = keeper.gkReachRadius - paceLoss;
-                reach = Math.max(reach, Math.sqrt(Math.max(0.0, radius * radius - stretch * stretch)));
+                // A committed keeper takes one adjustment step. Late curvature and an extended
+                // lateral stride reduce the remaining arm span.
+                double widthScale = Math.min(1, halfGoalWidth / 3.4);
+                double radius = keeper.gkReachRadius * widthScale - paceLoss
+                        - Math.min(.06, Math.max(0, activeTicks - 3) * .04) - spin * .029;
+                reach = Math.max(reach, Math.sqrt(Math.max(0.0, Math.max(0, radius) * Math.max(0, radius) - stretch * stretch)));
                 // Commit on a reachable line, including a fingertip miss. A fresh shot sees the recovery window.
                 double lateral = Math.abs(ball.w - w);
                 if ((lateral > 0.82 || ball.y > MAID_BLOCK_HEIGHT)
@@ -279,6 +285,7 @@ public final class SoccerGoalPredictor {
     /** Deterministic outcome of a single post-kick guaranteed-goal evaluation. */
     public static final class PredictionResult {
         public final boolean willScore;
+        public final boolean eligibleForCloseup;
         public final int goalTick;
         public final int scoringTeam;
         public final double impactU;
@@ -291,6 +298,13 @@ public final class SoccerGoalPredictor {
         public PredictionResult(boolean willScore, int goalTick, int scoringTeam,
                                 double impactU, double impactY, double impactW,
                                 boolean postDeflected, boolean groundBounced, String reason) {
+            this(willScore, goalTick, scoringTeam, impactU, impactY, impactW, postDeflected, groundBounced, reason, false);
+        }
+
+        private PredictionResult(boolean willScore, int goalTick, int scoringTeam,
+                                 double impactU, double impactY, double impactW,
+                                 boolean postDeflected, boolean groundBounced, String reason, boolean eligible) {
+            this.eligibleForCloseup = eligible;
             this.willScore = willScore;
             this.goalTick = goalTick;
             this.scoringTeam = scoringTeam;
@@ -473,8 +487,32 @@ public final class SoccerGoalPredictor {
             }
         }
 
+        double clearance = field.postRadius + field.ballRadius + .22;
+        boolean eligible = !postDeflected && !groundBounced
+                && Math.max(Math.abs(impactW), Math.abs(goalEventW)) <= field.halfGoalWidth - clearance
+                && Math.max(impactY, goalEventY) <= field.goalHeight - clearance
+                && clearCorridor(opponents, field, sc, goalTick);
         return new PredictionResult(true, goalTick, scoredTeam,
-                impactU, impactY, impactW, postDeflected, groundBounced, "GUARANTEED_GOAL");
+                impactU, impactY, impactW, postDeflected, groundBounced, "GUARANTEED_GOAL", eligible);
+    }
+
+    // Test the whole swept segment, including a possible immediate reaction by a teammate.
+    private static boolean clearCorridor(List<DefenderSnapshot> actors, SoccerFieldSpec field, Scratch sc, int end) {
+        if (actors == null) return true;
+        for (DefenderSnapshot a : actors) {
+            if (a == null) continue;
+            double radius = a.isGk ? Math.max(a.gkReachRadius, GK_HOLD_CATCH_RADIUS) : a.blockRadius;
+            double ceiling = a.y + Math.max(2.35, a.isGk ? a.gkMaxHeight : a.blockHeight) + field.ballRadius;
+            for (int t = 1; t <= end; t++) {
+                if (Math.min(sc.trajY[t-1], sc.trajY[t]) > ceiling) continue;
+                double du = sc.trajU[t] - sc.trajU[t-1], dw = sc.trajW[t] - sc.trajW[t-1];
+                double u = a.u - sc.trajU[t-1], w = a.w - sc.trajW[t-1];
+                double f = clamp01((u * du + w * dw) / Math.max(1.0e-8, du * du + dw * dw));
+                double travel = Math.max(a.maxSpeedMs, Math.hypot(a.vu, a.vw)) * t * SoccerPhysics.TICK_DT;
+                if (Math.hypot(u - du * f, w - dw * f) <= radius + travel + .06) return false;
+            }
+        }
+        return true;
     }
 
     private static String checkOutfieldIntercept(DefenderSnapshot opp, SoccerFieldSpec field,

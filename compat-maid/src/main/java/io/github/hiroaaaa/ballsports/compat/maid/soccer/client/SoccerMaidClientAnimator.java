@@ -83,6 +83,7 @@ public final class SoccerMaidClientAnimator {
         if (SCRATCH.hasHeadOverride && head != null) {
             head.xRot += SCRATCH.headPitch;
             head.yRot += SCRATCH.headYaw;
+            if (SCRATCH.action == SoccerAnimationState.Action.FLYING_KICK) head.zRot += SCRATCH.bodyRoll * .6F;
         }
         return true;
     }
@@ -146,7 +147,8 @@ public final class SoccerMaidClientAnimator {
                     lerp(leftArm.getRotationZ(), iz + SCRATCH.leftArmRoll, armBlend));
         }
         if (SCRATCH.hasHeadOverride && head != null) {
-            head.addRotation(-SCRATCH.headPitch, -SCRATCH.headYaw, 0.0F);
+            head.addRotation(-SCRATCH.headPitch, -SCRATCH.headYaw,
+                    SCRATCH.action == SoccerAnimationState.Action.FLYING_KICK ? SCRATCH.bodyRoll * .6F : 0.0F);
         }
         return true;
     }

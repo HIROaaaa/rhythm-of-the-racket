@@ -14,6 +14,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class SoccerCloseupCameraTest {
 
+    @Test
+    void viewersCanLeaveSlowMotionIndependently() {
+        SoccerCloseupCamera.State a = new SoccerCloseupCamera.State();
+        SoccerCloseupCamera.State b = new SoccerCloseupCamera.State();
+        for (SoccerCloseupCamera.State viewer : new SoccerCloseupCamera.State[]{a,b}) {
+            viewer.trigger(1,2,Soccer.ANIM_CLOSEUP_SHOOT,1,22,1,0,44,2,0,100,true,24,6,1.0/24);
+            assertEquals(1.0/24,viewer.sampleTimeScale(100),1e-6);
+        }
+        a.disableSlowMo();
+        assertTrue(a.isActive());
+        assertEquals(1,a.sampleTimeScale(102));
+        assertEquals(1.0/24,b.sampleTimeScale(102),1e-6);
+        a.reset();
+        assertFalse(a.isActive());
+        assertTrue(b.isActive());
+        assertTrue(b.sampleBlend(125)>0);
+    }
+
     private static Path resolveRepoFile(String rel) {
         Path p = Paths.get(rel);
         return Files.exists(p) ? p : Paths.get("..").resolve(p);
@@ -48,26 +66,26 @@ public class SoccerCloseupCameraTest {
 
     @Test
     void closeupStateLifecycleDurationCapSmoothBlendDeviationCancelAndHardReset() {
-        // Duration guarantees a readable [16..24] tick cinema clip (even on close fast shots) and caps at 24.
+        // Normal-speed camera holds through the goal and includes the exit.
         assertEquals(16, SoccerCloseupCamera.State.computeDurationTicks(6));
         assertEquals(16, SoccerCloseupCamera.State.computeDurationTicks(10));
         assertEquals(22, SoccerCloseupCamera.State.computeDurationTicks(18));
-        assertEquals(24, SoccerCloseupCamera.State.computeDurationTicks(35));
+        assertEquals(39, SoccerCloseupCamera.State.computeDurationTicks(35));
 
         SoccerCloseupCamera.State st = new SoccerCloseupCamera.State();
         assertFalse(st.isActive());
         st.trigger(10, 20, Soccer.ANIM_CLOSEUP_SHOOT, 26, 22.0, 1.5, 1.0, 24.0, 2.0, 0.5, 100.0);
         assertTrue(st.isActive());
-        assertEquals(24, st.durationTicks());
+        assertEquals(30, st.durationTicks());
 
         // Smooth ease-in -> full hold -> ease-out -> automatic reset after duration.
         double bEarly = st.sampleBlend(102.0);
         double bMid = st.sampleBlend(110.0);
-        double bLate = st.sampleBlend(122.0);
+        double bLate = st.sampleBlend(128.0);
         assertTrue(bEarly > 0.0 && bEarly < 1.0, "Ease-in blend must ramp smoothly");
         assertEquals(1.0, bMid, 1.0e-6, "Mid-clip must hold full closeup framing");
         assertTrue(bLate > 0.0 && bLate < 1.0, "Ease-out blend must ramp smoothly back");
-        assertEquals(0.0, st.sampleBlend(125.0), 1.0e-6);
+        assertEquals(0.0, st.sampleBlend(131.0), 1.0e-6);
         assertFalse(st.isActive(), "State must auto-reset once duration expires");
 
         // Early packet-sync grace window (< 4 ticks) must NEVER falsely cancel on stale pre-kick velocity.
@@ -84,8 +102,7 @@ public class SoccerCloseupCameraTest {
         assertEquals(0.0, st.sampleBlend(212.0), 1.0e-6);
         assertFalse(st.isActive(), "Early exit must finish cleanly and deactivate");
 
-        // Synced true ball-only slow-motion lifecycle stretches duration [36..46] (34 core + 7 ramp),
-        // holds 0.24x core scale, and ramps smoothly back to 1.0x without touching ServerTickRateManager.
+        // Legacy packet defaults keep the local playback ramp.
         st.trigger(10, 20, Soccer.ANIM_CLOSEUP_SHOOT, 8, 22.0, 1.5, 0.5, 24.0, 2.0, 0.0, 400.0, true);
         assertTrue(st.isActive());
         assertTrue(st.isSlowMoEnabled());

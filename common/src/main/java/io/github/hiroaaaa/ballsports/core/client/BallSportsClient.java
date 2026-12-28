@@ -85,6 +85,7 @@ public final class BallSportsClient {
 				io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerBallRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.PINGPONG_BALL, PingPongBallRenderer::new);
 		BallSportsClientSettings.onDiveDisabled = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::cancelDive;
+		BallSportsClientSettings.onSoccerSlowMoDisabled = io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera::disableSlowMo;
 		BallSportsClientSettings.onSoccerCloseupDisabled = io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera::reset;
 		EntityAnimCache.volleyPose = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::animate;
 		clientHelper.registerEntityRenderer(() -> ModEntities.VOLLEYBALL, io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyballRenderer::new);

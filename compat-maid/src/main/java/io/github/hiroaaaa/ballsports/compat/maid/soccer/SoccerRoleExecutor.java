@@ -109,11 +109,11 @@ public final class SoccerRoleExecutor {
     /** Difficulty-tiered settle-before-pass/shoot ticks (EASY 26 -> GODLIKE 4 one-touch). */
     public static int settleTicksForDifficulty(int difficulty, boolean pressed) {
         switch (difficulty) {
-            case 0: return pressed ? 24 : 28; // EASY (24..30)
+            case 0: return pressed ? 28 : 34;
             case 1: return pressed ? 16 : 19; // NORMAL (16..20)
             case 2: return pressed ? 10 : 13; // HARD (10..14)
-            case 3: return pressed ? 6 : 8;   // LUNATIC (6..9)
-            case 4: return pressed ? 3 : 5;   // GODLIKE (3..6 one-touch!)
+            case 3: return pressed ? 5 : 7;
+            case 4: return pressed ? 1 : 2;
             default: return pressed ? 16 : 19;
         }
     }
@@ -173,15 +173,74 @@ public final class SoccerRoleExecutor {
         }
     }
 
-    /** Subtle difficulty-tiered shot curl swipe (deg/tick) validated afterwards by SoccerTrajectoryGuard. */
     public static float shotCurlSwipeForDifficulty(int difficulty, double ballW, int attackingTeam) {
-        if (difficulty < 2) {
-            return 0.0F;
+        if (difficulty == 0) return 0;
+        // aW = -k * spinY * vU. Mirror spin when the attack direction reverses.
+        double mag = difficulty == 1 ? 7 : difficulty == 2 ? 13 : difficulty == 3 ? 16 : 19;
+        return (float) (SoccerFieldSpec.attackSign(attackingTeam) * (ballW >= 0 ? mag : -mag));
+    }
+
+    static final class Launch {
+        SoccerPossessionState.KickAction action;
+        double u, w, pitch;
+        float charge, swipe;
+    }
+
+    static Launch planKick(SoccerFieldSpec field, AgentSnapshot self, ExecutionOrder ex,
+                           List<AgentSnapshot> players, double u, double y, double w, int tier, double noise) {
+        Launch k = new Launch();
+        boolean shot = ex.kickIntent == KickIntent.SHOOT;
+        k.u = ex.aimU + self.u - u;
+        k.w = ex.aimW + self.w - w;
+        k.pitch = ex.kickPitchDeg;
+        k.charge = ex.kickCharge;
+        double distance = Math.hypot(k.u, k.w);
+        boolean chip = false;
+        if (shot && tier >= 2 && distance >= 10 && distance <= 23) {
+            for (AgentSnapshot p : players) {
+                if (p.team != self.team && p.role.isGoalkeeper()
+                        && field.halfLength - Math.abs(p.u) > 3.8
+                        && (p.u - u) * SoccerFieldSpec.attackSign(self.team) > 2.8) chip = true;
+            }
         }
-        double dir = attackingTeam == SoccerFieldSpec.TEAM_RED ? 1.0 : -1.0;
-        double mag = difficulty == 2 ? 3.5 : (difficulty == 3 ? 5.5 : 7.0);
-        // Curve gently back toward the inside corner rather than bending wide away from goal.
-        return (float) ((ballW >= 0.0 ? -1.0 : 1.0) * dir * mag);
+        boolean blocked = !shot && !hasClearPassLane(self.team, u, w, u + k.u, w + k.w, 1.35, players);
+        boolean cross = Math.abs(w) > field.halfWidth * .36 && Math.abs(k.w) > 4;
+        boolean loft = chip || !shot && (ex.kickIntent == KickIntent.CLEAR
+                || distance >= 9 && (tier >= 2 && (blocked || cross || distance >= 15)
+                || tier == 1 && distance >= 19));
+        k.action = loft ? SoccerPossessionState.KickAction.LOB
+                : shot ? SoccerPossessionState.KickAction.SHOOT : SoccerPossessionState.KickAction.PASS;
+        if (shot && !chip && distance >= 6 && (tier >= 2 || tier == 1 && Math.abs(w) > 5)) {
+            k.swipe = shotCurlSwipeForDifficulty(tier, w, self.team);
+        }
+        double turn = noise * shotDispersionRadForDifficulty(tier) * (shot ? 1 : .52);
+        if (loft || k.swipe != 0) {
+            // Solve range for a lob, elevation for a drive. Air forces are invariant under yaw,
+            // so measuring drift in a +U trial also gives the inverse aim rotation for either team.
+            SoccerPossessionState trial = new SoccerPossessionState();
+            SoccerPhysics.BallState b = new SoccerPhysics.BallState();
+            double low = 0, high = 1;
+            for (int pass = 0; pass < 10; pass++) {
+                double mid = (low + high) * .5;
+                if (loft) k.charge = (float) mid;
+                k.pitch = loft ? -30 : -mid * 36;
+                b.setPosition(0, y, 0);
+                trial.executeKick(self.id, k.action, k.charge, 1, 0, k.pitch, k.swipe, b, 0);
+                for (int step = 0; step < 800; step++) {
+                    SoccerPhysics.stepFastForward(b, field, .005);
+                    if (Math.hypot(b.u, b.w) >= distance || b.y <= field.ballRadius) break;
+                }
+                double targetY = chip ? 1.25 : loft ? field.ballRadius : Math.min(2.05, .75 + distance * .075);
+                if (b.y <= targetY) low = mid;
+                else high = mid;
+            }
+            turn -= Math.atan2(b.w, b.u);
+        }
+        double c = Math.cos(turn), s = Math.sin(turn);
+        double originalU = k.u;
+        k.u = originalU * c - k.w * s;
+        k.w = originalU * s + k.w * c;
+        return k;
     }
 
     /**
@@ -196,6 +255,14 @@ public final class SoccerRoleExecutor {
                                                    int difficulty,
                                                    double signedNoiseMinus1To1,
                                                    SoccerTrajectoryGuard.Scratch sc) {
+        return computeValidatedMaidKick(field, self, ex, ballU, ballY, ballW, difficulty, signedNoiseMinus1To1,
+                sc, java.util.Collections.<AgentSnapshot>emptyList());
+    }
+
+    static boolean computeValidatedMaidKick(SoccerFieldSpec field, AgentSnapshot self, ExecutionOrder ex,
+                                            double ballU, double ballY, double ballW, int difficulty,
+                                            double signedNoiseMinus1To1, SoccerTrajectoryGuard.Scratch sc,
+                                            List<AgentSnapshot> players) {
         if (field == null || self == null || ex == null || ex.kickIntent == KickIntent.NONE || sc == null) {
             return false;
         }
@@ -214,21 +281,8 @@ public final class SoccerRoleExecutor {
                     ? pos.executeGkPunt(self.id, ex.kickCharge, aimU, aimW, ex.kickPitchDeg, tmp, 10L, self.u, self.w)
                     : pos.executeGkThrow(self.id, ex.kickCharge, aimU, aimW, ex.kickPitchDeg, tmp, 10L, self.u, self.w);
         } else {
-            SoccerPossessionState.KickAction act = (ex.kickIntent == KickIntent.SHOOT || ex.kickIntent == KickIntent.CLEAR)
-                    ? SoccerPossessionState.KickAction.SHOOT
-                    : SoccerPossessionState.KickAction.PASS;
-            float swipe = 0.0F;
-            if (ex.kickIntent == KickIntent.SHOOT) {
-                double angOffset = clamp(signedNoiseMinus1To1, -1.0, 1.0) * shotDispersionRadForDifficulty(difficulty);
-                double c = Math.cos(angOffset);
-                double sn = Math.sin(angOffset);
-                double rotU = aimU * c - aimW * sn;
-                double rotW = aimU * sn + aimW * c;
-                aimU = rotU;
-                aimW = rotW;
-                swipe = shotCurlSwipeForDifficulty(difficulty, ballW, self.team);
-            }
-            ok = pos.executeKick(self.id, act, ex.kickCharge, aimU, aimW, ex.kickPitchDeg, swipe, tmp, 10L, false);
+            Launch k = planKick(field, self, ex, players, ballU, ballY, ballW, difficulty, signedNoiseMinus1To1);
+            ok = pos.executeKick(self.id, k.action, k.charge, k.u, k.w, k.pitch, k.swipe, tmp, 10L, false);
         }
         if (!ok) {
             return false;
@@ -520,9 +574,9 @@ public final class SoccerRoleExecutor {
 
         if (hasBall && !self.role.isGoalkeeper() && isFrontallyPressed(self, agents, attackDir)) {
             // A controlled sidestep buys time when the lane closes before the normal settling beat.
-            PassCandidate escape = evaluateBestPass(self, field, agents, requestedPassCaller, attackDir, false,
+            PassCandidate escape = evaluateBestPass(self, field, difficulty, agents, requestedPassCaller, attackDir, false,
                     heldTicks >= (difficulty >= 3 ? 14 : PRESSED_PASS_CARRY_TICKS));
-            if (escape != null) {
+            if (escape != null && (difficulty > 0 || heldTicks >= 20)) {
                 return makePassOrder(self, escape);
             }
             if (self.role.isDefender() || needsSettleHold(self, agents, difficulty, heldTicks)
@@ -677,7 +731,7 @@ public final class SoccerRoleExecutor {
                 return makeOrder(self.u, self.w, Math.min(gkCap, 3.2), false, true,
                         KickIntent.NONE, attackDir, 0.0, 0.0F, 0.0, false, false, null, 0, 0);
             }
-            PassCandidate outlet = evaluateBestPass(self, field, agents, requestedPassCaller, attackDir, ball.gkHeld, false);
+            PassCandidate outlet = evaluateBestPass(self, field, difficulty, agents, requestedPassCaller, attackDir, ball.gkHeld, false);
             if (outlet != null) {
                 if (ball.gkHeld) {
                     double dist = Math.hypot(outlet.leadU - self.u, outlet.leadW - self.w);
@@ -706,6 +760,17 @@ public final class SoccerRoleExecutor {
         double targetW = Double.isNaN(predW)
                 ? (order != null ? order.anchorW : clamp(ball.w * 0.5, -field.halfGoalWidth * 0.78, field.halfGoalWidth * 0.78))
                 : predW;
+        if (difficulty >= 2 && ball.carrierTeam == -self.team) {
+            // Unit rays from the ball to both posts meet the goal line at the angle bisector.
+            double depth = Math.abs(ownGoalU - ball.u);
+            double left = Math.hypot(depth, ball.w + field.halfGoalWidth);
+            double right = Math.hypot(depth, ball.w - field.halfGoalWidth);
+            double bisector = field.halfGoalWidth * (left - right) / (left + right);
+            double step = Math.min(depth * .35, 1 + (difficulty - 1) * .6);
+            anchorU = ownGoalU + attackDir * step;
+            targetW = clamp(bisector + (ball.w - bisector) * step / Math.max(.1, depth),
+                    -field.halfGoalWidth * .8, field.halfGoalWidth * .8);
+        }
         double ballDist = Math.hypot(ball.u - self.u, ball.w - self.w);
         double ballHorizSpd = Math.hypot(ball.vu, ball.vw);
         boolean shotIncoming = ((ownGoalU - ball.u) * ball.vu > 0.0) && ballHorizSpd > 5.5
@@ -749,7 +814,7 @@ public final class SoccerRoleExecutor {
             if (needsSettleHold(self, agents, difficulty, heldTicks)) {
                 return settleCarryOrder(self, field, agents, attackDir);
             }
-            PassCandidate outlet = evaluateBestPass(self, field, agents, requestedPassCaller, attackDir, false, false);
+            PassCandidate outlet = evaluateBestPass(self, field, difficulty, agents, requestedPassCaller, attackDir, false, false);
             if (outlet != null) {
                 return makePassOrder(self, outlet);
             }
@@ -829,9 +894,9 @@ public final class SoccerRoleExecutor {
             }
 
             boolean breakaway = isClearBreakaway(self, field, agents, oppGoalU, attackDir);
-            int soloCap = difficulty >= 3 ? 32 : MAX_SOLO_CARRY_TICKS;
+            int soloCap = difficulty == 4 ? 12 : difficulty == 3 ? 22 : MAX_SOLO_CARRY_TICKS;
             boolean mustPass = !breakaway && heldTicks >= soloCap;
-            PassCandidate bestPass = evaluateBestPass(self, field, agents, null, attackDir, false, false);
+            PassCandidate bestPass = evaluateBestPass(self, field, difficulty, agents, null, attackDir, false, false);
 
             // Priority 3: Wing / zero-angle byline cutback cross into the penalty box (never shoot blind from zero angle!).
             if (bestPass != null && (bestPass.boxCross || nearOppByline)) {
@@ -839,7 +904,8 @@ public final class SoccerRoleExecutor {
             }
 
             // Priority 4: Proactive team link-up (fluid maid<->maid AND maid<->player combinations!).
-            if (bestPass != null && !bestPass.backPass) {
+            if (bestPass != null && !bestPass.backPass && (difficulty > 0 || heldTicks >= 40)
+                    && !(difficulty >= 3 && Math.hypot(oppGoalU - self.u, self.w) < 9 + (difficulty - 3) * 5)) {
                 double forwardGain = (bestPass.target.u - self.u) * attackDir;
                 double maidLinkThreshold = difficulty >= 3 ? 6.5 : 8.0;
                 if (mustPass
@@ -857,7 +923,7 @@ public final class SoccerRoleExecutor {
             double distGoal = Math.hypot(oppGoalU - self.u, self.w);
             boolean viableAngle = distGoalU >= 3.2 || Math.abs(self.w) <= field.halfGoalWidth + 1.2;
             if (!nearOppByline && viableAngle && distGoal <= shootRange && Math.abs(self.w) <= field.halfWidth - 2.2) {
-                double cornerFrac = difficulty == 0 ? 0.30 : (difficulty == 1 ? 0.54 : (difficulty == 2 ? 0.70 : (difficulty == 3 ? 0.82 : 0.88)));
+                double cornerFrac = difficulty == 0 ? 0.30 : (difficulty == 1 ? 0.54 : (difficulty == 2 ? 0.70 : (difficulty == 3 ? 0.79 : 0.87)));
                 double cornerW = self.w >= 0.0 ? -field.halfGoalWidth * cornerFrac : field.halfGoalWidth * cornerFrac;
                 float minCh = difficulty == 0 ? 0.44F : (difficulty == 1 ? 0.54F : (difficulty == 2 ? 0.62F : 0.68F));
                 float maxCh = difficulty == 0 ? 0.72F : (difficulty == 1 ? 0.84F : (difficulty == 2 ? 0.92F : 0.98F));
@@ -991,7 +1057,7 @@ public final class SoccerRoleExecutor {
      * - Verifies both lead point and friction-predicted resting point stay inside white lines (>= 1.5m margin)
      * - Balanced player bonus (+1.8) so maids naturally combine maid<->maid when another maid has better space!
      */
-    private static PassCandidate evaluateBestPass(AgentSnapshot self, SoccerFieldSpec field,
+    private static PassCandidate evaluateBestPass(AgentSnapshot self, SoccerFieldSpec field, int difficulty,
                                                   List<AgentSnapshot> agents,
                                                   UUID requestedCaller, double attackDir,
                                                   boolean keeperRelease, boolean allowBackPass) {
@@ -1070,7 +1136,8 @@ public final class SoccerRoleExecutor {
                     leadW = a.w;
                     throughBall = false;
                     laneClear = true;
-                } else {
+                } else if (difficulty < 2 || passDist < 11 || passDist > 24 || keeperRelease
+                        || nearestOpponentDist(self.team, self.u, self.w, agents) < 3.2) {
                     continue;
                 }
             }

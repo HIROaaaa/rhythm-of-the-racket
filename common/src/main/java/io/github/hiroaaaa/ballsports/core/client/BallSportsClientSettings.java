@@ -71,6 +71,7 @@ public final class BallSportsClientSettings {
 	private static volatile java.util.Set<String> cachedHudAllowNamespaces = java.util.Collections.emptySet();
 	static Runnable onDiveDisabled = () -> {};
 	static Runnable onSoccerCloseupDisabled = () -> {};
+	static Runnable onSoccerSlowMoDisabled = () -> {};
 
 	private BallSportsClientSettings() {
 	}
@@ -329,6 +330,7 @@ public final class BallSportsClientSettings {
 
 	public static void setSoccerGoalCloseupSlowMoEnabled(boolean enabled) {
 		data.soccerGoalCloseupSlowMoEnabled = enabled;
+		if (!enabled) onSoccerSlowMoDisabled.run();
 		save();
 	}
 
