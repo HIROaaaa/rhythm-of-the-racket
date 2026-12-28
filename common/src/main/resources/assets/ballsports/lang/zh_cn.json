@@ -2449,6 +2449,7 @@
   "block.ballsports.hockey_goal_part": "冰球门结构",
   "item.ballsports.hockey_stick": "冰球杆",
   "item.ballsports.hockey_puck": "冰球",
+  "entity.ballsports.hockey_puck": "冰球",
   "item.ballsports.hockey_rink_builder": "冰球场建造器",
   "item.ballsports.hockey_stick.tip1": "持球：短按左键腕射 | 长按左键大力抽射",
   "item.ballsports.hockey_stick.tip2": "持球：短按右键平传打板 | 长按/仰视右键挑传 | 潜行+右键拉杆变向",

@@ -2449,6 +2449,7 @@
   "block.ballsports.hockey_goal_part": "Hockey Goal Frame",
   "item.ballsports.hockey_stick": "Hockey Stick",
   "item.ballsports.hockey_puck": "Hockey Puck",
+  "entity.ballsports.hockey_puck": "Hockey Puck",
   "item.ballsports.hockey_rink_builder": "Hockey Rink Builder",
   "item.ballsports.hockey_stick.tip1": "Carry: Tap LMB Wrist Shot | Hold LMB Slapshot",
   "item.ballsports.hockey_stick.tip2": "Carry: Tap RMB Bank Pass | Hold/Look-Up Saucer | Sneak+RMB Deke",
