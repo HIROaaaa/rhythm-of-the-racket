@@ -35,17 +35,17 @@ class HockeyPhysicsTest {
                 {-10, 0, -46, 0, 30},    // upper-left corner
                 {-10, 0, -46, 0, -30},   // lower-left corner
                 {10, 0.2, 54, 1.5, 0},   // crossbar blast
-                {10, 0.2, 54, 0, 1.9},   // right post blast
-                {10, 0.2, 54, 0, -1.9},  // left post blast
+                {10, 0.2, 54, 0, 1.25},  // right post blast (compact 2.50m goal)
+                {10, 0.2, 54, 0, -1.25}, // left post blast (compact 2.50m goal)
                 {10, 0.2, 48, 22.0, 0},  // high sky blast toward overhead rail
-                {12, 0.3, 55, 0, 0.4},   // straight rocket into net
+                {12, 0.3, 55, 0, 0.3},   // straight rocket into net
         };
 
         for (int s = 0; s < shots.length; s++) {
             double[] cfg = shots[s];
             HockeyPhysics.PuckState p = new HockeyPhysics.PuckState();
-            p.setPosition(cfg[0], Math.max(r.puckCenterY, cfg[1]), cfg[4] == 1.9 || cfg[4] == -1.9 ? cfg[4] : 0.0);
-            if (cfg[4] == 1.9 || cfg[4] == -1.9) {
+            p.setPosition(cfg[0], Math.max(r.puckCenterY, cfg[1]), cfg[4] == 1.25 || cfg[4] == -1.25 ? cfg[4] : 0.0);
+            if (cfg[4] == 1.25 || cfg[4] == -1.25) {
                 p.setPosition(cfg[0], 0.2, 0.0);
                 double dx = r.halfLength - cfg[0];
                 double dz = cfg[4];
@@ -200,5 +200,89 @@ class HockeyPhysicsTest {
         }
         long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
         assertTrue(elapsedMs < 2000L, "10,000 CCD ticks should finish comfortably under 2s, took " + elapsedMs + "ms");
+    }
+
+    @Test
+    void compactGoalOuterSidesAndFrontAreFreeOfPlayerCollision() {
+        for (boolean alongX : new boolean[]{true, false}) {
+            HockeyRinkSpec r = HockeyRinkSpec.standard(0.0, 64.0, 0.0, alongX);
+            assertEquals(2.50, r.goalWidth, 1.0e-6);
+            assertEquals(1.42, r.goalHeight, 1.0e-6);
+            assertEquals(1.10, r.goalDepth, 1.0e-6);
+
+            double outerLimitW = r.halfGoalWidth + r.postRadius; // 1.31m
+            double halfPlayer = 0.30; // MC player width = 0.60m
+            double playerHeight = 1.80;
+
+            for (int side : new int[]{HockeyRinkSpec.GOAL_RED_END, HockeyRinkSpec.GOAL_BLUE_END}) {
+                double[] cage = r.goalCageBounds(side);
+                int bx0 = (int) Math.floor(cage[0]) - 2;
+                int bx1 = (int) Math.floor(cage[3]) + 2;
+                int bz0 = (int) Math.floor(cage[2]) - 2;
+                int bz1 = (int) Math.floor(cage[5]) + 2;
+                int by0 = 63;
+                int by1 = 67;
+
+                // 1. Every single solid goal box must stay strictly behind goal line and within |w| <= 1.31
+                for (int bx = bx0; bx <= bx1; bx++) {
+                    for (int by = by0; by <= by1; by++) {
+                        for (int bz = bz0; bz <= bz1; bz++) {
+                            List<double[]> boxes = r.clipGoalSolidBoxesToBlock(side, bx, by, bz);
+                            for (double[] box : boxes) {
+                                double wx0 = bx + box[0], wx1 = bx + box[3];
+                                double wy0 = by + box[1], wy1 = by + box[4];
+                                double wz0 = bz + box[2], wz1 = bz + box[5];
+                                assertTrue(wy0 >= 64.0 - 1.0e-4 && wy1 <= 64.0 + r.goalHeight + r.postRadius + 1.0e-4,
+                                        "goal box y out of cage bounds");
+                                double u0 = Math.min(r.toLocalU(wx0, wz0), r.toLocalU(wx1, wz1));
+                                double u1 = Math.max(r.toLocalU(wx0, wz0), r.toLocalU(wx1, wz1));
+                                double w0 = Math.min(r.toLocalW(wx0, wz0), r.toLocalW(wx1, wz1));
+                                double w1 = Math.max(r.toLocalW(wx0, wz0), r.toLocalW(wx1, wz1));
+                                if (side > 0) {
+                                    assertTrue(u0 >= r.goalPlaneAbsU() - 1.0e-4,
+                                            "goal box leaked in front of blue goal line: u0=" + u0);
+                                } else {
+                                    assertTrue(u1 <= -r.goalPlaneAbsU() + 1.0e-4,
+                                            "goal box leaked in front of red goal line: u1=" + u1);
+                                }
+                                assertTrue(w0 >= -outerLimitW - 1.0e-4 && w1 <= outerLimitW + 1.0e-4,
+                                        "goal box leaked outside visible posts: [" + w0 + ", " + w1 + "]");
+
+                                // 2. Player sliding right outside left/right posts (|w| in [1.315, 1.915]) never collides
+                                for (double wSign : new double[]{-1.0, 1.0}) {
+                                    double pWCenter = wSign * (outerLimitW + 0.005 + halfPlayer);
+                                    double pUCenter = side * (r.goalPlaneAbsU() + 0.5);
+                                    double px0 = Math.min(r.toWorldX(pUCenter - halfPlayer, pWCenter - halfPlayer),
+                                            r.toWorldX(pUCenter + halfPlayer, pWCenter + halfPlayer));
+                                    double px1 = Math.max(r.toWorldX(pUCenter - halfPlayer, pWCenter - halfPlayer),
+                                            r.toWorldX(pUCenter + halfPlayer, pWCenter + halfPlayer));
+                                    double pz0 = Math.min(r.toWorldZ(pUCenter - halfPlayer, pWCenter - halfPlayer),
+                                            r.toWorldZ(pUCenter + halfPlayer, pWCenter + halfPlayer));
+                                    double pz1 = Math.max(r.toWorldZ(pUCenter - halfPlayer, pWCenter - halfPlayer),
+                                            r.toWorldZ(pUCenter + halfPlayer, pWCenter + halfPlayer));
+                                    boolean overlap = wx0 < px1 && wx1 > px0 && wz0 < pz1 && wz1 > pz0
+                                            && wy0 < 64.0 + playerHeight && wy1 > 64.0;
+                                    assertFalse(overlap, "invisible side wall hit player outside post at side=" + side + " alongX=" + alongX);
+                                }
+
+                                // 3. Player skating right along the front goal line (|u| in [16.39, 16.99]) never collides
+                                double fUCenter = side * (r.goalPlaneAbsU() - 0.005 - halfPlayer);
+                                double fx0 = Math.min(r.toWorldX(fUCenter - halfPlayer, -2.0),
+                                        r.toWorldX(fUCenter + halfPlayer, 2.0));
+                                double fx1 = Math.max(r.toWorldX(fUCenter - halfPlayer, -2.0),
+                                        r.toWorldX(fUCenter + halfPlayer, 2.0));
+                                double fz0 = Math.min(r.toWorldZ(fUCenter - halfPlayer, -2.0),
+                                        r.toWorldZ(fUCenter + halfPlayer, 2.0));
+                                double fz1 = Math.max(r.toWorldZ(fUCenter - halfPlayer, -2.0),
+                                        r.toWorldZ(fUCenter + halfPlayer, 2.0));
+                                boolean frontOverlap = wx0 < fx1 && wx1 > fx0 && wz0 < fz1 && wz1 > fz0
+                                        && wy0 < 64.0 + playerHeight && wy1 > 64.0;
+                                assertFalse(frontOverlap, "invisible front lip hit player ahead of goal line at side=" + side);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

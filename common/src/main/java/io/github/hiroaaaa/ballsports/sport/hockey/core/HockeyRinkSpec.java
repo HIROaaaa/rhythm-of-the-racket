@@ -18,14 +18,14 @@ public final class HockeyRinkSpec {
 
     public static final double DEFAULT_LENGTH = 34.0;
     public static final double DEFAULT_WIDTH = 20.0;
-    public static final double DEFAULT_GOAL_WIDTH = 3.8;
-    public static final double DEFAULT_GOAL_HEIGHT = 1.9;
-    public static final double DEFAULT_GOAL_DEPTH = 1.4;
+    public static final double DEFAULT_GOAL_WIDTH = 2.50;
+    public static final double DEFAULT_GOAL_HEIGHT = 1.42;
+    public static final double DEFAULT_GOAL_DEPTH = 1.10;
     public static final double DEFAULT_POST_RADIUS = 0.06;
     public static final double DEFAULT_PUCK_RADIUS = 0.17;
     public static final double DEFAULT_PUCK_HEIGHT = 0.09;
     public static final double DEFAULT_WALL_HEIGHT = 3.6;
-    public static final double GOAL_NET_WALL_THICKNESS = 0.16;
+    public static final double GOAL_NET_WALL_THICKNESS = 0.12;
 
     public final double originX;
     public final double originY;
@@ -154,59 +154,57 @@ public final class HockeyRinkSpec {
         return Math.abs(w) < limitW && y < limitY && y >= 0.0;
     }
 
-    /** World AABB enclosing one goal cage plus thin side seam wing panels. */
-    public double[] goalRenderBounds(int goalSide, double margin) {
+    /** Tight world AABB enclosing strictly the visible goal cage (no margin). */
+    public double[] goalCageBounds(int goalSide) {
         double s = goalSide >= 0 ? 1.0 : -1.0;
         double gU = goalPlaneAbsU();
-        double u0 = s > 0 ? gU - postRadius : -(gU + goalDepth);
-        double u1 = s > 0 ? (gU + goalDepth) : -(gU - postRadius);
-        double wSpan = halfGoalWidth + 0.25 + margin;
+        double u0 = s > 0 ? gU : -(gU + goalDepth);
+        double u1 = s > 0 ? (gU + goalDepth) : -gU;
+        double wSpan = halfGoalWidth + postRadius;
         double x0 = Math.min(toWorldX(u0, -wSpan), toWorldX(u1, wSpan));
         double x1 = Math.max(toWorldX(u0, -wSpan), toWorldX(u1, wSpan));
         double z0 = Math.min(toWorldZ(u0, -wSpan), toWorldZ(u1, wSpan));
         double z1 = Math.max(toWorldZ(u0, -wSpan), toWorldZ(u1, wSpan));
-        return new double[]{x0 - margin, originY, z0 - margin, x1 + margin, originY + goalHeight + 0.65 + margin, z1 + margin};
+        return new double[]{x0, originY, z0, x1, originY + goalHeight + postRadius, z1};
+    }
+
+    /** World AABB enclosing one goal cage plus optional render/lookup margin. */
+    public double[] goalRenderBounds(int goalSide, double margin) {
+        double[] c = goalCageBounds(goalSide);
+        return new double[]{c[0] - margin, c[1], c[2] - margin, c[3] + margin, c[4] + 0.65 + margin, c[5] + margin};
     }
 
     /**
-     * Clips all solid player-facing goal boxes (side nets, back net, roof net, posts, crossbar,
-     * and the flush wing-seam panels sealing 1.9..2.0m inside the 4-block opening) into [0..1]^3
-     * local coordinates of block (bx, by, bz).
+     * Clips solid player-facing goal boxes strictly matching the visible red frame and thin net walls
+     * (thickness 0.12m) into [0..1]^3 local coordinates of block (bx, by, bz).
+     * Never extends beyond |w| = halfGoalWidth + postRadius or onto the ice ahead of |u| = goalPlaneAbsU.
      */
     public List<double[]> clipGoalSolidBoxesToBlock(int goalSide, int bx, int by, int bz) {
         List<double[]> out = new ArrayList<double[]>(4);
         double s = goalSide >= 0 ? 1.0 : -1.0;
         double gU = goalPlaneAbsU();
         double t = GOAL_NET_WALL_THICKNESS;
+        double halfT = t * 0.5;
         double uFront = s > 0 ? gU : -(gU + goalDepth);
         double uBack = s > 0 ? (gU + goalDepth) : -gU;
-        double uMouth0 = s > 0 ? gU : -(gU + 0.16);
-        double uMouth1 = s > 0 ? (gU + 0.16) : -gU;
+        double wOuter = halfGoalWidth + postRadius;
+        double wInner = halfGoalWidth - Math.min(postRadius, halfT);
 
-        // Left & right side net walls
-        addClippedLocal(out, uFront, 0.0, -halfGoalWidth - t, uBack, goalHeight, -halfGoalWidth, bx, by, bz);
-        addClippedLocal(out, uFront, 0.0, halfGoalWidth, uBack, goalHeight, halfGoalWidth + t, bx, by, bz);
+        // Left & right side net walls (outer edge strictly flush with halfGoalWidth + postRadius)
+        addClippedLocal(out, uFront, 0.0, -wOuter, uBack, goalHeight, -wInner, bx, by, bz);
+        addClippedLocal(out, uFront, 0.0, wInner, uBack, goalHeight, wOuter, bx, by, bz);
         // Back net wall
         double back0 = s > 0 ? (gU + goalDepth - t) : -(gU + goalDepth);
         double back1 = s > 0 ? (gU + goalDepth) : -(gU + goalDepth - t);
-        addClippedLocal(out, back0, 0.0, -halfGoalWidth - t, back1, goalHeight, halfGoalWidth + t, bx, by, bz);
+        addClippedLocal(out, back0, 0.0, -wOuter, back1, goalHeight, wOuter, bx, by, bz);
         // Top net roof
-        addClippedLocal(out, uFront, goalHeight - t, -halfGoalWidth - t, uBack, goalHeight + 0.08, halfGoalWidth + t, bx, by, bz);
-        // Posts & crossbar
-        double p0 = s > 0 ? gU - postRadius : -gU - postRadius;
-        double p1 = s > 0 ? gU + postRadius : -gU + postRadius;
-        addClippedLocal(out, p0, 0.0, -halfGoalWidth - postRadius, p1, goalHeight + postRadius, -halfGoalWidth + postRadius, bx, by, bz);
-        addClippedLocal(out, p0, 0.0, halfGoalWidth - postRadius, p1, goalHeight + postRadius, halfGoalWidth + postRadius, bx, by, bz);
-        addClippedLocal(out, p0, goalHeight - postRadius, -halfGoalWidth - postRadius, p1, goalHeight + postRadius, halfGoalWidth + postRadius, bx, by, bz);
-        // Flush wing-seam filler closing |w| in [halfGoalWidth, 2.0] and top seam y in [goalHeight, 2.0]
-        double seamMinU = s > 0 ? gU : -(gU + 1.0);
-        double seamMaxU = s > 0 ? (gU + 1.0) : -gU;
-        addClippedLocal(out, seamMinU, 0.0, -2.05, seamMaxU, 2.05, -halfGoalWidth, bx, by, bz);
-        addClippedLocal(out, seamMinU, 0.0, halfGoalWidth, seamMaxU, 2.05, 2.05, bx, by, bz);
-        addClippedLocal(out, seamMinU, goalHeight, -2.05, seamMaxU, 2.05, 2.05, bx, by, bz);
-        // Slight guard on mouth face edges for players so body never wedges into seam
-        addClippedLocal(out, uMouth0, 0.0, -2.05, uMouth1, 2.05, -halfGoalWidth, bx, by, bz);
-        addClippedLocal(out, uMouth0, 0.0, halfGoalWidth, uMouth1, 2.05, 2.05, bx, by, bz);
+        addClippedLocal(out, uFront, goalHeight - t, -wOuter, uBack, goalHeight + postRadius, wOuter, bx, by, bz);
+        // Posts & crossbar seated strictly behind the goal line (|u| in [gU, gU + 2*postRadius])
+        double p0 = s > 0 ? gU : -(gU + 2.0 * postRadius);
+        double p1 = s > 0 ? (gU + 2.0 * postRadius) : -gU;
+        addClippedLocal(out, p0, 0.0, -wOuter, p1, goalHeight + postRadius, -halfGoalWidth + postRadius, bx, by, bz);
+        addClippedLocal(out, p0, 0.0, halfGoalWidth - postRadius, p1, goalHeight + postRadius, wOuter, bx, by, bz);
+        addClippedLocal(out, p0, goalHeight - postRadius, -wOuter, p1, goalHeight + postRadius, wOuter, bx, by, bz);
         return out;
     }
 

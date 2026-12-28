@@ -70,11 +70,49 @@ public final class HockeyHud {
             int infoY = HockeyClient.isCharging() ? barY - 22 : barY - 2;
             ctx.drawCenteredTextWithShadow(mc.textRenderer, status, centerX, infoY, modeColor);
 
+            int nextY = infoY - 11;
+            float stamAlpha = HockeyClient.staminaAlpha();
+            if (stamAlpha > 0.02F) {
+                drawStaminaBar(ctx, centerX, nextY + 2, HockeyClient.staminaRatio(),
+                        HockeyClient.isStaminaExhausted(), stamAlpha);
+                nextY -= 9;
+            }
             if (holding && !HockeyClient.isCharging() && !puck.isGoalLocked()) {
                 String hintKey = carrying ? "hud.ballsports.hockey.hint_carry" : "hud.ballsports.hockey.hint_free";
-                ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.translatable(hintKey), centerX, infoY - 11, 0xFF94A3B8);
+                ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.translatable(hintKey), centerX, nextY, 0xFF94A3B8);
+            }
+        } else {
+            float stamAlpha = HockeyClient.staminaAlpha();
+            if (stamAlpha > 0.02F) {
+                drawStaminaBar(ctx, centerX, barY, HockeyClient.staminaRatio(),
+                        HockeyClient.isStaminaExhausted(), stamAlpha);
             }
         }
         return true;
+    }
+
+    private static void drawStaminaBar(DrawContext ctx, int centerX, int y,
+                                       float ratio, boolean exhausted, float alpha) {
+        int aBg = Math.max(0, Math.min(255, Math.round(alpha * 204.0F))) << 24;
+        int aFill = Math.max(0, Math.min(255, Math.round(alpha * 240.0F))) << 24;
+        int w = 96;
+        int h = 4;
+        int left = centerX - w / 2;
+        ctx.fill(left - 1, y - 1, left + w + 1, y + h + 1, aBg | 0x0B1524);
+        int fillW = Math.round(w * Math.max(0.0F, Math.min(1.0F, ratio)));
+        if (fillW > 0) {
+            if (exhausted) {
+                boolean pulse = (System.currentTimeMillis() / 220L) % 2L == 0L;
+                ctx.fill(left, y, left + fillW, y + h, aFill | (pulse ? 0xEF4444 : 0xF97316));
+            } else {
+                // Clean blue-white ice sprint gradient (3 crisp horizontal segments)
+                int seg1 = Math.min(fillW, w / 3);
+                int seg2 = Math.min(Math.max(0, fillW - w / 3), w / 3);
+                int seg3 = Math.max(0, fillW - (w * 2) / 3);
+                if (seg1 > 0) ctx.fill(left, y, left + seg1, y + h, aFill | 0x0EA5E9);
+                if (seg2 > 0) ctx.fill(left + w / 3, y, left + w / 3 + seg2, y + h, aFill | 0x38BDF8);
+                if (seg3 > 0) ctx.fill(left + (w * 2) / 3, y, left + (w * 2) / 3 + seg3, y + h, aFill | 0xE0F2FE);
+            }
+        }
     }
 }

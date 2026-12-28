@@ -6,6 +6,8 @@ import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.hockey.Hockey;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyPhysics;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeySpeedPolicy;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStaminaState;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStickState;
 import io.github.hiroaaaa.ballsports.sport.hockey.entity.HockeyPuckEntity;
 import io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
@@ -46,6 +48,11 @@ public final class HockeyClient {
     private static int scrapeSoundCooldown;
     private static int lastDekeSideClient = 1;
     private static final double[] STOP_SCRATCH = new double[2];
+    private static final double[] SKATE_SCRATCH = new double[2];
+    private static final HockeyStaminaState STAMINA = new HockeyStaminaState();
+    private static boolean clientStaminaLimited = true;
+    private static byte lastSyncedSkateMode = HockeySpeedPolicy.SKATE_MODE_OFF;
+    private static boolean burstActiveNow;
 
     private static HockeyPuckEntity cachedPuck;
 
@@ -88,6 +95,12 @@ public final class HockeyClient {
             });
         });
 
+        BallSportsServices.client().registerS2C(Hockey.STAMINA_CONFIG_CHANNEL, buf -> {
+            boolean limited = buf.readBoolean();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> clientStaminaLimited = limited);
+        });
+
         BallSportsServices.client().registerEndClientTick(HockeyClient::tick);
         BallSportsServices.client().registerClientDisconnect(HockeyClient::reset);
     }
@@ -101,9 +114,18 @@ public final class HockeyClient {
         pokeCooldownClient = 0;
         scrapeSoundCooldown = 0;
         cachedPuck = null;
+        STAMINA.reset();
+        clientStaminaLimited = true;
+        lastSyncedSkateMode = HockeySpeedPolicy.SKATE_MODE_OFF;
+        burstActiveNow = false;
         HockeyPlayerAnimator.clear();
         Hockey.clearClientGoals();
     }
+
+    public static float staminaRatio() { return STAMINA.ratio01(); }
+    public static float staminaAlpha() { return clientStaminaLimited ? STAMINA.hudAlpha() : 0.0F; }
+    public static boolean isStaminaExhausted() { return STAMINA.isExhaustedLocked(); }
+    public static boolean isBurstSkating() { return burstActiveNow; }
 
     public static boolean isHoldingStick(MinecraftClient mc) {
         return mc != null && mc.player != null
@@ -250,8 +272,8 @@ public final class HockeyClient {
         }
         cachedPuck = best;
 
-        // Client-owned Hockey Stop braking damping on HockeyIceBlock (zero server rubber-banding)
-        tickHockeyStop(mc);
+        // Client-owned directional W/AD/Burst skating + stamina + Hockey Stop braking
+        tickSkatingAndStop(mc);
 
         // Hold-and-release input polling for LMB shot & RMB pass
         if (mc.currentScreen != null || !isHoldingStick(mc)) {
@@ -289,33 +311,79 @@ public final class HockeyClient {
         }
     }
 
-    private static void tickHockeyStop(MinecraftClient mc) {
-        if (!mc.player.isOnGround() || !mc.player.isSneaking()) {
+    private static void tickSkatingAndStop(MinecraftClient mc) {
+        BlockPos under = BlockPos.ofFloored(mc.player.getX(), mc.player.getY() - 0.15, mc.player.getZ());
+        boolean onHockeyIce = mc.world.isChunkLoaded(under) && mc.world.getBlockState(under).isOf(Hockey.ICE_BLOCK);
+        boolean inRink = onHockeyIce || Hockey.isPlayerInRink(mc.player);
+        float fwd = mc.player.input != null ? mc.player.input.movementForward : 0.0F;
+        // MC movementSideways: +1 = A (left), -1 = D (right); policy expects +1 = right
+        float right = mc.player.input != null ? -mc.player.input.movementSideways : 0.0F;
+        boolean sneaking = mc.player.isSneaking();
+        boolean sprintKey = mc.options != null && mc.options.sprintKey.isPressed();
+        boolean wantBurst = onHockeyIce && !sneaking && fwd > 0.05F && sprintKey;
+
+        boolean burstAllowed = STAMINA.tick(wantBurst, clientStaminaLimited);
+        burstActiveNow = burstAllowed;
+        if (onHockeyIce && wantBurst && !burstAllowed) {
+            mc.player.setSprinting(false);
+        }
+
+        byte nextMode = HockeySpeedPolicy.SKATE_MODE_OFF;
+        if (onHockeyIce && mc.player.isOnGround() && !sneaking && fwd > 0.05F) {
+            nextMode = burstAllowed ? HockeySpeedPolicy.SKATE_MODE_BURST : HockeySpeedPolicy.SKATE_MODE_FWD;
+        }
+        if (nextMode != lastSyncedSkateMode) {
+            lastSyncedSkateMode = nextMode;
+            final byte sendMode = nextMode;
+            BallSportsServices.PLATFORM.sendToServer(Hockey.SKATE_STATE_CHANNEL, buf -> buf.writeByte(sendMode));
+        }
+
+        if (!inRink) {
             return;
         }
-        BlockPos under = BlockPos.ofFloored(mc.player.getX(), mc.player.getY() - 0.15, mc.player.getZ());
-        if (!mc.world.getBlockState(under).isOf(Hockey.ICE_BLOCK)) {
+        if (!mc.player.isOnGround()) {
             return;
         }
         Vec3d vel = mc.player.getVelocity();
-        double speed = Math.hypot(vel.x, vel.z);
-        if (speed <= 0.01) {
+        if (sneaking) {
+            if (!onHockeyIce) {
+                return;
+            }
+            double speed = Math.hypot(vel.x, vel.z);
+            if (speed <= 0.01) {
+                return;
+            }
+            HockeyPhysics.applyHockeyStopDamping(vel.x, vel.z, true, true, STOP_SCRATCH);
+            mc.player.setVelocity(STOP_SCRATCH[0], vel.y, STOP_SCRATCH[1]);
+            if (speed >= HockeyPhysics.HOCKEY_STOP_MIN_SPEED) {
+                for (int i = 0; i < 2; i++) {
+                    double ox = (mc.world.random.nextDouble() - 0.5) * 0.45;
+                    double oz = (mc.world.random.nextDouble() - 0.5) * 0.45;
+                    mc.world.addParticle(ParticleTypes.SNOWFLAKE,
+                            mc.player.getX() + ox, mc.player.getY() + 0.05, mc.player.getZ() + oz,
+                            -vel.x * 0.45, 0.06 + mc.world.random.nextDouble() * 0.06, -vel.z * 0.45);
+                }
+                if (scrapeSoundCooldown <= 0) {
+                    scrapeSoundCooldown = 12;
+                    mc.player.playSound(Hockey.SOUND_ICE_SCRAPE, 0.36F, 0.96F + mc.world.random.nextFloat() * 0.18F);
+                    BallSportsServices.PLATFORM.sendToServer(Hockey.STOP_FX_CHANNEL, buf -> buf.writeByte(0));
+                }
+            }
             return;
         }
-        HockeyPhysics.applyHockeyStopDamping(vel.x, vel.z, true, true, STOP_SCRATCH);
-        mc.player.setVelocity(STOP_SCRATCH[0], vel.y, STOP_SCRATCH[1]);
-        if (speed >= HockeyPhysics.HOCKEY_STOP_MIN_SPEED) {
-            for (int i = 0; i < 2; i++) {
-                double ox = (mc.world.random.nextDouble() - 0.5) * 0.45;
-                double oz = (mc.world.random.nextDouble() - 0.5) * 0.45;
+
+        if (onHockeyIce) {
+            double yawRad = Math.toRadians(mc.player.getYaw());
+            double fx = -Math.sin(yawRad);
+            double fz = Math.cos(yawRad);
+            HockeySpeedPolicy.computeDirectionalSkateVelocity(vel.x, vel.z, fx, fz, fwd, right, burstAllowed, SKATE_SCRATCH);
+            mc.player.setVelocity(SKATE_SCRATCH[0], vel.y, SKATE_SCRATCH[1]);
+            if (burstAllowed && mc.world.random.nextInt(2) == 0) {
                 mc.world.addParticle(ParticleTypes.SNOWFLAKE,
-                        mc.player.getX() + ox, mc.player.getY() + 0.05, mc.player.getZ() + oz,
-                        -vel.x * 0.45, 0.06 + mc.world.random.nextDouble() * 0.06, -vel.z * 0.45);
-            }
-            if (scrapeSoundCooldown <= 0) {
-                scrapeSoundCooldown = 12;
-                mc.player.playSound(Hockey.SOUND_ICE_SCRAPE, 0.36F, 0.96F + mc.world.random.nextFloat() * 0.18F);
-                BallSportsServices.PLATFORM.sendToServer(Hockey.STOP_FX_CHANNEL, buf -> buf.writeByte(0));
+                        mc.player.getX() - fx * 0.35 + (mc.world.random.nextDouble() - 0.5) * 0.25,
+                        mc.player.getY() + 0.05,
+                        mc.player.getZ() - fz * 0.35 + (mc.world.random.nextDouble() - 0.5) * 0.25,
+                        -fx * 0.08, 0.02, -fz * 0.08);
             }
         }
     }

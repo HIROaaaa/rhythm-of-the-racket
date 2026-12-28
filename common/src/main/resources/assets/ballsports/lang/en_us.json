@@ -2466,6 +2466,8 @@
   "message.ballsports.hockey.puck_cleared": "Cleared %s puck(s).",
   "message.ballsports.hockey.no_rink_nearby": "No rink nearby; using your current position.",
   "message.ballsports.hockey.no_puck_nearby": "No hockey puck nearby.",
+  "message.ballsports.hockey.stamina_on": "Hockey sprint stamina limit enabled.",
+  "message.ballsports.hockey.stamina_off": "Hockey sprint stamina limit disabled (unlimited burst).",
   "hud.ballsports.hockey.wrist_shot": "Wrist Shot",
   "hud.ballsports.hockey.slapshot": "Slapshot %s%%",
   "hud.ballsports.hockey.flat_pass": "Flat / Bank Pass",

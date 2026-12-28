@@ -36,8 +36,22 @@ final class HockeyCommands {
                 .then(CommandManager.literal("clear")
                         .requires(src -> src.hasPermissionLevel(2))
                         .executes(ctx -> clearPucks(ctx.getSource())))
+                .then(CommandManager.literal("stamina")
+                        .requires(src -> src.hasPermissionLevel(2))
+                        .then(CommandManager.literal("on")
+                                .executes(ctx -> setStamina(ctx.getSource(), true)))
+                        .then(CommandManager.literal("off")
+                                .executes(ctx -> setStamina(ctx.getSource(), false))))
                 .then(CommandManager.literal("status")
                         .executes(ctx -> status(ctx.getSource()))));
+    }
+
+    private static int setStamina(ServerCommandSource src, boolean on) {
+        Hockey.setStaminaLimited(src.getServer(), on);
+        src.sendFeedback(() -> Text.translatable(on
+                ? "message.ballsports.hockey.stamina_on"
+                : "message.ballsports.hockey.stamina_off").formatted(on ? Formatting.AQUA : Formatting.GRAY), true);
+        return 1;
     }
 
     private static int spawnPuck(ServerCommandSource src) {
@@ -97,14 +111,15 @@ final class HockeyCommands {
                 Box.of(src.getPosition(), 128.0, 32.0, 128.0), p -> p != null && p.isAlive());
         int goals = Hockey.trackedGoals(sw).size();
         if (pucks.isEmpty()) {
-            String msg = "hockey goals=" + goals + " pucks=0";
+            String msg = "hockey goals=" + goals + " pucks=0 stamina=" + (Hockey.isStaminaLimited() ? "on" : "off");
             src.sendFeedback(() -> Text.literal(msg).formatted(Formatting.AQUA), false);
             return 1;
         }
         HockeyPuckEntity first = pucks.get(0);
         String msg = String.format(Locale.ROOT,
-                "hockey goals=%d pucks=%d bound=%s locked=%s speed=%.1fkm/h pos=(%.2f,%.2f,%.2f)",
+                "hockey goals=%d pucks=%d bound=%s locked=%s stamina=%s speed=%.1fkm/h pos=(%.2f,%.2f,%.2f)",
                 goals, pucks.size(), first.isRinkBound(), first.isGoalLocked(),
+                Hockey.isStaminaLimited() ? "on" : "off",
                 first.worldVelocityMs().length() * 3.6,
                 first.getX(), first.getY(), first.getZ());
         src.sendFeedback(() -> Text.literal(msg).formatted(Formatting.AQUA), false);

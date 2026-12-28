@@ -2466,6 +2466,8 @@
   "message.ballsports.hockey.puck_cleared": "已清理 %s 个冰球。",
   "message.ballsports.hockey.no_rink_nearby": "附近未找到冰球场，已使用当前位置。",
   "message.ballsports.hockey.no_puck_nearby": "附近未找到冰球。",
+  "message.ballsports.hockey.stamina_on": "已开启冰球冲刺体力限制。",
+  "message.ballsports.hockey.stamina_off": "已关闭冰球冲刺体力限制（无限冲刺）。",
   "hud.ballsports.hockey.wrist_shot": "腕射",
   "hud.ballsports.hockey.slapshot": "大力抽射 %s%%",
   "hud.ballsports.hockey.flat_pass": "平传 / 打板",

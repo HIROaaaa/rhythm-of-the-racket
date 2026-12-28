@@ -23,7 +23,6 @@ import java.util.List;
 public final class HockeyGoalBlock extends BlockWithEntity {
     public static final MapCodec<HockeyGoalBlock> CODEC = createCodec(HockeyGoalBlock::new);
     private static final VoxelShape ANCHOR_SHAPE = Block.createCuboidShape(2, 0, 2, 14, 2, 14);
-    private static final VoxelShape FALLBACK_SOLID = Block.createCuboidShape(0, 0, 0, 16, 16, 16);
 
     public HockeyGoalBlock(Settings settings) {
         super(settings);
@@ -58,7 +57,7 @@ public final class HockeyGoalBlock extends BlockWithEntity {
         if (exact != null && !exact.isEmpty()) {
             return exact;
         }
-        return FALLBACK_SOLID;
+        return VoxelShapes.empty();
     }
 
     @Override
@@ -77,12 +76,12 @@ public final class HockeyGoalBlock extends BlockWithEntity {
         if (world == null || spec == null || Hockey.GOAL_PART == null) {
             return;
         }
-        double[] b = spec.goalRenderBounds(goalSide, 0.3);
+        double[] b = spec.goalCageBounds(goalSide);
         int x0 = MathHelper.floor(b[0]);
-        int y0 = Math.max(world.getBottomY(), MathHelper.floor(spec.originY));
+        int y0 = Math.max(world.getBottomY(), MathHelper.floor(b[1]));
         int z0 = MathHelper.floor(b[2]);
         int x1 = MathHelper.floor(b[3]);
-        int y1 = MathHelper.floor(spec.originY + spec.goalHeight + 0.15);
+        int y1 = MathHelper.floor(b[4]);
         int z1 = MathHelper.floor(b[5]);
         BlockPos.Mutable m = new BlockPos.Mutable();
         for (int bx = x0; bx <= x1; bx++) {
@@ -109,12 +108,12 @@ public final class HockeyGoalBlock extends BlockWithEntity {
         if (world == null || spec == null || Hockey.GOAL_PART == null) {
             return;
         }
-        double[] b = spec.goalRenderBounds(goalSide, 0.4);
+        double[] b = spec.goalCageBounds(goalSide);
         int x0 = MathHelper.floor(b[0]);
-        int y0 = Math.max(world.getBottomY(), MathHelper.floor(spec.originY));
+        int y0 = Math.max(world.getBottomY(), MathHelper.floor(b[1]));
         int z0 = MathHelper.floor(b[2]);
         int x1 = MathHelper.floor(b[3]);
-        int y1 = MathHelper.floor(spec.originY + spec.goalHeight + 0.4);
+        int y1 = MathHelper.floor(b[4] + 0.2);
         int z1 = MathHelper.floor(b[5]);
         BlockPos.Mutable m = new BlockPos.Mutable();
         for (int bx = x0; bx <= x1; bx++) {

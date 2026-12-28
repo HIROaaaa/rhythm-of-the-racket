@@ -22,8 +22,6 @@ import java.util.List;
  * Solid to players and all non-puck entities; empty for {@link HockeyPuckEntity} so swept CCD handles rebounds.
  */
 public final class HockeyGoalPartBlock extends Block {
-    private static final VoxelShape FALLBACK_SOLID = Block.createCuboidShape(0, 0, 0, 16, 16, 16);
-
     public HockeyGoalPartBlock(Settings settings) {
         super(settings);
     }
@@ -52,7 +50,7 @@ public final class HockeyGoalPartBlock extends Block {
         if (exact != null && !exact.isEmpty()) {
             return exact;
         }
-        return FALLBACK_SOLID;
+        return VoxelShapes.empty();
     }
 
     public static boolean isPuckContext(ShapeContext context) {
@@ -74,7 +72,7 @@ public final class HockeyGoalPartBlock extends Block {
                 continue;
             }
             HockeyRinkSpec spec = goal.rinkSpec();
-            double[] bounds = spec.goalRenderBounds(goal.goalSide(), 0.5);
+            double[] bounds = spec.goalCageBounds(goal.goalSide());
             if (pos.getX() + 1.0 < bounds[0] || pos.getX() > bounds[3]
                     || pos.getY() + 1.0 < bounds[1] || pos.getY() > bounds[4]
                     || pos.getZ() + 1.0 < bounds[2] || pos.getZ() > bounds[5]) {

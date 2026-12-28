@@ -1,6 +1,8 @@
 package io.github.hiroaaaa.ballsports.sport.hockey;
 
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyPhysics;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeySpeedPolicy;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStaminaState;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStickState;
 import org.junit.jupiter.api.Test;
 
@@ -109,5 +111,100 @@ class HockeyStickControlTest {
         HockeyPhysics.applyHockeyStopDamping(0.40, 0.30, true, false, out);
         assertEquals(0.40, out[0], 1.0e-9);
         assertEquals(0.30, out[1], 1.0e-9);
+    }
+
+    @Test
+    void speedPolicyProtectsPotionsAndDifferentiatesWStrafeAndBurst() {
+        // Speed I apply / protect / clear rules
+        assertTrue(HockeySpeedPolicy.shouldApplySpeed(true, false, -1, 0, false));
+        assertFalse(HockeySpeedPolicy.shouldApplySpeed(true, true, 1, 20, false)); // preserve Speed II+
+        assertFalse(HockeySpeedPolicy.shouldApplySpeed(true, true, 0, 120, false)); // preserve longer potion
+        assertFalse(HockeySpeedPolicy.shouldApplySpeed(true, true, 0, 20, true)); // preserve particle potion
+        assertTrue(HockeySpeedPolicy.shouldApplySpeed(true, true, 0, 18, false)); // refresh our own short Speed I
+        assertTrue(HockeySpeedPolicy.shouldClearManagedSpeed(false, true, true, 0, 25, false));
+        assertFalse(HockeySpeedPolicy.shouldClearManagedSpeed(false, true, true, 1, 25, false));
+        assertFalse(HockeySpeedPolicy.shouldClearManagedSpeed(false, true, true, 0, 25, true));
+
+        // Facing +Z (fx=0, fz=1) -> right (D) is (-1, 0)
+        double[] out = new double[2];
+        double vx = 0.0, vz = 0.0;
+        for (int i = 0; i < 30; i++) {
+            HockeySpeedPolicy.computeDirectionalSkateVelocity(vx, vz, 0.0, 1.0, 1.0F, 0.0F, false, out);
+            vx = out[0]; vz = out[1];
+        }
+        double normalW = vz * 20.0;
+        assertTrue(normalW >= 6.6 && normalW <= 6.9, "normal W speed out of range: " + normalW);
+
+        // Sprint + W burst
+        for (int i = 0; i < 30; i++) {
+            HockeySpeedPolicy.computeDirectionalSkateVelocity(vx, vz, 0.0, 1.0, 1.0F, 0.0F, true, out);
+            vx = out[0]; vz = out[1];
+        }
+        double burstW = vz * 20.0;
+        assertTrue(burstW >= 8.3 && burstW <= 8.8, "burst W speed out of range: " + burstW);
+
+        // Lateral A/D speed capped well below W forward speed (simulate vanilla Speed I pulling sideways to 5.2 m/s)
+        HockeySpeedPolicy.computeDirectionalSkateVelocity(-0.26, 0.0, 0.0, 1.0, 0.0F, 1.0F, false, out);
+        double strafeAfter = Math.abs(out[0]) * 20.0;
+        assertTrue(strafeAfter < 5.2 && strafeAfter >= 4.2, "strafe should be damped toward 4.5 m/s, got " + strafeAfter);
+        for (int i = 0; i < 20; i++) {
+            HockeySpeedPolicy.computeDirectionalSkateVelocity(out[0], out[1], 0.0, 1.0, 0.0F, 1.0F, false, out);
+        }
+        assertTrue(Math.abs(out[0]) * 20.0 <= 4.55, "steady strafe must stay capped at ~4.5 m/s");
+
+        // Diagonal W+D: forward accelerates fast while lateral component stays controlled
+        vx = -0.35; vz = 0.0;
+        for (int i = 0; i < 25; i++) {
+            HockeySpeedPolicy.computeDirectionalSkateVelocity(vx, vz, 0.0, 1.0, 1.0F, 1.0F, false, out);
+            vx = out[0]; vz = out[1];
+        }
+        assertTrue(vz * 20.0 >= 6.6, "diagonal W+D forward should accelerate normally");
+        assertTrue(Math.abs(vx) * 20.0 <= 4.55, "diagonal W+D lateral must stay capped");
+    }
+
+    @Test
+    void staminaDrainsDelaysRefillsLocksUntil20PercentAndSupportsUnlimitedMode() {
+        HockeyStaminaState s = new HockeyStaminaState();
+        int burstTicks = 0;
+        while (s.tick(true, true)) {
+            burstTicks++;
+            if (burstTicks > 200) fail("stamina failed to drain");
+        }
+        // ~4.0s continuous burst (80 ticks total drain -> 79 allowed ticks + 1 exhausting tick)
+        assertTrue(burstTicks >= 70 && burstTicks <= 85, "expected ~4s continuous burst, got ticks=" + burstTicks);
+        assertTrue(s.isExhaustedLocked());
+        assertEquals(0.0, s.stamina(), 1.0e-6);
+        assertEquals(1.0F, s.hudAlpha(), 1.0e-6);
+
+        // Micro-tap while exhausted stays locked and stays at 0 during recovery delay
+        assertFalse(s.tick(true, true));
+        for (int i = 0; i < HockeyStaminaState.RECOVER_DELAY_TICKS - 1; i++) {
+            assertFalse(s.tick(false, true));
+        }
+        assertEquals(0.0, s.stamina(), 1.0e-6);
+
+        // After delay, recovers smoothly but stays locked until >= 20%
+        int unlockTicks = 0;
+        while (s.isExhaustedLocked()) {
+            assertFalse(s.tick(true, true));
+            unlockTicks++;
+            if (unlockTicks > 100) fail("stamina stayed locked forever");
+        }
+        assertTrue(s.stamina() >= HockeyStaminaState.EXHAUSTED_UNLOCK_THRESHOLD);
+        assertTrue(s.tick(true, true), "burst should unlock once stamina >= 20%");
+
+        // Full idle refill triggers smooth HUD fade-out
+        for (int i = 0; i < 160; i++) {
+            s.tick(false, true);
+        }
+        assertEquals(100.0, s.stamina(), 1.0e-6);
+        assertEquals(0.0F, s.hudAlpha(), 1.0e-6);
+
+        // Unlimited mode (/hockey stamina off) always allows burst at 100%
+        for (int i = 0; i < 120; i++) {
+            assertTrue(s.tick(true, false));
+        }
+        assertEquals(100.0, s.stamina(), 1.0e-6);
+        assertFalse(s.isExhaustedLocked());
     }
 }

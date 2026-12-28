@@ -39,7 +39,7 @@ public final class HockeyRinkBuilderItem extends Item {
     public static final int HALF_WID = 10;
 
     private static final StructureBuilderHelper.Spec BUILD_SPEC = new StructureBuilderHelper.Spec(
-            1, 40, 12, 0, 5, 20, 2, 1,
+            1, 42, 12, 0, 5, 21, 2, 1,
             64, 9.0, 1.4, 9.0,
             0.55F, 1.2F, 0.50F, 1.3F);
 
@@ -67,7 +67,7 @@ public final class HockeyRinkBuilderItem extends Item {
                 Text.translatable("message.ballsports.hockey.rink_built"),
                 false, null, null,
                 (serverWorld, user, base, forward, right) -> {
-                    BlockPos origin = base.offset(forward, 21);
+                    BlockPos origin = base.offset(forward, 22);
                     return buildRink(serverWorld, origin, forward);
                 },
                 null);
@@ -80,9 +80,9 @@ public final class HockeyRinkBuilderItem extends Item {
         int oy = originFloor.getY();
         int oz = originFloor.getZ();
 
-        // Clear volume including goal pockets and overhead clearance
+        // Clear volume including 1.10m goal pockets and overhead clearance
         BlockState air = Blocks.AIR.getDefaultState();
-        for (int iu = -19; iu <= 18; iu++) {
+        for (int iu = -20; iu <= 19; iu++) {
             for (int iw = -11; iw <= 10; iw++) {
                 for (int dy = 1; dy <= 5; dy++) {
                     BlockPos p = rinkPos(ox, oy, oz, alongX, iu, iw, dy);
@@ -106,12 +106,12 @@ public final class HockeyRinkBuilderItem extends Item {
         BlockState boardBlue = Hockey.BOARD_BLOCK.getDefaultState().with(HockeyBoardBlock.TRIM, HockeyBoardBlock.Trim.BLUE);
         BlockState rail = Blocks.IRON_BARS.getDefaultState();
 
-        // Floor layer: 34x20 exact interior ice + ice sheet under both goal mouths/pockets + solid perimeter foundation
-        for (int iu = -19; iu <= 18; iu++) {
+        // Floor layer: 34x20 exact interior ice + ice sheet under both goal pockets + solid perimeter foundation
+        for (int iu = -20; iu <= 19; iu++) {
             for (int iw = -11; iw <= 10; iw++) {
                 boolean insideIce = iu >= -17 && iu <= 16 && iw >= -10 && iw <= 9;
-                boolean insidePocketFloor = (iu == -18 || iu == 17) && iw >= -2 && iw <= 1;
-                boolean insideBackFoundation = (iu == -19 || iu == 18) && iw >= -3 && iw <= 2;
+                boolean insidePocketFloor = ((iu == -18 || iu == -19) || (iu == 17 || iu == 18)) && iw >= -2 && iw <= 1;
+                boolean insideBackFoundation = (iu == -20 || iu == 19) && iw >= -3 && iw <= 2;
                 boolean perimeterBoard = (iu >= -18 && iu <= 17 && (iw == -11 || iw == 10))
                         || (iw >= -11 && iw <= 10 && (iu == -18 || iu == 17));
                 if (!insideIce && !insidePocketFloor && !insideBackFoundation && !perimeterBoard) {
@@ -148,17 +148,18 @@ public final class HockeyRinkBuilderItem extends Item {
             }
         }
 
-        // Solid enclosure backing directly behind both net pockets (prevents clipping/leaks behind goal)
+        // Solid enclosure backing directly behind both 1.10m goal pockets (prevents leaks without blocking goal posts)
         for (int side = -1; side <= 1; side += 2) {
-            int backIu = side < 0 ? -19 : 18;
+            int backIu = side < 0 ? -20 : 19;
             BlockState trim = side < 0 ? boardRed : boardBlue;
             for (int iw = -3; iw <= 2; iw++) {
                 StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, backIu, iw, 1), trim, Block.NOTIFY_LISTENERS);
                 StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, backIu, iw, 2), boardNeutral, Block.NOTIFY_LISTENERS);
                 StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, backIu, iw, 3), rail, Block.NOTIFY_LISTENERS);
             }
-            for (int pocketIu = (side < 0 ? -18 : 17); pocketIu != (side < 0 ? -17 : 18); pocketIu += 1) {
-                // Pocket side backing walls sit at iw == -3 and iw == 2 (outside the goal opening -2..1)
+            int pStart = side < 0 ? -19 : 17;
+            int pEnd = side < 0 ? -18 : 18;
+            for (int pocketIu = pStart; pocketIu <= pEnd; pocketIu++) {
                 StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, pocketIu, -3, 1), trim, Block.NOTIFY_LISTENERS);
                 StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, pocketIu, -3, 2), boardNeutral, Block.NOTIFY_LISTENERS);
                 StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, pocketIu, 2, 1), trim, Block.NOTIFY_LISTENERS);
@@ -209,11 +210,9 @@ public final class HockeyRinkBuilderItem extends Item {
         if ((iu == -12 || iu == 11) && (iw == -6 || iw == 5)) {
             return faceoff;
         }
-        // Goal creases in front of both goal mouths
-        boolean redCrease = (iu >= -17 && iu <= -15) && (iw >= -2 && iw <= 1)
-                && !(iu == -15 && (iw == -2 || iw == 1));
-        boolean blueCrease = (iu >= 14 && iu <= 16) && (iw >= -2 && iw <= 1)
-                && !(iu == 14 && (iw == -2 || iw == 1));
+        // Compact blue goal creases proportioned to the 2.50m goal mouth
+        boolean redCrease = (iu >= -17 && iu <= -16) && (iw == -1 || iw == 0);
+        boolean blueCrease = (iu >= 15 && iu <= 16) && (iw == -1 || iw == 0);
         if (redCrease || blueCrease) {
             return crease;
         }

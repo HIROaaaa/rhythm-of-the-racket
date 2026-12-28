@@ -9,6 +9,7 @@ import io.github.hiroaaaa.ballsports.sport.hockey.block.HockeyGoalBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.hockey.block.HockeyGoalPartBlock;
 import io.github.hiroaaaa.ballsports.sport.hockey.block.HockeyIceBlock;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyRinkSpec;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeySpeedPolicy;
 import io.github.hiroaaaa.ballsports.sport.hockey.entity.HockeyPuckEntity;
 import io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyPuckItem;
 import io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyRinkBuilderItem;
@@ -19,17 +20,27 @@ import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnGroup;
+import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
+import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
 import java.util.Collections;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -41,6 +52,9 @@ public final class Hockey {
     public static final Identifier MOTION_CHANNEL = BallSportsMod.id("hockey_motion");
     public static final Identifier ANIM_CHANNEL = BallSportsMod.id("hockey_anim");
     public static final Identifier STOP_FX_CHANNEL = BallSportsMod.id("hockey_stop_fx");
+    public static final Identifier SKATE_STATE_CHANNEL = BallSportsMod.id("hockey_skate_state");
+    public static final Identifier STAMINA_CONFIG_CHANNEL = BallSportsMod.id("hockey_stamina_cfg");
+    private static final Identifier SKATE_SPEED_MOD_ID = BallSportsMod.id("hockey_skate_speed");
 
     public static final byte ACTION_WRIST_SHOT = 1;
     public static final byte ACTION_SLAPSHOT = 2;
@@ -79,7 +93,51 @@ public final class Hockey {
 
     private static final Set<HockeyGoalBlockEntity> SERVER_GOALS = ConcurrentHashMap.newKeySet();
     private static final Set<HockeyGoalBlockEntity> CLIENT_GOALS = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> MANAGED_SPEED_PLAYERS = ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, Byte> PLAYER_SKATE_MODES = new ConcurrentHashMap<UUID, Byte>();
+    private static volatile boolean staminaLimited = true;
     private static boolean registered;
+
+    public static boolean isStaminaLimited() {
+        return staminaLimited;
+    }
+
+    public static void setStaminaLimited(MinecraftServer server, boolean limited) {
+        staminaLimited = limited;
+        if (server != null) {
+            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                sendStaminaConfig(p);
+            }
+        }
+    }
+
+    public static void sendStaminaConfig(ServerPlayerEntity player) {
+        if (player == null || !BallSportsServices.PLATFORM.canSendToPlayer(player, STAMINA_CONFIG_CHANNEL)) {
+            return;
+        }
+        final boolean val = staminaLimited;
+        BallSportsServices.PLATFORM.sendToPlayer(player, STAMINA_CONFIG_CHANNEL, buf -> buf.writeBoolean(val));
+    }
+
+    public static boolean isPlayerInRink(PlayerEntity player) {
+        if (player == null || player.getWorld() == null) {
+            return false;
+        }
+        World w = player.getWorld();
+        BlockPos under = BlockPos.ofFloored(player.getX(), player.getY() - 0.15, player.getZ());
+        if (w.isChunkLoaded(under) && w.getBlockState(under).isOf(ICE_BLOCK)) {
+            return true;
+        }
+        for (HockeyGoalBlockEntity g : trackedGoals(w)) {
+            if (g == null || g.isRemoved() || g.getWorld() != w) {
+                continue;
+            }
+            if (g.rinkSpec().isInsideRinkOrGoals(player.getX(), player.getY(), player.getZ(), 1.5)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private Hockey() {
     }
@@ -226,12 +284,119 @@ public final class Hockey {
             });
         });
 
+        BallSportsServices.PLATFORM.registerC2S(SKATE_STATE_CHANNEL, (server, player, buf) -> {
+            final byte rawMode = buf.readByte();
+            final byte safeMode = (rawMode == HockeySpeedPolicy.SKATE_MODE_BURST
+                    || rawMode == HockeySpeedPolicy.SKATE_MODE_FWD)
+                    ? rawMode : HockeySpeedPolicy.SKATE_MODE_OFF;
+            server.execute(() -> {
+                if (player == null || !player.isAlive() || player.isSpectator()) {
+                    return;
+                }
+                PLAYER_SKATE_MODES.put(player.getUuid(), Byte.valueOf(safeMode));
+                applySkateAttribute(player, isPlayerInRink(player) ? safeMode : HockeySpeedPolicy.SKATE_MODE_OFF);
+            });
+        });
+
+        BallSportsServices.PLATFORM.registerServerPlayerJoin(Hockey::sendStaminaConfig);
+
+        BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {
+            if (player == null) {
+                return;
+            }
+            UUID id = player.getUuid();
+            PLAYER_SKATE_MODES.remove(id);
+            clearManagedSpeed(player);
+            applySkateAttribute(player, HockeySpeedPolicy.SKATE_MODE_OFF);
+        });
+
+        BallSportsServices.PLATFORM.registerEndServerTick(server -> {
+            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                updatePlayerRinkEffects(p);
+            }
+        });
+
         BallSportsServices.PLATFORM.registerPlayerBlockBreakBefore((world, player, pos, state, blockEntity) ->
                 player == null || !(player.getMainHandStack().getItem() instanceof HockeyStickItem));
 
         BallSportsServices.PLATFORM.registerServerWorldUnload(world ->
                 SERVER_GOALS.removeIf(g -> g == null || g.isRemoved() || g.getWorld() == world));
 
-        BallSportsServices.PLATFORM.registerServerStopping(server -> SERVER_GOALS.clear());
+        BallSportsServices.PLATFORM.registerServerStopping(server -> {
+            SERVER_GOALS.clear();
+            MANAGED_SPEED_PLAYERS.clear();
+            PLAYER_SKATE_MODES.clear();
+        });
+    }
+
+    private static void updatePlayerRinkEffects(ServerPlayerEntity player) {
+        if (player == null || !player.isAlive() || player.isSpectator()) {
+            return;
+        }
+        UUID id = player.getUuid();
+        boolean inRink = isPlayerInRink(player);
+        StatusEffectInstance existing = player.getStatusEffect(StatusEffects.SPEED);
+        boolean has = existing != null;
+        int amp = has ? existing.getAmplifier() : -1;
+        int dur = has ? existing.getDuration() : 0;
+        boolean showPart = has && existing.shouldShowParticles();
+        if (inRink) {
+            if (HockeySpeedPolicy.shouldApplySpeed(true, has, amp, dur, showPart)) {
+                player.addStatusEffect(new StatusEffectInstance(
+                        StatusEffects.SPEED,
+                        HockeySpeedPolicy.SPEED_DURATION_TICKS,
+                        HockeySpeedPolicy.SPEED_AMPLIFIER,
+                        false,
+                        false,
+                        true));
+                MANAGED_SPEED_PLAYERS.add(id);
+            }
+            Byte mode = PLAYER_SKATE_MODES.get(id);
+            applySkateAttribute(player, mode != null ? mode.byteValue() : HockeySpeedPolicy.SKATE_MODE_OFF);
+        } else {
+            if (MANAGED_SPEED_PLAYERS.contains(id)) {
+                clearManagedSpeed(player);
+            }
+            PLAYER_SKATE_MODES.remove(id);
+            applySkateAttribute(player, HockeySpeedPolicy.SKATE_MODE_OFF);
+        }
+    }
+
+    private static void clearManagedSpeed(ServerPlayerEntity player) {
+        UUID id = player.getUuid();
+        StatusEffectInstance existing = player.getStatusEffect(StatusEffects.SPEED);
+        boolean has = existing != null;
+        int amp = has ? existing.getAmplifier() : -1;
+        int dur = has ? existing.getDuration() : 0;
+        boolean showPart = has && existing.shouldShowParticles();
+        if (HockeySpeedPolicy.shouldClearManagedSpeed(false, MANAGED_SPEED_PLAYERS.contains(id), has, amp, dur, showPart)) {
+            player.removeStatusEffect(StatusEffects.SPEED);
+        }
+        MANAGED_SPEED_PLAYERS.remove(id);
+    }
+
+    private static void applySkateAttribute(ServerPlayerEntity player, byte mode) {
+        EntityAttributeInstance attr = player.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
+        if (attr == null) {
+            return;
+        }
+        double target = HockeySpeedPolicy.attributeBonusForMode(mode);
+        EntityAttributeModifier existing = attr.getModifier(SKATE_SPEED_MOD_ID);
+        if (target <= 0.0) {
+            if (existing != null) {
+                attr.removeModifier(SKATE_SPEED_MOD_ID);
+            }
+            return;
+        }
+        if (existing != null && Math.abs(existing.value() - target) < 1.0e-6) {
+            return;
+        }
+        if (existing != null) {
+            attr.removeModifier(SKATE_SPEED_MOD_ID);
+        }
+        attr.addTemporaryModifier(new EntityAttributeModifier(
+                SKATE_SPEED_MOD_ID,
+                target,
+                EntityAttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
     }
 }
