@@ -22,15 +22,23 @@ public final class SoccerPlayerAnimator {
         part.setPivot(JOINTS.x(side, height), JOINTS.y(side, height), JOINTS.z(side, height));
     }
 
-    /** Roll the entire keeper, including equipment and all independent leg bones. */
-    public static float diveRoll(Entity entity, float delta) {
+    /** Sample once just before the guarded render transform. */
+    public static SoccerAnimationState.Pose rootPose(Entity entity, float delta) {
         if (!(entity instanceof LivingEntity) || entity.getWorld() == null
                 || !SoccerAnimationState.sample(entity.getId(), entity.getWorld().getTime() + delta, SCRATCH)
-                || SCRATCH.action != SoccerAnimationState.Action.GK_DIVE || YsmBridge.hasExplicitYsmModel(entity)) return 0;
-        return SCRATCH.bodyRoll;
+                || (SCRATCH.action != SoccerAnimationState.Action.GK_DIVE
+                    && SCRATCH.action != SoccerAnimationState.Action.CELEBRATE_TURN)
+                || YsmBridge.hasExplicitYsmModel(entity)) return null;
+        return SCRATCH;
     }
 
-    public static void applyDive(LivingEntity entity, MatrixStack matrices, float roll) {
+    public static void applyRoot(LivingEntity entity, MatrixStack matrices, SoccerAnimationState.Pose pose) {
+        if (pose.action == SoccerAnimationState.Action.CELEBRATE_TURN) {
+            matrices.translate(0, pose.lift, 0);
+            matrices.multiply(new Quaternionf().rotationY(pose.turn));
+            return;
+        }
+        float roll = pose.bodyRoll;
         float yaw = (float) Math.toRadians(entity.bodyYaw);
         double pivot = entity.getHeight() * .52;
         matrices.translate(0, pivot, 0);

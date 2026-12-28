@@ -13,32 +13,17 @@ public final class SoccerBroadcastView {
         angle = distance < 5 ? Angle.CLOSE : Math.abs(kickerW) > 8 ? Angle.WING
                 : distance < 13 ? Angle.BOX : Angle.LONG;
         side = kickerW >= 0 ? -1 : 1;
-        double back, offset, height;
-        switch (angle) {
-            case CLOSE:
-                back = 3.9 - .45 * pan;
-                offset = 4.25 - .4 * pan;
-                height = 2.90 + .18 * pan;
-                break;
-            case WING:
-                boolean byline = Math.abs(goalU - kickerU) < 3.5;
-                back = (byline ? Math.max(12, Math.abs(kickerW) * 1.05) : Math.max(9, Math.abs(kickerW) * .68)) - .65 * pan;
-                offset = byline ? Math.abs(kickerW) * .70 : 4.7 + .6 * pan;
-                height = 4.35 + .20 * pan;
-                break;
-            case BOX:
-                back = 5.3 - .55 * pan;
-                offset = 4.05 - .35 * pan;
-                height = 3.22 + .25 * pan;
-                break;
-            default:
-                back = 5.9 - 1.15 * pan;
-                offset = 4.25 - .65 * pan;
-                height = 3.85 + .45 * pan;
-        }
+        // Offset perpendicular to the shot line. At the byline this keeps the camera on the pitch.
         double direction = Math.signum(goalU);
-        u = direction * Math.min(Math.abs(goalU) - 1.2, kickerU * direction - back);
-        w = kickerW + side * offset;
+        double along = Math.abs(goalU - kickerU) / Math.max(.01, distance);
+        double cross = Math.abs(kickerW) / Math.max(.01, distance);
+        double height = angle == Angle.CLOSE ? 2.9 : angle == Angle.WING ? 4.25 : angle == Angle.BOX ? 3.3 : 3.85;
+        height += .25 * pan;
+        double offset = 5.4 + distance * .62 - .45 * pan;
+        double mid = .45 + .09 * pan;
+        double eyeU = kickerU + (goalU - kickerU) * mid - direction * cross * offset;
+        u = direction * Math.min(Math.abs(goalU) - 1.2, eyeU * direction);
+        w = kickerW * (1 - mid) + side * Math.max(1, along * offset);
         double high = Math.min(6.5, Math.max(3, ballY + 1.8));
         double lift = flying ? 1 : Math.max(0, Math.min(1, (ballY - 2.1) / .65));
         y = height + lift * (high - height);

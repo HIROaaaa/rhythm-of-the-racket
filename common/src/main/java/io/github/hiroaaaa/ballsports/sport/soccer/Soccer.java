@@ -90,6 +90,23 @@ public final class Soccer {
     public static final byte ANIM_CLOSEUP_VOLLEY = 11;
     public static final byte ANIM_CLOSEUP_HEADER = 12;
     public static final byte ANIM_CELEBRATE = 13;
+    private static final byte[] CELEBRATIONS = {ANIM_CELEBRATE, 19, 20, 21};
+
+    public static byte celebrationAction(int variant) {
+        return CELEBRATIONS[Math.floorMod(variant, CELEBRATIONS.length)];
+    }
+
+    public static void broadcastCelebration(Entity scorer, SoccerBallEntity ball, int variant) {
+        byte action = celebrationAction(variant);
+        BallSportsServices.PLATFORM.sendToTracking(ball, scorer instanceof ServerPlayerEntity ? scorer.getUuid() : null,
+                ANIM_CHANNEL, buf -> {
+                    buf.writeVarInt(scorer.getId());
+                    buf.writeByte(action);
+                    buf.writeFloat(1);
+                    buf.writeByte(1);
+                    buf.writeVarInt(ball.getId());
+                });
+    }
     public static final byte ANIM_GK_HOLD = 14;
     public static final byte ANIM_GK_THROW = 15;
     public static final byte ANIM_DRIBBLE_GOAL = 16;
@@ -124,7 +141,7 @@ public final class Soccer {
             return startPenaltyWithRoster(world, ball, spec, redIds, blueIds, difficulty, rounds);
         }
         void stopMatch(ServerWorld world, SoccerBallEntity ball);
-        void onMatchGoal(ServerWorld world, SoccerBallEntity ball, int scoringTeam);
+        void onMatchGoal(ServerWorld world, SoccerBallEntity ball, int scoringTeam, UUID scorerId);
         void onMatchFinished(ServerWorld world, SoccerBallEntity ball, int winnerTeam);
         void onPlayerPass(ServerWorld world, ServerPlayerEntity passer, SoccerBallEntity ball);
         void onPlayerContextCall(ServerWorld world, ServerPlayerEntity player, SoccerBallEntity ball,

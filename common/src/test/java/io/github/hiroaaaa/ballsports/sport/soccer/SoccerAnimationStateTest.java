@@ -12,6 +12,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class SoccerAnimationStateTest {
 
+    @Test void celebrationsHaveDistinctPosesAndReturnToRest() {
+        SoccerAnimationState.Pose p = new SoccerAnimationState.Pose();
+        int count = 0;
+        for (SoccerAnimationState.Action a : SoccerAnimationState.Action.values()) {
+            if (!a.celebration()) continue;
+            count++;
+            assertSame(a,SoccerAnimationState.Action.byId(a.id));
+            SoccerAnimationState.evaluatePose(a,.32F,1,true,p);
+            assertTrue(p.weight > .9);
+            if (a == SoccerAnimationState.Action.CELEBRATE_TURN) assertTrue(p.lift > .85 && p.turn > 3);
+            if (a == SoccerAnimationState.Action.CELEBRATE_WINGS) assertTrue(p.leftArmRoll < -1);
+            if (a == SoccerAnimationState.Action.CELEBRATE_ARCHER) assertTrue(p.leftArmPitch < -2);
+            SoccerAnimationState.evaluatePose(a,1,1,true,p);
+            assertEquals(0,p.weight,1e-5);
+            assertEquals(0,p.lift,1e-5);
+        }
+        assertEquals(4,count);
+    }
+
     @Test void shoulderAndHipSocketsRemainAttachedThroughoutEveryAction() {
         SoccerAnimationState.Joints j = new SoccerAnimationState.Joints();
         SoccerAnimationState.Pose p = new SoccerAnimationState.Pose();

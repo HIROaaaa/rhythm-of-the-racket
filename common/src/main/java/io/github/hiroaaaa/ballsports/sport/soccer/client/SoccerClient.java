@@ -157,13 +157,17 @@ public final class SoccerClient {
             byte actionId = buf.readByte();
             float intensity = buf.readFloat();
             byte footFlag = buf.readByte();
+            int goalBall = buf.isReadable() ? buf.readVarInt() : -1;
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
                 if (mc.world == null) return;
                 SoccerAnimationState.Action act = SoccerAnimationState.Action.byId(actionId);
-                if (act == SoccerAnimationState.Action.CELEBRATE_CHEER) {
-                    SoccerCloseupCamera.onCelebration(entityId, () ->
-                            SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime()));
+                if (act.celebration() && goalBall >= 0) {
+                    SoccerCloseupCamera.onCelebration(entityId, () -> {
+                        if (mc.world == null) return;
+                        SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime());
+                        SoccerCloseupCamera.onScored(mc, entityId, goalBall);
+                    });
                 } else if (act != SoccerAnimationState.Action.NONE) {
                     SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime());
                     if (mc.player != null && entityId == mc.player.getId()) {

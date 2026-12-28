@@ -172,6 +172,10 @@ public final class SoccerBallEntity extends Entity {
     private final double[] parryScratch = new double[3];
     private int kickoffBallLockTicks;
 
+    private int celebrationIndex;
+    private double keeperRoll = 1;
+    public double keeperRoll() { return keeperRoll; }
+
     private SoccerCloseupTrack closeup;
     private long lastCloseupTick = -1000L;
     private int clientCloseupTrailTicks;
@@ -1119,6 +1123,7 @@ public final class SoccerBallEntity extends Entity {
         if (!ok) {
             return false;
         }
+        if (resolved != SoccerPossessionState.KickAction.STOP) keeperRoll = random.nextDouble();
         // Final real-physics trajectory OOB validator for ALL non-player (maid) active kicks!
         if (fieldBound && !(actor instanceof PlayerEntity) && resolved != SoccerPossessionState.KickAction.STOP) {
             int atkTeam = resolveAttackingTeam(sw, actor);
@@ -2238,15 +2243,16 @@ public final class SoccerBallEntity extends Entity {
         } else {
             rules.recordGoal(scoringTeam);
         }
+        UUID scorerId = possession.carrierId() != null ? possession.carrierId() : possession.lastKickerId();
         possession.enterGoalLock(age);
-        playGoalCelebrationFeedback(sw, scoringTeam);
+        playGoalCelebrationFeedback(sw, scoringTeam, scorerId);
         Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
         if (bridge != null) {
-            bridge.onMatchGoal(sw, this, scoringTeam);
+            bridge.onMatchGoal(sw, this, scoringTeam, scorerId);
         }
     }
 
-    private void playGoalCelebrationFeedback(ServerWorld sw, int scoringTeam) {
+    private void playGoalCelebrationFeedback(ServerWorld sw, int scoringTeam, UUID scorerId) {
         // Restrained harmonic chime/harp celebration accent (volume <= 0.65F).
         sw.playSound(null, getX(), getY(), getZ(),
                 SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), SoundCategory.PLAYERS, 0.58F, 1.0F);
@@ -2279,8 +2285,6 @@ public final class SoccerBallEntity extends Entity {
                     Math.cos(ang) * 0.22, 0.10 + (i % 3) * 0.04, Math.sin(ang) * 0.22, 1.0);
         }
 
-        // Trigger joyful double-arm celebration skeletal animation on the scorer (regular, deflected, or closeup).
-        UUID scorerId = possession.lastKickerId();
         if (scorerId != null) {
             Entity scorer = sw.getServer() != null ? sw.getServer().getPlayerManager().getPlayer(scorerId) : null;
             if (scorer == null) {
@@ -2290,7 +2294,7 @@ public final class SoccerBallEntity extends Entity {
                 Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
                 int scorerTeam = bridge != null ? bridge.teamOfActor(sw, this, scorerId) : SoccerFieldSpec.TEAM_NONE;
                 if (scorerTeam == SoccerFieldSpec.TEAM_NONE || scorerTeam == scoringTeam) {
-                    Soccer.broadcastAnim(scorer, Soccer.ANIM_CELEBRATE, 1.0F, (byte) 1);
+                    Soccer.broadcastCelebration(scorer, this, ++celebrationIndex);
                     sw.spawnParticles(ParticleTypes.END_ROD,
                             scorer.getX(), scorer.getY() + 1.4, scorer.getZ(),
                             10, 0.45, 0.35, 0.45, 0.06);

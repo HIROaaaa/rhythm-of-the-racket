@@ -14,9 +14,10 @@ class SoccerBalanceTest {
     private final SoccerTrajectoryGuard.Scratch guard = new SoccerTrajectoryGuard.Scratch();
     private final SoccerFieldSpec[] fields = {SoccerFieldSpec.localDefault(), SoccerFieldSpec.standard5v5(0,0,0,true)};
 
+    private final Random reflex = new Random(66120);
     private SoccerGoalPredictor.MaidKeeper keeper(SoccerFieldSpec f, int tier, double u, double w) {
         SoccerGoalPredictor.MaidKeeper k = new SoccerGoalPredictor.MaidKeeper();
-        k.start(SoccerGoalPredictor.DefenderSnapshot.maidGk(u,0,w,0,0,-1,0,tier,0,0),1,f);
+        k.start(SoccerGoalPredictor.DefenderSnapshot.maidGk(u,0,w,0,0,-1,0,tier,0,0,reflex.nextDouble()),1,f);
         return k;
     }
 
@@ -28,6 +29,21 @@ class SoccerBalanceTest {
             if (Math.abs(b.u)>f.halfLength+0.3 || b.vu<=0) break;
         }
         return 0;
+    }
+
+    @Test void fastLowReflexIsRolledOnceAndRespectsDifficulty() {
+        SoccerFieldSpec f = fields[0];
+        int[] saves = new int[5];
+        for (int tier = 0; tier < 5; tier++) for (int i = 0; i < 100; i++) {
+            SoccerPhysics.BallState b = new SoccerPhysics.BallState();
+            b.setPosition(f.halfLength - 5,.45,.78);
+            b.setVelocity(39,1,0);
+            SoccerGoalPredictor.MaidKeeper k = new SoccerGoalPredictor.MaidKeeper();
+            k.start(SoccerGoalPredictor.DefenderSnapshot.maidGk(f.halfLength-1,0,0,0,0,-1,0,
+                    tier,0,0,(i+.5)/100),1,f);
+            if (result(f,b,k)==1) saves[tier]++;
+        }
+        assertArrayEquals(new int[]{6,18,34,55,82},saves);
     }
 
     @Test void tracksRollingCornersAndCommitsBeforeContact() {

@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.mixin;
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient;
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator;
 import io.github.hiroaaaa.ballsports.moleroulette.client.TailPoseGuard;
+import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState;
 import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerPlayerAnimator;
 import net.minecraft.client.render.Frustum;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -72,8 +73,8 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
         final int entityId = entity.getId();
-        final float dive = SoccerPlayerAnimator.diveRoll(entity, delta);
-        final boolean shouldPush = dive != 0 || MoleRouletteClientAnimator.tracked(entityId);
+        final SoccerAnimationState.Pose pose = SoccerPlayerAnimator.rootPose(entity, delta);
+        final boolean shouldPush = pose != null || MoleRouletteClientAnimator.tracked(entityId);
         TailPoseGuard.enter(
                 entityId,
                 matrices,
@@ -81,8 +82,8 @@ public abstract class EntityRenderDispatcherMixin {
                 matrices::push,
                 matrices::pop,
                 () -> {
-                    if (dive != 0) {
-                        SoccerPlayerAnimator.applyDive((LivingEntity) entity, matrices, dive);
+                    if (pose != null) {
+                        SoccerPlayerAnimator.applyRoot((LivingEntity) entity, matrices, pose);
                         return;
                     }
                     if (MoleRouletteClientAnimator.seated(entityId)) {

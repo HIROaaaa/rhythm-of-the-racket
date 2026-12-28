@@ -29,6 +29,9 @@ class SoccerBroadcastViewTest {
                 double u=ku+dir*c[0]*p, y=.19+1.8*Math.sin(2.5*p), w=kw*(1-p)-side*2*p;
                 SoccerBroadcastView v=new SoccerBroadcastView(ku,kw,32*dir,u,y,w,p,false);
                 assertTrue(dir*v.u<=30.8 && (v.w-kw)*v.side>0 && v.y>=2.6 && v.y<=4.6);
+                double shotU = dir*c[0], shotW = -kw;
+                double lateral = Math.abs((v.u-ku)*shotW-(v.w-kw)*shotU)/Math.hypot(shotU,shotW);
+                assertTrue(lateral > 4, "camera must stay beside the shot line");
                 min=Math.min(v.y,min);
                 max=Math.max(v.y,max);
                 for(double[] target:new double[][]{{ku,0,kw},{ku,1.8,kw},{u,y,w},{32*dir,1.3,0},

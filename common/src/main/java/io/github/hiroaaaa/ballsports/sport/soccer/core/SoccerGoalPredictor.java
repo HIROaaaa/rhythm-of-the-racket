@@ -100,6 +100,7 @@ public final class SoccerGoalPredictor {
         public final double gkMaxHeight;
         public final int recoveryTicks;
         public final int diveCooldownTicks;
+        private final boolean reflex;
 
         public DefenderSnapshot(double u, double y, double w,
                                 double vu, double vw,
@@ -109,14 +110,15 @@ public final class SoccerGoalPredictor {
                                 double blockRadius, double blockHeight,
                                 double gkLateralSpeedMs, double gkReachRadius, double gkMaxHeight) {
             this(u, y, w, vu, vw, facingU, facingW, isGk, isPlayer, maxSpeedMs, reactionDelayTicks,
-                    blockRadius, blockHeight, gkLateralSpeedMs, gkReachRadius, gkMaxHeight, 0, 0);
+                    blockRadius, blockHeight, gkLateralSpeedMs, gkReachRadius, gkMaxHeight, 0, 0, false);
         }
 
         private DefenderSnapshot(double u, double y, double w, double vu, double vw,
                                  double facingU, double facingW, boolean isGk, boolean isPlayer,
                                  double maxSpeedMs, double reactionDelayTicks, double blockRadius, double blockHeight,
                                  double gkLateralSpeedMs, double gkReachRadius, double gkMaxHeight,
-                                 int recoveryTicks, int diveCooldownTicks) {
+                                 int recoveryTicks, int diveCooldownTicks, boolean reflex) {
+            this.reflex = reflex;
             this.recoveryTicks = recoveryTicks;
             this.diveCooldownTicks = diveCooldownTicks;
             this.u = u;
@@ -178,11 +180,27 @@ public final class SoccerGoalPredictor {
         public static DefenderSnapshot maidGk(double u, double y, double w, double vu, double vw,
                                               double facingU, double facingW, int difficulty,
                                               int recoveryTicks, int diveCooldownTicks) {
+            return maidGk(u,y,w,vu,vw,facingU,facingW,difficulty,recoveryTicks,diveCooldownTicks,1);
+        }
+
+        /** The server samples once on release. Prediction and live interception share this roll. */
+        public static DefenderSnapshot maidGk(double u, double y, double w, double vu, double vw,
+                                              double facingU, double facingW, int difficulty,
+                                              int recoveryTicks, int diveCooldownTicks, double roll) {
+            double chance;
+            switch (difficulty) {
+                case 0: chance = .06; break;
+                case 2: chance = .34; break;
+                case 3: chance = .55; break;
+                case 4: chance = .82; break;
+                default: chance = .18;
+            }
+            boolean reflex = roll < chance;
             double speed = maidGkSpeedMs(difficulty);
             return new DefenderSnapshot(u, y, w, vu, vw, facingU, facingW,
-                    true, false, speed, maidGkReactionTicks(difficulty),
-                    MAID_BLOCK_RADIUS, MAID_BLOCK_HEIGHT, speed, maidGkDiveReach(difficulty),
-                    MAID_GK_MAX_HEIGHT, recoveryTicks, diveCooldownTicks);
+                    true, false, speed, maidGkReactionTicks(difficulty) - (reflex ? .85 : 0),
+                    MAID_BLOCK_RADIUS, MAID_BLOCK_HEIGHT, speed, maidGkDiveReach(difficulty) + (reflex ? .18 : 0),
+                    MAID_GK_MAX_HEIGHT, recoveryTicks, diveCooldownTicks, reflex);
         }
 
         public static double maidOutfieldReactionTicks(int difficulty) {
@@ -219,6 +237,7 @@ public final class SoccerGoalPredictor {
         private double w;
         private boolean saved;
         private boolean diving;
+        private boolean lowDrive;
         private double reach;
         private double spin;
 
@@ -240,6 +259,7 @@ public final class SoccerGoalPredictor {
 
         @Override
         public boolean intercept(SoccerPhysics.BallState ball, double dt) {
+            if (ticks == 0) lowDrive = ball.y < 1.05;
             spin = Math.max(spin, Math.abs(ball.wy));
             ticks += dt / SoccerPhysics.TICK_DT;
             if (ticks < keeper.recoveryTicks || ball.vu * direction <= 0.6) return false;
@@ -267,6 +287,12 @@ public final class SoccerGoalPredictor {
             double speed = ball.speed();
             // The stationary body can block a point-blank strike before a conscious dive.
             reach = ball.y <= MAID_BLOCK_HEIGHT ? 0.50 : 0.0;
+            // Before a full stride is possible, a quick foot can still turn away a low drive.
+            if (lowDrive && keeper.reflex && activeTicks < 0 && ticks >= keeper.diveCooldownTicks && ticks >= 1.25
+                    && speed > GK_HOLD_MAX_CATCH_SPEED_MS && ball.y < 1.05) {
+                reach = .93;
+                if (distance <= reach && Math.abs(ball.w - w) > .5) diving = true;
+            }
             if (canHold(distance, ball.y, speed)) {
                 reach = GK_HOLD_CATCH_RADIUS + 1.0e-9;
                 saved = true;

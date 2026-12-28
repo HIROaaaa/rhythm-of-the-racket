@@ -96,6 +96,7 @@ class SoccerCloseupSafetyTest {
 
     @Test void sameInputsWithIndependentViewers() {
         Random rng=new Random(66120);
+        Random reflex=new Random(130);
         int total=6000,goals=0,eligible=0,shown=0,correct=0,cancel=0;
         int[] saves=new int[4],owned=new int[4];
         for(int i=0;i<total;i++) {
@@ -109,7 +110,7 @@ class SoccerCloseupSafetyTest {
             double w=18*rng.nextDouble()-9, u=field.halfLength-d*rng.nextDouble();
             int role=i%4;
             DefenderSnapshot actor=role==0 ? DefenderSnapshot.playerOutfield(u,0,w,0,0,-1,0)
-                    : role==1 ? DefenderSnapshot.maidGk(field.halfLength-1,0,w*.65,0,0,-1,0,4,0,0)
+                    : role==1 ? DefenderSnapshot.maidGk(field.halfLength-1,0,w*.65,0,0,-1,0,4,0,0,reflex.nextDouble())
                     : role==2 ? DefenderSnapshot.maidOutfield(u,0,w,0,0,1,0,7.85,4)
                     : DefenderSnapshot.playerGk(field.halfLength-1,0,w,0,0,-1,0);
             boolean inject=i%101==0;

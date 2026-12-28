@@ -54,7 +54,14 @@ public final class SoccerAnimationState {
         GK_THROW(15, 14),
         DRIBBLE_GOAL(16, 16),
         FLYING_KICK(17, 16),
-        VOLLEY(18, 11);
+        VOLLEY(18, 11),
+        CELEBRATE_TURN(19, 40),
+        CELEBRATE_ARCHER(20, 40),
+        CELEBRATE_WINGS(21, 40);
+
+        public boolean celebration() {
+            return this == CELEBRATE_CHEER || this == CELEBRATE_TURN || this == CELEBRATE_ARCHER || this == CELEBRATE_WINGS;
+        }
 
         public final byte id;
         public final int durationTicks;
@@ -76,6 +83,7 @@ public final class SoccerAnimationState {
 
     /** Reusable zero-allocation output pose in standard Minecraft/Bedrock radians. */
     public static final class Pose {
+        public float lift, turn;
         public float bodyPitch;
         public float bodyYaw;
         public float bodyRoll;
@@ -101,6 +109,7 @@ public final class SoccerAnimationState {
         public boolean rightFoot = true;
 
         public void reset() {
+            lift = turn = 0;
             bodyPitch = 0.0F;
             bodyYaw = 0.0F;
             bodyRoll = 0.0F;
@@ -175,7 +184,7 @@ public final class SoccerAnimationState {
         /** Computes effective elapsed ticks between {@code startTick} and {@code nowTick} accounting for slow-mo dilation. */
         public double effectiveElapsed(double startTick, double nowTick, Action action) {
             double raw = nowTick - startTick;
-            if (!slowMoActive || raw <= 0.0 || action == Action.CELEBRATE_CHEER) {
+            if (!slowMoActive || raw <= 0.0 || action.celebration()) {
                 return raw;
             }
             if (nowTick <= slowMoStartTick || startTick >= slowMoEndTick) {
@@ -794,6 +803,53 @@ public final class SoccerAnimationState {
                 out.rightLegPitch = 0.56F * peak;
                 out.leftLegPitch = 0.34F * peak;
                 out.weight = Math.max(env, p < 0.42F ? 0.98F : env);
+                break;
+            }
+            case CELEBRATE_TURN: {
+                float env = smoothstep(p / .12F) * smoothstep((1 - p) / .18F);
+                float flight = clamp01((p - .14F) / .36F);
+                float jump = 4 * flight * (1 - flight);
+                float land = smoothstep((p - .40F) / .14F);
+                float bend = (1 - smoothstep(p / .14F)) + (float) Math.exp(-Math.pow((p - .53) / .065, 2));
+                out.lift = .92F * jump;
+                out.turn = 6.2831853F * smoothstep(flight);
+                out.bodyPitch = (.42F * bend - .16F * land) * env;
+                out.rightArmPitch = out.leftArmPitch = (-2.9F * jump + .35F * land) * env;
+                out.rightArmRoll = (.32F + .57F * land) * env;
+                out.leftArmRoll = -out.rightArmRoll;
+                out.rightLegRoll = .42F * land * env;
+                out.leftLegRoll = -out.rightLegRoll;
+                out.rightLegPitch = .7F * jump;
+                out.leftLegPitch = -.58F * jump;
+                out.weight = env;
+                break;
+            }
+            case CELEBRATE_ARCHER: {
+                float env = smoothstep(p / .19F) * smoothstep((1 - p) / .2F);
+                float draw = smoothstep((p - .16F) / .25F) - smoothstep((p - .64F) / .07F);
+                out.bodyYaw = -.56F * env;
+                out.bodyPitch = -.18F * env;
+                out.leftArmPitch = -2.06F * env;
+                out.leftArmYaw = -.48F * env;
+                out.rightArmPitch = (-1.85F + 1.5F * draw) * env;
+                out.rightArmRoll = 1.3F * draw;
+                out.rightLegRoll = .35F * env;
+                out.hasHeadOverride = true;
+                out.headPitch = -.35F * env;
+                out.headYaw = -.48F * env;
+                out.weight = env;
+                break;
+            }
+            case CELEBRATE_WINGS: {
+                float env = smoothstep(p / .16F) * smoothstep((1 - p) / .2F);
+                float bank = (float) Math.sin(4 * Math.PI * p) * env;
+                out.bodyRoll = .38F * bank;
+                out.bodyPitch = .35F * env;
+                out.rightArmRoll = 1.58F * env + out.bodyRoll;
+                out.leftArmRoll = -1.58F * env + out.bodyRoll;
+                out.rightLegPitch = .52F * Math.max(0, bank);
+                out.leftLegPitch = .52F * Math.max(0, -bank);
+                out.weight = env;
                 break;
             }
             case CELEBRATE_CHEER: {

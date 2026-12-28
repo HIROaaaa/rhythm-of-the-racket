@@ -534,7 +534,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
     }
 
     @Override
-    public void onMatchGoal(ServerWorld world, SoccerBallEntity ball, int scoringTeam) {
+    public void onMatchGoal(ServerWorld world, SoccerBallEntity ball, int scoringTeam, UUID scorerId) {
         MatchSession s = SESSIONS.get(ball.getUuid());
         if (s == null) {
             return;
@@ -543,7 +543,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         s.tactics.clearAllPendingPasses();
         s.goalCelebrationDone = false;
 
-        // Trigger joyful double-arm celebration skeletal animation and sparkles on all scoring-team maids.
+        // Teammate cheers must not replace the scorer's synchronized solo animation.
         for (int i = 0; i < s.maidSlots.size(); i++) {
             ActorSlot ms = s.maidSlots.get(i);
             Entity ent = world.getEntity(ms.entityId);
@@ -552,8 +552,8 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             }
             EntityMaid maid = (EntityMaid) ent;
             maid.getNavigation().stop();
-            if (ms.team == scoringTeam) {
-                Soccer.broadcastAnim(maid, Soccer.ANIM_CELEBRATE, 1.0F, (byte) 1);
+            if (ms.team == scoringTeam && !ms.entityId.equals(scorerId)) {
+                Soccer.broadcastAnim(maid, Soccer.celebrationAction(i + ball.age), 1.0F, (byte) 1);
                 maid.swingHand(Hand.MAIN_HAND);
                 if (maid.isOnGround()) {
                     maid.addVelocity(0.0, 0.24, 0.0);
@@ -592,7 +592,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             if (winSpeaker != null) {
                 Entity ent = world.getEntity(winSpeaker.entityId);
                 if (ent instanceof EntityMaid && ent.isAlive()) {
-                    Soccer.broadcastAnim(ent, Soccer.ANIM_CELEBRATE, 1.0F, (byte) 1);
+                    Soccer.broadcastAnim(ent, Soccer.celebrationAction(ball.age), 1.0F, (byte) 1);
                 }
                 speakSoccerVoice(s, world, winSpeaker, MaidNewVoice.SOCCER_WIN_1,
                         ball.age, ball.age, SoccerDialogueGuard.GOAL_PER_MAID_COOLDOWN_TICKS);
@@ -777,7 +777,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             double fw = spec.vecToLocalW(look.x, look.z);
             if (penalty && !ball.matchMode().allowsPenaltySave(ms.entityId)) continue;
             if (ms.team == defendingTeam && (ms.role.isGoalkeeper() || penalty)) {
-                out.add(keeperSnapshot(s, ms, ball.age, u, w));
+                out.add(keeperSnapshot(s, ms, ball, u, w));
             } else {
                 out.add(SoccerGoalPredictor.DefenderSnapshot.maidOutfield(u, y, w, vu, vw, fu, fw, maidSprintCap, s.difficulty));
             }
@@ -1300,10 +1300,11 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
     }
 
     private static SoccerGoalPredictor.DefenderSnapshot keeperSnapshot(MatchSession s, ActorSlot slot,
-                                                                         int age, double u, double w) {
+                                                                         SoccerBallEntity ball, double u, double w) {
+        int age = ball.age;
         return SoccerGoalPredictor.DefenderSnapshot.maidGk(u, 0.0, w, 0.0, 0.0,
                 SoccerFieldSpec.attackSign(slot.team), 0.0, s.difficulty,
-                Math.max(0, slot.gkRecoveryUntil - age), Math.max(0, slot.gkDiveReadyAt - age));
+                Math.max(0, slot.gkRecoveryUntil - age), Math.max(0, slot.gkDiveReadyAt - age), ball.keeperRoll());
     }
 
     // A stationary opponent can block a straight counter. Play away from their feet on the winning touch.
@@ -1348,7 +1349,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 || !java.util.Objects.equals(s.lastShooter, ball.lastKickerUuid())) {
             s.trackingKeeper = slot;
             s.lastShooter = ball.lastKickerUuid();
-            s.keeper.start(keeperSnapshot(s, slot, ball.age, f.toLocalU(ent.getX(), ent.getZ()),
+            s.keeper.start(keeperSnapshot(s, slot, ball, f.toLocalU(ent.getX(), ent.getZ()),
                     f.toLocalW(ent.getX(), ent.getZ())), team, f);
         }
         s.lastFlightTick = ball.age;
