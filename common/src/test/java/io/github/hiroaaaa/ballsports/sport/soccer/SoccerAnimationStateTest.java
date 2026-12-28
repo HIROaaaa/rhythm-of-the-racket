@@ -12,6 +12,34 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class SoccerAnimationStateTest {
 
+    @Test void shoulderAndHipSocketsRemainAttachedThroughoutEveryAction() {
+        SoccerAnimationState.Joints j = new SoccerAnimationState.Joints();
+        SoccerAnimationState.Pose p = new SoccerAnimationState.Pose();
+        for (SoccerAnimationState.Action a : SoccerAnimationState.Action.values()) {
+            for (int i = 0; i <= 40; i++) for (boolean right : new boolean[]{true, false}) {
+                SoccerAnimationState.evaluatePose(a, i / 40F, 1, right, p);
+                j.set(p.bodyPitch,p.bodyYaw,p.bodyRoll,12,0);
+                for (float side : new float[]{-5,5,-1.9F,1.9F}) {
+                    float h = Math.abs(side) == 5 ? 10 : 0;
+                    double dx = j.x(side,h)-j.x(0,12), dy = j.y(side,h)-j.y(0,12), dz = j.z(side,h)-j.z(0,12);
+                    assertEquals(Math.hypot(side,12-h),Math.sqrt(dx*dx+dy*dy+dz*dz),1e-5);
+                }
+            }
+        }
+    }
+
+    @Test void routineTapCannotEraseStrikeOrDive() {
+        for (SoccerAnimationState.Action action : new SoccerAnimationState.Action[] {
+                SoccerAnimationState.Action.KICK_SHOOT, SoccerAnimationState.Action.GK_DIVE}) {
+            SoccerAnimationState.Tracker tracker = new SoccerAnimationState.Tracker();
+            SoccerAnimationState.Pose pose = new SoccerAnimationState.Pose();
+            tracker.trigger(1,action,1,1,0);
+            tracker.trigger(1,SoccerAnimationState.Action.DRIBBLE_TAP,1,1,2);
+            assertTrue(tracker.sample(1,3,pose));
+            assertEquals(action,pose.action);
+        }
+    }
+
     private static Path resolveRepoFile(String rel) {
         Path p = Paths.get(rel);
         return Files.exists(p) ? p : Paths.get("..").resolve(p);

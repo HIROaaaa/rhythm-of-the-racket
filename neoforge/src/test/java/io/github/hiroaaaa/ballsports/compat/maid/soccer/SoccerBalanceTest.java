@@ -30,6 +30,23 @@ class SoccerBalanceTest {
         return 0;
     }
 
+    @Test void tracksRollingCornersAndCommitsBeforeContact() {
+        for (SoccerFieldSpec f : fields) {
+            SoccerGoalPredictor.MaidKeeper k = keeper(f,4,f.halfLength-1, -1);
+            SoccerPhysics.BallState b = new SoccerPhysics.BallState();
+            b.setPosition(f.halfLength-9,f.ballRadius,2.25);
+            b.setVelocity(12,0,0);
+            assertEquals(1,result(f,b,k));
+            assertTrue(k.positionW() > 0.9);
+            k = keeper(f,4,f.halfLength-1,0);
+            b.setPosition(f.halfLength-13,.8,2.15);
+            b.setVelocity(26,0,0);
+            for (int i=0;i<9;i++) SoccerPhysics.stepTickScaled(b,f,true,true,1,events,scratch,k);
+            assertTrue(k.diving());
+            assertFalse(k.saved());
+        }
+    }
+
     @Test void keeperMatrix() {
         // Longitudinal distance, initial forward m/s, target fraction range, shooter width, spin Y.
         double[][] cases = {{10,32,0,.68,2,0},{19,35,.25,.88,5,0},{12,41,.65,.90,4,0},

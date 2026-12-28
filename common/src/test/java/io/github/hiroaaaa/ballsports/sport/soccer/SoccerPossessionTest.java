@@ -10,6 +10,17 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class SoccerPossessionTest {
+    @Test void releasedPassCanBeBlockedButCannotSnapBackToBypassedFeet() {
+        SoccerPossessionState p = new SoccerPossessionState();
+        SoccerPhysics.BallState b = new SoccerPhysics.BallState();
+        assertTrue(p.executeKick(java.util.UUID.randomUUID(), SoccerPossessionState.KickAction.PASS,
+                .4F, 1, 0, 0, 0, b, 10));
+        assertFalse(p.canTrapFrom(.88, 0, b.vu, b.vw));
+        assertFalse(p.canTrapFrom(-.1, .88, b.vu, b.vw));
+        assertTrue(p.canTrapFrom(-.88, .1, b.vu, b.vw));
+        assertTrue(p.canTrapFrom(.2, .1, b.vu, b.vw));
+    }
+
 
     @Test
     void sneakFirstTouchAbsorbsMuchMoreSpeedThanSprint() {

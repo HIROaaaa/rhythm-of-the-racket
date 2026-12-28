@@ -68,7 +68,7 @@ public final class SoccerMaidClientAnimator {
         if (body != null) {
             body.xRot += SCRATCH.bodyPitch;
             body.yRot += SCRATCH.bodyYaw;
-            body.zRot += SCRATCH.bodyRoll;
+            if (SCRATCH.action != SoccerAnimationState.Action.GK_DIVE) body.zRot += SCRATCH.bodyRoll;
         }
         if (rightArm != null) {
             rightArm.xRot = lerp(rightArm.xRot, rightArm.getInitRotX() + SCRATCH.rightArmPitch, armBlend);
@@ -126,7 +126,8 @@ public final class SoccerMaidClientAnimator {
                     lerp(leftLeg.getRotationZ(), iz + SCRATCH.leftLegRoll, legBlend));
         }
         if (body != null) {
-            body.addRotation(-SCRATCH.bodyPitch, -SCRATCH.bodyYaw, SCRATCH.bodyRoll);
+            body.addRotation(-SCRATCH.bodyPitch, -SCRATCH.bodyYaw,
+                    SCRATCH.action == SoccerAnimationState.Action.GK_DIVE ? 0 : SCRATCH.bodyRoll);
         }
         if (rightArm != null) {
             float ix = rightArm.getInitialSnapshot().rotationValueX;

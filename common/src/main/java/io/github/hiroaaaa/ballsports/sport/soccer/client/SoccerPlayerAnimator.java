@@ -1,5 +1,11 @@
 package io.github.hiroaaaa.ballsports.sport.soccer.client;
 
+import io.github.hiroaaaa.ballsports.core.util.YsmBridge;
+import net.minecraft.client.model.ModelPart;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import org.joml.Quaternionf;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
 
@@ -9,6 +15,28 @@ import net.minecraft.client.render.entity.model.PlayerEntityModel;
  */
 public final class SoccerPlayerAnimator {
     private static final SoccerAnimationState.Pose SCRATCH = new SoccerAnimationState.Pose();
+
+    private static final SoccerAnimationState.Joints JOINTS = new SoccerAnimationState.Joints();
+
+    private static void attach(ModelPart part, float side, float height) {
+        part.setPivot(JOINTS.x(side, height), JOINTS.y(side, height), JOINTS.z(side, height));
+    }
+
+    /** Roll the entire keeper, including equipment and all independent leg bones. */
+    public static float diveRoll(Entity entity, float delta) {
+        if (!(entity instanceof LivingEntity) || entity.getWorld() == null
+                || !SoccerAnimationState.sample(entity.getId(), entity.getWorld().getTime() + delta, SCRATCH)
+                || SCRATCH.action != SoccerAnimationState.Action.GK_DIVE || YsmBridge.hasExplicitYsmModel(entity)) return 0;
+        return SCRATCH.bodyRoll;
+    }
+
+    public static void applyDive(LivingEntity entity, MatrixStack matrices, float roll) {
+        float yaw = (float) Math.toRadians(entity.bodyYaw);
+        double pivot = entity.getHeight() * .52;
+        matrices.translate(0, pivot, 0);
+        matrices.multiply(new Quaternionf().rotationAxis(roll, -(float) Math.sin(yaw), 0, (float) Math.cos(yaw)));
+        matrices.translate(0, -pivot, 0);
+    }
 
     private SoccerPlayerAnimator() {
     }
@@ -27,17 +55,19 @@ public final class SoccerPlayerAnimator {
 
         model.body.pitch += SCRATCH.bodyPitch;
         model.body.yaw += SCRATCH.bodyYaw;
-        model.body.roll += SCRATCH.bodyRoll;
+        boolean dive = SCRATCH.action == SoccerAnimationState.Action.GK_DIVE;
+        if (!dive) model.body.roll += SCRATCH.bodyRoll;
 
-        if (SCRATCH.hasPivotDrop) {
-            float drop = SCRATCH.bodyDropY;
-            model.head.pivotY += drop;
-            model.body.pivotY += drop;
-            model.rightArm.pivotY += drop;
-            model.leftArm.pivotY += drop;
-            model.rightLeg.pivotY += drop * 0.85F;
-            model.leftLeg.pivotY += drop * 0.85F;
-        }
+        // Vanilla limbs are siblings. Rebuild their sockets even when the base stance is crouched.
+        JOINTS.set(model.body.pitch, model.body.yaw, model.body.roll,
+                model.rightLeg.pivotY + (SCRATCH.hasPivotDrop && !dive ? SCRATCH.bodyDropY : 0),
+                model.rightLeg.pivotZ);
+        attach(model.body, 0, 12);
+        attach(model.head, 0, 12);
+        attach(model.rightArm, -5, 10);
+        attach(model.leftArm, 5, 10);
+        attach(model.rightLeg, -1.9F, 0);
+        attach(model.leftLeg, 1.9F, 0);
 
         if (SCRATCH.hasHeadOverride) {
             model.head.pitch += SCRATCH.headPitch;

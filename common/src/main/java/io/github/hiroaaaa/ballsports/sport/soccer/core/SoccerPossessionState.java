@@ -346,6 +346,14 @@ public final class SoccerPossessionState {
         return false;
     }
 
+    /** During a kick, auto-reception needs an approaching ball or actual foot contact. */
+    public boolean canTrapFrom(double du, double dw, double vu, double vw) {
+        if (state != State.RELEASE_GRACE || vu * vu + vw * vw < 4) return true;
+        double along = du * vu + dw * vw;
+        return du * du + dw * dw <= .45 * .45
+                || (along < 0 && (du * vw - dw * vu) * (du * vw - dw * vu) <= .75 * .75 * (vu * vu + vw * vw));
+    }
+
     public boolean canAcquire(UUID actorId, long nowTick) {
         if (actorId == null || state == State.GOAL_LOCK || state == State.GK_HOLD) {
             return false;

@@ -166,6 +166,9 @@ public final class SoccerClient {
                             SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime()));
                 } else if (act != SoccerAnimationState.Action.NONE) {
                     SoccerAnimationState.trigger(entityId, act, intensity, footFlag, mc.world.getTime());
+                    if (mc.player != null && entityId == mc.player.getId()) {
+                        SoccerCloseupCamera.onLocalStrike(mc, act);
+                    }
                 }
             });
         });

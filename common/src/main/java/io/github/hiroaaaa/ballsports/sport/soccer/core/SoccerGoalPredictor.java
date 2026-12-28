@@ -245,10 +245,21 @@ public final class SoccerGoalPredictor {
             if (ticks < keeper.recoveryTicks || ball.vu * direction <= 0.6) return false;
             double du = keeper.u - ball.u;
             double activeTicks = ticks - Math.max(keeper.reactionDelayTicks, keeper.recoveryTicks);
-            if (activeTicks > 0.0 && activeTicks <= 2.0) {
+            double timeToCross = du / ball.vu;
+            if (activeTicks > 0.0 && timeToCross >= 0.0) {
                 double interceptW = ball.w + ball.vw * Math.max(0.0, du / ball.vu);
                 interceptW = Math.max(-halfGoalWidth, Math.min(halfGoalWidth, interceptW));
                 double step = keeper.gkLateralSpeedMs * Math.min(dt, activeTicks * SoccerPhysics.TICK_DT);
+                // Shuffle after the initial push. A long flight or a slow roller allows another full stride.
+                if (activeTicks > 2 && activeTicks < 8 && ball.speed() > GK_HOLD_MAX_CATCH_SPEED_MS) step *= .28;
+                double gap = Math.abs(interceptW - w);
+                if (ticks >= keeper.diveCooldownTicks && timeToCross <= 3.5 * SoccerPhysics.TICK_DT
+                        && Math.abs(ball.w + ball.vw * timeToCross) <= halfGoalWidth + .3
+                        && (gap > .8 || ball.y > MAID_BLOCK_HEIGHT)
+                        && gap <= keeper.gkReachRadius + .5 + keeper.gkLateralSpeedMs * timeToCross
+                        && ball.y + ball.vy * timeToCross <= keeper.gkMaxHeight + .2) {
+                    diving = true;
+                }
                 w += Math.max(-step, Math.min(step, interceptW - w));
             }
             if (Math.abs(du) > 2.0 || ball.y > keeper.gkMaxHeight) return false;
@@ -263,7 +274,7 @@ public final class SoccerGoalPredictor {
             } else if (activeTicks >= 0.0 && ticks >= keeper.diveCooldownTicks) {
                 double paceLoss = Math.min(0.50, Math.max(0.0, speed - 18.0) * 0.025);
                 double stretch = Math.max(0.0, ball.y - 1.35) * 0.85;
-                // A committed keeper takes one adjustment step. Late curvature and an extended
+                // Late curvature and an extended
                 // lateral stride reduce the remaining arm span.
                 double widthScale = Math.min(1, halfGoalWidth / 3.4);
                 double radius = keeper.gkReachRadius * widthScale - paceLoss

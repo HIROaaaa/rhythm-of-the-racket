@@ -10,6 +10,29 @@ import java.util.concurrent.ConcurrentHashMap;
  * continuous charge-windup states and optional visual slow-motion time dilation during goal closeups.
  */
 public final class SoccerAnimationState {
+    /** Local X and Y axes of the torso in ModelPart Z-Y-X rotation order, anchored at the hips. */
+    public static final class Joints {
+        private float xx, xy, xz, yx, yy, yz, hipY, hipZ;
+
+        public void set(float pitch, float yaw, float roll, float y, float z) {
+            float cx = (float) Math.cos(pitch), sx = (float) Math.sin(pitch);
+            float cy = (float) Math.cos(yaw), sy = (float) Math.sin(yaw);
+            float cz = (float) Math.cos(roll), sz = (float) Math.sin(roll);
+            xx = cz * cy;
+            xy = sz * cy;
+            xz = -sy;
+            yx = cz * sy * sx - sz * cx;
+            yy = sz * sy * sx + cz * cx;
+            yz = cy * sx;
+            hipY = y;
+            hipZ = z;
+        }
+
+        public float x(float side, float height) { return xx * side - yx * height; }
+        public float y(float side, float height) { return hipY + xy * side - yy * height; }
+        public float z(float side, float height) { return hipZ + xz * side - yz * height; }
+    }
+
     private static final int MAX_TRACKED_ENTITIES = 256;
 
     public enum Action {
@@ -193,6 +216,8 @@ public final class SoccerAnimationState {
                 setGkHold(entityId, intensity >= 0.0F, nowTick);
                 return;
             }
+            if (action == Action.DRIBBLE_TAP && t.action != Action.NONE && t.action != Action.DRIBBLE_TAP
+                    && effectiveElapsed(t.startTick, nowTick, t.action) < t.durationTicks) return;
             boolean useRight;
             if (footFlag > 0) {
                 useRight = true;

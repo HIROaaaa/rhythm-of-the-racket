@@ -339,11 +339,24 @@ public final class SoccerCloseupCamera {
 
     private static final State STATE = new State();
 
+    private static long strikeStart;
+    private static int strikeDuration;
+
+    /** Normal-speed follow-through for a first-person shooter. Never starts a goal prediction or time window. */
+    static void onLocalStrike(MinecraftClient mc, SoccerAnimationState.Action action) {
+        if (action != SoccerAnimationState.Action.KICK_SHOOT && action != SoccerAnimationState.Action.VOLLEY
+                && action != SoccerAnimationState.Action.FLYING_KICK) return;
+        if (STATE.isActive() || SoccerIntroCamera.isCameraActive() || mc.currentScreen != null
+                || !mc.options.getPerspective().isFirstPerson() || !BallSportsClientSettings.isSoccerGoalCloseupEnabled()) return;
+        strikeStart = mc.world.getTime();
+        strikeDuration = action.durationTicks;
+    }
+
     private SoccerCloseupCamera() {
     }
 
     public static boolean isActive() {
-        return STATE.isActive() || SoccerIntroCamera.isCameraActive();
+        return strikeDuration > 0 || STATE.isActive() || SoccerIntroCamera.isCameraActive();
     }
 
     public static boolean isSlowMoActiveForBall(int ballEntityId) {
@@ -363,6 +376,7 @@ public final class SoccerCloseupCamera {
     }
 
     public static void reset() {
+        strikeDuration = 0;
         int prevBallId = STATE.ballEntityId();
         STATE.reset();
         SoccerAnimationState.clearSlowMoWindow();
@@ -423,6 +437,7 @@ public final class SoccerCloseupCamera {
         }
         double nowTick = mc.world.getTime();
         boolean slowMo = BallSportsClientSettings.isSoccerGoalCloseupSlowMoEnabled();
+        strikeDuration = 0;
         STATE.trigger(shooterEntityId, ballEntityId, kickActionId, predictedGoalTicks,
                 impactX, impactY, impactZ, velX, velY, velZ, nowTick, slowMo,
                 slowMoCoreTicks, slowMoRampTicks, slowMoCoreScale);
@@ -495,6 +510,9 @@ public final class SoccerCloseupCamera {
     }
 
     public static void tick(MinecraftClient mc) {
+        if (strikeDuration > 0 && (mc == null || mc.world == null || mc.currentScreen != null
+                || !mc.options.getPerspective().isFirstPerson() || !BallSportsClientSettings.isSoccerGoalCloseupEnabled()
+                || mc.world.getTime() - strikeStart >= strikeDuration)) strikeDuration = 0;
         if (!STATE.isActive()) {
             return;
         }
@@ -539,6 +557,24 @@ public final class SoccerCloseupCamera {
                                                        Vec3d vanillaPos, float vanillaYaw, float vanillaPitch,
                                                        float tickDelta) {
         if (!STATE.isActive()) {
+            if (strikeDuration > 0) {
+                MinecraftClient client = MinecraftClient.getInstance();
+                if (client.world == null || focusedEntity != client.player || client.currentScreen != null
+                        || !client.options.getPerspective().isFirstPerson() || !BallSportsClientSettings.isSoccerGoalCloseupEnabled()) {
+                    strikeDuration = 0;
+                    return null;
+                }
+                double elapsed = client.world.getTime() + tickDelta - strikeStart;
+                double amount = State.smoothstep(elapsed / 2) * State.smoothstep((strikeDuration - elapsed) / 3);
+                Vec3d forward = Vec3d.fromPolar(0, vanillaYaw);
+                Vec3d eye = vanillaPos.add(-forward.x * 3.2 - forward.z * 1.1, .65,
+                        -forward.z * 3.2 + forward.x * 1.1);
+                eye = clipAgainstBlocks(area, focusedEntity, vanillaPos, eye);
+                Vec3d pos = vanillaPos.lerp(eye, amount);
+                if (pos.squaredDistanceTo(vanillaPos) < .36) return null;
+                return new CameraOverride(pos.x, pos.y, pos.z, vanillaYaw,
+                        (float) (vanillaPitch + (14 - vanillaPitch) * amount), true);
+            }
             return SoccerIntroCamera.computeCameraOverride(
                     area, focusedEntity, vanillaPos, vanillaYaw, vanillaPitch, tickDelta);
         }

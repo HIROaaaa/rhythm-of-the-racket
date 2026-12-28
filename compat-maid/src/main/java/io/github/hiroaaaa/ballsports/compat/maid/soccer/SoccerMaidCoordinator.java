@@ -966,6 +966,10 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         boolean carrierSneaking = (carrierEntity != null && carrierEntity.isSneaking())
                 || ball.possession().dribbleMode() == SoccerPossessionState.DribbleMode.SHIELD;
         boolean carrierCutbackProtected = ball.possession().isCutbackProtected(nowTick);
+        AgentSnapshot holder = carrierId == null ? null : findSnapshot(s.snapshotCache, carrierId);
+        boolean exposed = s.difficulty >= 3 && holder != null && holder.playerControlled
+                && !carrierSneaking && !carrierCutbackProtected && Math.hypot(holder.vu, holder.vw) < .6
+                && Math.hypot(ball.simVu(), ball.simVw()) < 1.0;
 
         for (int i = 0; i < s.maidSlots.size(); i++) {
             ActorSlot slot = s.maidSlots.get(i);
@@ -1129,13 +1133,14 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 slot.tackleWindup = Math.min(tackleWindupReq, slot.tackleWindup + 1);
                 if (canTackleNow && slot.tackleWindup >= tackleWindupReq) {
                     slot.tackleWindup = 0;
-                    slot.tackleCooldown = tackleCdBase;
+                    slot.tackleCooldown = exposed ? tackleCdBase / 2 : tackleCdBase;
                     s.setTeamTackleCooldown(slot.team, SoccerRoleExecutor.TEAM_TACKLE_STAGGER_TICKS);
                     Soccer.broadcastAnim(maid, Soccer.ANIM_TACKLE_LUNGE, 0.90F, (byte) 0);
                     boolean success = SoccerRoleExecutor.evaluateTackleSuccess(
                             s.difficulty, carrierSneaking, carrierCutbackProtected, s.rng.nextDouble());
                     if (success && ball.tryActorAcquireOrSteal(maid, true, false)) {
                         slot.kickCooldown = s.difficulty >= 3 ? 2 : 10;
+                        if (exposed && outletAfterSteal(s, slot, maid, ball, holder)) slot.kickCooldown = 8;
                         maid.swingHand(Hand.MAIN_HAND);
                     } else {
                         slot.missPause = SoccerRoleExecutor.TACKLE_MISS_PAUSE_TICKS;
@@ -1301,6 +1306,31 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                 Math.max(0, slot.gkRecoveryUntil - age), Math.max(0, slot.gkDiveReadyAt - age));
     }
 
+    // A stationary opponent can block a straight counter. Play away from their feet on the winning touch.
+    private static boolean outletAfterSteal(MatchSession s, ActorSlot slot, EntityMaid maid,
+                                            SoccerBallEntity ball, AgentSnapshot holder) {
+        SoccerFieldSpec field = ball.fieldSpec();
+        double u = ball.simU(), w = ball.simW();
+        double awayU = u - holder.u, awayW = w - holder.w;
+        double range = 19;
+        AgentSnapshot target = null;
+        for (AgentSnapshot mate : s.snapshotCache) {
+            if (mate.team != slot.team || mate.role.isGoalkeeper() || mate.id.equals(slot.entityId)) continue;
+            double du = mate.u - u, dw = mate.w - w;
+            double d = Math.hypot(du, dw);
+            if (d > 3 && d < range && du * awayU + dw * awayW >= 0) {
+                target = mate;
+                range = d;
+            }
+        }
+        double du = target != null ? target.u - u : awayU * .3;
+        double dw = target != null ? target.w - w : Math.copySign(1, Math.abs(awayW) > .15 ? awayW : -w);
+        double x = field.vecToWorldX(du, dw), z = field.vecToWorldZ(du, dw);
+        faceWorldPoint(maid, maid.getX() + x, maid.getZ() + z);
+        return ball.tryActorKick(maid, SoccerPossessionState.KickAction.PASS,
+                target == null ? 0F : (float) (range / 25), x, z, 0, 0, false, s.difficulty);
+    }
+
     @Override
     public SoccerGoalPredictor.MaidKeeper prepareKeeper(ServerWorld world, SoccerBallEntity ball) {
         MatchSession s = SESSIONS.get(ball.getUuid());
@@ -1347,6 +1377,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
         double outU = SoccerFieldSpec.attackSign(slot.team);
         if (s.keeper.diving() && ball.age >= slot.gkDiveReadyAt) {
             double side = ball.simW() - f.toLocalW(maid.getX(), maid.getZ());
+            if (!f.alongX) side = -side;
             slot.gkDiveReadyAt = ball.age + SoccerRoleExecutor.gkDiveCooldownTicks(s.difficulty);
             slot.gkRecoveryUntil = ball.age + 9 + SoccerRoleExecutor.gkRecoveryTicks(s.difficulty);
             Soccer.broadcastAnim(maid, Soccer.ANIM_GK_DIVE, 1.0F, (byte) (side * outU >= 0.0 ? 1 : -1));

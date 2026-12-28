@@ -2388,7 +2388,8 @@ public final class SoccerBallEntity extends Entity {
             double pu = fieldBound ? field.toLocalU(p.getX(), p.getZ()) : p.getX();
             double pw = fieldBound ? field.toLocalW(p.getX(), p.getZ()) : p.getZ();
             double d = Math.hypot(sim.u - pu, sim.w - pw);
-            if (d < bestDist && possession.canAcquire(p.getUuid(), age) && !p.getUuid().equals(possession.carrierId())) {
+            if (d < bestDist && possession.canTrapFrom(sim.u - pu, sim.w - pw, sim.vu, sim.vw)
+                    && possession.canAcquire(p.getUuid(), age) && !p.getUuid().equals(possession.carrierId())) {
                 bestDist = d;
                 best = p;
             }
@@ -2412,7 +2413,8 @@ public final class SoccerBallEntity extends Entity {
                 Vec3d body = Vec3d.fromPolar(0, m.bodyYaw);
                 if (fieldBound && !SoccerPossessionState.inFront(sim.u - mu, sim.w - mw,
                         field.vecToLocalU(body.x, body.z), field.vecToLocalW(body.x, body.z))) continue;
-                if (d < bestDist && possession.canAcquire(m.getUuid(), age) && !m.getUuid().equals(possession.carrierId())) {
+                if (d < bestDist && possession.canTrapFrom(sim.u - mu, sim.w - mw, sim.vu, sim.vw)
+                        && possession.canAcquire(m.getUuid(), age) && !m.getUuid().equals(possession.carrierId())) {
                     bestDist = d;
                     best = m;
                 }
