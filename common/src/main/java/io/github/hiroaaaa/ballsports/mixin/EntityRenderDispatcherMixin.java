@@ -73,7 +73,9 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
         final int entityId = entity.getId();
-        final SoccerAnimationState.Pose pose = SoccerPlayerAnimator.rootPose(entity, delta);
+        boolean holdingStick = entity instanceof LivingEntity && ((LivingEntity) entity).getMainHandStack().getItem()
+                instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
+        final SoccerAnimationState.Pose pose = holdingStick ? null : SoccerPlayerAnimator.rootPose(entity, delta);
         final boolean shouldPush = pose != null || MoleRouletteClientAnimator.tracked(entityId);
         TailPoseGuard.enter(
                 entityId,

@@ -25,6 +25,7 @@ public final class SoccerPlayerAnimator {
     /** Sample once just before the guarded render transform. */
     public static SoccerAnimationState.Pose rootPose(Entity entity, float delta) {
         if (!(entity instanceof LivingEntity) || entity.getWorld() == null
+                || (entity instanceof AbstractClientPlayerEntity && !SoccerClient.acceptsInput((AbstractClientPlayerEntity) entity))
                 || !SoccerAnimationState.sample(entity.getId(), entity.getWorld().getTime() + delta, SCRATCH)
                 || (SCRATCH.action != SoccerAnimationState.Action.GK_DIVE
                     && SCRATCH.action != SoccerAnimationState.Action.CELEBRATE_TURN)
@@ -50,7 +51,7 @@ public final class SoccerPlayerAnimator {
     }
 
     public static boolean apply(AbstractClientPlayerEntity player, PlayerEntityModel<?> model, float tickDelta) {
-        if (player == null || model == null || player.getWorld() == null) {
+        if (player == null || model == null || player.getWorld() == null || !SoccerClient.acceptsInput(player)) {
             return false;
         }
         double nowTick = player.getWorld().getTime() + tickDelta;

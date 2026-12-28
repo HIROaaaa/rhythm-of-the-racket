@@ -620,9 +620,13 @@ public final class SoccerClient {
         return (ball != null && ball.isAlive() && ball.getWorld() == mc.world) ? ball : null;
     }
 
+    static boolean acceptsInput(net.minecraft.entity.player.PlayerEntity player) {
+        return player.getMainHandStack().isEmpty() || Soccer.isSoccerItem(player);
+    }
+
     /** True when player is actively playing soccer (O(1) cached; prevents accidental left-click turf breaking). */
     public static boolean active(MinecraftClient mc) {
-        if (mc == null || mc.player == null || mc.currentScreen != null) {
+        if (mc == null || mc.player == null || mc.currentScreen != null || !acceptsInput(mc.player)) {
             return false;
         }
         if (chargingShoot || chargingLob || chargingPass) {
@@ -646,7 +650,7 @@ public final class SoccerClient {
     }
 
     public static boolean attack(MinecraftClient mc) {
-        if (mc == null || mc.player == null || mc.currentScreen != null) {
+        if (mc == null || mc.player == null || mc.currentScreen != null || !acceptsInput(mc.player)) {
             return false;
         }
         if (isPreMatchMovementLocked(mc)) {
@@ -725,7 +729,7 @@ public final class SoccerClient {
     }
 
     public static boolean use(MinecraftClient mc) {
-        if (mc == null || mc.player == null || mc.currentScreen != null) {
+        if (mc == null || mc.player == null || mc.currentScreen != null || !acceptsInput(mc.player)) {
             return false;
         }
         // Unconditionally allow ScoreboardBlock and all vanilla/modded interactable blocks (free, in-match, or post-match).
@@ -836,7 +840,7 @@ public final class SoccerClient {
         }
         prevYaw = curYaw;
 
-        boolean blocked = isPreMatchMovementLocked(mc);
+        boolean blocked = !acceptsInput(mc.player) || isPreMatchMovementLocked(mc);
         if (!blocked && isCharging()) {
             Entity target = mc.world.getEntityById(targetBallId);
             blocked = !(target instanceof SoccerBallEntity) || !canKick(mc, (SoccerBallEntity) target);

@@ -32,6 +32,25 @@ class SwingMixinCompatTest {
     }
 
     @Test
+    void switchingSportsReleasesSoccerInputAndPrioritizesSkatingHud() throws IOException {
+        String root = "common/src/main/java/io/github/hiroaaaa/ballsports/";
+        String soccer = readUtf8(root + "sport/soccer/client/SoccerClient.java");
+        for (String action : new String[]{"attack", "use", "active"}) {
+            int start = soccer.indexOf("boolean " + action + "(MinecraftClient mc)");
+            assertTrue(start >= 0 && soccer.substring(start, soccer.indexOf("return false;", start))
+                    .contains("!acceptsInput(mc.player)"), action);
+        }
+        assertTrue(soccer.contains("boolean blocked = !acceptsInput(mc.player)"));
+        String hud = readUtf8(root + "core/client/BallSportsHud.java");
+        int priority = hud.indexOf("HockeyClient.prefersHockeyHud(client)");
+        assertTrue(priority >= 0 && priority < hud.indexOf("drawMatchStaminaBar(")
+                && priority < hud.indexOf("SoccerHud.render("));
+        String held = readUtf8(root + "mixin/HeldItemRendererMixin.java");
+        int skip = held.indexOf("YsmBridge.hasExplicitYsmModel(entity)");
+        assertTrue(skip >= 0 && skip < held.indexOf(".applyFirstPersonStick("));
+    }
+
+    @Test
     void coreAndOptionalMixinConfigsKeepStrictDefaults() throws IOException {
         String coreJson = readUtf8("common/src/main/resources/ballsports.mixins.json");
         assertTrue(coreJson.contains("\"required\": true"), "core mixins must stay required=true");

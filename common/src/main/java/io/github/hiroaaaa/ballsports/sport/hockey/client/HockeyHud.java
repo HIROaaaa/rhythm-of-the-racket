@@ -23,11 +23,12 @@ public final class HockeyHud {
         }
         boolean holding = HockeyClient.isHoldingStick(mc);
         HockeyPuckEntity puck = HockeyClient.cachedPuck(mc);
-        if (!holding && puck == null) {
+        if (!holding && !mc.player.getMainHandStack().isEmpty()) {
             return false;
         }
-        if (!holding && puck.squaredDistanceTo(mc.player) > 14.0 * 14.0) {
-            return false;
+        if (!holding && (puck == null || puck.squaredDistanceTo(mc.player) > 14.0 * 14.0)) {
+            if (!HockeyClient.prefersHockeyHud(mc)) return false;
+            puck = null;
         }
 
         boolean hasArmor = mc.player.getArmor() > 0;
@@ -35,7 +36,7 @@ public final class HockeyHud {
         int barX = centerX - BAR_W / 2;
         int barY = bottomY - 12;
 
-        if (HockeyClient.isCharging()) {
+        if (holding && HockeyClient.isCharging()) {
             float ratio = HockeyClient.chargeRatio();
             boolean isShot = HockeyClient.isChargingShot();
             boolean isSlap = HockeyClient.isSlapshotWindup();

@@ -27,7 +27,7 @@ public final class SoccerHud {
         }
         SoccerBallEntity ball = SoccerClient.cachedHudBall(mc);
         boolean holding = Soccer.isSoccerItem(mc.player);
-        if (ball == null && !holding) {
+        if (!holding && (ball == null || !mc.player.getMainHandStack().isEmpty())) {
             return false;
         }
         if (ball != null && !holding) {

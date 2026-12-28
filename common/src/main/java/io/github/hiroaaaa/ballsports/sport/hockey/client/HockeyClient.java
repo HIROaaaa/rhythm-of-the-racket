@@ -60,6 +60,7 @@ public final class HockeyClient {
     private static boolean burstActiveNow;
 
     private static HockeyPuckEntity cachedPuck;
+    private static boolean skatingOnIce;
 
     private HockeyClient() {
     }
@@ -128,6 +129,7 @@ public final class HockeyClient {
         pokeCooldownClient = 0;
         scrapeSoundCooldown = 0;
         cachedPuck = null;
+        skatingOnIce = false;
         STAMINA.reset();
         clientStaminaLimited = true;
         lastSyncedSkateMode = HockeySpeedPolicy.SKATE_MODE_OFF;
@@ -211,6 +213,10 @@ public final class HockeyClient {
     public static float staminaAlpha() { return clientStaminaLimited ? STAMINA.hudAlpha() : 0.0F; }
     public static boolean isStaminaExhausted() { return STAMINA.isExhaustedLocked(); }
     public static boolean isBurstSkating() { return burstActiveNow; }
+
+    public static boolean prefersHockeyHud(MinecraftClient mc) {
+        return isHoldingStick(mc) || (skatingOnIce && mc.player.getMainHandStack().isEmpty());
+    }
 
     public static boolean isHoldingStick(MinecraftClient mc) {
         return mc != null && mc.player != null
@@ -455,6 +461,7 @@ public final class HockeyClient {
     private static void tickSkatingAndStop(MinecraftClient mc) {
         BlockPos under = BlockPos.ofFloored(mc.player.getX(), mc.player.getY() - 0.15, mc.player.getZ());
         boolean onHockeyIce = mc.world.isChunkLoaded(under) && mc.world.getBlockState(under).isOf(Hockey.ICE_BLOCK);
+        skatingOnIce = onHockeyIce;
         boolean inRink = onHockeyIce || Hockey.isPlayerInRink(mc.player);
         float fwd = mc.player.input != null ? mc.player.input.movementForward : 0.0F;
         // MC movementSideways: +1 = A (left), -1 = D (right); policy expects +1 = right

@@ -120,6 +120,10 @@ public class HeldItemRendererMixin {
 		boolean isToyHammer = io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(item);
 		boolean isHockeyStick = item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
 		if (isHockeyStick && entity instanceof AbstractClientPlayerEntity) {
+			if (io.github.hiroaaaa.ballsports.core.util.YsmBridge.hasExplicitYsmModel(entity)) {
+				this.ballsports$renderItemPushStack.push(Boolean.FALSE);
+				return;
+			}
 			boolean fp = mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
 					|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND;
 			boolean tp = mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND

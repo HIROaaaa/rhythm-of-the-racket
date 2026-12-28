@@ -1029,6 +1029,8 @@ public final class BallSportsClient {
 		if (ThirdPartyHudSuppressor.isCachedFrameActive()
 				|| MaidVoiceSubtitleOverlay.hasActiveSubtitle(mc)
 				|| !io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.trackedClientBoards().isEmpty()
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.prefersHockeyHud(mc)
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.cachedPuck(mc) != null
 				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.cachedHudBall(mc) != null
 				|| io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.getHudMachine(mc) != null
 				|| mc.player.getVehicle() != null
