@@ -14,7 +14,7 @@ import java.util.function.ToIntFunction;
 final class GuideLayout {
     // Drawn at 80% on each 124 by 156 paper inset.
     static final int WIDTH = 155, HEIGHT = 195;
-    static final int CHAPTER_COUNT = 19;
+    static final int CHAPTER_COUNT = 20;
     static final int LINK_PAGE_COL_W = 20;
     static final String PREFIX = "guide.ballsports.";
     enum Kind { TITLE, TAG, HEADER, BODY, LINK, GRID, ITEMS }
@@ -38,6 +38,7 @@ final class GuideLayout {
     }
 
     final List<List<Row>> pages = new ArrayList<List<Row>>();
+    final int indexSpread, linkWidth;
     final int[] starts = new int[CHAPTER_COUNT + 1];
     private final Function<String, String> translate;
     private final ToIntFunction<String> width;
@@ -49,6 +50,7 @@ final class GuideLayout {
         this.translate = translate;
         this.width = width;
         this.line = fontHeight + 3;
+        linkWidth = Math.max(LINK_PAGE_COL_W, width.applyAsInt("888") + 2);
 
         // Cover & quickstart page (Spread 0, Left)
         title("cover.title");
@@ -60,13 +62,14 @@ final class GuideLayout {
         body("preface.b2");
         body("preface.tip");
 
-        // Table of contents (starts cleanly on Page 2 / Spread 0 Right)
+        // Wider fonts can push the preface onto a second page.
         pageBreak();
+        indexSpread = pages.size() / 2;
         title("toc.title");
         group("general", 1);
-        group("sports", 2, 3, 4, 5, 6, 7, 8, 9);
-        group("board", 10, 11, 12, 13, 14, 15, 16, 17);
-        group("arcade", 18, 19);
+        group("sports", 2, 3, 4, 5, 6, 7, 8, 9, 10);
+        group("board", 11, 12, 13, 14, 15, 16, 17, 18);
+        group("arcade", 19, 20);
         body("toc.hint");
 
         chapters();
@@ -107,7 +110,7 @@ final class GuideLayout {
 
     private void wrap(Kind kind, String key, int link) {
         int indent = (kind == Kind.BODY || kind == Kind.LINK) ? 6 : (kind == Kind.HEADER ? 5 : (kind == Kind.TAG ? 3 : 0));
-        int rightPad = (kind == Kind.LINK) ? LINK_PAGE_COL_W : (kind == Kind.TAG ? 3 : 0);
+        int rightPad = (kind == Kind.LINK) ? linkWidth : (kind == Kind.TAG ? 3 : 0);
         int maxTextW = WIDTH - indent - rightPad;
         int startPendingIdx = pending.size();
         String[] paragraphs = translate.apply(key).split("\\n");
@@ -275,7 +278,7 @@ final class GuideLayout {
         items("cues");
         body("c8.items_note");
 
-        // 9. Soccer (Sandbox / 3v3 / Penalty Shootout)
+        // 9. Soccer (Sandbox / 3v3 / 5v5 / Penalty Shootout)
         chapter(9);
         title("c9.title");
         fourSections("c9", "tier.mixed");
@@ -283,79 +286,90 @@ final class GuideLayout {
         recipe("recipe.soccer_ball");
         recipe("recipe.soccer_pitch_builder");
 
-        // 10. Automatic Mahjong — four base rules
+        // 10. Ice Hockey
         chapter(10);
         title("c10.title");
-        fourSections("c10", "tier.basic");
+        fourSections("c10", "tier.mixed");
+        recipeHeader();
+        recipe("recipe.hockey_ice");
+        recipe("recipe.hockey_board");
+        recipe("recipe.hockey_stick");
+        recipe("recipe.hockey_puck");
+        recipe("recipe.hockey_rink_builder");
+
+        // 11. Automatic Mahjong — four base rules
+        chapter(11);
+        title("c11.title");
+        fourSections("c11", "tier.basic");
         recipeHeader();
         recipe("recipe.mahjong_table");
         recipe("recipe.mahjong_parlor");
 
-        // 11. Spirit Riichi (Advanced Mahjong preset)
-        chapter(11);
+        // 12. Spirit Riichi (Advanced Mahjong preset)
+        chapter(12);
         wrap(Kind.TITLE, "screen.ballsports.mahjong.rule.spirit_riichi", 0);
-        fourSections("c11", "tier.adv");
-        header("c11.skills.title");
+        fourSections("c12", "tier.adv");
+        header("c12.skills.title");
         for (MahjongSkill skill : MahjongSkill.values()) {
             wrap(Kind.HEADER, skill.key(), 0);
             wrap(Kind.BODY, skill.key() + ".desc", 0);
         }
 
-        // 12. Mahjong — Maid integration & item wagering
-        chapter(12);
-        title("c12.title");
-        fourSections("c12", "tier.adv");
-
-        // 13. Xiangqi (Chinese Chess)
+        // 13. Mahjong — Maid integration & item wagering
         chapter(13);
         title("c13.title");
-        fourSections("c13", "tier.mixed");
-        recipeHeader();
-        recipe("recipe.xiangqi_table");
-        recipe("recipe.xiangqi_parlor");
+        fourSections("c13", "tier.adv");
 
-        // 14. Card Table — six card games
+        // 14. Xiangqi (Chinese Chess)
         chapter(14);
         title("c14.title");
         fourSections("c14", "tier.mixed");
         recipeHeader();
+        recipe("recipe.xiangqi_table");
+        recipe("recipe.xiangqi_parlor");
+
+        // 15. Card Table — six card games
+        chapter(15);
+        title("c15.title");
+        fourSections("c15", "tier.mixed");
+        recipeHeader();
         recipe("recipe.card_table");
         recipe("recipe.card_parlor");
 
-        // 15. Aeroplane Chess (preserves TableHud key guide.ballsports.air.title)
-        chapter(15);
-        title("air.title");
-        fourSections("c15", "tier.mixed");
-
-        // 16. Monopoly (preserves TableHud key guide.ballsports.mono.title)
+        // 16. Aeroplane Chess (preserves TableHud key guide.ballsports.air.title)
         chapter(16);
-        title("mono.title");
+        title("air.title");
         fourSections("c16", "tier.mixed");
 
-        // 17. Starlight Party (preserves TableHud key guide.ballsports.party.title)
+        // 17. Monopoly (preserves TableHud key guide.ballsports.mono.title)
         chapter(17);
-        title("party.title");
+        title("mono.title");
         fourSections("c17", "tier.mixed");
-        header("c17.games.title");
+
+        // 18. Starlight Party (preserves TableHud key guide.ballsports.party.title)
+        chapter(18);
+        title("party.title");
+        fourSections("c18", "tier.mixed");
+        header("c18.games.title");
         for (int i = 0; i < 13; i++) {
             wrap(Kind.HEADER, "party.ballsports.game" + i, 0);
             wrap(Kind.BODY, "party.ballsports.hint" + i, 0);
         }
 
-        // 18. Carnival Whac-A-Mole
-        chapter(18);
-        title("c18.title");
-        fourSections("c18", "tier.basic");
+        // 19. Carnival Whac-A-Mole
+        chapter(19);
+        title("c19.title");
+        fourSections("c19", "tier.basic");
         recipeHeader();
         recipe("recipe.toy_hammer_red");
         recipe("recipe.toy_hammer_gold");
         recipe("recipe.whac_a_mole_machine");
         recipe("recipe.whac_stall_builder");
 
-        // 19. Mole Roulette
-        chapter(19);
-        title("c19.title");
-        fourSections("c19", "tier.mixed");
+        // 20. Mole Roulette
+        chapter(20);
+        title("c20.title");
+        fourSections("c20", "tier.mixed");
         recipeHeader();
         recipe("recipe.mole_roulette_machine");
     }

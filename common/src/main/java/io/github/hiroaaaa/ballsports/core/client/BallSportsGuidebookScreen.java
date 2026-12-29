@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
+import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
@@ -12,6 +13,7 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 
@@ -87,7 +89,7 @@ public class BallSportsGuidebookScreen extends Screen {
 				.dimensions(this.x0 + BOOK_W - 40, this.y0 + BOOK_H - 25, 22, 16)
 				.build());
 		this.indexBtn = this.addDrawableChild(ButtonWidget.builder(
-						Text.translatable("guide.ballsports.btn.index"), b -> setSpread(0))
+						Text.translatable("guide.ballsports.btn.index"), b -> setSpread(book.indexSpread))
 				.dimensions(this.x0 + (BOOK_W / 2) - 24, this.y0 + BOOK_H - 25, 48, 16)
 				.build());
 
@@ -108,7 +110,7 @@ public class BallSportsGuidebookScreen extends Screen {
 	private void updateNavButtons() {
 		this.prevBtn.active = this.spread > 0;
 		this.nextBtn.active = this.spread < spreads - 1;
-		this.indexBtn.visible = this.spread > 0;
+		this.indexBtn.visible = this.spread != book.indexSpread;
 	}
 
 	@Override
@@ -139,7 +141,7 @@ public class BallSportsGuidebookScreen extends Screen {
 			return true;
 		}
 		if (keyCode == 268 || keyCode == 259) {
-			setSpread(0);
+			setSpread(book.indexSpread);
 			return true;
 		}
 		return super.keyPressed(keyCode, scanCode, modifiers);
@@ -274,6 +276,10 @@ public class BallSportsGuidebookScreen extends Screen {
 				break;
 		}
 		ctx.drawText(textRenderer, row.text, row.x, top, color, false);
+	}
+
+	private static ItemStack guideItem(String path, int count) {
+		return new ItemStack(Registries.ITEM.get(BallSportsMod.id(path)), count);
 	}
 
 	private ItemStack[] illustrations(String key) {
@@ -504,6 +510,31 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(Items.WHITE_CONCRETE), new ItemStack(Items.STRING), new ItemStack(Items.WHITE_CONCRETE),
 				new ItemStack(Items.IRON_BARS), ItemStack.EMPTY, new ItemStack(Items.IRON_BARS),
 				new ItemStack(Soccer.PITCH_BUILDER)};
+			case "recipe.hockey_ice": return new ItemStack[]{
+				new ItemStack(Items.PACKED_ICE), new ItemStack(Items.PACKED_ICE), ItemStack.EMPTY,
+				new ItemStack(Items.SNOW_BLOCK), new ItemStack(Items.SNOW_BLOCK), ItemStack.EMPTY,
+				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
+				guideItem("hockey_ice", 4)};
+			case "recipe.hockey_board": return new ItemStack[]{
+				new ItemStack(Items.WHITE_CONCRETE), new ItemStack(Items.WHITE_CONCRETE), new ItemStack(Items.WHITE_CONCRETE),
+				new ItemStack(Items.IRON_NUGGET), ItemStack.EMPTY, new ItemStack(Items.IRON_NUGGET),
+				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
+				guideItem("hockey_board", 4)};
+			case "recipe.hockey_stick": return new ItemStack[]{
+				ItemStack.EMPTY, ItemStack.EMPTY, new ItemStack(Items.STICK),
+				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
+				new ItemStack(Items.PAPER), new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY,
+				guideItem("hockey_stick", 1)};
+			case "recipe.hockey_puck": return new ItemStack[]{
+				ItemStack.EMPTY, new ItemStack(Items.BLACK_DYE), ItemStack.EMPTY,
+				new ItemStack(Items.BLACK_DYE), new ItemStack(Items.DRIED_KELP), new ItemStack(Items.BLACK_DYE),
+				ItemStack.EMPTY, new ItemStack(Items.BLACK_DYE), ItemStack.EMPTY,
+				guideItem("hockey_puck", 2)};
+			case "recipe.hockey_rink_builder": return new ItemStack[]{
+				guideItem("hockey_board", 1), new ItemStack(Items.IRON_BARS), guideItem("hockey_board", 1),
+				guideItem("hockey_ice", 1), guideItem("hockey_puck", 1), guideItem("hockey_ice", 1),
+				new ItemStack(Items.RED_CONCRETE), guideItem("hockey_stick", 1), new ItemStack(Items.RED_CONCRETE),
+				guideItem("hockey_rink_builder", 1)};
 			case "cues": return new ItemStack[]{
 				new ItemStack(ModBlocks.SNOOKER_TABLE_ITEM), new ItemStack(ModItems.BILLIARDS_REST_CUE), new ItemStack(ModItems.BILLIARDS_HALL_BUILDER)};
 			default: throw new IllegalArgumentException(key);
