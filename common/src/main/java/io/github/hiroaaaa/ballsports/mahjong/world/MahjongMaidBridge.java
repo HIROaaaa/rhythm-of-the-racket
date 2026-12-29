@@ -40,6 +40,10 @@ public interface MahjongMaidBridge {
 
     boolean canInviteMaid(Entity entity, PlayerEntity requester);
 
+    default boolean hasNearbyWrongTaskMaid(net.minecraft.server.world.ServerWorld world, BlockPos tablePos, PlayerEntity requester) {
+        return false;
+    }
+
     String getMaidDisplayName(Entity entity);
 
     double getMaidSeatYOffset(Entity entity);
@@ -86,6 +90,11 @@ public interface MahjongMaidBridge {
     static boolean tryCanInvite(Entity entity, PlayerEntity requester) {
         MahjongMaidBridge b = Registry.bridge;
         return b != null && entity != null && b.isAvailable() && b.canInviteMaid(entity, requester);
+    }
+
+    static boolean tryHasNearbyWrongTaskMaid(net.minecraft.server.world.ServerWorld world, BlockPos tablePos, PlayerEntity requester) {
+        MahjongMaidBridge b = Registry.bridge;
+        return b != null && world != null && tablePos != null && b.isAvailable() && b.hasNearbyWrongTaskMaid(world, tablePos, requester);
     }
 
     static String tryGetDisplayName(Entity entity) {

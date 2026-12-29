@@ -38,6 +38,31 @@ class VolleyControlsTest {
         assertTrue(maidSpike(true,.21));
     }
 
+    @Test void baselineSpikeServeCanClearTheNetAtBothCourtSizes() {
+        for (double net : new double[]{8, 9}) for (double start : new double[]{2.65, 3.6, 4.15}) {
+            double previous = 0;
+            for (int power=1;power<=9;power++) {
+                Flight flight = spikeServe(power/9.0,0,start-2.4);
+                double x = 0, y = start, vx = flight.speed, vy = flight.lift;
+                boolean crossed = false;
+                while (y>.13) {
+                    if (x<net && x+vx>=net) {
+                        assertTrue(y + (net-x)/vx*vy > 2.4);
+                        crossed = true;
+                    }
+                    if (y+vy<=.13) {
+                        double landing = x+vx*(.13-y)/vy;
+                        assertTrue(crossed && landing>net && landing<net*2);
+                        assertTrue(landing>previous);
+                        previous = landing;
+                    }
+                    x+=vx; y+=vy;
+                    vx*=DRAG; vy=vy*DRAG-GRAVITY;
+                }
+            }
+        }
+    }
+
     @Test void fullSpeedSweepHitsMeshOrLandsAcrossNet() {
         for (boolean alongX : new boolean[]{true,false}) for (double start : new double[]{2,2.4,4.4}) {
             double x=-1.7, y=start;

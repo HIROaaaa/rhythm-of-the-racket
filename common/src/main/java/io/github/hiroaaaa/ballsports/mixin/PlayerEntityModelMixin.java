@@ -111,11 +111,12 @@ public class PlayerEntityModelMixin {
 		}
 		BallSportsModelPose.PoseState st = BallSportsModelPose.stateFor(player.getUuid());
 		float tickDelta = MinecraftClient.getInstance().getTickDelta();
-		if (VolleyClient.apply(player, model) || io.github.hiroaaaa.ballsports.card.client.RoundScreen.pose(player, model, tickDelta)
+		if (VolleyClient.apply(player,model) || io.github.hiroaaaa.ballsports.card.client.RoundScreen.pose(player,model,tickDelta)
 				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientAnimator.posePlayer(player, model, tickDelta)
 				|| io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.posePlayer(player, model, tickDelta)
-				|| BattingRenderer.apply(player, model, tickDelta)
-				|| BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)) {
+				|| BattingRenderer.apply(player, model, tickDelta) || BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)
+				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerPlayerAnimator.apply(player, model, tickDelta)
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.applyPlayerPose(player, model, tickDelta)) {
 			this.ballsports$billiardsPivotsDirty = true;
 			BallSportsModelPose.clearModelBendsIfNeeded(st,
 					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg);

@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.whacamole;
 import io.github.hiroaaaa.ballsports.core.util.BlockEntityRenderBounds;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
+import io.github.hiroaaaa.ballsports.core.BlockEntitySync;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.whacamole.core.MaidActionState;
 import io.github.hiroaaaa.ballsports.whacamole.core.MoleType;
@@ -61,7 +62,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
     private BlockPos partnerPos;
     private boolean isSecondaryPkMachine = false;
     private int maidTier = 2;
-    private int lastSyncedTick = -1;
+    private long lastSyncedTick = -1L;
     private int resultDisplayTicks = 0;
     private boolean noSpotWarned = false;
     private String lastSummaryKey = "";
@@ -184,7 +185,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
     }
 
     public void tryStartGame(ServerPlayerEntity starter) {
-        if (!(world instanceof ServerWorld)) {
+        if (!(world instanceof ServerWorld) || !starter.isAlive() || starter.isSpectator()) {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
@@ -192,26 +193,17 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
             return;
         }
 
-        // If a neighboring PK partner is already running and waiting for a player B in PK_PVP, join it cleanly!
-        WhacAMoleMachineBlockEntity waitingPartner = findAdjacentPartner(sw);
-        if (waitingPartner != null && waitingPartner.engine.isRunning()
-                && waitingPartner.engine.getMode() == WhacGameMode.PK_PVP
-                && waitingPartner.playerB == null && !starter.getUuid().equals(waitingPartner.playerA)) {
-            waitingPartner.playerB = starter.getUuid();
-            this.selectedMode = WhacGameMode.PK_PVP;
-            this.isSecondaryPkMachine = true;
-            this.partnerPos = waitingPartner.pos;
-            this.playerA = starter.getUuid();
-            this.playerB = waitingPartner.playerA;
-            this.maidId = null;
-            this.engine.start(WhacGameMode.PK_PVP);
-            this.resultDisplayTicks = 0;
-            this.maidAi.reset();
-            WhacAMoleServer.track(this);
-            playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 0.55F, 1.25F);
+        WhacAMoleMachineBlockEntity waitingPartner = findAdjacentPartner(sw, true);
+        if (waitingPartner != null) {
+            if (starter.getUuid().equals(waitingPartner.playerA)
+                    || !isPlayerInRange(sw, waitingPartner.playerA, waitingPartner.pos)) {
+                starter.sendMessage(Text.translatable("message.ballsports.whac.partner_busy").formatted(Formatting.YELLOW), true);
+                return;
+            }
+            waitingPartner.beginRound(WhacGameMode.PK_PVP, waitingPartner.playerA, starter.getUuid(), null, pos, false);
+            beginRound(WhacGameMode.PK_PVP, starter.getUuid(), waitingPartner.playerA, null, waitingPartner.pos, true);
+            notifyPlayer(sw, playerB, "message.ballsports.whac.pk_started", Formatting.GREEN);
             starter.sendMessage(Text.translatable("message.ballsports.whac.pk_joined").formatted(Formatting.GREEN), true);
-            broadcastSync();
-            waitingPartner.broadcastSync();
             return;
         }
 
@@ -234,7 +226,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         }
 
         // Dual-machine PK modes require an adjacent side-by-side machine.
-        WhacAMoleMachineBlockEntity partner = findAdjacentPartner(sw);
+        WhacAMoleMachineBlockEntity partner = findAdjacentPartner(sw, false);
         if (partner == null) {
             starter.sendMessage(Text.translatable("message.ballsports.whac.need_partner").formatted(Formatting.RED), true);
             return;
@@ -247,7 +239,6 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         if (selectedMode == WhacGameMode.PK_PVP) {
             ServerPlayerEntity opponent = findNearbyPlayer(sw, starter.getUuid(), 6.5);
             if (opponent == null) {
-                // Start solo lane waiting for player 2 to right-click the partner machine.
                 beginRound(WhacGameMode.PK_PVP, starter.getUuid(), null, null, partner.pos, false);
                 starter.sendMessage(Text.translatable("message.ballsports.whac.waiting_p2").formatted(Formatting.AQUA), true);
                 return;
@@ -262,7 +253,10 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         // PK_PVM (Player vs Maid)
         Entity maid = WhacAMoleServer.maidBridge.findAvailableMaid(sw, partner.pos, starter);
         if (maid == null) {
-            starter.sendMessage(Text.translatable("message.ballsports.whac.no_maid").formatted(Formatting.YELLOW), true);
+            boolean wrongTask = WhacAMoleServer.maidBridge.hasNearbyWrongTaskMaid(sw, partner.pos, starter);
+            starter.sendMessage(Text.translatable(wrongTask
+                    ? "message.ballsports.maid.wrong_task_hint"
+                    : "message.ballsports.whac.no_maid").formatted(Formatting.YELLOW), true);
             return;
         }
         int tier = WhacAMoleServer.maidBridge.getMaidDifficulty(maid);
@@ -289,7 +283,11 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         this.resultDisplayTicks = 0;
         this.noSpotWarned = false;
         this.maidAi.reset();
-        this.engine.start(mode);
+        if (mode == WhacGameMode.PK_PVP && pB == null) {
+            engine.waitForOpponent();
+        } else {
+            engine.start(mode);
+        }
         WhacAMoleServer.track(this);
         playSoftSound(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 0.50F, 1.15F);
         broadcastMaidPose(MaidActionState.READY, -1, 0);
@@ -298,6 +296,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
     }
 
     public static void tickServer(World world, BlockPos pos, BlockState state, WhacAMoleMachineBlockEntity be) {
+        if (!be.engine.isRunning() && be.resultDisplayTicks == 0) return;
         if (!(world instanceof ServerWorld) || !world.isChunkLoaded(pos)) {
             return;
         }
@@ -312,7 +311,6 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
             return;
         }
 
-        WhacAMoleServer.track(be);
         long nowTick = sw.getTime();
         boolean prevFever = be.engine.isFever();
 
@@ -332,7 +330,16 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
             }
         }
 
-        // Advance simulation clock & spawning
+        if (be.engine.isWaitingForOpponent()) {
+            WhacAMoleMachineBlockEntity other = be.getPartner(sw);
+            if (other == null || other.isRunning() || be.engine.tick(nowTick)) {
+                be.abortGame("message.ballsports.whac.aborted");
+            } else if (nowTick - be.lastSyncedTick >= 20L) {
+                be.broadcastSync();
+            }
+            return;
+        }
+
         boolean finished = be.engine.tick(nowTick);
 
         if (!prevFever && be.engine.isFever()) {
@@ -358,8 +365,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         }
 
         // Periodic compact sync (every 2 ticks = 10Hz) keeps animations crisp and light.
-        if (nowTick - be.lastSyncedTick >= SYNC_INTERVAL_TICKS) {
-            be.lastSyncedTick = (int) nowTick;
+        if (be.engine.isRunning() && nowTick - be.lastSyncedTick >= SYNC_INTERVAL_TICKS) {
             be.broadcastSync();
         }
     }
@@ -535,17 +541,21 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         WhacAMoleMachineBlockEntity partner = partnerPos != null && sw.isChunkLoaded(partnerPos)
                 ? getPartner(sw) : null;
 
-        // Avoid double-reporting PK result: only primary machine prints comparison once both end.
-        if (mode.isDualMachinePk() && partner != null && !isSecondaryPkMachine) {
-            int oppScore = partner.engine.getScore();
-            if (partner.engine.isRunning()) {
-                partner.engine.stop();
-                partner.releaseMaid(sw);
-                partner.resultDisplayTicks = RESULT_DISPLAY_TICKS;
-                partner.lastResultScoreA = oppScore;
-                partner.lastResultScoreB = myScore;
-                partner.broadcastSync();
+        // Either block can tick first. Settle both lanes through the primary exactly once.
+        if (mode.isDualMachinePk()) {
+            if (partner == null || !pos.equals(partner.partnerPos) || isSecondaryPkMachine == partner.isSecondaryPkMachine
+                    || partner.engine.getMode() != mode || partner.engine.isWaitingForOpponent()) {
+                abortGame(null);
+                return;
             }
+            if (isSecondaryPkMachine) {
+                partner.settleRound(sw);
+                return;
+            }
+            int oppScore = partner.engine.getScore();
+            partner.resultDisplayTicks = RESULT_DISPLAY_TICKS;
+            partner.lastResultScoreA = oppScore;
+            partner.lastResultScoreB = myScore;
             lastResultScoreA = myScore;
             lastResultScoreB = oppScore;
             resultDisplayTicks = RESULT_DISPLAY_TICKS;
@@ -572,7 +582,8 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
                             collectHumanParticipants(), SUBTITLE_RADIUS, false, true);
                 }
             }
-        } else if (!mode.isDualMachinePk()) {
+            partner.finishLane(sw);
+        } else {
             lastResultScoreA = myScore;
             lastResultScoreB = 0;
             resultDisplayTicks = RESULT_DISPLAY_TICKS;
@@ -583,9 +594,17 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         // Restrained celebratory chime (volume <= 0.65F).
         playSoftSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 0.55F, 1.25F);
         spawnWorldParticles(sw, ParticleTypes.HAPPY_VILLAGER, pos.getX() + 0.5, pos.getY() + 1.2, pos.getZ() + 0.5, 16, 0.45, 0.30, 0.45);
+        finishLane(sw);
+    }
+
+    private void finishLane(ServerWorld sw) {
         engine.stop();
         releaseMaid(sw);
         WhacAMoleServer.untrack(this);
+        partnerPos = null;
+        isSecondaryPkMachine = false;
+        playerA = null;
+        playerB = null;
         markDirty();
         broadcastSync();
     }
@@ -607,30 +626,17 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
-        if (engine.isRunning()) {
+        if (engine.isRunning() && msgKey != null) {
             notifyHumans(msgKey, Formatting.YELLOW);
         }
-        engine.stop();
-        releaseMaid(sw);
-        WhacAMoleServer.untrack(this);
         if (partnerPos != null && sw.isChunkLoaded(partnerPos)) {
             WhacAMoleMachineBlockEntity partner = getPartner(sw);
             if (partner != null && partner != this && partner.engine.isRunning()
                     && pos.equals(partner.partnerPos)) {
-                partner.engine.stop();
-                partner.releaseMaid(sw);
-                partner.partnerPos = null;
-                partner.isSecondaryPkMachine = false;
-                WhacAMoleServer.untrack(partner);
-                partner.broadcastSync();
+                partner.finishLane(sw);
             }
         }
-        partnerPos = null;
-        isSecondaryPkMachine = false;
-        playerA = null;
-        playerB = null;
-        markDirty();
-        broadcastSync();
+        finishLane(sw);
     }
 
     public void onMachineDestroyed() {
@@ -648,7 +654,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         }
     }
 
-    private WhacAMoleMachineBlockEntity findAdjacentPartner(ServerWorld sw) {
+    private WhacAMoleMachineBlockEntity findAdjacentPartner(ServerWorld sw, boolean waitingOnly) {
         Direction myFacing = facing();
         Direction left = myFacing.rotateYCounterclockwise();
         Direction right = myFacing.rotateYClockwise();
@@ -661,7 +667,8 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
                 BlockEntity be = sw.getBlockEntity(cand);
                 if (be instanceof WhacAMoleMachineBlockEntity) {
                     WhacAMoleMachineBlockEntity other = (WhacAMoleMachineBlockEntity) be;
-                    if (other.facing() == myFacing) {
+                    if (other.facing() == myFacing && (!waitingOnly
+                            || (other.engine.isWaitingForOpponent() && pos.equals(other.partnerPos)))) {
                         return other;
                     }
                 }
@@ -699,7 +706,7 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
             return false;
         }
         ServerPlayerEntity p = sw.getServer().getPlayerManager().getPlayer(pid);
-        if (p == null || p.isDisconnected() || p.getWorld() != sw) {
+        if (p == null || p.isDisconnected() || p.getWorld() != sw || !p.isAlive() || p.isSpectator()) {
             return false;
         }
         return p.squaredDistanceTo(Vec3d.ofCenter(pos)) <= WhacAMoleEngine.MAX_PLAY_DISTANCE_SQ;
@@ -796,14 +803,15 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
+        lastSyncedTick = sw.getTime();
         int partnerScore = 0;
         if (partnerPos != null && sw.isChunkLoaded(partnerPos)) {
             WhacAMoleMachineBlockEntity p = getPartner(sw);
             if (p != null) {
-                partnerScore = p.engine.isRunning() ? p.engine.getScore() : lastResultScoreB;
+                if (p.engine.isRunning() && pos.equals(p.partnerPos)) partnerScore = p.engine.getScore();
             }
         } else {
-            partnerScore = lastResultScoreB;
+            if (!engine.isRunning()) partnerScore = lastResultScoreB;
         }
         final int scoreAOut = engine.isRunning() ? engine.getScore() : lastResultScoreA;
         final int scoreBOut = partnerScore;
@@ -820,54 +828,42 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         final int maidActId = maidAi.getActionState().getId();
         final int maidHole = maidAi.getTargetHole();
 
-        Vec3d center = Vec3d.ofCenter(pos);
-        for (ServerPlayerEntity player : sw.getPlayers()) {
-            if (player.isDisconnected() || player.squaredDistanceTo(center) > SYNC_RADIUS_SQ) {
-                continue;
+        BallSportsServices.PLATFORM.sendToPlayers(BlockEntitySync.nearby(sw, pos, SYNC_RADIUS_SQ, null), WhacAMoleNet.S2C_SYNC, buf -> {
+            buf.writeBlockPos(pos);
+            buf.writeBoolean(runningOut);
+            buf.writeByte(modeOut.getId());
+            buf.writeByte(phaseOut.getId());
+            buf.writeVarInt(remOut);
+            buf.writeVarInt(scoreAOut);
+            buf.writeVarInt(scoreBOut);
+            buf.writeVarInt(comboOut);
+            buf.writeVarInt(maxComboOut);
+            buf.writeVarInt(resTicksOut);
+            buf.writeBoolean(feverOut);
+            buf.writeInt(maidEntId);
+            buf.writeByte(maidActId);
+            buf.writeByte(maidHole);
+            for (int i = 0; i < WhacAMoleEngine.GRID_SIZE; i++) {
+                WhacHoleState h = engine.getHole(i);
+                buf.writeByte(h.stage.getId());
+                buf.writeByte(h.type.getId());
+                buf.writeBoolean(h.helmetOn);
+                buf.writeByte(Math.min(127, h.stateTicks));
+                buf.writeByte(Math.min(127, h.stayDuration));
+                buf.writeByte(Math.min(127, h.helmetFlyTicks));
             }
-            BallSportsServices.PLATFORM.sendToPlayer(player, WhacAMoleNet.S2C_SYNC, buf -> {
-                buf.writeBlockPos(pos);
-                buf.writeBoolean(runningOut);
-                buf.writeByte(modeOut.getId());
-                buf.writeByte(phaseOut.getId());
-                buf.writeVarInt(remOut);
-                buf.writeVarInt(scoreAOut);
-                buf.writeVarInt(scoreBOut);
-                buf.writeVarInt(comboOut);
-                buf.writeVarInt(maxComboOut);
-                buf.writeVarInt(resTicksOut);
-                buf.writeBoolean(feverOut);
-                buf.writeInt(maidEntId);
-                buf.writeByte(maidActId);
-                buf.writeByte(maidHole);
-                for (int i = 0; i < WhacAMoleEngine.GRID_SIZE; i++) {
-                    WhacHoleState h = engine.getHole(i);
-                    buf.writeByte(h.stage.getId());
-                    buf.writeByte(h.type.getId());
-                    buf.writeBoolean(h.helmetOn);
-                    buf.writeByte(Math.min(127, h.stateTicks));
-                    buf.writeByte(Math.min(127, h.stayDuration));
-                    buf.writeByte(Math.min(127, h.helmetFlyTicks));
-                }
-            });
-        }
+        });
     }
 
     private void sendHitFx(ServerWorld sw, int holeIndex, int outcomeOrd, int delta, int comboAfter, int attackerId) {
-        Vec3d center = Vec3d.ofCenter(pos);
-        for (ServerPlayerEntity player : sw.getPlayers()) {
-            if (player.isDisconnected() || player.squaredDistanceTo(center) > SYNC_RADIUS_SQ) {
-                continue;
-            }
-            BallSportsServices.PLATFORM.sendToPlayer(player, WhacAMoleNet.S2C_HIT_FX, buf -> {
-                buf.writeBlockPos(pos);
-                buf.writeByte(holeIndex);
-                buf.writeByte(outcomeOrd);
-                buf.writeVarInt(delta);
-                buf.writeVarInt(comboAfter);
-                buf.writeInt(attackerId);
-            });
-        }
+        BallSportsServices.PLATFORM.sendToPlayers(BlockEntitySync.nearby(sw, pos, SYNC_RADIUS_SQ, null), WhacAMoleNet.S2C_HIT_FX, buf -> {
+            buf.writeBlockPos(pos);
+            buf.writeByte(holeIndex);
+            buf.writeByte(outcomeOrd);
+            buf.writeVarInt(delta);
+            buf.writeVarInt(comboAfter);
+            buf.writeInt(attackerId);
+        });
     }
 
     private void broadcastMaidPose(MaidActionState action, int targetHole, int durationTicks) {
@@ -881,19 +877,13 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
         }
         final int entId = maid.getId();
         final int actId = action.getId();
-        Vec3d center = Vec3d.ofCenter(pos);
-        for (ServerPlayerEntity player : sw.getPlayers()) {
-            if (player.isDisconnected() || player.squaredDistanceTo(center) > SYNC_RADIUS_SQ) {
-                continue;
-            }
-            BallSportsServices.PLATFORM.sendToPlayer(player, WhacAMoleNet.S2C_MAID_POSE, buf -> {
-                buf.writeInt(entId);
-                buf.writeByte(actId);
-                buf.writeByte(targetHole);
-                buf.writeVarInt(durationTicks);
-                buf.writeBlockPos(pos);
-            });
-        }
+        BallSportsServices.PLATFORM.sendToPlayers(BlockEntitySync.nearby(sw, pos, SYNC_RADIUS_SQ, null), WhacAMoleNet.S2C_MAID_POSE, buf -> {
+            buf.writeInt(entId);
+            buf.writeByte(actId);
+            buf.writeByte(targetHole);
+            buf.writeVarInt(durationTicks);
+            buf.writeBlockPos(pos);
+        });
     }
 
     public void applyClientSync(boolean running, int modeId, int phaseId, int remTicks,
@@ -961,6 +951,9 @@ public class WhacAMoleMachineBlockEntity extends BlockEntity {
 
     @Override
     public void markRemoved() {
+        if (world instanceof ServerWorld && isRunning()) {
+            abortGame(null);
+        }
         WhacAMoleServer.untrack(this);
         super.markRemoved();
     }

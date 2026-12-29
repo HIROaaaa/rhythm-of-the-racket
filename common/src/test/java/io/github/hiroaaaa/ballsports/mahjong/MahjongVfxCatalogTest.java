@@ -274,6 +274,24 @@ class MahjongVfxCatalogTest {
     }
 
     @Test
+    void tenpaiDeclarationRejectsRiichiAndFreeChangeModesWithoutDiscarding() {
+        MahjongRuleSettings settings = MahjongRuleSettings.defaults();
+        MahjongGame[] games = {
+            new MahjongGame(new RiichiRule(), settings.withAllowTenpaiChange(false)),
+            new MahjongGame(new HongKongRule(0, 8), settings.withAllowTenpaiChange(true))
+        };
+        for (MahjongGame game : games) {
+            game.startRound(1069L);
+            assertTrue(game.applyAction(PlayerAction.draw(0)).isAccepted());
+            setupBasicHand(game.getHand(0), new int[]{0, 1, 2, 3, 4, 5, 9, 10, 11, 18, 19, 20, 27}, 28);
+            assertFalse(game.applyLockedTenpaiDiscard(0, 28).isAccepted());
+            assertFalse(game.isTenpaiLocked(0));
+            assertEquals(28, game.getHand(0).getDrawnTile());
+            assertEquals(0, game.getCurrentSeat());
+        }
+    }
+
+    @Test
     void testMcrHongKongSichuanTenpaiLockVfxAndLocalNaturalTenpaiEdgeTracker() {
         // 1. 公开报听路径（国标 MCR / 港麻 / 川麻）关闭允许换听时均正常入队 TENPAI_LOCK
         MahjongRuleSettings lockedCfg = MahjongRuleSettings.defaults().withAllowTenpaiChange(false);

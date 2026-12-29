@@ -24,50 +24,76 @@ final class HoldemEquity {
     }
 
     // A larger candidate pool models a tighter range. Rank candidates before dealing future streets.
-    private static List<Integer> opponent(Random rng,long used,List<Integer> board,int candidates) {
-        List<Integer> best=null;
-        double strength=-1;
-        for (int i=0;i<candidates;i++) {
-            int a=draw(rng,used),b=draw(rng,used | (1L<<a));
-            List<Integer> pair=Arrays.asList(a,b);
-            double score=board.isEmpty()?opening(a,b):PokerHands.best(pair,board);
-            if (score>strength) {
-                best=pair;
-                strength=score;
+    private static void pickOpponent(Random rng, long used, int[] boardArr, int boardLen,
+                                     int candidates, int[] outPair, int[] seven, int[] count) {
+        int bestA = 0, bestB = 1;
+        double strength = -1.0;
+        for (int i = 0; i < candidates; i++) {
+            int a = draw(rng, used);
+            int b = draw(rng, used | (1L << a));
+            double score = boardLen == 0
+                    ? opening(a, b)
+                    : PokerHands.bestInt(a, b, boardArr, boardLen, seven, count);
+            if (score > strength) {
+                bestA = a;
+                bestB = b;
+                strength = score;
             }
         }
-        return best;
+        outPair[0] = bestA;
+        outPair[1] = bestB;
     }
 
     static double sample(List<Integer> hero,List<Integer> board,int callers,double loose,int trials,Random rng) {
-        long known=0;
-        for (int c:hero) known|=1L<<c;
-        for (int c:board) known|=1L<<c;
-        double wins=0;
-        List<List<Integer>> opponents=new ArrayList<>();
-        for (int t=0;t<trials;t++) {
-            opponents.clear();
-            long used=known;
-            for (int i=0;i<=callers;i++) {
-                int candidates=i>0?6:rng.nextDouble()<loose?1:8;
-                List<Integer> pair=opponent(rng,used,board,candidates);
-                opponents.add(pair);
-                for (int c:pair) used|=1L<<c;
-            }
-            List<Integer> river=new ArrayList<>(board);
-            while (river.size()<5) {
-                int c=draw(rng,used);
-                used|=1L<<c;
-                river.add(c);
-            }
-            int rank=PokerHands.best(hero,river),ties=1;
-            for (List<Integer> pair:opponents) {
-                int other=PokerHands.best(pair,river);
-                if (other>rank) { ties=0; break; }
-                if (other==rank) ties++;
-            }
-            if (ties>0) wins+=1.0/ties;
+        int h0 = hero.get(0).intValue();
+        int h1 = hero.get(1).intValue();
+        int boardLen = board.size();
+        int[] boardArr = new int[5];
+        long known = (1L << h0) | (1L << h1);
+        for (int i = 0; i < boardLen; i++) {
+            int c = board.get(i).intValue();
+            boardArr[i] = c;
+            known |= 1L << c;
         }
-        return wins/trials;
+        int oppCount = Math.max(0, callers + 1);
+        int[] oppA = new int[oppCount];
+        int[] oppB = new int[oppCount];
+        int[] pairScratch = new int[2];
+        int[] river = new int[5];
+        int[] seven = new int[7];
+        int[] count = new int[15];
+        double wins = 0.0;
+        for (int t = 0; t < trials; t++) {
+            long used = known;
+            for (int i = 0; i < oppCount; i++) {
+                int candidates = i > 0 ? 6 : (rng.nextDouble() < loose ? 1 : 8);
+                pickOpponent(rng, used, boardArr, boardLen, candidates, pairScratch, seven, count);
+                oppA[i] = pairScratch[0];
+                oppB[i] = pairScratch[1];
+                used |= (1L << pairScratch[0]) | (1L << pairScratch[1]);
+            }
+            for (int i = 0; i < boardLen; i++) {
+                river[i] = boardArr[i];
+            }
+            for (int r = boardLen; r < 5; r++) {
+                int c = draw(rng, used);
+                used |= 1L << c;
+                river[r] = c;
+            }
+            int rank = PokerHands.bestInt(h0, h1, river, 5, seven, count);
+            int ties = 1;
+            for (int i = 0; i < oppCount; i++) {
+                int other = PokerHands.bestInt(oppA[i], oppB[i], river, 5, seven, count);
+                if (other > rank) {
+                    ties = 0;
+                    break;
+                }
+                if (other == rank) {
+                    ties++;
+                }
+            }
+            if (ties > 0) wins += 1.0 / ties;
+        }
+        return wins / trials;
     }
 }

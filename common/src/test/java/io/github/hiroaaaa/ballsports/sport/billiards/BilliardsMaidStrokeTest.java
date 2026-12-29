@@ -13,6 +13,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BilliardsMaidStrokeTest {
 	@Test
+	void higherDifficultySettlesSoonerWithoutSkippingTheStroke() {
+		int previous = 80;
+		for (BilliardsDifficulty difficulty : BilliardsDifficulty.values()) {
+			Stroke stroke = new Stroke();
+			stroke.walk();
+			int tick = 0;
+			while (tick < 80 && !stroke.advance(true, true, difficulty)) tick++;
+			assertTrue(tick >= 50 && tick < previous, difficulty.name());
+			assertEquals(Phase.FOLLOW_THROUGH, stroke.phase());
+			previous = tick;
+		}
+	}
+
+	@Test
 	void requiresArrivalAndAlignmentEvenAfterTimeoutOrDisplacement() {
 		Stroke stroke = new Stroke();
 		stroke.walk();

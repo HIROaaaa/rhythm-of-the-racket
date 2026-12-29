@@ -74,6 +74,16 @@ public final class PingPongRallyRules {
 			double relU, double relW, double ballY,
 			double velU, double velW,
 			double tableTopY, double halfAlong, double halfAcross, double ballRadius) {
+		return evaluateInFlightOutOfBounds(awaitingServe, pointResolved, strikerSide, servePhase, receiverTableBounces,
+				relU, relW, ballY, velU, 0.0, velW, tableTopY, halfAlong, halfAcross, ballRadius);
+	}
+
+	public static InFlightOutcome evaluateInFlightOutOfBounds(
+			boolean awaitingServe, boolean pointResolved,
+			int strikerSide, int servePhase, int receiverTableBounces,
+			double relU, double relW, double ballY,
+			double velU, double velY, double velW,
+			double tableTopY, double halfAlong, double halfAcross, double ballRadius) {
 		if (awaitingServe || pointResolved || strikerSide == 0 || receiverTableBounces > 0) {
 			return InFlightOutcome.CONTINUE;
 		}
@@ -103,10 +113,16 @@ public final class PingPongRallyRules {
 			return InFlightOutcome.STRIKER_OOB_FAULT;
 		}
 
-		// 4. 己方非发球半场区间完全坠落至台面以下且位于台外
+		// 4. 己方非发球半场区间完全坠落至台面以下且位于台外（允许底线后低球弧圈/削球向上向前拉起）
 		if (ballY < tableTopY - 0.18
 				&& !isWithinTableXZ(relU, relW, halfAlong, halfAcross, ballRadius + 0.04)) {
-			return InFlightOutcome.STRIKER_OOB_FAULT;
+			boolean risingLowReturnFromOwnEnd = uTowardOpp < -halfAlong
+					&& vTowardOpp > 0.05
+					&& velY > 0.02
+					&& ballY >= tableTopY - 0.85;
+			if (!risingLowReturnFromOwnEnd) {
+				return InFlightOutcome.STRIKER_OOB_FAULT;
+			}
 		}
 
 		return InFlightOutcome.CONTINUE;

@@ -172,6 +172,12 @@ public enum MoleVoice {
     public interface NativeVoiceBridge {
         boolean play(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
                      int durationTicks, int priority, int radius, boolean allowConcealedSilent);
+
+        default boolean playForRecipients(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+                                          int durationTicks, int priority, int radius,
+                                          boolean allowConcealedSilent, java.util.Set<UUID> allowedRecipients) {
+            return play(world, maid, sound, bubbleKey, durationTicks, priority, radius, allowConcealedSilent);
+        }
     }
 
     private static volatile NativeVoiceBridge bridge = (world, maid, sound, bubbleKey,
@@ -296,18 +302,29 @@ public enum MoleVoice {
         if (maid.isSilent() && !allowConcealedSilent) {
             return false;
         }
+        int freqPriority = voice.priority >= HIGH
+                ? io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.PRIORITY_HIGH
+                : (voice.priority >= MEDIUM
+                ? io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.PRIORITY_MEDIUM
+                : io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.PRIORITY_LOW);
+        int baseCd = voice.priority >= CRITICAL ? 0 : (voice.priority >= HIGH ? 20 : 44);
+        java.util.Set<UUID> allowed = io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency
+                .selectRecipients(world, maid, participants, HEARING_RADIUS, freqPriority, baseCd);
+        if (allowed.isEmpty()) {
+            return false;
+        }
         SoundEvent sound = ModSounds.moleVoice(voice);
         boolean played = false;
         if (sound != null) {
             try {
-                played = bridge.play(world, maid, sound, voice.translationKey(),
-                        voice.durationTicks, voice.priority, HEARING_RADIUS, allowConcealedSilent);
+                played = bridge.playForRecipients(world, maid, sound, voice.translationKey(),
+                        voice.durationTicks, voice.priority, HEARING_RADIUS, allowConcealedSilent, allowed);
             } catch (Throwable err) {
                 BallSportsMod.LOGGER.warn("[MoleVoice] 语音触发异常 {}: {}", voice.id, err.toString());
             }
         }
-        MaidVoiceSubtitleRouter.dispatchSubtitleAndChat(
-                world, maid, voice.translationKey(), participants, HEARING_RADIUS, false, true);
+        MaidVoiceSubtitleRouter.dispatchSubtitleAndChatToRecipients(
+                world, maid, voice.translationKey(), participants, HEARING_RADIUS, false, true, allowed);
         return played;
     }
 

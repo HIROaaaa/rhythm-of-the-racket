@@ -1,0 +1,24 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		" W ",
+		"KLK",
+		" W "
+	],
+	"key": {
+		"W": {
+			"item": "minecraft:white_wool"
+		},
+		"K": {
+			"item": "minecraft:black_dye"
+		},
+		"L": {
+			"item": "minecraft:leather"
+		}
+	},
+	"result": {
+		"item": "ballsports:soccer_ball",
+		"count": 1
+	}
+}

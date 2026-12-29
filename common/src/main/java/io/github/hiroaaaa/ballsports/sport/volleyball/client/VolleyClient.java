@@ -129,6 +129,10 @@ public final class VolleyClient {
         return mc.player != null && mc.currentScreen == null && VolleyballEntity.nearby(mc.player) != null;
     }
 
+    public static void selectTier(int nextTier) {
+        tier = VolleyballState.tier(tier, true, nextTier, 0);
+    }
+
     public static boolean keys(MinecraftClient mc) {
         if (!mc.options.useKey.isPressed()) useHeld = false;
         if (!active()) return false;

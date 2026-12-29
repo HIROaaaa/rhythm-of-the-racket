@@ -7,7 +7,9 @@ public enum SportType {
 	PINGPONG(0, "pingpong", 11, Integer.MAX_VALUE),
 	BADMINTON(1, "badminton", 21, 30),
 	BILLIARDS(2, "billiards", 1, 1),
-	VOLLEYBALL(3, "volleyball", io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRuleConfig.INDOOR.points, Integer.MAX_VALUE);
+	VOLLEYBALL(3, "volleyball", io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRuleConfig.INDOOR.points, Integer.MAX_VALUE),
+	SOCCER(4, "soccer", 3, Integer.MAX_VALUE),
+	HOCKEY(5, "hockey", 5, Integer.MAX_VALUE);
 
 	public final int id;
 	public final String pathName;

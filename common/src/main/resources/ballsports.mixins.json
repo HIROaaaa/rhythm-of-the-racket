@@ -22,11 +22,13 @@
 		"ModelPartAccessor",
 		"ModelPartBendCompatMixin",
 		"KeyboardInputMixin",
+		"KeyboardHandlerMixin",
 		"MoleHudMixin",
 		"BilliardsKeyboardMixin",
 		"CameraMixin",
 		"GameRendererMixin",
-		"EntityRenderDispatcherMixin"
+		"EntityRenderDispatcherMixin",
+		"EntityOutlineColorMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

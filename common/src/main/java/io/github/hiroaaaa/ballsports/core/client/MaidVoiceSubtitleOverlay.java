@@ -36,17 +36,51 @@ public final class MaidVoiceSubtitleOverlay {
             final String speaker = buf.readString(128);
             final String key = buf.readString(256);
             final int speakerEntityId = buf.isReadable() ? buf.readInt() : -1;
+            final byte kind = buf.isReadable() ? buf.readByte() : MaidVoiceSubtitleRouter.KIND_UI_SUBTITLE;
+            final String chatPrefixKey = buf.isReadable() ? buf.readString(128) : "";
             final MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.world != null) {
-                    STATE.push(++seq, speaker, speakerEntityId, key, mc.world.getTime());
+                if (mc.world == null || BallSportsClientSettings.getMaidVoiceFrequency() <= 0) {
+                    return;
                 }
+                Runnable fallback = () -> {
+                    if (kind == MaidVoiceSubtitleRouter.KIND_UI_SUBTITLE) {
+                        STATE.push(++seq, speaker, speakerEntityId, key, mc.world.getTime());
+                        return;
+                    }
+                    if (mc.player == null) {
+                        return;
+                    }
+                    Text speakerText = null;
+                    if (speakerEntityId >= 0) {
+                        Entity speakerEntity = mc.world.getEntityById(speakerEntityId);
+                        if (speakerEntity != null) {
+                            speakerText = MaidVoiceSubtitleRouter.maidDisplayNameText(speakerEntity);
+                        }
+                    }
+                    if (speakerText == null) {
+                        speakerText = MaidVoiceSubtitleRouter.speakerText(speaker);
+                    }
+                    Text chat = kind == MaidVoiceSubtitleRouter.KIND_DIRECT_CHAT
+                            ? MaidVoiceSubtitleRouter.directChat(speakerText, key)
+                            : MaidVoiceSubtitleRouter.spectatorChat(speakerText, key, chatPrefixKey);
+                    mc.player.sendMessage(chat, false);
+                };
+                MaidDialogueDisplayMode.tryDispatchClient(speakerEntityId, key, fallback);
             });
         });
     }
 
     public static void reset() {
         STATE.clear();
+        MaidDialogueDisplayMode.resetBridge();
+    }
+
+    public static boolean hasActiveSubtitle(MinecraftClient mc) {
+        if (mc == null || mc.world == null || STATE.translationKey().isEmpty()) {
+            return false;
+        }
+        return STATE.alpha(mc.world.getTime(), 0.0F) > 0.01F;
     }
 
     public static void render(DrawContext ctx, MinecraftClient mc, float tickDelta,

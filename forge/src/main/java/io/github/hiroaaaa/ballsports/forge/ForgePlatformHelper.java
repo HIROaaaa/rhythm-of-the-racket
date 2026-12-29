@@ -395,13 +395,24 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void sendToPlayers(Iterable<ServerPlayerEntity> players, Identifier channel, Consumer<PacketByteBuf> writer) {
+		RawPacket packet = null;
+		for (ServerPlayerEntity player : players) {
+			if (!canSendToPlayer(player, channel)) continue;
+			if (packet == null) packet = new RawPacket(channel, serialize(writer));
+			CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+		}
+	}
+
+	@Override
 	public Collection<ServerPlayerEntity> trackingPlayers(Entity entity) {
 		if (entity == null || !(entity.getWorld() instanceof ServerWorld)) {
 			return Collections.emptyList();
 		}
 		ServerWorld world = (ServerWorld) entity.getWorld();
 		List<ServerPlayerEntity> result = new ArrayList<ServerPlayerEntity>();
-		List<ServerPlayerEntity> players = world.getPlayers();
+		List<ServerPlayerEntity> players = world.getChunkManager().threadedAnvilChunkStorage
+				.getPlayersWatchingChunk(entity.getChunkPos(), false);
 		for (int i = 0; i < players.size(); i++) {
 			ServerPlayerEntity p = players.get(i);
 			if (p != entity && p.squaredDistanceTo(entity) <= 128.0 * 128.0) {

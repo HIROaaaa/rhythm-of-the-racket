@@ -63,6 +63,10 @@ public interface BilliardsMaidBridge {
 	default void prepareMaidForSeat(ServerWorld world, UUID maidUuid) {
 	}
 
+	default boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos tablePos, double radius, PlayerEntity requester) {
+		return false;
+	}
+
 	final class Registry {
 		private static volatile BilliardsMaidBridge bridge;
 
@@ -139,5 +143,11 @@ public interface BilliardsMaidBridge {
 		if (b != null && b.isAvailable() && world != null && maidUuid != null) {
 			b.prepareMaidForSeat(world, maidUuid);
 		}
+	}
+
+	static boolean tryHasNearbyWrongTaskMaid(ServerWorld world, BlockPos tablePos, double radius, PlayerEntity requester) {
+		BilliardsMaidBridge b = Registry.bridge;
+		return b != null && b.isAvailable() && world != null && tablePos != null
+				&& b.hasNearbyWrongTaskMaid(world, tablePos, radius, requester);
 	}
 }

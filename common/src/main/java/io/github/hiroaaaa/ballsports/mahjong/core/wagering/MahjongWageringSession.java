@@ -236,7 +236,7 @@ public final class MahjongWageringSession {
             }
         }
 
-        List<WageringItemEntry> foldedItems = WageringItemEntry.mergeByItemId(seatEscrow[seat]);
+        List<WageringItemEntry> foldedItems = WageringItemEntry.mergeByItemId(seatRealEscrow[seat]);
         seatEscrow[seat].clear();
         seatRealEscrow[seat].clear();
 

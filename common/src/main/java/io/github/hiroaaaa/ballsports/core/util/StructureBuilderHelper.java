@@ -21,8 +21,8 @@ import net.minecraft.world.World;
 
 /**
  * Shared interaction helper matching the Card &amp; Board Game Room one-click builder standard:
- * sneak + right-click previews the footprint border with END_ROD particles,
- * normal right-click validates the whole volume (bounds, border, permissions, anti-dupe, unbreakable)
+ * normal right-click selects the anchor and shows the 3D X-ray preview,
+ * Shift + right-click validates the whole volume (bounds, border, permissions, unbreakable skip)
  * and builds immediately with restrained audio/particle feedback, ActionBar notice,
  * survival-only item consumption, and a 20-tick cooldown.
  */

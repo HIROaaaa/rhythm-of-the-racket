@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.moleroulette;
 
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleItemType;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAiPlanner;
@@ -24,6 +25,96 @@ import static org.junit.jupiter.api.Assertions.*;
 import static io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry.*;
 
 public class MoleRouletteCoreTest {
+
+    @Test
+    void lethalDirectHitPrecedesThornReflectionFromEitherSeat() {
+        for (int attacker = 0; attacker <= 1; attacker++) {
+            int hider = 1 - attacker;
+            MoleRouletteEngine e = new MoleRouletteEngine(new Random(7));
+            e.setSupplyItemCount(0);
+            e.startMatch(MoleGameMode.PVP, attacker);
+            e.setHpForTest(attacker, 1);
+            e.setHpForTest(hider, 2);
+            e.grantItemForTest(hider, MoleItemType.THORN_VEST);
+            assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(hider, 0, -1));
+            e.confirmHide(hider, 1);
+            e.attackHole(attacker, 1);
+            assertEquals(0, e.getHp(hider));
+            assertEquals(0, e.getHp(attacker));
+            advancePhase(e);
+            assertEquals(attacker, e.getWinnerSide());
+        }
+    }
+
+    private static MoleRouletteEngine oneCandidate(MoleItemType item) {
+        MoleRouletteEngine e = new MoleRouletteEngine(new Random(7));
+        e.setSupplyItemCount(0);
+        e.startMatch(MoleGameMode.PVM, 0);
+        e.confirmHide(1, 2);
+        for (int i = 0; i < 2; i++) {
+            e.grantItemForTest(0, MoleItemType.MAGNIFYING_GLASS);
+            assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(0, 0, -1));
+        }
+        e.grantItemForTest(0, item);
+        return e;
+    }
+
+    @Test
+    void longerHideTimerDoesNotForceTheAttackerToSpendABoard() {
+        MoleRouletteEngine e = new MoleRouletteEngine(new Random(9));
+        e.setSupplyItemCount(0);
+        e.startMatch(MoleGameMode.PVM, 0);
+        e.grantItemForTest(0, MoleItemType.HOLE_BOARD);
+        MoleViewSnapshot view = e.createView(0);
+        MoleMaidAiPlanner ai = new MoleMaidAiPlanner(MoleMaidPersonality.CLEVER, MoleAiDifficulty.HARD, new Random(15));
+        int used = 0;
+        for (int i = 0; i < 300; i++) {
+            ai.reset();
+            for (int t = 0; t < 120; t++) {
+                if (ai.plan(view, t, "").kind == MoleMaidAiPlanner.ActionKind.USE_ITEM) {
+                    used++;
+                    break;
+                }
+            }
+        }
+        assertTrue(used >= 70 && used <= 140, "Board commitments out of 300 turns: " + used);
+        assertFalse(ai.needsView(1, MolePhase.HIDE_PHASE, 150));
+        assertTrue(ai.needsView(1, MolePhase.ATTACK_PHASE, 150));
+        assertTrue(ai.needsView(2, MolePhase.HIDE_PHASE, 150));
+    }
+
+    @Test
+    void boardCannotDisplaceHiderIntoAnExcludedHole() {
+        MoleRouletteEngine e = oneCandidate(MoleItemType.HOLE_BOARD);
+        assertEquals(MoleRouletteEngine.ActionResult.NO_EXCLUDABLE_HOLE, e.useItem(0, 0, 2));
+        assertEquals(MoleItemType.HOLE_BOARD, e.getItems(0).get(0));
+        assertEquals(3, e.getExcludedMask());
+        assertEquals(-1, e.getBlockedHole());
+        assertEquals(2, e.createView(1).hiddenHole);
+        assertEquals(MoleRouletteEngine.ActionResult.OK, e.useItem(0, 0, 1));
+    }
+
+    @Test
+    void experiencedAttackerUsesDeductionsWithoutWastingABoardOrRetryingAnEmptyDrum() {
+        for (MoleItemType item : new MoleItemType[]{MoleItemType.TREMOR_DRUM, MoleItemType.HOLE_BOARD}) {
+            MoleRouletteEngine e = oneCandidate(item);
+            MoleMaidAiPlanner ai = new MoleMaidAiPlanner(MoleMaidPersonality.CLEVER, MoleAiDifficulty.HARD, new Random(7));
+            int probes = 0;
+            int target = -1;
+            for (int t = 0; t < 150; t++) {
+                MoleMaidAiPlanner.PlanAction action = ai.plan(e.createView(0), t, "");
+                if (action.kind == MoleMaidAiPlanner.ActionKind.USE_ITEM) {
+                    assertEquals(MoleItemType.TREMOR_DRUM, item);
+                    assertEquals(MoleRouletteEngine.ActionResult.NO_DEFENSE_ACTIVE, e.useItem(0, action.slot, action.targetHole));
+                    assertTrue(++probes <= 1);
+                } else if (action.kind == MoleMaidAiPlanner.ActionKind.ATTACK_HOLE) {
+                    target = action.targetHole;
+                    break;
+                }
+            }
+            assertEquals(2, target);
+        }
+    }
 
     @Test
     void swapGoesStraightToRoleAnchorsIncludingSupply() {
@@ -950,6 +1041,8 @@ public class MoleRouletteCoreTest {
         assertTrue(habitHitRates[2] > 0.70, "HARD should exploit fixed hole 0 strongly: " + habitHitRates[2]);
         assertTrue(habitHitRates[0] < 0.42, "EASY must not learn player habits: " + habitHitRates[0]);
         assertTrue(habitHitRates[2] - habitHitRates[0] > 0.30);
+        assertTrue(habitHitRates[1] > habitHitRates[0] && habitHitRates[1] < habitHitRates[2],
+                "Normal should learn a predictable habit less aggressively than hard");
 
         // Zero-cheat determinism across ALL 3 difficulties x ALL 5 personalities.
         for (io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty diff

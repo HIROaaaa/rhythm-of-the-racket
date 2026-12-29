@@ -60,6 +60,7 @@ public final class MaidPingPongClientCompat {
                 io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.modelScale;
 		MinecraftForge.EVENT_BUS.addListener(MaidPingPongClientCompat::addSportsTab);
 		MaidVoiceClient.register();
+		MaidChatBubbleBridge.register();
 		BallSportsServices.client().registerHandledScreen(MaidPingPongConfigContainer.TYPE, MaidPingPongConfigGui::new);
 	}
 }

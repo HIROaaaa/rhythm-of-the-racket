@@ -22,11 +22,11 @@ import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiBindings;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
+import io.github.hiroaaaa.ballsports.core.match.MaidVanillaVoiceGuard;
+import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import io.github.hiroaaaa.ballsports.compat.maid.badminton.BadmintonPredictionCache;
-import io.github.hiroaaaa.ballsports.compat.maid.badminton.MaidBadmintonBehavior;
 import io.github.hiroaaaa.ballsports.compat.maid.pingpong.ArenaBallPredictionCache;
-import io.github.hiroaaaa.ballsports.compat.maid.pingpong.MaidPingPongBehavior;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
@@ -154,8 +154,14 @@ public final class MaidPingPongCompat {
 
 					@Override
 					public boolean isMaidValidForGame(Entity maid) {
-						return maid instanceof EntityMaid && maid.isAlive() && !maid.hasVehicle()
+						return maid instanceof EntityMaid && maid.isAlive()
+								&& ((EntityMaid) maid).isTamed() && !maid.hasVehicle()
 								&& MaidSportsMovement.hasSportsTask((EntityMaid) maid);
+					}
+
+					@Override
+					public boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+						return MaidPingPongCompat.hasNearbyWrongTaskMaid(world, Vec3d.ofCenter(machinePos), 16.0, requester);
 					}
 
 					@Override
@@ -324,6 +330,11 @@ public final class MaidPingPongCompat {
 					MaidSportsMovement.playing(maid);
 				}
 			}
+
+			@Override
+			public boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos tablePos, ServerPlayerEntity requester) {
+				return MaidPingPongCompat.hasNearbyWrongTaskMaid(world, Vec3d.ofCenter(tablePos), 16.0, requester);
+			}
 		};
 	}
 
@@ -375,10 +386,32 @@ public final class MaidPingPongCompat {
 		return false;
 	}
 
+	private static boolean hasNearbyWrongTaskMaid(ServerWorld world, Vec3d center, double radius, ServerPlayerEntity requester) {
+		if (world == null || center == null) {
+			return false;
+		}
+		Box box = new Box(center.x - radius, center.y - 8.0, center.z - radius,
+				center.x + radius, center.y + 8.0, center.z + radius);
+		return !LoadedArea.entities(world, EntityMaid.class, box, m ->
+				m != null && m.isAlive() && m.isTamed() && !m.hasVehicle()
+						&& !MaidSportsMovement.hasSportsTask(m)
+						&& (requester == null || requester.isCreative() || requester.hasPermissionLevel(2)
+						|| requester.getUuid().equals(m.getOwnerUuid()))).isEmpty();
+	}
+
 	private static boolean playNewVoiceWithBubble(ServerWorld world, Entity entity, SoundEvent sound,
 												  String bubbleKey, int bubbleTicks, boolean type2,
 												  int priority, int radius) {
+		return playNewVoiceWithBubbleForRecipients(world, entity, sound, bubbleKey, bubbleTicks, type2, priority, radius, null);
+	}
+
+	private static boolean playNewVoiceWithBubbleForRecipients(ServerWorld world, Entity entity, SoundEvent sound,
+															   String bubbleKey, int bubbleTicks, boolean type2,
+															   int priority, int radius, Set<UUID> allowedRecipients) {
 		if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive()) {
+			return false;
+		}
+		if (allowedRecipients != null && allowedRecipients.isEmpty()) {
 			return false;
 		}
 		boolean isMahjongSpirit = entity.getVehicle() instanceof MahjongSeatEntity
@@ -396,7 +429,17 @@ public final class MaidPingPongCompat {
 		String packId = isMahjongSpirit && maid.getSoundPackId() != null ? maid.getSoundPackId() : "";
 		int effectiveRadius = isMahjongSpirit ? Math.min(16, Math.max(1, radius)) : radius;
 		PlayMaidSoundMessage packet = new PlayMaidSoundMessage(sound.getId(), packId, maid.getId());
-		NetworkHandler.sendToNearby(maid, packet, effectiveRadius);
+		if (allowedRecipients != null) {
+			double maxDistSq = (double) effectiveRadius * (double) effectiveRadius;
+			for (ServerPlayerEntity p : world.getPlayers()) {
+				if (p != null && !p.isDisconnected() && allowedRecipients.contains(p.getUuid())
+						&& p.squaredDistanceTo(maid) <= maxDistSq) {
+					NetworkHandler.sendToClientPlayer(packet, p);
+				}
+			}
+		} else {
+			NetworkHandler.sendToNearby(maid, packet, effectiveRadius);
+		}
 		if (bubbleKey != null && !bubbleKey.isEmpty()) {
 			try {
 				int ticks = Math.max(MaidNewVoice.MIN_BUBBLE_TICKS, Math.min(MaidNewVoice.MAX_BUBBLE_TICKS, bubbleTicks));
@@ -411,16 +454,37 @@ public final class MaidPingPongCompat {
 	}
 
 	private static boolean playCardVoice(ServerWorld world, Entity entity, SoundEvent sound, int radius) {
-		if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive() || entity.isSilent()) {
+		return playCardVoiceForRecipients(world, entity, sound, radius, null);
+	}
+
+	private static boolean playCardVoiceForRecipients(ServerWorld world, Entity entity, SoundEvent sound,
+													  int radius, Set<UUID> allowedRecipients) {
+		if (!(entity instanceof EntityMaid) || sound == null || !entity.isAlive() || entity.isSilent()) {
+			return false;
+		}
+		if (allowedRecipients != null && allowedRecipients.isEmpty()) {
 			return false;
 		}
 		EntityMaid maid = (EntityMaid) entity;
 		net.minecraft.entity.mob.MobEntity mob = maid;
 		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
 		PlayMaidSoundMessage packet = new PlayMaidSoundMessage(sound.getId(), "", maid.getId());
-		NetworkHandler.sendToNearby(maid, packet, radius);
+		if (allowedRecipients != null) {
+			double maxDistSq = (double) radius * (double) radius;
+			for (ServerPlayerEntity p : world.getPlayers()) {
+				if (p != null && !p.isDisconnected() && allowedRecipients.contains(p.getUuid())
+						&& p.squaredDistanceTo(maid) <= maxDistSq) {
+					NetworkHandler.sendToClientPlayer(packet, p);
+				}
+			}
+		} else {
+			NetworkHandler.sendToNearby(maid, packet, radius);
+		}
 		return true;
 	}
+
+	private static final ThreadLocal<Boolean> INTERNAL_MOD_VOICE_DISPATCH =
+			ThreadLocal.withInitial(() -> Boolean.FALSE);
 
 	private static Consumer<ServerPlayerEntity> prepareVoice(Entity entity, SoundEvent line) {
 		if (!(entity instanceof EntityMaid) || line == null || line.getId() == null || !entity.isAlive()) return null;
@@ -428,13 +492,20 @@ public final class MaidPingPongCompat {
 		if (isMaidInActiveCardRound(entity) || isMaidInActiveXiangqiRound(entity)
 				|| io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(entity.getUuid())) return null;
 		EntityMaid maid = (EntityMaid) entity;
-		boolean canceled = MinecraftForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
+		boolean canceled;
+		INTERNAL_MOD_VOICE_DISPATCH.set(Boolean.TRUE);
+		try {
+			canceled = MinecraftForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
+		} finally {
+			INTERNAL_MOD_VOICE_DISPATCH.set(Boolean.FALSE);
+		}
 		float soundFreq = maid.getConfigManager() != null ? maid.getConfigManager().getSoundFreq() : 0.0F;
 		if (!MaidVoiceRules.canSpeak(entity.isSilent(), soundFreq, canceled)) {
 			return null;
 		}
 		String packId = maid.getSoundPackId();
 		if (packId == null) packId = "";
+		// EntityMaid.playSound broadcasts within 16 blocks. Use its native payload for each eligible listener.
 		PlayMaidSoundMessage packet = new PlayMaidSoundMessage(line.getId(), packId, entity.getId());
 		net.minecraft.entity.mob.MobEntity mob = maid;
 		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
@@ -453,17 +524,72 @@ public final class MaidPingPongCompat {
 		}
 		bridgeAndHooksRegistered = true;
 		MaidCardBehavior.register();
-		CardVoice.registerBridge(MaidPingPongCompat::playCardVoice);
-		XiangqiVoice.registerBridge(MaidPingPongCompat::playCardVoice);
-		MaidNewVoice.registerBridge(MaidPingPongCompat::playNewVoiceWithBubble);
+		CardVoice.registerBridge(new CardVoice.NativeVoiceBridge() {
+			@Override
+			public boolean play(ServerWorld world, Entity maid, SoundEvent sound, int radius) {
+				return playCardVoice(world, maid, sound, radius);
+			}
+
+			@Override
+			public boolean playForRecipients(ServerWorld world, Entity maid, SoundEvent sound, int radius,
+											 Set<UUID> allowedRecipients) {
+				return playCardVoiceForRecipients(world, maid, sound, radius, allowedRecipients);
+			}
+		});
+		XiangqiVoice.registerBridge(new XiangqiVoice.NativeVoiceBridge() {
+			@Override
+			public boolean play(ServerWorld world, Entity maid, SoundEvent sound, int radius) {
+				return playCardVoice(world, maid, sound, radius);
+			}
+
+			@Override
+			public boolean playForRecipients(ServerWorld world, Entity maid, SoundEvent sound, int radius,
+											 Set<UUID> allowedRecipients) {
+				return playCardVoiceForRecipients(world, maid, sound, radius, allowedRecipients);
+			}
+		});
+		MaidNewVoice.registerBridge(new MaidNewVoice.NativeBubbleVoiceBridge() {
+			@Override
+			public boolean play(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+								int bubbleTicks, boolean type2, int priority, int radius) {
+				return playNewVoiceWithBubble(world, maid, sound, bubbleKey, bubbleTicks, type2, priority, radius);
+			}
+
+			@Override
+			public boolean playForRecipients(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+											 int bubbleTicks, boolean type2, int priority, int radius,
+											 Set<UUID> allowedRecipients) {
+				return playNewVoiceWithBubbleForRecipients(world, maid, sound, bubbleKey, bubbleTicks,
+						type2, priority, radius, allowedRecipients);
+			}
+		});
 		io.github.hiroaaaa.ballsports.core.util.YsmBridge.registerMaidDetector(MaidSeatHeight::inspectEntity);
 		registerXiangqiBridge();
 		registerWhacAMoleBridge();
 		io.github.hiroaaaa.ballsports.compat.maid.moleroulette.MaidMoleRouletteCompat.register();
+		io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerMaidCoordinator.register();
+		io.github.hiroaaaa.ballsports.compat.maid.hockey.HockeyMaidCoordinator.register();
 		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
 			EntityMaid maid = event.getMaid();
+			if (maid == null) {
+				return;
+			}
 			if (isMaidInActiveCardRound(maid) || isMaidInActiveXiangqiRound(maid)
-					|| (maid != null && io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid()))) {
+					|| io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid())
+					|| MaidVanillaVoiceGuard.shouldSuppressServerVoiceEvent(
+							MaidSportsMovement.isInActiveMatch(maid),
+							Boolean.TRUE.equals(INTERNAL_MOD_VOICE_DISPATCH.get()))) {
+				event.setCanceled(true);
+			}
+		});
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, PlayLevelSoundEvent.AtEntity.class, event -> {
+			Entity ent = event.getEntity();
+			if (!(ent instanceof EntityMaid) || event.getSound() == null || event.getSound().value() == null) {
+				return;
+			}
+			Identifier id = event.getSound().value().getId();
+			if (id != null && MaidVanillaVoiceGuard.shouldSuppressSoundId(
+					id.getNamespace(), MaidSportsMovement.isInActiveMatch((EntityMaid) ent), false)) {
 				event.setCanceled(true);
 			}
 		});
@@ -488,12 +614,14 @@ public final class MaidPingPongCompat {
 			private final java.util.Map<EntityMaid,Boolean> sitting = new java.util.WeakHashMap<>();
 
 			public boolean eligible(LivingEntity e) {
-				return e instanceof EntityMaid && MaidSportsMovement.hasSportsTask((EntityMaid)e) && !e.hasVehicle();
+				return e instanceof EntityMaid && ((EntityMaid) e).isTamed()
+						&& MaidSportsMovement.hasSportsTask((EntityMaid)e) && !e.hasVehicle();
 			}
 
 			public boolean available(LivingEntity e, boolean controlled) {
 				if (!(e instanceof EntityMaid)) return false;
 				EntityMaid m = (EntityMaid)e;
+				if (!m.isTamed()) return false;
 				return io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyPracticeRules.eligible(
 						MaidSportsMovement.hasSportsTask(m), m.hasVehicle() || MaidSeatHeight.atTable(m)
 						|| MaidSportsMovement.atCards(m) || MaidSportsMovement.atXiangqi(m),
@@ -553,8 +681,8 @@ public final class MaidPingPongCompat {
 		});
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.registerMaidHooks(
 				mob -> !(mob instanceof EntityMaid)
-						|| (((EntityMaid) mob).getTask() != null
-								&& MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid())),
+						|| (((EntityMaid) mob).isTamed()
+								&& MaidSportsMovement.hasSportsTask((EntityMaid) mob)),
 				mob -> {
 					if (!(mob instanceof EntityMaid)) {
 						return false;
@@ -567,8 +695,8 @@ public final class MaidPingPongCompat {
 		);
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.registerBadmintonMaidHook(
 				mob -> !(mob instanceof EntityMaid)
-						|| (((EntityMaid) mob).getTask() != null
-								&& MaidBallSportsTask.UID.equals(((EntityMaid) mob).getTask().getUid()))
+						|| (((EntityMaid) mob).isTamed()
+								&& MaidSportsMovement.hasSportsTask((EntityMaid) mob))
 		);
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.registerMaidEntityHook(
 				entity -> entity instanceof EntityMaid

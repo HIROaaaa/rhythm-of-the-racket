@@ -56,21 +56,42 @@ public final class VolleyPractice {
         }
     }
 
+    public static void onWorldUnload(ServerWorld world) {
+        if (world == null) return;
+        Map<Vec3d, VolleyPractice> games = GAMES.remove(world);
+        if (games != null) {
+            for (VolleyPractice game : games.values()) {
+                game.release(world);
+            }
+            games.clear();
+        }
+    }
+
+    public static void onServerStopping() {
+        GAMES.clear();
+    }
+
     public static void tick(MinecraftServer server) {
+        int serverTicks = server.getTicks();
         for (ServerWorld world : server.getWorlds()) {
-            Map<Vec3d,VolleyPractice> games = GAMES.computeIfAbsent(world,w -> new HashMap<>());
-            for (VolleyPractice game : new ArrayList<>(games.values()))
-                if (!game.update(world)) stop(world,game.court);
-            if (server.getTicks()%20 != 0) continue;
+            Map<Vec3d,VolleyPractice> games = GAMES.get(world);
+            if (games != null && !games.isEmpty()) {
+                for (VolleyPractice game : new ArrayList<>(games.values()))
+                    if (!game.update(world)) stop(world,game.court);
+            }
             // A maid with real stock can initiate practice even before a player has tossed.
+            // Check cached court lookup first and stagger players across 20 ticks to avoid entity-box spikes.
             for (PlayerEntity p : world.getPlayers()) {
+                if (((serverTicks + (p.getId() & 15)) % 20) != 0) continue;
                 if (!ready(world,p)) continue;
+                VolleyCourt court = VolleyCourt.find(world,p.getPos());
+                if (court == null || !court.near(p.getPos())) continue;
+                if (games != null && games.containsKey(court.center)) continue;
+                if (ScoreboardMatchRegistry.activeVolleyCourt(world,court.center)!=null) continue;
                 for (MobEntity maid : LoadedArea.entities(world, MobEntity.class,p.getBoundingBox().expand(RULE.length+4,4,RULE.length+4), e -> !controls(e) && VolleySession.maids.available(e,false))) {
                     if (stock(maid).isEmpty()) continue;
-                    VolleyCourt court = VolleyCourt.find(world,p.getPos());
-                    if (court == null || !court.near(p.getPos()) || !court.near(maid.getPos())
-                            || games.containsKey(court.center) || court.u(p.getPos())*court.u(maid.getPos())>=0
-                            || ScoreboardMatchRegistry.activeVolleyCourt(world,court.center)!=null) continue;
+                    if (!court.near(maid.getPos()) || court.u(p.getPos())*court.u(maid.getPos())>=0) continue;
+                    if (games == null) games = GAMES.computeIfAbsent(world, w -> new HashMap<>());
                     VolleyPractice game = new VolleyPractice(court,p);
                     VolleySession.maids.takeControl(maid);
                     game.team.add(maid.getUuid());

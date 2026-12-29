@@ -83,6 +83,7 @@ public final class MoleMaidAiPlanner {
     private int decoyPlacedRound = -1;
     private int decoyHoleChosen = -1;
     private boolean actedMalletThisTurn = false;
+    private boolean triedBlindDrum;
     private int lastRoundPhaseKey = -1;
 
     public MoleMaidAiPlanner(MoleMaidPersonality personality, Random rng) {
@@ -119,6 +120,10 @@ public final class MoleMaidAiPlanner {
         return plan(view, this.difficulty, worldTime, modelId);
     }
 
+    public boolean needsView(int round, MolePhase phase, long worldTime) {
+        return round * 16 + phase.ordinal() != lastRoundPhaseKey || worldTime >= nextActionTime;
+    }
+
     public PlanAction plan(MoleViewSnapshot view, MoleAiDifficulty activeDifficulty, long worldTime, String modelId) {
         if (view == null || view.viewerSide < 0 || !view.phase.isRunning()) {
             return PlanAction.waitNow();
@@ -128,6 +133,7 @@ public final class MoleMaidAiPlanner {
         if (roundPhaseKey != lastRoundPhaseKey) {
             lastRoundPhaseKey = roundPhaseKey;
             actedMalletThisTurn = false;
+            triedBlindDrum = false;
             nextActionTime = worldTime + thinkingDelay(diff);
         }
         if (worldTime < nextActionTime) {
@@ -137,10 +143,11 @@ public final class MoleMaidAiPlanner {
             return planHideTurn(view, diff, worldTime);
         }
         if (view.phase == MolePhase.HIDE_PHASE && view.viewerRole == MoleRole.ATTACKER) {
+            // Decide once per hiding phase, regardless of how long the hider takes.
+            nextActionTime = Long.MAX_VALUE;
             int boardSlot = view.findItemSlot(view.viewerSide, MoleItemType.HOLE_BOARD);
             if (boardSlot >= 0 && view.blockedHole < 0 && diff != MoleAiDifficulty.EASY && rng.nextDouble() < 0.35) {
                 int target = pickMostFrequentHideHole(view, 1 - view.viewerSide, -1);
-                nextActionTime = worldTime + itemPostDelay(MoleItemType.HOLE_BOARD);
                 return PlanAction.useItem(boardSlot, target);
             }
             return PlanAction.waitNow();
@@ -195,7 +202,8 @@ public final class MoleMaidAiPlanner {
 
         int stealSlot = view.findItemSlot(me, MoleItemType.STEAL_GLOVE);
         if (stealSlot >= 0 && view.items[opp].length > 0) {
-            double stealChance = diff == MoleAiDifficulty.EASY ? 0.40 : (diff == MoleAiDifficulty.HARD ? 0.90 : 0.70);
+            double pScale = 0.85 + 0.15 * personality.value(MoleItemType.STEAL_GLOVE);
+            double stealChance = Math.min(0.96, (diff == MoleAiDifficulty.EASY ? 0.40 : (diff == MoleAiDifficulty.HARD ? 0.90 : 0.68)) * pScale);
             if (rng.nextDouble() < stealChance) {
                 nextActionTime = worldTime + itemPostDelay(MoleItemType.STEAL_GLOVE);
                 return PlanAction.useItem(stealSlot, -1);
@@ -309,9 +317,11 @@ public final class MoleMaidAiPlanner {
         }
 
         int drumSlot = view.findItemSlot(me, MoleItemType.TREMOR_DRUM);
-        if (drumSlot >= 0 && (view.helmetActive[opp] || view.suspiciousMask != 0 || openCandidates == 1)) {
+        boolean visibleDefense = view.helmetActive[opp] || view.suspiciousMask != 0;
+        if (drumSlot >= 0 && (visibleDefense || (openCandidates == 1 && !triedBlindDrum))) {
             double drumChance = diff == MoleAiDifficulty.EASY ? 0.50 : 0.85;
             if (rng.nextDouble() < drumChance) {
+                if (!visibleDefense) triedBlindDrum = true;
                 nextActionTime = worldTime + itemPostDelay(MoleItemType.TREMOR_DRUM);
                 return PlanAction.useItem(drumSlot, -1);
             }
@@ -338,7 +348,7 @@ public final class MoleMaidAiPlanner {
         }
 
         int boardSlot = view.findItemSlot(me, MoleItemType.HOLE_BOARD);
-        if (boardSlot >= 0 && view.blockedHole < 0) {
+        if (boardSlot >= 0 && view.blockedHole < 0 && openCandidates > 1) {
             boolean useBoard = diff != MoleAiDifficulty.EASY || rng.nextDouble() < 0.55;
             if (useBoard) {
                 int boardTarget = (diff == MoleAiDifficulty.EASY || (diff == MoleAiDifficulty.NORMAL && personality == MoleMaidPersonality.AIRHEAD))
@@ -369,7 +379,7 @@ public final class MoleMaidAiPlanner {
                 fireMallet = rng.nextDouble() < 0.35;
             } else if (diff == MoleAiDifficulty.HARD) {
                 boolean hasMoreMag = view.findItemSlot(me, MoleItemType.MAGNIFYING_GLASS) >= 0 && openCandidates >= 2;
-                boolean lethalSwing = oppHp <= 3;
+                boolean lethalSwing = oppHp <= 3 && openCandidates <= 2;
                 fireMallet = !hasMoreMag && (openCandidates == 1
                         || (openCandidates == 2 && !view.hasItem(opp, MoleItemType.SUBSTITUTE_DOLL))
                         || lethalSwing);
@@ -548,6 +558,10 @@ public final class MoleMaidAiPlanner {
                             ? 0.72 : (personality == MoleMaidPersonality.CAUTIOUS ? 0.55 : 0.90);
                     w *= bellMult;
                 }
+                if (h == view.lastRevealedHideHole && totalObs >= 2) {
+                    // Mild recency adjustment based solely on public lastRevealedHideHole.
+                    w *= (personality == MoleMaidPersonality.RECKLESS ? 1.12 : 0.88);
+                }
                 weights[i] = Math.max(0.05, w);
                 total += weights[i];
             }
@@ -556,7 +570,8 @@ public final class MoleMaidAiPlanner {
         for (int i = 0; i < candidates.size(); i++) {
             int h = candidates.get(i).intValue();
             double w = 1.5;
-            int freq = view.publicHideHistory[opp][h];
+            // A long streak should not make ordinary opponents permanently deterministic.
+            int freq = Math.min(9, view.publicHideHistory[opp][h]);
             boolean susp = view.isHoleSuspicious(h);
             switch (personality) {
                 case CLEVER:
@@ -587,7 +602,7 @@ public final class MoleMaidAiPlanner {
         int bestScore = -1;
         List<Integer> bestHoles = new ArrayList<Integer>(MoleRouletteGeometry.HOLE_COUNT);
         for (int h = 0; h < MoleRouletteGeometry.HOLE_COUNT; h++) {
-            if (h == exclude) continue;
+            if (h == exclude || view.isHoleExcluded(h) || view.isHoleBlocked(h)) continue;
             int score = view.publicHideHistory[opp][h];
             if (score > bestScore) {
                 bestScore = score;

@@ -55,32 +55,10 @@ public final class VolleyballEntity extends Entity {
         return (dataTracker.get(STATUS) & 256) != 0 ? VolleyCourt.BEACH.windAccel : RULE.windAccel;
     }
     private static final Shot[] SHOTS = Shot.values();
-    private Vec3d projectedFrom, projectedVelocity, reception;
-    private double projectedHeight, projectedWind;
 
-    // All defenders share this projection, including after a mid-tick deflection.
-    Vec3d receptionPoint(VolleyCourt area) {
-        Vec3d start = getPos(), velocity = getVelocity();
-        double height = area.center.y + 1.65, wind = area.rule.windAccel;
-        if (start.equals(projectedFrom) && velocity.equals(projectedVelocity)
-                && height == projectedHeight && wind == projectedWind) return reception;
-        projectedFrom = start;
-        projectedVelocity = velocity;
-        projectedHeight = height;
-        projectedWind = wind;
-        double x = start.x, y = start.y, z = start.z;
-        double vx = velocity.x, vy = velocity.y, vz = velocity.z;
-        for (int t = 0; t < 50; t++) {
-            x += vx;
-            y += vy;
-            z += vz;
-            if (vy < 0 && y < height) break;
-            vx = vx * DRAG + wind;
-            vy = vy * DRAG - GRAVITY;
-            vz *= DRAG;
-        }
-        reception = new Vec3d(x, y, z);
-        return reception;
+    VolleyMotion projection(VolleyCourt area) {
+        prediction.project(getPos(), getVelocity(), area.center.y, wind());
+        return prediction;
     }
 
     public Shot shot() { return SHOTS[dataTracker.get(STATUS) & 7]; }
@@ -203,12 +181,13 @@ public final class VolleyballEntity extends Entity {
         boolean serve = shot() == Shot.TOSS;
         if (serve && !uid.equals(owner) || team == 0 || session != null && b == null) return;
         if (serve) team = rally.side;
+        else if (court != null && rally.isServeFlight() && team == rally.side) return;
         boolean player = actor instanceof PlayerEntity;
         double height = getY() - (court == null ? actor.getY() : court.center.y) - RULE.top;
         double actorSide = court == null ? 0 : team*court.u(actor.getPos());
         double ballSide = court == null ? 0 : team*court.u(getPos());
         Vec3d motion = getVelocity();
-        boolean block = court != null && VolleyballMatchLogic.canBlock(shot(),team != rally.side,
+        boolean block = court != null && !rally.isServeFlight() && VolleyballMatchLogic.canBlock(shot(),team != rally.side,
                 !actor.isOnGround() && actor.getY()>court.center.y,actorSide,ballSide,height,team*(court.x ? motion.x : motion.z),motion.y);
         Shot type = save ? requested : player
                 ? VolleyballMatchLogic.playerShot(requested==Shot.SPIKE,serve,block,getY()>actor.getEyeY()+.18)
@@ -218,7 +197,7 @@ public final class VolleyballEntity extends Entity {
         if (type != Shot.BLOCK && !VolleyballMatchLogic.ready(serve,age-lastHit)) return;
         if (!player && type == Shot.SPIKE && (planned==null || !VolleyballMatchLogic.maidSpike(!actor.isOnGround(),height)))
             type = Shot.BUMP;
-        String fault = rally.contact(uid,team,type);
+        String fault = rally.contact(uid,team,serve ? Shot.SERVE : type);
         if (fault != null && court != null) { end(-team,fault,false); return; }
         crossed = court != null && ballSide <= 0;
         lastHit = age;
@@ -237,7 +216,8 @@ public final class VolleyballEntity extends Entity {
             lift += .08;
         } else if (type == Shot.SPIKE) {
             if (player) dir = Vec3d.fromPolar(0,actor.getYaw());
-            VolleyballMatchLogic.Flight flight = player ? VolleyballMatchLogic.spike(power,actor.getPitch(),height) : planned;
+            VolleyballMatchLogic.Flight flight = serve ? VolleyballMatchLogic.spikeServe(power,actor.getPitch(),height)
+                    : player ? VolleyballMatchLogic.spike(power,actor.getPitch(),height) : planned;
             speed = flight.speed;
             lift = flight.lift;
             hold = 1;
@@ -363,12 +343,13 @@ public final class VolleyballEntity extends Entity {
         ScoreboardBlockEntity b = session == null ? null : board();
         if (session != null && (b == null || !getUuid().equals(b.volley.live))) { discard(); return; }
         if (hold > 0) { hold--; return; }
-        if (court != null && session != null && court.isLoaded(getWorld()) && !court.intact(getWorld())) {
+        boolean broken = court != null && court.isLoaded(getWorld()) && !court.intactLoaded(getWorld());
+        if (broken && session != null) {
             b.resetMatch();
             return;
         }
         if (VolleyballMatchLogic.rallyTimedOut(age, lastHit) || getY() < getWorld().getBottomY()+1
-                || session == null && court != null && court.isLoaded(getWorld()) && !court.intact(getWorld())) {
+                || broken) {
             end(-rally.side,"timeout",false);
             return;
         }

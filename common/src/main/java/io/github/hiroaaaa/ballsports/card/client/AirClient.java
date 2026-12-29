@@ -55,6 +55,29 @@ public final class AirClient {
         PartyClient.reset();
     }
 
+    public static boolean isInfoKeyActive(MinecraftClient mc) {
+        CardTableBlockEntity t = seated(mc);
+        if (t == null || mc.currentScreen != null || t.pause.paused()) return false;
+        if (t.mono != null && myTurn(mc, t) && t.mono.duration() == 0) return true;
+        return t.party != null && t.party.phase == StarlightParty.ROLL;
+    }
+
+    public static boolean triggerInfoKey(MinecraftClient mc) {
+        CardTableBlockEntity t = seated(mc);
+        if (t == null || mc.currentScreen != null || t.pause.paused()) return false;
+        if (t.mono != null && myTurn(mc, t) && t.mono.duration() == 0) {
+            inventory = true;
+            mc.setScreen(new EstateScreen(t, property(t)));
+            return true;
+        }
+        if (t.party != null && t.party.phase == StarlightParty.ROLL) {
+            inventory = true;
+            showItems = !showItems;
+            return true;
+        }
+        return false;
+    }
+
     public static void tick(MinecraftClient mc) {
         CardTableBlockEntity t=seated(mc);
         if (t!=current) {
@@ -69,9 +92,7 @@ public final class AirClient {
         if (XiangqiCrosshairController.keyOpenMenu.wasPressed()) menu(mc);
         if (t.pause.paused()) return;
         boolean key=net.minecraft.client.util.InputUtil.isKeyPressed(mc.getWindow().getHandle(),73);
-        if (key && !inventory && t.mono!=null && myTurn(mc,t) && t.mono.duration()==0)
-            mc.setScreen(new EstateScreen(t,property(t)));
-        if (key && !inventory && t.party!=null && t.party.phase==StarlightParty.ROLL) showItems=!showItems;
+        if (key && !inventory) triggerInfoKey(mc);
         inventory=key;
         if (t.party!=null) return;
         boolean down=mc.options.jumpKey.isPressed();

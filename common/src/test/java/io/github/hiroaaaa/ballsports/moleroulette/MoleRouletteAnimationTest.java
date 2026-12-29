@@ -951,7 +951,7 @@ public class MoleRouletteAnimationTest {
         assertTrue(helperSrc.contains("\"AllBody\", \"MAllbody\", \"UpBody\", \"MUpBody\", \"UpperBody\", \"MUpperBody\", \"Arm\", \"Arms\""),
                 "GeckoLib cheer must reset ancestor body/arm keyframes");
 
-        try (ZipFile jar = new ZipFile("../build/libs-external/touhoulittlemaid-1.5.4-neoforge+mc1.21.1.jar")) {
+        try (ZipFile jar = new ZipFile("../build/libs-external/touhoulittlemaid-1.5.3-forge+mc1.20.1.jar")) {
             Object[][] poses = new Object[][]{
                     {"MATCH_END", Boolean.TRUE, 0.0F, (float) FINALE, 2.0F},
                     {"RESOLVE_HIT", Boolean.FALSE, (float) (HIT_CELEBRATE_START + 4), (float) (HIT_CELEBRATE_END - 5), 1.0F}
@@ -1238,7 +1238,7 @@ public class MoleRouletteAnimationTest {
 
     @Test
     void concealedCubesStayInsideCabinetAndRealTailWags() throws Exception {
-        try (ZipFile jar=new ZipFile("../build/libs-external/touhoulittlemaid-1.5.4-neoforge+mc1.21.1.jar")) {
+        try (ZipFile jar=new ZipFile("../build/libs-external/touhoulittlemaid-1.5.3-forge+mc1.20.1.jar")) {
             checkCubes(jar,"winefox",FoxRig.WINE,.65);
             checkCubes(jar,"foxmaid",FoxRig.FOX,.7);
             checkCubes(jar,"foxmaid",FoxRig.FOX,1);

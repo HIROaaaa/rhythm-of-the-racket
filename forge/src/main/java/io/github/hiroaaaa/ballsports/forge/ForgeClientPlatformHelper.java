@@ -40,6 +40,9 @@ import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import io.github.hiroaaaa.ballsports.core.client.GameHotkeyIsolator;
+import io.github.hiroaaaa.ballsports.core.client.ThirdPartyHudSuppressor;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -82,18 +85,64 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		}
 		busInitialized = true;
 		MinecraftForge.EVENT_BUS.addListener((ViewportEvent.ComputeCameraAngles event) -> {
-			if (!event.getCamera().isThirdPerson() && event.getCamera().getFocusedEntity() == MinecraftClient.getInstance().player) {
-				float dip = VolleyClient.dip((float)event.getPartialTick());
-				if (dip > 0) event.setRoll(event.getRoll()+Math.signum(VolleyClient.cameraYaw())*4*dip);
+			if (event.getCamera().getFocusedEntity() == MinecraftClient.getInstance().player) {
+				if (!event.getCamera().isThirdPerson()) {
+					float dip = VolleyClient.dip((float) event.getPartialTick());
+					if (dip > 0) event.setRoll(event.getRoll() + Math.signum(VolleyClient.cameraYaw()) * 4 * dip);
+				}
+				float soccerRoll = io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera
+						.subtleRollDeg((float) event.getPartialTick());
+				if (Math.abs(soccerRoll) > 1.0e-3F) {
+					event.setRoll(event.getRoll() + soccerRoll);
+				}
 			}
 		});
+		if (busInitialized) {
+			return;
+		}
+		busInitialized = true;
 		modBus.addListener(ForgeClientPlatformHelper::onClientSetup);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterRenderers);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterKeyMappings);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterItemColors);
 		modBus.addListener(ForgeClientPlatformHelper::onModifyBakingResult);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiOverlayEvent.Pre.class,
+				ForgeClientPlatformHelper::onRenderGuiLayerPre);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiEvent.Pre.class,
+				ForgeClientPlatformHelper::onRenderGuiPreHighest);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, RenderGuiEvent.Pre.class,
+				ForgeClientPlatformHelper::onRenderGuiPreLowest);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiEvent.Post.class,
+				ForgeClientPlatformHelper::onRenderGuiPostHighest);
 		MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, RenderGuiEvent.Post.class,
 				ForgeClientPlatformHelper::onRenderGuiPost);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, TickEvent.RenderTickEvent.class,
+				event -> {
+					if (event.phase == TickEvent.Phase.END) ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
+				});
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,
+				net.minecraftforge.client.event.ScreenEvent.KeyPressed.Pre.class, event -> {
+					MinecraftClient mc = MinecraftClient.getInstance();
+					if (GameHotkeyIsolator.onScreenKeyPressed(mc, event.getScreen(),
+							event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
+						event.setCanceled(true);
+					}
+				});
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,
+				net.minecraftforge.client.event.ScreenEvent.KeyReleased.Pre.class, event -> {
+					MinecraftClient mc = MinecraftClient.getInstance();
+					if (GameHotkeyIsolator.onScreenKeyReleased(mc, event.getScreen(),
+							event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
+						event.setCanceled(true);
+					}
+				});
+		MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+			GameHotkeyIsolator.reset();
+			ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
+		});
+		MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
+			if (event.phase == TickEvent.Phase.END) ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
+		});
 	}
 
 	@SuppressWarnings("deprecation")
@@ -126,8 +175,31 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		}
 	}
 
+	private static void onRenderGuiLayerPre(RenderGuiOverlayEvent.Pre event) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (ThirdPartyHudSuppressor.shouldCancelLayer(mc, event.getOverlay().id().getNamespace())) {
+			event.setCanceled(true);
+		}
+	}
+
+	private static void onRenderGuiPreHighest(RenderGuiEvent.Pre event) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		ThirdPartyHudSuppressor.beginFrame(mc);
+		ThirdPartyHudSuppressor.beginHideGuiBracket(mc);
+	}
+
+	private static void onRenderGuiPreLowest(RenderGuiEvent.Pre event) {
+		ThirdPartyHudSuppressor.endHideGuiBracket(MinecraftClient.getInstance());
+	}
+
+	private static void onRenderGuiPostHighest(RenderGuiEvent.Post event) {
+		ThirdPartyHudSuppressor.beginHideGuiBracket(MinecraftClient.getInstance());
+	}
+
 	private static void onRenderGuiPost(RenderGuiEvent.Post event) {
-		if (HUD_CALLBACKS.isEmpty()) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		ThirdPartyHudSuppressor.endHideGuiBracket(mc);
+		if (HUD_CALLBACKS.isEmpty() || !io.github.hiroaaaa.ballsports.core.client.BallSportsClient.hasVisibleModHud(mc)) {
 			return;
 		}
 		final DrawContext graphics = event.getGuiGraphics();

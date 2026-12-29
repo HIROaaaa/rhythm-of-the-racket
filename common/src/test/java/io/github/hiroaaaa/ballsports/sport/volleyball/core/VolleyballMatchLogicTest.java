@@ -33,7 +33,9 @@ class VolleyballMatchLogicTest {
     @Test void doubleAndBlock() {
         VolleyballMatchLogic r = new VolleyballMatchLogic();
         assertNull(r.contact(a,1,Shot.SERVE));
+        assertTrue(r.isServeFlight());
         assertNull(r.contact(b,-1,Shot.BLOCK));
+        assertFalse(r.isServeFlight());
         assertEquals(0,r.touches);
         assertNull(r.contact(b,-1,Shot.BUMP));
         assertEquals("double",r.contact(b,-1,Shot.SET));

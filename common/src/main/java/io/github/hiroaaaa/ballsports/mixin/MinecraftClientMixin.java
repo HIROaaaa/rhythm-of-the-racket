@@ -33,6 +33,11 @@ public class MinecraftClientMixin {
 			cir.setReturnValue(true);
 			return;
 		}
+		if (io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.shouldShowTeammateGlow(entity)
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.shouldShowTeammateGlow(entity)) {
+			cir.setReturnValue(true);
+			return;
+		}
 		if (entity instanceof io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity)
 			cir.setReturnValue(io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.volleyballGlow());
 	}
@@ -58,7 +63,10 @@ public class MinecraftClientMixin {
 			return;
 		}
 		ItemStack stack = client.player.getMainHandStack();
-		if (io.github.hiroaaaa.ballsports.card.client.AirClient.attack(client) || VolleyClient.attack() || BattingClient.attack(client) || BilliardsAimController.tryConsumeLeftClick(client)
+		if (io.github.hiroaaaa.ballsports.card.client.AirClient.attack(client) || VolleyClient.attack() || BattingClient.attack(client)
+				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.attack(client)
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.attack(client)
+				|| BilliardsAimController.tryConsumeLeftClick(client)
 				|| io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.tryConsumeAttack(client)) {
 			cir.setReturnValue(false);
 			cir.cancel();
@@ -90,7 +98,10 @@ public class MinecraftClientMixin {
 	private void ballsports$onMahjongItemUse(CallbackInfo ci) {
 		MinecraftClient client = (MinecraftClient) (Object) this;
 		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.tryConsumeUse(client)
-				|| io.github.hiroaaaa.ballsports.card.client.AirClient.menu(client) || VolleyClient.use(client) || BattingClient.use(client) || BilliardsAimController.tryConsumeRightClick(client)
+				|| io.github.hiroaaaa.ballsports.card.client.AirClient.menu(client) || VolleyClient.use(client) || BattingClient.use(client)
+				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.use(client)
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.use(client)
+				|| BilliardsAimController.tryConsumeRightClick(client)
 				|| io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.tryConsumeRightClick(client)
 				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.tryConsumeRightClick(client)) {
 			ci.cancel();
@@ -115,6 +126,8 @@ public class MinecraftClientMixin {
 	@Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
 	private void ballsports$blockBreaking(boolean breaking, CallbackInfo ci) {
 		if (breaking && (io.github.hiroaaaa.ballsports.card.client.AirClient.seated((MinecraftClient)(Object)this)!=null || VolleyClient.active() || BattingClient.active()
+				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.active((MinecraftClient)(Object)this)
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.isHoldingStick((MinecraftClient)(Object)this)
 				|| io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.isInActiveMatch((MinecraftClient)(Object)this))) {
 			ci.cancel();
 			return;

@@ -42,6 +42,9 @@ public final class MahjongNetwork {
         BallSportsServices.PLATFORM.registerC2S(MAHJONG_ACTION_CHANNEL, (server, player, buf) -> {
             C2SMahjongActionPacket pkt = C2SMahjongActionPacket.read(buf);
             server.execute(() -> {
+                if (player == null || !player.isAlive() || player.isRemoved() || player.isSpectator()) {
+                    return;
+                }
                 BlockPos pos = pkt.getTablePos();
                 if (player.getWorld().isChunkLoaded(pos)
                     && player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {
@@ -85,7 +88,8 @@ public final class MahjongNetwork {
         }
         ServerWorld sw = (ServerWorld) table.getWorld();
         BlockPos pos = table.getPos();
-        for (ServerPlayerEntity player : sw.getPlayers()) {
+        for (ServerPlayerEntity player : sw.getChunkManager().threadedAnvilChunkStorage.getPlayersWatchingChunk(
+                new net.minecraft.util.math.ChunkPos(pos), false)) {
             if (player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {
                 sendSyncToPlayer(table, player, false);
             }

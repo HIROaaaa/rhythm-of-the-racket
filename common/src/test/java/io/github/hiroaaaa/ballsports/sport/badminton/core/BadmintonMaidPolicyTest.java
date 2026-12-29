@@ -7,6 +7,30 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class BadmintonMaidPolicyTest {
+	@Test
+	void serveMixAdaptsToTheReceiverAndAvoidsRepeatingTheSameTrick() {
+		int previous = -1;
+		for (int tier = 0; tier <= 4; tier++) {
+			int near = deepCount(tier, false, 3, -1);
+			int far = deepCount(tier, false, 10, -1);
+			assertTrue(far > 0 && near < 1000);
+			assertTrue(near - far > previous, "Receiver awareness tier " + tier);
+			assertTrue(deepCount(tier, true, 6, -1) < deepCount(tier, false, 6, -1));
+			if (tier >= 2) assertTrue(deepCount(tier, false, 6, 2) < deepCount(tier, false, 6, 0));
+			previous = near - far;
+		}
+	}
+
+	private int deepCount(int tier, boolean doubles, double depth, int previous) {
+		int deep = 0;
+		for (int i = 0; i < 1000; i++) {
+			int style = BadmintonMaidPolicy.serveStyle(tier, doubles, depth, previous, (i + 0.5) / 1000);
+			assertTrue(style >= 0 && style <= 2);
+			if (style == 2) deep++;
+		}
+		return deep;
+	}
+
 
 	@Test
 	public void freePlayReturnsStraightServesWhileOfficialMatchesEnforceLeaveRule() {

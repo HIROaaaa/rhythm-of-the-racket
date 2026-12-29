@@ -3,9 +3,38 @@ package io.github.hiroaaaa.ballsports.sport.volleyball.core;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 
 public final class VolleyballAiDifficulty {
+    private static final VolleyballAiDifficulty[] LEVELS = profiles();
+
+    private static VolleyballAiDifficulty[] profiles() {
+        MaidPingPongDifficulty[] levels = MaidPingPongDifficulty.values();
+        VolleyballAiDifficulty[] profiles = new VolleyballAiDifficulty[levels.length];
+        for (MaidPingPongDifficulty d : levels) profiles[d.id] = new VolleyballAiDifficulty(d);
+        return profiles;
+    }
+
+    public static VolleyballAiDifficulty of(MaidPingPongDifficulty difficulty) { return LEVELS[difficulty.id]; }
+
     private final int level;
     public final int reaction;
     public final double error, spike, combination, speed;
+
+    /** Compare distance to the nearest defender at each wing and down the seam. */
+    public double lane(double first, double second, double edge, double roll) {
+        if (Double.isNaN(first)) first = second;
+        double read = .21*level;
+        double wing = edge*(.57+.09*level);
+        if (roll >= read || Double.isNaN(first)) {
+            double r = Double.isNaN(first) ? roll : (roll-read)/(1-read);
+            return wing*(2*r-1);
+        }
+        if (Double.isNaN(second)) second = first;
+        double left = Math.min(Math.abs(first+wing), Math.abs(second+wing));
+        double right = Math.min(Math.abs(first-wing), Math.abs(second-wing));
+        double center = Math.min(Math.abs(first), Math.abs(second));
+        if (center > Math.max(left,right)+.1) return 0;
+        if (Math.abs(left-right) < .1) return roll < read*.5 ? -wing : wing;
+        return left > right ? -wing : wing;
+    }
 
     // Decide once per incoming shot, so repeated ticks do not amplify the spike probability.
     public boolean attacks(int ballId, int hitTick, int actorId) {

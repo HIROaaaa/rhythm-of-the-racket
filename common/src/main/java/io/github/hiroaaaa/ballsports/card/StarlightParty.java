@@ -269,29 +269,46 @@ public final class StarlightParty {
         return best;
     }
     public int choose(int tier,Random r) {
-        boolean smart=r.nextInt(5)<=tier;
+        int t = max(0, min(4, tier));
         int cash=coins[turn],dist=distance(pos[turn],star),cost=currentStarCost();
+        boolean preserveStarCash = t >= 3 && cash >= cost && dist <= 12;
         switch (phase) {
-            case REPLACE:
+            case REPLACE: {
                 int low=0;
                 for (int i=1;i<3;i++) if (PRICE[bag[turn*3+i]]<PRICE[bag[turn*3+low]]) low=i;
+                if (t == 0 && r.nextInt(100) < 35) return r.nextInt(4);
                 return PRICE[pending]>PRICE[bag[turn*3+low]]?low+1:0;
-            case FORK: return smart?(distance(next(pos[turn],true),star)<distance(next(pos[turn],false),star)?1:0):r.nextInt(2);
-            case BUY: return smart || r.nextBoolean()?1:0;
-            case SHOP:
-                if (!smart) return cash>=PRICE[DOUBLE]?DOUBLE:0;
-                if (cash>=cost+PRICE[GATE] && dist>10) return GATE;
-                if (cash>=cost+PRICE[PRECISE] && dist<=6) return PRECISE;
-                if (cash>=cost+PRICE[DOUBLE]) return DOUBLE;
-                if (cash<cost && cash>=PRICE[FLUTE]) return FLUTE;
-                return cash>=PRICE[SHIELD] && cash<PRICE[FLUTE] && shield[turn]==0?SHIELD:0;
-            case EXACT: return smart?min(6,max(1,dist)):1+r.nextInt(6);
-            case STEAL: return smart?fluteTarget():leader();
+            }
+            case FORK: {
+                int optimal = distance(next(pos[turn],true),star)<distance(next(pos[turn],false),star)?1:0;
+                int forkAcc = t == 0 ? 50 : (t == 1 ? 70 : (t == 2 ? 88 : 100));
+                return r.nextInt(100) < forkAcc ? optimal : r.nextInt(2);
+            }
+            case BUY: return t >= 1 || r.nextInt(100) < 75 ? 1 : 0;
+            case SHOP: {
+                if (t == 0) return cash >= PRICE[DOUBLE] && r.nextBoolean() ? DOUBLE : 0;
+                if (t == 1) {
+                    if (cash >= cost + PRICE[DOUBLE]) return DOUBLE;
+                    return cash >= PRICE[SHIELD] && shield[turn] == 0 && r.nextBoolean() ? SHIELD : 0;
+                }
+                // HARD..GODLIKE prioritize star-reaching items while preserving star purchase coins at tier >= 3.
+                if (cash >= cost + PRICE[GATE] && dist > (t >= 3 ? 8 : 10)) return GATE;
+                if (cash >= cost + PRICE[PRECISE] && dist <= 6) return PRECISE;
+                if (cash >= cost + PRICE[DOUBLE]) return DOUBLE;
+                if (!preserveStarCash && cash < cost && cash >= PRICE[FLUTE]) return FLUTE;
+                if (!preserveStarCash && cash >= PRICE[SHIELD] && shield[turn] == 0 && (t >= 3 || cash < PRICE[FLUTE])) return SHIELD;
+                return 0;
+            }
+            case EXACT: {
+                int exactAcc = t == 0 ? 35 : (t == 1 ? 65 : (t == 2 ? 85 : 100));
+                return r.nextInt(100) < exactAcc ? min(6, max(1, dist)) : 1 + r.nextInt(6);
+            }
+            case STEAL: return t >= 2 ? fluteTarget() : leader();
             case ROLL:
-                if (used==0 && smart) for (int i=0;i<3;i++) {
+                if (used==0 && (t >= 2 || r.nextInt(100) < 35 + t * 25)) for (int i=0;i<3;i++) {
                     int item=bag[turn*3+i];
                     if (item==GATE && cash>=cost && dist>6 || item==PRECISE && dist<=6 && cash>=cost ||
-                            item==FLUTE || item==DOUBLE || item==SHIELD && shield[turn]==0) return 10+i;
+                            item==FLUTE || item==DOUBLE && (t < 3 || dist > 4) || item==SHIELD && shield[turn]==0) return 10+i;
                 }
                 return 6;
             default: return -1;

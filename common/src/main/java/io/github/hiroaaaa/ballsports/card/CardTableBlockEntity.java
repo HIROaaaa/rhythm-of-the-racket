@@ -32,6 +32,7 @@ import net.minecraft.world.World;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.Arrays;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge.MaidBindStatus;
@@ -1232,6 +1233,10 @@ public class CardTableBlockEntity extends BlockEntity {
             BilliardsMaidBridge.tryReleaseMaidMovement(server,current);
             ready=CardSeats.clearMaidSeatSlot(maids,tiers,names,itemNet,ready,seat);
         } else {
+            if (!canConfigureTable(player, seat(player.getUuid()))) {
+                notice(player, "no_stop");
+                return;
+            }
             Entity entity=server.getEntity(id);
             if (entity==null || entity.hasVehicle() || entity.squaredDistanceTo(Vec3d.ofCenter(pos))>144
                     || BilliardsMaidBridge.tryResolveBindableMaid(server,id,player)==null
@@ -1258,6 +1263,13 @@ public class CardTableBlockEntity extends BlockEntity {
     public double progress(float partial) {
         if (swapping && world!=null) return BoardMotion.swap(morphStartTick,world.getTime(),partial);
         return world == null ? 1 : CardLayout.progress(morphStartTick, world.getTime(), partial);
+    }
+
+    private boolean canConfigureTable(ServerPlayerEntity player, int seat) {
+        if (player == null) return false;
+        if (player.hasPermissionLevel(2) || player.isCreative()) return true;
+        if (seatedHumanCount() == 0) return true;
+        return seat >= 0 && (isHost(player.getUuid()) || host() == null);
     }
 
     private boolean syncHost(boolean notifyTransfer) {
@@ -1304,6 +1316,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (s>=0) {
             if (!CardSeatEntity.mount(this,s,player)) { notice(player,"seat_blocked"); return; }
             if (playing) {
+                absent &= ~(1 << s);
                 updatePause(false);
                 sync();
             } else {
@@ -1381,8 +1394,21 @@ public class CardTableBlockEntity extends BlockEntity {
         UUID id=player.getUuid();
         int seat=seat(id);
         boolean admin=player.hasPermissionLevel(2);
-        boolean allowed=pause.paused() ? seat>=0 || isHost(id) || admin
-                : seatState.canStop(id,seat,true,owners,rules.seats(),player.isCreative() || admin);
+        boolean wagerActive=rules.wagering() && vault.playing();
+        int hostSeat=seatState.host()!=null ? seat(seatState.host()) : -1;
+        boolean hostMounted=hostSeat>=0 && mounted(online(hostSeat));
+        boolean reqMounted=seat>=0 && mounted(player);
+        boolean allowed;
+        if (admin) {
+            allowed=true;
+        } else if (wagerActive) {
+            allowed=!pause.paused()
+                    ? seatState.canStop(id,seat,true,owners,rules.seats(),player.isCreative())
+                    : (isHost(id) && reqMounted);
+        } else {
+            allowed=seatState.canStop(id,seat,true,owners,rules.seats(),player.isCreative())
+                    || (pause.paused() && !hostMounted && reqMounted);
+        }
         if (!allowed) { notice(player,"no_stop"); return; }
         stopTable();
         for (ServerPlayerEntity nearby:((ServerWorld)world).getPlayers())
@@ -1560,6 +1586,7 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         if (action==26 && s>=0 && ready(s) && (isHost(player.getUuid()) || host()==null)) { start(player); return; }
         if (locked) return;
+        if (!canConfigureTable(player, s)) return;
         if (action >= 10 && action <= 18) {
             ItemStack item = player.getInventory().getStack(action - 10);
             if (!safe(item)) { notice(player,"unsafe"); return; }
@@ -1777,32 +1804,45 @@ public class CardTableBlockEntity extends BlockEntity {
         Entity maid=maidId==null?null:server.getEntity(maidId);
         if (maid==null || !maid.isAlive()) return;
         if (!voiceTracker.tryAcquire(event.voice,world.getTime())) return;
-        CardVoice.playNative(server,maid,event.voice,CardVoice.HEARING_RADIUS);
+        List<UUID> seatedIds=new ArrayList<UUID>(rules.seats());
+        for (int i=0;i<rules.seats();i++) if (owners[i]!=null) seatedIds.add(owners[i]);
+        int baseCd=event.voice.priority()>=CardVoice.HIGH?CardVoice.HIGH_COOLDOWN_TICKS:CardVoice.NORMAL_COOLDOWN_TICKS;
+        Set<UUID> allowed=io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.selectRecipients(
+                server,maid,seatedIds,CardVoice.HEARING_RADIUS,event.voice.priority(),baseCd);
+        if (allowed.isEmpty()) return;
+        CardVoice.playNativeForRecipients(server,maid,event.voice,CardVoice.HEARING_RADIUS,allowed);
         String speaker=maidName(event.seat);
         if (speaker.isEmpty()) speaker=io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.maidDisplayName(maid);
         Vec3d center=Vec3d.ofCenter(pos);
         Map<UUID,Double> distMap=new HashMap<UUID,Double>();
         Map<UUID,ServerPlayerEntity> byUuid=new HashMap<UUID,ServerPlayerEntity>();
         for (ServerPlayerEntity p:server.getPlayers()) {
+            if (!allowed.contains(p.getUuid())) continue;
             distMap.put(p.getUuid(),p.squaredDistanceTo(center));
             byUuid.put(p.getUuid(),p);
         }
-        Text chat=CardVoice.spectatorChat(speaker,event.voice);
+        int speakerEntityId=maid.getId();
         for (UUID spectatorId:CardVoice.selectSpectatorRecipients(distMap,owners,rules.seats(),CardVoice.HEARING_RADIUS)) {
             ServerPlayerEntity spectator=byUuid.get(spectatorId);
-            if (spectator!=null && !spectator.isDisconnected()) spectator.sendMessage(chat,false);
+            if (spectator!=null && !spectator.isDisconnected()) {
+                io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.sendToPlayer(
+                        spectator,speaker,event.voice.translationKey(),speakerEntityId,
+                        io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.KIND_SPECTATOR_CHAT,
+                        "card.ballsports.voice_chat_prefix");
+            }
         }
         int seq=++voiceSeq;
         String finalSpeaker=speaker;
         for (int i=0;i<rules.seats();i++) {
             ServerPlayerEntity seated=online(i);
-            if (seated==null) continue;
+            if (seated==null || !allowed.contains(seated.getUuid())) continue;
             BallSportsServices.PLATFORM.sendToPlayer(seated,VOICE,buf -> {
                 buf.writeBlockPos(pos);
                 buf.writeInt(seq);
                 buf.writeByte(event.seat);
                 buf.writeString(finalSpeaker);
                 buf.writeByte(event.voice.ordinal());
+                buf.writeInt(speakerEntityId);
             });
         }
     }
@@ -2109,18 +2149,42 @@ public class CardTableBlockEntity extends BlockEntity {
         super.markRemoved();
     }
 
+    private boolean hasNoOccupants() {
+        for (int i = 0; i < owners.length; i++) {
+            if (owners[i] != null || maids[i] != null) return false;
+        }
+        return true;
+    }
+
+    private boolean isFullyIdle() {
+        return !playing && !locked && !pendingParts && !recover
+                && party == null && mono == null && air == null && round == null
+                && morphStartTick < 0 && resultAt < 0 && cues.isEmpty() && hasNoOccupants();
+    }
+
     public static void serverTick(World world, BlockPos pos, BlockState state, CardTableBlockEntity table) {
         if (!(world instanceof ServerWorld) || !world.isChunkLoaded(pos)) return;
         if (table.parked.restore((ServerWorld) world, table)) return;
-        if (table.updatePause(true)) {
-            if (!table.board() && world.getTime()%10==0) table.updateWatchers(false);
+        long now = world.getTime();
+        if (!table.firstTick && table.isFullyIdle()) {
+            if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 40)
+                    && table.refreshSeats()) {
+                table.sync();
+            }
             return;
         }
-        if ((table.firstTick || world.getTime()%10==0) && table.refreshSeats()) table.sync();
-        if (table.firstTick || (table.pendingParts && world.getTime()%10==0)) table.syncShapeState();
+        if (table.updatePause(true)) {
+            if (!table.board() && io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 10)) {
+                table.updateWatchers(false);
+            }
+            return;
+        }
+        boolean phase10 = io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 10);
+        if ((table.firstTick || phase10) && table.refreshSeats()) table.sync();
+        if (table.firstTick || (table.pendingParts && phase10)) table.syncShapeState();
         table.firstTick=false;
-        if (!table.board() && world.getTime()%10==0) table.updateWatchers(false);
-        if (world.getTime()%10==0) table.reconcileMaidSeats((ServerWorld)world);
+        if (!table.board() && phase10) table.updateWatchers(false);
+        if (phase10) table.reconcileMaidSeats((ServerWorld)world);
         if (table.recover) {
             table.recover = false;
             table.abortRound();
@@ -2162,7 +2226,8 @@ public class CardTableBlockEntity extends BlockEntity {
                 table.jumper=-1;
                 table.protect(()->table.playMaid(seat,new CardAi.Move(CardRound.Action.JUMP,0)));
             } else if (table.aiSeat(actor)) {
-                if (world.getTime()>=table.thinkAt)
+                if (now >= table.thinkAt
+                        && io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.tryAcquireHeavyAiSlot(now))
                     table.protect(()->table.playMaid(actor,new CardAi(table.rules,table.round.view(actor),table.rules.maidTier(),RANDOM).decide()));
             } else if (world.getTime()>=table.deadline || world.getTime()%6==0
                     && ((table.absent & 1<<actor)!=0 || table.online(actor)==null)) {
@@ -2178,7 +2243,7 @@ public class CardTableBlockEntity extends BlockEntity {
                     else table.changed(true,ctx,vfxCtx);
                 });
             }
-        } else if (world.getTime()%5==0) {
+        } else if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 5)) {
             boolean removed=table.sanitizeSeats();
             for (int i=0;i<table.rules.seats();i++) if (table.owners[i]!=null
                     && table.ready!=0 && world.getTime()>=table.idle) {

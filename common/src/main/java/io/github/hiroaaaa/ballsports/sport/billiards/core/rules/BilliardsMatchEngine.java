@@ -100,7 +100,7 @@ public final class BilliardsMatchEngine {
 					shooterTeamBefore, null, null, 0, 0, false, 0, 0, 0);
 		}
 
-		PreShotSnapshot(boolean wasOnEightBefore,
+		public PreShotSnapshot(boolean wasOnEightBefore,
 						BallId nineLowestBefore,
 						SnookerTargetPhase snookerPhaseBefore,
 						int snookerClearanceBefore,
@@ -127,6 +127,20 @@ public final class BilliardsMatchEngine {
 			this.scoreBBefore = scoreBBefore;
 			this.maxPointsBefore = maxPointsBefore;
 		}
+
+		public boolean wasOnEightBefore() { return wasOnEightBefore; }
+		public BallId nineLowestBefore() { return nineLowestBefore; }
+		public SnookerTargetPhase snookerPhaseBefore() { return snookerPhaseBefore; }
+		public int snookerClearanceBefore() { return snookerClearanceBefore; }
+		public PlayerSeat shooterTeamBefore() { return shooterTeamBefore; }
+		public List<BallState> snookerBallsBefore() { return snookerBallsBefore; }
+		public MatchPhase snookerMatchPhaseBefore() { return snookerMatchPhaseBefore; }
+		public int teamASubBefore() { return teamASubBefore; }
+		public int teamBSubBefore() { return teamBSubBefore; }
+		public boolean cueRepositionOpenBefore() { return cueRepositionOpenBefore; }
+		public int scoreABefore() { return scoreABefore; }
+		public int scoreBBefore() { return scoreBBefore; }
+		public int maxPointsBefore() { return maxPointsBefore; }
 	}
 
 	private final BilliardsGameMode mode;

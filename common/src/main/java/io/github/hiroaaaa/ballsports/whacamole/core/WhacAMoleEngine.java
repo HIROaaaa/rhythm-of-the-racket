@@ -65,6 +65,7 @@ public final class WhacAMoleEngine {
     private final Random random;
 
     private boolean running = false;
+    private boolean waitingForOpponent;
     private WhacGameMode mode = WhacGameMode.SOLO;
     private int remainingTicks = 0;
     private int elapsedTicks = 0;
@@ -90,8 +91,18 @@ public final class WhacAMoleEngine {
         }
     }
 
+    public void waitForOpponent() {
+        start(WhacGameMode.PK_PVP);
+        waitingForOpponent = true;
+    }
+
+    public boolean isWaitingForOpponent() {
+        return running && waitingForOpponent;
+    }
+
     public void start(WhacGameMode gameMode) {
         this.mode = gameMode == null ? WhacGameMode.SOLO : gameMode;
+        this.waitingForOpponent = false;
         this.running = true;
         this.remainingTicks = WhacPhase.ROUND_DURATION_TICKS;
         this.elapsedTicks = 0;
@@ -131,6 +142,14 @@ public final class WhacAMoleEngine {
             return false;
         }
         elapsedTicks++;
+        if (waitingForOpponent) {
+            // Bound the reservation without consuming either player's match clock.
+            if (elapsedTicks >= WhacPhase.ROUND_DURATION_TICKS) {
+                stop();
+                return true;
+            }
+            return false;
+        }
         for (int i = 0; i < GRID_SIZE; i++) {
             holes[i].tick();
         }
@@ -177,7 +196,7 @@ public final class WhacAMoleEngine {
      * Pure deterministic helper for unit tests to spawn a specific mole in a chosen hole.
      */
     public boolean forceSpawn(int holeIndex, MoleType type, int stayTicks, long nowTick) {
-        if (!running || holeIndex < 0 || holeIndex >= GRID_SIZE || type == null) {
+        if (!running || waitingForOpponent || holeIndex < 0 || holeIndex >= GRID_SIZE || type == null) {
             return false;
         }
         if (type == MoleType.CLOCK && !mode.allowsClockMole()) {
@@ -197,7 +216,7 @@ public final class WhacAMoleEngine {
      * - atomic per-cycle hit consumption lock
      */
     public HitResult whack(UUID attackerId, int holeIndex, boolean goldHammer, long nowTick) {
-        if (!running) {
+        if (!running || waitingForOpponent) {
             return new HitResult(HitOutcome.IGNORED_NOT_RUNNING, holeIndex, null, 0, 0, combo, false, false);
         }
         if (holeIndex < 0 || holeIndex >= GRID_SIZE) {
@@ -245,7 +264,13 @@ public final class WhacAMoleEngine {
             hole.helmetKnockedFx = true;
             hole.helmetFlyTicks = 10;
             hole.helmetHitTick = nowTick;
-            hole.stayDuration = Math.max(hole.stayDuration, hole.stateTicks + 18);
+            if (hole.stage == WhacHoleState.Stage.RETRACTING) {
+                hole.stage = WhacHoleState.Stage.UP;
+                hole.stateTicks = 0;
+                hole.stayDuration = 18;
+            } else {
+                hole.stayDuration = Math.max(hole.stayDuration, hole.stateTicks + 18);
+            }
             int delta = Math.round(MoleType.HELMET_FIRST_HIT_SCORE * phase.getScoreMultiplier());
             combo += 1;
             boolean goldBonus = applyGoldBonus(goldHammer);

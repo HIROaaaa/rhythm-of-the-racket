@@ -4,6 +4,7 @@ package io.github.hiroaaaa.ballsports.sport.pingpong.entity;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
+import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
@@ -443,12 +444,20 @@ public class PingPongBallEntity extends Entity {
 		}
 		ball.bumpMotionRevision();
 
-		// 单次练习发球时清理周边非比赛旧球，防止跟球逻辑误跟踪遗留球体。
+		// 单次练习发球时清理周边非比赛旧球，防止跟球逻辑误跟踪遗留球体（绝不误删他桌进行中的比赛球）。
 		if (!world.isClient) {
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
+			io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity throwerMatch =
+					io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry
+							.findActiveMatchForParticipant(world, thrower.getUuid());
 			for (PingPongBallEntity old : LoadedArea.entities(world, PingPongBallEntity.class,
 					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS), b -> b != ball)) {
-				if (!old.isMatchBall()) {
+				if (old.isMatchBall()) {
+					if (throwerMatch == null || old.matchBoardPos == null || !throwerMatch.getPos().equals(old.matchBoardPos)) {
+						continue;
+					}
+				} else {
+					if (!thrower.getUuid().equals(old.serveOwnerUuid)) continue;
 					old.refundItemBeforeDiscard();
 				}
 				old.discard();
@@ -795,7 +804,13 @@ public class PingPongBallEntity extends Entity {
 			this.pointResolved = true;
 			return false;
 		}
-		if (this.trainingBall || this.isAwaitingServe() || this.lastHitterSide == 0) {
+		if (this.trainingBall) return true;
+		ScoreboardBlockEntity board = rallyBoard();
+		if (this.matchBall && board == null) return false;
+		if (board != null && !board.allowsRacketContact(hitter.getUuid(), this.serveOwnerUuid, this.isAwaitingServe())) {
+			return false;
+		}
+		if (this.isAwaitingServe() || this.lastHitterSide == 0) {
 			return true;
 		}
 		TableGeometry.TableSpec spec = TableGeometry.findTableSpec(this.getWorld(), this.getPos());
@@ -869,7 +884,7 @@ public class PingPongBallEntity extends Entity {
 		PingPongRallyRules.InFlightOutcome outcome = PingPongRallyRules.evaluateInFlightOutOfBounds(
 				this.isAwaitingServe(), this.pointResolved, this.lastHitterSide,
 				this.servePhase, this.receiverTableBounces,
-				relU, relW, this.getY(), velU, velW,
+				relU, relW, this.getY(), velU, this.physicsVelocity.y, velW,
 				tableTopY, halfAlong, halfAcross, this.hitboxHalf());
 		if (outcome == PingPongRallyRules.InFlightOutcome.STRIKER_OOB_FAULT) {
 			settleImmediatePointFault(-this.lastHitterSide, "out_in_flight");
@@ -1143,6 +1158,13 @@ public class PingPongBallEntity extends Entity {
 		nbt.putBoolean("AwaitingServe", this.isAwaitingServe());
 		nbt.putBoolean("TrainingBall", this.trainingBall);
 		nbt.putBoolean("MaidOwnedBall", this.maidOwnedBall);
+		if (this.serveOwnerUuid != null) nbt.putUuid("ServeOwner", this.serveOwnerUuid);
+		if (this.lastHitterUuid != null) nbt.putUuid("LastHitter", this.lastHitterUuid);
+		nbt.putInt("LastHitterSide", this.lastHitterSide);
+		nbt.putInt("ServePhase", this.servePhase);
+		nbt.putInt("ReceiverBounces", this.receiverTableBounces);
+		nbt.putInt("BounceSide", this.lastBounceSide);
+		nbt.putBoolean("NetTouched", this.netTouchedThisShot);
 		nbt.putBoolean("MatchBall", this.matchBall);
 		if (this.matchBoardPos != null) {
 			nbt.putLong("MatchBoardPos", this.matchBoardPos.asLong());
@@ -1185,6 +1207,13 @@ public class PingPongBallEntity extends Entity {
 		if (nbt.containsUuid("Owner")) {
 			this.ownerUuid = nbt.getUuid("Owner");
 		}
+		this.serveOwnerUuid = nbt.containsUuid("ServeOwner") ? nbt.getUuid("ServeOwner") : this.ownerUuid;
+		this.lastHitterUuid = nbt.containsUuid("LastHitter") ? nbt.getUuid("LastHitter") : this.serveOwnerUuid;
+		this.lastHitterSide = Integer.signum(nbt.getInt("LastHitterSide"));
+		this.servePhase = MathHelper.clamp(nbt.getInt("ServePhase"), 0, 2);
+		this.receiverTableBounces = MathHelper.clamp(nbt.getInt("ReceiverBounces"), 0, 2);
+		this.lastBounceSide = Integer.signum(nbt.getInt("BounceSide"));
+		this.netTouchedThisShot = nbt.getBoolean("NetTouched");
 		// 从存档恢复时，物理速度取原版存下来的 Motion
 		this.physicsVelocity = this.getVelocity();
 		this.spinDirty = true;
@@ -1213,6 +1242,11 @@ public class PingPongBallEntity extends Entity {
 
 	public void setMatchBoardPos(net.minecraft.util.math.BlockPos pos) {
 		this.matchBoardPos = pos;
+	}
+
+	public ScoreboardBlockEntity rallyBoard() {
+		return ScoreboardMatchRegistry.findRallyBoard(getWorld(), getPos(), SportType.PINGPONG,
+				this.matchBall, this.matchBoardPos, this.matchSessionUuid, this.serveOwnerUuid);
 	}
 
 	public boolean isMatchBall() {

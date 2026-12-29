@@ -51,7 +51,12 @@ public class MahjongWageringScreenHandler extends ScreenHandler {
         int wagerStartX = 73;
         int wagerY = 71;
         for (int i = 0; i < WAGER_SLOT_COUNT; i++) {
-            this.addSlot(new Slot(this.wagerInput, i, wagerStartX + i * 18, wagerY));
+            this.addSlot(new Slot(this.wagerInput, i, wagerStartX + i * 18, wagerY) {
+                @Override
+                public boolean canInsert(ItemStack stack) {
+                    return MahjongLoanManager.isStackSafeForWager(stack, false);
+                }
+            });
         }
 
         int invX = 37;

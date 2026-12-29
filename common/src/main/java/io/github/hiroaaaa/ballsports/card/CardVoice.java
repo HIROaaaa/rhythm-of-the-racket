@@ -77,6 +77,11 @@ public enum CardVoice {
 
     public interface NativeVoiceBridge {
         boolean play(ServerWorld world, Entity maid, SoundEvent sound, int radius);
+
+        default boolean playForRecipients(ServerWorld world, Entity maid, SoundEvent sound, int radius,
+                                          Set<UUID> allowedRecipients) {
+            return play(world, maid, sound, radius);
+        }
     }
 
     private static volatile NativeVoiceBridge bridge = new NativeVoiceBridge() {
@@ -157,12 +162,23 @@ public enum CardVoice {
     }
 
     public static boolean playNative(ServerWorld world, Entity maid, CardVoice voice, int radius) {
+        return playNativeForRecipients(world, maid, voice, radius, null);
+    }
+
+    public static boolean playNativeForRecipients(ServerWorld world, Entity maid, CardVoice voice,
+                                                  int radius, Set<UUID> allowedRecipients) {
         if (world == null || maid == null || voice == null) {
             return false;
         }
         SoundEvent sound = ModSounds.cardVoice(voice);
         if (sound == null) {
             return false;
+        }
+        if (allowedRecipients != null) {
+            if (allowedRecipients.isEmpty()) {
+                return false;
+            }
+            return bridge.playForRecipients(world, maid, sound, radius, allowedRecipients);
         }
         return bridge.play(world, maid, sound, radius);
     }

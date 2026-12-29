@@ -198,6 +198,7 @@ public final class AirGame {
 
     private double riskAfter(int i,Route r,int tier) {
         AirGame next=after(i,r);
+        int ownPlanes=0xF<<((i/4)*4);
         double risk=0;
         for (int c=0;c<4;c++) if (c!=i/4 && active(c)) {
             for (int d=1;d<=6;d++) {
@@ -206,7 +207,7 @@ public final class AirGame {
                     if (next.planes[j]<0) continue;
                     Route reply=next.route(j,d);
                     if (reply!=null && (reply.hits>>i&1)!=0)
-                        loss=Math.max(loss,tier==2?24:(18+r.end)*Integer.bitCount(reply.hits));
+                        loss=Math.max(loss,tier==2?24:(18+r.end)*Integer.bitCount(reply.hits & ownPlanes));
                 }
                 risk+=loss/6;
             }

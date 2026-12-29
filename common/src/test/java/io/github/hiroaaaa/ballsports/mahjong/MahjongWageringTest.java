@@ -588,4 +588,76 @@ class MahjongWageringTest {
         assertEquals(WageringMatchSettlement.Outcome.SOLO_LOSS_CONFISCATED, aiTieRes.getOutcome());
         assertTrue(aiTieRes.getPayoutsBySeat().isEmpty());
     }
+
+    @Test
+    void testLoanPresetWhitelistRejectsArbitraryAndUnobtainableItems() {
+        assertTrue(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId("minecraft:iron_ingot"));
+        assertTrue(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId("minecraft:gold_ingot"));
+        assertTrue(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId("minecraft:emerald"));
+        assertTrue(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId("minecraft:diamond"));
+        assertFalse(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId("minecraft:bedrock"));
+        assertFalse(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId("minecraft:barrier"));
+        assertFalse(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId("minecraft:netherite_block"));
+        assertFalse(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId("minecraft:shulker_box"));
+        assertFalse(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId(""));
+        assertFalse(io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.isPresetLoanItemId(null));
+    }
+
+    @Test
+    void testMultiplayerFoldNeverMintsUnbackedLoanEntries() {
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, true, false, false}, 4);
+        session.openWageringWindowForDealtHand();
+        assertTrue(session.submitBet(0, Collections.singletonList(
+            new WageringItemEntry("minecraft:diamond", 64)
+        )).isAccepted());
+        // Seat 1 puts 0 real items and borrows 64 diamonds, then immediately folds.
+        assertTrue(session.submitBetWithLoan(1,
+            Collections.<WageringItemEntry>emptyList(),
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 64))
+        ).isAccepted());
+
+        WageringFoldDistribution dist = session.foldSeat(1);
+        assertFalse(dist.isMatchEnded());
+        assertTrue(dist.getHumanPayouts().get(Integer.valueOf(0)).isEmpty(),
+            "Folded unbacked loan must never mint real items for other seats");
+        assertTrue(dist.getRolledToPot().isEmpty(),
+            "Folded unbacked loan must never mint real items into shared pot");
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 64)),
+            session.getPotSummary());
+    }
+
+    @Test
+    void testFourHumanForfeitPreFoldLoanSnapshotOffsetsWinnerLoan() {
+        java.util.UUID p0 = new java.util.UUID(0L, 600L);
+        WageringLoanLedger ledger = new WageringLoanLedger();
+        MahjongWageringSession session = new MahjongWageringSession();
+        session.beginMatch(new boolean[]{true, true, true, true}, 4);
+        session.openWageringWindowForDealtHand();
+        // Seat 0 puts 2 real + 6 loaned diamonds; seats 1..3 put 8 real diamonds each.
+        assertTrue(session.submitBetWithLoan(0,
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 2)),
+            Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6))
+        ).isAccepted());
+        for (int s = 1; s < 4; s++) {
+            assertTrue(session.submitBet(s, Collections.singletonList(
+                new WageringItemEntry("minecraft:diamond", 8)
+            )).isAccepted());
+        }
+        session.openWageringWindowForDealtHand();
+        assertFalse(session.foldSeat(1).isMatchEnded());
+        assertFalse(session.foldSeat(2).isMatchEnded());
+        // Snapshot seat 0 loan BEFORE final foldSeat(3) clears all loan escrows.
+        List<WageringItemEntry> preFoldWinnerLoans = session.getSeatLoanEscrow(0);
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6)), preFoldWinnerLoans);
+
+        WageringFoldDistribution d3 = session.foldSeat(3);
+        assertTrue(d3.isMatchEnded());
+        assertEquals(0, d3.getForfeitWinnerSeat());
+        WageringLoanLedger.WinOffsetResult offset = ledger.settleWinnerAndOffsetDebts(
+            p0, d3.getForfeitWinnerPayout(), preFoldWinnerLoans);
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 6)),
+            offset.getOffsetMatchLoans());
+        assertFalse(ledger.hasAnyDebt(p0));
+    }
 }

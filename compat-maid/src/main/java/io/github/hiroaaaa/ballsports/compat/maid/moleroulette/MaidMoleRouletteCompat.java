@@ -17,6 +17,7 @@ import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAiPlanner;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidAnimHook;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleMaidPersonality;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import net.minecraft.entity.Entity;
@@ -56,7 +57,22 @@ public final class MaidMoleRouletteCompat {
             return;
         }
         registered = true;
-        MoleVoice.registerBridge(MaidMoleRouletteCompat::playMoleVoice);
+        io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.registerServerStopping(server -> PLANNERS.clear());
+        MoleVoice.registerBridge(new MoleVoice.NativeVoiceBridge() {
+            @Override
+            public boolean play(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+                                int durationTicks, int priority, int radius, boolean allowConcealedSilent) {
+                return playMoleVoice(world, maid, sound, bubbleKey, durationTicks, priority, radius, allowConcealedSilent, null);
+            }
+
+            @Override
+            public boolean playForRecipients(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+                                             int durationTicks, int priority, int radius,
+                                             boolean allowConcealedSilent, java.util.Set<UUID> allowedRecipients) {
+                return playMoleVoice(world, maid, sound, bubbleKey, durationTicks, priority, radius,
+                        allowConcealedSilent, allowedRecipients);
+            }
+        });
 
         MinecraftForge.EVENT_BUS.addListener((LivingAttackEvent event) -> {
             if (MoleRouletteServer.isProtected(event.getEntity().getUuid())) {
@@ -116,6 +132,21 @@ public final class MaidMoleRouletteCompat {
             }
 
             @Override
+            public boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+                if (world == null || machinePos == null) {
+                    return false;
+                }
+                Vec3d center = Vec3d.ofCenter(machinePos);
+                Box box = new Box(center.x - 16.0, center.y - 8.0, center.z - 16.0,
+                        center.x + 16.0, center.y + 8.0, center.z + 16.0);
+                return !LoadedArea.entities(world, EntityMaid.class, box, m ->
+                        m != null && !m.isRemoved() && m.isAlive() && m.isTamed()
+                                && !m.hasVehicle() && !MaidSportsMovement.hasSportsTask(m)
+                                && (requester == null || requester.isCreative() || requester.hasPermissionLevel(2)
+                                || requester.getUuid().equals(m.getOwnerUuid()))).isEmpty();
+            }
+
+            @Override
             public boolean isMaidEntity(Entity entity) {
                 return entity instanceof EntityMaid;
             }
@@ -124,6 +155,14 @@ public final class MaidMoleRouletteCompat {
             public boolean isMaidValidForGame(Entity maid) {
                 return maid instanceof EntityMaid && !maid.isRemoved() && maid.isAlive() && !maid.hasVehicle()
                         && MaidSportsMovement.hasSportsTask((EntityMaid) maid);
+            }
+
+            @Override
+            public boolean canSelectMaid(ServerWorld world, BlockPos machinePos, Entity maid, ServerPlayerEntity requester) {
+                return world != null && machinePos != null && maid instanceof EntityMaid
+                        && maid.getWorld() == world
+                        && maid.squaredDistanceTo(Vec3d.ofCenter(machinePos)) <= 256.0
+                        && isEligibleMaid((EntityMaid) maid, requester);
             }
 
             @Override
@@ -158,6 +197,11 @@ public final class MaidMoleRouletteCompat {
                 if (maid instanceof EntityMaid && maid.isAlive()) {
                     ((EntityMaid) maid).swingHand(Hand.MAIN_HAND);
                 }
+            }
+
+            @Override
+            public boolean needsView(UUID id, int round, MolePhase phase, long worldTime) {
+                return plannerFor(id).needsView(round, phase, worldTime);
             }
 
             @Override
@@ -207,7 +251,7 @@ public final class MaidMoleRouletteCompat {
             @Override
             public void onMaidReset(UUID maidId) {
                 if (maidId != null) {
-                    MoleMaidAiPlanner p = PLANNERS.get(maidId);
+                    MoleMaidAiPlanner p = PLANNERS.remove(maidId);
                     if (p != null) {
                         p.reset();
                     }
@@ -218,8 +262,12 @@ public final class MaidMoleRouletteCompat {
 
     private static boolean playMoleVoice(ServerWorld world, Entity entity, SoundEvent sound,
                                          String bubbleKey, int durationTicks, int priority,
-                                         int radius, boolean allowConcealedSilent) {
+                                         int radius, boolean allowConcealedSilent,
+                                         java.util.Set<UUID> allowedRecipients) {
         if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive()) {
+            return false;
+        }
+        if (allowedRecipients != null && allowedRecipients.isEmpty()) {
             return false;
         }
         if (entity.isSilent() && !allowConcealedSilent) {
@@ -229,7 +277,17 @@ public final class MaidMoleRouletteCompat {
         MobEntity mob = maid;
         mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
         PlayMaidSoundMessage packet = new PlayMaidSoundMessage(sound.getId(), "", maid.getId());
-        NetworkHandler.sendToNearby(maid, packet, radius);
+        if (allowedRecipients != null) {
+            double maxDistSq = (double) radius * (double) radius;
+            for (ServerPlayerEntity p : world.getPlayers()) {
+                if (p != null && !p.isDisconnected() && allowedRecipients.contains(p.getUuid())
+                        && p.squaredDistanceTo(maid) <= maxDistSq) {
+                    NetworkHandler.sendToClientPlayer(packet, p);
+                }
+            }
+        } else {
+            NetworkHandler.sendToNearby(maid, packet, radius);
+        }
         if (bubbleKey != null && !bubbleKey.isEmpty()) {
             try {
                 int ticks = Math.max(50, Math.min(125, durationTicks));
@@ -278,7 +336,7 @@ public final class MaidMoleRouletteCompat {
                 && !MaidSportsMovement.atWhacAMole(maid)
                 && !MaidSportsMovement.atMoleRoulette(maid)
                 && MaidSportsMovement.hasSportsTask(maid)
-                && (requester == null || requester.isCreative()
+                && (requester == null || requester.isCreative() || requester.hasPermissionLevel(2)
                 || requester.getUuid().equals(maid.getOwnerUuid()));
     }
 }

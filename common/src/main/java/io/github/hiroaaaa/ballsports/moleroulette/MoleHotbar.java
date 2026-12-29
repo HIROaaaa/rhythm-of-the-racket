@@ -63,7 +63,9 @@ public final class MoleHotbar {
     }
 
     static void consume(ServerPlayerEntity player, int slot) {
-        ACTIVE.get(player).consume(player.getInventory().main, slot);
+        HotbarOverlay<ItemStack> overlay = ACTIVE.get(player);
+        if (overlay == null) return;
+        overlay.consume(player.getInventory().main, slot);
         refresh(player);
     }
 

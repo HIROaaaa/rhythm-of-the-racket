@@ -5,7 +5,10 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.network.message.PlayMaidSoundMessage;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
+import io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongMaidBridge;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
@@ -17,6 +20,9 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 
@@ -97,6 +103,11 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
     @Override
     public boolean canInviteMaid(Entity entity, PlayerEntity requester) {
         return isAvailable() && handler.canInvite(entity, requester);
+    }
+
+    @Override
+    public boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos tablePos, PlayerEntity requester) {
+        return isAvailable() && handler.hasNearbyWrongTaskMaid(world, tablePos, requester);
     }
 
     @Override
@@ -192,13 +203,26 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 return false;
             }
             EntityMaid maid = (EntityMaid) entity;
-            if (!maid.isAlive() || !maid.isTamed() || maid.hasVehicle()) {
+            if (!maid.isAlive() || !maid.isTamed() || maid.hasVehicle()
+                    || !MaidSportsMovement.hasSportsTask(maid)) {
                 return false;
             }
             if (requester == null) {
                 return true;
             }
             return maid.getOwnerUuid() != null && maid.getOwnerUuid().equals(requester.getUuid());
+        }
+
+        boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos tablePos, PlayerEntity requester) {
+            if (world == null || tablePos == null) {
+                return false;
+            }
+            Box box = new Box(tablePos).expand(12.0D);
+            return !LoadedArea.entities(world, EntityMaid.class, box, maid ->
+                    maid != null && maid.isAlive() && maid.isTamed() && !maid.hasVehicle()
+                            && !MaidSportsMovement.hasSportsTask(maid)
+                            && (requester == null || (maid.getOwnerUuid() != null
+                            && maid.getOwnerUuid().equals(requester.getUuid())))).isEmpty();
         }
 
         String displayName(Entity entity) {
@@ -310,6 +334,28 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             }
             int clampedRadius = Math.min(MahjongMaidBridge.MAHJONG_VOICE_RADIUS, Math.max(1, radius));
             PlayMaidSoundMessage packet = new PlayMaidSoundMessage(sound.getId(), packId, maid.getId());
+            if (maid.getWorld() instanceof ServerWorld) {
+                ServerWorld sw = (ServerWorld) maid.getWorld();
+                String path = sound.getId().getPath();
+                boolean milestone = path.contains("hu") || path.contains("ron") || path.contains("tsumo")
+                        || path.contains("riichi") || path.contains("yakuman")
+                        || path.contains("baiman") || path.contains("haneman") || path.contains("mangan");
+                int prio = milestone ? MaidVoiceFrequency.PRIORITY_HIGH : MaidVoiceFrequency.PRIORITY_MEDIUM;
+                int baseCd = milestone ? 16 : 40;
+                java.util.Set<UUID> allowed = MaidVoiceFrequency.selectRecipients(
+                        sw, maid, null, clampedRadius, prio, baseCd);
+                if (allowed.isEmpty()) {
+                    return false;
+                }
+                double maxDistSq = (double) clampedRadius * (double) clampedRadius;
+                for (ServerPlayerEntity p : sw.getPlayers()) {
+                    if (p != null && !p.isDisconnected() && allowed.contains(p.getUuid())
+                            && p.squaredDistanceTo(maid) <= maxDistSq) {
+                        NetworkHandler.sendToClientPlayer(packet, p);
+                    }
+                }
+                return true;
+            }
             NetworkHandler.sendToNearby(maid, packet, clampedRadius);
             return true;
         }
@@ -372,6 +418,15 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
         }
 
         private void pushBubble(EntityMaid maid, String translationKey, boolean type2, boolean bypassCooldown) {
+            if (maid.getWorld() instanceof ServerWorld) {
+                ServerWorld sw = (ServerWorld) maid.getWorld();
+                int prio = bypassCooldown ? MaidVoiceFrequency.PRIORITY_HIGH : MaidVoiceFrequency.PRIORITY_LOW;
+                int baseCd = bypassCooldown ? 16 : 50;
+                if (MaidVoiceFrequency.selectRecipients(sw, maid, null,
+                        MahjongMaidBridge.MAHJONG_VOICE_RADIUS, prio, baseCd).isEmpty()) {
+                    return;
+                }
+            }
             long now = System.currentTimeMillis();
             Long prev = lastBubbleTimeMs.get(maid.getUuid());
             if (!bypassCooldown && prev != null && (now - prev.longValue()) < 1600L) {

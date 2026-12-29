@@ -1,0 +1,20 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "building",
+	"pattern": [
+		"WWW",
+		"I I"
+	],
+	"key": {
+		"W": {
+			"item": "minecraft:white_concrete"
+		},
+		"I": {
+			"item": "minecraft:iron_nugget"
+		}
+	},
+	"result": {
+		"item": "ballsports:hockey_board",
+		"count": 4
+	}
+}

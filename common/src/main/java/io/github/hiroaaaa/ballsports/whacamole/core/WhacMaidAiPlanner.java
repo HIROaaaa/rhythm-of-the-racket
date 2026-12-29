@@ -22,6 +22,9 @@ public final class WhacMaidAiPlanner {
     private int decisionDelay = 0;
     private int stuckTicks = 0;
     private int swingCooldown = 0;
+    // Cache per-hole bomb identification once per spawn cycle so reaction ticks never re-roll BOMB_AVOID_RATE.
+    private final int[] decidedBombCycle = new int[WhacAMoleEngine.GRID_SIZE];
+    private final boolean[] decidedBombMistake = new boolean[WhacAMoleEngine.GRID_SIZE];
 
     public static int clampTier(int tier) {
         if (tier < 0) return 0;
@@ -49,6 +52,10 @@ public final class WhacMaidAiPlanner {
         decisionDelay = 0;
         stuckTicks = 0;
         swingCooldown = 0;
+        for (int i = 0; i < decidedBombCycle.length; i++) {
+            decidedBombCycle[i] = -1;
+            decidedBombMistake[i] = false;
+        }
     }
 
     public void triggerCheer(int durationTicks) {
@@ -122,7 +129,8 @@ public final class WhacMaidAiPlanner {
         }
 
         int t = clampTier(tier);
-        int chosenHole = pickBestTarget(engine, t, random);
+        int reaction = feverOrHot ? Math.max(2, REACTION_TICKS[t] - 1) : REACTION_TICKS[t];
+        int chosenHole = pickBestTarget(engine, t, reaction, random);
         if (chosenHole < 0) {
             targetHole = -1;
             lockedCycleId = -1;
@@ -137,11 +145,7 @@ public final class WhacMaidAiPlanner {
         if (chosenHole != targetHole || h.cycleId != lockedCycleId) {
             targetHole = chosenHole;
             lockedCycleId = h.cycleId;
-            int baseDelay = REACTION_TICKS[t];
-            if (feverOrHot) {
-                baseDelay = Math.max(2, baseDelay - 1);
-            }
-            decisionDelay = baseDelay;
+            decisionDelay = reaction;
             if (actionTicks <= 0) {
                 actionState = feverOrHot ? MaidActionState.FEVER_RUSH : MaidActionState.READY;
             }
@@ -167,7 +171,7 @@ public final class WhacMaidAiPlanner {
         return chosenHole;
     }
 
-    private int pickBestTarget(WhacAMoleEngine engine, int tier, Random random) {
+    private int pickBestTarget(WhacAMoleEngine engine, int tier, int reaction, Random random) {
         double bestWeight = -1.0;
         int bestHole = -1;
         for (int i = 0; i < WhacAMoleEngine.GRID_SIZE; i++) {
@@ -175,16 +179,30 @@ public final class WhacMaidAiPlanner {
             if (!h.isHittable()) {
                 continue;
             }
+            // Experienced players finish a viable swing instead of chasing a vanishing target.
+            if (tier >= 2 && h.stage != WhacHoleState.Stage.RISING) {
+                int delay = i == targetHole && h.cycleId == lockedCycleId ? decisionDelay : reaction;
+                int left = WhacHoleState.RETRACT_GRACE_TICKS - h.stateTicks;
+                if (h.stage == WhacHoleState.Stage.UP) left += h.stayDuration;
+                if (Math.max(swingCooldown, delay) >= left) continue;
+            }
             double w;
             if (h.type == MoleType.BOMB) {
                 if (h.maidIgnoredBomb) {
                     continue;
                 }
-                if (random != null && random.nextDouble() < BOMB_AVOID_RATE[tier]) {
-                    h.maidIgnoredBomb = true;
+                if (decidedBombCycle[i] != h.cycleId) {
+                    decidedBombCycle[i] = h.cycleId;
+                    boolean avoided = random != null && random.nextDouble() < BOMB_AVOID_RATE[tier];
+                    decidedBombMistake[i] = !avoided;
+                    if (avoided) {
+                        h.maidIgnoredBomb = true;
+                    }
+                }
+                if (!decidedBombMistake[i]) {
                     continue;
                 }
-                // Misidentified bomb becomes an accidental target!
+                // Misidentified bomb stays an accidental target for this spawn cycle without per-tick re-rolls.
                 w = 1.4;
             } else if (h.type == MoleType.GOLDEN) {
                 w = GOLDEN_WEIGHT[tier];

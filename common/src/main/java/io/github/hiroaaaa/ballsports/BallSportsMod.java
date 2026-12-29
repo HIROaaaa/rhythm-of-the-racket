@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports;
 
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
+import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
@@ -56,6 +57,8 @@ public final class BallSportsMod {
 		initialized = true;
 
 		Baseball.register();
+		io.github.hiroaaaa.ballsports.sport.soccer.Soccer.register();
+		io.github.hiroaaaa.ballsports.sport.hockey.Hockey.register();
 		io.github.hiroaaaa.ballsports.whacamole.WhacAMole.register();
 		io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.register();
 		ModItems.register();
@@ -105,16 +108,35 @@ public final class BallSportsMod {
 			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(player, true, false);
 			io.github.hiroaaaa.ballsports.core.util.BuilderPreviewState.clearPlayer(player.getUuid());
 			PaddlePoseTracker.forget(player.getUuid());
+			io.github.hiroaaaa.ballsports.core.net.ModNetworking.onPlayerDisconnect(player.getUuid());
+			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.onPlayerDisconnect(player.getUuid());
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.notifyPlayerDisconnect(server, player);
 		});
 
-		BallSportsServices.PLATFORM.registerServerWorldUnload(
-				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper::dismountAllSeatedPlayersInWorld);
+		BallSportsServices.PLATFORM.registerServerWorldUnload(world -> {
+			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountAllSeatedPlayersInWorld(world);
+			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.onWorldUnload(world);
+			io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity.onWorldUnload(world);
+			io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity.onWorldUnload(world);
+			io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.clearWorld(world);
+			io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.invalidateStandardTableCache(world);
+			io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.clearWorldCache(world);
+			io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice.onWorldUnload(world);
+		});
 
 		BallSportsServices.PLATFORM.registerServerStopping(server -> {
 			for (net.minecraft.server.world.ServerWorld world : server.getWorlds()) {
 				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountAllSeatedPlayersInWorld(world);
+				io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.clearWorld(world);
+				io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.invalidateStandardTableCache(world);
 			}
+			io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.reset();
+			io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.clearAllCaches();
+			io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice.onServerStopping();
+			io.github.hiroaaaa.ballsports.core.net.ModNetworking.onServerStopping();
+			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.onServerStopping();
+			io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity.onServerStopping();
+			io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity.onServerStopping();
 		});
 
 		// 手持球拍时禁止破坏方块（服务端权威兜底）
@@ -318,10 +340,10 @@ public final class BallSportsMod {
 		io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.CourtSpec spec =
 				io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.findCourtSpec(world, player.getPos());
 		net.minecraft.util.math.Vec3d ref = spec != null ? spec.center : player.getPos();
-		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref)) {
+		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref, SportType.BADMINTON)) {
 			return;
 		}
-		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findActiveMatchNear(world, ref);
+		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findActiveMatchNear(world, ref, SportType.BADMINTON);
 		if (board != null && io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem.hasActiveMatchShuttle(
 				world, spec, player.getPos())) {
 			return;
@@ -366,6 +388,10 @@ public final class BallSportsMod {
 					: ScoreboardMatchRegistry.getStaminaDrainMultiplier(world, player.getUuid());
 			state.stamina = MatchStamina.drain(state.stamina,
 					MatchStamina.badmintonHitCost(tierPwr, false, false) * 0.6F * drainMul);
+			state.staminaRecoverDelayTicks = Math.max(state.staminaRecoverDelayTicks, MatchStamina.IDLE_RECOVER_DELAY_TICKS);
+			if (world instanceof net.minecraft.server.world.ServerWorld) {
+				ScoreboardMatchRegistry.setStamina((net.minecraft.server.world.ServerWorld) world, player.getUuid(), state.stamina);
+			}
 		}
 	}
 }

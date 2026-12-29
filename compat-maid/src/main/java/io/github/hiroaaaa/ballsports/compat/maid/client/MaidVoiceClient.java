@@ -12,6 +12,8 @@ import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import io.github.hiroaaaa.ballsports.compat.maid.mixin.MaidVoiceEntityAccessor;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
+import io.github.hiroaaaa.ballsports.core.match.MaidVanillaVoiceGuard;
+import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
@@ -230,12 +232,21 @@ final class MaidVoiceClient {
 			event.setSound(null);
 			return;
 		}
+		boolean inSoccerMatch = SoccerClient.isMatchParticipantEntity(maid.getId());
+		boolean inMahjongSeat = maid.getVehicle() instanceof MahjongSeatEntity;
+		boolean inActiveModMatch = io.github.hiroaaaa.ballsports.compat.maid.hockey.client.HockeyMaidClientAnimator.inMatch(maid)
+				|| inSoccerMatch || inMahjongSeat || inCardRound || inXiangqiRound || inMoleRound;
+		if (MaidVanillaVoiceGuard.shouldSuppressSoundId(id.getNamespace(), inActiveModMatch, sound instanceof RouletteCry)) {
+			event.setSound(null);
+			return;
+		}
 		boolean sports = sound instanceof RouletteCry || cardVoice || xiangqiVoice || newVoice || moleVoice || mahjongVoice
 				|| ("ballsports".equals(id.getNamespace()) && id.getPath().startsWith("maid."));
-		boolean inModActivity = inMoleRound
-				|| inCardRound
-				|| inXiangqiRound
-				|| (maid.getVehicle() instanceof MahjongSeatEntity)
+		if (sports && BallSportsClientSettings.getMaidVoiceFrequency() <= 0) {
+			event.setSound(null);
+			return;
+		}
+		boolean inModActivity = inActiveModMatch
 				|| MaidSportsMovement.hasSportsTask((EntityMaid) maid);
 		if (!inModActivity && !sports) {
 			return;

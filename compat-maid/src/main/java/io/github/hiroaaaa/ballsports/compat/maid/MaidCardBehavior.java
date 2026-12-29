@@ -40,7 +40,7 @@ public final class MaidCardBehavior extends MaidCheckRateTask {
     }
 
     @Override protected boolean shouldKeepRunning(ServerWorld world,EntityMaid maid,long time) {
-        return maid.isAlive() && MaidSportsMovement.hasSportsTask(maid)
+        return maid.isAlive() && maid.isTamed() && MaidSportsMovement.hasSportsTask(maid)
                 && MaidSportsMovement.atCards(maid);
     }
 

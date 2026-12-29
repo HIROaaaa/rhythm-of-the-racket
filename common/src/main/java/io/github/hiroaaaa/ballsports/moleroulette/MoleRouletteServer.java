@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.moleroulette;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.moleroulette.core.AnimationVariant;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleAiDifficulty;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MolePhase;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleGameMode;
 import io.github.hiroaaaa.ballsports.moleroulette.core.MoleViewSnapshot;
 import net.minecraft.block.entity.BlockEntity;
@@ -84,8 +85,17 @@ public final class MoleRouletteServer {
         default List<NearbyMaidEntry> listAvailableMaids(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
             return Collections.emptyList();
         }
+        default boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
+            return false;
+        }
         boolean isMaidEntity(Entity entity);
         boolean isMaidValidForGame(Entity maid);
+        default boolean canSelectMaid(ServerWorld world, BlockPos machinePos, Entity maid, ServerPlayerEntity requester) {
+            return world != null && machinePos != null && maid != null
+                    && maid.getWorld() == world
+                    && isMaidValidForGame(maid)
+                    && maid.squaredDistanceTo(Vec3d.ofCenter(machinePos)) <= 256.0;
+        }
         void onMaidPrepare(Entity maid, Vec3d standPos);
         void onMaidRelease(Entity maid);
         void onMaidSwingArm(Entity maid);
@@ -93,6 +103,9 @@ public final class MoleRouletteServer {
          * Plans the maid's next action using ONLY the role-scoped public+self snapshot.
          * Never receives the engine or opponent hidden state.
          */
+        default boolean needsView(UUID id, int round, MolePhase phase, long worldTime) {
+            return true;
+        }
         MaidDecision planNextMove(Entity maid, MoleViewSnapshot maidView, long worldTime);
         default MaidDecision planNextMove(Entity maid, MoleViewSnapshot maidView, MoleAiDifficulty difficulty, long worldTime) {
             return planNextMove(maid, maidView, worldTime);

@@ -3,6 +3,8 @@ package io.github.hiroaaaa.ballsports.mixin;
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient;
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator;
 import io.github.hiroaaaa.ballsports.moleroulette.client.TailPoseGuard;
+import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState;
+import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerPlayerAnimator;
 import net.minecraft.client.render.Frustum;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.entity.EntityRenderDispatcher;
@@ -71,7 +73,13 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
         final int entityId = entity.getId();
-        final boolean shouldPush = MoleRouletteClientAnimator.tracked(entityId);
+        boolean holdingStick = entity instanceof LivingEntity && ((LivingEntity) entity).getMainHandStack().getItem()
+                instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
+        if (holdingStick && entity instanceof net.minecraft.client.network.AbstractClientPlayerEntity) {
+            io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.captureFrame(entityId, matrices);
+        }
+        final SoccerAnimationState.Pose pose = holdingStick ? null : SoccerPlayerAnimator.rootPose(entity, delta);
+        final boolean shouldPush = pose != null || MoleRouletteClientAnimator.tracked(entityId);
         TailPoseGuard.enter(
                 entityId,
                 matrices,
@@ -79,6 +87,10 @@ public abstract class EntityRenderDispatcherMixin {
                 matrices::push,
                 matrices::pop,
                 () -> {
+                    if (pose != null) {
+                        SoccerPlayerAnimator.applyRoot((LivingEntity) entity, matrices, pose);
+                        return;
+                    }
                     if (MoleRouletteClientAnimator.seated(entityId)) {
                         matrices.translate(0, -entity.getHeight() * 0.39, 0);
                     }
@@ -98,6 +110,7 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
         final int entityId = entity.getId();
+        io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.releaseFrame(entityId);
         TailPoseGuard.exit(entityId, matrices, () -> MoleRouletteClientAnimator.finishRender(entityId));
     }
 

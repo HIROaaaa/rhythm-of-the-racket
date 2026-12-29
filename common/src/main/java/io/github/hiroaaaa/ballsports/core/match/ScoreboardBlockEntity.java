@@ -162,6 +162,66 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	private float maxShotSpeedBps;
 	private int smashScoresA;
 	private int smashScoresB;
+	/** Soft-dependency bridge registered by {@code sport.soccer.Soccer} so core stays decoupled. */
+	public interface SoccerBoardBridge {
+		boolean isEligibleTamedMaid(LivingEntity entity);
+		List<LivingEntity> scanEligibleTamedMaids(ServerWorld world, Vec3d center,
+												  double halfX, double halfZ, Set<UUID> excluded);
+		default boolean hasNearbyWrongTaskMaid(ServerWorld world, Vec3d center, double halfX, double halfZ) {
+			return false;
+		}
+		boolean startMatch(ServerWorld world, ScoreboardBlockEntity board,
+						   BlockPos pitchCenter, boolean alongX, int presetId,
+						   int matchMode, List<UUID> redIds, List<UUID> blueIds,
+						   int difficulty, int durationSec, int penaltyRounds);
+		default boolean startMatch(ServerWorld world, ScoreboardBlockEntity board,
+								   BlockPos pitchCenter, boolean alongX, int presetId,
+								   int matchMode, List<UUID> redIds, List<UUID> blueIds,
+								   Map<String, UUID> redLineup, Map<String, UUID> blueLineup,
+								   int difficulty, int durationSec, int penaltyRounds) {
+			return startMatch(world, board, pitchCenter, alongX, presetId, matchMode,
+					redIds, blueIds, difficulty, durationSec, penaltyRounds);
+		}
+		void stopMatch(ServerWorld world, ScoreboardBlockEntity board,
+					   BlockPos pitchCenter, boolean alongX, int presetId);
+		int recallBall(ServerWorld world, ScoreboardBlockEntity board, ServerPlayerEntity actor,
+					   BlockPos pitchCenter, boolean alongX, int presetId);
+		boolean resetBall(ServerWorld world, ScoreboardBlockEntity board,
+						  BlockPos pitchCenter, boolean alongX, int presetId);
+		void syncLiveStatus(ServerWorld world, ScoreboardBlockEntity board,
+							BlockPos pitchCenter, boolean alongX, int presetId);
+	}
+
+	private static volatile SoccerBoardBridge soccerBoardBridge;
+
+	public static void setSoccerBoardBridge(SoccerBoardBridge bridge) {
+		soccerBoardBridge = bridge;
+	}
+
+	public static final int SOCCER_MAX_TEAM_SIZE = 5;
+	public static final int SOCCER_MIN_DURATION_SECONDS = 30;
+	public static final int SOCCER_MAX_DURATION_SECONDS = 3600;
+	public static final String RULE_SOCCER_DURATION = "soccer_duration";
+
+	private BlockPos soccerPitchCenter;
+	private UUID soccerBallId;
+	private int soccerCommandLength;
+	private int soccerCommandWidth;
+	private boolean soccerPitchAlongX = true;
+	private int soccerPitchPreset = 0; // 0 = 3v3 (44x28), 1 = 5v5 (64x40)
+	private int soccerDurationSeconds = 120;
+	private int soccerPenaltyRounds = 5;
+	private int soccerDifficulty = 1; // 0=EASY, 1=NORMAL, 2=HARD, 3=LUNATIC, 4=GODLIKE
+	private int soccerClockSeconds = 120;
+	private final List<UUID> soccerRedIds = new ArrayList<UUID>();
+	private final List<UUID> soccerBlueIds = new ArrayList<UUID>();
+	private final List<String> soccerRedNames = new ArrayList<String>();
+	private final List<String> soccerBlueNames = new ArrayList<String>();
+	private final Set<UUID> soccerPlayerIds = new HashSet<UUID>();
+	private final Map<String, UUID> soccerRedLineup = new java.util.LinkedHashMap<String, UUID>();
+	private final Map<String, UUID> soccerBlueLineup = new java.util.LinkedHashMap<String, UUID>();
+	private int soccerStatusSyncCooldown;
+
 	private UUID matchSession;
 	private int matchBallSyncCooldown;
 	private boolean pendingMigrationDirty = false;
@@ -184,6 +244,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	@Override
 	public void markRemoved() {
+		if (isHockey() && hockey != null && world instanceof ServerWorld) hockey.stop(this);
 		if (this.world instanceof ServerWorld) {
 			reclaimAllMatchBalls((ServerWorld) this.world, true);
 		}
@@ -193,6 +254,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	public void onBoardBroken(ServerWorld serverWorld) {
 		releaseBilliardsVenue();
+		if (isHockey() && hockey != null && world instanceof ServerWorld) {
+			hockey.stop(this);
+			hockeyOperator = hockeyPuck = null;
+		}
+		if (isSoccerMode() && soccerBoardBridge != null) {
+			soccerBoardBridge.stopMatch(serverWorld, this, this.soccerPitchCenter, this.soccerPitchAlongX, this.soccerPitchPreset);
+		}
 		this.phase = PHASE_WAITING;
 		reclaimAllMatchBalls(serverWorld, false);
 		this.matchSession = null;
@@ -341,6 +409,32 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (this.noRulesLockedServerUuid != null) {
 			nbt.putUuid("NoRulesLockedSrv", this.noRulesLockedServerUuid);
 		}
+		if (hasTeamLineup()) {
+			if (isHockey()) {
+				nbt.putBoolean("HockeyFree", hockeyFree);
+				nbt.putInt("HockeyTarget", hockeyTarget);
+				if (hockeyPuck != null) nbt.putUuid("HockeyPuck", hockeyPuck);
+				if (hockeyOperator != null) nbt.putUuid("HockeyOperator", hockeyOperator);
+			}
+			reconcileSoccerPlayerIds();
+			if (this.soccerPitchCenter != null) {
+				nbt.putLong("SoccerPitchCenter", this.soccerPitchCenter.asLong());
+			}
+			nbt.putBoolean("SoccerAlongX", this.soccerPitchAlongX);
+			nbt.putInt("SoccerPreset", this.soccerPitchPreset);
+			if (soccerBallId != null) nbt.putUuid("SoccerBallId", soccerBallId);
+			nbt.putInt("SoccerDuration", this.soccerDurationSeconds);
+			nbt.putInt("SoccerPenRounds", this.soccerPenaltyRounds);
+			nbt.putInt("SoccerDiff", this.soccerDifficulty);
+			nbt.putInt("SoccerClock", this.soccerClockSeconds);
+			nbt.put("SoccerRedIds", writeUuidList(this.soccerRedIds));
+			nbt.put("SoccerBlueIds", writeUuidList(this.soccerBlueIds));
+			nbt.put("SoccerRedNames", writeFullStringList(this.soccerRedNames, SOCCER_MAX_TEAM_SIZE));
+			nbt.put("SoccerBlueNames", writeFullStringList(this.soccerBlueNames, SOCCER_MAX_TEAM_SIZE));
+			nbt.put("SoccerPlayerIds", writeUuidSet(this.soccerPlayerIds));
+			nbt.put("SoccerRedLineup", writeLineupMap(this.soccerRedLineup));
+			nbt.put("SoccerBlueLineup", writeLineupMap(this.soccerBlueLineup));
+		}
 		if (fullDiskSave) {
 			nbt.put("NoRulesTeamA", writeUuidList(this.noRulesTeamA));
 			nbt.put("NoRulesTeamB", writeUuidList(this.noRulesTeamB));
@@ -355,9 +449,47 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return out;
 	}
 
-	private static NbtList writeStringList(List<String> list) {
+	private static NbtList writeUuidSet(Set<UUID> set) {
 		NbtList out = new NbtList();
-		int limit = Math.min(list.size(), 4);
+		for (UUID id : set) {
+			if (id != null) {
+				out.add(NbtString.of(id.toString()));
+			}
+		}
+		return out;
+	}
+
+	public static NbtCompound writeLineupMap(Map<String, UUID> map) {
+		NbtCompound tag = new NbtCompound();
+		for (Map.Entry<String, UUID> e : map.entrySet()) {
+			if (e.getKey() != null && e.getValue() != null) {
+				tag.putString(e.getKey(), e.getValue().toString());
+			}
+		}
+		return tag;
+	}
+
+	public static void readLineupMap(NbtCompound nbt, String key, Map<String, UUID> out) {
+		out.clear();
+		if (!nbt.contains(key, NbtElement.COMPOUND_TYPE)) {
+			return;
+		}
+		NbtCompound tag = nbt.getCompound(key);
+		for (String k : tag.getKeys()) {
+			try {
+				out.put(k, UUID.fromString(tag.getString(k)));
+			} catch (IllegalArgumentException ignored) {
+			}
+		}
+	}
+
+	private static NbtList writeStringList(List<String> list) {
+		return writeFullStringList(list, 4);
+	}
+
+	private static NbtList writeFullStringList(List<String> list, int maxCount) {
+		NbtList out = new NbtList();
+		int limit = Math.min(list.size(), maxCount);
 		for (int i = 0; i < limit; i++) {
 			out.add(NbtString.of(list.get(i)));
 		}
@@ -485,6 +617,36 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		readUuidList(nbt, "NoRulesPlayersA", this.noRulesPlayersA);
 		readUuidList(nbt, "NoRulesPlayersB", this.noRulesPlayersB);
 		this.noRulesLockedServerUuid = nbt.containsUuid("NoRulesLockedSrv") ? nbt.getUuid("NoRulesLockedSrv") : null;
+		hockeyFree = nbt.getBoolean("HockeyFree");
+		hockeyTarget = nbt.contains("HockeyTarget") ? Math.max(1, Math.min(99, nbt.getInt("HockeyTarget"))) : 5;
+		hockeyOperator = nbt.containsUuid("HockeyOperator") ? nbt.getUuid("HockeyOperator") : null;
+		hockeyPuck = nbt.containsUuid("HockeyPuck") ? nbt.getUuid("HockeyPuck") : null;
+		if (isHockey()) {
+			matchMode = 0;
+			doublesMode = false;
+		}
+		this.soccerBallId = nbt.containsUuid("SoccerBallId") ? nbt.getUuid("SoccerBallId") : null;
+		this.soccerPitchCenter = nbt.contains("SoccerPitchCenter") ? BlockPos.fromLong(nbt.getLong("SoccerPitchCenter")) : null;
+		this.soccerPitchAlongX = !nbt.contains("SoccerAlongX") || nbt.getBoolean("SoccerAlongX");
+		this.soccerPitchPreset = nbt.getInt("SoccerPreset") == 1 ? 1 : 0;
+		this.soccerDurationSeconds = nbt.contains("SoccerDuration")
+				? clampSoccerDurationSeconds(nbt.getInt("SoccerDuration")) : 120;
+		this.soccerPenaltyRounds = nbt.contains("SoccerPenRounds") ? Math.max(1, Math.min(10, nbt.getInt("SoccerPenRounds"))) : 5;
+		this.soccerDifficulty = Math.max(0, Math.min(4, nbt.getInt("SoccerDiff")));
+		this.soccerClockSeconds = nbt.contains("SoccerClock") ? Math.max(0, nbt.getInt("SoccerClock")) : this.soccerDurationSeconds;
+		readUuidList(nbt, "SoccerRedIds", this.soccerRedIds);
+		readUuidList(nbt, "SoccerBlueIds", this.soccerBlueIds);
+		readStringList(nbt, "SoccerRedNames", this.soccerRedNames);
+		readStringList(nbt, "SoccerBlueNames", this.soccerBlueNames);
+		this.soccerPlayerIds.clear();
+		if (nbt.contains("SoccerPlayerIds", NbtElement.LIST_TYPE)) {
+			List<UUID> tmpPlayers = new ArrayList<UUID>();
+			readUuidList(nbt, "SoccerPlayerIds", tmpPlayers);
+			this.soccerPlayerIds.addAll(tmpPlayers);
+		}
+		readLineupMap(nbt, "SoccerRedLineup", this.soccerRedLineup);
+		readLineupMap(nbt, "SoccerBlueLineup", this.soccerBlueLineup);
+		pruneSoccerLineups();
 		if (nbt.contains("NoRulesTeamA")) {
 			readUuidList(nbt, "NoRulesTeamA", this.noRulesTeamA);
 			readUuidList(nbt, "NoRulesTeamB", this.noRulesTeamB);
@@ -691,6 +853,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isStaminaEnabled() {
+		if (isHockey()) return !hockeyFree;
 		return MatchStamina.isEnabledForSport(this.sportType, this.ruleSettings.isStaminaEnabled());
 	}
 
@@ -746,6 +909,507 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	public boolean isVolley() { return sportType == SportType.VOLLEYBALL; }
 
+	// Only one sport is selected at a time. Hockey shares the three-slot roster and picker.
+	public interface HockeyBridge {
+		boolean nearRink(ScoreboardBlockEntity board);
+		boolean start(ScoreboardBlockEntity board, boolean resume);
+		void stop(ScoreboardBlockEntity board);
+		List<LivingEntity> candidates(ScoreboardBlockEntity board);
+	}
+	private static HockeyBridge hockey;
+	private boolean hockeyFree;
+	private int hockeyTarget = 5;
+	private UUID hockeyPuck, hockeyOperator;
+	private int resumeTicks;
+
+	public static void setHockeyBridge(HockeyBridge bridge) { hockey = bridge; }
+	public boolean isHockey() { return sportType == SportType.HOCKEY; }
+	public boolean hasTeamLineup() { return isSoccerMode() || isHockey(); }
+	public boolean isHockeyFree() { return isHockey() && hockeyFree; }
+	public UUID hockeyPuck() { return hockeyPuck; }
+
+	public void clearHockeyPuckIfMatches(UUID puckId) {
+		if (puckId != null && puckId.equals(hockeyPuck) && !isMatchActiveOrIntermission()) {
+			hockeyPuck = null;
+			sync();
+		}
+	}
+
+	public boolean configureHockey() {
+		if (isMatchActiveOrIntermission() || hockey == null || !hockey.nearRink(this)) return false;
+		if (!isHockey()) configureForSport(SportType.HOCKEY);
+		hockeyFree = false;
+		sync();
+		return true;
+	}
+
+	public void bindHockey(UUID puck) {
+		if (phase != PHASE_PLAYING) {
+			scoreA = scoreB = 0;
+			winnerName = "";
+		}
+		phase = PHASE_PLAYING;
+		hockeyPuck = puck;
+		readyA = readyB = true;
+		resumeTicks = 0;
+		sync();
+	}
+
+	public void hockeyScore(int red, int blue, boolean finished) {
+		if (finished) hockeyOperator = hockeyPuck = null;
+		updateSoccerLiveSnapshot(red, blue, 0, finished, red > blue ? -1 : 1);
+	}
+
+	public void addHockeyMaid(boolean red, LivingEntity maid) {
+		if (!isHockey() || isMatchActiveOrIntermission() || getSoccerTeamCount(red) >= 3
+				|| soccerRedIds.contains(maid.getUuid()) || soccerBlueIds.contains(maid.getUuid())) return;
+		(red ? soccerRedIds : soccerBlueIds).add(maid.getUuid());
+		(red ? soccerRedNames : soccerBlueNames).add(maid.getName().getString());
+		readyA = readyB = false;
+	}
+
+	private void hockeyAction(ServerPlayerEntity actor, int action) {
+		if (actor == null || actor.isSpectator() || hockey == null) return;
+		if (isMatchActiveOrIntermission() && (action != 7 || (!actor.getUuid().equals(hockeyOperator)
+				&& !soccerPlayerIds.contains(actor.getUuid()) && !actor.hasPermissionLevel(2)))) return;
+		if (phase == PHASE_MATCH_OVER) resetMatchState();
+		boolean red = action == 0 || action == 2 || action == 4 || action == 18;
+		switch (action) {
+			case 0: case 1:
+				if (hockeyFree) return;
+				if (red) readyA = !readyA;
+				else readyB = !readyB;
+				if (readyA && readyB) {
+					hockeyOperator = actor.getUuid();
+					if (hockey.start(this, false)) return;
+					hockeyOperator = null;
+					readyA = readyB = false;
+					actor.sendMessage(Text.translatable("message.ballsports.hockey.incomplete"), true);
+				}
+				break;
+			case 2: case 3: toggleSoccerPlayer(actor, red); return;
+			case 4: case 5: case 18: case 19:
+				for (LivingEntity maid : hockey.candidates(this)) {
+					addHockeyMaid(red, maid);
+					if (action < 18 || getSoccerTeamCount(red) >= 3) break;
+				}
+				break;
+			case 6: hockeyTarget = hockeyTarget == 5 ? 7 : hockeyTarget == 7 ? 1 : hockeyTarget == 1 ? 3 : 5; break;
+			case 7: resetMatch(); return;
+			case 12: hockeyFree = !hockeyFree; break;
+			case 20: clearSoccerRosters(); break;
+			case 22: configureForSport(SportType.PINGPONG); return;
+			case 27: soccerDifficulty = (soccerDifficulty + 1) % 5; break;
+			default: return;
+		}
+		if (action > 1) readyA = readyB = false;
+		sync();
+	}
+
+	public boolean isSoccerMode() { return sportType == SportType.SOCCER; }
+
+	public UUID getSoccerBallId() { return soccerBallId; }
+	public void bindSoccerBall(UUID id) { soccerBallId = id; }
+	public int getSoccerCommandLength() { return soccerCommandLength; }
+	public int getSoccerCommandWidth() { return soccerCommandWidth; }
+
+	public int getSoccerPitchPreset() { return this.soccerPitchPreset; }
+
+	public int getSoccerDurationSeconds() { return this.soccerDurationSeconds; }
+
+	public static int clampSoccerDurationSeconds(int rawSeconds) {
+		return Math.max(SOCCER_MIN_DURATION_SECONDS, Math.min(SOCCER_MAX_DURATION_SECONDS, rawSeconds));
+	}
+
+	/** Pure parser rejecting non-digits and clamping valid integer strings into [30, 3600] seconds. */
+	public static int parseSoccerDurationSeconds(String rawText, int fallback) {
+		if (rawText == null) {
+			return clampSoccerDurationSeconds(fallback);
+		}
+		String trimmed = rawText.trim();
+		if (trimmed.isEmpty() || trimmed.length() > 6) {
+			return clampSoccerDurationSeconds(fallback);
+		}
+		for (int i = 0; i < trimmed.length(); i++) {
+			char c = trimmed.charAt(i);
+			if (c < '0' || c > '9') {
+				return clampSoccerDurationSeconds(fallback);
+			}
+		}
+		try {
+			return clampSoccerDurationSeconds(Integer.parseInt(trimmed));
+		} catch (NumberFormatException ignored) {
+			return clampSoccerDurationSeconds(fallback);
+		}
+	}
+
+	/** Formats seconds as MM:SS without truncating values up to 3600s (60:00). */
+	public static String formatSoccerDurationClock(int seconds) {
+		int safe = Math.max(0, seconds);
+		int min = safe / 60;
+		int sec = safe % 60;
+		return (min < 10 ? "0" : "") + min + ":" + (sec < 10 ? "0" : "") + sec;
+	}
+
+	public boolean setSoccerDurationSeconds(int rawSeconds) {
+		if (!isSoccerMode() || isMatchActiveOrIntermission()) {
+			return false;
+		}
+		if (this.phase == PHASE_MATCH_OVER) {
+			resetMatchState();
+		}
+		int clamped = clampSoccerDurationSeconds(rawSeconds);
+		this.soccerDurationSeconds = clamped;
+		this.soccerClockSeconds = clamped;
+		sync();
+		return true;
+	}
+
+	/** Authoritative position slot keys for the active soccer match mode. */
+	public static String[] soccerLineupSlotsForMode(int matchMode) {
+		if (matchMode == ScoreboardMatchMode.SOCCER_5V5) {
+			return new String[]{"GK", "LDF", "RDF", "LMF", "RMF"};
+		}
+		if (matchMode == ScoreboardMatchMode.SOCCER_PENALTY) {
+			return new String[]{"GK", "PEN_KICKER"};
+		}
+		return new String[]{"GK", "DF", "FW"};
+	}
+
+	public List<UUID> getSoccerRosterIds(boolean red) {
+		return java.util.Collections.unmodifiableList(red ? this.soccerRedIds : this.soccerBlueIds);
+	}
+
+	public List<String> getSoccerRosterNames(boolean red) {
+		return java.util.Collections.unmodifiableList(red ? this.soccerRedNames : this.soccerBlueNames);
+	}
+
+	public boolean isSoccerMemberPlayer(UUID id) {
+		if (id == null) {
+			return false;
+		}
+		if (this.soccerPlayerIds.contains(id)) {
+			return true;
+		}
+		if (this.world != null) {
+			if (this.world.getPlayerByUuid(id) != null) {
+				return true;
+			}
+			if (this.world instanceof ServerWorld) {
+				net.minecraft.server.MinecraftServer server = ((ServerWorld) this.world).getServer();
+				if (server != null && server.getPlayerManager().getPlayer(id) != null) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Repairs legacy/desynced soccerPlayerIds against live server players and entities before syncing or starting. */
+	public boolean reconcileSoccerPlayerIds() {
+		if (!(this.world instanceof ServerWorld)) {
+			return false;
+		}
+		ServerWorld sw = (ServerWorld) this.world;
+		net.minecraft.server.MinecraftServer server = sw.getServer();
+		boolean changed = false;
+		for (int t = 0; t < 2; t++) {
+			List<UUID> ids = (t == 0) ? this.soccerRedIds : this.soccerBlueIds;
+			for (int i = 0; i < ids.size(); i++) {
+				UUID uid = ids.get(i);
+				if (uid == null) continue;
+				boolean isLivePlayer = (server != null && server.getPlayerManager().getPlayer(uid) != null)
+						|| (sw.getPlayerByUuid(uid) != null);
+				if (isLivePlayer) {
+					if (this.soccerPlayerIds.add(uid)) {
+						changed = true;
+					}
+				} else {
+					Entity ent = sw.getEntity(uid);
+					if (ent != null && !(ent instanceof PlayerEntity)) {
+						if (this.soccerPlayerIds.remove(uid)) {
+							changed = true;
+						}
+					}
+				}
+			}
+		}
+		return changed;
+	}
+
+	public void syncSoccerState() {
+		if (!hasTeamLineup() || !(this.world instanceof ServerWorld)) {
+			return;
+		}
+		reconcileSoccerPlayerIds();
+		pruneSoccerLineups();
+		sync();
+	}
+
+	public String getSoccerMemberName(boolean red, UUID id) {
+		if (id == null) return "";
+		List<UUID> ids = red ? this.soccerRedIds : this.soccerBlueIds;
+		List<String> names = red ? this.soccerRedNames : this.soccerBlueNames;
+		int idx = ids.indexOf(id);
+		if (idx >= 0 && idx < names.size()) {
+			return safeStr(names.get(idx));
+		}
+		return "";
+	}
+
+	public Map<String, UUID> getSoccerLineup(boolean red) {
+		return java.util.Collections.unmodifiableMap(red ? this.soccerRedLineup : this.soccerBlueLineup);
+	}
+
+	public UUID getSoccerLineupSlot(boolean isBlue, String roleKey) {
+		if (roleKey == null) return null;
+		return (isBlue ? this.soccerBlueLineup : this.soccerRedLineup).get(roleKey);
+	}
+
+	/** Pure atomic slot-assignment & conflict-swap helper used by ScoreboardBlockEntity and unit tests. */
+	public static boolean applySoccerLineupSlot(int matchMode, List<UUID> roster, Map<String, UUID> lineup,
+												String roleKey, UUID memberId) {
+		if (roster == null || lineup == null || roleKey == null) {
+			return false;
+		}
+		String[] validSlots = soccerLineupSlotsForMode(matchMode);
+		boolean validKey = false;
+		for (int i = 0; i < validSlots.length; i++) {
+			if (validSlots[i].equals(roleKey)) {
+				validKey = true;
+				break;
+			}
+		}
+		if (!validKey) {
+			return false;
+		}
+		if (memberId != null && !roster.contains(memberId)) {
+			return false;
+		}
+		UUID prevAtTarget = lineup.get(roleKey);
+		if (memberId == null) {
+			lineup.remove(roleKey);
+		} else {
+			String existingSlot = null;
+			for (Map.Entry<String, UUID> e : lineup.entrySet()) {
+				if (memberId.equals(e.getValue())) {
+					existingSlot = e.getKey();
+					break;
+				}
+			}
+			if (existingSlot != null && !existingSlot.equals(roleKey)) {
+				if (prevAtTarget != null) {
+					lineup.put(existingSlot, prevAtTarget);
+				} else {
+					lineup.remove(existingSlot);
+				}
+			}
+			lineup.put(roleKey, memberId);
+		}
+		return true;
+	}
+
+	/** Pure auto-fill helper assigning players forward/kicker and maids to DF/GK. */
+	public static void autoFillSoccerTeamLineup(int matchMode, List<UUID> roster,
+												Set<UUID> playerIds, Map<String, UUID> lineup) {
+		lineup.clear();
+		if (roster == null || roster.isEmpty()) {
+			return;
+		}
+		List<UUID> ordered = new ArrayList<UUID>(roster);
+		ordered.sort((a, b) -> {
+			boolean pa = playerIds != null && playerIds.contains(a);
+			boolean pb = playerIds != null && playerIds.contains(b);
+			if (pa == pb) return 0;
+			return pa ? -1 : 1;
+		});
+		if (matchMode == ScoreboardMatchMode.SOCCER_PENALTY) {
+			lineup.put("PEN_KICKER", ordered.get(0));
+			if (ordered.size() >= 2) {
+				lineup.put("GK", ordered.get(ordered.size() - 1));
+			}
+			return;
+		}
+		String[] assignOrder = matchMode == ScoreboardMatchMode.SOCCER_5V5
+				? new String[]{"LMF", "RMF", "LDF", "RDF", "GK"}
+				: new String[]{"FW", "DF", "GK"};
+		int n = ordered.size();
+		if (n == 1) {
+			lineup.put(assignOrder[0], ordered.get(0));
+			return;
+		}
+		lineup.put("GK", ordered.get(n - 1));
+		int slotIdx = 0;
+		for (int i = 0; i < n - 1 && slotIdx < assignOrder.length - 1; i++) {
+			lineup.put(assignOrder[slotIdx++], ordered.get(i));
+		}
+	}
+
+	/** Pure pruning helper removing invalid mode keys or departed member UUIDs. */
+	public static void pruneSoccerTeamLineup(int matchMode, List<UUID> roster, Map<String, UUID> lineup) {
+		if (lineup == null || lineup.isEmpty()) return;
+		String[] validSlots = soccerLineupSlotsForMode(matchMode);
+		Set<String> allowed = new HashSet<String>();
+		for (int i = 0; i < validSlots.length; i++) {
+			allowed.add(validSlots[i]);
+		}
+		java.util.Iterator<Map.Entry<String, UUID>> it = lineup.entrySet().iterator();
+		while (it.hasNext()) {
+			Map.Entry<String, UUID> e = it.next();
+			if (!allowed.contains(e.getKey()) || e.getValue() == null || roster == null || !roster.contains(e.getValue())) {
+				it.remove();
+			}
+		}
+	}
+
+	/**
+	 * Assigns {@code memberId} (or null for Auto) to {@code roleKey} on the chosen team.
+	 * If {@code memberId} already occupies another slot on the same team, swaps the two slots atomically.
+	 */
+	public boolean setSoccerLineupSlot(boolean isBlue, String roleKey, UUID memberId) {
+		if (!hasTeamLineup() || isMatchActiveOrIntermission() || roleKey == null) {
+			return false;
+		}
+		List<UUID> roster = isBlue ? this.soccerBlueIds : this.soccerRedIds;
+		Map<String, UUID> lineup = isBlue ? this.soccerBlueLineup : this.soccerRedLineup;
+		if (this.phase == PHASE_MATCH_OVER) {
+			resetMatchState();
+		}
+		if (!applySoccerLineupSlot(this.matchMode, roster, lineup, roleKey, memberId)) {
+			return false;
+		}
+		this.readyA = false;
+		this.readyB = false;
+		sync();
+		return true;
+	}
+
+	/** Automatically populates Red & Blue lineup slots sensibly (human players to forward/kicker, maids to DF/GK). */
+	public void autoFillSoccerLineup() {
+		if (!hasTeamLineup() || isMatchActiveOrIntermission()) {
+			return;
+		}
+		if (this.phase == PHASE_MATCH_OVER) {
+			resetMatchState();
+		}
+		autoFillSoccerTeamLineup(this.matchMode, this.soccerRedIds, this.soccerPlayerIds, this.soccerRedLineup);
+		autoFillSoccerTeamLineup(this.matchMode, this.soccerBlueIds, this.soccerPlayerIds, this.soccerBlueLineup);
+		this.readyA = false;
+		this.readyB = false;
+		sync();
+	}
+
+	private void pruneSoccerLineups() {
+		pruneSoccerTeamLineup(this.matchMode, this.soccerRedIds, this.soccerRedLineup);
+		pruneSoccerTeamLineup(this.matchMode, this.soccerBlueIds, this.soccerBlueLineup);
+	}
+
+	/** Test/headless helper registering a member directly into a soccer roster without requiring ServerWorld. */
+	public void addSoccerMemberForTest(boolean red, UUID id, String name, boolean isPlayer) {
+		if (id == null) return;
+		removeFromSoccerTeam(id);
+		List<UUID> ids = red ? this.soccerRedIds : this.soccerBlueIds;
+		List<String> names = red ? this.soccerRedNames : this.soccerBlueNames;
+		if (ids.size() < SOCCER_MAX_TEAM_SIZE) {
+			ids.add(id);
+			names.add(safeStr(name));
+			if (isPlayer) {
+				this.soccerPlayerIds.add(id);
+			} else {
+				this.soccerPlayerIds.remove(id);
+			}
+		}
+		pruneSoccerLineups();
+	}
+
+	public int getSoccerPenaltyRounds() { return this.soccerPenaltyRounds; }
+
+	public int getSoccerDifficulty() { return this.soccerDifficulty; }
+
+	public int getSoccerClockSeconds() { return this.soccerClockSeconds; }
+
+	public int getSoccerTeamCap() {
+		return this.matchMode == ScoreboardMatchMode.SOCCER_5V5 ? 5 : 3;
+	}
+
+	/** Shootouts accept a full roster even though only two positions are assigned. */
+	public static boolean exceedsSoccerTeamLimit(int matchMode, int size) {
+		int limit = matchMode == ScoreboardMatchMode.SOCCER_PENALTY
+				? SOCCER_MAX_TEAM_SIZE : soccerLineupSlotsForMode(matchMode).length;
+		return size > limit;
+	}
+
+	public boolean isSoccerRosterOverCapacity() {
+		return isSoccerRosterOverCapacity(this.matchMode);
+	}
+
+	public boolean isSoccerRosterOverCapacity(int mode) {
+		return exceedsSoccerTeamLimit(mode, Math.max(this.soccerRedIds.size(), this.soccerBlueIds.size()));
+	}
+
+	public int getSoccerTeamCount(boolean red) {
+		return red ? this.soccerRedIds.size() : this.soccerBlueIds.size();
+	}
+
+	public boolean isInSoccerTeam(UUID id, boolean red) {
+		if (id == null) return false;
+		return (red ? this.soccerRedIds : this.soccerBlueIds).contains(id);
+	}
+
+	public String getSoccerRosterPreview(boolean red, String emptyText) {
+		List<String> names = red ? this.soccerRedNames : this.soccerBlueNames;
+		if (names.isEmpty()) {
+			return emptyText;
+		}
+		StringBuilder sb = new StringBuilder();
+		int limit = Math.min(names.size(), 3);
+		for (int i = 0; i < limit; i++) {
+			if (i > 0) sb.append(", ");
+			String n = safeStr(names.get(i));
+			sb.append(n.length() > 6 ? n.substring(0, 6) : n);
+		}
+		if (names.size() > 3) {
+			sb.append(" +").append(names.size() - 3);
+		}
+		return sb.toString();
+	}
+
+	public void configureForSoccer(BlockPos pitchCenter, boolean alongX, int presetId) {
+		configureForSport(SportType.SOCCER);
+		this.soccerPitchCenter = pitchCenter != null ? pitchCenter.toImmutable() : null;
+		this.soccerPitchAlongX = alongX;
+		this.soccerPitchPreset = presetId == 1 ? 1 : 0;
+		this.matchMode = this.soccerPitchPreset == 1 ? ScoreboardMatchMode.SOCCER_5V5 : ScoreboardMatchMode.SOCCER_3V3;
+		this.soccerDurationSeconds = this.soccerPitchPreset == 1 ? 180 : 120;
+		this.soccerClockSeconds = this.soccerDurationSeconds;
+		sync();
+	}
+
+	public void configureForSoccer() {
+		configureForSport(SportType.SOCCER);
+	}
+
+	public void updateSoccerLiveSnapshot(int red, int blue, int clockSec, boolean finished, int winnerTeam) {
+		boolean changed = (this.scoreA != red) || (this.scoreB != blue) || (this.soccerClockSeconds != clockSec);
+		this.scoreA = Math.max(0, red);
+		this.scoreB = Math.max(0, blue);
+		this.soccerClockSeconds = Math.max(0, clockSec);
+		if (finished && this.phase == PHASE_PLAYING) {
+			this.phase = PHASE_MATCH_OVER;
+			this.readyA = false;
+			this.readyB = false;
+			this.winnerName = winnerTeam < 0
+					? Text.translatable("gui.ballsports.scoreboard.team_red").getString()
+					: (winnerTeam > 0
+							? Text.translatable("gui.ballsports.scoreboard.team_blue").getString()
+							: Text.translatable("hud.ballsports.soccer.winner_draw").getString());
+			changed = true;
+		}
+		if (changed) {
+			sync();
+		}
+	}
+
 	public void configureForVolleyball() { configureForSport(SportType.VOLLEYBALL); }
 
 	public void configureForBadminton() {
@@ -769,6 +1433,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			clearNoRulesRosters();
 		} else if (!resetMatch && this.world instanceof ServerWorld) {
 			reclaimAllMatchBalls((ServerWorld) this.world, false);
+		}
+		if (sport != this.sportType && (isHockey() || sport == SportType.HOCKEY)) {
+			clearSoccerRosters();
+			hockeyFree = false;
 		}
 		this.sportType = sport;
 		this.matchMode = ScoreboardMatchMode.onSportSwitch(sport, this.matchMode);
@@ -803,6 +1471,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 			}
 		}
+		if (isSoccerMode()) {
+			this.matchMode = this.soccerPitchPreset == 1 ? ScoreboardMatchMode.SOCCER_5V5 : ScoreboardMatchMode.SOCCER_3V3;
+			this.doublesMode = false;
+			this.soccerClockSeconds = this.soccerDurationSeconds;
+		}
 		sync();
 	}
 
@@ -823,6 +1496,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public int getTargetPoints() {
+		if (isHockey()) return hockeyTarget;
 		if (isVolley()) return volleyRule.target(ruleSettings.getDefaultTargetPoints(), bestOf, gamesA, gamesB);
 		if (isBilliardsMode()) {
 			return SportType.BILLIARDS.defaultTargetPoints;
@@ -1127,11 +1801,11 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public boolean isDeuce() {
-		int cap = isVolley() ? getTargetPoints() - 1 : this.isBadmintonMode() ? 20 : 10;
+		int cap = Math.max(1, getTargetPoints() - 1);
 		return this.phase == PHASE_PLAYING && this.scoreA >= cap && this.scoreB >= cap;
 	}
 
-	/** 返回当前发球方队伍索引（0=A 红方，1=B 蓝方）。乒乓球 10 平前每 2 分轮换；羽毛球每球得分者发球。 */
+	/** 返回当前发球方队伍索引（0=A 红方，1=B 蓝方）。乒乓球赛点平分前每 2 分轮换；羽毛球每球得分者发球。 */
 	public int getCurrentServerIndex() {
 		if (this.doublesMode && this.doublesServerUuid != null) {
 			return (this.doublesServerUuid.equals(this.participantA) || this.doublesServerUuid.equals(this.participantA2)) ? 0 : 1;
@@ -1140,18 +1814,20 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return this.lastPointWinnerIndex >= 0 ? this.lastPointWinnerIndex : (this.gameInitialServer & 1);
 		}
 		int total = this.scoreA + this.scoreB;
-		if (this.scoreA >= 10 && this.scoreB >= 10) {
-			return (this.gameInitialServer + (total - 20)) & 1;
+		int deuceCap = Math.max(1, getTargetPoints() - 1);
+		if (this.scoreA >= deuceCap && this.scoreB >= deuceCap) {
+			return (this.gameInitialServer + (total - 2 * deuceCap)) & 1;
 		}
 		return (this.gameInitialServer + (total / 2)) & 1;
 	}
 
-	/** 当前发球权还剩几球（羽毛球固定 1，乒乓球常规 2 或 1、10 平后固定 1）。 */
+	/** 当前发球权还剩几球（羽毛球固定 1，乒乓球常规 2 或 1、平分后固定 1）。 */
 	public int getRemainingServes() {
 		if (isVolley() || this.isBadmintonMode()) {
 			return 1;
 		}
-		if (this.scoreA >= 10 && this.scoreB >= 10) {
+		int deuceCap = Math.max(1, getTargetPoints() - 1);
+		if (this.scoreA >= deuceCap && this.scoreB >= deuceCap) {
 			return 1;
 		}
 		return 2 - ((this.scoreA + this.scoreB) & 1);
@@ -1270,6 +1946,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		return getCurrentServerIndex() == 0 ? safeStr(this.nameA) : safeStr(this.nameB);
 	}
 
+	/** Check before applying swing costs or judging a double hit. */
+	public boolean allowsRacketContact(UUID hitter, UUID thrower, boolean awaitingServe) {
+		if (this.phase != PHASE_PLAYING || !isParticipant(hitter)) return false;
+		if (!awaitingServe) return true;
+		if (!hitter.equals(thrower)) return false;
+		return isNoRulesMode() ? assignedSideSign(hitter) == sideSignOfServer() : hitter.equals(getCurrentServerUuid());
+	}
+
 	public boolean isParticipant(UUID uuid) {
 		if (uuid == null) {
 			return false;
@@ -1315,6 +1999,15 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return;
 		}
 		ServerWorld serverWorld = (ServerWorld) this.world;
+		if (isHockey()) {
+			hockeyAction(actor, action);
+			return;
+		}
+		if (isSoccerMode()) {
+			if (action == 22 && actor != null && !actor.isSpectator() && configureHockey()) return;
+			handleSoccerGuiAction(serverWorld, actor, action);
+			return;
+		}
 		if (isBilliardsMode() && ((action >= 8 && action <= 11) || (action >= 17 && action <= 21))) {
 			return;
 		}
@@ -1350,7 +2043,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 				break;
 			case 7: // 重置比赛
-				if (!isBilliardsMode() || !isMatchActiveOrIntermission()
+				if (!isMatchActiveOrIntermission()
 						|| isParticipant(actor.getUuid()) || actor.hasPermissionLevel(2)) {
 					resetMatch();
 				}
@@ -1465,7 +2158,10 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 				break;
 			case 23: // 跳过当前换边间歇倒计时，立即继续比赛
-				skipIntermission(serverWorld);
+				if (!isMatchActiveOrIntermission()
+						|| isParticipant(actor.getUuid()) || actor.hasPermissionLevel(2)) {
+					skipIntermission(serverWorld);
+				}
 				break;
 			case 24:
 			case 25:
@@ -1489,10 +2185,19 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		}
 	}
 
+	private static boolean isLiveAdjustableIntermissionRule(MatchRuleOption opt) {
+		return opt == MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS
+				|| opt == MatchRuleRegistry.MID_GAME_SWITCH_SECONDS
+				|| opt == MatchRuleRegistry.MATCH_START_PREP_SECONDS;
+	}
+
 	/**
 	 * 通用声明式比赛规则项设置入口（由记分牌面板步进、指令或配置同步统一调用，单场实时生效）。
 	 */
 	public boolean applyRuleOptionInt(String ruleId, int rawValue) {
+		if (RULE_SOCCER_DURATION.equals(ruleId)) {
+			return setSoccerDurationSeconds(rawValue);
+		}
 		if (isBilliardsMode() && !MatchRuleRegistry.GAME_BREAK_SWITCH_SECONDS.id.equals(ruleId)) {
 			return false;
 		}
@@ -1501,7 +2206,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (opt == null) {
 			return false;
 		}
-		if (opt.kind == MatchRuleOption.ValueKind.BOOLEAN && isMatchActiveOrIntermission()) {
+		if (isMatchActiveOrIntermission() && !isLiveAdjustableIntermissionRule(opt)) {
 			return false;
 		}
 		int prevInt = opt.getInt(this.ruleSettings);
@@ -1524,7 +2229,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		if (opt == null) {
 			return false;
 		}
-		if (opt.kind == MatchRuleOption.ValueKind.BOOLEAN && isMatchActiveOrIntermission()) {
+		if (isMatchActiveOrIntermission() && !isLiveAdjustableIntermissionRule(opt)) {
 			return false;
 		}
 		int prevInt = opt.getInt(this.ruleSettings);
@@ -1908,6 +2613,18 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			return loadedBilliardsVenue() == null ? null
 					: new VenueBounds(Vec3d.ofCenter(this.billiardsTablePos), true, 3.5, 2.5, false);
 		}
+		if (this.phase != PHASE_WAITING) {
+			if (this.isBadmintonMode()) {
+				BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, boardPos);
+				return court != null
+						? new VenueBounds(court.center, court.alongX, court.halfAlong, court.halfAcrossDoubles, false)
+						: null;
+			}
+			TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, boardPos);
+			return table != null
+					? new VenueBounds(table.center, table.alongX, table.halfAlong, table.halfAcross, table.isGiant)
+					: null;
+		}
 		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(world, boardPos);
 		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, boardPos);
 		if (this.isBadmintonMode()) {
@@ -1942,10 +2659,25 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		Box search = Box.of(venue != null ? venue.center : Vec3d.ofCenter(this.pos), rx, 12.0, rz);
 		UUID targetCur = isA ? (slotOne ? this.participantA : this.participantA2) : (slotOne ? this.participantB : this.participantB2);
 		List<MobEntity> candidates = LoadedArea.entities(world, MobEntity.class, search,
-				e -> e.isAlive() && (isBilliardsMode() ? isBilliardsMaid(world, e) : isVolley() ? VolleySession.isMaid(e) : isMobHoldingPaddle(e))
+				e -> e.isAlive()
+						&& (isBilliardsMode()
+						? isBilliardsMaid(world, e)
+						: (isVolley()
+						? VolleySession.isMaid(e)
+						: (isMobHoldingPaddle(e) && (!ScoreboardMatchRegistry.isMaidEntity(e)
+						|| (isBadmintonMode()
+						? ScoreboardMatchRegistry.isMaidInBadmintonTask(e)
+						: ScoreboardMatchRegistry.isMaidInPingPongTask(e))))))
 						&& (!isParticipant(e.getUuid()) || e.getUuid().equals(targetCur)));
 		if (candidates.isEmpty()) {
-			actor.sendMessage(Text.translatable("message.ballsports.scoreboard.no_maid").formatted(Formatting.YELLOW), true);
+			boolean hasWrongTaskMaid = !LoadedArea.entities(world, MobEntity.class, search,
+					e -> e.isAlive() && ScoreboardMatchRegistry.isMaidEntity(e)
+							&& !(isBadmintonMode()
+							? ScoreboardMatchRegistry.isMaidInBadmintonTask(e)
+							: ScoreboardMatchRegistry.isMaidInPingPongTask(e))).isEmpty();
+			actor.sendMessage(Text.translatable(hasWrongTaskMaid
+					? "message.ballsports.maid.wrong_task_hint"
+					: "message.ballsports.scoreboard.no_maid").formatted(Formatting.YELLOW), true);
 			return;
 		}
 		MobEntity best = candidates.get(0);
@@ -2032,11 +2764,22 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		List<LivingEntity> all = LoadedArea.entities(world, LivingEntity.class, search,
 				e -> e.isAlive() && !e.isSpectator() && isEntityHoldingAnyPaddle(e));
 		int added = 0;
+		boolean skippedWrongTaskMaid = false;
 		for (int i = 0; i < all.size(); i++) {
 			LivingEntity e = all.get(i);
 			double relU = e.getPos().subtract(center).dotProduct(uAxis);
 			if (relU * sideSign > 0.20) {
 				boolean isPlayer = e instanceof PlayerEntity;
+				if (!isPlayer && e instanceof MobEntity && ScoreboardMatchRegistry.isMaidEntity(e)) {
+					MobEntity mob = (MobEntity) e;
+					boolean rightTask = isBadmintonMode()
+							? ScoreboardMatchRegistry.isMaidInBadmintonTask(mob)
+							: ScoreboardMatchRegistry.isMaidInPingPongTask(mob);
+					if (!rightTask) {
+						skippedWrongTaskMaid = true;
+						continue;
+					}
+				}
 				addToNoRulesTeam(e.getUuid(), e.getDisplayName().getString(), isPlayer, isA);
 				added++;
 			}
@@ -2047,9 +2790,14 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 			this.readyB = false;
 		}
 		if (actor != null) {
-			actor.sendMessage(Text.translatable(
-					isA ? "message.ballsports.scoreboard.batch_bound_red" : "message.ballsports.scoreboard.batch_bound_blue",
-					added).formatted(added > 0 ? Formatting.GREEN : Formatting.YELLOW), true);
+			if (added == 0 && skippedWrongTaskMaid) {
+				actor.sendMessage(Text.translatable("message.ballsports.maid.wrong_task_hint")
+						.formatted(Formatting.YELLOW), true);
+			} else {
+				actor.sendMessage(Text.translatable(
+						isA ? "message.ballsports.scoreboard.batch_bound_red" : "message.ballsports.scoreboard.batch_bound_blue",
+						added).formatted(added > 0 ? Formatting.GREEN : Formatting.YELLOW), true);
+			}
 		}
 		sync();
 		return added;
@@ -2365,8 +3113,444 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 		sync();
 	}
 
+	private void handleSoccerGuiAction(ServerWorld serverWorld, ServerPlayerEntity actor, int action) {
+		if (actor == null) return;
+		// A maid-only match still needs a human to operate the board.
+		if ((action == 7 || action == 28 || action == 29) && isMatchActiveOrIntermission()
+				&& !soccerPlayerIds.isEmpty() && !isInSoccerTeam(actor.getUuid(), true)
+				&& !isInSoccerTeam(actor.getUuid(), false) && !actor.hasPermissionLevel(2)) return;
+		switch (action) {
+			case 0: // Ready Red
+				toggleSoccerReady(serverWorld, actor, true);
+				break;
+			case 1: // Ready Blue
+				toggleSoccerReady(serverWorld, actor, false);
+				break;
+			case 2: // Join/Leave Red
+				toggleSoccerPlayer(actor, true);
+				break;
+			case 3: // Join/Leave Blue
+				toggleSoccerPlayer(actor, false);
+				break;
+			case 4: // Recruit 1 player-brought tamed maid to Red
+				recruitOneSoccerMaid(serverWorld, actor, true);
+				break;
+			case 5: // Recruit 1 player-brought tamed maid to Blue
+				recruitOneSoccerMaid(serverWorld, actor, false);
+				break;
+			case 6: // Cycle duration presets (60/120/180/300/600/900s) or penalty rounds (3/5)
+				if (this.phase == PHASE_MATCH_OVER) resetMatch();
+				if (this.phase == PHASE_WAITING) {
+					if (this.matchMode == ScoreboardMatchMode.SOCCER_PENALTY) {
+						this.soccerPenaltyRounds = this.soccerPenaltyRounds == 5 ? 3 : 5;
+					} else {
+						int cur = this.soccerDurationSeconds;
+						this.soccerDurationSeconds = cur < 120 ? 120
+								: (cur < 180 ? 180
+								: (cur < 300 ? 300
+								: (cur < 600 ? 600
+								: (cur < 900 ? 900 : 60))));
+						this.soccerClockSeconds = this.soccerDurationSeconds;
+					}
+					sync();
+				}
+				break;
+			case 7: // Stop / Reset match (releases maids without discarding)
+				resetMatch();
+				break;
+			case 12: // Cycle soccer mode: 3v3 -> 5v5 -> Penalty
+				if (this.phase == PHASE_MATCH_OVER) resetMatch();
+				if (this.phase == PHASE_WAITING) {
+					this.matchMode = ScoreboardMatchMode.nextMode(SportType.SOCCER, this.matchMode);
+					this.doublesMode = false;
+					this.readyA = false;
+					this.readyB = false;
+					pruneSoccerLineups();
+					sync();
+				}
+				break;
+			case 18: // Scan players & tamed maids into Red
+				batchBindSoccerPlayersAndMaids(serverWorld, actor, true);
+				break;
+			case 19: // Scan players & tamed maids into Blue
+				batchBindSoccerPlayersAndMaids(serverWorld, actor, false);
+				break;
+			case 20: // Clear soccer rosters
+				if (!isMatchActiveOrIntermission()) {
+					if (this.phase == PHASE_MATCH_OVER) {
+						resetMatchState();
+					}
+					clearSoccerRosters();
+					sync();
+				}
+				break;
+			case 22: // Cycle sport type
+				if (this.phase == PHASE_WAITING || this.phase == PHASE_MATCH_OVER) {
+					configureForSport(ScoreboardMatchMode.nextSport(this.sportType));
+				}
+				break;
+			case 27: // Cycle AI difficulty
+				if (this.phase == PHASE_MATCH_OVER) {
+					resetMatchState();
+				}
+				if (this.phase == PHASE_WAITING) {
+					this.soccerDifficulty = (this.soccerDifficulty + 1) % 5;
+					sync();
+				}
+				break;
+			case 28: { // Recall soccer ball to actor (safely stops match first)
+				if (isMatchActiveOrIntermission() || this.phase == PHASE_MATCH_OVER) {
+					resetMatchState();
+				}
+				SoccerBoardBridge bridge = soccerBoardBridge;
+				int removed = bridge != null
+						? bridge.recallBall(serverWorld, this, actor, this.soccerPitchCenter, this.soccerPitchAlongX, this.soccerPitchPreset)
+						: 0;
+				if (actor != null) {
+					actor.sendMessage(Text.translatable(
+							removed > 0 ? "message.ballsports.soccer.ball_recalled" : "message.ballsports.soccer.no_ball_nearby")
+							.formatted(removed > 0 ? Formatting.GREEN : Formatting.GRAY), true);
+				}
+				sync();
+				break;
+			}
+			case 29: { // Reset kickoff ball on pitch
+				if (this.phase == PHASE_MATCH_OVER) {
+					resetMatchState();
+				}
+				SoccerBoardBridge bridge = soccerBoardBridge;
+				boolean ok = bridge != null && bridge.resetBall(
+						serverWorld, this, this.soccerPitchCenter, this.soccerPitchAlongX, this.soccerPitchPreset);
+				if (actor != null) {
+					actor.sendMessage(Text.translatable(
+							ok ? "message.ballsports.soccer.ball_reset" : "message.ballsports.soccer.no_ball_nearby")
+							.formatted(ok ? Formatting.GREEN : Formatting.YELLOW), true);
+				}
+				sync();
+				break;
+			}
+			default:
+				break;
+		}
+	}
+
+	private void toggleSoccerPlayer(ServerPlayerEntity player, boolean red) {
+		if (player == null || isMatchActiveOrIntermission()) return;
+		if (this.phase == PHASE_MATCH_OVER) resetMatchState();
+		UUID uid = player.getUuid();
+		List<UUID> targetIds = red ? this.soccerRedIds : this.soccerBlueIds;
+		List<String> targetNames = red ? this.soccerRedNames : this.soccerBlueNames;
+		if (targetIds.contains(uid)) {
+			removeFromSoccerTeam(uid);
+		} else {
+			if (exceedsSoccerTeamLimit(this.matchMode, targetIds.size() + 1)) {
+				player.sendMessage(Text.translatable("message.ballsports.soccer.team_full").formatted(Formatting.YELLOW), true);
+				return;
+			}
+			removeFromSoccerTeam(uid);
+			targetIds.add(uid);
+			targetNames.add(player.getName().getString());
+			this.soccerPlayerIds.add(uid);
+		}
+		pruneSoccerLineups();
+		this.readyA = false;
+		this.readyB = false;
+		sync();
+	}
+
+	/**
+	 * Computes generous horizontal half-extents (halfX, halfZ) for scanning players and tamed maids
+	 * around a soccer pitch so even the farthest corner of a 64x40 pitch + goal pockets is never missed.
+	 */
+	public static double[] soccerScanHalfExtents(int presetId, boolean alongX, boolean hasPitchCenter) {
+		if (!hasPitchCenter) {
+			return new double[]{56.0, 56.0};
+		}
+		boolean is5v5 = (presetId == 1);
+		double halfAlong = is5v5 ? (32.0 + 2.6 + 16.0) : (22.0 + 2.2 + 14.0);
+		double halfAcross = is5v5 ? (20.0 + 16.0) : (14.0 + 14.0);
+		return alongX ? new double[]{halfAlong, halfAcross} : new double[]{halfAcross, halfAlong};
+	}
+
+	private void recruitOneSoccerMaid(ServerWorld world, ServerPlayerEntity actor, boolean red) {
+		if (isMatchActiveOrIntermission()) return;
+		if (this.phase == PHASE_MATCH_OVER) resetMatchState();
+		SoccerBoardBridge bridge = soccerBoardBridge;
+		if (bridge == null) {
+			if (actor != null) {
+				actor.sendMessage(Text.translatable("message.ballsports.soccer.no_tamed_maid").formatted(Formatting.YELLOW), true);
+			}
+			return;
+		}
+		List<UUID> targetIds = red ? this.soccerRedIds : this.soccerBlueIds;
+		List<String> targetNames = red ? this.soccerRedNames : this.soccerBlueNames;
+		int cap = getSoccerTeamCap();
+		if (targetIds.size() >= cap) {
+			if (actor != null) {
+				actor.sendMessage(Text.translatable("message.ballsports.soccer.team_full").formatted(Formatting.YELLOW), true);
+			}
+			return;
+		}
+		Set<UUID> excluded = new HashSet<UUID>();
+		excluded.addAll(this.soccerRedIds);
+		excluded.addAll(this.soccerBlueIds);
+		boolean hasCenter = this.soccerPitchCenter != null;
+		Vec3d center = hasCenter ? Vec3d.ofCenter(this.soccerPitchCenter) : Vec3d.ofCenter(this.pos);
+		double[] extents = soccerScanHalfExtents(this.soccerPitchPreset, this.soccerPitchAlongX, hasCenter);
+		List<LivingEntity> maids = bridge.scanEligibleTamedMaids(world, center, extents[0], extents[1], excluded);
+		if (maids.isEmpty()) {
+			if (actor != null) {
+				boolean wrongTask = bridge.hasNearbyWrongTaskMaid(world, center, extents[0], extents[1]);
+				actor.sendMessage(Text.translatable(wrongTask
+						? "message.ballsports.maid.wrong_task_hint"
+						: "message.ballsports.soccer.no_tamed_maid").formatted(Formatting.YELLOW), true);
+			}
+			return;
+		}
+		LivingEntity chosen = maids.get(0);
+		double bestDist = chosen.squaredDistanceTo(Vec3d.ofCenter(this.pos));
+		for (int i = 1; i < maids.size(); i++) {
+			double d = maids.get(i).squaredDistanceTo(Vec3d.ofCenter(this.pos));
+			if (d < bestDist) {
+				bestDist = d;
+				chosen = maids.get(i);
+			}
+		}
+		targetIds.add(chosen.getUuid());
+		targetNames.add(chosen.getDisplayName().getString());
+		this.soccerPlayerIds.remove(chosen.getUuid());
+		reconcileSoccerPlayerIds();
+		pruneSoccerLineups();
+		if (red) this.readyA = false;
+		else this.readyB = false;
+		if (actor != null) {
+			actor.sendMessage(Text.translatable("message.ballsports.scoreboard.bound_maid",
+					chosen.getDisplayName().getString()).formatted(Formatting.GREEN), true);
+		}
+		sync();
+	}
+
+	public int batchBindSoccerPlayersAndMaids(ServerWorld world, ServerPlayerEntity actor, boolean red) {
+		if (world == null || isMatchActiveOrIntermission()) return 0;
+		if (this.phase == PHASE_MATCH_OVER) resetMatchState();
+		List<UUID> targetIds = red ? this.soccerRedIds : this.soccerBlueIds;
+		List<String> targetNames = red ? this.soccerRedNames : this.soccerBlueNames;
+		int cap = getSoccerTeamCap();
+		int added = 0;
+
+		boolean hasCenter = this.soccerPitchCenter != null;
+		Vec3d center = hasCenter ? Vec3d.ofCenter(this.soccerPitchCenter) : Vec3d.ofCenter(this.pos);
+		double[] extents = soccerScanHalfExtents(this.soccerPitchPreset, this.soccerPitchAlongX, hasCenter);
+
+		if (red && actor != null && !this.soccerRedIds.contains(actor.getUuid())
+				&& !this.soccerBlueIds.contains(actor.getUuid()) && targetIds.size() < cap) {
+			targetIds.add(actor.getUuid());
+			targetNames.add(actor.getName().getString());
+			this.soccerPlayerIds.add(actor.getUuid());
+			added++;
+		}
+		if (targetIds.size() < cap) {
+			Box playerBox = new Box(
+					center.x - extents[0], center.y - 8.0, center.z - extents[1],
+					center.x + extents[0], center.y + 10.0, center.z + extents[1]);
+			List<ServerPlayerEntity> nearbyPlayers = LoadedArea.entities(world, ServerPlayerEntity.class, playerBox,
+					p -> p != null && p.isAlive() && !p.isSpectator()
+							&& !this.soccerRedIds.contains(p.getUuid())
+							&& !this.soccerBlueIds.contains(p.getUuid()));
+			for (int i = 0; i < nearbyPlayers.size() && targetIds.size() < cap; i++) {
+				ServerPlayerEntity p = nearbyPlayers.get(i);
+				if (actor != null && !red && p.getUuid().equals(actor.getUuid())) {
+					continue;
+				}
+				targetIds.add(p.getUuid());
+				targetNames.add(p.getName().getString());
+				this.soccerPlayerIds.add(p.getUuid());
+				added++;
+			}
+		}
+		SoccerBoardBridge bridge = soccerBoardBridge;
+		if (bridge != null && targetIds.size() < cap) {
+			Set<UUID> excluded = new HashSet<UUID>();
+			excluded.addAll(this.soccerRedIds);
+			excluded.addAll(this.soccerBlueIds);
+			List<LivingEntity> maids = bridge.scanEligibleTamedMaids(world, center, extents[0], extents[1], excluded);
+			for (int i = 0; i < maids.size() && targetIds.size() < cap; i++) {
+				LivingEntity m = maids.get(i);
+				targetIds.add(m.getUuid());
+				targetNames.add(m.getDisplayName().getString());
+				this.soccerPlayerIds.remove(m.getUuid());
+				added++;
+			}
+		}
+		reconcileSoccerPlayerIds();
+		pruneSoccerLineups();
+		if (red) this.readyA = false;
+		else this.readyB = false;
+		if (actor != null) {
+			if (added == 0 && bridge != null && bridge.hasNearbyWrongTaskMaid(world, center, extents[0], extents[1])) {
+				actor.sendMessage(Text.translatable("message.ballsports.maid.wrong_task_hint")
+						.formatted(Formatting.YELLOW), true);
+			} else {
+				actor.sendMessage(Text.translatable(
+						red ? "message.ballsports.scoreboard.batch_bound_red" : "message.ballsports.scoreboard.batch_bound_blue",
+						added).formatted(added > 0 ? Formatting.GREEN : Formatting.YELLOW), true);
+			}
+		}
+		sync();
+		return added;
+	}
+
+	private void toggleSoccerReady(ServerWorld world, ServerPlayerEntity actor, boolean red) {
+		if (this.phase == PHASE_MATCH_OVER) {
+			resetMatchState();
+		}
+		if (this.phase != PHASE_WAITING) return;
+		if (red) {
+			this.readyA = !this.readyA;
+		} else {
+			this.readyB = !this.readyB;
+		}
+		if (this.readyA && this.readyB) {
+			if (!tryStartSoccerMatch(world)) {
+				this.readyA = false;
+				this.readyB = false;
+				if (actor != null) {
+					actor.sendMessage(Text.translatable(isSoccerRosterOverCapacity()
+							? "message.ballsports.soccer.team_full" : "message.ballsports.soccer.roster_empty")
+							.formatted(Formatting.YELLOW), true);
+				}
+			}
+		}
+		sync();
+	}
+
+	public boolean startSoccerFromCommand(ServerWorld world, ServerPlayerEntity actor,
+										  int soccerMode, int durationSec, int penaltyRounds) {
+		return startSoccerFromCommand(world, actor, soccerMode, durationSec, penaltyRounds, 0, 0);
+	}
+
+	public boolean startSoccerFromCommand(ServerWorld world, ServerPlayerEntity actor,
+			int soccerMode, int durationSec, int penaltyRounds, int length, int width) {
+		if (world == null || !isSoccerMode()) return false;
+		int target = ScoreboardMatchMode.normalize(SportType.SOCCER, soccerMode);
+		// A rejected mode change must leave the current game and its manual slots intact.
+		if (isSoccerRosterOverCapacity(target)) return false;
+		boolean autoRecruit = soccerRedIds.isEmpty() && soccerBlueIds.isEmpty();
+		if (!autoRecruit && !hasLiveSoccerMember(world)) return false;
+		if (isMatchActiveOrIntermission() || this.phase == PHASE_MATCH_OVER) resetMatchState();
+		this.matchMode = target;
+		if (autoRecruit) batchBindSoccerPlayersAndMaids(world, actor, true);
+		this.soccerCommandLength = length;
+		this.soccerCommandWidth = width;
+		this.soccerDurationSeconds = clampSoccerDurationSeconds(durationSec);
+		this.soccerPenaltyRounds = Math.max(1, Math.min(10, penaltyRounds));
+		pruneSoccerLineups();
+		this.readyA = true;
+		this.readyB = true;
+		boolean ok;
+		try {
+			ok = tryStartSoccerMatch(world);
+		} finally {
+			soccerCommandLength = 0;
+			soccerCommandWidth = 0;
+		}
+		if (!ok) {
+			this.readyA = false;
+			this.readyB = false;
+		}
+		sync();
+		return ok;
+	}
+
+	private boolean hasLiveSoccerMember(ServerWorld world) {
+		if (soccerBoardBridge == null) return false;
+		return hasLiveSoccerMember(world, soccerRedIds) || hasLiveSoccerMember(world, soccerBlueIds);
+	}
+
+	private boolean hasLiveSoccerMember(ServerWorld world, List<UUID> roster) {
+		for (UUID id : roster) {
+			ServerPlayerEntity player = world.getServer().getPlayerManager().getPlayer(id);
+			if (player != null) {
+				if (player.getWorld() == world && player.isAlive() && !player.isSpectator()) return true;
+			} else {
+				LivingEntity candidate = resolveLiving(world, id);
+				if (candidate != null && candidate.isAlive() && soccerBoardBridge.isEligibleTamedMaid(candidate)) return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean tryStartSoccerMatch(ServerWorld world) {
+		if (isSoccerRosterOverCapacity() || !hasLiveSoccerMember(world)) {
+			return false;
+		}
+		SoccerBoardBridge bridge = soccerBoardBridge;
+		if (bridge == null) {
+			return false;
+		}
+		reconcileSoccerPlayerIds();
+		pruneSoccerLineups();
+		boolean started = bridge.startMatch(world, this, this.soccerPitchCenter, this.soccerPitchAlongX,
+				this.soccerPitchPreset, this.matchMode,
+				new ArrayList<UUID>(this.soccerRedIds), new ArrayList<UUID>(this.soccerBlueIds),
+				new java.util.LinkedHashMap<String, UUID>(this.soccerRedLineup),
+				new java.util.LinkedHashMap<String, UUID>(this.soccerBlueLineup),
+				this.soccerDifficulty, this.soccerDurationSeconds, this.soccerPenaltyRounds);
+		if (!started) {
+			return false;
+		}
+		this.matchSession = UUID.randomUUID();
+		this.phase = PHASE_PLAYING;
+		this.scoreA = 0;
+		this.scoreB = 0;
+		this.gamesA = 0;
+		this.gamesB = 0;
+		this.winnerUuid = null;
+		this.winnerName = "";
+		this.soccerClockSeconds = this.soccerDurationSeconds;
+		this.soccerStatusSyncCooldown = 10;
+		playTableSound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.55F, 1.18F);
+		return true;
+	}
+
+	private void removeFromSoccerTeam(UUID uid) {
+		int idxR = this.soccerRedIds.indexOf(uid);
+		if (idxR >= 0) {
+			this.soccerRedIds.remove(idxR);
+			if (idxR < this.soccerRedNames.size()) this.soccerRedNames.remove(idxR);
+		}
+		int idxB = this.soccerBlueIds.indexOf(uid);
+		if (idxB >= 0) {
+			this.soccerBlueIds.remove(idxB);
+			if (idxB < this.soccerBlueNames.size()) this.soccerBlueNames.remove(idxB);
+		}
+		this.soccerPlayerIds.remove(uid);
+		pruneSoccerLineups();
+	}
+
+	private void clearSoccerRosters() {
+		this.soccerRedIds.clear();
+		this.soccerRedNames.clear();
+		this.soccerBlueIds.clear();
+		this.soccerBlueNames.clear();
+		this.soccerPlayerIds.clear();
+		this.soccerRedLineup.clear();
+		this.soccerBlueLineup.clear();
+		this.readyA = false;
+		this.readyB = false;
+	}
+
 	private void resetMatchState() {
 		releaseBilliardsVenue();
+		if (isHockey() && hockey != null && world instanceof ServerWorld) {
+			hockey.stop(this);
+			hockeyOperator = hockeyPuck = null;
+		}
+		if (isSoccerMode() && this.world instanceof ServerWorld && soccerBoardBridge != null) {
+			soccerBoardBridge.stopMatch((ServerWorld) this.world, this,
+					this.soccerPitchCenter, this.soccerPitchAlongX, this.soccerPitchPreset);
+			this.soccerBallId = null;
+		}
 		if (this.world instanceof ServerWorld) {
 			ScoreboardMatchRegistry.clearVictoryCelebrationForBoard((ServerWorld) this.world, this);
 			ScoreboardMatchRegistry.restoreParticipantsStaminaFull((ServerWorld) this.world, this);
@@ -2663,7 +3847,8 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 					resolveDoublesServeAndReceiveForBadminton(winnerSideIdx);
 				} else {
 					int total = this.scoreA + this.scoreB;
-					boolean serviceChanged = (total > 20) || (total % 2 == 0);
+					int deuceTotal = 2 * Math.max(1, winPts - 1);
+					boolean serviceChanged = (total > deuceTotal) || (total % 2 == 0);
 					if (serviceChanged) {
 						UUID oldServer = this.doublesServerUuid;
 						this.doublesServerUuid = this.doublesReceiverUuid;
@@ -2910,6 +4095,22 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	}
 
 	public void tickMatchBallOwnership(ServerWorld serverWorld) {
+		if (isHockey()) {
+			if (phase == PHASE_PLAYING && hockey != null && !hockey.start(this, true) && ++resumeTicks >= 200) resetMatch();
+			return;
+		}
+		if (isSoccerMode()) {
+			if (this.phase == PHASE_PLAYING && soccerBoardBridge != null) {
+				if (this.soccerStatusSyncCooldown > 0) {
+					this.soccerStatusSyncCooldown--;
+				} else {
+					this.soccerStatusSyncCooldown = 10;
+					soccerBoardBridge.syncLiveStatus(serverWorld, this,
+							this.soccerPitchCenter, this.soccerPitchAlongX, this.soccerPitchPreset);
+				}
+			}
+			return;
+		}
 		if (isVolley() && isMatchActiveOrIntermission() && !volley.tick(serverWorld)) {
 			resetMatch();
 			return;
@@ -2965,11 +4166,12 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 				}
 			}
 		}
-		if (serverWorld.getServer() != null) {
-			for (ServerPlayerEntity p : serverWorld.getServer().getPlayerManager().getPlayerList()) {
-				int maxKeep = (serverUuid != null && serverUuid.equals(p.getUuid())) ? serverKeepCap : 0;
-				MatchBallHelper.reclaimPlayerMatchBalls(p, this.pos, this.matchSession, false, maxKeep);
-			}
+		// Reclaim stray balls from nearby non-participant players in the venue box (non-participants
+		// outside the venue are already cleaned every 10 ticks by BallSportsMod's single server loop).
+		for (ServerPlayerEntity p : LoadedArea.entities(serverWorld, ServerPlayerEntity.class, venueBox,
+				pl -> pl != null && pl.isAlive() && !pl.isSpectator())) {
+			int maxKeep = (serverUuid != null && serverUuid.equals(p.getUuid())) ? serverKeepCap : 0;
+			MatchBallHelper.reclaimPlayerMatchBalls(p, this.pos, this.matchSession, false, maxKeep);
 		}
 		try {
 			ScoreboardMatchRegistry.reclaimNearbyMaidsInBox(
@@ -3009,7 +4211,7 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 
 	private void reclaimAllMatchBalls(ServerWorld serverWorld, boolean unloadingChunk) {
 		if (isVolley() && !unloadingChunk) volley.close(serverWorld);
-		if (serverWorld == null || isBilliardsMode()) {
+		if (serverWorld == null || isBilliardsMode() || hasTeamLineup()) {
 			return;
 		}
 		if (serverWorld.getServer() != null) {

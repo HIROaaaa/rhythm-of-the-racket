@@ -38,8 +38,17 @@ public final class BallSportsClientSettings {
 		public boolean mahjongVoiceEnabled = true;
 		public boolean billiardsAimGuideEnabled = false;
 		public int billiardsMaidDifficulty = 1;
+		public boolean soccerGoalCloseupEnabled = true;
+		public boolean soccerGoalCloseupSlowMoEnabled = true;
+		public boolean hockeyGoalCloseupEnabled = true;
+		public boolean hockeyGoalCloseupSlowMoEnabled = true;
+		public boolean soccerTeammateGlowEnabled = true;
 		public boolean tableRenderCullingEnabled = true;
 		public double tableRenderCullingMultiplier = 1.0D;
+		public boolean hideThirdPartyHudInGame = true;
+		public java.util.List<String> thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>();
+		public String maidDialogueDisplayMode = MaidDialogueDisplayMode.Mode.DEFAULT.name();
+		public int maidVoiceFrequency = io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.DEFAULT_PERCENT;
 		public java.util.Map<String, Double> ysmSeatYOffsets = new java.util.LinkedHashMap<String, Double>();
 
 		public void toggleGlow() {
@@ -61,7 +70,17 @@ public final class BallSportsClientSettings {
 	}
 
 	private static Data data = new Data();
+	private static volatile java.util.Set<String> cachedHudAllowNamespaces = java.util.Collections.emptySet();
 	static Runnable onDiveDisabled = () -> {};
+	static Runnable onSoccerCloseupDisabled = () -> {};
+	static Runnable onSoccerSlowMoDisabled = () -> {};
+	private static volatile Runnable onHockeyCloseupDisabled = () -> {};
+	private static volatile Runnable onHockeySlowMoDisabled = () -> {};
+
+	public static void setHockeyCloseupCallbacks(Runnable onDisabled, Runnable onSlowMoDisabled) {
+		onHockeyCloseupDisabled = onDisabled != null ? onDisabled : () -> {};
+		onHockeySlowMoDisabled = onSlowMoDisabled != null ? onSlowMoDisabled : () -> {};
+	}
 
 	private BallSportsClientSettings() {
 	}
@@ -82,6 +101,13 @@ public final class BallSportsClientSettings {
 				Data loaded = GSON.fromJson(reader, Data.class);
 				if (loaded != null) {
 					loaded.ysmSeatYOffsets = io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.sanitize(loaded.ysmSeatYOffsets);
+					if (loaded.thirdPartyHudAllowNamespaces == null) {
+						loaded.thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>();
+					}
+					loaded.maidDialogueDisplayMode =
+							MaidDialogueDisplayMode.Mode.parseOrDefault(loaded.maidDialogueDisplayMode).name();
+					loaded.maidVoiceFrequency =
+							io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(loaded.maidVoiceFrequency);
 					data = loaded;
 				}
 			} catch (Exception e) {
@@ -90,6 +116,7 @@ public final class BallSportsClientSettings {
 		} else {
 			save();
 		}
+		cachedHudAllowNamespaces = ThirdPartyHudSuppressor.normalizeAllowNamespaces(data.thirdPartyHudAllowNamespaces);
 		io.github.hiroaaaa.ballsports.core.util.YsmSeatOffsetConfig.setOverrides(data.ysmSeatYOffsets);
 	}
 
@@ -118,7 +145,8 @@ public final class BallSportsClientSettings {
 					data.autoPower,
 					data.paddleSpeedLevel,
 					data.showStaminaHud,
-					data.badmintonSpeedLevel);
+					data.badmintonSpeedLevel,
+					getMaidVoiceFrequency());
 		}
 	}
 
@@ -289,6 +317,81 @@ public final class BallSportsClientSettings {
 		save();
 	}
 
+	public static boolean isSoccerGoalCloseupEnabled() {
+		return data.soccerGoalCloseupEnabled;
+	}
+
+	public static void setSoccerGoalCloseupEnabled(boolean enabled) {
+		data.soccerGoalCloseupEnabled = enabled;
+		if (!enabled) {
+			onSoccerCloseupDisabled.run();
+		}
+		save();
+	}
+
+	public static void toggleSoccerGoalCloseupEnabled() {
+		setSoccerGoalCloseupEnabled(!data.soccerGoalCloseupEnabled);
+	}
+
+	public static boolean isSoccerGoalCloseupSlowMoEnabled() {
+		return data.soccerGoalCloseupSlowMoEnabled;
+	}
+
+	public static void setSoccerGoalCloseupSlowMoEnabled(boolean enabled) {
+		data.soccerGoalCloseupSlowMoEnabled = enabled;
+		if (!enabled) onSoccerSlowMoDisabled.run();
+		save();
+	}
+
+	public static void toggleSoccerGoalCloseupSlowMoEnabled() {
+		setSoccerGoalCloseupSlowMoEnabled(!data.soccerGoalCloseupSlowMoEnabled);
+	}
+
+	public static boolean isHockeyGoalCloseupEnabled() {
+		return data.hockeyGoalCloseupEnabled;
+	}
+
+	public static void setHockeyGoalCloseupEnabled(boolean enabled) {
+		data.hockeyGoalCloseupEnabled = enabled;
+		if (!enabled) {
+			onHockeyCloseupDisabled.run();
+		}
+		save();
+	}
+
+	public static void toggleHockeyGoalCloseupEnabled() {
+		setHockeyGoalCloseupEnabled(!data.hockeyGoalCloseupEnabled);
+	}
+
+	public static boolean isHockeyGoalCloseupSlowMoEnabled() {
+		return data.hockeyGoalCloseupSlowMoEnabled;
+	}
+
+	public static void setHockeyGoalCloseupSlowMoEnabled(boolean enabled) {
+		data.hockeyGoalCloseupSlowMoEnabled = enabled;
+		if (!enabled) {
+			onHockeySlowMoDisabled.run();
+		}
+		save();
+	}
+
+	public static void toggleHockeyGoalCloseupSlowMoEnabled() {
+		setHockeyGoalCloseupSlowMoEnabled(!data.hockeyGoalCloseupSlowMoEnabled);
+	}
+
+	public static boolean isSoccerTeammateGlowEnabled() {
+		return data.soccerTeammateGlowEnabled;
+	}
+
+	public static void setSoccerTeammateGlowEnabled(boolean enabled) {
+		data.soccerTeammateGlowEnabled = enabled;
+		save();
+	}
+
+	public static void toggleSoccerTeammateGlowEnabled() {
+		setSoccerTeammateGlowEnabled(!data.soccerTeammateGlowEnabled);
+	}
+
 	private static final double[] CULLING_PRESETS = {0.75D, 1.0D, 1.5D, 2.0D, 3.0D};
 
 	public static boolean isTableCullingEnabled() {
@@ -320,6 +423,54 @@ public final class BallSportsClientSettings {
 		}
 		data.tableRenderCullingMultiplier = CULLING_PRESETS[nextIdx];
 		save();
+	}
+
+	public static boolean isHideThirdPartyHudInGame() {
+		return data.hideThirdPartyHudInGame;
+	}
+
+	public static void toggleHideThirdPartyHudInGame() {
+		data.hideThirdPartyHudInGame = !data.hideThirdPartyHudInGame;
+		save();
+	}
+
+	public static java.util.Set<String> getThirdPartyHudAllowNamespaces() {
+		return cachedHudAllowNamespaces;
+	}
+
+	public static void setThirdPartyHudAllowNamespaces(java.util.Collection<String> namespaces) {
+		java.util.Set<String> normalized = ThirdPartyHudSuppressor.normalizeAllowNamespaces(namespaces);
+		data.thirdPartyHudAllowNamespaces = new java.util.ArrayList<String>(normalized);
+		cachedHudAllowNamespaces = normalized;
+		save();
+	}
+
+	public static MaidDialogueDisplayMode.Mode getMaidDialogueDisplayMode() {
+		return MaidDialogueDisplayMode.Mode.parseOrDefault(data.maidDialogueDisplayMode);
+	}
+
+	public static void setMaidDialogueDisplayMode(MaidDialogueDisplayMode.Mode mode) {
+		MaidDialogueDisplayMode.Mode safe = mode == null ? MaidDialogueDisplayMode.Mode.DEFAULT : mode;
+		data.maidDialogueDisplayMode = safe.name();
+		save();
+	}
+
+	public static void cycleMaidDialogueDisplayMode() {
+		setMaidDialogueDisplayMode(getMaidDialogueDisplayMode().next());
+	}
+
+	public static int getMaidVoiceFrequency() {
+		return io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(data.maidVoiceFrequency);
+	}
+
+	public static void setMaidVoiceFrequency(int percent) {
+		data.maidVoiceFrequency = io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(percent);
+		save();
+		syncToServerIfConnected();
+	}
+
+	public static void cycleMaidVoiceFrequency() {
+		setMaidVoiceFrequency(io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.next(getMaidVoiceFrequency()));
 	}
 
 	public static java.util.Map<String, Double> getYsmSeatYOffsets() {

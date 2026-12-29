@@ -824,7 +824,8 @@ public final class MoleRouletteEngine {
 
     private void advanceAfterResolve() {
         if (hp[0] <= 0 || hp[1] <= 0) {
-            winnerSide = hp[0] <= 0 ? 1 : 0;
+            // The direct strike lands before reflection, independent of seat order.
+            winnerSide = hp[0] <= 0 && hp[1] <= 0 ? resolveAttackerSide : (hp[0] <= 0 ? 1 : 0);
             heavyMalletActive = false;
             substituteActive = false;
             phase = MolePhase.MATCH_END;
@@ -1003,6 +1004,10 @@ public final class MoleRouletteEngine {
                 if (targetHole < 0 || targetHole >= HOLE_COUNT) {
                     return ActionResult.INVALID_HOLE;
                 }
+                // A sealed hole may never force a move into a publicly eliminated one.
+                if (Integer.bitCount(excludedMask | (1 << targetHole)) == HOLE_COUNT) {
+                    return ActionResult.NO_EXCLUDABLE_HOLE;
+                }
                 blockedHole = targetHole;
                 pendingBlockedHole = -1;
                 lastBoardCrushedDecoy = false;
@@ -1028,13 +1033,6 @@ public final class MoleRouletteEngine {
                     for (int h = 0; h < HOLE_COUNT; h++) {
                         if (h != blockedHole && ((excludedMask & (1 << h)) == 0)) {
                             openUnexcluded.add(Integer.valueOf(h));
-                        }
-                    }
-                    if (openUnexcluded.isEmpty()) {
-                        for (int h = 0; h < HOLE_COUNT; h++) {
-                            if (h != blockedHole) {
-                                openUnexcluded.add(Integer.valueOf(h));
-                            }
                         }
                     }
                     int relocated = openUnexcluded.get(rng.nextInt(openUnexcluded.size())).intValue();

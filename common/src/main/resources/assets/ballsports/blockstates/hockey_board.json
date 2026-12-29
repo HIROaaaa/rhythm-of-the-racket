@@ -1,0 +1,13 @@
+{
+	"variants": {
+		"trim=neutral": {
+			"model": "ballsports:block/hockey_board_neutral"
+		},
+		"trim=red": {
+			"model": "ballsports:block/hockey_board_red"
+		},
+		"trim=blue": {
+			"model": "ballsports:block/hockey_board_blue"
+		}
+	}
+}
