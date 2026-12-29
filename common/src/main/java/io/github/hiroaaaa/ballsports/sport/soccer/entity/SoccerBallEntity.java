@@ -6,6 +6,7 @@ import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.soccer.Soccer;
 import io.github.hiroaaaa.ballsports.sport.soccer.block.SoccerGoalNetBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerAerial;
+import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerStamina;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFieldSpec;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerFreeBallCollision;
 import io.github.hiroaaaa.ballsports.sport.soccer.core.SoccerCloseupTrack;
@@ -185,6 +186,30 @@ public final class SoccerBallEntity extends Entity {
     private boolean itemBacked = true;
     private int ticksSinceSync;
     private int rosterSyncTicks;
+    private final java.util.Map<UUID, SoccerStamina> stamina = new java.util.HashMap<UUID, SoccerStamina>();
+
+    public boolean tired(UUID id) {
+        SoccerStamina state = stamina.get(id);
+        return state != null && state.tired();
+    }
+
+    public void spendEffort(UUID id, float cost) {
+        SoccerStamina state = stamina.get(id);
+        if (state != null && matchMode.phase() == SoccerMatchMode.Phase.PLAYING) state.spend(cost);
+    }
+
+    private void tickStamina(ServerWorld world, List<UUID> roster) {
+        for (UUID id : roster) {
+            Entity actor = world.getEntity(id);
+            if (!(actor instanceof LivingEntity) || !actor.isAlive() || actor.isSpectator()) continue;
+            boolean player = actor instanceof ServerPlayerEntity;
+            SoccerStamina state = stamina.computeIfAbsent(id, key -> new SoccerStamina());
+            boolean live = matchMode.phase() == SoccerMatchMode.Phase.PLAYING;
+            boolean running = !player || actor.isSprinting();
+            state.tick(actor.getX(), actor.getZ(), live, running, id.equals(carrierUuid()));
+            if (player) Soccer.syncStamina((ServerPlayerEntity) actor, getId(), state.percent(), state.tired(), age % 4 == 0);
+        }
+    }
     private int maidGuideTick = -1;
     private UUID guidedMaid;
     private boolean maidShield, maidSprint;
@@ -689,6 +714,7 @@ public final class SoccerBallEntity extends Entity {
         }
         rules.resetScores();
         int coinWinner = this.random.nextBoolean() ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+        stamina.clear();
         matchMode.startTeamMatch(SoccerMatchMode.Mode.MATCH_3V3, durationSeconds, coinWinner);
         resetToCenter();
         playIntroCoinTossSound();
@@ -700,6 +726,7 @@ public final class SoccerBallEntity extends Entity {
         }
         rules.resetScores();
         int coinWinner = this.random.nextBoolean() ? SoccerFieldSpec.TEAM_RED : SoccerFieldSpec.TEAM_BLUE;
+        stamina.clear();
         matchMode.startTeamMatch(SoccerMatchMode.Mode.MATCH_5V5, durationSeconds, coinWinner);
         resetToCenter();
         playIntroCoinTossSound();
@@ -893,6 +920,7 @@ public final class SoccerBallEntity extends Entity {
         UUID prevCarrier = possession.carrierId();
         if (sameTeam(sw, player.getUuid(), prevCarrier)) return;
         Soccer.markPlayerSoccerActive(player.getUuid(), SoccerSpeedPolicy.DRIBBLE_ACTIVE_GRACE_TICKS);
+        spendEffort(player.getUuid(), 6);
         Soccer.broadcastAnim(player, Soccer.ANIM_TACKLE_LUNGE, 0.92F, (byte) 0);
         // Subtle standing lunge step along look vector on ground.
         double dirLen = Math.hypot(lookWorldX, lookWorldZ);
@@ -910,6 +938,18 @@ public final class SoccerBallEntity extends Entity {
         double localY = fieldBound ? sim.y : (sim.y - player.getY());
         Entity carrierEnt = prevCarrier != null ? sw.getEntity(prevCarrier) : null;
         boolean carrierSneaking = carrierEnt != null && carrierEnt.isSneaking();
+
+        if (fieldBound && carrierEnt instanceof LivingEntity && !(carrierEnt instanceof PlayerEntity)
+                && possession.state() == SoccerPossessionState.State.CONTROLLED) {
+            double cu = field.toLocalU(carrierEnt.getX(), carrierEnt.getZ());
+            double cw = field.toLocalW(carrierEnt.getX(), carrierEnt.getZ());
+            Soccer.SoccerMaidBridge bridge = Soccer.maidBridge();
+            int tier = bridge == null ? 1 : bridge.matchDifficulty(sw, this);
+            carrierSneaking |= possession.dribbleMode() == SoccerPossessionState.DribbleMode.SHIELD
+                    || (prevCarrier.equals(guidedMaid) && age - maidGuideTick <= 1 && maidShield);
+            if (SoccerPossessionState.maidCoversBall(pu - cu, pw - cw, sim.u - cu, sim.w - cw,
+                    carrierSneaking, tier)) return;
+        }
 
         SoccerPossessionState.TackleOutcome outcome = possession.tryPlayerTackle(
                 player.getUuid(), pu, pw, pvu, pvw, lu, lw, localY, carrierSneaking, sim, age);
@@ -1817,6 +1857,13 @@ public final class SoccerBallEntity extends Entity {
             }
         }
 
+        if (matchMode.mode().isTeamMatch() && matchMode.isActive()) {
+            tickStamina(sw, fallbackRedIds);
+            tickStamina(sw, fallbackBlueIds);
+        } else if (!stamina.isEmpty()) {
+            stamina.clear();
+        }
+
         // A rostered game should not grant speed to spectators walking across the pitch.
         if (fieldBound && matchMode.isActive() && age % 5 == 0) {
             for (ServerPlayerEntity p : sw.getPlayers()) {
@@ -2457,12 +2504,34 @@ public final class SoccerBallEntity extends Entity {
             double dist = Math.hypot(sim.u - pu, sim.w - pw);
             double localY = fieldBound ? sim.y : (sim.y - best.getY());
             int diff = bridge != null ? bridge.matchDifficulty(sw, this) : 1;
+            SoccerAerial.Reception reception = SoccerAerial.Reception.NONE;
+            if (fieldBound && !(best instanceof PlayerEntity) && bridge != null
+                    && matchMode.phase() == SoccerMatchMode.Phase.PLAYING && !bridge.isKeeper(sw, this, best.getUuid())) {
+                localY = field.toWorldY(sim.y) - best.getY();
+                reception = SoccerAerial.reception(localY, dist, sim.vy, facesBall(best, sim.u - pu, sim.w - pw));
+                if (reception == SoccerAerial.Reception.HEAD) {
+                    double side = SoccerFieldSpec.attackSign(teamOfActor(sw, best.getUuid()));
+                    double du = side * field.halfLength - sim.u;
+                    boolean shot = Math.hypot(du, sim.w) < 13;
+                    double dw = shot ? -sim.w : -sim.w * .35;
+                    return tryActorKick(best, SoccerPossessionState.KickAction.HEADER, shot ? .86F : .45F,
+                            field.vecToWorldX(du, dw), field.vecToWorldZ(du, dw), shot ? 9 : -12, 0, shot, diff);
+                }
+                if (localY >= .60 && reception == SoccerAerial.Reception.NONE) return false;
+            }
             int protTicks = SoccerPossessionState.stealProtectionTicksForDifficulty(diff);
             boolean acquired = possession.tryAcquire(best.getUuid(), pvu, pvw,
                     !(best instanceof PlayerEntity) || best.isSneaking(), best instanceof PlayerEntity && best.isSprinting(),
                     best instanceof PlayerEntity, protTicks, dist, localY, sim, age);
             if (acquired) {
                 cancelCloseup();
+                if (reception != SoccerAerial.Reception.NONE) {
+                    boolean chest = reception == SoccerAerial.Reception.CHEST;
+                    sim.vy = chest ? -2.2 : -1.35;
+                    sim.setSpin(0, 0, 0);
+                    Soccer.broadcastAnim(best, chest ? Soccer.ANIM_CHEST_TRAP
+                            : Soccer.ANIM_THIGH_TRAP, .9F, (byte) 1);
+                }
                 if (fieldBound && !(best instanceof PlayerEntity)) {
                     int atkTeam = resolveAttackingTeam(sw, best);
                     SoccerTrajectoryGuard.guardBoundaryTouchVelocity(field, atkTeam,
@@ -2482,6 +2551,8 @@ public final class SoccerBallEntity extends Entity {
             }
         }
 
+        if (carrier != null && !(carrier instanceof PlayerEntity) && fieldBound
+                && field.toWorldY(sim.y) - carrier.getY() >= .60) return forceSync;
         if (carrier != null && carrier.getUuid().equals(possession.carrierId())) {
             if (carrier instanceof ServerPlayerEntity) {
                 Soccer.markPlayerCarrying(carrier.getUuid());
@@ -2495,14 +2566,14 @@ public final class SoccerBallEntity extends Entity {
             double lu = fieldBound ? field.vecToLocalU(look.x, look.z) : look.x;
             double lw = fieldBound ? field.vecToLocalW(look.x, look.z) : look.z;
             boolean shield = carrier.isSneaking();
-            boolean sprint = carrier.isSprinting();
+            boolean sprint = carrier.isSprinting() && !tired(carrier.getUuid());
             if (!(carrier instanceof PlayerEntity) && fieldBound) {
                 if (!possession.allowMaidTouch(sim.u - cu, sim.w - cw, lu, lw, age)) {
                     return forceSync || possession.carrierId() == null;
                 }
                 boolean guided = maidGuideTick == age && carrier.getUuid().equals(guidedMaid);
                 shield = !guided || maidShield;
-                sprint = guided && maidSprint;
+                sprint = guided && maidSprint && !tired(carrier.getUuid());
             }
             // Entity velocities can already include ground drag. Match the actual stride between touches.
             if (previousCarryTick == age - 1 && carrier.getUuid().equals(previousCarrier)) {
@@ -2522,6 +2593,27 @@ public final class SoccerBallEntity extends Entity {
             if (fieldBound && !(carrier instanceof PlayerEntity)
                     && (touch == SoccerPossessionState.TouchResult.PUSH
                     || touch == SoccerPossessionState.TouchResult.CUTBACK)) {
+                if (shield && touch == SoccerPossessionState.TouchResult.PUSH) {
+                    double nearest = 3.2, pressure = 0;
+                    for (PlayerEntity opponent : nearbyPlayers) {
+                        if (teamOfActor(sw, opponent.getUuid()) != -teamOfActor(sw, carrier.getUuid())) continue;
+                        double du = field.toLocalU(opponent.getX(), opponent.getZ()) - cu;
+                        double dw = field.toLocalW(opponent.getX(), opponent.getZ()) - cw;
+                        double gap = Math.hypot(du, dw);
+                        if (gap < nearest) {
+                            nearest = gap;
+                            pressure = lu * dw - lw * du;
+                        }
+                    }
+                    // Nudge laterally on a real touch, leaving the ball free between strides.
+                    if (nearest < 3.2) {
+                        double offset = lu * (sim.w - cw) - lw * (sim.u - cu);
+                        double target = Math.copySign(.38, pressure == 0 ? 1 : -pressure);
+                        double lateral = Math.max(-2.6, Math.min(2.6, (target - offset) * 6));
+                        sim.vu -= lw * lateral;
+                        sim.vw += lu * lateral;
+                    }
+                }
                 int atkTeam = resolveAttackingTeam(sw, carrier);
                 SoccerTrajectoryGuard.guardBoundaryTouchVelocity(field, atkTeam,
                         sim.u, sim.y, sim.w, sim.vu, sim.vy, sim.vw, sim.wu, sim.wy, sim.ww,

@@ -58,7 +58,9 @@ public class HeldItemRendererMixin {
 											 float equipProgress, MatrixStack matrices,
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
-		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()
+		if ((hand == Hand.MAIN_HAND && item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem
+                && io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.worldStick(MinecraftClient.getInstance()))
+                || io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()
 				|| TableTopDownCamera.isTopDownOrBlending()
 				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera.isActive()
 				|| VolleyClient.first(player,hand,matrices,vertexConsumers,light)
@@ -124,22 +126,14 @@ public class HeldItemRendererMixin {
 				this.ballsports$renderItemPushStack.push(Boolean.FALSE);
 				return;
 			}
-			boolean fp = mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
-					|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND;
 			boolean tp = mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND
 					|| mode == ModelTransformationMode.THIRD_PERSON_RIGHT_HAND;
-			if (fp || tp) {
+			if (tp) {
 				matrices.push();
 				this.ballsports$renderItemPushStack.push(Boolean.TRUE);
-				float td = fp ? this.ballsports$firstPersonTickDelta
-						: MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
-				if (fp) {
-					io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator
-							.applyFirstPersonStick(matrices, (AbstractClientPlayerEntity) entity, leftHanded, td);
-				} else {
-					io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator
-							.applyThirdPersonStick(matrices, (AbstractClientPlayerEntity) entity, leftHanded, td);
-				}
+				io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator
+						.applyThirdPersonStick(matrices, (AbstractClientPlayerEntity) entity, leftHanded,
+								MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false));
 				return;
 			}
 			this.ballsports$renderItemPushStack.push(Boolean.FALSE);

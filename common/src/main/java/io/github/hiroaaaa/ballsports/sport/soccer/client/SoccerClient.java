@@ -100,6 +100,16 @@ public final class SoccerClient {
     private static int rosterBallId = -1;
     private static boolean rosterActive;
     private static long rosterExpireTick;
+    private static int staminaBall = -1, staminaPercent;
+    private static boolean exhausted;
+    private static long staminaUntil;
+
+    static int stamina(SoccerBallEntity ball) {
+        return ball.getId() == staminaBall && ball.isMatchActive() && ball.getWorld().getTime() <= staminaUntil
+                ? staminaPercent : -1;
+    }
+
+    static boolean tired() { return exhausted; }
     private static int[] redTeamEntityIds = new int[0];
     private static int[] blueTeamEntityIds = new int[0];
 
@@ -204,6 +214,19 @@ public final class SoccerClient {
                     slowMoCoreTicks, slowMoRampTicks, slowMoCoreScale, kickerU, kickerW, points));
         });
 
+        BallSportsServices.client().registerS2C(Soccer.STAMINA_CHANNEL, buf -> {
+            int id = buf.readVarInt();
+            int percent = buf.readUnsignedByte();
+            boolean tired = buf.readBoolean();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if (mc.world == null) return;
+                staminaBall = id;
+                staminaPercent = Math.min(100, percent);
+                exhausted = tired;
+                staminaUntil = mc.world.getTime() + 12;
+            });
+        });
         BallSportsServices.client().registerS2C(Soccer.ROSTER_CHANNEL, buf -> {
             int ballId = buf.readVarInt();
             boolean active = buf.readBoolean();
@@ -285,6 +308,7 @@ public final class SoccerClient {
         rosterBallId = -1;
         rosterActive = false;
         rosterExpireTick = 0L;
+        staminaBall = -1;
         redTeamEntityIds = new int[0];
         blueTeamEntityIds = new int[0];
     }

@@ -198,17 +198,22 @@ public final class Hockey {
 
     public static void broadcastAnim(Entity actor, byte animId, float intensity,
                                      boolean continuous, boolean excludeSelfIfPlayer) {
-        if (actor == null) {
-            return;
-        }
+        broadcastAnim(actor, animId, intensity, continuous, excludeSelfIfPlayer, 0);
+    }
+
+    public static void broadcastAnim(Entity actor, byte animId, float intensity,
+                                     boolean continuous, boolean excludeSelfIfPlayer, int sweep) {
+        if (actor == null) return;
         final int entityId = actor.getId();
         final float safeIntensity = Float.isFinite(intensity) ? Math.max(0.0F, Math.min(1.0F, intensity)) : 0.0F;
-        final UUID excludeSelf = (excludeSelfIfPlayer && actor instanceof ServerPlayerEntity) ? actor.getUuid() : null;
-        BallSportsServices.PLATFORM.sendToTracking(actor, excludeSelf, ANIM_CHANNEL, buf -> {
+        // Tracking already excludes the actor. Include only unpredicted actions on the owner's client.
+        final UUID include = !excludeSelfIfPlayer && actor instanceof ServerPlayerEntity ? actor.getUuid() : null;
+        BallSportsServices.PLATFORM.sendToTracking(actor, include, ANIM_CHANNEL, buf -> {
             buf.writeVarInt(entityId);
             buf.writeByte(animId);
             buf.writeFloat(safeIntensity);
             buf.writeBoolean(continuous);
+            buf.writeByte(sweep);
         });
     }
 
@@ -217,7 +222,7 @@ public final class Hockey {
     }
 
     public static void broadcastAnim(ServerPlayerEntity actor, byte animId, float intensity) {
-        broadcastAnim((Entity) actor, animId, intensity, false, false);
+        broadcastAnim((Entity) actor, animId, intensity, false, true);
     }
 
     public static void register() {
@@ -295,6 +300,7 @@ public final class Hockey {
         BallSportsServices.PLATFORM.registerC2S(ANIM_STATE_CHANNEL, (server, player, buf) -> {
             final byte animId = buf.readByte();
             final float rawIntensity = buf.readFloat();
+            int sweep = buf.isReadable() ? buf.readByte() : 0;
             server.execute(() -> {
                 if (player == null || !player.isAlive() || player.isSpectator()) {
                     return;
@@ -306,7 +312,7 @@ public final class Hockey {
                     return;
                 }
                 float clamped = Math.max(0.0F, Math.min(1.0F, rawIntensity));
-                broadcastAnim(player, animId, clamped, true, true);
+                broadcastAnim(player, animId, clamped, true, true, sweep);
             });
         });
 

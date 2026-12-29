@@ -843,6 +843,19 @@ public final class SoccerPossessionState {
         return true;
     }
 
+    /**A defender needs a clear route to the exposed foot, even at short range. */
+    public static boolean maidCoversBall(double du, double dw, double bu, double bw,
+                                         boolean shielding, int difficulty) {
+        double reach = Math.hypot(du - bu, dw - bw);
+        double lead = Math.hypot(bu, bw);
+        if (lead > 1.08 || reach < .32) return false;
+        double projection = (du * bu + dw * bw) / Math.max(.01, Math.hypot(du, dw));
+        if (projection < -.08 && Math.abs(du * bw - dw * bu) < .42 * reach) return true;
+        if (!shielding) return false;
+        double tier = Math.max(0, Math.min(4, difficulty));
+        return reach > 1.14 - .095 * tier || (lead < .4 + .065 * tier && reach > .68 - .06 * tier);
+    }
+
     /**
      * Active off-ball standing tackle lunge by a defending player against an opposing carrier.
      * Respects cutback dodge windows and differentiates sneak-shielded carriers (poke loose)

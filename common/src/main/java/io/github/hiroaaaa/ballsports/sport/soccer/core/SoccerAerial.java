@@ -3,6 +3,13 @@ package io.github.hiroaaaa.ballsports.sport.soccer.core;
 /** Ball centre heights in metres. Jump impulses are entity blocks/tick, ball velocities m/s. */
 public final class SoccerAerial {
     public enum Strike { GROUND, HEADER, VOLLEY, FLYING_KICK, MISS }
+    public enum Reception { NONE, THIGH, CHEST, HEAD }
+
+    public static Reception reception(double height, double range, double verticalSpeed, boolean front) {
+        if (!front || range > .86 || verticalSpeed > 2 || height < .60 || height > 2.05) return Reception.NONE;
+        return height >= 1.45 ? Reception.HEAD : height >= .98 ? Reception.CHEST : Reception.THIGH;
+    }
+
     public enum Phase { TAKEOFF, AIRBORNE, CONTACT, RECOVERY }
     public static final double JUMP = .46;
 

@@ -57,7 +57,9 @@ public final class SoccerAnimationState {
         VOLLEY(18, 11),
         CELEBRATE_TURN(19, 40),
         CELEBRATE_ARCHER(20, 40),
-        CELEBRATE_WINGS(21, 40);
+        CELEBRATE_WINGS(21, 40),
+        CHEST_TRAP(22, 10),
+        THIGH_TRAP(23, 9);
 
         public boolean celebration() {
             return this == CELEBRATE_CHEER || this == CELEBRATE_TURN || this == CELEBRATE_ARCHER || this == CELEBRATE_WINGS;
@@ -574,6 +576,21 @@ public final class SoccerAnimationState {
                 assignArms(out, rightFoot, 0.56F * peak, 0.0F, side * 0.82F * peak,
                         -0.66F * peak, 0.0F, -side * 0.78F * peak);
                 out.weight = Math.max(env, peak);
+                break;
+            }
+            case CHEST_TRAP:
+            case THIGH_TRAP: {
+                boolean chest = action == Action.CHEST_TRAP;
+                float absorb = (float) Math.sin(Math.PI * Math.pow(p, .65));
+                out.weight = absorb;
+                out.hasHeadOverride = true;
+                out.headPitch = (chest ? .44F : .58F) * absorb;
+                out.bodyPitch = (chest ? -.38F : -.16F) * absorb;
+                out.bodyYaw = side * .22F * absorb;
+                assignArms(out, rightFoot, .38F * absorb, 0, side * .85F * absorb,
+                        .38F * absorb, 0, -side * .85F * absorb);
+                out.rightLegPitch = (chest ? -.24F : -1.12F) * absorb;
+                out.leftLegPitch = .19F * absorb;
                 break;
             }
             case HEADER: {

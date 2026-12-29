@@ -46,8 +46,12 @@ class SwingMixinCompatTest {
         assertTrue(priority >= 0 && priority < hud.indexOf("drawMatchStaminaBar(")
                 && priority < hud.indexOf("SoccerHud.render("));
         String held = readUtf8(root + "mixin/HeldItemRendererMixin.java");
+        String animator = readUtf8(root + "sport/hockey/client/HockeyPlayerAnimator.java");
+        assertTrue(held.contains("HockeyPlayerAnimator.worldStick("));
+        assertTrue(animator.contains("!YsmBridge.hasExplicitYsmModel(mc.player)"));
+        assertTrue(animator.contains("ModelTransformationMode.NONE"));
         int skip = held.indexOf("YsmBridge.hasExplicitYsmModel(entity)");
-        assertTrue(skip >= 0 && skip < held.indexOf(".applyFirstPersonStick("));
+        assertTrue(skip >= 0 && skip < held.indexOf(".applyThirdPersonStick("));
     }
 
     @Test

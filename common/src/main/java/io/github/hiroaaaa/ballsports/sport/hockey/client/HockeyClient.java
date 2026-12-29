@@ -42,6 +42,12 @@ import java.util.List;
  */
 public final class HockeyClient {
     private static boolean chargingShot;
+    private static float pressYaw;
+    private static int lastSweep;
+
+    public static int sweepDegrees(MinecraftClient mc) {
+        return isSlapshotWindup() ? HockeyStickState.sweepDegrees(pressYaw, mc.player.getYaw()) : 0;
+    }
     private static boolean chargingPass;
     private static int chargeTicks;
     private static int targetPuckId = -1;
@@ -66,6 +72,7 @@ public final class HockeyClient {
     }
 
     public static void register() {
+        BallSportsServices.client().registerWorldRenderAfterTranslucent(HockeyPlayerAnimator::renderFirstPersonStick);
         BallSportsServices.client().registerS2C(Hockey.MOTION_CHANNEL, buf -> {
             int entityId = buf.readVarInt();
             int rev = buf.readVarInt();
@@ -94,6 +101,7 @@ public final class HockeyClient {
             byte animId = buf.readByte();
             float intensity = buf.readFloat();
             boolean continuous = buf.readBoolean();
+            int sweep = buf.isReadable() ? buf.readByte() : 0;
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
                 if (mc.world == null) return;
@@ -106,6 +114,9 @@ public final class HockeyClient {
                 } else {
                     HockeyAnimationState.DEFAULT.trigger(
                             entityId, HockeyAnimationState.Action.byId(animId), intensity, now);
+                }
+                if (animId == Hockey.ANIM_SLAP_WINDUP || animId == Hockey.ANIM_SLAP_STRIKE) {
+                    HockeyAnimationState.DEFAULT.setSweep(entityId, sweep);
                 }
             });
         });
@@ -274,6 +285,7 @@ public final class HockeyClient {
         if (isLocalCarrying(mc, puck)) {
             if (!chargingShot) {
                 chargingShot = true;
+                pressYaw = mc.player.getYaw();
                 chargingPass = false;
                 chargeTicks = 0;
                 targetPuckId = puck.getId();
@@ -356,6 +368,10 @@ public final class HockeyClient {
         for (int i = 0; i < pucks.size(); i++) {
             HockeyPuckEntity p = pucks.get(i);
             double d = p.squaredDistanceTo(mc.player);
+            if (p.carrierEntityId() == mc.player.getId()) {
+                best = p;
+                break;
+            }
             if (d < bestDistSq) {
                 bestDistSq = d;
                 best = p;
@@ -367,7 +383,8 @@ public final class HockeyClient {
         tickSkatingAndStop(mc);
 
         // Hold-and-release input polling for LMB shot & RMB pass
-        if (mc.currentScreen != null || !isHoldingStick(mc)) {
+        if (mc.currentScreen != null || !isHoldingStick(mc)
+                || (isCharging() && (!isLocalCarrying(mc, best) || best.getId() != targetPuckId))) {
             chargingShot = false;
             chargingPass = false;
             chargeTicks = 0;
@@ -381,9 +398,11 @@ public final class HockeyClient {
             } else {
                 boolean slap = chargeTicks > HockeyStickState.WRIST_HOLD_MAX_TICKS;
                 float ratio = chargeRatio();
-                sendAction(mc, targetPuckId, slap ? Hockey.ACTION_SLAPSHOT : Hockey.ACTION_WRIST_SHOT, ratio, 0);
+                sendAction(mc, targetPuckId, slap ? Hockey.ACTION_SLAPSHOT : Hockey.ACTION_WRIST_SHOT, ratio, sweepDegrees(mc));
                 HockeyPlayerAnimator.trigger(mc.player.getId(),
                         slap ? Hockey.ANIM_SLAP_STRIKE : Hockey.ANIM_WRIST_SHOT, ratio, mc.world.getTime());
+                HockeyAnimationState.DEFAULT.setSweep(mc.player.getId(), sweepDegrees(mc));
+                if (slap) HockeyAnimationState.DEFAULT.lockShot(mc.player.getId(), mc.player.getYaw());
                 chargingShot = false;
                 chargeTicks = 0;
                 targetPuckId = -1;
@@ -409,7 +428,7 @@ public final class HockeyClient {
         if (isSlapshotWindup()) {
             contAnim = Hockey.ANIM_SLAP_WINDUP;
             contIntensity = chargeRatio();
-        } else if (isLocalHockeyStopping(mc)) {
+        } else if (isLocalHockeyStopping(mc) && !isCharging() && lastSyncedAnimId != Hockey.ANIM_SLAP_WINDUP) {
             Vec3d v = mc.player.getVelocity();
             float speed = (float) Math.hypot(v.x, v.z);
             contAnim = Hockey.ANIM_HOCKEY_STOP;
@@ -443,10 +462,13 @@ public final class HockeyClient {
                     mc.player.getId(), HockeyAnimationState.Action.byId(lastSyncedAnimId), 0.0F, now);
         }
         ticksSinceAnimSync++;
-        boolean changed = animId != lastSyncedAnimId
+        int sweep = sweepDegrees(mc);
+        if (animId == Hockey.ANIM_SLAP_WINDUP) HockeyAnimationState.DEFAULT.setSweep(mc.player.getId(), sweep);
+        boolean changed = animId != lastSyncedAnimId || Math.abs(sweep - lastSweep) >= 2
                 || (animId != Hockey.ANIM_NONE && Math.abs(intensity - lastSyncedAnimIntensity) > 0.08F);
         if (changed || (animId != Hockey.ANIM_NONE && ticksSinceAnimSync >= 4)) {
             lastSyncedAnimId = animId;
+            lastSweep = sweep;
             lastSyncedAnimIntensity = intensity;
             ticksSinceAnimSync = 0;
             final byte sendId = animId;
@@ -454,6 +476,7 @@ public final class HockeyClient {
             BallSportsServices.PLATFORM.sendToServer(Hockey.ANIM_STATE_CHANNEL, buf -> {
                 buf.writeByte(sendId);
                 buf.writeFloat(sendVal);
+                buf.writeByte(sweep);
             });
         }
     }

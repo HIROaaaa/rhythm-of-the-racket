@@ -25,6 +25,18 @@ public final class HockeyStickState {
     public static final int REACQUIRE_COOLDOWN_TICKS = 8;
     public static final int STRIPPED_COOLDOWN_TICKS = 12;
 
+    public static final int CONTACT_TICKS = 2;
+
+    /** Positive yaw is screen right. Keep the view free and bias only the blade sweep. */
+    public static int sweepDegrees(float pressYaw, float yaw) {
+        double delta = Math.IEEEremainder(yaw - pressYaw, 360.0);
+        return (int) Math.round(Math.max(-18, Math.min(18, delta * .45)));
+    }
+
+    public static int boundedSweep(int degrees) {
+        return Math.max(-18, Math.min(18, degrees));
+    }
+
     public static final int WRIST_HOLD_MAX_TICKS = 5;
     public static final int SLAP_MAX_CHARGE_TICKS = 18;
     public static final int PASS_HOLD_MAX_TICKS = 6;
@@ -50,6 +62,7 @@ public final class HockeyStickState {
     public static final int SLAP_COOLDOWN_TICKS = 10;
     public static final int PASS_COOLDOWN_TICKS = 5;
 
+    private double previousU = Double.NaN, previousW, handlePhase;
     private UUID carrierId;
     private UUID blockedPlayerId;
     private long blockedUntilTick = -1000L;
@@ -129,6 +142,8 @@ public final class HockeyStickState {
         if (!isInForwardCone(offU, offW, faceU, faceW)) {
             return false;
         }
+        previousU = Double.NaN;
+        handlePhase = 0;
         this.carrierId = playerId;
         return true;
     }
@@ -153,8 +168,18 @@ public final class HockeyStickState {
         double fLen = Math.hypot(faceU, faceW);
         double fu = fLen > 1.0e-5 ? faceU / fLen : 1.0;
         double fw = fLen > 1.0e-5 ? faceW / fLen : 0.0;
-        double anchorU = playerU + fu * BLADE_LEAD_DIST;
-        double anchorW = playerW + fw * BLADE_LEAD_DIST;
+        // Server player velocity may omit client-driven skating. Follow the actual stride.
+        double stride = Double.isNaN(previousU) ? 0 : Math.hypot(playerU - previousU, playerW - previousW);
+        if (stride > .001 && stride <= .8) {
+            playerVu = (playerU - previousU) * 20;
+            playerVw = (playerW - previousW) * 20;
+            handlePhase += Math.min(.36, stride * 1.5);
+        }
+        previousU = playerU;
+        previousW = playerW;
+        double weave = .18 * Math.sin(handlePhase) * Math.min(1, stride * 7);
+        double anchorU = playerU + fu * BLADE_LEAD_DIST - fw * weave;
+        double anchorW = playerW + fw * BLADE_LEAD_DIST + fu * weave;
         double errU = anchorU - puck.u;
         double errW = anchorW - puck.w;
         puck.vu = playerVu + errU * 8.5;

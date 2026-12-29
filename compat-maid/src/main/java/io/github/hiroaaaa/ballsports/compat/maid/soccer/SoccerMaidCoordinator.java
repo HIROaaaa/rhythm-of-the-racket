@@ -1091,6 +1091,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                     selfSnap, tOrder, spec, ballSnap, s.snapshotCache, passCaller, oneTwoTarget,
                     s.difficulty, baseSkill, heldTicks, forceClearance, pressReady);
 
+            double runCap = ball.tired(slot.entityId) ? Math.min(5.5, ex.maxSpeedMs) : ex.maxSpeedMs;
             // Direct GK_HOLD pickup inside own small box (immediately stops box clumping!),
             // strictly blocked during 28-tick anti-rehold immunity window after throwing/punting!
             if (ex.attemptGkHold && slot.role.isGoalkeeper() && !ball.possession().isGkHeld()
@@ -1106,6 +1107,10 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             double wx = spec.toWorldX(ex.moveU, ex.moveW);
             double wz = spec.toWorldZ(ex.moveU, ex.moveW);
             if (slot.entityId.equals(carrierId) && !ball.possession().isGkHeld()) {
+                if (ball.simY() >= .60) {
+                    faceWorldPoint(maid, spec.toWorldX(ball.simU(), ball.simW()), spec.toWorldZ(ball.simU(), ball.simW()));
+                    continue;
+                }
                 double du = ball.simU() - selfSnap.u, dw = ball.simW() - selfSnap.w;
                 double fu = ex.kickIntent == KickIntent.NONE ? ex.moveU - selfSnap.u : ex.aimU;
                 double fw = ex.kickIntent == KickIntent.NONE ? ex.moveW - selfSnap.w : ex.aimW;
@@ -1118,8 +1123,8 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                         double side = Math.hypot(du, dw) > 1.15 ? 0 : (du * fw > dw * fu ? -0.45 : 0.45);
                         double u = ball.simU() - (fu * 0.8 - fw * side) / len;
                         double w = ball.simW() - (fw * 0.8 + fu * side) / len;
-                        approachOnPitch(maid, spec.toWorldX(u, w), spec.toWorldZ(u, w), ex.maxSpeedMs, 0);
-                        enforceSpeedCap(maid, slot, ex.maxSpeedMs, s.velClampScratch);
+                        approachOnPitch(maid, spec.toWorldX(u, w), spec.toWorldZ(u, w), runCap, 0);
+                        enforceSpeedCap(maid, slot, runCap, s.velClampScratch);
                     }
                     continue;
                 }
@@ -1131,16 +1136,16 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
             boolean receiving = tOrder != null && tOrder.isPendingPassReceiver && carrierId == null;
             boolean shielding = slot.entityId.equals(carrierId) && ex.shield && ex.kickIntent == KickIntent.NONE;
             if (intercept) {
-                approachOnPitch(maid, wx, wz, ex.maxSpeedMs, .05);
+                approachOnPitch(maid, wx, wz, runCap, .05);
             } else if ((pressing || receiving || shielding) && Math.hypot(wx - maid.getX(), wz - maid.getZ()) <= 4) {
-                approachOnPitch(maid, wx, wz, ex.maxSpeedMs, pressing ? .72 : .30);
+                approachOnPitch(maid, wx, wz, runCap, pressing ? .72 : .30);
             } else if (((nowTick + slot.index) % 3 == 0) || maid.getNavigation().isIdle()
                     || dxNav * dxNav + dzNav * dzNav > 0.49) {
                 slot.lastNavX = wx;
                 slot.lastNavZ = wz;
                 maid.getNavigation().startMovingTo(wx, spec.originY, wz, ex.moveSpeed);
             }
-            enforceSpeedCap(maid, slot, ex.maxSpeedMs, s.velClampScratch);
+            enforceSpeedCap(maid, slot, runCap, s.velClampScratch);
             if (slot.entityId.equals(carrierId) && ex.kickIntent == KickIntent.NONE) {
                 // Looking back at a trailing ball would reverse the next dribble touch.
                 faceWorldPoint(maid, wx, wz);
@@ -1164,6 +1169,7 @@ public final class SoccerMaidCoordinator implements Soccer.SoccerMaidBridge {
                     slot.tackleWindup = 0;
                     slot.tackleCooldown = exposed ? tackleCdBase / 2 : tackleCdBase;
                     s.setTeamTackleCooldown(slot.team, intercept ? 6 : SoccerRoleExecutor.TEAM_TACKLE_STAGGER_TICKS);
+                    ball.spendEffort(slot.entityId, 6);
                     Soccer.broadcastAnim(maid, Soccer.ANIM_TACKLE_LUNGE, 0.90F, (byte) 0);
                     boolean success = SoccerRoleExecutor.evaluateTackleSuccess(
                             s.difficulty, carrierSneaking, carrierCutbackProtected,

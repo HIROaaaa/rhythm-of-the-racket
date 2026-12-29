@@ -1,11 +1,35 @@
 package io.github.hiroaaaa.ballsports.sport.hockey;
 
 import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyAnimationState;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStickState;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class HockeyAnimationTest {
+    @Test void sweepTracksWrappedMouseTurnAndCrossesPuckAtRelease() {
+        assertEquals(9, HockeyStickState.sweepDegrees(170, -170));
+        assertEquals(-18, HockeyStickState.sweepDegrees(0, -90));
+        assertEquals(0, HockeyStickState.sweepDegrees(40, 40));
+        HockeyAnimationState state = new HockeyAnimationState();
+        HockeyAnimationState.Pose pose = new HockeyAnimationState.Pose();
+        state.setContinuous(1, HockeyAnimationState.Action.SLAPSHOT_WINDUP, 1, 0);
+        assertTrue(state.sample(1, 1, pose));
+        assertTrue(pose.rightArmPitch > -1 && pose.bladeTravel < -.7);
+        state.trigger(1, HockeyAnimationState.Action.SLAPSHOT_STRIKE, 1, 2);
+        state.setSweep(1, 12);
+        state.lockShot(1, 179);
+        assertEquals(8, state.angleForView(1, -177, 12), .001);
+        state.setContinuous(1, HockeyAnimationState.Action.NONE, 0, 2);
+        assertTrue(state.sample(1, 3, pose));
+        assertTrue(pose.bladeTravel < 0);
+        assertTrue(state.sample(1, 2 + HockeyStickState.CONTACT_TICKS, pose));
+        assertEquals(0, pose.bladeTravel, .001);
+        assertEquals(12, pose.sweepDegrees, .001);
+        assertTrue(state.sample(1, 6, pose));
+        assertTrue(pose.bladeTravel > 0);
+    }
+
 
     private static void assertAllFinite(HockeyAnimationState.Pose p) {
         assertTrue(Float.isFinite(p.weight));

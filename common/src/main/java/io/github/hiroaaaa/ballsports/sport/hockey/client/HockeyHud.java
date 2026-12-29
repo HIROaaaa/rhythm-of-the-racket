@@ -48,6 +48,10 @@ public final class HockeyHud {
             ctx.fill(barX - 1, barY - 1, barX + BAR_W + 1, barY + BAR_H + 1, 0xCC0B111B);
             ctx.fill(barX, barY, barX + fillW, barY + BAR_H, color);
             Text label;
+            if (isSlap) {
+                int marker = centerX + HockeyClient.sweepDegrees(mc) * (BAR_W - 4) / 36;
+                ctx.fill(marker - 1, barY - 2, marker + 2, barY + BAR_H + 2, 0xFFFFFFFF);
+            }
             if (isShot) {
                 label = isSlap
                         ? Text.translatable("hud.ballsports.hockey.slapshot", Math.round(ratio * 100.0F))

@@ -57,6 +57,7 @@ public final class Soccer {
     public static final Identifier NET_HIT_CHANNEL = BallSportsMod.id("soccer_net_hit");
     public static final Identifier ANIM_CHANNEL = BallSportsMod.id("soccer_anim");
     public static final Identifier CLOSEUP_CHANNEL = BallSportsMod.id("soccer_closeup");
+    public static final Identifier STAMINA_CHANNEL = BallSportsMod.id("soccer_stamina");
     public static final Identifier ROSTER_CHANNEL = BallSportsMod.id("soccer_roster");
     public static final Identifier LINEUP_CHANNEL = BallSportsMod.id("soccer_lineup");
     public static final Identifier INTRO_CHANNEL = BallSportsMod.id("soccer_intro");
@@ -85,6 +86,8 @@ public final class Soccer {
     public static final byte ANIM_KICK_PASS = 6;
     public static final byte ANIM_TACKLE_LUNGE = 7;
     public static final byte ANIM_HEADER = 8;
+    public static final byte ANIM_CHEST_TRAP = 22;
+    public static final byte ANIM_THIGH_TRAP = 23;
     public static final byte ANIM_GK_DIVE = 9;
     public static final byte ANIM_CLOSEUP_SHOOT = 10;
     public static final byte ANIM_CLOSEUP_VOLLEY = 11;
@@ -204,6 +207,17 @@ public final class Soccer {
     private static final Set<SoccerGoalNetBlockEntity> SERVER_GOALS = ConcurrentHashMap.newKeySet();
     private static final Set<SoccerGoalNetBlockEntity> CLIENT_GOALS = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Integer> SOCCER_SPEED_GRACE = new ConcurrentHashMap<UUID, Integer>();
+    private static final Set<UUID> TIRED_THIS_TICK = ConcurrentHashMap.newKeySet();
+
+    public static void syncStamina(ServerPlayerEntity player, int ball, int percent, boolean tired, boolean send) {
+        if (tired) TIRED_THIS_TICK.add(player.getUuid());
+        if (send) BallSportsServices.PLATFORM.sendToPlayer(player, STAMINA_CHANNEL, buf -> {
+            buf.writeVarInt(ball);
+            buf.writeByte(percent);
+            buf.writeBoolean(tired);
+        });
+    }
+
     private static final Set<UUID> MANAGED_SPEED_PLAYERS = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Long> TACKLE_COOLDOWN_UNTIL = new ConcurrentHashMap<UUID, Long>();
     private static final Map<UUID, Long> KICK_COOLDOWN_UNTIL = new ConcurrentHashMap<UUID, Long>();
@@ -345,7 +359,7 @@ public final class Soccer {
         boolean hasSpeed = existing != null;
         int existingAmp = hasSpeed ? existing.getAmplifier() : -1;
         int existingDur = hasSpeed ? existing.getDuration() : 0;
-        if (active) {
+        if (active && !TIRED_THIS_TICK.contains(id)) {
             if (SoccerSpeedPolicy.shouldApplySpeed(true, hasSpeed, existingAmp, existingDur)) {
                 player.addStatusEffect(new StatusEffectInstance(
                         StatusEffects.SPEED,
@@ -741,6 +755,7 @@ public final class Soccer {
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
                 updatePlayerSoccerSpeed(p);
             }
+            TIRED_THIS_TICK.clear();
         });
 
         BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {

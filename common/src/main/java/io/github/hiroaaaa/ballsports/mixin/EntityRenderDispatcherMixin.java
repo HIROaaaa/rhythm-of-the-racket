@@ -75,6 +75,9 @@ public abstract class EntityRenderDispatcherMixin {
         final int entityId = entity.getId();
         boolean holdingStick = entity instanceof LivingEntity && ((LivingEntity) entity).getMainHandStack().getItem()
                 instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
+        if (holdingStick && entity instanceof net.minecraft.client.network.AbstractClientPlayerEntity) {
+            io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.captureFrame(entityId, matrices);
+        }
         final SoccerAnimationState.Pose pose = holdingStick ? null : SoccerPlayerAnimator.rootPose(entity, delta);
         final boolean shouldPush = pose != null || MoleRouletteClientAnimator.tracked(entityId);
         TailPoseGuard.enter(
@@ -107,6 +110,7 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
         final int entityId = entity.getId();
+        io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.releaseFrame(entityId);
         TailPoseGuard.exit(entityId, matrices, () -> MoleRouletteClientAnimator.finishRender(entityId));
     }
 

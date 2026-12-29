@@ -150,6 +150,7 @@ public final class HockeyAnimationState {
         public float fpRzDeg;
 
         // Third-person held-stick subtle blade orientation tweaks
+        public float bladeTravel, sweepDegrees;
         public float tpTz;
         public float tpRxDeg;
         public float tpRzDeg;
@@ -184,6 +185,7 @@ public final class HockeyAnimationState {
             fpRxDeg = 0.0F;
             fpRyDeg = 0.0F;
             fpRzDeg = 0.0F;
+            bladeTravel = sweepDegrees = 0;
             tpTz = 0.0F;
             tpRxDeg = 0.0F;
             tpRzDeg = 0.0F;
@@ -216,6 +218,8 @@ public final class HockeyAnimationState {
         double startTick;
         float intensity = 1.0F;
         float smoothedIntensity;
+        int sweep;
+        float releaseYaw = Float.NaN;
         boolean slapDemoChain;
         boolean continuous;
         double lastContinuousTick;
@@ -251,6 +255,22 @@ public final class HockeyAnimationState {
         return st;
     }
 
+    public void lockShot(int id, float yaw) {
+        Entry e = entries.get(id);
+        if (e != null && e.action == Action.SLAPSHOT_STRIKE) e.releaseYaw = yaw;
+    }
+
+    public float angleForView(int id, float viewYaw, float sweep) {
+        Entry e = entries.get(id);
+        if (e == null || e.action != Action.SLAPSHOT_STRIKE || !Float.isFinite(e.releaseYaw)) return sweep;
+        return sweep + (float) Math.IEEEremainder(e.releaseYaw - viewYaw, 360);
+    }
+
+    public void setSweep(int entityId, int degrees) {
+        Entry e = entries.get(entityId);
+        if (e != null) e.sweep = io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStickState.boundedSweep(degrees);
+    }
+
     public void trigger(int entityId, Action action, float intensity, double nowTick) {
         if (action == null || action == Action.NONE) {
             entries.remove(Integer.valueOf(entityId));
@@ -263,6 +283,8 @@ public final class HockeyAnimationState {
         ensureCapacity(entries);
         Entry e = entries.computeIfAbsent(Integer.valueOf(entityId), k -> new Entry());
         e.action = action;
+        e.sweep = 0;
+        e.releaseYaw = Float.NaN;
         e.startTick = nowTick;
         e.intensity = clamp(Float.isFinite(intensity) ? intensity : 1.0F, 0.20F, 1.0F);
         e.smoothedIntensity = e.intensity;
@@ -287,13 +309,15 @@ public final class HockeyAnimationState {
         float safe = Float.isFinite(intensity) ? clamp01(intensity) : 0.0F;
         if (action == null || action == Action.NONE || !action.isContinuous() || safe <= 0.01F) {
             Entry existing = entries.get(key);
-            if (existing != null && (action == null || action == Action.NONE || existing.action == action)) {
+            if (existing != null && existing.continuous && (action == null || action == Action.NONE || existing.action == action)) {
                 entries.remove(key);
             }
             return;
         }
         ensureCapacity(entries);
         Entry e = entries.computeIfAbsent(key, k -> new Entry());
+        if (action == Action.HOCKEY_STOP && !e.continuous && e.action != Action.NONE
+                && nowTick - e.startTick < e.action.durationTicks) return;
         if (e.action != action || !e.continuous) {
             e.action = action;
             e.startTick = nowTick;
@@ -341,6 +365,7 @@ public final class HockeyAnimationState {
             e.smoothedIntensity = lerp(e.smoothedIntensity, e.intensity, 0.35F);
             if (e.action == Action.SLAPSHOT_WINDUP) {
                 evaluateSlapshotWindup(e.smoothedIntensity, out);
+                out.sweepDegrees = e.sweep;
                 return true;
             }
             if (e.action == Action.HOCKEY_STOP) {
@@ -362,6 +387,7 @@ public final class HockeyAnimationState {
                 return true;
             case SLAPSHOT_STRIKE:
                 evaluateSlapshotStrike(p, amp, out);
+                out.sweepDegrees = e.sweep;
                 return true;
             case PASS:
                 evaluatePass(p, amp, out);
@@ -570,6 +596,8 @@ public final class HockeyAnimationState {
         out.fpRyDeg = carry.fpRyDeg * cw + strike.fpRyDeg * sw;
         out.fpRzDeg = carry.fpRzDeg * cw + strike.fpRzDeg * sw;
 
+        out.bladeTravel = strike.bladeTravel;
+        out.sweepDegrees = strike.sweepDegrees;
         out.tpTz = carry.tpTz * cw + strike.tpTz * sw;
         out.tpRxDeg = carry.tpRxDeg * cw + strike.tpRxDeg * sw;
         out.tpRzDeg = carry.tpRzDeg * cw + strike.tpRzDeg * sw;
@@ -583,6 +611,7 @@ public final class HockeyAnimationState {
         float w = env * amp;
 
         out.action = Action.WRIST_SHOT;
+        out.bladeTravel = .38F * (float) Math.sin(Math.PI * Math.min(1, p / .62F));
         out.weight = w;
         out.carryYield = clamp01(env * 1.15F);
 
@@ -629,12 +658,13 @@ public final class HockeyAnimationState {
         out.headYaw = -0.44F * s;
         out.hasHeadOverride = true;
 
-        // Raise stick well behind hip/shoulder on the right side
-        out.rightArmPitch = -0.75F - 1.38F * s;
-        out.rightArmYaw = 0.28F * s;
-        out.rightArmRoll = 0.26F * s;
+        // Draw past the outside hip while keeping the blade low.
+        out.bladeTravel = -.78F * s;
+        out.rightArmPitch = -0.54F - 0.24F * s;
+        out.rightArmYaw = -0.70F * s;
+        out.rightArmRoll = 0.34F * s;
 
-        out.leftArmPitch = -0.70F - 0.85F * s;
+        out.leftArmPitch = -0.70F - 0.18F * s;
         out.leftArmYaw = 0.62F + 0.18F * s;
         out.leftArmRoll = -0.14F;
 
@@ -649,28 +679,17 @@ public final class HockeyAnimationState {
         out.fpRxDeg = 52.0F * s;
         out.fpRyDeg = -28.0F * s;
         out.fpRzDeg = -24.0F * s;
-        out.tpRxDeg = 36.0F * s;
+        out.tpRxDeg = 5.0F * s;
     }
 
     private static void evaluateSlapshotStrike(float p, float amp, Pose out) {
-        // 3-phase: 0..0.22 explosive downswing, 0.22..0.52 sweep & high follow-through, 0.52..1.0 recover
-        float env = p < 0.52F ? 1.0F : Math.max(0.0F, 1.0F - smooth01((p - 0.52F) / 0.48F));
-        float w = env * amp;
-        float down;
-        float follow;
-        if (p < 0.22F) {
-            float t = smooth01(p / 0.22F);
-            down = 1.0F - t;
-            follow = t * 0.25F;
-        } else if (p < 0.52F) {
-            float t = smooth01((p - 0.22F) / 0.30F);
-            down = 0.0F;
-            follow = 0.25F + 0.75F * t;
-        } else {
-            float t = 1.0F - smooth01((p - 0.52F) / 0.48F);
-            down = 0.0F;
-            follow = t;
-        }
+        float contact = io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStickState.CONTACT_TICKS
+                / (float) Action.SLAPSHOT_STRIKE.durationTicks;
+        float env = 1 - smooth01(Math.max(0, (p - .48F) / .52F));
+        float down = 1 - smooth01(Math.min(1, p / contact));
+        float follow = smooth01(clamp01((p - contact) / .26F)) * env;
+        float w = env * (.70F + .30F * amp);
+        out.bladeTravel = -.78F * smooth01(amp) * down + .56F * follow;
 
         out.action = Action.SLAPSHOT_STRIKE;
         out.weight = w;
@@ -685,11 +704,11 @@ public final class HockeyAnimationState {
         out.headYaw = -(0.42F * down - 0.46F * follow) * 0.85F;
         out.hasHeadOverride = true;
 
-        out.rightArmPitch = -2.10F * down - 0.60F * follow - 0.25F * (1.0F - down - follow * 0.5F);
-        out.rightArmYaw = 0.30F * down - 0.72F * follow;
+        out.rightArmPitch = -0.78F * down - 0.80F * follow - 0.25F * (1.0F - down - follow * 0.5F);
+        out.rightArmYaw = -0.70F * down + 0.52F * follow;
         out.rightArmRoll = 0.26F * down - 0.32F * follow;
 
-        out.leftArmPitch = -1.52F * down - 0.82F * follow;
+        out.leftArmPitch = -0.88F * down - 0.82F * follow;
         out.leftArmYaw = 0.78F * down - 0.24F * follow;
         out.leftArmRoll = -0.18F;
 
@@ -704,7 +723,7 @@ public final class HockeyAnimationState {
         out.fpRxDeg = (50.0F * down - 58.0F * follow) * amp;
         out.fpRyDeg = (-28.0F * down + 34.0F * follow) * amp;
         out.fpRzDeg = (-22.0F * down + 24.0F * follow) * amp;
-        out.tpRxDeg = (32.0F * down - 46.0F * follow) * amp;
+        out.tpRxDeg = (5.0F * down - 12.0F * follow) * amp;
     }
 
     private static void evaluatePass(float p, float amp, Pose out) {
@@ -713,6 +732,7 @@ public final class HockeyAnimationState {
         float w = env * amp;
 
         out.action = Action.PASS;
+        out.bladeTravel = .34F * sweep;
         out.weight = w;
         out.carryYield = clamp01(env * 0.95F);
 
@@ -746,6 +766,7 @@ public final class HockeyAnimationState {
         float w = env * amp;
 
         out.action = Action.SAUCER_PASS;
+        out.bladeTravel = .38F * scoop;
         out.weight = w;
         out.carryYield = clamp01(env * 1.05F);
 
@@ -815,6 +836,7 @@ public final class HockeyAnimationState {
         float w = env * amp;
 
         out.action = Action.POKE_CHECK;
+        out.bladeTravel = .52F * lunge;
         out.weight = w;
         out.carryYield = clamp01(env * 1.2F);
 
@@ -913,6 +935,8 @@ public final class HockeyAnimationState {
         dst.fpRxDeg = src.fpRxDeg;
         dst.fpRyDeg = src.fpRyDeg;
         dst.fpRzDeg = src.fpRzDeg;
+        dst.bladeTravel = src.bladeTravel;
+        dst.sweepDegrees = src.sweepDegrees;
         dst.tpTz = src.tpTz;
         dst.tpRxDeg = src.tpRxDeg;
         dst.tpRzDeg = src.tpRzDeg;

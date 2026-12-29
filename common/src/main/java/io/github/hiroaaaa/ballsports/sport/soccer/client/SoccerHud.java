@@ -208,6 +208,20 @@ public final class SoccerHud {
             double speed = ball.getWorldVelocityMs().length();
             Text info = Text.translatable("hud.ballsports.soccer.status",
                     Text.translatable(modeKey), formatOneDecimal(speed));
+            int stamina = SoccerClient.stamina(ball);
+            if (stamina >= 0 && io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isShowStaminaHud()) {
+                int y = barY - 32;
+                int tint = SoccerClient.tired() ? 0xFFFF6359 : stamina < 30 ? 0xFFFFBF47 : 0xFF4ADE80;
+                ctx.fill(barX - 1, y - 1, barX + BAR_W + 1, y + 5, 0xCC101624);
+                ctx.fill(barX, y, barX + BAR_W * stamina / 100, y + 4, tint);
+                for (int i = 1; i < 5; i++) {
+                    int x = barX + BAR_W * i / 5;
+                    ctx.fill(x, y, x + 1, y + 4, 0xFF101624);
+                }
+                ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.translatable(SoccerClient.tired()
+                        ? "hud.ballsports.soccer.recover" : "hud.ballsports.soccer.stamina", stamina),
+                        centerX, y - 10, tint);
+            }
             int infoY = SoccerClient.isCharging() ? barY - 22 : barY - 2;
             ctx.drawCenteredTextWithShadow(mc.textRenderer, info, centerX, infoY, modeColor);
 

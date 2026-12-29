@@ -11,6 +11,27 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HockeyStickControlTest {
+    @Test void skatingWeavesAcrossTheBladeAndSettlesAtRest() {
+        HockeyStickState stick = new HockeyStickState();
+        HockeyPhysics.PuckState puck = new HockeyPhysics.PuckState();
+        UUID id = UUID.randomUUID();
+        puck.u = HockeyStickState.BLADE_LEAD_DIST;
+        assertTrue(stick.tryAcquire(id, puck.u, 0, 0, 1, 0, 0));
+        double min = 0, max = 0;
+        for (int i = 0; i < 65; i++) {
+            double u = Math.min(i, 40) * .3;
+            assertTrue(stick.updateBladeFollow(puck, u, 0, 0, 0, 1, 0, 0, i));
+            puck.u += puck.vu * .05;
+            puck.w += puck.vw * .05;
+            min = Math.min(min, puck.w);
+            max = Math.max(max, puck.w);
+            assertTrue(Math.abs(puck.w) <= .18);
+        }
+        assertTrue(min < -.1 && max > .1);
+        assertEquals(0, puck.w, .001);
+        assertEquals(12 + HockeyStickState.BLADE_LEAD_DIST, puck.u, .001);
+    }
+
 
     @Test
     void normalizedForwardConeBlocksBehindBackMagnetismAndCooldownPreventsOscillation() {

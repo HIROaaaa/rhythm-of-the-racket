@@ -64,6 +64,9 @@ public final class HockeyPuckEntity extends Entity {
     private int ticksSinceSync;
 
     private final HockeyPhysics.PuckState sim = new HockeyPhysics.PuckState();
+    private UUID windingPlayer;
+    private long contactTick;
+    private float shotCharge, shotPitch, shotYaw, releaseYaw;
     private final HockeyStickState stick = new HockeyStickState();
     private final HockeyPhysics.Scratch physicsScratch = new HockeyPhysics.Scratch();
     private final List<HockeyPhysics.Event> tickEvents = new ArrayList<HockeyPhysics.Event>(4);
@@ -185,6 +188,7 @@ public final class HockeyPuckEntity extends Entity {
 
     public void resetToCenter() {
         stick.reset();
+        windingPlayer = null;
         goalResetCountdown = 0;
         dataTracker.set(CARRIER_ID, -1);
         dataTracker.set(GOAL_LOCKED, Boolean.FALSE);
@@ -231,6 +235,24 @@ public final class HockeyPuckEntity extends Entity {
         }
         ServerWorld sw = (ServerWorld) getWorld();
         long now = sw.getTime();
+        if (player.getUuid().equals(windingPlayer)) return;
+        if (actionId == Hockey.ACTION_SLAPSHOT) {
+            if (!player.getUuid().equals(stick.carrierId()) || stick.isGoalLocked()) return;
+            int sweep = HockeyStickState.boundedSweep(strafeSign);
+            windingPlayer = player.getUuid();
+            contactTick = now + HockeyStickState.CONTACT_TICKS;
+            shotCharge = Math.max(0, Math.min(1, charge01));
+            releaseYaw = lookYawDeg;
+            shotYaw = lookYawDeg + sweep;
+            shotPitch = lookPitchDeg;
+            Hockey.broadcastAnim(player, Hockey.ANIM_SLAP_STRIKE, shotCharge, false, true, sweep);
+            return;
+        }
+        applyStickAction(player, actionId, charge01, lookYawDeg, lookPitchDeg, strafeSign, sw, now);
+    }
+
+    private void applyStickAction(ServerPlayerEntity player, byte actionId, float charge01,
+                                  float lookYawDeg, float lookPitchDeg, int strafeSign, ServerWorld sw, long now) {
         double yawRad = Math.toRadians(lookYawDeg);
         double worldFx = -Math.sin(yawRad);
         double worldFz = Math.cos(yawRad);
@@ -251,7 +273,7 @@ public final class HockeyPuckEntity extends Entity {
                 if (slap && charge01 > 0.45F) {
                     sw.spawnParticles(ParticleTypes.SNOWFLAKE, getX(), getY() + 0.05, getZ(), 10, 0.12, 0.05, 0.12, 0.08);
                 }
-                Hockey.broadcastAnim(player, slap ? Hockey.ANIM_SLAP_STRIKE : Hockey.ANIM_WRIST_SHOT, charge01);
+                if (!slap) Hockey.broadcastAnim(player, Hockey.ANIM_WRIST_SHOT, charge01, false, true);
                 changed = true;
             }
         } else if (actionId == Hockey.ACTION_FLAT_PASS || actionId == Hockey.ACTION_SAUCER_PASS) {
@@ -369,6 +391,18 @@ public final class HockeyPuckEntity extends Entity {
 
         // Stick carry acquisition / follow
         updateStickPossession(sw, now);
+        if (windingPlayer != null) {
+            if (!windingPlayer.equals(stick.carrierId())) {
+                windingPlayer = null;
+            } else if (now >= contactTick) {
+                PlayerEntity shooter = sw.getPlayerByUuid(windingPlayer);
+                windingPlayer = null;
+                if (shooter instanceof ServerPlayerEntity) {
+                    applyStickAction((ServerPlayerEntity) shooter, Hockey.ACTION_SLAPSHOT, shotCharge,
+                            shotYaw, shotPitch, 0, sw, now);
+                }
+            }
+        }
         updateCarrierTrackedData();
 
         if (rinkBound) {
@@ -398,7 +432,8 @@ public final class HockeyPuckEntity extends Entity {
             double pw = rinkBound ? rink.toLocalW(carrier.getX(), carrier.getZ()) : carrier.getZ();
             double pvu = (rinkBound ? rink.vecToLocalU(carrier.getVelocity().x, carrier.getVelocity().z) : carrier.getVelocity().x) * 20.0;
             double pvw = (rinkBound ? rink.vecToLocalW(carrier.getVelocity().x, carrier.getVelocity().z) : carrier.getVelocity().z) * 20.0;
-            double yawRad = Math.toRadians(carrier.getYaw());
+            // The release direction is committed during the two-tick downswing.
+            double yawRad = Math.toRadians(curId.equals(windingPlayer) ? releaseYaw : carrier.getYaw());
             double wfx = -Math.sin(yawRad);
             double wfz = Math.cos(yawRad);
             double fu = rinkBound ? rink.vecToLocalU(wfx, wfz) : wfx;
