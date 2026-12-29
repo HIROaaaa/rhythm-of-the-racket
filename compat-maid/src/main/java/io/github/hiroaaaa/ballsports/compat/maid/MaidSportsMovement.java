@@ -59,7 +59,8 @@ public final class MaidSportsMovement {
 		if (maid == null || maid.getWorld() == null || maid.getWorld().isClient) {
 			return false;
 		}
-		if (io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerMaidCoordinator.controls(maid)
+		if (io.github.hiroaaaa.ballsports.compat.maid.hockey.HockeyMaidCoordinator.controls(maid)
+				|| io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerMaidCoordinator.controls(maid)
 				|| atWhacAMole(maid)
 				|| atMoleRoulette(maid)
 				|| atVolley(maid)
@@ -83,6 +84,7 @@ public final class MaidSportsMovement {
 			return false;
 		}
 		if (atVolley(maid) || atWhacAMole(maid) || atMoleRoulette(maid)
+				|| io.github.hiroaaaa.ballsports.compat.maid.hockey.HockeyMaidCoordinator.controls(maid)
 				|| io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerMaidCoordinator.controls(maid)) return true;
 		if (maid.getVehicle() instanceof CardSeatEntity
 				|| maid.getVehicle() instanceof MahjongSeatEntity

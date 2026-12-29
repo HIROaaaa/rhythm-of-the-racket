@@ -1,4 +1,12 @@
 {
+  "sport.ballsports.hockey": "Ice hockey",
+  "block.ballsports.scoreboard.hockey": "Ice hockey scoreboard",
+  "gui.ballsports.scoreboard.sport_hockey": "Hockey",
+  "gui.ballsports.hockey.free": "Free play",
+  "gui.ballsports.hockey.match": "3v3",
+  "gui.ballsports.hockey.target": "First to %s",
+  "message.ballsports.hockey.incomplete": "Need one rink, at most one puck and six available skaters. Maids need the sports task and an empty hand or hockey stick.",
+  "message.ballsports.hockey.score": "%s goal · %s · %s km/h · %s–%s",
   "table.ballsports.paused": "Paused · Waiting for %s",
   "table.ballsports.pause_hint": "Right-click to return · Shift + right-click for settings, then confirm Force End",
   "board.ballsports.corner24": "Go directly to jail",

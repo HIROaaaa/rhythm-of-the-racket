@@ -31,6 +31,27 @@ public final class HockeyMaidClientAnimator {
     private HockeyMaidClientAnimator() {
     }
 
+    public static boolean inMatch(net.minecraft.entity.Entity maid) {
+        for (io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board :
+                io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.trackedClientBoards()) {
+            if (board.isHockey() && board.getWorld() == maid.getWorld() && board.isMatchActiveOrIntermission()
+                    && (board.isInSoccerTeam(maid.getUuid(), true) || board.isInSoccerTeam(maid.getUuid(), false))) return true;
+        }
+        return false;
+    }
+
+    private static final HockeyAnimationState.Joints JOINTS = new HockeyAnimationState.Joints();
+    private static final float[] PIVOTS = new float[18];
+
+    private static float saveDrop() {
+        if (BLEND_POSE.action != HockeyAnimationState.Action.BUTTERFLY_SAVE
+                && BLEND_POSE.action != HockeyAnimationState.Action.GLOVE_SAVE) return 0;
+        // The maid rig parents its limbs. Translate the common hip once, preserving custom proportions.
+        HockeyAnimationState.computeJointPivots(BLEND_POSE.bodyPitch, BLEND_POSE.bodyYaw, BLEND_POSE.bodyRoll,
+                BLEND_POSE.bodyDropY, 0, 0, JOINTS, PIVOTS);
+        return .82F * (PIVOTS[13] + PIVOTS[16]) * .5F;
+    }
+
     private static boolean sampleFor(LivingEntity entity) {
         if (entity == null || entity.getWorld() == null) {
             return false;
@@ -83,8 +104,11 @@ public final class HockeyMaidClientAnimator {
         HashMap<String, BedrockPart> map = model.getModelMap();
         boolean activeStrike = BLEND_POSE.action != HockeyAnimationState.Action.NONE;
         float armBlend = activeStrike ? Math.min(1.0F, 0.55F + BLEND_POSE.weight * 0.45F) : 0.88F;
-        float legBlend = activeStrike ? Math.min(0.75F, 0.25F + BLEND_POSE.weight * 0.50F) : 0.28F;
+        float legBlend = BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
+                ? BLEND_POSE.weight : activeStrike ? Math.min(0.75F, 0.25F + BLEND_POSE.weight * 0.50F) : 0.28F;
 
+        BedrockPart root = firstBedrock(map, "Root", "root", "AllBody");
+        if (root != null) root.offsetY = saveDrop() / 16;
         BedrockPart rightLeg = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
         BedrockPart leftLeg = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
         BedrockPart body = firstBedrock(map, "upperBody", "torso", "waist", "body");
@@ -135,8 +159,11 @@ public final class HockeyMaidClientAnimator {
         Map<String, AnimatedGeoBone> bones = model.bones();
         boolean activeStrike = BLEND_POSE.action != HockeyAnimationState.Action.NONE;
         float armBlend = activeStrike ? Math.min(1.0F, 0.55F + BLEND_POSE.weight * 0.45F) : 0.88F;
-        float legBlend = activeStrike ? Math.min(0.75F, 0.25F + BLEND_POSE.weight * 0.50F) : 0.28F;
+        float legBlend = BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
+                ? BLEND_POSE.weight : activeStrike ? Math.min(0.75F, 0.25F + BLEND_POSE.weight * 0.50F) : 0.28F;
 
+        AnimatedGeoBone root = firstGeo(bones, "Root", "root", "AllBody");
+        if (root != null) root.setPositionY(-saveDrop());
         AnimatedGeoBone rightLeg = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
         AnimatedGeoBone leftLeg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
         AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "body", "Body", "AllBody");

@@ -36,7 +36,9 @@ public final class HockeyAnimationState {
         DEKE_LEFT(6, 10),
         DEKE_RIGHT(7, 10),
         POKE_CHECK(8, 11),
-        HOCKEY_STOP(9, 0);
+        HOCKEY_STOP(9, 0),
+        BUTTERFLY_SAVE(11, 14),
+        GLOVE_SAVE(12, 11);
 
         public final byte id;
         public final int durationTicks;
@@ -382,6 +384,10 @@ public final class HockeyAnimationState {
         float p = (float) (elapsed / e.action.durationTicks);
         float amp = e.intensity;
         switch (e.action) {
+            case BUTTERFLY_SAVE:
+            case GLOVE_SAVE:
+                evaluateSave(e.action, p, out);
+                return true;
             case WRIST_SHOT:
                 evaluateWristShot(p, amp, out);
                 return true;
@@ -601,6 +607,30 @@ public final class HockeyAnimationState {
         out.tpTz = carry.tpTz * cw + strike.tpTz * sw;
         out.tpRxDeg = carry.tpRxDeg * cw + strike.tpRxDeg * sw;
         out.tpRzDeg = carry.tpRzDeg * cw + strike.tpRzDeg * sw;
+    }
+
+    private static void evaluateSave(Action action, float p, Pose out) {
+        boolean low = action == Action.BUTTERFLY_SAVE;
+        out.action = action;
+        out.weight = out.carryYield = envInOut(p, .15F, .60F);
+        out.hasPivotDrop = out.hasHeadOverride = true;
+        out.bodyDropY = low ? 5.4F : 1.1F;
+        out.bodyPitch = low ? .36F : .12F;
+        out.headPitch = -out.bodyPitch;
+        out.bodyYaw = low ? 0 : .48F;
+        out.bodyRoll = low ? 0 : -.22F;
+        out.rightLegPitch = out.leftLegPitch = low ? .85F : .25F;
+        out.leftLegRoll = -(out.rightLegRoll = low ? .97F : .26F);
+        out.leftLegYaw = -(out.rightLegYaw = low ? -.55F : -.18F);
+        out.rightArmPitch = low ? -.65F : -.92F;
+        out.leftArmPitch = low ? -.9F : -2.18F;
+        out.rightArmYaw = -.51F;
+        out.leftArmYaw = .82F;
+        out.rightArmRoll = .42F;
+        out.leftArmRoll = -.57F;
+        out.tpRzDeg = low ? 65 : 18;
+        out.fpRzDeg = out.tpRzDeg;
+        out.fpTy = low ? -.18F : .12F;
     }
 
     private static void evaluateWristShot(float p, float amp, Pose out) {

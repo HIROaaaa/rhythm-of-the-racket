@@ -42,6 +42,8 @@ public final class HockeyPuckItem extends Item {
         puck.setItemBacked(true);
         HockeyRinkSpec rink = Hockey.findNearestRink(world, hit);
         if (rink != null && rink.isInsideRinkOrGoals(hit.x, py, hit.z, 0.5)) {
+            if (io.github.hiroaaaa.ballsports.sport.hockey.HockeyMatchController.INSTANCE.busy(
+                    (net.minecraft.server.world.ServerWorld) world, rink)) return ActionResult.FAIL;
             puck.bindRink(rink);
             double u = Math.max(-rink.halfLength + 0.4, Math.min(rink.halfLength - 0.4, rink.toLocalU(hit.x, hit.z)));
             double w = Math.max(-rink.halfWidth + 0.4, Math.min(rink.halfWidth - 0.4, rink.toLocalW(hit.x, hit.z)));

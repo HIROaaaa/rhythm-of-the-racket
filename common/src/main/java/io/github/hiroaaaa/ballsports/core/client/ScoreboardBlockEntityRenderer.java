@@ -94,7 +94,7 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 			matrices.pop();
 		}
 		String mainScore = entity.isBilliardsMode() ? leftGames + " : " + rightGames : leftScore + " : " + rightScore;
-		if (!distant && entity.isSoccerMode()) {
+		if (!distant && entity.hasTeamLineup()) {
 			String rosterLine = entity.getSoccerTeamCount(true) + "v" + entity.getSoccerTeamCount(false);
 			matrices.push();
 			matrices.translate(0.0F, -13.5F, 0.0F);
@@ -126,9 +126,10 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 			matrices.pop();
 			return;
 		}
-		String gameLine = entity.isBilliardsMode()
+		String gameLine = entity.isHockey() ? I18n.translate(entity.isHockeyFree()
+				? "gui.ballsports.hockey.free" : "gui.ballsports.hockey.match") : entity.isBilliardsMode()
 				? I18n.translate("gui.ballsports.scoreboard.billiards_race", (entity.getBestOf() + 1) / 2)
-				: (entity.isSoccerMode()
+				: (entity.hasTeamLineup()
 				? I18n.translate(entity.getMatchMode() == 2
 						? "gui.ballsports.scoreboard.soccer_mode_penalty"
 						: (entity.getMatchMode() == 1
@@ -148,9 +149,9 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 					matrices.peek().getPositionMatrix(), vertexConsumers,
 					TextRenderer.TextLayerType.NORMAL, 0, light);
 		} else if (entity.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
-			if (entity.isSoccerMode()) {
+			if (entity.hasTeamLineup()) {
 				int sec = Math.max(0, entity.getSoccerClockSeconds());
-				String clk = entity.getMatchMode() == 2
+				String clk = entity.isHockey() ? I18n.translate("gui.ballsports.hockey.target", entity.getTargetPoints()) : entity.getMatchMode() == 2
 						? I18n.translate("gui.ballsports.scoreboard.soccer_rounds", entity.getSoccerPenaltyRounds())
 						: String.format("%02d:%02d", sec / 60, sec % 60);
 				int xClk = -this.textRenderer.getWidth(clk) / 2;
@@ -175,7 +176,7 @@ public class ScoreboardBlockEntityRenderer implements BlockEntityRenderer<Scoreb
 	}
 
 	private boolean isParticipantAOnRight(ScoreboardBlockEntity entity, float yawDeg) {
-		if (entity.getWorld() == null || entity.isBilliardsMode() || entity.isSoccerMode()) {
+		if (entity.getWorld() == null || entity.isBilliardsMode() || entity.hasTeamLineup()) {
 			return false;
 		}
 		long tick = entity.getWorld().getTime();

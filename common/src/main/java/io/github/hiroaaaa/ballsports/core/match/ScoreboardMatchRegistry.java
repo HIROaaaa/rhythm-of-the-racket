@@ -134,7 +134,7 @@ public final class ScoreboardMatchRegistry {
 		ServerWorld sw = (ServerWorld) world;
 		double maxSq = (radius + 14.0) * (radius + 14.0);
 		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
-			if (board.isRemoved() || board.isBilliardsMode() || board.isSoccerMode() || board.getWorld() != sw || !board.isMatchActiveOrIntermission()) {
+			if (board.isRemoved() || board.isBilliardsMode() || board.hasTeamLineup() || board.getWorld() != sw || !board.isMatchActiveOrIntermission()) {
 				continue;
 			}
 			if (Vec3d.ofCenter(board.getPos()).squaredDistanceTo(venueCenter) <= maxSq) {
@@ -368,7 +368,7 @@ public final class ScoreboardMatchRegistry {
 		double bestAnyDist = Double.MAX_VALUE;
 
 		for (ScoreboardBlockEntity board : set) {
-			if (board.isRemoved() || board.isBilliardsMode() || board.isSoccerMode() || board.getWorld() != world
+			if (board.isRemoved() || board.isBilliardsMode() || board.hasTeamLineup() || board.getWorld() != world
 					|| (sport != null && board.getSportType() != sport)) {
 				continue;
 			}

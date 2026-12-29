@@ -71,7 +71,7 @@ public final class SoccerLineupScreen extends Screen {
     }
 
     public SoccerLineupScreen(Screen parent, ScoreboardBlockEntity board) {
-        super(Text.translatable("gui.ballsports.soccer_lineup.title"));
+        super(Text.translatable(board.isHockey() ? "gui.ballsports.hockey.match" : "gui.ballsports.soccer_lineup.title"));
         this.parent = parent;
         this.board = board;
     }
@@ -368,7 +368,7 @@ public final class SoccerLineupScreen extends Screen {
                 ? "gui.ballsports.scoreboard.soccer_mode_5v5"
                 : "gui.ballsports.scoreboard.soccer_mode_3v3");
         context.drawCenteredTextWithShadow(this.textRenderer,
-                Text.translatable("gui.ballsports.soccer_lineup.header", Text.translatable(modeKey)),
+                Text.translatable("gui.ballsports.soccer_lineup.header", Text.translatable(board.isHockey() ? "gui.ballsports.hockey.match" : modeKey)),
                 this.left + CARD_W / 2, this.top + 10, 0xFFFFFFFF);
         context.drawCenteredTextWithShadow(this.textRenderer,
                 Text.translatable("gui.ballsports.soccer_lineup.hint").formatted(Formatting.GRAY),

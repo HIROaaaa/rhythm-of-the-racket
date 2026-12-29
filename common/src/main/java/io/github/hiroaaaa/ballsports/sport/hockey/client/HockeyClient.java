@@ -58,6 +58,7 @@ public final class HockeyClient {
     private static final double[] STOP_SCRATCH = new double[2];
     private static final double[] SKATE_SCRATCH = new double[2];
     private static final HockeyStaminaState STAMINA = new HockeyStaminaState();
+    public static boolean movementLocked;
     private static boolean clientStaminaLimited = true;
     private static byte lastSyncedSkateMode = HockeySpeedPolicy.SKATE_MODE_OFF;
     private static byte lastSyncedAnimId = Hockey.ANIM_NONE;
@@ -124,7 +125,11 @@ public final class HockeyClient {
         BallSportsServices.client().registerS2C(Hockey.STAMINA_CONFIG_CHANNEL, buf -> {
             boolean limited = buf.readBoolean();
             MinecraftClient mc = MinecraftClient.getInstance();
-            mc.execute(() -> clientStaminaLimited = limited);
+            boolean locked = buf.isReadable() && buf.readBoolean();
+            mc.execute(() -> {
+                clientStaminaLimited = limited;
+                movementLocked = locked;
+            });
         });
 
         BallSportsServices.client().registerEndClientTick(HockeyClient::tick);
@@ -142,6 +147,7 @@ public final class HockeyClient {
         cachedPuck = null;
         skatingOnIce = false;
         STAMINA.reset();
+        movementLocked = false;
         clientStaminaLimited = true;
         lastSyncedSkateMode = HockeySpeedPolicy.SKATE_MODE_OFF;
         lastSyncedAnimId = Hockey.ANIM_NONE;
@@ -278,7 +284,7 @@ public final class HockeyClient {
     }
 
     public static boolean attack(MinecraftClient mc) {
-        if (!isHoldingStick(mc) || mc.currentScreen != null) {
+        if (movementLocked || !isHoldingStick(mc) || mc.currentScreen != null) {
             return false;
         }
         HockeyPuckEntity puck = cachedPuck(mc);
@@ -304,7 +310,7 @@ public final class HockeyClient {
     }
 
     public static boolean use(MinecraftClient mc) {
-        if (!isHoldingStick(mc) || mc.currentScreen != null) {
+        if (movementLocked || !isHoldingStick(mc) || mc.currentScreen != null) {
             return false;
         }
         if (isTargetingInteractableBlock(mc)) {
@@ -360,6 +366,12 @@ public final class HockeyClient {
             return;
         }
 
+        if (movementLocked) {
+            mc.player.setVelocity(Vec3d.ZERO);
+            chargingShot = chargingPass = false;
+            STAMINA.tick(false, true);
+            return;
+        }
         // Refresh nearest puck once per tick (O(1) for HUD & input hooks)
         List<HockeyPuckEntity> pucks = LoadedArea.entities(mc.world, HockeyPuckEntity.class,
                 mc.player.getBoundingBox().expand(28.0, 8.0, 28.0), p -> p != null && p.isAlive());

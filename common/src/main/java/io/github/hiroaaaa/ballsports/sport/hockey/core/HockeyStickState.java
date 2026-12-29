@@ -64,11 +64,12 @@ public final class HockeyStickState {
 
     private double previousU = Double.NaN, previousW, handlePhase;
     private UUID carrierId;
-    private UUID blockedPlayerId;
-    private long blockedUntilTick = -1000L;
+    // A second release must not cancel the first skater's reacquisition window.
+    private final java.util.Map<UUID, Long> blockedUntil = new java.util.HashMap<>();
     private long lastDekeTick = -1000L;
     private long lastPokeTick = -1000L;
     private long lastShotTick = -1000L;
+    private UUID lastShooter;
     private int lastDekeSide = 1;
     private boolean goalLocked;
 
@@ -85,8 +86,7 @@ public final class HockeyStickState {
 
     public void reset() {
         this.carrierId = null;
-        this.blockedPlayerId = null;
-        this.blockedUntilTick = -1000L;
+        blockedUntil.clear();
         this.goalLocked = false;
     }
 
@@ -124,9 +124,15 @@ public final class HockeyStickState {
         if (playerId == null || goalLocked || carrierId != null) {
             return false;
         }
-        if (playerId.equals(blockedPlayerId) && nowTick < blockedUntilTick) {
-            return false;
-        }
+        Long until = blockedUntil.get(playerId);
+        return until == null || nowTick >= until;
+    }
+
+    public boolean catchGlove(UUID id, long now) {
+        if (!canAcquire(id, now)) return false;
+        previousU = Double.NaN;
+        handlePhase = 0;
+        carrierId = id;
         return true;
     }
 
@@ -193,8 +199,8 @@ public final class HockeyStickState {
         if (playerId != null && playerId.equals(carrierId)) {
             carrierId = null;
         }
-        blockedPlayerId = playerId;
-        blockedUntilTick = nowTick + Math.max(1, ticks);
+        blockedUntil.values().removeIf(expiry -> expiry <= nowTick);
+        if (playerId != null) blockedUntil.put(playerId, nowTick + Math.max(1, ticks));
     }
 
     /** Executes wrist shot or charged slapshot while carrying. Returns true if fired. */
@@ -205,7 +211,7 @@ public final class HockeyStickState {
             return false;
         }
         int cd = isSlapshot ? SLAP_COOLDOWN_TICKS : SHOT_COOLDOWN_TICKS;
-        if (nowTick - lastShotTick < cd) {
+        if (playerId.equals(lastShooter) && nowTick - lastShotTick < cd) {
             return false;
         }
         double c = clamp01(charge01);
@@ -232,6 +238,7 @@ public final class HockeyStickState {
         puck.vw = fw * horiz;
         puck.onIce = elevDeg <= 1.2;
         puck.spinYawPerSec = (float) (isSlapshot ? 560.0 : 320.0);
+        lastShooter = playerId;
         lastShotTick = nowTick;
         releaseWithCooldown(playerId, nowTick, REACQUIRE_COOLDOWN_TICKS);
         return true;
@@ -244,7 +251,7 @@ public final class HockeyStickState {
         if (playerId == null || goalLocked || !playerId.equals(carrierId)) {
             return false;
         }
-        if (nowTick - lastShotTick < PASS_COOLDOWN_TICKS) {
+        if (playerId.equals(lastShooter) && nowTick - lastShotTick < PASS_COOLDOWN_TICKS) {
             return false;
         }
         double c = clamp01(charge01);
@@ -264,6 +271,7 @@ public final class HockeyStickState {
         puck.vw = fw * horiz;
         puck.onIce = !saucer;
         puck.spinYawPerSec = (float) (saucer ? 420.0 : 220.0);
+        lastShooter = playerId;
         lastShotTick = nowTick;
         releaseWithCooldown(playerId, nowTick, REACQUIRE_COOLDOWN_TICKS);
         return true;

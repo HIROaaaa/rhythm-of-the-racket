@@ -86,6 +86,16 @@ public class ScoreboardBlock extends BlockWithEntity {
 	}
 
 	@Override
+	public void onPlaced(World world, BlockPos pos, BlockState state, net.minecraft.entity.LivingEntity placer,
+						 net.minecraft.item.ItemStack stack) {
+		super.onPlaced(world, pos, state, placer, stack);
+		if (!world.isClient && placer != null) {
+			BlockEntity be = LoadedBlocks.entity(world, pos);
+			if (be instanceof ScoreboardBlockEntity) ((ScoreboardBlockEntity) be).configureHockey();
+		}
+	}
+
+	@Override
 	public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
 		if (!state.isOf(newState.getBlock()) && world instanceof net.minecraft.server.world.ServerWorld) {
 			BlockEntity be = LoadedBlocks.entity(world, pos);
@@ -103,7 +113,7 @@ public class ScoreboardBlock extends BlockWithEntity {
 			BlockEntity be = LoadedBlocks.entity(world, pos);
 			if (be instanceof ScoreboardBlockEntity) {
 				ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
-				if (board.isSoccerMode()) {
+				if (board.hasTeamLineup()) {
 					board.syncSoccerState();
 				}
 				io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.openExtendedScreen(

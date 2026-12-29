@@ -182,11 +182,21 @@ public final class HockeyPhysics {
 
     public static void stepTick(PuckState s, HockeyRinkSpec rink, boolean detectGoals,
                                 List<Event> outEvents, Scratch sc) {
+        stepTick(s, rink, detectGoals, outEvents, sc, null);
+    }
+
+    public interface Interceptor {
+        boolean intercept(PuckState puck, double dt);
+    }
+
+    public static void stepTick(PuckState s, HockeyRinkSpec rink, boolean detectGoals,
+                                List<Event> outEvents, Scratch sc, Interceptor keeper) {
         outEvents.clear();
         s.clampSpeed();
         int steps = computeSubsteps(s.speed(), rink.puckRadius);
         double dt = TICK_DT / steps;
         for (int i = 0; i < steps; i++) {
+            if (keeper != null && keeper.intercept(s, dt)) break;
             stepSubstep(s, rink, dt, detectGoals, outEvents, sc);
         }
     }

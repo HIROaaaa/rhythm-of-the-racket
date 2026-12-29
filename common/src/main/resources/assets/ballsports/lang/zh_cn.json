@@ -1,4 +1,12 @@
 {
+  "sport.ballsports.hockey": "冰球",
+  "block.ballsports.scoreboard.hockey": "冰球记分牌",
+  "gui.ballsports.scoreboard.sport_hockey": "冰球",
+  "gui.ballsports.hockey.free": "自由冰球",
+  "gui.ballsports.hockey.match": "3v3 正式赛",
+  "gui.ballsports.hockey.target": "先得 %s 分",
+  "message.ballsports.hockey.incomplete": "请检查冰场、冰球（至多一个）和六名在线队员。女仆须处于球类任务，空手或持冰球杆。",
+  "message.ballsports.hockey.score": "%s进球 · %s · %s km/h · %s–%s",
   "table.ballsports.paused": "已暂停 · 等待 %s 回座",
   "table.ballsports.pause_hint": "右键回座 · Shift + 右键打开设置，点两次强制结束",
   "board.ballsports.corner24": "立即入狱",

@@ -24,7 +24,8 @@ public class KeyboardInputMixin {
 		BattingClient.keyboard((Input) (Object) this);
 		BilliardsAimController.onKeyboardInput((Input) (Object) this);
 		io.github.hiroaaaa.ballsports.card.client.AirClient.keyboard((Input)(Object)this);
-		if (io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.isPreMatchMovementLocked(
+		if (io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.movementLocked
+				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient.isPreMatchMovementLocked(
 				net.minecraft.client.MinecraftClient.getInstance())) {
 			Input input = (Input) (Object) this;
 			input.movementForward = 0.0F;

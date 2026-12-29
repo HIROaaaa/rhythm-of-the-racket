@@ -121,7 +121,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 			ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
 			if (board != null && board.isBilliardsMode()) {
 				sendAction(24);
-			} else if (board != null && board.isSoccerMode()) {
+			} else if (board != null && board.hasTeamLineup()) {
 				sendAction(27);
 			} else {
 				this.showAutoRulesPage = true;
@@ -288,7 +288,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 	private void openSoccerLineup() {
 		ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
 		BiFunction<Screen, ScoreboardBlockEntity, Screen> opener = soccerLineupOpener;
-		if (board != null && board.isSoccerMode() && opener != null && this.client != null) {
+		if (board != null && board.hasTeamLineup() && opener != null && this.client != null) {
 			commitSoccerDurationInput();
 			Screen next = opener.apply(this, board);
 			if (next != null) {
@@ -374,7 +374,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		boolean noRules = board.isNoRulesMode();
 		boolean badminton = board.isBadmintonMode();
 		boolean billiards = board.isBilliardsMode();
-		boolean soccer = board.isSoccerMode();
+		boolean soccer = board.hasTeamLineup();
 		if (billiards || soccer) {
 			this.showAutoRulesPage = false;
 		}
@@ -401,10 +401,10 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.batchBBtn.visible = mainVisible && (noRules || soccer);
 		this.targetPointsBtn.visible = mainVisible && !soccer && (noRules || board.isVolley()) && waiting;
 		this.clearNoRulesBtn.visible = mainVisible && !soccer && noRules && waiting;
-		boolean showSoccerDurationBar = mainVisible && soccer && board.getMatchMode() != 2;
+		boolean showSoccerDurationBar = mainVisible && board.isSoccerMode() && board.getMatchMode() != 2;
 		this.soccerLineupBtn.visible = mainVisible && soccer;
-		this.soccerRecallBtn.visible = mainVisible && soccer;
-		this.soccerResetBallBtn.visible = mainVisible && soccer;
+		this.soccerRecallBtn.visible = mainVisible && board.isSoccerMode();
+		this.soccerResetBallBtn.visible = mainVisible && board.isSoccerMode();
 		this.soccerClearBtn.visible = mainVisible && soccer && waiting;
 		this.soccerLineupBtn.active = waiting && soccerLineupOpener != null;
 		this.soccerRecallBtn.active = true;
@@ -483,7 +483,11 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.sportTypeBtn.setMessage(Text.translatable("gui.ballsports.scoreboard.sport_" + board.getSportType().pathName)
 				.formatted(soccer ? Formatting.GREEN : (badminton ? Formatting.GREEN : Formatting.AQUA)));
 		this.modeBtn.active = waiting;
-		if (soccer) {
+		if (board.isHockey()) {
+			this.modeBtn.setMessage(Text.translatable(board.isHockeyFree() ? "gui.ballsports.hockey.free" : "gui.ballsports.hockey.match"));
+			this.formatBtn.active = waiting && !board.isHockeyFree();
+			this.formatBtn.setMessage(Text.translatable("gui.ballsports.hockey.target", board.getTargetPoints()));
+		} else if (soccer) {
 			int sm = board.getMatchMode();
 			String sk = sm == 2 ? "gui.ballsports.scoreboard.soccer_mode_penalty"
 					: (sm == 1 ? "gui.ballsports.scoreboard.soccer_mode_5v5"
@@ -510,8 +514,8 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.maidBBtn.active = waiting;
 		this.joinB2Btn.active = waiting;
 		this.maidB2Btn.active = waiting;
-		this.readyABtn.active = waiting;
-		this.readyBBtn.active = waiting;
+		this.readyABtn.active = waiting && !board.isHockeyFree();
+		this.readyBBtn.active = waiting && !board.isHockeyFree();
 		this.batchABtn.active = waiting;
 		this.batchBBtn.active = waiting;
 		this.targetPointsBtn.active = waiting;
@@ -707,9 +711,9 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		String emptyStr = Text.translatable("gui.ballsports.scoreboard.empty").getString();
 		boolean doubles = board.isDoublesMode();
 		boolean noRules = board.isNoRulesMode();
-		boolean soccer = board.isSoccerMode();
+		boolean soccer = board.hasTeamLineup();
 		if (soccer) {
-			boolean compactDuration = board.getMatchMode() != 2;
+			boolean compactDuration = !board.isHockey() && board.getMatchMode() != 2;
 			int cap = board.getSoccerTeamCap();
 			int titleY = compactDuration ? 46 : 53;
 			int scoreY = compactDuration ? 57 : 72;
@@ -729,7 +733,7 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 					Text.literal(String.valueOf(board.getScoreB())).formatted(Formatting.BOLD), 226, scoreY, 0xFFFFFF);
 
 			int sec = Math.max(0, board.getSoccerClockSeconds());
-			String midText = board.getMatchMode() == 2
+			String midText = board.isHockey() ? (board.isHockeyFree() ? Text.translatable("gui.ballsports.hockey.free").getString() : "3v3") : board.getMatchMode() == 2
 					? Text.translatable("gui.ballsports.scoreboard.soccer_rounds", board.getSoccerPenaltyRounds()).getString()
 					: (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING
 							? ScoreboardBlockEntity.formatSoccerDurationClock(sec)

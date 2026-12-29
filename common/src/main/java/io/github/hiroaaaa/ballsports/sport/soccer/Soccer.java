@@ -715,7 +715,7 @@ public final class Soccer {
                     return;
                 }
                 ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
-                if (!board.isSoccerMode() || board.isMatchActiveOrIntermission()) {
+                if (!board.hasTeamLineup() || board.isMatchActiveOrIntermission()) {
                     return;
                 }
                 if (op == 1) {

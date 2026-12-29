@@ -144,6 +144,10 @@ public final class HockeyPlayerAnimator {
         Vector3f heel = new Vector3f(lat + sin * along + cos * across,
                 y + .01F + .42F * travel * travel, -fwd - cos * along + sin * across);
         Vector3f blade = new Vector3f(side * cos, 0, side * sin);
+        if (STRIKE_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE) {
+            heel.lerp(new Vector3f(side * .33F, .025F, -.40F), STRIKE_POSE.weight);
+            blade.x *= 1 + .55F * STRIKE_POSE.weight;
+        }
         Matrix4f position = matrices.peek().getPositionMatrix();
         Vector3f grip;
         if (first) {
@@ -226,6 +230,7 @@ public final class HockeyPlayerAnimator {
         // Blend subtle athletic knee crouch/edge carve over vanilla leg stride
         float legBlend = BLEND_POSE.action == HockeyAnimationState.Action.NONE ? 0.35F
                 : Math.min(0.85F, 0.35F + BLEND_POSE.weight * 0.50F);
+        if (BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE) legBlend = BLEND_POSE.weight;
         model.rightLeg.pitch = lerp(model.rightLeg.pitch, BLEND_POSE.rightLegPitch, legBlend);
         model.rightLeg.yaw = lerp(model.rightLeg.yaw, BLEND_POSE.rightLegYaw, legBlend);
         model.rightLeg.roll = lerp(model.rightLeg.roll, BLEND_POSE.rightLegRoll, legBlend);

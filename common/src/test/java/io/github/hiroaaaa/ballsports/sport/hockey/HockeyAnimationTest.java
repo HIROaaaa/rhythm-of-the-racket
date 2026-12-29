@@ -7,6 +7,29 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HockeyAnimationTest {
+    @Test void keeperSaveSocketsStayAttachedAndExpire() {
+        HockeyAnimationState state = new HockeyAnimationState();
+        HockeyAnimationState.Pose pose = new HockeyAnimationState.Pose();
+        for (HockeyAnimationState.Action action : new HockeyAnimationState.Action[]{
+                HockeyAnimationState.Action.BUTTERFLY_SAVE, HockeyAnimationState.Action.GLOVE_SAVE}) {
+            state.trigger(2, action, 1, 0);
+            for (int tick = 0; tick < action.durationTicks; tick++) {
+                assertTrue(state.sample(2, tick, pose));
+                assertAllFinite(pose);
+                assertEquals(action, pose.action);
+                float[] pivots = new float[18];
+                HockeyAnimationState.computeJointPivots(pose.bodyPitch, pose.bodyYaw, pose.bodyRoll,
+                        pose.bodyDropY, 12, 0, new HockeyAnimationState.Joints(), pivots);
+                for (int axis = 0; axis < 3; axis++) assertEquals(pivots[axis], pivots[3 + axis]);
+                double width = 0;
+                for (int axis = 0; axis < 3; axis++) width += Math.pow(pivots[6 + axis] - pivots[9 + axis], 2);
+                assertEquals(100, width, .001);
+                if (tick == 4) assertEquals(1, pose.weight, .001);
+            }
+            assertFalse(state.sample(2, action.durationTicks, pose));
+        }
+    }
+
     @Test void sweepTracksWrappedMouseTurnAndCrossesPuckAtRelease() {
         assertEquals(9, HockeyStickState.sweepDegrees(170, -170));
         assertEquals(-18, HockeyStickState.sweepDegrees(0, -90));

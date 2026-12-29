@@ -3,6 +3,8 @@ package io.github.hiroaaaa.ballsports.sport.hockey.entity;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.hockey.Hockey;
+import io.github.hiroaaaa.ballsports.sport.hockey.HockeyMatchController;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyMatchState;
 import io.github.hiroaaaa.ballsports.sport.hockey.block.HockeyGoalBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyPhysics;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyRinkSpec;
@@ -64,6 +66,11 @@ public final class HockeyPuckEntity extends Entity {
     private int ticksSinceSync;
 
     private final HockeyPhysics.PuckState sim = new HockeyPhysics.PuckState();
+    public HockeyMatchController.Session match;
+    public HockeyStickState stick() { return stick; }
+    public HockeyPhysics.PuckState simulation() { return sim; }
+    public float stickYaw(Entity entity) { return entity.getUuid().equals(windingPlayer) ? releaseYaw : entity.getYaw(); }
+
     private UUID windingPlayer;
     private long contactTick;
     private float shotCharge, shotPitch, shotYaw, releaseYaw;
@@ -204,7 +211,7 @@ public final class HockeyPuckEntity extends Entity {
 
     @Override
     public ActionResult interact(PlayerEntity player, Hand hand) {
-        if (player == null || hand != Hand.MAIN_HAND || !player.isSneaking()) {
+        if (match != null || player == null || hand != Hand.MAIN_HAND || !player.isSneaking()) {
             return ActionResult.PASS;
         }
         if (player.getMainHandStack().getItem() instanceof HockeyStickItem) {
@@ -235,6 +242,12 @@ public final class HockeyPuckEntity extends Entity {
         }
         ServerWorld sw = (ServerWorld) getWorld();
         long now = sw.getTime();
+        if (match != null) {
+            if (!match.state.allows(player.getUuid())) return;
+            HockeyMatchState.Skater owner = match.state.find(stick.carrierId());
+            if (actionId == Hockey.ACTION_POKE_CHECK && owner != null
+                    && owner.side == match.state.find(player.getUuid()).side) return;
+        }
         if (player.getUuid().equals(windingPlayer)) return;
         if (actionId == Hockey.ACTION_SLAPSHOT) {
             if (!player.getUuid().equals(stick.carrierId()) || stick.isGoalLocked()) return;
@@ -311,6 +324,12 @@ public final class HockeyPuckEntity extends Entity {
         }
 
         if (changed) {
+            if (match != null) {
+                match.state.lastTouch = player.getUuid();
+                match.state.passFrom = actionId == Hockey.ACTION_FLAT_PASS || actionId == Hockey.ACTION_SAUCER_PASS
+                        ? player.getUuid() : null;
+                if (stick.carrierId() == null) match.state.protectedTicks = 0;
+            }
             updateCarrierTrackedData();
             broadcastMotion(true);
         }
@@ -373,6 +392,7 @@ public final class HockeyPuckEntity extends Entity {
         ServerWorld sw = (ServerWorld) getWorld();
         long now = sw.getTime();
 
+        if (match != null && !match.tick(now)) return;
         if (stick.isGoalLocked()) {
             if (rinkBound) {
                 HockeyPhysics.stepTick(sim, rink, false, tickEvents, physicsScratch);
@@ -390,7 +410,7 @@ public final class HockeyPuckEntity extends Entity {
         }
 
         // Stick carry acquisition / follow
-        updateStickPossession(sw, now);
+        if (match == null) updateStickPossession(sw, now);
         if (windingPlayer != null) {
             if (!windingPlayer.equals(stick.carrierId())) {
                 windingPlayer = null;
@@ -407,8 +427,12 @@ public final class HockeyPuckEntity extends Entity {
 
         if (rinkBound) {
             double speedBefore = sim.speed();
-            HockeyPhysics.stepTick(sim, rink, true, tickEvents, physicsScratch);
+            HockeyPhysics.stepTick(sim, rink, true, tickEvents, physicsScratch, match == null ? null : match.keeper);
             setPosition(rink.toWorldX(sim.u, sim.w), rink.toWorldY(sim.y), rink.toWorldZ(sim.u, sim.w));
+            if (match != null) {
+                match.afterPhysics();
+                updateCarrierTrackedData();
+            }
             processPhysicsEvents(sw, speedBefore);
         } else {
             tickFreeWorld(sw);
@@ -479,6 +503,7 @@ public final class HockeyPuckEntity extends Entity {
             double wz = rink.toWorldZ(ev.u, ev.w);
             float vol = (float) Math.max(0.18, Math.min(0.65, ev.intensity / 28.0));
             if (ev.kind == HockeyPhysics.EventKind.BOARD_HIT) {
+                if (match != null) match.boardHit(ev.w);
                 sw.playSound(null, wx, wy, wz, Hockey.SOUND_BOARD_HIT, SoundCategory.BLOCKS, vol,
                         0.92F + (float) Math.min(0.22, ev.intensity * 0.008));
                 if (ev.intensity > 12.0) {
@@ -517,7 +542,7 @@ public final class HockeyPuckEntity extends Entity {
         sw.spawnParticles(ParticleTypes.SNOWFLAKE, gx, gy, gz, 24, 0.8, 0.5, 0.8, 0.08);
         String kmh = String.format(Locale.ROOT, "%.1f", speedMs * 3.6);
         Text endName = Text.translatable(goalSide > 0 ? "message.ballsports.hockey.team_blue" : "message.ballsports.hockey.team_red");
-        Text msg = Text.translatable("message.ballsports.hockey.goal_scored", endName, kmh)
+        Text msg = (match != null ? match.score(goalSide, kmh) : Text.translatable("message.ballsports.hockey.goal_scored", endName, kmh)).copy()
                 .formatted(Formatting.GOLD, Formatting.BOLD);
         for (ServerPlayerEntity p : sw.getPlayers()) {
             if (rink.isInsideRinkOrGoals(p.getX(), p.getY(), p.getZ(), 18.0)) {

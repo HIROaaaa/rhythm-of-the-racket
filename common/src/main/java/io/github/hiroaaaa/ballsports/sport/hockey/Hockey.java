@@ -121,8 +121,12 @@ public final class Hockey {
         if (player == null || !BallSportsServices.PLATFORM.canSendToPlayer(player, STAMINA_CONFIG_CHANNEL)) {
             return;
         }
-        final boolean val = staminaLimited;
-        BallSportsServices.PLATFORM.sendToPlayer(player, STAMINA_CONFIG_CHANNEL, buf -> buf.writeBoolean(val));
+        HockeyMatchController.Session game = HockeyMatchController.INSTANCE.session(player.getUuid());
+        boolean locked = game != null && game.state.phase == io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyMatchState.Phase.FACEOFF;
+        BallSportsServices.PLATFORM.sendToPlayer(player, STAMINA_CONFIG_CHANNEL, buf -> {
+            buf.writeBoolean(staminaLimited || game != null);
+            buf.writeBoolean(locked);
+        });
     }
 
     public static boolean isPlayerInRink(PlayerEntity player) {
@@ -264,6 +268,7 @@ public final class Hockey {
         Registrar.soundEvent("hockey.goal_horn", () -> SoundEvent.of(Registrar.id("hockey.goal_horn")), v -> SOUND_GOAL_HORN = v);
 
         registerNetworkingAndEvents();
+        io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity.setHockeyBridge(HockeyMatchController.INSTANCE);
         HockeyCommands.register();
     }
 
@@ -336,7 +341,8 @@ public final class Hockey {
                     return;
                 }
                 PLAYER_SKATE_MODES.put(player.getUuid(), Byte.valueOf(safeMode));
-                applySkateAttribute(player, isPlayerInRink(player) ? safeMode : HockeySpeedPolicy.SKATE_MODE_OFF);
+                if (HockeyMatchController.INSTANCE.session(player.getUuid()) == null)
+                    applySkateAttribute(player, isPlayerInRink(player) ? safeMode : HockeySpeedPolicy.SKATE_MODE_OFF);
             });
         });
 
@@ -348,6 +354,8 @@ public final class Hockey {
             }
             UUID id = player.getUuid();
             PLAYER_SKATE_MODES.remove(id);
+            HockeyMatchController.Session session = HockeyMatchController.INSTANCE.session(id);
+            if (session != null) session.board.resetMatch();
             clearManagedSpeed(player);
             applySkateAttribute(player, HockeySpeedPolicy.SKATE_MODE_OFF);
         });
@@ -365,6 +373,7 @@ public final class Hockey {
                 SERVER_GOALS.removeIf(g -> g == null || g.isRemoved() || g.getWorld() == world));
 
         BallSportsServices.PLATFORM.registerServerStopping(server -> {
+            HockeyMatchController.INSTANCE.clear();
             SERVER_GOALS.clear();
             MANAGED_SPEED_PLAYERS.clear();
             PLAYER_SKATE_MODES.clear();
@@ -394,7 +403,11 @@ public final class Hockey {
                 MANAGED_SPEED_PLAYERS.add(id);
             }
             Byte mode = PLAYER_SKATE_MODES.get(id);
-            applySkateAttribute(player, mode != null ? mode.byteValue() : HockeySpeedPolicy.SKATE_MODE_OFF);
+            byte desired = mode != null ? mode.byteValue() : HockeySpeedPolicy.SKATE_MODE_OFF;
+            HockeyMatchController.Session session = HockeyMatchController.INSTANCE.session(id);
+            if (session != null && !session.state.burst(id, desired == HockeySpeedPolicy.SKATE_MODE_BURST)
+                    && desired == HockeySpeedPolicy.SKATE_MODE_BURST) desired = HockeySpeedPolicy.SKATE_MODE_FWD;
+            applySkateAttribute(player, desired);
         } else {
             if (MANAGED_SPEED_PLAYERS.contains(id)) {
                 clearManagedSpeed(player);

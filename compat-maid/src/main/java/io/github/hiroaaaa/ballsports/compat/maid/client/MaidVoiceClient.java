@@ -238,7 +238,8 @@ final class MaidVoiceClient {
 		}
 		boolean inSoccerMatch = SoccerClient.isMatchParticipantEntity(maid.getId());
 		boolean inMahjongSeat = maid.getVehicle() instanceof MahjongSeatEntity;
-		boolean inActiveModMatch = inSoccerMatch || inMahjongSeat || inCardRound || inXiangqiRound || inMoleRound;
+		boolean inActiveModMatch = io.github.hiroaaaa.ballsports.compat.maid.hockey.client.HockeyMaidClientAnimator.inMatch(maid)
+				|| inSoccerMatch || inMahjongSeat || inCardRound || inXiangqiRound || inMoleRound;
 		if (MaidVanillaVoiceGuard.shouldSuppressSoundId(id.getNamespace(), inActiveModMatch, sound instanceof RouletteCry)) {
 			event.setSound(null);
 			return;
