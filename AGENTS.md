@@ -1,17 +1,55 @@
-# Repository Engineering Conventions
+# 球类运动模组协作指南
 
-1. **Minimal Diff & No Refactoring**: Prefer surgical, minimal incremental changes. Do NOT refactor existing modules, rewrite working systems, or rename/split unrelated classes unless explicitly requested—or unless a small, localized refactor is clearly lower-cost and lower-risk than patching.
-2. **Strict Branch & Loader Isolation**: Stay strictly on the current Git branch unless explicitly asked to switch or port.
-   - When working on `mc/1.21.1` (NeoForge / JDK 21), NEVER switch to `main`, modify anything under `forge/`, or run `:forge:*` tasks.
-   - When working on `main` (Forge / JDK 17), NEVER modify anything under `neoforge/` or run `:neoforge:*` tasks.
-   - NEVER run `git push` unless explicitly instructed.
-3. **Dual-Branch Build Rules**: Only `main` (MC 1.20.1 Forge / JDK 17) and `mc/1.21.1` (MC 1.21.1 NeoForge / JDK 21) are actively maintained. Never hardcode local JDK paths or alter mod version in `gradle.properties` unless asked. Always run `./gradlew --stop` (or `.\gradlew.bat --stop`) after builds and clean temporary `run/` directories before committing.
-4. **Architecture, Server Safety & Quality Gates**: Root package is `io.github.hiroaaaa.ballsports` and `MOD_ID` is `ballsports`. Keep `common/` compliant with `tools/java8_check.js`, `tools/arch_check.js`, and `tools/pre_push_check.js --all`. Never statically reference client-only classes from non-client packages, and keep optional mod integrations (e.g., Touhou Little Maid) strictly soft-dependency safe so dedicated servers boot cleanly without them.
-5. **Localization & Audio Assets**: Maintain 100% key parity between `zh_cn.json` and `en_us.json`. All in-game 3D sound effects must be valid Mono Ogg Vorbis (`.ogg`).
-6. **Workspace Isolation**: Store all session handoffs, stage plans, audit reports, manual logs, and local scripts under `.ai/` (`.ai/handoffs/`, `.ai/plans/`, `.ai/audits/`, `.ai/logs/`, `.ai/scripts/`). Never commit them to the repository root or `docs/`.
-7. **Source Comment Hygiene**: Keep code comments focused on implementation intent, physical constraints, and boundary invariants. Do not record conversation history, feedback rounds, internal section numbers, or local paths.
-8. **Versioning & Changelog**: Follow Semantic Versioning (use `-beta.x` for pre-releases; never overwrite published releases). Keep `CHANGELOG.md` concise and limited to player-facing changes and fixes.
-9. **Global Sound Restraint**: NEVER use the challenge-completion toast sound (`ui.toast.challenge_complete`) in any gameplay, victory celebration, or event across any module; use soft, restrained chime/harp accents instead (`volume <= 0.65F`).
-10. **Build Artifact Locations**: NEVER copy, move, or write build artifacts (including JARs, logs, and test reports) to the C: drive or any agent-managed output directory (including Codex `outputs/` directories). If the checkout is on C:, run the build and tests from a repository source snapshot on an allowed drive. NEVER generate download cards or links to agent output directories.
-    - The only distribution directory is the repository root `build/libs/` (locally `F:\project\pingpong-mod\build\libs\`). Both loader builds and `collectReleaseJars` publish only their own remapped JAR. Never clear this shared directory. Treat `forge/build/libs/` and `neoforge/build/libs/` as intermediate outputs only. Verify with `node tools/verify_jar.js` and report only plain-text repository paths and SHA256 hashes.
-11. **Directory Layout & Cleanup**: Keep shared code in `common/`, optional integration in `compat-maid/`, the branch loader in its own module, Gradle wrapper files in `gradle/`, and maintained checks in `tools/`. Use `.ai/tmp/` for scratch files and `.ai/logs/` for local logs. Run off-drive source snapshots under the repository's `.ai/<snapshot>/` to share the release directory. Inspect ignored files before cleanup. Remove only verified temporary files and stale intermediates. Preserve secrets, tooling, caches in use, and uncertain files. Never use blanket Git cleanup.
+**对用户要达成的结果负责，独立判断实现方式。** 尊重用户明确指定的范围、兼容性和交付要求。用户没有限定的部分，发挥你的工程判断和创造力，选出合适的方案并做到可验证。
+
+## 如何判断提示词
+
+- **分清目标、现象和假设。** 玩家描述的体验是重要线索。对原因的猜测、建议修改的类名和参数，结合当前代码、复现结果和运行环境核实。接手旧计划或其他 AI 的交接时，先核对工作区，避免重复劳动或沿用过时结论。
+- **主动找反例。** 想一想什么情况下，照着提示词做完，玩家的问题依然存在。优先验证最能区分不同原因的情况。如果证据推翻了自己的判断，及时修正。
+- **有依据地提出不同意见。** 发现建议有副作用或有更好的做法，简短说明依据、取舍和选择。实现方式留有余地时直接采用更合适的方案。若需要改变用户明确要求的行为，先确认这一处分歧，继续推进不受影响的工作。
+- **把精力放在解决问题上。** 简单任务直接做，无需逐条展示分析、写计划或等待批准。信息不全时，能通过仓库或小实验查明的就自己查。对于低风险、可撤销的选择，采用合理默认值，交付时说明影响。
+
+例如，玩家说“点按射门太猛，降低最大速度”，可以先比较点按、短按和满蓄力的实际初速。如果目标是让轻触更容易控球，且用户未要求调整满蓄力表现，就可以只改起步力度和蓄力曲线，同时验证强射仍然有效。
+
+## 给实现留出空间
+
+- 默认做聚焦、易审查的改动。遇到重复逻辑、错误的抽象或反复打补丁的地方，可以重构或替换相关实现。根据正确性、可维护性、兼容性和验证成本决定改动规模，不以修改行数衡量质量。
+- 允许借鉴其他运动的交互、物理和视觉设计，也可以尝试新方案。优先照顾玩家能感受到的差异，例如动作是否自然、输入是否跟手、提示是否清晰、难度是否给玩家留出反应时间。
+- 发现直接影响本次目标的相邻缺陷，可以一并处理并说明。无关的大改动留作建议。代码注释解释设计意图、物理约束和边界条件，避免写入对话历史、反馈轮次、任务编号或本机路径。
+
+## 需要守住的项目边界
+
+### 工作区与版本
+
+- 动手前查看当前分支和已有改动，保留用户及其他协作者的工作。未经明确要求，不切换分支、不跨版本移植、不执行 `git push`，不修改 `gradle.properties` 中的模组版本，也不在项目里硬编码本机 JDK 路径。
+- 两条维护线各自独立。开发分支（如 `wip/*`）根据当前 `settings.gradle` 和 `gradle.properties` 判断目标，只修改和构建对应的加载器模块。共享代码放在 `common/`。
+
+| 维护分支 | Minecraft | 加载器 | JDK | 禁止修改的目录 | 禁止执行的任务 |
+| --- | --- | --- | --- | --- | --- |
+| `main` | 1.20.1 | Forge | 17 | `neoforge/` | `:neoforge:*` |
+| `mc/1.21.1` | 1.21.1 | NeoForge | 21 | `forge/` | `:forge:*` |
+
+- 版本采用语义化版本，预发布使用 `-beta.x`，不覆盖已发布版本。`CHANGELOG.md` 简洁记录玩家可感知的变化和修复。
+- 清理前检查未跟踪和被忽略的文件。仅删除确认可丢弃的临时文件和过期中间产物，提交前清理本次产生的临时 `run/` 目录。保留存档、密钥、工具、在用缓存及用途不明的文件，不做全量 Git 清理。
+
+### 代码与资源
+
+- 根包为 `io.github.hiroaaaa.ballsports`，模组 ID 为 `ballsports`。`common/` 保持 Java 8 语法兼容。非客户端代码不静态引用客户端专用类。女仆联动放在 `compat-maid/`，确保未安装车万女仆等可选依赖时专用服务器仍能启动。
+- `zh_cn.json` 和 `en_us.json` 的键完全一致。游戏内 3D 音效使用单声道 Ogg Vorbis。任何玩法、庆祝或事件都不使用 `ui.toast.challenge_complete`，需要提示时优先选择柔和的钟琴或竖琴声，音量不超过 `0.65F`。
+- Gradle Wrapper 文件放在 `gradle/`，长期维护的检查脚本放在 `tools/`。会话交接、计划、审计、手工日志、本地脚本和临时文件分别放在 `.ai/` 下的 `handoffs/`、`plans/`、`audits/`、`logs/`、`scripts/`、`tmp/`，不混入仓库根目录或 `docs/`。
+
+### 构建与交付
+
+- JAR、构建日志和测试报告等产物不得写入、复制或移动到 C 盘或代理管理的输出目录（包括 Codex 的 `outputs/`）。若检出目录位于 C 盘，在允许盘符的仓库工作区下使用 `.ai/<snapshot>/` 源码快照构建和测试。
+- 构建结束后运行 `./gradlew --stop`，Windows 使用 `.\gradlew.bat --stop`。
+- 唯一分发目录为仓库根目录的 `build/libs/`，两个加载器共享，禁止清空。加载器构建和 `collectReleaseJars` 只发布当前目标的重映射 JAR。各模块的 `build/libs/` 仅存放中间产物。
+- 交付 JAR 前运行 `node tools/verify_jar.js`，核对最终文件及 SHA256。产物只用纯文本仓库路径和哈希报告，不生成下载卡片或代理目录链接。
+
+## 如何判断工作完成
+
+根据改动的风险选择验证方式。优先做能发现本次错误的检查，修改实现后确认验证覆盖了最终版本。
+
+- 文档改动可检查内容、路径和差异。修复逻辑缺陷时，尽量用能重现问题的测试覆盖关键边界。若需求改变了旧行为，同步更新相应断言，保留对其他行为的保护。
+- 共享代码遵守 `node tools/java8_check.js`、`node tools/arch_check.js` 和 `node tools/pre_push_check.js --all`。涉及音频时使用 `node tools/audio_check.js`。涉及加载器、网络或可选联动时，按影响范围验证对应构建、客户端与专用服务器。
+- 让验证方式匹配玩家的问题。动画可以比较暂停前后同一姿势的连续帧，难度可以结合反应时间、玩家操作窗口和对局数据评估。编译成功无法证明动作自然，AI 对战胜率也无法单独说明真人难度。
+- 交付时简明说明改了什么、实际验证了什么、还有哪些不确定性。区分观察结果与推断，无法实测的部分如实标明。
