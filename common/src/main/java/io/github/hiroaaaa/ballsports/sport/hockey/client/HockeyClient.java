@@ -42,12 +42,6 @@ import java.util.List;
  */
 public final class HockeyClient {
     private static boolean chargingShot;
-    private static float pressYaw;
-    private static int lastSweep;
-
-    public static int sweepDegrees(MinecraftClient mc) {
-        return isSlapshotWindup() ? HockeyStickState.sweepDegrees(pressYaw, mc.player.getYaw()) : 0;
-    }
     private static boolean chargingPass;
     private static int chargeTicks;
     private static int targetPuckId = -1;
@@ -59,12 +53,79 @@ public final class HockeyClient {
     private static final double[] SKATE_SCRATCH = new double[2];
     private static final HockeyStaminaState STAMINA = new HockeyStaminaState();
     public static boolean movementLocked;
+    private static java.util.Set<java.util.UUID> maidTeammates = java.util.Collections.emptySet();
+
+    public static final class MatchHudState {
+        public boolean active;
+        public int red;
+        public int blue;
+        public int target = 5;
+        public byte phaseOrd;
+        public int staleTicks;
+        public int finishedLingerTicks;
+
+        public void apply(boolean active, int red, int blue, int target, byte phaseOrd) {
+            this.red = Math.max(0, red);
+            this.blue = Math.max(0, blue);
+            this.target = Math.max(1, target);
+            this.phaseOrd = phaseOrd;
+            this.staleTicks = 0;
+            if (active) {
+                this.active = true;
+                this.finishedLingerTicks = phaseOrd == 3 ? 60 : 0;
+            } else if (this.active && phaseOrd == 3) {
+                if (this.finishedLingerTicks <= 0) this.finishedLingerTicks = 60;
+            } else {
+                this.active = false;
+                this.finishedLingerTicks = 0;
+            }
+        }
+
+        public void tick() {
+            if (!active) return;
+            if (finishedLingerTicks > 0) {
+                finishedLingerTicks--;
+                if (finishedLingerTicks == 0) active = false;
+                return;
+            }
+            if (++staleTicks > 35) {
+                active = false;
+            }
+        }
+
+        public void reset() {
+            active = false;
+            red = blue = 0;
+            target = 5;
+            phaseOrd = 0;
+            staleTicks = 0;
+            finishedLingerTicks = 0;
+        }
+    }
+
+    private static final MatchHudState MATCH_HUD = new MatchHudState();
+
+    public static MatchHudState matchHud() {
+        return MATCH_HUD;
+    }
+
+    public static boolean hasLiveMatchHud() {
+        return MATCH_HUD.active;
+    }
+
+    public static boolean shouldShowTeammateGlow(Entity entity) {
+        return !maidTeammates.isEmpty() && entity != null && entity.isAlive()
+                && maidTeammates.contains(entity.getUuid())
+                && io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isSoccerTeammateGlowEnabled();
+    }
     private static boolean clientStaminaLimited = true;
     private static byte lastSyncedSkateMode = HockeySpeedPolicy.SKATE_MODE_OFF;
     private static byte lastSyncedAnimId = Hockey.ANIM_NONE;
     private static float lastSyncedAnimIntensity;
     private static int ticksSinceAnimSync;
     private static boolean burstActiveNow;
+    private static int faceoffCueValue = -1;
+    private static int faceoffCueTicks;
 
     private static HockeyPuckEntity cachedPuck;
     private static boolean skatingOnIce;
@@ -72,7 +133,40 @@ public final class HockeyClient {
     private HockeyClient() {
     }
 
+    public static void handleAnimPacketState(HockeyAnimationState state, int entityId, byte animId,
+                                             float intensity, boolean continuous, long now) {
+        if (state == null) return;
+        if (animId == Hockey.ANIM_SLAP_DEMO) {
+            state.triggerSlapDemo(entityId, now);
+        } else if (continuous) {
+            state.setContinuous(entityId, HockeyAnimationState.Action.byId(animId), intensity, now);
+        } else {
+            state.trigger(entityId, HockeyAnimationState.Action.byId(animId), intensity, now);
+        }
+    }
+
+    public static void applyFaceoffCue(int seconds) {
+        faceoffCueValue = seconds;
+        faceoffCueTicks = seconds > 0 ? 19 : 16;
+        if (seconds > 0) {
+            HockeyCloseupCamera.reset();
+        }
+    }
+
+    public static int faceoffCueTicks() {
+        return faceoffCueTicks;
+    }
+
+    public static void resetFaceoffCue() {
+        faceoffCueValue = -1;
+        faceoffCueTicks = 0;
+    }
+
     public static void register() {
+        io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.setHockeyCloseupCallbacks(
+                HockeyCloseupCamera::reset, HockeyCloseupCamera::disableSlowMo);
+        io.github.hiroaaaa.ballsports.core.client.SportSettingsRegistry.setHockeyIconSupplier(
+                () -> Hockey.STICK_ITEM != null ? new net.minecraft.item.ItemStack(Hockey.STICK_ITEM) : net.minecraft.item.ItemStack.EMPTY);
         BallSportsServices.client().registerWorldRenderAfterTranslucent(HockeyPlayerAnimator::renderFirstPersonStick);
         BallSportsServices.client().registerS2C(Hockey.MOTION_CHANNEL, buf -> {
             int entityId = buf.readVarInt();
@@ -102,33 +196,65 @@ public final class HockeyClient {
             byte animId = buf.readByte();
             float intensity = buf.readFloat();
             boolean continuous = buf.readBoolean();
-            int sweep = buf.isReadable() ? buf.readByte() : 0;
+            if (buf.isReadable()) buf.readByte();
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
                 if (mc.world == null) return;
-                long now = mc.world.getTime();
-                if (animId == Hockey.ANIM_SLAP_DEMO) {
-                    HockeyAnimationState.DEFAULT.triggerSlapDemo(entityId, now);
-                } else if (continuous) {
-                    HockeyAnimationState.DEFAULT.setContinuous(
-                            entityId, HockeyAnimationState.Action.byId(animId), intensity, now);
-                } else {
-                    HockeyAnimationState.DEFAULT.trigger(
-                            entityId, HockeyAnimationState.Action.byId(animId), intensity, now);
-                }
-                if (animId == Hockey.ANIM_SLAP_WINDUP || animId == Hockey.ANIM_SLAP_STRIKE) {
-                    HockeyAnimationState.DEFAULT.setSweep(entityId, sweep);
-                }
+                handleAnimPacketState(HockeyAnimationState.DEFAULT, entityId, animId, intensity, continuous, mc.world.getTime());
             });
+        });
+
+        BallSportsServices.client().registerS2C(Hockey.MATCH_HUD_CHANNEL, buf -> {
+            byte kind = buf.readByte();
+            if (kind == Hockey.HUD_PKT_SCORE) {
+                boolean active = buf.readBoolean();
+                int red = buf.readVarInt();
+                int blue = buf.readVarInt();
+                int target = buf.readVarInt();
+                byte phaseOrd = buf.readByte();
+                MinecraftClient mc = MinecraftClient.getInstance();
+                mc.execute(() -> {
+                    MATCH_HUD.apply(active, red, blue, target, phaseOrd);
+                    if (!active || phaseOrd == 0) {
+                        HockeyCloseupCamera.reset();
+                    }
+                });
+            } else if (kind == Hockey.HUD_PKT_FACEOFF_CUE) {
+                int seconds = buf.readVarInt();
+                MinecraftClient mc = MinecraftClient.getInstance();
+                mc.execute(() -> applyFaceoffCue(seconds));
+            } else if (kind == Hockey.HUD_PKT_GOAL_CLOSEUP) {
+                int scorerId = buf.readVarInt();
+                int puckId = buf.readVarInt();
+                double ox = buf.readDouble(), oy = buf.readDouble(), oz = buf.readDouble();
+                boolean alongX = buf.readBoolean();
+                int goalSide = buf.readByte();
+                double gx = buf.readDouble(), gy = buf.readDouble(), gz = buf.readDouble();
+                double sx = buf.readDouble(), sy = buf.readDouble(), sz = buf.readDouble();
+                byte celebAnimId = buf.readByte();
+                MinecraftClient mc = MinecraftClient.getInstance();
+                mc.execute(() -> {
+                    if (mc.world == null) return;
+                    if (scorerId >= 0 && celebAnimId > 0) {
+                        handleAnimPacketState(HockeyAnimationState.DEFAULT, scorerId, celebAnimId, 1.0F, false, mc.world.getTime());
+                    }
+                    HockeyCloseupCamera.onServerGoalCloseup(scorerId, puckId,
+                            io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyRinkSpec.standard(ox, oy, oz, alongX),
+                            goalSide, gx, gy, gz, sx, sy, sz);
+                });
+            }
         });
 
         BallSportsServices.client().registerS2C(Hockey.STAMINA_CONFIG_CHANNEL, buf -> {
             boolean limited = buf.readBoolean();
             MinecraftClient mc = MinecraftClient.getInstance();
             boolean locked = buf.isReadable() && buf.readBoolean();
+            java.util.Set<java.util.UUID> teammates = new java.util.HashSet<>();
+            while (buf.readableBytes() >= 16 && teammates.size() < 2) teammates.add(buf.readUuid());
             mc.execute(() -> {
                 clientStaminaLimited = limited;
                 movementLocked = locked;
+                maidTeammates = teammates;
             });
         });
 
@@ -148,12 +274,17 @@ public final class HockeyClient {
         skatingOnIce = false;
         STAMINA.reset();
         movementLocked = false;
+        maidTeammates = java.util.Collections.emptySet();
         clientStaminaLimited = true;
         lastSyncedSkateMode = HockeySpeedPolicy.SKATE_MODE_OFF;
         lastSyncedAnimId = Hockey.ANIM_NONE;
         lastSyncedAnimIntensity = 0.0F;
         ticksSinceAnimSync = 0;
         burstActiveNow = false;
+        faceoffCueValue = -1;
+        faceoffCueTicks = 0;
+        MATCH_HUD.reset();
+        HockeyCloseupCamera.reset();
         HockeyPlayerAnimator.clear();
         Hockey.clearClientGoals();
     }
@@ -230,9 +361,11 @@ public final class HockeyClient {
     public static float staminaAlpha() { return clientStaminaLimited ? STAMINA.hudAlpha() : 0.0F; }
     public static boolean isStaminaExhausted() { return STAMINA.isExhaustedLocked(); }
     public static boolean isBurstSkating() { return burstActiveNow; }
+    public static int faceoffCueValue() { return faceoffCueTicks > 0 ? faceoffCueValue : -1; }
 
     public static boolean prefersHockeyHud(MinecraftClient mc) {
-        return isHoldingStick(mc) || (skatingOnIce && mc.player.getMainHandStack().isEmpty());
+        return MATCH_HUD.active || faceoffCueTicks > 0 || isHoldingStick(mc)
+                || (skatingOnIce && mc.player != null && mc.player.getMainHandStack().isEmpty());
     }
 
     public static boolean isHoldingStick(MinecraftClient mc) {
@@ -291,7 +424,6 @@ public final class HockeyClient {
         if (isLocalCarrying(mc, puck)) {
             if (!chargingShot) {
                 chargingShot = true;
-                pressYaw = mc.player.getYaw();
                 chargingPass = false;
                 chargeTicks = 0;
                 targetPuckId = puck.getId();
@@ -365,6 +497,12 @@ public final class HockeyClient {
             reset();
             return;
         }
+        if (faceoffCueTicks > 0) {
+            faceoffCueTicks--;
+            if (faceoffCueTicks == 0) faceoffCueValue = -1;
+        }
+        MATCH_HUD.tick();
+        HockeyCloseupCamera.tick(mc);
 
         if (movementLocked) {
             mc.player.setVelocity(Vec3d.ZERO);
@@ -410,11 +548,9 @@ public final class HockeyClient {
             } else {
                 boolean slap = chargeTicks > HockeyStickState.WRIST_HOLD_MAX_TICKS;
                 float ratio = chargeRatio();
-                sendAction(mc, targetPuckId, slap ? Hockey.ACTION_SLAPSHOT : Hockey.ACTION_WRIST_SHOT, ratio, sweepDegrees(mc));
+                sendAction(mc, targetPuckId, slap ? Hockey.ACTION_SLAPSHOT : Hockey.ACTION_WRIST_SHOT, ratio, 0);
                 HockeyPlayerAnimator.trigger(mc.player.getId(),
                         slap ? Hockey.ANIM_SLAP_STRIKE : Hockey.ANIM_WRIST_SHOT, ratio, mc.world.getTime());
-                HockeyAnimationState.DEFAULT.setSweep(mc.player.getId(), sweepDegrees(mc));
-                if (slap) HockeyAnimationState.DEFAULT.lockShot(mc.player.getId(), mc.player.getYaw());
                 chargingShot = false;
                 chargeTicks = 0;
                 targetPuckId = -1;
@@ -474,13 +610,10 @@ public final class HockeyClient {
                     mc.player.getId(), HockeyAnimationState.Action.byId(lastSyncedAnimId), 0.0F, now);
         }
         ticksSinceAnimSync++;
-        int sweep = sweepDegrees(mc);
-        if (animId == Hockey.ANIM_SLAP_WINDUP) HockeyAnimationState.DEFAULT.setSweep(mc.player.getId(), sweep);
-        boolean changed = animId != lastSyncedAnimId || Math.abs(sweep - lastSweep) >= 2
+        boolean changed = animId != lastSyncedAnimId
                 || (animId != Hockey.ANIM_NONE && Math.abs(intensity - lastSyncedAnimIntensity) > 0.08F);
         if (changed || (animId != Hockey.ANIM_NONE && ticksSinceAnimSync >= 4)) {
             lastSyncedAnimId = animId;
-            lastSweep = sweep;
             lastSyncedAnimIntensity = intensity;
             ticksSinceAnimSync = 0;
             final byte sendId = animId;
@@ -488,7 +621,7 @@ public final class HockeyClient {
             BallSportsServices.PLATFORM.sendToServer(Hockey.ANIM_STATE_CHANNEL, buf -> {
                 buf.writeByte(sendId);
                 buf.writeFloat(sendVal);
-                buf.writeByte(sweep);
+                buf.writeByte(0);
             });
         }
     }

@@ -9,16 +9,16 @@ public final class HockeySkatingAI {
     private HockeySkatingAI() {}
 
     enum Skill {
-        EASY(14, 10, 1.65, .08, .06, .10, .14, .10, 0),
-        NORMAL(10, 7, 1.10, .17, .10, .20, .26, .20, 8),
-        HARD(7, 4, .80, .28, .15, .32, .42, .32, 15),
-        LUNATIC(4, 3, .60, .40, .20, .46, .60, .48, 22),
-        GODLIKE(2, 2, .35, .54, .26, .62, .78, .70, 30);
+        EASY(24, 17, 2.05, .04, .03, .05, .08, .035, 0, .73),
+        NORMAL(16, 12, 1.45, .10, .07, .12, .16, .09, 8, .80),
+        HARD(10, 7, .95, .24, .12, .26, .36, .24, 15, .87),
+        LUNATIC(6, 4, .68, .38, .18, .42, .56, .42, 22, .92),
+        GODLIKE(3, 3, .40, .52, .24, .60, .74, .64, 30, .96);
 
         final int reaction, delay, reserve;
-        final double error, bank, saucer, deke, slap, poke;
+        final double error, bank, saucer, deke, slap, poke, pace;
         Skill(int reaction, int delay, double error, double bank, double saucer,
-              double deke, double slap, double poke, int reserve) {
+              double deke, double slap, double poke, int reserve, double pace) {
             this.reaction = reaction;
             this.delay = delay;
             this.error = error;
@@ -28,6 +28,7 @@ public final class HockeySkatingAI {
             this.slap = slap;
             this.poke = poke;
             this.reserve = reserve;
+            this.pace = pace;
         }
     }
     private static final Skill[] LEVELS = Skill.values();
@@ -117,6 +118,7 @@ public final class HockeySkatingAI {
         boolean burst = p.stamina.tick(rush && d > 3 && p.stamina.stamina() > skill.reserve, true);
         double speed = burst ? HockeySpeedPolicy.BURST_FWD_MS : HockeySpeedPolicy.NORMAL_FWD_MS;
         if (p.role == Role.GK) speed = 3 + p.level * .95;
+        speed *= skill.pace;
         boolean brake = p.vu * dx + p.vw * dz < 0 && Math.hypot(p.vu, p.vw) > 3;
         if (brake && !p.braking && p.animation == 0) p.animation = ANIM_HOCKEY_STOP;
         else if (!brake && p.braking && p.animation == 0) p.animation = -1;
@@ -169,7 +171,7 @@ public final class HockeySkatingAI {
         double aim = (game.random.nextBoolean() ? .74 : -.74) + skill.error * game.random.nextGaussian();
         double du = -p.side * 17 - game.puck.u;
         float pitch = !slap && game.random.nextBoolean() ? -31 : 0;
-        if (!game.stick.executeShot(p.id, slap, .90F, du, aim - game.puck.w, pitch, game.puck, now)) return false;
+        if (!game.stick.executeShot(p.id, slap, (float) (.78 + .03 * p.level), du, aim - game.puck.w, pitch, game.puck, now)) return false;
         p.animation = slap ? ANIM_SLAP_STRIKE : ANIM_WRIST_SHOT;
         game.passFrom = null;
         game.lastTouch = p.id;

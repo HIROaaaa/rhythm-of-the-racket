@@ -63,6 +63,7 @@ public class HeldItemRendererMixin {
                 || io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()
 				|| TableTopDownCamera.isTopDownOrBlending()
 				|| io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera.isActive()
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyCloseupCamera.isActive()
 				|| VolleyClient.first(player,hand,matrices,vertexConsumers,light)
 				|| BattingRenderer.first(player, hand, tickDelta, matrices, vertexConsumers, light)) {
 			ci.cancel();

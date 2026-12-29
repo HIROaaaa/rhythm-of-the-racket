@@ -28,16 +28,22 @@ public final class SportSettingsRegistry {
 	private static final List<SportSettingsEntry> ENTRIES = new ArrayList<SportSettingsEntry>();
 	private static final Map<SportType, SportSettingsEntry> BY_SPORT = new LinkedHashMap<SportType, SportSettingsEntry>();
 	private static volatile java.util.function.Supplier<ItemStack> soccerIconSupplier = () -> ItemStack.EMPTY;
+	private static volatile java.util.function.Supplier<ItemStack> hockeyIconSupplier = () -> ItemStack.EMPTY;
 
 	static {
 		registerPingPong();
 		registerBadminton();
 		registerVolleyball();
 		registerSoccer();
+		registerHockey();
 	}
 
 	public static void setSoccerIconSupplier(java.util.function.Supplier<ItemStack> supplier) {
 		soccerIconSupplier = supplier != null ? supplier : () -> ItemStack.EMPTY;
+	}
+
+	public static void setHockeyIconSupplier(java.util.function.Supplier<ItemStack> supplier) {
+		hockeyIconSupplier = supplier != null ? supplier : () -> ItemStack.EMPTY;
 	}
 
 	private SportSettingsRegistry() {
@@ -160,6 +166,34 @@ public final class SportSettingsRegistry {
 				"gui.ballsports.settings.sport_summary.soccer",
 				0xFF22C55E,
 				() -> soccerIconSupplier.get(),
+				controls));
+	}
+
+	private static void registerHockey() {
+		List<SportSettingsEntry.ControlDescriptor> controls = new ArrayList<SportSettingsEntry.ControlDescriptor>();
+		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
+				"gui.ballsports.settings.label.hockey_goal_closeup",
+				"gui.ballsports.settings.tip.hockey_goal_closeup",
+				() -> onOffBadge(BallSportsClientSettings.isHockeyGoalCloseupEnabled()),
+				BallSportsClientSettings::toggleHockeyGoalCloseupEnabled));
+		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
+				"gui.ballsports.settings.label.hockey_goal_closeup_slowmo",
+				"gui.ballsports.settings.tip.hockey_goal_closeup_slowmo",
+				() -> onOffBadge(BallSportsClientSettings.isHockeyGoalCloseupSlowMoEnabled()),
+				BallSportsClientSettings::toggleHockeyGoalCloseupSlowMoEnabled));
+		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
+				"gui.ballsports.settings.label.soccer_teammate_glow",
+				"gui.ballsports.settings.tip.soccer_teammate_glow",
+				() -> onOffBadge(BallSportsClientSettings.isSoccerTeammateGlowEnabled()),
+				BallSportsClientSettings::toggleSoccerTeammateGlowEnabled));
+
+		register(new SportSettingsEntry(
+				SportType.HOCKEY,
+				"gui.ballsports.settings.sport_entry.hockey",
+				"gui.ballsports.settings.sport_title.hockey",
+				"gui.ballsports.settings.sport_summary.hockey",
+				0xFF38BDF8,
+				() -> hockeyIconSupplier.get(),
 				controls));
 	}
 

@@ -122,6 +122,15 @@ public final class ScoreboardMatchRegistry {
 		return null;
 	}
 
+	public static void clearHockeyPuckReference(World world, UUID puckId) {
+		if (world == null || puckId == null) return;
+		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
+			if (board != null && !board.isRemoved() && board.getWorld() == world && board.isHockey()) {
+				board.clearHockeyPuckIfMatches(puckId);
+			}
+		}
+	}
+
 	public static void closeVolleyCourt(World world, Vec3d center) {
 		ScoreboardBlockEntity board = activeVolleyCourt(world,center);
 		if (board != null) board.resetMatch();

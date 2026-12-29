@@ -189,4 +189,11 @@ class HockeyAiAndGkTest {
         }
         assertTrue(ordered);
     }
+
+    @Test void maidGuiBlockedOnlyForActiveHockeyParticipants() {
+        assertTrue(io.github.hiroaaaa.ballsports.compat.maid.MaidGuiGuardCompat.shouldBlockHockeyMaidGui(true, true));
+        assertFalse(io.github.hiroaaaa.ballsports.compat.maid.MaidGuiGuardCompat.shouldBlockHockeyMaidGui(true, false));
+        assertFalse(io.github.hiroaaaa.ballsports.compat.maid.MaidGuiGuardCompat.shouldBlockHockeyMaidGui(false, true));
+        assertFalse(io.github.hiroaaaa.ballsports.compat.maid.MaidGuiGuardCompat.shouldBlockHockeyMaidGui(false, false));
+    }
 }

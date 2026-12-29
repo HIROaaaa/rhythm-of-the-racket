@@ -28,6 +28,8 @@ public final class HockeyPuckRenderer extends EntityRenderer<HockeyPuckEntity> {
 
     private static final float[] COS = new float[SEGMENTS + 1];
     private static final float[] SIN = new float[SEGMENTS + 1];
+    private static final float[] SIDE_NX = new float[SEGMENTS];
+    private static final float[] SIDE_NZ = new float[SEGMENTS];
 
     static {
         for (int i = 0; i <= SEGMENTS; i++) {
@@ -35,6 +37,58 @@ public final class HockeyPuckRenderer extends EntityRenderer<HockeyPuckEntity> {
             COS[i] = (float) Math.cos(a);
             SIN[i] = (float) Math.sin(a);
         }
+        for (int i = 0; i < SEGMENTS; i++) {
+            float nx = (COS[i] + COS[i + 1]) * 0.5F;
+            float nz = (SIN[i] + SIN[i + 1]) * 0.5F;
+            float len = (float) Math.hypot(nx, nz);
+            SIDE_NX[i] = len > 1.0e-5F ? nx / len : COS[i];
+            SIDE_NZ[i] = len > 1.0e-5F ? nz / len : SIN[i];
+        }
+    }
+
+    public static int segmentCount() {
+        return SEGMENTS;
+    }
+
+    /** Returns the 4 CCW outward-facing vertices {v0, v1, v2, v3} for sidewall segment i. */
+    public static float[][] sidewallQuad(int i) {
+        int seg = Math.floorMod(i, SEGMENTS);
+        float x0 = COS[seg] * RADIUS, z0 = SIN[seg] * RADIUS;
+        float x1 = COS[seg + 1] * RADIUS, z1 = SIN[seg + 1] * RADIUS;
+        return new float[][]{
+                new float[]{x0, -HALF_H, z0},
+                new float[]{x0, HALF_H, z0},
+                new float[]{x1, HALF_H, z1},
+                new float[]{x1, -HALF_H, z1}
+        };
+    }
+
+    /** Returns the unit outward normal {nx, 0, nz} for sidewall segment i. */
+    public static float[] sidewallOutwardNormal(int i) {
+        int seg = Math.floorMod(i, SEGMENTS);
+        return new float[]{SIDE_NX[seg], 0.0F, SIDE_NZ[seg]};
+    }
+
+    /** Returns the 4 CCW outward-facing vertices for top (+1) or bottom (-1) cap wedge i. */
+    public static float[][] capQuad(int i, boolean top) {
+        int seg = Math.floorMod(i, SEGMENTS);
+        float x0 = COS[seg] * RADIUS, z0 = SIN[seg] * RADIUS;
+        float x1 = COS[seg + 1] * RADIUS, z1 = SIN[seg + 1] * RADIUS;
+        float y = top ? HALF_H : -HALF_H;
+        if (top) {
+            return new float[][]{
+                    new float[]{0.0F, y, 0.0F},
+                    new float[]{x1, y, z1},
+                    new float[]{x0, y, z0},
+                    new float[]{0.0F, y, 0.0F}
+            };
+        }
+        return new float[][]{
+                new float[]{0.0F, y, 0.0F},
+                new float[]{x0, y, z0},
+                new float[]{x1, y, z1},
+                new float[]{0.0F, y, 0.0F}
+        };
     }
 
     public HockeyPuckRenderer(EntityRendererFactory.Context context) {
@@ -72,15 +126,15 @@ public final class HockeyPuckRenderer extends EntityRenderer<HockeyPuckEntity> {
             vc.vertex(entry, x0, -HALF_H, z0).color(220, 220, 220, 255).texture(u0, v0).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
             vc.vertex(entry, x1, -HALF_H, z1).color(220, 220, 220, 255).texture(u1, v1).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
             vc.vertex(entry, 0.0F, -HALF_H, 0.0F).color(220, 220, 220, 255).texture(0.5F, 0.25F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
-            // Knurled sidewall mapped into lower half (v in [0.55, 0.95])
+            // Knurled sidewall mapped into lower half (v in [0.55, 0.95]); strict CCW outward winding
             float su0 = i / (float) SEGMENTS;
             float su1 = (i + 1) / (float) SEGMENTS;
-            float nx = (COS[i] + COS[i + 1]) * 0.5F;
-            float nz = (SIN[i] + SIN[i + 1]) * 0.5F;
-            vc.vertex(entry, x0, -HALF_H, z0).color(255, 255, 255, 255).texture(su0, 0.95F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
-            vc.vertex(entry, x1, -HALF_H, z1).color(255, 255, 255, 255).texture(su1, 0.95F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
-            vc.vertex(entry, x1, HALF_H, z1).color(255, 255, 255, 255).texture(su1, 0.55F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
-            vc.vertex(entry, x0, HALF_H, z0).color(255, 255, 255, 255).texture(su0, 0.55F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
+            float nx = SIDE_NX[i];
+            float nz = SIDE_NZ[i];
+            vc.vertex(entry, x0, -HALF_H, z0).color(235, 238, 245, 255).texture(su0, 0.95F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
+            vc.vertex(entry, x0, HALF_H, z0).color(250, 252, 255, 255).texture(su0, 0.55F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
+            vc.vertex(entry, x1, HALF_H, z1).color(250, 252, 255, 255).texture(su1, 0.55F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
+            vc.vertex(entry, x1, -HALF_H, z1).color(235, 238, 245, 255).texture(su1, 0.95F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
         }
         matrices.pop();
 

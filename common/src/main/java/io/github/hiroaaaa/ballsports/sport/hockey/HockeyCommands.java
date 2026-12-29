@@ -65,6 +65,10 @@ final class HockeyCommands {
                         .then(CommandManager.literal("deke_right").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "deke_right", Hockey.ANIM_DEKE_RIGHT, 1.0F, false)))
                         .then(CommandManager.literal("poke").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "poke", Hockey.ANIM_POKE_CHECK, 1.0F, false)))
                         .then(CommandManager.literal("stop").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "stop", Hockey.ANIM_HOCKEY_STOP, 1.0F, true)))
+                        .then(CommandManager.literal("celeb_hot").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "celeb_hot", Hockey.ANIM_CELEB_HOT_STICK, 1.0F, false)))
+                        .then(CommandManager.literal("celeb_slide").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "celeb_slide", Hockey.ANIM_CELEB_KNEE_SLIDE, 1.0F, false)))
+                        .then(CommandManager.literal("celeb_salute").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "celeb_salute", Hockey.ANIM_CELEB_SALUTE, 1.0F, false)))
+                        .then(CommandManager.literal("celeb_pump").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "celeb_pump", Hockey.ANIM_CELEB_WINDMILL_PUMP, 1.0F, false)))
                         .then(CommandManager.literal("clear").executes(ctx -> broadcastDemoAnim(ctx.getSource(), "clear", Hockey.ANIM_NONE, 0.0F, true))))
                 .then(CommandManager.literal("status")
                         .executes(ctx -> status(ctx.getSource()))));

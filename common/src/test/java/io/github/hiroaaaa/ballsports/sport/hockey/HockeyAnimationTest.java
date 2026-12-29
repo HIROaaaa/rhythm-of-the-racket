@@ -1,6 +1,11 @@
 package io.github.hiroaaaa.ballsports.sport.hockey;
 
+import io.github.hiroaaaa.ballsports.sport.hockey.Hockey;
 import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyAnimationState;
+import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient;
+import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyCloseupCamera;
+import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator;
+import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyRinkSpec;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStickState;
 import org.junit.jupiter.api.Test;
 
@@ -30,27 +35,135 @@ class HockeyAnimationTest {
         }
     }
 
-    @Test void sweepTracksWrappedMouseTurnAndCrossesPuckAtRelease() {
-        assertEquals(9, HockeyStickState.sweepDegrees(170, -170));
-        assertEquals(-18, HockeyStickState.sweepDegrees(0, -90));
-        assertEquals(0, HockeyStickState.sweepDegrees(40, 40));
+    @Test void slapshotWindupStaysLowAndStrikeCrossesPuckStraight() {
         HockeyAnimationState state = new HockeyAnimationState();
         HockeyAnimationState.Pose pose = new HockeyAnimationState.Pose();
         state.setContinuous(1, HockeyAnimationState.Action.SLAPSHOT_WINDUP, 1, 0);
         assertTrue(state.sample(1, 1, pose));
         assertTrue(pose.rightArmPitch > -1 && pose.bladeTravel < -.7);
         state.trigger(1, HockeyAnimationState.Action.SLAPSHOT_STRIKE, 1, 2);
-        state.setSweep(1, 12);
-        state.lockShot(1, 179);
-        assertEquals(8, state.angleForView(1, -177, 12), .001);
         state.setContinuous(1, HockeyAnimationState.Action.NONE, 0, 2);
         assertTrue(state.sample(1, 3, pose));
         assertTrue(pose.bladeTravel < 0);
         assertTrue(state.sample(1, 2 + HockeyStickState.CONTACT_TICKS, pose));
         assertEquals(0, pose.bladeTravel, .001);
-        assertEquals(12, pose.sweepDegrees, .001);
         assertTrue(state.sample(1, 6, pose));
         assertTrue(pose.bladeTravel > 0);
+    }
+
+    @Test void nonFaceoffAnimationPacketsNeverTriggerFaceoffCue() {
+        HockeyClient.resetFaceoffCue();
+        HockeyAnimationState st = new HockeyAnimationState();
+        byte[] nonFaceoffIds = new byte[]{
+                Hockey.ANIM_NONE, Hockey.ANIM_WRIST_SHOT, Hockey.ANIM_SLAP_WINDUP, Hockey.ANIM_SLAP_STRIKE,
+                Hockey.ANIM_PASS, Hockey.ANIM_SAUCER_PASS, Hockey.ANIM_DEKE_LEFT, Hockey.ANIM_DEKE_RIGHT,
+                Hockey.ANIM_POKE_CHECK, Hockey.ANIM_HOCKEY_STOP, Hockey.ANIM_SLAP_DEMO,
+                HockeyAnimationState.Action.BUTTERFLY_SAVE.id, HockeyAnimationState.Action.GLOVE_SAVE.id,
+                Hockey.ANIM_CELEB_HOT_STICK, Hockey.ANIM_CELEB_KNEE_SLIDE,
+                Hockey.ANIM_CELEB_SALUTE, Hockey.ANIM_CELEB_WINDMILL_PUMP
+        };
+        for (int i = 0; i < nonFaceoffIds.length; i++) {
+            HockeyClient.handleAnimPacketState(st, 7, nonFaceoffIds[i], 1.0F, false, 100L + i);
+            assertEquals(0, HockeyClient.faceoffCueTicks(),
+                    "Anim packet id=" + nonFaceoffIds[i] + " must never trigger faceoffCueTicks");
+            assertEquals(-1, HockeyClient.faceoffCueValue());
+        }
+        // Only explicit MATCH_HUD faceoff cue activates the countdown banner
+        HockeyClient.applyFaceoffCue(3);
+        assertTrue(HockeyClient.faceoffCueTicks() > 0);
+        assertEquals(3, HockeyClient.faceoffCueValue());
+        HockeyClient.applyFaceoffCue(0);
+        assertEquals(0, HockeyClient.faceoffCueValue());
+        HockeyClient.resetFaceoffCue();
+        assertEquals(0, HockeyClient.faceoffCueTicks());
+    }
+
+    @Test void fourHockeyCelebrationsRotateStayBoundedAndWeldSockets() {
+        assertEquals(Hockey.ANIM_CELEB_HOT_STICK, Hockey.celebrationAnimAt(0));
+        assertEquals(Hockey.ANIM_CELEB_KNEE_SLIDE, Hockey.celebrationAnimAt(1));
+        assertEquals(Hockey.ANIM_CELEB_SALUTE, Hockey.celebrationAnimAt(2));
+        assertEquals(Hockey.ANIM_CELEB_WINDMILL_PUMP, Hockey.celebrationAnimAt(3));
+        assertEquals(Hockey.ANIM_CELEB_HOT_STICK, Hockey.celebrationAnimAt(4));
+
+        HockeyAnimationState st = new HockeyAnimationState();
+        HockeyAnimationState.Pose pose = new HockeyAnimationState.Pose();
+        HockeyAnimationState.Joints joints = new HockeyAnimationState.Joints();
+        float[] pivots = new float[18];
+        for (int c = 0; c < 4; c++) {
+            HockeyAnimationState.Action action = HockeyAnimationState.Action.byId(Hockey.celebrationAnimAt(c));
+            assertTrue(action.isCelebration());
+            assertTrue(action.durationTicks >= 45 && action.durationTicks <= 55);
+            st.trigger(55, action, 1.0F, 200.0);
+            for (int tick = 0; tick < action.durationTicks; tick++) {
+                assertTrue(st.sample(55, 200.0 + tick, pose));
+                assertPoseBounded(pose);
+                assertEquals(action, pose.action);
+                HockeyAnimationState.computeJointPivots(pose.bodyPitch, pose.bodyYaw, pose.bodyRoll,
+                        pose.bodyDropY, 12.0F, 0.0F, joints, pivots);
+                for (int axis = 0; axis < 3; axis++) assertEquals(pivots[axis], pivots[3 + axis], 1.0e-4F);
+                double shoulderDistSq = 0.0;
+                for (int axis = 0; axis < 3; axis++) {
+                    shoulderDistSq += Math.pow(pivots[6 + axis] - pivots[9 + axis], 2);
+                }
+                assertEquals(100.0, shoulderDistSq, 1.0e-2);
+            }
+            assertFalse(st.sample(55, 200.0 + action.durationTicks, pose));
+        }
+    }
+
+    @Test void hockeyCloseupCameraClampsInsideRinkAndSupportsSlowMo() {
+        HockeyRinkSpec spec = HockeyRinkSpec.standard(0.0, 65.0, 0.0, true);
+        double[] outEarly = new double[6];
+        double[] outLate = new double[6];
+        // Extreme corner scorer near boards and goal line
+        HockeyCloseupCamera.solveLocalSidePush(spec, 16.4, 0.0, 9.5, 17.4, 1.2, 0.0, 1, 5.0, 56.0, outEarly);
+        HockeyCloseupCamera.solveLocalSidePush(spec, 16.4, 0.0, 9.5, 17.4, 1.2, 0.0, 1, 44.0, 56.0, outLate);
+        for (double[] out : new double[][]{outEarly, outLate}) {
+            assertTrue(Math.abs(out[0]) <= spec.halfLength - HockeyCloseupCamera.BOARD_MARGIN + 1.0e-6);
+            assertTrue(Math.abs(out[2]) <= spec.halfWidth - HockeyCloseupCamera.BOARD_MARGIN + 1.0e-6);
+            assertTrue(out[1] >= HockeyCloseupCamera.MIN_LOCAL_Y - 1.0e-6
+                    && out[1] <= HockeyCloseupCamera.MAX_LOCAL_Y + 1.0e-6);
+        }
+        // Push-in brings camera closer to the celebrating scorer in late phase
+        double distEarly = Math.hypot(outEarly[0] - outEarly[3], outEarly[2] - outEarly[5]);
+        double distLate = Math.hypot(outLate[0] - outLate[3], outLate[2] - outLate[5]);
+        assertTrue(distLate < distEarly, "Closeup should push closer to scorer: early=" + distEarly + " late=" + distLate);
+
+        HockeyCloseupCamera.State cam = new HockeyCloseupCamera.State();
+        cam.trigger(10, 20, spec, 1, 17.4, 66.2, 0.0, 14.0, 65.0, 2.0, 100.0, true);
+        assertTrue(cam.isActive());
+        assertTrue(cam.sampleBlend(110.0) > 0.9);
+        assertEquals(HockeyCloseupCamera.SLOWMO_TIME_SCALE, cam.sampleTimeScale(105.0), 1.0e-6);
+        cam.disableSlowMo();
+        assertEquals(1.0, cam.sampleTimeScale(105.0), 1.0e-6);
+        assertEquals(0.0, cam.sampleBlend(100.0 + HockeyCloseupCamera.DEFAULT_DURATION_TICKS + 1.0), 1.0e-6);
+        assertFalse(cam.isActive());
+    }
+
+    @Test void firstPersonWorldStickDisabledDuringCloseupExternalCameraAndCelebrations() {
+        // Only enabled in genuine first-person non-closeup, non-external, non-celebration state
+        assertTrue(HockeyPlayerAnimator.shouldRenderFirstPersonWorldStick(true, false, false, false, false));
+        // Disabled whenever perspective is not first-person
+        assertFalse(HockeyPlayerAnimator.shouldRenderFirstPersonWorldStick(false, false, false, false, false));
+        // Disabled whenever camera is in third-person / detached closeup (e.g. SoccerCloseupCamera or HockeyCloseupCamera)
+        assertFalse(HockeyPlayerAnimator.shouldRenderFirstPersonWorldStick(true, true, false, false, false));
+        // Disabled whenever HockeyCloseupCamera is active
+        assertFalse(HockeyPlayerAnimator.shouldRenderFirstPersonWorldStick(true, false, true, false, false));
+        // Disabled whenever any external camera (top-down / soccer closeup / cinematic) is active
+        assertFalse(HockeyPlayerAnimator.shouldRenderFirstPersonWorldStick(true, false, false, true, false));
+        // Disabled during any goal celebration
+        assertFalse(HockeyPlayerAnimator.shouldRenderFirstPersonWorldStick(true, false, false, false, true));
+
+        // Third-person stick ice-anchor alignment must skip during all 4 celebrations so stick never stretches
+        assertTrue(HockeyPlayerAnimator.shouldAlignThirdPersonStick(HockeyAnimationState.Action.NONE));
+        assertTrue(HockeyPlayerAnimator.shouldAlignThirdPersonStick(HockeyAnimationState.Action.SLAPSHOT_WINDUP));
+        assertTrue(HockeyPlayerAnimator.shouldAlignThirdPersonStick(HockeyAnimationState.Action.SLAPSHOT_STRIKE));
+        assertTrue(HockeyPlayerAnimator.shouldAlignThirdPersonStick(HockeyAnimationState.Action.BUTTERFLY_SAVE));
+        for (int c = 0; c < 4; c++) {
+            HockeyAnimationState.Action celeb = HockeyAnimationState.Action.byId(Hockey.celebrationAnimAt(c));
+            assertFalse(HockeyPlayerAnimator.shouldAlignThirdPersonStick(celeb),
+                    "Celebration " + celeb + " must use natural unstretched third-person stick");
+        }
     }
 
 

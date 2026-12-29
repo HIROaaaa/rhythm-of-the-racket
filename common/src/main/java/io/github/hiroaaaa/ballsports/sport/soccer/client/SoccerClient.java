@@ -94,8 +94,8 @@ public final class SoccerClient {
     private static boolean cachedActive;
 
     // Client-side active soccer team roster for pure-client teammate glow & TLM vanilla voice muting (O(1) per frame).
-    public static final int TEAMMATE_GLOW_RED_RGB = 0xFF5555;
-    public static final int TEAMMATE_GLOW_BLUE_RGB = 0x38BDF8;
+    public static final int TEAMMATE_GLOW_RED_RGB = 0xFFFFFF;
+    public static final int TEAMMATE_GLOW_BLUE_RGB = 0xFFFFFF;
     private static final int ROSTER_STALE_TICKS = 80;
     private static int rosterBallId = -1;
     private static boolean rosterActive;

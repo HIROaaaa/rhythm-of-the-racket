@@ -89,11 +89,37 @@ public final class HockeyPlayerAnimator {
         if (frameId == id) frameId = -1;
     }
 
+    public static boolean shouldRenderFirstPersonWorldStick(boolean perspectiveFirstPerson,
+                                                            boolean cameraThirdPerson,
+                                                            boolean hockeyCloseupActive,
+                                                            boolean externalCameraActive,
+                                                            boolean celebrating) {
+        return perspectiveFirstPerson && !cameraThirdPerson
+                && !hockeyCloseupActive && !externalCameraActive && !celebrating;
+    }
+
+    public static boolean shouldAlignThirdPersonStick(HockeyAnimationState.Action action) {
+        return action == null || !action.isCelebration();
+    }
+
     public static boolean worldStick(MinecraftClient mc) {
-        return mc.player != null && mc.world != null && mc.getCameraEntity() == mc.player
-                && mc.options.getPerspective().isFirstPerson() && !mc.options.hudHidden
-                && !mc.player.isSpectator() && !mc.player.isSleeping() && HockeyClient.isHoldingStick(mc)
-                && !YsmBridge.hasExplicitYsmModel(mc.player);
+        if (mc == null || mc.player == null || mc.world == null || mc.getCameraEntity() != mc.player
+                || mc.options.hudHidden || mc.player.isSpectator() || mc.player.isSleeping()
+                || !HockeyClient.isHoldingStick(mc)) {
+            return false;
+        }
+        boolean cameraThirdPerson = mc.gameRenderer != null && mc.gameRenderer.getCamera() != null
+                && mc.gameRenderer.getCamera().isThirdPerson();
+        boolean externalCamera = io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.isTopDownOrBlending();
+        boolean celebrating = HockeyAnimationState.DEFAULT.sample(mc.player.getId(), mc.world.getTime(), STRIKE_POSE)
+                && STRIKE_POSE.action.isCelebration();
+        return !YsmBridge.hasExplicitYsmModel(mc.player)
+                && shouldRenderFirstPersonWorldStick(
+                        mc.options.getPerspective().isFirstPerson(),
+                        cameraThirdPerson,
+                        HockeyCloseupCamera.isActive(),
+                        externalCamera,
+                        celebrating);
     }
 
     // Use the puck's world projection, including camera bob, sprint FOV and the actual eye position.
@@ -117,7 +143,10 @@ public final class HockeyPlayerAnimator {
 
     public static void applyThirdPersonStick(MatrixStack matrices, AbstractClientPlayerEntity player,
                                              boolean leftHanded, float tickDelta) {
-        if (frameId == player.getId()) placeStick(matrices, player, leftHanded, tickDelta, null);
+        if (frameId != player.getId() || player.getWorld() == null) return;
+        HockeyAnimationState.DEFAULT.sample(player.getId(), player.getWorld().getTime() + tickDelta, STRIKE_POSE);
+        if (!shouldAlignThirdPersonStick(STRIKE_POSE.action)) return;
+        placeStick(matrices, player, leftHanded, tickDelta, null);
     }
 
     // Work in a right/up/negative-forward frame. The shaft passes through the rendered hand,
@@ -136,17 +165,16 @@ public final class HockeyPlayerAnimator {
         float lat = reach ? (float) LOCAL_PUCK[1] : 0;
         float y = reach ? (float) LOCAL_PUCK[2] : 0;
         float viewYaw = MathHelper.lerpAngleDegrees(delta, player.prevYaw, player.getYaw());
-        float angle = (float) Math.toRadians(HockeyAnimationState.DEFAULT.angleForView(
-                player.getId(), viewYaw, STRIKE_POSE.sweepDegrees));
-        float sin = (float) Math.sin(angle), cos = (float) Math.cos(angle);
         float along = travel - (float) HockeyRinkSpec.DEFAULT_PUCK_RADIUS - .023F;
         float across = side * (.23F + .70F * travel * travel);
-        Vector3f heel = new Vector3f(lat + sin * along + cos * across,
-                y + .01F + .42F * travel * travel, -fwd - cos * along + sin * across);
-        Vector3f blade = new Vector3f(side * cos, 0, side * sin);
+        Vector3f heel = new Vector3f(lat + across,
+                y + .01F + .42F * travel * travel, -fwd - along);
+        Vector3f blade = new Vector3f(side, 0, 0);
         if (STRIKE_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE) {
             heel.lerp(new Vector3f(side * .33F, .025F, -.40F), STRIKE_POSE.weight);
             blade.x *= 1 + .55F * STRIKE_POSE.weight;
+        } else if (STRIKE_POSE.action == HockeyAnimationState.Action.CELEB_HOT_STICK) {
+            heel.lerp(new Vector3f(side * .28F, .02F, -.72F), STRIKE_POSE.weight);
         }
         Matrix4f position = matrices.peek().getPositionMatrix();
         Vector3f grip;
@@ -230,7 +258,8 @@ public final class HockeyPlayerAnimator {
         // Blend subtle athletic knee crouch/edge carve over vanilla leg stride
         float legBlend = BLEND_POSE.action == HockeyAnimationState.Action.NONE ? 0.35F
                 : Math.min(0.85F, 0.35F + BLEND_POSE.weight * 0.50F);
-        if (BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE) legBlend = BLEND_POSE.weight;
+        if (BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
+                || BLEND_POSE.action.isCelebration()) legBlend = BLEND_POSE.weight;
         model.rightLeg.pitch = lerp(model.rightLeg.pitch, BLEND_POSE.rightLegPitch, legBlend);
         model.rightLeg.yaw = lerp(model.rightLeg.yaw, BLEND_POSE.rightLegYaw, legBlend);
         model.rightLeg.roll = lerp(model.rightLeg.roll, BLEND_POSE.rightLegRoll, legBlend);

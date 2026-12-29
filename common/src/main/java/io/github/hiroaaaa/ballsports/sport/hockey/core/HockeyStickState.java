@@ -27,29 +27,19 @@ public final class HockeyStickState {
 
     public static final int CONTACT_TICKS = 2;
 
-    /** Positive yaw is screen right. Keep the view free and bias only the blade sweep. */
-    public static int sweepDegrees(float pressYaw, float yaw) {
-        double delta = Math.IEEEremainder(yaw - pressYaw, 360.0);
-        return (int) Math.round(Math.max(-18, Math.min(18, delta * .45)));
-    }
-
-    public static int boundedSweep(int degrees) {
-        return Math.max(-18, Math.min(18, degrees));
-    }
-
     public static final int WRIST_HOLD_MAX_TICKS = 5;
     public static final int SLAP_MAX_CHARGE_TICKS = 18;
     public static final int PASS_HOLD_MAX_TICKS = 6;
     public static final int SAUCER_MAX_CHARGE_TICKS = 14;
     public static final double SAUCER_PITCH_THRESHOLD_DEG = -18.0;
 
-    public static final double WRIST_MIN_SPEED = 22.0;
+    public static final double WRIST_MIN_SPEED = 5.0;
     public static final double WRIST_MAX_SPEED = 32.0;
     public static final double SLAP_MIN_SPEED = 34.0;
     public static final double SLAP_MAX_SPEED = 51.0;
-    public static final double PASS_MIN_SPEED = 14.0;
+    public static final double PASS_MIN_SPEED = 4.0;
     public static final double PASS_MAX_SPEED = 26.0;
-    public static final double SAUCER_MIN_SPEED = 13.5;
+    public static final double SAUCER_MIN_SPEED = 5.0;
     public static final double SAUCER_MAX_SPEED = 23.5;
 
     public static final double POKE_REACH = 1.80;
@@ -226,7 +216,7 @@ public final class HockeyStickState {
             // Raised slapshot climbs cleanly when looking up for top-shelf corners; capped safely below CCD limit.
             elevDeg = clamp(2.0 + Math.max(0.0, -lookPitchDeg) * 0.42 + c * 4.0, 2.0, 22.0);
         } else {
-            speed = WRIST_MIN_SPEED + (WRIST_MAX_SPEED - WRIST_MIN_SPEED) * c;
+            speed = WRIST_MIN_SPEED + (WRIST_MAX_SPEED - WRIST_MIN_SPEED) * c * c;
             // Wrist shots hug the ice flat unless player clearly looks up.
             elevDeg = lookPitchDeg <= -14.0 ? clamp((-lookPitchDeg - 10.0) * 0.45, 0.0, 12.0) : 0.6;
         }

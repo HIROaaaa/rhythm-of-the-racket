@@ -57,6 +57,8 @@ public final class HockeyMaidCoordinator implements HockeyMatchController.MaidBr
         // Integration already happened in rink space. Do not apply vanilla ice drag a second time.
         maid.setVelocity(Vec3d.ZERO);
         maid.setPosition(r.toWorldX(p.u, p.w), r.originY, r.toWorldZ(p.u, p.w));
+        maid.setOnGround(true);
+        maid.fallDistance = 0;
         float yaw = (float) Math.toDegrees(Math.atan2(-r.vecToWorldX(p.fu, p.fw), r.vecToWorldZ(p.fu, p.fw)));
         maid.setYaw(yaw);
         maid.setBodyYaw(yaw);

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.hockey.entity;
 
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.hockey.Hockey;
@@ -45,7 +46,7 @@ import java.util.UUID;
  * and automatic 2.5s faceoff reset loop.
  */
 public final class HockeyPuckEntity extends Entity {
-    public static final int GOAL_RESET_TICKS = 50;
+    public static final int GOAL_RESET_TICKS = HockeyMatchState.PAUSE;
 
     private static final TrackedData<Boolean> RINK_BOUND =
             DataTracker.registerData(HockeyPuckEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
@@ -72,6 +73,8 @@ public final class HockeyPuckEntity extends Entity {
     public float stickYaw(Entity entity) { return entity.getUuid().equals(windingPlayer) ? releaseYaw : entity.getYaw(); }
 
     private UUID windingPlayer;
+    private UUID lastShooterUuid;
+    private int freeCelebrationCounter;
     private long contactTick;
     private float shotCharge, shotPitch, shotYaw, releaseYaw;
     private final HockeyStickState stick = new HockeyStickState();
@@ -209,18 +212,30 @@ public final class HockeyPuckEntity extends Entity {
         broadcastMotion(true);
     }
 
+    public static boolean canRecycle(boolean inActiveMatch, boolean sneaking, boolean holdingStick) {
+        return !inActiveMatch && sneaking && !holdingStick;
+    }
+
     @Override
     public ActionResult interact(PlayerEntity player, Hand hand) {
-        if (match != null || player == null || hand != Hand.MAIN_HAND || !player.isSneaking()) {
+        if (player == null || hand != Hand.MAIN_HAND || !player.isSneaking()) {
             return ActionResult.PASS;
         }
-        if (player.getMainHandStack().getItem() instanceof HockeyStickItem) {
+        boolean holdingStick = player.getMainHandStack().getItem() instanceof HockeyStickItem;
+        if (holdingStick) {
             return ActionResult.PASS;
+        }
+        if (match != null) {
+            if (!getWorld().isClient) {
+                player.sendMessage(Text.translatable("message.ballsports.hockey.puck_in_match")
+                        .formatted(Formatting.YELLOW), true);
+            }
+            return getWorld().isClient ? ActionResult.SUCCESS : ActionResult.CONSUME;
         }
         if (getWorld().isClient) {
             return ActionResult.SUCCESS;
         }
-        if (itemBacked) {
+        if (canRecycle(false, true, false)) {
             ItemStack refund = new ItemStack(Hockey.PUCK_ITEM, 1);
             player.getInventory().insertStack(refund);
             if (!refund.isEmpty()) {
@@ -228,6 +243,7 @@ public final class HockeyPuckEntity extends Entity {
             }
             getWorld().playSound(null, getX(), getY(), getZ(),
                     SoundEvents.ENTITY_ITEM_PICKUP, SoundCategory.PLAYERS, 0.45F, 1.25F);
+            ScoreboardMatchRegistry.clearHockeyPuckReference(getWorld(), getUuid());
             discard();
             return ActionResult.CONSUME;
         }
@@ -251,14 +267,13 @@ public final class HockeyPuckEntity extends Entity {
         if (player.getUuid().equals(windingPlayer)) return;
         if (actionId == Hockey.ACTION_SLAPSHOT) {
             if (!player.getUuid().equals(stick.carrierId()) || stick.isGoalLocked()) return;
-            int sweep = HockeyStickState.boundedSweep(strafeSign);
             windingPlayer = player.getUuid();
             contactTick = now + HockeyStickState.CONTACT_TICKS;
             shotCharge = Math.max(0, Math.min(1, charge01));
             releaseYaw = lookYawDeg;
-            shotYaw = lookYawDeg + sweep;
+            shotYaw = lookYawDeg;
             shotPitch = lookPitchDeg;
-            Hockey.broadcastAnim(player, Hockey.ANIM_SLAP_STRIKE, shotCharge, false, true, sweep);
+            Hockey.broadcastAnim(player, Hockey.ANIM_SLAP_STRIKE, shotCharge, false, true, 0);
             return;
         }
         applyStickAction(player, actionId, charge01, lookYawDeg, lookPitchDeg, strafeSign, sw, now);
@@ -324,6 +339,7 @@ public final class HockeyPuckEntity extends Entity {
         }
 
         if (changed) {
+            lastShooterUuid = player.getUuid();
             if (match != null) {
                 match.state.lastTouch = player.getUuid();
                 match.state.passFrom = actionId == Hockey.ACTION_FLAT_PASS || actionId == Hockey.ACTION_SAUCER_PASS
@@ -544,9 +560,27 @@ public final class HockeyPuckEntity extends Entity {
         Text endName = Text.translatable(goalSide > 0 ? "message.ballsports.hockey.team_blue" : "message.ballsports.hockey.team_red");
         Text msg = (match != null ? match.score(goalSide, kmh) : Text.translatable("message.ballsports.hockey.goal_scored", endName, kmh)).copy()
                 .formatted(Formatting.GOLD, Formatting.BOLD);
+        UUID scorerUuid = (match != null && match.state.lastTouch != null) ? match.state.lastTouch : lastShooterUuid;
+        Entity scorer = scorerUuid != null ? sw.getEntity(scorerUuid) : null;
+        byte celebAnim = match != null ? match.nextCelebrationAnim() : Hockey.celebrationAnimAt(freeCelebrationCounter++);
+        if (scorer != null && scorer.isAlive()) {
+            Hockey.broadcastAnim(scorer, celebAnim, 1.0F, false, false, 0);
+            if (celebAnim == Hockey.ANIM_CELEB_HOT_STICK) {
+                double yawRad = Math.toRadians(scorer.getYaw());
+                double sx = scorer.getX() - Math.sin(yawRad) * 0.75;
+                double sy = scorer.getY() + 0.18;
+                double sz = scorer.getZ() + Math.cos(yawRad) * 0.75;
+                sw.spawnParticles(ParticleTypes.FLAME, sx, sy, sz, 6, 0.12, 0.05, 0.12, 0.01);
+                sw.spawnParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, sx, sy + 0.08, sz, 3, 0.08, 0.04, 0.08, 0.015);
+            }
+        }
         for (ServerPlayerEntity p : sw.getPlayers()) {
             if (rink.isInsideRinkOrGoals(p.getX(), p.getY(), p.getZ(), 18.0)) {
                 p.sendMessage(msg, true);
+                if (scorer != null && scorer.isAlive()) {
+                    Hockey.sendGoalCloseup(p, scorer.getId(), getId(), rink, goalSide,
+                            gx, gy, gz, scorer.getX(), scorer.getY(), scorer.getZ(), celebAnim);
+                }
             }
         }
         broadcastMotion(true);

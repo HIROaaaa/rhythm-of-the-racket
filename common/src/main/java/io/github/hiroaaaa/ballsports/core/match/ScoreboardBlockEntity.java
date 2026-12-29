@@ -923,6 +923,13 @@ public class ScoreboardBlockEntity extends BlockEntity implements NamedScreenHan
 	public boolean isHockeyFree() { return isHockey() && hockeyFree; }
 	public UUID hockeyPuck() { return hockeyPuck; }
 
+	public void clearHockeyPuckIfMatches(UUID puckId) {
+		if (puckId != null && puckId.equals(hockeyPuck) && !isMatchActiveOrIntermission()) {
+			hockeyPuck = null;
+			sync();
+		}
+	}
+
 	public boolean configureHockey() {
 		if (isMatchActiveOrIntermission() || hockey == null || !hockey.nearRink(this)) return false;
 		if (!isHockey()) configureForSport(SportType.HOCKEY);

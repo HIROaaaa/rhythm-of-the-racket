@@ -6,7 +6,7 @@ import java.util.*;
 public final class HockeyMatchState {
     public enum Phase { FACEOFF, LIVE, GOAL, FINISHED }
     public enum Role { FW, DF, GK }
-    public static final int COUNTDOWN = 60, PAUSE = 50;
+    public static final int COUNTDOWN = 60, PAUSE = 66;
     public static final double DROP_HEIGHT = 1.4;
 
     public static final class Skater {

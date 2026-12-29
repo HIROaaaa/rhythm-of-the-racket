@@ -38,7 +38,11 @@ public final class HockeyAnimationState {
         POKE_CHECK(8, 11),
         HOCKEY_STOP(9, 0),
         BUTTERFLY_SAVE(11, 14),
-        GLOVE_SAVE(12, 11);
+        GLOVE_SAVE(12, 11),
+        CELEB_HOT_STICK(13, 52),
+        CELEB_KNEE_SLIDE(14, 52),
+        CELEB_SALUTE(15, 52),
+        CELEB_WINDMILL_PUMP(16, 52);
 
         public final byte id;
         public final int durationTicks;
@@ -50,6 +54,11 @@ public final class HockeyAnimationState {
 
         public boolean isContinuous() {
             return this == SLAPSHOT_WINDUP || this == HOCKEY_STOP;
+        }
+
+        public boolean isCelebration() {
+            return this == CELEB_HOT_STICK || this == CELEB_KNEE_SLIDE
+                    || this == CELEB_SALUTE || this == CELEB_WINDMILL_PUMP;
         }
 
         public static Action byId(int id) {
@@ -152,7 +161,7 @@ public final class HockeyAnimationState {
         public float fpRzDeg;
 
         // Third-person held-stick subtle blade orientation tweaks
-        public float bladeTravel, sweepDegrees;
+        public float bladeTravel;
         public float tpTz;
         public float tpRxDeg;
         public float tpRzDeg;
@@ -187,7 +196,7 @@ public final class HockeyAnimationState {
             fpRxDeg = 0.0F;
             fpRyDeg = 0.0F;
             fpRzDeg = 0.0F;
-            bladeTravel = sweepDegrees = 0;
+            bladeTravel = 0.0F;
             tpTz = 0.0F;
             tpRxDeg = 0.0F;
             tpRzDeg = 0.0F;
@@ -220,8 +229,6 @@ public final class HockeyAnimationState {
         double startTick;
         float intensity = 1.0F;
         float smoothedIntensity;
-        int sweep;
-        float releaseYaw = Float.NaN;
         boolean slapDemoChain;
         boolean continuous;
         double lastContinuousTick;
@@ -257,22 +264,6 @@ public final class HockeyAnimationState {
         return st;
     }
 
-    public void lockShot(int id, float yaw) {
-        Entry e = entries.get(id);
-        if (e != null && e.action == Action.SLAPSHOT_STRIKE) e.releaseYaw = yaw;
-    }
-
-    public float angleForView(int id, float viewYaw, float sweep) {
-        Entry e = entries.get(id);
-        if (e == null || e.action != Action.SLAPSHOT_STRIKE || !Float.isFinite(e.releaseYaw)) return sweep;
-        return sweep + (float) Math.IEEEremainder(e.releaseYaw - viewYaw, 360);
-    }
-
-    public void setSweep(int entityId, int degrees) {
-        Entry e = entries.get(entityId);
-        if (e != null) e.sweep = io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStickState.boundedSweep(degrees);
-    }
-
     public void trigger(int entityId, Action action, float intensity, double nowTick) {
         if (action == null || action == Action.NONE) {
             entries.remove(Integer.valueOf(entityId));
@@ -285,8 +276,6 @@ public final class HockeyAnimationState {
         ensureCapacity(entries);
         Entry e = entries.computeIfAbsent(Integer.valueOf(entityId), k -> new Entry());
         e.action = action;
-        e.sweep = 0;
-        e.releaseYaw = Float.NaN;
         e.startTick = nowTick;
         e.intensity = clamp(Float.isFinite(intensity) ? intensity : 1.0F, 0.20F, 1.0F);
         e.smoothedIntensity = e.intensity;
@@ -367,7 +356,6 @@ public final class HockeyAnimationState {
             e.smoothedIntensity = lerp(e.smoothedIntensity, e.intensity, 0.35F);
             if (e.action == Action.SLAPSHOT_WINDUP) {
                 evaluateSlapshotWindup(e.smoothedIntensity, out);
-                out.sweepDegrees = e.sweep;
                 return true;
             }
             if (e.action == Action.HOCKEY_STOP) {
@@ -393,7 +381,6 @@ public final class HockeyAnimationState {
                 return true;
             case SLAPSHOT_STRIKE:
                 evaluateSlapshotStrike(p, amp, out);
-                out.sweepDegrees = e.sweep;
                 return true;
             case PASS:
                 evaluatePass(p, amp, out);
@@ -409,6 +396,18 @@ public final class HockeyAnimationState {
                 return true;
             case POKE_CHECK:
                 evaluatePokeCheck(p, amp, out);
+                return true;
+            case CELEB_HOT_STICK:
+                evaluateCelebHotStick(p, out);
+                return true;
+            case CELEB_KNEE_SLIDE:
+                evaluateCelebKneeSlide(p, out);
+                return true;
+            case CELEB_SALUTE:
+                evaluateCelebSalute(p, out);
+                return true;
+            case CELEB_WINDMILL_PUMP:
+                evaluateCelebWindmillPump(p, out);
                 return true;
             default:
                 return false;
@@ -603,7 +602,6 @@ public final class HockeyAnimationState {
         out.fpRzDeg = carry.fpRzDeg * cw + strike.fpRzDeg * sw;
 
         out.bladeTravel = strike.bladeTravel;
-        out.sweepDegrees = strike.sweepDegrees;
         out.tpTz = carry.tpTz * cw + strike.tpTz * sw;
         out.tpRxDeg = carry.tpRxDeg * cw + strike.tpRxDeg * sw;
         out.tpRzDeg = carry.tpRzDeg * cw + strike.tpRzDeg * sw;
@@ -631,6 +629,118 @@ public final class HockeyAnimationState {
         out.tpRzDeg = low ? 65 : 18;
         out.fpRzDeg = out.tpRzDeg;
         out.fpTy = low ? -.18F : .12F;
+    }
+
+    /** Hot Stick: blade laid flat ahead on ice while both hands fan/warm alternately over the "red-hot" stick. */
+    private static void evaluateCelebHotStick(float p, Pose out) {
+        float env = envInOut(p, 0.12F, 0.82F);
+        float fan = (float) Math.sin(p * Math.PI * 10.0);
+        out.action = Action.CELEB_HOT_STICK;
+        out.weight = env;
+        out.carryYield = 1.0F;
+        out.hasPivotDrop = true;
+        out.hasHeadOverride = true;
+        out.bodyDropY = 1.35F * env;
+        out.bodyPitch = 0.36F * env;
+        out.bodyYaw = 0.08F * fan * env;
+        out.bodyRoll = 0.05F * fan * env;
+        out.headPitch = 0.22F * env;
+        out.headYaw = -0.06F * fan * env;
+        out.rightArmPitch = (-1.05F + 0.22F * fan) * env;
+        out.rightArmYaw = (-0.28F - 0.14F * fan) * env;
+        out.rightArmRoll = (0.12F + 0.16F * fan) * env;
+        out.leftArmPitch = (-1.05F - 0.22F * fan) * env;
+        out.leftArmYaw = (0.28F - 0.14F * fan) * env;
+        out.leftArmRoll = (-0.12F + 0.16F * fan) * env;
+        out.rightLegPitch = 0.26F * env;
+        out.leftLegPitch = -0.18F * env;
+        out.rightLegRoll = 0.14F * env;
+        out.leftLegRoll = -0.14F * env;
+        out.bladeTravel = 0.18F * env;
+        out.tpRzDeg = 72.0F * env;
+    }
+
+    /** Knee Slide: low drop onto bent knees gliding across ice with arms thrown wide and fist-pumping upward. */
+    private static void evaluateCelebKneeSlide(float p, Pose out) {
+        float env = envInOut(p, 0.14F, 0.80F);
+        float pump = (float) Math.sin(p * Math.PI * 6.0);
+        out.action = Action.CELEB_KNEE_SLIDE;
+        out.weight = env;
+        out.carryYield = 1.0F;
+        out.hasPivotDrop = true;
+        out.hasHeadOverride = true;
+        out.bodyDropY = 3.6F * env;
+        out.bodyPitch = -0.18F * env;
+        out.bodyYaw = 0.06F * pump * env;
+        out.bodyRoll = 0.04F * pump * env;
+        out.headPitch = -0.18F * env;
+        out.rightArmPitch = (-2.05F + 0.22F * pump) * env;
+        out.rightArmYaw = -0.15F * env;
+        out.rightArmRoll = (0.62F + 0.14F * pump) * env;
+        out.leftArmPitch = (-1.95F - 0.20F * pump) * env;
+        out.leftArmYaw = 0.15F * env;
+        out.leftArmRoll = (-0.62F - 0.14F * pump) * env;
+        out.rightLegPitch = 1.05F * env;
+        out.leftLegPitch = 1.05F * env;
+        out.rightLegRoll = 0.28F * env;
+        out.leftLegRoll = -0.28F * env;
+        out.tpRzDeg = 18.0F * env;
+    }
+
+    /** Ice Salute: proud upright glide, right hand raised cleanly to brow in salute, left arm balancing stick. */
+    private static void evaluateCelebSalute(float p, Pose out) {
+        float env = envInOut(p, 0.15F, 0.82F);
+        float glide = (float) Math.sin(p * Math.PI * 2.0);
+        out.action = Action.CELEB_SALUTE;
+        out.weight = env;
+        out.carryYield = 1.0F;
+        out.hasPivotDrop = true;
+        out.hasHeadOverride = true;
+        out.bodyDropY = 0.15F * env;
+        out.bodyPitch = -0.06F * env;
+        out.bodyYaw = 0.10F * glide * env;
+        out.bodyRoll = -0.05F * glide * env;
+        out.headPitch = -0.12F * env;
+        out.headYaw = 0.08F * glide * env;
+        out.rightArmPitch = -2.18F * env;
+        out.rightArmYaw = -0.58F * env;
+        out.rightArmRoll = 0.34F * env;
+        out.leftArmPitch = -0.32F * env;
+        out.leftArmYaw = 0.18F * env;
+        out.leftArmRoll = -0.26F * env;
+        out.rightLegPitch = -0.12F * glide * env;
+        out.leftLegPitch = 0.12F * glide * env;
+        out.rightLegRoll = 0.10F * env;
+        out.leftLegRoll = -0.10F * env;
+    }
+
+    /** Windmill Pump: energetic stride with big overhead windmill uppercut fist-pumps. */
+    private static void evaluateCelebWindmillPump(float p, Pose out) {
+        float env = envInOut(p, 0.12F, 0.82F);
+        float cycle = (float) (p * Math.PI * 5.0);
+        float sinC = (float) Math.sin(cycle);
+        float cosC = (float) Math.cos(cycle);
+        out.action = Action.CELEB_WINDMILL_PUMP;
+        out.weight = env;
+        out.carryYield = 1.0F;
+        out.hasPivotDrop = true;
+        out.hasHeadOverride = true;
+        out.bodyDropY = (0.45F - 0.35F * Math.max(0.0F, sinC)) * env;
+        out.bodyPitch = (-0.08F + 0.10F * cosC) * env;
+        out.bodyYaw = (0.34F * sinC) * env;
+        out.bodyRoll = (-0.16F * cosC) * env;
+        out.headPitch = -0.14F * env;
+        out.headYaw = -0.18F * sinC * env;
+        out.rightArmPitch = (-1.55F - 0.72F * sinC) * env;
+        out.rightArmYaw = (-0.22F + 0.35F * cosC) * env;
+        out.rightArmRoll = (0.48F + 0.36F * cosC) * env;
+        out.leftArmPitch = (-0.75F + 0.32F * sinC) * env;
+        out.leftArmYaw = (0.24F - 0.16F * cosC) * env;
+        out.leftArmRoll = (-0.36F - 0.18F * cosC) * env;
+        out.rightLegPitch = (0.34F * sinC) * env;
+        out.leftLegPitch = (-0.34F * sinC) * env;
+        out.rightLegRoll = 0.16F * env;
+        out.leftLegRoll = -0.16F * env;
     }
 
     private static void evaluateWristShot(float p, float amp, Pose out) {
@@ -966,7 +1076,6 @@ public final class HockeyAnimationState {
         dst.fpRyDeg = src.fpRyDeg;
         dst.fpRzDeg = src.fpRzDeg;
         dst.bladeTravel = src.bladeTravel;
-        dst.sweepDegrees = src.sweepDegrees;
         dst.tpTz = src.tpTz;
         dst.tpRxDeg = src.tpRxDeg;
         dst.tpRzDeg = src.tpRzDeg;

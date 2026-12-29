@@ -130,6 +130,7 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
             if (!p.human) maids.join(entity);
             else Hockey.sendStaminaConfig((ServerPlayerEntity) entity);
         }
+        game.syncMatchHud(true);
         return true;
     }
 
@@ -137,6 +138,7 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
         Session game = games.remove(board);
         if (game == null) return;
         game.ball.match = null;
+        game.syncMatchHud(false);
         for (Skater p : game.state.players) {
             members.remove(p.id);
             Entity e = game.world.getEntity(p.id);
@@ -145,8 +147,11 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
                     if (previous != null && previous.getUuid().equals(p.id)) e = previous;
             }
             if (e == null && p.human) e = game.world.getServer().getPlayerManager().getPlayer(p.id);
-            if (e instanceof ServerPlayerEntity) Hockey.sendStaminaConfig((ServerPlayerEntity) e);
-            else if (!p.human && e instanceof LivingEntity) maids.leave((LivingEntity) e);
+            if (e instanceof ServerPlayerEntity) {
+                Hockey.sendStaminaConfig((ServerPlayerEntity) e);
+                Hockey.sendMatchHud((ServerPlayerEntity) e, false, game.state.red, game.state.blue,
+                        game.state.target, (byte) game.state.phase.ordinal());
+            } else if (!p.human && e instanceof LivingEntity) maids.leave((LivingEntity) e);
         }
         if (!game.ball.isRemoved()) game.ball.resetToCenter();
     }
@@ -165,8 +170,21 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
         public final HockeyMatchState state;
         public final HockeyGoalkeeperController keeper;
         private final LivingEntity[] actors = new LivingEntity[6];
-        private int carried, passes, banks, slaps, saves, gloves, drops;
+        private int carried, passes, banks, slaps, saves, gloves, drops, hudSyncTicks, celebrationCounter;
         private boolean bankPending;
+
+        public byte nextCelebrationAnim() {
+            return Hockey.celebrationAnimAt(celebrationCounter++);
+        }
+
+        void syncMatchHud(boolean active) {
+            byte phaseOrd = (byte) state.phase.ordinal();
+            for (ServerPlayerEntity p : world.getPlayers()) {
+                if (r.isInsideRinkOrGoals(p.getX(), p.getY(), p.getZ(), 18)) {
+                    Hockey.sendMatchHud(p, active, state.red, state.blue, state.target, phaseOrd);
+                }
+            }
+        }
 
         public void boardHit(double w) {
             if (bankPending && Math.abs(w) > r.halfWidth - .3) {
@@ -204,6 +222,20 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
                 if (r.isInsideRinkOrGoals(p.getX(), p.getY(), p.getZ(), 18)) p.sendMessage(text, true);
         }
 
+        private void faceoffCue(int seconds) {
+            for (ServerPlayerEntity p : world.getPlayers()) {
+                if (!r.isInsideRinkOrGoals(p.getX(), p.getY(), p.getZ(), 18)) continue;
+                Hockey.sendFaceoffCue(p, seconds);
+                if (seconds > 0) {
+                    p.playSoundToPlayer(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), SoundCategory.PLAYERS,
+                            .48F, 1F + (3 - seconds) * .16F);
+                } else {
+                    p.playSoundToPlayer(SoundEvents.BLOCK_NOTE_BLOCK_FLUTE.value(), SoundCategory.PLAYERS, .55F, 1.95F);
+                    p.playSoundToPlayer(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), SoundCategory.PLAYERS, .38F, 1.6F);
+                }
+            }
+        }
+
         private void syncPlayers() {
             for (LivingEntity e : actors) if (e instanceof ServerPlayerEntity) Hockey.sendStaminaConfig((ServerPlayerEntity) e);
         }
@@ -227,27 +259,33 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
                 syncPlayers();
             }
             if (state.phase == Phase.FACEOFF) {
-                if (state.remaining % 20 == 0) tell(Text.literal(Integer.toString(state.remaining / 20)));
+                if (state.remaining % 20 == 0) faceoffCue(state.remaining / 20);
                 for (int i = 0; i < 6; i++) position(actors[i], state.players[i], state.remaining == 60);
+            }
+            if (++hudSyncTicks >= 10) {
+                hudSyncTicks = 0;
+                syncMatchHud(true);
             }
             Phase previous = state.phase;
             if (!state.advance()) {
                 if (state.phase == Phase.FINISHED) {
                     board.hockeyScore(state.red, state.blue, true);
+                    syncMatchHud(true);
                     tell(Text.translatable("gui.ballsports.scoreboard.winner", board.getWinnerName()));
                     org.slf4j.LoggerFactory.getLogger("ballsports").info("Hockey {}", status());
                     stop(board);
                 } else if (previous == Phase.GOAL && state.phase == Phase.FACEOFF) {
                     ball.resetToCenter();
                     syncPlayers();
+                    syncMatchHud(true);
                 }
                 return false;
             }
             if (previous == Phase.FACEOFF) {
                 drops++;
                 syncPlayers();
-                world.playSound(null, r.originX, r.originY, r.originZ, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),
-                        SoundCategory.PLAYERS, .6F, 1.7F);
+                syncMatchHud(true);
+                faceoffCue(0);
             }
             keeper.now = now;
             keeper.saved = null;
@@ -325,6 +363,7 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
             bankPending = false;
             state.goal(end);
             board.hockeyScore(state.red, state.blue, false);
+            syncMatchHud(true);
             Entity scorer = state.lastTouch == null ? null : world.getEntity(state.lastTouch);
             return Text.translatable("message.ballsports.hockey.score",
                     Text.translatable("message.ballsports.hockey.team_" + (end > 0 ? "red" : "blue")),

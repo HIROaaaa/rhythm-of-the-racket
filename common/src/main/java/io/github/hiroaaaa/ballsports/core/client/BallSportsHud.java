@@ -193,7 +193,7 @@ public final class BallSportsHud {
 			return;
 		}
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(client.world, client.player.getPos());
-		if (board == null || board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING) {
+		if (board == null || board.isHockey() || board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING) {
 			return;
 		}
 		String rawNameA = board.getNameA().isEmpty()

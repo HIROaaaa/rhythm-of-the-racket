@@ -1,34 +1,30 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import io.github.hiroaaaa.ballsports.compat.maid.hockey.HockeyMaidCoordinator;
 import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
+import io.github.hiroaaaa.ballsports.sport.hockey.HockeyMatchController;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 import net.minecraft.world.World;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-
 /**
  * 车万女仆 GUI 防误触守卫：
- * 开启 {@code disableMaidGuiDuringMatch} 后，禁止在任意球类比赛或麻将入座/对局中右键打开女仆 GUI。
+ * 静默拦截球类比赛或麻将入座/对局中右键打开女仆 GUI，避免误触与底部 HUD 叠字。
  */
 public final class MaidGuiGuardCompat {
 
 	private static volatile boolean registered = false;
-	private static final Map<UUID, Long> LAST_NOTICE_MS = new ConcurrentHashMap<UUID, Long>();
 
 	private MaidGuiGuardCompat() {
 	}
@@ -48,10 +44,6 @@ public final class MaidGuiGuardCompat {
 					PlayerInteractEvent.EntityInteractSpecific.class, event -> handleInteract(
 							event.getEntity(), event.getLevel(), event.getHand(), event.getTarget(),
 							event::setCanceled, event::setCancellationResult));
-			io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.registerServerPlayerDisconnect(
-					(server, player) -> LAST_NOTICE_MS.remove(player.getUuid()));
-			io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.PLATFORM.registerServerStopping(
-					server -> LAST_NOTICE_MS.clear());
 		} catch (Throwable ignored) {
 		}
 	}
@@ -64,6 +56,31 @@ public final class MaidGuiGuardCompat {
 		void setResult(ActionResult result);
 	}
 
+	public static boolean shouldBlockHockeyMaidGui(boolean activeHockeyMatch, boolean maidInRoster) {
+		return activeHockeyMatch && maidInRoster;
+	}
+
+	private static boolean isMaidInActiveHockeyMatch(World world, EntityMaid maid) {
+		if (maid == null || !maid.isAlive()) {
+			return false;
+		}
+		if (!world.isClient) {
+			if (HockeyMaidCoordinator.controls(maid)
+					|| HockeyMatchController.INSTANCE.session(maid.getUuid()) != null) {
+				return true;
+			}
+		} else {
+			for (ScoreboardBlockEntity board : ScoreboardMatchRegistry.trackedClientBoards()) {
+				if (board != null && board.isHockey() && board.getWorld() == world
+						&& shouldBlockHockeyMaidGui(board.isMatchActiveOrIntermission(),
+						board.isInSoccerTeam(maid.getUuid(), true) || board.isInSoccerTeam(maid.getUuid(), false))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	private static void handleInteract(PlayerEntity player,
 									   World world,
 									   Hand hand,
@@ -73,28 +90,18 @@ public final class MaidGuiGuardCompat {
 		if (player == null || world == null || !(target instanceof EntityMaid)) {
 			return;
 		}
-		if (!BallSportsMatchConfig.isDisableMaidGuiDuringMatch()) {
-			return;
-		}
 		EntityMaid maid = (EntityMaid) target;
-		if (!isMaidInActiveMatchOrMahjong(world, maid)) {
-			return;
+		boolean hockeyActive = isMaidInActiveHockeyMatch(world, maid);
+		if (!hockeyActive) {
+			if (!BallSportsMatchConfig.isDisableMaidGuiDuringMatch()) {
+				return;
+			}
+			if (!isMaidInActiveMatchOrMahjong(world, maid)) {
+				return;
+			}
 		}
 		cancelSetter.setCanceled(true);
 		resultSetter.setResult(ActionResult.FAIL);
-		if (!world.isClient && hand == Hand.MAIN_HAND) {
-			long now = System.currentTimeMillis();
-			Long prev = LAST_NOTICE_MS.get(player.getUuid());
-			if (prev == null || (now - prev.longValue()) >= 1500L) {
-				if (LAST_NOTICE_MS.size() > 512) {
-					LAST_NOTICE_MS.clear();
-				}
-				LAST_NOTICE_MS.put(player.getUuid(), Long.valueOf(now));
-				player.sendMessage(
-						Text.translatable("message.ballsports.maid_gui_disabled_in_match").formatted(Formatting.YELLOW),
-						true);
-			}
-		}
 	}
 
 	private static boolean isMaidInActiveMatchOrMahjong(World world, EntityMaid maid) {

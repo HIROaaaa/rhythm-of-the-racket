@@ -1,5 +1,8 @@
 package io.github.hiroaaaa.ballsports.sport.hockey.item;
 
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
+import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.sport.hockey.Hockey;
@@ -12,6 +15,10 @@ import io.github.hiroaaaa.ballsports.sport.hockey.entity.HockeyPuckEntity;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.FenceGateBlock;
+import net.minecraft.block.SlabBlock;
+import net.minecraft.block.StairsBlock;
+import net.minecraft.block.enums.SlabType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -37,11 +44,42 @@ import java.util.List;
 public final class HockeyRinkBuilderItem extends Item {
     public static final int HALF_LEN = 17;
     public static final int HALF_WID = 10;
+    public static final int SCOREBOARD_IU = 0;
+    public static final int SCOREBOARD_IW = 10;
+    public static final int SCOREBOARD_DY = 3;
+    public static final int RED_GATE_IU = -7;
+    public static final int BLUE_GATE_IU = 6;
+    public static final int SIDELINE_OUTER_IW = 13;
 
     private static final StructureBuilderHelper.Spec BUILD_SPEC = new StructureBuilderHelper.Spec(
-            1, 42, 12, 0, 5, 21, 2, 1,
+            1, 42, 14, 0, 5, 21, 2, 1,
             64, 9.0, 1.4, 9.0,
             0.55F, 1.2F, 0.50F, 1.3F);
+
+    public static StructureBuilderHelper.Spec buildSpec() {
+        return BUILD_SPEC;
+    }
+
+    public static BlockPos scoreboardPos(BlockPos originFloor, boolean alongX) {
+        return rinkPos(originFloor.getX(), originFloor.getY(), originFloor.getZ(),
+                alongX, SCOREBOARD_IU, SCOREBOARD_IW, SCOREBOARD_DY);
+    }
+
+    public static Direction scoreboardFacing(boolean alongX) {
+        return alongX ? Direction.NORTH : Direction.WEST;
+    }
+
+    public static BlockPos redGatePos(BlockPos originFloor, boolean alongX) {
+        return rinkPos(originFloor.getX(), originFloor.getY(), originFloor.getZ(), alongX, RED_GATE_IU, SCOREBOARD_IW, 1);
+    }
+
+    public static BlockPos blueGatePos(BlockPos originFloor, boolean alongX) {
+        return rinkPos(originFloor.getX(), originFloor.getY(), originFloor.getZ(), alongX, BLUE_GATE_IU, SCOREBOARD_IW, 1);
+    }
+
+    public static boolean isPlayerGateIu(int iu) {
+        return iu == RED_GATE_IU || iu == BLUE_GATE_IU;
+    }
 
     public HockeyRinkBuilderItem(Settings settings) {
         super(settings);
@@ -80,10 +118,10 @@ public final class HockeyRinkBuilderItem extends Item {
         int oy = originFloor.getY();
         int oz = originFloor.getZ();
 
-        // Clear volume including 1.10m goal pockets and overhead clearance
+        // Clear volume including 1.10m goal pockets, integrated sideline referee wing, and overhead clearance
         BlockState air = Blocks.AIR.getDefaultState();
         for (int iu = -20; iu <= 19; iu++) {
-            for (int iw = -11; iw <= 10; iw++) {
+            for (int iw = -11; iw <= SIDELINE_OUTER_IW; iw++) {
                 for (int dy = 1; dy <= 5; dy++) {
                     BlockPos p = rinkPos(ox, oy, oz, alongX, iu, iw, dy);
                     if (!world.isAir(p)) {
@@ -105,16 +143,29 @@ public final class HockeyRinkBuilderItem extends Item {
         BlockState boardRed = Hockey.BOARD_BLOCK.getDefaultState().with(HockeyBoardBlock.TRIM, HockeyBoardBlock.Trim.RED);
         BlockState boardBlue = Hockey.BOARD_BLOCK.getDefaultState().with(HockeyBoardBlock.TRIM, HockeyBoardBlock.Trim.BLUE);
         BlockState rail = Blocks.IRON_BARS.getDefaultState();
+        BlockState gate = Blocks.BIRCH_FENCE_GATE.getDefaultState()
+                .with(FenceGateBlock.FACING, scoreboardFacing(alongX))
+                .with(FenceGateBlock.OPEN, Boolean.TRUE);
+        BlockState walkway = Blocks.POLISHED_ANDESITE.getDefaultState();
+        BlockState quartzSlab = Blocks.QUARTZ_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM);
+        BlockState lantern = Blocks.SEA_LANTERN.getDefaultState();
+        BlockState stepPlusU = Blocks.POLISHED_ANDESITE_STAIRS.getDefaultState()
+                .with(StairsBlock.FACING, alongX ? Direction.EAST : Direction.SOUTH);
+        BlockState stepMinusU = Blocks.POLISHED_ANDESITE_STAIRS.getDefaultState()
+                .with(StairsBlock.FACING, alongX ? Direction.WEST : Direction.NORTH);
 
-        // Floor layer: 34x20 exact interior ice + ice sheet under both goal pockets + solid perimeter foundation
+        // Floor layer: 34x20 exact interior ice + goal pockets + perimeter foundation + stepped sideline referee apron
         for (int iu = -20; iu <= 19; iu++) {
-            for (int iw = -11; iw <= 10; iw++) {
+            for (int iw = -11; iw <= SIDELINE_OUTER_IW; iw++) {
                 boolean insideIce = iu >= -17 && iu <= 16 && iw >= -10 && iw <= 9;
                 boolean insidePocketFloor = ((iu == -18 || iu == -19) || (iu == 17 || iu == 18)) && iw >= -2 && iw <= 1;
                 boolean insideBackFoundation = (iu == -20 || iu == 19) && iw >= -3 && iw <= 2;
                 boolean perimeterBoard = (iu >= -18 && iu <= 17 && (iw == -11 || iw == 10))
                         || (iw >= -11 && iw <= 10 && (iu == -18 || iu == 17));
-                if (!insideIce && !insidePocketFloor && !insideBackFoundation && !perimeterBoard) {
+                boolean sidelineApron = (iw == 11 && iu >= -18 && iu <= 17)
+                        || (iw == 12 && iu >= -12 && iu <= 11)
+                        || (iw == 13 && iu >= -6 && iu <= 5);
+                if (!insideIce && !insidePocketFloor && !insideBackFoundation && !perimeterBoard && !sidelineApron) {
                     continue;
                 }
                 BlockPos floor = rinkPos(ox, oy, oz, alongX, iu, iw, 0);
@@ -124,13 +175,15 @@ public final class HockeyRinkBuilderItem extends Item {
                             Block.NOTIFY_LISTENERS);
                 } else if (insidePocketFloor) {
                     StructureBuilderHelper.setBlockIfBreakable(world, floor, icePlain, Block.NOTIFY_LISTENERS);
+                } else if (sidelineApron) {
+                    StructureBuilderHelper.setBlockIfBreakable(world, floor, walkway, Block.NOTIFY_LISTENERS);
                 } else {
                     StructureBuilderHelper.setBlockIfBreakable(world, floor, boardNeutral, Block.NOTIFY_LISTENERS);
                 }
             }
         }
 
-        // 2-block solid opaque boards + 1-block slim iron-bar top rail (flush zero-gap around goal openings)
+        // 2-block solid opaque boards + 1-block slim iron-bar top rail (open scorer's desk window on center sideline)
         for (int iu = -18; iu <= 17; iu++) {
             for (int iw = -11; iw <= 10; iw++) {
                 boolean isSide = (iw == -11 || iw == 10);
@@ -139,12 +192,54 @@ public final class HockeyRinkBuilderItem extends Item {
                     continue;
                 }
                 boolean isGoalOpening = isEnd && iw >= -2 && iw <= 1;
+                boolean isPlayerGate = (iw == SCOREBOARD_IW && isPlayerGateIu(iu));
                 BlockState trimBoard = iu < -6 ? boardRed : (iu > 5 ? boardBlue : boardNeutral);
-                if (!isGoalOpening) {
+                if (isPlayerGate) {
+                    // Walk-through bench gate: players pass smoothly to walkway/stairs/outside while HockeyPhysics seals |w| <= 10.
+                    StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, iw, 1), gate, Block.NOTIFY_LISTENERS);
+                } else if (!isGoalOpening) {
                     StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, iw, 1), trimBoard, Block.NOTIFY_LISTENERS);
                     StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, iw, 2), boardNeutral, Block.NOTIFY_LISTENERS);
                 }
-                StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, iw, 3), rail, Block.NOTIFY_LISTENERS);
+                boolean isScorerWindow = (iw == 10 && iu >= -3 && iu <= 2);
+                if (isScorerWindow) {
+                    if (iu != SCOREBOARD_IU) {
+                        StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, iw, 3), quartzSlab, Block.NOTIFY_LISTENERS);
+                    }
+                } else {
+                    StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, iw, 3), rail, Block.NOTIFY_LISTENERS);
+                }
+            }
+        }
+
+        // Integrated low-profile referee/scorer's box (iu in [-6, 5], iw in [11, 13]) + stepped team bench wings
+        for (int iu = -5; iu <= 4; iu++) {
+            StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, 11, 1), walkway, Block.NOTIFY_LISTENERS);
+            BlockState backTile = (iu == -4 || iu == 3) ? lantern : walkway;
+            StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, 12, 1), backTile, Block.NOTIFY_LISTENERS);
+        }
+        StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, -6, 11, 1), stepPlusU, Block.NOTIFY_LISTENERS);
+        StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, -6, 12, 1), stepPlusU, Block.NOTIFY_LISTENERS);
+        StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, 5, 11, 1), stepMinusU, Block.NOTIFY_LISTENERS);
+        StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, 5, 12, 1), stepMinusU, Block.NOTIFY_LISTENERS);
+        for (int iu = -6; iu <= 5; iu++) {
+            StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, 13, 1), boardNeutral, Block.NOTIFY_LISTENERS);
+            BlockState cap = (iu >= -4 && iu <= 3) ? boardNeutral : quartzSlab;
+            StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, 13, 2), cap, Block.NOTIFY_LISTENERS);
+        }
+        // Symmetric stepped team bench wings matching red/blue zone trim (iu = -7 and 6 remain open exit passages)
+        for (int iu = -12; iu <= -8; iu++) {
+            StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, 12, 1),
+                    iu == -12 ? quartzSlab : boardRed, Block.NOTIFY_LISTENERS);
+            if (iu >= -10 && iu <= -8) {
+                StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, 11, 1), quartzSlab, Block.NOTIFY_LISTENERS);
+            }
+        }
+        for (int iu = 7; iu <= 11; iu++) {
+            StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, 12, 1),
+                    iu == 11 ? quartzSlab : boardBlue, Block.NOTIFY_LISTENERS);
+            if (iu >= 7 && iu <= 9) {
+                StructureBuilderHelper.setBlockIfBreakable(world, rinkPos(ox, oy, oz, alongX, iu, 11, 1), quartzSlab, Block.NOTIFY_LISTENERS);
             }
         }
 
@@ -179,6 +274,15 @@ public final class HockeyRinkBuilderItem extends Item {
                 ((HockeyGoalBlockEntity) LoadedBlocks.entity(world, goalAnchor)).configure(spec, side);
             }
             HockeyGoalBlock.populateHelperParts(world, spec, side, goalAnchor);
+        }
+
+        // Mount and auto-bind the integrated hockey ScoreboardBlock on the center-line scorer's desk
+        BlockPos boardPos = scoreboardPos(originFloor, alongX);
+        StructureBuilderHelper.setBlockIfBreakable(world, boardPos,
+                ModBlocks.SCOREBOARD.getDefaultState().with(ScoreboardBlock.FACING, scoreboardFacing(alongX)),
+                Block.NOTIFY_ALL);
+        if (LoadedBlocks.entity(world, boardPos) instanceof ScoreboardBlockEntity) {
+            ((ScoreboardBlockEntity) LoadedBlocks.entity(world, boardPos)).configureHockey();
         }
 
         // Spawn one ready-to-shoot puck on the center faceoff dot

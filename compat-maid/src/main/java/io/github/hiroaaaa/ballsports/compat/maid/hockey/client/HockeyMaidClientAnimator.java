@@ -44,12 +44,15 @@ public final class HockeyMaidClientAnimator {
     private static final float[] PIVOTS = new float[18];
 
     private static float saveDrop() {
-        if (BLEND_POSE.action != HockeyAnimationState.Action.BUTTERFLY_SAVE
-                && BLEND_POSE.action != HockeyAnimationState.Action.GLOVE_SAVE) return 0;
+        boolean save = BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
+                || BLEND_POSE.action == HockeyAnimationState.Action.GLOVE_SAVE;
+        boolean kneeSlide = BLEND_POSE.action == HockeyAnimationState.Action.CELEB_KNEE_SLIDE;
+        if (!save && !kneeSlide) return 0;
         // The maid rig parents its limbs. Translate the common hip once, preserving custom proportions.
         HockeyAnimationState.computeJointPivots(BLEND_POSE.bodyPitch, BLEND_POSE.bodyYaw, BLEND_POSE.bodyRoll,
                 BLEND_POSE.bodyDropY, 0, 0, JOINTS, PIVOTS);
-        return .82F * (PIVOTS[13] + PIVOTS[16]) * .5F;
+        float scale = kneeSlide ? .62F : .82F;
+        return scale * (PIVOTS[13] + PIVOTS[16]) * .5F;
     }
 
     private static boolean sampleFor(LivingEntity entity) {
@@ -93,25 +96,27 @@ public final class HockeyMaidClientAnimator {
             BLEND_POSE.leftLegPitch *= 0.82F;
         } else {
             HockeyAnimationState.blendCarryAndStrike(CARRY_POSE, null, BLEND_POSE);
+            if (!braking) {
+                float stride = (float) (Math.sin((nowTick + entity.getId()) * .42) * Math.min(1, moveSpeed / 6));
+                BLEND_POSE.rightLegRoll += .25F * Math.max(0, stride);
+                BLEND_POSE.leftLegRoll -= .25F * Math.max(0, -stride);
+                BLEND_POSE.bodyRoll -= .06F * stride;
+            }
         }
         return true;
     }
 
+    // Paused models can be rendered repeatedly without a pose reset. Always sample from bind rotations.
     public static boolean applyToBedrock(BedrockModel<?> model, LivingEntity entity) {
         if (model == null || !sampleFor(entity)) {
             return false;
         }
         HashMap<String, BedrockPart> map = model.getModelMap();
-        boolean activeStrike = BLEND_POSE.action != HockeyAnimationState.Action.NONE;
-        float armBlend = activeStrike ? Math.min(1.0F, 0.55F + BLEND_POSE.weight * 0.45F) : 0.88F;
-        float legBlend = BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
-                ? BLEND_POSE.weight : activeStrike ? Math.min(0.75F, 0.25F + BLEND_POSE.weight * 0.50F) : 0.28F;
-
         BedrockPart root = firstBedrock(map, "Root", "root", "AllBody");
         if (root != null) root.offsetY = saveDrop() / 16;
         BedrockPart rightLeg = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
         BedrockPart leftLeg = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
-        BedrockPart body = firstBedrock(map, "upperBody", "torso", "waist", "body");
+        BedrockPart body = firstBedrock(map, "upperBody", "UpperBody", "UpBody", "torso", "waist", "body", "Body");
         BedrockPart rightArm = model.getRightArm() != null
                 ? model.getRightArm()
                 : firstBedrock(map, "armRight", "RightArm", "rightArm", "right_arm");
@@ -121,33 +126,33 @@ public final class HockeyMaidClientAnimator {
         BedrockPart head = model.getHead() != null ? model.getHead() : firstBedrock(map, "head", "Head");
 
         if (rightLeg != null) {
-            rightLeg.xRot = lerp(rightLeg.xRot, rightLeg.getInitRotX() + BLEND_POSE.rightLegPitch, legBlend);
-            rightLeg.yRot = lerp(rightLeg.yRot, rightLeg.getInitRotY() + BLEND_POSE.rightLegYaw, legBlend);
-            rightLeg.zRot = lerp(rightLeg.zRot, rightLeg.getInitRotZ() + BLEND_POSE.rightLegRoll, legBlend);
+            rightLeg.xRot = rightLeg.getInitRotX() + BLEND_POSE.rightLegPitch;
+            rightLeg.yRot = rightLeg.getInitRotY() + BLEND_POSE.rightLegYaw;
+            rightLeg.zRot = rightLeg.getInitRotZ() + BLEND_POSE.rightLegRoll;
         }
         if (leftLeg != null) {
-            leftLeg.xRot = lerp(leftLeg.xRot, leftLeg.getInitRotX() + BLEND_POSE.leftLegPitch, legBlend);
-            leftLeg.yRot = lerp(leftLeg.yRot, leftLeg.getInitRotY() + BLEND_POSE.leftLegYaw, legBlend);
-            leftLeg.zRot = lerp(leftLeg.zRot, leftLeg.getInitRotZ() + BLEND_POSE.leftLegRoll, legBlend);
+            leftLeg.xRot = leftLeg.getInitRotX() + BLEND_POSE.leftLegPitch;
+            leftLeg.yRot = leftLeg.getInitRotY() + BLEND_POSE.leftLegYaw;
+            leftLeg.zRot = leftLeg.getInitRotZ() + BLEND_POSE.leftLegRoll;
         }
         if (body != null) {
-            body.xRot += BLEND_POSE.bodyPitch;
-            body.yRot += BLEND_POSE.bodyYaw;
-            body.zRot += BLEND_POSE.bodyRoll;
+            body.xRot = body.getInitRotX() + BLEND_POSE.bodyPitch;
+            body.yRot = body.getInitRotY() + BLEND_POSE.bodyYaw;
+            body.zRot = body.getInitRotZ() + BLEND_POSE.bodyRoll;
         }
         if (rightArm != null) {
-            rightArm.xRot = lerp(rightArm.xRot, rightArm.getInitRotX() + BLEND_POSE.rightArmPitch, armBlend);
-            rightArm.yRot = lerp(rightArm.yRot, rightArm.getInitRotY() + BLEND_POSE.rightArmYaw, armBlend);
-            rightArm.zRot = lerp(rightArm.zRot, rightArm.getInitRotZ() + BLEND_POSE.rightArmRoll, armBlend);
+            rightArm.xRot = rightArm.getInitRotX() + BLEND_POSE.rightArmPitch;
+            rightArm.yRot = rightArm.getInitRotY() + BLEND_POSE.rightArmYaw;
+            rightArm.zRot = rightArm.getInitRotZ() + BLEND_POSE.rightArmRoll;
         }
         if (leftArm != null) {
-            leftArm.xRot = lerp(leftArm.xRot, leftArm.getInitRotX() + BLEND_POSE.leftArmPitch, armBlend);
-            leftArm.yRot = lerp(leftArm.yRot, leftArm.getInitRotY() + BLEND_POSE.leftArmYaw, armBlend);
-            leftArm.zRot = lerp(leftArm.zRot, leftArm.getInitRotZ() + BLEND_POSE.leftArmRoll, armBlend);
+            leftArm.xRot = leftArm.getInitRotX() + BLEND_POSE.leftArmPitch;
+            leftArm.yRot = leftArm.getInitRotY() + BLEND_POSE.leftArmYaw;
+            leftArm.zRot = leftArm.getInitRotZ() + BLEND_POSE.leftArmRoll;
         }
         if (BLEND_POSE.hasHeadOverride && head != null) {
-            head.xRot += BLEND_POSE.headPitch;
-            head.yRot += BLEND_POSE.headYaw;
+            head.xRot = head.getInitRotX() + BLEND_POSE.headPitch;
+            head.yRot = head.getInitRotY() + BLEND_POSE.headYaw;
         }
         return true;
     }
@@ -157,16 +162,22 @@ public final class HockeyMaidClientAnimator {
             return false;
         }
         Map<String, AnimatedGeoBone> bones = model.bones();
-        boolean activeStrike = BLEND_POSE.action != HockeyAnimationState.Action.NONE;
-        float armBlend = activeStrike ? Math.min(1.0F, 0.55F + BLEND_POSE.weight * 0.45F) : 0.88F;
-        float legBlend = BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
-                ? BLEND_POSE.weight : activeStrike ? Math.min(0.75F, 0.25F + BLEND_POSE.weight * 0.50F) : 0.28F;
-
         AnimatedGeoBone root = firstGeo(bones, "Root", "root", "AllBody");
+        // Winefox drives the knees and feet independently during running and jumping.
+        // Clear those transforms together with the parent tilt while skating on the ice.
+        if (entity.isOnGround() || inMatch(entity)) {
+            resetRotation(root);
+            resetRotation(bones.get("AllBody"));
+            resetRotation(bones.get("DownBody"));
+            resetRotation(bones.get("RightLowerLeg"));
+            resetRotation(bones.get("LeftLowerLeg"));
+            resetRotation(bones.get("RightFoot"));
+            resetRotation(bones.get("LeftFoot"));
+        }
         if (root != null) root.setPositionY(-saveDrop());
         AnimatedGeoBone rightLeg = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
         AnimatedGeoBone leftLeg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
-        AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "body", "Body", "AllBody");
+        AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "body", "Body");
         AnimatedGeoBone rightArm = firstGeo(bones, "RightArm", "armRight", "rightArm", "right_arm");
         if (rightArm == null) rightArm = model.rightArm();
         AnimatedGeoBone leftArm = firstGeo(bones, "LeftArm", "armLeft", "leftArm", "left_arm");
@@ -179,42 +190,48 @@ public final class HockeyMaidClientAnimator {
             float iy = rightLeg.getInitialSnapshot().rotationValueY;
             float iz = rightLeg.getInitialSnapshot().rotationValueZ;
             rightLeg.setRotation(
-                    lerp(rightLeg.getRotationX(), ix - BLEND_POSE.rightLegPitch, legBlend),
-                    lerp(rightLeg.getRotationY(), iy - BLEND_POSE.rightLegYaw, legBlend),
-                    lerp(rightLeg.getRotationZ(), iz + BLEND_POSE.rightLegRoll, legBlend));
+                    ix - BLEND_POSE.rightLegPitch,
+                    iy - BLEND_POSE.rightLegYaw,
+                    iz + BLEND_POSE.rightLegRoll);
         }
         if (leftLeg != null) {
             float ix = leftLeg.getInitialSnapshot().rotationValueX;
             float iy = leftLeg.getInitialSnapshot().rotationValueY;
             float iz = leftLeg.getInitialSnapshot().rotationValueZ;
             leftLeg.setRotation(
-                    lerp(leftLeg.getRotationX(), ix - BLEND_POSE.leftLegPitch, legBlend),
-                    lerp(leftLeg.getRotationY(), iy - BLEND_POSE.leftLegYaw, legBlend),
-                    lerp(leftLeg.getRotationZ(), iz + BLEND_POSE.leftLegRoll, legBlend));
+                    ix - BLEND_POSE.leftLegPitch,
+                    iy - BLEND_POSE.leftLegYaw,
+                    iz + BLEND_POSE.leftLegRoll);
         }
         if (body != null) {
-            body.addRotation(-BLEND_POSE.bodyPitch, -BLEND_POSE.bodyYaw, BLEND_POSE.bodyRoll);
+            body.setRotation(
+                    body.getInitialSnapshot().rotationValueX - BLEND_POSE.bodyPitch,
+                    body.getInitialSnapshot().rotationValueY - BLEND_POSE.bodyYaw,
+                    body.getInitialSnapshot().rotationValueZ + BLEND_POSE.bodyRoll);
         }
         if (rightArm != null) {
             float ix = rightArm.getInitialSnapshot().rotationValueX;
             float iy = rightArm.getInitialSnapshot().rotationValueY;
             float iz = rightArm.getInitialSnapshot().rotationValueZ;
             rightArm.setRotation(
-                    lerp(rightArm.getRotationX(), ix - BLEND_POSE.rightArmPitch, armBlend),
-                    lerp(rightArm.getRotationY(), iy - BLEND_POSE.rightArmYaw, armBlend),
-                    lerp(rightArm.getRotationZ(), iz + BLEND_POSE.rightArmRoll, armBlend));
+                    ix - BLEND_POSE.rightArmPitch,
+                    iy - BLEND_POSE.rightArmYaw,
+                    iz + BLEND_POSE.rightArmRoll);
         }
         if (leftArm != null) {
             float ix = leftArm.getInitialSnapshot().rotationValueX;
             float iy = leftArm.getInitialSnapshot().rotationValueY;
             float iz = leftArm.getInitialSnapshot().rotationValueZ;
             leftArm.setRotation(
-                    lerp(leftArm.getRotationX(), ix - BLEND_POSE.leftArmPitch, armBlend),
-                    lerp(leftArm.getRotationY(), iy - BLEND_POSE.leftArmYaw, armBlend),
-                    lerp(leftArm.getRotationZ(), iz + BLEND_POSE.leftArmRoll, armBlend));
+                    ix - BLEND_POSE.leftArmPitch,
+                    iy - BLEND_POSE.leftArmYaw,
+                    iz + BLEND_POSE.leftArmRoll);
         }
         if (BLEND_POSE.hasHeadOverride && head != null) {
-            head.addRotation(-BLEND_POSE.headPitch, -BLEND_POSE.headYaw, 0.0F);
+            head.setRotation(
+                    head.getInitialSnapshot().rotationValueX - BLEND_POSE.headPitch,
+                    head.getInitialSnapshot().rotationValueY - BLEND_POSE.headYaw,
+                    head.getInitialSnapshot().rotationValueZ);
         }
         return true;
     }
@@ -232,6 +249,11 @@ public final class HockeyMaidClientAnimator {
         return null;
     }
 
+    private static void resetRotation(AnimatedGeoBone bone) {
+        if (bone != null) bone.setRotation(bone.getInitialSnapshot().rotationValueX,
+                bone.getInitialSnapshot().rotationValueY, bone.getInitialSnapshot().rotationValueZ);
+    }
+
     private static AnimatedGeoBone firstGeo(Map<String, AnimatedGeoBone> map, String... names) {
         if (map == null) {
             return null;
@@ -243,9 +265,5 @@ public final class HockeyMaidClientAnimator {
             }
         }
         return null;
-    }
-
-    private static float lerp(float a, float b, float t) {
-        return a + (b - a) * t;
     }
 }

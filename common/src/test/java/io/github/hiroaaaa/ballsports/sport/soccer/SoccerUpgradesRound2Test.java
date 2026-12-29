@@ -221,7 +221,8 @@ public class SoccerUpgradesRound2Test {
         assertFalse(SoccerClient.shouldGlowTeammate(false, true, 1, 2, SoccerFieldSpec.TEAM_RED, SoccerFieldSpec.TEAM_RED));
         assertFalse(SoccerClient.shouldGlowTeammate(true, false, 1, 2, SoccerFieldSpec.TEAM_RED, SoccerFieldSpec.TEAM_RED));
         assertFalse(SoccerClient.shouldGlowTeammate(true, true, 1, 2, SoccerFieldSpec.TEAM_NONE, SoccerFieldSpec.TEAM_RED));
-        assertNotEquals(SoccerClient.TEAMMATE_GLOW_RED_RGB, SoccerClient.TEAMMATE_GLOW_BLUE_RGB);
+        assertEquals(0xFFFFFF, SoccerClient.TEAMMATE_GLOW_RED_RGB);
+        assertEquals(0xFFFFFF, SoccerClient.TEAMMATE_GLOW_BLUE_RGB);
 
         // Soccer settings page owns closeup, closeup slow-mo, and teammate glow; Global Settings owns none of them.
         SportSettingsEntry soccer = SportSettingsRegistry.bySport(SportType.SOCCER);

@@ -55,7 +55,12 @@ public final class Hockey {
     public static final Identifier SKATE_STATE_CHANNEL = BallSportsMod.id("hockey_skate_state");
     public static final Identifier STAMINA_CONFIG_CHANNEL = BallSportsMod.id("hockey_stamina_cfg");
     public static final Identifier ANIM_STATE_CHANNEL = BallSportsMod.id("hockey_anim_state");
+    public static final Identifier MATCH_HUD_CHANNEL = BallSportsMod.id("hockey_match_hud");
     private static final Identifier SKATE_SPEED_MOD_ID = BallSportsMod.id("hockey_skate_speed");
+
+    public static final byte HUD_PKT_SCORE = 1;
+    public static final byte HUD_PKT_FACEOFF_CUE = 2;
+    public static final byte HUD_PKT_GOAL_CLOSEUP = 3;
 
     public static final byte ACTION_WRIST_SHOT = 1;
     public static final byte ACTION_SLAPSHOT = 2;
@@ -76,6 +81,21 @@ public final class Hockey {
     public static final byte ANIM_POKE_CHECK = 8;
     public static final byte ANIM_HOCKEY_STOP = 9;
     public static final byte ANIM_SLAP_DEMO = 10;
+    public static final byte ANIM_CELEB_HOT_STICK = 13;
+    public static final byte ANIM_CELEB_KNEE_SLIDE = 14;
+    public static final byte ANIM_CELEB_SALUTE = 15;
+    public static final byte ANIM_CELEB_WINDMILL_PUMP = 16;
+
+    public static final byte[] CELEBRATION_ANIMS = new byte[]{
+            ANIM_CELEB_HOT_STICK,
+            ANIM_CELEB_KNEE_SLIDE,
+            ANIM_CELEB_SALUTE,
+            ANIM_CELEB_WINDMILL_PUMP
+    };
+
+    public static byte celebrationAnimAt(int index) {
+        return CELEBRATION_ANIMS[Math.floorMod(index, CELEBRATION_ANIMS.length)];
+    }
 
     public static Block ICE_BLOCK;
     public static Block BOARD_BLOCK;
@@ -126,6 +146,61 @@ public final class Hockey {
         BallSportsServices.PLATFORM.sendToPlayer(player, STAMINA_CONFIG_CHANNEL, buf -> {
             buf.writeBoolean(staminaLimited || game != null);
             buf.writeBoolean(locked);
+            if (game != null) {
+                int side = game.state.find(player.getUuid()).side;
+                for (io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyMatchState.Skater mate : game.state.players) {
+                    if (!mate.human && mate.side == side) buf.writeUuid(mate.id);
+                }
+            }
+        });
+    }
+
+    public static void sendFaceoffCue(ServerPlayerEntity player, int seconds) {
+        if (player == null || !BallSportsServices.PLATFORM.canSendToPlayer(player, MATCH_HUD_CHANNEL)) {
+            return;
+        }
+        BallSportsServices.PLATFORM.sendToPlayer(player, MATCH_HUD_CHANNEL, buf -> {
+            buf.writeByte(HUD_PKT_FACEOFF_CUE);
+            buf.writeVarInt(seconds);
+        });
+    }
+
+    public static void sendMatchHud(ServerPlayerEntity player, boolean active, int red, int blue, int target, byte phaseOrd) {
+        if (player == null || !BallSportsServices.PLATFORM.canSendToPlayer(player, MATCH_HUD_CHANNEL)) {
+            return;
+        }
+        BallSportsServices.PLATFORM.sendToPlayer(player, MATCH_HUD_CHANNEL, buf -> {
+            buf.writeByte(HUD_PKT_SCORE);
+            buf.writeBoolean(active);
+            buf.writeVarInt(red);
+            buf.writeVarInt(blue);
+            buf.writeVarInt(target);
+            buf.writeByte(phaseOrd);
+        });
+    }
+
+    public static void sendGoalCloseup(ServerPlayerEntity player, int scorerId, int puckId, HockeyRinkSpec rink,
+                                       int goalSide, double goalX, double goalY, double goalZ,
+                                       double scorerX, double scorerY, double scorerZ, byte celebAnimId) {
+        if (player == null || rink == null || !BallSportsServices.PLATFORM.canSendToPlayer(player, MATCH_HUD_CHANNEL)) {
+            return;
+        }
+        BallSportsServices.PLATFORM.sendToPlayer(player, MATCH_HUD_CHANNEL, buf -> {
+            buf.writeByte(HUD_PKT_GOAL_CLOSEUP);
+            buf.writeVarInt(scorerId);
+            buf.writeVarInt(puckId);
+            buf.writeDouble(rink.originX);
+            buf.writeDouble(rink.originY);
+            buf.writeDouble(rink.originZ);
+            buf.writeBoolean(rink.alongX);
+            buf.writeByte((byte) goalSide);
+            buf.writeDouble(goalX);
+            buf.writeDouble(goalY);
+            buf.writeDouble(goalZ);
+            buf.writeDouble(scorerX);
+            buf.writeDouble(scorerY);
+            buf.writeDouble(scorerZ);
+            buf.writeByte(celebAnimId);
         });
     }
 
@@ -305,7 +380,7 @@ public final class Hockey {
         BallSportsServices.PLATFORM.registerC2S(ANIM_STATE_CHANNEL, (server, player, buf) -> {
             final byte animId = buf.readByte();
             final float rawIntensity = buf.readFloat();
-            int sweep = buf.isReadable() ? buf.readByte() : 0;
+            if (buf.isReadable()) buf.readByte();
             server.execute(() -> {
                 if (player == null || !player.isAlive() || player.isSpectator()) {
                     return;
@@ -317,7 +392,7 @@ public final class Hockey {
                     return;
                 }
                 float clamped = Math.max(0.0F, Math.min(1.0F, rawIntensity));
-                broadcastAnim(player, animId, clamped, true, true, sweep);
+                broadcastAnim(player, animId, clamped, true, true, 0);
             });
         });
 

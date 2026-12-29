@@ -188,6 +188,17 @@ public abstract class CameraMixin {
 			setRotation(soccerCloseup.yaw, soccerCloseup.pitch);
 			return;
 		}
+		io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyCloseupCamera.CameraOverride hockeyCloseup =
+				io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyCloseupCamera.computeCameraOverride(
+						this.area, this.focusedEntity, getPos(), getYaw(), getPitch(), tickDelta);
+		if (hockeyCloseup != null) {
+			if (hockeyCloseup.forceThirdPerson) {
+				this.thirdPerson = true;
+			}
+			setPos(hockeyCloseup.x, hockeyCloseup.y, hockeyCloseup.z);
+			setRotation(hockeyCloseup.yaw, hockeyCloseup.pitch);
+			return;
+		}
 		BilliardsAimController.CameraTarget target = BilliardsAimController.computeCameraOverride(
 				this.area, this.focusedEntity, this.thirdPerson, getPos(), getYaw(), getPitch());
 		if (target != null) {

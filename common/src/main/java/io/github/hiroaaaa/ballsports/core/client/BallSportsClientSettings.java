@@ -40,6 +40,8 @@ public final class BallSportsClientSettings {
 		public int billiardsMaidDifficulty = 1;
 		public boolean soccerGoalCloseupEnabled = true;
 		public boolean soccerGoalCloseupSlowMoEnabled = true;
+		public boolean hockeyGoalCloseupEnabled = true;
+		public boolean hockeyGoalCloseupSlowMoEnabled = true;
 		public boolean soccerTeammateGlowEnabled = true;
 		public boolean tableRenderCullingEnabled = true;
 		public double tableRenderCullingMultiplier = 1.0D;
@@ -72,6 +74,13 @@ public final class BallSportsClientSettings {
 	static Runnable onDiveDisabled = () -> {};
 	static Runnable onSoccerCloseupDisabled = () -> {};
 	static Runnable onSoccerSlowMoDisabled = () -> {};
+	private static volatile Runnable onHockeyCloseupDisabled = () -> {};
+	private static volatile Runnable onHockeySlowMoDisabled = () -> {};
+
+	public static void setHockeyCloseupCallbacks(Runnable onDisabled, Runnable onSlowMoDisabled) {
+		onHockeyCloseupDisabled = onDisabled != null ? onDisabled : () -> {};
+		onHockeySlowMoDisabled = onSlowMoDisabled != null ? onSlowMoDisabled : () -> {};
+	}
 
 	private BallSportsClientSettings() {
 	}
@@ -336,6 +345,38 @@ public final class BallSportsClientSettings {
 
 	public static void toggleSoccerGoalCloseupSlowMoEnabled() {
 		setSoccerGoalCloseupSlowMoEnabled(!data.soccerGoalCloseupSlowMoEnabled);
+	}
+
+	public static boolean isHockeyGoalCloseupEnabled() {
+		return data.hockeyGoalCloseupEnabled;
+	}
+
+	public static void setHockeyGoalCloseupEnabled(boolean enabled) {
+		data.hockeyGoalCloseupEnabled = enabled;
+		if (!enabled) {
+			onHockeyCloseupDisabled.run();
+		}
+		save();
+	}
+
+	public static void toggleHockeyGoalCloseupEnabled() {
+		setHockeyGoalCloseupEnabled(!data.hockeyGoalCloseupEnabled);
+	}
+
+	public static boolean isHockeyGoalCloseupSlowMoEnabled() {
+		return data.hockeyGoalCloseupSlowMoEnabled;
+	}
+
+	public static void setHockeyGoalCloseupSlowMoEnabled(boolean enabled) {
+		data.hockeyGoalCloseupSlowMoEnabled = enabled;
+		if (!enabled) {
+			onHockeySlowMoDisabled.run();
+		}
+		save();
+	}
+
+	public static void toggleHockeyGoalCloseupSlowMoEnabled() {
+		setHockeyGoalCloseupSlowMoEnabled(!data.hockeyGoalCloseupSlowMoEnabled);
 	}
 
 	public static boolean isSoccerTeammateGlowEnabled() {

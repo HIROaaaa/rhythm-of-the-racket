@@ -1,7 +1,9 @@
 package io.github.hiroaaaa.ballsports.sport.hockey;
 
+import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.*;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyMatchState.*;
+import io.github.hiroaaaa.ballsports.sport.hockey.entity.HockeyPuckEntity;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
@@ -37,7 +39,7 @@ class HockeyMatchTest {
             game.goal(-1);
             assertEquals(goal, game.red);
             assertEquals(0, game.blue);
-            for (int i = 0; i < 50; i++) {
+            for (int i = 0; i < HockeyMatchState.PAUSE; i++) {
                 assertEquals(Phase.GOAL, game.phase);
                 assertFalse(game.advance());
             }
@@ -109,5 +111,32 @@ class HockeyMatchTest {
         assertNull(game.stick.carrierId());
         g.u = -17;
         assertFalse(HockeyGoalkeeperController.crease(g));
+    }
+
+    @Test void puckRecycleBoundaryAndMatchHudLifecycle() {
+        // Free / builder pucks can be recycled when sneaking without a stick, never during active 3v3 match
+        assertTrue(HockeyPuckEntity.canRecycle(false, true, false));
+        assertFalse(HockeyPuckEntity.canRecycle(true, true, false));
+        assertFalse(HockeyPuckEntity.canRecycle(false, false, false));
+        assertFalse(HockeyPuckEntity.canRecycle(false, true, true));
+
+        // Match HUD state transitions cleanly and auto-expires after leaving range or finished linger
+        HockeyClient.MatchHudState hud = new HockeyClient.MatchHudState();
+        assertFalse(hud.active);
+        hud.apply(true, 2, 1, 5, (byte) Phase.LIVE.ordinal());
+        assertTrue(hud.active);
+        assertEquals(2, hud.red);
+        assertEquals(1, hud.blue);
+        assertEquals(5, hud.target);
+        assertEquals(Phase.LIVE.ordinal(), hud.phaseOrd);
+        for (int i = 0; i < 40; i++) hud.tick();
+        assertFalse(hud.active, "HUD must hide after heartbeat stops (leaving rink)");
+
+        hud.apply(true, 5, 3, 5, (byte) Phase.FINISHED.ordinal());
+        assertTrue(hud.active);
+        hud.apply(false, 5, 3, 5, (byte) Phase.FINISHED.ordinal());
+        assertTrue(hud.active, "Final score lingers briefly after finish");
+        for (int i = 0; i < 65; i++) hud.tick();
+        assertFalse(hud.active);
     }
 }

@@ -59,6 +59,43 @@ class HockeyStickControlTest {
     }
 
     @Test
+    void wristTapIsGentleAndFullChargeRetainsTopSpeed() {
+        UUID id = UUID.randomUUID();
+        double previous = 0;
+        for (int ticks = 0; ticks <= HockeyStickState.WRIST_HOLD_MAX_TICKS; ticks++) {
+            HockeyStickState stick = new HockeyStickState();
+            HockeyPhysics.PuckState puck = new HockeyPhysics.PuckState();
+            assertTrue(stick.tryAcquire(id, .95, 0, .05, 1, 0, 100L));
+            float charge = ticks / (float) HockeyStickState.WRIST_HOLD_MAX_TICKS;
+            assertTrue(stick.executeShot(id, false, charge, 1, 0, 0, puck, 100L));
+            assertTrue(puck.speed() > previous);
+            if (ticks <= 1) assertTrue(puck.speed() < 7);
+            previous = puck.speed();
+        }
+        assertEquals(32, previous, 1e-5);
+    }
+
+    @Test
+    void slapshotAndWristShotReleaseStraightAlongLookVectorWithoutSweepBias() {
+        UUID id = UUID.randomUUID();
+        double[] angles = new double[]{0.0, 0.35, -0.7, 2.1};
+        for (int i = 0; i < angles.length; i++) {
+            double fu = Math.cos(angles[i]);
+            double fw = Math.sin(angles[i]);
+            for (boolean slap : new boolean[]{false, true}) {
+                HockeyStickState stick = new HockeyStickState();
+                HockeyPhysics.PuckState puck = new HockeyPhysics.PuckState();
+                assertTrue(stick.tryAcquire(id, fu * 0.95, fw * 0.95, 0.05, fu, fw, 50L));
+                assertTrue(stick.executeShot(id, slap, 0.85F, fu, fw, 0.0, puck, 50L));
+                double horiz = Math.hypot(puck.vu, puck.vw);
+                assertTrue(horiz > 10.0);
+                assertEquals(fu, puck.vu / horiz, 1.0e-5, "Shot must launch strictly along look u");
+                assertEquals(fw, puck.vw / horiz, 1.0e-5, "Shot must launch strictly along look w");
+            }
+        }
+    }
+
+    @Test
     void wristSlapshotPassSaucerDekeAndPokeCheckBehaveWithinSpec() {
         UUID attacker = UUID.randomUUID();
         UUID defender = UUID.randomUUID();
@@ -66,7 +103,7 @@ class HockeyStickControlTest {
         HockeyPhysics.PuckState puck = new HockeyPhysics.PuckState();
         puck.setPosition(0.95, 0.045, 0.0);
 
-        // Wrist shot (flat, 22..32 m/s)
+        // Wrist shot (flat, 5..32 m/s)
         assertTrue(st.tryAcquire(attacker, 0.95, 0.0, 0.05, 1.0, 0.0, 100L));
         assertTrue(st.executeShot(attacker, false, 0.5F, 1.0, 0.0, 0.0, puck, 100L));
         double wristSpd = puck.speed();
