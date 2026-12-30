@@ -34,7 +34,7 @@ final class TurnRules {
     int cap() { return 1 + (crossbow ? 2 : 0) + (redstone ? 1 : 0) + (horde ? 1 : 0); }
 
     void onPlay(int actor, boolean sensed) {
-        if (++played[actor] % 2 == 0 && sensed) vibration[actor] = Math.min(3, vibration[actor] + 1);
+        if (++played[actor] == 3 && sensed) vibration[actor] = Math.min(3, vibration[actor] + 1);
     }
 
     void finish() {

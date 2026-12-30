@@ -125,7 +125,10 @@ final class LegalActions {
             if (v.skill) continue;
             if (v.trait == CREEPER && self.charge > 0 && s.distance == 1) add(BLAST, -1, i);
             if (v.trait == WARDEN && i != me) {
-                for (int n = 2; n <= s.vibration; n++) add(SONIC, -1, i, -1, n);
+                if (s.vibration >= 2) {
+                    for (Card cost : v.hand) add(SONIC, cost.instance, i, -1, 2);
+                }
+                if (s.vibration >= 3) add(SONIC, -1, i, -1, 3);
             }
             if (v.trait == VILLAGER && i != me && s.size > 0 && !v.hand.isEmpty()) add(TRADE, -1, i);
             if (v.trait == ENDERMAN) {

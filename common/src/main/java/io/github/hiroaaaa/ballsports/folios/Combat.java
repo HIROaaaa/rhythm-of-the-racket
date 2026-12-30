@@ -163,7 +163,6 @@ final class Combat {
         s.charge = 0;
         g.event(active ? "detonate" : "passive", seat, target);
         if (active) {
-            clearHand(s);
             lose(seat, s.hp);
             scheduleRescue(seat);
         }

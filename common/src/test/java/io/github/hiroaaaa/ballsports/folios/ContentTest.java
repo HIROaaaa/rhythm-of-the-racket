@@ -90,7 +90,7 @@ class ContentTest {
         decline(Window.MILK);
         assertEquals(Window.PLAY, v().window);
         assertEquals(0, v().handSize(next));
-        assertEquals(1, v().vibration(me));
+        assertEquals(0, v().vibration(me));
         assertEquals(1, g.log().events().stream().filter(e -> e.type.equals("counter")).count());
     }
 
@@ -116,10 +116,12 @@ class ContentTest {
         doAction(CHARGE);
         assertEquals(2, v().at(me).charge);
         assertEquals(0, b.rules.played[me]);
+        assertEquals(1, v().hand.size());
         play(give(me, ENCHANT), me);
         decline(Window.MILK);
         act(a -> a.kind == DETONATE && a.target == next);
         assertEquals(next, v().target);
+        assertEquals(1, v().handSize(me));
         assertEquals(0, v().hp(next));
         assertEquals(0, v().hp(me));
         for (int i = 0; i < 4; i++) pass();
@@ -129,6 +131,7 @@ class ContentTest {
         doAction(PLAY);
         assertTrue(v().at(me).spent);
         assertEquals(1, v().hp(me));
+        assertEquals(1, v().handSize(me));
         assertFalse(v().alive(next));
     }
 
@@ -147,9 +150,19 @@ class ContentTest {
 
     @Test void sonicIgnoresArmorAndDistance() {
         start(WARDEN, WITCH, ZOMBIE);
+        b.rules.vibration[far] = 2;
+        g.equip(far, get(PLATE));
+        assertFalse(v().legal().stream().anyMatch(a -> a.kind == SONIC));
+        Card cost = give(me, BLOCK);
+        act(a -> a.kind == SONIC && a.option == 2 && a.card == cost.instance);
+        assertEquals(3, v().hp(far));
+        assertEquals(0, v().vibration(far));
+        assertTrue(v().hand.isEmpty());
+        assertFalse(v().legal().stream().anyMatch(a -> a.kind == SONIC));
+        start(WARDEN, WITCH, ZOMBIE);
         b.rules.vibration[far] = 3;
         g.equip(far, get(PLATE));
-        act(a -> a.kind == SONIC && a.option == 3);
+        act(a -> a.kind == SONIC && a.option == 3 && a.card == -1);
         assertEquals(2, v().hp(far));
         assertEquals(0, v().vibration(far));
         assertFalse(v().legal().stream().anyMatch(a -> a.kind == SONIC));
@@ -224,6 +237,7 @@ class ContentTest {
 
     @Test void skeletonPiercesAndTridentRewardsRangedHit() {
         start(SKELETON, WITCH, WARDEN);
+        assertEquals(4, v().at(me).maxHealth);
         g.equip(far, get(PLATE));
         play(give(me, TRIDENT), me);
         play(give(me, ATTACK), far);
@@ -499,7 +513,7 @@ class ContentTest {
         play(give(me, MILK), far);
         decline(Window.MILK);
         assertEquals(1, v().at(far).charge);
-        assertEquals(1, v().vibration(me));
+        assertEquals(0, v().vibration(me));
     }
 
     @Test void chestAndHungerAndMountedRange() {
@@ -572,6 +586,10 @@ class ContentTest {
         give(next, MILK);
         Card strike = give(next, ATTACK);
         Card chest = give(next, CHEST);
+        Card pearl = give(next, PEARL);
+        Card chest2 = give(next, CHEST);
+        Card pearl2 = give(next, PEARL);
+        Card heal = give(next, HEALING);
         b.draw.add(extract(c -> c.ore == Ore.REDSTONE));
         pass();
         doAction(PLAY);
@@ -584,14 +602,24 @@ class ContentTest {
         assertEquals(0, v().vibration(next));
         play(chest, next);
         decline(Window.MILK);
+        assertEquals(0, v().vibration(next));
+        play(pearl, next);
+        decline(Window.MILK);
+        assertEquals(1, v().vibration(next));
+        play(chest2, next);
+        decline(Window.MILK);
+        play(pearl2, next);
+        decline(Window.MILK);
+        play(heal, next);
+        decline(Window.MILK);
         assertEquals(1, v().vibration(next));
     }
 
-    @Test void roundsFourAndSevenAdvanceDimensionsWithoutShuffle() {
+    @Test void roundsFiveAndEightAdvanceDimensionsWithoutShuffle() {
         start(VILLAGER, WITCH, WARDEN);
-        for (int round = 1; round <= 7; round++) {
-            assertEquals(round >= 7 ? END : round >= 4 ? NETHER : OVERWORLD, v().dimension);
-            if (round == 7) {
+        for (int round = 1; round <= 8; round++) {
+            assertEquals(round >= 8 ? END : round >= 5 ? NETHER : OVERWORLD, v().dimension);
+            if (round == 8) {
                 for (int i = 0; i < 4; i++) assertEquals(v().at(i).maxHealth, v().hp(i));
             }
             for (int seat = 0; seat < 4; seat++) {
@@ -602,6 +630,24 @@ class ContentTest {
         assertEquals(END, v().dimension);
         assertEquals(0, g.log().events().stream().filter(e -> e.type.equals("shuffle")).count());
         for (int i = 0; i < 4; i++) assertEquals(v().at(i).maxHealth - 1, v().hp(i));
+    }
+
+    @Test void creeperChargeShufflesEmptyDeckAndDetonateSelfRescues() {
+        start(CREEPER, WARDEN, WITCH);
+        Card cost = give(me, BLOCK);
+        Card apple = give(me, APPLE);
+        leave(0);
+        act(a -> a.kind == CHARGE && a.card == cost.instance);
+        assertEquals(1, v().at(me).charge);
+        assertEquals(2, v().hand.size());
+        assertEquals(NETHER, v().dimension);
+        act(a -> a.kind == DETONATE && a.target == next);
+        assertEquals(Window.RESCUE, v().window);
+        assertEquals(me, g.actor());
+        play(apple, me);
+        assertEquals(1, v().hp(me));
+        assertEquals(1, v().hand.size());
+        assertEquals(2, v().hp(next));
     }
 
     @Test void endermanStealUsesOnlyOneCostAndNoVibration() {

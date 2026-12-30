@@ -45,6 +45,7 @@ final class Skills {
         switch (a.kind) {
             case CHARGE:
                 s.charge++;
+                g.draw(seat, 1);
                 break;
             case BLAST:
                 s.charge--;

@@ -202,8 +202,8 @@ public final class FolioMatch {
     private void advanceDimension() {
         FolioContent.Dimension next;
         if (b.config.progression == MatchConfig.Progression.STANDARD) {
-            int stage = (shuffles >= 2 || b.rules.round >= 7) ? 2
-                    : (shuffles >= 1 || b.rules.round >= 4) ? 1 : 0;
+            int stage = (shuffles >= 2 || b.rules.round >= 8) ? 2
+                    : (shuffles >= 1 || b.rules.round >= 5) ? 1 : 0;
             next = FolioContent.Dimension.values()[Math.max(b.dimension.ordinal(), stage)];
         } else {
             next = b.config.progression == MatchConfig.Progression.END_ONLY ? END : OVERWORLD;

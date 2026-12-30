@@ -93,13 +93,14 @@ public final class BasicAi {
         }
         if (v.window != ResolverStack.Window.PLAY) return score;
         if (v.trait == CREEPER && !self.spent) {
-            if (a.kind == Action.Kind.CHARGE && self.charge == 1) return 65 - value(card);
+            boolean safe = self.has(TOTEM) || v.hand.stream().anyMatch(x -> x.is(APPLE));
+            if (a.kind == Action.Kind.CHARGE) return (self.charge == 1 ? 65 : 42) - value(card);
             if (a.kind == Action.Kind.BLAST && self.hp > 1 && v.hp(t) > 1) return -1;
             if (a.kind == Action.Kind.PLAY && card.is(PEARL) && self.charge == 2 && !v.pearl) return 70;
             if (a.kind == Action.Kind.DETONATE && !v.ally(t) && self.charge == 2 && !v.at(t).has(TOTEM)
-                    && (friends > 1 || self.has(TOTEM))) return 42 + v.hp(t);
+                    && (friends > 1 || safe)) return (safe ? 58 : 42) + v.hp(t);
         }
-        if (a.kind == Action.Kind.PLAY && self.played % 2 == 1 && self.vibration < 3) {
+        if (a.kind == Action.Kind.PLAY && self.played == 2 && self.vibration < 3) {
             for (int i = 0; i < 4; i++) {
                 if (!v.ally(i) && v.alive(i) && v.at(i).trait == WARDEN) {
                     if (card.is(PEARL) || card.is(ENCHANT)) {
@@ -170,17 +171,18 @@ public final class BasicAi {
                 if (!friend || v.at(t).has(TOTEM)) return -1;
                 return self.hp > v.incoming || self.has(TOTEM) || v.hp(t) <= v.incoming ? 20 : -1;
             case PUNCH: return 18 - cost;
-            case CHARGE: return 15 - cost;
+            case CHARGE: return 26 - cost;
             case BLAST:
                 return friend || (self.charge == 1 && v.hp(t) > 1 && self.hp > 1) ? -1 : 24 + focus(t);
             case DETONATE:
                 if (friend) return -1;
                 if (v.window == ResolverStack.Window.PASSIVE) return 40 + focus(t);
                 int dmg = self.charge == 2 ? 5 : 2 + self.charge;
-                if (v.at(t).has(TOTEM) || v.hp(t) > dmg || (friends == 1 && enemies > 1)) return -1;
-                return self.has(TOTEM) || self.hp == 1 || (friends > 1 && enemies == 1)
-                        || (friends > 1 && self.charge == 2) ? 8 + focus(t) : -1;
-            case SONIC: return friend ? -1 : 35 + focus(t) + (v.hp(t) > 1 ? a.option : -a.option);
+                boolean safe = self.has(TOTEM) || v.hand.stream().anyMatch(x -> x.is(APPLE));
+                if (v.at(t).has(TOTEM) || v.hp(t) > dmg || (!safe && friends == 1 && enemies > 1)) return -1;
+                return safe || self.hp == 1 || (friends > 1 && enemies == 1)
+                        || (friends > 1 && self.charge == 2) ? (safe ? 34 : 16) + focus(t) : -1;
+            case SONIC: return friend ? -1 : (a.option == 3 ? 42 : 13 - cost) + focus(t);
             case MOVE:
                 if (v.ally(a.option) || !friend) return -1;
                 return 36 + value(visible.get(a.other)) - cost;

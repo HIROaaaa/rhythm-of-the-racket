@@ -118,7 +118,7 @@ class FolioMatchTest {
         FolioMatch g = fixture(1, false, CREEPER, APPLE, ATTACK, ATTACK, ATTACK, APPLE, APPLE);
         int a = g.actor(), b = (a + 1) % 4;
         g.submit(new Action(Action.Kind.DETONATE, a, -1, b), PLAYER);
-        assertEquals(0, current(g).handSize(a));
+        assertEquals(6, current(g).handSize(a));
         assertEquals(-1, current(g).hp(b));
         assertEquals(0, current(g).hp(a));
         card(g, 4, b);
@@ -127,6 +127,7 @@ class FolioMatchTest {
         assertEquals(0, current(g).vibration(b));
         for (int i = 0; i < 4; i++) pass(g);
         assertFalse(current(g).alive(a));
+        assertEquals(0, current(g).handSize(a));
         assertEquals(1, current(g).hp(b));
     }
 
@@ -137,7 +138,7 @@ class FolioMatchTest {
         card(g, 1, a);
         for (int i = 0; i < 4; i++) pass(g);
         assertEquals(PLAY, current(g).window);
-        assertEquals(1, current(g).vibration(a));
+        assertEquals(0, current(g).vibration(a));
         assertEquals(6, g.log().events().stream().filter(e -> e.action != null).count());
     }
 
@@ -198,10 +199,16 @@ class FolioMatchTest {
         assertTrue(rules.tryPersonalSkill(2, guard));
         assertEquals(2, rules.round);
         rules.onPlay(1, true);
-        rules.onPlay(2, true);
-        rules.finish();
         rules.onPlay(1, true);
         assertEquals(0, rules.vibration[1]);
+        rules.onPlay(1, true);
+        assertEquals(1, rules.vibration[1]);
+        for (int i = 0; i < 3; i++) rules.onPlay(1, true);
+        assertEquals(1, rules.vibration[1]);
+        rules.onPlay(2, true);
+        rules.finish();
+        rules.onPlay(2, true);
+        assertEquals(0, rules.vibration[2]);
         assertEquals(1, rules.cap());
     }
 

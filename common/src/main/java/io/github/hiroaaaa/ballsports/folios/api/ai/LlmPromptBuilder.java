@@ -35,7 +35,9 @@ public final class LlmPromptBuilder {
         if (!v.preview.isEmpty()) cards(out, "\npreview", v.preview);
         out.append("\nindex=KIND(seat,card,target,secondCard,option). -1 means none. ")
                 .append("ARRANGE: take card, return secondCard first, option is top count. ")
-                .append("MOVE: option is origin. SONIC/SUPPLY: option is cost (SUPPLY other=1 draws 2). MILK: 1 charge, 2 vibration, 3 coin.");
+                .append("MOVE: option is origin. SONIC: option is vibration cost (2 discards card). ")
+                .append("CHARGE: discards card, draws 1; DETONATE keeps hand. ")
+                .append("SUPPLY: option is cost (other=1 draws 2). MILK: 1 charge, 2 vibration, 3 coin.");
         List<Action> actions = v.legal();
         for (int i = 0; i < actions.size(); i++) out.append('\n').append(i).append('=').append(actions.get(i));
         return out.toString();
