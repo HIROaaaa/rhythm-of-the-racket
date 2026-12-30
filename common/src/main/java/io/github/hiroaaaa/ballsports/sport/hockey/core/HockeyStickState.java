@@ -60,6 +60,10 @@ public final class HockeyStickState {
     private long lastPokeTick = -1000L;
     private long lastShotTick = -1000L;
     private UUID lastShooter;
+    // lastShooter also covers passes and must survive pickups for the stick cooldown.
+    private UUID shotInFlight;
+
+    public UUID shotInFlight() { return shotInFlight; }
     private int lastDekeSide = 1;
     private boolean goalLocked;
 
@@ -76,6 +80,7 @@ public final class HockeyStickState {
 
     public void reset() {
         this.carrierId = null;
+        shotInFlight = null;
         blockedUntil.clear();
         this.goalLocked = false;
     }
@@ -122,6 +127,7 @@ public final class HockeyStickState {
         if (!canAcquire(id, now)) return false;
         previousU = Double.NaN;
         handlePhase = 0;
+        shotInFlight = null;
         carrierId = id;
         return true;
     }
@@ -140,6 +146,7 @@ public final class HockeyStickState {
         }
         previousU = Double.NaN;
         handlePhase = 0;
+        shotInFlight = null;
         this.carrierId = playerId;
         return true;
     }
@@ -227,6 +234,7 @@ public final class HockeyStickState {
         puck.vy = speed * Math.sin(rad);
         puck.vw = fw * horiz;
         puck.onIce = elevDeg <= 1.2;
+        shotInFlight = playerId;
         puck.spinYawPerSec = (float) (isSlapshot ? 560.0 : 320.0);
         lastShooter = playerId;
         lastShotTick = nowTick;
@@ -315,6 +323,7 @@ public final class HockeyStickState {
         double fLen = Math.hypot(faceU, faceW);
         double fu = fLen > 1.0e-5 ? faceU / fLen : 1.0;
         double fw = fLen > 1.0e-5 ? faceW / fLen : 0.0;
+        shotInFlight = null;
         puck.vu = fu * POKE_IMPULSE_SPEED;
         puck.vw = fw * POKE_IMPULSE_SPEED;
         puck.vy = 0.0;

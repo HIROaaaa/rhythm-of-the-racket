@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.hockey;
 
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
+import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.*;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyMatchState.*;
@@ -175,6 +176,7 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
         private final LivingEntity[] actors = new LivingEntity[6];
         private int carried, passes, banks, slaps, saves, gloves, drops, hudSyncTicks, celebrationCounter;
         private boolean bankPending;
+        private final HockeyVoice voices;
 
         public byte nextCelebrationAnim() {
             return Hockey.celebrationAnimAt(celebrationCounter++);
@@ -205,6 +207,13 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
             state = new HockeyMatchState(players, board.getTargetPoints(), world.getRandom().nextLong(),
                     ball.stick(), ball.simulation());
             keeper = new HockeyGoalkeeperController(state);
+            Set<UUID> participants = new HashSet<>();
+            for (Skater p : players) if (p.human) participants.add(p.id);
+            voices = new HockeyVoice(state, p -> {
+                Entity actor = world.getEntity(p.id);
+                return actor != null && actor.isAlive() && !actor.isSilent();
+            }, (p, line) -> MaidNewVoice.emit(world, world.getEntity(p.id), line, null,
+                    false, true, participants), new Random());
             if (resume) {
                 state.red = board.getScoreA();
                 state.blue = board.getScoreB();
@@ -262,6 +271,7 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
                 syncPlayers();
             }
             if (state.phase == Phase.FACEOFF) {
+                voices.countdown(now);
                 if (state.remaining % 20 == 0) faceoffCue(state.remaining / 20);
                 for (int i = 0; i < 6; i++) position(actors[i], state.players[i], state.remaining == 60);
             }
@@ -272,6 +282,7 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
             Phase previous = state.phase;
             if (!state.advance()) {
                 if (state.phase == Phase.FINISHED) {
+                    voices.finish(now);
                     board.hockeyScore(state.red, state.blue, true);
                     syncMatchHud(true);
                     tell(Text.translatable("gui.ballsports.scoreboard.winner", board.getWinnerName()));
@@ -310,11 +321,13 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
                     p.fw = r.vecToLocalW(-Math.sin(yaw), Math.cos(yaw));
                 }
             }
+            UUID previousCarrier = state.stick.carrierId();
             if (maids != null) maids.think(state, now);
             for (int i = 0; i < 6; i++) {
                 Skater p = state.players[i];
                 if (!p.human) {
                     maids.move(actors[i], p, r);
+                    voices.release(now, p, previousCarrier);
                     if (p.animation == Hockey.ANIM_SLAP_STRIKE) slaps++;
                     if (p.animation == Hockey.ANIM_WRIST_SHOT || p.animation == Hockey.ANIM_SLAP_STRIKE
                             || p.animation == Hockey.ANIM_PASS || p.animation == Hockey.ANIM_SAUCER_PASS
@@ -331,7 +344,9 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
                             p.animation == Hockey.ANIM_SLAP_WINDUP || p.animation == Hockey.ANIM_HOCKEY_STOP, false, 0);
                 }
             }
+            voices.beforePossession();
             state.possession(now);
+            voices.possession(now);
             if (state.stick.carrierId() != null) {
                 carried++;
                 bankPending = false;
@@ -355,6 +370,7 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
 
         public void afterPhysics() {
             if (keeper.saved == null) return;
+            voices.save(world.getTime(), keeper.saved);
             bankPending = false;
             if (keeper.action == HockeyGoalkeeperController.BUTTERFLY) saves++;
             else gloves++;
@@ -364,7 +380,9 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
 
         public Text score(int end, String speed) {
             bankPending = false;
+            boolean live = state.phase == Phase.LIVE;
             state.goal(end);
+            if (live) voices.goal(world.getTime(), end);
             board.hockeyScore(state.red, state.blue, false);
             syncMatchHud(true);
             Entity scorer = state.lastTouch == null ? null : world.getEntity(state.lastTouch);
