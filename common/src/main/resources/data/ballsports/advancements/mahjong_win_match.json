@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:mahjong_riichi_or_win",
+	"display": {
+		"icon": {
+			"item": "ballsports:mahjong_parlor_builder"
+		},
+		"title": {
+			"translate": "advancement.pingpong.mahjong_win_match.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.mahjong_win_match.desc"
+		},
+		"frame": "goal",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"won": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

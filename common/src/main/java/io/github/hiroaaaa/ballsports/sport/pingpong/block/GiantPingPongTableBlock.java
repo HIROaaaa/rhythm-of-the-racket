@@ -147,6 +147,7 @@ public class GiantPingPongTableBlock extends Block {
 			for (int v = 0; v < WIDTH; v++) {
 				int vb = vBandFor(v);
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) continue;
 				Block targetBlock = (u == CENTER_U && v == CENTER_V)
 						? ModBlocks.GIANT_PINGPONG_CORE
 						: ModBlocks.GIANT_PINGPONG_TABLE;
@@ -177,6 +178,7 @@ public class GiantPingPongTableBlock extends Block {
 		for (int u = 0; u < LENGTH; u++) {
 			for (int v = 0; v < WIDTH; v++) {
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) return null;
 				if (!world.isInBuildLimit(p) || !world.getBlockState(p).isReplaceable()) {
 					return null;
 				}
@@ -244,6 +246,7 @@ public class GiantPingPongTableBlock extends Block {
 			for (int u = 0; u < LENGTH; u++) {
 				for (int v = 0; v < WIDTH; v++) {
 					BlockPos p = posFor(origin, alongX, u, v);
+					if (!world.isChunkLoaded(p)) continue;
 					if (!p.equals(brokenPos) && isGiantTablePart(world.getBlockState(p))) {
 						world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
 					}
@@ -267,11 +270,17 @@ public class GiantPingPongTableBlock extends Block {
 		}
 		boolean alongX = state != null && state.contains(ALONG_X) ? state.get(ALONG_X) : true;
 		int minX = pos.getX();
-		while (isGiantTablePart(world.getBlockState(new BlockPos(minX - 1, pos.getY(), pos.getZ())))) {
+		for (int i = 1; i < (alongX ? LENGTH : WIDTH); i++) {
+			BlockPos next = new BlockPos(minX - 1, pos.getY(), pos.getZ());
+			if (!world.isChunkLoaded(next)) return null;
+			if (!isGiantTablePart(world.getBlockState(next))) break;
 			minX--;
 		}
 		int minZ = pos.getZ();
-		while (isGiantTablePart(world.getBlockState(new BlockPos(pos.getX(), pos.getY(), minZ - 1)))) {
+		for (int i = 1; i < (alongX ? WIDTH : LENGTH); i++) {
+			BlockPos next = new BlockPos(pos.getX(), pos.getY(), minZ - 1);
+			if (!world.isChunkLoaded(next)) return null;
+			if (!isGiantTablePart(world.getBlockState(next))) break;
 			minZ--;
 		}
 		BlockPos origin = new BlockPos(minX, pos.getY(), minZ);

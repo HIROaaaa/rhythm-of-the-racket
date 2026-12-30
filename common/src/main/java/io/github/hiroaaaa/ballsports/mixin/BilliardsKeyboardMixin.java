@@ -18,13 +18,19 @@ public class BilliardsKeyboardMixin {
 	private void ballsports$consumePlacementArrow(long window, int key, int scancode, int action, int modifiers,
 												 CallbackInfo ci) {
 		MinecraftClient client = MinecraftClient.getInstance();
+		if (window==client.getWindow().getHandle() && action!=GLFW.GLFW_RELEASE
+				&& io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.onKey(client,key,action)) {
+			ci.cancel();
+			return;
+		}
 		if (key == GLFW.GLFW_KEY_ESCAPE) {
 			if (action == GLFW.GLFW_PRESS && window == client.getWindow().getHandle()
 					&& client.currentScreen == null && BattingClient.active()) BattingClient.leaveForMenu(client);
 			return;
 		}
 		if (action != GLFW.GLFW_RELEASE && window == client.getWindow().getHandle()
-				&& (BilliardsAimController.onPowerKey(client, key)
+				&& (BilliardsAimController.onMissDecisionKey(client, key)
+					|| BilliardsAimController.onPowerKey(client, key)
 					|| BilliardsAimController.onPlacementArrow(client, key, action == GLFW.GLFW_PRESS))) {
 			KeyBinding.setKeyPressed(InputUtil.fromKeyCode(key, scancode), false);
 			ci.cancel();

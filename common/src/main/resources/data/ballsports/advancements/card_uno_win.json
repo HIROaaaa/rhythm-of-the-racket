@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:card_landlord_win",
+	"display": {
+		"icon": {
+			"item": "ballsports:card_table"
+		},
+		"title": {
+			"translate": "advancement.pingpong.card_uno_win.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.card_uno_win.desc"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"won": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

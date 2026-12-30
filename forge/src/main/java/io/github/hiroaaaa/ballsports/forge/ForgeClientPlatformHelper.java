@@ -30,17 +30,27 @@ import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.util.Identifier;
+import com.mojang.blaze3d.systems.RenderSystem;
+import io.github.hiroaaaa.ballsports.core.client.HudPriority;
+import net.minecraftforge.client.ForgeHooksClient;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
-import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RenderGuiEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import io.github.hiroaaaa.ballsports.core.client.GameHotkeyIsolator;
+import io.github.hiroaaaa.ballsports.core.client.ThirdPartyHudSuppressor;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.client.event.ViewportEvent;
+import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -56,7 +66,6 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	private static final ModelIdentifier PADDLE_MODEL = new ModelIdentifier("ballsports", "pingpong_paddle", "inventory");
 	private static final ModelIdentifier CUSTOM_PADDLE_MODEL = new ModelIdentifier("ballsports", "custom_pingpong_paddle", "inventory");
 	private static final ModelIdentifier BADMINTON_RACKET_MODEL = new ModelIdentifier("ballsports", "badminton_racket", "inventory");
-	private static final ModelIdentifier MAID_BADMINTON_RACKET_MODEL = new ModelIdentifier("ballsports", "maid_badminton_racket", "inventory");
 
 	private static final List<Supplier<Block>> CUTOUT_BLOCKS = new ArrayList<Supplier<Block>>();
 	private static final List<KeyBinding> KEY_BINDINGS = new ArrayList<KeyBinding>();
@@ -75,12 +84,62 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 			return;
 		}
 		busInitialized = true;
+		// Register all lifecycle listeners together, before wiring gameplay events.
 		modBus.addListener(ForgeClientPlatformHelper::onClientSetup);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterRenderers);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterKeyMappings);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterItemColors);
-		modBus.addListener(ForgeClientPlatformHelper::onRegisterGuiOverlays);
 		modBus.addListener(ForgeClientPlatformHelper::onModifyBakingResult);
+		MinecraftForge.EVENT_BUS.addListener((ViewportEvent.ComputeCameraAngles event) -> {
+			if (event.getCamera().getFocusedEntity() == MinecraftClient.getInstance().player) {
+				if (!event.getCamera().isThirdPerson()) {
+					float dip = VolleyClient.dip((float) event.getPartialTick());
+					if (dip > 0) event.setRoll(event.getRoll() + Math.signum(VolleyClient.cameraYaw()) * 4 * dip);
+				}
+				float soccerRoll = io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera
+						.subtleRollDeg((float) event.getPartialTick());
+				if (Math.abs(soccerRoll) > 1.0e-3F) {
+					event.setRoll(event.getRoll() + soccerRoll);
+				}
+			}
+		});
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiOverlayEvent.Pre.class,
+				ForgeClientPlatformHelper::onRenderGuiLayerPre);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiEvent.Pre.class,
+				ForgeClientPlatformHelper::onRenderGuiPreHighest);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, RenderGuiEvent.Pre.class,
+				ForgeClientPlatformHelper::onRenderGuiPreLowest);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiEvent.Post.class,
+				ForgeClientPlatformHelper::onRenderGuiPostHighest);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, RenderGuiEvent.Post.class,
+				ForgeClientPlatformHelper::onRenderGuiPost);
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, TickEvent.RenderTickEvent.class,
+				event -> {
+					if (event.phase == TickEvent.Phase.END) ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
+				});
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,
+				net.minecraftforge.client.event.ScreenEvent.KeyPressed.Pre.class, event -> {
+					MinecraftClient mc = MinecraftClient.getInstance();
+					if (GameHotkeyIsolator.onScreenKeyPressed(mc, event.getScreen(),
+							event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
+						event.setCanceled(true);
+					}
+				});
+		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,
+				net.minecraftforge.client.event.ScreenEvent.KeyReleased.Pre.class, event -> {
+					MinecraftClient mc = MinecraftClient.getInstance();
+					if (GameHotkeyIsolator.onScreenKeyReleased(mc, event.getScreen(),
+							event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
+						event.setCanceled(true);
+					}
+				});
+		MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+			GameHotkeyIsolator.reset();
+			ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
+		});
+		MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
+			if (event.phase == TickEvent.Phase.END) ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
+		});
 	}
 
 	@SuppressWarnings("deprecation")
@@ -113,8 +172,49 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		}
 	}
 
-	private static void onRegisterGuiOverlays(RegisterGuiOverlaysEvent event) {
-		event.registerAboveAll("ballsports_hud", (gui, graphics, partialTick, width, height) -> {
+	private static void onRenderGuiLayerPre(RenderGuiOverlayEvent.Pre event) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (ThirdPartyHudSuppressor.shouldCancelLayer(mc, event.getOverlay().id().getNamespace())) {
+			event.setCanceled(true);
+		}
+	}
+
+	private static void onRenderGuiPreHighest(RenderGuiEvent.Pre event) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		ThirdPartyHudSuppressor.beginFrame(mc);
+		ThirdPartyHudSuppressor.beginHideGuiBracket(mc);
+	}
+
+	private static void onRenderGuiPreLowest(RenderGuiEvent.Pre event) {
+		ThirdPartyHudSuppressor.endHideGuiBracket(MinecraftClient.getInstance());
+	}
+
+	private static void onRenderGuiPostHighest(RenderGuiEvent.Post event) {
+		ThirdPartyHudSuppressor.beginHideGuiBracket(MinecraftClient.getInstance());
+	}
+
+	private static void onRenderGuiPost(RenderGuiEvent.Post event) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		ThirdPartyHudSuppressor.endHideGuiBracket(mc);
+		if (HUD_CALLBACKS.isEmpty() || !io.github.hiroaaaa.ballsports.core.client.BallSportsClient.hasVisibleModHud(mc)) {
+			return;
+		}
+		final DrawContext graphics = event.getGuiGraphics();
+		final float partialTick = event.getPartialTick();
+		final float z = HudPriority.resolveTopmostZ(ForgeHooksClient.getGuiFarPlane());
+		HudPriority.renderTopmost(z, new HudPriority.RenderStateOps() {
+			@Override public void flush() { graphics.draw(); }
+			@Override public void pushPose() { graphics.getMatrices().push(); }
+			@Override public void translateZ(float dz) { graphics.getMatrices().translate(0.0F, 0.0F, dz); }
+			@Override public boolean isDepthTestEnabled() { return GL11.glIsEnabled(GL11.GL_DEPTH_TEST); }
+			@Override public boolean isDepthMaskEnabled() { return GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK); }
+			@Override public void setDepthTest(boolean enabled) {
+				if (enabled) RenderSystem.enableDepthTest();
+				else RenderSystem.disableDepthTest();
+			}
+			@Override public void setDepthMask(boolean write) { RenderSystem.depthMask(write); }
+			@Override public void popPose() { graphics.getMatrices().pop(); }
+		}, () -> {
 			for (int i = 0; i < HUD_CALLBACKS.size(); i++) {
 				HUD_CALLBACKS.get(i).accept(graphics, partialTick);
 			}
@@ -143,11 +243,6 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		if (badmintonRacket != null) {
 			models.put(BADMINTON_RACKET_MODEL, new BadmintonRacketBakedModel(badmintonRacket, true));
 			BallSportsMod.LOGGER.info("[ballsports] Forge 羽毛球拍模型已替换为 3D 烘焙模型（badminton_racket）");
-		}
-		BakedModel maidBadmintonRacket = models.get(MAID_BADMINTON_RACKET_MODEL);
-		if (maidBadmintonRacket != null) {
-			models.put(MAID_BADMINTON_RACKET_MODEL, new BadmintonRacketBakedModel(maidBadmintonRacket, false));
-			BallSportsMod.LOGGER.info("[ballsports] Forge 女仆羽毛球拍模型已替换为 3D 烘焙模型（maid_badminton_racket）");
 		}
 	}
 
@@ -205,6 +300,24 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 						io.github.hiroaaaa.ballsports.forge.client.ForgeXiangqiTableRenderer::new);
 				return;
 			}
+			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.BILLIARDS_TABLE_BLOCK_ENTITY) {
+				event.registerBlockEntityRenderer(
+						(BlockEntityType<io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity>) resolved,
+						io.github.hiroaaaa.ballsports.forge.client.ForgeBilliardsTableRenderer::new);
+				return;
+			}
+			if (resolved == io.github.hiroaaaa.ballsports.core.registry.ModBlocks.MAHJONG_TABLE_BLOCK_ENTITY) {
+				event.registerBlockEntityRenderer(
+						(BlockEntityType<io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity>) resolved,
+						io.github.hiroaaaa.ballsports.forge.client.ForgeMahjongTableRenderer::new);
+				return;
+			}
+			if (resolved == io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.MACHINE_TYPE) {
+				event.registerBlockEntityRenderer(
+						(BlockEntityType<io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlockEntity>) resolved,
+						io.github.hiroaaaa.ballsports.forge.client.ForgeMoleRouletteRenderer::new);
+				return;
+			}
 			event.registerBlockEntityRenderer(resolved, factory);
 		});
 	}
@@ -253,6 +366,16 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	@Override
 	public void registerClientDisconnect(Runnable handler) {
 		MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> handler.run());
+	}
+
+	@Override
+	public void registerWorldRenderAfterTranslucent(
+			BiConsumer<net.minecraft.client.util.math.MatrixStack, net.minecraft.util.math.Vec3d> handler) {
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.client.event.RenderLevelStageEvent event) -> {
+			if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+				handler.accept(event.getPoseStack(), event.getCamera().getPos());
+			}
+		});
 	}
 
 	@Override

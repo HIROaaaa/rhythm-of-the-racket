@@ -136,20 +136,24 @@ public class BadmintonCourtBlock extends Block {
 			for (int v = 0; v < WIDTH; v++) {
 				int vb = vBandFor(v);
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) continue;
 				Block target = (u == CENTER_U && v == CENTER_V)
 						? ModBlocks.BADMINTON_CORE
 						: ModBlocks.BADMINTON_COURT;
-				world.setBlockState(p, target.getDefaultState()
+				io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+						world, p, target.getDefaultState()
 						.with(ALONG_X, alongX)
 						.with(U_BAND, ub)
 						.with(V_BAND, vb), setFlags);
 				if (u == CENTER_U) {
 					int post = v == 0 ? 1 : (v == WIDTH - 1 ? 2 : 0);
-					world.setBlockState(p.up(), ModBlocks.BADMINTON_NET.getDefaultState()
+					io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+							world, p.up(), ModBlocks.BADMINTON_NET.getDefaultState()
 							.with(BadmintonNetBlock.ALONG_X, alongX)
 							.with(BadmintonNetBlock.POST, post)
 							.with(BadmintonNetBlock.UPPER, false), setFlags);
-					world.setBlockState(p.up(2), ModBlocks.BADMINTON_NET.getDefaultState()
+					io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+							world, p.up(2), ModBlocks.BADMINTON_NET.getDefaultState()
 							.with(BadmintonNetBlock.ALONG_X, alongX)
 							.with(BadmintonNetBlock.POST, post)
 							.with(BadmintonNetBlock.UPPER, true), setFlags);
@@ -171,6 +175,7 @@ public class BadmintonCourtBlock extends Block {
 		for (int u = 0; u < LENGTH; u++) {
 			for (int v = 0; v < WIDTH; v++) {
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) return null;
 				BlockState st = world.getBlockState(p);
 				if (!world.isInBuildLimit(p) || !st.isReplaceable() || !st.getFluidState().isEmpty()) {
 					return null;
@@ -239,6 +244,7 @@ public class BadmintonCourtBlock extends Block {
 			for (int u = 0; u < LENGTH; u++) {
 				for (int v = 0; v < WIDTH; v++) {
 					BlockPos p = posFor(origin, alongX, u, v);
+					if (!world.isChunkLoaded(p)) continue;
 					if (isCourtPart(world.getBlockState(p))) {
 						world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
 					}
@@ -259,13 +265,13 @@ public class BadmintonCourtBlock extends Block {
 	}
 
 	private static BlockPos findCoreNear(World world, BlockPos floorPos) {
-		if (world.getBlockState(floorPos).isOf(ModBlocks.BADMINTON_CORE)) {
+		if (world.isChunkLoaded(floorPos) && world.getBlockState(floorPos).isOf(ModBlocks.BADMINTON_CORE)) {
 			return floorPos;
 		}
 		for (int dx = -(LENGTH - 1); dx <= LENGTH - 1; dx++) {
 			for (int dz = -(LENGTH - 1); dz <= LENGTH - 1; dz++) {
 				BlockPos cand = floorPos.add(dx, 0, dz);
-				if (world.getBlockState(cand).isOf(ModBlocks.BADMINTON_CORE)) {
+				if (world.isChunkLoaded(cand) && world.getBlockState(cand).isOf(ModBlocks.BADMINTON_CORE)) {
 					return cand;
 				}
 			}

@@ -19,7 +19,7 @@ class CardStageTest {
         for (int seats = 0; seats <= 10; seats++) {
             final int n = seats;
             boolean dealer = game == ELEVEN_POINTS || game == BLACKJACK;
-            boolean legal = dealer ? n >= 3 && n <= 7 : game == DOU_DIZHU ? n == 3 || n == 4 || n == 6 : n >= 2 && n <= 8;
+            boolean legal = dealer ? n >= 3 && n <= 7 : game == DOU_DIZHU ? n == 3 || n == 4 || n == 6 : n >= 2 && n <= (game.board()?4:8);
             assertEquals(legal, game.accepts(n));
             if (!legal) {
                 assertThrows(IllegalArgumentException.class, () -> game.layout(n));
@@ -75,7 +75,7 @@ class CardStageTest {
 
     @Test void settingsPersistForEachGame() {
         CardRules r = new CardRules();
-        for (int i=0;i<6;i++) {
+        for (int i=0;i<CardRules.Game.values().length;i++) {
             r.cycle(3);
             r.cycle(2);
             r.cycle(0);
@@ -89,10 +89,10 @@ class CardStageTest {
         copy.read(tag);
         assertTrue(copy.wagering());
         assertEquals(2,copy.multiplier());
-        for (int i=0;i<6;i++) {
+        for (int i=0;i<CardRules.Game.values().length;i++) {
             assertEquals(r.game(),copy.game());
             assertEquals(r.seats(),copy.seats());
-            assertEquals(r.value(r.game().options()[0]),copy.value(copy.game().options()[0]));
+            for (CardRules.Rule option:r.game().options()) assertEquals(r.value(option),copy.value(option));
             copy.cycle(0);
             r.cycle(0);
         }

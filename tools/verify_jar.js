@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * 产物自检：读 build/libs/Rhythm-of-the-Racket-<version>-*.jar（支持指定路径或版本），核对
- *   ① fabric.mod.json / mods.toml / neoforge.mods.toml 里的 version 与期望一致；
+ *   ① META-INF/mods.toml 里的 version 与期望一致；
  *   ② jar 里确实含本轮新增的符号（防止"改了源码但产物是旧的"这类假成功）；
  *   ③ 是否还残留被删掉的旧符号；
- *   ④ class 字节码 major version（52 = Java 8，M5 之后必须保持 52）。
+ *   ④ common 与 Forge 入口的字节码版本（Java 8 / Java 17）。
  *
  * 【为什么要这个脚本】本机 gradle 在增量构建下会把 jar 大小压得很接近，
  * 光看"BUILD SUCCESSFUL + 文件存在"无法区分新旧产物（1.6.0 与 1.7.0 都是 95081 字节）。
@@ -89,22 +89,14 @@ const check = (label, ok, detail) => {
 const bytes = fs.readFileSync(jar);
 console.log(`=== 产物自检 ${path.basename(jar)}（${bytes.length} 字节）===`);
 
-// ① 元数据 version 校验（兼容 Fabric / Forge / NeoForge）
-const fmj = readZipEntry(jar, 'fabric.mod.json');
-const modsToml = readZipEntry(jar, loader === 'forge' ? 'META-INF/mods.toml' : 'META-INF/neoforge.mods.toml');
+// ① Only Forge metadata describes this release, even if another descriptor is bundled.
+const modsToml = readZipEntry(jar, 'META-INF/mods.toml');
 check('当前加载器元数据存在', !!modsToml);
-if (fmj) {
-  const text = fmj.toString('utf8');
-  const m = /"version"\s*:\s*"([^"]+)"/.exec(text);
-  const got = m ? m[1] : '(未找到)';
-  check('fabric.mod.json 版本号与期望一致', got === version, `jar=${path.basename(jar)} / 内嵌 v${got}`);
-} else if (modsToml) {
+if (modsToml) {
   const text = modsToml.toString('utf8');
-  const m = /version\s*=\s*"([^"]+)"/.exec(text);
+  const m = /^\s*version\s*=\s*"([^"]+)"/m.exec(text);
   const got = m ? m[1] : '(未找到)';
   check('mods.toml 版本号与期望一致', got === version, `jar=${path.basename(jar)} / 内嵌 v${got}`);
-} else {
-  check('元数据文件存在', false);
 }
 
 const DEFAULT_CLASS = 'io/github/hiroaaaa/ballsports/sport/pingpong/entity/PingPongBallEntity.class';
@@ -163,13 +155,14 @@ for (const spec of expectAbsent) {
   checkAbsent(spec);
 }
 
-// ④ 字节码版本（1.20.1 common 为 Java 8 = 52；1.21+ 为 Java 21 = 65）
-if (entityClass && entityClass.length > 8) {
-  const major = entityClass.readUInt16BE(6);
-  const expectMajor = /mc1\.21/.test(path.basename(jar)) ? 65 : 52;
-  const expectLabel = expectMajor === 65 ? 'Java 21' : 'Java 8';
-  check(`class 字节码 major version = ${expectMajor}（${expectLabel}）`, major === expectMajor, `实测 ${major}`);
+// ④ common targets Java 8, while Forge and optional integrations use Java 17.
+function checkMajor(label, cls, expected) {
+  const major = cls && cls.length >= 8 && cls.readUInt32BE(0) === 0xcafebabe
+    ? cls.readUInt16BE(6) : null;
+  check(`${label} major version = ${expected}`, major === expected, `实测 ${major ?? '类缺失或损坏'}`);
 }
+checkMajor('common (Java 8)', entityClass, 52);
+checkMajor('Forge (Java 17)', readZipEntry(jar, 'io/github/hiroaaaa/ballsports/forge/BallSportsForge.class'), 61);
 
 console.log(`\n===== ${fails === 0 ? '产物自检通过 ✅' : fails + ' 项异常 ❌'} =====`);
 process.exit(fails === 0 ? 0 : 1);

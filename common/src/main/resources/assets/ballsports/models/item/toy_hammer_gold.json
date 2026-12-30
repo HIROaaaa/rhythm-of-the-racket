@@ -1,0 +1,7 @@
+{
+  "parent": "ballsports:item/toy_hammer_red",
+  "textures": {
+    "hammer": "ballsports:item/toy_hammer_gold",
+    "particle": "ballsports:item/toy_hammer_gold"
+  }
+}

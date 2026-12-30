@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:root",
+	"display": {
+		"icon": {
+			"item": "ballsports:card_table"
+		},
+		"title": {
+			"translate": "advancement.pingpong.monopoly_estate.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.monopoly_estate.desc"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"acquired": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

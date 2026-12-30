@@ -84,7 +84,6 @@ class MahjongAutoDiscardTest {
         MahjongRule[] rules = new MahjongRule[]{
             new SichuanRule(),
             new RiichiRule(),
-            new RiichiRule(true),
             new McrRule(),
             new HongKongRule(3, 8)
         };
@@ -289,5 +288,112 @@ class MahjongAutoDiscardTest {
         for (int s = 0; s < 4; s++) {
             assertFalse(gOpen.isAutoDiscard(s));
         }
+    }
+
+    @Test
+    void testSpiritRiichiAutoDiscardAndSafetyInterrupts() {
+        MahjongGame game = new MahjongGame(new RiichiRule(true));
+        game.skills().select(0, io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill.SPIRIT_SAFEGUARD);
+        game.skills().select(1, io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill.CLEAR_MIRROR);
+        game.skills().select(2, io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill.CLEAR_MIRROR);
+        game.skills().select(3, io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill.CLEAR_MIRROR);
+        game.startRound(new Random(6060L), 0, 27, 0);
+        assertTrue(game.applyAction(PlayerAction.draw(0)).isAccepted());
+
+        // 1) Declaring Riichi in Spirit Riichi automatically enables auto-tsumokiri once accepted.
+        PlayerHand h0 = game.getHand(0);
+        h0.clear();
+        for (int t : new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 19, 20, 13, 13}) {
+            h0.addClosedTile(t);
+        }
+        forceDrawnTile(h0, 26); // discard 9p(26) -> waits on 1p(18) / 4p(21)
+        assertTrue(game.applyAction(PlayerAction.riichi(0, 26)).isAccepted());
+        while (game.getPhase() == GamePhase.WAIT_ACTION) {
+            for (int s = 0; s < 4; s++) if (game.isWaitingForAction(s)) game.applyAction(PlayerAction.pass(s));
+        }
+        assertTrue(game.isRiichi(0));
+        assertTrue(game.isAutoDiscard(0), "Spirit Riichi declaration must automatically enable auto-discard");
+
+        // Advance to seat 0 draw -> non-winning tile auto-tsumogiris preserving tenpai.
+        while (!(game.getPhase() == GamePhase.DRAW && game.getCurrentSeat() == 0)) {
+            if (game.getPhase() == GamePhase.DRAW) game.applyAction(PlayerAction.draw(game.getCurrentSeat()));
+            else if (game.getPhase() == GamePhase.DISCARD) {
+                int cs = game.getCurrentSeat();
+                for (PlayerAction a : game.getLegalActionsForSeat(cs)) {
+                    if (a.getType() == ActionType.DISCARD) {
+                        assertTrue(game.applyAction(a).isAccepted());
+                        break;
+                    }
+                }
+            } else if (game.getPhase() == GamePhase.WAIT_ACTION) {
+                for (int s = 0; s < 4; s++) if (game.isWaitingForAction(s)) game.applyAction(PlayerAction.pass(s));
+            }
+        }
+        assertTrue(game.applyAction(PlayerAction.draw(0)).isAccepted());
+        int safeDraw = 25; // 8p (not a win tile)
+        forceDrawnTile(h0, safeDraw);
+        PlayerAction autoCut = game.decideAutoDiscardAction(0);
+        assertNotNull(autoCut);
+        assertEquals(ActionType.DISCARD, autoCut.getType());
+        assertEquals(safeDraw, autoCut.getTile());
+
+        // 2) Tsumo draw MUST immediately pause (return null) instead of auto-playing HU.
+        forceDrawnTile(h0, 18); // 1p -> Tsumo
+        assertEquals(null, game.decideAutoDiscardAction(0), "Spirit Riichi auto-discard must pause on Tsumo");
+
+        // 3) Concealed Kong (AN_GANG) opportunity MUST pause (return null).
+        h0.clear();
+        for (int t : new int[]{0, 0, 0, 3, 4, 5, 6, 7, 8, 19, 20, 13, 13}) {
+            h0.addClosedTile(t);
+        }
+        forceDrawnTile(h0, 0); // 4th 1m -> AN_GANG legal
+        assertEquals(null, game.decideAutoDiscardAction(0), "Spirit Riichi auto-discard must pause on AN_GANG");
+
+        // 4) Opponent winning discard (Ron) MUST pause (return null) in WAIT_ACTION.
+        assertTrue(game.applyAction(PlayerAction.discard(0, 0)).isAccepted());
+        while (game.getPhase() == GamePhase.WAIT_ACTION) {
+            for (int s = 0; s < 4; s++) if (game.isWaitingForAction(s)) game.applyAction(PlayerAction.pass(s));
+        }
+        assertTrue(game.applyAction(PlayerAction.draw(1)).isAccepted());
+        h0.clear();
+        for (int t : new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 19, 20, 13, 13}) {
+            h0.addClosedTile(t);
+        }
+        forceDrawnTile(game.getHand(1), 18); // 1p
+        assertTrue(game.applyAction(PlayerAction.discard(1, 18)).isAccepted());
+        if (game.getPhase() == GamePhase.WAIT_ACTION && game.isWaitingForAction(0)) {
+            assertEquals(null, game.decideAutoDiscardAction(0), "Spirit Riichi auto-discard must pause on Ron");
+        }
+
+        // 5) Spirit Safeguard deal-in danger warning MUST immediately pause (return null).
+        MahjongGame gWarn = new MahjongGame(new RiichiRule(true));
+        gWarn.skills().select(0, io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill.SPIRIT_SAFEGUARD);
+        for (int s = 1; s < 4; s++) gWarn.skills().select(s, io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill.CLEAR_MIRROR);
+        gWarn.startRound(new Random(7070L), 0, 27, 0);
+        assertTrue(gWarn.applyAction(PlayerAction.draw(0)).isAccepted());
+        gWarn.getHand(1).clear();
+        for (int t : new int[]{1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 18}) {
+            gWarn.getHand(1).addClosedTile(t);
+        }
+        gWarn.setRiichiForTest(1, true);
+        // Damaten seat 0 holding dangerous 1p(18) with tenpai shape & auto-discard enabled:
+        gWarn.getHand(0).clear();
+        for (int t : new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 19, 20, 13, 13}) {
+            gWarn.getHand(0).addClosedTile(t);
+        }
+        gWarn.getHand(0).setDrawnTile(18);
+        assertTrue(gWarn.setAutoDiscard(0, true).isAccepted());
+        gWarn.skills().onDiscardPhaseStart(0, 1);
+        assertTrue((gWarn.skills().dangerMask(0) & (1L << 18)) != 0L);
+        assertEquals(null, gWarn.decideAutoDiscardAction(0),
+                "Spirit Riichi auto-discard must immediately pause on Spirit Safeguard deal-in warning");
+
+        // 6) Activating a skill immediately clears auto-discard and keeps score+pot conserved.
+        gWarn.skills().onAfterDiscard(0, 18); // clear warning for clean activation check
+        assertTrue(gWarn.setAutoDiscard(0, true).isAccepted());
+        assertTrue(gWarn.tryActivateSkill(0, -1, -1, -1));
+        assertFalse(gWarn.isAutoDiscard(0));
+        assertEquals(4 * gWarn.getRule().getInitialScore(),
+                Arrays.stream(gWarn.getScoresCopy()).sum() + gWarn.getPot());
     }
 }

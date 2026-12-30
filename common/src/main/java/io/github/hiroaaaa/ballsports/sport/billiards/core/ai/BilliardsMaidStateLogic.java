@@ -3,7 +3,6 @@ package io.github.hiroaaaa.ballsports.sport.billiards.core.ai;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsCueGeometry;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.BilliardsStanceLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
-import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.DoublesTurnTracker;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.MatchPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.PlayerSeat;
 
@@ -345,8 +344,12 @@ public final class BilliardsMaidStateLogic {
 			ticks = 0;
 		}
 
-		/** Only the transition onto the contact frame authorizes a shot. */
 		public boolean advance(boolean settled, boolean aligned) {
+			return advance(settled, aligned, BilliardsDifficulty.EXTREME);
+		}
+
+		/** Difficulty affects lining up, but never shortens the visible stroke. */
+		public boolean advance(boolean settled, boolean aligned, BilliardsDifficulty difficulty) {
 			if (phase == Phase.IDLE) return false;
 			if (phase == Phase.FOLLOW_THROUGH) {
 				if (++ticks >= phase.duration) reset();
@@ -356,9 +359,10 @@ public final class BilliardsMaidStateLogic {
 				walk();
 				return false;
 			}
-			if (++ticks < phase.duration) return false;
+			int duration = phase.duration + (phase == Phase.ALIGNING ? 2 * (difficulty.aimTicks - 1) : 0);
+			if (++ticks < duration) return false;
 			if (phase == Phase.ALIGNING && !aligned) {
-				ticks = phase.duration;
+				ticks = duration;
 				return false;
 			}
 			phase = Phase.values()[phase.ordinal() + 1];

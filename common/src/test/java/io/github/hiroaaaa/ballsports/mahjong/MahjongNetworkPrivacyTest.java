@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,7 +54,9 @@ class MahjongNetworkPrivacyTest {
                     assertEquals(mirror ? g.getStandardShanten(0) : -2, view.shanten());
                     assertEquals(mirror, view.recommendation() >= 0);
                     assertEquals(active, view.skillAvailable());
-                    assertEquals(active ? 1 : 0, view.charges());
+                    assertEquals(active ? 3 : 0, view.charges());
+                    assertEquals(viewer == 0 ? g.skills().feedback(0) : 0, view.skillFeedback());
+                    assertEquals(viewer == 0 ? g.skills().effectTile(0) : -1, view.effectTile());
                     assertEquals(0, buf.readableBytes());
                 } finally {
                     buf.release();
@@ -62,6 +65,35 @@ class MahjongNetworkPrivacyTest {
         }
     }
 
+
+    @Test
+    void reforgeFeedbackNeverRevealsTheIncomingTileToRivalsOrSpectators() {
+        MahjongGame g = new MahjongGame(new RiichiRule(true));
+        g.skills().select(0, MahjongSkill.ANVIL_REFORGE);
+        for (int i = 1; i < 4; i++) g.skills().select(i, MahjongSkill.TWIN_PATROL);
+        g.startRound(529L);
+        g.applyAction(PlayerAction.draw(0));
+        assertTrue(g.tryActivateSkill(0, 13, -1, -1));
+        assertNotEquals(0, g.skills().feedback(0));
+        int incoming = g.getHand(0).getDrawnTile();
+        assertTrue(incoming >= 0);
+        boolean[] occupied = {true, true, true, true};
+        for (int viewer = -1; viewer < 4; viewer++) {
+            PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+            try {
+                S2CMahjongTableSyncPacket.createForSeat(BlockPos.ORIGIN, g, viewer, 3, "NORMAL",
+                    occupied, occupied, new String[]{"A","B","C","D"}, false).write(buf);
+                MahjongClientView view = S2CMahjongTableSyncPacket.read(buf).getView();
+                assertEquals(viewer == 0 ? g.skills().feedback(0) : 0, view.skillFeedback());
+                assertEquals(viewer == 0 ? incoming : -1, view.effectTile());
+                assertEquals(viewer == 0 ? 2 : 0, view.charges());
+                assertFalse(view.skillAvailable());
+                assertEquals(0, buf.readableBytes());
+            } finally {
+                buf.release();
+            }
+        }
+    }
 
     @Test
     void testSyncPacketMasksOpponentClosedTilesAndDarkKong() {

@@ -41,7 +41,9 @@ class AllMaidTabletopStartTest {
         assertTrue(MahjongSeatAccess.isAllFourMaids(occupied, allAi));
         assertTrue(MahjongSeatAccess.canStart(occupied, allAi, false, GamePhase.INIT));
         assertFalse(MahjongSeatAccess.isAllFourMaids(new boolean[]{true, true, true, false}, allAi));
-        assertFalse(MahjongSeatAccess.canStart(new boolean[]{true, true, true, false}, allAi, false, GamePhase.INIT));
+        // Empty seats may now start directly with virtual AI fill.
+        assertTrue(MahjongSeatAccess.canStart(new boolean[]{true, true, true, false}, allAi, false, GamePhase.INIT));
+        assertTrue(MahjongSeatAccess.canStart(new boolean[]{false, false, false, false}, allAi, false, GamePhase.INIT));
 
         MahjongWageringSession wager = new MahjongWageringSession();
         wager.beginMatch(allAi, MahjongWageringSession.DEFAULT_TARGET_HANDS);

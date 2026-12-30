@@ -7,13 +7,17 @@ import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardScreenHandler;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
+import java.util.function.BiFunction;
 
 /**
  * 记分牌配置与比赛控制界面：
@@ -24,6 +28,12 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 	private static final int TAB_MATCH = 0;
 	private static final int TAB_TIMERS = 1;
 	private static final int TAB_STAMINA = 2;
+
+	private static volatile BiFunction<Screen, ScoreboardBlockEntity, Screen> soccerLineupOpener;
+
+	public static void setSoccerLineupOpener(BiFunction<Screen, ScoreboardBlockEntity, Screen> opener) {
+		soccerLineupOpener = opener;
+	}
 
 	private ButtonWidget sportTypeBtn;
 	private ButtonWidget modeBtn;
@@ -47,6 +57,16 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 	private ButtonWidget targetPointsBtn;
 	private ButtonWidget clearNoRulesBtn;
 	private ButtonWidget skipIntermissionBtn;
+	private ButtonWidget soccerLineupBtn;
+	private ButtonWidget soccerRecallBtn;
+	private ButtonWidget soccerResetBallBtn;
+	private ButtonWidget soccerClearBtn;
+	private TextFieldWidget soccerDurationField;
+	private ButtonWidget soccerDurationMinusBtn;
+	private ButtonWidget soccerDurationPlusBtn;
+	private ButtonWidget soccerDurationApplyBtn;
+	private int lastSyncedSoccerDuration = -1;
+	private boolean wasSoccerDurationFocused = false;
 
 	private boolean showAutoRulesPage = false;
 	private int rulesTab = TAB_MATCH;
@@ -101,6 +121,8 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 			ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
 			if (board != null && board.isBilliardsMode()) {
 				sendAction(24);
+			} else if (board != null && board.hasTeamLineup()) {
+				sendAction(27);
 			} else {
 				this.showAutoRulesPage = true;
 				refreshButtons();
@@ -150,6 +172,38 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.billiardsBindBtn = this.addDrawableChild(ButtonWidget.builder(
 				Text.translatable("gui.ballsports.scoreboard.billiards_bind"), b -> sendAction(26))
 				.dimensions(left + 154, top + 158, 136, 16).build());
+
+		this.soccerLineupBtn = this.addDrawableChild(ButtonWidget.builder(
+				Text.translatable("gui.ballsports.scoreboard.soccer_lineup"), b -> openSoccerLineup())
+				.dimensions(left + 14, top + 158, 72, 16).build());
+		this.soccerRecallBtn = this.addDrawableChild(ButtonWidget.builder(
+				Text.translatable("gui.ballsports.scoreboard.soccer_recall"), b -> sendAction(28))
+				.dimensions(left + 89, top + 158, 64, 16).build());
+		this.soccerResetBallBtn = this.addDrawableChild(ButtonWidget.builder(
+				Text.translatable("gui.ballsports.scoreboard.soccer_reset_ball"), b -> sendAction(29))
+				.dimensions(left + 156, top + 158, 66, 16).build());
+		this.soccerClearBtn = this.addDrawableChild(ButtonWidget.builder(
+				Text.translatable("gui.ballsports.scoreboard.clear_teams"), b -> sendAction(20))
+				.dimensions(left + 225, top + 158, 65, 16).build());
+
+		// 足球自定义比赛时长输入控件（30 ~ 3600 秒）
+		this.soccerDurationField = this.addDrawableChild(new TextFieldWidget(
+				this.textRenderer, left + 52, top + 97, 52, 15,
+				Text.translatable("gui.ballsports.scoreboard.soccer_duration_input")));
+		this.soccerDurationField.setMaxLength(4);
+		this.soccerDurationField.setTextPredicate(ScoreboardScreen::isDigitsOnly);
+		this.soccerDurationMinusBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("-30s"),
+				b -> stepSoccerDuration(-30))
+				.dimensions(left + 156, top + 96, 34, 16).build());
+		this.soccerDurationPlusBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("+30s"),
+				b -> stepSoccerDuration(30))
+				.dimensions(left + 192, top + 96, 34, 16).build());
+		this.soccerDurationApplyBtn = this.addDrawableChild(ButtonWidget.builder(
+				Text.translatable("gui.ballsports.scoreboard.soccer_duration_apply"),
+				b -> commitSoccerDurationInput())
+				.dimensions(left + 229, top + 96, 61, 16).build());
+		this.lastSyncedSoccerDuration = -1;
+		this.wasSoccerDurationFocused = false;
 
 		// 规则分页顶部 3 标签
 		this.tabMatchBtn = this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.rules.tab.match"), b -> {
@@ -231,6 +285,62 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		ModNetworking.sendScoreboardAction(this.handler.getBoardPos(), action);
 	}
 
+	private void openSoccerLineup() {
+		ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
+		BiFunction<Screen, ScoreboardBlockEntity, Screen> opener = soccerLineupOpener;
+		if (board != null && board.hasTeamLineup() && opener != null && this.client != null) {
+			commitSoccerDurationInput();
+			Screen next = opener.apply(this, board);
+			if (next != null) {
+				this.client.setScreen(next);
+			}
+		}
+	}
+
+	public static boolean isDigitsOnly(String s) {
+		if (s == null) return false;
+		for (int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if (c < '0' || c > '9') return false;
+		}
+		return true;
+	}
+
+	private void stepSoccerDuration(int deltaSec) {
+		ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
+		if (board == null || !board.isSoccerMode() || board.isMatchActiveOrIntermission()) {
+			return;
+		}
+		int base = ScoreboardBlockEntity.parseSoccerDurationSeconds(
+				this.soccerDurationField != null ? this.soccerDurationField.getText() : null,
+				board.getSoccerDurationSeconds());
+		int next = ScoreboardBlockEntity.clampSoccerDurationSeconds(base + deltaSec);
+		if (this.soccerDurationField != null) {
+			this.soccerDurationField.setText(String.valueOf(next));
+		}
+		this.lastSyncedSoccerDuration = next;
+		ModNetworking.sendScoreboardRule(this.handler.getBoardPos(),
+				ScoreboardBlockEntity.RULE_SOCCER_DURATION, false, next);
+	}
+
+	private void commitSoccerDurationInput() {
+		if (this.soccerDurationField == null || !this.soccerDurationField.visible) {
+			return;
+		}
+		ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
+		if (board == null || !board.isSoccerMode() || board.isMatchActiveOrIntermission() || board.getMatchMode() == 2) {
+			return;
+		}
+		int parsed = ScoreboardBlockEntity.parseSoccerDurationSeconds(
+				this.soccerDurationField.getText(), board.getSoccerDurationSeconds());
+		this.soccerDurationField.setText(String.valueOf(parsed));
+		if (parsed != board.getSoccerDurationSeconds() || parsed != this.lastSyncedSoccerDuration) {
+			this.lastSyncedSoccerDuration = parsed;
+			ModNetworking.sendScoreboardRule(this.handler.getBoardPos(),
+					ScoreboardBlockEntity.RULE_SOCCER_DURATION, false, parsed);
+		}
+	}
+
 	private void stepBoardRule(MatchRuleOption option, int direction) {
 		ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
 		if (board == null) {
@@ -264,7 +374,8 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		boolean noRules = board.isNoRulesMode();
 		boolean badminton = board.isBadmintonMode();
 		boolean billiards = board.isBilliardsMode();
-		if (billiards) {
+		boolean soccer = board.hasTeamLineup();
+		if (billiards || soccer) {
 			this.showAutoRulesPage = false;
 		}
 		boolean mainVisible = !this.showAutoRulesPage;
@@ -278,25 +389,59 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.resetBtn.visible = mainVisible;
 		this.joinABtn.visible = mainVisible;
 		this.maidABtn.visible = mainVisible;
-		this.joinA2Btn.visible = mainVisible && doubles;
-		this.maidA2Btn.visible = mainVisible && doubles;
+		this.joinA2Btn.visible = mainVisible && doubles && !soccer;
+		this.maidA2Btn.visible = mainVisible && doubles && !soccer;
 		this.readyABtn.visible = mainVisible;
 		this.joinBBtn.visible = mainVisible;
 		this.maidBBtn.visible = mainVisible;
-		this.joinB2Btn.visible = mainVisible && doubles;
-		this.maidB2Btn.visible = mainVisible && doubles;
+		this.joinB2Btn.visible = mainVisible && doubles && !soccer;
+		this.maidB2Btn.visible = mainVisible && doubles && !soccer;
 		this.readyBBtn.visible = mainVisible;
-		this.batchABtn.visible = mainVisible && noRules;
-		this.batchBBtn.visible = mainVisible && noRules;
-		this.targetPointsBtn.visible = mainVisible && noRules && waiting;
-		this.clearNoRulesBtn.visible = mainVisible && noRules && waiting;
+		this.batchABtn.visible = mainVisible && (noRules || soccer);
+		this.batchBBtn.visible = mainVisible && (noRules || soccer);
+		this.targetPointsBtn.visible = mainVisible && !soccer && (noRules || board.isVolley()) && waiting;
+		this.clearNoRulesBtn.visible = mainVisible && !soccer && noRules && waiting;
+		boolean showSoccerDurationBar = mainVisible && board.isSoccerMode() && board.getMatchMode() != 2;
+		this.soccerLineupBtn.visible = mainVisible && soccer;
+		this.soccerRecallBtn.visible = mainVisible && board.isSoccerMode();
+		this.soccerResetBallBtn.visible = mainVisible && board.isSoccerMode();
+		this.soccerClearBtn.visible = mainVisible && soccer && waiting;
+		this.soccerLineupBtn.active = waiting && soccerLineupOpener != null;
+		this.soccerRecallBtn.active = true;
+		this.soccerResetBallBtn.active = true;
+		this.soccerClearBtn.active = waiting;
+
+		boolean nowFocused = this.soccerDurationField.isFocused();
+		if (this.wasSoccerDurationFocused && !nowFocused) {
+			commitSoccerDurationInput();
+		}
+		this.wasSoccerDurationFocused = nowFocused;
+
+		this.soccerDurationField.visible = showSoccerDurationBar;
+		this.soccerDurationField.setEditable(showSoccerDurationBar && waiting);
+		this.soccerDurationField.active = showSoccerDurationBar && waiting;
+		this.soccerDurationMinusBtn.visible = showSoccerDurationBar;
+		this.soccerDurationMinusBtn.active = showSoccerDurationBar && waiting;
+		this.soccerDurationPlusBtn.visible = showSoccerDurationBar;
+		this.soccerDurationPlusBtn.active = showSoccerDurationBar && waiting;
+		this.soccerDurationApplyBtn.visible = showSoccerDurationBar;
+		this.soccerDurationApplyBtn.active = showSoccerDurationBar && waiting;
+		if (showSoccerDurationBar && !nowFocused && this.lastSyncedSoccerDuration != board.getSoccerDurationSeconds()) {
+			this.lastSyncedSoccerDuration = board.getSoccerDurationSeconds();
+			this.soccerDurationField.setText(String.valueOf(this.lastSyncedSoccerDuration));
+		}
+		if (!showSoccerDurationBar && nowFocused) {
+			this.soccerDurationField.setFocused(false);
+		}
 		this.billiardsBreakBtn.visible = mainVisible && billiards && board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING;
 		this.billiardsBindBtn.visible = this.billiardsBreakBtn.visible;
 		this.billiardsBreakBtn.setMessage(Text.translatable(board.usesBilliardsWinnerBreaks()
 				? "gui.ballsports.scoreboard.billiards_winner_breaks" : "gui.ballsports.scoreboard.billiards_alternate"));
-		this.autoRulesBtn.active = !billiards || board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING;
-		this.autoRulesBtn.setMessage(Text.translatable(billiards ? board.getBilliardsRule().translationKey()
-				: "gui.ballsports.scoreboard.auto_rules"));
+		this.autoRulesBtn.active = soccer ? waiting : (!billiards || board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING);
+		this.autoRulesBtn.setMessage(Text.translatable(
+				soccer ? soccerDiffKey(board.getSoccerDifficulty())
+						: (billiards ? board.getBilliardsRule().translationKey()
+								: "gui.ballsports.scoreboard.auto_rules")));
 		this.skipIntermissionBtn.visible = mainVisible && intermission;
 		this.skipIntermissionBtn.active = intermission;
 
@@ -336,14 +481,30 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 
 		this.sportTypeBtn.active = waiting;
 		this.sportTypeBtn.setMessage(Text.translatable("gui.ballsports.scoreboard.sport_" + board.getSportType().pathName)
-				.formatted(badminton ? Formatting.GREEN : Formatting.AQUA));
+				.formatted(soccer ? Formatting.GREEN : (badminton ? Formatting.GREEN : Formatting.AQUA)));
 		this.modeBtn.active = waiting;
-		String modeKey = noRules ? "gui.ballsports.scoreboard.mode_no_rules"
-				: (doubles ? "gui.ballsports.scoreboard.mode_doubles" : "gui.ballsports.scoreboard.mode_singles");
-		Formatting modeColor = noRules ? Formatting.GOLD : (doubles ? Formatting.AQUA : Formatting.WHITE);
-		this.modeBtn.setMessage(Text.translatable(modeKey).formatted(modeColor));
-		this.formatBtn.active = waiting;
-		this.formatBtn.setMessage(Text.translatable("gui.ballsports.scoreboard.format", board.getBestOf()));
+		if (board.isHockey()) {
+			this.modeBtn.setMessage(Text.translatable(board.isHockeyFree() ? "gui.ballsports.hockey.free" : "gui.ballsports.hockey.match"));
+			this.formatBtn.active = waiting && !board.isHockeyFree();
+			this.formatBtn.setMessage(Text.translatable("gui.ballsports.hockey.target", board.getTargetPoints()));
+		} else if (soccer) {
+			int sm = board.getMatchMode();
+			String sk = sm == 2 ? "gui.ballsports.scoreboard.soccer_mode_penalty"
+					: (sm == 1 ? "gui.ballsports.scoreboard.soccer_mode_5v5"
+							: "gui.ballsports.scoreboard.soccer_mode_3v3");
+			this.modeBtn.setMessage(Text.translatable(sk).formatted(sm == 2 ? Formatting.GOLD : Formatting.AQUA));
+			this.formatBtn.active = waiting;
+			this.formatBtn.setMessage(sm == 2
+					? Text.translatable("gui.ballsports.scoreboard.soccer_rounds", board.getSoccerPenaltyRounds())
+					: Text.translatable("gui.ballsports.scoreboard.soccer_duration", board.getSoccerDurationSeconds()));
+		} else {
+			String modeKey = noRules ? "gui.ballsports.scoreboard.mode_no_rules"
+					: (doubles ? "gui.ballsports.scoreboard.mode_doubles" : "gui.ballsports.scoreboard.mode_singles");
+			Formatting modeColor = noRules ? Formatting.GOLD : (doubles ? Formatting.AQUA : Formatting.WHITE);
+			this.modeBtn.setMessage(Text.translatable(modeKey).formatted(modeColor));
+			this.formatBtn.active = waiting;
+			this.formatBtn.setMessage(Text.translatable("gui.ballsports.scoreboard.format", board.getBestOf()));
+		}
 
 		this.joinABtn.active = waiting;
 		this.maidABtn.active = waiting;
@@ -353,8 +514,8 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.maidBBtn.active = waiting;
 		this.joinB2Btn.active = waiting;
 		this.maidB2Btn.active = waiting;
-		this.readyABtn.active = waiting;
-		this.readyBBtn.active = waiting;
+		this.readyABtn.active = waiting && !board.isHockeyFree();
+		this.readyBBtn.active = waiting && !board.isHockeyFree();
 		this.batchABtn.active = waiting;
 		this.batchBBtn.active = waiting;
 		this.targetPointsBtn.active = waiting;
@@ -390,15 +551,19 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		this.staminaRatePlusBtn.active = ratePct < MatchRuleSettings.MAX_STAMINA_DRAIN_PERCENT;
 
 		java.util.UUID myId = (this.client != null && this.client.player != null) ? this.client.player.getUuid() : null;
-		boolean selfInA1 = myId != null && myId.equals(board.getParticipantA());
+		boolean selfInA1 = myId != null && (soccer ? board.isInSoccerTeam(myId, true) : myId.equals(board.getParticipantA()));
 		boolean selfInA2 = myId != null && myId.equals(board.getParticipantA2());
-		boolean selfInB1 = myId != null && myId.equals(board.getParticipantB());
+		boolean selfInB1 = myId != null && (soccer ? board.isInSoccerTeam(myId, false) : myId.equals(board.getParticipantB()));
 		boolean selfInB2 = myId != null && myId.equals(board.getParticipantB2());
 
-		this.joinABtn.setMessage(Text.translatable(selfInA1 ? "gui.ballsports.scoreboard.leave" : (doubles ? "gui.ballsports.scoreboard.join_r1" : "gui.ballsports.scoreboard.join_red")));
+		this.joinABtn.setMessage(Text.translatable(selfInA1 ? "gui.ballsports.scoreboard.leave" : (doubles && !soccer ? "gui.ballsports.scoreboard.join_r1" : "gui.ballsports.scoreboard.join_red")));
 		this.joinA2Btn.setMessage(Text.translatable(selfInA2 ? "gui.ballsports.scoreboard.leave" : "gui.ballsports.scoreboard.join_r2"));
-		this.joinBBtn.setMessage(Text.translatable(selfInB1 ? "gui.ballsports.scoreboard.leave" : (doubles ? "gui.ballsports.scoreboard.join_b1" : "gui.ballsports.scoreboard.join_blue")));
+		this.joinBBtn.setMessage(Text.translatable(selfInB1 ? "gui.ballsports.scoreboard.leave" : (doubles && !soccer ? "gui.ballsports.scoreboard.join_b1" : "gui.ballsports.scoreboard.join_blue")));
 		this.joinB2Btn.setMessage(Text.translatable(selfInB2 ? "gui.ballsports.scoreboard.leave" : "gui.ballsports.scoreboard.join_b2"));
+		this.maidABtn.setMessage(Text.translatable(soccer ? "gui.ballsports.scoreboard.soccer_add_maid" : "gui.ballsports.scoreboard.bind_maid_short"));
+		this.maidBBtn.setMessage(Text.translatable(soccer ? "gui.ballsports.scoreboard.soccer_add_maid" : "gui.ballsports.scoreboard.bind_maid_short"));
+		this.batchABtn.setMessage(Text.translatable(soccer ? "gui.ballsports.scoreboard.soccer_scan_red" : "gui.ballsports.scoreboard.batch_bind"));
+		this.batchBBtn.setMessage(Text.translatable(soccer ? "gui.ballsports.scoreboard.soccer_scan_blue" : "gui.ballsports.scoreboard.batch_bind"));
 
 		this.readyABtn.setMessage(Text.translatable(board.isReadyA() ? "gui.ballsports.scoreboard.ready_done" : "gui.ballsports.scoreboard.ready")
 				.formatted(board.isReadyA() ? Formatting.GREEN : Formatting.WHITE));
@@ -409,6 +574,16 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 	private static Text onOffBadge(boolean on) {
 		return Text.translatable(on ? "hud.ballsports.short.on" : "hud.ballsports.short.off")
 				.formatted(on ? Formatting.GREEN : Formatting.RED);
+	}
+
+	private static String soccerDiffKey(int difficulty) {
+		switch (difficulty) {
+			case 0: return "gui.ballsports.scoreboard.soccer_diff_easy";
+			case 2: return "gui.ballsports.scoreboard.soccer_diff_hard";
+			case 3: return "gui.ballsports.scoreboard.soccer_diff_lunatic";
+			case 4: return "gui.ballsports.scoreboard.soccer_diff_godlike";
+			default: return "gui.ballsports.scoreboard.soccer_diff_normal";
+		}
 	}
 
 	@Override
@@ -449,6 +624,22 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 				context.fill(left + 198, ry, left + 254, ry + 20, 0xEE0D1119);
 				context.drawBorder(left + 198, ry, 56, 20, 0xFF3C475B);
 			}
+			return;
+		}
+
+		ScoreboardBlockEntity board = this.client != null ? this.handler.getBoard(this.client.player) : null;
+		boolean soccerDurationLayout = board != null && board.isSoccerMode() && board.getMatchMode() != 2;
+		if (soccerDurationLayout) {
+			// 红方 & 蓝方紧凑卡片区，为下方自定义时长输入栏腾出清爽空间
+			context.fill(left + 12, top + 44, left + 144, top + 93, 0xCC3B1820);
+			context.drawBorder(left + 12, top + 44, 132, 49, 0xFFD94A4A);
+
+			context.fill(left + 160, top + 44, left + 292, top + 93, 0xCC162640);
+			context.drawBorder(left + 160, top + 44, 132, 49, 0xFF4A90E2);
+
+			// 自定义时长条背景
+			context.fill(left + 12, top + 95, left + 292, top + 113, 0xCC11151E);
+			context.drawBorder(left + 12, top + 95, 280, 18, 0xFF394254);
 			return;
 		}
 
@@ -520,7 +711,67 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 		String emptyStr = Text.translatable("gui.ballsports.scoreboard.empty").getString();
 		boolean doubles = board.isDoublesMode();
 		boolean noRules = board.isNoRulesMode();
-		if (noRules) {
+		boolean soccer = board.hasTeamLineup();
+		if (soccer) {
+			boolean compactDuration = !board.isHockey() && board.getMatchMode() != 2;
+			int cap = board.getSoccerTeamCap();
+			int titleY = compactDuration ? 46 : 53;
+			int scoreY = compactDuration ? 57 : 72;
+			int previewY = compactDuration ? 69 : 86;
+			int readyY = compactDuration ? 81 : 98;
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal(Text.translatable("gui.ballsports.scoreboard.team_red").getString()
+							+ " (" + board.getSoccerTeamCount(true) + "/" + cap + ")"),
+					78, titleY, 0xFFFF9999);
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal(Text.translatable("gui.ballsports.scoreboard.team_blue").getString()
+							+ " (" + board.getSoccerTeamCount(false) + "/" + cap + ")"),
+					226, titleY, 0xFF99CCFF);
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal(String.valueOf(board.getScoreA())).formatted(Formatting.BOLD), 78, scoreY, 0xFFFFFF);
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal(String.valueOf(board.getScoreB())).formatted(Formatting.BOLD), 226, scoreY, 0xFFFFFF);
+
+			int sec = Math.max(0, board.getSoccerClockSeconds());
+			String midText = board.isHockey() ? (board.isHockeyFree() ? Text.translatable("gui.ballsports.hockey.free").getString() : "3v3") : board.getMatchMode() == 2
+					? Text.translatable("gui.ballsports.scoreboard.soccer_rounds", board.getSoccerPenaltyRounds()).getString()
+					: (board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING
+							? ScoreboardBlockEntity.formatSoccerDurationClock(sec)
+							: Text.translatable(board.getSoccerPitchPreset() == 1
+									? "gui.ballsports.scoreboard.soccer_pitch_5v5"
+									: "gui.ballsports.scoreboard.soccer_pitch_3v3").getString());
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal(midText).formatted(Formatting.GOLD),
+					this.backgroundWidth / 2, scoreY, 0xFFFFFF);
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal(board.getSoccerRosterPreview(true, emptyStr)), 78, previewY, 0xFFDDDDDD);
+			context.drawCenteredTextWithShadow(this.textRenderer,
+					Text.literal(board.getSoccerRosterPreview(false, emptyStr)), 226, previewY, 0xFFDDDDDD);
+			if (board.getPhase() == ScoreboardBlockEntity.PHASE_MATCH_OVER && !board.getWinnerName().isEmpty()) {
+				context.drawCenteredTextWithShadow(this.textRenderer,
+						Text.translatable("gui.ballsports.scoreboard.winner", board.getWinnerName()).formatted(Formatting.GOLD),
+						this.backgroundWidth / 2, readyY, 0xFFFFFF);
+			} else {
+				context.drawCenteredTextWithShadow(this.textRenderer,
+						Text.translatable(board.isReadyA() ? "gui.ballsports.scoreboard.ready_done" : "gui.ballsports.scoreboard.not_ready"),
+						78, readyY, board.isReadyA() ? 0xFF55FF55 : 0xFFAAAAAA);
+				context.drawCenteredTextWithShadow(this.textRenderer,
+						Text.translatable(board.isReadyB() ? "gui.ballsports.scoreboard.ready_done" : "gui.ballsports.scoreboard.not_ready"),
+						226, readyY, board.isReadyB() ? 0xFF55FF55 : 0xFFAAAAAA);
+			}
+			if (compactDuration) {
+				context.drawTextWithShadow(this.textRenderer,
+						Text.translatable("gui.ballsports.scoreboard.soccer_duration_label"),
+						16, 100, 0xFFE2E8F0);
+				int previewSec = ScoreboardBlockEntity.parseSoccerDurationSeconds(
+						this.soccerDurationField != null ? this.soccerDurationField.getText() : null,
+						board.getSoccerDurationSeconds());
+				context.drawCenteredTextWithShadow(this.textRenderer,
+						Text.literal(ScoreboardBlockEntity.formatSoccerDurationClock(previewSec)).formatted(Formatting.AQUA),
+						130, 100, 0xFF7DD3FC);
+			}
+			return;
+		} else if (noRules) {
 			String labelA = board.getTeamLabelA().isEmpty() ? emptyStr : board.getTeamLabelA();
 			String labelB = board.getTeamLabelB().isEmpty() ? emptyStr : board.getTeamLabelB();
 			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(labelA), 78, 53, 0xFFFF9999);
@@ -657,6 +908,58 @@ public class ScoreboardScreen extends HandledScreen<ScoreboardScreenHandler> {
 
 	private static boolean isInRow(int mouseY, int rowY) {
 		return mouseY >= rowY - 2 && mouseY <= rowY + 22;
+	}
+
+	@Override
+	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (this.soccerDurationField != null && this.soccerDurationField.visible && this.soccerDurationField.isFocused()) {
+			if (!this.soccerDurationField.isMouseOver(mouseX, mouseY)) {
+				commitSoccerDurationInput();
+				this.soccerDurationField.setFocused(false);
+				if (this.getFocused() == this.soccerDurationField) {
+					this.setFocused(null);
+				}
+			}
+		}
+		return super.mouseClicked(mouseX, mouseY, button);
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (this.soccerDurationField != null && this.soccerDurationField.visible && this.soccerDurationField.isFocused()) {
+			if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+				commitSoccerDurationInput();
+				this.soccerDurationField.setFocused(false);
+				this.setFocused(null);
+				return true;
+			}
+			if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+				commitSoccerDurationInput();
+				this.soccerDurationField.setFocused(false);
+				this.setFocused(null);
+				return true;
+			}
+			if (this.soccerDurationField.keyPressed(keyCode, scanCode, modifiers)) {
+				return true;
+			}
+			// Guard inventory key (E) and all other non-ESC hotkeys while typing duration digits.
+			return true;
+		}
+		return super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
+	@Override
+	public boolean charTyped(char chr, int modifiers) {
+		if (this.soccerDurationField != null && this.soccerDurationField.visible && this.soccerDurationField.isFocused()) {
+			return this.soccerDurationField.charTyped(chr, modifiers);
+		}
+		return super.charTyped(chr, modifiers);
+	}
+
+	@Override
+	public void removed() {
+		commitSoccerDurationInput();
+		super.removed();
 	}
 
 	@Override

@@ -18,7 +18,10 @@ public final class MahjongClientNetworking {
 		BallSportsServices.client().registerS2C(MahjongNetwork.MAHJONG_SYNC_CHANNEL, buf -> {
 			S2CMahjongTableSyncPacket pkt = S2CMahjongTableSyncPacket.read(buf);
 			MinecraftClient mc = MinecraftClient.getInstance();
-			mc.execute(() -> MahjongNetwork.onClientSyncReceived(pkt.getView(), pkt.isOpenScreen()));
+			mc.execute(() -> {
+				SpiritFeedback.onSync(mc, pkt.getView());
+				MahjongNetwork.onClientSyncReceived(pkt.getView(), pkt.isOpenScreen());
+			});
 		});
 	}
 }

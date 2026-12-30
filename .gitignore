@@ -2,20 +2,35 @@
 .architectury-transformer/
 build/
 run/
+neoforge/run/
+forge/run/
+saves/
 /tmp/
 crash-reports/
 *.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
 out/
 logs/
 common/logs/
 *.log
+hs_err_pid*.log
 *.tmp
+*.swp
 *.bak
 output.txt
 spill-*.txt
 .idea/
 .vscode/
+.eclipse/
+.settings/
+bin/
 *.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+desktop.ini
 
 # 凭据 / 密钥：绝不允许进仓库（tools/pre_push_check.js 也会拦截）
 .env

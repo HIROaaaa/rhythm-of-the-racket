@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.forge;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -394,13 +395,24 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void sendToPlayers(Iterable<ServerPlayerEntity> players, Identifier channel, Consumer<PacketByteBuf> writer) {
+		RawPacket packet = null;
+		for (ServerPlayerEntity player : players) {
+			if (!canSendToPlayer(player, channel)) continue;
+			if (packet == null) packet = new RawPacket(channel, serialize(writer));
+			CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+		}
+	}
+
+	@Override
 	public Collection<ServerPlayerEntity> trackingPlayers(Entity entity) {
 		if (entity == null || !(entity.getWorld() instanceof ServerWorld)) {
 			return Collections.emptyList();
 		}
 		ServerWorld world = (ServerWorld) entity.getWorld();
 		List<ServerPlayerEntity> result = new ArrayList<ServerPlayerEntity>();
-		List<ServerPlayerEntity> players = world.getPlayers();
+		List<ServerPlayerEntity> players = world.getChunkManager().threadedAnvilChunkStorage
+				.getPlayersWatchingChunk(entity.getChunkPos(), false);
 		for (int i = 0; i < players.size(); i++) {
 			ServerPlayerEntity p = players.get(i);
 			if (p != entity && p.squaredDistanceTo(entity) <= 128.0 * 128.0) {
@@ -437,13 +449,31 @@ public final class ForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void registerServerWorldUnload(Consumer<ServerWorld> handler) {
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.level.LevelEvent.Unload event) -> {
+			if (event.getLevel() instanceof ServerWorld) {
+				handler.accept((ServerWorld) event.getLevel());
+			}
+		});
+	}
+
+	@Override
+	public void registerServerStopping(Consumer<MinecraftServer> handler) {
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.server.ServerStoppingEvent event) -> {
+			if (event.getServer() != null) {
+				handler.accept(event.getServer());
+			}
+		});
+	}
+
+	@Override
 	public void registerPlayerBlockBreakBefore(BlockBreakGuard guard) {
 		MinecraftForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
 			if (event.getLevel() instanceof World) {
 				World world = (World) event.getLevel();
 				BlockPos pos = event.getPos();
 				boolean allow = guard.allowBreak(world, event.getPlayer(), pos,
-						event.getState(), world.getBlockEntity(pos));
+						event.getState(), LoadedBlocks.entity(world, pos));
 				if (!allow) {
 					event.setCanceled(true);
 				}

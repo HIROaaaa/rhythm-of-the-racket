@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:volleyball_win",
+	"display": {
+		"icon": {
+			"item": "ballsports:beach_volleyball_court"
+		},
+		"title": {
+			"translate": "advancement.pingpong.beach_volleyball_win.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.beach_volleyball_win.desc"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"won": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

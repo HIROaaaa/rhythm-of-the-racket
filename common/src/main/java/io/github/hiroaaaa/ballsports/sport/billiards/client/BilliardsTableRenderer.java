@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
+import io.github.hiroaaaa.ballsports.core.client.TableRenderCulling;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableGeometry;
@@ -93,6 +94,12 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 	private static final class TableAnimationState {
 		BallState sample;
 		long sampleTimeMs;
+		final Quaternionf orientation = new Quaternionf();
+		final Quaternionf rotation = new Quaternionf();
+		final float[] pose = new float[4];
+		final float[] slot = new float[2];
+		final boolean[] inTray = new boolean[BallId.TOTAL_COUNT];
+		boolean distant;
 		final boolean[] traySeen = new boolean[BallId.TOTAL_COUNT];
 		final long[] trayStartMs = new long[BallId.TOTAL_COUNT];
 		boolean trayInitialized;
@@ -105,7 +112,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 
 	@Override
 	public boolean rendersOutsideBoundingBox(BilliardsTableBlockEntity blockEntity) {
-		return true;
+		return false;
 	}
 
 	@Override
@@ -133,7 +140,15 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 					   int packedLight,
 					   int overlay) {
 		int light = resolveStableTableLight(entity, packedLight);
+		MinecraftClient mc = MinecraftClient.getInstance();
+		boolean participant = BilliardsAimController.isInStanceAt(entity.getPos())
+				|| (mc != null && mc.player != null && entity.isPlayerSeated(mc.player.getUuid()));
+		boolean showOverlay = TableRenderCulling.shouldRenderOverlay(
+				entity.getPos(), TableRenderCulling.TableKind.BILLIARDS, participant);
+		boolean showDetail = TableRenderCulling.shouldRenderDetail(
+				entity.getPos(), TableRenderCulling.TableKind.BILLIARDS, participant);
 		TableAnimationState tracker = ANIMATIONS.computeIfAbsent(entity, table -> new TableAnimationState());
+		tracker.distant = !showDetail;
 		long nowMs = System.currentTimeMillis();
 
 		int rackTicks = entity.getRackAnimTicks();
@@ -161,17 +176,21 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		float ballR = (float) (dims.ballRadius() * RENDER_SCALE);
 		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(SURFACE_TEXTURE));
 		renderTableBody(matrices, vc, light, dims, mode, ballR);
-		renderRackFrame(matrices, vc, light, dims, mode, ballR, rackProgress);
+		if (!showDetail) {
+			matrices.pop();
+			return;
+		}
+		renderRackFrame(matrices, vc, light, dims, mode, ballR, rackProgress, tracker);
 
-		if (rackProgress < 0.0F
+		if (showOverlay
+				&& rackProgress < 0.0F
 				&& BallSportsClientSettings.isBilliardsAimGuideEnabled()
 				&& BilliardsAimController.isInStanceAt(entity.getPos())) {
-			renderAimGuide(matrices, vc, LightmapTextureManager.pack(15, 15), dims, ballR,
-					entity.getBalls(), BilliardsAimController.getLocalYaw());
+			renderAimGuide(matrices, vc, LightmapTextureManager.pack(15, 15), dims, ballR);
 		}
 
 		if (rackProgress < 0.0F) {
-			renderActiveCues(matrices, vertexConsumers, light, entity);
+			renderActiveCues(matrices, vertexConsumers, light, entity, showOverlay);
 		}
 
 		List<BallState> balls = entity.getBalls();
@@ -181,7 +200,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		}
 		float sampleAge = MathHelper.clamp((nowMs - tracker.sampleTimeMs) / 1000.0F, 0.0F, 0.05F);
 		VertexConsumer ballVertices = vertexConsumers.getBuffer(BilliardsBallMesh.LAYER);
-		renderBalls(matrices, ballVertices, light, dims, mode, ballR, balls, sampleAge, rackProgress);
+		renderBalls(matrices, ballVertices, light, dims, mode, ballR, balls, sampleAge, rackProgress, tracker);
 		renderBallReturnTrayAndAnimations(matrices, ballVertices, light, dims, mode, ballR,
 				entity, tracker, nowMs, rackProgress);
 
@@ -442,12 +461,14 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		return MathHelper.lerp(t, CHUTE_HIGH_Y, CHUTE_LOW_Y);
 	}
 
+	private static final int[] DIAMOND_ROWS = {1, 2, 3, 2, 1};
+
 	private static void trayRackOffsetForMode(int slot, BilliardsGameMode mode, float ballR, float[] outXZ) {
 		float spacing = ballR * 2.04F;
 		float rowDx = spacing * 0.8660254F;
 		float baseInnerX = ballR + 0.025F;
 		if (mode == BilliardsGameMode.NINE_BALL) {
-			int[] rowCounts = new int[]{1, 2, 3, 2, 1};
+			int[] rowCounts = DIAMOND_ROWS;
 			int idx = 0;
 			for (int r = 0; r < rowCounts.length; r++) {
 				int cnt = rowCounts[r];
@@ -552,8 +573,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 										TableDimensions dims,
 										BilliardsGameMode mode,
 										float ballR,
-										float rackProgress) {
-		float[] pose = new float[4];
+										float rackProgress, TableAnimationState tracker) {
+		float[] pose = tracker.pose;
 		rackPoseForPhase(dims, mode, ballR, rackProgress, pose);
 		float cx = pose[0];
 		float baseY = pose[1];
@@ -628,7 +649,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 									float ballR,
 									List<BallState> balls,
 									float sampleAge,
-									float rackProgress) {
+									float rackProgress, TableAnimationState tracker) {
 		float halfBedX = (float) (dims.halfLength() * RENDER_SCALE);
 		float footX = (float) (mode == BilliardsGameMode.SNOOKER
 				? dims.snookerRedApexX() * RENDER_SCALE
@@ -638,7 +659,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		float rowDx = spacing * 0.8660254F;
 		float tableCentroidX = footX + 2.0F * rowDx;
 		boolean ballsMovingInRack = rackProgress >= 0.0F && rackProgress < 0.68F;
-		float[] rackPose = new float[4];
+		float[] rackPose = tracker.pose;
 		if (ballsMovingInRack) {
 			rackPoseForPhase(dims, mode, ballR, rackProgress, rackPose);
 		}
@@ -662,8 +683,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(rackPose[3]));
 				}
 				matrices.translate(relX, ballR, relZ);
-				matrices.multiply(ballOrientation(b, sampleAge));
-				BilliardsBallMesh.draw(matrices, vc, light, b.id(), mode, ballR);
+				matrices.multiply(ballOrientation(b, sampleAge, tracker));
+				BilliardsBallMesh.draw(matrices, vc, light, b.id(), mode, ballR, tracker.distant);
 				matrices.pop();
 				continue;
 			}
@@ -694,8 +715,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 
 			matrices.push();
 			matrices.translate(drawX, drawY, drawZ);
-			matrices.multiply(ballOrientation(b, sampleAge));
-			BilliardsBallMesh.draw(matrices, vc, light, b.id(), mode, ballR);
+			matrices.multiply(ballOrientation(b, sampleAge, tracker));
+			BilliardsBallMesh.draw(matrices, vc, light, b.id(), mode, ballR, tracker.distant);
 			matrices.pop();
 		}
 	}
@@ -717,7 +738,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			return;
 		}
 		List<BallId> trayOrder = entity.getPocketedTrayOrder();
-		boolean[] inTrayNow = new boolean[BallId.TOTAL_COUNT];
+		boolean[] inTrayNow = tracker.inTray;
+		java.util.Arrays.fill(inTrayNow, false);
 		for (int i = 0; i < trayOrder.size(); i++) {
 			inTrayNow[trayOrder.get(i).number] = true;
 		}
@@ -734,7 +756,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		float chuteCornerX = halfBedX + 0.10F;
 		float trayBaseX = halfBedX + 0.04F;
 		List<PocketZone> pockets = dims.pockets();
-		float[] slotXZ = new float[2];
+		float[] slotXZ = tracker.slot;
 
 		for (int slot = 0; slot < trayOrder.size(); slot++) {
 			BallId id = trayOrder.get(slot);
@@ -751,7 +773,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 				matrices.translate(trayBaseX, TRAY_BASE_Y, 0.0F);
 				matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(TRAY_TILT_DEG));
 				matrices.translate(slotXZ[0], ballR, slotXZ[1]);
-				BilliardsBallMesh.draw(matrices, vc, light, id, mode, ballR);
+				BilliardsBallMesh.draw(matrices, vc, light, id, mode, ballR, tracker.distant);
 				matrices.pop();
 				continue;
 			}
@@ -798,7 +820,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			matrices.push();
 			matrices.translate(bx, by, bz);
 			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-prog * 720.0F));
-			BilliardsBallMesh.draw(matrices, vc, light, id, mode, ballR);
+			BilliardsBallMesh.draw(matrices, vc, light, id, mode, ballR, tracker.distant);
 			matrices.pop();
 		}
 		tracker.trayInitialized = true;
@@ -928,11 +950,11 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		}
 	}
 
-	private static Quaternionf ballOrientation(BallState ball, float age) {
-		Quaternionf orientation = new Quaternionf((float) ball.rotationX(), (float) ball.rotationY(),
+	private static Quaternionf ballOrientation(BallState ball, float age, TableAnimationState tracker) {
+		Quaternionf orientation = tracker.orientation.set((float) ball.rotationX(), (float) ball.rotationY(),
 				(float) ball.rotationZ(), (float) ball.rotationW());
 		// Predict between server snapshots in table space using the same angular velocity.
-		return new Quaternionf().integrate(age, (float) ball.angularX(), (float) ball.angularY(),
+		return tracker.rotation.identity().integrate(age, (float) ball.angularX(), (float) ball.angularY(),
 				(float) ball.angularZ()).mul(orientation);
 	}
 
@@ -960,8 +982,10 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 
 		emitSurfaceQuad(vc, entry, mat, light, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0,
 				0.0F, 1.0F, 0.0F, r, g, b);
-		emitSurfaceQuad(vc, entry, mat, light, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1,
-				0.0F, -1.0F, 0.0F, (r * 200) / 255, (g * 200) / 255, (b * 200) / 255);
+		if (y0 != 0.0F) {
+			emitSurfaceQuad(vc, entry, mat, light, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1,
+					0.0F, -1.0F, 0.0F, (r * 200) / 255, (g * 200) / 255, (b * 200) / 255);
+		}
 		emitSurfaceQuad(vc, entry, mat, light, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1,
 				0.0F, 0.0F, 1.0F, (r * 235) / 255, (g * 235) / 255, (b * 235) / 255);
 		emitSurfaceQuad(vc, entry, mat, light, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0,
@@ -995,7 +1019,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 	private static void renderActiveCues(MatrixStack matrices,
 										 VertexConsumerProvider vertices,
 										 int light,
-										 BilliardsTableBlockEntity entity) {
+										 BilliardsTableBlockEntity entity,
+										 boolean showOverlay) {
 		List<BilliardsClientAnimator.TableCueVisual> visuals =
 				BilliardsClientAnimator.getActiveTableVisuals(entity.getPos());
 		if (visuals.isEmpty()) {
@@ -1007,7 +1032,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			if (pose == null) {
 				continue;
 			}
-			if (!v.stroking && v.stanceBlend > 0.25F) {
+			if (showOverlay && !v.stroking && v.stanceBlend > 0.25F) {
 				Vec3d contact = pose.point(0.003);
 				VertexConsumer mark = vertices.getBuffer(RenderLayer.getEntityCutoutNoCull(SURFACE_TEXTURE));
 				drawBox(matrices, mark, light, (float) contact.x, (float) contact.y - 0.004F, (float) contact.z,
@@ -1049,10 +1074,8 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 									   VertexConsumer vc,
 									   int light,
 									   TableDimensions dims,
-									   float ballR,
-									   List<BallState> balls,
-									   double localYaw) {
-		BilliardsStanceLogic.AimGuidePreview guide = BilliardsStanceLogic.computeAimGuide(dims, balls, localYaw);
+									   float ballR) {
+		BilliardsStanceLogic.AimGuidePreview guide = BilliardsAimController.aimGuide();
 		if (guide == null) {
 			return;
 		}

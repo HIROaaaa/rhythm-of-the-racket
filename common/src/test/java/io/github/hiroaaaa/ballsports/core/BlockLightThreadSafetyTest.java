@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.card.CardTableBlock;
 import io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
@@ -19,6 +20,16 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBloc
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlock;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.volleyball.VolleySurface;
+import io.github.hiroaaaa.ballsports.core.registry.CourtFinish;
+import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCourtBlock;
+import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCoreBlock;
+import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonHallBuilderItem;
+import io.github.hiroaaaa.ballsports.moleroulette.MoleRoulettePartBlock;
+import io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlock;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleRouletteGeometry;
+import net.minecraft.block.MapColor;
+import net.minecraft.sound.BlockSoundGroup;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
@@ -84,6 +95,12 @@ class BlockLightThreadSafetyTest {
                 new MahjongTableBlock(settings()),
                 new MahjongTablePartBlock(settings()),
                 new ScoreboardBlock(settings()),
+                new io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongCoreBlock(settings()),
+                new io.github.hiroaaaa.ballsports.sport.pingpong.block.RacketWorkbenchBlock(settings()),
+                new io.github.hiroaaaa.ballsports.sport.baseball.BaseballPitchingMachineBlock(settings()),
+                new io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlock(settings()),
+                new io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteBlock(settings()),
+                new io.github.hiroaaaa.ballsports.moleroulette.MoleRoulettePartBlock(settings()),
                 new BaseballHomeRunBoardBlock(settings()));
 
         int probed = 0;
@@ -94,6 +111,119 @@ class BlockLightThreadSafetyTest {
             }
         }
         assertTrue(probed > 500, "expected a broad sweep of legal table states, probed " + probed);
+    }
+
+    @Test
+    void moleCabinetOffsetsAndLightAreStateOnly() {
+        BlockView poison = poisonedWorld(null);
+        Block part = new MoleRoulettePartBlock(settings());
+        assertEquals(108, part.getStateManager().getStates().size());
+        for (BlockState state : part.getStateManager().getStates()) {
+            probe(state, poison);
+            int dx = state.get(MoleRoulettePartBlock.DX)-1;
+            int dz = state.get(MoleRoulettePartBlock.DZ)-1;
+            int dy = state.get(MoleRoulettePartBlock.DY);
+            assertEquals(ORIGIN, MoleRoulettePartBlock.centerPosOf(ORIGIN.add(dx, dy, dz), state));
+            VoxelShape collision = state.getCollisionShape(poison, ORIGIN, CONTEXT);
+            double floor = MoleRouletteGeometry.FLOOR_Y;
+            if (dy == 0) assertEquals(floor, collision.getBoundingBoxes().stream()
+                    .filter(box -> box.minX < .5 && box.maxX > .5 && box.minZ < .5 && box.maxZ > .5)
+                    .mapToDouble(box -> box.maxY).max().orElse(-1), 1e-8);
+            for (net.minecraft.util.math.Box box : collision.getBoundingBoxes()) {
+                if (box.offset(dx-.5, dy, dz-.5).intersects(new net.minecraft.util.math.Box(
+                        -1.37499, floor+1e-6, -1.37499, 1.37499, floor+2.05, 1.37499))) {
+                    throw new AssertionError("intrusion into basement " + state + " " + box);
+                }
+            }
+            if (dx == 0 && dz == 0 && dy == 1) assertTrue(collision.isEmpty());
+            if (dy != 2) continue;
+            int yaw = MoleRouletteBlock.facingToYawDegrees(state.get(MoleRoulettePartBlock.FACING));
+            for (int hole = 0; hole < 3; hole++) {
+                double[] offset = MoleRouletteGeometry.localToWorldCenterOffset(
+                        MoleRouletteGeometry.holeLocalX(hole), MoleRouletteGeometry.holeLocalZ(hole), yaw);
+                double x = offset[0]+.5-dx, z = offset[1]+.5-dz;
+                net.minecraft.util.math.Box shaft = new net.minecraft.util.math.Box(x-.3, 0, z-.3, x+.3, 1, z+.3);
+                for (net.minecraft.util.math.Box box : collision.getBoundingBoxes()) {
+                    assertTrue(!box.intersects(shaft), "player shaft obstructed at " + state);
+                }
+            }
+        }
+    }
+
+    @Test
+    void tabletopNeverReadsEvenItsOwnPosition() {
+        int count=0;
+        BlockView poison=poisonedWorld(null);
+        for (Block block:Arrays.asList(new CardTableBlock(settings()),new CardTablePartBlock(settings()))) {
+            for (BlockState state:block.getStateManager().getStates()) {
+                probe(state,poison);
+                VoxelShape fixed=state.getCollisionShape(poison,ORIGIN,CONTEXT);
+                org.junit.jupiter.api.Assertions.assertSame(fixed,state.getCollisionShape(poison,ORIGIN.up(),CONTEXT));
+                count++;
+            }
+        }
+        assertEquals(4*4*7*(1+25),count);
+    }
+
+    @Test
+    void volleyballFloorNetAndPostNeverReadEvenTheirOwnPosition() {
+        Block floor = new VolleySurface(VolleySurface.floorSettings().dynamicBounds());
+        Block net = new VolleySurface.Net(settings());
+        Block post = new VolleySurface.Post(settings());
+        int probed = 0;
+        for (Block block : Arrays.asList(floor, net, post, new VolleySurface.Sand(VolleySurface.Sand.sandSettings().dynamicBounds()),
+                new VolleySurface(VolleySurface.baseSettings().dynamicBounds()))) {
+            for (BlockState state : block.getStateManager().getStates()) {
+                probe(state, poisonedWorld(null));
+                probed++;
+            }
+        }
+        assertEquals(180, probed);
+        for (BlockState state : floor.getStateManager().getStates()) {
+            int part = state.get(VolleySurface.PART);
+            assertEquals(part == 7 || part >= 12 && part <= 15 ? 6 : 8, state.getLuminance());
+        }
+        BlockState wood = new Block(CourtFinish.volleyWood().dynamicBounds()).getDefaultState();
+        probe(wood, poisonedWorld(null));
+        assertEquals(6,wood.getLuminance());
+        for (BlockState state : net.getStateManager().getStates()) {
+            VoxelShape shape = state.getCollisionShape(poisonedWorld(null), ORIGIN);
+            boolean upper = VolleySurface.Net.upper(state.get(VolleySurface.PART));
+            assertEquals(upper ? 0 : .4, shape.getMin(Direction.Axis.Y), 1e-8);
+            assertEquals(upper ? .4 : 1, shape.getMax(Direction.Axis.Y), 1e-8);
+        }
+    }
+
+    @Test
+    void litFloorStatesAreIndependentOfWorld() {
+        int count = 0;
+        for (Block block : Arrays.asList(
+                new BadmintonCourtBlock(CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL).dynamicBounds()),
+                new BadmintonCoreBlock(CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOD).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.CYAN, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.BLUE, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.WHITE, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOL).dynamicBounds()),
+                new Block(CourtFinish.floor(MapColor.RED, BlockSoundGroup.WOOL).dynamicBounds()))) {
+            for (BlockState state : block.getStateManager().getStates()) {
+                probe(state, poisonedWorld(null));
+                assertEquals(15,state.getLuminance());
+                count++;
+            }
+        }
+        assertEquals(247,count);
+    }
+
+    @Test
+    void badmintonHallIncludesFoundationButNeverTouchesApproach() {
+        for (int d=1;d<=47;d++) for (int w=-17;w<=17;w++) for (int y=-1;y<=24;y++)
+            assertTrue(BadmintonHallBuilderItem.inside(d,w,y));
+        assertTrue(!BadmintonHallBuilderItem.inside(0,0,0));
+        assertTrue(!BadmintonHallBuilderItem.inside(48,0,0));
+        assertTrue(!BadmintonHallBuilderItem.inside(24,-18,0));
+        assertTrue(!BadmintonHallBuilderItem.inside(24,0,25));
     }
 
     /** A part's own state must resolve the same slice the anchor block reports for that facing. */
@@ -116,6 +246,15 @@ class BlockLightThreadSafetyTest {
         }
     }
 
+    @Test
+    void unloadedBoundaryNeverFetchesState() {
+        BlockState own = new BilliardsTablePartBlock(settings()).getDefaultState();
+        BlockView world = poisonedWorld(own);
+        assertEquals(own, LoadedBlocks.stateIfLoaded(world, ORIGIN, true));
+        org.junit.jupiter.api.Assertions.assertNull(LoadedBlocks.stateIfLoaded(world, ORIGIN.east(), false));
+        org.junit.jupiter.api.Assertions.assertNull(LoadedBlocks.stateIfLoaded(world, ORIGIN.south(), false));
+    }
+
     private static VoxelShape shapeOf(BlockState state) {
         return state.getOutlineShape(poisonedWorld(state), ORIGIN, CONTEXT);
     }
@@ -125,13 +264,22 @@ class BlockLightThreadSafetyTest {
     }
 
     private static void probe(BlockState state) {
-        BlockView view = poisonedWorld(state);
+        probe(state, poisonedWorld(null));
+    }
+
+    private static void probe(BlockState state, BlockView view) {
         try {
             state.getOutlineShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN);
+            state.getCameraCollisionShape(view, ORIGIN, CONTEXT);
+            state.getRaycastShape(view, ORIGIN);
+            state.emitsRedstonePower();
             state.getCullingShape(view, ORIGIN);
-            state.getCullingFace(view, ORIGIN, Direction.UP);
+            for (Direction side : Direction.values()) {
+                state.getCullingFace(view, ORIGIN, side);
+                state.isSideInvisible(state, side);
+            }
             state.getOpacity(view, ORIGIN);
             state.isOpaqueFullCube(view, ORIGIN);
             state.isTransparent(view, ORIGIN);
@@ -139,7 +287,6 @@ class BlockLightThreadSafetyTest {
             state.getLuminance();
             state.hasSidedTransparency();
             state.isOpaque();
-            state.isSideInvisible(state, Direction.NORTH);
         } catch (AssertionError failure) {
             throw new AssertionError("shape/light query read the world for " + state, failure);
         }
@@ -158,7 +305,7 @@ class BlockLightThreadSafetyTest {
 
             @Override
             public BlockState getBlockState(BlockPos pos) {
-                if (ORIGIN.equals(pos)) {
+                if (originState != null && ORIGIN.equals(pos)) {
                     return originState;
                 }
                 return fail("getBlockState", pos);
@@ -196,5 +343,42 @@ class BlockLightThreadSafetyTest {
                 throw failure;
             }
         };
+    }
+
+    @Test
+    void rouletteColumnsAreNeverSuffocatingOrViewBlocking() {
+        BlockView poison = poisonedWorld(null);
+        Block anchor = new MoleRouletteBlock(settings()), part = new MoleRoulettePartBlock(settings());
+        int count = 0;
+        for (BlockState state : part.getStateManager().getStates()) {
+            int x = state.get(MoleRoulettePartBlock.DX)-1;
+            int z = state.get(MoleRoulettePartBlock.DZ)-1;
+            int y = state.get(MoleRoulettePartBlock.DY);
+            if (x == 0 && y == 0 && z == 0) state = anchor.getDefaultState()
+                    .with(MoleRoulettePartBlock.FACING,state.get(MoleRoulettePartBlock.FACING));
+            assertTrue(!state.shouldSuffocate(poison,ORIGIN) && !state.shouldBlockVision(poison,ORIGIN));
+            assertTrue(!state.isFullCube(poison,ORIGIN) && !state.isOpaqueFullCube(poison,ORIGIN));
+            assertTrue(!state.hasSidedTransparency());
+            assertEquals(.6F,state.getBlock().getSlipperiness());
+            assertEquals(1F,state.getBlock().getVelocityMultiplier());
+            assertEquals(1F,state.getBlock().getJumpVelocityMultiplier());
+            for (VoxelShape shape : Arrays.asList(state.getCollisionShape(poison,ORIGIN,CONTEXT),
+                    state.getOutlineShape(poison,ORIGIN,CONTEXT))) {
+                for (net.minecraft.util.math.Box box : shape.getBoundingBoxes()) {
+                    assertTrue(!box.offset(x-.5,y,z-.5).intersects(new net.minecraft.util.math.Box(
+                            -1.37499,.100001,-1.37499,1.37499,2.18749,1.37499)));
+                }
+                if (y == 0) for (double u : new double[]{.00001,.5,.99999}) {
+                    for (double v : new double[]{.00001,.5,.99999}) {
+                        if (Math.abs(x+u-.5) >= 1.375 || Math.abs(z+v-.5) >= 1.375) continue;
+                        assertEquals(.1,shape.getBoundingBoxes().stream()
+                                .filter(box -> box.minX<=u && box.maxX>=u && box.minZ<=v && box.maxZ>=v)
+                                .mapToDouble(box -> box.maxY).max().orElse(-1),1e-8);
+                    }
+                }
+            }
+            count++;
+        }
+        assertEquals(27*4,count);
     }
 }

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
@@ -72,6 +73,7 @@ public class CardTableBlock extends BlockWithEntity {
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 BlockPos p = center.add(dx, 0, dz);
+                if (!world.isChunkLoaded(p)) return null;
                 if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.getBlockState(p).isAir()) {
                     return null;
                 }
@@ -90,6 +92,7 @@ public class CardTableBlock extends BlockWithEntity {
     }
 
     static void placeParts(World world, BlockPos pos) {
+        if (!world.isChunkLoaded(pos)) return;
         BlockState center = world.getBlockState(pos);
         if (!(center.getBlock() instanceof CardTableBlock)) {
             return;
@@ -103,6 +106,7 @@ public class CardTableBlock extends BlockWithEntity {
      * here on the main thread instead of being probed from chunk workers.
      */
     static void syncShapeState(World world, BlockPos pos, CardTableBlockEntity table) {
+        if (!world.isChunkLoaded(pos)) return;
         BlockState center = world.getBlockState(pos);
         if (!(center.getBlock() instanceof CardTableBlock)) {
             return;
@@ -111,7 +115,7 @@ public class CardTableBlock extends BlockWithEntity {
         int seats = table.rules.seats();
         BlockState synced = center.with(LAYOUT, layout).with(SEATS, seats);
         if (synced != center) {
-            world.setBlockState(pos, synced, Block.NOTIFY_ALL);
+            world.setBlockState(pos, synced, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
         }
         applyParts(world, pos, center.get(FACING), layout, seats);
     }
@@ -135,7 +139,7 @@ public class CardTableBlock extends BlockWithEntity {
                         .with(CardTablePartBlock.FACING, front)
                         .with(CardTablePartBlock.LAYOUT, layout)
                         .with(CardTablePartBlock.SEATS, seats);
-                    if (repaired != existing) world.setBlockState(p, repaired, Block.NOTIFY_ALL);
+                    if (repaired != existing) world.setBlockState(p, repaired, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
                     continue;
                 }
                 if (!existing.isAir()) continue;
@@ -145,7 +149,7 @@ public class CardTableBlock extends BlockWithEntity {
                     .with(CardTablePartBlock.FACING, front)
                     .with(CardTablePartBlock.LAYOUT, layout)
                     .with(CardTablePartBlock.SEATS, seats);
-                world.setBlockState(p, partState, Block.NOTIFY_ALL);
+                world.setBlockState(p, partState, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
             }
         }
     }
@@ -157,16 +161,25 @@ public class CardTableBlock extends BlockWithEntity {
 
     static ActionResult interact(World world, BlockPos pos, PlayerEntity player,BlockHitResult hit) {
         if (!player.isSneaking()) {
-            BlockEntity be=world.getBlockEntity(pos);
+            BlockEntity be=LoadedBlocks.entity(world, pos);
             if (be instanceof CardTableBlockEntity) {
                 CardTableBlockEntity table=(CardTableBlockEntity)be;
                 boolean seated=table.seat(player.getUuid())>=0;
+                if (seated && table.pause.paused() && !(player.getVehicle() instanceof CardSeatEntity)) {
+                    if (player instanceof net.minecraft.server.network.ServerPlayerEntity)
+                        table.join((net.minecraft.server.network.ServerPlayerEntity)player,hit.getPos());
+                    return ActionResult.SUCCESS;
+                }
+                if (table.board()) {
+                    if (world.isClient && CardTableBlockEntity.openSettings!=null)
+                        CardTableBlockEntity.openSettings.accept(table);
+                    return ActionResult.SUCCESS;
+                }
                 boolean settings=!seated && !table.playing() && table.isFullAllMaids();
                 if (world.isClient) {
                     if (settings) {
                         if (CardTableBlockEntity.openSettings!=null) CardTableBlockEntity.openSettings.accept(table);
-                    } else if (CardTableBlockEntity.openGame!=null
-                            && (seated || table.playing() || table.emptySeatCount()>0)) {
+                    } else if (CardTableBlockEntity.openGame!=null) {
                         CardTableBlockEntity.openGame.accept(table);
                     }
                 } else if (player instanceof net.minecraft.server.network.ServerPlayerEntity) {
@@ -179,7 +192,7 @@ public class CardTableBlock extends BlockWithEntity {
         }
         if (!player.getMainHandStack().isEmpty()) return ActionResult.PASS;
         if (world.isClient && CardTableBlockEntity.openSettings != null) {
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = LoadedBlocks.entity(world, pos);
             if (be instanceof CardTableBlockEntity) CardTableBlockEntity.openSettings.accept((CardTableBlockEntity) be);
         }
         return ActionResult.SUCCESS;
@@ -188,11 +201,12 @@ public class CardTableBlock extends BlockWithEntity {
     @Override
     public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
         if (!world.isClient && !state.isOf(newState.getBlock())) {
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = LoadedBlocks.entity(world, pos);
             if (be instanceof CardTableBlockEntity) {
                 CardTableBlockEntity table = (CardTableBlockEntity) be;
                 table.broken();
             }
+            io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.removeTableSeats(world, pos);
             clearSurroundingParts(world, pos);
         }
         super.onStateReplaced(state, world, pos, newState, moved);
@@ -203,26 +217,28 @@ public class CardTableBlock extends BlockWithEntity {
     }
 
     static void clearEntireTableFromPart(World world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
-        if (world.isClient || isClearing() || !world.getBlockState(centerPos).isOf(ModBlocks.CARD_TABLE)) {
+        if (world.isClient || isClearing() || !world.isChunkLoaded(centerPos) || !(world.getBlockState(centerPos).getBlock() instanceof CardTableBlock)) {
             return;
         }
         CLEARING.set(Boolean.TRUE);
         try {
             // The part's replacement callback follows onBreak, even for creative players.
+            Block anchor=world.getBlockState(centerPos).getBlock();
             if (!world.setBlockState(centerPos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS)) {
                 return;
             }
             if (dropItem && ModBlocks.CARD_TABLE_ITEM != null) {
-                Block.dropStack(world, centerPos, new ItemStack(ModBlocks.CARD_TABLE_ITEM));
+                Block.dropStack(world, centerPos, new ItemStack(anchor));
             }
             for (int dx = -2; dx <= 2; dx++) {
                 for (int dz = -2; dz <= 2; dz++) {
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     if (p.equals(brokenPartPos)) {
                         continue;
                     }
                     BlockState st = world.getBlockState(p);
-                    if (st.isOf(ModBlocks.CARD_TABLE_PART) && CardTablePartBlock.centerPosOf(p, st).equals(centerPos)) {
+                    if (st.getBlock() instanceof CardTablePartBlock && CardTablePartBlock.centerPosOf(p, st).equals(centerPos)) {
                         world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
                     }
                 }
@@ -244,8 +260,9 @@ public class CardTableBlock extends BlockWithEntity {
                         continue;
                     }
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     BlockState part = world.getBlockState(p);
-                    if (part.isOf(ModBlocks.CARD_TABLE_PART) && CardTablePartBlock.centerPosOf(p, part).equals(centerPos)) {
+                    if (part.getBlock() instanceof CardTablePartBlock && CardTablePartBlock.centerPosOf(p, part).equals(centerPos)) {
                         world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
                     }
                 }

@@ -77,8 +77,11 @@ public final class ModItemGroups {
 							entries.add(BadmintonRacketItem.dyedStack(0x16A34A));
 							entries.add(BadmintonRacketItem.dyedStack(0xF59E0B));
 							entries.add(BadmintonRacketItem.dyedStack(0xEC4899));
-							entries.add(ModItems.MAID_BADMINTON_RACKET);
 							entries.add(ModItems.SHUTTLECOCK);
+							entries.add(ModItems.VOLLEYBALL);
+							entries.add(ModItems.VOLLEY_COURT);
+							entries.add(ModItems.BEACH_COURT);
+							entries.add(ModItems.VOLLEY_HALL);
 							entries.add(ModBlocks.BADMINTON_COURT_ITEM);
 							entries.add(ModItems.BADMINTON_HALL_BUILDER);
 							entries.add(ModBlocks.CARD_TABLE_ITEM);
@@ -98,6 +101,19 @@ public final class ModItemGroups {
 							entries.add(Baseball.MACHINE_ITEM);
 							entries.add(Baseball.BOARD_ITEM);
 							entries.add(Baseball.CAGE);
+							entries.add(io.github.hiroaaaa.ballsports.sport.soccer.Soccer.BALL_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.sport.soccer.Soccer.PITCH_BUILDER);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.STICK_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.PUCK_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.RINK_BUILDER_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.ICE_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.sport.hockey.Hockey.BOARD_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.MACHINE_ITEM);
+							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.HAMMER_RED);
+							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.HAMMER_GOLD);
+							entries.add(io.github.hiroaaaa.ballsports.whacamole.WhacAMole.STALL_BUILDER);
+							entries.add(io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.MACHINE_ITEM);
+							for (net.minecraft.item.Item prop : io.github.hiroaaaa.ballsports.moleroulette.MoleRoulette.PROPS) entries.add(prop);
 							entries.add(ModItems.PINGPONG_GUIDEBOOK);
 						}
 				),

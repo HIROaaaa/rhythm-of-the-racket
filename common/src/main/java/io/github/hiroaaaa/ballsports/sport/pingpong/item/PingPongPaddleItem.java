@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
@@ -81,7 +82,7 @@ public class PingPongPaddleItem extends Item implements DyeableItem {
 		}
 
 		// 潜行右键：若有可击打在场球（正在下蹲搓下旋），不误清场内球；否则回收附近的球
-		if (!world.getEntitiesByClass(PingPongBallEntity.class, user.getBoundingBox().expand(4.2),
+		if (!LoadedArea.entities(world, PingPongBallEntity.class, user.getBoundingBox().expand(4.2),
 				ball -> !ball.isRemoved() && !ball.isReturning() && !ball.isPointEnded()).isEmpty()) {
 			return TypedActionResult.pass(stack);
 		}
@@ -105,7 +106,7 @@ public class PingPongPaddleItem extends Item implements DyeableItem {
 
 	private static int clearNearbyBalls(World world, PlayerEntity user) {
 		Box area = user.getBoundingBox().expand(CLEAR_RADIUS);
-		List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, area, ball -> true);
+		List<PingPongBallEntity> balls = LoadedArea.entities(world, PingPongBallEntity.class, area, ball -> true);
 		for (PingPongBallEntity ball : balls) {
 			ball.discard();
 		}

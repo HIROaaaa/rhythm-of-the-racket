@@ -104,4 +104,31 @@ public class PingPongRallyRulesTest {
 		assertFalse(PingPongRallyRules.isWithinTableXZ(3.25, 0.0, HALF_ALONG, HALF_ACROSS, BALL_R));
 		assertTrue(PingPongRallyRules.isWithinTableXZ(2.55, 1.55, HALF_ALONG, HALF_ACROSS, BALL_R));
 	}
+
+	@Test
+	public void testRisingLowBallReturnFromBehindOwnEndlineContinuesWhileFallingFaults() {
+		// -1 方在己方端线后（relU = -2.80）拉起低球弧圈（ballY 低于台面 0.35 格，正向对方半台且上升 velY = +0.18）
+		assertEquals(PingPongRallyRules.InFlightOutcome.CONTINUE,
+				PingPongRallyRules.evaluateInFlightOutOfBounds(
+						false, false, -1, 0, 0,
+						-2.80, 0.10, TABLE_Y - 0.35,
+						0.55, 0.18, 0.0,
+						TABLE_Y, HALF_ALONG, HALF_ACROSS, BALL_R));
+
+		// 同位置但球在下坠（velY = -0.10）仍应立即判出台失分
+		assertEquals(PingPongRallyRules.InFlightOutcome.STRIKER_OOB_FAULT,
+				PingPongRallyRules.evaluateInFlightOutOfBounds(
+						false, false, -1, 0, 0,
+						-2.80, 0.10, TABLE_Y - 0.35,
+						0.55, -0.10, 0.0,
+						TABLE_Y, HALF_ALONG, HALF_ACROSS, BALL_R));
+
+		// 球已坠落到台面下超过 0.85 格（几乎着地）即使微升也不再豁免
+		assertEquals(PingPongRallyRules.InFlightOutcome.STRIKER_OOB_FAULT,
+				PingPongRallyRules.evaluateInFlightOutOfBounds(
+						false, false, -1, 0, 0,
+						-2.80, 0.10, TABLE_Y - 0.95,
+						0.55, 0.18, 0.0,
+						TABLE_Y, HALF_ALONG, HALF_ACROSS, BALL_R));
+	}
 }

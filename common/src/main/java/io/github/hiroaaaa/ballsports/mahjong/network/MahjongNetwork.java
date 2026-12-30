@@ -42,6 +42,9 @@ public final class MahjongNetwork {
         BallSportsServices.PLATFORM.registerC2S(MAHJONG_ACTION_CHANNEL, (server, player, buf) -> {
             C2SMahjongActionPacket pkt = C2SMahjongActionPacket.read(buf);
             server.execute(() -> {
+                if (player == null || !player.isAlive() || player.isRemoved() || player.isSpectator()) {
+                    return;
+                }
                 BlockPos pos = pkt.getTablePos();
                 if (player.getWorld().isChunkLoaded(pos)
                     && player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {
@@ -62,7 +65,7 @@ public final class MahjongNetwork {
         if (clientSyncListener != null) {
             clientSyncListener.accept(view);
         }
-        if (openScreen && clientScreenOpener != null) {
+        if (openScreen && clientScreenOpener != null && (!view.waiting.isEmpty() || view.selectionTicks() == 0 || view.getViewerSeat() < 0)) {
             clientScreenOpener.accept(view);
         }
     }
@@ -85,7 +88,8 @@ public final class MahjongNetwork {
         }
         ServerWorld sw = (ServerWorld) table.getWorld();
         BlockPos pos = table.getPos();
-        for (ServerPlayerEntity player : sw.getPlayers()) {
+        for (ServerPlayerEntity player : sw.getChunkManager().threadedAnvilChunkStorage.getPlayersWatchingChunk(
+                new net.minecraft.util.math.ChunkPos(pos), false)) {
             if (player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {
                 sendSyncToPlayer(table, player, false);
             }
@@ -93,7 +97,7 @@ public final class MahjongNetwork {
     }
 
     public static void sendSyncToPlayer(MahjongTableBlockEntity table, ServerPlayerEntity player, boolean openScreen) {
-        if (table == null || player == null) {
+        if (table == null || player == null || player.isDisconnected()) {
             return;
         }
         if (!BallSportsServices.PLATFORM.canSendToPlayer(player, MAHJONG_SYNC_CHANNEL)) {
@@ -142,6 +146,9 @@ public final class MahjongNetwork {
             viewerDebts,
             openScreen
         );
+        pkt.getView().waiting = table.pause.waiting();
+        if (pkt.getView().selectionTicks() > 0) pkt.getView().selectionHost = table.canControlTable(player)
+                || table.pause.paused() && viewerSeat >= 0;
         int sentVersion = table.getSyncStateVersion();
         BallSportsServices.PLATFORM.sendToPlayer(player, MAHJONG_SYNC_CHANNEL, pkt::write);
         table.markPlayerSynced(player.getUuid(), sentVersion);

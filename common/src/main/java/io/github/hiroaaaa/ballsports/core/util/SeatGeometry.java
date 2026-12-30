@@ -3,9 +3,58 @@ package io.github.hiroaaaa.ballsports.core.util;
 public final class SeatGeometry {
     private SeatGeometry() {}
 
+    // YSM player-format rigs bypass TLM Bedrock/GeckoLib chair offsets and expect MC Player's 0.60 riding anchor.
+    public static final double YSM_SEAT_DROP = 0.60D;
+    public static final double YSM_MIN_SCALE = 0.25D;
+    public static final double YSM_MAX_SCALE = 2.50D;
+
     // The rider origin sits below the hip by the scaled TLM riding distance.
     public static double origin(double cushion, double scale) {
-        return cushion - 0.110 * Math.min(1.0, Math.max(0.0, scale));
+        return origin(cushion, scale, false);
+    }
+
+    public static double origin(double cushion, double scale, boolean ysmModel) {
+        double clamped = Math.min(1.0, Math.max(0.0, scale));
+        return cushion - (ysmModel ? YSM_SEAT_DROP : 0.125) * clamped;
+    }
+
+    public static double clampYsmScale(double scale) {
+        if (!Double.isFinite(scale) || scale <= 0.0D) {
+            return 1.0D;
+        }
+        return Math.max(YSM_MIN_SCALE, Math.min(YSM_MAX_SCALE, scale));
+    }
+
+    /**
+     * Computes dynamic Y offset for a YSM-rendered maid across small, standard, and tall models,
+     * plus an optional per-model client override for non-standard baked Root offsets.
+     */
+    public static double ysmMaidOrigin(double cushion, double scale, double customYOffset) {
+        double custom = YsmSeatOffsetConfig.clampOffset(customYOffset);
+        if (!Double.isFinite(scale) || scale <= 0.0D) {
+            return cushion + custom;
+        }
+        double clamped = Math.max(YSM_MIN_SCALE, Math.min(YSM_MAX_SCALE, scale));
+        return cushion - YSM_SEAT_DROP * clamped + custom;
+    }
+
+    /**
+     * Computes seat Y-offset compensation for a player rider on MC 1.20.1 when YSM is installed.
+     * On 1.20.1, vanilla {@code -(seat.getMountedHeightOffset() + player.getHeightOffset())} equals
+     * {@code -(-0.25 + (-0.35)) = 0.60}; if a scaled YSM model alters standing height without changing
+     * {@code getHeightOffset()}, {@code actualDrop - 0.60 * scale} restores hip contact.
+     */
+    public static double playerSeatYOffset(double entityScale, double actualDrop,
+                                           boolean ysmActive, double customYOffset) {
+        if (!ysmActive) {
+            return 0.0D;
+        }
+        double clampedScale = clampYsmScale(entityScale);
+        double compensation = 0.0D;
+        if (Double.isFinite(actualDrop) && actualDrop > 0.0D) {
+            compensation = actualDrop - YSM_SEAT_DROP * clampedScale;
+        }
+        return YsmSeatOffsetConfig.clampOffset(compensation + YsmSeatOffsetConfig.clampOffset(customYOffset));
     }
 
     // Winefox mini has no chair clip. With horizontal thighs the lower hip pivot

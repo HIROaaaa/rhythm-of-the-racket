@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.block;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.ShapeContext;
@@ -49,7 +50,7 @@ public class GiantPingPongNetBlock extends Block {
 	@Override
 	public void onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
 		BlockPos below = pos.down();
-		BlockState belowState = world.getBlockState(below);
+		BlockState belowState = LoadedBlocks.stateOrAir(world, below);
 		if (GiantPingPongTableBlock.isGiantTablePart(belowState)) {
 			GiantPingPongTableBlock.clearTableParts(world, below, belowState);
 		}
@@ -60,7 +61,7 @@ public class GiantPingPongNetBlock extends Block {
 	public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
 		if (!newState.isOf(this)) {
 			BlockPos below = pos.down();
-			BlockState belowState = world.getBlockState(below);
+			BlockState belowState = LoadedBlocks.stateOrAir(world, below);
 			if (GiantPingPongTableBlock.isGiantTablePart(belowState)) {
 				GiantPingPongTableBlock.clearTableParts(world, below, belowState);
 			}

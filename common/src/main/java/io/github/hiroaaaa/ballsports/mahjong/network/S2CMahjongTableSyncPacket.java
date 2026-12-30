@@ -198,6 +198,7 @@ public final class S2CMahjongTableSyncPacket {
     public void write(PacketByteBuf buf) {
         buf.writeBoolean(openScreen);
         buf.writeBlockPos(view.getTablePos());
+        buf.writeString(view.waiting, 256);
         buf.writeString(view.getRuleId(), 32);
         buf.writeVarInt(view.getHkMinFan());
         buf.writeString(view.getAiDifficulty(), 32);
@@ -376,6 +377,12 @@ public final class S2CMahjongTableSyncPacket {
         buf.writeBoolean(view.isViewerAutoDiscardEligible());
         if ("spirit_riichi".equals(view.getRuleId())) {
             for (MahjongSkill skill : view.skills) buf.writeByte(skill.ordinal());
+            if (view.getPhase() == GamePhase.SKILL_SELECT) {
+                buf.writeVarInt(view.selectionTicks);
+                buf.writeBoolean(view.selectionHost);
+                buf.writeByte(view.readyMask);
+                buf.writeByte(view.selectedMask);
+            }
             buf.writeByte(view.environment);
             buf.writeByte(view.redMask);
             buf.writeLong(view.discardHistory);
@@ -387,12 +394,25 @@ public final class S2CMahjongTableSyncPacket {
             buf.writeBoolean(view.boost);
             buf.writeByte(view.shanten);
             buf.writeByte(view.recommendation);
+            buf.writeLong(view.dangerMask);
+            buf.writeBoolean(view.safeguardActive);
+            buf.writeBoolean(view.riichiBanned);
+            buf.writeByte(view.safeguardWarningsLeft);
+            buf.writeByte(view.glimpseTarget);
+            buf.writeByte(view.glimpseTurnsLeft);
+            buf.writeByte(view.glimpseHandTiles.size());
+            for (int t : view.glimpseHandTiles) buf.writeByte(t);
+            buf.writeByte(view.glimpseWallTiles.size());
+            for (int t : view.glimpseWallTiles) buf.writeByte(t);
+            buf.writeVarInt(view.skillFeedback);
+            buf.writeByte(view.effectTile);
         }
     }
 
     public static S2CMahjongTableSyncPacket read(PacketByteBuf buf) {
         boolean openScreen = buf.readBoolean();
         BlockPos tablePos = buf.readBlockPos();
+        String waiting = buf.readString(256);
         String ruleId = buf.readString(32);
         int hkMinFan = buf.readVarInt();
         String aiDiff = buf.readString(32);
@@ -636,6 +656,12 @@ public final class S2CMahjongTableSyncPacket {
             scoreMultPct, mcrEightFan, loanDebts, viewerAutoDiscard, viewerAutoDiscardEligible);
         if ("spirit_riichi".equals(view.getRuleId())) {
             for (int s = 0; s < 4; s++) view.skills[s] = MahjongSkill.values()[buf.readUnsignedByte()];
+            if (phase == GamePhase.SKILL_SELECT) {
+                view.selectionTicks = buf.readVarInt();
+                view.selectionHost = buf.readBoolean();
+                view.readyMask = buf.readUnsignedByte();
+                view.selectedMask = buf.readUnsignedByte();
+            }
             view.environment = buf.readByte();
             view.redMask = buf.readByte();
             view.discardHistory = buf.readLong();
@@ -647,7 +673,32 @@ public final class S2CMahjongTableSyncPacket {
             view.boost = buf.readBoolean();
             view.shanten = buf.readByte();
             view.recommendation = buf.readByte();
+            if (buf.isReadable()) {
+                view.dangerMask = buf.readLong();
+                view.safeguardActive = buf.readBoolean();
+                view.riichiBanned = buf.readBoolean();
+                view.safeguardWarningsLeft = buf.readUnsignedByte();
+                view.glimpseTarget = buf.readByte();
+                view.glimpseTurnsLeft = buf.readUnsignedByte();
+                int ghLen = Math.min(MahjongSkillState.GLIMPSE_HAND_SAMPLES, buf.readUnsignedByte());
+                if (ghLen > 0) {
+                    List<Integer> gh = new ArrayList<Integer>(ghLen);
+                    for (int i = 0; i < ghLen; i++) gh.add((int) buf.readByte());
+                    view.glimpseHandTiles = Collections.unmodifiableList(gh);
+                }
+                int gwLen = Math.min(MahjongSkillState.GLIMPSE_WALL_PEEK, buf.readUnsignedByte());
+                if (gwLen > 0) {
+                    List<Integer> gw = new ArrayList<Integer>(gwLen);
+                    for (int i = 0; i < gwLen; i++) gw.add((int) buf.readByte());
+                    view.glimpseWallTiles = Collections.unmodifiableList(gw);
+                }
+                if (buf.isReadable()) {
+                    view.skillFeedback = buf.readVarInt();
+                    view.effectTile = buf.readByte();
+                }
+            }
         }
+        view.waiting = waiting;
         return new S2CMahjongTableSyncPacket(view, openScreen);
     }
 }

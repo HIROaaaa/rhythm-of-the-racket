@@ -22,7 +22,9 @@ public final class HallPlacement {
 	}
 
 	public void set(BlockPos pos, BlockState state) {
-		world.setBlockState(pos, state, flags);
+		if (!StructureBuilderHelper.setBlockIfBreakable(world, pos, state, flags)) {
+			return;
+		}
 		if (needsConnections(state)) {
 			connections.add(pos.toImmutable());
 		}
@@ -36,6 +38,7 @@ public final class HallPlacement {
 	public void finish() {
 		// Default states bypass placement context. Resolve each surviving block against the completed hall.
 		for (BlockPos pos : connections) {
+			if (!LoadedArea.loaded(world, new net.minecraft.util.math.Box(pos).expand(1, 0, 1))) continue;
 			BlockState state = world.getBlockState(pos);
 			if (needsConnections(state)) {
 				BlockState connected = Block.postProcessState(state, world, pos);

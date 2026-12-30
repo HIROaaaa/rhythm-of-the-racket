@@ -247,6 +247,75 @@ public final class SnookerRuleEngine {
 		return true;
 	}
 
+	public int maxPointsRemaining(SnookerTargetPhase effPhase, int effClearance) {
+		SnookerTargetPhase phase = effPhase != null ? effPhase : this.targetPhase;
+		int reds = redsRemaining();
+		if (phase == SnookerTargetPhase.RED) {
+			return reds * 8 + 27;
+		}
+		if (phase == SnookerTargetPhase.ANY_COLOR) {
+			return 7 + reds * 8 + 27;
+		}
+		int idx = Math.max(0, Math.min(BallId.SNOOKER_COLOR_ORDER.length - 1, effClearance));
+		int sum = 0;
+		for (int i = idx; i < BallId.SNOOKER_COLOR_ORDER.length; i++) {
+			BallState b = findBall(BallId.SNOOKER_COLOR_ORDER[i]);
+			if (b != null && !b.isPocketed()) {
+				sum += b.id().snookerPoints();
+			}
+		}
+		return sum;
+	}
+
+	public static boolean isMissEligible(BallId firstHit,
+										 SnookerTargetPhase effPhase,
+										 int effClearance,
+										 int preScoreA,
+										 int preScoreB,
+										 int postScoreA,
+										 int postScoreB,
+										 int preMaxPoints,
+										 int postMaxPoints,
+										 int consecutiveMisses,
+										 int maxConsecutiveMisses) {
+		if (consecutiveMisses >= maxConsecutiveMisses) {
+			return false;
+		}
+		// Standard WPBSA exclusion: no Miss call when snookers are required before or after the foul.
+		if (Math.abs(preScoreA - preScoreB) > preMaxPoints || Math.abs(postScoreA - postScoreB) > postMaxPoints) {
+			return false;
+		}
+		if (firstHit == null) {
+			return true;
+		}
+		if (effPhase == SnookerTargetPhase.RED) {
+			return !firstHit.isSnookerRed();
+		}
+		if (effPhase == SnookerTargetPhase.ANY_COLOR) {
+			return !firstHit.isSnookerColor();
+		}
+		int idx = Math.max(0, Math.min(BallId.SNOOKER_COLOR_ORDER.length - 1, effClearance));
+		return firstHit != BallId.SNOOKER_COLOR_ORDER[idx];
+	}
+
+	public void restoreStateFromSnapshot(List<BallState> savedBalls,
+										 MatchPhase restoredPhase,
+										 SnookerTargetPhase restoredTargetPhase,
+										 int restoredClearanceIdx,
+										 PlayerSeat restoredShooter) {
+		this.balls.clear();
+		for (int i = 0; i < savedBalls.size(); i++) {
+			this.balls.add(savedBalls.get(i).copy());
+		}
+		this.phase = restoredPhase != null ? restoredPhase : MatchPhase.IN_PROGRESS;
+		this.targetPhase = restoredTargetPhase != null ? restoredTargetPhase : SnookerTargetPhase.RED;
+		this.clearanceColorIndex = Math.max(0, Math.min(BallId.SNOOKER_COLOR_ORDER.length - 1, restoredClearanceIdx));
+		this.currentShooter = restoredShooter != null ? restoredShooter : PlayerSeat.PLAYER_ONE;
+		this.winner = null;
+		this.lastPointsScored = 0;
+		this.lastRespottedBalls.clear();
+	}
+
 	public ShotOutcome playShot(ShotInput input) {
 		if (this.phase == MatchPhase.FINISHED) {
 			return new ShotOutcome(false, FoulType.NONE, false, false, false,

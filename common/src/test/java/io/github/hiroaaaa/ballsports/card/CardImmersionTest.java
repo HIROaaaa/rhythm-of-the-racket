@@ -81,6 +81,30 @@ class CardImmersionTest {
         assertEquals(24,paid.values().stream().mapToInt(Integer::intValue).sum());
     }
 
+    @Test void pvpForfeitedWinnerConservesOpponentStakesWithoutVoiding() {
+        UUID opponent = UUID.randomUUID();
+        UUID third = UUID.randomUUID();
+        CardVault v2 = new CardVault();
+        v2.deposit(player, 8, 2);
+        v2.deposit(opponent, 8, 2);
+        v2.start(2);
+        Map<UUID, Integer> paid2 = v2.finish(new UUID[]{player, opponent}, new int[]{4, -4}, 1, 1, null, 0);
+        assertEquals(8, paid2.get(player));
+        assertEquals(8, paid2.get(opponent));
+        assertEquals(16, paid2.values().stream().mapToInt(Integer::intValue).sum());
+
+        CardVault v3 = new CardVault();
+        v3.deposit(player, 8, 3);
+        v3.deposit(opponent, 8, 3);
+        v3.deposit(third, 8, 3);
+        v3.start(3);
+        Map<UUID, Integer> paid3 = v3.finish(new UUID[]{player, opponent, third}, new int[]{4, 4, -8}, 1, 1, null, 0);
+        assertEquals(8, paid3.get(player));
+        assertEquals(12, paid3.get(opponent));
+        assertEquals(4, paid3.get(third));
+        assertEquals(24, paid3.values().stream().mapToInt(Integer::intValue).sum());
+    }
+
     @Test void forceStopKeepsMaidAndReturnsOnlyPrincipalOnce() {
         UUID[] owners=new UUID[8],maids=new UUID[8];
         owners[2]=player;

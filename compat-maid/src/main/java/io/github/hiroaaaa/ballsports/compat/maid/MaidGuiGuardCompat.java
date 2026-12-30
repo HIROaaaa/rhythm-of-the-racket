@@ -8,22 +8,14 @@ import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeome
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 import net.minecraft.world.World;
+import io.github.hiroaaaa.ballsports.compat.maid.hockey.HockeyMaidCoordinator;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
+import io.github.hiroaaaa.ballsports.sport.hockey.HockeyMatchController;
 
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-
-/**
- * 车万女仆 GUI 防误触守卫（跨 Forge / Fabric 1.20.1 加载器无关实现）：
- * 开启 {@code disableMaidGuiDuringMatch} 后，禁止在任意球类比赛（Stage 2 起含麻将入座/对局）中右键打开女仆 GUI。
- */
+/** Ice hockey always blocks accidental roster interactions, without sending HUD messages. */
 public final class MaidGuiGuardCompat {
-
-	private static final Map<UUID, Long> LAST_NOTICE_MS = new ConcurrentHashMap<UUID, Long>();
 	private static final Object INIT_LOCK = new Object();
 
 	private static volatile boolean initialized = false;
@@ -62,35 +54,38 @@ public final class MaidGuiGuardCompat {
 		return initialized && available;
 	}
 
-	/**
-	 * 由 Forge {@code PlayerInteractEvent} / Fabric {@code UseEntityCallback} 调用。
-	 * 返回 true 表示应当取消此次交互（禁止打开女仆 GUI）。
-	 */
+	public static boolean shouldBlockHockeyMaidGui(boolean activeHockeyMatch, boolean maidInRoster) {
+		return activeHockeyMatch && maidInRoster;
+	}
+
+	private static boolean isMaidInActiveHockeyMatch(World world, EntityMaid maid) {
+		if (maid == null || !maid.isAlive()) {
+			return false;
+		}
+		if (!world.isClient) {
+			if (HockeyMaidCoordinator.controls(maid)
+					|| HockeyMatchController.INSTANCE.session(maid.getUuid()) != null) {
+				return true;
+			}
+		} else {
+			for (ScoreboardBlockEntity board : ScoreboardMatchRegistry.trackedClientBoards()) {
+				if (board != null && board.isHockey() && board.getWorld() == world
+						&& shouldBlockHockeyMaidGui(board.isMatchActiveOrIntermission(),
+						board.isInSoccerTeam(maid.getUuid(), true) || board.isInSoccerTeam(maid.getUuid(), false))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	public static boolean shouldCancelMaidInteract(PlayerEntity player, World world, Hand hand, Entity target) {
-		if (!initialized || !available || player == null || world == null || target == null) {
-			return false;
-		}
-		if (!BallSportsMatchConfig.isDisableMaidGuiDuringMatch()) {
-			return false;
-		}
-		if (!(target instanceof EntityMaid)) {
+		if (!isAvailable() || player == null || world == null || !(target instanceof EntityMaid)) {
 			return false;
 		}
 		EntityMaid maid = (EntityMaid) target;
-		if (!isMaidInActiveMatch(world, maid)) {
-			return false;
-		}
-		if (!world.isClient && hand == Hand.MAIN_HAND) {
-			long now = System.currentTimeMillis();
-			Long prev = LAST_NOTICE_MS.get(player.getUuid());
-			if (prev == null || (now - prev.longValue()) >= 1500L) {
-				LAST_NOTICE_MS.put(player.getUuid(), Long.valueOf(now));
-				player.sendMessage(
-						Text.translatable("message.ballsports.maid_gui_disabled_in_match").formatted(Formatting.YELLOW),
-						true);
-			}
-		}
-		return true;
+		return isMaidInActiveHockeyMatch(world, maid)
+				|| (BallSportsMatchConfig.isDisableMaidGuiDuringMatch() && isMaidInActiveMatch(world, maid));
 	}
 
 	private static boolean isMaidInActiveMatch(World world, EntityMaid maid) {

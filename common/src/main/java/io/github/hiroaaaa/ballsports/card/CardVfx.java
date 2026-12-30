@@ -340,7 +340,7 @@ public final class CardVfx {
         } else if (lastAction == Action.CATCH) {
             int victim = before != null ? before.beforeVulnerable : -1;
             out.add(new Event(Preset.UNO_CATCH, lastSeat, victim, seatBit(lastSeat), -1, ur.direction));
-        } else if (lastAction == Action.PLAY && !ur.board.isEmpty()) {
+        } else if ((lastAction == Action.PLAY || lastAction == Action.JUMP) && !ur.board.isEmpty()) {
             int card = ur.board.get(0);
             if (card == 53) {
                 out.add(new Event(Preset.UNO_DRAW4, lastSeat, ur.turn, seatBit(lastSeat), ur.color, ur.direction));

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.baseball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballHitResult;
@@ -41,7 +42,7 @@ public final class PracticeActors {
 	public static LivingEntity ready(ServerWorld world, Vec3d plate) {
 		LivingEntity best = null;
 		double nearest = 4;
-		for (LivingEntity e : world.getEntitiesByClass(LivingEntity.class, new Box(plate, plate).expand(2), PracticeActors::waiting)) {
+		for (LivingEntity e : LoadedArea.entities(world, LivingEntity.class, new Box(plate, plate).expand(2), PracticeActors::waiting)) {
 			double d = e.squaredDistanceTo(plate);
 			if (d < nearest) {
 				best = e;
@@ -55,7 +56,7 @@ public final class PracticeActors {
 		LivingEntity best = null;
 		double nearest = 24*24;
 		Vec3d look = Vec3d.fromPolar(0, pitcher.getYaw());
-		for (LivingEntity e : pitcher.getWorld().getEntitiesByClass(LivingEntity.class, pitcher.getBoundingBox().expand(24),
+		for (LivingEntity e : LoadedArea.entities(pitcher.getWorld(), LivingEntity.class, pitcher.getBoundingBox().expand(24),
 				v -> !v.isSpectator() && v.isAlive() && v.getMainHandStack().isOf(Baseball.BAT))) {
 			double d = pitcher.squaredDistanceTo(e);
 			if (d < 36 || d >= nearest || !pitcher.canSee(e) || e.getPos().subtract(pitcher.getPos()).dotProduct(look) <= 0) continue;

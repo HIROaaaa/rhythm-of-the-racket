@@ -74,6 +74,18 @@ final class PitchGuide {
 			arc.add(origin.add(v.x,v.y,v.z));
 	}
 
+	static void prepare(BaseballEntity ball, MinecraftClient mc) {
+		if (ball.guideId() != mc.player.getId() || !BallSportsClientSettings.baseballTrajectory(true)) return;
+		Batting state = BattingClient.view(mc.player).state;
+		Vec3d f = Vec3d.fromPolar(0, state.bodyLockYaw - Batting.SIDE);
+		Vec3d feet = mc.player.getPos();
+		PitchGuide guide = CACHE.get(ball);
+		if (guide == null || !guide.forward.equals(f) || feet.squaredDistanceTo(guide.feet) > 0.0001) {
+			guide = new PitchGuide(ball,f,feet);
+			CACHE.put(ball, guide);
+		}
+	}
+
 	static PitchGuide visible(BaseballEntity ball, float partial) {
 		MinecraftClient mc = MinecraftClient.getInstance();
 		if (!BallSportsClientSettings.baseballTrajectory(true) || mc.player == null || ball.guideId() != mc.player.getId() || mc.currentScreen != null
@@ -84,10 +96,7 @@ final class PitchGuide {
 		if (mc.player.getRotationVec(partial).dotProduct(f) < 0.5
 				|| ball.getLerpedPos(partial).subtract(feet).dotProduct(f) <= 0.54) return null;
 		PitchGuide guide = CACHE.get(ball);
-		if (guide == null || !guide.forward.equals(f) || feet.squaredDistanceTo(guide.feet) > 0.0001) {
-			guide = new PitchGuide(ball,f,feet);
-			CACHE.put(ball, guide);
-		}
+		if (guide == null || !guide.forward.equals(f) || feet.squaredDistanceTo(guide.feet) > 0.0001) return null;
 		return guide.arc.isEmpty() ? null : guide;
 	}
 
@@ -101,7 +110,8 @@ final class PitchGuide {
 			Vec3d tangent = next.subtract(previous).normalize();
 			if (tangent.lengthSquared() == 0) continue;
 			int alpha = 68 + 116*i/arc.size();
-			for (Vec3d p : new Vec3d[]{previous,next}) {
+			for (int end = 0; end < 2; end++) {
+				Vec3d p = end == 0 ? previous : next;
 				lines.vertex(matrix.getPositionMatrix(),(float)p.x,(float)p.y,(float)p.z).color(102,235,255,alpha)
 						.normal(matrix.getNormalMatrix(),(float)tangent.x,(float)tangent.y,(float)tangent.z).next();
 			}

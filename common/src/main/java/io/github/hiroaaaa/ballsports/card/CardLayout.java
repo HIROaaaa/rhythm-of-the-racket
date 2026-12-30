@@ -97,7 +97,7 @@ public enum CardLayout implements StringIdentifiable {
         }
     }
 
-    static double exitAngle(double angle,int n) {
+    public static double exitAngle(double angle,int n) {
         int step=n%32;
         return angle+(step%2==0?1:-1)*((step+1)/2)*Math.PI/16;
     }

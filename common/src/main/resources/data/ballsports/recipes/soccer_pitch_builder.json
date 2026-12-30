@@ -1,0 +1,30 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"LGL",
+		"WSW",
+		"I I"
+	],
+	"key": {
+		"L": {
+			"item": "minecraft:lime_concrete"
+		},
+		"G": {
+			"item": "minecraft:green_concrete"
+		},
+		"W": {
+			"item": "minecraft:white_concrete"
+		},
+		"S": {
+			"item": "minecraft:string"
+		},
+		"I": {
+			"item": "minecraft:iron_bars"
+		}
+	},
+	"result": {
+		"item": "ballsports:soccer_pitch_builder",
+		"count": 1
+	}
+}

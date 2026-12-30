@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.BattingServer;
@@ -19,6 +20,7 @@ import java.util.UUID;
 public final class BattingClient {
 	private static final Map<UUID, BattingClient> VIEWS = new HashMap<>();
 	private static boolean held;
+	private java.util.List<BaseballEntity> nearby = java.util.Collections.emptyList();
 	final Batting state = new Batting();
 	private long swing = -100, lastSwing = -100, received;
 	private float oldX, oldY, weight, oldWeight;
@@ -164,6 +166,13 @@ public final class BattingClient {
 					mc.player.getInventory().selectedSlot)) self.exit();
 			else {
 				clampLook();
+				if (!mc.options.hudHidden) {
+					self.nearby = LoadedArea.entities(mc.world, BaseballEntity.class,
+							mc.player.getBoundingBox().expand(24), ball -> true);
+					for (BaseballEntity ball : self.nearby) PitchGuide.prepare(ball, mc);
+				} else {
+					self.nearby = java.util.Collections.emptyList();
+				}
 				mc.player.setVelocity(0, mc.player.getVelocity().y, 0);
 			}
 		}
@@ -213,8 +222,9 @@ public final class BattingClient {
 		Vec3d f = Vec3d.fromPolar(0, v.state.bodyLockYaw - Batting.SIDE);
 		Vec3d r = f.crossProduct(new Vec3d(0, 1, 0));
 		PitchGuide.preview(ctx,cx,cy,rw,rh);
-		for (BaseballEntity ball : mc.world.getEntitiesByClass(BaseballEntity.class,
-				mc.player.getBoundingBox().expand(24), b -> b.getVelocity().dotProduct(f) < 0)) {
+		for (int i = 0; i < v.nearby.size(); i++) {
+			BaseballEntity ball = v.nearby.get(i);
+			if (ball.isRemoved() || ball.getWorld() != mc.world || ball.getVelocity().dotProduct(f) >= 0) continue;
 			Vec3d rel = ball.getLerpedPos(partial).subtract(mc.player.getPos()).add(0, 0.09, 0);
 			double z = rel.dotProduct(f);
 			if (z < 0 || Math.abs(rel.dotProduct(r) - 0.72) > 2) continue;

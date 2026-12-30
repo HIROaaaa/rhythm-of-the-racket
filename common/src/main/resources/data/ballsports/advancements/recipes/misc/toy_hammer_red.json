@@ -1,0 +1,34 @@
+{
+	"parent": "minecraft:recipes/root",
+	"criteria": {
+		"has_red_wool": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": [
+							"minecraft:red_wool"
+						]
+					}
+				]
+			}
+		},
+		"has_the_recipe": {
+			"trigger": "minecraft:recipe_unlocked",
+			"conditions": {
+				"recipe": "ballsports:toy_hammer_red"
+			}
+		}
+	},
+	"requirements": [
+		[
+			"has_the_recipe",
+			"has_red_wool"
+		]
+	],
+	"rewards": {
+		"recipes": [
+			"ballsports:toy_hammer_red"
+		]
+	}
+}

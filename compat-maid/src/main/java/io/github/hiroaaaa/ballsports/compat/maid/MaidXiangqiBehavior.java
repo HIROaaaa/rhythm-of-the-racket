@@ -34,7 +34,7 @@ public final class MaidXiangqiBehavior extends MaidCheckRateTask {
 
     @Override
     protected boolean shouldKeepRunning(ServerWorld world, EntityMaid maid, long time) {
-        return maid.isAlive() && MaidSportsMovement.hasSportsTask(maid) && MaidSportsMovement.atXiangqi(maid);
+        return maid.isAlive() && maid.isTamed() && MaidSportsMovement.hasSportsTask(maid) && MaidSportsMovement.atXiangqi(maid);
     }
 
     @Override

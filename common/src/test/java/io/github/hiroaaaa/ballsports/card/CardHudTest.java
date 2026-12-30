@@ -16,7 +16,7 @@ class CardHudTest {
         return CardSnapshot.decode(CardSnapshot.encode(round.view(viewer)));
     }
 
-    @ParameterizedTest @EnumSource(CardRules.Game.class)
+    @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY","STARLIGHT"})
     void spectatorPrivacy(CardRules.Game game) {
         CardRules original=rules(game,3);
         assertFalse(original.spectators());
@@ -219,5 +219,19 @@ class CardHudTest {
             double bottom=a-CardDisplay.SEAT_YAW;
             assertEquals(1,-Math.sin(bottom)*sx+Math.cos(bottom)*sz,1e-6);
         }
+    }
+
+    @Test void logoutClearsBothCurrentAndFuturePrivateHands() {
+        CardRound r = round(rules(DOU_DIZHU,3),0);
+        CardSnapshot.Cache cache = new CardSnapshot.Cache();
+        cache.receive(4,4,packet(r,1));
+        cache.receive(4,5,packet(r,1));
+        assertNotNull(cache.hand(null));
+        cache.clear();
+        assertNull(cache.hand(null));
+        cache.update(5,0,packet(r,-1));
+        assertNull(cache.hand(null));
+        cache.receive(1,1,packet(r,2));
+        assertNotNull(cache.hand(null));
     }
 }

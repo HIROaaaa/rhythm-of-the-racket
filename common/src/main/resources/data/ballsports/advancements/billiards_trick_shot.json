@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:billiards_first_pot",
+	"display": {
+		"icon": {
+			"item": "ballsports:billiards_rest_cue"
+		},
+		"title": {
+			"translate": "advancement.pingpong.billiards_trick_shot.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.billiards_trick_shot.desc"
+		},
+		"frame": "challenge",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"executed": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

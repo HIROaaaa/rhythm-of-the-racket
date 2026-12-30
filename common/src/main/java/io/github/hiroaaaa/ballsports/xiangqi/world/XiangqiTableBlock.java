@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
@@ -72,6 +73,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 BlockPos p = center.add(dx, 0, dz);
+                if (!world.isChunkLoaded(p)) return null;
                 if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.getBlockState(p).isReplaceable()) {
                     return null;
                 }
@@ -93,6 +95,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
         if (partBlock == null) {
             return;
         }
+        if (!world.isChunkLoaded(pos)) return;
         BlockState centerState = world.getBlockState(pos);
         Direction facing = centerState.contains(Properties.HORIZONTAL_FACING)
                 ? centerState.get(Properties.HORIZONTAL_FACING) : Direction.SOUTH;
@@ -109,7 +112,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
                         .with(XiangqiTablePartBlock.DX, dx + 1)
                         .with(XiangqiTablePartBlock.DZ, dz + 1)
                         .with(XiangqiTablePartBlock.FACING, facing);
-                world.setBlockState(p, partState, Block.NOTIFY_ALL);
+                world.setBlockState(p, partState, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
             }
         }
     }
@@ -130,6 +133,9 @@ public class XiangqiTableBlock extends BlockWithEntity {
                     continue;
                 }
                 BlockPos p = pos.add(dx, 0, dz);
+                if (!world.isChunkLoaded(p)) {
+                    continue;
+                }
                 BlockState part = world.getBlockState(p);
                 if (!(part.getBlock() instanceof XiangqiTablePartBlock)) {
                     continue;
@@ -137,7 +143,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
                 if (part.get(XiangqiTablePartBlock.FACING) == facing) {
                     continue;
                 }
-                world.setBlockState(p, part.with(XiangqiTablePartBlock.FACING, facing), Block.NOTIFY_ALL);
+                world.setBlockState(p, part.with(XiangqiTablePartBlock.FACING, facing), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
             }
         }
     }
@@ -159,7 +165,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
         if (world == null || player == null) {
             return ActionResult.PASS;
         }
-        BlockEntity be = world.getBlockEntity(centerPos);
+        BlockEntity be = world.isChunkLoaded(centerPos) ? world.getBlockEntity(centerPos) : null;
         if (!(be instanceof XiangqiTableBlockEntity)) {
             return ActionResult.PASS;
         }
@@ -185,10 +191,11 @@ public class XiangqiTableBlock extends BlockWithEntity {
     @Override
     public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
         if (!world.isClient && !state.isOf(newState.getBlock())) {
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = LoadedBlocks.entity(world, pos);
             if (be instanceof XiangqiTableBlockEntity) {
                 ((XiangqiTableBlockEntity) be).broken();
             }
+            io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.removeTableSeats(world, pos);
             clearSurroundingParts(world, pos);
         }
         super.onStateReplaced(state, world, pos, newState, moved);
@@ -199,7 +206,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
     }
 
     static void clearEntireTableFromPart(World world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
-        if (world.isClient || isClearing() || !world.getBlockState(centerPos).isOf(ModBlocks.XIANGQI_TABLE)) {
+        if (world.isClient || isClearing() || !world.isChunkLoaded(centerPos) || !world.getBlockState(centerPos).isOf(ModBlocks.XIANGQI_TABLE)) {
             return;
         }
         CLEARING.set(Boolean.TRUE);
@@ -213,6 +220,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     if (p.equals(brokenPartPos)) {
                         continue;
                     }
@@ -240,6 +248,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
                         continue;
                     }
                     BlockPos p = centerPos.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(p)) continue;
                     BlockState part = world.getBlockState(p);
                     if (part.isOf(ModBlocks.XIANGQI_TABLE_PART)
                             && XiangqiTablePartBlock.centerPosOf(p, part).equals(centerPos)) {

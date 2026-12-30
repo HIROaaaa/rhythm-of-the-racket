@@ -1,9 +1,11 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
+import io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkillState;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.rules.McrRule;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MahjongTile;
@@ -143,6 +145,7 @@ public final class MahjongCrosshairController {
     }
 
     public static void reset() {
+        SpiritFeedback.reset();
         activeTablePos = null;
         currentHit = MahjongTableLayout.RaycastHit.none();
         hoveredTileId = -1;
@@ -309,7 +312,7 @@ public final class MahjongCrosshairController {
         if (!mc.options.useKey.isPressed()) {
             rightClickLatch = false;
         }
-        if (!(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
+        if (TableSeatAccess.mahjong(mc) == null) {
             if (activeTablePos != null) {
                 reset();
             }
@@ -335,6 +338,7 @@ public final class MahjongCrosshairController {
             hoveredTileId = -1;
             return;
         }
+        if (!view.waiting.isEmpty()) return;
         if (view.getPhase() != GamePhase.EXCHANGE && !SELECTED_EXCHANGE_SLOTS.isEmpty()) {
             SELECTED_EXCHANGE_SLOTS.clear();
         }
@@ -404,7 +408,7 @@ public final class MahjongCrosshairController {
         }
         MahjongNetwork.pruneDistantClientViews(mc.player.getX(), mc.player.getZ());
         handleNoticeAudioAndBanner(mc, view);
-        if (!(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
+        if (TableSeatAccess.mahjong(mc) == null) {
             return;
         }
         BlockPos seatedPos = ((MahjongSeatEntity) mc.player.getVehicle()).getTablePos();
@@ -500,7 +504,7 @@ public final class MahjongCrosshairController {
     }
 
     public static void refreshHover(MinecraftClient mc, float tickDelta) {
-        if (mc == null || mc.player == null || !(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
+        if (mc == null || mc.player == null || TableSeatAccess.mahjong(mc) == null) {
             currentHit = MahjongTableLayout.RaycastHit.none();
             hoveredTileId = -1;
             return;
@@ -649,7 +653,7 @@ public final class MahjongCrosshairController {
         if (mc == null || mc.player == null || mc.currentScreen != null || mc.player.isSneaking()) {
             return false;
         }
-        if (!(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
+        if (TableSeatAccess.mahjong(mc) == null) {
             return false;
         }
         if (rightClickLatch) {
@@ -660,6 +664,10 @@ public final class MahjongCrosshairController {
         MahjongSeatEntity seatEnt = (MahjongSeatEntity) mc.player.getVehicle();
         BlockPos tablePos = seatEnt.getTablePos();
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
+        if (view != null && !view.waiting.isEmpty()) {
+            mc.setScreen(new MahjongConfigScreen(tablePos));
+            return true;
+        }
         if (view == null || view.getAnimState().isAnimatingStart()) {
             return true;
         }
@@ -776,10 +784,18 @@ public final class MahjongCrosshairController {
     }
 
     public static void maybeAutoOpenActionPopup(MinecraftClient mc, MahjongClientView view) {
-        if (mc == null || view == null || view.getAnimState().isAnimatingStart() || view.isWageringWindowActive()) {
+        if (mc == null || view == null || !view.waiting.isEmpty() || view.getAnimState().isAnimatingStart() || view.isWageringWindowActive()) {
             return;
         }
         if (view.getViewerSeat() < 0 && view.getPhase() != GamePhase.AGARI && view.getPhase() != GamePhase.RYUKYOKU) {
+            return;
+        }
+        if (view.getPhase() == GamePhase.SKILL_SELECT) {
+            if (!(mc.currentScreen instanceof MahjongSkillScreen) && (mc.currentScreen == null
+                    || view.selectionTicks() == MahjongSkillState.SELECT_TICKS
+                    || mc.currentScreen instanceof MahjongConfigScreen || mc.currentScreen instanceof MahjongActionPopupScreen)) {
+                mc.setScreen(new MahjongSkillScreen(view.getTablePos()));
+            }
             return;
         }
         if (mc.currentScreen instanceof MahjongConfigScreen || mc.currentScreen instanceof MahjongActionPopupScreen) {

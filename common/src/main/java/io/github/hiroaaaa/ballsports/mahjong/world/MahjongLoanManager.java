@@ -63,8 +63,40 @@ public final class MahjongLoanManager {
         return !stack.hasNbt();
     }
 
-    public static boolean isItemIdEligibleForLoan(String itemId) {
+    public static boolean isPresetLoanItemId(String itemId) {
         if (itemId == null || itemId.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < PRESET_LOAN_ITEM_IDS.length; i++) {
+            if (PRESET_LOAN_ITEM_IDS[i].equals(itemId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isStackSafeForWager(ItemStack stack, boolean soloDouble) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        Item item = stack.getItem();
+        if (item == Items.AIR || item instanceof BundleItem) {
+            return false;
+        }
+        if (item instanceof BlockItem) {
+            Block block = ((BlockItem) item).getBlock();
+            if (block instanceof ShulkerBoxBlock || block instanceof BlockWithEntity) {
+                return false;
+            }
+        }
+        if (soloDouble) {
+            return isStackEligibleForLoanTemplate(stack);
+        }
+        return true;
+    }
+
+    public static boolean isItemIdEligibleForLoan(String itemId) {
+        if (!isPresetLoanItemId(itemId)) {
             return false;
         }
         Identifier id = Identifier.tryParse(itemId);

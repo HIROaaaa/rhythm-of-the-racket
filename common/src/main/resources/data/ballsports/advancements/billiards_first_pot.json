@@ -1,0 +1,22 @@
+{
+	"parent": "ballsports:root",
+	"display": {
+		"icon": {
+			"item": "ballsports:billiards_cue"
+		},
+		"title": {
+			"translate": "advancement.pingpong.billiards_first_pot.title"
+		},
+		"description": {
+			"translate": "advancement.pingpong.billiards_first_pot.desc"
+		},
+		"frame": "task",
+		"show_toast": true,
+		"announce_to_chat": true
+	},
+	"criteria": {
+		"potted": {
+			"trigger": "minecraft:impossible"
+		}
+	}
+}

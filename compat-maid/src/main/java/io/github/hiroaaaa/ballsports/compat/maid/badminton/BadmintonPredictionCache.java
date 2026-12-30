@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.badminton;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidBallSportsTask;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
@@ -9,7 +10,6 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
-import io.github.hiroaaaa.ballsports.sport.badminton.item.MaidBadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics;
 import net.minecraft.entity.Entity;
@@ -185,8 +185,10 @@ public final class BadmintonPredictionCache {
 				&& !shuttle.isAwaitingServe() && (now - existing.createdTick) < 3L) {
 			if (existing.designatedStrikerUuid != null) {
 				Entity strikerEntity = world.getEntity(existing.designatedStrikerUuid);
-				if (strikerEntity instanceof EntityMaid && strikerEntity.isAlive()
-						&& ((EntityMaid) strikerEntity).getMainHandStack().getItem() instanceof MaidBadmintonRacketItem) {
+				boolean officialMatch = activeMatch != null && !activeMatch.isNoRulesMode();
+				boolean eligible = strikerEntity instanceof EntityMaid
+						&& isCandidateEligible((EntityMaid) strikerEntity, activeMatch, officialMatch);
+				if (eligible) {
 					return existing;
 				}
 				UUID[] repaired = findBestAssignees(world, court, sideSign, existing, activeMatch);
@@ -379,7 +381,7 @@ public final class BadmintonPredictionCache {
 				Entity e = world.getEntity(team.get(i));
 				if (e instanceof EntityMaid && e.isAlive()) {
 					EntityMaid m = (EntityMaid) e;
-					if (!(m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem)) {
+					if (!(m.getMainHandStack().getItem() instanceof BadmintonRacketItem)) {
 						continue;
 					}
 					double sc = scoreStrikerCandidate(m, court, maidAxis, wAxis, plan, standU, standW);
@@ -398,10 +400,9 @@ public final class BadmintonPredictionCache {
 		}
 
 		Box box = Box.of(court.center, 56.0, 32.0, 56.0);
-		List<EntityMaid> maids = world.getEntitiesByClass(EntityMaid.class, box,
-				m -> m != null && m.isAlive()
-						&& m.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem
-						&& m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid()));
+		boolean officialMatch = activeMatch != null && !activeMatch.isNoRulesMode();
+		List<EntityMaid> maids = LoadedArea.entities(world, EntityMaid.class, box,
+				m -> isCandidateEligible(m, activeMatch, officialMatch));
 		for (int i = 0; i < maids.size(); i++) {
 			EntityMaid m = maids.get(i);
 			int assigned = activeMatch != null ? activeMatch.assignedSideSign(m.getUuid()) : 0;
@@ -421,6 +422,23 @@ public final class BadmintonPredictionCache {
 			}
 		}
 		return new UUID[]{first, second};
+	}
+
+	private static boolean isCandidateEligible(EntityMaid m, ScoreboardBlockEntity activeMatch, boolean officialMatch) {
+		if (m == null) {
+			return false;
+		}
+		boolean busy = io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement.atCards(m)
+				|| io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement.atXiangqi(m)
+				|| io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement.atVolley(m);
+		return io.github.hiroaaaa.ballsports.sport.badminton.core.BadmintonMaidPolicy.isStrikerEligible(
+				m.isAlive(),
+				m.getMainHandStack().getItem() instanceof BadmintonRacketItem,
+				m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid()),
+				m.canBrainMoving(),
+				busy,
+				officialMatch,
+				activeMatch != null && activeMatch.isParticipant(m.getUuid()));
 	}
 
 	private static double scoreStrikerCandidate(EntityMaid m, BadmintonCourtGeometry.CourtSpec court,
@@ -547,10 +565,10 @@ public final class BadmintonPredictionCache {
 	private static EntityMaid findNearestTeammate(ServerWorld world, EntityMaid self,
 													BadmintonCourtGeometry.CourtSpec court, int sideSign) {
 		Vec3d uAxis = court.uAxis();
-		List<EntityMaid> nearby = world.getEntitiesByClass(EntityMaid.class,
+		List<EntityMaid> nearby = LoadedArea.entities(world, EntityMaid.class,
 				Box.of(court.center, 44.0, 20.0, 44.0),
 				other -> other != self && other.isAlive()
-						&& other.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem);
+						&& other.getMainHandStack().getItem() instanceof BadmintonRacketItem);
 		EntityMaid best = null;
 		double bestDist = Double.MAX_VALUE;
 		for (int i = 0; i < nearby.size(); i++) {
@@ -586,10 +604,10 @@ public final class BadmintonPredictionCache {
 				pushZ += (dz / dist) * factor;
 			}
 		}
-		List<EntityMaid> nearby = world.getEntitiesByClass(EntityMaid.class,
+		List<EntityMaid> nearby = LoadedArea.entities(world, EntityMaid.class,
 				self.getBoundingBox().expand(3.2, 2.0, 3.2),
 				other -> other != self && other.isAlive()
-						&& other.getMainHandStack().getItem() instanceof MaidBadmintonRacketItem);
+						&& other.getMainHandStack().getItem() instanceof BadmintonRacketItem);
 		for (int i = 0; i < nearby.size(); i++) {
 			EntityMaid other = nearby.get(i);
 			double dx = (desired.x + pushX) - other.getX();
@@ -604,7 +622,7 @@ public final class BadmintonPredictionCache {
 				pushZ += (dz / dist) * factor;
 			}
 		}
-		List<PlayerEntity> nearbyPlayers = world.getEntitiesByClass(PlayerEntity.class,
+		List<PlayerEntity> nearbyPlayers = LoadedArea.entities(world, PlayerEntity.class,
 				self.getBoundingBox().expand(3.2, 2.0, 3.2),
 				p -> !p.isSpectator() && p.isAlive() && BadmintonRacketItem.isHoldingPlayerRacket(p));
 		for (int i = 0; i < nearbyPlayers.size(); i++) {

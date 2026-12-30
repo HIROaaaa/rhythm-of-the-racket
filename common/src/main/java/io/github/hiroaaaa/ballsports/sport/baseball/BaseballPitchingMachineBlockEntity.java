@@ -52,7 +52,7 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 			if (!valid(options)) return;
 			server.execute(() -> {
 				if (player.isSpectator() || !player.canModifyBlocks() || player.squaredDistanceTo(Vec3d.ofCenter(pos)) > 36
-						|| !player.getWorld().canPlayerModifyAt(player, pos)) return;
+						|| !player.getWorld().isChunkLoaded(pos) || !player.getWorld().canPlayerModifyAt(player, pos)) return;
 				BlockEntity be = player.getWorld().getBlockEntity(pos);
 				if (be instanceof BaseballPitchingMachineBlockEntity) {
 					BaseballPitchingMachineBlockEntity machine = (BaseballPitchingMachineBlockEntity) be;
@@ -90,8 +90,16 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 	}
 
 	@Override
+	public void setWorld(World world) {
+		super.setWorld(world);
+		if (world instanceof ServerWorld) LOADED.add(this);
+	}
+
+	@Override
 	public void markRemoved() {
+		LOADED.remove(this);
 		clearPreview();
+		batter = null;
 		super.markRemoved();
 	}
 
@@ -153,7 +161,8 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 	}
 
 	static void tick(World world, BlockPos pos, BlockState state, BaseballPitchingMachineBlockEntity machine) {
-		LOADED.add(machine);
+		if (machine.round == null && machine.light == 0 && !state.get(Properties.LIT)) return;
+		if (!world.isChunkLoaded(pos)) return;
 		if (machine.round != null) machine.advance((ServerWorld) world);
 		boolean lit = machine.light > 0;
 		if (lit) machine.light--;
@@ -203,7 +212,7 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		if (event == Practice.Round.Event.BEEP) {
 			if (!round.prepared()) prepare(server,out);
 			light = 5;
-			server.playSound(null, pos, SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), SoundCategory.BLOCKS, 1.6F, 1.55F);
+			server.playSound(null, pos, SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), SoundCategory.BLOCKS, 0.60F, 1.55F);
 		} else if (event == Practice.Round.Event.FIRE) {
 			Practice.Pitch plan = round.take();
 			if (plan != null) launched = BaseballEntity.firePrepared(server,plan,this,round);

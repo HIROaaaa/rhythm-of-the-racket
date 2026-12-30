@@ -1,6 +1,8 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.item;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
+import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
@@ -77,11 +79,11 @@ public class ShuttlecockItem extends Item {
 		if (!world.isClient) {
 			BadmintonCourtGeometry.CourtSpec spec = BadmintonCourtGeometry.findCourtSpec(world, user.getPos());
 			Vec3d ref = spec != null ? spec.center : user.getPos();
-			if (!ScoreboardMatchRegistry.checkServeAllowed(user, ref)) {
+			if (!ScoreboardMatchRegistry.checkServeAllowed(user, ref, SportType.BADMINTON)) {
 				return TypedActionResult.fail(stack);
 			}
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
-					ScoreboardMatchRegistry.findActiveMatchNear(world, ref);
+					ScoreboardMatchRegistry.findActiveMatchNear(world, ref, SportType.BADMINTON);
 			if (board != null && hasActiveMatchShuttle(world, spec, user.getPos())) {
 				return TypedActionResult.fail(stack);
 			}
@@ -95,7 +97,7 @@ public class ShuttlecockItem extends Item {
 			return false;
 		}
 		net.minecraft.util.math.Box box = net.minecraft.util.math.Box.of(pos, 48.0, 256.0, 48.0);
-		return !world.getEntitiesByClass(
+		return !LoadedArea.entities(world,
 				ShuttlecockEntity.class, box,
 				s -> s != null && !s.isRemoved() && !s.isReturning() && !s.isPointEnded() && !s.isAwaitingServe()).isEmpty();
 	}
@@ -109,12 +111,12 @@ public class ShuttlecockItem extends Item {
 		Vec3d ref = spec != null ? spec.center : user.getPos();
 		if (user instanceof PlayerEntity) {
 			PlayerEntity player = (PlayerEntity) user;
-			if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref)) {
+			if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref, SportType.BADMINTON)) {
 				return;
 			}
 		}
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
-				ScoreboardMatchRegistry.findActiveMatchNear(world, ref);
+				ScoreboardMatchRegistry.findActiveMatchNear(world, ref, SportType.BADMINTON);
 		if (board != null && hasActiveMatchShuttle(world, spec, user.getPos())) {
 			return;
 		}
@@ -145,7 +147,7 @@ public class ShuttlecockItem extends Item {
 	public static boolean hasActiveMatchShuttle(World world, BadmintonCourtGeometry.CourtSpec spec, Vec3d fallbackPos) {
 		Vec3d center = spec != null ? spec.center : fallbackPos;
 		net.minecraft.util.math.Box box = net.minecraft.util.math.Box.of(center, 64.0, 256.0, 64.0);
-		return !world.getEntitiesByClass(
+		return !LoadedArea.entities(world,
 				ShuttlecockEntity.class, box,
 				s -> s != null && !s.isRemoved() && !s.isReturning() && !s.isPointEnded()).isEmpty();
 	}

@@ -1,7 +1,9 @@
 package io.github.hiroaaaa.ballsports.core.net;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
+import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
@@ -50,6 +52,7 @@ public final class ModNetworking {
 	public static final Identifier ACTION_CHANNEL = BallSportsMod.id("paddle_action");
 	public static final Identifier POSE_CHANNEL = BallSportsMod.id("paddle_pose");
 	public static final Identifier MOTION_CHANNEL = BallSportsMod.id("ball_motion");
+	public static final Identifier VOLLEY_MOTION_CHANNEL = BallSportsMod.id("volley_motion");
 	public static final Identifier SHUTTLE_MOTION_CHANNEL = BallSportsMod.id("shuttle_motion");
 	public static final Identifier BADMINTON_SWING_CHANNEL = BallSportsMod.id("badminton_swing");
 	public static final Identifier BADMINTON_SERVE_CHANNEL = BallSportsMod.id("badminton_serve");
@@ -100,6 +103,21 @@ public final class ModNetworking {
 	private ModNetworking() {
 	}
 
+	public static void onPlayerDisconnect(UUID playerUuid) {
+		if (playerUuid == null) {
+			return;
+		}
+		LAST_SWING.remove(playerUuid);
+		LAST_TWIDDLE.remove(playerUuid);
+		io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.onPlayerDisconnect(playerUuid);
+	}
+
+	public static void onServerStopping() {
+		LAST_SWING.clear();
+		LAST_TWIDDLE.clear();
+		io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.clearServerState();
+	}
+
 	// ==================================================================
 	// 注册
 	// ==================================================================
@@ -114,6 +132,10 @@ public final class ModNetworking {
 			int forwardInput = buf.isReadable() ? buf.readByte() : 0;
 			boolean sneaking = buf.isReadable() && buf.readBoolean();
 			float yawSwipeDeg = buf.isReadable() ? buf.readFloat() : 0.0F;
+			if (action == 99) {
+				server.execute(() -> io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity.swing(player,(int)a,handId,(int)b));
+				return;
+			}
 			server.execute(() -> handleAction(player, action, a, b, handId, forwardInput, sneaking, yawSwipeDeg));
 		});
 
@@ -121,6 +143,9 @@ public final class ModNetworking {
 			BlockPos pos = buf.readBlockPos();
 			int action = buf.readVarInt();
 			server.execute(() -> {
+				if (player.isSpectator() || !player.isAlive()) {
+					return;
+				}
 				if (player.getWorld().isChunkLoaded(pos)
 						&& player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 144.0) {
 					net.minecraft.block.entity.BlockEntity be = player.getWorld().getBlockEntity(pos);
@@ -137,12 +162,20 @@ public final class ModNetworking {
 			boolean isStep = buf.readBoolean();
 			int valueOrDir = buf.readVarInt();
 			server.execute(() -> {
+				if (player.isSpectator() || !player.isAlive()) {
+					return;
+				}
 				if (player.getWorld().isChunkLoaded(pos)
 						&& player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 144.0) {
 					net.minecraft.block.entity.BlockEntity be = player.getWorld().getBlockEntity(pos);
 					if (be instanceof io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity) {
 						io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
 								(io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity) be;
+						if (board.isMatchActiveOrIntermission()
+								&& !board.isParticipant(player.getUuid())
+								&& !player.hasPermissionLevel(2)) {
+							return;
+						}
 						if (isStep) {
 							board.stepRuleOption(ruleId, valueOrDir);
 						} else {
@@ -190,6 +223,9 @@ public final class ModNetworking {
 			int paddleSpeedLevel = Math.max(0, Math.min(4, buf.readVarInt()));
 			boolean showStaminaHud = !buf.isReadable() || buf.readBoolean();
 			int badmintonSpeedLevel = buf.isReadable() ? Math.max(0, Math.min(10, buf.readVarInt())) : 2;
+			int maidVoiceFrequency = buf.isReadable()
+					? io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(buf.readVarInt())
+					: io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.DEFAULT_PERCENT;
 			server.execute(() -> {
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
 				state.serveMode = serveMode;
@@ -200,6 +236,8 @@ public final class ModNetworking {
 				state.paddleSpeedLevel = paddleSpeedLevel;
 				state.showStaminaHud = showStaminaHud;
 				state.badmintonSpeedLevel = badmintonSpeedLevel;
+				io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.setPlayerFrequency(
+						player.getUuid(), maidVoiceFrequency);
 			});
 		});
 
@@ -289,24 +327,15 @@ public final class ModNetworking {
 		final int entityId = actor.getId();
 		final byte hId = (byte) (hand != null ? hand.ordinal() : 0);
 		final byte sId = (byte) (stroke != null ? stroke.ordinal() : 0);
-		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<ServerPlayerEntity>(
-				BallSportsServices.PLATFORM.trackingPlayers(actor));
-		for (ServerPlayerEntity p : world.getPlayers()) {
-			if (p.squaredDistanceTo(actor) <= 112.0 * 112.0) {
-				receivers.add(p);
-			}
-		}
-		for (ServerPlayerEntity p : receivers) {
-			BallSportsServices.PLATFORM.sendToPlayer(p, ENTITY_ANIM_CHANNEL, buf -> {
-				buf.writeVarInt(entityId);
-				buf.writeByte(sportType);
-				buf.writeByte(hId);
-				buf.writeByte(sId);
-				buf.writeFloat(power);
-				buf.writeVarInt(swingDurationTicks);
-				buf.writeVarInt(celebrationTicks);
-			});
-		}
+		BallSportsServices.PLATFORM.sendToTracking(actor, null, ENTITY_ANIM_CHANNEL, buf -> {
+			buf.writeVarInt(entityId);
+			buf.writeByte(sportType);
+			buf.writeByte(hId);
+			buf.writeByte(sId);
+			buf.writeFloat(power);
+			buf.writeVarInt(swingDurationTicks);
+			buf.writeVarInt(celebrationTicks);
+		});
 	}
 
 	// ==================================================================
@@ -323,7 +352,15 @@ public final class ModNetworking {
 		});
 	}
 
-	/** 左键松手：一次挥拍，带上蓄力力度 0~1。 */
+	public static void sendVolley(int tier, int action, int forward) {
+		BallSportsServices.PLATFORM.sendToServer(ACTION_CHANNEL, buf -> {
+			buf.writeByte(99);
+			buf.writeFloat(tier);
+			buf.writeFloat(forward);
+			buf.writeByte(action);
+		});
+	}
+
 	public static void sendSwing(double power) {
 		sendSwing(power, false);
 	}
@@ -435,8 +472,18 @@ public final class ModNetworking {
 	public static void sendPlayerSettings(boolean serveMode, boolean autoHand, boolean autoTilt,
 										  boolean autoSide, boolean autoPower, int paddleSpeedLevel,
 										  boolean showStaminaHud, int badmintonSpeedLevel) {
+		sendPlayerSettings(serveMode, autoHand, autoTilt, autoSide, autoPower, paddleSpeedLevel,
+				showStaminaHud, badmintonSpeedLevel,
+				io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.DEFAULT_PERCENT);
+	}
+
+	public static void sendPlayerSettings(boolean serveMode, boolean autoHand, boolean autoTilt,
+										  boolean autoSide, boolean autoPower, int paddleSpeedLevel,
+										  boolean showStaminaHud, int badmintonSpeedLevel,
+										  int maidVoiceFrequency) {
 		final int clampedSpeed = Math.max(0, Math.min(4, paddleSpeedLevel));
 		final int clampedBadmintonSpeed = Math.max(0, Math.min(10, badmintonSpeedLevel));
+		final int normalizedVoiceFreq = io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.normalize(maidVoiceFrequency);
 		BallSportsServices.PLATFORM.sendToServer(SETTINGS_CHANNEL, buf -> {
 			buf.writeBoolean(serveMode);
 			buf.writeBoolean(autoHand);
@@ -446,6 +493,7 @@ public final class ModNetworking {
 			buf.writeVarInt(clampedSpeed);
 			buf.writeBoolean(showStaminaHud);
 			buf.writeVarInt(clampedBadmintonSpeed);
+			buf.writeVarInt(normalizedVoiceFreq);
 		});
 	}
 
@@ -518,40 +566,37 @@ public final class ModNetworking {
 	}
 
 	/** 服务端：把羽毛球的最新位置 / 速度 / 扣杀标记与修订号推给所有能看到它的玩家。 */
+	public static void broadcastVolleyMotion(Entity ball, boolean hold) {
+		Vec3d pos = ball.getPos(), velocity = ball.getVelocity();
+		BallSportsServices.PLATFORM.sendToTracking(ball, null, VOLLEY_MOTION_CHANNEL, buf -> {
+			buf.writeVarInt(ball.getId());
+			buf.writeDouble(pos.x).writeDouble(pos.y).writeDouble(pos.z);
+			buf.writeDouble(velocity.x).writeDouble(velocity.y).writeDouble(velocity.z);
+			buf.writeBoolean(hold);
+		});
+	}
+
 	public static void broadcastShuttleMotion(ShuttlecockEntity shuttle) {
 		if (!(shuttle.getWorld() instanceof ServerWorld)) {
 			return;
 		}
-		final ServerWorld serverWorld = (ServerWorld) shuttle.getWorld();
 		final int shuttleId = shuttle.getId();
 		final Vec3d pos = shuttle.getPos();
 		final Vec3d vel = shuttle.getPhysicsVelocity();
 		final boolean smashShot = shuttle.isSmashShot();
 		final int revision = shuttle.getMotionRevision();
 
-		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
-				BallSportsServices.PLATFORM.trackingPlayers(shuttle));
-		UUID owner = shuttle.getOwnerUuid();
-		if (owner != null) {
-			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
-			if (ownerPlayer != null) {
-				receivers.add(ownerPlayer);
-			}
-		}
-
-		for (ServerPlayerEntity player : receivers) {
-			BallSportsServices.PLATFORM.sendToPlayer(player, SHUTTLE_MOTION_CHANNEL, buf -> {
-				buf.writeVarInt(shuttleId);
-				buf.writeDouble(pos.x);
-				buf.writeDouble(pos.y);
-				buf.writeDouble(pos.z);
-				buf.writeDouble(vel.x);
-				buf.writeDouble(vel.y);
-				buf.writeDouble(vel.z);
-				buf.writeBoolean(smashShot);
-				buf.writeVarInt(revision);
-			});
-		}
+		BallSportsServices.PLATFORM.sendToTracking(shuttle, shuttle.getOwnerUuid(), SHUTTLE_MOTION_CHANNEL, buf -> {
+			buf.writeVarInt(shuttleId);
+			buf.writeDouble(pos.x);
+			buf.writeDouble(pos.y);
+			buf.writeDouble(pos.z);
+			buf.writeDouble(vel.x);
+			buf.writeDouble(vel.y);
+			buf.writeDouble(vel.z);
+			buf.writeBoolean(smashShot);
+			buf.writeVarInt(revision);
+		});
 	}
 
 	public static void broadcastShuttleMotionIfPeriodic(ShuttlecockEntity shuttle) {
@@ -570,31 +615,14 @@ public final class ModNetworking {
 		if (ball == null || !(ball.getWorld() instanceof ServerWorld)) {
 			return;
 		}
-		final ServerWorld serverWorld = (ServerWorld) ball.getWorld();
-		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
-				BallSportsServices.PLATFORM.trackingPlayers(ball));
-		UUID owner = ball.getOwnerUuid();
-		if (owner != null) {
-			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
-			if (ownerPlayer != null && ownerPlayer.getWorld() == serverWorld) {
-				receivers.add(ownerPlayer);
-			}
-		}
-		for (ServerPlayerEntity player : serverWorld.getPlayers()) {
-			if (player.squaredDistanceTo(px, py, pz) <= 64.0 * 64.0) {
-				receivers.add(player);
-			}
-		}
-		for (ServerPlayerEntity player : receivers) {
-			BallSportsServices.PLATFORM.sendToPlayer(player, PINGPONG_HIT_VFX_CHANNEL, buf -> {
-				buf.writeDouble(px);
-				buf.writeDouble(py);
-				buf.writeDouble(pz);
-				buf.writeByte(vfxKind);
-				buf.writeFloat(hitPower);
-				buf.writeBoolean(hiddenServeCloud);
-			});
-		}
+		BallSportsServices.PLATFORM.sendToTracking(ball, ball.getOwnerUuid(), PINGPONG_HIT_VFX_CHANNEL, buf -> {
+			buf.writeDouble(px);
+			buf.writeDouble(py);
+			buf.writeDouble(pz);
+			buf.writeByte(vfxKind);
+			buf.writeFloat(hitPower);
+			buf.writeBoolean(hiddenServeCloud);
+		});
 	}
 
 	/** 服务端：把球的最新位置 / 速度 / 自旋 / 必杀标记与修订号原子推给所有能看到它的玩家。 */
@@ -602,7 +630,6 @@ public final class ModNetworking {
 		if (!(ball.getWorld() instanceof ServerWorld)) {
 			return;
 		}
-		final ServerWorld serverWorld = (ServerWorld) ball.getWorld();
 		final int ballId = ball.getId();
 		final Vec3d pos = ball.getPos();
 		final Vec3d velocity = ball.getVelocity();
@@ -616,37 +643,25 @@ public final class ModNetworking {
 		final float sinkBias = ball.getSinkBias();
 		final int flightAge = ball.getFlightAge();
 
-		java.util.Set<ServerPlayerEntity> receivers = new java.util.HashSet<>(
-				BallSportsServices.PLATFORM.trackingPlayers(ball));
-		UUID owner = ball.getOwnerUuid();
-		if (owner != null && serverWorld.getServer() != null) {
-			ServerPlayerEntity ownerPlayer = serverWorld.getServer().getPlayerManager().getPlayer(owner);
-			if (ownerPlayer != null) {
-				receivers.add(ownerPlayer);
-			}
-		}
-
-		for (ServerPlayerEntity player : receivers) {
-			BallSportsServices.PLATFORM.sendToPlayer(player, MOTION_CHANNEL, buf -> {
-				buf.writeVarInt(ballId);
-				buf.writeDouble(pos.x);
-				buf.writeDouble(pos.y);
-				buf.writeDouble(pos.z);
-				buf.writeDouble(velocity.x);
-				buf.writeDouble(velocity.y);
-				buf.writeDouble(velocity.z);
-				buf.writeFloat((float) spin.x);
-				buf.writeFloat((float) spin.y);
-				buf.writeFloat((float) spin.z);
-				buf.writeBoolean(smashShot);
-				buf.writeVarInt(revision);
-				buf.writeFloat(topSpin);
-				buf.writeFloat(sideSpin);
-				buf.writeFloat(wobbleAmp);
-				buf.writeFloat(sinkBias);
-				buf.writeVarInt(flightAge);
-			});
-		}
+		BallSportsServices.PLATFORM.sendToTracking(ball, ball.getOwnerUuid(), MOTION_CHANNEL, buf -> {
+			buf.writeVarInt(ballId);
+			buf.writeDouble(pos.x);
+			buf.writeDouble(pos.y);
+			buf.writeDouble(pos.z);
+			buf.writeDouble(velocity.x);
+			buf.writeDouble(velocity.y);
+			buf.writeDouble(velocity.z);
+			buf.writeFloat((float) spin.x);
+			buf.writeFloat((float) spin.y);
+			buf.writeFloat((float) spin.z);
+			buf.writeBoolean(smashShot);
+			buf.writeVarInt(revision);
+			buf.writeFloat(topSpin);
+			buf.writeFloat(sideSpin);
+			buf.writeFloat(wobbleAmp);
+			buf.writeFloat(sinkBias);
+			buf.writeVarInt(flightAge);
+		});
 	}
 
 	/**
@@ -717,9 +732,10 @@ public final class ModNetworking {
 			case ACTION_BADMINTON_STATE:
 				boolean holdingBadminton = player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
 				byte nextHold = holdingBadminton ? (byte) Math.max(0, Math.min(4, handId)) : 0;
+				float safeHoldCharge = Float.isFinite(a) ? Math.max(0.0F, Math.min(1.0F, a)) : 0.0F;
 				state.badmintonHoldState = nextHold;
-				state.badmintonServeBackhand = b > 0.5F;
-				state.badmintonHoldCharge = nextHold == 0 ? 0.0F : Math.max(0.0F, Math.min(1.0F, a));
+				state.badmintonServeBackhand = Float.isFinite(b) && b > 0.5F;
+				state.badmintonHoldCharge = nextHold == 0 ? 0.0F : safeHoldCharge;
 				state.swingPower = 0.0F;
 				PaddlePoseTracker.broadcast(player.getServer(), player, false);
 				break;
@@ -751,7 +767,7 @@ public final class ModNetworking {
 		}
 		long now = player.getWorld().getTime();
 		Long last = LAST_TWIDDLE.get(player.getUuid());
-		if (last != null && now - last < TWIDDLE_COOLDOWN_TICKS) {
+		if (last != null && now >= last && now - last < TWIDDLE_COOLDOWN_TICKS) {
 			return;
 		}
 		LAST_TWIDDLE.put(player.getUuid(), now);
@@ -788,13 +804,13 @@ public final class ModNetworking {
 		long swingCd = Math.max(1L, Math.round(SWING_COOLDOWN_TICKS
 				* io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PaddleProfileResolver.cooldownMultiplier(player.getMainHandStack())));
 		Long last = LAST_SWING.get(player.getUuid());
-		if (last != null && now - last < swingCd) {
+		if (last != null && now >= last && now - last < swingCd) {
 			return;
 		}
 		LAST_SWING.put(player.getUuid(), now);
 
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity matchBoard =
-				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchNear(player.getWorld(), player.getPos());
+				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchNear(player.getWorld(), player.getPos(), SportType.PINGPONG);
 		boolean restricted = matchBoard != null && matchBoard.isParticipant(player.getUuid());
 		boolean effAutoHand = state.autoHand && state.prefAutoHand && (!restricted || matchBoard.isAllowAutoHand());
 		boolean effAutoTilt = state.autoHand && state.prefAutoTilt && (!restricted || matchBoard.isAllowAutoTilt());
@@ -851,8 +867,7 @@ public final class ModNetworking {
 		double targetCoreLimit = CORE_HIT_DISTANCE * radiusMul;
 		double targetReachLimit = HIT_REACH * radiusMul;
 		TableGeometry.TableSpec nearSpec = TableGeometry.findTableSpec(player.getWorld(), player.getPos());
-		for (PingPongBallEntity ball : player.getWorld()
-				.getEntitiesByClass(PingPongBallEntity.class, searchBox,
+		for (PingPongBallEntity ball : LoadedArea.entities(player.getWorld(), PingPongBallEntity.class, searchBox,
 						ball -> !ball.isRemoved() && !ball.isReturning() && !ball.isPointEnded() && !ball.isResolvedDeadBall())) {
 			Vec3d ballCenter = ball.getBoundingBox().getCenter();
 			Vec3d prevBallCenter = ballCenter.subtract(ball.getPhysicsVelocity());
@@ -965,6 +980,7 @@ public final class ModNetworking {
 	 * 避免把球台上方的空气误判为球台方块碰撞箱）。
 	 */
 	private static boolean hasLineOfSight(ServerPlayerEntity player, Vec3d ballCenter) {
+		if (!LoadedArea.loaded(player.getWorld(), new net.minecraft.util.math.Box(player.getEyePos(), ballCenter).expand(1.0E-6))) return false;
 		net.minecraft.util.hit.BlockHitResult hit = player.getWorld().raycast(
 				new net.minecraft.world.RaycastContext(
 						player.getEyePos(), ballCenter,
@@ -987,14 +1003,14 @@ public final class ModNetworking {
 		}
 		long now = player.getWorld().getTime();
 		Long last = LAST_SWING.get(player.getUuid());
-		if (last != null && now - last < SWING_COOLDOWN_TICKS) {
+		if (last != null && now >= last && now - last < SWING_COOLDOWN_TICKS) {
 			return;
 		}
 		LAST_SWING.put(player.getUuid(), now);
 
 		PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
-		double power = Math.max(0.12, Math.min(1.0, Double.isNaN(charge) ? 0.55 : charge));
-		boolean actualAirborne = airborne || !player.isOnGround();
+		double power = Math.max(0.12, Math.min(1.0, Float.isFinite(charge) ? charge : 0.55));
+		boolean actualAirborne = !player.isOnGround() || player.fallDistance > 0.05F;
 		StrokeType animStroke = rightButton
 				? StrokeType.PUSH_FOREHAND
 				: ((actualAirborne && power >= 0.55) || power >= 0.88
@@ -1016,7 +1032,7 @@ public final class ModNetworking {
 
 		ShuttlecockEntity target = null;
 		double bestDist = Double.MAX_VALUE;
-		for (ShuttlecockEntity shuttle : player.getWorld().getEntitiesByClass(
+		for (ShuttlecockEntity shuttle : LoadedArea.entities(player.getWorld(),
 				ShuttlecockEntity.class, searchBox, ShuttlecockEntity::canBeHitNow)) {
 			Vec3d prev = new Vec3d(shuttle.prevX, shuttle.prevY, shuttle.prevZ).add(0.0, 0.12, 0.0);
 			Vec3d cur = shuttle.getPos().add(0.0, 0.12, 0.0);
@@ -1098,11 +1114,11 @@ public final class ModNetworking {
 		}
 		BadmintonCourtGeometry.CourtSpec spec = BadmintonCourtGeometry.findCourtSpec(player.getWorld(), player.getPos());
 		Vec3d ref = spec != null ? spec.center : player.getPos();
-		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref)) {
+		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref, SportType.BADMINTON)) {
 			return;
 		}
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
-				ScoreboardMatchRegistry.findActiveMatchNear(player.getWorld(), ref);
+				ScoreboardMatchRegistry.findActiveMatchNear(player.getWorld(), ref, SportType.BADMINTON);
 		if (board != null && io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem.hasActiveMatchShuttle(
 				player.getWorld(), spec, player.getPos())) {
 			return;
@@ -1114,7 +1130,8 @@ public final class ModNetworking {
 		}
 		long now = player.getWorld().getTime();
 		int clampedTier = MathHelper.clamp(fallbackTier, 1, 9);
-		float clampedPower = MathHelper.clamp(chargePower, 0.05F, 1.0F);
+		float safeChargePower = Float.isFinite(chargePower) ? chargePower : 0.5F;
+		float clampedPower = MathHelper.clamp(safeChargePower, 0.05F, 1.0F);
 		double visualPwr = useChargePower
 				? clampedPower
 				: io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(clampedTier);

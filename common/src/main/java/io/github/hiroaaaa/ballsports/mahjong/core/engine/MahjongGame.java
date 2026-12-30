@@ -200,11 +200,24 @@ public final class MahjongGame {
         return sign * Math.round(Math.abs(baseAmount) * mult / 100.0F);
     }
 
+    public void beginSkillSelect(boolean[] humans, Runnable deal) {
+        if (skills == null || phase != GamePhase.INIT) return;
+        skills.beginSelection(humans, Objects.requireNonNull(deal));
+        phase = GamePhase.SKILL_SELECT;
+    }
+
+    public void cancelSkillSelect() {
+        if (phase != GamePhase.SKILL_SELECT) return;
+        skills.clearSelection();
+        phase = GamePhase.INIT;
+    }
+
     public void startRound(long seed) {
         startRound(new Random(seed), 0, 27, 0);
     }
 
     public void startRound(Random random, int dealerSeat, int prevalentWind, int honba) {
+        if (phase == GamePhase.SKILL_SELECT && !skills.selectionComplete()) return;
         if (dealerSeat < 0 || dealerSeat > 3) {
             throw new IllegalArgumentException("Invalid dealerSeat: " + dealerSeat);
         }
@@ -326,7 +339,7 @@ public final class MahjongGame {
         if (action == null) {
             return ActionResult.rejected("动作不能为空");
         }
-        if (phase == GamePhase.INIT || phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU) {
+        if (phase == GamePhase.INIT || phase == GamePhase.SKILL_SELECT || phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU) {
             return ActionResult.rejected("当前对局阶段不接受动作: " + phase);
         }
         int seat = action.getSeat();
@@ -470,6 +483,7 @@ public final class MahjongGame {
         lastDrawWasLastTile = liveWall.isEmpty();
         turnCount++;
         phase = GamePhase.DISCARD;
+        if (skills != null) skills.onDiscardPhaseStart(seat, turnCount);
         return ActionResult.ok();
     }
 
@@ -658,6 +672,7 @@ public final class MahjongGame {
         }
 
         // 无人荣和，立直正式成立并扣 1000 点供托
+        if (skills != null) skills.clearSafeguardActive(seat);
         finalizePendingRiichi();
         if (finishSpecialDrawAfterRon()) return ActionResult.ok();
 
@@ -703,6 +718,10 @@ public final class MahjongGame {
             riichiFlags[rs] = true;
             tenpaiLocked[rs] = true;
             ippatsuFlags[rs] = true;
+            if (skills != null) {
+                autoDiscardAfterTenpai[rs] = true;
+                skills.onRiichiDeclared(rs);
+            }
             boolean doubleRiichi = firstTurnUninterrupted && rivers[rs].size() <= 1 && turnCount <= 4;
             doubleRiichiFlags[rs] = doubleRiichi;
             emitVfx(
@@ -933,13 +952,22 @@ public final class MahjongGame {
         }
 
         if (!winners.isEmpty()) {
+            // 若放铳者开启了灵犀避铳，取消荣和、将该牌改为安全弃牌并支付供托、本局禁立直
+            if (skills != null && skills.tryInterceptRon(lastDiscardSeat)) {
+                pendingRiichiSeat = -1;
+                Arrays.fill(eligibleClaimants, false);
+                Arrays.fill(pendingClaims, null);
+                advanceTurnToNextActive(lastDiscardSeat);
+                return;
+            }
             // 若立直宣言牌被荣和，立直不成立，不扣除 1000 点供托
             pendingRiichiSeat = -1;
             executeRonWinners(winners, lastDiscardSeat, lastDiscardTile, false);
             return;
         }
 
-        // 无人荣和：挂起的立直正式成立并扣 1000 点
+        // 无人荣和：若开启了灵犀避铳则不扣分不惩罚，仅消耗本次使用次数；挂起的立直正式成立并扣 1000 点
+        if (skills != null) skills.clearSafeguardActive(lastDiscardSeat);
         boolean hadPendingRiichi = (pendingRiichiSeat >= 0);
         finalizePendingRiichi();
         if (finishSpecialDrawAfterRon()) return;
@@ -1716,11 +1744,9 @@ public final class MahjongGame {
      * 在「禁止换听」模式下确认报听并打出指定切牌，成功后永久锁定该座位直至本局结束。
      */
     public ActionResult applyLockedTenpaiDiscard(int seat, int tile) {
-        if (phase != GamePhase.DISCARD || seat != currentSeat || wonFlags[seat]) {
+        if (seat < 0 || seat >= 4 || phase != GamePhase.DISCARD || seat != currentSeat || wonFlags[seat]
+                || rule.supportsRiichi() || ruleSettings.isAllowTenpaiChange() || tenpaiLocked[seat]) {
             return ActionResult.rejected("当前不可报听出牌");
-        }
-        if (riichiFlags[seat]) {
-            return ActionResult.rejected("已立直状态只能摸切");
         }
         if (!MahjongTile.isValidBasicId(tile) || hands[seat].getTotalHeldCount(tile) <= 0) {
             return ActionResult.rejected("手牌中没有该报听切牌");
@@ -1746,6 +1772,40 @@ public final class MahjongGame {
 
     public boolean isSameTurnFuriten(int seat) {
         return sameTurnFuriten[seat];
+    }
+
+    public boolean isRiichiBanned(int seat) {
+        return skills != null && skills.riichiBanned(seat);
+    }
+
+    public boolean anyOpponentRiichiOrTenpai(int seat) {
+        for (int o = 0; o < 4; o++) {
+            if (o != seat && !wonFlags[o] && (riichiFlags[o] || isTenpai(o))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Bitmask of tile IDs (0..33) in seat's hand that would directly deal in to an active opponent's Ron. */
+    public long dealInDangerMask(int seat) {
+        if (seat < 0 || seat >= 4) return 0L;
+        int[] mine = hands[seat].getClosedWithDrawnCopy();
+        long mask = 0L;
+        for (int t = 0; t < MahjongTile.BASIC_TILE_KIND_COUNT; t++) {
+            if (mine[t] <= 0) continue;
+            for (int o = 0; o < 4; o++) {
+                if (o == seat || wonFlags[o] || (!riichiFlags[o] && !isTenpai(o))) continue;
+                if (isFuriten(o) || hands[o].getDrawnTile() >= 0) continue;
+                int[] oppClosed = hands[o].getClosedCountsCopy();
+                if (oppClosed[t] >= 4) continue;
+                if (rule.evaluateWin(this, o, t, false, false, false, false).isValid()) {
+                    mask |= 1L << t;
+                    break;
+                }
+            }
+        }
+        return mask;
     }
 
     public boolean isRiichiFuriten(int seat) {
@@ -2143,7 +2203,7 @@ public final class MahjongGame {
         if (seat < 0 || seat > 3 || wonFlags[seat]) {
             return false;
         }
-        if (phase == GamePhase.INIT || phase == GamePhase.EXCHANGE
+        if (phase == GamePhase.INIT || phase == GamePhase.SKILL_SELECT || phase == GamePhase.EXCHANGE
             || phase == GamePhase.LACK_SELECTION || isRoundOver()) {
             return false;
         }
@@ -2177,9 +2237,11 @@ public final class MahjongGame {
 
     /**
      * 为开启「听牌/立直后自动出牌」的座位决策下一步自动动作：
-     * 1) 存在合法和牌（自摸/荣和/抢杠）时优先执行 HU（绝不盲目开杠）；
-     * 2) WAIT_ACTION 阶段无荣和时自动 PASS 放弃吃/碰/明杠；
-     * 3) DISCARD 阶段摸入非和牌张时自动摸切刚摸入的牌，保持原听牌状态。
+     * - 常规四模式：存在合法和牌（自摸/荣和/抢杠）时优先执行 HU；WAIT_ACTION 无荣和时 PASS；DISCARD 阶段摸切。
+     * - 灵韵立直（{@code skills != null}）安全打断：
+     *   1) 灵犀避铳触发放铳预警（{@code dangerMask != 0}）时立即返回 null 交还操作权；
+     *   2) 摸到可自摸（Tsumo）、他人打出可荣和（Ron）、或可暗杠/加杠时立即返回 null 暂停自动出牌并交还玩家；
+     *   3) 其余情形安全摸切刚摸入的牌 / WAIT_ACTION 自动 PASS，维持 136 张牌与立直/振听状态严格守恒。
      */
     public PlayerAction decideAutoDiscardAction(int seat) {
         if (!isAutoDiscard(seat) || wonFlags[seat] || isRoundOver()) {
@@ -2189,10 +2251,26 @@ public final class MahjongGame {
         if (legal.isEmpty()) {
             return null;
         }
-        for (int i = 0; i < legal.size(); i++) {
-            PlayerAction act = legal.get(i);
-            if (act.getType() == ActionType.HU) {
-                return act;
+        if (skills != null) {
+            if (phase == GamePhase.DISCARD && currentSeat == seat && skills.dangerMask(seat) != 0L) {
+                return null;
+            }
+            for (int i = 0; i < legal.size(); i++) {
+                ActionType t = legal.get(i).getType();
+                if (t == ActionType.HU) {
+                    return null;
+                }
+                if (phase == GamePhase.DISCARD && currentSeat == seat
+                    && (t == ActionType.AN_GANG || t == ActionType.JIA_GANG)) {
+                    return null;
+                }
+            }
+        } else {
+            for (int i = 0; i < legal.size(); i++) {
+                PlayerAction act = legal.get(i);
+                if (act.getType() == ActionType.HU) {
+                    return act;
+                }
             }
         }
         if (phase == GamePhase.WAIT_ACTION) {

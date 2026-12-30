@@ -1,0 +1,81 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "wire": "ballsports:block/volley_mesh",
+    "tape": "minecraft:block/white_concrete",
+    "red": "minecraft:block/red_concrete",
+    "pad": "minecraft:block/blue_wool",
+    "steel": "minecraft:block/iron_block",
+    "dark": "minecraft:block/polished_deepslate",
+    "cap": "minecraft:block/light_blue_concrete",
+    "gold": "minecraft:block/gold_block",
+    "particle": "minecraft:block/blue_wool"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        4.7,
+        7.64
+      ],
+      "to": [
+        16,
+        6.4,
+        8.36
+      ],
+      "faces": {
+        "north": {
+          "texture": "#tape"
+        },
+        "south": {
+          "texture": "#tape"
+        },
+        "west": {
+          "texture": "#tape"
+        },
+        "east": {
+          "texture": "#tape"
+        },
+        "up": {
+          "texture": "#tape"
+        },
+        "down": {
+          "texture": "#tape"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        7.91
+      ],
+      "to": [
+        16,
+        4.7,
+        8.09
+      ],
+      "faces": {
+        "north": {
+          "texture": "#wire",
+          "uv": [
+            0,
+            11.3,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#wire",
+          "uv": [
+            0,
+            11.3,
+            16,
+            16
+          ]
+        }
+      }
+    }
+  ],
+  "render_type": "minecraft:cutout"
+}

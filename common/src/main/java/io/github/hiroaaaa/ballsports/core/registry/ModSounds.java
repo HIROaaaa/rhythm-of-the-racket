@@ -1,7 +1,9 @@
 package io.github.hiroaaaa.ballsports.core.registry;
 
 import io.github.hiroaaaa.ballsports.card.CardVoice;
+import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MoleVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import net.minecraft.sound.SoundEvent;
 
@@ -53,6 +55,10 @@ public final class ModSounds {
 	private static final Map<String, SoundEvent> CARD_VOICE_BY_ID = new HashMap<String, SoundEvent>();
 	private static final Map<XiangqiVoice, SoundEvent> XIANGQI_VOICES = new EnumMap<XiangqiVoice, SoundEvent>(XiangqiVoice.class);
 	private static final Map<String, SoundEvent> XIANGQI_VOICE_BY_ID = new HashMap<String, SoundEvent>();
+	private static final Map<MaidNewVoice, SoundEvent> NEW_MAID_VOICES = new EnumMap<MaidNewVoice, SoundEvent>(MaidNewVoice.class);
+	private static final Map<String, SoundEvent> NEW_MAID_VOICE_BY_ID = new HashMap<String, SoundEvent>();
+	private static final Map<MoleVoice, SoundEvent> MOLE_VOICES = new EnumMap<MoleVoice, SoundEvent>(MoleVoice.class);
+	private static final Map<String, SoundEvent> MOLE_VOICE_BY_ID = new HashMap<String, SoundEvent>();
 
 	public static SoundEvent maidLine(String slot) {
 		return MAID_LINES.get(slot);
@@ -82,6 +88,30 @@ public final class ModSounds {
 		return Collections.unmodifiableMap(XIANGQI_VOICE_BY_ID);
 	}
 
+	public static SoundEvent newMaidVoice(MaidNewVoice voice) {
+		return voice == null ? null : NEW_MAID_VOICES.get(voice);
+	}
+
+	public static SoundEvent newMaidVoice(String id) {
+		return id == null ? null : NEW_MAID_VOICE_BY_ID.get(id);
+	}
+
+	public static Map<String, SoundEvent> getRegisteredNewMaidVoices() {
+		return Collections.unmodifiableMap(NEW_MAID_VOICE_BY_ID);
+	}
+
+	public static SoundEvent moleVoice(MoleVoice voice) {
+		return voice == null ? null : MOLE_VOICES.get(voice);
+	}
+
+	public static SoundEvent moleVoice(String id) {
+		return id == null ? null : MOLE_VOICE_BY_ID.get(id);
+	}
+
+	public static Map<String, SoundEvent> getRegisteredMoleVoices() {
+		return Collections.unmodifiableMap(MOLE_VOICE_BY_ID);
+	}
+
 	public static void register() {
 		for (MaidVoiceRules.Line line : MaidVoiceRules.Line.values()) {
 			for (int i = 0; i < line.count; i++) {
@@ -99,6 +129,18 @@ public final class ModSounds {
 			regSound(voice.soundPath(), sound -> {
 				XIANGQI_VOICES.put(voice, sound);
 				XIANGQI_VOICE_BY_ID.put(voice.id(), sound);
+			});
+		}
+		for (MaidNewVoice voice : MaidNewVoice.values()) {
+			regSound(voice.soundPath(), sound -> {
+				NEW_MAID_VOICES.put(voice, sound);
+				NEW_MAID_VOICE_BY_ID.put(voice.id(), sound);
+			});
+		}
+		for (MoleVoice voice : MoleVoice.values()) {
+			regSound(voice.soundPath(), sound -> {
+				MOLE_VOICES.put(voice, sound);
+				MOLE_VOICE_BY_ID.put(voice.id(), sound);
 			});
 		}
 
@@ -151,5 +193,38 @@ public final class ModSounds {
 
 	public static Map<String, SoundEvent> getRegisteredVoiceSlots() {
 		return Collections.unmodifiableMap(VOICE_BY_SLOT);
+	}
+
+	public static boolean isMahjongVoiceSound(net.minecraft.util.Identifier id) {
+		if (id == null || !"ballsports".equals(id.getNamespace())) {
+			return false;
+		}
+		String path = id.getPath();
+		if (path == null || !path.startsWith("mahjong.voice.")) {
+			return false;
+		}
+		return forMahjongVoiceSlot(path.substring("mahjong.voice.".length())) != null;
+	}
+
+	public static int mahjongVoicePriority(net.minecraft.util.Identifier id) {
+		if (id == null || !"ballsports".equals(id.getNamespace())) {
+			return 0;
+		}
+		String path = id.getPath();
+		if (path == null || !path.startsWith("mahjong.voice.")) {
+			return 0;
+		}
+		String slot = path.substring("mahjong.voice.".length());
+		if ("tsumo".equals(slot) || "ron".equals(slot) || "mangan".equals(slot)
+			|| "haneman".equals(slot) || "baiman".equals(slot)
+			|| "sanbaiman".equals(slot) || "yakuman".equals(slot)) {
+			return 3;
+		}
+		if ("riichi".equals(slot) || "double_riichi".equals(slot) || "kan".equals(slot)
+			|| "rinshan".equals(slot) || "chankan".equals(slot)
+			|| "haitei".equals(slot) || "tenpai".equals(slot)) {
+			return 2;
+		}
+		return 1;
 	}
 }
