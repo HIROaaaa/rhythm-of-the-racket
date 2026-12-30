@@ -34,9 +34,9 @@ public class MaidNewGamesVoiceTest {
     }
 
     @Test
-    public void manifestMatchesSeventyThreeCountsAndBubbleBounds() {
+    public void manifestMatchesEventCountsAndBubbleBounds() {
         MaidNewVoice[] all = MaidNewVoice.values();
-        assertEquals(73, all.length, "Expected exactly 73 new maid voice events (51 + 22 soccer)");
+        assertEquals(98, all.length, "51 tabletop/volleyball + 22 soccer + 25 hockey");
 
         Map<String, Integer> counts = new HashMap<String, Integer>();
         for (MaidNewVoice v : all) {
@@ -52,7 +52,9 @@ public class MaidNewGamesVoiceTest {
         assertEquals(14, counts.get("mono"));
         assertEquals(10, counts.get("party"));
         assertEquals(6, counts.get("spirit"));
-        assertEquals(22, counts.get("custom"));
+        assertEquals(47, counts.get("custom"));
+        assertEquals(22, java.util.Arrays.stream(all).filter(v -> v.id().startsWith("soccer_")).count());
+        assertEquals(25, java.util.Arrays.stream(all).filter(MaidNewVoice::hockey).count());
     }
 
     @Test

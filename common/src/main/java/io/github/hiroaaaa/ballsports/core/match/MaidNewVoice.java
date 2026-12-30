@@ -12,8 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Fifty-one Japanese maid voice + TLM native chat-bubble events across
- * Volleyball/Beach Volleyball, Airplane Chess, Monopoly, Starlight Party, and Spirit Riichi.
+ * Shared maid voice and native chat-bubble events for sports and tabletop games.
  */
 public enum MaidNewVoice {
     // Volleyball & Beach Volleyball (13)
@@ -76,6 +75,33 @@ public enum MaidNewVoice {
     SPIRIT_SAFEGUARD("spirit_safeguard", "spirit", MaidNewVoice.HIGH, 66, true, 20),
     SPIRIT_GLIMPSE("spirit_glimpse", "spirit", MaidNewVoice.MEDIUM, 62, false, 20),
     SPIRIT_WIN("spirit_win", "spirit", MaidNewVoice.HIGH, 68, true, 20),
+
+    // Ice hockey (25). Final argument is the recording length rounded up to ticks.
+    HOCKEY_FACEOFF_1("hockey_faceoff_1", "custom", MaidNewVoice.MEDIUM, 70, false, 48, 78),
+    HOCKEY_FACEOFF_2("hockey_faceoff_2", "custom", MaidNewVoice.MEDIUM, 70, false, 48, 99),
+    HOCKEY_FACEOFF_3("hockey_faceoff_3", "custom", MaidNewVoice.MEDIUM, 70, false, 48, 72),
+    HOCKEY_PASS_1("hockey_pass_1", "custom", MaidNewVoice.LOW, 50, false, 48, 46),
+    HOCKEY_PASS_2("hockey_pass_2", "custom", MaidNewVoice.LOW, 56, false, 48, 52),
+    HOCKEY_PASS_3("hockey_pass_3", "custom", MaidNewVoice.LOW, 50, false, 48, 44),
+    HOCKEY_SHOOT_1("hockey_shoot_1", "custom", MaidNewVoice.MEDIUM, 61, true, 48, 57),
+    HOCKEY_SHOOT_2("hockey_shoot_2", "custom", MaidNewVoice.MEDIUM, 57, true, 48, 53),
+    HOCKEY_SHOOT_3("hockey_shoot_3", "custom", MaidNewVoice.MEDIUM, 53, true, 48, 49),
+    HOCKEY_GOAL_1("hockey_goal_1", "custom", MaidNewVoice.HIGH, 54, true, 48, 50),
+    HOCKEY_GOAL_2("hockey_goal_2", "custom", MaidNewVoice.HIGH, 70, true, 48, 75),
+    HOCKEY_GOAL_3("hockey_goal_3", "custom", MaidNewVoice.HIGH, 70, true, 48, 77),
+    HOCKEY_SAVE_1("hockey_save_1", "custom", MaidNewVoice.HIGH, 56, true, 48, 52),
+    HOCKEY_SAVE_2("hockey_save_2", "custom", MaidNewVoice.HIGH, 54, true, 48, 50),
+    HOCKEY_SAVE_3("hockey_save_3", "custom", MaidNewVoice.HIGH, 70, true, 48, 82),
+    HOCKEY_STEAL_1("hockey_steal_1", "custom", MaidNewVoice.MEDIUM, 50, false, 48, 38),
+    HOCKEY_STEAL_2("hockey_steal_2", "custom", MaidNewVoice.MEDIUM, 70, false, 48, 82),
+    HOCKEY_STEAL_3("hockey_steal_3", "custom", MaidNewVoice.MEDIUM, 70, false, 48, 68),
+    HOCKEY_CONCEDE_1("hockey_concede_1", "custom", MaidNewVoice.HIGH, 70, false, 48, 82),
+    HOCKEY_CONCEDE_2("hockey_concede_2", "custom", MaidNewVoice.HIGH, 70, false, 48, 84),
+    HOCKEY_CONCEDE_3("hockey_concede_3", "custom", MaidNewVoice.HIGH, 70, false, 48, 96),
+    HOCKEY_WIN_1("hockey_win_1", "custom", MaidNewVoice.HIGH, 64, true, 48, 60),
+    HOCKEY_WIN_2("hockey_win_2", "custom", MaidNewVoice.HIGH, 70, true, 48, 106),
+    HOCKEY_LOSE_1("hockey_lose_1", "custom", MaidNewVoice.HIGH, 70, false, 48, 92),
+    HOCKEY_LOSE_2("hockey_lose_2", "custom", MaidNewVoice.HIGH, 70, false, 48, 96),
 
     // Soccer (22)
     SOCCER_KICKOFF_1("soccer_kickoff_1", "custom", MaidNewVoice.MEDIUM, 56, false, 48),
@@ -144,14 +170,34 @@ public enum MaidNewVoice {
     private final int bubbleTicks;
     private final boolean type2;
     private final int radius;
+    private final int audioTicks;
 
     MaidNewVoice(String id, String group, int priority, int bubbleTicks, boolean type2, int radius) {
+        this(id, group, priority, bubbleTicks, type2, radius, 0);
+    }
+
+    MaidNewVoice(String id, String group, int priority, int bubbleTicks, boolean type2, int radius, int audioTicks) {
+        this.audioTicks = audioTicks;
         this.id = id;
         this.group = group;
         this.priority = priority;
         this.bubbleTicks = bubbleTicks;
         this.type2 = type2;
         this.radius = radius;
+    }
+
+    public int audioTicks() { return audioTicks; }
+
+    public boolean hockey() { return id.startsWith("hockey_"); }
+
+    public boolean hockeyResult() {
+        return hockey() && priority == HIGH && !id.startsWith("hockey_save_");
+    }
+
+    public int recipientCooldown() {
+        // The rink arbitrates one scoring or final whistle line, even immediately after a shot.
+        if (hockeyResult()) return 0;
+        return priority >= HIGH ? HIGH_COOLDOWN_TICKS : NORMAL_COOLDOWN_TICKS;
     }
 
     public String id() {
@@ -240,7 +286,7 @@ public enum MaidNewVoice {
         if (sound == null) {
             return false;
         }
-        int baseCd = voice.priority >= HIGH ? HIGH_COOLDOWN_TICKS : NORMAL_COOLDOWN_TICKS;
+        int baseCd = voice.recipientCooldown();
         java.util.Set<UUID> allowed = MaidVoiceFrequency.selectRecipients(
                 world, maid, participants, voice.radius, voice.priority, baseCd);
         if (allowed.isEmpty()) {
@@ -251,7 +297,7 @@ public enum MaidNewVoice {
                     voice.bubbleTicks, voice.type2, voice.priority, voice.radius, allowed);
             if (played) {
                 boolean directChatOnly = MaidVoiceSubtitleRouter.isSportVoiceGroup(voice.group)
-                        || voice.id.startsWith("soccer_");
+                        || voice.id.startsWith("soccer_") || voice.hockey();
                 MaidVoiceSubtitleRouter.dispatchSubtitleAndChatToRecipients(
                         world, maid, voice.translationKey(), participants, voice.radius, false, directChatOnly, allowed);
             }
