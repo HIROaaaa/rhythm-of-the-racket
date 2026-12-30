@@ -87,6 +87,12 @@ public class CardTableBlockEntity extends BlockEntity {
 
     public CardRound.View display() { return publicView; }
     public CardRound.View hand() { return snapshots.hand(publicView); }
+    public void clearPrivateViews() {
+        viewer = null;
+        snapshots.clear();
+        spectatorCards.clear();
+    }
+
     public void receive(UUID local,int version,int[] data) {
         if (version<revision) return;
         viewer=local;

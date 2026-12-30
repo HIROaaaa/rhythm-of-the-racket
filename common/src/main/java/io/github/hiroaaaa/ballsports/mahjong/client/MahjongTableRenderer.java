@@ -51,6 +51,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
     private static final Map<BlockPos, ClientAnimTracker> ANIM_TRACKERS =
         new ConcurrentHashMap<BlockPos, ClientAnimTracker>();
 
+    public static void clearAnimations() { ANIM_TRACKERS.clear(); }
+
     private static final class ClientAnimTracker {
         int lastSeq = -1;
         long flightStartMs = 0L;

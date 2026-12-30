@@ -202,6 +202,34 @@ public final class BallSportsClient {
 
 	private static net.minecraft.world.World lastClientWorld;
 
+	private static void clearTableKey(KeyBinding key) {
+		if (key == null) return;
+		key.setPressed(false);
+		while (key.wasPressed()) { /* Drop pending mod clicks from the previous seat. */ }
+	}
+
+	private static void resetTables() {
+		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
+		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.reset();
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.reset();
+		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.reset();
+		io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.reset();
+		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiVfxPlayer.reset();
+		io.github.hiroaaaa.ballsports.card.client.AirClient.reset();
+		io.github.hiroaaaa.ballsports.card.client.RoundScreen.resetClientState();
+		io.github.hiroaaaa.ballsports.mahjong.client.MahjongTableRenderer.clearAnimations();
+		io.github.hiroaaaa.ballsports.card.client.RoundScreen.clearPrivateViews();
+		TableTopDownCamera.reset();
+		GameHotkeyIsolator.reset();
+		clearTableKeys();
+	}
+
+	private static void clearTableKeys() {
+		clearTableKey(TableTopDownCamera.keyToggleTopDown);
+		clearTableKey(io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu);
+		clearTableKey(io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.keyMahjongAutoDiscard);
+	}
+
 	private static void resetClientSessionState() {
 		BallSportsClientState.reset();
 		PaddlePoseCache.clear();
@@ -211,25 +239,16 @@ public final class BallSportsClient {
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.clearClient();
 		io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.reloadFromDisk();
 		io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.clearClientGiantTables();
-		io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.clearClientCache();
-		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.reset();
-		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.reset();
-		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.reset();
-		io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.reset();
-		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiVfxPlayer.reset();
-		io.github.hiroaaaa.ballsports.card.client.AirClient.reset();
-		io.github.hiroaaaa.ballsports.card.client.RoundScreen.resetClientState();
+		resetTables();
 		MaidVoiceSubtitleOverlay.reset();
 		BuilderPreviewClient.reset();
 		io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient.reset();
 		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.reset();
-		TableTopDownCamera.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator.clear();
 		io.github.hiroaaaa.ballsports.sport.soccer.Soccer.clearClientGoals();
 		io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera.reset();
 		io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.reset();
-		GameHotkeyIsolator.reset();
 		ThirdPartyHudSuppressor.forceRestore(MinecraftClient.getInstance());
 		lastClientWorld = null;
 		attackKeyWasDown = false;
@@ -346,11 +365,10 @@ public final class BallSportsClient {
 
 	private static void onEndClientTick(MinecraftClient client) {
 		ThirdPartyHudSuppressor.forceRestore(client);
+		boolean live = client.world != null && client.player != null && client.player.isAlive();
+		if (!live || client.world != lastClientWorld) resetTables();
 		if (client.world != lastClientWorld) {
-			TableTopDownCamera.reset();
 			io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerCloseupCamera.reset();
-			io.github.hiroaaaa.ballsports.card.client.AirClient.reset();
-			io.github.hiroaaaa.ballsports.card.client.RoundScreen.resetClientState();
 			io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.reset();
 			BuilderPreviewClient.reset();
 			io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient.reset();
@@ -363,13 +381,16 @@ public final class BallSportsClient {
 		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.tick(client);
 		BallSportsClientState.tick(client);
 		PaddlePoseCache.tick();
-		io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
-		io.github.hiroaaaa.ballsports.card.client.AirClient.tick(client);
-		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.onClientTick(client);
-		io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
-		io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.onClientTick(client);
-		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiVfxPlayer.onClientTick(client);
-		TableTopDownCamera.onClientTick(client);
+		if (live) {
+			if (TableSeatAccess.current(client) == null) clearTableKeys();
+			io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.onClientTick(client);
+			io.github.hiroaaaa.ballsports.card.client.AirClient.tick(client);
+			io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.onClientTick(client);
+			io.github.hiroaaaa.ballsports.mahjong.client.MahjongVfxPlayer.onClientTick(client);
+			io.github.hiroaaaa.ballsports.card.client.CardVfxPlayer.onClientTick(client);
+			io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiVfxPlayer.onClientTick(client);
+			TableTopDownCamera.onClientTick(client);
+		}
 		io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController.onClientTick(client);
 
 		if (client.player == null) {
@@ -519,17 +540,13 @@ public final class BallSportsClient {
 	/** Registers all active mod hotkeys into GameHotkeyIsolator for zero cross-mod key leakage. */
 	private static void registerGameHotkeys() {
 		// 1. Overhead / top-down camera toggle (default U, dynamic remap): active whenever seated at any card/board/mahjong/xiangqi table.
-		GameHotkeyIsolator.registerRule("topdown_toggle", false, true,
+		GameHotkeyIsolator.registerTableRule("topdown_toggle", false, true,
 				(mc, key, scan, mods) -> GameHotkeyIsolator.matchesKeyBinding(TableTopDownCamera.keyToggleTopDown, key, scan)
-						&& (TableTopDownCamera.isSeated(mc)
-						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.RoundScreen
-						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.CardScreen
-						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongActionPopupScreen
-						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen),
+						&& TableTopDownCamera.isSeated(mc),
 				(mc, key, scan, action, mods) -> TableTopDownCamera.toggle(mc));
 
 		// 2. Xiangqi / Board menu (default M, dynamic remap).
-		GameHotkeyIsolator.registerRule("table_menu", false, true,
+		GameHotkeyIsolator.registerTableRule("table_menu", false, true,
 				(mc, key, scan, mods) -> GameHotkeyIsolator.matchesKeyBinding(
 						io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu, key, scan)
 						&& ((mc.currentScreen == null && (io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.seatedTable(mc) != null
@@ -550,7 +567,7 @@ public final class BallSportsClient {
 				});
 
 		// 3. Mahjong auto-discard toggle (default K, dynamic remap).
-		GameHotkeyIsolator.registerRule("mahjong_auto_discard", false, true,
+		GameHotkeyIsolator.registerTableRule("mahjong_auto_discard", false, true,
 				(mc, key, scan, mods) -> {
 					if (!GameHotkeyIsolator.matchesKeyBinding(
 							io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.keyMahjongAutoDiscard, key, scan)) {
@@ -561,7 +578,7 @@ public final class BallSportsClient {
 						return false;
 					}
 					net.minecraft.util.math.BlockPos pos =
-							io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.getActiveTablePos();
+							TableSeatAccess.mahjong(mc);
 					if (pos == null) return false;
 					io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView view =
 							io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.getClientView(pos);
@@ -572,7 +589,7 @@ public final class BallSportsClient {
 						return mc.currentScreen.keyPressed(key, scan, mods);
 					}
 					net.minecraft.util.math.BlockPos pos =
-							io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.getActiveTablePos();
+							TableSeatAccess.mahjong(mc);
 					if (pos == null) return false;
 					mc.player.playSound(net.minecraft.sound.SoundEvents.UI_BUTTON_CLICK.value(), 0.65F, 1.15F);
 					io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork.sendToServer(
@@ -581,8 +598,8 @@ public final class BallSportsClient {
 				});
 
 		// 4. Mahjong popup card quick-select keys 1-9.
-		GameHotkeyIsolator.registerRule("mahjong_popup_cards", false, true,
-				(mc, key, scan, mods) -> mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongActionPopupScreen
+		GameHotkeyIsolator.registerTableRule("mahjong_popup_cards", false, true,
+				(mc, key, scan, mods) -> TableSeatAccess.mahjong(mc) != null && mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongActionPopupScreen
 						&& key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9,
 				(mc, key, scan, action, mods) -> mc.currentScreen != null && mc.currentScreen.keyPressed(key, scan, mods));
 
@@ -595,13 +612,13 @@ public final class BallSportsClient {
 				(mc, key, scan, action, mods) -> mc.currentScreen != null && mc.currentScreen.keyPressed(key, scan, mods));
 
 		// 6. Board game overhead rotation (Q/E/R).
-		GameHotkeyIsolator.registerRule("board_camera_keys", true, false,
+		GameHotkeyIsolator.registerTableRule("board_camera_keys", true, false,
 				(mc, key, scan, mods) -> mc.currentScreen == null && TableTopDownCamera.boardView(mc)
 						&& (key == GLFW.GLFW_KEY_Q || key == GLFW.GLFW_KEY_E || key == GLFW.GLFW_KEY_R),
 				(mc, key, scan, action, mods) -> TableTopDownCamera.boardKey(mc, key, action));
 
 		// 7. Monopoly estate / Starlight Party item toggle (I).
-		GameHotkeyIsolator.registerRule("air_info_key", false, false,
+		GameHotkeyIsolator.registerTableRule("air_info_key", false, false,
 				(mc, key, scan, mods) -> key == GLFW.GLFW_KEY_I
 						&& io.github.hiroaaaa.ballsports.card.client.AirClient.isInfoKeyActive(mc),
 				(mc, key, scan, action, mods) -> io.github.hiroaaaa.ballsports.card.client.AirClient.triggerInfoKey(mc));
@@ -986,7 +1003,7 @@ public final class BallSportsClient {
 		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_SOCCER,
 				io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerClient::active);
 		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_MAHJONG, mc ->
-				mc.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity);
+				TableSeatAccess.mahjong(mc) != null);
 		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_CARD, mc -> {
 			if (!(mc.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.card.CardSeatEntity)) {
 				return false;

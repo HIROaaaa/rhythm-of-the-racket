@@ -184,7 +184,6 @@ public class MahjongTableBlockEntity extends BlockEntity {
     private int plannedAiSeat = -1;
     private boolean preLiftTriggeredForTurn = false;
     private int postLoadMaidGraceTicks = 0;
-    private int seatReconcileTicker = 0;
 
     private final MahjongWageringSession wageringSession = new MahjongWageringSession();
     @SuppressWarnings("unchecked")
@@ -716,6 +715,11 @@ public class MahjongTableBlockEntity extends BlockEntity {
             return;
         }
         seatEntityIds[seat] = seatEntity.getId();
+    }
+
+    int registeredSeat(MahjongSeatEntity anchor, Entity rider) {
+        int index = findSeatOf(rider.getUuid());
+        return index >= 0 && seatEntityIds[index] == anchor.getId() ? index : -1;
     }
 
     void onSeatEntityEmpty(int seat, int entityId) {
@@ -2112,32 +2116,6 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 && !animState.isAnimatingStart() && postLoadMaidGraceTicks <= 0
                 && !hasAnySeatedOccupant() && pendingMaidVoices.isEmpty()) {
             animState = TableAnimState.IDLE;
-            if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(nowTick, this.pos, 40)) {
-                Box tableSeatBox = new Box(this.pos).expand(2.5D, 1.5D, 2.5D);
-                List<MahjongSeatEntity> nearbySeats = LoadedArea.entities(serverWorld,
-                    MahjongSeatEntity.class, tableSeatBox, se -> se != null && se.isAlive() && this.pos.equals(se.getTablePos()));
-                boolean rescued = false;
-                for (int i = 0; i < nearbySeats.size(); i++) {
-                    MahjongSeatEntity se = nearbySeats.get(i);
-                    int seatIdx = se.getSeatIndex();
-                    if (seatIdx >= 0 && seatIdx < 4 && se.hasPassengers()) {
-                        Entity rider = se.getFirstPassenger();
-                        if (rider instanceof LivingEntity && rider.isAlive()) {
-                            seatOccupants[seatIdx] = rider.getUuid();
-                            seatIsHuman[seatIdx] = (rider instanceof PlayerEntity);
-                            seatNames[seatIdx] = seatIsHuman[seatIdx]
-                                ? rider.getName().getString()
-                                : MahjongMaidBridge.tryGetDisplayName(rider);
-                            seatEntityIds[seatIdx] = se.getId();
-                            rescued = true;
-                        }
-                    }
-                }
-                if (rescued) {
-                    reconcileHost();
-                    markDirtyAndSync(false, null);
-                }
-            }
             if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(nowTick, this.pos, 20)) {
                 syncCatchupWatchers(serverWorld);
             }
@@ -2148,35 +2126,6 @@ public class MahjongTableBlockEntity extends BlockEntity {
                 && game.getPhase() != GamePhase.SKILL_SELECT && !game.isRoundOver()) updateSpiritWorld(false);
         // 清理离线真人或被传送/离座/死亡的女仆占用；世界重载或区块重加载后自动自愈重绑定女仆坐姿与动作桥接
         boolean seatChanged = false;
-        seatReconcileTicker++;
-        if (postLoadMaidGraceTicks > 0 || seatReconcileTicker >= 20) {
-            seatReconcileTicker = 0;
-            Box tableSeatBox = new Box(this.pos).expand(2.5D, 1.5D, 2.5D);
-            List<MahjongSeatEntity> nearbySeats = LoadedArea.entities(serverWorld,
-                MahjongSeatEntity.class, tableSeatBox, se -> se != null && se.isAlive() && this.pos.equals(se.getTablePos()));
-            for (int i = 0; i < nearbySeats.size(); i++) {
-                MahjongSeatEntity se = nearbySeats.get(i);
-                int seatIdx = se.getSeatIndex();
-                if (seatIdx < 0 || seatIdx >= 4 || !se.hasPassengers()) {
-                    continue;
-                }
-                Entity rider = se.getFirstPassenger();
-                if (!(rider instanceof LivingEntity) || !rider.isAlive()) {
-                    continue;
-                }
-                if (seatOccupants[seatIdx] == null) {
-                    seatOccupants[seatIdx] = rider.getUuid();
-                    seatIsHuman[seatIdx] = (rider instanceof PlayerEntity);
-                    seatNames[seatIdx] = seatIsHuman[seatIdx]
-                        ? rider.getName().getString()
-                        : MahjongMaidBridge.tryGetDisplayName(rider);
-                    seatEntityIds[seatIdx] = se.getId();
-                    seatChanged = true;
-                } else if (seatOccupants[seatIdx].equals(rider.getUuid())) {
-                    seatEntityIds[seatIdx] = se.getId();
-                }
-            }
-        }
         for (int s = 0; s < 4; s++) {
             if (seatOccupants[s] == null) {
                 continue;

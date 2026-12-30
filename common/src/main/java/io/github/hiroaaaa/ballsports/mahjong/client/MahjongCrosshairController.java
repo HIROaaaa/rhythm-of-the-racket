@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
@@ -144,6 +145,7 @@ public final class MahjongCrosshairController {
     }
 
     public static void reset() {
+        SpiritFeedback.reset();
         activeTablePos = null;
         currentHit = MahjongTableLayout.RaycastHit.none();
         hoveredTileId = -1;
@@ -310,7 +312,7 @@ public final class MahjongCrosshairController {
         if (!mc.options.useKey.isPressed()) {
             rightClickLatch = false;
         }
-        if (!(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
+        if (TableSeatAccess.mahjong(mc) == null) {
             if (activeTablePos != null) {
                 reset();
             }
@@ -406,7 +408,7 @@ public final class MahjongCrosshairController {
         }
         MahjongNetwork.pruneDistantClientViews(mc.player.getX(), mc.player.getZ());
         handleNoticeAudioAndBanner(mc, view);
-        if (!(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
+        if (TableSeatAccess.mahjong(mc) == null) {
             return;
         }
         BlockPos seatedPos = ((MahjongSeatEntity) mc.player.getVehicle()).getTablePos();
@@ -502,7 +504,7 @@ public final class MahjongCrosshairController {
     }
 
     public static void refreshHover(MinecraftClient mc, float tickDelta) {
-        if (mc == null || mc.player == null || !(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
+        if (mc == null || mc.player == null || TableSeatAccess.mahjong(mc) == null) {
             currentHit = MahjongTableLayout.RaycastHit.none();
             hoveredTileId = -1;
             return;
@@ -651,7 +653,7 @@ public final class MahjongCrosshairController {
         if (mc == null || mc.player == null || mc.currentScreen != null || mc.player.isSneaking()) {
             return false;
         }
-        if (!(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
+        if (TableSeatAccess.mahjong(mc) == null) {
             return false;
         }
         if (rightClickLatch) {

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
@@ -147,18 +148,15 @@ public final class CardSeatEntity extends Entity {
         super.tick();
         if (getWorld().isClient) return;
         Entity rider=getFirstPassenger();
-        // An unloaded anchor is not evidence that the table was broken.
-        if (rider!=null && rider.isAlive() && !getWorld().isChunkLoaded(center())) return;
         CardTableBlockEntity table=table();
-        if (table!=null && rider!=null && rider.isAlive()) {
+        if (table!=null && !table.isRemoved() && rider!=null && rider.isAlive() && rider.getVehicle()==this) {
             int seat=table.seatOf(rider.getUuid());
             if (seat>=0) {
                 follow(table,seat,rider,false);
                 return;
             }
         }
-        removeAllPassengers();
-        discard();
+        SeatSafetyHelper.ejectSeat(this);
     }
 
     @Override protected boolean canAddPassenger(Entity passenger) {

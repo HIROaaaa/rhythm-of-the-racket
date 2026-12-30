@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
 import io.github.hiroaaaa.ballsports.card.CardLayout;
 import io.github.hiroaaaa.ballsports.card.CardRules;
 import io.github.hiroaaaa.ballsports.card.CardSeatMenu;
@@ -130,9 +131,7 @@ public final class CardScreen extends Screen {
     }
 
     private int mountedSeat() {
-        if (client.player==null || !(client.player.getVehicle() instanceof CardSeatEntity)) return -1;
-        CardSeatEntity chair=(CardSeatEntity)client.player.getVehicle();
-        return chair.table()==table ? table.seat(client.player.getUuid()) : -1;
+        return TableSeatAccess.current(client) == table ? table.seat(client.player.getUuid()) : -1;
     }
 
     private boolean sneakDown() {
@@ -442,7 +441,8 @@ public final class CardScreen extends Screen {
 
     @Override public void tick() {
         if (table.board()) exitGuard.observeRelease(sneakDown());
-        if (table.isRemoved() || client.player.squaredDistanceTo(table.getPos().getX()+.5,
+        if (client.player==null || !client.player.isAlive() || table.getWorld()!=client.world
+                || table.isRemoved() || client.player.squaredDistanceTo(table.getPos().getX()+.5,
                 table.getPos().getY()+.5,table.getPos().getZ()+.5)>64) close();
         else {
             if (pendingTicks > 0 && --pendingTicks == 0) {

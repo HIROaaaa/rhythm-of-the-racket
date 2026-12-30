@@ -195,6 +195,7 @@ public class XiangqiTableBlock extends BlockWithEntity {
             if (be instanceof XiangqiTableBlockEntity) {
                 ((XiangqiTableBlockEntity) be).broken();
             }
+            io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.removeTableSeats(world, pos);
             clearSurroundingParts(world, pos);
         }
         super.onStateReplaced(state, world, pos, newState, moved);

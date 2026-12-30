@@ -206,6 +206,7 @@ public class CardTableBlock extends BlockWithEntity {
                 CardTableBlockEntity table = (CardTableBlockEntity) be;
                 table.broken();
             }
+            io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.removeTableSeats(world, pos);
             clearSurroundingParts(world, pos);
         }
         super.onStateReplaced(state, world, pos, newState, moved);

@@ -234,6 +234,7 @@ public class MahjongTableBlock extends BlockWithEntity {
                 table.dropWageringPotOnBreak();
                 table.dismountAllSeats(true);
             }
+            io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.removeTableSeats(world, pos);
             clearSurroundingParts(world, pos);
         }
         super.onStateReplaced(state, world, pos, newState, moved);
