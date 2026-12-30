@@ -105,6 +105,7 @@ public final class FolioMatch {
 
     private void start() {
         turns++;
+        advanceDimension();
         enter(Phase.PREPARE);
         b.rules.begin(b.active);
         refreshWeapon();
@@ -199,9 +200,14 @@ public final class FolioMatch {
     }
 
     private void advanceDimension() {
-        FolioContent.Dimension next = b.config.progression == MatchConfig.Progression.STANDARD
-                ? FolioContent.Dimension.values()[Math.min(2, shuffles)]
-                : b.config.progression == MatchConfig.Progression.END_ONLY ? END : OVERWORLD;
+        FolioContent.Dimension next;
+        if (b.config.progression == MatchConfig.Progression.STANDARD) {
+            int stage = (shuffles >= 2 || b.rules.round >= 7) ? 2
+                    : (shuffles >= 1 || b.rules.round >= 4) ? 1 : 0;
+            next = FolioContent.Dimension.values()[Math.max(b.dimension.ordinal(), stage)];
+        } else {
+            next = b.config.progression == MatchConfig.Progression.END_ONLY ? END : OVERWORLD;
+        }
         if (b.dimension != next) {
             b.dimension = next;
             event("dimension", -1, next.ordinal());
@@ -248,13 +254,15 @@ public final class FolioMatch {
     Card use(Action a) {
         Card card = take(b.seats[a.seat].hand, a.card);
         b.resolving.add(card);
-        boolean sensed = false;
-        for (int i = 0; i < 4; i++) {
-            if (i != a.seat && b.alive[i] && b.config.traits.get(i) == WARDEN) sensed = true;
+        if (phase == Phase.PLAY && a.seat == b.active) {
+            boolean sensed = false;
+            for (int i = 0; i < 4; i++) {
+                if (i != a.seat && b.alive[i] && b.config.traits.get(i) == WARDEN) sensed = true;
+            }
+            int old = b.rules.vibration[a.seat];
+            b.rules.onPlay(a.seat, sensed);
+            if (old != b.rules.vibration[a.seat]) event("vibration", a.seat, old + 1);
         }
-        int old = b.rules.vibration[a.seat];
-        b.rules.onPlay(a.seat, sensed);
-        if (old != b.rules.vibration[a.seat]) event("vibration", a.seat, old + 1);
         event("use/" + card.kind.path, a.seat, a.target);
         return card;
     }

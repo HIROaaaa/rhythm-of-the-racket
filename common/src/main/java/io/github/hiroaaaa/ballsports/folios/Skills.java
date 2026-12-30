@@ -27,8 +27,14 @@ final class Skills {
                 b.rules.supply = true;
                 s.coins -= a.option;
                 g.event("supply", seat, a.option);
-                if (a.option == 2) g.heal(seat, target, false, false);
-                else g.draw(seat, a.option == 1 ? 1 : 4);
+                if (a.option == 1) g.draw(seat, 1);
+                else if (a.option == 2) {
+                    if (a.other == 1) g.draw(seat, 2);
+                    else g.heal(seat, target, false, false);
+                } else {
+                    g.draw(seat, 4);
+                    g.heal(seat, seat, false, false);
+                }
                 return;
             default:
                 b.rules.skill = true;
@@ -78,8 +84,7 @@ final class Skills {
         Board.Seat s = b.seats[seat];
         g.stack.await(TRADE, target, seat, response -> {
             if (response.kind == Action.Kind.PASS) {
-                g.draw(seat, 1);
-                g.stack.await(PAYMENT, seat, -1, a -> g.pay(seat, a.card));
+                s.coins = Math.min(3, s.coins + 1);
             } else {
                 // Commit both choices before moving either card. The first choice stays server-only.
                 g.stack.await(OFFER, seat, target, offer -> {
@@ -100,8 +105,14 @@ final class Skills {
         g.pay(a.seat, a.other);
         g.event("craft/" + ore, a.seat, a.target);
         switch (ore) {
-            case REDSTONE: b.rules.redstone = true; break;
-            case LAPIS: b.rules.pierce = true; break;
+            case REDSTONE:
+                b.rules.redstone = true;
+                g.draw(a.seat, 1);
+                break;
+            case LAPIS:
+                b.rules.pierce = true;
+                g.draw(a.seat, 1);
+                break;
             case EMERALD: g.draw(a.target, 2); break;
             case AMETHYST:
                 for (int i = 0; i < 3; i++) {

@@ -142,6 +142,13 @@ public final class BasicAi {
         return 25 + missing * 4 + (v.hp(i) == 1 ? 20 : 0);
     }
 
+    private boolean hasTradeTarget() {
+        for (int i = 0; i < 4; i++) {
+            if (i != v.seat && v.alive(i) && v.handSize(i) > 0) return true;
+        }
+        return false;
+    }
+
     private int score(Action a) {
         int t = a.target;
         boolean friend = t >= 0 && v.ally(t);
@@ -180,24 +187,35 @@ public final class BasicAi {
             case STEAL: return friend ? -1 : 19 + focus(t) - cost;
             case BREW: return heal(t) - cost - value(visible.get(a.other));
             case POISON: return friend ? -1 : 25 + focus(t) - cost - value(visible.get(a.other));
-            case TRADE: return friend ? 20 : 5;
+            case TRADE: return friend ? 24 : (self.coins < 3 ? 18 : -1);
             case SUPPLY:
-                if (a.option == 2) return heal(t);
-                if (a.option == 3) return 36;
-                return self.size < 2 || friends == 1 ? 10 : -1;
+                if (a.option == 3) return 54 + (self.hp < self.maxHealth && !v.dimension.convertsHealing() ? 12 : 0);
+                boolean canTrade = !v.skill && !v.hand.isEmpty() && hasTradeTarget();
+                if (a.option == 2) {
+                    if (a.other == 1) {
+                        if (canTrade && self.coins == 2) return -1;
+                        return self.size <= 2 || friends == 1 ? 26 - self.size * 3 : -1;
+                    }
+                    int h = heal(t);
+                    if (h <= 0 || (canTrade && self.coins == 2)) return -1;
+                    return v.hp(t) <= 2 ? h : -1;
+                }
+                if (canTrade) return -1;
+                return self.size <= 1 || (friends == 1 && self.size <= 2) ? 10 : -1;
             case CRAFT:
                 int payment = cost + value(visible.get(a.other));
+                int left = attacks - (c.is(ATTACK) ? 1 : 0) - (visible.get(a.other).is(ATTACK) ? 1 : 0);
                 switch (c.ore) {
                     case EMERALD: return friend ? 24 - payment - v.handSize(t) + (t == v.seat ? 4 : 0) : -1;
                     case REDSTONE:
-                        int left = attacks - (c.is(ATTACK) ? 1 : 0) - (visible.get(a.other).is(ATTACK) ? 1 : 0);
-                        return left > v.remaining ? 25 - payment : -1;
+                        if (left > v.remaining) return 34 - payment;
+                        return (v.remaining == 0 ? 16 : 13) - payment;
                     case LAPIS:
                         for (int i = 0; i < 4; i++) {
                             if (!v.ally(i) && v.at(i).has(PLATE) && !self.has(SWORD)
-                                    && v.remaining > 0 && attacks > 0) return 35 - payment;
+                                    && v.remaining > 0 && left > 0) return 42 - payment;
                         }
-                        return -1;
+                        return 13 - payment;
                     case AMETHYST: return 16 - payment;
                     default: throw new IllegalStateException();
                 }

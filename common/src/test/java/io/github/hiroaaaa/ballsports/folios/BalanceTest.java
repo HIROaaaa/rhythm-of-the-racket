@@ -83,6 +83,9 @@ class BalanceTest {
             for (int i = 0; i < 4; i++) assertEquals(125, counts.get("seat" + i + "/" + t).intValue());
         }
         assertEquals(28, outcomes.keySet().stream().filter(k -> k.contains("+")).count());
+        assertNull(outcomes.get("adjacentStart"));
+        assertNull(outcomes.get("first1"));
+        assertNull(outcomes.get("first3"));
         outcomes.forEach((key, x) -> System.out.println("RESULT " + key + " " + Arrays.toString(x)));
         counts.forEach((key, n) -> System.out.println("COUNT " + key + " " + n));
     }
@@ -110,7 +113,12 @@ class BalanceTest {
         for (MatchLog.Event e : g.log().events()) {
             int seat = e.seat;
             String type = e.type;
-            if (e.action != null) count("actions");
+            if (e.action != null) {
+                count("actions");
+                if (e.action.kind == Action.Kind.SUPPLY && e.action.option == 2 && e.action.other == 1) {
+                    count("supply/2draw");
+                }
+            }
             if (type.equals("dimension")) count("dimension" + e.value);
             if (type.equals("phase/PREPARE")) {
                 personal[seat]++;

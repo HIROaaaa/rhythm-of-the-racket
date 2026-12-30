@@ -120,6 +120,7 @@ final class LegalActions {
                 for (int cost = 1; cost <= self.coins; cost++) {
                     if (cost == 2 || i == me) add(SUPPLY, -1, i, -1, cost);
                 }
+                if (i == me && self.coins >= 2) add(SUPPLY, -1, me, 1, 2);
             }
             if (v.skill) continue;
             if (v.trait == CREEPER && self.charge > 0 && s.distance == 1) add(BLAST, -1, i);

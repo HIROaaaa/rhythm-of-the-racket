@@ -6,7 +6,7 @@ import static io.github.hiroaaaa.ballsports.folios.Card.*;
 /** Immutable replay input. The ordered deck is captured before shuffling. */
 public final class MatchConfig {
     public enum Trait { NONE(4), WARDEN(5), SKELETON(3), ZOMBIE(4), CREEPER(3), GOLEM(4),
-        ENDERMAN(3), WITCH(3), VILLAGER(3);
+        ENDERMAN(3), WITCH(3), VILLAGER(4);
 
         public final int health;
         Trait(int health) { this.health = health; }

@@ -9,7 +9,7 @@ public interface GameMode {
     Result evaluate(boolean[] alive);
 
     GameMode PAIRS = new GameMode() {
-        public int first(Random random) { return random.nextInt(4); }
+        public int first(Random random) { return random.nextInt(2) * 2; }
         public int team(int seat) { return seat == 0 || seat == 3 ? 0 : 1; }
 
         public Result evaluate(boolean[] alive) {

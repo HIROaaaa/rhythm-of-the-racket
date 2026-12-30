@@ -42,7 +42,7 @@ class FolioMatchTest {
                 if (e.turn == 1 && e.type.equals("phase/PREPARE")) starters.add(e.seat);
             }
         }
-        assertEquals(4, starters.size());
+        assertEquals(new HashSet<>(Arrays.asList(0, 2)), starters);
         assertTrue(shuffles > 0);
         System.out.println("Folios games=100 turns=" + turns + " draws=" + draws + " red=" + red
                 + " actions=" + steps + " shuffles=" + shuffles);
@@ -51,7 +51,7 @@ class FolioMatchTest {
     // Invert the opening shuffle to place specific cards without access to live state.
     private FolioMatch fixture(int hp, boolean end, MatchConfig.Trait actor, FolioId... cards) {
         Random rng = new Random(0);
-        int first = rng.nextInt(4);
+        int first = GameMode.PAIRS.first(rng);
         List<Integer> positions = new ArrayList<>();
         for (int i = 0; i < 32; i++) positions.add(i);
         Collections.shuffle(positions, rng);
@@ -124,7 +124,7 @@ class FolioMatchTest {
         card(g, 4, b);
         card(g, 5, b);
         assertEquals(a, current(g).target);
-        assertEquals(1, current(g).vibration(b));
+        assertEquals(0, current(g).vibration(b));
         for (int i = 0; i < 4; i++) pass(g);
         assertFalse(current(g).alive(a));
         assertEquals(1, current(g).hp(b));
@@ -172,7 +172,7 @@ class FolioMatchTest {
         card(g, 9, b);
         assertEquals(PLAY, current(g).window);
         assertEquals(0, current(g).remaining);
-        assertEquals(1, current(g).vibration(b));
+        assertEquals(0, current(g).vibration(b));
     }
 
     @Test void independentAllowancesAndSeatInheritance() {

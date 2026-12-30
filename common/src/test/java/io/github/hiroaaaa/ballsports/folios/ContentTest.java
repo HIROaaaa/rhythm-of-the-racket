@@ -164,7 +164,7 @@ class ContentTest {
         assertEquals(3, v().hp(next));
         assertEquals(4, v().hp(far));
         assertEquals(1, v().at(next).rage);
-        assertEquals(1, v().handSize(next));
+        assertEquals(0, v().handSize(next));
         pass();
         play(give(next, ATTACK), me);
         pass();
@@ -270,17 +270,22 @@ class ContentTest {
         assertEquals(0, v().at(me).coins);
     }
 
-    @Test void declinedTradeRequiresPayment() {
+    @Test void declinedTradeGrantsCoinUpToCap() {
         start(VILLAGER, WITCH, WARDEN);
         give(me, ATTACK);
         give(next, APPLE);
         doAction(TRADE);
         pass();
-        assertEquals(Window.PAYMENT, v().window);
-        assertEquals(2, v().hand.size());
-        doAction(DISCARD);
+        assertEquals(Window.PLAY, v().window);
         assertEquals(1, v().hand.size());
-        assertEquals(0, v().at(me).coins);
+        assertEquals(1, v().at(me).coins);
+        start(VILLAGER, WITCH, WARDEN);
+        b.seats[me].coins = 3;
+        give(me, ATTACK);
+        give(next, APPLE);
+        doAction(TRADE);
+        pass();
+        assertEquals(3, v().at(me).coins);
     }
 
     @Test void delayedLastInFirstAndWebCompensation() {
@@ -380,6 +385,7 @@ class ContentTest {
         doAction(CRAFT);
         assertEquals(2, v().remaining);
         assertEquals(0, b.rules.played[me]);
+        assertEquals(1, v().hand.size());
         pair(Ore.EMERALD);
         assertFalse(v().legal().stream().anyMatch(a -> a.kind == CRAFT));
         start(VILLAGER, WARDEN, CREEPER);
@@ -392,6 +398,7 @@ class ContentTest {
         start(VILLAGER, WARDEN, CREEPER);
         pair(Ore.LAPIS);
         doAction(CRAFT);
+        assertEquals(1, v().hand.size());
         play(give(me, ENCHANT), me);
         decline(Window.MILK);
         play(give(me, CROSSBOW), me);
@@ -518,7 +525,7 @@ class ContentTest {
         give(me, BLOCK);
         give(me, BLOCK);
         act(a -> a.kind == BREW && a.target == next);
-        assertEquals(3, v().hp(next));
+        assertEquals(4, v().hp(next));
         assertTrue(v().hand.isEmpty());
         assertFalse(b.rules.emergency[me]);
         b.seats[next].coins = 3;
@@ -526,6 +533,75 @@ class ContentTest {
         act(a -> a.kind == SUPPLY && a.option == 3);
         assertEquals(6, v().hand.size());
         assertEquals(0, v().at(next).coins);
+    }
+
+    @Test void villagerSupplyTwoDrawAndThreeSelfHeal() {
+        start(VILLAGER, WITCH, WARDEN);
+        assertEquals(4, v().at(me).maxHealth);
+        b.seats[me].coins = 2;
+        act(a -> a.kind == SUPPLY && a.option == 2 && a.other == 1);
+        assertEquals(2, v().hand.size());
+        assertEquals(0, v().at(me).coins);
+        start(VILLAGER, WITCH, WARDEN);
+        b.seats[me].hp = 2;
+        b.seats[me].coins = 3;
+        act(a -> a.kind == SUPPLY && a.option == 3);
+        assertEquals(4, v().hand.size());
+        assertEquals(3, v().hp(me));
+        assertEquals(0, v().at(me).coins);
+    }
+
+    @Test void wardenIgnoresOutOfTurnAndJudgeResponses() {
+        start(WITCH, ZOMBIE, WARDEN);
+        give(next, BLOCK);
+        give(next, MILK);
+        give(next, APPLE);
+        play(give(me, ATTACK), next);
+        doAction(PLAY);
+        play(give(me, HARM), next);
+        pass();
+        doAction(PLAY);
+        decline(Window.MILK);
+        assertEquals(0, v().vibration(next));
+        b.seats[next].hp = 1;
+        play(give(me, HARM), next);
+        decline(Window.MILK);
+        doAction(PLAY);
+        assertEquals(0, v().vibration(next));
+        b.seats[next].status.add(get(WEB));
+        give(next, MILK);
+        Card strike = give(next, ATTACK);
+        Card chest = give(next, CHEST);
+        b.draw.add(extract(c -> c.ore == Ore.REDSTONE));
+        pass();
+        doAction(PLAY);
+        decline(Window.MILK);
+        assertEquals(0, b.rules.played[next]);
+        assertEquals(0, v().vibration(next));
+        play(strike, me);
+        pass();
+        pass();
+        assertEquals(0, v().vibration(next));
+        play(chest, next);
+        decline(Window.MILK);
+        assertEquals(1, v().vibration(next));
+    }
+
+    @Test void roundsFourAndSevenAdvanceDimensionsWithoutShuffle() {
+        start(VILLAGER, WITCH, WARDEN);
+        for (int round = 1; round <= 7; round++) {
+            assertEquals(round >= 7 ? END : round >= 4 ? NETHER : OVERWORLD, v().dimension);
+            if (round == 7) {
+                for (int i = 0; i < 4; i++) assertEquals(v().at(i).maxHealth, v().hp(i));
+            }
+            for (int seat = 0; seat < 4; seat++) {
+                pass();
+                while (v().window == Window.DISCARD) doAction(DISCARD);
+            }
+        }
+        assertEquals(END, v().dimension);
+        assertEquals(0, g.log().events().stream().filter(e -> e.type.equals("shuffle")).count());
+        for (int i = 0; i < 4; i++) assertEquals(v().at(i).maxHealth - 1, v().hp(i));
     }
 
     @Test void endermanStealUsesOnlyOneCostAndNoVibration() {

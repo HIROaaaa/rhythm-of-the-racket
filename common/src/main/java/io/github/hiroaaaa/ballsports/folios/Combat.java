@@ -95,7 +95,6 @@ final class Combat {
                         g.event("guard", i, target);
                         stack.push("guardReward", () -> {
                             if (b.alive[i]) {
-                                g.draw(i, 1);
                                 b.seats[i].rage = i == b.active ? 2 : 1;
                             }
                         });
