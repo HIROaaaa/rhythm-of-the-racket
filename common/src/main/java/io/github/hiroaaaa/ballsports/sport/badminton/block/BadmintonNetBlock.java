@@ -33,6 +33,11 @@ public class BadmintonNetBlock extends Block {
 	private static final VoxelShape POST_LOWER = Block.createCuboidShape(6.5, 0.0, 6.5, 9.5, 16.0, 9.5);
 	private static final VoxelShape POST_UPPER = Block.createCuboidShape(6.5, 0.0, 6.5, 9.5, 13.5, 9.5);
 
+	private static final VoxelShape[] POST_NET = {
+			VoxelShapes.union(LOWER_NET_Z, POST_LOWER), VoxelShapes.union(LOWER_NET_X, POST_LOWER),
+			VoxelShapes.union(UPPER_NET_Z, POST_UPPER), VoxelShapes.union(UPPER_NET_X, POST_UPPER)
+	};
+
 	public BadmintonNetBlock(Settings settings) {
 		super(settings);
 		this.setDefaultState(this.stateManager.getDefaultState()
@@ -54,7 +59,7 @@ public class BadmintonNetBlock extends Block {
 		if (post == 0) {
 			return net;
 		}
-		return VoxelShapes.union(net, upper ? POST_UPPER : POST_LOWER);
+		return POST_NET[(upper ? 2 : 0) + (alongX ? 1 : 0)];
 	}
 
 	@Override

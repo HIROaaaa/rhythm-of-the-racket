@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
+import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
@@ -81,7 +82,7 @@ public class PingPongBallItem extends Item {
 			}
 		}
 		if (!world.isClient
-				&& !io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(user, user.getPos())) {
+				&& !io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(user, user.getPos(), SportType.PINGPONG)) {
 			return TypedActionResult.fail(stack);
 		}
 		// 开始蓄力：只举个球在手里，等松手（onStoppedUsing）才真正抛出去
@@ -107,7 +108,7 @@ public class PingPongBallItem extends Item {
 				stack.setCount(0);
 				return;
 			}
-			if (!io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(player, player.getPos())) {
+			if (!io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(player, player.getPos(), SportType.PINGPONG)) {
 				return;
 			}
 			PingPongBallEntity ball = PingPongBallEntity.toss(world, player, speed);

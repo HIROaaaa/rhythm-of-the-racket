@@ -1,7 +1,9 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
+import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
@@ -44,6 +46,9 @@ public class GiantPingPongHallBuilderItem extends Item {
 	public static final int DEPTH = 87;
 	public static final int HEIGHT = 28;
 	public static final int CENTER_DEPTH = 44;
+	private static final StructureBuilderHelper.Spec SPEC = new StructureBuilderHelper.Spec(
+			1, DEPTH, HALF_WIDTH, -1, HEIGHT, CENTER_DEPTH, 3, 1,
+			96, 14.0, 3.0, 14.0, 1.0F, 0.90F, 0.90F, 1.15F);
 
 	public GiantPingPongHallBuilderItem(Settings settings) {
 		super(settings);
@@ -57,55 +62,17 @@ public class GiantPingPongHallBuilderItem extends Item {
 
 	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
-		if (world.isClient) {
-			return TypedActionResult.success(stack);
-		}
-		if (!(world instanceof ServerWorld)) {
-			return TypedActionResult.pass(stack);
-		}
-
-		ServerWorld serverWorld = (ServerWorld) world;
-		Direction forward = user.getHorizontalFacing();
-		Direction right = forward.rotateYClockwise();
-		BlockPos base = user.getBlockPos().down();
-
-		for (int d = 1; d <= DEPTH; d++) {
-			for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
-				for (int y = -1; y <= HEIGHT; y++) {
-					BlockPos p = offset(base, forward, right, d, w, y);
-					if (!serverWorld.isInBuildLimit(p)) {
-						user.sendMessage(Text.translatable("message.ballsports.hall_out_of_bounds").formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-					if (serverWorld.getBlockState(p).getHardness(serverWorld, p) < 0.0F) {
-						user.sendMessage(Text.translatable("message.ballsports.hall_blocked_unbreakable").formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-				}
-			}
-		}
-
-		buildGiantHall(serverWorld, base, forward, right);
-
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.BLOCK_ANVIL_USE, SoundCategory.BLOCKS, 1.0F, 0.90F);
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 0.90F, 1.15F);
-		BlockPos center = offset(base, forward, right, CENTER_DEPTH, 0, 3);
-		serverWorld.spawnParticles(ParticleTypes.HAPPY_VILLAGER,
-				center.getX() + 0.5, center.getY() + 0.5, center.getZ() + 0.5,
-				96, 14.0, 3.0, 14.0, 0.05);
-
-		if (user instanceof ServerPlayerEntity) {
-			BallSportsAdvancements.grant((ServerPlayerEntity) user, "build_hall");
-			user.sendMessage(Text.translatable("message.ballsports.giant_hall_built").formatted(Formatting.GREEN), true);
-		}
-		if (!user.getAbilities().creativeMode) {
-			stack.decrement(1);
-		}
-		user.getItemCooldownManager().set(this, 20);
-		return TypedActionResult.success(stack);
+		return StructureBuilderHelper.handleUse(
+				this, world, user, hand, SPEC,
+				Text.translatable("message.ballsports.hall_out_of_bounds"),
+				Text.translatable("message.ballsports.card_parlor_blocked"),
+				Text.translatable("message.ballsports.giant_hall_built"),
+				false, null, null,
+				(serverWorld, player, base, forward, right) -> {
+					buildGiantHall(serverWorld, base, forward, right);
+					return true;
+				},
+				"build_hall");
 	}
 
 	private static void buildGiantHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
@@ -202,9 +169,9 @@ public class GiantPingPongHallBuilderItem extends Item {
 		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH, 16, 1);
 		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
 		BlockPos boardPos = boardStand.up();
-		world.setBlockState(boardPos, ModBlocks.SCOREBOARD.getDefaultState()
+		LoadedBlocks.set(world, boardPos, ModBlocks.SCOREBOARD.getDefaultState()
 				.with(ScoreboardBlock.FACING, right.getOpposite()), Block.NOTIFY_ALL);
-		BlockEntity boardBe = world.getBlockEntity(boardPos);
+		BlockEntity boardBe = LoadedBlocks.entity(world, boardPos);
 		if (boardBe instanceof ScoreboardBlockEntity) {
 			((ScoreboardBlockEntity) boardBe).switchToNoRulesMode(11);
 		}
@@ -212,8 +179,8 @@ public class GiantPingPongHallBuilderItem extends Item {
 		// 5. 入口两侧大型球拍/球补给箱
 		for (int wChest : new int[]{-8, -5, 5, 8}) {
 			BlockPos cp = offset(base, forward, right, 2, wChest, 1);
-			world.setBlockState(cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward), Block.NOTIFY_ALL);
-			BlockEntity be = world.getBlockEntity(cp);
+			LoadedBlocks.set(world, cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward), Block.NOTIFY_ALL);
+			BlockEntity be = LoadedBlocks.entity(world, cp);
 			if (be instanceof ChestBlockEntity) {
 				ChestBlockEntity chest = (ChestBlockEntity) be;
 				chest.setStack(0, io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetViscariaStandard());

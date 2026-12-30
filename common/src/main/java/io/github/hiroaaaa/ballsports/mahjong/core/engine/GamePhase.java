@@ -11,5 +11,6 @@ public enum GamePhase {
     DISCARD,
     WAIT_ACTION,
     AGARI,
-    RYUKYOKU
+    RYUKYOKU,
+    SKILL_SELECT
 }

@@ -11,7 +11,8 @@ public final class BilliardsStanceLogic {
 	public static final double FINE_MOUSE_SENSITIVITY = 0.0012;
 	public static final double MOUSE_TIP_SENSITIVITY = 0.0022;
 	public static final double COARSE_AD_RAD_PER_TICK = Math.toRadians(0.10);
-	public static final double FAST_AD_RAD_PER_TICK = Math.toRadians(0.32);
+	public static final double FINE_AD_RAD_PER_TICK = COARSE_AD_RAD_PER_TICK * 0.22;
+	public static final double FAST_AD_RAD_PER_TICK = COARSE_AD_RAD_PER_TICK * 3.0;
 	public static final double MAX_STANCE_YAW_OFFSET_DEG = 15.0;
 	public static final double MAX_REST_STANCE_YAW_OFFSET_DEG = 20.0;
 	public static final double STANCE_TRANSITION_SECONDS = 0.30;
@@ -186,10 +187,11 @@ public final class BilliardsStanceLogic {
 	public static double applyClampedOrbitYaw(double currentYawRad,
 											  double anchorYawRad,
 											  int adDirection,
+											  boolean fineModifier,
 											  boolean fastModifier,
 											  boolean usingRestCue,
 											  double tickFraction) {
-		double stepped = applyOrbitYaw(currentYawRad, adDirection, fastModifier, tickFraction);
+		double stepped = applyOrbitYaw(currentYawRad, adDirection, fineModifier, fastModifier, tickFraction);
 		return clampYawToStanceCone(stepped, anchorYawRad, usingRestCue);
 	}
 
@@ -217,15 +219,15 @@ public final class BilliardsStanceLogic {
 	}
 
 	public static double applyCoarseOrbitYaw(double currentYaw, int adDirection, double tickFraction) {
-		return applyOrbitYaw(currentYaw, adDirection, false, tickFraction);
+		return applyOrbitYaw(currentYaw, adDirection, false, false, tickFraction);
 	}
 
-	public static double applyOrbitYaw(double currentYaw, int adDirection, boolean fastModifier, double tickFraction) {
+	public static double applyOrbitYaw(double currentYaw, int adDirection, boolean fineModifier, boolean fastModifier, double tickFraction) {
 		if (adDirection == 0 || tickFraction <= 0.0 || !Double.isFinite(tickFraction)) {
 			return wrapRadians(currentYaw);
 		}
 		double dir = adDirection > 0 ? 1.0 : -1.0;
-		double speed = fastModifier ? FAST_AD_RAD_PER_TICK : COARSE_AD_RAD_PER_TICK;
+		double speed = fineModifier ? FINE_AD_RAD_PER_TICK : fastModifier ? FAST_AD_RAD_PER_TICK : COARSE_AD_RAD_PER_TICK;
 		return wrapRadians(currentYaw + dir * speed * tickFraction);
 	}
 
@@ -335,6 +337,41 @@ public final class BilliardsStanceLogic {
 		}
 		double t = smoothstep((progress - 0.54) / 0.46);
 		return maxThrust * (1.0 - t);
+	}
+
+	/** Aim geometry depends on the ordered live ball positions, not spin or interpolation. */
+	public static final class AimCache {
+		private final BallId[] ids = new BallId[BallId.TOTAL_COUNT];
+		private final double[] x = new double[ids.length];
+		private final double[] z = new double[ids.length];
+		private int count = -1;
+		private TableDimensions dimensions;
+		private double angle;
+		private AimGuidePreview preview;
+
+		public AimGuidePreview update(TableDimensions dims, List<BallState> balls, double yaw) {
+			if (balls.size() > ids.length) return computeAimGuide(dims, balls, yaw);
+			boolean changed = dimensions != dims || angle != yaw || count != balls.size();
+			for (int i = 0; i < balls.size(); i++) {
+				BallState ball = balls.get(i);
+				if (ball == null) return computeAimGuide(dims, balls, yaw);
+				BallId id = ball.isPocketed() ? null : ball.id();
+				if (ids[i] != id || x[i] != ball.x() || z[i] != ball.z()) changed = true;
+			}
+			if (changed) {
+				dimensions = dims;
+				angle = yaw;
+				count = balls.size();
+				for (int i = 0; i < count; i++) {
+					BallState ball = balls.get(i);
+					ids[i] = ball.isPocketed() ? null : ball.id();
+					x[i] = ball.x();
+					z[i] = ball.z();
+				}
+				preview = computeAimGuide(dims, balls, yaw);
+			}
+			return preview;
+		}
 	}
 
 	public static AimGuidePreview computeAimGuide(TableDimensions dims, List<BallState> balls, double yaw) {

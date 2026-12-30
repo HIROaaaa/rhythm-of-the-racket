@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper;
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
 import io.github.hiroaaaa.ballsports.core.util.TableMaidLook;
@@ -32,22 +34,32 @@ public final class CardSeatEntity extends Entity {
     @Override protected void readCustomDataFromNbt(NbtCompound tag) {}
 
     // A mounted mob is skipped by chunk storage. Serialize the rider as the root, never the anchor.
+    @Override public boolean shouldSave() {
+        Entity rider=getFirstPassenger();
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
+                rider, rider instanceof PlayerEntity);
+    }
+
     @Override public boolean saveNbt(NbtCompound tag) { return saveSelfNbt(tag); }
 
     @Override public boolean saveSelfNbt(NbtCompound tag) {
         Entity rider=getFirstPassenger();
-        return rider!=null && !(rider instanceof PlayerEntity) && rider.saveSelfNbt(tag);
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
+                rider, rider instanceof PlayerEntity) && rider.saveSelfNbt(tag);
     }
 
     public BlockPos center() { return dataTracker.get(CENTER); }
 
     public CardTableBlockEntity table() {
-        Object be=getWorld().getBlockEntity(center());
+        BlockPos pos=center();
+        if (pos==null || !getWorld().isChunkLoaded(pos)) return null;
+        Object be=getWorld().getBlockEntity(pos);
         return be instanceof CardTableBlockEntity?(CardTableBlockEntity)be:null;
     }
 
     static boolean mount(CardTableBlockEntity table,int index,Entity rider) {
         if (rider==null || table==null || table.getWorld()==null) return false;
+        if (!table.getWorld().isChunkLoaded(table.getPos()) || !LoadedArea.seat(table.getWorld(),rider,table.chair(index,0))) return false;
         if (!(rider instanceof PlayerEntity) && !SeatSpace.clear(rider, table.getPos(), table.chair(index,0))) return false;
         if (rider.getVehicle() instanceof CardSeatEntity) {
             CardSeatEntity current=(CardSeatEntity)rider.getVehicle();
@@ -90,16 +102,21 @@ public final class CardSeatEntity extends Entity {
     }
 
     /** Internal release: drop the rider without reporting it as a player-initiated dismount. */
+    public void suppressDismountCallback() {
+        this.suppressingDismountCallback = true;
+    }
+
     static void release(Entity rider) {
         if (rider==null) return;
         if (rider.getVehicle() instanceof CardSeatEntity) {
-            ((CardSeatEntity)rider.getVehicle()).suppressingDismountCallback=true;
+            ((CardSeatEntity)rider.getVehicle()).suppressDismountCallback();
         }
         rider.stopRiding();
     }
 
     private void follow(CardTableBlockEntity table,int index,Entity rider,boolean first) {
         Vec3d p=table.chair(index,0);
+        if (!LoadedArea.seat(getWorld(),rider,p)) return;
         Vec3d dir=p.subtract(Vec3d.ofBottomCenter(center()));
         float yaw=(float)Math.toDegrees(Math.atan2(dir.x,-dir.z));
         boolean moved=first || squaredDistanceTo(p)>1e-8;
@@ -123,27 +140,26 @@ public final class CardSeatEntity extends Entity {
     }
 
     @Override public void tick() {
+        if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
         super.tick();
         if (getWorld().isClient) return;
-        CardTableBlockEntity table=table();
         Entity rider=getFirstPassenger();
-        if (table!=null && rider!=null && rider.isAlive()) {
+        CardTableBlockEntity table=table();
+        if (table!=null && !table.isRemoved() && rider!=null && rider.isAlive() && rider.getVehicle()==this) {
             int seat=table.seatOf(rider.getUuid());
             if (seat>=0) {
                 follow(table,seat,rider,false);
                 return;
             }
         }
-        removeAllPassengers();
-        discard();
+        SeatSafetyHelper.ejectSeat(this);
     }
 
     @Override protected boolean canAddPassenger(Entity passenger) {
         return getPassengerList().isEmpty();
     }
 
-    // Row occupancy is owned by the table: a rider leaving on its own must clear the seat at once,
-    // otherwise the chair keeps a stale occupant UUID and refuses the next right-click.
+    // The table releases lobby seats but reserves active seats until the original rider returns.
     @Override protected void removePassenger(Entity passenger) {
         super.removePassenger(passenger);
         if (getWorld().isClient) return;
@@ -165,7 +181,7 @@ public final class CardSeatEntity extends Entity {
     @Override protected Vec3d getPassengerAttachmentPos(Entity passenger,EntityDimensions dimensions,float scale) {
         double yOffset=BilliardsMaidBridge.tryIsMaid(passenger)
                 ? BilliardsMaidBridge.tryGetMaidSeatYOffset(passenger)
-                : 0.0D;
+                : io.github.hiroaaaa.ballsports.core.util.YsmBridge.resolvePlayerSeatYOffset(this,passenger,scale);
         return new Vec3d(0.0D,yOffset*scale,0.0D);
     }
 
@@ -182,8 +198,8 @@ public final class CardSeatEntity extends Entity {
             if (w.isChunkLoaded(floor) && w.getWorldBorder().contains(floor)
                     && w.getBlockState(floor).isSolidBlock(w,floor) && w.getFluidState(floor.up()).isEmpty()
                     && w.getFluidState(floor.up(2)).isEmpty()
-                    && w.isSpaceEmpty(rider,rider.getDimensions(net.minecraft.entity.EntityPose.STANDING).getBoxAt(p))) return p;
+                    && LoadedArea.space(w, rider,rider.getDimensions(net.minecraft.entity.EntityPose.STANDING).getBoxAt(p))) return p;
         }
-        return super.updatePassengerForDismount(rider);
+        return getPos();
     }
 }

@@ -1,7 +1,9 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
+import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
@@ -54,6 +56,9 @@ public class PingPongHallBuilderItem extends Item {
 	private static final int DEPTH = 37;
 	private static final int HEIGHT = 12;
 	private static final int CENTER_DEPTH = 19;
+	private static final StructureBuilderHelper.Spec SPEC = new StructureBuilderHelper.Spec(
+			1, DEPTH, HALF_WIDTH, -1, HEIGHT, CENTER_DEPTH, 2, 1,
+			64, 9.0, 2.5, 9.0, 0.85F, 1.08F, 0.75F, 1.25F);
 
 	public PingPongHallBuilderItem(Settings settings) {
 		super(settings);
@@ -67,55 +72,17 @@ public class PingPongHallBuilderItem extends Item {
 
 	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
-		if (world.isClient) {
-			return TypedActionResult.success(stack);
-		}
-		if (!(world instanceof ServerWorld)) {
-			return TypedActionResult.pass(stack);
-		}
-
-		ServerWorld serverWorld = (ServerWorld) world;
-		Direction forward = user.getHorizontalFacing();
-		Direction right = forward.rotateYClockwise();
-		BlockPos base = user.getBlockPos().down();
-
-		for (int d = 1; d <= DEPTH; d++) {
-			for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
-				for (int y = -1; y <= HEIGHT; y++) {
-					BlockPos p = offset(base, forward, right, d, w, y);
-					if (!serverWorld.isInBuildLimit(p)) {
-						user.sendMessage(Text.translatable("message.ballsports.hall_out_of_bounds").formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-					if (serverWorld.getBlockState(p).getHardness(serverWorld, p) < 0.0F) {
-						user.sendMessage(Text.translatable("message.ballsports.hall_blocked_unbreakable").formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-				}
-			}
-		}
-
-		buildHall(serverWorld, base, forward, right);
-
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.BLOCK_ANVIL_USE, SoundCategory.BLOCKS, 0.85F, 1.08F);
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 0.75F, 1.25F);
-		BlockPos center = offset(base, forward, right, CENTER_DEPTH, 0, 2);
-		serverWorld.spawnParticles(ParticleTypes.HAPPY_VILLAGER,
-				center.getX() + 0.5, center.getY() + 0.5, center.getZ() + 0.5,
-				64, 9.0, 2.5, 9.0, 0.05);
-
-		if (user instanceof ServerPlayerEntity) {
-			BallSportsAdvancements.grant((ServerPlayerEntity) user, "build_hall");
-			user.sendMessage(Text.translatable("message.ballsports.hall_built").formatted(Formatting.GREEN), true);
-		}
-		if (!user.getAbilities().creativeMode) {
-			stack.decrement(1);
-		}
-		user.getItemCooldownManager().set(this, 20);
-		return TypedActionResult.success(stack);
+		return StructureBuilderHelper.handleUse(
+				this, world, user, hand, SPEC,
+				Text.translatable("message.ballsports.hall_out_of_bounds"),
+				Text.translatable("message.ballsports.card_parlor_blocked"),
+				Text.translatable("message.ballsports.hall_built"),
+				false, null, null,
+				(serverWorld, player, base, forward, right) -> {
+					buildHall(serverWorld, base, forward, right);
+					return true;
+				},
+				"build_hall");
 	}
 
 	private static void buildHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
@@ -284,10 +251,10 @@ public class PingPongHallBuilderItem extends Item {
 		}
 		// 冠亚季军领奖台（中金 2 格高，左银、右铜）
 		placement.set(offset(base, forward, right, 35, 0, 1), Blocks.CHISELED_QUARTZ_BLOCK.getDefaultState());
-		placement.set(offset(base, forward, right, 35, 0, 2), Blocks.GOLD_BLOCK.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 0, 2), Blocks.YELLOW_CONCRETE.getDefaultState());
 		placement.set(offset(base, forward, right, 35, 0, 3), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
-		placement.set(offset(base, forward, right, 35, -2, 1), Blocks.IRON_BLOCK.getDefaultState());
-		placement.set(offset(base, forward, right, 35, 2, 1), Blocks.COPPER_BLOCK.getDefaultState());
+		placement.set(offset(base, forward, right, 35, -2, 1), Blocks.LIGHT_GRAY_CONCRETE.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 2, 1), Blocks.ORANGE_TERRACOTTA.getDefaultState());
 		placement.set(offset(base, forward, right, 35, -4, 2), Blocks.POTTED_AZALEA_BUSH.getDefaultState());
 		placement.set(offset(base, forward, right, 35, 4, 2), Blocks.POTTED_FLOWERING_AZALEA_BUSH.getDefaultState());
 		// 荣誉墙红/蓝/青锦旗
@@ -337,7 +304,7 @@ public class PingPongHallBuilderItem extends Item {
 	}
 
 	private static void fillEquipmentChest(ServerWorld world, BlockPos pos, boolean includeMaidGear) {
-		BlockEntity be = world.getBlockEntity(pos);
+		BlockEntity be = LoadedBlocks.entity(world, pos);
 		if (!(be instanceof ChestBlockEntity)) {
 			return;
 		}

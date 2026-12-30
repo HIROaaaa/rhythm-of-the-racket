@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper;
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
 import net.minecraft.block.entity.BlockEntity;
@@ -72,6 +74,8 @@ public final class XiangqiSeatEntity extends Entity {
         if (rider == null || table == null || table.getWorld() == null) {
             return false;
         }
+        if (!table.getWorld().isChunkLoaded(table.getPos()) || !LoadedArea.seat(table.getWorld(), rider,
+                seatWorldPos(table.getPos(), table.getCachedState().get(Properties.HORIZONTAL_FACING), seatIndex))) return false;
         if (!(rider instanceof PlayerEntity) && !SeatSpace.clear(rider, table.getPos(), seatWorldPos(table.getPos(), table.getCachedState().get(Properties.HORIZONTAL_FACING), seatIndex))) return false;
         if (rider.getVehicle() instanceof XiangqiSeatEntity) {
             XiangqiSeatEntity current = (XiangqiSeatEntity) rider.getVehicle();
@@ -127,6 +131,7 @@ public final class XiangqiSeatEntity extends Entity {
                         ? table.getCachedState().get(Properties.HORIZONTAL_FACING)
                         : Direction.SOUTH;
                 Vec3d p = seatWorldPos(table.getPos(), facing, seatIndex);
+                if (!LoadedArea.seat(table.getWorld(), rider, p)) return;
                 float yaw = seatFacingYaw(facing, seatIndex);
                 seat.refreshPositionAndAngles(p.x, p.y, p.z, yaw, INITIAL_LOOK_PITCH);
                 rider.setYaw(yaw);
@@ -138,6 +143,33 @@ public final class XiangqiSeatEntity extends Entity {
                 }
             }
         }
+    }
+
+    // Never serialize seat anchor into chunk NBT; serialize only non-player riders as root entities.
+    @Override
+    public boolean shouldSave() {
+        Entity rider = getFirstPassenger();
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
+                rider, rider instanceof PlayerEntity);
+    }
+
+    @Override
+    public boolean saveNbt(NbtCompound tag) {
+        return saveSelfNbt(tag);
+    }
+
+    @Override
+    public boolean saveSelfNbt(NbtCompound tag) {
+        Entity rider = getFirstPassenger();
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
+                rider, rider instanceof PlayerEntity)
+                && rider.saveSelfNbt(tag);
+    }
+
+    @Override
+    public Vec3d updatePassengerForDismount(LivingEntity rider) {
+        return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.findSafeStandPos(
+                getWorld(), getTablePos(), getPos(), rider);
     }
 
     @Override
@@ -168,25 +200,27 @@ public final class XiangqiSeatEntity extends Entity {
 
     @Override
     public void tick() {
+        if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
         super.tick();
-        if (!this.getWorld().isClient) {
-            BlockEntity be = this.getWorld().getBlockEntity(getTablePos());
-            if (!(be instanceof XiangqiTableBlockEntity)) {
-                this.discard();
-                return;
-            }
-            if (!this.hasPassengers() || !(getFirstPassenger() instanceof LivingEntity) || !getFirstPassenger().isAlive()) {
-                ((XiangqiTableBlockEntity) be).onSeatEmpty(getSeatIndex());
-                this.discard();
-            }
+        if (getWorld().isClient) return;
+        BlockEntity be = io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.entity(getWorld(), getTablePos());
+        Entity rider = getFirstPassenger();
+        if (be instanceof XiangqiTableBlockEntity) {
+            XiangqiTableBlockEntity table = (XiangqiTableBlockEntity) be;
+            int registered = rider == null ? -1 : table.seatOf(rider.getUuid());
+            if (SeatSafetyHelper.registeredSeat(getSeatIndex(), registered,
+                    rider instanceof LivingEntity && rider.isAlive() && rider.getVehicle() == this, !table.isRemoved())) return;
         }
+        SeatSafetyHelper.ejectSeat(this);
     }
 
     @Override
     protected Vec3d getPassengerAttachmentPos(Entity passenger, EntityDimensions dimensions, float scaleFactor) {
-        double yOffset = 0.0D;
+        double yOffset;
         if (XiangqiTableBlockEntity.maidBridge != null && XiangqiTableBlockEntity.maidBridge.isMaidEntity(passenger)) {
             yOffset = XiangqiTableBlockEntity.maidBridge.getMaidSeatYOffset(passenger);
+        } else {
+            yOffset = io.github.hiroaaaa.ballsports.core.util.YsmBridge.resolvePlayerSeatYOffset(this, passenger, scaleFactor);
         }
         return new Vec3d(0.0D, yOffset * scaleFactor, 0.0D);
     }
@@ -201,7 +235,10 @@ public final class XiangqiSeatEntity extends Entity {
         super.removePassenger(passenger);
         if (!this.getWorld().isClient) {
             if (!suppressingDismountCallback) {
-                BlockEntity be = this.getWorld().getBlockEntity(getTablePos());
+                BlockPos tablePos = getTablePos();
+                BlockEntity be = (tablePos != null && this.getWorld().isChunkLoaded(tablePos))
+                        ? this.getWorld().getBlockEntity(tablePos)
+                        : null;
                 if (be instanceof XiangqiTableBlockEntity && passenger != null) {
                     ((XiangqiTableBlockEntity) be).onOccupantDismounted(getSeatIndex(), passenger.getUuid());
                 }

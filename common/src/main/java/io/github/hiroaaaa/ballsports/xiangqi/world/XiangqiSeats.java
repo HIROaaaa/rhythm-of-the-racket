@@ -72,6 +72,23 @@ public final class XiangqiSeats {
         return actor != null && actorSeat < 0 && host == null && countSeatedHumans(owners) == 0;
     }
 
+    /** Plans the virtual AI seat bitmask for Xiangqi (fills any empty seat in 0..1). */
+    public static int planVirtualAiFill(UUID[] owners, UUID[] maids) {
+        int mask = 0;
+        for (int i = 0; i < 2; i++) {
+            boolean occ = (i < owners.length && owners[i] != null) || (i < maids.length && maids[i] != null);
+            if (!occ) mask |= (1 << i);
+        }
+        return mask;
+    }
+
+    public static boolean canStartWithVirtualAi(UUID[] owners, int readyMask) {
+        for (int i = 0; i < 2 && i < owners.length; i++) {
+            if (owners[i] != null && (readyMask & (1 << i)) == 0) return false;
+        }
+        return true;
+    }
+
     public boolean canStart(UUID actor, int actorSeat, boolean playing, UUID[] owners, UUID[] maids, int readyMask) {
         if (playing || actor == null) return false;
         for (int i = 0; i < 2; i++) {

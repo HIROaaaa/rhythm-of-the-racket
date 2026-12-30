@@ -41,7 +41,8 @@ public final class CardRules {
     public enum Rule {
         BASE(5), BOMB_CAP(8), OPEN(1), SOFT_17(1), DOUBLE(1), STACK(1), TWO_DECKS(1),
         BLIND(5), ANTE(1), DARK(1), LIMIT(8), PARTNERS(1), INSURANCE(1), MANUAL(1),
-        DEALER_TIES(1), THRESHOLD(10), BEAT_TRIPS(1), ROUNDS(12), FIVE(1);
+        DEALER_TIES(1), THRESHOLD(10), BEAT_TRIPS(1), ROUNDS(12), FIVE(1),
+        JUMP_IN(1), DRAW_PLAY(1), BLUFF_FOUR(1);
 
         final int max;
         Rule(int max) { this.max = max; }
@@ -53,9 +54,12 @@ public final class CardRules {
         DOU_DIZHU(3, 6, BASE, BOMB_CAP, OPEN, PARTNERS),
         ELEVEN_POINTS(3, 7, DOUBLE, FIVE, MANUAL, THRESHOLD, DEALER_TIES),
         BLACKJACK(3, 7, SOFT_17, DOUBLE, INSURANCE),
-        UNO(2, 8, STACK, TWO_DECKS),
+        UNO(2, 8, STACK, TWO_DECKS, JUMP_IN, DRAW_PLAY, BLUFF_FOUR),
         TEXAS_HOLDEM(2, 8, BLIND, ANTE),
-        ZHA_JIN_HUA(2, 8, DARK, LIMIT, BEAT_TRIPS, ROUNDS);
+        ZHA_JIN_HUA(2, 8, DARK, LIMIT, BEAT_TRIPS, ROUNDS),
+        AEROPLANE(2,4), MONOPOLY(2,4), STARLIGHT(2,4);
+
+        public boolean board() { return this==AEROPLANE || this==MONOPOLY || this==STARLIGHT; }
 
         public final int min, max;
         private final Rule[] options;
@@ -91,6 +95,9 @@ public final class CardRules {
         values[Game.ELEVEN_POINTS.ordinal()][Rule.FIVE.ordinal()] = 1;
         values[Game.ZHA_JIN_HUA.ordinal()][Rule.ROUNDS.ordinal()] = 8;
         values[Game.ZHA_JIN_HUA.ordinal()][Rule.LIMIT.ordinal()] = 8;
+        values[Game.UNO.ordinal()][Rule.JUMP_IN.ordinal()] = 1;
+        values[Game.UNO.ordinal()][Rule.DRAW_PLAY.ordinal()] = 1;
+        values[Game.UNO.ordinal()][Rule.BLUFF_FOUR.ordinal()] = 1;
     }
 
     public Game game() { return game; }
@@ -106,6 +113,8 @@ public final class CardRules {
         if (seats > target.max) return target.max;
         return 4;
     }
+
+    public boolean canSwitch(boolean playing,boolean locked) { return !playing && !locked; }
 
     boolean selectGame(Game target) {
         int clamped = clampSeats(target, seats);

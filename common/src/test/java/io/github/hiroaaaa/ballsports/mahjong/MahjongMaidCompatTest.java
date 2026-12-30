@@ -190,4 +190,101 @@ class MahjongMaidCompatTest {
             MahjongMaidBridge.register(null);
         }
     }
+
+    @Test
+    void testMahjongVoiceStrictMaidOnlyAndEntityBoundRouting() throws Exception {
+        // 1) Pure identity guard: humans, virtual AI, and invalid entity IDs must NEVER emit maid voice.
+        assertFalse(MahjongMaidBridge.shouldEmitSeatVoice(false, true, false, 10));
+        assertFalse(MahjongMaidBridge.shouldEmitSeatVoice(true, true, false, 10));
+        assertFalse(MahjongMaidBridge.shouldEmitSeatVoice(false, false, true, 10));
+        assertFalse(MahjongMaidBridge.shouldEmitSeatVoice(true, false, true, 10));
+        assertFalse(MahjongMaidBridge.shouldEmitSeatVoice(true, false, false, -1));
+        assertTrue(MahjongMaidBridge.shouldEmitSeatVoice(true, false, false, 42));
+
+        // 2) Table-wide unowned VFX events must never trigger a maid voice broadcast.
+        java.util.Set<String> slots = new java.util.HashSet<String>(Arrays.asList(
+            "round_start", "draw", "dora", "chi", "pon", "kan", "riichi", "double_riichi",
+            "tsumo", "ron", "yakuman", "rinshan", "tenpai", "flower"));
+        for (io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType unowned :
+            new io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType[]{
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType.ROUND_START,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType.EXHAUSTIVE_DRAW,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType.DORA_REVEAL,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType.SICHUAN_SWAP_THREE,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType.SICHUAN_VOID_LOCKED,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType.SICHUAN_BLOOD_WIN,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType.SICHUAN_END_SETTLE
+            }) {
+            io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxEvent ev =
+                new io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxEvent(
+                    1L, unowned, 0, -1, 1,
+                    io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.WinTier.NORMAL, false);
+            assertTrue(MahjongMaidBridge.resolveMaidVfxVoiceSlots(ev, slots).isEmpty(),
+                "Table-wide event must not emit maid voice: " + unowned);
+        }
+        io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxEvent noSeat =
+            new io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxEvent(
+                2L, io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType.RIICHI, -1, -1, 0,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.WinTier.NORMAL, false);
+        assertTrue(MahjongMaidBridge.resolveMaidVfxVoiceSlots(noSeat, slots).isEmpty());
+
+        io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxEvent maidWin =
+            new io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxEvent(
+                3L, io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.VfxType.TSUMO, 1, -1, 2,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.WinTier.YAKUMAN, true,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.WinVoiceTier.YAKUMAN,
+                io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog.SpecialWinCallout.RINSHAN);
+        assertEquals(Arrays.asList("tsumo", "rinshan", "yakuman"),
+            MahjongMaidBridge.resolveMaidVfxVoiceSlots(maidWin, slots));
+
+        // 3) Bridge safely degrades without TLM and clamps spatial radius <= 16 when active.
+        assertFalse(MahjongMaidBridge.tryPlayMaidVoice(null, null, 32));
+        final int[] capturedRadius = {-1};
+        final int[] callCount = {0};
+        MahjongMaidBridge.register(new MahjongMaidBridge() {
+            @Override public boolean isAvailable() { return true; }
+            @Override public boolean isMaidEntity(Entity entity) { return false; }
+            @Override public boolean canInviteMaid(Entity entity, PlayerEntity requester) { return false; }
+            @Override public String getMaidDisplayName(Entity entity) { return ""; }
+            @Override public double getMaidSeatYOffset(Entity entity) { return 0; }
+            @Override public void onMaidSeated(Entity entity, BlockPos tablePos, int seat) {}
+            @Override public boolean isMaidBoundAtTable(Entity entity, BlockPos tablePos) { return false; }
+            @Override public void onMaidDismounted(Entity entity) {}
+            @Override public void onMaidTableBrokenLeave(Entity entity, BlockPos safePos) {}
+            @Override public void setMaidVoiceMuted(Entity entity, boolean muted) {}
+            @Override public boolean playMaidVoice(Entity entity, net.minecraft.sound.SoundEvent sound, int radius) {
+                callCount[0]++;
+                capturedRadius[0] = radius;
+                return true;
+            }
+            @Override public void triggerMaidReaction(Entity entity, MahjongMaidEvent event, String detailKey) {}
+        });
+        try {
+            assertFalse(MahjongMaidBridge.tryPlayMaidVoice(null, null, 32));
+            assertEquals(0, callCount[0]);
+            assertEquals(-1, capturedRadius[0]);
+        } finally {
+            MahjongMaidBridge.register(null);
+        }
+
+        // 4) Static source invariants: client VFX player has zero global/unowned voice playback,
+        //    and compat-maid routes strictly through TLM PlayMaidSoundPackage -> NetworkHandler.sendToNearby.
+        java.nio.file.Path vfxPath = java.nio.file.Paths.get("src/main/java/io/github/hiroaaaa/ballsports/mahjong/client/MahjongVfxPlayer.java");
+        if (!java.nio.file.Files.exists(vfxPath)) vfxPath = java.nio.file.Paths.get("common").resolve(vfxPath);
+        String vfxSrc = new String(java.nio.file.Files.readAllBytes(vfxPath), java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(vfxSrc.contains("SoundCategory.VOICE"), "MahjongVfxPlayer must not emit SoundCategory.VOICE");
+        assertFalse(vfxSrc.contains("playSeatVoice"), "MahjongVfxPlayer must not keep unowned playSeatVoice");
+        assertFalse(vfxSrc.contains("QueuedVoice"), "MahjongVfxPlayer must not keep client voice queue");
+        assertFalse(vfxSrc.contains("forMahjongVoiceSlot"), "MahjongVfxPlayer must not resolve voice slots directly");
+
+        java.nio.file.Path compatPath = java.nio.file.Paths.get("compat-maid/src/main/java/io/github/hiroaaaa/ballsports/compat/maid/mahjong/MaidMahjongCompat.java");
+        if (!java.nio.file.Files.exists(compatPath)) compatPath = java.nio.file.Paths.get("..").resolve(compatPath);
+        String compatSrc = new String(java.nio.file.Files.readAllBytes(compatPath), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(compatSrc.contains("PlayMaidSoundPackage"));
+        assertTrue(compatSrc.contains("NetworkHandler.sendToNearby(maid, packet, clampedRadius)"));
+        assertTrue(compatSrc.contains("getSoundPackId()"));
+        assertTrue(compatSrc.contains("getSoundFreq()"));
+        assertFalse(compatSrc.contains("SimpleSoundInstance"));
+        assertFalse(compatSrc.contains("forUI"));
+    }
 }

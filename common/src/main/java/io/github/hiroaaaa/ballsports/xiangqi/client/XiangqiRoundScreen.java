@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.card.CardSeatMenu;
 import io.github.hiroaaaa.ballsports.card.CardSettingsMenu;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
@@ -37,6 +38,8 @@ public final class XiangqiRoundScreen extends Screen {
     private static final int SUB_BG = 0xD2151C19;
 
     private final XiangqiTableBlockEntity table;
+    private final io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState stopConfirm =
+            new io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState();
     private final CardSeatMenu seatMenu = new CardSeatMenu();
     private final List<ButtonWidget> barButtons = new ArrayList<ButtonWidget>();
     private ButtonWidget switchButton;
@@ -81,12 +84,19 @@ public final class XiangqiRoundScreen extends Screen {
             int seatIdx = buf.readUnsignedByte();
             String speaker = buf.readString();
             XiangqiVoice voice = XiangqiVoice.byOrdinal(buf.readUnsignedByte());
+            int speakerEntityId = buf.isReadable() ? buf.readInt() : -1;
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
+                if (io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.getMaidVoiceFrequency() <= 0) {
+                    return;
+                }
                 if (mc.world != null && voice != null
-                        && mc.world.getBlockEntity(pos) instanceof XiangqiTableBlockEntity) {
-                    ((XiangqiTableBlockEntity) mc.world.getBlockEntity(pos))
-                            .receiveVoiceSubtitle(seq, seatIdx, speaker, voice, mc.world.getTime());
+                        && LoadedBlocks.entity(mc.world, pos) instanceof XiangqiTableBlockEntity) {
+                    XiangqiTableBlockEntity be = (XiangqiTableBlockEntity) LoadedBlocks.entity(mc.world, pos);
+                    io.github.hiroaaaa.ballsports.core.client.MaidDialogueDisplayMode.tryDispatchClient(
+                            speakerEntityId,
+                            voice.translationKey(),
+                            () -> be.receiveVoiceSubtitle(seq, seatIdx, speaker, voice, mc.world.getTime()));
                 }
             });
         });
@@ -164,8 +174,9 @@ public final class XiangqiRoundScreen extends Screen {
 
         if (seat < 0) {
             if (!table.playing()) {
-                if (table.allMaids()) {
-                    addBarButton(txt("btn.start_all_maids"), true, () -> {
+                stopConfirm.reset();
+                if (table.seatedHumanCount() == 0) {
+                    addBarButton(txt(table.allMaids() ? "btn.start_all_maids" : "btn.start_with_ai"), true, () -> {
                         sendAction(XiangqiTableBlockEntity.ACT_START);
                         close();
                     });
@@ -175,14 +186,22 @@ public final class XiangqiRoundScreen extends Screen {
                         clearAndInit();
                     });
                     switchButton = barButtons.get(barButtons.size() - 1);
-                } else {
-                    addBarButton(txt("btn.join"), table.occupant(0) == null || table.occupant(1) == null,
-                            () -> sendAction(XiangqiTableBlockEntity.ACT_JOIN));
+                }
+                if (table.occupant(0) == null || table.occupant(1) == null) {
+                    addBarButton(txt("btn.join"), true, () -> sendAction(XiangqiTableBlockEntity.ACT_JOIN));
                 }
             } else if (spectatorMgr) {
-                addBarButton(txt("settings.stop"), true, () -> {
-                    sendAction(XiangqiTableBlockEntity.ACT_STOP);
-                    close();
+                boolean armed = stopConfirm.isArmed(System.currentTimeMillis());
+                addBarButton(txt(armed ? "settings.confirm_stop" : "settings.stop"), true, () -> {
+                    if (stopConfirm.press(System.currentTimeMillis())) {
+                        sendAction(XiangqiTableBlockEntity.ACT_STOP);
+                        close();
+                    } else {
+                        if (client != null && client.player != null) {
+                            client.player.sendMessage(txt("settings.confirm_stop_hint"), true);
+                        }
+                        clearAndInit();
+                    }
                 });
             }
             addBarButton(txt("btn.settings"), true, () -> client.setScreen(new XiangqiSettingsScreen(table)));
@@ -190,8 +209,7 @@ public final class XiangqiRoundScreen extends Screen {
             boolean ready = table.isReady(seat);
             addBarButton(txt(ready ? "btn.unready" : "btn.ready"), true,
                     () -> sendAction(XiangqiTableBlockEntity.ACT_READY));
-            boolean canStart = table.occupant(0) != null && table.occupant(1) != null
-                    && (table.owner(0) == null || table.isReady(0))
+            boolean canStart = (table.owner(0) == null || table.isReady(0))
                     && (table.owner(1) == null || table.isReady(1));
             addBarButton(txt("btn.start"), canStart, () -> {
                 sendAction(XiangqiTableBlockEntity.ACT_START);
@@ -254,11 +272,11 @@ public final class XiangqiRoundScreen extends Screen {
             return;
         }
         int curSeat = table.seatOf(client.player.getUuid());
-        if (seat >= 0 && (curSeat < 0 || !(client.player.getVehicle() instanceof XiangqiSeatEntity))) {
+        if (seat >= 0 && (curSeat < 0 || XiangqiCrosshairController.seatedTable(client) != table)) {
             close();
             return;
         }
-        if (version != table.revision() || lastPlaying != table.playing()) {
+        if (stopConfirm.expireIfNeeded(System.currentTimeMillis()) || version != table.revision() || lastPlaying != table.playing()) {
             clearAndInit();
         }
     }
@@ -380,6 +398,7 @@ public final class XiangqiRoundScreen extends Screen {
     }
 
     private void renderTopHudBar(DrawContext context) {
+        if (io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.hud(context, table.pause.waiting())) return;
         int barW = Math.min(430, width - 24);
         int bx = (width - barW) / 2;
         int by = 6;

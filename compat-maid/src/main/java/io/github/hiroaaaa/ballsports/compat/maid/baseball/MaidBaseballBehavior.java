@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.baseball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCheckRateTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
@@ -32,7 +33,7 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 	private Vec3d stand, forward;
 	private boolean pitching, placed;
 	private double swing = -100, vertical, horizontal, delay;
-	private int tracked = -1, recipient = -1;
+	private int tracked = -1, recipient = -1, lastPitchTypeOrdinal = -1;
 	private final Batting bat = new Batting();
 
 	public MaidBaseballBehavior() {
@@ -60,17 +61,19 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 	}
 
 	private static boolean valid(EntityMaid maid) {
-		return !MaidSportsMovement.atCards(maid) && MaidSportsMovement.hasSportsTask(maid) && maid.isAlive() && !maid.isMaidInSittingPose()
+		return maid.isTamed() && !MaidSportsMovement.atCards(maid) && MaidSportsMovement.hasSportsTask(maid) && maid.isAlive() && !maid.isMaidInSittingPose()
 				&& !maid.hasVehicle() && (maid.getMainHandStack().isOf(Baseball.BAT) || pitcher(maid));
 	}
 
 	@Override
 	protected boolean shouldRun(ServerWorld world, EntityMaid maid) {
+		if (MaidSportsMovement.atVolley(maid)) return false;
 		return valid(maid) && super.shouldRun(world, maid);
 	}
 
 	@Override
 	protected boolean shouldKeepRunning(ServerWorld world, EntityMaid maid, long time) {
+		if (MaidSportsMovement.atVolley(maid)) return false;
 		return valid(maid) && pitcher(maid) == pitching;
 	}
 
@@ -93,16 +96,16 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		// A quartz plate with a yellow batter marker also works away from machines.
 		BlockPos feet = maid.getBlockPos();
 		for (BlockPos p : BlockPos.iterate(feet.add(-5,-2,-5),feet.add(5,0,5))) {
-			if (!world.getBlockState(p).isOf(Blocks.QUARTZ_BLOCK)) continue;
+			if (!world.isChunkLoaded(p) || !world.getBlockState(p).isOf(Blocks.QUARTZ_BLOCK)) continue;
 			for (Direction d : Direction.Type.HORIZONTAL) {
-				if (!world.getBlockState(p.offset(d)).isOf(Blocks.YELLOW_CONCRETE)) continue;
+				if (!world.isChunkLoaded(p.offset(d)) || !world.getBlockState(p.offset(d)).isOf(Blocks.YELLOW_CONCRETE)) continue;
 				forward = Vec3d.of(d.rotateYClockwise().getVector());
 				stand = Vec3d.ofBottomCenter(p.up()).subtract(right().multiply(0.72));
 				return true;
 			}
 		}
 		double distance = 25*25;
-		for (LivingEntity e : world.getEntitiesByClass(LivingEntity.class, maid.getBoundingBox().expand(25),
+		for (LivingEntity e : LoadedArea.entities(world, LivingEntity.class, maid.getBoundingBox().expand(25),
 				v -> v.getMainHandStack().isOf(Baseball.BALL))) {
 			if (maid.squaredDistanceTo(e) >= distance || !maid.canSee(e)) continue;
 			Vec3d toward = e.getPos().subtract(maid.getPos());
@@ -164,27 +167,39 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		Vec3d across = PracticeActors.forward(target).crossProduct(new Vec3d(0,1,0));
 		Vec3d goal = PracticeActors.zone(target).add(across.multiply(dx*Batting.WIDTH)).add(0,dy*Batting.HEIGHT,0);
 		Vec3d start = maid.getEyePos().add(0,0.18,0).add(right().multiply(0.28)).add(forward.multiply(0.44));
-		BaseballPitchType type = BaseballPitchType.values()[Practice.pitchType(tier,world.random.nextDouble())];
+		BaseballPitchType[] pitchValues = BaseballPitchType.values();
+		int chosenOrd = Practice.pitchType(tier, world.random.nextDouble());
+		if (tier >= 2 && chosenOrd == this.lastPitchTypeOrdinal) {
+			double mixProb = tier >= 4 ? 0.88 : (tier == 3 ? 0.78 : 0.62);
+			if (world.random.nextDouble() < mixProb) {
+				chosenOrd = Practice.pitchType(tier, world.random.nextDouble());
+			}
+		}
+		this.lastPitchTypeOrdinal = chosenOrd;
+		BaseballPitchType type = pitchValues[chosenOrd];
 		if (!Practice.release(heldBall(maid),
 				() -> BaseballEntity.fire(world,start,goal,type,Practice.pitchSpeed(tier),maid),
 				slot -> consume(maid,slot))) return;
 		if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && world.random.nextFloat() < 0.28F)
-			MaidSpeech.say(world,maid.getBlockPos(),Game.BASEBALL,maid,Line.SERVE,false);
+			MaidSpeech.say(world,maid.getBlockPos(),Game.BASEBALL,maid,Line.SERVE,false,null,
+					java.util.Collections.singletonList(target.getUuid()));
 	}
 
 	private void track(ServerWorld world, EntityMaid maid, int tier) {
 		BaseballEntity next = null;
 		Practice.Crossing cross = null;
-		for (BaseballEntity ball : world.getEntitiesByClass(BaseballEntity.class, maid.getBoundingBox().expand(26),
+		for (BaseballEntity ball : LoadedArea.entities(world, BaseballEntity.class, maid.getBoundingBox().expand(26),
 				b -> b.flight().velocity.length() > 7)) {
 			double distance = ball.getPos().subtract(maid.getPos()).dotProduct(forward)-0.54;
 			if (distance <= 0 || !maid.canSee(ball)) continue;
 			Practice.Crossing c = Practice.predict(ball.flight(), new V(-forward.x,0,-forward.z),distance);
 			if (c == null || c.ticks > 30 || cross != null && c.ticks >= cross.ticks) continue;
-			if (tier == 4) {
+			if (tier >= 2) {
+				double padW = tier == 4 ? 0.25 : (tier == 3 ? 0.48 : 0.85);
+				double padH = tier == 4 ? 0.13 : (tier == 3 ? 0.30 : 0.60);
 				Vec3d at = ball.getPos().add(c.point.x,c.point.y+0.09,c.point.z).subtract(maid.getPos());
-				if (Math.abs(at.dotProduct(right())-0.72)>Batting.WIDTH+0.25
-						|| Math.abs(at.y-1.10)>Batting.HEIGHT+0.13) continue;
+				if (Math.abs(at.dotProduct(right())-0.72)>Batting.WIDTH+padW
+						|| Math.abs(at.y-1.10)>Batting.HEIGHT+padH) continue;
 			}
 			cross = c;
 			next = ball;
@@ -216,6 +231,7 @@ public final class MaidBaseballBehavior extends MaidCheckRateTask {
 		stand = null;
 		swing = -100;
 		tracked = -1;
+		lastPitchTypeOrdinal = -1;
 		bat.aimX = bat.aimY = 0;
 	}
 }

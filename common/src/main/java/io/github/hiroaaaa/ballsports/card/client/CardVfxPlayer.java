@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.card.CardLayout;
 import io.github.hiroaaaa.ballsports.card.CardTableBlock;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
@@ -104,11 +105,11 @@ public final class CardVfxPlayer {
             BlockPos pos = entry.getKey();
             if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ
                     || !world.isChunkLoaded(pos)
-                    || !(world.getBlockState(pos).getBlock() instanceof CardTableBlock)) {
+                    || !(LoadedBlocks.stateOrAir(world, pos).getBlock() instanceof CardTableBlock)) {
                 it.remove();
                 continue;
             }
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = LoadedBlocks.entity(world, pos);
             if (!(be instanceof CardTableBlockEntity)) {
                 it.remove();
                 continue;

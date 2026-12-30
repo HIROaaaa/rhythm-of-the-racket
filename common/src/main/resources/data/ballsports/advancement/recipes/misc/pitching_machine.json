@@ -1,0 +1,34 @@
+{
+	"parent": "minecraft:recipes/root",
+	"criteria": {
+		"has_dispenser": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": [
+							"minecraft:dispenser"
+						]
+					}
+				]
+			}
+		},
+		"has_the_recipe": {
+			"trigger": "minecraft:recipe_unlocked",
+			"conditions": {
+				"recipe": "ballsports:pitching_machine"
+			}
+		}
+	},
+	"requirements": [
+		[
+			"has_the_recipe",
+			"has_dispenser"
+		]
+	],
+	"rewards": {
+		"recipes": [
+			"ballsports:pitching_machine"
+		]
+	}
+}

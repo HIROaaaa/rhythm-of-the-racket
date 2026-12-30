@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.card.*;
 import io.github.hiroaaaa.ballsports.card.CardRound.Action;
@@ -22,6 +24,8 @@ import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 import static io.github.hiroaaaa.ballsports.card.CardRules.Game.*;
 
 public final class RoundScreen extends Screen {
+    private final io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState stopConfirm =
+            new io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState();
     private final CardTableBlockEntity table;
     private final CardDisplay.Fan fan=new CardDisplay.Fan();
     private final BitSet picked=fan.picked;
@@ -50,6 +54,22 @@ public final class RoundScreen extends Screen {
     private static final long LEAVE_GRACE_MS = 2000L;
     private static long leavingUntil;
 
+    // Private packets may precede the mount packet. Track their recipients weakly until world teardown.
+    private static final java.util.Set<CardTableBlockEntity> recipients =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<CardTableBlockEntity, Boolean>());
+
+    static void trackPrivateView(CardTableBlockEntity table) { recipients.add(table); }
+
+    public static void clearPrivateViews() {
+        for (CardTableBlockEntity table : recipients) table.clearPrivateViews();
+        recipients.clear();
+    }
+
+    public static void resetClientState() {
+        renderingFirstPersonArm = false;
+        leavingUntil = 0L;
+    }
+
     public static boolean pose(PlayerEntity player,net.minecraft.client.render.entity.model.PlayerEntityModel<?> model,float partial) {
         if (renderingFirstPersonArm) return false;
         if (!(player.getVehicle() instanceof CardSeatEntity)) return false;
@@ -75,10 +95,13 @@ public final class RoundScreen extends Screen {
     public static void register() {
         CardScreen.registerRoster();
         BallSportsServices.client().registerEndClientTick(mc->{
-            if (mc.player==null || mc.currentScreen!=null || System.currentTimeMillis()<leavingUntil) return;
-            if (!(mc.player.getVehicle() instanceof CardSeatEntity)) return;
-            CardTableBlockEntity t=((CardSeatEntity)mc.player.getVehicle()).table();
-            if (t!=null && t.playing() && t.seat(mc.player.getUuid())>=0) mc.setScreen(new RoundScreen(t));
+            if (mc.player==null || mc.world==null || mc.currentScreen!=null || System.currentTimeMillis()<leavingUntil) return;
+            if (!(TableSeatAccess.current(mc) instanceof CardTableBlockEntity)) return;
+            CardSeatEntity seatEnt=(CardSeatEntity)mc.player.getVehicle();
+            BlockPos seatCenter=seatEnt.center();
+            if (seatCenter==null || !mc.world.isChunkLoaded(seatCenter)) return;
+            CardTableBlockEntity t=seatEnt.table();
+            if (t!=null && !t.board() && t.playing() && t.seat(mc.player.getUuid())>=0) mc.setScreen(new RoundScreen(t));
         });
         CardTableBlockEntity.openGame=t -> MinecraftClient.getInstance().setScreen(new RoundScreen(t));
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VIEW,buf -> {
@@ -87,8 +110,13 @@ public final class RoundScreen extends Screen {
             int[] data=buf.readIntArray(1024);
             MinecraftClient mc=MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.player!=null && mc.world!=null && mc.world.getBlockEntity(pos) instanceof CardTableBlockEntity)
-                    ((CardTableBlockEntity)mc.world.getBlockEntity(pos)).receive(mc.player.getUuid(),revision,data);
+                if (mc.player == null || !mc.player.isAlive()) return;
+                Object be = LoadedBlocks.entity(mc.world, pos);
+                if (be instanceof CardTableBlockEntity) {
+                    CardTableBlockEntity table = (CardTableBlockEntity) be;
+                    trackPrivateView(table);
+                    table.receive(mc.player.getUuid(), revision, data);
+                }
             });
         });
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VOICE,buf -> {
@@ -97,10 +125,17 @@ public final class RoundScreen extends Screen {
             int seat=buf.readUnsignedByte();
             String speaker=buf.readString();
             CardVoice voice=CardVoice.byOrdinal(buf.readUnsignedByte());
+            int speakerEntityId=buf.isReadable()?buf.readInt():-1;
             MinecraftClient mc=MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.world!=null && voice!=null && mc.world.getBlockEntity(pos) instanceof CardTableBlockEntity)
-                    ((CardTableBlockEntity)mc.world.getBlockEntity(pos)).receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime());
+                if (io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.getMaidVoiceFrequency() <= 0) return;
+                if (mc.world!=null && voice!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity) {
+                    CardTableBlockEntity be=(CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos);
+                    io.github.hiroaaaa.ballsports.core.client.MaidDialogueDisplayMode.tryDispatchClient(
+                            speakerEntityId,
+                            voice.translationKey(),
+                            () -> be.receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime()));
+                }
             });
         });
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VFX,buf -> {
@@ -155,6 +190,12 @@ public final class RoundScreen extends Screen {
         } else send(32+a.ordinal(),a==PLAY?0:amount);
     }
     private void controls() {
+        if (seat>=0 && table.pause.paused()) {
+            popup=null;
+            button(label("settings"),()->client.setScreen(new CardScreen(table)));
+            button(label("leave"),()->leaveSeat());
+            return;
+        }
         if (popup!=null) {
             for (int i=0;i<(popup==PLAY?4:v.hands.length);i++) {
                 int k=i;
@@ -167,10 +208,18 @@ public final class RoundScreen extends Screen {
         if (seat<0) {
             java.util.UUID me=client.player.getUuid();
             if (!table.playing()) {
+                stopConfirm.reset();
                 if (table.emptySeatCount()>0) button(label("join_seat"),()->send(23,0));
-                if (table.canStartAllMaids()) button(label("start_all_maids"),()->{send(31,0);close();});
+                if (table.seatedHumanCount()==0) button(label(table.canStartAllMaids()?"start_all_maids":"start_with_ai"),()->{send(31,0);close();});
             } else if (table.canManageAsSpectator(me)) {
-                button(label("stop"),()->{send(19,0);close();});
+                boolean armed=stopConfirm.isArmed(System.currentTimeMillis());
+                button(label(armed?"confirm_stop":"stop"),()->{
+                    if (stopConfirm.press(System.currentTimeMillis())) { send(19,0); close(); }
+                    else {
+                        if (client!=null && client.player!=null) client.player.sendMessage(label("confirm_stop_hint"),true);
+                        clearAndInit();
+                    }
+                });
             }
             button(label("settings"),()->client.setScreen(new CardScreen(table)));
             return;
@@ -184,7 +233,7 @@ public final class RoundScreen extends Screen {
         } else if (v!=null) {
             for (Action a:Action.values()) if (v.allows(a)) {
                 button(label(a),()->choose(a));
-                if (a==PLAY || a==BID || a==RAISE || a==ALL_IN || a==SHOUT || a==HIT || a==BET || a==CALL)
+                if (a==PLAY || a==JUMP || a==CHALLENGE || a==BID || a==RAISE || a==ALL_IN || a==SHOUT || a==HIT || a==BET || a==CALL)
                     primary.add(buttons.get(buttons.size()-1));
             }
             if (v.allows(BET) || v.allows(RAISE) || v.allows(BID)) {
@@ -211,9 +260,7 @@ public final class RoundScreen extends Screen {
 
     // A departing player keeps a logical seat until the round ends.
     private int mountedSeat() {
-        if (client.player==null || !(client.player.getVehicle() instanceof CardSeatEntity)) return -1;
-        CardSeatEntity chair=(CardSeatEntity)client.player.getVehicle();
-        return chair.table()==table ? table.seat(client.player.getUuid()) : -1;
+        return TableSeatAccess.current(client) == table ? table.seat(client.player.getUuid()) : -1;
     }
 
     private boolean sneakDown() {
@@ -288,9 +335,13 @@ public final class RoundScreen extends Screen {
     @Override public void tick() {
         exitGuard.observeRelease(sneakDown());
         BlockPos p=table.getPos();
-        if (table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) close();
-        else if (seat>=0 && table.seat(client.player.getUuid())<0) close();
-        else if (seat!=mountedSeat() || version!=table.revision() || table.hand()!=v) clearAndInit();
+        if (client.player==null || !client.player.isAlive() || table.getWorld()!=client.world
+                || LoadedBlocks.entity(client.world,p)!=table || table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) close();
+        else if (seat>=0 && mountedSeat()<0) close();
+        else {
+            if (stopConfirm.expireIfNeeded(System.currentTimeMillis())) clearAndInit();
+            if (seat!=mountedSeat() || version!=table.revision() || table.hand()!=v) clearAndInit();
+        }
     }
     @Override public boolean shouldPause() { return false; }
     @Override public boolean keyPressed(int key,int scan,int mods) {
@@ -330,7 +381,7 @@ public final class RoundScreen extends Screen {
     private boolean active() { return table.playing() && seat>=0; }
 
     private void pointer() {
-        if (!active()) { release(); return; }
+        if (!active() || mountedSeat()<0 || table.pause.paused()) { release(); return; }
         if (!captured) {
             captured=true;
             oldHud=client.options.hudHidden;
@@ -460,6 +511,7 @@ public final class RoundScreen extends Screen {
         int h=hover(mx,my);
         if (button==0 && popup==null && h>=0 && v.allows(PLAY)) {
             int i=order.get(h+fan.offset);
+            if (table.rules.game()==UNO && v.allows(PASS) && v.hint.length==1 && i!=v.hint[0]) return true;
             boolean was=picked.get(i);
             if (table.rules.game()==UNO) picked.clear();
             picked.set(i,!was);
@@ -569,7 +621,9 @@ public final class RoundScreen extends Screen {
         if (i<0 || i>=table.rules.seats()) return "";
         UUID id=table.occupant(i);
         PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
-        String name=table.maidSeat(i)?table.maidName(i):p==null?"":p.getName().getString();
+        String name=table.virtualAiSeat(i) || table.lastRoundVirtualAiSeat(i)
+                ?Text.translatable("ballsports.virtual_ai.name",i+1).getString()
+                :table.maidSeat(i)?table.maidName(i):p==null?"":p.getName().getString();
         return "#"+(i+1)+" "+textRenderer.trimToWidth(name,54);
     }
 
@@ -627,7 +681,7 @@ public final class RoundScreen extends Screen {
         int speaking=table.rules.voices() && client.world!=null
                 ? table.voiceSubtitle().speakerSeat(client.world.getTime()) : -1;
         for (int i=0;i<pub.hands.length;i++) {
-            if (table.occupant(i)==null) continue;
+            if (table.occupant(i)==null && !table.virtualAiSeat(i) && !table.lastRoundVirtualAiSeat(i)) continue;
             int y=22+i*step;
             boolean turn=i==pub.turn;
             boolean talk=i==speaking;
@@ -670,6 +724,12 @@ public final class RoundScreen extends Screen {
             int top=cards.length==0?-1:cards[0];
             action=label(CardFaces.COLORS[pub.color]).getString()+" · "+label(pub.direction>0?"cw":"ccw").getString()
                     +" · "+(top==53?"+4 ":top%13==12?"+2 ":"")+action;
+            if (pub.challengeTarget>=0 && pub.challengeColor>=0 && pub.challengeColor<4)
+                action+=" · "+label("uno_challenge_hint",pub.challengeFrom+1,label(CardFaces.COLORS[pub.challengeColor])).getString();
+            else if (v!=null && v.allows(PASS) && v.hint.length==1)
+                action+=" · "+label("uno_draw_play_hint").getString();
+            else if (v!=null && v.allows(JUMP))
+                action+=" · "+label("uno_jump_hint").getString();
         }
         int limit=result?width-5:width-rail()-5;
         int y=result?layout.recentY:34;
@@ -767,15 +827,18 @@ public final class RoundScreen extends Screen {
         String state=label(v==null?"lobby":v.phase).getString();
         if (v!=null && v.turn>=0) state+="  #"+(v.turn+1)+"   "+label("stake_now",v.price).getString();
         if (v!=null && table.rules.game()==ZHA_JIN_HUA) state=label("lap",v.lap).getString()+" · "+state;
+        if (table.pause.paused()) state=Text.translatable("table.ballsports.paused",table.pause.waiting()).getString();
         boolean compactPoints=result && layout.compact && table.rules.layout()==CardLayout.DEALER;
         line(c,label(table.rules.game()).getString()+" · "+state,6,5,compactPoints?width/2-10:width-35,GOLD);
         if (v!=null && v.color>=0 && v.color<4) c.fill(width-27,4,width-6,14,0xff000000|CardFaces.TINT[v.color]);
-        long ticks=Math.max(0,table.deadline()-client.world.getTime());
+        long ticks=Math.max(0,table.deadline()-table.pause.time(client.world.getTime()));
         c.fill(0,17,(int)(width*Math.min(600,ticks)/600),19,ticks<100?0xffee7559:0xff68debe);
         if (!table.playing()) for (int i=0;i<table.rules.seats();i++) {
             UUID id=table.occupant(i);
             PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
-            String name=table.maidSeat(i)?table.maidName(i):p==null?id==null?"—":"…":p.getName().getString();
+            String name=table.virtualAiSeat(i) || table.lastRoundVirtualAiSeat(i)
+                    ?Text.translatable("ballsports.virtual_ai.name",i+1).getString()
+                    :table.maidSeat(i)?table.maidName(i):p==null?id==null?"—":"…":p.getName().getString();
             boolean host=id!=null && table.isHost(id);
             if (host) name=label("host_tag").getString()+" "+name;
             String prefix=(i==seat?"›":"")+(i+1)+(table.ready(i)?"✓":"");

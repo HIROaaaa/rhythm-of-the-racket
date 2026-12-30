@@ -1,0 +1,19 @@
+{
+	"type": "minecraft:crafting_shapeless",
+	"category": "misc",
+	"ingredients": [
+		{
+			"item": "minecraft:leather"
+		},
+		{
+			"item": "minecraft:string"
+		},
+		{
+			"item": "minecraft:white_dye"
+		}
+	],
+	"result": {
+		"id": "ballsports:baseball",
+		"count": 2
+	}
+}

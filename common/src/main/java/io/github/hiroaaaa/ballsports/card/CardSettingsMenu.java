@@ -77,7 +77,7 @@ public final class CardSettingsMenu {
     }
 
     public static final int HEADER_HEIGHT = 16;
-    public static final int GAME_ROW_HEIGHT = 20;
+    public static final int GAME_ROW_HEIGHT = 16;
     public static final int SEAT_ROW_HEIGHT = 18;
 
     private Kind active = Kind.NONE;

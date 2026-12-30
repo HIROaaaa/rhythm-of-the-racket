@@ -204,7 +204,7 @@ public class MahjongWageringScreen extends HandledScreen<MahjongWageringScreenHa
     protected void handledScreenTick() {
         super.handledScreenTick();
         MahjongClientView view = MahjongNetwork.getClientView(this.handler.getTablePos());
-        if (view == null || !view.isWageringMatchActive() || !view.isWageringWindowActive() || !view.needsViewerWager()) {
+        if (view == null || !view.waiting.isEmpty() || !view.isWageringMatchActive() || !view.isWageringWindowActive() || !view.needsViewerWager()) {
             this.close();
             return;
         }

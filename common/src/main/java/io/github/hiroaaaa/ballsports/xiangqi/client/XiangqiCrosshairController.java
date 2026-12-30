@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoardPicking;
@@ -36,18 +38,8 @@ public final class XiangqiCrosshairController {
     }
 
     public static XiangqiTableBlockEntity seatedTable(MinecraftClient mc) {
-        if (mc == null || mc.world == null || mc.player == null
-                || !(mc.player.getVehicle() instanceof XiangqiSeatEntity)) {
-            return null;
-        }
-        BlockPos pos = ((XiangqiSeatEntity) mc.player.getVehicle()).getTablePos();
-        if (pos == null || !mc.world.isChunkLoaded(pos)) {
-            return null;
-        }
-        BlockEntity be = mc.world.getBlockEntity(pos);
-        return (be instanceof XiangqiTableBlockEntity && !be.isRemoved())
-                ? (XiangqiTableBlockEntity) be
-                : null;
+        BlockEntity table = TableSeatAccess.current(mc);
+        return table instanceof XiangqiTableBlockEntity ? (XiangqiTableBlockEntity) table : null;
     }
 
     public static void onClientTick(MinecraftClient mc) {
@@ -73,7 +65,7 @@ public final class XiangqiCrosshairController {
         if (mc == null || mc.player == null || table == null) {
             return;
         }
-        if (mc.currentScreen != null || !table.playing() || !table.board().isOngoing()) {
+        if (mc.currentScreen != null || table.pause.paused() || !table.playing() || !table.board().isOngoing()) {
             XiangqiClientState.setHover(table.getPos(), -1, -1);
             return;
         }
@@ -112,7 +104,7 @@ public final class XiangqiCrosshairController {
         if (!RIGHT_CLICK_LATCH.tryConsumePress()) {
             return true;
         }
-        if (mc.player.isSneaking() && mc.player.getMainHandStack().isEmpty()) {
+        if (table.pause.paused() || mc.player.isSneaking() && mc.player.getMainHandStack().isEmpty()) {
             mc.setScreen(new XiangqiSettingsScreen(table));
             return true;
         }

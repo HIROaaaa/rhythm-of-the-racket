@@ -51,7 +51,12 @@ public class MahjongWageringScreenHandler extends ScreenHandler {
         int wagerStartX = 73;
         int wagerY = 71;
         for (int i = 0; i < WAGER_SLOT_COUNT; i++) {
-            this.addSlot(new Slot(this.wagerInput, i, wagerStartX + i * 18, wagerY));
+            this.addSlot(new Slot(this.wagerInput, i, wagerStartX + i * 18, wagerY) {
+                @Override
+                public boolean canInsert(ItemStack stack) {
+                    return MahjongLoanManager.isStackSafeForWager(stack, false);
+                }
+            });
         }
 
         int invX = 37;
@@ -139,13 +144,14 @@ public class MahjongWageringScreenHandler extends ScreenHandler {
         if (player == null || player.getWorld() == null) {
             return false;
         }
-        if (!player.getWorld().getBlockState(this.tablePos).isOf(ModBlocks.MAHJONG_TABLE)) {
+        if (!player.getWorld().isChunkLoaded(this.tablePos) || !player.getWorld().getBlockState(this.tablePos).isOf(ModBlocks.MAHJONG_TABLE)) {
             return false;
         }
         BlockEntity be = player.getWorld().getBlockEntity(this.tablePos);
         if (!(be instanceof MahjongTableBlockEntity)) {
             return false;
         }
+        if (((MahjongTableBlockEntity) be).pause.paused()) return false;
         return player.squaredDistanceTo(
             this.tablePos.getX() + 0.5D,
             this.tablePos.getY() + 0.5D,

@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.mixin;
+import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 
 import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientState;
@@ -33,6 +34,8 @@ public class MouseMixin {
     @Inject(method = "onMouseButton", at = @At("HEAD"), cancellable = true)
     private void ballsports$tableButton(long window, int button, int action, int mods, CallbackInfo ci) {
         MinecraftClient mc = MinecraftClient.getInstance();
+        if (button==GLFW.GLFW_MOUSE_BUTTON_RIGHT && window==mc.getWindow().getHandle()
+                && TableTopDownCamera.boardButton(mc,action)) { ci.cancel(); return; }
         if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || window != mc.getWindow().getHandle()) return;
         if (action == GLFW.GLFW_RELEASE && mc.currentScreen == null) TableTopDownCamera.releaseDrag();
         if (action == GLFW.GLFW_PRESS && TableTopDownCamera.beginWorldDrag(mc)) ci.cancel();
@@ -42,6 +45,15 @@ public class MouseMixin {
 	private void ballsports$onUpdateMouse(double timeDelta, CallbackInfo ci) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		if (!this.cursorLocked || client.currentScreen != null) {
+			return;
+		}
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.freeMovement(client)) return;
+		if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()) {
+			if (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.isSpectating()) {
+				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.onSpectatorMouseDelta(cursorDeltaX);
+			}
+			cursorDeltaX = cursorDeltaY = 0;
+			ci.cancel();
 			return;
 		}
 		boolean orbit = TableTopDownCamera.drag(client, cursorDeltaX, cursorDeltaY);
@@ -76,7 +88,7 @@ public class MouseMixin {
 		if (client.player == null || client.currentScreen != null || client.getOverlay() != null) {
 			return;
 		}
-		if (BilliardsAimController.onMouseScroll(client, window, vertical)) {
+		if (VolleyClient.scroll(vertical) || BilliardsAimController.onMouseScroll(client, window, vertical)) {
 			ci.cancel();
 			return;
 		}

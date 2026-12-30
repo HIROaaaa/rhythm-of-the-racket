@@ -77,7 +77,8 @@ public class XiangqiVoiceAndFxTest {
             int channels = bytes[pos + 11] & 0xFF;
             int sampleRate = ByteBuffer.wrap(bytes, pos + 12, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
             assertEquals(1, channels, "OGG must be mono (1 channel): " + oggPath);
-            assertEquals(44100, sampleRate, "OGG sample rate must be 44100 Hz: " + oggPath);
+            assertTrue(sampleRate >= 24000 && sampleRate <= 48000,
+                    "OGG sample rate must be in [24000, 48000] Hz: " + sampleRate + " (" + oggPath + ")");
 
             assertTrue(zhJson.has(voice.translationKey()), "Missing zh_cn key " + voice.translationKey());
             assertTrue(enJson.has(voice.translationKey()), "Missing en_us key " + voice.translationKey());

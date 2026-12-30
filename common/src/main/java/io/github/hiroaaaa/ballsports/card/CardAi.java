@@ -48,6 +48,7 @@ final class CardAi {
     private Move choose(Action a) { return new Move(a,0); }
     private double error() { return (rng.nextDouble()-.5)*(4-tier)*.12; }
     static boolean catches(int tier,Random rng) { return rng.nextInt(100)<30+17*tier; }
+    static boolean jumps(int tier,Random rng) { return rng.nextInt(100)<25+15*tier; }
 
     Move decide() {
         switch (rules.game()) {
@@ -121,18 +122,35 @@ final class CardAi {
 
     private Move uno() {
         if (v.allows(CATCH) && catches(tier,rng)) return choose(CATCH);
-        if (!v.allows(PLAY)) return choose(DRAW);
-        if (v.allows(SHOUT) && rng.nextInt(100)>=Math.max(0,24-6*tier)) return choose(SHOUT);
+        if (v.allows(CHALLENGE)) {
+            int offenderCards=(v.challengeFrom>=0 && v.challengeFrom<v.hands.length)?v.hands[v.challengeFrom].length:0;
+            int chance=offenderCards>=6?65:(offenderCards>=3?40:(offenderCards>=1?20:10));
+            if (tier==0) chance=50;
+            else if (tier==1) chance=(chance+35)/2;
+            return rng.nextInt(100)<chance?choose(CHALLENGE):choose(DRAW);
+        }
         int[] colors=new int[4];
         for (int c:hand) if (c<52) colors[c/13]++;
         int color=0,index=-1;
         for (int i=1;i<4;i++) if (colors[i]>colors[color]) color=i;
+        if (v.allows(PASS) && v.hint.length==1) {
+            int drawnIdx=v.hint[0];
+            if (drawnIdx>=0 && drawnIdx<hand.size() && (tier>=1 || rng.nextInt(100)<75)) {
+                return new Move(PLAY,color,drawnIdx);
+            }
+            return choose(PASS);
+        }
+        if (!v.allows(PLAY)) return choose(DRAW);
+        if (v.allows(SHOUT) && rng.nextInt(100)>=Math.max(0,24-6*tier)) return choose(SHOUT);
+        boolean bluffOn=rules.value(BLUFF_FOUR)>0;
+        boolean hasMatch=v.color>=0 && v.color<4 && colors[v.color]>0;
         boolean threat=v.hands[(s+n+v.direction)%n].length<=2;
         double best=-100;
         for (int i=0;i<hand.size();i++) {
             int c=hand.get(i);
-            if (!UnoRound.playable(c,v.price,rules.value(STACK)>0,v.color,v.board[0],hand)) continue;
+            if (!UnoRound.playable(c,v.price,rules.value(STACK)>0,bluffOn,v.color,v.board[0],hand)) continue;
             double score=(c>=52?-(6+2*tier):c%13+colors[c/13])+error()*50;
+            if (c==53 && v.price==0 && hasMatch && !threat) score-=12;
             if (threat && (c==53 || c<52 && (c%13>=10 && (c%13!=11 || n==2))))
                 score+=tier*(c==53?18:7);
             if (score>best) { best=score; index=i; }
@@ -162,15 +180,52 @@ final class CardAi {
     }
 
     private Move eleven() {
-        // A closed bank cannot assume each opponent has just one unknown card.
-        if (s==0) {
-            double noise=tier<=1?error()*6:0;
-            return choose(v.points+noise<2*rules.value(THRESHOLD)?HIT:STAND);
+        int thresholdHalfPts = 2 * rules.value(THRESHOLD);
+        if (s == 0) {
+            if (!v.allows(HIT)) return choose(STAND);
+            if (!v.allows(STAND)) return choose(HIT);
+            // Unlock ElevenStrategy banker EV evaluation on high tiers (strictly using visible cards + unseen shoe).
+            if (tier == 4 || (tier == 3 && rng.nextInt(10) < 9)) {
+                return choose(new ElevenStrategy(rules, v).best());
+            }
+            if (tier == 2) {
+                // Mid-tier banker checks visible opponents: stand early if already safe above majority visible scores.
+                int visibleOpps = 0, beaten = 0;
+                for (int i = 1; i < n; i++) {
+                    int[] oh = v.hands[i];
+                    if (oh == null || oh.length == 0) continue;
+                    boolean allVisible = true;
+                    int pts = 0;
+                    for (int c : oh) {
+                        if (c < 0) { allVisible = false; break; }
+                        int r = c % 13 + 2;
+                        pts += (r == 14 ? 2 : r > 10 ? 1 : 2 * r);
+                    }
+                    if (allVisible && pts <= 22) {
+                        visibleOpps++;
+                        if (v.points > pts || (v.points == pts && rules.value(DEALER_TIES) > 0)) beaten++;
+                    }
+                }
+                if (visibleOpps > 0 && beaten * 2 >= visibleOpps && v.points >= Math.max(12, thresholdHalfPts - 2)) {
+                    return choose(STAND);
+                }
+                return choose(v.points < thresholdHalfPts ? HIT : STAND);
+            }
+            double noise = error() * (tier == 0 ? 7.0 : 3.5);
+            return choose(v.points + noise < thresholdHalfPts ? HIT : STAND);
         }
-        if (tier==4 || tier==3 && rng.nextInt(10)<9) return choose(new ElevenStrategy(rules,v).best());
-        int score=v.points;
-        if (v.allows(DOUBLE_DOWN) && score>=8 && score<=10+tier && rng.nextInt(5)<tier) return choose(DOUBLE_DOWN);
-        return choose(score+error()*12<14+tier ? HIT : STAND);
+        if (tier == 4 || (tier == 3 && rng.nextInt(10) < 9)) return choose(new ElevenStrategy(rules, v).best());
+        int score = v.points;
+        int upVal = 0;
+        if (v.hands.length > 0 && v.hands[0].length > 0 && v.hands[0][0] >= 0) {
+            int r = v.hands[0][0] % 13 + 2;
+            upVal = (r == 14 ? 2 : r > 10 ? 1 : 2 * r);
+        }
+        if (v.allows(DOUBLE_DOWN) && score >= 8 && score <= 10 + tier && (tier < 2 || upVal <= 8) && rng.nextInt(5) < tier + 1) {
+            return choose(DOUBLE_DOWN);
+        }
+        int target = tier == 2 ? (upVal >= 12 ? 17 : 15) : (14 + tier);
+        return choose(score + error() * (tier == 0 ? 12.0 : tier == 1 ? 7.0 : 3.0) < target ? HIT : STAND);
     }
 
     private Move poker() {
@@ -237,8 +292,9 @@ final class CardAi {
             if (pressure) return choose(CALL);
         }
         boolean trap=strong && tier>=3 && rng.nextDouble()<v.tablePressure*.45;
+        int maxRaisePrice = (tier >= 3 && (strong || premium)) ? 12 * rules.value(BLIND) : 4 * rules.value(BLIND);
         if (!trap && v.allows(raise) && (bluff || (strong || (pre || made>0) && estimate>.66) && rng.nextDouble()<.45+.05*tier)
-                && v.price<=4*rules.value(BLIND)) {
+                && v.price<=maxRaisePrice) {
             int target=Math.max(v.min,v.price+pot/(bluff?3:2));
             if (target<v.max) return new Move(raise,target);
             if (strong && v.allows(ALL_IN)) return choose(ALL_IN);

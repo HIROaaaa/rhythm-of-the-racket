@@ -33,17 +33,23 @@ public final class BilliardsApproach {
 		return Action.MOVE;
 	}
 
+	/** One bit per ten degrees, matching the recovery sweep across the -pi/pi boundary. */
+	public static long standSector(double yaw) {
+		return 1L << Math.floorMod(Math.round(yaw * 18 / Math.PI), 36L);
+	}
+
 	public static double[] nearest(double cx, double cz, double yaw, double scale, double halfL, double halfW,
 			boolean rest, Predicate<double[]> usable) {
+		double[] ideal = BilliardsMaidStateLogic.computeSafeStandLocalBlocks(cx, cz, yaw, scale, halfL, halfW, 0.85);
+		if (usable.test(ideal)) return ideal;
 		List<double[]> samples = new ArrayList<double[]>();
 		for (double margin : new double[]{0.85, 0.80, 0.75, 1.05}) {
 			for (int angle : new int[]{0, 5, -5, 10, -10, 15, -15, 20, -20}) {
-				if (!rest && Math.abs(angle) > 15) continue;
+				if ((angle == 0 && margin == 0.85) || (!rest && Math.abs(angle) > 15)) continue;
 				samples.add(BilliardsMaidStateLogic.computeSafeStandLocalBlocks(cx, cz,
 						yaw + Math.toRadians(angle), scale, halfL, halfW, margin));
 			}
 		}
-		double[] ideal = samples.get(0);
 		samples.sort(Comparator.comparingDouble(p -> Math.hypot(p[0] - ideal[0], p[1] - ideal[1])));
 		for (double[] point : samples) if (usable.test(point)) return point;
 		return null;

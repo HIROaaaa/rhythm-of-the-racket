@@ -1,0 +1,36 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"BLB",
+		"MCH",
+		"GDG"
+	],
+	"key": {
+		"B": {
+			"item": "minecraft:iron_bars"
+		},
+		"L": {
+			"item": "minecraft:glowstone"
+		},
+		"M": {
+			"item": "ballsports:pitching_machine"
+		},
+		"C": {
+			"item": "ballsports:baseball"
+		},
+		"H": {
+			"item": "ballsports:home_run_board"
+		},
+		"G": {
+			"item": "minecraft:green_wool"
+		},
+		"D": {
+			"item": "minecraft:diamond"
+		}
+	},
+	"result": {
+		"id": "ballsports:baseball_cage",
+		"count": 1
+	}
+}

@@ -31,7 +31,8 @@ final class BilliardsBallMesh {
 	}
 
 	static void draw(MatrixStack matrices, VertexConsumer vc, int light, BallId id,
-					 BilliardsGameMode mode, float radius) {
+					 BilliardsGameMode mode, float radius, boolean distant) {
+		int step = distant ? 2 : 1;
 		int tile = id.number;
 		int rgb = 0xFFFFFF;
 		if (mode == BilliardsGameMode.SNOOKER && !id.isCueBall()) {
@@ -46,16 +47,16 @@ final class BilliardsBallMesh {
 		matrices.push();
 		matrices.multiply(LABEL_UP);
 		MatrixStack.Entry entry = matrices.peek();
-		for (int lat = 0; lat < LATITUDES; lat++) {
+		for (int lat = 0; lat < LATITUDES; lat += step) {
 			float v0 = v + lat * dv;
-			float v1 = v0 + dv;
-			for (int lon = 0; lon < LONGITUDES; lon++) {
+			float v1 = v0 + step * dv;
+			for (int lon = 0; lon < LONGITUDES; lon += step) {
 				float u0 = u + lon * du;
-				float u1 = u0 + du;
+				float u1 = u0 + step * du;
 				emit(vc, entry, light, radius, SPHERE[lat][lon], u0, v0, rgb);
-				emit(vc, entry, light, radius, SPHERE[lat + 1][lon], u0, v1, rgb);
-				emit(vc, entry, light, radius, SPHERE[lat + 1][lon + 1], u1, v1, rgb);
-				emit(vc, entry, light, radius, SPHERE[lat][lon + 1], u1, v0, rgb);
+				emit(vc, entry, light, radius, SPHERE[lat + step][lon], u0, v1, rgb);
+				emit(vc, entry, light, radius, SPHERE[lat + step][lon + step], u1, v1, rgb);
+				emit(vc, entry, light, radius, SPHERE[lat][lon + step], u1, v0, rgb);
 			}
 		}
 		matrices.pop();

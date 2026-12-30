@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic.Phase;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
@@ -282,7 +283,7 @@ public final class BilliardsClientAnimator {
 	}
 
 	public static List<TableCueVisual> getActiveTableVisuals(BlockPos tablePos) {
-		List<TableCueVisual> out = new ArrayList<TableCueVisual>();
+		List<TableCueVisual> out = java.util.Collections.emptyList();
 		if (tablePos == null) {
 			return out;
 		}
@@ -335,6 +336,7 @@ public final class BilliardsClientAnimator {
 				double effYaw = (pose.isLocal || !pose.smoothInit) ? pose.localYaw : pose.smoothYaw;
 				float effTipX = (pose.isLocal || !pose.smoothInit) ? pose.tipX : pose.smoothTipX;
 				float effTipY = (pose.isLocal || !pose.smoothInit) ? pose.tipY : pose.smoothTipY;
+				if (out.isEmpty()) out = new ArrayList<TableCueVisual>();
 				out.add(new TableCueVisual(
 						tablePos,
 						effYaw,
@@ -373,7 +375,7 @@ public final class BilliardsClientAnimator {
 		if (mc.world == null || pose == null || pose.phase == null || !pose.phase.cueVisible()
 				|| !pose.stanceActive || System.nanoTime() - pose.lastUpdateNanos > REMOTE_STANCE_TIMEOUT_NANOS) return null;
 		Entity entity = mc.world.getEntityById(pose.entityId);
-		BlockEntity block = mc.world.getBlockEntity(pose.tablePos);
+		BlockEntity block = LoadedBlocks.entity(mc.world, pose.tablePos);
 		if (!(entity instanceof LivingEntity) || !id.equals(entity.getUuid()) || !entity.isAlive()
 				|| !(block instanceof BilliardsTableBlockEntity)) return null;
 		LivingEntity maid = (LivingEntity) entity;
@@ -460,7 +462,7 @@ public final class BilliardsClientAnimator {
 			pose.smoothInit = true;
 		}
 
-		BlockEntity entity = pose.tablePos == null ? null : player.getWorld().getBlockEntity(pose.tablePos);
+		BlockEntity entity = pose.tablePos == null ? null : LoadedBlocks.entity(player.getWorld(), pose.tablePos);
 		if (!(entity instanceof BilliardsTableBlockEntity)) {
 			pose.pivotsDirty = false;
 			return false;
@@ -586,7 +588,7 @@ public final class BilliardsClientAnimator {
 				|| (!actor.isLocal && now - actor.lastUpdateNanos > REMOTE_STANCE_TIMEOUT_NANOS))) {
 			return false;
 		}
-		BlockEntity block = entity.getWorld().getBlockEntity(actor.tablePos);
+		BlockEntity block = LoadedBlocks.entity(entity.getWorld(), actor.tablePos);
 		if (!(block instanceof BilliardsTableBlockEntity)) {
 			return false;
 		}

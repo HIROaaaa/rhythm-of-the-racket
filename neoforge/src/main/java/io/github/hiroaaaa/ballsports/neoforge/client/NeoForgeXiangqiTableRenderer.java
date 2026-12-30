@@ -19,12 +19,12 @@ public class NeoForgeXiangqiTableRenderer extends XiangqiTableRenderer {
     public Box getRenderBoundingBox(XiangqiTableBlockEntity blockEntity) {
         BlockPos pos = blockEntity.getPos();
         return new Box(
-                pos.getX() - 2.6D,
+                pos.getX() - 1.8D,
                 pos.getY() - 0.1D,
-                pos.getZ() - 2.6D,
-                pos.getX() + 3.6D,
+                pos.getZ() - 1.8D,
+                pos.getX() + 2.8D,
                 pos.getY() + 2.6D,
-                pos.getZ() + 3.6D
+                pos.getZ() + 2.8D
         );
     }
 }

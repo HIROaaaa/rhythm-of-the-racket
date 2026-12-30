@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.item;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballPitchType;
 import io.github.hiroaaaa.ballsports.sport.baseball.entity.BaseballEntity;
@@ -78,7 +79,7 @@ public final class BaseballItem extends Item {
 		PlayerEntity player = (PlayerEntity) user;
 		BaseballEntity ball = new BaseballEntity(Baseball.ENTITY, world);
 		ball.pitch(player, selected(player), getMaxUseTime(stack, user) - remaining);
-		if (!world.spawnEntity(ball)) return;
+		if (!LoadedArea.loaded(world, ball.getBoundingBox()) || !world.spawnEntity(ball)) return;
 		player.swingHand(player.getActiveHand(), true);
 		world.playSound(null, player.getX(), player.getY(), player.getZ(), Baseball.THROW, SoundCategory.PLAYERS, 0.8F, 1);
 		if (!player.isCreative()) stack.decrement(1);

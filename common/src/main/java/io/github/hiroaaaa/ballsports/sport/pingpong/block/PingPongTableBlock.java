@@ -123,6 +123,7 @@ public class PingPongTableBlock extends Block {
 		for (int u = 0; u < LENGTH; u++) {
 			for (int v = 0; v < WIDTH; v++) {
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) return null;
 				if (!world.isInBuildLimit(p) || !world.getBlockState(p).isReplaceable()) {
 					return null;
 				}
@@ -151,9 +152,11 @@ public class PingPongTableBlock extends Block {
 					continue;
 				}
 				BlockPos p = posFor(origin, alongX, u, v);
+				if (!world.isChunkLoaded(p)) continue;
 				world.setBlockState(p, state.with(U, u).with(V, v), Block.NOTIFY_ALL);
 			}
 		}
+		io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.invalidateStandardTableCache(world);
 		if (placer instanceof net.minecraft.server.network.ServerPlayerEntity) {
 			io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(
 					(net.minecraft.server.network.ServerPlayerEntity) placer, "place_table");
@@ -182,11 +185,13 @@ public class PingPongTableBlock extends Block {
 		try {
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.notifyVenueBroken(
 					world, tableCenter(pos, state), 10.0);
+			io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.invalidateStandardTableCache(world);
 			BlockPos origin = originOf(pos, state);
 			boolean alongX = state.get(ALONG_X);
 			for (int u = 0; u < LENGTH; u++) {
 				for (int v = 0; v < WIDTH; v++) {
 					BlockPos p = posFor(origin, alongX, u, v);
+					if (!world.isChunkLoaded(p)) continue;
 					if (p.equals(pos)) {
 						continue;
 					}

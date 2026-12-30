@@ -61,7 +61,7 @@ public abstract class MaidSeatedLookMixin {
         maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
         BlockPos pos = seat.getTablePos();
         Direction facing = Direction.SOUTH;
-        BlockEntity be = maid.getWorld().getBlockEntity(pos);
+        BlockEntity be = pos != null && maid.getWorld().isChunkLoaded(pos) ? maid.getWorld().getBlockEntity(pos) : null;
         if (be != null && be.getCachedState().contains(Properties.HORIZONTAL_FACING)) {
             facing = be.getCachedState().get(Properties.HORIZONTAL_FACING);
         }

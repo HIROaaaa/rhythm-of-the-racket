@@ -40,10 +40,52 @@ public final class MaidSportsMovement {
 				&& XiangqiBindings.find((ServerWorld) maid.getWorld(), maid.getUuid()) != null;
 	}
 
+	public static boolean atWhacAMole(EntityMaid maid) {
+		return maid != null && io.github.hiroaaaa.ballsports.whacamole.WhacAMoleServer.isMaidBoundToAnyMachine(maid.getUuid());
+	}
+
+	public static boolean atMoleRoulette(EntityMaid maid) {
+		return maid != null && io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.isMaidBoundToAnyMachine(maid.getUuid());
+	}
+
+	public static boolean atVolley(EntityMaid maid) {
+		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity b =
+				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchForParticipant(maid.getWorld(),maid.getUuid());
+		return hasSportsTask(maid) && (b != null ? b.isVolley()
+				: io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice.controls(maid));
+	}
+
+	public static boolean isInActiveMatch(EntityMaid maid) {
+		if (maid == null || maid.getWorld() == null || maid.getWorld().isClient) {
+			return false;
+		}
+		if (io.github.hiroaaaa.ballsports.compat.maid.hockey.HockeyMaidCoordinator.controls(maid)
+				|| io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerMaidCoordinator.controls(maid)
+				|| atWhacAMole(maid)
+				|| atMoleRoulette(maid)
+				|| atVolley(maid)
+				|| maid.getVehicle() instanceof MahjongSeatEntity
+				|| maid.getVehicle() instanceof CardSeatEntity
+				|| maid.getVehicle() instanceof XiangqiSeatEntity
+				|| MaidSeatHeight.atTable(maid)
+				|| io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry
+						.findActiveMatchForParticipant(maid.getWorld(), maid.getUuid()) != null) {
+			return true;
+		}
+		if (hasSportsTask(maid) && (atCards(maid) || atXiangqi(maid))) {
+			return true;
+		}
+		Integer tick = LAST_PLAY_TICK.get(maid);
+		return tick != null && (maid.age - tick <= 60) && hasSportsTask(maid);
+	}
+
 	public static boolean controlsMovement(EntityMaid maid) {
 		if (maid.getWorld().isClient) {
 			return false;
 		}
+		if (atVolley(maid) || atWhacAMole(maid) || atMoleRoulette(maid)
+				|| io.github.hiroaaaa.ballsports.compat.maid.hockey.HockeyMaidCoordinator.controls(maid)
+				|| io.github.hiroaaaa.ballsports.compat.maid.soccer.SoccerMaidCoordinator.controls(maid)) return true;
 		if (maid.getVehicle() instanceof CardSeatEntity
 				|| maid.getVehicle() instanceof MahjongSeatEntity
 				|| maid.getVehicle() instanceof XiangqiSeatEntity

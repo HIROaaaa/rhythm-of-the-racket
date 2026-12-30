@@ -134,13 +134,17 @@ public class SportSettingsScreen extends Screen {
 		this.controlRows.clear();
 		this.ruleRows.clear();
 
+		List<MatchRuleOption> rules = this.entry.matchRules();
+		boolean controlsOnly = rules.isEmpty();
+		if (controlsOnly) this.activeTab = TAB_CONTROLS;
 		this.panelW = Math.min(348, Math.max(256, this.width - 16));
-		this.panelH = Math.min(232, Math.max(156, this.height - 14));
+		this.panelH = controlsOnly ? Math.min(this.height - 12, 64 + ROW_H * this.entry.controls().size())
+				: Math.min(232, Math.max(156, this.height - 14));
 		this.panelLeft = (this.width - this.panelW) / 2;
 		this.panelTop = Math.max(6, (this.height - this.panelH) / 2);
 
 		boolean showSpeedNote = this.entry.sportType.isPingPong() && this.activeTab == TAB_RULES;
-		this.cardTop = this.panelTop + 44;
+		this.cardTop = this.panelTop + (controlsOnly ? 24 : 44);
 		this.cardBottom = this.panelTop + this.panelH - (showSpeedNote ? 38 : 30);
 		this.visibleRows = Math.max(2, (this.cardBottom - this.cardTop - 8) / ROW_H);
 
@@ -176,8 +180,8 @@ public class SportSettingsScreen extends Screen {
 			this.controlRows.add(new ControlRowWidget(desc, btn));
 		}
 
-		List<MatchRuleOption> rules = this.entry.matchRules();
-		MatchRuleSettings initDefaults = BallSportsMatchConfig.defaultsCopy(this.entry.sportType);
+		this.tabControlsBtn.visible = this.tabRulesBtn.visible = !controlsOnly;
+		MatchRuleSettings initDefaults = controlsOnly ? null : BallSportsMatchConfig.defaultsCopy(this.entry.sportType);
 		for (int i = 0; i < rules.size(); i++) {
 			final MatchRuleOption opt = rules.get(i);
 			if (isDualSpeedOption(opt)) {
@@ -363,7 +367,7 @@ public class SportSettingsScreen extends Screen {
 			}
 		}
 
-		MatchRuleSettings defaults = BallSportsMatchConfig.defaultsCopy(this.entry.sportType);
+		MatchRuleSettings defaults = showControls ? null : BallSportsMatchConfig.defaultsCopy(this.entry.sportType);
 		for (int i = 0; i < this.ruleRows.size(); i++) {
 			RuleRowWidget row = this.ruleRows.get(i);
 			int relIdx = i - this.scrollOffset;
@@ -491,7 +495,7 @@ public class SportSettingsScreen extends Screen {
 		int totalRows = showControls ? this.controlRows.size() : this.ruleRows.size();
 		int shown = Math.min(this.visibleRows, Math.max(0, totalRows - this.scrollOffset));
 
-		MatchRuleSettings defaults = BallSportsMatchConfig.defaultsCopy(this.entry.sportType);
+		MatchRuleSettings defaults = showControls ? null : BallSportsMatchConfig.defaultsCopy(this.entry.sportType);
 		if (showControls) {
 			for (int i = 0; i < this.controlRows.size(); i++) {
 				int relIdx = i - this.scrollOffset;

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.server;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -374,12 +375,12 @@ public final class BallSportsCommands {
 		double radius = useBadminton ? 38.0 : ((table != null && table.isGiant) ? 72.0 : 20.0);
 		Box box = Box.of(center, radius * 2.0, 24.0, radius * 2.0);
 		if (useBadminton) {
-			List<ShuttlecockEntity> shuttles = world.getEntitiesByClass(ShuttlecockEntity.class, box, s -> true);
+			List<ShuttlecockEntity> shuttles = LoadedArea.entities(world, ShuttlecockEntity.class, box, s -> true);
 			for (int i = 0; i < shuttles.size(); i++) {
 				shuttles.get(i).discard();
 			}
 		} else {
-			List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, box, b -> true);
+			List<PingPongBallEntity> balls = LoadedArea.entities(world, PingPongBallEntity.class, box, b -> true);
 			for (int i = 0; i < balls.size(); i++) {
 				balls.get(i).discard();
 			}

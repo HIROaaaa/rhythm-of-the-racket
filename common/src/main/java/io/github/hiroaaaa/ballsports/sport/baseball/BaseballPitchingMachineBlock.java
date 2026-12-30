@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.baseball;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
@@ -54,8 +55,8 @@ public final class BaseballPitchingMachineBlock extends BlockWithEntity {
 
 	@Override
 	protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
-		if (player instanceof ServerPlayerEntity && world.getBlockEntity(pos) instanceof BaseballPitchingMachineBlockEntity) {
-			((BaseballPitchingMachineBlockEntity) world.getBlockEntity(pos)).open((ServerPlayerEntity) player);
+		if (player instanceof ServerPlayerEntity && LoadedBlocks.entity(world, pos) instanceof BaseballPitchingMachineBlockEntity) {
+			((BaseballPitchingMachineBlockEntity) LoadedBlocks.entity(world, pos)).open((ServerPlayerEntity) player);
 		}
 		return ActionResult.SUCCESS;
 	}

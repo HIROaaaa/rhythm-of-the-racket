@@ -1,0 +1,34 @@
+{
+	"parent": "minecraft:recipes/root",
+	"criteria": {
+		"has_target": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": [
+							"minecraft:target"
+						]
+					}
+				]
+			}
+		},
+		"has_the_recipe": {
+			"trigger": "minecraft:recipe_unlocked",
+			"conditions": {
+				"recipe": "ballsports:home_run_board"
+			}
+		}
+	},
+	"requirements": [
+		[
+			"has_the_recipe",
+			"has_target"
+		]
+	],
+	"rewards": {
+		"recipes": [
+			"ballsports:home_run_board"
+		]
+	}
+}

@@ -1,4 +1,5 @@
 package io.github.hiroaaaa.ballsports.core.client;
+import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
@@ -37,7 +38,25 @@ public final class BallSportsHud {
 	private BallSportsHud() {
 	}
 
+	private static ScoreboardBlockEntity nearby;
+	private static boolean billiardsMatch;
+
+	private static ScoreboardBlockEntity nearbyBoard(MinecraftClient client) {
+		return nearby != null && !nearby.isRemoved() && nearby.getWorld() == client.world ? nearby : null;
+	}
+
 	public static void register() {
+		BallSportsServices.client().registerEndClientTick(client -> {
+			billiardsMatch = false;
+			if (client.player != null && client.world != null && BallSportsClientState.isMatchStaminaActive()) {
+				ScoreboardBlockEntity own = ScoreboardMatchRegistry.findActiveMatchForParticipant(
+						client.world, client.player.getUuid());
+				billiardsMatch = own != null && own.isBilliardsMode();
+			}
+			nearby = client.player == null || client.world == null || client.options.hudHidden ? null
+					: ScoreboardMatchRegistry.findBoardNear(client.world, client.player.getPos());
+		});
+		BallSportsServices.client().registerClientDisconnect(() -> nearby = null);
 		BallSportsServices.client().registerHudRender(BallSportsHud::onHudRender);
 	}
 
@@ -54,10 +73,24 @@ public final class BallSportsHud {
 		}
 
 		int centerX = client.getWindow().getScaledWidth() / 2;
+		if (io.github.hiroaaaa.ballsports.card.client.AirClient.hud(client,context)) {
+			renderBoardSubtitle(context, client, tickDelta);
+			return;
+		}
 		drawScoreboardBanner(context, client, centerX);
-		drawMatchStaminaBar(context, client, centerX);
+		if (io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyClient.prefersHockeyHud(client)) {
+			io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyHud.render(context, client, centerX);
+			return;
+		}
+		boolean volley = VolleyClient.hud(client, context, centerX);
+		drawMatchStaminaBar(context, client, centerX, volley);
+		if (volley || io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerHud.render(context, client, centerX)
+				|| io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyHud.render(context, client, centerX)) {
+			return;
+		}
 		io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
 		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiHudOverlay.render(context, tickDelta);
+		io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteHud.render(context, client);
 		BilliardsHudOverlay.render(context, client, billiardsTable);
 
 		boolean holdingPaddle = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem
@@ -70,6 +103,9 @@ public final class BallSportsHud {
 				&& client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK);
 		boolean chargingToss = chargingPingPongToss || chargingShuttleToss;
 		if (!holdingPaddle && !holdingBadminton && !chargingToss) {
+			if (!BilliardsAimController.isInStance()) {
+				renderBoardSubtitle(context, client, tickDelta);
+			}
 			return;
 		}
 
@@ -82,10 +118,16 @@ public final class BallSportsHud {
 
 		if (chargingToss) {
 			drawTossCharge(context, client, centerX, bottomAnchor - 18, chargingShuttleToss);
+			if (isInBoardSeat(client)) {
+				renderBoardSubtitle(context, client, tickDelta);
+			}
 			return;
 		}
 		if (holdingBadminton) {
 			drawBadmintonHud(context, client, centerX, bottomAnchor);
+			if (isInBoardSeat(client)) {
+				renderBoardSubtitle(context, client, tickDelta);
+			}
 			return;
 		}
 
@@ -139,8 +181,8 @@ public final class BallSportsHud {
 			topHintY -= 11;
 		}
 
-		ScoreboardBlockEntity activeBoard = ScoreboardMatchRegistry.findActiveMatchNear(client.world, client.player.getPos());
-		if (activeBoard != null && activeBoard.isDoublesMode()
+		ScoreboardBlockEntity activeBoard = nearbyBoard(client);
+		if (activeBoard != null && activeBoard.isMatchActiveOrIntermission() && activeBoard.isDoublesMode()
 				&& client.player.getUuid().equals(activeBoard.getCurrentServerUuid())
 				&& (client.player.getOffHandStack().isOf(ModItems.PINGPONG_BALL)
 				|| (ctx != null && ctx.hasBall && ctx.isServe))) {
@@ -148,6 +190,19 @@ public final class BallSportsHud {
 					Text.translatable("hud.ballsports.doubles.serve_right_hint").formatted(Formatting.YELLOW),
 					centerX, topHintY, 0xFFFFFF);
 		}
+		if (isInBoardSeat(client)) {
+			renderBoardSubtitle(context, client, tickDelta);
+		}
+	}
+
+	private static boolean isInBoardSeat(MinecraftClient client) {
+		return io.github.hiroaaaa.ballsports.card.client.AirClient.seated(client) != null
+				|| client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity
+				|| client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
+	}
+
+	private static void renderBoardSubtitle(DrawContext context, MinecraftClient client, float tickDelta) {
+		MaidVoiceSubtitleOverlay.render(context, client, tickDelta, false, false, false, 0);
 	}
 
 	/** 屏幕上方紧凑赛事播报风悬浮记分条（红/蓝阵营条 + 中央局分/小分徽章 + 精简发球与多拍副条）。 */
@@ -155,8 +210,8 @@ public final class BallSportsHud {
 		if (client.world == null || client.player == null) {
 			return;
 		}
-		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(client.world, client.player.getPos());
-		if (board == null || board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING) {
+		ScoreboardBlockEntity board = nearbyBoard(client);
+		if (board == null || board.isHockey() || board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING) {
 			return;
 		}
 		String rawNameA = board.getNameA().isEmpty()
@@ -316,7 +371,7 @@ public final class BallSportsHud {
 	}
 
 	/** 比赛模式专属底部体力条（非正式体力开启状态或设置关闭时自动隐藏）。 */
-	private static void drawMatchStaminaBar(DrawContext context, MinecraftClient client, int centerX) {
+	private static void drawMatchStaminaBar(DrawContext context, MinecraftClient client, int centerX, boolean volley) {
 		if (!BallSportsClientSettings.isShowStaminaHud() || !BallSportsClientState.isMatchStaminaActive()) {
 			return;
 		}
@@ -325,15 +380,10 @@ public final class BallSportsHud {
 				|| BilliardsCueItem.isCueStack(client.player.getOffHandStack()))) {
 			return;
 		}
-		if (client.world != null && client.player != null) {
-			ScoreboardBlockEntity ownMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(
-					client.world, client.player.getUuid());
-			if (ownMatch != null && ownMatch.isBilliardsMode()) {
-				return;
-			}
-		}
+		if (billiardsMatch) return;
 		boolean hasArmor = client.player.getArmor() > 0;
-		int y = client.getWindow().getScaledHeight() - (hasArmor ? 55 : 45);
+		int y = volley ? VolleyClient.layout(client).stamina.top+9
+				: client.getWindow().getScaledHeight() - (hasArmor ? 55 : 45);
 		float stam = BallSportsClientState.matchStamina();
 		float frac = Math.max(0.0F, Math.min(1.0F, stam / MatchStamina.MAX_STAMINA));
 		int barW = POWER_BAR_WIDTH;

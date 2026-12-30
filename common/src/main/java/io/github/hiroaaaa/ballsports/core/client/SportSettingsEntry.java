@@ -90,6 +90,7 @@ public final class SportSettingsEntry {
 	}
 
 	public List<MatchRuleOption> matchRules() {
+		if (this.sportType == SportType.VOLLEYBALL) return Collections.emptyList();
 		return MatchRuleRegistry.optionsForSport(this.sportType);
 	}
 }

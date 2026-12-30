@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.neoforge;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
@@ -395,12 +396,29 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void sendToPlayers(Iterable<ServerPlayerEntity> players, Identifier channel, Consumer<PacketByteBuf> writer) {
+		BallSportsRawPayload payload = null;
+		for (ServerPlayerEntity player : players) {
+			if (!canSendToPlayer(player, channel)) continue;
+			// The payload owns a byte array, independent of the temporary packet buffer.
+			if (payload == null) payload = new BallSportsRawPayload(channel, serialize(writer));
+			PacketDistributor.sendToPlayer(player, payload);
+		}
+	}
+
+	@Override
 	public Collection<ServerPlayerEntity> trackingPlayers(Entity entity) {
 		if (entity == null || !(entity.getWorld() instanceof ServerWorld world)) {
 			return Collections.emptyList();
 		}
-		List<ServerPlayerEntity> result = new ArrayList<>();
-		for (ServerPlayerEntity p : world.getPlayers()) {
+		List<ServerPlayerEntity> watching = world.getChunkManager().chunkLoadingManager
+				.getPlayersWatchingChunk(entity.getChunkPos());
+		if (watching.isEmpty()) {
+			return Collections.emptyList();
+		}
+		List<ServerPlayerEntity> result = new ArrayList<>(watching.size());
+		for (int i = 0; i < watching.size(); i++) {
+			ServerPlayerEntity p = watching.get(i);
 			if (p != entity && p.squaredDistanceTo(entity) <= 128.0 * 128.0) {
 				result.add(p);
 			}
@@ -432,12 +450,30 @@ public final class NeoForgePlatformHelper implements PlatformHelper {
 	}
 
 	@Override
+	public void registerServerWorldUnload(Consumer<ServerWorld> handler) {
+		NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.LevelEvent.Unload event) -> {
+			if (event.getLevel() instanceof ServerWorld world) {
+				handler.accept(world);
+			}
+		});
+	}
+
+	@Override
+	public void registerServerStopping(Consumer<MinecraftServer> handler) {
+		NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppingEvent event) -> {
+			if (event.getServer() != null) {
+				handler.accept(event.getServer());
+			}
+		});
+	}
+
+	@Override
 	public void registerPlayerBlockBreakBefore(BlockBreakGuard guard) {
 		NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
 			if (event.getLevel() instanceof World world) {
 				BlockPos pos = event.getPos();
 				boolean allow = guard.allowBreak(world, event.getPlayer(), pos,
-						event.getState(), world.getBlockEntity(pos));
+						event.getState(), LoadedBlocks.entity(world, pos));
 				if (!allow) {
 					event.setCanceled(true);
 				}

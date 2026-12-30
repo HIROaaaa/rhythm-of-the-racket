@@ -1,0 +1,24 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		"CCC",
+		"PAP",
+		"P P"
+	],
+	"key": {
+		"C": {
+			"item": "minecraft:cyan_wool"
+		},
+		"P": {
+			"tag": "minecraft:planks"
+		},
+		"A": {
+			"item": "minecraft:paper"
+		}
+	},
+	"result": {
+		"id": "ballsports:card_table",
+		"count": 1
+	}
+}

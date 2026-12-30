@@ -86,33 +86,70 @@ public final class BilliardsTableCoords {
 		return worldDirToLocalYaw(facing, wx, wz);
 	}
 
+	private static final java.util.Map<World, java.util.Set<BilliardsTableBlockEntity>> LOADED_TABLES =
+			java.util.Collections.synchronizedMap(new java.util.WeakHashMap<World, java.util.Set<BilliardsTableBlockEntity>>());
+
+	public static void registerTable(World world, BilliardsTableBlockEntity table) {
+		if (world == null || table == null || table.isRemoved()) {
+			return;
+		}
+		LOADED_TABLES.computeIfAbsent(world,
+				w -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(table);
+	}
+
+	public static void unregisterTable(World world, BilliardsTableBlockEntity table) {
+		if (table == null) {
+			return;
+		}
+		if (world != null) {
+			java.util.Set<BilliardsTableBlockEntity> set = LOADED_TABLES.get(world);
+			if (set != null) {
+				set.remove(table);
+			}
+		} else {
+			synchronized (LOADED_TABLES) {
+				for (java.util.Set<BilliardsTableBlockEntity> set : LOADED_TABLES.values()) {
+					set.remove(table);
+				}
+			}
+		}
+	}
+
+	public static void clearWorld(World world) {
+		if (world != null) {
+			LOADED_TABLES.remove(world);
+		}
+	}
+
+	public static void clearAll() {
+		LOADED_TABLES.clear();
+	}
+
 	public static BilliardsTableBlockEntity findNearestTable(World world, Vec3d pos, double maxCenterDist) {
 		if (world == null || pos == null || maxCenterDist <= 0.0) {
 			return null;
 		}
-		int r = (int) Math.ceil(maxCenterDist) + 2;
-		int cx = (int) Math.floor(pos.x);
-		int cy = (int) Math.floor(pos.y);
-		int cz = (int) Math.floor(pos.z);
+		java.util.Set<BilliardsTableBlockEntity> indexed = LOADED_TABLES.get(world);
+		if (indexed == null || indexed.isEmpty()) {
+			return null;
+		}
 		double bestDistSq = maxCenterDist * maxCenterDist;
 		BilliardsTableBlockEntity best = null;
-		BlockPos.Mutable cursor = new BlockPos.Mutable();
-		for (int dy = -2; dy <= 2; dy++) {
-			for (int dx = -r; dx <= r; dx++) {
-				for (int dz = -r; dz <= r; dz++) {
-					cursor.set(cx + dx, cy + dy, cz + dz);
-					if (!world.isChunkLoaded(cursor)) {
-						continue;
-					}
-					BlockEntity be = world.getBlockEntity(cursor);
-					if (be instanceof BilliardsTableBlockEntity) {
-						double distSq = Vec3d.ofCenter(cursor).squaredDistanceTo(pos);
-						if (distSq <= bestDistSq) {
-							bestDistSq = distSq;
-							best = (BilliardsTableBlockEntity) be;
-						}
-					}
-				}
+		java.util.Iterator<BilliardsTableBlockEntity> it = indexed.iterator();
+		while (it.hasNext()) {
+			BilliardsTableBlockEntity table = it.next();
+			if (table == null || table.isRemoved() || table.getWorld() != world) {
+				it.remove();
+				continue;
+			}
+			BlockPos tPos = table.getPos();
+			if (!world.isChunkLoaded(tPos)) {
+				continue;
+			}
+			double distSq = Vec3d.ofCenter(tPos).squaredDistanceTo(pos);
+			if (distSq <= bestDistSq) {
+				bestDistSq = distSq;
+				best = table;
 			}
 		}
 		return best;

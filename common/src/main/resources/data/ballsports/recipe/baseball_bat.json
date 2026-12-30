@@ -1,0 +1,24 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		"  L",
+		" P ",
+		"S  "
+	],
+	"key": {
+		"L": {
+			"tag": "minecraft:logs"
+		},
+		"P": {
+			"tag": "minecraft:planks"
+		},
+		"S": {
+			"item": "minecraft:stick"
+		}
+	},
+	"result": {
+		"id": "ballsports:baseball_bat",
+		"count": 1
+	}
+}

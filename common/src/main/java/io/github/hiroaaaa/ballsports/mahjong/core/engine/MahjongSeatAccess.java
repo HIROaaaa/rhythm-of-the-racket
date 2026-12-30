@@ -30,8 +30,7 @@ public final class MahjongSeatAccess {
 
     public static boolean canStart(boolean[] occupied, boolean[] isHuman, boolean animatingStart, GamePhase phase) {
         boolean idle = phase == GamePhase.INIT || phase == GamePhase.AGARI || phase == GamePhase.RYUKYOKU;
-        return idle && !animatingStart
-                && (countSeatedHumans(occupied, isHuman) > 0 || isAllFourMaids(occupied, isHuman));
+        return idle && !animatingStart;
     }
 
     /**

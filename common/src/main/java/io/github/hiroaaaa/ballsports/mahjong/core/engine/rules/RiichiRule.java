@@ -201,7 +201,7 @@ public final class RiichiRule implements MahjongRule {
             return false;
         }
         PlayerHand hand = game.getHand(seat);
-        if (game.isRiichi(seat) || !hand.isMenzen() || game.getScore(seat) < 1000) {
+        if (game.isRiichi(seat) || game.isRiichiBanned(seat) || !hand.isMenzen() || game.getScore(seat) < 1000) {
             return false;
         }
         if (game.getRemainingLiveWallTiles() < 4) {

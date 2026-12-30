@@ -98,6 +98,55 @@ public final class CardSeats {
         return m >= rules.game().min && rules.game().accepts(m);
     }
 
+    /**
+     * Plans the virtual AI seat bitmask when starting a card or board game with empty seats.
+     * - Blackjack: if at least 2 real occupants sit, skip empty seats (returns 0);
+     *   if exactly 1 real occupant sits, assign 1 virtual AI seat (preferring seat 0 as dealer);
+     *   if 0 real occupants sit, fill all configured seats.
+     * - All other games (Dou Dizhu, Eleven Points, UNO, Texas Hold'em, Zha Jin Hua,
+     *   Aeroplane, Monopoly, Starlight Party): fill every empty seat up to {@code seatCount}.
+     */
+    public static int planVirtualAiFill(CardRules.Game game, int seatCount, UUID[] owners, UUID[] maids) {
+        if (game == null || seatCount <= 0) return 0;
+        int realMask = 0;
+        int realCount = 0;
+        for (int i = 0; i < seatCount && i < owners.length && i < maids.length; i++) {
+            if (owners[i] != null || maids[i] != null) {
+                realMask |= (1 << i);
+                realCount++;
+            }
+        }
+        if (game == CardRules.Game.BLACKJACK) {
+            // Seat 0 is always the dealer in DealerRound.
+            if (realCount == 0) {
+                int all = 0;
+                for (int i = 0; i < seatCount; i++) all |= (1 << i);
+                return all;
+            }
+            if (realCount == 1) {
+                if ((realMask & 1) == 0) return 1; // Virtual AI takes dealer seat 0.
+                return seatCount > 1 ? 2 : 0;      // Real occupant holds seat 0; virtual AI plays seat 1.
+            }
+            // >= 2 real occupants: skip all empty player seats; only fill dealer seat 0 if vacant.
+            return (realMask & 1) == 0 ? 1 : 0;
+        }
+        int virtualMask = 0;
+        for (int i = 0; i < seatCount; i++) {
+            if ((realMask & (1 << i)) == 0) virtualMask |= (1 << i);
+        }
+        return virtualMask;
+    }
+
+    /** True when the table can start right now (with virtual AI filling any empty seats as needed). */
+    public static boolean canStartWithVirtualAi(CardRules rules, UUID[] owners, UUID[] maids, int readyMask) {
+        if (rules == null) return false;
+        int seats = rules.seats();
+        for (int i = 0; i < seats && i < owners.length; i++) {
+            if (owners[i] != null && (readyMask & (1 << i)) == 0) return false;
+        }
+        return true;
+    }
+
     public static int countEmptySeats(UUID[] owners, UUID[] maids, int count) {
         int empty = 0;
         for (int i = 0; i < count; i++) if (owners[i] == null && maids[i] == null) empty++;

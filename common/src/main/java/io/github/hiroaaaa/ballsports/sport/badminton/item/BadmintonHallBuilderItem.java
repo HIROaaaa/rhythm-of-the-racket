@@ -1,6 +1,8 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.item;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
+import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.SportType;
@@ -51,6 +53,9 @@ public class BadmintonHallBuilderItem extends Item {
 	public static final int DEPTH = 47;
 	public static final int HEIGHT = 24;
 	public static final int CENTER_DEPTH = 24;
+	private static final StructureBuilderHelper.Spec SPEC = new StructureBuilderHelper.Spec(
+			1, DEPTH, HALF_WIDTH, -1, HEIGHT, CENTER_DEPTH, 2, 1,
+			64, 8.0, 2.0, 8.0, 0.9F, 1.05F, 0.85F, 1.25F);
 
 	public BadmintonHallBuilderItem(Settings settings) {
 		super(settings);
@@ -64,66 +69,29 @@ public class BadmintonHallBuilderItem extends Item {
 
 	@Override
 	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
-		if (world.isClient) {
-			return TypedActionResult.success(stack);
-		}
-		if (!(world instanceof ServerWorld)) {
-			return TypedActionResult.pass(stack);
-		}
-
-		ServerWorld serverWorld = (ServerWorld) world;
-		Direction forward = user.getHorizontalFacing();
-		Direction right = forward.rotateYClockwise();
-		BlockPos base = user.getBlockPos().down();
-
-		for (int d = 1; d <= DEPTH; d++) {
-			for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
-				for (int y = -1; y <= HEIGHT; y++) {
-					BlockPos p = offset(base, forward, right, d, w, y);
-					if (!serverWorld.isInBuildLimit(p)) {
-						user.sendMessage(Text.translatable("message.ballsports.hall_out_of_bounds").formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-					if (serverWorld.getBlockState(p).getHardness(serverWorld, p) < 0.0F) {
-						user.sendMessage(Text.translatable("message.ballsports.hall_blocked_unbreakable").formatted(Formatting.RED), true);
-						return TypedActionResult.fail(stack);
-					}
-				}
-			}
-		}
-
-		buildBadmintonHall(serverWorld, base, forward, right);
-
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.BLOCK_ANVIL_USE, SoundCategory.BLOCKS, 0.9F, 1.05F);
-		serverWorld.playSound(null, user.getX(), user.getY(), user.getZ(),
-				SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 0.85F, 1.25F);
-		BlockPos center = offset(base, forward, right, CENTER_DEPTH, 0, 2);
-		serverWorld.spawnParticles(ParticleTypes.HAPPY_VILLAGER,
-				center.getX() + 0.5, center.getY() + 0.5, center.getZ() + 0.5,
-				64, 8.0, 2.0, 8.0, 0.04);
-
-		if (user instanceof ServerPlayerEntity) {
-			BallSportsAdvancements.grant((ServerPlayerEntity) user, "build_hall");
-			user.sendMessage(Text.translatable("message.ballsports.badminton_hall_built").formatted(Formatting.GREEN), true);
-		}
-		if (!user.getAbilities().creativeMode) {
-			stack.decrement(1);
-		}
-		user.getItemCooldownManager().set(this, 20);
-		return TypedActionResult.success(stack);
+		return StructureBuilderHelper.handleUse(
+				this, world, user, hand, SPEC,
+				Text.translatable("message.ballsports.hall_out_of_bounds"),
+				Text.translatable("message.ballsports.card_parlor_blocked"),
+				Text.translatable("message.ballsports.badminton_hall_built"),
+				false, null,
+				null,
+				(serverWorld, player, base, forward, right) -> {
+					buildBadmintonHall(serverWorld, base, forward, right);
+					return true;
+				},
+				"build_hall");
 	}
 
-	private static void buildBadmintonHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
+	public static void buildBadmintonHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
 		HallPlacement placement = new HallPlacement(world, Block.NOTIFY_LISTENERS);
 		BlockState air = Blocks.AIR.getDefaultState();
 		BlockState foundation = Blocks.DEEPSLATE_BRICKS.getDefaultState();
 		BlockState greenMat = ModBlocks.GREEN_COURT_FLOOR.getDefaultState();
 		BlockState blueMat = ModBlocks.BLUE_COURT_FLOOR.getDefaultState();
 		BlockState whiteMat = ModBlocks.WHITE_COURT_FLOOR.getDefaultState();
-		BlockState woodFloor = Blocks.SPRUCE_PLANKS.getDefaultState();
-		BlockState darkWoodFloor = Blocks.DARK_OAK_PLANKS.getDefaultState();
+		BlockState woodFloor = ModBlocks.HALL_WOOD.getDefaultState();
+		BlockState darkWoodFloor = ModBlocks.CYAN_COURT_FLOOR.getDefaultState();
 		BlockState darkWall = Blocks.DEEPSLATE_TILES.getDefaultState();
 		BlockState grayWall = Blocks.GRAY_CONCRETE.getDefaultState();
 		BlockState woodAcoustic = Blocks.STRIPPED_OAK_WOOD.getDefaultState();
@@ -131,8 +99,8 @@ public class BadmintonHallBuilderItem extends Item {
 		BlockState trussBeam = Blocks.SMOOTH_STONE.getDefaultState();
 		BlockState trussWeb = Blocks.IRON_BARS.getDefaultState();
 		BlockState roofPanel = Blocks.GRAY_CONCRETE.getDefaultState();
-		BlockState clerestoryGlass = Blocks.TINTED_GLASS.getDefaultState();
-		BlockState roofSkylight = Blocks.GRAY_STAINED_GLASS.getDefaultState();
+		BlockState clerestoryGlass = Blocks.LIGHT_BLUE_STAINED_GLASS.getDefaultState();
+		BlockState roofSkylight = Blocks.GLASS.getDefaultState();
 		BlockState lightBlock = Blocks.SEA_LANTERN.getDefaultState();
 		BlockState lobbyGlass = Blocks.LIGHT_BLUE_STAINED_GLASS.getDefaultState();
 
@@ -158,7 +126,7 @@ public class BadmintonHallBuilderItem extends Item {
 				} else if (inApron) {
 					floorState = greenMat;
 				} else if (inLobbyTrack) {
-					floorState = (d == 2 || Math.abs(w) == 3) ? darkWoodFloor : Blocks.SMOOTH_QUARTZ.getDefaultState();
+					floorState = (d == 2 || Math.abs(w) == 3) ? darkWoodFloor : woodFloor;
 				} else if (((d + w) & 1) == 0 && Math.abs(w) >= 11 && Math.abs(w) <= 12) {
 					floorState = darkWoodFloor;
 				} else {
@@ -171,7 +139,7 @@ public class BadmintonHallBuilderItem extends Item {
 				}
 
 				if (isFront || isBack || isSide) {
-					boolean frontDoorOpening = isFront && Math.abs(w) <= 2;
+					boolean frontDoorOpening = (isFront || isBack) && Math.abs(w) <= 2;
 					boolean frontLobbyGlass = isFront && Math.abs(w) >= 3 && Math.abs(w) <= 8;
 					boolean cornerOrSteelPost = (isFront || isBack) && (Math.abs(w) == HALF_WIDTH || Math.abs(w) % 6 == 0)
 							|| isSide && (d == 1 || d == DEPTH || (d - 8) % 8 == 0);
@@ -186,10 +154,11 @@ public class BadmintonHallBuilderItem extends Item {
 							ws = steelColumn;
 						} else if (frontLobbyGlass && y >= 1 && y <= 5) {
 							ws = lobbyGlass;
-						} else if (y >= 15 && y <= 18 && !isBack) {
+						} else if (y >= 14 && y <= 19 && (isSide || Math.abs(w) > 6)) {
 							ws = clerestoryGlass;
 						} else if (y <= 3) {
-							ws = darkWall;
+							ws = y == 3 ? Blocks.STRIPPED_SPRUCE_WOOD.getDefaultState()
+									: (Math.abs(w) <= 9 && !isSide ? Blocks.BLUE_WOOL : Blocks.CYAN_TERRACOTTA).getDefaultState();
 						} else if (verticalWoodRib && y <= 14) {
 							ws = woodAcoustic;
 						} else {
@@ -200,7 +169,7 @@ public class BadmintonHallBuilderItem extends Item {
 				}
 
 				boolean mainTruss = (d == 1 || d == DEPTH || d == 8 || d == 16 || d == 24 || d == 32 || d == 40);
-				boolean centerSkylightStrip = !isFront && !isBack && !isSide && Math.abs(w) <= 3 && d >= 10 && d <= 38;
+				boolean centerSkylightStrip = !isFront && !isBack && !isSide && (Math.abs(w) <= 2 || Math.abs(w) >= 12 && Math.abs(w) <= 14) && d >= 3 && d <= 45;
 				BlockState roofState;
 				if (mainTruss || isSide || Math.abs(w) == 11) {
 					roofState = steelColumn;
@@ -236,16 +205,48 @@ public class BadmintonHallBuilderItem extends Item {
 		}
 
 		// 3. 前门玻璃双开入口雨棚与大厅踏步
-		for (int dOut = -1; dOut <= 0; dOut++) {
-			for (int w = -3; w <= 3; w++) {
-				placement.set(offset(base, forward, right, dOut, w, 0), Blocks.SMOOTH_QUARTZ.getDefaultState());
-				placement.set(offset(base, forward, right, dOut, w, 5), steelColumn);
+		// Recess the portals inside the protected footprint. Keep the full approach clear.
+		for (int d : new int[]{1, DEPTH}) {
+			for (int w = -4; w <= 4; w++) {
+				placement.set(offset(base,forward,right,d,w,5), woodAcoustic);
+				placement.set(offset(base,forward,right,d,w,6), Math.abs(w)==4 ? lightBlock : steelColumn);
+				if (Math.abs(w)==3) for (int y=1;y<=4;y++)
+					placement.set(offset(base,forward,right,d,w,y),woodAcoustic);
 			}
 		}
-		placement.set(offset(base, forward, right, 1, -2, 1), Blocks.GLASS_PANE.getDefaultState());
-		placement.set(offset(base, forward, right, 1, 2, 1), Blocks.GLASS_PANE.getDefaultState());
-
-		// 4. 中央 13×25 标准羽毛球场（与 y=0 齐平，四面 >= 4 格纯平缓冲区）
+		for (int d : new int[]{8,16,24,32,40}) {
+			for (int sign : new int[]{-1,1}) {
+				for (int w=11;w<=16;w++) {
+					int y=HEIGHT-3-(w-11)/2;
+					placement.set(offset(base,forward,right,d,sign*w,y),woodAcoustic);
+					for (int k=y+1;k<HEIGHT-1;k++)
+						placement.set(offset(base,forward,right,d,sign*w,k),trussWeb);
+				}
+			}
+		}
+		for (int d=2;d<DEPTH;d++) {
+			for (int sign : new int[]{-1,1}) {
+				placement.set(offset(base,forward,right,d,sign*14,HEIGHT-2),Blocks.STRIPPED_SPRUCE_WOOD.getDefaultState());
+				if ((d%4)==2) placement.set(offset(base,forward,right,d,sign*14,HEIGHT-3),lightBlock);
+			}
+		}
+		// Equipment bays at the far end leave a central exit and clear run-off behind both baselines.
+		for (int sign : new int[]{-1,1}) {
+			for (int w=5;w<=10;w++) {
+				BlockPos rack=offset(base,forward,right,45,sign*w,1);
+				placement.set(rack,Blocks.SPRUCE_PLANKS.getDefaultState());
+				placement.set(rack.up(3),Blocks.DARK_OAK_SLAB.getDefaultState());
+				if (w==5 || w==10) {
+					placement.set(rack.up(),woodAcoustic);
+					placement.set(rack.up(2),woodAcoustic);
+				} else {
+					placement.set(rack.up(),(w==6 ? Blocks.CAULDRON : Blocks.BARREL).getDefaultState());
+					placement.set(rack.up(2),(w==6 ? Blocks.LIGHT_BLUE_STAINED_GLASS : Blocks.WHITE_CARPET).getDefaultState());
+				}
+				placement.set(offset(base,forward,right,43,sign*w,1),
+						Blocks.SPRUCE_STAIRS.getDefaultState().with(StairsBlock.FACING,forward));
+			}
+		}
 		boolean alongX = forward.getAxis() == Direction.Axis.X;
 		BlockPos courtCorePos = offset(base, forward, right, CENTER_DEPTH, 0, 0);
 		BadmintonCourtBlock.placeWholeCourt(world, courtCorePos, alongX, Block.NOTIFY_LISTENERS);
@@ -318,9 +319,9 @@ public class BadmintonHallBuilderItem extends Item {
 		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH - 3, 11, 1);
 		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
 		BlockPos boardPos = boardStand.up();
-		world.setBlockState(boardPos, ModBlocks.SCOREBOARD.getDefaultState()
+		LoadedBlocks.set(world, boardPos, ModBlocks.SCOREBOARD.getDefaultState()
 				.with(ScoreboardBlock.FACING, right.getOpposite()), Block.NOTIFY_ALL);
-		BlockEntity boardBe = world.getBlockEntity(boardPos);
+		BlockEntity boardBe = LoadedBlocks.entity(world, boardPos);
 		if (boardBe instanceof ScoreboardBlockEntity) {
 			((ScoreboardBlockEntity) boardBe).configureForBadminton();
 		}
@@ -347,17 +348,20 @@ public class BadmintonHallBuilderItem extends Item {
 			}
 		}
 
-		// 9. 入口双侧补给箱 & 场边选手装备箱（水瓶/白色毛巾羊毛/球拍/女仆拍/羽毛球/图鉴）
+		// 9. 入口双侧补给箱 & 场边选手装备箱（水瓶/白色毛巾羊毛/球拍/羽毛球/图鉴）
 		for (int wChest : new int[]{-5, 5}) {
 			BlockPos cp = offset(base, forward, right, 3, wChest, 1);
-			world.setBlockState(cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward), Block.NOTIFY_ALL);
-			BlockEntity be = world.getBlockEntity(cp);
+			if (!io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+					world, cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward), Block.NOTIFY_ALL)) {
+				continue;
+			}
+			BlockEntity be = LoadedBlocks.entity(world, cp);
 			if (be instanceof ChestBlockEntity) {
 				ChestBlockEntity chest = (ChestBlockEntity) be;
 				chest.setStack(0, new ItemStack(ModItems.BADMINTON_RACKET, 2));
 				chest.setStack(1, BadmintonRacketItem.dyedStack(0x10B981));
 				chest.setStack(2, BadmintonRacketItem.dyedStack(0xF59E0B));
-				chest.setStack(3, new ItemStack(ModItems.MAID_BADMINTON_RACKET, 4));
+				chest.setStack(3, BadmintonRacketItem.dyedStack(0xEC4899));
 				chest.setStack(4, new ItemStack(ModItems.SHUTTLECOCK, 16));
 				chest.setStack(5, new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
 			}
@@ -366,21 +370,29 @@ public class BadmintonHallBuilderItem extends Item {
 			int wSide = sideIdx == 0 ? -12 : 12;
 			int dSide = sideIdx == 0 ? 13 : 35;
 			BlockPos benchChest = offset(base, forward, right, dSide, wSide, 1);
-			world.setBlockState(benchChest, Blocks.CHEST.getDefaultState()
-					.with(ChestBlock.FACING, wSide < 0 ? right : right.getOpposite()), Block.NOTIFY_ALL);
-			BlockEntity be = world.getBlockEntity(benchChest);
+			if (!io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper.setBlockIfBreakable(
+					world, benchChest, Blocks.CHEST.getDefaultState()
+							.with(ChestBlock.FACING, wSide < 0 ? right : right.getOpposite()), Block.NOTIFY_ALL)) {
+				continue;
+			}
+			BlockEntity be = LoadedBlocks.entity(world, benchChest);
 			if (be instanceof ChestBlockEntity) {
 				ChestBlockEntity chest = (ChestBlockEntity) be;
 				chest.setStack(0, new ItemStack(Items.WHITE_WOOL, 4));
 				chest.setStack(1, new ItemStack(Items.GLASS_BOTTLE, 4));
 				chest.setStack(2, new ItemStack(ModItems.SHUTTLECOCK, 12));
-				chest.setStack(3, new ItemStack(ModItems.MAID_BADMINTON_RACKET, 2));
+				chest.setStack(3, new ItemStack(ModItems.BADMINTON_RACKET, 2));
 			}
 		}
 		placement.finish();
 	}
 
+	public static boolean inside(int depth, int width, int height) {
+		return depth >= 1 && depth <= DEPTH && Math.abs(width) <= HALF_WIDTH && height >= -1 && height <= HEIGHT;
+	}
+
 	private static BlockPos offset(BlockPos base, Direction forward, Direction right, int d, int w, int y) {
+		if (!inside(d,w,y)) throw new IllegalArgumentException("Hall placement outside checked volume");
 		return base.offset(forward, d).offset(right, w).up(y);
 	}
 }

@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.physics;
 
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
@@ -228,7 +229,7 @@ public final class TableGeometry {
 		}
 		TableSpec giant = findGiantTableNear(world, from, 42.0);
 		BlockPos stdAnchor = findStandardTable(world, from);
-		if (stdAnchor == null) {
+		if (stdAnchor == null || !world.isChunkLoaded(stdAnchor)) {
 			return giant;
 		}
 		BlockState stdState = world.getBlockState(stdAnchor);
@@ -244,6 +245,7 @@ public final class TableGeometry {
 		if (world == null || anchor == null) {
 			return true;
 		}
+		if (!world.isChunkLoaded(anchor)) return true;
 		BlockState state = world.getBlockState(anchor);
 		if (state.isOf(ModBlocks.PINGPONG_TABLE)) {
 			return state.get(PingPongTableBlock.ALONG_X);
@@ -439,7 +441,7 @@ public final class TableGeometry {
 			return null;
 		}
 		Box search = player.getBoundingBox().expand(giantArena ? 36.0 : 9.5);
-		List<PingPongBallEntity> balls = world.getEntitiesByClass(PingPongBallEntity.class, search, b -> true);
+		List<PingPongBallEntity> balls = LoadedArea.entities(world, PingPongBallEntity.class, search, b -> true);
 		PingPongBallEntity best = null;
 		double bestScore = Double.MAX_VALUE;
 		Vec3d eye = player.getEyePos();
@@ -478,16 +480,60 @@ public final class TableGeometry {
 		return spec != null ? spec.anchor : null;
 	}
 
-	/** 仅在附近 10 格内扫描标准 3×5 球台方块。 */
+	private static final class StandardTableCacheEntry {
+		final BlockPos tablePos;
+		final long expireTick;
+
+		StandardTableCacheEntry(BlockPos tablePos, long expireTick) {
+			this.tablePos = tablePos;
+			this.expireTick = expireTick;
+		}
+	}
+
+	private static final java.util.Map<World, java.util.concurrent.ConcurrentHashMap<Long, StandardTableCacheEntry>> STANDARD_TABLE_CACHE =
+			java.util.Collections.synchronizedMap(new java.util.WeakHashMap<World, java.util.concurrent.ConcurrentHashMap<Long, StandardTableCacheEntry>>());
+	private static final long STANDARD_TABLE_CACHE_TTL_TICKS = 40L;
+
+	private static long standardCacheKey(BlockPos pos) {
+		return (((long) (pos.getX() >> 3)) << 32) ^ ((pos.getZ() >> 3) & 0xFFFFFFFFL);
+	}
+
+	public static void invalidateStandardTableCache(World world) {
+		if (world != null) {
+			STANDARD_TABLE_CACHE.remove(world);
+		}
+	}
+
+	/** 仅在附近 10 格内扫描标准 3×5 球台方块（带 8×8 区域正/负缓存，避免执拍女仆每 Tick 扫描 3,087 格）。 */
 	public static BlockPos findStandardTable(World world, Vec3d from) {
 		if (world == null || from == null) {
 			return null;
 		}
 		BlockPos origin = BlockPos.ofFloored(from);
+		long key = standardCacheKey(origin);
+		long now = world.getTime();
+		java.util.concurrent.ConcurrentHashMap<Long, StandardTableCacheEntry> cache =
+				STANDARD_TABLE_CACHE.computeIfAbsent(world,
+						w -> new java.util.concurrent.ConcurrentHashMap<Long, StandardTableCacheEntry>());
+		StandardTableCacheEntry cached = cache.get(Long.valueOf(key));
+		if (cached != null && now >= cached.expireTick - STANDARD_TABLE_CACHE_TTL_TICKS && now < cached.expireTick) {
+			if (cached.tablePos == null) {
+				return null;
+			}
+			if (world.isChunkLoaded(cached.tablePos)
+					&& world.getBlockState(cached.tablePos).isOf(ModBlocks.PINGPONG_TABLE)) {
+				double distSq = Vec3d.ofCenter(cached.tablePos).squaredDistanceTo(from);
+				if (distSq <= 14.0 * 14.0) {
+					return cached.tablePos;
+				}
+			}
+		}
+
 		BlockPos best = null;
 		double bestDistance = Double.MAX_VALUE;
 
 		for (BlockPos pos : BlockPos.iterateOutwards(origin, 10, 3, 10)) {
+			if (!world.isChunkLoaded(pos)) continue;
 			BlockState state = world.getBlockState(pos);
 			if (!state.isOf(ModBlocks.PINGPONG_TABLE)) {
 				continue;
@@ -499,6 +545,10 @@ public final class TableGeometry {
 				best = pos.toImmutable();
 			}
 		}
+		if (cache.size() > 512) {
+			cache.clear();
+		}
+		cache.put(Long.valueOf(key), new StandardTableCacheEntry(best, now + STANDARD_TABLE_CACHE_TTL_TICKS));
 		return best;
 	}
 
@@ -507,6 +557,7 @@ public final class TableGeometry {
 		if (world == null || blockPos == null) {
 			return Vec3d.ZERO;
 		}
+		if (!world.isChunkLoaded(blockPos)) return Vec3d.ofCenter(blockPos);
 		BlockState state = world.getBlockState(blockPos);
 		if (state.isOf(ModBlocks.PINGPONG_TABLE)) {
 			return PingPongTableBlock.tableCenter(blockPos, state);

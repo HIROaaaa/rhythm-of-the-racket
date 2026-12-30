@@ -24,11 +24,13 @@ public final class MaidBatRenderer {
 	private MaidBatRenderer() {}
 
 	static MaidBatPose pose(LivingEntity e) {
-		return e instanceof EntityMaid && e.getMainHandStack().isOf(Baseball.BAT) ? MaidBaseballAnimation.bat(e) : null;
+		if (!(e instanceof EntityMaid) || ((EntityMaid) e).isYsmModel()) return null;
+		return e.getMainHandStack().isOf(Baseball.BAT) ? MaidBaseballAnimation.bat(e) : null;
 	}
 
 	public static boolean applies(LivingEntity e, Arm arm, ItemStack stack) {
-		return arm == Arm.RIGHT && e instanceof EntityMaid && stack.isOf(Baseball.BAT) && e.getMainHandStack().isOf(Baseball.BAT);
+		return arm == Arm.RIGHT && e instanceof EntityMaid && !((EntityMaid) e).isYsmModel()
+				&& stack.isOf(Baseball.BAT) && e.getMainHandStack().isOf(Baseball.BAT);
 	}
 
 	private static void chain(MatrixStack m, BedrockPart bone) {

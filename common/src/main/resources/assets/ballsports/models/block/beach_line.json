@@ -1,0 +1,97 @@
+{
+  "textures": {
+    "particle": "minecraft:block/sand",
+    "sand": "minecraft:block/sand",
+    "blue": "minecraft:block/blue_concrete"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#sand",
+          "cullface": "down"
+        },
+        "north": {
+          "texture": "#sand",
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#sand",
+          "cullface": "south"
+        },
+        "east": {
+          "texture": "#sand",
+          "cullface": "east"
+        },
+        "west": {
+          "texture": "#sand",
+          "cullface": "west"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        7
+      ],
+      "faces": {
+        "up": {
+          "texture": "#sand",
+          "cullface": "up"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        7
+      ],
+      "to": [
+        16,
+        16,
+        9
+      ],
+      "faces": {
+        "up": {
+          "texture": "#blue",
+          "cullface": "up"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        9
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "up": {
+          "texture": "#sand",
+          "cullface": "up"
+        }
+      }
+    }
+  ]
+}

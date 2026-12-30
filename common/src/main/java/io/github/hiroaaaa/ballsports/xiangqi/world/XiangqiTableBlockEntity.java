@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
@@ -57,6 +58,11 @@ import net.minecraft.world.World;
  * anti-duplication item escrow, 5-tier AI moves, physical sounds, VFX, and TLM maid voices/subtitles.
  */
 public class XiangqiTableBlockEntity extends BlockEntity {
+    private final io.github.hiroaaaa.ballsports.core.util.PausedTables.Slot parked =
+            new io.github.hiroaaaa.ballsports.core.util.PausedTables.Slot();
+    public final io.github.hiroaaaa.ballsports.core.util.TablePause pause =
+            new io.github.hiroaaaa.ballsports.core.util.TablePause();
+
 
     public static final Identifier ACTION = BallSportsMod.id("xiangqi_action");
     public static final Identifier SYNC = BallSportsMod.id("xiangqi_sync");
@@ -162,6 +168,10 @@ public class XiangqiTableBlockEntity extends BlockEntity {
 
         default void prepareMaidForSeat(ServerWorld world, UUID maidId) {
         }
+
+        default boolean hasNearbyWrongTaskMaid(ServerWorld world, BlockPos tablePos, ServerPlayerEntity requester) {
+            return false;
+        }
     }
 
     public static MaidBridge maidBridge;
@@ -179,14 +189,18 @@ public class XiangqiTableBlockEntity extends BlockEntity {
     private final String[] ownerNames = {"", ""};
     private final UUID[] maids = new UUID[2];
     private final String[] maidNames = {"", ""};
+    /** Bitmask of seats currently managed by entity-free virtual AI during an active match. */
+    private int virtualAiMask;
 
     private ItemStack stake = new ItemStack(Items.EMERALD);
     private boolean playing;
     private boolean vaultLockedClient;
     private boolean recover;
     private boolean firstTick = true;
+    private boolean partFacingsSynced = false;
     private int readyMask;
     private int absentMask;
+    private int undoRequesterSeat = -1;
     private int revision;
     private int voiceSeq;
     private long turnDeadlineTick;
@@ -282,6 +296,18 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         return seat >= 0 && seat < 2 && maids[seat] != null;
     }
 
+    public boolean isVirtualAiSeat(int seat) {
+        return seat >= 0 && seat < 2 && (virtualAiMask & (1 << seat)) != 0 && owners[seat] == null && maids[seat] == null;
+    }
+
+    public boolean isAiSeat(int seat) {
+        return isMaidSeat(seat) || isVirtualAiSeat(seat);
+    }
+
+    public int virtualAiMask() {
+        return virtualAiMask;
+    }
+
     public boolean allMaids() {
         return canStartAllMaids();
     }
@@ -309,6 +335,9 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
         if (owners[seat] != null) {
             return ownerNames[seat] != null && !ownerNames[seat].isEmpty() ? ownerNames[seat] : "Player";
+        }
+        if (isVirtualAiSeat(seat)) {
+            return "AI-" + (seat == 0 ? "R" : "B");
         }
         return "";
     }
@@ -351,7 +380,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         if (!playing || turnDeadlineTick <= 0L) {
             return -1;
         }
-        long rem = Math.max(0L, turnDeadlineTick - nowTick);
+        long rem = Math.max(0L, turnDeadlineTick - pause.time(nowTick));
         return (int) ((rem + 19L) / 20L);
     }
 
@@ -553,6 +582,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
     }
 
     public void broken() {
+        pause.reset();
         if (world instanceof ServerWorld) {
             ServerWorld sw = (ServerWorld) world;
             for (int i = 0; i < 2; i++) {
@@ -571,7 +601,11 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         maids[0] = maids[1] = null;
         maidNames[0] = maidNames[1] = "";
         playing = false;
+        virtualAiMask = 0;
         readyMask = absentMask = drawOfferMask = undoOfferMask = 0;
+        undoRequesterSeat = -1;
+        turnDeadlineTick = 0L;
+        aiThinkAtTick = 0L;
         clearSelectionAndPending();
         voiceSubtitle.clear();
     }
@@ -589,7 +623,8 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             if (XiangqiSeatEntity.mount(this, existing, player)) {
                 absentMask &= ~(1 << existing);
                 ownerNames[existing] = player.getName().getString();
-                seatState.reconcile(owners, playing ? absentMask : 0);
+                updatePause(false);
+                seatState.reconcile(owners, 0);
                 sync();
             }
             return;
@@ -625,6 +660,28 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
     }
 
+    private boolean updatePause(boolean tick) {
+        if (!playing) return false;
+        long now = world.getTime();
+        int missing = io.github.hiroaaaa.ballsports.core.util.TablePause.missing(owners, 2, i -> true, i -> {
+            ServerPlayerEntity p = online(i);
+            return seated(p, i) && !p.isRemoved() && !p.isDisconnected();
+        });
+        long elapsed = pause.update(missing, now, ownerNames);
+        if (elapsed >= 0) {
+            if (turnDeadlineTick > 0) turnDeadlineTick += elapsed;
+            if (aiThinkAtTick > 0) aiThinkAtTick += elapsed;
+            if (maidPlaceAtTick > 0) maidPlaceAtTick += elapsed;
+            if (lastSelectServerTick >= 0) lastSelectServerTick += elapsed;
+            sync();
+        }
+        if (elapsed >= 0 || tick && pause.paused() && now % 40 == 0) {
+            for (int i = 0; i < 2; i++)
+                io.github.hiroaaaa.ballsports.core.util.TablePauseNotice.show(online(i), pause);
+        }
+        return pause.paused();
+    }
+
     void onSeatEmpty(int seat) {
         if (seat < 0 || seat >= 2) return;
         if (owners[seat] != null) {
@@ -638,9 +695,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
         if (id.equals(owners[seat])) {
             if (playing) {
-                absentMask |= (1 << seat);
-                seatState.reconcile(owners, absentMask);
-                sync();
+                updatePause(false);
             } else {
                 owners[seat] = null;
                 ownerNames[seat] = "";
@@ -709,6 +764,9 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             List<MaidRosterEntry> list = maidBridge != null
                     ? maidBridge.scanNearbyMaids(sw, pos, player)
                     : Collections.<MaidRosterEntry>emptyList();
+            if (list.isEmpty() && maidBridge != null && maidBridge.hasNearbyWrongTaskMaid(sw, pos, player)) {
+                player.sendMessage(Text.translatable("message.ballsports.maid.wrong_task_hint"), true);
+            }
             BallSportsServices.PLATFORM.sendToPlayer(player, ROSTER, buf -> {
                 buf.writeBlockPos(pos);
                 int count = Math.min(list.size(), 64);
@@ -733,7 +791,26 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             onOccupantDismounted(seat, player.getUuid());
             return;
         }
-        if (action == ACT_STOP && (playing || vault.locked())) {
+        if (updatePause(false)) {
+            if (action == ACT_STOP) {
+                boolean admin = player.hasPermissionLevel(2);
+                boolean wagerActive = vault.locked();
+                int hostSeat = seatState.host() != null ? seatOf(seatState.host()) : -1;
+                boolean hostMounted = hostSeat >= 0 && seated(online(hostSeat), hostSeat);
+                boolean reqMounted = seat >= 0 && seated(player, seat);
+                boolean allowed = admin
+                        || (wagerActive
+                            ? (isHost(player.getUuid()) && reqMounted)
+                            : (isHost(player.getUuid()) || (!hostMounted && reqMounted)));
+                if (allowed) {
+                    abortAndRefund();
+                } else {
+                    player.sendMessage(Text.translatable("xiangqi.ballsports.host_only"), true);
+                }
+            }
+            return;
+        }
+        if (action == ACT_STOP && (playing || vault.locked() || virtualAiMask != 0)) {
             if (seatState.canStop(player.getUuid(), seat, true, owners,
                     player.isCreative() || player.hasPermissionLevel(2))) {
                 abortAndRefund();
@@ -743,6 +820,10 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             return;
         }
         if (action == ACT_BIND_MAID && !playing && !vault.locked() && targetId != null) {
+            if (!canConfigureTable(player, seat)) {
+                player.sendMessage(Text.translatable("xiangqi.ballsports.host_only"), true);
+                return;
+            }
             if (a >= 0 && a < 2 && maidBridge != null && maidBridge.canBindMaid(sw, targetId, player)) {
                 Entity maidEnt = sw.getEntity(targetId);
                 String name = maidEnt != null ? maidEnt.getDisplayName().getString() : "Maid";
@@ -794,7 +875,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             return;
         }
         if (!playing && action >= ACT_SET_STAKE_BASE && action <= ACT_SET_STAKE_BASE + 8) {
-            if (vault.locked()) return;
+            if (vault.locked() || !canConfigureTable(player, seat)) return;
             ItemStack item = player.getInventory().getStack(action - ACT_SET_STAKE_BASE);
             if (!item.isEmpty() && XiangqiVault.safe(
                     Registries.ITEM.getId(item.getItem()).toString(),
@@ -805,7 +886,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             return;
         }
         if (action == ACT_TOGGLE_SOUNDS || action == ACT_TOGGLE_VOICES) {
-            if (handleRuleAction(action, a)) {
+            if (canAdjustAi(player) && handleRuleAction(action, a)) {
                 sync();
             }
             return;
@@ -817,7 +898,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             }
             return;
         }
-        if (!playing && !vault.locked() && handleRuleAction(action, a)) {
+        if (!playing && !vault.locked() && canConfigureTable(player, seat) && handleRuleAction(action, a)) {
             sync();
             return;
         }
@@ -843,11 +924,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             }
             if (action == ACT_START) {
                 if (seatedHumanCount() == 0) {
-                    if (canStartAllMaids()) {
-                        tryStartMatch(player);
-                    } else {
-                        player.sendMessage(Text.translatable("xiangqi.ballsports.waiting"), true);
-                    }
+                    tryStartMatch(player);
                 } else if (seat >= 0 && (isHost(player.getUuid()) || host() == null)) {
                     tryStartMatch(player);
                 } else {
@@ -917,7 +994,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                 afterMoveApplied(ev);
             }
         } else if (action == ACT_DRAW) {
-            if (isMaidSeat(seat ^ 1)) {
+            if (isAiSeat(seat ^ 1)) {
                 XiangqiMoveEvent ev = board.agreeDraw(playerSide);
                 if (ev != null) afterMoveApplied(ev);
             } else {
@@ -930,18 +1007,24 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                 }
             }
         } else if (action == ACT_UNDO && rules.isUndoEnabled()) {
-            if (isMaidSeat(seat ^ 1)) {
+            if (isAiSeat(seat ^ 1)) {
                 int plies = board.turn() == playerSide ? 2 : 1;
                 XiangqiMoveEvent ev = board.undoPlies(plies, playerSide);
                 if (ev != null) {
                     afterUndoOrDraw(ev);
                 }
             } else {
+                if (undoOfferMask == 0) {
+                    undoRequesterSeat = seat;
+                }
                 undoOfferMask |= (1 << seat);
                 if (undoOfferMask == 3) {
-                    int plies = board.turn() == playerSide ? 2 : 1;
-                    XiangqiMoveEvent ev = board.undoPlies(plies, playerSide);
+                    XiangqiSide requesterSide = undoRequesterSeat >= 0
+                            ? XiangqiSide.byId(undoRequesterSeat) : playerSide;
+                    int plies = board.turn() == requesterSide ? 2 : 1;
+                    XiangqiMoveEvent ev = board.undoPlies(plies, requesterSide);
                     undoOfferMask = 0;
+                    undoRequesterSeat = -1;
                     if (ev != null) {
                         afterUndoOrDraw(ev);
                     }
@@ -950,6 +1033,13 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                 }
             }
         }
+    }
+
+    private boolean canConfigureTable(ServerPlayerEntity player, int seat) {
+        if (player == null) return false;
+        if (player.hasPermissionLevel(2) || player.isCreative()) return true;
+        if (seatedHumanCount() == 0) return canManageAsSpectator(player.getUuid());
+        return seat >= 0 && (isHost(player.getUuid()) || host() == null);
     }
 
     private boolean canAdjustAi(ServerPlayerEntity player) {
@@ -1046,6 +1136,8 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         for (int i = 0; i < 2; i++) {
             if (maids[i] == null || owners[i] != null) continue;
             Entity ent = sw.getEntity(maids[i]);
+            if (!LoadedArea.seat(sw, ent, XiangqiSeatEntity.seatWorldPos(pos,
+                    getCachedState().get(net.minecraft.state.property.Properties.HORIZONTAL_FACING), i))) continue;
             boolean missing = ent == null || !ent.isAlive() || ent.isRemoved();
             if (missing && ++missingMaidChecks[i] < 20) continue;
             missingMaidChecks[i] = 0;
@@ -1065,7 +1157,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
         int humanCount = 0;
         for (int i = 0; i < 2; i++) {
-            if (occupant(i) == null || (maids[i] != null && !seated(((ServerWorld) world).getEntity(maids[i]), i))) {
+            if (maids[i] != null && !seated(((ServerWorld) world).getEntity(maids[i]), i)) {
                 requester.sendMessage(Text.translatable("xiangqi.ballsports.waiting"), true);
                 return;
             }
@@ -1077,6 +1169,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                 humanCount++;
             }
         }
+        int pendingVirtualAi = XiangqiSeats.planVirtualAiFill(owners, maids);
         if (rules.isSwapSides()) {
             for (int i = 0; i < 2; i++) {
                 if (maids[i] != null && !seatClear(((ServerWorld) world).getEntity(maids[i]), 1-i)) {
@@ -1088,6 +1181,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             XiangqiSeats.swapStrings(ownerNames, 0, 1);
             XiangqiSeats.swap(maids, 0, 1);
             XiangqiSeats.swapStrings(maidNames, 0, 1);
+            pendingVirtualAi = XiangqiSeats.swapBits(pendingVirtualAi, 0, 1);
             bindings().swapSeats(pos, 0, 1);
             ServerWorld sw = (ServerWorld) world;
             if (occupant(0) != null) XiangqiSeatEntity.relocate(this, 0, sw.getEntity(occupant(0)));
@@ -1098,9 +1192,11 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             requester.sendMessage(Text.translatable("xiangqi.ballsports.deposit_failed"), true);
             return;
         }
+        virtualAiMask = pendingVirtualAi;
         board.resetStandard();
         playing = true;
         readyMask = absentMask = drawOfferMask = undoOfferMask = 0;
+        undoRequesterSeat = -1;
         clearSelectionAndPending();
         gestureSeat = -1;
         lastMovedPiece = XiangqiPiece.EMPTY;
@@ -1131,6 +1227,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
     private void afterMoveApplied(XiangqiMoveEvent ev) {
         drawOfferMask = 0;
         undoOfferMask = 0;
+        undoRequesterSeat = -1;
         if (ev.movedPiece != XiangqiPiece.EMPTY) {
             moveSeq++;
             lastMovedPiece = ev.movedPiece;
@@ -1141,8 +1238,10 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         emitVfx(ev);
         emitVoice(ev);
         dispatchEvent(ev);
+        grantXiangqiAdvancements(ev);
         if (!board.isOngoing()) {
             playing = false;
+            virtualAiMask = 0;
             turnDeadlineTick = 0L;
             aiThinkAtTick = 0L;
             if (vault.isPlaying()) {
@@ -1153,6 +1252,42 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             resetTurnClocks();
         }
         sync();
+    }
+
+    private ServerPlayerEntity advPlayer(int seat) {
+        if (seat < 0 || seat >= 2 || owners[seat] == null || !(world instanceof ServerWorld)) {
+            return null;
+        }
+        ServerWorld sw = (ServerWorld) world;
+        return sw.getServer() == null ? null : sw.getServer().getPlayerManager().getPlayer(owners[seat]);
+    }
+
+    private void grantXiangqiAdvancements(XiangqiMoveEvent ev) {
+        if (!(world instanceof ServerWorld)) {
+            return;
+        }
+        if (ev.hasTag(XiangqiMoveEvent.Type.CHECK) && ev.actor != null) {
+            ServerPlayerEntity actor = advPlayer(ev.actor.id);
+            if (actor != null) {
+                io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(actor, "xiangqi_check");
+            }
+        }
+        if (!board.isOngoing()) {
+            if (board.winner() != null) {
+                ServerPlayerEntity winner = advPlayer(board.winner().id);
+                if (winner != null) {
+                    io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(winner, "xiangqi_win");
+                }
+            }
+            if (isMaidSeat(0) || isMaidSeat(1)) {
+                for (int s = 0; s < 2; s++) {
+                    ServerPlayerEntity player = advPlayer(s);
+                    if (player != null) {
+                        io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements.grant(player, "maid_sparring");
+                    }
+                }
+            }
+        }
     }
 
     private void emitMoveSounds(XiangqiMoveEvent ev) {
@@ -1214,7 +1349,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             return;
         }
         XiangqiVoiceRouter.Selection sel = XiangqiVoiceRouter.route(ev, isMaidSeat(0), isMaidSeat(1));
-        if (sel == null) {
+        if (sel == null || isVirtualAiSeat(sel.seat)) {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
@@ -1227,40 +1362,56 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         if (!voiceTracker.tryAcquire(sel.voice, now)) {
             return;
         }
+        List<UUID> seatedIds = new ArrayList<UUID>(2);
+        for (int i = 0; i < 2; i++) {
+            if (owners[i] != null) seatedIds.add(owners[i]);
+        }
+        int baseCd = sel.voice.priority() >= XiangqiVoice.HIGH
+                ? XiangqiVoice.HIGH_COOLDOWN_TICKS : XiangqiVoice.NORMAL_COOLDOWN_TICKS;
+        java.util.Set<UUID> allowed = io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.selectRecipients(
+                sw, maidEnt, seatedIds, XiangqiVoice.HEARING_RADIUS, sel.voice.priority(), baseCd);
+        if (allowed.isEmpty()) {
+            return;
+        }
         String speaker = maidNames[sel.seat] != null && !maidNames[sel.seat].isEmpty()
                 ? maidNames[sel.seat]
-                : maidEnt.getDisplayName().getString();
-        XiangqiVoice.playNative(sw, maidEnt, sel.voice, XiangqiVoice.HEARING_RADIUS);
+                : io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.maidDisplayName(maidEnt);
+        XiangqiVoice.playNativeForRecipients(sw, maidEnt, sel.voice, XiangqiVoice.HEARING_RADIUS, allowed);
 
         final int seq = ++voiceSeq;
         voiceSubtitle.push(seq, sel.seat, speaker, sel.voice, now);
 
+        final int speakerEntityId = maidEnt.getId();
         // Seated players see only the HUD subtitle strip; nearby non-seated spectators see formatted chat lines
         for (int i = 0; i < 2; i++) {
             ServerPlayerEntity seatedPlayer = online(i);
-            if (seatedPlayer != null) {
+            if (seatedPlayer != null && allowed.contains(seatedPlayer.getUuid())) {
                 BallSportsServices.PLATFORM.sendToPlayer(seatedPlayer, VOICE, buf -> {
                     buf.writeBlockPos(pos);
                     buf.writeInt(seq);
                     buf.writeByte(sel.seat);
                     buf.writeString(speaker);
                     buf.writeByte(sel.voice.ordinal());
+                    buf.writeInt(speakerEntityId);
                 });
             }
         }
 
         Map<UUID, Double> distMap = new HashMap<UUID, Double>();
         for (ServerPlayerEntity p : sw.getPlayers()) {
+            if (!allowed.contains(p.getUuid())) continue;
             distMap.put(p.getUuid(), Double.valueOf(
                     p.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D)));
         }
         List<UUID> spectators = XiangqiVoice.selectSpectatorRecipients(distMap, owners, XiangqiVoice.HEARING_RADIUS);
         if (!spectators.isEmpty()) {
-            Text chat = XiangqiVoice.spectatorChat(speaker, sel.voice);
             for (UUID sid : spectators) {
                 ServerPlayerEntity sp = sw.getServer().getPlayerManager().getPlayer(sid);
                 if (sp != null) {
-                    sp.sendMessage(chat, false);
+                    io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.sendToPlayer(
+                            sp, speaker, sel.voice.translationKey(), speakerEntityId,
+                            io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.KIND_SPECTATOR_CHAT,
+                            "xiangqi.ballsports.voice_chat_prefix");
                 }
             }
         }
@@ -1272,7 +1423,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         int sec = rules.getTurnTimeSeconds();
         turnDeadlineTick = sec > 0 ? now + sec * 20L : 0L;
         int activeSeat = board.turn().id;
-        aiThinkAtTick = isMaidSeat(activeSeat) ? now + rules.maidSpeed().delayTicks(RANDOM) : 0L;
+        aiThinkAtTick = isAiSeat(activeSeat) ? now + rules.maidSpeed().delayTicks(RANDOM) : 0L;
     }
 
     private void dispatchEvent(XiangqiMoveEvent ev) {
@@ -1282,13 +1433,21 @@ public class XiangqiTableBlockEntity extends BlockEntity {
     }
 
     private void abortAndRefund() {
+        pause.reset();
         playing = false;
+        virtualAiMask = 0;
         readyMask = absentMask = drawOfferMask = undoOfferMask = 0;
+        undoRequesterSeat = -1;
         clearSelectionAndPending();
         gestureSeat = -1;
+        lastMovedPiece = XiangqiPiece.EMPTY;
+        lastCapturedPiece = XiangqiPiece.EMPTY;
+        lastWasCannon = false;
         turnDeadlineTick = 0L;
         aiThinkAtTick = 0L;
+        voiceTracker.reset();
         voiceSubtitle.clear();
+        board.resetStandard();
         deliver(vault.refund());
     }
 
@@ -1315,26 +1474,36 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         sync();
     }
 
+    @Override public void markRemoved() {
+        if (pause.paused()) parked.park(this);
+        super.markRemoved();
+    }
+
     public static void serverTick(World world, BlockPos pos, BlockState state, XiangqiTableBlockEntity table) {
         if (!(world instanceof ServerWorld)) {
             return;
         }
         ServerWorld sw = (ServerWorld) world;
-        if (table.firstTick) {
-            XiangqiTableBlock.placeParts(world, pos);
+        if (!world.isChunkLoaded(pos)) return;
+        if (table.parked.restore((ServerWorld) world, table)) return;
+        if ((table.firstTick || !table.partFacingsSynced)
+                && LoadedArea.loaded(world, new net.minecraft.util.math.Box(pos).expand(1,0,1))) {
+            if (table.firstTick) {
+                XiangqiTableBlock.placeParts(world, pos);
+                table.firstTick = false;
+            }
             XiangqiTableBlock.syncPartFacings(world, pos, state);
-            table.firstTick = false;
-        }
-        if (sw.getTime() % 20 == 0) {
-            XiangqiTableBlock.syncPartFacings(world, pos, state);
+            table.partFacingsSynced = true;
         }
         if (table.recover) {
             table.recover = false;
             table.abortAndRefund();
             return;
         }
+        if (XiangqiIdle.canSleep(table.playing, table.maids, table.owners)) return;
+        if (table.updatePause(true)) return;
         // Keep bound maids mounted cleanly onto their seat
-        if (sw.getTime() % 5 == 0) {
+        if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(sw.getTime(), pos, 5)) {
             boolean dirty = false;
             for (int i = 0; i < 2; i++) {
                 if (table.maids[i] == null) continue;
@@ -1352,7 +1521,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             }
         }
         if (!table.playing || !table.board.isOngoing()) {
-            if (!table.playing && sw.getTime() % 10 == 0) {
+            if (!table.playing && io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(sw.getTime(), pos, 10)) {
                 boolean removed = false;
                 for (int i = 0; i < 2; i++) {
                     if (table.owners[i] != null && !table.mounted(table.online(i))) {
@@ -1369,17 +1538,20 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         long now = sw.getTime();
         int activeSeat = table.board.turn().id;
         if (table.maids[activeSeat] != null && !table.seated(sw.getEntity(table.maids[activeSeat]), activeSeat)) return;
-        if (table.isMaidSeat(activeSeat)) {
-            if (maidBridge != null && now % 8 == 0) {
+        if (table.isAiSeat(activeSeat)) {
+            if (table.maids[activeSeat] != null && maidBridge != null && now % 8 == 0) {
                 maidBridge.onMaidThink(sw, table.maids[activeSeat], pos);
             }
             if (table.pendingMaidMove == null && table.aiThinkAtTick > 0L && now >= table.aiThinkAtTick) {
+                if (!io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.tryAcquireHeavyAiSlot(now)) {
+                    return;
+                }
                 XiangqiAi.SearchResult res = XiangqiAi.search(table.board, table.rules.maidDifficulty(), RANDOM);
                 if (res != null) {
                     table.pendingMaidMove = res;
                     table.maidPlaceAtTick = now + MAID_LIFT_PREVIEW_TICKS;
                     table.selectPiece(activeSeat, res.fromCol, res.fromRow);
-                    if (maidBridge != null) {
+                    if (table.maids[activeSeat] != null && maidBridge != null) {
                         maidBridge.onMaidLiftPiece(sw, table.maids[activeSeat], pos, res.fromCol, res.fromRow);
                     }
                     table.emitSound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON, 0.38F, 1.35F);
@@ -1394,7 +1566,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                         res.fromCol, res.fromRow, res.toCol, res.toRow, res.goodMove, table.rules);
                 if (ev != null) {
                     table.recordPlaceGesture(activeSeat, res.toCol, res.toRow);
-                    if (maidBridge != null) {
+                    if (table.maids[activeSeat] != null && maidBridge != null) {
                         maidBridge.onMaidMoveArm(sw, table.maids[activeSeat], pos, res.toCol, res.toRow);
                     }
                     table.afterMoveApplied(ev);
@@ -1417,7 +1589,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         revision++;
         markDirty();
         if (world != null) {
-            world.updateListeners(pos, getCachedState(), getCachedState(), 3);
+            io.github.hiroaaaa.ballsports.core.BlockEntitySync.send(this);
         }
     }
 
@@ -1429,6 +1601,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
     @Override
     protected void writeNbt(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
         super.writeNbt(tag, lookup);
+        if (pause.paused()) parked.write(tag);
         rules.write(tag);
         board.writeNbt(tag);
         vault.write(tag);
@@ -1436,6 +1609,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         tag.put("xqStake", stake.encode(lookup));
         tag.putBoolean("xqPlaying", playing);
         tag.putInt("xqReady", readyMask);
+        tag.putInt("xqVirtualAi", virtualAiMask);
         for (int i = 0; i < 2; i++) {
             if (owners[i] != null) tag.putUuid("xqOwner" + i, owners[i]);
             if (ownerNames[i] != null && !ownerNames[i].isEmpty()) tag.putString("xqOwnerName" + i, ownerNames[i]);
@@ -1448,6 +1622,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
     @Override
     protected void readNbt(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
         super.readNbt(tag, lookup);
+        parked.read(tag);
         rules.read(tag);
         if (!rules.isVoices()) {
             voiceSubtitle.clear();
@@ -1478,8 +1653,11 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             seatState.setHost(tag.containsUuid("xqHost") ? tag.getUuid("xqHost") : null);
         }
         readyMask = tag.getInt("xqReady");
+        virtualAiMask = tag.getInt("xqVirtualAi");
         drawOfferMask = tag.getInt("xqDrawOffer");
         undoOfferMask = tag.getInt("xqUndoOffer");
+        undoRequesterSeat = undoOfferMask == 1 ? 0 : (undoOfferMask == 2 ? 1 : -1);
+        pause.receive(tag.getString("waiting"), tag.getLong("pausedAt"));
         turnDeadlineTick = tag.getLong("xqDeadline");
         if (tag.contains("xqRevision")) {
             revision = tag.getInt("xqRevision");
@@ -1527,8 +1705,11 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         tag.putBoolean("xqPlaying", playing);
         tag.putBoolean("xqVaultLocked", vault.locked());
         tag.putInt("xqReady", readyMask);
+        tag.putInt("xqVirtualAi", virtualAiMask);
         tag.putInt("xqDrawOffer", drawOfferMask);
         tag.putInt("xqUndoOffer", undoOfferMask);
+        tag.putString("waiting", pause.waiting());
+        tag.putLong("pausedAt", pause.time(0));
         tag.putLong("xqDeadline", turnDeadlineTick);
         tag.putInt("xqRevision", revision);
         tag.putInt("xqMoveSeq", moveSeq);

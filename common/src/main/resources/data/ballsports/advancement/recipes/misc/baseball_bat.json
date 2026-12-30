@@ -1,0 +1,34 @@
+{
+	"parent": "minecraft:recipes/root",
+	"criteria": {
+		"has_stick": {
+			"trigger": "minecraft:inventory_changed",
+			"conditions": {
+				"items": [
+					{
+						"items": [
+							"minecraft:stick"
+						]
+					}
+				]
+			}
+		},
+		"has_the_recipe": {
+			"trigger": "minecraft:recipe_unlocked",
+			"conditions": {
+				"recipe": "ballsports:baseball_bat"
+			}
+		}
+	},
+	"requirements": [
+		[
+			"has_the_recipe",
+			"has_stick"
+		]
+	],
+	"rewards": {
+		"recipes": [
+			"ballsports:baseball_bat"
+		]
+	}
+}

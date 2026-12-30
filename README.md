@@ -1,8 +1,8 @@
 # 方庭球韵（Rhythm of the Racket）
 
-**方庭球韵** 是一款为 Minecraft 带来丰富球类运动、桌游棋牌与车万女仆互动的休闲娱乐模组，无论是单人休闲还是与好友、女仆同台切磋，都能在方块世界里随时开局（当前最新正式版：**1.2.0**）。
+**方庭球韵** 是一款为 Minecraft 带来丰富球类运动、桌游棋牌与车万女仆互动的休闲娱乐模组，无论是单人休闲还是与好友、女仆同台切磋，都能在方块世界里随时开局。
 
-> **Rhythm of the Racket** is a casual Minecraft mod packed with sports, tabletop board & card games, and optional Touhou Little Maid interactions. Play solo, with friends, or alongside maids—no extra dependencies required.
+> **Rhythm of the Racket** is a casual Minecraft mod packed with sports, tabletop board & card games, carnival minigames, and optional Touhou Little Maid interactions. Play solo, with friends, or alongside maids—no extra dependencies required.
 
 ---
 
@@ -23,6 +23,8 @@
 - **大富翁**：买地收租、建设地产、观察星路走向，节奏明快易上手。
 - **星辉派对**：集合 **13 款随机小游戏** 的欢乐派对桌游，支持随机轮换与随机组队。
 
+### 嘉年华玩法（1.3.0 开发中 / 新增）
+- **打地鼠**：新增趣味街机打地鼠与双人 PK 摊位，带来轻松解压的反应小游戏体验，后续还将继续加入更多嘉年华内容。
 
 ### 特色体验
 - **一键快捷建造场馆**：放置建造核心即可生成配套球馆与棋牌室，并支持建造前 3D 预览。

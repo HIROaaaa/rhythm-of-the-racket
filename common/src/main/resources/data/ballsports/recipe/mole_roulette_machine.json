@@ -1,0 +1,18 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern": [
+		"RBR",
+		"PGP",
+		"PWP"
+	],
+	"key": {
+		"R": { "item": "minecraft:redstone" },
+		"B": { "item": "minecraft:bell" },
+		"P": { "tag": "minecraft:planks" },
+		"G": { "item": "minecraft:green_carpet" },
+		"W": { "item": "minecraft:orange_wool" }
+	},
+	"result": {
+		"id": "ballsports:mole_roulette_machine"
+	}
+}

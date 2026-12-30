@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
@@ -52,6 +53,7 @@ public final class ScoreboardMatchRegistry {
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> maidBadmintonTaskChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> lunaticMaidChecker;
 	private static volatile Predicate<net.minecraft.entity.mob.MobEntity> godlikeMaidChecker;
+	private static volatile Predicate<net.minecraft.entity.Entity> maidEntityChecker;
 	private static volatile MaidMatchBallBridge maidBallBridge;
 	private static volatile MaidVenueBreakBridge maidVenueBreakBridge;
 
@@ -95,6 +97,10 @@ public final class ScoreboardMatchRegistry {
 		maidBadmintonTaskChecker = badmintonTaskChecker;
 	}
 
+	public static void registerMaidEntityHook(Predicate<net.minecraft.entity.Entity> entityChecker) {
+		maidEntityChecker = entityChecker;
+	}
+
 	public static void registerMaidMatchBallBridge(MaidMatchBallBridge bridge) {
 		maidBallBridge = bridge;
 	}
@@ -107,6 +113,29 @@ public final class ScoreboardMatchRegistry {
 	 * 乒乓球台/大型球台/羽毛球场地被拆除时：立刻中止受影响的记分赛，并将场地周边正在参赛或打球的女仆就地锚定，
 	 * 严禁因为场地消失而触发车万女仆的远距 Home/Owner 瞬移。
 	 */
+	public static ScoreboardBlockEntity activeVolleyCourt(World world, Vec3d center) {
+		if (!(world instanceof ServerWorld)) return null;
+		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
+			if (board.getWorld() == world && !board.isRemoved() && board.isVolley() && board.isMatchActiveOrIntermission()
+					&& board.volley.owns((ServerWorld)world, center)) return board;
+		}
+		return null;
+	}
+
+	public static void clearHockeyPuckReference(World world, UUID puckId) {
+		if (world == null || puckId == null) return;
+		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
+			if (board != null && !board.isRemoved() && board.getWorld() == world && board.isHockey()) {
+				board.clearHockeyPuckIfMatches(puckId);
+			}
+		}
+	}
+
+	public static void closeVolleyCourt(World world, Vec3d center) {
+		ScoreboardBlockEntity board = activeVolleyCourt(world,center);
+		if (board != null) board.resetMatch();
+	}
+
 	public static void notifyVenueBroken(World world, Vec3d venueCenter, double radius) {
 		if (!(world instanceof ServerWorld) || venueCenter == null) {
 			return;
@@ -114,7 +143,7 @@ public final class ScoreboardMatchRegistry {
 		ServerWorld sw = (ServerWorld) world;
 		double maxSq = (radius + 14.0) * (radius + 14.0);
 		for (ScoreboardBlockEntity board : SERVER_BOARDS) {
-			if (board.isRemoved() || board.isBilliardsMode() || board.getWorld() != sw || !board.isMatchActiveOrIntermission()) {
+			if (board.isRemoved() || board.isBilliardsMode() || board.hasTeamLineup() || board.getWorld() != sw || !board.isMatchActiveOrIntermission()) {
 				continue;
 			}
 			if (Vec3d.ofCenter(board.getPos()).squaredDistanceTo(venueCenter) <= maxSq) {
@@ -245,6 +274,12 @@ public final class ScoreboardMatchRegistry {
 		return checker != null && checker.test(mob);
 	}
 
+	/** 软依赖安全的女仆实体判定；未安装 TLM 时始终返回 false。 */
+	public static boolean isMaidEntity(net.minecraft.entity.Entity entity) {
+		Predicate<net.minecraft.entity.Entity> checker = maidEntityChecker;
+		return checker != null && entity != null && checker.test(entity);
+	}
+
 	public static void notifyPlayerDisconnect(net.minecraft.server.MinecraftServer server,
 											  net.minecraft.server.network.ServerPlayerEntity player) {
 		if (player == null) {
@@ -279,6 +314,31 @@ public final class ScoreboardMatchRegistry {
 		CLIENT_BOARDS.clear();
 	}
 
+	public static void onPlayerDisconnect(UUID playerUuid) {
+		if (playerUuid == null) {
+			return;
+		}
+		PARTICIPANT_STAMINA.remove(playerUuid);
+		CELEBRATING_ENTITIES.remove(playerUuid);
+		PENDING_MAID_SMASH_RESET.remove(playerUuid);
+	}
+
+	public static void onWorldUnload(ServerWorld world) {
+		if (world == null) {
+			return;
+		}
+		SERVER_BOARDS.removeIf(b -> b == null || b.isRemoved() || b.getWorld() == world);
+		FREE_PLAY_DOUBLES.clear();
+	}
+
+	public static void onServerStopping() {
+		SERVER_BOARDS.clear();
+		PENDING_MAID_SMASH_RESET.clear();
+		PARTICIPANT_STAMINA.clear();
+		FREE_PLAY_DOUBLES.clear();
+		CELEBRATING_ENTITIES.clear();
+	}
+
 	public static void tickServer(net.minecraft.server.MinecraftServer server) {
 		if (server == null) {
 			return;
@@ -299,23 +359,42 @@ public final class ScoreboardMatchRegistry {
 
 	/** 查找绑定到指定世界坐标附近球台的一块记分牌（优先正在比赛或间歇中的记分牌）。 */
 	public static ScoreboardBlockEntity findBoardNear(World world, Vec3d pos) {
+		return findBoardNear(world, pos, null);
+	}
+
+	private static ScoreboardBlockEntity findBoardNear(World world, Vec3d pos, SportType sport) {
 		if (world == null || pos == null) {
 			return null;
 		}
 		Set<ScoreboardBlockEntity> set = world.isClient ? CLIENT_BOARDS : SERVER_BOARDS;
-		boolean giantArea = TableGeometry.findGiantTableNear(world, pos, 32.0) != null;
-		boolean badmintonArea = !giantArea && BadmintonCourtGeometry.findCourtSpec(world, pos) != null;
-		double maxDistSq = giantArea ? GIANT_BIND_DISTANCE_SQ : (badmintonArea ? (34.0 * 34.0) : MAX_BIND_DISTANCE_SQ);
+		if (set.isEmpty()) {
+			return null;
+		}
+		Boolean giantAreaCached = null;
 		ScoreboardBlockEntity bestPlaying = null;
 		double bestPlayingDist = Double.MAX_VALUE;
 		ScoreboardBlockEntity bestAny = null;
 		double bestAnyDist = Double.MAX_VALUE;
 
 		for (ScoreboardBlockEntity board : set) {
-			if (board.isRemoved() || board.isBilliardsMode() || board.getWorld() != world) {
+			if (board.isRemoved() || board.isBilliardsMode() || board.hasTeamLineup() || board.getWorld() != world
+					|| (sport != null && board.getSportType() != sport)) {
 				continue;
 			}
-			double dSq = Vec3d.ofCenter(board.getPos()).squaredDistanceTo(pos);
+			double dSq = board.getPos().getSquaredDistance(pos);
+			double maxDistSq;
+			if (board.isBadmintonMode()) {
+				maxDistSq = 34.0 * 34.0;
+			} else if (dSq <= MAX_BIND_DISTANCE_SQ) {
+				maxDistSq = MAX_BIND_DISTANCE_SQ;
+			} else if (dSq <= GIANT_BIND_DISTANCE_SQ) {
+				if (giantAreaCached == null) {
+					giantAreaCached = Boolean.valueOf(TableGeometry.findGiantTableNear(world, pos, 32.0) != null);
+				}
+				maxDistSq = giantAreaCached.booleanValue() ? GIANT_BIND_DISTANCE_SQ : MAX_BIND_DISTANCE_SQ;
+			} else {
+				continue;
+			}
 			if (dSq > maxDistSq) {
 				continue;
 			}
@@ -332,10 +411,46 @@ public final class ScoreboardMatchRegistry {
 		return bestPlaying != null ? bestPlaying : bestAny;
 	}
 
+	/** Finds the nearest soccer-configured ScoreboardBlockEntity within radius blocks. */
+	public static ScoreboardBlockEntity findSoccerBoardNear(World world, Vec3d pos, double radius) {
+		if (world == null || pos == null) {
+			return null;
+		}
+		Set<ScoreboardBlockEntity> set = world.isClient ? CLIENT_BOARDS : SERVER_BOARDS;
+		double maxSq = radius * radius;
+		ScoreboardBlockEntity best = null;
+		double bestDist = Double.MAX_VALUE;
+		for (ScoreboardBlockEntity board : set) {
+			if (board.isRemoved() || board.getWorld() != world || !board.isSoccerMode()) {
+				continue;
+			}
+			double dSq = board.getPos().getSquaredDistance(pos);
+			if (dSq <= maxSq && dSq < bestDist) {
+				bestDist = dSq;
+				best = board;
+			}
+		}
+		return best;
+	}
+
 	/** 寻找距离指定位置最近、正在进行比赛或处于换边间歇的记分牌（未开赛/已结束返回 null）。 */
 	public static ScoreboardBlockEntity findActiveMatchNear(World world, Vec3d pos) {
-		ScoreboardBlockEntity board = findBoardNear(world, pos);
+		return findActiveMatchNear(world, pos, null);
+	}
+
+	public static ScoreboardBlockEntity findActiveMatchNear(World world, Vec3d pos, SportType sport) {
+		ScoreboardBlockEntity board = findBoardNear(world, pos, sport);
 		return (board != null && board.isMatchActiveOrIntermission()) ? board : null;
+	}
+
+	/** A match ball must never fall back to a different board or a new match at the same position. */
+	public static ScoreboardBlockEntity findRallyBoard(World world, Vec3d pos, SportType sport,
+			boolean matchBall, BlockPos boardPos, UUID session, UUID thrower) {
+		ScoreboardBlockEntity board = getLoadedActiveBoard(world, boardPos, session);
+		if (board != null && board.getSportType() == sport) return board;
+		if (matchBall) return null;
+		board = findActiveMatchNear(world, pos, sport);
+		return board != null && board.isParticipant(thrower) ? board : null;
 	}
 
 	public static Set<ScoreboardBlockEntity> trackedClientBoards() {
@@ -424,8 +539,7 @@ public final class ScoreboardMatchRegistry {
 		}
 		if ("doubles_serve_court".equals(reasonKey) && ball.getWorld() instanceof net.minecraft.server.world.ServerWorld) {
 			net.minecraft.util.math.Box msgBox = net.minecraft.util.math.Box.of(ref, 28.0, 14.0, 28.0);
-			for (PlayerEntity p : ((net.minecraft.server.world.ServerWorld) ball.getWorld())
-					.getEntitiesByClass(PlayerEntity.class, msgBox, e -> !e.isSpectator())) {
+			for (PlayerEntity p : LoadedArea.entities(((net.minecraft.server.world.ServerWorld) ball.getWorld()), PlayerEntity.class, msgBox, e -> !e.isSpectator())) {
 				p.sendMessage(net.minecraft.text.Text.translatable("message.ballsports.scoreboard.doubles_serve_court")
 						.formatted(net.minecraft.util.Formatting.RED), false);
 			}
@@ -441,26 +555,19 @@ public final class ScoreboardMatchRegistry {
 	 * 因此采用四级回退策略：击球时记录的记分牌 → 球台中心附近 → 球附近 → 同世界最近的、且参赛者与这颗球有关的进行中比赛。</p>
 	 */
 	private static ScoreboardBlockEntity findJudgeBoard(PingPongBallEntity ball, Vec3d ref) {
-		// ① 击球时记下的那块记分牌（最可靠：与球最后飞到哪里无关）
-		if (ball.getMatchBoardPos() != null && ball.getWorld() instanceof net.minecraft.server.world.ServerWorld) {
-			net.minecraft.block.entity.BlockEntity be =
-					ball.getWorld().getBlockEntity(ball.getMatchBoardPos());
-			if (be instanceof ScoreboardBlockEntity
-					&& ((ScoreboardBlockEntity) be).getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
-				return (ScoreboardBlockEntity) be;
-			}
-		}
+		ScoreboardBlockEntity bound = ball.rallyBoard();
+		if (ball.isMatchBall() || bound != null) return bound;
 		// ② 球台中心附近（常规情况）
-		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref);
+		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref, SportType.PINGPONG);
 		if (board == null) {
 			// ③ 球自己附近
-			board = findActiveMatchNear(ball.getWorld(), ball.getPos());
+			board = findActiveMatchNear(ball.getWorld(), ball.getPos(), SportType.PINGPONG);
 		}
 		if (board == null) {
 			double best = Double.MAX_VALUE;
 			for (ScoreboardBlockEntity candidate : SERVER_BOARDS) {
 				if (candidate.isRemoved() || candidate.getWorld() != ball.getWorld()
-						|| candidate.isBilliardsMode() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
+						|| !candidate.getSportType().isPingPong() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
 					continue;
 				}
 				if (!candidate.isParticipant(ball.getLastHitterUuid())
@@ -492,9 +599,7 @@ public final class ScoreboardMatchRegistry {
 		if (ball == null || ball.getWorld().isClient) {
 			return;
 		}
-		BlockPos tablePos = TableGeometry.findTable(ball.getWorld(), ball.getPos());
-		Vec3d ref = tablePos != null ? TableGeometry.centerOf(ball.getWorld(), tablePos) : ball.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref);
+		ScoreboardBlockEntity board = ball.rallyBoard();
 		if (board != null) {
 			board.reportLet(ball.getUuid());
 		}
@@ -505,17 +610,15 @@ public final class ScoreboardMatchRegistry {
 		if (ball == null || ball.getWorld().isClient) {
 			return false;
 		}
-		BlockPos tablePos = TableGeometry.findTable(ball.getWorld(), ball.getPos());
-		Vec3d ref = tablePos != null ? TableGeometry.centerOf(ball.getWorld(), tablePos) : ball.getPos();
-		return findActiveMatchNear(ball.getWorld(), ref) != null;
+		return ball.rallyBoard() != null;
 	}
 
 	/** 若记分赛处于换边间歇或发球人不是当前发球权拥有者，返回 false 并给出 ActionBar 提示。 */
-	public static boolean checkServeAllowed(PlayerEntity player, Vec3d tableRef) {
+	public static boolean checkServeAllowed(PlayerEntity player, Vec3d tableRef, SportType sport) {
 		if (player == null || player.getWorld().isClient) {
 			return true;
 		}
-		ScoreboardBlockEntity board = findActiveMatchNear(player.getWorld(), tableRef);
+		ScoreboardBlockEntity board = findActiveMatchNear(player.getWorld(), tableRef, sport);
 		if (board == null) {
 			return true;
 		}
@@ -572,7 +675,7 @@ public final class ScoreboardMatchRegistry {
 			}
 		} else if (board.isDoublesMode()) {
 			BlockPos tablePos = TableGeometry.findTable(player.getWorld(), player.getPos());
-			if (tablePos != null) {
+			if (tablePos != null && player.getWorld().isChunkLoaded(tablePos)) {
 				net.minecraft.block.BlockState st = player.getWorld().getBlockState(tablePos);
 				boolean alongX = !st.isOf(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.PINGPONG_TABLE)
 						|| st.get(io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock.ALONG_X);
@@ -602,7 +705,7 @@ public final class ScoreboardMatchRegistry {
 		}
 		BlockPos tablePos = TableGeometry.findTable(world, ballPos);
 		Vec3d ref = tablePos != null ? TableGeometry.centerOf(world, tablePos) : ballPos;
-		ScoreboardBlockEntity board = findActiveMatchNear(world, ref);
+		ScoreboardBlockEntity board = findActiveMatchNear(world, ref, SportType.PINGPONG);
 		if (board == null) {
 			return null;
 		}
@@ -624,7 +727,7 @@ public final class ScoreboardMatchRegistry {
 		if (boardPos == null) {
 			return null;
 		}
-		net.minecraft.block.entity.BlockEntity be = ball.getWorld().getBlockEntity(boardPos);
+		net.minecraft.block.entity.BlockEntity be = ball.getWorld().isChunkLoaded(boardPos) ? ball.getWorld().getBlockEntity(boardPos) : null;
 		if (!(be instanceof ScoreboardBlockEntity)) {
 			return null;
 		}
@@ -640,6 +743,7 @@ public final class ScoreboardMatchRegistry {
 		if (world == null || world.isClient || tablePos == null || ballUuid == null) {
 			return;
 		}
+		if (!world.isChunkLoaded(tablePos)) return;
 		net.minecraft.block.BlockState state = world.getBlockState(tablePos);
 		BlockPos origin = state.isOf(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.PINGPONG_TABLE)
 				? io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock.originOf(tablePos, state)
@@ -650,15 +754,15 @@ public final class ScoreboardMatchRegistry {
 		}
 		st.lastScoredBallUuid = ballUuid;
 		st.points++;
-		if (world instanceof net.minecraft.server.world.ServerWorld && findActiveMatchNear(world, Vec3d.ofCenter(origin)) == null) {
+		if (world instanceof net.minecraft.server.world.ServerWorld && findActiveMatchNear(world, Vec3d.ofCenter(origin), SportType.PINGPONG) == null) {
 			net.minecraft.util.math.Box nearBox = net.minecraft.util.math.Box.of(Vec3d.ofCenter(origin), 16.0, 8.0, 16.0);
-			int paddleHolders = world.getEntitiesByClass(net.minecraft.entity.LivingEntity.class, nearBox,
+			int paddleHolders = LoadedArea.entities(world, net.minecraft.entity.LivingEntity.class, nearBox,
 					e -> e.isAlive() && io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(e.getMainHandStack())).size();
 			if (paddleHolders >= 3 && (st.points & 1) == 0) {
 				int turn = (st.points / 2) & 3;
 				String sideKey = (turn == 0 || turn == 2) ? "gui.ballsports.scoreboard.team_red" : "gui.ballsports.scoreboard.team_blue";
 				int playerNum = (turn / 2) + 1;
-				for (PlayerEntity p : world.getEntitiesByClass(PlayerEntity.class, nearBox, e -> !e.isSpectator())) {
+				for (PlayerEntity p : LoadedArea.entities(world, PlayerEntity.class, nearBox, e -> !e.isSpectator())) {
 					p.sendMessage(net.minecraft.text.Text.translatable(
 							"message.ballsports.freeplay.doubles_serve_turn",
 							net.minecraft.text.Text.translatable(sideKey), playerNum)
@@ -673,6 +777,7 @@ public final class ScoreboardMatchRegistry {
 		if (world == null || tablePos == null) {
 			return 0;
 		}
+		if (!world.isChunkLoaded(tablePos)) return 0;
 		net.minecraft.block.BlockState state = world.getBlockState(tablePos);
 		BlockPos origin = state.isOf(io.github.hiroaaaa.ballsports.core.registry.ModBlocks.PINGPONG_TABLE)
 				? io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock.originOf(tablePos, state)
@@ -686,9 +791,7 @@ public final class ScoreboardMatchRegistry {
 		if (ball == null || ball.getWorld().isClient) {
 			return false;
 		}
-		BlockPos tablePos = TableGeometry.findTable(ball.getWorld(), ball.getPos());
-		Vec3d ref = tablePos != null ? TableGeometry.centerOf(ball.getWorld(), tablePos) : ball.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref);
+		ScoreboardBlockEntity board = ball.rallyBoard();
 		return board != null && board.isDoublesMode();
 	}
 
@@ -697,20 +800,15 @@ public final class ScoreboardMatchRegistry {
 		if (ball == null || hitter == null || ball.getWorld().isClient) {
 			return true;
 		}
-		BlockPos tablePos = TableGeometry.findTable(ball.getWorld(), ball.getPos());
-		Vec3d ref = tablePos != null ? TableGeometry.centerOf(ball.getWorld(), tablePos) : ball.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(ball.getWorld(), ref);
+		ScoreboardBlockEntity board = ball.rallyBoard();
 		if (board == null) {
 			return true;
 		}
-		// 【关键】击球瞬间球一定还在球台旁边，这时把裁判记分牌记到球上：
-		// 之后哪怕必杀把球打飞十几格，回合结束时也能凭这块记分牌判分，不再依赖落点附近有没有球台。
-		if (board.isParticipant(hitter.getUuid())) {
-			ball.setMatchBoardPos(board.getPos());
-		}
+		if (!board.isParticipant(hitter.getUuid())) return true;
+		ball.setMatchBoardPos(board.getPos());
 		double speedBps = ball.getPhysicsVelocity().length() * 20.0;
 		board.recordMatchHit(speedBps);
-		if (!board.isDoublesMode() || !board.isParticipant(hitter.getUuid())) {
+		if (!board.isDoublesMode()) {
 			return true;
 		}
 		return board.handleDoublesBallHit(ball, hitter.getUuid(), wasServe);
@@ -733,9 +831,29 @@ public final class ScoreboardMatchRegistry {
 				live.smashMeter = 0.0F;
 				live.smashActive = false;
 				io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker.broadcast(world.getServer(), player, true);
+				return;
 			}
 		}
-		PENDING_MAID_SMASH_RESET.add(participantUuid);
+		// Only enqueue non-player sports maid UUIDs (never human players or ambient mobs).
+		if (world != null) {
+			net.minecraft.entity.Entity ent = world.getEntity(participantUuid);
+			if (ent instanceof net.minecraft.entity.mob.MobEntity && isEligibleSmashResetMaid((net.minecraft.entity.mob.MobEntity) ent)) {
+				PENDING_MAID_SMASH_RESET.add(participantUuid);
+			}
+		}
+	}
+
+	private static boolean isEligibleSmashResetMaid(net.minecraft.entity.mob.MobEntity mob) {
+		if (mob == null || !mob.isAlive()) {
+			return false;
+		}
+		Predicate<net.minecraft.entity.mob.MobEntity> pp = maidTaskChecker;
+		Predicate<net.minecraft.entity.mob.MobEntity> bd = maidBadmintonTaskChecker;
+		if ((pp != null && pp.test(mob)) || (bd != null && bd.test(mob))) {
+			return true;
+		}
+		Predicate<net.minecraft.entity.Entity> me = maidEntityChecker;
+		return me != null && me.test(mob);
 	}
 
 	/** 清空某位置附近全部玩家与女仆的必杀累计条（用于每一分/每一小局刷新）。 */
@@ -748,13 +866,13 @@ public final class ScoreboardMatchRegistry {
 		net.minecraft.util.math.Box box = giant != null
 				? net.minecraft.util.math.Box.of(giant.center, 96.0, 18.0, 96.0)
 				: net.minecraft.util.math.Box.of(center, 24.0, 10.0, 24.0);
-		for (net.minecraft.server.network.ServerPlayerEntity player : serverWorld.getEntitiesByClass(
+		for (net.minecraft.server.network.ServerPlayerEntity player : LoadedArea.entities(serverWorld,
 				net.minecraft.server.network.ServerPlayerEntity.class, box, p -> !p.isSpectator())) {
-			clearParticipantSmash(serverWorld, player.getUuid());
+			if (findActiveMatchForParticipant(world, player.getUuid()) == null) clearParticipantSmash(serverWorld, player.getUuid());
 		}
-		for (net.minecraft.entity.mob.MobEntity mob : serverWorld.getEntitiesByClass(
-				net.minecraft.entity.mob.MobEntity.class, box, net.minecraft.entity.Entity::isAlive)) {
-			PENDING_MAID_SMASH_RESET.add(mob.getUuid());
+		for (net.minecraft.entity.mob.MobEntity mob : LoadedArea.entities(serverWorld,
+				net.minecraft.entity.mob.MobEntity.class, box, ScoreboardMatchRegistry::isEligibleSmashResetMaid)) {
+			if (findActiveMatchForParticipant(world, mob.getUuid()) == null) PENDING_MAID_SMASH_RESET.add(mob.getUuid());
 		}
 	}
 
@@ -771,44 +889,21 @@ public final class ScoreboardMatchRegistry {
 		if (shuttle == null || shuttle.getWorld() == null) {
 			return null;
 		}
-		if (shuttle.getMatchBoardPos() != null) {
-			net.minecraft.block.entity.BlockEntity be = shuttle.getWorld().getBlockEntity(shuttle.getMatchBoardPos());
-			if (be instanceof ScoreboardBlockEntity) {
-				ScoreboardBlockEntity board = (ScoreboardBlockEntity) be;
-				if (!board.isBilliardsMode() && board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
-					return board;
-				}
-			}
-		}
-		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(shuttle.getWorld(), shuttle.getPos());
-		Vec3d ref = court != null ? court.center : shuttle.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(shuttle.getWorld(), ref);
-		if (board == null) {
-			board = findActiveMatchNear(shuttle.getWorld(), shuttle.getPos());
-		}
-		return board;
+		return shuttle.rallyBoard();
 	}
 
 	public static ScoreboardBlockEntity findJudgeBoardForBadminton(ShuttlecockEntity shuttle, Vec3d ref) {
 		if (shuttle == null || shuttle.getWorld().isClient) {
 			return null;
 		}
-		if (shuttle.getMatchBoardPos() != null) {
-			net.minecraft.block.entity.BlockEntity be = shuttle.getWorld().getBlockEntity(shuttle.getMatchBoardPos());
-			if (be instanceof ScoreboardBlockEntity
-					&& ((ScoreboardBlockEntity) be).getPhase() == ScoreboardBlockEntity.PHASE_PLAYING) {
-				return (ScoreboardBlockEntity) be;
-			}
-		}
-		ScoreboardBlockEntity board = findActiveMatchNear(shuttle.getWorld(), ref != null ? ref : shuttle.getPos());
-		if (board == null) {
-			board = findActiveMatchNear(shuttle.getWorld(), shuttle.getPos());
-		}
+		ScoreboardBlockEntity board = shuttle.rallyBoard();
+		if (shuttle.isMatchBall() || board != null) return board;
+		if (ref != null) board = findActiveMatchNear(shuttle.getWorld(), ref, SportType.BADMINTON);
 		if (board == null) {
 			double best = Double.MAX_VALUE;
 			for (ScoreboardBlockEntity candidate : SERVER_BOARDS) {
 				if (candidate.isRemoved() || candidate.getWorld() != shuttle.getWorld()
-						|| candidate.isBilliardsMode() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
+						|| !candidate.isBadmintonMode() || candidate.getPhase() != ScoreboardBlockEntity.PHASE_PLAYING) {
 					continue;
 				}
 				if (!candidate.isParticipant(shuttle.getLastHitterUuid())
@@ -845,8 +940,7 @@ public final class ScoreboardMatchRegistry {
 				|| "badminton_serve_wrong_court".equals(reasonKey)) {
 			if (shuttle.getWorld() instanceof ServerWorld) {
 				net.minecraft.util.math.Box msgBox = net.minecraft.util.math.Box.of(ref, 32.0, 16.0, 32.0);
-				for (PlayerEntity p : ((ServerWorld) shuttle.getWorld())
-						.getEntitiesByClass(PlayerEntity.class, msgBox, e -> !e.isSpectator())) {
+				for (PlayerEntity p : LoadedArea.entities(((ServerWorld) shuttle.getWorld()), PlayerEntity.class, msgBox, e -> !e.isSpectator())) {
 					p.sendMessage(net.minecraft.text.Text.translatable("message.ballsports.scoreboard." + reasonKey)
 							.formatted(net.minecraft.util.Formatting.RED), false);
 				}
@@ -860,15 +954,9 @@ public final class ScoreboardMatchRegistry {
 		if (shuttle == null || hitter == null || shuttle.getWorld().isClient) {
 			return true;
 		}
-		BadmintonCourtGeometry.CourtSpec court = BadmintonCourtGeometry.findCourtSpec(shuttle.getWorld(), shuttle.getPos());
-		Vec3d ref = court != null ? court.center : shuttle.getPos();
-		ScoreboardBlockEntity board = findActiveMatchNear(shuttle.getWorld(), ref);
-		if (board == null) {
-			return true;
-		}
-		if (board.isParticipant(hitter.getUuid())) {
-			shuttle.setMatchBoardPos(board.getPos());
-		}
+		ScoreboardBlockEntity board = shuttle.rallyBoard();
+		if (board == null || !board.isParticipant(hitter.getUuid())) return true;
+		shuttle.setMatchBoardPos(board.getPos());
 		double speedBps = shuttle.getPhysicsVelocity().length() * 20.0;
 		board.recordMatchHit(speedBps);
 		return true;
@@ -1043,9 +1131,9 @@ public final class ScoreboardMatchRegistry {
 			if (uid == null) {
 				continue;
 			}
-			CELEBRATING_ENTITIES.put(uid, new CelebrationState(boardPos, facePos, expireTime));
 			net.minecraft.entity.Entity e = world.getEntity(uid);
 			if (e instanceof net.minecraft.entity.mob.MobEntity && e.isAlive()) {
+				CELEBRATING_ENTITIES.put(uid, new CelebrationState(boardPos, facePos, expireTime));
 				io.github.hiroaaaa.ballsports.core.net.ModNetworking.broadcastEntityAnim(
 						world, e, sportType,
 						io.github.hiroaaaa.ballsports.core.util.PlayerHand.FOREHAND,
