@@ -97,6 +97,15 @@ public class MahjongConfigScreen extends Screen {
 
     @Override
     public void tick() {
+        net.minecraft.block.entity.BlockEntity table =
+                io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.entity(client.world, tablePos);
+        if (client.player == null || !client.player.isAlive() || table == null || table.isRemoved()
+                || !(table instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity)
+                || (client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity
+                    && !tablePos.equals(io.github.hiroaaaa.ballsports.core.client.TableSeatAccess.mahjong(client)))) {
+            close();
+            return;
+        }
         if (forceEndConfirm.expireIfNeeded(System.currentTimeMillis())) {
             refreshForceEndLabel();
         }

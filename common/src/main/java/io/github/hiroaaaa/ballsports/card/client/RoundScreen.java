@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.card.*;
@@ -53,6 +54,17 @@ public final class RoundScreen extends Screen {
     private static final long LEAVE_GRACE_MS = 2000L;
     private static long leavingUntil;
 
+    // Private packets may precede the mount packet. Track their recipients weakly until world teardown.
+    private static final java.util.Set<CardTableBlockEntity> recipients =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<CardTableBlockEntity, Boolean>());
+
+    static void trackPrivateView(CardTableBlockEntity table) { recipients.add(table); }
+
+    public static void clearPrivateViews() {
+        for (CardTableBlockEntity table : recipients) table.clearPrivateViews();
+        recipients.clear();
+    }
+
     public static void resetClientState() {
         renderingFirstPersonArm = false;
         leavingUntil = 0L;
@@ -87,7 +99,7 @@ public final class RoundScreen extends Screen {
         CardScreen.registerRoster();
         BallSportsServices.client().registerEndClientTick(mc->{
             if (mc.player==null || mc.world==null || mc.currentScreen!=null || System.currentTimeMillis()<leavingUntil) return;
-            if (!(mc.player.getVehicle() instanceof CardSeatEntity)) return;
+            if (!(TableSeatAccess.current(mc) instanceof CardTableBlockEntity)) return;
             CardSeatEntity seatEnt=(CardSeatEntity)mc.player.getVehicle();
             BlockPos seatCenter=seatEnt.center();
             if (seatCenter==null || !mc.world.isChunkLoaded(seatCenter)) return;
@@ -101,8 +113,13 @@ public final class RoundScreen extends Screen {
             int[] data=buf.readIntArray(1024);
             MinecraftClient mc=MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.player!=null && mc.world!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity)
-                    ((CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos)).receive(mc.player.getUuid(),revision,data);
+                if (mc.player == null || !mc.player.isAlive()) return;
+                Object be = LoadedBlocks.entity(mc.world, pos);
+                if (be instanceof CardTableBlockEntity) {
+                    CardTableBlockEntity table = (CardTableBlockEntity) be;
+                    trackPrivateView(table);
+                    table.receive(mc.player.getUuid(), revision, data);
+                }
             });
         });
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VOICE,buf -> {
@@ -246,9 +263,7 @@ public final class RoundScreen extends Screen {
 
     // A departing player keeps a logical seat until the round ends.
     private int mountedSeat() {
-        if (client.player==null || !(client.player.getVehicle() instanceof CardSeatEntity)) return -1;
-        CardSeatEntity chair=(CardSeatEntity)client.player.getVehicle();
-        return chair.table()==table ? table.seat(client.player.getUuid()) : -1;
+        return TableSeatAccess.current(client) == table ? table.seat(client.player.getUuid()) : -1;
     }
 
     private boolean sneakDown() {
@@ -323,7 +338,8 @@ public final class RoundScreen extends Screen {
     @Override public void tick() {
         exitGuard.observeRelease(sneakDown());
         BlockPos p=table.getPos();
-        if (table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) close();
+        if (client.player==null || !client.player.isAlive() || table.getWorld()!=client.world
+                || LoadedBlocks.entity(client.world,p)!=table || table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) close();
         else if (seat>=0 && mountedSeat()<0) close();
         else {
             if (stopConfirm.expireIfNeeded(System.currentTimeMillis())) clearAndInit();

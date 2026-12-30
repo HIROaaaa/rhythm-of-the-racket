@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
 import io.github.hiroaaaa.ballsports.card.BoardHud;
 import io.github.hiroaaaa.ballsports.card.CardArmLayout;
 import io.github.hiroaaaa.ballsports.card.CardDisplay;
@@ -94,9 +95,7 @@ public final class FolioActionScreen extends Screen {
     }
 
     private int mountedSeat() {
-        if (client == null || client.player == null || !(client.player.getVehicle() instanceof CardSeatEntity)) return -1;
-        CardSeatEntity chair = (CardSeatEntity) client.player.getVehicle();
-        return chair.table() == table ? table.seat(client.player.getUuid()) : -1;
+        return TableSeatAccess.current(client) == table ? table.seat(client.player.getUuid()) : -1;
     }
 
     private boolean sneakDown() {

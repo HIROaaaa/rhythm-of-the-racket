@@ -45,6 +45,7 @@ public final class FolioClient {
                 if (mc.world == null || mc.player == null || !mc.world.isChunkLoaded(pos)) return;
                 BlockEntity be = mc.world.getBlockEntity(pos);
                 if (be instanceof CardTableBlockEntity) {
+                    RoundScreen.trackPrivateView((CardTableBlockEntity) be);
                     ((CardTableBlockEntity) be).receiveFolioPrivate(mc.player.getUuid(), version, data);
                 }
             });

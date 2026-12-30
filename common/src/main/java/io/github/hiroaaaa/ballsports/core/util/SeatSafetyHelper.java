@@ -40,6 +40,25 @@ public final class SeatSafetyHelper {
                 || entity instanceof XiangqiSeatEntity;
     }
 
+    /** Bypass game callbacks when removing an orphan. Its slot may already have a new owner. */
+    public static void ejectSeat(Entity seat) {
+        suppressDismountCallback(seat);
+        seat.removeAllPassengers();
+        if (!seat.isRemoved()) seat.discard();
+    }
+
+    public static void removeTableSeats(World world, BlockPos pos) {
+        // Include unregistered anchors across chunk boundaries without loading adjacent chunks.
+        for (Entity seat : LoadedArea.entities(world, Entity.class, new net.minecraft.util.math.Box(pos).expand(8),
+                e -> pos.equals(seatTablePos(e)))) {
+            ejectSeat(seat);
+        }
+    }
+
+    public static boolean registeredSeat(int index, int registeredIndex, boolean liveRider, boolean liveTable) {
+        return liveRider && liveTable && index >= 0 && index == registeredIndex;
+    }
+
     public static boolean isModSeatEntityId(String entityId) {
         return CARD_SEAT_ID.equals(entityId)
                 || MAHJONG_SEAT_ID.equals(entityId)
@@ -229,10 +248,9 @@ public final class SeatSafetyHelper {
         if (suppressCallback) {
             suppressDismountCallback(vehicle);
         }
-        if (!vehicle.isRemoved()) {
-            vehicle.discard();
-        }
         rider.stopRiding();
+        vehicle.removeAllPassengers();
+        if (!vehicle.isRemoved()) vehicle.discard();
         rider.setPosition(safePos.x, safePos.y, safePos.z);
         rider.prevX = safePos.x;
         rider.prevY = safePos.y;

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
@@ -37,18 +38,8 @@ public final class XiangqiCrosshairController {
     }
 
     public static XiangqiTableBlockEntity seatedTable(MinecraftClient mc) {
-        if (mc == null || mc.world == null || mc.player == null
-                || !(mc.player.getVehicle() instanceof XiangqiSeatEntity)) {
-            return null;
-        }
-        BlockPos pos = ((XiangqiSeatEntity) mc.player.getVehicle()).getTablePos();
-        if (pos == null || !mc.world.isChunkLoaded(pos)) {
-            return null;
-        }
-        BlockEntity be = LoadedBlocks.entity(mc.world, pos);
-        return (be instanceof XiangqiTableBlockEntity && !be.isRemoved())
-                ? (XiangqiTableBlockEntity) be
-                : null;
+        BlockEntity table = TableSeatAccess.current(mc);
+        return table instanceof XiangqiTableBlockEntity ? (XiangqiTableBlockEntity) table : null;
     }
 
     public static void onClientTick(MinecraftClient mc) {

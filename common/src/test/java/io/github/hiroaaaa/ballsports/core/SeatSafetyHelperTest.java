@@ -128,4 +128,14 @@ class SeatSafetyHelperTest {
         state.reset();
         assertFalse(state.isEnabled());
     }
+
+    @Test
+    void missingTableDeadPassengerAndReassignedSeatsInvalidateAnchors() {
+        assertTrue(SeatSafetyHelper.registeredSeat(1, 1, true, true));
+        assertFalse(SeatSafetyHelper.registeredSeat(1, 1, true, false));
+        assertFalse(SeatSafetyHelper.registeredSeat(1, 1, false, true));
+        assertFalse(SeatSafetyHelper.registeredSeat(1, -1, true, true));
+        assertFalse(SeatSafetyHelper.registeredSeat(1, 0, true, true));
+        assertFalse(SeatSafetyHelper.registeredSeat(-1, -1, true, true));
+    }
 }

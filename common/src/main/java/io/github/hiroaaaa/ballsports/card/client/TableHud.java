@@ -26,6 +26,7 @@ final class TableHud {
     private final double now;
     private static int hovered=-1;
     private static long entered;
+    static void reset() { hovered=-1; entered=0; }
     private int alpha=255;
 
     TableHud(MinecraftClient mc,DrawContext c,CardTableBlockEntity t) {

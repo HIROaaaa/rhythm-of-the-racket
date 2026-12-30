@@ -134,13 +134,17 @@ public final class TableTopDownCamera {
     private static boolean right,dragged;
     private static double travel;
     public static boolean boardView(MinecraftClient mc) {
-        return AIR.mode!=0 && partyBlend==0 && mc.currentScreen==null && AirClient.seated(mc)!=null;
+        CardTableBlockEntity board = AirClient.seated(mc);
+        return board != null && board.playing() && !board.pause.paused()
+                && AIR.mode!=0 && partyBlend==0 && mc.currentScreen==null;
     }
     public static boolean isBoardOverhead(MinecraftClient mc) {
         return AIR.mode!=0 && partyBlend==0 && AirClient.seated(mc)!=null;
     }
     public static boolean boardKey(MinecraftClient mc,int key,int action) {
-        if ((key!=81 && key!=69 && key!=82) || !isBoardOverhead(mc)) return false;
+        if (key!=81 && key!=69 && key!=82) return false;
+        CardTableBlockEntity board = AirClient.seated(mc);
+        if (board == null || AIR.mode == 0 || partyBlend != 0 || !board.playing() || board.pause.paused()) return false;
         if (action==1) {
             AIR.rotate(AirBoard.View.quarterForKey(key));
             airX=airY=0;
@@ -284,6 +288,7 @@ public final class TableTopDownCamera {
     }
 
     public static boolean isOverheadAimActive(MinecraftClient mc) {
+        if (TableSeatAccess.current(mc) == null) return false;
         if ((partyBlend>0 || AIR.mode!=0) && mc!=null && mc.currentScreen==null && AirClient.seated(mc)!=null) return true;
         if (!STATE.isEnabled() || mc == null || mc.currentScreen != null || mc.player == null) {
             return false;
@@ -454,7 +459,7 @@ public final class TableTopDownCamera {
         if (!mc.isWindowFocused()) { releaseDrag(); right=false; }
         route(mc);
         syncSession(mc);
-        if (mc.currentScreen == null && keyToggleTopDown != null) {
+        if (STATE.isSeated() && mc.currentScreen == null && keyToggleTopDown != null) {
             while (keyToggleTopDown.wasPressed()) {
                 if (STATE.isSeated()) {
                     toggle(mc);
@@ -524,6 +529,7 @@ public final class TableTopDownCamera {
 
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.world == null || mc.player == null || focusedEntity != mc.player) return null;
+        syncSession(mc);
         route(mc);
         partyBlend=0;
         CardTableBlockEntity air=AirClient.seated(mc);
@@ -597,7 +603,7 @@ public final class TableTopDownCamera {
         boolean prevSeated = STATE.isSeated();
         int prevKind = STATE.tableKind();
         int prevSeat = STATE.seatIndex();
-        Entity vehicle = mc.player.getVehicle();
+        Entity vehicle = TableSeatAccess.current(mc) == null ? null : mc.player.getVehicle();
         if (vehicle instanceof MahjongSeatEntity) {
             MahjongSeatEntity seatEnt = (MahjongSeatEntity) vehicle;
             BlockPos pos = seatEnt.getTablePos();
@@ -653,7 +659,7 @@ public final class TableTopDownCamera {
         }
         STATE.updateSession(false, KIND_NONE, 0, 0, 0, -1);
         if (prevSeated) {
-            resetZoom();
+            reset();
             return;
         }
         if (zoomSpectator && zoomTablePos != null) {
