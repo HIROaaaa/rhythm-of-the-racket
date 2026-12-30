@@ -2370,5 +2370,255 @@
     "sounds": [
       "ballsports:sfx/hockey_goal_horn"
     ]
+  },
+  "custom.voice.hockey_faceoff_1": {
+    "subtitle": "custom.ballsports.voice_line.hockey_faceoff_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_faceoff_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_faceoff_2": {
+    "subtitle": "custom.ballsports.voice_line.hockey_faceoff_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_faceoff_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_faceoff_3": {
+    "subtitle": "custom.ballsports.voice_line.hockey_faceoff_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_faceoff_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_pass_1": {
+    "subtitle": "custom.ballsports.voice_line.hockey_pass_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_pass_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_pass_2": {
+    "subtitle": "custom.ballsports.voice_line.hockey_pass_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_pass_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_pass_3": {
+    "subtitle": "custom.ballsports.voice_line.hockey_pass_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_pass_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_shoot_1": {
+    "subtitle": "custom.ballsports.voice_line.hockey_shoot_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_shoot_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_shoot_2": {
+    "subtitle": "custom.ballsports.voice_line.hockey_shoot_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_shoot_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_shoot_3": {
+    "subtitle": "custom.ballsports.voice_line.hockey_shoot_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_shoot_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_goal_1": {
+    "subtitle": "custom.ballsports.voice_line.hockey_goal_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_goal_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_goal_2": {
+    "subtitle": "custom.ballsports.voice_line.hockey_goal_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_goal_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_goal_3": {
+    "subtitle": "custom.ballsports.voice_line.hockey_goal_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_goal_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_save_1": {
+    "subtitle": "custom.ballsports.voice_line.hockey_save_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_save_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_save_2": {
+    "subtitle": "custom.ballsports.voice_line.hockey_save_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_save_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_save_3": {
+    "subtitle": "custom.ballsports.voice_line.hockey_save_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_save_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_steal_1": {
+    "subtitle": "custom.ballsports.voice_line.hockey_steal_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_steal_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_steal_2": {
+    "subtitle": "custom.ballsports.voice_line.hockey_steal_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_steal_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_steal_3": {
+    "subtitle": "custom.ballsports.voice_line.hockey_steal_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_steal_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_concede_1": {
+    "subtitle": "custom.ballsports.voice_line.hockey_concede_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_concede_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_concede_2": {
+    "subtitle": "custom.ballsports.voice_line.hockey_concede_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_concede_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_concede_3": {
+    "subtitle": "custom.ballsports.voice_line.hockey_concede_3",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_concede_3",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_win_1": {
+    "subtitle": "custom.ballsports.voice_line.hockey_win_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_win_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_win_2": {
+    "subtitle": "custom.ballsports.voice_line.hockey_win_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_win_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_lose_1": {
+    "subtitle": "custom.ballsports.voice_line.hockey_lose_1",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_lose_1",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.hockey_lose_2": {
+    "subtitle": "custom.ballsports.voice_line.hockey_lose_2",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/hockey_lose_2",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
   }
 }

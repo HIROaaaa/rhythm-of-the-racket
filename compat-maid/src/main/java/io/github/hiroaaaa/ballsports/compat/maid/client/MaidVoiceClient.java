@@ -262,6 +262,15 @@ final class MaidVoiceClient {
 				VOICES.clear(maid, manager::stop);
 			}
 		}
+		// All hockey speakers share one listener slot. Retire even a still-decoding shot
+		// before an immediate goal from another maid, without moving the spatial source.
+		if (newVoice && MaidNewVoice.bySoundPath(id.getPath()).hockey()) {
+			Entity listener = MinecraftClient.getInstance().player;
+			if (listener != null) {
+				VOICES.clear(listener, manager::stop);
+				VOICES.start(listener, sound, true, manager::isPlaying, manager::stop);
+			}
+		}
 		int priority = resolvePriority(sound, id, moleVoice, mahjongVoice, cardVoice, xiangqiVoice, newVoice, sports);
 		long maxDurationMs = moleVoice ? MoleVoice.maxDurationMsOfSound(id) : MaidVoiceRules.Channels.DEFAULT_MAX_DURATION_MS;
 		long nowMs = System.nanoTime() / 1_000_000L;
