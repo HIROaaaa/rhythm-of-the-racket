@@ -50,7 +50,7 @@ class CardDisplayTest {
         assertEquals(0,flight(9));
     }
 
-    @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY","STARLIGHT"})
+    @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY","STARLIGHT","SPIRIT_FOLIOS"})
     void publicCardsOnly(CardRules.Game game) {
         CardRules rules=new CardRules();
         rules.selectGame(game);

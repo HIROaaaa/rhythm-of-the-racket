@@ -136,8 +136,11 @@ public final class TableTopDownCamera {
     public static boolean boardView(MinecraftClient mc) {
         return AIR.mode!=0 && partyBlend==0 && mc.currentScreen==null && AirClient.seated(mc)!=null;
     }
+    public static boolean isBoardOverhead(MinecraftClient mc) {
+        return AIR.mode!=0 && partyBlend==0 && AirClient.seated(mc)!=null;
+    }
     public static boolean boardKey(MinecraftClient mc,int key,int action) {
-        if ((key!=81 && key!=69 && key!=82) || !boardView(mc)) return false;
+        if ((key!=81 && key!=69 && key!=82) || !isBoardOverhead(mc)) return false;
         if (action==1) {
             AIR.rotate(AirBoard.View.quarterForKey(key));
             airX=airY=0;
@@ -192,6 +195,10 @@ public final class TableTopDownCamera {
         if (!mc.isWindowFocused()) DRAG.release();
         if (!DRAG.armed() || mc.player == null) return false;
         syncSession(mc);
+        if (isBoardOverhead(mc)) {
+            AIR.drag(dx);
+            return true;
+        }
         TableTopDownMath.DragMode mode = route(mc);
         if (!DRAG.armed()) return false;
         float base = zoomTableKind == KIND_CARD ? TableTopDownMath.CARD_BASE_PITCH
@@ -345,8 +352,11 @@ public final class TableTopDownCamera {
             right=false;
             AIR.cycle();
             airX=airY=0;
-            int mask = seated.party != null ? seated.party.mask : seated.mono != null ? seated.mono.mask : seated.air.mask;
-            if (BoardHud.shouldSendViewToast(mask != 0)) {
+            boolean hudVisible = seated.folios != null ? seated.foliosPublic != null
+                    : seated.party != null ? seated.party.mask != 0
+                    : seated.mono != null ? seated.mono.mask != 0
+                    : seated.air != null && seated.air.mask != 0;
+            if (BoardHud.shouldSendViewToast(hudVisible)) {
                 mc.player.sendMessage(Text.translatable("air.ballsports.view"+AIR.mode),true);
             }
             return true;
@@ -405,6 +415,10 @@ public final class TableTopDownCamera {
     public static boolean onTableScroll(MinecraftClient mc, BlockPos pos, int kind, double vertical) {
         syncSession(mc);
         if (mc.player == null || mc.world == null) return false;
+        if (isBoardOverhead(mc) && kind == zoomTableKind && pos.equals(zoomTablePos)) {
+            AIR.scroll(vertical);
+            return true;
+        }
         if (STATE.isSeated()) return kind == zoomTableKind && pos.equals(zoomTablePos) && ZOOM.adjustByScroll(vertical);
         return watch(mc, pos, kind) && ZOOM.adjustByScroll(vertical);
     }

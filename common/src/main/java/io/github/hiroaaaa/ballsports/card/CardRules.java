@@ -57,9 +57,9 @@ public final class CardRules {
         UNO(2, 8, STACK, TWO_DECKS, JUMP_IN, DRAW_PLAY, BLUFF_FOUR),
         TEXAS_HOLDEM(2, 8, BLIND, ANTE),
         ZHA_JIN_HUA(2, 8, DARK, LIMIT, BEAT_TRIPS, ROUNDS),
-        AEROPLANE(2,4), MONOPOLY(2,4), STARLIGHT(2,4);
+        AEROPLANE(2,4), MONOPOLY(2,4), STARLIGHT(2,4), SPIRIT_FOLIOS(4,4);
 
-        public boolean board() { return this==AEROPLANE || this==MONOPOLY || this==STARLIGHT; }
+        public boolean board() { return this==AEROPLANE || this==MONOPOLY || this==STARLIGHT || this==SPIRIT_FOLIOS; }
 
         public final int min, max;
         private final Rule[] options;

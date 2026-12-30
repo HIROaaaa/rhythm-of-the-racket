@@ -64,6 +64,9 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final Identifier VIEW = BallSportsMod.id("card_view");
     public static final Identifier VOICE = BallSportsMod.id("card_voice");
     public static final Identifier VFX = BallSportsMod.id("card_vfx");
+    public static final Identifier FOLIO_VIEW = BallSportsMod.id("folio_view");
+    public static final Identifier FOLIO_ACTION = BallSportsMod.id("folio_action");
+    public static final Identifier FOLIO_DIALOGUE = BallSportsMod.id("folio_dialogue");
     public static final int ACTION_SET_GAME = 100;
     public static final int ACTION_SET_SEATS = 101;
     public static final int ACTION_SET_DIFFICULTY = 106;
@@ -181,8 +184,9 @@ public class CardTableBlockEntity extends BlockEntity {
                 e.getZ(),3,.13,.06,.13,.015);
     }
     private void recordBoard() {
+        if (folios != null) return;
         long now=world.getTime();
-        int mask=party!=null?party.mask:mono!=null?mono.mask:air.mask;
+        int mask=party!=null?party.mask:mono!=null?mono.mask:air!=null?air.mask:0;
         if (mask==0) {
             feed.entries.clear();
             lastPhase=-1;
@@ -444,8 +448,25 @@ public class CardTableBlockEntity extends BlockEntity {
     }
     public AirGame oldAir;
     public Monopoly oldMono;
+    public FolioTableSession folios, oldFolios;
+    public FolioSyncSnapshot.PublicView foliosPublic;
+    private FolioSyncSnapshot.PrivateView foliosPrivate;
+    private int foliosPrivateVersion = -1;
+    private UUID foliosPrivateViewer;
     public boolean swapping;
     public boolean board() { return rules.game().board(); }
+
+    public FolioSyncSnapshot.PrivateView foliosPrivate(UUID local) {
+        if (folios == null || local == null || !local.equals(foliosPrivateViewer) || seat(local) < 0) return null;
+        return foliosPrivate;
+    }
+
+    public void receiveFolioPrivate(UUID local, int version, int[] data) {
+        if (version < foliosPrivateVersion) return;
+        foliosPrivateVersion = version;
+        foliosPrivateViewer = local;
+        foliosPrivate = data == null || data.length == 0 ? null : FolioSyncSnapshot.PrivateView.decode(data);
+    }
 
     private void updateBoard() {
         cues.clear();
@@ -455,10 +476,15 @@ public class CardTableBlockEntity extends BlockEntity {
         oldAir=air;
         oldMono=mono;
         oldParty=party;
+        oldFolios=folios;
         party=rules.game()==CardRules.Game.STARLIGHT?new StarlightParty():null;
         if (party!=null) party.audio=this::cue;
         air=rules.game()==CardRules.Game.AEROPLANE?new AirGame():null;
         mono=rules.game()==CardRules.Game.MONOPOLY?new Monopoly():null;
+        folios=rules.game()==CardRules.Game.SPIRIT_FOLIOS?new FolioTableSession():null;
+        foliosPublic=null;
+        foliosPrivate=null;
+        foliosPrivateVersion=-1;
     }
 
     private void monoTick() {
@@ -656,6 +682,7 @@ public class CardTableBlockEntity extends BlockEntity {
         long now=world.getTime();
         if (!playing) {
             if (value==0) {
+                if (folios!=null) reconcileMaidSeats((ServerWorld)world);
                 if (!airMounted()) {
                     player.sendMessage(Text.translatable("card.ballsports.waiting"),true);
                     return;
@@ -672,9 +699,22 @@ public class CardTableBlockEntity extends BlockEntity {
                 lastChange=-100;
                 lastPhase=-1;
                 lastRound=lastDoubles=lastItem=0;
-                if (party!=null) party.start(startMask,RANDOM);
+                if (folios!=null) {
+                    FolioHostBridge.provider().reloadConfig();
+                    folios.start(RANDOM.nextLong(),now,fast);
+                    sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.55f,.92f);
+                } else if (party!=null) party.start(startMask,RANDOM);
                 else if (mono!=null) mono.start(startMask,now);
                 else air.start(startMask,now);
+            } else if (folios!=null) {
+                if (value==1) folios.settings.cycleDifficulty();
+                else if (value==2) folios.settings.toggleLlm();
+                else if (value==3) folios.settings.cycleTimeout();
+                else if (value==4) folios.settings.toggleWeather();
+                else if (value==6) folios.settings.toggleXpEnchant();
+                else if (value>=10 && value<=13) folios.settings.cycleSeatTrait(value-10);
+                else if (value==200) fast=!fast;
+                else return;
             } else if (party!=null && (value==1 || value==2)) {
                 if (value==1) party.limit=party.limit%15+5;
                 else party.initial=(party.initial+5)%35;
@@ -687,6 +727,7 @@ public class CardTableBlockEntity extends BlockEntity {
             else if (value==5) rules.selectMaidDifficulty((rules.maidTier()+1)%5);
             else return;
         } else {
+            if (folios!=null) return;
             if (party!=null) {
                 int before = party.phase;
                 if (seated && party.act(seat,value,RANDOM) && value<64) {
@@ -800,6 +841,139 @@ public class CardTableBlockEntity extends BlockEntity {
         }
     }
 
+    private void foliosTick() {
+        long now = world.getTime();
+        if (now % 10 == 0 && sanitizeSeats()) { syncHost(true); sync(); }
+        if (!folios.active()) {
+            if (virtualAiMask != 0 && !playing) { virtualAiMask = 0; sync(); }
+            return;
+        }
+        int aiMask = 0;
+        int discMask = 0;
+        for (int i = 0; i < 4; i++) {
+            if (aiSeat(i)) aiMask |= (1 << i);
+            else if (owners[i] != null && online(i) == null) discMask |= (1 << i);
+        }
+        int actor = folios.actorSeat();
+        io.github.hiroaaaa.ballsports.folios.api.ai.DecisionClient client = null;
+        if (actor >= 0 && (aiMask & (1 << actor)) != 0 && folios.settings.llmEnabled()
+                && !folios.match().decisionPending()) {
+            Entity maidEntity = maidSeat(actor) ? ((ServerWorld) world).getEntity(maids[actor]) : null;
+            client = FolioHostBridge.provider().decisionClientFor(maidEntity);
+        }
+        FolioTableSession.StepOutcome outcome = folios.tick(
+                now, System.currentTimeMillis(), aiMask, discMask, fast, client,
+                FolioHostBridge.provider().timeoutMs(), FolioHostBridge.provider().isDialogueEnabled());
+        if (outcome.changed) {
+            handleFolioOutcome(outcome);
+        }
+    }
+
+    private void handleFolioOutcome(FolioTableSession.StepOutcome outcome) {
+        if (outcome == null || !outcome.changed) return;
+        ServerWorld server = (ServerWorld) world;
+        if (outcome.actorSeat >= 0 && maidSeat(outcome.actorSeat) && !virtualAiSeat(outcome.actorSeat)) {
+            Entity maid = server.getEntity(maids[outcome.actorSeat]);
+            if (maid instanceof LivingEntity && mounted(maid)) {
+                LivingEntity rider = (LivingEntity) maid;
+                rider.swingHand(rider.getMainArm() == Arm.RIGHT ? Hand.MAIN_HAND : Hand.OFF_HAND, true);
+            }
+            if (!outcome.dialogue.isEmpty()) {
+                boolean bubbleShown = FolioHostBridge.tlmBridge().showDialogueBubble(maid, outcome.dialogue);
+                dispatchFolioDialogue(outcome.actorSeat, maid, outcome.dialogue, bubbleShown);
+            }
+        }
+        if (outcome.damagedMask != 0) {
+            for (int i = 0; i < 4; i++) {
+                if ((outcome.damagedMask & (1 << i)) != 0 && maidSeat(i)) {
+                    mood(i, false);
+                }
+            }
+        }
+        playFolioSound(outcome.soundCue);
+        if (outcome.finished) {
+            virtualAiMask = 0;
+            FolioSyncSnapshot.PublicView summary = folios.publicSnapshot();
+            if (summary != null) {
+                io.github.hiroaaaa.ballsports.folios.GameMode.Result res = summary.result();
+                for (int i = 0; i < 4; i++) {
+                    if (!maidSeat(i)) continue;
+                    int team = summary.seats[i].team;
+                    boolean win = (res == io.github.hiroaaaa.ballsports.folios.GameMode.Result.RED && team == 0)
+                            || (res == io.github.hiroaaaa.ballsports.folios.GameMode.Result.BLUE && team == 1);
+                    mood(i, win);
+                }
+            }
+        }
+        sync();
+    }
+
+    private void playFolioSound(int cue) {
+        switch (cue) {
+            case FolioTableSession.SOUND_CARD:
+                sound(SoundEvents.ITEM_BOOK_PAGE_TURN, 0.50F, 1.22F);
+                break;
+            case FolioTableSession.SOUND_DAMAGE:
+                sound(SoundEvents.ITEM_SHIELD_BLOCK, 0.50F, 0.92F);
+                break;
+            case FolioTableSession.SOUND_HEAL:
+                sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.45F, 1.35F);
+                break;
+            case FolioTableSession.SOUND_SKILL:
+                sound(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 0.55F, 1.15F);
+                break;
+            case FolioTableSession.SOUND_CRAFT:
+                sound(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON, 0.50F, 1.45F);
+                break;
+            case FolioTableSession.SOUND_DIMENSION:
+                sound(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 0.55F, 0.85F);
+                break;
+            case FolioTableSession.SOUND_VICTORY:
+                if (rules.soundRadius(3) > 0) {
+                    broadcast(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 0.55F, 1.20F, rules.soundRadius(3));
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void dispatchFolioDialogue(int seat, Entity maid, String line, boolean bubbleShown) {
+        if (!(world instanceof ServerWorld) || line == null || line.isEmpty()) return;
+        String speaker = maidName(seat);
+        if (speaker.isEmpty() && maid != null) {
+            speaker = io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.maidDisplayName(maid);
+        }
+        final String finalSpeaker = speaker;
+        final int entityId = maid == null ? -1 : maid.getId();
+        ServerWorld server = (ServerWorld) world;
+        Vec3d center = Vec3d.ofCenter(pos);
+        for (ServerPlayerEntity p : server.getPlayers()) {
+            if (p == null || p.isDisconnected() || p.squaredDistanceTo(center) > 24.0D * 24.0D) continue;
+            BallSportsServices.PLATFORM.sendToPlayer(p, FOLIO_DIALOGUE, buf -> {
+                buf.writeBlockPos(pos);
+                buf.writeByte(seat);
+                buf.writeString(finalSpeaker, 64);
+                buf.writeInt(entityId);
+                buf.writeString(line, 64);
+                buf.writeBoolean(bubbleShown);
+            });
+        }
+    }
+
+    private void sendFolioView(int seat) {
+        if (folios == null || owners[seat] == null) return;
+        ServerPlayerEntity player = online(seat);
+        if (player == null || player.isDisconnected()) return;
+        FolioSyncSnapshot.PrivateView pv = folios.privateSnapshotForSeat(seat);
+        final int[] encoded = pv == null ? new int[0] : pv.encode();
+        BallSportsServices.PLATFORM.sendToPlayer(player, FOLIO_VIEW, buf -> {
+            buf.writeBlockPos(pos);
+            buf.writeInt(revision);
+            buf.writeIntArray(encoded);
+        });
+    }
+
     // Resolve the table's data classes during registration, before any chunk needs a seat or snapshot.
     // Keep this independent of the world, item registries, random deals and optional maid bridges.
     private static void prepareTableData() {
@@ -814,6 +988,8 @@ public class CardTableBlockEntity extends BlockEntity {
         new CardVoiceSubtitle();
         new BoardHud.Feed();
         new PartyArena();
+        new FolioTableSettings();
+        new FolioTableSession();
         BoardCue.values();
     }
 
@@ -846,6 +1022,39 @@ public class CardTableBlockEntity extends BlockEntity {
                         } else table.act(player,version,action,value,indices);
                     });
                 }
+            });
+        });
+        BallSportsServices.PLATFORM.registerC2S(FOLIO_ACTION, (server, player, buf) -> {
+            BlockPos pos = buf.readBlockPos();
+            int version = buf.readInt();
+            int kindOrd = buf.readUnsignedByte();
+            int card = buf.readVarInt();
+            int target = buf.readVarInt();
+            int other = buf.readVarInt();
+            int option = buf.readVarInt();
+            server.execute(() -> {
+                World w = player.getWorld();
+                if (!player.isAlive() || player.isSpectator() || !w.isChunkLoaded(pos)
+                        || player.squaredDistanceTo(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5) > 64) return;
+                BlockEntity be = w.getBlockEntity(pos);
+                if (!(be instanceof CardTableBlockEntity)) return;
+                CardTableBlockEntity table = (CardTableBlockEntity) be;
+                table.protect(() -> {
+                    if (table.folios == null || !table.playing || table.pause.paused() || table.revision != version) return;
+                    int s = table.seat(player.getUuid());
+                    if (s < 0 || !table.mounted(player)) return;
+                    io.github.hiroaaaa.ballsports.folios.Action.Kind[] kinds =
+                            io.github.hiroaaaa.ballsports.folios.Action.Kind.values();
+                    if (kindOrd < 0 || kindOrd >= kinds.length) return;
+                    io.github.hiroaaaa.ballsports.folios.Action move =
+                            new io.github.hiroaaaa.ballsports.folios.Action(kinds[kindOrd], s, card, target, other, option);
+                    FolioTableSession.StepOutcome outcome = table.folios.submitHuman(s, move, w.getTime(), table.fast);
+                    if (outcome.changed) {
+                        table.handleFolioOutcome(outcome);
+                    } else {
+                        table.notice(player, "invalid");
+                    }
+                });
             });
         });
     }
@@ -905,7 +1114,13 @@ public class CardTableBlockEntity extends BlockEntity {
     private boolean throwing;
 
     public double thinking(int seat,float partial) {
-        if (board() && playing && seat==(party!=null?party.turn:mono!=null?mono.turn:air.turn)) return 1;
+        if (board() && playing) {
+            int actor = folios != null ? (foliosPublic != null ? foliosPublic.actorSeat : folios.actorSeat())
+                    : party != null ? party.turn
+                    : mono != null ? mono.turn
+                    : air != null ? air.turn : -1;
+            return seat == actor ? 1 : 0;
+        }
         return playing && aiSeat(seat) && publicView!=null && publicView.turn==seat
                 ? Math.max(0,thinkAt-world.getTime()-partial):0;
     }
@@ -971,6 +1186,7 @@ public class CardTableBlockEntity extends BlockEntity {
                     mono.changed += elapsed;
                     lastChange += elapsed;
                 }
+                if (folios != null) folios.shiftPause(elapsed);
             }
             if (!pause.paused()) reconcileMaidSeats((ServerWorld) world);
             sync();
@@ -989,6 +1205,9 @@ public class CardTableBlockEntity extends BlockEntity {
         if (party!=null) party.clear();
         if (mono!=null) mono.clear();
         if (air!=null) air.clear();
+        if (folios!=null) folios.clearLive();
+        foliosPublic=null;
+        foliosPrivate=null;
         owners[seat]=null;
         ready&=~(1<<seat);
         itemNet[seat]=0;
@@ -1026,9 +1245,13 @@ public class CardTableBlockEntity extends BlockEntity {
         if (party!=null) party.clear();
         if (mono!=null) mono.clear();
         if (air!=null) air.clear();
+        if (folios!=null) folios.clearLive();
         oldParty=null;
         oldMono=null;
         oldAir=null;
+        oldFolios=null;
+        foliosPublic=null;
+        foliosPrivate=null;
         cues.clear();
         monoSounds.clear();
         feed.entries.clear();
@@ -1321,6 +1544,7 @@ public class CardTableBlockEntity extends BlockEntity {
             } else {
                 seatState.recordJoin(player.getUuid());
                 if (syncHost(false)) sync();
+                else if (folios != null) sendFolioView(s);
                 else sendView(s);
             }
             return;
@@ -1388,7 +1612,7 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private void requestStop(ServerPlayerEntity player) {
-        boolean boardActive=board() && (party!=null?party.mask:mono!=null?mono.mask:air.mask)!=0;
+        boolean boardActive=board() && (folios!=null?folios.hasSummary():party!=null?party.mask!=0:mono!=null?mono.mask!=0:air!=null && air.mask!=0);
         if (recover || !(playing || boardActive || round!=null || locked || virtualAiMask!=0)) return;
         UUID id=player.getUuid();
         int seat=seat(id);
@@ -1429,7 +1653,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (revision!=version || recover || !playing && progress(0)<1) return;
         int s=seat(player.getUuid());
         if (!rules.canSwitch(playing,locked) && (action==ACTION_SET_GAME || action==ACTION_SET_SEATS)) { notice(player,"locked_change"); return; }
-        if (board() && action!=ACTION_SET_GAME && action!=ACTION_SET_SEATS) { airAction(player,action,value); return; }
+        if (board() && action!=ACTION_SET_GAME && action!=ACTION_SET_SEATS && action!=ACTION_SEAT_OP && action!=ACTION_SEAT_REMOVE) { airAction(player,action,value); return; }
         if (action==AIR_ACTION) return;
         if (action==0) {
             action=ACTION_SET_GAME;
@@ -1459,6 +1683,7 @@ public class CardTableBlockEntity extends BlockEntity {
             CardSeats.swapInt(tiers,from,to);
             CardSeats.swap(names,from,to);
             CardSeats.swapInt(itemNet,from,to);
+            if (folios!=null) folios.settings.swapSeatTraits(from,to);
             ready=CardSeats.swapBits(ready,from,to);
             bindings().swapSeats(pos,from,to);
             ServerWorld server=(ServerWorld)world;
@@ -1643,6 +1868,7 @@ public class CardTableBlockEntity extends BlockEntity {
                     if (air!=null) air.clear();
                     if (party!=null) party.clear();
                     if (mono!=null) mono.clear();
+                    if (folios!=null) folios.clearLive();
                 }
                 refreshSeats();
                 syncHost(true);
@@ -2157,7 +2383,7 @@ public class CardTableBlockEntity extends BlockEntity {
 
     private boolean isFullyIdle() {
         return !playing && !locked && !pendingParts && !recover
-                && party == null && mono == null && air == null && round == null
+                && party == null && mono == null && air == null && folios == null && round == null
                 && morphStartTick < 0 && resultAt < 0 && cues.isEmpty() && hasNoOccupants();
     }
 
@@ -2193,6 +2419,7 @@ public class CardTableBlockEntity extends BlockEntity {
             world.playSound(null, pos, SoundEvents.BLOCK_BARREL_CLOSE, SoundCategory.BLOCKS, .55f, 1.1f);
         }
         table.playCues();
+        if (table.folios!=null) { table.foliosTick(); return; }
         if (table.party!=null) { table.partyTick(); return; }
         if (table.mono!=null) { table.monoTick(); return; }
         if (table.air!=null) { table.airTick(); return; }
@@ -2271,12 +2498,16 @@ public class CardTableBlockEntity extends BlockEntity {
         if (board() && world instanceof ServerWorld) recordBoard();
         revision++;
         locked = vault.locked() || ready!=0;
-        playing = party!=null?party.active():mono!=null?mono.active():air!=null?air.mask!=0 && air.phase!=AirGame.WON:vault.playing();
+        playing = folios!=null?folios.active():party!=null?party.active():mono!=null?mono.active():air!=null?air.mask!=0 && air.phase!=AirGame.WON:vault.playing();
         if (playing && !pause.paused()) for (int i=0;i<rules.seats();i++) {
             ServerPlayerEntity p=online(i);
             if (p!=null) playerNames[i]=p.getName().getString();
         }
         publicView=round==null?null:round.view(-1);
+        if (folios!=null) {
+            foliosPublic=folios.publicSnapshot();
+            for (int i=0;i<4;i++) sendFolioView(i);
+        }
         if (!board()) {
             updateWatchers(true);
             for (int i=0;i<rules.seats();i++) sendView(i);
@@ -2292,6 +2523,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (party!=null) tag.putIntArray("partyOptions",new int[]{party.limit,party.initial});
         if (mono!=null) tag.putIntArray("estateOptions",new int[]{mono.initial,mono.salary,mono.limit});
         if (air!=null) tag.putInt("airOptions",air.options);
+        if (folios!=null) tag.putIntArray("folioSettings",folios.settings.encode());
         tag.put("stake", stake.encode(lookup));
         tag.putInt("revision", revision);
         tag.putBoolean("locked", locked);
@@ -2324,6 +2556,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if (board() && world!=null) tag.putLongArray("boardFeed",feed.snapshot(world.getTime()));
         if (party!=null) tag.putIntArray("party",party.snapshot());
         if (mono!=null) tag.putIntArray("estate",mono.snapshot());
+        if (folios!=null && foliosPublic!=null) tag.putIntArray("folioPublic",foliosPublic.encode());
         if (air!=null) {
             tag.putIntArray("airState",new int[]{air.mask,air.turn,air.phase,air.die,air.sixes,air.moving,air.victims,air.from,air.duration});
             tag.putIntArray("planes",air.planes);
@@ -2395,6 +2628,14 @@ public class CardTableBlockEntity extends BlockEntity {
             int[] opts=tag.getIntArray("estateOptions");
             if (opts.length==3) { mono.initial=opts[0]; mono.salary=opts[1]; mono.limit=opts[2]; }
             mono.restore(tag.getIntArray("estate"));
+        }
+        if (folios!=null) {
+            folios.settings.restore(tag.getIntArray("folioSettings"));
+            int[] pub = tag.getIntArray("folioPublic");
+            foliosPublic = pub.length == 0 ? null : FolioSyncSnapshot.PublicView.decode(pub);
+            if (foliosPublic == null || !foliosPublic.active) {
+                foliosPrivate = null;
+            }
         }
         if (air!=null) {
             if (tag.contains("airOptions")) air.options=tag.getInt("airOptions");

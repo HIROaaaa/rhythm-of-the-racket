@@ -104,6 +104,7 @@ public final class BallSportsClient {
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.XIANGQI_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiTableRenderer::new);
 		io.github.hiroaaaa.ballsports.card.client.RoundScreen.register();
+		io.github.hiroaaaa.ballsports.card.client.FolioClient.register();
 		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen.register();
 		io.github.hiroaaaa.ballsports.card.CardTableBlockEntity.openSettings = table ->
 				MinecraftClient.getInstance().setScreen(new io.github.hiroaaaa.ballsports.card.client.CardScreen(table));
@@ -524,6 +525,7 @@ public final class BallSportsClient {
 						&& (TableTopDownCamera.isSeated(mc)
 						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.RoundScreen
 						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.CardScreen
+						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.FolioActionScreen
 						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongActionPopupScreen
 						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen),
 				(mc, key, scan, action, mods) -> TableTopDownCamera.toggle(mc));
@@ -993,7 +995,7 @@ public final class BallSportsClient {
 			}
 			io.github.hiroaaaa.ballsports.card.CardTableBlockEntity t =
 					((io.github.hiroaaaa.ballsports.card.CardSeatEntity) mc.player.getVehicle()).table();
-			return t != null && !t.isRemoved() && !t.board() && t.seat(mc.player.getUuid()) >= 0;
+			return t != null && !t.isRemoved() && (!t.board() || t.rules.game() == io.github.hiroaaaa.ballsports.card.CardRules.Game.SPIRIT_FOLIOS) && t.seat(mc.player.getUuid()) >= 0;
 		});
 		ThirdPartyHudSuppressor.registerDetector(ThirdPartyHudSuppressor.GAME_XIANGQI, mc ->
 				io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.seatedTable(mc) != null);

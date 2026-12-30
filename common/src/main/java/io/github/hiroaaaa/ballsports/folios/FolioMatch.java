@@ -42,6 +42,10 @@ public final class FolioMatch {
     public int actor() { return stack.seat(); }
     public GameMode.Result result() { return result; }
     public MatchLog log() { return log; }
+    public boolean decisionPending() { return pending != null; }
+    public int drawPileSize() { return b.draw.size(); }
+    public int discardPileSize() { return b.discard.size(); }
+    public Card lastDiscard() { return b.discard.isEmpty() ? null : b.discard.get(b.discard.size() - 1); }
     public PlayerPrivateView view(int seat) { return new PlayerPrivateView(seat, phase, b, stack); }
 
     public void playAi(AiDifficulty difficulty) { beginDecision(difficulty, null); }

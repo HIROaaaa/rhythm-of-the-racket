@@ -14,6 +14,7 @@ public final class BallSportsNeoForge {
 	public BallSportsNeoForge(IEventBus modBus, ModContainer modContainer) {
 		NeoForgePlatformHelper.initModBus(modBus);
 		BallSportsMod.init();
+		io.github.hiroaaaa.ballsports.neoforge.folios.NeoForgeFolioHostBridge.register();
 		net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
 				net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract.class, event -> {
 					if (io.github.hiroaaaa.ballsports.moleroulette.MoleRouletteServer.concealed(event.getTarget())) {

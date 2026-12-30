@@ -77,7 +77,7 @@ public final class CardSettingsMenu {
     }
 
     public static final int HEADER_HEIGHT = 16;
-    public static final int GAME_ROW_HEIGHT = 16;
+    public static final int GAME_ROW_HEIGHT = 15;
     public static final int SEAT_ROW_HEIGHT = 18;
 
     private Kind active = Kind.NONE;
@@ -152,6 +152,9 @@ public final class CardSettingsMenu {
         if (game == CardRules.Game.DOU_DIZHU) {
             return "3/4/6";
         }
+        if (game.min == game.max) {
+            return Integer.toString(game.min);
+        }
         return game.min + "–" + game.max;
     }
 
@@ -177,7 +180,7 @@ public final class CardSettingsMenu {
 
     public Rect panelRect(int dx, int dy, CardRules.Game currentGame) {
         if (active == Kind.GAME) {
-            int h = HEADER_HEIGHT + 4 + gameOptions().size() * GAME_ROW_HEIGHT + 4;
+            int h = HEADER_HEIGHT + 3 + gameOptions().size() * GAME_ROW_HEIGHT + 3;
             return new Rect(dx + 9, dy + 46, 178, h);
         }
         if (active == Kind.SEATS) {

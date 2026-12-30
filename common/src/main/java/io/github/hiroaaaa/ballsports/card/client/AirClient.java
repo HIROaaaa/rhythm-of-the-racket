@@ -53,6 +53,7 @@ public final class AirClient {
         lastFrame=0L;
         java.util.Arrays.fill(lift,0);
         PartyClient.reset();
+        FolioClient.reset();
     }
 
     public static boolean isInfoKeyActive(MinecraftClient mc) {
@@ -88,6 +89,7 @@ public final class AirClient {
             held=false;
         }
         PartyClient.tick(mc,t != null && t.pause.paused() ? null : t);
+        FolioClient.tick(mc,t != null && t.pause.paused() ? null : t);
         if (t==null || mc.currentScreen!=null) return;
         if (XiangqiCrosshairController.keyOpenMenu.wasPressed()) menu(mc);
         if (t.pause.paused()) return;
@@ -96,7 +98,9 @@ public final class AirClient {
         inventory=key;
         if (t.party!=null) return;
         boolean down=mc.options.jumpKey.isPressed();
-        if (t.mono!=null) {
+        if (t.folios!=null) {
+            if (down && !held) FolioClient.reopenIfMyWindow(mc,t);
+        } else if (t.mono!=null) {
             Monopoly g=t.mono;
             if (myTurn(mc,t) && g.duration()==0) {
                 if (g.phase==Monopoly.BUY || g.phase==Monopoly.DEBT) {
@@ -114,6 +118,7 @@ public final class AirClient {
     }
 
     private static boolean myTurn(MinecraftClient mc,CardTableBlockEntity t) {
+        if (t.folios!=null) return false;
         return mc.currentScreen==null && !t.pause.paused() && t.playing() && seated(mc)==t && t.seat(mc.player.getUuid())==(t.mono!=null?t.mono.turn:t.air.turn);
     }
 
@@ -179,6 +184,10 @@ public final class AirClient {
         CardTableBlockEntity t=seated(mc);
         if (t==null) return false;
         if (t.pause.paused()) return true;
+        if (t.folios!=null) {
+            FolioClient.reopenIfMyWindow(mc,t);
+            return true;
+        }
         if (t.party!=null) { PartyClient.click(mc,t); return true; }
         if (t.mono!=null) {
             if (myTurn(mc,t) && t.mono.duration()==0) mc.setScreen(new EstateScreen(t,property(t)));
@@ -207,6 +216,10 @@ public final class AirClient {
         CardTableBlockEntity t=watching(mc);
         if (t==null || mc.currentScreen!=null) return false;
         if (io.github.hiroaaaa.ballsports.core.client.TablePauseLabel.hud(c, t.pause.waiting())) return true;
+        if (t.folios!=null) {
+            FolioHudRenderer.drawShared(mc,c,t,false,0,-1);
+            return true;
+        }
         int hover=-1;
         if (t.air!=null && t.air.mask!=0) {
             Camera cam=mc.gameRenderer.getCamera();
@@ -224,6 +237,7 @@ public final class AirClient {
     public static EntityAnimCache.BonePose pose(LivingEntity e) {
         if (e==null || !(e.getVehicle() instanceof CardSeatEntity)) return null;
         CardTableBlockEntity t=((CardSeatEntity)e.getVehicle()).table();
+        if (t!=null && t.folios!=null) return FolioClient.pose(t,e);
         if (t!=null && t.party!=null) {
             StarlightParty g=t.party;
             int s=t.seatOf(e.getUuid());

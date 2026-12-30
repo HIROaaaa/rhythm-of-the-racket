@@ -149,7 +149,59 @@ public final class CardScreen extends Screen {
 
     private final SeatExitGuard exitGuard=new SeatExitGuard();
 
+    private void folioControls() {
+        boolean edit = canEditStructure();
+        io.github.hiroaaaa.ballsports.card.FolioTableSettings fs = table.folios.settings;
+        CardSettingsMenu.Rect switchRect = CardSettingsMenu.switchSeatButtonRect(x, y);
+        String switchLabel = CardSettingsMenu.triggerLabel(label("switch").getString(), seatMenu.isOpen());
+        addDrawableChild(ButtonWidget.builder(
+                Text.literal(textRenderer.trimToWidth(switchLabel, switchRect.w - 6)),
+                b -> { menu.close(); seatMenu.toggle(canSwitchSeats()); clearAndInit(); })
+                .dimensions(switchRect.x, switchRect.y, switchRect.w, switchRect.h).build()).active = canSwitchSeats();
+
+        String diffName = Text.translatable("folio.ballsports.diff." + fs.aiDifficulty().name().toLowerCase(Locale.ROOT)).getString();
+        control(10, 47, 175, Text.translatable("folio.ballsports.opt.diff", diffName).getString(),
+                () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 1), edit);
+        String llmState = label(fs.llmEnabled() ? "on" : "off").getString();
+        control(10, 67, 175, Text.translatable("folio.ballsports.opt.llm", llmState).getString(),
+                () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 2), edit);
+        control(10, 87, 175, Text.translatable("folio.ballsports.opt.timeout", fs.responseTimeoutSec()).getString(),
+                () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 3), edit);
+        control(10, 107, 86, Text.translatable("folio.ballsports.opt.weather", label(fs.weatherRules() ? "on" : "off").getString()).getString(),
+                () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 4), edit);
+        control(99, 107, 86, Text.translatable("folio.ballsports.opt.enchant", label(fs.xpEnchantRules() ? "on" : "off").getString()).getString(),
+                () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 6), edit);
+        control(10, 128, 175, Text.translatable("board.ballsports.speed" + (table.fast ? 1 : 0)).getString(),
+                () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 200), edit);
+
+        for (int i = 0; i < 4; i++) {
+            final int seatIdx = i;
+            String teamTag = (i == 0 || i == 3)
+                    ? Text.translatable("folio.ballsports.team.red_short").getString()
+                    : Text.translatable("folio.ballsports.team.blue_short").getString();
+            UUID id = table.occupant(i);
+            PlayerEntity p = id == null ? null : client.world.getPlayerByUuid(id);
+            String who = table.virtualAiSeat(i) ? Text.translatable("ballsports.virtual_ai.name", i + 1).getString()
+                    : table.maidSeat(i) ? table.maidName(i)
+                    : p == null ? Text.translatable("folio.ballsports.vacant_ai").getString() : p.getName().getString();
+            io.github.hiroaaaa.ballsports.folios.MatchConfig.Trait trait = fs.seatTrait(i);
+            String traitText = trait == io.github.hiroaaaa.ballsports.folios.MatchConfig.Trait.NONE
+                    ? Text.translatable("folio.ballsports.trait.random").getString()
+                    : Text.translatable("folio.ballsports.trait." + trait.name().toLowerCase(Locale.ROOT)).getString();
+            control(190, 47 + 20 * i, 110, "[" + teamTag + (i + 1) + "] " + who + "·" + traitText,
+                    () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 10 + seatIdx), edit);
+        }
+        control(190, 128, 110, label("maid").getString(), () -> { panel = true; clearAndInit(); manage(28, 0); }, edit);
+        control(10, 151, 140, Text.translatable("air.ballsports.join").getString(), () -> manage(23, 0), edit && mountedSeat() < 0);
+        control(155, 151, 145, Text.translatable("air.ballsports.start").getString(),
+                () -> { sendDirect(CardTableBlockEntity.AIR_ACTION, 0); close(); }, edit);
+        boolean boardActive = (table.foliosPublic != null) || table.playing() || table.virtualAiMask() != 0;
+        stopControl(10, 140, boardActive && canStopTable());
+        control(155, 180, 145, Text.translatable("gui.done").getString(), this::close, true);
+    }
+
     private void airControls() {
+        if (table.folios != null) { folioControls(); return; }
         boolean edit=canEditStructure();
         Monopoly g=table.mono;
         for (int i=0;i<4;i++) {
@@ -197,7 +249,10 @@ public final class CardScreen extends Screen {
             boolean bound=table.maidSeat(i),empty=table.occupant(i)==null;
             String name=bound?table.rules.maidDifficulty().label().getString()+" · "+table.maidName(i)
                     :label(empty?"vacant":"human").getString();
-            control(169,47+i*19,132,"#"+(i+1)+(bound?" × ":" + ")+name,
+            String teamPrefix = table.rules.game() == CardRules.Game.SPIRIT_FOLIOS
+                    ? ("[" + Text.translatable((i == 0 || i == 3) ? "folio.ballsports.team.red_short" : "folio.ballsports.team.blue_short").getString() + "] ")
+                    : "";
+            control(169,47+i*19,132,teamPrefix+"#"+(i+1)+(bound?" × ":" + ")+name,
                     ()->manage(bound?30:29,seat),bound || empty && !ids.isEmpty());
         }
         control(169,26,132,label("back").getString(),()->{ panel=false; clearAndInit(); },true);
@@ -465,7 +520,7 @@ public final class CardScreen extends Screen {
             }
             if (revision!=table.revision() || moving!=(table.progress(0)<1)) clearAndInit();
             boolean nothingActive = !table.playing() && !table.locked() && table.virtualAiMask()==0 && table.display() == null
-                    && (table.party!=null?table.party.mask==0:table.mono!=null?table.mono.mask==0:table.air==null || table.air.mask==0);
+                    && (table.folios!=null?table.foliosPublic==null:table.party!=null?table.party.mask==0:table.mono!=null?table.mono.mask==0:table.air==null || table.air.mask==0);
             if (stopConfirm.expireIfNeeded(System.currentTimeMillis()) || (nothingActive && stopConfirm.isArmed(System.currentTimeMillis()))) {
                 if (nothingActive) stopConfirm.reset();
                 clearAndInit();
@@ -600,9 +655,9 @@ public final class CardScreen extends Screen {
                 int rangeW = textRenderer.getWidth(range);
                 String name = (current ? "▶ " : "") + label(g.name().toLowerCase(Locale.ROOT)).getString();
                 String clipped = textRenderer.trimToWidth(name, Math.max(20, r.w - rangeW - 14));
-                c.drawTextWithShadow(textRenderer, clipped, r.x + 5, r.y + 5,
+                c.drawTextWithShadow(textRenderer, clipped, r.x + 5, r.y + 3,
                         current ? 0xffffe1a1 : hover ? 0xffffffff : 0xffd7e8e3);
-                c.drawTextWithShadow(textRenderer, range, r.x + r.w - rangeW - 5, r.y + 5,
+                c.drawTextWithShadow(textRenderer, range, r.x + r.w - rangeW - 5, r.y + 3,
                         current ? 0xffe7cf99 : 0xff94b5ae);
             }
         } else if (menu.active() == CardSettingsMenu.Kind.DIFFICULTY) {
@@ -713,7 +768,10 @@ public final class CardScreen extends Screen {
             String name = maid ? table.maidName(i)
                     : occ == null ? label("empty_seat").getString()
                     : p != null ? p.getName().getString() : label("human").getString();
-            String prefix = (table.ready(i) ? "✓ " : "") + "#" + (i + 1) + " ";
+            String teamPrefix = table.rules.game() == CardRules.Game.SPIRIT_FOLIOS
+                    ? ("[" + Text.translatable((i == 0 || i == 3) ? "folio.ballsports.team.red_short" : "folio.ballsports.team.blue_short").getString() + "] ")
+                    : "";
+            String prefix = (table.ready(i) ? "✓ " : "") + teamPrefix + "#" + (i + 1) + " ";
             String left = tr.trimToWidth(prefix + name, Math.max(20, r.w - badgeW - 10));
             int textColor = selected ? 0xfffff1b8 : !occupied ? 0xff9bb9b2 : host ? 0xffffe1a1 : 0xffe4f3ef;
             c.drawTextWithShadow(tr, left, r.x + 5, r.y + 4, textColor);
@@ -737,8 +795,18 @@ public final class CardScreen extends Screen {
         super.render(c, modal ? -1 : mx, modal ? -1 : my, delta);
         if (table.board() && !panel) {
             c.drawCenteredTextWithShadow(textRenderer,title,x+155,y+10,0xffe1a1);
-            if (menu.isOpen()) renderSubmenu(c,mx,my);
-            else if (table.playing()) c.drawCenteredTextWithShadow(textRenderer,label("locked_change"),x+155,y+204,0xffcc88);
+            if (seatMenu.isOpen()) {
+                CardSettingsMenu.Rect seatPanel = seatMenu.panelRect(x + 135, y + 46, width, height, displaySeats(),
+                        effectiveHost(client.player.getUuid()));
+                renderSeatMenu(c, textRenderer, client.world, table, seatMenu, seatPanel, displaySeats(),
+                        client.player.getUuid(), mx, my, seatNotice, seatNoticeUntil);
+            } else if (menu.isOpen()) {
+                renderSubmenu(c,mx,my);
+            } else if (table.playing()) {
+                c.drawCenteredTextWithShadow(textRenderer,label("locked_change"),x+155,y+204,0xffcc88);
+            } else if (table.folios != null) {
+                c.drawCenteredTextWithShadow(textRenderer,Text.translatable("folio.ballsports.settings_footer"),x+155,y+204,0xffb4d2ca);
+            }
             return;
         }
         if (panel) c.drawCenteredTextWithShadow(textRenderer,title,x+155,y+10,0xffe1a1);

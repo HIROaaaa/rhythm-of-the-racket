@@ -247,6 +247,8 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                 else if ((old?table.oldAir:table.air)!=null) AirRenderer.render(table,m,delta,old?table.oldAir:table.air,showDetail,showOverlay);
                 else if ((old?table.oldMono:table.mono)!=null)
                     EstateRenderer.render(table,m,delta,old?table.oldMono:table.mono,showDetail,showOverlay);
+                else if ((old?table.oldFolios:table.folios)!=null)
+                    FolioTableRenderer.render(table,m,delta,old?null:table.foliosPublic,showDetail,showOverlay);
                 else {
                     m.texture("damask");
                     m.top(0,.985,0,2,2,felt);

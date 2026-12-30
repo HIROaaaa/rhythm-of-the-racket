@@ -507,6 +507,7 @@ public final class MaidPingPongCompat {
 		bridge = loaderBridge;
 		Registrar.screenHandlerType("maid_pingpong_config", MaidPingPongConfigContainer.TYPE);
 		MaidCardBehavior.register();
+		io.github.hiroaaaa.ballsports.compat.maid.folios.MaidFolioLlmBridge.register();
 		CardVoice.registerBridge(new CardVoice.NativeVoiceBridge() {
 			@Override
 			public boolean play(ServerWorld world, Entity maid, SoundEvent sound, int radius) {
