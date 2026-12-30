@@ -62,7 +62,10 @@ public final class RoundScreen extends Screen {
         if (renderingFirstPersonArm) return false;
         if (!(player.getVehicle() instanceof CardSeatEntity)) return false;
         CardTableBlockEntity t=((CardSeatEntity)player.getVehicle()).table();
-        if (t==null || t.display()==null) return false;
+        if (t==null) return false;
+        boolean holdingCards = t.display() != null
+                || (t.folios != null && t.foliosPublic != null && t.foliosPublic.active && !t.foliosPublic.selecting);
+        if (!holdingCards) return false;
         int i=t.seat(player.getUuid());
         if (i<0) return false;
         float flick=t.gesture(i,partial,true),pick=t.gesture(i,partial,false);
@@ -330,6 +333,12 @@ public final class RoundScreen extends Screen {
     @Override public boolean shouldPause() { return false; }
     @Override public boolean keyPressed(int key,int scan,int mods) {
         if (TableTopDownCamera.viewKey(client, key, scan)) return true;
+        if (io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu != null
+                && io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu.matchesKey(key, scan)
+                && !(getFocused() instanceof TextFieldWidget)) {
+            client.setScreen(new CardScreen(table));
+            return true;
+        }
         if (key==256 && seatMenu.onEscape()) {
             clearAndInit();
             return true;
@@ -526,7 +535,8 @@ public final class RoundScreen extends Screen {
         drag=h;
     }
 
-    private void arm(DrawContext c, boolean left, CardArmLayout.Pose pose, float delta) {
+    static void drawFirstPersonArm(MinecraftClient client, DrawContext c, boolean left, CardArmLayout.Pose pose, float delta) {
+        if (client == null || client.player == null) return;
         net.minecraft.client.render.entity.EntityRenderer<?> renderer =
                 client.getEntityRenderDispatcher().getRenderer(client.player);
         if (!(renderer instanceof net.minecraft.client.render.entity.PlayerEntityRenderer)) return;
@@ -571,6 +581,10 @@ public final class RoundScreen extends Screen {
             com.mojang.blaze3d.systems.RenderSystem.restoreProjectionMatrix();
             net.minecraft.client.render.DiffuseLighting.enableGuiDepthLighting();
         }
+    }
+
+    private void arm(DrawContext c, boolean left, CardArmLayout.Pose pose, float delta) {
+        drawFirstPersonArm(client, c, left, pose, delta);
     }
 
     private void face(DrawContext c,int id,int x,int y,int w) {
@@ -961,16 +975,15 @@ public final class RoundScreen extends Screen {
     }
 
     private void renderViewToggleHint(DrawContext c) {
-        Text hint=seat>=0
-                ? TableTopDownCamera.hudToggleHintText().copy().append(" · ").append(TableTopDownCamera.hudZoomHintText())
-                : TableTopDownCamera.hudZoomHintText();
-        int bw=textRenderer.getWidth(hint)+10;
-        int bx=width-bw-6;
-        int by=height-20-19*((Math.max(1,buttons.size())-1)/Math.max(1,Math.min(Math.max(5,width/(active()?46:60)),Math.max(1,buttons.size()))))-17;
-        by=Math.min(by,height-36);
-        c.fill(bx-1,by-1,bx+bw+1,by+14,0xaa9a7a3e);
-        c.fill(bx,by,bx+bw,by+13,0xb80e1f1e);
-        c.drawTextWithShadow(textRenderer,hint,bx+5,by+3,
-                (TableTopDownCamera.isTopDownEnabled() || TableTopDownCamera.isZoomed())?0xffffe38a:0xffcfe4db);
+        String hint = seat >= 0
+                ? io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.menuHintSegment()
+                        + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.viewHintSegment()
+                        + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.zoomHintSegment()
+                : io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.zoomHintSegment();
+        int rows = (Math.max(1, buttons.size()) - 1) / Math.max(1, Math.min(Math.max(5, width / (active() ? 46 : 60)), Math.max(1, buttons.size()))) + 1;
+        int bottomOffset = seat >= 0 && rows > 1 ? rows * 19 + 4 : 0;
+        io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.renderAtOffset(
+                c, textRenderer, width, height, hint,
+                TableTopDownCamera.isTopDownEnabled() || TableTopDownCamera.isZoomed(), bottomOffset);
     }
 }

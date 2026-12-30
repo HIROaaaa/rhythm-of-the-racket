@@ -71,11 +71,18 @@ final class TableHud {
         line(""+n,0,0,48,GOLD);
         c.getMatrices().pop();
     }
+    private String compactHint = "";
+
     void draw(int hover) {
+        compactHint = "";
         c.getMatrices().push();
         c.getMatrices().scale(layout.scale,layout.scale,1);
         if (mask==0) {
             line(p!=null?msg("idle"):Text.translatable("air.ballsports.idle").getString(),layout.top.x,10,320,GOLD);
+            if (me >= 0) {
+                compactHint = io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.menuHintSegment()
+                        + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.viewHintSegment();
+            }
         } else {
             for (int i=0;i<4;i++) if ((mask>>i&1)!=0 || m!=null && t.occupant(i)!=null) seat(i);
             header();
@@ -84,6 +91,13 @@ final class TableHud {
             events();
         }
         c.getMatrices().pop();
+        if (!compactHint.isEmpty()) {
+            int sw = mc.getWindow().getScaledWidth();
+            int sh = mc.getWindow().getScaledHeight();
+            boolean hl = io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.boardView(mc)
+                    || io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.isZoomed();
+            io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.render(c, mc.textRenderer, sw, sh, compactHint, hl);
+        }
     }
     private boolean mini() { return p!=null && p.phase>=INTRO && p.phase<=RETURN; }
     private void seat(int i) {
@@ -145,7 +159,11 @@ final class TableHud {
         int x=r.x+5,y=r.y+3;
         boolean sprint=p!=null && p.limit-p.round<3 || m!=null && m.rentMultiplier()>1;
         panel(r,sprint?0xff6537:GOLD);
-        String keys=io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.boardView(mc)?tr("keys"):tr("view");
+        String keys = io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.menuHintSegment()
+                + " · " + (io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.boardView(mc)
+                ? tr("keys")
+                : (io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.viewHintSegment()
+                        + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.zoomHintSegment()));
         if (mini()) {
             PartyArena a=p.arena;
             int seconds=p.phase==INTRO?Math.max(0,(129-p.age)/20):(a.duration()-a.time+19)/20;
@@ -224,7 +242,7 @@ final class TableHud {
             c.fill(bx+1,by+1,bx+barW-1,by+5,0xff0a101d);
             c.fill(bx+1,by+1,bx+1+fill,by+5,cur==0?0xff53e8ab:0xff66c8ff);
         } else {
-            line(keys,k.x+(k.w-Math.min(k.w-8,mc.textRenderer.getWidth(keys)))/2,k.y+5,k.w-8,WHITE);
+            compactHint = keys;
         }
     }
     private void introBanner(PartyArena a) {

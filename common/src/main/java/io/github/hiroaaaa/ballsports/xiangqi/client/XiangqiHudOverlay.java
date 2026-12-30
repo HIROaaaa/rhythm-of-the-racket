@@ -157,23 +157,15 @@ public final class XiangqiHudOverlay {
     }
 
     private static void renderKeybindHints(DrawContext ctx, TextRenderer tr, XiangqiTableBlockEntity table, int sw, int sh) {
-        String menuKey = XiangqiCrosshairController.keyOpenMenu != null
-                ? XiangqiCrosshairController.keyOpenMenu.getBoundKeyLocalizedText().getString()
-                : "M";
         String firstHint = table.playing()
                 ? txt("hud.hint_play").getString()
-                : txt("hud.hint_lobby", menuKey).getString();
-        String viewHint = TableTopDownCamera.hudToggleHintText().getString();
-        String menuHint = table.playing() ? ("  " + txt("hud.hint_menu", menuKey).getString()) : "";
-        String leaveHint = "  " + txt("hud.hint_leave").getString();
-        String line = firstHint + menuHint + "  " + viewHint + leaveHint;
-
-        int hw = tr.getWidth(line) + 12;
-        int hx = sw - hw - 8;
-        int hy = sh - 20;
-        ctx.fill(hx, hy, hx + hw, hy + 14, WALNUT_BG);
-        ctx.drawBorder(hx, hy, hw, 14, GOLD_BORDER);
-        ctx.drawText(tr, line, hx + 6, hy + 3,
-                TableTopDownCamera.isTopDownEnabled() ? 0xFFFFE588 : 0xFFE8D8B8, false);
+                : txt("hud.hint_lobby", io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.menuKeyName()).getString();
+        String line = firstHint
+                + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.menuHintSegment()
+                + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.viewHintSegment()
+                + " · " + txt("hud.hint_leave").getString();
+        io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.render(
+                ctx, tr, sw, sh, line,
+                TableTopDownCamera.isTopDownEnabled() || TableTopDownCamera.isZoomed());
     }
 }

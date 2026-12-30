@@ -183,6 +183,57 @@ public final class OpenAiDecisionClient implements DecisionClient, AutoCloseable
         return root.getClass().getSimpleName() + ": " + safe;
     }
 
+    /**
+     * Lightweight asynchronous connectivity probe for the in-game LLM settings screen.
+     * Never blocks the caller thread and always redacts {@code apiKey} from returned text.
+     */
+    public CompletionStage<String> testConnection() {
+        URI endpoint = config.resolveChatCompletionsUri();
+        if (endpoint == null) {
+            return CompletableFuture.completedFuture("ERR:Invalid Base URL");
+        }
+        if (!config.isCustomUsable()) {
+            return CompletableFuture.completedFuture("ERR:API Key required for remote endpoint");
+        }
+        JsonObject root = new JsonObject();
+        root.addProperty("model", config.model);
+        root.addProperty("max_tokens", 8);
+        root.addProperty("temperature", 0);
+        JsonArray messages = new JsonArray();
+        JsonObject usr = new JsonObject();
+        usr.addProperty("role", "user");
+        usr.addProperty("content", "ping");
+        messages.add(usr);
+        root.add("messages", messages);
+
+        HttpRequest.Builder builder = HttpRequest.newBuilder(endpoint)
+                .timeout(Duration.ofMillis(Math.min(config.timeoutMs, 12000)))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(root.toString(), StandardCharsets.UTF_8));
+        if (!config.apiKey.isEmpty()) {
+            builder.header("Authorization", "Bearer " + config.apiKey);
+        }
+        final long startNs = System.nanoTime();
+        try {
+            return httpClient.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+                    .orTimeout(Math.min(config.timeoutMs, 12000), TimeUnit.MILLISECONDS)
+                    .handle((resp, err) -> {
+                        long ms = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+                        if (err != null) {
+                            return "ERR:" + sanitizeError(err);
+                        }
+                        int code = resp.statusCode();
+                        if (code >= 200 && code < 300) {
+                            return "OK:" + ms + "ms";
+                        }
+                        return "ERR:HTTP " + code;
+                    });
+        } catch (RuntimeException failure) {
+            return CompletableFuture.completedFuture("ERR:" + sanitizeError(failure));
+        }
+    }
+
     @Override
     public void close() {
         if (ownsExecutor) {

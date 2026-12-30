@@ -198,6 +198,21 @@ public class BallSportsSettingsScreen extends Screen {
 				"gui.ballsports.settings.sport_summary.baseball", 0xFF67E8FF,
 				() -> baseballIcon == null ? ItemStack.EMPTY : baseballIcon.get(), baseball));
 
+		ButtonWidget foliosLlmBtn = this.addDrawableChild(ButtonWidget.builder(
+				Text.translatable("gui.ballsports.settings.open_sport_menu"), button -> {
+					if (client != null) {
+						client.setScreen(new io.github.hiroaaaa.ballsports.card.client.FolioLlmConfigScreen(this));
+					}
+				}).dimensions(panelLeft + panelW - 96, cardTop + 8, 76, 20).build());
+		sportRows.add(new SportRowButton(
+				"gui.ballsports.settings.sport_entry.folios_llm",
+				"gui.ballsports.settings.sport_summary.folios_llm",
+				0xFFDAA952,
+				() -> ModBlocks.CARD_TABLE_ITEM != null
+						? new ItemStack(ModBlocks.CARD_TABLE_ITEM)
+						: ItemStack.EMPTY,
+				foliosLlmBtn));
+
 		this.generalRowStep = (this.cardBottom - this.cardTop) >= 180 ? 22 : 19;
 		int gBtnH = this.generalRowStep >= 22 ? 18 : 16;
 		int gStartY = this.cardTop + 6;

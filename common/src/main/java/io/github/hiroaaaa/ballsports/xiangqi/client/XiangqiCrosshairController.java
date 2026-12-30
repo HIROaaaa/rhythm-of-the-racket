@@ -65,7 +65,7 @@ public final class XiangqiCrosshairController {
         refreshHover(mc, table, 1.0F);
         if (mc.currentScreen == null && keyOpenMenu != null) {
             while (keyOpenMenu.wasPressed()) {
-                mc.setScreen(new XiangqiRoundScreen(table));
+                mc.setScreen(new XiangqiSettingsScreen(table));
             }
         }
     }

@@ -1,6 +1,5 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
-import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
@@ -24,7 +23,7 @@ import net.minecraft.util.math.BlockPos;
 
 /**
  * Client-side Spirit Folios networking, auto-popup window coordination, formatting helpers,
- * and basic seated maid acting poses (compatible with YSM / GeckoLib / Bedrock without skin swaps).
+ * and seated maid card-holding / acting poses (compatible with YSM / GeckoLib / Bedrock).
  */
 public final class FolioClient {
     private static BlockPos dismissedTable;
@@ -86,13 +85,14 @@ public final class FolioClient {
         return recentSpeaker.isEmpty() ? recentDialogue : (recentSpeaker + ": " + recentDialogue);
     }
 
-    static long windowKey(CardTableBlockEntity table, FolioSyncSnapshot.PrivateView pv) {
-        return (((long) table.revision()) << 8) | (pv.windowOrdinal & 0xFFL);
+    static long windowKey(FolioSyncSnapshot.PrivateView pv) {
+        if (pv == null) return Long.MIN_VALUE;
+        return (((long) pv.stateSeq) << 12) | ((pv.selecting ? 1L : 0L) << 10) | (pv.windowOrdinal & 0xFFL);
     }
 
     static void markDismissed(CardTableBlockEntity table, FolioSyncSnapshot.PrivateView pv) {
         dismissedTable = table == null ? null : table.getPos();
-        dismissedKey = table == null || pv == null ? Long.MIN_VALUE : windowKey(table, pv);
+        dismissedKey = table == null || pv == null ? Long.MIN_VALUE : windowKey(pv);
     }
 
     static void clearDismissed() {
@@ -111,7 +111,7 @@ public final class FolioClient {
         if (pv == null || !pv.hasWindow()) {
             return;
         }
-        long key = windowKey(table, pv);
+        long key = windowKey(pv);
         if (table.getPos().equals(dismissedTable) && key == dismissedKey) {
             return;
         }
@@ -131,17 +131,31 @@ public final class FolioClient {
         return true;
     }
 
-    static void sendAction(CardTableBlockEntity table, Action action) {
+    static void sendAction(CardTableBlockEntity table, int stateSeq, Action action) {
         if (table == null || action == null) return;
         clearDismissed();
         BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.FOLIO_ACTION, buf -> {
             buf.writeBlockPos(table.getPos());
-            buf.writeInt(table.revision());
+            buf.writeInt(stateSeq);
             buf.writeByte(action.kind.ordinal());
             buf.writeVarInt(action.card);
             buf.writeVarInt(action.target);
             buf.writeVarInt(action.other);
             buf.writeVarInt(action.option);
+        });
+    }
+
+    static void sendDraft(CardTableBlockEntity table, int stateSeq, int traitOrdinal) {
+        if (table == null) return;
+        clearDismissed();
+        BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.FOLIO_ACTION, buf -> {
+            buf.writeBlockPos(table.getPos());
+            buf.writeInt(stateSeq);
+            buf.writeByte(CardTableBlockEntity.FOLIO_KIND_DRAFT);
+            buf.writeVarInt(-1);
+            buf.writeVarInt(-1);
+            buf.writeVarInt(-1);
+            buf.writeVarInt(traitOrdinal);
         });
     }
 
@@ -165,6 +179,15 @@ public final class FolioClient {
         if (seat == pub.lastActionSeat && actAge >= 0 && actAge < 18) {
             return buildPose(actAge * 1.7f, false, false);
         }
+        // Baseline UNO-style seated card-holding pose so opposite maids visibly hold their 3D card fan.
+        if (pub.active && !pub.selecting && pub.seats[seat].alive && pub.seats[seat].handCount > 0) {
+            EntityAnimCache.BonePose hold = new EntityAnimCache.BonePose();
+            hold.leftArmRotX = -1.16f + 0.02f * (float) Math.sin(e.age * 0.11);
+            hold.leftArmRotY = 0.22f;
+            hold.rightArmRotX = -0.82f;
+            hold.rightArmRotY = -0.22f;
+            return hold;
+        }
         return null;
     }
 
@@ -184,8 +207,10 @@ public final class FolioClient {
             p.rightArmRotZ = 0.40f * w * (float) Math.sin(age);
             p.leftArmRotX = -1.45f * w;
         } else {
-            p.bodyRotX = 0.20f * w;
-            p.rightArmRotX = -1.35f * w;
+            p.leftArmRotX = -1.15f;
+            p.leftArmRotY = 0.20f;
+            p.bodyRotX = 0.16f * w;
+            p.rightArmRotX = -0.82f - 0.88f * w;
             p.rightForeArmRotX = -0.32f * w;
         }
         return p;
@@ -234,16 +259,16 @@ public final class FolioClient {
 
     static int cardTint(FolioId kind) {
         if (kind == null) return 0x263547;
-        if (kind.equals(Card.ATTACK)) return 0x4A2226;
-        if (kind.equals(Card.BLOCK)) return 0x203B54;
-        if (kind.equals(Card.APPLE)) return 0x4F3D19;
-        if (kind.equals(Card.WEB) || kind.equals(Card.HUNGER) || kind.equals(Card.STORM)) return 0x3A2450;
+        if (kind.equals(Card.ATTACK)) return 0x5B252B;
+        if (kind.equals(Card.BLOCK)) return 0x234463;
+        if (kind.equals(Card.APPLE)) return 0x62491B;
+        if (kind.equals(Card.WEB) || kind.equals(Card.HUNGER) || kind.equals(Card.STORM)) return 0x462B61;
         if (kind.equals(Card.CROSSBOW) || kind.equals(Card.SWORD) || kind.equals(Card.TRIDENT)
                 || kind.equals(Card.PLATE) || kind.equals(Card.TOTEM)
                 || kind.equals(Card.HORSE) || kind.equals(Card.CAMEL)) {
-            return 0x1E423F;
+            return 0x1F4D47;
         }
-        return 0x22364C;
+        return 0x243B56;
     }
 
     static String cardCategoryLabel(FolioId kind) {
@@ -269,6 +294,16 @@ public final class FolioClient {
         return Text.translatable("folio.ballsports.trait." + trait.name().toLowerCase(Locale.ROOT)).getString();
     }
 
+    static String traitRole(MatchConfig.Trait trait) {
+        if (trait == null || trait == MatchConfig.Trait.NONE) return "";
+        return Text.translatable("folio.ballsports.role." + trait.name().toLowerCase(Locale.ROOT)).getString();
+    }
+
+    static String traitDesc(MatchConfig.Trait trait) {
+        if (trait == null || trait == MatchConfig.Trait.NONE) return "";
+        return Text.translatable("folio.ballsports.desc." + trait.name().toLowerCase(Locale.ROOT)).getString();
+    }
+
     static String skillName(Action.Kind kind) {
         if (kind == null) return "";
         return Text.translatable("folio.ballsports.skill." + kind.name().toLowerCase(Locale.ROOT)).getString();
@@ -290,7 +325,12 @@ public final class FolioClient {
 
     static String windowPrompt(FolioSyncSnapshot.PublicView pub, FolioSyncSnapshot.PrivateView pv,
                                CardTableBlockEntity table, MinecraftClient mc) {
-        if (pv == null || pv.window() == null) return "";
+        if (pv == null) return "";
+        if (pv.selecting) {
+            return Text.translatable(pv.draftSelectedOrdinal < 0
+                    ? "folio.ballsports.draft.header_pick" : "folio.ballsports.draft.header_wait").getString();
+        }
+        if (pv.window() == null) return "";
         ResolverStack.Window w = pv.window();
         String key = "folio.ballsports.window." + w.name().toLowerCase(Locale.ROOT);
         String targetStr = pv.target >= 0 && pv.target < 4 ? ("#" + (pv.target + 1) + " " + seatName(table, mc, pv.target)) : "";

@@ -163,8 +163,10 @@ public final class CardScreen extends Screen {
         control(10, 47, 175, Text.translatable("folio.ballsports.opt.diff", diffName).getString(),
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 1), edit);
         String llmState = label(fs.llmEnabled() ? "on" : "off").getString();
-        control(10, 67, 175, Text.translatable("folio.ballsports.opt.llm", llmState).getString(),
+        control(10, 67, 108, Text.translatable("folio.ballsports.opt.llm", llmState).getString(),
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 2), edit);
+        control(121, 67, 64, Text.translatable("folio.ballsports.opt.llm_config").getString(),
+                () -> client.setScreen(new FolioLlmConfigScreen(this)), true);
         control(10, 87, 175, Text.translatable("folio.ballsports.opt.timeout", fs.responseTimeoutSec()).getString(),
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 3), edit);
         control(10, 107, 86, Text.translatable("folio.ballsports.opt.weather", label(fs.weatherRules() ? "on" : "off").getString()).getString(),
@@ -175,7 +177,6 @@ public final class CardScreen extends Screen {
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 200), edit);
 
         for (int i = 0; i < 4; i++) {
-            final int seatIdx = i;
             String teamTag = (i == 0 || i == 3)
                     ? Text.translatable("folio.ballsports.team.red_short").getString()
                     : Text.translatable("folio.ballsports.team.blue_short").getString();
@@ -184,12 +185,7 @@ public final class CardScreen extends Screen {
             String who = table.virtualAiSeat(i) ? Text.translatable("ballsports.virtual_ai.name", i + 1).getString()
                     : table.maidSeat(i) ? table.maidName(i)
                     : p == null ? Text.translatable("folio.ballsports.vacant_ai").getString() : p.getName().getString();
-            io.github.hiroaaaa.ballsports.folios.MatchConfig.Trait trait = fs.seatTrait(i);
-            String traitText = trait == io.github.hiroaaaa.ballsports.folios.MatchConfig.Trait.NONE
-                    ? Text.translatable("folio.ballsports.trait.random").getString()
-                    : Text.translatable("folio.ballsports.trait." + trait.name().toLowerCase(Locale.ROOT)).getString();
-            control(190, 47 + 20 * i, 110, "[" + teamTag + (i + 1) + "] " + who + "·" + traitText,
-                    () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 10 + seatIdx), edit);
+            control(190, 47 + 20 * i, 110, "[" + teamTag + (i + 1) + "] " + who, () -> {}, false);
         }
         control(190, 128, 110, label("maid").getString(), () -> { panel = true; clearAndInit(); manage(28, 0); }, edit);
         control(10, 151, 140, Text.translatable("air.ballsports.join").getString(), () -> manage(23, 0), edit && mountedSeat() < 0);
@@ -600,6 +596,11 @@ public final class CardScreen extends Screen {
             return true;
         }
         if (TableTopDownCamera.viewKey(client, keyCode, scanCode)) return true;
+        if (io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu != null
+                && io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu.matchesKey(keyCode, scanCode)) {
+            close();
+            return true;
+        }
         if (keyCode == 256 && !panel && (seatMenu.onEscape() || menu.onEscape())) {
             clearAndInit();
             return true;

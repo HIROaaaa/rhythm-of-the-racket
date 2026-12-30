@@ -67,6 +67,8 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final Identifier FOLIO_VIEW = BallSportsMod.id("folio_view");
     public static final Identifier FOLIO_ACTION = BallSportsMod.id("folio_action");
     public static final Identifier FOLIO_DIALOGUE = BallSportsMod.id("folio_dialogue");
+    /** Special kindOrd sentinel on FOLIO_ACTION used to lock a creature during the SELECTING draft phase. */
+    public static final int FOLIO_KIND_DRAFT = 250;
     public static final int ACTION_SET_GAME = 100;
     public static final int ACTION_SET_SEATS = 101;
     public static final int ACTION_SET_DIFFICULTY = 106;
@@ -461,6 +463,10 @@ public class CardTableBlockEntity extends BlockEntity {
         return foliosPrivate;
     }
 
+    public int foliosPrivateVersion() {
+        return foliosPrivateVersion;
+    }
+
     public void receiveFolioPrivate(UUID local, int version, int[] data) {
         if (version < foliosPrivateVersion) return;
         foliosPrivateVersion = version;
@@ -848,16 +854,15 @@ public class CardTableBlockEntity extends BlockEntity {
             if (virtualAiMask != 0 && !playing) { virtualAiMask = 0; sync(); }
             return;
         }
-        int aiMask = 0;
+        int aiMask = folioAiMask();
         int discMask = 0;
         for (int i = 0; i < 4; i++) {
-            if (aiSeat(i)) aiMask |= (1 << i);
-            else if (owners[i] != null && online(i) == null) discMask |= (1 << i);
+            if ((aiMask & (1 << i)) == 0 && owners[i] != null && online(i) == null) discMask |= (1 << i);
         }
         int actor = folios.actorSeat();
         io.github.hiroaaaa.ballsports.folios.api.ai.DecisionClient client = null;
-        if (actor >= 0 && (aiMask & (1 << actor)) != 0 && folios.settings.llmEnabled()
-                && !folios.match().decisionPending()) {
+        if (!folios.selecting() && actor >= 0 && (aiMask & (1 << actor)) != 0 && folios.settings.llmEnabled()
+                && folios.match() != null && !folios.match().decisionPending()) {
             Entity maidEntity = maidSeat(actor) ? ((ServerWorld) world).getEntity(maids[actor]) : null;
             client = FolioHostBridge.provider().decisionClientFor(maidEntity);
         }
@@ -869,9 +874,20 @@ public class CardTableBlockEntity extends BlockEntity {
         }
     }
 
+    private int folioAiMask() {
+        int mask = 0;
+        for (int i = 0; i < 4; i++) {
+            if (aiSeat(i)) mask |= (1 << i);
+        }
+        return mask;
+    }
+
     private void handleFolioOutcome(FolioTableSession.StepOutcome outcome) {
         if (outcome == null || !outcome.changed) return;
         ServerWorld server = (ServerWorld) world;
+        if (outcome.actorSeat >= 0 && outcome.soundCue != FolioTableSession.SOUND_NONE) {
+            gesture(outcome.actorSeat, true);
+        }
         if (outcome.actorSeat >= 0 && maidSeat(outcome.actorSeat) && !virtualAiSeat(outcome.actorSeat)) {
             Entity maid = server.getEntity(maids[outcome.actorSeat]);
             if (maid instanceof LivingEntity && mounted(maid)) {
@@ -1026,7 +1042,7 @@ public class CardTableBlockEntity extends BlockEntity {
         });
         BallSportsServices.PLATFORM.registerC2S(FOLIO_ACTION, (server, player, buf) -> {
             BlockPos pos = buf.readBlockPos();
-            int version = buf.readInt();
+            int expectedStateSeq = buf.readInt();
             int kindOrd = buf.readUnsignedByte();
             int card = buf.readVarInt();
             int target = buf.readVarInt();
@@ -1040,19 +1056,43 @@ public class CardTableBlockEntity extends BlockEntity {
                 if (!(be instanceof CardTableBlockEntity)) return;
                 CardTableBlockEntity table = (CardTableBlockEntity) be;
                 table.protect(() -> {
-                    if (table.folios == null || !table.playing || table.pause.paused() || table.revision != version) return;
+                    if (table.folios == null || !table.folios.active() || table.pause.paused()) return;
                     int s = table.seat(player.getUuid());
                     if (s < 0 || !table.mounted(player)) return;
+                    // Validate against match-scoped stateSeq (NOT table.revision, which bumps on unrelated seat refreshes).
+                    if (table.folios.stateSeq() != expectedStateSeq) {
+                        table.sendFolioView(s);
+                        return;
+                    }
+                    int aiMask = table.folioAiMask();
+                    if (kindOrd == FOLIO_KIND_DRAFT) {
+                        io.github.hiroaaaa.ballsports.folios.MatchConfig.Trait[] traits =
+                                io.github.hiroaaaa.ballsports.folios.MatchConfig.Trait.values();
+                        if (option < 0 || option >= traits.length) {
+                            table.sendFolioView(s);
+                            return;
+                        }
+                        FolioTableSession.StepOutcome outcome = table.folios.submitDraft(
+                                s, traits[option], w.getTime(), table.fast, aiMask);
+                        if (outcome.changed) {
+                            table.handleFolioOutcome(outcome);
+                        } else {
+                            table.sendFolioView(s);
+                        }
+                        return;
+                    }
                     io.github.hiroaaaa.ballsports.folios.Action.Kind[] kinds =
                             io.github.hiroaaaa.ballsports.folios.Action.Kind.values();
                     if (kindOrd < 0 || kindOrd >= kinds.length) return;
                     io.github.hiroaaaa.ballsports.folios.Action move =
                             new io.github.hiroaaaa.ballsports.folios.Action(kinds[kindOrd], s, card, target, other, option);
-                    FolioTableSession.StepOutcome outcome = table.folios.submitHuman(s, move, w.getTime(), table.fast);
+                    FolioTableSession.StepOutcome outcome = table.folios.submitHuman(
+                            s, move, w.getTime(), table.fast, aiMask);
                     if (outcome.changed) {
                         table.handleFolioOutcome(outcome);
                     } else {
                         table.notice(player, "invalid");
+                        table.sendFolioView(s);
                     }
                 });
             });
@@ -2633,7 +2673,11 @@ public class CardTableBlockEntity extends BlockEntity {
             folios.settings.restore(tag.getIntArray("folioSettings"));
             int[] pub = tag.getIntArray("folioPublic");
             foliosPublic = pub.length == 0 ? null : FolioSyncSnapshot.PublicView.decode(pub);
-            if (foliosPublic == null || !foliosPublic.active) {
+            if (foliosPublic == null) {
+                if (foliosPrivate == null || tag.getInt("revision") >= foliosPrivateVersion) {
+                    foliosPrivate = null;
+                }
+            } else if (!foliosPublic.active && (foliosPrivate == null || foliosPublic.stateSeq >= foliosPrivate.stateSeq)) {
                 foliosPrivate = null;
             }
         }

@@ -1,6 +1,10 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
 import io.github.hiroaaaa.ballsports.card.BoardHud;
+import io.github.hiroaaaa.ballsports.card.CardArmLayout;
+import io.github.hiroaaaa.ballsports.card.CardDisplay;
+import io.github.hiroaaaa.ballsports.card.CardLayout;
+import io.github.hiroaaaa.ballsports.card.CardPointer;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
@@ -9,8 +13,9 @@ import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.folios.Action;
 import io.github.hiroaaaa.ballsports.folios.Card;
+import io.github.hiroaaaa.ballsports.folios.MatchConfig;
 import io.github.hiroaaaa.ballsports.folios.ResolverStack;
-import io.github.hiroaaaa.ballsports.folios.api.FolioId;
+import io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -19,14 +24,18 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.RotationAxis;
 
 /**
- * Lightweight auto-popup interactive screen for Spirit Folios.
- *
- * <p>Opens only when it is the local player's turn or response window and closes immediately
- * once submitted or expired, restoring free first-person look. Supports blank-area left-drag
- * camera rotation, scroll zoom, and {@code U} top-down view switching.</p>
+ * Interactive Spirit Folios screen covering both:
+ * <ul>
+ *   <li>Post-start creature draft ({@code SELECTING}) — pick 1 of 2 disjoint starter creatures;</li>
+ *   <li>Active turn / response windows — UNO-style first-person curved fan cards + first-person arms,
+ *       hover lift/zoom, scroll/click/right-click play, target seat clicking, blank-area left-drag
+ *       camera rotation, {@code U} top-down toggle, and {@code M} table settings shortcut.</li>
+ * </ul>
  */
 public final class FolioActionScreen extends Screen {
     private static final Action.Kind[] ACTIVE_SKILLS = {
@@ -34,21 +43,18 @@ public final class FolioActionScreen extends Screen {
         Action.Kind.SONIC, Action.Kind.STEAL, Action.Kind.MOVE,
         Action.Kind.BREW, Action.Kind.POISON, Action.Kind.TRADE, Action.Kind.SUPPLY
     };
+    private static final float CARD_SCALE = CardDisplay.HUD_SCALE;
 
-    private static final class CardHit {
+    private static final class HitBox {
         final int x, y, w, h;
-        final FolioSyncSnapshot.CardEntry card;
-        final boolean legal;
-        final boolean selected;
+        final int id;
 
-        CardHit(int x, int y, int w, int h, FolioSyncSnapshot.CardEntry card, boolean legal, boolean selected) {
+        HitBox(int x, int y, int w, int h, int id) {
             this.x = x;
             this.y = y;
             this.w = w;
             this.h = h;
-            this.card = card;
-            this.legal = legal;
-            this.selected = selected;
+            this.id = id;
         }
 
         boolean contains(double mx, double my) {
@@ -58,15 +64,19 @@ public final class FolioActionScreen extends Screen {
 
     private final CardTableBlockEntity table;
     private final SeatExitGuard exitGuard = new SeatExitGuard();
-    private int revision = -1;
-    private int windowOrd = -1;
+    private int lastStateSeq = -1;
+    private int lastWindowOrd = -99;
+    private boolean lastSelecting;
     private Action.Kind mode;
     private int selectedCard1 = -1;
     private int selectedCard2 = -1;
     private int arrangeTakeCard = -1;
+    private int fanOffset;
+    private int hoveredFanIdx = -1;
+    private long hoverLiftStart;
     private BoardHud.Layout lastLayout;
-    private final List<CardHit> handHits = new ArrayList<CardHit>();
-    private final List<CardHit> previewHits = new ArrayList<CardHit>();
+    private final List<HitBox> previewHits = new ArrayList<HitBox>();
+    private final List<HitBox> draftHits = new ArrayList<HitBox>();
     private int selectableSeatMask;
 
     public FolioActionScreen(CardTableBlockEntity table) {
@@ -103,6 +113,51 @@ public final class FolioActionScreen extends Screen {
         arrangeTakeCard = -1;
     }
 
+    // --- UNO-matched fan layout geometry ---
+    private int cardW() {
+        return Math.min(Math.round(45 * CARD_SCALE), Math.max(Math.round(25 * CARD_SCALE),
+                Math.round(height / 9.2f * CARD_SCALE)));
+    }
+
+    private int cardH() {
+        return cardW() * 3 / 2;
+    }
+
+    private static int fanPitch() {
+        return Math.max(1, Math.round(7 * CARD_SCALE));
+    }
+
+    private int fanBreadth() {
+        return Math.max(cardW() + 40, width * 2 / 3);
+    }
+
+    private int fanCapacity() {
+        return Math.max(1, (fanBreadth() - cardW() - 14) / fanPitch() + 1);
+    }
+
+    private int fanCount(int handSize) {
+        return Math.min(fanCapacity(), handSize);
+    }
+
+    private int fanSpacing(int count) {
+        return count <= 1 ? cardW() : Math.min(cardW() * 2 / 3, (fanBreadth() - cardW() - 14) / (count - 1));
+    }
+
+    private int fanLeftX(int count) {
+        return (width - cardW() - Math.max(0, count - 1) * fanSpacing(count)) / 2;
+    }
+
+    private int fanCardY(int idx, int count, boolean selected) {
+        double f = (2.0 * idx - count + 1) / Math.max(1, count - 1);
+        int base = height - 18 - cardH() + (int) (fanPitch() * f * f);
+        return selected ? base - Math.round(10 * CARD_SCALE) : base;
+    }
+
+    private int actionBarY() {
+        // Strictly above the lifted fan cards so skill/confirm buttons NEVER overlap the hand!
+        return Math.max(54, height - 18 - cardH() - Math.round(16 * CARD_SCALE) - 20);
+    }
+
     @Override
     protected void init() {
         exitGuard.opened(sneakDown());
@@ -111,21 +166,29 @@ public final class FolioActionScreen extends Screen {
             close();
             return;
         }
-        if (revision != table.revision() || windowOrd != pv.windowOrdinal) {
-            revision = table.revision();
-            windowOrd = pv.windowOrdinal;
+        // Only reset player selection when the actual Folio stateSeq or window transitions
+        // (never on unrelated CardTableBlockEntity.revision() bumps!).
+        if (lastStateSeq != pv.stateSeq || lastWindowOrd != pv.windowOrdinal || lastSelecting != pv.selecting) {
+            lastStateSeq = pv.stateSeq;
+            lastWindowOrd = pv.windowOrdinal;
+            lastSelecting = pv.selecting;
             resetSelection();
         }
+        int maxOff = Math.max(0, pv.hand.size() - fanCount(pv.hand.size()));
+        if (fanOffset > maxOff) fanOffset = maxOff;
         buildControls(pv);
     }
 
     private void buildControls(FolioSyncSnapshot.PrivateView pv) {
         clearChildren();
         selectableSeatMask = 0;
+        if (pv.selecting) {
+            return;
+        }
         ResolverStack.Window win = pv.window();
         if (win == null) return;
 
-        int barY = height - 104;
+        int barY = actionBarY();
         int subY = barY - 22;
 
         if (win == ResolverStack.Window.ARRANGE) {
@@ -145,8 +208,9 @@ public final class FolioActionScreen extends Screen {
             return;
         }
 
-        // Sub-choice row when a card or skill needs target / secondary disambiguation
+        // Sub-choice row when a card or skill needs target/secondary disambiguation
         List<Action> pending = filteredPendingActions(pv);
+        Action singlePending = null;
         if (hasActiveSubSelection()) {
             for (Action a : pending) {
                 if (a.target >= 0 && a.target < 4) {
@@ -154,13 +218,21 @@ public final class FolioActionScreen extends Screen {
                 }
             }
             boolean needsSecondCard = needsMoreCards(pv);
-            if (!needsSecondCard && !pending.isEmpty()) {
+            if (!needsSecondCard && pending.size() == 1) {
+                singlePending = pending.get(0);
+            } else if (!needsSecondCard && pending.size() > 1) {
                 addOptionRow(pending, subY, pv);
             }
         }
 
-        // Primary dynamic action / skill bar directly above hand
+        // Primary dynamic action / skill bar directly above the lifted fan
         List<ButtonWidget> row = new ArrayList<ButtonWidget>();
+        if (singlePending != null) {
+            final Action confirm = singlePending;
+            String playLabel = Text.translatable("folio.ballsports.btn.confirm_play").getString();
+            row.add(makeBtn(Text.literal("▶ " + playLabel), () -> submit(confirm, pv.stateSeq)));
+        }
+
         if (win == ResolverStack.Window.PLAY) {
             if (pv.hasLegalKind(Action.Kind.CRAFT)) {
                 boolean active = mode == Action.Kind.CRAFT;
@@ -174,7 +246,6 @@ public final class FolioActionScreen extends Screen {
                 row.add(makeBtn(label, () -> toggleMode(skill, pv)));
             }
         } else {
-            // Non-card direct response buttons (GUARD, HORDE, REVIVE, rage-PUNCH, PASSIVE detonate)
             for (Action a : pv.legal) {
                 if (a.kind == Action.Kind.PASS || a.kind == Action.Kind.PLAY || a.kind == Action.Kind.DISCARD
                         || a.kind == Action.Kind.TELEPORT || a.kind == Action.Kind.OFFER) {
@@ -183,7 +254,8 @@ public final class FolioActionScreen extends Screen {
                 if (a.kind == Action.Kind.PUNCH && a.card >= 0) {
                     continue;
                 }
-                row.add(makeBtn(Text.literal(describeAction(a, pv)), () -> submit(a)));
+                final Action direct = a;
+                row.add(makeBtn(Text.literal(describeAction(direct, pv)), () -> submit(direct, pv.stateSeq)));
             }
         }
 
@@ -195,10 +267,10 @@ public final class FolioActionScreen extends Screen {
         }
 
         if (pv.hasLegalKind(Action.Kind.PASS)) {
-            Action pass = findPass(pv);
+            final Action pass = findPass(pv);
             Text passLabel = Text.translatable(win == ResolverStack.Window.PLAY
                     ? "folio.ballsports.btn.end_turn" : "folio.ballsports.btn.pass");
-            row.add(makeBtn(passLabel, () -> submit(pass)));
+            row.add(makeBtn(passLabel, () -> submit(pass, pv.stateSeq)));
         }
 
         placeCenteredRow(row, barY);
@@ -210,7 +282,7 @@ public final class FolioActionScreen extends Screen {
         List<ButtonWidget> row = new ArrayList<ButtonWidget>(limit);
         for (int i = 0; i < limit; i++) {
             final Action a = actions.get(i);
-            row.add(makeBtn(Text.literal(describeAction(a, pv)), () -> submit(a)));
+            row.add(makeBtn(Text.literal(describeAction(a, pv)), () -> submit(a, pv.stateSeq)));
         }
         placeCenteredRow(row, y);
     }
@@ -258,8 +330,8 @@ public final class FolioActionScreen extends Screen {
         resetSelection();
         mode = next;
         List<Action> all = filteredPendingActions(pv);
-        if (all.size() == 1) {
-            submit(all.get(0));
+        if (all.size() == 1 && !needsMoreCards(pv)) {
+            submit(all.get(0), pv.stateSeq);
             return;
         }
         clearAndInit();
@@ -281,7 +353,6 @@ public final class FolioActionScreen extends Screen {
             return selectedCard1 < 0;
         }
         if (mode == Action.Kind.SONIC) {
-            // Check if any free 3-vibration SONIC action exists; if not, need a discard card
             boolean hasFree = false;
             for (Action a : pv.legal) {
                 if (a.kind == Action.Kind.SONIC && a.card < 0) {
@@ -297,6 +368,7 @@ public final class FolioActionScreen extends Screen {
     private List<Action> filteredPendingActions(FolioSyncSnapshot.PrivateView pv) {
         List<Action> out = new ArrayList<Action>();
         if (pv == null) return out;
+        ResolverStack.Window win = pv.window();
         if (mode != null) {
             for (Action a : pv.legal) {
                 if (a.kind != mode) continue;
@@ -317,7 +389,9 @@ public final class FolioActionScreen extends Screen {
         }
         if (selectedCard1 >= 0) {
             for (Action a : pv.legal) {
-                if (a.kind == Action.Kind.PLAY && a.card == selectedCard1) {
+                if (win == ResolverStack.Window.PLAY) {
+                    if (a.kind == Action.Kind.PLAY && a.card == selectedCard1) out.add(a);
+                } else if (a.card == selectedCard1) {
                     out.add(a);
                 }
             }
@@ -327,7 +401,7 @@ public final class FolioActionScreen extends Screen {
 
     private Set<Integer> legalSelectableCardIds(FolioSyncSnapshot.PrivateView pv) {
         Set<Integer> ids = new LinkedHashSet<Integer>();
-        if (pv == null) return ids;
+        if (pv == null || pv.selecting) return ids;
         ResolverStack.Window win = pv.window();
         if (win == ResolverStack.Window.ARRANGE) return ids;
 
@@ -384,23 +458,28 @@ public final class FolioActionScreen extends Screen {
                 selectedCard2 = cardInstance;
                 List<Action> matches = filteredPendingActions(pv);
                 if (matches.size() == 1) {
-                    submit(matches.get(0));
+                    submit(matches.get(0), pv.stateSeq);
                 } else {
                     clearAndInit();
                 }
                 return;
             }
-            selectedCard1 = (selectedCard1 == cardInstance) ? -1 : cardInstance;
-            List<Action> matches = filteredPendingActions(pv);
-            if (selectedCard1 >= 0 && matches.size() == 1) {
-                submit(matches.get(0));
+            if (selectedCard1 == cardInstance) {
+                List<Action> matches = filteredPendingActions(pv);
+                if (matches.size() == 1) {
+                    submit(matches.get(0), pv.stateSeq);
+                    return;
+                }
+                selectedCard1 = -1;
             } else {
-                clearAndInit();
+                selectedCard1 = cardInstance;
             }
+            clearAndInit();
             return;
         }
 
-        // Default mode: direct response or PLAY card
+        // UNO-style selection: first click lifts & previews card (showing Confirm or Target choices);
+        // clicking the already-lifted single-action card a second time (or right-click) immediately plays it!
         List<Action> matches = new ArrayList<Action>();
         for (Action a : pv.legal) {
             if (win == ResolverStack.Window.PLAY) {
@@ -410,8 +489,8 @@ public final class FolioActionScreen extends Screen {
             }
         }
         if (matches.isEmpty()) return;
-        if (matches.size() == 1) {
-            submit(matches.get(0));
+        if (selectedCard1 == cardInstance && matches.size() == 1) {
+            submit(matches.get(0), pv.stateSeq);
             return;
         }
         selectedCard1 = (selectedCard1 == cardInstance) ? -1 : cardInstance;
@@ -427,7 +506,7 @@ public final class FolioActionScreen extends Screen {
         }
         if (matches.isEmpty()) return;
         if (matches.size() == 1) {
-            submit(matches.get(0));
+            submit(matches.get(0), pv.stateSeq);
             return;
         }
         arrangeTakeCard = cardInstance;
@@ -442,13 +521,13 @@ public final class FolioActionScreen extends Screen {
             if (a.target == seat) narrowed.add(a);
         }
         if (narrowed.size() == 1) {
-            submit(narrowed.get(0));
+            submit(narrowed.get(0), pv.stateSeq);
         }
     }
 
-    private void submit(Action action) {
+    private void submit(Action action, int stateSeq) {
         if (action == null) return;
-        FolioClient.sendAction(table, action);
+        FolioClient.sendAction(table, stateSeq, action);
         resetSelection();
     }
 
@@ -562,7 +641,7 @@ public final class FolioActionScreen extends Screen {
             close();
             return;
         }
-        if (revision != table.revision() || windowOrd != pv.windowOrdinal) {
+        if (lastStateSeq != pv.stateSeq || lastWindowOrd != pv.windowOrdinal || lastSelecting != pv.selecting) {
             clearAndInit();
         }
     }
@@ -589,6 +668,11 @@ public final class FolioActionScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (XiangqiCrosshairController.keyOpenMenu != null
+                && XiangqiCrosshairController.keyOpenMenu.matchesKey(keyCode, scanCode)) {
+            client.setScreen(new CardScreen(table));
+            return true;
+        }
         if (keyCode == 340 || keyCode == 344 || client.options.sneakKey.matchesKey(keyCode, scanCode)) {
             if (exitGuard.press(mountedSeat() >= 0, false)) {
                 BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION, buf -> {
@@ -617,39 +701,82 @@ public final class FolioActionScreen extends Screen {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    private int hitFanIndex(FolioSyncSnapshot.PrivateView pv, double mx, double my) {
+        if (pv == null || pv.selecting || pv.hand.isEmpty() || pv.window() == ResolverStack.Window.ARRANGE) {
+            return -1;
+        }
+        int n = fanCount(pv.hand.size());
+        if (n <= 0) return -1;
+        int left = fanLeftX(n);
+        int step = fanSpacing(n);
+        int cw = cardW();
+        return CardPointer.hit(mx, my, n, left, step, cw, idx -> {
+            FolioSyncSnapshot.CardEntry entry = pv.hand.get(idx + fanOffset);
+            boolean sel = entry.instance == selectedCard1 || entry.instance == selectedCard2;
+            return fanCardY(idx, n, sel);
+        });
+    }
+
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (super.mouseClicked(mx, my, button)) {
             return true;
         }
         FolioSyncSnapshot.PrivateView pv = currentPrivate();
-        if (button == 0 && pv != null) {
-            for (int i = previewHits.size() - 1; i >= 0; i--) {
-                CardHit hit = previewHits.get(i);
-                if (hit.contains(mx, my)) {
-                    onPreviewCardClicked(pv, hit.card.instance);
-                    return true;
+        if (pv != null && pv.selecting) {
+            if (button == 0) {
+                for (int i = draftHits.size() - 1; i >= 0; i--) {
+                    HitBox box = draftHits.get(i);
+                    if (box.contains(mx, my)) {
+                        FolioClient.sendDraft(table, pv.stateSeq, box.id);
+                        return true;
+                    }
                 }
             }
-            for (int i = handHits.size() - 1; i >= 0; i--) {
-                CardHit hit = handHits.get(i);
-                if (hit.contains(mx, my)) {
-                    if (hit.legal || hit.selected) {
-                        onHandCardClicked(pv, hit.card.instance);
+            return button == 0 && !hoveredElement(mx, my).isPresent()
+                    && TableTopDownCamera.beginDrag(client, table.getPos(), TableTopDownCamera.KIND_CARD, true);
+        }
+
+        if (pv != null) {
+            if (button == 1) {
+                // UNO right-click shortcut: immediately play selected single-action card, or cancel selection.
+                if (hasActiveSubSelection() && !needsMoreCards(pv)) {
+                    List<Action> pending = filteredPendingActions(pv);
+                    if (pending.size() == 1) {
+                        submit(pending.get(0), pv.stateSeq);
+                        return true;
+                    }
+                }
+                if (hasActiveSubSelection() || arrangeTakeCard >= 0) {
+                    resetSelection();
+                    clearAndInit();
+                    return true;
+                }
+                return true;
+            }
+            if (button == 0) {
+                for (int i = previewHits.size() - 1; i >= 0; i--) {
+                    HitBox hit = previewHits.get(i);
+                    if (hit.contains(mx, my)) {
+                        onPreviewCardClicked(pv, hit.id);
+                        return true;
+                    }
+                }
+                int fanHit = hitFanIndex(pv, mx, my);
+                if (fanHit >= 0 && fanHit + fanOffset < pv.hand.size()) {
+                    FolioSyncSnapshot.CardEntry entry = pv.hand.get(fanHit + fanOffset);
+                    Set<Integer> legalIds = legalSelectableCardIds(pv);
+                    if (legalIds.contains(entry.instance) || entry.instance == selectedCard1 || entry.instance == selectedCard2) {
+                        onHandCardClicked(pv, entry.instance);
                     }
                     return true;
                 }
+                int seatHit = FolioHudRenderer.seatHitAt(lastLayout, mx, my);
+                if (seatHit >= 0 && (selectableSeatMask & (1 << seatHit)) != 0) {
+                    onSeatCardClicked(pv, seatHit);
+                    return true;
+                }
             }
-            int seatHit = FolioHudRenderer.seatHitAt(lastLayout, mx, my);
-            if (seatHit >= 0 && (selectableSeatMask & (1 << seatHit)) != 0) {
-                onSeatCardClicked(pv, seatHit);
-                return true;
-            }
-        }
-        if (button == 1 && (hasActiveSubSelection() || arrangeTakeCard >= 0)) {
-            resetSelection();
-            clearAndInit();
-            return true;
         }
         return button == 0 && !hoveredElement(mx, my).isPresent()
                 && TableTopDownCamera.beginDrag(client, table.getPos(), TableTopDownCamera.KIND_CARD, true);
@@ -669,6 +796,28 @@ public final class FolioActionScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
+        FolioSyncSnapshot.PrivateView pv = currentPrivate();
+        if (pv != null && !pv.selecting && !pv.hand.isEmpty() && my >= height - cardH() - 36) {
+            int n = fanCount(pv.hand.size());
+            if (pv.hand.size() > n) {
+                fanOffset = Math.max(0, Math.min(pv.hand.size() - n, fanOffset - (int) Math.signum(vertical) * 2));
+                return true;
+            }
+            // Cycle selection through legal hand cards with the scroll wheel (UNO tactile ergonomics)
+            List<Integer> legalOrder = new ArrayList<Integer>();
+            Set<Integer> legalIds = legalSelectableCardIds(pv);
+            for (FolioSyncSnapshot.CardEntry entry : pv.hand) {
+                if (legalIds.contains(entry.instance)) legalOrder.add(entry.instance);
+            }
+            if (!legalOrder.isEmpty()) {
+                int idx = legalOrder.indexOf(selectedCard1);
+                int dir = vertical > 0 ? -1 : 1;
+                int nextIdx = idx < 0 ? 0 : (idx + dir + legalOrder.size()) % legalOrder.size();
+                selectedCard1 = legalOrder.get(nextIdx);
+                clearAndInit();
+                return true;
+            }
+        }
         if (TableTopDownCamera.onCardRoundScroll(client, table.getPos(), vertical)) return true;
         return super.mouseScrolled(mx, my, horizontal, vertical);
     }
@@ -676,124 +825,189 @@ public final class FolioActionScreen extends Screen {
     @Override
     public void render(DrawContext c, int mx, int my, float delta) {
         FolioSyncSnapshot.PrivateView pv = currentPrivate();
-        lastLayout = FolioHudRenderer.drawShared(client, c, table, true, selectableSeatMask, -1);
+        lastLayout = FolioHudRenderer.drawShared(client, c, table, true, selectableSeatMask, -1, delta);
 
-        handHits.clear();
         previewHits.clear();
+        draftHits.clear();
         if (pv != null) {
-            if (pv.window() == ResolverStack.Window.ARRANGE) {
+            if (pv.selecting) {
+                renderDraftPanel(c, pv, mx, my);
+            } else if (pv.window() == ResolverStack.Window.ARRANGE) {
                 renderArrangePreview(c, pv, mx, my);
             } else {
-                renderInteractiveHand(c, pv, mx, my);
+                renderUnoInteractiveFan(c, pv, mx, my, delta);
             }
         }
         super.render(c, mx, my, delta);
     }
 
+    private void renderDraftPanel(DrawContext c, FolioSyncSnapshot.PrivateView pv, int mx, int my) {
+        int count = pv.draftCandidates.length;
+        if (count <= 0) return;
+        int cardW = 148;
+        int cardH = 142;
+        int gap = 14;
+        int totalW = count * cardW + (count - 1) * gap;
+        int panelW = Math.max(240, totalW + 28);
+        int panelH = cardH + 54;
+        int px = (width - panelW) / 2;
+        int py = Math.max(54, (height - panelH) / 2 + 8);
+
+        c.fill(px - 1, py - 1, px + panelW + 1, py + panelH + 1, 0xE6DAA952);
+        c.fill(px, py, px + panelW, py + panelH, 0xEE0F1B26);
+        c.fill(px, py, px + panelW, py + 22, 0xFF1A3A3A);
+        String title = Text.translatable("folio.ballsports.draft.modal_title").getString();
+        c.drawCenteredTextWithShadow(textRenderer, title, width / 2, py + 7, 0xFFFFE1A1);
+
+        int team = (pv.viewerSeat == 0 || pv.viewerSeat == 3) ? 0 : 1;
+        String teamBanner = Text.translatable(team == 0
+                ? "folio.ballsports.draft.team_red" : "folio.ballsports.draft.team_blue").getString();
+        c.drawCenteredTextWithShadow(textRenderer, teamBanner, width / 2, py + 26,
+                team == 0 ? 0xFFFF8686 : 0xFF7CB8FF);
+
+        MatchConfig.Trait[] allTraits = MatchConfig.Trait.values();
+        int startX = (width - totalW) / 2;
+        int cardY = py + 40;
+        for (int i = 0; i < count; i++) {
+            int ord = pv.draftCandidates[i];
+            if (ord < 0 || ord >= allTraits.length) continue;
+            MatchConfig.Trait trait = allTraits[ord];
+            int cx = startX + i * (cardW + gap);
+            boolean hover = mx >= cx && mx < cx + cardW && my >= cardY && my < cardY + cardH;
+            int rim = hover ? 0xFFFFE16B : 0xFF8C7A4C;
+            int bg = hover ? 0xF41E3442 : 0xEC14222F;
+            c.fill(cx - 1, cardY - 1, cx + cardW + 1, cardY + cardH + 1, rim);
+            c.fill(cx, cardY, cx + cardW, cardY + cardH, bg);
+            // Header stripe
+            c.fill(cx, cardY, cx + cardW, cardY + 24, hover ? 0xFF284B52 : 0xFF1C303D);
+            String name = FolioClient.traitName(trait);
+            String hp = "♥ " + trait.health;
+            c.drawTextWithShadow(textRenderer, name, cx + 8, cardY + 8, 0xFFFFE8A6);
+            int hpW = textRenderer.getWidth(hp);
+            c.drawTextWithShadow(textRenderer, hp, cx + cardW - hpW - 8, cardY + 8, 0xFFFF7D7D);
+
+            // Role pill
+            String role = FolioClient.traitRole(trait);
+            c.fill(cx + 6, cardY + 29, cx + cardW - 6, cardY + 43, 0x9910202C);
+            FolioHudRenderer.drawScaledLine(client, c, role, cx + 10, cardY + 32, cardW - 20, 0x83EDCB);
+
+            // Core skill description wrapped cleanly
+            String desc = FolioClient.traitDesc(trait);
+            List<OrderedText> lines = textRenderer.wrapLines(Text.literal(desc), cardW - 14);
+            int shownLines = Math.min(6, lines.size());
+            for (int l = 0; l < shownLines; l++) {
+                c.drawTextWithShadow(textRenderer, lines.get(l), cx + 7, cardY + 49 + l * 11, 0xFFE6F0FA);
+            }
+
+            // Bottom confirm bar
+            c.fill(cx + 6, cardY + cardH - 22, cx + cardW - 6, cardY + cardH - 6,
+                    hover ? 0xFF2E7D5C : 0xFF1C473C);
+            String pickText = Text.translatable("folio.ballsports.draft.click_pick").getString();
+            c.drawCenteredTextWithShadow(textRenderer, pickText, cx + cardW / 2, cardY + cardH - 18,
+                    hover ? 0xFFFFFFFF : 0xFFCFE8DE);
+
+            draftHits.add(new HitBox(cx, cardY, cardW, cardH, ord));
+        }
+    }
+
     private void renderArrangePreview(DrawContext c, FolioSyncSnapshot.PrivateView pv, int mx, int my) {
         List<FolioSyncSnapshot.CardEntry> preview = pv.preview;
         if (preview.isEmpty()) return;
-        int cardW = 66;
-        int cardH = 88;
+        int cw = 64;
+        int ch = 96;
         int gap = 10;
-        int totalW = preview.size() * cardW + (preview.size() - 1) * gap;
+        int totalW = preview.size() * cw + (preview.size() - 1) * gap;
         int startX = (width - totalW) / 2;
-        int baseY = height - 196;
+        int baseY = Math.max(66, actionBarY() - ch - 30);
 
         int panelW = Math.max(220, totalW + 28);
         int px = (width - panelW) / 2;
-        c.fill(px - 1, baseY - 22, px + panelW + 1, baseY + cardH + 12, 0xDFDAA952);
-        c.fill(px, baseY - 21, px + panelW, baseY + cardH + 11, 0xEA121A2B);
+        c.fill(px - 1, baseY - 22, px + panelW + 1, baseY + ch + 12, 0xDFDAA952);
+        c.fill(px, baseY - 21, px + panelW, baseY + ch + 11, 0xEA121A2B);
         String prompt = Text.translatable(arrangeTakeCard < 0
                 ? "folio.ballsports.arrange_pick" : "folio.ballsports.arrange_order").getString();
         c.drawCenteredTextWithShadow(textRenderer, prompt, width / 2, baseY - 15, 0xFFFFE1A1);
 
         for (int i = 0; i < preview.size(); i++) {
             FolioSyncSnapshot.CardEntry card = preview.get(i);
-            int x = startX + i * (cardW + gap);
+            int x = startX + i * (cw + gap);
             boolean sel = card.instance == arrangeTakeCard;
-            boolean hover = mx >= x && mx < x + cardW && my >= baseY && my < baseY + cardH;
+            boolean hover = mx >= x && mx < x + cw && my >= baseY && my < baseY + ch;
             int y = baseY - (sel || hover ? 6 : 0);
-            drawProceduralCard(c, x, y, cardW, cardH, card, true, sel, hover);
-            previewHits.add(new CardHit(x, y, cardW, cardH, card, true, sel));
+            FolioHudRenderer.drawFolioCard(client, c, x, y, cw, ch, card, true, sel, hover);
+            previewHits.add(new HitBox(x, y, cw, ch, card.instance));
         }
     }
 
-    private void renderInteractiveHand(DrawContext c, FolioSyncSnapshot.PrivateView pv, int mx, int my) {
+    private void renderUnoInteractiveFan(DrawContext c, FolioSyncSnapshot.PrivateView pv,
+                                         int mx, int my, float delta) {
         List<FolioSyncSnapshot.CardEntry> hand = pv.hand;
-        if (hand.isEmpty()) return;
-        Set<Integer> legalIds = legalSelectableCardIds(pv);
-        int n = hand.size();
-        int cardW = 54;
-        int cardH = 74;
-        int maxRowW = Math.max(220, width - 260);
-        int step = n <= 1 ? cardW : Math.min(cardW + 4, Math.max(26, (maxRowW - cardW) / (n - 1)));
-        int totalW = cardW + (n - 1) * step;
-        int startX = (width - totalW) / 2;
-        int baseY = height - cardH - 10;
+        int n = fanCount(hand.size());
+        if (n <= 0) return;
 
-        int hoveredIdx = -1;
-        for (int i = n - 1; i >= 0; i--) {
-            int x = startX + i * step;
-            int hitW = (i == n - 1) ? cardW : Math.min(cardW, step);
-            if (mx >= x && mx < x + hitW && my >= baseY - 10 && my < baseY + cardH) {
-                hoveredIdx = i;
-                break;
-            }
+        Set<Integer> legalIds = legalSelectableCardIds(pv);
+        int cw = cardW();
+        int ch = cardH();
+        int step = fanSpacing(n);
+        int left = fanLeftX(n);
+
+        int h = hitFanIndex(pv, mx, my);
+        if (hoveredFanIdx != h) {
+            hoveredFanIdx = h;
+            hoverLiftStart = System.nanoTime();
+        }
+        int lift = (int) (8 * CardLayout.smooth((System.nanoTime() - hoverLiftStart) / 95000000.0));
+
+        boolean arms = client.player != null && client.options.getPerspective().isFirstPerson()
+                && !client.player.isInvisible() && !TableTopDownCamera.isTopDownOrBlending();
+        boolean slim = arms && client.player.getSkinTextures().model().getName().equals("slim");
+        double aspect = arms
+                ? (double) client.getWindow().getWidth() / Math.max(1, client.getWindow().getHeight())
+                : 16.0 / 9.0;
+
+        if (arms) {
+            int mid = n / 2;
+            int fanCenterX = left + ((n - 1) * step + cw) / 2;
+            int fanBottomY = fanCardY(mid, n, false) + ch;
+            RoundScreen.drawFirstPersonArm(client, c, true,
+                    CardArmLayout.leftArm(width, height, aspect, fanCenterX, fanBottomY, slim), delta);
         }
 
         for (int i = 0; i < n; i++) {
-            FolioSyncSnapshot.CardEntry card = hand.get(i);
-            int x = startX + i * step;
+            FolioSyncSnapshot.CardEntry card = hand.get(i + fanOffset);
             boolean legal = legalIds.contains(card.instance);
             boolean sel = card.instance == selectedCard1 || card.instance == selectedCard2;
-            boolean hover = i == hoveredIdx;
-            int lift = sel ? 10 : (hover && legal ? 7 : 0);
-            int y = baseY - lift;
-            drawProceduralCard(c, x, y, cardW, cardH, card, legal, sel, hover);
-            handHits.add(new CardHit(x, y, (i == n - 1) ? cardW : Math.min(cardW, step), cardH, card, legal, sel));
+            int x = left + i * step;
+            int y = fanCardY(i, n, sel) - (i == h && (legal || sel) ? lift : 0);
+            float angle = (2f * i - n + 1) / Math.max(1, n - 1) * 0.085f;
+            int pivotX = x + cw / 2;
+            int pivotY = y + ch;
+            c.getMatrices().push();
+            c.getMatrices().translate(pivotX, pivotY, 0.0F);
+            c.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotation(i == h ? 0.0F : angle));
+            c.getMatrices().translate(-pivotX, -pivotY, 0.0F);
+            FolioHudRenderer.drawFolioCard(client, c, x, y, cw, ch, card, legal, sel, i == h);
+            c.getMatrices().pop();
         }
 
-        // Re-draw hovered card on top when overlapping so full title & ore badge remain readable
-        if (hoveredIdx >= 0 && step < cardW) {
-            FolioSyncSnapshot.CardEntry card = hand.get(hoveredIdx);
-            int x = startX + hoveredIdx * step;
+        // Re-draw hovered card upright on top when overlapping so title & ore remain crystal clear
+        if (h >= 0 && step < cw && h + fanOffset < hand.size()) {
+            FolioSyncSnapshot.CardEntry card = hand.get(h + fanOffset);
             boolean legal = legalIds.contains(card.instance);
             boolean sel = card.instance == selectedCard1 || card.instance == selectedCard2;
-            int y = baseY - (sel ? 10 : legal ? 7 : 0);
-            drawProceduralCard(c, x, y, cardW, cardH, card, legal, sel, true);
-        }
-    }
-
-    private void drawProceduralCard(DrawContext c, int x, int y, int w, int h,
-                                    FolioSyncSnapshot.CardEntry card, boolean legal, boolean selected, boolean hover) {
-        FolioId kind = card.kindId();
-        int oreCol = FolioClient.oreColor(card.ore());
-        int fill = FolioClient.cardTint(kind);
-        int rim = selected ? 0xFFFFE066 : (legal ? (hover ? 0xFF6CF2B8 : (0xFF000000 | oreCol)) : 0xFF3E4A58);
-        int bg = legal || selected ? (0xF2000000 | fill) : 0xCC18202B;
-
-        c.fill(x - 1, y - 1, x + w + 1, y + h + 1, rim);
-        c.fill(x, y, x + w, y + h, bg);
-        // Top ore bar
-        c.fill(x + 1, y + 1, x + w - 1, y + 13, legal || selected ? 0x990D1622 : 0x800B1018);
-        String oreTag = "◆" + FolioClient.oreShort(card.ore());
-        FolioHudRenderer.drawScaledLine(client, c, oreTag, x + 3, y + 3, w - 6, legal || selected ? oreCol : 0x7A8794);
-
-        // Center card name (up to 2 wrapped lines)
-        String name = FolioClient.cardName(card.kindIndex);
-        List<net.minecraft.text.OrderedText> lines = textRenderer.wrapLines(Text.literal(name), w - 6);
-        int textY = y + 22;
-        int shown = Math.min(2, lines.size());
-        for (int i = 0; i < shown; i++) {
-            c.drawCenteredTextWithShadow(textRenderer, lines.get(i), x + w / 2, textY + i * 11,
-                    legal || selected ? 0xFFF5FAFF : 0xFF7B8694);
+            int x = left + h * step;
+            int y = fanCardY(h, n, sel) - ((legal || sel) ? lift : 0);
+            FolioHudRenderer.drawFolioCard(client, c, x, y, cw, ch, card, legal, sel, true);
         }
 
-        // Bottom category strip
-        String cat = FolioClient.cardCategoryLabel(kind);
-        c.fill(x + 1, y + h - 13, x + w - 1, y + h - 1, 0x880B131E);
-        FolioHudRenderer.drawScaledLine(client, c, cat, x + 3, y + h - 10, w - 6,
-                legal || selected ? 0xBFD7E8 : 0x62707E);
+        if (arms) {
+            int seat = mountedSeat();
+            float pick = seat >= 0 ? table.gesture(seat, delta, false) : 0.0F;
+            float flick = seat >= 0 ? table.gesture(seat, delta, true) : 0.0F;
+            int hx = h >= 0 ? left + h * step : 0;
+            int hy = h >= 0 ? fanCardY(h, n, false) - lift : 0;
+            RoundScreen.drawFirstPersonArm(client, c, false,
+                    CardArmLayout.rightArm(width, height, aspect, mx, my, hx, hy, cw, h >= 0, pick, flick, slim), delta);
+        }
     }
 }

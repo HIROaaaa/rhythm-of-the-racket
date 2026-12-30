@@ -218,10 +218,226 @@ class FolioSyncPrivacyTest {
     }
 
     @Test
+    void draftPhaseDealsDisjointPoolsClipsPrivateCandidatesAndStartsMatch() {
+        FolioTableSession session = new FolioTableSession();
+        session.settings.setResponseTimeoutSec(15);
+        int seq0 = session.stateSeq();
+        session.start(2026L, 100L, true);
+
+        assertTrue(session.active());
+        assertTrue(session.selecting());
+        assertNull(session.match());
+        assertEquals(0, session.draftLockedMask());
+        assertTrue(session.stateSeq() > seq0);
+
+        // 8-choose-2 strictly disjoint starter pools across all 4 seats.
+        Set<MatchConfig.Trait> allOffered = new HashSet<MatchConfig.Trait>();
+        MatchConfig.Trait[][] pools = new MatchConfig.Trait[4][2];
+        for (int s = 0; s < 4; s++) {
+            MatchConfig.Trait[] pool = session.draftCandidatesForSeat(s);
+            assertEquals(2, pool.length);
+            pools[s] = pool;
+            for (MatchConfig.Trait t : pool) {
+                assertNotEquals(MatchConfig.Trait.NONE, t);
+                assertTrue(allOffered.add(t), "Draft candidate duplicated across seats: " + t);
+            }
+        }
+        assertEquals(8, allOffered.size());
+
+        // PublicView must not reveal any creature trait during SELECTING.
+        FolioSyncSnapshot.PublicView pub = FolioSyncSnapshot.PublicView.decode(session.publicSnapshot().encode());
+        assertNotNull(pub);
+        assertTrue(pub.active);
+        assertTrue(pub.selecting);
+        assertEquals(0, pub.draftLockedMask);
+        for (int s = 0; s < 4; s++) {
+            assertEquals(MatchConfig.Trait.NONE, pub.seats[s].trait());
+        }
+
+        // PrivateView must clip draft candidates strictly to the viewer's own seat.
+        for (int viewer = 0; viewer < 4; viewer++) {
+            FolioSyncSnapshot.PrivateView pv = FolioSyncSnapshot.PrivateView.decode(
+                    session.privateSnapshotForSeat(viewer).encode());
+            assertNotNull(pv);
+            assertTrue(pv.selecting);
+            assertTrue(pv.needsDraftChoice());
+            assertTrue(pv.hasWindow());
+            assertEquals(2, pv.draftCandidates.length);
+            assertEquals(pools[viewer][0].ordinal(), pv.draftCandidates[0]);
+            assertEquals(pools[viewer][1].ordinal(), pv.draftCandidates[1]);
+            for (int other = 0; other < 4; other++) {
+                if (other == viewer) continue;
+                for (int candOrd : pv.draftCandidates) {
+                    assertNotEquals(pools[other][0].ordinal(), candOrd);
+                    assertNotEquals(pools[other][1].ordinal(), candOrd);
+                }
+            }
+        }
+
+        int aiMask = 0b1110;
+        // Reject picking another seat's candidate.
+        assertFalse(session.submitDraft(0, pools[1][0], 105L, true, aiMask).changed);
+        assertEquals(0, session.draftLockedMask());
+
+        // Human seat 0 locks in its second candidate.
+        int seqBeforePick = session.stateSeq();
+        FolioTableSession.StepOutcome picked = session.submitDraft(0, pools[0][1], 106L, true, aiMask);
+        assertTrue(picked.changed);
+        assertEquals(1, session.draftLockedMask());
+        assertTrue(session.stateSeq() > seqBeforePick);
+        assertFalse(session.privateSnapshotForSeat(0).needsDraftChoice());
+
+        // AI seats auto-pick on tick and transition directly into Round 1 with 4 starting cards (+2 for active seat).
+        int seqBeforeAi = session.stateSeq();
+        FolioTableSession.StepOutcome aiDone = session.tick(120L, 6000L, aiMask, 0, true, null, 10000, false);
+        assertTrue(aiDone.changed);
+        assertFalse(session.selecting());
+        assertNotNull(session.match());
+        assertTrue(session.stateSeq() > seqBeforeAi);
+
+        FolioSyncSnapshot.PublicView startedPub = session.publicSnapshot();
+        assertFalse(startedPub.selecting);
+        assertEquals(pools[0][1], startedPub.seats[0].trait());
+        for (int s = 0; s < 4; s++) {
+            assertNotEquals(MatchConfig.Trait.NONE, startedPub.seats[s].trait());
+            int handSize = session.match().view(s).hand.size();
+            assertTrue(handSize == 4 || handSize == 6, "Unexpected starting hand size " + handSize + " for seat " + s);
+        }
+
+        // Draft timeout auto-picks the human's first candidate.
+        FolioTableSession timeoutSession = new FolioTableSession();
+        timeoutSession.settings.setResponseTimeoutSec(15);
+        timeoutSession.start(9001L, 500L, true);
+        MatchConfig.Trait expectedDefault = timeoutSession.draftCandidatesForSeat(0)[0];
+        long deadline = timeoutSession.deadlineTick();
+        assertEquals(800L, deadline);
+        FolioTableSession.StepOutcome out = timeoutSession.tick(deadline, deadline * 50L, 0b1110, 0, true, null, 10000, false);
+        assertTrue(out.changed);
+        assertTrue(out.timedOutHuman);
+        assertFalse(timeoutSession.selecting());
+        assertNotNull(timeoutSession.match());
+        assertEquals(expectedDefault, timeoutSession.publicSnapshot().seats[0].trait());
+    }
+
+    @Test
+    void trivialSinglePassResponseWindowsAutoSkipWithoutBlockingHuman() {
+        // Deck with ONLY CHEST, ATTACK, and APPLE (zero MILK, zero BLOCK) so every MILK/BLOCK window is [PASS]-only.
+        List<Card> noResponseDeck = new ArrayList<Card>();
+        Card.Ore[] ores = Card.Ore.values();
+        for (int i = 0; i < 12; i++) {
+            noResponseDeck.add(new Card(30000 + i, Card.CHEST, ores[i % 4]));
+        }
+        for (int i = 0; i < 12; i++) {
+            noResponseDeck.add(new Card(30100 + i, Card.ATTACK, ores[i % 4]));
+        }
+        for (int i = 0; i < 8; i++) {
+            noResponseDeck.add(new Card(30200 + i, Card.APPLE, ores[i % 4]));
+        }
+        // Use traits without passive hit/target response prompts so only MILK / BLOCK windows are exercised.
+        MatchConfig cfg = new MatchConfig(noResponseDeck, 4, MatchConfig.Progression.STANDARD,
+                MatchConfig.Trait.SKELETON, MatchConfig.Trait.SKELETON,
+                MatchConfig.Trait.SKELETON, MatchConfig.Trait.SKELETON);
+        FolioTableSession session = new FolioTableSession();
+        session.startWithConfig(42L, cfg, 0L, true);
+
+        int human = session.actorSeat();
+        int aiMask = 0b1111 & ~(1 << human);
+        int target = (human + 1) % 4;
+        PlayerPrivateView startView = session.match().view(human);
+        assertEquals(ResolverStack.Window.PLAY, startView.window);
+
+        Action playChest = null;
+        for (Action a : startView.legal()) {
+            if (a.kind == Action.Kind.PLAY) {
+                for (Card c : startView.hand) {
+                    if (c.instance == a.card && c.is(Card.CHEST)) {
+                        playChest = a;
+                        break;
+                    }
+                }
+            }
+            if (playChest != null) break;
+        }
+        assertNotNull(playChest, "Active human seat should hold a playable CHEST");
+        int handBefore = startView.hand.size();
+        int seq0 = session.stateSeq();
+
+        // Playing CHEST must auto-skip all 4 trivial [PASS]-only MILK windows and resolve immediately back to PLAY.
+        FolioTableSession.StepOutcome chestOut = session.submitHuman(human, playChest, 10L, true, aiMask);
+        assertTrue(chestOut.changed);
+        assertEquals(human, session.actorSeat());
+        PlayerPrivateView afterChest = session.match().view(human);
+        assertEquals(ResolverStack.Window.PLAY, afterChest.window);
+        assertEquals(handBefore + 1, afterChest.hand.size(), "CHEST (-1 played +2 drawn) must resolve immediately");
+        assertTrue(session.stateSeq() > seq0);
+
+        // Playing ATTACK on target (no BLOCK) must auto-skip target's trivial BLOCK window and deal 1 damage immediately.
+        Action playAttack = null;
+        for (Action a : afterChest.legal()) {
+            if (a.kind == Action.Kind.PLAY && a.target == target) {
+                for (Card c : afterChest.hand) {
+                    if (c.instance == a.card && c.is(Card.ATTACK)) {
+                        playAttack = a;
+                        break;
+                    }
+                }
+            }
+            if (playAttack != null) break;
+        }
+        assertNotNull(playAttack, "Active human seat should hold a playable ATTACK targeting adjacent seat");
+        int seq1 = session.stateSeq();
+        int hpBefore = session.publicSnapshot().seats[target].hp;
+        FolioTableSession.StepOutcome atkOut = session.submitHuman(human, playAttack, 20L, true, aiMask);
+        assertTrue(atkOut.changed);
+        assertEquals(human, session.actorSeat());
+        assertEquals(ResolverStack.Window.PLAY, session.match().view(human).window);
+        assertEquals(hpBefore - 1, session.publicSnapshot().seats[target].hp, "Unblockable trivial BLOCK window must auto-skip");
+        assertTrue(session.stateSeq() > seq1);
+
+        // Conversely, when the human DOES hold a MILK bucket, the MILK response window must NOT be auto-skipped!
+        List<Card> milkDeck = new ArrayList<Card>();
+        for (int i = 0; i < 16; i++) {
+            milkDeck.add(new Card(31000 + i, Card.CHEST, ores[i % 4]));
+        }
+        for (int i = 0; i < 16; i++) {
+            milkDeck.add(new Card(31100 + i, Card.MILK, ores[i % 4]));
+        }
+        MatchConfig milkCfg = new MatchConfig(milkDeck, 4, MatchConfig.Progression.STANDARD,
+                MatchConfig.Trait.SKELETON, MatchConfig.Trait.VILLAGER,
+                MatchConfig.Trait.WARDEN, MatchConfig.Trait.WITCH);
+        FolioTableSession milkSession = new FolioTableSession();
+        milkSession.startWithConfig(7L, milkCfg, 0L, true);
+        int milkHuman = milkSession.actorSeat();
+        int milkAiMask = 0b1111 & ~(1 << milkHuman);
+        PlayerPrivateView mv = milkSession.match().view(milkHuman);
+        Action chestWithMilk = null;
+        boolean hasMilk = false;
+        for (Card c : mv.hand) {
+            if (c.is(Card.MILK)) hasMilk = true;
+            if (c.is(Card.CHEST) && chestWithMilk == null) {
+                for (Action a : mv.legal()) {
+                    if (a.kind == Action.Kind.PLAY && a.card == c.instance) {
+                        chestWithMilk = a;
+                        break;
+                    }
+                }
+            }
+        }
+        assertTrue(hasMilk && chestWithMilk != null, "Seed 7 should deal both CHEST and MILK to starting seat");
+        assertTrue(milkSession.submitHuman(milkHuman, chestWithMilk, 10L, true, milkAiMask).changed);
+        assertEquals(milkHuman, milkSession.actorSeat());
+        assertEquals(ResolverStack.Window.MILK, milkSession.match().view(milkHuman).window,
+                "Non-trivial MILK window (player holds Milk Bucket) must wait for player choice");
+        assertTrue(milkSession.match().view(milkHuman).legal().size() >= 2);
+    }
+
+    @Test
     void humanTimeoutDisconnectPauseShiftAndDeterministicReplay() {
         FolioTableSession session = new FolioTableSession();
         session.settings.setResponseTimeoutSec(15);
-        session.start(1337L, 1000L, true);
+        session.startWithConfig(1337L, MatchConfig.standard(
+                MatchConfig.Trait.WARDEN, MatchConfig.Trait.SKELETON,
+                MatchConfig.Trait.ZOMBIE, MatchConfig.Trait.VILLAGER), 1000L, true);
 
         int firstActor = session.actorSeat();
         // Seat firstActor is human; remaining 3 seats are AI.

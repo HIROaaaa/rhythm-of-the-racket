@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -320,6 +321,71 @@ class FolioLlmClientTest {
             String sanitized = client.sanitizeError(leak);
             assertFalse(sanitized.contains(secret), "Sanitized error must never contain apiKey");
             assertTrue(sanitized.contains("<redacted>"));
+        }
+    }
+
+    @Test
+    void inGameConfigSaveHotReloadsAndAsyncTestConnectionRedactsSecret(@TempDir Path tempDir) throws Exception {
+        AtomicInteger okHits = new AtomicInteger();
+        AtomicInteger failHits = new AtomicInteger();
+        String okBody = "{\"choices\":[{\"message\":{\"content\":\"{\\\"actionIndex\\\":0,\\\"dialogue\\\":\\\"pong\\\"}\"}}]}";
+        String secret = "local-ui-token-4321-never-leak";
+        HttpServer okServer = startMockServer(200, okBody, 15L, okHits);
+        HttpServer failServer = startMockServer(401, "{\"error\":\"invalid Bearer " + secret + "\"}", 10L, failHits);
+        Path cfgPath = tempDir.resolve(FolioLlmConfig.FILE_NAME);
+        NeoForgeFolioHostBridge host = new NeoForgeFolioHostBridge(cfgPath);
+        try {
+            FolioHostBridge.LlmConfigSnapshot initial = host.readLocalConfig();
+            assertEquals("AUTO_TLM_FIRST", initial.llmSource);
+            assertEquals(10000, initial.timeoutMs);
+            assertTrue(initial.enableDialogue);
+
+            // Save via the in-game UI bridge and verify immediate disk persistence + hot-reload without restart.
+            String okUrl = "http://127.0.0.1:" + okServer.getAddress().getPort() + "/v1";
+            FolioHostBridge.LlmConfigSnapshot updated = new FolioHostBridge.LlmConfigSnapshot(
+                    "CUSTOM", okUrl, secret, "deepseek-chat", 5000, true);
+            assertTrue(host.saveLocalConfig(updated));
+
+            FolioHostBridge.LlmConfigSnapshot readBack = host.readLocalConfig();
+            assertEquals("CUSTOM", readBack.llmSource);
+            assertEquals(okUrl, readBack.baseUrl);
+            assertEquals(secret, readBack.apiKey);
+            assertEquals("deepseek-chat", readBack.model);
+            assertEquals(5000, readBack.timeoutMs);
+            assertTrue(readBack.enableDialogue);
+            assertTrue(host.isLlmEnabled());
+            assertEquals(5000, host.timeoutMs());
+
+            // Hot-reloaded client must work immediately against the newly saved endpoint.
+            DecisionClient liveClient = host.decisionClientFor(null);
+            assertNotNull(liveClient, "Hot-reloaded CUSTOM client must be immediately available");
+            String reply = liveClient.request("test").toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertTrue(reply.contains("actionIndex"));
+            assertEquals(1, okHits.get());
+
+            // Async connectivity test against HTTP 200 succeeds with latency string.
+            String okRes = host.testConnection(updated).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertTrue(okRes.startsWith("OK:") && okRes.endsWith("ms"), "Expected OK:<ms>ms, got " + okRes);
+            assertEquals(2, okHits.get());
+
+            // Async connectivity test against HTTP 401 returns sanitized error and NEVER leaks secret.
+            String failUrl = "http://127.0.0.1:" + failServer.getAddress().getPort() + "/v1";
+            FolioHostBridge.LlmConfigSnapshot badSnap = new FolioHostBridge.LlmConfigSnapshot(
+                    "CUSTOM", failUrl, secret, "deepseek-chat", 5000, true);
+            String failRes = host.testConnection(badSnap).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals("ERR:HTTP 401", failRes);
+            assertFalse(failRes.contains(secret));
+            assertEquals(1, failHits.get());
+
+            // OFF mode test reports clean error without HTTP calls.
+            FolioHostBridge.LlmConfigSnapshot offSnap = new FolioHostBridge.LlmConfigSnapshot(
+                    "OFF", okUrl, secret, "deepseek-chat", 5000, false);
+            assertEquals("ERR:LLM is OFF",
+                    host.testConnection(offSnap).toCompletableFuture().get(5, TimeUnit.SECONDS));
+        } finally {
+            host.shutdown();
+            okServer.stop(0);
+            failServer.stop(0);
         }
     }
 }

@@ -10,7 +10,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 import static io.github.hiroaaaa.ballsports.card.Monopoly.*;
 
-final class EstateScreen extends Screen {
+public final class EstateScreen extends Screen {
     private final CardTableBlockEntity table;
     private final Monopoly g;
     private int index,page;
@@ -71,6 +71,14 @@ final class EstateScreen extends Screen {
         if (table.pause.paused() || AirClient.seated(client)!=table || table.mono!=g || !g.active() || g.duration()!=0) close();
     }
     @Override public boolean shouldPause() { return false; }
+    @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu != null
+                && io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu.matchesKey(keyCode, scanCode)) {
+            client.setScreen(new CardScreen(table));
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
     @Override public void renderBackground(DrawContext c,int x,int y,float delta) {}
     @Override public void render(DrawContext c,int x,int y,float delta) {
         if (funding!=null) c.fill(2,4,161,155,0xdf101d32);

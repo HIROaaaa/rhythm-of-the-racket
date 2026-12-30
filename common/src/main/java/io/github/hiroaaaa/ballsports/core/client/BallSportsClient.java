@@ -530,22 +530,62 @@ public final class BallSportsClient {
 						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen),
 				(mc, key, scan, action, mods) -> TableTopDownCamera.toggle(mc));
 
-		// 2. Xiangqi / Board menu (default M, dynamic remap).
+		// 2. Unified table settings shortcut (default M, dynamic remap): active whenever seated at any card, board, folio, mahjong, or xiangqi table.
 		GameHotkeyIsolator.registerRule("table_menu", false, true,
-				(mc, key, scan, mods) -> GameHotkeyIsolator.matchesKeyBinding(
-						io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu, key, scan)
-						&& ((mc.currentScreen == null && (io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.seatedTable(mc) != null
-								|| io.github.hiroaaaa.ballsports.card.client.AirClient.seated(mc) != null))
-						|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen),
+				(mc, key, scan, mods) -> {
+					if (!GameHotkeyIsolator.matchesKeyBinding(
+							io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu, key, scan)) {
+						return false;
+					}
+					if (mc.currentScreen != null && mc.currentScreen.getFocused() instanceof net.minecraft.client.gui.widget.TextFieldWidget) {
+						return false;
+					}
+					if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.CardScreen
+							|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongConfigScreen
+							|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiSettingsScreen) {
+						return true;
+					}
+					if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.RoundScreen
+							|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.FolioActionScreen
+							|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.EstateScreen
+							|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongActionPopupScreen
+							|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen) {
+						return true;
+					}
+					if (mc.currentScreen != null || mc.player == null) {
+						return false;
+					}
+					return mc.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.card.CardSeatEntity
+							|| mc.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity
+							|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.seatedTable(mc) != null;
+				},
 				(mc, key, scan, action, mods) -> {
-					if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen) {
+					if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.CardScreen
+							|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.mahjong.client.MahjongConfigScreen
+							|| mc.currentScreen instanceof io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiSettingsScreen) {
 						mc.currentScreen.close();
 						return true;
+					}
+					if (mc.player != null && mc.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.card.CardSeatEntity) {
+						io.github.hiroaaaa.ballsports.card.CardTableBlockEntity ct =
+								((io.github.hiroaaaa.ballsports.card.CardSeatEntity) mc.player.getVehicle()).table();
+						if (ct != null && !ct.isRemoved()) {
+							mc.setScreen(new io.github.hiroaaaa.ballsports.card.client.CardScreen(ct));
+							return true;
+						}
+					}
+					if (mc.player != null && mc.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity) {
+						net.minecraft.util.math.BlockPos mp =
+								((io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity) mc.player.getVehicle()).getTablePos();
+						if (mp != null) {
+							mc.setScreen(new io.github.hiroaaaa.ballsports.mahjong.client.MahjongConfigScreen(mp));
+							return true;
+						}
 					}
 					io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity xq =
 							io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.seatedTable(mc);
 					if (xq != null) {
-						mc.setScreen(new io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen(xq));
+						mc.setScreen(new io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiSettingsScreen(xq));
 						return true;
 					}
 					return io.github.hiroaaaa.ballsports.card.client.AirClient.menu(mc);

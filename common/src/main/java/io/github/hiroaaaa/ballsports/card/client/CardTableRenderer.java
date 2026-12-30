@@ -220,6 +220,51 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                     }
                 }
                 m.texture("grain");
+            } else if (showDetail && table.folios != null && table.foliosPublic != null
+                    && !table.foliosPublic.selecting && i < 4 && t == 1) {
+                io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot.PublicView pub = table.foliosPublic;
+                io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot.PublicSeat ps = pub.seats[i];
+                boolean owner = mc.player != null && mc.player.getUuid().equals(table.occupant(i));
+                boolean local = owner && mc.options.getPerspective().isFirstPerson();
+                if (!local && ps.alive && ps.handCount > 0 && table.hasSeatParticipant(i)) {
+                    int count = Math.min(16, ps.handCount);
+                    double swing = table.gesture(i, delta, false) * .028;
+                    net.minecraft.util.Identifier backTex = FolioCardTextures.back();
+                    for (int j = 0; j < count; j++) {
+                        double f = (j - (count - 1) * .5) / Math.max(4, count - 1);
+                        matrices.push();
+                        matrices.translate(.21 + f * .32, (table.aiSeat(i) ? 1.14 : 1.29) - f * f * .11
+                                + .008 * Math.sin((table.getWorld().getTime() + delta) * .11) + swing
+                                + lift(table.thinking(i, delta), j, count),
+                                -radius - .105 + j * .002);
+                        matrices.multiply(RotationAxis.POSITIVE_X.rotation(FAN_PITCH));
+                        matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) (-f * .65)));
+                        m.textureId(backTex);
+                        m.top(0, .0004, 0, HAND_W, HAND_H, 0xffffff);
+                        matrices.multiply(RotationAxis.POSITIVE_Z.rotation((float) Math.PI));
+                        m.textureId(backTex);
+                        m.top(0, .0004, 0, HAND_W, HAND_H, 0xffffff);
+                        matrices.pop();
+                    }
+                }
+                double flight = table.flight(i, delta);
+                if (flight > 0 && pub.lastDiscardKind >= 0) {
+                    net.minecraft.util.Identifier faceTex = FolioCardTextures.face(pub.lastDiscardKind, pub.lastDiscardOre);
+                    double localX = 0.16 * Math.cos(angle);
+                    double localZ = -0.16 * Math.sin(angle);
+                    matrices.push();
+                    matrices.translate(mix(localX, .21, flight),
+                            mix(1.01, table.aiSeat(i) ? 1.14 : 1.29, flight) + .24 * Math.sin(Math.PI * flight),
+                            mix(localZ, -radius - .105, flight));
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) mixAngle(angle, 0.0D, flight)));
+                    matrices.multiply(RotationAxis.POSITIVE_X.rotation((float) (flight * FAN_PITCH)));
+                    float sz = (float) mix(1.0, .65, flight);
+                    matrices.scale(sz, 1, sz);
+                    m.textureId(faceTex);
+                    m.top(0, .0005, 0, WIDTH, DEPTH, 0xffffff);
+                    matrices.pop();
+                }
+                m.texture("grain");
             }
             matrices.translate(0,0,-from.seatRadius(to,angle,t));
             matrices.scale((float)scale,(float)scale,(float)scale);
@@ -387,6 +432,13 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             net.minecraft.util.Identifier id=TEXTURES.computeIfAbsent(path, key -> BallSportsMod.id("textures/card/"+key+".png"));
             out=buffers.getBuffer(path.equals("estate/lien")?RenderLayer.getEntityTranslucent(id):path.startsWith("poker/") || path.startsWith("uno/")
                     ?RenderLayer.getEntityCutout(id):RenderLayer.getEntityCutoutNoCull(id));
+        }
+
+        void textureId(net.minecraft.util.Identifier id) {
+            String key = id.toString();
+            if (key.equals(current)) return;
+            current = key;
+            out = buffers.getBuffer(RenderLayer.getEntityCutout(id));
         }
 
         void point(double x,double y,double z,int c,float u,float v,float nx,float ny,float nz) {
