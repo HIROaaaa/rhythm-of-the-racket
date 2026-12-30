@@ -84,6 +84,12 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 			return;
 		}
 		busInitialized = true;
+		// Register all lifecycle listeners together, before wiring gameplay events.
+		modBus.addListener(ForgeClientPlatformHelper::onClientSetup);
+		modBus.addListener(ForgeClientPlatformHelper::onRegisterRenderers);
+		modBus.addListener(ForgeClientPlatformHelper::onRegisterKeyMappings);
+		modBus.addListener(ForgeClientPlatformHelper::onRegisterItemColors);
+		modBus.addListener(ForgeClientPlatformHelper::onModifyBakingResult);
 		MinecraftForge.EVENT_BUS.addListener((ViewportEvent.ComputeCameraAngles event) -> {
 			if (event.getCamera().getFocusedEntity() == MinecraftClient.getInstance().player) {
 				if (!event.getCamera().isThirdPerson()) {
@@ -97,15 +103,6 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 				}
 			}
 		});
-		if (busInitialized) {
-			return;
-		}
-		busInitialized = true;
-		modBus.addListener(ForgeClientPlatformHelper::onClientSetup);
-		modBus.addListener(ForgeClientPlatformHelper::onRegisterRenderers);
-		modBus.addListener(ForgeClientPlatformHelper::onRegisterKeyMappings);
-		modBus.addListener(ForgeClientPlatformHelper::onRegisterItemColors);
-		modBus.addListener(ForgeClientPlatformHelper::onModifyBakingResult);
 		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiOverlayEvent.Pre.class,
 				ForgeClientPlatformHelper::onRenderGuiLayerPre);
 		MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, RenderGuiEvent.Pre.class,

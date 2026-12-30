@@ -20,6 +20,7 @@ import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.render.entity.EmptyEntityRenderer;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.ItemStack;
 import net.minecraft.text.Text;
@@ -92,12 +93,9 @@ public final class BallSportsClient {
 		EntityAnimCache.volleyPose = io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient::animate;
 		clientHelper.registerEntityRenderer(() -> ModEntities.VOLLEYBALL, io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyballRenderer::new);
 		clientHelper.registerEntityRenderer(() -> ModEntities.SHUTTLECOCK, ShuttlecockRenderer::new);
-		clientHelper.registerEntityRenderer(() -> ModEntities.CARD_SEAT,
-				io.github.hiroaaaa.ballsports.card.client.CardSeatRenderer::new);
-		clientHelper.registerEntityRenderer(() -> ModEntities.XIANGQI_SEAT,
-				io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiSeatRenderer::new);
-		clientHelper.registerEntityRenderer(() -> ModEntities.MAHJONG_SEAT,
-				io.github.hiroaaaa.ballsports.mahjong.client.MahjongSeatRenderer::new);
+		clientHelper.registerEntityRenderer(() -> ModEntities.CARD_SEAT, EmptyEntityRenderer::new);
+		clientHelper.registerEntityRenderer(() -> ModEntities.XIANGQI_SEAT, EmptyEntityRenderer::new);
+		clientHelper.registerEntityRenderer(() -> ModEntities.MAHJONG_SEAT, EmptyEntityRenderer::new);
 		clientHelper.registerBlockEntityRenderer(() -> ModBlocks.SCOREBOARD_BLOCK_ENTITY, ScoreboardBlockEntityRenderer::new);
         clientHelper.registerBlockEntityRenderer(() -> ModBlocks.CARD_TABLE_BLOCK_ENTITY,
 				io.github.hiroaaaa.ballsports.card.client.CardTableRenderer::new);
