@@ -51,6 +51,7 @@ public final class MatchLog {
     public FolioMatch replay() {
         FolioMatch copy = new FolioMatch(seed, initial);
         for (Event event : events) {
+            if (event.type.startsWith("decision/")) copy.recordDecision(event.type, event.value == 1);
             if (event.action != null) copy.submit(event.action, event.source);
         }
         if (!events.equals(copy.log().events)) throw new IllegalStateException("Replay diverged");

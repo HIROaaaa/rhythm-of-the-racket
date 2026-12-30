@@ -7,7 +7,8 @@ import java.util.function.Consumer;
 
 /** A suspended continuation owns exactly one input window. Only the match thread drives it. */
 public final class ResolverStack {
-    public enum Window { PLAY, DISCARD, BLOCK, RESCUE, MILK, FOLLOW_UP, HORDE }
+    public enum Window { PLAY, DISCARD, BLOCK, RESCUE, MILK, FOLLOW_UP, HORDE, GUARD, PUNCH,
+        REVIVE, PASSIVE, TELEPORT, TRADE, OFFER, PAYMENT, ARRANGE }
 
     private final Deque<Runnable> tasks = new ArrayDeque<>();
     private final Consumer<String> trace;

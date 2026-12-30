@@ -261,13 +261,13 @@ class FolioMatchTest {
         assertThrows(IllegalArgumentException.class, () -> new MatchConfig(Collections.nCopies(16, c),
                 4, MatchConfig.Progression.STANDARD, NONE, NONE, NONE, NONE));
         Set<Integer> ids = new HashSet<>(Collections.singleton(c.instance));
-        FolioMatch.checkZone(ids, Collections.singletonList(c));
-        assertThrows(IllegalStateException.class, () -> FolioMatch.checkZone(ids, Collections.singletonList(c)));
+        Board.checkZone(ids, Collections.singletonList(c));
+        assertThrows(IllegalStateException.class, () -> Board.checkZone(ids, Collections.singletonList(c)));
         List<Card> rows = new ArrayList<>(MatchConfig.basic().deck);
         assertThrows(IllegalArgumentException.class, () -> MatchConfig.fixedDeck(rows));
-        for (int i = 42; i < 86; i++) rows.add(new Card(i, TNT, Ore.values()[i % 4]));
+        rows.addAll(MatchConfig.fixedDeck().subList(42, 86));
         assertEquals(86, MatchConfig.fixedDeck(rows).size());
-        rows.set(85, new Card(85, TNT, Ore.LAPIS));
+        rows.set(85, new Card(85, CAMEL, Ore.LAPIS));
         assertThrows(IllegalArgumentException.class, () -> MatchConfig.fixedDeck(rows));
         FolioRegistries<String, String, String, String, String> registry = new FolioRegistries<>();
         registry.cards.register(ATTACK, "strike");

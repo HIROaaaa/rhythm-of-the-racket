@@ -10,6 +10,8 @@ final class TurnRules {
     final int[] played = new int[4], vibration = new int[4];
     int used;
     boolean crossbow, redstone, horde, followUp;
+    boolean skill, supply, craft, enchanted, bonus, pierce, pearl, punch, skipPlay, skipDraw;
+    final boolean[] emergency = new boolean[4];
 
     TurnRules(int first) {
         anchor = first;
@@ -19,6 +21,10 @@ final class TurnRules {
     void begin(int seat) {
         personalUses.get(seat).clear();
         Arrays.fill(played, 0);
+    }
+
+    boolean available(int seat, FolioId skill) {
+        return !personalUses.get(seat).contains(skill);
     }
 
     boolean tryPersonalSkill(int seat, FolioId skill) {
@@ -34,7 +40,9 @@ final class TurnRules {
     void finish() {
         Arrays.fill(played, 0);
         used = 0;
-        redstone = horde = followUp = false;
+        crossbow = redstone = horde = followUp = false;
+        skill = supply = craft = enchanted = bonus = pierce = pearl = punch = skipPlay = skipDraw = false;
+        Arrays.fill(emergency, false);
     }
 
     // Only regular transitions advance the round. Crossing a dead anchor counts once.

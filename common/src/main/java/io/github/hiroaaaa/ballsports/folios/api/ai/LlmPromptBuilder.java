@@ -1,0 +1,50 @@
+package io.github.hiroaaaa.ballsports.folios.api.ai;
+
+import io.github.hiroaaaa.ballsports.folios.*;
+import io.github.hiroaaaa.ballsports.folios.ai.AiDifficulty;
+import io.github.hiroaaaa.ballsports.folios.api.Experimental;
+import java.util.List;
+
+@Experimental
+public final class LlmPromptBuilder {
+    private LlmPromptBuilder() {}
+
+    public static String build(PlayerPrivateView v, AiDifficulty difficulty) {
+        StringBuilder out = new StringBuilder("Spirit Folios 2v2. ").append(difficulty).append(' ')
+                .append(difficulty.instruction)
+                .append("\nReturn only JSON {\"actionIndex\":int,\"dialogue\":string}. Dialogue optional, <=48 chars.")
+                .append("\nseat=").append(v.seat).append(" active=").append(v.active)
+                .append(" round=").append(v.round).append(" dimension=").append(v.dimension)
+                .append(" phase=").append(v.phase).append(" window=").append(v.window)
+                .append(" target=").append(v.target).append(" item=").append(v.effect)
+                .append(" subject=").append(v.subject).append(" counterDepth=").append(v.counterDepth)
+                .append(" incoming=").append(v.incoming).append(" attacksLeft=").append(v.remaining)
+                .append(" pierce=").append(v.pierce).append(" bonus=").append(v.bonus);
+        for (int i = 0; i < 4; i++) {
+            PlayerPrivateView.PublicSeat s = v.at(i);
+            out.append("\n").append(i).append(v.ally(i) ? " ally " : " enemy ").append(s.trait)
+                    .append(s.alive ? " hp=" : " dead hp=").append(s.hp).append('/').append(s.maxHealth)
+                    .append(" distance=").append(s.distance).append(" handCount=").append(s.size)
+                    .append(" charge=").append(s.charge).append(" vibration=").append(s.vibration)
+                    .append(" coins=").append(s.coins).append(" rage=").append(s.rage)
+                    .append(" spent=").append(s.spent);
+            cards(out, " gear", s.gear);
+            cards(out, " status", s.status);
+        }
+        cards(out, "\nhand", v.hand);
+        if (!v.preview.isEmpty()) cards(out, "\npreview", v.preview);
+        out.append("\nindex=KIND(seat,card,target,secondCard,option). -1 means none. ")
+                .append("ARRANGE: take card, return secondCard first, option is top count. ")
+                .append("MOVE: option is origin. SONIC/SUPPLY: option is cost. MILK: 1 charge, 2 vibration, 3 coin.");
+        List<Action> actions = v.legal();
+        for (int i = 0; i < actions.size(); i++) out.append('\n').append(i).append('=').append(actions.get(i));
+        return out.toString();
+    }
+
+    private static void cards(StringBuilder out, String label, List<Card> cards) {
+        out.append(label).append('=');
+        for (Card c : cards) {
+            out.append(c.instance).append('/').append(c.kind).append('/').append(c.ore).append(' ');
+        }
+    }
+}
