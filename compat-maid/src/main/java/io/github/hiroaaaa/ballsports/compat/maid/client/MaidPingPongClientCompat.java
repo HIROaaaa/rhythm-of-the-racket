@@ -43,6 +43,8 @@ public final class MaidPingPongClientCompat {
 	}
 
 	public static void registerClient() {
+        io.github.hiroaaaa.ballsports.core.platform.BallSportsServices.client()
+                .registerClientDisconnect(MaidBoneAnimHelper::clearModelCaches);
         io.github.hiroaaaa.ballsports.core.util.YsmBridge.registerMaidDetector(
                 io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight::inspectEntity);
         io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.modelScale = id ->

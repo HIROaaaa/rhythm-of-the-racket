@@ -198,8 +198,12 @@ public class SoccerKickoffAndResetTest {
             clientField("rosterActive").setBoolean(null, true);
             clientField("rosterBallId").setInt(null, 42);
             clientField("rosterExpireTick").setLong(null, 180L);
-            clientField("redTeamEntityIds").set(null, new int[] { 11 });
-            clientField("blueTeamEntityIds").set(null, new int[] { 22 });
+            it.unimi.dsi.fastutil.ints.Int2IntMap teams =
+                    (it.unimi.dsi.fastutil.ints.Int2IntMap) clientField("TEAMS").get(null);
+            teams.put(11, SoccerFieldSpec.TEAM_RED);
+            teams.put(22, SoccerFieldSpec.TEAM_BLUE);
+            assertEquals(SoccerFieldSpec.TEAM_RED, SoccerClient.teamOfClientEntity(11));
+            assertEquals(SoccerFieldSpec.TEAM_BLUE, SoccerClient.teamOfClientEntity(22));
             assertEquals(42, participantBall.invoke(null, 11, 100L));
             assertEquals(42, participantBall.invoke(null, 22, 180L));
             assertEquals(-1, participantBall.invoke(null, 33, 100L), "A bystander on the pitch is not on either team");
@@ -212,6 +216,8 @@ public class SoccerKickoffAndResetTest {
         } finally {
             SoccerClient.reset();
         }
+        assertEquals(SoccerFieldSpec.TEAM_NONE, SoccerClient.teamOfClientEntity(11));
+        assertEquals(SoccerFieldSpec.TEAM_NONE, SoccerClient.teamOfClientEntity(22));
     }
 
     @Test

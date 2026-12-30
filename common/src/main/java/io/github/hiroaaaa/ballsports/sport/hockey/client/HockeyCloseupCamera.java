@@ -120,6 +120,7 @@ public final class HockeyCloseupCamera {
         }
     }
 
+    private static final double[] SOLVED = new double[6];
     private static final State STATE = new State();
 
     private HockeyCloseupCamera() {
@@ -224,7 +225,7 @@ public final class HockeyCloseupCamera {
             reset();
             return null;
         }
-        double nowTick = mc.world.getTime() + tickDelta;
+        double nowTick = HockeyAnimationState.sampleTime(mc.world.getTime(), tickDelta);
         double blend = STATE.sampleBlend(nowTick);
         if (blend <= 0.005) {
             return null;
@@ -247,7 +248,7 @@ public final class HockeyCloseupCamera {
         double goalY = spec.toLocalY(STATE.goalY);
         double goalW = spec.toLocalW(STATE.goalX, STATE.goalZ);
 
-        double[] solved = new double[6];
+        double[] solved = SOLVED;
         double elapsed = nowTick - STATE.startTick;
         solveLocalSidePush(spec, scorerU, scorerY, scorerW, goalU, goalY, goalW,
                 STATE.sideSign, elapsed, STATE.durationTicks, solved);

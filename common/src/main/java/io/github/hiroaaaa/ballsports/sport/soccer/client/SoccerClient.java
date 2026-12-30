@@ -110,8 +110,8 @@ public final class SoccerClient {
     }
 
     static boolean tired() { return exhausted; }
-    private static int[] redTeamEntityIds = new int[0];
-    private static int[] blueTeamEntityIds = new int[0];
+    private static final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap TEAMS =
+            new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
 
     private SoccerClient() {
     }
@@ -252,8 +252,9 @@ public final class SoccerClient {
                 }
                 rosterBallId = ballId;
                 rosterActive = true;
-                redTeamEntityIds = reds;
-                blueTeamEntityIds = blues;
+                TEAMS.clear();
+                for (int id : blues) TEAMS.put(id, SoccerFieldSpec.TEAM_BLUE);
+                for (int id : reds) TEAMS.put(id, SoccerFieldSpec.TEAM_RED);
                 rosterExpireTick = mc.world.getTime() + ROSTER_STALE_TICKS;
             });
         });
@@ -276,6 +277,11 @@ public final class SoccerClient {
         });
 
         BallSportsServices.client().registerEndClientTick(SoccerClient::tick);
+        BallSportsServices.client().registerClientEntities(entity -> {}, entity -> {
+            if (!rosterActive) return;
+            if (entity.getId() == rosterBallId) clearRoster();
+            else TEAMS.remove(entity.getId());
+        }, SoccerClient::reset);
         BallSportsServices.client().registerClientDisconnect(SoccerClient::reset);
         io.github.hiroaaaa.ballsports.core.client.ScoreboardScreen.setSoccerLineupOpener(
                 (parent, board) -> new SoccerLineupScreen(parent, board));
@@ -309,22 +315,12 @@ public final class SoccerClient {
         rosterActive = false;
         rosterExpireTick = 0L;
         staminaBall = -1;
-        redTeamEntityIds = new int[0];
-        blueTeamEntityIds = new int[0];
+        TEAMS.clear();
     }
 
     /** Pure client-side query: returns TEAM_RED, TEAM_BLUE, or TEAM_NONE for an entity in the active synced match. */
     public static int teamOfClientEntity(int entityId) {
-        if (!rosterActive) {
-            return SoccerFieldSpec.TEAM_NONE;
-        }
-        for (int i = 0; i < redTeamEntityIds.length; i++) {
-            if (redTeamEntityIds[i] == entityId) return SoccerFieldSpec.TEAM_RED;
-        }
-        for (int i = 0; i < blueTeamEntityIds.length; i++) {
-            if (blueTeamEntityIds[i] == entityId) return SoccerFieldSpec.TEAM_BLUE;
-        }
-        return SoccerFieldSpec.TEAM_NONE;
+        return rosterActive ? TEAMS.getOrDefault(entityId, SoccerFieldSpec.TEAM_NONE) : SoccerFieldSpec.TEAM_NONE;
     }
 
     /** Returns true if an entity (player or maid) is currently participating in the active synced soccer match. */
@@ -348,7 +344,8 @@ public final class SoccerClient {
 
     /** Pure client-side teammate glow outline check invoked by MinecraftClientMixin.hasOutline. */
     public static boolean shouldShowTeammateGlow(Entity entity) {
-        if (entity == null || !entity.isAlive() || !rosterActive) {
+        if (!rosterActive || !io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isSoccerTeammateGlowEnabled()
+                || entity == null || !entity.isAlive()) {
             return false;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -356,13 +353,11 @@ public final class SoccerClient {
             return false;
         }
         if (mc.world.getTime() > rosterExpireTick) {
-            clearRoster();
             return false;
         }
         int localTeam = teamOfClientEntity(mc.player.getId());
         int targetTeam = teamOfClientEntity(entity.getId());
-        return shouldGlowTeammate(
-                io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isSoccerTeammateGlowEnabled(),
+        return shouldGlowTeammate(true,
                 rosterActive, mc.player.getId(), entity.getId(), localTeam, targetTeam);
     }
 
@@ -811,6 +806,8 @@ public final class SoccerClient {
     }
 
     private static void tick(MinecraftClient mc) {
+        if (rosterActive && (mc == null || mc.world == null || mc.player == null
+                || mc.world.getTime() > rosterExpireTick)) clearRoster();
         if (togglePresetCooldown > 0) {
             togglePresetCooldown--;
         }

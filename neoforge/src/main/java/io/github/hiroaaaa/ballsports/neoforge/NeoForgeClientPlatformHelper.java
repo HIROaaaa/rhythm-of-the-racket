@@ -381,10 +381,26 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 	}
 
 	@Override
+	public void registerClientEntities(java.util.function.Consumer<net.minecraft.entity.Entity> added,
+			java.util.function.Consumer<net.minecraft.entity.Entity> removed, Runnable unload) {
+		NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, false,
+				net.neoforged.neoforge.event.entity.EntityJoinLevelEvent.class, event -> {
+					if (event.getLevel().isClient()) added.accept(event.getEntity());
+				});
+		NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) -> {
+			if (event.getLevel().isClient()) removed.accept(event.getEntity());
+		});
+		NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.LevelEvent.Unload event) -> {
+			if (event.getLevel().isClient()) unload.run();
+		});
+	}
+
+	@Override
 	public void registerWorldRenderAfterTranslucent(
 			BiConsumer<net.minecraft.client.util.math.MatrixStack, net.minecraft.util.math.Vec3d> handler) {
 		NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderLevelStageEvent event) -> {
-			if (event.getStage() == net.neoforged.neoforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+			if (event.getStage() == net.neoforged.neoforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS
+					&& !io.github.hiroaaaa.ballsports.core.client.ShadowPass.active()) {
 				handler.accept(event.getPoseStack(), event.getCamera().getPos());
 			}
 		});

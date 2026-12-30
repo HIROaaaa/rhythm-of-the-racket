@@ -17,6 +17,8 @@ import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
 /**
  * Client-side 3D X-ray wireframe preview renderer for one-click builders.
@@ -119,16 +121,25 @@ public final class BuilderPreviewClient {
         float y1 = (float) (maxY + 1.0 - camPos.y) + EDGE_EXPAND;
         float z1 = (float) (maxZ + 1.0 - camPos.z) + EDGE_EXPAND;
 
+        // Only the active builder preview changes GL state. Shader packs can enter with non-default flags.
+        net.minecraft.client.gl.ShaderProgram shader = RenderSystem.getShader();
+        boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean write = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        int src = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+        int dst = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+        int srcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+        int dstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
         matrices.push();
-        Matrix4f mat = matrices.peek().getPositionMatrix();
-
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
         try {
+            Matrix4f mat = matrices.peek().getPositionMatrix();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableDepthTest();
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+            RenderSystem.setShader(GameRenderer::getPositionColorProgram);
             // 1. Faint translucent faces for immediate 3D volume readability through terrain
             drawQuads(mat, x0, y0, z0, x1, y1, z1, 0.14F, 0.85F, 0.98F, 0.085F);
 
@@ -138,11 +149,13 @@ public final class BuilderPreviewClient {
             // 3. Inner bright gold-white core bars for crisp double-layer silhouette
             drawWireframeBars(mat, x0, y0, z0, x1, y1, z1, INNER_THICKNESS, 1.00F, 0.94F, 0.45F, 0.98F);
         } finally {
-            RenderSystem.enableCull();
-            RenderSystem.depthMask(true);
-            RenderSystem.enableDepthTest();
-            RenderSystem.disableBlend();
             matrices.pop();
+            RenderSystem.setShader(() -> shader);
+            if (cull) RenderSystem.enableCull();
+            RenderSystem.depthMask(write);
+            if (depth) RenderSystem.enableDepthTest();
+            RenderSystem.blendFuncSeparate(src, dst, srcAlpha, dstAlpha);
+            if (!blend) RenderSystem.disableBlend();
         }
     }
 

@@ -364,17 +364,22 @@ public final class HockeyPuckEntity extends Entity {
         tickServer();
     }
 
+    public static java.util.function.Predicate<HockeyPuckEntity> trailVisible = puck -> true;
+
     private void tickClient() {
         clientYawDeg += clientSpinYawPerSec * (float) HockeyPhysics.TICK_DT;
         clientSpinYawPerSec *= clientOnIce ? 0.94F : 0.98F;
         if (isRinkBound()) {
             HockeyRinkSpec spec = rinkSpec();
-            HockeyPhysics.PuckState pred = new HockeyPhysics.PuckState();
+            HockeyPhysics.PuckState pred = sim;
+            pred.yawDeg = pred.spinYawPerSec = 0;
+            pred.scoredGoalSide = 0;
+            pred.inNet = false;
             pred.setPosition(spec.toLocalU(getX(), getZ()), spec.toLocalY(getY()), spec.toLocalW(getX(), getZ()));
             pred.setVelocity(spec.vecToLocalU(clientVelMs.x, clientVelMs.z), clientVelMs.y,
                     spec.vecToLocalW(clientVelMs.x, clientVelMs.z));
             pred.onIce = clientOnIce;
-            HockeyPhysics.stepClientPrediction(pred, spec);
+            HockeyPhysics.stepTick(pred, spec, false, tickEvents, physicsScratch);
             double wx = spec.toWorldX(pred.u, pred.w);
             double wy = spec.toWorldY(pred.y);
             double wz = spec.toWorldZ(pred.u, pred.w);
@@ -386,7 +391,7 @@ public final class HockeyPuckEntity extends Entity {
             setPosition(next.x, next.y, next.z);
         }
         // Subtle ice crystal trail for high-speed slapshots (> 32 m/s)
-        if (!isGoalLocked() && clientVelMs.lengthSquared() > 32.0 * 32.0) {
+        if (!isGoalLocked() && clientVelMs.lengthSquared() > 32.0 * 32.0 && trailVisible.test(this)) {
             getWorld().addParticle(ParticleTypes.SNOWFLAKE, getX(), getY() + 0.05, getZ(), 0.0, 0.01, 0.0);
         }
     }
@@ -482,6 +487,7 @@ public final class HockeyPuckEntity extends Entity {
             return;
         }
 
+        if (sw.getPlayers().isEmpty()) return;
         // Find nearest eligible stick holder inside normalized forward cone
         Box search = getBoundingBox().expand(HockeyStickState.ACQUIRE_DIST + 0.5, 1.5, HockeyStickState.ACQUIRE_DIST + 0.5);
         List<PlayerEntity> nearby = LoadedArea.entities(sw, PlayerEntity.class, search,
@@ -512,6 +518,8 @@ public final class HockeyPuckEntity extends Entity {
     }
 
     private void processPhysicsEvents(ServerWorld sw, double speedBefore) {
+        // Keep ordinary impacts intact. Degenerate corner contacts can recur on every CCD substep.
+        int impactBudget = 40;
         for (int i = 0; i < tickEvents.size(); i++) {
             HockeyPhysics.Event ev = tickEvents.get(i);
             double wx = rink.toWorldX(ev.u, ev.w);
@@ -522,13 +530,17 @@ public final class HockeyPuckEntity extends Entity {
                 if (match != null) match.boardHit(ev.w);
                 sw.playSound(null, wx, wy, wz, Hockey.SOUND_BOARD_HIT, SoundCategory.BLOCKS, vol,
                         0.92F + (float) Math.min(0.22, ev.intensity * 0.008));
-                if (ev.intensity > 12.0) {
+                if (ev.intensity > 12.0 && impactBudget >= 3) {
+                    impactBudget -= 3;
                     sw.spawnParticles(ParticleTypes.SNOWFLAKE, wx, wy, wz, 3, 0.06, 0.04, 0.06, 0.02);
                 }
             } else if (ev.kind == HockeyPhysics.EventKind.POST_HIT) {
                 sw.playSound(null, wx, wy, wz, Hockey.SOUND_POST_CLANG, SoundCategory.BLOCKS,
                         Math.min(0.65F, vol + 0.16F), 0.98F + (float) Math.min(0.15, ev.intensity * 0.005));
-                sw.spawnParticles(ParticleTypes.CRIT, wx, wy, wz, 5, 0.05, 0.05, 0.05, 0.06);
+                if (impactBudget >= 5) {
+                    impactBudget -= 5;
+                    sw.spawnParticles(ParticleTypes.CRIT, wx, wy, wz, 5, 0.05, 0.05, 0.05, 0.06);
+                }
             } else if (ev.kind == HockeyPhysics.EventKind.NET_HIT) {
                 sw.playSound(null, wx, wy, wz, SoundEvents.BLOCK_WOOL_HIT, SoundCategory.BLOCKS, vol * 0.55F, 0.85F);
             } else if (ev.kind == HockeyPhysics.EventKind.GOAL_SCORED) {
@@ -648,6 +660,7 @@ public final class HockeyPuckEntity extends Entity {
             motionRevision++;
         }
         ticksSinceSync = 0;
+        if (((ServerWorld) getWorld()).getPlayers().isEmpty()) return;
         final int id = getId();
         final int rev = motionRevision;
         final double px = getX();

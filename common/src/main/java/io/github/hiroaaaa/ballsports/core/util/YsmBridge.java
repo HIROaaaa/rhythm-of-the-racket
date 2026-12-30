@@ -192,6 +192,8 @@ public final class YsmBridge {
 
     /** Returns {@code true} only when an entity explicitly reports an active YSM model. */
     public static boolean hasExplicitYsmModel(Entity entity) {
+        // Vanilla players have no explicit model probes. Avoid building seat/texture metadata per pass.
+        if (entity instanceof PlayerEntity && !probeFor(entity.getClass()).hasAny()) return false;
         return inspect(entity).ysmModel;
     }
 

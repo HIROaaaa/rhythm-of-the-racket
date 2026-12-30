@@ -75,10 +75,15 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
         ServerWorld world = (ServerWorld) board.getWorld();
         HockeyRinkSpec r = rink(board);
         if (r == null || busy(world, r)) return false;
+        // A board can tick before its puck chunk is loaded. Avoid rebuilding both lineups on each retry.
+        Entity bound = resume && board.hockeyPuck() != null ? world.getEntity(board.hockeyPuck()) : null;
+        if (resume && (!(bound instanceof HockeyPuckEntity) || !((HockeyPuckEntity) bound).isRinkBound()
+                || !same(((HockeyPuckEntity) bound).rinkSpec(), r))) return false;
         Skater[] skaters = new Skater[6];
         Set<UUID> live = new HashSet<>(), humans = new HashSet<>();
         List<LivingEntity> extras = new ArrayList<>();
-        List<LivingEntity> pool = resume ? Collections.emptyList() : candidates(board);
+        List<LivingEntity> pool = resume || (board.getSoccerTeamCount(true) >= 3 && board.getSoccerTeamCount(false) >= 3)
+                ? Collections.emptyList() : candidates(board);
         for (int i = 0; i < 6; i += 3) {
             boolean red = i == 0;
             List<UUID> ids = new ArrayList<>(board.getSoccerRosterIds(red));
@@ -104,9 +109,7 @@ public final class HockeyMatchController implements ScoreboardBlockEntity.Hockey
         }
         HockeyPuckEntity ball;
         if (resume) {
-            Entity e = board.hockeyPuck() == null ? null : world.getEntity(board.hockeyPuck());
-            if (!(e instanceof HockeyPuckEntity) || !same(((HockeyPuckEntity) e).rinkSpec(), r)) return false;
-            ball = (HockeyPuckEntity) e;
+            ball = (HockeyPuckEntity) bound;
         } else {
             List<HockeyPuckEntity> pucks = LoadedArea.entities(world, HockeyPuckEntity.class,
                     Box.of(new Vec3d(r.originX, r.originY, r.originZ), 40, 12, 40),

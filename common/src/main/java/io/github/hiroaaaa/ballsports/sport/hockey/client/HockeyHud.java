@@ -15,6 +15,15 @@ public final class HockeyHud {
     private static final int BAR_W = 108;
     private static final int BAR_H = 6;
 
+    private static final Text RED = Text.translatable("message.ballsports.hockey.team_red");
+    private static final Text BLUE = Text.translatable("message.ballsports.hockey.team_blue");
+    private static final Text CARRY = Text.translatable("hud.ballsports.hockey.hint_carry");
+    private static final Text FREE = Text.translatable("hud.ballsports.hockey.hint_free");
+    private static Text scoreText, sub, status;
+    private static int red, blue, target, phase;
+    private static double speed;
+    private static String mode;
+
     private HockeyHud() {
     }
 
@@ -78,8 +87,13 @@ public final class HockeyHud {
                     ? "hud.ballsports.hockey.mode_goal"
                     : (carrying ? "hud.ballsports.hockey.mode_carry" : "hud.ballsports.hockey.mode_free");
             int modeColor = puck.isGoalLocked() ? 0xFFFFD86B : (carrying ? 0xFF4ADE80 : 0xFFCBD5E1);
-            String kmh = String.format(Locale.ROOT, "%.1f", puck.worldVelocityMs().length() * 3.6);
-            Text status = Text.translatable("hud.ballsports.hockey.status", Text.translatable(modeKey), kmh);
+            double kmh = puck.worldVelocityMs().length() * 3.6;
+            if (speed != kmh || !modeKey.equals(mode)) {
+                speed = kmh;
+                mode = modeKey;
+                status = Text.translatable("hud.ballsports.hockey.status", Text.translatable(modeKey),
+                        String.format(Locale.ROOT, "%.1f", kmh));
+            }
             int infoY = HockeyClient.isCharging() ? barY - 22 : barY - 2;
             ctx.drawCenteredTextWithShadow(mc.textRenderer, status, centerX, infoY, modeColor);
 
@@ -91,8 +105,7 @@ public final class HockeyHud {
                 nextY -= 9;
             }
             if (holding && !HockeyClient.isCharging() && !puck.isGoalLocked()) {
-                String hintKey = carrying ? "hud.ballsports.hockey.hint_carry" : "hud.ballsports.hockey.hint_free";
-                ctx.drawCenteredTextWithShadow(mc.textRenderer, Text.translatable(hintKey), centerX, nextY, 0xFF94A3B8);
+                ctx.drawCenteredTextWithShadow(mc.textRenderer, carrying ? CARRY : FREE, centerX, nextY, 0xFF94A3B8);
             }
         } else {
             float stamAlpha = HockeyClient.staminaAlpha();
@@ -118,12 +131,14 @@ public final class HockeyHud {
         ctx.fill(left + pillW - 38, topY, left + pillW, topY + pillH, 0xDE112742);
         ctx.fill(left + pillW - 3, topY, left + pillW, topY + pillH, 0xFF38BDF8);
 
-        Text redLabel = Text.translatable("message.ballsports.hockey.team_red");
-        Text blueLabel = Text.translatable("message.ballsports.hockey.team_blue");
-        Text scoreText = Text.literal(hud.red + "  :  " + hud.blue).formatted(Formatting.BOLD);
-        ctx.drawCenteredTextWithShadow(mc.textRenderer, redLabel, left + 20, topY + 5, 0xFFFFD6DC);
+        if (scoreText == null || red != hud.red || blue != hud.blue) {
+            red = hud.red;
+            blue = hud.blue;
+            scoreText = Text.literal(red + "  :  " + blue).formatted(Formatting.BOLD);
+        }
+        ctx.drawCenteredTextWithShadow(mc.textRenderer, RED, left + 20, topY + 5, 0xFFFFD6DC);
         ctx.drawCenteredTextWithShadow(mc.textRenderer, scoreText, centerX, topY + 5, 0xFFFFFFFF);
-        ctx.drawCenteredTextWithShadow(mc.textRenderer, blueLabel, left + pillW - 20, topY + 5, 0xFFBAE6FD);
+        ctx.drawCenteredTextWithShadow(mc.textRenderer, BLUE, left + pillW - 20, topY + 5, 0xFFBAE6FD);
 
         String phaseKey = hud.phaseOrd == 0 ? "hud.ballsports.hockey.phase_faceoff"
                 : (hud.phaseOrd == 1 ? "hud.ballsports.hockey.phase_live"
@@ -132,9 +147,13 @@ public final class HockeyHud {
         int phaseColor = hud.phaseOrd == 2 ? 0xFFFDE047
                 : (hud.phaseOrd == 3 ? 0xFF4ADE80
                 : (hud.phaseOrd == 0 ? 0xFF7DD3FC : 0xFFE2E8F0));
-        Text sub = Text.translatable("gui.ballsports.hockey.target", hud.target)
-                .append(Text.literal(" · "))
-                .append(Text.translatable(phaseKey));
+        if (sub == null || target != hud.target || phase != hud.phaseOrd) {
+            target = hud.target;
+            phase = hud.phaseOrd;
+            sub = Text.translatable("gui.ballsports.hockey.target", target)
+                    .append(Text.literal(" · "))
+                    .append(Text.translatable(phaseKey));
+        }
         int subW = Math.max(108, mc.textRenderer.getWidth(sub) + 12);
         int subY = topY + pillH + 2;
         ctx.fill(centerX - subW / 2, subY, centerX + subW / 2, subY + 11, 0xB80B1422);

@@ -29,6 +29,13 @@ import java.util.Map;
  * 将挥拍发球/正反手/扣杀/低手兜捞与胜利高举双手庆祝写入实际手臂与上半身骨骼。
  */
 public final class MaidBoneAnimHelper {
+	static void clearModelCaches() {
+		BEDROCK.clear();
+		GECKO.clear();
+		DESCENDANTS.clear();
+		io.github.hiroaaaa.ballsports.compat.maid.hockey.client.HockeyMaidClientAnimator.clearRigs();
+	}
+
 
 	private static Object joint(Map<String, ?> bones, String... names) {
 		for (String name : names) {

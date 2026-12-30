@@ -29,7 +29,6 @@ import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyStickState;
 public final class HockeyPlayerAnimator {
     private static final HockeyAnimationState.Pose CARRY_POSE = new HockeyAnimationState.Pose();
     private static final HockeyAnimationState.Pose STRIKE_POSE = new HockeyAnimationState.Pose();
-    private static final HockeyAnimationState.Pose BLEND_POSE = new HockeyAnimationState.Pose();
     private static final HockeyAnimationState.Joints JOINTS = new HockeyAnimationState.Joints();
     private static final float[] PIVOTS = new float[18];
     private static final double[] LOCAL_PUCK = new double[3];
@@ -50,11 +49,14 @@ public final class HockeyPlayerAnimator {
         HockeyAnimationState.DEFAULT.clearAll();
     }
 
-    private static void sampleCombined(AbstractClientPlayerEntity player, float tickDelta,
-                                       boolean useLookYaw, HockeyAnimationState.Pose out) {
+    private static HockeyAnimationState.Pose sampleCombined(AbstractClientPlayerEntity player, float tickDelta,
+                                       boolean useLookYaw) {
         long worldTime = player.getWorld() != null ? player.getWorld().getTime() : 0L;
-        double nowTick = worldTime + tickDelta;
+        double nowTick = HockeyAnimationState.sampleTime(worldTime, tickDelta);
         HockeyAnimationState.PuckTrackState track = HockeyAnimationState.DEFAULT.trackStateFor(player.getId());
+        HockeyAnimationState.Pose out = track.combined;
+        if (track.poseTick == nowTick) return out;
+        track.poseTick = nowTick;
         double dtSec = Double.isNaN(track.lastSampleTick) || nowTick < track.lastSampleTick
                 ? 0.05 : Math.max(0.0, Math.min(0.25, (nowTick - track.lastSampleTick) * 0.05));
         track.lastSampleTick = nowTick;
@@ -75,6 +77,7 @@ public final class HockeyPlayerAnimator {
         } else {
             HockeyAnimationState.blendCarryAndStrike(CARRY_POSE, null, out);
         }
+        return out;
     }
 
     private static final Matrix4f FRAME = new Matrix4f();
@@ -111,8 +114,7 @@ public final class HockeyPlayerAnimator {
         boolean cameraThirdPerson = mc.gameRenderer != null && mc.gameRenderer.getCamera() != null
                 && mc.gameRenderer.getCamera().isThirdPerson();
         boolean externalCamera = io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.isTopDownOrBlending();
-        boolean celebrating = HockeyAnimationState.DEFAULT.sample(mc.player.getId(), mc.world.getTime(), STRIKE_POSE)
-                && STRIKE_POSE.action.isCelebration();
+        boolean celebrating = HockeyAnimationState.DEFAULT.celebrating(mc.player.getId(), mc.world.getTime());
         return !YsmBridge.hasExplicitYsmModel(mc.player)
                 && shouldRenderFirstPersonWorldStick(
                         mc.options.getPerspective().isFirstPerson(),
@@ -120,6 +122,12 @@ public final class HockeyPlayerAnimator {
                         HockeyCloseupCamera.isActive(),
                         externalCamera,
                         celebrating);
+    }
+
+    // The translucent stage runs after the normal entity flush. Only finish our own item layers.
+    private static final class StickBuffer {
+        static final VertexConsumerProvider.Immediate SOURCE = VertexConsumerProvider.immediate(
+                new net.minecraft.client.util.BufferAllocator(65536));
     }
 
     // Use the puck's world projection, including camera bob, sprint FOV and the actual eye position.
@@ -131,7 +139,7 @@ public final class HockeyPlayerAnimator {
         matrices.push();
         try {
             placeStick(matrices, player, player.getMainArm() == Arm.LEFT, delta, camera);
-            VertexConsumerProvider.Immediate buffers = mc.getBufferBuilders().getEntityVertexConsumers();
+            VertexConsumerProvider.Immediate buffers = StickBuffer.SOURCE;
             mc.getItemRenderer().renderItem(player.getMainHandStack(), ModelTransformationMode.NONE,
                     mc.getEntityRenderDispatcher().getLight(player, delta), OverlayTexture.DEFAULT_UV,
                     matrices, buffers, mc.world, player.getId());
@@ -144,7 +152,7 @@ public final class HockeyPlayerAnimator {
     public static void applyThirdPersonStick(MatrixStack matrices, AbstractClientPlayerEntity player,
                                              boolean leftHanded, float tickDelta) {
         if (frameId != player.getId() || player.getWorld() == null) return;
-        HockeyAnimationState.DEFAULT.sample(player.getId(), player.getWorld().getTime() + tickDelta, STRIKE_POSE);
+        HockeyAnimationState.DEFAULT.sample(player.getId(), HockeyAnimationState.sampleTime(player.getWorld().getTime(), tickDelta), STRIKE_POSE);
         if (!shouldAlignThirdPersonStick(STRIKE_POSE.action)) return;
         placeStick(matrices, player, leftHanded, tickDelta, null);
     }
@@ -157,7 +165,7 @@ public final class HockeyPlayerAnimator {
         int side = left ? -1 : 1;
         HockeyPuckEntity puck = HockeyClient.findTrackedPuckForEntity(player, delta, true, LOCAL_PUCK);
         boolean held = puck != null && puck.carrierEntityId() == player.getId();
-        HockeyAnimationState.DEFAULT.sample(player.getId(), player.getWorld().getTime() + delta, STRIKE_POSE);
+        HockeyAnimationState.DEFAULT.sample(player.getId(), HockeyAnimationState.sampleTime(player.getWorld().getTime(), delta), STRIKE_POSE);
         float travel = STRIKE_POSE.bladeTravel;
         boolean reach = held || (puck != null && STRIKE_POSE.action == HockeyAnimationState.Action.NONE
                 && Math.hypot(LOCAL_PUCK[0], LOCAL_PUCK[1]) < 1.45 && LOCAL_PUCK[0] > .15);
@@ -220,17 +228,17 @@ public final class HockeyPlayerAnimator {
         if (player == null || model == null || !(player.getMainHandStack().getItem() instanceof HockeyStickItem)) {
             return false;
         }
-        sampleCombined(player, tickDelta, false, BLEND_POSE);
+        HockeyAnimationState.Pose pose = sampleCombined(player, tickDelta, false);
 
         // Apply athletic torso rotation
-        model.body.pitch += BLEND_POSE.bodyPitch;
-        model.body.yaw += BLEND_POSE.bodyYaw;
-        model.body.roll += BLEND_POSE.bodyRoll;
+        model.body.pitch += pose.bodyPitch;
+        model.body.yaw += pose.bodyYaw;
+        model.body.roll += pose.bodyRoll;
 
         // Weld all 6 sibling sockets around the hip anchor so shoulders/neck/torso never separate.
         float baseHipY = model.rightLeg.pivotY;
         float baseHipZ = model.rightLeg.pivotZ;
-        float dropY = BLEND_POSE.hasPivotDrop ? BLEND_POSE.bodyDropY : 0.0F;
+        float dropY = pose.hasPivotDrop ? pose.bodyDropY : 0.0F;
         HockeyAnimationState.computeJointPivots(
                 model.body.pitch, model.body.yaw, model.body.roll,
                 dropY, baseHipY, baseHipZ, JOINTS, PIVOTS);
@@ -241,32 +249,32 @@ public final class HockeyPlayerAnimator {
         applySocket(model.rightLeg, 12);
         applySocket(model.leftLeg, 15);
 
-        if (BLEND_POSE.hasHeadOverride) {
-            model.head.pitch += BLEND_POSE.headPitch;
-            model.head.yaw += BLEND_POSE.headYaw;
+        if (pose.hasHeadOverride) {
+            model.head.pitch += pose.headPitch;
+            model.head.yaw += pose.headYaw;
         }
 
         // Two-hand stick grip tracking + strike keyframes
-        model.rightArm.pitch = BLEND_POSE.rightArmPitch;
-        model.rightArm.yaw = BLEND_POSE.rightArmYaw;
-        model.rightArm.roll = BLEND_POSE.rightArmRoll;
+        model.rightArm.pitch = pose.rightArmPitch;
+        model.rightArm.yaw = pose.rightArmYaw;
+        model.rightArm.roll = pose.rightArmRoll;
 
-        model.leftArm.pitch = BLEND_POSE.leftArmPitch;
-        model.leftArm.yaw = BLEND_POSE.leftArmYaw;
-        model.leftArm.roll = BLEND_POSE.leftArmRoll;
+        model.leftArm.pitch = pose.leftArmPitch;
+        model.leftArm.yaw = pose.leftArmYaw;
+        model.leftArm.roll = pose.leftArmRoll;
 
         // Blend subtle athletic knee crouch/edge carve over vanilla leg stride
-        float legBlend = BLEND_POSE.action == HockeyAnimationState.Action.NONE ? 0.35F
-                : Math.min(0.85F, 0.35F + BLEND_POSE.weight * 0.50F);
-        if (BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
-                || BLEND_POSE.action.isCelebration()) legBlend = BLEND_POSE.weight;
-        model.rightLeg.pitch = lerp(model.rightLeg.pitch, BLEND_POSE.rightLegPitch, legBlend);
-        model.rightLeg.yaw = lerp(model.rightLeg.yaw, BLEND_POSE.rightLegYaw, legBlend);
-        model.rightLeg.roll = lerp(model.rightLeg.roll, BLEND_POSE.rightLegRoll, legBlend);
+        float legBlend = pose.action == HockeyAnimationState.Action.NONE ? 0.35F
+                : Math.min(0.85F, 0.35F + pose.weight * 0.50F);
+        if (pose.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
+                || pose.action.isCelebration()) legBlend = pose.weight;
+        model.rightLeg.pitch = lerp(model.rightLeg.pitch, pose.rightLegPitch, legBlend);
+        model.rightLeg.yaw = lerp(model.rightLeg.yaw, pose.rightLegYaw, legBlend);
+        model.rightLeg.roll = lerp(model.rightLeg.roll, pose.rightLegRoll, legBlend);
 
-        model.leftLeg.pitch = lerp(model.leftLeg.pitch, BLEND_POSE.leftLegPitch, legBlend);
-        model.leftLeg.yaw = lerp(model.leftLeg.yaw, BLEND_POSE.leftLegYaw, legBlend);
-        model.leftLeg.roll = lerp(model.leftLeg.roll, BLEND_POSE.leftLegRoll, legBlend);
+        model.leftLeg.pitch = lerp(model.leftLeg.pitch, pose.leftLegPitch, legBlend);
+        model.leftLeg.yaw = lerp(model.leftLeg.yaw, pose.leftLegYaw, legBlend);
+        model.leftLeg.roll = lerp(model.leftLeg.roll, pose.leftLegRoll, legBlend);
         return true;
     }
 

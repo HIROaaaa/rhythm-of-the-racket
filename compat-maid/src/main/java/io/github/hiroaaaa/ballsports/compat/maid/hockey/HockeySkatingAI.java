@@ -35,6 +35,8 @@ public final class HockeySkatingAI {
 
     public static void tick(HockeyMatchState game, long now) {
         int first = game.random.nextBoolean() ? 0 : 3;
+        java.util.UUID carrierId = game.stick.carrierId();
+        Skater carrier = game.find(carrierId);
         for (int k = 0; k < 6; k++) {
             int i = (k + first) % 6;
             Skater p = game.players[i];
@@ -44,7 +46,12 @@ public final class HockeySkatingAI {
             Skill skill = LEVELS[p.level];
             if (game.liveTicks < skill.reaction) continue;
             Skater mate = game.players[(i / 3) * 3 + (p.role == Role.FW ? 1 : 0)];
-            Skater owner = game.find(game.stick.carrierId());
+            // A shot, pass or poke earlier in this tick can transfer possession.
+            if (carrierId != game.stick.carrierId()) {
+                carrierId = game.stick.carrierId();
+                carrier = game.find(carrierId);
+            }
+            Skater owner = carrier;
             if (owner != p && p.windup > 0) {
                 p.animation = -1;
                 p.windup = 0;

@@ -2,7 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.hockey.client;
 
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
-import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
+import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.hockey.Hockey;
 import io.github.hiroaaaa.ballsports.sport.hockey.core.HockeyPhysics;
@@ -53,7 +53,34 @@ public final class HockeyClient {
     private static final double[] SKATE_SCRATCH = new double[2];
     private static final HockeyStaminaState STAMINA = new HockeyStaminaState();
     public static boolean movementLocked;
-    private static java.util.Set<java.util.UUID> maidTeammates = java.util.Collections.emptySet();
+    // Client level events maintain only loaded pucks, including free play outside the HUD radius.
+    private static final List<HockeyPuckEntity> PUCKS = new java.util.ArrayList<>();
+    private static final java.util.Set<java.util.UUID> MATCH_MEMBERS =
+            new it.unimi.dsi.fastutil.objects.ObjectOpenHashSet<>();
+    private static final Teammates TEAM = new Teammates();
+
+    // One local skater plus at most two maid teammates. No collection or boxed key on outline calls.
+    static final class Teammates {
+        private java.util.UUID first, second;
+
+        void set(java.util.UUID a, java.util.UUID b) {
+            first = a;
+            second = b;
+        }
+
+        boolean empty() {
+            return first == null && second == null;
+        }
+
+        boolean contains(java.util.UUID id) {
+            return id != null && (id.equals(first) || id.equals(second));
+        }
+
+        void remove(java.util.UUID id) {
+            if (id.equals(first)) first = null;
+            if (id.equals(second)) second = null;
+        }
+    }
 
     public static final class MatchHudState {
         public boolean active;
@@ -114,9 +141,9 @@ public final class HockeyClient {
     }
 
     public static boolean shouldShowTeammateGlow(Entity entity) {
-        return !maidTeammates.isEmpty() && entity != null && entity.isAlive()
-                && maidTeammates.contains(entity.getUuid())
-                && io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isSoccerTeammateGlowEnabled();
+        return !TEAM.empty()
+                && io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.isSoccerTeammateGlowEnabled()
+                && entity != null && entity.isAlive() && TEAM.contains(entity.getUuid());
     }
     private static boolean clientStaminaLimited = true;
     private static byte lastSyncedSkateMode = HockeySpeedPolicy.SKATE_MODE_OFF;
@@ -163,6 +190,8 @@ public final class HockeyClient {
     }
 
     public static void register() {
+        HockeyPuckEntity.trailVisible = puck -> MinecraftClient.getInstance().gameRenderer.getCamera()
+                .getPos().squaredDistanceTo(puck.getPos()) <= 33.0 * 33.0;
         io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.setHockeyCloseupCallbacks(
                 HockeyCloseupCamera::reset, HockeyCloseupCamera::disableSlowMo);
         io.github.hiroaaaa.ballsports.core.client.SportSettingsRegistry.setHockeyIconSupplier(
@@ -215,6 +244,7 @@ public final class HockeyClient {
                 MinecraftClient mc = MinecraftClient.getInstance();
                 mc.execute(() -> {
                     MATCH_HUD.apply(active, red, blue, target, phaseOrd);
+                    if (!active || phaseOrd == 3) TEAM.set(null, null);
                     if (!active || phaseOrd == 0) {
                         HockeyCloseupCamera.reset();
                     }
@@ -249,20 +279,46 @@ public final class HockeyClient {
             boolean limited = buf.readBoolean();
             MinecraftClient mc = MinecraftClient.getInstance();
             boolean locked = buf.isReadable() && buf.readBoolean();
-            java.util.Set<java.util.UUID> teammates = new java.util.HashSet<>();
-            while (buf.readableBytes() >= 16 && teammates.size() < 2) teammates.add(buf.readUuid());
+            java.util.UUID first = buf.readableBytes() >= 16 ? buf.readUuid() : null;
+            java.util.UUID second = buf.readableBytes() >= 16 ? buf.readUuid() : null;
             mc.execute(() -> {
                 clientStaminaLimited = limited;
                 movementLocked = locked;
-                maidTeammates = teammates;
+                TEAM.set(first, second);
             });
         });
 
+        BallSportsServices.client().registerClientEntities(entity -> {
+            if (entity instanceof HockeyPuckEntity) {
+                PUCKS.add((HockeyPuckEntity) entity);
+                LOCAL.clear();
+            }
+        }, HockeyClient::removed, HockeyClient::reset);
         BallSportsServices.client().registerEndClientTick(HockeyClient::tick);
         BallSportsServices.client().registerClientDisconnect(HockeyClient::reset);
     }
 
+    private static void removed(Entity entity) {
+        if (entity instanceof HockeyPuckEntity) {
+            PUCKS.remove(entity);
+            LOCAL.clear();
+            if (cachedPuck == entity) cachedPuck = null;
+        } else if (entity instanceof LivingEntity) {
+            LOCAL.remove(entity);
+            HockeyAnimationState.DEFAULT.clearEntity(entity.getId());
+            if (!TEAM.empty()) TEAM.remove(entity.getUuid());
+            MATCH_MEMBERS.remove(entity.getUuid());
+        }
+    }
+
+    public static boolean inMatch(Entity entity) {
+        return entity != null && entity.isAlive() && MATCH_MEMBERS.contains(entity.getUuid());
+    }
+
     public static void reset() {
+        PUCKS.clear();
+        LOCAL.clear();
+        MATCH_MEMBERS.clear();
         chargingShot = false;
         chargingPass = false;
         chargeTicks = 0;
@@ -274,7 +330,7 @@ public final class HockeyClient {
         skatingOnIce = false;
         STAMINA.reset();
         movementLocked = false;
-        maidTeammates = java.util.Collections.emptySet();
+        TEAM.set(null, null);
         clientStaminaLimited = true;
         lastSyncedSkateMode = HockeySpeedPolicy.SKATE_MODE_OFF;
         lastSyncedAnimId = Hockey.ANIM_NONE;
@@ -287,6 +343,36 @@ public final class HockeyClient {
         HockeyCloseupCamera.reset();
         HockeyPlayerAnimator.clear();
         Hockey.clearClientGoals();
+    }
+
+    private static final java.util.IdentityHashMap<LivingEntity, Candidates> LOCAL = new java.util.IdentityHashMap<>();
+
+    private static final class Candidates {
+        long tick = Long.MIN_VALUE;
+        final List<HockeyPuckEntity> nearby = new java.util.ArrayList<>();
+    }
+
+    // Keep the entire interpolation sweep, then apply the original exact box and cone at render time.
+    private static List<HockeyPuckEntity> candidates(LivingEntity actor) {
+        if (PUCKS.size() <= 1) return PUCKS;
+        Candidates cached = LOCAL.get(actor);
+        if (cached == null) {
+            if (LOCAL.size() >= 256) LOCAL.clear();
+            cached = new Candidates();
+            LOCAL.put(actor, cached);
+        }
+        long tick = actor.getWorld().getTime();
+        if (cached.tick != tick) {
+            cached.tick = tick;
+            cached.nearby.clear();
+            double x = actor.getX(), y = actor.getY(), z = actor.getZ();
+            for (HockeyPuckEntity puck : PUCKS) {
+                if (puck.getBoundingBox().intersects(Math.min(actor.prevX, x) - 3, Math.min(actor.prevY, y) - 1,
+                        Math.min(actor.prevZ, z) - 3, Math.max(actor.prevX, x) + 3,
+                        Math.max(actor.prevY, y) + 1.8, Math.max(actor.prevZ, z) + 3)) cached.nearby.add(puck);
+            }
+        }
+        return cached.nearby;
     }
 
     /**
@@ -311,14 +397,14 @@ public final class HockeyClient {
         double rx = -fz;
         double rz = fx;
 
-        Box search = new Box(ex - 3.0, ey - 1.0, ez - 3.0, ex + 3.0, ey + 1.8, ez + 3.0);
-        List<HockeyPuckEntity> pucks = LoadedArea.entities(entity.getWorld(), HockeyPuckEntity.class, search,
-                p -> p != null && p.isAlive());
         HockeyPuckEntity best = null;
         double bestDistSq = Double.MAX_VALUE;
         int selfId = entity.getId();
-        for (int i = 0; i < pucks.size(); i++) {
-            HockeyPuckEntity p = pucks.get(i);
+        List<HockeyPuckEntity> nearby = candidates(entity);
+        for (int i = 0; i < nearby.size(); i++) {
+            HockeyPuckEntity p = nearby.get(i);
+            if (!p.isAlive() || p.getWorld() != entity.getWorld()
+                    || !p.getBoundingBox().intersects(ex - 3, ey - 1, ez - 3, ex + 3, ey + 1.8, ez + 3)) continue;
             double px = p.prevX + (p.getX() - p.prevX) * tickDelta;
             double py = p.prevY + (p.getY() - p.prevY) * tickDelta;
             double pz = p.prevZ + (p.getZ() - p.prevZ) * tickDelta;
@@ -502,6 +588,18 @@ public final class HockeyClient {
             if (faceoffCueTicks == 0) faceoffCueValue = -1;
         }
         MATCH_HUD.tick();
+        if (!MATCH_HUD.active || MATCH_HUD.phaseOrd == 3) TEAM.set(null, null);
+        HockeyAnimationState.DEFAULT.prune(mc.world.getTime());
+        if (!LOCAL.isEmpty() && mc.world.getTime() % 20 == 0) {
+            LOCAL.values().removeIf(c -> mc.world.getTime() - c.tick > 120);
+        }
+        MATCH_MEMBERS.clear();
+        for (io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board : ScoreboardMatchRegistry.trackedClientBoards()) {
+            if (board.getWorld() == mc.world && !board.isRemoved() && board.isHockey() && board.isMatchActiveOrIntermission()) {
+                MATCH_MEMBERS.addAll(board.getSoccerRosterIds(true));
+                MATCH_MEMBERS.addAll(board.getSoccerRosterIds(false));
+            }
+        }
         HockeyCloseupCamera.tick(mc);
 
         if (movementLocked) {
@@ -511,12 +609,12 @@ public final class HockeyClient {
             return;
         }
         // Refresh nearest puck once per tick (O(1) for HUD & input hooks)
-        List<HockeyPuckEntity> pucks = LoadedArea.entities(mc.world, HockeyPuckEntity.class,
-                mc.player.getBoundingBox().expand(28.0, 8.0, 28.0), p -> p != null && p.isAlive());
+        Box search = PUCKS.isEmpty() ? null : mc.player.getBoundingBox().expand(28.0, 8.0, 28.0);
         HockeyPuckEntity best = null;
         double bestDistSq = Double.MAX_VALUE;
-        for (int i = 0; i < pucks.size(); i++) {
-            HockeyPuckEntity p = pucks.get(i);
+        for (int i = 0; i < PUCKS.size(); i++) {
+            HockeyPuckEntity p = PUCKS.get(i);
+            if (!p.isAlive() || p.getWorld() != mc.world || !p.getBoundingBox().intersects(search)) continue;
             double d = p.squaredDistanceTo(mc.player);
             if (p.carrierEntityId() == mc.player.getId()) {
                 best = p;

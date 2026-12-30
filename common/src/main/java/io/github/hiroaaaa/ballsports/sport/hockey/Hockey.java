@@ -282,7 +282,7 @@ public final class Hockey {
 
     public static void broadcastAnim(Entity actor, byte animId, float intensity,
                                      boolean continuous, boolean excludeSelfIfPlayer, int sweep) {
-        if (actor == null) return;
+        if (actor == null || actor.getWorld().getPlayers().isEmpty()) return;
         final int entityId = actor.getId();
         final float safeIntensity = Float.isFinite(intensity) ? Math.max(0.0F, Math.min(1.0F, intensity)) : 0.0F;
         // Tracking already excludes the actor. Include only unpredicted actions on the owner's client.
