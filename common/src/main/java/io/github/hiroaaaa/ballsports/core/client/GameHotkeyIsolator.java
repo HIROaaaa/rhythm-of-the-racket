@@ -14,9 +14,9 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 /**
  * Coordinates exclusive in-game hotkey dispatch for Rhythm of the Racket.
@@ -66,7 +66,7 @@ public final class GameHotkeyIsolator {
     /** Pure, Minecraft-free state machine powering both production hooks and headless unit tests. */
     public static final class Engine<C> {
         private final List<Rule<C>> rules = new ArrayList<Rule<C>>();
-        private final Set<Integer> isolatedKeys = new HashSet<Integer>();
+        private final Map<Integer, Rule<C>> isolatedKeys = new HashMap<Integer, Rule<C>>();
 
         public synchronized void register(Rule<C> rule) {
             if (rule == null || rule.id == null || rule.matcher == null || rule.action == null) {
@@ -95,7 +95,7 @@ public final class GameHotkeyIsolator {
         }
 
         public synchronized boolean isKeyIsolated(int keyCode) {
-            return isolatedKeys.contains(Integer.valueOf(keyCode));
+            return isolatedKeys.containsKey(Integer.valueOf(keyCode));
         }
 
         public synchronized int isolatedCount() {
@@ -106,14 +106,21 @@ public final class GameHotkeyIsolator {
             isolatedKeys.clear();
         }
 
+        // A release can arrive after a world switch or a table removal, before the next tick.
+        synchronized void revalidate(C ctx, int key, int scan, int mods) {
+            Rule<C> held = isolatedKeys.get(key);
+            if (held != null && !held.matcher.matches(ctx, key, scan, mods)) isolatedKeys.remove(key);
+        }
+
         public synchronized boolean handleScreenKeyPressed(C ctx, int keyCode, int scanCode, int modifiers,
                                                            boolean bypassScreen, boolean focusedInput,
                                                            Runnable clearConflicts) {
             if (shouldBypassFlags(keyCode, bypassScreen, focusedInput)) {
                 return false;
             }
+            revalidate(ctx, keyCode, scanCode, modifiers);
             Integer box = Integer.valueOf(keyCode);
-            if (isolatedKeys.contains(box)) {
+            if (isolatedKeys.containsKey(box)) {
                 return true;
             }
             for (int i = 0; i < rules.size(); i++) {
@@ -123,7 +130,7 @@ public final class GameHotkeyIsolator {
                 }
                 if (r.matcher.matches(ctx, keyCode, scanCode, modifiers)) {
                     if (r.action.execute(ctx, keyCode, scanCode, ACTION_PRESS, modifiers)) {
-                        isolatedKeys.add(box);
+                        isolatedKeys.put(box, r);
                         if (clearConflicts != null) {
                             clearConflicts.run();
                         }
@@ -135,7 +142,7 @@ public final class GameHotkeyIsolator {
         }
 
         public synchronized boolean handleScreenKeyReleased(int keyCode, Runnable clearConflicts) {
-            if (isolatedKeys.remove(Integer.valueOf(keyCode))) {
+            if (isolatedKeys.remove(Integer.valueOf(keyCode)) != null) {
                 if (clearConflicts != null) {
                     clearConflicts.run();
                 }
@@ -147,9 +154,10 @@ public final class GameHotkeyIsolator {
         public synchronized boolean handleKeyEvent(C ctx, int keyCode, int scanCode, int action, int modifiers,
                                                    boolean bypassScreen, boolean focusedInput,
                                                    Runnable clearConflicts) {
+            revalidate(ctx, keyCode, scanCode, modifiers);
             Integer box = Integer.valueOf(keyCode);
             if (action == ACTION_RELEASE) {
-                if (isolatedKeys.remove(box)) {
+                if (isolatedKeys.remove(box) != null) {
                     if (clearConflicts != null) {
                         clearConflicts.run();
                     }
@@ -158,7 +166,7 @@ public final class GameHotkeyIsolator {
                 return false;
             }
             if (action == ACTION_REPEAT) {
-                if (!isolatedKeys.contains(box)) {
+                if (!isolatedKeys.containsKey(box)) {
                     return false;
                 }
                 if (!shouldBypassFlags(keyCode, bypassScreen, focusedInput)) {
@@ -182,7 +190,7 @@ public final class GameHotkeyIsolator {
                 Rule<C> r = rules.get(i);
                 if (r.matcher.matches(ctx, keyCode, scanCode, modifiers)) {
                     if (r.action.execute(ctx, keyCode, scanCode, ACTION_PRESS, modifiers)) {
-                        isolatedKeys.add(box);
+                        isolatedKeys.put(box, r);
                         if (clearConflicts != null) {
                             clearConflicts.run();
                         }
@@ -242,6 +250,15 @@ public final class GameHotkeyIsolator {
         ENGINE.register(new Rule<MinecraftClient>(id, allowRepeat, screenCapable, matcher, action));
     }
 
+    public static void registerTableRule(String id, boolean repeat, boolean screen,
+                                         KeyMatcher<MinecraftClient> matcher, KeyAction<MinecraftClient> action) {
+        registerRule(id, repeat, screen, (mc, key, scan, mods) ->
+                TableSeatAccess.current(mc) != null
+                && !matchesKeyBinding(mc.options.chatKey, key, scan)
+                && !matchesKeyBinding(mc.options.commandKey, key, scan)
+                && matcher.matches(mc, key, scan, mods), action);
+    }
+
     public static boolean onScreenKeyPressed(MinecraftClient mc, Screen screen,
                                              int keyCode, int scanCode, int modifiers) {
         if (mc == null) {
@@ -258,6 +275,7 @@ public final class GameHotkeyIsolator {
         if (mc == null) {
             return false;
         }
+        ENGINE.revalidate(mc, keyCode, scanCode, modifiers);
         return ENGINE.handleScreenKeyReleased(
                 keyCode,
                 () -> clearConflictingKeyBindings(mc, keyCode, scanCode));

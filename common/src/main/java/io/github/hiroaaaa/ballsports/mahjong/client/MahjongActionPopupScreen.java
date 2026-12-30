@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
@@ -112,7 +113,7 @@ public class MahjongActionPopupScreen extends Screen {
     public void tick() {
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
         if (view == null || !view.waiting.isEmpty() || client.player == null
-                || !(client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity)) {
+                || !tablePos.equals(TableSeatAccess.mahjong(client))) {
             close();
             return;
         }

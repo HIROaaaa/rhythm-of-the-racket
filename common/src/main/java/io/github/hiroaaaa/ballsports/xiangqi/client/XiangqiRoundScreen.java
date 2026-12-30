@@ -272,7 +272,7 @@ public final class XiangqiRoundScreen extends Screen {
             return;
         }
         int curSeat = table.seatOf(client.player.getUuid());
-        if (seat >= 0 && (curSeat < 0 || !(client.player.getVehicle() instanceof XiangqiSeatEntity))) {
+        if (seat >= 0 && (curSeat < 0 || XiangqiCrosshairController.seatedTable(client) != table)) {
             close();
             return;
         }

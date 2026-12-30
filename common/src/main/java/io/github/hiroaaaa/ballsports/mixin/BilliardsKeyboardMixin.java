@@ -19,8 +19,7 @@ public class BilliardsKeyboardMixin {
 												 CallbackInfo ci) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		if (window==client.getWindow().getHandle() && action!=GLFW.GLFW_RELEASE
-				&& (io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.onKey(client,key,action)
-				|| io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.boardKey(client,key,action))) {
+				&& io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.onKey(client,key,action)) {
 			ci.cancel();
 			return;
 		}

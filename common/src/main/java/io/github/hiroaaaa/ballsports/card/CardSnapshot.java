@@ -12,6 +12,11 @@ public final class CardSnapshot {
         private CardRound.View current,pending;
         private int pendingVersion=-1,roundId,version=-1;
 
+        void clear() {
+            current = pending = null;
+            pendingVersion = version = -1;
+        }
+
         void receive(int revision,int incoming,CardRound.View decoded) {
             if (incoming<revision || incoming<pendingVersion) return;
             if (decoded==null || decoded.publicOnly || decoded.spectator) return;
@@ -54,6 +59,11 @@ public final class CardSnapshot {
     static final class Spectators {
         private CardRound.View cards,pending;
         private int version=-1,pendingVersion=-1;
+
+        void clear() {
+            cards = pending = null;
+            pendingVersion = version = -1;
+        }
 
         void receive(int incoming,CardRound.View view) {
             if (incoming<pendingVersion) return;

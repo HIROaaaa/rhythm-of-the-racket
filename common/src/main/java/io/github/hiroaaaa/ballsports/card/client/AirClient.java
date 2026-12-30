@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.aeroplane.*;
 import io.github.hiroaaaa.ballsports.card.*;
@@ -24,9 +25,9 @@ public final class AirClient {
     private AirClient() {}
 
     public static CardTableBlockEntity seated(MinecraftClient mc) {
-        if (mc.player==null || !(mc.player.getVehicle() instanceof CardSeatEntity)) return null;
-        CardTableBlockEntity t=((CardSeatEntity)mc.player.getVehicle()).table();
-        return t!=null && !t.isRemoved() && t.board() && t.seat(mc.player.getUuid())>=0?t:null;
+        net.minecraft.block.entity.BlockEntity table = TableSeatAccess.current(mc);
+        return table instanceof CardTableBlockEntity && ((CardTableBlockEntity) table).board()
+                ? (CardTableBlockEntity) table : null;
     }
 
     public static boolean menu(MinecraftClient mc) {
@@ -53,6 +54,7 @@ public final class AirClient {
         lastFrame=0L;
         java.util.Arrays.fill(lift,0);
         PartyClient.reset();
+        TableHud.reset();
     }
 
     public static boolean isInfoKeyActive(MinecraftClient mc) {

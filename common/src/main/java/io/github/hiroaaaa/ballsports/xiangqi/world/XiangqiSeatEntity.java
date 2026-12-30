@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.SeatSpace;
 import io.github.hiroaaaa.ballsports.core.registry.ModEntities;
@@ -201,21 +202,16 @@ public final class XiangqiSeatEntity extends Entity {
     public void tick() {
         if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
         super.tick();
-        if (!this.getWorld().isClient) {
-            BlockPos tablePos = getTablePos();
-            if (tablePos == null || !this.getWorld().isChunkLoaded(tablePos)) {
-                return;
-            }
-            BlockEntity be = this.getWorld().getBlockEntity(tablePos);
-            if (!(be instanceof XiangqiTableBlockEntity)) {
-                this.discard();
-                return;
-            }
-            if (!this.hasPassengers() || !(getFirstPassenger() instanceof LivingEntity) || !getFirstPassenger().isAlive()) {
-                ((XiangqiTableBlockEntity) be).onSeatEmpty(getSeatIndex());
-                this.discard();
-            }
+        if (getWorld().isClient) return;
+        BlockEntity be = io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.entity(getWorld(), getTablePos());
+        Entity rider = getFirstPassenger();
+        if (be instanceof XiangqiTableBlockEntity) {
+            XiangqiTableBlockEntity table = (XiangqiTableBlockEntity) be;
+            int registered = rider == null ? -1 : table.seatOf(rider.getUuid());
+            if (SeatSafetyHelper.registeredSeat(getSeatIndex(), registered,
+                    rider instanceof LivingEntity && rider.isAlive() && rider.getVehicle() == this, !table.isRemoved())) return;
         }
+        SeatSafetyHelper.ejectSeat(this);
     }
 
     @Override

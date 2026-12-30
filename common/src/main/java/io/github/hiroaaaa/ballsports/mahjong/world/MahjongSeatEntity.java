@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityDimensions;
@@ -138,27 +139,17 @@ public class MahjongSeatEntity extends Entity {
     public void tick() {
         if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
         super.tick();
-        if (!this.getWorld().isClient) {
-            BlockPos tablePos = getTablePos();
-            if (tablePos == null || !this.getWorld().isChunkLoaded(tablePos)) {
-                return;
-            }
-            BlockEntity be = this.getWorld().getBlockEntity(tablePos);
-            if (!(be instanceof MahjongTableBlockEntity)) {
-                this.discard();
-                return;
-            }
-            if (!this.hasPassengers()) {
-                ((MahjongTableBlockEntity) be).onSeatEntityEmpty(getSeatIndex(), this.getId());
-                this.discard();
-                return;
-            }
-            Entity first = this.getFirstPassenger();
-            if (!(first instanceof LivingEntity) || !first.isAlive()) {
-                ((MahjongTableBlockEntity) be).onSeatEntityEmpty(getSeatIndex(), this.getId());
-                this.discard();
-            }
+        if (getWorld().isClient) return;
+        BlockEntity be = io.github.hiroaaaa.ballsports.core.util.LoadedBlocks.entity(getWorld(), getTablePos());
+        Entity rider = getFirstPassenger();
+        if (be instanceof MahjongTableBlockEntity) {
+            MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
+            int registered = rider == null ? -1 : table.registeredSeat(this, rider);
+            if (SeatSafetyHelper.registeredSeat(getSeatIndex(), registered,
+                    rider instanceof LivingEntity && rider.isAlive() && rider.getVehicle() == this, !table.isRemoved())) return;
+            table.onSeatEntityEmpty(getSeatIndex(), getId());
         }
+        SeatSafetyHelper.ejectSeat(this);
     }
 
     @Override

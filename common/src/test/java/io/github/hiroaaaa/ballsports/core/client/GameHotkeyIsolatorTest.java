@@ -157,4 +157,31 @@ class GameHotkeyIsolatorTest {
         assertFalse(isoSrc.contains("io.github.hiroaaaa.ballsports.sport."),
                 "GameHotkeyIsolator must hold zero core -> sport imports");
     }
+
+    @Test
+    void brokenTableReleasesHeldKeysBeforeNextTickAndLogoutDropsPendingPresses() {
+        GameHotkeyIsolator.Engine<FakeCtx> engine = new GameHotkeyIsolator.Engine<FakeCtx>();
+        FakeCtx ctx = new FakeCtx();
+        engine.register(new GameHotkeyIsolator.Rule<FakeCtx>("board", true, true,
+                (state, key, scan, mods) -> state.inCardGame && key == GLFW.GLFW_KEY_E,
+                (state, key, scan, action, mods) -> true));
+        ctx.inCardGame = true;
+        assertTrue(engine.handleKeyEvent(ctx, GLFW.GLFW_KEY_E, 0, GLFW.GLFW_PRESS, 0, false, false, null));
+        ctx.inCardGame = false;
+        assertFalse(engine.handleKeyEvent(ctx, GLFW.GLFW_KEY_E, 0, GLFW.GLFW_REPEAT, 0, false, false, null));
+        assertFalse(engine.handleKeyEvent(ctx, GLFW.GLFW_KEY_E, 0, GLFW.GLFW_RELEASE, 0, false, false, null));
+        assertEquals(0, engine.isolatedCount());
+        ctx.inCardGame = true;
+        assertTrue(engine.handleScreenKeyPressed(ctx, GLFW.GLFW_KEY_E, 0, 0, false, false, null));
+        ctx.inCardGame = false;
+        assertFalse(engine.handleScreenKeyPressed(ctx, GLFW.GLFW_KEY_E, 0, 0, false, false, null));
+        ctx.inCardGame = true;
+        assertTrue(engine.handleScreenKeyPressed(ctx, GLFW.GLFW_KEY_E, 0, 0, false, false, null));
+        engine.reset();
+        assertEquals(0, engine.isolatedCount());
+        for (int key : new int[]{GLFW.GLFW_KEY_W, GLFW.GLFW_KEY_E, GLFW.GLFW_KEY_T,
+                GLFW.GLFW_KEY_SLASH, GLFW.GLFW_KEY_Q}) {
+            assertFalse(engine.handleKeyEvent(new FakeCtx(), key, 0, GLFW.GLFW_PRESS, 0, false, false, null));
+        }
+    }
 }

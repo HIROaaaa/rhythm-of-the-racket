@@ -22,6 +22,12 @@ final class SpiritFeedback {
     private static String message;
 
     private SpiritFeedback() {}
+    static void reset() {
+        table = null;
+        message = null;
+        seat = serial = 0;
+        until = 0L;
+    }
 
     static void onSync(MinecraftClient mc, MahjongClientView view) {
         int s = view.getViewerSeat();
