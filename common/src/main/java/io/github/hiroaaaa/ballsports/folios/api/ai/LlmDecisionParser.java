@@ -3,7 +3,7 @@ package io.github.hiroaaaa.ballsports.folios.api.ai;
 import io.github.hiroaaaa.ballsports.folios.api.Experimental;
 import java.util.Optional;
 
-/** Bounded, strict parser for the two-field response. Reject duplicate fields and trailing data. */
+/** Bounded, strict parser for LLM action decisions. Rejects duplicate fields and trailing data; discards any generated dialogue text. */
 @Experimental
 public final class LlmDecisionParser {
     public static final class Decision {
@@ -31,7 +31,7 @@ public final class LlmDecisionParser {
     private Decision read(int choices) {
         expect('{');
         int index = -1;
-        String dialogue = null;
+        boolean sawDialogue = false;
         do {
             String key = string();
             expect(':');
@@ -41,14 +41,16 @@ public final class LlmDecisionParser {
                 while (pos < text.length() && text.charAt(pos) >= '0' && text.charAt(pos) <= '9') pos++;
                 if (pos - start > 1 && text.charAt(start) == '0') throw new IllegalArgumentException();
                 index = Integer.parseInt(text.substring(start, pos));
-            } else if (key.equals("dialogue") && dialogue == null) {
-                dialogue = clean(string());
+            } else if (key.equals("dialogue") && !sawDialogue) {
+                // Accept and strictly validate legacy/extra dialogue string syntax, but discard AI-generated text.
+                string();
+                sawDialogue = true;
             } else throw new IllegalArgumentException();
         } while (consume(','));
         expect('}');
         space();
         if (pos != text.length() || index < 0 || index >= choices) throw new IllegalArgumentException();
-        return new Decision(index, dialogue == null ? "" : dialogue);
+        return new Decision(index, "");
     }
 
     private String string() {
@@ -70,12 +72,6 @@ public final class LlmDecisionParser {
             }
             value.append(c);
         }
-    }
-
-    private static String clean(String value) {
-        String plain = value.replaceAll("§.|[\\p{C}§<>]", "").replaceAll("\\s+", " ").trim();
-        int n = Math.min(48, plain.codePointCount(0, plain.length()));
-        return plain.substring(0, plain.offsetByCodePoints(0, n));
     }
 
     private void space() {

@@ -49,6 +49,7 @@ class FolioSyncPrivacyTest {
         assertEquals(AiDifficulty.NORMAL, s.aiDifficulty());
         assertFalse(s.llmEnabled());
         assertEquals(30, s.responseTimeoutSec());
+        assertEquals(2, s.draftChoices());
         assertFalse(s.weatherRules());
         assertFalse(s.xpEnchantRules());
         for (int i = 0; i < 4; i++) {
@@ -61,6 +62,13 @@ class FolioSyncPrivacyTest {
         assertTrue(s.llmEnabled());
         s.cycleTimeout();
         assertEquals(45, s.responseTimeoutSec());
+        s.cycleDraftChoices();
+        assertEquals(3, s.draftChoices());
+        s.cycleDraftChoices();
+        assertEquals(4, s.draftChoices());
+        s.cycleDraftChoices();
+        assertEquals(2, s.draftChoices());
+        s.setDraftChoices(3);
         s.setSeatTrait(0, MatchConfig.Trait.WARDEN);
         s.setSeatTrait(3, MatchConfig.Trait.VILLAGER);
         s.swapSeatTraits(0, 2);
@@ -74,10 +82,16 @@ class FolioSyncPrivacyTest {
         assertEquals(AiDifficulty.HARD, restored.aiDifficulty());
         assertTrue(restored.llmEnabled());
         assertEquals(45, restored.responseTimeoutSec());
+        assertEquals(3, restored.draftChoices());
         assertFalse(restored.weatherRules());
         assertFalse(restored.xpEnchantRules());
         assertEquals(MatchConfig.Trait.WARDEN, restored.seatTrait(2));
         assertEquals(MatchConfig.Trait.VILLAGER, restored.seatTrait(3));
+
+        // Legacy 9-element encoded settings restore cleanly with default draftChoices=2.
+        FolioTableSettings legacyRestored = new FolioTableSettings();
+        legacyRestored.restore(java.util.Arrays.copyOf(raw, 9));
+        assertEquals(2, legacyRestored.draftChoices());
 
         MatchConfig.Trait[] resolved = restored.resolveTraits(new Random(99L));
         assertEquals(4, resolved.length);
@@ -289,7 +303,7 @@ class FolioSyncPrivacyTest {
 
         // AI seats auto-pick on tick and transition directly into Round 1 with 4 starting cards (+2 for active seat).
         int seqBeforeAi = session.stateSeq();
-        FolioTableSession.StepOutcome aiDone = session.tick(120L, 6000L, aiMask, 0, true, null, 10000, false);
+        FolioTableSession.StepOutcome aiDone = session.tick(120L, 6000L, aiMask, 0, true, null, 10000);
         assertTrue(aiDone.changed);
         assertFalse(session.selecting());
         assertNotNull(session.match());
@@ -311,12 +325,136 @@ class FolioSyncPrivacyTest {
         MatchConfig.Trait expectedDefault = timeoutSession.draftCandidatesForSeat(0)[0];
         long deadline = timeoutSession.deadlineTick();
         assertEquals(800L, deadline);
-        FolioTableSession.StepOutcome out = timeoutSession.tick(deadline, deadline * 50L, 0b1110, 0, true, null, 10000, false);
+        FolioTableSession.StepOutcome out = timeoutSession.tick(deadline, deadline * 50L, 0b1110, 0, true, null, 10000);
         assertTrue(out.changed);
         assertTrue(out.timedOutHuman);
         assertFalse(timeoutSession.selecting());
         assertNotNull(timeoutSession.match());
         assertEquals(expectedDefault, timeoutSession.publicSnapshot().seats[0].trait());
+    }
+
+    @Test
+    void draftPhaseConfigurableChoicesThreeAndFourPreventCollisionAndDeadlock() {
+        for (int choices : new int[] { 3, 4 }) {
+            for (long seed = 100L; seed < 120L; seed++) {
+                FolioTableSession session = new FolioTableSession();
+                session.settings.setDraftChoices(choices);
+                session.start(seed, 0L, true);
+                assertTrue(session.selecting());
+                for (int s = 0; s < 4; s++) {
+                    MatchConfig.Trait[] pool = session.draftCandidatesForSeat(s);
+                    assertEquals(choices, pool.length);
+                    Set<MatchConfig.Trait> distinct = new HashSet<MatchConfig.Trait>();
+                    for (MatchConfig.Trait t : pool) {
+                        assertNotEquals(MatchConfig.Trait.NONE, t);
+                        assertTrue(distinct.add(t), "Seat pool must have distinct traits");
+                    }
+                }
+
+                // 2 humans (seats 0, 1) + 2 AIs (seats 2, 3): while humans haven't locked, AIs wait so they don't snipe.
+                int aiMask = 0b1100;
+                assertFalse(session.tick(50L, 2500L, aiMask, 0, true, null, 10000).changed,
+                        "For overlapping 3/4 draft pools, AI should wait for connected humans to pick first");
+
+                // Human seat 0 locks its first candidate -> takenMask updates and rejects duplicate lock by seat 1.
+                MatchConfig.Trait s0Pick = session.draftCandidatesForSeat(0)[0];
+                assertTrue(session.submitDraft(0, s0Pick, 55L, true, aiMask).changed);
+                assertNotEquals(0, session.draftTakenMask() & (1 << s0Pick.ordinal()));
+                FolioSyncSnapshot.PrivateView pv1 = FolioSyncSnapshot.PrivateView.decode(
+                        session.privateSnapshotForSeat(1).encode());
+                assertNotNull(pv1);
+                assertNotEquals(0, pv1.draftTakenMask & (1 << s0Pick.ordinal()));
+                assertFalse(session.submitDraft(1, s0Pick, 56L, true, aiMask).changed,
+                        "Seat 1 must not be allowed to lock a creature already taken by Seat 0");
+
+                // Seat 1 picks an untaken candidate (guaranteed to exist via anti-deadlock backfill).
+                MatchConfig.Trait s1Pick = null;
+                for (MatchConfig.Trait t : session.draftCandidatesForSeat(1)) {
+                    if ((session.draftTakenMask() & (1 << t.ordinal())) == 0) {
+                        s1Pick = t;
+                        break;
+                    }
+                }
+                assertNotNull(s1Pick, "Seat 1 must always have an untaken candidate");
+                assertTrue(session.submitDraft(1, s1Pick, 57L, true, aiMask).changed);
+
+                // Now AIs pick and start Round 1 with 4 strictly distinct creatures!
+                FolioTableSession.StepOutcome aiDone = session.tick(70L, 3500L, aiMask, 0, true, null, 10000);
+                assertTrue(aiDone.changed);
+                assertFalse(session.selecting());
+                assertNotNull(session.match());
+                FolioSyncSnapshot.PublicView pub = session.publicSnapshot();
+                Set<MatchConfig.Trait> finalTraits = new HashSet<MatchConfig.Trait>();
+                for (int s = 0; s < 4; s++) {
+                    assertTrue(finalTraits.add(pub.seats[s].trait()),
+                            "Duplicate creature in final match for choices=" + choices + " seed=" + seed);
+                }
+                assertEquals(4, finalTraits.size());
+                assertEquals(s0Pick, pub.seats[0].trait());
+                assertEquals(s1Pick, pub.seats[1].trait());
+            }
+        }
+    }
+
+    @Test
+    void playAnimClassifierCoversAllCardAndSkillStylesAndSessionEmitsCues() {
+        int allAlive = 0b1111;
+        // Self-targeted cards
+        assertEquals(FolioPlayAnim.Style.SELF_BUFF,
+                FolioPlayAnim.classifyCardPlay(1, 0, 0, allAlive, Card.APPLE, Card.Ore.EMERALD).style);
+        assertEquals(FolioPlayAnim.Style.SELF_BUFF,
+                FolioPlayAnim.classifyCardPlay(2, 0, 0, allAlive, Card.CHEST, Card.Ore.REDSTONE).style);
+        assertEquals(FolioPlayAnim.Style.SELF_GEAR,
+                FolioPlayAnim.classifyCardPlay(3, 0, 0, allAlive, Card.TOTEM, Card.Ore.AMETHYST).style);
+        // Other-targeted attack vs AOE
+        FolioPlayAnim.Cue atk = FolioPlayAnim.classifyCardPlay(4, 0, 1, allAlive, Card.ATTACK, Card.Ore.REDSTONE);
+        assertEquals(FolioPlayAnim.Style.ATTACK_SINGLE, atk.style);
+        assertTrue(atk.isAttack());
+        assertEquals(1, atk.targetSeat);
+        FolioPlayAnim.Cue tnt = FolioPlayAnim.classifyCardPlay(5, 0, -1, allAlive, Card.TNT, Card.Ore.REDSTONE);
+        assertEquals(FolioPlayAnim.Style.ATTACK_AOE, tnt.style);
+        assertEquals(0b1110, tnt.targetMask);
+        // Other-targeted support / status / utility
+        assertEquals(FolioPlayAnim.Style.OTHER_SUPPORT,
+                FolioPlayAnim.classifyCardPlay(6, 0, 3, allAlive, Card.HEALING, Card.Ore.EMERALD).style);
+        assertEquals(FolioPlayAnim.Style.OTHER_STATUS,
+                FolioPlayAnim.classifyCardPlay(7, 0, 1, allAlive, Card.WEB, Card.Ore.LAPIS).style);
+        assertEquals(FolioPlayAnim.Style.OTHER_UTILITY,
+                FolioPlayAnim.classifyCardPlay(8, 0, 2, allAlive, Card.ROD, Card.Ore.AMETHYST).style);
+        // Skills
+        assertEquals(FolioPlayAnim.Style.ATTACK_SINGLE,
+                FolioPlayAnim.classifySkill(9, 0, 1, allAlive, Action.Kind.SONIC, Card.Ore.LAPIS).style);
+        assertEquals(FolioPlayAnim.Style.ATTACK_AOE,
+                FolioPlayAnim.classifySkill(10, 0, 1, allAlive, Action.Kind.DETONATE, Card.Ore.REDSTONE).style);
+        assertEquals(FolioPlayAnim.Style.OTHER_SUPPORT,
+                FolioPlayAnim.classifySkill(11, 0, 3, allAlive, Action.Kind.CRAFT, Card.Ore.EMERALD).style);
+        assertEquals(FolioPlayAnim.Style.SELF_BUFF,
+                FolioPlayAnim.classifySkill(12, 0, 0, allAlive, Action.Kind.CRAFT, Card.Ore.REDSTONE).style);
+
+        // Live session emits synchronized animCues on actual human card plays (CHEST -> SELF_BUFF, ATTACK -> ATTACK_SINGLE)
+        List<Card> deck = new ArrayList<Card>();
+        Card.Ore[] ores = Card.Ore.values();
+        for (int i = 0; i < 16; i++) deck.add(new Card(40000 + i, Card.CHEST, ores[i % 4]));
+        for (int i = 0; i < 16; i++) deck.add(new Card(40100 + i, Card.ATTACK, ores[i % 4]));
+        MatchConfig cfg = new MatchConfig(deck, 4, MatchConfig.Progression.STANDARD,
+                MatchConfig.Trait.SKELETON, MatchConfig.Trait.SKELETON,
+                MatchConfig.Trait.SKELETON, MatchConfig.Trait.SKELETON);
+        FolioTableSession session = new FolioTableSession();
+        session.startWithConfig(42L, cfg, 0L, true);
+        int human = session.actorSeat();
+        int aiMask = 0b1111 & ~(1 << human);
+        Action playChest = null;
+        for (Action a : session.match().view(human).legal()) {
+            if (a.kind == Action.Kind.PLAY && a.card < 40100) {
+                playChest = a;
+                break;
+            }
+        }
+        assertNotNull(playChest);
+        FolioTableSession.StepOutcome chestOut = session.submitHuman(human, playChest, 10L, true, aiMask);
+        assertFalse(chestOut.animCues.isEmpty());
+        assertEquals(FolioPlayAnim.Style.SELF_BUFF, chestOut.animCues.get(0).style);
+        assertEquals(human, chestOut.animCues.get(0).actorSeat);
     }
 
     @Test
@@ -448,11 +586,11 @@ class FolioSyncPrivacyTest {
         // Pausing shifts deadline forward without timing out.
         session.shiftPause(500L);
         assertEquals(1800L, session.deadlineTick());
-        FolioTableSession.StepOutcome beforeDeadline = session.tick(1799L, 1799L * 50L, aiMask, 0, true, null, 10000, false);
+        FolioTableSession.StepOutcome beforeDeadline = session.tick(1799L, 1799L * 50L, aiMask, 0, true, null, 10000);
         assertFalse(beforeDeadline.changed);
 
         // Reaching deadline triggers TIMEOUT auto-delegation for human seat.
-        FolioTableSession.StepOutcome timedOut = session.tick(1800L, 1800L * 50L, aiMask, 0, true, null, 10000, false);
+        FolioTableSession.StepOutcome timedOut = session.tick(1800L, 1800L * 50L, aiMask, 0, true, null, 10000);
         assertTrue(timedOut.changed);
         assertTrue(timedOut.timedOutHuman);
 
@@ -465,7 +603,7 @@ class FolioSyncPrivacyTest {
                 if (!testedDisconnect) {
                     int discMask = 1 << firstActor;
                     for (int k = 0; k < 25 && session.active() && session.actorSeat() == firstActor; k++) {
-                        FolioTableSession.StepOutcome out = session.tick(tick, tick * 50L, aiMask, discMask, true, null, 10000, false);
+                        FolioTableSession.StepOutcome out = session.tick(tick, tick * 50L, aiMask, discMask, true, null, 10000);
                         if (out.timedOutHuman) {
                             testedDisconnect = true;
                         }
@@ -477,7 +615,7 @@ class FolioSyncPrivacyTest {
                     tick++;
                 }
             } else {
-                session.tick(tick, tick * 50L, aiMask, 0, true, null, 10000, false);
+                session.tick(tick, tick * 50L, aiMask, 0, true, null, 10000);
                 tick++;
             }
         }

@@ -996,8 +996,13 @@ public final class RoundScreen extends Screen {
                         + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.viewHintSegment()
                         + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.zoomHintSegment()
                 : io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.zoomHintSegment();
-        int rows = (Math.max(1, buttons.size()) - 1) / Math.max(1, Math.min(Math.max(5, width / (active() ? 46 : 60)), Math.max(1, buttons.size()))) + 1;
-        int bottomOffset = seat >= 0 && rows > 1 ? rows * 19 + 4 : 0;
+        int cols = Math.max(1, Math.min(Math.max(5, width / (active() ? 46 : 60)), Math.max(1, buttons.size())));
+        int rows = (Math.max(1, buttons.size()) - 1) / cols + 1;
+        int minBtnX = width;
+        for (ButtonWidget b : buttons) {
+            if (b.getX() < minBtnX) minBtnX = b.getX();
+        }
+        int bottomOffset = (seat >= 0 && (rows > 1 || minBtnX < 164)) ? rows * 19 + 4 : 0;
         io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.renderAtOffset(
                 c, textRenderer, width, height, hint,
                 TableTopDownCamera.isTopDownEnabled() || TableTopDownCamera.isZoomed(), bottomOffset);

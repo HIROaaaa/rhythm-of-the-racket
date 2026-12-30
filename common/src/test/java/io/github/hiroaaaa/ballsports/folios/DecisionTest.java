@@ -17,13 +17,12 @@ class DecisionTest {
 
     @Test void boundedStrictJson() {
         assertEquals(1, LlmDecisionParser.parse("{\"actionIndex\":1}", 2).get().index);
-        String dialogue = LlmDecisionParser.parse("{\"dialogue\":\"Hello\\n§a世界!\", \"actionIndex\":0}", 1)
-                .get().dialogue;
-        assertEquals("Hello 世界!", dialogue);
-        String text = String.join("", Collections.nCopies(60, "🌟"));
-        String cleaned = LlmDecisionParser.parse("{\"actionIndex\":0,\"dialogue\":\"" + text + "\"}", 1)
-                .get().dialogue;
-        assertEquals(48, cleaned.codePointCount(0, cleaned.length()));
+        assertEquals("", LlmDecisionParser.parse("{\"actionIndex\":1}", 2).get().dialogue);
+        // Optional legacy dialogue strings are accepted syntactically and discarded (no AI-generated dialogue).
+        LlmDecisionParser.Decision withLegacyDialogue = LlmDecisionParser.parse(
+                "{\"dialogue\":\"Hello\\n§a世界!\", \"actionIndex\":0}", 1).get();
+        assertEquals(0, withLegacyDialogue.index);
+        assertEquals("", withLegacyDialogue.dialogue);
         for (String invalid : Arrays.asList("{}", "null", "not-json", "{\"actionIndex\":1.0}",
                 "{\"actionIndex\":-1}", "{\"actionIndex\":2}", "{\"actionIndex\":00}",
                 "{\"actionIndex\":0,\"actionIndex\":1}", "{\"actionIndex\":0}junk",
@@ -41,10 +40,10 @@ class DecisionTest {
         assertFalse(g.beginDecision(HARD, prompt -> answer));
         assertFalse(g.pollDecision(false));
         assertThrows(IllegalStateException.class, () -> g.playAi(NORMAL));
-        answer.complete("{\"actionIndex\":" + last + ",\"dialogue\":\"回合结束\"}");
+        answer.complete("{\"actionIndex\":" + last + "}");
         assertEquals(v.seat, g.actor());
         assertTrue(g.pollDecision(false));
-        assertEquals("回合结束", g.dialogue());
+        assertEquals("", g.dialogue());
         assertEquals(v.legal().get(last), firstInput(g));
         g.log().replay();
     }
@@ -83,6 +82,8 @@ class DecisionTest {
         PlayerPrivateView v = g.view(g.actor());
         String prompt = LlmPromptBuilder.build(v, HARD);
         assertTrue(prompt.contains("HARD"));
+        assertTrue(prompt.contains("{\"actionIndex\":int}"));
+        assertFalse(prompt.contains("\"dialogue\""));
         assertTrue(prompt.contains("0=" + v.legal().get(0)));
         for (int i = 0; i < 4; i++) {
             for (Card c : g.view(i).hand) {

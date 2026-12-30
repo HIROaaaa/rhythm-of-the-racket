@@ -33,7 +33,6 @@ public final class FolioLlmConfigScreen extends Screen {
     private String apiKey = "";
     private String model = "gpt-4o-mini";
     private String timeoutText = "10000";
-    private boolean enableDialogue = true;
     private boolean maskApiKey = true;
     private boolean loaded;
 
@@ -43,7 +42,6 @@ public final class FolioLlmConfigScreen extends Screen {
     private TextFieldWidget timeoutField;
     private ButtonWidget sourceBtn;
     private ButtonWidget maskBtn;
-    private ButtonWidget dialogueBtn;
     private ButtonWidget testBtn;
 
     private volatile boolean testing;
@@ -65,7 +63,6 @@ public final class FolioLlmConfigScreen extends Screen {
             apiKey = snap.apiKey;
             model = snap.model;
             timeoutText = Integer.toString(snap.timeoutMs);
-            enableDialogue = snap.enableDialogue;
         }
     }
 
@@ -87,7 +84,7 @@ public final class FolioLlmConfigScreen extends Screen {
         if (timeoutMs < 1000) timeoutMs = 1000;
         if (timeoutMs > 60000) timeoutMs = 60000;
         return new FolioHostBridge.LlmConfigSnapshot(
-                llmSource, baseUrl, apiKey, model, timeoutMs, enableDialogue);
+                llmSource, baseUrl, apiKey, model, timeoutMs);
     }
 
     @Override
@@ -164,20 +161,14 @@ public final class FolioLlmConfigScreen extends Screen {
         modelField.setText(model);
         addDrawableChild(modelField);
 
-        // Row 6: Timeout (ms) + Dialogue toggle
+        // Row 6: Timeout (ms) — full symmetric width aligned with Base URL and Model
         int y6 = y5 + 22;
-        int halfW = (fieldW - 6) / 2;
-        timeoutField = new TextFieldWidget(textRenderer, fieldX, y6, halfW, 17,
+        timeoutField = new TextFieldWidget(textRenderer, fieldX, y6, fieldW, 17,
                 Text.translatable("folio.ballsports.llm_ui.timeout"));
         timeoutField.setMaxLength(6);
         timeoutField.setTextPredicate(s -> s.isEmpty() || s.matches("\\d+"));
         timeoutField.setText(timeoutText);
         addDrawableChild(timeoutField);
-
-        dialogueBtn = addDrawableChild(ButtonWidget.builder(dialogueLabel(), b -> {
-            enableDialogue = !enableDialogue;
-            b.setMessage(dialogueLabel());
-        }).dimensions(fieldX + halfW + 6, y6, fieldW - halfW - 6, 17).build());
 
         // Bottom actions: Test Connection / Save & Apply / Back
         int btnY = py + panelH - 25;
@@ -231,12 +222,6 @@ public final class FolioLlmConfigScreen extends Screen {
     private Text maskLabel() {
         return Text.translatable(maskApiKey
                 ? "folio.ballsports.llm_ui.show_key" : "folio.ballsports.llm_ui.hide_key");
-    }
-
-    private Text dialogueLabel() {
-        return Text.translatable("folio.ballsports.llm_ui.dialogue",
-                Text.translatable(enableDialogue ? "card.ballsports.on" : "card.ballsports.off")
-                        .formatted(enableDialogue ? Formatting.GREEN : Formatting.RED));
     }
 
     private void saveConfig() {

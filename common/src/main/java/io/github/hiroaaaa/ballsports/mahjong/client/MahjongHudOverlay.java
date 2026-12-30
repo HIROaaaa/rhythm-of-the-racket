@@ -162,7 +162,7 @@ public final class MahjongHudOverlay {
             ? net.minecraft.text.Text.translatable("hud.ballsports.mahjong.auto_discard_active_badge", keyLabel)
             : net.minecraft.text.Text.translatable("hud.ballsports.mahjong.auto_discard_badge", keyLabel);
         int bw = tr.getWidth(badge) + 12;
-        int bx = sw - bw - 6;
+        int bx = 6;
         int by = Math.max(8, hintTopY - 17);
         int bg = active ? 0xDD3A2610 : BG_DARK;
         int border = active ? 0xFFFFE67A : BORDER_GOLD;

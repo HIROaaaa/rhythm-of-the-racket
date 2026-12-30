@@ -66,6 +66,8 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final Identifier VFX = BallSportsMod.id("card_vfx");
     public static final Identifier FOLIO_VIEW = BallSportsMod.id("folio_view");
     public static final Identifier FOLIO_ACTION = BallSportsMod.id("folio_action");
+    public static final Identifier FOLIO_ANIM = BallSportsMod.id("folio_anim");
+    /** Reserved channel for future fixed custom maid voice/subtitle bubbles (never used for AI-generated text). */
     public static final Identifier FOLIO_DIALOGUE = BallSportsMod.id("folio_dialogue");
     /** Special kindOrd sentinel on FOLIO_ACTION used to lock a creature during the SELECTING draft phase. */
     public static final int FOLIO_KIND_DRAFT = 250;
@@ -727,6 +729,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 else if (value==3) folios.settings.cycleTimeout();
                 else if (value==4) folios.settings.toggleWeather();
                 else if (value==6) folios.settings.toggleXpEnchant();
+                else if (value==7) folios.settings.cycleDraftChoices();
                 else if (value>=10 && value<=13) folios.settings.cycleSeatTrait(value-10);
                 else if (value==200) fast=!fast;
                 else return;
@@ -877,7 +880,7 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         FolioTableSession.StepOutcome outcome = folios.tick(
                 now, System.currentTimeMillis(), aiMask, discMask, fast, client,
-                FolioHostBridge.provider().timeoutMs(), FolioHostBridge.provider().isDialogueEnabled());
+                FolioHostBridge.provider().timeoutMs());
         if (outcome.changed) {
             handleFolioOutcome(outcome);
         }
@@ -903,9 +906,10 @@ public class CardTableBlockEntity extends BlockEntity {
                 LivingEntity rider = (LivingEntity) maid;
                 rider.swingHand(rider.getMainArm() == Arm.RIGHT ? Hand.MAIN_HAND : Hand.OFF_HAND, true);
             }
-            if (!outcome.dialogue.isEmpty()) {
-                boolean bubbleShown = FolioHostBridge.tlmBridge().showDialogueBubble(maid, outcome.dialogue);
-                dispatchFolioDialogue(outcome.actorSeat, maid, outcome.dialogue, bubbleShown);
+        }
+        if (!outcome.animCues.isEmpty()) {
+            for (FolioPlayAnim.Cue cue : outcome.animCues) {
+                dispatchFolioAnim(cue);
             }
         }
         if (outcome.damagedMask != 0) {
@@ -958,30 +962,42 @@ public class CardTableBlockEntity extends BlockEntity {
                     broadcast(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 0.55F, 1.20F, rules.soundRadius(3));
                 }
                 break;
+            case FolioTableSession.SOUND_EXPLODE:
+                sound(SoundEvents.ENTITY_GENERIC_EXPLODE.value(), 0.42F, 1.28F);
+                break;
+            case FolioTableSession.SOUND_EQUIP:
+                sound(SoundEvents.ITEM_ARMOR_EQUIP_DIAMOND.value(), 0.52F, 1.12F);
+                break;
+            case FolioTableSession.SOUND_LIGHTNING:
+                sound(SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.36F, 1.35F);
+                break;
+            case FolioTableSession.SOUND_SONIC:
+                sound(SoundEvents.ENTITY_WARDEN_SONIC_BOOM, 0.38F, 1.25F);
+                break;
+            case FolioTableSession.SOUND_ROD:
+                sound(SoundEvents.ENTITY_FISHING_BOBBER_THROW, 0.55F, 1.18F);
+                break;
             default:
                 break;
         }
     }
 
-    private void dispatchFolioDialogue(int seat, Entity maid, String line, boolean bubbleShown) {
-        if (!(world instanceof ServerWorld) || line == null || line.isEmpty()) return;
-        String speaker = maidName(seat);
-        if (speaker.isEmpty() && maid != null) {
-            speaker = io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.maidDisplayName(maid);
-        }
-        final String finalSpeaker = speaker;
-        final int entityId = maid == null ? -1 : maid.getId();
+    private void dispatchFolioAnim(FolioPlayAnim.Cue cue) {
+        if (!(world instanceof ServerWorld) || cue == null) return;
         ServerWorld server = (ServerWorld) world;
         Vec3d center = Vec3d.ofCenter(pos);
         for (ServerPlayerEntity p : server.getPlayers()) {
-            if (p == null || p.isDisconnected() || p.squaredDistanceTo(center) > 24.0D * 24.0D) continue;
-            BallSportsServices.PLATFORM.sendToPlayer(p, FOLIO_DIALOGUE, buf -> {
+            if (p == null || p.isDisconnected() || p.squaredDistanceTo(center) > 48.0D * 48.0D) continue;
+            BallSportsServices.PLATFORM.sendToPlayer(p, FOLIO_ANIM, buf -> {
                 buf.writeBlockPos(pos);
-                buf.writeByte(seat);
-                buf.writeString(finalSpeaker, 64);
-                buf.writeInt(entityId);
-                buf.writeString(line, 64);
-                buf.writeBoolean(bubbleShown);
+                buf.writeVarInt(cue.seq);
+                buf.writeByte(cue.style.ordinal());
+                buf.writeByte(cue.actorSeat);
+                buf.writeByte(cue.targetSeat);
+                buf.writeByte(cue.targetMask);
+                buf.writeByte(cue.cardKindIndex);
+                buf.writeByte(cue.cardOreIndex);
+                buf.writeByte(cue.skillKindOrdinal);
             });
         }
     }

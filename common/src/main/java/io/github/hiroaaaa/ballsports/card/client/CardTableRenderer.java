@@ -247,23 +247,6 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                         matrices.pop();
                     }
                 }
-                double flight = table.flight(i, delta);
-                if (flight > 0 && pub.lastDiscardKind >= 0) {
-                    net.minecraft.util.Identifier faceTex = FolioCardTextures.face(pub.lastDiscardKind, pub.lastDiscardOre);
-                    double localX = 0.16 * Math.cos(angle);
-                    double localZ = -0.16 * Math.sin(angle);
-                    matrices.push();
-                    matrices.translate(mix(localX, .21, flight),
-                            mix(1.01, table.aiSeat(i) ? 1.14 : 1.29, flight) + .24 * Math.sin(Math.PI * flight),
-                            mix(localZ, -radius - .105, flight));
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) mixAngle(angle, 0.0D, flight)));
-                    matrices.multiply(RotationAxis.POSITIVE_X.rotation((float) (flight * FAN_PITCH)));
-                    float sz = (float) mix(1.0, .65, flight);
-                    matrices.scale(sz, 1, sz);
-                    m.textureId(faceTex);
-                    m.top(0, .0005, 0, WIDTH, DEPTH, 0xffffff);
-                    matrices.pop();
-                }
                 m.texture("grain");
             }
             matrices.translate(0,0,-from.seatRadius(to,angle,t));
@@ -439,6 +422,13 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             if (key.equals(current)) return;
             current = key;
             out = buffers.getBuffer(RenderLayer.getEntityCutout(id));
+        }
+
+        void textureIdNoCull(net.minecraft.util.Identifier id) {
+            String key = "nc:" + id.toString();
+            if (key.equals(current)) return;
+            current = key;
+            out = buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(id));
         }
 
         void point(double x,double y,double z,int c,float u,float v,float nx,float ny,float nz) {

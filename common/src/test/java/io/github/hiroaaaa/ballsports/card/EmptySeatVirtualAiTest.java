@@ -171,7 +171,7 @@ class EmptySeatVirtualAiTest {
         folios.start(42L, 0L, true);
         long ft = 0L;
         while (folios.active() && ft < 20000L) {
-            folios.tick(ft, ft * 50L, folioFill, 0, true, null, 10000, false);
+            folios.tick(ft, ft * 50L, folioFill, 0, true, null, 10000);
             ft++;
         }
         assertFalse(folios.active());

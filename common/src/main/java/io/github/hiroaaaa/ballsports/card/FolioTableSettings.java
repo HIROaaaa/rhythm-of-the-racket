@@ -15,7 +15,9 @@ import java.util.Random;
 public final class FolioTableSettings {
     public static final int[] TIMEOUT_PRESETS = {15, 20, 30, 45, 60};
     public static final int DEFAULT_TIMEOUT_SEC = 30;
-    public static final int ENCODED_LENGTH = 9;
+    public static final int[] DRAFT_CHOICES_PRESETS = {2, 3, 4};
+    public static final int DEFAULT_DRAFT_CHOICES = 2;
+    public static final int ENCODED_LENGTH = 10;
 
     public static final MatchConfig.Trait[] STANDARD_TRAITS = {
         MatchConfig.Trait.WARDEN,
@@ -31,6 +33,7 @@ public final class FolioTableSettings {
     private AiDifficulty aiDifficulty = AiDifficulty.NORMAL;
     private boolean llmEnabled = false;
     private int responseTimeoutSec = DEFAULT_TIMEOUT_SEC;
+    private int draftChoices = DEFAULT_DRAFT_CHOICES;
     /** Reserved for Phase 3B optional weather rule switch (default OFF). */
     private boolean weatherRules = false;
     /** Reserved for Phase 3B optional XP enchantment rule switch (default OFF). */
@@ -59,6 +62,10 @@ public final class FolioTableSettings {
         return responseTimeoutSec * 20;
     }
 
+    public int draftChoices() {
+        return draftChoices;
+    }
+
     public boolean weatherRules() {
         return weatherRules;
     }
@@ -82,6 +89,10 @@ public final class FolioTableSettings {
 
     public void setResponseTimeoutSec(int sec) {
         this.responseTimeoutSec = clampTimeout(sec);
+    }
+
+    public void setDraftChoices(int choices) {
+        this.draftChoices = clampDraftChoices(choices);
     }
 
     public void setWeatherRules(boolean enabled) {
@@ -116,6 +127,17 @@ public final class FolioTableSettings {
             }
         }
         responseTimeoutSec = TIMEOUT_PRESETS[(idx + 1) % TIMEOUT_PRESETS.length];
+    }
+
+    public void cycleDraftChoices() {
+        int idx = 0;
+        for (int i = 0; i < DRAFT_CHOICES_PRESETS.length; i++) {
+            if (DRAFT_CHOICES_PRESETS[i] == draftChoices) {
+                idx = i;
+                break;
+            }
+        }
+        draftChoices = DRAFT_CHOICES_PRESETS[(idx + 1) % DRAFT_CHOICES_PRESETS.length];
     }
 
     public void toggleWeather() {
@@ -167,6 +189,7 @@ public final class FolioTableSettings {
         c.aiDifficulty = aiDifficulty;
         c.llmEnabled = llmEnabled;
         c.responseTimeoutSec = responseTimeoutSec;
+        c.draftChoices = draftChoices;
         c.weatherRules = weatherRules;
         c.xpEnchantRules = xpEnchantRules;
         System.arraycopy(seatTraits, 0, c.seatTraits, 0, 4);
@@ -183,7 +206,8 @@ public final class FolioTableSettings {
             seatTraits[0].ordinal(),
             seatTraits[1].ordinal(),
             seatTraits[2].ordinal(),
-            seatTraits[3].ordinal()
+            seatTraits[3].ordinal(),
+            draftChoices
         };
     }
 
@@ -206,11 +230,18 @@ public final class FolioTableSettings {
                 seatTraits[i] = MatchConfig.Trait.NONE;
             }
         }
+        draftChoices = data.length >= 10 ? clampDraftChoices(data[9]) : DEFAULT_DRAFT_CHOICES;
     }
 
     private static int clampTimeout(int sec) {
         if (sec < 10) return 10;
         if (sec > 120) return 120;
         return sec;
+    }
+
+    private static int clampDraftChoices(int choices) {
+        if (choices < 2) return 2;
+        if (choices > 4) return 4;
+        return choices;
     }
 }

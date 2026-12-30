@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
+import io.github.hiroaaaa.ballsports.card.FolioPlayAnim;
 import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
@@ -28,14 +29,12 @@ import net.minecraft.util.math.BlockPos;
 public final class FolioClient {
     private static BlockPos dismissedTable;
     private static long dismissedKey = Long.MIN_VALUE;
-    private static String recentSpeaker = "";
-    private static String recentDialogue = "";
-    private static long recentDialogueUntilMs;
 
     private FolioClient() {
     }
 
     public static void register() {
+        BallSportsServices.client().registerEndClientTick(FolioAnimPlayer::onClientTick);
         BallSportsServices.client().registerS2C(CardTableBlockEntity.FOLIO_VIEW, buf -> {
             final BlockPos pos = buf.readBlockPos();
             final int version = buf.readInt();
@@ -50,40 +49,39 @@ public final class FolioClient {
                 }
             });
         });
-        BallSportsServices.client().registerS2C(CardTableBlockEntity.FOLIO_DIALOGUE, buf -> {
+        BallSportsServices.client().registerS2C(CardTableBlockEntity.FOLIO_ANIM, buf -> {
             final BlockPos pos = buf.readBlockPos();
-            final int seat = buf.readUnsignedByte();
-            final String speaker = buf.readString(64);
-            final int entityId = buf.readInt();
-            final String line = buf.readString(64);
-            final boolean bubbleShown = buf.readBoolean();
+            final int seq = buf.readVarInt();
+            final FolioPlayAnim.Style style = FolioPlayAnim.Style.byOrdinal(buf.readUnsignedByte());
+            final int actorSeat = buf.readByte();
+            final int targetSeat = buf.readByte();
+            final int targetMask = buf.readUnsignedByte();
+            final int cardKindIndex = buf.readByte();
+            final int cardOreIndex = buf.readByte();
+            final int skillKindOrdinal = buf.readByte();
             final MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> {
-                if (mc.world == null || mc.player == null || line.isEmpty()) return;
-                recentSpeaker = speaker;
-                recentDialogue = line;
-                recentDialogueUntilMs = System.currentTimeMillis() + 4500L;
-                if (!bubbleShown) {
-                    Text msg = Text.translatable("folio.ballsports.dialogue_chat",
-                            Text.literal(speaker.isEmpty() ? ("#" + (seat + 1)) : speaker).formatted(Formatting.GOLD),
-                            Text.literal(line).formatted(Formatting.WHITE)).formatted(Formatting.LIGHT_PURPLE);
-                    mc.player.sendMessage(msg, false);
-                }
+                if (mc.world == null || mc.player == null) return;
+                FolioAnimPlayer.enqueue(pos, new FolioPlayAnim.Cue(
+                        seq, style, actorSeat, targetSeat, targetMask,
+                        cardKindIndex, cardOreIndex, skillKindOrdinal));
             });
+        });
+        // Reserved channel for future fixed custom maid voice/subtitles; AI-generated dialogue is disabled.
+        BallSportsServices.client().registerS2C(CardTableBlockEntity.FOLIO_DIALOGUE, buf -> {
+            buf.readBlockPos();
+            buf.readUnsignedByte();
+            buf.readString(64);
+            buf.readInt();
+            buf.readString(64);
+            buf.readBoolean();
         });
     }
 
     public static void reset() {
         dismissedTable = null;
         dismissedKey = Long.MIN_VALUE;
-        recentSpeaker = "";
-        recentDialogue = "";
-        recentDialogueUntilMs = 0L;
-    }
-
-    static String activeDialogueLine() {
-        if (recentDialogue.isEmpty() || System.currentTimeMillis() > recentDialogueUntilMs) return "";
-        return recentSpeaker.isEmpty() ? recentDialogue : (recentSpeaker + ": " + recentDialogue);
+        FolioAnimPlayer.reset();
     }
 
     static long windowKey(FolioSyncSnapshot.PrivateView pv) {
@@ -235,6 +233,17 @@ public final class FolioClient {
         FolioId id = FolioSyncSnapshot.kindByIndex(kindIndex);
         if (id == null) return "?";
         return Text.translatable("folio.ballsports.card." + id.path).getString();
+    }
+
+    static String cardDesc(int kindIndex) {
+        FolioId id = FolioSyncSnapshot.kindByIndex(kindIndex);
+        if (id == null) return "";
+        return Text.translatable("folio.ballsports.card_desc." + id.path).getString();
+    }
+
+    static String oreCraftHint(Card.Ore ore) {
+        if (ore == null) return "";
+        return Text.translatable("folio.ballsports.ore_craft." + ore.name().toLowerCase(Locale.ROOT)).getString();
     }
 
     static String oreShort(Card.Ore ore) {

@@ -1,23 +1,35 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.card.CardDisplay;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
+import io.github.hiroaaaa.ballsports.folios.Card;
 import io.github.hiroaaaa.ballsports.folios.FolioContent;
+import io.github.hiroaaaa.ballsports.folios.api.FolioId;
 import java.util.List;
 import net.minecraft.util.math.RotationAxis;
 
 /**
  * 3D tabletop renderer for Spirit Folios on {@link CardTableRenderer}.
- * Draws dimension-tinted felt, textured draw & discard decks, team-colored seat zones,
- * active-turn glow, and face-up equipped gear / delayed status cards per seat.
- * (Opposite players' and maids' 3D curved hand card fans are rendered in {@link CardTableRenderer}
- * using the shared UNO handheld fan geometry.)
+ *
+ * <p>Deck, discard pile, equipped gear, and delayed status cards are scaled to match UNO's
+ * 3D tabletop card dimensions ({@link CardDisplay#WIDTH}/{@link CardDisplay#DEPTH}) so every
+ * card face is crystal clear in both first-person and {@code U} top-down views. Active card
+ * play animations are rendered directly on top via {@link FolioAnimPlayer}.</p>
  */
 final class FolioTableRenderer {
     private static final int BRASS = 0xE9B964;
     private static final int RED_TRIM = 0xD94545;
     private static final int BLUE_TRIM = 0x3B82E6;
     private static final int PARCHMENT = 0xEFE2C6;
+
+    // UNO-aligned 3D card dimensions inside the 2.0x2.0 tabletop mat
+    private static final double DRAW_W = 0.28D;
+    private static final double DRAW_D = 0.42D;
+    private static final double DISCARD_W = 0.32D;
+    private static final double DISCARD_D = 0.48D;
+    private static final double ZONE_W = 0.19D;
+    private static final double ZONE_D = 0.285D;
 
     private FolioTableRenderer() {
     }
@@ -33,39 +45,40 @@ final class FolioTableRenderer {
         m.top(0, 0.986, 0.96, 1.94, 0.04, BRASS);
         m.top(-0.96, 0.986, 0, 0.04, 1.94, BRASS);
         m.top(0.96, 0.986, 0, 0.04, 1.94, BRASS);
-        // Center emblem frame
-        m.top(0, 0.986, 0, 0.72, 0.44, 0x162230);
-        m.top(0, 0.9865, 0, 0.68, 0.40, matColor);
+        // Enlarged center emblem frame for UNO-scaled decks
+        m.top(0, 0.986, 0, 0.96, 0.60, 0x162230);
+        m.top(0, 0.9865, 0, 0.92, 0.56, matColor);
 
         if (!showDetail) return;
 
         int drawCount = pub == null ? 40 : pub.drawPileSize;
         int discardCount = pub == null ? 0 : pub.discardPileSize;
 
-        // Center-left draw pile with textured Spirit Folios card back
+        // Center-left draw pile with textured Spirit Folios card back (UNO deck scale)
         if (drawCount > 0) {
-            double h = 0.012 + Math.min(0.11, drawCount * 0.0014);
+            double h = 0.014 + Math.min(0.14, drawCount * 0.0016);
             m.texture("grain");
-            m.box(-0.16, 0.987, 0.0, 0.20, h, 0.28, PARCHMENT);
+            m.box(-0.22, 0.987, 0.0, DRAW_W + 0.01, h, DRAW_D + 0.01, PARCHMENT);
             m.textureId(FolioCardTextures.back());
-            m.top(-0.16, 0.9885 + h, 0.0, 0.19, 0.27, 0xFFFFFF);
+            m.top(-0.22, 0.9885 + h, 0.0, DRAW_W, DRAW_D, 0xFFFFFF);
         }
 
-        // Center-right discard pile showing actual face-up last discard card
+        // Center-right discard pile showing actual face-up last discard card (UNO played-card scale)
         if (discardCount > 0) {
-            double h = 0.008 + Math.min(0.08, discardCount * 0.0012);
+            double h = 0.010 + Math.min(0.10, discardCount * 0.0013);
             m.texture("grain");
-            m.box(0.16, 0.987, 0.0, 0.20, h, 0.28, PARCHMENT);
+            m.box(0.22, 0.987, 0.0, DISCARD_W + 0.01, h, DISCARD_D + 0.01, PARCHMENT);
             m.textureId(pub != null && pub.lastDiscardKind >= 0
                     ? FolioCardTextures.face(pub.lastDiscardKind, pub.lastDiscardOre)
                     : FolioCardTextures.back());
-            m.top(0.16, 0.9885 + h, 0.0, 0.19, 0.27, 0xFFFFFF);
+            m.top(0.22, 0.9885 + h, 0.0, DISCARD_W, DISCARD_D, 0xFFFFFF);
         }
 
         // Four seat stations (0..3 -> Red, Blue, Blue, Red)
-        double pulse = table.getWorld() == null ? 0.5 : 0.5 + 0.5 * Math.sin((table.getWorld().getTime() + delta) * 0.22);
+        double worldTime = table.getWorld() == null ? 0.0D : table.getWorld().getTime() + delta;
+        double pulse = 0.5D + 0.5D * Math.sin(worldTime * 0.22D);
         for (int i = 0; i < 4; i++) {
-            double angle = i * Math.PI * 0.5;
+            double angle = i * Math.PI * 0.5D;
             int teamColor = (i == 0 || i == 3) ? RED_TRIM : BLUE_TRIM;
             boolean activeActor = pub != null && pub.active && !pub.selecting && pub.actorSeat == i;
             boolean alive = pub == null || pub.seats[i].alive;
@@ -74,25 +87,48 @@ final class FolioTableRenderer {
             m.matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -angle));
             m.texture("grain");
             int edgeColor = activeActor ? blend(BRASS, 0xFFF4B8, pulse) : alive ? teamColor : 0x3D4652;
-            m.top(0, 0.9865, -0.76, 0.74, 0.24, edgeColor);
-            m.top(0, 0.9875, -0.76, 0.70, 0.20, 0x162230);
+            m.top(0, 0.9865, -0.74, 1.18, 0.34, edgeColor);
+            m.top(0, 0.9875, -0.74, 1.14, 0.30, 0x162230);
 
-            // Face-up equipped gear & delayed status cards laid cleanly in front of each seat
+            // Enlarged face-up equipped gear & delayed status cards (UNO hand-card scale)
             if (showOverlay && pub != null && !pub.selecting && alive) {
                 List<FolioSyncSnapshot.CardEntry> gear = pub.seats[i].gear;
                 for (int g = 0; g < Math.min(3, gear.size()); g++) {
                     FolioSyncSnapshot.CardEntry card = gear.get(g);
-                    m.textureId(FolioCardTextures.face(card.kindIndex, card.oreIndex));
-                    m.top(-0.24 + g * 0.125, 0.989, -0.74, 0.105, 0.155, 0xFFFFFF);
+                    double gx = -0.44 + g * 0.205;
+                    FolioId kid = card.kindId();
+                    if (kid != null && kid.equals(Card.TOTEM)) {
+                        // Totem of Undying floats subtly above a golden pedestal halo
+                        double hoverY = 1.055 + 0.022 * Math.sin(worldTime * 0.14 + i);
+                        m.texture("grain");
+                        m.top(gx, 0.989, -0.74, ZONE_W * 1.04, ZONE_D * 1.04, BRASS);
+                        m.matrices.push();
+                        m.matrices.translate(gx, hoverY, -0.74);
+                        m.matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) (0.14 * Math.sin(worldTime * 0.09))));
+                        m.textureIdNoCull(FolioCardTextures.face(card.kindIndex, card.oreIndex));
+                        m.top(0, 0.001, 0, ZONE_W, ZONE_D, 0xFFFFFF);
+                        m.matrices.pop();
+                    } else {
+                        m.textureId(FolioCardTextures.face(card.kindIndex, card.oreIndex));
+                        m.top(gx, 0.9895, -0.74, ZONE_W, ZONE_D, 0xFFFFFF);
+                    }
                 }
                 List<FolioSyncSnapshot.CardEntry> status = pub.seats[i].status;
                 for (int s = 0; s < Math.min(3, status.size()); s++) {
                     FolioSyncSnapshot.CardEntry card = status.get(s);
+                    double sx = 0.22 + s * 0.205;
+                    m.texture("grain");
+                    m.top(sx, 0.989, -0.74, ZONE_W * 1.05, ZONE_D * 1.04, 0xBA72FF);
                     m.textureId(FolioCardTextures.face(card.kindIndex, card.oreIndex));
-                    m.top(0.14 + s * 0.125, 0.989, -0.74, 0.105, 0.155, 0xFFFFFF);
+                    m.top(sx, 0.9905, -0.74, ZONE_W, ZONE_D, 0xFFFFFF);
                 }
             }
             m.matrices.pop();
+        }
+
+        // Active 3D card presentation animations (showcase / attack lunge / shatter / arc / tether)
+        if (showOverlay) {
+            FolioAnimPlayer.render(table, m, delta);
         }
     }
 

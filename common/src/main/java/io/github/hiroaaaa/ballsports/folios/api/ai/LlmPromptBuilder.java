@@ -12,7 +12,7 @@ public final class LlmPromptBuilder {
     public static String build(PlayerPrivateView v, AiDifficulty difficulty) {
         StringBuilder out = new StringBuilder("Spirit Folios 2v2. ").append(difficulty).append(' ')
                 .append(difficulty.instruction)
-                .append("\nReturn only JSON {\"actionIndex\":int,\"dialogue\":string}. Dialogue optional, <=48 chars.")
+                .append("\nReturn only JSON {\"actionIndex\":int}.")
                 .append("\nseat=").append(v.seat).append(" active=").append(v.active)
                 .append(" round=").append(v.round).append(" dimension=").append(v.dimension)
                 .append(" phase=").append(v.phase).append(" window=").append(v.window)

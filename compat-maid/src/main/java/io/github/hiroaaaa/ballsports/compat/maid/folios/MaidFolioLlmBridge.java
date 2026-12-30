@@ -49,7 +49,7 @@ import net.minecraft.text.Text;
 public final class MaidFolioLlmBridge implements FolioHostBridge.TlmBridge {
     private static final String SYSTEM_PROMPT =
             "You are playing Spirit Folios 2v2. Return ONLY a raw JSON object "
-            + "{\"actionIndex\":int,\"dialogue\":string} with no markdown fences, tools, or extra keys.";
+            + "{\"actionIndex\":int} with no markdown fences, tools, or extra keys.";
 
     private MaidFolioLlmBridge() {
     }
@@ -290,7 +290,7 @@ public final class MaidFolioLlmBridge implements FolioHostBridge.TlmBridge {
                 JsonObject root = new JsonObject();
                 root.addProperty("model", model);
                 root.addProperty("temperature", 0.2);
-                root.addProperty("max_tokens", 140);
+                root.addProperty("max_tokens", 32);
                 if (site.hasThinkingField()) {
                     JsonObject thinking = new JsonObject();
                     thinking.addProperty("type", "disabled");

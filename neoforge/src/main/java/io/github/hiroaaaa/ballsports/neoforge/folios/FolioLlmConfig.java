@@ -53,21 +53,19 @@ public final class FolioLlmConfig {
     public final String apiKey;
     public final String model;
     public final int timeoutMs;
-    public final boolean enableDialogue;
 
     public FolioLlmConfig(LlmSource llmSource, String baseUrl, String apiKey, String model,
-                          int timeoutMs, boolean enableDialogue) {
+                          int timeoutMs) {
         this.llmSource = llmSource == null ? LlmSource.AUTO_TLM_FIRST : llmSource;
         this.baseUrl = baseUrl == null ? "" : baseUrl.trim();
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model == null || model.trim().isEmpty() ? DEFAULT_MODEL : model.trim();
         this.timeoutMs = clampTimeout(timeoutMs);
-        this.enableDialogue = enableDialogue;
     }
 
     public static FolioLlmConfig defaults() {
         return new FolioLlmConfig(LlmSource.AUTO_TLM_FIRST, DEFAULT_BASE_URL, "",
-                DEFAULT_MODEL, DEFAULT_TIMEOUT_MS, true);
+                DEFAULT_MODEL, DEFAULT_TIMEOUT_MS);
     }
 
     public static int clampTimeout(int ms) {
@@ -161,8 +159,8 @@ public final class FolioLlmConfig {
             String apiKey = readString(obj, "apiKey", "");
             String model = readString(obj, "model", DEFAULT_MODEL);
             int timeoutMs = readInt(obj, "timeoutMs", DEFAULT_TIMEOUT_MS);
-            boolean enableDialogue = readBool(obj, "enableDialogue", true);
-            return new FolioLlmConfig(source, baseUrl, apiKey, model, timeoutMs, enableDialogue);
+            // Legacy "enableDialogue" keys in older JSON files are silently ignored.
+            return new FolioLlmConfig(source, baseUrl, apiKey, model, timeoutMs);
         } catch (Exception e) {
             BallSportsMod.LOGGER.warn("[ballsports] Failed to read {}, using safe defaults ({})",
                     FILE_NAME, e.getClass().getSimpleName());
@@ -178,7 +176,6 @@ public final class FolioLlmConfig {
         root.addProperty("apiKey", cfg.apiKey);
         root.addProperty("model", cfg.model);
         root.addProperty("timeoutMs", cfg.timeoutMs);
-        root.addProperty("enableDialogue", cfg.enableDialogue);
         try {
             Path parent = path.getParent();
             if (parent != null) {
@@ -224,7 +221,6 @@ public final class FolioLlmConfig {
                 + ", endpoint=" + safeEndpointSummary()
                 + ", apiKey=" + (apiKey.isEmpty() ? "<empty>" : "<redacted>")
                 + ", model=" + model
-                + ", timeoutMs=" + timeoutMs
-                + ", enableDialogue=" + enableDialogue + "}";
+                + ", timeoutMs=" + timeoutMs + "}";
     }
 }

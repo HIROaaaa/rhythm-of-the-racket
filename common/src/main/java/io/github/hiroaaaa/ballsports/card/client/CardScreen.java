@@ -166,8 +166,10 @@ public final class CardScreen extends Screen {
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 2), edit);
         control(121, 67, 64, Text.translatable("folio.ballsports.opt.llm_config").getString(),
                 () -> client.setScreen(new FolioLlmConfigScreen(this)), true);
-        control(10, 87, 175, Text.translatable("folio.ballsports.opt.timeout", fs.responseTimeoutSec()).getString(),
+        control(10, 87, 86, Text.translatable("folio.ballsports.opt.timeout", fs.responseTimeoutSec()).getString(),
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 3), edit);
+        control(99, 87, 86, Text.translatable("folio.ballsports.opt.draft_choices", fs.draftChoices()).getString(),
+                () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 7), edit);
         control(10, 107, 86, Text.translatable("folio.ballsports.opt.weather", label(fs.weatherRules() ? "on" : "off").getString()).getString(),
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 4), edit);
         control(99, 107, 86, Text.translatable("folio.ballsports.opt.enchant", label(fs.xpEnchantRules() ? "on" : "off").getString()).getString(),

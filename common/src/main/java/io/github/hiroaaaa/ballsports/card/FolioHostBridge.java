@@ -23,21 +23,19 @@ public final class FolioHostBridge {
         public final String apiKey;
         public final String model;
         public final int timeoutMs;
-        public final boolean enableDialogue;
 
         public LlmConfigSnapshot(String llmSource, String baseUrl, String apiKey, String model,
-                                 int timeoutMs, boolean enableDialogue) {
+                                 int timeoutMs) {
             this.llmSource = llmSource == null ? "AUTO_TLM_FIRST" : llmSource;
             this.baseUrl = baseUrl == null ? "" : baseUrl;
             this.apiKey = apiKey == null ? "" : apiKey;
             this.model = model == null ? "" : model;
             this.timeoutMs = timeoutMs;
-            this.enableDialogue = enableDialogue;
         }
 
         public static LlmConfigSnapshot defaults() {
             return new LlmConfigSnapshot("AUTO_TLM_FIRST", "https://api.openai.com/v1", "",
-                    "gpt-4o-mini", 10000, true);
+                    "gpt-4o-mini", 10000);
         }
     }
 
@@ -60,8 +58,6 @@ public final class FolioHostBridge {
         boolean isLlmEnabled();
 
         int timeoutMs();
-
-        boolean isDialogueEnabled();
 
         DecisionClient decisionClientFor(Entity maidEntity);
 
@@ -103,11 +99,6 @@ public final class FolioHostBridge {
         @Override
         public int timeoutMs() {
             return 10000;
-        }
-
-        @Override
-        public boolean isDialogueEnabled() {
-            return false;
         }
 
         @Override

@@ -162,6 +162,7 @@ public final class FolioSyncSnapshot {
         public final boolean active;
         public final boolean selecting;
         public final int draftLockedMask;
+        public final int draftTakenMask;
         public final int resultOrdinal;
         public final int round;
         public final int turns;
@@ -187,7 +188,7 @@ public final class FolioSyncSnapshot {
         public final List<PublicEvent> recentEvents;
 
         public PublicView(int stateSeq, boolean active, boolean selecting, int draftLockedMask,
-                          int resultOrdinal, int round, int turns,
+                          int draftTakenMask, int resultOrdinal, int round, int turns,
                           int activeSeat, int actorSeat, int phaseOrdinal, int dimensionOrdinal,
                           int drawPileSize, int discardPileSize, int lastDiscardKind, int lastDiscardOre,
                           int effectKind, int subjectSeat, int incoming, int counterDepth,
@@ -199,6 +200,7 @@ public final class FolioSyncSnapshot {
             this.active = active;
             this.selecting = selecting;
             this.draftLockedMask = draftLockedMask;
+            this.draftTakenMask = draftTakenMask;
             this.resultOrdinal = resultOrdinal;
             this.round = round;
             this.turns = turns;
@@ -244,6 +246,7 @@ public final class FolioSyncSnapshot {
             b.put(stateSeq);
             b.put((active ? 1 : 0) | (selecting ? 2 : 0));
             b.put(draftLockedMask);
+            b.put(draftTakenMask);
             b.put(resultOrdinal).put(round).put(turns);
             b.put(activeSeat).put(actorSeat).put(phaseOrdinal).put(dimensionOrdinal);
             b.put(drawPileSize).put(discardPileSize).put(lastDiscardKind).put(lastDiscardOre);
@@ -280,6 +283,7 @@ public final class FolioSyncSnapshot {
                 boolean active = (modeBits & 1) != 0;
                 boolean selecting = (modeBits & 2) != 0;
                 int draftLockedMask = b.get();
+                int draftTakenMask = b.get();
                 int resultOrd = b.get();
                 int round = b.get();
                 int turns = b.get();
@@ -327,7 +331,7 @@ public final class FolioSyncSnapshot {
                     events.add(new PublicEvent(b.get(), b.get(), b.get(), b.get(), b.get(), b.get()));
                 }
                 return new PublicView(stateSeq, active, selecting, draftLockedMask,
-                        resultOrd, round, turns,
+                        draftTakenMask, resultOrd, round, turns,
                         activeSeat, actorSeat, phaseOrd, dimOrd,
                         drawSize, discardSize, lastDiscKind, lastDiscOre,
                         effectKind, subjectSeat, incoming, counterDepth,
@@ -352,6 +356,7 @@ public final class FolioSyncSnapshot {
         public final int viewerSeat;
         public final boolean selecting;
         public final int draftSelectedOrdinal;
+        public final int draftTakenMask;
         public final int[] draftCandidates;
         public final int windowOrdinal;
         public final int target;
@@ -366,7 +371,7 @@ public final class FolioSyncSnapshot {
         public final int timeoutTotalTicks;
 
         public PrivateView(int stateSeq, int viewerSeat, boolean selecting,
-                           int draftSelectedOrdinal, int[] draftCandidates,
+                           int draftSelectedOrdinal, int draftTakenMask, int[] draftCandidates,
                            int windowOrdinal, int target, int remaining, int cap,
                            int flags, int[] distances, List<CardEntry> hand,
                            List<CardEntry> preview, List<Action> legal,
@@ -375,6 +380,7 @@ public final class FolioSyncSnapshot {
             this.viewerSeat = viewerSeat;
             this.selecting = selecting;
             this.draftSelectedOrdinal = draftSelectedOrdinal;
+            this.draftTakenMask = draftTakenMask;
             this.draftCandidates = draftCandidates == null ? new int[0] : draftCandidates.clone();
             this.windowOrdinal = windowOrdinal;
             this.target = target;
@@ -390,13 +396,14 @@ public final class FolioSyncSnapshot {
         }
 
         public static PrivateView forDraft(int stateSeq, int viewerSeat, MatchConfig.Trait[] candidates,
-                                           MatchConfig.Trait chosen, long deadlineTick, int timeoutTotalTicks) {
+                                           MatchConfig.Trait chosen, int draftTakenMask,
+                                           long deadlineTick, int timeoutTotalTicks) {
             int[] cand = new int[candidates == null ? 0 : candidates.length];
             for (int i = 0; i < cand.length; i++) {
                 cand[i] = candidates[i] == null ? MatchConfig.Trait.NONE.ordinal() : candidates[i].ordinal();
             }
             int pickedOrd = chosen == null ? -1 : chosen.ordinal();
-            return new PrivateView(stateSeq, viewerSeat, true, pickedOrd, cand,
+            return new PrivateView(stateSeq, viewerSeat, true, pickedOrd, draftTakenMask, cand,
                     -1, -1, 0, 0, 0, new int[4],
                     Collections.<CardEntry>emptyList(),
                     Collections.<CardEntry>emptyList(),
@@ -428,7 +435,7 @@ public final class FolioSyncSnapshot {
                     | (view.pierce ? FLAG_PIERCE : 0)
                     | (view.bonus ? FLAG_BONUS : 0);
             int winOrd = view.window == null ? -1 : view.window.ordinal();
-            return new PrivateView(stateSeq, view.seat, false, -1, new int[0],
+            return new PrivateView(stateSeq, view.seat, false, -1, 0, new int[0],
                     winOrd, view.target, view.remaining, view.cap,
                     flags, dist, hand, preview, legal, deadlineTick, timeoutTotalTicks);
         }
@@ -465,6 +472,7 @@ public final class FolioSyncSnapshot {
             b.put(viewerSeat);
             b.put(selecting ? 1 : 0);
             b.put(draftSelectedOrdinal);
+            b.put(draftTakenMask);
             int candLen = Math.min(MAX_DRAFT, draftCandidates.length);
             b.put(candLen);
             for (int i = 0; i < candLen; i++) b.put(draftCandidates[i]);
@@ -492,6 +500,7 @@ public final class FolioSyncSnapshot {
                 if (viewerSeat < 0 || viewerSeat >= 4) return null;
                 boolean selecting = b.get() != 0;
                 int draftSelected = b.get();
+                int draftTakenMask = b.get();
                 int candLen = b.get();
                 if (candLen < 0 || candLen > MAX_DRAFT) return null;
                 int[] candidates = new int[candLen];
@@ -521,7 +530,7 @@ public final class FolioSyncSnapshot {
                     int option = b.get();
                     legal.add(new Action(kinds[kindOrd], seat, card, tgt, other, option));
                 }
-                return new PrivateView(stateSeq, viewerSeat, selecting, draftSelected, candidates,
+                return new PrivateView(stateSeq, viewerSeat, selecting, draftSelected, draftTakenMask, candidates,
                         windowOrd, target, remaining, cap, flags,
                         dist, hand, preview, legal, deadlineTick, timeoutTotalTicks);
             } catch (RuntimeException invalid) {

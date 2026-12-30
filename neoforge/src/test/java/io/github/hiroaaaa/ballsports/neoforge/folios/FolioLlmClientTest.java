@@ -69,14 +69,14 @@ class FolioLlmClientTest {
     }
 
     @Test
-    void validResponseAppliesModelChoiceAndDialogueAsynchronously() throws Exception {
+    void validResponseAppliesModelChoiceAsynchronouslyWithoutAiDialogue() throws Exception {
         AtomicInteger hits = new AtomicInteger();
-        String mockBody = "{\"choices\":[{\"message\":{\"content\":\"{\\\"actionIndex\\\":0,\\\"dialogue\\\":\\\"看招！\\\"}\"}}]}";
+        String mockBody = "{\"choices\":[{\"message\":{\"content\":\"{\\\"actionIndex\\\":0}\"}}]}";
         HttpServer server = startMockServer(200, mockBody, 40L, hits);
         try {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
             FolioLlmConfig cfg = new FolioLlmConfig(FolioLlmConfig.LlmSource.CUSTOM, baseUrl,
-                    "local-unit-test-token", "mock-model", 5000, true);
+                    "local-unit-test-token", "mock-model", 5000);
             try (OpenAiDecisionClient client = new OpenAiDecisionClient(cfg)) {
                 FolioMatch match = standardMatch(42L);
                 PlayerPrivateView view = match.view(match.actor());
@@ -97,7 +97,7 @@ class FolioLlmClientTest {
                 assertTrue(done, "Mock HTTP response should complete well within timeout");
                 assertEquals(1, hits.get());
                 assertEquals("decision/HARD/MODEL", lastDecisionRoute(match));
-                assertEquals("看招！", match.dialogue());
+                assertEquals("", match.dialogue(), "AI-generated dialogue must remain disabled");
 
                 // Verify the exact legal action at index 0 was applied.
                 List<MatchLog.Event> events = match.log().events();
@@ -117,19 +117,19 @@ class FolioLlmClientTest {
 
     @Test
     void fencedJsonExtractionSupportsMarkdownWrappedReplies() {
-        String fenced = "{\"choices\":[{\"message\":{\"content\":\"```json\\n{\\\"actionIndex\\\":1,\\\"dialogue\\\":\\\"ok\\\"}\\n```\"}}]}";
-        assertEquals("{\"actionIndex\":1,\"dialogue\":\"ok\"}", OpenAiDecisionClient.extractAssistantContent(fenced));
+        String fenced = "{\"choices\":[{\"message\":{\"content\":\"```json\\n{\\\"actionIndex\\\":1}\\n```\"}}]}";
+        assertEquals("{\"actionIndex\":1}", OpenAiDecisionClient.extractAssistantContent(fenced));
     }
 
     @Test
     void timeoutFallsBackToBasicAiWithoutBlockingTick() throws Exception {
         AtomicInteger hits = new AtomicInteger();
-        String mockBody = "{\"choices\":[{\"message\":{\"content\":\"{\\\"actionIndex\\\":0,\\\"dialogue\\\":\\\"late\\\"}\"}}]}";
+        String mockBody = "{\"choices\":[{\"message\":{\"content\":\"{\\\"actionIndex\\\":0}\"}}]}";
         HttpServer server = startMockServer(200, mockBody, 1500L, hits);
         try {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
             FolioLlmConfig cfg = new FolioLlmConfig(FolioLlmConfig.LlmSource.CUSTOM, baseUrl,
-                    "", "mock-model", 1000, true);
+                    "", "mock-model", 1000);
             try (OpenAiDecisionClient client = new OpenAiDecisionClient(cfg)) {
                 FolioMatch match = standardMatch(88L);
                 assertFalse(match.beginDecision(AiDifficulty.NORMAL, client));
@@ -152,7 +152,7 @@ class FolioLlmClientTest {
         try {
             String baseUrl = "http://127.0.0.1:" + server500.getAddress().getPort();
             FolioLlmConfig cfg = new FolioLlmConfig(FolioLlmConfig.LlmSource.CUSTOM, baseUrl,
-                    "", "mock-model", 3000, true);
+                    "", "mock-model", 3000);
             try (OpenAiDecisionClient client = new OpenAiDecisionClient(cfg)) {
                 FolioMatch match = standardMatch(101L);
                 match.beginDecision(AiDifficulty.HARD, client);
@@ -175,7 +175,7 @@ class FolioLlmClientTest {
         try {
             String baseUrl = "http://127.0.0.1:" + serverBad.getAddress().getPort() + "/v1";
             FolioLlmConfig cfg = new FolioLlmConfig(FolioLlmConfig.LlmSource.CUSTOM, baseUrl,
-                    "", "mock-model", 3000, true);
+                    "", "mock-model", 3000);
             try (OpenAiDecisionClient client = new OpenAiDecisionClient(cfg)) {
                 FolioMatch match = standardMatch(102L);
                 match.beginDecision(AiDifficulty.EASY, client);
@@ -200,7 +200,7 @@ class FolioLlmClientTest {
         try {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
             FolioLlmConfig cfg = new FolioLlmConfig(FolioLlmConfig.LlmSource.CUSTOM, baseUrl,
-                    "", "mock-model", 3000, true);
+                    "", "mock-model", 3000);
             // Deck of only BLOCK cards with distinct ores (no 2 same-ore craft) -> PLAY window has only PASS!
             List<Card> deck = new ArrayList<Card>();
             Card.Ore[] ores = Card.Ore.values();
@@ -266,7 +266,7 @@ class FolioLlmClientTest {
             };
 
             FolioLlmConfig autoWithLocal = new FolioLlmConfig(
-                    FolioLlmConfig.LlmSource.AUTO_TLM_FIRST, "http://127.0.0.1:11434/v1", "", "qwen", 8000, true);
+                    FolioLlmConfig.LlmSource.AUTO_TLM_FIRST, "http://127.0.0.1:11434/v1", "", "qwen", 8000);
             assertSame(fakeTlm, host.resolveClient(autoWithLocal, availableTlm, null),
                     "AUTO_TLM_FIRST must prefer TLM built-in LLM when available");
             DecisionClient customFallback = host.resolveClient(autoWithLocal, emptyTlm, null);
@@ -274,19 +274,19 @@ class FolioLlmClientTest {
             assertNotSame(fakeTlm, customFallback);
 
             FolioLlmConfig tlmOnly = new FolioLlmConfig(
-                    FolioLlmConfig.LlmSource.TLM_ONLY, "http://127.0.0.1:11434/v1", "", "qwen", 8000, true);
+                    FolioLlmConfig.LlmSource.TLM_ONLY, "http://127.0.0.1:11434/v1", "", "qwen", 8000);
             assertSame(fakeTlm, host.resolveClient(tlmOnly, availableTlm, null));
             assertNull(host.resolveClient(tlmOnly, emptyTlm, null),
                     "TLM_ONLY must never fall back to custom endpoint");
 
             FolioLlmConfig customOnly = new FolioLlmConfig(
-                    FolioLlmConfig.LlmSource.CUSTOM, "http://127.0.0.1:11434/v1", "", "qwen", 8000, true);
+                    FolioLlmConfig.LlmSource.CUSTOM, "http://127.0.0.1:11434/v1", "", "qwen", 8000);
             DecisionClient forcedCustom = host.resolveClient(customOnly, availableTlm, null);
             assertNotNull(forcedCustom);
             assertNotSame(fakeTlm, forcedCustom, "CUSTOM must bypass TLM and use custom endpoint");
 
             FolioLlmConfig off = new FolioLlmConfig(
-                    FolioLlmConfig.LlmSource.OFF, "http://127.0.0.1:11434/v1", "", "qwen", 8000, true);
+                    FolioLlmConfig.LlmSource.OFF, "http://127.0.0.1:11434/v1", "", "qwen", 8000);
             assertNull(host.resolveClient(off, availableTlm, null));
         } finally {
             host.shutdown();
@@ -294,24 +294,34 @@ class FolioLlmClientTest {
     }
 
     @Test
-    void configPersistenceUrlNormalizationAndSecretRedaction(@TempDir Path tempDir) {
+    void configPersistenceLegacyIgnoreUrlNormalizationAndSecretRedaction(@TempDir Path tempDir) throws Exception {
         Path cfgPath = tempDir.resolve(FolioLlmConfig.FILE_NAME);
         FolioLlmConfig created = FolioLlmConfig.loadOrCreate(cfgPath);
         assertEquals(FolioLlmConfig.LlmSource.AUTO_TLM_FIRST, created.llmSource);
         assertEquals(10000, created.timeoutMs);
-        assertTrue(created.enableDialogue);
         assertFalse(created.isCustomUsable(), "Remote default endpoint without apiKey must not be usable");
+
+        // Legacy config containing old "enableDialogue" field must load silently without error.
+        Path legacyPath = tempDir.resolve("legacy-folios-llm.json");
+        java.nio.file.Files.writeString(legacyPath,
+                "{\"llmSource\":\"CUSTOM\",\"baseUrl\":\"http://127.0.0.1:11434/v1\",\"apiKey\":\"\",\"model\":\"qwen\",\"timeoutMs\":7500,\"enableDialogue\":true}",
+                StandardCharsets.UTF_8);
+        FolioLlmConfig fromLegacy = FolioLlmConfig.loadOrCreate(legacyPath);
+        assertEquals(FolioLlmConfig.LlmSource.CUSTOM, fromLegacy.llmSource);
+        assertEquals("qwen", fromLegacy.model);
+        assertEquals(7500, fromLegacy.timeoutMs);
 
         String secret = "unit-test-secret-credential-987654";
         FolioLlmConfig saved = new FolioLlmConfig(
-                FolioLlmConfig.LlmSource.CUSTOM, "https://example.invalid/proxy/", secret, "test-model", 12000, false);
+                FolioLlmConfig.LlmSource.CUSTOM, "https://example.invalid/proxy/", secret, "test-model", 12000);
         FolioLlmConfig.save(cfgPath, saved);
+        String savedJson = java.nio.file.Files.readString(cfgPath, StandardCharsets.UTF_8);
+        assertFalse(savedJson.contains("enableDialogue"), "Newly saved config must omit removed enableDialogue field");
         FolioLlmConfig reloaded = FolioLlmConfig.loadOrCreate(cfgPath);
         assertEquals(FolioLlmConfig.LlmSource.CUSTOM, reloaded.llmSource);
         assertEquals("https://example.invalid/proxy/v1/chat/completions", reloaded.resolveChatCompletionsUri().toString());
         assertTrue(reloaded.isCustomUsable());
         assertEquals(12000, reloaded.timeoutMs);
-        assertFalse(reloaded.enableDialogue);
 
         // Verify secret redaction in toString() and error sanitization.
         assertFalse(reloaded.toString().contains(secret));
@@ -328,7 +338,7 @@ class FolioLlmClientTest {
     void inGameConfigSaveHotReloadsAndAsyncTestConnectionRedactsSecret(@TempDir Path tempDir) throws Exception {
         AtomicInteger okHits = new AtomicInteger();
         AtomicInteger failHits = new AtomicInteger();
-        String okBody = "{\"choices\":[{\"message\":{\"content\":\"{\\\"actionIndex\\\":0,\\\"dialogue\\\":\\\"pong\\\"}\"}}]}";
+        String okBody = "{\"choices\":[{\"message\":{\"content\":\"{\\\"actionIndex\\\":0}\"}}]}";
         String secret = "local-ui-token-4321-never-leak";
         HttpServer okServer = startMockServer(200, okBody, 15L, okHits);
         HttpServer failServer = startMockServer(401, "{\"error\":\"invalid Bearer " + secret + "\"}", 10L, failHits);
@@ -338,12 +348,11 @@ class FolioLlmClientTest {
             FolioHostBridge.LlmConfigSnapshot initial = host.readLocalConfig();
             assertEquals("AUTO_TLM_FIRST", initial.llmSource);
             assertEquals(10000, initial.timeoutMs);
-            assertTrue(initial.enableDialogue);
 
             // Save via the in-game UI bridge and verify immediate disk persistence + hot-reload without restart.
             String okUrl = "http://127.0.0.1:" + okServer.getAddress().getPort() + "/v1";
             FolioHostBridge.LlmConfigSnapshot updated = new FolioHostBridge.LlmConfigSnapshot(
-                    "CUSTOM", okUrl, secret, "deepseek-chat", 5000, true);
+                    "CUSTOM", okUrl, secret, "deepseek-chat", 5000);
             assertTrue(host.saveLocalConfig(updated));
 
             FolioHostBridge.LlmConfigSnapshot readBack = host.readLocalConfig();
@@ -352,7 +361,6 @@ class FolioLlmClientTest {
             assertEquals(secret, readBack.apiKey);
             assertEquals("deepseek-chat", readBack.model);
             assertEquals(5000, readBack.timeoutMs);
-            assertTrue(readBack.enableDialogue);
             assertTrue(host.isLlmEnabled());
             assertEquals(5000, host.timeoutMs());
 
@@ -371,7 +379,7 @@ class FolioLlmClientTest {
             // Async connectivity test against HTTP 401 returns sanitized error and NEVER leaks secret.
             String failUrl = "http://127.0.0.1:" + failServer.getAddress().getPort() + "/v1";
             FolioHostBridge.LlmConfigSnapshot badSnap = new FolioHostBridge.LlmConfigSnapshot(
-                    "CUSTOM", failUrl, secret, "deepseek-chat", 5000, true);
+                    "CUSTOM", failUrl, secret, "deepseek-chat", 5000);
             String failRes = host.testConnection(badSnap).toCompletableFuture().get(5, TimeUnit.SECONDS);
             assertEquals("ERR:HTTP 401", failRes);
             assertFalse(failRes.contains(secret));
@@ -379,7 +387,7 @@ class FolioLlmClientTest {
 
             // OFF mode test reports clean error without HTTP calls.
             FolioHostBridge.LlmConfigSnapshot offSnap = new FolioHostBridge.LlmConfigSnapshot(
-                    "OFF", okUrl, secret, "deepseek-chat", 5000, false);
+                    "OFF", okUrl, secret, "deepseek-chat", 5000);
             assertEquals("ERR:LLM is OFF",
                     host.testConnection(offSnap).toCompletableFuture().get(5, TimeUnit.SECONDS));
         } finally {

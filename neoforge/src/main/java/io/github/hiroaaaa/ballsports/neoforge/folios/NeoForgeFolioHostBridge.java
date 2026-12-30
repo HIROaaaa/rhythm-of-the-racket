@@ -45,12 +45,6 @@ public final class NeoForgeFolioHostBridge implements FolioHostBridge.Provider {
     }
 
     @Override
-    public boolean isDialogueEnabled() {
-        FolioLlmConfig current = config;
-        return current != null && current.enableDialogue;
-    }
-
-    @Override
     public DecisionClient decisionClientFor(Entity maidEntity) {
         FolioLlmConfig current = config;
         if (current == null || current.llmSource == FolioLlmConfig.LlmSource.OFF) {
@@ -105,8 +99,7 @@ public final class NeoForgeFolioHostBridge implements FolioHostBridge.Provider {
                 current.baseUrl,
                 current.apiKey,
                 current.model,
-                current.timeoutMs,
-                current.enableDialogue);
+                current.timeoutMs);
     }
 
     @Override
@@ -135,7 +128,7 @@ public final class NeoForgeFolioHostBridge implements FolioHostBridge.Provider {
         // In CUSTOM or AUTO_TLM_FIRST, probe the custom OpenAI-compatible endpoint directly if URL is set.
         FolioLlmConfig directCustom = new FolioLlmConfig(
                 FolioLlmConfig.LlmSource.CUSTOM,
-                probeCfg.baseUrl, probeCfg.apiKey, probeCfg.model, probeCfg.timeoutMs, probeCfg.enableDialogue);
+                probeCfg.baseUrl, probeCfg.apiKey, probeCfg.model, probeCfg.timeoutMs);
         if (!directCustom.isCustomUsable()) {
             if (probeCfg.llmSource == FolioLlmConfig.LlmSource.AUTO_TLM_FIRST) {
                 DecisionClient tlm = FolioHostBridge.tlmBridge().createDecisionClient(null, probeCfg.timeoutMs);
@@ -152,7 +145,7 @@ public final class NeoForgeFolioHostBridge implements FolioHostBridge.Provider {
     private static FolioLlmConfig fromSnapshot(FolioHostBridge.LlmConfigSnapshot s) {
         FolioLlmConfig.LlmSource src = FolioLlmConfig.LlmSource.parseOrDefault(
                 s.llmSource, FolioLlmConfig.LlmSource.CUSTOM);
-        return new FolioLlmConfig(src, s.baseUrl, s.apiKey, s.model, s.timeoutMs, s.enableDialogue);
+        return new FolioLlmConfig(src, s.baseUrl, s.apiKey, s.model, s.timeoutMs);
     }
 
     @Override

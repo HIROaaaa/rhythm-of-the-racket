@@ -15,7 +15,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -38,27 +40,35 @@ public final class FolioTableSession {
     public static final int SOUND_CRAFT = 5;
     public static final int SOUND_DIMENSION = 6;
     public static final int SOUND_VICTORY = 7;
+    public static final int SOUND_EXPLODE = 8;
+    public static final int SOUND_EQUIP = 9;
+    public static final int SOUND_LIGHTNING = 10;
+    public static final int SOUND_SONIC = 11;
+    public static final int SOUND_ROD = 12;
 
     public static final class StepOutcome {
-        public static final StepOutcome NONE = new StepOutcome(false, false, -1, 0, SOUND_NONE, "", false);
+        public static final StepOutcome NONE = new StepOutcome(
+                false, false, -1, 0, SOUND_NONE, false, Collections.<FolioPlayAnim.Cue>emptyList());
 
         public final boolean changed;
         public final boolean finished;
         public final int actorSeat;
         public final int damagedMask;
         public final int soundCue;
-        public final String dialogue;
         public final boolean timedOutHuman;
+        public final List<FolioPlayAnim.Cue> animCues;
 
         public StepOutcome(boolean changed, boolean finished, int actorSeat, int damagedMask,
-                           int soundCue, String dialogue, boolean timedOutHuman) {
+                           int soundCue, boolean timedOutHuman, List<FolioPlayAnim.Cue> animCues) {
             this.changed = changed;
             this.finished = finished;
             this.actorSeat = actorSeat;
             this.damagedMask = damagedMask;
             this.soundCue = soundCue;
-            this.dialogue = dialogue == null ? "" : dialogue;
             this.timedOutHuman = timedOutHuman;
+            this.animCues = animCues == null || animCues.isEmpty()
+                    ? Collections.<FolioPlayAnim.Cue>emptyList()
+                    : Collections.unmodifiableList(new ArrayList<FolioPlayAnim.Cue>(animCues));
         }
     }
 
@@ -70,12 +80,14 @@ public final class FolioTableSession {
 
     private boolean selecting;
     private long pendingSeed;
-    private final MatchConfig.Trait[][] draftCandidates = new MatchConfig.Trait[4][2];
+    private final MatchConfig.Trait[][] draftCandidates = new MatchConfig.Trait[4][];
     private final MatchConfig.Trait[] draftChoices = new MatchConfig.Trait[4];
     private int draftLockedMask;
+    private int draftTakenMask;
     private int stateSeq;
 
     private FolioMatch match;
+    private final Map<Integer, Card> deckIndex = new HashMap<Integer, Card>();
     private FolioReplayRecord lastReplay;
     private FolioSyncSnapshot.PublicView finishedSummary;
     private final Deque<FolioSyncSnapshot.PublicEvent> recentEvents = new ArrayDeque<FolioSyncSnapshot.PublicEvent>();
@@ -90,6 +102,7 @@ public final class FolioTableSession {
     private long lastDamagedTick = -100L;
     private int lastLogIndex;
     private int eventSeq;
+    private int animSeq;
     private int disconnectedTicks;
 
     public boolean selecting() {
@@ -112,8 +125,12 @@ public final class FolioTableSession {
         return draftLockedMask;
     }
 
+    public int draftTakenMask() {
+        return draftTakenMask;
+    }
+
     public MatchConfig.Trait[] draftCandidatesForSeat(int seat) {
-        if (!selecting || seat < 0 || seat >= 4) return new MatchConfig.Trait[0];
+        if (!selecting || seat < 0 || seat >= 4 || draftCandidates[seat] == null) return new MatchConfig.Trait[0];
         return draftCandidates[seat].clone();
     }
 
@@ -134,12 +151,15 @@ public final class FolioTableSession {
     }
 
     /**
-     * Starts a new Spirit Folios session by entering the post-start {@code SELECTING} draft phase:
-     * shuffles the 8 starter creatures into 4 strictly disjoint 2-candidate pools (one per seat).
+     * Starts a new Spirit Folios session by entering the post-start {@code SELECTING} draft phase.
+     * For {@code draftChoices == 2}, deals 4 strictly disjoint 2-candidate pools from the 8 starters;
+     * for {@code draftChoices >= 3} (3 or 4), deals {@code draftChoices} distinct candidates per seat
+     * with live {@code draftTakenMask} conflict prevention and automatic untaken backfill (zero deadlock).
      */
     public void start(long seed, long nowTick, boolean fastMode) {
         pendingSeed = seed;
         match = null;
+        deckIndex.clear();
         finishedSummary = null;
         recentEvents.clear();
         lastLogIndex = 0;
@@ -151,14 +171,28 @@ public final class FolioTableSession {
         disconnectedTicks = 0;
         aiRequestDeadlineMs = 0L;
 
-        List<MatchConfig.Trait> pool = new ArrayList<MatchConfig.Trait>(Arrays.asList(FolioTableSettings.STANDARD_TRAITS));
-        Collections.shuffle(pool, new Random(seed ^ 0x5EEDBEEFL));
-        for (int i = 0; i < 4; i++) {
-            draftCandidates[i][0] = pool.get(i * 2);
-            draftCandidates[i][1] = pool.get(i * 2 + 1);
-            draftChoices[i] = null;
+        int choicesPerSeat = settings.draftChoices();
+        if (choicesPerSeat <= 2) {
+            List<MatchConfig.Trait> pool = new ArrayList<MatchConfig.Trait>(Arrays.asList(FolioTableSettings.STANDARD_TRAITS));
+            Collections.shuffle(pool, new Random(seed ^ 0x5EEDBEEFL));
+            for (int i = 0; i < 4; i++) {
+                draftCandidates[i] = new MatchConfig.Trait[] { pool.get(i * 2), pool.get(i * 2 + 1) };
+                draftChoices[i] = null;
+            }
+        } else {
+            for (int i = 0; i < 4; i++) {
+                List<MatchConfig.Trait> pool = new ArrayList<MatchConfig.Trait>(Arrays.asList(FolioTableSettings.STANDARD_TRAITS));
+                Collections.shuffle(pool, new Random(seed ^ (0x5EEDBEEFL + i * 0x9E3779B97F4A7C15L)));
+                MatchConfig.Trait[] arr = new MatchConfig.Trait[choicesPerSeat];
+                for (int k = 0; k < choicesPerSeat; k++) {
+                    arr[k] = pool.get(k);
+                }
+                draftCandidates[i] = arr;
+                draftChoices[i] = null;
+            }
         }
         draftLockedMask = 0;
+        draftTakenMask = 0;
         selecting = true;
         timeoutTotalTicks = settings.responseTimeoutTicks();
         deadlineTick = nowTick + timeoutTotalTicks;
@@ -174,7 +208,12 @@ public final class FolioTableSession {
     private void startWithConfig(long seed, MatchConfig config, long nowTick, boolean fastMode, int aiSeatMask) {
         selecting = false;
         draftLockedMask = 0;
+        draftTakenMask = 0;
         match = new FolioMatch(seed, config);
+        deckIndex.clear();
+        for (Card c : config.deck) {
+            deckIndex.put(c.instance, c);
+        }
         finishedSummary = null;
         recentEvents.clear();
         lastLogIndex = 0;
@@ -196,8 +235,11 @@ public final class FolioTableSession {
     public void clearLive() {
         selecting = false;
         draftLockedMask = 0;
+        draftTakenMask = 0;
         Arrays.fill(draftChoices, null);
+        Arrays.fill(draftCandidates, null);
         match = null;
+        deckIndex.clear();
         finishedSummary = null;
         recentEvents.clear();
         deadlineTick = 0L;
@@ -228,33 +270,125 @@ public final class FolioTableSession {
         if ((draftLockedMask & (1 << seat)) != 0) {
             return StepOutcome.NONE;
         }
-        if (draftCandidates[seat][0] != chosen && draftCandidates[seat][1] != chosen) {
+        if (isTraitTaken(chosen) || !isInCandidates(seat, chosen)) {
             return StepOutcome.NONE;
         }
-        draftChoices[seat] = chosen;
-        draftLockedMask |= (1 << seat);
+        lockSeatDraft(seat, chosen);
         if (draftLockedMask == 0b1111) {
             finalizeDraft(nowTick, fastMode, aiSeatMask);
-            return new StepOutcome(true, false, seat, 0, SOUND_SKILL, "", false);
+            return new StepOutcome(true, false, seat, 0, SOUND_SKILL, false, Collections.<FolioPlayAnim.Cue>emptyList());
+        }
+        // If all remaining unlocked seats are AI seats, let them lock promptly after humans finish.
+        int remaining = 0b1111 & ~draftLockedMask;
+        if ((remaining & ~aiSeatMask) == 0) {
+            aiDelayUntilTick = Math.min(aiDelayUntilTick, nowTick + (fastMode ? 1L : 4L));
         }
         stateSeq++;
-        return new StepOutcome(true, false, seat, 0, SOUND_CARD, "", false);
+        return new StepOutcome(true, false, seat, 0, SOUND_CARD, false, Collections.<FolioPlayAnim.Cue>emptyList());
+    }
+
+    private boolean isTraitTaken(MatchConfig.Trait t) {
+        return t == null || t == MatchConfig.Trait.NONE || (draftTakenMask & (1 << t.ordinal())) != 0;
+    }
+
+    private boolean isInCandidates(int seat, MatchConfig.Trait t) {
+        MatchConfig.Trait[] pool = draftCandidates[seat];
+        if (pool == null) return false;
+        for (int i = 0; i < pool.length; i++) {
+            if (pool[i] == t) return true;
+        }
+        return false;
+    }
+
+    private void lockSeatDraft(int seat, MatchConfig.Trait chosen) {
+        draftChoices[seat] = chosen;
+        draftLockedMask |= (1 << seat);
+        draftTakenMask |= (1 << chosen.ordinal());
+        // Anti-deadlock backfill: guarantee every remaining unlocked seat has at least one untaken candidate.
+        for (int s = 0; s < 4; s++) {
+            if ((draftLockedMask & (1 << s)) == 0) {
+                ensureSeatHasAvailableCandidate(s);
+            }
+        }
+    }
+
+    private void ensureSeatHasAvailableCandidate(int seat) {
+        MatchConfig.Trait[] pool = draftCandidates[seat];
+        if (pool == null || pool.length == 0) return;
+        for (int i = 0; i < pool.length; i++) {
+            if (!isTraitTaken(pool[i])) {
+                return;
+            }
+        }
+        MatchConfig.Trait backfill = findFirstUntakenTrait(seat);
+        if (backfill != null) {
+            pool[0] = backfill;
+        }
+    }
+
+    private MatchConfig.Trait findFirstUntakenTrait(int seat) {
+        int start = Math.abs((int) ((pendingSeed ^ (seat * 31L)) % FolioTableSettings.STANDARD_TRAITS.length));
+        for (int k = 0; k < FolioTableSettings.STANDARD_TRAITS.length; k++) {
+            MatchConfig.Trait candidate = FolioTableSettings.STANDARD_TRAITS[(start + k) % FolioTableSettings.STANDARD_TRAITS.length];
+            if (!isTraitTaken(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private MatchConfig.Trait firstAvailableCandidate(int seat) {
+        ensureSeatHasAvailableCandidate(seat);
+        MatchConfig.Trait[] pool = draftCandidates[seat];
+        if (pool != null) {
+            for (int i = 0; i < pool.length; i++) {
+                if (!isTraitTaken(pool[i])) {
+                    return pool[i];
+                }
+            }
+        }
+        return findFirstUntakenTrait(seat);
     }
 
     private void finalizeDraft(long nowTick, boolean fastMode, int aiSeatMask) {
         MatchConfig.Trait[] chosen = new MatchConfig.Trait[4];
+        int usedMask = 0;
         for (int i = 0; i < 4; i++) {
-            chosen[i] = draftChoices[i] != null ? draftChoices[i] : draftCandidates[i][0];
+            MatchConfig.Trait c = draftChoices[i];
+            if (c == null || c == MatchConfig.Trait.NONE || (usedMask & (1 << c.ordinal())) != 0) {
+                c = firstAvailableCandidate(i);
+                if (c == null || (usedMask & (1 << c.ordinal())) != 0) {
+                    for (MatchConfig.Trait fallback : FolioTableSettings.STANDARD_TRAITS) {
+                        if ((usedMask & (1 << fallback.ordinal())) == 0) {
+                            c = fallback;
+                            break;
+                        }
+                    }
+                }
+            }
+            chosen[i] = c;
+            usedMask |= (1 << c.ordinal());
         }
         startWithConfig(pendingSeed, MatchConfig.standard(chosen), nowTick, fastMode, aiSeatMask);
     }
 
     private MatchConfig.Trait chooseAiDraftCandidate(int seat) {
-        MatchConfig.Trait a = draftCandidates[seat][0];
-        MatchConfig.Trait b = draftCandidates[seat][1];
-        if (b == null) return a;
-        if (a == null) return b;
-        return draftHeuristicScore(seat, a) >= draftHeuristicScore(seat, b) ? a : b;
+        ensureSeatHasAvailableCandidate(seat);
+        MatchConfig.Trait[] pool = draftCandidates[seat];
+        MatchConfig.Trait best = null;
+        int bestScore = Integer.MIN_VALUE;
+        if (pool != null) {
+            for (int i = 0; i < pool.length; i++) {
+                MatchConfig.Trait cand = pool[i];
+                if (isTraitTaken(cand)) continue;
+                int score = draftHeuristicScore(seat, cand);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = cand;
+                }
+            }
+        }
+        return best != null ? best : findFirstUntakenTrait(seat);
     }
 
     private int draftHeuristicScore(int seat, MatchConfig.Trait t) {
@@ -299,12 +433,11 @@ public final class FolioTableSession {
         }
         match.submit(action, Action.Source.PLAYER);
         disconnectedTicks = 0;
-        return finishStep(seat, action.kind != Action.Kind.PASS, nowTick, fastMode, false, false, aiSeatMask);
+        return finishStep(seat, action.kind != Action.Kind.PASS, nowTick, fastMode, false, aiSeatMask);
     }
 
     public StepOutcome tick(long nowTick, long nowMillis, int aiSeatMask, int disconnectedHumanMask,
-                            boolean fastMode, DecisionClient llmClient, int llmTimeoutMs,
-                            boolean llmDialogueEnabled) {
+                            boolean fastMode, DecisionClient llmClient, int llmTimeoutMs) {
         if (!active()) {
             return StepOutcome.NONE;
         }
@@ -312,7 +445,7 @@ public final class FolioTableSession {
             return tickSelecting(nowTick, aiSeatMask, disconnectedHumanMask, fastMode);
         }
         if (autoSkipTrivialResponses(aiSeatMask)) {
-            return finishStep(-1, false, nowTick, fastMode, false, false, aiSeatMask);
+            return finishStep(-1, false, nowTick, fastMode, false, aiSeatMask);
         }
         if (!active()) {
             return StepOutcome.NONE;
@@ -332,13 +465,13 @@ public final class FolioTableSession {
                 if (!immediate) {
                     return StepOutcome.NONE;
                 }
-                return finishStep(actor, true, nowTick, fastMode, llmDialogueEnabled && settings.llmEnabled(), false, aiSeatMask);
+                return finishStep(actor, true, nowTick, fastMode, false, aiSeatMask);
             }
             boolean expired = nowMillis >= aiRequestDeadlineMs;
             if (!match.pollDecision(expired)) {
                 return StepOutcome.NONE;
             }
-            return finishStep(actor, true, nowTick, fastMode, llmDialogueEnabled && settings.llmEnabled(), false, aiSeatMask);
+            return finishStep(actor, true, nowTick, fastMode, false, aiSeatMask);
         }
 
         // Human seat turn/response window with disconnect / timeout auto-delegation.
@@ -354,7 +487,7 @@ public final class FolioTableSession {
             disconnectedTicks = 0;
             pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, match.turns(),
                     FolioSyncSnapshot.EVT_TIMEOUT, actor, 0, 0));
-            return finishStep(actor, false, nowTick, fastMode, false, true, aiSeatMask);
+            return finishStep(actor, false, nowTick, fastMode, true, aiSeatMask);
         }
         return StepOutcome.NONE;
     }
@@ -363,30 +496,38 @@ public final class FolioTableSession {
         boolean anyLocked = false;
         boolean anyTimedOut = false;
 
-        // AI seats auto-pick cleanly after a short natural delay.
-        if (nowTick >= aiDelayUntilTick) {
+        boolean hasConnectedUnlockedHuman = false;
+        boolean hasDiscHuman = false;
+        for (int i = 0; i < 4; i++) {
+            if ((aiSeatMask & (1 << i)) == 0 && (draftLockedMask & (1 << i)) == 0) {
+                if ((disconnectedHumanMask & (1 << i)) != 0) {
+                    hasDiscHuman = true;
+                } else {
+                    hasConnectedUnlockedHuman = true;
+                }
+            }
+        }
+
+        // For 3/4 overlapping draft pools, let connected humans choose first so AI never snipes their picks;
+        // once humans lock (or for disjoint 2-choice pools), AI seats pick cleanly avoiding taken creatures.
+        boolean aiMayPickNow = nowTick >= aiDelayUntilTick
+                && (settings.draftChoices() <= 2 || !hasConnectedUnlockedHuman);
+        if (aiMayPickNow) {
             for (int i = 0; i < 4; i++) {
                 if ((aiSeatMask & (1 << i)) != 0 && (draftLockedMask & (1 << i)) == 0) {
-                    draftChoices[i] = chooseAiDraftCandidate(i);
-                    draftLockedMask |= (1 << i);
-                    anyLocked = true;
-                    if (!fastMode) {
-                        aiDelayUntilTick = nowTick + 8L;
-                        break;
+                    MatchConfig.Trait pick = chooseAiDraftCandidate(i);
+                    if (pick != null) {
+                        lockSeatDraft(i, pick);
+                        anyLocked = true;
+                        if (!fastMode) {
+                            aiDelayUntilTick = nowTick + 6L;
+                            break;
+                        }
                     }
                 }
             }
         }
 
-        // Check disconnected human seats or draft timeout.
-        boolean hasDiscHuman = false;
-        for (int i = 0; i < 4; i++) {
-            if ((aiSeatMask & (1 << i)) == 0 && (draftLockedMask & (1 << i)) == 0
-                    && (disconnectedHumanMask & (1 << i)) != 0) {
-                hasDiscHuman = true;
-                break;
-            }
-        }
         if (hasDiscHuman) {
             disconnectedTicks++;
         } else {
@@ -397,10 +538,12 @@ public final class FolioTableSession {
                 if ((draftLockedMask & (1 << i)) == 0) {
                     boolean isAi = (aiSeatMask & (1 << i)) != 0;
                     if (nowTick >= deadlineTick || (!isAi && (disconnectedHumanMask & (1 << i)) != 0)) {
-                        draftChoices[i] = isAi ? chooseAiDraftCandidate(i) : draftCandidates[i][0];
-                        draftLockedMask |= (1 << i);
-                        anyLocked = true;
-                        if (!isAi) anyTimedOut = true;
+                        MatchConfig.Trait pick = isAi ? chooseAiDraftCandidate(i) : firstAvailableCandidate(i);
+                        if (pick != null) {
+                            lockSeatDraft(i, pick);
+                            anyLocked = true;
+                            if (!isAi) anyTimedOut = true;
+                        }
                     }
                 }
             }
@@ -409,11 +552,11 @@ public final class FolioTableSession {
 
         if (draftLockedMask == 0b1111) {
             finalizeDraft(nowTick, fastMode, aiSeatMask);
-            return new StepOutcome(true, false, -1, 0, SOUND_SKILL, "", anyTimedOut);
+            return new StepOutcome(true, false, -1, 0, SOUND_SKILL, anyTimedOut, Collections.<FolioPlayAnim.Cue>emptyList());
         }
         if (anyLocked) {
             stateSeq++;
-            return new StepOutcome(true, false, -1, 0, SOUND_CARD, "", anyTimedOut);
+            return new StepOutcome(true, false, -1, 0, SOUND_CARD, anyTimedOut, Collections.<FolioPlayAnim.Cue>emptyList());
         }
         return StepOutcome.NONE;
     }
@@ -448,8 +591,7 @@ public final class FolioTableSession {
     }
 
     private StepOutcome finishStep(int previousActor, boolean recordActionPose, long nowTick,
-                                   boolean fastMode, boolean allowDialogue, boolean timedOutHuman, int aiSeatMask) {
-        String dialogue = allowDialogue ? match.dialogue() : "";
+                                   boolean fastMode, boolean timedOutHuman, int aiSeatMask) {
         autoSkipTrivialResponses(aiSeatMask);
         EventScan scan = drainPublicEvents();
         if (recordActionPose && scan.nonPassAction && previousActor >= 0) {
@@ -475,22 +617,54 @@ public final class FolioTableSession {
             match = null;
             deadlineTick = 0L;
         }
-        return new StepOutcome(true, finished, previousActor, scan.damagedMask, soundCue, dialogue, timedOutHuman);
+        return new StepOutcome(true, finished, previousActor, scan.damagedMask, soundCue, timedOutHuman, scan.animCues);
     }
 
     private static final class EventScan {
         int damagedMask;
         int soundCue = SOUND_NONE;
         boolean nonPassAction;
+        final List<FolioPlayAnim.Cue> animCues = new ArrayList<FolioPlayAnim.Cue>(2);
+    }
+
+    private int currentAliveMask() {
+        if (match == null) return 0;
+        PlayerPrivateView base = match.view(0);
+        int mask = 0;
+        for (int i = 0; i < 4; i++) {
+            if (base.at(i).alive) mask |= (1 << i);
+        }
+        return mask;
     }
 
     private EventScan drainPublicEvents() {
         EventScan scan = new EventScan();
         List<MatchLog.Event> all = match.log().events();
+        int aliveMask = currentAliveMask();
         for (int i = lastLogIndex; i < all.size(); i++) {
             MatchLog.Event ev = all.get(i);
             if (ev.action != null && ev.action.kind != Action.Kind.PASS) {
                 scan.nonPassAction = true;
+                Action act = ev.action;
+                if (act.kind == Action.Kind.PLAY) {
+                    Card played = deckIndex.get(act.card);
+                    if (played != null) {
+                        FolioPlayAnim.Cue cue = FolioPlayAnim.classifyCardPlay(
+                                ++animSeq, act.seat, act.target, aliveMask, played.kind, played.ore);
+                        scan.animCues.add(cue);
+                        if (played.kind.equals(Card.TNT)) scan.soundCue = SOUND_EXPLODE;
+                        else if (FolioPlayAnim.isGear(played.kind) && scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_EQUIP;
+                        else if (played.kind.equals(Card.ROD) && scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_ROD;
+                    }
+                } else if (act.kind != Action.Kind.DISCARD && act.kind != Action.Kind.ARRANGE) {
+                    Card cost = act.card >= 0 ? deckIndex.get(act.card) : null;
+                    FolioPlayAnim.Cue cue = FolioPlayAnim.classifySkill(
+                            ++animSeq, act.seat, act.target, aliveMask, act.kind,
+                            cost == null ? Card.Ore.EMERALD : cost.ore);
+                    scan.animCues.add(cue);
+                    if (act.kind == Action.Kind.DETONATE || act.kind == Action.Kind.BLAST) scan.soundCue = SOUND_EXPLODE;
+                    else if (act.kind == Action.Kind.SONIC) scan.soundCue = SOUND_SONIC;
+                }
             }
             String type = ev.type;
             if (type.startsWith("use/")) {
@@ -507,11 +681,18 @@ public final class FolioTableSession {
                 }
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_DAMAGE, ev.seat, ev.value, 0));
-                scan.soundCue = SOUND_DAMAGE;
+                if ("damage/LIGHTNING".equals(type)) {
+                    scan.animCues.add(FolioPlayAnim.lightningStrike(++animSeq, ev.seat));
+                    scan.soundCue = SOUND_LIGHTNING;
+                } else if (scan.soundCue != SOUND_EXPLODE && scan.soundCue != SOUND_SONIC && scan.soundCue != SOUND_LIGHTNING) {
+                    scan.soundCue = SOUND_DAMAGE;
+                }
             } else if ("heal".equals(type)) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_HEAL, ev.seat, ev.value, 0));
-                if (scan.soundCue != SOUND_DAMAGE) scan.soundCue = SOUND_HEAL;
+                if (scan.soundCue != SOUND_DAMAGE && scan.soundCue != SOUND_EXPLODE && scan.soundCue != SOUND_SONIC) {
+                    scan.soundCue = SOUND_HEAL;
+                }
             } else if (type.startsWith("skill/")) {
                 int kindOrd = parseActionKindOrdinal(type.substring(6));
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
@@ -596,7 +777,7 @@ public final class FolioTableSession {
                         Collections.<FolioSyncSnapshot.CardEntry>emptyList());
             }
             return new FolioSyncSnapshot.PublicView(
-                    stateSeq, true, true, draftLockedMask,
+                    stateSeq, true, true, draftLockedMask, draftTakenMask,
                     GameMode.Result.PLAYING.ordinal(), 0, 0,
                     -1, -1, 0, 0,
                     MatchConfig.fixedDeck().size(), 0, -1, -1,
@@ -633,6 +814,7 @@ public final class FolioTableSession {
                 isRunning,
                 false,
                 0,
+                0,
                 m.result().ordinal(),
                 base.round,
                 m.turns(),
@@ -668,7 +850,8 @@ public final class FolioTableSession {
         }
         if (selecting) {
             return FolioSyncSnapshot.PrivateView.forDraft(
-                    stateSeq, seat, draftCandidates[seat], draftChoices[seat], deadlineTick, timeoutTotalTicks);
+                    stateSeq, seat, draftCandidates[seat], draftChoices[seat], draftTakenMask,
+                    deadlineTick, timeoutTotalTicks);
         }
         if (!active()) {
             return null;

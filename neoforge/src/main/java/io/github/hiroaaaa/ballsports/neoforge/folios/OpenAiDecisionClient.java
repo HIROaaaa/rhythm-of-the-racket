@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class OpenAiDecisionClient implements DecisionClient, AutoCloseable {
     private static final String SYSTEM_PROMPT =
-            "You are a Touhou maid playing Spirit Folios 2v2. "
-            + "Return ONLY a raw JSON object {\"actionIndex\":int,\"dialogue\":string} with no markdown or extra keys.";
+            "You are playing Spirit Folios 2v2. "
+            + "Return ONLY a raw JSON object {\"actionIndex\":int} with no markdown or extra keys.";
 
     private final FolioLlmConfig config;
     private final ExecutorService executor;
@@ -106,7 +106,7 @@ public final class OpenAiDecisionClient implements DecisionClient, AutoCloseable
         JsonObject root = new JsonObject();
         root.addProperty("model", config.model);
         root.addProperty("temperature", 0.2);
-        root.addProperty("max_tokens", 140);
+        root.addProperty("max_tokens", 32);
         JsonObject format = new JsonObject();
         format.addProperty("type", "json_object");
         root.add("response_format", format);

@@ -9,6 +9,7 @@ import io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.folios.GameMode;
 import io.github.hiroaaaa.ballsports.folios.api.FolioId;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -21,9 +22,10 @@ import net.minecraft.util.math.RotationAxis;
  * Lightweight HUD renderer for Spirit Folios shared between passive free-look mode
  * ({@code AirClient.hud}) and the interactive {@link FolioActionScreen}.
  *
- * <p>Replaces the old 2D bottom card strip with UNO-style first-person curved fan cards
- * (with left-arm holding pose in first-person) and routes all keybind hints to the unified
- * compact bottom-right {@link TableKeyHintBar}.</p>
+ * <p>Uses UNO-identical first-person curved fan layout ({@code breadth = width * 2 / 3},
+ * mid-bottom-left aligned seamlessly to {@link CardArmLayout#leftArm}), compact multi-line
+ * bottom-left keybind hints via {@link TableKeyHintBar}, and a top-layer bottom-right hover
+ * card detail overlay drawn strictly above the first-person right picking arm.</p>
  */
 final class FolioHudRenderer {
     private static final int GOLD = 0xFFD262;
@@ -31,8 +33,53 @@ final class FolioHudRenderer {
     private static final int MINT = 0x83EDCB;
     private static final int RED_TEAM = 0xE65A5A;
     private static final int BLUE_TEAM = 0x529BFF;
+    private static final float HUD_SCALE = CardDisplay.HUD_SCALE;
 
     private FolioHudRenderer() {
+    }
+
+    // --- Shared UNO-identical first-person fan layout geometry ---
+
+    static int fanCardW(int sh) {
+        return Math.min(Math.round(47 * HUD_SCALE),
+                Math.max(Math.round(24 * HUD_SCALE), Math.round(sh / 9.0F * HUD_SCALE)));
+    }
+
+    static int fanCardH(int sh) {
+        return fanCardW(sh) * 3 / 2;
+    }
+
+    static int fanPitch() {
+        return Math.max(1, Math.round(7 * HUD_SCALE));
+    }
+
+    static int fanBreadth(int sw) {
+        return Math.max(120, sw * 2 / 3);
+    }
+
+    static int fanCapacity(int sw, int sh) {
+        return Math.max(1, (fanBreadth(sw) - fanCardW(sh) - 14) / fanPitch() + 1);
+    }
+
+    static int fanCount(int sw, int sh, int handSize) {
+        return Math.min(fanCapacity(sw, sh), handSize);
+    }
+
+    static int fanSpacing(int sw, int sh, int count) {
+        int cw = fanCardW(sh);
+        return count <= 1 ? cw : Math.min(cw * 2 / 3, (fanBreadth(sw) - cw - 14) / (count - 1));
+    }
+
+    static int fanLeftX(int sw, int sh, int count) {
+        int cw = fanCardW(sh);
+        return (fanBreadth(sw) - cw - Math.max(0, count - 1) * fanSpacing(sw, sh, count)) / 2;
+    }
+
+    static int fanCardY(int sh, int idx, int count, boolean interactive, boolean selected) {
+        double f = (2.0 * idx - count + 1) / Math.max(1, count - 1);
+        int bottomMargin = interactive ? 48 : 30;
+        int base = sh - bottomMargin - fanCardH(sh) + (int) (fanPitch() * f * f);
+        return selected ? base - Math.round(9 * HUD_SCALE) : base;
     }
 
     static BoardHud.Layout drawShared(MinecraftClient mc, DrawContext c, CardTableBlockEntity table,
@@ -51,12 +98,12 @@ final class FolioHudRenderer {
         int me = mc.player == null ? -1 : table.seat(mc.player.getUuid());
         FolioSyncSnapshot.PrivateView pv = mc.player == null ? null : table.foliosPrivate(mc.player.getUuid());
 
-        // 1. Passive resting UNO-style handheld 3D fan (drawn in unscaled screen space behind HUD panels)
+        // 1. Passive resting UNO-style handheld fan (mid-bottom-left aligned with left arm)
         if (!interactivePopup && me >= 0 && pv != null && !pv.selecting && !pv.hand.isEmpty()) {
             drawPassiveFirstPersonFan(mc, c, sw, sh, pv, delta);
         }
 
-        // 2. Scaled HUD safe-area panels (seat cards, top header, right event feed, dialogue banner)
+        // 2. Scaled HUD safe-area panels (seat cards, top header, right event feed)
         c.getMatrices().push();
         c.getMatrices().scale(layout.scale, layout.scale, 1.0F);
         if (pub == null) {
@@ -76,16 +123,9 @@ final class FolioHudRenderer {
         if (!pub.selecting) {
             drawEventFeed(mc, c, table, layout.feed, pub);
         }
-        String dialogue = FolioClient.activeDialogueLine();
-        if (!dialogue.isEmpty()) {
-            BoardHud.Rect n = layout.notice;
-            c.fill(n.x, n.y, n.x + n.w, n.y + n.h, 0xDF181E32);
-            c.fill(n.x, n.y + n.h - 2, n.x + n.w, n.y + n.h, 0xFFDAA952);
-            drawScaledLine(mc, c, dialogue, n.x + 6, n.y + 5, n.w - 12, 0xFFE8A8);
-        }
         c.getMatrices().pop();
 
-        // 3. Unified compact bottom-right keybind hint (never overlaps the hand fan)
+        // 3. Compact multi-line bottom-left keybind hints
         boolean canReopen = !interactivePopup && pv != null && pv.hasWindow();
         drawCompactKeyHint(mc, c, sw, sh, interactivePopup, canReopen);
         return layout;
@@ -107,7 +147,6 @@ final class FolioHudRenderer {
     /** Shared UNO-style card face rendering (dynamic textured art + localized name & ore tag). */
     static void drawFolioCard(MinecraftClient mc, DrawContext c, int x, int y, int w, int h,
                               FolioSyncSnapshot.CardEntry card, boolean legal, boolean selected, boolean hover) {
-        FolioId kind = card.kindId();
         int oreCol = FolioClient.oreColor(card.ore());
         if (selected) {
             c.fill(x - 2, y - 2, x + w + 2, y + h + 2, 0xFFFFD866);
@@ -132,11 +171,11 @@ final class FolioHudRenderer {
         // Card name inside lower-middle readable banner
         int nameBandY = y + Math.round(h * 0.63F);
         int nameBandH = Math.max(12, Math.round(h * 0.22F));
-        c.fill(x + 2, nameBandY, x + w - 2, nameBandY + nameBandH, 0xC4101A26);
+        c.fill(x + 2, nameBandY, x + w - 2, nameBandY + nameBandH, 0xC8101A26);
         String name = FolioClient.cardName(card.kindIndex);
         List<OrderedText> wrapped = mc.textRenderer.wrapLines(Text.literal(name), Math.max(16, w - 6));
         if (!wrapped.isEmpty()) {
-            float scale = Math.min(0.85F, (w - 6.0F) / Math.max(1, mc.textRenderer.getWidth(wrapped.get(0))));
+            float scale = Math.min(0.92F, (w - 6.0F) / Math.max(1, mc.textRenderer.getWidth(wrapped.get(0))));
             int lineY = nameBandY + Math.max(1, (nameBandH - Math.round(mc.textRenderer.fontHeight * scale)) / 2);
             c.getMatrices().push();
             c.getMatrices().translate(x + w / 2.0F, lineY, 0.0F);
@@ -147,65 +186,147 @@ final class FolioHudRenderer {
         }
     }
 
+    /**
+     * Top-layer bottom-right card detail popup rendered strictly AFTER first-person arms and buttons
+     * at a high Z offset so the right picking arm NEVER occludes the hovered card's details.
+     */
+    static void drawCardDetailOverlay(MinecraftClient mc, DrawContext c, int sw, int sh,
+                                      FolioSyncSnapshot.CardEntry card) {
+        if (mc == null || card == null) return;
+        FolioId kind = card.kindId();
+        int oreCol = FolioClient.oreColor(card.ore());
+        String name = FolioClient.cardName(card.kindIndex);
+        String cat = FolioClient.cardCategoryLabel(kind);
+        String oreName = FolioClient.oreName(card.ore());
+        String desc = FolioClient.cardDesc(card.kindIndex);
+        String craftHint = FolioClient.oreCraftHint(card.ore());
+
+        int boxW = Math.min(204, Math.max(156, sw * 31 / 100));
+        int innerW = boxW - 14;
+        List<OrderedText> descLines = mc.textRenderer.wrapLines(Text.literal(desc), innerW);
+        int shownDesc = Math.min(5, descLines.size());
+        List<OrderedText> craftLines = craftHint.isEmpty()
+                ? java.util.Collections.<OrderedText>emptyList()
+                : mc.textRenderer.wrapLines(Text.literal(craftHint), innerW);
+        int shownCraft = Math.min(2, craftLines.size());
+
+        int headerH = 40;
+        int descH = shownDesc * 10;
+        int craftH = shownCraft > 0 ? (shownCraft * 9 + 5) : 0;
+        int boxH = headerH + descH + craftH + 10;
+        int x = Math.max(8, sw - boxW - 8);
+        int y = Math.max(8, sh - boxH - 8);
+
+        // Flush prior draws and lift strictly above first-person right arm & HUD overlays.
+        c.draw();
+        c.getMatrices().push();
+        c.getMatrices().translate(0.0F, 0.0F, 450.0F);
+
+        c.fill(x - 1, y - 1, x + boxW + 1, y + boxH + 1, 0xF5DAA952);
+        c.fill(x, y, x + boxW, y + boxH, 0xF40C1622);
+        c.fill(x, y, x + boxW, y + 3, 0xFF000000 | oreCol);
+
+        // Left miniature textured card thumbnail
+        int thumbX = x + 7;
+        int thumbY = y + 7;
+        c.drawTexture(FolioCardTextures.face(card.kindIndex, card.oreIndex),
+                thumbX, thumbY, 22, 33, 0, 0, 96, 144, 96, 144);
+        c.fill(thumbX - 1, thumbY - 1, thumbX + 23, thumbY, 0xFFDAA952);
+        c.fill(thumbX - 1, thumbY + 33, thumbX + 23, thumbY + 34, 0xFFDAA952);
+
+        // Header text beside thumbnail: Name, Category + Ore pill
+        int tx = thumbX + 28;
+        int tw = boxW - 42;
+        drawScaledLine(mc, c, name, tx, y + 8, tw, 0xFFE8A6);
+        String meta = cat + "  ·  ◆ " + oreName;
+        drawScaledLine(mc, c, meta, tx, y + 21, tw, oreCol);
+        String catBar = Text.translatable("folio.ballsports.detail.hover_tag").getString();
+        drawScaledLine(mc, c, catBar, tx, y + 32, tw, 0x8BA8B8);
+
+        // Divider
+        int divY = y + headerH + 3;
+        c.fill(x + 7, divY, x + boxW - 7, divY + 1, 0x66DAA952);
+
+        // Effect / range / condition lines
+        int ly = divY + 4;
+        for (int i = 0; i < shownDesc; i++) {
+            c.drawTextWithShadow(mc.textRenderer, descLines.get(i), x + 7, ly, 0xFFEAF4FF);
+            ly += 10;
+        }
+        if (shownCraft > 0) {
+            ly += 2;
+            for (int i = 0; i < shownCraft; i++) {
+                c.getMatrices().push();
+                c.getMatrices().translate(x + 7, ly, 0.0F);
+                c.getMatrices().scale(0.86F, 0.86F, 1.0F);
+                c.drawTextWithShadow(mc.textRenderer, craftLines.get(i), 0, 0, 0xFF000000 | oreCol);
+                c.getMatrices().pop();
+                ly += 9;
+            }
+        }
+        c.getMatrices().pop();
+    }
+
     /** Resting first-person handheld UNO fan while observing the table with free look. */
     private static void drawPassiveFirstPersonFan(MinecraftClient mc, DrawContext c, int sw, int sh,
                                                   FolioSyncSnapshot.PrivateView pv, float delta) {
         List<FolioSyncSnapshot.CardEntry> hand = pv.hand;
-        int n = Math.min(10, hand.size());
+        int n = fanCount(sw, sh, hand.size());
         if (n <= 0) return;
-        float scale = CardDisplay.HUD_SCALE;
-        int cardW = Math.min(Math.round(40 * scale), Math.max(Math.round(24 * scale), Math.round(sh / 10.0F * scale)));
-        int cardH = cardW * 3 / 2;
-        int breadth = Math.max(cardW + 20, sw * 5 / 9);
-        int spacing = n <= 1 ? cardW : Math.min(cardW * 2 / 3, (breadth - cardW - 14) / (n - 1));
-        int leftX = (sw - cardW - (n - 1) * spacing) / 2;
-        int baseY = sh - Math.round(cardH * 0.72F);
+        int cw = fanCardW(sh);
+        int ch = fanCardH(sh);
+        int spacing = fanSpacing(sw, sh, n);
+        int leftX = fanLeftX(sw, sh, n);
 
         boolean showArm = mc.player != null && mc.options.getPerspective().isFirstPerson()
                 && !mc.player.isInvisible() && !TableTopDownCamera.isTopDownOrBlending();
         if (showArm) {
             boolean slim = mc.player.getSkinTextures().model().getName().equals("slim");
             double aspect = (double) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight());
-            int fanCenterX = leftX + ((n - 1) * spacing + cardW) / 2;
-            int fanBottomY = baseY + cardH;
+            int mid = n / 2;
+            int fanCenterX = leftX + ((n - 1) * spacing + cw) / 2;
+            int fanBottomY = fanCardY(sh, mid, n, false, false) + ch;
             RoundScreen.drawFirstPersonArm(mc, c, true,
                     CardArmLayout.leftArm(sw, sh, aspect, fanCenterX, fanBottomY, slim), delta);
         }
 
-        int pitch = Math.max(1, Math.round(7 * scale));
         for (int i = 0; i < n; i++) {
-            double f = (2.0 * i - n + 1) / Math.max(1, n - 1);
             int x = leftX + i * spacing;
-            int y = baseY + (int) (pitch * f * f);
-            float angle = (float) (f * 0.085);
-            int pivotX = x + cardW / 2;
-            int pivotY = y + cardH;
+            int y = fanCardY(sh, i, n, false, false);
+            float angle = (2.0F * i - n + 1) / Math.max(1, n - 1) * 0.085F;
+            int pivotX = x + cw / 2;
+            int pivotY = y + ch;
             c.getMatrices().push();
             c.getMatrices().translate(pivotX, pivotY, 0.0F);
             c.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotation(angle));
             c.getMatrices().translate(-pivotX, -pivotY, 0.0F);
-            drawFolioCard(mc, c, x, y, cardW, cardH, hand.get(i), true, false, false);
+            drawFolioCard(mc, c, x, y, cw, ch, hand.get(i), true, false, false);
             c.getMatrices().pop();
         }
     }
 
     private static void drawCompactKeyHint(MinecraftClient mc, DrawContext c, int sw, int sh,
                                            boolean interactivePopup, boolean canReopen) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(TableKeyHintBar.menuHintSegment());
-        sb.append(" · ").append(TableKeyHintBar.viewHintSegment());
+        List<String> lines = new ArrayList<String>(3);
+        lines.add(TableKeyHintBar.menuHintSegment() + " · " + TableKeyHintBar.viewHintSegment());
         if (interactivePopup) {
-            sb.append(" · ").append(Text.translatable(TableTopDownCamera.isBoardOverhead(mc)
-                    ? "folio.ballsports.hint_popup_topdown" : "folio.ballsports.hint_popup").getString());
-        } else {
-            sb.append(" · ").append(TableKeyHintBar.zoomHintSegment());
-            if (canReopen) {
-                sb.append(" · ").append(Text.translatable("folio.ballsports.reopen_short").getString());
+            if (TableTopDownCamera.isBoardOverhead(mc)) {
+                lines.add(Text.translatable("folio.ballsports.hint_topdown_l2").getString());
+                lines.add(Text.translatable("folio.ballsports.hint_topdown_l3").getString());
+            } else {
+                lines.add(Text.translatable("folio.ballsports.hint_popup_l2").getString());
+                lines.add(Text.translatable("folio.ballsports.hint_popup_l3").getString());
             }
+        } else {
+            String line2 = TableKeyHintBar.zoomHintSegment();
+            if (canReopen) {
+                line2 = line2 + " · " + Text.translatable("folio.ballsports.reopen_short").getString();
+            }
+            lines.add(line2);
         }
         boolean hl = TableTopDownCamera.isBoardOverhead(mc) || TableTopDownCamera.isTopDownEnabled()
                 || TableTopDownCamera.isZoomed() || canReopen;
-        TableKeyHintBar.render(c, mc.textRenderer, sw, sh, sb.toString(), hl);
+        TableKeyHintBar.renderLines(c, mc.textRenderer, sw, sh, lines, hl);
     }
 
     private static void panel(DrawContext c, BoardHud.Rect r, int edge) {
@@ -349,8 +470,8 @@ final class FolioHudRenderer {
         if (events.isEmpty()) return;
         int lineH = 13;
         int shown = Math.min(6, events.size());
-        // Shift slightly upward so it never touches the compact bottom-right TableKeyHintBar.
-        int startY = r.y + r.h - shown * lineH - 6;
+        // Place in upper-right band (clear of bottom-right hover card detail popup)
+        int startY = Math.max(54, r.y - 34);
         for (int i = events.size() - shown; i < events.size(); i++) {
             FolioSyncSnapshot.PublicEvent ev = events.get(i);
             String line = FolioClient.formatEvent(ev, table, mc);
