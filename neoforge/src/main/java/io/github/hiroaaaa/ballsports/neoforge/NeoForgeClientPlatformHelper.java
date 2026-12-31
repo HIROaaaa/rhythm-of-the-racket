@@ -106,6 +106,9 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 		}
 		busInitialized = true;
 		modBus.addListener(NeoForgeClientPlatformHelper::onClientSetup);
+		modBus.addListener((net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent event) ->
+				event.registerReloadListener((net.minecraft.resource.SynchronousResourceReloader) manager ->
+						io.github.hiroaaaa.ballsports.card.client.FolioCardTextures.invalidate()));
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterRenderers);
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterKeyMappings);
 		modBus.addListener(NeoForgeClientPlatformHelper::onRegisterItemColors);
@@ -149,6 +152,8 @@ public final class NeoForgeClientPlatformHelper implements ClientPlatformHelper 
 
 	@SuppressWarnings("deprecation")
 	private static void onClientSetup(FMLClientSetupEvent event) {
+		io.github.hiroaaaa.ballsports.card.client.FolioClient.registerCodex(
+				io.github.hiroaaaa.ballsports.card.client.FolioCodexScreen::open);
 		event.enqueueWork(() -> {
 			for (Supplier<Block> s : CUTOUT_BLOCKS) {
 				RenderLayers.setRenderLayer(s.get(), RenderLayer.getCutout());

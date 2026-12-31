@@ -175,7 +175,8 @@ public final class CardScreen extends Screen {
         control(99, 107, 86, Text.translatable("folio.ballsports.opt.enchant", label(fs.xpEnchantRules() ? "on" : "off").getString()).getString(),
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 6), edit);
         String paceName = Text.translatable("folio.ballsports.pace." + fs.aiPace().name().toLowerCase(Locale.ROOT)).getString();
-        control(10, 128, 175, Text.translatable("folio.ballsports.opt.ai_pace", paceName).getString(),
+        control(131, 128, 54, Text.translatable("folio.ballsports.codex").getString(), FolioClient::openCodex, true);
+        control(10, 128, 118, Text.translatable("folio.ballsports.opt.ai_pace", paceName).getString(),
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 8), edit);
 
         for (int i = 0; i < 4; i++) {

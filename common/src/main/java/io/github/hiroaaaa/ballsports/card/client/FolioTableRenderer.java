@@ -2,34 +2,14 @@ package io.github.hiroaaaa.ballsports.card.client;
 
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
-import io.github.hiroaaaa.ballsports.folios.Card;
 import io.github.hiroaaaa.ballsports.folios.FolioContent;
 import io.github.hiroaaaa.ballsports.folios.MatchConfig;
-import io.github.hiroaaaa.ballsports.folios.api.FolioId;
-import java.util.List;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.RotationAxis;
 
-/**
- * Phase 3B Sanguosha-style 3D tabletop renderer for Spirit Folios on {@link CardTableRenderer}.
- *
- * <p>Each of the 4 seat stations features a clear, structured 3-part layout:
- * <ol>
- *   <li><b>Core Hero / Creature Card ({@code 0.26 x 0.39})</b>: 3B double-layer gilded frame +
- *       high-res creature portrait, face-down before draft lock &amp; face-up once revealed, with
- *       red/blue team trim, turn shimmer, legal-target aiming beacon, exclusive marker pips, and
- *       darkened slightly-tilted defeated state;</li>
- *   <li><b>Sanguosha Equipment Bar Stack (4 horizontal strips on the left)</b>: dedicated neat rows
- *       for Weapon, Armor (Diamond Chestplate), Mount (Horse/Camel), and Special Treasure (Totem of
- *       Undying with levitating golden glow halo), each with ore color bar, miniature art icon, ore
- *       gem badge, and crisp readable short name;</li>
- *   <li><b>Independent Judge / Delayed Status Zone (right column)</b>: separate obsidian-violet
- *       recessed mat displaying Web, Hunger Potion, and Storm cards, plus a hovering miniature
- *       storm cloud above any seat afflicted with Storm.</li>
- * </ol>
- */
+/** Cards and labels share a seat-local frame, with the lower edge toward the owner. */
 final class FolioTableRenderer {
     private static final int BRASS = 0xE9B964;
     private static final int RED_TRIM = 0xD94545;
@@ -117,7 +97,7 @@ final class FolioTableRenderer {
             m.texture("grain");
             int edgeColor;
             if (snapped || (hovered && targetable)) {
-                edgeColor = aimOff ? 0xFF7B4A : 0x6EFFB8;
+                edgeColor = aimOff ? 0xFF3529 : 0x38FF97;
             } else if (targetable) {
                 edgeColor = aimOff ? blend(0xB82E2E, 0xFF6A52, pulse) : blend(0x28A070, 0x72FFBC, pulse);
             } else if (activeActor) {
@@ -135,18 +115,39 @@ final class FolioTableRenderer {
                 FolioSyncSnapshot.PublicSeat ps = pub.seats[i];
                 renderHeroCard(m, tr, pub, ps, i, team, teamColor, activeActor, alive,
                         targetable, snapped, hovered, aimOff, worldTime, pulse, showOverlay);
-                if (showOverlay && !pub.selecting) {
-                    renderEquipmentColumn(m, tr, ps, i, alive, worldTime);
-                    renderStatusColumn(m, tr, ps, i, alive, worldTime, pulse);
+                if (!pub.selecting) {
+                    for (int slot = 0; slot < 4; slot++) {
+                        renderSlot(m, tr, FolioWorldProjector.gearInVisualSlot(ps, slot), true, slot, alive);
+                    }
+                    for (int slot = 0; slot < Math.min(3, ps.status.size()); slot++) {
+                        renderSlot(m, tr, ps.status.get(slot), false, slot, alive);
+                    }
                 }
             } else {
-                // Idle table preview: face-down hero slot + empty Sanguosha slots
+                // Idle table preview: face-down hero slot + empty mat
                 m.textureId(FolioCardTextures.back());
                 m.top(FolioWorldProjector.HERO_X, 0.989D, FolioWorldProjector.HERO_Z,
                         FolioWorldProjector.HERO_W, FolioWorldProjector.HERO_D, 0xCCD8E0);
             }
 
             m.matrices.pop();
+        }
+
+        if (snappedSeat >= 0) {
+            net.minecraft.entity.LivingEntity rider = FolioWorldProjector.findSeatedEntity(mc, table, snappedSeat);
+            if (rider != null) {
+                double yaw = -FolioWorldProjector.tableFacingYaw(table);
+                double dx = rider.getX() - table.getPos().getX() - 0.5D;
+                double dz = rider.getZ() - table.getPos().getZ() - 0.5D;
+                double x = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+                double z = dz * Math.cos(yaw) - dx * Math.sin(yaw);
+                double y = rider.getY() - table.getPos().getY();
+                int color = aimOff ? 0xFF2922 : 0x24FF91;
+                double radius = rider.getWidth() * 0.72D + 0.07D;
+                FolioAnimPlayer.drawGlowingRing3D(m, x, y + 0.08D, z, radius, 0.095D, color);
+                FolioAnimPlayer.drawGlowingRing3D(m, x, y + rider.getHeight() * (0.44D + pulse * 0.18D),
+                        z, radius, 0.065D, color);
+            }
         }
 
         // Active 3D card presentation & signature VFX animations
@@ -172,11 +173,9 @@ final class FolioTableRenderer {
         m.matrices.push();
         m.matrices.translate(hx, 0.989D, hz);
 
-        // Defeated state: darkened slightly-tilted card
-        if (!alive) {
-            m.matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(10.0F));
-            m.matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(2.2F));
-        } else if (pub.selecting && locked) {
+        // Mesh.top maps v=1 to +Z. Rotate both axes so the image and label face -Z.
+        m.matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
+        if (pub.selecting && locked) {
             // Draft locked subtle golden lift
             m.matrices.translate(0.0D, 0.007D + 0.003D * Math.sin(worldTime * 0.18D + seat), 0.0D);
         } else if (snapped) {
@@ -187,7 +186,7 @@ final class FolioTableRenderer {
         m.texture("grain");
         int haloColor;
         if (snapped || (hovered && targetable)) {
-            haloColor = aimOff ? 0xFF7B4A : 0x6EFFB8;
+            haloColor = aimOff ? 0xFF3529 : 0x38FF97;
         } else if (targetable) {
             haloColor = aimOff ? blend(0xC83232, 0xFF765E, pulse) : blend(0x2EA878, 0x7EFFC4, pulse);
         } else if (activeActor) {
@@ -202,7 +201,7 @@ final class FolioTableRenderer {
         double pad = (targetable || activeActor || snapped) ? 0.022D : 0.012D;
         m.top(0.0D, 0.0D, 0.0D, hw + pad, hd + pad, haloColor);
 
-        // Hero card face (3B double-gold-frame portrait) or card back before draft reveal
+        // Hero card face (vanilla portrait) or card back before draft reveal
         Identifier cardTex = revealed
                 ? FolioCardTextures.creature(ps.trait(), team)
                 : FolioCardTextures.back();
@@ -213,7 +212,7 @@ final class FolioTableRenderer {
         // Crisp creature name on the hero card's lower gilded banner
         if (showOverlay && tr != null && revealed) {
             String mobName = FolioClient.traitName(ps.trait());
-            drawFlatLabel(m, tr, mobName, 0.0D, 0.0042D, hd * 0.28D, hw * 0.84D,
+            drawFlatLabel(m, tr, mobName, 0.0D, 0.0042D, hd * 0.36D, hw * 0.84D,
                     alive ? 0xFFF8F0D8 : 0xFF8C949E);
         }
 
@@ -252,161 +251,21 @@ final class FolioTableRenderer {
         }
     }
 
-    /** Renders the 4 classic Sanguosha horizontal equipment bar slots on the left of the hero card. */
-    private static void renderEquipmentColumn(CardTableRenderer.Mesh m, TextRenderer tr,
-                                              FolioSyncSnapshot.PublicSeat ps, int seat,
-                                              boolean alive, double worldTime) {
-        double gx = FolioWorldProjector.GEAR_X;
-        double gw = FolioWorldProjector.GEAR_W;
-        double gd = FolioWorldProjector.GEAR_D;
-
-        for (int slot = 0; slot < FolioWorldProjector.GEAR_Z.length; slot++) {
-            double gz = FolioWorldProjector.GEAR_Z[slot];
-            FolioSyncSnapshot.CardEntry card = alive ? FolioWorldProjector.gearInVisualSlot(ps, slot) : null;
-
-            m.texture("grain");
-            if (card == null) {
-                // Clean recessed empty Sanguosha equipment strip slot
-                m.top(gx, 0.9882D, gz, gw, gd, 0x35424F);
-                m.top(gx, 0.9887D, gz, gw - 0.012D, gd - 0.012D, 0x111A24);
-                continue;
-            }
-
-            int oreRgb = FolioClient.oreColor(card.ore());
-            FolioId kind = card.kindId();
-            boolean isTotem = kind != null && kind.equals(Card.TOTEM);
-
-            if (isTotem) {
-                // Golden glowing pedestal halo in Slot 3 + levitating Totem bar above!
-                m.top(gx, 0.9885D, gz, gw + 0.008D, gd + 0.008D, BRASS);
-                m.top(gx, 0.9890D, gz, gw - 0.008D, gd - 0.008D, 0x263B2C);
-
-                double hoverY = 1.042D + 0.018D * Math.sin(worldTime * 0.14D + seat);
-                m.matrices.push();
-                m.matrices.translate(gx, hoverY, gz);
-                m.matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) (0.09D * Math.sin(worldTime * 0.09D + seat))));
-                drawGearBarContent(m, tr, card, 0.0D, 0.0D, 0.0D, gw, gd, 0xFFE47A, 0x2C3F2C, oreRgb, true);
-                m.matrices.pop();
-            } else {
-                int rim = slot == 1 ? 0x62E2E2 : slot == 2 ? 0xD8B468 : 0xE2C070;
-                drawGearBarContent(m, tr, card, gx, 0.9892D, gz, gw, gd, rim, 0x1A2B36, oreRgb, false);
-            }
-        }
-    }
-
-    private static void drawGearBarContent(CardTableRenderer.Mesh m, TextRenderer tr,
-                                           FolioSyncSnapshot.CardEntry card,
-                                           double cx, double y, double cz,
-                                           double w, double d,
-                                           int rimRgb, int bodyRgb, int oreRgb, boolean noCull) {
-        m.texture("grain");
-        // Metallic beveled frame + dark slate card bar body
-        m.top(cx, y, cz, w, d, rimRgb);
-        m.top(cx, y + 0.0008D, cz, w - 0.014D, d - 0.012D, bodyRgb);
-        // Left vertical ore accent stripe
-        double stripW = 0.030D;
-        m.top(cx - w * 0.5D + 0.007D + stripW * 0.5D, y + 0.0014D, cz, stripW, d - 0.014D, oreRgb);
-
-        // Square miniature 3B card art thumbnail
-        double iconSize = d - 0.014D;
-        double iconX = cx - w * 0.5D + 0.044D + iconSize * 0.5D;
-        Identifier artTex = FolioCardTextures.rawCardArt(card.kindId());
-        if (noCull) m.textureIdNoCull(artTex);
-        else m.textureId(artTex);
-        m.top(iconX, y + 0.0018D, cz, iconSize, iconSize, 0xFFFFFF);
-
-        // Right-side miniature ore crystal badge
-        double badgeSize = 0.044D;
-        double badgeX = cx + w * 0.5D - 0.012D - badgeSize * 0.5D;
-        Identifier oreTex = FolioCardTextures.oreBadge(card.ore());
-        if (noCull) m.textureIdNoCull(oreTex);
-        else m.textureId(oreTex);
-        m.top(badgeX, y + 0.0018D, cz, badgeSize, badgeSize, 0xFFFFFF);
-
-        // Crisp readable short name right on the horizontal gear strip
-        if (tr != null) {
-            String shortName = FolioClient.cardName(card.kindIndex);
-            double textLeft = iconX + iconSize * 0.5D + 0.012D;
-            double textRight = badgeX - badgeSize * 0.5D - 0.010D;
-            double textCenterX = (textLeft + textRight) * 0.5D;
-            double maxW = Math.max(0.08D, textRight - textLeft);
-            drawFlatLabel(m, tr, shortName, textCenterX, y + 0.0032D, cz, maxW, 0xFFF5FAFF);
-        }
-    }
-
-    /** Renders the independent Judge / Delayed Status Zone strictly separate from Equipment. */
-    private static void renderStatusColumn(CardTableRenderer.Mesh m, TextRenderer tr,
-                                           FolioSyncSnapshot.PublicSeat ps, int seat,
-                                           boolean alive, double worldTime, double pulse) {
-        double sx = FolioWorldProjector.STATUS_X;
-        double zoneW = FolioWorldProjector.STATUS_W + 0.022D;
-        double zoneD = 0.40D;
-
-        // Distinct obsidian-violet judge zone frame
-        m.texture("grain");
-        boolean hasAny = alive && !ps.status.isEmpty();
-        int borderCol = hasAny ? blend(0x7C44B8, 0xC884FF, pulse) : 0x3D2E54;
-        m.top(sx, 0.9882D, FolioWorldProjector.SEAT_ZONE_Z, zoneW, zoneD, borderCol);
-        m.top(sx, 0.9888D, FolioWorldProjector.SEAT_ZONE_Z, zoneW - 0.014D, zoneD - 0.014D, 0x181126);
-
-        if (!alive) return;
-        List<FolioSyncSnapshot.CardEntry> status = ps.status;
-        boolean hasStorm = false;
-
-        for (int idx = 0; idx < Math.min(FolioWorldProjector.STATUS_Z.length, status.size()); idx++) {
-            FolioSyncSnapshot.CardEntry card = status.get(idx);
-            double cz = FolioWorldProjector.STATUS_Z[idx];
-            FolioId kind = card.kindId();
-            boolean isStorm = kind != null && kind.equals(Card.STORM);
-            boolean isWeb = kind != null && kind.equals(Card.WEB);
-            if (isStorm) hasStorm = true;
-
-            int cardRim = isStorm ? blend(0xD8A828, 0xFFF098, pulse)
-                    : isWeb ? 0xD2E0EC : 0x8AC448;
-
-            m.texture("grain");
-            m.top(sx, 0.9895D, cz, FolioWorldProjector.STATUS_W, FolioWorldProjector.STATUS_D, cardRim);
-            m.textureId(FolioCardTextures.rawCardArt(kind));
-            m.top(sx, 0.9904D, cz, FolioWorldProjector.STATUS_W - 0.014D, FolioWorldProjector.STATUS_D - 0.014D, 0xFFFFFF);
-
-            if (tr != null) {
-                // Tiny crisp badge over lower strip of status slot
-                m.texture("grain");
-                m.top(sx, 0.9910D, cz + 0.026D, FolioWorldProjector.STATUS_W - 0.016D, 0.036D, 0x140E20);
-                String shortLabel = FolioClient.cardShortName(card.kindIndex);
-                drawFlatLabel(m, tr, shortLabel, sx, 0.9922D, cz + 0.026D,
-                        FolioWorldProjector.STATUS_W - 0.024D, isStorm ? 0xFFFFE67A : 0xFFF2E2FF);
-            }
-        }
-
-        // Hovering miniature dark storm cloud above any seat carrying STORM
-        if (hasStorm) {
-            renderMiniStormCloud(m, sx, 1.24D + 0.022D * Math.sin(worldTime * 0.14D + seat),
-                    FolioWorldProjector.SEAT_ZONE_Z, worldTime, seat);
-        }
-    }
-
-    private static void renderMiniStormCloud(CardTableRenderer.Mesh m, double x, double y, double z,
-                                             double worldTime, int seat) {
-        m.texture("grain");
+    private static void renderSlot(CardTableRenderer.Mesh m, TextRenderer tr, FolioSyncSnapshot.CardEntry card,
+                                   boolean gear, int index, boolean alive) {
+        if (card == null) return;
+        double w = FolioWorldProjector.CARD_W;
+        double d = FolioWorldProjector.CARD_D;
         m.matrices.push();
-        m.matrices.translate(x, y, z);
-        m.matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) (worldTime * 0.03D + seat)));
-        // Layered blocky Minecraft cloud puffs
-        m.box(0.0D, 0.0D, 0.0D, 0.17D, 0.055D, 0.13D, 0x3A4154);
-        m.box(-0.06D, 0.012D, 0.02D, 0.10D, 0.048D, 0.095D, 0x4C546B);
-        m.box(0.06D, 0.016D, -0.02D, 0.10D, 0.050D, 0.095D, 0x2F3547);
-        // Periodic warm golden lightning glint underneath cloud
-        double flash = Math.pow(Math.max(0.0D, Math.sin(worldTime * 0.36D + seat * 1.7D)), 12.0D);
-        if (flash > 0.25D) {
-            int sparkCol = blend(0x6CE6FF, 0xFFF08A, flash);
-            m.box(0.0D, -0.024D, 0.0D, 0.026D, 0.028D, 0.026D, sparkCol);
-            m.box(0.014D, -0.048D, 0.010D, 0.018D, 0.028D, 0.018D, sparkCol);
-        }
+        m.matrices.translate(FolioWorldProjector.slotX(gear, index), FolioWorldProjector.TABLE_SURFACE_Y,
+                FolioWorldProjector.slotZ(index));
+        m.matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
+        m.textureId(FolioCardTextures.face(card.kindIndex, card.oreIndex));
+        m.top(0, 0, 0, w, d, alive ? 0xFFFFFF : 0x8C949E);
+        drawFlatLabel(m, tr, FolioClient.cardShortName(card.kindIndex), 0, 0.001D, d * 0.36D, w * 0.8D, 0xFFFFEBCD);
         m.matrices.pop();
     }
 
-    /** Draws crisp flat text flush with the tabletop surface, oriented with card artwork UVs. */
     private static void drawFlatLabel(CardTableRenderer.Mesh m, TextRenderer tr, String text,
                                       double x, double y, double z, double maxWorldW, int argb) {
         if (tr == null || text == null || text.isEmpty()) return;

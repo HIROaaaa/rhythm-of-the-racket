@@ -162,6 +162,7 @@ public class MahjongTablePartBlock extends Block {
     public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
         if (!world.isClient && !MahjongTableBlock.isClearing()) {
             BlockPos center = centerPosOf(pos, state);
+            MahjongTableBlock.announceForfeit(world, center, player);
             boolean drop = player != null && !player.isCreative();
             MahjongTableBlock.clearEntireTableFromPart(world, center, pos, drop);
         }

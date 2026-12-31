@@ -1,6 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
-import io.github.hiroaaaa.ballsports.BallSportsMod;
+import io.github.hiroaaaa.ballsports.card.FolioCatalog;
 import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
 import io.github.hiroaaaa.ballsports.folios.Card;
 import io.github.hiroaaaa.ballsports.folios.MatchConfig;
@@ -8,7 +8,6 @@ import io.github.hiroaaaa.ballsports.folios.api.FolioId;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import net.minecraft.client.MinecraftClient;
@@ -18,76 +17,51 @@ import net.minecraft.resource.Resource;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 
-/**
- * Layered 256x384 PNG texture loader &amp; dynamic compositor for Spirit Folios (Phase 3B).
- *
- * <p>Composites text-free card illustrations ({@code textures/folios/cards/*.png}),
- * category-specific ornate frames ({@code textures/folios/frames/frame_*.png}),
- * and 64x64 ore crystal badges ({@code textures/folios/ores/*.png}) into cached GPU textures
- * shared seamlessly across 2D handheld fans, 3D tabletop cards, draft selection cards, and
- * bottom-right detail popups. Also composites 3B double-gold-frame creature portraits
- * ({@code textures/folios/creatures/*.png}) with red/blue/neutral team frames.</p>
- */
-final class FolioCardTextures {
+/** Cached nearest-neighbour composites. UVs use vanilla model pixels, scaled to the pack width. */
+public final class FolioCardTextures {
     static final int TEX_W = 256;
     static final int TEX_H = 384;
-    static final int ORE_SIZE = 64;
-
-    private static final Identifier CARD_BACK = BallSportsMod.id("textures/folios/frames/card_back.png");
-    private static final Identifier FRAME_BASIC = BallSportsMod.id("textures/folios/frames/frame_basic.png");
-    private static final Identifier FRAME_ITEM = BallSportsMod.id("textures/folios/frames/frame_item.png");
-    private static final Identifier FRAME_GEAR = BallSportsMod.id("textures/folios/frames/frame_gear.png");
-    private static final Identifier FRAME_STATUS = BallSportsMod.id("textures/folios/frames/frame_status.png");
-    private static final Identifier FRAME_CREATURE_RED = BallSportsMod.id("textures/folios/frames/frame_creature_red.png");
-    private static final Identifier FRAME_CREATURE_BLUE = BallSportsMod.id("textures/folios/frames/frame_creature_blue.png");
-    private static final Identifier FRAME_CREATURE_NEUTRAL = BallSportsMod.id("textures/folios/frames/frame_creature_neutral.png");
 
     private static ResourceManager lastResourceManager;
-    private static Identifier fallbackBackId;
+    private static Identifier backId;
     private static final Map<Integer, Identifier> FACES = new HashMap<Integer, Identifier>();
     private static final Map<Integer, Identifier> CREATURES = new HashMap<Integer, Identifier>();
 
     private FolioCardTextures() {
     }
 
+    public static void invalidate() {
+        lastResourceManager = null;
+    }
+
     private static void checkResourceReload(MinecraftClient mc) {
-        if (mc == null) return;
         ResourceManager rm = mc.getResourceManager();
-        if (rm != lastResourceManager) {
-            lastResourceManager = rm;
-            FACES.clear();
-            CREATURES.clear();
-            fallbackBackId = null;
-        }
+        if (rm == lastResourceManager) return;
+        lastResourceManager = rm;
+        for (Identifier id : FACES.values()) mc.getTextureManager().destroyTexture(id);
+        for (Identifier id : CREATURES.values()) mc.getTextureManager().destroyTexture(id);
+        if (backId != null) mc.getTextureManager().destroyTexture(backId);
+        FACES.clear();
+        CREATURES.clear();
+        backId = null;
     }
 
     static Identifier back() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        checkResourceReload(mc);
-        if (mc != null && mc.getResourceManager().getResource(CARD_BACK).isPresent()) {
-            return CARD_BACK;
+        checkResourceReload(MinecraftClient.getInstance());
+        if (backId == null) {
+            NativeImage img = frame(0x153835, 0xDAA952);
+            icon(img, FolioCatalog.DIMENSION, 48, 112, 10, 0xFFFFFF);
+            backId = register("folio_back", img);
         }
-        if (fallbackBackId != null) return fallbackBackId;
-        NativeImage img = new NativeImage(TEX_W, TEX_H, false);
-        fill(img, 0, 0, TEX_W, TEX_H, abgr(0xFF153835));
-        border(img, 4, 4, TEX_W - 8, TEX_H - 8, 4, abgr(0xFFDAA952));
-        fallbackBackId = register("folio_back_fb", img);
-        return fallbackBackId;
+        return backId;
+    }
+
+    static Identifier vanilla(String stem) {
+        return Identifier.ofVanilla("textures/" + stem + ".png");
     }
 
     static Identifier oreBadge(Card.Ore ore) {
-        Card.Ore safe = ore == null ? Card.Ore.EMERALD : ore;
-        return BallSportsMod.id("textures/folios/ores/" + safe.name().toLowerCase(Locale.ROOT) + ".png");
-    }
-
-    static Identifier rawCardArt(FolioId kind) {
-        if (kind == null) return CARD_BACK;
-        return BallSportsMod.id("textures/folios/cards/" + kind.path + ".png");
-    }
-
-    static Identifier rawCreatureArt(MatchConfig.Trait trait) {
-        if (trait == null || trait == MatchConfig.Trait.NONE) return CARD_BACK;
-        return BallSportsMod.id("textures/folios/creatures/" + trait.name().toLowerCase(Locale.ROOT) + ".png");
+        return vanilla(FolioCatalog.ore(ore));
     }
 
     static Identifier face(int kindIndex, int oreIndex) {
@@ -103,18 +77,12 @@ final class FolioCardTextures {
 
         FolioId kind = FolioSyncSnapshot.kindByIndex(kindIndex);
         Card.Ore ore = Card.Ore.values()[safeOre];
-        NativeImage composite = compositeCard(mc, kind, ore);
-        Identifier registered = register("folio_3b_card_" + kindIndex + "_" + safeOre, composite);
+        NativeImage composite = compositeCard(kind, ore);
+        Identifier registered = register("folio_card_" + kindIndex + "_" + safeOre, composite);
         FACES.put(key, registered);
         return registered;
     }
 
-    /**
-     * Returns the composited 256x384 creature portrait with 3B ornate double-layer golden frame.
-     *
-     * @param trait starter creature
-     * @param team  {@code 0} for red team shimmer, {@code 1} for blue team shimmer, {@code -1} for neutral draft
-     */
     static Identifier creature(MatchConfig.Trait trait, int team) {
         if (trait == null || trait == MatchConfig.Trait.NONE) {
             return back();
@@ -126,74 +94,112 @@ final class FolioCardTextures {
         Identifier existing = CREATURES.get(key);
         if (existing != null) return existing;
 
-        NativeImage composite = compositeCreature(mc, trait, teamKey);
-        Identifier registered = register("folio_3b_mob_" + trait.ordinal() + "_" + teamKey, composite);
+        NativeImage composite = compositeCreature(trait, teamKey);
+        Identifier registered = register("folio_mob_" + trait.ordinal() + "_" + teamKey, composite);
         CREATURES.put(key, registered);
         return registered;
     }
 
-    private static NativeImage compositeCard(MinecraftClient mc, FolioId kind, Card.Ore ore) {
-        NativeImage base = loadPng(mc, rawCardArt(kind));
-        if (base == null || base.getWidth() != TEX_W || base.getHeight() != TEX_H) {
-            if (base != null) base.close();
-            base = buildFallbackCard(kind, ore);
-        }
-        Identifier frameId = frameForKind(kind);
-        NativeImage frame = loadPng(mc, frameId);
-        if (frame != null) {
-            try {
-                alphaCompositeSameSize(base, frame);
-            } finally {
-                frame.close();
-            }
-        }
-        NativeImage badge = loadPng(mc, oreBadge(ore));
-        if (badge != null) {
-            try {
-                // Place crisp 32x32 ore gem centered inside the frame's top-left diamond socket (28, 32)
-                alphaCompositeScaled(base, badge, 12, 16, 32, 32);
-            } finally {
-                badge.close();
-            }
-        }
-        return base;
+    private static NativeImage frame(int background, int rim) {
+        NativeImage img = new NativeImage(TEX_W, TEX_H, false);
+        fill(img, 0, 0, TEX_W, TEX_H, abgr(0xFF000000 | background));
+        border(img, 0, 0, TEX_W, TEX_H, 8, abgr(0xFF181721));
+        border(img, 9, 9, 238, 366, 5, abgr(0xFF000000 | rim));
+        border(img, 20, 20, 216, 344, 2, abgr(0xFF000000 | rim));
+        fill(img, 22, 296, 212, 66, abgr(0xFF242031));
+        fill(img, 22, 296, 212, 3, abgr(0xFF000000 | rim));
+        return img;
     }
 
-    private static NativeImage compositeCreature(MinecraftClient mc, MatchConfig.Trait trait, int teamKey) {
-        NativeImage base = loadPng(mc, rawCreatureArt(trait));
-        if (base == null || base.getWidth() != TEX_W || base.getHeight() != TEX_H) {
-            if (base != null) base.close();
-            base = new NativeImage(TEX_W, TEX_H, false);
-            int bg = teamKey == 0 ? 0xFF42181E : teamKey == 1 ? 0xFF182A44 : 0xFF22303A;
-            fill(base, 0, 0, TEX_W, TEX_H, abgr(bg));
-        }
-        Identifier frameId = teamKey == 0 ? FRAME_CREATURE_RED
-                : teamKey == 1 ? FRAME_CREATURE_BLUE : FRAME_CREATURE_NEUTRAL;
-        NativeImage frame = loadPng(mc, frameId);
-        if (frame != null) {
-            try {
-                alphaCompositeSameSize(base, frame);
-            } finally {
-                frame.close();
+    private static NativeImage compositeCard(FolioId kind, Card.Ore ore) {
+        String cat = FolioCatalog.category(kind);
+        NativeImage img = "basic".equals(cat) ? frame(0xEAD8AF, 0x805432)
+                : "gear".equals(cat) ? frame(0x374456, 0xF5CC70)
+                : "status".equals(cat) ? frame(0x302544, 0xCB9BF2) : frame(0xC1D2CB, 0x365656);
+        String path = FolioCatalog.art(kind);
+        if (kind.equals(Card.BLOCK)) {
+            crop(img, path, 64, 1, 1, 12, 22, 68, 64, 10);
+        } else if (kind.equals(Card.CHEST)) {
+            crop(img, path, 64, 14, 14, 14, 5, 30, 70, 14);
+            crop(img, path, 64, 14, 33, 14, 10, 30, 140, 14);
+            crop(img, path, 64, 1, 1, 2, 4, 114, 112, 14);
+        } else if (kind.equals(Card.HORSE)) {
+            crop(img, path, 64, 7, 20, 6, 5, 38, 75, 30);
+            crop(img, path, 64, 5, 30, 4, 5, 68, 135, 30);
+        } else if (kind.equals(Card.CAMEL)) {
+            crop(img, path, 128, 28, 7, 7, 10, 58, 70, 20);
+            crop(img, path, 128, 56, 6, 5, 5, 78, 142, 20);
+        } else {
+            if ("item/potion".equals(path)) {
+                int tint = kind.equals(Card.HARM) ? 0x65258F : kind.equals(Card.HEALING) ? 0xFA2839 : 0xB1CF30;
+                icon(img, FolioCatalog.LIQUID, 24, 72, 13, tint);
             }
+            icon(img, path, 24, 72, 13, 0xFFFFFF);
         }
-        return base;
+        icon(img, FolioCatalog.ore(ore), 24, 24, 3, 0xFFFFFF);
+        return img;
     }
 
-    private static Identifier frameForKind(FolioId kind) {
-        if (kind == null) return FRAME_BASIC;
-        if (kind.equals(Card.ATTACK) || kind.equals(Card.BLOCK) || kind.equals(Card.APPLE)) {
-            return FRAME_BASIC;
+    private static NativeImage compositeCreature(MatchConfig.Trait trait, int team) {
+        NativeImage img = frame(team == 0 ? 0x702932 : team == 1 ? 0x204774 : 0x294249, 0xF8CD72);
+        String path = FolioCatalog.portrait(trait);
+        switch (trait) {
+            case WARDEN:
+                crop(img, path, 128, 10, 42, 16, 16, 32, 72, 12);
+                break;
+            case WITCH:
+                crop(img, path, 64, 8, 8, 8, 10, 72, 126, 14);
+                crop(img, path, 64, 26, 2, 2, 4, 114, 210, 14);
+                crop(img, path, 64, 10, 74, 10, 2, 58, 108, 14);
+                crop(img, path, 64, 7, 83, 7, 4, 79, 60, 14);
+                crop(img, path, 64, 4, 91, 4, 4, 86, 28, 10);
+                break;
+            case VILLAGER:
+            case GOLEM:
+                int size = trait == MatchConfig.Trait.GOLEM ? 128 : 64;
+                crop(img, path, size, 8, 8, 8, 10, 48, 54, 20);
+                crop(img, path, size, 26, 2, 2, 4, 108, 174, 20);
+                break;
+            default:
+                crop(img, path, 64, 8, 8, 8, 8, 32, 64, 24);
+                if (trait == MatchConfig.Trait.ENDERMAN) {
+                    crop(img, FolioCatalog.EYES, 64, 8, 8, 8, 8, 32, 64, 24);
+                }
         }
-        if (kind.equals(Card.WEB) || kind.equals(Card.HUNGER) || kind.equals(Card.STORM)) {
-            return FRAME_STATUS;
+        return img;
+    }
+
+    private static void icon(NativeImage dst, String path, int x, int y, int scale, int tint) {
+        blit(dst, path, 16, 0, 0, 16, 16, x, y, scale, tint);
+    }
+
+    private static void crop(NativeImage dst, String path, int size, int u, int v, int w, int h,
+                             int x, int y, int scale) {
+        blit(dst, path, size, u, v, w, h, x, y, scale, 0xFFFFFF);
+    }
+
+    private static void blit(NativeImage dst, String path, int size, int u, int v, int w, int h,
+                             int x, int y, int scale, int tint) {
+        try (NativeImage src = loadPng(MinecraftClient.getInstance(), vanilla(path))) {
+            if (src == null) return;
+            int width = src.getWidth();
+            for (int j = 0; j < h * scale; j++) {
+                int sy = ((v * scale + j) * width) / (scale * size);
+                if (sy >= src.getHeight()) break;
+                for (int i = 0; i < w * scale; i++) {
+                    int sx = ((u * scale + i) * width) / (scale * size);
+                    int pixel = src.getColor(sx, sy);
+                    if ((pixel >>> 24) == 0) continue;
+                    if (tint != 0xFFFFFF) {
+                        int r = (pixel & 255) * (tint >> 16) / 255;
+                        int g = ((pixel >> 8) & 255) * ((tint >> 8) & 255) / 255;
+                        int b = ((pixel >> 16) & 255) * (tint & 255) / 255;
+                        pixel = (pixel & 0xFF000000) | (b << 16) | (g << 8) | r;
+                    }
+                    dst.setColor(x + i, y + j, blendAbgr(dst.getColor(x + i, y + j), pixel));
+                }
+            }
         }
-        if (kind.equals(Card.CROSSBOW) || kind.equals(Card.SWORD) || kind.equals(Card.TRIDENT)
-                || kind.equals(Card.PLATE) || kind.equals(Card.TOTEM)
-                || kind.equals(Card.HORSE) || kind.equals(Card.CAMEL)) {
-            return FRAME_GEAR;
-        }
-        return FRAME_ITEM;
     }
 
     private static NativeImage loadPng(MinecraftClient mc, Identifier id) {
@@ -206,48 +212,6 @@ final class FolioCardTextures {
             }
         } catch (IOException ignored) {
             return null;
-        }
-    }
-
-    private static void alphaCompositeSameSize(NativeImage dst, NativeImage src) {
-        int w = Math.min(dst.getWidth(), src.getWidth());
-        int h = Math.min(dst.getHeight(), src.getHeight());
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                int s = src.getColor(x, y);
-                int sa = (s >>> 24) & 0xFF;
-                if (sa == 0) continue;
-                if (sa == 255) {
-                    dst.setColor(x, y, s);
-                } else {
-                    dst.setColor(x, y, blendAbgr(dst.getColor(x, y), s));
-                }
-            }
-        }
-    }
-
-    private static void alphaCompositeScaled(NativeImage dst, NativeImage src, int dx, int dy, int dw, int dh) {
-        int sw = src.getWidth();
-        int sh = src.getHeight();
-        int tw = dst.getWidth();
-        int th = dst.getHeight();
-        for (int y = 0; y < dh; y++) {
-            int py = dy + y;
-            if (py < 0 || py >= th) continue;
-            int sy = Math.min(sh - 1, (y * sh) / Math.max(1, dh));
-            for (int x = 0; x < dw; x++) {
-                int px = dx + x;
-                if (px < 0 || px >= tw) continue;
-                int sx = Math.min(sw - 1, (x * sw) / Math.max(1, dw));
-                int s = src.getColor(sx, sy);
-                int sa = (s >>> 24) & 0xFF;
-                if (sa == 0) continue;
-                if (sa == 255) {
-                    dst.setColor(px, py, s);
-                } else {
-                    dst.setColor(px, py, blendAbgr(dst.getColor(px, py), s));
-                }
-            }
         }
     }
 
@@ -268,19 +232,11 @@ final class FolioCardTextures {
         return (a << 24) | (b << 16) | (g << 8) | r;
     }
 
-    private static NativeImage buildFallbackCard(FolioId kind, Card.Ore ore) {
-        NativeImage img = new NativeImage(TEX_W, TEX_H, false);
-        int baseRgb = FolioClient.cardTint(kind);
-        int oreRgb = FolioClient.oreColor(ore);
-        fill(img, 0, 0, TEX_W, TEX_H, abgr(0xFF000000 | baseRgb));
-        border(img, 4, 4, TEX_W - 8, TEX_H - 8, 4, abgr(0xFFDAA952));
-        border(img, 14, 18, TEX_W - 28, 224, 2, abgr(0xFF000000 | oreRgb));
-        return img;
-    }
-
     private static Identifier register(String name, NativeImage img) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        return mc.getTextureManager().registerDynamicTexture(name, new NativeImageBackedTexture(img));
+        NativeImageBackedTexture texture = new NativeImageBackedTexture(img);
+        texture.setFilter(false, false);
+        return mc.getTextureManager().registerDynamicTexture(name, texture);
     }
 
     private static int abgr(int argb) {

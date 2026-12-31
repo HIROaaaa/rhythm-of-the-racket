@@ -17,7 +17,7 @@ public final class WageringMatchSettlement {
         MULTIPLAYER_WIN_ALL,
         AI_WIN_CONFISCATED,
         TIE_REFUND,
-        ABORTED_REFUND
+        ABORTED_FORFEIT
     }
 
     private final Outcome outcome;

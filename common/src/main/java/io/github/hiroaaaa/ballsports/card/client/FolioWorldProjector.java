@@ -26,31 +26,29 @@ import org.joml.Vector3f;
  *
  * <p>Shared by {@link FolioHudRenderer} (overhead floating plaques), {@link FolioTableRenderer}
  * (exact 3D personal card zone coordinates), and {@link FolioActionScreen} (mouse hover details,
- * click-to-target, and glowing Bezier arrow magnetic snap onto 3D hero cards &amp; overhead plaques).</p>
+ * drag targeting, and glowing Bezier arrow magnetic snap onto 3D hero cards &amp; overhead plaques).</p>
  */
 final class FolioWorldProjector {
-    // --- Shared Sanguosha-style seat-local coordinates (tabletop surface y ~= 0.99) ---
-    static final double SEAT_ZONE_Z = -0.68D;
-    static final double SEAT_ZONE_W = 1.04D;
-    static final double SEAT_ZONE_D = 0.44D;
-
-    /** Core hero / creature card (0.26 x 0.39) in seat-local XZ. */
-    static final double HERO_X = 0.14D;
-    static final double HERO_Z = -0.68D;
+    // Local -Z points out towards the seat. Keep adjacent mats disjoint at the corners.
+    static final double SEAT_ZONE_Z = -0.71D;
+    static final double SEAT_ZONE_W = 0.94D;
+    static final double SEAT_ZONE_D = 0.46D;
+    static final double HERO_X = 0;
+    static final double HERO_Z = SEAT_ZONE_Z;
     static final double HERO_W = 0.26D;
     static final double HERO_D = 0.39D;
+    static final double GEAR_X = 0.30D;
+    static final double STATUS_X = -GEAR_X;
+    static final double CARD_W = 0.132D;
+    static final double CARD_D = 1.5D * CARD_W;
 
-    /** Left-side Sanguosha 4-slot horizontal equipment bar column. */
-    static final double GEAR_X = -0.245D;
-    static final double GEAR_W = 0.44D;
-    static final double GEAR_D = 0.084D;
-    static final double[] GEAR_Z = { -0.822D, -0.728D, -0.634D, -0.540D };
+    static double slotX(boolean gear, int index) {
+        return (gear ? GEAR_X : STATUS_X) + (index % 2 == 0 ? 0.075D : -0.075D);
+    }
 
-    /** Right-side independent judge / delayed status column (Web / Hunger / Storm). */
-    static final double STATUS_X = 0.40D;
-    static final double STATUS_W = 0.18D;
-    static final double STATUS_D = 0.114D;
-    static final double[] STATUS_Z = { -0.805D, -0.680D, -0.555D };
+    static double slotZ(int index) {
+        return SEAT_ZONE_Z + (index < 2 ? 0.105D : -0.105D);
+    }
 
     static final double TABLE_SURFACE_Y = 0.992D;
 
@@ -69,7 +67,7 @@ final class FolioWorldProjector {
     }
 
     enum PickPart {
-        NONE, HERO_CARD, GEAR_STRIP, STATUS_CARD, SEAT_ZONE
+        NONE, HERO_CARD, GEAR_CARD, STATUS_CARD, SEAT_ZONE
     }
 
     static final class TablePick {
@@ -172,7 +170,7 @@ final class FolioWorldProjector {
         return tableLocalToWorld(table, tx, 1.88D, tz);
     }
 
-    private static LivingEntity findSeatedEntity(MinecraftClient mc, CardTableBlockEntity table, int seat) {
+    static LivingEntity findSeatedEntity(MinecraftClient mc, CardTableBlockEntity table, int seat) {
         if (mc == null || mc.world == null || table == null) return null;
         UUID occ = table.occupant(seat);
         if (occ == null) return null;
@@ -184,6 +182,30 @@ final class FolioWorldProjector {
         List<LivingEntity> list = LoadedArea.entities(mc.world, LivingEntity.class, search,
                 e -> e != null && occ.equals(e.getUuid()));
         return list.isEmpty() ? null : list.get(0);
+    }
+
+    static double bodyDistance(Box box, Vec3d origin, Vec3d end) {
+        if (box.contains(origin)) return Double.POSITIVE_INFINITY;
+        Vec3d hit = box.raycast(origin, end).orElse(null);
+        return hit == null ? Double.POSITIVE_INFINITY : hit.squaredDistanceTo(origin);
+    }
+
+    static int pickBody(MinecraftClient mc, CardTableBlockEntity table, double mx, double my, int mask) {
+        Vec3d origin = mc.gameRenderer.getCamera().getPos();
+        Vec3d end = origin.add(TableTopDownCamera.cursorRay(mc, mx, my).multiply(14));
+        double closest = Double.POSITIVE_INFINITY;
+        int picked = -1;
+        for (int seat = 0; seat < 4; seat++) {
+            if ((mask & (1 << seat)) == 0) continue;
+            LivingEntity rider = findSeatedEntity(mc, table, seat);
+            if (rider == null) continue;
+            double distance = bodyDistance(rider.getBoundingBox(), origin, end);
+            if (distance < closest) {
+                closest = distance;
+                picked = seat;
+            }
+        }
+        return picked;
     }
 
     /** Projects a world coordinate into scaled Minecraft GUI pixels using live camera &amp; FOV. */
@@ -227,7 +249,7 @@ final class FolioWorldProjector {
 
     /**
      * Raycasts mouse coordinates onto the 3D tabletop Sanguosha zones (works identically in first-person
-     * and {@code U} top-down view) to pick a seat's Hero Card, Equipment Strip, Delayed Status Card, or Seat Zone.
+     * and {@code U} top-down view) to pick a seat's Hero Card, Equipment Card, Delayed Status Card, or Seat Zone.
      */
     static TablePick pickTableElement(MinecraftClient mc, CardTableBlockEntity table,
                                       FolioSyncSnapshot.PublicView pub, double mx, double my) {
@@ -275,24 +297,11 @@ final class FolioWorldProjector {
             if (Math.abs(sx - HERO_X) <= HERO_W * 0.54D && Math.abs(sz - HERO_Z) <= HERO_D * 0.52D) {
                 return new TablePick(seat, PickPart.HERO_CARD, -1, null);
             }
-            // 2. Check 4 Sanguosha Equipment Horizontal Strips
-            if (Math.abs(sx - GEAR_X) <= GEAR_W * 0.52D) {
-                for (int slot = 0; slot < GEAR_Z.length; slot++) {
-                    if (Math.abs(sz - GEAR_Z[slot]) <= GEAR_D * 0.54D) {
-                        FolioSyncSnapshot.CardEntry gear = gearInVisualSlot(ps, slot);
-                        if (gear != null) {
-                            return new TablePick(seat, PickPart.GEAR_STRIP, slot, gear);
-                        }
-                    }
-                }
-            }
-            // 3. Check 3 Delayed Status Slots
-            if (Math.abs(sx - STATUS_X) <= STATUS_W * 0.56D) {
-                for (int sIdx = 0; sIdx < STATUS_Z.length && sIdx < ps.status.size(); sIdx++) {
-                    if (Math.abs(sz - STATUS_Z[sIdx]) <= STATUS_D * 0.54D) {
-                        return new TablePick(seat, PickPart.STATUS_CARD, sIdx, ps.status.get(sIdx));
-                    }
-                }
+            boolean gear = sx > 0;
+            for (int slot = 0; slot < (gear ? 4 : Math.min(3, ps.status.size())); slot++) {
+                if (Math.abs(sx - slotX(gear, slot)) > CARD_W / 2 || Math.abs(sz - slotZ(slot)) > CARD_D / 2) continue;
+                FolioSyncSnapshot.CardEntry card = gear ? gearInVisualSlot(ps, slot) : ps.status.get(slot);
+                if (card != null) return new TablePick(seat, gear ? PickPart.GEAR_CARD : PickPart.STATUS_CARD, slot, card);
             }
             // 4. General seat personal board hit
             return new TablePick(seat, PickPart.SEAT_ZONE, -1, null);

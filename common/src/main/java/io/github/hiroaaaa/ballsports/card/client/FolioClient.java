@@ -27,6 +27,11 @@ import net.minecraft.util.math.BlockPos;
  * and seated maid card-holding / acting poses (compatible with YSM / GeckoLib / Bedrock).
  */
 public final class FolioClient {
+    private static Runnable codex;
+
+    public static void registerCodex(Runnable opener) { codex = opener; }
+    static void openCodex() { codex.run(); }
+
     private static BlockPos dismissedTable;
     private static long dismissedKey = Long.MIN_VALUE;
 
@@ -328,18 +333,8 @@ public final class FolioClient {
 
     static String cardCategoryLabel(FolioId kind) {
         if (kind == null) return "";
-        if (kind.equals(Card.ATTACK) || kind.equals(Card.BLOCK) || kind.equals(Card.APPLE)) {
-            return Text.translatable("folio.ballsports.cat.basic").getString();
-        }
-        if (kind.equals(Card.WEB) || kind.equals(Card.HUNGER) || kind.equals(Card.STORM)) {
-            return Text.translatable("folio.ballsports.cat.status").getString();
-        }
-        if (kind.equals(Card.CROSSBOW) || kind.equals(Card.SWORD) || kind.equals(Card.TRIDENT)
-                || kind.equals(Card.PLATE) || kind.equals(Card.TOTEM)
-                || kind.equals(Card.HORSE) || kind.equals(Card.CAMEL)) {
-            return Text.translatable("folio.ballsports.cat.gear").getString();
-        }
-        return Text.translatable("folio.ballsports.cat.item").getString();
+        return Text.translatable("folio.ballsports.cat." +
+                io.github.hiroaaaa.ballsports.card.FolioCatalog.category(kind)).getString();
     }
 
     static String traitName(MatchConfig.Trait trait) {

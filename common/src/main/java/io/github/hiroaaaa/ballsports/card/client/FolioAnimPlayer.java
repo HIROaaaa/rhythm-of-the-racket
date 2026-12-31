@@ -403,7 +403,9 @@ final class FolioAnimPlayer {
                 break;
             }
             case DIMENSION_SHIFT: {
-                // Table-wide portal wave expanding across the arena
+                m.textureId(FolioCardTextures.vanilla(io.github.hiroaaaa.ballsports.card.FolioCatalog.DIMENSION));
+                m.top(0, 1.19D, 0, 0.38D, 0.38D, 0xFFFFFF);
+                m.texture("grain");
                 int dimOrd = cue.targetMask;
                 int col = dimOrd == FolioContent.Dimension.NETHER.ordinal() ? 0xFF643A
                         : dimOrd == FolioContent.Dimension.END.ordinal() ? 0xC46EFF : 0x52E69E;
@@ -476,7 +478,7 @@ final class FolioAnimPlayer {
         }
     }
 
-    private static void drawGlowingRing3D(CardTableRenderer.Mesh m, double cx, double cy, double cz,
+    static void drawGlowingRing3D(CardTableRenderer.Mesh m, double cx, double cy, double cz,
                                           double radius, double thickness, int rgb) {
         if (thickness <= 0.004D || radius <= 0.01D) return;
         m.texture("grain");

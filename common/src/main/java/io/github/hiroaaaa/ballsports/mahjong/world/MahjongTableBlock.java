@@ -237,13 +237,38 @@ public class MahjongTableBlock extends BlockWithEntity {
             BlockEntity be = LoadedBlocks.entity(world, pos);
             if (be instanceof MahjongTableBlockEntity) {
                 MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
-                table.dropWageringPotOnBreak();
+                table.releaseWageringEscrow();
                 table.dismountAllSeats(true);
             }
             io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.removeTableSeats(world, pos);
             clearSurroundingParts(world, pos);
         }
         super.onStateReplaced(state, world, pos, newState, moved);
+    }
+
+    @Override
+    public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
+        announceForfeit(world, pos, player);
+        return super.onBreak(world, pos, state, player);
+    }
+
+    static void announceForfeit(World world, BlockPos center, PlayerEntity player) {
+        if (world.isClient || player == null) return;
+        BlockEntity be = LoadedBlocks.entity(world, center);
+        if (be instanceof MahjongTableBlockEntity) {
+            ((MahjongTableBlockEntity) be).announceForfeit(player);
+        }
+    }
+
+    public static boolean allowMining(World world, PlayerEntity player, BlockPos pos, BlockState state, BlockEntity be) {
+        if (state.isOf(ModBlocks.MAHJONG_TABLE_PART)) {
+            be = LoadedBlocks.entity(world, MahjongTablePartBlock.centerPosOf(pos, state));
+        }
+        if (!(be instanceof MahjongTableBlockEntity)) return true;
+        MahjongTableBlockEntity table = (MahjongTableBlockEntity) be;
+        if (!table.getWageringSession().blocksMining(player.isCreative())) return true;
+        player.sendMessage(net.minecraft.text.Text.translatable("message.ballsports.mahjong.locked"), true);
+        return false;
     }
 
     static boolean isClearing() {

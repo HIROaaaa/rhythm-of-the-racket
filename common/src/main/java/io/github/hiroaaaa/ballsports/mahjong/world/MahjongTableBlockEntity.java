@@ -1110,10 +1110,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
 
     private void setRuleConfig(C2SMahjongActionPacket packet) {
         boolean wagerActive = wageringSession.isMatchActive();
-        if (game.getPhase() == GamePhase.INIT && wagerActive) {
-            abortWageringMatch();
-            wagerActive = false;
-        }
+        // Reload may restore escrow before the hand. A settings packet cannot abort it.
+        if (game.getPhase() == GamePhase.INIT && wagerActive) return;
         boolean idleOrBetween = (game.getPhase() == GamePhase.INIT || game.isRoundOver());
         boolean allowMatchRuleChange = idleOrBetween && !wagerActive;
         AIDifficulty nextDiff = this.aiDifficulty;
@@ -3020,16 +3018,8 @@ public class MahjongTableBlockEntity extends BlockEntity {
         WageringMatchSettlement settlement = wageringSession.settleMatchIfCompleted(game.getScoresCopy());
         WageringMatchSettlement.Outcome outcome = settlement.getOutcome();
 
-        if (outcome == WageringMatchSettlement.Outcome.ABORTED_REFUND) {
-            for (int s = 0; s < 4; s++) {
-                if (wasActiveHuman[s] && !seatCopy[s].isEmpty()) {
-                    deliverItemsToSeat(s, seatCopy[s]);
-                }
-                wageringSeatUuids[s] = null;
-            }
-            lastWageringBanner = "对局已强制结束 · 已原样退还真实下注";
-            broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_force_ended_refund").formatted(Formatting.YELLOW));
-            playTableSound(SoundEvents.BLOCK_WOOD_PLACE, 0.80F, 0.95F);
+        if (outcome == WageringMatchSettlement.Outcome.ABORTED_FORFEIT) {
+            Arrays.fill(wageringSeatUuids, null);
             return;
         }
 
@@ -3224,76 +3214,34 @@ public class MahjongTableBlockEntity extends BlockEntity {
     }
 
     private void abortWageringMatch() {
-        closeAllWageringScreens();
-        boolean[] activeHuman = new boolean[4];
-        int activeHumanCount = 0;
-        @SuppressWarnings("unchecked")
-        List<ItemStack>[] realCopy = new List[4];
-        for (int s = 0; s < 4; s++) {
-            activeHuman[s] = (wageringSession.getSeatRole(s) == WageringSeatRole.HUMAN_ACTIVE);
-            if (activeHuman[s]) {
-                activeHumanCount++;
-            }
-            realCopy[s] = new ArrayList<ItemStack>(realSeatEscrow[s]);
-            realSeatEscrow[s].clear();
-        }
-        List<ItemStack> sharedCopy = new ArrayList<ItemStack>(realSharedPot);
-        realSharedPot.clear();
-        benchmarkDisplayStack = ItemStack.EMPTY;
-        wageringSession.abortMatch();
-
-        List<ItemStack> sharedRemainder = new ArrayList<ItemStack>();
-        if (!sharedCopy.isEmpty()) {
-            List<StackBucket> mergedShared = mergeEquivalentStacks(sharedCopy);
-            for (int i = 0; i < mergedShared.size(); i++) {
-                StackBucket b = mergedShared.get(i);
-                int per = activeHumanCount > 0 ? (b.totalCount / activeHumanCount) : 0;
-                int rem = activeHumanCount > 0 ? (b.totalCount % activeHumanCount) : b.totalCount;
-                if (per > 0) {
-                    for (int s = 0; s < 4; s++) {
-                        if (activeHuman[s]) {
-                            appendSplitCount(realCopy[s], b.template, per);
-                        }
-                    }
-                }
-                if (rem > 0) {
-                    appendSplitCount(sharedRemainder, b.template, rem);
-                }
-            }
-        }
-
-        for (int s = 0; s < 4; s++) {
-            if (activeHuman[s] && !realCopy[s].isEmpty()) {
-                deliverItemsToSeat(s, realCopy[s]);
-            }
-            wageringSeatUuids[s] = null;
-        }
-        if (!sharedRemainder.isEmpty()) {
-            giveOrDropItems(this.world, null, sharedRemainder, this.pos);
-        }
-        lastWageringBanner = "对局已强制结束 · 已原样退还真实下注";
-        broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_force_ended_refund").formatted(Formatting.YELLOW));
-        playTableSound(SoundEvents.BLOCK_WOOD_PLACE, 0.80F, 0.95F);
+        releaseWageringEscrow();
+        lastWageringBanner = "对局中止 · 押注已清除";
+        broadcastTableMessage(Text.translatable("message.ballsports.mahjong.wager_forfeit").formatted(Formatting.YELLOW));
         markDirtyAndSync(false, null);
     }
 
-    public void dropWageringPotOnBreak() {
-        if (this.world == null || this.world.isClient) {
-            return;
-        }
-        closeAllWageringScreens();
-        List<ItemStack> toDrop = drainAllRealEscrows();
-        wageringSession.abortMatch();
-        for (int s = 0; s < 4; s++) {
-            wageringSeatUuids[s] = null;
-        }
-        lastWageringBanner = "";
-        for (int i = 0; i < toDrop.size(); i++) {
-            ItemStack st = toDrop.get(i);
-            if (!st.isEmpty()) {
-                Block.dropStack(this.world, this.pos, st);
+    void announceForfeit(net.minecraft.entity.player.PlayerEntity player) {
+        if (!wageringSession.isMatchActive()) return;
+        for (UUID participant : wageringSeatUuids) {
+            if (player.getUuid().equals(participant)) {
+                broadcastTableMessage(Text.translatable("message.ballsports.mahjong.break_loss", player.getName()));
+                return;
             }
         }
+    }
+
+    public void releaseWageringEscrow() {
+        if (world == null || world.isClient) return;
+        closeAllWageringScreens();
+        // Decide before abortMatch resets matchActive, including pauses and rolled pots.
+        for (int s = 0; s < 4; s++) {
+            List<ItemStack> returned = wageringSession.drainOnRemoval(realSeatEscrow[s]);
+            if (!returned.isEmpty()) deliverItemsToSeat(s, returned);
+        }
+        realSharedPot.clear();
+        benchmarkDisplayStack = ItemStack.EMPTY;
+        Arrays.fill(wageringSeatUuids, null);
+        wageringSession.abortMatch();
     }
 
     private List<ItemStack> drainAllRealEscrows() {

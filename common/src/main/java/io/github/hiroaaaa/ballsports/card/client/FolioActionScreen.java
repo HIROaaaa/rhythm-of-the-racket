@@ -32,19 +32,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
 
-/**
- * Phase 3B interactive Spirit Folios screen featuring:
- * <ul>
- *   <li>Creature draft modal with 3B ornate portrait frames &amp; vanilla hearts;</li>
- *   <li>Enlarged (+28%) spring-damped curved hand fan with hover zoom/lift &amp; neighbor parting;</li>
- *   <li>Drag-to-play release zone (for self/gear/AOE cards) and glowing magnetic Bezier aiming
- *       arrow (for targeted cards/skills) snapping to both overhead floating plaques and 3D tabletop
- *       Sanguosha hero cards;</li>
- *   <li>Full click-to-select/click-target compatibility, right-click cancel, blank-area left-drag
- *       camera rotation, {@code U} top-down precision targeting, and top-layer ({@code z = 450})
- *       hover detail popups for hand cards, overhead plaques, and 3D hero/gear/status cards.</li>
- * </ul>
- */
+/** Only a completed drag can play a hand card. The server supplies all legal actions. */
 public final class FolioActionScreen extends Screen {
     private static final Action.Kind[] ACTIVE_SKILLS = {
         Action.Kind.XP_ENCHANT,
@@ -99,9 +87,7 @@ public final class FolioActionScreen extends Screen {
     private int lastWindowOrd = -99;
     private boolean lastSelecting;
     private Action.Kind mode;
-    private int selectedCard1 = -1;
-    private int selectedCard2 = -1;
-    private int targetFilterSeat = -1;
+    private int firstCost = -1;
     private int arrangeTakeCard = -1;
     private int fanOffset;
 
@@ -121,7 +107,8 @@ public final class FolioActionScreen extends Screen {
     private FolioHudRenderer.HudState lastHud;
     private final List<HitBox> previewHits = new ArrayList<HitBox>();
     private final List<HitBox> draftHits = new ArrayList<HitBox>();
-    private int selectableSeatMask;
+    private final List<Action> choices = new ArrayList<Action>();
+    private boolean skillPress;
 
     public FolioActionScreen(CardTableBlockEntity table) {
         super(Text.translatable("card.ballsports.spirit_folios"));
@@ -150,14 +137,15 @@ public final class FolioActionScreen extends Screen {
 
     private void resetSelection() {
         mode = null;
-        selectedCard1 = -1;
-        selectedCard2 = -1;
-        targetFilterSeat = -1;
+        firstCost = -1;
+        choices.clear();
         arrangeTakeCard = -1;
         cancelDrag();
     }
 
     private void cancelDrag() {
+        FolioClient.clearAimHighlight();
+        skillPress = false;
         pressCardId = -1;
         dragActive = false;
         dragCardId = -1;
@@ -219,56 +207,27 @@ public final class FolioActionScreen extends Screen {
 
     private void buildControls(FolioSyncSnapshot.PrivateView pv) {
         clearChildren();
-        selectableSeatMask = 0;
-        if (pv.selecting) {
-            return;
-        }
-        ResolverStack.Window win = pv.window();
-        if (win == null) return;
-
-        int barY = actionBarY();
-        int subY = barY - 22;
-
-        if (win == ResolverStack.Window.ARRANGE) {
-            if (arrangeTakeCard >= 0) {
-                List<Action> opts = new ArrayList<Action>();
-                for (Action a : pv.legal) {
-                    if (a.kind == Action.Kind.ARRANGE && a.card == arrangeTakeCard) {
-                        opts.add(a);
-                    }
-                }
-                addOptionRow(opts, subY, pv);
-                addRowButton(width / 2 - 42, barY, 84, Text.translatable("folio.ballsports.btn.cancel"), () -> {
-                    arrangeTakeCard = -1;
-                    clearAndInit();
-                });
-            }
-            return;
-        }
-
-        List<Action> pending = filteredPendingActions(pv);
-        Action singlePending = null;
-        if (hasActiveSubSelection()) {
-            for (Action a : pending) {
-                if (a.target >= 0 && a.target < 4) {
-                    selectableSeatMask |= (1 << a.target);
-                }
-            }
-            boolean needsSecondCard = needsMoreCards(pv);
-            if (!needsSecondCard && pending.size() == 1) {
-                singlePending = pending.get(0);
-            } else if (!needsSecondCard && pending.size() > 1) {
-                addOptionRow(pending, subY, pv);
-            }
-        }
-
         List<ButtonWidget> row = new ArrayList<ButtonWidget>();
-        if (singlePending != null) {
-            final Action confirm = singlePending;
-            String playLabel = Text.translatable("folio.ballsports.btn.confirm_play").getString();
-            row.add(makeBtn(Text.literal("▶ " + playLabel), () -> submit(confirm, pv.stateSeq)));
+        row.add(makeBtn(Text.translatable("folio.ballsports.codex"), FolioClient::openCodex));
+        ResolverStack.Window win = pv.window();
+        if (pv.selecting || win == null) {
+            placeColumn(row);
+            return;
         }
-
+        if (win == ResolverStack.Window.ARRANGE && arrangeTakeCard >= 0) {
+            for (Action a : pv.legal) {
+                if (a.kind == Action.Kind.ARRANGE && a.card == arrangeTakeCard) {
+                    row.add(makeBtn(Text.literal(describeAction(a, pv)), () -> submit(a, pv.stateSeq)));
+                }
+            }
+        }
+        if (!choices.isEmpty()) {
+            for (Action a : choices) {
+                row.add(makeBtn(Text.literal(describeAction(a, pv)), () -> submit(a, pv.stateSeq)));
+            }
+            placeColumn(row);
+            return;
+        }
         if (win == ResolverStack.Window.PLAY) {
             if (pv.hasLegalKind(Action.Kind.CRAFT)) {
                 boolean active = mode == Action.Kind.CRAFT;
@@ -281,7 +240,11 @@ public final class FolioActionScreen extends Screen {
                 Text label = Text.literal(active ? "▶ " : "").append(Text.literal(FolioClient.skillName(skill)));
                 row.add(makeBtn(label, () -> toggleMode(skill, pv)));
             }
-        } else {
+        } else if (win != ResolverStack.Window.ARRANGE) {
+            if (pv.hasLegalKind(Action.Kind.TELEPORT)) {
+                row.add(makeBtn(Text.literal(FolioClient.skillName(Action.Kind.TELEPORT)),
+                        () -> toggleMode(Action.Kind.TELEPORT, pv)));
+            }
             for (Action a : pv.legal) {
                 if (a.kind == Action.Kind.PASS || a.kind == Action.Kind.PLAY || a.kind == Action.Kind.DISCARD
                         || a.kind == Action.Kind.TELEPORT || a.kind == Action.Kind.OFFER) {
@@ -295,13 +258,6 @@ public final class FolioActionScreen extends Screen {
             }
         }
 
-        if (hasActiveSubSelection()) {
-            row.add(makeBtn(Text.translatable("folio.ballsports.btn.cancel"), () -> {
-                resetSelection();
-                clearAndInit();
-            }));
-        }
-
         if (pv.hasLegalKind(Action.Kind.PASS)) {
             final Action pass = findPass(pv);
             Text passLabel = Text.translatable(win == ResolverStack.Window.PLAY
@@ -309,22 +265,7 @@ public final class FolioActionScreen extends Screen {
             row.add(makeBtn(passLabel, () -> submit(pass, pv.stateSeq)));
         }
 
-        placeCenteredRow(row, barY);
-    }
-
-    private void addOptionRow(List<Action> actions, int y, FolioSyncSnapshot.PrivateView pv) {
-        if (actions.isEmpty()) return;
-        int limit = Math.min(8, actions.size());
-        List<ButtonWidget> row = new ArrayList<ButtonWidget>(limit);
-        for (int i = 0; i < limit; i++) {
-            final Action a = actions.get(i);
-            row.add(makeBtn(Text.literal(describeAction(a, pv)), () -> submit(a, pv.stateSeq)));
-        }
-        placeCenteredRow(row, y);
-    }
-
-    private void addRowButton(int x, int y, int w, Text label, Runnable onPress) {
-        addDrawableChild(ButtonWidget.builder(label, b -> onPress.run()).dimensions(x, y, w, 18).build());
+        placeColumn(row);
     }
 
     private ButtonWidget makeBtn(Text label, Runnable onPress) {
@@ -333,186 +274,73 @@ public final class FolioActionScreen extends Screen {
                 b -> onPress.run()).dimensions(0, 0, w, 18).build();
     }
 
-    private void placeCenteredRow(List<ButtonWidget> row, int y) {
-        if (row.isEmpty()) return;
-        int gap = 4;
-        int minLeft = 12;
-        int maxRight = width - 12;
-        int availW = Math.max(160, maxRight - minLeft);
-        int totalW = 0;
-        for (ButtonWidget b : row) totalW += b.getWidth();
-        totalW += gap * (row.size() - 1);
-        if (totalW > availW) {
-            int each = Math.max(42, (availW - gap * (row.size() - 1)) / row.size());
-            totalW = 0;
-            for (ButtonWidget b : row) {
-                b.setWidth(each);
-                totalW += each;
-            }
-            totalW += gap * (row.size() - 1);
-        }
-        int idealLeft = FolioHudRenderer.fanCenterX(width) - totalW / 2;
-        int cx = Math.max(minLeft, Math.min(maxRight - totalW, idealLeft));
-        for (ButtonWidget b : row) {
-            b.setPosition(cx, y);
-            addDrawableChild(b);
-            cx += b.getWidth() + gap;
+    private void placeColumn(List<ButtonWidget> buttons) {
+        int y = Math.max(3, (height - buttons.size() * 20) / 2);
+        for (ButtonWidget button : buttons) {
+            button.setPosition(5, y);
+            addDrawableChild(button);
+            y += 20;
         }
     }
 
     private void toggleMode(Action.Kind next, FolioSyncSnapshot.PrivateView pv) {
-        if (mode == next) {
+        if (mode == next && actionsForCard(pv, -1).isEmpty()) {
             resetSelection();
             clearAndInit();
             return;
         }
         resetSelection();
         mode = next;
-        List<Action> all = filteredPendingActions(pv);
-        if (all.size() == 1 && !needsMoreCards(pv)) {
-            submit(all.get(0), pv.stateSeq);
-            return;
+        List<Action> free = actionsForCard(pv, -1);
+        if (next == Action.Kind.XP_ENCHANT || next == Action.Kind.SUPPLY) {
+            choices.addAll(free);
+        } else if (!free.isEmpty()) {
+            skillPress = true;
+            pressStartX = lastMouseX;
+            pressStartY = lastMouseY;
         }
         clearAndInit();
     }
 
     private boolean hasActiveSubSelection() {
-        return mode != null || selectedCard1 >= 0 || selectedCard2 >= 0;
+        return mode != null || firstCost >= 0 || !choices.isEmpty();
     }
 
     private boolean isTwoCardMode() {
         return mode == Action.Kind.CRAFT || mode == Action.Kind.BREW || mode == Action.Kind.POISON;
     }
 
-    private boolean needsMoreCards(FolioSyncSnapshot.PrivateView pv) {
-        if (isTwoCardMode()) {
-            return selectedCard1 < 0 || selectedCard2 < 0;
-        }
-        if (mode == Action.Kind.CHARGE || mode == Action.Kind.STEAL || mode == Action.Kind.MOVE) {
-            return selectedCard1 < 0;
-        }
-        if (mode == Action.Kind.SONIC) {
-            boolean hasFree = false;
-            for (Action a : pv.legal) {
-                if (a.kind == Action.Kind.SONIC && a.card < 0) {
-                    hasFree = true;
-                    break;
-                }
-            }
-            return !hasFree && selectedCard1 < 0;
-        }
-        return false;
-    }
-
-    private List<Action> actionsForCard(FolioSyncSnapshot.PrivateView pv, int cardId) {
+    private List<Action> actionsForCard(FolioSyncSnapshot.PrivateView pv, int id) {
         List<Action> out = new ArrayList<Action>();
-        if (pv == null || cardId < 0) return out;
-        ResolverStack.Window win = pv.window();
         for (Action a : pv.legal) {
-            if (mode != null) {
-                if (a.kind != mode) continue;
-                if (a.card == cardId || (isTwoCardMode() && a.other == cardId)) {
-                    out.add(a);
-                }
-            } else if (win == ResolverStack.Window.PLAY) {
-                if (a.kind == Action.Kind.PLAY && a.card == cardId) out.add(a);
-            } else if (a.card == cardId) {
-                out.add(a);
-            }
-        }
-        return out;
-    }
-
-    private List<Action> filteredPendingActions(FolioSyncSnapshot.PrivateView pv) {
-        List<Action> out = new ArrayList<Action>();
-        if (pv == null) return out;
-        ResolverStack.Window win = pv.window();
-        if (mode != null) {
-            for (Action a : pv.legal) {
-                if (a.kind != mode) continue;
-                if (isTwoCardMode()) {
-                    if (selectedCard1 >= 0 && selectedCard2 >= 0) {
-                        boolean pairMatch = (a.card == selectedCard1 && a.other == selectedCard2)
-                                || (a.card == selectedCard2 && a.other == selectedCard1);
-                        if (!pairMatch) continue;
-                    } else if (selectedCard1 >= 0) {
-                        if (a.card != selectedCard1 && a.other != selectedCard1) continue;
-                    }
-                } else if (selectedCard1 >= 0 && a.card != selectedCard1) {
-                    continue;
-                }
-                if (targetFilterSeat >= 0 && a.target != targetFilterSeat) continue;
-                out.add(a);
-            }
-            return out;
-        }
-        if (selectedCard1 >= 0) {
-            for (Action a : pv.legal) {
-                if (win == ResolverStack.Window.PLAY) {
-                    if (a.kind == Action.Kind.PLAY && a.card == selectedCard1) {
-                        if (targetFilterSeat < 0 || a.target == targetFilterSeat) out.add(a);
-                    }
-                } else if (a.card == selectedCard1) {
-                    if (targetFilterSeat < 0 || a.target == targetFilterSeat) out.add(a);
-                }
-            }
+            if (mode != null && a.kind != mode) continue;
+            if (mode == null && (id < 0 || (pv.window() == ResolverStack.Window.PLAY && a.kind != Action.Kind.PLAY))) continue;
+            if (isTwoCardMode()) {
+                if (id < 0 || id == firstCost || (a.card != id && a.other != id)) continue;
+                if (firstCost >= 0 && a.card != firstCost && a.other != firstCost) continue;
+            } else if (a.card != id) continue;
+            out.add(a);
         }
         return out;
     }
 
     private Set<Integer> legalSelectableCardIds(FolioSyncSnapshot.PrivateView pv) {
         Set<Integer> ids = new LinkedHashSet<Integer>();
-        if (pv == null || pv.selecting) return ids;
-        ResolverStack.Window win = pv.window();
-        if (win == ResolverStack.Window.ARRANGE) return ids;
-
-        if (mode != null) {
-            for (Action a : pv.legal) {
-                if (a.kind != mode) continue;
-                if (isTwoCardMode()) {
-                    if (selectedCard1 < 0) {
-                        if (a.card >= 0) ids.add(a.card);
-                        if (a.other >= 0) ids.add(a.other);
-                    } else if (selectedCard2 < 0) {
-                        if (a.card == selectedCard1 && a.other >= 0) ids.add(a.other);
-                        else if (a.other == selectedCard1 && a.card >= 0) ids.add(a.card);
-                    }
-                } else if (a.card >= 0) {
-                    ids.add(a.card);
-                }
-            }
-            return ids;
-        }
-
-        for (Action a : pv.legal) {
-            if (win == ResolverStack.Window.PLAY) {
-                if (a.kind == Action.Kind.PLAY && a.card >= 0) ids.add(a.card);
-            } else if (a.card >= 0) {
-                ids.add(a.card);
-            }
+        if (pv == null || pv.selecting || pv.window() == ResolverStack.Window.ARRANGE || !choices.isEmpty()) return ids;
+        for (FolioSyncSnapshot.CardEntry entry : pv.hand) {
+            if (!actionsForCard(pv, entry.instance).isEmpty()) ids.add(entry.instance);
         }
         return ids;
     }
 
     /** True when a dragged card has no external seat target (self-buff, gear, AOE TNT, discard, block). */
     private boolean isSelfOrNonTargeted(FolioSyncSnapshot.PrivateView pv, List<Action> actions) {
-        if (actions == null || actions.isEmpty()) return true;
-        if (actions.size() == 1) {
-            Action a = actions.get(0);
-            if (a.target < 0 || a.target == pv.viewerSeat) return true;
-            if (pv.window() == ResolverStack.Window.DISCARD || pv.window() == ResolverStack.Window.BLOCK
-                    || pv.window() == ResolverStack.Window.TELEPORT || pv.window() == ResolverStack.Window.OFFER) {
-                return true;
-            }
-        }
-        boolean anyOtherSeat = false;
-        for (Action a : actions) {
-            if (a.target >= 0 && a.target != pv.viewerSeat) {
-                anyOtherSeat = true;
-                break;
-            }
-        }
-        return !anyOtherSeat && actions.size() == 1;
+        if (isTwoCardMode() && firstCost < 0) return true;
+        if (mode == null && actions.size() > 1) return false;
+        if (pv.window() == ResolverStack.Window.MILK || pv.window() == ResolverStack.Window.OFFER
+                || pv.window() == ResolverStack.Window.TRADE) return true;
+        for (Action a : actions) if (a.target >= 0 && a.target != pv.viewerSeat) return false;
+        return true;
     }
 
     private int targetMaskOf(List<Action> actions) {
@@ -529,68 +357,12 @@ public final class FolioActionScreen extends Screen {
         if (activeMode != null) {
             return activeMode != Action.Kind.BREW && activeMode != Action.Kind.GUARD
                     && activeMode != Action.Kind.SUPPLY && activeMode != Action.Kind.CRAFT
-                    && activeMode != Action.Kind.XP_ENCHANT;
+                    && activeMode != Action.Kind.TRADE && activeMode != Action.Kind.XP_ENCHANT;
         }
         FolioSyncSnapshot.CardEntry entry = findHandCard(pv, cardId);
         if (entry == null || entry.kindId() == null) return true;
         FolioId k = entry.kindId();
         return !k.equals(Card.HEALING) && !k.equals(Card.APPLE) && !k.equals(Card.MILK);
-    }
-
-    private void onHandCardClicked(FolioSyncSnapshot.PrivateView pv, int cardInstance) {
-        ResolverStack.Window win = pv.window();
-        if (win == null || win == ResolverStack.Window.ARRANGE) return;
-        targetFilterSeat = -1;
-
-        if (mode != null) {
-            if (isTwoCardMode()) {
-                if (selectedCard1 == cardInstance) {
-                    selectedCard1 = selectedCard2;
-                    selectedCard2 = -1;
-                    clearAndInit();
-                    return;
-                }
-                if (selectedCard2 == cardInstance) {
-                    selectedCard2 = -1;
-                    clearAndInit();
-                    return;
-                }
-                if (selectedCard1 < 0) {
-                    selectedCard1 = cardInstance;
-                    clearAndInit();
-                    return;
-                }
-                selectedCard2 = cardInstance;
-                List<Action> matches = filteredPendingActions(pv);
-                if (matches.size() == 1) {
-                    submit(matches.get(0), pv.stateSeq);
-                } else {
-                    clearAndInit();
-                }
-                return;
-            }
-            if (selectedCard1 == cardInstance) {
-                List<Action> matches = filteredPendingActions(pv);
-                if (matches.size() == 1) {
-                    submit(matches.get(0), pv.stateSeq);
-                    return;
-                }
-                selectedCard1 = -1;
-            } else {
-                selectedCard1 = cardInstance;
-            }
-            clearAndInit();
-            return;
-        }
-
-        List<Action> matches = actionsForCard(pv, cardInstance);
-        if (matches.isEmpty()) return;
-        if (selectedCard1 == cardInstance && matches.size() == 1) {
-            submit(matches.get(0), pv.stateSeq);
-            return;
-        }
-        selectedCard1 = (selectedCard1 == cardInstance) ? -1 : cardInstance;
-        clearAndInit();
     }
 
     private void onPreviewCardClicked(FolioSyncSnapshot.PrivateView pv, int cardInstance) {
@@ -607,21 +379,6 @@ public final class FolioActionScreen extends Screen {
         }
         arrangeTakeCard = cardInstance;
         clearAndInit();
-    }
-
-    private void onSeatTargeted(FolioSyncSnapshot.PrivateView pv, int seat) {
-        if (seat < 0 || seat >= 4 || (selectableSeatMask & (1 << seat)) == 0) return;
-        List<Action> pending = filteredPendingActions(pv);
-        List<Action> narrowed = new ArrayList<Action>();
-        for (Action a : pending) {
-            if (a.target == seat) narrowed.add(a);
-        }
-        if (narrowed.size() == 1) {
-            submit(narrowed.get(0), pv.stateSeq);
-        } else if (narrowed.size() > 1) {
-            targetFilterSeat = seat;
-            clearAndInit();
-        }
     }
 
     private void submit(Action action, int stateSeq) {
@@ -641,24 +398,6 @@ public final class FolioActionScreen extends Screen {
         String targetStr = a.target >= 0 && a.target < 4
                 ? ("#" + (a.target + 1) + " " + FolioClient.seatName(table, client, a.target)) : "";
         switch (a.kind) {
-            case PLAY: {
-                FolioSyncSnapshot.CardEntry entry = findHandCard(pv, a.card);
-                if (entry != null && entry.kindId() != null && entry.kindId().equals(Card.ROD)) {
-                    if (a.other < 0) {
-                        return Text.translatable("folio.ballsports.opt_rod_hand", targetStr).getString();
-                    }
-                    String item = findPublicCardName(a.target, a.other);
-                    return Text.translatable("folio.ballsports.opt_rod_zone", targetStr, item).getString();
-                }
-                if (entry != null && entry.kindId() != null && entry.kindId().equals(Card.MILK)) {
-                    if (a.option == 1) return Text.translatable("folio.ballsports.opt_milk_charge", targetStr).getString();
-                    if (a.option == 2) return Text.translatable("folio.ballsports.opt_milk_vib", targetStr).getString();
-                    if (a.option == 3) return Text.translatable("folio.ballsports.opt_milk_coin", targetStr).getString();
-                    String st = findPublicCardName(a.target, a.other);
-                    return Text.translatable("folio.ballsports.opt_milk_status", targetStr, st).getString();
-                }
-                return targetStr.isEmpty() ? FolioClient.skillName(a.kind) : targetStr;
-            }
             case XP_ENCHANT:
                 return FolioClient.xpEnchantName(a.option);
             case SUPPLY:
@@ -814,13 +553,13 @@ public final class FolioActionScreen extends Screen {
             return -1;
         }
         int n = fanCount(pv.hand.size());
-        if (n <= 0) return -1;
+        if (n <= 0 || fanOffset + n > pv.hand.size()) return -1;
         int left = fanLeftX(n);
         int step = fanSpacing(n);
         int cw = cardW();
         return CardPointer.hit(mx, my, n, left, step, cw, idx -> {
             FolioSyncSnapshot.CardEntry entry = pv.hand.get(idx + fanOffset);
-            boolean sel = entry.instance == selectedCard1 || entry.instance == selectedCard2;
+            boolean sel = entry.instance == firstCost;
             return fanCardY(idx, n, sel) - 10;
         });
     }
@@ -834,6 +573,8 @@ public final class FolioActionScreen extends Screen {
                 return pHit.seat;
             }
         }
+        int body = FolioWorldProjector.pickBody(client, table, mx, my, validMask);
+        if (body >= 0) return body;
         FolioWorldProjector.TablePick tPick = FolioWorldProjector.pickTableElement(
                 client, table, table.foliosPublic, mx, my);
         if (tPick.seat >= 0 && (validMask & (1 << tPick.seat)) != 0) {
@@ -854,7 +595,9 @@ public final class FolioActionScreen extends Screen {
                 return new float[] { pHit.centerX, pHit.centerY };
             }
         }
-        // Otherwise snap cleanly to the projected 3D Sanguosha Hero Card center!
+        if (FolioWorldProjector.pickBody(client, table, mx, my, validMask) == seat) {
+            return new float[] { (float) mx, (float) my };
+        }
         Vec3d heroWorld = FolioWorldProjector.seatHeroCardWorldPos(table, seat);
         FolioWorldProjector.ScreenPos sp = FolioWorldProjector.project(client, heroWorld, width, height);
         if (sp.visible) {
@@ -871,7 +614,8 @@ public final class FolioActionScreen extends Screen {
 
     private boolean isInReleaseZone(double mx, double my) {
         int thresholdY = fanTopApprox() - 14;
-        return my < thresholdY && my > 48 && mx > width * 0.14 && mx < width * 0.86;
+        if (hitFanIndex(currentPrivate(), mx, my) >= 0) return false;
+        return my < thresholdY && my > 0 && mx > 0 && mx < width && !hoveredElement(mx, my).isPresent();
     }
 
     @Override
@@ -879,7 +623,6 @@ public final class FolioActionScreen extends Screen {
         lastMouseX = mx;
         lastMouseY = my;
         if (super.mouseClicked(mx, my, button)) {
-            cancelDrag();
             return true;
         }
         FolioSyncSnapshot.PrivateView pv = currentPrivate();
@@ -899,8 +642,9 @@ public final class FolioActionScreen extends Screen {
 
         if (pv != null) {
             if (button == 1) {
-                if (dragActive) {
-                    cancelDrag();
+                if (dragActive || pressCardId >= 0 || skillPress) {
+                    resetSelection();
+                    clearAndInit();
                     return true;
                 }
                 if (hasActiveSubSelection() || arrangeTakeCard >= 0) {
@@ -922,8 +666,7 @@ public final class FolioActionScreen extends Screen {
                 if (fanHit >= 0 && fanHit + fanOffset < pv.hand.size()) {
                     FolioSyncSnapshot.CardEntry entry = pv.hand.get(fanHit + fanOffset);
                     Set<Integer> legalIds = legalSelectableCardIds(pv);
-                    if (legalIds.contains(entry.instance) || entry.instance == selectedCard1 || entry.instance == selectedCard2) {
-                        // Arm press: quick click triggers click-flow; moving >6px smoothly initiates drag-to-play / Bezier arrow!
+                    if (legalIds.contains(entry.instance)) {
                         pressCardId = entry.instance;
                         pressStartX = mx;
                         pressStartY = my;
@@ -932,22 +675,6 @@ public final class FolioActionScreen extends Screen {
                         return true;
                     }
                     return true;
-                }
-                // Click on overhead floating plaque OR 3D tabletop hero card / personal zone to target
-                if (selectableSeatMask != 0) {
-                    int targetSeat = findTargetSeatAt(mx, my, selectableSeatMask, 4.0F);
-                    if (targetSeat >= 0) {
-                        onSeatTargeted(pv, targetSeat);
-                        return true;
-                    }
-                }
-                // Click on illuminated release area when a single non-targeted card is lifted
-                if (selectedCard1 >= 0 && mode == null && isInReleaseZone(mx, my)) {
-                    List<Action> pending = filteredPendingActions(pv);
-                    if (pending.size() == 1 && isSelfOrNonTargeted(pv, pending)) {
-                        submit(pending.get(0), pv.stateSeq);
-                        return true;
-                    }
                 }
             }
         }
@@ -960,14 +687,12 @@ public final class FolioActionScreen extends Screen {
         dragVelX = MathHelper.clamp((float) dx, -18.0F, 18.0F);
         lastMouseX = mx;
         lastMouseY = my;
-        if (button == 0 && pressCardId >= 0) {
-            if (!dragActive && Math.hypot(mx - pressStartX, my - pressStartY) > 6.0D) {
+        if (button == 0 && (pressCardId >= 0 || skillPress)) {
+            if (!dragActive && FolioDrop.moved(mx - pressStartX, my - pressStartY)) {
                 FolioSyncSnapshot.PrivateView pv = currentPrivate();
-                if (pv != null && !pv.selecting && mode == null && !actionsForCard(pv, pressCardId).isEmpty()) {
+                if (pv != null && !pv.selecting && lastStateSeq == pv.stateSeq && !actionsForCard(pv, pressCardId).isEmpty()) {
                     dragActive = true;
                     dragCardId = pressCardId;
-                    selectedCard1 = -1;
-                    targetFilterSeat = -1;
                 }
             }
             return true;
@@ -981,40 +706,48 @@ public final class FolioActionScreen extends Screen {
         lastMouseX = mx;
         lastMouseY = my;
         if (button == 0) {
+            setDragging(false);
             TableTopDownCamera.releaseDrag();
             FolioSyncSnapshot.PrivateView pv = currentPrivate();
-            if (dragActive && dragCardId >= 0 && pv != null) {
-                int cardId = dragCardId;
-                List<Action> actions = actionsForCard(pv, cardId);
-                boolean selfOrAoe = isSelfOrNonTargeted(pv, actions);
+            if (dragActive && pv != null && pv.stateSeq == lastStateSeq && pv.windowOrdinal == lastWindowOrd) {
+                int id = dragCardId;
+                List<Action> actions = actionsForCard(pv, id);
                 cancelDrag();
-                if (selfOrAoe) {
-                    if (isInReleaseZone(mx, my) && actions.size() == 1) {
-                        submit(actions.get(0), pv.stateSeq);
+                if (id < 0) {
+                    resetSelection();
+                    clearAndInit();
+                }
+                if (actions.isEmpty()) return true;
+                if (isSelfOrNonTargeted(pv, actions)) {
+                    if (!isInReleaseZone(mx, my)) return true;
+                    if (isTwoCardMode() && firstCost < 0) {
+                        firstCost = id;
+                        return true;
                     }
                 } else {
-                    int validMask = targetMaskOf(actions);
-                    int snapped = findTargetSeatAt(mx, my, validMask, 14.0F);
-                    if (snapped >= 0) {
-                        List<Action> narrowed = new ArrayList<Action>();
-                        for (Action a : actions) {
-                            if (a.target == snapped) narrowed.add(a);
-                        }
-                        if (narrowed.size() == 1) {
-                            submit(narrowed.get(0), pv.stateSeq);
-                        } else if (narrowed.size() > 1) {
-                            selectedCard1 = cardId;
-                            targetFilterSeat = snapped;
-                            clearAndInit();
-                        }
+                    if (hitFanIndex(pv, mx, my) >= 0) return true;
+                    int seat = findTargetSeatAt(mx, my, targetMaskOf(actions), 4);
+                    if (seat < 0) return true;
+                    actions.removeIf(a -> a.target != seat);
+                    // A direct drop on equipment/status selects that exact public card.
+                    FolioWorldProjector.TablePick pick = FolioWorldProjector.pickTableElement(
+                            client, table, table.foliosPublic, mx, my);
+                    if (id >= 0 && mode == null && !actions.isEmpty()) {
+                        int exact = pick.seat == seat && pick.card != null ? pick.card.instance : -1;
+                        submit(FolioDrop.resolve(actions, exact), pv.stateSeq);
+                        return true;
                     }
+                }
+                if (actions.size() == 1) submit(actions.get(0), pv.stateSeq);
+                else if (!actions.isEmpty()) {
+                    choices.addAll(actions);
+                    clearAndInit();
                 }
                 return true;
             }
-            if (pressCardId >= 0 && pv != null) {
-                int clicked = pressCardId;
-                cancelDrag();
-                onHandCardClicked(pv, clicked);
+            if (skillPress && legalSelectableCardIds(pv).isEmpty()) {
+                resetSelection();
+                clearAndInit();
                 return true;
             }
             cancelDrag();
@@ -1031,20 +764,7 @@ public final class FolioActionScreen extends Screen {
                 fanOffset = Math.max(0, Math.min(pv.hand.size() - n, fanOffset - (int) Math.signum(vertical) * 2));
                 return true;
             }
-            List<Integer> legalOrder = new ArrayList<Integer>();
-            Set<Integer> legalIds = legalSelectableCardIds(pv);
-            for (FolioSyncSnapshot.CardEntry entry : pv.hand) {
-                if (legalIds.contains(entry.instance)) legalOrder.add(entry.instance);
-            }
-            if (!legalOrder.isEmpty()) {
-                int idx = legalOrder.indexOf(selectedCard1);
-                int dir = vertical > 0 ? -1 : 1;
-                int nextIdx = idx < 0 ? 0 : (idx + dir + legalOrder.size()) % legalOrder.size();
-                selectedCard1 = legalOrder.get(nextIdx);
-                targetFilterSeat = -1;
-                clearAndInit();
-                return true;
-            }
+            return true;
         }
         if (TableTopDownCamera.onCardRoundScroll(client, table.getPos(), vertical)) return true;
         return super.mouseScrolled(mx, my, horizontal, vertical);
@@ -1063,19 +783,22 @@ public final class FolioActionScreen extends Screen {
         FolioSyncSnapshot.PrivateView pv = currentPrivate();
         FolioSyncSnapshot.PublicView pub = table.foliosPublic;
 
-        // Compute active target highlight state (either from drag or click selection)
-        int activeTargetMask = selectableSeatMask;
-        boolean activeOffensive = isOffensiveIntent(pv, selectedCard1, mode);
+        if (pv == null || pv.stateSeq != lastStateSeq) {
+            cancelDrag();
+            return;
+        }
+        // Only the active drag owns target highlights.
+        int activeTargetMask = 0;
+        boolean activeOffensive = isOffensiveIntent(pv, firstCost, mode);
         boolean dragIsTargeted = false;
         boolean dragIsSelfAoe = false;
-        List<Action> dragActions = null;
-        if (dragActive && dragCardId >= 0 && pv != null) {
-            dragActions = actionsForCard(pv, dragCardId);
+        if (dragActive) {
+            List<Action> dragActions = actionsForCard(pv, dragCardId);
             dragIsSelfAoe = isSelfOrNonTargeted(pv, dragActions);
             dragIsTargeted = !dragIsSelfAoe && !dragActions.isEmpty();
             if (dragIsTargeted) {
                 activeTargetMask = targetMaskOf(dragActions);
-                activeOffensive = isOffensiveIntent(pv, dragCardId, null);
+                activeOffensive = isOffensiveIntent(pv, dragCardId, mode);
             } else {
                 activeTargetMask = 0;
             }
@@ -1088,7 +811,7 @@ public final class FolioActionScreen extends Screen {
                 : FolioWorldProjector.TablePick.NONE;
 
         int hoveredSeat = hoveredPlaque != null ? hoveredPlaque.seat : tablePick.seat;
-        dragSnappedSeat = dragIsTargeted ? findTargetSeatAt(mx, my, activeTargetMask, 14.0F) : -1;
+        dragSnappedSeat = dragIsTargeted && hitFanIndex(pv, mx, my) < 0 ? findTargetSeatAt(mx, my, activeTargetMask, 4.0F) : -1;
 
         FolioClient.updateAimHighlight(table.getPos(), activeTargetMask, activeOffensive,
                 dragSnappedSeat, hoveredSeat);
@@ -1107,19 +830,10 @@ public final class FolioActionScreen extends Screen {
             } else if (pv.window() == ResolverStack.Window.ARRANGE) {
                 hoveredCard = renderArrangePreview(c, pv, mx, my);
             } else {
-                // Soft center release zone halo when dragging a self/gear/AOE card (or lifting one)
-                boolean showReleaseZone = (dragActive && dragIsSelfAoe)
-                        || (!dragActive && selectedCard1 >= 0 && mode == null
-                            && isSelfOrNonTargeted(pv, filteredPendingActions(pv))
-                            && filteredPendingActions(pv).size() == 1);
-                if (showReleaseZone) {
-                    renderReleaseZone(c, mx, my, dragActive && isInReleaseZone(mx, my));
-                }
-
                 hoveredCard = renderSpringFan(c, pv, mx, my, delta, dt, dragIsTargeted, dragIsSelfAoe);
 
                 // Glowing Bezier aiming arrow for dragged targeted cards
-                if (dragActive && dragIsTargeted && my < fanTopApprox() + 8) {
+                if (dragActive && dragIsTargeted) {
                     renderDockedDragAndBezier(c, pv, mx, my, activeTargetMask, activeOffensive);
                 }
             }
@@ -1139,26 +853,14 @@ public final class FolioActionScreen extends Screen {
         }
     }
 
-    private void renderReleaseZone(DrawContext c, int mx, int my, boolean activeHover) {
-        int rw = Math.min(200, Math.max(126, width / 3));
-        int rh = 34;
-        int rx = width / 2 - rw / 2;
-        int ry = Math.max(54, actionBarY() - rh - 18);
-        double pulse = 0.5D + 0.5D * Math.sin(System.nanoTime() * 6.0e-9D);
-        int edge = activeHover ? 0xFF7EFFC4 : FolioHudRenderer.blendRgb(0x3CA882, 0x8EF7CC, pulse) | 0xDD000000;
-        int fill = activeHover ? 0x881A5C48 : 0x55122830;
-        c.fill(rx - 1, ry - 1, rx + rw + 1, ry + rh + 1, edge);
-        c.fill(rx, ry, rx + rw, ry + rh, fill);
-        String msg = Text.translatable(activeHover
-                ? "folio.ballsports.drag.release_now" : "folio.ballsports.drag.release_zone").getString();
-        c.drawCenteredTextWithShadow(textRenderer, msg, rx + rw / 2, ry + rh / 2 - 4,
-                activeHover ? 0xFFFFFFFF : 0xFFCFFFE6);
-    }
-
     private void renderDockedDragAndBezier(DrawContext c, FolioSyncSnapshot.PrivateView pv,
                                            int mx, int my, int validMask, boolean offensive) {
         FolioSyncSnapshot.CardEntry dragged = findHandCard(pv, dragCardId);
-        if (dragged == null) return;
+        if (dragged == null) {
+            float[] end = resolveSnapPoint(mx, my, dragSnappedSeat, validMask);
+            drawGlowingBezierArrow(c, (float) pressStartX, (float) pressStartY, end[0], end[1], offensive, dragSnappedSeat >= 0);
+            return;
+        }
         int cw = cardW();
         int ch = cardH();
         float dockScale = 1.12F;
@@ -1423,7 +1125,7 @@ public final class FolioActionScreen extends Screen {
             FolioSyncSnapshot.CardEntry card = hand.get(i + fanOffset);
             boolean isDragged = dragActive && card.instance == dragCardId;
             boolean legal = legalIds.contains(card.instance);
-            boolean sel = card.instance == selectedCard1 || card.instance == selectedCard2;
+            boolean sel = card.instance == firstCost;
 
             float tx = left + i * step;
             float ty = fanCardY(i, n, sel);
@@ -1473,7 +1175,7 @@ public final class FolioActionScreen extends Screen {
             CardSpring sp = springs.get(hoveredEntry.instance);
             if (sp != null) {
                 boolean legal = legalIds.contains(hoveredEntry.instance);
-                boolean sel = hoveredEntry.instance == selectedCard1 || hoveredEntry.instance == selectedCard2;
+                boolean sel = hoveredEntry.instance == firstCost;
                 c.getMatrices().push();
                 c.getMatrices().translate(0.0F, 0.0F, 120.0F);
                 drawSprungCard(c, sp, cw, ch, hoveredEntry, legal, sel, true);

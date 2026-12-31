@@ -14,7 +14,6 @@ import io.github.hiroaaaa.ballsports.folios.ai.AiDifficulty;
 import io.github.hiroaaaa.ballsports.folios.api.FolioId;
 import io.github.hiroaaaa.ballsports.folios.api.ai.LlmPromptBuilder;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -369,7 +368,7 @@ class FolioPhase3BTest {
     }
 
     @Test
-    void langKeyParityAndPhase3BTexturesValid() throws IOException {
+    void langParityAndCodexCoverage() throws IOException {
         Path root = repoRoot();
         Path langDir = root.resolve("common/src/main/resources/assets/ballsports/lang");
         Set<String> zhKeys = extractJsonKeys(langDir.resolve("zh_cn.json"));
@@ -390,7 +389,10 @@ class FolioPhase3BTest {
             "folio.ballsports.weather.thunder", "folio.ballsports.skill.xp_enchant",
             "folio.ballsports.xp_opt.1", "folio.ballsports.xp_opt.2", "folio.ballsports.xp_opt.3",
             "folio.ballsports.mark.xp", "folio.ballsports.mark.protect",
-            "folio.ballsports.drag.release_zone", "folio.ballsports.drag.release_now",
+            "folio.ballsports.codex", "folio.ballsports.codex.cards", "folio.ballsports.codex.mobs",
+            "folio.ballsports.codex.all", "folio.ballsports.codex.recipe", "folio.ballsports.codex.rules",
+            "folio.ballsports.codex.rule0", "folio.ballsports.codex.rule1", "folio.ballsports.codex.rule2",
+            "folio.ballsports.codex.dimension_tip", "folio.ballsports.opt.weather_tip", "folio.ballsports.opt.enchant_tip",
             "folio.ballsports.short.trident", "folio.ballsports.short.plate",
             "folio.ballsports.short.totem", "folio.ballsports.short.storm"
         };
@@ -399,38 +401,41 @@ class FolioPhase3BTest {
             assertTrue(enKeys.contains(key), "Missing en_us key: " + key);
         }
 
-        // Verify all 43 Phase 3B PNG textures exist and have exact valid PNG IHDR dimensions
-        Path texRoot = root.resolve("common/src/main/resources/assets/ballsports/textures/folios");
-        String[] frames = {
-            "card_back", "frame_basic", "frame_item", "frame_gear", "frame_status",
-            "frame_creature_red", "frame_creature_blue", "frame_creature_neutral"
-        };
-        for (String f : frames) {
-            assertPngDimensions(texRoot.resolve("frames/" + f + ".png"), 256, 384);
+        Set<FolioId> kinds = new HashSet<FolioId>();
+        for (Card card : MatchConfig.fixedDeck()) kinds.add(card.kind);
+        assertEquals(kinds, new HashSet<FolioId>(Arrays.asList(FolioSyncSnapshot.CARD_KINDS)));
+        for (FolioId id : kinds) {
+            for (String key : Arrays.asList("card." + id.path, "card_desc." + id.path,
+                    "cat." + FolioCatalog.category(id))) {
+                assertTrue(zhKeys.contains("folio.ballsports." + key), key);
+            }
+            checkTexture(FolioCatalog.art(id));
         }
+        int count = 0;
+        for (MatchConfig.Trait trait : MatchConfig.Trait.values()) {
+            if (trait == MatchConfig.Trait.NONE) continue;
+            count++;
+            for (String prefix : Arrays.asList("trait.", "desc.", "role.")) {
+                String key = "folio.ballsports." + prefix + trait.name().toLowerCase(java.util.Locale.ROOT);
+                assertTrue(zhKeys.contains(key), key);
+            }
+            checkTexture(FolioCatalog.portrait(trait));
+        }
+        assertEquals(8, count);
+        for (Card.Ore ore : Card.Ore.values()) {
+            String name = ore.name().toLowerCase(java.util.Locale.ROOT);
+            assertTrue(zhKeys.contains("folio.ballsports.ore." + name));
+            assertTrue(zhKeys.contains("folio.ballsports.ore_craft." + name));
+            checkTexture(FolioCatalog.ore(ore));
+        }
+        checkTexture(FolioCatalog.LIQUID);
+        checkTexture(FolioCatalog.EYES);
+        checkTexture(FolioCatalog.DIMENSION);
+    }
 
-        String[] cards = {
-            "attack", "block", "golden_apple", "tnt", "milk_bucket",
-            "chest", "rod", "enchant", "pearl", "healing",
-            "harm", "web", "hunger", "storm", "crossbow",
-            "sword", "trident", "plate", "totem", "horse",
-            "camel", "amethyst", "dimension"
-        };
-        for (String c : cards) {
-            assertPngDimensions(texRoot.resolve("cards/" + c + ".png"), 256, 384);
-        }
-
-        String[] creatures = {
-            "creeper", "skeleton", "enderman", "golem", "villager", "witch", "zombie", "warden"
-        };
-        for (String mob : creatures) {
-            assertPngDimensions(texRoot.resolve("creatures/" + mob + ".png"), 256, 384);
-        }
-
-        String[] ores = { "emerald", "redstone", "lapis", "amethyst" };
-        for (String o : ores) {
-            assertPngDimensions(texRoot.resolve("ores/" + o + ".png"), 64, 64);
-        }
+    private static void checkTexture(String stem) {
+        String path = "/assets/minecraft/textures/" + stem + ".png";
+        assertNotNull(FolioPhase3BTest.class.getResource(path), path);
     }
 
     private static Set<String> extractJsonKeys(Path file) throws IOException {
@@ -442,21 +447,5 @@ class FolioPhase3BTest {
             keys.add(m.group(1));
         }
         return keys;
-    }
-
-    private static void assertPngDimensions(Path png, int expectedW, int expectedH) throws IOException {
-        assertTrue(Files.isRegularFile(png), "Missing PNG texture: " + png);
-        byte[] bytes = Files.readAllBytes(png);
-        assertTrue(bytes.length >= 24, "Truncated PNG: " + png);
-        // PNG magic header: 89 50 4E 47 0D 0A 1A 0A
-        assertEquals((byte) 0x89, bytes[0], "Invalid PNG magic: " + png);
-        assertEquals((byte) 0x50, bytes[1], "Invalid PNG magic: " + png);
-        assertEquals((byte) 0x4E, bytes[2], "Invalid PNG magic: " + png);
-        assertEquals((byte) 0x47, bytes[3], "Invalid PNG magic: " + png);
-        ByteBuffer bb = ByteBuffer.wrap(bytes, 16, 8);
-        int w = bb.getInt();
-        int h = bb.getInt();
-        assertEquals(expectedW, w, "Unexpected width for " + png);
-        assertEquals(expectedH, h, "Unexpected height for " + png);
     }
 }

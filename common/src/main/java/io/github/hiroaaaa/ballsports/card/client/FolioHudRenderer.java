@@ -318,7 +318,7 @@ final class FolioHudRenderer {
         double pulse = 0.5D + 0.5D * Math.sin((System.nanoTime() * 1.0e-9D) * 6.5D);
         int borderRgb;
         if (picked || (hovered && targetable)) {
-            borderRgb = offensiveAim ? 0xFF7C48 : 0x6EFFB8;
+            borderRgb = offensiveAim ? 0xFF3529 : 0x38FF97;
         } else if (targetable) {
             borderRgb = offensiveAim
                     ? blendRgb(0xC63434, 0xFF725A, pulse)
@@ -508,9 +508,9 @@ final class FolioHudRenderer {
             c.fill(x, y, x + w, y + h, 0x620A0F16);
         }
 
-        // Card title centered cleanly inside the layered frame's lower scroll banner (y: 67%..88%)
-        int nameBandY = y + Math.round(h * 0.68F);
-        int nameBandH = Math.max(12, Math.round(h * 0.21F));
+        // Card title centered cleanly inside the layered frame's lower scroll banner (y: 78%..94%)
+        int nameBandY = y + Math.round(h * 0.765F);
+        int nameBandH = Math.max(12, Math.round(h * 0.16F));
         String name = FolioClient.cardName(card.kindIndex);
         int rawW = Math.max(1, mc.textRenderer.getWidth(name));
         float scale = Math.min(0.92F, (w - 10.0F) / rawW);
@@ -522,15 +522,6 @@ final class FolioHudRenderer {
                 legal || selected ? 0xFFF8FCFF : 0xFF9AA7B4);
         c.getMatrices().pop();
 
-        // Subtle ore short label in footer strip
-        String oreTag = FolioClient.oreShort(card.ore());
-        int footerY = y + Math.round(h * 0.87F);
-        c.getMatrices().push();
-        c.getMatrices().translate(x + w / 2.0F, footerY, 0.0F);
-        c.getMatrices().scale(0.62F, 0.62F, 1.0F);
-        c.drawCenteredTextWithShadow(mc.textRenderer, oreTag, 0, 0,
-                0xFF000000 | (legal || selected ? oreCol : 0x7A8794));
-        c.getMatrices().pop();
     }
 
     /**
@@ -745,21 +736,7 @@ final class FolioHudRenderer {
                                           boolean interactivePopup, boolean canReopen) {
         List<String> lines = new ArrayList<String>(3);
         lines.add(TableKeyHintBar.menuHintSegment() + " · " + TableKeyHintBar.viewHintSegment());
-        if (interactivePopup) {
-            if (TableTopDownCamera.isBoardOverhead(mc)) {
-                lines.add(Text.translatable("folio.ballsports.hint_topdown_l2").getString());
-                lines.add(Text.translatable("folio.ballsports.hint_topdown_l3").getString());
-            } else {
-                lines.add(Text.translatable("folio.ballsports.hint_popup_l2").getString());
-                lines.add(Text.translatable("folio.ballsports.hint_popup_l3").getString());
-            }
-        } else {
-            String line2 = TableKeyHintBar.zoomHintSegment();
-            if (canReopen) {
-                line2 = line2 + " · " + Text.translatable("folio.ballsports.reopen_short").getString();
-            }
-            lines.add(line2);
-        }
+        if (canReopen) lines.add(Text.translatable("folio.ballsports.reopen_short").getString());
         boolean hl = TableTopDownCamera.isBoardOverhead(mc) || TableTopDownCamera.isTopDownEnabled()
                 || TableTopDownCamera.isZoomed() || canReopen;
         return TableKeyHintBar.renderLines(c, mc.textRenderer, sw, sh, lines, hl);
