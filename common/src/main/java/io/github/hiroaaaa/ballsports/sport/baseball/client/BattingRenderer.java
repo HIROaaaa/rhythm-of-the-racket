@@ -17,6 +17,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerModelPart;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Arm;
+import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
@@ -77,6 +78,32 @@ public final class BattingRenderer {
 		frame.bind(m.rightArm, m.rightSleeve, true);
 		if (w > 0) frame.bind(m.leftArm, m.leftSleeve, false);
 		return true;
+	}
+
+	// Project the same shoulder-to-wrist targets onto rigs without segmented arm meshes.
+	public static BonePose sample(AbstractClientPlayerEntity player, float delta) {
+		BattingRenderer frame = new BattingRenderer(player, delta);
+		BonePose result = new BonePose();
+		result.bodyRotY = (float)Math.toRadians(frame.pose.turn);
+		result.bodyRotX = (float)(.1 * frame.weight);
+		frame.reach(result, true);
+		if (frame.weight > 0) frame.reach(result, false);
+		return result;
+	}
+
+	private void reach(BonePose result, boolean right) {
+		V[] points = pose.arm(right, angle, weight);
+		V a = model(points[0]), c = model(points[2]);
+		double dx = c.x - a.x, dy = c.y - a.y, dz = c.z - a.z;
+		float pitch = (float)Math.atan2(dz, Math.hypot(dx, dy));
+		float roll = (float)Math.atan2(-dx, dy);
+		if (right) {
+			result.rightArmRotX = pitch;
+			result.rightArmRotZ = roll;
+		} else {
+			result.leftArmRotX = pitch;
+			result.leftArmRotZ = roll;
+		}
 	}
 
 	private void bind(ModelPart arm, ModelPart sleeve, boolean right) {

@@ -17,6 +17,7 @@
 		"GeckoMaidRendererMixin",
 		"YsmMaidRenderMixin",
 		"YsmPoseTimingMixin",
+		"YsmPlayerRenderMixin",
 		"MaidSoundInstanceMixin",
 		"MaidVoiceEntityAccessor"
 	],

@@ -2,6 +2,8 @@ package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.IGeoEntityRenderer;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.IGeoEntity;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.ILocationModel;
 import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyAnimationState;
 import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator;
 import io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
@@ -20,6 +22,7 @@ public final class YsmMaidPose implements AutoCloseable {
     private final SoccerAnimationState.Pose soccer;
     private final float stride;
     private YsmRig.Frame frame;
+    private YsmGamePose game;
 
     private YsmMaidPose(IGeoEntityRenderer<Entity> renderer, LivingEntity actor, float delta,
                         HockeyAnimationState.Pose hockey, SoccerAnimationState.Pose soccer) {
@@ -38,7 +41,14 @@ public final class YsmMaidPose implements AutoCloseable {
         if (!(actor instanceof EntityMaid)) return null;
         EntityMaid maid = (EntityMaid)actor;
         if (!maid.isYsmModel() || maid.getWorld() == null
-                || !maid.isAlive() || maid.hasVehicle() || maid.isSleeping()) return null;
+                || !maid.isAlive() || maid.isSleeping()) return null;
+        YsmGamePose game = YsmGamePose.sample(maid, delta);
+        if (game != null) {
+            YsmMaidPose scope = new YsmMaidPose(renderer, maid, delta, null, null);
+            scope.game = game;
+            return scope;
+        }
+        if (maid.hasVehicle()) return null;
         if (maid.getMainHandStack().getItem() instanceof HockeyStickItem) {
             return new YsmMaidPose(renderer, maid, delta, HockeyPlayerAnimator.sampleCombined(maid, delta, false), null);
         }
@@ -61,11 +71,23 @@ public final class YsmMaidPose implements AutoCloseable {
         try {
             current.frame = YsmRig.bind(current.renderer.getGeoEntity(actor));
             if (current.frame == null) return;
-            if (current.hockey != null) current.frame.skate(current.hockey, current.stride);
+            if (current.game != null) current.game.apply(current.frame);
+            else if (current.hockey != null) current.frame.skate(current.hockey, current.stride);
             else current.frame.kick(current.soccer);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError incompatible) {
             if (current.frame != null) current.frame.close();
             current.frame = null;
+        }
+    }
+
+    static ILocationModel locations(LivingEntity actor) {
+        YsmMaidPose current = CURRENT.get();
+        if (current == null || current.actor != actor || current.frame == null) return null;
+        try {
+            IGeoEntity geo = current.renderer.getGeoEntity(actor);
+            return geo == null ? null : geo.getGeoModel();
+        } catch (RuntimeException | LinkageError unsupported) {
+            return null;
         }
     }
 

@@ -72,12 +72,14 @@ public final class MaidMoleMalletHelper {
     }
 
     public static void gecko(MobEntity entity, MatrixStack m, VertexConsumerProvider buffers, int light) {
-        if (entity == null || isYsmMaid(entity)
+        if (entity == null
                 || !MoleRouletteClientAnimator.shouldDrawWinnerMallet(entity.getId())) {
             return;
         }
-        ILocationModel model = GECKO_MODELS.remove(Integer.valueOf(entity.getId()));
-        if (model == null || model.rightHandBones().isEmpty()) {
+        ILocationModel model = isYsmMaid(entity) ? YsmMaidPose.locations(entity)
+                : GECKO_MODELS.remove(Integer.valueOf(entity.getId()));
+        if (model == null || model.rightHandBones() == null || model.rightHandBones().isEmpty()
+                || model.rightHandBones().stream().anyMatch(java.util.Objects::isNull)) {
             return;
         }
         m.push();
@@ -85,6 +87,7 @@ public final class MaidMoleMalletHelper {
             if (!RenderUtils.prepMatrixForLocator(m, model.rightHandBones())) {
                 m.translate(-0.0625, -0.0625, -0.0625);
             } else {
+                if (isYsmMaid(entity)) return;
                 m.translate(0.0, -0.0625, -0.0625);
             }
             m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-75.0F));

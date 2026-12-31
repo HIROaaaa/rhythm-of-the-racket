@@ -138,16 +138,31 @@ public final class WhacAMoleClientAnimator {
      * Player third-person arm/body smash pose when holding and swinging a Toy Hammer.
      */
     public static boolean posePlayer(PlayerEntity player, PlayerEntityModel<?> model, float tickDelta) {
-        if (player == null || model == null) {
-            return false;
+        if (model == null) return false;
+        EntityAnimCache.BonePose pose = samplePlayer(player);
+        if (pose == null) return false;
+        if (player.getMainArm() == Arm.LEFT) {
+            model.leftArm.pitch = pose.leftArmRotX;
+            model.leftArm.yaw = 0;
+        } else {
+            model.rightArm.pitch = pose.rightArmRotX;
+            model.rightArm.yaw = 0;
+        }
+        model.body.pitch = pose.bodyRotX;
+        return true;
+    }
+
+    public static EntityAnimCache.BonePose samplePlayer(PlayerEntity player) {
+        if (player == null) {
+            return null;
         }
         boolean holdingHammer = ToyHammerItem.isToyHammer(player.getMainHandStack());
         if (!holdingHammer) {
-            return false;
+            return null;
         }
         float p = playerSwingProgress(player.getUuid());
         if (p < 0.0F) {
-            return false;
+            return null;
         }
         float deg = (float) (Math.PI / 180.0);
         float armX;
@@ -165,15 +180,11 @@ public final class WhacAMoleClientAnimator {
             armX = -24.0F * (1.0F - k) * deg;
             bodyX = 18.0F * (1.0F - k) * deg;
         }
-        if (player.getMainArm() == Arm.LEFT) {
-            model.leftArm.pitch = armX;
-            model.leftArm.yaw = 0.0F;
-        } else {
-            model.rightArm.pitch = armX;
-            model.rightArm.yaw = 0.0F;
-        }
-        model.body.pitch = bodyX;
-        return true;
+        EntityAnimCache.BonePose pose = new EntityAnimCache.BonePose();
+        if (player.getMainArm() == Arm.LEFT) pose.leftArmRotX = armX;
+        else pose.rightArmRotX = armX;
+        pose.bodyRotX = bodyX;
+        return pose;
     }
 
     /**

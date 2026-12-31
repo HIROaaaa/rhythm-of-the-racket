@@ -25,9 +25,7 @@ public abstract class GeckoMaidBatMixin {
 			ci.cancel();
 			return;
 		}
-		if (!MaidBatRenderer.applies(entity,arm,stack)) return;
-		MaidBatRenderer.gecko(entity,model,matrices,buffers,light);
-		ci.cancel();
+		if (MaidBatRenderer.gecko(entity,arm,stack,model,matrices,buffers,light)) ci.cancel();
 	}
 
 	@Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;ILnet/minecraft/entity/mob/MobEntity;FFFFFF)V",

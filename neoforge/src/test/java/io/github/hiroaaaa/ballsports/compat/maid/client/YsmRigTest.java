@@ -33,10 +33,10 @@ class YsmRigTest {
 
     public static final class Model {
         final Bone arm = new Bone("RightArm"), knee = new Bone("left_lower_leg"),
-                thigh = new Bone("RightThigh"), hair = new Bone("Bangs");
+                thigh = new Bone("RightThigh"), shin = new Bone("RightShin"), hair = new Bone("Bangs");
         public Model O00OOOo00Oo0OO0000oOo0oo() { return this; }
         public Map<Integer, Bone> OO000o0ooOooooOOOOO0Ooo0() {
-            return Map.of(1, arm, 2, knee, 3, thigh, 4, hair);
+            return Map.of(1, arm, 2, knee, 3, thigh, 4, hair, 5, shin);
         }
     }
 
@@ -85,5 +85,32 @@ class YsmRigTest {
             assertArrayEquals(kicking, m.thigh.channels);
         }
         assertEquals(1.2F, m.thigh.channels[0]);
+    }
+
+    @Test void seatedCardsAndHammerDoNotEraseMountOrLegPose() throws ReflectiveOperationException {
+        Model m = new Model();
+        float[] before = m.arm.channels.clone();
+        var pose = new io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose();
+        try (YsmRig.Frame frame = YsmRig.bind(m)) {
+            frame.sit();
+            assertEquals(1.58F, m.thigh.channels[0], .0001F);
+            assertEquals(-1.36F, m.shin.channels[0], .0001F);
+            assertEquals(before[4], m.thigh.channels[4]);
+            float[] seated = m.thigh.channels.clone();
+            pose.rightArmRotX = -.82F;
+            frame.play(pose, null, 0);
+            assertEquals(.92F, m.arm.channels[0], .0001F);
+            pose.rightArmRotX = -2.4F;
+            pose.rightForeArmRotX = -.5F;
+            frame.play(pose, null, 0);
+            assertEquals(2.725F, m.arm.channels[0], .0001F);
+            assertEquals(before[4], m.arm.channels[4]);
+            assertArrayEquals(seated, m.thigh.channels);
+            assertArrayEquals(before, m.knee.channels);
+            assertArrayEquals(before, m.hair.channels);
+        }
+        assertArrayEquals(before, m.arm.channels);
+        assertArrayEquals(before, m.thigh.channels);
+        assertArrayEquals(before, m.shin.channels);
     }
 }

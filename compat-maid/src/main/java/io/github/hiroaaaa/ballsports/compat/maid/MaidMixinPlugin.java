@@ -30,6 +30,10 @@ public final class MaidMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		if (mixinClassName.endsWith(".YsmPlayerRenderMixin")) {
+			ClassLoader loader = MaidMixinPlugin.class.getClassLoader();
+			return loader != null && loader.getResource(targetClassName.replace('.', '/') + ".class") != null;
+		}
 		return this.tlmPresent;
 	}
 

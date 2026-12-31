@@ -2,6 +2,8 @@ package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyAnimationState;
 import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState;
+import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose;
+import io.github.hiroaaaa.ballsports.moleroulette.core.MolePose;
 import org.joml.Vector3f;
 
 import java.lang.invoke.MethodHandle;
@@ -173,6 +175,7 @@ final class YsmRig {
             case "mupperbody":
             case "downbody":
             case "body":
+            case "tail":
             case "torso":
             case "head":
             case "allhead":
@@ -225,6 +228,46 @@ final class YsmRig {
             rig.write(j.bone, 0, j.rest.x - pitch);
             rig.write(j.bone, 1, j.rest.y - yaw);
             rig.write(j.bone, 2, j.rest.z + roll);
+        }
+
+        // YSM can use a knees-to-chest sitting animation. Keep the rig's seat height
+        // and lower only articulated legs so they stay underneath the table.
+        void sit() throws ReflectiveOperationException {
+            if (rig.joints.containsKey("rightlowerleg") && rig.joints.containsKey("rightleg")) {
+                turn("rightleg", -1.48F, -.1F, 0);
+                turn("rightlowerleg", 1.46F, 0, 0);
+            }
+            if (rig.joints.containsKey("leftlowerleg") && rig.joints.containsKey("leftleg")) {
+                turn("leftleg", -1.48F, .1F, 0);
+                turn("leftlowerleg", 1.46F, 0, 0);
+            }
+        }
+
+        // Preserve mount offsets, legs and locomotion. Clear only the parent rotations
+        // that would otherwise add a second idle or falling animation to the arms.
+        void play(BonePose p, MolePose reaction, float leg) throws ReflectiveOperationException {
+            String body = rig.joints.containsKey("upbody") ? "upbody"
+                    : rig.joints.containsKey("upperbody") ? "upperbody"
+                    : rig.joints.containsKey("body") ? "body" : "torso";
+            float yaw = rig.joints.containsKey(body) ? p.bodyRotY : 0;
+            turn(body, p.bodyRotX, yaw, p.bodyRotZ);
+            turn("arm", 0, 0, 0);
+            turn("rightarm", p.rightArmRotX + (rig.joints.containsKey("rightforearm") ? 0 : .45F*p.rightForeArmRotX),
+                    p.rightArmRotY - yaw, p.rightArmRotZ);
+            turn("leftarm", p.leftArmRotX + (rig.joints.containsKey("leftforearm") ? 0 : .35F*p.leftForeArmRotX),
+                    p.leftArmRotY - yaw, p.leftArmRotZ);
+            turn("rightforearm", p.rightForeArmRotX, 0, 0);
+            turn("leftforearm", p.leftForeArmRotX, 0, 0);
+            turn("righthand", 0, 0, 0);
+            turn("lefthand", 0, 0, 0);
+            if (p.hasHeadOverride) turn("head", p.headWorldRotX - (rig.joints.containsKey(body) ? p.bodyRotX : 0),
+                    p.headWorldRotY - yaw, 0);
+            if (reaction != null) {
+                turn("rightleg", reaction.rightLeg, 0, 0);
+                turn("leftleg", reaction.leftLeg, 0, 0);
+            } else if (p.kick != 0) turn("rightleg", -p.kick, 0, 0);
+            if (leg != 0) turn("leftleg", -leg, 0, 0);
+            if (p.tailSweep != 0) turn("tail", 0, p.tailSweep, 0);
         }
 
         void skate(HockeyAnimationState.Pose p, float stride) throws ReflectiveOperationException {
