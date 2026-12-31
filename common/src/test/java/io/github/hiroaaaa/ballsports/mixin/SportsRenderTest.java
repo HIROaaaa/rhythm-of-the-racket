@@ -19,6 +19,20 @@ class SportsRenderTest {
     }
 
     @Test
+    void bladePlaneIsIndependentOfMaidLeanAndNestedTransforms() {
+        MatrixStack caller = new MatrixStack();
+        MatrixStack skater = HockeyPlayerAnimator.stickFrame(caller, 7, 1, 2, 3);
+        BallSportsAnimations.rotateRoot(skater, 180, 1.5F, .36F, .4F, .25F, 5.4F);
+        Matrix4f ice = HockeyPlayerAnimator.rinkFrame(skater, 7, 180);
+        assertNotNull(ice);
+        assertEquals(2, ice.transformPosition(new org.joml.Vector3f(.2F, 0, -.9F)).y, .0001F);
+        ice.translate(0, 8, 0);
+        assertEquals(2, HockeyPlayerAnimator.rinkFrame(skater, 7, 180).m31(), .0001F);
+        assertNull(HockeyPlayerAnimator.rinkFrame(skater, 8, 180));
+        assertNull(HockeyPlayerAnimator.rinkFrame(caller, 7, 180));
+    }
+
+    @Test
     void cancelledPreAndNestedDispatchLeaveCallerUntouched() {
         MatrixStack caller = new MatrixStack();
         caller.translate(3, 4, 5);

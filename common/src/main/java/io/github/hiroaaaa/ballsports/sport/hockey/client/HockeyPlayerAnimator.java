@@ -50,7 +50,7 @@ public final class HockeyPlayerAnimator {
         HockeyAnimationState.DEFAULT.clearAll();
     }
 
-    private static HockeyAnimationState.Pose sampleCombined(net.minecraft.entity.LivingEntity player, float tickDelta,
+    public static HockeyAnimationState.Pose sampleCombined(net.minecraft.entity.LivingEntity player, float tickDelta,
                                        boolean useLookYaw) {
         long worldTime = player.getWorld() != null ? player.getWorld().getTime() : 0L;
         double nowTick = HockeyAnimationState.sampleTime(worldTime, tickDelta);
@@ -96,6 +96,14 @@ public final class HockeyPlayerAnimator {
 
     public static MatrixStack stickFrame(MatrixStack source, int id, double x, double y, double z) {
         return new StickFrame(source, id, x, y, z);
+    }
+
+    /** Feet before torso lean, used to keep the blade on the rink during saves and strikes. */
+    public static Matrix4f rinkFrame(MatrixStack source, int id, float yaw) {
+        if (!(source instanceof StickFrame) || ((StickFrame)source).owner != id) return null;
+        Matrix4f origin = ((StickFrame)source).origin;
+        if (!origin.isFinite() || Math.abs(origin.determinant()) < 1E-7F) return null;
+        return new Matrix4f(origin).rotateY((float)Math.toRadians(180 - yaw));
     }
 
     public static void applyRoot(net.minecraft.entity.LivingEntity actor, MatrixStack matrices, float delta) {
@@ -230,7 +238,7 @@ public final class HockeyPlayerAnimator {
         return hand.sub(x, y, z).rotateY(-rotation);
     }
 
-    static void alignModel(Matrix4f position, Vector3f grip, Vector3f heel, Vector3f blade, boolean first, int side) {
+    public static void alignModel(Matrix4f position, Vector3f grip, Vector3f heel, Vector3f blade, boolean first, int side) {
         Vector3f shaft = grip.sub(heel).mul(first ? .92F : 1.03F);
         Vector3f width = shaft.cross(blade, new Vector3f());
         if (width.lengthSquared() < .00001F) width.set(0, 0, 1);

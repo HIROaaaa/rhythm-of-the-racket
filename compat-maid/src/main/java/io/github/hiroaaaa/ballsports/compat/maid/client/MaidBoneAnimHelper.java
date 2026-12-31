@@ -30,6 +30,7 @@ import java.util.Map;
  */
 public final class MaidBoneAnimHelper {
 	static void clearModelCaches() {
+		YsmRig.clear();
 		BEDROCK.clear();
 		GECKO.clear();
 		DESCENDANTS.clear();

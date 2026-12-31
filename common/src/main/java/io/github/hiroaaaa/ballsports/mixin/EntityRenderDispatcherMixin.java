@@ -90,7 +90,8 @@ public abstract class EntityRenderDispatcherMixin {
         }
         SoccerAnimationState.Pose pose = stick ? null : SoccerPlayerAnimator.rootPose(actor, delta);
         if (!stick && pose == null) return source;
-        MatrixStack frame = io.github.hiroaaaa.ballsports.core.client.BallSportsAnimations.copyStack(source);
+        MatrixStack frame = stick ? HockeyPlayerAnimator.stickFrame(source, actor.getId(), x, y, z)
+                : io.github.hiroaaaa.ballsports.core.client.BallSportsAnimations.copyStack(source);
         frame.translate(x, y, z);
         if (stick) HockeyPlayerAnimator.applyRoot(actor, frame, delta);
         else SoccerPlayerAnimator.applyRoot(actor, frame, pose);
