@@ -186,7 +186,7 @@ class TailPoseGuardAndMixinTest {
         assertTrue(heldSrc.contains("method = \"applySwingOffset("),
                 "HeldItemRendererMixin should inject non-exclusively at applySwingOffset HEAD");
         assertTrue(heldSrc.contains("ballsports$firstPersonPaddleStack"));
-        assertTrue(heldSrc.contains("ballsports$renderItemPushStack"));
+        assertTrue(heldSrc.contains("ballsports$itemFrame"));
 
         String erdSrc = new String(Files.readAllBytes(resolveRepoFile(
                 "common/src/main/java/io/github/hiroaaaa/ballsports/mixin/EntityRenderDispatcherMixin.java")), StandardCharsets.UTF_8);

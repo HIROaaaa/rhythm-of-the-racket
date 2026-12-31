@@ -8,6 +8,7 @@ import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.model.json.ModelTransformationMode;
 import net.minecraft.util.Arm;
 import net.minecraft.util.math.Vec3d;
+import io.github.hiroaaaa.ballsports.core.client.BallSportsAnimations;
 import io.github.hiroaaaa.ballsports.core.util.YsmBridge;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
@@ -49,7 +50,7 @@ public final class HockeyPlayerAnimator {
         HockeyAnimationState.DEFAULT.clearAll();
     }
 
-    private static HockeyAnimationState.Pose sampleCombined(AbstractClientPlayerEntity player, float tickDelta,
+    private static HockeyAnimationState.Pose sampleCombined(net.minecraft.entity.LivingEntity player, float tickDelta,
                                        boolean useLookYaw) {
         long worldTime = player.getWorld() != null ? player.getWorld().getTime() : 0L;
         double nowTick = HockeyAnimationState.sampleTime(worldTime, tickDelta);
@@ -70,7 +71,7 @@ public final class HockeyPlayerAnimator {
                 puck != null, LOCAL_PUCK[0], LOCAL_PUCK[1], LOCAL_PUCK[2],
                 moveSpeed, braking, dtSec, track);
 
-        HockeyAnimationState.evaluateCarryPose(track, false, CARRY_POSE);
+        HockeyAnimationState.evaluateCarryPose(track, !(player instanceof AbstractClientPlayerEntity), CARRY_POSE);
         boolean hasStrike = HockeyAnimationState.DEFAULT.sample(player.getId(), nowTick, STRIKE_POSE);
         if (hasStrike) {
             HockeyAnimationState.blendCarryAndStrike(CARRY_POSE, STRIKE_POSE, out);
@@ -80,16 +81,30 @@ public final class HockeyPlayerAnimator {
         return out;
     }
 
-    private static final Matrix4f FRAME = new Matrix4f();
-    private static int frameId = -1;
+    // Each dispatch owns its frame, including nested renders and cancelled calls.
+    private static final class StickFrame extends MatrixStack {
+        final int owner;
+        final Matrix4f origin;
 
-    public static void captureFrame(int id, MatrixStack matrices) {
-        frameId = id;
-        FRAME.set(matrices.peek().getPositionMatrix());
+        StickFrame(MatrixStack source, int id, double x, double y, double z) {
+            owner = id;
+            peek().getPositionMatrix().set(source.peek().getPositionMatrix());
+            peek().getNormalMatrix().set(source.peek().getNormalMatrix());
+            origin = new Matrix4f(peek().getPositionMatrix()).translate((float)x, (float)y, (float)z);
+        }
     }
 
-    public static void releaseFrame(int id) {
-        if (frameId == id) frameId = -1;
+    public static MatrixStack stickFrame(MatrixStack source, int id, double x, double y, double z) {
+        return new StickFrame(source, id, x, y, z);
+    }
+
+    public static void applyRoot(net.minecraft.entity.LivingEntity actor, MatrixStack matrices, float delta) {
+        HockeyAnimationState.Pose pose = sampleCombined(actor, delta, false);
+        float stride = (float)Math.sin((actor.getWorld().getTime() + delta + actor.getId()) * .42)
+                * (float)Math.min(1, Math.hypot(actor.getX() - actor.prevX, actor.getZ() - actor.prevZ) * 4);
+        BallSportsAnimations.rotateRoot(matrices, actor.bodyYaw, actor.getHeight(), pose.bodyPitch,
+                pose.bodyYaw + .55F * pose.bladeTravel, pose.bodyRoll - .06F * stride,
+                pose.hasPivotDrop ? pose.bodyDropY : 0);
     }
 
     public static boolean shouldRenderFirstPersonWorldStick(boolean perspectiveFirstPerson,
@@ -115,7 +130,7 @@ public final class HockeyPlayerAnimator {
                 && mc.gameRenderer.getCamera().isThirdPerson();
         boolean externalCamera = io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.isTopDownOrBlending();
         boolean celebrating = HockeyAnimationState.DEFAULT.celebrating(mc.player.getId(), mc.world.getTime());
-        return !YsmBridge.hasExplicitYsmModel(mc.player)
+        return !YsmBridge.usesSportsRoot(mc.player)
                 && shouldRenderFirstPersonWorldStick(
                         mc.options.getPerspective().isFirstPerson(),
                         cameraThirdPerson,
@@ -138,7 +153,7 @@ public final class HockeyPlayerAnimator {
         float delta = mc.getRenderTickCounter().getTickDelta(false);
         matrices.push();
         try {
-            placeStick(matrices, player, player.getMainArm() == Arm.LEFT, delta, camera);
+            placeStick(matrices, player, player.getMainArm() == Arm.LEFT, delta, camera, null);
             VertexConsumerProvider.Immediate buffers = StickBuffer.SOURCE;
             mc.getItemRenderer().renderItem(player.getMainHandStack(), ModelTransformationMode.NONE,
                     mc.getEntityRenderDispatcher().getLight(player, delta), OverlayTexture.DEFAULT_UV,
@@ -149,18 +164,24 @@ public final class HockeyPlayerAnimator {
         }
     }
 
-    public static void applyThirdPersonStick(MatrixStack matrices, AbstractClientPlayerEntity player,
+    public static MatrixStack applyThirdPersonStick(MatrixStack source, AbstractClientPlayerEntity player,
                                              boolean leftHanded, float tickDelta) {
-        if (frameId != player.getId() || player.getWorld() == null) return;
+        if (!(source instanceof StickFrame) || ((StickFrame)source).owner != player.getId()
+                || player.getWorld() == null) return source;
+        Matrix4f origin = ((StickFrame)source).origin;
+        if (!origin.isFinite() || Math.abs(origin.determinant()) < 1E-7F) return source;
         HockeyAnimationState.DEFAULT.sample(player.getId(), HockeyAnimationState.sampleTime(player.getWorld().getTime(), tickDelta), STRIKE_POSE);
-        if (!shouldAlignThirdPersonStick(STRIKE_POSE.action)) return;
-        placeStick(matrices, player, leftHanded, tickDelta, null);
+        if (!shouldAlignThirdPersonStick(STRIKE_POSE.action)) return source;
+        MatrixStack matrices = BallSportsAnimations.copyStack(source);
+        placeStick(matrices, player, leftHanded, tickDelta, null, origin);
+        return matrices.peek().getPositionMatrix().isFinite() && matrices.peek().getNormalMatrix().isFinite()
+                ? matrices : source;
     }
 
     // Work in a right/up/negative-forward frame. The shaft passes through the rendered hand,
     // while the blade spans the puck tangent independently of arm swing and vanilla equip bob.
     private static void placeStick(MatrixStack matrices, AbstractClientPlayerEntity player,
-                                   boolean left, float delta, Vec3d camera) {
+                                   boolean left, float delta, Vec3d camera, Matrix4f origin) {
         boolean first = camera != null;
         int side = left ? -1 : 1;
         HockeyPuckEntity puck = HockeyClient.findTrackedPuckForEntity(player, delta, true, LOCAL_PUCK);
@@ -196,7 +217,7 @@ public final class HockeyPlayerAnimator {
                     (float) (anchor.y - camera.y), (float) (anchor.z - camera.z));
         } else {
             grip = position.getTranslation(new Vector3f());
-            position.set(FRAME).rotateY((float) Math.toRadians(180 - viewYaw));
+            position.set(origin).rotateY((float) Math.toRadians(180 - viewYaw));
             new Matrix4f(position).invert().transformPosition(grip);
         }
         alignModel(position, grip, heel, blade, first, side);
@@ -225,7 +246,7 @@ public final class HockeyPlayerAnimator {
     }
 
     public static boolean applyPlayerPose(AbstractClientPlayerEntity player, PlayerEntityModel<?> model, float tickDelta) {
-        if (player == null || model == null || !(player.getMainHandStack().getItem() instanceof HockeyStickItem)) {
+        if (player == null || model == null || YsmBridge.usesSportsRoot(player) || !(player.getMainHandStack().getItem() instanceof HockeyStickItem)) {
             return false;
         }
         HockeyAnimationState.Pose pose = sampleCombined(player, tickDelta, false);

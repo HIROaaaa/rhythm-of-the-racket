@@ -170,10 +170,13 @@ public final class HockeyHud {
                 ? Text.translatable("hud.ballsports.soccer.intro_go").formatted(Formatting.BOLD)
                 : Text.literal(Integer.toString(seconds)).formatted(Formatting.BOLD);
         ctx.getMatrices().push();
-        ctx.getMatrices().translate(centerX, cy, 0.0F);
-        ctx.getMatrices().scale(scale, scale, 1.0F);
-        ctx.drawCenteredTextWithShadow(mc.textRenderer, label, 0, -4, color);
-        ctx.getMatrices().pop();
+        try {
+            ctx.getMatrices().translate(centerX, cy, 0.0F);
+            ctx.getMatrices().scale(scale, scale, 1.0F);
+            ctx.drawCenteredTextWithShadow(mc.textRenderer, label, 0, -4, color);
+        } finally {
+            ctx.getMatrices().pop();
+        }
     }
 
     private static void drawStaminaBar(DrawContext ctx, int centerX, int y,

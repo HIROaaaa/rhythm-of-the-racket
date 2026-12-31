@@ -49,50 +49,53 @@ public final class HockeyGoalRenderer implements BlockEntityRenderer<HockeyGoalB
         double gd = s.goalDepth;
 
         matrices.push();
-        matrices.translate(-pos.getX(), -pos.getY(), -pos.getZ());
-        MatrixStack.Entry entry = matrices.peek();
+        try {
+            matrices.translate(-pos.getX(), -pos.getY(), -pos.getZ());
+            MatrixStack.Entry entry = matrices.peek();
 
-        double uFront = ds * gU;
-        double uBack = ds * (gU + gd);
-        double u0 = Math.min(uFront, uBack);
-        double u1 = Math.max(uFront, uBack);
-        double p0 = ds > 0 ? gU : -(gU + 2.0 * pr);
-        double p1 = ds > 0 ? (gU + 2.0 * pr) : -gU;
-        double pMid = (p0 + p1) * 0.5;
+            double uFront = ds * gU;
+            double uBack = ds * (gU + gd);
+            double u0 = Math.min(uFront, uBack);
+            double u1 = Math.max(uFront, uBack);
+            double p0 = ds > 0 ? gU : -(gU + 2.0 * pr);
+            double p1 = ds > 0 ? (gU + 2.0 * pr) : -gU;
+            double pMid = (p0 + p1) * 0.5;
 
-        // 1. Crimson goal posts, crossbar, back base frame, and top frame (strictly flush behind goal line)
-        VertexConsumer postVc = vertexConsumers.getBuffer(RenderLayer.getEntitySolid(POST_TEX));
-        drawWorldBox(postVc, entry, s, p0, 0.0, -hw - pr, p1, gh + pr, -hw + pr, light, 255, 255, 255);
-        drawWorldBox(postVc, entry, s, p0, 0.0, hw - pr, p1, gh + pr, hw + pr, light, 255, 255, 255);
-        drawWorldBox(postVc, entry, s, p0, gh - pr, -hw - pr, p1, gh + pr, hw + pr, light, 255, 255, 255);
-        // Back base bar & side ground bars
-        drawWorldBox(postVc, entry, s, uBack - 0.04, 0.0, -hw, uBack + 0.04, 0.07, hw, light, 240, 240, 240);
-        drawWorldBox(postVc, entry, s, u0, 0.0, -hw - 0.04, u1, 0.07, -hw + 0.04, light, 240, 240, 240);
-        drawWorldBox(postVc, entry, s, u0, 0.0, hw - 0.04, u1, 0.07, hw + 0.04, light, 240, 240, 240);
-        // Rear vertical & top support struts
-        drawWorldBox(postVc, entry, s, uBack - 0.04, 0.0, -hw - 0.04, uBack + 0.04, gh, -hw + 0.04, light, 225, 225, 225);
-        drawWorldBox(postVc, entry, s, uBack - 0.04, 0.0, hw - 0.04, uBack + 0.04, gh, hw + 0.04, light, 225, 225, 225);
-        drawWorldBox(postVc, entry, s, u0, gh - 0.04, -hw - 0.04, u1, gh + 0.04, -hw + 0.04, light, 225, 225, 225);
-        drawWorldBox(postVc, entry, s, u0, gh - 0.04, hw - 0.04, u1, gh + 0.04, hw + 0.04, light, 225, 225, 225);
+            // 1. Crimson goal posts, crossbar, back base frame, and top frame (strictly flush behind goal line)
+            VertexConsumer postVc = vertexConsumers.getBuffer(RenderLayer.getEntitySolid(POST_TEX));
+            drawWorldBox(postVc, entry, s, p0, 0.0, -hw - pr, p1, gh + pr, -hw + pr, light, 255, 255, 255);
+            drawWorldBox(postVc, entry, s, p0, 0.0, hw - pr, p1, gh + pr, hw + pr, light, 255, 255, 255);
+            drawWorldBox(postVc, entry, s, p0, gh - pr, -hw - pr, p1, gh + pr, hw + pr, light, 255, 255, 255);
+            // Back base bar & side ground bars
+            drawWorldBox(postVc, entry, s, uBack - 0.04, 0.0, -hw, uBack + 0.04, 0.07, hw, light, 240, 240, 240);
+            drawWorldBox(postVc, entry, s, u0, 0.0, -hw - 0.04, u1, 0.07, -hw + 0.04, light, 240, 240, 240);
+            drawWorldBox(postVc, entry, s, u0, 0.0, hw - 0.04, u1, 0.07, hw + 0.04, light, 240, 240, 240);
+            // Rear vertical & top support struts
+            drawWorldBox(postVc, entry, s, uBack - 0.04, 0.0, -hw - 0.04, uBack + 0.04, gh, -hw + 0.04, light, 225, 225, 225);
+            drawWorldBox(postVc, entry, s, uBack - 0.04, 0.0, hw - 0.04, uBack + 0.04, gh, hw + 0.04, light, 225, 225, 225);
+            drawWorldBox(postVc, entry, s, u0, gh - 0.04, -hw - 0.04, u1, gh + 0.04, -hw + 0.04, light, 225, 225, 225);
+            drawWorldBox(postVc, entry, s, u0, gh - 0.04, hw - 0.04, u1, gh + 0.04, hw + 0.04, light, 225, 225, 225);
 
-        // 2. Classic flashing red Goal Lamp mounted above crossbar center
-        long now = entity.getWorld() != null ? entity.getWorld().getTime() : 0L;
-        boolean flashOn = entity.isLampLit(now) && ((now / 3L) % 2L == 0L);
-        int lampLight = flashOn ? FULLBRIGHT : light;
-        int lr = flashOn ? 255 : 115;
-        int lg = flashOn ? 46 : 22;
-        int lb = flashOn ? 38 : 24;
-        drawWorldBox(postVc, entry, s, pMid - 0.12, gh + pr, -0.12, pMid + 0.12, gh + pr + 0.10, 0.12, light, 72, 76, 86);
-        drawWorldBox(postVc, entry, s, pMid - 0.16, gh + pr + 0.10, -0.16, pMid + 0.16, gh + pr + 0.36, 0.16, lampLight, lr, lg, lb);
+            // 2. Classic flashing red Goal Lamp mounted above crossbar center
+            long now = entity.getWorld() != null ? entity.getWorld().getTime() : 0L;
+            boolean flashOn = entity.isLampLit(now) && ((now / 3L) % 2L == 0L);
+            int lampLight = flashOn ? FULLBRIGHT : light;
+            int lr = flashOn ? 255 : 115;
+            int lg = flashOn ? 46 : 22;
+            int lb = flashOn ? 38 : 24;
+            drawWorldBox(postVc, entry, s, pMid - 0.12, gh + pr, -0.12, pMid + 0.12, gh + pr + 0.10, 0.12, light, 72, 76, 86);
+            drawWorldBox(postVc, entry, s, pMid - 0.16, gh + pr + 0.10, -0.16, pMid + 0.16, gh + pr + 0.36, 0.16, lampLight, lr, lg, lb);
 
-        // 3. White diamond mesh net (cutout, double-sided for inside/outside visibility)
-        VertexConsumer netVc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(NET_TEX));
-        drawNetQuad(netVc, entry, s, u0, 0.0, -hw, u1, gh, -hw, 0, 0, 1, light);
-        drawNetQuad(netVc, entry, s, u0, 0.0, hw, u1, gh, hw, 0, 0, -1, light);
-        drawNetQuad(netVc, entry, s, uBack, 0.0, -hw, uBack, gh, hw, -ds, 0, 0, light);
-        drawNetQuad(netVc, entry, s, u0, gh, -hw, u1, gh, hw, 0, 1, 0, light);
+            // 3. White diamond mesh net (cutout, double-sided for inside/outside visibility)
+            VertexConsumer netVc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(NET_TEX));
+            drawNetQuad(netVc, entry, s, u0, 0.0, -hw, u1, gh, -hw, 0, 0, 1, light);
+            drawNetQuad(netVc, entry, s, u0, 0.0, hw, u1, gh, hw, 0, 0, -1, light);
+            drawNetQuad(netVc, entry, s, uBack, 0.0, -hw, uBack, gh, hw, -ds, 0, 0, light);
+            drawNetQuad(netVc, entry, s, u0, gh, -hw, u1, gh, hw, 0, 1, 0, light);
 
-        matrices.pop();
+        } finally {
+            matrices.pop();
+        }
     }
 
     private static void drawWorldBox(VertexConsumer vc, MatrixStack.Entry e, HockeyRinkSpec s,

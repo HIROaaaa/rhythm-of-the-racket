@@ -106,37 +106,40 @@ public final class HockeyPuckRenderer extends EntityRenderer<HockeyPuckEntity> {
     public void render(HockeyPuckEntity entity, float yaw, float tickDelta, MatrixStack matrices,
                        VertexConsumerProvider vertexConsumers, int light) {
         matrices.push();
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(entity.visualYawDeg()));
-        MatrixStack.Entry entry = matrices.peek();
-        VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntitySolid(TEXTURE));
+        try {
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(entity.visualYawDeg()));
+            MatrixStack.Entry entry = matrices.peek();
+            VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntitySolid(TEXTURE));
 
-        // Top & bottom caps mapped into upper half of 32x32 atlas (v in [0, 0.5])
-        for (int i = 0; i < SEGMENTS; i++) {
-            float x0 = COS[i] * RADIUS, z0 = SIN[i] * RADIUS;
-            float x1 = COS[i + 1] * RADIUS, z1 = SIN[i + 1] * RADIUS;
-            float u0 = 0.5F + COS[i] * 0.45F, v0 = 0.25F + SIN[i] * 0.22F;
-            float u1 = 0.5F + COS[i + 1] * 0.45F, v1 = 0.25F + SIN[i + 1] * 0.22F;
-            // Top face
-            vc.vertex(entry, 0.0F, HALF_H, 0.0F).color(255, 255, 255, 255).texture(0.5F, 0.25F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, 1.0F, 0.0F);
-            vc.vertex(entry, x1, HALF_H, z1).color(255, 255, 255, 255).texture(u1, v1).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, 1.0F, 0.0F);
-            vc.vertex(entry, x0, HALF_H, z0).color(255, 255, 255, 255).texture(u0, v0).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, 1.0F, 0.0F);
-            vc.vertex(entry, 0.0F, HALF_H, 0.0F).color(255, 255, 255, 255).texture(0.5F, 0.25F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, 1.0F, 0.0F);
-            // Bottom face
-            vc.vertex(entry, 0.0F, -HALF_H, 0.0F).color(220, 220, 220, 255).texture(0.5F, 0.25F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
-            vc.vertex(entry, x0, -HALF_H, z0).color(220, 220, 220, 255).texture(u0, v0).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
-            vc.vertex(entry, x1, -HALF_H, z1).color(220, 220, 220, 255).texture(u1, v1).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
-            vc.vertex(entry, 0.0F, -HALF_H, 0.0F).color(220, 220, 220, 255).texture(0.5F, 0.25F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
-            // Knurled sidewall mapped into lower half (v in [0.55, 0.95]); strict CCW outward winding
-            float su0 = i / (float) SEGMENTS;
-            float su1 = (i + 1) / (float) SEGMENTS;
-            float nx = SIDE_NX[i];
-            float nz = SIDE_NZ[i];
-            vc.vertex(entry, x0, -HALF_H, z0).color(235, 238, 245, 255).texture(su0, 0.95F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
-            vc.vertex(entry, x0, HALF_H, z0).color(250, 252, 255, 255).texture(su0, 0.55F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
-            vc.vertex(entry, x1, HALF_H, z1).color(250, 252, 255, 255).texture(su1, 0.55F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
-            vc.vertex(entry, x1, -HALF_H, z1).color(235, 238, 245, 255).texture(su1, 0.95F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
+            // Top & bottom caps mapped into upper half of 32x32 atlas (v in [0, 0.5])
+            for (int i = 0; i < SEGMENTS; i++) {
+                float x0 = COS[i] * RADIUS, z0 = SIN[i] * RADIUS;
+                float x1 = COS[i + 1] * RADIUS, z1 = SIN[i + 1] * RADIUS;
+                float u0 = 0.5F + COS[i] * 0.45F, v0 = 0.25F + SIN[i] * 0.22F;
+                float u1 = 0.5F + COS[i + 1] * 0.45F, v1 = 0.25F + SIN[i + 1] * 0.22F;
+                // Top face
+                vc.vertex(entry, 0.0F, HALF_H, 0.0F).color(255, 255, 255, 255).texture(0.5F, 0.25F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, 1.0F, 0.0F);
+                vc.vertex(entry, x1, HALF_H, z1).color(255, 255, 255, 255).texture(u1, v1).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, 1.0F, 0.0F);
+                vc.vertex(entry, x0, HALF_H, z0).color(255, 255, 255, 255).texture(u0, v0).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, 1.0F, 0.0F);
+                vc.vertex(entry, 0.0F, HALF_H, 0.0F).color(255, 255, 255, 255).texture(0.5F, 0.25F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, 1.0F, 0.0F);
+                // Bottom face
+                vc.vertex(entry, 0.0F, -HALF_H, 0.0F).color(220, 220, 220, 255).texture(0.5F, 0.25F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
+                vc.vertex(entry, x0, -HALF_H, z0).color(220, 220, 220, 255).texture(u0, v0).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
+                vc.vertex(entry, x1, -HALF_H, z1).color(220, 220, 220, 255).texture(u1, v1).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
+                vc.vertex(entry, 0.0F, -HALF_H, 0.0F).color(220, 220, 220, 255).texture(0.5F, 0.25F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, 0.0F, -1.0F, 0.0F);
+                // Knurled sidewall mapped into lower half (v in [0.55, 0.95]); strict CCW outward winding
+                float su0 = i / (float) SEGMENTS;
+                float su1 = (i + 1) / (float) SEGMENTS;
+                float nx = SIDE_NX[i];
+                float nz = SIDE_NZ[i];
+                vc.vertex(entry, x0, -HALF_H, z0).color(235, 238, 245, 255).texture(su0, 0.95F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
+                vc.vertex(entry, x0, HALF_H, z0).color(250, 252, 255, 255).texture(su0, 0.55F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
+                vc.vertex(entry, x1, HALF_H, z1).color(250, 252, 255, 255).texture(su1, 0.55F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
+                vc.vertex(entry, x1, -HALF_H, z1).color(235, 238, 245, 255).texture(su1, 0.95F).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, 0.0F, nz);
+            }
+        } finally {
+            matrices.pop();
         }
-        matrices.pop();
 
         // Crisp subtle ring when carried or nearby with stick
         MinecraftClient mc = MinecraftClient.getInstance();

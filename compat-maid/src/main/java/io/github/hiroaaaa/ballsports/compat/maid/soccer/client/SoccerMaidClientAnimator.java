@@ -43,6 +43,7 @@ public final class SoccerMaidClientAnimator {
         float legBlend = Math.min(1.0F, w * 1.35F);
         float armBlend = Math.min(1.0F, w * 1.15F);
         HashMap<String, BedrockPart> map = model.getModelMap();
+        if (map == null || map.isEmpty()) return false;
 
         BedrockPart rightLeg = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
         BedrockPart leftLeg = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
@@ -96,6 +97,7 @@ public final class SoccerMaidClientAnimator {
         float legBlend = Math.min(1.0F, w * 1.35F);
         float armBlend = Math.min(1.0F, w * 1.15F);
         Map<String, AnimatedGeoBone> bones = model.bones();
+        if (bones == null || bones.isEmpty()) return false;
 
         AnimatedGeoBone rightLeg = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
         AnimatedGeoBone leftLeg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
@@ -107,7 +109,7 @@ public final class SoccerMaidClientAnimator {
         AnimatedGeoBone head = model.head() != null ? model.head() : firstGeo(bones, "Head", "head");
 
         // TLM GeckoLib negates X/Y rotations relative to Bedrock/Blockbench while preserving Z sign.
-        if (rightLeg != null) {
+        if (rightLeg != null && rightLeg.getInitialSnapshot() != null) {
             float ix = rightLeg.getInitialSnapshot().rotationValueX;
             float iy = rightLeg.getInitialSnapshot().rotationValueY;
             float iz = rightLeg.getInitialSnapshot().rotationValueZ;
@@ -116,7 +118,7 @@ public final class SoccerMaidClientAnimator {
                     lerp(rightLeg.getRotationY(), iy - SCRATCH.rightLegYaw, legBlend),
                     lerp(rightLeg.getRotationZ(), iz + SCRATCH.rightLegRoll, legBlend));
         }
-        if (leftLeg != null) {
+        if (leftLeg != null && leftLeg.getInitialSnapshot() != null) {
             float ix = leftLeg.getInitialSnapshot().rotationValueX;
             float iy = leftLeg.getInitialSnapshot().rotationValueY;
             float iz = leftLeg.getInitialSnapshot().rotationValueZ;
@@ -125,11 +127,11 @@ public final class SoccerMaidClientAnimator {
                     lerp(leftLeg.getRotationY(), iy - SCRATCH.leftLegYaw, legBlend),
                     lerp(leftLeg.getRotationZ(), iz + SCRATCH.leftLegRoll, legBlend));
         }
-        if (body != null) {
+        if (body != null && body.getInitialSnapshot() != null) {
             body.addRotation(-SCRATCH.bodyPitch, -SCRATCH.bodyYaw,
                     SCRATCH.action == SoccerAnimationState.Action.GK_DIVE ? 0 : SCRATCH.bodyRoll);
         }
-        if (rightArm != null) {
+        if (rightArm != null && rightArm.getInitialSnapshot() != null) {
             float ix = rightArm.getInitialSnapshot().rotationValueX;
             float iy = rightArm.getInitialSnapshot().rotationValueY;
             float iz = rightArm.getInitialSnapshot().rotationValueZ;
@@ -138,7 +140,7 @@ public final class SoccerMaidClientAnimator {
                     lerp(rightArm.getRotationY(), iy - SCRATCH.rightArmYaw, armBlend),
                     lerp(rightArm.getRotationZ(), iz + SCRATCH.rightArmRoll, armBlend));
         }
-        if (leftArm != null) {
+        if (leftArm != null && leftArm.getInitialSnapshot() != null) {
             float ix = leftArm.getInitialSnapshot().rotationValueX;
             float iy = leftArm.getInitialSnapshot().rotationValueY;
             float iz = leftArm.getInitialSnapshot().rotationValueZ;

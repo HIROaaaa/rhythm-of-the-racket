@@ -299,11 +299,14 @@ public final class SoccerHud {
         int color = number >= 3 ? 0xFFFDE047 : (number == 2 ? 0xFFFB923C : 0xFFF87171);
         float scale = 2.6F;
         ctx.getMatrices().push();
-        ctx.getMatrices().translate(centerX, cy, 0.0F);
-        ctx.getMatrices().scale(scale, scale, 1.0F);
-        ctx.drawCenteredTextWithShadow(mc.textRenderer,
-                Text.literal(String.valueOf(number)).formatted(Formatting.BOLD), 0, -4, color);
-        ctx.getMatrices().pop();
+        try {
+            ctx.getMatrices().translate(centerX, cy, 0.0F);
+            ctx.getMatrices().scale(scale, scale, 1.0F);
+            ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                    Text.literal(String.valueOf(number)).formatted(Formatting.BOLD), 0, -4, color);
+        } finally {
+            ctx.getMatrices().pop();
+        }
         ctx.drawCenteredTextWithShadow(mc.textRenderer,
                 Text.translatable("hud.ballsports.soccer.intro_ready_hint"),
                 centerX, cy + 20, 0xFFE2E8F0);
@@ -313,12 +316,15 @@ public final class SoccerHud {
         int cy = Math.max(58, mc.getWindow().getScaledHeight() / 2 - 34);
         float scale = 2.2F;
         ctx.getMatrices().push();
-        ctx.getMatrices().translate(centerX, cy, 0.0F);
-        ctx.getMatrices().scale(scale, scale, 1.0F);
-        ctx.drawCenteredTextWithShadow(mc.textRenderer,
-                Text.translatable("hud.ballsports.soccer.intro_go").formatted(Formatting.BOLD),
-                0, -4, 0xFF4ADE80);
-        ctx.getMatrices().pop();
+        try {
+            ctx.getMatrices().translate(centerX, cy, 0.0F);
+            ctx.getMatrices().scale(scale, scale, 1.0F);
+            ctx.drawCenteredTextWithShadow(mc.textRenderer,
+                    Text.translatable("hud.ballsports.soccer.intro_go").formatted(Formatting.BOLD),
+                    0, -4, 0xFF4ADE80);
+        } finally {
+            ctx.getMatrices().pop();
+        }
     }
 
     private static String formatOneDecimal(double value) {

@@ -28,8 +28,8 @@ public final class SoccerPlayerAnimator {
                 || (entity instanceof AbstractClientPlayerEntity && !SoccerClient.acceptsInput((AbstractClientPlayerEntity) entity))
                 || !SoccerAnimationState.sample(entity.getId(), entity.getWorld().getTime() + delta, SCRATCH)
                 || (SCRATCH.action != SoccerAnimationState.Action.GK_DIVE
-                    && SCRATCH.action != SoccerAnimationState.Action.CELEBRATE_TURN)
-                || YsmBridge.hasExplicitYsmModel(entity)) return null;
+                    && SCRATCH.action != SoccerAnimationState.Action.CELEBRATE_TURN
+                    && !YsmBridge.usesSportsRoot(entity))) return null;
         return SCRATCH;
     }
 
@@ -37,6 +37,12 @@ public final class SoccerPlayerAnimator {
         if (pose.action == SoccerAnimationState.Action.CELEBRATE_TURN) {
             matrices.translate(0, pose.lift, 0);
             matrices.multiply(new Quaternionf().rotationY(pose.turn));
+            return;
+        }
+        if (pose.action != SoccerAnimationState.Action.GK_DIVE) {
+            io.github.hiroaaaa.ballsports.core.client.BallSportsAnimations.rotateRoot(
+                    matrices, entity.bodyYaw, entity.getHeight(), pose.bodyPitch, pose.bodyYaw,
+                    pose.bodyRoll, pose.hasPivotDrop ? pose.bodyDropY : 0);
             return;
         }
         float roll = pose.bodyRoll;
@@ -51,7 +57,7 @@ public final class SoccerPlayerAnimator {
     }
 
     public static boolean apply(AbstractClientPlayerEntity player, PlayerEntityModel<?> model, float tickDelta) {
-        if (player == null || model == null || player.getWorld() == null || !SoccerClient.acceptsInput(player)) {
+        if (player == null || model == null || YsmBridge.usesSportsRoot(player) || player.getWorld() == null || !SoccerClient.acceptsInput(player)) {
             return false;
         }
         double nowTick = player.getWorld().getTime() + tickDelta;

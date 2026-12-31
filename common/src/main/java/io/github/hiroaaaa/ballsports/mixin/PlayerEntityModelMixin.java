@@ -38,13 +38,25 @@ public class PlayerEntityModelMixin {
 	@Unique
 	private boolean ballsports$billiardsPivotsDirty;
 
+	@Unique
+	private static PlayerEntityModel<?> ballsports$completeModel(Object candidate) {
+		if (!(candidate instanceof PlayerEntityModel)) return null;
+		PlayerEntityModel<?> model = (PlayerEntityModel<?>) candidate;
+		return model.body != null && model.jacket != null && model.head != null && model.hat != null
+				&& model.leftArm != null && model.rightArm != null && model.leftLeg != null && model.rightLeg != null
+				&& model.leftSleeve != null && model.rightSleeve != null && model.leftPants != null && model.rightPants != null
+				? model : null;
+	}
+
 	@Inject(method = "setAngles(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("HEAD"))
 	private void ballsports$restorePlayerPivots(LivingEntity entity, float limbAngle, float limbDistance,
 												float animationProgress, float headYaw, float headPitch,
 												CallbackInfo ci) {
 		if (this.ballsports$billiardsPivotsDirty) {
-			BattingRenderer.reset((PlayerEntityModel<?>) (Object) this);
-			BilliardsClientAnimator.restoreStandingPivots((PlayerEntityModel<?>) (Object) this);
+			PlayerEntityModel<?> model = ballsports$completeModel(this);
+			if (model == null) return;
+			BattingRenderer.reset(model);
+			BilliardsClientAnimator.restoreStandingPivots(model);
 			this.ballsports$billiardsPivotsDirty = false;
 		}
 	}
@@ -63,7 +75,8 @@ public class PlayerEntityModelMixin {
 		// 计数：这是「Mixin 到底有没有跑」的唯一直接证据（日志里看不出来，/ballsports diag 里能看）
 		BallSportsModelPose.noteMixinHit();
 
-		PlayerEntityModel<?> model = (PlayerEntityModel<?>) (Object) this;
+		PlayerEntityModel<?> model = ballsports$completeModel(this);
+		if (model == null) return;
 		io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.BonePose pose =
 				io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
 		if (pose != null) {

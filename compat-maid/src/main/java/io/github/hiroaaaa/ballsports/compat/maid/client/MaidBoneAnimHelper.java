@@ -136,6 +136,7 @@ public final class MaidBoneAnimHelper {
 		if (entity instanceof EntityMaid && ((EntityMaid) entity).isYsmModel()) {
 			return;
 		}
+		if (model.getModelMap() == null || model.getModelMap().isEmpty()) return;
 		EntityAnimCache.BonePose roulette = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
 		MaidBatPose held = roulette == null ? MaidBatRenderer.pose(entity) : null;
 		if (held != null && held.carrying) {
@@ -534,12 +535,13 @@ public final class MaidBoneAnimHelper {
 		if (entity instanceof EntityMaid && ((EntityMaid) entity).isYsmModel()) {
 			return;
 		}
+		if (model.bones() == null || model.bones().isEmpty()) return;
 		seatMiniFox(model, entity);
 		EntityAnimCache.BonePose roulette = io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.sampleMaid(entity);
 		MaidBatPose held = roulette == null ? MaidBatRenderer.pose(entity) : null;
 		if (held != null && held.carrying) {
 			AnimatedGeoBone arm = model.rightArm();
-			if (arm != null) arm.setRotation(arm.getInitialSnapshot().rotationValueX-held.pitch,
+			if (arm != null && arm.getInitialSnapshot() != null) arm.setRotation(arm.getInitialSnapshot().rotationValueX-held.pitch,
 					arm.getInitialSnapshot().rotationValueY-held.rightYaw,arm.getInitialSnapshot().rotationValueZ);
 			return;
 		}

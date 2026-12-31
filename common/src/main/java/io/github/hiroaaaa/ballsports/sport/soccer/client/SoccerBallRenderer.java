@@ -118,26 +118,29 @@ public final class SoccerBallRenderer extends EntityRenderer<SoccerBallEntity> {
     @Override
     public void render(SoccerBallEntity entity, float yaw, float tickDelta, MatrixStack matrices,
                        VertexConsumerProvider vertexConsumers, int light) {
-        matrices.push();
         Vec3d visual = SoccerCloseupCamera.visualCenter(entity, tickDelta);
-        if (visual != null) {
-            Vec3d offset = visual.subtract(entity.getLerpedPos(tickDelta));
-            matrices.translate(offset.x, offset.y, offset.z);
-        } else matrices.translate(0.0, VISUAL_RADIUS, 0.0);
-        matrices.multiply(entity.interpolatedSpin(tickDelta, rotScratch));
+        matrices.push();
+        try {
+            if (visual != null) {
+                Vec3d offset = visual.subtract(entity.getLerpedPos(tickDelta));
+                matrices.translate(offset.x, offset.y, offset.z);
+            } else matrices.translate(0.0, VISUAL_RADIUS, 0.0);
+            matrices.multiply(entity.interpolatedSpin(tickDelta, rotScratch));
 
-        MatrixStack.Entry entry = matrices.peek();
-        VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntitySolid(TEXTURE));
+            MatrixStack.Entry entry = matrices.peek();
+            VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntitySolid(TEXTURE));
 
-        for (int i = 0; i < VERT_COUNT; i++) {
-            vc.vertex(entry, SPHERE_PX[i], SPHERE_PY[i], SPHERE_PZ[i])
-                    .color(255, 255, 255, 255)
-                    .texture(SPHERE_U[i], SPHERE_V[i])
-                    .overlay(OverlayTexture.DEFAULT_UV)
-                    .light(light)
-                    .normal(entry, SPHERE_NX[i], SPHERE_NY[i], SPHERE_NZ[i]);
+            for (int i = 0; i < VERT_COUNT; i++) {
+                vc.vertex(entry, SPHERE_PX[i], SPHERE_PY[i], SPHERE_PZ[i])
+                        .color(255, 255, 255, 255)
+                        .texture(SPHERE_U[i], SPHERE_V[i])
+                        .overlay(OverlayTexture.DEFAULT_UV)
+                        .light(light)
+                        .normal(entry, SPHERE_NX[i], SPHERE_NY[i], SPHERE_NZ[i]);
+            }
+        } finally {
+            matrices.pop();
         }
-        matrices.pop();
         if (visual == null) renderGroundIndicators(entity, tickDelta, matrices, vertexConsumers, light);
         super.render(entity, yaw, tickDelta, matrices, vertexConsumers, light);
     }

@@ -23,6 +23,23 @@ import org.joml.Vector3f;
  */
 public final class BallSportsAnimations {
 
+	public static MatrixStack copyStack(MatrixStack source) {
+		MatrixStack copy = new MatrixStack();
+		copy.peek().getPositionMatrix().set(source.peek().getPositionMatrix());
+		copy.peek().getNormalMatrix().set(source.peek().getNormalMatrix());
+		return copy;
+	}
+
+	public static void rotateRoot(MatrixStack matrices, float facing, float height,
+								  float pitch, float yaw, float roll, float drop) {
+		float angle = (float)Math.toRadians(facing);
+		float pivot = height * .22F;
+		matrices.translate(0, pivot - height * MathHelper.clamp(drop / 32F, 0F, .18F), 0);
+		matrices.multiply(new Quaternionf().rotationY(-angle + yaw)
+				.rotateX(MathHelper.clamp(pitch, -.42F, .42F)).rotateZ(roll).rotateY(angle));
+		matrices.translate(0, -pivot, 0);
+	}
+
 	/** 拍面俯仰的视觉最大角度（度） */
 	private static final float TILT_VISUAL_DEGREES = 54.0F;
 	/** 拍面侧偏绕 Y 轴（左右朝向）的最大偏转角（度） */
