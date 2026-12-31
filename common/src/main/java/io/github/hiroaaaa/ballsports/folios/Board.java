@@ -8,7 +8,7 @@ final class Board {
     static final class Seat {
         final List<Card> hand = new ArrayList<>(), status = new ArrayList<>();
         final Map<Slot, Card> gear = new EnumMap<>(Slot.class);
-        int hp, charge, coins, rage;
+        int hp, charge, coins, rage, xp, enchantShield;
         boolean spent, dying;
 
         boolean has(FolioId kind) {
@@ -25,6 +25,7 @@ final class Board {
     final GameMode mode = FolioContent.REGISTRY.modes.require(id("pairs"));
     final TurnRules rules;
     FolioContent.Dimension dimension = FolioContent.Dimension.OVERWORLD;
+    FolioContent.Weather weather = FolioContent.Weather.CLEAR;
     int active, incoming, counterDepth, subject;
     FolioId effect;
 
@@ -62,9 +63,14 @@ final class Board {
                 if (e.getValue().slot() != e.getKey()) throw new IllegalStateException("Invalid slot");
             }
             if (s.hp > config.maxHealth(i) || s.dying != (alive[i] && s.hp <= 0)
-                    || (!alive[i] && (s.hp != 0 || !s.hand.isEmpty() || !s.status.isEmpty() || !s.gear.isEmpty()))
+                    || (!alive[i] && (s.hp != 0 || !s.hand.isEmpty() || !s.status.isEmpty() || !s.gear.isEmpty()
+                            || s.xp != 0 || s.enchantShield != 0))
                     || (s.dying && stack.noTasks()) || s.charge < 0 || s.charge > 2 || s.coins < 0 || s.coins > 3
-                    || s.rage < 0 || s.rage > 2 || rules.vibration[i] < 0 || rules.vibration[i] > 3
+                    || s.rage < 0 || s.rage > 2 || s.xp < 0 || s.xp > 6
+                    || s.enchantShield < 0 || s.enchantShield > 1
+                    || (!config.enableEnchant && (s.xp != 0 || s.enchantShield != 0))
+                    || (!config.enableWeather && weather != FolioContent.Weather.CLEAR)
+                    || rules.vibration[i] < 0 || rules.vibration[i] > 3
                     || rules.played[i] < 0) throw new IllegalStateException("Invalid seat " + i);
         }
         if (!ids.isEmpty()) throw new IllegalStateException("Missing cards " + ids);

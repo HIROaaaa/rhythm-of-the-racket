@@ -21,13 +21,24 @@ public final class MatchConfig {
     }
 
     public static MatchConfig standard(Trait... seats) {
+        return standard(false, false, seats);
+    }
+
+    public static MatchConfig standard(boolean enableWeather, boolean enableEnchant, Trait... seats) {
         for (Trait trait : seats) if (trait == Trait.NONE) throw new IllegalArgumentException("Missing creature");
-        return new MatchConfig(fixedDeck(), 0, Progression.STANDARD, seats);
+        return new MatchConfig(fixedDeck(), 0, Progression.STANDARD, enableWeather, enableEnchant, seats);
     }
     public enum Progression { STANDARD, OVERWORLD_ONLY, END_ONLY }
     public final Progression progression;
+    public final boolean enableWeather;
+    public final boolean enableEnchant;
 
     public MatchConfig(List<Card> deck, int maxHealth, Progression progression, Trait... seats) {
+        this(deck, maxHealth, progression, false, false, seats);
+    }
+
+    public MatchConfig(List<Card> deck, int maxHealth, Progression progression,
+                       boolean enableWeather, boolean enableEnchant, Trait... seats) {
         if (deck.size() < 16 || maxHealth < 0 || seats.length != 4) throw new IllegalArgumentException();
         Set<Integer> ids = new HashSet<>();
         for (Card card : deck) {
@@ -38,6 +49,8 @@ public final class MatchConfig {
         this.traits = Collections.unmodifiableList(Arrays.asList(seats.clone()));
         this.uniformHealth = maxHealth;
         this.progression = Objects.requireNonNull(progression);
+        this.enableWeather = enableWeather;
+        this.enableEnchant = enableEnchant;
     }
 
     public static MatchConfig basic() {

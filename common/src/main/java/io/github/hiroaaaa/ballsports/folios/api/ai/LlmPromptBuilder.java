@@ -14,12 +14,19 @@ public final class LlmPromptBuilder {
                 .append(difficulty.instruction)
                 .append("\nReturn only JSON {\"actionIndex\":int}.")
                 .append("\nseat=").append(v.seat).append(" active=").append(v.active)
-                .append(" round=").append(v.round).append(" dimension=").append(v.dimension)
-                .append(" phase=").append(v.phase).append(" window=").append(v.window)
+                .append(" round=").append(v.round).append(" dimension=").append(v.dimension);
+        if (v.weatherEnabled) {
+            out.append(" weather=").append(v.weather);
+        }
+        out.append(" phase=").append(v.phase).append(" window=").append(v.window)
                 .append(" target=").append(v.target).append(" item=").append(v.effect)
                 .append(" subject=").append(v.subject).append(" counterDepth=").append(v.counterDepth)
                 .append(" incoming=").append(v.incoming).append(" attacksLeft=").append(v.remaining)
                 .append(" pierce=").append(v.pierce).append(" bonus=").append(v.bonus);
+        if (v.xpEnchantEnabled) {
+            out.append(" sharp=").append(v.sharpBonus).append(" swift=").append(v.swift)
+                    .append(" xpEnchanted=").append(v.xpEnchanted);
+        }
         for (int i = 0; i < 4; i++) {
             PlayerPrivateView.PublicSeat s = v.at(i);
             out.append("\n").append(i).append(v.ally(i) ? " ally " : " enemy ").append(s.trait)
@@ -28,6 +35,9 @@ public final class LlmPromptBuilder {
                     .append(" charge=").append(s.charge).append(" vibration=").append(s.vibration)
                     .append(" coins=").append(s.coins).append(" rage=").append(s.rage)
                     .append(" spent=").append(s.spent);
+            if (v.xpEnchantEnabled) {
+                out.append(" xp=").append(s.xp).append(" shield=").append(s.enchantShield);
+            }
             cards(out, " gear", s.gear);
             cards(out, " status", s.status);
         }
@@ -38,6 +48,12 @@ public final class LlmPromptBuilder {
                 .append("MOVE: option is origin. SONIC: option is vibration cost (2 discards card). ")
                 .append("CHARGE: discards card, draws 1; DETONATE keeps hand. ")
                 .append("SUPPLY: option is cost (other=1 draws 2). MILK: 1 charge, 2 vibration, 3 coin.");
+        if (v.weatherEnabled) {
+            out.append(" WEATHER: NIGHT=first attack hit draws 1; THUNDER=trident +1 attack dmg & storm triggers on gear/redstone.");
+        }
+        if (v.xpEnchantEnabled) {
+            out.append(" XP_ENCHANT (costs 2 xp, once/turn): option 1=sharp(+1 next card dmg), 2=protect(-1 next dmg taken), 3=swift(draw 1 & +1 attack cap).");
+        }
         List<Action> actions = v.legal();
         for (int i = 0; i < actions.size(); i++) out.append('\n').append(i).append('=').append(actions.get(i));
         return out.toString();

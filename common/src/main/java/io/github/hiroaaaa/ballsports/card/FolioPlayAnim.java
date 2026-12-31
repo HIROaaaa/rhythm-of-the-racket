@@ -20,7 +20,12 @@ public final class FolioPlayAnim {
         ATTACK_AOE(26),
         OTHER_SUPPORT(24),
         OTHER_STATUS(24),
-        OTHER_UTILITY(24);
+        OTHER_UTILITY(24),
+        TOTEM_POP(28),
+        DIMENSION_SHIFT(30),
+        LIGHTNING_BOLT(24),
+        TELEPORT_WARP(22),
+        XP_ENCHANT_GLOW(24);
 
         public final int durationTicks;
 
@@ -170,8 +175,14 @@ public final class FolioPlayAnim {
                 return new Cue(seq, t == actorSeat ? Style.SELF_BUFF : Style.OTHER_SUPPORT,
                         actorSeat, t, tMask,
                         FolioSyncSnapshot.kindIndex(Card.CHEST), oreIdx, skillOrd);
+            case TELEPORT:
+                return new Cue(seq, Style.TELEPORT_WARP, actorSeat, actorSeat, selfMask,
+                        FolioSyncSnapshot.kindIndex(Card.PEARL), oreIdx, skillOrd);
+            case XP_ENCHANT:
+                return new Cue(seq, Style.XP_ENCHANT_GLOW, actorSeat, actorSeat, selfMask,
+                        FolioSyncSnapshot.kindIndex(Card.ENCHANT), oreIdx, skillOrd);
             default:
-                // CHARGE, REVIVE, HORDE, TELEPORT
+                // CHARGE, REVIVE, HORDE
                 return new Cue(seq, Style.SELF_BUFF, actorSeat, actorSeat, selfMask,
                         FolioSyncSnapshot.kindIndex(Card.PEARL), oreIdx, skillOrd);
         }
@@ -179,7 +190,32 @@ public final class FolioPlayAnim {
 
     public static Cue lightningStrike(int seq, int victimSeat) {
         int t = victimSeat >= 0 && victimSeat < 4 ? victimSeat : -1;
-        return new Cue(seq, Style.ATTACK_AOE, -1, t, t >= 0 ? (1 << t) : 0,
+        return new Cue(seq, Style.LIGHTNING_BOLT, -1, t, t >= 0 ? (1 << t) : 0,
                 FolioSyncSnapshot.kindIndex(Card.STORM), 0, -1);
+    }
+
+    public static Cue totemTrigger(int seq, int seat) {
+        int s = seat >= 0 && seat < 4 ? seat : 0;
+        return new Cue(seq, Style.TOTEM_POP, s, s, 1 << s,
+                FolioSyncSnapshot.kindIndex(Card.TOTEM), Card.Ore.EMERALD.ordinal(), -1);
+    }
+
+    public static Cue dimensionShift(int seq, int dimensionOrdinal) {
+        return new Cue(seq, Style.DIMENSION_SHIFT, -1, -1, Math.max(0, dimensionOrdinal),
+                -1, 0, -1);
+    }
+
+    public static Cue teleportWarp(int seq, int seat, int attackerSeat) {
+        int s = seat >= 0 && seat < 4 ? seat : 0;
+        return new Cue(seq, Style.TELEPORT_WARP, s, attackerSeat, 1 << s,
+                FolioSyncSnapshot.kindIndex(Card.PEARL), Card.Ore.AMETHYST.ordinal(),
+                Action.Kind.TELEPORT.ordinal());
+    }
+
+    public static Cue xpEnchant(int seq, int seat, int option) {
+        int s = seat >= 0 && seat < 4 ? seat : 0;
+        return new Cue(seq, Style.XP_ENCHANT_GLOW, s, s, Math.max(1, option),
+                FolioSyncSnapshot.kindIndex(Card.ENCHANT), Card.Ore.LAPIS.ordinal(),
+                Action.Kind.XP_ENCHANT.ordinal());
     }
 }

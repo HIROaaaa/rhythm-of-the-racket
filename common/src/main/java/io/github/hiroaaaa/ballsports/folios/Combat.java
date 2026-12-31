@@ -36,6 +36,10 @@ final class Combat {
         int source = b.active;
         boolean far = b.distance(source, target) >= 2;
         boolean pierce = b.seats[source].has(Card.SWORD) || (far && is(source, SKELETON));
+        boolean thunderTrident = b.config.enableWeather
+                && b.weather == FolioContent.Weather.THUNDER
+                && b.seats[source].has(Card.TRIDENT);
+        int baseDamage = thunderTrident ? 2 : 1;
         if (far && is(source, SKELETON)) g.event("precision", source, target);
         b.effect = Card.ATTACK;
         targeted(target, () -> stack.await(BLOCK, target, target, response -> {
@@ -61,9 +65,13 @@ final class Combat {
                         else b.seats[source].rage = 0;
                         g.event("punch", source, target);
                     }
-                    hit(source, target, boost ? 2 : 1, new Damage(NORMAL, pierce, false), true, far);
+                    if (thunderTrident) g.event("weatherThunder", source, target);
+                    hit(source, target, boost ? baseDamage + 1 : baseDamage, new Damage(NORMAL, pierce, false), true, far);
                 });
-            } else hit(source, target, 1, new Damage(NORMAL, pierce, false), true, far);
+            } else {
+                if (thunderTrident) g.event("weatherThunder", source, target);
+                hit(source, target, baseDamage, new Damage(NORMAL, pierce, false), true, far);
+            }
         }));
     }
 
@@ -77,19 +85,21 @@ final class Combat {
 
     void hit(int source, int target, int amount, Damage damage, boolean card, boolean far) {
         boolean boost = card && source == b.active && b.rules.bonus;
+        boolean sharp = card && source == b.active && b.rules.sharpBonus;
         boolean pierce = source == b.active && b.rules.pierce;
-        b.incoming = amount + (boost ? 1 : 0);
+        b.incoming = amount + (boost ? 1 : 0) + (sharp ? 1 : 0);
         guard(source, target, 0, new Damage(damage.type, damage.ignoresArmor || pierce, damage.unblockable),
-                far, boost, pierce);
+                far, boost, sharp, pierce);
     }
 
-    private void guard(int source, int target, int offset, Damage damage, boolean far, boolean boost, boolean pierce) {
+    private void guard(int source, int target, int offset, Damage damage, boolean far,
+                       boolean boost, boolean sharp, boolean pierce) {
         if (offset < 4) {
             int i = (b.active + offset) % 4;
             if (i != target && b.alive[i] && !b.seats[i].dying && is(i, GOLEM)
                     && b.rules.available(i, Card.id("guard"))) {
                 stack.await(GUARD, i, target, a -> {
-                    if (a.kind == Action.Kind.PASS) guard(source, target, offset + 1, damage, far, boost, pierce);
+                    if (a.kind == Action.Kind.PASS) guard(source, target, offset + 1, damage, far, boost, sharp, pierce);
                     else {
                         b.rules.tryPersonalSkill(i, Card.id("guard"));
                         g.event("guard", i, target);
@@ -98,16 +108,16 @@ final class Combat {
                                 b.seats[i].rage = i == b.active ? 2 : 1;
                             }
                         });
-                        deal(source, i, damage, far, boost, pierce);
+                        deal(source, i, damage, far, boost, sharp, pierce);
                     }
                 });
                 return;
             }
-            guard(source, target, offset + 1, damage, far, boost, pierce);
-        } else deal(source, target, damage, far, boost, pierce);
+            guard(source, target, offset + 1, damage, far, boost, sharp, pierce);
+        } else deal(source, target, damage, far, boost, sharp, pierce);
     }
 
-    private void deal(int source, int target, Damage damage, boolean far, boolean boost, boolean pierce) {
+    private void deal(int source, int target, Damage damage, boolean far, boolean boost, boolean sharp, boolean pierce) {
         int amount = b.incoming;
         b.incoming = 0;
         Board.Seat victim = b.seats[target];
@@ -116,11 +126,18 @@ final class Combat {
             g.event("armor", target, 1);
             amount--;
         }
+        if (amount > 0 && victim.enchantShield > 0) {
+            victim.enchantShield = 0;
+            g.event("protect", target, 1);
+            amount--;
+        }
         if (amount == 0) return;
         if (boost) b.rules.bonus = false;
+        if (sharp) b.rules.sharpBonus = false;
         if (pierce) b.rules.pierce = false;
         victim.hp -= amount;
         g.event("damage/" + damage.type, target, amount);
+        g.gainXp(source, 1);
         if (damage.type == LIGHTNING && is(target, CREEPER)) {
             victim.charge = 2;
             g.event("ignite", target, 2);
@@ -128,6 +145,12 @@ final class Combat {
         if (damage.type == NORMAL) {
             stack.push("onHit", () -> {
                 if (!b.alive[source]) return;
+                if (b.config.enableWeather && b.weather == FolioContent.Weather.NIGHT
+                        && source == b.active && !b.rules.nightBonus) {
+                    b.rules.nightBonus = true;
+                    g.event("weatherNight", source, 1);
+                    g.draw(source, 1);
+                }
                 if (far && b.seats[source].has(Card.TRIDENT)) g.draw(source, 1);
                 if (is(source, ZOMBIE) && !b.rules.horde) {
                     stack.await(HORDE, source, target, a -> {
@@ -235,6 +258,8 @@ final class Combat {
         Board.Seat s = b.seats[seat];
         s.dying = b.alive[seat] = false;
         s.hp = 0;
+        s.xp = 0;
+        s.enchantShield = 0;
         clearHand(s);
         b.discard.addAll(s.status);
         b.discard.addAll(s.gear.values());

@@ -57,6 +57,12 @@ public final class FolioMatch {
         return pollDecision(false);
     }
 
+    /** Queues an async decision without immediately committing, allowing the host to enforce animation pacing. */
+    public void startAsyncDecision(AiDifficulty difficulty, DecisionClient client) {
+        if (pending != null || result != PLAYING) throw new IllegalStateException("Cannot start decision");
+        pending = new DecisionRequest(view(actor()), difficulty, client);
+    }
+
     public boolean pollDecision(boolean expired) {
         if (pending == null) throw new IllegalStateException("No pending decision");
         if (!pending.ready(expired)) return false;
@@ -216,6 +222,36 @@ public final class FolioMatch {
             b.dimension = next;
             event("dimension", -1, next.ordinal());
         }
+        advanceWeather();
+    }
+
+    private void advanceWeather() {
+        if (!b.config.enableWeather) return;
+        FolioContent.Weather next;
+        int round = b.rules.round;
+        if (b.dimension == NETHER) {
+            next = (round % 2 == 0) ? FolioContent.Weather.THUNDER : FolioContent.Weather.NIGHT;
+        } else if (b.dimension == END) {
+            next = (round % 3 == 0) ? FolioContent.Weather.THUNDER : FolioContent.Weather.NIGHT;
+        } else {
+            int phaseIdx = (round - 1) % 3;
+            next = phaseIdx == 0 ? FolioContent.Weather.CLEAR
+                    : phaseIdx == 1 ? FolioContent.Weather.NIGHT : FolioContent.Weather.THUNDER;
+        }
+        if (b.weather != next) {
+            b.weather = next;
+            event("weather", -1, next.ordinal());
+        }
+    }
+
+    void gainXp(int seat, int delta) {
+        if (!b.config.enableEnchant || seat < 0 || seat >= 4 || !b.alive[seat] || delta <= 0) return;
+        int before = b.seats[seat].xp;
+        int next = Math.min(6, before + delta);
+        if (next != before) {
+            b.seats[seat].xp = next;
+            event("xp", seat, next);
+        }
     }
 
     Card top() {
@@ -266,6 +302,7 @@ public final class FolioMatch {
             int old = b.rules.vibration[a.seat];
             b.rules.onPlay(a.seat, sensed);
             if (old != b.rules.vibration[a.seat]) event("vibration", a.seat, old + 1);
+            gainXp(a.seat, 1);
         }
         event("use/" + card.kind.path, a.seat, a.target);
         return card;

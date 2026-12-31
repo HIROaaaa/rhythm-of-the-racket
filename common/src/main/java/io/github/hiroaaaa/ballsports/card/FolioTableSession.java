@@ -45,6 +45,24 @@ public final class FolioTableSession {
     public static final int SOUND_LIGHTNING = 10;
     public static final int SOUND_SONIC = 11;
     public static final int SOUND_ROD = 12;
+    public static final int SOUND_TOTEM = 13;
+    public static final int SOUND_TELEPORT = 14;
+    public static final int SOUND_ENCHANT = 15;
+    public static final int SOUND_CREEPER_CHARGE = 16;
+    public static final int SOUND_WEATHER = 17;
+
+    /** Minimum server-side AI pacing cadence buckets (ticks at STANDARD 1.0x speed). */
+    public enum PaceCategory {
+        PLAY_OR_SKILL(28),
+        RESPONSE(20),
+        PHASE_OR_END(14);
+
+        public final int standardTicks;
+
+        PaceCategory(int standardTicks) {
+            this.standardTicks = standardTicks;
+        }
+    }
 
     public static final class StepOutcome {
         public static final StepOutcome NONE = new StepOutcome(
@@ -73,7 +91,6 @@ public final class FolioTableSession {
     }
 
     private static final int MAX_RECENT_EVENTS = 6;
-    private static final int AI_BASE_DELAY_TICKS = 16;
     private static final int MAX_AUTOSKIP_STEPS = 16;
 
     public final FolioTableSettings settings = new FolioTableSettings();
@@ -96,6 +113,7 @@ public final class FolioTableSession {
     private int timeoutTotalTicks;
     private long aiDelayUntilTick;
     private long aiRequestDeadlineMs;
+    private ResolverStack.Window pendingDecisionWindow;
     private int lastActionSeat = -1;
     private long lastActionTick = -100L;
     private int lastDamagedSeat = -1;
@@ -150,6 +168,17 @@ public final class FolioTableSession {
         return deadlineTick;
     }
 
+    public long aiDelayUntilTick() {
+        return aiDelayUntilTick;
+    }
+
+    /** Computes the AI pacing delay (in ticks) for a given action category under current speed settings. */
+    public int computeAiDelayTicks(PaceCategory category, boolean fastMode) {
+        int base = category == null ? PaceCategory.PLAY_OR_SKILL.standardTicks : category.standardTicks;
+        int scaled = settings.aiPace().scaleTicks(base);
+        return fastMode ? Math.max(1, (scaled + 5) / 6) : scaled;
+    }
+
     /**
      * Starts a new Spirit Folios session by entering the post-start {@code SELECTING} draft phase.
      * For {@code draftChoices == 2}, deals 4 strictly disjoint 2-candidate pools from the 8 starters;
@@ -170,6 +199,7 @@ public final class FolioTableSession {
         lastDamagedTick = -100L;
         disconnectedTicks = 0;
         aiRequestDeadlineMs = 0L;
+        pendingDecisionWindow = null;
 
         int choicesPerSeat = settings.draftChoices();
         if (choicesPerSeat <= 2) {
@@ -196,7 +226,7 @@ public final class FolioTableSession {
         selecting = true;
         timeoutTotalTicks = settings.responseTimeoutTicks();
         deadlineTick = nowTick + timeoutTotalTicks;
-        aiDelayUntilTick = nowTick + BoardHud.delay(10, fastMode);
+        aiDelayUntilTick = nowTick + computeAiDelayTicks(PaceCategory.PHASE_OR_END, fastMode);
         stateSeq++;
     }
 
@@ -224,9 +254,11 @@ public final class FolioTableSession {
         lastDamagedTick = -100L;
         disconnectedTicks = 0;
         aiRequestDeadlineMs = 0L;
+        pendingDecisionWindow = null;
         timeoutTotalTicks = settings.responseTimeoutTicks();
         deadlineTick = nowTick + timeoutTotalTicks;
-        aiDelayUntilTick = nowTick + BoardHud.delay(AI_BASE_DELAY_TICKS, fastMode);
+        aiDelayUntilTick = nowTick + computeAiDelayTicks(PaceCategory.PHASE_OR_END, fastMode);
+        pendingDecisionWindow = null;
         autoSkipTrivialResponses(aiSeatMask);
         drainPublicEvents();
         stateSeq++;
@@ -245,6 +277,7 @@ public final class FolioTableSession {
         deadlineTick = 0L;
         aiDelayUntilTick = 0L;
         aiRequestDeadlineMs = 0L;
+        pendingDecisionWindow = null;
         lastActionSeat = -1;
         lastActionTick = -100L;
         lastDamagedSeat = -1;
@@ -281,7 +314,8 @@ public final class FolioTableSession {
         // If all remaining unlocked seats are AI seats, let them lock promptly after humans finish.
         int remaining = 0b1111 & ~draftLockedMask;
         if ((remaining & ~aiSeatMask) == 0) {
-            aiDelayUntilTick = Math.min(aiDelayUntilTick, nowTick + (fastMode ? 1L : 4L));
+            long promptDelay = fastMode ? 1L : computeAiDelayTicks(PaceCategory.PHASE_OR_END, false);
+            aiDelayUntilTick = Math.min(aiDelayUntilTick, nowTick + promptDelay);
         }
         stateSeq++;
         return new StepOutcome(true, false, seat, 0, SOUND_CARD, false, Collections.<FolioPlayAnim.Cue>emptyList());
@@ -369,7 +403,8 @@ public final class FolioTableSession {
             chosen[i] = c;
             usedMask |= (1 << c.ordinal());
         }
-        startWithConfig(pendingSeed, MatchConfig.standard(chosen), nowTick, fastMode, aiSeatMask);
+        startWithConfig(pendingSeed, MatchConfig.standard(
+                settings.weatherRules(), settings.xpEnchantRules(), chosen), nowTick, fastMode, aiSeatMask);
     }
 
     private MatchConfig.Trait chooseAiDraftCandidate(int seat) {
@@ -431,9 +466,10 @@ public final class FolioTableSession {
         if (!view.legal().contains(action)) {
             return StepOutcome.NONE;
         }
+        ResolverStack.Window windowBefore = view.window;
         match.submit(action, Action.Source.PLAYER);
         disconnectedTicks = 0;
-        return finishStep(seat, action.kind != Action.Kind.PASS, nowTick, fastMode, false, aiSeatMask);
+        return finishStep(seat, action.kind != Action.Kind.PASS, nowTick, fastMode, false, aiSeatMask, windowBefore);
     }
 
     public StepOutcome tick(long nowTick, long nowMillis, int aiSeatMask, int disconnectedHumanMask,
@@ -445,7 +481,7 @@ public final class FolioTableSession {
             return tickSelecting(nowTick, aiSeatMask, disconnectedHumanMask, fastMode);
         }
         if (autoSkipTrivialResponses(aiSeatMask)) {
-            return finishStep(-1, false, nowTick, fastMode, false, aiSeatMask);
+            return finishStep(-1, false, nowTick, fastMode, false, aiSeatMask, null);
         }
         if (!active()) {
             return StepOutcome.NONE;
@@ -455,23 +491,40 @@ public final class FolioTableSession {
         if (isAi) {
             disconnectedTicks = 0;
             if (!match.decisionPending()) {
+                DecisionClient activeClient = settings.llmEnabled() ? llmClient : null;
+                ResolverStack.Window windowBefore = match.view(actor).window;
+                if (activeClient != null) {
+                    // Dispatch async LLM immediately so network latency overlaps the animation cooldown.
+                    int effectiveTimeout = Math.max(1000, Math.min(llmTimeoutMs, settings.responseTimeoutSec() * 1000));
+                    aiRequestDeadlineMs = nowMillis + effectiveTimeout;
+                    pendingDecisionWindow = windowBefore;
+                    match.startAsyncDecision(settings.aiDifficulty(), activeClient);
+                    if (nowTick < aiDelayUntilTick) {
+                        return StepOutcome.NONE;
+                    }
+                    if (!match.pollDecision(nowMillis >= aiRequestDeadlineMs)) {
+                        return StepOutcome.NONE;
+                    }
+                    ResolverStack.Window win = pendingDecisionWindow;
+                    pendingDecisionWindow = null;
+                    return finishStep(actor, true, nowTick, fastMode, false, aiSeatMask, win);
+                }
                 if (nowTick < aiDelayUntilTick) {
                     return StepOutcome.NONE;
                 }
-                DecisionClient activeClient = settings.llmEnabled() ? llmClient : null;
-                int effectiveTimeout = Math.max(1000, Math.min(llmTimeoutMs, settings.responseTimeoutSec() * 1000));
-                aiRequestDeadlineMs = nowMillis + effectiveTimeout;
-                boolean immediate = match.beginDecision(settings.aiDifficulty(), activeClient);
-                if (!immediate) {
-                    return StepOutcome.NONE;
-                }
-                return finishStep(actor, true, nowTick, fastMode, false, aiSeatMask);
+                match.beginDecision(settings.aiDifficulty(), null);
+                return finishStep(actor, true, nowTick, fastMode, false, aiSeatMask, windowBefore);
+            }
+            if (nowTick < aiDelayUntilTick) {
+                return StepOutcome.NONE;
             }
             boolean expired = nowMillis >= aiRequestDeadlineMs;
             if (!match.pollDecision(expired)) {
                 return StepOutcome.NONE;
             }
-            return finishStep(actor, true, nowTick, fastMode, false, aiSeatMask);
+            ResolverStack.Window win = pendingDecisionWindow;
+            pendingDecisionWindow = null;
+            return finishStep(actor, true, nowTick, fastMode, false, aiSeatMask, win);
         }
 
         // Human seat turn/response window with disconnect / timeout auto-delegation.
@@ -482,12 +535,13 @@ public final class FolioTableSession {
             disconnectedTicks = 0;
         }
         if (nowTick >= deadlineTick || disconnectedTicks >= 20) {
+            ResolverStack.Window windowBefore = match.view(actor).window;
             Action.Source source = disconnected ? Action.Source.DISCONNECT : Action.Source.TIMEOUT;
             match.autoRespond(source);
             disconnectedTicks = 0;
             pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, match.turns(),
                     FolioSyncSnapshot.EVT_TIMEOUT, actor, 0, 0));
-            return finishStep(actor, false, nowTick, fastMode, true, aiSeatMask);
+            return finishStep(actor, false, nowTick, fastMode, true, aiSeatMask, windowBefore);
         }
         return StepOutcome.NONE;
     }
@@ -520,7 +574,7 @@ public final class FolioTableSession {
                         lockSeatDraft(i, pick);
                         anyLocked = true;
                         if (!fastMode) {
-                            aiDelayUntilTick = nowTick + 6L;
+                            aiDelayUntilTick = nowTick + computeAiDelayTicks(PaceCategory.PHASE_OR_END, false);
                             break;
                         }
                     }
@@ -591,7 +645,8 @@ public final class FolioTableSession {
     }
 
     private StepOutcome finishStep(int previousActor, boolean recordActionPose, long nowTick,
-                                   boolean fastMode, boolean timedOutHuman, int aiSeatMask) {
+                                   boolean fastMode, boolean timedOutHuman, int aiSeatMask,
+                                   ResolverStack.Window windowBefore) {
         autoSkipTrivialResponses(aiSeatMask);
         EventScan scan = drainPublicEvents();
         if (recordActionPose && scan.nonPassAction && previousActor >= 0) {
@@ -604,8 +659,10 @@ public final class FolioTableSession {
         }
         timeoutTotalTicks = settings.responseTimeoutTicks();
         deadlineTick = nowTick + timeoutTotalTicks;
-        aiDelayUntilTick = nowTick + BoardHud.delay(AI_BASE_DELAY_TICKS, fastMode);
+        PaceCategory paceCat = classifyPace(windowBefore, scan);
+        aiDelayUntilTick = nowTick + computeAiDelayTicks(paceCat, fastMode);
         aiRequestDeadlineMs = 0L;
+        pendingDecisionWindow = null;
         stateSeq++;
 
         boolean finished = match.result() != GameMode.Result.PLAYING;
@@ -620,10 +677,23 @@ public final class FolioTableSession {
         return new StepOutcome(true, finished, previousActor, scan.damagedMask, soundCue, timedOutHuman, scan.animCues);
     }
 
+    private static PaceCategory classifyPace(ResolverStack.Window windowBefore, EventScan scan) {
+        if (!scan.nonPassAction || scan.lastActionKind == Action.Kind.PASS
+                || scan.lastActionKind == Action.Kind.DISCARD
+                || scan.lastActionKind == Action.Kind.ARRANGE) {
+            return PaceCategory.PHASE_OR_END;
+        }
+        if (windowBefore != null && windowBefore != ResolverStack.Window.PLAY) {
+            return PaceCategory.RESPONSE;
+        }
+        return PaceCategory.PLAY_OR_SKILL;
+    }
+
     private static final class EventScan {
         int damagedMask;
         int soundCue = SOUND_NONE;
         boolean nonPassAction;
+        Action.Kind lastActionKind;
         final List<FolioPlayAnim.Cue> animCues = new ArrayList<FolioPlayAnim.Cue>(2);
     }
 
@@ -643,6 +713,9 @@ public final class FolioTableSession {
         int aliveMask = currentAliveMask();
         for (int i = lastLogIndex; i < all.size(); i++) {
             MatchLog.Event ev = all.get(i);
+            if (ev.action != null) {
+                scan.lastActionKind = ev.action.kind;
+            }
             if (ev.action != null && ev.action.kind != Action.Kind.PASS) {
                 scan.nonPassAction = true;
                 Action act = ev.action;
@@ -653,6 +726,8 @@ public final class FolioTableSession {
                                 ++animSeq, act.seat, act.target, aliveMask, played.kind, played.ore);
                         scan.animCues.add(cue);
                         if (played.kind.equals(Card.TNT)) scan.soundCue = SOUND_EXPLODE;
+                        else if (played.kind.equals(Card.PEARL) && scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_TELEPORT;
+                        else if (played.kind.equals(Card.ENCHANT) && scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_ENCHANT;
                         else if (FolioPlayAnim.isGear(played.kind) && scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_EQUIP;
                         else if (played.kind.equals(Card.ROD) && scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_ROD;
                     }
@@ -663,7 +738,13 @@ public final class FolioTableSession {
                             cost == null ? Card.Ore.EMERALD : cost.ore);
                     scan.animCues.add(cue);
                     if (act.kind == Action.Kind.DETONATE || act.kind == Action.Kind.BLAST) scan.soundCue = SOUND_EXPLODE;
+                    else if (act.kind == Action.Kind.CHARGE) scan.soundCue = SOUND_CREEPER_CHARGE;
                     else if (act.kind == Action.Kind.SONIC) scan.soundCue = SOUND_SONIC;
+                    else if (act.kind == Action.Kind.TELEPORT || act.kind == Action.Kind.STEAL || act.kind == Action.Kind.MOVE) {
+                        if (scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_TELEPORT;
+                    } else if (act.kind == Action.Kind.XP_ENCHANT) {
+                        scan.soundCue = SOUND_ENCHANT;
+                    }
                 }
             }
             String type = ev.type;
@@ -706,7 +787,25 @@ public final class FolioTableSession {
             } else if ("dimension".equals(type)) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_DIMENSION, -1, ev.value, 0));
+                scan.animCues.add(FolioPlayAnim.dimensionShift(++animSeq, ev.value));
                 scan.soundCue = SOUND_DIMENSION;
+            } else if ("weather".equals(type)) {
+                pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
+                        FolioSyncSnapshot.EVT_WEATHER, -1, ev.value, 0));
+                if (scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_WEATHER;
+            } else if ("totem".equals(type)) {
+                pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
+                        FolioSyncSnapshot.EVT_TOTEM, ev.seat, ev.value, 0));
+                scan.animCues.add(FolioPlayAnim.totemTrigger(++animSeq, ev.seat));
+                scan.soundCue = SOUND_TOTEM;
+            } else if ("teleport".equals(type)) {
+                scan.animCues.add(FolioPlayAnim.teleportWarp(++animSeq, ev.seat, ev.value));
+                scan.soundCue = SOUND_TELEPORT;
+            } else if (type.startsWith("xpEnchant/")) {
+                pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
+                        FolioSyncSnapshot.EVT_XP_ENCHANT, ev.seat, ev.value, 0));
+                scan.animCues.add(FolioPlayAnim.xpEnchant(++animSeq, ev.seat, ev.value));
+                scan.soundCue = SOUND_ENCHANT;
             } else if ("death".equals(type)) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_DEATH, ev.seat, ev.value, 0));
@@ -772,14 +871,15 @@ public final class FolioTableSession {
                 int team = (i == 0 || i == 3) ? 0 : 1;
                 seats[i] = new FolioSyncSnapshot.PublicSeat(
                         0, 0, 0, team, MatchConfig.Trait.NONE.ordinal(),
-                        true, false, 0, 0, 0, 0, 0,
+                        true, false, 0, 0, 0, 0, 0, 0, 0,
                         Collections.<FolioSyncSnapshot.CardEntry>emptyList(),
                         Collections.<FolioSyncSnapshot.CardEntry>emptyList());
             }
             return new FolioSyncSnapshot.PublicView(
-                    stateSeq, true, true, draftLockedMask, draftTakenMask,
+                    stateSeq, true, true, settings.weatherRules(), settings.xpEnchantRules(),
+                    draftLockedMask, draftTakenMask,
                     GameMode.Result.PLAYING.ordinal(), 0, 0,
-                    -1, -1, 0, 0,
+                    -1, -1, 0, 0, 0,
                     MatchConfig.fixedDeck().size(), 0, -1, -1,
                     -1, -1, 0, 0,
                     deadlineTick, timeoutTotalTicks,
@@ -804,6 +904,7 @@ public final class FolioTableSession {
             seats[i] = new FolioSyncSnapshot.PublicSeat(
                     s.hp, s.maxHealth, s.size, s.team, s.trait.ordinal(),
                     s.alive, s.spent, s.charge, s.coins, s.rage, s.vibration, s.played,
+                    s.xp, s.enchantShield,
                     gear, status);
         }
         Card topDisc = m.lastDiscard();
@@ -813,6 +914,8 @@ public final class FolioTableSession {
                 stateSeq,
                 isRunning,
                 false,
+                base.weatherEnabled,
+                base.xpEnchantEnabled,
                 0,
                 0,
                 m.result().ordinal(),
@@ -822,6 +925,7 @@ public final class FolioTableSession {
                 isRunning ? m.actor() : -1,
                 base.phase.ordinal(),
                 base.dimension.ordinal(),
+                base.weather.ordinal(),
                 m.drawPileSize(),
                 m.discardPileSize(),
                 discKind,

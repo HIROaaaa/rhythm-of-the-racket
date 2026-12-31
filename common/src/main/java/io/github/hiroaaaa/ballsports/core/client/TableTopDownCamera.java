@@ -228,6 +228,10 @@ public final class TableTopDownCamera {
         return beginDrag(mc, zoomTablePos, zoomTableKind, !hit);
     }
 
+    public static double currentWorldFovDeg() {
+        return worldFov > 1.0D ? worldFov : 70.0D;
+    }
+
     public static Vec3d cursorRay(MinecraftClient mc, double x, double y) {
         double h = mc.getWindow().getScaledHeight();
         double scale = Math.tan(Math.toRadians(worldFov * 0.5D)) / h;

@@ -112,7 +112,9 @@ public final class BasicAi {
         }
         if (a.kind == Action.Kind.PLAY && t >= 0 && !v.ally(t)
                 && (card.is(ATTACK) || card.is(HARM))) {
-            return score + (v.hp(t) <= (v.bonus ? 2 : 1) ? 20 : 0) - v.handSize(t);
+            int expectedDmg = 1 + (v.bonus ? 1 : 0) + (v.sharpBonus ? 1 : 0)
+                    + (card.is(ATTACK) && v.weatherEnabled && v.weather == FolioContent.Weather.THUNDER && self.has(TRIDENT) ? 1 : 0);
+            return score + (v.hp(t) <= expectedDmg ? 20 : 0) - v.handSize(t);
         }
         return score;
     }
@@ -221,6 +223,19 @@ public final class BasicAi {
                     case AMETHYST: return 16 - payment;
                     default: throw new IllegalStateException();
                 }
+            case XP_ENCHANT:
+                if (a.option == 1) {
+                    boolean hasOffense = (attacks > 0 && v.remaining > 0)
+                            || v.hand.stream().anyMatch(x -> x.is(HARM) || x.is(TNT));
+                    return hasOffense ? 42 : 4;
+                }
+                if (a.option == 2) {
+                    return self.enchantShield > 0 ? -1 : (self.hp <= 2 ? 52 : 34);
+                }
+                if (a.option == 3) {
+                    return (attacks > v.remaining || self.size <= 3) ? 46 : 30;
+                }
+                return -1;
             case ARRANGE:
                 int next = (v.seat + 1) % 4;
                 while (!v.alive(next)) next = (next + 1) % 4;
@@ -255,6 +270,7 @@ public final class BasicAi {
             if (old.kind.equals(c.kind)) return -1;
             if (c.is(TOTEM)) return 55;
             if (c.is(CROSSBOW) && attacks > v.remaining && v.remaining <= 1) return 40;
+            if (c.is(TRIDENT) && v.weatherEnabled && v.weather == FolioContent.Weather.THUNDER) return 54;
             if (c.is(TRIDENT) && !old.is(CROSSBOW) && v.trait != SKELETON) return 35;
             return -1;
         }
@@ -264,8 +280,9 @@ public final class BasicAi {
         if (c.is(STORM)) {
             int next = (v.seat + 1) % 4;
             while (!v.alive(next)) next = (next + 1) % 4;
+            int stormBonus = v.weatherEnabled && v.weather == FolioContent.Weather.THUNDER ? 10 : 0;
             return !v.ally(next) && (self.hp > 3 || self.has(TOTEM) || (self.trait == ZOMBIE && !self.spent))
-                    ? 12 : -1;
+                    ? 12 + stormBonus : -1;
         }
         if (c.is(TNT)) {
             int score = 12;
@@ -281,18 +298,32 @@ public final class BasicAi {
             return Math.max(heal(t), t == v.seat ? 8 : 1);
         }
         if (c.is(MILK)) {
-            if (a.other >= 0) return v.ally(t) ? 16 : -1;
+            if (a.other >= 0) {
+                Card st = visible.get(a.other);
+                int stormUrgency = st != null && st.is(STORM) && v.weatherEnabled
+                        && v.weather == FolioContent.Weather.THUNDER ? 10 : 0;
+                return v.ally(t) ? 16 + stormUrgency : -1;
+            }
             return a.option == 2 ? (v.ally(t) && v.vibration(t) >= 2 ? 8 : -1)
                     : (!v.ally(t) ? 9 : -1);
         }
         if (c.is(ROD)) {
             Card item = visible.get(a.other);
-            if (item != null && item.delayed()) return v.ally(t) ? 18 : -1;
+            if (item != null && item.delayed()) {
+                int stormUrgency = item.is(STORM) && v.weatherEnabled
+                        && v.weather == FolioContent.Weather.THUNDER ? 8 : 0;
+                return v.ally(t) ? 18 + stormUrgency : -1;
+            }
             return v.ally(t) ? -1 : 26 + (item == null ? 0 : value(item)) + (v.at(t).distance == 1 ? 5 : 0);
         }
         if (v.ally(t)) return -1;
         if (c.is(WEB) || c.is(HUNGER)) return 15 + Math.min(5, v.handSize(t));
         if (c.is(HARM)) return 29 + focus(t);
-        return 23 + focus(t) - (v.at(t).has(PLATE) && !v.pierce && !self.has(SWORD) ? 6 : 0);
+        int weatherBonus = 0;
+        if (v.weatherEnabled && v.weather == FolioContent.Weather.NIGHT && !v.nightBonus) weatherBonus += 6;
+        if (v.weatherEnabled && v.weather == FolioContent.Weather.THUNDER && self.has(TRIDENT)) weatherBonus += 10;
+        int shieldPenalty = v.at(t).enchantShield > 0 ? 4 : 0;
+        return 23 + focus(t) + weatherBonus - shieldPenalty
+                - (v.at(t).has(PLATE) && !v.pierce && !self.has(SWORD) ? 6 : 0);
     }
 }

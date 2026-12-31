@@ -13,6 +13,10 @@ public final class FolioContent {
         public boolean convertsHealing() { return this != OVERWORLD; }
     }
 
+    public enum Weather {
+        CLEAR, NIGHT, THUNDER
+    }
+
     public static final FolioRegistries<MatchConfig.Trait, FolioId, Action.Kind, Dimension, GameMode>
             REGISTRY = new FolioRegistries<>();
     private static final Map<FolioId, Integer> COPIES = new LinkedHashMap<>();

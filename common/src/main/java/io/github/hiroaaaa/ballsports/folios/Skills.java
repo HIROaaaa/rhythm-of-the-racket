@@ -23,6 +23,21 @@ final class Skills {
             case CRAFT:
                 craft(a);
                 return;
+            case XP_ENCHANT:
+                b.rules.xpEnchanted = true;
+                s.xp -= 2;
+                g.event("xpEnchant/" + a.option, seat, a.option);
+                if (a.option == 1) {
+                    b.rules.sharpBonus = true;
+                } else if (a.option == 2) {
+                    s.enchantShield = 1;
+                } else if (a.option == 3) {
+                    b.rules.swift = true;
+                    g.draw(seat, 1);
+                } else {
+                    throw new IllegalStateException("Unknown XP enchant option " + a.option);
+                }
+                return;
             case SUPPLY:
                 b.rules.supply = true;
                 s.coins -= a.option;
@@ -105,6 +120,7 @@ final class Skills {
         Card.Ore ore = g.pay(a.seat, a.card).ore;
         g.pay(a.seat, a.other);
         g.event("craft/" + ore, a.seat, a.target);
+        g.gainXp(a.seat, 2);
         switch (ore) {
             case REDSTONE:
                 b.rules.redstone = true;

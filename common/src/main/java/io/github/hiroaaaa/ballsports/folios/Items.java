@@ -128,7 +128,10 @@ final class Items {
         if (revealed != null) b.resolving.add(revealed);
         g.event("judgeReveal", actor, revealed == null ? -1 : revealed.instance);
         g.event("judgeModifyWindow", actor, delayed.instance);
-        boolean triggers = revealed != null && (delayed.is(STORM) ? revealed.slot() != null
+        boolean thunderStorm = delayed.is(STORM) && b.config.enableWeather
+                && b.weather == FolioContent.Weather.THUNDER;
+        boolean triggers = revealed != null && (delayed.is(STORM)
+                ? (revealed.slot() != null || (thunderStorm && revealed.ore == Ore.REDSTONE))
                 : revealed.ore != (delayed.is(WEB) ? Ore.EMERALD : Ore.LAPIS));
         g.event("judgeResolve", actor, triggers ? 1 : 0);
         if (!triggers) {

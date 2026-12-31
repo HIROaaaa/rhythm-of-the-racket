@@ -30,6 +30,12 @@ public final class FolioClient {
     private static BlockPos dismissedTable;
     private static long dismissedKey = Long.MIN_VALUE;
 
+    private static BlockPos aimTablePos;
+    private static int aimTargetMask;
+    private static boolean aimOffensive = true;
+    private static int aimSnappedSeat = -1;
+    private static int hoveredTableSeat = -1;
+
     private FolioClient() {
     }
 
@@ -81,7 +87,40 @@ public final class FolioClient {
     public static void reset() {
         dismissedTable = null;
         dismissedKey = Long.MIN_VALUE;
+        clearAimHighlight();
         FolioAnimPlayer.reset();
+    }
+
+    static void updateAimHighlight(BlockPos pos, int mask, boolean offensive, int snappedSeat, int hoveredSeat) {
+        aimTablePos = pos;
+        aimTargetMask = mask;
+        aimOffensive = offensive;
+        aimSnappedSeat = snappedSeat;
+        hoveredTableSeat = hoveredSeat;
+    }
+
+    static void clearAimHighlight() {
+        aimTablePos = null;
+        aimTargetMask = 0;
+        aimOffensive = true;
+        aimSnappedSeat = -1;
+        hoveredTableSeat = -1;
+    }
+
+    static int aimTargetMaskFor(BlockPos pos) {
+        return pos != null && pos.equals(aimTablePos) ? aimTargetMask : 0;
+    }
+
+    static boolean aimOffensiveFor(BlockPos pos) {
+        return pos != null && pos.equals(aimTablePos) && aimOffensive;
+    }
+
+    static int aimSnappedSeatFor(BlockPos pos) {
+        return pos != null && pos.equals(aimTablePos) ? aimSnappedSeat : -1;
+    }
+
+    static int hoveredSeatFor(BlockPos pos) {
+        return pos != null && pos.equals(aimTablePos) ? hoveredTableSeat : -1;
     }
 
     static long windowKey(FolioSyncSnapshot.PrivateView pv) {
@@ -235,6 +274,12 @@ public final class FolioClient {
         return Text.translatable("folio.ballsports.card." + id.path).getString();
     }
 
+    static String cardShortName(int kindIndex) {
+        FolioId id = FolioSyncSnapshot.kindByIndex(kindIndex);
+        if (id == null) return "?";
+        return Text.translatable("folio.ballsports.short." + id.path).getString();
+    }
+
     static String cardDesc(int kindIndex) {
         FolioId id = FolioSyncSnapshot.kindByIndex(kindIndex);
         if (id == null) return "";
@@ -333,6 +378,30 @@ public final class FolioClient {
         }
     }
 
+    static String weatherName(FolioContent.Weather weather) {
+        FolioContent.Weather safe = weather == null ? FolioContent.Weather.CLEAR : weather;
+        return Text.translatable("folio.ballsports.weather." + safe.name().toLowerCase(Locale.ROOT)).getString();
+    }
+
+    static String weatherIcon(FolioContent.Weather weather) {
+        if (weather == FolioContent.Weather.NIGHT) return "☾";
+        if (weather == FolioContent.Weather.THUNDER) return "⚡";
+        return "☀";
+    }
+
+    static int weatherColor(FolioContent.Weather weather) {
+        if (weather == FolioContent.Weather.NIGHT) return 0x9AB4FF;
+        if (weather == FolioContent.Weather.THUNDER) return 0x70E6FF;
+        return 0xFFE27A;
+    }
+
+    static String xpEnchantName(int option) {
+        if (option == 1) return Text.translatable("folio.ballsports.xp_opt.1").getString();
+        if (option == 2) return Text.translatable("folio.ballsports.xp_opt.2").getString();
+        if (option == 3) return Text.translatable("folio.ballsports.xp_opt.3").getString();
+        return skillName(Action.Kind.XP_ENCHANT);
+    }
+
     static String windowPrompt(FolioSyncSnapshot.PublicView pub, FolioSyncSnapshot.PrivateView pv,
                                CardTableBlockEntity table, MinecraftClient mc) {
         if (pv == null) return "";
@@ -398,6 +467,15 @@ public final class FolioClient {
             }
             case FolioSyncSnapshot.EVT_TIMEOUT:
                 return Text.translatable("folio.ballsports.evt.timeout", actor).getString();
+            case FolioSyncSnapshot.EVT_WEATHER: {
+                FolioContent.Weather[] ws = FolioContent.Weather.values();
+                FolioContent.Weather w = ev.value >= 0 && ev.value < ws.length ? ws[ev.value] : FolioContent.Weather.CLEAR;
+                return Text.translatable("folio.ballsports.evt.weather", weatherIcon(w) + " " + weatherName(w)).getString();
+            }
+            case FolioSyncSnapshot.EVT_XP_ENCHANT:
+                return Text.translatable("folio.ballsports.evt.xp_enchant", actor, xpEnchantName(ev.value)).getString();
+            case FolioSyncSnapshot.EVT_TOTEM:
+                return Text.translatable("folio.ballsports.evt.totem", actor).getString();
             default:
                 return "";
         }

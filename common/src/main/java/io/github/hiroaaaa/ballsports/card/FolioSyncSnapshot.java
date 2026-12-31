@@ -44,6 +44,9 @@ public final class FolioSyncSnapshot {
     public static final int EVT_SHUFFLE = 9;
     public static final int EVT_RESULT = 10;
     public static final int EVT_TIMEOUT = 11;
+    public static final int EVT_WEATHER = 12;
+    public static final int EVT_XP_ENCHANT = 13;
+    public static final int EVT_TOTEM = 14;
 
     public static final int FLAG_SKILL = 1;
     public static final int FLAG_SUPPLY = 1 << 1;
@@ -52,6 +55,10 @@ public final class FolioSyncSnapshot {
     public static final int FLAG_PEARL = 1 << 4;
     public static final int FLAG_PIERCE = 1 << 5;
     public static final int FLAG_BONUS = 1 << 6;
+    public static final int FLAG_SHARP_BONUS = 1 << 7;
+    public static final int FLAG_XP_ENCHANTED = 1 << 8;
+    public static final int FLAG_SWIFT = 1 << 9;
+    public static final int FLAG_NIGHT_BONUS = 1 << 10;
 
     private static final int MAX_ZONES = 32;
     private static final int MAX_HAND = 64;
@@ -109,13 +116,14 @@ public final class FolioSyncSnapshot {
     public static final class PublicSeat {
         public final int hp, maxHealth, handCount, team, traitOrdinal;
         public final boolean alive, spent;
-        public final int charge, coins, rage, vibration, played;
+        public final int charge, coins, rage, vibration, played, xp, enchantShield;
         public final List<CardEntry> gear;
         public final List<CardEntry> status;
 
         public PublicSeat(int hp, int maxHealth, int handCount, int team, int traitOrdinal,
                           boolean alive, boolean spent, int charge, int coins, int rage,
-                          int vibration, int played, List<CardEntry> gear, List<CardEntry> status) {
+                          int vibration, int played, int xp, int enchantShield,
+                          List<CardEntry> gear, List<CardEntry> status) {
             this.hp = hp;
             this.maxHealth = maxHealth;
             this.handCount = handCount;
@@ -128,6 +136,8 @@ public final class FolioSyncSnapshot {
             this.rage = rage;
             this.vibration = vibration;
             this.played = played;
+            this.xp = xp;
+            this.enchantShield = enchantShield;
             this.gear = Collections.unmodifiableList(new ArrayList<CardEntry>(gear));
             this.status = Collections.unmodifiableList(new ArrayList<CardEntry>(status));
         }
@@ -161,6 +171,8 @@ public final class FolioSyncSnapshot {
         public final int stateSeq;
         public final boolean active;
         public final boolean selecting;
+        public final boolean weatherEnabled;
+        public final boolean xpEnchantEnabled;
         public final int draftLockedMask;
         public final int draftTakenMask;
         public final int resultOrdinal;
@@ -170,6 +182,7 @@ public final class FolioSyncSnapshot {
         public final int actorSeat;
         public final int phaseOrdinal;
         public final int dimensionOrdinal;
+        public final int weatherOrdinal;
         public final int drawPileSize;
         public final int discardPileSize;
         public final int lastDiscardKind;
@@ -187,9 +200,10 @@ public final class FolioSyncSnapshot {
         public final PublicSeat[] seats;
         public final List<PublicEvent> recentEvents;
 
-        public PublicView(int stateSeq, boolean active, boolean selecting, int draftLockedMask,
-                          int draftTakenMask, int resultOrdinal, int round, int turns,
-                          int activeSeat, int actorSeat, int phaseOrdinal, int dimensionOrdinal,
+        public PublicView(int stateSeq, boolean active, boolean selecting,
+                          boolean weatherEnabled, boolean xpEnchantEnabled,
+                          int draftLockedMask, int draftTakenMask, int resultOrdinal, int round, int turns,
+                          int activeSeat, int actorSeat, int phaseOrdinal, int dimensionOrdinal, int weatherOrdinal,
                           int drawPileSize, int discardPileSize, int lastDiscardKind, int lastDiscardOre,
                           int effectKind, int subjectSeat, int incoming, int counterDepth,
                           long deadlineTick, int timeoutTotalTicks,
@@ -199,6 +213,8 @@ public final class FolioSyncSnapshot {
             this.stateSeq = stateSeq;
             this.active = active;
             this.selecting = selecting;
+            this.weatherEnabled = weatherEnabled;
+            this.xpEnchantEnabled = xpEnchantEnabled;
             this.draftLockedMask = draftLockedMask;
             this.draftTakenMask = draftTakenMask;
             this.resultOrdinal = resultOrdinal;
@@ -208,6 +224,7 @@ public final class FolioSyncSnapshot {
             this.actorSeat = actorSeat;
             this.phaseOrdinal = phaseOrdinal;
             this.dimensionOrdinal = dimensionOrdinal;
+            this.weatherOrdinal = weatherOrdinal;
             this.drawPileSize = drawPileSize;
             this.discardPileSize = discardPileSize;
             this.lastDiscardKind = lastDiscardKind;
@@ -241,14 +258,20 @@ public final class FolioSyncSnapshot {
             return dimensionOrdinal >= 0 && dimensionOrdinal < all.length ? all[dimensionOrdinal] : FolioContent.Dimension.OVERWORLD;
         }
 
+        public FolioContent.Weather weather() {
+            FolioContent.Weather[] all = FolioContent.Weather.values();
+            return weatherOrdinal >= 0 && weatherOrdinal < all.length ? all[weatherOrdinal] : FolioContent.Weather.CLEAR;
+        }
+
         public int[] encode() {
             IntBuffer b = IntBuffer.allocate(1024);
             b.put(stateSeq);
-            b.put((active ? 1 : 0) | (selecting ? 2 : 0));
+            b.put((active ? 1 : 0) | (selecting ? 2 : 0)
+                    | (weatherEnabled ? 4 : 0) | (xpEnchantEnabled ? 8 : 0));
             b.put(draftLockedMask);
             b.put(draftTakenMask);
             b.put(resultOrdinal).put(round).put(turns);
-            b.put(activeSeat).put(actorSeat).put(phaseOrdinal).put(dimensionOrdinal);
+            b.put(activeSeat).put(actorSeat).put(phaseOrdinal).put(dimensionOrdinal).put(weatherOrdinal);
             b.put(drawPileSize).put(discardPileSize).put(lastDiscardKind).put(lastDiscardOre);
             b.put(effectKind).put(subjectSeat).put(incoming).put(counterDepth);
             putLong(b, deadlineTick);
@@ -261,7 +284,8 @@ public final class FolioSyncSnapshot {
                 PublicSeat s = seats[i];
                 b.put(s.hp).put(s.maxHealth).put(s.handCount).put(s.team).put(s.traitOrdinal);
                 b.put((s.alive ? 1 : 0) | (s.spent ? 2 : 0));
-                b.put(s.charge).put(s.coins).put(s.rage).put(s.vibration).put(s.played);
+                b.put(s.charge).put(s.coins).put(s.rage).put(s.vibration).put(s.played)
+                        .put(s.xp).put(s.enchantShield);
                 putCards(b, s.gear);
                 putCards(b, s.status);
             }
@@ -282,6 +306,8 @@ public final class FolioSyncSnapshot {
                 int modeBits = b.get();
                 boolean active = (modeBits & 1) != 0;
                 boolean selecting = (modeBits & 2) != 0;
+                boolean weatherEnabled = (modeBits & 4) != 0;
+                boolean xpEnchantEnabled = (modeBits & 8) != 0;
                 int draftLockedMask = b.get();
                 int draftTakenMask = b.get();
                 int resultOrd = b.get();
@@ -291,6 +317,7 @@ public final class FolioSyncSnapshot {
                 int actorSeat = b.get();
                 int phaseOrd = b.get();
                 int dimOrd = b.get();
+                int weatherOrd = b.get();
                 int drawSize = b.get();
                 int discardSize = b.get();
                 int lastDiscKind = b.get();
@@ -318,11 +345,13 @@ public final class FolioSyncSnapshot {
                     int rage = b.get();
                     int vibration = b.get();
                     int played = b.get();
+                    int xp = b.get();
+                    int enchantShield = b.get();
                     List<CardEntry> gear = getCards(b, MAX_ZONES);
                     List<CardEntry> status = getCards(b, MAX_ZONES);
                     seats[i] = new PublicSeat(hp, maxHp, handCount, team, traitOrd,
                             (bits & 1) != 0, (bits & 2) != 0,
-                            charge, coins, rage, vibration, played, gear, status);
+                            charge, coins, rage, vibration, played, xp, enchantShield, gear, status);
                 }
                 int evCount = b.get();
                 if (evCount < 0 || evCount > MAX_EVENTS) return null;
@@ -330,9 +359,9 @@ public final class FolioSyncSnapshot {
                 for (int i = 0; i < evCount; i++) {
                     events.add(new PublicEvent(b.get(), b.get(), b.get(), b.get(), b.get(), b.get()));
                 }
-                return new PublicView(stateSeq, active, selecting, draftLockedMask,
-                        draftTakenMask, resultOrd, round, turns,
-                        activeSeat, actorSeat, phaseOrd, dimOrd,
+                return new PublicView(stateSeq, active, selecting, weatherEnabled, xpEnchantEnabled,
+                        draftLockedMask, draftTakenMask, resultOrd, round, turns,
+                        activeSeat, actorSeat, phaseOrd, dimOrd, weatherOrd,
                         drawSize, discardSize, lastDiscKind, lastDiscOre,
                         effectKind, subjectSeat, incoming, counterDepth,
                         deadlineTick, timeoutTotalTicks,
@@ -433,7 +462,11 @@ public final class FolioSyncSnapshot {
                     | (view.enchanted ? FLAG_ENCHANTED : 0)
                     | (view.pearl ? FLAG_PEARL : 0)
                     | (view.pierce ? FLAG_PIERCE : 0)
-                    | (view.bonus ? FLAG_BONUS : 0);
+                    | (view.bonus ? FLAG_BONUS : 0)
+                    | (view.sharpBonus ? FLAG_SHARP_BONUS : 0)
+                    | (view.xpEnchanted ? FLAG_XP_ENCHANTED : 0)
+                    | (view.swift ? FLAG_SWIFT : 0)
+                    | (view.nightBonus ? FLAG_NIGHT_BONUS : 0);
             int winOrd = view.window == null ? -1 : view.window.ordinal();
             return new PrivateView(stateSeq, view.seat, false, -1, 0, new int[0],
                     winOrd, view.target, view.remaining, view.cap,

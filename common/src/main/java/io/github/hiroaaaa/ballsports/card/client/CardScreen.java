@@ -174,8 +174,9 @@ public final class CardScreen extends Screen {
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 4), edit);
         control(99, 107, 86, Text.translatable("folio.ballsports.opt.enchant", label(fs.xpEnchantRules() ? "on" : "off").getString()).getString(),
                 () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 6), edit);
-        control(10, 128, 175, Text.translatable("board.ballsports.speed" + (table.fast ? 1 : 0)).getString(),
-                () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 200), edit);
+        String paceName = Text.translatable("folio.ballsports.pace." + fs.aiPace().name().toLowerCase(Locale.ROOT)).getString();
+        control(10, 128, 175, Text.translatable("folio.ballsports.opt.ai_pace", paceName).getString(),
+                () -> sendDirect(CardTableBlockEntity.AIR_ACTION, 8), edit);
 
         for (int i = 0; i < 4; i++) {
             String teamTag = (i == 0 || i == 3)
@@ -809,6 +810,11 @@ public final class CardScreen extends Screen {
                 c.drawCenteredTextWithShadow(textRenderer,label("locked_change"),x+155,y+204,0xffcc88);
             } else if (table.folios != null) {
                 c.drawCenteredTextWithShadow(textRenderer,Text.translatable("folio.ballsports.settings_footer"),x+155,y+204,0xffb4d2ca);
+                if (!modal && mx >= x + 10 && mx < x + 96 && my >= y + 107 && my < y + 124) {
+                    c.drawOrderedTooltip(textRenderer, textRenderer.wrapLines(Text.translatable("folio.ballsports.opt.weather_tip"), 180), mx, my);
+                } else if (!modal && mx >= x + 99 && mx < x + 185 && my >= y + 107 && my < y + 124) {
+                    c.drawOrderedTooltip(textRenderer, textRenderer.wrapLines(Text.translatable("folio.ballsports.opt.enchant_tip"), 180), mx, my);
+                }
             }
             return;
         }

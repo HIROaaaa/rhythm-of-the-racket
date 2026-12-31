@@ -6,7 +6,7 @@ import java.util.*;
 /** Copied public table and exactly one private hand. No reference back to a match or its log. */
 public final class PlayerPrivateView {
     public static final class PublicSeat {
-        public final int hp, maxHealth, size, team, charge, coins, rage, vibration, distance, played;
+        public final int hp, maxHealth, size, team, charge, coins, rage, vibration, distance, played, xp, enchantShield;
         public final boolean alive, spent;
         public final MatchConfig.Trait trait;
         public final List<Card> status, gear;
@@ -21,6 +21,8 @@ public final class PlayerPrivateView {
             charge = s.charge;
             coins = s.coins;
             rage = s.rage;
+            xp = s.xp;
+            enchantShield = s.enchantShield;
             played = board.rules.played[i];
             vibration = board.rules.vibration[i];
             alive = board.alive[i];
@@ -48,8 +50,10 @@ public final class PlayerPrivateView {
     public final List<Card> hand, preview;
     public final MatchConfig.Trait trait;
     public final FolioContent.Dimension dimension;
+    public final FolioContent.Weather weather;
     public final FolioId effect;
     public final boolean skill, supply, crafted, enchanted, pearl, pierce, bonus;
+    public final boolean weatherEnabled, xpEnchantEnabled, xpEnchanted, sharpBonus, swift, nightBonus;
     private final PublicSeat[] table = new PublicSeat[4];
 
     private static List<Card> copy(Collection<Card> cards) {
@@ -67,6 +71,9 @@ public final class PlayerPrivateView {
         trait = board.config.traits.get(seat);
         maxHealth = board.config.maxHealth(seat);
         dimension = board.dimension;
+        weather = board.weather;
+        weatherEnabled = board.config.enableWeather;
+        xpEnchantEnabled = board.config.enableEnchant;
         effect = board.effect;
         incoming = board.incoming;
         subject = board.subject;
@@ -82,6 +89,10 @@ public final class PlayerPrivateView {
         pearl = r.pearl;
         pierce = r.pierce;
         bonus = r.bonus;
+        xpEnchanted = r.xpEnchanted;
+        sharpBonus = r.sharpBonus;
+        swift = r.swift;
+        nightBonus = r.nightBonus;
         for (int i = 0; i < 4; i++) table[i] = new PublicSeat(board, seat, i);
     }
 

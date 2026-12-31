@@ -13,11 +13,32 @@ import java.util.Random;
  * Contains only rule and non-secret AI preferences (never API keys or URLs).
  */
 public final class FolioTableSettings {
+    public enum AiPace {
+        RELAXED(1.35D),
+        STANDARD(1.00D),
+        BRISK(0.60D);
+
+        public final double multiplier;
+
+        AiPace(double multiplier) {
+            this.multiplier = multiplier;
+        }
+
+        public int scaleTicks(int baseTicks) {
+            return Math.max(1, (int) Math.round(baseTicks * multiplier));
+        }
+
+        public AiPace next() {
+            AiPace[] all = values();
+            return all[(ordinal() + 1) % all.length];
+        }
+    }
+
     public static final int[] TIMEOUT_PRESETS = {15, 20, 30, 45, 60};
     public static final int DEFAULT_TIMEOUT_SEC = 30;
     public static final int[] DRAFT_CHOICES_PRESETS = {2, 3, 4};
     public static final int DEFAULT_DRAFT_CHOICES = 2;
-    public static final int ENCODED_LENGTH = 10;
+    public static final int ENCODED_LENGTH = 11;
 
     public static final MatchConfig.Trait[] STANDARD_TRAITS = {
         MatchConfig.Trait.WARDEN,
@@ -34,9 +55,10 @@ public final class FolioTableSettings {
     private boolean llmEnabled = false;
     private int responseTimeoutSec = DEFAULT_TIMEOUT_SEC;
     private int draftChoices = DEFAULT_DRAFT_CHOICES;
-    /** Reserved for Phase 3B optional weather rule switch (default OFF). */
+    private AiPace aiPace = AiPace.STANDARD;
+    /** Optional deterministic day/night/thunder weather rule switch (default OFF). */
     private boolean weatherRules = false;
-    /** Reserved for Phase 3B optional XP enchantment rule switch (default OFF). */
+    /** Optional deterministic XP enchantment rule switch (default OFF). */
     private boolean xpEnchantRules = false;
     /** Per-seat preferred creature ({@code Trait.NONE} = random distinct creature at match start). */
     private final MatchConfig.Trait[] seatTraits = {
@@ -66,6 +88,10 @@ public final class FolioTableSettings {
         return draftChoices;
     }
 
+    public AiPace aiPace() {
+        return aiPace;
+    }
+
     public boolean weatherRules() {
         return weatherRules;
     }
@@ -93,6 +119,10 @@ public final class FolioTableSettings {
 
     public void setDraftChoices(int choices) {
         this.draftChoices = clampDraftChoices(choices);
+    }
+
+    public void setAiPace(AiPace pace) {
+        if (pace != null) this.aiPace = pace;
     }
 
     public void setWeatherRules(boolean enabled) {
@@ -138,6 +168,10 @@ public final class FolioTableSettings {
             }
         }
         draftChoices = DRAFT_CHOICES_PRESETS[(idx + 1) % DRAFT_CHOICES_PRESETS.length];
+    }
+
+    public void cycleAiPace() {
+        aiPace = aiPace.next();
     }
 
     public void toggleWeather() {
@@ -190,6 +224,7 @@ public final class FolioTableSettings {
         c.llmEnabled = llmEnabled;
         c.responseTimeoutSec = responseTimeoutSec;
         c.draftChoices = draftChoices;
+        c.aiPace = aiPace;
         c.weatherRules = weatherRules;
         c.xpEnchantRules = xpEnchantRules;
         System.arraycopy(seatTraits, 0, c.seatTraits, 0, 4);
@@ -207,7 +242,8 @@ public final class FolioTableSettings {
             seatTraits[1].ordinal(),
             seatTraits[2].ordinal(),
             seatTraits[3].ordinal(),
-            draftChoices
+            draftChoices,
+            aiPace.ordinal()
         };
     }
 
@@ -231,6 +267,9 @@ public final class FolioTableSettings {
             }
         }
         draftChoices = data.length >= 10 ? clampDraftChoices(data[9]) : DEFAULT_DRAFT_CHOICES;
+        AiPace[] paces = AiPace.values();
+        aiPace = (data.length >= 11 && data[10] >= 0 && data[10] < paces.length)
+                ? paces[data[10]] : AiPace.STANDARD;
     }
 
     private static int clampTimeout(int sec) {

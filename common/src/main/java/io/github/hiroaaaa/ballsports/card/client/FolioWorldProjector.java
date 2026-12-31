@@ -1,0 +1,302 @@
+package io.github.hiroaaaa.ballsports.card.client;
+
+import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
+import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
+import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
+import io.github.hiroaaaa.ballsports.folios.Card;
+import io.github.hiroaaaa.ballsports.folios.api.FolioId;
+import java.util.List;
+import java.util.UUID;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.render.Camera;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/**
+ * World-to-screen 3D-&gt;2D projector and 3D tabletop Sanguosha zone picker for Spirit Folios.
+ *
+ * <p>Shared by {@link FolioHudRenderer} (overhead floating plaques), {@link FolioTableRenderer}
+ * (exact 3D personal card zone coordinates), and {@link FolioActionScreen} (mouse hover details,
+ * click-to-target, and glowing Bezier arrow magnetic snap onto 3D hero cards &amp; overhead plaques).</p>
+ */
+final class FolioWorldProjector {
+    // --- Shared Sanguosha-style seat-local coordinates (tabletop surface y ~= 0.99) ---
+    static final double SEAT_ZONE_Z = -0.68D;
+    static final double SEAT_ZONE_W = 1.04D;
+    static final double SEAT_ZONE_D = 0.44D;
+
+    /** Core hero / creature card (0.26 x 0.39) in seat-local XZ. */
+    static final double HERO_X = 0.14D;
+    static final double HERO_Z = -0.68D;
+    static final double HERO_W = 0.26D;
+    static final double HERO_D = 0.39D;
+
+    /** Left-side Sanguosha 4-slot horizontal equipment bar column. */
+    static final double GEAR_X = -0.245D;
+    static final double GEAR_W = 0.44D;
+    static final double GEAR_D = 0.084D;
+    static final double[] GEAR_Z = { -0.822D, -0.728D, -0.634D, -0.540D };
+
+    /** Right-side independent judge / delayed status column (Web / Hunger / Storm). */
+    static final double STATUS_X = 0.40D;
+    static final double STATUS_W = 0.18D;
+    static final double STATUS_D = 0.114D;
+    static final double[] STATUS_Z = { -0.805D, -0.680D, -0.555D };
+
+    static final double TABLE_SURFACE_Y = 0.992D;
+
+    static final class ScreenPos {
+        final float sx;
+        final float sy;
+        final float depth;
+        final boolean visible;
+
+        ScreenPos(float sx, float sy, float depth, boolean visible) {
+            this.sx = sx;
+            this.sy = sy;
+            this.depth = depth;
+            this.visible = visible;
+        }
+    }
+
+    enum PickPart {
+        NONE, HERO_CARD, GEAR_STRIP, STATUS_CARD, SEAT_ZONE
+    }
+
+    static final class TablePick {
+        static final TablePick NONE = new TablePick(-1, PickPart.NONE, -1, null);
+
+        final int seat;
+        final PickPart part;
+        final int slotIndex;
+        final FolioSyncSnapshot.CardEntry card;
+
+        TablePick(int seat, PickPart part, int slotIndex, FolioSyncSnapshot.CardEntry card) {
+            this.seat = seat;
+            this.part = part;
+            this.slotIndex = slotIndex;
+            this.card = card;
+        }
+    }
+
+    private FolioWorldProjector() {
+    }
+
+    /**
+     * Maps a gear card to its Sanguosha visual slot row:
+     * 0 = Weapon (Crossbow/Sword/Trident), 1 = Armor (Diamond Chestplate),
+     * 2 = Mount (Horse/Camel), 3 = Special Treasure (Totem of Undying).
+     */
+    static int visualGearSlot(FolioId kind) {
+        if (kind == null) return 0;
+        if (kind.equals(Card.TOTEM)) return 3;
+        if (kind.equals(Card.HORSE) || kind.equals(Card.CAMEL)) return 2;
+        if (kind.equals(Card.PLATE)) return 1;
+        return 0;
+    }
+
+    static FolioSyncSnapshot.CardEntry gearInVisualSlot(FolioSyncSnapshot.PublicSeat seat, int visualSlot) {
+        if (seat == null || seat.gear.isEmpty()) return null;
+        for (int i = 0; i < seat.gear.size(); i++) {
+            FolioSyncSnapshot.CardEntry e = seat.gear.get(i);
+            if (visualGearSlot(e.kindId()) == visualSlot) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    static double tableFacingYaw(CardTableBlockEntity table) {
+        Direction front = table.getCachedState().get(Properties.HORIZONTAL_FACING);
+        return -Math.atan2(front.getOffsetX(), -front.getOffsetZ());
+    }
+
+    /** Transforms seat-local (sx, sz) into table-local (tx, tz) for seat 0..3. */
+    static double seatToTableX(int seat, double sx, double sz) {
+        double a = -seat * Math.PI * 0.5D;
+        return sx * Math.cos(a) + sz * Math.sin(a);
+    }
+
+    static double seatToTableZ(int seat, double sx, double sz) {
+        double a = -seat * Math.PI * 0.5D;
+        return -sx * Math.sin(a) + sz * Math.cos(a);
+    }
+
+    /** Transforms table-local (tx, ty, tz) into world coordinates. */
+    static Vec3d tableLocalToWorld(CardTableBlockEntity table, double tx, double ty, double tz) {
+        double yaw = tableFacingYaw(table);
+        double cos = Math.cos(yaw);
+        double sin = Math.sin(yaw);
+        BlockPos pos = table.getPos();
+        double wx = pos.getX() + 0.5D + tx * cos + tz * sin;
+        double wy = pos.getY() + ty;
+        double wz = pos.getZ() + 0.5D - tx * sin + tz * cos;
+        return new Vec3d(wx, wy, wz);
+    }
+
+    /** World position of seat's 3D Hero Card center on the tabletop. */
+    static Vec3d seatHeroCardWorldPos(CardTableBlockEntity table, int seat) {
+        double tx = seatToTableX(seat, HERO_X, HERO_Z);
+        double tz = seatToTableZ(seat, HERO_X, HERO_Z);
+        return tableLocalToWorld(table, tx, 1.005D, tz);
+    }
+
+    /** World position above a seated player/maid's head (or seat edge in top-down view). */
+    static Vec3d seatHeadWorldPos(MinecraftClient mc, CardTableBlockEntity table, int seat,
+                                  float delta, boolean topDown) {
+        if (topDown) {
+            double tx = seatToTableX(seat, 0.0D, -1.34D);
+            double tz = seatToTableZ(seat, 0.0D, -1.34D);
+            return tableLocalToWorld(table, tx, 1.48D, tz);
+        }
+        LivingEntity rider = findSeatedEntity(mc, table, seat);
+        if (rider != null) {
+            double ex = MathHelper.lerp(delta, rider.prevX, rider.getX());
+            double ey = MathHelper.lerp(delta, rider.prevY, rider.getY());
+            double ez = MathHelper.lerp(delta, rider.prevZ, rider.getZ());
+            double headTop = ey + Math.max(1.20D, rider.getHeight()) + 0.34D;
+            return new Vec3d(ex, headTop, ez);
+        }
+        // Fallback for virtual AI seat without physical mob entity
+        double tx = seatToTableX(seat, 0.0D, -1.60D);
+        double tz = seatToTableZ(seat, 0.0D, -1.60D);
+        return tableLocalToWorld(table, tx, 1.88D, tz);
+    }
+
+    private static LivingEntity findSeatedEntity(MinecraftClient mc, CardTableBlockEntity table, int seat) {
+        if (mc == null || mc.world == null || table == null) return null;
+        UUID occ = table.occupant(seat);
+        if (occ == null) return null;
+        PlayerEntity player = mc.world.getPlayerByUuid(occ);
+        if (player != null) return player;
+        BlockPos pos = table.getPos();
+        Box search = new Box(pos.getX() - 3.5D, pos.getY() - 1.5D, pos.getZ() - 3.5D,
+                pos.getX() + 4.5D, pos.getY() + 4.5D, pos.getZ() + 4.5D);
+        List<LivingEntity> list = LoadedArea.entities(mc.world, LivingEntity.class, search,
+                e -> e != null && occ.equals(e.getUuid()));
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    /** Projects a world coordinate into scaled Minecraft GUI pixels using live camera &amp; FOV. */
+    static ScreenPos project(MinecraftClient mc, Vec3d worldPos, int sw, int sh) {
+        if (mc == null || mc.gameRenderer == null || mc.gameRenderer.getCamera() == null || worldPos == null) {
+            return new ScreenPos(0, 0, -1, false);
+        }
+        Camera cam = mc.gameRenderer.getCamera();
+        return project(worldPos.x, worldPos.y, worldPos.z, cam.getPos(), cam.getRotation(),
+                TableTopDownCamera.currentWorldFovDeg(), sw, sh);
+    }
+
+    /** Pure-math 3D-&gt;2D perspective projection (exact inverse of {@link TableTopDownCamera#cursorRay}). */
+    static ScreenPos project(double wx, double wy, double wz, Vec3d camPos, Quaternionf camRot,
+                             double fovDeg, int sw, int sh) {
+        if (camPos == null || camRot == null || sw <= 0 || sh <= 0) {
+            return new ScreenPos(0, 0, -1, false);
+        }
+        Vector3f v = new Vector3f((float) (wx - camPos.x), (float) (wy - camPos.y), (float) (wz - camPos.z));
+        Quaternionf inv = new Quaternionf(camRot).conjugate();
+        v.rotate(inv);
+        float depth = -v.z;
+        if (depth <= 0.12F) {
+            return new ScreenPos(0, 0, depth, false);
+        }
+        double clampedFov = Math.max(15.0D, Math.min(130.0D, fovDeg));
+        double scale = Math.tan(Math.toRadians(clampedFov * 0.5D)) / sh;
+        float sx = (float) ((sw + (v.x / depth) / scale) * 0.5D);
+        float sy = (float) ((sh - (v.y / depth) / scale) * 0.5D);
+        boolean visible = sx >= -110.0F && sx <= sw + 110.0F && sy >= -80.0F && sy <= sh + 80.0F;
+        return new ScreenPos(sx, sy, depth, visible);
+    }
+
+    /** Distance-clamped plaque scale so nearby models are never obscured and distant plaques stay sharp. */
+    static float plaqueScale(float depth, boolean topDown) {
+        if (topDown) {
+            return MathHelper.clamp(3.25F / Math.max(1.5F, depth), 0.78F, 0.96F);
+        }
+        return MathHelper.clamp(2.85F / Math.max(1.2F, depth), 0.78F, 1.06F);
+    }
+
+    /**
+     * Raycasts mouse coordinates onto the 3D tabletop Sanguosha zones (works identically in first-person
+     * and {@code U} top-down view) to pick a seat's Hero Card, Equipment Strip, Delayed Status Card, or Seat Zone.
+     */
+    static TablePick pickTableElement(MinecraftClient mc, CardTableBlockEntity table,
+                                      FolioSyncSnapshot.PublicView pub, double mx, double my) {
+        if (mc == null || table == null || pub == null || mc.gameRenderer == null
+                || mc.gameRenderer.getCamera() == null) {
+            return TablePick.NONE;
+        }
+        Camera cam = mc.gameRenderer.getCamera();
+        Vec3d origin = cam.getPos();
+        Vec3d dir = TableTopDownCamera.cursorRay(mc, mx, my);
+        if (dir.y >= -1.0e-4D) {
+            return TablePick.NONE;
+        }
+        double planeY = table.getPos().getY() + TABLE_SURFACE_Y;
+        double t = (planeY - origin.y) / dir.y;
+        if (t <= 0.05D || t > 14.0D) {
+            return TablePick.NONE;
+        }
+        double hitX = origin.x + dir.x * t - (table.getPos().getX() + 0.5D);
+        double hitZ = origin.z + dir.z * t - (table.getPos().getZ() + 0.5D);
+
+        // Rotate world offset back into table-local space (inverse of tableFacingYaw)
+        double invYaw = -tableFacingYaw(table);
+        double cos = Math.cos(invYaw);
+        double sin = Math.sin(invYaw);
+        double tx = hitX * cos + hitZ * sin;
+        double tz = -hitX * sin + hitZ * cos;
+
+        if (Math.abs(tx) > 1.05D || Math.abs(tz) > 1.05D) {
+            return TablePick.NONE;
+        }
+
+        for (int seat = 0; seat < 4; seat++) {
+            double a = seat * Math.PI * 0.5D;
+            double ca = Math.cos(a);
+            double sa = Math.sin(a);
+            double sx = tx * ca + tz * sa;
+            double sz = -tx * sa + tz * ca;
+
+            if (Math.abs(sx) > SEAT_ZONE_W * 0.52D || Math.abs(sz - SEAT_ZONE_Z) > SEAT_ZONE_D * 0.54D) {
+                continue;
+            }
+            FolioSyncSnapshot.PublicSeat ps = pub.seats[seat];
+            // 1. Check Hero Card (0.26 x 0.39)
+            if (Math.abs(sx - HERO_X) <= HERO_W * 0.54D && Math.abs(sz - HERO_Z) <= HERO_D * 0.52D) {
+                return new TablePick(seat, PickPart.HERO_CARD, -1, null);
+            }
+            // 2. Check 4 Sanguosha Equipment Horizontal Strips
+            if (Math.abs(sx - GEAR_X) <= GEAR_W * 0.52D) {
+                for (int slot = 0; slot < GEAR_Z.length; slot++) {
+                    if (Math.abs(sz - GEAR_Z[slot]) <= GEAR_D * 0.54D) {
+                        FolioSyncSnapshot.CardEntry gear = gearInVisualSlot(ps, slot);
+                        if (gear != null) {
+                            return new TablePick(seat, PickPart.GEAR_STRIP, slot, gear);
+                        }
+                    }
+                }
+            }
+            // 3. Check 3 Delayed Status Slots
+            if (Math.abs(sx - STATUS_X) <= STATUS_W * 0.56D) {
+                for (int sIdx = 0; sIdx < STATUS_Z.length && sIdx < ps.status.size(); sIdx++) {
+                    if (Math.abs(sz - STATUS_Z[sIdx]) <= STATUS_D * 0.54D) {
+                        return new TablePick(seat, PickPart.STATUS_CARD, sIdx, ps.status.get(sIdx));
+                    }
+                }
+            }
+            // 4. General seat personal board hit
+            return new TablePick(seat, PickPart.SEAT_ZONE, -1, null);
+        }
+        return TablePick.NONE;
+    }
+}

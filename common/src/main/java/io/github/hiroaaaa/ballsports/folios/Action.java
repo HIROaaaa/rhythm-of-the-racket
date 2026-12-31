@@ -4,7 +4,7 @@ import java.util.Objects;
 
 public final class Action {
     public enum Kind { PLAY, DISCARD, PASS, DETONATE, HORDE, CHARGE, BLAST, SONIC, GUARD,
-        PUNCH, REVIVE, TELEPORT, STEAL, MOVE, BREW, POISON, TRADE, OFFER, SUPPLY, CRAFT, ARRANGE }
+        PUNCH, REVIVE, TELEPORT, STEAL, MOVE, BREW, POISON, TRADE, OFFER, SUPPLY, CRAFT, ARRANGE, XP_ENCHANT }
     public enum Source { AI, PLAYER, TIMEOUT, DISCONNECT }
 
     public final Kind kind;

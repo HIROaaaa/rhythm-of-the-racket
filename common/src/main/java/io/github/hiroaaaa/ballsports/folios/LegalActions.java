@@ -109,6 +109,11 @@ final class LegalActions {
     }
 
     private void skills() {
+        if (v.xpEnchantEnabled && !v.xpEnchanted && self.xp >= 2) {
+            if (!v.sharpBonus) add(XP_ENCHANT, -1, me, -1, 1);
+            if (self.enchantShield == 0) add(XP_ENCHANT, -1, me, -1, 2);
+            add(XP_ENCHANT, -1, me, -1, 3);
+        }
         if (v.trait == CREEPER && !self.spent) detonate();
         if (!v.skill && v.trait == CREEPER && self.charge < 2) {
             for (Card c : v.hand) add(CHARGE, c.instance, me);

@@ -9,8 +9,9 @@ final class TurnRules {
     private final List<Set<FolioId>> personalUses = new ArrayList<>();
     final int[] played = new int[4], vibration = new int[4];
     int used;
-    boolean crossbow, redstone, horde, followUp;
+    boolean crossbow, redstone, horde, followUp, swift;
     boolean skill, supply, craft, enchanted, bonus, pierce, pearl, punch, skipPlay, skipDraw;
+    boolean xpEnchanted, sharpBonus, nightBonus;
     final boolean[] emergency = new boolean[4];
 
     TurnRules(int first) {
@@ -31,7 +32,7 @@ final class TurnRules {
         return personalUses.get(seat).add(skill);
     }
 
-    int cap() { return 1 + (crossbow ? 2 : 0) + (redstone ? 1 : 0) + (horde ? 1 : 0); }
+    int cap() { return 1 + (crossbow ? 2 : 0) + (redstone ? 1 : 0) + (horde ? 1 : 0) + (swift ? 1 : 0); }
 
     void onPlay(int actor, boolean sensed) {
         if (++played[actor] == 3 && sensed) vibration[actor] = Math.min(3, vibration[actor] + 1);
@@ -40,8 +41,9 @@ final class TurnRules {
     void finish() {
         Arrays.fill(played, 0);
         used = 0;
-        crossbow = redstone = horde = followUp = false;
+        crossbow = redstone = horde = followUp = swift = false;
         skill = supply = craft = enchanted = bonus = pierce = pearl = punch = skipPlay = skipDraw = false;
+        xpEnchanted = sharpBonus = nightBonus = false;
         Arrays.fill(emergency, false);
     }
 

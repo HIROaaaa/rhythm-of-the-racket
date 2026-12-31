@@ -730,6 +730,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 else if (value==4) folios.settings.toggleWeather();
                 else if (value==6) folios.settings.toggleXpEnchant();
                 else if (value==7) folios.settings.cycleDraftChoices();
+                else if (value==8) folios.settings.cycleAiPace();
                 else if (value>=10 && value<=13) folios.settings.cycleSeatTrait(value-10);
                 else if (value==200) fast=!fast;
                 else return;
@@ -976,6 +977,21 @@ public class CardTableBlockEntity extends BlockEntity {
                 break;
             case FolioTableSession.SOUND_ROD:
                 sound(SoundEvents.ENTITY_FISHING_BOBBER_THROW, 0.55F, 1.18F);
+                break;
+            case FolioTableSession.SOUND_TOTEM:
+                sound(SoundEvents.ITEM_TOTEM_USE, 0.48F, 1.05F);
+                break;
+            case FolioTableSession.SOUND_TELEPORT:
+                sound(SoundEvents.ENTITY_ENDERMAN_TELEPORT, 0.45F, 1.08F);
+                break;
+            case FolioTableSession.SOUND_ENCHANT:
+                sound(SoundEvents.BLOCK_ENCHANTMENT_TABLE_USE, 0.48F, 1.15F);
+                break;
+            case FolioTableSession.SOUND_CREEPER_CHARGE:
+                sound(SoundEvents.ENTITY_CREEPER_PRIMED, 0.42F, 1.25F);
+                break;
+            case FolioTableSession.SOUND_WEATHER:
+                sound(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.42F, 1.10F);
                 break;
             default:
                 break;
