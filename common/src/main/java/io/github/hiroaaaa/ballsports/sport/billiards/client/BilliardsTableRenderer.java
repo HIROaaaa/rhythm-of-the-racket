@@ -38,6 +38,7 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
@@ -56,6 +57,8 @@ import static io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTable
  */
 public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTableBlockEntity> {
 
+	private static final RenderLayer BALL_LAYER = RenderLayer.getEntityCutout(
+			BallSportsMod.id("textures/entity/billiards_balls.png"));
 	private static final Identifier SURFACE_TEXTURE = BallSportsMod.id("textures/entity/billiards_surface.png");
 
 	// Center of the opaque white texel in the 16px surface texture.
@@ -99,7 +102,6 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		final float[] pose = new float[4];
 		final float[] slot = new float[2];
 		final boolean[] inTray = new boolean[BallId.TOTAL_COUNT];
-		boolean distant;
 		final boolean[] traySeen = new boolean[BallId.TOTAL_COUNT];
 		final long[] trayStartMs = new long[BallId.TOTAL_COUNT];
 		boolean trayInitialized;
@@ -148,7 +150,6 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		boolean showDetail = TableRenderCulling.shouldRenderDetail(
 				entity.getPos(), TableRenderCulling.TableKind.BILLIARDS, participant);
 		TableAnimationState tracker = ANIMATIONS.computeIfAbsent(entity, table -> new TableAnimationState());
-		tracker.distant = !showDetail;
 		long nowMs = System.currentTimeMillis();
 
 		int rackTicks = entity.getRackAnimTicks();
@@ -199,7 +200,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			tracker.sampleTimeMs = nowMs;
 		}
 		float sampleAge = MathHelper.clamp((nowMs - tracker.sampleTimeMs) / 1000.0F, 0.0F, 0.05F);
-		VertexConsumer ballVertices = vertexConsumers.getBuffer(BilliardsBallMesh.LAYER);
+		VertexConsumer ballVertices = vertexConsumers.getBuffer(BALL_LAYER);
 		renderBalls(matrices, ballVertices, light, dims, mode, ballR, balls, sampleAge, rackProgress, tracker);
 		renderBallReturnTrayAndAnimations(matrices, ballVertices, light, dims, mode, ballR,
 				entity, tracker, nowMs, rackProgress);
@@ -684,7 +685,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 				}
 				matrices.translate(relX, ballR, relZ);
 				matrices.multiply(ballOrientation(b, sampleAge, tracker));
-				BilliardsBallMesh.draw(matrices, vc, light, b.id(), mode, ballR, tracker.distant);
+				BilliardsBallMesh.draw(matrices, vc, light, b.id(), mode, ballR);
 				matrices.pop();
 				continue;
 			}
@@ -716,7 +717,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			matrices.push();
 			matrices.translate(drawX, drawY, drawZ);
 			matrices.multiply(ballOrientation(b, sampleAge, tracker));
-			BilliardsBallMesh.draw(matrices, vc, light, b.id(), mode, ballR, tracker.distant);
+			BilliardsBallMesh.draw(matrices, vc, light, b.id(), mode, ballR);
 			matrices.pop();
 		}
 	}
@@ -773,7 +774,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 				matrices.translate(trayBaseX, TRAY_BASE_Y, 0.0F);
 				matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(TRAY_TILT_DEG));
 				matrices.translate(slotXZ[0], ballR, slotXZ[1]);
-				BilliardsBallMesh.draw(matrices, vc, light, id, mode, ballR, tracker.distant);
+				BilliardsBallMesh.draw(matrices, vc, light, id, mode, ballR);
 				matrices.pop();
 				continue;
 			}
@@ -820,7 +821,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			matrices.push();
 			matrices.translate(bx, by, bz);
 			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-prog * 720.0F));
-			BilliardsBallMesh.draw(matrices, vc, light, id, mode, ballR, tracker.distant);
+			BilliardsBallMesh.draw(matrices, vc, light, id, mode, ballR);
 			matrices.pop();
 		}
 		tracker.trayInitialized = true;
@@ -833,6 +834,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		List<Segment> ring = BilliardsPocketMesh.segments(dims, p);
 		float bottom = BilliardsTableGeometry.DECK_BOTTOM;
 		float winding = Math.copySign(1.0F, cz) * Math.copySign(1.0F, cx);
+		Segment fasciaStart = null;
 		for (int i = 0; i < ring.size(); i++) {
 			Segment a = ring.get(i);
 			Segment b = ring.get((i + 1) % ring.size());
@@ -863,7 +865,12 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 					cx, bottom, cz, a.x, bottom, a.z, b.x, bottom, b.z, cx, bottom, cz,
 					0, 1, 0, 10, 11, 14);
 			if (a.exterior) {
-				drawPocketFascia(vc, entry, mat, light, a, b);
+				// Only the circular well needs subdivisions. Each straight outer rail is one span.
+				if (fasciaStart == null) fasciaStart = a;
+				if (!b.exterior || a.fasciaX != b.fasciaX || a.fasciaZ != b.fasciaZ) {
+					drawPocketFascia(vc, entry, mat, light, fasciaStart, b);
+					fasciaStart = null;
+				}
 			}
 		}
 	}
@@ -1006,14 +1013,24 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 										float x3, float y3, float z3,
 										float nx, float ny, float nz,
 										int r, int g, int b) {
-		vc.vertex(mat, x0, y0, z0).color(r, g, b, 255).texture(WHITE_UV, WHITE_UV)
-				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-		vc.vertex(mat, x1, y1, z1).color(r, g, b, 255).texture(WHITE_UV, WHITE_UV)
-				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-		vc.vertex(mat, x2, y2, z2).color(r, g, b, 255).texture(WHITE_UV, WHITE_UV)
-				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-		vc.vertex(mat, x3, y3, z3).color(r, g, b, 255).texture(WHITE_UV, WHITE_UV)
-				.overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+		// All four vertices share the same transformed normal and color.
+		Matrix3f n = entry.getNormalMatrix();
+		float tx = n.m00() * nx + n.m10() * ny + n.m20() * nz;
+		float ty = n.m01() * nx + n.m11() * ny + n.m21() * nz;
+		float tz = n.m02() * nx + n.m12() * ny + n.m22() * nz;
+		int argb = 0xFF000000 | (r << 16) | (g << 8) | b;
+		surfaceVertex(vc, mat, light, x0, y0, z0, tx, ty, tz, argb);
+		surfaceVertex(vc, mat, light, x1, y1, z1, tx, ty, tz, argb);
+		surfaceVertex(vc, mat, light, x2, y2, z2, tx, ty, tz, argb);
+		surfaceVertex(vc, mat, light, x3, y3, z3, tx, ty, tz, argb);
+	}
+
+	private static void surfaceVertex(VertexConsumer vc, Matrix4f m, int light, float x, float y, float z,
+									  float nx, float ny, float nz, int argb) {
+		vc.vertex(m.m00() * x + m.m10() * y + m.m20() * z + m.m30(),
+				m.m01() * x + m.m11() * y + m.m21() * z + m.m31(),
+				m.m02() * x + m.m12() * y + m.m22() * z + m.m32(),
+				argb, WHITE_UV, WHITE_UV, OverlayTexture.DEFAULT_UV, light, nx, ny, nz);
 	}
 
 	private static void renderActiveCues(MatrixStack matrices,
