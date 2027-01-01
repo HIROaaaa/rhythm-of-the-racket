@@ -6,6 +6,10 @@ import java.util.List;
 final class FolioDrop {
     private FolioDrop() {}
 
+    static boolean supplyHeal(Action action) {
+        return action.kind == Action.Kind.SUPPLY && action.option == 2 && action.other < 0;
+    }
+
     static boolean moved(double dx, double dy) {
         return dx * dx + dy * dy > 36;
     }

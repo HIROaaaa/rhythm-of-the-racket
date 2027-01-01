@@ -22,6 +22,7 @@ public final class FolioCardTextures {
     static final int TEX_W = 256;
     static final int TEX_H = 384;
 
+    private static final Card.Ore[] ORES = Card.Ore.values();
     private static ResourceManager lastResourceManager;
     private static Identifier backId;
     private static final Map<Integer, Identifier> FACES = new HashMap<Integer, Identifier>();
@@ -65,20 +66,27 @@ public final class FolioCardTextures {
     }
 
     static Identifier face(int kindIndex, int oreIndex) {
+        return face(kindIndex, ORES[oreIndex >= 0 && oreIndex < ORES.length ? oreIndex : 0]);
+    }
+
+    static Identifier codexFace(int kindIndex) {
+        return face(kindIndex, null);
+    }
+
+    private static Identifier face(int kindIndex, Card.Ore ore) {
         if (kindIndex < 0 || kindIndex >= FolioSyncSnapshot.CARD_KINDS.length) {
             return back();
         }
         MinecraftClient mc = MinecraftClient.getInstance();
         checkResourceReload(mc);
-        int safeOre = (oreIndex >= 0 && oreIndex < 4) ? oreIndex : 0;
-        int key = (kindIndex << 2) | safeOre;
+        // A codex entry describes the kind, independent of the ore on a particular copy.
+        int key = kindIndex * (ORES.length + 1) + (ore == null ? ORES.length : ore.ordinal());
         Identifier existing = FACES.get(key);
         if (existing != null) return existing;
 
         FolioId kind = FolioSyncSnapshot.kindByIndex(kindIndex);
-        Card.Ore ore = Card.Ore.values()[safeOre];
         NativeImage composite = compositeCard(kind, ore);
-        Identifier registered = register("folio_card_" + kindIndex + "_" + safeOre, composite);
+        Identifier registered = register("folio_card_" + key, composite);
         FACES.put(key, registered);
         return registered;
     }
@@ -119,6 +127,10 @@ public final class FolioCardTextures {
         String path = FolioCatalog.art(kind);
         if (kind.equals(Card.BLOCK)) {
             crop(img, path, 64, 1, 1, 12, 22, 68, 64, 10);
+        } else if (kind.equals(Card.STORM)) {
+            // Vanilla lightning_rod north faces. The powered texture is a solid white mask.
+            crop(img, path, 16, 0, 0, 4, 4, 102, 72, 13);
+            crop(img, path, 16, 0, 4, 2, 12, 115, 124, 13);
         } else if (kind.equals(Card.CHEST)) {
             crop(img, path, 64, 14, 14, 14, 5, 30, 70, 14);
             crop(img, path, 64, 14, 33, 14, 10, 30, 140, 14);
@@ -132,11 +144,11 @@ public final class FolioCardTextures {
         } else {
             if ("item/potion".equals(path)) {
                 int tint = kind.equals(Card.HARM) ? 0x65258F : kind.equals(Card.HEALING) ? 0xFA2839 : 0xB1CF30;
-                icon(img, FolioCatalog.LIQUID, 24, 72, 13, tint);
+                icon(img, FolioCatalog.LIQUID, 32, 80, 12, tint);
             }
-            icon(img, path, 24, 72, 13, 0xFFFFFF);
+            icon(img, path, 32, 80, 12, 0xFFFFFF);
         }
-        icon(img, FolioCatalog.ore(ore), 24, 24, 3, 0xFFFFFF);
+        if (ore != null) icon(img, FolioCatalog.ore(ore), 24, 24, 3, 0xFFFFFF);
         return img;
     }
 
@@ -152,7 +164,8 @@ public final class FolioCardTextures {
                 crop(img, path, 64, 26, 2, 2, 4, 114, 210, 14);
                 crop(img, path, 64, 10, 74, 10, 2, 58, 108, 14);
                 crop(img, path, 64, 7, 83, 7, 4, 79, 60, 14);
-                crop(img, path, 64, 4, 91, 4, 4, 86, 28, 10);
+                crop(img, path, 64, 4, 91, 4, 4, 86, 32, 8);
+                crop(img, path, 64, 1, 96, 1, 2, 90, 24, 6);
                 break;
             case VILLAGER:
             case GOLEM:

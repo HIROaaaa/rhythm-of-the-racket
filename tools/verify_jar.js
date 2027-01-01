@@ -59,7 +59,7 @@ const properties = fs.readFileSync(path.join(ROOT, 'gradle.properties'), 'utf8')
 const property = name => properties.split(/\r?\n/).find(line => line.startsWith(name + '=')).split('=')[1].trim();
 const loader = 'neoforge';
 let releaseRoot = path.basename(path.dirname(ROOT)) === '.ai' ? path.resolve(ROOT, '../..') : ROOT;
-if (fs.statSync(path.join(releaseRoot, '.git'), {throwIfNoEntry: false})?.isFile()) {
+if (process.env.BALLSPORTS_LOCAL_RELEASE !== '1' && fs.statSync(path.join(releaseRoot, '.git'), {throwIfNoEntry: false})?.isFile()) {
   releaseRoot = path.dirname(require('node:child_process').execFileSync('git',
     ['rev-parse', '--path-format=absolute', '--git-common-dir'], {cwd: releaseRoot, encoding: 'utf8'}).trim());
 }

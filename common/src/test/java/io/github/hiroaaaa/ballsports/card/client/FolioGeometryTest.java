@@ -24,6 +24,14 @@ class FolioGeometryTest {
     }
 
     @Test
+    void supplyDragOnlySelectsHealing() {
+        assertTrue(FolioDrop.supplyHeal(new Action(Action.Kind.SUPPLY, 0, -1, 2, -1, 2)));
+        assertTrue(FolioDrop.supplyHeal(new Action(Action.Kind.SUPPLY, 0, -1, 0, -1, 2)));
+        assertFalse(FolioDrop.supplyHeal(new Action(Action.Kind.SUPPLY, 0, -1, 0, 1, 2)));
+        assertFalse(FolioDrop.supplyHeal(new Action(Action.Kind.SUPPLY, 0, -1, 0, -1, 3)));
+    }
+
+    @Test
     void rayHitsPlayerAndShorterRiderButSkipsCameraAndMisses() {
         Vec3d camera = new Vec3d(0, 1, 0);
         Vec3d end = new Vec3d(0, 1, 10);
@@ -33,6 +41,16 @@ class FolioGeometryTest {
         assertEquals(16, bodyDistance(far, camera, end), 1e-6);
         assertTrue(Double.isInfinite(bodyDistance(near, camera, new Vec3d(5, 1, 10))));
         assertTrue(Double.isInfinite(bodyDistance(near, near.getCenter(), end)));
+    }
+
+    @Test
+    void shallowRayHitsRenderedCardInsteadOfOvershootingIntoNextRow() {
+        double eye = 1.6D;
+        double depth = 2.6D;
+        double renderedY = io.github.hiroaaaa.ballsports.card.BoardMotion.SURFACE + 0.007D;
+        double hit = depth * (eye - CARD_WORLD_Y) / (eye - renderedY);
+        assertEquals(depth, hit, 1e-6);
+        assertTrue(Math.abs(depth - hit) < CARD_D / 2);
     }
 
     @Test

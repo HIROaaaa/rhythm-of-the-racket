@@ -8,6 +8,7 @@ import java.util.Map;
 
 /** Vanilla texture stems and categories shared by the deck, codex and resource tests. */
 public final class FolioCatalog {
+    public static final String CLOCK = "item/clock_00";
     public static final String EYES = "entity/enderman/enderman_eyes";
     public static final String LIQUID = "item/potion_overlay";
     public static final String DIMENSION = "item/ender_eye";
@@ -26,7 +27,7 @@ public final class FolioCatalog {
         ART.put(Card.HARM, "item/potion");
         ART.put(Card.HUNGER, "item/potion");
         ART.put(Card.WEB, "block/cobweb");
-        ART.put(Card.STORM, "block/lightning_rod_on");
+        ART.put(Card.STORM, "block/lightning_rod");
         ART.put(Card.CROSSBOW, "item/crossbow_standby");
         ART.put(Card.SWORD, "item/diamond_sword");
         ART.put(Card.TRIDENT, "item/trident");

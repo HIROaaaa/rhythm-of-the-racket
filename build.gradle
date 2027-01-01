@@ -54,7 +54,7 @@ subprojects {
 
 // Source snapshots under .ai share the owning checkout's release directory.
 def releaseRoot = rootDir.parentFile?.name == '.ai' ? rootDir.parentFile.parentFile : rootDir
-if (new File(releaseRoot, '.git').isFile()) {
+if (providers.environmentVariable('BALLSPORTS_LOCAL_RELEASE').orNull != '1' && new File(releaseRoot, '.git').isFile()) {
     def gitDir = providers.exec {
         commandLine 'git', 'rev-parse', '--path-format=absolute', '--git-common-dir'
     }.standardOutput.asText.get().trim()

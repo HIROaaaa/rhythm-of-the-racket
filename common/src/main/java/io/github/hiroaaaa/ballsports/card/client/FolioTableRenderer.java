@@ -126,8 +126,8 @@ final class FolioTableRenderer {
             } else {
                 // Idle table preview: face-down hero slot + empty mat
                 m.textureId(FolioCardTextures.back());
-                m.top(FolioWorldProjector.HERO_X, 0.989D, FolioWorldProjector.HERO_Z,
-                        FolioWorldProjector.HERO_W, FolioWorldProjector.HERO_D, 0xCCD8E0);
+                faceOwner(m, FolioWorldProjector.HERO_X, 0.989D, FolioWorldProjector.HERO_Z);
+                m.top(0, 0, 0, FolioWorldProjector.HERO_W, FolioWorldProjector.HERO_D, 0xCCD8E0);
             }
 
             m.matrices.pop();
@@ -136,17 +136,36 @@ final class FolioTableRenderer {
         if (snappedSeat >= 0) {
             net.minecraft.entity.LivingEntity rider = FolioWorldProjector.findSeatedEntity(mc, table, snappedSeat);
             if (rider != null) {
-                double yaw = -FolioWorldProjector.tableFacingYaw(table);
-                double dx = rider.getX() - table.getPos().getX() - 0.5D;
-                double dz = rider.getZ() - table.getPos().getZ() - 0.5D;
-                double x = dx * Math.cos(yaw) + dz * Math.sin(yaw);
-                double z = dz * Math.cos(yaw) - dx * Math.sin(yaw);
-                double y = rider.getY() - table.getPos().getY();
+                // Undo the table rotation. The model and its bones never participate in the effect.
+                m.matrices.push();
+                m.matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -FolioWorldProjector.tableFacingYaw(table)));
+                m.matrices.translate(rider.prevX + (rider.getX() - rider.prevX) * delta - table.getPos().getX() - 0.5D,
+                        rider.prevY + (rider.getY() - rider.prevY) * delta - table.getPos().getY() - FolioWorldProjector.BOARD_LIFT,
+                        rider.prevZ + (rider.getZ() - rider.prevZ) * delta - table.getPos().getZ() - 0.5D);
+                // Only the aim rings emit light. Keep the cards at the sampled table light.
+                CardTableRenderer.Mesh glow = new CardTableRenderer.Mesh(m.matrices, m.buffers, 0xF000F0);
+                glow.texture("grain");
                 int color = aimOff ? 0xFF2922 : 0x24FF91;
                 double radius = rider.getWidth() * 0.72D + 0.07D;
-                FolioAnimPlayer.drawGlowingRing3D(m, x, y + 0.08D, z, radius, 0.095D, color);
-                FolioAnimPlayer.drawGlowingRing3D(m, x, y + rider.getHeight() * (0.44D + pulse * 0.18D),
-                        z, radius, 0.065D, color);
+                // A short seated rider's feet and waist can both be hidden behind the table.
+                double halo = Math.max(1.20D, rider.getHeight()) + 0.48D + pulse * 0.08D;
+                for (int k = 0; k < 32; k++) {
+                    double a = k * Math.PI / 16;
+                    double b = (k + 1) * Math.PI / 16;
+                    glow.band(a, b, radius, radius, 0, 0.14D, 0.06D, 0.10D, color);
+                    glow.band(a, b, radius, radius, 0, 0.11D, halo, halo + 0.035D, color);
+                }
+                // In a level view the rings are edge-on. Frame the rider without covering the face.
+                m.matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-mc.gameRenderer.getCamera().getYaw()));
+                for (int side = -1; side <= 1; side += 2) {
+                    double edge = side * (radius + 0.08D);
+                    double y = halo - 0.86D;
+                    glow.box(edge, y, 0, 0.025D, 0.50D, 0.025D, color);
+                    glow.box(edge - side * 0.04D, y + 0.50D, 0, 0.105D, 0.025D, 0.025D, color);
+                    glow.box(edge - side * 0.04D, y, 0, 0.105D, 0.025D, 0.025D, color);
+                }
+                m.matrices.pop();
+                m.current = null;
             }
         }
 
@@ -171,10 +190,7 @@ final class FolioTableRenderer {
         boolean revealed = !pub.selecting && ps.trait() != MatchConfig.Trait.NONE;
 
         m.matrices.push();
-        m.matrices.translate(hx, 0.989D, hz);
-
-        // Mesh.top maps v=1 to +Z. Rotate both axes so the image and label face -Z.
-        m.matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
+        faceOwner(m, hx, 0.989D, hz);
         if (pub.selecting && locked) {
             // Draft locked subtle golden lift
             m.matrices.translate(0.0D, 0.007D + 0.003D * Math.sin(worldTime * 0.18D + seat), 0.0D);
@@ -251,15 +267,20 @@ final class FolioTableRenderer {
         }
     }
 
+    private static void faceOwner(CardTableRenderer.Mesh m, double x, double y, double z) {
+        m.matrices.translate(x, y, z);
+        // Mesh.top puts v=1 at +Z. Turn the texture and its label together toward local -Z.
+        m.matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
+    }
+
     private static void renderSlot(CardTableRenderer.Mesh m, TextRenderer tr, FolioSyncSnapshot.CardEntry card,
                                    boolean gear, int index, boolean alive) {
         if (card == null) return;
         double w = FolioWorldProjector.CARD_W;
         double d = FolioWorldProjector.CARD_D;
         m.matrices.push();
-        m.matrices.translate(FolioWorldProjector.slotX(gear, index), FolioWorldProjector.TABLE_SURFACE_Y,
+        faceOwner(m, FolioWorldProjector.slotX(gear, index), FolioWorldProjector.CARD_LOCAL_Y,
                 FolioWorldProjector.slotZ(index));
-        m.matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
         m.textureId(FolioCardTextures.face(card.kindIndex, card.oreIndex));
         m.top(0, 0, 0, w, d, alive ? 0xFFFFFF : 0x8C949E);
         drawFlatLabel(m, tr, FolioClient.cardShortName(card.kindIndex), 0, 0.001D, d * 0.36D, w * 0.8D, 0xFFFFEBCD);

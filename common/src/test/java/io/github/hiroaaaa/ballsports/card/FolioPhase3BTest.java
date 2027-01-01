@@ -391,7 +391,7 @@ class FolioPhase3BTest {
             "folio.ballsports.mark.xp", "folio.ballsports.mark.protect",
             "folio.ballsports.codex", "folio.ballsports.codex.cards", "folio.ballsports.codex.mobs",
             "folio.ballsports.codex.all", "folio.ballsports.codex.recipe", "folio.ballsports.codex.rules",
-            "folio.ballsports.codex.rule0", "folio.ballsports.codex.rule1", "folio.ballsports.codex.rule2",
+            "folio.ballsports.supply_drag", "folio.ballsports.codex.rule0", "folio.ballsports.codex.rule1", "folio.ballsports.codex.rule2",
             "folio.ballsports.codex.dimension_tip", "folio.ballsports.opt.weather_tip", "folio.ballsports.opt.enchant_tip",
             "folio.ballsports.short.trident", "folio.ballsports.short.plate",
             "folio.ballsports.short.totem", "folio.ballsports.short.storm"
@@ -403,6 +403,8 @@ class FolioPhase3BTest {
 
         Set<FolioId> kinds = new HashSet<FolioId>();
         for (Card card : MatchConfig.fixedDeck()) kinds.add(card.kind);
+        assertEquals(21, kinds.size());
+        assertEquals(kinds.size(), FolioSyncSnapshot.CARD_KINDS.length, "One codex entry per kind");
         assertEquals(kinds, new HashSet<FolioId>(Arrays.asList(FolioSyncSnapshot.CARD_KINDS)));
         for (FolioId id : kinds) {
             for (String key : Arrays.asList("card." + id.path, "card_desc." + id.path,
@@ -430,12 +432,22 @@ class FolioPhase3BTest {
         }
         checkTexture(FolioCatalog.LIQUID);
         checkTexture(FolioCatalog.EYES);
+        checkTexture(FolioCatalog.CLOCK);
         checkTexture(FolioCatalog.DIMENSION);
     }
 
     private static void checkTexture(String stem) {
         String path = "/assets/minecraft/textures/" + stem + ".png";
-        assertNotNull(FolioPhase3BTest.class.getResource(path), path);
+        try (java.io.InputStream stream = FolioPhase3BTest.class.getResourceAsStream(path)) {
+            assertNotNull(stream, path);
+            java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(stream);
+            assertNotNull(image, path);
+            assertTrue(image.getWidth() >= 16 && image.getHeight() >= 16, path);
+            int[] pixels = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+            assertTrue(Arrays.stream(pixels).anyMatch(pixel -> pixel != pixels[0]), "Solid mask: " + path);
+        } catch (IOException error) {
+            throw new AssertionError(path, error);
+        }
     }
 
     private static Set<String> extractJsonKeys(Path file) throws IOException {

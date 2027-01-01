@@ -481,7 +481,13 @@ class MahjongWageringTest {
         assertTrue(session.drainOnRemoval(escrow).isEmpty());
         assertTrue(escrow.isEmpty());
         assertTrue(session.abortMatch().getPayoutsBySeat().isEmpty());
+        // An out-of-order removal may still see a physical stack after the ledger was closed.
+        escrow.add(7);
         assertTrue(session.drainOnRemoval(escrow).isEmpty());
+        assertTrue(escrow.isEmpty());
+        session.reset();
+        escrow.add(2);
+        assertEquals(Collections.singletonList(2), session.drainOnRemoval(escrow));
     }
 
     @Test

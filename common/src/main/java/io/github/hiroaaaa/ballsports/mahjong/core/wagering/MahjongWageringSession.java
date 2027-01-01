@@ -364,7 +364,8 @@ public final class MahjongWageringSession {
     }
 
     public <T> List<T> drainOnRemoval(List<T> escrow) {
-        List<T> returned = matchActive ? Collections.<T>emptyList() : new ArrayList<T>(escrow);
+        // A forced stop may precede the block replacement callback.
+        List<T> returned = (matchActive || aborted) ? Collections.<T>emptyList() : new ArrayList<T>(escrow);
         escrow.clear();
         return returned;
     }

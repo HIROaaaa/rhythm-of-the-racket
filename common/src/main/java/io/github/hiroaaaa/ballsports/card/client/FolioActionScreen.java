@@ -222,7 +222,15 @@ public final class FolioActionScreen extends Screen {
             }
         }
         if (!choices.isEmpty()) {
+            boolean healButton = false;
             for (Action a : choices) {
+                if (FolioDrop.supplyHeal(a)) {
+                    if (!healButton) {
+                        row.add(makeBtn(Text.translatable("folio.ballsports.supply_drag"), this::beginSkillDrag));
+                        healButton = true;
+                    }
+                    continue;
+                }
                 row.add(makeBtn(Text.literal(describeAction(a, pv)), () -> submit(a, pv.stateSeq)));
             }
             placeColumn(row);
@@ -295,11 +303,15 @@ public final class FolioActionScreen extends Screen {
         if (next == Action.Kind.XP_ENCHANT || next == Action.Kind.SUPPLY) {
             choices.addAll(free);
         } else if (!free.isEmpty()) {
-            skillPress = true;
-            pressStartX = lastMouseX;
-            pressStartY = lastMouseY;
+            beginSkillDrag();
         }
         clearAndInit();
+    }
+
+    private void beginSkillDrag() {
+        skillPress = true;
+        pressStartX = lastMouseX;
+        pressStartY = lastMouseY;
     }
 
     private boolean hasActiveSubSelection() {
@@ -314,6 +326,7 @@ public final class FolioActionScreen extends Screen {
         List<Action> out = new ArrayList<Action>();
         for (Action a : pv.legal) {
             if (mode != null && a.kind != mode) continue;
+            if (skillPress && mode == Action.Kind.SUPPLY && !FolioDrop.supplyHeal(a)) continue;
             if (mode == null && (id < 0 || (pv.window() == ResolverStack.Window.PLAY && a.kind != Action.Kind.PLAY))) continue;
             if (isTwoCardMode()) {
                 if (id < 0 || id == firstCost || (a.card != id && a.other != id)) continue;
@@ -566,7 +579,7 @@ public final class FolioActionScreen extends Screen {
 
     /** Finds a valid target seat under (mx, my) from either overhead floating plaques or 3D tabletop hero/seat zones. */
     private int findTargetSeatAt(double mx, double my, int validMask, float plaquePad) {
-        if (validMask == 0) return -1;
+        if (validMask == 0 || hoveredElement(mx, my).isPresent()) return -1;
         if (lastHud != null) {
             FolioHudRenderer.PlaqueHit pHit = lastHud.plaqueAt(mx, my, plaquePad);
             if (pHit != null && (validMask & (1 << pHit.seat)) != 0) {
@@ -709,25 +722,26 @@ public final class FolioActionScreen extends Screen {
             setDragging(false);
             TableTopDownCamera.releaseDrag();
             FolioSyncSnapshot.PrivateView pv = currentPrivate();
-            if (dragActive && pv != null && pv.stateSeq == lastStateSeq && pv.windowOrdinal == lastWindowOrd) {
+            if (dragActive && pv != null && !pv.selecting && pv.stateSeq == lastStateSeq && pv.windowOrdinal == lastWindowOrd) {
                 int id = dragCardId;
                 List<Action> actions = actionsForCard(pv, id);
+                boolean untargeted = isSelfOrNonTargeted(pv, actions);
+                // Resolve against the same controls used by the highlight, before closing the skill menu.
+                int seat = untargeted || hitFanIndex(pv, mx, my) >= 0 ? -1
+                        : findTargetSeatAt(mx, my, targetMaskOf(actions), 4);
+                boolean validDrop = untargeted ? isInReleaseZone(mx, my) : seat >= 0;
                 cancelDrag();
                 if (id < 0) {
                     resetSelection();
                     clearAndInit();
                 }
-                if (actions.isEmpty()) return true;
-                if (isSelfOrNonTargeted(pv, actions)) {
-                    if (!isInReleaseZone(mx, my)) return true;
+                if (actions.isEmpty() || !validDrop) return true;
+                if (untargeted) {
                     if (isTwoCardMode() && firstCost < 0) {
                         firstCost = id;
                         return true;
                     }
                 } else {
-                    if (hitFanIndex(pv, mx, my) >= 0) return true;
-                    int seat = findTargetSeatAt(mx, my, targetMaskOf(actions), 4);
-                    if (seat < 0) return true;
                     actions.removeIf(a -> a.target != seat);
                     // A direct drop on equipment/status selects that exact public card.
                     FolioWorldProjector.TablePick pick = FolioWorldProjector.pickTableElement(
@@ -783,7 +797,7 @@ public final class FolioActionScreen extends Screen {
         FolioSyncSnapshot.PrivateView pv = currentPrivate();
         FolioSyncSnapshot.PublicView pub = table.foliosPublic;
 
-        if (pv == null || pv.stateSeq != lastStateSeq) {
+        if (pv == null || pv.stateSeq != lastStateSeq || pv.windowOrdinal != lastWindowOrd || pv.selecting != lastSelecting) {
             cancelDrag();
             return;
         }
@@ -868,6 +882,10 @@ public final class FolioActionScreen extends Screen {
         int dh = Math.round(ch * dockScale);
         int dockX = width / 2 - dw / 2;
         int dockY = height - dh - 14;
+
+        // Return from the visible dock rather than teleporting to the old fan position.
+        CardSpring spring = springs.get(dragCardId);
+        if (spring != null) spring.step(dockX + (dw - cw) * 0.5F, dockY + (dh - ch) * 0.5F, 0, dockScale, 1);
 
         // Flush & lift above fan / arms
         c.draw();

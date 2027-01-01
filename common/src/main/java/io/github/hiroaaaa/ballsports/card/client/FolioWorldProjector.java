@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.card.BoardMotion;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
@@ -50,7 +51,10 @@ final class FolioWorldProjector {
         return SEAT_ZONE_Z + (index < 2 ? 0.105D : -0.105D);
     }
 
-    static final double TABLE_SURFACE_Y = 0.992D;
+    // CardTableRenderer lifts the board mesh from its local felt plane to BoardMotion.SURFACE.
+    static final double BOARD_LIFT = BoardMotion.SURFACE - 0.985D;
+    static final double CARD_LOCAL_Y = 0.992D;
+    static final double CARD_WORLD_Y = CARD_LOCAL_Y + BOARD_LIFT;
 
     static final class ScreenPos {
         final float sx;
@@ -145,7 +149,7 @@ final class FolioWorldProjector {
     static Vec3d seatHeroCardWorldPos(CardTableBlockEntity table, int seat) {
         double tx = seatToTableX(seat, HERO_X, HERO_Z);
         double tz = seatToTableZ(seat, HERO_X, HERO_Z);
-        return tableLocalToWorld(table, tx, 1.005D, tz);
+        return tableLocalToWorld(table, tx, CARD_WORLD_Y, tz);
     }
 
     /** World position above a seated player/maid's head (or seat edge in top-down view). */
@@ -263,7 +267,7 @@ final class FolioWorldProjector {
         if (dir.y >= -1.0e-4D) {
             return TablePick.NONE;
         }
-        double planeY = table.getPos().getY() + TABLE_SURFACE_Y;
+        double planeY = table.getPos().getY() + CARD_WORLD_Y;
         double t = (planeY - origin.y) / dir.y;
         if (t <= 0.05D || t > 14.0D) {
             return TablePick.NONE;

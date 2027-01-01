@@ -7,6 +7,7 @@ import io.github.hiroaaaa.ballsports.folios.MatchConfig;
 import io.github.hiroaaaa.ballsports.folios.api.FolioId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -25,9 +26,9 @@ public final class FolioCodexScreen extends Screen {
     private final Screen parent;
     private final List<Entry> entries = new ArrayList<>();
     private int tab, filter, selected, scroll, detailScroll, detailMax;
-    private int left, top, span, listWidth, rows;
+    private int left, top, span, listWidth, rows, columns;
 
-    private record Entry(String name, String info, String description, Identifier image, boolean fullCard) {}
+    private record Entry(String name, String info, String description, Supplier<Identifier> image, boolean fullCard) {}
 
     private FolioCodexScreen(Screen parent) {
         super(label("codex"));
@@ -54,7 +55,8 @@ public final class FolioCodexScreen extends Screen {
     protected void init() {
         span = Math.min(width - 16, 550);
         left = (width - span) / 2;
-        listWidth = Math.min(158, span / 3);
+        columns = tab == 0 && span >= 444 ? 2 : 1;
+        listWidth = columns == 2 ? 238 : Math.min(158, span / 3);
         top = tab == 0 ? 54 : 32;
         rows = Math.max(1, (height - top - 10) / ROW);
         int w = (span - 46) / 3;
@@ -77,39 +79,38 @@ public final class FolioCodexScreen extends Screen {
                 String category = "cat." + FolioCatalog.category(kind);
                 if (filter != 0 && !category.equals(FILTERS[filter])) continue;
                 int index = FolioSyncSnapshot.kindIndex(kind);
-                List<Card.Ore> ores = new ArrayList<>();
-                for (Card card : MatchConfig.fixedDeck()) {
-                    if (card.is(kind) && !ores.contains(card.ore)) ores.add(card.ore);
-                }
-                StringBuilder info = new StringBuilder(label(category).getString());
-                for (Card.Ore ore : ores) info.append(" · ").append(FolioClient.oreName(ore));
-                entries.add(new Entry(FolioClient.cardName(index), info.toString(), FolioClient.cardDesc(index),
-                        FolioCardTextures.face(index, ores.get(0).ordinal()), true));
+                entries.add(new Entry(FolioClient.cardName(index), label(category).getString(),
+                        FolioClient.cardDesc(index), () -> FolioCardTextures.codexFace(index), true));
             }
         } else if (tab == 1) {
             for (MatchConfig.Trait trait : MatchConfig.Trait.values()) {
                 if (trait == MatchConfig.Trait.NONE) continue;
                 entries.add(new Entry(FolioClient.traitName(trait), "♥ " + trait.health + " · " + FolioClient.traitRole(trait),
-                        FolioClient.traitDesc(trait), FolioCardTextures.creature(trait, -1), true));
+                        FolioClient.traitDesc(trait), () -> FolioCardTextures.creature(trait, -1), true));
             }
         } else {
             for (Card.Ore ore : Card.Ore.values()) {
                 entries.add(new Entry(FolioClient.oreName(ore), label("btn.craft").getString(),
                         label("codex.recipe").getString() + " " + FolioClient.oreCraftHint(ore),
-                        FolioCardTextures.oreBadge(ore), false));
+                        () -> FolioCardTextures.oreBadge(ore), false));
             }
-            String[] icons = {FolioCatalog.DIMENSION, FolioCatalog.art(Card.STORM), FolioCatalog.art(Card.ENCHANT)};
+            String[] icons = {FolioCatalog.DIMENSION, FolioCatalog.CLOCK, FolioCatalog.art(Card.ENCHANT)};
             for (int i = 0; i < RULES.length; i++) {
+                String icon = icons[i];
                 entries.add(new Entry(label("codex.rule" + i).getString(), label("codex.rules").getString(),
-                        label(RULES[i] + "_tip").getString(), FolioCardTextures.vanilla(icons[i]), false));
+                        label(RULES[i] + "_tip").getString(), () -> FolioCardTextures.vanilla(icon), false));
             }
         }
-        scroll = Math.min(scroll, Math.max(0, entries.size() - rows));
+        scroll = Math.min(scroll, Math.max(0, rowCount() - rows));
+    }
+
+    private int rowCount() {
+        return (entries.size() + columns - 1) / columns;
     }
 
     private int hit(double x, double y) {
         if (x < left || x >= left + listWidth || y < top || y >= top + rows * ROW) return -1;
-        int i = scroll + (int) (y - top) / ROW;
+        int i = (scroll + (int) (y - top) / ROW) * columns + (int) ((x - left) * columns / listWidth);
         return i < entries.size() ? i : -1;
     }
 
@@ -128,14 +129,14 @@ public final class FolioCodexScreen extends Screen {
         if (x > left + listWidth && detailMax > 0) {
             detailScroll = MathHelper.clamp(detailScroll - step * 2, 0, detailMax);
         } else {
-            scroll = MathHelper.clamp(scroll - step, 0, Math.max(0, entries.size() - rows));
+            scroll = MathHelper.clamp(scroll - step, 0, Math.max(0, rowCount() - rows));
         }
         return true;
     }
 
     private void picture(DrawContext c, Entry e, int x, int y, int w) {
         int h = e.fullCard ? w * 3 / 2 : w;
-        c.drawTexture(e.image, x, y, w, h, 0, 0, 256, 384, 256, 384);
+        c.drawTexture(e.image.get(), x, y, w, h, 0, 0, 256, 384, 256, 384);
         if (e.fullCard && w >= 44) {
             float scale = Math.min(1F, (w - 9F) / Math.max(1, textRenderer.getWidth(e.name)));
             c.getMatrices().push();
@@ -153,20 +154,26 @@ public final class FolioCodexScreen extends Screen {
         int bottom = height - 8;
         int split = left + listWidth;
         c.fill(left, top, right, bottom, 0xF0121C29);
-        for (int i = scroll; i < Math.min(entries.size(), scroll + rows); i++) {
+        int cell = listWidth / columns;
+        for (int i = scroll * columns; i < Math.min(entries.size(), (scroll + rows) * columns); i++) {
             Entry e = entries.get(i);
-            int y = top + ROW * (i - scroll);
-            c.fill(left, y, split - 3, y + ROW - 1,
+            int y = top + ROW * (i / columns - scroll);
+            int start = left + i % columns * cell;
+            c.fill(start, y, start + cell - 3, y + ROW - 1,
                     selected == i ? 0xFF385759 : hit(mx, my) == i ? 0xFF324056 : 0xFF202D3B);
-            if (i == selected) c.fill(left, y, left + 2, y + ROW - 1, 0xFFFFCE75);
-            picture(c, e, left + 6, y + (e.fullCard ? 2 : 7), 18);
-            c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(e.name, listWidth - 34),
-                    left + 28, y + 11, i == selected ? 0xFFFFDC94 : 0xFFDEECEE);
+            if (i == selected) c.fill(start, y, start + 2, y + ROW - 1, 0xFFFFCE75);
+            picture(c, e, start + 6, y + (e.fullCard ? 2 : 7), 18);
+            c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(e.name, cell - 34),
+                    start + 28, y + (tab == 0 ? 5 : 11), i == selected ? 0xFFFFDC94 : 0xFFDEECEE);
+            if (tab == 0) {
+                c.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(e.info, cell - 34),
+                        start + 28, y + 17, 0xFF9EC9BD);
+            }
         }
-        if (entries.size() > rows) {
+        if (rowCount() > rows) {
             int track = ROW * rows;
-            c.fill(split - 2, top + scroll * track / entries.size(), split,
-                    top + (scroll + rows) * track / entries.size(), 0xFF90BEBC);
+            c.fill(split - 2, top + scroll * track / rowCount(), split,
+                    top + (scroll + rows) * track / rowCount(), 0xFF90BEBC);
         }
         Entry e = entries.get(selected);
         int w = Math.min(104, Math.min((right - split) / 3, (bottom - top - 24) * 2 / 3));
