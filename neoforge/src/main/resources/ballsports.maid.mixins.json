@@ -18,6 +18,7 @@
 		"YsmMaidRenderMixin",
 		"YsmPoseTimingMixin",
 		"YsmPlayerRenderMixin",
+		"YsmIrisBufferMixin",
 		"MaidSoundInstanceMixin",
 		"MaidVoiceEntityAccessor"
 	],

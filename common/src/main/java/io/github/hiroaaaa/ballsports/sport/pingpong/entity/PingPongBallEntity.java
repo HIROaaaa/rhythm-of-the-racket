@@ -288,6 +288,9 @@ public class PingPongBallEntity extends Entity {
 	private UUID serveOwnerUuid;
 	private boolean trainingBall;
 	private boolean maidOwnedBall;
+	private BlockPos serveTable;
+	// null 为旧存档或女仆用球，EMPTY 表示创造模式未扣物品。
+	private ItemStack returnStack;
 	/** 0 = 正常回合；1 = 发球后等待己方半台第 1 跳；2 = 己方已跳，等待过网落对方半台第 2 跳 */
 	private int servePhase;
 	private boolean netTouchedThisShot;
@@ -390,8 +393,32 @@ public class PingPongBallEntity extends Entity {
 		return spawnTossedBall(world, thrower, null, verticalSpeed, true, false);
 	}
 
-	public static PingPongBallEntity toss(World world, LivingEntity thrower, double verticalSpeed) {
-		return spawnTossedBall(world, thrower, null, verticalSpeed, false, false);
+	/** 抛球与对拉共用同一把发球锁。按开球时的台心归属，飞到邻台也不换桌。 */
+	public static boolean hasLiveRally(PlayerEntity player) {
+		World world = player.getWorld();
+		UUID id = player.getUuid();
+		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findActiveMatchForParticipant(world, id);
+		BlockPos table = tableKey(world, player.getPos());
+		for (PingPongBallEntity ball : LoadedArea.entities(world, PingPongBallEntity.class,
+				player.getBoundingBox().expand(64.0), b -> !b.isRemoved() && !b.isPointEnded() && !b.isReturning())) {
+			if (PingPongRallyRules.blocksServe(id, ball.serveOwnerUuid, ball.lastHitterUuid,
+					board != null && board == ball.rallyBoard(), table, ball.serveTable,
+					player.squaredDistanceTo(ball))) return true;
+		}
+		return false;
+	}
+
+	private static BlockPos tableKey(World world, Vec3d pos) {
+		TableGeometry.TableSpec table = TableGeometry.findTableSpec(world, pos);
+		return table == null ? null : BlockPos.ofFloored(table.center);
+	}
+
+	public static PingPongBallEntity toss(World world, PlayerEntity player, double speed, ItemStack stack) {
+		PingPongBallEntity ball = spawnTossedBall(world, player, null, speed, false, false);
+		if (ball != null) {
+			ball.returnStack = player.getAbilities().creativeMode ? ItemStack.EMPTY : stack.copyWithCount(1);
+		}
+		return ball;
 	}
 
 	private static PingPongBallEntity spawnTossedBall(World world, LivingEntity thrower, Vec3d explicitForward,
@@ -444,32 +471,12 @@ public class PingPongBallEntity extends Entity {
 		}
 		ball.bumpMotionRevision();
 
-		// 单次练习发球时清理周边非比赛旧球，防止跟球逻辑误跟踪遗留球体（绝不误删他桌进行中的比赛球）。
-		if (!world.isClient) {
-			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
-			io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity throwerMatch =
-					io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry
-							.findActiveMatchForParticipant(world, thrower.getUuid());
-			for (PingPongBallEntity old : LoadedArea.entities(world, PingPongBallEntity.class,
-					thrower.getBoundingBox().expand(MAX_CLEANUP_RADIUS), b -> b != ball)) {
-				if (old.isMatchBall()) {
-					if (throwerMatch == null || old.matchBoardPos == null || !throwerMatch.getPos().equals(old.matchBoardPos)) {
-						continue;
-					}
-				} else {
-					if (!thrower.getUuid().equals(old.serveOwnerUuid)) continue;
-					old.refundItemBeforeDiscard();
-				}
-				old.discard();
-			}
-		}
-
-		world.spawnEntity(ball);
+		if (!world.isClient) ball.serveTable = tableKey(world, thrower.getPos());
+		if (!world.spawnEntity(ball)) return null;
+		if (!world.isClient) ScoreboardMatchRegistry.clearRallySmashNear(world, pos);
 		return ball;
 	}
 
-	/** 抛新球时回收旧球的最大半径（格）：一整个球台场地都够用 */
-	public static final double MAX_CLEANUP_RADIUS = 64.0;
 
 	// ==================================================================
 	// 数据同步
@@ -963,7 +970,15 @@ public class PingPongBallEntity extends Entity {
 	}
 
 	private void giveReturnedBallToEntity(LivingEntity recipient) {
-		if (recipient == null || this.trainingBall) {
+		if (this.trainingBall) return;
+		if (recipient == null) {
+			if (!matchBall && !maidOwnedBall && serveOwnerUuid != null) {
+				ItemStack stack = returnedItem();
+				if (!stack.isEmpty()) {
+					net.minecraft.entity.ItemEntity drop = dropStack(stack);
+					if (drop != null) drop.setOwner(serveOwnerUuid);
+				}
+			}
 			return;
 		}
 		if (this.matchBall) {
@@ -983,15 +998,33 @@ public class PingPongBallEntity extends Entity {
 			}
 			return;
 		}
-		ItemStack stack = new ItemStack(io.github.hiroaaaa.ballsports.core.registry.ModItems.PINGPONG_BALL);
+		ItemStack stack = returnedItem();
+		if (stack.isEmpty()) return;
 		if (recipient instanceof ServerPlayerEntity) {
 			ServerPlayerEntity player = (ServerPlayerEntity) recipient;
 			if (!player.giveItemStack(stack)) {
-				player.dropItem(stack, false);
+				net.minecraft.entity.ItemEntity drop = player.dropItem(stack, false);
+				if (drop != null) drop.setOwner(player.getUuid());
 			}
 		} else if (nonPlayerReturnHandler != null) {
 			nonPlayerReturnHandler.accept(recipient, stack);
+		} else {
+			recipient.dropStack(stack);
 		}
+	}
+
+	private ItemStack returnedItem() {
+		return returnStack == null ? new ItemStack(io.github.hiroaaaa.ballsports.core.registry.ModItems.PINGPONG_BALL)
+				: returnStack.copy();
+	}
+
+	public boolean tryRecover(PlayerEntity player) {
+		if (!(player instanceof ServerPlayerEntity) || isRemoved()
+				|| !PingPongRallyRules.canRecover(player.getUuid(), serveOwnerUuid, isPointEnded(), isReturning(),
+						matchBall || trainingBall || maidOwnedBall || matchBoardPos != null)
+				|| (returnStack != null && returnStack.isEmpty()) || rallyBoard() != null) return false;
+		finishReturnSilent(player);
+		return true;
 	}
 
 	private void finishReturnSilent(LivingEntity recipient) {
@@ -1004,34 +1037,7 @@ public class PingPongBallEntity extends Entity {
 			this.discard();
 			return;
 		}
-		this.refundItemBeforeDiscard();
-		this.discard();
-	}
-
-	/** 清理旧球时若属于尚未收回的玩家/女仆发球，先将物品退还给目标再移除实体。 */
-	private void refundItemBeforeDiscard() {
-		if (this.trainingBall || this.isRemoved()) {
-			return;
-		}
-		LivingEntity target = resolveReturnRecipient();
-		if (target == null) {
-			return;
-		}
-		if (this.matchBall) {
-			giveReturnedBallToEntity(target);
-			return;
-		}
-		ItemStack stack = new ItemStack(io.github.hiroaaaa.ballsports.core.registry.ModItems.PINGPONG_BALL);
-		if (target instanceof ServerPlayerEntity) {
-			ServerPlayerEntity player = (ServerPlayerEntity) target;
-			if (!player.giveItemStack(stack)) {
-				player.dropItem(stack, false);
-			}
-		} else if (nonPlayerReturnHandler != null) {
-			nonPlayerReturnHandler.accept(target, stack);
-		} else {
-			target.dropStack(stack);
-		}
+		if (!isRemoved()) finishReturnSilent(resolveReturnRecipient());
 	}
 
 	/** 注册非玩家实体（例如车万女仆）收球回调，避免核心物理类直接强依赖联动 Mod。 */
@@ -1051,18 +1057,6 @@ public class PingPongBallEntity extends Entity {
 		if (this.trainingBall || this.maidOwnedBall) {
 			return this.resolveTrainerEntity();
 		}
-		if (this.ownerUuid != null) {
-			LivingEntity owner = this.resolveOwner();
-			if (owner != null && owner.isAlive()) {
-				return owner;
-			}
-		}
-		PlayerEntity closest = this.getWorld().getClosestPlayer(
-				this.getX(), this.getY(), this.getZ(), 64.0,
-				p -> p.isAlive() && !p.isSpectator());
-		if (closest != null) {
-			return closest;
-		}
 		return this.resolveOwner();
 	}
 
@@ -1080,9 +1074,8 @@ public class PingPongBallEntity extends Entity {
 		LivingEntity targetEntity = this.resolveReturnRecipient();
 		if (targetEntity == null) {
 			if (this.matchBall || this.trainingBall || this.maidOwnedBall || this.returnTicks > 50) {
-				this.discard();
+				this.finishReturnSilent(null);
 			}
-			// 找不到目标：兜底丢弃
 			return;
 		}
 
@@ -1104,23 +1097,7 @@ public class PingPongBallEntity extends Entity {
 
 	/** 飞到目标身上了：还回物品栏后消失；比赛专用球受同场次与单球上限保护，绝不落成普通掉落物。 */
 	private void finishReturn(LivingEntity owner) {
-		if (!this.trainingBall) {
-			if (this.matchBall) {
-				giveReturnedBallToEntity(owner);
-			} else {
-				ItemStack stack = new ItemStack(io.github.hiroaaaa.ballsports.core.registry.ModItems.PINGPONG_BALL);
-				if (owner instanceof ServerPlayerEntity) {
-					ServerPlayerEntity player = (ServerPlayerEntity) owner;
-					if (!player.giveItemStack(stack)) {
-						player.dropItem(stack, false);
-					}
-				} else if (nonPlayerReturnHandler != null) {
-					nonPlayerReturnHandler.accept(owner, stack);
-				} else {
-					owner.dropStack(stack);
-				}
-			}
-		}
+		giveReturnedBallToEntity(owner);
 		this.getWorld().playSound(null, owner.getX(), owner.getY(), owner.getZ(),
 				net.minecraft.sound.SoundEvents.ENTITY_ITEM_PICKUP, net.minecraft.sound.SoundCategory.PLAYERS,
 				0.35F, 2.0F);
@@ -1136,12 +1113,12 @@ public class PingPongBallEntity extends Entity {
 		return e instanceof LivingEntity ? (LivingEntity) e : null;
 	}
 
-	/** 主人 = 抛球或击球的那个玩家；离线/找不到就返回 null。 */
+	/** 击球会更新同步目标，物品仍归原抛球人。 */
 	private ServerPlayerEntity resolveOwner() {
-		if (this.ownerUuid == null || !(this.getWorld() instanceof ServerWorld)) {
+		if (this.serveOwnerUuid == null || !(this.getWorld() instanceof ServerWorld)) {
 			return null;
 		}
-		return ((ServerWorld) this.getWorld()).getServer().getPlayerManager().getPlayer(this.ownerUuid);
+		return ((ServerWorld) this.getWorld()).getServer().getPlayerManager().getPlayer(this.serveOwnerUuid);
 	}
 
 	@Override
@@ -1150,6 +1127,10 @@ public class PingPongBallEntity extends Entity {
 		nbt.putDouble("SpinY", this.spinY);
 		nbt.putDouble("SpinZ", this.spinZ);
 		nbt.putInt("LifeTicks", this.lifeTicks);
+		if (serveTable != null) nbt.putLong("ServeTable", serveTable.asLong());
+		if (returnStack != null && !matchBall) {
+			nbt.put("ReturnStack", returnStack.isEmpty() ? new NbtCompound() : returnStack.encode(getWorld().getRegistryManager()));
+		}
 		nbt.putBoolean("AwaitingServe", this.isAwaitingServe());
 		nbt.putBoolean("TrainingBall", this.trainingBall);
 		nbt.putBoolean("MaidOwnedBall", this.maidOwnedBall);
@@ -1181,6 +1162,9 @@ public class PingPongBallEntity extends Entity {
 		this.spinZ = nbt.getDouble("SpinZ");
 		this.lifeTicks = nbt.getInt("LifeTicks");
 		this.setAwaitingServe(nbt.getBoolean("AwaitingServe"));
+		serveTable = nbt.contains("ServeTable") ? BlockPos.fromLong(nbt.getLong("ServeTable")) : null;
+		returnStack = nbt.contains("ReturnStack")
+				? ItemStack.fromNbtOrEmpty(getWorld().getRegistryManager(), nbt.getCompound("ReturnStack")) : null;
 		this.trainingBall = nbt.getBoolean("TrainingBall");
 		this.maidOwnedBall = nbt.getBoolean("MaidOwnedBall");
 		this.matchBall = nbt.getBoolean("MatchBall");
@@ -1891,6 +1875,13 @@ public class PingPongBallEntity extends Entity {
 
 	/** 判断本次碰撞是否意味着一局分出胜负 / 落地死球，并在记分赛中通知记分牌裁判。 */
 	private boolean evaluatePointEndOnBounce(PingPongPhysics.Surface surface, Vec3d normal) {
+		if (isAwaitingServe() && !trainingBall) {
+			ScoreboardBlockEntity board = rallyBoard();
+			if (board != null && board.allowsRacketContact(serveOwnerUuid, serveOwnerUuid, true)) {
+				ScoreboardMatchRegistry.notifyPointWon(this, -board.sideSignOfServer(), "serve_fault");
+			}
+			return true;
+		}
 		if (surface == PingPongPhysics.Surface.GROUND) {
 			// 1. 落到地面或球台外障碍物上：一旦未落台直接结束本回合
 			boolean ended = normal.y > 0.5;

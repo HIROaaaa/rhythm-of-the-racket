@@ -82,12 +82,17 @@ public class PingPongBallItem extends Item {
 			}
 		}
 		if (!world.isClient
-				&& !io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(user, user.getPos(), SportType.PINGPONG)) {
+				&& !canServe(user)) {
 			return TypedActionResult.fail(stack);
 		}
 		// 开始蓄力：只举个球在手里，等松手（onStoppedUsing）才真正抛出去
 		user.setCurrentHand(hand);
 		return TypedActionResult.consume(stack);
+	}
+
+	private static boolean canServe(PlayerEntity player) {
+		return io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(
+				player, player.getPos(), SportType.PINGPONG) && !PingPongBallEntity.hasLiveRally(player);
 	}
 
 	@Override
@@ -108,11 +113,12 @@ public class PingPongBallItem extends Item {
 				stack.setCount(0);
 				return;
 			}
-			if (!io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(player, player.getPos(), SportType.PINGPONG)) {
+			if (!canServe(player)) {
 				return;
 			}
-			PingPongBallEntity ball = PingPongBallEntity.toss(world, player, speed);
-			if (isMatchBall && ball != null) {
+			PingPongBallEntity ball = PingPongBallEntity.toss(world, player, speed, stack);
+			if (ball == null) return;
+			if (isMatchBall) {
 				ball.setMatchBallInfo(true, matchBoardPos, matchSession);
 			}
 			world.playSound(null, player.getX(), player.getY(), player.getZ(),
