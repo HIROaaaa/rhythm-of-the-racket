@@ -90,6 +90,10 @@ public final class EntityAnimCache {
 	private EntityAnimCache() {
 	}
 
+	public static void clearEntity(int entityId) {
+		ENTRIES.remove(entityId);
+	}
+
 	public static void clear() {
 		ENTRIES.clear();
 	}
@@ -103,7 +107,7 @@ public final class EntityAnimCache {
 		Entry entry = ENTRIES.computeIfAbsent(entityId, k -> new Entry());
 		if (swingDurationTicks > 0) {
 			StrokeType parsedStroke = StrokeType.byId(strokeId);
-			float clampedPower = MathHelper.clamp(power, 0.1F, 1.0F);
+			float clampedPower = MathHelper.clamp(Float.isFinite(power) ? power : 0F, 0.1F, 1.0F);
 			long durNanos = Math.max(4, swingDurationTicks) * 50_000_000L;
 			if (parsedStroke.isWindup()) {
 				boolean continuingSame = entry.windupActive && entry.windupStroke == parsedStroke && entry.windupUntilNanos >= now;

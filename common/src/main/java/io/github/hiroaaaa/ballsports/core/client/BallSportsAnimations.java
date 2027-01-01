@@ -32,6 +32,8 @@ public final class BallSportsAnimations {
 
 	public static void rotateRoot(MatrixStack matrices, float facing, float height,
 								  float pitch, float yaw, float roll, float drop) {
+		if (!Float.isFinite(facing) || !Float.isFinite(height) || !Float.isFinite(pitch)
+				|| !Float.isFinite(yaw) || !Float.isFinite(roll) || !Float.isFinite(drop)) return;
 		float angle = (float)Math.toRadians(facing);
 		float pivot = height * .22F;
 		matrices.translate(0, pivot - height * MathHelper.clamp(drop / 32F, 0F, .18F), 0);

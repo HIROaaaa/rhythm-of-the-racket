@@ -50,14 +50,23 @@ final class YsmRig {
         Object model = getter.invoke(geo);
         if (model == null) return null;
         YsmRig rig = CACHE.get(model);
-        if (rig == null) {
-            Object raw = model.getClass().getMethod(BONES).invoke(model);
+        Object raw = model.getClass().getMethod(BONES).invoke(model);
+        if (rig == null || !(raw instanceof Map) || !rig.matches((Map<?, ?>) raw)) {
             if (!(raw instanceof Map) || ((Map<?, ?>)raw).isEmpty()) return null;
             rig = new YsmRig((Map<?, ?>)raw);
             if (CACHE.size() >= 128) CACHE.clear();
             CACHE.put(model, rig);
         }
         return rig.joints.isEmpty() ? null : new Frame(rig);
+    }
+
+    private final Map<Object, Object> bindings = new HashMap<>();
+
+    private boolean matches(Map<?, ?> bones) {
+        if (bones.size() != bindings.size()) return false;
+        for (Map.Entry<Object, Object> e : bindings.entrySet())
+            if (bones.get(e.getKey()) != e.getValue()) return false;
+        return true;
     }
 
     private final MethodHandle[] read = new MethodHandle[6];
@@ -75,6 +84,7 @@ final class YsmRig {
     }
 
     private YsmRig(Map<?, ?> bones) throws ReflectiveOperationException {
+        bindings.putAll(bones);
         Class<?> type = null;
         Method name = null, rest = null;
         for (Object bone : bones.values()) {
@@ -117,7 +127,7 @@ final class YsmRig {
 
     private void write(Object bone, int i, float value) throws ReflectiveOperationException {
         try {
-            write[i].invokeExact(bone, value);
+            write[i].invokeExact(bone, Float.isFinite(value) ? value : 0F);
         } catch (Throwable failure) {
             if (failure instanceof Error) throw (Error)failure;
             throw new ReflectiveOperationException(failure);

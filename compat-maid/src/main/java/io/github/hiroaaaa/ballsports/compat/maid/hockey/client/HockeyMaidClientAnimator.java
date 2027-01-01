@@ -15,6 +15,8 @@ import net.minecraft.entity.LivingEntity;
 import java.util.HashMap;
 import java.util.Map;
 
+import static io.github.hiroaaaa.ballsports.compat.maid.client.MaidBoneFrame.*;
+
 /**
  * Client-side ice hockey skeleton animation & real-time puck-tracking driver for
  * Touhou Little Maid Bedrock & GeckoLib models.
@@ -113,7 +115,7 @@ public final class HockeyMaidClientAnimator {
         if (map == null || map.isEmpty()) return false;
         Rig<BedrockPart> rig = rig(map, false);
         BedrockPart root = rig.root;
-        if (root != null) root.offsetY = saveDrop(pose) / 16;
+        if (root != null) edit(root).offsetY = finite(root.offsetY + saveDrop(pose) / 16);
         BedrockPart rightLeg = rig.rightLeg;
         BedrockPart leftLeg = rig.leftLeg;
         BedrockPart body = rig.body;
@@ -126,33 +128,33 @@ public final class HockeyMaidClientAnimator {
         BedrockPart head = model.getHead() != null ? model.getHead() : rig.head;
 
         if (rightLeg != null) {
-            rightLeg.xRot = rightLeg.getInitRotX() + pose.rightLegPitch;
-            rightLeg.yRot = rightLeg.getInitRotY() + pose.rightLegYaw;
-            rightLeg.zRot = rightLeg.getInitRotZ() + pose.rightLegRoll;
+            edit(rightLeg).xRot = finite(rightLeg.getInitRotX() + pose.rightLegPitch);
+            edit(rightLeg).yRot = finite(rightLeg.getInitRotY() + pose.rightLegYaw);
+            edit(rightLeg).zRot = finite(rightLeg.getInitRotZ() + pose.rightLegRoll);
         }
         if (leftLeg != null) {
-            leftLeg.xRot = leftLeg.getInitRotX() + pose.leftLegPitch;
-            leftLeg.yRot = leftLeg.getInitRotY() + pose.leftLegYaw;
-            leftLeg.zRot = leftLeg.getInitRotZ() + pose.leftLegRoll;
+            edit(leftLeg).xRot = finite(leftLeg.getInitRotX() + pose.leftLegPitch);
+            edit(leftLeg).yRot = finite(leftLeg.getInitRotY() + pose.leftLegYaw);
+            edit(leftLeg).zRot = finite(leftLeg.getInitRotZ() + pose.leftLegRoll);
         }
         if (body != null) {
-            body.xRot = body.getInitRotX() + pose.bodyPitch;
-            body.yRot = body.getInitRotY() + pose.bodyYaw;
-            body.zRot = body.getInitRotZ() + pose.bodyRoll;
+            edit(body).xRot = finite(body.getInitRotX() + pose.bodyPitch);
+            edit(body).yRot = finite(body.getInitRotY() + pose.bodyYaw);
+            edit(body).zRot = finite(body.getInitRotZ() + pose.bodyRoll);
         }
         if (rightArm != null) {
-            rightArm.xRot = rightArm.getInitRotX() + pose.rightArmPitch;
-            rightArm.yRot = rightArm.getInitRotY() + pose.rightArmYaw;
-            rightArm.zRot = rightArm.getInitRotZ() + pose.rightArmRoll;
+            edit(rightArm).xRot = finite(rightArm.getInitRotX() + pose.rightArmPitch);
+            edit(rightArm).yRot = finite(rightArm.getInitRotY() + pose.rightArmYaw);
+            edit(rightArm).zRot = finite(rightArm.getInitRotZ() + pose.rightArmRoll);
         }
         if (leftArm != null) {
-            leftArm.xRot = leftArm.getInitRotX() + pose.leftArmPitch;
-            leftArm.yRot = leftArm.getInitRotY() + pose.leftArmYaw;
-            leftArm.zRot = leftArm.getInitRotZ() + pose.leftArmRoll;
+            edit(leftArm).xRot = finite(leftArm.getInitRotX() + pose.leftArmPitch);
+            edit(leftArm).yRot = finite(leftArm.getInitRotY() + pose.leftArmYaw);
+            edit(leftArm).zRot = finite(leftArm.getInitRotZ() + pose.leftArmRoll);
         }
         if (pose.hasHeadOverride && head != null) {
-            head.xRot = head.getInitRotX() + pose.headPitch;
-            head.yRot = head.getInitRotY() + pose.headYaw;
+            edit(head).xRot = finite(head.getInitRotX() + pose.headPitch);
+            edit(head).yRot = finite(head.getInitRotY() + pose.headYaw);
         }
         return true;
     }
@@ -172,7 +174,7 @@ public final class HockeyMaidClientAnimator {
             resetRotation(root);
             for (int i = 0; i < rig.lower.size(); i++) resetRotation(rig.lower.get(i));
         }
-        if (root != null && root.getInitialSnapshot() != null) root.setPositionY(-saveDrop(pose));
+        if (root != null && root.getInitialSnapshot() != null) setPositionY(root, root.getPositionY() - saveDrop(pose));
         AnimatedGeoBone rightLeg = rig.rightLeg;
         AnimatedGeoBone leftLeg = rig.leftLeg;
         AnimatedGeoBone body = rig.body;
@@ -187,8 +189,7 @@ public final class HockeyMaidClientAnimator {
             float ix = rightLeg.getInitialSnapshot().rotationValueX;
             float iy = rightLeg.getInitialSnapshot().rotationValueY;
             float iz = rightLeg.getInitialSnapshot().rotationValueZ;
-            rightLeg.setRotation(
-                    ix - pose.rightLegPitch,
+            setRotation(rightLeg, ix - pose.rightLegPitch,
                     iy - pose.rightLegYaw,
                     iz + pose.rightLegRoll);
         }
@@ -196,14 +197,12 @@ public final class HockeyMaidClientAnimator {
             float ix = leftLeg.getInitialSnapshot().rotationValueX;
             float iy = leftLeg.getInitialSnapshot().rotationValueY;
             float iz = leftLeg.getInitialSnapshot().rotationValueZ;
-            leftLeg.setRotation(
-                    ix - pose.leftLegPitch,
+            setRotation(leftLeg, ix - pose.leftLegPitch,
                     iy - pose.leftLegYaw,
                     iz + pose.leftLegRoll);
         }
         if (body != null && body.getInitialSnapshot() != null) {
-            body.setRotation(
-                    body.getInitialSnapshot().rotationValueX - pose.bodyPitch,
+            setRotation(body, body.getInitialSnapshot().rotationValueX - pose.bodyPitch,
                     body.getInitialSnapshot().rotationValueY - pose.bodyYaw,
                     body.getInitialSnapshot().rotationValueZ + pose.bodyRoll);
         }
@@ -211,8 +210,7 @@ public final class HockeyMaidClientAnimator {
             float ix = rightArm.getInitialSnapshot().rotationValueX;
             float iy = rightArm.getInitialSnapshot().rotationValueY;
             float iz = rightArm.getInitialSnapshot().rotationValueZ;
-            rightArm.setRotation(
-                    ix - pose.rightArmPitch,
+            setRotation(rightArm, ix - pose.rightArmPitch,
                     iy - pose.rightArmYaw,
                     iz + pose.rightArmRoll);
         }
@@ -220,14 +218,12 @@ public final class HockeyMaidClientAnimator {
             float ix = leftArm.getInitialSnapshot().rotationValueX;
             float iy = leftArm.getInitialSnapshot().rotationValueY;
             float iz = leftArm.getInitialSnapshot().rotationValueZ;
-            leftArm.setRotation(
-                    ix - pose.leftArmPitch,
+            setRotation(leftArm, ix - pose.leftArmPitch,
                     iy - pose.leftArmYaw,
                     iz + pose.leftArmRoll);
         }
         if (pose.hasHeadOverride && head != null && head.getInitialSnapshot() != null) {
-            head.setRotation(
-                    head.getInitialSnapshot().rotationValueX - pose.headPitch,
+            setRotation(head, head.getInitialSnapshot().rotationValueX - pose.headPitch,
                     head.getInitialSnapshot().rotationValueY - pose.headYaw,
                     head.getInitialSnapshot().rotationValueZ);
         }
@@ -235,7 +231,7 @@ public final class HockeyMaidClientAnimator {
     }
 
     private static void resetRotation(AnimatedGeoBone bone) {
-        if (bone != null && bone.getInitialSnapshot() != null) bone.setRotation(bone.getInitialSnapshot().rotationValueX,
+        if (bone != null && bone.getInitialSnapshot() != null) setRotation(bone, bone.getInitialSnapshot().rotationValueX,
                 bone.getInitialSnapshot().rotationValueY, bone.getInitialSnapshot().rotationValueZ);
     }
 
@@ -249,7 +245,7 @@ public final class HockeyMaidClientAnimator {
     @SuppressWarnings("unchecked")
     private static <B> Rig<B> rig(Map<String, B> map, boolean geo) {
         Rig<B> rig = (Rig<B>) RIGS.get(map);
-        if (rig == null) {
+        if (rig == null || !rig.matches(map)) {
             if (RIGS.size() >= 64) RIGS.clear();
             rig = new Rig<>(map, geo);
             RIGS.put(map, rig);
@@ -262,7 +258,19 @@ public final class HockeyMaidClientAnimator {
 
         final java.util.List<B> lower = new java.util.ArrayList<>();
 
+        private final Map<String, B> bindings;
+
+        // Some outfit loaders replace parts without replacing the containing map.
+        boolean matches(Map<String, B> map) {
+            if (map.size() != bindings.size()) return false;
+            for (Map.Entry<String, B> e : bindings.entrySet()) {
+                if (map.get(e.getKey()) != e.getValue()) return false;
+            }
+            return true;
+        }
+
         Rig(Map<String, B> map, boolean geo) {
+            bindings = new HashMap<>(map);
             root = first(map, "Root", "root", "AllBody");
             rightLeg = first(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
             leftLeg = first(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");

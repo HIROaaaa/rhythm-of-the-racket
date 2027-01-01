@@ -796,8 +796,13 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 			float bx;
 			float by;
 			float bz;
-			if (prog < 0.16F) {
-				float u = prog / 0.16F;
+			if (prog < 0.08F && bs != null && pid >= 0) {
+				float u = prog / 0.08F;
+				bx = MathHelper.lerp(u, (float) (bs.x() * RENDER_SCALE), px);
+				bz = MathHelper.lerp(u, (float) (bs.z() * RENDER_SCALE), pzz);
+				by = FELT_Y + ballR - u * u * (ballR + 0.02F);
+			} else if (prog < 0.16F) {
+				float u = Math.max(0, (prog - 0.08F) / 0.08F);
 				bx = MathHelper.lerp(u, px, clampedX);
 				by = MathHelper.lerp(u, FELT_Y - 0.02F, entryY);
 				bz = MathHelper.lerp(u, pzz, railZ);
@@ -833,7 +838,7 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 		Matrix4f mat = entry.getPositionMatrix();
 		List<Segment> ring = BilliardsPocketMesh.segments(dims, p);
 		float bottom = BilliardsTableGeometry.DECK_BOTTOM;
-		float winding = Math.copySign(1.0F, cz) * Math.copySign(1.0F, cx);
+		for (int i = 0; i < 2; i++) drawJaw(vc, entry, mat, light, p.jaw(i));
 		Segment fasciaStart = null;
 		for (int i = 0; i < ring.size(); i++) {
 			Segment a = ring.get(i);
@@ -845,15 +850,6 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 					a.x, ay, a.z, b.x, by, b.z, a.outerX, ay, a.outerZ);
 			emitTopTriangle(vc, entry, mat, light, color,
 					b.x, by, b.z, b.outerX, by, b.outerZ, a.outerX, ay, a.outerZ);
-			// The cheek is a vertical cut from the cushion nose to the rim.
-			if (a.surface == BilliardsTableGeometry.Surface.CUSHION && a.outerY == FELT_Y) {
-				drawFasciaBand(vc, entry, mat, light, a.outerX, a.outerZ, a.x, a.z,
-						FELT_Y, ay, winding * a.inwardZ, -winding * a.inwardX, color);
-			}
-			if (a.surface == BilliardsTableGeometry.Surface.CUSHION && b.outerY == FELT_Y) {
-				drawFasciaBand(vc, entry, mat, light, b.outerX, b.outerZ, b.x, b.z,
-						FELT_Y, by, -winding * b.inwardZ, winding * b.inwardX, color);
-			}
 			float nx = a.inwardX + b.inwardX;
 			float nz = a.inwardZ + b.inwardZ;
 			float length = (float) Math.hypot(nx, nz);
@@ -872,6 +868,29 @@ public class BilliardsTableRenderer implements BlockEntityRenderer<BilliardsTabl
 					fasciaStart = null;
 				}
 			}
+		}
+	}
+
+	// The radial strip already fills the straight chord. Cap the thin crescent
+	// between that chord and the physical knuckle, then follow the tangent to the well.
+	private static void drawJaw(VertexConsumer vc, MatrixStack.Entry entry, Matrix4f mat, int light, PocketZone.Jaw jaw) {
+		float top = FELT_Y + BilliardsCueGeometry.CUSHION_HEIGHT_BLOCKS;
+		int color = TABLE_COLORS[BilliardsTableGeometry.Surface.CUSHION.ordinal()];
+		float x0 = (float) (jaw.x0 * RENDER_SCALE), z0 = (float) (jaw.z0 * RENDER_SCALE);
+		float x = x0, z = z0;
+		for (int i = 1; i <= 9; i++) {
+			double angle = jaw.angle * Math.min(i, 8) / 8;
+			double u = i == 9 ? jaw.tangentU + jaw.length * jaw.cos : jaw.radius * Math.sin(angle);
+			double v = i == 9 ? jaw.tangentV + jaw.length * jaw.sin : jaw.radius * (1 - Math.cos(angle));
+			float bx = (float) ((jaw.x0 + u * jaw.ux + v * jaw.vx) * RENDER_SCALE);
+			float bz = (float) ((jaw.z0 + u * jaw.uz + v * jaw.vz) * RENDER_SCALE);
+			double mid = i == 9 ? angle : angle - jaw.angle / 16;
+			float nx = (float) (Math.sin(mid) * jaw.ux - Math.cos(mid) * jaw.vx);
+			float nz = (float) (Math.sin(mid) * jaw.uz - Math.cos(mid) * jaw.vz);
+			drawFasciaBand(vc, entry, mat, light, x, z, bx, bz, FELT_Y, top, nx, nz, color);
+			if (i > 1) emitTopTriangle(vc, entry, mat, light, color, x0, top, z0, x, top, z, bx, top, bz);
+			x = bx;
+			z = bz;
 		}
 	}
 

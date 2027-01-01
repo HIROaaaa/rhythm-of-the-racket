@@ -32,7 +32,8 @@ class YsmRigTest {
     }
 
     public static final class Model {
-        final Bone arm = new Bone("RightArm"), knee = new Bone("left_lower_leg"),
+        Bone arm = new Bone("RightArm");
+        final Bone knee = new Bone("left_lower_leg"),
                 thigh = new Bone("RightThigh"), shin = new Bone("RightShin"), hair = new Bone("Bangs");
         public Model O00OOOo00Oo0OO0000oOo0oo() { return this; }
         public Map<Integer, Bone> OO000o0ooOooooOOOOO0Ooo0() {
@@ -63,6 +64,22 @@ class YsmRigTest {
         });
         assertArrayEquals(before, m.knee.channels);
         assertArrayEquals(before, m.arm.channels);
+    }
+
+    @Test void wardrobeCanReplaceAJointInTheSameModel() throws ReflectiveOperationException {
+        Model model = new Model();
+        Bone old = model.arm;
+        try (YsmRig.Frame ignored = YsmRig.bind(model)) {
+            assertNotNull(ignored);
+        }
+        model.arm = new Bone("RightArm");
+        model.arm.channels[3] = .71F;
+        try (YsmRig.Frame frame = YsmRig.bind(model)) {
+            frame.skate(new HockeyAnimationState.Pose(), 0);
+            assertEquals(0, model.arm.channels[3]);
+            assertEquals(.2F, old.channels[3]);
+        }
+        assertEquals(.71F, model.arm.channels[3]);
     }
 
     @Test void customNamesPartialSkeletonAndNestedDraw() throws ReflectiveOperationException {

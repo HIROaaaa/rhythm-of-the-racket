@@ -48,6 +48,8 @@ dependencies {
 	shadowCommon(project(path: ':common', configuration: 'transformProductionNeoForge')) { transitive = false }
 
 	modCompileOnly files(tlmNeoForgeJar)
+	// Tests exercise the same mapped skeleton classes as the development client.
+	testImplementation sourceSets.main.compileClasspath.filter { it.name.startsWith('touhoulittlemaid-') }
 
 	testImplementation platform("org.junit:junit-bom:5.10.3")
 	testImplementation "org.junit.jupiter:junit-jupiter"
