@@ -11,16 +11,23 @@ public final class CardVoiceSubtitle {
 
     private int seq;
     private int seat = -1;
+    private int speakerEntityId = -1;
     private String speaker = "";
     private CardVoice voice;
     private long startTick = -1000L;
 
     public boolean push(int nextSeq, int seatIndex, String speakerName, CardVoice nextVoice, long nowTick) {
+        return push(nextSeq, seatIndex, speakerName, nextVoice, nowTick, -1);
+    }
+
+    public boolean push(int nextSeq, int seatIndex, String speakerName, CardVoice nextVoice,
+                        long nowTick, int nextSpeakerEntityId) {
         if (nextVoice == null || nextSeq <= seq) {
             return false;
         }
         seq = nextSeq;
         seat = seatIndex;
+        speakerEntityId = nextSpeakerEntityId;
         speaker = speakerName == null ? "" : speakerName;
         voice = nextVoice;
         startTick = nowTick;
@@ -29,6 +36,7 @@ public final class CardVoiceSubtitle {
 
     public void clear() {
         seat = -1;
+        speakerEntityId = -1;
         speaker = "";
         voice = null;
         startTick = -1000L;
@@ -65,6 +73,10 @@ public final class CardVoiceSubtitle {
 
     public int seat() {
         return seat;
+    }
+
+    public int speakerEntityId() {
+        return speakerEntityId;
     }
 
     public String speaker() {

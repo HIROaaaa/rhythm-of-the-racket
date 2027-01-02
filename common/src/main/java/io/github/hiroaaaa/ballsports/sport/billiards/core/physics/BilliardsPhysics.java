@@ -276,10 +276,10 @@ public final class BilliardsPhysics {
 				}
 			}
 		}
-		double maxStepDist = Math.max(1.0e-4, 0.25 * dims.ballRadius());
+		double maxStepDist = Math.max(1.0e-4, 0.10 * dims.ballRadius());
 		int substeps = (int) Math.ceil(Math.max(dt / DEFAULT_DT, maxSpeed * dt / maxStepDist));
-		if (substeps > 96) {
-			substeps = 96;
+		if (substeps > 512) {
+			substeps = 512;
 		}
 		double subDt = dt / substeps;
 		for (int s = 0; s < substeps; s++) {
@@ -392,24 +392,28 @@ public final class BilliardsPhysics {
 				removeOffTable(ball, recorder);
 				continue;
 			}
-			// Once supported by neither bed nor jaw, the ball drops before any rail response.
-			if (beyond > 0 && ball.y() == 0.0 && ball.vy() == 0.0) {
-				PocketZone pocket = dims.findNearestPocket(ball.x(), ball.z());
-				if (pocket.captures(ball.x(), ball.z())) {
+			if (beyond < -r) continue;
+			boolean hitRail = false;
+			for (TableDimensions.Cushion rail : dims.cushions()) {
+				double along = rail.alongX ? ball.x() : ball.z();
+				if (along < rail.start || along > rail.end) continue;
+				double normal = -Math.signum(rail.edge);
+				double overlap = r - normal * ((rail.alongX ? ball.z() : ball.x()) - rail.edge);
+				if (overlap > 0) {
+					hitRail |= push(ball, rail.alongX ? 0 : normal, rail.alongX ? normal : 0, overlap, r);
+				}
+			}
+			PocketZone pocket = dims.findNearestPocket(ball.x(), ball.z());
+			if (pocket.distanceTo(ball.x(), ball.z()) < 0.22) {
+				for (int i = 0; i < 2; i++) hitRail |= resolveJaw(ball, pocket.jaw(i), r);
+				if (ball.y() == 0 && ball.vy() == 0 && pocket.captures(ball.x(), ball.z())) {
+					if (hitRail && recorder != null) recorder.onRailCollision(ball);
 					ball.markPocketed(pocket.id());
-					if (recorder != null) {
-						recorder.onBallPocketed(ball, pocket);
-					}
+					if (recorder != null) recorder.onBallPocketed(ball, pocket);
 					continue;
 				}
 			}
-			boolean hitRail = false;
-			for (TableDimensions.Cushion cushion : dims.cushions()) {
-				hitRail |= resolveCushion(ball, cushion, r);
-			}
-			if (hitRail && recorder != null) {
-				recorder.onRailCollision(ball);
-			}
+			if (hitRail && recorder != null) recorder.onRailCollision(ball);
 			if (Math.abs(ball.x()) <= dims.halfLength() && Math.abs(ball.z()) <= dims.halfWidth()) {
 				continue;
 			}
@@ -435,40 +439,27 @@ public final class BilliardsPhysics {
 		}
 	}
 
-	private static boolean resolveCushion(BallState ball, TableDimensions.Cushion cushion, double radius) {
-		double along = cushion.alongX ? ball.x() : ball.z();
-		double across = cushion.alongX ? ball.z() : ball.x();
-		double inward = -Math.signum(cushion.edge);
-		double alongOffset = along - clamp(along, cushion.start, cushion.end);
-		// The jaw extends outward from the nose, following the end face of the rail.
-		double acrossOffset = across - cushion.edge;
-		if (alongOffset != 0.0 && acrossOffset * inward < 0.0) {
-			acrossOffset = 0.0;
+	private static boolean resolveJaw(BallState ball, PocketZone.Jaw jaw, double r) {
+		double u = jaw.u(ball.x(), ball.z()), v = jaw.v(ball.x(), ball.z());
+		if (u <= 0 || v < -r) return false;
+		double overlap = r - jaw.clearance(u, v);
+		if (overlap <= 0) return false;
+		double along = u * jaw.cos + (v - jaw.radius) * jaw.sin;
+		double nu = jaw.sin, nv = -jaw.cos;
+		if (along < 0 || along > jaw.length) {
+			nu = along < 0 ? u : u - jaw.tangentU - jaw.length * jaw.cos;
+			nv = along < 0 ? v - jaw.radius : v - jaw.tangentV - jaw.length * jaw.sin;
+			double distance = Math.hypot(nu, nv);
+			if (distance < 1e-12) return false;
+			nu /= distance;
+			nv /= distance;
 		}
-		double distance = Math.hypot(alongOffset, acrossOffset);
-		if (distance >= radius) {
-			return false;
-		}
-		// Past half a radius of clearance, slide along the straight jaw instead of
-		// reflecting the incoming speed off a circular end cap.
-		if (Math.abs(alongOffset) >= radius * 0.5 && (cushion.alongX ? ball.vz() : ball.vx()) * inward < 0) {
-			double normal = Math.signum(alongOffset);
-			double shift = normal * (radius - Math.abs(alongOffset));
-			double lateral = cushion.alongX ? ball.vx() : ball.vz();
-			ball.setPosition(ball.x() + (cushion.alongX ? shift : 0), ball.z() + (cushion.alongX ? 0 : shift));
-			if (normal * lateral < 0) {
-				ball.setVelocity(cushion.alongX ? -0.18 * lateral : ball.vx(), cushion.alongX ? ball.vz() : -0.18 * lateral);
-				return true;
-			}
-			return false;
-		}
-		double nAlong = alongOffset == 0.0 ? 0.0 : alongOffset / distance;
-		double nAcross = alongOffset == 0.0 ? inward : acrossOffset / distance;
-		double penetration = radius - (alongOffset == 0.0 ? acrossOffset * inward : distance);
-		double nx = cushion.alongX ? nAlong : nAcross;
-		double nz = cushion.alongX ? nAcross : nAlong;
-		ball.setPosition(ball.x() + nx * penetration, ball.z() + nz * penetration);
-		return bounceSingleCushion(ball, nx, nz, radius);
+		return push(ball, nu * jaw.ux + nv * jaw.vx, nu * jaw.uz + nv * jaw.vz, overlap, r);
+	}
+
+	private static boolean push(BallState ball, double nx, double nz, double overlap, double r) {
+		ball.setPosition(ball.x() + nx * overlap, ball.z() + nz * overlap);
+		return bounceSingleCushion(ball, nx, nz, r);
 	}
 
 	private static double clamp(double value, double min, double max) {
@@ -505,7 +496,8 @@ public final class BilliardsPhysics {
 		double minDistSq = minDist * minDist;
 		int count = balls.size();
 
-		for (int iter = 0; iter < 2; iter++) {
+		for (int iter = 0; iter < 6; iter++) {
+			boolean corrected = false;
 			for (int i = 0; i < count; i++) {
 				BallState a = balls.get(i);
 				if (a.isPocketed()) {
@@ -523,6 +515,7 @@ public final class BilliardsPhysics {
 					if (distSq >= minDistSq) {
 						continue;
 					}
+					corrected |= minDistSq - distSq > 1e-10;
 					double dist = Math.sqrt(distSq);
 					double nx;
 					double ny;
@@ -572,6 +565,7 @@ public final class BilliardsPhysics {
 					}
 				}
 			}
+			if (!corrected) break;
 		}
 	}
 

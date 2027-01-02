@@ -139,6 +139,9 @@ public final class BallSportsMod {
 			io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity.onServerStopping();
 		});
 
+		BallSportsServices.PLATFORM.registerPlayerBlockBreakBefore(
+				io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlock::allowMining);
+
 		// 手持球拍时禁止破坏方块（服务端权威兜底）
 		BallSportsServices.PLATFORM.registerPlayerBlockBreakBefore(
 				(world, player, pos, state, blockEntity) ->

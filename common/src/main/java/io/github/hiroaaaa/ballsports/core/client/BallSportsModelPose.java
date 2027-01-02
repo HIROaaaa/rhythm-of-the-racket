@@ -685,4 +685,23 @@ public final class BallSportsModelPose {
 		}
 		return EASE_FOLLOW;
 	}
+
+	public static EntityAnimCache.BonePose racketPose(AbstractClientPlayerEntity player, float partial) {
+		if (!io.github.hiroaaaa.ballsports.core.registry.ModItems.isPingPongPaddle(player.getMainHandStack())
+				&& !player.getMainHandStack().isOf(io.github.hiroaaaa.ballsports.core.registry.ModItems.BADMINTON_RACKET)) return null;
+		PoseState st = stateFor(player.getUuid());
+		updateAndStep(st, player, partial);
+		if (st.isRest()) return null;
+		EntityAnimCache.BonePose pose = new EntityAnimCache.BonePose();
+		boolean left = st.paddleLeftHand;
+		pose.rightArmRotX = toRadians(left ? st.curOffArmPitch : st.curArmPitch);
+		pose.rightArmRotY = toRadians(left ? st.curOffArmYaw : st.curArmYaw);
+		pose.rightArmRotZ = toRadians(left ? st.curOffArmRoll : st.curArmRoll);
+		pose.leftArmRotX = toRadians(left ? st.curArmPitch : st.curOffArmPitch);
+		pose.leftArmRotY = toRadians(left ? st.curArmYaw : st.curOffArmYaw);
+		pose.leftArmRotZ = toRadians(left ? st.curArmRoll : st.curOffArmRoll);
+		pose.bodyRotX = toRadians(st.curBodyPitch);
+		pose.bodyRotY = toRadians(st.curBodyYaw);
+		return pose;
+	}
 }

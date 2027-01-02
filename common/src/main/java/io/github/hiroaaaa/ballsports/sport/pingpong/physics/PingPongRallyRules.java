@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.physics;
 
+import java.util.UUID;
+
 /**
  * 纯 Java 乒乓球回合合法性、出台出界实时锁死与拦截犯规裁决器（零 Minecraft 依赖，支持 JUnit 直测）。
  *
@@ -11,6 +13,18 @@ package io.github.hiroaaaa.ballsports.sport.pingpong.physics;
  * </ul>
  */
 public final class PingPongRallyRules {
+
+	/** 只对尚在抛起或对拉的球调用。无球桌时，身边可击打的来球也锁定发球。 */
+	public static <T> boolean blocksServe(UUID player, UUID server, UUID hitter,
+			boolean sameMatch, T table, T ballTable, double distanceSquared) {
+		return player.equals(server) || player.equals(hitter) || sameMatch
+				|| (ballTable != null ? ballTable.equals(table) : distanceSquared <= 4.2 * 4.2);
+	}
+
+	public static boolean canRecover(UUID player, UUID server, boolean ended,
+			boolean returning, boolean reserved) {
+		return !reserved && (ended || returning) && player.equals(server);
+	}
 
 	/** 空中飞行出台检测结果 */
 	public enum InFlightOutcome {

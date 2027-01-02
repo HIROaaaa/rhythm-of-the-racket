@@ -237,6 +237,7 @@ public final class ModBlocks {
 						.mapColor(MapColor.OAK_TAN)
 						.strength(1.5F)
 						.sounds(BlockSoundGroup.WOOD)
+						.pistonBehavior(net.minecraft.block.piston.PistonBehavior.BLOCK)
 						.nonOpaque()), v -> XIANGQI_TABLE = v);
 		Registrar.item("xiangqi_table", () -> new BlockItem(XIANGQI_TABLE, new Item.Settings()),
 				v -> XIANGQI_TABLE_ITEM = v);
@@ -245,6 +246,7 @@ public final class ModBlocks {
 						.mapColor(MapColor.OAK_TAN)
 						.strength(1.5F)
 						.sounds(BlockSoundGroup.WOOD)
+						.pistonBehavior(net.minecraft.block.piston.PistonBehavior.BLOCK)
 						.nonOpaque()), v -> XIANGQI_TABLE_PART = v);
 		Registrar.blockEntityType("xiangqi_table",
 				() -> BallSportsServices.PLATFORM.createBlockEntityType(XiangqiTableBlockEntity::new, XIANGQI_TABLE),

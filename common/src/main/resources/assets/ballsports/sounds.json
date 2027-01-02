@@ -2620,5 +2620,265 @@
         "stream": false
       }
     ]
+  },
+  "custom.voice.folio_start": {
+    "subtitle": "custom.ballsports.voice_line.folio_start",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_start",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_turn": {
+    "subtitle": "custom.ballsports.voice_line.folio_turn",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_turn",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_attack": {
+    "subtitle": "custom.ballsports.voice_line.folio_attack",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_attack",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_block": {
+    "subtitle": "custom.ballsports.voice_line.folio_block",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_block",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_heal": {
+    "subtitle": "custom.ballsports.voice_line.folio_heal",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_heal",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_craft": {
+    "subtitle": "custom.ballsports.voice_line.folio_craft",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_craft",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_tnt": {
+    "subtitle": "custom.ballsports.voice_line.folio_tnt",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_tnt",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_storm": {
+    "subtitle": "custom.ballsports.voice_line.folio_storm",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_storm",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_control": {
+    "subtitle": "custom.ballsports.voice_line.folio_control",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_control",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_milk": {
+    "subtitle": "custom.ballsports.voice_line.folio_milk",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_milk",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_dimension": {
+    "subtitle": "custom.ballsports.voice_line.folio_dimension",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_dimension",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_equip": {
+    "subtitle": "custom.ballsports.voice_line.folio_equip",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_equip",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_totem": {
+    "subtitle": "custom.ballsports.voice_line.folio_totem",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_totem",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_skill_creeper": {
+    "subtitle": "custom.ballsports.voice_line.folio_skill_creeper",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_skill_creeper",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_skill_skeleton": {
+    "subtitle": "custom.ballsports.voice_line.folio_skill_skeleton",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_skill_skeleton",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_skill_enderman": {
+    "subtitle": "custom.ballsports.voice_line.folio_skill_enderman",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_skill_enderman",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_skill_golem": {
+    "subtitle": "custom.ballsports.voice_line.folio_skill_golem",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_skill_golem",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_skill_villager": {
+    "subtitle": "custom.ballsports.voice_line.folio_skill_villager",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_skill_villager",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_skill_witch": {
+    "subtitle": "custom.ballsports.voice_line.folio_skill_witch",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_skill_witch",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_skill_zombie": {
+    "subtitle": "custom.ballsports.voice_line.folio_skill_zombie",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_skill_zombie",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_skill_warden": {
+    "subtitle": "custom.ballsports.voice_line.folio_skill_warden",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_skill_warden",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_hit": {
+    "subtitle": "custom.ballsports.voice_line.folio_hit",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_hit",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_low_hp": {
+    "subtitle": "custom.ballsports.voice_line.folio_low_hp",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_low_hp",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_ko": {
+    "subtitle": "custom.ballsports.voice_line.folio_ko",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_ko",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_win": {
+    "subtitle": "custom.ballsports.voice_line.folio_win",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_win",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
+  },
+  "custom.voice.folio_lose": {
+    "subtitle": "custom.ballsports.voice_line.folio_lose",
+    "sounds": [
+      {
+        "name": "ballsports:custom/voice/folio_lose",
+        "volume": 0.65,
+        "stream": false
+      }
+    ]
   }
 }

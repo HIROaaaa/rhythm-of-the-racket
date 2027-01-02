@@ -15,6 +15,8 @@ import net.minecraft.entity.LivingEntity;
 import java.util.HashMap;
 import java.util.Map;
 
+import static io.github.hiroaaaa.ballsports.compat.maid.client.MaidBoneFrame.*;
+
 /**
  * Client-side ice hockey skeleton animation & real-time puck-tracking driver for
  * Touhou Little Maid Bedrock & GeckoLib models.
@@ -25,51 +27,48 @@ import java.util.Map;
 public final class HockeyMaidClientAnimator {
     private static final HockeyAnimationState.Pose CARRY_POSE = new HockeyAnimationState.Pose();
     private static final HockeyAnimationState.Pose STRIKE_POSE = new HockeyAnimationState.Pose();
-    private static final HockeyAnimationState.Pose BLEND_POSE = new HockeyAnimationState.Pose();
     private static final double[] LOCAL_PUCK = new double[3];
 
     private HockeyMaidClientAnimator() {
     }
 
     public static boolean inMatch(net.minecraft.entity.Entity maid) {
-        for (io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board :
-                io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.trackedClientBoards()) {
-            if (board.isHockey() && board.getWorld() == maid.getWorld() && board.isMatchActiveOrIntermission()
-                    && (board.isInSoccerTeam(maid.getUuid(), true) || board.isInSoccerTeam(maid.getUuid(), false))) return true;
-        }
-        return false;
+        return HockeyClient.inMatch(maid);
     }
 
     private static final HockeyAnimationState.Joints JOINTS = new HockeyAnimationState.Joints();
     private static final float[] PIVOTS = new float[18];
 
-    private static float saveDrop() {
-        boolean save = BLEND_POSE.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
-                || BLEND_POSE.action == HockeyAnimationState.Action.GLOVE_SAVE;
-        boolean kneeSlide = BLEND_POSE.action == HockeyAnimationState.Action.CELEB_KNEE_SLIDE;
+    private static float saveDrop(HockeyAnimationState.Pose pose) {
+        boolean save = pose.action == HockeyAnimationState.Action.BUTTERFLY_SAVE
+                || pose.action == HockeyAnimationState.Action.GLOVE_SAVE;
+        boolean kneeSlide = pose.action == HockeyAnimationState.Action.CELEB_KNEE_SLIDE;
         if (!save && !kneeSlide) return 0;
         // The maid rig parents its limbs. Translate the common hip once, preserving custom proportions.
-        HockeyAnimationState.computeJointPivots(BLEND_POSE.bodyPitch, BLEND_POSE.bodyYaw, BLEND_POSE.bodyRoll,
-                BLEND_POSE.bodyDropY, 0, 0, JOINTS, PIVOTS);
+        HockeyAnimationState.computeJointPivots(pose.bodyPitch, pose.bodyYaw, pose.bodyRoll,
+                pose.bodyDropY, 0, 0, JOINTS, PIVOTS);
         float scale = kneeSlide ? .62F : .82F;
         return scale * (PIVOTS[13] + PIVOTS[16]) * .5F;
     }
 
-    private static boolean sampleFor(LivingEntity entity) {
+    private static HockeyAnimationState.Pose sampleFor(LivingEntity entity) {
         if (entity == null || entity.getWorld() == null) {
-            return false;
+            return null;
         }
         if (entity instanceof EntityMaid && ((EntityMaid) entity).isYsmModel()) {
-            return false;
+            return null;
         }
         if (!(entity.getMainHandStack().getItem() instanceof HockeyStickItem)) {
-            return false;
+            return null;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
         float tickDelta = mc != null ? mc.getTickDelta() : 0.0F;
-        double nowTick = entity.getWorld().getTime() + tickDelta;
+        double nowTick = HockeyAnimationState.sampleTime(entity.getWorld().getTime(), tickDelta);
 
         HockeyAnimationState.PuckTrackState track = HockeyAnimationState.DEFAULT.trackStateFor(entity.getId());
+        HockeyAnimationState.Pose pose = track.combined;
+        if (track.poseTick == nowTick) return pose;
+        track.poseTick = nowTick;
         double dtSec = Double.isNaN(track.lastSampleTick) || nowTick < track.lastSampleTick
                 ? 0.05 : Math.max(0.0, Math.min(0.25, (nowTick - track.lastSampleTick) * 0.05));
         track.lastSampleTick = nowTick;
@@ -88,181 +87,216 @@ public final class HockeyMaidClientAnimator {
         HockeyAnimationState.evaluateCarryPose(track, true, CARRY_POSE);
         boolean hasStrike = HockeyAnimationState.DEFAULT.sample(entity.getId(), nowTick, STRIKE_POSE);
         if (hasStrike) {
-            HockeyAnimationState.blendCarryAndStrike(CARRY_POSE, STRIKE_POSE, BLEND_POSE);
-            BLEND_POSE.bodyPitch *= 0.85F;
-            BLEND_POSE.bodyYaw *= 0.88F;
-            BLEND_POSE.bodyRoll *= 0.85F;
-            BLEND_POSE.rightLegPitch *= 0.82F;
-            BLEND_POSE.leftLegPitch *= 0.82F;
+            HockeyAnimationState.blendCarryAndStrike(CARRY_POSE, STRIKE_POSE, pose);
+            pose.bodyPitch *= 0.85F;
+            pose.bodyYaw *= 0.88F;
+            pose.bodyRoll *= 0.85F;
+            pose.rightLegPitch *= 0.82F;
+            pose.leftLegPitch *= 0.82F;
         } else {
-            HockeyAnimationState.blendCarryAndStrike(CARRY_POSE, null, BLEND_POSE);
+            HockeyAnimationState.blendCarryAndStrike(CARRY_POSE, null, pose);
             if (!braking) {
                 float stride = (float) (Math.sin((nowTick + entity.getId()) * .42) * Math.min(1, moveSpeed / 6));
-                BLEND_POSE.rightLegRoll += .25F * Math.max(0, stride);
-                BLEND_POSE.leftLegRoll -= .25F * Math.max(0, -stride);
-                BLEND_POSE.bodyRoll -= .06F * stride;
+                pose.rightLegRoll += .25F * Math.max(0, stride);
+                pose.leftLegRoll -= .25F * Math.max(0, -stride);
+                pose.bodyRoll -= .06F * stride;
             }
         }
-        return true;
+        return pose;
     }
 
     // Paused models can be rendered repeatedly without a pose reset. Always sample from bind rotations.
     public static boolean applyToBedrock(BedrockModel<?> model, LivingEntity entity) {
-        if (model == null || !sampleFor(entity)) {
+        HockeyAnimationState.Pose pose = model == null ? null : sampleFor(entity);
+        if (pose == null) {
             return false;
         }
         HashMap<String, BedrockPart> map = model.getModelMap();
-        BedrockPart root = firstBedrock(map, "Root", "root", "AllBody");
-        if (root != null) root.offsetY = saveDrop() / 16;
-        BedrockPart rightLeg = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
-        BedrockPart leftLeg = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
-        BedrockPart body = firstBedrock(map, "upperBody", "UpperBody", "UpBody", "torso", "waist", "body", "Body");
+        if (map == null || map.isEmpty()) return false;
+        Rig<BedrockPart> rig = rig(map, false);
+        BedrockPart root = rig.root;
+        if (root != null) edit(root).offsetY = finite(root.offsetY + saveDrop(pose) / 16);
+        BedrockPart rightLeg = rig.rightLeg;
+        BedrockPart leftLeg = rig.leftLeg;
+        BedrockPart body = rig.body;
         BedrockPart rightArm = model.getRightArm() != null
                 ? model.getRightArm()
-                : firstBedrock(map, "armRight", "RightArm", "rightArm", "right_arm");
+                : rig.rightArm;
         BedrockPart leftArm = model.getLeftArm() != null
                 ? model.getLeftArm()
-                : firstBedrock(map, "armLeft", "LeftArm", "leftArm", "left_arm");
-        BedrockPart head = model.getHead() != null ? model.getHead() : firstBedrock(map, "head", "Head");
+                : rig.leftArm;
+        BedrockPart head = model.getHead() != null ? model.getHead() : rig.head;
 
         if (rightLeg != null) {
-            rightLeg.xRot = rightLeg.getInitRotX() + BLEND_POSE.rightLegPitch;
-            rightLeg.yRot = rightLeg.getInitRotY() + BLEND_POSE.rightLegYaw;
-            rightLeg.zRot = rightLeg.getInitRotZ() + BLEND_POSE.rightLegRoll;
+            edit(rightLeg).xRot = finite(rightLeg.getInitRotX() + pose.rightLegPitch);
+            edit(rightLeg).yRot = finite(rightLeg.getInitRotY() + pose.rightLegYaw);
+            edit(rightLeg).zRot = finite(rightLeg.getInitRotZ() + pose.rightLegRoll);
         }
         if (leftLeg != null) {
-            leftLeg.xRot = leftLeg.getInitRotX() + BLEND_POSE.leftLegPitch;
-            leftLeg.yRot = leftLeg.getInitRotY() + BLEND_POSE.leftLegYaw;
-            leftLeg.zRot = leftLeg.getInitRotZ() + BLEND_POSE.leftLegRoll;
+            edit(leftLeg).xRot = finite(leftLeg.getInitRotX() + pose.leftLegPitch);
+            edit(leftLeg).yRot = finite(leftLeg.getInitRotY() + pose.leftLegYaw);
+            edit(leftLeg).zRot = finite(leftLeg.getInitRotZ() + pose.leftLegRoll);
         }
         if (body != null) {
-            body.xRot = body.getInitRotX() + BLEND_POSE.bodyPitch;
-            body.yRot = body.getInitRotY() + BLEND_POSE.bodyYaw;
-            body.zRot = body.getInitRotZ() + BLEND_POSE.bodyRoll;
+            edit(body).xRot = finite(body.getInitRotX() + pose.bodyPitch);
+            edit(body).yRot = finite(body.getInitRotY() + pose.bodyYaw);
+            edit(body).zRot = finite(body.getInitRotZ() + pose.bodyRoll);
         }
         if (rightArm != null) {
-            rightArm.xRot = rightArm.getInitRotX() + BLEND_POSE.rightArmPitch;
-            rightArm.yRot = rightArm.getInitRotY() + BLEND_POSE.rightArmYaw;
-            rightArm.zRot = rightArm.getInitRotZ() + BLEND_POSE.rightArmRoll;
+            edit(rightArm).xRot = finite(rightArm.getInitRotX() + pose.rightArmPitch);
+            edit(rightArm).yRot = finite(rightArm.getInitRotY() + pose.rightArmYaw);
+            edit(rightArm).zRot = finite(rightArm.getInitRotZ() + pose.rightArmRoll);
         }
         if (leftArm != null) {
-            leftArm.xRot = leftArm.getInitRotX() + BLEND_POSE.leftArmPitch;
-            leftArm.yRot = leftArm.getInitRotY() + BLEND_POSE.leftArmYaw;
-            leftArm.zRot = leftArm.getInitRotZ() + BLEND_POSE.leftArmRoll;
+            edit(leftArm).xRot = finite(leftArm.getInitRotX() + pose.leftArmPitch);
+            edit(leftArm).yRot = finite(leftArm.getInitRotY() + pose.leftArmYaw);
+            edit(leftArm).zRot = finite(leftArm.getInitRotZ() + pose.leftArmRoll);
         }
-        if (BLEND_POSE.hasHeadOverride && head != null) {
-            head.xRot = head.getInitRotX() + BLEND_POSE.headPitch;
-            head.yRot = head.getInitRotY() + BLEND_POSE.headYaw;
+        if (pose.hasHeadOverride && head != null) {
+            edit(head).xRot = finite(head.getInitRotX() + pose.headPitch);
+            edit(head).yRot = finite(head.getInitRotY() + pose.headYaw);
         }
         return true;
     }
 
     public static boolean applyToGecko(AnimatedGeoModel model, LivingEntity entity) {
-        if (model == null || !sampleFor(entity)) {
+        HockeyAnimationState.Pose pose = model == null ? null : sampleFor(entity);
+        if (pose == null) {
             return false;
         }
         Map<String, AnimatedGeoBone> bones = model.bones();
-        AnimatedGeoBone root = firstGeo(bones, "Root", "root", "AllBody");
+        if (bones == null || bones.isEmpty()) return false;
+        Rig<AnimatedGeoBone> rig = rig(bones, true);
+        AnimatedGeoBone root = rig.root;
         // Winefox drives the knees and feet independently during running and jumping.
         // Clear those transforms together with the parent tilt while skating on the ice.
         if (entity.isOnGround() || inMatch(entity)) {
             resetRotation(root);
-            resetRotation(bones.get("AllBody"));
-            resetRotation(bones.get("DownBody"));
-            resetRotation(bones.get("RightLowerLeg"));
-            resetRotation(bones.get("LeftLowerLeg"));
-            resetRotation(bones.get("RightFoot"));
-            resetRotation(bones.get("LeftFoot"));
+            for (int i = 0; i < rig.lower.size(); i++) resetRotation(rig.lower.get(i));
         }
-        if (root != null) root.setPositionY(-saveDrop());
-        AnimatedGeoBone rightLeg = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
-        AnimatedGeoBone leftLeg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
-        AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "body", "Body");
-        AnimatedGeoBone rightArm = firstGeo(bones, "RightArm", "armRight", "rightArm", "right_arm");
+        if (root != null && root.getInitialSnapshot() != null) setPositionY(root, root.getPositionY() - saveDrop(pose));
+        AnimatedGeoBone rightLeg = rig.rightLeg;
+        AnimatedGeoBone leftLeg = rig.leftLeg;
+        AnimatedGeoBone body = rig.body;
+        AnimatedGeoBone rightArm = rig.rightArm;
         if (rightArm == null) rightArm = model.rightArm();
-        AnimatedGeoBone leftArm = firstGeo(bones, "LeftArm", "armLeft", "leftArm", "left_arm");
+        AnimatedGeoBone leftArm = rig.leftArm;
         if (leftArm == null) leftArm = model.leftArm();
-        AnimatedGeoBone head = model.head() != null ? model.head() : firstGeo(bones, "Head", "head");
+        AnimatedGeoBone head = model.head() != null ? model.head() : rig.head;
 
         // TLM GeckoLib negates X/Y rotations relative to Bedrock/Blockbench while preserving Z sign.
-        if (rightLeg != null) {
+        if (rightLeg != null && rightLeg.getInitialSnapshot() != null) {
             float ix = rightLeg.getInitialSnapshot().rotationValueX;
             float iy = rightLeg.getInitialSnapshot().rotationValueY;
             float iz = rightLeg.getInitialSnapshot().rotationValueZ;
-            rightLeg.setRotation(
-                    ix - BLEND_POSE.rightLegPitch,
-                    iy - BLEND_POSE.rightLegYaw,
-                    iz + BLEND_POSE.rightLegRoll);
+            setRotation(rightLeg, ix - pose.rightLegPitch,
+                    iy - pose.rightLegYaw,
+                    iz + pose.rightLegRoll);
         }
-        if (leftLeg != null) {
+        if (leftLeg != null && leftLeg.getInitialSnapshot() != null) {
             float ix = leftLeg.getInitialSnapshot().rotationValueX;
             float iy = leftLeg.getInitialSnapshot().rotationValueY;
             float iz = leftLeg.getInitialSnapshot().rotationValueZ;
-            leftLeg.setRotation(
-                    ix - BLEND_POSE.leftLegPitch,
-                    iy - BLEND_POSE.leftLegYaw,
-                    iz + BLEND_POSE.leftLegRoll);
+            setRotation(leftLeg, ix - pose.leftLegPitch,
+                    iy - pose.leftLegYaw,
+                    iz + pose.leftLegRoll);
         }
-        if (body != null) {
-            body.setRotation(
-                    body.getInitialSnapshot().rotationValueX - BLEND_POSE.bodyPitch,
-                    body.getInitialSnapshot().rotationValueY - BLEND_POSE.bodyYaw,
-                    body.getInitialSnapshot().rotationValueZ + BLEND_POSE.bodyRoll);
+        if (body != null && body.getInitialSnapshot() != null) {
+            setRotation(body, body.getInitialSnapshot().rotationValueX - pose.bodyPitch,
+                    body.getInitialSnapshot().rotationValueY - pose.bodyYaw,
+                    body.getInitialSnapshot().rotationValueZ + pose.bodyRoll);
         }
-        if (rightArm != null) {
+        if (rightArm != null && rightArm.getInitialSnapshot() != null) {
             float ix = rightArm.getInitialSnapshot().rotationValueX;
             float iy = rightArm.getInitialSnapshot().rotationValueY;
             float iz = rightArm.getInitialSnapshot().rotationValueZ;
-            rightArm.setRotation(
-                    ix - BLEND_POSE.rightArmPitch,
-                    iy - BLEND_POSE.rightArmYaw,
-                    iz + BLEND_POSE.rightArmRoll);
+            setRotation(rightArm, ix - pose.rightArmPitch,
+                    iy - pose.rightArmYaw,
+                    iz + pose.rightArmRoll);
         }
-        if (leftArm != null) {
+        if (leftArm != null && leftArm.getInitialSnapshot() != null) {
             float ix = leftArm.getInitialSnapshot().rotationValueX;
             float iy = leftArm.getInitialSnapshot().rotationValueY;
             float iz = leftArm.getInitialSnapshot().rotationValueZ;
-            leftArm.setRotation(
-                    ix - BLEND_POSE.leftArmPitch,
-                    iy - BLEND_POSE.leftArmYaw,
-                    iz + BLEND_POSE.leftArmRoll);
+            setRotation(leftArm, ix - pose.leftArmPitch,
+                    iy - pose.leftArmYaw,
+                    iz + pose.leftArmRoll);
         }
-        if (BLEND_POSE.hasHeadOverride && head != null) {
-            head.setRotation(
-                    head.getInitialSnapshot().rotationValueX - BLEND_POSE.headPitch,
-                    head.getInitialSnapshot().rotationValueY - BLEND_POSE.headYaw,
+        if (pose.hasHeadOverride && head != null && head.getInitialSnapshot() != null) {
+            setRotation(head, head.getInitialSnapshot().rotationValueX - pose.headPitch,
+                    head.getInitialSnapshot().rotationValueY - pose.headYaw,
                     head.getInitialSnapshot().rotationValueZ);
         }
         return true;
     }
 
-    private static BedrockPart firstBedrock(HashMap<String, BedrockPart> map, String... names) {
-        if (map == null) {
-            return null;
-        }
-        for (int i = 0; i < names.length; i++) {
-            BedrockPart p = map.get(names[i]);
-            if (p != null) {
-                return p;
-            }
-        }
-        return null;
-    }
-
     private static void resetRotation(AnimatedGeoBone bone) {
-        if (bone != null) bone.setRotation(bone.getInitialSnapshot().rotationValueX,
+        if (bone != null && bone.getInitialSnapshot() != null) setRotation(bone, bone.getInitialSnapshot().rotationValueX,
                 bone.getInitialSnapshot().rotationValueY, bone.getInitialSnapshot().rotationValueZ);
     }
 
-    private static AnimatedGeoBone firstGeo(Map<String, AnimatedGeoBone> map, String... names) {
-        if (map == null) {
-            return null;
+    // Maps are owned by the loaded model. Identity distinguishes resource pack replacements.
+    private static final Map<Object, Rig<?>> RIGS = new java.util.IdentityHashMap<>();
+
+    public static void clearRigs() {
+        RIGS.clear();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <B> Rig<B> rig(Map<String, B> map, boolean geo) {
+        Rig<B> rig = (Rig<B>) RIGS.get(map);
+        if (rig == null || !rig.matches(map)) {
+            if (RIGS.size() >= 64) RIGS.clear();
+            rig = new Rig<>(map, geo);
+            RIGS.put(map, rig);
         }
-        for (int i = 0; i < names.length; i++) {
-            AnimatedGeoBone b = map.get(names[i]);
-            if (b != null) {
-                return b;
+        return rig;
+    }
+
+    private static final class Rig<B> {
+        final B root, rightLeg, leftLeg, body, rightArm, leftArm, head;
+
+        final java.util.List<B> lower = new java.util.ArrayList<>();
+
+        private final Map<String, B> bindings;
+
+        // Some outfit loaders replace parts without replacing the containing map.
+        boolean matches(Map<String, B> map) {
+            if (map.size() != bindings.size()) return false;
+            for (Map.Entry<String, B> e : bindings.entrySet()) {
+                if (map.get(e.getKey()) != e.getValue()) return false;
             }
+            return true;
+        }
+
+        Rig(Map<String, B> map, boolean geo) {
+            bindings = new HashMap<>(map);
+            root = first(map, "Root", "root", "AllBody");
+            rightLeg = first(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
+            leftLeg = first(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
+            if (geo) {
+                if (map != null) for (String name : new String[]{"AllBody", "DownBody", "RightLowerLeg",
+                        "LeftLowerLeg", "RightFoot", "LeftFoot"}) {
+                    B bone = map.get(name);
+                    if (bone != null) lower.add(bone);
+                }
+                body = first(map, "UpperBody", "UpBody", "body", "Body");
+                rightArm = first(map, "RightArm", "armRight", "rightArm", "right_arm");
+                leftArm = first(map, "LeftArm", "armLeft", "leftArm", "left_arm");
+                head = first(map, "Head", "head");
+            } else {
+                body = first(map, "upperBody", "UpperBody", "UpBody", "torso", "waist", "body", "Body");
+                rightArm = first(map, "armRight", "RightArm", "rightArm", "right_arm");
+                leftArm = first(map, "armLeft", "LeftArm", "leftArm", "left_arm");
+                head = first(map, "head", "Head");
+            }
+        }
+    }
+
+    private static <B> B first(Map<String, B> map, String... names) {
+        if (map != null) for (String name : names) {
+            B part = map.get(name);
+            if (part != null) return part;
         }
         return null;
     }

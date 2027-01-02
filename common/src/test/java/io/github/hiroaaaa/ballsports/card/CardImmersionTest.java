@@ -68,7 +68,8 @@ class CardImmersionTest {
         invalid.deposit(player,2,2);
         invalid.start(1);
         assertThrows(IllegalStateException.class,()->invalid.finish(owners,new int[]{-51,51},2,0,state,0));
-        assertEquals(2,invalid.refund().get(player));
+        assertEquals(2,invalid.amount(player));
+        assertTrue(invalid.refund().isEmpty());
     }
 
     @Test void cappedHumanPotDoesNotCreateOrDestroyStakes() {
@@ -117,7 +118,7 @@ class CardImmersionTest {
         assertEquals(player,owners[0]);
         assertEquals(maid,maids[1]);
         CardVault v=solo();
-        assertEquals(Collections.singletonMap(player,100),v.interrupt(state,30,owners));
+        assertTrue(v.interrupt(state,30,owners).isEmpty());
         assertFalse(v.locked());
         assertNull(owners[0]);
         assertTrue(v.interrupt(state,31,owners).isEmpty());

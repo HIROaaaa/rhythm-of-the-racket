@@ -349,6 +349,11 @@ public final class MahjongCrosshairController {
         if (mc.currentScreen == null && manualPopupRequested) {
             manualPopupRequested = false;
         }
+        if (mc.currentScreen == null && io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu != null) {
+            while (io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.keyOpenMenu.wasPressed()) {
+                mc.setScreen(new MahjongConfigScreen(tablePos));
+            }
+        }
         while (keyMahjongAutoDiscard != null && keyMahjongAutoDiscard.wasPressed()) {
             if (mc.currentScreen == null && isAutoDiscardControlAvailable(view)) {
                 mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.65F, 1.15F);

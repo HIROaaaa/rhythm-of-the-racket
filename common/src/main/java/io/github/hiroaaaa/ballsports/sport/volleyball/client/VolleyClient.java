@@ -185,7 +185,7 @@ public final class VolleyClient {
         return true;
     }
 
-    private static BonePose pose(AbstractClientPlayerEntity p) {
+    public static BonePose pose(AbstractClientPlayerEntity p) {
         BonePose pose = EntityAnimCache.sample(p.getId());
         if (pose!=null && (pose.sportType==16 || pose.sportType==17) && p==MinecraftClient.getInstance().player
                 && (!BallSportsClientSettings.diveEnabled() || diveYaw==0)) return null;

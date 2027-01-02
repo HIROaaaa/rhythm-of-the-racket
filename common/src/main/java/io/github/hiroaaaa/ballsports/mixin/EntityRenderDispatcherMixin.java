@@ -4,6 +4,8 @@ import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient;
 import io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator;
 import io.github.hiroaaaa.ballsports.moleroulette.client.TailPoseGuard;
 import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerAnimationState;
+import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator;
+import io.github.hiroaaaa.ballsports.core.util.YsmBridge;
 import io.github.hiroaaaa.ballsports.sport.soccer.client.SoccerPlayerAnimator;
 import net.minecraft.client.render.Frustum;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -35,6 +37,10 @@ public abstract class EntityRenderDispatcherMixin {
                                                                      MatrixStack matrices,
                                                                      VertexConsumerProvider vertexConsumers,
                                                                      int light, CallbackInfo ci) {
+        if (entity == null || matrices == null || ballsports$missingRenderer(entity)) {
+            ci.cancel();
+            return;
+        }
         if (MoleRouletteClient.isEntityHidden(entity)
                 && !MoleRouletteClient.isSpectatingMachineOf(entity)) {
             ci.cancel();
@@ -50,9 +56,47 @@ public abstract class EntityRenderDispatcherMixin {
                                                                            Frustum frustum,
                                                                            double x, double y, double z,
                                                                            CallbackInfoReturnable<Boolean> cir) {
-        if (entity != null && MoleRouletteClientAnimator.performing(entity.getId())) {
+        if (entity == null || ballsports$missingRenderer(entity)) {
+            cir.setReturnValue(false);
+        } else if (MoleRouletteClientAnimator.performing(entity.getId())) {
             cir.setReturnValue(true);
         }
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private boolean ballsports$missingRenderer(Entity entity) {
+        Object dispatcher = this;
+        return dispatcher instanceof EntityRenderDispatcher
+                && ((EntityRenderDispatcher) dispatcher).getRenderer(entity) == null;
+    }
+
+    // Run before any conditional replacement of EntityRenderer.render. The caller's
+    // stack is never pushed, even if another mod cancels and skips all RETURN hooks.
+    @ModifyVariable(
+            method = "render(Lnet/minecraft/entity/Entity;DDDFFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
+            at = @At("HEAD"),
+            argsOnly = true,
+            ordinal = 0
+    )
+    private MatrixStack ballsports$sportsFrame(MatrixStack source, Entity entity,
+                                                double x, double y, double z, float yaw, float delta) {
+        if (source == null || !(entity instanceof LivingEntity) || entity.getWorld() == null) return source;
+        LivingEntity actor = (LivingEntity)entity;
+        boolean stick = actor.getMainHandStack().getItem()
+                instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
+        if (stick && !YsmBridge.usesSportsRoot(actor)) {
+            return actor instanceof net.minecraft.client.network.AbstractClientPlayerEntity
+                    ? HockeyPlayerAnimator.stickFrame(source, actor.getId(), x, y, z) : source;
+        }
+        SoccerAnimationState.Pose pose = stick ? null : SoccerPlayerAnimator.rootPose(actor, delta);
+        if (!stick && pose == null) return source;
+        MatrixStack frame = stick ? HockeyPlayerAnimator.stickFrame(source, actor.getId(), x, y, z)
+                : io.github.hiroaaaa.ballsports.core.client.BallSportsAnimations.copyStack(source);
+        frame.translate(x, y, z);
+        if (stick) HockeyPlayerAnimator.applyRoot(actor, frame, delta);
+        else SoccerPlayerAnimator.applyRoot(actor, frame, pose);
+        frame.translate(-x, -y, -z);
+        return frame;
     }
 
     @ModifyVariable(
@@ -73,13 +117,7 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
         final int entityId = entity.getId();
-        boolean holdingStick = entity instanceof LivingEntity && ((LivingEntity) entity).getMainHandStack().getItem()
-                instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
-        if (holdingStick && entity instanceof net.minecraft.client.network.AbstractClientPlayerEntity) {
-            io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.captureFrame(entityId, matrices);
-        }
-        final SoccerAnimationState.Pose pose = holdingStick ? null : SoccerPlayerAnimator.rootPose(entity, delta);
-        final boolean shouldPush = pose != null || MoleRouletteClientAnimator.tracked(entityId);
+        final boolean shouldPush = MoleRouletteClientAnimator.tracked(entityId);
         TailPoseGuard.enter(
                 entityId,
                 matrices,
@@ -87,10 +125,6 @@ public abstract class EntityRenderDispatcherMixin {
                 matrices::push,
                 matrices::pop,
                 () -> {
-                    if (pose != null) {
-                        SoccerPlayerAnimator.applyRoot((LivingEntity) entity, matrices, pose);
-                        return;
-                    }
                     if (MoleRouletteClientAnimator.seated(entityId)) {
                         matrices.translate(0, -entity.getHeight() * 0.39, 0);
                     }
@@ -110,7 +144,6 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
         final int entityId = entity.getId();
-        io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.releaseFrame(entityId);
         TailPoseGuard.exit(entityId, matrices, () -> MoleRouletteClientAnimator.finishRender(entityId));
     }
 

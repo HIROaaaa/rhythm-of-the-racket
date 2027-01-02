@@ -10,6 +10,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 纯 Java 单元测试：乒乓球回合合法性、未落台出台出界实时判负锁与凌空截击犯规裁决。
  */
 public class PingPongRallyRulesTest {
+	@Test
+	void liveTossAndIncomingBallBlockAnotherServeWithoutLockingAdjacentTables() {
+		java.util.UUID a = java.util.UUID.randomUUID(), b = java.util.UUID.randomUUID();
+		assertTrue(PingPongRallyRules.blocksServe(a, a, b, false, null, null, 100));
+		assertTrue(PingPongRallyRules.blocksServe(a, b, a, false, null, null, 100));
+		assertTrue(PingPongRallyRules.blocksServe(a, b, b, true, null, null, 100));
+		assertTrue(PingPongRallyRules.blocksServe(a, b, b, false, 1, 1, 100));
+		assertTrue(PingPongRallyRules.blocksServe(a, b, b, false, null, null, 4));
+		assertFalse(PingPongRallyRules.blocksServe(a, b, b, false, 1, 2, 4));
+		assertFalse(PingPongRallyRules.blocksServe(a, b, b, false, null, null, 100));
+	}
+
+	@Test
+	void recoveryRequiresFinishedPersonalBall() {
+		java.util.UUID a = java.util.UUID.randomUUID(), b = java.util.UUID.randomUUID();
+		assertFalse(PingPongRallyRules.canRecover(a, a, false, false, false));
+		assertFalse(PingPongRallyRules.canRecover(a, b, true, false, false));
+		assertFalse(PingPongRallyRules.canRecover(a, a, true, true, true));
+		assertTrue(PingPongRallyRules.canRecover(a, a, true, false, false));
+		assertTrue(PingPongRallyRules.canRecover(a, a, false, true, false));
+	}
+
 
 	private static final double TABLE_Y = 1.0;
 	private static final double HALF_ALONG = 2.5;

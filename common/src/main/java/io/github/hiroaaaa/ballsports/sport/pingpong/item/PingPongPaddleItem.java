@@ -23,7 +23,6 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
-import java.util.List;
 
 /**
  * 乒乓球拍。
@@ -32,7 +31,7 @@ import java.util.List;
  * - 左键：挥拍击球（击球力度由按住时长决定，客户端打包发给服务端判定，见 ModNetworking），不改变玩家视角
  * - C 键：切换正手 / 反手（在选项→控制→按键绑定里可改键）
  * - V 键：切换跟球视角
- * - 潜行 + 右键：回收场上的乒乓球，方便重新开始
+ * - 潜行 + 右键：仅回收本人已结束的普通球
  *
  * 【注意】球拍<b>只负责击球</b>，普通右键不会自动生成或发射乒乓球；
  * 发球由 {@link PingPongBallItem} 垂直上抛后再行击打，保留手动发球手感。
@@ -81,13 +80,13 @@ public class PingPongPaddleItem extends Item implements DyeableItem {
 			return TypedActionResult.pass(stack);
 		}
 
-		// 潜行右键：若有可击打在场球（正在下蹲搓下旋），不误清场内球；否则回收附近的球
+		// 潜行右键：若有可击打在场球（正在下蹲搓下旋），不误清场内球；否则仅收回本人已结束的普通球
 		if (!LoadedArea.entities(world, PingPongBallEntity.class, user.getBoundingBox().expand(4.2),
 				ball -> !ball.isRemoved() && !ball.isReturning() && !ball.isPointEnded()).isEmpty()) {
 			return TypedActionResult.pass(stack);
 		}
 		if (!world.isClient) {
-			int removed = clearNearbyBalls(world, user);
+			int removed = recoverOwnBalls(world, user);
 			if (removed > 0 && user instanceof ServerPlayerEntity) {
 				// 【Java 8 兼容】显式强转代替 instanceof 模式匹配
 				ServerPlayerEntity serverPlayer = (ServerPlayerEntity) user;
@@ -104,13 +103,13 @@ public class PingPongPaddleItem extends Item implements DyeableItem {
 		return ActionResult.PASS;
 	}
 
-	private static int clearNearbyBalls(World world, PlayerEntity user) {
+	private static int recoverOwnBalls(World world, PlayerEntity user) {
 		Box area = user.getBoundingBox().expand(CLEAR_RADIUS);
-		List<PingPongBallEntity> balls = LoadedArea.entities(world, PingPongBallEntity.class, area, ball -> true);
-		for (PingPongBallEntity ball : balls) {
-			ball.discard();
+		int recovered = 0;
+		for (PingPongBallEntity ball : LoadedArea.entities(world, PingPongBallEntity.class, area, b -> !b.isRemoved())) {
+			if (ball.tryRecover(user)) recovered++;
 		}
-		return balls.size();
+		return recovered;
 	}
 
 	/** 判断物品堆叠是否为玩家乒乓球拍（兼容经典单色拍与双面定制拍）。 */

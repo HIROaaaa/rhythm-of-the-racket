@@ -26,13 +26,15 @@ final class BilliardsPocketMesh {
 		final Surface surface;
 		final boolean exterior;
 
-		Segment(PocketEdge a, PocketEdge b, float t, float cx, float cz, float radius) {
+		Segment(PocketEdge a, PocketEdge b, float t, float[] start, float[] end, float cx, float cz, float radius) {
 			outerX = a.x + (b.x - a.x) * t;
 			outerZ = a.z + (b.z - a.z) * t;
 			outerY = a.top + (b.top - a.top) * t;
-			float distance = (float) Math.hypot(cx - outerX, cz - outerZ);
-			inwardX = (cx - outerX) / distance;
-			inwardZ = (cz - outerZ) / distance;
+			float dx = start[0] + (end[0] - start[0]) * t;
+			float dz = start[1] + (end[1] - start[1]) * t;
+			float distance = (float) Math.hypot(dx, dz);
+			inwardX = dx / distance;
+			inwardZ = dz / distance;
 			x = cx - inwardX * radius;
 			z = cz - inwardZ * radius;
 			surface = a.surface;
@@ -63,13 +65,26 @@ final class BilliardsPocketMesh {
 			for (int i = 0; i < outline.size(); i++) {
 				PocketEdge a = outline.get(i);
 				PocketEdge b = outline.get((i + 1) % outline.size());
-				int count = (int) Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (radius * 0.15));
+				float[] start = radial(pocket, a, cx, cz);
+				float[] end = radial(pocket, b, cx, cz);
+				int count = (int) Math.ceil(Math.hypot(end[0] - start[0], end[1] - start[1]) / (radius * 0.12));
 				for (int j = 0; j < count; j++) {
-					segments.add(new Segment(a, b, (float) j / count, cx, cz, radius));
+					segments.add(new Segment(a, b, (float) j / count, start, end, cx, cz, radius));
 				}
 			}
 			result.add(Collections.unmodifiableList(segments));
 		}
 		return result;
+	}
+
+	private static float[] radial(PocketZone pocket, PocketEdge edge, float cx, float cz) {
+		for (int i = 0; i < 2; i++) {
+			PocketZone.Jaw jaw = pocket.jaw(i);
+			if (Math.hypot(edge.x - jaw.x0 * BLOCKS_PER_METER, edge.z - jaw.z0 * BLOCKS_PER_METER) > 1e-6) continue;
+			double u = jaw.tangentU + jaw.length * jaw.cos, v = jaw.tangentV + jaw.length * jaw.sin;
+			return new float[]{cx - (float) ((jaw.x0 + jaw.ux * u + jaw.vx * v) * BLOCKS_PER_METER),
+					cz - (float) ((jaw.z0 + jaw.uz * u + jaw.vz * v) * BLOCKS_PER_METER)};
+		}
+		return new float[]{cx - edge.x, cz - edge.z};
 	}
 }

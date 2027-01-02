@@ -16,12 +16,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BilliardsPocketMeshTest {
 	@Test
-	void roundVerticalWellsMeetStraightJawsAtEveryRotation() {
+	void roundVerticalWellsMeetTangentJawsAtEveryRotation() {
 		for (TableDimensions dims : new TableDimensions[]{TableDimensions.STANDARD_CHINESE_EIGHT_BALL, TableDimensions.snooker()}) {
 			for (PocketZone p : dims.pockets()) {
 				List<BilliardsPocketMesh.Segment> segments = BilliardsPocketMesh.segments(dims, p);
 				double radius = p.openingRadius() * BLOCKS_PER_METER;
 				assertTrue(segments.size() >= 24);
+				for (int j = 0; j < 2; j++) {
+					PocketZone.Jaw jaw = p.jaw(j);
+					double u = jaw.tangentU + jaw.length * jaw.cos;
+					double v = jaw.tangentV + jaw.length * jaw.sin;
+					double x = (jaw.x0 + jaw.ux * u + jaw.vx * v) * BLOCKS_PER_METER;
+					double z = (jaw.z0 + jaw.uz * u + jaw.vz * v) * BLOCKS_PER_METER;
+					assertTrue(segments.stream().anyMatch(a -> Math.hypot(a.x - x, a.z - z) < 1e-6));
+				}
 				for (int[] dir : new int[][]{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}) {
 					int jaws = 0;
 					int corners = 0;

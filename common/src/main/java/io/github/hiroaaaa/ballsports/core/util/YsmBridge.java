@@ -182,8 +182,24 @@ public final class YsmBridge {
         return new YsmEntityInfo(false, "", "", scale, isPlayer);
     }
 
+    public static boolean usesSportsRoot(Entity entity) {
+        return entity != null && sportsRoot(entity instanceof PlayerEntity, hasExplicitYsmModel(entity),
+                isYsmInstalled(), probeForSports(entity));
+    }
+
+    private static boolean probeForSports(Entity entity) {
+        return entity instanceof PlayerEntity && probeFor(entity.getClass()).isYsmMethod != null;
+    }
+
+    static boolean sportsRoot(boolean player, boolean explicit, boolean installed, boolean hasPlayerFlag) {
+        // YSM can intercept the dispatcher without adding a model flag to client players.
+        return explicit || (player && installed && !hasPlayerFlag);
+    }
+
     /** Returns {@code true} only when an entity explicitly reports an active YSM model. */
     public static boolean hasExplicitYsmModel(Entity entity) {
+        // Vanilla players have no explicit model probes. Avoid building seat/texture metadata per pass.
+        if (entity instanceof PlayerEntity && !probeFor(entity.getClass()).hasAny()) return false;
         return inspect(entity).ysmModel;
     }
 

@@ -19,7 +19,10 @@ class CardStageTest {
         for (int seats = 0; seats <= 10; seats++) {
             final int n = seats;
             boolean dealer = game == ELEVEN_POINTS || game == BLACKJACK;
-            boolean legal = dealer ? n >= 3 && n <= 7 : game == DOU_DIZHU ? n == 3 || n == 4 || n == 6 : n >= 2 && n <= (game.board()?4:8);
+            boolean legal = dealer ? n >= 3 && n <= 7
+                    : game == DOU_DIZHU ? n == 3 || n == 4 || n == 6
+                    : game == SPIRIT_FOLIOS ? n == 4
+                    : n >= 2 && n <= (game.board() ? 4 : 8);
             assertEquals(legal, game.accepts(n));
             if (!legal) {
                 assertThrows(IllegalArgumentException.class, () -> game.layout(n));
@@ -131,7 +134,7 @@ class CardStageTest {
         assertFalse(v.locked());
     }
 
-    @Test void interruptedEscrowRefundsOriginalOwnersOnce() {
+    @Test void interruptedEscrowPreservesCommitmentUntilRemoval() {
         CardVault vault = new CardVault();
         UUID a = UUID.randomUUID(), b = UUID.randomUUID();
         vault.deposit(a,8,2);
@@ -141,11 +144,10 @@ class CardStageTest {
         vault.write(tag);
         CardVault loaded = new CardVault();
         loaded.read(tag);
-        assertFalse(loaded.playing());
+        assertTrue(loaded.playing());
         assertEquals(a,loaded.owner(0));
         Map<UUID,Integer> claims = loaded.refund();
-        assertEquals(8,claims.get(a).intValue());
-        assertEquals(8,claims.get(b).intValue());
+        assertTrue(claims.isEmpty());
         assertTrue(loaded.refund().isEmpty());
         assertFalse(loaded.locked());
     }

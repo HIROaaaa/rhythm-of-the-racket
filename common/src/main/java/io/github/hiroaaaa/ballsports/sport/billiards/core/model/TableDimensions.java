@@ -11,9 +11,9 @@ import java.util.List;
 public final class TableDimensions {
 
 	public static final TableDimensions STANDARD_CHINESE_EIGHT_BALL =
-			new TableDimensions(1.27, 0.635, 0.028575, -0.635, 0.635, 0.088, 0.076, 0.075);
+			new TableDimensions(1.27, 0.635, 0.028575, -0.635, 0.635, 0.088, 0.073, 0.071, 0.009);
 	public static final TableDimensions STANDARD_SNOOKER =
-			new TableDimensions(1.7845, 0.889, 0.02625, -1.0475, 0.89225, 0.082, 0.071, 0.069);
+			new TableDimensions(1.7845, 0.889, 0.02625, -1.0475, 0.89225, 0.080, 0.066, 0.063, 0.017);
 
 	private final double halfLength;
 	private final double halfWidth;
@@ -25,7 +25,7 @@ public final class TableDimensions {
 
 	private TableDimensions(double halfLength, double halfWidth, double ballRadius,
 							double headStringX, double footSpotX,
-							double cornerMouth, double sideMouth, double openingRadius) {
+							double cornerMouth, double sideMouth, double openingRadius, double knuckle) {
 		this.halfLength = halfLength;
 		this.halfWidth = halfWidth;
 		this.ballRadius = ballRadius;
@@ -38,12 +38,12 @@ public final class TableDimensions {
 		double cornerZ = halfWidth + cornerOffset;
 		double sideZ = halfWidth + openingRadius;
 		this.pockets = Collections.unmodifiableList(Arrays.asList(
-				new PocketZone(0, "CORNER_TOP_LEFT", -cornerX, -cornerZ, openingRadius, ballRadius, cornerMouth, true),
-				new PocketZone(1, "CORNER_TOP_RIGHT", cornerX, -cornerZ, openingRadius, ballRadius, cornerMouth, true),
-				new PocketZone(2, "CORNER_BOTTOM_LEFT", -cornerX, cornerZ, openingRadius, ballRadius, cornerMouth, true),
-				new PocketZone(3, "CORNER_BOTTOM_RIGHT", cornerX, cornerZ, openingRadius, ballRadius, cornerMouth, true),
-				new PocketZone(4, "SIDE_TOP", 0.0, -sideZ, openingRadius, ballRadius, sideMouth, false),
-				new PocketZone(5, "SIDE_BOTTOM", 0.0, sideZ, openingRadius, ballRadius, sideMouth, false)));
+				new PocketZone(0, "CORNER_TOP_LEFT", -cornerX, -cornerZ, openingRadius, knuckle, cornerMouth, true),
+				new PocketZone(1, "CORNER_TOP_RIGHT", cornerX, -cornerZ, openingRadius, knuckle, cornerMouth, true),
+				new PocketZone(2, "CORNER_BOTTOM_LEFT", -cornerX, cornerZ, openingRadius, knuckle, cornerMouth, true),
+				new PocketZone(3, "CORNER_BOTTOM_RIGHT", cornerX, cornerZ, openingRadius, knuckle, cornerMouth, true),
+				new PocketZone(4, "SIDE_TOP", 0.0, -sideZ, openingRadius, knuckle, sideMouth, false),
+				new PocketZone(5, "SIDE_BOTTOM", 0.0, sideZ, openingRadius, knuckle, sideMouth, false)));
 
 		double sideEnd = halfLength - cornerMouth;
 		double endSpan = halfWidth - cornerMouth;

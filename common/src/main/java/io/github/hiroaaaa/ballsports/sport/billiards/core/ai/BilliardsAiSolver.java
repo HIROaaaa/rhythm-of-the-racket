@@ -456,8 +456,8 @@ public final class BilliardsAiSolver {
 			for (PocketZone pocket : dims.pockets()) {
 				if (offCenter) {
 					double left = Math.atan2(pocket.z() - target.z(), pocket.x() - target.x()) + Math.PI / 2.0;
-					double offsetX = 0.48 * pocket.captureRadius() * Math.cos(left);
-					double offsetZ = 0.48 * pocket.captureRadius() * Math.sin(left);
+					double offsetX = 0.22 * pocket.captureRadius() * Math.cos(left);
+					double offsetZ = 0.22 * pocket.captureRadius() * Math.sin(left);
 					addPotLine(lines, dims, balls, cue, target, pocket.x() + offsetX, pocket.z() + offsetZ, diameter);
 					addPotLine(lines, dims, balls, cue, target, pocket.x() - offsetX, pocket.z() - offsetZ, diameter);
 				} else {
@@ -470,6 +470,7 @@ public final class BilliardsAiSolver {
 
 	private static void addPotLine(List<PotLine> lines, TableDimensions dims, List<BallState> balls,
 								   BallState cue, BallState target, double pocketX, double pocketZ, double diameter) {
+		if (!dims.findNearestPocket(pocketX, pocketZ).acceptsLine(target.x(), target.z(), pocketX, pocketZ, diameter / 2)) return;
 		double dx = pocketX - target.x();
 		double dz = pocketZ - target.z();
 		double objectDistance = Math.hypot(dx, dz);
@@ -840,6 +841,7 @@ public final class BilliardsAiSolver {
 				BallState target = targets.get(t);
 				for (int p = 0; p < pockets.size(); p++) {
 					PocketZone pocket = pockets.get(p);
+					if (!pocket.acceptsLine(target.x(), target.z(), pocket.x(), pocket.z(), r)) continue;
 					double dx = pocket.x() - target.x();
 					double dz = pocket.z() - target.z();
 					double dist = Math.hypot(dx, dz);

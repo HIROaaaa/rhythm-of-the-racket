@@ -465,7 +465,33 @@ class MahjongWageringTest {
     }
 
     @Test
-    void testSoloForceEndAbortRefundsOneXNeverDouble() {
+    void removalReturnsPreparationOnlyOnceAndLocksThroughRollover() {
+        MahjongWageringSession session = new MahjongWageringSession();
+        java.util.List<Integer> escrow = new java.util.ArrayList<Integer>(Arrays.asList(3, 7));
+        assertFalse(session.blocksMining(false));
+        assertEquals(Arrays.asList(3, 7), session.drainOnRemoval(escrow));
+        assertTrue(session.drainOnRemoval(escrow).isEmpty());
+        session.beginMatch(new boolean[]{true, false, false, false}, 4);
+        session.openWageringWindowForDealtHand();
+        assertTrue(session.submitBet(0, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 3))).isAccepted());
+        session.onHandDraw();
+        assertTrue(session.blocksMining(false));
+        assertFalse(session.blocksMining(true));
+        escrow.add(3);
+        assertTrue(session.drainOnRemoval(escrow).isEmpty());
+        assertTrue(escrow.isEmpty());
+        assertTrue(session.abortMatch().getPayoutsBySeat().isEmpty());
+        // An out-of-order removal may still see a physical stack after the ledger was closed.
+        escrow.add(7);
+        assertTrue(session.drainOnRemoval(escrow).isEmpty());
+        assertTrue(escrow.isEmpty());
+        session.reset();
+        escrow.add(2);
+        assertEquals(Collections.singletonList(2), session.drainOnRemoval(escrow));
+    }
+
+    @Test
+    void testForceEndForfeitsEvenWithHighestScore() {
         MahjongWageringSession session = new MahjongWageringSession();
         session.beginMatch(new boolean[]{true, false, false, false}, 4);
         session.openWageringWindowForDealtHand();
@@ -474,15 +500,14 @@ class MahjongWageringTest {
         )).isAccepted());
         assertFalse(session.isReadyForNaturalSettlement());
 
-        // 中途哪怕误调 settleMatchIfCompleted 且玩家分最高，也绝不发放 2x，必须走 1x 中止退还
+        // 中途哪怕误调 settleMatchIfCompleted 且玩家分最高，也绝不发放 2x或原样返还
         WageringMatchSettlement guardAbort = session.settleMatchIfCompleted(new int[]{40000, 20000, 20000, 20000});
-        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, guardAbort.getOutcome());
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_FORFEIT, guardAbort.getOutcome());
         assertFalse(session.isMatchActive());
         assertTrue(session.isAborted());
-        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 10)),
-            guardAbort.getPayoutsBySeat().get(Integer.valueOf(0)));
+        assertTrue(guardAbort.getPayoutsBySeat().isEmpty());
 
-        // 直接调用 abortMatch() 同样只退 1x 真实物品，且中止后不可再二次 settleMatch
+        // 直接调用 abortMatch() 同样清空押注，且中止后不可再二次 settleMatch
         MahjongWageringSession abortDirect = new MahjongWageringSession();
         abortDirect.beginMatch(new boolean[]{true, false, false, false}, 4);
         abortDirect.openWageringWindowForDealtHand();
@@ -491,19 +516,16 @@ class MahjongWageringTest {
             new WageringItemEntry("minecraft:gold_ingot", 12)
         )).isAccepted());
         WageringMatchSettlement abortRes = abortDirect.abortMatch();
-        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, abortRes.getOutcome());
-        assertEquals(Arrays.asList(
-            new WageringItemEntry("minecraft:emerald", 5),
-            new WageringItemEntry("minecraft:gold_ingot", 12)
-        ), abortRes.getPayoutsBySeat().get(Integer.valueOf(0)));
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_FORFEIT, abortRes.getOutcome());
+        assertTrue(abortRes.getPayoutsBySeat().isEmpty());
         assertTrue(abortDirect.getPotSummary().isEmpty());
         WageringMatchSettlement postAbort = abortDirect.settleMatch(new int[]{50000, 10000, 10000, 10000});
-        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, postAbort.getOutcome());
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_FORFEIT, postAbort.getOutcome());
         assertTrue(postAbort.getPayoutsBySeat().isEmpty());
     }
 
     @Test
-    void testSoloForceEndWithLoanRefundsRealOnlyAndVoidsMatchLoan() {
+    void testForceEndForfeitsRealAndVoidsMatchLoan() {
         java.util.UUID p0 = new java.util.UUID(0L, 501L);
         WageringLoanLedger ledger = new WageringLoanLedger();
         // 历史欠款应保留，不被本局强制结束清除或扩大
@@ -518,9 +540,9 @@ class MahjongWageringTest {
         ).isAccepted());
 
         WageringMatchSettlement abortRes = session.abortMatch();
-        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, abortRes.getOutcome());
-        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 3)),
-            abortRes.getPayoutsBySeat().get(Integer.valueOf(0)));
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_FORFEIT, abortRes.getOutcome());
+        assertTrue(abortRes.getPayoutsBySeat().isEmpty());
+        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 3)), abortRes.getDestroyedItems());
         assertTrue(session.getSeatRealEscrow(0).isEmpty());
         assertTrue(session.getSeatLoanEscrow(0).isEmpty());
         assertTrue(session.getPotSummary().isEmpty());
@@ -535,11 +557,8 @@ class MahjongWageringTest {
         assertTrue(mp.submitBet(2, Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4))).isAccepted());
         mp.foldSeat(2);
         WageringMatchSettlement mpAbort = mp.abortMatch();
-        assertEquals(WageringMatchSettlement.Outcome.ABORTED_REFUND, mpAbort.getOutcome());
-        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4)),
-            mpAbort.getPayoutsBySeat().get(Integer.valueOf(0)));
-        assertEquals(Collections.singletonList(new WageringItemEntry("minecraft:diamond", 4)),
-            mpAbort.getPayoutsBySeat().get(Integer.valueOf(1)));
+        assertEquals(WageringMatchSettlement.Outcome.ABORTED_FORFEIT, mpAbort.getOutcome());
+        assertTrue(mpAbort.getPayoutsBySeat().isEmpty());
         assertFalse(mpAbort.getPayoutsBySeat().containsKey(Integer.valueOf(2)));
     }
 

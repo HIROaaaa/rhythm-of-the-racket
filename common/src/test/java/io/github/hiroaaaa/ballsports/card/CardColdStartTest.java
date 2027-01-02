@@ -59,6 +59,7 @@ class CardColdStartTest {
             if (game == CardRules.Game.AEROPLANE) new AirGame().start(15, 0L);
             else if (game == CardRules.Game.MONOPOLY) new Monopoly().start(15, 0L);
             else if (game == CardRules.Game.STARLIGHT) new StarlightParty().start(15, random);
+            else if (game == CardRules.Game.SPIRIT_FOLIOS) new FolioTableSession().start(42L, 0L, true);
             else {
                 CardRound round = CardRoundTest.round(rules, 1);
                 int actor = round.actor();

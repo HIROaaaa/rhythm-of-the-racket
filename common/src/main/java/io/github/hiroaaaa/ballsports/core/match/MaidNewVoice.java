@@ -125,7 +125,35 @@ public enum MaidNewVoice {
     SOCCER_PENALTY_KICK("soccer_penalty_kick", "custom", MaidNewVoice.HIGH, 62, true, 48),
     SOCCER_PENALTY_SAVE("soccer_penalty_save", "custom", MaidNewVoice.HIGH, 64, true, 48),
     SOCCER_WIN_1("soccer_win_1", "custom", MaidNewVoice.HIGH, 70, true, 48),
-    SOCCER_LOSE_1("soccer_lose_1", "custom", MaidNewVoice.HIGH, 70, false, 48);
+    SOCCER_LOSE_1("soccer_lose_1", "custom", MaidNewVoice.HIGH, 70, false, 48),
+
+    // Spirit Folios (26). Final argument is the recording length rounded up to ticks.
+    FOLIO_START("folio_start", "custom", MaidNewVoice.MEDIUM, 66, false, 20, 93),
+    FOLIO_TURN("folio_turn", "custom", MaidNewVoice.LOW, 58, false, 20, 75),
+    FOLIO_ATTACK("folio_attack", "custom", MaidNewVoice.LOW, 60, false, 20, 76),
+    FOLIO_BLOCK("folio_block", "custom", MaidNewVoice.MEDIUM, 58, false, 20, 57),
+    FOLIO_HEAL("folio_heal", "custom", MaidNewVoice.MEDIUM, 54, false, 20, 48),
+    FOLIO_CRAFT("folio_craft", "custom", MaidNewVoice.MEDIUM, 68, true, 20, 108),
+    FOLIO_TNT("folio_tnt", "custom", MaidNewVoice.HIGH, 64, true, 20, 74),
+    FOLIO_STORM("folio_storm", "custom", MaidNewVoice.HIGH, 68, true, 20, 96),
+    FOLIO_CONTROL("folio_control", "custom", MaidNewVoice.MEDIUM, 58, false, 20, 63),
+    FOLIO_MILK("folio_milk", "custom", MaidNewVoice.MEDIUM, 66, false, 20, 94),
+    FOLIO_DIMENSION("folio_dimension", "custom", MaidNewVoice.HIGH, 68, true, 20, 87),
+    FOLIO_EQUIP("folio_equip", "custom", MaidNewVoice.MEDIUM, 64, false, 20, 87),
+    FOLIO_TOTEM("folio_totem", "custom", MaidNewVoice.HIGH, 68, true, 20, 78),
+    FOLIO_SKILL_CREEPER("folio_skill_creeper", "custom", MaidNewVoice.HIGH, 68, true, 20, 94),
+    FOLIO_SKILL_SKELETON("folio_skill_skeleton", "custom", MaidNewVoice.HIGH, 66, true, 20, 89),
+    FOLIO_SKILL_ENDERMAN("folio_skill_enderman", "custom", MaidNewVoice.HIGH, 64, true, 20, 80),
+    FOLIO_SKILL_GOLEM("folio_skill_golem", "custom", MaidNewVoice.HIGH, 64, true, 20, 75),
+    FOLIO_SKILL_VILLAGER("folio_skill_villager", "custom", MaidNewVoice.HIGH, 68, true, 20, 96),
+    FOLIO_SKILL_WITCH("folio_skill_witch", "custom", MaidNewVoice.HIGH, 66, true, 20, 89),
+    FOLIO_SKILL_ZOMBIE("folio_skill_zombie", "custom", MaidNewVoice.HIGH, 64, true, 20, 77),
+    FOLIO_SKILL_WARDEN("folio_skill_warden", "custom", MaidNewVoice.HIGH, 66, true, 20, 82),
+    FOLIO_HIT("folio_hit", "custom", MaidNewVoice.MEDIUM, 62, false, 20, 91),
+    FOLIO_LOW_HP("folio_low_hp", "custom", MaidNewVoice.HIGH, 68, true, 20, 99),
+    FOLIO_KO("folio_ko", "custom", MaidNewVoice.HIGH, 70, true, 20, 120),
+    FOLIO_WIN("folio_win", "custom", MaidNewVoice.HIGH, 70, true, 20, 94),
+    FOLIO_LOSE("folio_lose", "custom", MaidNewVoice.HIGH, 70, false, 20, 101);
 
     public static final int LOW = 1;
     public static final int MEDIUM = 2;
@@ -190,13 +218,19 @@ public enum MaidNewVoice {
 
     public boolean hockey() { return id.startsWith("hockey_"); }
 
+    public boolean folio() { return id.startsWith("folio_"); }
+
     public boolean hockeyResult() {
         return hockey() && priority == HIGH && !id.startsWith("hockey_save_");
     }
 
+    public boolean folioResult() {
+        return this == FOLIO_WIN || this == FOLIO_LOSE;
+    }
+
     public int recipientCooldown() {
-        // The rink arbitrates one scoring or final whistle line, even immediately after a shot.
-        if (hockeyResult()) return 0;
+        // The rink or folio table arbitrates one scoring or final match-end line cleanly.
+        if (hockeyResult() || folioResult()) return 0;
         return priority >= HIGH ? HIGH_COOLDOWN_TICKS : NORMAL_COOLDOWN_TICKS;
     }
 

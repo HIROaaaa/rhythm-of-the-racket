@@ -24,6 +24,11 @@ public final class HockeyAnimationState {
     public static final float MAX_BLADE_TILT_RAD = 0.35F;
     public static final int SLAP_DEMO_WINDUP_TICKS = 8;
 
+    // Promote before adding the partial tick so long-running worlds retain sub-frame precision.
+    public static double sampleTime(long tick, float partial) {
+        return (double) tick + partial;
+    }
+
     public static final HockeyAnimationState DEFAULT = new HockeyAnimationState();
 
     public enum Action {
@@ -212,6 +217,8 @@ public final class HockeyAnimationState {
         public float stickhandleSway;
         public float trackWeight;
         public double lastSampleTick = Double.NaN;
+        public final Pose combined = new Pose();
+        public double poseTick = Double.NaN;
 
         public void reset() {
             aimYaw = 0.0F;
@@ -220,7 +227,7 @@ public final class HockeyAnimationState {
             stickhandlePhase = 0.0F;
             stickhandleSway = 0.0F;
             trackWeight = 0.0F;
-            lastSampleTick = Double.NaN;
+            lastSampleTick = poseTick = Double.NaN;
         }
     }
 
@@ -232,6 +239,7 @@ public final class HockeyAnimationState {
         boolean slapDemoChain;
         boolean continuous;
         double lastContinuousTick;
+        double lastSmoothTick = Double.NaN;
     }
 
     private final Map<Integer, Entry> entries = new ConcurrentHashMap<Integer, Entry>();
@@ -243,6 +251,26 @@ public final class HockeyAnimationState {
     public void clearAll() {
         entries.clear();
         trackStates.clear();
+    }
+
+    /** Also expire off-screen actors whose poses are no longer sampled. */
+    public void prune(long now) {
+        if (!entries.isEmpty()) entries.values().removeIf(e -> e.continuous
+                ? now - e.lastContinuousTick > 120
+                : now - e.startTick >= (e.slapDemoChain
+                        ? SLAP_DEMO_WINDUP_TICKS + Action.SLAPSHOT_STRIKE.durationTicks : e.action.durationTicks));
+        if (!trackStates.isEmpty()) trackStates.values().removeIf(t ->
+                Double.isNaN(t.lastSampleTick) || now - t.lastSampleTick > 120);
+    }
+
+    private void invalidatePose(int id) {
+        PuckTrackState track = trackStates.get(id);
+        if (track != null) track.poseTick = Double.NaN;
+    }
+
+    public boolean celebrating(int id, long now) {
+        Entry e = entries.get(id);
+        return e != null && e.action.isCelebration() && now >= e.startTick && now - e.startTick < e.action.durationTicks;
     }
 
     public void clearEntity(int entityId) {
@@ -265,6 +293,7 @@ public final class HockeyAnimationState {
     }
 
     public void trigger(int entityId, Action action, float intensity, double nowTick) {
+        invalidatePose(entityId);
         if (action == null || action == Action.NONE) {
             entries.remove(Integer.valueOf(entityId));
             return;
@@ -285,6 +314,7 @@ public final class HockeyAnimationState {
 
     /** Chains SLAPSHOT_WINDUP (0->1 over 8 ticks) straight into SLAPSHOT_STRIKE (14 ticks). */
     public void triggerSlapDemo(int entityId, double nowTick) {
+        invalidatePose(entityId);
         ensureCapacity(entries);
         Entry e = entries.computeIfAbsent(Integer.valueOf(entityId), k -> new Entry());
         e.action = Action.SLAPSHOT_WINDUP;
@@ -296,6 +326,7 @@ public final class HockeyAnimationState {
     }
 
     public void setContinuous(int entityId, Action action, float intensity, double nowTick) {
+        invalidatePose(entityId);
         Integer key = Integer.valueOf(entityId);
         float safe = Float.isFinite(intensity) ? clamp01(intensity) : 0.0F;
         if (action == null || action == Action.NONE || !action.isContinuous() || safe <= 0.01F) {
@@ -312,6 +343,7 @@ public final class HockeyAnimationState {
         if (e.action != action || !e.continuous) {
             e.action = action;
             e.startTick = nowTick;
+            e.lastSmoothTick = Double.NaN;
             e.smoothedIntensity = safe;
             e.slapDemoChain = false;
             e.continuous = true;
@@ -353,7 +385,10 @@ public final class HockeyAnimationState {
                 entries.remove(key);
                 return false;
             }
-            e.smoothedIntensity = lerp(e.smoothedIntensity, e.intensity, 0.35F);
+            if (nowTick > e.lastSmoothTick || Double.isNaN(e.lastSmoothTick)) {
+                e.smoothedIntensity = lerp(e.smoothedIntensity, e.intensity, 0.35F);
+                e.lastSmoothTick = nowTick;
+            }
             if (e.action == Action.SLAPSHOT_WINDUP) {
                 evaluateSlapshotWindup(e.smoothedIntensity, out);
                 return true;

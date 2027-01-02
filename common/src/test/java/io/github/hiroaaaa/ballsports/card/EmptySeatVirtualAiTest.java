@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class EmptySeatVirtualAiTest {
 
     @ParameterizedTest
-    @EnumSource(value = CardRules.Game.class, mode = EnumSource.Mode.EXCLUDE, names = {"AEROPLANE", "MONOPOLY", "STARLIGHT"})
+    @EnumSource(value = CardRules.Game.class, mode = EnumSource.Mode.EXCLUDE, names = {"AEROPLANE", "MONOPOLY", "STARLIGHT", "SPIRIT_FOLIOS"})
     void cardGamesStartWithZeroAndOneOccupantAndCompleteViaVirtualAi(CardRules.Game game) {
         CardRules rules = new CardRules();
         rules.selectGame(game);
@@ -163,6 +163,22 @@ class EmptySeatVirtualAiTest {
         }
         air.clear();
         assertEquals(0, air.mask);
+
+        // Spirit Folios: 4 virtual AIs finish full 2v2 match, retain replay triple, and clear cleanly.
+        int folioFill = CardSeats.planVirtualAiFill(CardRules.Game.SPIRIT_FOLIOS, 4, empty, empty);
+        assertEquals(0b1111, folioFill);
+        FolioTableSession folios = new FolioTableSession();
+        folios.start(42L, 0L, true);
+        long ft = 0L;
+        while (folios.active() && ft < 20000L) {
+            folios.tick(ft, ft * 50L, folioFill, 0, true, null, 10000);
+            ft++;
+        }
+        assertFalse(folios.active());
+        assertNotNull(folios.lastReplay());
+        assertNotEquals(io.github.hiroaaaa.ballsports.folios.GameMode.Result.PLAYING, folios.lastReplay().result);
+        folios.clearLive();
+        assertFalse(folios.hasSummary());
     }
 
     @ParameterizedTest

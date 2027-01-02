@@ -28,6 +28,9 @@ import net.minecraft.util.Hand;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator;
+import io.github.hiroaaaa.ballsports.core.util.YsmBridge;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -49,15 +52,16 @@ public class HeldItemRendererMixin {
 	@Unique
 	private float ballsports$firstPersonTickDelta;
 
-	@Unique
-	private final Deque<Boolean> ballsports$renderItemPushStack = new ArrayDeque<Boolean>();
-
 	@Inject(method = "renderFirstPersonItem", at = @At("HEAD"), cancellable = true)
 	private void ballsports$trackFirstPerson(AbstractClientPlayerEntity player, float tickDelta,
 											 float pitch, Hand hand, float swingProgress, ItemStack item,
 											 float equipProgress, MatrixStack matrices,
 											 VertexConsumerProvider vertexConsumers, int light,
 											 CallbackInfo ci) {
+		if (player == null || matrices == null || item == null) {
+			ci.cancel();
+			return;
+		}
 		if ((hand == Hand.MAIN_HAND && item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem
                 && io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator.worldStick(MinecraftClient.getInstance()))
                 || io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClient.externalCamera()
@@ -71,7 +75,8 @@ public class HeldItemRendererMixin {
 		}
 		boolean paddleInFirstPerson = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item)
 				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
-				|| item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem
+				|| (item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem
+				&& !YsmBridge.usesSportsRoot(player))
 				|| io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(item)
 				|| (item.getItem() instanceof BilliardsCueItem
 				&& (BilliardsAimController.isInStance() || BilliardsAimController.isStrokeAnimating()));
@@ -113,51 +118,49 @@ public class HeldItemRendererMixin {
 										   boolean leftHanded, MatrixStack matrices,
 										   VertexConsumerProvider vertexConsumers, int light,
 										   CallbackInfo ci) {
+		if (entity == null || item == null) return;
+		if ((item.getItem() instanceof BilliardsCueItem && BilliardsClientAnimator.shouldHideHeldCue(entity, mode))
+				|| (!(entity instanceof AbstractClientPlayerEntity)
+				&& item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
+				&& io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.isCelebrating(entity.getId()))) {
+			ci.cancel();
+		}
+	}
+
+	@ModifyVariable(method = "renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;"
+			+ "Lnet/minecraft/client/render/model/json/ModelTransformationMode;Z"
+			+ "Lnet/minecraft/client/util/math/MatrixStack;"
+			+ "Lnet/minecraft/client/render/VertexConsumerProvider;I)V", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+	private MatrixStack ballsports$itemFrame(MatrixStack matrices, LivingEntity entity, ItemStack item,
+			ModelTransformationMode mode, boolean leftHanded) {
+		if (item == null) return matrices;
 		if (entity == null || matrices == null) {
-			this.ballsports$renderItemPushStack.push(Boolean.FALSE);
-			return;
+			return matrices;
 		}
 		boolean isPingPong = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(item);
 		boolean isBadminton = item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 		boolean isCue = item.getItem() instanceof BilliardsCueItem;
 		boolean isToyHammer = io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem.isToyHammer(item);
 		boolean isHockeyStick = item.getItem() instanceof io.github.hiroaaaa.ballsports.sport.hockey.item.HockeyStickItem;
-		if (isHockeyStick && entity instanceof AbstractClientPlayerEntity) {
-			if (io.github.hiroaaaa.ballsports.core.util.YsmBridge.hasExplicitYsmModel(entity)) {
-				this.ballsports$renderItemPushStack.push(Boolean.FALSE);
-				return;
-			}
-			boolean tp = mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND
-					|| mode == ModelTransformationMode.THIRD_PERSON_RIGHT_HAND;
-			if (tp) {
-				matrices.push();
-				this.ballsports$renderItemPushStack.push(Boolean.TRUE);
-				io.github.hiroaaaa.ballsports.sport.hockey.client.HockeyPlayerAnimator
-						.applyThirdPersonStick(matrices, (AbstractClientPlayerEntity) entity, leftHanded,
-								MinecraftClient.getInstance().getTickDelta());
-				return;
-			}
-			this.ballsports$renderItemPushStack.push(Boolean.FALSE);
-			return;
+		if (isHockeyStick) {
+			if (!(entity instanceof AbstractClientPlayerEntity) || YsmBridge.usesSportsRoot(entity)) return matrices;
+			if (mode != ModelTransformationMode.THIRD_PERSON_LEFT_HAND
+					&& mode != ModelTransformationMode.THIRD_PERSON_RIGHT_HAND) return matrices;
+			return HockeyPlayerAnimator.applyThirdPersonStick(matrices, (AbstractClientPlayerEntity)entity,
+					leftHanded, MinecraftClient.getInstance().getTickDelta());
 		}
 		if (isToyHammer && entity instanceof AbstractClientPlayerEntity
 				&& (mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
 				|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND)) {
-			matrices.push();
-			this.ballsports$renderItemPushStack.push(Boolean.TRUE);
+			matrices = BallSportsAnimations.copyStack(matrices);
 			io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.applyFirstPersonHammer(
 					matrices, (AbstractClientPlayerEntity) entity, leftHanded);
-			return;
+			return matrices;
 		}
 		if (isCue) {
-			if (BilliardsClientAnimator.shouldHideHeldCue(entity, mode)) {
-				ci.cancel();
-				return;
-			}
-			matrices.push();
-			this.ballsports$renderItemPushStack.push(Boolean.TRUE);
+			matrices = BallSportsAnimations.copyStack(matrices);
 			BilliardsClientAnimator.applyCueItemTransform(entity, item, mode, leftHanded, matrices);
-			return;
+			return matrices;
 		}
 		MinecraftClient mc = MinecraftClient.getInstance();
 		AbstractClientPlayerEntity localPlayer = mc.player;
@@ -174,12 +177,11 @@ public class HeldItemRendererMixin {
 				&& (mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND || mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND)
 				&& (servePressedOffhand || serveSwingingOffhand || serveReadyStance);
 		if (!isPingPong && !isBadminton && !isOffhandShuttle) {
-			this.ballsports$renderItemPushStack.push(Boolean.FALSE);
-			return;
+
+			return matrices;
 		}
 		if (isOffhandShuttle) {
-			matrices.push();
-			this.ballsports$renderItemPushStack.push(Boolean.TRUE);
+			matrices = BallSportsAnimations.copyStack(matrices);
 			BallSportsClientState.BadmintonMotionType sm = serveSwingingOffhand
 					? BallSportsClientState.badmintonMotionType()
 					: (BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
@@ -204,26 +206,18 @@ public class HeldItemRendererMixin {
 						-0.06F * readyW - 0.20F * bp.strike,
 						-0.24F * Math.max(readyW, 0.30F * bp.strike));
 			}
-			return;
+			return matrices;
 		}
-		// 胜利庆祝期间纯客户端跳过女仆手持羽毛球拍渲染（同时覆盖 Bedrock 与 GeckoLib 手持渲染层，不改动服务端物品栏）
-		if (entity != null && !(entity instanceof AbstractClientPlayerEntity) && isBadminton
-				&& io.github.hiroaaaa.ballsports.core.client.EntityAnimCache.isCelebrating(entity.getId())) {
-			ci.cancel();
-			return;
-		}
-
 		boolean firstPerson = mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND
 				|| mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND;
 		boolean thirdPerson = mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND
 				|| mode == ModelTransformationMode.THIRD_PERSON_RIGHT_HAND;
 		if (!firstPerson && !thirdPerson) {
-			this.ballsports$renderItemPushStack.push(Boolean.FALSE);
-			return;
+
+			return matrices;
 		}
 
-		matrices.push();
-		this.ballsports$renderItemPushStack.push(Boolean.TRUE);
+		matrices = BallSportsAnimations.copyStack(matrices);
 
 		float tickDelta = firstPerson ? this.ballsports$firstPersonTickDelta : mc.getTickDelta();
 		ClientPlayerEntity self = mc.player;
@@ -232,7 +226,7 @@ public class HeldItemRendererMixin {
 		if (thirdPerson && !(entity instanceof AbstractClientPlayerEntity)) {
 			BallSportsAnimations.applyMaidThirdPersonRacket(
 					matrices, entity.getId(), isBadminton, entity.getHandSwingProgress(tickDelta), leftHanded);
-			return;
+			return matrices;
 		}
 
 		if (isBadminton) {
@@ -248,7 +242,7 @@ public class HeldItemRendererMixin {
 				BallSportsAnimations.applyBadmintonThirdPerson(
 						matrices, resolved.phases, resolved.motion, pose, leftHanded);
 			}
-			return;
+			return matrices;
 		}
 
 		double tilt;
@@ -307,21 +301,7 @@ public class HeldItemRendererMixin {
 			BallSportsAnimations.applyThirdPersonWrist(
 					matrices, tilt, sideTilt, progress, hand, stroke, phases, pose, leftHanded);
 		}
-	}
-
-	@Inject(method = "renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;"
-			+ "Lnet/minecraft/client/render/model/json/ModelTransformationMode;Z"
-			+ "Lnet/minecraft/client/util/math/MatrixStack;"
-			+ "Lnet/minecraft/client/render/VertexConsumerProvider;I)V", at = @At("RETURN"))
-	private void ballsports$afterRenderItem(LivingEntity entity, ItemStack item,
-										  ModelTransformationMode mode,
-										  boolean leftHanded, MatrixStack matrices,
-										  VertexConsumerProvider vertexConsumers, int light,
-										  CallbackInfo ci) {
-		if (!this.ballsports$renderItemPushStack.isEmpty()
-				&& Boolean.TRUE.equals(this.ballsports$renderItemPushStack.pop())) {
-			matrices.pop();
-		}
+		return matrices;
 	}
 
 	@Unique

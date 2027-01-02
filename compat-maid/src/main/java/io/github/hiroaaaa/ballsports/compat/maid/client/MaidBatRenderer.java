@@ -44,6 +44,7 @@ public final class MaidBatRenderer {
 	}
 
 	public static void bedrock(LivingEntity e, BedrockModel<?> model, MatrixStack m, VertexConsumerProvider buffers, int light) {
+		if (model == null) return;
 		MaidBatPose pose = MaidBaseballAnimation.bat(e);
 		MatrixStack hand = new MatrixStack();
 		V wrist = pose.wrist(0.44, 0.25);
@@ -63,18 +64,24 @@ public final class MaidBatRenderer {
 		draw(e, pose, pose.safeGrip(wrist, center), false, m, buffers, light);
 	}
 
-	public static void gecko(LivingEntity e, ILocationModel model, MatrixStack m, VertexConsumerProvider buffers, int light) {
+	public static boolean gecko(LivingEntity e, Arm arm, ItemStack stack, ILocationModel model, MatrixStack m, VertexConsumerProvider buffers, int light) {
+		if (model == null || arm != Arm.RIGHT || !(e instanceof EntityMaid) || stack == null
+				|| !stack.isOf(Baseball.BAT) || !e.getMainHandStack().isOf(Baseball.BAT)) return false;
+		if (((EntityMaid)e).isYsmModel() && YsmMaidPose.locations(e) == null) return false;
 		MaidBatPose pose = MaidBaseballAnimation.bat(e);
 		MatrixStack hand = new MatrixStack();
-		if (RenderUtils.prepMatrixForLocator(hand, model.rightHandBones())) return;
-		V wrist = point(hand, 0, -0.0625F, -0.1F, true);
+		if (model.rightHandBones() == null || model.rightHandBones().isEmpty()
+				|| model.rightHandBones().stream().anyMatch(java.util.Objects::isNull)
+				|| RenderUtils.prepMatrixForLocator(hand,model.rightHandBones())) return false;
+		V wrist = point(hand,0,-0.0625F,-0.1F,true);
 		MatrixStack head = new MatrixStack();
-		V center = new V(0, 1.375, 0);
-		if (!model.headBones().isEmpty()) {
-			RenderUtils.prepMatrixForLocator(head, model.headBones());
-			center = point(head, 0, 0.25F, 0, true);
+		V center = new V(0,1.375,0);
+		if (model.headBones() != null && !model.headBones().isEmpty() && model.headBones().stream().noneMatch(java.util.Objects::isNull)) {
+			RenderUtils.prepMatrixForLocator(head,model.headBones());
+			center = point(head,0,0.25F,0,true);
 		}
-		draw(e, pose, pose.safeGrip(wrist, center), true, m, buffers, light);
+		draw(e,pose,pose.safeGrip(wrist,center),true,m,buffers,light);
+		return true;
 	}
 
 	private static void draw(LivingEntity e, MaidBatPose pose, V grip, boolean geo,

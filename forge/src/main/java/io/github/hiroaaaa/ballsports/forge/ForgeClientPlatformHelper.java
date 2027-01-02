@@ -86,6 +86,9 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 		busInitialized = true;
 		// Register all lifecycle listeners together, before wiring gameplay events.
 		modBus.addListener(ForgeClientPlatformHelper::onClientSetup);
+		modBus.addListener((net.minecraftforge.client.event.RegisterClientReloadListenersEvent event) ->
+				event.registerReloadListener((net.minecraft.resource.SynchronousResourceReloader) manager ->
+						io.github.hiroaaaa.ballsports.card.client.FolioCardTextures.invalidate()));
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterRenderers);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterKeyMappings);
 		modBus.addListener(ForgeClientPlatformHelper::onRegisterItemColors);
@@ -144,6 +147,8 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 
 	@SuppressWarnings("deprecation")
 	private static void onClientSetup(FMLClientSetupEvent event) {
+		io.github.hiroaaaa.ballsports.card.client.FolioClient.registerCodex(
+				io.github.hiroaaaa.ballsports.card.client.FolioCodexScreen::open);
 		event.enqueueWork(() -> {
 			for (int i = 0; i < CUTOUT_BLOCKS.size(); i++) {
 				RenderLayers.setRenderLayer(CUTOUT_BLOCKS.get(i).get(), RenderLayer.getCutout());

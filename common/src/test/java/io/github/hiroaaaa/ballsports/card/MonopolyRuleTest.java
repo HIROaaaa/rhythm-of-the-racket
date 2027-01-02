@@ -157,7 +157,8 @@ class MonopolyRuleTest {
         for (CardRules.Game mode:CardSettingsMenu.gameOptions()) if (mode.board()) {
             rules.selectGame(mode);
             assertEquals(4,rules.seats());
-            assertArrayEquals(new int[]{2,3,4},CardSettingsMenu.seatOptions(mode));
+            assertArrayEquals(mode == CardRules.Game.SPIRIT_FOLIOS ? new int[]{4} : new int[]{2,3,4},
+                    CardSettingsMenu.seatOptions(mode));
             assertEquals(CardLayout.SQUARE,rules.layout());
         }
     }

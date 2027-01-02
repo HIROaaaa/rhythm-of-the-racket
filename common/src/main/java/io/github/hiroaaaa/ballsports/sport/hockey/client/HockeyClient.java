@@ -262,7 +262,15 @@ public final class HockeyClient {
         BallSportsServices.client().registerClientDisconnect(HockeyClient::reset);
     }
 
-    public static void reset() {
+        private static final java.util.Set<java.util.UUID> MATCH_MEMBERS =
+                java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<java.util.UUID, Boolean>());
+
+        public static boolean inMatch(net.minecraft.entity.Entity entity) {
+            return entity != null && entity.isAlive() && MATCH_MEMBERS.contains(entity.getUuid());
+        }
+
+        public static void reset() {
+        MATCH_MEMBERS.clear();
         chargingShot = false;
         chargingPass = false;
         chargeTicks = 0;
@@ -502,6 +510,16 @@ public final class HockeyClient {
             if (faceoffCueTicks == 0) faceoffCueValue = -1;
         }
         MATCH_HUD.tick();
+        HockeyAnimationState.DEFAULT.prune(mc.world.getTime());
+        MATCH_MEMBERS.clear();
+        for (io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board :
+                io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.trackedClientBoards()) {
+            if (board.getWorld() == mc.world && !board.isRemoved() && board.isHockey()
+                    && board.isMatchActiveOrIntermission()) {
+                MATCH_MEMBERS.addAll(board.getSoccerRosterIds(true));
+                MATCH_MEMBERS.addAll(board.getSoccerRosterIds(false));
+            }
+        }
         HockeyCloseupCamera.tick(mc);
 
         if (movementLocked) {

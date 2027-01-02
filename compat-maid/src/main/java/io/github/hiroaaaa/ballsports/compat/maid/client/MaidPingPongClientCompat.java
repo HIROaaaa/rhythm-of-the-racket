@@ -43,6 +43,9 @@ public final class MaidPingPongClientCompat {
 	}
 
 	public static void registerClient() {
+        BallSportsServices.client().registerEndClientTick(client -> MaidBoneAnimHelper.tickModels());
+        BallSportsServices.client()
+                .registerClientDisconnect(MaidBoneAnimHelper::clearModelCaches);
         io.github.hiroaaaa.ballsports.core.util.YsmBridge.registerMaidDetector(
                 io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight::inspectEntity);
         io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.modelScale = id ->
@@ -59,6 +62,13 @@ public final class MaidPingPongClientCompat {
         io.github.hiroaaaa.ballsports.moleroulette.client.MoleRouletteClientAnimator.modelScale =
                 io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight.modelScale;
 		MinecraftForge.EVENT_BUS.addListener(MaidPingPongClientCompat::addSportsTab);
+		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.TickEvent.RenderTickEvent event) -> {
+			if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) {
+				MaidBoneFrame.clearAll();
+				YsmMaidPose.clearAll();
+				YsmPlayerPose.clearAll();
+			}
+		});
 		MaidVoiceClient.register();
 		MaidChatBubbleBridge.register();
 		BallSportsServices.client().registerHandledScreen(MaidPingPongConfigContainer.TYPE, MaidPingPongConfigGui::new);

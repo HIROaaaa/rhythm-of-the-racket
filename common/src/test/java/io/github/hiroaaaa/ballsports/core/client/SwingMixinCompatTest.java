@@ -48,9 +48,9 @@ class SwingMixinCompatTest {
         String held = readUtf8(root + "mixin/HeldItemRendererMixin.java");
         String animator = readUtf8(root + "sport/hockey/client/HockeyPlayerAnimator.java");
         assertTrue(held.contains("HockeyPlayerAnimator.worldStick("));
-        assertTrue(animator.contains("!YsmBridge.hasExplicitYsmModel(mc.player)"));
+        assertTrue(animator.contains("!YsmBridge.usesSportsRoot(mc.player)"));
         assertTrue(animator.contains("ModelTransformationMode.NONE"));
-        int skip = held.indexOf("YsmBridge.hasExplicitYsmModel(entity)");
+        int skip = held.indexOf("YsmBridge.usesSportsRoot(entity)");
         assertTrue(skip >= 0 && skip < held.indexOf(".applyThirdPersonStick("));
     }
 
@@ -97,8 +97,8 @@ class SwingMixinCompatTest {
                 "HeldItemRendererMixin must inject directly on applySwingOffset with full descriptor");
         assertTrue(held.contains("ballsports$firstPersonPaddleStack"),
                 "HeldItemRendererMixin must track first-person paddle state with a re-entrant stack");
-        assertTrue(held.contains("ballsports$renderItemPushStack"),
-                "HeldItemRendererMixin must track renderItem matrix pushes with a re-entrant stack");
+        assertTrue(held.contains("ballsports$itemFrame"),
+                "HeldItemRendererMixin must isolate transforms on a per-call stack");
         assertTrue(held.contains("if (entity == null || matrices == null)"),
                 "HeldItemRendererMixin must guard against null entity/matrices from modded render paths");
         assertFalse(held.contains("HeldItemRendererInvoker"), "HeldItemRendererMixin must not reference HeldItemRendererInvoker");

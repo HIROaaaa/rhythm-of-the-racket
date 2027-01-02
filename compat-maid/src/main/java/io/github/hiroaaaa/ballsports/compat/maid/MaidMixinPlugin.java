@@ -30,6 +30,16 @@ public final class MaidMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		if (mixinClassName.endsWith(".YsmIrisBufferMixin")) {
+			ClassLoader loader = MaidMixinPlugin.class.getClassLoader();
+			return loader != null
+					&& loader.getResource("com/elfmcys/yesstevemodel/YesSteveModel.class") != null
+					&& loader.getResource("net/irisshaders/iris/mixin/vertices/MixinBufferBuilder.class") != null;
+		}
+		if (mixinClassName.endsWith(".YsmPlayerRenderMixin") || mixinClassName.endsWith(".YsmPlayer265RenderMixin")) {
+			ClassLoader loader = MaidMixinPlugin.class.getClassLoader();
+			return loader != null && loader.getResource(targetClassName.replace('.', '/') + ".class") != null;
+		}
 		return this.tlmPresent;
 	}
 

@@ -12,6 +12,8 @@ import net.minecraft.entity.LivingEntity;
 import java.util.HashMap;
 import java.util.Map;
 
+import static io.github.hiroaaaa.ballsports.compat.maid.client.MaidBoneFrame.*;
+
 /**
  * Client-side soccer skeleton animation driver for Touhou Little Maid Bedrock & GeckoLib models.
  * Smoothly skips explicit YSM maids and degrades cleanly when optional bones are absent.
@@ -43,6 +45,7 @@ public final class SoccerMaidClientAnimator {
         float legBlend = Math.min(1.0F, w * 1.35F);
         float armBlend = Math.min(1.0F, w * 1.15F);
         HashMap<String, BedrockPart> map = model.getModelMap();
+        if (map == null || map.isEmpty()) return false;
 
         BedrockPart rightLeg = firstBedrock(map, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
         BedrockPart leftLeg = firstBedrock(map, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
@@ -56,34 +59,34 @@ public final class SoccerMaidClientAnimator {
         BedrockPart head = model.getHead() != null ? model.getHead() : firstBedrock(map, "head", "Head");
 
         if (rightLeg != null) {
-            rightLeg.xRot = lerp(rightLeg.xRot, rightLeg.getInitRotX() + SCRATCH.rightLegPitch, legBlend);
-            rightLeg.yRot = lerp(rightLeg.yRot, rightLeg.getInitRotY() + SCRATCH.rightLegYaw, legBlend);
-            rightLeg.zRot = lerp(rightLeg.zRot, rightLeg.getInitRotZ() + SCRATCH.rightLegRoll, legBlend);
+            edit(rightLeg).xRot = finite(lerp(rightLeg.xRot, rightLeg.getInitRotX() + SCRATCH.rightLegPitch, legBlend));
+            edit(rightLeg).yRot = finite(lerp(rightLeg.yRot, rightLeg.getInitRotY() + SCRATCH.rightLegYaw, legBlend));
+            edit(rightLeg).zRot = finite(lerp(rightLeg.zRot, rightLeg.getInitRotZ() + SCRATCH.rightLegRoll, legBlend));
         }
         if (leftLeg != null) {
-            leftLeg.xRot = lerp(leftLeg.xRot, leftLeg.getInitRotX() + SCRATCH.leftLegPitch, legBlend);
-            leftLeg.yRot = lerp(leftLeg.yRot, leftLeg.getInitRotY() + SCRATCH.leftLegYaw, legBlend);
-            leftLeg.zRot = lerp(leftLeg.zRot, leftLeg.getInitRotZ() + SCRATCH.leftLegRoll, legBlend);
+            edit(leftLeg).xRot = finite(lerp(leftLeg.xRot, leftLeg.getInitRotX() + SCRATCH.leftLegPitch, legBlend));
+            edit(leftLeg).yRot = finite(lerp(leftLeg.yRot, leftLeg.getInitRotY() + SCRATCH.leftLegYaw, legBlend));
+            edit(leftLeg).zRot = finite(lerp(leftLeg.zRot, leftLeg.getInitRotZ() + SCRATCH.leftLegRoll, legBlend));
         }
         if (body != null) {
-            body.xRot += SCRATCH.bodyPitch;
-            body.yRot += SCRATCH.bodyYaw;
-            if (SCRATCH.action != SoccerAnimationState.Action.GK_DIVE) body.zRot += SCRATCH.bodyRoll;
+            edit(body).xRot = finite(body.xRot + SCRATCH.bodyPitch);
+            edit(body).yRot = finite(body.yRot + SCRATCH.bodyYaw);
+            if (SCRATCH.action != SoccerAnimationState.Action.GK_DIVE) edit(body).zRot = finite(body.zRot + SCRATCH.bodyRoll);
         }
         if (rightArm != null) {
-            rightArm.xRot = lerp(rightArm.xRot, rightArm.getInitRotX() + SCRATCH.rightArmPitch, armBlend);
-            rightArm.yRot = lerp(rightArm.yRot, rightArm.getInitRotY() + SCRATCH.rightArmYaw, armBlend);
-            rightArm.zRot = lerp(rightArm.zRot, rightArm.getInitRotZ() + SCRATCH.rightArmRoll, armBlend);
+            edit(rightArm).xRot = finite(lerp(rightArm.xRot, rightArm.getInitRotX() + SCRATCH.rightArmPitch, armBlend));
+            edit(rightArm).yRot = finite(lerp(rightArm.yRot, rightArm.getInitRotY() + SCRATCH.rightArmYaw, armBlend));
+            edit(rightArm).zRot = finite(lerp(rightArm.zRot, rightArm.getInitRotZ() + SCRATCH.rightArmRoll, armBlend));
         }
         if (leftArm != null) {
-            leftArm.xRot = lerp(leftArm.xRot, leftArm.getInitRotX() + SCRATCH.leftArmPitch, armBlend);
-            leftArm.yRot = lerp(leftArm.yRot, leftArm.getInitRotY() + SCRATCH.leftArmYaw, armBlend);
-            leftArm.zRot = lerp(leftArm.zRot, leftArm.getInitRotZ() + SCRATCH.leftArmRoll, armBlend);
+            edit(leftArm).xRot = finite(lerp(leftArm.xRot, leftArm.getInitRotX() + SCRATCH.leftArmPitch, armBlend));
+            edit(leftArm).yRot = finite(lerp(leftArm.yRot, leftArm.getInitRotY() + SCRATCH.leftArmYaw, armBlend));
+            edit(leftArm).zRot = finite(lerp(leftArm.zRot, leftArm.getInitRotZ() + SCRATCH.leftArmRoll, armBlend));
         }
         if (SCRATCH.hasHeadOverride && head != null) {
-            head.xRot += SCRATCH.headPitch;
-            head.yRot += SCRATCH.headYaw;
-            if (SCRATCH.action == SoccerAnimationState.Action.FLYING_KICK) head.zRot += SCRATCH.bodyRoll * .6F;
+            edit(head).xRot = finite(head.xRot + SCRATCH.headPitch);
+            edit(head).yRot = finite(head.yRot + SCRATCH.headYaw);
+            if (SCRATCH.action == SoccerAnimationState.Action.FLYING_KICK) edit(head).zRot = finite(head.zRot + SCRATCH.bodyRoll * .6F);
         }
         return true;
     }
@@ -96,6 +99,7 @@ public final class SoccerMaidClientAnimator {
         float legBlend = Math.min(1.0F, w * 1.35F);
         float armBlend = Math.min(1.0F, w * 1.15F);
         Map<String, AnimatedGeoBone> bones = model.bones();
+        if (bones == null || bones.isEmpty()) return false;
 
         AnimatedGeoBone rightLeg = firstGeo(bones, "RightLeg", "legRight", "rightLeg", "right_leg", "leg_right", "RightThigh");
         AnimatedGeoBone leftLeg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "left_leg", "leg_left", "LeftThigh");
@@ -107,48 +111,44 @@ public final class SoccerMaidClientAnimator {
         AnimatedGeoBone head = model.head() != null ? model.head() : firstGeo(bones, "Head", "head");
 
         // TLM GeckoLib negates X/Y rotations relative to Bedrock/Blockbench while preserving Z sign.
-        if (rightLeg != null) {
+        if (rightLeg != null && rightLeg.getInitialSnapshot() != null) {
             float ix = rightLeg.getInitialSnapshot().rotationValueX;
             float iy = rightLeg.getInitialSnapshot().rotationValueY;
             float iz = rightLeg.getInitialSnapshot().rotationValueZ;
-            rightLeg.setRotation(
-                    lerp(rightLeg.getRotationX(), ix - SCRATCH.rightLegPitch, legBlend),
+            setRotation(rightLeg, lerp(rightLeg.getRotationX(), ix - SCRATCH.rightLegPitch, legBlend),
                     lerp(rightLeg.getRotationY(), iy - SCRATCH.rightLegYaw, legBlend),
                     lerp(rightLeg.getRotationZ(), iz + SCRATCH.rightLegRoll, legBlend));
         }
-        if (leftLeg != null) {
+        if (leftLeg != null && leftLeg.getInitialSnapshot() != null) {
             float ix = leftLeg.getInitialSnapshot().rotationValueX;
             float iy = leftLeg.getInitialSnapshot().rotationValueY;
             float iz = leftLeg.getInitialSnapshot().rotationValueZ;
-            leftLeg.setRotation(
-                    lerp(leftLeg.getRotationX(), ix - SCRATCH.leftLegPitch, legBlend),
+            setRotation(leftLeg, lerp(leftLeg.getRotationX(), ix - SCRATCH.leftLegPitch, legBlend),
                     lerp(leftLeg.getRotationY(), iy - SCRATCH.leftLegYaw, legBlend),
                     lerp(leftLeg.getRotationZ(), iz + SCRATCH.leftLegRoll, legBlend));
         }
-        if (body != null) {
-            body.addRotation(-SCRATCH.bodyPitch, -SCRATCH.bodyYaw,
+        if (body != null && body.getInitialSnapshot() != null) {
+            addRotation(body, -SCRATCH.bodyPitch, -SCRATCH.bodyYaw,
                     SCRATCH.action == SoccerAnimationState.Action.GK_DIVE ? 0 : SCRATCH.bodyRoll);
         }
-        if (rightArm != null) {
+        if (rightArm != null && rightArm.getInitialSnapshot() != null) {
             float ix = rightArm.getInitialSnapshot().rotationValueX;
             float iy = rightArm.getInitialSnapshot().rotationValueY;
             float iz = rightArm.getInitialSnapshot().rotationValueZ;
-            rightArm.setRotation(
-                    lerp(rightArm.getRotationX(), ix - SCRATCH.rightArmPitch, armBlend),
+            setRotation(rightArm, lerp(rightArm.getRotationX(), ix - SCRATCH.rightArmPitch, armBlend),
                     lerp(rightArm.getRotationY(), iy - SCRATCH.rightArmYaw, armBlend),
                     lerp(rightArm.getRotationZ(), iz + SCRATCH.rightArmRoll, armBlend));
         }
-        if (leftArm != null) {
+        if (leftArm != null && leftArm.getInitialSnapshot() != null) {
             float ix = leftArm.getInitialSnapshot().rotationValueX;
             float iy = leftArm.getInitialSnapshot().rotationValueY;
             float iz = leftArm.getInitialSnapshot().rotationValueZ;
-            leftArm.setRotation(
-                    lerp(leftArm.getRotationX(), ix - SCRATCH.leftArmPitch, armBlend),
+            setRotation(leftArm, lerp(leftArm.getRotationX(), ix - SCRATCH.leftArmPitch, armBlend),
                     lerp(leftArm.getRotationY(), iy - SCRATCH.leftArmYaw, armBlend),
                     lerp(leftArm.getRotationZ(), iz + SCRATCH.leftArmRoll, armBlend));
         }
         if (SCRATCH.hasHeadOverride && head != null) {
-            head.addRotation(-SCRATCH.headPitch, -SCRATCH.headYaw,
+            addRotation(head, -SCRATCH.headPitch, -SCRATCH.headYaw,
                     SCRATCH.action == SoccerAnimationState.Action.FLYING_KICK ? SCRATCH.bodyRoll * .6F : 0.0F);
         }
         return true;

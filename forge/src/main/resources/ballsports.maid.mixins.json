@@ -15,8 +15,14 @@
 		"BedrockMaidBatMixin",
 		"GeckoMaidBatMixin",
 		"GeckoMaidRendererMixin",
+		"YsmMaidRenderMixin",
+		"YsmPoseTimingMixin",
+		"YsmPlayerRenderMixin",
+		"YsmPlayer265RenderMixin",
+		"YsmIrisBufferMixin",
 		"MaidSoundInstanceMixin",
-		"MaidVoiceEntityAccessor"
+		"MaidVoiceEntityAccessor",
+		"MaidChatBubbleRenderMixin"
 	],
 	"injectors": {
 		"defaultRequire": 0

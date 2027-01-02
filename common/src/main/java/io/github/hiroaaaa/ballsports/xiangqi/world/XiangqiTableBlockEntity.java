@@ -582,6 +582,12 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
     }
 
+    public boolean blocksMining(boolean creative) { return vault.blocksMining(creative); }
+
+    public boolean hasCommittedStake(UUID player) {
+        return vault.committed() && vault.contains(player);
+    }
+
     public void broken() {
         pause.reset();
         if (world instanceof ServerWorld) {
@@ -795,7 +801,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         if (updatePause(false)) {
             if (action == ACT_STOP) {
                 boolean admin = player.hasPermissionLevel(2);
-                boolean wagerActive = vault.locked();
+                boolean wagerActive = vault.committed();
                 int hostSeat = seatState.host() != null ? seatOf(seatState.host()) : -1;
                 boolean hostMounted = hostSeat >= 0 && seated(online(hostSeat), hostSeat);
                 boolean reqMounted = seat >= 0 && seated(player, seat);
@@ -804,7 +810,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                             ? (isHost(player.getUuid()) && reqMounted)
                             : (isHost(player.getUuid()) || (!hostMounted && reqMounted)));
                 if (allowed) {
-                    abortAndRefund();
+                    abortMatch();
                 } else {
                     player.sendMessage(Text.translatable("xiangqi.ballsports.host_only"), true);
                 }
@@ -814,7 +820,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         if (action == ACT_STOP && (playing || vault.locked() || virtualAiMask != 0)) {
             if (seatState.canStop(player.getUuid(), seat, true, owners,
                     player.isCreative() || player.hasPermissionLevel(2))) {
-                abortAndRefund();
+                abortMatch();
             } else {
                 player.sendMessage(Text.translatable("xiangqi.ballsports.host_only"), true);
             }
@@ -995,6 +1001,10 @@ public class XiangqiTableBlockEntity extends BlockEntity {
                 afterMoveApplied(ev);
             }
         } else if (action == ACT_DRAW) {
+            if (vault.committed() && isAiSeat(seat ^ 1)) {
+                player.sendMessage(Text.translatable("xiangqi.ballsports.no_auto_draw"), true);
+                return;
+            }
             if (isAiSeat(seat ^ 1)) {
                 XiangqiMoveEvent ev = board.agreeDraw(playerSide);
                 if (ev != null) afterMoveApplied(ev);
@@ -1145,7 +1155,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
             boolean alreadySeated = !missing && seated(ent, i);
             if (missing || !seatClear(ent, i) || (!seated(ent, i) && (ent.squaredDistanceTo(center) > 144.0D
                     || !XiangqiSeatEntity.mount(this, i, ent)))) {
-                if (playing) abortAndRefund();
+                if (playing) abortMatch();
                 unbindMaid(i);
                 SeatSpace.blocked(sw, pos, ent);
             } else if (!alreadySeated) sync();
@@ -1433,7 +1443,12 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
     }
 
-    private void abortAndRefund() {
+    private void abortMatch() {
+        if (vault.committed() && world instanceof ServerWorld) {
+            for (ServerPlayerEntity nearby : ((ServerWorld) world).getPlayers())
+                if (nearby.squaredDistanceTo(Vec3d.ofCenter(pos)) < 256)
+                    nearby.sendMessage(Text.translatable("message.ballsports.mahjong.wager_forfeit"), false);
+        }
         pause.reset();
         playing = false;
         virtualAiMask = 0;
@@ -1498,7 +1513,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         }
         if (table.recover) {
             table.recover = false;
-            table.abortAndRefund();
+            table.abortMatch();
             return;
         }
         if (XiangqiIdle.canSleep(table.playing, table.maids, table.owners)) return;
@@ -1608,7 +1623,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         vault.write(tag);
         tag.putLong("xqVaultPos", pos.asLong());
         tag.put("xqStake", stake.writeNbt(new NbtCompound()));
-        tag.putBoolean("xqPlaying", playing);
+        tag.putBoolean("xqPlaying", playing || vault.committed());
         tag.putInt("xqReady", readyMask);
         tag.putInt("xqVirtualAi", virtualAiMask);
         for (int i = 0; i < 2; i++) {
@@ -1703,7 +1718,7 @@ public class XiangqiTableBlockEntity extends BlockEntity {
         rules.write(tag);
         board.writeNbt(tag);
         tag.put("xqStake", stake.writeNbt(new NbtCompound()));
-        tag.putBoolean("xqPlaying", playing);
+        tag.putBoolean("xqPlaying", playing || vault.committed());
         tag.putBoolean("xqVaultLocked", vault.locked());
         tag.putInt("xqReady", readyMask);
         tag.putInt("xqVirtualAi", virtualAiMask);

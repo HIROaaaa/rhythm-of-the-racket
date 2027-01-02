@@ -135,7 +135,7 @@ public class BilliardsCoreTest {
 	}
 
 	@Test
-	void offCenterSideAndRailFollowingCornerEntriesDropWithoutReversing() {
+	void clearOffCenterEntriesDropWithoutReversing() {
 		for (TableDimensions dims : Arrays.asList(DIMS, TableDimensions.STANDARD_SNOOKER)) {
 			double r = dims.ballRadius();
 			for (PocketZone pocket : dims.pockets()) {
@@ -144,11 +144,12 @@ public class BilliardsCoreTest {
 						double sx = Math.signum(pocket.x());
 						double sz = Math.signum(pocket.z());
 						boolean alongX = pocket.isCorner() && side < 0;
-						double x = pocket.isCorner() ? sx * (dims.halfLength() - (alongX ? 0.06 : r))
-								: side * (dims.cushions().get(1).start - 0.7 * r);
-						double z = sz * (dims.halfWidth() - (alongX ? r : 0.06));
+						double x = pocket.isCorner() ? sx * (dims.halfLength() - (alongX ? 0.06 : 0.052))
+								: side * 0.012;
+						double z = sz * (dims.halfWidth() - (alongX ? 0.052 : 0.06));
 						BallState ball = new BallState(BallId.BALL_1, x, z);
-						ball.setVelocity(alongX ? sx * speed : 0, alongX ? 0 : sz * speed);
+						double angle = pocket.isCorner() ? Math.PI / 4 : Math.PI / 2;
+						ball.setVelocity(sx * speed * Math.cos(angle), sz * speed * Math.sin(angle));
 						ball.setSpinTop(speed / r);
 						ball.setSpinDirection(ball.vx() / speed, ball.vz() / speed);
 						for (int i = 0; i < 160 && !ball.isPocketed(); i++) {

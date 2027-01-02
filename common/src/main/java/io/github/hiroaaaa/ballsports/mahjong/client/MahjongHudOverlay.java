@@ -102,8 +102,8 @@ public final class MahjongHudOverlay {
         renderCurrentTenpaiPill(ctx, tr, view, sw);
         renderNoticeToast(ctx, tr, view, sw);
         renderCrosshairPrompt(ctx, tr, view, sw, sh);
-        renderAutoDiscardBadge(ctx, tr, view, sw, sh);
-        renderViewToggleHint(ctx, tr, sw, sh);
+        int hintTopY = renderViewToggleHint(ctx, tr, sw, sh);
+        renderAutoDiscardBadge(ctx, tr, view, sw, hintTopY);
     }
 
     private static void renderDangerStrip(DrawContext ctx, TextRenderer tr, MahjongClientView view) {
@@ -150,7 +150,7 @@ public final class MahjongHudOverlay {
         }
     }
 
-    private static void renderAutoDiscardBadge(DrawContext ctx, TextRenderer tr, MahjongClientView view, int sw, int sh) {
+    private static void renderAutoDiscardBadge(DrawContext ctx, TextRenderer tr, MahjongClientView view, int sw, int hintTopY) {
         if (!MahjongCrosshairController.isAutoDiscardControlAvailable(view)) {
             return;
         }
@@ -162,8 +162,8 @@ public final class MahjongHudOverlay {
             ? net.minecraft.text.Text.translatable("hud.ballsports.mahjong.auto_discard_active_badge", keyLabel)
             : net.minecraft.text.Text.translatable("hud.ballsports.mahjong.auto_discard_badge", keyLabel);
         int bw = tr.getWidth(badge) + 12;
-        int bx = sw - bw - 8;
-        int by = sh - 38;
+        int bx = 6;
+        int by = Math.max(8, hintTopY - 17);
         int bg = active ? 0xDD3A2610 : BG_DARK;
         int border = active ? 0xFFFFE67A : BORDER_GOLD;
         int textColor = active ? 0xFFFFE588 : 0xFF8BEEC4;
@@ -171,15 +171,13 @@ public final class MahjongHudOverlay {
         ctx.drawTextWithShadow(tr, badge, bx + 6, by + 3, textColor);
     }
 
-    private static void renderViewToggleHint(DrawContext ctx, TextRenderer tr, int sw, int sh) {
-        net.minecraft.text.Text hint = TableTopDownCamera.hudToggleHintText().copy()
-            .append(" · ").append(TableTopDownCamera.hudZoomHintText());
-        int bw = tr.getWidth(hint) + 10;
-        int bx = sw - bw - 8;
-        int by = sh - 20;
-        renderPanelBox(ctx, bx, by, bw, 14, BG_DARK, BORDER_GOLD);
-        ctx.drawTextWithShadow(tr, hint, bx + 5, by + 3,
-            (TableTopDownCamera.isTopDownEnabled() || TableTopDownCamera.isZoomed()) ? 0xFFFFE588 : 0xFFD2E4DC);
+    private static int renderViewToggleHint(DrawContext ctx, TextRenderer tr, int sw, int sh) {
+        String hint = io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.menuHintSegment()
+            + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.viewHintSegment()
+            + " · " + io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.zoomHintSegment();
+        return io.github.hiroaaaa.ballsports.core.client.TableKeyHintBar.render(
+            ctx, tr, sw, sh, hint,
+            TableTopDownCamera.isTopDownEnabled() || TableTopDownCamera.isZoomed());
     }
 
     private static void renderNoticeToast(DrawContext ctx, TextRenderer tr, MahjongClientView view, int sw) {

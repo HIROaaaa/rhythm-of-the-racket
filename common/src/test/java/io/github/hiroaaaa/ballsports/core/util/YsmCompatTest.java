@@ -15,6 +15,17 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class YsmCompatTest {
+    @Test
+    void sportsUseRootForYsmMaidsAndPlayersWithoutAnExposedFlagOnly() {
+        assertTrue(YsmBridge.sportsRoot(false, true, true, true));
+        assertFalse(YsmBridge.sportsRoot(false, false, true, false));
+        assertTrue(YsmBridge.sportsRoot(true, false, true, false));
+        assertTrue(YsmBridge.sportsRoot(true, true, true, true));
+        assertFalse(YsmBridge.sportsRoot(true, false, true, true));
+        assertFalse(YsmBridge.sportsRoot(true, false, false, false));
+        assertFalse(YsmBridge.usesSportsRoot(null));
+    }
+
     @AfterEach
     void tearDown() {
         YsmSeatOffsetConfig.clear();

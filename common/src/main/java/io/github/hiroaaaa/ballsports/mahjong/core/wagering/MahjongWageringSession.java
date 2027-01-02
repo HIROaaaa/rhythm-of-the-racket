@@ -358,22 +358,22 @@ public final class MahjongWageringSession {
         return matchActive && !aborted && completedAgariHands >= targetHands;
     }
 
-    /**
-     * 强制结束或异常中止当前下注大局：
-     * - 仅按 1x 原样退还未弃权玩家的真实托管物品（seatRealEscrow）；
-     * - 本局所有未结算贷款额度直接核销作废（既不生成真实物品也不记新债）；
-     * - 绝不触发 1P+3AI 2x 派奖或多人通吃。
-     */
+    // The match starts at the deal. Unsubmitted input slots still belong to the player.
+    public boolean blocksMining(boolean creative) {
+        return matchActive && !creative;
+    }
+
+    public <T> List<T> drainOnRemoval(List<T> escrow) {
+        // A forced stop may precede the block replacement callback.
+        List<T> returned = (matchActive || aborted) ? Collections.<T>emptyList() : new ArrayList<T>(escrow);
+        escrow.clear();
+        return returned;
+    }
+
     public WageringMatchSettlement abortMatch() {
-        Map<Integer, List<WageringItemEntry>> refunds = new LinkedHashMap<Integer, List<WageringItemEntry>>();
-        if (matchActive) {
-            for (int s = 0; s < 4; s++) {
-                if (seatRoles[s] == WageringSeatRole.HUMAN_ACTIVE && !seatRealEscrow[s].isEmpty()) {
-                    refunds.put(Integer.valueOf(s), WageringItemEntry.mergeByItemId(seatRealEscrow[s]));
-                }
-            }
-        }
+        List<WageringItemEntry> lost = new ArrayList<WageringItemEntry>(sharedPotCarryover);
         for (int s = 0; s < 4; s++) {
+            lost.addAll(seatRealEscrow[s]);
             seatEscrow[s].clear();
             seatRealEscrow[s].clear();
             seatLoanEscrow[s].clear();
@@ -386,15 +386,15 @@ public final class MahjongWageringSession {
         windowActive = false;
         windowTicksRemaining = 0;
         return new WageringMatchSettlement(
-            WageringMatchSettlement.Outcome.ABORTED_REFUND,
+            WageringMatchSettlement.Outcome.ABORTED_FORFEIT,
             -1,
-            refunds,
-            Collections.<WageringItemEntry>emptyList()
+            Collections.<Integer, List<WageringItemEntry>>emptyMap(),
+            WageringItemEntry.mergeByItemId(lost)
         );
     }
 
     /**
-     * 仅在真正打完规定局数且未被中止时执行终局结算；否则强制走 abortMatch() 退还 1x 真实物品。
+     * 仅在真正打完规定局数且未被中止时执行终局结算；否则强制走 abortMatch() 清空押注。
      */
     public WageringMatchSettlement settleMatchIfCompleted(int[] finalScores) {
         if (!isReadyForNaturalSettlement()) {
@@ -406,7 +406,7 @@ public final class MahjongWageringSession {
     public WageringMatchSettlement settleMatch(int[] finalScores) {
         if (!matchActive || aborted) {
             return new WageringMatchSettlement(
-                WageringMatchSettlement.Outcome.ABORTED_REFUND,
+                WageringMatchSettlement.Outcome.ABORTED_FORFEIT,
                 -1,
                 Collections.<Integer, List<WageringItemEntry>>emptyMap(),
                 Collections.<WageringItemEntry>emptyList()

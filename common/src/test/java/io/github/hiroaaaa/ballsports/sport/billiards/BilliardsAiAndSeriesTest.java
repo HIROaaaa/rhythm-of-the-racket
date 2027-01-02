@@ -166,7 +166,7 @@ class BilliardsAiAndSeriesTest {
 	void workerSnapshotIsDetachedAndPlaysEnglishOnBothSides() {
 		for (int sign : new int[]{-1, 1}) {
 			List<BallState> balls = layout(new double[][]{{0.65, sign * 0.28}, {-0.66, sign * -0.32},
-					{-0.43, sign * 0.38}, {-0.22, sign * 0.40}});
+					{-0.37, sign * -0.41}, {-0.22, sign * 0.40}});
 			BilliardsMatchEngine game = new BilliardsMatchEngine(BilliardsGameMode.NINE_BALL,
 					BilliardsMatchFormat.SINGLES, DIMS, balls, PlayerSeat.PLAYER_ONE,
 					EightBallRuleEngine.BallGroup.OPEN, EightBallRuleEngine.BallGroup.OPEN,
@@ -215,7 +215,7 @@ class BilliardsAiAndSeriesTest {
 	@Test
 	void breakUsesFullPowerAndOnlyOrdinaryCollisionAndPocketResults() {
 		boolean dryBreak = false;
-		double[][] spots = {{-0.99, -0.465}, {DIMS.headStringX(), 0.0}, {DIMS.headStringX(), 0.32}};
+		double[][] spots = {{-0.90, -0.45}, {-0.99, -0.465}, {DIMS.headStringX(), 0.0}, {DIMS.headStringX(), 0.32}};
 		for (double[] spot : spots) {
 			List<BallState> rack = new ArrayList<BallState>();
 			for (BallState ball : new EightBallRuleEngine(DIMS).balls()) {

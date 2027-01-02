@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.compat.maid.mixin;
 import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.geckolayer.GeckoLayerMaidHeld;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.ILocationModel;
 import io.github.hiroaaaa.ballsports.compat.maid.client.MaidBatRenderer;
+import io.github.hiroaaaa.ballsports.compat.maid.client.YsmMaidStick;
 import io.github.hiroaaaa.ballsports.compat.maid.client.MaidMoleMalletHelper;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.model.json.ModelTransformationMode;
@@ -20,9 +21,11 @@ public abstract class GeckoMaidBatMixin {
 	@Inject(method = "renderArmWithItem", at = @At("HEAD"), cancellable = true, remap = false)
 	private void ballsports$maidBat(MobEntity entity, ItemStack stack, ILocationModel model, ModelTransformationMode mode,
 			Arm arm, MatrixStack matrices, VertexConsumerProvider buffers, int light, CallbackInfo ci) {
-		if (!MaidBatRenderer.applies(entity, arm, stack)) return;
-		MaidBatRenderer.gecko(entity, model, matrices, buffers, light);
-		ci.cancel();
+		if (YsmMaidStick.draw(entity, stack, model, arm, matrices, buffers, light)) {
+			ci.cancel();
+			return;
+		}
+		if (MaidBatRenderer.gecko(entity,arm,stack,model,matrices,buffers,light)) ci.cancel();
 	}
 
 	@Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;ILnet/minecraft/entity/mob/MobEntity;FFFFFF)V",

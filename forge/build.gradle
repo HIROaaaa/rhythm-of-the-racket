@@ -68,6 +68,8 @@ dependencies {
 
 	modCompileOnly files(paForgeJar)
 	modCompileOnly files(tlmForgeJar)
+	// Tests exercise the same mapped skeleton classes as the development client.
+	testImplementation sourceSets.main.compileClasspath.filter { it.name.startsWith('touhoulittlemaid-') }
 
 	testImplementation "org.junit.jupiter:junit-jupiter-api:5.10.3"
 	testImplementation "org.junit.jupiter:junit-jupiter-params:5.10.3"

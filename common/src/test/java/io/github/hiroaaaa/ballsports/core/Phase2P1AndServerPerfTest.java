@@ -82,8 +82,13 @@ class Phase2P1AndServerPerfTest {
                 "P1-5: Badminton airborne flag must be server-authoritative");
 
         String ppBall = readSrc("src/main/java/io/github/hiroaaaa/ballsports/sport/pingpong/entity/PingPongBallEntity.java");
-        assertTrue(ppBall.contains("if (old.isMatchBall())") && ppBall.contains("this.physicsVelocity.y"),
-                "P1-2/P1-4: PingPong must preserve other match balls on toss and pass velY to in-flight rules");
+        int tossStart = ppBall.indexOf("public static PingPongBallEntity tossFromMaid(");
+        String toss = ppBall.substring(tossStart, ppBall.indexOf("@Override", tossStart));
+        assertTrue(toss.contains("world.spawnEntity(ball)"));
+        assertFalse(toss.contains(".discard(") || toss.contains(".discardFromMatchCleanup("),
+                "P1-2: tossing must never remove a live ball, including other tables' match balls");
+        assertTrue(ppBall.contains("this.physicsVelocity.y"),
+                "P1-4: PingPong must pass velY to in-flight rules");
 
         String soccerBall = readSrc("src/main/java/io/github/hiroaaaa/ballsports/sport/soccer/entity/SoccerBallEntity.java");
         assertTrue(soccerBall.contains("scoringTeam == matchMode.currentTurnTeam()"),

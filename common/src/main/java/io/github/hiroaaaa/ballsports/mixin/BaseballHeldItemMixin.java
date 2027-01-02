@@ -25,8 +25,9 @@ public class BaseballHeldItemMixin {
 			LivingEntity actor, float limb, float speed, float delta, float age, float yaw, float pitch, CallbackInfo ci) {
 		if (!(actor instanceof net.minecraft.entity.player.PlayerEntity)
 				|| !MoleRouletteClientAnimator.shouldDrawWinnerMallet(actor.getId())) return;
+		if (!((Object)this instanceof HeldItemFeatureRenderer)) return;
 		Object model = ((HeldItemFeatureRenderer<?, ?>)(Object)this).getContextModel();
-		if (model instanceof PlayerEntityModel) {
+		if (model instanceof PlayerEntityModel && ((PlayerEntityModel<?>)model).rightArm != null) {
 			MoleRouletteRenderer.winnerMallet(actor, ((PlayerEntityModel<?>)model).rightArm, matrices, buffers, light);
 		}
 	}

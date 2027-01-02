@@ -417,11 +417,14 @@ public final class MaidPingPongCompat {
 		boolean isMahjongSpirit = entity.getVehicle() instanceof MahjongSeatEntity
 				&& MaidNewVoice.isWhitelistedSound(sound.getId())
 				&& sound.getId().getPath().startsWith("spirit.");
+		MaidNewVoice newVoiceEntry = MaidNewVoice.bySoundPath(sound.getId().getPath());
+		boolean isFolioVoice = newVoiceEntry != null && newVoiceEntry.folio();
 		if (entity.isSilent() && !isMahjongSpirit) {
 			return false;
 		}
 		EntityMaid maid = (EntityMaid) entity;
-		if (isMahjongSpirit && maid.getConfigManager() != null && maid.getConfigManager().getSoundFreq() <= 0.0F) {
+		if ((isMahjongSpirit || isFolioVoice) && maid.getConfigManager() != null
+				&& maid.getConfigManager().getSoundFreq() <= 0.0F) {
 			return false;
 		}
 		net.minecraft.entity.mob.MobEntity mob = maid;
@@ -524,6 +527,7 @@ public final class MaidPingPongCompat {
 		}
 		bridgeAndHooksRegistered = true;
 		MaidCardBehavior.register();
+		io.github.hiroaaaa.ballsports.compat.maid.folios.MaidFolioLlmBridge.register();
 		CardVoice.registerBridge(new CardVoice.NativeVoiceBridge() {
 			@Override
 			public boolean play(ServerWorld world, Entity maid, SoundEvent sound, int radius) {
