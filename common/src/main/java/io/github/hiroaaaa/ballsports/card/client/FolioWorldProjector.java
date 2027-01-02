@@ -222,7 +222,10 @@ final class FolioWorldProjector {
                 TableTopDownCamera.currentWorldFovDeg(), sw, sh);
     }
 
-    /** Pure-math 3D-&gt;2D perspective projection (exact inverse of {@link TableTopDownCamera#cursorRay}). */
+    /**
+     * Pure-math 3D-&gt;2D perspective projection for MC 1.20.1 {@link Camera#getRotation()}
+     * (local +Z forwards, +X left / -X right, +Y up; exact inverse of {@link TableTopDownCamera#cursorRay}).
+     */
     static ScreenPos project(double wx, double wy, double wz, Vec3d camPos, Quaternionf camRot,
                              double fovDeg, int sw, int sh) {
         if (camPos == null || camRot == null || sw <= 0 || sh <= 0) {
@@ -231,13 +234,13 @@ final class FolioWorldProjector {
         Vector3f v = new Vector3f((float) (wx - camPos.x), (float) (wy - camPos.y), (float) (wz - camPos.z));
         Quaternionf inv = new Quaternionf(camRot).conjugate();
         v.rotate(inv);
-        float depth = -v.z;
+        float depth = v.z;
         if (depth <= 0.12F) {
             return new ScreenPos(0, 0, depth, false);
         }
         double clampedFov = Math.max(15.0D, Math.min(130.0D, fovDeg));
         double scale = Math.tan(Math.toRadians(clampedFov * 0.5D)) / sh;
-        float sx = (float) ((sw + (v.x / depth) / scale) * 0.5D);
+        float sx = (float) ((sw + (-v.x / depth) / scale) * 0.5D);
         float sy = (float) ((sh - (v.y / depth) / scale) * 0.5D);
         boolean visible = sx >= -110.0F && sx <= sw + 110.0F && sy >= -80.0F && sy <= sh + 80.0F;
         return new ScreenPos(sx, sy, depth, visible);

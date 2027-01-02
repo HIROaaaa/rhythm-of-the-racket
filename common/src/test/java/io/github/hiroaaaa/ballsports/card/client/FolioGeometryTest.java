@@ -78,4 +78,63 @@ class FolioGeometryTest {
         }
         assertEquals(32, cards.size());
     }
+
+    /** Matches MC 1.20.1 Camera.m_90572_(float yRot, float xRot): +Z forwards, +X left / -X right, +Y up. */
+    private static org.joml.Quaternionf mc1201CameraRot(float yawDeg, float pitchDeg) {
+        return new org.joml.Quaternionf().rotationYXZ(
+                (float) Math.toRadians(-yawDeg),
+                (float) Math.toRadians(pitchDeg),
+                0.0F);
+    }
+
+    @Test
+    void mc1201ProjectionShowsFrontOverheadMaidsCullsBehindAndInvertsCursorRay() {
+        int sw = 480;
+        int sh = 270;
+        double fov = 70.0D;
+        Vec3d camPos = new Vec3d(0.0D, 1.6D, 0.0D);
+
+        // 1. Facing South (yaw=0, pitch=0 -> +Z forwards, -X screen-right)
+        org.joml.Quaternionf south = mc1201CameraRot(0.0F, 0.0F);
+        ScreenPos front = project(0.0D, 1.6D, 3.0D, camPos, south, fov, sw, sh);
+        assertTrue(front.visible, "Opposite maid straight ahead (+Z) must be visible in MC 1.20.1");
+        assertEquals(3.0F, front.depth, 1e-4F);
+        assertEquals(sw * 0.5F, front.sx, 1e-3F);
+        assertEquals(sh * 0.5F, front.sy, 1e-3F);
+
+        ScreenPos rightMaid = project(-1.6D, 2.0D, 2.0D, camPos, south, fov, sw, sh);
+        assertTrue(rightMaid.visible, "Right-side maid (-X when facing South) must be visible");
+        assertTrue(rightMaid.sx > sw * 0.5F, "Right-side maid must project to right half of screen, got " + rightMaid.sx);
+        assertTrue(rightMaid.sy < sh * 0.5F, "Above-eye head must project above center, got " + rightMaid.sy);
+
+        ScreenPos leftMaid = project(1.6D, 2.0D, 2.0D, camPos, south, fov, sw, sh);
+        assertTrue(leftMaid.visible, "Left-side maid (+X when facing South) must be visible");
+        assertTrue(leftMaid.sx < sw * 0.5F, "Left-side maid must project to left half of screen, got " + leftMaid.sx);
+
+        ScreenPos behind = project(0.0D, 1.6D, -2.5D, camPos, south, fov, sw, sh);
+        assertFalse(behind.visible, "Entity behind camera (-Z when facing South) must be culled");
+
+        // 2. Facing all 4 cardinal directions + 35 deg downward seated tabletop pitch:
+        //    project() and TableTopDownCamera.cursorRay() must be exact inverses!
+        float[][] poses = {
+            {0.0F, 0.0F}, {90.0F, 15.0F}, {180.0F, 30.0F}, {-90.0F, 35.0F}, {42.5F, 28.0F}
+        };
+        double[][] pixels = {
+            {240.0D, 135.0D}, {95.0D, 62.0D}, {390.0D, 84.0D}, {160.0D, 210.0D}
+        };
+        for (int p = 0; p < poses.length; p++) {
+            org.joml.Quaternionf rot = mc1201CameraRot(poses[p][0], poses[p][1]);
+            for (int k = 0; k < pixels.length; k++) {
+                double mx = pixels[k][0];
+                double my = pixels[k][1];
+                Vec3d dir = io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.cursorRay(
+                        rot, fov, sw, sh, mx, my);
+                Vec3d worldPt = camPos.add(dir.multiply(3.2D));
+                ScreenPos back = project(worldPt.x, worldPt.y, worldPt.z, camPos, rot, fov, sw, sh);
+                assertTrue(back.visible, "Projected ray point must be visible for pose " + p);
+                assertEquals((float) mx, back.sx, 1e-2F, "cursorRay <-> project X mismatch");
+                assertEquals((float) my, back.sy, 1e-2F, "cursorRay <-> project Y mismatch");
+            }
+        }
+    }
 }

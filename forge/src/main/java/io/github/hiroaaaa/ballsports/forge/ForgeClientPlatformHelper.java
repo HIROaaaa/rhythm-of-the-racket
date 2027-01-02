@@ -377,7 +377,8 @@ public final class ForgeClientPlatformHelper implements ClientPlatformHelper {
 	public void registerWorldRenderAfterTranslucent(
 			BiConsumer<net.minecraft.client.util.math.MatrixStack, net.minecraft.util.math.Vec3d> handler) {
 		MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.client.event.RenderLevelStageEvent event) -> {
-			if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+			if (event.getStage() == net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS
+					&& !io.github.hiroaaaa.ballsports.core.client.ShadowPass.active()) {
 				handler.accept(event.getPoseStack(), event.getCamera().getPos());
 			}
 		});

@@ -419,15 +419,18 @@ final class FolioHudRenderer {
             String seatWho = FolioClient.seatName(table, mc, seat);
             drawTinyFit(mc, c, seatWho, hx, r2y + 1, logicalW - hx - padX, PLAQUE_TEXT_SCALE, 0xFFB6CCE0);
         } else {
+            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+            com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             int maxHearts = Math.max(1, Math.min(6, s.maxHealth));
             int heartStep = maxHearts >= 5 ? 7 : 8;
             for (int h = 0; h < maxHearts; h++) {
                 c.getMatrices().push();
                 c.getMatrices().translate(hx + h * heartStep, r2y, 0.0F);
                 c.getMatrices().scale(PLAQUE_HEART_SCALE, PLAQUE_HEART_SCALE, 1.0F);
-                c.drawTexture(GUI_ICONS, 0, 0, 16, 0, 9, 9);
+                c.drawTexture(GUI_ICONS, 0, 0, 16, 0, 9, 9, 256, 256);
                 if (s.alive && h < s.hp) {
-                    c.drawTexture(GUI_ICONS, 0, 0, 52, 0, 9, 9);
+                    c.drawTexture(GUI_ICONS, 0, 0, 52, 0, 9, 9, 256, 256);
                 }
                 c.getMatrices().pop();
             }
@@ -759,11 +762,14 @@ final class FolioHudRenderer {
 
         // Vanilla hearts inside detail card
         if (!pub.selecting) {
+            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+            com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             int maxH = Math.max(1, Math.min(6, s.maxHealth));
             for (int h = 0; h < maxH; h++) {
-                c.drawTexture(GUI_ICONS, tx + h * 9, y + 32, 16, 0, 9, 9);
+                c.drawTexture(GUI_ICONS, tx + h * 9, y + 32, 16, 0, 9, 9, 256, 256);
                 if (s.alive && h < s.hp) {
-                    c.drawTexture(GUI_ICONS, tx + h * 9, y + 32, 52, 0, 9, 9);
+                    c.drawTexture(GUI_ICONS, tx + h * 9, y + 32, 52, 0, 9, 9, 256, 256);
                 }
             }
             String marks = buildCompactMarkers(pub, s);

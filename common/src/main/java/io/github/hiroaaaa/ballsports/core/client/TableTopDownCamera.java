@@ -235,10 +235,21 @@ public final class TableTopDownCamera {
     }
 
     public static Vec3d cursorRay(MinecraftClient mc, double x, double y) {
-        double h = mc.getWindow().getScaledHeight();
-        double scale = Math.tan(Math.toRadians(worldFov * 0.5D)) / h;
-        org.joml.Vector3f ray = new org.joml.Vector3f((float)((2*x-mc.getWindow().getScaledWidth())*scale),
-                (float)((h-2*y)*scale), -1).rotate(mc.gameRenderer.getCamera().getRotation());
+        return cursorRay(mc.gameRenderer.getCamera().getRotation(), worldFov,
+                mc.getWindow().getScaledWidth(), mc.getWindow().getScaledHeight(), x, y);
+    }
+
+    /**
+     * Pure-math cursor ray for MC 1.20.1 {@code Camera.getRotation()}
+     * (local +Z forwards, +X left / -X right, +Y up).
+     */
+    public static Vec3d cursorRay(org.joml.Quaternionf camRot, double fovDeg, int sw, int sh, double x, double y) {
+        double h = Math.max(1, sh);
+        double scale = Math.tan(Math.toRadians(fovDeg * 0.5D)) / h;
+        org.joml.Vector3f ray = new org.joml.Vector3f(
+                (float) (-(2.0D * x - sw) * scale),
+                (float) ((h - 2.0D * y) * scale),
+                1.0F).rotate(camRot);
         return new Vec3d(ray.x, ray.y, ray.z).normalize();
     }
 

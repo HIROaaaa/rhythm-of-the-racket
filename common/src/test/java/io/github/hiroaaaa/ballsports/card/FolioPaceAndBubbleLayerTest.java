@@ -306,4 +306,47 @@ public class FolioPaceAndBubbleLayerTest {
             MaidDialogueDisplayMode.clearTabletopBubbleSuppressor();
         }
     }
+
+    @Test
+    public void fullMultiTurnAiMatchEnforcesEveryMinimumTickIntervalAndNeverLeaksBoardFastFlag() throws Exception {
+        // 1. Run a real-time (fastMode = false) 4-AI match for 12+ consecutive steps and assert EVERY
+        //    actual tick gap strictly equals its PaceCategory bucket under STANDARD speed.
+        MatchConfig cfg = MatchConfig.standard(
+                MatchConfig.Trait.ZOMBIE, MatchConfig.Trait.SKELETON,
+                MatchConfig.Trait.WARDEN, MatchConfig.Trait.VILLAGER);
+        FolioTableSession session = new FolioTableSession();
+        session.settings.setAiPace(FolioTableSettings.AiPace.STANDARD);
+        session.settings.setLlmEnabled(false);
+        session.startWithConfig(2027L, cfg, 1000L, false);
+
+        long lastEventTick = 1000L;
+        FolioTableSession.PaceCategory expectedCat = session.lastPaceCategory();
+        assertEquals(FolioTableSession.PaceCategory.TURN_START, expectedCat);
+        int observedSteps = 0;
+        for (long t = 1001L; t <= 2600L && session.active() && observedSteps < 15; t++) {
+            FolioTableSession.StepOutcome out = session.tick(t, t * 50L, 0b1111, 0, false, null, 10000);
+            if (out.changed) {
+                long gap = t - lastEventTick;
+                assertEquals(expectedCat.standardTicks, gap,
+                        "AI step #" + observedSteps + " violated expected " + expectedCat + " gap");
+                lastEventTick = t;
+                expectedCat = session.lastPaceCategory();
+                observedSteps++;
+            }
+        }
+        assertTrue(observedSteps >= 12, "Expected at least 12 paced AI steps, observed " + observedSteps);
+
+        // 2. Verify CardTableBlockEntity never leaks boardgame fastBoard flag into Spirit Folios calls.
+        java.nio.file.Path root = java.nio.file.Files.isDirectory(java.nio.file.Paths.get("common"))
+                ? java.nio.file.Paths.get(".") : java.nio.file.Paths.get("..");
+        String beSrc = new String(java.nio.file.Files.readAllBytes(
+                root.resolve("common/src/main/java/io/github/hiroaaaa/ballsports/card/CardTableBlockEntity.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(beSrc.contains("folios.start(RANDOM.nextLong(),now,fast)"),
+                "CardTableBlockEntity must not leak boardgame fast flag into folios.start");
+        assertFalse(beSrc.contains("discMask, fast, client"),
+                "CardTableBlockEntity must not leak boardgame fast flag into folios.tick");
+        assertFalse(beSrc.contains("w.getTime(), table.fast, aiMask"),
+                "CardTableBlockEntity must not leak boardgame fast flag into submitDraft/submitHuman");
+    }
 }

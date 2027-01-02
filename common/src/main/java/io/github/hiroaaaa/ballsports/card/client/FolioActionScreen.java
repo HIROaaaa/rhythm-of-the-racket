@@ -1250,12 +1250,15 @@ public final class FolioActionScreen extends Screen {
             // Vanilla hearts for creature max HP
             int hp = Math.max(1, Math.min(6, trait.health));
             int hStep = hp >= 5 ? 8 : 9;
+            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+            com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             for (int h = 0; h < hp; h++) {
                 c.getMatrices().push();
                 c.getMatrices().translate(tx + h * hStep, cardY + 21, 0.0F);
                 c.getMatrices().scale(0.85F, 0.85F, 1.0F);
-                c.drawTexture(GUI_ICONS, 0, 0, 16, 0, 9, 9);
-                if (!taken) c.drawTexture(GUI_ICONS, 0, 0, 52, 0, 9, 9);
+                c.drawTexture(GUI_ICONS, 0, 0, 16, 0, 9, 9, 256, 256);
+                if (!taken) c.drawTexture(GUI_ICONS, 0, 0, 52, 0, 9, 9, 256, 256);
                 c.getMatrices().pop();
             }
             String role = FolioClient.traitRole(trait);
