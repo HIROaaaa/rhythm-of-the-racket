@@ -74,7 +74,7 @@ class TablePauseTest {
         assertTrue(vault.playing());
         assertArrayEquals(before, CardSnapshot.encode(round.recipient(0)));
         confirmStop();
-        assertEquals(2, vault.refund().size());
+        assertTrue(vault.refund().isEmpty());
         assertFalse(vault.locked());
         assertTrue(vault.refund().isEmpty());
     }

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.core.util.TablePartOffset;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
 import net.minecraft.block.Block;
@@ -123,9 +124,7 @@ public class XiangqiTablePartBlock extends Block {
     }
 
     public static BlockPos centerPosOf(BlockPos partPos, BlockState state) {
-        int offsetX = state.get(DX) - 1;
-        int offsetZ = state.get(DZ) - 1;
-        return partPos.add(-offsetX, 0, -offsetZ);
+        return TablePartOffset.center(partPos, state.get(DX), state.get(DZ));
     }
 
     @Override

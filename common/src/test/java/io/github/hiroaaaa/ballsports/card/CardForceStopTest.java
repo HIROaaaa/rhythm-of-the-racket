@@ -63,11 +63,11 @@ class CardForceStopTest {
         assertTrue(vault.start(wager ? humans : 0));
         assertNotNull(CardRound.create(rules, new Random(17), 0, stacks));
         assertTrue(seats.canStop(actor, spectator ? -1 : 0, vault.playing(), owners, n, spectator && humans > 0));
-        Map<UUID,Integer> expected = vault.snapshot();
+        assertEquals(wager && humans > 0, vault.committed());
         seats.releaseAll(owners, maids, bindings, BlockPos.ORIGIN,
                 i -> assertTrue(riding.remove(owners[i] == null ? maids[i] : owners[i])),
                 id -> assertTrue(bound.remove(id)));
-        assertEquals(expected, vault.interrupt(bindings, 10, owners));
+        assertTrue(vault.interrupt(bindings, 10, owners).isEmpty());
         assertTrue(vault.refund().isEmpty());
         assertFalse(vault.playing());
         assertFalse(vault.locked());

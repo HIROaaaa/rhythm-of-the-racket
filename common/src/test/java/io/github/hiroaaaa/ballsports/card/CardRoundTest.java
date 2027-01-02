@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.TablePartOffset;
+import net.minecraft.util.math.BlockPos;
 import java.util.*;
 import net.minecraft.nbt.NbtCompound;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,22 @@ import static io.github.hiroaaaa.ballsports.card.CardRules.Rule.*;
 import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 
 class CardRoundTest {
+    @Test void centerAndEveryRimOffsetShareMiningProtection() {
+        BlockPos center = new BlockPos(16, 64, -16);
+        CardVault vault = new CardVault();
+        assertTrue(vault.deposit(UUID.randomUUID(), 2, 4));
+        assertTrue(vault.start(1));
+        Map<BlockPos, CardVault> tables = java.util.Collections.singletonMap(center, vault);
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            BlockPos pos = center.add(x, 0, z);
+            BlockPos anchor = pos.equals(center) ? pos : TablePartOffset.center(pos,
+                    x == -2 ? 4 : x + 1, z == -2 ? 4 : z + 1);
+            assertTrue(tables.get(anchor).blocksMining(false));
+            assertFalse(tables.get(anchor).blocksMining(true));
+        }
+        assertTrue(vault.refund().isEmpty());
+    }
+
     @Test void unoDrawAndPlayFlights() {
         for (boolean maid : new boolean[]{false,true}) for (int price : new int[]{0,2,4}) {
             CardRules rules=rules(UNO,3);
@@ -284,7 +302,40 @@ class CardRoundTest {
         g.rules.cycle(5);
         assertTrue(g.compare(1,2)<0);
     }
-    @Test void unequalTopUpsReloadAndRefund() {
+    @Test void lobbySwitchOrRemovalReturnsEachDepositOnce() {
+        CardVault vault=new CardVault();
+        UUID id=UUID.randomUUID();
+        assertTrue(vault.deposit(id,3,2));
+        assertFalse(vault.blocksMining(false));
+        assertTrue(new CardRules().canChangeGame(vault.playing()));
+        assertEquals(Collections.singletonMap(id,3),vault.interrupt(new CardBindings(),0,new UUID[]{id}));
+        assertTrue(vault.refund().isEmpty());
+        assertTrue(vault.start(0));
+        assertFalse(vault.blocksMining(false));
+    }
+
+    @ParameterizedTest @EnumSource(value=CardRules.Game.class,names={"TEXAS_HOLDEM","ZHA_JIN_HUA"})
+    void raisedPotCannotBeRefunded(CardRules.Game game) {
+        CardRound g=round(rules(game,4),7);
+        CardVault vault=new CardVault();
+        UUID[] owners=new UUID[4];
+        for (int i=0;i<4;i++) assertTrue(vault.deposit(owners[i]=UUID.randomUUID(),1,4));
+        assertTrue(vault.start(4));
+        g.funding=(i,total)->vault.increase(owners[i],CardVault.exposure(total,1));
+        assertTrue(g.act(g.turn,RAISE,g.min()));
+        assertTrue(g.act(g.turn,CALL,0));
+        if (game==TEXAS_HOLDEM) assertTrue(g.act(g.turn,ALL_IN,0));
+        else assertTrue(g.act(g.turn,COMPARE,(g.turn+1)%4));
+        assertTrue(vault.snapshot().values().stream().mapToInt(Integer::intValue).sum()>4);
+        assertTrue(vault.blocksMining(false));
+        assertFalse(vault.blocksMining(true));
+        assertFalse(g.rules.canChangeGame(vault.playing()));
+        assertEquals(0,vault.refundOne(owners[0]));
+        assertTrue(vault.interrupt(new CardBindings(),10,owners).isEmpty());
+        assertFalse(vault.locked());
+    }
+
+    @Test void unequalTopUpsRemainCommittedAfterReload() {
         CardVault vault=new CardVault();
         UUID a=UUID.randomUUID(),b=UUID.randomUUID();
         assertTrue(vault.deposit(a,1,2));
@@ -296,7 +347,8 @@ class CardRoundTest {
         vault.write(tag);
         CardVault restored=new CardVault();
         restored.read(tag);
-        assertEquals(vault.snapshot(),restored.refund());
+        assertEquals(vault.snapshot(),restored.snapshot());
+        assertTrue(restored.committed());
         assertTrue(restored.refund().isEmpty());
     }
     @ParameterizedTest @EnumSource(value=CardRules.Game.class,mode=EnumSource.Mode.EXCLUDE,names={"AEROPLANE","MONOPOLY","STARLIGHT","SPIRIT_FOLIOS"})

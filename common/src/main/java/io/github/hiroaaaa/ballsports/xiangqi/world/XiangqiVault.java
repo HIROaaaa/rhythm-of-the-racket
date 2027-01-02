@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSide;
+import io.github.hiroaaaa.ballsports.core.util.TableEscrow;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -11,43 +12,15 @@ import net.minecraft.nbt.NbtList;
 /**
  * Anti-duplication single-denomination item escrow for Xiangqi tables (mirrors CardVault).
  *
- * <p>Only vanilla un-modified stackable items are accepted. In PvP matches, matched human wagers
- * pay out the full pot to the winner (or refund 100% on draw). In human-vs-maid matches, human
- * wagers are safely returned without minting free items. Leaving, kicking, breaking the table, or
- * server reload recovery refunds every locked stake losslessly.</p>
+ * A completed draw refunds principal. A human winner receives the funded pot.
+ * An interrupted round cannot be converted into a draw or a lobby refund.
  */
-public final class XiangqiVault {
+public final class XiangqiVault extends TableEscrow {
 
     public static final int BASE_STAKE = 1;
     public static final int MAX_MULTIPLIER = 8;
 
-    private final Map<UUID, Integer> deposits = new LinkedHashMap<UUID, Integer>();
-    private boolean playing;
-
-    public boolean locked() {
-        return playing || !deposits.isEmpty();
-    }
-
-    public boolean isPlaying() {
-        return playing;
-    }
-
-    public int size() {
-        return deposits.size();
-    }
-
-    public boolean contains(UUID id) {
-        return deposits.containsKey(id);
-    }
-
-    public int amount(UUID id) {
-        Integer v = deposits.get(id);
-        return v == null ? 0 : v.intValue();
-    }
-
-    public Map<UUID, Integer> snapshot() {
-        return java.util.Collections.unmodifiableMap(new LinkedHashMap<UUID, Integer>(deposits));
-    }
+    public boolean isPlaying() { return playing; }
 
     public static int stakeAmount(int multiplier) {
         return Math.max(1, Math.min(MAX_MULTIPLIER, multiplier));
@@ -88,65 +61,25 @@ public final class XiangqiVault {
         return true;
     }
 
-    public boolean start(int requiredHumans) {
-        if (playing || deposits.size() != requiredHumans) {
-            return false;
-        }
-        playing = true;
-        return true;
-    }
-
-    /**
-     * Settles finished match escrow:
-     * - Draw: every deposited human receives their exact principal back.
-     * - Win (2 human deposits): winner receives the full sum of deposits.
-     * - Win (1 human deposit vs maid): human receives exact principal back (never mints items).
-     */
     public Map<UUID, Integer> finish(UUID[] owners, XiangqiSide winner) {
-        if (!playing) {
-            throw new IllegalStateException("XiangqiVault not playing");
-        }
-        Map<UUID, Integer> claims = new LinkedHashMap<UUID, Integer>();
+        if (!playing) throw new IllegalStateException("XiangqiVault not playing");
+        Map<UUID, Integer> claims = new LinkedHashMap<>();
         if (winner == null) {
-            return refund();
-        }
-        UUID winnerId = owners != null && winner.id < owners.length ? owners[winner.id] : null;
-        if (winnerId != null && contains(winnerId) && deposits.size() == 2) {
-            int pot = 0;
-            for (Integer amt : deposits.values()) {
-                pot += amt.intValue();
+            claims.putAll(deposits);
+        } else {
+            UUID id = owners != null && winner.id < owners.length ? owners[winner.id] : null;
+            if (contains(id)) {
+                int total = 0;
+                for (Integer amount : deposits.values()) total += amount;
+                for (UUID owner : deposits.keySet()) claims.put(owner, owner.equals(id) ? total : 0);
             }
-            for (UUID id : deposits.keySet()) {
-                claims.put(id, id.equals(winnerId) ? Integer.valueOf(pot) : Integer.valueOf(0));
-            }
-            deposits.clear();
-            playing = false;
-            return claims;
         }
-        if (deposits.size() == 2 && winnerId == null) {
-            // Invalid winner UUID fallback: refund safely
-            return refund();
-        }
-        // Single human vs maid or winner not in deposits: lossless return of principal
-        return refund();
-    }
-
-    public int refundOne(UUID id) {
-        if (playing || id == null) {
-            return 0;
-        }
-        Integer removed = deposits.remove(id);
-        return removed == null ? 0 : removed.intValue();
-    }
-
-    public Map<UUID, Integer> refund() {
-        Map<UUID, Integer> claims = new LinkedHashMap<UUID, Integer>(deposits);
-        deposits.clear();
-        playing = false;
+        clearLedger();
         return claims;
     }
 
     public void write(NbtCompound tag) {
+        tag.putBoolean("xqPlaying", playing);
         NbtList list = new NbtList();
         for (Map.Entry<UUID, Integer> entry : deposits.entrySet()) {
             NbtCompound e = new NbtCompound();
@@ -158,8 +91,7 @@ public final class XiangqiVault {
     }
 
     public void read(NbtCompound tag) {
-        deposits.clear();
-        playing = false;
+        clearLedger();
         if (tag == null || !tag.contains("xqVault")) {
             return;
         }
@@ -171,5 +103,7 @@ public final class XiangqiVault {
                 deposits.put(entry.getUuid("owner"), Integer.valueOf(amt));
             }
         }
+        // A loaded shell may be removed before its first recovery tick.
+        playing = !deposits.isEmpty() && tag.getBoolean("xqPlaying");
     }
 }

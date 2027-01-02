@@ -288,6 +288,14 @@ public final class CardScreen extends Screen {
         return pendingDifficulty != null ? pendingDifficulty : table.rules.maidDifficulty();
     }
 
+    private boolean canEditGame() {
+        return table.rules.canChangeGame(table.playing()) && !moving;
+    }
+
+    private boolean canEditMenu() {
+        return menu.active() == CardSettingsMenu.Kind.GAME ? canEditGame() : canEditStructure();
+    }
+
     private boolean canEditStructure() {
         return table.rules.canSwitch(table.playing(),table.locked()) && !moving;
     }
@@ -389,7 +397,7 @@ public final class CardScreen extends Screen {
         boolean structureEditable = canEditStructure();
         boolean difficultyEditable = canEditDifficulty();
         boolean switchEditable = canSwitchSeats();
-        if (!structureEditable && menu.active() != CardSettingsMenu.Kind.DIFFICULTY) menu.close();
+        if (!canEditMenu() && menu.active() != CardSettingsMenu.Kind.DIFFICULTY) menu.close();
         if (!difficultyEditable && menu.active() == CardSettingsMenu.Kind.DIFFICULTY) menu.close();
         if (!switchEditable) seatMenu.close();
         else seatMenu.validateSelection(displaySeats(), occupiedSeats(displaySeats()));
@@ -402,8 +410,8 @@ public final class CardScreen extends Screen {
                 menu.active() == CardSettingsMenu.Kind.GAME);
         addDrawableChild(ButtonWidget.builder(
                 Text.literal(textRenderer.trimToWidth(modeLabel, modeRect.w - 6)),
-                b -> { seatMenu.close(); menu.toggle(CardSettingsMenu.Kind.GAME, canEditStructure()); clearAndInit(); })
-                .dimensions(modeRect.x, modeRect.y, modeRect.w, modeRect.h).build()).active = structureEditable;
+                b -> { seatMenu.close(); menu.toggle(CardSettingsMenu.Kind.GAME, canEditGame()); clearAndInit(); })
+                .dimensions(modeRect.x, modeRect.y, modeRect.w, modeRect.h).build()).active = canEditGame();
         CardSettingsMenu.Rect seatRect = CardSettingsMenu.seatButtonRect(x, y);
         String seatLabel = CardSettingsMenu.triggerLabel(
                 label("seats", activeSeats).getString(),
@@ -508,7 +516,7 @@ public final class CardScreen extends Screen {
                 return;
             }
             if (!panel && menu.isOpen() && (menu.active() == CardSettingsMenu.Kind.DIFFICULTY
-                    ? !canEditDifficulty() : !canEditStructure())) {
+                    ? !canEditDifficulty() : !canEditMenu())) {
                 menu.close();
                 clearAndInit();
                 return;
@@ -557,7 +565,7 @@ public final class CardScreen extends Screen {
         if (!panel && menu.isOpen()) {
             CardSettingsMenu.Selection sel = menu.handleClick(
                     mx, my, button, x, y, displayGame(), displaySeats(),
-                    canEditStructure(), canEditDifficulty());
+                    canEditMenu(), canEditDifficulty());
             if (sel.outcome == CardSettingsMenu.Outcome.SELECT_GAME) {
                 applyGameChoice(sel.game, sel.seats);
             } else if (sel.outcome == CardSettingsMenu.Outcome.SELECT_SEATS) {
@@ -877,8 +885,8 @@ public final class CardScreen extends Screen {
                     client.player.getUuid(), mx, my, seatNotice, seatNoticeUntil);
         } else if (modal) {
             renderSubmenu(c, mx, my);
-        } else if (!canEditStructure() && (CardSettingsMenu.gameButtonRect(x, y).contains(mx, my)
-                || CardSettingsMenu.seatButtonRect(x, y).contains(mx, my))) {
+        } else if ((!canEditGame() && CardSettingsMenu.gameButtonRect(x, y).contains(mx, my))
+                || (!canEditStructure() && CardSettingsMenu.seatButtonRect(x, y).contains(mx, my))) {
             c.drawTooltip(textRenderer, label(table.locked() || table.playing() ? "locked_change" : "morphing"), mx, my);
         }
     }

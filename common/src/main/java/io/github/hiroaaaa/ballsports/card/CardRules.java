@@ -114,7 +114,8 @@ public final class CardRules {
         return 4;
     }
 
-    public boolean canSwitch(boolean playing,boolean locked) { return !playing && !locked; }
+    public boolean canChangeGame(boolean playing) { return !playing; }
+    public boolean canSwitch(boolean playing,boolean locked) { return canChangeGame(playing) && !locked; }
 
     boolean selectGame(Game target) {
         int clamped = clampSeats(target, seats);

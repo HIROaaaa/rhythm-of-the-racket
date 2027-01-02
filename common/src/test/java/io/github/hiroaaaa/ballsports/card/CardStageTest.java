@@ -134,7 +134,7 @@ class CardStageTest {
         assertFalse(v.locked());
     }
 
-    @Test void interruptedEscrowRefundsOriginalOwnersOnce() {
+    @Test void interruptedEscrowPreservesCommitmentUntilRemoval() {
         CardVault vault = new CardVault();
         UUID a = UUID.randomUUID(), b = UUID.randomUUID();
         vault.deposit(a,8,2);
@@ -144,11 +144,10 @@ class CardStageTest {
         vault.write(tag);
         CardVault loaded = new CardVault();
         loaded.read(tag);
-        assertFalse(loaded.playing());
+        assertTrue(loaded.playing());
         assertEquals(a,loaded.owner(0));
         Map<UUID,Integer> claims = loaded.refund();
-        assertEquals(8,claims.get(a).intValue());
-        assertEquals(8,claims.get(b).intValue());
+        assertTrue(claims.isEmpty());
         assertTrue(loaded.refund().isEmpty());
         assertFalse(loaded.locked());
     }

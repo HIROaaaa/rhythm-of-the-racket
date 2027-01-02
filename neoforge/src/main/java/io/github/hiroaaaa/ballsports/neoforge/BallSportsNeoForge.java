@@ -18,12 +18,17 @@ public final class BallSportsNeoForge {
 	public BallSportsNeoForge(IEventBus modBus, ModContainer modContainer) {
 		NeoForgePlatformHelper.initModBus(modBus);
 		BallSportsMod.init();
+		WagerTableGuard.register();
 		// Reject the first swing as well as the authoritative BreakEvent at completion.
 		net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.LeftClickBlock.class, event -> {
 			if (event.getAction() != PlayerInteractEvent.LeftClickBlock.Action.START || event.getLevel().isClient) return;
 			var world = event.getLevel();
 			var pos = event.getPos();
 			var state = LoadedBlocks.stateOrAir(world, pos);
+			if (WagerTableGuard.deny(world, pos, state, event.getEntity(), false)) {
+				event.setCanceled(true);
+				return;
+			}
 			if (!(state.getBlock() instanceof MahjongTableBlock || state.getBlock() instanceof MahjongTablePartBlock)) return;
 			if (!MahjongTableBlock.allowMining(world, event.getEntity(), pos, state, LoadedBlocks.entity(world, pos))) {
 				event.setCanceled(true);

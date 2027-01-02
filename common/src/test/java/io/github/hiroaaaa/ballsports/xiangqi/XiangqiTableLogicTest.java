@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.xiangqi;
 
+import io.github.hiroaaaa.ballsports.core.util.TablePartOffset;
+import net.minecraft.util.math.BlockPos;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiMoveEvent;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
@@ -15,6 +17,46 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class XiangqiTableLogicTest {
+    @Test void centerAndEveryRimOffsetShareMiningProtection() {
+        BlockPos center = new BlockPos(16, 64, -16);
+        XiangqiVault vault = new XiangqiVault();
+        assertTrue(vault.deposit(UUID.randomUUID(), 2));
+        assertTrue(vault.start(1));
+        Map<BlockPos, XiangqiVault> tables = java.util.Collections.singletonMap(center, vault);
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+            BlockPos pos = center.add(x, 0, z);
+            BlockPos anchor = pos.equals(center) ? pos : TablePartOffset.center(pos,
+                    x + 1, z + 1);
+            assertTrue(tables.get(anchor).blocksMining(false));
+            assertFalse(tables.get(anchor).blocksMining(true));
+        }
+        assertTrue(vault.refund().isEmpty());
+    }
+
+
+    @Test
+    void lobbyAndLiveRemovalAcrossReload() {
+        UUID id = UUID.randomUUID();
+        XiangqiVault vault = new XiangqiVault();
+        assertTrue(vault.deposit(id, 4));
+        assertFalse(vault.blocksMining(false));
+        assertEquals(4, vault.refund().get(id));
+        assertTrue(vault.refund().isEmpty());
+        assertTrue(vault.deposit(id, 4));
+        assertTrue(vault.start(1));
+        net.minecraft.nbt.NbtCompound saved = new net.minecraft.nbt.NbtCompound();
+        vault.write(saved);
+        vault = new XiangqiVault();
+        vault.read(saved);
+        assertTrue(vault.blocksMining(false));
+        assertFalse(vault.blocksMining(true));
+        assertEquals(0, vault.refundOne(id));
+        assertTrue(vault.refund().isEmpty());
+        assertFalse(vault.locked());
+        assertTrue(vault.deposit(id, 4));
+        assertTrue(vault.start(1));
+        assertTrue(vault.finish(new UUID[]{id, null}, XiangqiSide.BLACK).isEmpty());
+    }
 
     @Test
     void hostAssignmentTransferSwapAndRemoveValidation() {

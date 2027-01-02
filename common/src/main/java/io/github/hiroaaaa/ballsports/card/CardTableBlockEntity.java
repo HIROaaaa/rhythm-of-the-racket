@@ -1308,6 +1308,8 @@ public class CardTableBlockEntity extends BlockEntity {
                     || p.isSpectator() || p.getWorld()!=world;
             boolean detached=!mounted(p) || p.squaredDistanceTo(center)>SEAT_REACH*SEAT_REACH;
             if (!unreachable && !detached) continue;
+            int refund=vault.refundOne(id);
+            if (refund>0) deliver(Collections.singletonMap(id,refund));
             owners[i]=null;
             ready&=~(1<<i);
             itemNet[i]=0;
@@ -1454,6 +1456,12 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private CardBindings bindings() { return CardBindings.get((ServerWorld)world); }
+
+    public boolean blocksMining(boolean creative) { return vault.blocksMining(creative); }
+
+    public boolean hasCommittedStake(UUID player) {
+        return vault.committed() && vault.contains(player);
+    }
 
     void broken() {
         stopTable();
@@ -1698,7 +1706,7 @@ public class CardTableBlockEntity extends BlockEntity {
         UUID id=player.getUuid();
         int seat=seat(id);
         boolean admin=player.hasPermissionLevel(2);
-        boolean wagerActive=rules.wagering() && vault.playing();
+        boolean wagerActive=vault.committed();
         int hostSeat=seatState.host()!=null ? seat(seatState.host()) : -1;
         boolean hostMounted=hostSeat>=0 && mounted(online(hostSeat));
         boolean reqMounted=seat>=0 && mounted(player);
@@ -1717,7 +1725,7 @@ public class CardTableBlockEntity extends BlockEntity {
         stopTable();
         for (ServerPlayerEntity nearby:((ServerWorld)world).getPlayers())
             if (nearby.squaredDistanceTo(Vec3d.ofCenter(pos))<256)
-                nearby.sendMessage(Text.translatable("card.ballsports.stopped",player.getName()),false);
+                nearby.sendMessage(Text.translatable(wagerActive ? "card.ballsports.forfeit" : "card.ballsports.stopped",player.getName()),false);
     }
 
     private void act(ServerPlayerEntity player,int version,int action,int value,int[] indices) {
@@ -1729,11 +1737,20 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         boolean paused=updatePause(false);
         if (action==19) { requestStop(player); return; }
+        if (vault.committed() && (action==0 || action==ACTION_SET_GAME || action==ACTION_SET_SEATS
+                || action==ACTION_SEAT_OP || action==ACTION_SEAT_REMOVE)) {
+            notice(player,"locked_change");
+            return;
+        }
         if (paused) return;
         if (board() && action==24) { airAction(player,action,value); return; }
         if (revision!=version || recover || !playing && progress(0)<1) return;
         int s=seat(player.getUuid());
-        if (!rules.canSwitch(playing,locked) && (action==ACTION_SET_GAME || action==ACTION_SET_SEATS)) { notice(player,"locked_change"); return; }
+        if ((action==ACTION_SET_GAME && !rules.canChangeGame(playing || vault.playing()))
+                || (action==ACTION_SET_SEATS && !rules.canSwitch(playing,locked))) {
+            notice(player,"locked_change");
+            return;
+        }
         if (board() && action!=ACTION_SET_GAME && action!=ACTION_SET_SEATS && action!=ACTION_SEAT_OP && action!=ACTION_SEAT_REMOVE) { airAction(player,action,value); return; }
         if (action==AIR_ACTION) return;
         if (action==0) {
@@ -1890,7 +1907,7 @@ public class CardTableBlockEntity extends BlockEntity {
             return;
         }
         if (action==26 && s>=0 && ready(s) && (isHost(player.getUuid()) || host()==null)) { start(player); return; }
-        if (locked) return;
+        if (locked && action!=ACTION_SET_GAME) return;
         if (!canConfigureTable(player, s)) return;
         if (action >= 10 && action <= 18) {
             ItemStack item = player.getInventory().getStack(action - 10);
@@ -1943,6 +1960,8 @@ public class CardTableBlockEntity extends BlockEntity {
                         break;
                     }
                 }
+                // Only an accepted lobby switch cancels preparations.
+                if (action==ACTION_SET_GAME && locked) cancel();
                 swapping=action==ACTION_SET_GAME;
                 if (swapping) updateBoard();
                 else {
@@ -2028,8 +2047,8 @@ public class CardTableBlockEntity extends BlockEntity {
             round.deck.addAll(shoe);
         }
         shoe.clear();
-        if (!vault.start(rules.wagering()?humans:0)) { cancel(); return; }
         for (int i=0;i<stacks.length;i++) if (!secure(i,round.reserve[i])) { cancel(); return; }
+        if (!vault.start(rules.wagering()?humans:0)) { cancel(); return; }
         if (round instanceof PokerRound) {
             UUID[] ids=new UUID[stacks.length];
             for (int i=0;i<ids.length;i++) ids[i]=occupant(i);

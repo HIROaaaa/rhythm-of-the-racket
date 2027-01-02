@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.TablePartOffset;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRenderType;
 import net.minecraft.block.BlockState;
@@ -42,11 +43,11 @@ public class CardTablePartBlock extends Block {
     }
 
     private static int offsetX(BlockState state) {
-        return state.get(DX) == 4 ? -2 : state.get(DX) - 1;
+        return TablePartOffset.decode(state.get(DX));
     }
 
     private static int offsetZ(BlockState state) {
-        return state.get(DZ) == 4 ? -2 : state.get(DZ) - 1;
+        return TablePartOffset.decode(state.get(DZ));
     }
 
     private static VoxelShape shapeFor(BlockState state) {
@@ -69,9 +70,7 @@ public class CardTablePartBlock extends Block {
     }
 
     public static BlockPos centerPosOf(BlockPos partPos, BlockState state) {
-        int offsetX = state.get(DX) == 4 ? -2 : state.get(DX) - 1;
-        int offsetZ = state.get(DZ) == 4 ? -2 : state.get(DZ) - 1;
-        return partPos.add(-offsetX, 0, -offsetZ);
+        return TablePartOffset.center(partPos, state.get(DX), state.get(DZ));
     }
 
     @Override

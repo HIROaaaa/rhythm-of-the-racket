@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.util.TableEscrow;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -8,20 +9,10 @@ import net.minecraft.nbt.NbtList;
 import net.minecraft.nbt.NbtElement;
 
 /** Single denomination. The table retains the exact component-bearing benchmark. */
-public final class CardVault {
-    private final Map<UUID, Integer> deposits = new LinkedHashMap<>();
-    private boolean playing;
-
-    public boolean locked() { return playing || !deposits.isEmpty(); }
+public final class CardVault extends TableEscrow {
     public boolean playing() { return playing; }
-    public int size() { return deposits.size(); }
-    public boolean contains(UUID id) { return deposits.containsKey(id); }
     public UUID owner(int seat) {
         return seat >= 0 && seat < size() ? deposits.keySet().toArray(new UUID[0])[seat] : null;
-    }
-
-    Map<UUID, Integer> snapshot() {
-        return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(deposits));
     }
 
     boolean deposit(UUID id, int count, int seats) {
@@ -31,17 +22,9 @@ public final class CardVault {
         return true;
     }
 
-    int amount(UUID id) { return deposits.getOrDefault(id,0); }
-
     boolean increase(UUID id,int total) {
         if (!contains(id) || total<amount(id) || total>16384) return false;
         deposits.put(id,total);
-        return true;
-    }
-
-    boolean start(int required) {
-        if (playing || size() != required) return false;
-        playing = true;
         return true;
     }
 
@@ -118,7 +101,7 @@ public final class CardVault {
             if (remainder>0 && share>0) delta+=budget.reward(id,now,share,eligible);
             claims.put(id,principal+(!eligible && delta>0?0:delta));
         }
-        refund();
+        clearLedger();
         return claims;
     }
 
@@ -133,7 +116,7 @@ public final class CardVault {
             balance -= e.getValue();
         }
         if (balance != 0) throw new IllegalArgumentException("Unbalanced pot");
-        refund();
+        clearLedger();
         return result;
     }
 
@@ -143,22 +126,8 @@ public final class CardVault {
         return refund();
     }
 
-    Map<UUID, Integer> refund() {
-        Map<UUID, Integer> claims = new LinkedHashMap<>(deposits);
-        deposits.clear();
-        playing = false;
-        return claims;
-    }
-
-    int refundOne(UUID id) {
-        if (playing || id == null) {
-            return 0;
-        }
-        Integer removed = deposits.remove(id);
-        return removed == null ? 0 : removed;
-    }
-
     void write(NbtCompound tag) {
+        tag.putBoolean("playing", playing);
         NbtList list = new NbtList();
         deposits.forEach((id, count) -> {
             NbtCompound entry = new NbtCompound();
@@ -170,7 +139,7 @@ public final class CardVault {
     }
 
     void read(NbtCompound tag) {
-        refund();
+        clearLedger();
         NbtList list = tag.getList("vault", NbtElement.COMPOUND_TYPE);
         for (int i = 0; i < list.size(); i++) {
             NbtCompound entry = list.getCompound(i);
@@ -178,5 +147,7 @@ public final class CardVault {
             if (entry.containsUuid("owner") && amount>0 && amount<=16384 && size()<8)
                 deposits.put(entry.getUuid("owner"),amount);
         }
+        // A loaded shell may be removed before its first recovery tick.
+        playing = !deposits.isEmpty() && tag.getBoolean("playing");
     }
 }
