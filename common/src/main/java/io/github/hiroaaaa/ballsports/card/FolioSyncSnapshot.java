@@ -191,6 +191,7 @@ public final class FolioSyncSnapshot {
         public final int subjectSeat;
         public final int incoming;
         public final int counterDepth;
+        public final int counterSeat;
         public final long deadlineTick;
         public final int timeoutTotalTicks;
         public final int lastActionSeat;
@@ -206,6 +207,26 @@ public final class FolioSyncSnapshot {
                           int activeSeat, int actorSeat, int phaseOrdinal, int dimensionOrdinal, int weatherOrdinal,
                           int drawPileSize, int discardPileSize, int lastDiscardKind, int lastDiscardOre,
                           int effectKind, int subjectSeat, int incoming, int counterDepth,
+                          long deadlineTick, int timeoutTotalTicks,
+                          int lastActionSeat, long lastActionTick,
+                          int lastDamagedSeat, long lastDamagedTick,
+                          PublicSeat[] seats, List<PublicEvent> recentEvents) {
+            this(stateSeq, active, selecting, weatherEnabled, xpEnchantEnabled,
+                    draftLockedMask, draftTakenMask, resultOrdinal, round, turns,
+                    activeSeat, actorSeat, phaseOrdinal, dimensionOrdinal, weatherOrdinal,
+                    drawPileSize, discardPileSize, lastDiscardKind, lastDiscardOre,
+                    effectKind, subjectSeat, incoming, counterDepth, -1,
+                    deadlineTick, timeoutTotalTicks,
+                    lastActionSeat, lastActionTick, lastDamagedSeat, lastDamagedTick,
+                    seats, recentEvents);
+        }
+
+        public PublicView(int stateSeq, boolean active, boolean selecting,
+                          boolean weatherEnabled, boolean xpEnchantEnabled,
+                          int draftLockedMask, int draftTakenMask, int resultOrdinal, int round, int turns,
+                          int activeSeat, int actorSeat, int phaseOrdinal, int dimensionOrdinal, int weatherOrdinal,
+                          int drawPileSize, int discardPileSize, int lastDiscardKind, int lastDiscardOre,
+                          int effectKind, int subjectSeat, int incoming, int counterDepth, int counterSeat,
                           long deadlineTick, int timeoutTotalTicks,
                           int lastActionSeat, long lastActionTick,
                           int lastDamagedSeat, long lastDamagedTick,
@@ -233,6 +254,7 @@ public final class FolioSyncSnapshot {
             this.subjectSeat = subjectSeat;
             this.incoming = incoming;
             this.counterDepth = counterDepth;
+            this.counterSeat = counterSeat;
             this.deadlineTick = deadlineTick;
             this.timeoutTotalTicks = timeoutTotalTicks;
             this.lastActionSeat = lastActionSeat;
@@ -273,7 +295,7 @@ public final class FolioSyncSnapshot {
             b.put(resultOrdinal).put(round).put(turns);
             b.put(activeSeat).put(actorSeat).put(phaseOrdinal).put(dimensionOrdinal).put(weatherOrdinal);
             b.put(drawPileSize).put(discardPileSize).put(lastDiscardKind).put(lastDiscardOre);
-            b.put(effectKind).put(subjectSeat).put(incoming).put(counterDepth);
+            b.put(effectKind).put(subjectSeat).put(incoming).put(counterDepth).put(counterSeat);
             putLong(b, deadlineTick);
             b.put(timeoutTotalTicks);
             b.put(lastActionSeat);
@@ -326,6 +348,7 @@ public final class FolioSyncSnapshot {
                 int subjectSeat = b.get();
                 int incoming = b.get();
                 int counterDepth = b.get();
+                int counterSeat = b.get();
                 long deadlineTick = getLong(b);
                 int timeoutTotalTicks = b.get();
                 int lastActionSeat = b.get();
@@ -363,7 +386,7 @@ public final class FolioSyncSnapshot {
                         draftLockedMask, draftTakenMask, resultOrd, round, turns,
                         activeSeat, actorSeat, phaseOrd, dimOrd, weatherOrd,
                         drawSize, discardSize, lastDiscKind, lastDiscOre,
-                        effectKind, subjectSeat, incoming, counterDepth,
+                        effectKind, subjectSeat, incoming, counterDepth, counterSeat,
                         deadlineTick, timeoutTotalTicks,
                         lastActionSeat, lastActionTick,
                         lastDamagedSeat, lastDamagedTick,

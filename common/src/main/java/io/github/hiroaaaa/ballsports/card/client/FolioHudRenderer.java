@@ -186,16 +186,16 @@ final class FolioHudRenderer {
         BoardHud.Layout layout = new BoardHud.Layout(sw, sh);
         FolioSyncSnapshot.PublicView pub = table.foliosPublic;
         int me = mc.player == null ? -1 : table.seat(mc.player.getUuid());
-        FolioSyncSnapshot.PrivateView pv = mc.player == null ? null : table.foliosPrivate(mc.player.getUuid());
+        FolioSyncSnapshot.PrivateView pv = (me < 0 || mc.player == null) ? null : table.foliosPrivate(mc.player.getUuid());
         boolean topDown = TableTopDownCamera.isTopDownOrBlending() || TableTopDownCamera.isBoardOverhead(mc);
 
         List<PlaqueHit> plaques = new ArrayList<PlaqueHit>(4);
 
-        // 1. Compact multi-line bottom-left keybind hints
+        // 1. Compact multi-line bottom-left keybind hints (seated players only; spectators have dedicated bar)
         boolean canReopen = !interactivePopup && pv != null && pv.hasWindow();
-        int keyHintTopY = drawCompactKeyHint(mc, c, sw, sh, interactivePopup, canReopen);
+        int keyHintTopY = me >= 0 ? drawCompactKeyHint(mc, c, sw, sh, interactivePopup, canReopen) : sh - 26;
 
-        // 2. Top-center streamlined header + upper-right event feed (ZERO top-left 4-seat HUD!)
+        // 2. Top-center streamlined header + live action ticker (ZERO top-left 4-seat HUD!)
         c.getMatrices().push();
         c.getMatrices().scale(layout.scale, layout.scale, 1.0F);
         if (pub == null) {
@@ -206,9 +206,21 @@ final class FolioHudRenderer {
         }
         drawTopHeader(mc, c, table, layout.top, pub, pv);
         if (!pub.selecting) {
-            drawEventFeed(mc, c, table, layout.feed, pub);
+            drawLiveActionTicker(mc, c, table, layout.top, pub);
         }
         c.getMatrices().pop();
+
+        // Compute screen-space bounding box of the upper-right event feed so overhead plaques avoid colliding with it
+        boolean feedVisible = !pub.selecting && !pub.recentEvents.isEmpty();
+        int feedLogicalW = 176;
+        int feedLogicalX = Math.max(layout.top.x + layout.top.w + 6,
+                Math.round(sw / Math.max(0.25F, layout.scale)) - feedLogicalW - 6);
+        int feedLogicalY = 52;
+        int feedShownCount = feedVisible ? Math.min(5, pub.recentEvents.size()) : 0;
+        int feedLogicalH = feedShownCount * 14 + 4;
+        float feedScreenLeft = feedLogicalX * layout.scale;
+        float feedScreenTop = feedLogicalY * layout.scale;
+        float feedScreenBottom = (feedLogicalY + feedLogicalH) * layout.scale;
 
         // 3. 3D->2D Overhead Floating Compact Seat Plaques (MC vanilla hearts)
         boolean selfShownOverhead = false;
@@ -227,7 +239,8 @@ final class FolioHudRenderer {
             boolean picked = selectedSeat == i;
             boolean hovered = hoveredSeat == i;
             PlaqueHit hit = drawCompactSeatPlaque(mc, c, table, i, pub, pv, me,
-                    sp.sx, sp.sy, pScale, true, targetable, picked, hovered, offensiveAim, false);
+                    sp.sx, sp.sy, pScale, true, targetable, picked, hovered, offensiveAim, false,
+                    feedVisible, feedScreenLeft, feedScreenTop, feedScreenBottom);
             if (hit != null) {
                 plaques.add(hit);
                 if (isSelf) selfShownOverhead = true;
@@ -240,13 +253,23 @@ final class FolioHudRenderer {
             boolean picked = selectedSeat == me;
             boolean hovered = hoveredSeat == me;
             PlaqueHit selfHit = drawCompactSeatPlaque(mc, c, table, me, pub, pv, me,
-                    6.0F, keyHintTopY - 3.0F, 1.0F, false, targetable, picked, hovered, offensiveAim, true);
+                    6.0F, keyHintTopY - 3.0F, 1.0F, false, targetable, picked, hovered, offensiveAim, true,
+                    false, 0.0F, 0.0F, 0.0F);
             if (selfHit != null) {
                 plaques.add(selfHit);
             }
         }
 
-        // 5. Passive resting enlarged first-person handheld fan while observing with free look
+        // 5. Right-side event feed rendered at z = 80 (strictly above overhead seat plaques, below modals & details)
+        if (feedVisible) {
+            c.getMatrices().push();
+            c.getMatrices().translate(0.0F, 0.0F, 80.0F);
+            c.getMatrices().scale(layout.scale, layout.scale, 1.0F);
+            drawEventFeed(mc, c, table, feedLogicalX, feedLogicalY, feedLogicalW, pub);
+            c.getMatrices().pop();
+        }
+
+        // 6. Passive resting enlarged first-person handheld fan while observing with free look
         if (!interactivePopup && me >= 0 && pv != null && !pv.selecting && !pv.hand.isEmpty()) {
             drawPassiveFirstPersonFan(mc, c, sw, sh, pv, delta);
         }
@@ -265,7 +288,9 @@ final class FolioHudRenderer {
                                                    float anchorX, float anchorY, float scale,
                                                    boolean centeredAbove, boolean targetable,
                                                    boolean picked, boolean hovered,
-                                                   boolean offensiveAim, boolean selfCapsule) {
+                                                   boolean offensiveAim, boolean selfCapsule,
+                                                   boolean avoidFeed, float feedLeft,
+                                                   float feedTop, float feedBottom) {
         FolioSyncSnapshot.PublicSeat s = pub.seats[seat];
         boolean isActor = pub.active && !pub.selecting && seat == pub.actorSeat;
         int teamColor = s.team == 0 ? RED_TEAM : BLUE_TEAM;
@@ -309,6 +334,17 @@ final class FolioHudRenderer {
         if (centeredAbove) {
             leftX = MathHelper.clamp(anchorX - drawW * 0.5F, 4.0F, Math.max(4.0F, sw - drawW - 4.0F));
             topY = MathHelper.clamp(anchorY - drawH, 36.0F, Math.max(36.0F, sh - drawH - 22.0F));
+            // Keep right-edge overhead seat plaques from colliding with the upper-right event feed
+            if (avoidFeed && leftX + drawW > feedLeft - 4.0F
+                    && topY < feedBottom + 3.0F && topY + drawH > feedTop - 3.0F) {
+                float shiftLeft = Math.max(4.0F, feedLeft - drawW - 6.0F);
+                float pushDown = Math.min(sh - drawH - 24.0F, feedBottom + 5.0F);
+                if (leftX - shiftLeft <= pushDown - topY + 28.0F && shiftLeft >= 4.0F) {
+                    leftX = shiftLeft;
+                } else {
+                    topY = pushDown;
+                }
+            }
         } else {
             leftX = anchorX;
             topY = Math.max(36.0F, anchorY - drawH);
@@ -816,7 +852,8 @@ final class FolioHudRenderer {
         if (pub.selecting) {
             String header = title + " · " + Text.translatable("folio.ballsports.draft.phase_title").getString();
             drawScaledLine(mc, c, header, x, y, r.w - 12, GOLD);
-            String sub = FolioClient.windowPrompt(pub, pv, table, mc);
+            String sub = pv != null ? FolioClient.windowPrompt(pub, pv, table, mc)
+                    : Text.translatable("folio.ballsports.draft.spectate_wait").getString();
             drawScaledLine(mc, c, sub, x, y + 16, r.w - 42, WHITE);
         } else {
             String dim = FolioClient.dimensionName(pub.dimension());
@@ -837,11 +874,16 @@ final class FolioHudRenderer {
                 status = Text.translatable("folio.ballsports.result." + pub.result().name().toLowerCase(java.util.Locale.ROOT)).getString();
             } else if (pv != null && pv.hasWindow()) {
                 status = FolioClient.windowPrompt(pub, pv, table, mc);
-            } else if (pub.actorSeat >= 0 && pub.actorSeat < 4) {
-                status = Text.translatable("folio.ballsports.waiting_actor",
-                        pub.actorSeat + 1, FolioClient.seatName(table, mc, pub.actorSeat)).getString();
             } else {
-                status = "";
+                String live = FolioClient.liveResolutionText(pub, table, mc);
+                if (!live.isEmpty()) {
+                    status = live;
+                } else if (pub.actorSeat >= 0 && pub.actorSeat < 4) {
+                    status = Text.translatable("folio.ballsports.waiting_actor",
+                            pub.actorSeat + 1, FolioClient.seatName(table, mc, pub.actorSeat)).getString();
+                } else {
+                    status = "";
+                }
             }
             drawScaledLine(mc, c, status, x, y + 16, r.w - 38, WHITE);
         }
@@ -865,25 +907,54 @@ final class FolioHudRenderer {
         }
     }
 
+    private static void drawLiveActionTicker(MinecraftClient mc, DrawContext c, CardTableBlockEntity table,
+                                             BoardHud.Rect topRect, FolioSyncSnapshot.PublicView pub) {
+        if (mc.world == null || !pub.active || pub.lastActionTick < 0L) return;
+        long age = table.pause.time(mc.world.getTime()) - pub.lastActionTick;
+        if (age < 0L || age > 72L) return;
+        FolioSyncSnapshot.PublicEvent latest = io.github.hiroaaaa.ballsports.card.FolioTextFormatter.latestActionBannerEvent(pub);
+        if (latest == null) return;
+        String text = FolioClient.formatEvent(latest, table, mc);
+        if (text.isEmpty()) return;
+
+        int maxW = Math.min(topRect.w, 300);
+        int textW = Math.min(maxW - 14, mc.textRenderer.getWidth(text));
+        int pillW = Math.max(120, textW + 16);
+        int px = topRect.x + (topRect.w - pillW) / 2;
+        int py = topRect.y + topRect.h + 3;
+        int accent = latest.eventType == FolioSyncSnapshot.EVT_COUNTER ? 0xFF74D4FF
+                : latest.eventType == FolioSyncSnapshot.EVT_CRAFT ? 0xFF53E3A7
+                : latest.eventType == FolioSyncSnapshot.EVT_RESCUED || latest.eventType == FolioSyncSnapshot.EVT_TOTEM ? 0xFF4BE39E
+                : 0xFFFFD262;
+        c.fill(px - 1, py - 1, px + pillW + 1, py + 14, 0xCC000000 | (accent & 0xFFFFFF));
+        c.fill(px, py, px + pillW, py + 13, 0xDF0B1422);
+        c.fill(px, py, px + 2, py + 13, accent);
+        drawScaledLine(mc, c, text, px + 6, py + 2, pillW - 10, WHITE);
+    }
+
     private static void drawEventFeed(MinecraftClient mc, DrawContext c, CardTableBlockEntity table,
-                                      BoardHud.Rect r, FolioSyncSnapshot.PublicView pub) {
+                                      int fx, int fy, int fw, FolioSyncSnapshot.PublicView pub) {
         List<FolioSyncSnapshot.PublicEvent> events = pub.recentEvents;
         if (events.isEmpty()) return;
-        int lineH = 13;
+        int lineH = 14;
         int shown = Math.min(5, events.size());
-        int startY = 52;
+        int totalH = shown * lineH + 2;
+        c.fill(fx - 1, fy - 1, fx + fw + 1, fy + totalH + 1, 0xAA3A5068);
+        c.fill(fx, fy, fx + fw, fy + totalH, 0xDD09111E);
+        int startY = fy + 2;
         for (int i = events.size() - shown; i < events.size(); i++) {
             FolioSyncSnapshot.PublicEvent ev = events.get(i);
             String line = FolioClient.formatEvent(ev, table, mc);
             if (line.isEmpty()) continue;
-            c.fill(r.x, startY, r.x + r.w, startY + lineH - 1, 0xA80C1524);
+            c.fill(fx + 1, startY, fx + fw - 1, startY + lineH - 2, 0xCC0F1A2C);
             int accent = ev.eventType == FolioSyncSnapshot.EVT_DAMAGE || ev.eventType == FolioSyncSnapshot.EVT_DEATH
                     ? 0xFFE65A5A : ev.eventType == FolioSyncSnapshot.EVT_HEAL || ev.eventType == FolioSyncSnapshot.EVT_RESCUED
                     || ev.eventType == FolioSyncSnapshot.EVT_TOTEM
                     ? 0xFF4BE39E : ev.eventType == FolioSyncSnapshot.EVT_WEATHER
-                    ? 0xFF70E6FF : 0xFFDAA952;
-            c.fill(r.x, startY, r.x + 2, startY + lineH - 1, accent);
-            drawScaledLine(mc, c, line, r.x + 5, startY + 2, r.w - 8, WHITE);
+                    ? 0xFF70E6FF : ev.eventType == FolioSyncSnapshot.EVT_CRAFT
+                    ? 0xFF53E3A7 : 0xFFDAA952;
+            c.fill(fx + 1, startY, fx + 3, startY + lineH - 2, accent);
+            drawScaledLine(mc, c, line, fx + 6, startY + 2, fw - 9, WHITE);
             startY += lineH;
         }
     }

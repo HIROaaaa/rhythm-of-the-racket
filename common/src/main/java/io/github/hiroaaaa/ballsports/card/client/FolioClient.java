@@ -262,6 +262,10 @@ public final class FolioClient {
     static String seatName(CardTableBlockEntity table, MinecraftClient mc, int seat) {
         if (seat < 0 || seat >= 4) return "?";
         if (table.virtualAiSeat(seat)) {
+            FolioSyncSnapshot.PublicView pub = table.foliosPublic;
+            if (pub != null && !pub.selecting && pub.seats[seat].trait() != MatchConfig.Trait.NONE) {
+                return traitName(pub.seats[seat].trait());
+            }
             return Text.translatable("ballsports.virtual_ai.name", seat + 1).getString();
         }
         if (table.maidSeat(seat)) {
@@ -271,6 +275,11 @@ public final class FolioClient {
         PlayerEntity player = id == null || mc.world == null ? null : mc.world.getPlayerByUuid(id);
         return player == null ? Text.translatable("ballsports.virtual_ai.name", seat + 1).getString()
                 : player.getName().getString();
+    }
+
+    static String seatLabel(CardTableBlockEntity table, MinecraftClient mc, int seat) {
+        if (seat < 0 || seat >= 4) return "";
+        return "#" + (seat + 1) + " " + seatName(table, mc, seat);
     }
 
     static String cardName(int kindIndex) {
@@ -414,80 +423,42 @@ public final class FolioClient {
 
     static String windowPrompt(FolioSyncSnapshot.PublicView pub, FolioSyncSnapshot.PrivateView pv,
                                CardTableBlockEntity table, MinecraftClient mc) {
-        if (pv == null) return "";
-        if (pv.selecting) {
-            return Text.translatable(pv.draftSelectedOrdinal < 0
-                    ? "folio.ballsports.draft.header_pick" : "folio.ballsports.draft.header_wait").getString();
-        }
-        if (pv.window() == null) return "";
-        ResolverStack.Window w = pv.window();
-        String key = "folio.ballsports.window." + w.name().toLowerCase(Locale.ROOT);
-        String targetStr = pv.target >= 0 && pv.target < 4 ? ("#" + (pv.target + 1) + " " + seatName(table, mc, pv.target)) : "";
-        String effStr = pub != null && pub.effectKind >= 0 ? cardName(pub.effectKind) : "";
-        if (w == ResolverStack.Window.MILK) {
-            return Text.translatable(key, effStr, pub == null ? 0 : pub.counterDepth).getString();
-        }
-        if (w == ResolverStack.Window.RESCUE || w == ResolverStack.Window.GUARD
-                || w == ResolverStack.Window.FOLLOW_UP || w == ResolverStack.Window.TRADE
-                || w == ResolverStack.Window.OFFER) {
-            return Text.translatable(key, targetStr).getString();
-        }
-        if (w == ResolverStack.Window.PLAY) {
-            return Text.translatable(key, pv.remaining, pv.cap).getString();
-        }
-        return Text.translatable(key).getString();
+        io.github.hiroaaaa.ballsports.card.FolioTextFormatter.Spec spec =
+                io.github.hiroaaaa.ballsports.card.FolioTextFormatter.windowPrompt(
+                        pub, pv,
+                        seat -> seatLabel(table, mc, seat),
+                        FolioClient::cardName);
+        return spec == null ? "" : Text.translatable(spec.key, spec.args).getString();
+    }
+
+    static String liveResolutionText(FolioSyncSnapshot.PublicView pub, CardTableBlockEntity table, MinecraftClient mc) {
+        io.github.hiroaaaa.ballsports.card.FolioTextFormatter.Spec spec =
+                io.github.hiroaaaa.ballsports.card.FolioTextFormatter.liveResolution(
+                        pub,
+                        seat -> seatLabel(table, mc, seat),
+                        FolioClient::cardName);
+        return spec == null ? "" : Text.translatable(spec.key, spec.args).getString();
     }
 
     static String formatEvent(FolioSyncSnapshot.PublicEvent ev, CardTableBlockEntity table, MinecraftClient mc) {
-        String actor = ev.seat >= 0 && ev.seat < 4 ? ("#" + (ev.seat + 1) + " " + seatName(table, mc, ev.seat)) : "";
-        switch (ev.eventType) {
-            case FolioSyncSnapshot.EVT_USE:
-                return Text.translatable("folio.ballsports.evt.use", actor, cardName(ev.value)).getString();
-            case FolioSyncSnapshot.EVT_DAMAGE:
-                return Text.translatable("folio.ballsports.evt.damage", actor, ev.value).getString();
-            case FolioSyncSnapshot.EVT_HEAL:
-                return Text.translatable("folio.ballsports.evt.heal", actor, ev.value).getString();
-            case FolioSyncSnapshot.EVT_SKILL: {
-                Action.Kind[] all = Action.Kind.values();
-                String s = ev.value >= 0 && ev.value < all.length ? skillName(all[ev.value]) : "";
-                return Text.translatable("folio.ballsports.evt.skill", actor, s).getString();
-            }
-            case FolioSyncSnapshot.EVT_CRAFT: {
-                Card.Ore[] ores = Card.Ore.values();
-                String o = ev.value >= 0 && ev.value < ores.length ? oreName(ores[ev.value]) : "";
-                return Text.translatable("folio.ballsports.evt.craft", actor, o).getString();
-            }
-            case FolioSyncSnapshot.EVT_DIMENSION: {
-                FolioContent.Dimension[] dims = FolioContent.Dimension.values();
-                String d = ev.value >= 0 && ev.value < dims.length ? dimensionName(dims[ev.value]) : "";
-                return Text.translatable("folio.ballsports.evt.dimension", d).getString();
-            }
-            case FolioSyncSnapshot.EVT_DEATH:
-                return Text.translatable("folio.ballsports.evt.death", actor).getString();
-            case FolioSyncSnapshot.EVT_RESCUED:
-                return Text.translatable("folio.ballsports.evt.rescued", actor).getString();
-            case FolioSyncSnapshot.EVT_COUNTER:
-                return Text.translatable("folio.ballsports.evt.counter", actor).getString();
-            case FolioSyncSnapshot.EVT_SHUFFLE:
-                return Text.translatable("folio.ballsports.evt.shuffle", ev.value).getString();
-            case FolioSyncSnapshot.EVT_RESULT: {
-                GameMode.Result[] res = GameMode.Result.values();
-                GameMode.Result r = ev.value >= 0 && ev.value < res.length ? res[ev.value] : GameMode.Result.DRAW;
-                return Text.translatable("folio.ballsports.result." + r.name().toLowerCase(Locale.ROOT)).getString();
-            }
-            case FolioSyncSnapshot.EVT_TIMEOUT:
-                return Text.translatable("folio.ballsports.evt.timeout", actor).getString();
-            case FolioSyncSnapshot.EVT_WEATHER: {
-                FolioContent.Weather[] ws = FolioContent.Weather.values();
-                FolioContent.Weather w = ev.value >= 0 && ev.value < ws.length ? ws[ev.value] : FolioContent.Weather.CLEAR;
-                return Text.translatable("folio.ballsports.evt.weather", weatherIcon(w) + " " + weatherName(w)).getString();
-            }
-            case FolioSyncSnapshot.EVT_XP_ENCHANT:
-                return Text.translatable("folio.ballsports.evt.xp_enchant", actor, xpEnchantName(ev.value)).getString();
-            case FolioSyncSnapshot.EVT_TOTEM:
-                return Text.translatable("folio.ballsports.evt.totem", actor).getString();
-            default:
-                return "";
-        }
+        Action.Kind[] allSkills = Action.Kind.values();
+        Card.Ore[] allOres = Card.Ore.values();
+        FolioContent.Dimension[] allDims = FolioContent.Dimension.values();
+        FolioContent.Weather[] allWeathers = FolioContent.Weather.values();
+        io.github.hiroaaaa.ballsports.card.FolioTextFormatter.Spec spec =
+                io.github.hiroaaaa.ballsports.card.FolioTextFormatter.formatEvent(
+                        ev,
+                        seat -> seatLabel(table, mc, seat),
+                        FolioClient::cardName,
+                        ord -> ord >= 0 && ord < allSkills.length ? skillName(allSkills[ord]) : "",
+                        ord -> ord >= 0 && ord < allOres.length ? oreName(allOres[ord]) : "",
+                        ord -> ord >= 0 && ord < allDims.length ? dimensionName(allDims[ord]) : "",
+                        ord -> {
+                            FolioContent.Weather w = ord >= 0 && ord < allWeathers.length
+                                    ? allWeathers[ord] : FolioContent.Weather.CLEAR;
+                            return weatherIcon(w) + " " + weatherName(w);
+                        },
+                        FolioClient::xpEnchantName);
+        return spec == null ? "" : Text.translatable(spec.key, spec.args).getString();
     }
 }

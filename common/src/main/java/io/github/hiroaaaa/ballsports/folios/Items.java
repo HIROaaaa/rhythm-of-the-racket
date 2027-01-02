@@ -90,7 +90,9 @@ final class Items {
     private void counter(Runnable apply, Runnable cancel) {
         boolean[] cancelled = {false};
         b.counterDepth = 0;
+        b.counterSeat = -1;
         stack.push("item", () -> {
+            b.counterSeat = -1;
             if (cancelled[0]) cancel.run();
             else apply.run();
         });
@@ -109,9 +111,12 @@ final class Items {
                 milk(first, offset + 1, cancelled);
             } else {
                 g.use(response);
+                int prevCounterSeat = b.counterSeat;
                 b.counterDepth++;
+                b.counterSeat = seat;
                 stack.push("milk", () -> {
                     b.counterDepth--;
+                    b.counterSeat = prevCounterSeat;
                     cancelled[0] = !cancelled[0];
                     if (cancelled[0]) g.event("counter", seat, response.card);
                 });

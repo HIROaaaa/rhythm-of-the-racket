@@ -69,6 +69,8 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final Identifier FOLIO_ANIM = BallSportsMod.id("folio_anim");
     /** Reserved channel for future fixed custom maid voice/subtitle bubbles (never used for AI-generated text). */
     public static final Identifier FOLIO_DIALOGUE = BallSportsMod.id("folio_dialogue");
+    /** Authoritative S2C spectator mode sync channel (enter/exit + reason). */
+    public static final Identifier SPECTATE = BallSportsMod.id("card_spectate");
     /** Special kindOrd sentinel on FOLIO_ACTION used to lock a creature during the SELECTING draft phase. */
     public static final int FOLIO_KIND_DRAFT = 250;
     public static final int ACTION_SET_GAME = 100;
@@ -76,14 +78,19 @@ public class CardTableBlockEntity extends BlockEntity {
     public static final int ACTION_SET_DIFFICULTY = 106;
     public static final int ACTION_SEAT_OP = 107;
     public static final int ACTION_SEAT_REMOVE = 108;
+    public static final int ACTION_SPECTATE_LEAVE = 112;
+    private static final Map<UUID, java.lang.ref.WeakReference<CardTableBlockEntity>> ACTIVE_SPECTATORS =
+            new java.util.concurrent.ConcurrentHashMap<UUID, java.lang.ref.WeakReference<CardTableBlockEntity>>();
     /** Seats further than this from the table drop their binding instead of blocking the chairs. */
     public static final double SEAT_REACH = 12.0D;
     public static Consumer<CardTableBlockEntity> openSettings, openGame;
+    public static java.util.function.Predicate<BlockPos> clientSpectating;
     private CardRound round;
     private PokerReads pokerReads=new PokerReads();
     private CardRound.View publicView;
     private final CardSnapshot.Cache snapshots=new CardSnapshot.Cache();
     private final CardSnapshot.Spectators spectatorCards=new CardSnapshot.Spectators();
+    private final CardTableSpectators spectators=new CardTableSpectators();
     private final java.util.Set<ServerPlayerEntity> watchers=new java.util.HashSet<>();
     private UUID viewer;
     private int roundId,ready,absent,dealer;
@@ -116,6 +123,7 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     public CardRound.View spectatorView(UUID local) {
+        if (clientSpectating != null && clientSpectating.test(pos)) return null;
         return spectatorCards.get(revision,seat(local),rules.spectators() && publicView!=null && local.equals(viewer));
     }
     public boolean waitingForHand() { return snapshots.waiting(revision); }
@@ -1049,6 +1057,140 @@ public class CardTableBlockEntity extends BlockEntity {
         }
     }
 
+    public boolean isSpectating(UUID id) { return spectators.contains(id); }
+    public int spectatorCount() { return spectators.count(); }
+
+    void enterSpectate(ServerPlayerEntity player) {
+        if (player == null || !player.isAlive() || player.isSpectator() || recover || !(world instanceof ServerWorld)) {
+            return;
+        }
+        UUID id = player.getUuid();
+        if (seat(id) >= 0) {
+            return;
+        }
+        if (!playing) {
+            notice(player, "spectate_not_running");
+            return;
+        }
+        if (player.getVehicle() != null) {
+            notice(player, "spectate_already_seated");
+            return;
+        }
+        java.lang.ref.WeakReference<CardTableBlockEntity> prevRef = ACTIVE_SPECTATORS.get(id);
+        CardTableBlockEntity prev = prevRef == null ? null : prevRef.get();
+        if (prev != null && prev != this && !prev.isRemoved()) {
+            prev.leaveSpectate(player, CardTableSpectators.REASON_SWITCHED);
+        }
+        if (!spectators.contains(id)) {
+            if (!spectators.add(id, false, true)) return;
+        }
+        ACTIVE_SPECTATORS.put(id, new java.lang.ref.WeakReference<CardTableBlockEntity>(this));
+        watchers.remove(player);
+        // Strictly clear any stale private/open-hand caches on the spectator client before syncing public view.
+        sendPacket(player, new int[0]);
+        BallSportsServices.PLATFORM.sendToPlayer(player, FOLIO_VIEW, buf -> {
+            buf.writeBlockPos(pos);
+            buf.writeInt(revision);
+            buf.writeIntArray(new int[0]);
+        });
+        Packet<ClientPlayPacketListener> pkt = toUpdatePacket();
+        if (pkt != null && player.networkHandler != null) {
+            net.minecraft.server.network.ServerCommonNetworkHandler connection = player.networkHandler;
+            connection.send(pkt, null);
+        }
+        sendSpectateState(player, true, CardTableSpectators.REASON_ENTER);
+    }
+
+    void leaveSpectate(ServerPlayerEntity player, int reason) {
+        if (player == null) return;
+        UUID id = player.getUuid();
+        boolean was = spectators.remove(id);
+        clearGlobalSpectatorRef(id);
+        if (was && !player.isDisconnected()) {
+            sendSpectateState(player, false, reason);
+        }
+    }
+
+    private void removeSpectatorById(UUID id, int reason) {
+        if (id == null) return;
+        boolean was = spectators.remove(id);
+        clearGlobalSpectatorRef(id);
+        if (was && world instanceof ServerWorld) {
+            ServerPlayerEntity p = world.getServer().getPlayerManager().getPlayer(id);
+            if (p != null && !p.isDisconnected()) {
+                sendSpectateState(p, false, reason);
+            }
+        }
+    }
+
+    private void clearAllSpectators(int reason) {
+        List<UUID> removed = spectators.clearAll();
+        if (removed.isEmpty()) return;
+        ServerWorld sw = world instanceof ServerWorld ? (ServerWorld) world : null;
+        for (int i = 0; i < removed.size(); i++) {
+            UUID id = removed.get(i);
+            clearGlobalSpectatorRef(id);
+            if (sw != null) {
+                ServerPlayerEntity p = sw.getServer().getPlayerManager().getPlayer(id);
+                if (p != null && !p.isDisconnected()) {
+                    sendSpectateState(p, false, reason);
+                }
+            }
+        }
+    }
+
+    private void clearGlobalSpectatorRef(UUID id) {
+        java.lang.ref.WeakReference<CardTableBlockEntity> ref = ACTIVE_SPECTATORS.get(id);
+        if (ref != null && (ref.get() == null || ref.get() == this)) {
+            ACTIVE_SPECTATORS.remove(id, ref);
+        }
+    }
+
+    private void sendSpectateState(ServerPlayerEntity player, boolean active, int reason) {
+        BallSportsServices.PLATFORM.sendToPlayer(player, SPECTATE, buf -> {
+            buf.writeBlockPos(pos);
+            buf.writeBoolean(active);
+            buf.writeByte(reason);
+        });
+    }
+
+    private boolean hasFinishedSummary() {
+        if (folios != null) return folios.hasSummary();
+        if (party != null) return party.phase == StarlightParty.WON;
+        if (mono != null) return mono.phase == Monopoly.WON;
+        if (air != null) return air.phase == AirGame.WON;
+        return round != null && round.done();
+    }
+
+    private void tickSpectators(ServerWorld server, long now) {
+        if (spectators.isEmpty()) return;
+        List<UUID> list = spectators.snapshot();
+        for (int i = 0; i < list.size(); i++) {
+            UUID id = list.get(i);
+            ServerPlayerEntity p = server.getServer().getPlayerManager().getPlayer(id);
+            if (p == null || p.isDisconnected()) {
+                spectators.remove(id);
+                clearGlobalSpectatorRef(id);
+                continue;
+            }
+            if (!p.isAlive() || p.isSpectator() || p.getWorld() != server || p.getVehicle() != null
+                    || seat(id) >= 0 || !CardTableSpectators.isWithinRange(p.squaredDistanceTo(Vec3d.ofCenter(pos)))) {
+                leaveSpectate(p, CardTableSpectators.REASON_OUT_OF_RANGE);
+            }
+        }
+        if (spectators.isEmpty()) return;
+        if (playing) {
+            spectators.onMatchActive();
+        } else if (!hasFinishedSummary()) {
+            clearAllSpectators(CardTableSpectators.REASON_TABLE_RESET);
+        } else {
+            spectators.onMatchFinished(now);
+            if (spectators.shouldAutoClearAfterResult(now)) {
+                clearAllSpectators(CardTableSpectators.REASON_MATCH_ENDED);
+            }
+        }
+    }
+
     private void sendFolioView(int seat) {
         if (folios == null || owners[seat] == null) return;
         ServerPlayerEntity player = online(seat);
@@ -1071,6 +1213,7 @@ public class CardTableBlockEntity extends BlockEntity {
         new PokerReads();
         new CardSnapshot.Cache();
         new CardSnapshot.Spectators();
+        new CardTableSpectators();
         new CardVoice.Tracker();
         new MaidNewVoice.Tracker();
         new CardVoiceSubtitle();
@@ -1097,12 +1240,21 @@ public class CardTableBlockEntity extends BlockEntity {
             int[] indices = !direct && action >= 32 && action < 100 ? buf.readIntArray(40) : new int[0];
             server.execute(() -> {
                 World w = player.getWorld();
-                if (!player.isAlive() || player.isSpectator() || !w.isChunkLoaded(pos)
-                        || player.squaredDistanceTo(pos.getX()+.5, pos.getY()+.5, pos.getZ()+.5) > 64) return;
+                if (!player.isAlive() || player.isSpectator() || !w.isChunkLoaded(pos)) return;
+                if (action != ACTION_SPECTATE_LEAVE
+                        && player.squaredDistanceTo(pos.getX()+.5, pos.getY()+.5, pos.getZ()+.5) > 64) return;
                 BlockEntity be = w.getBlockEntity(pos);
                 if (be instanceof CardTableBlockEntity) {
                     CardTableBlockEntity table=(CardTableBlockEntity)be;
                     table.protect(() -> {
+                        if (action == ACTION_SPECTATE_LEAVE) {
+                            table.leaveSpectate(player, CardTableSpectators.REASON_LEFT);
+                            return;
+                        }
+                        if (table.isSpectating(player.getUuid())) {
+                            table.notice(player, "spectate_readonly");
+                            return;
+                        }
                         if (action>=28 && action<=31) {
                             if (!table.recover && (action==28 || version==table.revision))
                                 table.manage(player,action,value,maid);
@@ -1129,6 +1281,10 @@ public class CardTableBlockEntity extends BlockEntity {
                 CardTableBlockEntity table = (CardTableBlockEntity) be;
                 table.protect(() -> {
                     if (table.folios == null || !table.folios.active() || table.pause.paused()) return;
+                    if (table.isSpectating(player.getUuid())) {
+                        table.notice(player, "spectate_readonly");
+                        return;
+                    }
                     int s = table.seat(player.getUuid());
                     if (s < 0 || !table.mounted(player)) return;
                     // Validate against match-scoped stateSeq (NOT table.revision, which bumps on unrelated seat refreshes).
@@ -1355,6 +1511,7 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     private void stopTable() {
+        clearAllSpectators(CardTableSpectators.REASON_TABLE_RESET);
         pause.reset();
         if (party!=null) party.clear();
         if (mono!=null) mono.clear();
@@ -2416,7 +2573,9 @@ public class CardTableBlockEntity extends BlockEntity {
             for (ServerPlayerEntity player:level.getChunkManager().chunkLoadingManager
                     .getPlayersWatchingChunk(new net.minecraft.util.math.ChunkPos(pos))) {
                 // A disconnected or temporarily dismounted participant still owns the seat.
-                if (seat(player.getUuid())>=0 || player.squaredDistanceTo(Vec3d.ofCenter(pos))>24*24) continue;
+                // Active read-only spectators strictly receive public redacted views only, never open hands.
+                if (seat(player.getUuid())>=0 || isSpectating(player.getUuid())
+                        || player.squaredDistanceTo(Vec3d.ofCenter(pos))>24*24) continue;
                 nearby.add(player);
                 if (force || !watchers.contains(player)) {
                     if (data==null) data=CardSnapshot.encode(round.recipient(-1));
@@ -2500,6 +2659,7 @@ public class CardTableBlockEntity extends BlockEntity {
     }
 
     @Override public void markRemoved() {
+        clearAllSpectators(CardTableSpectators.REASON_TABLE_RESET);
         if (pause.paused()) parked.park(this);
         watchers.clear();
         super.markRemoved();
@@ -2515,7 +2675,7 @@ public class CardTableBlockEntity extends BlockEntity {
     private boolean isFullyIdle() {
         return !playing && !locked && !pendingParts && !recover
                 && party == null && mono == null && air == null && folios == null && round == null
-                && morphStartTick < 0 && resultAt < 0 && cues.isEmpty() && hasNoOccupants();
+                && morphStartTick < 0 && resultAt < 0 && cues.isEmpty() && spectators.isEmpty() && hasNoOccupants();
     }
 
     public static void serverTick(World world, BlockPos pos, BlockState state, CardTableBlockEntity table) {
@@ -2530,8 +2690,9 @@ public class CardTableBlockEntity extends BlockEntity {
             return;
         }
         if (table.updatePause(true)) {
-            if (!table.board() && io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 10)) {
-                table.updateWatchers(false);
+            if (io.github.hiroaaaa.ballsports.core.util.ServerAiStagger.isPhaseTick(now, pos, 10)) {
+                table.tickSpectators((ServerWorld) world, now);
+                if (!table.board()) table.updateWatchers(false);
             }
             return;
         }
@@ -2539,6 +2700,7 @@ public class CardTableBlockEntity extends BlockEntity {
         if ((table.firstTick || phase10) && table.refreshSeats()) table.sync();
         if (table.firstTick || (table.pendingParts && phase10)) table.syncShapeState();
         table.firstTick=false;
+        if (phase10) table.tickSpectators((ServerWorld) world, now);
         if (!table.board() && phase10) table.updateWatchers(false);
         if (phase10) table.reconcileMaidSeats((ServerWorld)world);
         if (table.recover) {

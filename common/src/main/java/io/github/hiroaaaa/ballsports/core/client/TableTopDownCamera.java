@@ -9,6 +9,8 @@ import io.github.hiroaaaa.ballsports.card.BoardHud;
 import io.github.hiroaaaa.ballsports.card.CardTableBlock;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
+import io.github.hiroaaaa.ballsports.card.CardTableSpectators;
+import io.github.hiroaaaa.ballsports.card.client.CardSpectatorClient;
 import io.github.hiroaaaa.ballsports.card.client.RoundScreen;
 import io.github.hiroaaaa.ballsports.core.util.TableTopDownMath;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
@@ -106,7 +108,7 @@ public final class TableTopDownCamera {
     }
 
     private static final TableTopDownMath.Drag DRAG = new TableTopDownMath.Drag();
-    private static boolean spectatorOrbit, thirdPersonOrbit;
+    private static boolean spectatorOrbit, spectatorTopDown, thirdPersonOrbit;
     private static net.minecraft.client.option.Perspective perspective;
 
     private static TableTopDownMath.DragMode route(MinecraftClient mc) {
@@ -115,7 +117,7 @@ public final class TableTopDownCamera {
             perspective = current;
             thirdPersonOrbit = spectatorOrbit = false;
         }
-        return DRAG.route(STATE.isEnabled(), current.isFirstPerson(), current.ordinal());
+        return DRAG.route(STATE.isEnabled() || spectatorTopDown || spectatorOrbit, current.isFirstPerson(), current.ordinal());
     }
 
     public static boolean viewKey(MinecraftClient mc, int key, int scan) {
@@ -173,14 +175,14 @@ public final class TableTopDownCamera {
         right=false; dragged=false; travel=0.0D; airX=airY=0;
         ZOOM.reset();
         DRAG.reset();
-        spectatorOrbit = thirdPersonOrbit = false;
+        spectatorOrbit = spectatorTopDown = thirdPersonOrbit = false;
         lastActiveCamPos = lastActiveCamDir = null;
         lastTargetPose = null;
     }
 
     public static void screenClosed() {
         DRAG.release();
-        if (zoomSpectator) resetZoom();
+        if (zoomSpectator && !CardSpectatorClient.isSpectating()) resetZoom();
     }
 
     public static boolean releaseDrag() {
@@ -284,11 +286,11 @@ public final class TableTopDownCamera {
     }
 
     public static boolean isTopDownEnabled() {
-        return STATE.isEnabled();
+        return STATE.isEnabled() || spectatorTopDown;
     }
 
     public static boolean isTopDownOrBlending() {
-        return airExternal() || spectatorOrbit || thirdPersonOrbit || STATE.isEnabled() || STATE.blend() > 0.02F;
+        return airExternal() || spectatorOrbit || spectatorTopDown || thirdPersonOrbit || STATE.isEnabled() || STATE.blend() > 0.02F;
     }
 
     public static boolean isOverheadAimActive(MinecraftClient mc) {
@@ -353,6 +355,22 @@ public final class TableTopDownCamera {
     public static boolean toggle(MinecraftClient mc) {
         syncSession(mc);
         if (!STATE.isSeated()) {
+            if (CardSpectatorClient.isSpectating() && mc != null && mc.player != null) {
+                BlockPos pos = CardSpectatorClient.activePos();
+                if (pos != null && watch(mc, pos, KIND_CARD)) {
+                    spectatorTopDown = !spectatorTopDown;
+                    if (!spectatorTopDown) {
+                        spectatorOrbit = false;
+                        DRAG.reset();
+                    }
+                    route(mc);
+                    if (mc.getSoundManager() != null) {
+                        mc.getSoundManager().play(PositionedSoundInstance.master(
+                                SoundEvents.UI_BUTTON_CLICK, spectatorTopDown ? 1.22F : 0.96F));
+                    }
+                    return true;
+                }
+            }
             return false;
         }
         CardTableBlockEntity seated = AirClient.seated(mc);
@@ -433,7 +451,9 @@ public final class TableTopDownCamera {
     }
 
     private static boolean watch(MinecraftClient mc, BlockPos pos, int kind) {
-        if (mc.player.squaredDistanceTo(Vec3d.ofCenter(pos)) > SPECTATOR_MAX_DIST_SQ) return false;
+        double maxDistSq = (kind == KIND_CARD && CardSpectatorClient.isSpectating(pos))
+                ? CardTableSpectators.MAX_SPECTATE_DIST_SQ : SPECTATOR_MAX_DIST_SQ;
+        if (mc.player.squaredDistanceTo(Vec3d.ofCenter(pos)) > maxDistSq) return false;
         if (!pos.equals(zoomTablePos) || zoomTableKind != kind || !zoomSpectator) {
             resetControls();
             zoomTablePos = pos;
@@ -568,7 +588,7 @@ public final class TableTopDownCamera {
             return new CameraOverride(eye.x,eye.y,eye.z,aim,pitch);
         }
         DRAG.step(dt);
-        STATE.stepBlend(dt, thirdPersonOrbit || spectatorOrbit);
+        STATE.stepBlend(dt, thirdPersonOrbit || spectatorOrbit || spectatorTopDown);
         if (STATE.blend() <= 1.0e-4F || zoomTablePos == null || !mc.world.isChunkLoaded(zoomTablePos)) {
             lastTargetPose = null;
             lastActiveCamPos = lastActiveCamDir = null;
@@ -759,6 +779,9 @@ public final class TableTopDownCamera {
     }
 
     private static boolean isSpectatorSessionValid(MinecraftClient mc, BlockPos center, int kind) {
+        if (kind == KIND_CARD && CardSpectatorClient.isSpectating(center)) {
+            return mc.player.squaredDistanceTo(Vec3d.ofCenter(center)) <= CardTableSpectators.MAX_SPECTATE_DIST_SQ;
+        }
         if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.CardScreen) {
             return kind == KIND_CARD && center.equals(((io.github.hiroaaaa.ballsports.card.client.CardScreen)mc.currentScreen).tablePos())
                     && mc.player.squaredDistanceTo(Vec3d.ofCenter(center)) <= SPECTATOR_MAX_DIST_SQ;

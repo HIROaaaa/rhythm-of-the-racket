@@ -176,6 +176,13 @@ public class CardTableBlock extends BlockWithEntity {
                         table.join((net.minecraft.server.network.ServerPlayerEntity)player,hit.getPos());
                     return ActionResult.SUCCESS;
                 }
+                // During an active match (any of the 10 tabletop games), non-seated players enter read-only spectator mode.
+                if (!seated && table.playing()) {
+                    if (player instanceof net.minecraft.server.network.ServerPlayerEntity) {
+                        table.enterSpectate((net.minecraft.server.network.ServerPlayerEntity) player);
+                    }
+                    return ActionResult.SUCCESS;
+                }
                 if (table.board()) {
                     if (world.isClient && CardTableBlockEntity.openSettings!=null)
                         CardTableBlockEntity.openSettings.accept(table);

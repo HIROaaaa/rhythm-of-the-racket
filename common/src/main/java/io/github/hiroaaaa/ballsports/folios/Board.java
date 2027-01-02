@@ -27,6 +27,7 @@ final class Board {
     FolioContent.Dimension dimension = FolioContent.Dimension.OVERWORLD;
     FolioContent.Weather weather = FolioContent.Weather.CLEAR;
     int active, incoming, counterDepth, subject;
+    int counterSeat = -1;
     FolioId effect;
 
     Board(MatchConfig config, Random random) {

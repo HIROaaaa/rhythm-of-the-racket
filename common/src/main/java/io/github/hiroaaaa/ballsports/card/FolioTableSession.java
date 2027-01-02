@@ -768,10 +768,14 @@ public final class FolioTableSession {
             if (st.alive) aliveMask |= (1 << s);
             voiceArbiter.syncSeatHp(s, st.alive, st.hp);
         }
+        int lastSupplyTarget = -1;
         for (int i = lastLogIndex; i < all.size(); i++) {
             MatchLog.Event ev = all.get(i);
             if (ev.action != null) {
                 scan.lastActionKind = ev.action.kind;
+                if (ev.action.kind == Action.Kind.SUPPLY) {
+                    lastSupplyTarget = ev.action.target;
+                }
             }
             if (ev.action != null && ev.action.kind != Action.Kind.PASS) {
                 scan.nonPassAction = true;
@@ -857,6 +861,10 @@ public final class FolioTableSession {
                     collectSkillKindVoice(scan, ev.seat, skillName);
                 }
             } else if ("detonate".equals(type) || "passive".equals(type) || "ignite".equals(type)) {
+                if (!"ignite".equals(type)) {
+                    pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
+                            FolioSyncSnapshot.EVT_SKILL, ev.seat, Action.Kind.DETONATE.ordinal(), ev.value));
+                }
                 if (collectVoices) {
                     scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_CREEPER));
                 }
@@ -865,10 +873,17 @@ public final class FolioTableSession {
                     scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_SKELETON));
                 }
             } else if ("guard".equals(type) || "punch".equals(type)) {
+                pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
+                        FolioSyncSnapshot.EVT_SKILL, ev.seat,
+                        ("guard".equals(type) ? Action.Kind.GUARD : Action.Kind.PUNCH).ordinal(), ev.value));
                 if (collectVoices) {
                     scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_GOLEM));
                 }
             } else if ("supply".equals(type) || "exchange".equals(type)) {
+                if ("supply".equals(type)) {
+                    pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
+                            FolioSyncSnapshot.EVT_SKILL, ev.seat, Action.Kind.SUPPLY.ordinal(), lastSupplyTarget));
+                }
                 if (collectVoices) {
                     scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_VILLAGER));
                 }
@@ -1110,6 +1125,7 @@ public final class FolioTableSession {
                 base.subject,
                 base.incoming,
                 base.counterDepth,
+                base.counterSeat,
                 deadlineTick,
                 timeoutTotalTicks,
                 lastActionSeat,

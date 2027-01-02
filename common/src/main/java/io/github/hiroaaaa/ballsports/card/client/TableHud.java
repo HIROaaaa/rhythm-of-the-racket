@@ -92,7 +92,7 @@ final class TableHud {
             events();
         }
         c.getMatrices().pop();
-        if (!compactHint.isEmpty()) {
+        if (!compactHint.isEmpty() && !CardSpectatorClient.isSpectating(t.getPos())) {
             int sw = mc.getWindow().getScaledWidth();
             int sh = mc.getWindow().getScaledHeight();
             boolean hl = io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.boardView(mc)

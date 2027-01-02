@@ -47,7 +47,7 @@ public final class PlayerPrivateView {
         }
     }
 
-    public final int seat, active, round, maxHealth, target, remaining, incoming, counterDepth, subject, cap;
+    public final int seat, active, round, maxHealth, target, remaining, incoming, counterDepth, counterSeat, subject, cap;
     public final Phase phase;
     public final ResolverStack.Window window;
     public final List<Card> hand, preview;
@@ -81,6 +81,7 @@ public final class PlayerPrivateView {
         incoming = board.incoming;
         subject = board.subject;
         counterDepth = board.counterDepth;
+        counterSeat = board.counterSeat;
         TurnRules r = board.rules;
         round = r.round;
         cap = r.cap();

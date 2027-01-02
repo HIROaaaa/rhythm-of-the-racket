@@ -45,7 +45,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                                  VertexConsumerProvider buffers, int light, int overlay) {
         net.minecraft.client.MinecraftClient mc=net.minecraft.client.MinecraftClient.getInstance();
         int localSeat=mc.player==null?-1:table.seat(mc.player.getUuid());
-        boolean participant=localSeat>=0;
+        boolean participant=localSeat>=0 || CardSpectatorClient.isSpectating(table.getPos());
         boolean boardMode=table.board() || table.swapping;
         TableRenderCulling.TableKind cullKind=boardMode?TableRenderCulling.TableKind.BOARD_GAME:TableRenderCulling.TableKind.CARD;
         boolean showOverlay=TableRenderCulling.shouldRenderOverlay(table.getPos(),cullKind,participant);

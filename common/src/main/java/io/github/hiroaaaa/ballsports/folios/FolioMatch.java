@@ -203,6 +203,7 @@ public final class FolioMatch {
         b.resolving.clear();
         b.effect = null;
         b.counterDepth = b.incoming = 0;
+        b.counterSeat = -1;
         advanceDimension();
         result = b.mode.evaluate(b.alive);
         event("result/" + result, -1, shuffles);

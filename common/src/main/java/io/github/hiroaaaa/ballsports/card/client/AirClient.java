@@ -56,6 +56,7 @@ public final class AirClient {
         PartyClient.reset();
         TableHud.reset();
         FolioClient.reset();
+        CardSpectatorClient.reset();
     }
 
     public static boolean isInfoKeyActive(MinecraftClient mc) {

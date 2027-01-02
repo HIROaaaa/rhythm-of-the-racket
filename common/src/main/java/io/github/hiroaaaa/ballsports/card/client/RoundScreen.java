@@ -97,6 +97,7 @@ public final class RoundScreen extends Screen {
 
     public static void register() {
         CardScreen.registerRoster();
+        CardSpectatorClient.register();
         BallSportsServices.client().registerEndClientTick(mc->{
             if (mc.player==null || mc.world==null || mc.currentScreen!=null || System.currentTimeMillis()<leavingUntil) return;
             if (!(TableSeatAccess.current(mc) instanceof CardTableBlockEntity)) return;
