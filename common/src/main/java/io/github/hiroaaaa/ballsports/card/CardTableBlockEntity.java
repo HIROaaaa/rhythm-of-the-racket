@@ -898,6 +898,12 @@ public class CardTableBlockEntity extends BlockEntity {
                 now, System.currentTimeMillis(), aiMask, discMask, false, client,
                 FolioHostBridge.provider().timeoutMs());
         if (outcome.changed) {
+            if (folios.match() != null) {
+                String rejected = folios.match().lastRejectedSummary();
+                if (!rejected.isEmpty()) {
+                    BallSportsMod.LOGGER.debug("[ballsports] Spirit Folios LLM team-safety fallback: {}", rejected);
+                }
+            }
             handleFolioOutcome(outcome);
         }
     }
