@@ -23,12 +23,41 @@ import java.util.List;
 public final class MaidVoiceSubtitleOverlay {
     private static final MaidVoiceSubtitleState STATE = new MaidVoiceSubtitleState();
     private static int seq;
+    private static volatile java.util.function.Predicate<MinecraftClient> tabletopOverlayActive;
 
     private static final int SUB_BG = 0x101820;
     private static final int BORDER_GOLD = 0xDAA952;
     private static final int ACCENT_GOLD = 0xFFD86B;
 
     private MaidVoiceSubtitleOverlay() {
+    }
+
+    public static void registerTabletopOverlayActiveCheck(java.util.function.Predicate<MinecraftClient> check) {
+        tabletopOverlayActive = check;
+    }
+
+    public static boolean isTabletopOverlayActive(MinecraftClient mc) {
+        java.util.function.Predicate<MinecraftClient> check = tabletopOverlayActive;
+        return check != null && mc != null && check.test(mc);
+    }
+
+    public static float activeAlpha(MinecraftClient mc, float tickDelta) {
+        if (mc == null || mc.world == null || STATE.translationKey().isEmpty()) {
+            return 0.0F;
+        }
+        return STATE.alpha(mc.world.getTime(), tickDelta);
+    }
+
+    public static int activeSpeakerEntityId() {
+        return STATE.speakerEntityId();
+    }
+
+    public static String activeSpeakerName() {
+        return STATE.speaker();
+    }
+
+    public static String activeTranslationKey() {
+        return STATE.translationKey();
     }
 
     public static void register() {
@@ -43,9 +72,13 @@ public final class MaidVoiceSubtitleOverlay {
                 if (mc.world == null || BallSportsClientSettings.getMaidVoiceFrequency() <= 0) {
                     return;
                 }
+                // Always mirror UI subtitle packets into STATE so open tabletop Screens can render
+                // crisp top-layer overhead bubbles above all cards regardless of 3D bubble mode.
+                if (kind == MaidVoiceSubtitleRouter.KIND_UI_SUBTITLE) {
+                    STATE.push(++seq, speaker, speakerEntityId, key, mc.world.getTime());
+                }
                 Runnable fallback = () -> {
                     if (kind == MaidVoiceSubtitleRouter.KIND_UI_SUBTITLE) {
-                        STATE.push(++seq, speaker, speakerEntityId, key, mc.world.getTime());
                         return;
                     }
                     if (mc.player == null) {
@@ -87,6 +120,15 @@ public final class MaidVoiceSubtitleOverlay {
                               boolean billiardsInStance, boolean holdingSportsControl,
                               boolean volleyActive, int volleyPowerTop) {
         if (ctx == null || mc == null || mc.world == null || mc.player == null || mc.options.hudHidden) {
+            return;
+        }
+        // Tabletop screens (FolioActionScreen / RoundScreen / CardSpectatorScreen) take exclusive
+        // top-layer ownership above cards; outside those screens, MAID_BUBBLE defers to 3D bubbles.
+        if (isTabletopOverlayActive(mc)) {
+            return;
+        }
+        if (BallSportsClientSettings.getMaidDialogueDisplayMode() == MaidDialogueDisplayMode.Mode.MAID_BUBBLE
+                && MaidDialogueDisplayMode.hasBubbleSink()) {
             return;
         }
         long now = mc.world.getTime();

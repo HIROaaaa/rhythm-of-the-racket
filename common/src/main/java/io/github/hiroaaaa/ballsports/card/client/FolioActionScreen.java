@@ -1081,6 +1081,9 @@ public final class FolioActionScreen extends Screen {
                 FolioHudRenderer.drawCreatureDetailOverlay(client, c, width, height, table, pub, hoveredSeat);
             }
         }
+
+        // Topmost maid speech bubble overlay (z = 480, strictly above all cards, drag dock, craft modal & plaques)
+        TabletopBubbleRenderer.renderMaidNewVoice(client, c, table, lastHud, width, height, 34, 24, delta);
     }
 
     private void renderDockedDragAndBezier(DrawContext c, FolioSyncSnapshot.PrivateView pv,

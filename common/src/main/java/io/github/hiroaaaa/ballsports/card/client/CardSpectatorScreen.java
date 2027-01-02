@@ -9,7 +9,6 @@ import io.github.hiroaaaa.ballsports.card.CardRules;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
-import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.client.MinecraftClient;
@@ -19,7 +18,6 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.render.Camera;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
@@ -192,6 +190,15 @@ public final class CardSpectatorScreen extends Screen {
 
         drawSpectatorBanner(c);
         super.render(c, mx, my, delta);
+
+        // Topmost maid speech bubble overlay (z = 480, strictly above all cards, HUD panels & spectator bar)
+        if (table.folios != null) {
+            TabletopBubbleRenderer.renderMaidNewVoice(client, c, table, lastFolioHud, width, height, 34, 48, delta);
+        } else if (table.board()) {
+            TabletopBubbleRenderer.renderMaidNewVoice(client, c, table, null, width, height, 24, 48, delta);
+        } else {
+            TabletopBubbleRenderer.renderCardVoice(client, c, table, width, height, 22, 48, delta);
+        }
     }
 
     private void drawSpectatorBanner(DrawContext c) {
@@ -305,8 +312,6 @@ public final class CardSpectatorScreen extends Screen {
         } else {
             drawCardPublicResult(c, game, pub);
         }
-
-        drawCardVoiceSubtitle(c, delta, railW);
     }
 
     private void drawCardPublicCenter(DrawContext c, CardRules.Game game, CardRound.View pub,
@@ -413,33 +418,6 @@ public final class CardSpectatorScreen extends Screen {
             int sw = textRenderer.getWidth(score);
             c.drawTextWithShadow(textRenderer, score, px + panelW - sw - 8, ry + 4,
                     pub.net[i] < 0 ? 0xFFFF9386 : 0xFF82EDBF);
-        }
-    }
-
-    private void drawCardVoiceSubtitle(DrawContext c, float delta, int railW) {
-        if (!table.rules.voices() || client.world == null) return;
-        io.github.hiroaaaa.ballsports.card.CardVoiceSubtitle sub = table.voiceSubtitle();
-        float alpha = sub.alpha(client.world.getTime(), delta);
-        int a = Math.round(alpha * 255.0F);
-        if (a < 8 || sub.voice() == null) return;
-        Text lineText = Text.translatable("card.ballsports.voice_ui_format",
-                Text.literal(sub.speaker()).formatted(net.minecraft.util.Formatting.GOLD),
-                Text.translatable(sub.voice().translationKey()).formatted(net.minecraft.util.Formatting.WHITE));
-        int maxW = Math.min(256, Math.max(128, width - railW - 28));
-        List<OrderedText> wrapped = textRenderer.wrapLines(lineText, maxW - 14);
-        if (wrapped.isEmpty()) return;
-        int lines = Math.min(2, wrapped.size());
-        int longest = 0;
-        for (int i = 0; i < lines; i++) longest = Math.max(longest, textRenderer.getWidth(wrapped.get(i)));
-        int boxW = Math.min(maxW, Math.max(96, longest + 16));
-        int boxH = 6 + lines * 10 + 4;
-        int boxTop = Math.max(36, height - 56 - boxH);
-        int boxX = Math.max(6, (width - railW - boxW) / 2);
-        c.fill(boxX - 1, boxTop - 1, boxX + boxW + 1, boxTop + boxH + 1, (Math.min(255, Math.round(a * 0.92F)) << 24) | 0xDAA952);
-        c.fill(boxX, boxTop, boxX + boxW, boxTop + boxH, (Math.min(255, Math.round(a * 0.84F)) << 24) | 0x0E1F1E);
-        c.fill(boxX, boxTop, boxX + 2, boxTop + boxH, (a << 24) | 0xFFD86B);
-        for (int i = 0; i < lines; i++) {
-            c.drawTextWithShadow(textRenderer, wrapped.get(i), boxX + 7, boxTop + 5 + i * 10, (a << 24) | 0xFFF6E7);
         }
     }
 

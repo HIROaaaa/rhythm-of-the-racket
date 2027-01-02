@@ -156,8 +156,13 @@ public class CardTableBlockEntity extends BlockEntity {
 
     public CardVoiceSubtitle voiceSubtitle() { return voiceSubtitle; }
     public void receiveVoiceSubtitle(int seq, int seatIndex, String speakerName, CardVoice voice, long nowTick) {
+        receiveVoiceSubtitle(seq, seatIndex, speakerName, voice, nowTick, -1);
+    }
+
+    public void receiveVoiceSubtitle(int seq, int seatIndex, String speakerName, CardVoice voice,
+                                     long nowTick, int speakerEntityId) {
         if (rules.voices() && voice != null) {
-            voiceSubtitle.push(seq, seatIndex, speakerName, voice, nowTick);
+            voiceSubtitle.push(seq, seatIndex, speakerName, voice, nowTick, speakerEntityId);
         }
     }
 
@@ -186,6 +191,7 @@ public class CardTableBlockEntity extends BlockEntity {
         for (int i = 0; i < owners.length; i++) {
             if (owners[i] != null) participants.add(owners[i]);
         }
+        participants.addAll(spectators.snapshot());
         MaidNewVoice.emit((ServerWorld) world, e, voice, boardVoiceTracker, false, true, participants);
     }
 
@@ -601,7 +607,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 }
             }
             sync();
-        } else if (mono.duration()==0 && aiSeat(mono.turn) && now-Math.max(mono.changed,mono.since)>=BoardHud.delay(18,fast))
+        } else if (mono.duration()==0 && aiSeat(mono.turn) && now-Math.max(mono.changed,mono.since)>=BoardHud.delay(26,fast))
             monoMove(mono.choose(rules.maidTier(),java.util.concurrent.ThreadLocalRandom.current()),now);
     }
 
@@ -861,7 +867,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 grantBoardWinAdvancement(air.mask, air.turn, "aeroplane_win");
             }
             sync();
-        } else if (aiSeat(air.turn) && elapsed>=BoardHud.delay(12+rules.maidTier()*3,fast)) {
+        } else if (aiSeat(air.turn) && elapsed>=BoardHud.delay(22+rules.maidTier()*3,fast)) {
             if (air.phase==AirGame.ROLL) air.roll(1+RANDOM.nextInt(6),now);
             else if (air.phase==AirGame.PICK) air.move(air.choose(rules.maidDifficulty(),RANDOM),now);
             else return;
@@ -924,10 +930,11 @@ public class CardTableBlockEntity extends BlockEntity {
         if (maid == null || !maid.isAlive()) {
             return;
         }
-        List<UUID> participants = new ArrayList<UUID>(4);
+        List<UUID> participants = new ArrayList<UUID>(4 + spectators.count());
         for (int i = 0; i < 4 && i < owners.length; i++) {
             if (owners[i] != null) participants.add(owners[i]);
         }
+        participants.addAll(spectators.snapshot());
         if (MaidNewVoice.emit(server, maid, cue.voice, null, false, true, participants)) {
             folios.commitVoice(cue, nowTick);
         }
@@ -2317,8 +2324,9 @@ public class CardTableBlockEntity extends BlockEntity {
         Entity maid=maidId==null?null:server.getEntity(maidId);
         if (maid==null || !maid.isAlive()) return;
         if (!voiceTracker.tryAcquire(event.voice,world.getTime())) return;
-        List<UUID> seatedIds=new ArrayList<UUID>(rules.seats());
+        List<UUID> seatedIds=new ArrayList<UUID>(rules.seats()+spectators.count());
         for (int i=0;i<rules.seats();i++) if (owners[i]!=null) seatedIds.add(owners[i]);
+        seatedIds.addAll(spectators.snapshot());
         int baseCd=event.voice.priority()>=CardVoice.HIGH?CardVoice.HIGH_COOLDOWN_TICKS:CardVoice.NORMAL_COOLDOWN_TICKS;
         Set<UUID> allowed=io.github.hiroaaaa.ballsports.core.match.MaidVoiceFrequency.selectRecipients(
                 server,maid,seatedIds,CardVoice.HEARING_RADIUS,event.voice.priority(),baseCd);
@@ -2336,6 +2344,7 @@ public class CardTableBlockEntity extends BlockEntity {
         }
         int speakerEntityId=maid.getId();
         for (UUID spectatorId:CardVoice.selectSpectatorRecipients(distMap,owners,rules.seats(),CardVoice.HEARING_RADIUS)) {
+            if (spectators.contains(spectatorId)) continue;
             ServerPlayerEntity spectator=byUuid.get(spectatorId);
             if (spectator!=null && !spectator.isDisconnected()) {
                 io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter.sendToPlayer(
@@ -2350,6 +2359,18 @@ public class CardTableBlockEntity extends BlockEntity {
             ServerPlayerEntity seated=online(i);
             if (seated==null || !allowed.contains(seated.getUuid())) continue;
             BallSportsServices.PLATFORM.sendToPlayer(seated,VOICE,buf -> {
+                buf.writeBlockPos(pos);
+                buf.writeInt(seq);
+                buf.writeByte(event.seat);
+                buf.writeString(finalSpeaker);
+                buf.writeByte(event.voice.ordinal());
+                buf.writeInt(speakerEntityId);
+            });
+        }
+        for (UUID specId:spectators.snapshot()) {
+            ServerPlayerEntity specPlayer=byUuid.get(specId);
+            if (specPlayer==null || specPlayer.isDisconnected() || !allowed.contains(specId)) continue;
+            BallSportsServices.PLATFORM.sendToPlayer(specPlayer,VOICE,buf -> {
                 buf.writeBlockPos(pos);
                 buf.writeInt(seq);
                 buf.writeByte(event.seat);
@@ -2426,7 +2447,9 @@ public class CardTableBlockEntity extends BlockEntity {
             if (resetClock) {
                 deadline=world.getTime()+600;
                 thinkAt=world.getTime()+rules.speed().delay(RANDOM);
-            } else if (thinkAt<=world.getTime()) thinkAt=world.getTime()+CardDisplay.PREVIEW;
+            } else if (thinkAt<=world.getTime()) {
+                thinkAt=world.getTime()+Math.max(CardDisplay.PREVIEW,rules.speed().min/2);
+            }
             catcher=-1;
             jumper=-1;
             if (round instanceof UnoRound) {
@@ -2436,7 +2459,7 @@ public class CardTableBlockEntity extends BlockEntity {
                         int i=(round.actor()+j)%rules.seats();
                         if (aiSeat(i) && round.legal(i).contains(CardRound.Action.CATCH) && CardAi.catches(rules.maidTier(),RANDOM)) {
                             catcher=i;
-                            catchAt=world.getTime()+18;
+                            catchAt=world.getTime()+28;
                             break;
                         }
                     }
@@ -2446,7 +2469,7 @@ public class CardTableBlockEntity extends BlockEntity {
                         int i=(round.actor()+j)%rules.seats();
                         if (aiSeat(i) && round.legal(i).contains(CardRound.Action.JUMP) && CardAi.jumps(rules.maidTier(),RANDOM)) {
                             jumper=i;
-                            jumpAt=world.getTime()+14;
+                            jumpAt=world.getTime()+24;
                             break;
                         }
                     }

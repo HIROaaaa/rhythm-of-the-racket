@@ -94,24 +94,27 @@ class FolioPhase3BTest {
         FolioTableSession session = new FolioTableSession();
         // Verify exact tick buckets across all 3 speed presets (normal real-game mode)
         session.settings.setAiPace(FolioTableSettings.AiPace.STANDARD);
-        assertEquals(28, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PLAY_OR_SKILL, false));
-        assertEquals(20, session.computeAiDelayTicks(FolioTableSession.PaceCategory.RESPONSE, false));
-        assertEquals(14, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PHASE_OR_END, false));
+        assertEquals(52, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PLAY_OR_SKILL, false));
+        assertEquals(36, session.computeAiDelayTicks(FolioTableSession.PaceCategory.RESPONSE, false));
+        assertEquals(28, session.computeAiDelayTicks(FolioTableSession.PaceCategory.TURN_START, false));
+        assertEquals(26, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PHASE_OR_END, false));
 
         session.settings.setAiPace(FolioTableSettings.AiPace.RELAXED);
-        assertEquals(38, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PLAY_OR_SKILL, false));
-        assertEquals(27, session.computeAiDelayTicks(FolioTableSession.PaceCategory.RESPONSE, false));
-        assertEquals(19, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PHASE_OR_END, false));
+        assertEquals(70, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PLAY_OR_SKILL, false));
+        assertEquals(49, session.computeAiDelayTicks(FolioTableSession.PaceCategory.RESPONSE, false));
+        assertEquals(38, session.computeAiDelayTicks(FolioTableSession.PaceCategory.TURN_START, false));
+        assertEquals(35, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PHASE_OR_END, false));
 
         session.settings.setAiPace(FolioTableSettings.AiPace.BRISK);
-        assertEquals(17, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PLAY_OR_SKILL, false));
-        assertEquals(12, session.computeAiDelayTicks(FolioTableSession.PaceCategory.RESPONSE, false));
-        assertEquals(8, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PHASE_OR_END, false));
+        assertEquals(31, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PLAY_OR_SKILL, false));
+        assertEquals(22, session.computeAiDelayTicks(FolioTableSession.PaceCategory.RESPONSE, false));
+        assertEquals(17, session.computeAiDelayTicks(FolioTableSession.PaceCategory.TURN_START, false));
+        assertEquals(16, session.computeAiDelayTicks(FolioTableSession.PaceCategory.PHASE_OR_END, false));
 
         // Fast mode (headless tests) keeps delays short
         assertTrue(session.computeAiDelayTicks(FolioTableSession.PaceCategory.PLAY_OR_SKILL, true) <= 6);
 
-        // Local BasicAi must strictly wait until aiDelayUntilTick in non-fast mode
+        // Local BasicAi must strictly wait until aiDelayUntilTick in non-fast mode (initial TURN_START = 28 ticks)
         session.settings.setAiPace(FolioTableSettings.AiPace.STANDARD);
         session.settings.setLlmEnabled(false);
         MatchConfig cfg = MatchConfig.standard(
@@ -119,13 +122,13 @@ class FolioPhase3BTest {
                 MatchConfig.Trait.GOLEM, MatchConfig.Trait.VILLAGER);
         session.startWithConfig(2026L, cfg, 100L, false);
         long firstAllowed = session.aiDelayUntilTick();
-        assertEquals(114L, firstAllowed); // initial phase delay = 14 ticks
-        assertFalse(session.tick(113L, 5650L, 0b1111, 0, false, null, 10000).changed,
-                "Local BasicAi must not act before pacing cooldown expires");
-        FolioTableSession.StepOutcome firstStep = session.tick(114L, 5700L, 0b1111, 0, false, null, 10000);
+        assertEquals(128L, firstAllowed); // initial turn-start thinking pause = 28 ticks
+        assertFalse(session.tick(127L, 6350L, 0b1111, 0, false, null, 10000).changed,
+                "Local BasicAi must not act before turn-start thinking pause expires");
+        FolioTableSession.StepOutcome firstStep = session.tick(128L, 6400L, 0b1111, 0, false, null, 10000);
         assertTrue(firstStep.changed);
         long nextAllowed = session.aiDelayUntilTick();
-        assertTrue(nextAllowed >= 114L + 14L, "Post-action cooldown must be >= 14 ticks, got " + (nextAllowed - 114L));
+        assertTrue(nextAllowed >= 128L + 26L, "Post-action cooldown must be >= 26 ticks, got " + (nextAllowed - 128L));
 
         // Async LLM: Case 1 (instant/fast LLM response) must still wait until animation cooldown expires
         FolioTableSession fastLlmSession = new FolioTableSession();
@@ -133,7 +136,7 @@ class FolioPhase3BTest {
         fastLlmSession.settings.setLlmEnabled(true);
         fastLlmSession.startWithConfig(77L, cfg, 200L, false);
         AtomicInteger calls = new AtomicInteger();
-        // Tick 201 (< 214): LLM request is dispatched immediately, completes immediately, but MUST NOT commit until tick 214!
+        // Tick 201 (< 228): LLM request is dispatched immediately, completes immediately, but MUST NOT commit until tick 228!
         assertFalse(fastLlmSession.tick(201L, 10050L, 0b1111, 0, false,
                 prompt -> {
                     calls.incrementAndGet();
@@ -141,20 +144,20 @@ class FolioPhase3BTest {
                 }, 10000).changed);
         assertEquals(1, calls.get(), "Async LLM request should be dispatched without waiting for cooldown");
         assertTrue(fastLlmSession.match().decisionPending());
-        assertFalse(fastLlmSession.tick(213L, 10650L, 0b1111, 0, false, null, 10000).changed);
-        assertTrue(fastLlmSession.tick(214L, 10700L, 0b1111, 0, false, null, 10000).changed,
+        assertFalse(fastLlmSession.tick(227L, 11350L, 0b1111, 0, false, null, 10000).changed);
+        assertTrue(fastLlmSession.tick(228L, 11400L, 0b1111, 0, false, null, 10000).changed,
                 "Fast LLM decision should commit right when minimum pacing tick arrives");
 
-        // Async LLM: Case 2 (slow LLM taking 50 ticks > 14-tick cooldown) commits IMMEDIATELY on completion with ZERO extra delay
+        // Async LLM: Case 2 (slow LLM taking 50 ticks > 28-tick turn-start cooldown) commits IMMEDIATELY on completion with ZERO extra delay
         FolioTableSession slowLlmSession = new FolioTableSession();
         slowLlmSession.settings.setAiPace(FolioTableSettings.AiPace.STANDARD);
         slowLlmSession.settings.setLlmEnabled(true);
         slowLlmSession.startWithConfig(77L, cfg, 300L, false);
         CompletableFuture<String> slowFuture = new CompletableFuture<String>();
         assertFalse(slowLlmSession.tick(301L, 15050L, 0b1111, 0, false, prompt -> slowFuture, 10000).changed);
-        assertFalse(slowLlmSession.tick(340L, 17000L, 0b1111, 0, false, null, 10000).changed);
+        assertFalse(slowLlmSession.tick(350L, 17500L, 0b1111, 0, false, null, 10000).changed);
         slowFuture.complete("{\"actionIndex\":0}");
-        assertTrue(slowLlmSession.tick(341L, 17050L, 0b1111, 0, false, null, 10000).changed,
+        assertTrue(slowLlmSession.tick(351L, 17550L, 0b1111, 0, false, null, 10000).changed,
                 "Slow LLM completing past pacing window must commit immediately without stacking extra delay");
     }
 

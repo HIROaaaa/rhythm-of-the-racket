@@ -55,9 +55,14 @@ public final class FolioTableSession {
 
     /** Minimum server-side AI pacing cadence buckets (ticks at STANDARD 1.0x speed). */
     public enum PaceCategory {
-        PLAY_OR_SKILL(28),
-        RESPONSE(20),
-        PHASE_OR_END(14);
+        /** Normal card plays, creature skills, workbench crafts, and XP enchanting (~2.6s at STANDARD). */
+        PLAY_OR_SKILL(52),
+        /** Response windows: Block, Milk counter, Guard, Rescue, Teleport, Punch, Trade/Offer, or passing a response (~1.8s). */
+        RESPONSE(36),
+        /** Natural thinking pause when an AI seat enters a fresh PLAY turn before playing its first card (~1.4s). */
+        TURN_START(28),
+        /** Turn handoff, end-turn pass, discard, Amethyst arrange, and draft picks (~1.3s). */
+        PHASE_OR_END(26);
 
         public final int standardTicks;
 
@@ -128,6 +133,9 @@ public final class FolioTableSession {
     private long deadlineTick;
     private int timeoutTotalTicks;
     private long aiDelayUntilTick;
+    private int lastTurnStartTurn = -1;
+    private int lastTurnStartSeat = -1;
+    private PaceCategory lastPaceCategory = PaceCategory.PHASE_OR_END;
     private long aiRequestDeadlineMs;
     private ResolverStack.Window pendingDecisionWindow;
     private int lastActionSeat = -1;
@@ -188,11 +196,15 @@ public final class FolioTableSession {
         return aiDelayUntilTick;
     }
 
+    public PaceCategory lastPaceCategory() {
+        return lastPaceCategory;
+    }
+
     /** Computes the AI pacing delay (in ticks) for a given action category under current speed settings. */
     public int computeAiDelayTicks(PaceCategory category, boolean fastMode) {
         int base = category == null ? PaceCategory.PLAY_OR_SKILL.standardTicks : category.standardTicks;
         int scaled = settings.aiPace().scaleTicks(base);
-        return fastMode ? Math.max(1, (scaled + 5) / 6) : scaled;
+        return fastMode ? Math.max(1, (scaled + 9) / 10) : scaled;
     }
 
     /**
@@ -217,6 +229,9 @@ public final class FolioTableSession {
         disconnectedTicks = 0;
         aiRequestDeadlineMs = 0L;
         pendingDecisionWindow = null;
+        lastTurnStartTurn = -1;
+        lastTurnStartSeat = -1;
+        lastPaceCategory = PaceCategory.PHASE_OR_END;
 
         int choicesPerSeat = settings.draftChoices();
         if (choicesPerSeat <= 2) {
@@ -274,12 +289,25 @@ public final class FolioTableSession {
         disconnectedTicks = 0;
         aiRequestDeadlineMs = 0L;
         pendingDecisionWindow = null;
+        lastTurnStartTurn = -1;
+        lastTurnStartSeat = -1;
+        lastPaceCategory = PaceCategory.PHASE_OR_END;
         timeoutTotalTicks = settings.responseTimeoutTicks();
         deadlineTick = nowTick + timeoutTotalTicks;
-        aiDelayUntilTick = nowTick + computeAiDelayTicks(PaceCategory.PHASE_OR_END, fastMode);
         pendingDecisionWindow = null;
         autoSkipTrivialResponses(aiSeatMask);
         drainPublicEvents(false);
+        lastTurnStartTurn = -1;
+        lastTurnStartSeat = -1;
+        if (match != null && match.result() == GameMode.Result.PLAYING) {
+            int initActor = match.actor();
+            if (initActor >= 0 && initActor < 4 && match.view(initActor).window == ResolverStack.Window.PLAY) {
+                lastTurnStartTurn = match.turns();
+                lastTurnStartSeat = initActor;
+            }
+        }
+        lastPaceCategory = PaceCategory.TURN_START;
+        aiDelayUntilTick = nowTick + computeAiDelayTicks(PaceCategory.TURN_START, fastMode);
         stateSeq++;
     }
 
@@ -296,6 +324,9 @@ public final class FolioTableSession {
         voiceArbiter.reset(false);
         deadlineTick = 0L;
         aiDelayUntilTick = 0L;
+        lastTurnStartTurn = -1;
+        lastTurnStartSeat = -1;
+        lastPaceCategory = PaceCategory.PHASE_OR_END;
         aiRequestDeadlineMs = 0L;
         pendingDecisionWindow = null;
         lastActionSeat = -1;
@@ -356,11 +387,11 @@ public final class FolioTableSession {
             finalizeDraft(nowTick, fastMode, aiSeatMask);
             return new StepOutcome(true, false, seat, 0, SOUND_SKILL, false, Collections.<FolioPlayAnim.Cue>emptyList());
         }
-        // If all remaining unlocked seats are AI seats, let them lock promptly after humans finish.
+        // If all remaining unlocked seats are AI seats, let them lock after one clean draft beat (never tick+0).
         int remaining = 0b1111 & ~draftLockedMask;
         if ((remaining & ~aiSeatMask) == 0) {
             long promptDelay = fastMode ? 1L : computeAiDelayTicks(PaceCategory.PHASE_OR_END, false);
-            aiDelayUntilTick = Math.min(aiDelayUntilTick, nowTick + promptDelay);
+            aiDelayUntilTick = nowTick + promptDelay;
         }
         stateSeq++;
         return new StepOutcome(true, false, seat, 0, SOUND_CARD, false, Collections.<FolioPlayAnim.Cue>emptyList());
@@ -704,7 +735,23 @@ public final class FolioTableSession {
         }
         timeoutTotalTicks = settings.responseTimeoutTicks();
         deadlineTick = nowTick + timeoutTotalTicks;
-        PaceCategory paceCat = classifyPace(windowBefore, scan);
+        ResolverStack.Window nextWindow = null;
+        boolean enteredNewPlayTurn = false;
+        if (match != null && match.result() == GameMode.Result.PLAYING) {
+            int nextActor = match.actor();
+            if (nextActor >= 0 && nextActor < 4) {
+                nextWindow = match.view(nextActor).window;
+                int nextTurn = match.turns();
+                if (nextWindow == ResolverStack.Window.PLAY
+                        && (nextTurn != lastTurnStartTurn || nextActor != lastTurnStartSeat)) {
+                    enteredNewPlayTurn = true;
+                    lastTurnStartTurn = nextTurn;
+                    lastTurnStartSeat = nextActor;
+                }
+            }
+        }
+        PaceCategory paceCat = classifyPace(windowBefore, scan, nextWindow, enteredNewPlayTurn);
+        lastPaceCategory = paceCat;
         aiDelayUntilTick = nowTick + computeAiDelayTicks(paceCat, fastMode);
         aiRequestDeadlineMs = 0L;
         pendingDecisionWindow = null;
@@ -727,16 +774,36 @@ public final class FolioTableSession {
                 scan.animCues, scan.voiceCandidates);
     }
 
-    private static PaceCategory classifyPace(ResolverStack.Window windowBefore, EventScan scan) {
-        if (!scan.nonPassAction || scan.lastActionKind == Action.Kind.PASS
-                || scan.lastActionKind == Action.Kind.DISCARD
-                || scan.lastActionKind == Action.Kind.ARRANGE) {
-            return PaceCategory.PHASE_OR_END;
-        }
-        if (windowBefore != null && windowBefore != ResolverStack.Window.PLAY) {
+    private static PaceCategory classifyPace(ResolverStack.Window windowBefore, EventScan scan,
+                                             ResolverStack.Window nextWindow, boolean enteredNewPlayTurn) {
+        // 1. Entering any interactive response window (Block / Milk / Guard / Rescue / Teleport / etc.)
+        if (nextWindow != null && nextWindow != ResolverStack.Window.PLAY
+                && nextWindow != ResolverStack.Window.DISCARD) {
             return PaceCategory.RESPONSE;
         }
-        return PaceCategory.PLAY_OR_SKILL;
+        boolean wasResponseWindow = windowBefore != null
+                && windowBefore != ResolverStack.Window.PLAY
+                && windowBefore != ResolverStack.Window.DISCARD;
+        // 2. Entering a fresh turn's PLAY phase: enforce natural turn-start thinking pause (or full response beat)
+        if (enteredNewPlayTurn) {
+            return wasResponseWindow ? PaceCategory.RESPONSE : PaceCategory.TURN_START;
+        }
+        // 3. Discard / Amethyst arrange phase transitions
+        if (nextWindow == ResolverStack.Window.DISCARD
+                || scan.lastNonPassActionKind == Action.Kind.DISCARD
+                || scan.lastNonPassActionKind == Action.Kind.ARRANGE) {
+            return PaceCategory.PHASE_OR_END;
+        }
+        // 4. Settling any response window (including PASS inside Block/Milk/Rescue/Guard/Teleport)
+        if (wasResponseWindow) {
+            return PaceCategory.RESPONSE;
+        }
+        // 5. Same-turn card play, creature skill, workbench craft, or XP enchant
+        // (ignores trailing PASS actions inserted by autoSkipTrivialResponses on uncontested items!)
+        if (scan.nonPassAction) {
+            return PaceCategory.PLAY_OR_SKILL;
+        }
+        return PaceCategory.PHASE_OR_END;
     }
 
     private static final class EventScan {
@@ -744,6 +811,7 @@ public final class FolioTableSession {
         int soundCue = SOUND_NONE;
         boolean nonPassAction;
         Action.Kind lastActionKind;
+        Action.Kind lastNonPassActionKind;
         final List<FolioPlayAnim.Cue> animCues = new ArrayList<FolioPlayAnim.Cue>(2);
         final List<FolioVoiceArbiter.Candidate> voiceCandidates = new ArrayList<FolioVoiceArbiter.Candidate>(4);
     }
@@ -779,6 +847,7 @@ public final class FolioTableSession {
             }
             if (ev.action != null && ev.action.kind != Action.Kind.PASS) {
                 scan.nonPassAction = true;
+                scan.lastNonPassActionKind = ev.action.kind;
                 Action act = ev.action;
                 if (act.kind == Action.Kind.PLAY) {
                     Card played = deckIndex.get(act.card);

@@ -20,7 +20,8 @@
 		"YsmPlayerRenderMixin",
 		"YsmIrisBufferMixin",
 		"MaidSoundInstanceMixin",
-		"MaidVoiceEntityAccessor"
+		"MaidVoiceEntityAccessor",
+		"MaidChatBubbleRenderMixin"
 	],
 	"injectors": {
 		"defaultRequire": 0

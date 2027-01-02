@@ -78,6 +78,7 @@ public final class MaidDialogueDisplayMode {
 
 	private static volatile BubbleSink bubbleSink;
 	private static volatile Runnable resetHook;
+	private static volatile java.util.function.IntPredicate tabletopBubbleSuppressor;
 
 	private MaidDialogueDisplayMode() {
 	}
@@ -92,6 +93,24 @@ public final class MaidDialogueDisplayMode {
 
 	public static void registerResetHook(Runnable hook) {
 		resetHook = hook;
+	}
+
+	public static void registerTabletopBubbleSuppressor(java.util.function.IntPredicate suppressor) {
+		tabletopBubbleSuppressor = suppressor;
+	}
+
+	public static void clearTabletopBubbleSuppressor() {
+		tabletopBubbleSuppressor = null;
+	}
+
+	/**
+	 * Returns {@code true} when a tabletop screen ({@code FolioActionScreen}, {@code RoundScreen},
+	 * or {@code CardSpectatorScreen}) is actively rendering this maid's dialogue in its top-layer
+	 * 2D overlay so TLM's lower-layer 3D world chat bubble must be suppressed to prevent ghosting.
+	 */
+	public static boolean isTabletop3DBubbleSuppressed(int maidEntityId) {
+		java.util.function.IntPredicate pred = tabletopBubbleSuppressor;
+		return pred != null && maidEntityId >= 0 && pred.test(maidEntityId);
 	}
 
 	public static void resetBridge() {

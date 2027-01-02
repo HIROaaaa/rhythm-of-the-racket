@@ -98,6 +98,7 @@ public final class RoundScreen extends Screen {
     public static void register() {
         CardScreen.registerRoster();
         CardSpectatorClient.register();
+        TabletopBubbleRenderer.register();
         BallSportsServices.client().registerEndClientTick(mc->{
             if (mc.player==null || mc.world==null || mc.currentScreen!=null || System.currentTimeMillis()<leavingUntil) return;
             if (!(TableSeatAccess.current(mc) instanceof CardTableBlockEntity)) return;
@@ -135,10 +136,13 @@ public final class RoundScreen extends Screen {
                 if (io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.getMaidVoiceFrequency() <= 0) return;
                 if (mc.world!=null && voice!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity) {
                     CardTableBlockEntity be=(CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos);
+                    // Always populate client subtitle state so open tabletop screens render crisp
+                    // top-layer 2D bubbles above cards regardless of 3D bubble preference.
+                    be.receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime(),speakerEntityId);
                     io.github.hiroaaaa.ballsports.core.client.MaidDialogueDisplayMode.tryDispatchClient(
                             speakerEntityId,
                             voice.translationKey(),
-                            () -> be.receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime()));
+                            () -> {});
                 }
             });
         });
@@ -789,47 +793,6 @@ public final class RoundScreen extends Screen {
         if (result) c.getMatrices().pop();
     }
 
-    private void renderVoiceSubtitle(DrawContext c,float delta) {
-        if (!table.rules.voices() || client.world==null) return;
-        CardVoiceSubtitle sub=table.voiceSubtitle();
-        long now=client.world.getTime();
-        float alpha=sub.alpha(now,delta);
-        int a=Math.round(alpha*255f);
-        if (a<8 || sub.voice()==null) return;
-        Text lineText=Text.translatable("card.ballsports.voice_ui_format",
-                Text.literal(sub.speaker()).formatted(net.minecraft.util.Formatting.GOLD),
-                Text.translatable(sub.voice().translationKey()).formatted(net.minecraft.util.Formatting.WHITE));
-        int zoneW=active()?breadth():Math.max(140,width-rail()-8);
-        int maxW=Math.min(256,Math.max(128,zoneW-20));
-        List<net.minecraft.text.OrderedText> wrapped=textRenderer.wrapLines(lineText,maxW-14);
-        if (wrapped.isEmpty()) return;
-        int lines=Math.min(2,wrapped.size());
-        int longest=0;
-        for (int i=0;i<lines;i++) longest=Math.max(longest,textRenderer.getWidth(wrapped.get(i)));
-        int boxW=Math.min(maxW,Math.max(96,longest+16));
-        int boxH=6+lines*10+4;
-        int handTop=count()>0?y(count()/2)-8:height-(active()?76:54);
-        if (seat>=0 && v!=null && seat<v.hands.length && v.hands[seat].length>0
-                && table.rules.layout()==CardLayout.DEALER) {
-            int pointsTop=height-(active()?71:46)-size()*3/2-6;
-            handTop=Math.min(handTop,pointsTop);
-        }
-        int boxBottom=Math.max(36+boxH,handTop-4);
-        int boxTop=boxBottom-boxH;
-        int centerX=active()?breadth()/2:Math.max(boxW/2+6,(width-rail())/2);
-        int boxX=Math.max(6,Math.min(centerX-boxW/2,Math.max(6,width-rail()-boxW-6)));
-        int border=(Math.min(255,Math.round(a*0.92f))<<24)|0xdaa952;
-        int bg=(Math.min(255,Math.round(a*0.84f))<<24)|0x0e1f1e;
-        int accent=(a<<24)|0xffd86b;
-        int textColor=(a<<24)|0xfff6e7;
-        c.fill(boxX-1,boxTop-1,boxX+boxW+1,boxTop+boxH+1,border);
-        c.fill(boxX,boxTop,boxX+boxW,boxTop+boxH,bg);
-        c.fill(boxX,boxTop,boxX+2,boxTop+boxH,accent);
-        for (int i=0;i<lines;i++) {
-            c.drawTextWithShadow(textRenderer,wrapped.get(i),boxX+7,boxTop+5+i*10,textColor);
-        }
-    }
-
     @Override public void render(DrawContext c,int mx,int my,float delta) {
         boolean result=v!=null && v.phase==CardRound.Phase.RESULT;
         pointer();
@@ -965,7 +928,6 @@ public final class RoundScreen extends Screen {
             }
         }
         if (v!=null) ownPoints(c,result && layout.compact);
-        renderVoiceSubtitle(c,delta);
         boolean hot=hovered>=0;
         for (ButtonWidget b:buttons) {
             boolean over=!seatMenu.isOpen() && b.active && b.isMouseOver(mx,my);
@@ -977,6 +939,8 @@ public final class RoundScreen extends Screen {
                     table.rules.seats(),client.player.getUuid(),mx,my,seatNotice,seatNoticeUntil);
         }
         if (seat>=0 || table.playing()) renderViewToggleHint(c);
+        // Topmost maid speech bubble (z = 480, strictly above hand fan, arms, buttons & popups; below virtual cursor z = 500)
+        TabletopBubbleRenderer.renderCardVoice(client,c,table,width,height,22,42,delta);
         if (captured) {
             c.getMatrices().push();
             c.getMatrices().translate(mx,my,500);
