@@ -137,4 +137,37 @@ class FolioGeometryTest {
             }
         }
     }
+
+    @Test
+    void flyingCard3DLayersSeparateFrontRimAndBackAcrossAllScales() {
+        double offset = FolioAnimPlayer.CARD_FACE_OFFSET;
+        assertTrue(offset >= 0.002D && offset <= 0.005D,
+                "Front/back offset must prevent Z-fighting while staying paper-thin, got " + offset);
+
+        float[] scales = {0.05F, 0.45F, 1.0F, 1.54F};
+        for (int i = 0; i < scales.length; i++) {
+            float s = scales[i];
+            // Front transform: scale(s, 1.0F, s)
+            org.joml.Matrix4f frontMat = new org.joml.Matrix4f().scale(s, 1.0F, s);
+            org.joml.Vector3f frontCenter = frontMat.transformPosition(new org.joml.Vector3f(0.0F, (float) offset, 0.0F));
+            org.joml.Vector3f rimCenter = frontMat.transformPosition(new org.joml.Vector3f(0.0F, 0.0F, 0.0F));
+            // Back transform: scale(s, 1.0F, s) followed by rotateZ(PI)
+            org.joml.Matrix4f backMat = new org.joml.Matrix4f(frontMat).rotateZ((float) Math.PI);
+            org.joml.Vector3f backCenter = backMat.transformPosition(new org.joml.Vector3f(0.0F, (float) offset, 0.0F));
+
+            // Strictly ordered along local Y: front (+offset) > rim (0) > back (-offset) independent of scale
+            assertEquals((float) offset, frontCenter.y, 1e-6F, "Front Y must stay constant at scale " + s);
+            assertEquals(0.0F, rimCenter.y, 1e-6F, "Rim Y must stay at center plane 0");
+            assertEquals((float) -offset, backCenter.y, 1e-6F, "Back Y must sit strictly in front of rim on -Y side at scale " + s);
+            assertTrue(backMat.determinant() > 0.0F, "Back matrix must preserve CCW winding (det > 0)");
+
+            // Normal vectors: front faces +Y, back faces -Y (properly culled & lit from opposite sides)
+            org.joml.Matrix3f frontNormalMat = new org.joml.Matrix3f(frontMat).invert().transpose();
+            org.joml.Matrix3f backNormalMat = new org.joml.Matrix3f(backMat).invert().transpose();
+            org.joml.Vector3f nFront = frontNormalMat.transform(new org.joml.Vector3f(0.0F, 1.0F, 0.0F)).normalize();
+            org.joml.Vector3f nBack = backNormalMat.transform(new org.joml.Vector3f(0.0F, 1.0F, 0.0F)).normalize();
+            assertEquals(1.0F, nFront.y, 1e-5F);
+            assertEquals(-1.0F, nBack.y, 1e-5F);
+        }
+    }
 }

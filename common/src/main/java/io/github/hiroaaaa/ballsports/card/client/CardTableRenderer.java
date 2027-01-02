@@ -45,7 +45,13 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         matrices.multiply(RotationAxis.POSITIVE_X.rotation((float)(hand*FAN_PITCH)));
         float size=(float)mix(scale,.65,hand);
         matrices.scale(size,1,size);
-        m.card(game,card,0,0,0);
+        m.texture("grain");
+        m.top(0,0,0,WIDTH+.008,DEPTH+.008,0x28181a);
+        m.texture(CardFaces.path(game,card));
+        m.top(0,.0015,0,WIDTH,DEPTH,0xffffff);
+        matrices.multiply(RotationAxis.POSITIVE_Z.rotation((float)Math.PI));
+        m.texture(CardFaces.path(game,-1));
+        m.top(0,.0015,0,WIDTH,DEPTH,0xffffff);
         matrices.pop();
     }
 

@@ -43,6 +43,8 @@ final class FolioAnimPlayer {
     private static final double MAX_DISTANCE_SQ = 48.0D * 48.0D;
     private static final double CARD_W = CardDisplay.WIDTH;
     private static final double CARD_H = CardDisplay.DEPTH;
+    /** Symmetric half-thickness between center rim (y=0) and front/back faces (+y / -y). */
+    static final double CARD_FACE_OFFSET = 0.0025D;
     private static final int MAX_PARTICLES_PER_CUE = 56;
 
     private static final DustParticleEffect DUST_GOLD = dust(0xFFD86B, 0.82F);
@@ -403,7 +405,7 @@ final class FolioAnimPlayer {
                 break;
             }
             case DIMENSION_SHIFT: {
-                m.textureId(FolioCardTextures.vanilla(io.github.hiroaaaa.ballsports.card.FolioCatalog.DIMENSION));
+                m.textureIdNoCull(FolioCardTextures.vanilla(io.github.hiroaaaa.ballsports.card.FolioCatalog.DIMENSION));
                 m.top(0, 1.19D, 0, 0.38D, 0.38D, 0xFFFFFF);
                 m.texture("grain");
                 int dimOrd = cue.targetMask;
@@ -503,11 +505,20 @@ final class FolioAnimPlayer {
         if (rollRad != 0.0F) {
             m.matrices.multiply(RotationAxis.POSITIVE_Z.rotation(rollRad));
         }
-        m.matrices.scale(scale, scale, scale);
+        // Keep Y scale at 1.0F (matching CardTableRenderer.fly) so the 3-layer depth separation
+        // stays constant in world space across every animation scale without Z-fighting.
+        m.matrices.scale(scale, 1.0F, scale);
+        // 1. Center rim layer (y = 0, NoCull): thin glowing border around both front and back edges.
         m.texture("grain");
-        m.top(0.0D, -0.002D, 0.0D, CARD_W * 1.07D, CARD_H * 1.05D, rimColor);
-        m.textureIdNoCull(tex);
-        m.top(0.0D, 0.001D, 0.0D, CARD_W, CARD_H, 0xFFFFFF);
+        m.top(0.0D, 0.0D, 0.0D, CARD_W * 1.07D, CARD_H * 1.05D, rimColor);
+        // 2. Front face (+Y, backface-culled EntityCutout): crisp untinted card face.
+        m.textureId(tex);
+        m.top(0.0D, CARD_FACE_OFFSET, 0.0D, CARD_W, CARD_H, 0xFFFFFF);
+        // 3. Back face (-Y, rotated 180 deg around Z, backface-culled EntityCutout): genuine deep-green
+        // Eye-of-Ender card back matching handheld fans and the draw pile (never a solid rim block).
+        m.matrices.multiply(RotationAxis.POSITIVE_Z.rotation((float) Math.PI));
+        m.textureId(FolioCardTextures.back());
+        m.top(0.0D, CARD_FACE_OFFSET, 0.0D, CARD_W, CARD_H, 0xFFFFFF);
         m.matrices.pop();
     }
 
