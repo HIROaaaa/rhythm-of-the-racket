@@ -7,7 +7,8 @@ import java.util.*;
 public final class PlayerPrivateView {
     public static final class PublicSeat {
         public final int hp, maxHealth, size, team, charge, coins, rage, vibration, distance, played, xp, enchantShield;
-        public final boolean alive, spent;
+        public final int pendingRedstone;
+        public final boolean alive, spent, pendingPierce;
         public final MatchConfig.Trait trait;
         public final List<Card> status, gear;
 
@@ -25,6 +26,8 @@ public final class PlayerPrivateView {
             enchantShield = s.enchantShield;
             played = board.rules.played[i];
             vibration = board.rules.vibration[i];
+            pendingRedstone = board.rules.pendingRedstone[i];
+            pendingPierce = board.rules.pendingPierce[i];
             alive = board.alive[i];
             spent = s.spent;
             distance = alive && viewer != i && board.alive[viewer] ? board.distance(viewer, i) : 0;

@@ -153,9 +153,10 @@ final class LegalActions {
         for (int x = 0; x < v.hand.size(); x++) {
             for (int y = x + 1; y < v.hand.size(); y++) {
                 Card a = v.hand.get(x), b = v.hand.get(y);
-                for (int i = 0; i < 4; i++) {
+                for (int offset = 0; offset < 4; offset++) {
+                    int i = (me + offset) % 4;
                     if (!v.alive(i)) continue;
-                    if (!v.crafted && a.ore == b.ore && (a.ore == Card.Ore.EMERALD || i == me)) {
+                    if (!v.crafted && a.ore == b.ore) {
                         add(CRAFT, a.instance, i, b.instance, 0);
                     }
                     if (!v.skill && v.trait == WITCH) {

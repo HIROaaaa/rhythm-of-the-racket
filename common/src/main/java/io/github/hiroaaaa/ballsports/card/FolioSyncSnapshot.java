@@ -63,7 +63,7 @@ public final class FolioSyncSnapshot {
     private static final int MAX_ZONES = 32;
     private static final int MAX_HAND = 64;
     private static final int MAX_PREVIEW = 8;
-    private static final int MAX_LEGAL = 512;
+    private static final int MAX_LEGAL = 1024;
     private static final int MAX_EVENTS = 8;
     private static final int MAX_DRAFT = 4;
 

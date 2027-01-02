@@ -78,9 +78,9 @@ public final class BasicAi {
             return critical || self.hp > v.hp(t) || self.hp == self.maxHealth ? 50 : -1;
         }
         if (a.kind == Action.Kind.ARRANGE) {
-            int next = (v.seat + 1) % 4;
+            int next = (v.active + 1) % 4;
             while (!v.alive(next)) next = (next + 1) % 4;
-            boolean myDraw = v.hand.stream().anyMatch(c -> c.is(CHEST) || c.is(PEARL));
+            boolean myDraw = v.seat == v.active && v.hand.stream().anyMatch(c -> c.is(CHEST) || c.is(PEARL));
             int sign = myDraw || v.ally(next) ? 1 : -1;
             int rating = value(card) * 20;
             if (a.option > 0) rating += sign * (value(visible.get(a.other)) - 7) * 2;
@@ -206,23 +206,41 @@ public final class BasicAi {
                 }
                 if (canTrade) return -1;
                 return self.size <= 1 || (friends == 1 && self.size <= 2) ? 10 : -1;
-            case CRAFT:
+            case CRAFT: {
+                if (!friend) return -1;
                 int payment = cost + value(visible.get(a.other));
                 int left = attacks - (c.is(ATTACK) ? 1 : 0) - (visible.get(a.other).is(ATTACK) ? 1 : 0);
+                boolean selfTarget = t == v.seat;
                 switch (c.ore) {
-                    case EMERALD: return friend ? 24 - payment - v.handSize(t) + (t == v.seat ? 4 : 0) : -1;
+                    case EMERALD:
+                        return 24 - payment - v.handSize(t) + (selfTarget ? 4 : 0);
                     case REDSTONE:
-                        if (left > v.remaining) return 34 - payment;
-                        return (v.remaining == 0 ? 16 : 13) - payment;
-                    case LAPIS:
-                        for (int i = 0; i < 4; i++) {
-                            if (!v.ally(i) && v.at(i).has(PLATE) && !self.has(SWORD)
-                                    && v.remaining > 0 && left > 0) return 42 - payment;
+                        if (selfTarget) {
+                            if (left > v.remaining) return 34 - payment;
+                            return (v.remaining == 0 ? 16 : 13) - payment;
                         }
-                        return 13 - payment;
-                    case AMETHYST: return 16 - payment;
+                        return 17 - payment - v.handSize(t);
+                    case LAPIS:
+                        if (selfTarget) {
+                            for (int i = 0; i < 4; i++) {
+                                if (!v.ally(i) && v.at(i).has(PLATE) && !self.has(SWORD)
+                                        && v.remaining > 0 && left > 0) return 42 - payment;
+                            }
+                            return 13 - payment;
+                        }
+                        if (!v.at(t).has(SWORD)) {
+                            for (int i = 0; i < 4; i++) {
+                                if (!v.ally(i) && v.alive(i) && v.at(i).has(PLATE)) {
+                                    return 24 - payment - v.handSize(t);
+                                }
+                            }
+                        }
+                        return 14 - payment - v.handSize(t);
+                    case AMETHYST:
+                        return (selfTarget ? 16 : 15 - v.handSize(t)) - payment;
                     default: throw new IllegalStateException();
                 }
+            }
             case XP_ENCHANT:
                 if (a.option == 1) {
                     boolean hasOffense = (attacks > 0 && v.remaining > 0)
@@ -237,9 +255,9 @@ public final class BasicAi {
                 }
                 return -1;
             case ARRANGE:
-                int next = (v.seat + 1) % 4;
+                int next = (v.active + 1) % 4;
                 while (!v.alive(next)) next = (next + 1) % 4;
-                int priority = v.ally(next) || v.hand.stream().anyMatch(x -> x.is(CHEST)) ? 1 : -1;
+                int priority = v.ally(next) || (v.seat == v.active && v.hand.stream().anyMatch(x -> x.is(CHEST))) ? 1 : -1;
                 return 100 * cost + (a.option == 0 ? 0 : priority * (value(visible.get(a.other)) - 7) + a.option);
             default: throw new IllegalStateException("Unscored action " + a);
         }

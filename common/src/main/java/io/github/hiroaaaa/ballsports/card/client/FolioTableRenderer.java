@@ -133,36 +133,55 @@ final class FolioTableRenderer {
             m.matrices.pop();
         }
 
-        if (snappedSeat >= 0) {
-            net.minecraft.entity.LivingEntity rider = FolioWorldProjector.findSeatedEntity(mc, table, snappedSeat);
-            if (rider != null) {
-                // Undo the table rotation. The model and its bones never participate in the effect.
+        // YSM-safe world-space 3D character rings for all legal targets (intensified on hovered/snapped seat).
+        // Entity models and bones never participate in the highlight.
+        int ringMask = aimMask | (snappedSeat >= 0 && snappedSeat < 4 ? (1 << snappedSeat) : 0);
+        if (ringMask != 0 && mc != null) {
+            boolean firstPerson = mc.options.getPerspective().isFirstPerson()
+                    && !io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.isTopDownOrBlending();
+            float tableYaw = (float) -FolioWorldProjector.tableFacingYaw(table);
+            float camYaw = -mc.gameRenderer.getCamera().getYaw();
+            for (int seat = 0; seat < 4; seat++) {
+                if ((ringMask & (1 << seat)) == 0) continue;
+                net.minecraft.entity.LivingEntity rider = FolioWorldProjector.findSeatedEntity(mc, table, seat);
+                if (rider == null) continue;
+                // Avoid clipping a floating world ring directly in front of the local first-person camera;
+                // self targeting in first-person is highlighted via the bottom-left self capsule and 3D hero card.
+                if (firstPerson && rider == mc.player) continue;
+                boolean locked = seat == snappedSeat || seat == hoveredSeat;
                 m.matrices.push();
-                m.matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -FolioWorldProjector.tableFacingYaw(table)));
+                m.matrices.multiply(RotationAxis.POSITIVE_Y.rotation(tableYaw));
                 m.matrices.translate(rider.prevX + (rider.getX() - rider.prevX) * delta - table.getPos().getX() - 0.5D,
                         rider.prevY + (rider.getY() - rider.prevY) * delta - table.getPos().getY() - FolioWorldProjector.BOARD_LIFT,
                         rider.prevZ + (rider.getZ() - rider.prevZ) * delta - table.getPos().getZ() - 0.5D);
                 // Only the aim rings emit light. Keep the cards at the sampled table light.
                 CardTableRenderer.Mesh glow = new CardTableRenderer.Mesh(m.matrices, m.buffers, 0xF000F0);
                 glow.texture("grain");
-                int color = aimOff ? 0xFF2922 : 0x24FF91;
-                double radius = rider.getWidth() * 0.72D + 0.07D;
+                int color = locked
+                        ? (aimOff ? 0xFF2922 : 0x24FF91)
+                        : (aimOff ? blend(0xB82E2E, 0xFF6A52, pulse) : blend(0x28A070, 0x72FFBC, pulse));
+                double radius = rider.getWidth() * 0.72D + (locked ? 0.08D : 0.05D);
                 // A short seated rider's feet and waist can both be hidden behind the table.
-                double halo = Math.max(1.20D, rider.getHeight()) + 0.48D + pulse * 0.08D;
+                double halo = Math.max(1.20D, rider.getHeight()) + 0.48D + pulse * (locked ? 0.08D : 0.04D);
+                double footBand = locked ? 0.14D : 0.09D;
+                double headBand = locked ? 0.11D : 0.075D;
+                double headThick = locked ? 0.038D : 0.024D;
                 for (int k = 0; k < 32; k++) {
                     double a = k * Math.PI / 16;
                     double b = (k + 1) * Math.PI / 16;
-                    glow.band(a, b, radius, radius, 0, 0.14D, 0.06D, 0.10D, color);
-                    glow.band(a, b, radius, radius, 0, 0.11D, halo, halo + 0.035D, color);
+                    glow.band(a, b, radius, radius, 0, footBand, 0.06D, 0.10D, color);
+                    glow.band(a, b, radius, radius, 0, headBand, halo, halo + headThick, color);
                 }
-                // In a level view the rings are edge-on. Frame the rider without covering the face.
-                m.matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-mc.gameRenderer.getCamera().getYaw()));
-                for (int side = -1; side <= 1; side += 2) {
-                    double edge = side * (radius + 0.08D);
-                    double y = halo - 0.86D;
-                    glow.box(edge, y, 0, 0.025D, 0.50D, 0.025D, color);
-                    glow.box(edge - side * 0.04D, y + 0.50D, 0, 0.105D, 0.025D, 0.025D, color);
-                    glow.box(edge - side * 0.04D, y, 0, 0.105D, 0.025D, 0.025D, color);
+                // Intensified camera-facing lock-on brackets when hovering / snapping onto a valid target.
+                if (locked) {
+                    m.matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(camYaw));
+                    for (int side = -1; side <= 1; side += 2) {
+                        double edge = side * (radius + 0.08D);
+                        double y = halo - 0.86D;
+                        glow.box(edge, y, 0, 0.025D, 0.50D, 0.025D, color);
+                        glow.box(edge - side * 0.04D, y + 0.50D, 0, 0.105D, 0.025D, 0.025D, color);
+                        glow.box(edge - side * 0.04D, y, 0, 0.105D, 0.025D, 0.025D, color);
+                    }
                 }
                 m.matrices.pop();
                 m.current = null;

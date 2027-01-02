@@ -4,6 +4,8 @@ import io.github.hiroaaaa.ballsports.card.CardArmLayout;
 import io.github.hiroaaaa.ballsports.card.CardDisplay;
 import io.github.hiroaaaa.ballsports.card.CardPointer;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
+import io.github.hiroaaaa.ballsports.card.FolioCatalog;
+import io.github.hiroaaaa.ballsports.card.FolioCraftModel;
 import io.github.hiroaaaa.ballsports.card.FolioSyncSnapshot;
 import io.github.hiroaaaa.ballsports.card.SeatExitGuard;
 import io.github.hiroaaaa.ballsports.core.client.TableSeatAccess;
@@ -16,6 +18,7 @@ import io.github.hiroaaaa.ballsports.folios.ResolverStack;
 import io.github.hiroaaaa.ballsports.folios.api.FolioId;
 import io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -104,6 +107,18 @@ public final class FolioActionScreen extends Screen {
     private int dragCardId = -1;
     private int dragSnappedSeat = -1;
 
+    // Visual Workbench Craft popup & confirm-then-target state
+    private final FolioCraftModel craftModel = new FolioCraftModel();
+    private int dragFromCraftSlot = -1;
+    private int craftPanelX, craftPanelY, craftPanelW, craftPanelH;
+    private final HitBox[] craftSlotBoxes = new HitBox[2];
+    private HitBox craftConfirmBox;
+    private HitBox craftCancelBox;
+    private HitBox craftTargetCancelBox;
+    private final List<HitBox> craftRefBoxes = new ArrayList<HitBox>(4);
+    private Card.Ore hoveredCraftRefOre;
+    private FolioSyncSnapshot.CardEntry hoveredCraftSlotCard;
+
     private FolioHudRenderer.HudState lastHud;
     private final List<HitBox> previewHits = new ArrayList<HitBox>();
     private final List<HitBox> draftHits = new ArrayList<HitBox>();
@@ -140,6 +155,7 @@ public final class FolioActionScreen extends Screen {
         firstCost = -1;
         choices.clear();
         arrangeTakeCard = -1;
+        craftModel.cancel();
         cancelDrag();
     }
 
@@ -149,6 +165,7 @@ public final class FolioActionScreen extends Screen {
         pressCardId = -1;
         dragActive = false;
         dragCardId = -1;
+        dragFromCraftSlot = -1;
         dragSnappedSeat = -1;
         dragVelX = 0.0F;
     }
@@ -238,9 +255,15 @@ public final class FolioActionScreen extends Screen {
         }
         if (win == ResolverStack.Window.PLAY) {
             if (pv.hasLegalKind(Action.Kind.CRAFT)) {
-                boolean active = mode == Action.Kind.CRAFT;
+                boolean active = craftModel.isOpen();
                 Text label = Text.literal(active ? "▶ " : "").append(Text.translatable("folio.ballsports.btn.craft"));
-                row.add(makeBtn(label, () -> toggleMode(Action.Kind.CRAFT, pv)));
+                row.add(makeBtn(label, () -> toggleCraftWorkbench(pv)));
+                if (craftModel.isTargeting()) {
+                    row.add(makeBtn(Text.translatable("folio.ballsports.craft.cancel"), () -> {
+                        resetSelection();
+                        clearAndInit();
+                    }));
+                }
             }
             for (Action.Kind skill : ACTIVE_SKILLS) {
                 if (!pv.hasLegalKind(skill)) continue;
@@ -291,6 +314,19 @@ public final class FolioActionScreen extends Screen {
         }
     }
 
+    private void toggleCraftWorkbench(FolioSyncSnapshot.PrivateView pv) {
+        if (craftModel.isOpen()) {
+            resetSelection();
+            clearAndInit();
+            return;
+        }
+        resetSelection();
+        if (pv != null && pv.hasLegalKind(Action.Kind.CRAFT)) {
+            craftModel.open();
+        }
+        clearAndInit();
+    }
+
     private void toggleMode(Action.Kind next, FolioSyncSnapshot.PrivateView pv) {
         if (mode == next && actionsForCard(pv, -1).isEmpty()) {
             resetSelection();
@@ -315,11 +351,11 @@ public final class FolioActionScreen extends Screen {
     }
 
     private boolean hasActiveSubSelection() {
-        return mode != null || firstCost >= 0 || !choices.isEmpty();
+        return mode != null || firstCost >= 0 || !choices.isEmpty() || craftModel.isOpen();
     }
 
     private boolean isTwoCardMode() {
-        return mode == Action.Kind.CRAFT || mode == Action.Kind.BREW || mode == Action.Kind.POISON;
+        return mode == Action.Kind.BREW || mode == Action.Kind.POISON;
     }
 
     private List<Action> actionsForCard(FolioSyncSnapshot.PrivateView pv, int id) {
@@ -340,6 +376,17 @@ public final class FolioActionScreen extends Screen {
     private Set<Integer> legalSelectableCardIds(FolioSyncSnapshot.PrivateView pv) {
         Set<Integer> ids = new LinkedHashSet<Integer>();
         if (pv == null || pv.selecting || pv.window() == ResolverStack.Window.ARRANGE || !choices.isEmpty()) return ids;
+        if (craftModel.isTargeting()) {
+            return ids;
+        }
+        if (craftModel.isPanelOpen()) {
+            for (FolioSyncSnapshot.CardEntry entry : pv.hand) {
+                if (!craftModel.containsCard(entry.instance)) {
+                    ids.add(entry.instance);
+                }
+            }
+            return ids;
+        }
         for (FolioSyncSnapshot.CardEntry entry : pv.hand) {
             if (!actionsForCard(pv, entry.instance).isEmpty()) ids.add(entry.instance);
         }
@@ -561,8 +608,21 @@ public final class FolioActionScreen extends Screen {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    private boolean isInsideCraftPanel(double mx, double my) {
+        return craftModel.isPanelOpen() && craftPanelW > 0 && craftPanelH > 0
+                && mx >= craftPanelX && mx < craftPanelX + craftPanelW
+                && my >= craftPanelY && my < craftPanelY + craftPanelH;
+    }
+
+    private boolean isInsideCraftSlotArea(double mx, double my) {
+        return isInsideCraftPanel(mx, my) && my < craftPanelY + craftPanelH - 36;
+    }
+
     private int hitFanIndex(FolioSyncSnapshot.PrivateView pv, double mx, double my) {
         if (pv == null || pv.selecting || pv.hand.isEmpty() || pv.window() == ResolverStack.Window.ARRANGE) {
+            return -1;
+        }
+        if (craftModel.isTargeting() || isInsideCraftPanel(mx, my)) {
             return -1;
         }
         int n = fanCount(pv.hand.size());
@@ -654,6 +714,100 @@ public final class FolioActionScreen extends Screen {
         }
 
         if (pv != null) {
+            if (craftModel.isTargeting()) {
+                if (button == 1) {
+                    resetSelection();
+                    clearAndInit();
+                    return true;
+                }
+                if (button == 0) {
+                    if (craftTargetCancelBox != null && craftTargetCancelBox.contains(mx, my)) {
+                        resetSelection();
+                        clearAndInit();
+                        return true;
+                    }
+                    int seat = findTargetSeatAt(mx, my, craftModel.legalTargetMask(pv), 6.0F);
+                    if (seat >= 0) {
+                        Action craftAction = craftModel.resolveTarget(pv, seat);
+                        if (craftAction != null) {
+                            submit(craftAction, pv.stateSeq);
+                            return true;
+                        }
+                    }
+                    return !hoveredElement(mx, my).isPresent()
+                            && TableTopDownCamera.beginDrag(client, table.getPos(), TableTopDownCamera.KIND_CARD, true);
+                }
+                return true;
+            }
+            if (craftModel.isPanelOpen()) {
+                if (button == 1) {
+                    for (int s = 0; s < 2; s++) {
+                        if (craftSlotBoxes[s] != null && craftSlotBoxes[s].contains(mx, my)
+                                && craftModel.slotCard(s) >= 0) {
+                            craftModel.removeSlot(s);
+                            cancelDrag();
+                            return true;
+                        }
+                    }
+                    resetSelection();
+                    clearAndInit();
+                    return true;
+                }
+                if (button == 0) {
+                    if (craftConfirmBox != null && craftConfirmBox.contains(mx, my)) {
+                        if (craftModel.isValidPair(pv)) {
+                            Action autoGlobal = craftModel.resolveAutoGlobalAction(pv);
+                            if (autoGlobal != null) {
+                                submit(autoGlobal, pv.stateSeq);
+                                return true;
+                            }
+                            if (craftModel.confirmToTargeting(pv)) {
+                                cancelDrag();
+                                clearAndInit();
+                                return true;
+                            }
+                        }
+                        return true;
+                    }
+                    if (craftCancelBox != null && craftCancelBox.contains(mx, my)) {
+                        resetSelection();
+                        clearAndInit();
+                        return true;
+                    }
+                    for (int s = 0; s < 2; s++) {
+                        if (craftSlotBoxes[s] != null && craftSlotBoxes[s].contains(mx, my)) {
+                            int slotted = craftModel.slotCard(s);
+                            if (slotted >= 0) {
+                                pressCardId = slotted;
+                                dragFromCraftSlot = s;
+                                pressStartX = mx;
+                                pressStartY = my;
+                                dragActive = false;
+                                dragCardId = -1;
+                            }
+                            return true;
+                        }
+                    }
+                    if (isInsideCraftPanel(mx, my)) {
+                        return true;
+                    }
+                    int fanHit = hitFanIndex(pv, mx, my);
+                    if (fanHit >= 0 && fanHit + fanOffset < pv.hand.size()) {
+                        FolioSyncSnapshot.CardEntry entry = pv.hand.get(fanHit + fanOffset);
+                        if (!craftModel.containsCard(entry.instance)) {
+                            pressCardId = entry.instance;
+                            dragFromCraftSlot = -1;
+                            pressStartX = mx;
+                            pressStartY = my;
+                            dragActive = false;
+                            dragCardId = -1;
+                        }
+                        return true;
+                    }
+                }
+                return button == 0 && !hoveredElement(mx, my).isPresent()
+                        && TableTopDownCamera.beginDrag(client, table.getPos(), TableTopDownCamera.KIND_CARD, true);
+            }
             if (button == 1) {
                 if (dragActive || pressCardId >= 0 || skillPress) {
                     resetSelection();
@@ -700,6 +854,17 @@ public final class FolioActionScreen extends Screen {
         dragVelX = MathHelper.clamp((float) dx, -18.0F, 18.0F);
         lastMouseX = mx;
         lastMouseY = my;
+        if (button == 0 && craftModel.isPanelOpen() && pressCardId >= 0) {
+            if (!dragActive && FolioDrop.moved(mx - pressStartX, my - pressStartY)) {
+                FolioSyncSnapshot.PrivateView pv = currentPrivate();
+                if (pv != null && !pv.selecting && lastStateSeq == pv.stateSeq
+                        && FolioCraftModel.findHandCard(pv, pressCardId) != null) {
+                    dragActive = true;
+                    dragCardId = pressCardId;
+                }
+            }
+            return true;
+        }
         if (button == 0 && (pressCardId >= 0 || skillPress)) {
             if (!dragActive && FolioDrop.moved(mx - pressStartX, my - pressStartY)) {
                 FolioSyncSnapshot.PrivateView pv = currentPrivate();
@@ -722,6 +887,26 @@ public final class FolioActionScreen extends Screen {
             setDragging(false);
             TableTopDownCamera.releaseDrag();
             FolioSyncSnapshot.PrivateView pv = currentPrivate();
+            if (craftModel.isPanelOpen()) {
+                if (dragActive && pv != null && !pv.selecting && pv.stateSeq == lastStateSeq
+                        && pv.windowOrdinal == lastWindowOrd) {
+                    int id = dragCardId;
+                    int fromSlot = dragFromCraftSlot;
+                    cancelDrag();
+                    if (craftSlotBoxes[0] != null && craftSlotBoxes[0].contains(mx, my)) {
+                        craftModel.putCard(pv, 0, id);
+                    } else if (craftSlotBoxes[1] != null && craftSlotBoxes[1].contains(mx, my)) {
+                        craftModel.putCard(pv, 1, id);
+                    } else if (fromSlot >= 0) {
+                        craftModel.removeSlot(fromSlot);
+                    } else if (isInsideCraftSlotArea(mx, my)) {
+                        craftModel.putCardAuto(pv, id);
+                    }
+                    return true;
+                }
+                cancelDrag();
+                return true;
+            }
             if (dragActive && pv != null && !pv.selecting && pv.stateSeq == lastStateSeq && pv.windowOrdinal == lastWindowOrd) {
                 int id = dragCardId;
                 List<Action> actions = actionsForCard(pv, id);
@@ -801,12 +986,18 @@ public final class FolioActionScreen extends Screen {
             cancelDrag();
             return;
         }
-        // Only the active drag owns target highlights.
+        craftModel.sanitize(pv);
+
+        // Compute active target highlights (either craft confirm->target mode or active card/skill drag).
         int activeTargetMask = 0;
         boolean activeOffensive = isOffensiveIntent(pv, firstCost, mode);
         boolean dragIsTargeted = false;
         boolean dragIsSelfAoe = false;
-        if (dragActive) {
+        if (craftModel.isTargeting()) {
+            Card.Ore craftOre = craftModel.previewOre(pv);
+            activeTargetMask = craftModel.legalTargetMask(pv);
+            activeOffensive = craftModel.isOffensiveCraft(craftOre);
+        } else if (dragActive && !craftModel.isPanelOpen()) {
             List<Action> dragActions = actionsForCard(pv, dragCardId);
             dragIsSelfAoe = isSelfOrNonTargeted(pv, dragActions);
             dragIsTargeted = !dragIsSelfAoe && !dragActions.isEmpty();
@@ -825,7 +1016,13 @@ public final class FolioActionScreen extends Screen {
                 : FolioWorldProjector.TablePick.NONE;
 
         int hoveredSeat = hoveredPlaque != null ? hoveredPlaque.seat : tablePick.seat;
-        dragSnappedSeat = dragIsTargeted && hitFanIndex(pv, mx, my) < 0 ? findTargetSeatAt(mx, my, activeTargetMask, 4.0F) : -1;
+        if (craftModel.isTargeting()) {
+            dragSnappedSeat = findTargetSeatAt(mx, my, activeTargetMask, 6.0F);
+            if (hoveredSeat < 0) hoveredSeat = dragSnappedSeat;
+        } else {
+            dragSnappedSeat = dragIsTargeted && hitFanIndex(pv, mx, my) < 0
+                    ? findTargetSeatAt(mx, my, activeTargetMask, 4.0F) : -1;
+        }
 
         FolioClient.updateAimHighlight(table.getPos(), activeTargetMask, activeOffensive,
                 dragSnappedSeat, hoveredSeat);
@@ -836,6 +1033,14 @@ public final class FolioActionScreen extends Screen {
 
         previewHits.clear();
         draftHits.clear();
+        craftRefBoxes.clear();
+        craftSlotBoxes[0] = null;
+        craftSlotBoxes[1] = null;
+        craftConfirmBox = null;
+        craftCancelBox = null;
+        craftTargetCancelBox = null;
+        hoveredCraftRefOre = null;
+        hoveredCraftSlotCard = null;
         FolioSyncSnapshot.CardEntry hoveredCard = null;
 
         if (pv != null) {
@@ -846,8 +1051,15 @@ public final class FolioActionScreen extends Screen {
             } else {
                 hoveredCard = renderSpringFan(c, pv, mx, my, delta, dt, dragIsTargeted, dragIsSelfAoe);
 
-                // Glowing Bezier aiming arrow for dragged targeted cards
-                if (dragActive && dragIsTargeted) {
+                if (craftModel.isPanelOpen()) {
+                    renderCraftWorkbenchPanel(c, pv, mx, my);
+                    if (dragActive) {
+                        renderCraftDraggedCard(c, pv, mx, my);
+                    }
+                } else if (craftModel.isTargeting()) {
+                    renderCraftTargetBadgeAndBezier(c, pv, mx, my, activeTargetMask, activeOffensive);
+                } else if (dragActive && dragIsTargeted) {
+                    // Glowing Bezier aiming arrow for dragged targeted cards
                     renderDockedDragAndBezier(c, pv, mx, my, activeTargetMask, activeOffensive);
                 }
             }
@@ -857,7 +1069,11 @@ public final class FolioActionScreen extends Screen {
 
         // Top-layer bottom-right detail overlay (z = 450, strictly above right picking arm & widgets)
         if (!dragActive) {
-            if (hoveredCard != null) {
+            if (hoveredCraftRefOre != null) {
+                FolioHudRenderer.drawCraftRecipeOverlay(client, c, width, height, hoveredCraftRefOre);
+            } else if (hoveredCraftSlotCard != null) {
+                FolioHudRenderer.drawCardDetailOverlay(client, c, width, height, hoveredCraftSlotCard);
+            } else if (hoveredCard != null) {
                 FolioHudRenderer.drawCardDetailOverlay(client, c, width, height, hoveredCard);
             } else if (tablePick.card != null) {
                 FolioHudRenderer.drawCardDetailOverlay(client, c, width, height, tablePick.card);
@@ -1115,6 +1331,13 @@ public final class FolioActionScreen extends Screen {
         if (n <= 0) return null;
 
         Set<Integer> legalIds = legalSelectableCardIds(pv);
+        boolean craftPanel = craftModel.isPanelOpen();
+        boolean craftHasOne = craftPanel && craftModel.hasExactlyOneFilled();
+        Set<Integer> pairMatches = craftHasOne
+                ? craftModel.compatiblePairIds(pv) : Collections.<Integer>emptySet();
+        Set<Integer> craftableIds = (craftPanel && !craftHasOne)
+                ? craftModel.craftableCardIds(pv) : Collections.<Integer>emptySet();
+
         int cw = cardW();
         int ch = cardH();
         int step = fanSpacing(n);
@@ -1141,8 +1364,16 @@ public final class FolioActionScreen extends Screen {
         // Update spring targets & draw non-hovered cards first
         for (int i = 0; i < n; i++) {
             FolioSyncSnapshot.CardEntry card = hand.get(i + fanOffset);
+            int craftSlotIdx = craftPanel ? craftModel.slotOf(card.instance) : -1;
+            boolean isSlotted = craftSlotIdx >= 0;
+            boolean isPairGlow = craftHasOne && !isSlotted && pairMatches.contains(card.instance);
             boolean isDragged = dragActive && card.instance == dragCardId;
-            boolean legal = legalIds.contains(card.instance);
+            boolean legal;
+            if (craftPanel) {
+                legal = !isSlotted && (craftHasOne ? isPairGlow : craftableIds.contains(card.instance));
+            } else {
+                legal = legalIds.contains(card.instance);
+            }
             boolean sel = card.instance == firstCost;
 
             float tx = left + i * step;
@@ -1150,7 +1381,14 @@ public final class FolioActionScreen extends Screen {
             float tAngle = (2.0F * i - n + 1) / Math.max(1, n - 1) * 0.080F;
             float tScale = 1.0F;
 
-            if (h >= 0) {
+            if (isSlotted) {
+                ty += 8.0F;
+                tScale = 0.94F;
+            } else if (isPairGlow) {
+                ty -= 7.0F;
+            }
+
+            if (h >= 0 && !isSlotted) {
                 if (i == h) {
                     ty -= 18.0F;
                     tAngle = 0.0F;
@@ -1165,7 +1403,7 @@ public final class FolioActionScreen extends Screen {
                 }
             }
 
-            if (isDragged && dragIsSelfAoe) {
+            if (isDragged && dragIsSelfAoe && !craftPanel) {
                 tx = mx - cw * 0.5F;
                 ty = my - ch * 0.5F;
                 tAngle = MathHelper.clamp(dragVelX * 0.018F, -0.22F, 0.22F);
@@ -1180,35 +1418,40 @@ public final class FolioActionScreen extends Screen {
             sp.step(tx, ty, tAngle, tScale, isDragged && dragIsSelfAoe ? Math.min(1.0F, alpha * 1.4F) : alpha);
 
             // Skip hovered card and dragged card from base pass so they draw strictly foreground
-            if (i == h || isDragged) {
+            if ((i == h && !isSlotted) || isDragged) {
                 continue;
             }
-            drawSprungCard(c, sp, cw, ch, card, legal, sel, false);
+            drawSprungCard(c, sp, cw, ch, card, legal, sel, false, isPairGlow, craftSlotIdx);
         }
 
         // Foreground pass for hovered card (smoothly enlarged upright above neighbors)
         FolioSyncSnapshot.CardEntry hoveredEntry = null;
         if (h >= 0 && h + fanOffset < hand.size()) {
-            hoveredEntry = hand.get(h + fanOffset);
-            CardSpring sp = springs.get(hoveredEntry.instance);
-            if (sp != null) {
-                boolean legal = legalIds.contains(hoveredEntry.instance);
-                boolean sel = hoveredEntry.instance == firstCost;
-                c.getMatrices().push();
-                c.getMatrices().translate(0.0F, 0.0F, 120.0F);
-                drawSprungCard(c, sp, cw, ch, hoveredEntry, legal, sel, true);
-                c.getMatrices().pop();
+            FolioSyncSnapshot.CardEntry cand = hand.get(h + fanOffset);
+            int craftSlotIdx = craftPanel ? craftModel.slotOf(cand.instance) : -1;
+            if (craftSlotIdx < 0) {
+                hoveredEntry = cand;
+                CardSpring sp = springs.get(hoveredEntry.instance);
+                if (sp != null) {
+                    boolean isPairGlow = craftHasOne && pairMatches.contains(hoveredEntry.instance);
+                    boolean legal = craftPanel ? true : legalIds.contains(hoveredEntry.instance);
+                    boolean sel = hoveredEntry.instance == firstCost;
+                    c.getMatrices().push();
+                    c.getMatrices().translate(0.0F, 0.0F, 120.0F);
+                    drawSprungCard(c, sp, cw, ch, hoveredEntry, legal, sel, true, isPairGlow, -1);
+                    c.getMatrices().pop();
+                }
             }
         }
 
-        // Foreground pass for dragged self/AOE card following cursor
-        if (dragActive && dragIsSelfAoe) {
+        // Foreground pass for dragged self/AOE card following cursor (non-craft drags)
+        if (dragActive && dragIsSelfAoe && !craftPanel) {
             FolioSyncSnapshot.CardEntry dragged = findHandCard(pv, dragCardId);
             CardSpring sp = dragged == null ? null : springs.get(dragged.instance);
             if (dragged != null && sp != null) {
                 c.getMatrices().push();
                 c.getMatrices().translate(0.0F, 0.0F, 240.0F);
-                drawSprungCard(c, sp, cw, ch, dragged, true, true, true);
+                drawSprungCard(c, sp, cw, ch, dragged, true, true, true, false, -1);
                 c.getMatrices().pop();
             }
         }
@@ -1227,7 +1470,8 @@ public final class FolioActionScreen extends Screen {
 
     private void drawSprungCard(DrawContext c, CardSpring sp, int cw, int ch,
                                 FolioSyncSnapshot.CardEntry card,
-                                boolean legal, boolean sel, boolean hover) {
+                                boolean legal, boolean sel, boolean hover,
+                                boolean pairGlow, int craftSlotIdx) {
         float pivotX = sp.x + cw * 0.5F;
         float pivotY = sp.y + ch;
         c.getMatrices().push();
@@ -1235,7 +1479,356 @@ public final class FolioActionScreen extends Screen {
         c.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotation(sp.angle));
         c.getMatrices().scale(sp.scale, sp.scale, 1.0F);
         c.getMatrices().translate(-cw * 0.5F, -ch, 0.0F);
+        if (pairGlow) {
+            double pulse = 0.5D + 0.5D * Math.sin(System.nanoTime() * 7.5e-9D);
+            int glowRgb = FolioHudRenderer.blendRgb(0x3BD67C, 0xFFE87C, pulse);
+            int alpha = (int) (0x90 + 0x60 * pulse);
+            c.fill(-3, -3, cw + 3, ch + 3, (alpha << 24) | glowRgb);
+        }
         FolioHudRenderer.drawFolioCard(client, c, 0, 0, cw, ch, card, legal, sel, hover);
+        if (craftSlotIdx >= 0) {
+            c.fill(0, 0, cw, ch, 0x8A080D14);
+            String badge = Text.translatable(craftSlotIdx == 0
+                    ? "folio.ballsports.craft.slot1_badge" : "folio.ballsports.craft.slot2_badge").getString();
+            int bw = Math.max(18, textRenderer.getWidth(badge) + 8);
+            int bx = (cw - bw) / 2;
+            int by = Math.max(4, (ch - 13) / 2);
+            c.fill(bx - 1, by - 1, bx + bw + 1, by + 13, 0xFFDAA952);
+            c.fill(bx, by, bx + bw, by + 12, 0xEE182834);
+            c.drawCenteredTextWithShadow(textRenderer, badge, cw / 2, by + 2, 0xFFFFE599);
+        }
+        c.getMatrices().pop();
+    }
+
+    /**
+     * Compact translucent Minecraft crafting-table-style popup anchored centered above the bottom fan
+     * (never occluding the hand fan). Supports dragging cards into/out of material slots, right-click
+     * return, live recipe preview, and quick-reference 4-ore icon strip.
+     */
+    private void renderCraftWorkbenchPanel(DrawContext c, FolioSyncSnapshot.PrivateView pv, int mx, int my) {
+        int fanTop = fanTopApprox();
+        int topSafe = 46;
+        int botSafe = Math.max(topSafe + 104, fanTop - 22);
+        int availH = Math.max(104, botSafe - topSafe);
+
+        int slotH = MathHelper.clamp(availH - 58, 48, 76);
+        int slotW = Math.max(32, slotH * 2 / 3);
+        int previewW = Math.max(slotW + 44, 98);
+        int symW = 14;
+        int padX = 10;
+        int panelW = Math.min(width - 20, padX * 2 + slotW + symW + slotW + symW + previewW);
+        // Re-balance preview width cleanly if screen is very narrow
+        int minCore = padX * 2 + slotW * 2 + symW * 2 + 64;
+        if (panelW < minCore) {
+            slotW = Math.max(28, (panelW - padX * 2 - symW * 2 - 64) / 2);
+            slotH = Math.min(slotH, slotW * 3 / 2);
+            previewW = Math.max(64, panelW - padX * 2 - slotW * 2 - symW * 2);
+        } else {
+            previewW = panelW - padX * 2 - slotW * 2 - symW * 2;
+        }
+
+        int titleH = 16;
+        int btnH = 17;
+        int refH = 16;
+        int panelH = titleH + 6 + slotH + 6 + btnH + 5 + refH + 5;
+        int px = (width - panelW) / 2;
+        int py = topSafe + Math.max(0, (botSafe - topSafe - panelH) / 2);
+        if (py + panelH > fanTop - 16) {
+            py = Math.max(topSafe, fanTop - 16 - panelH);
+        }
+        craftPanelX = px;
+        craftPanelY = py;
+        craftPanelW = panelW;
+        craftPanelH = panelH;
+
+        Card.Ore previewOre = craftModel.previewOre(pv);
+        boolean validPair = previewOre != null;
+        boolean invalidPair = craftModel.isInvalidPair(pv);
+        double pulse = 0.5D + 0.5D * Math.sin(System.nanoTime() * 6.0e-9D);
+
+        c.draw();
+        c.getMatrices().push();
+        c.getMatrices().translate(0.0F, 0.0F, 160.0F);
+
+        // Outer oak-gilded workbench frame & translucent dark slate body
+        int frameRim = validPair
+                ? (0xF0000000 | FolioHudRenderer.blendRgb(FolioClient.oreColor(previewOre), 0xFFF2B8, pulse * 0.4D))
+                : 0xEEB8864B;
+        c.fill(px - 2, py - 2, px + panelW + 2, py + panelH + 2, 0xA0080C12);
+        c.fill(px - 1, py - 1, px + panelW + 1, py + panelH + 1, frameRim);
+        c.fill(px, py, px + panelW, py + panelH, 0xE2111822);
+
+        // Title bar with MC vanilla crafting_table_top icon
+        c.fill(px, py, px + panelW, py + titleH, 0xEE3C2819);
+        c.fill(px, py + titleH - 1, px + panelW, py + titleH, 0xAA9A713F);
+        c.drawTexture(FolioCardTextures.vanilla(FolioCatalog.CRAFTING_TABLE),
+                px + 5, py + 2, 11, 11, 0, 0, 16, 16, 16, 16);
+        String title = Text.translatable("folio.ballsports.craft.title").getString();
+        c.drawTextWithShadow(textRenderer, title, px + 20, py + 4, 0xFFFFE5A6);
+        String retHint = Text.translatable("folio.ballsports.craft.return_hint").getString();
+        int hintW = Math.round(textRenderer.getWidth(retHint) * 0.72F);
+        if (px + 20 + textRenderer.getWidth(title) + 8 + hintW < px + panelW - 4) {
+            c.getMatrices().push();
+            c.getMatrices().translate(px + panelW - hintW - 6, py + 5, 0.0F);
+            c.getMatrices().scale(0.72F, 0.72F, 1.0F);
+            c.drawTextWithShadow(textRenderer, retHint, 0, 0, 0xFFB8C8D8);
+            c.getMatrices().pop();
+        }
+
+        // --- Row 1: [Material Slot 1] + [Material Slot 2] -> [Effect Preview Slot] ---
+        int rowY = py + titleH + 6;
+        int s1x = px + padX;
+        int plusX = s1x + slotW;
+        int s2x = plusX + symW;
+        int arrowX = s2x + slotW;
+        int prevX = arrowX + symW;
+
+        craftSlotBoxes[0] = new HitBox(s1x, rowY, slotW, slotH, 0);
+        craftSlotBoxes[1] = new HitBox(s2x, rowY, slotW, slotH, 1);
+
+        for (int s = 0; s < 2; s++) {
+            HitBox sb = craftSlotBoxes[s];
+            int cardId = craftModel.slotCard(s);
+            boolean draggingThisOut = dragActive && dragFromCraftSlot == s && dragCardId == cardId;
+            boolean hoverSlot = sb.contains(mx, my);
+            boolean dropHover = dragActive && hoverSlot;
+            FolioSyncSnapshot.CardEntry slotted = (cardId >= 0 && !draggingThisOut)
+                    ? FolioCraftModel.findHandCard(pv, cardId) : null;
+
+            int slotRim;
+            if (dropHover) {
+                slotRim = 0xFF56FFB2;
+            } else if (slotted != null) {
+                slotRim = hoverSlot ? 0xFFFFE57F : (0xFF000000 | FolioClient.oreColor(slotted.ore()));
+            } else {
+                slotRim = hoverSlot ? 0xFF8AA4BE : 0xFF475566;
+            }
+            c.fill(sb.x - 1, sb.y - 1, sb.x + sb.w + 1, sb.y + sb.h + 1, slotRim);
+            c.fill(sb.x, sb.y, sb.x + sb.w, sb.y + sb.h, dropHover ? 0xD81B3830 : 0xCC0B1018);
+
+            if (slotted != null) {
+                FolioHudRenderer.drawFolioCard(client, c, sb.x, sb.y, sb.w, sb.h, slotted, true, false, hoverSlot);
+                if (hoverSlot && !dragActive) {
+                    hoveredCraftSlotCard = slotted;
+                }
+            } else {
+                // Recessed MC inventory slot inner bevel + centered slot label
+                c.fill(sb.x, sb.y, sb.x + sb.w, sb.y + 1, 0x9904070B);
+                c.fill(sb.x, sb.y, sb.x + 1, sb.y + sb.h, 0x9904070B);
+                String slotLbl = Text.translatable(s == 0
+                        ? "folio.ballsports.craft.slot1" : "folio.ballsports.craft.slot2").getString();
+                float sc = Math.min(0.80F, (sb.w - 4.0F) / Math.max(1, textRenderer.getWidth(slotLbl)));
+                c.getMatrices().push();
+                c.getMatrices().translate(sb.x + sb.w * 0.5F, sb.y + sb.h * 0.5F - 4 * sc, 0.0F);
+                c.getMatrices().scale(sc, sc, 1.0F);
+                c.drawCenteredTextWithShadow(textRenderer, slotLbl, 0, 0,
+                        dropHover ? 0xFF84FFCA : 0xFF708294);
+                c.getMatrices().pop();
+            }
+        }
+
+        // "+" and "->" connectors
+        int symY = rowY + slotH / 2 - 4;
+        c.drawCenteredTextWithShadow(textRenderer, "+", plusX + symW / 2, symY, 0xFFE5C88B);
+        c.drawCenteredTextWithShadow(textRenderer, "→", arrowX + symW / 2, symY,
+                validPair ? (0xFF000000 | FolioClient.oreColor(previewOre))
+                        : invalidPair ? 0xFFFF7A7A : 0xFF9CB0C4);
+
+        // Effect Preview Slot
+        int prevRim = validPair ? (0xFF000000 | FolioClient.oreColor(previewOre))
+                : invalidPair ? 0xFFE05252 : 0xFF4A5B6E;
+        int prevBg = validPair ? 0xDD14282A : invalidPair ? 0xDD281418 : 0xCC0D141E;
+        c.fill(prevX - 1, rowY - 1, prevX + previewW + 1, rowY + slotH + 1, prevRim);
+        c.fill(prevX, rowY, prevX + previewW, rowY + slotH, prevBg);
+
+        if (validPair) {
+            int oreCol = FolioClient.oreColor(previewOre);
+            c.fill(prevX, rowY, prevX + previewW, rowY + 2, 0xFF000000 | oreCol);
+            int iconSz = slotH >= 64 ? 18 : 14;
+            c.drawTexture(FolioCardTextures.oreBadge(previewOre),
+                    prevX + 5, rowY + 6, iconSz, iconSz, 0, 0, 16, 16, 16, 16);
+            int tx = prevX + 8 + iconSz;
+            int tw = Math.max(20, previewW - (12 + iconSz));
+            FolioHudRenderer.drawScaledLine(client, c, FolioClient.craftRecipeName(previewOre),
+                    tx, rowY + 6, tw, 0xFFE8A6);
+            FolioHudRenderer.drawScaledLine(client, c, "2× " + FolioClient.oreName(previewOre),
+                    tx, rowY + 16, tw, oreCol);
+            String shortEff = FolioClient.craftRecipeShort(previewOre);
+            int descY = rowY + Math.max(26, iconSz + 10);
+            float dScale = 0.80F;
+            int wrapW = Math.max(28, Math.round((previewW - 10) / dScale));
+            List<OrderedText> lines = textRenderer.wrapLines(Text.literal(shortEff), wrapW);
+            int maxL = Math.max(1, (rowY + slotH - descY - 2) / 9);
+            for (int l = 0; l < Math.min(maxL, lines.size()); l++) {
+                c.getMatrices().push();
+                c.getMatrices().translate(prevX + 5, descY + l * 9, 0.0F);
+                c.getMatrices().scale(dScale, dScale, 1.0F);
+                c.drawTextWithShadow(textRenderer, lines.get(l), 0, 0, 0xFFE8F6FF);
+                c.getMatrices().pop();
+            }
+            if (!dragActive && mx >= prevX && mx < prevX + previewW && my >= rowY && my < rowY + slotH) {
+                hoveredCraftRefOre = previewOre;
+            }
+        } else if (invalidPair) {
+            String invTitle = Text.translatable("folio.ballsports.craft.invalid_title").getString();
+            String invSub = Text.translatable("folio.ballsports.craft.invalid_sub").getString();
+            int midY = rowY + slotH / 2;
+            c.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(invTitle, previewW - 8),
+                    prevX + previewW / 2, midY - 9, 0xFFFF8686);
+            float sc = Math.min(0.80F, (previewW - 8.0F) / Math.max(1, textRenderer.getWidth(invSub)));
+            c.getMatrices().push();
+            c.getMatrices().translate(prevX + previewW * 0.5F, midY + 4, 0.0F);
+            c.getMatrices().scale(sc, sc, 1.0F);
+            c.drawCenteredTextWithShadow(textRenderer, invSub, 0, 0, 0xFFD8A0A0);
+            c.getMatrices().pop();
+        } else {
+            String emptyKey = craftModel.hasExactlyOneFilled()
+                    ? "folio.ballsports.craft.preview_one" : "folio.ballsports.craft.preview_empty";
+            String emptyTxt = Text.translatable(emptyKey).getString();
+            float sc = 0.80F;
+            List<OrderedText> lines = textRenderer.wrapLines(Text.literal(emptyTxt),
+                    Math.max(30, Math.round((previewW - 10) / sc)));
+            int totalH = lines.size() * 9;
+            int ly = rowY + Math.max(4, (slotH - totalH) / 2);
+            for (int l = 0; l < Math.min(3, lines.size()); l++) {
+                c.getMatrices().push();
+                c.getMatrices().translate(prevX + previewW * 0.5F, ly + l * 9, 0.0F);
+                c.getMatrices().scale(sc, sc, 1.0F);
+                c.drawCenteredTextWithShadow(textRenderer, lines.get(l), 0, 0, 0xFF8FA4B8);
+                c.getMatrices().pop();
+            }
+        }
+
+        // --- Row 2: [Confirm Craft] & [Cancel] buttons ---
+        int btnY = rowY + slotH + 6;
+        int btnGap = 8;
+        int confirmW = Math.max(66, (panelW - padX * 2 - btnGap) * 58 / 100);
+        int cancelW = panelW - padX * 2 - btnGap - confirmW;
+        int confirmX = px + padX;
+        int cancelX = confirmX + confirmW + btnGap;
+
+        craftConfirmBox = new HitBox(confirmX, btnY, confirmW, btnH, 1);
+        craftCancelBox = new HitBox(cancelX, btnY, cancelW, btnH, 0);
+
+        boolean hoverConfirm = validPair && craftConfirmBox.contains(mx, my);
+        int cRim = validPair ? (hoverConfirm ? 0xFF7EFFCA : 0xFF3ED48B) : 0xFF3C4652;
+        int cBg = validPair ? (hoverConfirm ? 0xFF2B7A54 : 0xFF1D583E) : 0xCC1E252E;
+        c.fill(confirmX - 1, btnY - 1, confirmX + confirmW + 1, btnY + btnH + 1, cRim);
+        c.fill(confirmX, btnY, confirmX + confirmW, btnY + btnH, cBg);
+        String confirmLbl = Text.translatable("folio.ballsports.craft.confirm").getString();
+        c.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(confirmLbl, confirmW - 8),
+                confirmX + confirmW / 2, btnY + 5, validPair ? 0xFFFFFFFF : 0xFF7A8694);
+
+        boolean hoverCancel = craftCancelBox.contains(mx, my);
+        c.fill(cancelX - 1, btnY - 1, cancelX + cancelW + 1, btnY + btnH + 1,
+                hoverCancel ? 0xFFFF8686 : 0xFF6B5A5E);
+        c.fill(cancelX, btnY, cancelX + cancelW, btnY + btnH,
+                hoverCancel ? 0xFF5A2A30 : 0xDD2A2026);
+        String cancelLbl = Text.translatable("folio.ballsports.craft.cancel").getString();
+        c.drawCenteredTextWithShadow(textRenderer, textRenderer.trimToWidth(cancelLbl, cancelW - 8),
+                cancelX + cancelW / 2, btnY + 5, hoverCancel ? 0xFFFFFFFF : 0xFFE4CFD4);
+
+        // --- Row 3: Compact 4-Ore Quick-Reference Icon Strip (hover for full recipe detail) ---
+        int refY = btnY + btnH + 5;
+        Card.Ore[] ores = Card.Ore.values();
+        int refGap = 4;
+        int pillW = (panelW - padX * 2 - refGap * (ores.length - 1)) / ores.length;
+        Card.Ore activeSlotOre = previewOre;
+        if (activeSlotOre == null && craftModel.hasExactlyOneFilled()) {
+            FolioSyncSnapshot.CardEntry single = FolioCraftModel.findHandCard(pv, craftModel.singleFilledCard());
+            if (single != null) activeSlotOre = single.ore();
+        }
+        for (int i = 0; i < ores.length; i++) {
+            Card.Ore ore = ores[i];
+            int rx = px + padX + i * (pillW + refGap);
+            HitBox box = new HitBox(rx, refY, pillW, refH, ore.ordinal());
+            craftRefBoxes.add(box);
+            boolean hoverPill = box.contains(mx, my);
+            boolean matchedOre = ore == activeSlotOre;
+            if (hoverPill && !dragActive) {
+                hoveredCraftRefOre = ore;
+            }
+            int oreCol = FolioClient.oreColor(ore);
+            int pRim = hoverPill ? 0xFFFFFFFF : matchedOre ? (0xFF000000 | oreCol) : 0x99425264;
+            int pBg = hoverPill ? 0xEE223846 : matchedOre ? 0xDD172A2E : 0xCC0D151F;
+            c.fill(rx - 1, refY - 1, rx + pillW + 1, refY + refH + 1, pRim);
+            c.fill(rx, refY, rx + pillW, refY + refH, pBg);
+            c.drawTexture(FolioCardTextures.oreBadge(ore), rx + 3, refY + 3, 10, 10, 0, 0, 16, 16, 16, 16);
+            String tag = FolioClient.craftRefTag(ore);
+            FolioHudRenderer.drawScaledLine(client, c, tag, rx + 15, refY + 4, Math.max(10, pillW - 17),
+                    hoverPill || matchedOre ? 0xFFF8FCFF : oreCol);
+        }
+
+        c.getMatrices().pop();
+    }
+
+    /** Renders the card currently being dragged in/out of the crafting workbench above the panel (z = 260). */
+    private void renderCraftDraggedCard(DrawContext c, FolioSyncSnapshot.PrivateView pv, int mx, int my) {
+        FolioSyncSnapshot.CardEntry dragged = FolioCraftModel.findHandCard(pv, dragCardId);
+        if (dragged == null) return;
+        int cw = cardW();
+        int ch = cardH();
+        float angle = MathHelper.clamp(dragVelX * 0.018F, -0.22F, 0.22F);
+        c.draw();
+        c.getMatrices().push();
+        c.getMatrices().translate(mx, my, 260.0F);
+        c.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotation(angle));
+        c.getMatrices().scale(1.06F, 1.06F, 1.0F);
+        c.getMatrices().translate(-cw * 0.5F, -ch * 0.5F, 0.0F);
+        FolioHudRenderer.drawFolioCard(client, c, 0, 0, cw, ch, dragged, true, true, true);
+        c.getMatrices().pop();
+    }
+
+    /**
+     * Renders the bottom-center confirmed craft effect badge and animated glowing Bezier aiming curve
+     * while the player chooses a highlighted target character.
+     */
+    private void renderCraftTargetBadgeAndBezier(DrawContext c, FolioSyncSnapshot.PrivateView pv,
+                                                 int mx, int my, int validMask, boolean offensive) {
+        Card.Ore ore = craftModel.previewOre(pv);
+        if (ore == null) return;
+
+        int oreCol = FolioClient.oreColor(ore);
+        int badgeW = Math.min(216, Math.max(168, width - 36));
+        int badgeH = 34;
+        int bx = (width - badgeW) / 2;
+        int by = Math.max(54, fanTopApprox() - badgeH - 12);
+
+        int closeW = 16;
+        int closeX = bx + badgeW - closeW - 4;
+        int closeY = by + 4;
+        craftTargetCancelBox = new HitBox(closeX, closeY, closeW, badgeH - 8, 0);
+        boolean hoverClose = craftTargetCancelBox.contains(mx, my);
+
+        c.draw();
+        c.getMatrices().push();
+        c.getMatrices().translate(0.0F, 0.0F, 260.0F);
+
+        int borderCol = offensive ? 0xFFFF5638 : 0xFF3EF2A4;
+        c.fill(bx - 2, by - 2, bx + badgeW + 2, by + badgeH + 2, 0x88000000 | (borderCol & 0xFFFFFF));
+        c.fill(bx - 1, by - 1, bx + badgeW + 1, by + badgeH + 1, borderCol);
+        c.fill(bx, by, bx + badgeW, by + badgeH, 0xEE0D1924);
+        c.fill(bx, by, bx + 3, by + badgeH, 0xFF000000 | oreCol);
+
+        c.drawTexture(FolioCardTextures.oreBadge(ore), bx + 7, by + 7, 20, 20, 0, 0, 16, 16, 16, 16);
+        int tx = bx + 31;
+        int tw = Math.max(40, closeX - tx - 4);
+        String line1 = FolioClient.craftRecipeName(ore) + " · " + FolioClient.craftRecipeShort(ore);
+        String line2 = Text.translatable("folio.ballsports.craft.target_prompt").getString();
+        FolioHudRenderer.drawScaledLine(client, c, line1, tx, by + 6, tw, 0xFFE8A6);
+        FolioHudRenderer.drawScaledLine(client, c, line2, tx, by + 19, tw, 0x8CF5C9);
+
+        c.fill(closeX - 1, closeY - 1, closeX + closeW + 1, closeY + badgeH - 7,
+                hoverClose ? 0xFFFF8686 : 0xFF6B5A5E);
+        c.fill(closeX, closeY, closeX + closeW, closeY + badgeH - 8,
+                hoverClose ? 0xFF6A2932 : 0xDD2A2026);
+        c.drawCenteredTextWithShadow(textRenderer, "×", closeX + closeW / 2, by + badgeH / 2 - 4,
+                hoverClose ? 0xFFFFFFFF : 0xFFE4CFD4);
+
+        float startX = bx + badgeW * 0.5F;
+        float startY = by + 2.0F;
+        float[] end = resolveSnapPoint(mx, my, dragSnappedSeat, validMask);
+        drawGlowingBezierArrow(c, startX, startY, end[0], end[1], offensive, dragSnappedSeat >= 0);
         c.getMatrices().pop();
     }
 }

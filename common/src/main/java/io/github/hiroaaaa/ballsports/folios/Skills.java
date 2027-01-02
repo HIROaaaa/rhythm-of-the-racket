@@ -123,21 +123,29 @@ final class Skills {
         g.gainXp(a.seat, 2);
         switch (ore) {
             case REDSTONE:
-                b.rules.redstone = true;
-                g.draw(a.seat, 1);
+                if (a.target == b.active) {
+                    if (!b.rules.redstone) b.rules.redstone = true;
+                    else b.rules.redstoneExtra++;
+                } else {
+                    b.rules.pendingRedstone[a.target]++;
+                }
+                g.draw(a.target, 1);
                 break;
             case LAPIS:
-                b.rules.pierce = true;
-                g.draw(a.seat, 1);
+                if (a.target == b.active) b.rules.pierce = true;
+                else b.rules.pendingPierce[a.target] = true;
+                g.draw(a.target, 1);
                 break;
-            case EMERALD: g.draw(a.target, 2); break;
+            case EMERALD:
+                g.draw(a.target, 2);
+                break;
             case AMETHYST:
                 for (int i = 0; i < 3; i++) {
                     Card c = g.top();
                     if (c == null) break;
                     b.preview.add(c);
                 }
-                if (!b.preview.isEmpty()) g.stack.await(ARRANGE, a.seat, a.seat, this::arrange);
+                if (!b.preview.isEmpty()) g.stack.await(ARRANGE, a.target, a.target, this::arrange);
                 break;
             default: throw new IllegalStateException();
         }

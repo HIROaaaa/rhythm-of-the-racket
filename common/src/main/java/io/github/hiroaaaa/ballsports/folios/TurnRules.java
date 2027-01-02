@@ -8,11 +8,13 @@ final class TurnRules {
     int round = 1;
     private final List<Set<FolioId>> personalUses = new ArrayList<>();
     final int[] played = new int[4], vibration = new int[4];
-    int used;
+    int used, redstoneExtra;
     boolean crossbow, redstone, horde, followUp, swift;
     boolean skill, supply, craft, enchanted, bonus, pierce, pearl, punch, skipPlay, skipDraw;
     boolean xpEnchanted, sharpBonus, nightBonus;
     final boolean[] emergency = new boolean[4];
+    final int[] pendingRedstone = new int[4];
+    final boolean[] pendingPierce = new boolean[4];
 
     TurnRules(int first) {
         anchor = first;
@@ -22,6 +24,15 @@ final class TurnRules {
     void begin(int seat) {
         personalUses.get(seat).clear();
         Arrays.fill(played, 0);
+        if (pendingRedstone[seat] > 0) {
+            redstone = true;
+            redstoneExtra += pendingRedstone[seat] - 1;
+            pendingRedstone[seat] = 0;
+        }
+        if (pendingPierce[seat]) {
+            pierce = true;
+            pendingPierce[seat] = false;
+        }
     }
 
     boolean available(int seat, FolioId skill) {
@@ -32,7 +43,7 @@ final class TurnRules {
         return personalUses.get(seat).add(skill);
     }
 
-    int cap() { return 1 + (crossbow ? 2 : 0) + (redstone ? 1 : 0) + (horde ? 1 : 0) + (swift ? 1 : 0); }
+    int cap() { return 1 + (crossbow ? 2 : 0) + (redstone ? 1 : 0) + redstoneExtra + (horde ? 1 : 0) + (swift ? 1 : 0); }
 
     void onPlay(int actor, boolean sensed) {
         if (++played[actor] == 3 && sensed) vibration[actor] = Math.min(3, vibration[actor] + 1);
@@ -41,6 +52,7 @@ final class TurnRules {
     void finish() {
         Arrays.fill(played, 0);
         used = 0;
+        redstoneExtra = 0;
         crossbow = redstone = horde = followUp = swift = false;
         skill = supply = craft = enchanted = bonus = pierce = pearl = punch = skipPlay = skipDraw = false;
         xpEnchanted = sharpBonus = nightBonus = false;

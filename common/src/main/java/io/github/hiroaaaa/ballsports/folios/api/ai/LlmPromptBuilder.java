@@ -38,6 +38,12 @@ public final class LlmPromptBuilder {
             if (v.xpEnchantEnabled) {
                 out.append(" xp=").append(s.xp).append(" shield=").append(s.enchantShield);
             }
+            if (s.pendingRedstone > 0) {
+                out.append(" pendingRedstone=").append(s.pendingRedstone);
+            }
+            if (s.pendingPierce) {
+                out.append(" pendingPierce=true");
+            }
             cards(out, " gear", s.gear);
             cards(out, " status", s.status);
         }
@@ -47,7 +53,11 @@ public final class LlmPromptBuilder {
                 .append("ARRANGE: take card, return secondCard first, option is top count. ")
                 .append("MOVE: option is origin. SONIC: option is vibration cost (2 discards card). ")
                 .append("CHARGE: discards card, draws 1; DETONATE keeps hand. ")
-                .append("SUPPLY: option is cost (other=1 draws 2). MILK: 1 charge, 2 vibration, 3 coin.");
+                .append("SUPPLY: option is cost (other=1 draws 2). MILK: 1 charge, 2 vibration, 3 coin. ")
+                .append("CRAFT: discards card+secondCard of same ore targeting any alive seat ")
+                .append("(EMERALD=target draws 2; REDSTONE=target draws 1 & +1 attack cap now/next turn; ")
+                .append("LAPIS=target draws 1 & next damage ignores Armor now/next turn; ")
+                .append("AMETHYST=target peeks top 3, takes 1, reorders rest).");
         if (v.weatherEnabled) {
             out.append(" WEATHER: NIGHT=first attack hit draws 1; THUNDER=trident +1 attack dmg & storm triggers on gear/redstone.");
         }

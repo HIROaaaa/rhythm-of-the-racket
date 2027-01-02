@@ -260,6 +260,8 @@ final class Combat {
         s.hp = 0;
         s.xp = 0;
         s.enchantShield = 0;
+        b.rules.pendingRedstone[seat] = 0;
+        b.rules.pendingPierce[seat] = false;
         clearHand(s);
         b.discard.addAll(s.status);
         b.discard.addAll(s.gear.values());

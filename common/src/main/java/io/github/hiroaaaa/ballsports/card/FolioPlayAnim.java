@@ -158,13 +158,15 @@ public final class FolioPlayAnim {
             case GUARD:
                 return new Cue(seq, Style.OTHER_SUPPORT, actorSeat, t, tMask,
                         FolioSyncSnapshot.kindIndex(Card.BLOCK), oreIdx, skillOrd);
-            case CRAFT:
-                if (ore == Card.Ore.EMERALD && t != actorSeat) {
+            case CRAFT: {
+                FolioId icon = ore == Card.Ore.EMERALD ? Card.CHEST : Card.ENCHANT;
+                if (t != actorSeat) {
                     return new Cue(seq, Style.OTHER_SUPPORT, actorSeat, t, tMask,
-                            FolioSyncSnapshot.kindIndex(Card.CHEST), oreIdx, skillOrd);
+                            FolioSyncSnapshot.kindIndex(icon), oreIdx, skillOrd);
                 }
                 return new Cue(seq, Style.SELF_BUFF, actorSeat, actorSeat, selfMask,
-                        FolioSyncSnapshot.kindIndex(Card.ENCHANT), oreIdx, skillOrd);
+                        FolioSyncSnapshot.kindIndex(icon), oreIdx, skillOrd);
+            }
             case STEAL:
             case MOVE:
             case TRADE:

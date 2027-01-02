@@ -12,6 +12,7 @@ public final class FolioCatalog {
     public static final String EYES = "entity/enderman/enderman_eyes";
     public static final String LIQUID = "item/potion_overlay";
     public static final String DIMENSION = "item/ender_eye";
+    public static final String CRAFTING_TABLE = "block/crafting_table_top";
     private static final Map<FolioId, String> ART = new LinkedHashMap<>();
     static {
         ART.put(Card.ATTACK, "item/iron_sword");

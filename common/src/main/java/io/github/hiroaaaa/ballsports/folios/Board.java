@@ -64,13 +64,15 @@ final class Board {
             }
             if (s.hp > config.maxHealth(i) || s.dying != (alive[i] && s.hp <= 0)
                     || (!alive[i] && (s.hp != 0 || !s.hand.isEmpty() || !s.status.isEmpty() || !s.gear.isEmpty()
-                            || s.xp != 0 || s.enchantShield != 0))
+                            || s.xp != 0 || s.enchantShield != 0
+                            || rules.pendingRedstone[i] != 0 || rules.pendingPierce[i]))
                     || (s.dying && stack.noTasks()) || s.charge < 0 || s.charge > 2 || s.coins < 0 || s.coins > 3
                     || s.rage < 0 || s.rage > 2 || s.xp < 0 || s.xp > 6
                     || s.enchantShield < 0 || s.enchantShield > 1
                     || (!config.enableEnchant && (s.xp != 0 || s.enchantShield != 0))
                     || (!config.enableWeather && weather != FolioContent.Weather.CLEAR)
                     || rules.vibration[i] < 0 || rules.vibration[i] > 3
+                    || rules.pendingRedstone[i] < 0
                     || rules.played[i] < 0) throw new IllegalStateException("Invalid seat " + i);
         }
         if (!ids.isEmpty()) throw new IllegalStateException("Missing cards " + ids);

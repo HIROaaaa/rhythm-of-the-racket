@@ -296,6 +296,21 @@ public final class FolioClient {
         return Text.translatable("folio.ballsports.ore_craft." + ore.name().toLowerCase(Locale.ROOT)).getString();
     }
 
+    static String craftRecipeName(Card.Ore ore) {
+        if (ore == null) return "";
+        return Text.translatable("folio.ballsports.craft.name." + ore.name().toLowerCase(Locale.ROOT)).getString();
+    }
+
+    static String craftRecipeShort(Card.Ore ore) {
+        if (ore == null) return "";
+        return Text.translatable("folio.ballsports.craft.short." + ore.name().toLowerCase(Locale.ROOT)).getString();
+    }
+
+    static String craftRefTag(Card.Ore ore) {
+        if (ore == null) return "";
+        return Text.translatable("folio.ballsports.craft.ref." + ore.name().toLowerCase(Locale.ROOT)).getString();
+    }
+
     static String oreShort(Card.Ore ore) {
         if (ore == null) return "";
         return Text.translatable("folio.ballsports.ore_short." + ore.name().toLowerCase(Locale.ROOT)).getString();

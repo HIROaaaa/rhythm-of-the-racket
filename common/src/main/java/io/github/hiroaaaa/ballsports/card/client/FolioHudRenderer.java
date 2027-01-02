@@ -604,6 +604,64 @@ final class FolioHudRenderer {
     }
 
     /**
+     * Top-layer bottom-right workbench craft recipe detail popup ({@code z = 450}) displayed when
+     * hovering any of the four quick-reference ore recipe pills inside the crafting popup.
+     */
+    static void drawCraftRecipeOverlay(MinecraftClient mc, DrawContext c, int sw, int sh, Card.Ore ore) {
+        if (mc == null || ore == null) return;
+        int oreCol = FolioClient.oreColor(ore);
+        String title = FolioClient.craftRecipeName(ore);
+        String oreLabel = "2× " + FolioClient.oreName(ore);
+        String desc = FolioClient.oreCraftHint(ore);
+        String scope = Text.translatable("folio.ballsports.craft.target_scope_all").getString();
+
+        int boxW = Math.min(208, Math.max(158, sw * 31 / 100));
+        int innerW = boxW - 14;
+        List<OrderedText> descLines = mc.textRenderer.wrapLines(Text.literal(desc), innerW);
+        int shownDesc = Math.min(4, descLines.size());
+        List<OrderedText> scopeLines = mc.textRenderer.wrapLines(Text.literal(scope), innerW);
+        int shownScope = Math.min(2, scopeLines.size());
+
+        int headerH = 34;
+        int boxH = headerH + shownDesc * 10 + shownScope * 9 + 14;
+        int x = Math.max(8, sw - boxW - 8);
+        int y = Math.max(8, sh - boxH - 8);
+
+        c.draw();
+        c.getMatrices().push();
+        c.getMatrices().translate(0.0F, 0.0F, 450.0F);
+
+        c.fill(x - 1, y - 1, x + boxW + 1, y + boxH + 1, 0xF5000000 | oreCol);
+        c.fill(x, y, x + boxW, y + boxH, 0xF40C1622);
+        c.fill(x, y, x + boxW, y + 3, 0xFF000000 | oreCol);
+
+        c.drawTexture(FolioCardTextures.oreBadge(ore), x + 8, y + 9, 20, 20, 0, 0, 16, 16, 16, 16);
+        int tx = x + 34;
+        int tw = boxW - 42;
+        drawScaledLine(mc, c, title, tx, y + 9, tw, 0xFFE8A6);
+        drawScaledLine(mc, c, oreLabel, tx, y + 21, tw, oreCol);
+
+        int divY = y + headerH;
+        c.fill(x + 7, divY, x + boxW - 7, divY + 1, 0x66DAA952);
+
+        int ly = divY + 5;
+        for (int i = 0; i < shownDesc; i++) {
+            c.drawTextWithShadow(mc.textRenderer, descLines.get(i), x + 7, ly, 0xFFEAF4FF);
+            ly += 10;
+        }
+        ly += 2;
+        for (int i = 0; i < shownScope; i++) {
+            c.getMatrices().push();
+            c.getMatrices().translate(x + 7, ly, 0.0F);
+            c.getMatrices().scale(0.86F, 0.86F, 1.0F);
+            c.drawTextWithShadow(mc.textRenderer, scopeLines.get(i), 0, 0, 0xFF83EDCB);
+            c.getMatrices().pop();
+            ly += 9;
+        }
+        c.getMatrices().pop();
+    }
+
+    /**
      * Top-layer bottom-right creature &amp; seat detail popup ({@code z = 450}) displayed when
      * hovering any seat's overhead floating plaque, self capsule, or 3D tabletop hero card.
      */
