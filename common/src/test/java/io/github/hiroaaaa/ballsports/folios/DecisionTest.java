@@ -35,7 +35,8 @@ class DecisionTest {
         FolioMatch g = match();
         CompletableFuture<String> answer = new CompletableFuture<>();
         PlayerPrivateView v = g.view(g.actor());
-        int last = v.legal().size() - 1;
+        List<Action> candidates = LlmPromptBuilder.candidateActions(v);
+        int last = candidates.size() - 1;
         assertTrue(last > 0);
         assertFalse(g.beginDecision(HARD, prompt -> answer));
         assertFalse(g.pollDecision(false));
@@ -44,7 +45,7 @@ class DecisionTest {
         assertEquals(v.seat, g.actor());
         assertTrue(g.pollDecision(false));
         assertEquals("", g.dialogue());
-        assertEquals(v.legal().get(last), firstInput(g));
+        assertEquals(candidates.get(last), firstInput(g));
         g.log().replay();
     }
 
@@ -84,7 +85,7 @@ class DecisionTest {
         assertTrue(prompt.contains("HARD"));
         assertTrue(prompt.contains("{\"actionIndex\":int}"));
         assertFalse(prompt.contains("\"dialogue\""));
-        assertTrue(prompt.contains("0=" + v.legal().get(0)));
+        assertTrue(prompt.contains("0=" + LlmPromptBuilder.candidateActions(v).get(0)));
         for (int i = 0; i < 4; i++) {
             for (Card c : g.view(i).hand) {
                 assertEquals(i == v.seat, prompt.matches("(?s).*(?<![0-9])" + c.instance + "/" + c.kind + "/.*"));

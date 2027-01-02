@@ -10,6 +10,7 @@ import io.github.hiroaaaa.ballsports.folios.MatchLog;
 import io.github.hiroaaaa.ballsports.folios.PlayerPrivateView;
 import io.github.hiroaaaa.ballsports.folios.ai.AiDifficulty;
 import io.github.hiroaaaa.ballsports.folios.api.ai.DecisionClient;
+import io.github.hiroaaaa.ballsports.folios.api.ai.LlmPromptBuilder;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -80,8 +81,9 @@ class FolioLlmClientTest {
             try (OpenAiDecisionClient client = new OpenAiDecisionClient(cfg)) {
                 FolioMatch match = standardMatch(42L);
                 PlayerPrivateView view = match.view(match.actor());
-                assertTrue(view.legal().size() > 1);
-                Action expected = view.legal().get(0);
+                List<Action> candidates = LlmPromptBuilder.candidateActions(view);
+                assertTrue(candidates.size() > 1);
+                Action expected = candidates.get(0);
 
                 long t0 = System.nanoTime();
                 boolean immediate = match.beginDecision(AiDifficulty.HARD, client);

@@ -22,6 +22,7 @@ public final class FolioMatch {
     private int turns, shuffles;
     private DecisionRequest pending;
     private String dialogue = "";
+    private String lastRejectedSummary = "";
 
     public FolioMatch(long seed, MatchConfig config) {
         random = new Random(seed);
@@ -72,10 +73,13 @@ public final class FolioMatch {
                 && request.route() != DecisionRequest.Route.ONLY;
         int noise = recordDecision("decision/" + request.difficulty + "/" + request.route(), noisy);
         Action a = request.choose(noise);
+        lastRejectedSummary = request.rejectedSummary();
         submit(a, request.route() == DecisionRequest.Route.TIMEOUT ? Action.Source.TIMEOUT : Action.Source.AI);
         dialogue = request.dialogue();
         return true;
     }
+
+    public String lastRejectedSummary() { return lastRejectedSummary; }
 
     // Replays consume exactly the same random draws without invoking a policy or a transport.
     int recordDecision(String type, boolean noisy) {

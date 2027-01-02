@@ -48,8 +48,9 @@ import net.minecraft.text.Text;
  */
 public final class MaidFolioLlmBridge implements FolioHostBridge.TlmBridge {
     private static final String SYSTEM_PROMPT =
-            "You are playing Spirit Folios 2v2. Return ONLY a raw JSON object "
-            + "{\"actionIndex\":int} with no markdown fences, tools, or extra keys.";
+            "You are playing Spirit Folios 2v2. Protect and assist [自己/SELF] and [队友/ALLY]; "
+            + "focus fire and disrupt [对手/ENEMY]; never attack/debuff [队友/ALLY] or heal/buff [对手/ENEMY]. "
+            + "Return ONLY a raw JSON object {\"actionIndex\":int} with no markdown fences, tools, or extra keys.";
 
     private MaidFolioLlmBridge() {
     }

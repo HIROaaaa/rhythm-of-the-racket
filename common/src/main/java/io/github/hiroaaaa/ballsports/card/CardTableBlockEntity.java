@@ -732,7 +732,7 @@ public class CardTableBlockEntity extends BlockEntity {
                 lastRound=lastDoubles=lastItem=0;
                 if (folios!=null) {
                     FolioHostBridge.provider().reloadConfig();
-                    folios.start(RANDOM.nextLong(),now,fast);
+                    folios.start(RANDOM.nextLong(),now,false);
                     sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.55f,.92f);
                     emitFolioVoice(folios.selectStartVoice(folioRealMaidMask(), now, RANDOM), now);
                 } else if (party!=null) party.start(startMask,RANDOM);
@@ -747,7 +747,6 @@ public class CardTableBlockEntity extends BlockEntity {
                 else if (value==7) folios.settings.cycleDraftChoices();
                 else if (value==8) folios.settings.cycleAiPace();
                 else if (value>=10 && value<=13) folios.settings.cycleSeatTrait(value-10);
-                else if (value==200) fast=!fast;
                 else return;
             } else if (party!=null && (value==1 || value==2)) {
                 if (value==1) party.limit=party.limit%15+5;
@@ -895,9 +894,15 @@ public class CardTableBlockEntity extends BlockEntity {
             client = FolioHostBridge.provider().decisionClientFor(maidEntity);
         }
         FolioTableSession.StepOutcome outcome = folios.tick(
-                now, System.currentTimeMillis(), aiMask, discMask, fast, client,
+                now, System.currentTimeMillis(), aiMask, discMask, false, client,
                 FolioHostBridge.provider().timeoutMs());
         if (outcome.changed) {
+            if (folios.match() != null) {
+                String rejected = folios.match().lastRejectedSummary();
+                if (!rejected.isEmpty()) {
+                    BallSportsMod.LOGGER.debug("[ballsports] Spirit Folios LLM team-safety fallback: {}", rejected);
+                }
+            }
             handleFolioOutcome(outcome);
         }
     }
@@ -1308,7 +1313,7 @@ public class CardTableBlockEntity extends BlockEntity {
                             return;
                         }
                         FolioTableSession.StepOutcome outcome = table.folios.submitDraft(
-                                s, traits[option], w.getTime(), table.fast, aiMask);
+                                s, traits[option], w.getTime(), false, aiMask);
                         if (outcome.changed) {
                             table.handleFolioOutcome(outcome);
                         } else {
@@ -1322,7 +1327,7 @@ public class CardTableBlockEntity extends BlockEntity {
                     io.github.hiroaaaa.ballsports.folios.Action move =
                             new io.github.hiroaaaa.ballsports.folios.Action(kinds[kindOrd], s, card, target, other, option);
                     FolioTableSession.StepOutcome outcome = table.folios.submitHuman(
-                            s, move, w.getTime(), table.fast, aiMask);
+                            s, move, w.getTime(), false, aiMask);
                     if (outcome.changed) {
                         table.handleFolioOutcome(outcome);
                     } else {

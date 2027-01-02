@@ -3,6 +3,7 @@ package io.github.hiroaaaa.ballsports.folios;
 import io.github.hiroaaaa.ballsports.folios.api.FolioId;
 import java.util.*;
 import io.github.hiroaaaa.ballsports.folios.ai.AiDifficulty;
+import io.github.hiroaaaa.ballsports.folios.ai.FolioAiActionFilter;
 import static io.github.hiroaaaa.ballsports.folios.Card.*;
 import static io.github.hiroaaaa.ballsports.folios.MatchConfig.Trait.*;
 
@@ -39,7 +40,7 @@ public final class BasicAi {
         BasicAi ai = new BasicAi(view);
         Action best = null;
         int highest = Integer.MIN_VALUE;
-        for (Action move : view.legal()) {
+        for (Action move : FolioAiActionFilter.filter(view, view.legal())) {
             int score = ai.score(move);
             if (difficulty == AiDifficulty.EASY) {
                 noise = noise * 1664525 + 1013904223;
@@ -172,7 +173,7 @@ public final class BasicAi {
             case GUARD:
                 if (!friend || v.at(t).has(TOTEM)) return -1;
                 return self.hp > v.incoming || self.has(TOTEM) || v.hp(t) <= v.incoming ? 20 : -1;
-            case PUNCH: return 18 - cost;
+            case PUNCH: return friend ? -1 : 18 - cost;
             case CHARGE: return 26 - cost;
             case BLAST:
                 return friend || (self.charge == 1 && v.hp(t) > 1 && self.hp > 1) ? -1 : 24 + focus(t);
@@ -268,8 +269,11 @@ public final class BasicAi {
         boolean harmful;
         if (effect.equals(TNT)) {
             harmful = !v.ally(v.active) && (self.hp <= 2 || blocks == 0);
-        } else if (effect.equals(HEALING) || effect.equals(CHEST) || effect.equals(ENCHANT)
-                || effect.equals(PEARL) || effect.equals(MILK)) {
+        } else if (effect.equals(HEALING)) {
+            int beneficiary = (v.subject >= 0 && v.subject < 4) ? v.subject : v.active;
+            harmful = !v.ally(beneficiary);
+        } else if (effect.equals(CHEST) || effect.equals(ENCHANT)
+                || effect.equals(PEARL) || effect.equals(MILK) || effect.equals(ROD)) {
             harmful = !v.ally(v.active);
         } else harmful = v.ally(v.subject);
         if (v.counterDepth % 2 == 1) harmful = !harmful;
