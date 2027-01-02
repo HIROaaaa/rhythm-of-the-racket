@@ -262,9 +262,10 @@ final class MaidVoiceClient {
 				VOICES.clear(maid, manager::stop);
 			}
 		}
+		MaidNewVoice newVoiceEntry = newVoice ? MaidNewVoice.bySoundPath(id.getPath()) : null;
 		// All hockey speakers share one listener slot. Retire even a still-decoding shot
 		// before an immediate goal from another maid, without moving the spatial source.
-		if (newVoice && MaidNewVoice.bySoundPath(id.getPath()).hockey()) {
+		if (newVoiceEntry != null && newVoiceEntry.hockey()) {
 			Entity listener = MinecraftClient.getInstance().player;
 			if (listener != null) {
 				VOICES.clear(listener, manager::stop);
@@ -272,8 +273,21 @@ final class MaidVoiceClient {
 			}
 		}
 		int priority = resolvePriority(sound, id, moleVoice, mahjongVoice, cardVoice, xiangqiVoice, newVoice, sports);
-		long maxDurationMs = moleVoice ? MoleVoice.maxDurationMsOfSound(id) : MaidVoiceRules.Channels.DEFAULT_MAX_DURATION_MS;
+		long maxDurationMs = moleVoice ? MoleVoice.maxDurationMsOfSound(id)
+				: (newVoiceEntry != null && newVoiceEntry.folio() && newVoiceEntry.audioTicks() > 0)
+						? (newVoiceEntry.audioTicks() * 50L + 500L)
+						: MaidVoiceRules.Channels.DEFAULT_MAX_DURATION_MS;
 		long nowMs = System.nanoTime() / 1_000_000L;
+		// Spirit Folios maids share a priority-aware listener slot so preempting highlights
+		// cleanly retire prior maid dialogue without overlapping OpenAL streams.
+		if (newVoiceEntry != null && newVoiceEntry.folio()) {
+			Entity listener = MinecraftClient.getInstance().player;
+			if (listener != null && !VOICES.startPriority(listener, sound, priority, nowMs, maxDurationMs,
+					manager::isPlaying, manager::stop)) {
+				event.setSound(null);
+				return;
+			}
+		}
 		boolean accepted = (moleVoice || mahjongVoice || sound instanceof RouletteCry || inMoleRound)
 				? VOICES.startPriority(maid, sound, priority, nowMs, maxDurationMs, manager::isPlaying, manager::stop)
 				: VOICES.start(maid, sound, sports, manager::isPlaying, manager::stop);

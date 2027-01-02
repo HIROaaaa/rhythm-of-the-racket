@@ -1,7 +1,9 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.folios.Action;
 import io.github.hiroaaaa.ballsports.folios.Card;
+import io.github.hiroaaaa.ballsports.folios.FolioContent;
 import io.github.hiroaaaa.ballsports.folios.FolioMatch;
 import io.github.hiroaaaa.ballsports.folios.GameMode;
 import io.github.hiroaaaa.ballsports.folios.MatchConfig;
@@ -66,7 +68,9 @@ public final class FolioTableSession {
 
     public static final class StepOutcome {
         public static final StepOutcome NONE = new StepOutcome(
-                false, false, -1, 0, SOUND_NONE, false, Collections.<FolioPlayAnim.Cue>emptyList());
+                false, false, -1, 0, SOUND_NONE, false,
+                Collections.<FolioPlayAnim.Cue>emptyList(),
+                Collections.<FolioVoiceArbiter.Candidate>emptyList());
 
         public final boolean changed;
         public final boolean finished;
@@ -75,9 +79,17 @@ public final class FolioTableSession {
         public final int soundCue;
         public final boolean timedOutHuman;
         public final List<FolioPlayAnim.Cue> animCues;
+        public final List<FolioVoiceArbiter.Candidate> voiceCandidates;
 
         public StepOutcome(boolean changed, boolean finished, int actorSeat, int damagedMask,
                            int soundCue, boolean timedOutHuman, List<FolioPlayAnim.Cue> animCues) {
+            this(changed, finished, actorSeat, damagedMask, soundCue, timedOutHuman, animCues,
+                    Collections.<FolioVoiceArbiter.Candidate>emptyList());
+        }
+
+        public StepOutcome(boolean changed, boolean finished, int actorSeat, int damagedMask,
+                           int soundCue, boolean timedOutHuman, List<FolioPlayAnim.Cue> animCues,
+                           List<FolioVoiceArbiter.Candidate> voiceCandidates) {
             this.changed = changed;
             this.finished = finished;
             this.actorSeat = actorSeat;
@@ -87,6 +99,9 @@ public final class FolioTableSession {
             this.animCues = animCues == null || animCues.isEmpty()
                     ? Collections.<FolioPlayAnim.Cue>emptyList()
                     : Collections.unmodifiableList(new ArrayList<FolioPlayAnim.Cue>(animCues));
+            this.voiceCandidates = voiceCandidates == null || voiceCandidates.isEmpty()
+                    ? Collections.<FolioVoiceArbiter.Candidate>emptyList()
+                    : Collections.unmodifiableList(new ArrayList<FolioVoiceArbiter.Candidate>(voiceCandidates));
         }
     }
 
@@ -94,6 +109,7 @@ public final class FolioTableSession {
     private static final int MAX_AUTOSKIP_STEPS = 16;
 
     public final FolioTableSettings settings = new FolioTableSettings();
+    public final FolioVoiceArbiter voiceArbiter = new FolioVoiceArbiter();
 
     private boolean selecting;
     private long pendingSeed;
@@ -191,6 +207,7 @@ public final class FolioTableSession {
         deckIndex.clear();
         finishedSummary = null;
         recentEvents.clear();
+        voiceArbiter.reset(false);
         lastLogIndex = 0;
         eventSeq = 0;
         lastActionSeat = -1;
@@ -232,10 +249,11 @@ public final class FolioTableSession {
 
     /** Starts directly in {@code PLAYING} with an explicit {@link MatchConfig} (used for deterministic tests/replays). */
     public void startWithConfig(long seed, MatchConfig config, long nowTick, boolean fastMode) {
-        startWithConfig(seed, config, nowTick, fastMode, 0);
+        startWithConfig(seed, config, nowTick, fastMode, 0, false);
     }
 
-    private void startWithConfig(long seed, MatchConfig config, long nowTick, boolean fastMode, int aiSeatMask) {
+    private void startWithConfig(long seed, MatchConfig config, long nowTick, boolean fastMode,
+                                 int aiSeatMask, boolean fromDraft) {
         selecting = false;
         draftLockedMask = 0;
         draftTakenMask = 0;
@@ -246,6 +264,7 @@ public final class FolioTableSession {
         }
         finishedSummary = null;
         recentEvents.clear();
+        voiceArbiter.reset(fromDraft);
         lastLogIndex = 0;
         eventSeq = 0;
         lastActionSeat = -1;
@@ -260,7 +279,7 @@ public final class FolioTableSession {
         aiDelayUntilTick = nowTick + computeAiDelayTicks(PaceCategory.PHASE_OR_END, fastMode);
         pendingDecisionWindow = null;
         autoSkipTrivialResponses(aiSeatMask);
-        drainPublicEvents();
+        drainPublicEvents(false);
         stateSeq++;
     }
 
@@ -274,6 +293,7 @@ public final class FolioTableSession {
         deckIndex.clear();
         finishedSummary = null;
         recentEvents.clear();
+        voiceArbiter.reset(false);
         deadlineTick = 0L;
         aiDelayUntilTick = 0L;
         aiRequestDeadlineMs = 0L;
@@ -293,6 +313,31 @@ public final class FolioTableSession {
         if (aiDelayUntilTick > 0L) aiDelayUntilTick += elapsedTicks;
         if (lastActionTick >= 0L) lastActionTick += elapsedTicks;
         if (lastDamagedTick >= 0L) lastDamagedTick += elapsedTicks;
+        voiceArbiter.shiftPause(elapsedTicks);
+    }
+
+    /** Selects a real-maid speaker for match-start voice ({@code folio_start}). */
+    public FolioVoiceArbiter.Cue selectStartVoice(int realMaidMask, long nowTick, Random rng) {
+        return voiceArbiter.selectStart(realMaidMask, nowTick, rng);
+    }
+
+    /** Selects at most one arbitrated real-maid voice cue for a settled step outcome. */
+    public FolioVoiceArbiter.Cue selectStepVoice(StepOutcome outcome, int realMaidMask, long nowTick, Random rng) {
+        if (outcome == null || outcome.voiceCandidates.isEmpty()) {
+            return null;
+        }
+        int aliveMask = currentAliveMask();
+        if (aliveMask == 0 && finishedSummary != null) {
+            for (int i = 0; i < 4; i++) {
+                if (finishedSummary.seats[i].alive) aliveMask |= (1 << i);
+            }
+        }
+        return voiceArbiter.select(outcome.voiceCandidates, realMaidMask, aliveMask, nowTick, rng);
+    }
+
+    /** Records that a previously selected voice cue actually played (consuming table/per-maid cooldowns). */
+    public void commitVoice(FolioVoiceArbiter.Cue cue, long nowTick) {
+        voiceArbiter.commit(cue, nowTick);
     }
 
     /** Submits a human player's creature pick during the {@code SELECTING} draft phase. */
@@ -404,7 +449,7 @@ public final class FolioTableSession {
             usedMask |= (1 << c.ordinal());
         }
         startWithConfig(pendingSeed, MatchConfig.standard(
-                settings.weatherRules(), settings.xpEnchantRules(), chosen), nowTick, fastMode, aiSeatMask);
+                settings.weatherRules(), settings.xpEnchantRules(), chosen), nowTick, fastMode, aiSeatMask, true);
     }
 
     private MatchConfig.Trait chooseAiDraftCandidate(int seat) {
@@ -648,7 +693,7 @@ public final class FolioTableSession {
                                    boolean fastMode, boolean timedOutHuman, int aiSeatMask,
                                    ResolverStack.Window windowBefore) {
         autoSkipTrivialResponses(aiSeatMask);
-        EventScan scan = drainPublicEvents();
+        EventScan scan = drainPublicEvents(true);
         if (recordActionPose && scan.nonPassAction && previousActor >= 0) {
             lastActionSeat = previousActor;
             lastActionTick = nowTick;
@@ -669,12 +714,17 @@ public final class FolioTableSession {
         int soundCue = scan.soundCue;
         if (finished) {
             soundCue = SOUND_VICTORY;
+            if (match.result() == GameMode.Result.RED || match.result() == GameMode.Result.BLUE) {
+                int winningTeam = match.result() == GameMode.Result.RED ? 0 : 1;
+                scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.matchResult(winningTeam, previousActor));
+            }
             lastReplay = FolioReplayRecord.capture(match.log(), match.result(), settings, System.currentTimeMillis());
             finishedSummary = buildPublicSnapshot(match, false);
             match = null;
             deadlineTick = 0L;
         }
-        return new StepOutcome(true, finished, previousActor, scan.damagedMask, soundCue, timedOutHuman, scan.animCues);
+        return new StepOutcome(true, finished, previousActor, scan.damagedMask, soundCue, timedOutHuman,
+                scan.animCues, scan.voiceCandidates);
     }
 
     private static PaceCategory classifyPace(ResolverStack.Window windowBefore, EventScan scan) {
@@ -695,6 +745,7 @@ public final class FolioTableSession {
         boolean nonPassAction;
         Action.Kind lastActionKind;
         final List<FolioPlayAnim.Cue> animCues = new ArrayList<FolioPlayAnim.Cue>(2);
+        final List<FolioVoiceArbiter.Candidate> voiceCandidates = new ArrayList<FolioVoiceArbiter.Candidate>(4);
     }
 
     private int currentAliveMask() {
@@ -707,10 +758,16 @@ public final class FolioTableSession {
         return mask;
     }
 
-    private EventScan drainPublicEvents() {
+    private EventScan drainPublicEvents(boolean collectVoices) {
         EventScan scan = new EventScan();
         List<MatchLog.Event> all = match.log().events();
-        int aliveMask = currentAliveMask();
+        PlayerPrivateView base = match.view(0);
+        int aliveMask = 0;
+        for (int s = 0; s < 4; s++) {
+            PlayerPrivateView.PublicSeat st = base.at(s);
+            if (st.alive) aliveMask |= (1 << s);
+            voiceArbiter.syncSeatHp(s, st.alive, st.hp);
+        }
         for (int i = lastLogIndex; i < all.size(); i++) {
             MatchLog.Event ev = all.get(i);
             if (ev.action != null) {
@@ -750,15 +807,27 @@ public final class FolioTableSession {
             String type = ev.type;
             if (type.startsWith("use/")) {
                 String path = type.substring(4);
-                int kindIdx = FolioSyncSnapshot.kindIndex(new FolioId("ballsports", path));
+                FolioId cardId = new FolioId("ballsports", path);
+                int kindIdx = FolioSyncSnapshot.kindIndex(cardId);
                 if (kindIdx >= 0) {
                     pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                             FolioSyncSnapshot.EVT_USE, ev.seat, kindIdx, ev.value));
                     if (scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_CARD;
                 }
+                if (collectVoices) {
+                    collectUseVoice(scan, ev.seat, cardId);
+                }
             } else if (type.startsWith("damage/") || "loss".equals(type)) {
                 if (ev.seat >= 0 && ev.seat < 4) {
                     scan.damagedMask |= (1 << ev.seat);
+                    if (collectVoices) {
+                        PlayerPrivateView.PublicSeat st = base.at(ev.seat);
+                        if (st.alive && st.hp == 1 && !voiceArbiter.isLowHpAnnounced(ev.seat)) {
+                            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_LOW_HP));
+                        } else if (st.alive && st.hp > 0) {
+                            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_HIT));
+                        }
+                    }
                 }
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_DAMAGE, ev.seat, ev.value, 0));
@@ -774,33 +843,86 @@ public final class FolioTableSession {
                 if (scan.soundCue != SOUND_DAMAGE && scan.soundCue != SOUND_EXPLODE && scan.soundCue != SOUND_SONIC) {
                     scan.soundCue = SOUND_HEAL;
                 }
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(
+                            ev.seat, MaidNewVoice.FOLIO_HEAL, FolioVoiceArbiter.RANK_HEAL_FALLBACK));
+                }
             } else if (type.startsWith("skill/")) {
-                int kindOrd = parseActionKindOrdinal(type.substring(6));
+                String skillName = type.substring(6);
+                int kindOrd = parseActionKindOrdinal(skillName);
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_SKILL, ev.seat, kindOrd, ev.value));
                 if (scan.soundCue == SOUND_NONE || scan.soundCue == SOUND_CARD) scan.soundCue = SOUND_SKILL;
+                if (collectVoices) {
+                    collectSkillKindVoice(scan, ev.seat, skillName);
+                }
+            } else if ("detonate".equals(type) || "passive".equals(type) || "ignite".equals(type)) {
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_CREEPER));
+                }
+            } else if ("precision".equals(type) || "followUp".equals(type)) {
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_SKELETON));
+                }
+            } else if ("guard".equals(type) || "punch".equals(type)) {
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_GOLEM));
+                }
+            } else if ("supply".equals(type) || "exchange".equals(type)) {
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_VILLAGER));
+                }
+            } else if ("emergencyHeal".equals(type) || "emergencyHit".equals(type)) {
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_WITCH));
+                }
+            } else if ("revive".equals(type) || "horde".equals(type)) {
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_ZOMBIE));
+                }
             } else if (type.startsWith("craft/")) {
                 int oreOrd = parseOreOrdinal(type.substring(6));
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_CRAFT, ev.seat, oreOrd, ev.value));
                 scan.soundCue = SOUND_CRAFT;
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_CRAFT));
+                }
             } else if ("dimension".equals(type)) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_DIMENSION, -1, ev.value, 0));
                 scan.animCues.add(FolioPlayAnim.dimensionShift(++animSeq, ev.value));
                 scan.soundCue = SOUND_DIMENSION;
+                if (collectVoices && ev.value > 0) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.tableWide(MaidNewVoice.FOLIO_DIMENSION, base.active));
+                }
             } else if ("weather".equals(type)) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_WEATHER, -1, ev.value, 0));
                 if (scan.soundCue == SOUND_NONE) scan.soundCue = SOUND_WEATHER;
+                if (collectVoices && ev.value == FolioContent.Weather.THUNDER.ordinal()) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.tableWide(
+                            MaidNewVoice.FOLIO_STORM, base.active, FolioVoiceArbiter.RANK_STORM_AMBIENT));
+                }
+            } else if ("passStorm".equals(type)) {
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(
+                            ev.seat, MaidNewVoice.FOLIO_STORM, FolioVoiceArbiter.RANK_STORM_AMBIENT));
+                }
             } else if ("totem".equals(type)) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_TOTEM, ev.seat, ev.value, 0));
                 scan.animCues.add(FolioPlayAnim.totemTrigger(++animSeq, ev.seat));
                 scan.soundCue = SOUND_TOTEM;
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_TOTEM));
+                }
             } else if ("teleport".equals(type)) {
                 scan.animCues.add(FolioPlayAnim.teleportWarp(++animSeq, ev.seat, ev.value));
                 scan.soundCue = SOUND_TELEPORT;
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_SKILL_ENDERMAN));
+                }
             } else if (type.startsWith("xpEnchant/")) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_XP_ENCHANT, ev.seat, ev.value, 0));
@@ -810,17 +932,31 @@ public final class FolioTableSession {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_DEATH, ev.seat, ev.value, 0));
                 scan.soundCue = SOUND_DAMAGE;
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_KO));
+                }
             } else if ("rescued".equals(type)) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_RESCUED, ev.seat, ev.value, 0));
                 scan.soundCue = SOUND_HEAL;
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(
+                            ev.value, MaidNewVoice.FOLIO_HEAL, FolioVoiceArbiter.RANK_HEAL_RESCUE));
+                }
             } else if ("counter".equals(type)) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_COUNTER, ev.seat, 0, 0));
                 scan.soundCue = SOUND_SKILL;
+                if (collectVoices) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_MILK));
+                }
             } else if ("shuffle".equals(type)) {
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
                         FolioSyncSnapshot.EVT_SHUFFLE, -1, ev.value, 0));
+            } else if ("phase/PLAY".equals(type)) {
+                if (collectVoices && ev.turn > 1) {
+                    scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(ev.seat, MaidNewVoice.FOLIO_TURN));
+                }
             } else if (type.startsWith("result/") && !"result/PLAYING".equals(type)) {
                 int resOrd = parseResultOrdinal(type.substring(7));
                 pushEvent(new FolioSyncSnapshot.PublicEvent(++eventSeq, ev.turn,
@@ -830,6 +966,46 @@ public final class FolioTableSession {
         }
         lastLogIndex = all.size();
         return scan;
+    }
+
+    private static void collectUseVoice(EventScan scan, int seat, FolioId cardId) {
+        if (cardId == null) return;
+        if (cardId.equals(Card.ATTACK)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_ATTACK));
+        } else if (cardId.equals(Card.BLOCK)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_BLOCK));
+        } else if (cardId.equals(Card.APPLE) || cardId.equals(Card.HEALING)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_HEAL));
+        } else if (cardId.equals(Card.TNT)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_TNT));
+        } else if (cardId.equals(Card.STORM)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_STORM));
+        } else if (cardId.equals(Card.WEB) || cardId.equals(Card.HUNGER)
+                || cardId.equals(Card.ROD) || cardId.equals(Card.HARM)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_CONTROL));
+        } else if (cardId.equals(Card.MILK)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_MILK));
+        } else if (FolioPlayAnim.isGear(cardId)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_EQUIP));
+        }
+    }
+
+    private static void collectSkillKindVoice(EventScan scan, int seat, String skillName) {
+        if ("CHARGE".equals(skillName) || "BLAST".equals(skillName) || "DETONATE".equals(skillName)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_SKILL_CREEPER));
+        } else if ("STEAL".equals(skillName) || "MOVE".equals(skillName) || "TELEPORT".equals(skillName)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_SKILL_ENDERMAN));
+        } else if ("TRADE".equals(skillName) || "OFFER".equals(skillName) || "SUPPLY".equals(skillName)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_SKILL_VILLAGER));
+        } else if ("BREW".equals(skillName) || "POISON".equals(skillName)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_SKILL_WITCH));
+        } else if ("SONIC".equals(skillName)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_SKILL_WARDEN));
+        } else if ("GUARD".equals(skillName) || "PUNCH".equals(skillName)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_SKILL_GOLEM));
+        } else if ("HORDE".equals(skillName) || "REVIVE".equals(skillName)) {
+            scan.voiceCandidates.add(FolioVoiceArbiter.Candidate.seat(seat, MaidNewVoice.FOLIO_SKILL_ZOMBIE));
+        }
     }
 
     private void pushEvent(FolioSyncSnapshot.PublicEvent ev) {

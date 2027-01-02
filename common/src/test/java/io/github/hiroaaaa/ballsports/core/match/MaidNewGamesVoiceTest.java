@@ -36,7 +36,7 @@ public class MaidNewGamesVoiceTest {
     @Test
     public void manifestMatchesEventCountsAndBubbleBounds() {
         MaidNewVoice[] all = MaidNewVoice.values();
-        assertEquals(98, all.length, "51 tabletop/volleyball + 22 soccer + 25 hockey");
+        assertEquals(124, all.length, "51 tabletop/volleyball + 22 soccer + 25 hockey + 26 folio");
 
         Map<String, Integer> counts = new HashMap<String, Integer>();
         for (MaidNewVoice v : all) {
@@ -52,9 +52,10 @@ public class MaidNewGamesVoiceTest {
         assertEquals(14, counts.get("mono"));
         assertEquals(10, counts.get("party"));
         assertEquals(6, counts.get("spirit"));
-        assertEquals(47, counts.get("custom"));
+        assertEquals(73, counts.get("custom"));
         assertEquals(22, java.util.Arrays.stream(all).filter(v -> v.id().startsWith("soccer_")).count());
         assertEquals(25, java.util.Arrays.stream(all).filter(MaidNewVoice::hockey).count());
+        assertEquals(26, java.util.Arrays.stream(all).filter(MaidNewVoice::folio).count());
     }
 
     @Test
@@ -142,6 +143,10 @@ public class MaidNewGamesVoiceTest {
         assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.soccer_goal_1")));
         assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.soccer_closeup_2")));
         assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.soccer_penalty_save")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.folio_start")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.folio_totem")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.folio_skill_warden")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "custom.voice.folio_win")));
         assertFalse(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "maid.win")));
     }
 }

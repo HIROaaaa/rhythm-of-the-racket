@@ -720,6 +720,7 @@ public class CardTableBlockEntity extends BlockEntity {
                     FolioHostBridge.provider().reloadConfig();
                     folios.start(RANDOM.nextLong(),now,fast);
                     sound(SoundEvents.ITEM_BOOK_PAGE_TURN,.55f,.92f);
+                    emitFolioVoice(folios.selectStartVoice(folioRealMaidMask(), now, RANDOM), now);
                 } else if (party!=null) party.start(startMask,RANDOM);
                 else if (mono!=null) mono.start(startMask,now);
                 else air.start(startMask,now);
@@ -895,6 +896,35 @@ public class CardTableBlockEntity extends BlockEntity {
         return mask;
     }
 
+    private int folioRealMaidMask() {
+        int mask = 0;
+        for (int i = 0; i < 4; i++) {
+            if (maidSeat(i) && !virtualAiSeat(i)) mask |= (1 << i);
+        }
+        return mask;
+    }
+
+    private void emitFolioVoice(FolioVoiceArbiter.Cue cue, long nowTick) {
+        if (!rules.voices() || cue == null || cue.voice == null || folios == null || !(world instanceof ServerWorld)) {
+            return;
+        }
+        if (cue.seat < 0 || cue.seat >= 4 || virtualAiSeat(cue.seat) || !maidSeat(cue.seat)) {
+            return;
+        }
+        ServerWorld server = (ServerWorld) world;
+        Entity maid = server.getEntity(maids[cue.seat]);
+        if (maid == null || !maid.isAlive()) {
+            return;
+        }
+        List<UUID> participants = new ArrayList<UUID>(4);
+        for (int i = 0; i < 4 && i < owners.length; i++) {
+            if (owners[i] != null) participants.add(owners[i]);
+        }
+        if (MaidNewVoice.emit(server, maid, cue.voice, null, false, true, participants)) {
+            folios.commitVoice(cue, nowTick);
+        }
+    }
+
     private void handleFolioOutcome(FolioTableSession.StepOutcome outcome) {
         if (outcome == null || !outcome.changed) return;
         ServerWorld server = (ServerWorld) world;
@@ -921,6 +951,7 @@ public class CardTableBlockEntity extends BlockEntity {
             }
         }
         playFolioSound(outcome.soundCue);
+        emitFolioVoice(folios.selectStepVoice(outcome, folioRealMaidMask(), server.getTime(), RANDOM), server.getTime());
         if (outcome.finished) {
             virtualAiMask = 0;
             FolioSyncSnapshot.PublicView summary = folios.publicSnapshot();
